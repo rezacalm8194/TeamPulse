@@ -225,3 +225,75 @@ test('quick todo parser reads a day + month name ("24 اسفند")', () => {
 test('quick todo voice button sits on the textarea, not on the preview list', () => {
   assert.match(todos, /<div class="todo-quick-input">\s*<textarea class="form-textarea" id="todo-quick"/);
 });
+
+test('quick todo parser reads spelled-out days before a month name', () => {
+  const ctx = load();
+  const key = d => ctx._jalaliKey(d);
+  const opts = { todayJalali: '۱۴۰۵/۰۹/۰۸' };
+  const cases = [
+    ['مریم بابایی بیست و چهارم اسفند ساعت 19', 'مریم بابایی', '۱۴۰۵/۱۲/۲۴', '19:00'],
+    ['مریم بیست و چهار اسفند', 'مریم', '۱۴۰۵/۱۲/۲۴', ''],
+    ['پنجم فروردین تماس', 'تماس', '۱۴۰۶/۰۱/۰۵', ''],
+    ['اول دی جلسه', 'جلسه', '۱۴۰۵/۱۰/۰۱', ''],
+    ['بیست و سوم بهمن قرار با سارا', 'قرار با سارا', '۱۴۰۵/۱۱/۲۳', ''],
+    ['سی ام آذر تماس', 'تماس', '۱۴۰۵/۰۹/۳۰', ''],
+    ['سی و یکم شهریور تماس', 'تماس', '۱۴۰۶/۰۶/۳۱', ''],
+  ];
+  for (const [text, title, date, time] of cases) {
+    const [item] = ctx._parseQuickTodos(text, opts);
+    assert.equal(item.title, title, text);
+    assert.equal(key(item.dateJalali), key(date), text);
+    assert.equal(item.time, time, text);
+    assert.equal(item.dateWarning, false, text);
+  }
+  // عددهای حروفی ساعت هنوز درست کار می‌کنند
+  const [timed] = ctx._parseQuickTodos('فردا ساعت ده جلسه', opts);
+  assert.equal(timed.time, '10:00');
+});
+
+test('quick todo preview warns when a date-like phrase was not understood', () => {
+  const ctx = load();
+  const opts = { todayJalali: '۱۴۰۵/۰۹/۰۸' };
+  assert.equal(ctx._parseQuickTodos('جلسه اسفند', opts)[0].dateWarning, true);
+  assert.equal(ctx._parseQuickTodos('تماس 24/12', opts)[0].dateWarning, true);
+  assert.equal(ctx._parseQuickTodos('31 مهر تماس', opts)[0].dateWarning, true);
+  // بدون تاریخ = بدون هشدار (پیش‌فرض امروز عمدی است)
+  assert.equal(ctx._parseQuickTodos('تماس با مشتری', opts)[0].dateWarning, false);
+  assert.equal(ctx._parseQuickTodos('مهرداد تماس', opts)[0].dateWarning, false);
+  assert.equal(ctx._parseQuickTodos('24 اسفند تماس', opts)[0].dateWarning, false);
+  assert.match(todos, /تاریخ تشخیص داده نشد/);
+});
+
+test('quick todo text fills the task form fields', () => {
+  const ctx = load();
+  const F = [
+    { id: 'n', label: 'نام و نام خانوادگی', type: 'text' },
+    { id: 'p', label: 'شماره تماس', type: 'phone' },
+    { id: 'l', label: 'لوکیشن', type: 'location' },
+    { id: 'r', label: 'شماره اتاق', type: 'number' },
+    { id: 'c', label: 'تعداد', type: 'number' },
+  ];
+  const guess = (text, fields = F) => {
+    const [item] = ctx._parseQuickTodos(text, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+    return { title: item.title, form: { ...ctx._quickTodoFormGuess(fields, ctx._normalizeQuickTodoText(text), item.title) } };
+  };
+  // نمونه‌ی کاربر
+  assert.deepEqual(guess('26 دی مشتری عروس ساعت 19 علی محمدی').form, { n: 'علی محمدی' });
+  // همه‌ی فیلدها؛ شماره تلفن از عنوان کار حذف می‌شود
+  let g = guess('فردا ساعت 10 سارا احمدی 09121234567 تالار گل اتاق 12 تعداد 3');
+  assert.deepEqual(g.form, { r: '12', c: '3', p: '09121234567', l: 'تالار گل', n: 'سارا احمدی' });
+  assert.ok(!/0912/.test(g.title), g.title);
+  // ارقام فارسی با فاصله، «۵ نفر»، «لوکیشن ...»، و گزینه‌ی لیست
+  const FS = F.concat([{ id: 'k', label: 'نوع مشتری', type: 'select', options: ['عروس', 'مادر عروس', 'ساقدوش'] }]);
+  g = guess('24 اسفند مادر عروس مریم بابایی ۰۹۱۲ ۳۴۵ ۶۷۸۹ 5 نفر لوکیشن خیابان ولیعصر کوچه ۵', FS);
+  assert.deepEqual(g.form, { l: 'خیابان ولیعصر کوچه 5', p: '09123456789', c: '5', k: 'مادر عروس', n: 'مریم بابایی' });
+  // نام سه‌کلمه‌ای سالم می‌ماند؛ متن بدون نام چیزی پر نمی‌کند
+  assert.deepEqual(guess('مشتری محمد رضا شریفی').form, { n: 'محمد رضا شریفی' });
+  assert.deepEqual(guess('تماس با مشتری').form, {});
+});
+
+test('quick todo form sync never overwrites what the user typed', () => {
+  assert.match(todos, /const mine = auto\[f\.id\] != null && cur === auto\[f\.id\]/);
+  assert.match(todos, /if \(next && \(cur === '' \|\| mine\)\)/);
+  assert.match(todos, /window\._todoQuickAuto = \{\};/);
+});
