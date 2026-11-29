@@ -5701,6 +5701,7 @@ function _parseQuickTodoChunk(chunk, defaults) {
     durationMin,
     category: _guessQuickTodoCategory(title, defaults?.category),
     dateWarning: !dated.dateJalali && _quickTodoLooksLikeDate(title),
+    dateExplicit: !!dated.dateJalali,
   };
 }
 
@@ -5841,9 +5842,11 @@ function _mergeQuickTodoExtras(item) {
 
 function _collectQuickTodosForSave() {
   const defaults = _quickTodoDefaultsFromForm();
-  return _parseQuickTodos(document.getElementById('todo-quick')?.value || '', defaults)
+  const raw = document.getElementById('todo-quick')?.value || '';
+  const items = _parseQuickTodos(raw, defaults)
     .map(_mergeQuickTodoExtras)
     .filter(item => !(_quickTodoExtrasStore()[_quickTodoItemKey(item)] || {}).deleted);
+  return _quickTodoApplyFormTitles(items, raw);
 }
 
 function _quickTodoRemindOptions(selected) {
@@ -5885,18 +5888,37 @@ function _quickTodoWordRe(word) {
 }
 // حدس مقدار فیلدها از متن. خروجی: { [fieldId]: value }
 function _quickTodoFormGuess(fields, rawText, title) {
+  return _quickTodoFormGuessFull(fields, rawText, title).values;
+}
+const _QUICK_TODO_ADDR_WORDS = ['خیابان', 'خ', 'کوچه', 'بلوار', 'میدان', 'ساختمان', 'برج', 'مجتمع', 'پلاک', 'شهرک', 'بزرگراه', 'اتوبان', 'جاده', 'محله', 'بلوک', 'طبقه', 'کوی'];
+const _QUICK_TODO_CITIES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد', 'ارومیه', 'همدان', 'قزوین', 'زنجان', 'اراک', 'ساری', 'گرگان', 'بابل', 'آمل', 'کیش', 'قشم', 'لواسان', 'شمال', 'دبی', 'استانبول', 'تفلیس', 'ایروان', 'آنتالیا'];
+// آدرس بدون کلمه‌ی «لوکیشن/آدرس»: از اولین کلمه‌ی آدرسی (خیابان، کوچه، ساختمان…) — با شهرِ قبلش — تا اولین برچسب/ساعت/تاریخ/شماره تلفن
+function _quickTodoFindAddress(text, stopRe) {
+  const kw = new RegExp('(^|[^\\u0600-\\u06FF])(' + _QUICK_TODO_ADDR_WORDS.join('|') + ')(?![\\u0600-\\u06FF])');
+  const m = text.match(kw);
+  if (!m) return '';
+  let start = m.index + m[1].length;
+  const before = text.slice(0, start).trim().split(/\s+/);
+  const prev = before[before.length - 1];
+  if (prev && _QUICK_TODO_CITIES.includes(prev)) start = text.lastIndexOf(prev, start);
+  const after = text.slice(m.index + m[0].length);
+  const cut = after.search(stopRe);
+  const raw = text.slice(start, m.index + m[0].length) + (cut >= 0 ? after.slice(0, cut) : after);
+  return raw.replace(_QUICK_TODO_PHONE_RE, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 12).join(' ');
+}
+function _quickTodoFormGuessFull(fields, rawText, title) {
   const text = String(rawText || '');
   const out = {};
   const used = [];
   const list = (fields || []).filter(f => f && f.id != null);
   const allAliases = list.flatMap(_quickTodoFieldAliases);
-  const stopRe = new RegExp('[،,؛;\\n]|(?:^|\\s)(?:ساعت|امروز|فردا|پس\\s*فردا|' + allAliases.map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|') + ')(?![\\u0600-\\u06FF])');
+  const stopRe = new RegExp('[،,؛;\\n]|(?:^|\\s)(?:\\d{1,2}\\s*(?:' + _QUICK_TODO_MONTHS.join('|') + ')|ساعت|امروز|فردا|پس\\s*فردا|' + allAliases.map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|') + ')(?![\\u0600-\\u06FF])');
   const phone = (text.match(_QUICK_TODO_PHONE_RE) || [])[0] || '';
   const phoneNorm = _quickTodoNormPhone(phone);
   if (phone) used.push(phone);
   // ۱) «برچسب + مقدار»
   list.forEach(f => {
-    if (f.type === 'phone' || f.type === 'select') return;
+    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time') return;
     for (const alias of _quickTodoFieldAliases(f)) {
       if (alias === 'شماره' || alias === 'شماره تماس' || alias === 'تلفن' || alias === 'موبایل') continue;
       const m = text.match(new RegExp('(^|[^\\u0600-\\u06FF])(' + alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + ')\\s*[:：]?\\s*'));
@@ -5928,7 +5950,9 @@ function _quickTodoFormGuess(fields, rawText, title) {
     } else if (f.type === 'location' || /لوکیشن|آدرس|محل|مکان/.test(label)) {
       const url = text.match(/https?:\/\/\S+/);
       const hall = text.match(/(?:^|[^؀-ۿ])((?:تالار|باغ|هتل|سالن)\s+[؀-ۿ]+(?:\s+[؀-ۿ]+)?)/);
+      const addr = !url && !hall ? _quickTodoFindAddress(text, stopRe) : '';
       if (url) { out[f.id] = url[0]; used.push(url[0]); }
+      else if (addr) { out[f.id] = addr; used.push(addr); }
       else if (hall) {
         const stopWords = new Set(allAliases.flatMap(a => a.split(/\s+/)).concat(['ساعت', 'امروز', 'فردا', 'تعداد', 'نفر']));
         const parts = hall[1].split(/\s+/);
@@ -5949,14 +5973,44 @@ function _quickTodoFormGuess(fields, rawText, title) {
     words = words.filter(w => !_QUICK_TODO_CUSTOMER_TYPES.includes(w));
     if (words.length >= 1 && words.length <= 4) out[nameField.id] = words.join(' ');
   }
-  return out;
+  return { values: out, used: used.concat(Object.values(out)).filter(Boolean) };
 }
+// عنوان کار بدون چیزهایی که به فرم رفت (آدرس، شماره اتاق، تعداد، تلفن…). اگر چیزی نماند، عنوان اصلی.
+function _quickTodoTitleWithoutForm(title, fields, rawText) {
+  const full = _quickTodoFormGuessFull(fields, _normalizeQuickTodoText(rawText), title);
+  const nameField = (fields || []).find(f => /نام/.test(String(f.label || '')) && (f.type === 'text' || !f.type));
+  let rest = ' ' + String(title || '') + ' ';
+  const labels = (fields || []).flatMap(_quickTodoFieldAliases);
+  full.used
+    .filter(u => !(nameField && u === full.values[nameField.id])) // نام در عنوان می‌ماند
+    .sort((a, b) => b.length - a.length)
+    .forEach(u => { rest = rest.split(u).join(' '); });
+  labels.sort((a, b) => b.length - a.length).forEach(l => {
+    rest = rest.replace(new RegExp('(^|\\s)' + l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '\\s*[:：]?\\s*\\d*(?=\\s|$)', 'g'), ' ');
+  });
+  rest = rest.replace(/(^|\s)\d+\s*(?:نفر|نفره)(?=\s|$)/g, ' ');
+  const cleaned = _cleanQuickTodoTitle(rest);
+  return cleaned || title;
+}
+function _quickTodoApplyFormTitles(items, rawText) {
+  const d = window._todoFormDraft;
+  if (!d || !d.form || items.length !== 1 || !document.getElementById('todo-form-block')) return items;
+  return items.map(it => ({ ...it, title: _quickTodoTitleWithoutForm(it.title, d.form.fields, rawText) }));
+}
+
 function _quickTodoSyncForm(items, rawText) {
   const d = window._todoFormDraft;
   const box = document.getElementById('todo-form-fields');
   if (!d || !d.form || !box) return { filled: [], skipped: false };
   const auto = window._todoQuickAuto || (window._todoQuickAuto = {});
   const guess = items.length === 1 ? _quickTodoFormGuess(d.form.fields, _normalizeQuickTodoText(rawText), items[0].title) : {};
+  if (items.length === 1) {
+    // تاریخ/ساعت فرم = تاریخ/ساعت همین کار (فقط وقتی در متن گفته شده؛ پیش‌فرض «امروز» فرم را پر نمی‌کند)
+    (d.form.fields || []).forEach(f => {
+      if (f.type === 'date' && items[0].dateExplicit && items[0].dateJalali) guess[f.id] = items[0].dateJalali;
+      if (f.type === 'time' && items[0].time) guess[f.id] = items[0].time;
+    });
+  }
   const filled = [];
   (d.form.fields || []).forEach(f => {
     const el = [...box.querySelectorAll('.todo-ff')].find(x => x.getAttribute('data-ff') === String(f.id));
@@ -5997,8 +6051,8 @@ function _updateQuickTodoPreview() {
       : '';
     return;
   }
-  const live = items.map(_mergeQuickTodoExtras);
   const formSync = _quickTodoSyncForm(items, ta.value);
+  const live = _quickTodoApplyFormTitles(items.map(_mergeQuickTodoExtras), ta.value);
   const formNote = formSync.filled.length
     ? `<div class="todo-quick-formnote">📝 در فرم پر شد: ${formSync.filled.map(escapeHtml).join('، ')}</div>`
     : (formSync.skipped ? '<div class="todo-quick-formnote is-muted">📝 فرم فقط وقتی یک کار نوشته شود خودکار پر می‌شود.</div>' : '');
@@ -7242,6 +7296,8 @@ function _deleteTodoForever(id) {
 // ── Todo forms (فرم کار): manager, editor, fields in the todo modal ─────────
 const _TODO_FORM_PRESET_SHINION = [
   { label: 'نام و نام خانوادگی', type: 'text', required: true },
+  { label: 'تاریخ', type: 'date', required: true },
+  { label: 'ساعت', type: 'time', required: true },
   { label: 'شماره تماس', type: 'phone', required: true },
   { label: 'لوکیشن', type: 'location', required: true },
   { label: 'شماره اتاق', type: 'text', required: true },
@@ -7489,6 +7545,8 @@ function _todoFormInputHtml(f, value) {
   const v = escapeHtml(value || '');
   if (f.type === 'textarea') return `<textarea ${common} rows="2">${v}</textarea>`;
   if (f.type === 'number') return `<input ${common} type="text" inputmode="numeric" value="${v}" style="direction:ltr;text-align:right">`;
+  if (f.type === 'date') return `<input ${common} type="text" inputmode="numeric" value="${v}" placeholder="۱۴۰۵/۱۲/۲۰" style="direction:ltr;text-align:right">`;
+  if (f.type === 'time') return `<input ${common} type="time" value="${v}" style="direction:ltr;text-align:right">`;
   if (f.type === 'phone') return `<input ${common} type="tel" inputmode="tel" value="${v}" placeholder="۰۹۱۲..." style="direction:ltr;text-align:right">`;
   if (f.type === 'location') return `<input ${common} type="text" value="${v}" placeholder="آدرس، نام تالار یا لینک نقشه">`;
   if (f.type === 'select') {
