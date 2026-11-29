@@ -508,13 +508,17 @@ function _todoFormSections() {
   const repeatGroup = byId('todo-repeat')?.closest('.form-group');
   const remindGroup = byId('todo-remind')?.closest('.form-group');
   const gcalGroup = byId('todo-gcal')?.closest('.form-group');
+  const formGroup = byId('todo-form-block') || byId('todo-form-block-empty');
+  const subtaskGroup = document.querySelector('#modals .todo-subtasks-editor');
   return {
     quick: [
       quickCapture,
     ],
     details: [
       titleGroup,
+      formGroup,
       noteGroup,
+      subtaskGroup,
       accessGroup,
       mainTodayGroup,
       byId('todo-schedule-row'),
@@ -6218,7 +6222,6 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
-    if (created.length === 1) _todoFormApply(created[0], _todoFormCollect());
     created.forEach(t => _db.todos.push(t));
     await _commitNewTodos(created, false);
     return;
@@ -7178,7 +7181,7 @@ function _openTodoFormEditor(id) {
     <input type="hidden" id="tpf-id" value="${form ? Number(form.id) : 0}">
     <div class="form-group full">
       <label class="form-label">نام فرم *</label>
-      <input class="form-input" id="tpf-name" value="${escapeHtml(name)}" placeholder="مثلاً: شینیون عروس">
+      <input class="form-input" id="tpf-name" value="${escapeHtml(name)}" placeholder="مثلاً: اطلاعات مشتریان">
     </div>
     <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);cursor:pointer;margin-bottom:12px"><input type="checkbox" id="tpf-default" ${isDefault ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> فرم پیش‌فرض (در کار جدید خودکار انتخاب شود)</label>
     <label class="form-label">فیلدها</label>
@@ -7251,7 +7254,7 @@ function _todoFormBlockHtml(t) {
   };
   if (!forms.length && !own) {
     if (!_todoFormsCanManage()) return '';
-    return `<div class="form-group full" style="margin-top:-4px">
+    return `<div class="form-group full" id="todo-form-block-empty" style="margin-top:-4px">
       <button type="button" class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="_openTodoFormsManager(${t ? 'false' : 'true'})">📝 برای کارها فرم بساز (مثلاً اطلاعات مشتری)</button>
     </div>`;
   }
