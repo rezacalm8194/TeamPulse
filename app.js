@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp37d126509b';
+const TP_ASSET_V = 'tp734e956aa3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4161,7 +4161,7 @@ window.api = {
         const firstDay=startDays.concat(activityDays);
         const sinceLast=(lastActivity!=null&&todayDays!=null)?Math.max(0,todayDays-lastActivity):null;
         const tenure=(firstDay.length&&todayDays!=null)?Math.max(0,todayDays-Math.min(...firstDay)):null;
-        return{id:s.id,name:s.name,lname:s.lname,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),sessions:ses.length,sinceLast,tenure};
+        return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),sessions:ses.length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
       });
       const maxPaid=Math.max(1,...earnerCandidates.map(e=>e.paid));
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));

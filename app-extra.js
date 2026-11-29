@@ -62,31 +62,88 @@ function _rankEarners(list, key) {
     return { ...e, rankScore: parts.reduce((a, p) => a + p.got, 0), parts };
   }).sort((a, b) => b.rankScore - a.rankScore);
 }
-function _topEarnersSectionHtml(list) {
+// حساب مشترک: معمولاً یک نفر برای همه‌ی اعضا پرداخت می‌کند، پس اعضای یک حساب مشترک
+// در رتبه‌بندی یک ردیف می‌شوند: مبلغ و جلسه‌ها جمع، بدهی = مانده‌ی کل حساب مشترک،
+// سرعت پرداخت = از اولین شروع پکیج تا اولین پرداخت در کل خانواده، مدت همکاری از
+// قدیمی‌ترین عضو و فعالیت اخیر از آخرین فعالیت هر عضو.
+function _earnerSplitFamilies() {
+  if (window._earnerSplit != null) return !!window._earnerSplit;
+  try { return localStorage.getItem('tp_earner_split') === '1'; } catch (_) { return false; }
+}
+function _mergeFamilyEarners(list, families) {
+  const famById = new Map((families || []).map(f => [String(f.id), f]));
+  const out = [];
+  const groups = new Map();
+  list.forEach(e => {
+    const f = e.family_id != null ? famById.get(String(e.family_id)) : null;
+    if (!f) { out.push(e); return; }
+    let g = groups.get(String(f.id));
+    if (!g) { g = { _fam: f, members: [] }; groups.set(String(f.id), g); out.push(g); }
+    g.members.push(e);
+  });
+  const minOf = arr => { const v = arr.filter(x => x != null).map(Number); return v.length ? Math.min(...v) : null; };
+  const maxOf = arr => { const v = arr.filter(x => x != null).map(Number); return v.length ? Math.max(...v) : null; };
+  return out.map(x => {
+    if (!x._fam) return x;
+    const ms = x.members;
+    if (ms.length < 2) return ms[0];
+    const firstStart = minOf(ms.map(m => m.firstStart));
+    const firstPay = minOf(ms.map(m => m.firstPay));
+    const delayFromDays = (firstStart != null && firstPay != null) ? Math.max(0, firstPay - firstStart) : null;
+    return {
+      id: 'family-' + x._fam.id,
+      isFamily: true,
+      name: x._fam.name || 'حساب مشترک',
+      lname: '',
+      memberNames: ms.map(m => `${m.name || ''} ${m.lname || ''}`.trim()),
+      paid: ms.reduce((a, m) => a + _earnerNum(m.paid), 0),
+      // داده‌ی قدیمی بدون firstStart/firstPay: کمترین تأخیر اعضا
+      delay: delayFromDays != null ? delayFromDays : minOf(ms.map(m => m.delay)),
+      debt: Math.max(0, _earnerNum(x._fam.totalBalance)),
+      sessions: ms.reduce((a, m) => a + _earnerNum(m.sessions), 0),
+      sinceLast: minOf(ms.map(m => m.sinceLast)),
+      tenure: maxOf(ms.map(m => m.tenure)),
+    };
+  });
+}
+function _topEarnersSectionHtml(list, families) {
   if (list) window._topEarnersData = list;
+  if (families) window._topEarnersFamilies = families;
   list = window._topEarnersData || [];
+  families = window._topEarnersFamilies || [];
+  const hasFamilies = list.some(e => e.family_id != null && families.some(f => String(f.id) === String(e.family_id)));
+  const split = _earnerSplitFamilies();
+  const source = (hasFamilies && !split) ? _mergeFamilyEarners(list, families) : list;
   const key = _earnerPresetKey();
   const preset = _EARNER_PRESETS[key];
-  const ranked = _rankEarners(list, key);
+  const ranked = _rankEarners(source, key);
   const formula = Object.entries(preset.w).map(([k, w]) => `${fa(w)}٪ ${_EARNER_METRICS[k].label}`).join(' + ');
   const chips = Object.entries(_EARNER_PRESETS).map(([k, p]) =>
     `<button type="button" class="finance-range-btn ${k === key ? 'is-active' : ''}" onclick="changeEarnerPreset('${k}')">${p.icon} ${escapeHtml(p.label)}</button>`).join('');
   const rows = ranked.map((e, i) => `
       <div class="detail-row tp-earner-row" ${i >= 10 ? 'data-top-earner-extra style="display:none"' : ''} onclick="toggleEarnerBreakdown(this)" title="نمایش جزئیات امتیاز">
-        <span class="detail-key">${fa(i + 1)}. ${escapeHtml(e.name)} ${escapeHtml(e.lname)}</span>
+        <span class="detail-key">${fa(i + 1)}. ${e.isFamily ? '👨‍👩‍👧 ' : ''}${escapeHtml(e.name)} ${escapeHtml(e.lname)}${e.isFamily ? ` <span class="tp-earner-fam">${fa(e.memberNames.length)} نفر</span>` : ''}</span>
         <span class="detail-val"><span class="${key === 'money' ? 'amount-paid' : 'tp-earner-meta'}">${preset.show(e)}</span><span class="tp-earner-score">${fa(Math.round(e.rankScore))}</span></span>
       </div>
       <div class="tp-earner-breakdown" style="display:none">
+        ${e.isFamily ? `<div class="tp-earner-members">حساب مشترک: ${e.memberNames.map(escapeHtml).join('، ')}</div>` : ''}
         ${e.parts.map(p => `<div><span>${escapeHtml(p.label)}</span><b>${fa(Math.round(p.got))} از ${fa(p.max)}</b></div>`).join('')}
       </div>`).join('');
   return `
     <h3>${preset.icon} ${escapeHtml(preset.label)} ${_entityWord(true)} <span style="font-size:10px;color:var(--text3);font-weight:400">(${formula})</span></h3>
     <div class="finance-range tp-earner-presets" role="group" aria-label="معیار رتبه‌بندی">${chips}</div>
+    ${hasFamilies ? `<label class="tp-earner-split"><input type="checkbox" ${split ? 'checked' : ''} onchange="toggleEarnerSplit(this.checked)"> نمایش اعضای حساب مشترک به‌صورت جداگانه</label>` : ''}
     ${rows || `<div style="color:var(--text3);font-size:12px;padding:10px 0">${_entityWord(true)}ی با این معیار پیدا نشد.</div>`}
     ${ranked.length > 10 ? `
       <div style="display:flex;justify-content:center;padding-top:12px">
         <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" onclick="toggleTopEarners(this)">مشاهده ادامه</button>
       </div>` : ''}`;
+}
+function toggleEarnerSplit(on) {
+  window._earnerSplit = !!on;
+  try { localStorage.setItem('tp_earner_split', on ? '1' : '0'); } catch (_) {}
+  const box = document.getElementById('top-earners-box');
+  if (box) box.innerHTML = _topEarnersSectionHtml();
 }
 function changeEarnerPreset(key) {
   if (!_EARNER_PRESETS[key]) return;
@@ -886,7 +943,7 @@ async function _paintDashboard(syncing) {
   </div>` : ''}
 
   ${topEarners.length > 0 ? `
-  <div class="detail-section" id="top-earners-box" style="margin-top:14px">${_topEarnersSectionHtml(topEarners)}</div>` : ''}
+  <div class="detail-section" id="top-earners-box" style="margin-top:14px">${_topEarnersSectionHtml(topEarners, familyGroups)}</div>` : ''}
 
   <div class="detail-section" id="dashboard-income-report" style="margin-top:14px;scroll-margin-top:18px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
