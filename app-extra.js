@@ -17,21 +17,25 @@ function toggleTopEarners(button) {
 }
 
 // ── رتبه‌بندی مشتریان با قالب‌های قابل انتخاب ──────────────────────────────
-// هر معیار به نمره‌ی ۰ تا ۱ تبدیل می‌شود (نسبت به بیشترین مقدار بین مشتری‌ها) و
-// امتیاز نهایی = جمع وزن‌دار این نمره‌ها (۰ تا ۱۰۰). قالب «پول‌سازترین» دقیقاً همان
-// فرمول قبلی است (۷۰٪ مبلغ + ۳۰٪ سرعت پرداخت) تا ترتیب فعلی تغییر نکند.
+// هر معیار با «رتبه‌ی نسبی» به نمره‌ی ۰ تا ۱ تبدیل می‌شود: بهترین ۱، بدترین ۰ و
+// بقیه به نسبت جایگاهشان (مساوی‌ها نمره‌ی بالاتر را می‌گیرند). نسبت به «بزرگ‌ترین
+// مقدار» نمی‌سنجیم، چون یک مشتری خیلی بزرگ نمره‌ی بقیه را نزدیک صفر می‌کرد.
+// امتیاز نهایی = جمع وزن‌دار نمره‌ها (۰ تا ۱۰۰).
+// dir: ۱ یعنی «بیشتر بهتر»، ۱- یعنی «کمتر بهتر». pre(e): نمره‌ی ثابت در حالت خاص
+// (مثلاً بدون داده) — اگر عدد برگرداند، از رتبه‌بندی استفاده نمی‌شود.
 const _EARNER_METRICS = {
-  paid:     { label: 'میزان پرداختی', norm: (e, m) => _earnerNum(e.paid) / m.maxPaid },
-  speed:    { label: 'سرعت پرداخت',  norm: (e, m) => _earnerNum(e.paid) <= 0 ? 0 : (e.delay == null ? 0.5 : 1 - _earnerNum(e.delay) / m.maxDelay) },
-  noDebt:   { label: 'بدهی کم',       norm: (e, m) => 1 - _earnerNum(e.debt) / m.maxDebt },
-  sessions: { label: 'تعداد جلسات',   norm: (e, m) => _earnerNum(e.sessions) / m.maxSessions },
-  tenure:   { label: 'مدت همکاری',    norm: (e, m) => e.tenure == null ? 0 : _earnerNum(e.tenure) / m.maxTenure },
-  recent:   { label: 'فعالیت اخیر',   norm: (e, m) => e.sinceLast == null ? 0 : 1 - _earnerNum(e.sinceLast) / m.maxSince },
-  inactive: { label: 'مدت بی‌فعالیتی', norm: (e, m) => e.sinceLast == null ? 0 : _earnerNum(e.sinceLast) / m.maxSince },
+  paid:     { label: 'میزان پرداختی', dir: 1,  val: e => _earnerNum(e.paid) },
+  speed:    { label: 'سرعت پرداخت',  dir: -1, val: e => e.delay == null ? null : _earnerNum(e.delay),
+              pre: e => _earnerNum(e.paid) <= 0 ? 0 : (e.delay == null ? 0.5 : null) },
+  noDebt:   { label: 'بدهی کم',       dir: -1, val: e => _earnerNum(e.debt) },
+  sessions: { label: 'تعداد جلسات',   dir: 1,  val: e => _earnerNum(e.sessions) },
+  tenure:   { label: 'مدت همکاری',    dir: 1,  val: e => e.tenure == null ? null : _earnerNum(e.tenure), pre: e => e.tenure == null ? 0 : null },
+  recent:   { label: 'فعالیت اخیر',   dir: -1, val: e => e.sinceLast == null ? null : _earnerNum(e.sinceLast), pre: e => e.sinceLast == null ? 0 : null },
+  inactive: { label: 'مدت بی‌فعالیتی', dir: 1,  val: e => e.sinceLast == null ? null : _earnerNum(e.sinceLast), pre: e => e.sinceLast == null ? 0 : null },
 };
 function _earnerNum(v) { v = Number(v); return isFinite(v) ? v : 0; }
 const _EARNER_PRESETS = {
-  money:    { label: 'پول‌سازترین',   icon: '💰', w: { paid: 70, speed: 30 },
+  money:    { label: 'پول‌سازترین',   icon: '💰', w: { paid: 70, speed: 30 }, filter: e => _earnerNum(e.paid) > 0,
               show: e => `${fmt(e.paid)} تومان` },
   reliable: { label: 'خوش‌حساب‌ترین', icon: '🤝', w: { speed: 60, noDebt: 40 }, filter: e => _earnerNum(e.paid) > 0,
               show: e => _earnerNum(e.debt) > 0 ? `بدهی ${fmt(e.debt)}` : 'بدون بدهی' },
@@ -40,6 +44,7 @@ const _EARNER_PRESETS = {
   active:   { label: 'فعال‌ترین اخیر', icon: '⚡', w: { recent: 70, sessions: 30 }, filter: e => e.sinceLast != null,
               show: e => e.sinceLast === 0 ? 'امروز' : `${fa(e.sinceLast)} روز پیش` },
   risk:     { label: 'در خطر ریزش',   icon: '⚠️', w: { inactive: 60, paid: 40 }, filter: e => e.sinceLast != null && e.sinceLast >= 30 && _earnerNum(e.paid) > 0,
+              empty: 'هیچ کدام بیش از ۳۰ روز بی‌فعالیت نبوده‌اند 👍',
               show: e => `${fa(e.sinceLast)} روز بی‌فعالیت` },
 };
 function _earnerPresetKey() {
@@ -47,20 +52,31 @@ function _earnerPresetKey() {
   if (!k) { try { k = localStorage.getItem('tp_earner_preset'); } catch (_) {} }
   return _EARNER_PRESETS[k] ? k : 'money';
 }
+// نمره‌ی رتبه‌ی نسبی v بین مقادیر vals: سهم بقیه‌ای که بدتر یا مساوی‌اند.
+function _earnerRankScore(v, vals, dir) {
+  const n = vals.length;
+  if (n <= 1) return 1;
+  let worseOrEqual = -1; // خودِ v یک بار شمرده می‌شود
+  for (const x of vals) if (dir > 0 ? x <= v : x >= v) worseOrEqual++;
+  return Math.max(0, Math.min(1, worseOrEqual / (n - 1)));
+}
 function _rankEarners(list, key) {
   const preset = _EARNER_PRESETS[key];
-  const pos = arr => Math.max(1, ...arr.filter(v => v != null).map(_earnerNum));
-  const m = {
-    maxPaid: pos(list.map(e => e.paid)), maxDelay: pos(list.map(e => e.delay)), maxDebt: pos(list.map(e => e.debt)),
-    maxSessions: pos(list.map(e => e.sessions)), maxTenure: pos(list.map(e => e.tenure)), maxSince: pos(list.map(e => e.sinceLast)),
-  };
-  return list.filter(e => !preset.filter || preset.filter(e)).map(e => {
+  const rows = list.filter(e => !preset.filter || preset.filter(e));
+  const pools = {};
+  Object.keys(preset.w).forEach(k => {
+    const mt = _EARNER_METRICS[k];
+    pools[k] = rows.filter(e => !(mt.pre && mt.pre(e) != null)).map(mt.val).filter(v => v != null);
+  });
+  return rows.map(e => {
     const parts = Object.entries(preset.w).map(([k, w]) => {
-      const v = Math.max(0, Math.min(1, _EARNER_METRICS[k].norm(e, m) || 0));
-      return { label: _EARNER_METRICS[k].label, max: w, got: v * w };
+      const mt = _EARNER_METRICS[k];
+      const fixed = mt.pre ? mt.pre(e) : null;
+      const v = fixed != null ? fixed : (mt.val(e) == null ? 0 : _earnerRankScore(mt.val(e), pools[k], mt.dir));
+      return { label: mt.label, max: w, got: v * w };
     });
     return { ...e, rankScore: parts.reduce((a, p) => a + p.got, 0), parts };
-  }).sort((a, b) => b.rankScore - a.rankScore);
+  }).sort((a, b) => b.rankScore - a.rankScore || _earnerNum(b.paid) - _earnerNum(a.paid));
 }
 // حساب مشترک: معمولاً یک نفر برای همه‌ی اعضا پرداخت می‌کند، پس اعضای یک حساب مشترک
 // در رتبه‌بندی یک ردیف می‌شوند: مبلغ و جلسه‌ها جمع، بدهی = مانده‌ی کل حساب مشترک،
@@ -133,7 +149,7 @@ function _topEarnersSectionHtml(list, families) {
     <h3>${preset.icon} ${escapeHtml(preset.label)} ${_entityWord(true)} <span style="font-size:10px;color:var(--text3);font-weight:400">(${formula})</span></h3>
     <div class="finance-range tp-earner-presets" role="group" aria-label="معیار رتبه‌بندی">${chips}</div>
     ${hasFamilies ? `<label class="tp-earner-split"><input type="checkbox" ${split ? 'checked' : ''} onchange="toggleEarnerSplit(this.checked)"> نمایش اعضای حساب مشترک به‌صورت جداگانه</label>` : ''}
-    ${rows || `<div style="color:var(--text3);font-size:12px;padding:10px 0">${_entityWord(true)}ی با این معیار پیدا نشد.</div>`}
+    ${rows || `<div style="color:var(--text3);font-size:12px;padding:10px 0">${preset.empty ? escapeHtml(preset.empty) : `${_entityWord(true)}ی با این معیار پیدا نشد.`}</div>`}
     ${ranked.length > 10 ? `
       <div style="display:flex;justify-content:center;padding-top:12px">
         <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" onclick="toggleTopEarners(this)">مشاهده ادامه</button>
