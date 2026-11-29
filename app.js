@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3847596f71';
+const TP_ASSET_V = 'tp22298a22b2';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -5079,7 +5079,14 @@ const _gdrive = {
   },
 
   setSyncStatusUI(status, msg) {
-    if (status !== 'syncing') this._lastStatus = { status, msg, at: Date.now() };
+    if (status !== 'syncing') {
+      // Re-shown statuses carry a " — ساعت hh:mm" suffix; store the bare text
+      // (and keep the original time) so the suffix is never stacked.
+      const bare = String(msg || '').replace(/(?:\s—\sساعت\s[^—]*)+$/, '');
+      const prev = this._lastStatus;
+      const at = (prev && prev.status === status && prev.msg === bare) ? prev.at : Date.now();
+      this._lastStatus = { status, msg: bare, at };
+    }
     const el=document.getElementById('gdrive-status');
     if(!el)return;
     const icons={idle:'☁️',syncing:'⏳',ok:'✅',error:'❌'};
@@ -5758,7 +5765,14 @@ const _gcal = {
   },
 
   setStatusUI(status, msg) {
-    if (status !== 'syncing') this._lastStatus = { status, msg, at: Date.now() };
+    if (status !== 'syncing') {
+      // Re-shown statuses carry a " — ساعت hh:mm" suffix; store the bare text
+      // (and keep the original time) so the suffix is never stacked.
+      const bare = String(msg || '').replace(/(?:\s—\sساعت\s[^—]*)+$/, '');
+      const prev = this._lastStatus;
+      const at = (prev && prev.status === status && prev.msg === bare) ? prev.at : Date.now();
+      this._lastStatus = { status, msg: bare, at };
+    }
     const el=document.getElementById('gcal-status');
     if(!el)return;
     const icons={idle:'🗓️',syncing:'⏳',ok:'✅',error:'❌'};
@@ -6209,7 +6223,17 @@ const _gcal = {
           this.token=null;this.tokenExpiry=0;delete _db._gcal_token;delete _db._gcal_token_expiry;_save(false);
           throw new Error('نیاز به ورود مجدد');
         }
-        if(!res.ok)throw new Error('کد '+res.status);
+        if(!res.ok){
+          let why='';
+          if(res.status===403){
+            try{const e=(await res.clone().json())?.error||{};why=[e.status,(e.errors||[]).map(x=>x.reason).join(','),(e.details||[]).map(x=>x.reason).join(','),e.message].join(' ');}catch(err){}
+          }
+          if(/SERVICE_DISABLED|accessNotConfigured|has not been used|is disabled/i.test(why))
+            throw new Error('Google Calendar API در پروژهٔ گوگل فعال نیست؛ در Google Cloud Console آن را Enable کن');
+          if(res.status===403)
+            throw new Error('گوگل اجازهٔ خواندن این تقویم را نداد (کد 403)؛ «قطع» و دوباره «اتصال با گوگل» را بزن و Select all را تیک بزن');
+          throw new Error('کد '+res.status);
+        }
         const data = await res.json();
         for(const ev of (data.items||[])){
           const result = this._upsertImportedTodo(ev);
