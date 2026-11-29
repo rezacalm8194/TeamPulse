@@ -4773,6 +4773,7 @@ function _undoTodoTick(t) {
       ? _rewindRecurringTemplateFromSnapshot(t)
       : null;
     if (template) {
+      try { if (typeof _gcal !== 'undefined') _gcal.onOccurrenceUndone(t, template); } catch (e) {}
       if (occDate) {
         template.date_jalali = occDate;
         template.scheduled_date = occDate;
@@ -4800,6 +4801,7 @@ function _undoTodoTick(t) {
       }
       return;
     }
+    try { if (typeof _gcal !== 'undefined') _gcal.onOccurrenceUndone(t, null); } catch (e) {}
     t.done = false;
     t.archived = false;
     t._snapshot = false;
@@ -5200,6 +5202,7 @@ async function _resolveAllOverdueTodos(action) {
         _advanceRecurringTodoOccurrence(t, scheduledDate);
       } else {
         t.done = true; t.done_at = new Date().toISOString(); t.completedAt = t.done_at; t.completed_at = t.done_at; t.status = 'late_completed'; t.updated_at = t.done_at;
+        try { _gcal.onTodoStateChanged(t); } catch (e) {}
       }
     } else if (action === 'skip') {
       if (_isTodoRecurring(t)) {
@@ -6663,6 +6666,7 @@ async function updateTodo(id) {
       };
       _db.todos.push(occurrence);
       _advanceRecurringTodoOccurrence(t, originalScheduledDate);
+      try { _gcal.onOccurrenceDetached(t, originalScheduledDate); } catch (e) {}
       _save();
       if (remindMin > 0 && time && dateJalali) _scheduleTodoNotification(occurrence.id, title, dateJalali, time, remindMin);
       if (syncGcalWanted && dateJalali) _gcal.upsertEvent(occurrence);
