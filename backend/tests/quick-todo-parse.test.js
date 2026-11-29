@@ -197,3 +197,31 @@ test('add-todo modal has quick capture box and save uses parser', () => {
   assert.match(fn(todos, 'saveTodo'), /_collectQuickTodosForSave/);
   assert.match(fn(todos, 'saveTodo'), /todo-quick/);
 });
+
+test('quick todo parser reads a day + month name ("24 اسفند")', () => {
+  const ctx = load();
+  const key = d => ctx._jalaliKey(d);
+  // گزارش کاربر: تاریخ نادیده گرفته می‌شد و «24 اسفند» در عنوان می‌ماند
+  let [item] = ctx._parseQuickTodos('مریم بابایی 24 اسفند ساعت 19', { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(item.title, 'مریم بابایی');
+  assert.equal(key(item.dateJalali), key('۱۴۰۵/۱۲/۲۴'));
+  assert.equal(item.time, '19:00');
+  // ارقام فارسی، «ام»، «ماه» و سال صریح
+  [item] = ctx._parseQuickTodos('۵ام مهر ماه ۱۴۰۶ جلسه با علی', { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(item.title, 'جلسه با علی');
+  assert.equal(key(item.dateJalali), key('۱۴۰۶/۰۷/۰۵'));
+  // روزی که امسال گذشته → سال بعد
+  [item] = ctx._parseQuickTodos('تماس با رضا 3 فروردین', { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(key(item.dateJalali), key('۱۴۰۶/۰۱/۰۳'));
+  // ماهی که با «م» شروع می‌شود و عدد بین ۱۳ تا ۲۳ (نباید ساعت حساب شود)
+  [item] = ctx._parseQuickTodos('15 مرداد جلسه', { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(key(item.dateJalali), key('۱۴۰۶/۰۵/۱۵'));
+  assert.equal(item.time, '');
+  // روز نامعتبر دست نمی‌خورد
+  [item] = ctx._parseQuickTodos('31 مهر تماس', { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(key(item.dateJalali), key('۱۴۰۵/۰۹/۰۸'));
+});
+
+test('quick todo voice button sits on the textarea, not on the preview list', () => {
+  assert.match(todos, /<div class="todo-quick-input">\s*<textarea class="form-textarea" id="todo-quick"/);
+});

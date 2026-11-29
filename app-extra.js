@@ -32,6 +32,12 @@ const _EARNER_METRICS = {
   tenure:   { label: 'مدت همکاری',    dir: 1,  val: e => e.tenure == null ? null : _earnerNum(e.tenure), pre: e => e.tenure == null ? 0 : null },
   recent:   { label: 'فعالیت اخیر',   dir: -1, val: e => e.sinceLast == null ? null : _earnerNum(e.sinceLast), pre: e => e.sinceLast == null ? 0 : null },
   inactive: { label: 'مدت بی‌فعالیتی', dir: 1,  val: e => e.sinceLast == null ? null : _earnerNum(e.sinceLast), pre: e => e.sinceLast == null ? 0 : null },
+  // «در خطر ریزش»: بیشتر = خطر بیشتر. بدون دیس‌لایک یعنی بدون خطر از این بابت (نه رتبه‌ی مساوی).
+  dislikes: { label: 'دیس‌لایک جلسات', dir: 1,  val: e => _earnerNum(e.dislikes), pre: e => _earnerNum(e.dislikes) <= 0 ? 0 : null },
+  lowPaid:  { label: 'پرداخت کم',     dir: -1, val: e => _earnerNum(e.paid) },
+  // هیچ پرداختی نداشته = بیشترین خطر؛ پرداخت دارد ولی تأخیر نامعلوم = نصف
+  slowPay:  { label: 'پرداخت دیر',    dir: 1,  val: e => e.delay == null ? null : _earnerNum(e.delay),
+              pre: e => _earnerNum(e.paid) <= 0 ? 1 : (e.delay == null ? 0.5 : null) },
 };
 function _earnerNum(v) { v = Number(v); return isFinite(v) ? v : 0; }
 const _EARNER_PRESETS = {
@@ -43,14 +49,177 @@ const _EARNER_PRESETS = {
               show: e => `${fa(_earnerNum(e.sessions))} جلسه${e.tenure != null ? ` · ${fa(Math.round(e.tenure / 30))} ماه` : ''}` },
   active:   { label: 'فعال‌ترین اخیر', icon: '⚡', w: { recent: 70, sessions: 30 }, filter: e => e.sinceLast != null,
               show: e => e.sinceLast === 0 ? 'امروز' : `${fa(e.sinceLast)} روز پیش` },
-  risk:     { label: 'در خطر ریزش',   icon: '⚠️', w: { inactive: 60, paid: 40 }, filter: e => e.sinceLast != null && e.sinceLast >= 30 && _earnerNum(e.paid) > 0,
-              empty: 'هیچ کدام بیش از ۳۰ روز بی‌فعالیت نبوده‌اند 👍',
-              show: e => `${fa(e.sinceLast)} روز بی‌فعالیت` },
+  risk:     { label: 'در خطر ریزش',   icon: '⚠️', w: { dislikes: 40, lowPaid: 30, slowPay: 30 },
+              // فقط کسانی که واقعاً مشتری بوده‌اند (جلسه یا پرداخت داشته‌اند)
+              filter: e => _earnerNum(e.sessions) > 0 || _earnerNum(e.paid) > 0,
+              empty: 'مشتری‌ای با جلسه یا پرداخت پیدا نشد.',
+              show: e => [_earnerNum(e.dislikes) > 0 ? `${fa(_earnerNum(e.dislikes))} 👎` : '',
+                          _earnerNum(e.paid) > 0 ? `${fmt(e.paid)} تومان` : 'بدون پرداخت'].filter(Boolean).join(' · ') },
 };
+// ── معیار سفارشی کاربر (اسلایدر وزن) ─────────────────────────────────────
+// وزن‌های خام اسلایدرها (۰ تا ۱۰۰) ذخیره می‌شوند و موقع استفاده به درصد با جمع ۱۰۰ تبدیل می‌شوند.
+// ذخیره در _db.meta.earner_custom (همراه بقیه‌ی داده‌های کسب‌وکار) + localStorage برای پشتیبان.
+const _EARNER_EDITABLE = {
+  paid:     'مبلغ بیشتر = امتیاز بیشتر',
+  speed:    'پرداخت سریع‌تر بعد از شروع پکیج = امتیاز بیشتر',
+  noDebt:   'بدهی کمتر = امتیاز بیشتر',
+  sessions: 'جلسه‌ی بیشتر = امتیاز بیشتر',
+  tenure:   'همکاری طولانی‌تر = امتیاز بیشتر',
+  recent:   'فعالیت تازه‌تر = امتیاز بیشتر',
+  inactive: 'غیبت طولانی‌تر = امتیاز بیشتر (برای پیدا کردن ریزشی‌ها)',
+  dislikes: 'دیس‌لایک بیشتر = امتیاز بیشتر (برای پیدا کردن ناراضی‌ها)',
+};
+const _EARNER_SHOW = {
+  paid:     e => `${fmt(_earnerNum(e.paid))} تومان`,
+  speed:    e => e.delay == null ? '' : `تأخیر ${fa(_earnerNum(e.delay))} روز`,
+  noDebt:   e => _earnerNum(e.debt) > 0 ? `بدهی ${fmt(e.debt)}` : 'بدون بدهی',
+  sessions: e => `${fa(_earnerNum(e.sessions))} جلسه`,
+  tenure:   e => e.tenure == null ? '' : `${fa(Math.round(e.tenure / 30))} ماه همکاری`,
+  recent:   e => e.sinceLast == null ? '' : (e.sinceLast === 0 ? 'امروز' : `${fa(e.sinceLast)} روز پیش`),
+  inactive: e => e.sinceLast == null ? '' : `${fa(e.sinceLast)} روز بی‌فعالیت`,
+  dislikes: e => `${fa(_earnerNum(e.dislikes))} 👎`,
+};
+function _earnerCleanCustom(c) {
+  if (!c || typeof c !== 'object' || !c.w) return null;
+  const w = {};
+  Object.keys(_EARNER_EDITABLE).forEach(k => { w[k] = Math.max(0, Math.min(100, Math.round(Number(c.w[k]) || 0))); });
+  return { name: String(c.name || '').trim().slice(0, 30) || 'معیار من', w };
+}
+function _earnerCustomSaved() {
+  let c = null;
+  try { if (typeof _db !== 'undefined' && _db && _db.meta && _db.meta.earner_custom) c = _db.meta.earner_custom; } catch (_) {}
+  if (!c) { try { c = JSON.parse(localStorage.getItem('tp_earner_custom') || 'null'); } catch (_) {} }
+  c = _earnerCleanCustom(c);
+  return c && Object.values(c.w).some(v => v > 0) ? c : null;
+}
+// وزن‌های خام → درصدهای صحیح با جمع دقیق ۱۰۰ (بزرگ‌ترین باقیمانده)
+function _earnerPercents(raw) {
+  const ents = Object.entries(raw).filter(([, v]) => v > 0);
+  const sum = ents.reduce((a, [, v]) => a + v, 0);
+  if (!sum) return {};
+  const parts = ents.map(([k, v]) => { const x = v * 100 / sum; return { k, f: Math.floor(x), r: x - Math.floor(x) }; });
+  let left = 100 - parts.reduce((a, p) => a + p.f, 0);
+  parts.slice().sort((a, b) => b.r - a.r).forEach(p => { if (left > 0) { p.f++; left--; } });
+  const out = {};
+  parts.forEach(p => { if (p.f > 0) out[p.k] = p.f; });
+  return out;
+}
+function _earnerBuildPreset(c) {
+  const w = _earnerPercents(c.w);
+  const top = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+  return { label: c.name, icon: '⚙️', w, isCustom: true,
+           show: e => top.map(k => _EARNER_SHOW[k] ? _EARNER_SHOW[k](e) : '').filter(Boolean).join(' · ') || '—' };
+}
+function _earnerSyncCustomPreset() {
+  const c = _earnerCustomSaved();
+  if (c) _EARNER_PRESETS.custom = _earnerBuildPreset(c); else delete _EARNER_PRESETS.custom;
+  if (window._earnerDraft) _EARNER_PRESETS.__draft = _earnerBuildPreset(window._earnerDraft); else delete _EARNER_PRESETS.__draft;
+}
 function _earnerPresetKey() {
+  _earnerSyncCustomPreset();
+  if (window._earnerDraft) return '__draft';
   let k = window._earnerPreset;
   if (!k) { try { k = localStorage.getItem('tp_earner_preset'); } catch (_) {} }
-  return _EARNER_PRESETS[k] ? k : 'money';
+  return (_EARNER_PRESETS[k] && k !== '__draft') ? k : 'money';
+}
+function _earnerRerender() {
+  const box = document.getElementById('top-earners-box');
+  if (box) box.innerHTML = _topEarnersSectionHtml();
+}
+function openEarnerCustom() {
+  const saved = _earnerCustomSaved();
+  if (saved) {
+    window._earnerDraft = saved;
+  } else {
+    // شروع از قالب فعلی (فقط معیارهای قابل تنظیم)؛ اگر چیزی نماند، از «پول‌سازترین»
+    const cur = _EARNER_PRESETS[_earnerPresetKey()] || _EARNER_PRESETS.money;
+    let w = {};
+    Object.entries(cur.w).forEach(([k, v]) => { if (_EARNER_EDITABLE[k]) w[k] = v; });
+    if (!Object.keys(w).length) w = { ..._EARNER_PRESETS.money.w };
+    window._earnerDraft = _earnerCleanCustom({ name: 'معیار من', w });
+  }
+  _earnerRerender();
+  const ed = document.querySelector('#top-earners-box .tp-earner-editor');
+  if (ed && ed.scrollIntoView) { try { ed.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (_) {} }
+}
+function earnerCustomInput(el) {
+  const d = window._earnerDraft;
+  if (!d || !el || !_EARNER_EDITABLE[el.dataset.metric]) return;
+  d.w[el.dataset.metric] = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0)));
+  _earnerSyncCustomPreset();
+  const pct = _earnerPercents(d.w);
+  const box = document.getElementById('top-earners-box');
+  if (!box) return;
+  box.querySelectorAll('[data-earner-pct]').forEach(sp => {
+    const v = pct[sp.getAttribute('data-earner-pct')] || 0;
+    sp.textContent = `${fa(v)}٪`;
+    sp.classList.toggle('is-zero', !v);
+  });
+  const f = box.querySelector('#tp-earner-formula');
+  if (f) f.textContent = _earnerFormulaText(_EARNER_PRESETS.__draft);
+  const list = box.querySelector('#tp-earner-list');
+  if (list) list.innerHTML = _earnerListHtml();
+  const save = box.querySelector('.tp-ee-save');
+  if (save) save.disabled = !Object.keys(pct).length;
+}
+function earnerCustomName(el) {
+  if (!window._earnerDraft || !el) return;
+  window._earnerDraft.name = String(el.value || '').slice(0, 30);
+}
+async function saveEarnerCustom() {
+  const d = _earnerCleanCustom(window._earnerDraft);
+  if (!d || !Object.values(d.w).some(v => v > 0)) { showToast('حداقل یک معیار را بیشتر از صفر بگذارید', 'error'); return; }
+  try { localStorage.setItem('tp_earner_custom', JSON.stringify(d)); } catch (_) {}
+  try { if (window.api && window.api.meta && window.api.meta.update) await window.api.meta.update({ earner_custom: d }); } catch (err) { console.warn('earner_custom save failed', err); }
+  window._earnerDraft = null;
+  window._earnerPreset = 'custom';
+  try { localStorage.setItem('tp_earner_preset', 'custom'); } catch (_) {}
+  _earnerRerender();
+  showToast(`معیار «${d.name}» ذخیره شد`, 'success');
+}
+function cancelEarnerCustom() {
+  window._earnerDraft = null;
+  _earnerRerender();
+}
+async function deleteEarnerCustom() {
+  const saved = _earnerCustomSaved();
+  if (!saved) { cancelEarnerCustom(); return; }
+  const ok = await tpConfirm(`معیار «${saved.name}» حذف شود؟`, { title: 'حذف معیار سفارشی', danger: true, okText: 'حذف', cancelText: 'انصراف' });
+  if (ok !== true) return;
+  try { localStorage.removeItem('tp_earner_custom'); } catch (_) {}
+  try { if (window.api && window.api.meta && window.api.meta.update) await window.api.meta.update({ earner_custom: null }); } catch (err) { console.warn('earner_custom delete failed', err); }
+  window._earnerDraft = null;
+  window._earnerPreset = 'money';
+  try { localStorage.setItem('tp_earner_preset', 'money'); } catch (_) {}
+  _earnerRerender();
+}
+function _earnerFormulaText(preset) {
+  const ents = Object.entries((preset && preset.w) || {});
+  return ents.length ? `(${ents.map(([k, w]) => `${fa(w)}٪ ${_EARNER_METRICS[k].label}`).join(' + ')})` : '';
+}
+function _earnerEditorHtml() {
+  const d = window._earnerDraft;
+  if (!d) return '';
+  const pct = _earnerPercents(d.w);
+  const rows = Object.entries(_EARNER_EDITABLE).map(([k, hint]) => `
+      <div class="tp-ee-row">
+        <div class="tp-ee-label"><b>${escapeHtml(_EARNER_METRICS[k].label)}</b><small>${escapeHtml(hint)}</small></div>
+        <input type="range" class="tp-ee-range" min="0" max="100" step="5" value="${d.w[k] || 0}" data-metric="${k}" oninput="earnerCustomInput(this)" aria-label="${escapeHtml(_EARNER_METRICS[k].label)}">
+        <span class="tp-ee-pct ${pct[k] ? '' : 'is-zero'}" data-earner-pct="${k}">${fa(pct[k] || 0)}٪</span>
+      </div>`).join('');
+  const hasSaved = !!_earnerCustomSaved();
+  return `
+    <div class="tp-earner-editor">
+      <div class="tp-ee-title">⚙️ ساخت معیار دلخواه</div>
+      <input type="text" class="form-input tp-ee-name" maxlength="30" value="${escapeHtml(d.name)}" placeholder="نام معیار، مثلاً «مشتری‌های ارزشمند من»" oninput="earnerCustomName(this)">
+      <div class="tp-ee-hint">وزن هر معیار را با اسلایدر تعیین کنید. درصدها خودکار حساب می‌شوند و لیست پایین همان لحظه دوباره مرتب می‌شود.</div>
+      ${rows}
+      <div class="tp-ee-actions">
+        <button type="button" class="btn btn-primary btn-sm tp-ee-save" onclick="saveEarnerCustom()" ${Object.keys(pct).length ? '' : 'disabled'}>💾 ذخیره</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="cancelEarnerCustom()">انصراف</button>
+        ${hasSaved ? '<button type="button" class="btn btn-ghost btn-sm tp-ee-del" onclick="deleteEarnerCustom()">🗑 حذف معیار</button>' : ''}
+      </div>
+    </div>`;
 }
 // نمره‌ی رتبه‌ی نسبی v بین مقادیر vals: سهم بقیه‌ای که بدتر یا مساوی‌اند.
 function _earnerRankScore(v, vals, dir) {
@@ -117,25 +286,27 @@ function _mergeFamilyEarners(list, families) {
       delay: delayFromDays != null ? delayFromDays : minOf(ms.map(m => m.delay)),
       debt: Math.max(0, _earnerNum(x._fam.totalBalance)),
       sessions: ms.reduce((a, m) => a + _earnerNum(m.sessions), 0),
+      likes: ms.reduce((a, m) => a + _earnerNum(m.likes), 0),
+      dislikes: ms.reduce((a, m) => a + _earnerNum(m.dislikes), 0),
       sinceLast: minOf(ms.map(m => m.sinceLast)),
       tenure: maxOf(ms.map(m => m.tenure)),
     };
   });
 }
-function _topEarnersSectionHtml(list, families) {
-  if (list) window._topEarnersData = list;
-  if (families) window._topEarnersFamilies = families;
-  list = window._topEarnersData || [];
-  families = window._topEarnersFamilies || [];
+function _earnerSource() {
+  const list = window._topEarnersData || [];
+  const families = window._topEarnersFamilies || [];
   const hasFamilies = list.some(e => e.family_id != null && families.some(f => String(f.id) === String(e.family_id)));
   const split = _earnerSplitFamilies();
-  const source = (hasFamilies && !split) ? _mergeFamilyEarners(list, families) : list;
+  return { source: (hasFamilies && !split) ? _mergeFamilyEarners(list, families) : list, hasFamilies, split };
+}
+function _earnerListHtml() {
   const key = _earnerPresetKey();
   const preset = _EARNER_PRESETS[key];
-  const ranked = _rankEarners(source, key);
-  const formula = Object.entries(preset.w).map(([k, w]) => `${fa(w)}٪ ${_EARNER_METRICS[k].label}`).join(' + ');
-  const chips = Object.entries(_EARNER_PRESETS).map(([k, p]) =>
-    `<button type="button" class="finance-range-btn ${k === key ? 'is-active' : ''}" onclick="changeEarnerPreset('${k}')">${p.icon} ${escapeHtml(p.label)}</button>`).join('');
+  if (!preset || !Object.keys(preset.w || {}).length) {
+    return `<div style="color:var(--text3);font-size:12px;padding:10px 0">حداقل یک معیار را بیشتر از صفر بگذارید تا رتبه‌بندی نمایش داده شود.</div>`;
+  }
+  const ranked = _rankEarners(_earnerSource().source, key);
   const rows = ranked.map((e, i) => `
       <div class="detail-row tp-earner-row" ${i >= 10 ? 'data-top-earner-extra style="display:none"' : ''} onclick="toggleEarnerBreakdown(this)" title="نمایش جزئیات امتیاز">
         <span class="detail-key">${fa(i + 1)}. ${e.isFamily ? '👨‍👩‍👧 ' : ''}${escapeHtml(e.name)} ${escapeHtml(e.lname)}${e.isFamily ? ` <span class="tp-earner-fam">${fa(e.memberNames.length)} نفر</span>` : ''}</span>
@@ -146,14 +317,28 @@ function _topEarnersSectionHtml(list, families) {
         ${e.parts.map(p => `<div><span>${escapeHtml(p.label)}</span><b>${fa(Math.round(p.got))} از ${fa(p.max)}</b></div>`).join('')}
       </div>`).join('');
   return `
-    <h3>${preset.icon} ${escapeHtml(preset.label)} ${_entityWord(true)} <span style="font-size:10px;color:var(--text3);font-weight:400">(${formula})</span></h3>
-    <div class="finance-range tp-earner-presets" role="group" aria-label="معیار رتبه‌بندی">${chips}</div>
-    ${hasFamilies ? `<label class="tp-earner-split"><input type="checkbox" ${split ? 'checked' : ''} onchange="toggleEarnerSplit(this.checked)"> نمایش اعضای حساب مشترک به‌صورت جداگانه</label>` : ''}
     ${rows || `<div style="color:var(--text3);font-size:12px;padding:10px 0">${preset.empty ? escapeHtml(preset.empty) : `${_entityWord(true)}ی با این معیار پیدا نشد.`}</div>`}
     ${ranked.length > 10 ? `
       <div style="display:flex;justify-content:center;padding-top:12px">
         <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" onclick="toggleTopEarners(this)">مشاهده ادامه</button>
       </div>` : ''}`;
+}
+function _topEarnersSectionHtml(list, families) {
+  if (list) window._topEarnersData = list;
+  if (families) window._topEarnersFamilies = families;
+  const { hasFamilies, split } = _earnerSource();
+  const key = _earnerPresetKey();
+  const preset = _EARNER_PRESETS[key];
+  const editing = key === '__draft';
+  const chips = Object.entries(_EARNER_PRESETS).filter(([k]) => k !== '__draft').map(([k, p]) =>
+    `<button type="button" class="finance-range-btn ${k === key ? 'is-active' : ''}" onclick="changeEarnerPreset('${k}')">${p.icon} ${escapeHtml(p.label)}</button>`).join('')
+    + `<button type="button" class="finance-range-btn tp-earner-custom-btn ${editing ? 'is-active' : ''}" onclick="openEarnerCustom()" title="ساخت یا ویرایش معیار دلخواه">${_EARNER_PRESETS.custom ? '✎ ویرایش معیار' : '⚙️ معیار دلخواه'}</button>`;
+  return `
+    <h3>${preset.icon} ${escapeHtml(preset.label)} ${_entityWord(true)} <span id="tp-earner-formula" style="font-size:10px;color:var(--text3);font-weight:400">${_earnerFormulaText(preset)}</span></h3>
+    <div class="finance-range tp-earner-presets" role="group" aria-label="معیار رتبه‌بندی">${chips}</div>
+    ${_earnerEditorHtml()}
+    ${hasFamilies ? `<label class="tp-earner-split"><input type="checkbox" ${split ? 'checked' : ''} onchange="toggleEarnerSplit(this.checked)"> نمایش اعضای حساب مشترک به‌صورت جداگانه</label>` : ''}
+    <div id="tp-earner-list">${_earnerListHtml()}</div>`;
 }
 function toggleEarnerSplit(on) {
   window._earnerSplit = !!on;
@@ -162,7 +347,9 @@ function toggleEarnerSplit(on) {
   if (box) box.innerHTML = _topEarnersSectionHtml();
 }
 function changeEarnerPreset(key) {
-  if (!_EARNER_PRESETS[key]) return;
+  _earnerSyncCustomPreset();
+  if (!_EARNER_PRESETS[key] || key === '__draft') return;
+  window._earnerDraft = null; // انتخاب قالب دیگر = خروج از ویرایش بدون ذخیره
   window._earnerPreset = key;
   try { localStorage.setItem('tp_earner_preset', key); } catch (_) {}
   const box = document.getElementById('top-earners-box');

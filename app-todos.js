@@ -5410,6 +5410,14 @@ function _extractQuickTodoDate(line, defaults) {
     dateJalali = _formatJalali(+dateMatch[1], +dateMatch[2], +dateMatch[3]);
     work = work.replace(dateMatch[0], ' ');
   }
+  if (!dateMatch) {
+    const monthMatch = work.match(new RegExp(_quickTodoMonthDateSrc()));
+    const monthDate = monthMatch ? _quickTodoMonthDate(monthMatch, todayParts) : null;
+    if (monthDate) {
+      dateJalali = monthDate;
+      work = work.replace(monthMatch[0], ' ');
+    }
+  }
   if (!dateJalali && weekday) {
     dateJalali = _quickTodoNextWeekday(todayParts, weekday.js);
     work = work.replace(new RegExp('(?:این\\s+)?' + weekday.re.source), ' ');
@@ -5485,6 +5493,23 @@ function _guessQuickTodoCategory(title, fallback) {
   return fallback || 'general';
 }
 
+// تاریخ با نام ماه: «24 اسفند»، «24ام اسفند»، «24 اسفند 1405»، «24 اسفند ماه»
+const _QUICK_TODO_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+function _quickTodoMonthDateSrc() {
+  return '(\\d{1,2})\\s*(?:ام|م)?\\s*(' + _QUICK_TODO_MONTHS.join('|') + ')(?![\\u0600-\\u06FF])(?:\\s*ماه(?![\\u0600-\\u06FF]))?(?:\\s*(?:سال\\s*)?(1[34]\\d{2}))?';
+}
+// سال گفته نشده: امسال؛ اگر آن روز امسال گذشته باشد، سال بعد. روز نامعتبر (مثلاً 31 مهر) → null
+function _quickTodoMonthDate(m, todayParts) {
+  const d = parseInt(m[1], 10);
+  const mo = _QUICK_TODO_MONTHS.indexOf(m[2]) + 1;
+  if (!mo || !d) return null;
+  let y = m[3] ? parseInt(m[3], 10) : todayParts[0];
+  if (!m[3] && (mo < todayParts[1] || (mo === todayParts[1] && d < todayParts[2]))) y += 1;
+  const maxD = typeof _jalaliDaysInMonth === 'function' ? _jalaliDaysInMonth(y, mo) : (mo <= 6 ? 31 : 30);
+  if (d > maxD) return null;
+  return _formatJalali(y, mo, d);
+}
+
 function _quickTodoDateAnchorRe() {
   const weekday = '(?:جمعه|پنج[\\s‌]*شنبه|چهارشنبه|سه[\\s‌]*شنبه|دوشنبه|یکشنبه|شنبه)';
   const nextWeek = 'هفته[\\s]*(?:ی\\s*)?(?:آینده|بعد|دیگر|دیگه)';
@@ -5493,7 +5518,8 @@ function _quickTodoDateAnchorRe() {
     '\\d+\\s*(?:روز|ماه|سال)[\\s]*(?:ی\\s*)?(?:دیگه|دیگر|بعد)|' +
     '(?:این\\s+)?' + weekday + '(?:\\s+' + nextWeek + ')?|' +
     nextWeek + '(?:\\s+' + weekday + ')?|' +
-    '(14\\d{2}|13\\d{2})[\\/\\-]\\d{1,2}[\\/\\-]\\d{1,2}',
+    '(14\\d{2}|13\\d{2})[\\/\\-]\\d{1,2}[\\/\\-]\\d{1,2}|' +
+    _quickTodoMonthDateSrc(),
     'g'
   );
 }
@@ -5508,6 +5534,7 @@ function _quickTodoTokenSpecs() {
   const period = '(?:صبح|ظهر|عصر|شب(?!نبه)|بعد[\\s]*از[\\s]*ظهر)';
   return [
     { type: 'date', re: /^(?:پس[\s-]*فردا|امروز|فردا)/ },
+    { type: 'date', re: new RegExp('^' + _quickTodoMonthDateSrc()) },
     { type: 'date', re: /^\d+\s*(?:روز|ماه|سال)[\s]*(?:ی\s*)?(?:دیگه|دیگر|بعد)/ },
     { type: 'date', re: new RegExp('^(?:این\\s+)?' + weekday + '(?:\\s+' + nextWeek + ')?') },
     { type: 'date', re: new RegExp('^' + nextWeek + '(?:\\s+' + weekday + ')?') },
@@ -5875,7 +5902,9 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
 
   openModal('✅ کار جدید', `
     <div class="form-group full todo-quick-box">
-      <textarea class="form-textarea" id="todo-quick" rows="4" oninput="_updateQuickTodoPreview()" autofocus placeholder="هر خط یک کار — مثلاً:&#10;چهارشنبه هفته آینده جلسه با فاطمه&#10;فردا ۱۰ صبح تماس با فاطمه ۳۰ دقیقه"></textarea>
+      <div class="todo-quick-input">
+        <textarea class="form-textarea" id="todo-quick" rows="4" oninput="_updateQuickTodoPreview()" autofocus placeholder="هر خط یک کار — مثلاً:&#10;چهارشنبه هفته آینده جلسه با فاطمه&#10;فردا ۱۰ صبح تماس با فاطمه ۳۰ دقیقه"></textarea>
+      </div>
       <div id="todo-quick-preview"></div>
     </div>
     <div class="form-group full">
