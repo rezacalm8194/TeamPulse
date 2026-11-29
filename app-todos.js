@@ -513,6 +513,7 @@ function _todoFormSections() {
   return {
     quick: [
       quickCapture,
+      formGroup,
     ],
     details: [
       titleGroup,
@@ -6222,6 +6223,7 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
+    if (created.length === 1) _todoFormApply(created[0], _todoFormCollect());
     created.forEach(t => _db.todos.push(t));
     await _commitNewTodos(created, false);
     return;
