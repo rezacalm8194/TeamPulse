@@ -6333,3 +6333,13 @@ body { top: 0 !important; }
 .todo-form-person b{color:var(--accent2);font-weight:700}
 .todo-form-person small{flex-basis:100%;font-size:10px;color:var(--text3)}
 .todo-quick-hit.is-form-active{border-color:var(--accent)!important;box-shadow:0 0 0 1px var(--accent)}
+
+/* کار جدید: دعوت واضح‌تر به ساخت فرم */
+.todo-form-cta{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1.5px dashed rgba(124,106,247,.55);border-radius:12px;background:linear-gradient(135deg,rgba(124,106,247,.12),rgba(124,106,247,.04))}
+.todo-form-cta-icon{font-size:26px;line-height:1;flex:0 0 auto;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(124,106,247,.18)}
+.todo-form-cta-body{flex:1;min-width:0}
+.todo-form-cta-title{font-size:14px;font-weight:800;color:var(--text);margin-bottom:4px}
+.todo-form-cta-text{font-size:11.5px;color:var(--text2);line-height:1.9}
+.todo-form-cta-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+/* تعداد رویدادهایی که به Google Calendar می‌روند */
+.todo-gcal-count{font-size:11px;color:var(--accent2);font-weight:600}
