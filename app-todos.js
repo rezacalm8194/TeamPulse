@@ -5274,6 +5274,49 @@ function _faNumWordValue(token) {
   return found ? found[1] : null;
 }
 
+// روز ماه با حروف قبل از نام ماه → عدد: «بیست و چهارم اسفند» → «24 اسفند»، «پنجم»، «سوم»، «اول»، «سی‌ام»
+// (فهرست جدا از _FA_NUM_WORDS تا تشخیص ساعت/مدت دست نخورد). بدون lookbehind، چون Safari قدیمی پشتیبانی نمی‌کند.
+function _quickTodoDayWordRe() {
+  if (_quickTodoDayWordRe._re) return _quickTodoDayWordRe._re;
+  const units = ['یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
+  const teens = ['ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'];
+  const words = [];
+  units.forEach((u, i) => words.push([u, i + 1]));
+  teens.forEach((t, i) => words.push([t, i + 10]));
+  words.push(['بیست', 20]);
+  units.forEach((u, i) => words.push(['بیست و ' + u, 21 + i]));
+  words.push(['سی', 30], ['سی و یک', 31]);
+  const variants = [];
+  words.forEach(([w, n]) => {
+    const forms = [w, w + 'م', w + ' ام'];
+    if (/سه$/.test(w)) forms.push(w.replace(/سه$/, 'سوم'));
+    if (w === 'یک') forms.push('اول');
+    forms.forEach(f => variants.push([f, n]));
+  });
+  variants.sort((a, b) => b[0].length - a[0].length);
+  const map = new Map(variants.map(([f, n]) => [f.replace(/\s+/g, ' '), n]));
+  const alt = variants.map(([f]) => f.replace(/ /g, '\\s+')).join('|');
+  _quickTodoDayWordRe._re = {
+    re: new RegExp('(^|[^\\u0600-\\u06FF])(' + alt + ')\\s+(' + _QUICK_TODO_MONTHS.join('|') + ')(?![\\u0600-\\u06FF])', 'g'),
+    map,
+  };
+  return _quickTodoDayWordRe._re;
+}
+function _quickTodoDayWordsToDigits(s) {
+  const { re, map } = _quickTodoDayWordRe();
+  re.lastIndex = 0;
+  return s.replace(re, (all, pre, word, month) => {
+    const n = map.get(word.replace(/\s+/g, ' '));
+    return n ? pre + n + ' ' + month : all;
+  });
+}
+// باقی‌مانده‌ی تاریخ‌مانند در عنوان (یعنی تاریخی که تشخیص داده نشد)
+function _quickTodoLooksLikeDate(title) {
+  const t = String(title || '');
+  return new RegExp('(^|[^\\u0600-\\u06FF])(' + _QUICK_TODO_MONTHS.join('|') + ')(?![\\u0600-\\u06FF])').test(t)
+    || /(^|\D)\d{1,2}\s*[\/\-]\s*\d{1,2}(\D|$)/.test(t);
+}
+
 function _normalizeQuickTodoText(text) {
   let s = enDigits(String(text || ''))
     .replace(/[‌]/g, ' ')
@@ -5296,6 +5339,7 @@ function _normalizeQuickTodoText(text) {
     const n = _faNumWordValue(w);
     return (n != null ? n : w) + rest;
   });
+  s = _quickTodoDayWordsToDigits(s);
   return s;
 }
 
@@ -5644,7 +5688,8 @@ function _parseQuickTodoChunk(chunk, defaults) {
   const dated = _extractQuickTodoDate(chunk, defaults);
   const timed = _extractQuickTodoTime(dated.rest);
   const dur = _extractQuickTodoDuration(timed.rest);
-  const title = _cleanQuickTodoTitle(dur.rest);
+  const phoneLess = _cleanQuickTodoTitle(String(dur.rest || '').replace(_QUICK_TODO_PHONE_RE, ' '));
+  const title = phoneLess || _cleanQuickTodoTitle(dur.rest);
   if (!title) return null;
   const dateJalali = dated.dateJalali || defaults?.dateJalali || _formatJalali(..._quickTodoTodayParts(defaults));
   const time = timed.time || '';
@@ -5655,6 +5700,7 @@ function _parseQuickTodoChunk(chunk, defaults) {
     time,
     durationMin,
     category: _guessQuickTodoCategory(title, defaults?.category),
+    dateWarning: !dated.dateJalali && _quickTodoLooksLikeDate(title),
   };
 }
 
@@ -5813,6 +5859,129 @@ function _quickTodoRemindOptions(selected) {
   return opts.map(([val, label]) => `<option value="${val}" ${cur === val ? 'selected' : ''}>${label}</option>`).join('');
 }
 
+// ── پر کردن خودکار «فرم کار» از متن سریع ─────────────────────────────────
+// فقط وقتی متن سریع «یک» کار است. فیلدی که کاربر خودش پر/ویرایش کرده دست نمی‌خورد:
+// فقط فیلد خالی یا فیلدی که قبلاً خودمان پر کرده‌ایم (window._todoQuickAuto) عوض می‌شود.
+const _QUICK_TODO_PHONE_RE = /(?:\+98|0098|0)?9\d{2}[\s-]?\d{3}[\s-]?\d{4}(?!\d)/g;
+const _QUICK_TODO_CUSTOMER_TYPES = ['عروس', 'داماد', 'ساقدوش', 'جدید', 'قدیمی', 'ویژه', 'دائمی', 'حضوری', 'آنلاین', 'همراه'];
+const _QUICK_TODO_LEAD_WORDS = ['مشتری', 'جلسه', 'تماس', 'قرار', 'زنگ', 'پیگیری', 'با', 'برای', 'کار', 'خانم', 'آقای', 'آقا', 'و'];
+function _quickTodoNormPhone(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  const m = d.match(/9\d{9}$/);
+  return m ? '0' + m[0] : '';
+}
+function _quickTodoFieldAliases(f) {
+  const label = String(f.label || '').trim();
+  const out = label ? [label] : [];
+  if (/نام/.test(label)) out.push('نام');
+  if (/اتاق/.test(label)) out.push('شماره اتاق', 'اتاق');
+  if (/تعداد/.test(label)) out.push('تعداد');
+  if (f.type === 'location' || /لوکیشن|آدرس|محل|مکان/.test(label)) out.push('لوکیشن', 'آدرس', 'محل', 'مکان');
+  if (f.type === 'phone' || /تماس|موبایل|تلفن|همراه/.test(label)) out.push('شماره تماس', 'تلفن', 'موبایل', 'شماره');
+  return [...new Set(out)].sort((a, b) => b.length - a.length);
+}
+function _quickTodoWordRe(word) {
+  return new RegExp('(^|[^\\u0600-\\u06FF])' + String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '(?![\\u0600-\\u06FF])');
+}
+// حدس مقدار فیلدها از متن. خروجی: { [fieldId]: value }
+function _quickTodoFormGuess(fields, rawText, title) {
+  const text = String(rawText || '');
+  const out = {};
+  const used = [];
+  const list = (fields || []).filter(f => f && f.id != null);
+  const allAliases = list.flatMap(_quickTodoFieldAliases);
+  const stopRe = new RegExp('[،,؛;\\n]|(?:^|\\s)(?:ساعت|امروز|فردا|پس\\s*فردا|' + allAliases.map(a => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('|') + ')(?![\\u0600-\\u06FF])');
+  const phone = (text.match(_QUICK_TODO_PHONE_RE) || [])[0] || '';
+  const phoneNorm = _quickTodoNormPhone(phone);
+  if (phone) used.push(phone);
+  // ۱) «برچسب + مقدار»
+  list.forEach(f => {
+    if (f.type === 'phone' || f.type === 'select') return;
+    for (const alias of _quickTodoFieldAliases(f)) {
+      if (alias === 'شماره' || alias === 'شماره تماس' || alias === 'تلفن' || alias === 'موبایل') continue;
+      const m = text.match(new RegExp('(^|[^\\u0600-\\u06FF])(' + alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + ')\\s*[:：]?\\s*'));
+      if (!m) continue;
+      const after = text.slice(m.index + m[0].length);
+      let val = '';
+      if (f.type === 'number') {
+        const n = after.match(/^(\d+)/);
+        val = n ? n[1] : '';
+      } else {
+        const cut = after.search(stopRe);
+        val = (cut >= 0 ? after.slice(0, cut) : after).replace(_QUICK_TODO_PHONE_RE, ' ').trim().split(/\s+/).slice(0, 6).join(' ');
+      }
+      if (val) { out[f.id] = val; used.push(m[2] + ' ' + val, val); break; }
+    }
+  });
+  // ۲) الگوهای خاص هر نوع
+  list.forEach(f => {
+    if (out[f.id]) return;
+    const label = String(f.label || '');
+    if (f.type === 'phone' || /تماس|موبایل|تلفن|همراه/.test(label)) {
+      if (phoneNorm) out[f.id] = phoneNorm;
+    } else if (f.type === 'select') {
+      const opt = (f.options || []).slice().sort((a, b) => b.length - a.length).find(o => o && _quickTodoWordRe(o).test(text));
+      if (opt) { out[f.id] = opt; used.push(opt); }
+    } else if (f.type === 'number' && /تعداد|نفر/.test(label)) {
+      const m = text.match(/(\d+)\s*(?:نفر|نفره|تا|عدد)(?![؀-ۿ])/);
+      if (m) { out[f.id] = m[1]; used.push(m[0]); }
+    } else if (f.type === 'location' || /لوکیشن|آدرس|محل|مکان/.test(label)) {
+      const url = text.match(/https?:\/\/\S+/);
+      const hall = text.match(/(?:^|[^؀-ۿ])((?:تالار|باغ|هتل|سالن)\s+[؀-ۿ]+(?:\s+[؀-ۿ]+)?)/);
+      if (url) { out[f.id] = url[0]; used.push(url[0]); }
+      else if (hall) {
+        const stopWords = new Set(allAliases.flatMap(a => a.split(/\s+/)).concat(['ساعت', 'امروز', 'فردا', 'تعداد', 'نفر']));
+        const parts = hall[1].split(/\s+/);
+        const v = parts[0] + (parts[1] && !stopWords.has(parts[1]) ? ' ' + parts[1] : '');
+        out[f.id] = v; used.push(v);
+      }
+    }
+  });
+  // ۳) نام: باقی‌مانده‌ی عنوان بعد از حذف کلمه‌های کلیدی و مقدارهای پیدا شده
+  const nameField = list.find(f => !out[f.id] && (f.type === 'text' || !f.type) && /نام/.test(String(f.label || '')));
+  if (nameField) {
+    let rest = ' ' + String(title || '').replace(_QUICK_TODO_PHONE_RE, ' ') + ' ';
+    used.concat(Object.values(out)).filter(Boolean).sort((a, b) => b.length - a.length).forEach(u => { rest = rest.split(u).join(' '); });
+    rest = rest.replace(/\d+/g, ' ');
+    ['مادر عروس', 'مادر داماد', 'خواهر عروس', 'خواهر داماد', 'دوست عروس'].forEach(ph => { rest = rest.split(ph).join(' '); });
+    // «مشتری عروس علی محمدی»: نوع مشتری (عروس، داماد، جدید…) بخشی از نام نیست
+    let words = rest.split(/\s+/).filter(w => w && !_QUICK_TODO_LEAD_WORDS.includes(w) && /^[؀-ۿ]+$/.test(w));
+    words = words.filter(w => !_QUICK_TODO_CUSTOMER_TYPES.includes(w));
+    if (words.length >= 1 && words.length <= 4) out[nameField.id] = words.join(' ');
+  }
+  return out;
+}
+function _quickTodoSyncForm(items, rawText) {
+  const d = window._todoFormDraft;
+  const box = document.getElementById('todo-form-fields');
+  if (!d || !d.form || !box) return { filled: [], skipped: false };
+  const auto = window._todoQuickAuto || (window._todoQuickAuto = {});
+  const guess = items.length === 1 ? _quickTodoFormGuess(d.form.fields, _normalizeQuickTodoText(rawText), items[0].title) : {};
+  const filled = [];
+  (d.form.fields || []).forEach(f => {
+    const el = [...box.querySelectorAll('.todo-ff')].find(x => x.getAttribute('data-ff') === String(f.id));
+    if (!el) return;
+    const cur = String(el.value || '').trim();
+    const mine = auto[f.id] != null && cur === auto[f.id];
+    const next = guess[f.id] || '';
+    if (next && (cur === '' || mine)) {
+      if (cur !== next) {
+        el.value = next;
+        el.classList.remove('todo-ff-auto'); void el.offsetWidth; el.classList.add('todo-ff-auto');
+      }
+      auto[f.id] = next;
+      filled.push(f.label);
+    } else if (!next && mine) {
+      el.value = ''; // از متن پاک شد → از فرم هم پاک شود
+      delete auto[f.id];
+      el.classList.remove('todo-ff-auto');
+    } else if (cur !== '' && !mine) {
+      delete auto[f.id]; // کاربر خودش ویرایش کرده
+    }
+  });
+  return { filled, skipped: items.length > 1 };
+}
+
 function _updateQuickTodoPreview() {
   const el = document.getElementById('todo-quick-preview');
   const ta = document.getElementById('todo-quick');
@@ -5822,13 +5991,18 @@ function _updateQuickTodoPreview() {
     return !(_quickTodoExtrasStore()[_quickTodoItemKey(item)] || {}).deleted;
   });
   if (!items.length) {
+    _quickTodoSyncForm([], '');
     el.innerHTML = ta.value.trim()
       ? '<div style="font-size:11px;color:var(--amber)">کاری برای ثبت نمانده. متن را عوض کن یا حذف را برگردان.</div>'
       : '';
     return;
   }
   const live = items.map(_mergeQuickTodoExtras);
-  el.innerHTML = `<div style="font-size:11px;color:var(--text2);margin-bottom:6px">${fa(live.length)} کار · جزئیات یا حذف برای هر مورد</div>` +
+  const formSync = _quickTodoSyncForm(items, ta.value);
+  const formNote = formSync.filled.length
+    ? `<div class="todo-quick-formnote">📝 در فرم پر شد: ${formSync.filled.map(escapeHtml).join('، ')}</div>`
+    : (formSync.skipped ? '<div class="todo-quick-formnote is-muted">📝 فرم فقط وقتی یک کار نوشته شود خودکار پر می‌شود.</div>' : '');
+  el.innerHTML = `<div style="font-size:11px;color:var(--text2);margin-bottom:6px">${fa(live.length)} کار · جزئیات یا حذف برای هر مورد</div>${formNote}` +
     live.map((item, idx) => {
       const parsed = items[idx];
       const others = live.filter((_, i) => i !== idx);
@@ -5840,6 +6014,9 @@ function _updateQuickTodoPreview() {
         if (c.kind === 'overlap') return `<div class="todo-quick-warn is-overlap">تداخل با «${escapeHtml(label)}»${where}</div>`;
         return `<div class="todo-quick-warn is-near">نزدیک به «${escapeHtml(label)}»${where} (${fa(c.gap)} دقیقه فاصله)</div>`;
       }).join('');
+      const dateWarn = parsed.dateWarning
+        ? `<div class="todo-quick-warn is-near is-date">⚠️ تاریخ تشخیص داده نشد؛ ${escapeHtml(DateService.disp(item.dateJalali))} ثبت می‌شود. اگر تاریخ دیگری منظورت است، آن را مثل «۲۴ اسفند» یا «۱۴۰۵/۱۲/۲۴» بنویس.</div>`
+        : '';
       const key = encodeURIComponent(_quickTodoItemKey(parsed));
       const extra = item.extraOpen ? `<div class="todo-quick-extra">
         <textarea class="form-textarea" rows="2" data-field="note" data-no-voice placeholder="توضیح همین کار" oninput="_patchQuickTodoExtra(this)">${escapeHtml(item.note || '')}</textarea>
@@ -5860,7 +6037,7 @@ function _updateQuickTodoPreview() {
             <button type="button" class="tq-del" onclick="_removeQuickTodoPreview(this)" title="حذف این کار">حذف</button>
           </div>
         </div>
-        ${warn}${extra}
+        ${dateWarn}${warn}${extra}
       </div>`;
     }).join('');
 }
@@ -7278,6 +7455,7 @@ function _todoFormBlockHtml(t) {
   const own = t && t.form ? t.form : null;
   let current = own;
   if (!t) current = _todoFormSnapshot(_todoFormById(cfg.default_id));
+  window._todoQuickAuto = {};
   window._todoFormDraft = {
     form: current ? JSON.parse(JSON.stringify(current)) : null,
     values: { ...(t?.form_values || {}) },
