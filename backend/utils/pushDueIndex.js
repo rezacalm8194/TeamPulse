@@ -340,6 +340,27 @@ function compactTodo(todo) {
   };
 }
 
+// Required fields of a todo's form (فرم کار) that are still empty. The todo
+// carries its own copy of the form's fields, so no template is needed here.
+function todoFormMissing(todo) {
+  const fields = todo && todo.form && Array.isArray(todo.form.fields) ? todo.form.fields : [];
+  const values = (todo && todo.form_values) || {};
+  return fields
+    .filter(f => f && f.required && !String(values[f.id] == null ? '' : values[f.id]).trim())
+    .map(f => String(f.label || '').trim())
+    .filter(Boolean);
+}
+
+// The evening before a todo's day, 20:00 Iran time.
+function todoFormWarningMs(dateJalali) {
+  const dayKey = jalaliDayKey(dateJalali);
+  if (!dayKey) return null;
+  const { gy, gm, gd } = gregorianDayKeyToParts(dayKey);
+  const prev = new Date(Date.UTC(gy, gm - 1, gd - 1));
+  const utc = iranWallTimeToUTC(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate(), '20:00');
+  return utc ? utc.getTime() : null;
+}
+
 function personNameFrom(rows, id) {
   const row = (rows || []).find(item => String(item?.id) === String(id));
   if (!row) return '';
@@ -384,6 +405,26 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
         todo: { ...compactTodo(t), scheduled_date: occurrenceDate },
       });
     }
+  }
+
+  // Todos whose form still misses required info: one push the evening before.
+  for (const t of (userData?.todos || [])) {
+    if (!t || t.done || t.archived || t._snapshot) continue;
+    if (!todoBelongsToAccount(t, ownerId)) continue;
+    const missing = todoFormMissing(t);
+    if (!missing.length) continue;
+    const scheduledDate = todoScheduledDate(t);
+    const fireMs = todoFormWarningMs(scheduledDate);
+    if (fireMs == null) continue;
+    const key = `todo-form:${accountId}:${t.id}:${scheduledDate}`;
+    if (delivered.has(key)) continue;
+    if (!isCatchableOrFuture(fireMs, nowMs, catchUpFor(key))) continue;
+    nextTimedMs = takeMin(nextTimedMs, fireMs);
+    pushItem(items, key, 'todo-form', fireMs, {
+      title: t.title,
+      missing,
+      todo: { ...compactTodo(t), scheduled_date: scheduledDate },
+    });
   }
 
   // Habits already ticked today do not need today's reminder.
@@ -698,7 +739,7 @@ function prunePushDeliveries(db, now, options = {}) {
   try {
     return db.prepare(`
       DELETE FROM push_deliveries
-      WHERE kind IN ('todo', 'habit', 'todo-created') AND sent_at < ?
+      WHERE kind IN ('todo', 'habit', 'todo-created', 'todo-form') AND sent_at < ?
     `).run(cutoff).changes || 0;
   } catch (_) {
     return 0;
@@ -735,6 +776,8 @@ module.exports = {
   pruneStalePushDueItems,
   prunePushDeliveries,
   todoReminderDates,
+  todoFormMissing,
+  todoFormWarningMs,
   loadIndexedKeys,
   parseStorageKey,
   storageKeyFor,
