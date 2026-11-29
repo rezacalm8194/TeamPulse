@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp99349ccda5';
+const TP_ASSET_V = 'tpbb8bbb646b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -27191,12 +27191,12 @@ function _todoDurationMinutes(t) {
 // deleting a template never changes existing todos, and the server can see
 // which required fields are still empty without the template.
 const TODO_FORM_TYPES = {
-  text: 'متن کوتاه',
-  textarea: 'متن چندخطی',
-  number: 'عدد',
-  phone: 'شماره تماس',
-  location: 'لوکیشن / آدرس',
-  select: 'انتخاب از لیست',
+  text: '🔤 متن کوتاه',
+  textarea: '📝 متن چندخطی',
+  number: '🔢 عدد',
+  phone: '📞 شماره تماس',
+  location: '📍 لوکیشن / آدرس',
+  select: '📋 انتخاب از لیست',
 };
 
 function _todoFormsCfg() {
