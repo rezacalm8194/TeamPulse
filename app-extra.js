@@ -9,9 +9,98 @@ function toggleTopEarners(button) {
   const shouldExpand = button.getAttribute('aria-expanded') !== 'true';
   section.querySelectorAll('[data-top-earner-extra]').forEach(row => {
     row.style.display = shouldExpand ? '' : 'none';
+    const bd = row.nextElementSibling;
+    if (!shouldExpand && bd && bd.classList.contains('tp-earner-breakdown')) { bd.style.display = 'none'; row.classList.remove('is-open'); }
   });
   button.setAttribute('aria-expanded', String(shouldExpand));
   button.textContent = shouldExpand ? 'نمایش کمتر' : 'مشاهده ادامه';
+}
+
+// ── رتبه‌بندی مشتریان با قالب‌های قابل انتخاب ──────────────────────────────
+// هر معیار به نمره‌ی ۰ تا ۱ تبدیل می‌شود (نسبت به بیشترین مقدار بین مشتری‌ها) و
+// امتیاز نهایی = جمع وزن‌دار این نمره‌ها (۰ تا ۱۰۰). قالب «پول‌سازترین» دقیقاً همان
+// فرمول قبلی است (۷۰٪ مبلغ + ۳۰٪ سرعت پرداخت) تا ترتیب فعلی تغییر نکند.
+const _EARNER_METRICS = {
+  paid:     { label: 'میزان پرداختی', norm: (e, m) => _earnerNum(e.paid) / m.maxPaid },
+  speed:    { label: 'سرعت پرداخت',  norm: (e, m) => _earnerNum(e.paid) <= 0 ? 0 : (e.delay == null ? 0.5 : 1 - _earnerNum(e.delay) / m.maxDelay) },
+  noDebt:   { label: 'بدهی کم',       norm: (e, m) => 1 - _earnerNum(e.debt) / m.maxDebt },
+  sessions: { label: 'تعداد جلسات',   norm: (e, m) => _earnerNum(e.sessions) / m.maxSessions },
+  tenure:   { label: 'مدت همکاری',    norm: (e, m) => e.tenure == null ? 0 : _earnerNum(e.tenure) / m.maxTenure },
+  recent:   { label: 'فعالیت اخیر',   norm: (e, m) => e.sinceLast == null ? 0 : 1 - _earnerNum(e.sinceLast) / m.maxSince },
+  inactive: { label: 'مدت بی‌فعالیتی', norm: (e, m) => e.sinceLast == null ? 0 : _earnerNum(e.sinceLast) / m.maxSince },
+};
+function _earnerNum(v) { v = Number(v); return isFinite(v) ? v : 0; }
+const _EARNER_PRESETS = {
+  money:    { label: 'پول‌سازترین',   icon: '💰', w: { paid: 70, speed: 30 },
+              show: e => `${fmt(e.paid)} تومان` },
+  reliable: { label: 'خوش‌حساب‌ترین', icon: '🤝', w: { speed: 60, noDebt: 40 }, filter: e => _earnerNum(e.paid) > 0,
+              show: e => _earnerNum(e.debt) > 0 ? `بدهی ${fmt(e.debt)}` : 'بدون بدهی' },
+  loyal:    { label: 'وفادارترین',    icon: '💎', w: { tenure: 50, sessions: 50 }, filter: e => e.tenure != null || _earnerNum(e.sessions) > 0,
+              show: e => `${fa(_earnerNum(e.sessions))} جلسه${e.tenure != null ? ` · ${fa(Math.round(e.tenure / 30))} ماه` : ''}` },
+  active:   { label: 'فعال‌ترین اخیر', icon: '⚡', w: { recent: 70, sessions: 30 }, filter: e => e.sinceLast != null,
+              show: e => e.sinceLast === 0 ? 'امروز' : `${fa(e.sinceLast)} روز پیش` },
+  risk:     { label: 'در خطر ریزش',   icon: '⚠️', w: { inactive: 60, paid: 40 }, filter: e => e.sinceLast != null && e.sinceLast >= 30 && _earnerNum(e.paid) > 0,
+              show: e => `${fa(e.sinceLast)} روز بی‌فعالیت` },
+};
+function _earnerPresetKey() {
+  let k = window._earnerPreset;
+  if (!k) { try { k = localStorage.getItem('tp_earner_preset'); } catch (_) {} }
+  return _EARNER_PRESETS[k] ? k : 'money';
+}
+function _rankEarners(list, key) {
+  const preset = _EARNER_PRESETS[key];
+  const pos = arr => Math.max(1, ...arr.filter(v => v != null).map(_earnerNum));
+  const m = {
+    maxPaid: pos(list.map(e => e.paid)), maxDelay: pos(list.map(e => e.delay)), maxDebt: pos(list.map(e => e.debt)),
+    maxSessions: pos(list.map(e => e.sessions)), maxTenure: pos(list.map(e => e.tenure)), maxSince: pos(list.map(e => e.sinceLast)),
+  };
+  return list.filter(e => !preset.filter || preset.filter(e)).map(e => {
+    const parts = Object.entries(preset.w).map(([k, w]) => {
+      const v = Math.max(0, Math.min(1, _EARNER_METRICS[k].norm(e, m) || 0));
+      return { label: _EARNER_METRICS[k].label, max: w, got: v * w };
+    });
+    return { ...e, rankScore: parts.reduce((a, p) => a + p.got, 0), parts };
+  }).sort((a, b) => b.rankScore - a.rankScore);
+}
+function _topEarnersSectionHtml(list) {
+  if (list) window._topEarnersData = list;
+  list = window._topEarnersData || [];
+  const key = _earnerPresetKey();
+  const preset = _EARNER_PRESETS[key];
+  const ranked = _rankEarners(list, key);
+  const formula = Object.entries(preset.w).map(([k, w]) => `${fa(w)}٪ ${_EARNER_METRICS[k].label}`).join(' + ');
+  const chips = Object.entries(_EARNER_PRESETS).map(([k, p]) =>
+    `<button type="button" class="finance-range-btn ${k === key ? 'is-active' : ''}" onclick="changeEarnerPreset('${k}')">${p.icon} ${escapeHtml(p.label)}</button>`).join('');
+  const rows = ranked.map((e, i) => `
+      <div class="detail-row tp-earner-row" ${i >= 10 ? 'data-top-earner-extra style="display:none"' : ''} onclick="toggleEarnerBreakdown(this)" title="نمایش جزئیات امتیاز">
+        <span class="detail-key">${fa(i + 1)}. ${escapeHtml(e.name)} ${escapeHtml(e.lname)}</span>
+        <span class="detail-val"><span class="${key === 'money' ? 'amount-paid' : 'tp-earner-meta'}">${preset.show(e)}</span><span class="tp-earner-score">${fa(Math.round(e.rankScore))}</span></span>
+      </div>
+      <div class="tp-earner-breakdown" style="display:none">
+        ${e.parts.map(p => `<div><span>${escapeHtml(p.label)}</span><b>${fa(Math.round(p.got))} از ${fa(p.max)}</b></div>`).join('')}
+      </div>`).join('');
+  return `
+    <h3>${preset.icon} ${escapeHtml(preset.label)} ${_entityWord(true)} <span style="font-size:10px;color:var(--text3);font-weight:400">(${formula})</span></h3>
+    <div class="finance-range tp-earner-presets" role="group" aria-label="معیار رتبه‌بندی">${chips}</div>
+    ${rows || `<div style="color:var(--text3);font-size:12px;padding:10px 0">${_entityWord(true)}ی با این معیار پیدا نشد.</div>`}
+    ${ranked.length > 10 ? `
+      <div style="display:flex;justify-content:center;padding-top:12px">
+        <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" onclick="toggleTopEarners(this)">مشاهده ادامه</button>
+      </div>` : ''}`;
+}
+function changeEarnerPreset(key) {
+  if (!_EARNER_PRESETS[key]) return;
+  window._earnerPreset = key;
+  try { localStorage.setItem('tp_earner_preset', key); } catch (_) {}
+  const box = document.getElementById('top-earners-box');
+  if (box) box.innerHTML = _topEarnersSectionHtml();
+}
+function toggleEarnerBreakdown(row) {
+  const next = row && row.nextElementSibling;
+  if (!next || !next.classList.contains('tp-earner-breakdown')) return;
+  const open = next.style.display === 'none';
+  next.style.display = open ? '' : 'none';
+  row.classList.toggle('is-open', open);
 }
 
 function toggleMonthlyIncome(button) {
@@ -797,18 +886,7 @@ async function _paintDashboard(syncing) {
   </div>` : ''}
 
   ${topEarners.length > 0 ? `
-  <div class="detail-section" style="margin-top:14px">
-    <h3>💰 پول‌سازترین ${_entityWord(true)} <span style="font-size:10px;color:var(--text3);font-weight:400">(۷۰٪ میزان پرداختی + ۳۰٪ سرعت پرداخت)</span></h3>
-    ${topEarners.map((e,i) => `
-      <div class="detail-row" ${i >= 10 ? 'data-top-earner-extra style="display:none"' : ''}>
-        <span class="detail-key">${fa(i+1)}. ${escapeHtml(e.name)} ${escapeHtml(e.lname)}</span>
-        <span class="detail-val amount-paid">${fmt(e.paid)} تومان</span>
-      </div>`).join('')}
-    ${topEarners.length > 10 ? `
-      <div style="display:flex;justify-content:center;padding-top:12px">
-        <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" onclick="toggleTopEarners(this)">مشاهده ادامه</button>
-      </div>` : ''}
-  </div>` : ''}
+  <div class="detail-section" id="top-earners-box" style="margin-top:14px">${_topEarnersSectionHtml(topEarners)}</div>` : ''}
 
   <div class="detail-section" id="dashboard-income-report" style="margin-top:14px;scroll-margin-top:18px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px">
@@ -4289,19 +4367,18 @@ function _instrBulkExport() {
   _instrExitSelectMode();
 }
 
-function _instrBulkDelete() {
+async function _instrBulkDelete() {
   const ids = [..._instrSelectedIds];
   if (!ids.length) return;
   const n = ids.length;
-  openModal('⚠️ تأیید حذف گروهی', `
-    <div style="text-align:center;padding:10px 0">
-      <div style="font-size:36px;margin-bottom:12px">🗑️</div>
-      <p style="font-size:14px;color:var(--text);margin-bottom:8px">آیا از حذف <strong>${fa(n)} مورد</strong> انتخاب‌شده مطمئن هستید؟</p>
-      <p style="font-size:12px;color:var(--text3);margin-top:10px">پوشه‌های انتخاب‌شده همراه با تمام زیرشاخه‌هایشان حذف می‌شوند. این عملیات قابل بازگشت نیست.</p>
-    </div>`, [
-    { label: '🗑️ بله، حذف شوند', cls: 'btn-primary" style="background:var(--red);border-color:var(--red)', action: '_confirmBulkDelete()' },
-    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
-  ]);
+  // از tpConfirm استفاده می‌کنیم (نه openModal): دیالوگ مستقل با z-index بالا و
+  // safe-area پایین که دکمه‌هایش روی آیفون همیشه دیده می‌شوند. در openModal دکمه‌ها
+  // داخل .modal (که transform دارد) position:fixed می‌شدند و روی iOS از دید خارج می‌شدند.
+  const ok = await tpConfirm(
+    `آیا از حذف ${fa(n)} مورد انتخاب‌شده مطمئن هستید؟\nپوشه‌های انتخاب‌شده همراه با تمام زیرشاخه‌هایشان حذف می‌شوند. این عملیات قابل بازگشت نیست.`,
+    { title: '⚠️ تأیید حذف گروهی', danger: true, okText: '🗑️ بله، حذف شوند', cancelText: 'انصراف' }
+  );
+  if (ok === true) await _confirmBulkDelete();
 }
 async function _confirmBulkDelete() {
   const ids = [..._instrSelectedIds];
@@ -4354,9 +4431,36 @@ function _ifToggleActions(btn) {
   if (window.event) window.event.stopPropagation();
   const card = btn.closest('._ifcard');
   if (!card) return;
+  // روی موبایل/لمسی ردیف دکمه‌های مخفی در ستون ۳۰ پیکسلی جا نمی‌شد و بیرون از کارت
+  // بریده می‌شد (یعنی لمس ⋮ ظاهراً هیچ کاری نمی‌کرد). به‌جایش یک منوی پایین‌صفحه باز می‌کنیم.
+  const touch = window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  if (touch && typeof _tpDialog === 'function') { _ifOpenActionsMenu(card); return; }
   const wasOpen = card.classList.contains('show-actions');
   document.querySelectorAll('._ifcard.show-actions').forEach(c => c.classList.remove('show-actions'));
   if (!wasOpen) card.classList.add('show-actions');
+}
+const _IF_ACTION_LABELS = { '✏️': '✏️ ویرایش', '📁': '📁 انتقال', '📋': '📋 کپی', '📌': '📌 حذف پین', '📍': '📍 پین', '🗑': '🗑 حذف' };
+async function _ifOpenActionsMenu(card) {
+  const srcBtns = [...card.querySelectorAll('._ifcard-actions > button')];
+  if (!srcBtns.length) return;
+  const buttons = srcBtns.map((b, i) => {
+    const icon = (b.textContent || '').trim();
+    const title = (b.getAttribute('title') || '').trim();
+    const label = title ? (icon + ' ' + title) : (_IF_ACTION_LABELS[icon] || icon);
+    return { label, value: 'a' + i, danger: icon === '🗑' };
+  });
+  buttons.push({ label: 'انصراف', value: 'cancel' });
+  const titleEl = card.querySelector('._ifcard-title');
+  const choice = await _tpDialog({
+    title: titleEl ? titleEl.textContent.trim() : '',
+    message: '',
+    buttons,
+    extraClass: 'tp-dialog-menu',
+  });
+  if (!choice || choice === 'cancel') return;
+  const target = srcBtns[+String(choice).slice(1)];
+  // دکمهٔ اصلی را کلیک می‌کنیم تا دقیقاً همان منطق موجود (ویرایش/انتقال/پین/حذف) اجرا شود.
+  if (target && target.isConnected) target.click();
 }
 if (!window._ifActionsOutsideClickBound) {
   window._ifActionsOutsideClickBound = true;
