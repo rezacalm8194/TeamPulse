@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp734e956aa3';
+const TP_ASSET_V = 'tp3847596f71';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4144,24 +4144,27 @@ window.api = {
         debt:s.balance,
         archived:!!s.archived,
       })).sort((a,b)=>b.debt-a.debt);
-      const todayDays=_jalaliApproxDays(_todayJalaliStr());
+      // روزشمار دقیق (نه تقریب ماه ۳۰ روزه) تا «چند روز پیش» و تأخیر پرداخت درست باشد
+      const _dayNum=str=>{const [jy,jm,jd]=_jalaliParse(str||'');if(!jy||!jm||!jd)return null;const [gy,gm,gd]=jalaliToGregorian(jy,jm,jd);const t=Date.UTC(gy,gm-1,gd);return isFinite(t)?Math.round(t/86400000):null;};
+      const todayDays=_dayNum(_todayJalaliStr());
       const earnerCandidates=summaries.map(s=>{
         // Indexed lookup: filtering the whole payments/packages arrays per
         // customer made this O(customers × rows) on large workspaces.
         const sp=_rowsForStudent('payments', s.id).filter(p=>(p.currency||'تومان')==='تومان');
         const pkg=_rowsForStudent('packages', s.id);
-        const startDays=pkg.map(p=>_jalaliApproxDays(p.start_date)).filter(d=>d!=null);
-        const payDays=sp.map(p=>_jalaliApproxDays(p.date_jalali)).filter(d=>d!=null);
+        const startDays=pkg.map(p=>_dayNum(p.start_date)).filter(d=>d!=null);
+        const payDays=sp.map(p=>_dayNum(p.date_jalali)).filter(d=>d!=null);
         let delay=null; if(startDays.length&&payDays.length)delay=Math.max(0,Math.min(...payDays)-Math.min(...startDays));
         // معیارهای اضافه برای قالب‌های رتبه‌بندی (خوش‌حساب/وفادار/فعال/در خطر ریزش)
         const ses=_rowsForStudent('sessions', s.id);
-        const sesDays=ses.map(x=>_jalaliApproxDays(x.date_jalali)).filter(d=>d!=null);
-        const activityDays=payDays.concat(sesDays);
+        const sesDays=ses.map(x=>_dayNum(x.date_jalali)).filter(d=>d!=null);
+        // تاریخ‌های آینده (جلسه/پرداخت برنامه‌ریزی‌شده) فعالیت محسوب نمی‌شوند
+        const activityDays=payDays.concat(sesDays).filter(d=>todayDays==null||d<=todayDays);
         const lastActivity=activityDays.length?Math.max(...activityDays):null;
         const firstDay=startDays.concat(activityDays);
         const sinceLast=(lastActivity!=null&&todayDays!=null)?Math.max(0,todayDays-lastActivity):null;
         const tenure=(firstDay.length&&todayDays!=null)?Math.max(0,todayDays-Math.min(...firstDay)):null;
-        return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),sessions:ses.length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
+        return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),sessions:ses.filter(x=>{const d=_dayNum(x.date_jalali);return d==null||todayDays==null||d<=todayDays;}).length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
       });
       const maxPaid=Math.max(1,...earnerCandidates.map(e=>e.paid));
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));
@@ -6058,6 +6061,20 @@ const _gcal = {
       this.clearToken();
       throw new Error('نیاز به ورود مجدد');
     }
+    let deniedReason='';
+    if(res.status===403){
+      try{
+        const ej=await res.clone().json();
+        const e=ej?.error||{};
+        deniedReason=[e.status,(e.errors||[]).map(x=>x.reason).join(','),(e.details||[]).map(x=>x.reason).join(','),e.message].join(' ');
+      }catch(e){}
+    }
+    const apiDisabled=/SERVICE_DISABLED|accessNotConfigured|has not been used|is disabled/i.test(deniedReason);
+    if(res.status===403 && apiDisabled){
+      const msg='Google Calendar API در پروژهٔ گوگل فعال نیست؛ در Google Cloud Console آن را Enable کن';
+      if(!silent)this.setStatusUI('error',msg);
+      throw new Error(msg);
+    }
     if(res.status===403 && allowReauth){
       if(!silent)this.setStatusUI('syncing','در حال به‌روزرسانی دسترسی Google Calendar...');
       token=await this.ensureToken({force:true});
@@ -6069,7 +6086,7 @@ const _gcal = {
     }
     if(!res.ok){
       const msg=res.status===403
-        ? 'دسترسی خواندن لیست تقویم‌ها تایید نشد؛ روی اتصال Google Calendar بزن و اجازه‌های گوگل را تایید کن'
+        ? 'دسترسی «دیدن لیست تقویم‌ها» تأیید نشد؛ «قطع» و دوباره «اتصال با گوگل» را بزن و در صفحهٔ گوگل Select all را تیک بزن'
         : 'کد '+res.status;
       if(!silent)this.setStatusUI('error',msg);
       throw new Error(msg);
@@ -6083,6 +6100,8 @@ const _gcal = {
       calendars.unshift({id:teamCalendarId,summary:'تقویم صاحب حساب ('+teamCalendarId+')',primary:false,accessRole:'writer',backgroundColor:''});
     }
     _db._gcal_calendars=calendars;
+    const primaryCal=(data.items||[]).find(c=>c.primary);
+    if(primaryCal && String(primaryCal.id||'').includes('@'))this.setEmail(primaryCal.id);
     if(teamCalendarId){
       _db._gcal_calendar_id=teamCalendarId;
     }else if(!_db._gcal_calendar_id || !calendars.some(c=>c.id===_db._gcal_calendar_id)){
@@ -6102,8 +6121,12 @@ const _gcal = {
       this.enabled=true;
       _db._gcal_enabled=true;
       _save(false);
-      await this.refreshCalendars({silent:true, allowReauth:true});
-      this.setStatusUI('ok','متصل شد ✓ تقویم مقصد: '+this.calendarName());
+      // Consent was just given, so never open a second Google window here.
+      let calWarn='';
+      try{ await this.refreshCalendars({silent:true, allowReauth:false}); }
+      catch(err){ calWarn=String(err?.message||err||''); }
+      if(calWarn)this.setStatusUI('error','متصل شد، ولی '+calWarn);
+      else this.setStatusUI('ok','متصل شد ✓ تقویم مقصد: '+this.calendarName());
       showToast('به Google Calendar متصل شدی ✓','success');
       const btn=document.getElementById('gcal-sync-btn');
       if(btn)btn.textContent='🔌 قطع Google Calendar';
@@ -6301,7 +6324,7 @@ const _gcal = {
     try{
       const targetCalendarId=this.calendarId();
       if(this.requiresTeamOwnerCalendar() && targetCalendarId==='primary'){
-        throw new Error('در دسترسی هم‌تیمی، ثبت در تقویم هستی مجاز نیست. در تنظیمات Google Calendar ایمیل تقویم فاطمه را وارد/انتخاب کن یا لینک دعوت را دوباره باز کن.');
+        throw new Error('در دسترسی هم‌تیمی، ثبت در تقویم خودت مجاز نیست. در تنظیمات Google Calendar ایمیل تقویم صاحب حساب را وارد/انتخاب کن یا لینک دعوت را دوباره باز کن.');
       }
       if(t.gcal_event_id && t.gcal_calendar_id && t.gcal_calendar_id!==targetCalendarId){
         await this.deleteEvent(t.gcal_event_id,t.gcal_calendar_id);
@@ -6317,7 +6340,7 @@ const _gcal = {
         // اگه رویداد قبلی روی کلندر پاک شده بود، دوباره بسازش
         if(res.status===404&&t.gcal_event_id){t.gcal_event_id=null;return this.upsertEvent(t);}
         if((res.status===403||res.status===404) && targetCalendarId!=='primary'){
-          throw new Error('به تقویم '+targetCalendarId+' دسترسی نوشتن نداریم؛ فاطمه باید این تقویم را با دسترسی Make changes to events برای هستی Share کند.');
+          throw new Error('به تقویم '+targetCalendarId+' دسترسی نوشتن نداریم؛ صاحب حساب باید این تقویم را با دسترسی Make changes to events برای اکانت گوگل تو Share کند.');
         }
         throw new Error('کد '+res.status);
       }
@@ -14861,15 +14884,15 @@ async function renderSettings() {
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input class="form-input" id="gcal-owner-calendar-email" type="email" inputmode="email" dir="ltr"
               value="${escapeHtml(_db._gcal_owner_calendar_email || _teamAccessSession()?.ownerEmail || '')}"
-              placeholder="fatemehasantabar7073@gmail.com" style="flex:1;min-width:220px;text-align:left">
+              placeholder="owner@gmail.com" style="flex:1;min-width:220px;text-align:left">
             <button class="btn btn-ghost" onclick="gcalSaveOwnerCalendarEmailUI()">ذخیره مقصد</button>
           </div>
         </div>` : ''}
       <div id="gcal-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gcal.enabled?'':'display:none'}">${_gcal.enabled ? escapeHtml(_gcal.email ? ('✅ متصل به: ' + _gcal.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
       <div id="gcal-status" style="font-size:11px;color:var(--text3);min-height:18px;padding:4px 0"></div>
-      <p style="font-size:10px;color:var(--text3);margin-top:4px">
-        برای ثبت در تقویم فاطمه، تقویم فاطمه باید در Google Calendar برای این اکانت با دسترسی Make changes to events اشتراک‌گذاری شده باشد، سپس همین‌جا آن را به عنوان مقصد انتخاب کن.
-      </p>
+      ${_teamAccessSession() ? `<p style="font-size:10px;color:var(--text3);margin-top:4px">
+        برای ثبت در تقویم صاحب حساب، او باید تقویمش را در Google Calendar برای اکانت گوگل تو با دسترسی Make changes to events اشتراک‌گذاری کند؛ سپس همین‌جا آن را به عنوان مقصد انتخاب کن.
+      </p>` : ''}
     </div>
 
     <div class="detail-section" id="gdrive-settings">
