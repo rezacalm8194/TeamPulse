@@ -297,3 +297,56 @@ test('quick todo form sync never overwrites what the user typed', () => {
   assert.match(todos, /if \(next && \(cur === '' \|\| mine\)\)/);
   assert.match(todos, /window\._todoQuickAuto = \{\};/);
 });
+
+test('quick todo finds a plain address and keeps only the name in the title', () => {
+  const ctx = load();
+  const F = [
+    { id: 'n', label: 'نام و نام خانوادگی', type: 'text' },
+    { id: 'p', label: 'شماره تماس', type: 'phone' },
+    { id: 'l', label: 'لوکیشن', type: 'location' },
+    { id: 'r', label: 'شماره اتاق', type: 'number' },
+    { id: 'c', label: 'تعداد', type: 'number' },
+  ];
+  // گزارش کاربر: آدرس بدون کلمه‌ی «لوکیشن» شناخته نمی‌شد، نام خالی می‌ماند و عنوان همه‌چیز را داشت
+  const text = 'علی محمدی 09111234569 دبی خیابان اول ساختمان بهاران  شماره اتاق 5 تعداد 4 20 اسفندساعت 19';
+  const [item] = ctx._parseQuickTodos(text, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(ctx._jalaliKey(item.dateJalali), ctx._jalaliKey('۱۴۰۵/۱۲/۲۰'));
+  assert.equal(item.time, '19:00');
+  assert.deepEqual({ ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) },
+    { r: '5', c: '4', p: '09111234569', l: 'دبی خیابان اول ساختمان بهاران', n: 'علی محمدی' });
+  assert.equal(ctx._quickTodoTitleWithoutForm(item.title, F, text), 'علی محمدی');
+  // آدرس با کوچه/پلاک؛ عنوانی که فقط نام دارد دست نمی‌خورد
+  const t2 = 'مریم کوچه گلستان پلاک 4 فردا ساعت 9';
+  const [i2] = ctx._parseQuickTodos(t2, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(t2), i2.title).l, 'کوچه گلستان پلاک 4');
+  assert.equal(ctx._quickTodoTitleWithoutForm(i2.title, F, t2), 'مریم');
+  const t3 = '26 دی مشتری عروس ساعت 19 علی محمدی';
+  const [i3] = ctx._parseQuickTodos(t3, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+  assert.equal(ctx._quickTodoTitleWithoutForm(i3.title, F, t3), 'مشتری عروس علی محمدی');
+});
+
+test('quick todo save uses the title without form values', () => {
+  assert.match(todos, /return _quickTodoApplyFormTitles\(items, raw\);/);
+});
+
+test('customer-info preset asks for date and time before the phone number', () => {
+  const start = todos.indexOf('const _TODO_FORM_PRESET_SHINION');
+  const preset = todos.slice(start, todos.indexOf('];', start));
+  const order = ['نام و نام خانوادگی', "'تاریخ', type: 'date'", "'ساعت', type: 'time'", 'شماره تماس'].map(x => preset.indexOf(x));
+  assert.ok(order.every(i => i > 0), order.join(','));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.match(app, /date: '📅 تاریخ',\s*\n\s*time: '🕐 ساعت',/);
+  assert.match(todos, /if \(f\.type === 'date'\) return `<input/);
+  assert.match(todos, /if \(f\.type === 'time'\) return `<input \$\{common\} type="time"/);
+});
+
+test('quick todo marks whether the date was said explicitly (form date fills only then)', () => {
+  const ctx = load();
+  const opts = { todayJalali: '۱۴۰۵/۰۹/۰۸' };
+  assert.equal(ctx._parseQuickTodos('علی 20 اسفند ساعت 19', opts)[0].dateExplicit, true);
+  assert.equal(ctx._parseQuickTodos('تماس با علی', opts)[0].dateExplicit, false);
+  const F = [{ id: 'd', label: 'تاریخ', type: 'date' }, { id: 't', label: 'ساعت', type: 'time' }, { id: 'n', label: 'نام و نام خانوادگی', type: 'text' }];
+  const text = 'علی محمدی 20 اسفند ساعت 19';
+  const [item] = ctx._parseQuickTodos(text, opts);
+  assert.deepEqual({ ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) }, { n: 'علی محمدی' });
+});
