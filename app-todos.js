@@ -7030,11 +7030,11 @@ function _deleteTodoForever(id) {
 
 // ── Todo forms (فرم کار): manager, editor, fields in the todo modal ─────────
 const _TODO_FORM_PRESET_SHINION = [
-  { label: 'لوکیشن', type: 'location', required: true },
   { label: 'نام و نام خانوادگی', type: 'text', required: true },
+  { label: 'شماره تماس', type: 'phone', required: true },
+  { label: 'لوکیشن', type: 'location', required: true },
   { label: 'شماره اتاق', type: 'text', required: true },
   { label: 'تعداد', type: 'number', required: true },
-  { label: 'شماره تماس', type: 'phone', required: true },
 ];
 
 function _todoFormNewFieldId() {
@@ -7122,20 +7122,20 @@ function _openTodoFormsManager(fromTodo) {
 function _todoFormFieldRowHtml(f) {
   const field = f || { id: _todoFormNewFieldId(), label: '', type: 'text', required: false, options: [] };
   const typeOpts = Object.keys(TODO_FORM_TYPES).map(k => `<option value="${k}" ${field.type === k ? 'selected' : ''}>${TODO_FORM_TYPES[k]}</option>`).join('');
-  return `<div class="tpf-row" data-field-id="${escapeHtml(field.id)}" style="border:1px solid var(--border);border-radius:10px;padding:8px;margin-bottom:8px;background:var(--bg3)">
-    <div style="display:flex;gap:6px;align-items:center">
-      <input class="form-input tpf-label" placeholder="نام فیلد (مثلاً شماره اتاق)" value="${escapeHtml(field.label || '')}" style="flex:2;min-width:0">
-      <select class="form-input tpf-type" style="flex:1;min-width:0" onchange="_todoFormTypeChanged(this)">${typeOpts}</select>
-    </div>
-    <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
-      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" class="tpf-required" ${field.required ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> الزامی</label>
-      <input class="form-input tpf-options" placeholder="گزینه‌ها با ویرگول: عروس، مادر عروس" value="${escapeHtml((field.options || []).join('، '))}" style="flex:1;min-width:160px;${field.type === 'select' ? '' : 'display:none'}">
-      <span style="margin-right:auto;display:flex;gap:4px">
-        <button type="button" class="btn btn-ghost" style="padding:4px 8px" onclick="_todoFormMoveRow(this,-1)" title="بالا">▲</button>
-        <button type="button" class="btn btn-ghost" style="padding:4px 8px" onclick="_todoFormMoveRow(this,1)" title="پایین">▼</button>
-        <button type="button" class="btn btn-ghost" style="padding:4px 8px;color:var(--red)" onclick="_todoFormRemoveRow(this)" title="حذف فیلد">✕</button>
+  const mini = 'width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;border:1px solid var(--border2);background:var(--bg2);color:var(--text2);cursor:pointer;font-size:11px;flex-shrink:0';
+  // one line per field: order ▲▼ · name · type · required · remove
+  return `<div class="tpf-row" data-field-id="${escapeHtml(field.id)}" style="border:1px solid var(--border);border-radius:10px;padding:6px 8px;margin-bottom:6px;background:var(--bg3)">
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <span style="display:flex;flex-direction:column;gap:2px">
+        <button type="button" style="${mini};height:16px" onclick="_todoFormMoveRow(this,-1)" title="بالا" aria-label="بالا">▲</button>
+        <button type="button" style="${mini};height:16px" onclick="_todoFormMoveRow(this,1)" title="پایین" aria-label="پایین">▼</button>
       </span>
+      <input class="form-input tpf-label" placeholder="نام فیلد" value="${escapeHtml(field.label || '')}" style="flex:1.4;min-width:120px;padding:7px 9px">
+      <select class="form-input tpf-type" style="flex:1;min-width:120px;padding:7px 9px" onchange="_todoFormTypeChanged(this)">${typeOpts}</select>
+      <label title="اگر تا یک روز قبل پر نشود هشدار می‌دهد" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-required" ${field.required ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent)"> الزامی</label>
+      <button type="button" style="${mini};color:var(--red)" onclick="_todoFormRemoveRow(this)" title="حذف فیلد" aria-label="حذف فیلد">✕</button>
     </div>
+    <input class="form-input tpf-options" placeholder="گزینه‌های لیست با ویرگول: عروس، مادر عروس، ساقدوش" value="${escapeHtml((field.options || []).join('، '))}" style="margin-top:6px;padding:7px 9px;${field.type === 'select' ? '' : 'display:none'}">
   </div>`;
 }
 
