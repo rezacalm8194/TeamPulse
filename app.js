@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd315db162e';
+const TP_ASSET_V = 'tp19bea31743';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4011,8 +4011,8 @@ window.api = {
 
   sessions: {
     getAll: ()=>_P(_db.students.filter(s=>!s.archived).map(s=>{const sessions=_rowsForStudent('sessions',s.id).slice().sort((a,b)=>_jalaliKey(b.date_jalali)-_jalaliKey(a.date_jalali)||b.id-a.id);return{student_id:s.id,name:s.name,lname:s.lname,sessions};})),
-    add: (p)=>{ const createdAt=new Date().toISOString(); const followups=(p.followups||[]).map((f,i)=>_normalizeSessionFollowup(f,i)); const session={id:_nextId('sessions'),student_id:p.student_id,date_jalali:p.date,title:p.title||'',importance:p.importance||'normal',flagged:p.importance==='key',type:p.type||'آنلاین',duration_min:p.duration||60,note:p.note||'',extra_note:p.extra_note||'',followups,achievements:p.achievements||'',eval_form_id:p.eval_form_id||null,eval_period_id:p.eval_period_id||null,achievement_tags:p.achievement_tags||[],case_form_id:p.case_form_id||null,case_form_title:p.case_form_title||'',case_form_responses:p.case_form_responses||[],created_at:createdAt,updated_at:createdAt}; _db.sessions.push(session); session.followups.forEach(f=>_syncSessionFollowupReminder(session,f)); _save(); return _P({ok:true}); },
-    update: (p)=>{ const s=_db.sessions.find(x=>x.id===p.id); if(s){if(p.followups!==undefined){s.followups=(p.followups||[]).map((f,i)=>_normalizeSessionFollowup(f,i));s.followups.forEach(f=>_syncSessionFollowupReminder(s,f));}Object.assign(s,{date_jalali:p.date??s.date_jalali,title:p.title??s.title,importance:p.importance??s.importance,flagged:(p.importance??s.importance)==='key',type:p.type??s.type,duration_min:p.duration??s.duration_min,note:p.note??s.note,extra_note:p.extra_note??s.extra_note,achievements:p.achievements??s.achievements??'',eval_form_id:p.eval_form_id!==undefined?p.eval_form_id:s.eval_form_id,eval_period_id:p.eval_period_id!==undefined?p.eval_period_id:s.eval_period_id,achievement_tags:p.achievement_tags!==undefined?p.achievement_tags:(s.achievement_tags||[]),case_form_id:p.case_form_id!==undefined?p.case_form_id:s.case_form_id,case_form_title:p.case_form_title!==undefined?p.case_form_title:(s.case_form_title||''),case_form_responses:p.case_form_responses!==undefined?p.case_form_responses:(s.case_form_responses||[]),updated_at:new Date().toISOString()});_save();} return _P({ok:true}); },
+    add: (p)=>{ const createdAt=new Date().toISOString(); const followups=(p.followups||[]).map((f,i)=>_normalizeSessionFollowup(f,i)); const session={id:_nextId('sessions'),student_id:p.student_id,date_jalali:p.date,title:p.title||'',importance:p.importance||'normal',flagged:p.importance==='key',rating:_sessionRatingValue(p.rating),type:p.type||'آنلاین',duration_min:p.duration||60,note:p.note||'',extra_note:p.extra_note||'',followups,achievements:p.achievements||'',eval_form_id:p.eval_form_id||null,eval_period_id:p.eval_period_id||null,achievement_tags:p.achievement_tags||[],case_form_id:p.case_form_id||null,case_form_title:p.case_form_title||'',case_form_responses:p.case_form_responses||[],created_at:createdAt,updated_at:createdAt}; _db.sessions.push(session); session.followups.forEach(f=>_syncSessionFollowupReminder(session,f)); _save(); return _P({ok:true}); },
+    update: (p)=>{ const s=_db.sessions.find(x=>x.id===p.id); if(s){if(p.followups!==undefined){s.followups=(p.followups||[]).map((f,i)=>_normalizeSessionFollowup(f,i));s.followups.forEach(f=>_syncSessionFollowupReminder(s,f));}Object.assign(s,{date_jalali:p.date??s.date_jalali,title:p.title??s.title,importance:p.importance??s.importance,flagged:(p.importance??s.importance)==='key',rating:p.rating!==undefined?_sessionRatingValue(p.rating):(s.rating||''),type:p.type??s.type,duration_min:p.duration??s.duration_min,note:p.note??s.note,extra_note:p.extra_note??s.extra_note,achievements:p.achievements??s.achievements??'',eval_form_id:p.eval_form_id!==undefined?p.eval_form_id:s.eval_form_id,eval_period_id:p.eval_period_id!==undefined?p.eval_period_id:s.eval_period_id,achievement_tags:p.achievement_tags!==undefined?p.achievement_tags:(s.achievement_tags||[]),case_form_id:p.case_form_id!==undefined?p.case_form_id:s.case_form_id,case_form_title:p.case_form_title!==undefined?p.case_form_title:(s.case_form_title||''),case_form_responses:p.case_form_responses!==undefined?p.case_form_responses:(s.case_form_responses||[]),updated_at:new Date().toISOString()});_save();} return _P({ok:true}); },
     toggleFollowup: (p)=>{ const s=_db.sessions.find(x=>x.id===p.session_id); if(s){if(!s.followups)s.followups=[];const f=s.followups.find(x=>x.id===p.item_id);if(f){f.done=!f.done;_syncSessionFollowupReminder(s,f);s.updated_at=new Date().toISOString();_save();}} return _P({ok:true}); },
     addFollowup: (p)=>{ const s=_db.sessions.find(x=>x.id===p.session_id); if(s){if(!s.followups)s.followups=[];const maxId=Math.max(0,...s.followups.map(f=>f.id||0));const f=_normalizeSessionFollowup({id:maxId+1,text:p.text,done:false,due_date_jalali:p.due_date_jalali||p.due_date||'',reminder_id:null});s.followups.push(f);_syncSessionFollowupReminder(s,f);s.updated_at=new Date().toISOString();_save();} return _P({ok:true}); },
     updateFollowup: (p)=>{ const s=_db.sessions.find(x=>x.id===p.session_id); if(s){if(!s.followups)s.followups=[];const f=s.followups.find(x=>x.id===p.item_id);if(f){if(p.text!==undefined)f.text=p.text;if(p.due_date_jalali!==undefined||p.due_date!==undefined)f.due_date_jalali=String(p.due_date_jalali??p.due_date??'').trim();if(p.done!==undefined)f.done=!!p.done;_syncSessionFollowupReminder(s,f);s.updated_at=new Date().toISOString();_save();}} return _P({ok:true}); },
@@ -4164,7 +4164,7 @@ window.api = {
         const firstDay=startDays.concat(activityDays);
         const sinceLast=(lastActivity!=null&&todayDays!=null)?Math.max(0,todayDays-lastActivity):null;
         const tenure=(firstDay.length&&todayDays!=null)?Math.max(0,todayDays-Math.min(...firstDay)):null;
-        return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),sessions:ses.filter(x=>{const d=_dayNum(x.date_jalali);return d==null||todayDays==null||d<=todayDays;}).length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
+        return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),likes:ses.filter(x=>x.rating==='like').length,dislikes:ses.filter(x=>x.rating==='dislike').length,sessions:ses.filter(x=>{const d=_dayNum(x.date_jalali);return d==null||todayDays==null||d<=todayDays;}).length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
       });
       const maxPaid=Math.max(1,...earnerCandidates.map(e=>e.paid));
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));
@@ -13530,6 +13530,7 @@ async function openSessionDetail(sessionId) {
       <div class="detail-row"><span class="detail-key">عنوان</span><span class="detail-val">${escapeHtml(session.title) || '—'}</span></div>
       <div class="detail-row"><span class="detail-key">تاریخ</span><span class="detail-val">${DateService.disp(session.date_jalali)} (${jalaliWeekdayName(session.date_jalali)})</span></div>
       <div class="detail-row"><span class="detail-key">اهمیت</span><span class="detail-val">${session.importance==='key' ? 'مهم و کلیدی' : 'معمولی'}</span></div>
+      ${_sessionRatingDetailHtml(session)}
     </div>
     <div class="detail-section">
       <h3>توضیحات کامل</h3>
@@ -13719,6 +13720,14 @@ function _sessionEditorFieldsHtml(opts) {
           </div>
           <input type="hidden" id="f-ses-importance" value="${importance}">
         </div>
+        <div class="meta-row" title="در رتبه‌بندی «در خطر ریزش» استفاده می‌شود">
+          <span class="meta-icon">🎯</span>
+          <div class="seg-sm" id="f-ses-rating-seg">
+            <button type="button" data-val="like" class="${opts.rating === 'like' ? 'active' : ''}" onclick="_setSessionRatingSeg('like')">👍 عملگرا بود</button>
+            <button type="button" data-val="dislike" class="${opts.rating === 'dislike' ? 'active' : ''}" onclick="_setSessionRatingSeg('dislike')">👎 عملگرا نبود</button>
+          </div>
+          <input type="hidden" id="f-ses-rating" value="${opts.rating === 'like' || opts.rating === 'dislike' ? opts.rating : ''}">
+        </div>
       </div>
     </div>
 
@@ -13893,6 +13902,42 @@ async function openAddSessionGeneral(presetStudentId = null) {
     _updateSesPeriodBadge();
     _initSessionEditorUI();
   }, 0);
+}
+
+// 👍/👎 of a session (another click on the active one clears it)
+function _setSessionRatingSeg(val) {
+  const input = document.getElementById('f-ses-rating');
+  if (!input) return;
+  input.value = input.value === val ? '' : val;
+  document.querySelectorAll('#f-ses-rating-seg button').forEach(b => b.classList.toggle('active', b.dataset.val === input.value));
+}
+
+function _sessionRatingValue(v) {
+  return v === 'like' || v === 'dislike' ? v : '';
+}
+
+// From the session details window: save right away.
+function _rateSessionFromDetail(sessionId, val) {
+  const session = (_db.sessions || []).find(item => +item.id === +sessionId);
+  if (!session) return;
+  session.rating = session.rating === val ? '' : _sessionRatingValue(val);
+  session.updated_at = new Date().toISOString();
+  _save();
+  document.querySelectorAll(`[data-session-rating="${+sessionId}"] button`).forEach(b => {
+    const on = b.dataset.val === session.rating;
+    b.classList.toggle('active', on);
+    b.style.borderColor = on ? (b.dataset.val === 'like' ? 'var(--green)' : 'var(--red)') : 'var(--border2)';
+  });
+  showToast(session.rating ? 'ارزیابی جلسه ذخیره شد ✓' : 'ارزیابی جلسه برداشته شد', 'success');
+}
+
+function _sessionRatingDetailHtml(session) {
+  const btn = (val, label) => {
+    const on = session.rating === val;
+    const color = val === 'like' ? 'var(--green)' : 'var(--red)';
+    return `<button type="button" data-val="${val}" class="${on ? 'active' : ''}" onclick="_rateSessionFromDetail(${+session.id},'${val}')" style="padding:5px 12px;border-radius:8px;border:1.5px solid ${on ? color : 'var(--border2)'};background:var(--bg3);color:var(--text);cursor:pointer;font-family:var(--font);font-size:12px">${label}</button>`;
+  };
+  return `<div class="detail-row"><span class="detail-key">عملگرایی ${_entityWord()}</span><span class="detail-val" data-session-rating="${+session.id}" style="display:flex;gap:6px">${btn('like', '👍 عملگرا بود')}${btn('dislike', '👎 عملگرا نبود')}</span></div>`;
 }
 
 function _setImportanceSeg(val) {
@@ -14096,6 +14141,7 @@ async function saveSessionGeneral() {
     student_id: studentId, date,
     title,
     importance: document.getElementById('f-ses-importance')?.value || 'normal',
+    rating: _sessionRatingValue(document.getElementById('f-ses-rating')?.value),
     note,
     extra_note: document.getElementById('f-ses-extra')?.value,
     followups: (window._pendingFollowups || []).map(f => ({ text: f.text, due_date_jalali: f.due_date_jalali || '' })),
@@ -14147,6 +14193,7 @@ async function openEditSession(sessionId) {
       studentName: `${student.name} ${student.lname}`,
       date: session.date_jalali,
       importance: session.importance === 'key' ? 'key' : 'normal',
+      rating: session.rating || '',
       showStudentStatic: true,
       showChangeStudent: false,
       showStudentSelect: false,
@@ -14204,6 +14251,7 @@ async function saveEditSession(sessionId) {
     title,
     date,
     importance: document.getElementById('f-ses-importance')?.value,
+    rating: _sessionRatingValue(document.getElementById('f-ses-rating')?.value),
     note,
     extra_note: document.getElementById('f-ses-extra')?.value,
     achievements: document.getElementById('f-ses-achievements')?.value || '',
