@@ -292,10 +292,56 @@ test('quick todo text fills the task form fields', () => {
   assert.deepEqual(guess('تماس با مشتری').form, {});
 });
 
-test('quick todo form sync never overwrites what the user typed', () => {
-  assert.match(todos, /const mine = auto\[f\.id\] != null && cur === auto\[f\.id\]/);
-  assert.match(todos, /if \(next && \(cur === '' \|\| mine\)\)/);
-  assert.match(todos, /window\._todoQuickAuto = \{\};/);
+test('each quick line is its own person with its own form', () => {
+  const ctx = load();
+  ctx.fa = x => String(x);
+  ctx.escapeHtml = x => String(x);
+  const F = [
+    { id: 'n', label: 'نام و نام خانوادگی', type: 'text' },
+    { id: 'd', label: 'تاریخ', type: 'date' },
+    { id: 'p', label: 'شماره تماس', type: 'phone' },
+    { id: 'r', label: 'شماره اتاق', type: 'number' },
+  ];
+  const els = F.map(f => ({ value: '', getAttribute: () => f.id, classList: { add() {}, remove() {} }, offsetWidth: 0 }));
+  const head = { innerHTML: '', style: {} };
+  ctx.window = { _todoFormDraft: { form: { fields: F } } };
+  ctx.document = { getElementById: id => ({ 'todo-form-fields': { querySelectorAll: () => els }, 'todo-form-person': head, 'todo-ff-extras': { innerHTML: '' }, 'todo-form-block': {} })[id] || null };
+  ctx._todoFormReadDom = () => { const values = {}; els.forEach(e => { values[e.getAttribute()] = String(e.value || '').trim(); }); return { values, extra: [] }; };
+  ctx._todoFormExtraRowHtml = () => '';
+  const opts = { todayJalali: '۱۴۰۵/۰۹/۰۸' };
+  const ta = { value: '', selectionStart: 0 };
+  const form = () => Object.fromEntries(els.map(e => [e.getAttribute(), e.value]));
+  const type = (text, caret) => { ta.value = text; ta.selectionStart = caret == null ? text.length : caret; ctx._quickTodoSyncForm(ctx._parseQuickTodos(text, opts), ta, opts); };
+  const L1 = 'علی محمدی 09111234569 20 اسفند ساعت 19';
+  const L2 = 'سارا احمدی 09121112233 21 اسفند ساعت 10';
+  els[3].value = '3'; // قبل از نوشتن متن، کاربر شماره اتاق را زده
+  type(L1);
+  assert.deepEqual(form(), { n: 'علی محمدی', d: '۱۴۰۵/۱۲/۲۰', p: '09111234569', r: '3' });
+  type(L1 + '\n'); // Enter → خط خالی = نفر جدید با فرم خالی
+  assert.deepEqual(form(), { n: '', d: '', p: '', r: '' });
+  assert.match(head.innerHTML, /نفر 2 از 2/);
+  type(L1 + '\n' + L2);
+  assert.deepEqual(form(), { n: 'سارا احمدی', d: '۱۴۰۵/۱۲/۲۱', p: '09121112233', r: '' });
+  els[3].value = '8';
+  type(L1 + '\n' + L2, 3); // مکان‌نما برگشت روی خط اول
+  assert.deepEqual(form(), { n: 'علی محمدی', d: '۱۴۰۵/۱۲/۲۰', p: '09111234569', r: '3' });
+  els[0].value = 'علی محمدی‌نژاد'; // ویرایش دستی نام
+  type(L1 + '\n' + L2);
+  assert.equal(form().r, '8');
+  type(L1 + '\n' + L2, 5);
+  assert.equal(form().n, 'علی محمدی‌نژاد'); // ویرایش دستی با حدس عوض نشد
+  const items = ctx._parseQuickTodos(ta.value, opts);
+  assert.deepEqual([...ctx._quickTodoFormsForSave(items)].map(x => ({ ...x.form_values })), [
+    { n: 'علی محمدی‌نژاد', d: '۱۴۰۵/۱۲/۲۰', p: '09111234569', r: '3' },
+    { n: 'سارا احمدی', d: '۱۴۰۵/۱۲/۲۱', p: '09121112233', r: '8' },
+  ]);
+  assert.deepEqual([...ctx._quickTodoApplyFormTitles(items, ta.value)].map(i => i.title), ['علی محمدی', 'سارا احمدی']);
+});
+
+test('quick save gives every task its own form (not only when there is one task)', () => {
+  assert.match(todos, /const perForms = _quickTodoFormsForSave\(quickItems\);/);
+  assert.doesNotMatch(todos, /if \(created\.length === 1\) _todoFormApply/);
+  assert.match(todos, /id="todo-quick"[^>]*onkeyup="_quickTodoCaretMoved\(\)"[^>]*onclick="_quickTodoCaretMoved\(\)"/);
 });
 
 test('quick todo finds a plain address and keeps only the name in the title', () => {
@@ -349,4 +395,28 @@ test('quick todo marks whether the date was said explicitly (form date fills onl
   const text = 'علی محمدی 20 اسفند ساعت 19';
   const [item] = ctx._parseQuickTodos(text, opts);
   assert.deepEqual({ ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) }, { n: 'علی محمدی' });
+});
+
+test('customer-info preset asks for the city before the location, and quick text fills it', () => {
+  const start = todos.indexOf('const _TODO_FORM_PRESET_SHINION');
+  const preset = todos.slice(start, todos.indexOf('];', start));
+  const order = ['شماره تماس', "'شهر', type: 'text'", "'لوکیشن', type: 'location'"].map(x => preset.indexOf(x));
+  assert.ok(order.every(i => i > 0), order.join(','));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+
+  const ctx = load();
+  const F = [
+    { id: 'n', label: 'نام و نام خانوادگی', type: 'text' },
+    { id: 'c', label: 'شهر', type: 'text' },
+    { id: 'l', label: 'لوکیشن', type: 'location' },
+  ];
+  const guess = text => {
+    const [item] = ctx._parseQuickTodos(text, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+    return { ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) };
+  };
+  // شهر از لوکیشن جدا می‌شود
+  assert.deepEqual(guess('علی محمدی دبی خیابان اول ساختمان بهاران'), { c: 'دبی', l: 'خیابان اول ساختمان بهاران', n: 'علی محمدی' });
+  assert.deepEqual(guess('سارا احمدی شهر کرج تالار گل'), { c: 'کرج', l: 'تالار گل', n: 'سارا احمدی' });
+  // «شهرک» شهر نیست
+  assert.deepEqual(guess('رضا شهرک غرب خیابان ۲'), { l: 'شهرک غرب خیابان 2', n: 'رضا' });
 });

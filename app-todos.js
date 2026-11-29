@@ -5708,14 +5708,19 @@ function _parseQuickTodoChunk(chunk, defaults) {
 function _parseQuickTodos(text, defaults) {
   const seen = new Set();
   return _splitQuickTodoChunks(text)
-    .map(chunk => _parseQuickTodoChunk(chunk, defaults || {}))
+    .map(chunk => {
+      const item = _parseQuickTodoChunk(chunk, defaults || {});
+      if (item) item.raw = chunk; // متن همین کار، برای پر کردن فرم همین نفر
+      return item;
+    })
     .filter(item => {
       if (!item) return false;
       const key = _quickTodoItemKey(item);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    });
+    })
+    .map((item, i) => { item.qIndex = i; return item; });
 }
 
 function _todoSameAssigneeId(t, assigneeId) {
@@ -5863,8 +5868,8 @@ function _quickTodoRemindOptions(selected) {
 }
 
 // ── پر کردن خودکار «فرم کار» از متن سریع ─────────────────────────────────
-// فقط وقتی متن سریع «یک» کار است. فیلدی که کاربر خودش پر/ویرایش کرده دست نمی‌خورد:
-// فقط فیلد خالی یا فیلدی که قبلاً خودمان پر کرده‌ایم (window._todoQuickAuto) عوض می‌شود.
+// هر خطِ متن سریع یک نفر است و فرم مالِ خطی است که مکان‌نما روی آن است (_quickTodoSyncForm).
+// فیلدی که کاربر خودش پر/ویرایش کرده هیچ‌وقت با حدس عوض نمی‌شود.
 const _QUICK_TODO_PHONE_RE = /(?:\+98|0098|0)?9\d{2}[\s-]?\d{3}[\s-]?\d{4}(?!\d)/g;
 const _QUICK_TODO_CUSTOMER_TYPES = ['عروس', 'داماد', 'ساقدوش', 'جدید', 'قدیمی', 'ویژه', 'دائمی', 'حضوری', 'آنلاین', 'همراه'];
 const _QUICK_TODO_LEAD_WORDS = ['مشتری', 'جلسه', 'تماس', 'قرار', 'زنگ', 'پیگیری', 'با', 'برای', 'کار', 'خانم', 'آقای', 'آقا', 'و'];
@@ -5891,7 +5896,9 @@ function _quickTodoFormGuess(fields, rawText, title) {
   return _quickTodoFormGuessFull(fields, rawText, title).values;
 }
 const _QUICK_TODO_ADDR_WORDS = ['خیابان', 'خ', 'کوچه', 'بلوار', 'میدان', 'ساختمان', 'برج', 'مجتمع', 'پلاک', 'شهرک', 'بزرگراه', 'اتوبان', 'جاده', 'محله', 'بلوک', 'طبقه', 'کوی'];
-const _QUICK_TODO_CITIES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد', 'ارومیه', 'همدان', 'قزوین', 'زنجان', 'اراک', 'ساری', 'گرگان', 'بابل', 'آمل', 'کیش', 'قشم', 'لواسان', 'شمال', 'دبی', 'استانبول', 'تفلیس', 'ایروان', 'آنتالیا'];
+const _QUICK_TODO_CITIES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد', 'ارومیه', 'همدان', 'قزوین', 'زنجان', 'اراک', 'ساری', 'گرگان', 'بابل', 'آمل', 'کیش', 'قشم', 'لواسان', 'شمال', 'دبی', 'استانبول', 'تفلیس', 'ایروان', 'آنتالیا', 'کرمانشاه', 'اردبیل', 'سنندج', 'بوشهر', 'بندرعباس', 'خرم‌آباد', 'سمنان', 'بیرجند', 'زاهدان', 'ایلام', 'یاسوج', 'شهرکرد', 'بجنورد', 'کاشان', 'شمیران', 'پردیس', 'دماوند', 'رامسر', 'نوشهر', 'چالوس', 'انزلی', 'لاهیجان', 'شارجه', 'ابوظبی', 'مسقط', 'دوحه'];
+// فیلد «شهر»: برچسب‌هایی که شهر حساب می‌شوند
+function _quickTodoIsCityField(f) { return /^\s*شهر\s*$|شهر محل|نام شهر/.test(String(f && f.label || '')) && (f.type === 'text' || !f.type); }
 // آدرس بدون کلمه‌ی «لوکیشن/آدرس»: از اولین کلمه‌ی آدرسی (خیابان، کوچه، ساختمان…) — با شهرِ قبلش — تا اولین برچسب/ساعت/تاریخ/شماره تلفن
 function _quickTodoFindAddress(text, stopRe) {
   const kw = new RegExp('(^|[^\\u0600-\\u06FF])(' + _QUICK_TODO_ADDR_WORDS.join('|') + ')(?![\\u0600-\\u06FF])');
@@ -5918,7 +5925,7 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
   if (phone) used.push(phone);
   // ۱) «برچسب + مقدار»
   list.forEach(f => {
-    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time') return;
+    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time' || _quickTodoIsCityField(f)) return;
     for (const alias of _quickTodoFieldAliases(f)) {
       if (alias === 'شماره' || alias === 'شماره تماس' || alias === 'تلفن' || alias === 'موبایل') continue;
       const m = text.match(new RegExp('(^|[^\\u0600-\\u06FF])(' + alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + ')\\s*[:：]?\\s*'));
@@ -5935,6 +5942,18 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
       if (val) { out[f.id] = val; used.push(m[2] + ' ' + val, val); break; }
     }
   });
+  // ۱.۵) شهر: «شهر X» یا یکی از شهرهای شناخته‌شده
+  const cityField = list.find(_quickTodoIsCityField);
+  let city = '';
+  if (cityField) {
+    const ex = text.match(/(?:^|[^\u0600-\u06FF])شهر(?:\s*[:：]\s*|\s+)([\u0600-\u06FF\u200c]+)/);
+    if (ex && ex[1] !== 'محل') city = ex[1];
+    else {
+      const known = _QUICK_TODO_CITIES.slice().sort((x, y) => y.length - x.length).find(c => _quickTodoWordRe(c).test(text));
+      if (known) city = known;
+    }
+    if (city) { out[cityField.id] = city; used.push(city); if (ex) used.push(ex[0].trim()); }
+  }
   // ۲) الگوهای خاص هر نوع
   list.forEach(f => {
     if (out[f.id]) return;
@@ -5952,7 +5971,11 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
       const hall = text.match(/(?:^|[^؀-ۿ])((?:تالار|باغ|هتل|سالن)\s+[؀-ۿ]+(?:\s+[؀-ۿ]+)?)/);
       const addr = !url && !hall ? _quickTodoFindAddress(text, stopRe) : '';
       if (url) { out[f.id] = url[0]; used.push(url[0]); }
-      else if (addr) { out[f.id] = addr; used.push(addr); }
+      else if (addr) {
+        // وقتی فرم فیلد «شهر» جدا دارد، شهر در لوکیشن تکرار نمی‌شود
+        const a2 = city && addr.startsWith(city + ' ') ? addr.slice(city.length + 1).trim() : addr;
+        out[f.id] = a2; used.push(addr, a2);
+      }
       else if (hall) {
         const stopWords = new Set(allAliases.flatMap(a => a.split(/\s+/)).concat(['ساعت', 'امروز', 'فردا', 'تعداد', 'نفر']));
         const parts = hall[1].split(/\s+/);
@@ -5994,46 +6017,139 @@ function _quickTodoTitleWithoutForm(title, fields, rawText) {
 }
 function _quickTodoApplyFormTitles(items, rawText) {
   const d = window._todoFormDraft;
-  if (!d || !d.form || items.length !== 1 || !document.getElementById('todo-form-block')) return items;
-  return items.map(it => ({ ...it, title: _quickTodoTitleWithoutForm(it.title, d.form.fields, rawText) }));
+  if (!d || !d.form || !document.getElementById('todo-form-block')) return items;
+  return items.map(it => ({ ...it, title: _quickTodoTitleWithoutForm(it.title, d.form.fields, it.raw || rawText) }));
 }
 
-function _quickTodoSyncForm(items, rawText) {
+// ── فرم جدا برای هر نفر (هر خط متن سریع) ───────────────────────────────────
+// فرم همیشه مال خطی است که مکان‌نما روی آن است. برای هر نفر نگه می‌داریم:
+//   auto: آنچه از متن همان خط حدس زده شد، manual: آنچه کاربر خودش در فرم نوشت/پاک کرد، extra: «آیتم دیگر»ها.
+// مقدار نهایی هر فیلد = manual اگر هست، وگرنه auto. چیزی که کاربر نوشته هیچ‌وقت با حدس عوض نمی‌شود.
+function _quickTodoPeople() { return window._quickTodoPeople || (window._quickTodoPeople = []); }
+function _quickTodoPerson(i) {
+  const list = _quickTodoPeople();
+  return list[i] || (list[i] = { auto: {}, manual: {}, extra: [] });
+}
+function _quickTodoAutoFor(item, fields) {
+  if (!item) return {};
+  const guess = { ..._quickTodoFormGuess(fields, _normalizeQuickTodoText(item.raw || ''), item.title) };
+  (fields || []).forEach(f => {
+    // تاریخ/ساعت فرم = تاریخ/ساعت همین کار (فقط وقتی در متن گفته شده؛ پیش‌فرض «امروز» فرم را پر نمی‌کند)
+    if (f.type === 'date' && item.dateExplicit && item.dateJalali) guess[f.id] = item.dateJalali;
+    if (f.type === 'time' && item.time) guess[f.id] = item.time;
+  });
+  return guess;
+}
+function _quickTodoEffective(person, fields) {
+  const out = {};
+  (fields || []).forEach(f => {
+    const id = String(f.id);
+    const v = Object.prototype.hasOwnProperty.call(person.manual, id) ? person.manual[id] : (person.auto[id] || '');
+    if (v) out[id] = v;
+  });
+  return out;
+}
+// کدام نفر؟ خطِ مکان‌نما. خط خالی = نفر تازه (فرم خالی).
+function _quickTodoActiveIndex(ta, defaults) {
+  if (!ta) return 0;
+  const v = String(ta.value || '');
+  const pos = Math.min(v.length, ta.selectionStart == null ? v.length : ta.selectionStart);
+  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
+  let lineEnd = v.indexOf('\n', pos);
+  if (lineEnd < 0) lineEnd = v.length;
+  const before = lineStart ? _parseQuickTodos(v.slice(0, lineStart), defaults).length : 0;
+  const lineAll = _parseQuickTodos(v.slice(lineStart, lineEnd), defaults).length;
+  if (!lineAll) return before;
+  const upto = _parseQuickTodos(v.slice(lineStart, pos), defaults).length;
+  return before + Math.max(0, Math.min(lineAll, upto || 1) - 1);
+}
+function _quickTodoFieldEls(box) {
+  const map = {};
+  box.querySelectorAll('.todo-ff').forEach(el => { map[el.getAttribute('data-ff')] = el; });
+  return map;
+}
+// آنچه الان در فرم است را برای نفر i ذخیره کن (تشخیص ویرایش دستی = فرق با حدس)
+function _quickTodoStoreDom(i) {
   const d = window._todoFormDraft;
   const box = document.getElementById('todo-form-fields');
-  if (!d || !d.form || !box) return { filled: [], skipped: false };
-  const auto = window._todoQuickAuto || (window._todoQuickAuto = {});
-  const guess = items.length === 1 ? _quickTodoFormGuess(d.form.fields, _normalizeQuickTodoText(rawText), items[0].title) : {};
-  if (items.length === 1) {
-    // تاریخ/ساعت فرم = تاریخ/ساعت همین کار (فقط وقتی در متن گفته شده؛ پیش‌فرض «امروز» فرم را پر نمی‌کند)
-    (d.form.fields || []).forEach(f => {
-      if (f.type === 'date' && items[0].dateExplicit && items[0].dateJalali) guess[f.id] = items[0].dateJalali;
-      if (f.type === 'time' && items[0].time) guess[f.id] = items[0].time;
-    });
-  }
-  const filled = [];
+  if (!d || !d.form || !box || i == null) return;
+  const person = _quickTodoPerson(i);
+  const read = _todoFormReadDom();
   (d.form.fields || []).forEach(f => {
-    const el = [...box.querySelectorAll('.todo-ff')].find(x => x.getAttribute('data-ff') === String(f.id));
-    if (!el) return;
-    const cur = String(el.value || '').trim();
-    const mine = auto[f.id] != null && cur === auto[f.id];
-    const next = guess[f.id] || '';
-    if (next && (cur === '' || mine)) {
-      if (cur !== next) {
-        el.value = next;
-        el.classList.remove('todo-ff-auto'); void el.offsetWidth; el.classList.add('todo-ff-auto');
-      }
-      auto[f.id] = next;
-      filled.push(f.label);
-    } else if (!next && mine) {
-      el.value = ''; // از متن پاک شد → از فرم هم پاک شود
-      delete auto[f.id];
-      el.classList.remove('todo-ff-auto');
-    } else if (cur !== '' && !mine) {
-      delete auto[f.id]; // کاربر خودش ویرایش کرده
-    }
+    const id = String(f.id);
+    if (!Object.prototype.hasOwnProperty.call(read.values, id)) return;
+    const cur = read.values[id] || '';
+    if (cur !== (person.auto[id] || '')) person.manual[id] = cur; else delete person.manual[id];
   });
-  return { filled, skipped: items.length > 1 };
+  person.extra = read.extra;
+}
+function _quickTodoSyncForm(items, ta, defaults) {
+  const d = window._todoFormDraft;
+  const box = document.getElementById('todo-form-fields');
+  const total = items.length;
+  if (!d || !d.form || !box) return { filled: [], active: 0, total };
+  const fields = d.form.fields || [];
+  const active = ta ? _quickTodoActiveIndex(ta, defaults) : 0;
+  const prev = window._quickTodoActive;
+  // اول ویرایش‌های دستی نفر قبلی (یا همین نفر) را نگه دار. بار اول: آنچه کاربر قبل از نوشتن متن در فرم زده مال همین نفر است
+  _quickTodoStoreDom(prev != null ? prev : active);
+  const item = items.find(it => it.qIndex === active) || null;
+  const person = _quickTodoPerson(active);
+  person.auto = _quickTodoAutoFor(item, fields);
+  const values = _quickTodoEffective(person, fields);
+  const els = _quickTodoFieldEls(box);
+  const filled = [];
+  fields.forEach(f => {
+    const id = String(f.id);
+    const el = els[id];
+    if (!el) return;
+    const next = values[id] || '';
+    if (String(el.value || '').trim() !== next) {
+      el.value = next;
+      el.classList.remove('todo-ff-auto');
+      if (next && prev === active) { void el.offsetWidth; el.classList.add('todo-ff-auto'); }
+    }
+    if (person.auto[id] && !Object.prototype.hasOwnProperty.call(person.manual, id)) filled.push(f.label);
+  });
+  if (prev !== active) {
+    const ex = document.getElementById('todo-ff-extras');
+    if (ex) ex.innerHTML = (person.extra || []).map(_todoFormExtraRowHtml).join('');
+  }
+  window._quickTodoActive = active;
+  // سرِ فرم: این فرم مال کدام نفر است
+  const head = document.getElementById('todo-form-person');
+  if (head) {
+    const count = Math.max(total, active + 1);
+    const nameField = fields.find(f => /نام/.test(String(f.label || '')) && (f.type === 'text' || !f.type));
+    const who = (nameField && values[String(nameField.id)]) || (item && item.title) || '';
+    head.innerHTML = count > 1
+      ? `<b>👤 فرم نفر ${fa(active + 1)} از ${fa(count)}</b>${who ? ` · ${escapeHtml(who)}` : (item ? '' : ' · نفر جدید')}<small>برای پر کردن فرم نفر دیگر، مکان‌نما را روی خط او ببر.</small>`
+      : '';
+    head.style.display = count > 1 ? '' : 'none';
+  }
+  return { filled, active, total };
+}
+function _quickTodoCaretMoved() {
+  const ta = document.getElementById('todo-quick');
+  if (!ta || !window._todoFormDraft || !window._todoFormDraft.form) return;
+  if (_quickTodoActiveIndex(ta, _quickTodoDefaultsFromForm()) !== window._quickTodoActive) _updateQuickTodoPreview();
+}
+// فرم هر کار هنگام ذخیره: هر نفر فرم خودش را می‌گیرد
+function _quickTodoFormsForSave(items) {
+  const d = window._todoFormDraft;
+  if (!d || !document.getElementById('todo-form-block')) return [];
+  if (!d.form) return items.map(() => ({ form: null, form_values: {}, form_extra: [] }));
+  if (window._quickTodoActive != null) _quickTodoStoreDom(window._quickTodoActive);
+  const fields = d.form.fields || [];
+  const ids = new Set(fields.map(f => String(f.id)));
+  return items.map(item => {
+    const person = _quickTodoPerson(item.qIndex != null ? item.qIndex : 0);
+    person.auto = _quickTodoAutoFor(item, fields);
+    const all = _quickTodoEffective(person, fields);
+    const values = {};
+    Object.keys(all).forEach(k => { if (ids.has(k) && all[k]) values[k] = all[k]; });
+    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value) };
+  });
 }
 
 function _updateQuickTodoPreview() {
@@ -6045,17 +6161,18 @@ function _updateQuickTodoPreview() {
     return !(_quickTodoExtrasStore()[_quickTodoItemKey(item)] || {}).deleted;
   });
   if (!items.length) {
-    _quickTodoSyncForm([], '');
+    _quickTodoSyncForm([], ta, defaults);
     el.innerHTML = ta.value.trim()
       ? '<div style="font-size:11px;color:var(--amber)">کاری برای ثبت نمانده. متن را عوض کن یا حذف را برگردان.</div>'
       : '';
     return;
   }
-  const formSync = _quickTodoSyncForm(items, ta.value);
+  const formSync = _quickTodoSyncForm(items, ta, defaults);
   const live = _quickTodoApplyFormTitles(items.map(_mergeQuickTodoExtras), ta.value);
+  const who = formSync.total > 1 ? ` نفر ${fa(formSync.active + 1)}` : '';
   const formNote = formSync.filled.length
-    ? `<div class="todo-quick-formnote">📝 در فرم پر شد: ${formSync.filled.map(escapeHtml).join('، ')}</div>`
-    : (formSync.skipped ? '<div class="todo-quick-formnote is-muted">📝 فرم فقط وقتی یک کار نوشته شود خودکار پر می‌شود.</div>' : '');
+    ? `<div class="todo-quick-formnote">📝 در فرم${who} پر شد: ${formSync.filled.map(escapeHtml).join('، ')}</div>`
+    : '';
   el.innerHTML = `<div style="font-size:11px;color:var(--text2);margin-bottom:6px">${fa(live.length)} کار · جزئیات یا حذف برای هر مورد</div>${formNote}` +
     live.map((item, idx) => {
       const parsed = items[idx];
@@ -6080,7 +6197,8 @@ function _updateQuickTodoPreview() {
           <select class="form-input" data-field="remindMin" onchange="_patchQuickTodoExtra(this)">${_quickTodoRemindOptions(item.remindMin)}</select>
         </div>
       </div>` : '';
-      return `<div class="todo-quick-hit${item.extraOpen ? ' is-open' : ''}" data-qk="${key}">
+      const formActive = live.length > 1 && parsed.qIndex === formSync.active && window._todoFormDraft?.form;
+      return `<div class="todo-quick-hit${item.extraOpen ? ' is-open' : ''}${formActive ? ' is-form-active' : ''}" data-qk="${key}">
         <div class="todo-quick-hit-head">
           <div>
             <div class="tq-title">${escapeHtml(item.title)}${item.extraFilled ? ' ·' : ''}</div>
@@ -6134,7 +6252,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
   openModal('✅ کار جدید', `
     <div class="form-group full todo-quick-box">
       <div class="todo-quick-input">
-        <textarea class="form-textarea" id="todo-quick" rows="4" oninput="_updateQuickTodoPreview()" autofocus placeholder="هر خط یک کار — مثلاً:&#10;چهارشنبه هفته آینده جلسه با فاطمه&#10;فردا ۱۰ صبح تماس با فاطمه ۳۰ دقیقه"></textarea>
+        <textarea class="form-textarea" id="todo-quick" rows="4" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus placeholder="هر خط یک کار — مثلاً:&#10;چهارشنبه هفته آینده جلسه با فاطمه&#10;فردا ۱۰ صبح تماس با فاطمه ۳۰ دقیقه"></textarea>
       </div>
       <div id="todo-quick-preview"></div>
     </div>
@@ -6483,7 +6601,8 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
-    if (created.length === 1) _todoFormApply(created[0], _todoFormCollect());
+    const perForms = _quickTodoFormsForSave(quickItems);
+    created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); });
     created.forEach(t => _db.todos.push(t));
     await _commitNewTodos(created, false);
     return;
@@ -7299,6 +7418,7 @@ const _TODO_FORM_PRESET_SHINION = [
   { label: 'تاریخ', type: 'date', required: true },
   { label: 'ساعت', type: 'time', required: true },
   { label: 'شماره تماس', type: 'phone', required: true },
+  { label: 'شهر', type: 'text', required: true },
   { label: 'لوکیشن', type: 'location', required: true },
   { label: 'شماره اتاق', type: 'text', required: true },
   { label: 'تعداد', type: 'number', required: true },
@@ -7511,7 +7631,8 @@ function _todoFormBlockHtml(t) {
   const own = t && t.form ? t.form : null;
   let current = own;
   if (!t) current = _todoFormSnapshot(_todoFormById(cfg.default_id));
-  window._todoQuickAuto = {};
+  window._quickTodoPeople = [];
+  window._quickTodoActive = null;
   window._todoFormDraft = {
     form: current ? JSON.parse(JSON.stringify(current)) : null,
     values: { ...(t?.form_values || {}) },
@@ -7535,6 +7656,7 @@ function _todoFormBlockHtml(t) {
   return `<div class="form-group full" id="todo-form-block" style="border:1px solid rgba(124,106,247,.28);border-radius:10px;padding:10px;background:rgba(124,106,247,.045)">
     <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار ${manageBtn}</label>
     <select class="form-input" id="todo-form-select" onchange="_onTodoFormSelect(this.value)">${options}</select>
+    ${t ? '' : '<div id="todo-form-person" class="todo-form-person" style="display:none"></div>'}
     <div id="todo-form-fields" style="margin-top:8px">${_todoFormFieldsHtml()}</div>
   </div>`;
 }
