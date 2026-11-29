@@ -5896,7 +5896,9 @@ function _quickTodoFormGuess(fields, rawText, title) {
   return _quickTodoFormGuessFull(fields, rawText, title).values;
 }
 const _QUICK_TODO_ADDR_WORDS = ['خیابان', 'خ', 'کوچه', 'بلوار', 'میدان', 'ساختمان', 'برج', 'مجتمع', 'پلاک', 'شهرک', 'بزرگراه', 'اتوبان', 'جاده', 'محله', 'بلوک', 'طبقه', 'کوی'];
-const _QUICK_TODO_CITIES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد', 'ارومیه', 'همدان', 'قزوین', 'زنجان', 'اراک', 'ساری', 'گرگان', 'بابل', 'آمل', 'کیش', 'قشم', 'لواسان', 'شمال', 'دبی', 'استانبول', 'تفلیس', 'ایروان', 'آنتالیا'];
+const _QUICK_TODO_CITIES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد', 'ارومیه', 'همدان', 'قزوین', 'زنجان', 'اراک', 'ساری', 'گرگان', 'بابل', 'آمل', 'کیش', 'قشم', 'لواسان', 'شمال', 'دبی', 'استانبول', 'تفلیس', 'ایروان', 'آنتالیا', 'کرمانشاه', 'اردبیل', 'سنندج', 'بوشهر', 'بندرعباس', 'خرم‌آباد', 'سمنان', 'بیرجند', 'زاهدان', 'ایلام', 'یاسوج', 'شهرکرد', 'بجنورد', 'کاشان', 'شمیران', 'پردیس', 'دماوند', 'رامسر', 'نوشهر', 'چالوس', 'انزلی', 'لاهیجان', 'شارجه', 'ابوظبی', 'مسقط', 'دوحه'];
+// فیلد «شهر»: برچسب‌هایی که شهر حساب می‌شوند
+function _quickTodoIsCityField(f) { return /^\s*شهر\s*$|شهر محل|نام شهر/.test(String(f && f.label || '')) && (f.type === 'text' || !f.type); }
 // آدرس بدون کلمه‌ی «لوکیشن/آدرس»: از اولین کلمه‌ی آدرسی (خیابان، کوچه، ساختمان…) — با شهرِ قبلش — تا اولین برچسب/ساعت/تاریخ/شماره تلفن
 function _quickTodoFindAddress(text, stopRe) {
   const kw = new RegExp('(^|[^\\u0600-\\u06FF])(' + _QUICK_TODO_ADDR_WORDS.join('|') + ')(?![\\u0600-\\u06FF])');
@@ -5923,7 +5925,7 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
   if (phone) used.push(phone);
   // ۱) «برچسب + مقدار»
   list.forEach(f => {
-    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time') return;
+    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time' || _quickTodoIsCityField(f)) return;
     for (const alias of _quickTodoFieldAliases(f)) {
       if (alias === 'شماره' || alias === 'شماره تماس' || alias === 'تلفن' || alias === 'موبایل') continue;
       const m = text.match(new RegExp('(^|[^\\u0600-\\u06FF])(' + alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + ')\\s*[:：]?\\s*'));
@@ -5940,6 +5942,18 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
       if (val) { out[f.id] = val; used.push(m[2] + ' ' + val, val); break; }
     }
   });
+  // ۱.۵) شهر: «شهر X» یا یکی از شهرهای شناخته‌شده
+  const cityField = list.find(_quickTodoIsCityField);
+  let city = '';
+  if (cityField) {
+    const ex = text.match(/(?:^|[^\u0600-\u06FF])شهر(?:\s*[:：]\s*|\s+)([\u0600-\u06FF\u200c]+)/);
+    if (ex && ex[1] !== 'محل') city = ex[1];
+    else {
+      const known = _QUICK_TODO_CITIES.slice().sort((x, y) => y.length - x.length).find(c => _quickTodoWordRe(c).test(text));
+      if (known) city = known;
+    }
+    if (city) { out[cityField.id] = city; used.push(city); if (ex) used.push(ex[0].trim()); }
+  }
   // ۲) الگوهای خاص هر نوع
   list.forEach(f => {
     if (out[f.id]) return;
@@ -5957,7 +5971,11 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
       const hall = text.match(/(?:^|[^؀-ۿ])((?:تالار|باغ|هتل|سالن)\s+[؀-ۿ]+(?:\s+[؀-ۿ]+)?)/);
       const addr = !url && !hall ? _quickTodoFindAddress(text, stopRe) : '';
       if (url) { out[f.id] = url[0]; used.push(url[0]); }
-      else if (addr) { out[f.id] = addr; used.push(addr); }
+      else if (addr) {
+        // وقتی فرم فیلد «شهر» جدا دارد، شهر در لوکیشن تکرار نمی‌شود
+        const a2 = city && addr.startsWith(city + ' ') ? addr.slice(city.length + 1).trim() : addr;
+        out[f.id] = a2; used.push(addr, a2);
+      }
       else if (hall) {
         const stopWords = new Set(allAliases.flatMap(a => a.split(/\s+/)).concat(['ساعت', 'امروز', 'فردا', 'تعداد', 'نفر']));
         const parts = hall[1].split(/\s+/);
@@ -7400,6 +7418,7 @@ const _TODO_FORM_PRESET_SHINION = [
   { label: 'تاریخ', type: 'date', required: true },
   { label: 'ساعت', type: 'time', required: true },
   { label: 'شماره تماس', type: 'phone', required: true },
+  { label: 'شهر', type: 'text', required: true },
   { label: 'لوکیشن', type: 'location', required: true },
   { label: 'شماره اتاق', type: 'text', required: true },
   { label: 'تعداد', type: 'number', required: true },

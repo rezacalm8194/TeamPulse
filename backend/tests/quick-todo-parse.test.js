@@ -396,3 +396,27 @@ test('quick todo marks whether the date was said explicitly (form date fills onl
   const [item] = ctx._parseQuickTodos(text, opts);
   assert.deepEqual({ ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) }, { n: 'علی محمدی' });
 });
+
+test('customer-info preset asks for the city before the location, and quick text fills it', () => {
+  const start = todos.indexOf('const _TODO_FORM_PRESET_SHINION');
+  const preset = todos.slice(start, todos.indexOf('];', start));
+  const order = ['شماره تماس', "'شهر', type: 'text'", "'لوکیشن', type: 'location'"].map(x => preset.indexOf(x));
+  assert.ok(order.every(i => i > 0), order.join(','));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+
+  const ctx = load();
+  const F = [
+    { id: 'n', label: 'نام و نام خانوادگی', type: 'text' },
+    { id: 'c', label: 'شهر', type: 'text' },
+    { id: 'l', label: 'لوکیشن', type: 'location' },
+  ];
+  const guess = text => {
+    const [item] = ctx._parseQuickTodos(text, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
+    return { ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) };
+  };
+  // شهر از لوکیشن جدا می‌شود
+  assert.deepEqual(guess('علی محمدی دبی خیابان اول ساختمان بهاران'), { c: 'دبی', l: 'خیابان اول ساختمان بهاران', n: 'علی محمدی' });
+  assert.deepEqual(guess('سارا احمدی شهر کرج تالار گل'), { c: 'کرج', l: 'تالار گل', n: 'سارا احمدی' });
+  // «شهرک» شهر نیست
+  assert.deepEqual(guess('رضا شهرک غرب خیابان ۲'), { l: 'شهرک غرب خیابان 2', n: 'رضا' });
+});
