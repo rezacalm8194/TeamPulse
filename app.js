@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp9a4ff5ae54';
+const TP_ASSET_V = 'tp37d126509b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4144,6 +4144,7 @@ window.api = {
         debt:s.balance,
         archived:!!s.archived,
       })).sort((a,b)=>b.debt-a.debt);
+      const todayDays=_jalaliApproxDays(_todayJalaliStr());
       const earnerCandidates=summaries.map(s=>{
         // Indexed lookup: filtering the whole payments/packages arrays per
         // customer made this O(customers × rows) on large workspaces.
@@ -4152,7 +4153,15 @@ window.api = {
         const startDays=pkg.map(p=>_jalaliApproxDays(p.start_date)).filter(d=>d!=null);
         const payDays=sp.map(p=>_jalaliApproxDays(p.date_jalali)).filter(d=>d!=null);
         let delay=null; if(startDays.length&&payDays.length)delay=Math.max(0,Math.min(...payDays)-Math.min(...startDays));
-        return{id:s.id,name:s.name,lname:s.lname,paid:s.totalPaid,delay};
+        // معیارهای اضافه برای قالب‌های رتبه‌بندی (خوش‌حساب/وفادار/فعال/در خطر ریزش)
+        const ses=_rowsForStudent('sessions', s.id);
+        const sesDays=ses.map(x=>_jalaliApproxDays(x.date_jalali)).filter(d=>d!=null);
+        const activityDays=payDays.concat(sesDays);
+        const lastActivity=activityDays.length?Math.max(...activityDays):null;
+        const firstDay=startDays.concat(activityDays);
+        const sinceLast=(lastActivity!=null&&todayDays!=null)?Math.max(0,todayDays-lastActivity):null;
+        const tenure=(firstDay.length&&todayDays!=null)?Math.max(0,todayDays-Math.min(...firstDay)):null;
+        return{id:s.id,name:s.name,lname:s.lname,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),sessions:ses.length,sinceLast,tenure};
       });
       const maxPaid=Math.max(1,...earnerCandidates.map(e=>e.paid));
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));
@@ -9095,7 +9104,7 @@ function pkgTagsHtml(packages, opts = {}) {
 // awaited: `if (!await tpConfirm(...)) return;` (a missing await would make
 // the check always pass — tests/in-app-dialogs.test.js guards this).
 // They stack above any open modal and work without inline handlers (CSP).
-function _tpDialog({ title = '', message = '', okText = 'تأیید', cancelText = 'انصراف', danger = false, input = null, alertOnly = false, _choose = false, buttons = null } = {}) {
+function _tpDialog({ title = '', message = '', okText = 'تأیید', cancelText = 'انصراف', danger = false, input = null, alertOnly = false, _choose = false, buttons = null, extraClass = '' } = {}) {
   return new Promise(resolve => {
     let root = document.getElementById('tp-dialog-root');
     if (!root) {
@@ -9108,7 +9117,7 @@ function _tpDialog({ title = '', message = '', okText = 'تأیید', cancelText
     overlay.className = 'tp-dialog-overlay';
     overlay.setAttribute('role', 'presentation');
     const box = document.createElement('div');
-    box.className = 'tp-dialog' + (danger ? ' tp-dialog-danger' : '');
+    box.className = 'tp-dialog' + (danger ? ' tp-dialog-danger' : '') + (extraClass ? ' ' + extraClass : '');
     box.setAttribute('role', alertOnly ? 'alertdialog' : 'dialog');
     box.setAttribute('aria-modal', 'true');
     if (title) {
@@ -9120,7 +9129,7 @@ function _tpDialog({ title = '', message = '', okText = 'تأیید', cancelText
     const body = document.createElement('div');
     body.className = 'tp-dialog-message';
     body.textContent = String(message ?? '');
-    box.appendChild(body);
+    if (message !== '' && message != null) box.appendChild(body);
     let field = null;
     if (input) {
       field = document.createElement('input');

@@ -6202,6 +6202,10 @@ body { top: 0 !important; }
 .tp-dialog-actions .btn{min-height:40px;min-width:96px;justify-content:center}
 .tp-dialog-ok-danger{background:var(--red);color:#fff;border-color:var(--red)}
 .tp-dialog-ok-danger:hover{filter:brightness(1.08);background:var(--red)}
+/* منوی اقدامات کارت (⋮) روی موبایل: دکمه‌ها زیر هم، تمام‌عرض */
+.tp-dialog-menu .tp-dialog-actions{flex-direction:column;align-items:stretch;gap:6px;margin-top:8px}
+.tp-dialog-menu .tp-dialog-actions .btn{width:100%;flex:none;justify-content:flex-start;padding:11px 14px;font-size:13.5px}
+.tp-dialog-menu .tp-dialog-actions .btn-ghost:last-child{justify-content:center;margin-top:4px}
 @keyframes tpDialogFade{from{opacity:0}to{opacity:1}}
 @keyframes tpDialogPop{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 @media(max-width:768px){.tp-dialog-overlay{align-items:flex-end;padding:0}.tp-dialog{width:100%;border-radius:16px 16px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))}.tp-dialog-actions .btn{flex:1}}
@@ -6279,3 +6283,16 @@ body { top: 0 !important; }
 @media (min-width:769px){
   .sidebar-bottom #logout-btn.sidebar-logout-btn{ display:none!important; }
 }
+
+/* رتبه‌بندی مشتریان: قالب‌ها، امتیاز و جزئیات امتیاز */
+.tp-earner-presets{margin:4px 0 10px;justify-content:flex-start;border-radius:12px;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.tp-earner-presets::-webkit-scrollbar{display:none}
+.tp-earner-presets .finance-range-btn{white-space:nowrap;flex:0 0 auto}
+.tp-earner-row{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tp-earner-row .detail-val{display:inline-flex;align-items:center;gap:8px}
+.tp-earner-meta{font-size:11.5px;color:var(--text2)}
+.tp-earner-score{min-width:34px;padding:2px 7px;border-radius:999px;background:rgba(124,106,247,.14);color:var(--accent2);font-size:11px;font-weight:700;text-align:center}
+.tp-earner-row.is-open .tp-earner-score{background:var(--accent);color:#fff}
+.tp-earner-breakdown{margin:0 0 6px;padding:8px 12px;border-radius:10px;background:var(--bg3);display:grid;gap:4px;font-size:11.5px;color:var(--text2)}
+.tp-earner-breakdown>div{display:flex;justify-content:space-between;gap:10px}
+.tp-earner-breakdown b{color:var(--text);font-weight:600}
