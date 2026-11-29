@@ -420,3 +420,21 @@ test('customer-info preset asks for the city before the location, and quick text
   // «شهرک» شهر نیست
   assert.deepEqual(guess('رضا شهرک غرب خیابان ۲'), { l: 'شهرک غرب خیابان 2', n: 'رضا' });
 });
+
+test('quick tab shows the Google Calendar toggle, remembers the choice and counts events', () => {
+  assert.match(todos, /quick: \[\s*quickCapture,\s*formGroup,\s*gcalGroup,\s*\]/);
+  assert.match(todos, /\$\{_todoGcalCheckboxHtml\(_todoGcalRemembered\(\), true\)\}/);
+  assert.match(todos, /localStorage\.setItem\('tp_todo_gcal_default', cb\.checked \? '1' : '0'\)/);
+  assert.match(todos, /رویداد به تقویم اضافه می‌شود/);
+  // در ویرایش کار، انتخاب یادآوری نمی‌شود (فقط کار جدید data-new دارد)
+  assert.match(todos, /\$\{_todoGcalCheckboxHtml\(t\.sync_gcal\)\}/);
+});
+
+test('empty form state is a clear call to action with a one-click customer-info form', () => {
+  assert.match(todos, /class="form-group full todo-form-cta" id="todo-form-block-empty"/);
+  assert.match(todos, /onclick="_todoFormStartPreset\(\)">✨ ساخت فرم «اطلاعات مشتری»/);
+  assert.match(todos, /function _todoFormStartPreset\(\) \{[\s\S]*?_openTodoFormEditor\(-1\);/);
+  // برگشت از ساخت فرم: متن سریع حفظ می‌شود و «بدون فرم» به‌اشتباه انتخاب نمی‌شود
+  assert.match(todos, /formId: document\.getElementById\('todo-form-select'\) \? val\('todo-form-select'\) : null,/);
+  assert.match(todos, /if \(quick && d\.quick\) \{ quick\.value = d\.quick; _updateQuickTodoPreview\(\); \}/);
+});

@@ -514,6 +514,7 @@ function _todoFormSections() {
     quick: [
       quickCapture,
       formGroup,
+      gcalGroup,
     ],
     details: [
       titleGroup,
@@ -6162,6 +6163,7 @@ function _updateQuickTodoPreview() {
   });
   if (!items.length) {
     _quickTodoSyncForm([], ta, defaults);
+    _updateQuickTodoGcalCount(0);
     el.innerHTML = ta.value.trim()
       ? '<div style="font-size:11px;color:var(--amber)">کاری برای ثبت نمانده. متن را عوض کن یا حذف را برگردان.</div>'
       : '';
@@ -6169,6 +6171,7 @@ function _updateQuickTodoPreview() {
   }
   const formSync = _quickTodoSyncForm(items, ta, defaults);
   const live = _quickTodoApplyFormTitles(items.map(_mergeQuickTodoExtras), ta.value);
+  _updateQuickTodoGcalCount(live.length);
   const who = formSync.total > 1 ? ` نفر ${fa(formSync.active + 1)}` : '';
   const formNote = formSync.filled.length
     ? `<div class="todo-quick-formnote">📝 در فرم${who} پر شد: ${formSync.filled.map(escapeHtml).join('، ')}</div>`
@@ -6365,7 +6368,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
         ? '<button onclick="_requestNotifPermission()" style="margin-right:8px;font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid var(--amber);background:transparent;color:var(--amber);cursor:pointer;font-family:var(--font)">فعال‌سازی</button>'
         : ''}
     </div>
-    ${_todoGcalCheckboxHtml(false)}
+    ${_todoGcalCheckboxHtml(_todoGcalRemembered(), true)}
   `, [
     {label: '+ ذخیره', cls: 'btn-primary', action: 'saveTodo()'},
     {label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()'},
@@ -6408,19 +6411,42 @@ function _toggleWeekDay(btn, day) {
 }
 
 
-function _todoGcalCheckboxHtml(checked) {
+// انتخاب «افزودن به Google Calendar» برای کار جدید یادش می‌ماند (فقط وقتی به گوگل وصل است روشن شروع می‌شود)
+function _todoGcalRemembered() {
+  try { return !!_gcal.enabled && localStorage.getItem('tp_todo_gcal_default') === '1'; } catch (_) { return false; }
+}
+function _todoGcalCheckboxHtml(checked, isNew) {
   return `
-    <div class="form-group full" style="margin-top:4px">
-      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text2)">
-        <input type="checkbox" id="todo-gcal" onchange="_onTodoGcalToggle(this)" ${checked?'checked':''}>
-        🗓️ ذخیره در Google Calendar (${escapeHtml(_gcal.calendarName())})
+    <div class="form-group full todo-gcal-group" style="margin-top:4px">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text2);flex-wrap:wrap">
+        <input type="checkbox" id="todo-gcal" ${isNew ? 'data-new="1"' : ''} onchange="_onTodoGcalToggle(this)" ${checked?'checked':''}>
+        🗓️ افزودن به Google Calendar (${escapeHtml(_gcal.calendarName())})
+        <span id="todo-gcal-count" class="todo-gcal-count" style="display:none"></span>
         <span id="todo-gcal-hint" style="display:${_gcal.enabled?'none':'inline'};font-size:11px;color:var(--amber)">(با زدن این تیک یک‌بار به گوگل وصل می‌شوی)</span>
       </label>
     </div>`;
 }
+// «۳ رویداد به تقویم اضافه می‌شود» — فقط در ثبت سریع و وقتی تیک روشن است
+function _updateQuickTodoGcalCount(count) {
+  const cb = document.getElementById('todo-gcal');
+  const el = document.getElementById('todo-gcal-count');
+  if (!el) return;
+  if (count == null) {
+    const ta = document.getElementById('todo-quick');
+    count = ta && ta.value.trim() ? _collectQuickTodosForSave().length : 0;
+  }
+  const show = !!(cb && cb.checked && count > 0);
+  el.style.display = show ? '' : 'none';
+  if (show) el.textContent = count === 1 ? '· ۱ رویداد به تقویم اضافه می‌شود' : `· ${fa(count)} رویداد به تقویم اضافه می‌شود`;
+}
 
 
 async function _onTodoGcalToggle(cb) {
+  await _onTodoGcalToggleInner(cb);
+  if (cb.dataset.new === '1') { try { localStorage.setItem('tp_todo_gcal_default', cb.checked ? '1' : '0'); } catch (_) {} }
+  _updateQuickTodoGcalCount();
+}
+async function _onTodoGcalToggleInner(cb) {
   if (cb.checked && !_gcal.enabled) {
     cb.checked = false;
     cb.disabled = true;
@@ -7439,7 +7465,10 @@ function _todoFormRememberDraft() {
   const read = _todoFormReadDom();
   window._todoFormReturnDraft = {
     title: val('todo-title'), note: val('todo-note'), date: val('todo-date'), time: val('todo-time'),
-    formId: val('todo-form-select'), values: read.values, extra: read.extra,
+    // بدون لیست فرم (هنوز فرمی نبود) = null، تا بعد از ساخت فرم، فرم پیش‌فرض جدید انتخاب شود نه «بدون فرم»
+    formId: document.getElementById('todo-form-select') ? val('todo-form-select') : null,
+    values: read.values, extra: read.extra,
+    quick: val('todo-quick'),
   };
 }
 
@@ -7465,7 +7494,17 @@ function _todoFormBackToTodo() {
     draft.extra = d.extra || [];
     _todoFormRenderFields();
   }
+  // متن سریعی که قبل از رفتن به فرم‌ها نوشته شده بود برگردد (و فرم/پیش‌نمایش دوباره پر شود)
+  const quick = document.getElementById('todo-quick');
+  if (quick && d.quick) { quick.value = d.quick; _updateQuickTodoPreview(); }
   try { _updateTodoEndPreview(); } catch (e) {}
+}
+
+// یک کلیک: فرم نمونه‌ی «اطلاعات مشتری» (بعد از ذخیره، دکمه‌ی «بازگشت به کار جدید» هست)
+function _todoFormStartPreset() {
+  if (!_todoFormsCanManage()) { showToast('فرم‌ها را فقط صاحب حساب می‌تواند تعریف کند', 'error'); return; }
+  if (document.getElementById('todo-quick')) _todoFormRememberDraft();
+  _openTodoFormEditor(-1);
 }
 
 function _openTodoFormsManager(fromTodo) {
@@ -7640,8 +7679,16 @@ function _todoFormBlockHtml(t) {
   };
   if (!forms.length && !own) {
     if (!_todoFormsCanManage()) return '';
-    return `<div class="form-group full" id="todo-form-block-empty" style="margin-top:-4px">
-      <button type="button" class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="_openTodoFormsManager(${t ? 'false' : 'true'})">📝 برای کارها فرم بساز (مثلاً اطلاعات مشتری)</button>
+    return `<div class="form-group full todo-form-cta" id="todo-form-block-empty">
+      <div class="todo-form-cta-icon">📝</div>
+      <div class="todo-form-cta-body">
+        <div class="todo-form-cta-title">برای کارهایت فرم بساز</div>
+        <div class="todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و لوکیشن هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
+        <div class="todo-form-cta-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="_todoFormStartPreset()">✨ ساخت فرم «اطلاعات مشتری»</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoFormsManager(${t ? 'false' : 'true'})">فرم دلخواه</button>
+        </div>
+      </div>
     </div>`;
   }
   const curId = current ? String(current.id) : '';
