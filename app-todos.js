@@ -7680,7 +7680,6 @@ function _todoFormBlockHtml(t) {
   if (!forms.length && !own) {
     if (!_todoFormsCanManage()) return '';
     return `<div class="form-group full todo-form-cta" id="todo-form-block-empty">
-      <div class="todo-form-cta-icon">📝</div>
       <div class="todo-form-cta-body">
         <div class="todo-form-cta-title">برای کارهایت فرم بساز</div>
         <div class="todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و لوکیشن هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
