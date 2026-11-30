@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6cbe6efba4';
+const TP_ASSET_V = 'tpae41e42199';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -20894,16 +20894,16 @@ function renderBnNavSettingsEditor() {
       <button type="button" class="btn btn-ghost" style="min-width:40px;padding:6px" data-tp-onclick="_bnNavSettingsMove(${i},1)" aria-label="پایین" title="پایین">↓</button>
     </div>`;
   }).join('');
-  window._bnNavEditorOrder = order;
+  window._bnNavEditorState = order;
 }
 
 function _bnNavSettingsPick(slot, page) {
   if (!BN_FILL_POOL.includes(page) || !_bnPageAllowed(page)) return;
-  const order = (window._bnNavEditorOrder || _bnNavEditorOrder()).slice();
+  const order = (window._bnNavEditorState || _bnNavEditorOrder()).slice();
   const idx = order.indexOf(page);
   if (idx !== -1 && idx !== slot) order[idx] = order[slot];
   order[slot] = page;
-  window._bnNavEditorOrder = order;
+  window._bnNavEditorState = order;
   _persistBnPages(order);
   _renderBottomNav();
   renderBnNavSettingsEditor();
@@ -20911,13 +20911,13 @@ function _bnNavSettingsPick(slot, page) {
 }
 
 function _bnNavSettingsMove(slot, dir) {
-  const order = (window._bnNavEditorOrder || _bnNavEditorOrder()).slice();
+  const order = (window._bnNavEditorState || _bnNavEditorOrder()).slice();
   const to = slot + dir;
   if (to < 0 || to >= order.length) return;
   const tmp = order[slot];
   order[slot] = order[to];
   order[to] = tmp;
-  window._bnNavEditorOrder = order;
+  window._bnNavEditorState = order;
   _persistBnPages(order);
   _renderBottomNav();
   renderBnNavSettingsEditor();
@@ -20925,7 +20925,7 @@ function _bnNavSettingsMove(slot, dir) {
 
 function _bnNavSettingsReset() {
   try { localStorage.removeItem(BN_STORAGE_KEY); } catch (e) {}
-  window._bnNavEditorOrder = null;
+  window._bnNavEditorState = null;
   _renderBottomNav();
   renderBnNavSettingsEditor();
   showToast('نوار پایین به پیش‌فرض بازگشت ✓', 'success');

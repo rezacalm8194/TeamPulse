@@ -4498,7 +4498,12 @@ body.instr-select-mode ._ifcard.instr-selected {
 .instr-fab-wrap{
   display:none; position:fixed; left:4px; bottom:calc(103px + env(safe-area-inset-bottom,0));
   z-index:55; flex-direction:column; align-items:flex-start; gap:10px;
+  /* ظرف شفاف نباید لمس بگیرد: منوی بسته (opacity:0) هنوز جا اشغال می‌کند و قبلاً
+     کادری ۱۵۰×۲۴۰ پیکسلی در پایین-چپ، لمس دکمه‌های ⋮ ردیف‌های زیرش را می‌بلعید. */
+  pointer-events:none;
 }
+.instr-fab-btn,
+.instr-fab-menu.open{ pointer-events:auto; }
 @media(max-width:768px){ .instr-fab-wrap{ display:flex; } }
 .instr-fab-spacer{ height:0; }
 @media(max-width:768px){ .instr-fab-spacer{ height:72px; } }
@@ -5938,10 +5943,20 @@ body { top: 0 !important; }
   cursor: pointer;
   z-index: 2;
 }
+/* لمسی (از جمله لپ‌تاپ لمسی): ⋮ همیشه دیده می‌شود و منوی پایین‌صفحه باز می‌کند؛
+   ردیف آیکن‌های hover روی دستگاه لمسی کاملاً حذف می‌شود تا هرگز روی ⋮ نیفتد. */
+@media (hover: none), (pointer: coarse), (any-pointer: coarse) {
+  ._ifcard-more-btn {
+    display: flex;
+    width: 36px; height: 36px; font-size: 18px;
+    position: relative; z-index: 3;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  ._ifcard-more-btn:active { background: var(--bg4); }
+}
 @media (hover: none), (pointer: coarse) {
-  ._ifcard-more-btn { display: flex; }
-  ._ifcard.show-actions ._ifcard-actions { opacity: 1 !important; pointer-events: auto !important; }
-  ._ifcard.show-actions ._ifcard-more-btn { display: none; }
+  ._ifcard-actions { display: none !important; }
 }
 
 /* Calendar page: kept in the static stylesheet so the grid survives sanitized renders. */
@@ -6342,3 +6357,99 @@ body { top: 0 !important; }
 .todo-form-cta-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 /* تعداد رویدادهایی که به Google Calendar می‌روند */
 .todo-gcal-count{font-size:11px;color:var(--accent2);font-weight:600}
+
+/* ══ مودال‌ها و برگه‌های پایین‌صفحه روی موبایل — لایهٔ نهایی مشترک (۱۴۰۵/۰۹/۰۹) ══
+   مشکل‌ها: (۱) فوتر دکمه‌ها position:fixed با padding پایین ۶px بود (safe-area را
+   override می‌کرد) و در PWA آیفون زیر نوار خانه/نوار پایین می‌افتاد؛ چون ‎.modal‎ ترنسفورم
+   دارد، fixed هم نسبت به خود مودال حساب می‌شد نه صفحه. (۲) max-height مودال برابر کل
+   ارتفاع صفحه بود؛ مودال بلند تا زیر نوار وضعیت/ناچ بالا می‌رفت و iOS لمس دکمهٔ × را
+   آن‌جا می‌گیرد. (۳) بنر «نصب اپ» (z-index 9998) روی دکمهٔ ذخیره می‌افتاد.
+   راه‌حل: ستون flex — هدر ثابت، بدنه اسکرول‌شونده، فوتر در جریان عادی که همیشه دیده
+   می‌شود و safe-area پایین دارد؛ ارتفاع مودال منهای safe-area بالا.
+   حالت «کیبورد باز» (body.modal-keyboard-open) دست نخورده است. */
+body.modal-open #pwa-install-banner { display: none !important; }
+
+@media (max-width: 768px) {
+  /* وقتی کیبورد بسته است overlay را با inset:0 به خود صفحه می‌چسبانیم، نه به --modal-vh
+     که در PWA آیفون گاهی از ارتفاع واقعی صفحه بیشتر حساب می‌شود و پایین مودال (دکمهٔ
+     ذخیره) را بیرون از صفحه می‌برد. حالت کیبورد باز همچنان از --modal-vh استفاده می‌کند. */
+  body:not(.modal-keyboard-open) .modal-overlay.open {
+    top: 0 !important;
+    bottom: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal {
+    height: auto !important;
+    max-height: 100% !important;
+  }
+  /* تمام‌صفحه‌ها (هدرشان خودش safe-area بالا دارد) دقیقاً هم‌قد صفحه */
+  body:not(.modal-keyboard-open) .modal-overlay.open:is(.modal-overlay-fullpage, .note-editor-modal, .session-editor-modal, .case-form-builder-modal, .session-form-detail-modal) .modal {
+    height: 100% !important;
+  }
+  /* برگه‌های معمولی: زیر نوار وضعیت/ناچ نروند تا × همیشه قابل لمس باشد */
+  body:not(.modal-keyboard-open) .modal-overlay.open:not(.modal-overlay-fullpage):not(.note-editor-modal):not(.session-editor-modal):not(.case-form-builder-modal):not(.session-form-detail-modal) .modal {
+    max-height: calc(100% - env(safe-area-inset-top, 0px) - 12px) !important;
+  }
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    padding-bottom: 0 !important;
+  }
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal-header {
+    position: relative;
+    z-index: 6;
+    flex: 0 0 auto;
+  }
+  .modal-overlay.open .modal-close,
+  .modal-overlay.open .modal-fullpage-close {
+    position: relative;
+    z-index: 7;
+    pointer-events: auto !important;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal-close {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding-bottom: 16px !important;
+  }
+  /* مودال بدون فوتر: فاصلهٔ نوار خانهٔ آیفون ته بدنه */
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal-body:last-child {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  body:not(.modal-keyboard-open) .modal-overlay.open .modal-actions {
+    position: relative !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: none !important;
+    flex: 0 0 auto !important;
+    z-index: 5 !important;
+    margin: 0 !important;
+    min-height: 0 !important;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    background: var(--bg2) !important;
+    border-top: 1px solid var(--border2);
+    border-radius: 0 !important;
+  }
+  /* دیالوگ‌های تأیید/منو و برگه‌های پایین‌صفحه: هرگز بلندتر از صفحهٔ قابل‌دید نشوند */
+  .tp-dialog {
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - 12px);
+    max-height: calc(var(--modal-vh, 100dvh) - env(safe-area-inset-top, 0px) - 12px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .bottom-sheet {
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - 12px);
+    max-height: calc(var(--modal-vh, 100dvh) - env(safe-area-inset-top, 0px) - 12px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
