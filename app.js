@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc1da01ed7e';
+const TP_ASSET_V = 'tp46fa23e550';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9504,6 +9504,24 @@ function _teamDecodeInvite(token) {
   }
   return data;
 }
+// ورود تازه به حساب یک کارفرما (لینک دعوت یا جابه‌جایی): اگر از دفعه‌ی قبل چیزی
+// ارسال‌نشده نمانده، کش محلیِ همان حساب را پاک کن تا داده از سرور کامل و تازه بیاید.
+// کش کهنه (مثلاً بعد از خروج) می‌توانست «جدیدتر» یا «کامل‌تر» از سرور به نظر برسد و
+// جلوی آمدن داده‌ها و چک‌لیست‌های پرسنل را بگیرد. تغییرات ارسال‌نشده هرگز پاک نمی‌شوند.
+function _teamDropStaleLocalCache(session) {
+  if (!session || !session.ownerUserId) return false;
+  const key = _teamSessionStorageKey(session);
+  const enc = encodeURIComponent(key);
+  try {
+    if (localStorage.getItem(SERVER_SYNC_PENDING_PREFIX + enc)) return false;
+    const queued = JSON.parse(localStorage.getItem('teampulse_todo_delta_q_' + key) || '[]');
+    if (Array.isArray(queued) && queued.length) return false;
+    localStorage.removeItem(key);
+    localStorage.removeItem(SERVER_SYNC_BASELINE_PREFIX + enc);
+  } catch (e) { return false; }
+  try { void _idbDeleteDatabaseSnapshot(key).catch(() => {}); } catch (e) {}
+  return true;
+}
 function _acceptTeamInviteToken(token) {
   const payload = _teamDecodeInvite(token);
   if (!payload || !payload.inviteId || (!payload.email && !payload.ownerUserId)) {
@@ -9528,6 +9546,7 @@ function _acceptTeamInviteToken(token) {
   }));
   if (payload.accountId) _setCurrentAccountId(payload.accountId);
   if (payload.ownerDbKey) window._activeDBKey = payload.ownerDbKey;
+  _teamDropStaleLocalCache(_teamAccessSession());
   localStorage.removeItem(TEAM_PENDING_INVITE_KEY);
   currentPage = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
   location.hash = currentPage;
@@ -9631,20 +9650,12 @@ function _teamSyncSessionPermissions() {
   return true;
 }
 function _leaveTeamAccess() {
-  // مهم: قبل از هر چیز جلوی sync رو بگیر. وگرنه location.reload() رویداد
-  // pagehide رو صدا می‌زنه که _syncToServer() رو اجرا می‌کنه؛ در اون لحظه
-  // TEAM_ACCESS_SESSION_KEY پاک شده (پس accId = خودِ کاربر) ولی _db هنوز
-  // داده‌ی کامل کارفرماست — یعنی داده‌ی کارفرما جای داده‌ی خودِ کاربر روی
-  // سرور نوشته می‌شه و حساب پرسنل رو خراب می‌کنه.
-  window._leavingTeamAccess = true;
-  clearInterval(window._syncInterval);
-  clearInterval(window._pollInterval);
-  clearTimeout(window._pollInterval);
-  window._serverPollGeneration = (window._serverPollGeneration || 0) + 1;
-  clearTimeout(window._serverSyncTimer);
-  localStorage.removeItem(TEAM_ACCESS_SESSION_KEY);
-  showToast('دسترسی هم‌تیمی خارج شد ✓', 'success');
-  setTimeout(() => location.reload(), 600);
+  // برگشت به حساب خودِ پرسنل. همان مسیر جابه‌جایی بین حساب‌ها (_teamSwitchTo):
+  // اول تغییرات این حساب به سرور فرستاده می‌شود، بعد sync متوقف می‌شود
+  // (window._leavingTeamAccess) و صفحه از نو بارگذاری می‌شود. توقف sync مهم است:
+  // وگرنه pagehide هنگام reload، _syncToServer() را با داده‌ی کارفرما ولی حسابِ
+  // خودِ پرسنل صدا می‌زند و داده‌ی کارفرما روی حساب پرسنل نوشته می‌شود.
+  return _teamSwitchTo(null);
 }
 // ── چند مجموعه برای یک پرسنل: لیست حساب‌ها و جابه‌جایی ─────────────────────
 // منبع لیست: /api/auth/team-memberships (همهٔ دسترسی‌های فعالِ ایمیل این کاربر).
@@ -9747,6 +9758,7 @@ async function _teamSwitchTo(target) {
         acceptedAt: new Date().toISOString(),
       }));
       if (target.accountId) _setCurrentAccountId(target.accountId);
+      _teamDropStaleLocalCache(_teamAccessSession());
       location.hash = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
     }
     try { sessionStorage.setItem('tp_team_switched_to', targetName); } catch (e) {}
@@ -26694,14 +26706,17 @@ function _updateAuthUI() {
   if (logoutBtn) {
     const name = _sbUser?.email?.split('@')[0] || '';
     logoutBtn.textContent = teamSession ? '🚪 خروج از دسترسی هم‌تیمی' : '🚪 خروج (' + name + ')';
-    logoutBtn.onclick = teamSession ? _leaveTeamAccess : (() => _auth.signOut());
+    // کلیک این دکمه از app.html (data-tp-onclick="_tpSignOut()") می‌آید و خودش بین
+    // «خروج از هم‌تیمی» و «خروج از حساب» تصمیم می‌گیرد. onclick جدا نگذار: هر دو اجرا
+    // می‌شدند و پرسنل با «خروج از دسترسی هم‌تیمی» از حساب خودش هم بیرون می‌افتاد.
+    logoutBtn.onclick = null;
     // روی دسکتاپ دکمه خروج تاپ‌بار هست؛ این دکمه با CSS فقط روی موبایل دیده می‌شود
     logoutBtn.style.display = '';
   }
   const topbarLogoutBtn = document.getElementById('topbar-logout-btn');
   if (topbarLogoutBtn) {
     topbarLogoutBtn.textContent = teamSession ? 'خروج از هم‌تیمی' : 'خروج';
-    topbarLogoutBtn.onclick = teamSession ? _leaveTeamAccess : (() => _auth.signOut());
+    topbarLogoutBtn.onclick = null; // همان _tpSignOut (بالا را ببین)
     topbarLogoutBtn.title = teamSession ? 'خروج از دسترسی هم‌تیمی و برگشت به حساب خودت' : 'خروج از حساب';
     topbarLogoutBtn.style.display = teamSession ? 'inline-flex' : '';
   }

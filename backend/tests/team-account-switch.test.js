@@ -39,6 +39,7 @@ function load({ unsent = false, confirm = true, session = null } = {}) {
     showToast: msg => calls.toasts.push(msg),
     closeModal() {},
     _setCurrentAccountId: id => { calls.currentAccount = id; },
+    _teamDropStaleLocalCache: () => { calls.dropCache = (calls.dropCache || 0) + 1; return true; },
     _normalizeTeamPermissions: p => (Array.isArray(p) ? [...new Set(p)] : []),
     setTimeout: (fn, ms) => { if (ms <= 200) fn(); return 0; },
     clearInterval() {}, clearTimeout() {},
@@ -70,6 +71,7 @@ test('switching saves the current account first, then writes the target access r
   assert.equal(s.roleKey, 'assistant_manager');
   assert.equal(s.businessName, 'کوچینگ رضا صفری');
   assert.equal(calls.currentAccount, 'acc_branch2');
+  assert.equal(calls.dropCache, 1); // داده‌ی حساب مقصد تازه از سرور می‌آید
   assert.equal(ctx.location.hash, 'students');
   assert.equal(calls.reload, 1);
 });
@@ -104,4 +106,63 @@ test('the account menu opens the list for staff instead of refusing', () => {
   assert.doesNotMatch(app, /این بخش برای دسترسی هم‌تیمی در دسترس نیست/);
   assert.match(app, /_renderTeamAccountSwitcher\(\);\s*return;/);
   assert.match(app, /_teamFillMembershipsSection\(document\.getElementById\('team-memberships-section'\)\);/);
+});
+
+// ── «خروج از دسترسی هم‌تیمی» نباید پرسنل را از حساب خودش بیرون بیندازد ──
+test('the logout button runs only one action: leave team access for staff, sign out otherwise', () => {
+  const bind = fs.readFileSync(path.resolve(__dirname, '../../tp-inline-bind.js'), 'utf8');
+  const m = /function _tpSignOut\(\) \{[\s\S]*?\n\}/.exec(bind);
+  assert.ok(m, 'missing _tpSignOut');
+  const calls = [];
+  const ctx = { _auth: { signOut: () => calls.push('signOut') }, _leaveTeamAccess: () => calls.push('leave'), guest: true };
+  ctx._isTeamGuest = () => ctx.guest;
+  vm.createContext(ctx);
+  vm.runInContext(m[0], ctx);
+  ctx._tpSignOut();
+  assert.deepEqual(calls, ['leave']);
+  ctx.guest = false;
+  ctx._tpSignOut();
+  assert.deepEqual(calls, ['leave', 'signOut']);
+  // دکمه‌ها handler دوم نمی‌گیرند (قبلاً هر دو با هم اجرا می‌شدند)
+  const ui = extract('_updateAuthUI');
+  assert.doesNotMatch(ui, /\.onclick = teamSession/);
+  assert.doesNotMatch(ui, /onclick = .*signOut/);
+});
+
+test('leaving team access saves first (same safe path as switching)', () => {
+  assert.match(extract('_leaveTeamAccess'), /return _teamSwitchTo\(null\);/);
+});
+
+test('entering an employer again starts from the server unless unsent work exists', () => {
+  const store = new Map();
+  const deleted = [];
+  const ctx = {
+    SERVER_SYNC_PENDING_PREFIX: 'tp_pending_server_sync_',
+    SERVER_SYNC_BASELINE_PREFIX: 'tp_server_sync_baseline_',
+    localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
+    _idbDeleteDatabaseSnapshot: async k => { deleted.push(k); },
+    encodeURIComponent, JSON, String, Array,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(extract('_teamSessionStorageKey').replace('_teamAccessSession()', 'null').replace('_userDBKey()', "'own'"), ctx);
+  vm.runInContext(extract('_teamDropStaleLocalCache'), ctx);
+  const session = { ownerUserId: 'owner-a', accountId: 'acc_branch2' };
+  const key = ctx._teamSessionStorageKey(session);
+  const pendingKey = 'tp_pending_server_sync_' + encodeURIComponent(key);
+
+  store.set(key, '{"old":true}');
+  store.set(pendingKey, '{"reason":"save"}');
+  assert.equal(ctx._teamDropStaleLocalCache(session), false); // تغییرات ارسال‌نشده می‌ماند
+  assert.equal(store.has(key), true);
+
+  store.delete(pendingKey);
+  store.set('teampulse_todo_delta_q_' + key, '[{"id":1}]');
+  assert.equal(ctx._teamDropStaleLocalCache(session), false);
+
+  store.set('teampulse_todo_delta_q_' + key, '[]');
+  assert.equal(ctx._teamDropStaleLocalCache(session), true);
+  assert.equal(store.has(key), false);
+  assert.deepEqual(deleted, [key]);
+  assert.match(extract('_acceptTeamInviteToken'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
+  assert.match(extract('_teamSwitchTo'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
 });

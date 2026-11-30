@@ -732,7 +732,11 @@ function _tpEvalTab(which) {
   if (tabF) { tabF.style.background = showForms ? 'var(--accent)' : 'var(--bg3)'; tabF.style.color = showForms ? 'white' : 'var(--text2)'; }
   if (tabA) { tabA.style.background = showForms ? 'var(--bg3)' : 'var(--accent)'; tabA.style.color = showForms ? 'var(--text2)' : 'white'; }
 }
-function _tpSignOut() { if (_auth && typeof _auth.signOut === 'function') _auth.signOut(); }
+function _tpSignOut() {
+  // در دسترسی هم‌تیمی این دکمه فقط از حساب کارفرما خارج می‌شود، نه از حساب خودِ پرسنل
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest() && typeof _leaveTeamAccess === 'function') return _leaveTeamAccess();
+  if (_auth && typeof _auth.signOut === 'function') _auth.signOut();
+}
 function _tpWalletNav() { _sbUser ? openWalletPanel() : _showAuthScreen('login'); }
 function _tpOpenAdminPanel() {
   currentPage = 'admin_panel';
