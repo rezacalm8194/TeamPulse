@@ -132,9 +132,7 @@ function _supplierBuysMonthHeaderLabel(mk, stats) {
       sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
     }
   }
-  const months = typeof JMONTHS !== 'undefined' ? JMONTHS : [];
-  const monthName = months[mk.jm - 1] || '';
-  return `${monthName} ${fa(mk.jy)} — ${fa(stats.count)} خرید${sum ? ' — ' + sum : ''}`;
+  return `${DateService.monthLabel({ y: mk.jy, m: mk.jm })} — ${fa(stats.count)} خرید${sum ? ' — ' + sum : ''}`;
 }
 
 function _supplierPaymentMonthHeaderStats(rowsInSlice, allInMonth) {
@@ -161,9 +159,7 @@ function _supplierPaymentMonthHeaderLabel(mk, stats) {
       sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
     }
   }
-  const months = typeof JMONTHS !== 'undefined' ? JMONTHS : [];
-  const monthName = months[mk.jm - 1] || '';
-  return `${monthName} ${fa(mk.jy)} — ${fa(stats.count)} پرداخت${sum ? ' — ' + sum : ''}`;
+  return `${DateService.monthLabel({ y: mk.jy, m: mk.jm })} — ${fa(stats.count)} پرداخت${sum ? ' — ' + sum : ''}`;
 }
 
 function suppliersBuysFiltersHtml() {

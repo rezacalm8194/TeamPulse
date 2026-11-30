@@ -478,7 +478,7 @@ function updateFinancialTransactionsFilters() {
 function downloadFinancialTransactionsCsv() {
   const f=_financialTransactionsFilters();
   const from=_jalaliKey(f.from),to=_jalaliKey(f.to);
-  const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||String(_jalaliParse(x.date)[0])===String(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
+  const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||DateService.monthOfForYear(x.date,f.year)?.y===Number(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
   const csv=['تاریخ,نوع,طرف حساب,شرح,حساب مالی,مبلغ,واحد پول',...rows.map(x=>[x.date,x.kindLabel,x.party,x.description,x.account,x.amount,x.currency].map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(','))].join('\n');
   const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='financial-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
@@ -487,11 +487,11 @@ async function renderFinancialTransactions() {
   updateTopbarActions('');
   const f=_financialTransactionsFilters();
   const from=_jalaliKey(f.from),to=_jalaliKey(f.to);
-  const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||String(_jalaliParse(x.date)[0])===String(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
+  const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||DateService.monthOfForYear(x.date,f.year)?.y===Number(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
   const income=rows.filter(x=>x.kind==='income'&&x.currency==='تومان').reduce((s,x)=>s+x.amount,0);
   const outgoing=rows.filter(x=>x.kind!=='income').reduce((s,x)=>s+x.amount,0);
   const accountOptions=(_db.financial_accounts||[]).map(a=>`<option value="${a.id}" ${String(f.account)===String(a.id)?'selected':''}>${escapeHtml(a.name)}</option>`).join('');
-  const years=[...new Set(_financialTransactionRows().map(x=>_jalaliParse(x.date)[0]).filter(Boolean))].sort((a,b)=>b-a);
+  const years=[...new Set(_financialTransactionRows().map(x=>DateService.monthOf(x.date)?.y).filter(Boolean))].sort((a,b)=>b-a);
   const yearOptions=years.map(y=>`<option value="${y}" ${String(f.year)===String(y)?'selected':''}>${fa(y)}</option>`).join('');
   const kindColor={income:'var(--green)',salary:'var(--amber)',expense:'var(--red)'};
   const html=`<div class="table-card" style="margin-bottom:12px"><div class="table-header"><div><div class="title">📒 تراکنش‌های مالی</div><div class="subtitle">همهٔ دریافت‌ها و پرداخت‌ها در یک نمای واحد</div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openFiscalYearClosing()">🏁 بستن سال مالی</button><button class="btn btn-ghost btn-sm" onclick="downloadFinancialTransactionsCsv()">↓ خروجی اکسل</button></div></div><div class="form-grid" style="padding:0 16px 16px"><div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div><div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option></select></div><div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}</select></div><div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div><div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div></div></div><div class="stats-row" style="margin-bottom:12px"><div class="stat-card s-green"><div class="stat-label">ورود وجه</div><div class="stat-value">${fmt(income)}</div><div class="stat-sub">تومان · نتایج فیلترشده</div></div><div class="stat-card s-red"><div class="stat-label">خروج وجه</div><div class="stat-value">${fmt(outgoing)}</div><div class="stat-sub">تومان · هزینه و حقوق</div></div><div class="stat-card"><div class="stat-label">خالص جریان نقدی</div><div class="stat-value" style="color:${income-outgoing>=0?'var(--green)':'var(--red)'}">${fmt(income-outgoing)}</div><div class="stat-sub">تومان</div></div></div><div class="table-card tbl-responsive"><div class="table-header"><span class="title">${fa(rows.length)} تراکنش</span></div><table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>شرح</th><th>حساب مالی</th><th>مبلغ</th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td data-label="تاریخ">${DateService.disp(x.date)||'—'}</td><td data-label="نوع"><span class="tag" style="color:${kindColor[x.kind]};background:color-mix(in srgb, ${kindColor[x.kind]} 15%, transparent)">${x.kindLabel}</span></td><td data-label="طرف حساب">${escapeHtml(x.party)}</td><td data-label="شرح" style="color:var(--text2);font-size:11px">${escapeHtml(x.description)}</td><td data-label="حساب مالی" style="color:${x.accountId?'var(--accent2)':'var(--text3)'}">${escapeHtml(x.account)}</td><td data-label="مبلغ" style="font-weight:800;color:${x.kind==='income'?'var(--green)':'var(--red)'}">${x.kind==='income'?'+':'-'}${fmt(x.amount)} <small>${escapeHtml(x.currency)}</small></td></tr>`).join(''):`<tr><td colspan="6"><div class="empty"><span>📒</span>تراکنشی با این فیلتر پیدا نشد</div></td></tr>`}</tbody></table></div>`;
@@ -499,20 +499,21 @@ async function renderFinancialTransactions() {
 }
 
 function _fiscalYearReport(year) {
-  const rows=_financialTransactionRows().filter(x=>Number(_jalaliParse(x.date)[0])===Number(year));
+  const inYear=d=>DateService.monthOfForYear(d,year)?.y===Number(year); // سالِ گزارش در تقویم خودش
+  const rows=_financialTransactionRows().filter(x=>inYear(x.date));
   const income=rows.filter(x=>x.kind==='income'&&x.currency==='تومان').reduce((s,x)=>s+x.amount,0);
   const salaries=rows.filter(x=>x.kind==='salary').reduce((s,x)=>s+x.amount,0);
   const expenses=rows.filter(x=>x.kind==='expense').reduce((s,x)=>s+x.amount,0);
   const byCategory={};
-  (_db.expenses||[]).filter(e=>Number(_jalaliParse(e.date_jalali)[0])===Number(year)).forEach(e=>{const k=e.category||'سایر';byCategory[k]=(byCategory[k]||0)+Number(e.amount||0);});
+  (_db.expenses||[]).filter(e=>inYear(e.date_jalali)).forEach(e=>{const k=e.category||'سایر';byCategory[k]=(byCategory[k]||0)+Number(e.amount||0);});
   const topCategory=Object.entries(byCategory).sort((a,b)=>b[1]-a[1])[0]||null;
   const receivables=(_db.students||[]).reduce((s,x)=>s+Math.max(0,Number(x.balance||0)),0);
   const unpaidStaff=(_db.staff_monthly||[]).filter(x=>!x.paid).reduce((s,x)=>s+Number(x.total||0),0);
   return {year,rows:rows.length,income,salaries,expenses,outgoing:salaries+expenses,profit:income-salaries-expenses,receivables,unpaidStaff,topCategory};
 }
 function openFiscalYearClosing(year=null) {
-  const available=[...new Set(_financialTransactionRows().map(x=>_jalaliParse(x.date)[0]).filter(Boolean))].sort((a,b)=>b-a);
-  const selected=Number(year||_financialTransactionsFilters().year||available[0]||_todayJalali()[0]);
+  const available=[...new Set(_financialTransactionRows().map(x=>DateService.monthOf(x.date)?.y).filter(Boolean))].sort((a,b)=>b-a);
+  const selected=Number(year||(_financialTransactionsFilters().year!=='all'&&_financialTransactionsFilters().year)||available[0]||DateService.currentMonth().y);
   const report=_fiscalYearReport(selected);
   _db.fiscal_year_closings=_db.fiscal_year_closings||[];
   const closing=_db.fiscal_year_closings.find(x=>Number(x.year)===selected&&x.closed!==false);
@@ -540,7 +541,8 @@ function reopenFiscalYear(year) {
 
 function _budgetFor(year, month=0) { return (_db.financial_budgets||[]).find(b=>Number(b.year)===Number(year)&&Number(b.month||0)===Number(month||0)); }
 function _budgetActual(year, month=0) {
-  const match=date=>{const[y,m]=_jalaliParse(date);return Number(y)===Number(year)&&(!month||Number(m)===Number(month));};
+  // سال/ماه بودجه در تقویم خودش (سال بالای ۱۷۰۰ = میلادی)
+  const match=date=>{const mo=DateService.monthOfForYear(date,year);return !!mo&&Number(mo.y)===Number(year)&&(!month||Number(mo.m)===Number(month));};
   const income=(_db.payments||[]).filter(p=>(p.currency||'تومان')==='تومان'&&match(p.date_jalali)).reduce((s,p)=>s+Number(p.amount||0),0);
   const expenses=(_db.expenses||[]).filter(e=>match(e.date_jalali)).reduce((s,e)=>s+Number(e.amount||0),0);
   const categories={};(_db.expenses||[]).filter(e=>match(e.date_jalali)).forEach(e=>{const k=e.category||'سایر';categories[k]=(categories[k]||0)+Number(e.amount||0);});
@@ -552,15 +554,14 @@ function _budgetCategoryFields(limits={}) { return EXPENSE_CATEGORIES.map(c=>`<d
 function openBudgetManager() {
   _db.financial_budgets=_db.financial_budgets||[];
   const rows=[..._db.financial_budgets].sort((a,b)=>Number(b.year)*100+Number(b.month||0)-(Number(a.year)*100+Number(a.month||0)));
-  const monthNames=['','فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
   const header='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px"><div style="font-size:11px;color:var(--text3)">هدف درآمد، سقف هزینه و سقف دسته‌ها را برای کنترل مالی تعیین کنید.</div><button class="btn btn-primary btn-sm" onclick="openBudgetForm()">+ بودجه جدید</button></div>';
-  const cards=rows.map(b=>{const a=_budgetActual(b.year,b.month);const label=b.month?`${monthNames[b.month]} ${fa(b.year)}`:`سال ${fa(b.year)}`;const profitColor=a.profit>=0?'var(--green)':'var(--red)';return `<div style="padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${label}</b><div style="display:flex;gap:5px"><button class="btn btn-ghost btn-sm" onclick="openBudgetForm(${b.id})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="deleteFinancialBudget(${b.id})">حذف</button></div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px;font-size:11px"><div>درآمد: <b style="color:var(--green)">${fmt(a.income)} / ${fmt(b.income_target||0)}</b>${_budgetBar(a.income,b.income_target,'var(--green)')}</div><div>هزینه: <b style="color:var(--red)">${fmt(a.expenses)} / ${fmt(b.expense_limit||0)}</b>${_budgetBar(a.expenses,b.expense_limit,'var(--red)')}</div><div>سود: <b style="color:${profitColor}">${fmt(a.profit)} / ${fmt(b.profit_target||0)}</b>${_budgetBar(a.profit,b.profit_target,'var(--accent)')}</div></div></div>`;}).join('');
+  const cards=rows.map(b=>{const a=_budgetActual(b.year,b.month);const label=b.month?DateService.recordMonthLabel(b.year,b.month):`سال ${fa(b.year)}`;const profitColor=a.profit>=0?'var(--green)':'var(--red)';return `<div style="padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${label}</b><div style="display:flex;gap:5px"><button class="btn btn-ghost btn-sm" onclick="openBudgetForm(${b.id})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="deleteFinancialBudget(${b.id})">حذف</button></div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px;font-size:11px"><div>درآمد: <b style="color:var(--green)">${fmt(a.income)} / ${fmt(b.income_target||0)}</b>${_budgetBar(a.income,b.income_target,'var(--green)')}</div><div>هزینه: <b style="color:var(--red)">${fmt(a.expenses)} / ${fmt(b.expense_limit||0)}</b>${_budgetBar(a.expenses,b.expense_limit,'var(--red)')}</div><div>سود: <b style="color:${profitColor}">${fmt(a.profit)} / ${fmt(b.profit_target||0)}</b>${_budgetBar(a.profit,b.profit_target,'var(--accent)')}</div></div></div>`;}).join('');
   const html=header+(cards?`<div style="display:flex;flex-direction:column;gap:8px">${cards}</div>`:'<div style="text-align:center;color:var(--text3);padding:30px">هنوز بودجه‌ای تعریف نشده است.</div>');
   openModal('🎯 بودجه و هدف مالی',html,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true});
 }
 function openBudgetForm(id=null) {
   const b=id==null?{}:(_db.financial_budgets||[]).find(x=>Number(x.id)===Number(id))||{};
-  const[year,month]=_todayJalali();const months=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+  const{y:year,m:month}=DateService.currentMonth();const months=DateService.isGregorianYear(b.year||year)?GMONTHS:JMONTHS;
   const html=`<div class="form-grid"><div class="form-group"><label class="form-label">سال</label><input class="form-input" id="budget-year" type="number" value="${b.year||year}"></div><div class="form-group"><label class="form-label">دوره</label><select class="form-select" id="budget-month"><option value="0" ${!b.month?'selected':''}>بودجه سالانه</option>${months.map((n,i)=>`<option value="${i+1}" ${Number(b.month)===i+1?'selected':''}>${n}</option>`).join('')}</select></div><div class="form-group"><label class="form-label">هدف درآمد (تومان)</label><input class="form-input amount-input" id="budget-income" inputmode="numeric" value="${b.income_target?fmt(b.income_target):''}"></div><div class="form-group"><label class="form-label">سقف هزینه کل (تومان)</label><input class="form-input amount-input" id="budget-expense" inputmode="numeric" value="${b.expense_limit?fmt(b.expense_limit):''}"></div><div class="form-group full"><label class="form-label">هدف سود نقدی (تومان)</label><input class="form-input amount-input" id="budget-profit" inputmode="numeric" value="${b.profit_target?fmt(b.profit_target):''}"></div><div class="form-group full"><label class="form-label">سقف هزینه بر اساس دسته (اختیاری)</label><div class="form-grid" style="margin-top:8px">${_budgetCategoryFields(b.category_limits||{})}</div></div></div>`;
   openModal(id==null?'🎯 بودجه جدید':'✏️ ویرایش بودجه',html,[{label:'ذخیره',cls:'btn-primary',action:`saveFinancialBudget(${id==null?'null':Number(id)})`},{label:'انصراف',cls:'btn-ghost',action:'openBudgetManager()'}],{fullPage:true});
 }
@@ -942,12 +943,12 @@ async function _paintDashboard(syncing) {
   const openCommitments = netDebt + Number(unpaidStaffSalary || 0);
   const monthlyCashProfit = Number(currentMonthIncome || 0) - Number(currentMonthExpenses || 0);
   const collected = totalAmount > 0 ? Math.round(totalPaid / totalAmount * 100) : 0;
-  const incomeMonthNames = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+  const incomeMonthNames = DateService.monthNames(); // تقویم حساب (شمسی/میلادی)
   const incomeYears = [...new Set([currentJalaliYear, ...monthlyIncome.map(m => Number(m.jy)).filter(Boolean)])].sort((a,b) => b-a);
   let selectedIncomeYear = Number(window._dashboardIncomeYear || currentJalaliYear);
   if (!incomeYears.includes(selectedIncomeYear)) selectedIncomeYear = currentJalaliYear;
   window._dashboardIncomeYear = selectedIncomeYear;
-  const currentJalaliMonth = _todayJalali()[1];
+  const currentJalaliMonth = DateService.currentMonth().m;
   const incomeMonthLimit = selectedIncomeYear === currentJalaliYear ? currentJalaliMonth : 12;
   const incomeByMonth = new Map(monthlyIncome.filter(m => Number(m.jy) === selectedIncomeYear).map(m => [Number(m.jm), Number(m.total || 0)]));
   const selectedYearMonths = Array.from({length: incomeMonthLimit}, (_, index) => {
@@ -958,7 +959,7 @@ async function _paintDashboard(syncing) {
   const selectedFocusMonth = selectedYearMonths[0] || { label: `سال ${fa(selectedIncomeYear)}`, total: 0, jm: 0 };
   const incomeTrendMap = new Map(monthlyIncome.map(m => [`${m.jy}-${m.jm}`, Number(m.total||0)]));
   const expenseTrendMap = new Map((monthlyExpenses||[]).map(m => [`${m.jy}-${m.jm}`, Number(m.total||0)]));
-  const [trendYear, trendMonth] = _todayJalali();
+  const { y: trendYear, m: trendMonth } = DateService.currentMonth();
   const trendMonths = [3, 6, 12].includes(Number(window._dashboardTrendMonths)) ? Number(window._dashboardTrendMonths) : 6;
   window._dashboardTrendMonths = trendMonths;
   const financialTrend = Array.from({length:trendMonths}, (_,index) => {
@@ -1278,7 +1279,7 @@ async function renderStaff() {
       <button class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
     </div>
     <table>
-      <thead><tr><th>نام</th><th>نوع</th><th>نقش‌ها</th><th>شماره کارت</th><th>حقوق/پرداخت این ماه (${JMONTHS[todayJalali()[1]-1]})</th><th>جمع پرداختی</th><th>سررسید این ماه</th><th>عملیات</th></tr></thead>
+      <thead><tr><th>نام</th><th>نوع</th><th>نقش‌ها</th><th>شماره کارت</th><th>حقوق/پرداخت این ماه (${DateService.monthName(DateService.currentMonth().m)})</th><th>جمع پرداختی</th><th>سررسید این ماه</th><th>عملیات</th></tr></thead>
       <tbody>`;
 
   if (staffList.length === 0) {
@@ -2365,12 +2366,13 @@ async function mergeDuplicateStaffRoles() {
 }
 // ── اصلاح ماه یک رکورد حقوق ماهانه (وقتی پرداخت زودتر/دیرتر از موعد ثبت شده) ──
 function openFixMonthlyMonth(monthlyId, staffId, name, curJy, curJm, returnToStaffPage = false) {
-  const monthOptions = JMONTHS.map((mn, i) =>
+  // ماه‌ها در تقویم خودِ رکورد (سال بالای ۱۷۰۰ = میلادی)
+  const monthOptions = (DateService.isGregorianYear(curJy) ? GMONTHS : JMONTHS).map((mn, i) =>
     `<option value="${i+1}" ${i+1===curJm?'selected':''}>${mn}</option>`).join('');
 
   openModal(`✏️ اصلاح ماه رکورد حقوق — ${name}`, `
     <p style="font-size:12px;color:var(--text2);margin-bottom:10px">
-      الان این رکورد به عنوان حقوق <b>${JMONTHS[curJm-1]} ${fa(curJy)}</b> ثبت شده.
+      الان این رکورد به عنوان حقوق <b>${DateService.recordMonthLabel(curJy, curJm)}</b> ثبت شده.
       اگه اشتباه ثبت شده (مثلاً حقوق یه ماه دیگه رو زودتر پرداخت کردی)، اینجا ماه درست رو انتخاب کن.
     </p>
     <div class="form-group full">
@@ -2701,7 +2703,7 @@ async function saveStaffAdjustment(staffId) {
 async function openStaffMonthly(staffId, name) {
   const list = await window.api.staff.getAll();
   const s = list.find(x => x.id === staffId);
-  const [tjy, tjm] = todayJalali();
+  const { y: tjy, m: tjm } = DateService.currentMonth(); // تقویم حساب
 
   const roleRows = (s.roles||[]).map(r => `
     <div class="role-row" style="align-items:flex-end">
@@ -2724,7 +2726,7 @@ async function openStaffMonthly(staffId, name) {
       <div class="form-group">
         <label class="form-label">ماه</label>
         <select class="form-select" id="sm-month">
-          ${JMONTHS.map((m,i)=>`<option value="${i+1}" ${i+1===tjm?'selected':''}>${m}</option>`).join('')}
+          ${DateService.monthNames().map((m,i)=>`<option value="${i+1}" ${i+1===tjm?'selected':''}>${m}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -2827,19 +2829,17 @@ async function openSalaryTransfer(staffId) {
   }
 
   // Compute total for this month: salary + active roles + bonuses - penalties this month
-  const [tjy, tjm] = todayJalali();
+  // ماه جاری به تقویم حساب. (قبلاً با split('/') روی ارقام فارسی، پاداش/جریمه‌ها همیشه صفر می‌شد)
+  const curMonth = DateService.currentMonth();
   const adjustments = await window.api.staffAdjustments.getByStaff(staffId);
-  const monthAdj = adjustments.filter(a => {
-    const parts = a.date_jalali.split('/');
-    return +parts[0] === tjy && +parts[1] === tjm;
-  }).reduce((sum, a) => sum + (a.type === 'penalty' ? -(a.amount||0) : (a.amount||0)), 0);
+  const monthAdj = adjustments.filter(a => DateService.inMonth(a.date_jalali, curMonth)).reduce((sum, a) => sum + (a.type === 'penalty' ? -(a.amount||0) : (a.amount||0)), 0);
 
   const baseSalary = s.expectedMonthly;
   const totalToman = baseSalary + monthAdj;
   const totalRial = totalToman * 10;
 
   const cardFormatted = (s.card_number || '').replace(/\D/g, '').replace(/(.{4})/g, '$1-').replace(/-$/, '');
-  const monthName = JMONTHS[tjm - 1];
+  const monthName = DateService.monthName(curMonth.m);
 
   openModal(`💳 واریز حقوق — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:16px 20px;margin-bottom:12px">
@@ -3027,7 +3027,7 @@ function openSalarySlip(encodedPayload) {
       <h3>${escapeHtml(slip.staff || 'همکار')}</h3>
       <div class="detail-row"><span class="detail-key">ماه</span><span class="detail-val">${escapeHtml(slip.label || '—')}</span></div>
       <div class="detail-row"><span class="detail-key">وضعیت پرداخت</span><span class="detail-val" style="color:${slip.paid ? 'var(--green)' : 'var(--text3)'}">${slip.paid ? '✓ پرداخت شد' : 'در انتظار پرداخت'}</span></div>
-      ${slip.paid_date ? `<div class="detail-row"><span class="detail-key">تاریخ پرداخت</span><span class="detail-val">${escapeHtml(slip.paid_date)}</span></div>` : ''}
+      ${slip.paid_date ? `<div class="detail-row"><span class="detail-key">تاریخ پرداخت</span><span class="detail-val">${escapeHtml(DateService.disp(slip.paid_date))}</span></div>` : ''}
     </div>
     <div class="detail-section">
       <h3>ریز فیش</h3>
@@ -3056,15 +3056,15 @@ async function payStaffSalary(staffId, name) {
   const remainingAmount = rem ? rem.live_amount : s.expectedMonthly;
 
   // پیش‌فرض سال: سال فعلی. ماه: ماه سررسید یادآوری (نه لزوماً ماه امروز)
-  const [curJy, curJm] = todayJalali();
+  const { y: curJy, m: curJm } = DateService.currentMonth(); // تقویم حساب
   let defJy = curJy;
   let defJm = curJm;
   if (rem && rem.due_date_jalali) {
-    const parts = parseJalali(rem.due_date_jalali) || rem.due_date_jalali.split('/').map(Number);
-    if (parts[1]) defJm = parts[1];
+    const due = DateService.monthOf(rem.due_date_jalali);
+    if (due) defJm = due.m;
   }
 
-  const monthOptions = JMONTHS.map((mn, i) =>
+  const monthOptions = DateService.monthNames().map((mn, i) =>
     `<option value="${i+1}" ${i+1===defJm?'selected':''}>${mn}</option>`).join('');
 
   openModal(`✓ تأیید پرداخت حقوق — ${name}`, `
@@ -4165,7 +4165,7 @@ function _relTime(iso) {
     if (hours < 24) return fa(hours) + ' ساعت پیش';
     if (days === 1) return 'دیروز';
     if (days < 30)  return fa(days) + ' روز پیش';
-    return iso.slice(0,10);
+    return DateService.fromInstant(iso) || iso.slice(0,10); // تقویم حساب، نه ISO خام
   } catch(e){ return ''; }
 }
 
@@ -9392,10 +9392,8 @@ let _habitHistoryCursor = '';
 let _habitHistoryKeep = false;
 
 function _habitHistShift(id, delta) {
-  const cur = parseJalali(_habitHistoryCursor || (_todayJalaliStr ? _todayJalaliStr() : ''));
-  if (!cur) return;
-  const next = addJalaliMonths(cur[0], cur[1], 1, delta);
-  _habitHistoryCursor = _formatJalali(next[0], next[1], 1);
+  const cur = DateService.monthOf(_habitHistoryCursor || (_todayJalaliStr ? _todayJalaliStr() : '')) || DateService.currentMonth();
+  _habitHistoryCursor = DateService.monthRange(DateService.shiftMonth(cur, delta))[0];
   _habitHistoryKeep = true;
   openHabitHistory(id);
 }
@@ -9412,30 +9410,26 @@ function openHabitHistory(id) {
   const todayKey = _jalaliKey(todayStr);
   if (!_habitHistoryKeep || !_habitHistoryCursor) _habitHistoryCursor = todayStr;
   _habitHistoryKeep = false;
-  let cursor = parseJalali(_habitHistoryCursor);
-  const startP = parseJalali(startDate);
-  const todayP = parseJalali(todayStr);
-  if (cursor && startP && (cursor[0] < startP[0] || (cursor[0] === startP[0] && cursor[1] < startP[1]))) {
-    cursor = startP;
-    _habitHistoryCursor = _formatJalali(startP[0], startP[1], 1);
-  }
-  if (cursor && todayP && (cursor[0] > todayP[0] || (cursor[0] === todayP[0] && cursor[1] > todayP[1]))) {
-    cursor = todayP;
-    _habitHistoryCursor = _formatJalali(todayP[0], todayP[1], 1);
-  }
-  const [jy, jm] = cursor || todayP || [0, 1];
-  const canPrev = startP && (jy > startP[0] || (jy === startP[0] && jm > startP[1]));
-  const canNext = todayP && (jy < todayP[0] || (jy === todayP[0] && jm < todayP[1]));
-  const dim = jMonthLength(jy, jm);
-  const firstG = jalaliToGregorian(jy, jm, 1);
+  // ماه‌ها به تقویم حساب (شمسی یا میلادی). تاریخ هر خانه همچنان رشتهٔ شمسیِ ذخیره است.
+  const startM = DateService.monthOf(startDate);
+  const todayM = DateService.monthOf(todayStr) || DateService.currentMonth();
+  let curM = DateService.monthOf(_habitHistoryCursor) || todayM;
+  const before = (a, b) => a.y < b.y || (a.y === b.y && a.m < b.m);
+  if (startM && before(curM, startM)) curM = startM;
+  if (todayM && before(todayM, curM)) curM = todayM;
+  _habitHistoryCursor = DateService.monthRange(curM)[0];
+  const canPrev = startM && before(startM, curM);
+  const canNext = todayM && before(curM, todayM);
+  const greg = DateService.isGregorian();
+  const dim = greg ? new Date(Date.UTC(curM.y, curM.m, 0)).getUTCDate() : jMonthLength(curM.y, curM.m);
+  const firstG = greg ? [curM.y, curM.m, 1] : jalaliToGregorian(curM.y, curM.m, 1);
   const firstD = new Date(firstG[0], firstG[1] - 1, firstG[2]);
   const lead = firstD.getDay() === 6 ? 0 : firstD.getDay() + 1;
   const weekdayLabels = (typeof JWEEKDAYS !== 'undefined' ? JWEEKDAYS : ['ش','ی','د','س','چ','پ','ج']);
-  const monthNames = (typeof JMONTHS !== 'undefined' ? JMONTHS : ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند']);
   let cells = '';
   for (let i = 0; i < lead; i++) cells += '<div></div>';
   for (let day = 1; day <= dim; day++) {
-    const dateStr = _formatJalali(jy, jm, day);
+    const dateStr = greg ? _formatJalali(...gregorianToJalali(curM.y, curM.m, day)) : _formatJalali(curM.y, curM.m, day);
     const key = _jalaliKey(dateStr);
     const done = _habitLogDone(logs, id, dateStr);
     const canTick = _habitDateAllowed(h, dateStr);
@@ -9456,7 +9450,7 @@ function openHabitHistory(id) {
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
       <button type="button" ${canPrev ? `onclick="_habitHistShift(${id},-1)"` : 'disabled'}
         style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-family:var(--font);cursor:${canPrev?'pointer':'default'};opacity:${canPrev?1:0.35}">‹</button>
-      <div style="font-size:13px;font-weight:700">${escapeHtml(monthNames[jm - 1] || '')} ${fa(jy)}</div>
+      <div style="font-size:13px;font-weight:700">${escapeHtml(DateService.monthLabel(curM))}</div>
       <button type="button" ${canNext ? `onclick="_habitHistShift(${id},1)"` : 'disabled'}
         style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg3);color:var(--text);font-family:var(--font);cursor:${canNext?'pointer':'default'};opacity:${canNext?1:0.35}">›</button>
     </div>

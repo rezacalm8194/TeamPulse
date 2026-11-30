@@ -322,6 +322,80 @@ router.post('/team-invite/resolve', auth, (req, res) => {
   }
 });
 
+// ── لیست حساب‌هایی که این کاربر در آن‌ها هم‌تیمی است (برای جابه‌جایی بین حساب‌ها) ──
+// منبع: team_access_grants (بر اساس ایمیل). عضوی که مدیر حذفش کرده، حسابِ غیرفعال/حذف‌شده
+// و میزکارِ حذف‌شده نشان داده نمی‌شوند.
+function readWorkspaceDocForMembership(storageKey) {
+  const meta = loadWorkspaceMeta(db, storageKey);
+  if (meta?.layout === 'parts') {
+    const parts = loadDocumentParts(db, storageKey, ['team_members']);
+    return { meta: parts.scalars?.meta || {}, members: parts.collections.team_members || [] };
+  }
+  if (meta?.serialized) {
+    try {
+      const parsed = JSON.parse(meta.serialized);
+      return { meta: parsed?.meta || {}, members: Array.isArray(parsed?.team_members) ? parsed.team_members : [] };
+    } catch {}
+  }
+  return { meta: {}, members: [] };
+}
+
+router.get('/team-memberships', auth, (req, res) => {
+  try {
+    ensureTeamAccessSchema(db);
+    const memberEmail = String(req.user.email || '').trim().toLowerCase();
+    if (!memberEmail) return res.json({ memberships: [] });
+    const rows = db.prepare(`
+      SELECT g.owner_account_id, g.workspace_id, g.staff_id, g.invite_id, g.permissions, g.instruction_folders, g.updated_at,
+             a.name AS owner_name, a.email AS owner_email
+      FROM team_access_grants g
+      JOIN accounts a ON a.id = g.owner_account_id
+      WHERE g.member_email=? AND g.status='active' AND a.is_active=1 AND a.deleted_at IS NULL
+      ORDER BY g.updated_at DESC
+    `).all(memberEmail);
+    const memberships = [];
+    for (const row of rows) {
+      const ownerId = String(row.owner_account_id);
+      if (ownerId === String(req.user.id)) continue;
+      if (!isAccountActive(db, ownerId)) continue;
+      // شناسهٔ نامعتبر را رد کن (نه این‌که به میزکار اصلی صاحب حساب برگردد)
+      const workspaceId = normalizeWorkspaceId(row.workspace_id || 'default');
+      if (!workspaceId) continue;
+      if (!isWorkspaceActive(db, ownerId, workspaceId)) continue;
+      let doc = { meta: {}, members: [] };
+      try { doc = readWorkspaceDocForMembership(workspaceStorageKey(ownerId, workspaceId)); } catch {}
+      const sameEmail = m => String(m?.email || '').trim().toLowerCase() === memberEmail;
+      const member = doc.members.find(m => sameEmail(m) && m.status !== 'حذف‌شده') || null;
+      // مدیر عضو را حذف کرده (در سند فقط رکورد «حذف‌شده» مانده) → دیگر نشان نده
+      if (!member && doc.members.some(sameEmail)) continue;
+      const roleKey = String(member?.role_key || member?.roleKey || member?.team_role || 'staff_basic').trim() || 'staff_basic';
+      let workspaceName = '';
+      if (workspaceId !== 'default') {
+        try {
+          workspaceName = String(db.prepare('SELECT name FROM account_workspaces WHERE owner_account_id=? AND workspace_id=?').get(ownerId, workspaceId)?.name || '');
+        } catch {}
+      }
+      memberships.push({
+        ownerUserId: ownerId,
+        ownerName: row.owner_name || '',
+        ownerEmail: row.owner_email || '',
+        accountId: workspaceId,
+        businessName: String(doc.meta?.appTitle || '').trim() || workspaceName || row.owner_name || '',
+        workspaceName,
+        inviteId: String(member?.id || row.invite_id || ''),
+        staffId: String(member?.staff_id || member?.staffId || row.staff_id || ''),
+        roleKey,
+        permissions: pickResolvedTeamPermissions(member?.permissions, row.permissions, roleKey),
+        updatedAt: row.updated_at || '',
+      });
+    }
+    res.json({ memberships });
+  } catch (e) {
+    logger.error('team_memberships_failed', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.post('/forgot-password', async (req, res) => {
   try {
     const phone = normalizeIranPhone(req.body.phone);

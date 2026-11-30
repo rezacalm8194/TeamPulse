@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpae41e42199';
+const TP_ASSET_V = 'tpc1da01ed7e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1242,8 +1242,8 @@ function _migrate(d) {
       if(!fullPayment)return;
       const partialPaid=(d.staff_payments||[]).filter(payment=>{
         if(String(payment.staff_id)!==String(month.staff_id)||payment.monthly_id!=null)return false;
-        const [jy,jm]=_jalaliParse(payment.date_jalali);
-        return jy===Number(month.jy)&&jm===Number(month.jm)&&_jalaliKey(payment.date_jalali)<=_jalaliKey(fullPayment.date_jalali);
+        const mo=DateService.monthOfForYear(payment.date_jalali,month.jy);
+        return !!mo&&mo.y===Number(month.jy)&&mo.m===Number(month.jm)&&_jalaliKey(payment.date_jalali)<=_jalaliKey(fullPayment.date_jalali);
       }).reduce((total,payment)=>total+Number(payment.amount||0),0);
       if(partialPaid<=0)return;
       fullPayment.amount=Math.max(0,Number(month.total||0)-partialPaid);
@@ -1595,7 +1595,7 @@ function _saveVersion() {
     const last = history[0]?.mtime || 0;
     if (last && now - last < MIN_VERSION_INTERVAL) return;
     const file = 'v_' + new Date().toISOString().replace(/[:.]/g,'-') + '.json';
-    history.unshift({ file, mtime: now, label: new Date().toLocaleString('fa-IR'), data: JSON.parse(JSON.stringify(_db)) });
+    history.unshift({ file, mtime: now, label: DateService.fromInstantTime(new Date()), data: JSON.parse(JSON.stringify(_db)) });
     while (history.length > MAX_VER) history.pop();
     try {
       localStorage.setItem(vKey, JSON.stringify(history));
@@ -2559,9 +2559,92 @@ const DateService = {
     const p = _jalaliParse(jalaliStr);
     if (!p || p.length !== 3 || p.some(isNaN)) return jalaliStr;
     const [gy, gm, gd] = jalaliToGregorian(p[0], p[1], p[2]);
-    return `${gy}-${String(gm).padStart(2,'0')}-${String(gd).padStart(2,'0')}`;
+    // میلادی با نام ماه فارسی و ارقام فارسی: «۳۰ نوامبر ۲۰۲۶»
+    return `${_faDigits(gd)} ${GMONTHS[gm - 1]} ${_faDigits(gy)}`;
+  },
+  // نسخهٔ کوتاه عددی (برای جاهای خیلی تنگ): ۱۴۰۵/۰۹/۰۹ یا ۲۰۲۶-۱۱-۳۰
+  dispShort(jalaliStr) {
+    if (!jalaliStr || !this.isGregorian()) return jalaliStr || '';
+    const p = _jalaliParse(jalaliStr);
+    if (!p || p.length !== 3 || p.some(isNaN)) return jalaliStr;
+    const [gy, gm, gd] = jalaliToGregorian(p[0], p[1], p[2]);
+    return _faDigits(`${gy}-${String(gm).padStart(2,'0')}-${String(gd).padStart(2,'0')}`);
+  },
+
+  // ── ماه‌ها به تقویم حساب ─────────────────────────────────────────────────
+  // «ماه» همیشه به‌صورت {y, m} در تقویم حساب است (شمسی یا میلادی). تاریخ‌های ذخیره‌شده
+  // همچنان رشتهٔ شمسی‌اند؛ این توابع فقط دسته‌بندی و برچسب را با تقویم حساب هماهنگ می‌کنند.
+  monthNames() { return this.isGregorian() ? GMONTHS : JMONTHS; },
+  monthName(m) { return this.monthNames()[(Number(m) || 1) - 1] || ''; },
+  // ماهِ یک تاریخ ذخیره‌شده (رشتهٔ شمسی) در تقویم حساب؛ نامعتبر → null
+  monthOf(jalaliStr) {
+    const p = _jalaliParse(jalaliStr || '');
+    if (!p || p.length !== 3 || p.some(isNaN) || !p[0] || !p[1]) return null;
+    if (!this.isGregorian()) return { y: p[0], m: p[1] };
+    const [gy, gm] = jalaliToGregorian(p[0], p[1], p[2] || 1);
+    return { y: gy, m: gm };
+  },
+  currentMonth() {
+    if (this.isGregorian()) { const t = _appTodayGregorianParts(); return { y: t.year, m: t.month }; }
+    const [jy, jm] = _todayJalali();
+    return { y: jy, m: jm };
+  },
+  shiftMonth(ym, delta) {
+    const t = ym.y * 12 + (ym.m - 1) + (Number(delta) || 0);
+    return { y: Math.floor(t / 12), m: (t % 12 + 12) % 12 + 1 };
+  },
+  monthKey(ym) { return ym ? `${ym.y}-${String(ym.m).padStart(2, '0')}` : ''; },
+  sameMonth(a, b) { return !!a && !!b && a.y === b.y && a.m === b.m; },
+  inMonth(jalaliStr, ym) { return this.sameMonth(this.monthOf(jalaliStr), ym); },
+  // «آذر ۱۴۰۵» یا «نوامبر ۲۰۲۶»
+  monthLabel(ym) { return ym ? `${this.monthName(ym.m)} ${_faDigits(ym.y)}` : ''; },
+  // اولین و آخرین روزِ یک ماهِ تقویم حساب، به فرمت ذخیره (رشتهٔ شمسی)
+  monthRange(ym) {
+    if (!this.isGregorian()) return [_formatJalali(ym.y, ym.m, 1), _formatJalali(ym.y, ym.m, _jalaliDaysInMonth(ym.y, ym.m))];
+    const last = new Date(Date.UTC(ym.y, ym.m, 0)).getUTCDate();
+    const a = gregorianToJalali(ym.y, ym.m, 1), b = gregorianToJalali(ym.y, ym.m, last);
+    return [_formatJalali(a[0], a[1], a[2]), _formatJalali(b[0], b[1], b[2])];
+  },
+  // رکوردهای ماهانه (بودجه، حقوق) سال/ماه خودشان را دارند: سال بالای ۱۷۰۰ = میلادی (۲۰۲۶)،
+  // وگرنه شمسی (۱۴۰۵). پس رکوردهای قدیمی شمسی می‌مانند و رکوردهای جدیدِ حساب میلادی، میلادی‌اند.
+  isGregorianYear(y) { return Number(y) > 1700; },
+  // ماهِ یک تاریخ ذخیره‌شده در همان تقویمی که سالِ y نشان می‌دهد
+  monthOfForYear(jalaliStr, y) {
+    const p = _jalaliParse(jalaliStr || '');
+    if (!p || p.length !== 3 || p.some(isNaN) || !p[0] || !p[1]) return null;
+    if (!this.isGregorianYear(y)) return { y: p[0], m: p[1] };
+    const [gy, gm] = jalaliToGregorian(p[0], p[1], p[2] || 1);
+    return { y: gy, m: gm };
+  },
+  // «آبان ۱۴۰۵» یا «نوامبر ۲۰۲۶» بسته به سالِ خود رکورد
+  recordMonthLabel(y, m) {
+    const names = this.isGregorianYear(y) ? GMONTHS : JMONTHS;
+    return `${names[(Number(m) || 1) - 1] || ''} ${_faDigits(y)}`;
+  },
+  // یک لحظهٔ زمانی (Date، ISO یا timestamp) → تاریخ در تقویم حساب. به‌جای قالب‌بندی محلیِ fa-IR
+  // که همیشه شمسی نشان می‌دهد.
+  fromInstant(value) {
+    const j = _jalaliFromInstant(value);
+    return j ? this.disp(_formatJalali(...j)) : '';
+  },
+  fromInstantTime(value) {
+    const d = value ? new Date(value) : new Date();
+    if (!Number.isFinite(d.getTime())) return '';
+    const p = _timeZoneParts(d);
+    return `${this.fromInstant(d)} — ${_faDigits(String(p.hour).padStart(2, '0'))}:${_faDigits(String(p.minute).padStart(2, '0'))}`;
+  },
+  // روزِ ماه در تقویم حساب (برای برچسب‌هایی مثل «۲۴ اسفند» / «۱۵ مارس»)
+  dayMonth(jalaliStr) {
+    const p = _jalaliParse(jalaliStr || '');
+    if (!p || p.length !== 3 || p.some(isNaN)) return jalaliStr || '';
+    if (!this.isGregorian()) return `${_faDigits(p[2])} ${JMONTHS[p[1] - 1]}`;
+    const [, gm, gd] = jalaliToGregorian(p[0], p[1], p[2]);
+    return `${_faDigits(gd)} ${GMONTHS[gm - 1]}`;
   },
 };
+// نام ماه‌های میلادی به فارسی
+const GMONTHS = ['ژانویه','فوریه','مارس','آوریل','مه','ژوئن','ژوئیه','اوت','سپتامبر','اکتبر','نوامبر','دسامبر'];
+function _faDigits(n) { return String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]); }
 
 function _resolvePackageType(typeId) {
   const id = String(typeId ?? '');
@@ -3331,23 +3414,26 @@ function _reconcileOverdueRemindersForSettledCustomers() {
 }
 
 // ── Staff summary ───────────────────────────────────────────────────────────
-function _staffMonthPaid(staffId, jy, jm) {
-  return !!jy && (_db.staff_monthly || []).some(month =>
-    String(month.staff_id) === String(staffId) &&
-    Number(month.jy) === Number(jy) &&
-    Number(month.jm) === Number(jm) &&
-    month.paid
-  );
+// آیا حقوقِ ماهی که تاریخ (jy/jm/jd شمسی) در آن است پرداخت شده؟ هر رکورد حقوق در تقویم
+// خودش سنجیده می‌شود (سال بالای ۱۷۰۰ = ماه میلادی)؛ برای رکوردهای شمسی همان رفتار قبلی است.
+function _staffMonthPaid(staffId, jy, jm, jd = 1) {
+  if (!jy || !jm) return false;
+  const dateStr = _formatJalali(jy, jm, jd || 1);
+  return (_db.staff_monthly || []).some(month => {
+    if (String(month.staff_id) !== String(staffId) || !month.paid) return false;
+    const mo = DateService.monthOfForYear(dateStr, month.jy);
+    return !!mo && Number(month.jy) === mo.y && Number(month.jm) === mo.m;
+  });
 }
 
 function _advanceStaffReminderPastPaidMonths(reminder) {
   if (!reminder || reminder.done) return false;
   const [jy, jm, jd] = _jalaliParse(reminder.due_date_jalali || '');
-  if (!_staffMonthPaid(reminder.staff_id, jy, jm)) return false;
+  if (!_staffMonthPaid(reminder.staff_id, jy, jm, jd)) return false;
   if ((reminder.repeat_months || 0) > 0) {
     let cy = jy, cm = jm, cd = jd, changed = false;
     for (let i = 0; i < 24; i++) {
-      if (!_staffMonthPaid(reminder.staff_id, cy, cm)) break;
+      if (!_staffMonthPaid(reminder.staff_id, cy, cm, cd)) break;
       [cy, cm, cd] = _addMonths(cy, cm, cd, reminder.repeat_months);
       reminder.due_date_jalali = _formatJalali(cy, cm, cd);
       reminder.done = false;
@@ -3377,10 +3463,10 @@ function _staffReminderSettlement(reminder) {
   const staff = (_db.staff || []).find(s => String(s.id) === String(reminder.staff_id));
   const expectedAmount = Number(staff ? _staffSummary(staff).expectedMonthly : reminder.amount || 0);
   const paidAmount = _staffReminderPaidAmount(reminder);
-  const [jy, jm] = _jalaliParse(reminder.due_date_jalali || '');
-  const [tjy, tjm] = _todayJalali();
-  const paidForDueMonth = _staffMonthPaid(reminder.staff_id, jy, jm);
-  const paidThisMonth = _staffMonthPaid(reminder.staff_id, tjy, tjm);
+  const [jy, jm, jd] = _jalaliParse(reminder.due_date_jalali || '');
+  const [tjy, tjm, tjd] = _todayJalali();
+  const paidForDueMonth = _staffMonthPaid(reminder.staff_id, jy, jm, jd);
+  const paidThisMonth = _staffMonthPaid(reminder.staff_id, tjy, tjm, tjd);
   const settledByPayments = expectedAmount > 0 && paidAmount >= expectedAmount;
   const settled = !!(paidForDueMonth || paidThisMonth || settledByPayments);
   return {
@@ -3462,8 +3548,8 @@ function _staffSummary(s) {
   const paymentsTotal=_db.staff_payments.filter(p=>p.staff_id===s.id).reduce((a,p)=>a+(p.amount||0),0);
   const adjTotal=_db.staff_adjustments.filter(a=>a.staff_id===s.id).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
   const expectedMonthly=(s.salary||0)+roles.reduce((a,r)=>a+_staffRolePayTotal(r),0);
-  const [tjy,tjm]=_todayJalali();
-  const paidThisMonth=_db.staff_monthly.some(m=>m.staff_id===s.id&&m.jy===tjy&&m.jm===tjm&&m.paid);
+  const [tjy,tjm,tjd]=_todayJalali();
+  const paidThisMonth=_staffMonthPaid(s.id,tjy,tjm,tjd);
   const rem=_db.staff_reminders
     .filter(r=>r.staff_id===s.id&&!r.done)
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
@@ -4174,22 +4260,24 @@ window.api = {
       const pkgDistribution=_db.package_types.map(pt=>({label:pt.label,color:pt.color,count:pkgTypeCounts.get(pt.id)||0}));
       const upcomingReminders=_pendingPaymentReminderCount(_db.reminders);
       const monthMap={};
-      _db.payments.filter(p=>(p.currency||'تومان')==='تومان').forEach(p=>{const[jy,jm]=_jalaliParse(p.date_jalali);if(!jy)return;const k=jy*100+jm;monthMap[k]=(monthMap[k]||0)+(p.amount||0);});
-      const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+      // ماه‌ها به تقویم حساب (شمسی یا میلادی) — jy/jm یعنی سال/ماهِ همان تقویم
+      _db.payments.filter(p=>(p.currency||'تومان')==='تومان').forEach(p=>{const mo=DateService.monthOf(p.date_jalali);if(!mo)return;const jy=mo.y,jm=mo.m;const k=jy*100+jm;monthMap[k]=(monthMap[k]||0)+(p.amount||0);});
+      const JMONTHS=DateService.monthNames();
       const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       const monthlyIncome=Object.entries(monthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${JMONTHS[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
-      const[tjy,tjm]=_todayJalali();
+      const{y:tjy,m:tjm}=DateService.currentMonth();
       const expenses=(_db.expenses||[]).map(e=>({...e,amount:Number(e.amount||0)}));
-      const expenseMonthTotal=(jy,jm)=>expenses.reduce((sum,e)=>{const[y,m]=_jalaliParse(e.date_jalali);return y===jy&&m===jm?sum+e.amount:sum;},0);
+      const expenseMonthOf=e=>DateService.monthOf(e.date_jalali)||{y:0,m:0};
+      const expenseMonthTotal=(jy,jm)=>expenses.reduce((sum,e)=>{const{y,m}=expenseMonthOf(e);return y===jy&&m===jm?sum+e.amount:sum;},0);
       const currentMonthExpenses=expenseMonthTotal(tjy,tjm);
       const[prevJy,prevJm]=tjm===1?[tjy-1,12]:[tjy,tjm-1];
       const previousMonthExpenses=expenseMonthTotal(prevJy,prevJm);
       const expenseChangePercent=previousMonthExpenses>0?Math.round((currentMonthExpenses-previousMonthExpenses)/previousMonthExpenses*100):(currentMonthExpenses>0?100:0);
       const categoryTotals={};
-      expenses.forEach(e=>{const[y,m]=_jalaliParse(e.date_jalali);if(y===tjy&&m===tjm){const c=e.category||'سایر';categoryTotals[c]=(categoryTotals[c]||0)+e.amount;}});
+      expenses.forEach(e=>{const{y,m}=expenseMonthOf(e);if(y===tjy&&m===tjm){const c=e.category||'سایر';categoryTotals[c]=(categoryTotals[c]||0)+e.amount;}});
       const topExpenseCategory=Object.entries(categoryTotals).sort((a,b)=>b[1]-a[1])[0]||null;
       const expenseMonthMap={};
-      expenses.forEach(e=>{const[y,m]=_jalaliParse(e.date_jalali);if(!y||!m)return;const k=y*100+m;expenseMonthMap[k]=(expenseMonthMap[k]||0)+e.amount;});
+      expenses.forEach(e=>{const{y,m}=expenseMonthOf(e);if(!y||!m)return;const k=y*100+m;expenseMonthMap[k]=(expenseMonthMap[k]||0)+e.amount;});
       const monthlyExpenses=Object.entries(expenseMonthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${JMONTHS[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
       // تعهد پرسنلی فقط از مواردی ساخته می‌شود که صراحتاً برایشان رکورد حقوق
       // ثبت شده اما هنوز پرداخت نشده است؛ حقوق احتمالیِ ماه‌های آینده بدهی نیست.
@@ -4457,11 +4545,11 @@ window.api = {
   staff: {
     getAll: ()=>{ _reconcileStaffRemindersForPaidMonths(); return _P(_db.staff.map(_staffSummary).reverse()); },
     getDashboard: ()=>{
-      const[tjy,tjm]=_todayJalali();
+      const thisMonth=DateService.currentMonth();
       // Staff who ended their cooperation (is_active === false) are kept for
       // history but no longer count toward the monthly salary commitment.
       const totalMonthlySalary=_db.staff.filter(s=>s.is_active!==false&&s.is_active!==0).reduce((a,s)=>a+(s.salary||0),0);
-      const isThisMonth=d=>{const[jy,jm]=_jalaliParse(d);return jy===tjy&&jm===tjm;};
+      const isThisMonth=d=>DateService.inMonth(d,thisMonth);
       const paidThisMonth=_db.staff_payments.filter(p=>isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
       return _P({totalStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
     },
@@ -4520,7 +4608,7 @@ window.api = {
     },
     paySalary: (p)=>{
       const s=_db.staff.find(x=>x.id===p.staff_id); if(!s)return _P({ok:false});
-      const[ty,tm]=_todayJalali();
+      const{y:ty,m:tm}=DateService.currentMonth(); // ماه جاری به تقویم حساب
       // اگه ماه/سال هدف مشخص شده (یعنی این پرداخت برای کدوم ماه حقوق است) از همون استفاده کن
       const tjy = p.for_jy || ty;
       const tjm = p.for_jm || tm;
@@ -4537,7 +4625,7 @@ window.api = {
       else{m.fixed_salary=s.salary||0;m.roles=roles;m.total=total;}
       m.paid=true;m.paid_date=p.date;
       if(amount>0){
-        const payment={id:_nextId('staff_payments'),staff_id:s.id,monthly_id:m.id,amount,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${JMONTHS[tjm-1]} ${faNum(tjy)}`,created_at:new Date().toISOString()};
+        const payment={id:_nextId('staff_payments'),staff_id:s.id,monthly_id:m.id,amount,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(tjy,tjm)}`,created_at:new Date().toISOString()};
         _db.staff_payments.push(payment);
         _syncStaffPaymentExpense(payment);
       }
@@ -4611,7 +4699,7 @@ window.api = {
       const records=[..._db.staff_monthly].filter(m=>m.staff_id===staffId).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
       const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
       const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
-      return _P(records.map((r,i)=>{const prev=records[i+1];return{...r,label:`${JMONTHS[r.jm-1]} ${faNum(r.jy)}`,trend:prev?r.total-prev.total:null};}));
+      return _P(records.map((r,i)=>{const prev=records[i+1];return{...r,label:`${DateService.recordMonthLabel(r.jy,r.jm)}`,trend:prev?r.total-prev.total:null};}));
     },
     getAllPaid: ()=>{
       const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
@@ -4619,8 +4707,8 @@ window.api = {
       return _P(_db.staff_monthly.filter(m=>m.paid).map(m=>{
         const s=_db.staff.find(x=>x.id===m.staff_id);
         const[tjy,tjm]=[m.jy,m.jm];
-        const adjTotal=_db.staff_adjustments.filter(a=>{const[jy,jm]=_jalaliParse(a.date_jalali);return a.staff_id===m.staff_id&&jy===tjy&&jm===tjm;}).reduce((sum,a)=>sum+(a.type==='penalty'?-(a.amount||0):(a.amount||0)),0);
-        return{...m,name:s?s.name:'',lname:s?s.lname:'',label:`${JMONTHS[m.jm-1]} ${faNum(m.jy)}`,grand_total:m.total+adjTotal,adj_total:adjTotal};
+        const adjTotal=_db.staff_adjustments.filter(a=>{const mo=DateService.monthOfForYear(a.date_jalali,tjy);return a.staff_id===m.staff_id&&!!mo&&mo.y===tjy&&mo.m===tjm;}).reduce((sum,a)=>sum+(a.type==='penalty'?-(a.amount||0):(a.amount||0)),0);
+        return{...m,name:s?s.name:'',lname:s?s.lname:'',label:`${DateService.recordMonthLabel(m.jy,m.jm)}`,grand_total:m.total+adjTotal,adj_total:adjTotal};
       }).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm)));
     },
     getTrends: ()=>{
@@ -4636,7 +4724,7 @@ window.api = {
           if(!previous||Number(m.id)>Number(previous.id)) byMonth.set(key,m);
         });
         const records=[...byMonth.values()].sort((a,b)=>(a.jy*100+a.jm)-(b.jy*100+b.jm));
-        return{staff_id:s.id,name:s.name,lname:s.lname,months:records.map(r=>({label:`${JMONTHS[r.jm-1]} ${faNum(r.jy)}`,total:r.total,paid:true,paid_date:r.paid_date,fixed_salary:r.fixed_salary||0,roles:r.roles||[]}))};
+        return{staff_id:s.id,name:s.name,lname:s.lname,months:records.map(r=>({label:`${DateService.recordMonthLabel(r.jy,r.jm)}`,total:r.total,paid:true,paid_date:r.paid_date,fixed_salary:r.fixed_salary||0,roles:r.roles||[]}))};
       }).filter(t=>t.months.length>=2));
     },
     add: (p)=>{
@@ -4645,14 +4733,14 @@ window.api = {
       const roles=(p.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);return{role_id:r.role_id,role_label:rr?rr.label:'—',rate:r.rate||0,count:r.count||1,amount:(r.rate||0)*(r.count||1)};});
       const total=(p.fixed_salary||0)+roles.reduce((a,r)=>a+r.amount,0);
       const item={id:_nextId('staff_monthly'),staff_id:p.staff_id,jy:p.jy,jm:p.jm,fixed_salary:p.fixed_salary||0,roles,total,paid:false,paid_date:null,note:p.note||'',created_at:new Date().toISOString()};
-      if(p.mark_paid){item.paid=true;item.paid_date=p.paid_date||null;const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,monthly_id:item.id,amount:total,date_jalali:p.paid_date||_formatJalali(p.jy,p.jm,1),account_id:p.account_id||null,note:`حقوق ${JMONTHS[p.jm-1]} ${faNum(p.jy)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}
+      if(p.mark_paid){item.paid=true;item.paid_date=p.paid_date||null;const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,monthly_id:item.id,amount:total,date_jalali:p.paid_date||(DateService.isGregorianYear(p.jy)?_formatJalali(...gregorianToJalali(p.jy,p.jm,1)):_formatJalali(p.jy,p.jm,1)),account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(p.jy,p.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}
       _db.staff_monthly.push(item); if(item.paid)_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(item.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]); _save(); return _P({ok:true,id:item.id});
     },
-    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);m.paid=true;m.paid_date=p.date;const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${JMONTHS[m.jm-1]} ${faNum(m.jy)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
+    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);m.paid=true;m.paid_date=p.date;const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
     delete: (id)=>{
       const m=_db.staff_monthly.find(x=>x.id===id);
       if(!m)return _P({ok:true});
-      const monthLabel=`حقوق ${['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'][m.jm-1]}`;
+      const monthLabel=`حقوق ${(DateService.isGregorianYear(m.jy)?GMONTHS:JMONTHS)[m.jm-1]}`;
       const yearLabel=String(m.jy).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       const linked=(_db.staff_payments||[]).find(p=>String(p.monthly_id)===String(m.id))||(_db.staff_payments||[]).find(p=>p.staff_id===m.staff_id&&String(p.note||'').includes(monthLabel)&&String(p.note||'').includes(yearLabel));
       if(linked){_recordDeletedItems('staff_payments', linked.id);_removeStaffPaymentExpense(linked);_db.staff_payments=_db.staff_payments.filter(p=>p.id!==linked.id);}
@@ -8733,7 +8821,7 @@ async function _refreshWorkspacesFromServer() {
 // Render account switcher
 async function renderAccountSwitcher() {
   if (typeof _teamAccessSession === 'function' && _teamAccessSession()) {
-    showToast('این بخش برای دسترسی هم‌تیمی در دسترس نیست', 'error');
+    _renderTeamAccountSwitcher();
     return;
   }
   await _refreshWorkspacesFromServer();
@@ -8770,6 +8858,7 @@ async function renderAccountSwitcher() {
         '<div id="accounts-list" style="margin-bottom:16px">' +
           allAccounts.map(makeRow).join('') +
         '</div>' +
+        '<div id="team-memberships-section" style="margin-bottom:16px"></div>' +
         _workspaceTrashSectionHtml() +
         '<div style="background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--border2)">' +
           '<div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:10px">➕ میزکار جدید <span style="color:var(--text3)">(' + allAccounts.length + '/۵)</span></div>' +
@@ -8782,6 +8871,8 @@ async function renderAccountSwitcher() {
         '</div>' +
       '</div>' +
     '</div>';
+  // اگر این کاربر در مجموعهٔ دیگری هم پرسنل است، همین‌جا لیستش را نشان بده
+  _teamFillMembershipsSection(document.getElementById('team-memberships-section'));
 }
 
 async function _doCreateAccount() {
@@ -9353,12 +9444,15 @@ function _applyTeamAccessToNav() {
     el.style.display = (!s || _teamCan(page)) ? '' : 'none';
   });
   if (typeof _renderBottomNav === 'function') _renderBottomNav();
-  const accountBtn = document.getElementById('account-btn');
-  if (accountBtn && s) {
-    const nameEl = document.getElementById('account-name-display');
-    if (nameEl) nameEl.textContent = 'هم‌تیمی';
-    accountBtn.title = 'دسترسی هم‌تیمی';
+  // نشانگر حساب فعلی: نام مجموعه + نقش، با رنگ ثابت آن حساب
+  if (s) {
+    _teamRenderAccountIndicator();
+    if (!s.businessName && !window._teamMembershipsTried) {
+      window._teamMembershipsTried = true; // فقط یک بار در هر بارگذاری
+      _teamFetchMemberships();
+    }
   }
+  _teamAnnounceSwitch();
 }
 function _teamAccessDeniedHtml(page) {
   const label = TEAM_ACCESS_SECTIONS.find(x => x.key === page)?.label || 'این بخش';
@@ -9552,6 +9646,175 @@ function _leaveTeamAccess() {
   showToast('دسترسی هم‌تیمی خارج شد ✓', 'success');
   setTimeout(() => location.reload(), 600);
 }
+// ── چند مجموعه برای یک پرسنل: لیست حساب‌ها و جابه‌جایی ─────────────────────
+// منبع لیست: /api/auth/team-memberships (همهٔ دسترسی‌های فعالِ ایمیل این کاربر).
+// جابه‌جایی همان مسیر امنِ ورود با لینک دعوت را تکرار می‌کند: اول همگام‌سازیِ حساب فعلی،
+// بعد توقف sync، نوشتن رکورد دسترسی حساب مقصد و بارگذاری دوباره؛ پس از reload،
+// _ensureTeamAccessOwner دسترسی را با سرور تأیید می‌کند. داده‌های دو حساب هرگز در حافظه قاطی نمی‌شوند.
+async function _teamFetchMemberships() {
+  try {
+    const res = await _apiFetch('/api/auth/team-memberships', { method: 'GET' });
+    if (!res.ok) throw new Error('memberships ' + res.status);
+    const data = await res.json();
+    window._teamMemberships = Array.isArray(data?.memberships) ? data.memberships : [];
+  } catch (e) {
+    if (!Array.isArray(window._teamMemberships)) window._teamMemberships = [];
+  }
+  _teamRememberBusinessName();
+  return window._teamMemberships;
+}
+function _teamMembershipIsCurrent(m) {
+  const s = _teamAccessSession();
+  return !!s && String(s.ownerUserId || '') === String(m.ownerUserId || '') && String(s.accountId || 'default') === String(m.accountId || 'default');
+}
+function _teamRoleLabel(roleKey) {
+  return TEAM_ROLE_PRESETS[roleKey]?.label || (roleKey ? String(roleKey) : 'هم‌تیمی');
+}
+// رنگ ثابت برای هر حساب، تا با یک نگاه معلوم باشد الان در کدام مجموعه‌ای
+const _TEAM_ACCOUNT_COLORS = ['#7c6af7', '#22c55e', '#f59e0b', '#06b6d4', '#ec4899', '#ef4444', '#3b82f6', '#a855f7'];
+function _teamAccountColor(ownerUserId, accountId) {
+  const key = String(ownerUserId || '') + '|' + String(accountId || 'default');
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return _TEAM_ACCOUNT_COLORS[h % _TEAM_ACCOUNT_COLORS.length];
+}
+// نام مجموعه را در رکورد دسترسی فعلی نگه دار (برای نشانگر بالای صفحه)
+function _teamRememberBusinessName() {
+  const s = _teamAccessSession();
+  if (!s) return;
+  const m = (window._teamMemberships || []).find(_teamMembershipIsCurrent);
+  const name = m?.businessName || '';
+  if (name && name !== s.businessName) {
+    localStorage.setItem(TEAM_ACCESS_SESSION_KEY, JSON.stringify({ ...s, businessName: name }));
+    _teamRenderAccountIndicator();
+  }
+}
+function _teamRenderAccountIndicator() {
+  const s = _teamAccessSession();
+  const btn = document.getElementById('account-btn');
+  const nameEl = document.getElementById('account-name-display');
+  if (!s || !btn || !nameEl) return;
+  const color = _teamAccountColor(s.ownerUserId, s.accountId);
+  const name = s.businessName || s.ownerName || 'هم‌تیمی';
+  const role = _teamRoleLabel(s.roleKey || s.role_key || s.team_role);
+  nameEl.textContent = `${name} · ${role}`;
+  nameEl.style.maxWidth = '180px';
+  btn.style.borderColor = color;
+  btn.style.boxShadow = `inset 0 0 0 1px ${color}`;
+  btn.title = `حساب فعلی: ${name} (${role}) — برای دیدن یا عوض کردن حساب بزن`;
+  const icon = btn.querySelector('span');
+  if (icon && icon !== nameEl) { icon.textContent = '●'; icon.style.color = color; icon.style.fontSize = '14px'; }
+}
+async function _teamSwitchTo(target) {
+  if (window._teamSwitching) return;
+  window._teamSwitching = true;
+  try {
+    const targetName = target ? (target.businessName || target.ownerName || 'حساب') : 'حساب خودم';
+    showToast(`در حال ذخیره و رفتن به «${targetName}»…`, 'info');
+    // ۱) اول هر تغییرِ حساب فعلی را به سرور بفرست
+    try { await Promise.race([_syncToServer(), new Promise(resolve => setTimeout(resolve, 6000))]); } catch (e) {}
+    let unsent = !!_readServerSyncPending();
+    try { unsent = unsent || (typeof _readDurableTodoDeltaQueue === 'function' && _readDurableTodoDeltaQueue().length > 0); } catch (e) {}
+    if (unsent) {
+      const ok = await tpConfirm('بعضی تغییرات این حساب هنوز به سرور نرسیده (احتمالاً اینترنت قطع است). این تغییرات روی همین دستگاه می‌ماند و وقتی به این حساب برگردی ارسال می‌شود.\nجابه‌جا شوی؟', { title: 'تغییرات ارسال‌نشده', okText: 'جابه‌جا شو', cancelText: 'بمان' });
+      if (ok !== true) return;
+    }
+    // ۲) مثل «خروج از دسترسی هم‌تیمی»: جلوی هر sync را بگیر تا داده‌ی این حساب در حساب مقصد نوشته نشود
+    window._leavingTeamAccess = true;
+    clearInterval(window._syncInterval);
+    clearInterval(window._pollInterval);
+    clearTimeout(window._pollInterval);
+    window._serverPollGeneration = (window._serverPollGeneration || 0) + 1;
+    clearTimeout(window._serverSyncTimer);
+    // ۳) رکورد دسترسی حساب مقصد
+    if (!target) {
+      localStorage.removeItem(TEAM_ACCESS_SESSION_KEY);
+      location.hash = '';
+    } else {
+      const permissions = _normalizeTeamPermissions(target.permissions);
+      localStorage.setItem(TEAM_ACCESS_SESSION_KEY, JSON.stringify({
+        inviteId: target.inviteId || '',
+        email: String(_sbUser?.email || '').trim().toLowerCase(),
+        ownerName: target.ownerName || '',
+        ownerEmail: target.ownerEmail || '',
+        ownerUserId: target.ownerUserId || '',
+        accountId: target.accountId || 'default',
+        businessName: target.businessName || '',
+        staffId: target.staffId || '',
+        roleKey: target.roleKey || 'staff_basic',
+        permissions,
+        instructionFolders: [],
+        acceptedAt: new Date().toISOString(),
+      }));
+      if (target.accountId) _setCurrentAccountId(target.accountId);
+      location.hash = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
+    }
+    try { sessionStorage.setItem('tp_team_switched_to', targetName); } catch (e) {}
+    setTimeout(() => location.reload(), 150);
+  } finally {
+    setTimeout(() => { window._teamSwitching = false; }, 2000);
+  }
+}
+function _teamSwitchToMembership(index) {
+  const m = (window._teamMemberships || [])[Number(index)];
+  if (!m) return;
+  closeModal();
+  _teamSwitchTo(m);
+}
+function _teamSwitchToOwnAccount() {
+  closeModal();
+  _teamSwitchTo(null);
+}
+// بعد از reload: «الان در حساب X هستید»
+function _teamAnnounceSwitch() {
+  let name = '';
+  try { name = sessionStorage.getItem('tp_team_switched_to') || ''; sessionStorage.removeItem('tp_team_switched_to'); } catch (e) {}
+  if (name) setTimeout(() => showToast(`✓ الان در حساب «${name}» هستید`, 'success'), 400);
+}
+function _teamMembershipRowsHtml(list) {
+  return list.map((m, i) => {
+    const current = _teamMembershipIsCurrent(m);
+    const color = _teamAccountColor(m.ownerUserId, m.accountId);
+    const sub = [_teamRoleLabel(m.roleKey), m.ownerName && m.ownerName !== m.businessName ? `مدیر: ${m.ownerName}` : '', m.workspaceName && m.workspaceName !== m.businessName ? m.workspaceName : '']
+      .filter(Boolean).map(escapeHtml).join(' · ');
+    return `<div class="team-acc-row${current ? ' is-current' : ''}" style="--acc-color:${color}">
+      <span class="team-acc-dot"></span>
+      <div class="team-acc-body">
+        <div class="team-acc-name">${escapeHtml(m.businessName || m.ownerName || 'مجموعه')}</div>
+        <div class="team-acc-sub">${sub}</div>
+        ${current ? '<div class="team-acc-cur">✓ حساب فعلی</div>' : ''}
+      </div>
+      ${current ? '' : `<button type="button" class="btn btn-primary btn-sm" onclick="_teamSwitchToMembership(${i})">ورود</button>`}
+    </div>`;
+  }).join('');
+}
+// بخش «مجموعه‌هایی که با آن‌ها کار می‌کنی» (داخل پنجرهٔ حساب‌ها، برای همه)
+async function _teamFillMembershipsSection(el) {
+  if (!el) return;
+  el.innerHTML = '<div class="team-acc-loading">در حال بارگیری مجموعه‌ها…</div>';
+  const list = await _teamFetchMemberships();
+  if (!document.body.contains(el)) return;
+  if (!list.length) {
+    el.innerHTML = _teamAccessSession() ? '<div class="team-acc-empty">مجموعهٔ دیگری پیدا نشد.</div>' : '';
+    return;
+  }
+  el.innerHTML = `<div class="team-acc-title">🤝 مجموعه‌هایی که با آن‌ها کار می‌کنی</div>${_teamMembershipRowsHtml(list)}`;
+}
+// پنجرهٔ حساب‌ها برای پرسنلی که الان در حساب یک مجموعه است
+function _renderTeamAccountSwitcher() {
+  const own = _sbUser?.name || (_sbUser?.email ? _sbUser.email.split('@')[0] : '') || 'حساب خودم';
+  openModal('👤 حساب‌های من', `
+    <div class="team-acc-title">🏠 حساب خودم</div>
+    <div class="team-acc-row" style="--acc-color:var(--text3)">
+      <span class="team-acc-dot"></span>
+      <div class="team-acc-body"><div class="team-acc-name">${escapeHtml(own)}</div><div class="team-acc-sub">میزکارهای شخصی خودت</div></div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_teamSwitchToOwnAccount()">رفتن</button>
+    </div>
+    <div id="team-memberships-section" style="margin-top:14px"></div>
+  `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  _teamFillMembershipsSection(document.getElementById('team-memberships-section'));
+}
+
 function _teamActiveDBKey() {
   const s = _teamAccessSession();
   return s ? _teamSessionStorageKey(s) : _userDBKey();
@@ -10795,13 +11058,12 @@ async function renderHome() {
   // Finance mini-summary: memory only, no server fetch.
   let todayIncome = 0, monthIncome = 0;
   try {
-    const [tjy, tjm] = _jalaliParse(today);
+    const thisMonth = DateService.monthOf(today) || DateService.currentMonth(); // تقویم حساب
     ((_db.payments || [])).forEach(p => {
       if ((p.currency || 'تومان') !== 'تومان') return;
       const amt = Number(p.amount || 0);
       if (String(p.date_jalali || '') === today) todayIncome += amt;
-      const [jy, jm] = _jalaliParse(p.date_jalali);
-      if (jy === tjy && jm === tjm) monthIncome += amt;
+      if (DateService.inMonth(p.date_jalali, thisMonth)) monthIncome += amt;
     });
   } catch (e) {}
   const displayDate = typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(today) : today;
@@ -10907,7 +11169,7 @@ async function renderHome() {
     return `<div class="home-row" style="cursor:pointer" onclick="_homeNavigate('payments','reminders')">
     <span class="home-row-title">${escapeHtml(who)} <span style="color:var(--text3)">· ${escapeHtml(r.title || '')}</span></span>
     ${r.amount ? `<span class="home-row-meta">${fmt(r.amount)}</span>` : ''}
-    ${r.due_date_jalali ? `<span class="home-row-meta">${escapeHtml(r.due_date_jalali)}</span>` : ''}
+    ${r.due_date_jalali ? `<span class="home-row-meta">${escapeHtml(DateService.disp(r.due_date_jalali))}</span>` : ''}
   </div>`; }).join('');
   setContent(`<main class="home-dashboard">
     <header class="home-hero">
@@ -11813,7 +12075,7 @@ function studentTimeline(studentId) {
 }
 function studentTimelineHtml(studentId, limit = 40) {
   const events=studentTimeline(studentId);
-  return `<h3>تاریخچه پرونده</h3>${events.length ? '<ol class="student-timeline">'+events.slice(0,limit).map(e=>`<li><time>${escapeHtml(fa(e.date_jalali||'—'))}</time><div>${e.type==='session'?`<button class="btn btn-ghost btn-sm" onclick="openSessionDetail(${Number(e.id)})">${escapeHtml(e.title)}</button>`:`<strong>${escapeHtml(e.title)}</strong>`}${e.summary?`<p>${escapeHtml(e.summary)}</p>`:''}</div></li>`).join('')+'</ol>' : '<p class="name-cell-sub">هنوز رویدادی ثبت نشده است.</p>'}${events.length>limit?`<button class="btn btn-ghost" onclick="showMoreStudentTimeline(${Number(studentId)},${limit+40})">نمایش بیشتر</button>`:''}`;
+  return `<h3>تاریخچه پرونده</h3>${events.length ? '<ol class="student-timeline">'+events.slice(0,limit).map(e=>`<li><time>${escapeHtml(e.date_jalali?DateService.disp(fa(e.date_jalali)):'—')}</time><div>${e.type==='session'?`<button class="btn btn-ghost btn-sm" onclick="openSessionDetail(${Number(e.id)})">${escapeHtml(e.title)}</button>`:`<strong>${escapeHtml(e.title)}</strong>`}${e.summary?`<p>${escapeHtml(e.summary)}</p>`:''}</div></li>`).join('')+'</ol>' : '<p class="name-cell-sub">هنوز رویدادی ثبت نشده است.</p>'}${events.length>limit?`<button class="btn btn-ghost" onclick="showMoreStudentTimeline(${Number(studentId)},${limit+40})">نمایش بیشتر</button>`:''}`;
 }
 function showMoreStudentTimeline(id, limit) {
   const target=document.getElementById('student-timeline');
@@ -11852,8 +12114,8 @@ async function openStudentDetail(id) {
       <div class="detail-row" id="pkg-row-${p.id}">
         <span class="detail-key">
           <span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color};font-size:10px">${escapeHtml(p.type_label)}</span>
-          ${p.start_date ? ` · شروع: ${p.start_date}` : ''}
-          ${p.payment_due_date ? ` · سررسید پرداخت: ${p.payment_due_date}` : ''}
+          ${p.start_date ? ` · شروع: ${DateService.disp(p.start_date)}` : ''}
+          ${p.payment_due_date ? ` · سررسید پرداخت: ${DateService.disp(p.payment_due_date)}` : ''}
           ${!p.is_chargeable ? ` · <small style="color:var(--amber)">هنوز وارد بدهی نشده</small>` : ''}
           ${p.staff_name ? ` · <small style="color:var(--accent2)">مجری: ${escapeHtml(p.staff_name)}</small>` : ''}
           ${p.note ? ` <small style="color:var(--text3)">— ${escapeHtml(p.note)}</small>` : ''}
@@ -13978,7 +14240,7 @@ function _updateSesMetaSummary() {
     : '';
   summaryEl.innerHTML = `
     ${studentLabel ? `<span>👤 ${escapeHtml(studentLabel)}</span><span class="dot">•</span>` : ''}
-    <span>📅 ${escapeHtml(date)}</span><span class="dot">•</span>
+    <span>📅 ${escapeHtml(DateService.disp(date))}</span><span class="dot">•</span>
     <span>${_sesImportanceLabel(importance)}</span>${topicHtml}`;
 }
 
@@ -14484,7 +14746,7 @@ function _fmtBytes(n) {
 function _fmtBackupTime(ts) {
   if (!ts) return 'هنوز گرفته نشده';
   const d = new Date(+ts);
-  return d.toLocaleDateString('fa-IR') + ' — ' + d.toLocaleTimeString('fa-IR', {hour:'2-digit', minute:'2-digit'});
+  return DateService.fromInstantTime(d);
 }
 
 function switchToSettingsServices() {
@@ -15859,7 +16121,7 @@ async function loadVersionsList() {
   }
   window._availableRestoreVersions = versions;
   const options = versions.map((v,i) => {
-    const dateStr = new Date(v.mtime).toLocaleString('fa-IR', {dateStyle:'medium',timeStyle:'medium'});
+    const dateStr = DateService.fromInstantTime(new Date(v.mtime));
     const source = v.source === 'server' ? 'سرور' : 'این دستگاه';
     return `<option value="${i}">${i===0?'جدیدترین · ':''}${dateStr} — ${source}</option>`;
   }).join('');
@@ -15878,7 +16140,7 @@ function _renderVersionChoice(index) {
   const wrap = document.getElementById('restore-version-preview');
   if (!v || !wrap) return;
   const s = v.summary || {};
-  const dateStr = new Date(v.mtime).toLocaleString('fa-IR', {dateStyle:'full',timeStyle:'medium'});
+  const dateStr = DateService.fromInstantTime(new Date(v.mtime));
   const size = v.size ? `${(v.size/1024/1024).toLocaleString('fa-IR',{maximumFractionDigits:2})} مگابایت` : '—';
   wrap.innerHTML = `
     <div style="padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg2);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
@@ -15892,7 +16154,7 @@ function _renderVersionChoice(index) {
 
 async function restoreVersion(source, ref) {
   const selected = (window._availableRestoreVersions || []).find(v => v.source===source && String(v.ref)===String(ref));
-  const label = selected ? new Date(selected.mtime).toLocaleString('fa-IR') : '';
+  const label = selected ? DateService.fromInstantTime(new Date(selected.mtime)) : '';
   if (!await tpConfirm(`نسخه ${label} جایگزین داده فعلی شود؟ نسخه فعلی ابتدا در تاریخچه سرور محفوظ می‌ماند. این عملیات فقط با تأیید شما انجام می‌شود.`)) return;
   const result = await window.api.versions.restore(source, ref);
   if (!result.ok) { showToast(result.error || 'خطا', 'error'); return; }
@@ -19631,7 +19893,7 @@ td{padding:7px 10px;font-size:12px;border-bottom:1px solid #f3f4f6;color:#374151
 ${bodyHtml}
 <div class="footer">
   <span>TeamPulse · ارزیابی عملکرد</span>
-  <span>تاریخ دانلود: ${new Date().toLocaleDateString('fa-IR')}</span>
+  <span>تاریخ دانلود: ${DateService.fromInstant(new Date())}</span>
 </div>
 ${printScript}
 </body></html>`;
@@ -27165,7 +27427,7 @@ function _openStaffInstructions(staffId, parentId = null) {
       <span style="width:34px;height:34px;border-radius:10px;background:${n.color || '#7c6af7'}22;display:inline-flex;align-items:center;justify-content:center;font-size:19px">${escapeHtml(n.icon || (isFolder ? '📁' : '📝'))}</span>
       <div style="min-width:0;flex:1">
         <div style="font-size:13px;font-weight:900;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(n.title || 'بدون عنوان')}</div>
-        <div style="font-size:11px;color:var(--text3);margin-top:3px">${isFolder ? 'پوشه دستورالعمل' : 'یادداشت'}${n.updated_at ? ` · ${new Date(n.updated_at).toLocaleDateString('fa-IR')}` : ''}</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:3px">${isFolder ? 'پوشه دستورالعمل' : 'یادداشت'}${n.updated_at ? ` · ${DateService.fromInstant(new Date(n.updated_at))}` : ''}</div>
       </div>
     </div>`;
   }).join('') : `<div style="padding:24px;border:1px dashed var(--border2);border-radius:12px;text-align:center;color:var(--text3);font-size:12px">هنوز دستورالعملی برای این بخش ثبت نشده است.</div>`;
@@ -29052,7 +29314,7 @@ function _adminRenderTrashUsers(users) {
   return users.map(u => {
     const uid = u.id;
     const deletedLabel = u.deleted_at
-      ? new Date(String(u.deleted_at).replace(' ', 'T') + 'Z').toLocaleDateString('fa-IR')
+      ? DateService.fromInstant(new Date(String(u.deleted_at).replace(' ', 'T') + 'Z'))
       : '—';
     const days = u.days_remaining != null ? fa(u.days_remaining) : '—';
     return [
@@ -29586,7 +29848,7 @@ async function openAdminUserDetail(userId) {
       '</div>' +
       '<div style="font-size:12px;background:var(--bg3);border-radius:8px;padding:10px;direction:ltr">' +
         '<div>📧 ' + (user.email||'') + '</div>' +
-        '<div>🗓 ' + new Date(user.created_at).toLocaleDateString('fa-IR') + '</div>' +
+        '<div>🗓 ' + DateService.fromInstant(new Date(user.created_at)) + '</div>' +
       '</div>' +
       '<div style="display:flex;gap:8px">' +
         '<select id="admin-user-role-select" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-family:var(--font)">' +
@@ -29664,8 +29926,8 @@ async function _adminShowPayments(userId) {
 async function _adminShowActivity(userId) {
   try {
     const {user,clients,payments}=await _adminGetUserData(userId);
-    openModal('📊 فعالیت‌های کاربر', `<div class="detail-section"><div class="detail-row"><span class="detail-key">تاریخ عضویت</span><span class="detail-val">${new Date(user.created_at).toLocaleDateString('fa-IR')}</span></div>
-      <div class="detail-row"><span class="detail-key">آخرین بروزرسانی</span><span class="detail-val">${user.updated_at?new Date(user.updated_at).toLocaleString('fa-IR'):'—'}</span></div>
+    openModal('📊 فعالیت‌های کاربر', `<div class="detail-section"><div class="detail-row"><span class="detail-key">تاریخ عضویت</span><span class="detail-val">${DateService.fromInstant(new Date(user.created_at))}</span></div>
+      <div class="detail-row"><span class="detail-key">آخرین بروزرسانی</span><span class="detail-val">${user.updated_at?DateService.fromInstantTime(new Date(user.updated_at)):'—'}</span></div>
       <div class="detail-row"><span class="detail-key">مشتریان فعال</span><span class="detail-val">${fa(clients.length)}</span></div><div class="detail-row"><span class="detail-key">پرداخت‌ها</span><span class="detail-val">${fa(payments.length)}</span></div></div>`,
       [{label:'بستن',cls:'btn-ghost',action:'closeModal()'}]);
   } catch(e){showToast(e.message,'error');}
@@ -29957,7 +30219,7 @@ function _renderChargeRequests(reqs) {
         <span style="font-size:12px;direction:ltr">${escapeHtml(r.email)}</span>
         <span style="font-size:12px;font-weight:700;color:var(--accent2)">${fa(r.amount)} ت</span>
       </div>
-      <div style="font-size:11px;color:var(--text3);margin-bottom:6px">${new Date(r.created_at*1000).toLocaleDateString('fa-IR')}</div>
+      <div style="font-size:11px;color:var(--text3);margin-bottom:6px">${DateService.fromInstant(new Date(r.created_at*1000))}</div>
       ${r.receipt_text?`<div style="font-size:11px;color:var(--text2);margin-bottom:6px">${escapeHtml(r.receipt_text)}</div>`:''}
       ${r.status==='pending'?`
         <div style="display:flex;gap:6px">

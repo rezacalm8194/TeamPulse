@@ -951,30 +951,24 @@ async function openStudentIncomeHistory(studentId, kind) {
 
 window._paymentsHistoryView = window._paymentsHistoryView || { studentId: '', range: 'all' };
 
+// ماهِ تاریخ در تقویم حساب (شمسی یا میلادی) — jy/jm یعنی سال/ماهِ همان تقویم
 function _paymentHistoryMonthKey(dateJalali) {
-  const parts = _jalaliParse(dateJalali || '');
-  if (!parts[0] || parts.some(Number.isNaN)) return null;
-  return { jy: parts[0], jm: parts[1], key: parts[0] * 100 + parts[1] };
+  const mo = DateService.monthOf(dateJalali || '');
+  if (!mo) return null;
+  return { jy: mo.y, jm: mo.m, key: mo.y * 100 + mo.m };
 }
 
 function _paymentsHistoryRangeMatch(dateJalali, range) {
   if (!range || range === 'all') return true;
   const mk = _paymentHistoryMonthKey(dateJalali);
   if (!mk) return false;
-  const [tjy, tjm, tjd] = todayJalali();
-  if (range === 'this_month') return mk.jy === tjy && mk.jm === tjm;
-  if (range === 'last_month') {
-    const [py, pm] = _addMonths(tjy, tjm, tjd, -1);
-    return mk.jy === py && mk.jm === pm;
-  }
-  if (range === 'last3') {
-    for (let i = 0; i < 3; i++) {
-      const [jy, jm] = _addMonths(tjy, tjm, tjd, -i);
-      if (mk.jy === jy && mk.jm === jm) return true;
-    }
-    return false;
-  }
-  if (range === 'year') return mk.jy === tjy;
+  const cur = DateService.currentMonth();
+  const at = d => DateService.shiftMonth(cur, d);
+  const is = ym => mk.jy === ym.y && mk.jm === ym.m;
+  if (range === 'this_month') return is(cur);
+  if (range === 'last_month') return is(at(-1));
+  if (range === 'last3') return is(cur) || is(at(-1)) || is(at(-2));
+  if (range === 'year') return mk.jy === cur.y;
   return true;
 }
 
@@ -1033,7 +1027,7 @@ function _paymentsMonthHeaderLabel(mk, stats) {
   if (stats.fx.size) {
     sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
   }
-  return `${JMONTHS[mk.jm - 1]} ${fa(mk.jy)} — ${fa(stats.count)} دریافت — ${sum}`;
+  return `${DateService.monthLabel({ y: mk.jy, m: mk.jm })} — ${fa(stats.count)} دریافت — ${sum}`;
 }
 
 function _buildPaymentsMonthLayout(visibleRows, allFiltered) {
@@ -1103,7 +1097,7 @@ function _purchasesMonthHeaderLabel(mk, stats) {
   if (stats.fx.size) {
     sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
   }
-  return `${JMONTHS[mk.jm - 1]} ${fa(mk.jy)} — ${fa(stats.count)} فروش — ${sum}`;
+  return `${DateService.monthLabel({ y: mk.jy, m: mk.jm })} — ${fa(stats.count)} فروش — ${sum}`;
 }
 
 function _purchaseNoteDisplayHtml(note) {
@@ -2015,7 +2009,7 @@ function _openCyclePurchaseConfirm(spec, ctx) {
     <div class="form-grid">
       <div class="form-group full">
         <div style="font-size:12.5px;color:var(--text2);line-height:1.9">
-          خدمت: <b>${escapeHtml(ctx.service || '—')}</b> · سررسید: ${escapeHtml(spec.payment_due_date || '—')}
+          خدمت: <b>${escapeHtml(ctx.service || '—')}</b> · سررسید: ${escapeHtml(spec.payment_due_date ? DateService.disp(spec.payment_due_date) : '—')}
           ${prev ? `<br>مبلغ دوره قبل: ${fmt(prev)} تومان` : ''}
         </div>
       </div>
