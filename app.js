@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp37ac4d2280';
+const TP_ASSET_V = 'tp1fef84195b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9301,33 +9301,47 @@ function _todoSharedWith(t) {
   if (Array.isArray(t?.sharedWith)) return t.sharedWith.map(String);
   return [];
 }
-function _todoIsOwnAssigned(t) {
+// همه‌ی شناسه‌هایی که «خودِ این پرسنل» حساب می‌شوند — همان قاعده‌ی سرور
+// (ownStaffIdsForGrant در backend/utils/teamTodoMerge.js): staffId رکورد دسترسی،
+// ردیف‌های پرسنلی که ایمیلشان ایمیل این کاربر است، و staff_id عضو تیم با همین ایمیل.
+// قبلاً فقط یک شناسه چک می‌شد؛ اگر مدیر کار را به ردیف پرسنلیِ دیگری از همین شخص
+// داده بود، سرور کار را می‌فرستاد (شمارنده‌ی کارها پر بود) ولی «کارهای من» خالی می‌ماند.
+let _todoOwnIdsCache = null;
+function _todoOwnStaffIds() {
   const session = _teamAccessSession();
-  const ownStaff = _todoSessionStaff();
   const email = _teamEmail();
-
-  const ownStaffId = String(
-    ownStaff?.id ||
-    session?.staffId ||
-    session?.staff_id ||
-    ''
-  );
-
-  const taskStaffId = String(
-    t?.assignee_id ||
-    t?.staff_id ||
-    ''
-  );
-
-  if (ownStaffId && taskStaffId === ownStaffId) return true;
-
-  const taskEmail = String(t?.assignee_email || '')
-    .trim()
-    .toLowerCase();
-
-  if (email && taskEmail === email) return true;
-
-  return false;
+  const staffRows = _db?.staff || [];
+  const members = _db?.team_members || [];
+  const sessionKey = String(session?.staffId || session?.staff_id || '') + '|' + email + '|' + staffRows.length + '|' + members.length;
+  const c = _todoOwnIdsCache;
+  if (c && c.staffRows === staffRows && c.members === members && c.sessionKey === sessionKey) return c.ids;
+  const ids = new Set();
+  const add = v => { const id = String(v ?? '').trim(); if (id) ids.add(id); };
+  add(session?.staffId || session?.staff_id);
+  const own = _todoSessionStaff();
+  if (own) add(own.id);
+  if (_isTeamGuest() && email) {
+    staffRows.forEach(st => {
+      const stEmail = String(st?.email || st?.work_email || st?.username || '').trim().toLowerCase();
+      if (stEmail === email) add(st.id);
+    });
+    members.forEach(m => {
+      if (String(m?.email || '').trim().toLowerCase() !== email || m?.status === 'حذف‌شده') return;
+      add(m.staff_id || m.staffId);
+    });
+  }
+  _todoOwnIdsCache = { staffRows, members, sessionKey, ids };
+  return ids;
+}
+function _todoIsOwnAssigned(t) {
+  const email = _teamEmail();
+  const taskEmails = [t?.assignee_email, t?.assigneeEmail]
+    .filter(Boolean).map(v => String(v).trim().toLowerCase());
+  if (email && taskEmails.includes(email)) return true;
+  const ownIds = _todoOwnStaffIds();
+  if (!ownIds.size) return false;
+  return [t?.assignee_id, t?.assigneeId, t?.staff_id, t?.staffId]
+    .some(v => v != null && v !== '' && ownIds.has(String(v)));
 }
 function _todoCanView(t) {
   if (!_todoBelongsToActiveAccount(t)) return false;

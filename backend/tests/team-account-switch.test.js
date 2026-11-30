@@ -180,3 +180,33 @@ test('fresh entry: an empty phone cache never hides the employer data coming fro
   assert.match(block, /data\.todos = hydratedTodos/);
   assert.match(block, /_teamSyncSessionPermissions\(\);/);
 });
+
+// شمارنده‌ی کارها ۱۲ بود ولی «کارهای من» خالی: کار به ردیف پرسنلیِ دیگری از همان شخص داده شده بود
+test('my tasks: every staff id the server treats as mine counts (same rule as the server)', () => {
+  const store = new Map();
+  const ctx = {
+    TEAM_ACCESS_SESSION_KEY: 'tp_team_access_session',
+    localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
+    _sbUser: { email: 'hasti@example.test' },
+    staffIsPersonnel: () => true,
+    _db: {
+      staff: [
+        { id: 7, name: 'هستی (قدیمی)', email: 'Hasti@Example.test' },
+        { id: 31, name: 'هستی', work_email: 'hasti@example.test' },
+        { id: 40, name: 'دیگری', email: 'x@example.test' },
+      ],
+      team_members: [{ email: 'hasti@example.test', staff_id: '55', status: 'فعال' }],
+    },
+    JSON, String, Set,
+  };
+  store.set('tp_team_access_session', JSON.stringify({ ownerUserId: 'o', staffId: '7', email: 'hasti@example.test' }));
+  vm.createContext(ctx);
+  for (const name of ['_teamAccessSession', '_teamEmail', '_todoCurrentTeamMember', '_todoSessionStaff', '_todoOwnStaffIds', '_todoIsOwnAssigned']) vm.runInContext(extract(name), ctx);
+  vm.runInContext("var _todoOwnIdsCache = null; function _isTeamGuest(){ return true; }", ctx);
+  assert.equal(ctx._todoIsOwnAssigned({ assignee_id: 7 }), true);
+  assert.equal(ctx._todoIsOwnAssigned({ assignee_id: 31 }), true);   // ردیف دیگرِ همین شخص (با work_email)
+  assert.equal(ctx._todoIsOwnAssigned({ staffId: '55' }), true);     // staff_id عضو تیم
+  assert.equal(ctx._todoIsOwnAssigned({ assigneeEmail: 'HASTI@example.test' }), true);
+  assert.equal(ctx._todoIsOwnAssigned({ assignee_id: 40 }), false);  // کار پرسنل دیگر
+  assert.equal(ctx._todoIsOwnAssigned({}), false);
+});
