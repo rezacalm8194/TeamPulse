@@ -40,6 +40,7 @@ test('paid Mehr salary rolls an overdue Mehr reminder into Aban', () => {
     _save() { sandbox.saves += 1; },
   };
   vm.createContext(sandbox);
+  require('./_date-service-sandbox').installDateService(sandbox, 'jalali');
   for (const name of [
     'div',
     'mod',

@@ -6453,3 +6453,14 @@ body.modal-open #pwa-install-banner { display: none !important; }
     overscroll-behavior: contain;
   }
 }
+
+/* حساب‌های من: مجموعه‌هایی که پرسنل با لینک دعوت به آن‌ها وصل است */
+.team-acc-title{font-size:12px;font-weight:700;color:var(--text2);margin:2px 0 8px}
+.team-acc-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--bg3);border:1px solid var(--border2);margin-bottom:6px}
+.team-acc-row.is-current{border-color:var(--acc-color);box-shadow:inset 0 0 0 1px var(--acc-color);background:color-mix(in srgb,var(--acc-color) 10%,var(--bg3))}
+.team-acc-dot{width:10px;height:10px;border-radius:50%;background:var(--acc-color);flex:0 0 auto}
+.team-acc-body{flex:1;min-width:0}
+.team-acc-name{font-weight:700;font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team-acc-sub{font-size:11px;color:var(--text3);margin-top:2px}
+.team-acc-cur{font-size:10px;color:var(--green);margin-top:2px}
+.team-acc-loading,.team-acc-empty{font-size:11px;color:var(--text3);padding:6px 2px}

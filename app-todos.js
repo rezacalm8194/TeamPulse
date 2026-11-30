@@ -584,8 +584,8 @@ function _todoRangeBounds(range, from, to) {
     const end = _addDays(start[0],start[1],start[2],6);
     return { from:_formatJalali(...start), to:_formatJalali(...end) };
   }
-  if (range === 'month') return { from:_formatJalali(jy,jm,1), to:_formatJalali(jy,jm,jm <= 6 ? 31 : jm <= 11 ? 30 : 29) };
-  if (range === 'year') return { from:_formatJalali(jy,1,1), to:_formatJalali(jy,12,29) };
+  if (range === 'month') return _todoCalMonthBounds(_formatJalali(jy,jm,jd));
+  if (range === 'year') return _todoCalYearBounds(_formatJalali(jy,jm,jd));
   return { from: from || today, to: to || today };
 }
 
@@ -989,12 +989,8 @@ function _todoStaffReportBoundsFromCursor(range, cursorParts) {
     const end = _addDays(start[0], start[1], start[2], 6);
     return { from: _formatJalali(...start), to: _formatJalali(...end) };
   }
-  if (kind === 'month') {
-    return { from: _formatJalali(jy, jm, 1), to: _formatJalali(jy, jm, _jalaliDaysInMonth(jy, jm)) };
-  }
-  if (kind === 'year') {
-    return { from: _formatJalali(jy, 1, 1), to: _formatJalali(jy, 12, _jalaliDaysInMonth(jy, 12)) };
-  }
+  if (kind === 'month') return _todoCalMonthBounds(_formatJalali(jy, jm, jd || 1));
+  if (kind === 'year') return _todoCalYearBounds(_formatJalali(jy, jm, jd || 1));
   return _todoRangeBounds(kind, _todoReportFilter.from, _todoReportFilter.to);
 }
 
@@ -1008,8 +1004,8 @@ function _todoStaffReportShiftedCursor(dir) {
   let next;
   if (range === 'today') next = _addDays(jy, jm, jd, dir);
   else if (range === 'week') next = _addDays(jy, jm, jd, dir * 7);
-  else if (range === 'month') next = _addMonths(jy, jm, 1, dir);
-  else if (range === 'year') next = [jy + dir, 1, 1];
+  else if (range === 'month') return _todoCalMonthBounds(_formatJalali(jy, jm, jd), dir).from;
+  else if (range === 'year') return _todoCalYearBounds(_formatJalali(jy, jm, jd), dir).from;
   else next = _addDays(jy, jm, jd, dir);
   return _formatJalali(...next);
 }
@@ -1035,13 +1031,22 @@ function _setStaffTodoReportView(view) {
   _tpRefreshStaffTodoReportModal();
 }
 
+// ماه/سال گزارش به تقویم حساب (شمسی یا میلادی). تاریخ‌های ورودی/خروجی رشتهٔ شمسیِ ذخیره‌اند.
+function _todoCalMonthBounds(dateStr, delta = 0) {
+  const ym = DateService.shiftMonth(DateService.monthOf(dateStr) || DateService.currentMonth(), delta);
+  const [from, to] = DateService.monthRange(ym);
+  return { from, to };
+}
+function _todoCalYearBounds(dateStr, delta = 0) {
+  const y = (DateService.monthOf(dateStr) || DateService.currentMonth()).y + delta;
+  return { from: DateService.monthRange({ y, m: 1 })[0], to: DateService.monthRange({ y, m: 12 })[1] };
+}
 function _todoStaffReportPeriodTitle(bounds, range) {
-  const months = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-  const p = _jalaliParse(bounds.from);
+  const mo = DateService.monthOf(bounds.from) || DateService.currentMonth();
   if (range === 'today') return DateService.disp(bounds.from);
   if (range === 'week') return `${DateService.disp(bounds.from)} تا ${DateService.disp(bounds.to)}`;
-  if (range === 'month') return `${months[(p[1] || 1) - 1] || ''} ${fa(p[0] || '')}`.trim();
-  if (range === 'year') return fa(p[0] || '');
+  if (range === 'month') return DateService.monthLabel(mo);
+  if (range === 'year') return fa(mo.y);
   return `${DateService.disp(bounds.from)} تا ${DateService.disp(bounds.to)}`;
 }
 
@@ -1224,8 +1229,8 @@ function _todoStaffReportAttachPrev(groups, staffId, range, bounds) {
     const [jy, jm, jd] = _jalaliParse(bounds.from);
     if (range === 'today') return _formatJalali(..._addDays(jy, jm, jd, -1));
     if (range === 'week') return _formatJalali(..._addDays(jy, jm, jd, -7));
-    if (range === 'month') return _formatJalali(..._addMonths(jy, jm, 1, -1));
-    if (range === 'year') return _formatJalali(jy - 1, 1, 1);
+    if (range === 'month') return _todoCalMonthBounds(bounds.from, -1).from;
+    if (range === 'year') return _todoCalYearBounds(bounds.from, -1).from;
     return _formatJalali(..._addDays(jy, jm, jd, -1));
   })();
   const prevBounds = _todoStaffReportBoundsFromCursor(range, _jalaliParse(prevCursor));
@@ -2639,8 +2644,8 @@ function _todoYearKeys(jy) {
 function _todoWeekRangeLabel(cells) {
   if (!cells || !cells.length) return '';
   const first = cells[0], last = cells[cells.length - 1];
-  const a = `${fa(first[2])} ${JMONTHS[first[1]-1]}`;
-  const b = `${fa(last[2])} ${JMONTHS[last[1]-1]}`;
+  const a = DateService.dayMonth(_formatJalali(...first));
+  const b = DateService.dayMonth(_formatJalali(...last));
   return `${a} تا ${b}`;
 }
 
@@ -2735,14 +2740,14 @@ function _calendarPeriodLabel() {
   const view = ['week','month','year'].includes(_todoViewMode) ? _todoViewMode : 'month';
   if (DateService.isGregorian()) {
     const d = _calendarDateFromJalali(_todoCalendarCursor || _todayJalaliStr());
-    const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-    if (view === 'year') return String(d.getFullYear());
-    if (view === 'month') return `${months[d.getMonth()]} ${d.getFullYear()}`;
+    const months = GMONTHS; // نام فارسی ماه‌های میلادی
+    if (view === 'year') return `سال ${fa(d.getFullYear())}`;
+    if (view === 'month') return `${months[d.getMonth()]} ${fa(d.getFullYear())}`;
     const start = new Date(d);
     start.setDate(d.getDate() - ((d.getDay() + 1) % 7));
     const end = new Date(start);
     end.setDate(start.getDate() + 6);
-    return `${months[start.getMonth()]} ${start.getDate()} - ${months[end.getMonth()]} ${end.getDate()}`;
+    return `${fa(start.getDate())} ${months[start.getMonth()]} تا ${fa(end.getDate())} ${months[end.getMonth()]}`;
   }
   const [jy,jm] = _jalaliParse(_todoCalendarCursor || _todayJalaliStr());
   if (view === 'year') return `سال ${fa(jy)}`;
@@ -2909,7 +2914,7 @@ function _renderGregorianTodoCalendarView() {
       style="min-height:${calendarItemsCount ? (_todoViewMode==='week'?'154px':'96px') : (_todoViewMode==='week'?'76px':'58px')};padding:8px;border:1px solid ${isSelected?'var(--accent2)':isToday?'var(--accent2)':isOfficialDay?'rgba(255,107,107,.55)':isWeekend?'rgba(96,165,250,.30)':heat.border};border-top:${isToday?'3px solid var(--accent2)':isSelected?'3px solid var(--accent2)':isOfficialDay?'3px solid var(--red)':'1px solid '+(isWeekend?'rgba(96,165,250,.30)':heat.border)};border-radius:10px;background:${isSelected?'rgba(124,106,247,.18)':isToday?'rgba(124,106,247,.16)':isOfficialDay?'rgba(255,107,107,.075)':isWeekend?'rgba(96,165,250,.055)':heat.bg};opacity:${faded};overflow:hidden;cursor:pointer">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;margin-bottom:${calendarItemsCount?'7px':'0'}">
         <div>
-          <div style="font-size:12px;color:${isOfficialDay?'var(--red)':isToday||isSelected?'var(--accent2)':isWeekend?'#60a5fa':'var(--text3)'};font-weight:900">${dateObj.getDate()} ${isToday?'<span style="font-size:9px;background:rgba(124,106,247,.22);border-radius:999px;padding:1px 5px;margin-right:3px">امروز</span>':''} ${isOfficialDay?'🔴':''} ${birthdays.length?'🎂':''} ${events.map(e=>e._reminder?'🔔':_todoEventTypeMeta(e.type).icon).join('')} ${keyEvents.length?'⭐':''} ${hasRepeat?'🔁':''} ${hasNote?'📝':''}</div>
+          <div style="font-size:12px;color:${isOfficialDay?'var(--red)':isToday||isSelected?'var(--accent2)':isWeekend?'#60a5fa':'var(--text3)'};font-weight:900">${fa(dateObj.getDate())} ${isToday?'<span style="font-size:9px;background:rgba(124,106,247,.22);border-radius:999px;padding:1px 5px;margin-right:3px">امروز</span>':''} ${isOfficialDay?'🔴':''} ${birthdays.length?'🎂':''} ${events.map(e=>e._reminder?'🔔':_todoEventTypeMeta(e.type).icon).join('')} ${keyEvents.length?'⭐':''} ${hasRepeat?'🔁':''} ${hasNote?'📝':''}</div>
           ${list.length ? `<div style="font-size:9px;color:var(--text3);margin-top:3px">${fa(list.length)} کار · ${fa(doneCount)} انجام · ${fa(remain)} مانده</div>` : ''}
         </div>
         ${list.length ? `<span title="${escapeHtml(heat.label)}" style="font-size:10px;color:var(--text3);background:rgba(255,255,255,.05);border-radius:999px;padding:2px 6px">${fa(list.length)}</span>` : ''}
@@ -3004,7 +3009,7 @@ function _renderGregorianTodoCalendarView() {
       const events = _todoCalendarEvents(date);
       const officialHolidays = _todoOfficialHolidaysForDate(date);
       const isSelected = date === selectedDate;
-      return `<button onclick="_openTodoWeekFromDate('${date}')" title="${d.getDate()} ${months[month]} ${year} · ${fa(list.length)} کار"
+      return `<button onclick="_openTodoWeekFromDate('${date}')" title="${fa(d.getDate())} ${months[month]} ${fa(year)} · ${fa(list.length)} کار"
         style="width:14px;height:14px;border-radius:3px;border:1px solid ${isSelected?'var(--accent2)':officialHolidays.length?'var(--red)':heat.border};background:${officialHolidays.length?'rgba(255,107,107,.18)':heat.bg};padding:0;cursor:pointer;position:relative">
           ${birthdays.length?'<span style="position:absolute;inset:auto -3px -7px auto;font-size:8px">🎂</span>':''}
           ${events.length?`<span style="position:absolute;inset:-8px auto auto -3px;font-size:8px">${events[0]._reminder?'🔔':_todoEventTypeMeta(events[0].type).icon}</span>`:''}
@@ -3022,7 +3027,7 @@ function _renderGregorianTodoCalendarView() {
   const yearTasks = tasks.filter(t => yearKeys.has(t._key));
   const rawYearTasks = allTasks.filter(t => yearKeys.has(t._key));
   return `<div class="todo-calendar-year-head" style="display:flex;align-items:center;justify-content:space-between;margin:2px 0 10px">
-    <div style="font-size:15px;font-weight:800;color:var(--text)">${year}</div>
+    <div style="font-size:15px;font-weight:800;color:var(--text)">${fa(year)}</div>
     <div class="todo-calendar-legend" style="display:flex;gap:8px;font-size:11px;color:var(--text3);align-items:center;flex-wrap:wrap">
       <span>Light</span><span style="width:14px;height:14px;border-radius:3px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.38)"></span>
       <span>Medium</span><span style="width:14px;height:14px;border-radius:3px;background:rgba(245,158,11,.13);border:1px solid rgba(245,158,11,.42)"></span>
@@ -4140,7 +4145,7 @@ function renderTodoList(options = {}) {
   });
 
   // ── امروز ──
-  html += sectionHeader('☀️', 'امروز', `${today} · ${fa(pending)} باقیمانده`, 'var(--text)');
+  html += sectionHeader('☀️', 'امروز', `${DateService.disp(today)} · ${fa(pending)} باقیمانده`, 'var(--text)');
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
       🎉 امروز کاری نداری!

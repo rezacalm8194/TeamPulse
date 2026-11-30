@@ -48,6 +48,7 @@ test('month header shows jalali month and count', () => {
     escapeHtml: (s) => String(s),
   };
   vm.createContext(ctx);
+  require('./_date-service-sandbox').installDateService(ctx, 'jalali');
   vm.runInContext(fn(finance, '_paymentsMonthHeaderLabel'), ctx);
   const label = ctx._paymentsMonthHeaderLabel({ jy: 1405, jm: 8, key: 140508 }, {
     count: 16,

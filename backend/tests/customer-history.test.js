@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+// DateService (تقویم حساب) را در هر sandbox نصب کن؛ توابع app.js به آن وابسته‌اند
+{ const _cc = vm.createContext.bind(vm); vm.createContext = (o, ...r) => { const c = _cc(o, ...r); require('./_date-service-sandbox').installDateService(c, (o && o.META && o.META.calendarType) || 'jalali'); return c; }; }
 const path = require('node:path');
 const source = fs.readFileSync(path.resolve(__dirname, '../../app.js'), 'utf8');
 function fn(name) {

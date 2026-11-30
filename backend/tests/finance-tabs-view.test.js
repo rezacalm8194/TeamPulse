@@ -88,6 +88,7 @@ test('purchase month header sums total_amount + initial_cost', () => {
     _moneyCurrency: (c) => c,
   };
   vm.createContext(ctx);
+  require('./_date-service-sandbox').installDateService(ctx, 'jalali');
   vm.runInContext(fn(finance, '_purchaseMonthTomanAmount'), ctx);
   vm.runInContext(fn(finance, '_purchasesMonthHeaderStats'), ctx);
   vm.runInContext(fn(finance, '_purchasesMonthHeaderLabel'), ctx);
