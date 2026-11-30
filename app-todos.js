@@ -6026,7 +6026,8 @@ function _quickTodoApplyFormTitles(items, rawText) {
 // فرم همیشه مال خطی است که مکان‌نما روی آن است. برای هر نفر نگه می‌داریم:
 //   auto: آنچه از متن همان خط حدس زده شد، manual: آنچه کاربر خودش در فرم نوشت/پاک کرد، extra: «آیتم دیگر»ها.
 // مقدار نهایی هر فیلد = manual اگر هست، وگرنه auto. چیزی که کاربر نوشته هیچ‌وقت با حدس عوض نمی‌شود.
-function _quickTodoPeople() { return window._quickTodoPeople || (window._quickTodoPeople = []); }
+// حالت هر نفر در window._quickTodoPeopleState (نه window._quickTodoPeople که همان نام این تابع است و آن را پاک می‌کرد)
+function _quickTodoPeople() { return Array.isArray(window._quickTodoPeopleState) ? window._quickTodoPeopleState : (window._quickTodoPeopleState = []); }
 function _quickTodoPerson(i) {
   const list = _quickTodoPeople();
   return list[i] || (list[i] = { auto: {}, manual: {}, extra: [] });
@@ -7670,7 +7671,7 @@ function _todoFormBlockHtml(t) {
   const own = t && t.form ? t.form : null;
   let current = own;
   if (!t) current = _todoFormSnapshot(_todoFormById(cfg.default_id));
-  window._quickTodoPeople = [];
+  window._quickTodoPeopleState = [];
   window._quickTodoActive = null;
   window._todoFormDraft = {
     form: current ? JSON.parse(JSON.stringify(current)) : null,

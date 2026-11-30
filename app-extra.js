@@ -3814,7 +3814,7 @@ async function renderInstructions(instrSearch) {
               ${subfoldersHtml}
             </div>
             ${previewHtml}
-            <button type="button" class="_ifcard-more-btn" onclick="_ifToggleActions(this)" style="position:absolute;top:8px;left:8px" title="بیشتر">⋮</button>
+            <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" style="position:absolute;top:8px;left:8px" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="position:absolute;top:8px;left:8px;display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:11px" title="ویرایش">✏️</button>
               <button onclick="event.stopPropagation();_instrOpenTransferModal([${item.id}],'move')" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--purple);cursor:pointer;font-size:11px" title="انتقال">📁</button>
@@ -3852,7 +3852,7 @@ async function renderInstructions(instrSearch) {
             </div>
             ${lastEdit ? `<div style="font-size:10px;color:var(--text3);flex-shrink:0;white-space:nowrap">${lastEdit}</div>` : ''}
             <span style="color:var(--text3);flex-shrink:0;font-size:14px">‹</span>
-            <button type="button" class="_ifcard-more-btn" onclick="_ifToggleActions(this)" title="بیشتر">⋮</button>
+            <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none;flex-shrink:0">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:11px" title="ویرایش">✏️</button>
               <button onclick="event.stopPropagation();_instrOpenTransferModal([${item.id}],'move')" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--purple);cursor:pointer;font-size:11px" title="انتقال">📁</button>
@@ -3884,7 +3884,7 @@ async function renderInstructions(instrSearch) {
             ${item.pinned ? `<span style="font-size:11px;flex-shrink:0">📌</span>` : ''}
             ${_instrPhotoBadge(item)}
             <span style="font-size:10px;color:var(--text3);flex-shrink:0">${fa(childCount)} ${countLabel}</span>
-            <button type="button" class="_ifcard-more-btn" onclick="_ifToggleActions(this)" title="بیشتر">⋮</button>
+            <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none;flex-shrink:0">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:22px;height:22px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:10px">✏️</button>
               <button onclick="event.stopPropagation();_instrOpenTransferModal([${item.id}],'move')" style="width:22px;height:22px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--purple);cursor:pointer;font-size:10px" title="انتقال">📁</button>
@@ -3929,7 +3929,7 @@ async function renderInstructions(instrSearch) {
             ${_instrPhotoBadge(item)}
             ${excerptText ? `<div class="_ifcard-preview" style="font-size:12px;color:var(--text2);line-height:1.65;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical">${escapeHtml(excerptText)}${(item.content||'').length>90?'…':''}</div>` : '<div style="flex:1"></div>'}
             ${lastEdit ? `<div style="font-size:10px;color:var(--text3);margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">✏️ ${lastEdit}</div>` : ''}
-            <button type="button" class="_ifcard-more-btn" onclick="_ifToggleActions(this)" style="position:absolute;top:8px;left:8px" title="بیشتر">⋮</button>
+            <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" style="position:absolute;top:8px;left:8px" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="position:absolute;top:8px;left:8px;display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:11px" title="ویرایش">✏️</button>
               <button onclick="event.stopPropagation();_instrOpenTransferModal([${item.id}],'move')" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--purple);cursor:pointer;font-size:11px" title="انتقال">📁</button>
@@ -3967,7 +3967,7 @@ async function renderInstructions(instrSearch) {
               ${_instrTagsHtml(item.tags||[], true)}
             </div>
             ${lastEdit ? `<div style="font-size:10px;color:var(--text3);flex-shrink:0;white-space:nowrap">${lastEdit}</div>` : ''}
-            <button type="button" class="_ifcard-more-btn" onclick="_ifToggleActions(this)" title="بیشتر">⋮</button>
+            <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none;flex-shrink:0">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:11px" title="ویرایش">✏️</button>
               <button onclick="event.stopPropagation();_instrOpenTransferModal([${item.id}],'move')" style="width:26px;height:26px;border-radius:7px;border:1px solid var(--border2);background:var(--bg3);color:var(--purple);cursor:pointer;font-size:11px" title="انتقال">📁</button>
@@ -3996,7 +3996,7 @@ async function renderInstructions(instrSearch) {
             ${isKey ? `<span style="font-size:10px;color:var(--amber);flex-shrink:0">⭐</span>` : ''}
             ${item.pinned ? `<span style="font-size:11px;flex-shrink:0">📌</span>` : ''}
             ${_instrPhotoBadge(item)}
-            <button type="button" class="_ifcard-more-btn" onclick="_ifToggleActions(this)" title="بیشتر">⋮</button>
+            <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none;flex-shrink:0">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:22px;height:22px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:10px">✏️</button>
               <button onclick="event.stopPropagation();_instrOpenTransferModal([${item.id}],'move')" style="width:22px;height:22px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--purple);cursor:pointer;font-size:10px" title="انتقال">📁</button>
@@ -4687,48 +4687,59 @@ function _instrTogglePin(id) {
    behavior) — a second tap was needed to actually navigate. The card's main onclick
    still fires immediately on tap; this "⋮" button is a separate, always-tappable
    target for the secondary actions, with its own stopPropagation. ── */
+/* ریشهٔ «⋮ کار نمی‌کند» روی موبایل: ظرف دکمهٔ شناور «+» (‎.instr-fab-wrap‎) با منوی
+   نامرئی‌اش یک کادر شفاف ۱۵۰×۲۴۰ پیکسلی در پایین-چپ صفحه می‌ساخت و همهٔ لمس‌ها را
+   می‌بلعید؛ در چیدمان راست‌به‌چپ دکمه‌های ⋮ دقیقاً همان سمت چپ‌اند (رفع در app.css).
+   اینجا هم ⋮ دیگر به onclick درون‌خطی (که از tp-inline-bind و window.event عبور می‌کرد)
+   وابسته نیست: یک شنوندهٔ واحد در فاز capture روی document، قبل از onclick کارت اجرا می‌شود،
+   جلوی باز شدن آیتم را می‌گیرد و منو را مستقیم با شناسهٔ آیتم می‌سازد. */
 function _ifToggleActions(btn) {
-  if (window.event) window.event.stopPropagation();
-  const card = btn.closest('._ifcard');
-  if (!card) return;
-  // روی موبایل/لمسی ردیف دکمه‌های مخفی در ستون ۳۰ پیکسلی جا نمی‌شد و بیرون از کارت
-  // بریده می‌شد (یعنی لمس ⋮ ظاهراً هیچ کاری نمی‌کرد). به‌جایش یک منوی پایین‌صفحه باز می‌کنیم.
-  const touch = window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches;
-  if (touch && typeof _tpDialog === 'function') { _ifOpenActionsMenu(card); return; }
-  const wasOpen = card.classList.contains('show-actions');
-  document.querySelectorAll('._ifcard.show-actions').forEach(c => c.classList.remove('show-actions'));
-  if (!wasOpen) card.classList.add('show-actions');
+  const card = btn && btn.closest ? btn.closest('._ifcard') : null;
+  if (card) _ifOpenActionsMenu(card);
 }
-const _IF_ACTION_LABELS = { '✏️': '✏️ ویرایش', '📁': '📁 انتقال', '📋': '📋 کپی', '📌': '📌 حذف پین', '📍': '📍 پین', '🗑': '🗑 حذف' };
+function _ifActionDefs(item) {
+  const id = +item.id;
+  return [
+    { key: 'edit', label: '✏️ ویرایش', run: () => openEditInstruction(id) },
+    { key: 'move', label: '📁 انتقال', run: () => _instrOpenTransferModal([id], 'move') },
+    { key: 'copy', label: '📋 کپی', run: () => _instrOpenTransferModal([id], 'copy') },
+    { key: 'pin', label: item.pinned ? '📌 حذف پین' : '📍 پین کردن', run: () => _instrTogglePin(id) },
+    { key: 'delete', label: '🗑 حذف', danger: true, run: () => deleteInstruction(id) },
+  ];
+}
+let _ifMenuOpen = false;
 async function _ifOpenActionsMenu(card) {
-  const srcBtns = [...card.querySelectorAll('._ifcard-actions > button')];
-  if (!srcBtns.length) return;
-  const buttons = srcBtns.map((b, i) => {
-    const icon = (b.textContent || '').trim();
-    const title = (b.getAttribute('title') || '').trim();
-    const label = title ? (icon + ' ' + title) : (_IF_ACTION_LABELS[icon] || icon);
-    return { label, value: 'a' + i, danger: icon === '🗑' };
-  });
-  buttons.push({ label: 'انصراف', value: 'cancel' });
+  if (_ifMenuOpen || !card || !card.dataset.id) return;
+  const item = (_db && _db.instructions || []).find(x => +x.id === +card.dataset.id);
+  if (!item) return;
+  const defs = _ifActionDefs(item);
   const titleEl = card.querySelector('._ifcard-title');
-  const choice = await _tpDialog({
-    title: titleEl ? titleEl.textContent.trim() : '',
-    message: '',
-    buttons,
-    extraClass: 'tp-dialog-menu',
-  });
-  if (!choice || choice === 'cancel') return;
-  const target = srcBtns[+String(choice).slice(1)];
-  // دکمهٔ اصلی را کلیک می‌کنیم تا دقیقاً همان منطق موجود (ویرایش/انتقال/پین/حذف) اجرا شود.
-  if (target && target.isConnected) target.click();
+  _ifMenuOpen = true;
+  let choice = null;
+  try {
+    choice = await _tpDialog({
+      title: titleEl ? titleEl.textContent.trim() : (item.title || ''),
+      message: '',
+      buttons: defs.map(d => ({ label: d.label, value: d.key, danger: !!d.danger }))
+        .concat([{ label: 'انصراف', value: 'cancel' }]),
+      extraClass: 'tp-dialog-menu',
+    });
+  } finally { _ifMenuOpen = false; }
+  const def = defs.find(d => d.key === choice);
+  if (def) def.run();
 }
-if (!window._ifActionsOutsideClickBound) {
-  window._ifActionsOutsideClickBound = true;
+if (!window._ifMoreBtnBound) {
+  window._ifMoreBtnBound = true;
   document.addEventListener('click', function (e) {
-    if (!e.target.closest('._ifcard-more-btn')) {
-      document.querySelectorAll('._ifcard.show-actions').forEach(c => c.classList.remove('show-actions'));
-    }
-  });
+    const btn = e.target && e.target.closest ? e.target.closest('._ifcard-more-btn') : null;
+    if (!btn) return;
+    // در حالت انتخاب چندتایی ⋮ مخفی است؛ کلیک را به handler انتخاب بسپار.
+    if (typeof _instrSelectMode !== 'undefined' && _instrSelectMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+    _ifToggleActions(btn);
+  }, true);
 }
 
 function _instrOpenFolder(id, icon, title) {
