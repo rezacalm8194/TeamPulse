@@ -166,3 +166,17 @@ test('entering an employer again starts from the server unless unsent work exist
   assert.match(extract('_acceptTeamInviteToken'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
   assert.match(extract('_teamSwitchTo'), /_teamDropStaleLocalCache\(_teamAccessSession\(\)\);/);
 });
+
+test('fresh entry: an empty phone cache never hides the employer data coming from the server', () => {
+  const load = app.slice(app.indexOf('async function _loadFromServerImpl('), app.indexOf('async function _loadFromServer(options'));
+  const team = load.slice(load.indexOf('    if (teamSession) {\n      const { serverTime, localTime }'));
+  const guard = team.indexOf('if (teamLocalEmpty && data && !_readServerSyncPending())');
+  assert.ok(guard > 0, 'missing empty-cache guard');
+  // پیش از شاخه‌هایی که «محلیِ جدیدتر» را نگه می‌دارند و فقط todoها را ادغام می‌کنند
+  assert.ok(guard < team.indexOf('if (localTime > serverTime'));
+  assert.ok(guard < team.indexOf('if (serverTime && localTime && serverTime < localTime)'));
+  const block = team.slice(guard, team.indexOf('return true;', guard));
+  assert.match(block, /_db = data;/);
+  assert.match(block, /data\.todos = hydratedTodos/);
+  assert.match(block, /_teamSyncSessionPermissions\(\);/);
+});

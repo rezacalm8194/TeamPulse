@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp46fa23e550';
+const TP_ASSET_V = 'tp37ac4d2280';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -24983,6 +24983,33 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
     }
     if (teamSession) {
       const { serverTime, localTime } = _serverTimes(data, localBeforeLoad);
+      // گوشی هنوز هیچ داده‌ای از این کارفرما ندارد (ورود تازه با لینک یا جابه‌جایی؛
+      // کش قبلی عمداً پاک شده). در این حالت فقط داده‌ی سرور معتبر است. بدون این شرط،
+      // اگر سندِ خالیِ محلی قبل از رسیدن داده‌ی سرور ذخیره شده بود (_lastSaved = الان)،
+      // «جدیدتر» حساب می‌شد و جز todoها چیزی از سرور نمی‌آمد: پرسنل وارد می‌شد ولی
+      // داده‌ها و چک‌لیست‌هایش را نمی‌دید.
+      const teamLocalEmpty = !(localBeforeLoad?.students?.length || localBeforeLoad?.todos?.length ||
+        localBeforeLoad?.instructions?.length || localBeforeLoad?.staff?.length);
+      if (teamLocalEmpty && data && !_readServerSyncPending()) {
+        if (!(Array.isArray(data.todos) && data.todos.length) && Array.isArray(hydratedTodos) && hydratedTodos.length) {
+          data.todos = hydratedTodos; // صفحه‌ی اول todoها که همین حالا از سرور آمد
+        }
+        _db = data;
+        _migrate(_db);
+        const key = window._activeDBKey || _teamActiveDBKey();
+        try { _persistDatabaseSnapshot(key, _db); } catch(e) {}
+        window._teamOwnerDataReady = true;
+        window._teamLastOwnerDataSavedAt = Number(_db._lastSaved || 0) || 0;
+        window._lastServerSyncSavedAt = Math.max(window._lastServerSyncSavedAt || 0, Number(_db._lastSaved || 0) || 0);
+        if (incomingEtag) {
+          window._serverDataEtag = incomingEtag;
+          _markServerDocumentHydrated(incomingEtag);
+        }
+        _writeServerSyncBaseline(_db, window._serverDataEtag);
+        _teamSyncSessionPermissions();
+        console.log('[TeamPulse] Team owner data loaded from server (fresh entry)');
+        return true;
+      }
       if (serverTime && localTime && serverTime === localTime) {
         window._teamOwnerDataReady = true;
         window._teamLastOwnerDataSavedAt = Math.max(window._teamLastOwnerDataSavedAt || 0, serverTime);
