@@ -202,9 +202,84 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
 
 function teamCanReadCollection(permissions, key) {
   const allowed = TEAM_COLLECTION_READ_PERMISSIONS[key];
-  if (!allowed) return true;
+  // Default deny: a collection nobody listed here is owner-only. (Returning
+  // true here leaked every new or unlisted part to teammates.)
+  if (!allowed) return false;
   const list = Array.isArray(permissions) ? permissions : [];
   return allowed.some(p => list.includes(p));
+}
+
+// Every top-level document key a teammate may receive, and the permissions
+// that unlock it. Anything not named here (and not a business collection
+// above) is owner-only: day notes, personal calendar events, preferences,
+// admin settings, tokens, and any key added in future.
+const CUSTOMER_VIEW_PERMISSIONS = ['students', 'sessions', 'customerlist', 'archive', 'calendar', 'todo_view_clients', 'families', 'payments', 'reminders', 'dashboard'];
+const TEAM_DOCUMENT_KEY_PERMISSIONS = Object.freeze({
+  // Always sent (already filtered to the teammate's own rows by the caller).
+  todos: '*',
+  staff: '*',
+  team_members: '*',
+  team_invites: '*',
+  todo_forms_cfg: '*',
+  todo_history: '*',
+  _lastSaved: '*',
+  _todoIdHighWater: '*',
+  _workspaceId: '*',
+  _todosPartial: '*',
+  _deletedItems: '*',
+  // Customer screens need these lookups to render.
+  package_types: CUSTOMER_VIEW_PERMISSIONS,
+  case_forms: CUSTOMER_VIEW_PERMISSIONS,
+  eval_forms: ['students', 'sessions', 'archive'],
+  archive_columns: CUSTOMER_VIEW_PERMISSIONS,
+  archive_categories: CUSTOMER_VIEW_PERMISSIONS,
+  archive_relationship_statuses: CUSTOMER_VIEW_PERMISSIONS,
+  session_order: ['students', 'sessions', 'calendar'],
+  service_type_aliases: CUSTOMER_VIEW_PERMISSIONS,
+  staff_roles: [...CUSTOMER_VIEW_PERMISSIONS, 'staff'],
+  meta: ['payments', 'families', 'dashboard'],
+  // Staff money rows are filtered to the teammate's own rows by the caller
+  // unless they hold a staff-management permission.
+  staff_payments: '*',
+  staff_reminders: '*',
+  staff_adjustments: '*',
+  staff_monthly: '*',
+  staff_role_entries: '*',
+  goals: ['goals'],
+  habits: ['habits'],
+});
+
+function teamCanReadDocumentKey(permissions, key) {
+  if (Object.prototype.hasOwnProperty.call(TEAM_COLLECTION_READ_PERMISSIONS, key)) {
+    return teamCanReadCollection(permissions, key);
+  }
+  if (String(key).startsWith('supplier')) return teamCanReadCollection(permissions, 'suppliers');
+  const rule = TEAM_DOCUMENT_KEY_PERMISSIONS[key];
+  if (!rule) return false;
+  if (rule === '*') return true;
+  const list = Array.isArray(permissions) ? permissions : [];
+  return rule.some(p => list.includes(p));
+}
+
+// Instructions limited to chosen folders: send only those folders, their
+// contents, and the parent folders needed to reach them.
+function filterTeamInstructionsForRead(items, grant) {
+  const list = Array.isArray(items) ? items : [];
+  const folders = instructionFolderIds(grant);
+  if (!folders.length) return list;
+  const byId = instructionById(list);
+  const allowed = new Set(folders.map(String));
+  const keep = new Set();
+  list.forEach(item => {
+    if (!item || item.id == null) return;
+    const id = String(item.id);
+    const ancestors = instructionAncestorIds(id, byId).map(String);
+    if (allowed.has(id) || ancestors.some(a => allowed.has(a))) {
+      keep.add(id);
+      ancestors.forEach(a => keep.add(a));
+    }
+  });
+  return list.filter(item => item && keep.has(String(item.id)));
 }
 
 function teamWritableCollections(permissions) {
@@ -671,6 +746,9 @@ module.exports = {
   canWriteTeamInstructions,
   teamWritableCollections,
   teamCanReadCollection,
+  teamCanReadDocumentKey,
+  filterTeamInstructionsForRead,
+  TEAM_DOCUMENT_KEY_PERMISSIONS,
   TEAM_COLLECTION_READ_PERMISSIONS,
   TEAM_COLLECTION_WRITE_PERMISSIONS,
   TEAM_STUDENT_RELATED_COLLECTIONS,

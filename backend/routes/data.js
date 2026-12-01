@@ -41,6 +41,8 @@ const {
   canWriteTeamInstructions,
   teamWritableCollections,
   teamCanReadCollection,
+  teamCanReadDocumentKey,
+  filterTeamInstructionsForRead,
   TEAM_COLLECTION_READ_PERMISSIONS,
   TEAM_STUDENT_RELATED_COLLECTIONS,
   teamTodoWriteApplied,
@@ -538,6 +540,20 @@ function sanitizeDataForTeamMember(data, grant) {
     member?.status !== 'حذف‌شده'
   );
   clean.team_invites = [];
+  // History rows only for tasks this teammate can see.
+  if (Array.isArray(clean.todo_history)) {
+    const visibleTodoIds = new Set(clean.todos.map(todo => String(todo?.id)));
+    clean.todo_history = clean.todo_history.filter(row => visibleTodoIds.has(String(row?.task_id)));
+  }
+  if (Array.isArray(clean.instructions)) {
+    clean.instructions = filterTeamInstructionsForRead(clean.instructions, grant);
+  }
+  // Allowlist: every key not explicitly granted is removed, so owner-only
+  // data (day notes, personal calendar events, settings, and any key added
+  // later) never reaches a teammate.
+  Object.keys(clean).forEach(key => {
+    if (!teamCanReadDocumentKey(permissions, key)) delete clean[key];
+  });
   return clean;
 }
 

@@ -229,7 +229,7 @@ async function renderSessions(search = '') {
 
   if (search) {
     requestAnimationFrame(() => {
-      const si = document.querySelector('#topbar-actions .table-search input') ||
+      const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
                  document.querySelector('.table-search input');
       if (si) { si.focus(); try { si.setSelectionRange(search.length, search.length); } catch(e){} }
     });

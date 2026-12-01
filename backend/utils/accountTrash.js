@@ -271,6 +271,11 @@ function deleteAccountRows(db, accountId, { deleteWorkspaceDocumentsForAccount }
   deleteByAccount('user_wallets');
   deleteByAccount('sync_events');
   deleteByAccount('push_subscriptions');
+  try {
+    require('../routes/partyLinks').deletePartyLinksForAccount(db, accountId);
+  } catch (error) {
+    if (error && error.code !== 'MODULE_NOT_FOUND') throw error;
+  }
 
   if (hasTable(db, 'user_data_version_summaries')) {
     db.prepare('DELETE FROM user_data_version_summaries WHERE account_id=? OR account_id LIKE ?')
