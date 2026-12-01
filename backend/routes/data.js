@@ -606,6 +606,18 @@ async function persistWorkspaceDocument(req, res, {
   }));
 }
 
+function foreignDocumentForEtag(storageKey, baseEtag) {
+  const etag = String(baseEtag || '').trim();
+  if (!etag) return null;
+  try {
+    const row = db.prepare('SELECT account_id FROM user_data WHERE data_etag=? AND account_id<>? LIMIT 1').get(etag, storageKey);
+    return row ? row.account_id : null;
+  } catch (e) {
+    logger.error('foreign_document_check_failed', { error: e });
+    return null;
+  }
+}
+
 async function persistWorkspaceDocumentLocked(req, res, {
   storageKey,
   workspace,
@@ -630,6 +642,21 @@ async function persistWorkspaceDocumentLocked(req, res, {
   }
   let todoChanges = [];
   let savedEtag = null;
+  // The client is saving on top of a version that belongs to ANOTHER
+  // account's document: its memory holds someone else's data (e.g. a teammate
+  // leaving the employer's account while a save was still queued). Refuse
+  // with a code the client never auto-merges; «sync_conflict» would make it
+  // merge the foreign data into this account.
+  const foreignOwner = foreignDocumentForEtag(storageKey, baseEtag);
+  if (foreignOwner) {
+    logger.warn('foreign_document_write_blocked', {
+      requestId: req.requestId, user: req.user?.id, target: storageKey, source: foreignOwner,
+    });
+    return res.status(409).json({
+      error: 'document_identity_mismatch',
+      message: 'This save was built on another account\'s data and was refused.',
+    });
+  }
   if (existing) {
     const currentEtag = existing.etag || (previousSerialized ? dataEtag(previousSerialized) : null);
     // Team-member writes are merged field-by-field below. Owner/admin writes
@@ -1005,6 +1032,13 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
     if (!canAccessWorkspace(req, targetId, workspace.workspaceId)) return res.status(403).json({ error: 'forbidden' });
     const storageKey = workspace.storageKey;
     let grant = getTeamGrant(req, targetId, workspace.workspaceId);
+    const foreignOwner = foreignDocumentForEtag(storageKey, req.body?.base_etag);
+    if (foreignOwner) {
+      logger.warn('foreign_document_write_blocked', {
+        requestId: req.requestId, user: req.user?.id, target: storageKey, source: foreignOwner, route: 'todos/delta',
+      });
+      return res.status(409).json({ error: 'document_identity_mismatch' });
+    }
     const operation = String(req.body?.operation || 'upsert');
     if (!['create', 'edit', 'complete', 'reopen', 'upsert', 'delete'].includes(operation)) {
       return res.status(400).json({ error: 'invalid_todo_operation' });
