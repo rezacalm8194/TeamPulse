@@ -122,7 +122,17 @@ function ensurePartyLinksSchema(db) {
   if (!cols.has('response_status')) db.exec("ALTER TABLE party_statements ADD COLUMN response_status TEXT");
   if (!cols.has('response_note')) db.exec("ALTER TABLE party_statements ADD COLUMN response_note TEXT NOT NULL DEFAULT ''");
   if (!cols.has('responded_at')) db.exec('ALTER TABLE party_statements ADD COLUMN responded_at TEXT');
+  // جهت پرداخت (صورتحساب تأمین‌کننده): to_sender = گیرنده به فرستنده پرداخته (قدیمی، «پرداخت کردم»)؛
+  // to_receiver = فرستنده (خریدار) به گیرنده (تأمین‌کننده) پرداخته و گیرنده تأیید می‌کند.
+  // source_ref = شناسه‌ی پرداخت در حساب فرستنده، تا با ارسال دوباره‌ی صورتحساب تکراری نشود.
+  const claimCols = new Set(db.prepare('PRAGMA table_info(party_payment_claims)').all().map(c => c.name));
+  if (!claimCols.has('direction')) db.exec("ALTER TABLE party_payment_claims ADD COLUMN direction TEXT NOT NULL DEFAULT 'to_sender'");
+  if (!claimCols.has('source_ref')) db.exec('ALTER TABLE party_payment_claims ADD COLUMN source_ref TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_party_payment_claims_ref ON party_payment_claims(link_id, source_ref)');
 }
+
+const CLAIM_DIRECTIONS = new Set(['to_sender', 'to_receiver']);
+const MAX_STATEMENT_PAYMENTS = 500;
 
 // حذف کامل داده‌های اتصال یک حساب (برای حذف دائمی حساب).
 function deletePartyLinksForAccount(db, accountId) {
@@ -302,18 +312,63 @@ function createPartyLinksRouter(deps) {
     const version = db.prepare('SELECT COUNT(*) AS n FROM party_statements WHERE link_id=?').get(link.id).n + 1;
     const balance = Number.isFinite(Number(req.body?.balance)) ? Math.round(Number(req.body.balance)) : null;
     const id = newId();
-    db.prepare(`INSERT INTO party_statements (id, link_id, version, title, period_label, balance, html, created_at)
-      VALUES (?,?,?,?,?,?,?,?)`).run(
-      id, link.id, version, cleanText(req.body?.title, 120), cleanText(req.body?.period_label, 120), balance,
-      stripActiveContent(html), nowSql()
-    );
+    const payments = isSupplierKind(link.party_kind) && Array.isArray(req.body?.payments) ? req.body.payments : [];
+    if (payments.length > MAX_STATEMENT_PAYMENTS) return res.status(413).json({ error: 'too_many_payments' });
+    const at = nowSql();
+    let newClaims = 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`INSERT INTO party_statements (id, link_id, version, title, period_label, balance, html, created_at)
+        VALUES (?,?,?,?,?,?,?,?)`).run(
+        id, link.id, version, cleanText(req.body?.title, 120), cleanText(req.body?.period_label, 120), balance,
+        stripActiveContent(html), at
+      );
+      if (isSupplierKind(link.party_kind)) newClaims = syncSenderPayments(link, id, payments, req.body?.payments_complete === true, at);
+      db.exec('COMMIT');
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw err;
+    }
     notify(link.receiver_account_id, link.receiver_workspace_id,
       isSupplierKind(link.party_kind)
         ? `صورتحساب خرید از مشتری شما، ${link.sender_name || 'یک کسب‌وکار'}`
         : `صورتحساب تازه از ${link.sender_name || 'یک کسب‌وکار'}`,
       'برای دیدن، تیم‌پالس را باز کنید.', 'reminder');
-    res.json({ ok: true, id, version });
+    res.json({ ok: true, id, version, new_payments: newClaims });
   });
+
+  // پرداخت‌های خریدار به تأمین‌کننده (همراه صورتحساب تأمین‌کننده) → درخواست تأیید نزد گیرنده.
+  // تازه: درج؛ هنوز بررسی‌نشده: به‌روزرسانی مبلغ/تاریخ؛ بررسی‌شده: دست نمی‌خورد.
+  // اگر صورتحساب «همه تراکنش‌ها» باشد، پرداخت منتظری که دیگر در حساب خریدار نیست لغو می‌شود.
+  function syncSenderPayments(link, statementId, payments, complete, at) {
+    const seen = new Set();
+    let inserted = 0;
+    const find = db.prepare(`SELECT id, status FROM party_payment_claims WHERE link_id=? AND direction='to_receiver' AND source_ref=?`);
+    for (const p of payments) {
+      const ref = cleanText(p?.ref, 64);
+      const amount = Math.round(Number(p?.amount));
+      if (!ref || seen.has(ref) || !Number.isFinite(amount) || amount <= 0 || amount > 1e13) continue;
+      seen.add(ref);
+      const paidDate = /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(String(p?.paid_date || '')) ? String(p.paid_date) : '';
+      const currency = cleanText(p?.currency, 20) || 'تومان';
+      const method = cleanText(p?.method, 60);
+      const row = find.get(link.id, ref);
+      if (!row) {
+        db.prepare(`INSERT INTO party_payment_claims (id, link_id, statement_id, amount, currency, paid_date, method, tracking, note, status, created_at, direction, source_ref)
+          VALUES (?,?,?,?,?,?,?,'','','pending',?,'to_receiver',?)`).run(newId(), link.id, statementId, amount, currency, paidDate, method, at, ref);
+        inserted++;
+      } else if (row.status === 'pending' || row.status === 'cancelled') {
+        db.prepare(`UPDATE party_payment_claims SET statement_id=?, amount=?, currency=?, paid_date=?, method=?, status='pending', decided_at=NULL WHERE id=?`)
+          .run(statementId, amount, currency, paidDate, method, row.id);
+      }
+    }
+    if (complete) {
+      const pending = db.prepare(`SELECT id, source_ref FROM party_payment_claims WHERE link_id=? AND direction='to_receiver' AND status='pending'`).all(link.id);
+      const cancel = db.prepare(`UPDATE party_payment_claims SET status='cancelled', decided_at=? WHERE id=? AND status='pending'`);
+      pending.filter(r => !seen.has(r.source_ref)).forEach(r => cancel.run(at, r.id));
+    }
+    return inserted;
+  }
 
   function statementList(rows) {
     return rows.map(r => ({
@@ -410,6 +465,7 @@ function createPartyLinksRouter(deps) {
       id: r.id, link_id: r.link_id, statement_id: r.statement_id || null,
       amount: r.amount, currency: r.currency, paid_date: r.paid_date, method: r.method, tracking: r.tracking, note: r.note,
       status: r.status, created_at: r.created_at, decided_at: r.decided_at || null, decision_note: r.decision_note || '',
+      direction: r.direction || 'to_sender',
       sender_name: r.sender_name, party_name: r.party_name,
       party_kind: asSender ? r.party_kind : undefined, party_id: asSender ? r.party_id : undefined,
       receiver_name: asSender ? r.receiver_name : undefined,
@@ -453,36 +509,51 @@ function createPartyLinksRouter(deps) {
     const role = req.query.role === 'receiver' ? 'receiver' : 'sender';
     const linkId = String(req.query.link_id || '');
     const status = ['pending', 'confirmed', 'rejected', 'cancelled'].includes(String(req.query.status)) ? String(req.query.status) : '';
+    // پیش‌فرض جهت قدیمی، تا فهرست‌های «پرداخت کردم» و «ثبت در هزینه‌ها» با دریافت‌های تأمین‌کننده قاطی نشوند.
+    const direction = CLAIM_DIRECTIONS.has(String(req.query.direction)) ? String(req.query.direction) : 'to_sender';
     const where = role === 'sender'
       ? 'l.sender_account_id=? AND l.sender_workspace_id=?'
       : 'l.receiver_account_id=? AND l.receiver_workspace_id=?';
     const rows = db.prepare(`SELECT c.*, l.sender_account_id, l.sender_name, l.party_name, l.party_kind, l.party_id, l.receiver_name
       FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
-      WHERE ${where} AND l.status='active' AND (?='' OR l.id=?) AND (?='' OR c.status=?)
-      ORDER BY c.created_at DESC LIMIT 100`).all(req.user.id, ws, linkId, linkId, status, status);
+      WHERE ${where} AND l.status='active' AND c.direction=? AND (?='' OR l.id=?) AND (?='' OR c.status=?)
+      ORDER BY c.created_at DESC LIMIT 200`).all(req.user.id, ws, direction, linkId, linkId, status, status);
     res.json({ claims: rows.map(r => claimView(r, req.user.id)), pending: rows.filter(r => r.status === 'pending').length });
   });
 
   router.post('/claims/:id/decide', requireAuth, (req, res) => {
     const decision = String(req.body?.decision || '');
     if (!['confirmed', 'rejected'].includes(decision)) return res.status(400).json({ error: 'invalid_decision' });
-    const row = db.prepare(`SELECT c.id, c.amount, l.receiver_account_id, l.receiver_workspace_id, l.sender_name
+    // تصمیم با کسی است که پول را گرفته: to_sender → فرستنده، to_receiver → گیرنده.
+    const row = db.prepare(`SELECT c.id, c.amount, c.direction, l.sender_account_id, l.sender_workspace_id, l.receiver_account_id, l.receiver_workspace_id,
+        l.sender_name, l.receiver_name, l.party_name
       FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
-      WHERE c.id=? AND l.sender_account_id=? AND l.status='active'`).get(String(req.params.id || ''), req.user.id);
+      WHERE c.id=? AND l.status='active'
+        AND ((c.direction='to_receiver' AND l.receiver_account_id=?) OR (c.direction<>'to_receiver' AND l.sender_account_id=?))`)
+      .get(String(req.params.id || ''), req.user.id, req.user.id);
     if (!row) return res.status(404).json({ error: 'claim_not_found' });
+    if (row.direction === 'to_receiver' && !accountActive(row.sender_account_id)) return res.status(404).json({ error: 'claim_not_found' });
     // فقط یک بار: اگر دستگاه دیگری زودتر تصمیم گرفته باشد، دوباره ثبت نمی‌شود.
     const r = db.prepare(`UPDATE party_payment_claims SET status=?, decided_at=?, decision_note=? WHERE id=? AND status='pending'`)
       .run(decision, nowSql(), cleanText(req.body?.note, 500), row.id);
     if (!r.changes) return res.status(409).json({ error: 'already_decided', message: 'این پرداخت قبلاً بررسی شده است.' });
-    notify(row.receiver_account_id, row.receiver_workspace_id,
-      decision === 'confirmed' ? `پرداخت شما تأیید شد` : `پرداخت شما رد شد`,
-      `${faMoney(row.amount)} تومان — ${row.sender_name || 'فرستنده'}`, 'financial-reminder');
+    if (row.direction === 'to_receiver') {
+      notify(row.sender_account_id, row.sender_workspace_id,
+        decision === 'confirmed' ? `پرداخت شما تأیید شد` : `پرداخت شما رد شد`,
+        `${faMoney(row.amount)} تومان — ${row.party_name || row.receiver_name || 'تأمین‌کننده'}`, 'financial-reminder');
+    } else {
+      notify(row.receiver_account_id, row.receiver_workspace_id,
+        decision === 'confirmed' ? `پرداخت شما تأیید شد` : `پرداخت شما رد شد`,
+        `${faMoney(row.amount)} تومان — ${row.sender_name || 'فرستنده'}`, 'financial-reminder');
+    }
     res.json({ ok: true });
   });
 
   router.post('/claims/:id/cancel', requireAuth, (req, res) => {
+    // لغو با پرداخت‌کننده است: to_sender → گیرنده، to_receiver → فرستنده.
     const row = db.prepare(`SELECT c.id FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
-      WHERE c.id=? AND l.receiver_account_id=?`).get(String(req.params.id || ''), req.user.id);
+      WHERE c.id=? AND ((c.direction='to_receiver' AND l.sender_account_id=?) OR (c.direction<>'to_receiver' AND l.receiver_account_id=?))`)
+      .get(String(req.params.id || ''), req.user.id, req.user.id);
     if (!row) return res.status(404).json({ error: 'claim_not_found' });
     const r = db.prepare(`UPDATE party_payment_claims SET status='cancelled', decided_at=? WHERE id=? AND status='pending'`).run(nowSql(), row.id);
     if (!r.changes) return res.status(409).json({ error: 'already_decided', message: 'این پرداخت قبلاً بررسی شده است.' });

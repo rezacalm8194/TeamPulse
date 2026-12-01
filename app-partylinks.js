@@ -5,7 +5,9 @@
 
 // صورتحساب تأمین‌کننده (۱۴۰۵/۰۹/۱۰): party_kind = 'supplier' یعنی فرستنده خریدار است و صورتحساب خرید و
 // پرداخت‌هایش را برای تأمین‌کننده‌اش می‌فرستد؛ نزد گیرنده در «مشتریان ← صورتحساب‌های دریافتی» دیده می‌شود.
-// در این جهت «پرداخت کردم» و «ثبت در هزینه‌های من» نیست (گیرنده پرداخت‌کننده نیست).
+// در این جهت «پرداخت کردم» و «ثبت در هزینه‌های من» نیست (گیرنده پرداخت‌کننده نیست). به‌جایش پرداخت‌های
+// خریدار همراه صورتحساب می‌رود (direction = to_receiver) و تأمین‌کننده هر کدام را تأیید و به‌عنوان «دریافت»
+// در حساب خودش ثبت یا رد می‌کند. تکراری نمی‌شود (source_ref = شناسه‌ی پرداخت در حساب خریدار).
 
 const TP_PENDING_PARTY_LINK_KEY = 'tp_pending_party_link';
 const _PL_OVERLAY_ID = 'party-link-overlay';
@@ -127,6 +129,30 @@ async function _plRenderSendPanel() {
     <div class="pl-section-title">ارسال‌های قبلی</div>
     ${historyHtml}`);
   if (!_plIsSupplierKind(view.partyKind)) _plRenderClaimsInto('pl-claims-box', link.id);
+  else _plRenderSentPaymentsInto('pl-claims-box', link.id);
+}
+
+// خریدار: وضعیت پرداخت‌هایی که برای تأیید تأمین‌کننده رفته‌اند.
+const _PL_SENT_PAY_STATUS = { pending: 'منتظر تأیید تأمین‌کننده', confirmed: '✓ تأیید شد', rejected: '✗ رد شد' };
+async function _plRenderSentPaymentsInto(boxId, linkId) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const r = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=sender&direction=to_receiver&link_id=${encodeURIComponent(linkId)}`);
+  const list = (r.ok ? r.data.claims || [] : []).filter(c => c.status !== 'cancelled');
+  if (!list.length) { box.innerHTML = '<div class="pl-sub">پرداخت‌های این بازه همراه صورتحساب می‌رود تا تأمین‌کننده دریافتشان را تأیید کند.</div>'; return; }
+  box.innerHTML = `<div class="pl-section-title">💳 پرداخت‌های شما نزد تأمین‌کننده</div><div class="pl-history">${list.map(c => `
+    <div class="pl-history-row">
+      <div><strong>${fmt(c.amount)} ${escapeHtml(c.currency && c.currency !== 'تومان' ? c.currency : 'ت')}</strong>${c.method ? ` · ${escapeHtml(c.method)}` : ''}
+        <div class="pl-sub">${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || '')}${c.decision_note ? ` · ${escapeHtml(c.decision_note)}` : ''}</div></div>
+      <div class="pl-claim-status ${c.status}">${_PL_SENT_PAY_STATUS[c.status] || c.status}</div>
+      ${c.status === 'pending' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelSentSupplierPayment('${escapeHtml(c.id)}', '${escapeHtml(linkId)}')">پس گرفتن</button>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+async function cancelSentSupplierPayment(id, linkId) {
+  const r = await _plApi(`/claims/${encodeURIComponent(id)}/cancel`, { body: {} });
+  if (!r.ok) showToast(_plErr(r, 'ناموفق بود'), 'error');
+  await _plRenderSentPaymentsInto('pl-claims-box', linkId);
 }
 
 function _plResponseBadge(s) {
@@ -192,18 +218,29 @@ async function sendPartyStatementToAccount() {
     return;
   }
   const html = _partyTxDocumentHtml(view, false);
-  const r = await _plApi('/statements', {
-    body: {
-      workspace: _plWorkspace(),
-      link_id: link.id,
-      html,
-      title: view.title || 'صورتحساب',
-      period_label: view.periodLabel || '',
-      balance: Number(view.balance || 0),
-    },
-  });
+  const body = {
+    workspace: _plWorkspace(),
+    link_id: link.id,
+    html,
+    title: view.title || 'صورتحساب',
+    period_label: view.periodLabel || '',
+    balance: Number(view.balance || 0),
+  };
+  if (_plIsSupplierKind(view.partyKind)) {
+    // پرداخت‌های همین بازه برای تأیید تأمین‌کننده؛ یادداشت داخلی و نام حساب بانکی ما فرستاده نمی‌شود.
+    body.payments = (view.items || []).filter(it => it.kind === 'payment' && it.id != null && Number(it.credit) > 0).map(it => ({
+      ref: 'exp:' + it.id,
+      amount: Number(it.credit),
+      currency: it.currency || 'تومان',
+      paid_date: it.date || '',
+      method: String(it.methodText || '').split(' · ')[0],
+    }));
+    body.payments_complete = view.period === 'all';
+  }
+  const r = await _plApi('/statements', { body });
   if (!r.ok) { showToast(_plErr(r, 'ارسال ناموفق بود'), 'error'); return; }
-  showToast(`صورتحساب (نسخه ${fa(r.data.version)}) به حساب ${_plKindWords(view.partyKind).party} فرستاده شد ✓`, 'success');
+  const extra = r.data.new_payments ? ` · ${fa(r.data.new_payments)} پرداخت برای تأیید` : '';
+  showToast(`صورتحساب (نسخه ${fa(r.data.version)}) به حساب ${_plKindWords(view.partyKind).party} فرستاده شد${extra} ✓`, 'success');
   await _plRenderSendPanel();
 }
 
@@ -356,18 +393,22 @@ async function _tpInjectCustomerInboxBanner() {
   let info = window._plCustomerInbox;
   if (!info || info.ws !== ws || now - info.at > 30000) {
     const q = encodeURIComponent(ws);
-    const [st, ln] = await Promise.all([_plApi('/statements/received?workspace=' + q), _plApi('/links?workspace=' + q)]);
+    const [st, ln, pc] = await Promise.all([
+      _plApi('/statements/received?workspace=' + q), _plApi('/links?workspace=' + q),
+      _plApi(`/claims?workspace=${q}&role=receiver&direction=to_receiver&status=pending`),
+    ]);
     if (!st.ok) return;
     const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && _plIsSupplierKind(l.party_kind));
     const rows = (st.data.statements || []).filter(x => _plIsSupplierKind(x.party_kind));
-    info = { ws, at: now, links: links.length, total: rows.length, unseen: rows.filter(x => !x.seen_at).length };
+    info = { ws, at: now, links: links.length, total: rows.length, unseen: rows.filter(x => !x.seen_at).length, pays: pc.ok ? (pc.data.pending || 0) : 0 };
     window._plCustomerInbox = info;
   }
   const content = document.getElementById('content');
   if (!content || currentPage !== 'students' || (!info.links && !info.total) || content.querySelector('.pl-banner.customers')) return;
   const html = `<div class="pl-banner customers" onclick="openReceivedStatements('customer')">
     <span>📥 صورتحساب خرید از ${fa(info.links)} مشتری متصل</span>
-    ${info.unseen ? `<span class="pl-badge">${fa(info.unseen)} جدید</span>` : `<span class="pl-sub">${fa(info.total)} صورتحساب</span>`}
+    ${info.pays ? `<span class="pl-badge">${fa(info.pays)} پرداخت منتظر تأیید</span>` : ''}
+    ${info.unseen ? `<span class="pl-badge">${fa(info.unseen)} جدید</span>` : (info.pays ? '' : `<span class="pl-sub">${fa(info.total)} صورتحساب</span>`)}
   </div>`;
   const nav = content.firstElementChild;
   if (nav) nav.insertAdjacentHTML('afterend', html);
@@ -406,7 +447,13 @@ async function _plRenderInbox() {
     </div>`;
   }).join('');
   if (customerSide) {
-    _plSetBody(`<div id="pl-inbox">${groups || '<div class="pl-sub">هیچ مشتری‌ای هنوز صورتحساب خریدش را برایتان نفرستاده.</div>'}</div>`);
+    const pr = await _plApi(`/claims?workspace=${ws}&role=receiver&direction=to_receiver&status=pending`);
+    const pendingPays = pr.ok ? (pr.data.claims || []) : [];
+    _plCacheIncoming(pendingPays);
+    const payBox = pendingPays.length ? `<div class="pl-group">
+        <div class="pl-section-title" style="margin-top:0">💳 پرداخت‌های اعلام‌شده از مشتریان — منتظر تأیید شما</div>
+        ${pendingPays.map(c => _plIncomingRowHtml(c, true)).join('')}</div>` : '';
+    _plSetBody(`<div id="pl-inbox">${payBox}${groups || '<div class="pl-sub">هیچ مشتری‌ای هنوز صورتحساب خریدش را برایتان نفرستاده.</div>'}</div>`);
     return;
   }
   const cl = await _plApi(`/claims?workspace=${ws}&role=receiver&status=confirmed`);
@@ -448,7 +495,136 @@ async function openReceivedStatement(id) {
   if (frame) frame.srcdoc = r.data.html || '';
   _plRenderRespond();
   if (!_plIsSupplierKind(r.data.party_kind)) _plRenderMyClaims();
-  else window._plCustomerInbox = null; // بنر مشتریان با «دیده شد» تازه شود
+  else {
+    window._plCustomerInbox = null; // بنر مشتریان با «دیده شد» تازه شود
+    _plRenderIncomingPayments();
+  }
+}
+
+// ── تأمین‌کننده: تأیید پرداخت‌هایی که مشتری (خریدار) همراه صورتحسابش فرستاده ──
+
+const _PL_IN_PAY_STATUS = { pending: 'منتظر تأیید شما', confirmed: '✓ تأیید و ثبت شد', rejected: '✗ رد شد', cancelled: 'مشتری پس گرفت' };
+function _plCacheIncoming(list) {
+  window._plIncoming = window._plIncoming || {};
+  (list || []).forEach(c => { window._plIncoming[c.id] = c; });
+}
+
+function _plIncomingRowHtml(c, withSender) {
+  const cur = c.currency && c.currency !== 'تومان' ? c.currency : 'ت';
+  return `<div class="pl-history-row">
+    <div><strong>${fmt(c.amount)} ${escapeHtml(cur)}</strong>${withSender ? ` از ${escapeHtml(c.sender_name || '')}` : ''}${c.method ? ` · ${escapeHtml(c.method)}` : ''}
+      <div class="pl-sub">${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || '')}${c.decision_note ? ` · ${escapeHtml(c.decision_note)}` : ''}</div></div>
+    ${c.status === 'pending'
+      ? `<button type="button" class="btn btn-primary btn-sm" onclick="openConfirmIncomingPayment('${escapeHtml(c.id)}')">تأیید و ثبت دریافت</button>
+         <button type="button" class="btn btn-ghost btn-sm" onclick="rejectIncomingPayment('${escapeHtml(c.id)}')">رد</button>`
+      : `<div class="pl-claim-status ${c.status}">${_PL_IN_PAY_STATUS[c.status] || c.status}</div>`}
+  </div>`;
+}
+
+async function _plRenderIncomingPayments() {
+  const s = window._plOpenStatement;
+  const box = document.getElementById('pl-my-claims');
+  if (!s || !box) return;
+  const r = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=receiver&direction=to_receiver&link_id=${encodeURIComponent(s.link_id)}`);
+  const list = (r.ok ? r.data.claims || [] : []).filter(c => c.status !== 'cancelled');
+  _plCacheIncoming(list);
+  if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="pl-section-title">💳 پرداخت‌های این مشتری به شما</div>
+    <div class="pl-sub">هر پرداختی که در حساب بانکی‌تان رسیده تأیید کنید تا به‌عنوان «دریافت» در حساب مشتری ثبت شود.</div>
+    <div class="pl-history">${list.map(c => _plIncomingRowHtml(c, false)).join('')}</div>`;
+}
+
+const _PL_LINK_CUSTOMER_KEY = 'tp_pl_link_customer_v1';
+function _plLinkCustomerMap() {
+  try { return JSON.parse(localStorage.getItem(_PL_LINK_CUSTOMER_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+
+async function openConfirmIncomingPayment(id) {
+  const c = (window._plIncoming || {})[id];
+  if (!c) return;
+  try { if (typeof _ensureBusinessPartLoaded === 'function') await _ensureBusinessPartLoaded('students'); } catch (e) {}
+  if (!allStudents.length && window.api?.students?.getAll) allStudents = await window.api.students.getAll();
+  const customers = allStudents.filter(x => typeof _partyRoles !== 'function' || _partyRoles(x).is_client);
+  if (!customers.length) { showToast('اول این مشتری را در «مشتریان» بسازید', 'error'); return; }
+  const nameOf = x => `${x.name || ''} ${x.lname || ''}`.trim() || x.organization_name || '—';
+  const remembered = _plLinkCustomerMap()[c.link_id];
+  const key = String(c.sender_name || '').replace(/\s+/g, '');
+  const guess = customers.find(x => String(x.id) === String(remembered))
+    || customers.find(x => key && [nameOf(x), x.organization_name || ''].some(n => {
+      const k = String(n).replace(/\s+/g, '');
+      return k && (k.includes(key) || key.includes(k));
+    }));
+  const accOptions = typeof financialAccountOptionsHtml === 'function' ? financialAccountOptionsHtml() : '';
+  window._plIncomingBack = document.getElementById('pl-inbox') ? 'inbox' : 'statement';
+  _plSetBody(`
+    <div class="pl-card">
+      <div class="pl-section-title" style="margin-top:0">تأیید و ثبت دریافت</div>
+      <div class="pl-sub"><strong>${fmt(c.amount)} ${escapeHtml(c.currency || 'تومان')}</strong> از ${escapeHtml(c.sender_name || 'مشتری')}${c.method ? ` · ${escapeHtml(c.method)}` : ''} · ${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || '')}</div>
+      <div class="pl-sub">اول در حساب بانکی‌تان مطمئن شوید پول رسیده. بعد از تأیید، یک «دریافت» در حساب مشتریِ انتخاب‌شده ثبت می‌شود و خریدار هم تأیید را می‌بیند.</div>
+      <div class="form-grid">
+        <div class="form-group full"><label class="form-label">ثبت برای مشتری *</label>
+          <select class="form-select" id="pl-in-customer">
+            <option value="">— انتخاب کنید —</option>
+            ${customers.map(x => `<option value="${escapeHtml(String(x.id))}" ${guess && String(guess.id) === String(x.id) ? 'selected' : ''}>${escapeHtml(nameOf(x))}</option>`).join('')}
+          </select></div>
+        <div class="form-group">${calendarDateFieldHtml('pl-in-date', c.paid_date || formatJalali(...todayJalali()), 'تاریخ دریافت', false)}</div>
+        ${accOptions ? `<div class="form-group"><label class="form-label">واریز به حساب</label><select class="form-select" id="pl-in-account">${accOptions}</select></div>` : ''}
+      </div>
+      <div class="pl-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="confirmIncomingPayment('${escapeHtml(c.id)}')">✓ پول رسیده؛ ثبت کن</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_plBackFromIncoming()">انصراف</button>
+      </div>
+    </div>`);
+  if (typeof initDatePickers === 'function') initDatePickers();
+}
+
+async function _plBackFromIncoming() {
+  if (window._plIncomingBack === 'inbox' || !window._plOpenStatement) return openReceivedStatements('customer');
+  return openReceivedStatement(window._plOpenStatement.id);
+}
+
+async function confirmIncomingPayment(id) {
+  const c = (window._plIncoming || {})[id];
+  if (!c) return;
+  const studentId = Number(document.getElementById('pl-in-customer')?.value);
+  if (!studentId) { showToast('مشتری را انتخاب کنید', 'error'); return; }
+  const date = (typeof readCalendarDateField === 'function' ? readCalendarDateField('pl-in-date') : '') || c.paid_date || formatJalali(...todayJalali());
+  const accountId = document.getElementById('pl-in-account')?.value || null;
+  // اول سرور: اگر دستگاه دیگری زودتر تأیید کرده باشد (409)، دوباره ثبت نمی‌شود.
+  const r = await _plApi(`/claims/${encodeURIComponent(id)}/decide`, { body: { decision: 'confirmed' } });
+  if (!r.ok) { showToast(_plErr(r, 'تأیید ناموفق بود'), 'error'); return _plBackFromIncoming(); }
+  await window.api.payments.add({
+    package_id: null,
+    student_id: studentId,
+    amount: Number(c.amount),
+    currency: c.currency || 'تومان',
+    date,
+    method: c.method || '',
+    account_id: accountId,
+    note: 'اعلام‌شده توسط مشتری در صورتحساب تیم‌پالس',
+  });
+  try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) {}
+  const map = _plLinkCustomerMap();
+  map[c.link_id] = String(studentId);
+  try { localStorage.setItem(_PL_LINK_CUSTOMER_KEY, JSON.stringify(map)); } catch (_) {}
+  delete window._plIncoming[id];
+  window._plCustomerInbox = null;
+  showToast(`${fmt(c.amount)} ${c.currency || 'تومان'} دریافت ثبت شد ✓`, 'success');
+  try { if (currentPage === 'payments' && typeof renderPayments === 'function') renderPayments(); } catch (e) {}
+  await _plBackFromIncoming();
+}
+
+async function rejectIncomingPayment(id) {
+  const reason = typeof tpPrompt === 'function'
+    ? await tpPrompt('دلیل رد (برای مشتری نمایش داده می‌شود):', 'این مبلغ به حساب نرسیده')
+    : 'این مبلغ به حساب نرسیده';
+  if (reason === null || reason === undefined || reason === false) return;
+  const r = await _plApi(`/claims/${encodeURIComponent(id)}/decide`, { body: { decision: 'rejected', note: String(reason || '') } });
+  if (!r.ok) showToast(_plErr(r, 'ناموفق بود'), 'error');
+  else showToast('رد شد؛ مشتری می‌بیند', 'success');
+  window._plCustomerInbox = null;
+  if (document.getElementById('pl-inbox')) await _plRenderInbox();
+  else await _plRenderIncomingPayments();
 }
 
 function _plRenderRespond(mode) {

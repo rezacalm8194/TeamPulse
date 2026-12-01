@@ -331,3 +331,64 @@ test('the same person can have a customer link and a supplier link at once', { s
     assert.deepEqual(a.body.links.map(l => l.party_kind).sort(), ['family', 'supplier']);
   } finally { ctx.server.close(); }
 });
+
+async function supplierLinked(ctx) {
+  const inv = await ctx.call('A', 'POST', '/invites', { workspace: 'default', party_kind: 'supplier', party_id: '33', party_name: 'چاپخانه', sender_name: 'کوچینگ' });
+  const acc = await ctx.call('B', 'POST', `/invites/${inv.body.token}/accept`, { workspace: 'default' });
+  return acc.body.link;
+}
+
+test('supplier statement payments become claims the supplier confirms; resend does not duplicate', { skip }, async () => {
+  const sent = [];
+  const ctx = await setup({ push: (acc, ws, title) => { sent.push({ acc, title }); } });
+  try {
+    const link = await supplierLinked(ctx);
+    const pays = [
+      { ref: 'exp:5', amount: 2000000, paid_date: '1405/09/01', method: 'کارت به کارت' },
+      { ref: 'exp:6', amount: 500000, paid_date: '1405/09/05' },
+    ];
+    const st = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>', payments: pays, payments_complete: true });
+    assert.equal(st.status, 200);
+    assert.equal(st.body.new_payments, 2);
+    const again = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>', payments: [{ ...pays[0], amount: 2100000 }, pays[1]] });
+    assert.equal(again.body.new_payments, 0);
+    // default direction stays the old one, so these never show in «پرداخت کردم» lists
+    assert.equal((await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver')).body.claims.length, 0);
+    const list = await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver&direction=to_receiver&status=pending');
+    assert.equal(list.body.claims.length, 2);
+    const first = list.body.claims.find(c => c.paid_date === '1405/09/01');
+    assert.equal(first.amount, 2100000, 'pending claim follows the buyer’s edit');
+    assert.equal(first.direction, 'to_receiver');
+    // only the supplier (receiver) decides; buyer cannot confirm its own payment
+    assert.equal((await ctx.call('A', 'POST', `/claims/${first.id}/decide`, { decision: 'confirmed' })).status, 404);
+    assert.equal((await ctx.call('C', 'POST', `/claims/${first.id}/decide`, { decision: 'confirmed' })).status, 404);
+    assert.equal((await ctx.call('B', 'POST', `/claims/${first.id}/decide`, { decision: 'confirmed' })).status, 200);
+    assert.equal(sent.at(-1).acc, 'A');
+    assert.equal((await ctx.call('B', 'POST', `/claims/${first.id}/decide`, { decision: 'confirmed' })).status, 409);
+    // a confirmed claim is not changed by a later resend
+    await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>', payments: [{ ...pays[0], amount: 9 }] });
+    const sender = await ctx.call('A', 'GET', '/claims?workspace=default&role=sender&direction=to_receiver');
+    assert.equal(sender.body.claims.find(c => c.id === first.id).amount, 2100000);
+  } finally { ctx.server.close(); }
+});
+
+test('full-period resend cancels pending payments the buyer deleted; only the buyer can cancel', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    const link = await supplierLinked(ctx);
+    await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>', payments: [{ ref: 'exp:1', amount: 10 }, { ref: 'exp:2', amount: 20 }], payments_complete: true });
+    // partial period: missing payments are left alone
+    await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>', payments: [{ ref: 'exp:1', amount: 10 }] });
+    let pending = (await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver&direction=to_receiver&status=pending')).body.claims;
+    assert.equal(pending.length, 2);
+    await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>', payments: [{ ref: 'exp:1', amount: 10 }], payments_complete: true });
+    pending = (await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver&direction=to_receiver&status=pending')).body.claims;
+    assert.deepEqual(pending.map(c => c.amount), [10]);
+    assert.equal((await ctx.call('B', 'POST', `/claims/${pending[0].id}/cancel`, {})).status, 404);
+    assert.equal((await ctx.call('A', 'POST', `/claims/${pending[0].id}/cancel`, {})).status, 200);
+    // customer-direction links ignore a payments list
+    const { link: cl } = await linked(ctx);
+    const st = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: cl.id, html: '<p>x</p>', payments: [{ ref: 'exp:9', amount: 5 }] });
+    assert.equal(st.body.new_payments, 0);
+  } finally { ctx.server.close(); }
+});
