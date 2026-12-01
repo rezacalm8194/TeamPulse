@@ -437,6 +437,10 @@ async function acceptIncomingPartyInvite(id) {
     if (_plIsSupplierKind(r.data.link?.party_kind)) { _plRememberCustomerInbox(true); window._plCustomerInbox = null; }
   }
   const rest = await _plFetchIncomingInvites();
+  if (document.getElementById('pl-page-inbox')) {
+    await _tpRenderPartyInboxPage('pl-page-inbox', 'supplier');
+    if (!document.getElementById(_PL_OVERLAY_ID)) return;
+  }
   if (rest.length) { openIncomingPartyInvites(); return; }
   if (r.ok && r.data.statement_delivered) { await openReceivedStatements(_plSideOfKind(r.data.link?.party_kind || inv?.party_kind)); return; }
   _plCloseOverlay();
@@ -447,6 +451,10 @@ async function declineIncomingPartyInvite(id) {
   const r = await _plApi(`/invites/incoming/${encodeURIComponent(id)}/decline`, { body: {} });
   if (!r.ok) showToast(_plErr(r, 'ناموفق بود'), 'error');
   const rest = await _plFetchIncomingInvites();
+  if (document.getElementById('pl-page-inbox')) {
+    await _tpRenderPartyInboxPage('pl-page-inbox', 'supplier');
+    if (!document.getElementById(_PL_OVERLAY_ID)) return;
+  }
   if (rest.length) openIncomingPartyInvites(); else _plCloseOverlay();
 }
 
@@ -553,6 +561,69 @@ async function _tpInjectCustomerInboxBanner() {
   const nav = content.firstElementChild;
   if (nav) nav.insertAdjacentHTML('afterend', html);
   else content.insertAdjacentHTML('afterbegin', html);
+}
+
+// صفحه‌ی ثابت «📥 صورتحساب‌های دریافتی» (تب تأمین‌کنندگان): همیشه دیده می‌شود، حتی وقتی خالی است،
+// تا جای صورتحساب‌ها برای کاربر (و مدیر سایت هنگام «ورود به حساب») معلوم باشد. خطاها هم نمایش داده می‌شوند.
+async function _tpRenderPartyInboxPage(boxId, side) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const card = inner => `<div class="table-card" style="padding:14px 16px">${inner}</div>`;
+  if (_plIsTeamSession()) {
+    box.innerHTML = card('<div class="pl-sub">صورتحساب‌های دریافتی فقط در حساب خود صاحب کسب‌وکار دیده می‌شود.</div>');
+    return;
+  }
+  const customerSide = side === 'customer';
+  const ws = encodeURIComponent(_plWorkspace());
+  const [st, ln, inc] = await Promise.all([
+    _plApi('/statements/received?workspace=' + ws), _plApi('/links?workspace=' + ws), _plFetchIncomingInvites(),
+  ]);
+  if (!document.getElementById(boxId)) return;
+  if (!st.ok) {
+    box.innerHTML = card(`<div class="pl-error">${escapeHtml(_plErr(st, 'دریافت صورتحساب‌ها ناموفق بود'))}</div>`);
+    return;
+  }
+  const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && _plIsSupplierKind(l.party_kind) === customerSide);
+  const statements = (st.data.statements || []).filter(s => _plIsSupplierKind(s.party_kind) === customerSide);
+  const incoming = inc.filter(i => _plIsSupplierKind(i.party_kind) === customerSide);
+  const byLink = new Map();
+  statements.forEach(s => { if (!byLink.has(s.link_id)) byLink.set(s.link_id, []); byLink.get(s.link_id).push(s); });
+  const incomingHtml = incoming.length
+    ? `<div class="pl-section-title" style="margin-top:0">🔗 درخواست اتصال منتظر پاسخ</div>${_plIncomingInvitesHtml(incoming)}`
+    : '';
+  const groups = links.map(l => {
+    const rows = byLink.get(l.id) || [];
+    return `<div class="pl-group">
+      <div class="pl-group-head">
+        <div><strong>${escapeHtml(l.sender_name || 'کسب‌وکار')}</strong>${l.party_name ? `<div class="pl-sub">برای: ${escapeHtml(l.party_name)}</div>` : ''}</div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="revokePartyLinkFromPage('${escapeHtml(l.id)}')">قطع اتصال</button>
+      </div>
+      ${rows.length ? rows.map(s => `
+        <div class="pl-history-row clickable ${s.seen_at ? '' : 'unseen'}" onclick="openReceivedStatementFromPage('${escapeHtml(s.id)}')">
+          <div><strong>${escapeHtml(s.title || 'صورتحساب')}</strong> · نسخه ${fa(s.version)}<div class="pl-sub">${escapeHtml(s.period_label || '')} · ${escapeHtml(_plDate(s.created_at))}</div></div>
+          ${s.balance != null ? `<div class="pl-amount">${escapeHtml(_plBalanceText(s.balance, s.party_kind))}</div>` : ''}
+          ${s.seen_at ? '' : '<span class="pl-badge">جدید</span>'}
+        </div>`).join('') : '<div class="pl-sub">هنوز صورتحسابی نفرستاده.</div>'}
+    </div>`;
+  }).join('');
+  const empty = !incoming.length && !links.length
+    ? `<div class="empty" style="padding:28px 12px"><span>📥</span>هنوز هیچ کسب‌وکاری به این حساب وصل نشده.<br>
+        <small style="color:var(--text3);line-height:2">وقتی کسب‌وکاری که از او خرید می‌کنید صورتحسابش را بفرستد، درخواست اتصال و صورتحساب‌ها همین‌جا نمایش داده می‌شود.</small></div>`
+    : '';
+  box.innerHTML = card(`${incomingHtml}${groups}${empty}`);
+}
+
+async function openReceivedStatementFromPage(id) {
+  _plShowOverlay('📥 صورتحساب دریافتی', '<div class="pl-loading">در حال باز کردن…</div>');
+  await openReceivedStatement(id);
+}
+
+async function revokePartyLinkFromPage(id) {
+  if (typeof tpConfirm === 'function' && !await tpConfirm('اتصال قطع شود؟ صورتحساب‌های این کسب‌وکار دیگر برای شما نمایش داده نمی‌شوند.')) return;
+  const r = await _plApi(`/links/${encodeURIComponent(id)}/revoke`, { body: {} });
+  if (!r.ok) { showToast(_plErr(r, 'ناموفق بود'), 'error'); return; }
+  showToast('اتصال قطع شد', 'success');
+  await _tpRenderPartyInboxPage('pl-page-inbox', 'supplier');
 }
 
 async function openReceivedStatements(side) {
