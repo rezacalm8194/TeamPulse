@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp43b4e9d2d0';
+const TP_ASSET_V = 'tp499c9ff41b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9277,7 +9277,8 @@ function _teamCan(page) {
 }
 function _teamCanWriteOwnerStudents() {
   if (!_teamAccessSession()) return true;
-  return ['archive','customerlist','students','sessions'].some(key => _teamPerm(key));
+  // «لیست مشتریان» is view-only; matches the server's write rules.
+  return ['archive','students','sessions'].some(key => _teamPerm(key));
 }
 const _TEAM_STUDENT_PENDING_KEYS = ['students','packages','payments','sessions','wallet_tx','reminders','key_events','topics'];
 function _teamPerm(key) {
@@ -9357,11 +9358,9 @@ function _todoCanComplete(t) {
   if (!_isTeamGuest()) return true;
   const assigned = _todoIsOwnAssigned(t) || _todoSnapshotAssignedToSelf(t);
   if (!assigned) return false;
-  if (t?.done) return true;
   return _teamPerm('todo_complete_own') ||
     _teamPerm('todo_edit_manager') ||
-    _teamPerm('todo_manage_staff') ||
-    _teamPerm('todo_view_assigned');
+    _teamPerm('todo_manage_staff');
 }
 function _todoSnapshotAssignedToSelf(t) {
   if (!t || !(t._snapshot || t._occurrence || t.recurrence_parent_id)) return false;
@@ -9381,14 +9380,17 @@ function _todoCanEdit(t) {
 }
 function _todoCanDelete(t) {
   if (!_isTeamGuest()) return true;
-  return _teamPerm('todo_delete') || _teamPerm('todo_manage_staff') || _teamPerm('todo_edit_manager') || (_todoIsOwnAssigned(t) && _teamPerm('todo_create_self'));
+  if (_teamPerm('todo_delete') || _teamPerm('todo_manage_staff')) return true;
+  // Only a task the teammate made; never one the manager assigned to them.
+  const createdBySelf = !!(_sbUser?.id && String(t?.created_by || '') === String(_sbUser.id)) ||
+    (!!_teamEmail() && String(t?.created_by_email || '').trim().toLowerCase() === _teamEmail());
+  return _todoIsOwnAssigned(t) && _teamPerm('todo_create_self') && createdBySelf;
 }
 function _todoHasActivePersonnel() {
   return (_db.staff || []).some(s => staffIsPersonnel(s) && s.is_active !== false && s.is_active !== 0);
 }
 function _todoCanOpenStaffTasksTab() {
   if (!_isTeamGuest()) return _todoHasActivePersonnel();
-  if ((_db.todos || []).some(t => _todoIsOwnAssigned(t))) return false;
   return _teamPerm('todo_manage_staff');
 }
 function _todoSessionStaff() {
@@ -11872,7 +11874,7 @@ function openCaseFormBuilder(id = null) {
     <div style="display:flex;gap:6px;margin:14px 0" role="tablist" aria-label="روش ایجاد فرم"><button type="button" class="case-form-mode" data-mode="import" onclick="_caseFormSetMode('import')" style="flex:1;padding:9px;border:0;border-radius:8px;background:var(--accent);color:white;font-family:var(--font);font-weight:700;cursor:pointer">وارد کردن فرم</button><button type="button" class="case-form-mode" data-mode="manual" onclick="_caseFormSetMode('manual')" style="flex:1;padding:9px;border:0;border-radius:8px;background:var(--bg3);color:var(--text2);font-family:var(--font);font-weight:700;cursor:pointer">ساخت فرم</button></div>
     <div id="case-form-import-panel">
       <div class="case-form-import-workspace">
-        <div class="case-form-import-pane"><label class="form-label" for="case-form-import">متن فرم را از هرجا کپی و اینجا Paste کنید</label><textarea class="form-textarea" id="case-form-import" rows="16" oninput="_updateCaseFormImportPreview(this)" placeholder="# عنوان بخش&#10;- [ ] مورد قابل انجام&#10;- [ ] نام مشتری:&#10;توضیحات مشتری:&#10;........................">${escapeHtml(form?.content||'')}</textarea><div style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:5px">موارد بدون «:» چک‌باکس می‌شوند؛ موارد دارای «:» ورودی نوشتاری خواهند داشت.</div></div>
+        <div class="case-form-import-pane"><label class="form-label" for="case-form-import">متن فرم را از هرجا کپی و اینجا Paste کنید</label><textarea class="form-textarea" id="case-form-import" rows="16" oninput="_updateCaseFormImportPreview(this)" placeholder="# عنوان بخش&#10;- [ ] مورد قابل انجام&#10;- [ ] نام مشتری:&#10;توضیحات مشتری:&#10;........................">${escapeHtml(form?.content||'')}</textarea><div class="tp-desc" style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:5px">موارد بدون «:» چک‌باکس می‌شوند؛ موارد دارای «:» ورودی نوشتاری خواهند داشت.</div></div>
         <div class="case-form-import-pane"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px"><label class="form-label" style="margin:0">پیش‌نمایش فرم کامل</label><span style="font-size:10px;color:var(--green)">زنده و قابل آزمایش</span></div><div class="case-form-live-preview" id="case-form-import-preview" aria-live="polite"></div></div>
       </div>
     </div>
@@ -12107,6 +12109,29 @@ function showMoreStudentTimeline(id, limit) {
   const target=document.getElementById('student-timeline');
   if(target)target.innerHTML=studentTimelineHtml(id,limit);
 }
+// کارهایی که به این فرد وصل شده‌اند (از فرم کار با شماره تماس)
+function _studentTodosSectionHtml(studentId) {
+  const rows = (_db.todos || []).filter(t => t && t.student_id != null && Number(t.student_id) === Number(studentId) && t.status !== 'deleted');
+  if (!rows.length) return '';
+  rows.sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || String(b.time || '').localeCompare(String(a.time || '')));
+  const today = _jalaliToday();
+  const items = rows.slice(0, 20).map(t => {
+    const done = !!t.done || t.status === 'completed' || t.status === 'late_completed';
+    const icon = done ? '✅' : (_jalaliKey(t.date_jalali) >= today ? '🗓' : '⏳');
+    return `<div class="detail-row"><span class="detail-key">${icon} ${escapeHtml(t.title || 'کار')}</span><span class="detail-val">${t.date_jalali ? DateService.disp(t.date_jalali) : '—'}${t.time ? ' · ' + escapeHtml(t.time) : ''}</span></div>`;
+  }).join('');
+  return `<div class="detail-section"><h3>🗓 کارها</h3>${items}</div>`;
+}
+async function _openLinkedCustomer(id) {
+  const s = (_db.students || []).find(x => Number(x.id) === Number(id));
+  if (!s) { showToast('این فرد پیدا نشد', 'error'); return; }
+  if (!s.archived) { await openStudentDetail(Number(id)); return; }
+  if (!archiveStudents.some(x => Number(x.id) === Number(id))) {
+    try { archiveStudents = await window.api.students.getArchived(); } catch (e) {}
+  }
+  if (!archiveColumns.length) archiveColumns = [...ARCHIVE_DEFAULT_COLUMNS];
+  openArchivePersonDetail(Number(id));
+}
 function studentPinnedNoteHtml(s) {
   return `<section class="detail-section student-pinned-note" aria-label="یادداشت پین‌شده"><strong>یادداشت پین‌شده</strong><p>${escapeHtml(s.pinned_note||'یادداشت پین‌شده‌ای نیست')}</p><div><button class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${Number(s.id)})">${s.pinned_note?'ویرایش':'افزودن'}</button>${s.pinned_note?`<button class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${Number(s.id)},true)">برداشتن پین</button>`:''}</div></section>`;
 }
@@ -12209,6 +12234,7 @@ async function openStudentDetail(id) {
       <div class="detail-row"><span class="detail-key">آدرس</span><span class="detail-val">${escapeHtml(s.address || '—')}</span></div>
       <div class="detail-row"><span class="detail-key">یادداشت</span><span class="detail-val">${escapeHtml(s.note || '—')}</span></div>
     </div>
+    ${_studentTodosSectionHtml(id)}
     <section class="detail-section" id="student-timeline">${studentTimelineHtml(id)}</section>
     <div class="detail-section">
       <h3>پکیج‌ها و مبالغ</h3>
@@ -13106,7 +13132,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         </div>
       ` : pkgRows}
     </div>
-    <p style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
+    <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">می‌توانید چند خدمت را همزمان فعال کنید؛ مانده حساب از مجموع همه آن‌ها محاسبه می‌شود.</p>
 
     <div class="form-section">حساب مشترک (اختیاری)</div>
     <div class="form-grid">
@@ -13121,7 +13147,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
       <div class="form-group" id="f-family-new-wrap" style="display:none">
         <label class="form-label">نام گروه جدید</label>
         <input class="form-input" id="f-family-new" placeholder="مثلاً: خانواده محمدی">
-        <p style="font-size:10px;color:var(--text3);margin-top:4px">این اسم فقط برای این گروه استفاده می‌شه. برای هر گروه می‌تونی اسم متفاوت بدی (مثلاً اسم خانوادگی همین فرد).</p>
+        <p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">این اسم فقط برای این گروه استفاده می‌شه. برای هر گروه می‌تونی اسم متفاوت بدی (مثلاً اسم خانوادگی همین فرد).</p>
       </div>
     </div>
     <div id="f-family-members-wrap" style="display:none;margin-top:8px">
@@ -14995,7 +15021,7 @@ function _teamPermCards(prefix, selected) {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
         <div>
           <div style="font-size:13px;font-weight:900;color:var(--text)">مجوزهای دقیق فهرست کارها</div>
-          <div style="font-size:11px;color:var(--text3);line-height:1.7">این گزینه‌ها در رابط و API اعمال می‌شوند؛ کارهای شخصی مدیر با پیش‌فرض «فقط من» خصوصی می‌مانند.</div>
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.7">این گزینه‌ها در رابط و API اعمال می‌شوند؛ کارهای شخصی مدیر با پیش‌فرض «فقط من» خصوصی می‌مانند.</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="btn btn-ghost btn-sm" onclick="_teamToggleGroup('${prefix}', '${prefix}-team-perm-todo', true)">فعال کردن همه</button>
@@ -15328,7 +15354,7 @@ function _openEditTeamMember(id) {
   const roleKey = member.role_key || member.team_role || member.roleKey || 'custom';
   openModal(`ویرایش دسترسی — ${escapeHtml(member.email)}`, `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px">
-      <div style="font-size:12px;color:var(--text2)">بخش‌هایی را که این هم‌تیمی می‌تواند ببیند انتخاب کن.</div>
+      <div class="tp-desc" style="font-size:12px;color:var(--text2)">بخش‌هایی را که این هم‌تیمی می‌تواند ببیند انتخاب کن.</div>
       <button class="btn btn-ghost btn-sm" onclick="_teamSelectAll('edit', true)">انتخاب همه</button>
     </div>
     ${_teamRoleSelectHtml('edit', roleKey)}
@@ -15370,7 +15396,7 @@ function _pushSettingsSectionHtml(options = {}) {
     <div class="detail-section" id="push-settings">
       <h3>🔔 نوتیفیکیشن‌های یادآور</h3>
       <p style="font-size:12px;color:var(--text2);margin-bottom:12px">
-        <span class="help-ic" title="هر دستگاهی که وارد حساب بشه باید جداگانه فعال بشه">؟</span>
+        <span class="help-ic" title="هر دستگاهی که وارد حساب بشه باید جداگانه فعال بشه">!</span>
         ${escapeHtml(intro)}
       </p>
       <div id="push-status-box" style="padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:12px;
@@ -15447,7 +15473,7 @@ function _teamSettingsHtml() {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
         <div>
           <h3 style="margin-bottom:4px">👥 دعوت هم‌تیمی با ایمیل</h3>
-          <p style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">ایمیل فرد را وارد کن، بخش‌های مجاز را انتخاب کن و لینک دعوت را برایش بفرست.</p>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">ایمیل فرد را وارد کن، بخش‌های مجاز را انتخاب کن و لینک دعوت را برایش بفرست.</p>
         </div>
         <button class="btn btn-ghost btn-sm" onclick="_teamSelectAll('new', true)">انتخاب همه بخش‌ها</button>
       </div>
@@ -15460,7 +15486,7 @@ function _teamSettingsHtml() {
             return `<option value="${s.id}">${escapeHtml(_todoStaffName(s))}${email ? ' — ' + escapeHtml(email) : ''}</option>`;
           }).join('')}
         </select>
-        <small style="display:block;font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">اگر فرد در لیست نیست، خالی بگذار؛ با ایمیل یک پرسنل جدید ساخته می‌شود. اگر انتخاب شود، دعوت به همان رکورد وصل می‌گردد.</small>
+        <small class="tp-desc" style="display:block;font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">اگر فرد در لیست نیست، خالی بگذار؛ با ایمیل یک پرسنل جدید ساخته می‌شود. اگر انتخاب شود، دعوت به همان رکورد وصل می‌گردد.</small>
       </div>
       <div class="form-group">
         <label class="form-label">نام پرسنل جدید</label>
@@ -15576,7 +15602,7 @@ async function renderSettings() {
             <div class="form-group"><label class="form-label" for="security-phone-password">رمز فعلی برای تأیید</label><input class="form-input" id="security-phone-password" type="password" autocomplete="current-password"></div>
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button></div>
-          <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن و رمز جدید بگذار.</p>
+          <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن و رمز جدید بگذار.</p>
         </div>
       </div>
     `);
@@ -15652,7 +15678,7 @@ async function renderSettings() {
           <button class="btn btn-danger btn-sm" onclick="deletePkgType(${pt.id})">🗑</button>
         </div>`).join('')}
     </div>
-    <p style="font-size:10px;color:var(--text3);margin-top:4px">⠿ کنار هر خدمت را بکش تا ترتیب آن را تغییر دهی</p>
+    <p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">⠿ کنار هر خدمت را بکش تا ترتیب آن را تغییر دهی</p>
     <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
       <input class="form-input" id="new-pkg-label" placeholder="نام خدمت جدید" style="max-width:220px">
       ${_pkgUnitSelectHtml({}, { id: 'new-pkg-unit', customId: 'new-pkg-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
@@ -15712,7 +15738,7 @@ async function renderSettings() {
       <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
         <button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button>
       </div>
-      <div style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
+      <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
         اگر رمز را فراموش کردی، در صفحه ورود همین شماره تماس را وارد کن و رمز جدید بگذار.
       </div>
       ${checklistHidden ? `<p style="font-size:11px;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="_reopenSetupChecklist()">مشاهده دوباره راه‌اندازی اولیه</button></p>` : ''}
@@ -15723,7 +15749,7 @@ async function renderSettings() {
     <div class="detail-section" id="settings-labels">
       <h3>برچسب‌های برنامه</h3>
       <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        <span class="help-ic" title="این برنامه قابل استفاده برای هر نوع کسب‌وکاره — می‌تونی اسم‌ها رو متناسب با شغل خودت تغییر بدی، مثلاً به‌جای «شاگرد» بنویس «مشتری»">؟</span>
+        <span class="help-ic" title="این برنامه قابل استفاده برای هر نوع کسب‌وکاره — می‌تونی اسم‌ها رو متناسب با شغل خودت تغییر بدی، مثلاً به‌جای «شاگرد» بنویس «مشتری»">!</span>
         اسم‌های برنامه را متناسب با شغل خودت تغییر بده.
       </p>
       <div class="form-grid">
@@ -15756,7 +15782,7 @@ async function renderSettings() {
 
     <div class="detail-section" id="settings-modules">
       <h3>بخش‌های اختیاری</h3>
-      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید. «تامین‌کنندگان» به‌صورت پیش‌فرض خاموش است.</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید. «تامین‌کنندگان» به‌صورت پیش‌فرض خاموش است.</p>
       <div class="form-grid" style="gap:10px 14px">
         ${WORKSPACE_MODULES.map(m => {
           const on = _moduleEnabled(m.key);
@@ -15776,7 +15802,7 @@ async function renderSettings() {
         <h3 style="margin:0">خدمات قابل ارائه</h3>
         <button class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
       </div>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
         این لیست در فرم افزودن ${_entityWord()} و در داشبورد استفاده می‌شود. موارد هم‌نام و عنوان‌های معادل مانند «تجدید پکیج» با حفظ تمام سوابق ادغام می‌شوند.
       </p>
       ${pkgSectionHtml}
@@ -15784,7 +15810,7 @@ async function renderSettings() {
 
     <div class="detail-section">
       <h3>اتوماسیون ساده</h3>
-      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">چهار قانون آماده که بدون موتور پیچیده، کار روزانه را جلو می‌برند. پر کردن موعد اقدام جلسه به‌صورت پیش‌فرض خاموش است و هیچ اقدام خودکاری ساخته نمی‌شود.</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">چهار قانون آماده که بدون موتور پیچیده، کار روزانه را جلو می‌برند. پر کردن موعد اقدام جلسه به‌صورت پیش‌فرض خاموش است و هیچ اقدام خودکاری ساخته نمی‌شود.</p>
       ${(() => {
         const a={...DEFAULT_AUTOMATION,...(META.automation||{})};
         const chk=(id,on)=>`<input type="checkbox" id="${id}" ${on?'checked':''}>`;
@@ -15803,7 +15829,7 @@ async function renderSettings() {
     </div>
 
     <div class="detail-section" id="settings-locale">
-      <h3>🌍 منطقه زمانی و تقویم <span class="help-ic" title="نوع تقویم روی کل برنامه اثر می‌گذارد: اهداف، جلسات، فهرست کارها، عادت‌ها، گزارش‌ها و فاکتورها">؟</span></h3>
+      <h3>🌍 منطقه زمانی و تقویم <span class="help-ic" title="نوع تقویم روی کل برنامه اثر می‌گذارد: اهداف، جلسات، فهرست کارها، عادت‌ها، گزارش‌ها و فاکتورها">!</span></h3>
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label">منطقه زمانی</label>
@@ -15866,7 +15892,7 @@ async function renderSettings() {
 
     <div class="detail-section">
       <h3>📅 دسته‌های مناسبت‌های تقویم</h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:12px">مشخص کنید کدام بانک‌های اطلاعاتی در بخش «مناسبت‌ها» و «تولدها» قابل نمایش باشند. انتخاب‌های سریع داخل خود تقویم مستقل از این تنظیمات هستند.</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px">مشخص کنید کدام بانک‌های اطلاعاتی در بخش «مناسبت‌ها» و «تولدها» قابل نمایش باشند. انتخاب‌های سریع داخل خود تقویم مستقل از این تنظیمات هستند.</p>
       <div class="form-grid">
         ${(() => {
           const settings = _todoOccasionCategorySettings();
@@ -15882,13 +15908,13 @@ async function renderSettings() {
           </label>`).join('');
         })()}
       </div>
-      <div style="margin-top:10px;padding:9px 11px;background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.20);border-radius:9px;font-size:11px;color:var(--text2);line-height:1.8">
+      <div class="tp-desc" style="margin-top:10px;padding:9px 11px;background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.20);border-radius:9px;font-size:11px;color:var(--text2);line-height:1.8">
         تاریخ مناسبت‌های قمری برای هر سال از تقویم هجری محاسبه می‌شود و تاریخ شمسی ثابتی ندارد.
       </div>
     </div>
     <div class="detail-section" id="settings-todo-forms">
       <h3>📝 فرم‌های کار</h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.9">
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.9">
         برای کارهایی که هر بار اطلاعات مشخصی لازم دارند (مثلاً نام مشتری، آدرس، شماره تماس) فرم بساز تا موقع ساخت کار به‌جای توضیحات پر شود.
         اگر فیلدهای الزامی تا یک روز قبل پر نشده باشند، کار با هشدار «اطلاعات ناقص» نشان داده می‌شود و شب قبل نوتیفیکیشن می‌آید.
       </p>
@@ -15926,7 +15952,7 @@ async function renderSettings() {
 
     <div class="detail-section" id="gcal-settings">
       <h3>🗓️ اتصال به Google Calendar</h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
         وقتی وصل باشی، کارهایی که با تیک «ذخیره در Google Calendar» می‌سازی در گوگل هم ثبت می‌شوند؛ از آن طرف، رویدادهای تقویم انتخاب‌شده هم
         به‌صورت خودکار وارد فهرست کارهای تیم‌پالس می‌شوند و با شناسه همان رویداد به‌روزرسانی می‌شوند تا تکراری ساخته نشود.
       </p>
@@ -15949,14 +15975,14 @@ async function renderSettings() {
         </div>` : ''}
       <div id="gcal-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gcal.enabled?'':'display:none'}">${_gcal.enabled ? escapeHtml(_gcal.email ? ('✅ متصل به: ' + _gcal.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
       <div id="gcal-status" style="font-size:11px;color:var(--text3);min-height:18px;padding:4px 0"></div>
-      ${_teamAccessSession() ? `<p style="font-size:10px;color:var(--text3);margin-top:4px">
+      ${_teamAccessSession() ? `<p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">
         برای ثبت در تقویم صاحب حساب، او باید تقویمش را در Google Calendar برای اکانت گوگل تو با دسترسی Make changes to events اشتراک‌گذاری کند؛ سپس همین‌جا آن را به عنوان مقصد انتخاب کن.
       </p>` : ''}
     </div>
 
     <div class="detail-section" id="gdrive-settings">
       <h3>☁️ اتصال به Google Drive</h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
         یک‌بار از همین‌جا وصل شو. بعد از آن اتصال می‌ماند و با بستن اپ نیاز به ورود دوباره نیست. لیست ${_entityWord(true)} و جلسات به پوشه «TeamPulse — خروجی خودکار» فرستاده می‌شود.
       </p>
       <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
@@ -15968,7 +15994,7 @@ async function renderSettings() {
       <div id="gdrive-account" style="font-size:12px;color:var(--green);padding:4px 0;direction:ltr;text-align:right;${_gdrive.enabled?'':'display:none'}">${_gdrive.enabled ? escapeHtml(_gdrive.email ? ('✅ متصل به: ' + _gdrive.email) : '✅ متصل (در حال دریافت آدرس جیمیل…)') : ''}</div>
       <div id="gdrive-status" style="font-size:11px;color:var(--text3);min-height:18px;padding:4px 0"></div>
       ${_db._gdrive_folder_id ? `<p style="font-size:11px;margin-top:6px"><a href="https://drive.google.com/drive/folders/${encodeURIComponent(_db._gdrive_folder_id)}" target="_blank" rel="noopener">باز کردن پوشه در Google Drive</a></p>` : ''}
-      <p style="font-size:10px;color:var(--text3);margin-top:4px">
+      <p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">
         ورود گوگل فقط از همین دکمه انجام می‌شود؛ باز کردن برنامه پنجره گوگل را نشان نمی‌دهد.
       </p>
     </div>
@@ -15981,11 +16007,11 @@ async function renderSettings() {
   <div class="settings-pane ${_settingsActiveTab==='data'?'active':''}" id="pane-data">
     <div class="detail-section">
       <h3>درباره و پشتیبان‌گیری</h3>
-      <div style="margin:0 0 12px;padding:10px 12px;background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.24);border-radius:10px;font-size:12px;color:var(--text2);line-height:1.8">
+      <div class="tp-desc" style="margin:0 0 12px;padding:10px 12px;background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.24);border-radius:10px;font-size:12px;color:var(--text2);line-height:1.8">
         <strong style="color:var(--green)">قانون مهم TeamPulse:</strong>
         حفظ داده کاربران اولویت اصلی برنامه است؛ هیچ همگام‌سازی خودکاری نباید داده‌ای را که کاربر آگاهانه ذخیره یا از بکاپ بازگردانی کرده، بی‌اجازه عقب ببرد.
       </div>
-      <p style="font-size:12px;color:var(--text2);margin-bottom:10px">
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">
         تمام اطلاعات به‌صورت خودکار و آنی پس از هر تغییر ذخیره می‌شود. همچنین هر روز یک نسخه پشتیبان خودکار گرفته می‌شود.
       </p>
       <div class="detail-row"><span class="detail-key">آخرین بکاپ دستی</span><span class="detail-val">${lastBackup}</span></div>
@@ -15996,14 +16022,14 @@ async function renderSettings() {
         <button class="btn btn-ghost" onclick="manualBackup()">💾 گرفتن پشتیبان دستی (ذخیره فایل)</button>
         <button class="btn btn-ghost" onclick="importBackup()">📂 وارد کردن فایل پشتیبان</button>
       </div>
-      <p style="font-size:11px;color:var(--text3);margin-top:8px">
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:8px">
         با "وارد کردن فایل پشتیبان" فایل JSON انتخاب‌شده منبع اصلی داده می‌شود؛ داده‌های فعلی با آن جایگزین و همان نسخه روی سرور ثبت می‌شود.
       </p>
     </div>
 
     <div class="detail-section">
       <h3>↩️ بازگشت به نسخه‌های قبلی</h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
         نسخه‌های ساعتی یک روز اخیر، روزانه هفته اخیر، و نسخه‌های هفتگی و ماهانه سرور به‌همراه نسخه‌های همین دستگاه نمایش داده می‌شود. تاریخ و خلاصه هر نسخه را ببین، سپس آگاهانه نسخه موردنظر را انتخاب کن؛ هیچ نسخه‌ای خودکار بازیابی نمی‌شود.
       </p>
       <div id="versions-list">در حال بارگذاری...</div>
@@ -16035,7 +16061,7 @@ async function renderSettings() {
 
     <div class="detail-section" id="bn-nav-settings">
       <h3>نوار پایین گوشی</h3>
-      <p style="font-size:12px;color:var(--text2);line-height:1.7;margin-top:6px">
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.7;margin-top:6px">
         چهار صفحه از میان دسترسی‌های خود را برای نوار پایین انتخاب کنید و با دکمه‌های بالا و پایین ترتیب بدهید.
       </p>
       <p style="font-size:11px;color:var(--text3);margin-top:4px">این چیدمان فقط روی همین دستگاه ذخیره می‌شود.</p>
@@ -16048,8 +16074,8 @@ async function renderSettings() {
     ${_pushSettingsSectionHtml()}
 
     <div class="detail-section" id="settings-voice">
-      <h3>🎙️ ورودی صوتی (Voice to Text) <span class="help-ic" title="با کلیک روی آیکون میکروفون کنار هر کادر متنی، می‌توانی به‌جای تایپ، صحبت کنی و متن به‌طور خودکار نوشته شود.">؟</span></h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:10px">
+      <h3>🎙️ ورودی صوتی (Voice to Text) <span class="help-ic" title="با کلیک روی آیکون میکروفون کنار هر کادر متنی، می‌توانی به‌جای تایپ، صحبت کنی و متن به‌طور خودکار نوشته شود.">!</span></h3>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
         زبان تشخیص گفتار را انتخاب کن. حالت «تشخیص خودکار» بر اساس تنظیم «زبان برنامه» در تب کسب‌وکار کار می‌کند (نه زبان مرورگر).
       </p>
       <div class="form-grid">
@@ -17504,7 +17530,7 @@ async function addArchiveComboOption(kind,inputId){const label=kind==='status'?'
 
 function openArchivePersonModal(id=null){const s=id?archiveStudents.find(x=>x.id===id):{};openModal(id?'ویرایش فرد بایگانی‌شده':'افزودن فرد به بایگانی',archiveFormHtml(s),[{label:'ذخیره',cls:'btn-primary',action:`saveArchivePerson(${id||'null'})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);initDatePickers();}
 async function saveArchivePerson(id){const activity=readArchiveActivity(false);if(!activity)return;const relationship_status=document.getElementById('ar-relationship-status').value.trim();const loss_reason=readArchiveLossReason(relationship_status==='ناموفق');if(loss_reason===null)return;const old=id?archiveStudents.find(x=>x.id===id):null,fullName=document.getElementById('ar-full-name').value.trim().replace(/\s+/g,' '),oldFullName=[old?.name,old?.lname].filter(Boolean).join(' ').trim();let name='',lname='';if(old&&fullName===oldFullName){name=old.name||'';lname=old.lname||'';}else{const parts=fullName.split(' ').filter(Boolean);name=parts.shift()||'';lname=parts.join(' ');}const data={...activity,name,lname,phone:document.getElementById('ar-phone').value.trim(),organization_name:document.getElementById('ar-org').value.trim(),customer_category:document.getElementById('ar-category').value.trim()||'شخصی',referral_source:document.getElementById('ar-referral-source').value.trim()||'متفرقه',description:document.getElementById('ar-description').value.trim(),relationship_status,loss_reason:relationship_status==='ناموفق'?loss_reason:'',date:old?.date_jalali||'',archive_data:collectArchiveExtraData('archive',old?.archive_data||{}),packages:[]};if(id){await window.api.students.update({...data,id,packages:old?.packages||[]});}else {const result=await window.api.students.addArchivedBulk([data]);id=result.ids[0];}if(activity.next_activity_date||old?.next_activity_date)await persistArchiveActivity(id,activity);closeModal();showToast('در بایگانی ذخیره شد ✓','success');await renderArchive();}
-function openArchivePersonDetail(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;openModal(`${escapeHtml(s.name)} ${escapeHtml(s.lname)}`,`<div class="detail-section">${archiveColumns.map(c=>`<div class="detail-row"><span class="detail-key">${escapeHtml(c)}</span><span class="detail-val">${escapeHtml(archiveColumnValue(s,c)||'—')}</span></div>`).join('')}</div>`,[{label:'✓ تبدیل به مشتری',cls:'btn-primary',action:`closeModal();convertArchiveToCustomer(${id})`},{label:'✏️ ویرایش',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف کامل',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`}]);}
+function openArchivePersonDetail(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;openModal(`${escapeHtml(s.name)} ${escapeHtml(s.lname)}`,`<div class="detail-section">${archiveColumns.map(c=>`<div class="detail-row"><span class="detail-key">${escapeHtml(c)}</span><span class="detail-val">${escapeHtml(archiveColumnValue(s,c)||'—')}</span></div>`).join('')}</div>${_studentTodosSectionHtml(id)}`,[{label:'✓ تبدیل به مشتری',cls:'btn-primary',action:`closeModal();convertArchiveToCustomer(${id})`},{label:'✏️ ویرایش',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف کامل',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`}]);}
 async function convertArchiveToCustomer(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;if(!await tpConfirm(`«${s.name} ${s.lname}» به پرونده‌های مشتریان منتقل شود؟`))return;await unarchiveStudent(id,`${s.name} ${s.lname}`);}
 async function deleteArchivePerson(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;if(!await _ensureFinancePartsFreshForDecision())return;const fullName=`${s.name||''} ${s.lname||''}`.trim()||'مخاطب';const counts=_studentFinanceRecordCounts(id);if(_studentHasFinanceRecords(id)){await _tpDialog({message:_studentFinanceBlockMessage(counts),buttons:[{label:'انصراف',value:'cancel'}]});return;}if(!await tpConfirm(`«${fullName}» و تمام اطلاعات مرتبط برای همیشه حذف شود؟`))return;await window.api.students.delete(id);showToast('فرد از بایگانی حذف شد','error');await renderArchive();}
 
@@ -17553,7 +17579,7 @@ async function exportArchiveExcel(){
 
 let archiveImportRows=[],archiveImportColumns=[];
 function openArchiveImport(){
-  openModal('📥 افزودن گروهی با Excel',`<div class="archive-import-help">ردیف اول فایل باید عنوان ستون‌ها باشد. <b>عنوان، ترتیب و تمام ستون‌های فایل شما عیناً در جدول بایگانی نمایش داده می‌شود</b> و ستون ناشناخته‌ای حذف نخواهد شد.<br>برای تبدیل درست به پرونده، وجود ستون نام یا نام خانوادگی پیشنهاد می‌شود.</div><input type="file" id="archive-file" class="form-input" accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت و استفاده از همین ستون‌ها',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
+  openModal('📥 افزودن گروهی با Excel',`<div class="tp-desc archive-import-help">ردیف اول فایل باید عنوان ستون‌ها باشد. <b>عنوان، ترتیب و تمام ستون‌های فایل شما عیناً در جدول بایگانی نمایش داده می‌شود</b> و ستون ناشناخته‌ای حذف نخواهد شد.<br>برای تبدیل درست به پرونده، وجود ستون نام یا نام خانوادگی پیشنهاد می‌شود.</div><input type="file" id="archive-file" class="form-input" accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت و استفاده از همین ستون‌ها',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
   archiveImportRows=[];
   archiveImportColumns=[];
 }
@@ -18365,7 +18391,7 @@ function openNewEvalForm(studentId, displayName) {
       <button type="button" class="ef-mode-btn" data-mode="custom" onclick="_setNewEvalFormMode('custom')" style="flex:1;min-height:44px;border:0;border-radius:9px;background:var(--bg3);color:var(--text2);font-family:var(--font);font-weight:700;cursor:pointer">فرم سفارشی</button>
     </div>
     <div id="ef-default-panel">
-      <div class="form-group full"><label class="form-label">شاخص‌های ارزیابی؛ هر خط یک شاخص</label><textarea class="form-textarea" id="ef-default-rows" rows="9" placeholder="آرامش&#10;نظم و استمرار&#10;کیفیت باورها&#10;عزت نفس&#10;اعتماد به نفس&#10;سلامتی&#10;انرژی"></textarea><div style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:5px">برای هر شاخص چهار ستون «شاخص، امتیاز، توضیحات و هدف» ساخته می‌شود.</div></div>
+      <div class="form-group full"><label class="form-label">شاخص‌های ارزیابی؛ هر خط یک شاخص</label><textarea class="form-textarea" id="ef-default-rows" rows="9" placeholder="آرامش&#10;نظم و استمرار&#10;کیفیت باورها&#10;عزت نفس&#10;اعتماد به نفس&#10;سلامتی&#10;انرژی"></textarea><div class="tp-desc" style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:5px">برای هر شاخص چهار ستون «شاخص، امتیاز، توضیحات و هدف» ساخته می‌شود.</div></div>
       <div class="form-group full" style="margin-top:10px"><label class="form-label">شاخص‌های پیشرفت برای نمایش در ثبت جلسه (اختیاری)</label><textarea class="form-textarea" id="ef-default-progress" rows="3" placeholder="فقط نام شاخص‌هایی را بنویسید که می‌خواهید هنگام ثبت دستاورد قابل انتخاب باشند؛ هر خط یک مورد"></textarea></div>
       <div class="form-group" style="margin-top:10px"><label class="form-label">حداکثر امتیاز هر شاخص</label><input class="form-input" id="ef-default-maxscore" type="number" value="10" min="1" max="100"></div>
     </div>
@@ -18930,7 +18956,7 @@ function endEvalPeriod(studentId, displayName, formId, periodIdx) {
       <input class="form-input jdate" id="enp-date" value="${today}" placeholder="۱۴۰۵/۰۱/۰۱"
         style="text-align:center;font-size:15px;font-weight:600;letter-spacing:1px"
         oninput="_tpFaDigits(this)">
-      <div style="font-size:10px;color:var(--text3);margin-top:4px">تاریخ امروز به‌صورت پیش‌فرض وارد شده — از آیکون 📅 یا تایپ مستقیم تغییر بده</div>
+      <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">تاریخ امروز به‌صورت پیش‌فرض وارد شده — از آیکون 📅 یا تایپ مستقیم تغییر بده</div>
       <div style="font-size:10px;color:var(--text3);margin-top:8px;line-height:1.8">با ثبت این تاریخ، دوره ${fa(periodIdx + 1)} بسته می‌شود، تمام دستاوردهای این بازه زمانی خودکار به همین دوره متصل می‌شوند و یک دوره جدید (باز) بلافاصله شروع می‌شود.</div>
     </div>
   `, [
@@ -19563,7 +19589,7 @@ async function _evalShare(filename, htmlContent, title, studentName) {
 
           </div>
 
-          <div style="font-size:10px;color:var(--text3);text-align:center;line-height:1.7">
+          <div class="tp-desc" style="font-size:10px;color:var(--text3);text-align:center;line-height:1.7">
             متن پیام رو ویرایش کن — لینک‌ها خودکار آپدیت می‌شن
           </div>
 
@@ -20310,7 +20336,7 @@ async function openCopyTopic(topicId, fromStudentId) {
       <label class="form-label">کپی برای کدام ${_entityWord()}؟</label>
       <select class="form-select" id="copy-target-student">${options}</select>
     </div>
-    <p style="font-size:11px;color:var(--text3);margin-top:8px">عنوان، توضیحات و چک‌لیست این موضوع عیناً برای فرد انتخاب‌شده کپی می‌شود.</p>
+    <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:8px">عنوان، توضیحات و چک‌لیست این موضوع عیناً برای فرد انتخاب‌شده کپی می‌شود.</p>
   `, [
     { label: 'کپی کن', cls: 'btn-primary', action: `saveCopyTopic(${topicId}, ${fromStudentId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -25995,7 +26021,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
 
   const resetForm =
     '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<p style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماسی که هنگام ثبت‌نام ذخیره شده را وارد کن و رمز جدید بگذار.</p>' +
+    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماسی که هنگام ثبت‌نام ذخیره شده را وارد کن و رمز جدید بگذار.</p>' +
     '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
     '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
     '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور جدید</label>' +
@@ -26422,7 +26448,7 @@ function _renderWelcomeStep() {
         <div style="text-align:center;margin-bottom:14px">
           <div style="font-size:32px;margin-bottom:8px">🏷️</div>
           <h3 style="font-size:16px;font-weight:700;margin:0 0 4px">۲) برچسب برنامه را مشخص کنید</h3>
-          <p style="font-size:12px;color:var(--text2);margin:0">بر اساس شغلت پیش‌فرض پر شده — می‌تونی تغییرش بدی</p>
+          <p class="tp-desc" style="font-size:12px;color:var(--text2);margin:0">بر اساس شغلت پیش‌فرض پر شده — می‌تونی تغییرش بدی</p>
         </div>
         <div class="form-grid" style="text-align:right">
           <div class="form-group">
@@ -26474,7 +26500,7 @@ function _renderWelcomeStep() {
           <button class="btn btn-ghost" onclick="_tpWelcome(1)">← قبلی</button>
           <button class="btn btn-primary" onclick="_tpWelcome(3)">بعدی →</button>
         </div>
-        <div style="font-size:10px;color:var(--text3);margin-top:10px">می‌تونی این مرحله رو رد کنی و بعداً از تنظیمات فعالش کنی</div>
+        <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:10px">می‌تونی این مرحله رو رد کنی و بعداً از تنظیمات فعالش کنی</div>
       </div>`,
 
     // Step 3: پکیج‌ها / خدمات قابل ارائه
@@ -27489,7 +27515,7 @@ function _openStaffInstructions(staffId, parentId = null) {
 
   openModal(`📚 دستورالعمل‌های ${escapeHtml(_todoStaffName(staff))}`, `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-      <div style="font-size:12px;color:var(--text2);line-height:1.8">برای این پرسنل پوشه پروژه بساز و داخل هر پوشه یادداشت یا دستورالعمل ثبت کن.</div>
+      <div class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8">برای این پرسنل پوشه پروژه بساز و داخل هر پوشه یادداشت یا دستورالعمل ثبت کن.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-primary btn-sm" onclick="_openStaffAddInstruction('${staffId}', ${currentParent || 'null'}, 'category')">📁 پوشه جدید</button>
         <button class="btn btn-ghost btn-sm" onclick="_openStaffAddInstruction('${staffId}', ${currentParent || 'null'}, 'note')">📝 یادداشت جدید</button>
@@ -28809,7 +28835,7 @@ function openSetStaffPassword(staffId) {
           style="position:absolute;left:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px">👁</button>
       </div>
     </div>
-    <p style="font-size:11px;color:var(--text3);margin-top:4px">هر همکار فقط با این رمز می‌تونه به بخش خودش دسترسی داشته باشه</p>
+    <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:4px">هر همکار فقط با این رمز می‌تونه به بخش خودش دسترسی داشته باشه</p>
   `, [
     {label:'ذخیره', cls:'btn-primary', action:`_saveStaffPass(${staffId})`},
     {label:'انصراف', cls:'btn-ghost', action:'closeModal()'},
@@ -28953,7 +28979,7 @@ function openWalletPanel() {
     </div>
     <div style="background:linear-gradient(135deg,rgba(124,106,247,.12),rgba(96,165,250,.07));border:1px solid rgba(124,106,247,.32);border-radius:12px;padding:14px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:800;margin-bottom:6px">⚡ شارژ آنی با بله‌پی</div>
-      <div style="font-size:11.5px;color:var(--text2);line-height:1.8;margin-bottom:10px">بدون ارسال فیش — با یک کلیک پرداخت کن و کیف پولت فوری شارژ می‌شود.</div>
+      <div class="tp-desc" style="font-size:11.5px;color:var(--text2);line-height:1.8;margin-bottom:10px">بدون ارسال فیش — با یک کلیک پرداخت کن و کیف پولت فوری شارژ می‌شود.</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(50000)">۵۰ هزار</button>
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(100000)">۱۰۰ هزار</button>
@@ -29204,7 +29230,7 @@ function _adminStorageHtml(storage) {
   const docs = storage.documents || {};
   return `<div class="detail-section" style="margin-bottom:16px">
     <h3 style="margin-bottom:8px">ذخیره‌سازی سرور</h3>
-    <p style="margin:0 0 8px;font-size:11px;color:var(--text3);line-height:1.8">فایل‌های کاربران روی دیسک هستند؛ دیتابیس فقط مشخصات را نگه می‌دارد. تاریخچه و اسناد JSON جداگانه‌اند.</p>
+    <p class="tp-desc" style="margin:0 0 8px;font-size:11px;color:var(--text3);line-height:1.8">فایل‌های کاربران روی دیسک هستند؛ دیتابیس فقط مشخصات را نگه می‌دارد. تاریخچه و اسناد JSON جداگانه‌اند.</p>
     <div class="detail-row"><span class="detail-key">فایل‌ها</span><span class="detail-val">${fa(files.count||0)} فایل · ${_adminFormatBytes(files.bytes)}</span></div>
     <div class="detail-row"><span class="detail-key">نسخه‌های تاریخچه</span><span class="detail-val">${fa(snaps.count||0)} نسخه · ${_adminFormatBytes(snaps.bytes)}</span></div>
     <div class="detail-row"><span class="detail-key">اسناد ورک‌اسپیس</span><span class="detail-val">${fa(docs.workspaces||0)} میزکار · ${_adminFormatBytes((docs.parts_bytes||0)+(docs.legacy_blob_bytes||0))}</span></div>
@@ -29299,7 +29325,7 @@ async function renderAdminPanel() {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
           <div>
             <h3 style="margin-bottom:5px">💾 مدیریت پشتیبان‌ها</h3>
-            <p style="margin:0;color:var(--text3);font-size:11.5px;line-height:1.8">
+            <p class="tp-desc" style="margin:0;color:var(--text3);font-size:11.5px;line-height:1.8">
               دریافت یک فایل جامع از داده‌های تمام ${fa(allUsers.length)} کاربر. پشتیبان هر کاربر نیز از منوی سه‌نقطه همان کاربر در دسترس است.
             </p>
           </div>
@@ -29344,7 +29370,7 @@ async function renderAdminPanel() {
       ${trashUsers.length ? `
       <div class="detail-section" style="margin-bottom:16px;border:1px solid rgba(248,113,113,.25);background:rgba(248,113,113,.04)">
         <h3 style="margin-bottom:8px">🗑 سطل بازیافت کاربران</h3>
-        <p style="font-size:11px;color:var(--text3);margin:0 0 12px">تا ۳۰ روز قابل بازگردانی؛ بعد از آن حذف دائمی خودکار انجام می‌شود.</p>
+        <p class="tp-desc" style="font-size:11px;color:var(--text3);margin:0 0 12px">تا ۳۰ روز قابل بازگردانی؛ بعد از آن حذف دائمی خودکار انجام می‌شود.</p>
         <div id="admin-trash-users-list">${_adminRenderTrashUsers(trashUsers)}</div>
       </div>` : `
       <div class="detail-section" style="margin-bottom:16px">
@@ -29988,7 +30014,7 @@ async function _adminShowActivity(userId) {
   } catch(e){showToast(e.message,'error');}
 }
 function _adminResetPassword(userId) {
-  openModal('🔐 بازنشانی رمز', `<div class="form-group"><label class="form-label">رمز موقت جدید</label><input class="form-input" id="admin-new-password" type="password" minlength="6" autocomplete="new-password"></div><div style="font-size:10px;color:var(--text3)">حداقل ۶ کاراکتر؛ رمز را فقط از مسیر امن به کاربر بدهید.</div>`,
+  openModal('🔐 بازنشانی رمز', `<div class="form-group"><label class="form-label">رمز موقت جدید</label><input class="form-input" id="admin-new-password" type="password" minlength="6" autocomplete="new-password"></div><div class="tp-desc" style="font-size:10px;color:var(--text3)">حداقل ۶ کاراکتر؛ رمز را فقط از مسیر امن به کاربر بدهید.</div>`,
     [{label:'انصراف',cls:'btn-ghost',action:'closeModal()'},{label:'بازنشانی',cls:'btn-danger',action:`_adminApplyResetPassword('${userId}')`}]);
 }
 async function _adminApplyResetPassword(userId) {
@@ -33135,3 +33161,142 @@ if (document.readyState === 'loading') {
 } else {
   _startApp();
 }
+
+/* ── Hint icons («!»): descriptions collapse behind an icon beside their title ──
+ * Mark any explanatory element with class "tp-desc"; it is hidden and a «!» icon
+ * is appended to its title (previous label/heading). Hover (mouse) or tap shows it.
+ * Existing <span class="help-ic" title="…"> icons use the same popover. */
+(function () {
+  if (window._tpHintInit) return;
+  window._tpHintInit = true;
+  const FIELD = 'input,select,textarea,button';
+  const isField = (n) => n.matches(FIELD) || !!n.querySelector(FIELD);
+  const isTitle = (n) => {
+    if (!n || n.matches('.tp-desc,.tp-desc-src,.help-ic,br,hr,img,svg')) return false;
+    if (/^(H[1-6]|LABEL|LEGEND|SUMMARY)$/.test(n.tagName)) return true;
+    if (n.matches('[class*="title"],[class*="label"],[class*="head"]')) return !n.querySelector('textarea,select,input:not([type=checkbox]):not([type=radio])');
+    if (isField(n)) return false;
+    const t = (n.textContent || '').trim();
+    const bold = /^(B|STRONG)$/.test(n.tagName) || parseInt(n.style.fontWeight || '0', 10) >= 600;
+    return bold && t.length > 0 && t.length <= 120;
+  };
+  function findTarget(el) {
+    for (let p = el.previousElementSibling; p; p = p.previousElementSibling) {
+      if (p.matches('.tp-desc,.tp-desc-src')) continue;
+      if (isTitle(p)) return p;
+      if (isField(p)) continue;
+      break;
+    }
+    const par = el.parentElement;
+    if (!par) return null;
+    for (const c of par.children) {
+      if (c === el) break;
+      if (/^(H[1-6]|LABEL)$/.test(c.tagName) || c.matches('.form-label,[class*="title"]')) return c;
+    }
+    const body = el.closest('.modal-body');
+    return body ? body.parentElement.querySelector('.modal-header .modal-title') : null;
+  }
+  function icon(src) {
+    const s = document.createElement('span');
+    s.className = 'help-ic';
+    s.setAttribute('role', 'button');
+    s.setAttribute('tabindex', '0');
+    s.setAttribute('aria-label', 'توضیح');
+    s.textContent = '!';
+    s._tpSrc = src;
+    return s;
+  }
+  function process(root) {
+    const list = root.querySelectorAll ? root.querySelectorAll('.tp-desc:not(.tp-desc-src)') : [];
+    list.forEach((el) => {
+      if (!(el.textContent || '').trim()) return;
+      el.classList.add('tp-desc-src');
+      const ic = icon(el);
+      const target = findTarget(el);
+      if (target) {
+        target.classList.add('tp-has-hint');
+        target.appendChild(ic);
+      } else {
+        el.parentNode.insertBefore(ic, el);
+      }
+    });
+  }
+  window.tpHintsRefresh = () => process(document.body);
+  window.tpHint = (text) => `<span class="help-ic" role="button" tabindex="0" aria-label="توضیح" data-hint="${String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}">!</span>`;
+
+  let pop = null, cur = null, pinned = false;
+  function hintHtml(ic) {
+    if (ic._tpSrc) return ic._tpSrc.innerHTML;
+    if (ic.hasAttribute('title')) { ic.dataset.hint = ic.getAttribute('title'); ic.removeAttribute('title'); }
+    const d = document.createElement('div');
+    d.textContent = ic.dataset.hint || '';
+    return d.innerHTML;
+  }
+  function show(ic, pin) {
+    const html = hintHtml(ic);
+    if (!html.trim()) return;
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.className = 'tp-hint-pop';
+      pop.setAttribute('role', 'tooltip');
+      pop.addEventListener('mouseleave', () => { if (!pinned) hide(); });
+      document.body.appendChild(pop);
+    }
+    pop.innerHTML = html;
+    pop.style.display = 'block';
+    cur = ic; pinned = !!pin;
+    ic.classList.add('is-open');
+    const r = ic.getBoundingClientRect();
+    const pw = pop.offsetWidth, ph = pop.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    let left = r.left + r.width / 2 - pw / 2;
+    left = Math.max(8, Math.min(left, vw - pw - 8));
+    let top = r.bottom + 8;
+    if (top + ph > vh - 8 && r.top - ph - 8 > 8) top = r.top - ph - 8;
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+  }
+  function hide() {
+    if (pop) pop.style.display = 'none';
+    if (cur) cur.classList.remove('is-open');
+    cur = null; pinned = false;
+  }
+  const icOf = (e) => e.target && e.target.closest ? e.target.closest('.help-ic') : null;
+  document.addEventListener('click', (e) => {
+    const ic = icOf(e);
+    if (ic) {
+      e.preventDefault(); e.stopPropagation();
+      if (cur === ic && pinned) hide(); else show(ic, true);
+      return;
+    }
+    if (pop && pop.contains(e.target)) return;
+    if (cur) hide();
+  }, true);
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const ic = icOf(e);
+    if (ic && !pinned) show(ic, false);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (e.pointerType !== 'mouse' || pinned) return;
+    const ic = icOf(e);
+    if (ic && !(e.relatedTarget && pop && pop.contains(e.relatedTarget))) hide();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cur) { hide(); return; }
+    const ic = icOf(e);
+    if (ic && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(ic, true); }
+  });
+  window.addEventListener('scroll', () => { if (cur) hide(); }, true);
+  window.addEventListener('resize', () => { if (cur) hide(); });
+
+  let queued = false;
+  function start() {
+    process(document.body);
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; process(document.body); if (cur && !document.body.contains(cur)) hide(); });
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();

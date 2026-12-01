@@ -39,6 +39,9 @@ const {
   allowedTeamDocumentPatch,
   canWriteTeamStudents,
   canWriteTeamInstructions,
+  teamWritableCollections,
+  teamCanReadCollection,
+  TEAM_COLLECTION_READ_PERMISSIONS,
   TEAM_STUDENT_RELATED_COLLECTIONS,
   teamTodoWriteApplied,
 } = require('../utils/teamTodoMerge');
@@ -206,13 +209,65 @@ function canAccessWorkspace(req, targetId, workspaceId) {
   const requesterEmail = String(req.user.email || '').trim().toLowerCase();
   if (!requesterEmail) return false;
   const explicitGrant = db.prepare(`
-    SELECT status FROM team_access_grants
+    SELECT status, updated_at FROM team_access_grants
     WHERE owner_account_id=? AND workspace_id=? AND member_email=?
   `).get(targetId, workspaceId, requesterEmail);
-  if (explicitGrant) return explicitGrant.status === 'active';
   const member = memberFromWorkspaceData(targetId, workspaceId, requesterEmail);
+  if (explicitGrant) {
+    if (explicitGrant.status !== 'active') return false;
+    // The owner removed this teammate from «هم‌تیمی‌ها» but the separate
+    // grant-revoke call never reached the server (offline, closed tab):
+    // the saved team list wins. A grant written in the last 15 minutes is
+    // kept, because the invite's document sync may still be on its way.
+    if (member === null && !grantRecentlyWritten(explicitGrant.updated_at)) {
+      revokeTeamGrant(targetId, workspaceId, requesterEmail, 'member_removed_from_document');
+      return false;
+    }
+    return true;
+  }
   if (member !== undefined) return !!member;
   return false;
+}
+
+function grantRecentlyWritten(updatedAt) {
+  const ms = Date.parse(String(updatedAt || '').replace(' ', 'T') + (String(updatedAt || '').includes('Z') ? '' : 'Z'));
+  return Number.isFinite(ms) && Date.now() - ms < 15 * 60 * 1000;
+}
+
+function revokeTeamGrant(ownerId, workspaceId, memberEmail, reason) {
+  try {
+    const result = db.prepare(`
+      UPDATE team_access_grants SET status='revoked', updated_at=datetime('now')
+      WHERE owner_account_id=? AND workspace_id=? AND member_email=? AND status='active'
+    `).run(ownerId, workspaceId, memberEmail);
+    if (result.changes) {
+      logger.audit('permission_changed', {
+        actorUserId: ownerId, targetUserId: null, entityType: 'team_access_grant', entityId: workspaceId,
+        metadata: { workspaceId, action: 'revoked', reason },
+      });
+    }
+  } catch (e) {
+    logger.error('team_grant_revoke_failed', { error: e });
+  }
+}
+
+function activeMemberEmails(members) {
+  return new Set((Array.isArray(members) ? members : [])
+    .filter(m => m && m.status !== 'حذف‌شده')
+    .map(m => String(m.email || '').trim().toLowerCase())
+    .filter(Boolean));
+}
+
+// Owner saved a team list without someone who was on it: revoke that
+// teammate's grant in the same save, so removing access does not depend on
+// the separate DELETE /team-invite/grant call succeeding.
+function revokeGrantsForRemovedMembers(ownerId, workspaceId, previousMembers, nextMembers) {
+  if (!Array.isArray(previousMembers) || !Array.isArray(nextMembers)) return;
+  const before = activeMemberEmails(previousMembers);
+  const after = activeMemberEmails(nextMembers);
+  before.forEach(email => {
+    if (!after.has(email)) revokeTeamGrant(ownerId, workspaceId, email, 'member_removed_by_owner');
+  });
 }
 
 const MAX_WORKSPACES_PER_ACCOUNT = 5; // default + at most four additional businesses
@@ -322,10 +377,7 @@ function keysNeededForPatch(patch, grant) {
   if (grant) {
     keys.add('todos');
     keys.add('staff');
-    if (canWriteTeamStudents(grant.permissions)) {
-      keys.add('students');
-      TEAM_STUDENT_RELATED_COLLECTIONS.forEach(key => keys.add(key));
-    }
+    teamWritableCollections(grant.permissions).forEach(key => keys.add(key));
     if (canWriteTeamInstructions(grant.permissions)) keys.add('instructions');
   }
   const deletedItems = patch?.scalars?._deletedItems;
@@ -361,7 +413,9 @@ function getTeamGrant(req, targetId, workspaceId) {
       member?.staff_id || member?.staffId
     );
     const instructionFolders = instructionFoldersFromMember(member, []);
-    return permissions.length ? { email: requesterEmail, permissions, staffId, instructionFolders } : null;
+    // Never return null here: null means "owner" to every write path, so a
+    // teammate with no permissions would get full owner write access.
+    return { email: requesterEmail, userId: req.user.id, permissions, staffId, instructionFolders };
   }
   const storedPermissions = parseJsonArray(grant.permissions);
   const member = memberFromWorkspaceData(targetId, workspaceId, requesterEmail, grant.invite_id);
@@ -374,7 +428,7 @@ function getTeamGrant(req, targetId, workspaceId) {
       grant.staff_id || member?.staff_id || member?.staffId
     );
   const instructionFolders = instructionFoldersFromMember(member, grant.instruction_folders);
-  return { email: requesterEmail, permissions, staffId, instructionFolders };
+  return { email: requesterEmail, userId: req.user.id, permissions, staffId, instructionFolders };
 }
 
 function persistGrantStaffId(targetId, workspaceId, grant) {
@@ -449,8 +503,30 @@ function sanitizeDataForTeamMember(data, grant) {
     : [];
   if (!permissions.includes('goals')) clean.goals = [];
   if (!permissions.includes('habits')) clean.habits = [];
+  // Customer, finance, supplier and knowledge parts only for teammates who
+  // were given a section that shows them.
+  Object.keys(TEAM_COLLECTION_READ_PERMISSIONS).forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(clean, key) && !teamCanReadCollection(permissions, key)) {
+      clean[key] = Array.isArray(clean[key]) ? [] : null;
+    }
+  });
+  Object.keys(clean).forEach(key => {
+    if (key.startsWith('supplier') && !teamCanReadCollection(permissions, 'suppliers')) {
+      clean[key] = Array.isArray(clean[key]) ? [] : null;
+    }
+  });
   if (!permissions.includes('staff') && !permissions.includes('todo_manage_staff') && !permissions.includes('todo_view_team')) {
     clean.staff = ownStaff;
+    if (permissions.includes('todo_create_others')) {
+      // To assign a task to a colleague the teammate needs the colleague list,
+      // but only names — never salary, bank or contract details.
+      const ownIds = new Set(ownStaff.map(row => String(row?.id)));
+      const colleagues = (Array.isArray(data.staff) ? data.staff : [])
+        .filter(row => row && row.id != null && !ownIds.has(String(row.id)) &&
+          (row.person_type || 'personnel') === 'personnel' && row.is_active !== false && row.is_active !== 0)
+        .map(row => ({ id: row.id, name: row.name || '', email: row.email || '', person_type: 'personnel', is_active: true }));
+      clean.staff = ownStaff.concat(colleagues);
+    }
     ['staff_payments','staff_reminders','staff_adjustments','staff_monthly','staff_role_entries'].forEach(key => {
       clean[key] = Array.isArray(clean[key])
         ? clean[key].filter(row => staffRelatedToMember(row, ownStaffIds, memberEmail))
@@ -558,6 +634,9 @@ async function persistWorkspaceDocumentLocked(req, res, {
         error: 'destructive_overwrite_blocked',
         message: 'Refusing to overwrite existing account data with an almost empty payload.',
       });
+    }
+    if (!grant && req.user.id === String(storageKey).split(':')[0]) {
+      revokeGrantsForRemovedMembers(req.user.id, workspace.workspaceId, previousData?.team_members, data?.team_members);
     }
     if (grant) {
       data = mergeAllowedTeamDocument(previousData, data, grant);
@@ -821,6 +900,12 @@ router.get('/:accountId/todos', auth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+function teamMayReadCollection(req, targetId, workspaceId, collection) {
+  const grant = getTeamGrant(req, targetId, workspaceId);
+  if (!grant) return true;
+  return teamCanReadCollection(grant.permissions || [], collection);
+}
+
 for (const collection of BUSINESS_COLLECTIONS) {
   router.get(`/:accountId/${collection}/stats`, auth, async (req, res) => {
     try {
@@ -828,6 +913,9 @@ for (const collection of BUSINESS_COLLECTIONS) {
       const workspace = resolveWorkspace(req, res, targetId);
       if (!workspace) return;
       if (!canAccessWorkspace(req, targetId, workspace.workspaceId)) return res.status(403).json({ error: 'forbidden' });
+      if (!teamMayReadCollection(req, targetId, workspace.workspaceId, collection)) {
+        return res.json({ total: 0, archived: 0, active: 0, team_restricted: true });
+      }
       const state = collectionState(db, workspace.storageKey, collection);
       res.json({
         total: Number(state?.row_count || 0),
@@ -844,6 +932,15 @@ for (const collection of BUSINESS_COLLECTIONS) {
       if (!canAccessWorkspace(req, targetId, workspace.workspaceId)) return res.status(403).json({ error: 'forbidden' });
       // Captured before the read so a write landing during it is re-sent next time.
       const serverTime = Date.now();
+      if (!teamMayReadCollection(req, targetId, workspace.workspaceId, collection)) {
+        // Same shape as an empty collection, so the client's sync completes
+        // normally instead of retrying a 403.
+        return res.json({
+          items: [], next_cursor: null, total: 0, team_restricted: true,
+          ...(req.query.changed_since != null ? { server_time: serverTime, deleted_ids: [] } : { part_hash: null }),
+          etag: (await loadWorkspaceMetaAsync(db, workspace.storageKey))?.etag || null,
+        });
+      }
       if (req.query.changed_since != null) {
         const changed = loadChangedRows(db, workspace.storageKey, collection, {
           since: req.query.changed_since,
@@ -942,6 +1039,9 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
         `).get(targetId, workspace.workspaceId, grant.email, bodyStaffId);
         if (!clash) grant = { ...grant, staffId: bodyStaffId, claimedStaffId: bodyStaffId };
       }
+      // Legacy invites saved with an empty permission list (role «custom»,
+      // nothing ticked) were always allowed to tick their own tasks; keep
+      // that, but only for complete/reopen and only when the list is empty.
       if ((operation === 'complete' || operation === 'reopen') && !grant.permissions?.length) {
         grant = {
           ...grant,
