@@ -212,7 +212,7 @@ function _earnerEditorHtml() {
     <div class="tp-earner-editor">
       <div class="tp-ee-title">⚙️ ساخت معیار دلخواه</div>
       <input type="text" class="form-input tp-ee-name" maxlength="30" value="${escapeHtml(d.name)}" placeholder="نام معیار، مثلاً «مشتری‌های ارزشمند من»" oninput="earnerCustomName(this)">
-      <div class="tp-ee-hint">وزن هر معیار را با اسلایدر تعیین کنید. درصدها خودکار حساب می‌شوند و لیست پایین همان لحظه دوباره مرتب می‌شود.</div>
+      <div class="tp-desc tp-ee-hint">وزن هر معیار را با اسلایدر تعیین کنید. درصدها خودکار حساب می‌شوند و لیست پایین همان لحظه دوباره مرتب می‌شود.</div>
       ${rows}
       <div class="tp-ee-actions">
         <button type="button" class="btn btn-primary btn-sm tp-ee-save" onclick="saveEarnerCustom()" ${Object.keys(pct).length ? '' : 'disabled'}>💾 ذخیره</button>
@@ -751,7 +751,7 @@ function openFinancialAccounts() {
   const list=accounts.length
     ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">${cards}</div>`
     : '<div style="text-align:center;padding:28px;color:var(--text3)">حسابی ثبت نشده است. با ثبت نقد، بانک یا کارت‌خوان شروع کنید.</div>';
-  const header='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px"><div style="font-size:11px;color:var(--text3)">مانده فقط از تراکنش‌های متصل به حساب محاسبه می‌شود</div><button class="btn btn-primary btn-sm" onclick="openFinancialAccountForm()">+ حساب جدید</button></div>';
+  const header='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">مانده فقط از تراکنش‌های متصل به حساب محاسبه می‌شود</div><button class="btn btn-primary btn-sm" onclick="openFinancialAccountForm()">+ حساب جدید</button></div>';
   openModal('🏦 حساب‌های مالی',header+list,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}]);
 }
 function openFinancialAccountForm(id=null) {
@@ -783,7 +783,7 @@ function toggleExpenseRepeatOptions() {
 }
 function _expenseFormHtml(expense={}, isNew=false) {
   const today = _formatJalali(..._todayJalali());
-  const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)"><label class="form-label">⚡ ثبت سریع چند هزینه (اختیاری)</label><textarea class="form-textarea" id="expense-quick" rows="3" oninput="_updateQuickExpensePreview()" placeholder="هر خط یک هزینه — مثلاً:&#10;500 هزار تومان گوشت&#10;300 هزار تومان اسنپ"></textarea><div id="expense-quick-preview" style="margin-top:8px"><div style="font-size:11px;color:var(--text3)">هر خط یک هزینه. اگر در یک خط دو مبلغ بنویسی، دو هزینه جدا ثبت می‌شود.</div></div></div>` : '';
+  const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)"><label class="form-label">⚡ ثبت سریع چند هزینه (اختیاری)</label><textarea class="form-textarea" id="expense-quick" rows="3" oninput="_updateQuickExpensePreview()" placeholder="هر خط یک هزینه — مثلاً:&#10;500 هزار تومان گوشت&#10;300 هزار تومان اسنپ"></textarea><div id="expense-quick-preview" style="margin-top:8px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">هر خط یک هزینه. اگر در یک خط دو مبلغ بنویسی، دو هزینه جدا ثبت می‌شود.</div></div></div>` : '';
   return `<div class="form-grid">
     ${quickBox}
     <div class="form-group"><label class="form-label">مبلغ (تومان) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"></div>
@@ -791,7 +791,7 @@ function _expenseFormHtml(expense={}, isNew=false) {
     <div class="form-group"><label class="form-label">دسته‌بندی *</label><select class="form-select" id="expense-category">${EXPENSE_CATEGORIES.map(c=>`<option ${expense.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">روش پرداخت</label><select class="form-select" id="expense-method">${EXPENSE_PAYMENT_METHODS.map(m=>`<option ${expense.payment_method===m?'selected':''}>${m}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">پرداخت از حساب</label><select class="form-select" id="expense-account">${financialAccountOptionsHtml(expense.account_id)}</select></div>
-    <div class="form-group full" style="border:1px solid var(--border2);border-radius:12px;padding:12px;background:var(--bg3)"><label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="expense-recurring" ${Number(expense.repeat_months||0)>0?'checked':''} onchange="toggleExpenseRepeatOptions()"> 🔁 هزینه تکرارشونده است</label><div id="expense-repeat-options" style="display:${Number(expense.repeat_months||0)>0?'grid':'none'};grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px"><div><label class="form-label">تکرار</label><select class="form-select" id="expense-repeat-months"><option value="1" ${Number(expense.repeat_months||0)===1?'selected':''}>هر ماه</option><option value="2" ${Number(expense.repeat_months||0)===2?'selected':''}>هر ۲ ماه</option><option value="3" ${Number(expense.repeat_months||0)===3?'selected':''}>هر ۳ ماه</option><option value="6" ${Number(expense.repeat_months||0)===6?'selected':''}>هر ۶ ماه</option><option value="12" ${Number(expense.repeat_months||0)===12?'selected':''}>سالانه</option></select></div><div><label class="form-label">یادآوری پیش از سررسید</label><select class="form-select" id="expense-reminder-days"><option value="0" ${Number(expense.reminder_days||3)===0?'selected':''}>همان روز</option><option value="1" ${Number(expense.reminder_days||3)===1?'selected':''}>۱ روز قبل</option><option value="3" ${Number(expense.reminder_days||3)===3?'selected':''}>۳ روز قبل</option><option value="7" ${Number(expense.reminder_days||3)===7?'selected':''}>۷ روز قبل</option></select></div><div style="grid-column:1/-1;font-size:11px;color:var(--text3)">برای نوبت بعدی هزینه، در بخش پیگیری‌های مالی یادآوری دریافت می‌کنید.</div></div></div>
+    <div class="form-group full" style="border:1px solid var(--border2);border-radius:12px;padding:12px;background:var(--bg3)"><label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="expense-recurring" ${Number(expense.repeat_months||0)>0?'checked':''} onchange="toggleExpenseRepeatOptions()"> 🔁 هزینه تکرارشونده است</label><div id="expense-repeat-options" style="display:${Number(expense.repeat_months||0)>0?'grid':'none'};grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px"><div><label class="form-label">تکرار</label><select class="form-select" id="expense-repeat-months"><option value="1" ${Number(expense.repeat_months||0)===1?'selected':''}>هر ماه</option><option value="2" ${Number(expense.repeat_months||0)===2?'selected':''}>هر ۲ ماه</option><option value="3" ${Number(expense.repeat_months||0)===3?'selected':''}>هر ۳ ماه</option><option value="6" ${Number(expense.repeat_months||0)===6?'selected':''}>هر ۶ ماه</option><option value="12" ${Number(expense.repeat_months||0)===12?'selected':''}>سالانه</option></select></div><div><label class="form-label">یادآوری پیش از سررسید</label><select class="form-select" id="expense-reminder-days"><option value="0" ${Number(expense.reminder_days||3)===0?'selected':''}>همان روز</option><option value="1" ${Number(expense.reminder_days||3)===1?'selected':''}>۱ روز قبل</option><option value="3" ${Number(expense.reminder_days||3)===3?'selected':''}>۳ روز قبل</option><option value="7" ${Number(expense.reminder_days||3)===7?'selected':''}>۷ روز قبل</option></select></div><div class="tp-desc" style="grid-column:1/-1;font-size:11px;color:var(--text3)">برای نوبت بعدی هزینه، در بخش پیگیری‌های مالی یادآوری دریافت می‌کنید.</div></div></div>
     <div class="form-group full"><label class="form-label">شرح</label><textarea class="form-textarea" id="expense-description" rows="3" placeholder="این هزینه بابت چه چیزی بوده است؟">${escapeHtml(expense.description||'')}</textarea></div>
     <div class="form-group full"><label class="form-label">تصویر رسید (اختیاری)</label><button type="button" class="btn btn-ghost" onclick="addExpenseReceipt()">📎 افزودن رسید</button><div id="expense-receipts">${renderAttachmentsGrid(window._pendingExpenseReceipts, `(fid)=>removePendingExpenseReceipt(fid)`)}</div></div>
   </div>`;
@@ -1434,7 +1434,7 @@ async function renderStaff() {
     <div class="table-header">
       <div class="title-wrap">
         <span class="title">📈 روند پرداخت پرسنل</span>
-        <span class="subtitle">برای مشاهده نمودار و جزئیات، نام پرسنل را انتخاب کنید</span>
+        <span class="tp-desc subtitle">برای مشاهده نمودار و جزئیات، نام پرسنل را انتخاب کنید</span>
       </div>
       ${trends.length ? `<label class="staff-trend-picker" style="margin-right:auto;display:flex;align-items:center;gap:8px;color:var(--text2);font-size:11px">
         <span>انتخاب پرسنل</span>
@@ -1716,11 +1716,11 @@ function openAddStaffChoice(defaultType = '') {
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
       <button type="button" onclick="closeModal();openStaffModal(null,'personnel')" style="text-align:right;border:1px solid rgba(124,106,247,.35);background:rgba(124,106,247,.12);border-radius:12px;padding:14px;color:var(--text);font-family:var(--font);cursor:pointer">
         <div style="font-size:15px;font-weight:900;margin-bottom:6px">پرسنل</div>
-        <div style="font-size:12px;color:var(--text3);line-height:1.8">کارمند یا نیروی اجرایی که نقش، چک‌لیست و گزارش عملکرد دارد.</div>
+        <div class="tp-desc" style="font-size:12px;color:var(--text3);line-height:1.8">کارمند یا نیروی اجرایی که نقش، چک‌لیست و گزارش عملکرد دارد.</div>
       </button>
       <button type="button" onclick="closeModal();openStaffModal(null,'member')" style="text-align:right;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.10);border-radius:12px;padding:14px;color:var(--text);font-family:var(--font);cursor:pointer">
         <div style="font-size:15px;font-weight:900;margin-bottom:6px">عضو</div>
-        <div style="font-size:12px;color:var(--text3);line-height:1.8">فرد یا طرف حساب پرداختی مثل صاحب دفتر، موجر یا همکار غیرپرسنلی.</div>
+        <div class="tp-desc" style="font-size:12px;color:var(--text3);line-height:1.8">فرد یا طرف حساب پرداختی مثل صاحب دفتر، موجر یا همکار غیرپرسنلی.</div>
       </button>
     </div>
   `, [
@@ -1742,8 +1742,8 @@ async function openQuickStaffModal() {
   STAFF_ROLES = await window.api.staffRoles.getAll();
   openModal('⚡ افزودن سریع همکار', `
     <div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:12px;padding:12px;margin-bottom:12px">
-      <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">ثبت سریع برای وقتی که فقط می‌خواهی همکار را وارد لیست کنی.</div>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8">بعداً از گزینه تنظیمات همکاری می‌توانی نقش‌ها، یادآوری حقوق و جزئیات کامل را تکمیل کنی.</div>
+      <div class="tp-desc" style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">ثبت سریع برای وقتی که فقط می‌خواهی همکار را وارد لیست کنی.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8">بعداً از گزینه تنظیمات همکاری می‌توانی نقش‌ها، یادآوری حقوق و جزئیات کامل را تکمیل کنی.</div>
     </div>
     <div class="form-grid">
       <div class="form-group">
@@ -1958,7 +1958,7 @@ function staffRoleRowHtml(role, existing) {
           <input class="form-input role-amount amount-input" type="number" min="0" placeholder="0" value="${rate}" ${checked ? '' : 'disabled'} oninput="updateRoleRowTotal(this)">
         </div>
       </div>
-      <p class="role-rate-hint">این نرخ روی ردیف جدید می‌نشیند. برای یک مشتری خاص، نرخ همان ردیف را عوض کن؛ جمع پایین از ردیف‌ها حساب می‌شود.</p>
+      <p class="tp-desc role-rate-hint">این نرخ روی ردیف جدید می‌نشیند. برای یک مشتری خاص، نرخ همان ردیف را عوض کن؛ جمع پایین از ردیف‌ها حساب می‌شود.</p>
       `}
       <details class="bonus-details" ${checked ? 'open' : ''}>
         <summary>
@@ -2007,7 +2007,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
   openModal(editing ? 'حساب و کتاب' : (isPersonnel ? 'افزودن پرسنل' : 'افزودن عضو'), `
     ${!editing ? `<div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:12px;padding:12px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">${isPersonnel ? 'پرسنل برای نقش‌ها، چک‌لیست و گزارش عملکرد استفاده می‌شود.' : 'عضو فقط طرف حساب پرداختی است و وارد چک‌لیست پرسنل نمی‌شود.'}</div>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8">برای افزودن فوری فقط نام را وارد کن و ذخیره بزن. اگر خواستی، شماره تماس، کارت، مبلغ پرداخت و یادآوری را هم تکمیل کن.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8">برای افزودن فوری فقط نام را وارد کن و ذخیره بزن. اگر خواستی، شماره تماس، کارت، مبلغ پرداخت و یادآوری را هم تکمیل کن.</div>
     </div>` : ''}
     <input type="hidden" id="st-person-type" value="${currentType}">
     <div class="form-grid">
@@ -2044,7 +2044,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
           <option value="end" ${(s?.payment_timing||'end')==='end'?'selected':''}>پرداخت انتهای برج (پیش‌فرض)</option>
           <option value="start" ${s?.payment_timing==='start'?'selected':''}>پرداخت ابتدای برج</option>
         </select>
-        <div style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:4px">مثال: برای شروع همکاری در ۱۸ مرداد، پرداخت ابتدای برج سررسید را ۱۸ مرداد و پرداخت انتهای برج سررسید را ۱۸ شهریور ثبت می‌کند.</div>
+        <div class="tp-desc" style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:4px">مثال: برای شروع همکاری در ۱۸ مرداد، پرداخت ابتدای برج سررسید را ۱۸ مرداد و پرداخت انتهای برج سررسید را ۱۸ شهریور ثبت می‌کند.</div>
       </div>
     </div>
 
@@ -2053,14 +2053,14 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
       <div id="staff-role-rows">
         ${roleRows}
       </div>
-      <p style="font-size:11px;color:var(--text3);margin-top:6px">حقوق کل ماهانه = حقوق ثابت + جمع ردیف‌های نقش‌های فعال (هر ردیف: نرخ همان ردیف × تعداد).</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px">حقوق کل ماهانه = حقوق ثابت + جمع ردیف‌های نقش‌های فعال (هر ردیف: نرخ همان ردیف × تعداد).</p>
       <div class="modal-actions" style="justify-content:flex-start;margin-top:8px">
         <input class="form-input" id="st-newrole" placeholder="نقش جدید..." style="max-width:200px">
         <button class="btn btn-ghost btn-sm" onclick="addRoleInline()">+ افزودن نقش جدید</button>
       </div>
     ` : `
       <div class="form-section">پرداخت عضو</div>
-      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:0">برای اعضای غیرپرسنل فقط مبلغ پرداخت ثابت/دوره‌ای، شماره کارت و یادآوری پرداخت استفاده می‌شود.</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:0">برای اعضای غیرپرسنل فقط مبلغ پرداخت ثابت/دوره‌ای، شماره کارت و یادآوری پرداخت استفاده می‌شود.</p>
       <div id="staff-role-rows" style="display:none"></div>
     `}
 
@@ -2069,7 +2069,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
       <option value="1" ${!editing || !currentRepeat ? 'selected' : ''}>ماهانه</option>
       <option value="0" ${editing && currentRepeat === 0 ? 'selected' : ''}>بدون یادآوری</option>
     </select>
-    ${editing ? `<p style="font-size:10px;color:var(--text3);margin-top:4px">اگر یادآوری وجود نداره، با ذخیره کردن به‌صورت خودکار ساخته می‌شه.</p>` : ''}
+    ${editing ? `<p class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:4px">اگر یادآوری وجود نداره، با ذخیره کردن به‌صورت خودکار ساخته می‌شه.</p>` : ''}
     <div class="form-group full" style="margin-top:8px">
       <textarea class="form-textarea" id="st-note" rows="2" placeholder="یادداشت / اطلاعات تکمیلی">${s?.note||''}</textarea>
     </div>
@@ -2486,7 +2486,7 @@ async function openStaffDetail(id) {
 
     <div class="detail-section">
       <h3>📅 گزارش حقوق ماه‌به‌ماه <button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="openStaffMonthly(${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">+ ثبت حقوق یک ماه</button></h3>
-      <p style="font-size:11px;color:var(--text3);margin-bottom:6px">برای ثبت سوابق ماه‌های گذشته (مثلاً اردیبهشت، خرداد و...) از این بخش استفاده کن. روند صعودی/نزولی نسبت به ماه قبل نشان داده می‌شود.</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:6px">برای ثبت سوابق ماه‌های گذشته (مثلاً اردیبهشت، خرداد و...) از این بخش استفاده کن. روند صعودی/نزولی نسبت به ماه قبل نشان داده می‌شود.</p>
       ${monthly.length===0?'<p style="font-size:12px;color:var(--text3)">هنوز رکوردی ثبت نشده</p>':monthly.map(m=>{
         let trendBadge = '';
         if (m.trend !== null) {
@@ -2879,7 +2879,7 @@ async function openSalaryTransfer(staffId) {
     <button class="btn btn-primary" style="width:100%;font-size:14px;padding:12px;background:var(--green);border-color:var(--green)" onclick="openBankTransfer()">
       🏦 رفتن به اینترنت‌بانک ملت
     </button>
-    <p style="font-size:10px;color:var(--text3);text-align:center;margin-top:6px">شماره کارت و مبلغ را کپی کنید، سپس در اینترنت‌بانک paste کنید</p>
+    <p class="tp-desc" style="font-size:10px;color:var(--text3);text-align:center;margin-top:6px">شماره کارت و مبلغ را کپی کنید، سپس در اینترنت‌بانک paste کنید</p>
   `, [
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
@@ -3074,7 +3074,7 @@ async function payStaffSalary(staffId, name) {
     <div class="form-group full">
       <label class="form-label">تاریخ واقعی پرداخت (شمسی)</label>
       <input class="form-input jdate" id="psp-date" value="${formatJalali(...todayJalali())}">
-      <div style="font-size:10px;color:var(--text3);margin-top:3px">یعنی امروز چه زمانی پول رو واریز کردی — حتی اگه زودتر یا دیرتر از موعد باشه</div>
+      <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:3px">یعنی امروز چه زمانی پول رو واریز کردی — حتی اگه زودتر یا دیرتر از موعد باشه</div>
     </div>
 
     <div class="form-group full" style="margin-top:10px">
@@ -3091,10 +3091,10 @@ async function payStaffSalary(staffId, name) {
     <div class="form-group full" style="margin-top:10px">
       <label class="form-label">پرداخت از حساب</label>
       <select class="form-select" id="psp-account">${financialAccountOptionsHtml()}</select>
-      <div style="font-size:10px;color:var(--text3);margin-top:3px">با انتخاب حساب، خروج وجه و هزینه «حقوق و دستمزد» خودکار ثبت می‌شود.</div>
+      <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:3px">با انتخاب حساب، خروج وجه و هزینه «حقوق و دستمزد» خودکار ثبت می‌شود.</div>
     </div>
 
-    <p style="font-size:11px;color:var(--text3);margin-top:10px">پس از تأیید: این مبلغ در تاریخچه پرداخت‌ها ثبت می‌شود، یادآوری ماه بعد تنظیم می‌شود و تعداد دفعات نقش‌ها برای ورود اطلاعات ماه جدید صفر می‌شود.</p>
+    <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:10px">پس از تأیید: این مبلغ در تاریخچه پرداخت‌ها ثبت می‌شود، یادآوری ماه بعد تنظیم می‌شود و تعداد دفعات نقش‌ها برای ورود اطلاعات ماه جدید صفر می‌شود.</p>
   `, [
     { label: 'تأیید پرداخت', cls: 'btn-primary', action: `confirmPayStaffSalary(${staffId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -3188,14 +3188,14 @@ async function openAddStaffReminder() {
   const defaultAmount = staffList[0]?.expectedMonthly || 0;
   openModal('⏰ افزودن یادآوری پرداخت حقوق', `
     <div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:12px;padding:12px;margin-bottom:12px">
-      <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">برای یک همکار، هر تعداد تاریخ لازم داری بساز.</div>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8">هر تاریخ به‌صورت یک یادآوری جدا ثبت می‌شود؛ اگر تکرار انتخاب شود، بعد از پرداخت، سررسید بعدی خودش ساخته می‌شود.</div>
+      <div class="tp-desc" style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">برای یک همکار، هر تعداد تاریخ لازم داری بساز.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8">هر تاریخ به‌صورت یک یادآوری جدا ثبت می‌شود؛ اگر تکرار انتخاب شود، بعد از پرداخت، سررسید بعدی خودش ساخته می‌شود.</div>
     </div>
     <div style="border:1px dashed var(--border2);border-radius:12px;padding:10px;margin-bottom:12px;background:rgba(31,37,56,.42)">
       <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-bottom:8px">
         <div>
           <div style="font-size:12px;font-weight:800;color:var(--text)">همکار موردنظرت در لیست نیست؟</div>
-          <div style="font-size:10.5px;color:var(--text3);margin-top:3px">همین‌جا سریع اضافه کن یا فرم کامل همکار را باز کن.</div>
+          <div class="tp-desc" style="font-size:10.5px;color:var(--text3);margin-top:3px">همین‌جا سریع اضافه کن یا فرم کامل همکار را باز کن.</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStaffModal()">+ افزودن کامل همکار</button>
       </div>
@@ -4463,7 +4463,7 @@ function _instrOpenTransferModal(ids, mode) {
         <div style="font-size:12px;color:var(--text2);margin-bottom:8px">${verb} ${fa(rootIds.length)} مورد انتخاب‌شده</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">${selectedPreview}</div>
       </div>
-      <div style="font-size:12px;color:var(--text3)">مقصد را انتخاب کن؛ نیازی نیست از قبل پوشه‌ای در آن ساخته شده باشد. پوشه‌ها همراه با تمام زیرپوشه‌ها و یادداشت‌های داخلشان ${op === 'copy' ? 'کپی می‌شوند' : 'منتقل می‌شوند'}. با دکمهٔ 📁+ هم می‌توانید همین‌جا یک پوشهٔ جدید بسازید و مستقیماً داخل آن ${verb} کنید.</div>
+      <div class="tp-desc" style="font-size:12px;color:var(--text3)">مقصد را انتخاب کن؛ نیازی نیست از قبل پوشه‌ای در آن ساخته شده باشد. پوشه‌ها همراه با تمام زیرپوشه‌ها و یادداشت‌های داخلشان ${op === 'copy' ? 'کپی می‌شوند' : 'منتقل می‌شوند'}. با دکمهٔ 📁+ هم می‌توانید همین‌جا یک پوشهٔ جدید بسازید و مستقیماً داخل آن ${verb} کنید.</div>
       <div style="position:relative">
         <input type="text" id="_instrTransferSearch" placeholder="🔍 جستجو بین پوشه‌ها و دسته‌بندی‌ها..." oninput="_instrFilterTransferOptions(this.value)"
           style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border2);background:var(--bg2);color:var(--text);font-size:13px;outline:none"
@@ -5498,7 +5498,7 @@ async function renderTutorial() {
     ${videoSection}
     <div style="margin-bottom:20px;padding:16px;background:linear-gradient(135deg,rgba(124,106,247,.1),rgba(62,207,142,.1));border:1px solid var(--border2);border-radius:14px">
       <h2 style="font-size:16px;font-weight:700;margin:0 0 6px">🎓 راهنمای کامل TeamPulse</h2>
-      <p style="font-size:13px;color:var(--text2);margin:0">در این بخش همه قابلیت‌های برنامه توضیح داده شده.</p>
+      <p class="tp-desc" style="font-size:13px;color:var(--text2);margin:0">در این بخش همه قابلیت‌های برنامه توضیح داده شده.</p>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
       ${sections.map(s => `
@@ -6608,7 +6608,7 @@ function _goalPathComposerHtml(prefix, g) {
   return `
     <details open style="background:rgba(96,165,250,.07);border:1px solid rgba(96,165,250,.22);border-radius:12px;padding:12px;margin-top:10px">
       <summary style="cursor:pointer;font-size:13px;font-weight:800;color:#60a5fa">⚡ مسیر اجرا</summary>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 12px">اقدام و اقدامک مستقیم به‌صورت کار در فهرست کارها ثبت می‌شوند. اقدامک یعنی کوچک‌ترین حرکت امروز.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 12px">اقدام و اقدامک مستقیم به‌صورت کار در فهرست کارها ثبت می‌شوند. اقدامک یعنی کوچک‌ترین حرکت امروز.</div>
       ${_goalLinkedPathPreviewHtml(g)}
       <div style="margin-bottom:12px">
         <div style="font-size:12px;font-weight:800;color:var(--text);margin-bottom:6px">اقدام‌ها <span style="font-weight:600;color:var(--text3)">(تا ۳ مورد، تاریخ امروز)</span></div>
@@ -6690,7 +6690,7 @@ function _goalPartsComposerHtml(prefix, g) {
   return `
     <details open style="background:rgba(62,207,142,.07);border:1px solid rgba(62,207,142,.22);border-radius:12px;padding:12px;margin-top:10px">
       <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--green)">🧩 بخش‌های هدف</summary>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 12px">هدف را به چند بخش تقسیم کن. تیک زدن یعنی گام امروز در مسیر این هدف — نه لزوماً ثبت دستاورد.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 12px">هدف را به چند بخش تقسیم کن. تیک زدن یعنی گام امروز در مسیر این هدف — نه لزوماً ثبت دستاورد.</div>
       <div id="${prefix}-parts-list"></div>
       <div style="display:flex;gap:8px;align-items:center">
         <input class="form-input" id="${prefix}-part" placeholder="مثلاً: فروش این ماه · پیگیری لیدها · بستن قرارداد" onkeydown="if(event.key==='Enter'){event.preventDefault();_addGoalPartItem('${prefix}')}">
@@ -6870,7 +6870,7 @@ function _goalFormHtml(prefix, g) {
 
     <details ${visionOpen ? 'open' : ''} style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px">
       <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">👁 تصویر ذهنی</summary>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0">
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0">
         وقتی رسیدی چه می‌بینی؟ چه می‌شنوی؟ کنارت چه کسانی هستند؟ چه احساسی داری؟
       </div>
       <textarea class="form-textarea" id="${prefix}-vision" rows="3" placeholder="مثلاً صبح بیدار می‌شوم و..." >${escapeHtml(g.vision||'')}</textarea>
@@ -7017,7 +7017,7 @@ function _openGoalVisionBoardManager(ctx) {
         style="border:1.5px dashed var(--border2);border-radius:14px;padding:18px;text-align:center;background:var(--bg3);margin-bottom:12px">
         <div style="font-size:32px;margin-bottom:8px">🖼</div>
         <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:5px">تصاویر را اینجا رها کن یا از دستگاه انتخاب کن</div>
-        <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">تصویرهای رایج مثل جی‌پی‌جی، پی‌ان‌جی، وب‌پی و هیک - حداکثر ۱۰ مگابایت برای هر تصویر</div>
+        <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">تصویرهای رایج مثل جی‌پی‌جی، پی‌ان‌جی، وب‌پی و هیک - حداکثر ۱۰ مگابایت برای هر تصویر</div>
         <button type="button" onclick="_tpClickId('vision-image-picker')" class="btn btn-primary" style="padding:9px 14px">📷 افزودن تصاویر</button>
         <button type="button" onclick="_visionPromptUrl()" class="btn btn-ghost" style="padding:9px 12px">افزودن لینک</button>
         <input id="vision-image-picker" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple style="display:none" onchange="_visionHandleFiles(this.files)">
@@ -7856,7 +7856,7 @@ function openGoalsReportPicker() {
     </button>`;
   }).join('');
   openModal('📊 گزارش اهداف', `
-    <div style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">یک هدف را انتخاب کن تا مسیر اقدامات انجام‌شده تا رسیدن به آن را ببینی.</div>
+    <div class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">یک هدف را انتخاب کن تا مسیر اقدامات انجام‌شده تا رسیدن به آن را ببینی.</div>
     <button type="button" onclick="openGoalsOverviewReport()" style="width:100%;margin-bottom:12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(124,106,247,.3);background:rgba(124,106,247,.12);color:var(--accent2);cursor:pointer;font-family:var(--font);font-weight:800">گزارش کلی همه اهداف</button>
     ${rows}
   `, [
@@ -8072,7 +8072,7 @@ function openGoalTickChooser(id) {
     </div>` : '';
   openModal('این تیک دستاورد است؟', `
     <div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.8;margin-bottom:8px">${escapeHtml(g.icon || '🎯')} ${escapeHtml(g.title)}</div>
-    <div style="font-size:13px;color:var(--text2);line-height:1.9">
+    <div class="tp-desc" style="font-size:13px;color:var(--text2);line-height:1.9">
       تیک زدن معمولاً یعنی امروز یک گام در مسیر این هدف برداشتی — نه اینکه هدف تمام شده و باید به دستاوردها برود.
       می‌خواهی این اقدام را به‌عنوان دستاورد ثبت کنم، یا فقط گام امروز؟
     </div>
@@ -8710,7 +8710,7 @@ function renderHabits() {
       </div>
 
       <div style="display:flex;gap:4px;margin-bottom:6px">${last7}</div>
-      <div style="font-size:10px;color:var(--text3);margin:0 0 10px 38px">از تاریخ شروع تا امروز را بزن تا انجام عادت ثبت شود</div>
+      <div class="tp-desc" style="font-size:10px;color:var(--text3);margin:0 0 10px 38px">از تاریخ شروع تا امروز را بزن تا انجام عادت ثبت شود</div>
 
       <div style="font-size:11px;color:var(--text2);background:rgba(251,191,36,.08);border-radius:8px;padding:7px 10px;text-align:left">
         ${motivation}
@@ -8896,7 +8896,7 @@ function openAddHabit() {
           <option value="60">۱ ساعت قبل</option>
           <option value="120">۲ ساعت قبل</option>
         </select>
-        <div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">یادآوری روزانه نسبت به زمان انجام است. برای یک روز مشخص و اقدام خاص، بعد از ذخیره از منوی عادت «یادآوری سفارشی» را بزن.</div>
+        <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">یادآوری روزانه نسبت به زمان انجام است. برای یک روز مشخص و اقدام خاص، بعد از ذخیره از منوی عادت «یادآوری سفارشی» را بزن.</div>
       </div>
       <div id="hab-notif-status" style="font-size:11px;padding:6px 10px;border-radius:6px;margin-top:4px;
         background:${('Notification' in window && Notification.permission==='granted')?'rgba(62,207,142,.1)':'rgba(251,191,36,.1)'};
@@ -8997,7 +8997,7 @@ function openEditHabit(id) {
           <option value="60" ${(h.remind_min||0)===60?'selected':''}>۱ ساعت قبل</option>
           <option value="120" ${(h.remind_min||0)===120?'selected':''}>۲ ساعت قبل</option>
         </select>
-        <div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">یادآوری روزانه نسبت به زمان انجام است. برای یک روز مشخص و اقدام خاص از منوی عادت «یادآوری سفارشی» را باز کن.</div>
+        <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">یادآوری روزانه نسبت به زمان انجام است. برای یک روز مشخص و اقدام خاص از منوی عادت «یادآوری سفارشی» را باز کن.</div>
       </div>
       <div id="hab-notif-status" style="font-size:11px;padding:6px 10px;border-radius:6px;margin-top:4px;
         background:${('Notification' in window && Notification.permission==='granted')?'rgba(62,207,142,.1)':'rgba(251,191,36,.1)'};
@@ -9160,7 +9160,7 @@ function openHabitCustomReminders(id) {
     </div>`;
   }).join('') || '<div style="text-align:center;color:var(--text3);font-size:12px;padding:20px 8px">هنوز یادآوری سفارشی نداری. یک تاریخ و اقدام مشخص کن.</div>';
   openModal(`🔔 یادآوری سفارشی: ${escapeHtml(h.title)}`, `
-    <div style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">
+    <div class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:12px">
       در یک روز مشخص بهت یادآوری می‌کنیم که برای این عادت، اقدام خاصی انجام بدهی.
     </div>
     ${itemHtml}
@@ -9458,6 +9458,6 @@ function openHabitHistory(id) {
       ${weekdayLabels.map(w => `<div>${w}</div>`).join('')}
     </div>
     <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
-    <div style="font-size:11px;color:var(--text3);margin-top:10px">روزهای از تاریخ شروع تا امروز را بزن تا ثبت یا لغو شوند.</div>
+    <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:10px">روزهای از تاریخ شروع تا امروز را بزن تا ثبت یا لغو شوند.</div>
   `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
 }

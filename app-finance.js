@@ -352,7 +352,7 @@ async function openServiceProductsCatalog() {
   }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;
   openModal('خدمات و محصولات', `
     ${orphanSection}
-    <p class="service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
+    <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
       <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
@@ -1728,7 +1728,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
   if (reminders.length === 0) {
     setContent(`${contentPrefix}<div class="detail-section" style="margin-bottom:12px;border-color:rgba(124,106,247,.28)">
       <h3 style="margin-bottom:6px">چرخه فروش، دریافت و یادآوری</h3>
-      <p style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
         فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. یادآوری دستی فقط برای مواردی است که فروش مشخصی پشتش نیست.
       </p>
     </div><div class="table-card">
@@ -1754,7 +1754,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
 
   let html = `${contentPrefix}<div class="detail-section" style="margin-bottom:12px;border-color:rgba(124,106,247,.28)">
     <h3 style="margin-bottom:6px">چرخه فروش، دریافت و یادآوری</h3>
-    <p style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
+    <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
       فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. وقتی از همین صفحه پرداخت را تأیید کنی، دریافت ثبت می‌شود و سررسید بعدی هم خودکار جلو می‌رود.
     </p>
   </div>${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">
@@ -1900,7 +1900,7 @@ async function markReminderPaid(id) {
     <label class="pkg-check checked" style="width:100%;margin-top:8px" onclick="this.classList.toggle('checked')">
       <input type="checkbox" id="rp-record" checked> این مبلغ را به‌عنوان پرداخت در سیستم ثبت کن
     </label>
-    ${r.repeat_months > 0 ? `<p style="font-size:11px;color:var(--text3);margin-top:8px">این یادآوری تکرارشونده است؛ بعد از تأیید، سررسید بعدی به‌صورت خودکار ${fa(r.repeat_months)} ماه بعد تنظیم می‌شود.</p>` : ''}
+    ${r.repeat_months > 0 ? `<p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:8px">این یادآوری تکرارشونده است؛ بعد از تأیید، سررسید بعدی به‌صورت خودکار ${fa(r.repeat_months)} ماه بعد تنظیم می‌شود.</p>` : ''}
   `, [
     { label: 'تأیید', cls: 'btn-primary', action: `confirmReminderPaid(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -2193,7 +2193,7 @@ async function openRenewalPriceIncrease() {
   _renewalPriceRows.forEach(x => counts.set(x.service, (counts.get(x.service) || 0) + 1));
   const services = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fa'));
   openModal('↗ افزایش قیمت تمدیدها', `
-    <div style="font-size:12.5px;color:var(--text2);line-height:1.9;margin-bottom:10px">
+    <div class="tp-desc" style="font-size:12.5px;color:var(--text2);line-height:1.9;margin-bottom:10px">
       فقط مبلغ یادآوری‌های بازِ دوره‌ای عوض می‌شود. فروش‌ها و دریافت‌های گذشته دست نمی‌خورند.
       مبلغ جدید هر نفر را می‌توانی دستی هم بنویسی.
     </div>

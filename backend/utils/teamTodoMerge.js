@@ -1,4 +1,5 @@
 const { scheduledKey } = require('./todoMerge');
+const { TODO_DEFAULT_STAFF_PERMISSIONS } = require('./teamPermissions');
 
 const MAX_TODO_TOMBSTONES = 4000;
 
@@ -70,6 +71,36 @@ function todoAssignedToMember(todo, memberEmail, ownStaffIds = new Set()) {
   return ids.some(id => ownStaffIds.has(id));
 }
 
+// Fields the assigned staff member may change on a task the manager gave
+// them (owner decision 1405/09/10): text, date/time, priority, checklist and
+// the task form. Assignee, visibility, recurrence and category stay the
+// manager's.
+const TEAM_ASSIGNEE_EDITABLE_FIELDS = [
+  'title', 'note', 'manager_note',
+  'date_jalali', 'scheduled_date', 'scheduledDate', 'time', 'duration_min',
+  'priority', 'remind_min', 'main_today_rank', 'subtasks',
+  'form', 'form_values', 'form_extra',
+];
+
+function todoCreatedByMember(todo, grant) {
+  const userId = String(grant?.userId || '').trim();
+  const email = String(grant?.email || '').trim().toLowerCase();
+  if (userId && String(todo?.created_by || '') === userId) return true;
+  const byEmail = String(todo?.created_by_email || '').trim().toLowerCase();
+  return !!(email && byEmail && byEmail === email);
+}
+
+function todoAssignedToBusinessStaff(todo, data) {
+  const ids = [todo?.assignee_id, todo?.assigneeId, todo?.staff_id, todo?.staffId]
+    .filter(v => v != null && v !== '')
+    .map(v => String(v));
+  if (!ids.length) return false;
+  return (Array.isArray(data?.staff) ? data.staff : []).some(staff =>
+    staff && staff.id != null && ids.includes(String(staff.id)) &&
+    staff.is_active !== false && staff.is_active !== 0
+  );
+}
+
 function todoRootId(todo) {
   return todo?.recurrence_parent_id ||
     todo?.recurring_parent_id ||
@@ -130,7 +161,71 @@ function dropDuplicateCompletionSnapshots(todos) {
   return out;
 }
 
-const TEAM_STUDENT_WRITE_PERMISSIONS = ['archive', 'customerlist', 'students', 'sessions'];
+// Which team permissions may WRITE each owner collection. Seeing a list
+// (customerlist, calendar) never grants writing, and money rows need a
+// finance permission — «فقط جلسات» must not be able to record a payment.
+const TEAM_COLLECTION_WRITE_PERMISSIONS = Object.freeze({
+  students: ['students', 'archive', 'sessions'],
+  sessions: ['students', 'sessions'],
+  topics: ['students', 'sessions'],
+  key_events: ['students', 'sessions'],
+  packages: ['payments', 'families'],
+  payments: ['payments', 'families'],
+  wallet_tx: ['payments', 'families'],
+  reminders: ['payments', 'families', 'reminders'],
+});
+// Which team permissions may READ each business collection (and the matching
+// document parts). Anything not listed here is owner-only for teammates.
+const CUSTOMER_FINANCE_READ = ['students', 'families', 'payments', 'reminders', 'dashboard', 'archive'];
+const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
+  students: ['students', 'sessions', 'customerlist', 'archive', 'families', 'payments', 'reminders', 'dashboard', 'calendar', 'todo_view_clients'],
+  sessions: ['students', 'sessions', 'calendar', 'archive', 'customerlist', 'dashboard', 'payments', 'families'],
+  topics: ['students', 'sessions'],
+  key_events: ['students', 'sessions', 'calendar'],
+  payments: CUSTOMER_FINANCE_READ,
+  packages: CUSTOMER_FINANCE_READ,
+  purchases: CUSTOMER_FINANCE_READ,
+  wallet_tx: CUSTOMER_FINANCE_READ,
+  families: CUSTOMER_FINANCE_READ,
+  reminders: ['students', 'families', 'payments', 'reminders', 'dashboard', 'calendar'],
+  expenses: ['dashboard', 'staff', 'suppliers'],
+  expense_reminders: ['dashboard'],
+  financial_accounts: ['dashboard'],
+  financial_budgets: ['dashboard'],
+  fiscal_year_closings: ['dashboard'],
+  suppliers: ['suppliers', 'dashboard'],
+  supplier_payments: ['suppliers', 'dashboard'],
+  instructions: ['instructions'],
+  goal_achievements: ['goals'],
+  habit_logs: ['habits'],
+});
+
+function teamCanReadCollection(permissions, key) {
+  const allowed = TEAM_COLLECTION_READ_PERMISSIONS[key];
+  if (!allowed) return true;
+  const list = Array.isArray(permissions) ? permissions : [];
+  return allowed.some(p => list.includes(p));
+}
+
+function teamWritableCollections(permissions) {
+  const list = Array.isArray(permissions) ? permissions : [];
+  return Object.keys(TEAM_COLLECTION_WRITE_PERMISSIONS)
+    .filter(key => TEAM_COLLECTION_WRITE_PERMISSIONS[key].some(p => list.includes(p)));
+}
+
+// Collections whose rows this teammate may delete. «جلسات» may update a
+// customer's file but never delete the customer.
+function teamDeletableCollections(permissions) {
+  const list = Array.isArray(permissions) ? permissions : [];
+  const canDeleteCustomers = list.includes('students') || list.includes('archive');
+  return teamWritableCollections(list).filter(key => key !== 'students' || canDeleteCustomers);
+}
+
+function canWriteTeamArchiveSettings(permissions) {
+  const list = Array.isArray(permissions) ? permissions : [];
+  return list.includes('archive') || list.includes('students');
+}
+
 const TEAM_STUDENT_RELATED_COLLECTIONS = [
   'packages',
   'payments',
@@ -147,8 +242,18 @@ const ARCHIVE_SCALAR_KEYS = [
 ];
 
 function canWriteTeamStudents(permissions) {
-  const list = Array.isArray(permissions) ? permissions : [];
-  return TEAM_STUDENT_WRITE_PERMISSIONS.some(key => list.includes(key));
+  return teamWritableCollections(permissions).length > 0;
+}
+
+// Keep only tombstones for collections this teammate may write; a teammate
+// must never be able to delete expenses/staff/etc. through _deletedItems.
+function filterTeamTombstones(tombstones, writable) {
+  if (!tombstones || typeof tombstones !== 'object' || Array.isArray(tombstones)) return null;
+  const out = {};
+  (writable || []).forEach(key => {
+    if (tombstones[key] && typeof tombstones[key] === 'object') out[key] = tombstones[key];
+  });
+  return out;
 }
 
 function canWriteTeamInstructions(permissions) {
@@ -273,24 +378,23 @@ function allowedTeamDocumentPatch(patch, grant) {
   if (Object.prototype.hasOwnProperty.call(srcScalars, '_lastSaved')) {
     scalars._lastSaved = srcScalars._lastSaved;
   }
-  if (canWriteTeamStudents(permissions)) {
-    if (srcCollections.students) collections.students = srcCollections.students;
-    TEAM_STUDENT_RELATED_COLLECTIONS.forEach(key => {
-      if (srcCollections[key]) collections[key] = srcCollections[key];
-    });
-    if (Object.prototype.hasOwnProperty.call(srcScalars, '_deletedItems')) {
-      scalars._deletedItems = srcScalars._deletedItems;
-    }
+  const writable = teamWritableCollections(permissions);
+  const deletable = new Set(teamDeletableCollections(permissions));
+  writable.forEach(key => {
+    if (!srcCollections[key]) return;
+    collections[key] = deletable.has(key) ? srcCollections[key] : { ...srcCollections[key], delete: [] };
+  });
+  if (canWriteTeamArchiveSettings(permissions)) {
     ARCHIVE_SCALAR_KEYS.forEach(key => {
       if (Object.prototype.hasOwnProperty.call(srcScalars, key)) scalars[key] = srcScalars[key];
     });
   }
-  if (canWriteTeamInstructions(permissions)) {
-    if (srcCollections.instructions) collections.instructions = srcCollections.instructions;
-    if (Object.prototype.hasOwnProperty.call(srcScalars, '_deletedItems')) {
-      scalars._deletedItems = srcScalars._deletedItems;
-    }
+  if (canWriteTeamInstructions(permissions) && srcCollections.instructions) {
+    collections.instructions = srcCollections.instructions;
   }
+  const tombKeys = [...deletable].concat(canWriteTeamInstructions(permissions) ? ['instructions'] : []);
+  const tombs = filterTeamTombstones(srcScalars._deletedItems, tombKeys);
+  if (tombs && Object.keys(tombs).length) scalars._deletedItems = tombs;
   return { collections, scalars };
 }
 
@@ -314,8 +418,12 @@ function teamTodoWriteApplied(oldTodo, savedTodo, incoming, operation) {
 function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upsert') {
   if (!grant || !previousData || !nextData) return nextData;
   const memberEmail = grant.email;
-  const permissions = grant.permissions || [];
   const op = String(operation || 'upsert');
+  // Legacy invites with an empty permission list could always tick their own
+  // tasks; that stays for complete/reopen only.
+  const permissions = (grant.permissions || []).length || (op !== 'complete' && op !== 'reopen')
+    ? (grant.permissions || [])
+    : TODO_DEFAULT_STAFF_PERMISSIONS.slice();
   const previousTodos = Array.isArray(previousData.todos) ? previousData.todos : [];
   const incomingTodos = Array.isArray(nextData.todos) ? nextData.todos : [];
   const ownStaffIds = ownStaffIdsForGrant(previousData, grant);
@@ -346,14 +454,13 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
   addDeletedMap(previousData._deletedItems?.todos);
   addDeletedMap(nextData._deletedItems?.todos);
   existingTodoTombstones(previousData).forEach(id => deletedTodoIds.add(id));
+  // «ویرایش کارهای مدیر» is not «حذف کار»; ticking needs «تیک‌زدن کارهای
+  // خودش» (or a manager permission) — the operation name grants nothing.
   const canDeleteTodos = permissions.includes('todo_delete') ||
-    permissions.includes('todo_manage_staff') ||
-    permissions.includes('todo_edit_manager');
+    permissions.includes('todo_manage_staff');
   const canCompleteAssigned = permissions.includes('todo_complete_own') ||
     permissions.includes('todo_edit_manager') ||
-    permissions.includes('todo_manage_staff') ||
-    permissions.includes('todo_view_assigned') ||
-    op === 'complete' || op === 'reopen';
+    permissions.includes('todo_manage_staff');
   const validCompletionSnapshots = incomingTodosNormalized.filter(todo => {
     if (!canCompleteAssigned || !isCompletionSnapshot(todo)) return false;
     if (!todoAssignedToMember(todo, memberEmail, ownStaffIds)) return false;
@@ -366,8 +473,12 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
   const completedRoots = new Set(validCompletionSnapshots.map(todo => String(todoRootId(todo))));
   const nextTodos = previousTodos.map(oldTodo => {
     const requestedDelete = deletedTodoIds.has(String(oldTodo.id)) || deletedTodoIds.has(String(todoRootId(oldTodo)));
+    // Without «حذف کار» a teammate may delete only tasks they created
+    // themselves, never a task the manager assigned to them.
     const canDeleteThisTodo = canDeleteTodos ||
-      (permissions.includes('todo_create_self') && todoAssignedToMember(oldTodo, memberEmail, ownStaffIds));
+      (permissions.includes('todo_create_self') &&
+        todoAssignedToMember(oldTodo, memberEmail, ownStaffIds) &&
+        todoCreatedByMember(oldTodo, grant));
     if (
       requestedDelete &&
       canDeleteThisTodo &&
@@ -379,15 +490,18 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     if (!incoming) return oldTodo;
     const assignedToMember = todoAssignedToMember(oldTodo, memberEmail, ownStaffIds) ||
       todoAssignedToMember(incoming, memberEmail, ownStaffIds);
+    // Whoever may tick their own tasks may also see them for that tick.
     const visible = todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds) ||
-      ((op === 'complete' || op === 'reopen') && assignedToMember);
+      (assignedToMember && canCompleteAssigned);
     if (!visible) return oldTodo;
     const canCompleteOwn = assignedToMember && (
       permissions.includes('todo_complete_own') ||
       permissions.includes('todo_edit_manager') ||
-      permissions.includes('todo_manage_staff') ||
-      permissions.includes('todo_view_assigned') ||
-      op === 'complete' || op === 'reopen'
+      permissions.includes('todo_manage_staff')
+    );
+    const canEditOwn = todoAssignedToMember(oldTodo, memberEmail, ownStaffIds) && (
+      permissions.includes('todo_create_self') ||
+      permissions.includes('todo_complete_own')
     );
     const canReportOwn = assignedToMember && (
       permissions.includes('todo_report_own') ||
@@ -396,7 +510,9 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     );
     const canEditManager = permissions.includes('todo_edit_manager');
     if (canEditManager) return { ...oldTodo, ...incoming };
-    const dateAdvanced = scheduledKey(incoming) > scheduledKey(oldTodo);
+    // A date moved forward in an edit is a reschedule, not a recurring tick.
+    const isOwnEdit = canEditOwn && op === 'edit';
+    const dateAdvanced = !isOwnEdit && scheduledKey(incoming) > scheduledKey(oldTodo);
     const wantsComplete = !!incoming.done !== !!oldTodo.done || dateAdvanced ||
       String(incoming.status || '') !== String(oldTodo.status || '');
     if (!canCompleteOwn && wantsComplete) {
@@ -418,8 +534,17 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       completedRoots.has(String(todoRootId(oldTodo))) ||
       ((op === 'complete' || (oldTodo.repeat && oldTodo.repeat !== 'none')) && dateAdvanced)
     );
+    const ownEdits = {};
+    if (canEditOwn && op !== 'complete' && op !== 'reopen') {
+      TEAM_ASSIGNEE_EDITABLE_FIELDS.forEach(field => {
+        if (Object.prototype.hasOwnProperty.call(incoming, field)) ownEdits[field] = incoming[field];
+      });
+    }
+    const edited = Object.keys(ownEdits).some(field =>
+      JSON.stringify(ownEdits[field]) !== JSON.stringify(oldTodo[field]));
     return {
       ...oldTodo,
+      ...ownEdits,
       done: nextDone,
       done_at: nextDoneAt,
       completedAt: canCompleteOwn ? nextDoneAt : oldTodo.completedAt,
@@ -430,7 +555,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       staff_report: canReportOwn ? (incoming.staff_report || oldTodo.staff_report || '') : oldTodo.staff_report,
       report_updated_at: canReportOwn ? (incoming.report_updated_at || oldTodo.report_updated_at || null) : oldTodo.report_updated_at,
       history: canCompleteOwn || canReportOwn ? (incoming.history || oldTodo.history) : oldTodo.history,
-      updated_at: canCompleteOwn || canReportOwn ? (incoming.updated_at || oldTodo.updated_at) : oldTodo.updated_at,
+      updated_at: canCompleteOwn || canReportOwn || edited ? (incoming.updated_at || oldTodo.updated_at) : oldTodo.updated_at,
       ...(completedRecurringOccurrence ? {
         date_jalali: incoming.date_jalali || oldTodo.date_jalali,
         scheduled_date: incoming.scheduled_date || incoming.scheduledDate || oldTodo.scheduled_date,
@@ -441,7 +566,9 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       } : {}),
     };
   }).filter(Boolean);
-  if (permissions.includes('todo_create_self') || validCompletionSnapshots.length) {
+  const canCreateOthers = permissions.includes('todo_create_others') ||
+    permissions.includes('todo_manage_staff');
+  if (permissions.includes('todo_create_self') || canCreateOthers || validCompletionSnapshots.length) {
     const completionSnapshotIds = new Set(validCompletionSnapshots.map(todo => String(todo.id)));
     const existingSnapshotKeys = new Set();
     nextTodos.forEach(todo => {
@@ -450,11 +577,21 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     incomingTodosNormalized.forEach(todo => {
       if (previousTodos.some(x => String(x.id) === String(todo.id))) return;
       if (tombstones.has(String(todo.id))) return;
-      if (!todoAssignedToMember(todo, memberEmail, ownStaffIds)) return;
-      if (!permissions.includes('todo_create_self') && !completionSnapshotIds.has(String(todo.id))) return;
+      const isSnapshot = completionSnapshotIds.has(String(todo.id));
+      const mine = todoAssignedToMember(todo, memberEmail, ownStaffIds);
+      if (mine) {
+        if (!permissions.includes('todo_create_self') && !isSnapshot) return;
+      } else if (!(canCreateOthers && !isCompletionSnapshot(todo) && todoAssignedToBusinessStaff(todo, previousData))) {
+        return;
+      }
       if (isCompletionSnapshot(todo) && existingSnapshotKeys.has(completionSnapshotKey(todo))) return;
       if (isCompletionSnapshot(todo)) existingSnapshotKeys.add(completionSnapshotKey(todo));
-      nextTodos.push(todo);
+      // The server records who made a teammate's task (delete rights depend on it).
+      nextTodos.push(isCompletionSnapshot(todo) ? todo : {
+        ...todo,
+        created_by: grant.userId || todo.created_by,
+        created_by_email: memberEmail,
+      });
     });
   }
   const dedupedTodos = dropDuplicateCompletionSnapshots(nextTodos);
@@ -475,34 +612,39 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
 function mergeAllowedTeamDocument(previousData, nextData, grant) {
   const merged = mergeAllowedTeamTodos(previousData, nextData, grant);
   if (!grant || !previousData || !nextData) return merged;
-  const canStudents = canWriteTeamStudents(grant.permissions);
+  const writable = teamWritableCollections(grant.permissions);
   const canInstructions = canWriteTeamInstructions(grant.permissions);
-  if (!canStudents && !canInstructions) return merged;
-  const tombstones = nextData._deletedItems;
-  if (canStudents) {
-    merged.students = mergeTeamIdCollection(
-      previousData.students,
-      nextData.students,
-      deletedIdsFromTombstones(tombstones, 'students')
-    );
-    TEAM_STUDENT_RELATED_COLLECTIONS.forEach(key => {
-      if (!Array.isArray(nextData[key]) && !deletedIdsFromTombstones(tombstones, key).length) return;
+  if (!writable.length && !canInstructions) return merged;
+  const tombstones = filterTeamTombstones(nextData._deletedItems, teamDeletableCollections(grant.permissions));
+  if (writable.length) {
+    writable.forEach(key => {
+      if (key !== 'students' && !Array.isArray(nextData[key]) && !deletedIdsFromTombstones(tombstones, key).length) return;
       merged[key] = mergeTeamIdCollection(
         previousData[key],
         nextData[key],
         deletedIdsFromTombstones(tombstones, key)
       );
     });
-    ARCHIVE_SCALAR_KEYS.forEach(key => {
-      if (Object.prototype.hasOwnProperty.call(nextData, key)) merged[key] = nextData[key];
+    if (canWriteTeamArchiveSettings(grant.permissions)) {
+      ARCHIVE_SCALAR_KEYS.forEach(key => {
+        if (Object.prototype.hasOwnProperty.call(nextData, key)) merged[key] = nextData[key];
+      });
+    }
+    // Merge only the teammate's own collection tombstones into the owner's;
+    // never replace the owner's whole _deletedItems map.
+    const ownerTombs = previousData._deletedItems && typeof previousData._deletedItems === 'object' && !Array.isArray(previousData._deletedItems)
+      ? { ...previousData._deletedItems }
+      : {};
+    Object.entries(tombstones || {}).forEach(([key, map]) => {
+      ownerTombs[key] = { ...(ownerTombs[key] || {}), ...map };
     });
-    if (tombstones && typeof tombstones === 'object') merged._deletedItems = tombstones;
+    merged._deletedItems = ownerTombs;
   }
   if (canInstructions) {
     merged.instructions = mergeAllowedTeamInstructions(previousData, nextData, grant);
     merged._deletedItems = mergeTeamInstructionTombstones(
       merged._deletedItems || previousData._deletedItems,
-      tombstones,
+      nextData._deletedItems,
       previousData.instructions,
       grant
     );
@@ -527,6 +669,10 @@ module.exports = {
   allowedTeamDocumentPatch,
   canWriteTeamStudents,
   canWriteTeamInstructions,
+  teamWritableCollections,
+  teamCanReadCollection,
+  TEAM_COLLECTION_READ_PERMISSIONS,
+  TEAM_COLLECTION_WRITE_PERMISSIONS,
   TEAM_STUDENT_RELATED_COLLECTIONS,
   isCompletionSnapshot,
   teamTodoWriteApplied,

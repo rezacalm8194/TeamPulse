@@ -2177,11 +2177,22 @@ input[type="date"]::-webkit-datetime-edit {
 /* ── Tooltip help icon ──────────────────────────────────── */
 .help-ic {
   display:inline-flex; align-items:center; justify-content:center;
-  width:16px; height:16px; border-radius:50%; background:var(--bg3);
-  color:var(--text3); font-size:10px; font-weight:700; cursor:help;
-  vertical-align:middle; margin-right:4px; flex-shrink:0;
+  width:17px; height:17px; border-radius:50%; background:rgba(124,106,247,.14);
+  border:1px solid rgba(124,106,247,.45); color:var(--accent2,var(--accent));
+  font-size:11px; font-weight:800; line-height:1; font-family:var(--font); cursor:pointer;
+  vertical-align:middle; margin-inline-start:6px; flex-shrink:0; user-select:none;
+  transition:background .15s,color .15s;
 }
-.help-ic:hover { background:var(--accent); color:#fff; }
+.help-ic:hover, .help-ic.is-open, .help-ic:focus-visible { background:var(--accent); color:#fff; outline:none; }
+.tp-desc-src { display:none !important; }
+.tp-hint-pop {
+  position:fixed; z-index:100000; display:none; max-width:min(300px,calc(100vw - 16px));
+  padding:10px 12px; border-radius:10px; background:var(--bg2,#1e1e2e); color:var(--text2,#ccc);
+  border:1px solid rgba(124,106,247,.4); box-shadow:0 10px 30px rgba(0,0,0,.35);
+  font-size:12px; line-height:1.9; text-align:right; direction:rtl; font-family:var(--font);
+  white-space:normal; animation:fadeIn .12s ease;
+}
+.tp-hint-pop * { font-size:inherit !important; color:inherit; margin:0; }
 
 /* ── Onboarding checklist ───────────────────────────────── */
 .setup-checklist { display:flex; flex-direction:column; gap:8px; }

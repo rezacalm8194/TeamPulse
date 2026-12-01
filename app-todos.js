@@ -288,7 +288,7 @@ function _openQuickStaffChecklist(staffId) {
     <div id="quick-staff-quick-form">
     <div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:12px;padding:12px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:900;color:var(--text);margin-bottom:4px">${escapeHtml(_todoStaffName(staff))}</div>
-      <div style="font-size:11px;color:var(--text3);line-height:1.8">هر خط یک کار جدا می‌شود. دسترسی پیش‌فرض: فقط مسئول انجام.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8">هر خط یک کار جدا می‌شود. دسترسی پیش‌فرض: فقط مسئول انجام.</div>
     </div>
     <div class="form-group full">
       <label class="form-label">عنوان کار</label>
@@ -3538,7 +3538,7 @@ function _openTodo135Picker(rank, staffId) {
         <select class="form-input todo-135-pick-repeat" id="todo-135-new-repeat" aria-label="تکرار کار">${_todo135RepeatSelectHtml('none')}</select>
         <button type="submit" class="btn btn-primary todo-135-pick-submit">افزودن</button>
       </form>
-      <div class="todo-135-pick-hint">اگر این کار باید هر روز یا طبق برنامه در همین جایگاه بماند، تکرار را همین‌جا مشخص کن. برای کارهای موجود بعد از انتخاب، 🔁 روی کارت را بزن.</div>
+      <div class="tp-desc todo-135-pick-hint">اگر این کار باید هر روز یا طبق برنامه در همین جایگاه بماند، تکرار را همین‌جا مشخص کن. برای کارهای موجود بعد از انتخاب، 🔁 روی کارت را بزن.</div>
       ${lists || '<div class="todo-135-pick-empty">کار بازی برای امروز، عقب‌افتاده یا عادت انجام‌نشده نیست. یک کار جدید اضافه کن.</div>'}
     </div>
   `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
@@ -4882,6 +4882,7 @@ function _todoAddHistory(t, action, oldValue, newValue) {
   _db.todo_history.push(row);
   t.history = Array.isArray(t.history) ? t.history : [];
   t.history.push(row);
+  if (action === 'completed' && typeof _todoTouchLinkedCustomer === 'function') _todoTouchLinkedCustomer(t);
 }
 
 
@@ -6123,6 +6124,7 @@ function _quickTodoSyncForm(items, ta, defaults) {
     if (ex) ex.innerHTML = (person.extra || []).map(_todoFormExtraRowHtml).join('');
   }
   window._quickTodoActive = active;
+  if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
   // سرِ فرم: این فرم مال کدام نفر است
   const head = document.getElementById('todo-form-person');
   if (head) {
@@ -6155,7 +6157,7 @@ function _quickTodoFormsForSave(items) {
     const all = _quickTodoEffective(person, fields);
     const values = {};
     Object.keys(all).forEach(k => { if (ids.has(k) && all[k]) values[k] = all[k]; });
-    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value) };
+    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: !!person.addCustomer, linked_id: null };
   });
 }
 
@@ -6280,7 +6282,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
       <select class="form-input" id="todo-main-today-rank">
         ${_todo135RankSelectHtml(presetRank)}
       </select>
-      <div style="font-size:11px;color:var(--text3);margin-top:5px">اگر تاریخ کار امروز باشد، قبل از بخش امروز در جایگاه انتخاب‌شده می‌نشیند.</div>
+      <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">اگر تاریخ کار امروز باشد، قبل از بخش امروز در جایگاه انتخاب‌شده می‌نشیند.</div>
     </div>
     <div class="form-group full" style="border:1px solid rgba(96,165,250,.24);border-radius:10px;padding:10px;background:rgba(96,165,250,.035)">
       <label class="form-label">مسئول و دسترسی</label>
@@ -6682,6 +6684,7 @@ function _openTodoReadonly(id) {
     <div style="display:grid;gap:10px;font-size:13px;color:var(--text2);line-height:1.9">
       <div><b style="color:var(--text)">عنوان:</b> ${escapeHtml(t.title || '')}</div>
       ${t.manager_note || t.note ? `<details open style="border:1px solid var(--border);border-radius:10px;padding:9px;background:var(--bg2)"><summary style="cursor:pointer;font-weight:800;color:var(--text)">توضیحات مدیر</summary><div style="margin-top:7px">${escapeHtml(t.manager_note || t.note || '')}</div></details>` : ''}
+      ${_todoCustomerChipHtml(t)}
       ${_todoFormViewHtml(t)}
       <div><b style="color:var(--text)">مسئول:</b> ${escapeHtml(_todoAssigneeLabel(t) || '—')}</div>
       ${(typeof _isTeamGuest === 'function' && _isTeamGuest() && _todoEmployerLabel()) ? `<div><b style="color:var(--text)">کارفرما:</b> 🏢 ${escapeHtml(_todoEmployerLabel())}</div>` : ''}
@@ -6772,7 +6775,7 @@ function openEditTodo(id) {
             <select class="form-input" id="todo-main-today-rank">
               ${_todo135RankSelectHtml(t.main_today_rank)}
             </select>
-            <div style="font-size:10px;color:var(--text3);margin-top:5px;line-height:1.6">اگر تاریخ کار امروز باشد، قبل از بخش امروز نمایش داده می‌شود.</div>
+            <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:5px;line-height:1.6">اگر تاریخ کار امروز باشد، قبل از بخش امروز نمایش داده می‌شود.</div>
           </div>
           <div class="form-group">
             <label class="form-label">تاریخ</label>
@@ -7546,7 +7549,7 @@ function _openTodoFormsManager(fromTodo) {
     : [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }];
   openModal('📝 فرم‌های کار', `
     <div id="todo-forms-manager">
-      <div style="font-size:12px;color:var(--text2);line-height:1.9;margin-bottom:12px">
+      <div class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.9;margin-bottom:12px">
         برای کارهایی که هر بار اطلاعات مشخصی لازم دارند فرم بساز. موقع ساخت کار فرم را انتخاب کن و فیلدها را پر کن.
         اگر فیلدهای <b>الزامی</b> تا یک روز قبل از تاریخ کار پر نشده باشند، کار با برچسب «⚠️ اطلاعات ناقص» نشان داده می‌شود و شب قبل (ساعت ۲۰) نوتیفیکیشن می‌آید.
       </div>
@@ -7690,13 +7693,16 @@ function _todoFormBlockHtml(t) {
     form: current ? JSON.parse(JSON.stringify(current)) : null,
     values: { ...(t?.form_values || {}) },
     extra: Array.isArray(t?.form_extra) ? t.form_extra.map(x => ({ label: x.label || '', value: x.value || '' })) : [],
+    linkedId: t && t.student_id != null ? t.student_id : null,
+    addCustomer: false,
   };
+  setTimeout(() => { try { _todoLinkRefresh(); } catch (e) {} }, 0);
   if (!forms.length && !own) {
     if (!_todoFormsCanManage()) return '';
     return `<div class="form-group full todo-form-cta" id="todo-form-block-empty">
       <div class="todo-form-cta-body">
         <div class="todo-form-cta-title">برای کارهایت فرم بساز</div>
-        <div class="todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و آدرس هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
+        <div class="tp-desc todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و آدرس هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
         <div class="todo-form-cta-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="_todoFormStartPreset()">✨ ساخت فرم «اطلاعات مشتری»</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoFormsManager(${t ? 'false' : 'true'})">فرم دلخواه</button>
@@ -7717,7 +7723,7 @@ function _todoFormBlockHtml(t) {
     <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار ${manageBtn}</label>
     <select class="form-input" id="todo-form-select" onchange="_onTodoFormSelect(this.value)">${options}</select>
     ${t ? '' : '<div id="todo-form-person" class="todo-form-person" style="display:none"></div>'}
-    <div id="todo-form-fields" style="margin-top:8px">${_todoFormFieldsHtml()}</div>
+    <div id="todo-form-fields" style="margin-top:8px" oninput="_todoLinkRefresh()">${_todoFormFieldsHtml()}</div>
   </div>`;
 }
 
@@ -7756,14 +7762,16 @@ function _todoFormFieldsHtml() {
       ${_todoFormInputHtml(f, d.values?.[f.id] || '')}
     </div>`).join('');
   return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 10px">${fields}</div>
+    <div id="todo-ff-link"></div>
     <div id="todo-ff-extras">${(d.extra || []).map(_todoFormExtraRowHtml).join('')}</div>
     <button type="button" class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="_todoFormAddExtra()">+ آیتم دیگر</button>
-    ${d.form.fields.some(f => f.required) ? '<div style="font-size:10px;color:var(--text3);margin-top:6px">موارد ستاره‌دار اگر تا یک روز قبل پر نشوند، هشدار «اطلاعات ناقص» نشان داده می‌شود. ذخیره بدون آن‌ها هم ممکن است.</div>' : ''}`;
+    ${d.form.fields.some(f => f.required) ? '<div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:6px">موارد ستاره‌دار اگر تا یک روز قبل پر نشوند، هشدار «اطلاعات ناقص» نشان داده می‌شود. ذخیره بدون آن‌ها هم ممکن است.</div>' : ''}`;
 }
 
 function _todoFormRenderFields() {
   const box = document.getElementById('todo-form-fields');
   if (box) box.innerHTML = _todoFormFieldsHtml();
+  if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
 }
 
 function _todoFormReadDom() {
@@ -7810,7 +7818,7 @@ function _todoFormCollect() {
   const ids = new Set(d.form.fields.map(f => String(f.id)));
   const values = {};
   Object.keys(read.values).forEach(k => { if (ids.has(k) && read.values[k]) values[k] = read.values[k]; });
-  return { form: d.form, form_values: values, form_extra: read.extra };
+  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: !!d.addCustomer, linked_id: d.linkedId ?? null };
 }
 
 // تاریخ/ساعتِ فرم = زمانی که کار قرار است انجام شود.
@@ -7853,6 +7861,122 @@ function _todoFormSyncSchedule(el) {
   if (!isDate && typeof _updateTodoEndPreview === 'function') _updateTodoEndPreview();
 }
 
+// ── Todo ↔ customer link ────────────────────────────────────────────────────
+// شماره تماس فرم = کلید شناسایی. اگر این شماره بین مشتری‌ها/بایگانی هست، کار به همان فرد وصل می‌شود.
+// اگر نیست و تیک «به مشتریان هم اضافه شود» خورده، یک فرد در بایگانی با وضعیت «نیازمند پیگیری» ساخته می‌شود.
+const TODO_LEAD_STATUS = 'نیازمند پیگیری';
+function _todoPhoneKey(v) {
+  const d = _todoFormDigits(v).replace(/\D/g, '');
+  return d.length >= 8 ? d.slice(-10) : '';
+}
+function _todoFindCustomerByPhone(phone) {
+  const k = _todoPhoneKey(phone);
+  if (!k) return null;
+  return (_db.students || []).find(s => s && !s.deleted_at && _todoPhoneKey(s.phone) === k) || null;
+}
+function _todoCustomerById(id) {
+  if (id == null || id === '') return null;
+  return (_db.students || []).find(s => Number(s.id) === Number(id)) || null;
+}
+function _todoCanCreateCustomer() {
+  return !(typeof _isTeamGuest === 'function' && _isTeamGuest());
+}
+function _todoFormIdentity(form, values) {
+  const out = { fullName: '', phone: '', city: '', address: '' };
+  (form?.fields || []).forEach(f => {
+    const v = String(values?.[f.id] || '').trim();
+    if (!v) return;
+    const label = String(f.label || '');
+    if (f.type === 'phone' && !out.phone) out.phone = v;
+    else if (f.type === 'location' && !out.address) out.address = v;
+    else if ((f.type === 'text' || !f.type) && /شهر/.test(label) && !out.city) out.city = v;
+    else if ((f.type === 'text' || !f.type) && /نام/.test(label) && !out.fullName) out.fullName = v;
+  });
+  return out;
+}
+function _todoCustomerName(s) {
+  return `${s?.name || ''} ${s?.lname || ''}`.trim() || 'بدون نام';
+}
+function _todoCustomerKindLabel(s) {
+  return s.archived ? `بایگانی · ${s.relationship_status || '—'}` : 'مشتری';
+}
+function _todoCreateLeadFromForm(idn) {
+  const parts = String(idn.fullName || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const cityKey = typeof archiveHeaderKey === 'function' ? archiveHeaderKey('شهر') : 'شهر';
+  const row = {
+    name: parts.shift() || idn.phone, lname: parts.join(' '),
+    phone: idn.phone, description: idn.address,
+    relationship_status: TODO_LEAD_STATUS,
+    customer_category: 'شخصی', referral_source: 'متفرقه',
+    date: typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : '',
+    archive_data: idn.city ? { [cityKey]: idn.city } : {},
+  };
+  try { window.api.students.addArchivedBulk([row]); } catch (e) { return null; }
+  const s = _todoFindCustomerByPhone(idn.phone);
+  if (s) showToast(`«${_todoCustomerName(s)}» با وضعیت «${TODO_LEAD_STATUS}» به بایگانی مشتریان اضافه شد`, 'success');
+  return s;
+}
+function _todoApplyCustomerLink(t, collected) {
+  if (!t || !collected || !collected.form) return;
+  const idn = _todoFormIdentity(collected.form, collected.form_values);
+  const hasPhone = !!_todoPhoneKey(idn.phone);
+  let s = hasPhone ? _todoFindCustomerByPhone(idn.phone) : null;
+  if (!s && hasPhone && collected.add_customer && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn);
+  if (s) t.student_id = Number(s.id);
+  else if (hasPhone) delete t.student_id; // شماره عوض شد و به کسی نمی‌خورد
+  else if (_todoCustomerById(collected.linked_id)) t.student_id = Number(collected.linked_id);
+}
+// کار انجام شد → «آخرین فعالیت» فرد به‌روز شود
+function _todoTouchLinkedCustomer(t) {
+  if (!_todoCanCreateCustomer()) return;
+  const s = _todoCustomerById(t && t.student_id);
+  if (!s) return;
+  const now = new Date().toISOString();
+  s.last_activity_at = now;
+  s.updated_at = now;
+  setTimeout(() => { try { _save(); } catch (e) {} }, 0);
+}
+// state of the «add to customers» tick: per person with quick text, otherwise the modal draft
+function _todoLinkState() {
+  const d = window._todoFormDraft || {};
+  const quick = String(document.getElementById('todo-quick')?.value || '').trim();
+  if (quick && window._quickTodoActive != null) {
+    const p = _quickTodoPerson(window._quickTodoActive);
+    if (p.addCustomer === undefined) p.addCustomer = window._quickTodoActive === 0 ? !!d.addCustomer : false;
+    return p;
+  }
+  return d;
+}
+function _todoLinkToggle(on) {
+  _todoLinkState().addCustomer = !!on;
+}
+function _todoLinkRefresh() {
+  const box = document.getElementById('todo-ff-link');
+  const d = window._todoFormDraft;
+  if (!box) return;
+  if (!d || !d.form) { box.innerHTML = ''; return; }
+  const phoneF = (d.form.fields || []).find(f => f.type === 'phone');
+  const phone = phoneF ? (document.getElementById('todo-ff-' + phoneF.id)?.value || '') : '';
+  const hasPhone = !!_todoPhoneKey(phone);
+  const s = hasPhone ? _todoFindCustomerByPhone(phone) : _todoCustomerById(d.linkedId);
+  const wrap = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px';
+  if (s) {
+    box.innerHTML = `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span><span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span></div>`;
+    return;
+  }
+  if (hasPhone && _todoCanCreateCustomer()) {
+    const on = !!_todoLinkState().addCustomer;
+    box.innerHTML = `<label style="${wrap};border:1px dashed var(--border2);cursor:pointer;color:var(--text2)"><input type="checkbox" id="todo-link-add" ${on ? 'checked' : ''} onchange="_todoLinkToggle(this.checked)" style="width:15px;height:15px;accent-color:var(--accent)"> این فرد به مشتریان هم اضافه شود <span style="color:var(--text3);font-size:11px">(بایگانی · ${TODO_LEAD_STATUS})</span></label>`;
+    return;
+  }
+  box.innerHTML = '';
+}
+function _todoCustomerChipHtml(t) {
+  const s = _todoCustomerById(t && t.student_id);
+  if (!s) return '';
+  return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid rgba(62,207,142,.28);border-radius:10px;padding:8px 10px;background:rgba(62,207,142,.05)">👤 <b style="color:var(--text)">${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3);font-size:11px">${escapeHtml(_todoCustomerKindLabel(s))}</span><button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="closeModal();_openLinkedCustomer(${Number(s.id)})">مشاهده پرونده</button></div>`;
+}
+
 function _todoFormApply(t, collected) {
   if (!t || !collected) return;
   if (!collected.form) {
@@ -7862,4 +7986,5 @@ function _todoFormApply(t, collected) {
   t.form = collected.form;
   t.form_values = collected.form_values;
   t.form_extra = collected.form_extra;
+  if (typeof _todoApplyCustomerLink === 'function') _todoApplyCustomerLink(t, collected);
 }
