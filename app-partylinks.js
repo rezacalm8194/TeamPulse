@@ -101,7 +101,7 @@ async function _plRenderSendPanel() {
   if (!r.ok) { _plSetBody(`<div class="pl-error">${escapeHtml(_plErr(r, 'بررسی اتصال ناموفق بود'))}</div>`); return; }
   const link = (r.data.links || []).find(l => l.role === 'sender' && l.party_kind === view.partyKind && String(l.party_id) === String(view.partyId));
   view._plLink = link || null;
-  if (!link) { _plSetBody(_plNotLinkedHtml(view)); return; }
+  if (!link) { _plSetBody(_plNotLinkedHtml(view)); _plRenderSentEmailInvites(); return; }
   const sent = await _plApi(`/statements/sent?workspace=${encodeURIComponent(_plWorkspace())}&link_id=${encodeURIComponent(link.id)}`);
   const list = sent.ok ? (sent.data.statements || []) : [];
   const internal = typeof _partyTxHasInternal === 'function' && _partyTxHasInternal(view);
@@ -161,10 +161,106 @@ function _plResponseBadge(s) {
   return '';
 }
 
+// ── ارسال با ایمیل حساب تیم‌پالس طرف حساب (۱۴۰۵/۰۹/۱۰) ──
+// درخواست و همین صورتحساب با هم می‌روند؛ گیرنده بعد از ورود می‌پذیرد و صورتحساب همان لحظه برایش ثبت می‌شود.
+const _PL_PARTY_EMAIL_KEY = 'tp_pl_party_email_v1';
+function _plPartyEmailKey(view) { return `${_plWorkspace()}:${view.partyKind}:${view.partyId}`; }
+function _plRememberedEmail(view) {
+  try { return (JSON.parse(localStorage.getItem(_PL_PARTY_EMAIL_KEY) || '{}') || {})[_plPartyEmailKey(view)] || ''; } catch (_) { return ''; }
+}
+function _plRememberEmail(view, email) {
+  try {
+    const map = JSON.parse(localStorage.getItem(_PL_PARTY_EMAIL_KEY) || '{}') || {};
+    map[_plPartyEmailKey(view)] = email;
+    localStorage.setItem(_PL_PARTY_EMAIL_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+// محتوای صورتحساب برای ارسال (همان چیزی که در پیش‌نمایش دیده می‌شود).
+function _plStatementBody(view) {
+  const body = {
+    html: _partyTxDocumentHtml(view, false),
+    title: view.title || 'صورتحساب',
+    period_label: view.periodLabel || '',
+    balance: Number(view.balance || 0),
+  };
+  if (_plIsSupplierKind(view.partyKind)) {
+    // پرداخت‌های همین بازه برای تأیید تأمین‌کننده؛ یادداشت داخلی و نام حساب بانکی ما فرستاده نمی‌شود.
+    body.payments = (view.items || []).filter(it => it.kind === 'payment' && it.id != null && Number(it.credit) > 0).map(it => ({
+      ref: 'exp:' + it.id,
+      amount: Number(it.credit),
+      currency: it.currency || 'تومان',
+      paid_date: it.date || '',
+      method: String(it.methodText || '').split(' · ')[0],
+    }));
+    body.payments_complete = view.period === 'all';
+  }
+  return body;
+}
+
+async function sendPartyStatementByEmail() {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  if (typeof _partyTxHasInternal === 'function' && _partyTxHasInternal(view)) { showToast('قالب «داخلی» قابل ارسال نیست', 'error'); return; }
+  const email = String(document.getElementById('pl-email')?.value || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { showToast('ایمیل را درست وارد کنید', 'error'); return; }
+  const btn = document.getElementById('pl-email-btn');
+  if (btn) btn.disabled = true;
+  const r = await _plApi('/invites', {
+    body: {
+      workspace: _plWorkspace(),
+      party_kind: view.partyKind,
+      party_id: String(view.partyId),
+      party_name: view.partyName || '',
+      sender_name: view.brand || '',
+      email,
+      statement: _plStatementBody(view),
+    },
+  });
+  if (btn) btn.disabled = false;
+  if (!r.ok) { showToast(_plErr(r, 'ارسال ناموفق بود'), 'error'); return; }
+  _plRememberEmail(view, email);
+  showToast('درخواست و صورتحساب فرستاده شد ✓', 'success');
+  await _plRenderSentEmailInvites();
+}
+
+async function _plRenderSentEmailInvites() {
+  const view = window._partyTxPrintPayload;
+  const box = document.getElementById('pl-email-sent');
+  if (!view || !box) return;
+  const r = await _plApi(`/invites/sent?workspace=${encodeURIComponent(_plWorkspace())}&party_kind=${encodeURIComponent(view.partyKind)}&party_id=${encodeURIComponent(String(view.partyId))}`);
+  const list = r.ok ? (r.data.invites || []) : [];
+  if (!list.length) { box.innerHTML = ''; return; }
+  const w = _plKindWords(view.partyKind);
+  box.innerHTML = `<div class="pl-history">${list.map(i => `
+    <div class="pl-history-row">
+      <div><strong dir="ltr">${escapeHtml(i.email)}</strong>${i.with_statement ? ' · همراه صورتحساب' : ''}<div class="pl-sub">فرستاده ${escapeHtml(_plDate(i.created_at))} · معتبر تا ${escapeHtml(_plDate(i.expires_at))}</div></div>
+      <div class="pl-claim-status ${i.declined ? 'rejected' : 'pending'}">${i.declined ? '✗ رد کرد' : 'منتظر پذیرش'}</div>
+      ${i.declined ? '' : `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelSentEmailInvite('${escapeHtml(i.id)}')">لغو</button>`}
+    </div>`).join('')}</div>
+    <div class="pl-sub">اگر حسابی با این ایمیل در تیم‌پالس باشد، ${w.party} بعد از ورود درخواست را می‌بیند. با پذیرفتن، صورتحساب در بخش ${w.where} برایش می‌ماند و به شما خبر می‌دهیم.</div>`;
+}
+
+async function cancelSentEmailInvite(id) {
+  const r = await _plApi(`/invites/sent/${encodeURIComponent(id)}/cancel`, { body: {} });
+  if (!r.ok) showToast(_plErr(r, 'ناموفق بود'), 'error');
+  await _plRenderSentEmailInvites();
+}
+
 function _plNotLinkedHtml(view) {
   const w = _plKindWords(view.partyKind);
+  const internal = typeof _partyTxHasInternal === 'function' && _partyTxHasInternal(view);
   return `
     <div class="pl-sub"><strong>${escapeHtml(view.partyName || 'این ' + w.party)}</strong> هنوز به حساب تیم‌پالس خودش وصل نشده.</div>
+    <div class="pl-card">
+      <div class="pl-section-title" style="margin-top:0">✉️ ارسال با ایمیل حساب تیم‌پالس ${w.party}</div>
+      <div class="pl-sub">ایمیلی را بنویسید که ${w.party} با آن در تیم‌پالس عضو شده. همین صورتحساب (${escapeHtml(view.periodLabel || 'همه تراکنش‌ها')} · قالب «${escapeHtml((_PARTY_TX_TEMPLATES[view.template] || {}).label || '')}») همراه درخواست می‌رود و بعد از پذیرفتن، در بخش ${w.where} او ثبت می‌شود.</div>
+      ${internal ? `<div class="tx-tpl-warn">🔒 قالب «داخلی» قابل ارسال نیست. اول در پنجره‌ی صورتحساب قالب «${w.party}» را انتخاب کنید.</div>` : ''}
+      <input class="form-input" id="pl-email" type="email" dir="ltr" style="text-align:left" placeholder="name@example.com" value="${escapeHtml(_plRememberedEmail(view))}">
+      <div class="pl-actions" style="margin-top:0"><button type="button" class="btn btn-primary" id="pl-email-btn" ${internal ? 'disabled' : ''} onclick="sendPartyStatementByEmail()">📤 ارسال درخواست و صورتحساب</button></div>
+      <div id="pl-email-sent"></div>
+    </div>
+    <div class="pl-section-title">یا با لینک اتصال</div>
     <ol class="pl-steps">
       <li>یک لینک اتصال یک‌بارمصرف بسازید (۷۲ ساعت اعتبار دارد).</li>
       <li>لینک را خودتان برای ${w.party} بفرستید (واتساپ، تلگرام، پیامک…).</li>
@@ -217,26 +313,7 @@ async function sendPartyStatementToAccount() {
     showToast('قالب «داخلی» قابل ارسال نیست', 'error');
     return;
   }
-  const html = _partyTxDocumentHtml(view, false);
-  const body = {
-    workspace: _plWorkspace(),
-    link_id: link.id,
-    html,
-    title: view.title || 'صورتحساب',
-    period_label: view.periodLabel || '',
-    balance: Number(view.balance || 0),
-  };
-  if (_plIsSupplierKind(view.partyKind)) {
-    // پرداخت‌های همین بازه برای تأیید تأمین‌کننده؛ یادداشت داخلی و نام حساب بانکی ما فرستاده نمی‌شود.
-    body.payments = (view.items || []).filter(it => it.kind === 'payment' && it.id != null && Number(it.credit) > 0).map(it => ({
-      ref: 'exp:' + it.id,
-      amount: Number(it.credit),
-      currency: it.currency || 'تومان',
-      paid_date: it.date || '',
-      method: String(it.methodText || '').split(' · ')[0],
-    }));
-    body.payments_complete = view.period === 'all';
-  }
+  const body = { workspace: _plWorkspace(), link_id: link.id, ..._plStatementBody(view) };
   const r = await _plApi('/statements', { body });
   if (!r.ok) { showToast(_plErr(r, 'ارسال ناموفق بود'), 'error'); return; }
   const extra = r.data.new_payments ? ` · ${fa(r.data.new_payments)} پرداخت برای تأیید` : '';
@@ -321,10 +398,68 @@ function declinePendingPartyLink() {
   _plCloseOverlay();
 }
 
+// ── گیرنده: درخواست‌های اتصال با ایمیل ──
+
+async function _plFetchIncomingInvites() {
+  const r = await _plApi('/invites/incoming');
+  const list = r.ok ? (r.data.invites || []) : [];
+  window._plIncomingInvites = list;
+  return list;
+}
+
+function _plIncomingInvitesHtml(list) {
+  return list.map(i => {
+    const w = _plKindWords(i.party_kind);
+    const who = `<strong>${escapeHtml(i.sender_name || 'یک کسب‌وکار')}</strong>${_plIsSupplierKind(i.party_kind) ? ' (مشتری شما)' : ''}`;
+    return `<div class="pl-card" style="margin-bottom:8px">
+      <div class="pl-sub" style="font-size:13px;line-height:2">${who} می‌خواهد صورتحساب‌ها${i.party_name ? ` («${escapeHtml(i.party_name)}»)` : ''} را مستقیم به حساب تیم‌پالس شما بفرستد${i.with_statement ? ' و یک صورتحساب هم همراهش فرستاده' : ''}.</div>
+      <div class="pl-sub">صورتحساب‌ها در بخش ${w.where} دیده می‌شوند. از حساب شما چیزی به فرستنده نمی‌رود جز نام حساب و اینکه صورتحساب را دیده‌اید یا نه. اگر این کسب‌وکار را نمی‌شناسید، نپذیرید.</div>
+      <div class="pl-actions" style="margin-top:0">
+        <button type="button" class="btn btn-primary btn-sm" onclick="acceptIncomingPartyInvite('${escapeHtml(i.id)}')">پذیرفتن</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="declineIncomingPartyInvite('${escapeHtml(i.id)}')">رد</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function openIncomingPartyInvites() {
+  const list = window._plIncomingInvites || await _plFetchIncomingInvites();
+  if (!list.length) { _plCloseOverlay(); return; }
+  _plShowOverlay('🔗 درخواست اتصال صورتحساب', `<div id="pl-incoming">${_plIncomingInvitesHtml(list)}</div>`);
+}
+
+async function acceptIncomingPartyInvite(id) {
+  const inv = (window._plIncomingInvites || []).find(i => i.id === id);
+  const r = await _plApi(`/invites/incoming/${encodeURIComponent(id)}/accept`, { body: { workspace: _plWorkspace() } });
+  if (!r.ok) { showToast(_plErr(r, 'اتصال ناموفق بود'), 'error'); }
+  else {
+    showToast(`به «${r.data.link?.sender_name || 'فرستنده'}» وصل شدید ✓`, 'success');
+    if (_plIsSupplierKind(r.data.link?.party_kind)) { _plRememberCustomerInbox(true); window._plCustomerInbox = null; }
+  }
+  const rest = await _plFetchIncomingInvites();
+  if (rest.length) { openIncomingPartyInvites(); return; }
+  if (r.ok && r.data.statement_delivered) { await openReceivedStatements(_plSideOfKind(r.data.link?.party_kind || inv?.party_kind)); return; }
+  _plCloseOverlay();
+}
+
+async function declineIncomingPartyInvite(id) {
+  if (typeof tpConfirm === 'function' && !await tpConfirm('این درخواست رد شود؟ فرستنده می‌بیند که رد کرده‌اید.')) return;
+  const r = await _plApi(`/invites/incoming/${encodeURIComponent(id)}/decline`, { body: {} });
+  if (!r.ok) showToast(_plErr(r, 'ناموفق بود'), 'error');
+  const rest = await _plFetchIncomingInvites();
+  if (rest.length) openIncomingPartyInvites(); else _plCloseOverlay();
+}
+
 // ── گیرنده: صورتحساب‌های دریافتی ──
 
 async function _tpCheckReceivedStatements() {
   if (_plIsTeamSession() || window._plInboxNotified) return;
+  const incoming = await _plFetchIncomingInvites();
+  if (incoming.length && !document.getElementById(_PL_OVERLAY_ID)) {
+    window._plInboxNotified = true;
+    openIncomingPartyInvites();
+    return;
+  }
   const claims = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=sender&status=pending`);
   if (claims.ok && claims.data.pending > 0 && !document.getElementById(_PL_OVERLAY_ID)) {
     window._plInboxNotified = true;
@@ -368,6 +503,11 @@ async function _partyInboxBannerHtml() {
   const receiving = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && !_plIsSupplierKind(l.party_kind));
   const rows = (st.data.statements || []).filter(x => !_plIsSupplierKind(x.party_kind));
   const total = rows.length;
+  const incoming = (await _plFetchIncomingInvites()).filter(i => !_plIsSupplierKind(i.party_kind)).length;
+  if (incoming) {
+    return `<div class="pl-banner" onclick="openIncomingPartyInvites()">
+      <span>🔗 ${fa(incoming)} درخواست اتصال صورتحساب منتظر پاسخ شما</span><span class="pl-badge">بررسی</span></div>`;
+  }
   if (!total && !receiving.length) return '';
   const unseen = rows.filter(x => !x.seen_at).length;
   return `<div class="pl-banner" onclick="openReceivedStatements('supplier')">

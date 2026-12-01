@@ -392,3 +392,69 @@ test('full-period resend cancels pending payments the buyer deleted; only the bu
     assert.equal(st.body.new_payments, 0);
   } finally { ctx.server.close(); }
 });
+
+// درخواست اتصال با ایمیل: بدون لینک؛ فقط صاحب همان ایمیل می‌بیند و باید بپذیرد.
+test('email invite: only that email sees it, sender learns nothing until accept, statement arrives on accept', { skip }, async () => {
+  const sent = [];
+  const ctx = await setup({ push: (acc, ws, title) => { sent.push({ acc, title }); } });
+  try {
+    const body = { workspace: 'default', party_kind: 'family', party_id: '12', party_name: 'خانواده حسن تبار', sender_name: 'کوچینگ رضا صفری',
+      email: ' B@X.IR ', statement: { html: '<p>آذر</p><script>x()</script>', title: 'صورتحساب آذر', period_label: 'آذر', balance: 900 } };
+    const r = await ctx.call('A', 'POST', '/invites', body);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.by_email, true);
+    assert.equal(r.body.token, undefined, 'no shareable token for email invites');
+    assert.equal(sent.at(-1).acc, 'B');
+    // unknown email answers the same way (no account discovery)
+    const ghost = await ctx.call('A', 'POST', '/invites', { ...body, email: 'nobody@x.ir', party_id: '13' });
+    assert.equal(ghost.status, 200);
+    assert.deepEqual(Object.keys(ghost.body).sort(), Object.keys(r.body).sort());
+    assert.equal((await ctx.call('A', 'POST', '/invites', { ...body, email: 'a@x.ir' })).status, 400, 'own email');
+    assert.equal((await ctx.call('A', 'POST', '/invites', { ...body, email: 'not-an-email' })).status, 400);
+    assert.equal((await ctx.call('C', 'GET', '/invites/incoming')).body.invites.length, 0);
+    const inc = await ctx.call('B', 'GET', '/invites/incoming');
+    assert.equal(inc.body.invites.length, 1);
+    assert.equal(inc.body.invites[0].with_statement, true);
+    const id = inc.body.invites[0].id;
+    assert.equal((await ctx.call('C', 'POST', `/invites/incoming/${id}/accept`, { workspace: 'default' })).status, 404);
+    const pend = await ctx.call('A', 'GET', '/invites/sent?workspace=default&party_kind=family&party_id=12');
+    assert.equal(pend.body.invites[0].email, 'b@x.ir');
+    const acc = await ctx.call('B', 'POST', `/invites/incoming/${id}/accept`, { workspace: 'default' });
+    assert.equal(acc.status, 200);
+    assert.equal(acc.body.statement_delivered, true);
+    assert.equal(sent.at(-1).acc, 'A');
+    const rec = await ctx.call('B', 'GET', '/statements/received?workspace=default');
+    assert.equal(rec.body.statements.length, 1);
+    assert.equal(rec.body.statements[0].title, 'صورتحساب آذر');
+    const one = await ctx.call('B', 'GET', `/statements/${rec.body.statements[0].id}`);
+    assert.doesNotMatch(one.body.html, /script/);
+    assert.equal((await ctx.call('B', 'POST', `/invites/incoming/${id}/accept`, { workspace: 'default' })).status, 410);
+    assert.equal((await ctx.call('A', 'GET', '/invites/sent?workspace=default&party_kind=family&party_id=12')).body.invites.length, 0);
+  } finally { ctx.server.close(); }
+});
+
+test('email invite: decline, sender cancel, and a new request replaces the old one', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    const body = { workspace: 'default', party_kind: 'supplier', party_id: '7', email: 'b@x.ir',
+      statement: { html: '<p>x</p>', payments: [{ ref: 'exp:1', amount: 100 }] } };
+    await ctx.call('A', 'POST', '/invites', body);
+    await ctx.call('A', 'POST', '/invites', body);
+    let inc = (await ctx.call('B', 'GET', '/invites/incoming')).body.invites;
+    assert.equal(inc.length, 1, 'older pending request for the same party is replaced');
+    assert.equal((await ctx.call('B', 'POST', `/invites/incoming/${inc[0].id}/decline`, {})).status, 200);
+    assert.equal((await ctx.call('B', 'GET', '/invites/incoming')).body.invites.length, 0);
+    assert.equal((await ctx.call('A', 'GET', '/invites/sent?workspace=default&party_kind=supplier&party_id=7')).body.invites[0].declined, true);
+    await ctx.call('A', 'POST', '/invites', body);
+    inc = (await ctx.call('B', 'GET', '/invites/incoming')).body.invites;
+    assert.equal((await ctx.call('B', 'POST', `/invites/sent/${inc[0].id}/cancel`, {})).status, 404);
+    assert.equal((await ctx.call('A', 'POST', `/invites/sent/${inc[0].id}/cancel`, {})).status, 200);
+    assert.equal((await ctx.call('B', 'GET', '/invites/incoming')).body.invites.length, 0);
+    // supplier request with statement: payments become claims on accept
+    await ctx.call('A', 'POST', '/invites', body);
+    inc = (await ctx.call('B', 'GET', '/invites/incoming')).body.invites;
+    await ctx.call('B', 'POST', `/invites/incoming/${inc[0].id}/accept`, { workspace: 'default' });
+    const claims = await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver&direction=to_receiver');
+    assert.equal(claims.body.claims.length, 1);
+  } finally { ctx.server.close(); }
+});

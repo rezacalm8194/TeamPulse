@@ -2666,6 +2666,24 @@ function _partyTxPeriodRange(period, fromStr, toStr) {
     const from = _partyTxShiftJalali(today, 0, -6);
     return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `یک هفته اخیر (${DateService.disp(from)} تا ${DateService.disp(today)})` };
   }
+  // ماه و سال شمسی تقویمی (برای صورتحساب ماهانه/سالانه).
+  const jt = parseJalali(today) || todayJalali();
+  const monthName = (y, m) => (typeof JMONTHS !== 'undefined' && JMONTHS[m - 1]) ? `${JMONTHS[m - 1]} ${fa(y)}` : `${fa(y)}/${fa(m)}`;
+  if (period === 'this_month') {
+    const from = formatJalali(jt[0], jt[1], 1);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `ماه ${monthName(jt[0], jt[1])} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+  }
+  if (period === 'last_month') {
+    const py = jt[1] === 1 ? jt[0] - 1 : jt[0];
+    const pm = jt[1] === 1 ? 12 : jt[1] - 1;
+    const from = formatJalali(py, pm, 1);
+    const to = _partyTxShiftJalali(formatJalali(jt[0], jt[1], 1), 0, -1);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(to), fromStr: from, toStr: to, label: `ماه ${monthName(py, pm)} (${DateService.disp(from)} تا ${DateService.disp(to)})` };
+  }
+  if (period === 'year') {
+    const from = formatJalali(jt[0], 1, 1);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `سال ${fa(jt[0])} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+  }
   if (period === 'month') {
     const from = _partyTxShiftJalali(today, -1, 0);
     return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `یک ماه اخیر (${DateService.disp(from)} تا ${DateService.disp(today)})` };
@@ -2746,7 +2764,7 @@ function setPartyTxPeriod(period) {
   const view = window._partyTxPrintPayload;
   if (!view) return;
   view.period = period;
-  if (period === 'week' || period === 'month') {
+  if (['week', 'month', 'this_month', 'last_month', 'year'].includes(period)) {
     const range = _partyTxPeriodRange(period);
     view.periodFrom = range.fromStr;
     view.periodTo = range.toStr;
@@ -2941,8 +2959,10 @@ function _partyTxModalHtml(view) {
       <div class="tx-invoice-period">
         <div class="tx-invoice-period-chips" role="group" aria-label="بازه صورتحساب">
           <button type="button" class="tx-period-chip ${view.period === 'all' ? 'active' : ''}" onclick="setPartyTxPeriod('all')">همه</button>
-          <button type="button" class="tx-period-chip ${view.period === 'week' ? 'active' : ''}" onclick="setPartyTxPeriod('week')">یک هفته اخیر</button>
-          <button type="button" class="tx-period-chip ${view.period === 'month' ? 'active' : ''}" onclick="setPartyTxPeriod('month')">یک ماه اخیر</button>
+          <button type="button" class="tx-period-chip ${view.period === 'week' ? 'active' : ''}" onclick="setPartyTxPeriod('week')">هفتگی</button>
+          <button type="button" class="tx-period-chip ${view.period === 'this_month' ? 'active' : ''}" onclick="setPartyTxPeriod('this_month')">ماه جاری</button>
+          <button type="button" class="tx-period-chip ${view.period === 'last_month' ? 'active' : ''}" onclick="setPartyTxPeriod('last_month')">ماه قبل</button>
+          <button type="button" class="tx-period-chip ${view.period === 'year' ? 'active' : ''}" onclick="setPartyTxPeriod('year')">امسال</button>
           <button type="button" class="tx-period-chip ${view.period === 'custom' ? 'active' : ''}" onclick="setPartyTxPeriod('custom')">سفارشی</button>
         </div>
         ${view.period === 'custom' ? `<div class="tx-invoice-period-custom">
