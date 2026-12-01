@@ -12080,6 +12080,8 @@ async function _paintStudentsUi(search = '') {
   ${caseFormsHtml}`;
   setContent(html);
   _tpBindLazyLoaders();
+  // صورتحساب خرید از مشتریانِ متصل (app-partylinks.js؛ فقط اگر آن ماژول قبلاً بار شده باشد)
+  try { if (typeof window._tpInjectCustomerInboxBanner === 'function') window._tpInjectCustomerInboxBanner().catch(() => {}); } catch (e) {}
 
   const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
              document.querySelector('#content .table-search input');

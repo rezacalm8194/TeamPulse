@@ -291,3 +291,43 @@ test('push notifications go to the other side only, and push failures never brea
     assert.equal(sent.length, 4);
   } finally { ctx.server.close(); }
 });
+
+// صورتحساب تأمین‌کننده: خریدار (A) برای تأمین‌کننده‌اش (B) می‌فرستد؛ نزد B در «مشتریان» دیده می‌شود.
+test('supplier statement: buyer sends to supplier; kind is visible to receiver, claims are refused', { skip }, async () => {
+  const sent = [];
+  const ctx = await setup({ push: (acc, ws, title) => { sent.push({ acc, title }); } });
+  try {
+    const inv = await ctx.call('A', 'POST', '/invites', { workspace: 'default', party_kind: 'supplier', party_id: '33', party_name: 'چاپخانه حسن تبار', sender_name: 'کوچینگ رضا صفری' });
+    assert.equal(inv.status, 200);
+    const pre = await ctx.call('B', 'GET', `/invites/${inv.body.token}`);
+    assert.equal(pre.body.party_kind, 'supplier');
+    const acc = await ctx.call('B', 'POST', `/invites/${inv.body.token}/accept`, { workspace: 'default' });
+    assert.equal(acc.status, 200);
+    assert.equal(acc.body.link.party_kind, 'supplier');
+    assert.equal(acc.body.link.party_id, undefined);
+    const st = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: acc.body.link.id, html: '<p>خرید</p>', balance: 4000000 });
+    assert.equal(st.status, 200);
+    assert.match(sent.at(-1).title, /صورتحساب خرید از مشتری شما/);
+    const rec = await ctx.call('B', 'GET', '/statements/received?workspace=default');
+    assert.equal(rec.body.statements[0].party_kind, 'supplier');
+    const one = await ctx.call('B', 'GET', `/statements/${st.body.id}`);
+    assert.equal(one.body.party_kind, 'supplier');
+    const resp = await ctx.call('B', 'POST', `/statements/${st.body.id}/respond`, { status: 'confirmed' });
+    assert.equal(resp.status, 200);
+    assert.equal(sent.at(-1).acc, 'A');
+    const claim = await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: acc.body.link.id, amount: 1000 });
+    assert.equal(claim.status, 400);
+    assert.equal(claim.body.error, 'claims_not_supported');
+  } finally { ctx.server.close(); }
+});
+
+test('the same person can have a customer link and a supplier link at once', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await linked(ctx);
+    const inv = await ctx.call('A', 'POST', '/invites', { workspace: 'default', party_kind: 'supplier', party_id: '12', party_name: 'حسن تبار' });
+    await ctx.call('B', 'POST', `/invites/${inv.body.token}/accept`, { workspace: 'default' });
+    const a = await ctx.call('A', 'GET', '/links?workspace=default');
+    assert.deepEqual(a.body.links.map(l => l.party_kind).sort(), ['family', 'supplier']);
+  } finally { ctx.server.close(); }
+});

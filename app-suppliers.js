@@ -1028,6 +1028,9 @@ async function openSupplierTransactions(supplierId) {
   }));
   _openPartyTransactions({
     mode: 'supplier',
+    // برای «📤 ارسال به حساب تأمین‌کننده» (app-partylinks.js)
+    partyKind: 'supplier',
+    partyId: s.id,
     title: `صورتحساب ${s.name} ${s.lname}`.trim(),
     partyName: _supplierDisplayName(s),
     partySub: [s.phone, s.organization_name, s.supplier_category].filter(Boolean).join(' · '),

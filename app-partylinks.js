@@ -3,6 +3,10 @@
 // ساخته می‌شود که خود کاربر برای مشتری می‌فرستد. گیرنده با باز کردن لینک و ورود به حساب خودش اتصال را می‌پذیرد.
 // گیرنده: «صورتحساب‌های دریافتی» (بنر بخش تأمین‌کنندگان + اعلان بعد از ورود). نمایش در iframe با sandbox خالی.
 
+// صورتحساب تأمین‌کننده (۱۴۰۵/۰۹/۱۰): party_kind = 'supplier' یعنی فرستنده خریدار است و صورتحساب خرید و
+// پرداخت‌هایش را برای تأمین‌کننده‌اش می‌فرستد؛ نزد گیرنده در «مشتریان ← صورتحساب‌های دریافتی» دیده می‌شود.
+// در این جهت «پرداخت کردم» و «ثبت در هزینه‌های من» نیست (گیرنده پرداخت‌کننده نیست).
+
 const TP_PENDING_PARTY_LINK_KEY = 'tp_pending_party_link';
 const _PL_OVERLAY_ID = 'party-link-overlay';
 
@@ -43,6 +47,15 @@ function _plDate(sqlDate) {
   } catch (_) { return ''; }
 }
 
+function _plIsSupplierKind(kind) { return kind === 'supplier'; }
+// side: 'supplier' = صورتحساب‌هایی که تأمین‌کنندگانِ ما فرستاده‌اند؛ 'customer' = صورتحساب خریدِ مشتریانِ ما.
+function _plSideOfKind(kind) { return _plIsSupplierKind(kind) ? 'customer' : 'supplier'; }
+function _plKindWords(kind) {
+  return _plIsSupplierKind(kind)
+    ? { party: 'تأمین‌کننده', where: '«مشتریان ← صورتحساب‌های دریافتی»' }
+    : { party: 'مشتری', where: '«تأمین‌کنندگان ← صورتحساب‌های دریافتی»' };
+}
+
 function _plCloseOverlay() {
   document.getElementById(_PL_OVERLAY_ID)?.remove();
 }
@@ -71,15 +84,17 @@ function _plSetBody(html) {
 async function openPartyTxSendPanel() {
   const view = window._partyTxPrintPayload;
   if (!view) { showToast('صورتحساب آماده نیست', 'error'); return; }
-  if (_plIsTeamSession()) { showToast('ارسال به حساب مشتری فقط از حساب خود مدیر ممکن است', 'error'); return; }
+  const w = _plKindWords(view.partyKind);
+  if (_plIsTeamSession()) { showToast(`ارسال به حساب ${w.party} فقط از حساب خود مدیر ممکن است`, 'error'); return; }
   if (!view.partyKind || view.partyId == null) { showToast('این صورتحساب قابل ارسال نیست', 'error'); return; }
-  _plShowOverlay('📤 ارسال به حساب تیم‌پالس مشتری', '<div class="pl-loading">در حال بررسی اتصال…</div>');
+  _plShowOverlay(`📤 ارسال به حساب تیم‌پالس ${w.party}`, '<div class="pl-loading">در حال بررسی اتصال…</div>');
   await _plRenderSendPanel();
 }
 
 async function _plRenderSendPanel() {
   const view = window._partyTxPrintPayload;
   if (!view) return;
+  const w = _plKindWords(view.partyKind);
   const r = await _plApi('/links?workspace=' + encodeURIComponent(_plWorkspace()));
   if (!r.ok) { _plSetBody(`<div class="pl-error">${escapeHtml(_plErr(r, 'بررسی اتصال ناموفق بود'))}</div>`); return; }
   const link = (r.data.links || []).find(l => l.role === 'sender' && l.party_kind === view.partyKind && String(l.party_id) === String(view.partyId));
@@ -95,15 +110,15 @@ async function _plRenderSendPanel() {
           <div class="pl-seen ${s.seen_at ? 'yes' : ''}">${s.seen_at ? '✓ دیده شد' : 'هنوز دیده نشده'}${_plResponseBadge(s)}</div>
           <button type="button" class="btn btn-ghost btn-sm" onclick="withdrawPartyStatement('${escapeHtml(s.id)}')">پس گرفتن</button>
         </div>`).join('')}</div>`
-    : '<div class="pl-sub">هنوز صورتحسابی برای این مشتری نفرستاده‌اید.</div>';
+    : `<div class="pl-sub">هنوز صورتحسابی برای این ${w.party} نفرستاده‌اید.</div>`;
   _plSetBody(`
-    <div class="pl-linked">✓ متصل به حساب تیم‌پالس <strong>${escapeHtml(link.receiver_name || 'مشتری')}</strong></div>
-    <div class="pl-sub">صورتحساب در حساب او، بخش «تأمین‌کنندگان ← صورتحساب‌های دریافتی» دیده می‌شود. فقط ستون‌های همین قالب فرستاده می‌شود؛ یادداشت داخلی هرگز.</div>
+    <div class="pl-linked">✓ متصل به حساب تیم‌پالس <strong>${escapeHtml(link.receiver_name || w.party)}</strong></div>
+    <div class="pl-sub">صورتحساب در حساب او، بخش ${w.where} دیده می‌شود. فقط ستون‌های همین قالب فرستاده می‌شود؛ یادداشت داخلی هرگز.</div>
     <div class="pl-summary">
       <div>بازه: <strong>${escapeHtml(view.periodLabel || 'همه تراکنش‌ها')}</strong></div>
       <div>قالب: <strong>${escapeHtml((_PARTY_TX_TEMPLATES[view.template] || {}).label || '')}</strong> · ${fa((view.items || []).length)} ردیف</div>
     </div>
-    ${internal ? '<div class="tx-tpl-warn">🔒 قالب «داخلی» قابل ارسال نیست. اول در پنجره‌ی صورتحساب قالب «مشتری» را انتخاب کنید.</div>' : ''}
+    ${internal ? `<div class="tx-tpl-warn">🔒 قالب «داخلی» قابل ارسال نیست. اول در پنجره‌ی صورتحساب قالب «${w.party}» را انتخاب کنید.</div>` : ''}
     <div class="pl-actions">
       <button type="button" class="btn btn-primary" ${internal ? 'disabled' : ''} onclick="sendPartyStatementToAccount()">📤 ارسال این صورتحساب</button>
       <button type="button" class="btn btn-ghost" onclick="revokePartyLink('${escapeHtml(link.id)}')">قطع اتصال</button>
@@ -111,22 +126,23 @@ async function _plRenderSendPanel() {
     <div id="pl-claims-box"></div>
     <div class="pl-section-title">ارسال‌های قبلی</div>
     ${historyHtml}`);
-  _plRenderClaimsInto('pl-claims-box', link.id);
+  if (!_plIsSupplierKind(view.partyKind)) _plRenderClaimsInto('pl-claims-box', link.id);
 }
 
 function _plResponseBadge(s) {
-  if (s.response_status === 'confirmed') return '<div class="pl-resp ok">✓ مشتری تأیید کرد</div>';
+  if (s.response_status === 'confirmed') return `<div class="pl-resp ok">✓ ${_plKindWords(s.party_kind).party} تأیید کرد</div>`;
   if (s.response_status === 'disputed') return `<div class="pl-resp bad">⚠ اعتراض: ${escapeHtml(s.response_note || '')}</div>`;
   return '';
 }
 
 function _plNotLinkedHtml(view) {
+  const w = _plKindWords(view.partyKind);
   return `
-    <div class="pl-sub"><strong>${escapeHtml(view.partyName || 'این مشتری')}</strong> هنوز به حساب تیم‌پالس خودش وصل نشده.</div>
+    <div class="pl-sub"><strong>${escapeHtml(view.partyName || 'این ' + w.party)}</strong> هنوز به حساب تیم‌پالس خودش وصل نشده.</div>
     <ol class="pl-steps">
       <li>یک لینک اتصال یک‌بارمصرف بسازید (۷۲ ساعت اعتبار دارد).</li>
-      <li>لینک را خودتان برای مشتری بفرستید (واتساپ، تلگرام، پیامک…).</li>
-      <li>مشتری با حساب تیم‌پالس خودش وارد می‌شود و اتصال را تأیید می‌کند.</li>
+      <li>لینک را خودتان برای ${w.party} بفرستید (واتساپ، تلگرام، پیامک…).</li>
+      <li>${w.party} با حساب تیم‌پالس خودش وارد می‌شود و اتصال را تأیید می‌کند.</li>
     </ol>
     <div class="pl-sub">فقط کسی که لینک را از شما بگیرد می‌تواند وصل شود. هر وقت خواستید اتصال را قطع کنید.</div>
     <div class="pl-actions"><button type="button" class="btn btn-primary" onclick="createPartyLinkInvite()">🔗 ساخت لینک اتصال</button></div>
@@ -159,7 +175,7 @@ async function createPartyLinkInvite() {
         <a class="btn btn-ghost btn-sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">واتساپ</a>
         <a class="btn btn-ghost btn-sm" href="https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent('لینک اتصال صورتحساب‌ها در تیم‌پالس')}" target="_blank" rel="noopener">تلگرام</a>
       </div>
-      <div class="pl-sub">بعد از اینکه مشتری تأیید کرد، دوباره «📤 ارسال به حساب مشتری» را بزنید.</div>
+      <div class="pl-sub">بعد از اینکه ${_plKindWords(view.partyKind).party} تأیید کرد، دوباره «📤 ارسال به حساب ${_plKindWords(view.partyKind).party}» را بزنید.</div>
     </div>`;
 }
 
@@ -187,12 +203,12 @@ async function sendPartyStatementToAccount() {
     },
   });
   if (!r.ok) { showToast(_plErr(r, 'ارسال ناموفق بود'), 'error'); return; }
-  showToast(`صورتحساب (نسخه ${fa(r.data.version)}) به حساب مشتری فرستاده شد ✓`, 'success');
+  showToast(`صورتحساب (نسخه ${fa(r.data.version)}) به حساب ${_plKindWords(view.partyKind).party} فرستاده شد ✓`, 'success');
   await _plRenderSendPanel();
 }
 
 async function withdrawPartyStatement(id) {
-  if (typeof tpConfirm === 'function' && !await tpConfirm('این صورتحساب از حساب مشتری برداشته شود؟')) return;
+  if (typeof tpConfirm === 'function' && !await tpConfirm('این صورتحساب از حساب طرف مقابل برداشته شود؟')) return;
   const r = await _plApi(`/statements/${encodeURIComponent(id)}/withdraw`, { body: {} });
   if (!r.ok) { showToast(_plErr(r, 'ناموفق بود'), 'error'); return; }
   showToast('صورتحساب پس گرفته شد ✓', 'success');
@@ -236,9 +252,13 @@ async function _tpCheckPendingPartyLink() {
   }
   const sender = escapeHtml(r.data.sender_name || 'یک کسب‌وکار');
   const party = escapeHtml(r.data.party_name || '');
+  const asSupplier = _plIsSupplierKind(r.data.party_kind);
+  const intro = asSupplier
+    ? `<strong>${sender}</strong> (مشتری شما) می‌خواهد صورتحساب خریدها و پرداخت‌هایش ${party ? `به «${party}»` : 'به شما'} را مستقیم به حساب تیم‌پالس شما بفرستد تا با حساب خودتان تطبیق دهید.`
+    : `<strong>${sender}</strong> می‌خواهد صورتحساب‌های ${party ? `«${party}»` : 'شما'} را مستقیم به حساب تیم‌پالس شما بفرستد.`;
   _plShowOverlay('🔗 درخواست اتصال صورتحساب', `
-    <div class="pl-sub" style="font-size:13px;line-height:2"><strong>${sender}</strong> می‌خواهد صورتحساب‌های ${party ? `«${party}»` : 'شما'} را مستقیم به حساب تیم‌پالس شما بفرستد.</div>
-    <div class="pl-sub">صورتحساب‌ها در بخش «تأمین‌کنندگان ← صورتحساب‌های دریافتی» دیده می‌شوند. فقط صورتحساب برای شما فرستاده می‌شود؛ هیچ اطلاعاتی از حساب شما به فرستنده نمی‌رود جز نام حساب و اینکه صورتحساب را دیده‌اید یا نه. هر وقت خواستید اتصال را قطع کنید.</div>
+    <div class="pl-sub" style="font-size:13px;line-height:2">${intro}</div>
+    <div class="pl-sub">صورتحساب‌ها در بخش ${_plKindWords(r.data.party_kind).where} دیده می‌شوند. فقط صورتحساب برای شما فرستاده می‌شود؛ هیچ اطلاعاتی از حساب شما به فرستنده نمی‌رود جز نام حساب و اینکه صورتحساب را دیده‌اید یا نه. هر وقت خواستید اتصال را قطع کنید.</div>
     <div class="pl-sub">اگر این کسب‌وکار را نمی‌شناسید، نپذیرید.</div>
     <div class="pl-actions">
       <button type="button" class="btn btn-primary" onclick="acceptPendingPartyLink()">پذیرفتن</button>
@@ -256,6 +276,7 @@ async function acceptPendingPartyLink() {
   _plCloseOverlay();
   if (!r.ok) { showToast(_plErr(r, 'اتصال ناموفق بود'), 'error'); return; }
   showToast(`به «${r.data.link?.sender_name || 'فرستنده'}» وصل شدید ✓`, 'success');
+  if (_plIsSupplierKind(r.data.link?.party_kind)) _plRememberCustomerInbox(true);
 }
 
 function declinePendingPartyLink() {
@@ -282,13 +303,21 @@ async function _tpCheckReceivedStatements() {
   if (!r.ok) return;
   window._plInboxCache = r.data;
   window._plInboxNotified = true;
+  _plRememberCustomerInbox((r.data.statements || []).some(x => _plIsSupplierKind(x.party_kind)));
   if (!(r.data.unseen > 0) || document.getElementById(_PL_OVERLAY_ID)) return;
-  const senders = [...new Set((r.data.statements || []).filter(x => !x.seen_at).map(x => x.sender_name).filter(Boolean))];
+  const unseenRows = (r.data.statements || []).filter(x => !x.seen_at);
+  const senders = [...new Set(unseenRows.map(x => x.sender_name).filter(Boolean))];
+  // اگر همه‌ی تازه‌ها از یک جهت‌اند همان بخش باز شود؛ وگرنه بخش تأمین‌کنندگان (جهت قدیمی).
+  const sides = [...new Set(unseenRows.map(x => _plSideOfKind(x.party_kind)))];
+  const side = sides.length === 1 ? sides[0] : 'supplier';
+  const where = sides.length > 1
+    ? '«تأمین‌کنندگان» و «مشتریان» ← صورتحساب‌های دریافتی'
+    : _plKindWords(side === 'customer' ? 'supplier' : 'student').where;
   _plShowOverlay('📥 صورتحساب تازه', `
     <div class="pl-sub" style="font-size:13px">${fa(r.data.unseen)} صورتحساب تازه${senders.length ? ` از ${escapeHtml(senders.slice(0, 3).join('، '))}` : ''} دریافت کرده‌اید.</div>
-    <div class="pl-sub">بعداً هم از «تأمین‌کنندگان ← صورتحساب‌های دریافتی» در دسترس است.</div>
+    <div class="pl-sub">بعداً هم از ${where} در دسترس است.</div>
     <div class="pl-actions">
-      <button type="button" class="btn btn-primary" onclick="openReceivedStatements()">مشاهده</button>
+      <button type="button" class="btn btn-primary" onclick="openReceivedStatements('${side}')">مشاهده</button>
       <button type="button" class="btn btn-ghost" onclick="_plCloseOverlay()">بعداً</button>
     </div>`);
 }
@@ -299,18 +328,56 @@ async function _partyInboxBannerHtml() {
   const ws = encodeURIComponent(_plWorkspace());
   const [st, ln] = await Promise.all([_plApi('/statements/received?workspace=' + ws), _plApi('/links?workspace=' + ws)]);
   if (!st.ok) return '';
-  const receiving = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver');
-  const total = (st.data.statements || []).length;
+  const receiving = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && !_plIsSupplierKind(l.party_kind));
+  const rows = (st.data.statements || []).filter(x => !_plIsSupplierKind(x.party_kind));
+  const total = rows.length;
   if (!total && !receiving.length) return '';
-  const unseen = st.data.unseen || 0;
-  return `<div class="pl-banner" onclick="openReceivedStatements()">
+  const unseen = rows.filter(x => !x.seen_at).length;
+  return `<div class="pl-banner" onclick="openReceivedStatements('supplier')">
     <span>📥 صورتحساب‌های دریافتی از ${fa(receiving.length)} کسب‌وکار متصل</span>
     ${unseen ? `<span class="pl-badge">${fa(unseen)} جدید</span>` : `<span class="pl-sub">${fa(total)} صورتحساب</span>`}
   </div>`;
 }
 
-async function openReceivedStatements() {
-  _plShowOverlay('📥 صورتحساب‌های دریافتی', '<div id="pl-inbox"><div class="pl-loading">در حال دریافت…</div></div>');
+// بنر بالای صفحه‌ی مشتریان: صورتحساب خریدی که مشتریانِ متصل (که ما تأمین‌کننده‌شانیم) فرستاده‌اند.
+// فقط وقتی این حساب چنین اتصالی دارد درخواست می‌زند (پرچم محلی + کش ۳۰ ثانیه).
+const _PL_CUSTOMER_INBOX_KEY = 'tp_pl_customer_inbox_v1';
+function _plRememberCustomerInbox(on) {
+  try { if (on) localStorage.setItem(_PL_CUSTOMER_INBOX_KEY + ':' + _plWorkspace(), '1'); } catch (_) {}
+}
+function _plHasCustomerInbox() {
+  try { return localStorage.getItem(_PL_CUSTOMER_INBOX_KEY + ':' + _plWorkspace()) === '1'; } catch (_) { return false; }
+}
+
+async function _tpInjectCustomerInboxBanner() {
+  if (_plIsTeamSession() || !_plHasCustomerInbox()) return;
+  const now = Date.now();
+  const ws = _plWorkspace();
+  let info = window._plCustomerInbox;
+  if (!info || info.ws !== ws || now - info.at > 30000) {
+    const q = encodeURIComponent(ws);
+    const [st, ln] = await Promise.all([_plApi('/statements/received?workspace=' + q), _plApi('/links?workspace=' + q)]);
+    if (!st.ok) return;
+    const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && _plIsSupplierKind(l.party_kind));
+    const rows = (st.data.statements || []).filter(x => _plIsSupplierKind(x.party_kind));
+    info = { ws, at: now, links: links.length, total: rows.length, unseen: rows.filter(x => !x.seen_at).length };
+    window._plCustomerInbox = info;
+  }
+  const content = document.getElementById('content');
+  if (!content || currentPage !== 'students' || (!info.links && !info.total) || content.querySelector('.pl-banner.customers')) return;
+  const html = `<div class="pl-banner customers" onclick="openReceivedStatements('customer')">
+    <span>📥 صورتحساب خرید از ${fa(info.links)} مشتری متصل</span>
+    ${info.unseen ? `<span class="pl-badge">${fa(info.unseen)} جدید</span>` : `<span class="pl-sub">${fa(info.total)} صورتحساب</span>`}
+  </div>`;
+  const nav = content.firstElementChild;
+  if (nav) nav.insertAdjacentHTML('afterend', html);
+  else content.insertAdjacentHTML('afterbegin', html);
+}
+
+async function openReceivedStatements(side) {
+  window._plInboxSide = side === 'customer' ? 'customer' : 'supplier';
+  const title = window._plInboxSide === 'customer' ? '📥 صورتحساب خرید مشتریان' : '📥 صورتحساب‌های دریافتی';
+  _plShowOverlay(title, '<div id="pl-inbox"><div class="pl-loading">در حال دریافت…</div></div>');
   await _plRenderInbox();
 }
 
@@ -318,25 +385,30 @@ async function _plRenderInbox() {
   const ws = encodeURIComponent(_plWorkspace());
   const [st, ln] = await Promise.all([_plApi('/statements/received?workspace=' + ws), _plApi('/links?workspace=' + ws)]);
   if (!st.ok) { _plSetBody(`<div id="pl-inbox" class="pl-error">${escapeHtml(_plErr(st, 'دریافت ناموفق بود'))}</div>`); return; }
-  const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver');
-  const statements = st.data.statements || [];
+  const customerSide = window._plInboxSide === 'customer';
+  const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && _plIsSupplierKind(l.party_kind) === customerSide);
+  const statements = (st.data.statements || []).filter(s => _plIsSupplierKind(s.party_kind) === customerSide);
   const byLink = new Map();
   statements.forEach(s => { if (!byLink.has(s.link_id)) byLink.set(s.link_id, []); byLink.get(s.link_id).push(s); });
   const groups = links.map(l => {
     const rows = byLink.get(l.id) || [];
     return `<div class="pl-group">
       <div class="pl-group-head">
-        <div><strong>${escapeHtml(l.sender_name || 'کسب‌وکار')}</strong>${l.party_name ? `<div class="pl-sub">برای: ${escapeHtml(l.party_name)}</div>` : ''}</div>
+        <div><strong>${escapeHtml(l.sender_name || 'کسب‌وکار')}</strong>${customerSide ? ' <span class="pl-sub">(مشتری شما)</span>' : ''}${l.party_name ? `<div class="pl-sub">${customerSide ? 'به نام' : 'برای'}: ${escapeHtml(l.party_name)}</div>` : ''}</div>
         <button type="button" class="btn btn-ghost btn-sm" onclick="revokePartyLink('${escapeHtml(l.id)}')">قطع اتصال</button>
       </div>
       ${rows.length ? rows.map(s => `
         <div class="pl-history-row clickable ${s.seen_at ? '' : 'unseen'}" onclick="openReceivedStatement('${escapeHtml(s.id)}')">
           <div><strong>${escapeHtml(s.title || 'صورتحساب')}</strong> · نسخه ${fa(s.version)}<div class="pl-sub">${escapeHtml(s.period_label || '')} · ${escapeHtml(_plDate(s.created_at))}</div></div>
-          ${s.balance != null ? `<div class="pl-amount">${escapeHtml(_plBalanceText(s.balance))}</div>` : ''}
+          ${s.balance != null ? `<div class="pl-amount">${escapeHtml(_plBalanceText(s.balance, s.party_kind))}</div>` : ''}
           ${s.seen_at ? '' : '<span class="pl-badge">جدید</span>'}
         </div>`).join('') : '<div class="pl-sub">هنوز صورتحسابی نفرستاده.</div>'}
     </div>`;
   }).join('');
+  if (customerSide) {
+    _plSetBody(`<div id="pl-inbox">${groups || '<div class="pl-sub">هیچ مشتری‌ای هنوز صورتحساب خریدش را برایتان نفرستاده.</div>'}</div>`);
+    return;
+  }
   const cl = await _plApi(`/claims?workspace=${ws}&role=receiver&status=confirmed`);
   const confirmed = cl.ok ? (cl.data.claims || []) : [];
   _plCacheMyClaims(confirmed);
@@ -351,9 +423,11 @@ async function _plRenderInbox() {
   _plSetBody(`<div id="pl-inbox">${toRecord}${groups || '<div class="pl-sub">به هیچ کسب‌وکاری وصل نیستید. اگر کسی لینک اتصال برایتان فرستاد، آن را باز کنید.</div>'}</div>`);
 }
 
-function _plBalanceText(n) {
+// مانده از دید گیرنده. در صورتحساب تأمین‌کننده مانده‌ی مثبت یعنی خریدار به گیرنده بدهکار است.
+function _plBalanceText(n, kind) {
   const v = Number(n || 0);
   if (!v) return 'تسویه';
+  if (_plIsSupplierKind(kind)) return v > 0 ? `${fmt(v)} ت طلب شما` : `${fmt(-v)} ت بدهی شما`;
   return v > 0 ? `${fmt(v)} ت بدهکار` : `${fmt(-v)} ت بستانکار`;
 }
 
@@ -364,7 +438,7 @@ async function openReceivedStatement(id) {
   window._plOpenStatement = r.data;
   _plSetBody(`
     <div class="pl-actions" style="margin-top:0">
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openReceivedStatements()">→ برگشت</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openReceivedStatements('${_plSideOfKind(r.data.party_kind)}')">→ برگشت</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadReceivedStatement()">⬇ دانلود</button>
     </div>
     <iframe class="pl-frame" id="pl-frame" sandbox="" referrerpolicy="no-referrer" title="صورتحساب"></iframe>
@@ -373,7 +447,8 @@ async function openReceivedStatement(id) {
   const frame = document.getElementById('pl-frame');
   if (frame) frame.srcdoc = r.data.html || '';
   _plRenderRespond();
-  _plRenderMyClaims();
+  if (!_plIsSupplierKind(r.data.party_kind)) _plRenderMyClaims();
+  else window._plCustomerInbox = null; // بنر مشتریان با «دیده شد» تازه شود
 }
 
 function _plRenderRespond(mode) {
@@ -415,7 +490,7 @@ function _plRenderRespond(mode) {
   box.innerHTML = `${status}<div class="pl-actions">
     ${s.response_status !== 'confirmed' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="respondReceivedStatement(\'confirmed\')">✓ تأیید صورتحساب</button>' : ''}
     <button type="button" class="btn btn-ghost btn-sm" onclick="_plRenderRespond('dispute')">⚠ ${s.response_status === 'disputed' ? 'ویرایش اعتراض' : 'اعتراض دارم'}</button>
-    <button type="button" class="btn btn-primary btn-sm" onclick="_plRenderRespond('pay')">💳 پرداخت کردم</button>
+    ${_plIsSupplierKind(s.party_kind) ? '' : '<button type="button" class="btn btn-primary btn-sm" onclick="_plRenderRespond(\'pay\')">💳 پرداخت کردم</button>'}
   </div>`;
 }
 

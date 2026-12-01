@@ -12,7 +12,11 @@ const INVITE_TTL_HOURS = 72;
 const INVITES_PER_DAY = 30;
 const STATEMENTS_PER_DAY = 200;
 const STATEMENT_MAX_HTML = 600 * 1024;
-const PARTY_KINDS = new Set(['student', 'family']);
+// student / family: فرستنده فروشنده است و برای مشتری‌اش می‌فرستد (نزد گیرنده در «تأمین‌کنندگان»).
+// supplier: فرستنده خریدار است و صورتحساب خرید و پرداخت‌هایش را برای تأمین‌کننده‌اش می‌فرستد
+// (نزد گیرنده در «مشتریان»). در این جهت «پرداخت کردم» معنی ندارد، چون گیرنده پرداخت‌کننده نیست.
+const PARTY_KINDS = new Set(['student', 'family', 'supplier']);
+const isSupplierKind = kind => kind === 'supplier';
 
 function nowSql(offsetMs = 0) {
   return new Date(Date.now() + offsetMs).toISOString().replace('T', ' ').slice(0, 19);
@@ -210,7 +214,7 @@ function createPartyLinksRouter(deps) {
     if (!inv) return { status: 404, error: 'invite_not_found', message: 'لینک اتصال معتبر نیست.' };
     if (inv.used_at) return { status: 410, error: 'invite_used', message: 'این لینک قبلاً استفاده شده است.' };
     if (inv.expires_at <= nowSql()) return { status: 410, error: 'invite_expired', message: 'مهلت این لینک تمام شده؛ از فرستنده لینک تازه بخواهید.' };
-    if (inv.sender_account_id === me) return { status: 400, error: 'self_link', message: 'این لینک را خودتان ساخته‌اید؛ باید مشتری با حساب خودش آن را باز کند.' };
+    if (inv.sender_account_id === me) return { status: 400, error: 'self_link', message: 'این لینک را خودتان ساخته‌اید؛ باید طرف حساب با حساب خودش آن را باز کند.' };
     if (!accountActive(inv.sender_account_id)) return { status: 410, error: 'sender_inactive', message: 'حساب فرستنده فعال نیست.' };
     return null;
   }
@@ -219,7 +223,7 @@ function createPartyLinksRouter(deps) {
     const inv = findInvite(req.params.token);
     const problem = inviteProblem(inv, req.user.id);
     if (problem) return res.status(problem.status).json(problem);
-    res.json({ sender_name: inv.sender_name, party_name: inv.party_name, expires_at: inv.expires_at });
+    res.json({ sender_name: inv.sender_name, party_name: inv.party_name, party_kind: inv.party_kind, expires_at: inv.expires_at });
   });
 
   router.post('/invites/:token/accept', requireAuth, (req, res) => {
@@ -287,8 +291,8 @@ function createPartyLinksRouter(deps) {
     if (!ws) return;
     const link = db.prepare(`SELECT * FROM party_links WHERE id=? AND sender_account_id=? AND sender_workspace_id=? AND status='active'`)
       .get(String(req.body?.link_id || ''), req.user.id, ws);
-    if (!link) return res.status(404).json({ error: 'link_not_found', message: 'اتصال فعالی با این مشتری پیدا نشد.' });
-    if (!accountActive(link.receiver_account_id)) return res.status(410).json({ error: 'receiver_inactive', message: 'حساب مشتری فعال نیست.' });
+    if (!link) return res.status(404).json({ error: 'link_not_found', message: 'اتصال فعالی با این طرف حساب پیدا نشد.' });
+    if (!accountActive(link.receiver_account_id)) return res.status(410).json({ error: 'receiver_inactive', message: 'حساب طرف مقابل فعال نیست.' });
     const html = req.body?.html;
     if (!html || typeof html !== 'string') return res.status(400).json({ error: 'html_required' });
     if (html.length > STATEMENT_MAX_HTML) return res.status(413).json({ error: 'html_too_large' });
@@ -303,7 +307,10 @@ function createPartyLinksRouter(deps) {
       id, link.id, version, cleanText(req.body?.title, 120), cleanText(req.body?.period_label, 120), balance,
       stripActiveContent(html), nowSql()
     );
-    notify(link.receiver_account_id, link.receiver_workspace_id, `صورتحساب تازه از ${link.sender_name || 'یک کسب‌وکار'}`,
+    notify(link.receiver_account_id, link.receiver_workspace_id,
+      isSupplierKind(link.party_kind)
+        ? `صورتحساب خرید از مشتری شما، ${link.sender_name || 'یک کسب‌وکار'}`
+        : `صورتحساب تازه از ${link.sender_name || 'یک کسب‌وکار'}`,
       'برای دیدن، تیم‌پالس را باز کنید.', 'reminder');
     res.json({ ok: true, id, version });
   });
@@ -312,7 +319,7 @@ function createPartyLinksRouter(deps) {
     return rows.map(r => ({
       id: r.id, link_id: r.link_id, version: r.version, title: r.title, period_label: r.period_label,
       balance: r.balance, created_at: r.created_at, seen_at: r.seen_at || null,
-      sender_name: r.sender_name, party_name: r.party_name,
+      sender_name: r.sender_name, party_name: r.party_name, party_kind: r.party_kind,
       response_status: r.response_status || null, response_note: r.response_note || '', responded_at: r.responded_at || null,
     }));
   }
@@ -320,7 +327,7 @@ function createPartyLinksRouter(deps) {
   router.get('/statements/received', requireAuth, (req, res) => {
     const ws = workspaceOf(req, res, req.query.workspace);
     if (!ws) return;
-    const rows = db.prepare(`SELECT s.*, l.sender_name, l.party_name FROM party_statements s
+    const rows = db.prepare(`SELECT s.*, l.sender_name, l.party_name, l.party_kind FROM party_statements s
       JOIN party_links l ON l.id=s.link_id
       JOIN accounts a ON a.id=l.sender_account_id
       WHERE l.receiver_account_id=? AND l.receiver_workspace_id=? AND l.status='active'
@@ -333,7 +340,7 @@ function createPartyLinksRouter(deps) {
     const ws = workspaceOf(req, res, req.query.workspace);
     if (!ws) return;
     const linkId = String(req.query.link_id || '');
-    const rows = db.prepare(`SELECT s.*, l.sender_name, l.party_name FROM party_statements s
+    const rows = db.prepare(`SELECT s.*, l.sender_name, l.party_name, l.party_kind FROM party_statements s
       JOIN party_links l ON l.id=s.link_id
       WHERE l.sender_account_id=? AND l.sender_workspace_id=? AND (?='' OR l.id=?) AND s.withdrawn_at IS NULL
       ORDER BY s.created_at DESC LIMIT 100`).all(req.user.id, ws, linkId, linkId);
@@ -341,7 +348,7 @@ function createPartyLinksRouter(deps) {
   });
 
   router.get('/statements/:id', requireAuth, (req, res) => {
-    const row = db.prepare(`SELECT s.*, l.sender_account_id, l.receiver_account_id, l.status AS link_status, l.sender_name, l.party_name
+    const row = db.prepare(`SELECT s.*, l.sender_account_id, l.receiver_account_id, l.status AS link_status, l.sender_name, l.party_name, l.party_kind
       FROM party_statements s JOIN party_links l ON l.id=s.link_id WHERE s.id=?`).get(String(req.params.id || ''));
     const me = req.user.id;
     const isSender = row && row.sender_account_id === me;
@@ -355,7 +362,7 @@ function createPartyLinksRouter(deps) {
     res.json({
       id: row.id, version: row.version, title: row.title, period_label: row.period_label, balance: row.balance,
       created_at: row.created_at, seen_at: seenAt || null, sender_name: row.sender_name, party_name: row.party_name,
-      link_id: row.link_id, role: isSender ? 'sender' : 'receiver',
+      link_id: row.link_id, party_kind: row.party_kind, role: isSender ? 'sender' : 'receiver',
       response_status: row.response_status || null, response_note: row.response_note || '', responded_at: row.responded_at || null,
       html: row.html,
     });
@@ -387,8 +394,8 @@ function createPartyLinksRouter(deps) {
     db.prepare('UPDATE party_statements SET response_status=?, response_note=?, responded_at=? WHERE id=?')
       .run(status || null, status ? note : '', status ? nowSql() : null, row.id);
     if (status) {
-      const l = db.prepare('SELECT sender_account_id, sender_workspace_id, receiver_name, party_name FROM party_links WHERE id=?').get(row.link_id);
-      const who = (l && (l.party_name || l.receiver_name)) || 'مشتری';
+      const l = db.prepare('SELECT sender_account_id, sender_workspace_id, receiver_name, party_name, party_kind FROM party_links WHERE id=?').get(row.link_id);
+      const who = (l && (l.party_name || l.receiver_name)) || (l && isSupplierKind(l.party_kind) ? 'تأمین‌کننده' : 'مشتری');
       if (l) notify(l.sender_account_id, l.sender_workspace_id,
         status === 'confirmed' ? `${who} صورتحساب را تأیید کرد` : `اعتراض ${who} به صورتحساب`,
         status === 'confirmed' ? `نسخه ${row.version}` : note.slice(0, 120), 'financial-reminder');
@@ -416,6 +423,7 @@ function createPartyLinksRouter(deps) {
     const link = db.prepare(`SELECT * FROM party_links WHERE id=? AND receiver_account_id=? AND receiver_workspace_id=? AND status='active'`)
       .get(String(req.body?.link_id || ''), req.user.id, ws);
     if (!link || !accountActive(link.sender_account_id)) return res.status(404).json({ error: 'link_not_found', message: 'اتصال فعالی پیدا نشد.' });
+    if (isSupplierKind(link.party_kind)) return res.status(400).json({ error: 'claims_not_supported', message: 'در صورتحساب خرید مشتری، پرداخت را خود مشتری ثبت می‌کند.' });
     const amount = Math.round(Number(req.body?.amount));
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1e13) return res.status(400).json({ error: 'invalid_amount', message: 'مبلغ را درست وارد کنید.' });
     let statementId = null;
