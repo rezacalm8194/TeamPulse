@@ -684,3 +684,5 @@ router.post('/notify-todo-created', auth, async (req, res) => {
 });
 
 module.exports = router;
+// برای اعلان‌های اتصال صورتحساب (routes/partyLinksRoute.js)
+module.exports.pushToOwner = pushToOwner;

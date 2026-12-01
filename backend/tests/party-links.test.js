@@ -10,7 +10,7 @@ try { ({ DatabaseSync } = require('node:sqlite')); } catch (_) { DatabaseSync = 
 
 const { createPartyLinksRouter, deletePartyLinksForAccount, stripActiveContent } = require('../routes/partyLinks');
 
-function setup() {
+function setup(opts = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, email TEXT, is_active INTEGER DEFAULT 1, deleted_at TEXT);
     CREATE TABLE account_workspaces (owner_account_id TEXT, workspace_id TEXT, deleted_at TEXT);`);
@@ -28,7 +28,7 @@ function setup() {
     || !!d.prepare('SELECT 1 FROM account_workspaces WHERE owner_account_id=? AND workspace_id=? AND deleted_at IS NULL').get(owner, ws);
   const app = express();
   app.use(express.json({ limit: '2mb' }));
-  app.use('/api/party-links', createPartyLinksRouter({ db, requireAuth, publicBaseUrl: () => 'https://teampulse.ir', isWorkspaceActive }));
+  app.use('/api/party-links', createPartyLinksRouter({ db, requireAuth, publicBaseUrl: () => 'https://teampulse.ir', isWorkspaceActive, push: opts.push }));
   app.use((err, req, res, next) => res.status(500).json({ error: String(err && err.message) }));
   return new Promise(resolve => {
     const server = app.listen(0, () => {
@@ -265,5 +265,29 @@ test('payment claim: reject with reason, cancel by receiver, hidden after revoke
     assert.equal((await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: 5 })).status, 404);
     deletePartyLinksForAccount(ctx.db, 'A');
     assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM party_payment_claims').get().n, 0);
+  } finally { ctx.server.close(); }
+});
+
+
+test('push notifications go to the other side only, and push failures never break the request', { skip }, async () => {
+  const sent = [];
+  const ctx = await setup({ push: (acc, ws, title, body) => { sent.push({ acc, ws, title, body }); return Promise.reject(new Error('push down')); } });
+  try {
+    const { link } = await linked(ctx);
+    const st = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>' });
+    assert.equal(st.status, 200);
+    assert.equal(sent.at(-1).acc, 'B');
+    assert.match(sent.at(-1).title, /صورتحساب تازه از کوچینگ رضا صفری/);
+    await ctx.call('B', 'POST', `/statements/${st.body.id}/respond`, { status: 'disputed', note: 'مبلغ اشتباه' });
+    assert.equal(sent.at(-1).acc, 'A');
+    assert.match(sent.at(-1).title, /اعتراض/);
+    const c = await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: 1500000 });
+    assert.equal(c.status, 200);
+    assert.equal(sent.at(-1).acc, 'A');
+    assert.match(sent.at(-1).body, /۱٬۵۰۰٬۰۰۰|1,500,000|۱,۵۰۰,۰۰۰/);
+    await ctx.call('A', 'POST', `/claims/${c.body.id}/decide`, { decision: 'confirmed' });
+    assert.equal(sent.at(-1).acc, 'B');
+    assert.match(sent.at(-1).title, /تأیید شد/);
+    assert.equal(sent.length, 4);
   } finally { ctx.server.close(); }
 });

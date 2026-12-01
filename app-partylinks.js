@@ -337,7 +337,18 @@ async function _plRenderInbox() {
         </div>`).join('') : '<div class="pl-sub">هنوز صورتحسابی نفرستاده.</div>'}
     </div>`;
   }).join('');
-  _plSetBody(`<div id="pl-inbox">${groups || '<div class="pl-sub">به هیچ کسب‌وکاری وصل نیستید. اگر کسی لینک اتصال برایتان فرستاد، آن را باز کنید.</div>'}</div>`);
+  const cl = await _plApi(`/claims?workspace=${ws}&role=receiver&status=confirmed`);
+  const confirmed = cl.ok ? (cl.data.claims || []) : [];
+  _plCacheMyClaims(confirmed);
+  if (confirmed.length) await _plEnsureExpensesLoaded();
+  const unrecorded = confirmed.filter(c => !_plExpenseForClaim(c.id));
+  const toRecord = unrecorded.length ? `<div class="pl-group">
+      <div class="pl-section-title" style="margin-top:0">💳 پرداخت‌های تأییدشده — هنوز در هزینه‌های شما ثبت نشده</div>
+      ${unrecorded.map(c => `<div class="pl-history-row">
+        <div><strong>${fmt(c.amount)} ت</strong> به ${escapeHtml(c.sender_name || '')}<div class="pl-sub">${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || '')}</div></div>
+        ${_plClaimExpenseButton(c)}
+      </div>`).join('')}</div>` : '';
+  _plSetBody(`<div id="pl-inbox">${toRecord}${groups || '<div class="pl-sub">به هیچ کسب‌وکاری وصل نیستید. اگر کسی لینک اتصال برایتان فرستاد، آن را باز کنید.</div>'}</div>`);
 }
 
 function _plBalanceText(n) {
@@ -457,14 +468,126 @@ async function _plRenderMyClaims() {
   if (!s || !box) return;
   const r = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=receiver&link_id=${encodeURIComponent(s.link_id)}`);
   const list = r.ok ? (r.data.claims || []) : [];
+  _plCacheMyClaims(list);
   if (!list.length) { box.innerHTML = ''; return; }
+  await _plEnsureExpensesLoaded();
   box.innerHTML = `<div class="pl-section-title">پرداخت‌های اعلام‌شده</div><div class="pl-history">${list.map(c => `
     <div class="pl-history-row">
       <div><strong>${fmt(c.amount)} ت</strong> · ${escapeHtml(c.method || '')}${c.tracking ? ` · پیگیری ${escapeHtml(c.tracking)}` : ''}
         <div class="pl-sub">${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || _plDate(c.created_at))}${c.decision_note ? ` · ${escapeHtml(c.decision_note)}` : ''}</div></div>
       <div class="pl-claim-status ${c.status}">${_PL_CLAIM_STATUS[c.status] || c.status}</div>
       ${c.status === 'pending' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelPartyPaymentClaim('${escapeHtml(c.id)}')">لغو</button>` : ''}
+      ${_plClaimExpenseButton(c)}
     </div>`).join('')}</div>`;
+}
+
+// ── گیرنده: ثبت پرداخت تأییدشده در هزینه‌های خودش (قدم ۳) ──
+
+function _plCacheMyClaims(list) {
+  window._plMyClaims = window._plMyClaims || {};
+  (list || []).forEach(c => { window._plMyClaims[c.id] = c; });
+}
+
+async function _plEnsureExpensesLoaded() {
+  try {
+    if (typeof _ensureBusinessPartLoaded === 'function') await _ensureBusinessPartLoaded('expenses');
+  } catch (e) { /* offline cache */ }
+}
+
+function _plExpenseForClaim(claimId) {
+  try { return (_db.expenses || []).find(e => String(e.party_claim_id || '') === String(claimId)) || null; } catch (_) { return null; }
+}
+
+function _plClaimExpenseButton(c) {
+  if (c.status !== 'confirmed') return '';
+  if (_plExpenseForClaim(c.id)) return '<span class="pl-claim-status confirmed">✓ در هزینه‌ها</span>';
+  return `<button type="button" class="btn btn-ghost btn-sm" onclick="openRecordClaimExpense('${escapeHtml(c.id)}')">ثبت در هزینه‌های من</button>`;
+}
+
+const _PL_LINK_SUPPLIER_KEY = 'tp_pl_link_supplier_v1';
+function _plLinkSupplierMap() {
+  try { return JSON.parse(localStorage.getItem(_PL_LINK_SUPPLIER_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+
+async function openRecordClaimExpense(id) {
+  const c = (window._plMyClaims || {})[id];
+  if (!c) return;
+  await _plEnsureExpensesLoaded();
+  if (_plExpenseForClaim(id)) { showToast('این پرداخت قبلاً در هزینه‌ها ثبت شده', 'success'); return; }
+  try { if (typeof _ensureBusinessPartLoaded === 'function') await _ensureBusinessPartLoaded('students'); } catch (e) {}
+  const suppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance() : [];
+  const nameOf = x => `${x.name || ''} ${x.lname || ''}`.trim() || x.organization_name || '—';
+  const remembered = _plLinkSupplierMap()[c.link_id];
+  const senderKey = String(c.sender_name || '').replace(/\s+/g, '');
+  const guess = suppliers.find(x => String(x.id) === String(remembered))
+    || suppliers.find(x => senderKey && (nameOf(x).replace(/\s+/g, '').includes(senderKey) || senderKey.includes(nameOf(x).replace(/\s+/g, ''))));
+  const accOptions = typeof financialAccountOptionsHtml === 'function' ? financialAccountOptionsHtml() : '';
+  window._plExpenseBack = document.getElementById('pl-inbox') ? 'inbox' : 'statement';
+  _plSetBody(`
+    <div class="pl-card">
+      <div class="pl-section-title" style="margin-top:0">ثبت در هزینه‌های من</div>
+      <div class="pl-sub"><strong>${fmt(c.amount)} تومان</strong> به ${escapeHtml(c.sender_name || 'فرستنده')} · ${escapeHtml(c.method || '')} · ${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || '')}</div>
+      <div class="form-grid">
+        <div class="form-group full"><label class="form-label">تأمین‌کننده در حساب شما</label>
+          <select class="form-select" id="pl-ex-supplier">
+            <option value="">— هزینه‌ی عمومی (بدون تأمین‌کننده) —</option>
+            ${suppliers.map(x => `<option value="${escapeHtml(String(x.id))}" ${guess && String(guess.id) === String(x.id) ? 'selected' : ''}>${escapeHtml(nameOf(x))}</option>`).join('')}
+          </select>
+          <span class="tp-field-hint">با انتخاب تأمین‌کننده، این پرداخت در بدهی شما به او هم حساب می‌شود.</span></div>
+        <div class="form-group">${calendarDateFieldHtml('pl-ex-date', c.paid_date || formatJalali(...todayJalali()), 'تاریخ پرداخت', false)}</div>
+        ${accOptions ? `<div class="form-group"><label class="form-label">از حساب</label><select class="form-select" id="pl-ex-account">${accOptions}</select></div>` : ''}
+      </div>
+      <div class="pl-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="recordClaimExpense('${escapeHtml(c.id)}')">ثبت هزینه</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_plBackFromExpense()">انصراف</button>
+      </div>
+    </div>`);
+  if (typeof initDatePickers === 'function') initDatePickers();
+}
+
+async function _plBackFromExpense() {
+  if (window._plExpenseBack === 'inbox' || !window._plOpenStatement) return openReceivedStatements();
+  return openReceivedStatement(window._plOpenStatement.id);
+}
+
+async function recordClaimExpense(id) {
+  const c = (window._plMyClaims || {})[id];
+  if (!c) return;
+  await _plEnsureExpensesLoaded();
+  if (_plExpenseForClaim(id)) { showToast('این پرداخت قبلاً در هزینه‌ها ثبت شده', 'success'); return _plBackFromExpense(); }
+  const supplierId = document.getElementById('pl-ex-supplier')?.value || '';
+  const date = (typeof readCalendarDateField === 'function' ? readCalendarDateField('pl-ex-date') : '') || c.paid_date || formatJalali(...todayJalali());
+  const accountId = document.getElementById('pl-ex-account')?.value || null;
+  const method = [c.method, c.tracking ? `پیگیری ${c.tracking}` : ''].filter(Boolean).join(' · ') || 'سایر';
+  const note = `پرداخت به ${c.sender_name || 'فرستنده'} (تأییدشده در تیم‌پالس)${c.note ? ' — ' + c.note : ''}`;
+  let expense = null;
+  if (supplierId && typeof _syncSupplierPaymentExpense === 'function') {
+    expense = _syncSupplierPaymentExpense({
+      supplier_id: Number(supplierId), amount: Number(c.amount), currency: c.currency || 'تومان',
+      date_jalali: date, account_id: accountId, payment_method: method, note,
+    });
+  } else {
+    const now = new Date().toISOString();
+    expense = {
+      id: _nextId('expenses'), amount: Number(c.amount), currency: c.currency || 'تومان', date_jalali: date,
+      category: 'صورتحساب‌های دریافتی', payment_method: method, account_id: accountId,
+      description: note, created_at: now, updated_at: now,
+    };
+    _db.expenses = _db.expenses || [];
+    _db.expenses.push(expense);
+  }
+  if (!expense) { showToast('ثبت هزینه ناموفق بود', 'error'); return; }
+  expense.party_claim_id = String(c.id);
+  if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('expenses', expense, 'upsert');
+  if (typeof _save === 'function') _save(true, { urgent: true });
+  try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) {}
+  if (supplierId) {
+    const map = _plLinkSupplierMap();
+    map[c.link_id] = supplierId;
+    try { localStorage.setItem(_PL_LINK_SUPPLIER_KEY, JSON.stringify(map)); } catch (_) {}
+  }
+  showToast(`${fmt(c.amount)} تومان در هزینه‌های شما ثبت شد ✓`, 'success');
+  await _plBackFromExpense();
 }
 
 async function cancelPartyPaymentClaim(id) {
