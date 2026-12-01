@@ -632,6 +632,8 @@ button { cursor: pointer; font-family: var(--font); }
 .tx-debit { color: var(--red); white-space: nowrap; }
 .tx-credit { color: var(--green); white-space: nowrap; }
 .tx-invoice-empty { text-align: center; color: var(--text3); padding: 28px 10px; }
+.tx-internal-note { margin-top: 4px; font-size: 11px; color: var(--text3); background: color-mix(in srgb, var(--text3) 10%, transparent); border-radius: 6px; padding: 2px 6px; display: inline-block; }
+.tp-field-hint { display: block; font-size: 10.5px; color: var(--text3); margin-top: 3px; }
 .tx-invoice-foot { margin-top: 12px; font-size: 12px; color: var(--text2); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 @media (max-width: 640px) {
   .family-actions-menu { position: fixed; top: auto; left: 12px; right: 12px; bottom: 12px; width: auto; }

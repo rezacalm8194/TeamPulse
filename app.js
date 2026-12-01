@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp499c9ff41b';
+const TP_ASSET_V = 'tp3fe5528dd4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -3675,6 +3675,7 @@ function _packagesUpdateRow(p) {
     start_date: p.start_date ?? pkg.start_date,
     payment_due_date: paymentDue,
     note: p.note ?? pkg.note,
+    public_note: Object.prototype.hasOwnProperty.call(p, 'public_note') ? String(p.public_note || '').trim() : (pkg.public_note || ''),
     updated_at: new Date().toISOString(),
     ...deferPatch,
   });
@@ -3957,7 +3958,7 @@ window.api = {
       const pkgId=_nextId('packages');
       const startDate = p.date || _formatJalali(..._todayJalali());
       const qty=_packageQtyPersist(p);
-      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',created_at:new Date().toISOString(),..._packageDeferPersist(p)};
+      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),..._packageDeferPersist(p)};
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -12789,8 +12790,14 @@ async function openNewPurchase(studentId, preset = {}) {
         ${purchaseDeferUntilDueCheckboxHtml('np-date','np-payment-due','np-repeat', !!preset.defer_until_due)}
       </div>
       <div class="form-group full">
-        <label class="form-label">توضیحات</label>
+        <label class="form-label">شرح برای مشتری</label>
+        <input class="form-input" id="np-public-note" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
+        <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">🔒 یادداشت داخلی</label>
         <input class="form-input" id="np-note" placeholder="یادداشت این خرید..." value="${escapeHtml(note)}">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
   `, [
@@ -12836,6 +12843,7 @@ async function saveNewPurchase(studentId, reminderId = 0) {
   const initial = +(document.getElementById('np-initial')?.value || 0);
   const staffId = document.getElementById('np-staff')?.value || null;
   const note = document.getElementById('np-note')?.value || '';
+  const publicNote = document.getElementById('np-public-note')?.value || '';
   const reminderType = String(document.getElementById('np-reminder-type')?.value || '');
   let reminderIndex = 0;
   if (reminderId && reminderType) {
@@ -12860,6 +12868,7 @@ async function saveNewPurchase(studentId, reminderId = 0) {
       current_payment: payments[i] || 0,
       repeat_months,
       note,
+      public_note: publicNote,
       date,
       payment_due_date: paymentDueDate,
       defer_until_due: deferUntilDue,
@@ -13071,8 +13080,8 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
           </select>
         </div>
         <div class="form-group full">
-          <label class="form-label">توضیحات خرید</label>
-          <input class="form-input pkg-note" data-type-id="${pt.id}" placeholder="توضیحات یا یادداشت این خرید..." value="${escapeHtml(existing?.note || '')}">
+          <label class="form-label">🔒 یادداشت داخلی خرید</label>
+          <input class="form-input pkg-note" data-type-id="${pt.id}" placeholder="فقط برای خودتان؛ به مشتری نشان داده نمی‌شود" value="${escapeHtml(existing?.note || '')}">
         </div>
       </div>
     </div>`;
@@ -13542,8 +13551,9 @@ function openAddPayment(studentId) {
         <select class="form-select" id="f-pay-account">${financialAccountOptionsHtml()}</select>
       </div>
       <div class="form-group full">
-        <label class="form-label">یادداشت</label>
+        <label class="form-label">🔒 یادداشت داخلی</label>
         <input class="form-input" id="f-pay-note" placeholder="اختیاری">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
   `, [

@@ -101,8 +101,14 @@ async function openEditPackage(id) {
         ${purchaseDeferUntilDueCheckboxHtml('ep-start','ep-payment-due','ep-repeat', !!p.defer_until_due)}
       </div>
       <div class="form-group full">
-        <label class="form-label">توضیحات خرید</label>
+        <label class="form-label">شرح برای مشتری</label>
+        <input class="form-input" id="ep-public-note" value="${escapeHtml(p.public_note||'')}" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
+        <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">🔒 یادداشت داخلی</label>
         <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
   `, [
@@ -142,6 +148,7 @@ async function saveEditPackage(id, studentId) {
     defer_until_due: deferUntilDue,
     repeat_months,
     note: document.getElementById('ep-note')?.value,
+    public_note: document.getElementById('ep-public-note')?.value || '',
   });
   closeModal();
   showToast('ذخیره شد ✓', 'success');
@@ -241,8 +248,9 @@ async function openEditPayment(id) {
         <select class="form-select" id="ep-account">${financialAccountOptionsHtml(p.account_id)}</select>
       </div>
       <div class="form-group full">
-        <label class="form-label">یادداشت</label>
+        <label class="form-label">🔒 یادداشت داخلی</label>
         <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
   `, [
@@ -781,8 +789,9 @@ async function openGeneralPaymentModal() {
         <select class="form-select" id="gp-account">${financialAccountOptionsHtml()}</select>
       </div>
       <div class="form-group full">
-        <label class="form-label">یادداشت</label>
+        <label class="form-label">🔒 یادداشت داخلی</label>
         <input class="form-input" id="gp-note" placeholder="مثلاً: پرداخت نقدی امروز">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
   `, [
@@ -2556,6 +2565,18 @@ function applyPartyTxCustomPeriod() {
 }
 
 
+// برچسب‌های عمومی مثل «مانده فعلی» برای مشتری معنایی ندارند.
+const _PARTY_TX_GENERIC_PAY_LABELS = new Set(['مانده فعلی', 'مانده حساب', 'مانده']);
+function _partyTxPaymentLabel(label) {
+  const t = String(label || '').trim();
+  return _PARTY_TX_GENERIC_PAY_LABELS.has(t) ? '' : t;
+}
+
+// شرح قابل نمایش به مشتری: عنوان خدمت + «شرح برای مشتری». یادداشت داخلی (note) هرگز اینجا نمی‌آید.
+function _partyTxPublicDesc(it) {
+  return [it.title, it.publicNote].filter(Boolean).join(' — ');
+}
+
 function _buildPartyTxItems(payload) {
   const items = [];
   const supplierMode = payload.mode === 'supplier';
@@ -2570,6 +2591,7 @@ function _buildPartyTxItems(payload) {
       id: p.id,
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
       title: p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
+      publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
       note: p.note || '',
       debit: amount,
       credit: 0,
@@ -2585,8 +2607,9 @@ function _buildPartyTxItems(payload) {
       created_at: p.created_at || '',
       id: p.id,
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
-      title: [p.pkg_label, p.method, p.account_label].filter(Boolean).join(' · ')
+      title: [_partyTxPaymentLabel(p.pkg_label), p.method, p.account_label].filter(Boolean).join(' · ')
         || (supplierMode ? 'پرداخت به تامین‌کننده' : 'دریافت'),
+      publicNote: '',
       note: p.note || '',
       debit: 0,
       credit: Number(p.amount || 0),
@@ -2612,7 +2635,8 @@ function _buildPartyTxItems(payload) {
 }
 
 
-function _partyTxRowsHtml(view) {
+function _partyTxRowsHtml(view, opts = {}) {
+  const forCustomer = !!opts.forCustomer;
   const showMember = !!view.isGroup;
   const cols = showMember ? 7 : 6;
   if (!(view.items || []).length) {
@@ -2627,12 +2651,15 @@ function _partyTxRowsHtml(view) {
     const credit = it.credit
       ? `${fmt(it.credit)}${it.currency && it.currency !== 'تومان' ? ' ' + escapeHtml(it.currency) : ''}`
       : '—';
-    const desc = [it.title, it.note].filter(Boolean).map(escapeHtml).join(' — ');
+    const desc = escapeHtml(_partyTxPublicDesc(it));
+    const internal = !forCustomer && String(it.note || '').trim()
+      ? `<div class="tx-internal-note" title="فقط برای شما؛ در چاپ، دانلود، کپی و لینک نمی‌آید">🔒 ${escapeHtml(it.note)}</div>`
+      : '';
     return `<tr>
       <td>${DateService.disp(it.date) || '—'}</td>
       ${showMember ? `<td>${escapeHtml(it.memberName || '—')}</td>` : ''}
       <td><span class="tx-kind ${it.kind === 'purchase' ? 'buy' : 'pay'}">${kind}</span></td>
-      <td>${desc || '—'}</td>
+      <td>${desc || '—'}${internal}</td>
       <td class="tx-debit">${debit}</td>
       <td class="tx-credit">${credit}</td>
       <td>${it.affectsBalance ? fmt(it.running) : '—'}</td>
@@ -2704,7 +2731,7 @@ function _partyTxDocumentHtml(view, autoPrint) {
   const printScript = autoPrint ? '<' + 'script>window.onload=()=>{window.focus();setTimeout(()=>window.print(),300);</' + 'script>' : '';
   const balanceLabel = view.balance > 0 ? 'مانده بدهی' : view.balance < 0 ? 'اعتبار' : 'مانده حساب';
   const balanceText = `${view.balance > 0 ? '' : view.balance < 0 ? 'اعتبار ' : ''}${fmt(Math.abs(view.balance))} تومان`;
-  const rows = _partyTxRowsHtml(view)
+  const rows = _partyTxRowsHtml(view, { forCustomer: true })
     .replaceAll('class="tx-kind buy"', 'style="color:#111827;font-weight:700"')
     .replaceAll('class="tx-kind pay"', 'style="color:#059669;font-weight:700"')
     .replaceAll('class="tx-debit"', 'style="color:#b91c1c;white-space:nowrap"')
@@ -2799,7 +2826,7 @@ function _partyTxPlainText(view) {
     const amount = it.kind === 'purchase'
       ? fmt(it.debit)
       : `${fmt(it.credit)}${it.currency && it.currency !== 'تومان' ? ' ' + it.currency : ''}`;
-    const desc = [it.title, it.note].filter(Boolean).join(' — ');
+    const desc = _partyTxPublicDesc(it);
     const member = showMember && it.memberName ? ` · ${it.memberName}` : '';
     lines.push(`${DateService.disp(it.date) || '—'} · ${kind}${member} · ${desc || '—'} · ${amount} · مانده ${it.affectsBalance ? fmt(it.running) : '—'}`);
   });
