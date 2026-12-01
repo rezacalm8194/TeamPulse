@@ -55,3 +55,55 @@ test('instructions limited to chosen folders', () => {
   assert.deepEqual(out, [1, 2, 3]);
   assert.equal(filterTeamInstructionsForRead(items, { instructionFolders: [] }).length, 5);
 });
+
+// «فقط کارهای مربوط به مشتری» + دسته‌بندی از تنظیمات هم‌تیمی (1405/09/10)
+const { todoVisibleToTeamMember, teamTodoCategoriesForGrant, mergeAllowedTeamTodos } = require('../utils/teamTodoMerge');
+const EMAIL = 's1@x.test';
+const OWN = new Set(['1']);
+const TEAM_VIEW = [...DEFAULT, 'todo_view_team'];
+const todos = {
+  ownerPersonal: { id: 10, title: 'خرید شخصی مدیر', category: 'personal' },
+  ownerGeneral: { id: 11, title: 'کار عمومی', category: 'general' },
+  client: { id: 12, title: 'پیگیری مشتری', category: 'clients' },
+  noCategory: { id: 13, title: 'بدون دسته' },
+  assignedPersonal: { id: 14, title: 'سپرده به فاطمه', category: 'personal', assignee_id: 1, assignee_email: EMAIL },
+  colleagueClient: { id: 15, title: 'مشتری همکار', category: 'clients', assignee_id: 2 },
+};
+
+test('default: teammate sees only customer tasks, never the manager\'s personal ones', () => {
+  const cats = teamTodoCategoriesForGrant({});
+  assert.deepEqual(cats, ['clients']);
+  const v = t => todoVisibleToTeamMember(t, EMAIL, TEAM_VIEW, OWN, cats);
+  assert.equal(v(todos.ownerPersonal), false);
+  assert.equal(v(todos.ownerGeneral), false);
+  assert.equal(v(todos.noCategory), false);
+  assert.equal(v(todos.client), true);
+  assert.equal(v(todos.colleagueClient), true);
+});
+
+test('a task given to the teammate is always visible, whatever its category', () => {
+  const cats = teamTodoCategoriesForGrant({ todoCategories: ['clients'] });
+  assert.equal(todoVisibleToTeamMember(todos.assignedPersonal, EMAIL, DEFAULT, OWN, cats), true);
+});
+
+test('manager can open more categories from teammate settings', () => {
+  const cats = teamTodoCategoriesForGrant({ todoCategories: ['clients', 'general'] });
+  assert.equal(todoVisibleToTeamMember(todos.ownerGeneral, EMAIL, TEAM_VIEW, OWN, cats), true);
+  assert.equal(todoVisibleToTeamMember(todos.noCategory, EMAIL, TEAM_VIEW, OWN, cats), true);
+  assert.equal(todoVisibleToTeamMember(todos.ownerPersonal, EMAIL, TEAM_VIEW, OWN, cats), false);
+});
+
+test('no category selected: only the teammate\'s own tasks', () => {
+  const cats = teamTodoCategoriesForGrant({ todoCategories: [] });
+  assert.equal(todoVisibleToTeamMember(todos.client, EMAIL, TEAM_VIEW, OWN, cats), false);
+  assert.equal(todoVisibleToTeamMember(todos.assignedPersonal, EMAIL, TEAM_VIEW, OWN, cats), true);
+});
+
+test('teammate cannot edit or delete a hidden-category task', () => {
+  const prev = { staff: [{ id: 1, email: EMAIL }], todos: [todos.ownerPersonal] };
+  const g = { email: EMAIL, userId: 'u-s1', staffId: '1', permissions: [...TEAM_VIEW, 'todo_edit_manager', 'todo_delete'], todoCategories: ['clients'] };
+  const edited = mergeAllowedTeamTodos(prev, { todos: [{ ...todos.ownerPersonal, title: 'تغییر' }] }, g, 'edit');
+  assert.equal(edited.todos[0].title, 'خرید شخصی مدیر');
+  const del = mergeAllowedTeamTodos(prev, { todos: [], _deletedTodoIds: ['10'] }, g, 'delete');
+  assert.ok(del.todos.some(t => t.id === 10));
+});
