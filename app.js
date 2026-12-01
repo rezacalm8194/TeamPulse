@@ -9203,7 +9203,8 @@ const TEAM_ACCESS_SECTIONS = [
 const WORKSPACE_MODULES = [
   { key: 'todolist', label: 'فهرست کارها', desc: 'کارها، یادآوری‌ها و پیگیری روزانه', default: true },
   { key: 'dashboard', label: 'مدیریت مالی', desc: 'گزارش‌های مالی و خلاصه درآمد', default: true },
-  { key: 'suppliers', label: 'تامین‌کنندگان', desc: 'ثبت تامین‌کننده، خرید و بدهی', default: false },
+  // از ۱۴۰۵/۰۹/۱۰ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.suppliers=false) همان می‌ماند.
+  { key: 'suppliers', label: 'تامین‌کنندگان', desc: 'ثبت تامین‌کننده، خرید و بدهی', default: true },
 ];
 function _workspaceModuleDefault(key) {
   const row = WORKSPACE_MODULES.find(m => m.key === key);
@@ -15889,7 +15890,7 @@ async function renderSettings() {
 
     <div class="detail-section" id="settings-modules">
       <h3>بخش‌های اختیاری</h3>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید. «تامین‌کنندگان» به‌صورت پیش‌فرض خاموش است.</p>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید.</p>
       <div class="form-grid" style="gap:10px 14px">
         ${WORKSPACE_MODULES.map(m => {
           const on = _moduleEnabled(m.key);
