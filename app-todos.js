@@ -6476,8 +6476,10 @@ function _todoCreateMetaFromForm() {
     ? (document.getElementById('todo-weekdays')?.value || '')
     : '';
   const remindMin = parseInt(document.getElementById('todo-remind')?.value || '0');
-  const dateJalali = document.getElementById('todo-date')?.value.trim() || _todayJalaliStr();
-  const time = document.getElementById('todo-time')?.value || '';
+  const isQuick = !!String(document.getElementById('todo-quick')?.value || '').trim();
+  const formSched = isQuick ? { date: '', time: '' } : (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
+  const dateJalali = formSched.date || document.getElementById('todo-date')?.value.trim() || _todayJalaliStr();
+  const time = formSched.time || document.getElementById('todo-time')?.value || '';
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const priority = document.getElementById('todo-priority')?.value || 'medium';
   const category = document.getElementById('todo-category')?.value || 'general';
@@ -6606,6 +6608,14 @@ async function saveTodo() {
     }
     const meta = _todoCreateMetaFromForm();
     if (meta.error) { window._todoSaveInProgress = false; showToast(meta.error, 'error'); return; }
+    const perForms = _quickTodoFormsForSave(quickItems);
+    quickItems.forEach((item, i) => {
+      const pf = perForms[i];
+      if (!pf || !pf.form) return;
+      const sc = _todoFormSchedule(pf.form, pf.form_values);
+      if (sc.date) item.dateJalali = sc.date;
+      if (sc.time) item.time = sc.time;
+    });
     const anyRemind = quickItems.some(item => (item.remindMin != null ? item.remindMin : meta.remindMin) > 0);
     if (anyRemind && !quickItems.some(item => item.time)) {
       window._todoSaveInProgress = false;
@@ -6633,7 +6643,6 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
-    const perForms = _quickTodoFormsForSave(quickItems);
     created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); });
     created.forEach(t => _db.todos.push(t));
     await _commitNewTodos(created, false);
@@ -7018,8 +7027,9 @@ async function updateTodo(id) {
     ? (document.getElementById('todo-weekdays')?.value || '')
     : '';
   const remindMin = parseInt(document.getElementById('todo-remind')?.value || '0');
-  const dateJalali = document.getElementById('todo-date')?.value.trim() || t.date_jalali;
-  const time = document.getElementById('todo-time')?.value || '';
+  const formSched = (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
+  const dateJalali = formSched.date || document.getElementById('todo-date')?.value.trim() || t.date_jalali;
+  const time = formSched.time || document.getElementById('todo-time')?.value || '';
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const mainTodayRank = _parseMainTodayRank(document.getElementById('todo-main-today-rank')?.value);
   const normalizedMainTodayRank = _jalaliKey(dateJalali) === _jalaliToday() ? mainTodayRank : 0;
@@ -7451,9 +7461,7 @@ const _TODO_FORM_PRESET_SHINION = [
   { label: 'ساعت', type: 'time', required: true },
   { label: 'شماره تماس', type: 'phone', required: true },
   { label: 'شهر', type: 'text', required: true },
-  { label: 'لوکیشن', type: 'location', required: true },
-  { label: 'شماره اتاق', type: 'text', required: true },
-  { label: 'تعداد', type: 'number', required: true },
+  { label: 'آدرس', type: 'location', required: true },
 ];
 
 function _todoFormNewFieldId() {
@@ -7562,8 +7570,8 @@ function _todoFormFieldRowHtml(f) {
         <button type="button" style="${mini};height:16px" onclick="_todoFormMoveRow(this,-1)" title="بالا" aria-label="بالا">▲</button>
         <button type="button" style="${mini};height:16px" onclick="_todoFormMoveRow(this,1)" title="پایین" aria-label="پایین">▼</button>
       </span>
-      <input class="form-input tpf-label" placeholder="نام فیلد" value="${escapeHtml(field.label || '')}" style="flex:1.4;min-width:120px;padding:7px 9px">
-      <select class="form-input tpf-type" style="flex:1;min-width:120px;padding:7px 9px" onchange="_todoFormTypeChanged(this)">${typeOpts}</select>
+      <input class="form-input tpf-label" placeholder="نام فیلد" value="${escapeHtml(field.label || '')}" style="flex:1;min-width:120px;padding:7px 9px">
+      <select class="tpf-type" title="نوع فیلد" style="flex:0 0 auto;width:auto;max-width:96px;height:26px;padding:0 6px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text3);font-family:var(--font);font-size:10.5px;cursor:pointer" onchange="_todoFormTypeChanged(this)">${typeOpts}</select>
       <label title="اگر تا یک روز قبل پر نشود هشدار می‌دهد" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-required" ${field.required ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent)"> الزامی</label>
       <button type="button" style="${mini};color:var(--red)" onclick="_todoFormRemoveRow(this)" title="حذف فیلد" aria-label="حذف فیلد">✕</button>
     </div>
@@ -7688,7 +7696,7 @@ function _todoFormBlockHtml(t) {
     return `<div class="form-group full todo-form-cta" id="todo-form-block-empty">
       <div class="todo-form-cta-body">
         <div class="todo-form-cta-title">برای کارهایت فرم بساز</div>
-        <div class="todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و لوکیشن هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
+        <div class="todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و آدرس هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
         <div class="todo-form-cta-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="_todoFormStartPreset()">✨ ساخت فرم «اطلاعات مشتری»</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoFormsManager(${t ? 'false' : 'true'})">فرم دلخواه</button>
@@ -7715,7 +7723,8 @@ function _todoFormBlockHtml(t) {
 
 function _todoFormInputHtml(f, value) {
   const id = 'todo-ff-' + f.id;
-  const common = `class="form-input todo-ff" id="${escapeHtml(id)}" data-ff="${escapeHtml(f.id)}"`;
+  const sync = f.type === 'date' || f.type === 'time' ? ` data-ff-sched="${f.type}" oninput="_todoFormSyncSchedule(this)" onchange="_todoFormSyncSchedule(this)"` : '';
+  const common = `class="form-input todo-ff" id="${escapeHtml(id)}" data-ff="${escapeHtml(f.id)}"${sync}`;
   const v = escapeHtml(value || '');
   if (f.type === 'textarea') return `<textarea ${common} rows="2">${v}</textarea>`;
   if (f.type === 'number') return `<input ${common} type="text" inputmode="numeric" value="${v}" style="direction:ltr;text-align:right">`;
@@ -7743,7 +7752,7 @@ function _todoFormFieldsHtml() {
   const d = window._todoFormDraft;
   if (!d || !d.form) return '';
   const fields = (d.form.fields || []).map(f => `<div class="form-group" style="margin-bottom:8px">
-      <label class="form-label" for="${escapeHtml('todo-ff-' + f.id)}">${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--amber)">*</span>' : ''}</label>
+      <label class="form-label" for="${escapeHtml('todo-ff-' + f.id)}">${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--amber)">*</span>' : ''}${f.type === 'date' || f.type === 'time' ? ' <span style="color:var(--text3);font-size:10px;font-weight:400">(زمان انجام کار)</span>' : ''}</label>
       ${_todoFormInputHtml(f, d.values?.[f.id] || '')}
     </div>`).join('');
   return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 10px">${fields}</div>
@@ -7802,6 +7811,46 @@ function _todoFormCollect() {
   const values = {};
   Object.keys(read.values).forEach(k => { if (ids.has(k) && read.values[k]) values[k] = read.values[k]; });
   return { form: d.form, form_values: values, form_extra: read.extra };
+}
+
+// تاریخ/ساعتِ فرم = زمانی که کار قرار است انجام شود.
+function _todoFormNormDate(v) {
+  const m = _todoFormDigits(v).trim().match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+  if (!m) return '';
+  const mo = +m[2], d = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  return m[1] + '/' + String(mo).padStart(2, '0') + '/' + String(d).padStart(2, '0');
+}
+function _todoFormNormTime(v) {
+  const m = _todoFormDigits(v).trim().match(/^(\d{1,2})(?:[:.](\d{2}))?$/);
+  if (!m) return '';
+  const h = +m[1], mi = +(m[2] || 0);
+  if (h > 23 || mi > 59) return '';
+  return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+}
+// { date, time } from a form snapshot + its values (empty strings when not set)
+function _todoFormSchedule(form, values) {
+  const out = { date: '', time: '' };
+  (form?.fields || []).forEach(f => {
+    const v = values?.[f.id];
+    if (!v) return;
+    if (f.type === 'date' && !out.date) out.date = _todoFormNormDate(v);
+    if (f.type === 'time' && !out.time) out.time = _todoFormNormTime(v);
+  });
+  return out;
+}
+// While typing in the form's date/time, the task's own date/time follow it (single task only;
+// with quick text each line keeps its own date and the form value is applied on save).
+function _todoFormSyncSchedule(el) {
+  if (!el) return;
+  if (String(document.getElementById('todo-quick')?.value || '').trim()) return;
+  const isDate = el.getAttribute('data-ff-sched') === 'date';
+  const v = isDate ? _todoFormNormDate(el.value) : _todoFormNormTime(el.value);
+  if (!v) return;
+  const target = document.getElementById(isDate ? 'todo-date' : 'todo-time');
+  if (!target || target.value === v) return;
+  target.value = v;
+  if (!isDate && typeof _updateTodoEndPreview === 'function') _updateTodoEndPreview();
 }
 
 function _todoFormApply(t, collected) {
