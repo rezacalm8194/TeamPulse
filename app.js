@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf080d5c250';
+const TP_ASSET_V = 'tp051a61e1f0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12080,6 +12080,8 @@ async function _paintStudentsUi(search = '') {
   ${caseFormsHtml}`;
   setContent(html);
   _tpBindLazyLoaders();
+  // صورتحساب خرید از مشتریانِ متصل (app-partylinks.js؛ فقط اگر آن ماژول قبلاً بار شده باشد)
+  try { if (typeof window._tpInjectCustomerInboxBanner === 'function') window._tpInjectCustomerInboxBanner().catch(() => {}); } catch (e) {}
 
   const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
              document.querySelector('#content .table-search input');

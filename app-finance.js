@@ -3044,11 +3044,13 @@ function _openPartyTransactions(payload) {
   view.cols = _partyTxColsFor(view, view.template);
   _refreshPartyTxView(view);
   window._partyTxPrintPayload = view;
-  const canSendToAccount = view.mode !== 'supplier' && view.partyKind && view.partyId != null
+  const canSendToAccount = view.partyKind && view.partyId != null
+    && (view.mode !== 'supplier' || view.partyKind === 'supplier')
     && !(typeof _teamAccessSession === 'function' && _teamAccessSession());
+  const sendLabel = view.partyKind === 'supplier' ? '📤 ارسال به حساب تأمین‌کننده' : '📤 ارسال به حساب مشتری';
   openModal('📑 تراکنش‌ها', _partyTxModalHtml(view), [
     { label: '🖨 چاپ صورتحساب', cls: 'btn-primary', action: 'printPartyTransactions()' },
-    ...(canSendToAccount ? [{ label: '📤 ارسال به حساب مشتری', cls: 'btn-ghost', action: 'openPartyTxSendPanel()' }] : []),
+    ...(canSendToAccount ? [{ label: sendLabel, cls: 'btn-ghost', action: 'openPartyTxSendPanel()' }] : []),
     { label: '↗ اشتراک لینک', cls: 'btn-ghost', action: 'sharePartyTransactionsLink()' },
     { label: '⬇ دانلود', cls: 'btn-ghost', action: 'downloadPartyTransactions()' },
     { label: '📋 کپی', cls: 'btn-ghost', action: 'copyPartyTransactions()' },
