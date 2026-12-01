@@ -154,6 +154,15 @@ function linkView(row, me) {
 function createPartyLinksRouter(deps) {
   const { db, requireAuth, publicBaseUrl, isWorkspaceActive } = deps;
   ensurePartyLinksSchema(db);
+  // اعلان push (اختیاری؛ خطایش هرگز درخواست اصلی را خراب نمی‌کند)
+  function notify(accountId, workspaceId, title, body, kind) {
+    if (typeof deps.push !== 'function') return;
+    try {
+      Promise.resolve(deps.push(accountId, workspaceId || 'default', title, body, { kind: kind || 'reminder', tag: 'party-' + Date.now(), url: '/app' }))
+        .catch(() => {});
+    } catch (_) {}
+  }
+  const faMoney = n => Number(n || 0).toLocaleString('fa-IR');
   const router = express.Router();
   const newId = () => crypto.randomUUID();
 
@@ -294,6 +303,8 @@ function createPartyLinksRouter(deps) {
       id, link.id, version, cleanText(req.body?.title, 120), cleanText(req.body?.period_label, 120), balance,
       stripActiveContent(html), nowSql()
     );
+    notify(link.receiver_account_id, link.receiver_workspace_id, `صورتحساب تازه از ${link.sender_name || 'یک کسب‌وکار'}`,
+      'برای دیدن، تیم‌پالس را باز کنید.', 'reminder');
     res.json({ ok: true, id, version });
   });
 
@@ -375,6 +386,13 @@ function createPartyLinksRouter(deps) {
     if (status === 'disputed' && !note) return res.status(400).json({ error: 'note_required', message: 'لطفاً بنویسید کدام ردیف یا مبلغ درست نیست.' });
     db.prepare('UPDATE party_statements SET response_status=?, response_note=?, responded_at=? WHERE id=?')
       .run(status || null, status ? note : '', status ? nowSql() : null, row.id);
+    if (status) {
+      const l = db.prepare('SELECT sender_account_id, sender_workspace_id, receiver_name, party_name FROM party_links WHERE id=?').get(row.link_id);
+      const who = (l && (l.party_name || l.receiver_name)) || 'مشتری';
+      if (l) notify(l.sender_account_id, l.sender_workspace_id,
+        status === 'confirmed' ? `${who} صورتحساب را تأیید کرد` : `اعتراض ${who} به صورتحساب`,
+        status === 'confirmed' ? `نسخه ${row.version}` : note.slice(0, 120), 'financial-reminder');
+    }
     res.json({ ok: true });
   });
 
@@ -416,6 +434,8 @@ function createPartyLinksRouter(deps) {
       id, link.id, statementId, amount, 'تومان', paidDate,
       cleanText(req.body?.method, 60), cleanText(req.body?.tracking, 60), cleanText(req.body?.note, 500), nowSql()
     );
+    notify(link.sender_account_id, link.sender_workspace_id, `${link.party_name || link.receiver_name || 'مشتری'} اعلام پرداخت کرد`,
+      `${faMoney(amount)} تومان — منتظر تأیید شما`, 'financial-reminder');
     res.json({ ok: true, id });
   });
 
@@ -438,13 +458,17 @@ function createPartyLinksRouter(deps) {
   router.post('/claims/:id/decide', requireAuth, (req, res) => {
     const decision = String(req.body?.decision || '');
     if (!['confirmed', 'rejected'].includes(decision)) return res.status(400).json({ error: 'invalid_decision' });
-    const row = db.prepare(`SELECT c.id FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
+    const row = db.prepare(`SELECT c.id, c.amount, l.receiver_account_id, l.receiver_workspace_id, l.sender_name
+      FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
       WHERE c.id=? AND l.sender_account_id=? AND l.status='active'`).get(String(req.params.id || ''), req.user.id);
     if (!row) return res.status(404).json({ error: 'claim_not_found' });
     // فقط یک بار: اگر دستگاه دیگری زودتر تصمیم گرفته باشد، دوباره ثبت نمی‌شود.
     const r = db.prepare(`UPDATE party_payment_claims SET status=?, decided_at=?, decision_note=? WHERE id=? AND status='pending'`)
       .run(decision, nowSql(), cleanText(req.body?.note, 500), row.id);
     if (!r.changes) return res.status(409).json({ error: 'already_decided', message: 'این پرداخت قبلاً بررسی شده است.' });
+    notify(row.receiver_account_id, row.receiver_workspace_id,
+      decision === 'confirmed' ? `پرداخت شما تأیید شد` : `پرداخت شما رد شد`,
+      `${faMoney(row.amount)} تومان — ${row.sender_name || 'فرستنده'}`, 'financial-reminder');
     res.json({ ok: true });
   });
 
