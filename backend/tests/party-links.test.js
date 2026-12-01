@@ -197,3 +197,73 @@ test('server mounts the router and account purge cleans link tables', () => {
   const trash = fs.readFileSync(path.join(__dirname, '..', 'utils', 'accountTrash.js'), 'utf8');
   assert.match(trash, /deletePartyLinksForAccount\(db, accountId\)/);
 });
+
+// ── قدم ۲: پاسخ به صورتحساب و «پرداخت کردم» ──
+
+test('receiver can confirm or dispute a statement; sender sees the response', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    const { link } = await linked(ctx);
+    const sent = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>' });
+    assert.equal((await ctx.call('A', 'POST', `/statements/${sent.body.id}/respond`, { status: 'confirmed' })).status, 404, 'sender cannot respond');
+    assert.equal((await ctx.call('C', 'POST', `/statements/${sent.body.id}/respond`, { status: 'confirmed' })).status, 404);
+    assert.equal((await ctx.call('B', 'POST', `/statements/${sent.body.id}/respond`, { status: 'disputed' })).body.error, 'note_required');
+    assert.equal((await ctx.call('B', 'POST', `/statements/${sent.body.id}/respond`, { status: 'disputed', note: 'ردیف سرور ۲۰ میلیون بود' })).status, 200);
+    let list = await ctx.call('A', 'GET', '/statements/sent?workspace=default');
+    assert.equal(list.body.statements[0].response_status, 'disputed');
+    assert.match(list.body.statements[0].response_note, /سرور/);
+    assert.equal((await ctx.call('B', 'POST', `/statements/${sent.body.id}/respond`, { status: 'confirmed' })).status, 200);
+    list = await ctx.call('A', 'GET', '/statements/sent?workspace=default');
+    assert.equal(list.body.statements[0].response_status, 'confirmed');
+    assert.equal(list.body.statements[0].response_note, '');
+  } finally { ctx.server.close(); }
+});
+
+test('payment claim: receiver submits, sender confirms exactly once', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    const { link } = await linked(ctx);
+    const sent = await ctx.call('A', 'POST', '/statements', { workspace: 'default', link_id: link.id, html: '<p>x</p>' });
+    assert.equal((await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: -5 })).status, 400);
+    assert.equal((await ctx.call('A', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: 5 })).status, 404, 'sender cannot claim');
+    const c = await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, statement_id: sent.body.id, amount: 9494000, paid_date: '1405/09/10', method: 'کارت به کارت', tracking: '123456' });
+    assert.equal(c.status, 200);
+    const pending = await ctx.call('A', 'GET', '/claims?workspace=default&role=sender');
+    assert.equal(pending.body.pending, 1);
+    const claim = pending.body.claims[0];
+    assert.equal(claim.party_kind, 'family');
+    assert.equal(claim.party_id, '12');
+    assert.equal(claim.paid_date, '1405/09/10');
+    const mine = await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver');
+    assert.equal(mine.body.claims[0].party_id, undefined, 'receiver must not learn sender ids');
+    assert.equal((await ctx.call('B', 'POST', `/claims/${claim.id}/decide`, { decision: 'confirmed' })).status, 404, 'receiver cannot decide');
+    assert.equal((await ctx.call('C', 'POST', `/claims/${claim.id}/decide`, { decision: 'confirmed' })).status, 404);
+    assert.equal((await ctx.call('A', 'POST', `/claims/${claim.id}/decide`, { decision: 'confirmed' })).status, 200);
+    assert.equal((await ctx.call('A', 'POST', `/claims/${claim.id}/decide`, { decision: 'confirmed' })).status, 409, 'second confirm must not double-record');
+    assert.equal((await ctx.call('B', 'POST', `/claims/${claim.id}/cancel`)).status, 409);
+    const after = await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver');
+    assert.equal(after.body.claims[0].status, 'confirmed');
+  } finally { ctx.server.close(); }
+});
+
+test('payment claim: reject with reason, cancel by receiver, hidden after revoke', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    const { link } = await linked(ctx);
+    const c1 = await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: 1000, paid_date: 'bad-date' });
+    const c2 = await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: 2000 });
+    assert.equal((await ctx.call('A', 'POST', `/claims/${c1.body.id}/decide`, { decision: 'rejected', note: 'به حساب نرسید' })).status, 200);
+    assert.equal((await ctx.call('B', 'POST', `/claims/${c2.body.id}/cancel`)).status, 200);
+    const mine = await ctx.call('B', 'GET', '/claims?workspace=default&role=receiver');
+    const byId = Object.fromEntries(mine.body.claims.map(x => [x.id, x]));
+    assert.equal(byId[c1.body.id].status, 'rejected');
+    assert.equal(byId[c1.body.id].decision_note, 'به حساب نرسید');
+    assert.equal(byId[c1.body.id].paid_date, '');
+    assert.equal(byId[c2.body.id].status, 'cancelled');
+    await ctx.call('A', 'POST', `/links/${link.id}/revoke`);
+    assert.equal((await ctx.call('A', 'GET', '/claims?workspace=default&role=sender')).body.claims.length, 0);
+    assert.equal((await ctx.call('B', 'POST', '/claims', { workspace: 'default', link_id: link.id, amount: 5 })).status, 404);
+    deletePartyLinksForAccount(ctx.db, 'A');
+    assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM party_payment_claims').get().n, 0);
+  } finally { ctx.server.close(); }
+});

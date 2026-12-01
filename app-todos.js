@@ -502,7 +502,7 @@ function _todoFormSections() {
   const noteGroup = byId('todo-note')?.closest('.form-group');
   const accessGroup = byId('todo-assignee')?.closest('.form-group');
   const mainTodayGroup = byId('todo-main-today-rank')?.closest('.form-group');
-  const priorityGroup = byId('todo-priority')?.closest('div[style*="margin-bottom"]');
+  const priorityGroup = byId('todo-priority')?.closest('.form-group');
   const categoryGroup = byId('todo-category')?.closest('.form-group');
   const goalGroup = byId('todo-goal')?.closest('.form-group');
   const repeatGroup = byId('todo-repeat')?.closest('.form-group');
@@ -532,6 +532,10 @@ function _todoFormSections() {
       priorityGroup,
       categoryGroup,
       goalGroup,
+      byId('todo-sec-when'),
+      byId('todo-sec-type'),
+      byId('todo-sec-more'),
+      byId('todo-end-preview'),
     ],
   };
 }
@@ -6277,51 +6281,34 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
       <textarea class="form-input" id="todo-note" rows="2" placeholder="جزئیات..."></textarea>
     </div>
     ${_todoSubtaskEditorHtml()}
-    <div class="form-group full" style="border:1px solid rgba(124,106,247,.28);border-radius:10px;padding:10px;background:rgba(124,106,247,.045)">
-      <label class="form-label">قانون ۱-۳-۵ امروز</label>
-      <select class="form-input" id="todo-main-today-rank">
-        ${_todo135RankSelectHtml(presetRank)}
-      </select>
-      <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">اگر تاریخ کار امروز باشد، قبل از بخش امروز در جایگاه انتخاب‌شده می‌نشیند.</div>
-    </div>
-    <div class="form-group full" style="border:1px solid rgba(96,165,250,.24);border-radius:10px;padding:10px;background:rgba(96,165,250,.035)">
-      <label class="form-label">مسئول و دسترسی</label>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
-        <select class="form-input" id="todo-assignee" onchange="_updateQuickTodoPreview()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
-        <select class="form-input" id="todo-visibility"><option value="private" ${selectedAssigneeId ? '' : 'selected'}>فقط من</option><option value="assignee" ${selectedAssigneeId ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected">افراد انتخاب‌شده</option><option value="team">اعضای مجاز تیم</option></select>
-        <select class="form-input" id="todo-requires-report"><option value="none">گزارش لازم نیست</option><option value="optional">گزارش اختیاری</option><option value="required">گزارش الزامی</option></select>
-        <select class="form-input" id="todo-requires-attachment"><option value="none">فایل لازم نیست</option><option value="optional">فایل اختیاری</option><option value="required">فایل الزامی</option></select>
-      </div>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-requires-approval" style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
-    </div>
-    <div id="todo-schedule-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:start">
-      <div class="form-group">
-        <label class="form-label" style="display:flex;align-items:center;gap:4px">
-          📅 تاریخ
-          <span style="margin-right:auto;display:flex;gap:4px">
-            <button type="button" onclick="_setTodoDateShortcut('today')" style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">امروز</button>
-            <button type="button" onclick="_setTodoDateShortcut('tomorrow')" style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">فردا</button>
-            <button type="button" onclick="_setTodoDateShortcut('nextweek')" style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">هفته دیگر</button>
-          </span>
-        </label>
-        <input class="form-input jdate" id="todo-date" value="${dateStr||today}" placeholder="۱۴۰۳/۰۳/۱۵">
-      </div>
-      <div class="form-group">
-        <label class="form-label">⏰ ساعت</label>
-        <input class="form-input" id="todo-time" type="time" placeholder="09:00" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr">
-      </div>
-      <div class="form-group">
-        <label class="form-label">⏱️ مدت انجام</label>
-        <div style="display:flex;align-items:center;gap:6px">
-          <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="30" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
-          <span style="font-size:11px;color:var(--text3);white-space:nowrap">دقیقه</span>
+    <div class="todo-sec" id="todo-sec-when">
+      <div class="todo-sec-title">زمان‌بندی</div>
+      <div id="todo-schedule-row" class="todo-when-row" style="display:grid">
+        <div class="form-group todo-when-date">
+          <label class="form-label todo-label-row">
+            تاریخ
+            <span class="todo-date-shortcuts">
+              <button type="button" onclick="_setTodoDateShortcut('today')">امروز</button>
+              <button type="button" onclick="_setTodoDateShortcut('tomorrow')">فردا</button>
+              <button type="button" onclick="_setTodoDateShortcut('nextweek')">هفته دیگر</button>
+            </span>
+          </label>
+          <input class="form-input jdate" id="todo-date" value="${dateStr||today}" placeholder="۱۴۰۳/۰۳/۱۵">
         </div>
-        <div id="todo-end-preview" style="margin-top:5px;font-size:11px;color:var(--accent);font-weight:700;min-height:18px">با انتخاب ساعت، زمان پایان نمایش داده می‌شود</div>
+        <div class="form-group">
+          <label class="form-label">ساعت</label>
+          <input class="form-input" id="todo-time" type="time" placeholder="09:00" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr">
+        </div>
+        <div class="form-group">
+          <label class="form-label">مدت (دقیقه)</label>
+          <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="30" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
+        </div>
       </div>
-    </div>
-    <div class="form-group full">
-      <label class="form-label">🔁 تکرار</label>
-      <select class="form-input" id="todo-repeat" onchange="_onTodoRepeatChange(this.value)">
+      <div id="todo-end-preview" class="todo-end-preview"></div>
+      <div class="todo-grid2">
+        <div class="form-group">
+          <label class="form-label">تکرار</label>
+          <select class="form-input" id="todo-repeat" onchange="_onTodoRepeatChange(this.value)">
         <option value="none">بدون تکرار</option>
         <option value="daily">روزانه</option>
         <option value="every2days">یک روز در میان</option>
@@ -6329,33 +6316,10 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
         <option value="custom_weekdays">روزهای خاص هفته</option>
         <option value="monthly">ماهانه</option>
       </select>
-    </div>
-    <div id="weekdays-picker" style="display:none;margin-top:4px">
-      <label class="form-label" style="margin-bottom:8px">روزهای هفته را انتخاب کن:</label>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">${weekBtns}</div>
-      <input type="hidden" id="todo-weekdays" value="">
-    </div>
-    <div class="form-group full">
-      <label class="form-label">🗂 دسته‌بندی</label>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        ${_buildCategoryButtons(defaultCategory)}
-        <input type="hidden" id="todo-category" value="${defaultCategory}">
-      </div>
-    </div>
-    <div style="margin-bottom:10px">
-      <label class="form-label" style="margin-bottom:6px">🚩 اولویت</label>
-      <div style="display:flex;gap:6px">
-        ${_buildPriorityButtons(defaultPriority)}
-        <input type="hidden" id="todo-priority" value="${defaultPriority}">
-      </div>
-    </div>
-    <div class="form-group full">
-      <label class="form-label">🎯 مرتبط با هدف (اختیاری)</label>
-      <select class="form-input" id="todo-goal">${_buildGoalSelectOptions('')}</select>
-    </div>
-    <div class="form-group full">
-      <label class="form-label">🔔 یادآوری</label>
-      <select class="form-input" id="todo-remind">
+        </div>
+        <div class="form-group">
+          <label class="form-label">یادآوری</label>
+          <select class="form-input" id="todo-remind">
         <option value="0" selected>بدون یادآوری</option>
         <option value="5">۵ دقیقه قبل</option>
         <option value="10">۱۰ دقیقه قبل</option>
@@ -6365,17 +6329,55 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
         <option value="120">۲ ساعت قبل</option>
         <option value="1440">۱ روز قبل</option>
       </select>
+        </div>
+      </div>
+      <div id="weekdays-picker" style="display:none;margin-top:8px">
+        <label class="form-label" style="margin-bottom:8px">روزهای هفته را انتخاب کن:</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${weekBtns}</div>
+        <input type="hidden" id="todo-weekdays" value="">
+      </div>
+      <div id="notif-status" class="todo-notif-status">${('Notification' in window && Notification.permission==='granted') ? '' : '⚠️ نوتیفیکیشن غیرفعال است؛ یادآوری‌ها نمی‌رسند. <button type="button" onclick="_requestNotifPermission()">فعال‌سازی</button>'}</div>
     </div>
-    <div id="notif-status" style="font-size:11px;padding:6px 10px;border-radius:6px;margin-top:4px;
-      background:${('Notification' in window && Notification.permission==='granted')?'rgba(62,207,142,.1)':'rgba(251,191,36,.1)'};
-      color:${('Notification' in window && Notification.permission==='granted')?'var(--green)':'var(--amber)'}">
-      ${('Notification' in window && Notification.permission==='granted')
-        ? '🔔 نوتیفیکیشن فعال است — در زمان مقرر یادآوری دریافت می‌کنید'
-        : '⚠️ نوتیفیکیشن غیرفعال است — برای فعال‌سازی روی دکمه زیر کلیک کنید'}
-      ${!('Notification' in window && Notification.permission==='granted')
-        ? '<button onclick="_requestNotifPermission()" style="margin-right:8px;font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid var(--amber);background:transparent;color:var(--amber);cursor:pointer;font-family:var(--font)">فعال‌سازی</button>'
-        : ''}
+    <div class="todo-sec" id="todo-sec-type">
+      <div class="form-group full">
+        <label class="form-label">دسته‌بندی</label>
+        <div class="todo-chips">
+          ${_buildCategoryButtons(defaultCategory)}
+          <input type="hidden" id="todo-category" value="${defaultCategory}">
+        </div>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">اولویت</label>
+        <div class="todo-chips">
+          ${_buildPriorityButtons(defaultPriority)}
+          <input type="hidden" id="todo-priority" value="${defaultPriority}">
+        </div>
+      </div>
     </div>
+    <details class="todo-sec todo-more" id="todo-sec-more" ${selectedAssigneeId || presetRank ? 'open' : ''}>
+      <summary class="todo-sec-title">تنظیمات بیشتر <span class="todo-more-sub">مسئول، دسترسی، قانون ۱-۳-۵، هدف</span></summary>
+      <div class="form-group full">
+        <label class="form-label">مسئول و دسترسی</label>
+        <div class="todo-grid2">
+          <select class="form-input" id="todo-assignee" onchange="_updateQuickTodoPreview()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
+          <select class="form-input" id="todo-visibility"><option value="private" ${selectedAssigneeId ? '' : 'selected'}>فقط من</option><option value="assignee" ${selectedAssigneeId ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected">افراد انتخاب‌شده</option><option value="team">اعضای مجاز تیم</option></select>
+          <select class="form-input" id="todo-requires-report"><option value="none">گزارش لازم نیست</option><option value="optional">گزارش اختیاری</option><option value="required">گزارش الزامی</option></select>
+          <select class="form-input" id="todo-requires-attachment"><option value="none">فایل لازم نیست</option><option value="optional">فایل اختیاری</option><option value="required">فایل الزامی</option></select>
+        </div>
+        <label class="todo-check-row"><input type="checkbox" id="todo-requires-approval" style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">قانون ۱-۳-۵ امروز</label>
+        <select class="form-input" id="todo-main-today-rank">
+          ${_todo135RankSelectHtml(presetRank)}
+        </select>
+        <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">اگر تاریخ کار امروز باشد، قبل از بخش امروز در جایگاه انتخاب‌شده می‌نشیند.</div>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">مرتبط با هدف</label>
+        <select class="form-input" id="todo-goal">${_buildGoalSelectOptions('')}</select>
+      </div>
+    </details>
     ${_todoGcalCheckboxHtml(_todoGcalRemembered(), true)}
   `, [
     {label: '+ ذخیره', cls: 'btn-primary', action: 'saveTodo()'},

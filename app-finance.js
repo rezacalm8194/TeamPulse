@@ -1446,6 +1446,12 @@ async function renderPayments(search = '') {
     const morePayments = (paymentSlice.remaining > 0 || paymentPaging.done) ? '' :
       '<button class="todo-show-more" onclick="_loadMoreBusiness(\'payments\')">دریافت دریافت‌های بیشتر</button>';
     setContent(html + morePayments);
+    // پرداخت‌هایی که مشتری‌ها در تیم‌پالس اعلام کرده‌اند (app-partylinks.js)
+    try {
+      if (typeof _tpEnsureChunk === 'function') {
+        _tpEnsureChunk('app-partylinks.js').then(() => window._tpInjectClaimsBanner && window._tpInjectClaimsBanner()).catch(() => {});
+      }
+    } catch (e) {}
   } else {
     await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + incomeInlineSearchHtml(search));
   }

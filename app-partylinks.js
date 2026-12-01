@@ -92,7 +92,7 @@ async function _plRenderSendPanel() {
     ? `<div class="pl-history">${list.map(s => `
         <div class="pl-history-row">
           <div><strong>نسخه ${fa(s.version)}</strong> · ${escapeHtml(s.period_label || s.title || '')}<div class="pl-sub">${escapeHtml(_plDate(s.created_at))}</div></div>
-          <div class="pl-seen ${s.seen_at ? 'yes' : ''}">${s.seen_at ? '✓ دیده شد' : 'هنوز دیده نشده'}</div>
+          <div class="pl-seen ${s.seen_at ? 'yes' : ''}">${s.seen_at ? '✓ دیده شد' : 'هنوز دیده نشده'}${_plResponseBadge(s)}</div>
           <button type="button" class="btn btn-ghost btn-sm" onclick="withdrawPartyStatement('${escapeHtml(s.id)}')">پس گرفتن</button>
         </div>`).join('')}</div>`
     : '<div class="pl-sub">هنوز صورتحسابی برای این مشتری نفرستاده‌اید.</div>';
@@ -108,8 +108,16 @@ async function _plRenderSendPanel() {
       <button type="button" class="btn btn-primary" ${internal ? 'disabled' : ''} onclick="sendPartyStatementToAccount()">📤 ارسال این صورتحساب</button>
       <button type="button" class="btn btn-ghost" onclick="revokePartyLink('${escapeHtml(link.id)}')">قطع اتصال</button>
     </div>
+    <div id="pl-claims-box"></div>
     <div class="pl-section-title">ارسال‌های قبلی</div>
     ${historyHtml}`);
+  _plRenderClaimsInto('pl-claims-box', link.id);
+}
+
+function _plResponseBadge(s) {
+  if (s.response_status === 'confirmed') return '<div class="pl-resp ok">✓ مشتری تأیید کرد</div>';
+  if (s.response_status === 'disputed') return `<div class="pl-resp bad">⚠ اعتراض: ${escapeHtml(s.response_note || '')}</div>`;
+  return '';
 }
 
 function _plNotLinkedHtml(view) {
@@ -259,6 +267,17 @@ function declinePendingPartyLink() {
 
 async function _tpCheckReceivedStatements() {
   if (_plIsTeamSession() || window._plInboxNotified) return;
+  const claims = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=sender&status=pending`);
+  if (claims.ok && claims.data.pending > 0 && !document.getElementById(_PL_OVERLAY_ID)) {
+    window._plInboxNotified = true;
+    _plShowOverlay('💳 پرداخت اعلام‌شده', `
+      <div class="pl-sub" style="font-size:13px">${fa(claims.data.pending)} مشتری اعلام کرده‌اند که پرداخت کرده‌اند و منتظر تأیید شما هستند.</div>
+      <div class="pl-actions">
+        <button type="button" class="btn btn-primary" onclick="openPartyPaymentClaims()">بررسی</button>
+        <button type="button" class="btn btn-ghost" onclick="_plCloseOverlay()">بعداً</button>
+      </div>`);
+    return;
+  }
   const r = await _plApi('/statements/received?workspace=' + encodeURIComponent(_plWorkspace()));
   if (!r.ok) return;
   window._plInboxCache = r.data;
@@ -337,9 +356,246 @@ async function openReceivedStatement(id) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="openReceivedStatements()">→ برگشت</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadReceivedStatement()">⬇ دانلود</button>
     </div>
-    <iframe class="pl-frame" id="pl-frame" sandbox="" referrerpolicy="no-referrer" title="صورتحساب"></iframe>`);
+    <iframe class="pl-frame" id="pl-frame" sandbox="" referrerpolicy="no-referrer" title="صورتحساب"></iframe>
+    <div id="pl-respond"></div>
+    <div id="pl-my-claims"></div>`);
   const frame = document.getElementById('pl-frame');
   if (frame) frame.srcdoc = r.data.html || '';
+  _plRenderRespond();
+  _plRenderMyClaims();
+}
+
+function _plRenderRespond(mode) {
+  const s = window._plOpenStatement;
+  const box = document.getElementById('pl-respond');
+  if (!s || !box) return;
+  if (mode === 'dispute') {
+    box.innerHTML = `<div class="pl-card">
+      <label class="form-label">کدام ردیف یا مبلغ درست نیست؟</label>
+      <textarea class="form-textarea" id="pl-dispute-note" rows="3" maxlength="1000" placeholder="مثلاً: ردیف ۱۴۰۵/۰۹/۰۷ سرور سایت باید ۲۰ میلیون باشد">${escapeHtml(s.response_status === 'disputed' ? s.response_note : '')}</textarea>
+      <div class="pl-actions"><button type="button" class="btn btn-primary btn-sm" onclick="respondReceivedStatement('disputed')">ارسال اعتراض</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_plRenderRespond()">انصراف</button></div></div>`;
+    return;
+  }
+  if (mode === 'pay') {
+    const bal = Number(s.balance || 0);
+    const today = formatJalali(...todayJalali());
+    box.innerHTML = `<div class="pl-card">
+      <div class="pl-section-title" style="margin-top:0">💳 اعلام پرداخت به «${escapeHtml(s.sender_name || 'فرستنده')}»</div>
+      <div class="pl-sub">بعد از اینکه فرستنده دریافت را تأیید کند، در حساب او ثبت می‌شود.</div>
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">مبلغ (تومان) *</label><input class="form-input amount-input" id="pl-pay-amount" type="number" min="1" value="${bal > 0 ? bal : ''}"></div>
+        <div class="form-group">${calendarDateFieldHtml('pl-pay-date', today, 'تاریخ پرداخت', false)}</div>
+        <div class="form-group"><label class="form-label">روش</label><select class="form-select" id="pl-pay-method">
+          <option>کارت به کارت</option><option>انتقال بانکی</option><option>نقدی</option><option>درگاه</option><option>سایر</option></select></div>
+        <div class="form-group"><label class="form-label">شماره پیگیری</label><input class="form-input" id="pl-pay-tracking" maxlength="60" style="direction:ltr"></div>
+        <div class="form-group full"><label class="form-label">توضیح</label><input class="form-input" id="pl-pay-note" maxlength="500"></div>
+      </div>
+      <div class="pl-actions"><button type="button" class="btn btn-primary btn-sm" onclick="submitPartyPaymentClaim()">ثبت «پرداخت کردم»</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_plRenderRespond()">انصراف</button></div></div>`;
+    if (typeof initDatePickers === 'function') initDatePickers();
+    return;
+  }
+  const status = s.response_status === 'confirmed'
+    ? '<div class="pl-resp ok">✓ این صورتحساب را تأیید کرده‌اید.</div>'
+    : s.response_status === 'disputed'
+      ? `<div class="pl-resp bad">⚠ اعتراض شما: ${escapeHtml(s.response_note || '')}</div>`
+      : '';
+  box.innerHTML = `${status}<div class="pl-actions">
+    ${s.response_status !== 'confirmed' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="respondReceivedStatement(\'confirmed\')">✓ تأیید صورتحساب</button>' : ''}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_plRenderRespond('dispute')">⚠ ${s.response_status === 'disputed' ? 'ویرایش اعتراض' : 'اعتراض دارم'}</button>
+    <button type="button" class="btn btn-primary btn-sm" onclick="_plRenderRespond('pay')">💳 پرداخت کردم</button>
+  </div>`;
+}
+
+async function respondReceivedStatement(status) {
+  const s = window._plOpenStatement;
+  if (!s) return;
+  const note = status === 'disputed' ? String(document.getElementById('pl-dispute-note')?.value || '').trim() : '';
+  if (status === 'disputed' && !note) { showToast('بنویسید کدام ردیف یا مبلغ درست نیست', 'error'); return; }
+  const r = await _plApi(`/statements/${encodeURIComponent(s.id)}/respond`, { body: { status, note } });
+  if (!r.ok) { showToast(_plErr(r, 'ناموفق بود'), 'error'); return; }
+  s.response_status = status;
+  s.response_note = note;
+  showToast(status === 'confirmed' ? 'تأیید شما برای فرستنده ثبت شد ✓' : 'اعتراض برای فرستنده فرستاده شد ✓', 'success');
+  _plRenderRespond();
+}
+
+function _plLatinDigits(v) {
+  return String(v ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+}
+
+async function submitPartyPaymentClaim() {
+  const s = window._plOpenStatement;
+  if (!s) return;
+  const amount = Number(_plLatinDigits(document.getElementById('pl-pay-amount')?.value).replace(/[^\d.]/g, ''));
+  if (!amount || amount <= 0) { showToast('مبلغ را وارد کنید', 'error'); return; }
+  const date = _plLatinDigits((typeof readCalendarDateField === 'function' ? readCalendarDateField('pl-pay-date') : '') || formatJalali(...todayJalali()));
+  const r = await _plApi('/claims', {
+    body: {
+      workspace: _plWorkspace(),
+      link_id: s.link_id,
+      statement_id: s.id,
+      amount,
+      paid_date: date,
+      method: document.getElementById('pl-pay-method')?.value || '',
+      tracking: _plLatinDigits(document.getElementById('pl-pay-tracking')?.value || ''),
+      note: document.getElementById('pl-pay-note')?.value || '',
+    },
+  });
+  if (!r.ok) { showToast(_plErr(r, 'ثبت ناموفق بود'), 'error'); return; }
+  showToast('اعلام پرداخت برای فرستنده فرستاده شد ✓', 'success');
+  _plRenderRespond();
+  _plRenderMyClaims();
+}
+
+const _PL_CLAIM_STATUS = { pending: 'منتظر تأیید', confirmed: '✓ تأیید و ثبت شد', rejected: '✗ رد شد', cancelled: 'لغو شد' };
+
+async function _plRenderMyClaims() {
+  const s = window._plOpenStatement;
+  const box = document.getElementById('pl-my-claims');
+  if (!s || !box) return;
+  const r = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=receiver&link_id=${encodeURIComponent(s.link_id)}`);
+  const list = r.ok ? (r.data.claims || []) : [];
+  if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="pl-section-title">پرداخت‌های اعلام‌شده</div><div class="pl-history">${list.map(c => `
+    <div class="pl-history-row">
+      <div><strong>${fmt(c.amount)} ت</strong> · ${escapeHtml(c.method || '')}${c.tracking ? ` · پیگیری ${escapeHtml(c.tracking)}` : ''}
+        <div class="pl-sub">${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || _plDate(c.created_at))}${c.decision_note ? ` · ${escapeHtml(c.decision_note)}` : ''}</div></div>
+      <div class="pl-claim-status ${c.status}">${_PL_CLAIM_STATUS[c.status] || c.status}</div>
+      ${c.status === 'pending' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelPartyPaymentClaim('${escapeHtml(c.id)}')">لغو</button>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+async function cancelPartyPaymentClaim(id) {
+  const r = await _plApi(`/claims/${encodeURIComponent(id)}/cancel`, { body: {} });
+  if (!r.ok) { showToast(_plErr(r, 'ناموفق بود'), 'error'); }
+  _plRenderMyClaims();
+}
+
+// ── فرستنده: بررسی «پرداخت کردم» ──
+
+async function _plRenderClaimsInto(boxId, linkId) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  const q = `/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=sender&status=pending${linkId ? '&link_id=' + encodeURIComponent(linkId) : ''}`;
+  const r = await _plApi(q);
+  const list = r.ok ? (r.data.claims || []) : [];
+  window._plClaims = window._plClaims || {};
+  list.forEach(c => { window._plClaims[c.id] = c; });
+  if (!list.length) { box.innerHTML = linkId ? '' : '<div class="pl-sub">پرداخت اعلام‌شده‌ای منتظر بررسی نیست.</div>'; return; }
+  box.innerHTML = `<div class="pl-section-title">💳 پرداخت‌های اعلام‌شده منتظر تأیید</div><div class="pl-history">${list.map(c => `
+    <div class="pl-history-row">
+      <div><strong>${fmt(c.amount)} ت</strong>${linkId ? '' : ` · ${escapeHtml(c.party_name || c.receiver_name || '')}`}
+        <div class="pl-sub">${escapeHtml(c.method || '')}${c.tracking ? ` · پیگیری ${escapeHtml(c.tracking)}` : ''} · ${escapeHtml(DateService.disp(c.paid_date) || c.paid_date || _plDate(c.created_at))}${c.note ? ` · ${escapeHtml(c.note)}` : ''}</div></div>
+      <button type="button" class="btn btn-primary btn-sm" onclick="openConfirmPartyClaim('${escapeHtml(c.id)}')">تأیید و ثبت</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="rejectPartyClaim('${escapeHtml(c.id)}')">رد</button>
+    </div>`).join('')}</div>`;
+}
+
+async function openPartyPaymentClaims() {
+  _plShowOverlay('💳 پرداخت‌های اعلام‌شده از مشتریان', '<div id="pl-claims-all"><div class="pl-loading">در حال دریافت…</div></div>');
+  await _plRenderClaimsInto('pl-claims-all', '');
+}
+
+async function _plMembersForClaim(c) {
+  if (c.party_kind === 'student') {
+    if (!allStudents.length && window.api?.students?.getAll) allStudents = await window.api.students.getAll();
+    const st = allStudents.find(x => String(x.id) === String(c.party_id));
+    return st ? [{ id: st.id, name: `${st.name || ''} ${st.lname || ''}`.trim() }] : [];
+  }
+  if (!FAMILIES.length && window.api?.families?.getAll) FAMILIES = await window.api.families.getAll();
+  const fam = FAMILIES.find(f => String(f.id) === String(c.party_id));
+  return (fam?.members || []).map(m => ({ id: m.id, name: `${m.name || ''} ${m.lname || ''}`.trim() }));
+}
+
+async function openConfirmPartyClaim(id) {
+  const c = (window._plClaims || {})[id];
+  if (!c) return;
+  const members = await _plMembersForClaim(c);
+  if (!members.length) { showToast('این مشتری در حساب فعلی پیدا نشد؛ شاید در حساب دیگری هستید', 'error'); return; }
+  const accOptions = typeof financialAccountOptionsHtml === 'function' ? financialAccountOptionsHtml() : '';
+  const today = formatJalali(...todayJalali());
+  window._plConfirmBack = document.getElementById('pl-claims-all') ? 'all' : 'panel';
+  _plSetBody(`
+    <div class="pl-card">
+      <div class="pl-section-title" style="margin-top:0">تأیید و ثبت دریافت</div>
+      <div class="pl-sub"><strong>${fmt(c.amount)} تومان</strong> از ${escapeHtml(c.party_name || c.receiver_name || '')} · ${escapeHtml(c.method || '')}${c.tracking ? ` · پیگیری ${escapeHtml(c.tracking)}` : ''}</div>
+      <div class="pl-sub">اول در حساب بانکی‌تان مطمئن شوید پول رسیده. بعد از تأیید، یک «دریافت» در حساب این مشتری ثبت می‌شود.</div>
+      <div class="form-grid">
+        ${members.length > 1 ? `<div class="form-group"><label class="form-label">ثبت برای عضو</label><select class="form-select" id="pl-cf-member">${members.map(m => `<option value="${escapeHtml(String(m.id))}">${escapeHtml(m.name)}</option>`).join('')}</select></div>` : `<input type="hidden" id="pl-cf-member" value="${escapeHtml(String(members[0].id))}">`}
+        <div class="form-group">${calendarDateFieldHtml('pl-cf-date', c.paid_date || today, 'تاریخ دریافت', false)}</div>
+        ${accOptions ? `<div class="form-group"><label class="form-label">واریز به حساب</label><select class="form-select" id="pl-cf-account">${accOptions}</select></div>` : ''}
+      </div>
+      <div class="pl-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="confirmPartyClaim('${escapeHtml(c.id)}')">✓ پول رسیده؛ ثبت کن</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_plBackFromConfirm()">انصراف</button>
+      </div>
+    </div>`);
+  if (typeof initDatePickers === 'function') initDatePickers();
+}
+
+async function _plBackFromConfirm() {
+  if (window._plConfirmBack === 'all') return openPartyPaymentClaims();
+  _plSetBody('<div class="pl-loading">…</div>');
+  await _plRenderSendPanel();
+}
+
+async function confirmPartyClaim(id) {
+  const c = (window._plClaims || {})[id];
+  if (!c) return;
+  const studentId = Number(document.getElementById('pl-cf-member')?.value);
+  const date = (typeof readCalendarDateField === 'function' ? readCalendarDateField('pl-cf-date') : '') || c.paid_date || formatJalali(...todayJalali());
+  const accountId = document.getElementById('pl-cf-account')?.value || null;
+  if (!studentId) { showToast('عضو را انتخاب کنید', 'error'); return; }
+  // اول سرور: اگر دستگاه دیگری زودتر تأیید کرده باشد (409)، دوباره ثبت نمی‌شود.
+  const r = await _plApi(`/claims/${encodeURIComponent(id)}/decide`, { body: { decision: 'confirmed' } });
+  if (!r.ok) { showToast(_plErr(r, 'تأیید ناموفق بود'), 'error'); return _plBackFromConfirm(); }
+  await window.api.payments.add({
+    package_id: null,
+    student_id: studentId,
+    amount: Number(c.amount),
+    currency: c.currency || 'تومان',
+    date,
+    method: [c.method, c.tracking ? `پیگیری ${c.tracking}` : ''].filter(Boolean).join(' · '),
+    account_id: accountId,
+    note: ['اعلام‌شده توسط مشتری در تیم‌پالس', c.note].filter(Boolean).join(' — '),
+  });
+  try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) {}
+  delete window._plClaims[id];
+  showToast(`${fmt(c.amount)} تومان دریافت ثبت شد ✓`, 'success');
+  window._plClaimsSummaryAt = 0;
+  try { if (currentPage === 'payments' && typeof renderPayments === 'function') renderPayments(); } catch (e) {}
+  await _plBackFromConfirm();
+}
+
+async function rejectPartyClaim(id) {
+  const reason = typeof tpPrompt === 'function'
+    ? await tpPrompt('دلیل رد (برای مشتری نمایش داده می‌شود):', 'مبلغ به حساب نرسید')
+    : 'مبلغ به حساب نرسید';
+  if (reason === null || reason === undefined || reason === false) return;
+  const r = await _plApi(`/claims/${encodeURIComponent(id)}/decide`, { body: { decision: 'rejected', note: String(reason || '') } });
+  if (!r.ok) showToast(_plErr(r, 'ناموفق بود'), 'error');
+  else showToast('رد شد؛ مشتری می‌بیند', 'success');
+  window._plClaimsSummaryAt = 0;
+  if (document.getElementById('pl-claims-all')) await _plRenderClaimsInto('pl-claims-all', '');
+  else await _plRenderSendPanel();
+}
+
+// بنر بالای صفحه‌ی دریافت‌ها وقتی پرداخت اعلام‌شده منتظر تأیید است (کش ۳۰ ثانیه).
+async function _tpInjectClaimsBanner() {
+  if (_plIsTeamSession()) return;
+  const now = Date.now();
+  if (!window._plClaimsSummaryAt || now - window._plClaimsSummaryAt > 30000) {
+    const r = await _plApi(`/claims?workspace=${encodeURIComponent(_plWorkspace())}&role=sender&status=pending`);
+    window._plClaimsPending = r.ok ? (r.data.pending || 0) : 0;
+    window._plClaimsSummaryAt = now;
+  }
+  const n = window._plClaimsPending || 0;
+  const content = document.getElementById('content');
+  if (!content || !n || currentPage !== 'payments' || content.querySelector('.pl-banner.claims')) return;
+  content.insertAdjacentHTML('afterbegin', `<div class="pl-banner claims" onclick="openPartyPaymentClaims()">
+    <span>💳 ${fa(n)} پرداخت اعلام‌شده از مشتریان منتظر تأیید شماست</span><span class="pl-badge">بررسی</span></div>`);
 }
 
 function downloadReceivedStatement() {
@@ -355,3 +611,23 @@ function downloadReceivedStatement() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+
+// استایل‌های قدم ۲ همراه همین ماژول (تا app.css مشترک دست نخورد).
+(function _plInjectStyles() {
+  if (document.getElementById('pl-step2-styles')) return;
+  const css = `
+.pl-card { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--bg2); display: flex; flex-direction: column; gap: 8px; }
+.pl-resp { font-size: 11px; margin-top: 2px; white-space: normal; }
+.pl-resp.ok { color: var(--green); }
+.pl-resp.bad { color: var(--amber, #d97706); }
+.pl-claim-status { font-size: 11px; font-weight: 800; white-space: nowrap; color: var(--text3); }
+.pl-claim-status.pending { color: var(--amber, #d97706); }
+.pl-claim-status.confirmed { color: var(--green); }
+.pl-claim-status.rejected { color: var(--red); }
+.pl-banner.claims { border-color: rgba(16,185,129,.45); background: rgba(16,185,129,.08); }
+.pl-modal .pl-frame { height: min(48vh, 520px); }`;
+  const el = document.createElement('style');
+  el.id = 'pl-step2-styles';
+  el.textContent = css;
+  document.head.appendChild(el);
+})();
