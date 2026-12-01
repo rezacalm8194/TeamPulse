@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3ebd9c26c1';
+const TP_ASSET_V = 'tp02be4b54e6';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11664,7 +11664,7 @@ function studentAccountRowMenuHtml(s, menuId) {
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
                 <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
-                <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 تراکنش‌ها</div>
+                <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
                 <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
@@ -11729,7 +11729,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
             <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
             <div class="row-menu-panel" id="${menuId}">
               <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
-              <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 تراکنش‌ها</div>
+              <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
               <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
               <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
               <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
@@ -12320,7 +12320,7 @@ async function openStudentDetail(id) {
       ${payRows}
     </div>
   `, [
-    { label: '📑 تراکنش‌ها', cls: 'btn-ghost', action: `closeModal();openStudentTransactions(${id})` },
+    { label: '📑 صورتحساب', cls: 'btn-ghost', action: `closeModal();openStudentTransactions(${id})` },
     ...(Number(s.balance) > 0 ? [{ label: 'بله‌پی', cls: 'btn-ghost', action: `closeModal();openBalePaymentRequest({student_id:${id},amount:${Math.round(Number(s.balance)||0)},title:'تسویه مانده'})` }] : []),
     { label: '✏️ ویرایش', cls: 'btn-ghost', action: `closeModal();openStudentModal(${id})` },
     { label: '💳 افزودن پرداخت', cls: 'btn-primary', action: `closeModal();openAddPayment(${id})` },

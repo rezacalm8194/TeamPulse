@@ -1474,7 +1474,7 @@ function familyActionsHtml(familyId) {
   return `<div class="family-actions" data-family-actions="${familyId}">
     <button type="button" class="family-actions-trigger" aria-label="عملیات گروه" aria-haspopup="menu" aria-expanded="false" onclick="toggleFamilyActions(event, ${familyId})">•••</button>
     <div class="family-actions-menu" role="menu" aria-label="عملیات گروه">
-      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 تراکنش‌ها</button>
+      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 صورتحساب</button>
       <button role="menuitem" onclick="openFamilySalesHistory(${familyId})">🛒 تاریخچه فروش به گروه</button>
       <button role="menuitem" onclick="openFamilyPaymentsHistory(${familyId})">💳 تاریخچه دریافت از گروه</button>
       <button role="menuitem" onclick="openAddFamilyMemberById(${familyId})">＋ افزودن عضو</button>
@@ -2937,7 +2937,7 @@ function _partyTxModalHtml(view) {
     <label class="tx-col-check"><input type="checkbox" ${(view.cols || []).includes(c.key) ? 'checked' : ''} onchange="togglePartyTxCol('${c.key}', this.checked)"> ${escapeHtml(c.label)}</label>`).join('');
   const internalWarn = _partyTxHasInternal(view)
     ? '<div class="tx-tpl-warn">🔒 این قالب یادداشت‌های داخلی شما را هم نشان می‌دهد؛ برای ارسال به مشتری نیست.</div>'
-    : '<div class="tx-tpl-hint">پیش‌نمایش: همین جدول چاپ، دانلود، کپی و با لینک فرستاده می‌شود.</div>';
+    : '';
   const walletCard = Number(view.wallet || 0)
     ? `<div class="tx-invoice-stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ت</div></div>`
     : '';
@@ -2956,7 +2956,10 @@ function _partyTxModalHtml(view) {
         ${view.partySub ? `<div class="tx-invoice-party-sub">${escapeHtml(view.partySub)}</div>` : ''}
         ${groupLink}
       </div>
+      <div class="tx-tpl">
       <div class="tx-invoice-period">
+        <div class="tx-tpl-row">
+        <span class="tx-tpl-label" style="min-width:34px">دوره:</span>
         <div class="tx-invoice-period-chips" role="group" aria-label="بازه صورتحساب">
           <button type="button" class="tx-period-chip ${view.period === 'all' ? 'active' : ''}" onclick="setPartyTxPeriod('all')">همه</button>
           <button type="button" class="tx-period-chip ${view.period === 'week' ? 'active' : ''}" onclick="setPartyTxPeriod('week')">هفتگی</button>
@@ -2965,14 +2968,14 @@ function _partyTxModalHtml(view) {
           <button type="button" class="tx-period-chip ${view.period === 'year' ? 'active' : ''}" onclick="setPartyTxPeriod('year')">امسال</button>
           <button type="button" class="tx-period-chip ${view.period === 'custom' ? 'active' : ''}" onclick="setPartyTxPeriod('custom')">سفارشی</button>
         </div>
+        </div>
         ${view.period === 'custom' ? `<div class="tx-invoice-period-custom">
           <div>${calendarDateFieldHtml('tx-period-from', view.periodFrom, 'از تاریخ', false)}</div>
           <div>${calendarDateFieldHtml('tx-period-to', view.periodTo, 'تا تاریخ', false)}</div>
         </div>` : `<div class="tx-invoice-period-label" id="tx-invoice-period">${escapeHtml(view.periodLabel || '')}</div>`}
       </div>
-      <div class="tx-tpl">
         <div class="tx-tpl-row">
-          <span class="tx-tpl-label">قالب برای:</span>
+          <span class="tx-tpl-label" style="min-width:34px">قالب:</span>
           <div class="tx-invoice-period-chips" role="group" aria-label="قالب صورتحساب">${tplChips}</div>
           <details class="tx-cols-pick">
             <summary>ستون‌ها ▾</summary>
@@ -2995,6 +2998,11 @@ function _partyTxModalHtml(view) {
         </table>
       </div>
       <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
+    </div>
+    <div class="row-menu-panel" id="tx-more-menu">
+      <div class="row-menu-item" role="menuitem" onclick="sharePartyTransactionsLink()">↗ اشتراک لینک</div>
+      <div class="row-menu-item" role="menuitem" onclick="downloadPartyTransactions()">⬇ دانلود فایل</div>
+      <div class="row-menu-item" role="menuitem" onclick="copyPartyTransactions()">📋 کپی متن</div>
     </div>`;
 }
 
@@ -3075,13 +3083,14 @@ function _openPartyTransactions(payload) {
     && (view.mode !== 'supplier' || view.partyKind === 'supplier')
     && !(typeof _teamAccessSession === 'function' && _teamAccessSession());
   const sendLabel = view.partyKind === 'supplier' ? '📤 ارسال به حساب تأمین‌کننده' : '📤 ارسال به حساب مشتری';
-  openModal('📑 تراکنش‌ها', _partyTxModalHtml(view), [
-    { label: '🖨 چاپ صورتحساب', cls: 'btn-primary', action: 'printPartyTransactions()' },
-    ...(canSendToAccount ? [{ label: sendLabel, cls: 'btn-ghost', action: 'openPartyTxSendPanel()' }] : []),
-    { label: '↗ اشتراک لینک', cls: 'btn-ghost', action: 'sharePartyTransactionsLink()' },
-    { label: '⬇ دانلود', cls: 'btn-ghost', action: 'downloadPartyTransactions()' },
-    { label: '📋 کپی', cls: 'btn-ghost', action: 'copyPartyTransactions()' },
-    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  // سه دکمه: کار اصلی (ارسال، یا چاپ وقتی ارسال ممکن نیست)، چاپ، و «بیشتر» برای لینک/دانلود/کپی.
+  // بستن با × بالای پنجره.
+  openModal('📑 صورتحساب', _partyTxModalHtml(view), [
+    ...(canSendToAccount
+      ? [{ label: sendLabel, cls: 'btn-primary', action: 'openPartyTxSendPanel()' },
+         { label: '🖨 چاپ', cls: 'btn-ghost', action: 'printPartyTransactions()' }]
+      : [{ label: '🖨 چاپ صورتحساب', cls: 'btn-primary', action: 'printPartyTransactions()' }]),
+    { label: '⋯ بیشتر', cls: 'btn-ghost', action: "toggleRowMenu(event,'tx-more-menu')" },
   ], { overlayClass: 'tx-invoice-overlay' });
   if (typeof initDatePickers === 'function') initDatePickers();
   _bindPartyTxPeriodFields();
