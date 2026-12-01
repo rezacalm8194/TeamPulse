@@ -41,7 +41,7 @@ vm.runInContext([
   extractConst('_PARTY_TX_COLS'), extractConst('_PARTY_TX_TEMPLATES'), extractConst('_PARTY_TX_COLS_LS'),
   ...['_partyTxSortKey', '_partyTxPaymentLabel', '_partyTxPublicDesc', '_buildPartyTxItems', '_partyTxPeriodRange',
     '_refreshPartyTxView', '_partyTxColsAllowed', '_partyTxSavedCols', '_partyTxColsFor', '_partyTxVisibleCols',
-    '_partyTxHasInternal', '_partyTxBalanceText', '_partyTxStatusTitle', '_partyTxKindLabel', '_partyTxCellText',
+    '_partyTxHasInternal', '_partyTxBalanceText', '_partyTxStatusTitle', '_partyTxPayWord', '_partyTxKindLabel', '_partyTxCellText',
     '_partyTxCellClass', '_partyTxHeadHtml', '_partyTxBalanceRowHtml', '_partyTxRowsHtml', '_partyTxPlainText'].map(extract),
 ].join('\n'), ctx);
 
@@ -115,8 +115,20 @@ test('service period and quantity columns', () => {
 test('payment shows method in item when method column is hidden', () => {
   const view = makeView('customer');
   const pay = view.items.find(x => x.kind === 'payment');
-  assert.equal(ctx._partyTxCellText(view, pay, 'item', view.cols), 'دریافت وجه · کارت');
-  assert.equal(ctx._partyTxCellText(view, pay, 'item', [...view.cols, 'method']), 'دریافت وجه');
+  assert.equal(ctx._partyTxCellText(view, pay, 'item', view.cols), 'پرداخت وجه · کارت');
+  assert.equal(ctx._partyTxCellText(view, pay, 'item', [...view.cols, 'method']), 'پرداخت وجه');
+});
+
+// صورتحسابی که به مشتری می‌رود از دید مشتری است («پرداخت»)؛ فقط قالب داخلی «دریافت» می‌گوید.
+test('customer-facing statement says پرداخت, internal template says دریافت', () => {
+  const view = makeView('customer');
+  const pay = view.items.find(x => x.kind === 'payment');
+  assert.equal(ctx._partyTxKindLabel(view, pay), 'پرداخت');
+  const txt = ctx._partyTxPlainText(view);
+  assert.match(txt, /صورتحساب خرید و پرداخت/);
+  assert.doesNotMatch(txt, /دریافت/);
+  const internal = makeView('internal');
+  assert.equal(ctx._partyTxKindLabel(internal, internal.items.find(x => x.kind === 'payment')), 'دریافت');
 });
 
 test('plain text copy follows selected columns and hides notes', () => {

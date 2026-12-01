@@ -6649,6 +6649,7 @@ async function saveTodo() {
     }
     created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); });
     created.forEach(t => _db.todos.push(t));
+    _todoRememberLastForm();
     await _commitNewTodos(created, false);
     return;
   }
@@ -6675,6 +6676,7 @@ async function saveTodo() {
   }
   const relatedRankChanged = _applyTodoMainTodayRank(newTodo);
   _db.todos.push(newTodo);
+  _todoRememberLastForm();
   await _commitNewTodos([newTodo], relatedRankChanged);
 }
 
@@ -7683,12 +7685,29 @@ async function _deleteTodoForm(id) {
 // ── fields inside the new / edit todo modal ─────────────────────────────────
 // window._todoFormDraft = { form (snapshot or null), values, extra }
 
+// کار جدید با همان انتخاب دفعه قبل باز می‌شود: اگر آخرین کار با فرم ثبت شد همان فرم،
+// اگر بدون فرم بود ساده و بدون فرم. (برای هر کاربر روی هر دستگاه جدا)
+function _todoLastFormKey() {
+  return 'tp_todo_last_form' + (typeof _sbUser !== 'undefined' && _sbUser?.id ? '_' + _sbUser.id : '');
+}
+function _todoLastFormId(cfg) {
+  let v = null;
+  try { v = localStorage.getItem(_todoLastFormKey()); } catch (_) {}
+  if (v === 'none') return '';
+  if (v && _todoFormById(v)) return v;
+  return cfg.default_id;
+}
+function _todoRememberLastForm() {
+  const f = window._todoFormDraft && window._todoFormDraft.form;
+  try { localStorage.setItem(_todoLastFormKey(), f && f.id != null ? String(f.id) : 'none'); } catch (_) {}
+}
+
 function _todoFormBlockHtml(t) {
   const forms = _todoForms();
   const cfg = _todoFormsCfg();
   const own = t && t.form ? t.form : null;
   let current = own;
-  if (!t) current = _todoFormSnapshot(_todoFormById(cfg.default_id));
+  if (!t) current = _todoFormSnapshot(_todoFormById(_todoLastFormId(cfg)));
   window._quickTodoPeopleState = [];
   window._quickTodoActive = null;
   window._todoFormDraft = {
