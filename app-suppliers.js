@@ -72,6 +72,8 @@ function suppliersTabsHtml(tab) {
     ['buys', '🛍 خریدها'],
     ['payments', '💸 پرداخت‌ها'],
     ['debts', '📋 بدهی‌ها'],
+    // صورتحساب‌هایی که کسب‌وکارهای متصل برای این حساب فرستاده‌اند (app-partylinks.js) — همیشه در دسترس
+    ['inbox', '📥 صورتحساب‌های دریافتی'],
   ];
   const btns = tabs.map(([id, label]) =>
     `<button type="button" class="${tab === id ? 'active' : ''}" role="tab" aria-selected="${tab === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
@@ -97,7 +99,7 @@ function suppliersTopbarHtml(tab, search) {
 
 function _tpSuppliersTab(tab, keepSearch) {
   const next = tab || 'suppliers';
-  if (!['suppliers', 'buys', 'payments', 'debts'].includes(next)) return;
+  if (!['suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
   _suppliersTab = next;
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
@@ -523,6 +525,19 @@ async function renderSuppliers(search) {
   }
   const tab = _suppliersTab || 'suppliers';
   updateTopbarActions(suppliersTopbarHtml(tab, search));
+  if (tab === 'inbox') {
+    setContent(`${suppliersTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
+    try {
+      await _tpEnsureChunk('app-partylinks.js');
+      if (currentPage === 'suppliers' && _suppliersTab === 'inbox' && typeof window._tpRenderPartyInboxPage === 'function') {
+        await window._tpRenderPartyInboxPage('pl-page-inbox', 'supplier');
+      }
+    } catch (e) {
+      const box = document.getElementById('pl-page-inbox');
+      if (box) box.innerHTML = '<div class="empty" style="padding:32px">بارگذاری صورتحساب‌ها ممکن نشد؛ اتصال اینترنت را بررسی کنید.</div>';
+    }
+    return;
+  }
 
   try {
     if (typeof _ensureCompleteBusinessParts === 'function') {
