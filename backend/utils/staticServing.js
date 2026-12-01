@@ -46,6 +46,7 @@ const PUBLIC_STATIC_ROOT_FILES = new Set([
   'app-todos.js',
   'app-finance.js',
   'app-suppliers.js',
+  'app-partylinks.js',
   'app-sessions.js',
   'tp-inline-bind.js',
   'landing.js',

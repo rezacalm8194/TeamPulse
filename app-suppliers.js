@@ -22,7 +22,7 @@ function _suppliersSeeMoney() {
 
 function currentSuppliersSearch() {
   const cur = document.querySelector('#content .income-inline-search input') ||
-    document.querySelector('#topbar-actions .table-search input') ||
+    document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
     document.querySelector('#content .table-search input');
   return cur ? cur.value : '';
 }
@@ -547,10 +547,19 @@ async function renderSuppliers(search) {
   else if (tab === 'debts') html = _renderSuppliersDebtsTab(search);
   else html = _renderSuppliersTab(search);
 
+  // صورتحساب‌هایی که کسب‌وکارهای متصل برای این حساب فرستاده‌اند (app-partylinks.js)
+  try {
+    if (typeof _partyInboxBannerHtml === 'function') {
+      const banner = await _partyInboxBannerHtml();
+      if (currentPage !== 'suppliers') return;
+      if (banner) html = banner + html;
+    }
+  } catch (e) { /* offline */ }
+
   setContent(html);
   if (search) {
     requestAnimationFrame(() => {
-      const sp = document.querySelector('#topbar-actions .table-search input') ||
+      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
         document.querySelector('.table-search input');
       if (sp) {
         sp.focus();

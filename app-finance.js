@@ -41,7 +41,7 @@ async function renderPurchases(search = '') {
   setContent(html);
   if (search) {
     requestAnimationFrame(() => {
-      const sp = document.querySelector('#topbar-actions .table-search input') ||
+      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
                  document.querySelector('.table-search input');
       if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
     });
@@ -1223,7 +1223,7 @@ function _setPaymentsHistoryStudent(id) {
   _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
   _paymentsListRenderKey = '';
   const search = document.querySelector('#content .income-inline-search input')?.value
-    || document.querySelector('#topbar-actions .table-search input')?.value || '';
+    || document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input')?.value || '';
   renderPayments(search);
 }
 
@@ -1232,7 +1232,7 @@ function _setPaymentsHistoryRange(range) {
   _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
   _paymentsListRenderKey = '';
   const search = document.querySelector('#content .income-inline-search input')?.value
-    || document.querySelector('#topbar-actions .table-search input')?.value || '';
+    || document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input')?.value || '';
   renderPayments(search);
 }
 
@@ -1453,7 +1453,7 @@ async function renderPayments(search = '') {
   if (search) {
     requestAnimationFrame(() => {
       const sp = document.querySelector('#content .income-inline-search input') ||
-                 document.querySelector('#topbar-actions .table-search input') ||
+                 document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
                  document.querySelector('.table-search input');
       if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
     });
@@ -2448,6 +2448,196 @@ function _partyTxSortKey(date, createdAt, id) {
 }
 
 
+// ─── قالب ستون‌های صورتحساب (مرحله ۲ — ۱۴۰۵/۰۹/۱۰) ───
+// modes: در کدام صورتحساب این ستون معنا دارد. internalOnly: فقط در قالب «داخلی».
+const _PARTY_TX_COLS = [
+  { key: 'date', label: 'تاریخ' },
+  { key: 'member', label: 'عضو', modes: ['customer'] },
+  { key: 'kind', label: 'نوع' },
+  { key: 'item', label: 'خدمت / محصول' },
+  { key: 'invoice', label: 'شماره فاکتور', modes: ['supplier'] },
+  { key: 'period', label: 'دوره خدمت', modes: ['customer'] },
+  { key: 'qty', label: 'تعداد × فی' },
+  { key: 'amount', label: 'مبلغ' },
+  { key: 'debit', label: 'بدهکار' },
+  { key: 'credit', label: 'بستانکار' },
+  { key: 'method', label: 'روش / پیگیری پرداخت' },
+  { key: 'due', label: 'سررسید' },
+  { key: 'running', label: 'مانده' },
+  { key: 'internal', label: '🔒 یادداشت داخلی', internalOnly: true },
+];
+const _PARTY_TX_TEMPLATES = {
+  customer: { label: 'مشتری', cols: ['date', 'member', 'kind', 'item', 'amount'] },
+  supplier: { label: 'تأمین‌کننده', cols: ['date', 'invoice', 'item', 'qty', 'amount', 'method', 'running'] },
+  internal: { label: 'داخلی', cols: ['date', 'member', 'kind', 'item', 'debit', 'credit', 'running', 'internal'] },
+};
+const _PARTY_TX_COLS_LS = 'tp_tx_cols_v1';
+
+function _partyTxColsAllowed(view, template) {
+  const mode = view?.mode === 'supplier' ? 'supplier' : 'customer';
+  return _PARTY_TX_COLS.filter(c => (!c.modes || c.modes.includes(mode)) && (!c.internalOnly || template === 'internal'));
+}
+
+function _partyTxSavedCols() {
+  let saved = null;
+  try { if (typeof _db !== 'undefined' && _db && _db.meta && _db.meta.tx_columns) saved = _db.meta.tx_columns; } catch (_) {}
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(_PARTY_TX_COLS_LS) || 'null'); } catch (_) {} }
+  return saved && typeof saved === 'object' ? saved : {};
+}
+
+// ستون‌های قالب: انتخاب ذخیره‌شده‌ی کاربر یا پیش‌فرض؛ ستون‌های نامجاز برای این حالت حذف می‌شوند.
+function _partyTxColsFor(view, template) {
+  const allowed = new Set(_partyTxColsAllowed(view, template).map(c => c.key));
+  const saved = _partyTxSavedCols()[template];
+  const base = Array.isArray(saved) && saved.length ? saved : (_PARTY_TX_TEMPLATES[template] || _PARTY_TX_TEMPLATES.customer).cols;
+  const cols = base.filter(k => allowed.has(k));
+  return cols.length ? cols : ['date', 'item', 'amount'];
+}
+
+function _partyTxPersistCols(template, cols) {
+  const all = { ..._partyTxSavedCols(), [template]: cols.slice() };
+  try { localStorage.setItem(_PARTY_TX_COLS_LS, JSON.stringify(all)); } catch (_) {}
+  try { if (typeof _db !== 'undefined' && _db && _db.meta) _db.meta.tx_columns = all; } catch (_) {}
+  try { if (window.api && window.api.meta && window.api.meta.update) window.api.meta.update({ tx_columns: all }); } catch (err) { console.warn('tx_columns save failed', err); }
+}
+
+// ستون‌هایی که واقعاً نمایش داده می‌شوند (عضو وقتی همه‌ی ردیف‌ها مال یک نفر است پنهان می‌شود).
+function _partyTxVisibleCols(view) {
+  const cols = (view.cols || _partyTxColsFor(view, view.template || 'customer')).slice();
+  const members = new Set((view.items || []).map(it => it.memberName).filter(Boolean));
+  return cols.filter(k => k !== 'member' || (view.isGroup && members.size > 1));
+}
+
+function _partyTxHasInternal(view) {
+  return (view?.cols || []).includes('internal');
+}
+
+// مانده با برچسب به‌جای علامت منفی.
+function _partyTxBalanceText(view, n) {
+  const v = Number(n || 0);
+  if (!v) return 'تسویه';
+  const supplier = view?.mode === 'supplier';
+  if (v > 0) return `${fmt(v)} ${supplier ? 'بدهی ما' : 'بدهکار'}`;
+  return `${fmt(-v)} ${supplier ? 'طلب ما' : 'بستانکار'}`;
+}
+
+function _partyTxStatusTitle(view, n) {
+  const v = Number(n || 0);
+  if (!v) return 'حساب تسویه است';
+  if (view?.mode === 'supplier') return v > 0 ? 'بدهی ما به تأمین‌کننده' : 'طلب ما از تأمین‌کننده';
+  return v > 0 ? 'مبلغ قابل پرداخت' : 'اعتبار (طلب) شما';
+}
+
+function _partyTxKindLabel(view, it) {
+  if (it.kind === 'purchase') return view?.mode === 'supplier' ? 'خرید' : 'خرید';
+  return view?.mode === 'supplier' ? 'پرداخت' : 'دریافت';
+}
+
+// مقدار متنی هر ستون (بدون HTML) — مشترک بین جدول، چاپ و کپی.
+function _partyTxCellText(view, it, key, cols) {
+  const money = (n, cur) => `${fmt(n)}${cur && cur !== 'تومان' ? ' ' + cur : ''}`;
+  switch (key) {
+    case 'date': return DateService.disp(it.date) || it.date || '—';
+    case 'member': return it.memberName || '—';
+    case 'kind': return _partyTxKindLabel(view, it);
+    case 'item': {
+      if (it.kind === 'purchase') return _partyTxPublicDesc(it) || '—';
+      const base = it.payLabel || (view?.mode === 'supplier' ? 'پرداخت' : 'دریافت وجه');
+      const extra = cols.includes('method') ? '' : it.methodText;
+      return [base, extra].filter(Boolean).join(' · ');
+    }
+    case 'invoice': return it.invoiceNo || '—';
+    case 'period': return it.periodText || '—';
+    case 'qty': return it.qtyText || '—';
+    case 'amount': {
+      const v = it.kind === 'purchase' ? money(it.debit, it.currency) : money(it.credit, it.currency);
+      return it.kind === 'payment' && !cols.includes('kind') ? `${v} (${_partyTxKindLabel(view, it)})` : v;
+    }
+    case 'debit': return it.debit ? money(it.debit, it.currency) : '—';
+    case 'credit': return it.credit ? money(it.credit, it.currency) : '—';
+    case 'method': return it.kind === 'payment' ? (it.methodText || '—') : '—';
+    case 'due': return it.kind === 'purchase' ? (DateService.disp(it.due) || it.due || '—') : '—';
+    case 'running': return it.affectsBalance ? _partyTxBalanceText(view, it.running) : '—';
+    case 'internal': return String(it.note || '').trim() || '—';
+    default: return '';
+  }
+}
+
+function _partyTxCellClass(it, key) {
+  if (key === 'amount') return it.kind === 'purchase' ? 'tx-debit' : 'tx-credit';
+  if (key === 'debit') return 'tx-debit';
+  if (key === 'credit') return 'tx-credit';
+  if (key === 'kind') return `tx-kind ${it.kind === 'purchase' ? 'buy' : 'pay'}`;
+  if (key === 'internal') return 'tx-internal-note-cell';
+  if (key === 'running' || key === 'qty' || key === 'date' || key === 'due') return 'tx-nowrap';
+  return '';
+}
+
+function _partyTxHeadHtml(view) {
+  const cols = _partyTxVisibleCols(view);
+  const byKey = Object.fromEntries(_PARTY_TX_COLS.map(c => [c.key, c.label]));
+  return `<tr>${cols.map(k => `<th>${escapeHtml(byKey[k] || k)}</th>`).join('')}</tr>`;
+}
+
+// ردیف «مانده از قبل» / «مانده پایان دوره» (فقط وقتی بازه محدود است و ستون مانده یا مبلغ هست).
+function _partyTxBalanceRowHtml(view, cols, label, value) {
+  if (!cols.length) return '';
+  const idx = cols.includes('running') ? cols.indexOf('running') : -1;
+  if (idx < 0) {
+    return `<tr class="tx-balance-row"><td colspan="${cols.length}">${escapeHtml(label)}: <strong>${escapeHtml(_partyTxBalanceText(view, value))}</strong></td></tr>`;
+  }
+  const rest = cols.length - idx - 1;
+  const before = idx > 0 ? `<td colspan="${idx}">${escapeHtml(label)}</td>` : '';
+  const after = rest > 0 ? `<td colspan="${rest}">${idx === 0 ? escapeHtml(label) : ''}</td>` : '';
+  return `<tr class="tx-balance-row">${before}<td class="tx-nowrap"><strong>${escapeHtml(_partyTxBalanceText(view, value))}</strong></td>${after}</tr>`;
+}
+
+async function _partyTxConfirmInternalOut(view) {
+  if (!_partyTxHasInternal(view)) return true;
+  const msg = 'قالب «داخلی» یادداشت‌های داخلی شما را هم دارد. اگر برای مشتری یا تأمین‌کننده می‌فرستید، اول قالب را عوض کنید. ادامه می‌دهید؟';
+  if (typeof tpConfirm === 'function') return !!(await tpConfirm(msg));
+  return true;
+}
+
+function _partyTxScrollToEnd() {
+  requestAnimationFrame(() => {
+    const box = document.querySelector('#tx-invoice-sheet .tx-invoice-table');
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+}
+
+function setPartyTxTemplate(template) {
+  const view = window._partyTxPrintPayload;
+  if (!view || !_PARTY_TX_TEMPLATES[template]) return;
+  view.template = template;
+  view.cols = _partyTxColsFor(view, template);
+  _rerenderPartyTxModal();
+}
+
+function togglePartyTxCol(key, on) {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  const allowed = _partyTxColsAllowed(view, view.template).map(c => c.key);
+  const set = new Set(view.cols || []);
+  if (on) set.add(key); else set.delete(key);
+  const cols = allowed.filter(k => set.has(k));
+  if (!cols.length) { showToast('حداقل یک ستون لازم است', 'error'); _rerenderPartyTxModal(); return; }
+  view.cols = cols;
+  _partyTxPersistCols(view.template, cols);
+  _rerenderPartyTxModal();
+}
+
+function resetPartyTxCols() {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  const def = (_PARTY_TX_TEMPLATES[view.template] || _PARTY_TX_TEMPLATES.customer).cols;
+  const allowed = new Set(_partyTxColsAllowed(view, view.template).map(c => c.key));
+  view.cols = def.filter(k => allowed.has(k));
+  _partyTxPersistCols(view.template, view.cols);
+  _rerenderPartyTxModal();
+}
+
+
 function _partyTxShiftJalali(str, months, days) {
   const p = parseJalali(str) || todayJalali();
   if (months) return formatJalali(...addJalaliMonths(p[0], p[1], p[2], months));
@@ -2485,15 +2675,28 @@ function _partyTxPeriodRange(period, fromStr, toStr) {
 function _refreshPartyTxView(view) {
   const range = _partyTxPeriodRange(view.period, view.periodFrom, view.periodTo);
   view.periodLabel = range.label;
-  const filtered = (view.allItems || []).filter(it => {
+  const all = view.allItems || [];
+  const inRange = it => {
     if (view.period === 'all') return true;
     const key = jalaliKey(it.date);
     if (!key) return false;
     if (range.fromKey && key < range.fromKey) return false;
     if (range.toKey && key > range.toKey) return false;
     return true;
-  });
-  view.items = filtered.slice().reverse();
+  };
+  // ترتیب صورتحساب: قدیم ← جدید، تا مانده‌ی هر ردیف از بالا به پایین خوانده شود.
+  view.items = all.filter(inRange);
+  view.hasOpening = view.period !== 'all' && !!range.fromKey;
+  let opening = 0;
+  if (view.hasOpening) {
+    all.forEach(it => {
+      const key = jalaliKey(it.date);
+      if (key && key < range.fromKey && it.affectsBalance) opening = it.running;
+    });
+  }
+  view.openingBalance = opening;
+  const lastAffecting = view.items.filter(it => it.affectsBalance).pop();
+  view.closingBalance = lastAffecting ? lastAffecting.running : opening;
   view.periodPurchases = view.items.reduce((sum, it) => sum + (it.kind === 'purchase' ? Number(it.debit || 0) : 0), 0);
   view.periodPaid = view.items.reduce((sum, it) => sum + (it.kind === 'payment' && it.currency === 'تومان' ? Number(it.credit || 0) : 0), 0);
   view.statPurchases = view.period === 'all' ? view.totalAmount : view.periodPurchases;
@@ -2517,9 +2720,12 @@ function _rerenderPartyTxModal() {
   _refreshPartyTxView(view);
   const body = document.querySelector('#modal-overlay.tx-invoice-overlay .modal-body');
   if (!body) return;
+  const openCols = !!body.querySelector('.tx-cols-pick[open]');
   body.innerHTML = _partyTxModalHtml(view);
+  if (openCols) body.querySelector('.tx-cols-pick')?.setAttribute('open', '');
   if (typeof initDatePickers === 'function') initDatePickers();
   _bindPartyTxPeriodFields();
+  _partyTxScrollToEnd();
 }
 
 
@@ -2557,11 +2763,14 @@ function applyPartyTxCustomPeriod() {
   const periodNote = document.getElementById('tx-invoice-period');
   const purch = document.getElementById('tx-stat-purchases');
   const paid = document.getElementById('tx-stat-paid');
+  const thead = document.querySelector('#tx-invoice-sheet thead');
   const tbody = document.querySelector('#tx-invoice-sheet tbody');
   if (periodNote) periodNote.textContent = view.periodLabel || '';
   if (purch) purch.textContent = `${fmt(view.statPurchases)} ت`;
   if (paid) paid.textContent = `${fmt(view.statPaid)} ت`;
+  if (thead) thead.innerHTML = _partyTxHeadHtml(view);
   if (tbody) tbody.innerHTML = _partyTxRowsHtml(view);
+  _partyTxScrollToEnd();
 }
 
 
@@ -2580,35 +2789,65 @@ function _partyTxPublicDesc(it) {
 function _buildPartyTxItems(payload) {
   const items = [];
   const supplierMode = payload.mode === 'supplier';
+  const money = (n, cur) => `${fmt(n)}${cur && cur !== 'تومان' ? ' ' + cur : ''}`;
   (payload.sales || []).forEach(p => {
     const amount = supplierMode
       ? Number(p.total_amount || 0)
       : Number(p.total_amount || 0) + Number(p.initial_cost || 0);
+    const currency = supplierMode ? (p.currency || 'تومان') : (p.currency || 'تومان');
+    const start = (supplierMode ? p.date_jalali : p.start_date) || '';
+    let periodText = '';
+    const months = Number(p.repeat_months || 0);
+    if (!supplierMode && months > 0 && parseJalali(start)) {
+      const s = parseJalali(start);
+      const end = formatJalali(...addJalaliMonths(s[0], s[1], s[2], months));
+      periodText = `${DateService.disp(start) || start} تا ${DateService.disp(end) || end}`;
+    }
+    let qtyText = '';
+    if (supplierMode) {
+      const rows = Array.isArray(p.items) ? p.items.filter(x => x && (x.name || x.qty)) : [];
+      if (rows.length === 1) {
+        const r = rows[0];
+        qtyText = `${fa(Number(r.qty) || 0)} ${r.unit || ''} × ${money(Number(r.unit_price) || 0, currency)}`.replace(/\s+/g, ' ').trim();
+      } else if (rows.length > 1) qtyText = `${fa(rows.length)} قلم`;
+    } else {
+      const q = Number(p.quantity || 0);
+      const up = Number(p.unit_price || 0);
+      if (q && up) qtyText = `${fa(q)} × ${money(up, currency)}`;
+    }
     items.push({
       kind: 'purchase',
-      date: (supplierMode ? p.date_jalali : p.start_date) || '',
+      date: start,
       created_at: p.created_at || '',
       id: p.id,
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
       title: p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
       publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
       note: p.note || '',
+      invoiceNo: supplierMode ? String(p.invoice_no || '').trim() : '',
+      periodText,
+      qtyText,
+      due: (supplierMode ? (p.due_date || p.due_date_jalali) : p.payment_due_date) || '',
       debit: amount,
       credit: 0,
-      currency: supplierMode ? (p.currency || 'تومان') : 'تومان',
-      affectsBalance: supplierMode ? (p.currency || 'تومان') === 'تومان' : true,
+      currency,
+      affectsBalance: supplierMode ? currency === 'تومان' : true,
     });
   });
   (payload.payments || []).forEach(p => {
     const currency = p.currency || 'تومان';
+    const payLabel = _partyTxPaymentLabel(p.pkg_label);
+    const methodText = [p.method, p.account_label].filter(Boolean).join(' · ');
     items.push({
       kind: 'payment',
       date: p.date_jalali || '',
       created_at: p.created_at || '',
       id: p.id,
       memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
-      title: [_partyTxPaymentLabel(p.pkg_label), p.method, p.account_label].filter(Boolean).join(' · ')
+      title: [payLabel, methodText].filter(Boolean).join(' · ')
         || (supplierMode ? 'پرداخت به تامین‌کننده' : 'دریافت'),
+      payLabel,
+      methodText,
       publicNote: '',
       note: p.note || '',
       debit: 0,
@@ -2636,44 +2875,42 @@ function _buildPartyTxItems(payload) {
 
 
 function _partyTxRowsHtml(view, opts = {}) {
-  const forCustomer = !!opts.forCustomer;
-  const showMember = !!view.isGroup;
-  const cols = showMember ? 7 : 6;
+  const cols = _partyTxVisibleCols(view);
+  // یادداشت داخلی فقط وقتی ستونش در قالب «داخلی» انتخاب شده باشد؛ forCustomer آن را همیشه حذف می‌کند.
+  const visible = opts.forCustomer && !opts.allowInternal ? cols.filter(k => k !== 'internal') : cols;
   if (!(view.items || []).length) {
     const empty = view.period && view.period !== 'all' ? 'در این بازه خرید یا پرداختی ثبت نشده' : 'خرید یا پرداختی ثبت نشده';
-    return `<tr><td colspan="${cols}" class="tx-invoice-empty">${empty}</td></tr>`;
+    const opening = view.hasOpening ? _partyTxBalanceRowHtml(view, visible, 'مانده از قبل', view.openingBalance) : '';
+    return `${opening}<tr><td colspan="${visible.length || 1}" class="tx-invoice-empty">${empty}</td></tr>`;
   }
-  return view.items.map(it => {
-    const kind = it.kind === 'purchase'
-      ? (view?.mode === 'supplier' ? 'خرید (بدهی ما)' : 'خرید')
-      : (view?.mode === 'supplier' ? 'پرداخت' : 'دریافت');
-    const debit = it.debit ? fmt(it.debit) : '—';
-    const credit = it.credit
-      ? `${fmt(it.credit)}${it.currency && it.currency !== 'تومان' ? ' ' + escapeHtml(it.currency) : ''}`
-      : '—';
-    const desc = escapeHtml(_partyTxPublicDesc(it));
-    const internal = !forCustomer && String(it.note || '').trim()
-      ? `<div class="tx-internal-note" title="فقط برای شما؛ در چاپ، دانلود، کپی و لینک نمی‌آید">🔒 ${escapeHtml(it.note)}</div>`
-      : '';
-    return `<tr>
-      <td>${DateService.disp(it.date) || '—'}</td>
-      ${showMember ? `<td>${escapeHtml(it.memberName || '—')}</td>` : ''}
-      <td><span class="tx-kind ${it.kind === 'purchase' ? 'buy' : 'pay'}">${kind}</span></td>
-      <td>${desc || '—'}${internal}</td>
-      <td class="tx-debit">${debit}</td>
-      <td class="tx-credit">${credit}</td>
-      <td>${it.affectsBalance ? fmt(it.running) : '—'}</td>
-    </tr>`;
-  }).join('');
+  const rows = view.items.map(it => `<tr>${visible.map(k => {
+    const cls = _partyTxCellClass(it, k);
+    return `<td${cls ? ` class="${cls}"` : ''}>${escapeHtml(_partyTxCellText(view, it, k, visible))}</td>`;
+  }).join('')}</tr>`).join('');
+  if (!view.hasOpening) return rows;
+  return _partyTxBalanceRowHtml(view, visible, 'مانده از قبل', view.openingBalance)
+    + rows
+    + _partyTxBalanceRowHtml(view, visible, 'مانده پایان دوره', view.closingBalance);
 }
 
 
 function _partyTxModalHtml(view) {
-  const showMember = !!view.isGroup;
-  const balanceLabel = view.balance > 0 ? 'مانده بدهی' : view.balance < 0 ? 'اعتبار' : 'مانده حساب';
   const groupLink = view.familyId
     ? `<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openFamilyTransactions(${view.familyId})">صورتحساب گروه «${escapeHtml(view.familyName || '')}»</button>`
     : '';
+  const template = view.template || 'customer';
+  const tplChips = Object.entries(_PARTY_TX_TEMPLATES)
+    .filter(([key]) => !(key === 'supplier' && view.mode !== 'supplier') && !(key === 'customer' && view.mode === 'supplier'))
+    .map(([key, t]) => `<button type="button" class="tx-period-chip ${template === key ? 'active' : ''}" onclick="setPartyTxTemplate('${key}')">${escapeHtml(t.label)}</button>`).join('');
+  const colChecks = _partyTxColsAllowed(view, template).map(c => `
+    <label class="tx-col-check"><input type="checkbox" ${(view.cols || []).includes(c.key) ? 'checked' : ''} onchange="togglePartyTxCol('${c.key}', this.checked)"> ${escapeHtml(c.label)}</label>`).join('');
+  const internalWarn = _partyTxHasInternal(view)
+    ? '<div class="tx-tpl-warn">🔒 این قالب یادداشت‌های داخلی شما را هم نشان می‌دهد؛ برای ارسال به مشتری نیست.</div>'
+    : '<div class="tx-tpl-hint">پیش‌نمایش: همین جدول چاپ، دانلود، کپی و با لینک فرستاده می‌شود.</div>';
+  const walletCard = Number(view.wallet || 0)
+    ? `<div class="tx-invoice-stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ت</div></div>`
+    : '';
+  const status = Number(view.balance || 0);
   return `
     <div class="tx-invoice" id="tx-invoice-sheet">
       <div class="tx-invoice-head">
@@ -2689,7 +2926,7 @@ function _partyTxModalHtml(view) {
         ${groupLink}
       </div>
       <div class="tx-invoice-period">
-        <div class="tx-invoice-period-chips" role="group" aria-label="بازه فاکتور">
+        <div class="tx-invoice-period-chips" role="group" aria-label="بازه صورتحساب">
           <button type="button" class="tx-period-chip ${view.period === 'all' ? 'active' : ''}" onclick="setPartyTxPeriod('all')">همه</button>
           <button type="button" class="tx-period-chip ${view.period === 'week' ? 'active' : ''}" onclick="setPartyTxPeriod('week')">یک هفته اخیر</button>
           <button type="button" class="tx-period-chip ${view.period === 'month' ? 'active' : ''}" onclick="setPartyTxPeriod('month')">یک ماه اخیر</button>
@@ -2698,45 +2935,53 @@ function _partyTxModalHtml(view) {
         ${view.period === 'custom' ? `<div class="tx-invoice-period-custom">
           <div>${calendarDateFieldHtml('tx-period-from', view.periodFrom, 'از تاریخ', false)}</div>
           <div>${calendarDateFieldHtml('tx-period-to', view.periodTo, 'تا تاریخ', false)}</div>
-        </div>` : ''}
-        <div class="tx-invoice-period-label" id="tx-invoice-period">${escapeHtml(view.periodLabel || '')}</div>
+        </div>` : `<div class="tx-invoice-period-label" id="tx-invoice-period">${escapeHtml(view.periodLabel || '')}</div>`}
+      </div>
+      <div class="tx-tpl">
+        <div class="tx-tpl-row">
+          <span class="tx-tpl-label">قالب برای:</span>
+          <div class="tx-invoice-period-chips" role="group" aria-label="قالب صورتحساب">${tplChips}</div>
+          <details class="tx-cols-pick">
+            <summary>ستون‌ها ▾</summary>
+            <div class="tx-cols-list">${colChecks}</div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetPartyTxCols()">برگشت به پیش‌فرض این قالب</button>
+          </details>
+        </div>
+        ${internalWarn}
       </div>
       <div class="tx-invoice-stats">
         <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ت</div></div>
-        <div class="tx-invoice-stat"><div class="k">جمع دریافت</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ت</div></div>
-        <div class="tx-invoice-stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ت</div></div>
-        <div class="tx-invoice-stat"><div class="k">${balanceLabel}</div><div class="v">${view.isGroup ? familyBalanceHtml(view.balance) : balanceHtml(view.balance)}</div></div>
+        <div class="tx-invoice-stat"><div class="k">${view.mode === 'supplier' ? 'جمع پرداخت' : 'جمع دریافت'}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ت</div></div>
+        ${walletCard}
+        <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
       </div>
       <div class="tx-invoice-table">
         <table>
-          <thead><tr>
-            <th>تاریخ</th>
-            ${showMember ? '<th>عضو</th>' : ''}
-            <th>نوع</th>
-            <th>شرح</th>
-            <th>بدهکار</th>
-            <th>بستانکار</th>
-            <th>مانده</th>
-          </tr></thead>
+          <thead>${_partyTxHeadHtml(view)}</thead>
           <tbody>${_partyTxRowsHtml(view)}</tbody>
         </table>
       </div>
-      <div class="tx-invoice-foot">مانده نهایی پس از کسر کیف پول: <strong>${view.isGroup ? familyBalanceHtml(view.balance) : balanceHtml(view.balance)}</strong></div>
+      <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
     </div>`;
 }
 
 
 function _partyTxDocumentHtml(view, autoPrint) {
-  const showMember = !!view.isGroup;
-  const printScript = autoPrint ? '<' + 'script>window.onload=()=>{window.focus();setTimeout(()=>window.print(),300);</' + 'script>' : '';
-  const balanceLabel = view.balance > 0 ? 'مانده بدهی' : view.balance < 0 ? 'اعتبار' : 'مانده حساب';
-  const balanceText = `${view.balance > 0 ? '' : view.balance < 0 ? 'اعتبار ' : ''}${fmt(Math.abs(view.balance))} تومان`;
-  const rows = _partyTxRowsHtml(view, { forCustomer: true })
+  const printScript = autoPrint ? '<' + 'script>window.onload=()=>{window.focus();setTimeout(()=>window.print(),300);};</' + 'script>' : '';
+  const internal = _partyTxHasInternal(view);
+  const status = Number(view.balance || 0);
+  const rows = _partyTxRowsHtml(view, { forCustomer: true, allowInternal: internal })
     .replaceAll('class="tx-kind buy"', 'style="color:#111827;font-weight:700"')
     .replaceAll('class="tx-kind pay"', 'style="color:#059669;font-weight:700"')
     .replaceAll('class="tx-debit"', 'style="color:#b91c1c;white-space:nowrap"')
     .replaceAll('class="tx-credit"', 'style="color:#059669;white-space:nowrap"')
+    .replaceAll('class="tx-nowrap"', 'style="white-space:nowrap"')
+    .replaceAll('class="tx-internal-note-cell"', 'style="color:#6b7280;font-size:11px"')
+    .replaceAll('class="tx-balance-row"', 'style="background:#f9fafb;font-weight:700"')
     .replaceAll('class="tx-invoice-empty"', 'style="text-align:center;color:#6b7280;padding:28px 10px"');
+  const headCols = _partyTxVisibleCols(view).filter(k => internal || k !== 'internal');
+  const byKey = Object.fromEntries(_PARTY_TX_COLS.map(c => [c.key, c.label]));
+  const kicker = view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : 'صورتحساب خرید و دریافت';
   return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(view.title)}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -2752,6 +2997,7 @@ body{direction:rtl;font-family:Tahoma,Arial,sans-serif;color:#1f2937;background:
 .stat{border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px}
 .stat .k{font-size:10px;color:#6b7280}
 .stat .v{font-size:13px;font-weight:800;margin-top:2px}
+.internal{border:1px dashed #9ca3af;color:#374151;border-radius:8px;padding:6px 10px;margin-bottom:12px;font-size:11px}
 table{width:100%;border-collapse:collapse}
 th,td{padding:7px 8px;border-bottom:1px solid #e5e7eb;text-align:right;vertical-align:top}
 th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5db}
@@ -2762,17 +3008,18 @@ th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5
 @page{size:A4;margin:14mm}
 @media print{body{max-width:none;padding:0}}
 </style></head><body>
-<div class="head"><div><div class="brand">${escapeHtml(view.brand)}</div><div class="kicker">صورتحساب خرید و دریافت</div></div><div class="issued">تاریخ صدور: ${DateService.disp(view.issued) || escapeHtml(view.issued || '')}${view.periodLabel ? `<div>دوره: ${escapeHtml(view.periodLabel)}</div>` : ''}</div></div>
+<div class="head"><div><div class="brand">${escapeHtml(view.brand)}</div><div class="kicker">${kicker}</div></div><div class="issued">تاریخ صدور: ${DateService.disp(view.issued) || escapeHtml(view.issued || '')}${view.periodLabel ? `<div>دوره: ${escapeHtml(view.periodLabel)}</div>` : ''}</div></div>
 <div class="party"><div class="party-name">${escapeHtml(view.partyName)}</div>${view.partySub ? `<div class="party-sub">${escapeHtml(view.partySub)}</div>` : ''}</div>
+${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یادداشت‌های داخلی؛ برای ارسال به مشتری نیست.</div>' : ''}
 <div class="stats">
   <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} تومان</div></div>
-  <div class="stat"><div class="k">جمع دریافت دوره</div><div class="v">${fmt(view.statPaid)} تومان</div></div>
+  <div class="stat"><div class="k">${view.mode === 'supplier' ? 'جمع پرداخت دوره' : 'جمع دریافت دوره'}</div><div class="v">${fmt(view.statPaid)} تومان</div></div>
   ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} تومان</div></div>` : ''}
-  <div class="stat"><div class="k">${balanceLabel}</div><div class="v">${balanceText}</div></div>
+  <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
 </div>
-<table><thead><tr><th>تاریخ</th>${showMember ? '<th>عضو</th>' : ''}<th>نوع</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th><th>مانده</th></tr></thead><tbody>${rows}</tbody></table>
-<div class="foot"><span>مانده نهایی پس از کسر کیف پول</span><strong>${balanceText}</strong></div>
-<div class="sign"><div>مهر و امضای صادرکننده<span></span></div><div>رسید مشتری<span></span></div></div>
+<table><thead><tr>${headCols.map(k => `<th>${escapeHtml(byKey[k] || k)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+<div class="foot"><span>${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}</span><strong>${escapeHtml(_partyTxBalanceText(view, status))} تومان</strong></div>
+<div class="sign"><div>مهر و امضای صادرکننده<span></span></div><div>${view.mode === 'supplier' ? 'رسید تأمین‌کننده' : 'رسید مشتری'}<span></span></div></div>
 ${printScript}</body></html>`;
 }
 
@@ -2787,10 +3034,15 @@ function _openPartyTransactions(payload) {
     issued: formatJalali(...todayJalali()),
     brand: (META && META.appTitle) || 'TeamPulse',
   };
+  view.template = payload.template || (payload.mode === 'supplier' ? 'supplier' : 'customer');
+  view.cols = _partyTxColsFor(view, view.template);
   _refreshPartyTxView(view);
   window._partyTxPrintPayload = view;
+  const canSendToAccount = view.mode !== 'supplier' && view.partyKind && view.partyId != null
+    && !(typeof _teamAccessSession === 'function' && _teamAccessSession());
   openModal('📑 تراکنش‌ها', _partyTxModalHtml(view), [
-    { label: '🖨 چاپ فاکتور', cls: 'btn-primary', action: 'printPartyTransactions()' },
+    { label: '🖨 چاپ صورتحساب', cls: 'btn-primary', action: 'printPartyTransactions()' },
+    ...(canSendToAccount ? [{ label: '📤 ارسال به حساب مشتری', cls: 'btn-ghost', action: 'openPartyTxSendPanel()' }] : []),
     { label: '↗ اشتراک لینک', cls: 'btn-ghost', action: 'sharePartyTransactionsLink()' },
     { label: '⬇ دانلود', cls: 'btn-ghost', action: 'downloadPartyTransactions()' },
     { label: '📋 کپی', cls: 'btn-ghost', action: 'copyPartyTransactions()' },
@@ -2798,6 +3050,7 @@ function _openPartyTransactions(payload) {
   ], { overlayClass: 'tx-invoice-overlay' });
   if (typeof initDatePickers === 'function') initDatePickers();
   _bindPartyTxPeriodFields();
+  _partyTxScrollToEnd();
 }
 
 
@@ -2807,32 +3060,27 @@ function _partyTxFilename(view) {
 
 
 function _partyTxPlainText(view) {
-  const showMember = !!view.isGroup;
-  const balanceLabel = view.balance > 0 ? 'مانده بدهی' : view.balance < 0 ? 'اعتبار' : 'مانده حساب';
-  const balanceText = `${view.balance < 0 ? 'اعتبار ' : ''}${fmt(Math.abs(view.balance))} تومان`;
+  const internal = _partyTxHasInternal(view);
+  const cols = _partyTxVisibleCols(view).filter(k => internal || k !== 'internal');
+  const status = Number(view.balance || 0);
   const lines = [
     view.brand,
-    'صورتحساب خرید و دریافت',
+    view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : 'صورتحساب خرید و دریافت',
     view.partyName,
     view.partySub,
     `تاریخ صدور: ${DateService.disp(view.issued) || view.issued || ''}`,
     view.periodLabel ? `دوره: ${view.periodLabel}` : '',
+    internal ? '(نسخه‌ی داخلی — برای ارسال به مشتری نیست)' : '',
     '',
   ];
+  if (view.hasOpening) lines.push(`مانده از قبل: ${_partyTxBalanceText(view, view.openingBalance)}`);
   (view.items || []).forEach(it => {
-    const kind = it.kind === 'purchase'
-      ? (view?.mode === 'supplier' ? 'خرید (بدهی ما)' : 'خرید')
-      : (view?.mode === 'supplier' ? 'پرداخت' : 'دریافت');
-    const amount = it.kind === 'purchase'
-      ? fmt(it.debit)
-      : `${fmt(it.credit)}${it.currency && it.currency !== 'تومان' ? ' ' + it.currency : ''}`;
-    const desc = _partyTxPublicDesc(it);
-    const member = showMember && it.memberName ? ` · ${it.memberName}` : '';
-    lines.push(`${DateService.disp(it.date) || '—'} · ${kind}${member} · ${desc || '—'} · ${amount} · مانده ${it.affectsBalance ? fmt(it.running) : '—'}`);
+    lines.push(cols.map(k => _partyTxCellText(view, it, k, cols)).join(' · '));
   });
   if (!(view.items || []).length) lines.push('خرید یا پرداختی ثبت نشده');
+  if (view.hasOpening) lines.push(`مانده پایان دوره: ${_partyTxBalanceText(view, view.closingBalance)}`);
   if (Number(view.wallet || 0)) lines.push(`کیف پول: ${fmt(view.wallet)} تومان`);
-  lines.push(`${balanceLabel}: ${balanceText}`);
+  lines.push(`${_partyTxStatusTitle(view, status)}: ${_partyTxBalanceText(view, status)} تومان`);
   return lines.filter(line => line !== undefined && line !== null).join('\n');
 }
 
@@ -2840,6 +3088,7 @@ function _partyTxPlainText(view) {
 function printPartyTransactions() {
   const view = window._partyTxPrintPayload;
   if (!view) { showToast('صورتحساب آماده چاپ نیست', 'error'); return; }
+  // پنجره باید همزمان با کلیک باز شود (popup blocker)؛ هشدار نسخه‌ی داخلی داخل خود سند است.
   const popup = window.open('', '_blank', 'width=900,height=760');
   if (!popup) { showToast('مرورگر اجازه بازکردن پنجره پرینت را نداد', 'error'); return; }
   popup.document.open();
@@ -2848,10 +3097,11 @@ function printPartyTransactions() {
 }
 
 
-function downloadPartyTransactions() {
+async function downloadPartyTransactions() {
   const view = window._partyTxPrintPayload;
   if (!view) { showToast('صورتحساب آماده دانلود نیست', 'error'); return; }
-  const blob = new Blob(['\ufeff' + _partyTxDocumentHtml(view, false)], { type: 'application/msword;charset=utf-8' });
+  if (!await _partyTxConfirmInternalOut(view)) return;
+  const blob = new Blob(['﻿' + _partyTxDocumentHtml(view, false)], { type: 'application/msword;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -2864,9 +3114,10 @@ function downloadPartyTransactions() {
 }
 
 
-function copyPartyTransactions() {
+async function copyPartyTransactions() {
   const view = window._partyTxPrintPayload;
   if (!view) { showToast('صورتحساب آماده کپی نیست', 'error'); return; }
+  if (!await _partyTxConfirmInternalOut(view)) return;
   copyToClipboard(_partyTxPlainText(view), 'متن صورتحساب کپی شد ✓');
 }
 
@@ -2883,6 +3134,8 @@ async function openStudentTransactions(studentId) {
   ]);
   const member = { id: s.id, name: s.name, lname: s.lname };
   _openPartyTransactions({
+    partyKind: 'student',
+    partyId: s.id,
     title: `صورتحساب ${s.name} ${s.lname}`.trim(),
     partyName: `${s.name} ${s.lname}`.trim(),
     partySub: [s.phone, s.organization_name].filter(Boolean).join(' · '),
@@ -2905,6 +3158,8 @@ async function openFamilyTransactions(familyId) {
   if (!data) return showToast('گروه پیدا نشد', 'error');
   const f = data.family;
   _openPartyTransactions({
+    partyKind: 'family',
+    partyId: f.id,
     title: `صورتحساب گروه ${f.name}`,
     partyName: f.name,
     partySub: (f.members || []).map(m => `${m.name} ${m.lname}`.trim()).join('، '),

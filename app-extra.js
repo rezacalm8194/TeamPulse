@@ -4018,7 +4018,7 @@ async function renderInstructions(instrSearch) {
 
   if (instrSearch) {
     requestAnimationFrame(() => {
-      const si = document.querySelector('#topbar-actions .table-search input');
+      const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input');
       if (si) { si.focus(); try { si.setSelectionRange(instrSearch.length, instrSearch.length); } catch(e){} }
     });
   }

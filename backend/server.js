@@ -210,6 +210,7 @@ app.use('/api/data', require('./routes/data'));
 app.use('/api/admin', adminLimiter, require('./routes/admin'));
 app.use('/api/sync', require('./routes/sync'));
 app.use('/api/share', require('./routes/share'));
+app.use('/api/party-links', require('./routes/partyLinksRoute'));
 app.use('/api/bale', require('./routes/bale'));
 app.use('/api/reminders', require('./routes/reminders'));
 app.use('/api/wallet', require('./routes/wallet'));

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3fe5528dd4';
+const TP_ASSET_V = 'tp6937476ac5';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -66,6 +66,10 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openAddSupplierStudent', 'openSupplierTransactions', '_suppliersShowMore',
   'openSupplierForm', 'openSupplierEditForm', 'saveSupplierForm'
 ].forEach(name => _tpLazyFor('app-suppliers.js', name));
+[
+  'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
+  '_partyInboxBannerHtml', 'openReceivedStatements'
+].forEach(name => _tpLazyFor('app-partylinks.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
   '_openTodo135Picker', '_assignTodo135Slot', '_assignHabitTo135Slot', '_clearTodo135Slot', '_addTodoTo135Slot',
@@ -11435,7 +11439,7 @@ let stuChip = 'all';
 let stuChipsExpanded = false;
 function currentStudentAccountSearch() {
   const cur = document.querySelector('#content .income-inline-search input') ||
-              document.querySelector('#topbar-actions .table-search input') ||
+              document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
               document.querySelector('#content .table-search input');
   return cur ? cur.value : '';
 }
@@ -12031,7 +12035,7 @@ async function _paintStudentsUi(search = '') {
   setContent(html);
   _tpBindLazyLoaders();
 
-  const si = document.querySelector('#topbar-actions .table-search input') ||
+  const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
              document.querySelector('#content .table-search input');
   if (si && search) {
     si.focus();
@@ -16464,6 +16468,7 @@ async function sharePartyTransactionsLink() {
   const view = window._partyTxPrintPayload;
   if (!view) { showToast('صورتحساب آماده نیست', 'error'); return; }
   if (typeof _evalShare !== 'function') { showToast('اشتراک در دسترس نیست', 'error'); return; }
+  if (typeof _partyTxConfirmInternalOut === 'function' && !await _partyTxConfirmInternalOut(view)) return;
   const html = _partyTxDocumentHtml(view, false);
   const name = view.partyName || 'صورتحساب';
   await _evalShare(_partyTxFilename(view) + '.html', html, 'صورتحساب', name);
@@ -20946,16 +20951,17 @@ function setContent(html) {
   }
 }
 function updateTopbarActions(html) {
-  // Save search state before rebuild
-  const prev = document.querySelector('#topbar-actions .table-search input');
+  // Save search state before rebuild (روی موبایل جستجو در نوار زیر topbar است)
+  const prev = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input');
   const prevVal = prev ? prev.value : null;
   const prevPos = prev ? prev.selectionStart : null;
   
   document.getElementById('topbar-actions').innerHTML = html;
+  _tpPlacePageSearch();
   
   // Restore search focus after rebuild — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود
   if (prevVal) {
-    const next = document.querySelector('#topbar-actions .table-search input');
+    const next = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input');
     if (next && next.value === prevVal) {
       next.closest('.table-search')?.classList.add('tb-search-open');
       next.focus();
@@ -20963,6 +20969,52 @@ function updateTopbarActions(html) {
     }
   }
 }
+
+// روی موبایل بالای هر صفحه دکمه‌ی «جست‌وجوی سریع» کل برنامه (🔍) هست. جستجوی مخصوص
+// صفحه هم اگر در topbar بماند به یک ذره‌بین دوم جمع می‌شود و دو ذره‌بین کنار هم
+// گیج‌کننده است. پس روی موبایل، کادر جستجوی صفحه به یک نوار کامل بالای محتوا می‌رود
+// (همان کاری که برای درآمد با income-inline-search شده). روی دسکتاپ تغییری نیست.
+const _TP_PAGE_SEARCH_MQ = '(max-width: 768px)';
+function _tpPageSearchIsMobile() {
+  try { return window.matchMedia(_TP_PAGE_SEARCH_MQ).matches; } catch (e) { return window.innerWidth <= 768; }
+}
+function _tpPlacePageSearch() {
+  const actions = document.getElementById('topbar-actions');
+  const content = document.getElementById('content');
+  if (!actions || !content || !content.parentNode) return;
+  let slot = document.getElementById('tp-page-search');
+  const mobile = _tpPageSearchIsMobile();
+  const inTopbar = actions.querySelector('.table-search:not(.income-topbar-search)');
+  if (!mobile) {
+    // برگشت به دسکتاپ (مثلاً چرخش تبلت): کادر را به topbar برگردان
+    const moved = slot && slot.querySelector('.table-search');
+    if (moved && !inTopbar) actions.insertBefore(moved, actions.firstChild);
+    if (slot) { slot.replaceChildren(); slot.hidden = true; }
+    return;
+  }
+  if (!inTopbar) {
+    // صفحه‌ی جدید جستجو ندارد؛ کادر صفحه‌ی قبلی نباید بماند
+    if (slot) { slot.replaceChildren(); slot.hidden = true; }
+    return;
+  }
+  if (!slot) {
+    slot = document.createElement('div');
+    slot.id = 'tp-page-search';
+    slot.className = 'tp-page-search';
+    content.parentNode.insertBefore(slot, content);
+  }
+  inTopbar.classList.remove('tb-search-open');
+  slot.replaceChildren(inTopbar);
+  slot.hidden = false;
+}
+(function _tpPageSearchWatch() {
+  try {
+    const mq = window.matchMedia(_TP_PAGE_SEARCH_MQ);
+    const onChange = () => _tpPlacePageSearch();
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  } catch (e) {}
+})();
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 let isDark = true;
@@ -26263,8 +26315,23 @@ async function _doReset() {
   }
 }
 
+// بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
+function _tpSchedulePartyLinkChecks() {
+  if (window._tpPartyLinkChecksScheduled) return;
+  window._tpPartyLinkChecksScheduled = true;
+  setTimeout(async () => {
+    try {
+      let pending = null;
+      try { pending = localStorage.getItem('tp_pending_party_link'); } catch (e) {}
+      if (pending) await _tpCheckPendingPartyLink();
+      await _tpCheckReceivedStatements();
+    } catch (e) { /* offline / chunk unavailable */ }
+  }, 4000);
+}
+
 async function _authOnSuccess() {
   window._tpAccountDeactivated = false;
+  _tpSchedulePartyLinkChecks();
   if (typeof _cancelScheduledServerPush === 'function') _cancelScheduledServerPush();
   const pendingInvite = localStorage.getItem(TEAM_PENDING_INVITE_KEY);
   if (pendingInvite) {
@@ -26865,6 +26932,11 @@ async function _initAuth() {
   const teamInviteToken = urlParams.get('team_invite');
   if (teamInviteToken) {
     localStorage.setItem(TEAM_PENDING_INVITE_KEY, teamInviteToken);
+  }
+  // لینک اتصال صورتحساب (app-partylinks.js): بعد از ورود پرسیده می‌شود.
+  const partyLinkToken = urlParams.get('party_link');
+  if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {
+    try { localStorage.setItem('tp_pending_party_link', partyLinkToken); } catch (e) {}
   }
 
   // پاک کردن URL param بدون reload، ولی hash صفحه فعلی را نگه دار
