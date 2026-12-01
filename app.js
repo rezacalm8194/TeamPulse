@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1fef84195b';
+const TP_ASSET_V = 'tpc038ffac6a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13818,7 +13818,6 @@ async function openSessionDetail(sessionId) {
       <div class="detail-row"><span class="detail-key">عنوان</span><span class="detail-val">${escapeHtml(session.title) || '—'}</span></div>
       <div class="detail-row"><span class="detail-key">تاریخ</span><span class="detail-val">${DateService.disp(session.date_jalali)} (${jalaliWeekdayName(session.date_jalali)})</span></div>
       <div class="detail-row"><span class="detail-key">اهمیت</span><span class="detail-val">${session.importance==='key' ? 'مهم و کلیدی' : 'معمولی'}</span></div>
-      ${_sessionRatingDetailHtml(session)}
     </div>
     <div class="detail-section">
       <h3>توضیحات کامل</h3>
@@ -14008,14 +14007,6 @@ function _sessionEditorFieldsHtml(opts) {
           </div>
           <input type="hidden" id="f-ses-importance" value="${importance}">
         </div>
-        <div class="meta-row" title="در رتبه‌بندی «در خطر ریزش» استفاده می‌شود">
-          <span class="meta-icon">🎯</span>
-          <div class="seg-sm" id="f-ses-rating-seg">
-            <button type="button" data-val="like" class="${opts.rating === 'like' ? 'active' : ''}" onclick="_setSessionRatingSeg('like')">👍 عملگرا بود</button>
-            <button type="button" data-val="dislike" class="${opts.rating === 'dislike' ? 'active' : ''}" onclick="_setSessionRatingSeg('dislike')">👎 عملگرا نبود</button>
-          </div>
-          <input type="hidden" id="f-ses-rating" value="${opts.rating === 'like' || opts.rating === 'dislike' ? opts.rating : ''}">
-        </div>
       </div>
     </div>
 
@@ -14063,7 +14054,7 @@ function _sessionEditorFieldsHtml(opts) {
         <button type="button" onclick="_toggleAdvSes()" id="f-ses-adv-btn" class="ses-adv-toggle">
           <span id="f-ses-adv-arrow">▶</span>
           <span>⋮ تنظیمات بیشتر</span>
-          ${extraHas ? '<span class="ses-sec-count">●</span>' : ''}
+          ${extraHas || opts.rating === 'like' || opts.rating === 'dislike' ? '<span class="ses-sec-count">●</span>' : ''}
         </button>
         <div id="f-ses-adv-body" style="display:none;padding-top:8px">
           <div class="form-group full" style="margin:0 0 12px">
@@ -14076,6 +14067,14 @@ function _sessionEditorFieldsHtml(opts) {
               ${richToolbar('f-ses-extra')}
               <textarea class="form-textarea" id="f-ses-extra" rows="3" placeholder="نکات تکمیلی، یادداشت‌های اضافه...">${escapeHtml(opts.extraNote || '')}</textarea>
             </div>
+          </div>
+          <div class="form-group full ses-adv-check" title="در رتبه‌بندی «در خطر ریزش» استفاده می‌شود">
+            <label style="font-weight:600">⚡ انرژی ${_entityWord()}</label>
+            <div class="seg-sm" id="f-ses-rating-seg" style="margin-inline-start:auto">
+              <button type="button" data-val="like" class="${opts.rating === 'like' ? 'active' : ''}" onclick="_setSessionRatingSeg('like')" aria-label="انرژی خوب" title="انرژی خوب">👍</button>
+              <button type="button" data-val="dislike" class="${opts.rating === 'dislike' ? 'active' : ''}" onclick="_setSessionRatingSeg('dislike')" aria-label="انرژی پایین" title="انرژی پایین">👎</button>
+            </div>
+            <input type="hidden" id="f-ses-rating" value="${opts.rating === 'like' || opts.rating === 'dislike' ? opts.rating : ''}">
           </div>
           <div class="form-group full ses-adv-check">
             <input type="checkbox" id="f-ses-add-topic">
