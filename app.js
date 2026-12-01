@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp7acd8dc0d6';
+const TP_ASSET_V = 'tp3b9d9126d5';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -638,6 +638,47 @@ function jalaliWeekdayName(dateStr) {
 // WEB API — replaces Electron IPC with localStorage + Google Drive sync
 // ═══════════════════════════════════════════════════════════════════════════
 const DB_KEY = 'coaching_reza_v3';
+
+// ── کدام حساب صاحب داده‌ی داخل حافظه است ──
+// داده‌ی حافظه فقط به همان حساب/میزکاری فرستاده می‌شود که از آن بارگذاری شده.
+// هر جابه‌جایی درست (میزکار، هم‌تیمی، ورود مدیر) window._activeDBKey را عوض
+// می‌کند و همین، قفل را آزاد می‌کند. اگر حساب مقصد بدون عوض شدن کلید تغییر کند
+// (مثلاً هم‌تیمی از حساب کارفرما خارج شده و ذخیره‌ی بستن صفحه هنوز در راه
+// است)، ارسال متوقف می‌شود تا داده‌ی کارفرما در حساب شخصی او نوشته نشود.
+(function () {
+  let activeKey = window._activeDBKey;
+  try {
+    Object.defineProperty(window, '_activeDBKey', {
+      configurable: true,
+      get() { return activeKey; },
+      set(value) {
+        if (value !== activeKey) window._tpBoundSyncIdentity = null;
+        activeKey = value;
+      },
+    });
+  } catch (e) {}
+})();
+function _tpSyncIdentity() {
+  let team = null;
+  try { team = typeof _teamAccessSession === 'function' ? _teamAccessSession() : null; } catch (e) {}
+  const owner = team ? String(team.ownerUserId || '') : String((typeof _sbUser !== 'undefined' && _sbUser?.id) || '');
+  if (!owner) return null;
+  let workspace = 'default';
+  try { workspace = _currentAccountId(); } catch (e) {}
+  return owner + '|' + workspace;
+}
+function _tpSyncTargetIsSafe(where) {
+  if (window._leavingTeamAccess) return false;
+  const identity = _tpSyncIdentity();
+  if (!identity) return false;
+  if (!window._tpBoundSyncIdentity) {
+    window._tpBoundSyncIdentity = identity;
+    return true;
+  }
+  if (window._tpBoundSyncIdentity === identity) return true;
+  console.warn('[TeamPulse] sync blocked: data belongs to another account', { where, from: window._tpBoundSyncIdentity, to: identity });
+  return false;
+}
 const RESTORE_PROTECT_KEY = 'tp_restore_protect_until';
 const RESTORE_SIGNATURE_KEY = 'tp_restore_expected_signature';
 const SERVER_SYNC_PENDING_PREFIX = 'tp_pending_server_sync_';
@@ -9757,6 +9798,7 @@ async function _teamSwitchTo(target) {
     }
     // ۲) مثل «خروج از دسترسی هم‌تیمی»: جلوی هر sync را بگیر تا داده‌ی این حساب در حساب مقصد نوشته نشود
     window._leavingTeamAccess = true;
+    window._serverDataEtag = null;
     clearInterval(window._syncInterval);
     clearInterval(window._pollInterval);
     clearTimeout(window._pollInterval);
@@ -24045,6 +24087,7 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
     const accId = teamSession?.ownerUserId || _sbUser?.id;
     if (teamSession) window._teamOwnerDataReady = true;
     if (!accId || !_sbSession?.token) return null;
+    if (!_tpSyncTargetIsSafe('todo-delta')) return null;
     try {
       if (teamSession) _clearTodoDeltaSyncBlock(todoSnapshot.id);
       if (window._serverSyncInFlight && !teamSession) await window._serverSyncInFlight.catch(() => null);
@@ -24316,6 +24359,7 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
   }
   if (_fullSyncConflictPendingMatchesCurrentData() && _readServerSyncPending()?.reason === 'conflict-merged-stopped') return null;
   if (window._leavingTeamAccess) return null;
+  if (!_tpSyncTargetIsSafe('sync')) return null;
   if (!_sbUser || !_sbSession?.token) return null;
   if (_adoptManualRestoreFromLocalStorage('before-sync')) {
     _forceNextServerSync();
@@ -25929,6 +25973,7 @@ function _flushPendingServerSyncKeepalive() {
   if (!_sbUser?.id || !_sbSession?.token) return;
   const teamSession = _teamAccessSession();
   if (teamSession && !teamSession.ownerUserId) return;
+  if (!_tpSyncTargetIsSafe('pagehide')) return;
   const diverged = _localDataDivergedFromServerBaseline();
   const pending = _hasServerSyncPending();
   if (!diverged && !pending) return;
