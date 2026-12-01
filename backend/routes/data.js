@@ -42,6 +42,8 @@ const {
   teamWritableCollections,
   teamCanReadCollection,
   teamCanReadDocumentKey,
+  teamTodoCategoriesForGrant,
+  normalizeTeamTodoCategories,
   filterTeamInstructionsForRead,
   TEAM_COLLECTION_READ_PERMISSIONS,
   TEAM_STUDENT_RELATED_COLLECTIONS,
@@ -415,9 +417,10 @@ function getTeamGrant(req, targetId, workspaceId) {
       member?.staff_id || member?.staffId
     );
     const instructionFolders = instructionFoldersFromMember(member, []);
+    const todoCategories = normalizeTeamTodoCategories(member?.todo_categories ?? member?.todoCategories);
     // Never return null here: null means "owner" to every write path, so a
     // teammate with no permissions would get full owner write access.
-    return { email: requesterEmail, userId: req.user.id, permissions, staffId, instructionFolders };
+    return { email: requesterEmail, userId: req.user.id, permissions, staffId, instructionFolders, todoCategories };
   }
   const storedPermissions = parseJsonArray(grant.permissions);
   const member = memberFromWorkspaceData(targetId, workspaceId, requesterEmail, grant.invite_id);
@@ -430,7 +433,8 @@ function getTeamGrant(req, targetId, workspaceId) {
       grant.staff_id || member?.staff_id || member?.staffId
     );
   const instructionFolders = instructionFoldersFromMember(member, grant.instruction_folders);
-  return { email: requesterEmail, userId: req.user.id, permissions, staffId, instructionFolders };
+  const todoCategories = normalizeTeamTodoCategories(member?.todo_categories ?? member?.todoCategories);
+  return { email: requesterEmail, userId: req.user.id, permissions, staffId, instructionFolders, todoCategories };
 }
 
 function persistGrantStaffId(targetId, workspaceId, grant) {
@@ -501,7 +505,7 @@ function sanitizeDataForTeamMember(data, grant) {
   const ownStaff = ownStaffRowsForGrant(clean, grant);
   const ownStaffIds = ownStaffIdsForGrant(clean, grant);
   clean.todos = Array.isArray(clean.todos)
-    ? clean.todos.filter(todo => todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds))
+    ? clean.todos.filter(todo => todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant)))
     : [];
   if (!permissions.includes('goals')) clean.goals = [];
   if (!permissions.includes('habits')) clean.habits = [];
@@ -863,7 +867,7 @@ router.get('/:accountId/todos/stats', auth, async (req, res) => {
       const staffData = (await loadDocumentPartsAsync(db, workspace.storageKey, ['staff'])).data;
       const ownStaffIds = ownStaffIdsForGrant(staffData, grant);
       const visible = loadAllTodos(db, workspace.storageKey)
-        .filter(todo => todoVisibleToTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds));
+        .filter(todo => todoVisibleToTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds, teamTodoCategoriesForGrant(grant)));
       return res.json({
         total: visible.length,
         active: visible.filter(todo => !todo.archived).length,
@@ -893,7 +897,7 @@ router.get('/:accountId/todos', auth, async (req, res) => {
     if (grant) {
       const staffData = (await loadDocumentPartsAsync(db, workspace.storageKey, ['staff'])).data;
       const ownStaffIds = ownStaffIdsForGrant(staffData, grant);
-      filter = todo => todoVisibleToTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds);
+      filter = todo => todoVisibleToTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds, teamTodoCategoriesForGrant(grant));
     }
     const page = loadTodosPage(db, workspace.storageKey, {
       limit: req.query.limit,

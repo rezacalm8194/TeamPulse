@@ -109,11 +109,36 @@ function todoRootId(todo) {
     todo?.id;
 }
 
-function todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds = new Set()) {
+// Task categories a manager can open to a teammate in «هم‌تیمی‌ها». By
+// default a teammate sees only customer tasks (plus tasks given to them).
+const TEAM_TODO_CATEGORY_KEYS = Object.freeze(['clients', 'general', 'routine', 'personal']);
+const TEAM_TODO_DEFAULT_CATEGORIES = Object.freeze(['clients']);
+
+function normalizeTeamTodoCategories(raw) {
+  if (!Array.isArray(raw)) return TEAM_TODO_DEFAULT_CATEGORIES.slice();
+  return [...new Set(raw.map(v => String(v || '').trim()).filter(v => TEAM_TODO_CATEGORY_KEYS.includes(v)))];
+}
+
+function teamTodoCategoriesForGrant(grant) {
+  return normalizeTeamTodoCategories(grant?.todoCategories ?? grant?.todo_categories);
+}
+
+function todoCategoryKey(todo) {
+  const cat = String(todo?.category || '').trim();
+  return cat || 'general';
+}
+
+// allowedCategories: array from teamTodoCategoriesForGrant(grant); null means
+// no category limit (legacy callers/tests).
+function todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds = new Set(), allowedCategories = null) {
   const visibility = todo?.visibility || (todo?.assignee_id ? 'assignee' : 'private');
-  if (permissions.includes('todo_view_team') || permissions.includes('todo_manage_staff')) return true;
+  // A task given to the teammate, or explicitly shared with their email, is
+  // always theirs to see whatever its category.
   if (permissions.includes('todo_view_assigned') && todoAssignedToMember(todo, memberEmail, ownStaffIds)) return true;
   if (permissions.includes('todo_view_shared') && todoSharedWith(todo).map(x => x.toLowerCase()).includes(memberEmail)) return true;
+  // Everything else only within the categories the manager opened.
+  if (Array.isArray(allowedCategories) && !allowedCategories.includes(todoCategoryKey(todo))) return false;
+  if (permissions.includes('todo_view_team') || permissions.includes('todo_manage_staff')) return true;
   if (permissions.includes('todo_view_clients') && String(todo?.category || '') === 'clients') return true;
   if (visibility === 'team' && permissions.includes('todo_view_shared')) return true;
   return false;
@@ -557,7 +582,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     if (
       requestedDelete &&
       canDeleteThisTodo &&
-      todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds)
+      todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant))
     ) {
       return null;
     }
@@ -566,7 +591,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     const assignedToMember = todoAssignedToMember(oldTodo, memberEmail, ownStaffIds) ||
       todoAssignedToMember(incoming, memberEmail, ownStaffIds);
     // Whoever may tick their own tasks may also see them for that tick.
-    const visible = todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds) ||
+    const visible = todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant)) ||
       (assignedToMember && canCompleteAssigned);
     if (!visible) return oldTodo;
     const canCompleteOwn = assignedToMember && (
@@ -737,6 +762,10 @@ module.exports = {
   todoRootId,
   todoSharedWith,
   todoVisibleToTeamMember,
+  TEAM_TODO_CATEGORY_KEYS,
+  TEAM_TODO_DEFAULT_CATEGORIES,
+  normalizeTeamTodoCategories,
+  teamTodoCategoriesForGrant,
   existingTodoTombstones,
   mergeTodoTombstones,
   mergeAllowedTeamTodos,

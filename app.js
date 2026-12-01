@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6937476ac5';
+const TP_ASSET_V = 'tp7acd8dc0d6';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9353,10 +9353,14 @@ function _todoCanView(t) {
   if (!_todoBelongsToActiveAccount(t)) return false;
   if (!_isTeamGuest()) return true;
   const email = _teamEmail();
-  if (_teamPerm('todo_view_team') || _teamPerm('todo_manage_staff')) return true;
   if (_teamPerm('todo_view_assigned') && _todoIsOwnAssigned(t)) return true;
   if (_teamPerm('todo_view_shared') && _todoSharedWith(t).map(x => x.toLowerCase()).includes(email)) return true;
+  // بقیه‌ی کارها فقط در دسته‌هایی که مدیر برای این هم‌تیمی باز کرده.
+  const cats = _teamTodoCategories();
+  if (Array.isArray(cats) && !cats.includes(String(t?.category || '').trim() || 'general')) return false;
+  if (_teamPerm('todo_view_team') || _teamPerm('todo_manage_staff')) return true;
   if (_teamPerm('todo_view_clients') && String(t?.category || '') === 'clients') return true;
+  if ((t?.visibility || '') === 'team' && _teamPerm('todo_view_shared')) return true;
   return false;
 }
 function _todoCanComplete(t) {
@@ -15167,6 +15171,47 @@ function _teamInstructionFolderPicker(prefix, selected, enabled = false) {
   </div>`;
 }
 
+// دسته‌بندی کارهایی که هم‌تیمی می‌بیند (همان قاعده‌ی سرور در teamTodoMerge.js).
+// کارهایی که به خودِ او سپرده یا با ایمیلش به اشتراک گذاشته شده همیشه دیده می‌شوند.
+const TEAM_TODO_CATEGORY_OPTIONS = [
+  { val:'clients',  label:'👥 مشتریان' },
+  { val:'general',  label:'🌐 عمومی' },
+  { val:'routine',  label:'🔄 روتین‌ها' },
+  { val:'personal', label:'🧘 شخصی' },
+];
+const TEAM_TODO_DEFAULT_CATEGORIES = ['clients'];
+function _normalizeTeamTodoCategories(raw) {
+  if (!Array.isArray(raw)) return TEAM_TODO_DEFAULT_CATEGORIES.slice();
+  const allowed = TEAM_TODO_CATEGORY_OPTIONS.map(o => o.val);
+  return [...new Set(raw.map(v => String(v || '').trim()).filter(v => allowed.includes(v)))];
+}
+function _teamTodoCategoryPicker(prefix, selected) {
+  const sel = new Set(_normalizeTeamTodoCategories(selected));
+  const boxes = TEAM_TODO_CATEGORY_OPTIONS.map(o => `<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border2);border-radius:9px;background:var(--bg3);cursor:pointer">
+      <input type="checkbox" class="${prefix}-team-todo-cat" value="${o.val}" ${sel.has(o.val)?'checked':''} style="width:16px;height:16px;accent-color:var(--accent)">
+      <span style="font-size:12px;font-weight:700;color:var(--text)">${o.label}</span>
+    </label>`).join('');
+  return `<div id="${prefix}-team-todo-cat-panel" style="margin-top:14px;padding:12px;border:1px solid rgba(244,114,182,.25);border-radius:12px;background:rgba(244,114,182,.04)">
+    <div style="font-size:13px;font-weight:800;color:var(--text)">دسته‌بندی کارهای قابل مشاهده</div>
+    <div style="font-size:11px;color:var(--text3);line-height:1.7;margin-bottom:10px">هم‌تیمی فقط کارهای دسته‌های انتخاب‌شده را می‌بیند. کارهایی که مستقیم به خودش سپرده شده همیشه دیده می‌شوند. پیش‌فرض: فقط مشتریان.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:7px">${boxes}</div>
+  </div>`;
+}
+function _teamSelectedTodoCategories(prefix) {
+  return [...document.querySelectorAll(`.${prefix}-team-todo-cat:checked`)].map(x => x.value);
+}
+function _teamTodoCategories() {
+  const session = _teamAccessSession();
+  if (!session) return null;
+  const email = String(session.email || '').trim().toLowerCase();
+  const staffId = String(session.staffId || session.staff_id || '');
+  const member = (_db.team_members || []).find(m =>
+    m && m.status !== 'حذف‌شده' &&
+    ((email && String(m.email || '').trim().toLowerCase() === email) ||
+     (staffId && String(m.staff_id || m.staffId || '') === staffId)));
+  return _normalizeTeamTodoCategories(member?.todo_categories ?? member?.todoCategories);
+}
+
 function _teamSelectedInstructionFolders(prefix) {
   const all = document.getElementById(`${prefix}-team-folder-all`);
   if (all?.checked) return [];
@@ -15315,6 +15360,7 @@ async function _createTeamInvite() {
   member.role_key = roleKey;
   member.permissions = permissions;
   member.instruction_folders = instructionFolders;
+  member.todo_categories = _teamSelectedTodoCategories('new');
   member.updated_at = new Date().toISOString();
   member.invite_link = _teamInviteLink(member);
   if (!existing) _db.team_members.unshift(member);
@@ -15376,6 +15422,7 @@ function _openEditTeamMember(id) {
       ${_teamPermCards('edit', permissions)}
     </div>
     ${_teamInstructionFolderPicker('edit', member.instruction_folders || [], permissions.includes('instructions'))}
+    ${_teamTodoCategoryPicker('edit', member.todo_categories ?? member.todoCategories)}
   `, [
     {label:'ذخیره دسترسی', cls:'btn-primary', action:`_saveTeamMemberEdit('${id}')`},
     {label:'انصراف', cls:'btn-ghost', action:'closeModal()'},
@@ -15395,6 +15442,7 @@ async function _saveTeamMemberEdit(id) {
   member.role_key = roleKey;
   member.permissions = permissions;
   member.instruction_folders = permissions.includes('instructions') ? _teamSelectedInstructionFolders('edit') : [];
+  member.todo_categories = _teamSelectedTodoCategories('edit');
   member.updated_at = new Date().toISOString();
   member.invite_link = _teamInviteLink(member);
   _save();
@@ -15515,6 +15563,7 @@ function _teamSettingsHtml() {
         ${_teamPermCards('new', TEAM_ROLE_PRESETS.assistant_manager.permissions)}
       </div>
       ${_teamInstructionFolderPicker('new', [], false)}
+      ${_teamTodoCategoryPicker('new', TEAM_TODO_DEFAULT_CATEGORIES)}
       <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
         <button class="btn btn-primary" onclick="_createTeamInvite()">ساخت و کپی لینک دعوت</button>
         <button class="btn btn-ghost" onclick="_teamSelectAll('new', false)">پاک کردن انتخاب‌ها</button>
