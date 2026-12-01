@@ -2534,9 +2534,16 @@ function _partyTxStatusTitle(view, n) {
   return v > 0 ? 'مبلغ قابل پرداخت' : 'اعتبار (طلب) شما';
 }
 
+// واژه‌ی پرداخت‌ها: صورتحسابی که به مشتری می‌رود از دید مشتری نوشته می‌شود («خرید» و «پرداخت»)،
+// تا برای هر دو طرف یک معنی بدهد. فقط قالب «داخلی» (برای خود کسب‌وکار) «دریافت» می‌گوید.
+function _partyTxPayWord(view) {
+  if (view?.mode === 'supplier') return 'پرداخت';
+  return view?.template === 'internal' ? 'دریافت' : 'پرداخت';
+}
+
 function _partyTxKindLabel(view, it) {
   if (it.kind === 'purchase') return view?.mode === 'supplier' ? 'خرید' : 'خرید';
-  return view?.mode === 'supplier' ? 'پرداخت' : 'دریافت';
+  return _partyTxPayWord(view);
 }
 
 // مقدار متنی هر ستون (بدون HTML) — مشترک بین جدول، چاپ و کپی.
@@ -2548,7 +2555,7 @@ function _partyTxCellText(view, it, key, cols) {
     case 'kind': return _partyTxKindLabel(view, it);
     case 'item': {
       if (it.kind === 'purchase') return _partyTxPublicDesc(it) || '—';
-      const base = it.payLabel || (view?.mode === 'supplier' ? 'پرداخت' : 'دریافت وجه');
+      const base = it.payLabel || (view?.mode === 'supplier' ? 'پرداخت' : `${_partyTxPayWord(view)} وجه`);
       const extra = cols.includes('method') ? '' : it.methodText;
       return [base, extra].filter(Boolean).join(' · ');
     }
@@ -2922,7 +2929,7 @@ function _partyTxModalHtml(view) {
       <div class="tx-invoice-head">
         <div>
           <div class="tx-invoice-brand">${escapeHtml(view.brand)}</div>
-          <div class="tx-invoice-kicker">${view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : 'صورتحساب خرید و دریافت'}</div>
+          <div class="tx-invoice-kicker" id="tx-kicker">${view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : `صورتحساب خرید و ${_partyTxPayWord(view)}`}</div>
         </div>
         <div class="tx-invoice-issued">تاریخ صدور: ${DateService.disp(view.issued) || view.issued}</div>
       </div>
@@ -2957,7 +2964,7 @@ function _partyTxModalHtml(view) {
       </div>
       <div class="tx-invoice-stats">
         <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ت</div></div>
-        <div class="tx-invoice-stat"><div class="k">${view.mode === 'supplier' ? 'جمع پرداخت' : 'جمع دریافت'}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ت</div></div>
+        <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ت</div></div>
         ${walletCard}
         <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
       </div>
@@ -2987,7 +2994,7 @@ function _partyTxDocumentHtml(view, autoPrint) {
     .replaceAll('class="tx-invoice-empty"', 'style="text-align:center;color:#6b7280;padding:28px 10px"');
   const headCols = _partyTxVisibleCols(view).filter(k => internal || k !== 'internal');
   const byKey = Object.fromEntries(_PARTY_TX_COLS.map(c => [c.key, c.label]));
-  const kicker = view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : 'صورتحساب خرید و دریافت';
+  const kicker = view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : `صورتحساب خرید و ${_partyTxPayWord(view)}`;
   return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(view.title)}</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -3019,7 +3026,7 @@ th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5
 ${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یادداشت‌های داخلی؛ برای ارسال به مشتری نیست.</div>' : ''}
 <div class="stats">
   <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} تومان</div></div>
-  <div class="stat"><div class="k">${view.mode === 'supplier' ? 'جمع پرداخت دوره' : 'جمع دریافت دوره'}</div><div class="v">${fmt(view.statPaid)} تومان</div></div>
+  <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} تومان</div></div>
   ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} تومان</div></div>` : ''}
   <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
 </div>
@@ -3073,7 +3080,7 @@ function _partyTxPlainText(view) {
   const status = Number(view.balance || 0);
   const lines = [
     view.brand,
-    view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : 'صورتحساب خرید و دریافت',
+    view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : `صورتحساب خرید و ${_partyTxPayWord(view)}`,
     view.partyName,
     view.partySub,
     `تاریخ صدور: ${DateService.disp(view.issued) || view.issued || ''}`,
