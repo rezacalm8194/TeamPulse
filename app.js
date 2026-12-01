@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp2470b8d35e';
+const TP_ASSET_V = 'tp3ebd9c26c1';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
