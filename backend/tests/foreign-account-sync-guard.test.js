@@ -87,3 +87,17 @@ test('server refuses a save built on another account\'s document, before the mer
   assert.equal(check('manager', 'E-MANAGER'), null);
   assert.equal(check('fatemeh', null), null);
 });
+
+test('هستی (staff of two businesses) switching manager → Fatemeh: manager data never saved into Fatemeh', () => {
+  const { ctx, state } = load();
+  state.user = { id: 'hasti' };
+  state.team = { ownerUserId: 'manager' };
+  ctx.window._activeDBKey = 'tp_team_manager_v3_default';
+  assert.equal(ctx._tpSyncTargetIsSafe('sync'), true);
+  // _teamSwitchTo writes the new session, page reload pending, memory = manager data
+  state.team = { ownerUserId: 'fatemeh' };
+  assert.equal(ctx._tpSyncTargetIsSafe('pagehide'), false);
+  // after reload the new account's key is set and Fatemeh's own data is loaded
+  ctx.window._activeDBKey = 'tp_team_fatemeh_v3_default';
+  assert.equal(ctx._tpSyncTargetIsSafe('sync'), true);
+});
