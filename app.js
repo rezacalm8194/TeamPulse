@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3b9d9126d5';
+const TP_ASSET_V = 'tp64e8ec17ab';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -27927,7 +27927,7 @@ function _updateTodoEndPreview() {
   const end = _todoEndTime(time, duration);
   preview.textContent = end
     ? 'پایان: ' + end + ' · مدت: ' + _todoDurationLabel(duration)
-    : 'با انتخاب ساعت، زمان پایان نمایش داده می‌شود';
+    : '';
 }
 
 function _canAutoRefresh({ allowTodoList = false, forceStaffLive = false, ignoreScroll = false } = {}) {

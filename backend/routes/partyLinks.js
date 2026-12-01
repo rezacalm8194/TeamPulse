@@ -95,7 +95,29 @@ function ensurePartyLinksSchema(db) {
       withdrawn_at TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_party_statements_link ON party_statements(link_id, created_at);
+    CREATE TABLE IF NOT EXISTS party_payment_claims (
+      id             TEXT PRIMARY KEY,
+      link_id        TEXT NOT NULL,
+      statement_id   TEXT,
+      amount         INTEGER NOT NULL,
+      currency       TEXT NOT NULL DEFAULT 'تومان',
+      paid_date      TEXT NOT NULL DEFAULT '',
+      method         TEXT NOT NULL DEFAULT '',
+      tracking       TEXT NOT NULL DEFAULT '',
+      note           TEXT NOT NULL DEFAULT '',
+      status         TEXT NOT NULL DEFAULT 'pending',
+      created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+      decided_at     TEXT,
+      decision_note  TEXT NOT NULL DEFAULT '',
+      seen_by_receiver_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_party_payment_claims_link ON party_payment_claims(link_id, status, created_at);
   `);
+  // ستون‌های پاسخ گیرنده (قدم ۲) روی جدول قبلی
+  const cols = new Set(db.prepare('PRAGMA table_info(party_statements)').all().map(c => c.name));
+  if (!cols.has('response_status')) db.exec("ALTER TABLE party_statements ADD COLUMN response_status TEXT");
+  if (!cols.has('response_note')) db.exec("ALTER TABLE party_statements ADD COLUMN response_note TEXT NOT NULL DEFAULT ''");
+  if (!cols.has('responded_at')) db.exec('ALTER TABLE party_statements ADD COLUMN responded_at TEXT');
 }
 
 // حذف کامل داده‌های اتصال یک حساب (برای حذف دائمی حساب).
@@ -103,6 +125,10 @@ function deletePartyLinksForAccount(db, accountId) {
   const has = name => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
   if (has('party_statements') && has('party_links')) {
     db.prepare(`DELETE FROM party_statements WHERE link_id IN (
+      SELECT id FROM party_links WHERE sender_account_id=? OR receiver_account_id=?)`).run(accountId, accountId);
+  }
+  if (has('party_payment_claims') && has('party_links')) {
+    db.prepare(`DELETE FROM party_payment_claims WHERE link_id IN (
       SELECT id FROM party_links WHERE sender_account_id=? OR receiver_account_id=?)`).run(accountId, accountId);
   }
   if (has('party_links')) db.prepare('DELETE FROM party_links WHERE sender_account_id=? OR receiver_account_id=?').run(accountId, accountId);
@@ -276,6 +302,7 @@ function createPartyLinksRouter(deps) {
       id: r.id, link_id: r.link_id, version: r.version, title: r.title, period_label: r.period_label,
       balance: r.balance, created_at: r.created_at, seen_at: r.seen_at || null,
       sender_name: r.sender_name, party_name: r.party_name,
+      response_status: r.response_status || null, response_note: r.response_note || '', responded_at: r.responded_at || null,
     }));
   }
 
@@ -317,6 +344,8 @@ function createPartyLinksRouter(deps) {
     res.json({
       id: row.id, version: row.version, title: row.title, period_label: row.period_label, balance: row.balance,
       created_at: row.created_at, seen_at: seenAt || null, sender_name: row.sender_name, party_name: row.party_name,
+      link_id: row.link_id, role: isSender ? 'sender' : 'receiver',
+      response_status: row.response_status || null, response_note: row.response_note || '', responded_at: row.responded_at || null,
       html: row.html,
     });
   });
@@ -326,6 +355,105 @@ function createPartyLinksRouter(deps) {
       WHERE s.id=? AND l.sender_account_id=?`).get(String(req.params.id || ''), req.user.id);
     if (!row) return res.status(404).json({ error: 'statement_not_found' });
     db.prepare('UPDATE party_statements SET withdrawn_at=? WHERE id=? AND withdrawn_at IS NULL').run(nowSql(), row.id);
+    res.json({ ok: true });
+  });
+
+  // ── پاسخ گیرنده به صورتحساب (قدم ۲) ──
+  function receiverStatement(id, me) {
+    const row = db.prepare(`SELECT s.*, l.receiver_account_id, l.sender_account_id, l.status AS link_status
+      FROM party_statements s JOIN party_links l ON l.id=s.link_id WHERE s.id=?`).get(String(id || ''));
+    if (!row || row.withdrawn_at || row.receiver_account_id !== me || row.link_status !== 'active' || !accountActive(row.sender_account_id)) return null;
+    return row;
+  }
+
+  router.post('/statements/:id/respond', requireAuth, (req, res) => {
+    const row = receiverStatement(req.params.id, req.user.id);
+    if (!row) return res.status(404).json({ error: 'statement_not_found' });
+    const status = String(req.body?.status || '');
+    if (!['confirmed', 'disputed', ''].includes(status)) return res.status(400).json({ error: 'invalid_status' });
+    const note = cleanText(req.body?.note, 1000);
+    if (status === 'disputed' && !note) return res.status(400).json({ error: 'note_required', message: 'لطفاً بنویسید کدام ردیف یا مبلغ درست نیست.' });
+    db.prepare('UPDATE party_statements SET response_status=?, response_note=?, responded_at=? WHERE id=?')
+      .run(status || null, status ? note : '', status ? nowSql() : null, row.id);
+    res.json({ ok: true });
+  });
+
+  // ── «پرداخت کردم» (قدم ۲) ──
+  function claimView(r, me) {
+    const asSender = r.sender_account_id === me;
+    return {
+      id: r.id, link_id: r.link_id, statement_id: r.statement_id || null,
+      amount: r.amount, currency: r.currency, paid_date: r.paid_date, method: r.method, tracking: r.tracking, note: r.note,
+      status: r.status, created_at: r.created_at, decided_at: r.decided_at || null, decision_note: r.decision_note || '',
+      sender_name: r.sender_name, party_name: r.party_name,
+      party_kind: asSender ? r.party_kind : undefined, party_id: asSender ? r.party_id : undefined,
+      receiver_name: asSender ? r.receiver_name : undefined,
+      role: asSender ? 'sender' : 'receiver',
+    };
+  }
+
+  router.post('/claims', requireAuth, (req, res) => {
+    const ws = workspaceOf(req, res, req.body?.workspace);
+    if (!ws) return;
+    const link = db.prepare(`SELECT * FROM party_links WHERE id=? AND receiver_account_id=? AND receiver_workspace_id=? AND status='active'`)
+      .get(String(req.body?.link_id || ''), req.user.id, ws);
+    if (!link || !accountActive(link.sender_account_id)) return res.status(404).json({ error: 'link_not_found', message: 'اتصال فعالی پیدا نشد.' });
+    const amount = Math.round(Number(req.body?.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1e13) return res.status(400).json({ error: 'invalid_amount', message: 'مبلغ را درست وارد کنید.' });
+    let statementId = null;
+    if (req.body?.statement_id) {
+      const st = db.prepare('SELECT id FROM party_statements WHERE id=? AND link_id=? AND withdrawn_at IS NULL').get(String(req.body.statement_id), link.id);
+      if (!st) return res.status(404).json({ error: 'statement_not_found' });
+      statementId = st.id;
+    }
+    const recent = db.prepare(`SELECT COUNT(*) AS n FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
+      WHERE l.receiver_account_id=? AND c.created_at > ?`).get(req.user.id, nowSql(-86400000)).n;
+    if (recent >= 50) return res.status(429).json({ error: 'too_many_claims' });
+    const paidDate = /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(String(req.body?.paid_date || '')) ? String(req.body.paid_date) : '';
+    const id = newId();
+    db.prepare(`INSERT INTO party_payment_claims (id, link_id, statement_id, amount, currency, paid_date, method, tracking, note, status, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,'pending',?)`).run(
+      id, link.id, statementId, amount, 'تومان', paidDate,
+      cleanText(req.body?.method, 60), cleanText(req.body?.tracking, 60), cleanText(req.body?.note, 500), nowSql()
+    );
+    res.json({ ok: true, id });
+  });
+
+  router.get('/claims', requireAuth, (req, res) => {
+    const ws = workspaceOf(req, res, req.query.workspace);
+    if (!ws) return;
+    const role = req.query.role === 'receiver' ? 'receiver' : 'sender';
+    const linkId = String(req.query.link_id || '');
+    const status = ['pending', 'confirmed', 'rejected', 'cancelled'].includes(String(req.query.status)) ? String(req.query.status) : '';
+    const where = role === 'sender'
+      ? 'l.sender_account_id=? AND l.sender_workspace_id=?'
+      : 'l.receiver_account_id=? AND l.receiver_workspace_id=?';
+    const rows = db.prepare(`SELECT c.*, l.sender_account_id, l.sender_name, l.party_name, l.party_kind, l.party_id, l.receiver_name
+      FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
+      WHERE ${where} AND l.status='active' AND (?='' OR l.id=?) AND (?='' OR c.status=?)
+      ORDER BY c.created_at DESC LIMIT 100`).all(req.user.id, ws, linkId, linkId, status, status);
+    res.json({ claims: rows.map(r => claimView(r, req.user.id)), pending: rows.filter(r => r.status === 'pending').length });
+  });
+
+  router.post('/claims/:id/decide', requireAuth, (req, res) => {
+    const decision = String(req.body?.decision || '');
+    if (!['confirmed', 'rejected'].includes(decision)) return res.status(400).json({ error: 'invalid_decision' });
+    const row = db.prepare(`SELECT c.id FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
+      WHERE c.id=? AND l.sender_account_id=? AND l.status='active'`).get(String(req.params.id || ''), req.user.id);
+    if (!row) return res.status(404).json({ error: 'claim_not_found' });
+    // فقط یک بار: اگر دستگاه دیگری زودتر تصمیم گرفته باشد، دوباره ثبت نمی‌شود.
+    const r = db.prepare(`UPDATE party_payment_claims SET status=?, decided_at=?, decision_note=? WHERE id=? AND status='pending'`)
+      .run(decision, nowSql(), cleanText(req.body?.note, 500), row.id);
+    if (!r.changes) return res.status(409).json({ error: 'already_decided', message: 'این پرداخت قبلاً بررسی شده است.' });
+    res.json({ ok: true });
+  });
+
+  router.post('/claims/:id/cancel', requireAuth, (req, res) => {
+    const row = db.prepare(`SELECT c.id FROM party_payment_claims c JOIN party_links l ON l.id=c.link_id
+      WHERE c.id=? AND l.receiver_account_id=?`).get(String(req.params.id || ''), req.user.id);
+    if (!row) return res.status(404).json({ error: 'claim_not_found' });
+    const r = db.prepare(`UPDATE party_payment_claims SET status='cancelled', decided_at=? WHERE id=? AND status='pending'`).run(nowSql(), row.id);
+    if (!r.changes) return res.status(409).json({ error: 'already_decided', message: 'این پرداخت قبلاً بررسی شده است.' });
     res.json({ ok: true });
   });
 
