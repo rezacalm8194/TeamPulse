@@ -147,3 +147,29 @@ test('print/download/copy/share warn on the internal template; auto-print script
   const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   assert.match(app, /_partyTxConfirmInternalOut\(view\)/);
 });
+
+// دوره‌های تقویمی صورتحساب: ماه جاری، ماه قبل (کامل)، امسال. تبدیل تاریخ از jalali.js واقعی.
+test('calendar periods: this month, full previous month, this year', () => {
+  const jsrc = fs.readFileSync(path.join(root, 'jalali.js'), 'utf8').replace(/\r\n/g, '\n');
+  const pick = name => { const m = new RegExp(`^function ${name}\\(`, 'm').exec(jsrc); return jsrc.slice(m.index, jsrc.indexOf('\n}\n', m.index) + 2); };
+  const jctx = { ...ctx, Math, Date };
+  vm.createContext(jctx);
+  vm.runInContext(['function div(a, b) { return Math.floor(a / b); }', 'function mod(a, b) { return a - div(a, b) * b; }',
+    pick('gregorianToJalali'), pick('jalaliToGregorian'),
+    'var JMONTHS = ' + JSON.stringify(['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند']) + ';',
+    extract('_partyTxShiftJalali'), extract('_partyTxPeriodRange')].join('\n'), jctx);
+  const tm = jctx._partyTxPeriodRange('this_month');
+  assert.equal(tm.fromStr, '1405/09/01');
+  assert.equal(tm.toStr, '1405/09/10');
+  assert.match(tm.label, /آذر/);
+  const lm = jctx._partyTxPeriodRange('last_month');
+  assert.equal(lm.fromStr, '1405/08/01');
+  assert.equal(lm.toStr, '1405/08/30', 'Aban has 30 days');
+  assert.match(lm.label, /آبان/);
+  const yr = jctx._partyTxPeriodRange('year');
+  assert.equal(yr.fromStr, '1405/01/01');
+  jctx.todayJalali = () => [1405, 1, 5];
+  const lmFarvardin = jctx._partyTxPeriodRange('last_month');
+  assert.equal(lmFarvardin.fromStr, '1404/12/01');
+  assert.match(lmFarvardin.label, /اسفند/);
+});
