@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc038ffac6a';
+const TP_ASSET_V = 'tp43b4e9d2d0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -15889,7 +15889,7 @@ async function renderSettings() {
     <div class="detail-section" id="settings-todo-forms">
       <h3>📝 فرم‌های کار</h3>
       <p style="font-size:11px;color:var(--text3);margin-bottom:10px;line-height:1.9">
-        برای کارهایی که هر بار اطلاعات مشخصی لازم دارند (مثلاً لوکیشن، نام مشتری، شماره اتاق، تعداد، شماره تماس) فرم بساز تا موقع ساخت کار به‌جای توضیحات پر شود.
+        برای کارهایی که هر بار اطلاعات مشخصی لازم دارند (مثلاً نام مشتری، آدرس، شماره تماس) فرم بساز تا موقع ساخت کار به‌جای توضیحات پر شود.
         اگر فیلدهای الزامی تا یک روز قبل پر نشده باشند، کار با هشدار «اطلاعات ناقص» نشان داده می‌شود و شب قبل نوتیفیکیشن می‌آید.
       </p>
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -27562,7 +27562,7 @@ const TODO_FORM_TYPES = {
   phone: '📞 شماره تماس',
   date: '📅 تاریخ',
   time: '🕐 ساعت',
-  location: '📍 لوکیشن / آدرس',
+  location: '📍 آدرس',
   select: '📋 انتخاب از لیست',
 };
 

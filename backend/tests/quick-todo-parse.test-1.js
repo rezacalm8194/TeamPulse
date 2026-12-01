@@ -400,7 +400,7 @@ test('quick todo marks whether the date was said explicitly (form date fills onl
 test('customer-info preset asks for the city before the location, and quick text fills it', () => {
   const start = todos.indexOf('const _TODO_FORM_PRESET_SHINION');
   const preset = todos.slice(start, todos.indexOf('];', start));
-  const order = ['شماره تماس', "'شهر', type: 'text'", "'لوکیشن', type: 'location'"].map(x => preset.indexOf(x));
+  const order = ['شماره تماس', "'شهر', type: 'text'", "'آدرس', type: 'location'"].map(x => preset.indexOf(x));
   assert.ok(order.every(i => i > 0), order.join(','));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
 
