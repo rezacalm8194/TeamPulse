@@ -87,13 +87,47 @@ function publicUser(user) {
   };
 }
 
+// شماره‌ی خارج از ایران (با کد کشور). فعلاً تأیید پیامکی ندارد؛ فقط برای تماس ذخیره می‌شود.
+function normalizeIntlPhone(value) {
+  let phone = String(value || '').trim().replace(/[^0-9+]/g, '');
+  if (phone.startsWith('00')) phone = '+' + phone.slice(2);
+  return /^\+[1-9]\d{7,14}$/.test(phone) && !phone.startsWith('+98') ? phone : '';
+}
+
+function phoneOwner(phone) {
+  return db.prepare('SELECT id, phone_verified_at, deleted_at FROM accounts WHERE phone=?').get(phone) || null;
+}
+const PHONE_REGISTERED = { error: 'phone_registered', message: 'این شماره قبلاً روی یک حساب ثبت و تأیید شده؛ وارد شو یا «فراموشی رمز» را بزن.' };
+
+// ثبت‌نام با شماره‌ی ایران، مرحله‌ی ۱: کد پیامکی. (۱۴۰۵/۰۹/۱۱)
+router.post('/register/phone/request', async (req, res) => {
+  const phone = normalizeIranPhone(req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'invalid phone' });
+  const owner = phoneOwner(phone);
+  if (owner && owner.deleted_at) return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+  if (owner && owner.phone_verified_at) return res.status(409).json(PHONE_REGISTERED);
+  try {
+    await otp.requestCode({ phone, purpose: 'register', ip: req.ip, shouldSend: true });
+  } catch (e) {
+    return otpErrorResponse(req, res, e);
+  }
+  res.json({ ok: true, ttl: 180 });
+});
+
+// ثبت‌نام. شماره‌ی ایران (۰۹…) فقط با کد پیامکی؛ خارج از ایران (foreign) بدون کد، شماره اختیاری با کد کشور.
+// اگر شماره روی حسابی بوده که هیچ‌وقت تأیید نشده، با اثبات مالکیت (کد) به حساب تازه منتقل می‌شود و
+// حساب قبلی فقط شماره‌اش را از دست می‌دهد (ورود با ایمیل و رمزش سر جایش است).
 router.post('/register', async (req, res) => {
   try {
     const { name, password, business_name, business_type } = req.body;
     const email = String(req.body.email || '').trim().toLowerCase();
-    const phone = normalizeIranPhone(req.body.phone);
-    if (!name || !email || !password || !phone)
+    const iranPhone = normalizeIranPhone(req.body.phone);
+    const foreign = !iranPhone && req.body.foreign === true;
+    const intlPhone = foreign ? normalizeIntlPhone(req.body.phone) : '';
+    if (!name || !email || !password || (!iranPhone && !foreign))
       return res.status(400).json({ error: 'name, email, phone, password required' });
+    if (foreign && String(req.body.phone || '').trim() && !intlPhone)
+      return res.status(400).json({ error: 'invalid phone', message: 'شماره را با کد کشور بنویس، مثلاً +4915112345678' });
     if (password.length < 8) return res.status(400).json({ error: 'password too short' });
     const exists = db.prepare('SELECT id, deleted_at FROM accounts WHERE lower(email)=?').get(email);
     if (exists) {
@@ -102,25 +136,35 @@ router.post('/register', async (req, res) => {
       }
       return res.status(409).json({ error: 'email already exists' });
     }
-    const phoneTaken = db.prepare('SELECT id, deleted_at FROM accounts WHERE phone=?').get(phone);
-    if (phoneTaken) {
-      if (phoneTaken.deleted_at) {
-        return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
-      }
-      return res.status(409).json({ error: 'phone already exists' });
+    const phone = iranPhone || intlPhone || null;
+    const owner = phone ? phoneOwner(phone) : null;
+    if (owner && owner.deleted_at) return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+    if (owner && (owner.phone_verified_at || !iranPhone)) {
+      return res.status(409).json(owner.phone_verified_at ? PHONE_REGISTERED : { error: 'phone already exists' });
+    }
+    if (iranPhone && !otp.verifyCode({ phone: iranPhone, purpose: 'register', code: req.body.code })) {
+      return res.status(400).json(INVALID_CODE);
     }
     const id = randomUUID();
     const hash = await bcrypt.hash(password, 10);
-    db.prepare('INSERT INTO accounts (id,name,email,phone,password,business_name,business_type) VALUES (?,?,?,?,?,?,?)').run(id, name, email, phone, hash, business_name||null, business_type||null);
+    db.transaction(() => {
+      if (owner) {
+        db.prepare("UPDATE accounts SET phone=NULL, updated_at=datetime('now') WHERE id=? AND phone_verified_at IS NULL").run(owner.id);
+        logger.audit('phone_reassigned', { requestId: req.requestId, actorUserId: id, targetUserId: owner.id, entityType: 'account', entityId: owner.id, metadata: { reason: 'verified_by_new_owner' } });
+      }
+      db.prepare(`INSERT INTO accounts (id,name,email,phone,phone_verified_at,password,business_name,business_type)
+        VALUES (?,?,?,?,?,?,?,?)`).run(id, name, email, phone, iranPhone ? new Date().toISOString().replace('T', ' ').slice(0, 19) : null,
+        hash, business_name || null, business_type || null);
+    })();
     const token = sign({ id, tv: currentTokenVersion(db, id) });
-    logger.info('registration_success', { requestId: req.requestId, userId: id });
-    res.status(201).json({ token, refresh_token: issueDeviceToken(req, id), user: { id, name, email, phone, business_name, role: 'owner' } });
+    logger.info('registration_success', { requestId: req.requestId, userId: id, phone: iranPhone ? 'verified' : (intlPhone ? 'intl' : 'none') });
+    res.status(201).json({ token, refresh_token: issueDeviceToken(req, id), user: { id, name, email, phone: phone || '', phone_verified: !!iranPhone, business_name, role: 'owner' } });
   } catch (e) {
     logger.error('registration_failed', { requestId: req.requestId, error: e });
     if (String(e.code || '').startsWith('SQLITE_CONSTRAINT')) {
       return res.status(409).json({ error: 'email already exists' });
     }
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'registration_failed' });
   }
 });
 

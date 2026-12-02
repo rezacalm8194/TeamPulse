@@ -92,3 +92,16 @@ test('auth routes: insecure reset closed, OTP routes present, login-by-code need
   assert.match(src, /!user\.phone_verified_at \|\| !otp\.verifyCode/);
   assert.doesNotMatch(src, /UPDATE accounts SET password=\?, updated_at=datetime\('now'\) WHERE id=\?"\)\.run\(hash, user\.id\);\s*\r?\n\s*bumpTokenVersion\(db, user\.id\);\s*\r?\n\s*\}\)\(\);\s*\r?\n\s*logger\.info\('password_reset_by_phone'/);
 });
+
+test('registration: Iranian mobile needs an SMS code; abroad allowed without code; gentle nudge for old accounts', () => {
+  const auth = fs.readFileSync(path.join(__dirname, '..', 'routes', 'auth.js'), 'utf8');
+  assert.ok(auth.includes("router.post('/register/phone/request'"));
+  assert.match(auth, /iranPhone && !otp\.verifyCode\(\{ phone: iranPhone, purpose: 'register'/);
+  assert.match(auth, /const foreign = !iranPhone && req\.body\.foreign === true/, '+98 numbers are never treated as foreign');
+  assert.match(auth, /UPDATE accounts SET phone=NULL[^;]*phone_verified_at IS NULL/, 'only an unverified number can move to its proven owner');
+  const app = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
+  assert.match(app, /id="auth-foreign"/);
+  assert.match(app, /_auth\.requestPhoneCode\('register', iranPhone\)/);
+  assert.match(app, /function _tpMaybeShowPhoneNudge\(\)/);
+  assert.match(app, /_tpPhoneNudgeAction\('never'\)/);
+});
