@@ -395,7 +395,7 @@ async function deliverIndexedItem(item) {
   if (kind === 'todo-form') {
     const todo = payload.todo || {};
     const missing = (Array.isArray(payload.missing) ? payload.missing : []).slice(0, 4).join('، ');
-    const title = `اطلاعات کار فردا کامل نیست: ${payload.title || todo.title || ''}`;
+    const title = (payload.sameDay ? 'اطلاعات کار امروز کامل نیست: ' : `اطلاعات کار فردا کامل نیست: `) + (payload.title || todo.title || '');
     console.log(`[Push] → todo-form "${payload.title || ''}" (account: ${accountId})`);
     const recipientData = await loadTodoRecipientData(ownerId, workspaceId);
     return deliverOnce(key, accountId, 'todo-form', () =>

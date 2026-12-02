@@ -361,6 +361,15 @@ function todoFormWarningMs(dateJalali) {
   return utc ? utc.getTime() : null;
 }
 
+// Fallback when the evening-before moment already passed (todo created late):
+// same day, 3 hours before the todo's time, or 08:00 Iran time when it has no time.
+function todoFormSameDayMs(dateJalali, timeStr) {
+  const hasTime = /^\d{1,2}:\d{2}/.test(String(timeStr || ''));
+  const base = jalaliToUTC(dateJalali, hasTime ? timeStr : '08:00');
+  if (!base) return null;
+  return hasTime ? base.getTime() - 3 * 60 * 60 * 1000 : base.getTime();
+}
+
 function personNameFrom(rows, id) {
   const row = (rows || []).find(item => String(item?.id) === String(id));
   if (!row) return '';
@@ -414,15 +423,23 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     const missing = todoFormMissing(t);
     if (!missing.length) continue;
     const scheduledDate = todoScheduledDate(t);
-    const fireMs = todoFormWarningMs(scheduledDate);
+    let fireMs = todoFormWarningMs(scheduledDate);
     if (fireMs == null) continue;
     const key = `todo-form:${accountId}:${t.id}:${scheduledDate}`;
     if (delivered.has(key)) continue;
-    if (!isCatchableOrFuture(fireMs, nowMs, catchUpFor(key))) continue;
+    let sameDay = false;
+    if (!isCatchableOrFuture(fireMs, nowMs, catchUpFor(key))) {
+      // شب قبل گذشته (مثلاً کار دیر ساخته شده): همان روز، ۳ ساعت قبل از کار یا ساعت ۸ صبح
+      const alt = todoFormSameDayMs(scheduledDate, t.time);
+      if (alt == null || alt <= nowMs) continue;
+      fireMs = alt;
+      sameDay = true;
+    }
     nextTimedMs = takeMin(nextTimedMs, fireMs);
     pushItem(items, key, 'todo-form', fireMs, {
       title: t.title,
       missing,
+      sameDay,
       todo: { ...compactTodo(t), scheduled_date: scheduledDate },
     });
   }
@@ -751,6 +768,7 @@ function listPushScanAccountIds(db, now, options = {}) {
 }
 
 module.exports = {
+  todoFormSameDayMs,
   IRAN_OFFSET_MS,
   PUSH_CATCH_UP_MS,
   DEFAULT_MAX_UNINDEXED,
