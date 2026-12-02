@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp709f24402a';
+const TP_ASSET_V = 'tp7b8f661b39';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22714,11 +22714,11 @@ function _getApiAuthToken() {
 }
 
 const _auth = {
-  async signUp(email, password, name, phone) {
+  async signUp(email, password, name, phone, opts = {}) {
     email = String(email || '').trim().toLowerCase();
     const res = await _apiFetch('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, name: name || '', phone: phone || '' })
+      body: JSON.stringify({ email, password, name: name || '', phone: phone || '', code: opts.code || '', foreign: !!opts.foreign })
     });
     const data = await _readApiJson(res);
     if (!res.ok) throw new Error(_apiErrorMessage(data, 'خطا در ثبت‌نام'));
@@ -22773,7 +22773,9 @@ const _auth = {
 
   // purpose: 'reset' (بازیابی رمز) یا 'login' (ورود با کد)
   async requestPhoneCode(purpose, phone) {
-    const path = purpose === 'login' ? '/api/auth/login/phone/request' : '/api/auth/forgot-password/request';
+    const path = purpose === 'login' ? '/api/auth/login/phone/request'
+      : purpose === 'register' ? '/api/auth/register/phone/request'
+      : '/api/auth/forgot-password/request';
     const res = await _apiFetch(path, { method: 'POST', body: JSON.stringify({ phone }) });
     const data = await _readApiJson(res);
     if (!res.ok) {
@@ -26353,9 +26355,11 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     (!isLogin ? '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">نام و نام خانوادگی</label>' +
     '<input class="form-input" id="auth-name" name="name" type="text" placeholder="مثلاً: رضا صفری" ' +
     'autocomplete="name" style="width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-phone\')"></div>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
+    '<div><label id="auth-phone-label" style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره موبایل</label>' +
     '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" ' +
-    'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-email\')"></div>' : '') +
+    'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-email\')">' +
+    '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text3);cursor:pointer">' +
+    '<input type="checkbox" id="auth-foreign" onchange="_authToggleForeign(this.checked)" style="width:14px;height:14px"> خارج از ایران هستم</label></div>' : '') +
     '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">ایمیل</label>' +
     '<input class="form-input" id="auth-email" name="username" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" type="email" placeholder="example@gmail.com" value="' + savedEmail + '" ' +
     'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-pass\')"></div>' +
@@ -26366,6 +26370,9 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     'style="position:absolute;left:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text3);font-size:16px">👁</button></div></div>' +
     pass2 +
     (isLogin ? rememberRow : captchaSection) +
+    (!isLogin ? '<div id="auth-reg-code-wrap" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده به موبایلت</label>' +
+      '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
+      '<button type="button" id="auth-resend-btn" onclick="_authResendRegisterCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>' : '') +
     '<button type="submit" class="btn btn-primary" id="auth-submit-btn" ' +
     'style="width:100%;padding:14px;font-size:15px;font-weight:700;border-radius:12px;letter-spacing:.3px">' +
     (isLogin ? '🔐 ورود به TeamPulse' : '✅ ایجاد حساب رایگان') + '</button>' +
@@ -26460,16 +26467,49 @@ async function _doAuth(mode) {
     return;
   }
 
+  let regCode = '';
+  let regForeign = false;
+  let regPhone = phone;
   if (mode === 'register') {
+    regForeign = !!document.getElementById('auth-foreign')?.checked;
+    const iranPhone = _normalizeAuthPhone(phone);
     if (!name) { _authMsg('نام را وارد کنید'); return; }
-    if (!/^09\d{9}$/.test(phone)) { _authMsg('شماره تماس باید ۱۱ رقم و با ۰۹ شروع شود'); return; }
+    if (iranPhone) regPhone = iranPhone;
+    else if (!regForeign) { _authMsg('شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود'); return; }
+    else if (phone && !/^(\+|00)[1-9]\d{7,14}$/.test(phone)) { _authMsg('شماره را با کد کشور بنویس، مثلاً +4915112345678'); return; }
     const pass2 = document.getElementById('auth-pass2')?.value || '';
     if (pass !== pass2) { _authMsg('رمزهای عبور یکسان نیستند'); return; }
-    const userAns = parseInt(document.getElementById('captcha-answer')?.value || '');
-    if (isNaN(userAns) || userAns !== _captchaAnswer) {
-      _authMsg('جواب تأیید امنیتی اشتباه است');
-      _refreshCaptcha();
+    const codeWrap = document.getElementById('auth-reg-code-wrap');
+    const codeStep = codeWrap && codeWrap.style.display !== 'none';
+    if (!codeStep) {
+      const userAns = parseInt(document.getElementById('captcha-answer')?.value || '');
+      if (isNaN(userAns) || userAns !== _captchaAnswer) {
+        _authMsg('جواب تأیید امنیتی اشتباه است');
+        _refreshCaptcha();
+        return;
+      }
+    }
+    // موبایل ایران: اول کد پیامکی (۱۴۰۵/۰۹/۱۱). خارج از ایران: بدون کد.
+    if (iranPhone && !codeStep) {
+      _authLoading(true, mode);
+      try {
+        await _auth.requestPhoneCode('register', iranPhone);
+        if (codeWrap) codeWrap.style.display = '';
+        const phoneEl = document.getElementById('auth-phone'); if (phoneEl) phoneEl.readOnly = true;
+        _authMsg('کد تأیید به موبایلت پیامک شد', 'success');
+        _authResendCountdown(90);
+        setTimeout(() => document.getElementById('auth-code')?.focus(), 50);
+      } catch (e) { _authMsg(_authOtpErrorText(e)); }
+      finally {
+        _authLoading(false, mode);
+        const btn = document.getElementById('auth-submit-btn');
+        if (btn && codeWrap && codeWrap.style.display !== 'none') btn.textContent = '✅ تأیید کد و ساخت حساب';
+      }
       return;
+    }
+    if (iranPhone) {
+      regCode = enDigits(document.getElementById('auth-code')?.value || '').replace(/\D/g, '');
+      if (regCode.length !== 5) { _authMsg('کد ۵ رقمی پیامک‌شده را وارد کن'); return; }
     }
   }
 
@@ -26479,7 +26519,7 @@ async function _doAuth(mode) {
       await _auth.signIn(email, pass);
       await _authOnSuccess();
     } else {
-      const data = await _auth.signUp(email, pass, name, phone);
+      const data = await _auth.signUp(email, pass, name, regPhone, { code: regCode, foreign: regForeign });
       if (data.token) {
         // حساب جدید باید سند خالی خودش را بگیرد، نه مرکز دانش / CRM
         // باقی‌مانده از نشست قبلی همین مرورگر.
@@ -26497,7 +26537,11 @@ async function _doAuth(mode) {
     }
   } catch(e) {
     const msg = e.message || '';
-    if (msg.includes('already registered') || msg.includes('already exists') || msg.includes('User already')) {
+    if (/invalid_code|کد درست نیست|قبلاً روی یک حساب ثبت/.test(msg)) {
+      _authMsg(_authOtpErrorText(e).replace('invalid_code', 'کد درست نیست یا منقضی شده است'));
+    } else if (msg.includes('phone already exists')) {
+      _authMsg('این شماره روی حساب دیگری ثبت شده است');
+    } else if (msg.includes('already registered') || msg.includes('already exists') || msg.includes('User already')) {
       _authMsg('این ایمیل قبلاً ثبت شده — وارد شو');
     } else if (msg.includes('Invalid login') || msg.includes('invalid_credentials') || msg.includes('Invalid')) {
       _authMsg('ایمیل یا رمز عبور اشتباه است');
@@ -26574,6 +26618,26 @@ async function _authRequestCode(mode) {
 async function _authResendCode() {
   const mode = document.getElementById('auth-pass2') ? 'reset' : 'otp';
   try { await _authRequestCode(mode); } catch (e) {
+    _authMsg(_authOtpErrorText(e));
+    if (e.retryAfter) _authResendCountdown(Math.min(Number(e.retryAfter) || 60, 3600));
+  }
+}
+
+function _authToggleForeign(on) {
+  const label = document.getElementById('auth-phone-label');
+  const input = document.getElementById('auth-phone');
+  if (label) label.textContent = on ? 'شماره موبایل با کد کشور (اختیاری)' : 'شماره موبایل';
+  if (input) input.placeholder = on ? '+4915112345678' : '09123456789';
+}
+
+async function _authResendRegisterCode() {
+  const phone = _normalizeAuthPhone(document.getElementById('auth-phone')?.value || '');
+  if (!phone) return;
+  try {
+    await _auth.requestPhoneCode('register', phone);
+    _authMsg('کد دوباره پیامک شد', 'success');
+    _authResendCountdown(90);
+  } catch (e) {
     _authMsg(_authOtpErrorText(e));
     if (e.retryAfter) _authResendCountdown(Math.min(Number(e.retryAfter) || 60, 3600));
   }
@@ -26694,9 +26758,52 @@ function _tpSchedulePartyLinkChecks() {
   }, 4000);
 }
 
+// یادآوری ملایم (بستنی) برای حساب‌هایی که شماره‌ی تأییدشده ندارند؛ کسی را مجبور یا بیرون نمی‌کند.
+const TP_PHONE_NUDGE_KEY = 'tp_phone_nudge_v1';
+function _tpMaybeShowPhoneNudge() {
+  try {
+    if (!_sbUser?.id || !('phone_verified' in _sbUser) || _sbUser.phone_verified || String(_sbUser.phone || '').startsWith('+')) return;
+    if (typeof _teamAccessSession === 'function' && _teamAccessSession()) return;
+    if (localStorage.getItem('tp_impersonating_state')) return;
+    const key = TP_PHONE_NUDGE_KEY + ':' + _sbUser.id;
+    const until = localStorage.getItem(key);
+    if (until === 'never' || Number(until) > Date.now()) return;
+    if (document.getElementById('tp-phone-nudge')) return;
+    const text = _sbUser.phone
+      ? 'شماره‌ی موبایلت هنوز تأیید نشده. با تأیید آن، اگر رمز را فراموش کنی با کد پیامکی برمی‌گردی و می‌توانی با کد وارد شوی.'
+      : 'هنوز شماره‌ی موبایلی روی حسابت نیست. با ثبت و تأیید آن، اگر رمز را فراموش کنی با کد پیامکی برمی‌گردی.';
+    document.body.insertAdjacentHTML('beforeend', `<div id="tp-phone-nudge" role="dialog" aria-label="تأیید شماره موبایل"
+      style="position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:440px;margin:0 auto;z-index:950;background:var(--bg2);border:1px solid rgba(124,106,247,.5);border-radius:14px;padding:12px 14px;box-shadow:0 14px 40px rgba(0,0,0,.35)">
+      <div style="font-size:12.5px;line-height:1.9;color:var(--text)">📱 ${text}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_tpPhoneNudgeAction('go')">${_sbUser.phone ? 'تأیید شماره' : 'ثبت شماره'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpPhoneNudgeAction('later')">بعداً</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpPhoneNudgeAction('never')">خارج از ایرانم</button>
+      </div></div>`);
+  } catch (e) { /* */ }
+}
+
+function _tpPhoneNudgeAction(action) {
+  document.getElementById('tp-phone-nudge')?.remove();
+  const key = TP_PHONE_NUDGE_KEY + ':' + (_sbUser?.id || '');
+  try {
+    if (action === 'later') localStorage.setItem(key, String(Date.now() + 14 * 86400000));
+    if (action === 'never') localStorage.setItem(key, 'never');
+    if (action === 'go') localStorage.setItem(key, String(Date.now() + 86400000));
+  } catch (e) {}
+  if (action === 'go') {
+    _settingsActiveTab = 'account';
+    currentPage = 'settings';
+    try { location.hash = 'settings'; } catch (e) {}
+    renderPage();
+    setTimeout(() => document.getElementById('security-phone')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+  }
+}
+
 async function _authOnSuccess() {
   window._tpAccountDeactivated = false;
   window._tpGuestChosen = false;
+  setTimeout(_tpMaybeShowPhoneNudge, 8000);
   _tpSchedulePartyLinkChecks();
   if (typeof _cancelScheduledServerPush === 'function') _cancelScheduledServerPush();
   const pendingInvite = localStorage.getItem(TEAM_PENDING_INVITE_KEY);
