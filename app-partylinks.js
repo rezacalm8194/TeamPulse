@@ -697,9 +697,10 @@ async function openReceivedStatement(id) {
   _plSetBody(`
     <div class="pl-actions" style="margin-top:0">
       <button type="button" class="btn btn-ghost btn-sm" onclick="openReceivedStatements('${_plSideOfKind(r.data.party_kind)}')">→ برگشت</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openReceivedStatementFull()">🔍 نمایش کامل</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadReceivedStatement()">⬇ دانلود</button>
     </div>
-    <iframe class="pl-frame" id="pl-frame" sandbox="" referrerpolicy="no-referrer" title="صورتحساب"></iframe>
+    <div class="pl-frame-wrap"><iframe class="pl-frame" id="pl-frame" sandbox="" referrerpolicy="no-referrer" title="صورتحساب" width="100%" height="100%"></iframe></div>
     <div id="pl-respond"></div>
     <div id="pl-my-claims"></div>`);
   const frame = document.getElementById('pl-frame');
@@ -1183,6 +1184,24 @@ async function _tpInjectClaimsBanner() {
     <span>💳 ${fa(n)} پرداخت اعلام‌شده از مشتریان منتظر تأیید شماست</span><span class="pl-badge">بررسی</span></div>`);
 }
 
+// نمایش صورتحساب در صفحه‌ی جدا. اسکریپت‌ها در سرور حذف شده‌اند؛ برای اطمینان CSP بدون اسکریپت هم به سند اضافه می‌شود.
+function openReceivedStatementFull() {
+  const s = window._plOpenStatement;
+  if (!s) return;
+  const guard = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; script-src \'none\'">';
+  let html = String(s.html || '');
+  html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + guard) : guard + html;
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 function downloadReceivedStatement() {
   const s = window._plOpenStatement;
   if (!s) return;
@@ -1210,7 +1229,11 @@ function downloadReceivedStatement() {
 .pl-claim-status.confirmed { color: var(--green); }
 .pl-claim-status.rejected { color: var(--red); }
 .pl-banner.claims { border-color: rgba(16,185,129,.45); background: rgba(16,185,129,.08); }
-.pl-modal .pl-frame { height: min(48vh, 520px); }`;
+/* بدنه‌ی پنجره flex ستونی با ارتفاع محدود است و در Safari آیفون قاب صورتحساب به صفر جمع می‌شد.
+   قاب داخل یک جعبه با ارتفاع ثابت و بدون جمع‌شدن قرار می‌گیرد. */
+.pl-modal .pl-frame-wrap { flex: 0 0 auto; height: min(52vh, 560px); min-height: 320px; display: block; }
+.pl-modal .pl-frame-wrap .pl-frame { display: block; width: 100%; height: 100%; min-height: 0; }
+@media (max-width: 640px) { .pl-modal .pl-frame-wrap { height: 62vh; } }`;
   const el = document.createElement('style');
   el.id = 'pl-step2-styles';
   el.textContent = css;
