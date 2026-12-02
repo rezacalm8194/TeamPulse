@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc20e854ad6';
+const TP_ASSET_V = 'tp040efe7a53';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -24983,6 +24983,35 @@ function _mergeServerTodosIntoLocal(serverData) {
 }
 
 // ── بارگذاری داده از سرور ──────────────────────────────────────────────────
+// تنظیمات نمایشی حساب کارفرما (تقویم شمسی/میلادی، منطقه‌ی زمانی، زبان، نام‌ها)
+// برای هم‌تیمی همیشه از سرور می‌آید. هم‌تیمی نمی‌تواند این‌ها را عوض کند (سرور
+// نادیده می‌گیرد)؛ بدون این، اگر نسخه‌ی گوشی «جدیدتر» به نظر می‌رسید، پیش‌فرض
+// گوشی (مثلاً شمسی) جای تقویم میلادیِ کارفرما می‌نشست.
+const TEAM_OWNER_DISPLAY_META_KEYS = [
+  'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang',
+  'appTitle', 'entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural',
+  'jobId', 'modules', 'archive_stale_days',
+];
+function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
+  const incoming = data?.meta;
+  if (!incoming || typeof incoming !== 'object') return false;
+  const pick = {};
+  TEAM_OWNER_DISPLAY_META_KEYS.forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(incoming, key)) pick[key] = incoming[key];
+  });
+  if (!Object.keys(pick).length) return false;
+  const before = JSON.stringify(TEAM_OWNER_DISPLAY_META_KEYS.map(k => _db?.meta?.[k]));
+  [_db, localBeforeLoad].forEach(doc => {
+    if (doc && typeof doc === 'object') doc.meta = { ...(doc.meta || {}), ...pick };
+  });
+  try { if (typeof META === 'object' && META) META = { ...META, ...pick }; } catch (e) {}
+  const changed = before !== JSON.stringify(TEAM_OWNER_DISPLAY_META_KEYS.map(k => _db?.meta?.[k]));
+  if (changed) {
+    try { if (typeof applyMetaToUI === 'function') applyMetaToUI(); } catch (e) {}
+  }
+  return changed;
+}
+
 async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapshot = false, rebaseBusinessKeys = [] } = {}) {
   if (window._tpAccountDeactivated) return false;
   if (!_sbUser || !_sbSession?.token) return false;
@@ -25129,6 +25158,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
     const incomingEtag = payload.etag || null;
     if (!data) return false;
     if (activeWorkspaceId !== 'default') data._workspaceId = activeWorkspaceId;
+    if (teamSession) _teamAdoptOwnerDisplayMeta(data, localBeforeLoad);
     _applyLocalTodoDeletionsToIncoming(data);
     const hydratedTodos = Array.isArray(_db?.todos) ? _db.todos : null;
     if (localBeforeLoad && _incomingServerDocumentLooksTruncated(localBeforeLoad, data)) {

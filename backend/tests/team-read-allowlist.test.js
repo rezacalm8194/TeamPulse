@@ -11,7 +11,7 @@ const {
 const DEFAULT = ['todolist', 'todo_view_assigned', 'todo_complete_own', 'todo_report_own', 'todo_view_self_report', 'todo_create_self'];
 
 test('owner-only keys never reach a basic teammate', () => {
-  ['todo_day_notes', 'todo_calendar_events', 'preferences', 'admin_settings', 'meta',
+  ['todo_day_notes', 'todo_calendar_events', 'preferences', 'admin_settings',
     'goals', 'habits', 'expenses', 'financial_accounts', 'students', 'payments',
     'some_future_key', '_gdrive_token', 'party_links'].forEach(key => {
     assert.equal(teamCanReadDocumentKey(DEFAULT, key), false, key);
@@ -106,4 +106,49 @@ test('teammate cannot edit or delete a hidden-category task', () => {
   assert.equal(edited.todos[0].title, 'خرید شخصی مدیر');
   const del = mergeAllowedTeamTodos(prev, { todos: [], _deletedTodoIds: ['10'] }, g, 'delete');
   assert.ok(del.todos.some(t => t.id === 10));
+});
+
+// هستی (پرسنل فاطمه) تقویم شمسی می‌دید در حالی که حساب فاطمه میلادی است (۱۴۰۵/۰۹/۱۱)
+const { teamMetaForRead } = require('../utils/teamTodoMerge');
+
+test('every teammate gets the account calendar/timezone, but not finance settings', () => {
+  const meta = { calendarType: 'gregorian', timezone: 'Europe/Berlin', appTitle: 'فاطمه', earner_custom: ['x'], tx_columns: ['y'], automation: { a: 1 } };
+  assert.equal(teamCanReadDocumentKey(DEFAULT, 'meta'), true);
+  const basic = teamMetaForRead(meta, DEFAULT);
+  assert.equal(basic.calendarType, 'gregorian');
+  assert.equal(basic.timezone, 'Europe/Berlin');
+  assert.equal(basic.appTitle, 'فاطمه');
+  assert.equal(basic.earner_custom, undefined);
+  assert.equal(basic.tx_columns, undefined);
+  assert.equal(basic.automation, undefined);
+  assert.deepEqual(teamMetaForRead(meta, ['payments']), meta);
+});
+
+test('teammate app adopts the owner calendar even when its cached copy looks newer', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.resolve(__dirname, '../../app.js'), 'utf8');
+  const grab = name => {
+    const m = new RegExp(`function ${name}\\(`).exec(app);
+    let d = 0;
+    for (let i = app.indexOf('{', m.index); i < app.length; i++) {
+      if (app[i] === '{') d++;
+      if (app[i] === '}' && --d === 0) return app.slice(m.index, i + 1);
+    }
+  };
+  const keys = /const TEAM_OWNER_DISPLAY_META_KEYS = \[[\s\S]*?\];/.exec(app)[0];
+  let applied = 0;
+  const ctx = { _db: { meta: { calendarType: 'jalali', earner_custom: ['mine'] } }, META: { calendarType: 'jalali' }, applyMetaToUI: () => { applied++; } };
+  vm.createContext(ctx);
+  vm.runInContext(keys.replace('const ', 'var ') + '\n' + grab('_teamAdoptOwnerDisplayMeta'), ctx);
+  const local = { meta: { calendarType: 'jalali' } };
+  const changed = ctx._teamAdoptOwnerDisplayMeta({ meta: { calendarType: 'gregorian', timezone: 'Asia/Tehran' } }, local);
+  assert.equal(changed, true);
+  assert.equal(ctx._db.meta.calendarType, 'gregorian');
+  assert.equal(ctx._db.meta.earner_custom[0], 'mine');
+  assert.equal(local.meta.calendarType, 'gregorian');
+  assert.equal(ctx.META.calendarType, 'gregorian');
+  assert.equal(applied, 1);
+  assert.match(app, /if \(teamSession\) _teamAdoptOwnerDisplayMeta\(data, localBeforeLoad\);/);
 });

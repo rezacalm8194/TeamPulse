@@ -42,6 +42,7 @@ const {
   teamWritableCollections,
   teamCanReadCollection,
   teamCanReadDocumentKey,
+  teamMetaForRead,
   teamTodoCategoriesForGrant,
   normalizeTeamTodoCategories,
   filterTeamInstructionsForRead,
@@ -552,6 +553,7 @@ function sanitizeDataForTeamMember(data, grant) {
   if (Array.isArray(clean.instructions)) {
     clean.instructions = filterTeamInstructionsForRead(clean.instructions, grant);
   }
+  if (clean.meta) clean.meta = teamMetaForRead(clean.meta, permissions);
   // Allowlist: every key not explicitly granted is removed, so owner-only
   // data (day notes, personal calendar events, settings, and any key added
   // later) never reaches a teammate.
