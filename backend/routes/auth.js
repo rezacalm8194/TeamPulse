@@ -14,6 +14,7 @@ const {
 const { ensureTeamAccessSchema, normalizeWorkspaceId, workspaceStorageKey } = require('../utils/teamAccessSchema');
 const { loadWorkspaceMeta, loadDocumentParts } = require('../utils/documentStore');
 const { logger } = require('../utils/logger');
+const { createPhoneOtpService, createKavenegarSender, OtpError } = require('../utils/phoneOtp');
 const { isWorkspaceActive } = require('../utils/workspaceTrash');
 const {
   ensureAccountTrashSchema,
@@ -38,6 +39,44 @@ function normalizeIranPhone(value) {
   else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
   else if (/^9\d{9}$/.test(phone)) phone = '0' + phone;
   return /^09\d{9}$/.test(phone) ? phone : '';
+}
+
+// ── کد یک‌بارمصرف پیامکی (کاوه‌نگار) ──
+// بدون KAVENEGAR_API_KEY و KAVENEGAR_OTP_TEMPLATE، مسیرهای کد پاسخ sms_not_configured می‌دهند.
+const otp = createPhoneOtpService({
+  db,
+  send: createKavenegarSender({ apiKey: process.env.KAVENEGAR_API_KEY, template: process.env.KAVENEGAR_OTP_TEMPLATE }),
+  secret: process.env.OTP_SECRET || process.env.JWT_SECRET || 'teampulse-otp',
+});
+const OTP_MESSAGES = {
+  otp_too_soon: 'کد قبلی تازه فرستاده شده؛ کمی صبر کن و دوباره بخواه.',
+  otp_limit: 'تعداد درخواست کد زیاد شده؛ یک ساعت دیگر امتحان کن.',
+  sms_not_configured: 'ارسال پیامک هنوز راه‌اندازی نشده؛ با پشتیبانی تماس بگیر.',
+  sms_failed: 'ارسال پیامک ممکن نشد؛ چند دقیقه بعد دوباره امتحان کن.',
+  invalid_purpose: 'درخواست نامعتبر است.',
+};
+const OTP_SENT_MESSAGE = 'اگر این شماره در تیم‌پالس ثبت شده باشد، کد برایش پیامک شد.';
+const INVALID_CODE = { error: 'invalid_code', message: 'کد درست نیست یا منقضی شده است.' };
+
+function otpErrorResponse(req, res, e) {
+  if (e instanceof OtpError) {
+    if (e.code === 'sms_failed') logger.warn('otp_sms_failed', { requestId: req.requestId });
+    if (e.retryAfter) res.set('Retry-After', String(e.retryAfter));
+    return res.status(e.status).json({ error: e.code, message: OTP_MESSAGES[e.code] || e.code, retry_after: e.retryAfter || undefined });
+  }
+  logger.error('otp_error', { requestId: req.requestId, error: e });
+  return res.status(500).json({ error: 'otp_error' });
+}
+
+function activeAccountByPhone(phone) {
+  return db.prepare('SELECT * FROM accounts WHERE phone=? AND is_active=1 AND deleted_at IS NULL').get(phone) || null;
+}
+
+function publicUser(user) {
+  return {
+    id: user.id, name: user.name, email: user.email, phone: user.phone || '',
+    phone_verified: !!user.phone_verified_at, business_name: user.business_name, role: user.role,
+  };
 }
 
 router.post('/register', async (req, res) => {
@@ -110,7 +149,7 @@ router.post('/login', async (req, res) => {
     }
     const token = sign({ id: user.id, tv: currentTokenVersion(db, user.id) });
     logger.info('login_success', { requestId: req.requestId, userId: user.id, ip: req.ip });
-    res.json({ token, user: { id: user.id, name: user.name, email: user.email, phone: user.phone || '', business_name: user.business_name, role: user.role } });
+    res.json({ token, user: publicUser(user) });
   } catch (e) {
     logger.error('login_error', { requestId: req.requestId, error: e });
     res.status(500).json({ error: e.message });
@@ -119,12 +158,13 @@ router.post('/login', async (req, res) => {
 
 router.get('/me', auth, (req, res) => {
   try {
-    const user = db.prepare('SELECT id,name,email,phone,business_name,business_type,role,plan,created_at,deleted_at FROM accounts WHERE id=?').get(req.user.id);
+    const user = db.prepare('SELECT id,name,email,phone,phone_verified_at,business_name,business_type,role,plan,created_at,deleted_at FROM accounts WHERE id=?').get(req.user.id);
     if (!user) return res.status(404).json({ error: 'not found' });
     if (user.deleted_at) {
       return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
     }
-    res.json(user);
+    const { phone_verified_at: verifiedAt, ...rest } = user;
+    res.json({ ...rest, phone_verified: !!verifiedAt });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -396,28 +436,102 @@ router.get('/team-memberships', auth, (req, res) => {
   }
 });
 
-router.post('/forgot-password', async (req, res) => {
+// ریست رمز فقط با شماره و بدون کد امن نبود (هر کس شماره را داشت حساب را می‌گرفت). از ۱۴۰۵/۰۹/۱۱ بسته است.
+router.post('/forgot-password', (req, res) => {
+  res.status(410).json({ error: 'otp_required', message: 'برای بازیابی رمز، کد پیامکی لازم است. برنامه را تازه کنید.' });
+});
+
+// مرحله ۱: درخواست کد. پاسخ برای شماره‌ی ثبت‌شده و ثبت‌نشده یکسان است.
+router.post('/forgot-password/request', async (req, res) => {
+  const phone = normalizeIranPhone(req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'invalid phone' });
+  const user = activeAccountByPhone(phone);
+  try {
+    await otp.requestCode({ phone, purpose: 'reset', ip: req.ip, shouldSend: !!user });
+  } catch (e) {
+    return otpErrorResponse(req, res, e);
+  }
+  res.json({ ok: true, message: OTP_SENT_MESSAGE, ttl: 180 });
+});
+
+// مرحله ۲: کد + رمز تازه. موفقیت = شماره هم تأییدشده حساب می‌شود و همه‌ی نشست‌های قبلی بیرون می‌روند.
+router.post('/forgot-password/verify', async (req, res) => {
   try {
     const phone = normalizeIranPhone(req.body.phone);
     const newPassword = String(req.body.new_password || '');
     if (!phone) return res.status(400).json({ error: 'invalid phone' });
     if (newPassword.length < 8) return res.status(400).json({ error: 'password too short' });
-    const user = db.prepare('SELECT id, deleted_at FROM accounts WHERE phone=? AND is_active=1').get(phone);
-    if (!user) return res.status(404).json({ error: 'phone not found' });
-    if (user.deleted_at) {
-      return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+    const user = activeAccountByPhone(phone);
+    if (!user || !otp.verifyCode({ phone, purpose: 'reset', code: req.body.code })) {
+      logger.warn('password_reset_bad_code', { requestId: req.requestId, ip: req.ip });
+      return res.status(400).json(INVALID_CODE);
     }
     const hash = await bcrypt.hash(newPassword, 10);
     db.transaction(() => {
-      db.prepare("UPDATE accounts SET password=?, updated_at=datetime('now') WHERE id=?").run(hash, user.id);
+      db.prepare("UPDATE accounts SET password=?, phone_verified_at=COALESCE(phone_verified_at, datetime('now')), updated_at=datetime('now') WHERE id=?").run(hash, user.id);
       bumpTokenVersion(db, user.id);
     })();
-    logger.info('password_reset_by_phone', { requestId: req.requestId, userId: user.id });
+    logger.info('password_reset_by_otp', { requestId: req.requestId, userId: user.id });
     res.json({ success: true });
   } catch (e) {
     logger.error('password_reset_failed', { requestId: req.requestId, error: e });
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'reset_failed' });
   }
+});
+
+// ── ورود با شماره و کد (فقط برای شماره‌ی تأییدشده) ──
+// شماره‌ای که هنوز تأیید نشده ممکن است مال صاحب حساب نباشد؛ پس ورود با کد فقط بعد از «تأیید شماره» فعال است.
+router.post('/login/phone/request', async (req, res) => {
+  const phone = normalizeIranPhone(req.body.phone);
+  if (!phone) return res.status(400).json({ error: 'invalid phone' });
+  const user = activeAccountByPhone(phone);
+  try {
+    await otp.requestCode({ phone, purpose: 'login', ip: req.ip, shouldSend: !!(user && user.phone_verified_at) });
+  } catch (e) {
+    return otpErrorResponse(req, res, e);
+  }
+  res.json({ ok: true, message: OTP_SENT_MESSAGE, ttl: 180 });
+});
+
+router.post('/login/phone/verify', (req, res) => {
+  try {
+    const phone = normalizeIranPhone(req.body.phone);
+    if (!phone) return res.status(400).json({ error: 'invalid phone' });
+    const user = activeAccountByPhone(phone);
+    if (!user || !user.phone_verified_at || !otp.verifyCode({ phone, purpose: 'login', code: req.body.code })) {
+      logger.warn('login_failed', { requestId: req.requestId, ip: req.ip, reason: 'invalid_otp' });
+      return res.status(400).json(INVALID_CODE);
+    }
+    const token = sign({ id: user.id, tv: currentTokenVersion(db, user.id) });
+    logger.info('login_success', { requestId: req.requestId, userId: user.id, ip: req.ip, method: 'otp' });
+    res.json({ token, user: publicUser(user) });
+  } catch (e) {
+    logger.error('login_error', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'login_failed' });
+  }
+});
+
+// ── تأیید شماره‌ی حساب (کاربر واردشده) ──
+router.post('/phone/verify/request', auth, async (req, res) => {
+  const user = db.prepare('SELECT phone, phone_verified_at FROM accounts WHERE id=?').get(req.user.id);
+  const phone = normalizeIranPhone(user && user.phone);
+  if (!phone) return res.status(400).json({ error: 'no_phone', message: 'اول شماره تماس حساب را ثبت کن.' });
+  if (user.phone_verified_at) return res.json({ ok: true, already: true });
+  try {
+    await otp.requestCode({ phone, purpose: 'verify', ip: req.ip, shouldSend: true });
+  } catch (e) {
+    return otpErrorResponse(req, res, e);
+  }
+  res.json({ ok: true, phone, ttl: 180 });
+});
+
+router.post('/phone/verify/confirm', auth, (req, res) => {
+  const user = db.prepare('SELECT phone FROM accounts WHERE id=?').get(req.user.id);
+  const phone = normalizeIranPhone(user && user.phone);
+  if (!phone || !otp.verifyCode({ phone, purpose: 'verify', code: req.body.code })) return res.status(400).json(INVALID_CODE);
+  db.prepare("UPDATE accounts SET phone_verified_at=datetime('now'), updated_at=datetime('now') WHERE id=? AND phone=?").run(req.user.id, phone);
+  logger.info('phone_verified', { requestId: req.requestId, userId: req.user.id });
+  res.json({ ok: true, phone_verified: true });
 });
 
 router.put('/password', auth, async (req, res) => {
@@ -451,7 +565,9 @@ router.put('/phone', auth, async (req, res) => {
     if (!user || !await bcrypt.compare(currentPassword, user.password)) {
       return res.status(401).json({ error: 'current password wrong' });
     }
-    db.prepare('UPDATE accounts SET phone=?,updated_at=datetime("now") WHERE id=?').run(phone, req.user.id);
+    // شماره‌ی تازه دوباره باید تأیید شود (ورود با کد تا آن موقع خاموش است).
+    db.prepare(`UPDATE accounts SET phone_verified_at=CASE WHEN phone=? THEN phone_verified_at ELSE NULL END,
+      phone=?, updated_at=datetime('now') WHERE id=?`).run(phone, phone, req.user.id);
     res.json({ success: true, phone });
   } catch (e) {
     if (String(e.code || '').startsWith('SQLITE_CONSTRAINT')) {

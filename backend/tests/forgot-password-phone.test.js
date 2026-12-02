@@ -27,15 +27,16 @@ async function waitForServer(url, child, output) {
   throw new Error(`server did not become ready\n${output.text}`);
 }
 
-test('forgot-password form uses the registered phone instead of an email link', () => {
-  assert.match(appSource, /\/api\/auth\/forgot-password/);
+test('forgot-password form uses the registered phone and an SMS code', () => {
+  assert.match(appSource, /\/api\/auth\/forgot-password\/request/);
+  assert.match(appSource, /\/api\/auth\/forgot-password\/verify/);
   assert.match(appSource, /function _doReset\(/);
   assert.match(appSource, /_normalizeAuthPhone\(document\.getElementById\('auth-phone'\)/);
   assert.doesNotMatch(appSource, /ارسال لینک بازیابی/);
   assert.doesNotMatch(appSource, /برای تغییر رمز با پشتیبانی تماس بگیرید/);
 });
 
-test('phone reset replaces the password and old login stops working', async t => {
+test('phone-only reset is closed; a wrong code never changes the password', async t => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teampulse-forgot-pw-'));
   const testDb = path.join(tempDir, 'test.db');
   const logDir = path.join(tempDir, 'logs');
@@ -92,40 +93,28 @@ test('phone reset replaces the password and old login stops working', async t =>
   });
   await waitForServer(`http://127.0.0.1:${port}/api/health`, child, output);
 
-  const missing = await fetch(`http://127.0.0.1:${port}/api/auth/forgot-password`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ phone: '09120000000', new_password: 'NewPassword123!' }),
+  // ۱۴۰۵/۰۹/۱۱: ریست بدون کد بسته است؛ هیچ ترکیبی رمز را عوض نمی‌کند.
+  for (const body of [
+    { phone: '09120000000', new_password: 'NewPassword123!' },
+    { phone, new_password: 'short' },
+    { phone: '+989123334455', new_password: 'NewPassword123!' },
+  ]) {
+    const r = await fetch(`http://127.0.0.1:${port}/api/auth/forgot-password`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal(r.status, 410);
+  }
+  // wrong code never resets
+  const bad = await fetch(`http://127.0.0.1:${port}/api/auth/forgot-password/verify`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone, code: '12345', new_password: 'NewPassword123!' }),
   });
-  assert.equal(missing.status, 404);
-
-  const shortPass = await fetch(`http://127.0.0.1:${port}/api/auth/forgot-password`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ phone, new_password: 'short' }),
-  });
-  assert.equal(shortPass.status, 400);
-
-  const reset = await fetch(`http://127.0.0.1:${port}/api/auth/forgot-password`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ phone: '+989123334455', new_password: 'NewPassword123!' }),
-  });
-  assert.equal(reset.status, 200);
-  const resetBody = await reset.json();
-  assert.equal(resetBody.success, true);
+  assert.equal(bad.status, 400);
 
   const oldLogin = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email, password: 'OldPassword123!' }),
   });
-  assert.equal(oldLogin.status, 401);
-
-  const newLogin = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: 'NewPassword123!' }),
-  });
-  assert.equal(newLogin.status, 200);
+  assert.equal(oldLogin.status, 200, 'password unchanged');
 });
