@@ -15,6 +15,7 @@ const { ensureTeamAccessSchema, normalizeWorkspaceId, workspaceStorageKey } = re
 const { loadWorkspaceMeta, loadDocumentParts } = require('../utils/documentStore');
 const { logger } = require('../utils/logger');
 const { createPhoneOtpService, createKavenegarSender, OtpError } = require('../utils/phoneOtp');
+const { createDeviceSessions } = require('../utils/deviceSessions');
 const { isWorkspaceActive } = require('../utils/workspaceTrash');
 const {
   ensureAccountTrashSchema,
@@ -68,6 +69,13 @@ function otpErrorResponse(req, res, e) {
   return res.status(500).json({ error: 'otp_error' });
 }
 
+// نشست ماندگار دستگاه به‌جای ذخیره‌ی رمز در مرورگر (utils/deviceSessions.js).
+const devices = createDeviceSessions(db);
+function issueDeviceToken(req, accountId) {
+  if (req.body && req.body.remember === false) return undefined;
+  return devices.create(accountId, req.get('user-agent') || '');
+}
+
 function activeAccountByPhone(phone) {
   return db.prepare('SELECT * FROM accounts WHERE phone=? AND is_active=1 AND deleted_at IS NULL').get(phone) || null;
 }
@@ -106,7 +114,7 @@ router.post('/register', async (req, res) => {
     db.prepare('INSERT INTO accounts (id,name,email,phone,password,business_name,business_type) VALUES (?,?,?,?,?,?,?)').run(id, name, email, phone, hash, business_name||null, business_type||null);
     const token = sign({ id, tv: currentTokenVersion(db, id) });
     logger.info('registration_success', { requestId: req.requestId, userId: id });
-    res.status(201).json({ token, user: { id, name, email, phone, business_name, role: 'owner' } });
+    res.status(201).json({ token, refresh_token: issueDeviceToken(req, id), user: { id, name, email, phone, business_name, role: 'owner' } });
   } catch (e) {
     logger.error('registration_failed', { requestId: req.requestId, error: e });
     if (String(e.code || '').startsWith('SQLITE_CONSTRAINT')) {
@@ -149,7 +157,7 @@ router.post('/login', async (req, res) => {
     }
     const token = sign({ id: user.id, tv: currentTokenVersion(db, user.id) });
     logger.info('login_success', { requestId: req.requestId, userId: user.id, ip: req.ip });
-    res.json({ token, user: publicUser(user) });
+    res.json({ token, refresh_token: issueDeviceToken(req, user.id), user: publicUser(user) });
   } catch (e) {
     logger.error('login_error', { requestId: req.requestId, error: e });
     res.status(500).json({ error: e.message });
@@ -211,8 +219,28 @@ router.post('/team-invite/grant', auth, (req, res) => {
   }
 });
 
+// تمدید ورود با نشست ماندگار دستگاه (بدون رمز). توکن دستگاه هر بار عوض می‌شود.
+router.post('/refresh', (req, res) => {
+  try {
+    const rotated = devices.rotate(req.body && req.body.refresh_token);
+    if (!rotated) return res.status(401).json({ error: 'refresh_invalid' });
+    const user = db.prepare('SELECT * FROM accounts WHERE id=?').get(rotated.accountId);
+    if (!user || Number(user.is_active) !== 1 || user.deleted_at) {
+      devices.revokeAll(rotated.accountId);
+      if (user && user.deleted_at) return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+      return res.status(401).json({ error: 'refresh_invalid' });
+    }
+    const token = sign({ id: user.id, tv: currentTokenVersion(db, user.id) });
+    res.json({ token, refresh_token: rotated.token, user: publicUser(user) });
+  } catch (e) {
+    logger.error('refresh_failed', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'refresh_failed' });
+  }
+});
+
 router.post('/logout', auth, (req, res) => {
   try {
+    devices.revoke(req.body && req.body.refresh_token);
     revokeJti(db, { jti: req.user.jti, accountId: req.user.id, exp: req.user.exp });
     purgeExpiredRevokedTokens(db);
     logger.info('logout', { requestId: req.requestId, userId: req.user.id, ip: req.ip });
@@ -470,6 +498,7 @@ router.post('/forgot-password/verify', async (req, res) => {
     db.transaction(() => {
       db.prepare("UPDATE accounts SET password=?, phone_verified_at=COALESCE(phone_verified_at, datetime('now')), updated_at=datetime('now') WHERE id=?").run(hash, user.id);
       bumpTokenVersion(db, user.id);
+      devices.revokeAll(user.id);
     })();
     logger.info('password_reset_by_otp', { requestId: req.requestId, userId: user.id });
     res.json({ success: true });
@@ -504,7 +533,7 @@ router.post('/login/phone/verify', (req, res) => {
     }
     const token = sign({ id: user.id, tv: currentTokenVersion(db, user.id) });
     logger.info('login_success', { requestId: req.requestId, userId: user.id, ip: req.ip, method: 'otp' });
-    res.json({ token, user: publicUser(user) });
+    res.json({ token, refresh_token: issueDeviceToken(req, user.id), user: publicUser(user) });
   } catch (e) {
     logger.error('login_error', { requestId: req.requestId, error: e });
     res.status(500).json({ error: 'login_failed' });
@@ -546,11 +575,13 @@ router.put('/password', auth, async (req, res) => {
       return res.status(401).json({ error: 'current password wrong' });
     const hash = await bcrypt.hash(new_password, 10);
     const tv = db.transaction(() => {
-      db.prepare('UPDATE accounts SET password=?, updated_at=datetime("now") WHERE id=?').run(hash, req.user.id);
+      db.prepare("UPDATE accounts SET password=?, updated_at=datetime('now') WHERE id=?").run(hash, req.user.id);
+      // دستگاه‌های دیگر بیرون می‌روند؛ همین دستگاه نشست تازه می‌گیرد.
+      devices.revokeAll(req.user.id);
       return bumpTokenVersion(db, req.user.id);
     })();
     const token = sign({ id: req.user.id, tv });
-    res.json({ success: true, token });
+    res.json({ success: true, token, refresh_token: issueDeviceToken(req, req.user.id) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

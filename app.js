@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp040efe7a53';
+const TP_ASSET_V = 'tp709f24402a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -14784,7 +14784,7 @@ async function _clearAllAccountData() {
     const keysToDelete = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && key !== 'tp_session' && key !== TP_AUTH_CREDENTIALS_KEY && key !== 'tp_admin_settings') {
+      if (key && key !== 'tp_session' && key !== TP_AUTH_CREDENTIALS_KEY && key !== TP_DEVICE_SESSION_KEY && key !== 'tp_admin_settings') {
         keysToDelete.push(key);
       }
     }
@@ -15644,7 +15644,7 @@ async function _changeOwnPassword() {
       _sbSession = { token: payload.token };
       _authSaveSession({ token: payload.token, user: _sbUser });
     }
-    if (_sbUser?.email) _authSaveCredentials(_sbUser.email, newPassword);
+    if (payload.refresh_token) _authSaveDeviceToken(payload.refresh_token);
     ['security-current-password','security-new-password','security-confirm-password'].forEach(id => {
       const el = document.getElementById(id); if (el) el.value = '';
     });
@@ -22281,6 +22281,9 @@ async function _tpNukeClientCaches() {
 let _sbSession = null;
 let _sbUser = null;
 const TP_AUTH_CREDENTIALS_KEY = 'tp_auth_credentials_v1';
+// ۱۴۰۵/۰۹/۱۱: به‌جای رمز عبور، یک «نشست ماندگار دستگاه» نگه داشته می‌شود (۹۰ روز، با هر باز کردن برنامه تمدید).
+// رمزی که نسخه‌های قبلی ذخیره کرده بودند، یک بار بی‌صدا برای گرفتن این نشست استفاده و بعد پاک می‌شود.
+const TP_DEVICE_SESSION_KEY = 'tp_device_session_v1';
 const TP_SESSION_TTL_SECONDS = 10 * 365 * 24 * 3600;
 
 function _jwtExpSeconds(token) {
@@ -22302,7 +22305,7 @@ function _authTokenUsable(token, skewSeconds = 20) {
 }
 
 function _tpIsPublicAuthPath(path) {
-  return /^\/api\/auth\/(login|register)(?:\?|$)/.test(path);
+  return /^\/api\/auth\/(login|register|refresh|forgot-password)(?:[/?]|$)/.test(path);
 }
 
 function _tpUnauthorizedResponse() {
@@ -22353,7 +22356,8 @@ async function _tpHandleUnauthorized() {
   const run = (async () => {
     window._tpAuthInvalid = true;
     _tpStopServerLoops();
-    const ok = await _authTrySavedCredentialLogin();
+    // کسی که «ادامه بدون ورود» را زده مهمان است؛ نباید بی‌صدا با رمز ذخیره‌شده وارد حسابی شود.
+    const ok = !window._tpGuestChosen && await _authTrySavedCredentialLogin();
     if (ok) {
       window._tpAuthInvalid = false;
       if (!window._initialServerLoadPending && typeof _startServerSyncLoops === 'function') {
@@ -22373,15 +22377,39 @@ async function _tpHandleUnauthorized() {
   finally { if (window._tpHandlingUnauthorized === run) window._tpHandlingUnauthorized = null; }
 }
 
-function _authSaveCredentials(email, password) {
-  if (!email || !password) return;
+// فقط ایمیل برای پر کردن فرم ورود نگه داشته می‌شود؛ رمز عبور دیگر هرگز ذخیره نمی‌شود.
+function _authSaveCredentials(email) {
+  if (!email) return;
   try {
-    localStorage.setItem(TP_AUTH_CREDENTIALS_KEY, JSON.stringify({
-      email,
-      password,
-      saved_at: Date.now(),
-    }));
+    localStorage.setItem(TP_AUTH_CREDENTIALS_KEY, JSON.stringify({ email, saved_at: Date.now() }));
   } catch(e) {}
+}
+
+function _authLoadDeviceToken() {
+  try { return (JSON.parse(localStorage.getItem(TP_DEVICE_SESSION_KEY) || 'null') || {}).token || ''; } catch (e) { return ''; }
+}
+function _authSaveDeviceToken(token) {
+  try {
+    if (token) localStorage.setItem(TP_DEVICE_SESSION_KEY, JSON.stringify({ token, saved_at: Date.now() }));
+    else localStorage.removeItem(TP_DEVICE_SESSION_KEY);
+  } catch (e) {}
+}
+
+// true = وارد شد؛ false = نشست دستگاه نامعتبر (پاک شد)؛ null = سرور در دسترس نبود (نشست نگه داشته می‌شود).
+async function _authRefreshWithDevice(deviceToken) {
+  let res;
+  try {
+    res = await _apiFetch('/api/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh_token: deviceToken }) });
+  } catch (e) { return null; }
+  if (res.status === 401 || res.status === 403) { _authSaveDeviceToken(''); return false; }
+  if (!res.ok) return null;
+  const data = await _readApiJson(res);
+  if (!data?.token) return null;
+  _sbSession = { token: data.token };
+  _sbUser = data.user;
+  _authSaveSession({ token: data.token, user: data.user });
+  _authSaveDeviceToken(data.refresh_token || '');
+  return true;
 }
 
 function _authLoadCredentials() {
@@ -22394,13 +22422,22 @@ function _authLoadCredentials() {
 }
 
 async function _authTrySavedCredentialLogin() {
+  const deviceToken = _authLoadDeviceToken();
+  if (deviceToken) {
+    const ok = await _authRefreshWithDevice(deviceToken);
+    if (ok !== null || !_authLoadCredentials()?.password) return !!ok;
+  }
+  // رمزی که نسخه‌های قبلی ذخیره کرده‌اند: یک ورود بی‌صدا برای گرفتن نشست دستگاه، بعد رمز پاک می‌شود
+  // (signIn فقط ایمیل را دوباره ذخیره می‌کند). اگر سرور در دسترس نبود، رمز می‌ماند تا دفعه‌ی بعد.
   const creds = _authLoadCredentials();
   if (!creds?.email || !creds?.password) return false;
   try {
-    await _auth.signIn(creds.email, creds.password);
+    await _auth.signIn(creds.email, creds.password, { remember: true });
     return true;
   } catch(e) {
-    console.warn('[TeamPulse] saved credential login failed:', e.message);
+    const msg = String(e?.message || '');
+    if (/invalid|اشتباه|401/i.test(msg)) _authSaveCredentials(creds.email);
+    console.warn('[TeamPulse] saved credential login failed:', msg);
     return false;
   }
 }
@@ -22688,13 +22725,16 @@ const _auth = {
     _sbSession = { token: data.token };
     _sbUser = data.user;
     _authSaveSession({ token: data.token, user: data.user });
-    _authSaveCredentials(email, password);
+    _authSaveCredentials(email);
+    _authSaveDeviceToken(data.refresh_token || '');
     return data;
   },
 
-  async signIn(email, password) {
+  async signIn(email, password, opts = {}) {
     email = String(email || '').trim().toLowerCase();
-    const payload = { method: 'POST', body: JSON.stringify({ email, password }) };
+    const rememberEl = document.getElementById('remember-me');
+    const remember = opts.remember !== undefined ? !!opts.remember : (rememberEl ? rememberEl.checked : true);
+    const payload = { method: 'POST', body: JSON.stringify({ email, password, remember }) };
     let res = await _apiFetch('/api/auth/login', payload);
     if (res.status === 503) {
       await _tpNukeClientCaches();
@@ -22705,19 +22745,28 @@ const _auth = {
     _sbSession = { token: data.token };
     _sbUser = data.user;
     _authSaveSession({ token: data.token, user: data.user });
-    _authSaveCredentials(email, password);
+    _authSaveCredentials(email);
+    _authSaveDeviceToken(data.refresh_token || '');
     return data;
   },
 
   async signOut() {
     if (await _tpFlushPendingUndos()) { try { await _syncToServer(); } catch (_) {} }
+    // تغییرات ذخیره‌نشده قبل از خروج به سرور برود.
+    try { await _syncToServer(); } catch (_) {}
     // Detach this device from the account's reminders before the token is
     // revoked; otherwise it keeps receiving the previous user's notifications.
     try { await _detachPushFromThisDevice(); } catch (_) {}
-    try { await _apiFetch('/api/auth/logout', { method: 'POST' }); } catch(e) {}
+    try { await _apiFetch('/api/auth/logout', { method: 'POST', body: JSON.stringify({ refresh_token: _authLoadDeviceToken() }) }); } catch(e) {}
+    _authSaveDeviceToken('');
     _sbSession = null;
     _sbUser = null;
     localStorage.removeItem('tp_session');
+    try { sessionStorage.removeItem('tp_session'); } catch (_) {}
+    // ۱۴۰۵/۰۹/۱۱: بعد از «خروج»، ایمیل و رمز ذخیره‌شده هم پاک می‌شود تا نفر بعدیِ همین دستگاه
+    // (مثلاً با «ادامه بدون ورود») خودکار وارد این حساب نشود.
+    try { localStorage.removeItem(TP_AUTH_CREDENTIALS_KEY); } catch (_) {}
+    window._tpGuestChosen = false;
     _resetWorkspaceAfterIdentityChange();
     _showAuthScreen('login');
   },
@@ -22752,6 +22801,7 @@ const _auth = {
     _sbSession = { token: data.token };
     _sbUser = data.user;
     _authSaveSession({ token: data.token, user: data.user });
+    _authSaveDeviceToken(data.refresh_token || '');
     return data;
   },
 
@@ -26646,6 +26696,7 @@ function _tpSchedulePartyLinkChecks() {
 
 async function _authOnSuccess() {
   window._tpAccountDeactivated = false;
+  window._tpGuestChosen = false;
   _tpSchedulePartyLinkChecks();
   if (typeof _cancelScheduledServerPush === 'function') _cancelScheduledServerPush();
   const pendingInvite = localStorage.getItem(TEAM_PENDING_INVITE_KEY);
