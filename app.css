@@ -6653,3 +6653,10 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-prio.is-overdue { color:var(--red); background:rgba(248,113,113,.16); border:1px solid rgba(248,113,113,.35); }
 .tp-muted-ic { font-size:10px; filter:grayscale(1); opacity:.45; }
 .tp-todo-v2 .todo-row-lite:hover { border-color:var(--border2) !important; }
+/* v2d: پیشرفت کنار عنوان روز */
+.tp-prog { height:4px; border-radius:99px; background:var(--bg3); overflow:hidden; margin:-2px 0 10px; }
+.tp-prog > i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .4s; }
+.tp-prog.is-full > i { background:var(--green); }
+.tp-prog-num { color:var(--text2); font-weight:800; }
+.tp-prog-done { color:var(--green); font-weight:800; }
+.tp-day-head + .tp-prog { margin-top:0; }
