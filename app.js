@@ -5118,6 +5118,33 @@ function _parkGoogleIntegrations() {
   try { _gdrive.park(); } catch (e) {}
   try { _gcal.park(); } catch (e) {}
 }
+// ۱۴۰۵/۰۹/۱۱: وضعیت گوگل‌درایو/تقویمِ داخل حافظه مال یک حساب است. بعد از خروج یا ورود حساب دیگری در
+// همان صفحه، توکن و ایمیل گوگل حساب قبلی در حافظه می‌ماند و داده‌ی حساب تازه به Drive حساب قبلی می‌رفت.
+// این تابع حافظه را بدون نوشتن چیزی در localStorage (که حالا کلیدِ حساب دیگری است) پاک می‌کند.
+function _tpForgetGoogleState() {
+  try {
+    _gdrive._suspended = false;
+    _gdrive.enabled = false;
+    _gdrive.token = null;
+    _gdrive.tokenExpiry = 0;
+    _gdrive.fileId = null;
+    _gdrive._oauthReady = null;
+    _gdrive._oauthConnected = undefined;
+    _gdrive._boundAccountId = null;
+    _gdrive.email = '';
+    clearTimeout(_gdrive.timer);
+    clearInterval(_gdrive.beat);
+    _gdrive.timer = null;
+    _gdrive.beat = null;
+  } catch (e) {}
+  try { _gcal.park(); _gcal._suspended = false; _gcal._boundAccountId = null; } catch (e) {}
+  window._tpGoogleOwnerId = '';
+}
+
+function _tpGoogleAccountChanged(obj) {
+  return !!(obj && obj._boundAccountId && obj._boundAccountId !== _googleOauthAccountId());
+}
+
 async function _rebindGoogleIntegrations() {
   _parkGoogleIntegrations();
   try { await _gdrive.initOnLoad(); } catch (e) {}
@@ -5610,6 +5637,8 @@ const _gdrive = {
 
   async push() {
     if (this._suspended) return false;
+    // هرگز داده‌ی یک حساب را با اتصال Drive حساب دیگری نفرست.
+    if (_tpGoogleAccountChanged(this) || !_googleOauthAccountId()) { _tpForgetGoogleState(); return false; }
     await this.ensureToken(false);
     if (this._suspended) return false;
     const layout = await this.ensureLayout();
@@ -5791,9 +5820,11 @@ const _gdrive = {
       try { if (localStorage.getItem('tp_impersonating_state')) return; } catch (e) {}
     }
     if (this._initing) return;
+    if (_tpGoogleAccountChanged(this) || _tpGoogleAccountChanged(_gcal)) _tpForgetGoogleState();
     this._initing = true;
     this._suspended = false;
     this._boundAccountId = _googleOauthAccountId();
+    window._tpGoogleOwnerId = this._boundAccountId;
     try {
       const sess = _gdriveReadSession();
       if (sess && sess.enabled) _gdriveApplySession(sess);
@@ -5842,6 +5873,16 @@ const _gdrive = {
           this.checkServerStatus().then(() => this.renderAccountLine()).catch(() => {});
         }
       } else {
+        // این حساب به Drive وصل نیست: هر وضعیت باقی‌مانده در حافظه (از حساب دیگر) پاک شود.
+        this.enabled = false;
+        this.token = null;
+        this.tokenExpiry = 0;
+        this.fileId = null;
+        this.email = '';
+        clearTimeout(this.timer);
+        clearInterval(this.beat);
+        this.timer = null;
+        this.beat = null;
         this.setSyncStatusUI('idle', 'متصل نشده');
       }
     } finally {
@@ -6182,6 +6223,7 @@ const _gcal = {
   },
 
   async req(url,opts={}) {
+    if (_tpGoogleAccountChanged(this)) { _tpForgetGoogleState(); throw new Error('حساب عوض شده؛ دوباره وارد شوید'); }
     const token=await this.ensureToken();
     const res=await fetch(url,{...opts,headers:{'Authorization':'Bearer '+token,...(opts.headers||{})}});
     if(res.status===401){
@@ -6441,6 +6483,7 @@ const _gcal = {
 
   // fetch for background work: never opens a Google window, retries once on 401
   async _bgFetch(url, opts = {}) {
+    if (_tpGoogleAccountChanged(this)) { _tpForgetGoogleState(); throw this._transient('حساب عوض شده است'); }
     let token = await this.backgroundToken();
     if (!token) throw this._transient(this._lastRefreshFatal
       ? 'اتصال Google Calendar منقضی شده؛ یک‌بار «اتصال با گوگل» را بزن'
@@ -6753,6 +6796,7 @@ const _gcal = {
 
   async importEvents({silent=true, forceAuth=false} = {}) {
     if(this._suspended)return {created:0,updated:0};
+    if(_tpGoogleAccountChanged(this)){ _tpForgetGoogleState(); return {created:0,updated:0}; }
     if(!this.enabled&&!_db._gcal_enabled)return {created:0,updated:0};
     const token = forceAuth ? await this.ensureToken() : await this.backgroundToken();
     if(!token){
@@ -7061,9 +7105,11 @@ const _gcal = {
       try { if (localStorage.getItem('tp_impersonating_state')) return; } catch (e) {}
     }
     if (this._initing) return;
+    if (_tpGoogleAccountChanged(this) || _tpGoogleAccountChanged(_gdrive)) _tpForgetGoogleState();
     this._initing = true;
     try {
       this._suspended=false;
+      this._boundAccountId = _googleOauthAccountId();
       this.clientId=APP_GOOGLE_CLIENT_ID;
       if(_consumeStoredGcalOAuthResult())return;
       if(_db._gcal_account_email && !this.email) this.email = String(_db._gcal_account_email);
@@ -7092,6 +7138,8 @@ const _gcal = {
         setTimeout(()=>this.refreshCalendars({silent:true}).catch(()=>{}),500);
         setTimeout(()=>this.importEvents({silent:true}),1200);
       } else {
+        this.enabled=false;this.token=null;this.tokenExpiry=0;this.email='';
+        if(this.importTimer){clearInterval(this.importTimer);this.importTimer=null;}
         this.setStatusUI('idle','متصل نشده');
       }
     } finally {
@@ -22767,6 +22815,9 @@ const _auth = {
     // (مثلاً با «ادامه بدون ورود») خودکار وارد این حساب نشود.
     try { localStorage.removeItem(TP_AUTH_CREDENTIALS_KEY); } catch (_) {}
     window._tpGuestChosen = false;
+    // اتصال گوگلِ این حساب در حافظه و روی دستگاه پاک می‌شود (اتصال اصلی روی سرور می‌ماند و با ورود دوباره برمی‌گردد).
+    try { _gdriveClearSession(); } catch (_) {}
+    _tpForgetGoogleState();
     _resetWorkspaceAfterIdentityChange();
     _showAuthScreen('login');
   },
@@ -26803,6 +26854,7 @@ function _tpPhoneNudgeAction(action) {
 async function _authOnSuccess() {
   window._tpAccountDeactivated = false;
   window._tpGuestChosen = false;
+  if (window._tpGoogleOwnerId && window._tpGoogleOwnerId !== _googleOauthAccountId()) _tpForgetGoogleState();
   setTimeout(_tpMaybeShowPhoneNudge, 8000);
   _tpSchedulePartyLinkChecks();
   if (typeof _cancelScheduledServerPush === 'function') _cancelScheduledServerPush();
