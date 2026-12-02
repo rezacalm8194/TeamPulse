@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp15d803710b';
+const TP_ASSET_V = 'tpfcf3b9a37f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -28460,6 +28460,7 @@ function _todoFormSnapshot(form) {
       type: TODO_FORM_TYPES[f.type] ? f.type : 'text',
       required: !!f.required,
       options: Array.isArray(f.options) ? f.options.map(o => String(o).trim()).filter(Boolean) : [],
+      ...(typeof f.in_list === 'boolean' ? { in_list: f.in_list } : {}),
     })),
   };
 }
@@ -28519,8 +28520,34 @@ function _todoFormLocation(t) {
   return f ? _todoFormValue(t, f.id).trim() : '';
 }
 
+// آیا این فیلد فرم در کارت لیست کارها نشان داده شود؟ پیش‌فرض: تاریخ و ساعت نه (روی کارت هست)
+function _todoFormFieldInList(f) {
+  if (f && typeof f.in_list === 'boolean') return f.in_list;
+  return !(f && (f.type === 'date' || f.type === 'time'));
+}
+
+// خلاصه‌ی فرم روی کارت لیست: فقط فیلدهای «در لیست»، بدون تکرار عنوان کار
+function _todoFormListLines(t) {
+  const lines = [];
+  const title = String(t?.title || '').trim();
+  if (t && t.form && Array.isArray(t.form.fields)) {
+    t.form.fields.forEach(f => {
+      if (!_todoFormFieldInList(f)) return;
+      const v = _todoFormValue(t, f.id).trim();
+      if (!v || v === title) return;
+      lines.push(`${f.label}: ${v}`);
+    });
+  }
+  (Array.isArray(t?.form_extra) ? t.form_extra : []).forEach(x => {
+    const label = String(x?.label || '').trim();
+    const value = String(x?.value || '').trim();
+    if (label || value) lines.push(label ? `${label}: ${value}` : value);
+  });
+  return lines;
+}
+
 function _todoFormSummaryText(t, max = 3) {
-  return _todoFormLines(t).slice(0, max).join(' · ');
+  return _todoFormListLines(t).slice(0, max).join(' · ');
 }
 
 function _todoFormDigits(value) {
