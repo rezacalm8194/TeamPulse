@@ -6660,3 +6660,24 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-prog-num { color:var(--text2); font-weight:800; }
 .tp-prog-done { color:var(--green); font-weight:800; }
 .tp-day-head + .tp-prog { margin-top:0; }
+/* v2e: تمرکز امروز + انجام‌شده‌ها */
+.tp-focus { border:1px solid rgba(124,106,247,.30); background:linear-gradient(180deg, rgba(124,106,247,.08), rgba(124,106,247,.02)); border-radius:14px; padding:10px 10px 4px; margin:4px 0 14px; }
+.tp-focus-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 2px 8px; }
+.tp-focus-head h3 { margin:0; font-size:13px; font-weight:800; color:var(--text); }
+.tp-focus-head h3 small { font-size:10px; font-weight:700; color:var(--accent2); background:rgba(124,106,247,.14); padding:1px 7px; border-radius:999px; margin-inline-start:4px; }
+.tp-focus-head > span { font-size:11px; color:var(--text3); }
+.tp-focus-hint { font-size:11.5px; color:var(--text2); line-height:1.9; margin:0 2px 8px; }
+.tp-focus-adds { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 8px; }
+.tp-focus-add { font-family:var(--font); font-size:11.5px; font-weight:700; padding:6px 12px; border-radius:10px; border:1px dashed var(--border2); background:transparent; color:var(--text2); cursor:pointer; }
+.tp-focus-add:hover { border-color:var(--accent); color:var(--accent2); background:rgba(124,106,247,.08); }
+.tp-focus-add.is-big { border-color:rgba(124,106,247,.55); color:var(--accent2); }
+.tp-focus-add small { font-size:10px; color:var(--text3); font-weight:600; }
+.tp-todo-v2 .todo-row-lite.is-focus-big { background:linear-gradient(90deg, rgba(124,106,247,.05), rgba(124,106,247,.16)) !important; border-color:rgba(124,106,247,.45) !important; padding-top:14px !important; padding-bottom:14px !important; }
+.tp-todo-v2 .todo-row-lite.is-focus-big [data-todo-title] { font-size:14.5px !important; font-weight:800 !important; }
+.tp-done-fold { margin:10px 0 4px; }
+.tp-done-fold > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:10px; cursor:pointer; user-select:none; color:var(--text3); font-size:12px; font-weight:700; background:var(--bg2); border:1px solid var(--border); }
+.tp-done-fold > summary::-webkit-details-marker { display:none; }
+.tp-done-fold > summary b { font-size:10px; padding:0 7px; border-radius:999px; background:rgba(62,207,142,.15); color:var(--green); line-height:17px; }
+.tp-done-fold > summary .tp-fold-chev { margin-inline-start:auto; }
+.tp-done-title { color:var(--green); }
+.tp-done-body { margin-top:6px; }

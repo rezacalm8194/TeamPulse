@@ -3519,7 +3519,10 @@ function _openTodo135Picker(rank, staffId) {
   });
   const todayTodos = visibleTodos.filter(t => !_todoIsOverdue(t, todayKey));
   const overdueTodos = visibleTodos.filter(t => _todoIsOverdue(t, todayKey));
-  const todayRows = todayTodos.map(t =>
+  const todayRows = todayTodos.filter(t => !_isTodoRecurring(t)).map(t =>
+    _todo135PickRowHtml(t.title, _todo135TodoPickMeta(t), `_assignTodo135Slot(${t.id},${slot.rank})`)
+  ).join('');
+  const recurringRows = todayTodos.filter(t => _isTodoRecurring(t)).map(t =>
     _todo135PickRowHtml(t.title, _todo135TodoPickMeta(t), `_assignTodo135Slot(${t.id},${slot.rank})`)
   ).join('');
   const overdueRows = overdueTodos.map(t => {
@@ -3544,6 +3547,7 @@ function _openTodo135Picker(rank, staffId) {
   }
   const lists = _todo135PickSectionHtml('امروز', todayRows)
     + _todo135PickSectionHtml('عقب‌افتاده', overdueRows)
+    + _todo135PickSectionHtml('کارهای تکراری', recurringRows)
     + _todo135PickSectionHtml('عادت‌ها', habitRows);
   const createArg = staffArg ? `,${JSON.stringify(staffArg)}` : '';
   openModal('جایگاه ' + slot.slotLabel, `
@@ -3553,7 +3557,7 @@ function _openTodo135Picker(rank, staffId) {
         <select class="form-input todo-135-pick-repeat" id="todo-135-new-repeat" aria-label="تکرار کار">${_todo135RepeatSelectHtml('none')}</select>
         <button type="submit" class="btn btn-primary todo-135-pick-submit">افزودن</button>
       </form>
-      <div class="tp-desc todo-135-pick-hint">اگر این کار باید هر روز یا طبق برنامه در همین جایگاه بماند، تکرار را همین‌جا مشخص کن. برای کارهای موجود بعد از انتخاب، 🔁 روی کارت را بزن.</div>
+      <div class="tp-desc todo-135-pick-hint">۱-۳-۵ برای کارهای کلیدی امروز است؛ کارهای تکراری و عادت‌ها آخر لیست آمده‌اند. اگر این کار باید هر روز یا طبق برنامه در همین جایگاه بماند، تکرار را همین‌جا مشخص کن. برای کارهای موجود بعد از انتخاب، 🔁 روی کارت را بزن.</div>
       ${lists || '<div class="todo-135-pick-empty">کار بازی برای امروز، عقب‌افتاده یا عادت انجام‌نشده نیست. یک کار جدید اضافه کن.</div>'}
     </div>
   `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
@@ -4091,7 +4095,7 @@ function renderTodoList(options = {}) {
       else if (priority === 'high') priorityBadge = '<span class="tp-prio is-high">بالا</span>';
     }
     return `<div data-todo-id="${t.id}" draggable="${coarsePointer ? 'false' : 'true'}"
-      class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
+      class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpIsTodayView && +t.main_today_rank === 1 && !t.done ? ' is-focus-big' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
       style="display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding:10px 12px;
         background:${bgColor};
         border:1px solid ${borderColor};
@@ -4138,6 +4142,7 @@ function renderTodoList(options = {}) {
         <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
         <div class="row-menu-panel" id="${todoMenuId}">
           ${_todoCanEdit(t) && !t._isRepeatPreview ? `<div class="row-menu-item" onclick="_tpTodoOpenSubAdd(${t.id})">➕ ریزکار جدید</div>` : ''}
+          ${_todoCanEdit(t) && !t._isRepeatPreview && +t.main_today_rank > 0 ? `<div class="row-menu-item" onclick="_clearTodo135Slot(${t.id})">🎯 خارج از ۱-۳-۵</div>` : ''}
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_tomorrow')">↪ ببر به فردا</div>
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_today')">↩ ببر به امروز</div>
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'skip')">⏭ رد کردن این نوبت</div>
@@ -4191,7 +4196,8 @@ function renderTodoList(options = {}) {
   boardTodos.forEach(t => {
     if (_parseMainTodayRank(t.main_today_rank) > 0) mainTodayIds.add(t.id);
   });
-  html += _todo135BoardHtml(boardTodos, {
+  const _tpUseFocusGroup = !isGuestList;
+  if (!_tpUseFocusGroup) html += _todo135BoardHtml(boardTodos, {
     staffId: guestStaff ? guestStaff.id : '',
     titleSuffix: isGuestList ? 'شما' : '',
     canAssign: _todoCanCreateForStaff(guestStaff?.id || ''),
@@ -4201,6 +4207,7 @@ function renderTodoList(options = {}) {
   // ── امروز ──
   html += sectionHeader('☀️', 'امروز', _tpTodoProgressLabel(doneCnt, todayTodos.length, DateService.disp(today)), 'var(--text)');
   html += _tpTodoProgressBar(doneCnt, todayTodos.length);
+  if (_tpUseFocusGroup) html += _tpTodoFocusGroupHtml(boardTodos, todayTodos, renderTodo);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
       ${_tpTodoCat === 'all' ? '🎉 امروز کاری نداری!' : 'در این دسته برای امروز کاری نیست.'}
@@ -4208,9 +4215,15 @@ function renderTodoList(options = {}) {
   } else {
     // تیک‌خورده‌های امروز همان‌جا در لیست می‌مانند (خط‌خورده) تا نوبت بعدی برسد.
     const regularToday = todayTodos.filter(t => !mainTodayIds.has(t.id)).sort(_sortByTime);
-    html += regularToday.length
-      ? _tpTodoTimedSplitHtml(regularToday, 'today', renderTodo)
-      : (pending > 0 ? `<div style="text-align:center;padding:14px;color:var(--text3);font-size:12px;background:var(--bg2);border-radius:10px;margin-bottom:8px">کارهای ۱-۳-۵ امروز در بخش بالا هستند.</div>` : '');
+    const _tpOpenToday = regularToday.filter(t => !t.done);
+    const _tpDoneToday = regularToday.filter(t => t.done);
+    if (_tpUseFocusGroup && _tpOpenToday.length && regularToday.length !== todayTodos.length) {
+      html += '<div class="tp-untimed-label">بقیه‌ی کارهای امروز</div>';
+    }
+    html += _tpOpenToday.length
+      ? _tpTodoTimedSplitHtml(_tpOpenToday, 'today', renderTodo)
+      : (!_tpUseFocusGroup && pending > 0 ? `<div style="text-align:center;padding:14px;color:var(--text3);font-size:12px;background:var(--bg2);border-radius:10px;margin-bottom:8px">کارهای ۱-۳-۵ امروز در بخش بالا هستند.</div>` : '');
+    html += _tpTodoDoneFoldHtml(_tpDoneToday, 'today-done', renderTodo);
   }
 
   // ── فردا (کشویی - بدنه فقط وقتی باز است) ──
@@ -8358,7 +8371,8 @@ function _tpTodoDayViewHtml(day, renderFn) {
   if (!items.length) {
     h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? 'برای این روز کاری ثبت نشده.' : 'در این دسته برای این روز کاری نیست.'}</div>`;
   } else {
-    h += _tpTodoTimedSplitHtml(items, 'day-' + k, renderFn);
+    h += _tpTodoTimedSplitHtml(items.filter(t => !t.done), 'day-' + k, renderFn);
+    h += _tpTodoDoneFoldHtml(items.filter(t => t.done), 'day-' + k + '-done', renderFn);
   }
   if (items.some(t => t._isRepeatPreview)) {
     h += '<div class="tp-day-note">کارهای کم‌رنگ نوبت‌های آینده‌ی کارهای تکراری‌اند و در روز خودشان تیک می‌خورند.</div>';
@@ -8395,4 +8409,50 @@ function _tpTodoProgressBar(done, total) {
   if (!total) return '';
   const pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
   return `<div class="tp-prog${pct >= 100 ? ' is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="پیشرفت"><i style="width:${pct}%"></i></div>`;
+}
+
+// ── گروه «تمرکز امروز» (۱-۳-۵ داخل لیست امروز) ──
+function _tpTodoDoneToggle(open) { _tpTodoLsSet('tp_todo_done_open', open ? '1' : '0'); }
+
+function _tpTodoDoneFoldHtml(items, key, renderFn) {
+  if (!items || !items.length) return '';
+  const open = _tpTodoLsGet('tp_todo_done_open') === '1';
+  return `<details class="tp-done-fold" ${open ? 'open' : ''} ontoggle="_tpTodoDoneToggle(this.open)">
+    <summary><span class="tp-done-title">✓ انجام‌شده</span><b>${fa(items.length)}</b><span class="tp-fold-chev" aria-hidden="true">▾</span></summary>
+    <div class="tp-done-body">${_todoRenderedListHtml(items, key, renderFn)}</div>
+  </details>`;
+}
+
+function _tpTodoFocusGroupHtml(boardTodos, visibleToday, renderFn) {
+  const byRank = _todo135ByRank(boardTodos);
+  const filled = _TODO_135_SLOTS.filter(sl => byRank[sl.rank]);
+  const doneN = filled.filter(sl => byRank[sl.rank].done).length;
+  const visibleIds = new Set((visibleToday || []).map(t => t.id));
+  const items = _TODO_135_SLOTS.map(sl => byRank[sl.rank]).filter(t => t && visibleIds.has(t.id));
+  const openItems = items.filter(t => !t.done);
+  const doneItems = items.filter(t => t.done);
+  const canAssign = _todoCanCreateForStaff('');
+  const bandLabel = { big: 'کار بزرگ روز', medium: 'متوسط', small: 'کوچک' };
+  const adds = canAssign ? _TODO_135_BANDS.map(b => {
+    const free = b.ranks.filter(r => !byRank[r]);
+    if (!free.length) return '';
+    return `<button type="button" class="tp-focus-add is-${b.kind}" onclick="_openTodo135Picker(${free[0]})">+ ${bandLabel[b.kind]}${b.ranks.length > 1 ? ` <small>${fa(free.length)} جای خالی</small>` : ''}</button>`;
+  }).join('') : '';
+  const status = filled.length
+    ? (doneN >= filled.length ? '<b class="tp-prog-done">همه انجام شد ✓</b>' : `<b class="tp-prog-num">${fa(doneN)} از ${fa(filled.length)}</b> انجام شد`)
+    : 'هنوز چیده نشده';
+  const hint = !filled.length
+    ? '<div class="tp-focus-hint">کارهای کلیدی امروز را انتخاب کن: ۱ کار بزرگ، ۳ متوسط، ۵ کوچک. اگر فقط کار بزرگ انجام شود، روز موفقی بوده.</div>'
+    : '';
+  const hiddenByFilter = filled.length - items.length;
+  return `<section class="tp-focus" aria-label="تمرکز امروز">
+    <div class="tp-focus-head">
+      <h3>🎯 تمرکز امروز <small>۱-۳-۵</small></h3>
+      <span>${status}</span>
+    </div>
+    ${hint}
+    ${openItems.map(renderFn).join('')}${doneItems.map(renderFn).join('')}
+    ${hiddenByFilter > 0 && _tpTodoCat !== 'all' ? `<div class="tp-day-note">${fa(hiddenByFilter)} کار ۱-۳-۵ در دسته‌های دیگر است.</div>` : ''}
+    ${adds ? `<div class="tp-focus-adds">${adds}</div>` : ''}
+  </section>`;
 }
