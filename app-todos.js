@@ -6753,8 +6753,10 @@ async function saveTodo() {
     return;
   }
 
-  const title = document.getElementById('todo-title')?.value.trim();
-  if (!title) { window._todoSaveInProgress = false; showToast('عنوان کار را وارد کنید', 'error'); return; }
+  // حالت سریع با متن خالی ولی فرم پر: عنوان از نام فرد (یا نام فرم) ساخته می‌شود
+  const title = document.getElementById('todo-title')?.value.trim() || _tpTitleFromForm();
+  if (!title) { window._todoSaveInProgress = false; showToast('یک خط در کادر بالا بنویس (مثلاً «فردا ساعت ۱۰ تماس با علی») یا در تب جزئیات عنوان کار را وارد کن', 'error'); document.getElementById('todo-quick')?.focus(); return; }
+  _tpApplyFocusToSingleTodo();
   const meta = _todoCreateMetaFromForm();
   if (meta.error) { window._todoSaveInProgress = false; showToast(meta.error, 'error'); return; }
   if (meta.remindMin > 0 && !meta.time) {
@@ -8676,4 +8678,28 @@ async function _tpSaveTodoAndNext() {
 function _tpQuickFormDate() {
   const el = document.querySelector('#todo-form-fields .todo-ff[data-ff-sched="date"]');
   return el ? _todoFormNormDate(el.value) : '';
+}
+
+
+// عنوان کار وقتی فقط فرم پر شده: نام فرد، وگرنه نام فرم
+function _tpTitleFromForm() {
+  const d = window._todoFormDraft;
+  if (!d || !d.form || !document.getElementById('todo-form-block')) return '';
+  const read = _todoFormReadDom().values;
+  const fields = d.form.fields || [];
+  const nameField = fields.find(f => /نام/.test(String(f.label || '')) && (f.type === 'text' || !f.type));
+  const name = nameField ? String(read[String(nameField.id)] || '').trim() : '';
+  if (name) return name;
+  const anyFilled = fields.some(f => String(read[String(f.id)] || '').trim());
+  return anyFilled ? String(d.form.name || '').trim() : '';
+}
+// «به تمرکز امروز» برای کارِ تکی (بدون متن سریع)
+function _tpApplyFocusToSingleTodo() {
+  if (!window._tpQuickFocus) return;
+  const sel = document.getElementById('todo-main-today-rank');
+  if (!sel || _parseMainTodayRank(sel.value) > 0) return;
+  const date = document.getElementById('todo-date')?.value || '';
+  if (_jalaliKey(date) !== _jalaliToday()) return;
+  const free = _tpQuickFreeRanks();
+  if (free.length) sel.value = String(free[0]);
 }
