@@ -16,6 +16,8 @@ const { loadWorkspaceMeta, loadDocumentParts } = require('../utils/documentStore
 const { logger } = require('../utils/logger');
 const { createPhoneOtpService, createKavenegarSender, OtpError } = require('../utils/phoneOtp');
 const { createDeviceSessions } = require('../utils/deviceSessions');
+const googleLogin = require('../utils/googleLogin');
+const googleOauth = require('../utils/googleDriveOauth');
 const { isWorkspaceActive } = require('../utils/workspaceTrash');
 const {
   ensureAccountTrashSchema,
@@ -75,6 +77,8 @@ function issueDeviceToken(req, accountId) {
   if (req.body && req.body.remember === false) return undefined;
   return devices.create(accountId, req.get('user-agent') || '');
 }
+
+googleLogin.ensureGoogleLoginSchema(db);
 
 function activeAccountByPhone(phone) {
   return db.prepare('SELECT * FROM accounts WHERE phone=? AND is_active=1 AND deleted_at IS NULL').get(phone) || null;
@@ -260,6 +264,94 @@ router.post('/team-invite/grant', auth, (req, res) => {
   } catch (e) {
     logger.error('permission_change_failed', { requestId: req.requestId, userId: req.user.id, error: e });
     res.status(500).json({ error: e.message });
+  }
+});
+
+// ── ورود با گوگل (۱۴۰۵/۰۹/۱۱) ──
+const GOOGLE_LOGIN_MESSAGES = {
+  google_oauth_not_configured: 'ورود با گوگل روی سرور تنظیم نشده است.',
+  invalid_redirect_uri: 'آدرس بازگشت گوگل نامعتبر است.',
+  invalid_grant: 'کد گوگل منقضی شده؛ دوباره «ورود با گوگل» را بزن.',
+  email_not_verified: 'ایمیل این حساب گوگل تأیید نشده است.',
+  google_unreachable: 'سرور فعلاً به گوگل دسترسی ندارد؛ کمی بعد دوباره امتحان کن.',
+};
+function googleLoginError(req, res, err) {
+  const code = (err && err.code) || 'google_login_failed';
+  logger.warn('google_login_failed', { requestId: req.requestId, error: code });
+  res.status(Number(err && err.status) || 500).json({ error: code, message: GOOGLE_LOGIN_MESSAGES[code] || 'ورود با گوگل انجام نشد.' });
+}
+function loginResponse(req, res, user, extra = {}) {
+  const token = sign({ id: user.id, tv: currentTokenVersion(db, user.id) });
+  logger.info('login_success', { requestId: req.requestId, userId: user.id, ip: req.ip, method: 'google', ...extra });
+  res.json({ token, refresh_token: issueDeviceToken(req, user.id), user: publicUser(user) });
+}
+
+router.post('/google', async (req, res) => {
+  let identity;
+  try {
+    identity = await googleLogin.fetchGoogleIdentity({
+      code: String(req.body.code || ''),
+      redirectUri: String(req.body.redirect_uri || ''),
+      codeVerifier: String(req.body.code_verifier || ''),
+      clientId: googleOauth.clientId(),
+      clientSecret: String(process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim(),
+      allowedRedirect: googleOauth.allowedRedirect,
+    });
+  } catch (e) {
+    return googleLoginError(req, res, e);
+  }
+  try {
+    const bySub = db.prepare('SELECT * FROM accounts WHERE google_sub=?').get(identity.sub);
+    if (bySub) {
+      if (bySub.deleted_at) return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+      if (Number(bySub.is_active) !== 1) return res.status(403).json({ error: 'account_inactive', message: 'این حساب غیرفعال است.' });
+      return loginResponse(req, res, bySub);
+    }
+    const byEmail = db.prepare(`SELECT * FROM accounts WHERE lower(trim(email))=? ORDER BY datetime(created_at) ASC, rowid ASC LIMIT 1`).get(identity.email);
+    if (byEmail) {
+      if (byEmail.deleted_at) return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+      if (byEmail.google_sub) return res.status(409).json({ error: 'google_mismatch', message: 'این ایمیل به حساب گوگل دیگری وصل است.' });
+      // حساب قبلی با همین ایمیل: یک بار رمز همان حساب لازم است تا گوگل به آن وصل شود.
+      const linkToken = googleLogin.createLinkToken(db, { accountId: byEmail.id, sub: identity.sub, email: identity.email });
+      return res.json({ link_required: true, email: identity.email, link_token: linkToken });
+    }
+    // حساب تازه با ایمیل تأییدشده‌ی گوگل. رمز تصادفی (قابل استفاده نیست تا کاربر خودش رمز بگذارد یا بازیابی کند).
+    const id = randomUUID();
+    const name = identity.name || identity.email.split('@')[0];
+    const hash = await bcrypt.hash(require('crypto').randomBytes(24).toString('base64url'), 10);
+    db.prepare(`INSERT INTO accounts (id,name,email,password,google_sub,email_verified_at) VALUES (?,?,?,?,?,datetime('now'))`)
+      .run(id, name, identity.email, hash, identity.sub);
+    logger.info('registration_success', { requestId: req.requestId, userId: id, method: 'google' });
+    const user = db.prepare('SELECT * FROM accounts WHERE id=?').get(id);
+    const token = sign({ id, tv: currentTokenVersion(db, id) });
+    res.status(201).json({ token, refresh_token: issueDeviceToken(req, id), user: publicUser(user), created: true });
+  } catch (e) {
+    logger.error('google_login_error', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'google_login_failed', message: 'ورود با گوگل انجام نشد.' });
+  }
+});
+
+// اتصال گوگل به حساب موجود با رمز همان حساب (حداکثر ۵ تلاش، ۱۰ دقیقه).
+router.post('/google/link', async (req, res) => {
+  try {
+    const link = googleLogin.takeLinkToken(db, req.body.link_token);
+    if (!link) return res.status(410).json({ error: 'link_expired', message: 'مهلت اتصال تمام شده؛ دوباره «ورود با گوگل» را بزن.' });
+    const user = db.prepare('SELECT * FROM accounts WHERE id=?').get(link.account_id);
+    if (!user || user.deleted_at || Number(user.is_active) !== 1) return res.status(410).json({ error: 'link_expired' });
+    if (!await bcrypt.compare(String(req.body.password || ''), user.password)) {
+      logger.warn('google_link_bad_password', { requestId: req.requestId, ip: req.ip });
+      return res.status(401).json({ error: 'invalid credentials', message: 'رمز درست نیست.' });
+    }
+    const taken = db.prepare('SELECT id FROM accounts WHERE google_sub=?').get(link.google_sub);
+    if (taken && taken.id !== user.id) return res.status(409).json({ error: 'google_mismatch', message: 'این حساب گوگل به حساب دیگری وصل است.' });
+    db.prepare("UPDATE accounts SET google_sub=?, email_verified_at=COALESCE(email_verified_at, datetime('now')), updated_at=datetime('now') WHERE id=?")
+      .run(link.google_sub, user.id);
+    googleLogin.dropLinkToken(db, link.hash);
+    const fresh = db.prepare('SELECT * FROM accounts WHERE id=?').get(user.id);
+    return loginResponse(req, res, fresh, { linked: true });
+  } catch (e) {
+    logger.error('google_link_error', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'google_link_failed' });
   }
 });
 

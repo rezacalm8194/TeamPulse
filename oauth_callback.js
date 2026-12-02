@@ -11,12 +11,14 @@
   const state = readParam('state') || '';
   const error = readParam('error');
   const errorDescription = readParam('error_description');
-  if (!/^(gcal|gdrive)_[a-z0-9]+$/i.test(state)) {
+  if (!/^(gcal|gdrive|glogin)_[a-z0-9]+$/i.test(state)) {
     if (status) status.textContent = 'درخواست اتصال معتبر نیست.';
     setTimeout(function () { window.close(); }, 800);
     return;
   }
-  const messageType = state.indexOf('gcal_') === 0 ? 'gcal_token' : 'gdrive_token';
+  const messageType = state.indexOf('gcal_') === 0 ? 'gcal_token'
+    : state.indexOf('glogin_') === 0 ? 'glogin_code'
+    : 'gdrive_token';
   const payload = error
     ? { type: messageType, error: errorDescription || error, state: state }
     : {

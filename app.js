@@ -22353,7 +22353,7 @@ function _authTokenUsable(token, skewSeconds = 20) {
 }
 
 function _tpIsPublicAuthPath(path) {
-  return /^\/api\/auth\/(login|register|refresh|forgot-password)(?:[/?]|$)/.test(path);
+  return /^\/api\/auth\/(login|register|refresh|forgot-password|google)(?:[/?]|$)/.test(path);
 }
 
 function _tpUnauthorizedResponse() {
@@ -26382,9 +26382,12 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>' +
     '</div>'
   ) : '';
-  const otpLoginLink = isLogin
+  const otpLoginLink = (isLogin
     ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
-    : '';
+    : '') +
+    '<button type="button" class="btn btn-ghost" id="auth-google-btn" style="width:100%;text-align:center;font-weight:700" onclick="_doGoogleLogin()">' +
+    '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#fff;color:#1f2937;font-weight:800;font-size:13px;margin-left:6px;font-family:Arial,sans-serif">G</span>' +
+    (isLogin ? 'ورود با حساب گوگل' : 'ثبت‌نام با حساب گوگل') + '</button>';
 
   const captchaSection = !isLogin ? (
     '<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:14px">' +
@@ -26691,6 +26694,128 @@ async function _authResendRegisterCode() {
   } catch (e) {
     _authMsg(_authOtpErrorText(e));
     if (e.retryAfter) _authResendCountdown(Math.min(Number(e.retryAfter) || 60, 3600));
+  }
+}
+
+// ── ورود / ثبت‌نام با گوگل (۱۴۰۵/۰۹/۱۱) ──
+// پنجره‌ی ورود گوگل (authorization code + PKCE) → /api/auth/google. اگر ایمیل قبلاً با رمز ثبت شده باشد،
+// یک بار رمز همان حساب خواسته می‌شود تا گوگل به آن وصل شود.
+function _googleLoginPopupCode() {
+  return new Promise(async (resolve, reject) => {
+    const w = window.open('', '_blank', 'width=500,height=650');
+    if (!w) { reject(new Error('پنجره‌ی گوگل باز نشد؛ اجازه‌ی باز شدن پنجره را بده')); return; }
+    const pkce = await _gdrivePkcePair();
+    const state = 'glogin_' + Math.random().toString(36).slice(2);
+    const resultKey = 'teampulse_oauth_result_' + state;
+    const redirectUri = location.origin + '/oauth_callback.html';
+    const params = new URLSearchParams({
+      client_id: APP_GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      code_challenge: pkce.challenge,
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    });
+    try { localStorage.removeItem(resultKey); } catch (e) {}
+    w.location = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
+    let done = false;
+    let channel = null;
+    const cleanup = () => {
+      done = true;
+      window.removeEventListener('message', onMessage);
+      clearInterval(poll);
+      clearTimeout(timeout);
+      if (channel) { try { channel.close(); } catch (e) {} }
+      try { localStorage.removeItem(resultKey); } catch (e) {}
+    };
+    const accept = data => {
+      if (done || data?.type !== 'glogin_code' || data.state !== state) return;
+      cleanup();
+      if (data.error || !data.code) reject(new Error(data.error === 'access_denied' ? 'ورود با گوگل لغو شد' : (data.error || 'کدی از گوگل نیامد')));
+      else resolve({ code: data.code, redirectUri, verifier: pkce.verifier });
+    };
+    const onMessage = e => { if (e.origin === window.location.origin) accept(e.data); };
+    window.addEventListener('message', onMessage);
+    if ('BroadcastChannel' in window) {
+      try { channel = new BroadcastChannel('teampulse_oauth'); channel.onmessage = ev => accept(ev.data); } catch (e) {}
+    }
+    const poll = setInterval(() => {
+      let raw = null;
+      try { raw = localStorage.getItem(resultKey); } catch (e) {}
+      if (raw) { try { accept(JSON.parse(raw)); } catch (e) {} }
+    }, 500);
+    const timeout = setTimeout(() => { if (!done) { cleanup(); reject(new Error('ورود با گوگل تمام نشد؛ دوباره امتحان کن')); } }, 5 * 60 * 1000);
+  });
+}
+
+async function _googleLoginFinish(data) {
+  _sbSession = { token: data.token };
+  _sbUser = data.user;
+  _authSaveSession({ token: data.token, user: data.user });
+  _authSaveCredentials(data.user?.email || '');
+  _authSaveDeviceToken(data.refresh_token || '');
+  if (data.created) {
+    _resetWorkspaceAfterIdentityChange();
+    const loc = _detectUserLocale();
+    _db.meta = { ...(_db.meta || DEFAULT_META), timezone: loc.timezone, calendarType: loc.calendarType, language: loc.language };
+    _save(false);
+  }
+  await _authOnSuccess();
+}
+
+async function _doGoogleLogin() {
+  const btn = document.getElementById('auth-google-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const { code, redirectUri, verifier } = await _googleLoginPopupCode();
+    _authMsg('در حال ورود با گوگل…', 'success');
+    const res = await _apiFetch('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ code, redirect_uri: redirectUri, code_verifier: verifier, remember: document.getElementById('remember-me')?.checked !== false }),
+    });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'ورود با گوگل انجام نشد'));
+    if (data.link_required) { _showGoogleLinkForm(data); return; }
+    await _googleLoginFinish(data);
+  } catch (e) {
+    _authMsg(e.message || 'ورود با گوگل انجام نشد');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _showGoogleLinkForm(data) {
+  window._googleLinkToken = data.link_token;
+  const form = document.getElementById('auth-form');
+  if (!form) return;
+  form.setAttribute('onsubmit', 'event.preventDefault();_doGoogleLink()');
+  form.innerHTML =
+    '<p class="tp-desc" style="font-size:13px;color:var(--text2);margin:0;line-height:2">ایمیل <strong dir="ltr">' + escapeHtml(data.email || '') + '</strong> قبلاً با رمز در تیم‌پالس ثبت شده. برای اینکه از این به بعد با گوگل وارد همین حساب شوی، یک بار رمز آن را وارد کن.</p>' +
+    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز همان حساب</label>' +
+    '<input class="form-input" id="auth-pass" name="password" autocomplete="current-password" type="password" style="width:100%"></div>' +
+    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">🔗 اتصال گوگل و ورود</button>' +
+    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;reset&#39;)">رمز را فراموش کرده‌ام</button>' +
+    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت</button>' +
+    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>';
+  setTimeout(() => document.getElementById('auth-pass')?.focus(), 50);
+}
+
+async function _doGoogleLink() {
+  const password = document.getElementById('auth-pass')?.value || '';
+  if (!password) { _authMsg('رمز را وارد کن'); return; }
+  const btn = document.getElementById('auth-submit-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ در حال اتصال…'; }
+  try {
+    const res = await _apiFetch('/api/auth/google/link', { method: 'POST', body: JSON.stringify({ link_token: window._googleLinkToken, password }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'اتصال انجام نشد'));
+    window._googleLinkToken = null;
+    await _googleLoginFinish(data);
+  } catch (e) {
+    _authMsg(e.message || 'اتصال انجام نشد');
+    if (btn) { btn.disabled = false; btn.textContent = '🔗 اتصال گوگل و ورود'; }
   }
 }
 
