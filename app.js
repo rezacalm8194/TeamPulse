@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpaeb3611675';
+const TP_ASSET_V = 'tpa3f71a9f89';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -15287,7 +15287,7 @@ function _teamInstructionFolderPicker(prefix, selected, enabled = false) {
 // کارهایی که به خودِ او سپرده یا با ایمیلش به اشتراک گذاشته شده همیشه دیده می‌شوند.
 const TEAM_TODO_CATEGORY_OPTIONS = [
   { val:'clients',  label:'👥 مشتریان' },
-  { val:'general',  label:'🌐 عمومی' },
+  { val:'general',  label:'💼 کاری' },
   { val:'routine',  label:'🔄 روتین‌ها' },
   { val:'personal', label:'🧘 شخصی' },
 ];

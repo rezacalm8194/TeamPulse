@@ -4026,7 +4026,7 @@ function renderTodoList(options = {}) {
   const isGuestList = typeof _isTeamGuest === 'function' && _isTeamGuest();
   const employerLabel = isGuestList ? (_todoEmployerLabel() || '') : '';
   const coarsePointer = typeof _todoIsCoarsePointer === 'function' && _todoIsCoarsePointer();
-  const catMap = {clients:['👥','#f472b6'],routine:['🔄','#34d399'],general:['🌐','#60a5fa'],personal:['🧘','#a78bfa']};
+  const catMap = {clients:['👥','#f472b6'],routine:['🔄','#34d399'],general:['💼','#60a5fa'],personal:['🧘','#a78bfa']};
   const repeatIcons = {none:'',daily:'🔄',every2days:'↩️',weekly:'📅',monthly:'🗓',custom_weekdays:'⚙️'};
 
   const _tpViewDay = _tpTodoSelectedDay();
@@ -6762,7 +6762,7 @@ function openEditTodo(id) {
   }).join('');
 
   const repeatVal = t.repeat || 'none';
-  const editCategoryLabels = {clients:'مشتریان', routine:'روتین‌ها', general:'عمومی', personal:'شخصی'};
+  const editCategoryLabels = {clients:'مشتریان', routine:'روتین‌ها', general:'کاری', personal:'شخصی'};
   const editPriorityLabels = {low:'پایین', medium:'متوسط', high:'بالا', urgent:'فوری'};
   const editAssignee = (_db.staff || []).find(s => String(s.id) === String(t.assignee_id || ''));
   const editAssigneeLabel = editAssignee ? _todoStaffName(editAssignee) : 'کار شخصی';
@@ -6875,7 +6875,7 @@ function openEditTodo(id) {
       </section>
 
       <details class="todo-edit-accordion">
-        <summary><span>سازمان‌دهی</span><span class="todo-acc-hint" id="todo-org-summary">${editCategoryLabels[t.category || 'general'] || 'عمومی'} • اولویت ${editPriorityLabels[t.priority || 'medium'] || 'متوسط'} • ${escapeHtml(editGoalLabel)}</span><span class="todo-acc-chevron">⌄</span></summary>
+        <summary><span>سازمان‌دهی</span><span class="todo-acc-hint" id="todo-org-summary">${editCategoryLabels[t.category || 'general'] || 'کاری'} • اولویت ${editPriorityLabels[t.priority || 'medium'] || 'متوسط'} • ${escapeHtml(editGoalLabel)}</span><span class="todo-acc-chevron">⌄</span></summary>
         <div class="todo-edit-accordion-body">
           <div class="todo-edit-subgrid">
             <div class="form-group">
@@ -6967,13 +6967,13 @@ function _suggestTodoVisibilityForAssignee() {
 function _refreshTodoOrgSummary() {
   const el = document.getElementById('todo-org-summary');
   if (!el) return;
-  const catLabels = {clients:'مشتریان', routine:'روتین‌ها', general:'عمومی', personal:'شخصی'};
+  const catLabels = {clients:'مشتریان', routine:'روتین‌ها', general:'کاری', personal:'شخصی'};
   const priorityLabels = {low:'پایین', medium:'متوسط', high:'بالا', urgent:'فوری'};
   const cat = document.getElementById('todo-category')?.value || 'general';
   const priority = document.getElementById('todo-priority')?.value || 'medium';
   const goal = document.getElementById('todo-goal');
   const goalText = goal?.value ? (goal.options[goal.selectedIndex]?.text || 'هدف انتخاب‌شده') : 'بدون هدف';
-  el.textContent = (catLabels[cat] || 'عمومی') + ' • اولویت ' + (priorityLabels[priority] || 'متوسط') + ' • ' + goalText;
+  el.textContent = (catLabels[cat] || 'کاری') + ' • اولویت ' + (priorityLabels[priority] || 'متوسط') + ' • ' + goalText;
 }
 
 
@@ -7026,9 +7026,9 @@ function _buildPriorityButtons(selected) {
 
 function _buildCategoryButtons(selected) {
   const cats = [
+    {val:'general', label:'💼 کاری',    color:'#60a5fa'},
     {val:'clients', label:'👥 مشتریان', color:'#f472b6'},
     {val:'routine', label:'🔄 روتین‌ها', color:'#34d399'},
-    {val:'general', label:'🌐 عمومی',   color:'#60a5fa'},
     {val:'personal',label:'🧘 شخصی',    color:'#a78bfa'},
   ];
   return cats.map(cat => {
@@ -7397,7 +7397,7 @@ async function openTodoArchive(activeArchive = window._todoArchiveTab || 'mine')
   });
 
   const renderRow = (t) => {
-    const catMap = {clients:'👥',routine:'🔄',general:'🌐',personal:'🧘'};
+    const catMap = {clients:'👥',routine:'🔄',general:'💼',personal:'🧘'};
     const catIcon = t.category ? (catMap[t.category] || '') : '';
     const assignee = _todoAssigneeLabel(t);
     const todayK = _jalaliKey(_todayJalaliStr());
@@ -8055,10 +8055,10 @@ function _todoFormApply(t, collected) {
 // ═══════════════════════════════════════════════════════════════════════════
 var _TP_TODO_CATS = [
   { key: 'all', label: 'همه', icon: '', color: '#9d8fff' },
+  { key: 'general', label: 'کاری', icon: '💼', color: '#60a5fa' },
   { key: 'clients', label: 'مشتریان', icon: '👥', color: '#f472b6' },
   { key: 'routine', label: 'روتین', icon: '🔄', color: '#34d399' },
   { key: 'personal', label: 'شخصی', icon: '🧘', color: '#a78bfa' },
-  { key: 'general', label: 'عمومی', icon: '🌐', color: '#60a5fa' },
 ];
 var _TP_TODO_WD_SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
