@@ -26414,8 +26414,8 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-email\')">' +
     '<label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--text3);cursor:pointer">' +
     '<input type="checkbox" id="auth-foreign" onchange="_authToggleForeign(this.checked)" style="width:14px;height:14px"> خارج از ایران هستم</label></div>' : '') +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">ایمیل</label>' +
-    '<input class="form-input" id="auth-email" name="username" autocomplete="username" inputmode="email" autocapitalize="none" autocorrect="off" type="email" placeholder="example@gmail.com" value="' + savedEmail + '" ' +
+    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">' + (isLogin ? 'ایمیل یا شماره موبایل' : 'ایمیل') + '</label>' +
+    '<input class="form-input" id="auth-email" name="username" autocomplete="username" ' + (isLogin ? 'inputmode="text" type="text" placeholder="example@gmail.com یا 09123456789"' : 'inputmode="email" type="email" placeholder="example@gmail.com"') + ' autocapitalize="none" autocorrect="off" value="' + savedEmail + '" ' +
     'style="direction:ltr;width:100%;font-size:14px" onkeydown="_tpFocusOnEnter(event,\'auth-pass\')"></div>' +
     '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور</label>' +
     '<div style="position:relative"><input class="form-input" id="auth-pass" name="password" autocomplete="' + (isLogin ? 'current-password' : 'new-password') + '" type="password" placeholder="' + (isLogin ? 'رمز عبور' : 'حداقل ۸ کاراکتر') + '" value="' + savedPass + '" ' +
@@ -26514,8 +26514,10 @@ async function _doAuth(mode) {
   const name = (document.getElementById('auth-name')?.value || '').trim();
   const phone = enDigits(document.getElementById('auth-phone')?.value || '').replace(/\s+/g, '');
 
-  if (!email || !pass) { _authMsg('ایمیل و رمز عبور را وارد کنید'); return; }
-  if (!email.includes('@')) { _authMsg('ایمیل معتبر نیست'); return; }
+  if (!email || !pass) { _authMsg(mode === 'login' ? 'ایمیل یا شماره موبایل و رمز عبور را وارد کنید' : 'ایمیل و رمز عبور را وارد کنید'); return; }
+  // در ورود، شماره موبایل هم پذیرفته است؛ در ثبت‌نام ایمیل لازم است.
+  const loginByPhone = mode === 'login' && !email.includes('@') && (_normalizeAuthPhone(email) || /^(\+|00)[1-9]\d{7,14}$/.test(enDigits(email).replace(/\s+/g, '')));
+  if (!email.includes('@') && !loginByPhone) { _authMsg(mode === 'login' ? 'ایمیل یا شماره موبایل معتبر نیست' : 'ایمیل معتبر نیست'); return; }
   if ((mode === 'register' && pass.length < 8) || (mode === 'login' && pass.length < 6)) {
     _authMsg(mode === 'register' ? 'رمز عبور باید حداقل ۸ کاراکتر باشد' : 'رمز عبور معتبر نیست');
     return;
@@ -26570,7 +26572,7 @@ async function _doAuth(mode) {
   _authLoading(true, mode);
   try {
     if (mode === 'login') {
-      await _auth.signIn(email, pass);
+      await _auth.signIn(loginByPhone ? (_normalizeAuthPhone(email) || enDigits(email).replace(/\s+/g, '')) : email, pass);
       await _authOnSuccess();
     } else {
       const data = await _auth.signUp(email, pass, name, regPhone, { code: regCode, foreign: regForeign });
@@ -26597,8 +26599,8 @@ async function _doAuth(mode) {
       _authMsg('این شماره روی حساب دیگری ثبت شده است');
     } else if (msg.includes('already registered') || msg.includes('already exists') || msg.includes('User already')) {
       _authMsg('این ایمیل قبلاً ثبت شده — وارد شو');
-    } else if (msg.includes('Invalid login') || msg.includes('invalid_credentials') || msg.includes('Invalid')) {
-      _authMsg('ایمیل یا رمز عبور اشتباه است');
+    } else if (msg.includes('Invalid login') || msg.includes('invalid_credentials') || msg.includes('invalid credentials') || msg.includes('Invalid')) {
+      _authMsg(mode === 'login' ? 'ایمیل/شماره یا رمز عبور اشتباه است' : 'ایمیل یا رمز عبور اشتباه است');
     } else if (msg.includes('Email not confirmed')) {
       _authMsg('ایمیل تأیید نشده — صندوق ورودیت رو چک کن');
     } else if (msg.includes('network_unavailable') || msg.includes('ارتباط با سرور')) {

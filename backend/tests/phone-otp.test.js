@@ -105,3 +105,11 @@ test('registration: Iranian mobile needs an SMS code; abroad allowed without cod
   assert.match(app, /function _tpMaybeShowPhoneNudge\(\)/);
   assert.match(app, /_tpPhoneNudgeAction\('never'\)/);
 });
+
+test('login accepts a mobile number with the password; registration still asks for email', () => {
+  const auth = fs.readFileSync(path.join(__dirname, '..', 'routes', 'auth.js'), 'utf8');
+  assert.match(auth, /if \(!email\.includes\('@'\)\) \{\s*const phone = normalizeIranPhone\(email\) \|\| normalizeIntlPhone\(email\)/);
+  const app = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
+  assert.match(app, /isLogin \? 'ایمیل یا شماره موبایل' : 'ایمیل'/);
+  assert.match(app, /const loginByPhone = mode === 'login'/);
+});

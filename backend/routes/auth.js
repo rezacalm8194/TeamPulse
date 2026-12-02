@@ -178,6 +178,20 @@ router.post('/login', async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     if (!email || !password)
       return res.status(400).json({ error: 'email and password required' });
+    // ورود با شماره موبایل + رمز (۱۴۰۵/۰۹/۱۱): همان فیلد «ایمیل یا شماره». پاسخ خطا با ایمیل یکسان است.
+    if (!email.includes('@')) {
+      const phone = normalizeIranPhone(email) || normalizeIntlPhone(email);
+      const row = phone ? db.prepare('SELECT * FROM accounts WHERE phone=?').get(phone) : null;
+      const ok = !!row && await bcrypt.compare(String(password), row.password);
+      if (ok && row.deleted_at) return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
+      if (!ok || Number(row.is_active) !== 1) {
+        logger.warn('login_failed', { requestId: req.requestId, ip: req.ip, reason: 'invalid_credentials', method: 'phone' });
+        return res.status(401).json({ error: 'invalid credentials' });
+      }
+      const token = sign({ id: row.id, tv: currentTokenVersion(db, row.id) });
+      logger.info('login_success', { requestId: req.requestId, userId: row.id, ip: req.ip, method: 'phone_password' });
+      return res.json({ token, refresh_token: issueDeviceToken(req, row.id), user: publicUser(row) });
+    }
     // Legacy databases may contain case-only duplicate emails because the old
     // UNIQUE constraint was case-sensitive. Check each candidate's existing
     // hash and prefer the oldest matching account; never rewrite a password.
