@@ -79,6 +79,7 @@ function issueDeviceToken(req, accountId) {
 }
 
 googleLogin.ensureGoogleLoginSchema(db);
+try { db.exec('ALTER TABLE accounts ADD COLUMN discoverable INTEGER NOT NULL DEFAULT 1'); } catch {}
 
 function activeAccountByPhone(phone) {
   return db.prepare('SELECT * FROM accounts WHERE phone=? AND is_active=1 AND deleted_at IS NULL').get(phone) || null;
@@ -228,13 +229,13 @@ router.post('/login', async (req, res) => {
 
 router.get('/me', auth, (req, res) => {
   try {
-    const user = db.prepare('SELECT id,name,email,phone,phone_verified_at,business_name,business_type,role,plan,created_at,deleted_at FROM accounts WHERE id=?').get(req.user.id);
+    const user = db.prepare('SELECT id,name,email,phone,phone_verified_at,discoverable,business_name,business_type,role,plan,created_at,deleted_at FROM accounts WHERE id=?').get(req.user.id);
     if (!user) return res.status(404).json({ error: 'not found' });
     if (user.deleted_at) {
       return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
     }
-    const { phone_verified_at: verifiedAt, ...rest } = user;
-    res.json({ ...rest, phone_verified: !!verifiedAt });
+    const { phone_verified_at: verifiedAt, discoverable, ...rest } = user;
+    res.json({ ...rest, phone_verified: !!verifiedAt, discoverable: Number(discoverable ?? 1) === 1 });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -735,6 +736,13 @@ router.put('/password', auth, async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// «مرا با شماره و ایمیلم پیدا کنند» در صفحه‌ی «مشتریان عضو تیم‌پالس» کسب‌وکارهای دیگر (پیش‌فرض روشن).
+router.put('/discoverable', auth, (req, res) => {
+  const on = req.body && req.body.discoverable !== false;
+  db.prepare("UPDATE accounts SET discoverable=?, updated_at=datetime('now') WHERE id=?").run(on ? 1 : 0, req.user.id);
+  res.json({ ok: true, discoverable: on });
 });
 
 router.put('/phone', auth, async (req, res) => {

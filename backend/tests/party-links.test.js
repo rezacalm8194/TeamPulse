@@ -458,3 +458,66 @@ test('email invite: decline, sender cancel, and a new request replaces the old o
     assert.equal(claims.body.claims.length, 1);
   } finally { ctx.server.close(); }
 });
+
+// «مشتریان عضو تیم‌پالس»: فقط شماره/ایمیل تأییدشده، فقط حساب‌های قابل‌پیدا، بدون نام یا شناسه.
+test('discover: verified phone or verified email only, respects opt-out, never self, capped', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    ctx.db.prepare("UPDATE accounts SET phone='09121111111', phone_verified_at='2026-12-01' WHERE id='B'").run();
+    ctx.db.prepare("UPDATE accounts SET phone='09122222222' WHERE id='C'").run(); // unverified
+    ctx.db.prepare("UPDATE accounts SET google_sub='g1' WHERE id='C'").run();       // verified email via Google
+    const r = await ctx.call('A', 'POST', '/discover', { workspace: 'default', contacts: [
+      { key: 's:1', phone: '۰۹۱۲۱۱۱۱۱۱۱' },
+      { key: 's:2', phone: '09122222222' },
+      { key: 's:3', email: 'C@x.ir' },
+      { key: 's:4', email: 'B@x.ir' },
+      { key: 's:5', phone: '09129999999' },
+      { key: 's:self', email: 'A@x.ir' },
+    ] });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.matches.map(m => `${m.key}:${m.by}`).sort(), ['s:1:phone', 's:3:email']);
+    assert.ok(!JSON.stringify(r.body).includes('"B"') && !JSON.stringify(r.body).includes('حسن'), 'no account ids or names');
+    ctx.db.prepare("UPDATE accounts SET discoverable=0 WHERE id='B'").run();
+    const r2 = await ctx.call('A', 'POST', '/discover', { workspace: 'default', contacts: [{ key: 's:1', phone: '09121111111' }] });
+    assert.equal(r2.body.matches.length, 0, 'opted out');
+    const many = Array.from({ length: 501 }, (_, i) => ({ key: 'k' + i, phone: '0912' + String(i).padStart(7, '0') }));
+    assert.equal((await ctx.call('A', 'POST', '/discover', { workspace: 'default', contacts: many })).status, 413);
+    // 7 lookups so far; three more batches of 500 = 1507; the next 500 would pass 2000.
+    for (let i = 0; i < 3; i++) assert.equal((await ctx.call('A', 'POST', '/discover', { workspace: 'default', contacts: many.slice(0, 500) })).status, 200);
+    assert.equal((await ctx.call('A', 'POST', '/discover', { workspace: 'default', contacts: many.slice(0, 500) })).status, 429, 'daily cap');
+  } finally { ctx.server.close(); }
+});
+
+test('phone invite: only the owner of that verified number sees and accepts it', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    ctx.db.prepare("UPDATE accounts SET phone='09121111111', phone_verified_at='2026-12-01' WHERE id='B'").run();
+    ctx.db.prepare("UPDATE accounts SET phone='09121111111' WHERE id='C'").run(); // same number, unverified (cannot happen with the unique index, but must not match)
+    const r = await ctx.call('A', 'POST', '/invites', { workspace: 'default', party_kind: 'family', party_id: '12', party_name: 'خانواده', phone: '+989121111111' });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.by_phone, true);
+    assert.equal((await ctx.call('C', 'GET', '/invites/incoming')).body.invites.length, 0);
+    const inc = (await ctx.call('B', 'GET', '/invites/incoming')).body.invites;
+    assert.equal(inc.length, 1);
+    assert.equal((await ctx.call('C', 'POST', `/invites/incoming/${inc[0].id}/accept`, { workspace: 'default' })).status, 404);
+    const all = await ctx.call('A', 'GET', '/invites/sent-all?workspace=default');
+    assert.equal(all.body.invites[0].target, '09121111111');
+    assert.equal((await ctx.call('B', 'POST', `/invites/incoming/${inc[0].id}/accept`, { workspace: 'default' })).status, 200);
+    assert.equal((await ctx.call('A', 'GET', '/invites/sent-all?workspace=default')).body.invites.length, 0);
+    assert.equal((await ctx.call('A', 'POST', '/invites', { workspace: 'default', party_kind: 'family', party_id: '12', phone: '123' })).status, 400);
+  } finally { ctx.server.close(); }
+});
+
+test('client: discover page, opt-out toggle in settings, phone accepted in the send panel', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const pl = fs.readFileSync(path.join(__dirname, '..', '..', 'app-partylinks.js'), 'utf8');
+  assert.match(pl, /async function openPartyDiscover\(\)/);
+  assert.match(pl, /_plApi\('\/discover'/);
+  assert.match(pl, /body\.phone = r\.target\.phone/);
+  assert.match(pl, /\.\.\.\(isEmail \? \{ email \} : \{ phone: phoneNorm \}\)/);
+  const app = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
+  assert.match(app, /function _discoverableHtml\(\)/);
+  assert.match(app, /\/api\/auth\/discoverable/);
+  assert.match(app, /'openPartyDiscover'\s*\]\.forEach\(name => _tpLazyFor\('app-partylinks\.js', name\)\)/);
+});

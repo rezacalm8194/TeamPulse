@@ -13,6 +13,16 @@ const INVITE_TTL_HOURS = 72;
 // درخواست را می‌بیند و باید خودش بپذیرد. چون تأیید ایمیل هنوز نیست، تطبیق خودکار و بی‌اجازه انجام نمی‌شود.
 // برای جلوگیری از کشف ایمیل‌ها، پاسخ فرستنده هیچ‌وقت نمی‌گوید حسابی با آن ایمیل هست یا نه.
 const EMAIL_INVITE_TTL_HOURS = 7 * 24;
+const DISCOVER_PER_REQUEST = 500;
+const DISCOVER_PER_DAY = 2000;
+
+function normalizeIranMobile(value) {
+  let p = String(value ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9+]/g, '');
+  if (p.startsWith('+98')) p = '0' + p.slice(3);
+  else if (p.startsWith('0098')) p = '0' + p.slice(4);
+  else if (/^9\d{9}$/.test(p)) p = '0' + p;
+  return /^09\d{9}$/.test(p) ? p : '';
+}
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const INVITES_PER_DAY = 30;
 const STATEMENTS_PER_DAY = 200;
@@ -132,6 +142,23 @@ function ensurePartyLinksSchema(db) {
   if (!invCols.has('declined_at')) db.exec('ALTER TABLE party_link_invites ADD COLUMN declined_at TEXT');
   // صورتحسابی که همراه درخواست ایمیلی فرستاده شده؛ با پذیرش به‌عنوان نسخه‌ی اول ثبت می‌شود.
   if (!invCols.has('pending_statement')) db.exec('ALTER TABLE party_link_invites ADD COLUMN pending_statement TEXT');
+  // درخواست با شماره موبایل تأییدشده (۱۴۰۵/۰۹/۱۱)
+  if (!invCols.has('target_phone')) db.exec('ALTER TABLE party_link_invites ADD COLUMN target_phone TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_party_link_invites_phone ON party_link_invites(target_phone, used_at)');
+  // «مشتریان عضو تیم‌پالس»: هر حساب می‌تواند «مرا پیدا نکنند» را بزند (discoverable=0). ستون‌های تأیید را هم
+  // اگر نبودند می‌سازد تا این فایل به ترتیب بار شدن مسیرها وابسته نباشد.
+  const accCols = new Set(db.prepare('PRAGMA table_info(accounts)').all().map(c => c.name));
+  if (!accCols.has('discoverable')) db.exec('ALTER TABLE accounts ADD COLUMN discoverable INTEGER NOT NULL DEFAULT 1');
+  if (!accCols.has('phone')) db.exec('ALTER TABLE accounts ADD COLUMN phone TEXT');
+  if (!accCols.has('phone_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN phone_verified_at TEXT');
+  if (!accCols.has('email_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN email_verified_at TEXT');
+  if (!accCols.has('google_sub')) db.exec('ALTER TABLE accounts ADD COLUMN google_sub TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS party_discover_log (
+    account_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    lookups    INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_party_discover_log ON party_discover_log(account_id, created_at)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_party_link_invites_target ON party_link_invites(target_email, used_at)');
   // جهت پرداخت (صورتحساب تأمین‌کننده): to_sender = گیرنده به فرستنده پرداخته (قدیمی، «پرداخت کردم»)؛
   // to_receiver = فرستنده (خریدار) به گیرنده (تأمین‌کننده) پرداخته و گیرنده تأیید می‌کند.
@@ -208,6 +235,11 @@ function createPartyLinksRouter(deps) {
     const row = db.prepare('SELECT email FROM accounts WHERE id=?').get(id);
     return String(row?.email || '').trim().toLowerCase();
   }
+  // شماره‌ی حساب فقط وقتی تأییدشده باشد برای درخواست‌ها به حساب می‌آید.
+  function myVerifiedPhone(id) {
+    const row = db.prepare('SELECT phone, phone_verified_at FROM accounts WHERE id=?').get(id);
+    return row && row.phone_verified_at ? normalizeIranMobile(row.phone) : '';
+  }
 
   // صورتحسابِ همراه درخواست ایمیلی: همان بررسی‌های POST /statements.
   function pendingStatementFrom(body) {
@@ -238,38 +270,44 @@ function createPartyLinksRouter(deps) {
     const email = req.body?.email != null ? String(req.body.email).trim().toLowerCase() : '';
     if (req.body?.email != null && !EMAIL_RE.test(email)) return res.status(400).json({ error: 'invalid_email', message: 'ایمیل را درست وارد کنید.' });
     if (email && email === myEmail(req.user.id)) return res.status(400).json({ error: 'self_link', message: 'این ایمیل حساب خودتان است.' });
+    const phone = !email && req.body?.phone != null ? normalizeIranMobile(req.body.phone) : '';
+    if (!email && req.body?.phone != null && !phone) return res.status(400).json({ error: 'invalid_phone', message: 'شماره موبایل را درست وارد کنید.' });
+    if (phone && phone === myVerifiedPhone(req.user.id)) return res.status(400).json({ error: 'self_link', message: 'این شماره حساب خودتان است.' });
+    const targeted = !!(email || phone);
     const recent = db.prepare(`SELECT COUNT(*) AS n FROM party_link_invites WHERE sender_account_id=? AND created_at > ?`)
       .get(req.user.id, nowSql(-86400000)).n;
     if (recent >= INVITES_PER_DAY) return res.status(429).json({ error: 'too_many_invites', message: 'تعداد درخواست‌های اتصال امروز زیاد شده؛ فردا دوباره امتحان کنید.' });
     let base = '';
-    if (!email) {
+    if (!targeted) {
       base = publicBaseUrl(req);
       if (!base) return res.status(503).json({ error: 'public_base_url_required', message: 'آدرس عمومی سرور تنظیم نشده است.' });
     }
-    const pending = email ? pendingStatementFrom(req.body) : { value: null };
+    const pending = targeted ? pendingStatementFrom(req.body) : { value: null };
     if (pending.error) return res.status(pending.status).json({ error: pending.error });
     const token = crypto.randomBytes(24).toString('base64url');
     const at = nowSql();
-    const expiresAt = nowSql((email ? EMAIL_INVITE_TTL_HOURS : INVITE_TTL_HOURS) * 3600000);
+    const expiresAt = nowSql((targeted ? EMAIL_INVITE_TTL_HOURS : INVITE_TTL_HOURS) * 3600000);
     const senderName = cleanText(req.body?.sender_name, 80);
-    if (email) {
-      // درخواست ایمیلی قبلیِ همین طرف حساب که هنوز پذیرفته نشده کنار می‌رود.
+    if (targeted) {
+      // درخواست هدف‌دارِ قبلیِ همین طرف حساب که هنوز پذیرفته نشده کنار می‌رود.
       db.prepare(`UPDATE party_link_invites SET expires_at=? WHERE sender_account_id=? AND sender_workspace_id=? AND party_kind=? AND party_id=?
-        AND target_email IS NOT NULL AND used_at IS NULL AND declined_at IS NULL AND expires_at > ?`).run(at, req.user.id, ws, partyKind, partyId, at);
+        AND (target_email IS NOT NULL OR target_phone IS NOT NULL) AND used_at IS NULL AND declined_at IS NULL AND expires_at > ?`).run(at, req.user.id, ws, partyKind, partyId, at);
     }
     db.prepare(`INSERT INTO party_link_invites
-      (token_hash, sender_account_id, sender_workspace_id, party_kind, party_id, party_name, sender_name, created_at, expires_at, target_email, pending_statement)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (token_hash, sender_account_id, sender_workspace_id, party_kind, party_id, party_name, sender_name, created_at, expires_at, target_email, target_phone, pending_statement)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       hashToken(token), req.user.id, ws, partyKind, partyId,
-      cleanText(req.body?.party_name, 120), senderName, at, expiresAt, email || null, pending.value
+      cleanText(req.body?.party_name, 120), senderName, at, expiresAt, email || null, phone || null, pending.value
     );
-    if (email) {
-      const target = db.prepare('SELECT id FROM accounts WHERE lower(email)=? AND is_active=1 AND deleted_at IS NULL').get(email);
+    if (targeted) {
+      const target = email
+        ? db.prepare('SELECT id FROM accounts WHERE lower(email)=? AND is_active=1 AND deleted_at IS NULL').get(email)
+        : db.prepare('SELECT id FROM accounts WHERE phone=? AND phone_verified_at IS NOT NULL AND is_active=1 AND deleted_at IS NULL').get(phone);
       if (target && target.id !== req.user.id) {
         notify(target.id, 'default', `درخواست اتصال صورتحساب از ${senderName || 'یک کسب‌وکار'}`, 'برای دیدن و پذیرفتن، تیم‌پالس را باز کنید.', 'reminder');
       }
-      // عمداً نمی‌گوییم حسابی با این ایمیل هست یا نه.
-      return res.json({ ok: true, by_email: true, email, expires_at: expiresAt, with_statement: !!pending.value });
+      // عمداً نمی‌گوییم حسابی با این ایمیل/شماره هست یا نه.
+      return res.json({ ok: true, by_email: !!email, by_phone: !!phone, email: email || undefined, phone: phone || undefined, expires_at: expiresAt, with_statement: !!pending.value });
     }
     res.json({ token, url: `${base}/app.html?party_link=${token}`, expires_at: expiresAt, ttl_hours: INVITE_TTL_HOURS });
   });
@@ -283,6 +321,7 @@ function createPartyLinksRouter(deps) {
     if (!inv) return { status: 404, error: 'invite_not_found', message: 'لینک اتصال معتبر نیست.' };
     // درخواست ایمیلی فقط برای صاحب همان ایمیل است.
     if (inv.target_email && inv.target_email !== myEmail(me)) return { status: 404, error: 'invite_not_found', message: 'درخواست اتصال پیدا نشد.' };
+    if (inv.target_phone && inv.target_phone !== myVerifiedPhone(me)) return { status: 404, error: 'invite_not_found', message: 'درخواست اتصال پیدا نشد.' };
     if (inv.used_at) return { status: 410, error: 'invite_used', message: 'این لینک قبلاً استفاده شده است.' };
     if (inv.declined_at) return { status: 410, error: 'invite_declined', message: 'این درخواست رد شده است.' };
     if (inv.expires_at <= nowSql()) return { status: 410, error: 'invite_expired', message: 'مهلت این لینک تمام شده؛ از فرستنده لینک تازه بخواهید.' };
@@ -336,7 +375,7 @@ function createPartyLinksRouter(deps) {
       throw err;
     }
     const row = db.prepare('SELECT * FROM party_links WHERE id=?').get(id);
-    if (inv.target_email) {
+    if (inv.target_email || inv.target_phone) {
       notify(inv.sender_account_id, inv.sender_workspace_id, `${cleanText(me?.name, 80) || inv.party_name || 'طرف حساب'} اتصال صورتحساب را پذیرفت`,
         statementVersion ? 'صورتحسابی که فرستاده بودید حالا برایش نمایش داده می‌شود.' : 'حالا می‌توانید صورتحساب بفرستید.', 'reminder');
     }
@@ -346,11 +385,13 @@ function createPartyLinksRouter(deps) {
   // درخواست‌های ایمیلیِ رسیده به این حساب (قبل از '/invites/:token' تا با آن اشتباه نشود).
   router.get('/invites/incoming', requireAuth, (req, res) => {
     const email = myEmail(req.user.id);
-    if (!email) return res.json({ invites: [] });
+    const phone = myVerifiedPhone(req.user.id);
+    if (!email && !phone) return res.json({ invites: [] });
     const rows = db.prepare(`SELECT i.* FROM party_link_invites i JOIN accounts a ON a.id=i.sender_account_id
-      WHERE i.target_email=? AND i.used_at IS NULL AND i.declined_at IS NULL AND i.expires_at > ?
+      WHERE ((i.target_email IS NOT NULL AND i.target_email=?) OR (i.target_phone IS NOT NULL AND i.target_phone=?))
+        AND i.used_at IS NULL AND i.declined_at IS NULL AND i.expires_at > ?
         AND i.sender_account_id<>? AND a.is_active=1 AND a.deleted_at IS NULL
-      ORDER BY i.created_at DESC LIMIT 50`).all(email, nowSql(), req.user.id);
+      ORDER BY i.created_at DESC LIMIT 50`).all(email || '\u0000', phone || '\u0000', nowSql(), req.user.id);
     res.json({ invites: rows.map(r => ({
       id: r.token_hash, sender_name: r.sender_name, party_name: r.party_name, party_kind: r.party_kind,
       created_at: r.created_at, expires_at: r.expires_at, with_statement: !!r.pending_statement,
@@ -360,7 +401,7 @@ function createPartyLinksRouter(deps) {
   function incomingInvite(id) {
     if (!/^[a-f0-9]{64}$/.test(String(id || ''))) return null;
     const inv = db.prepare('SELECT * FROM party_link_invites WHERE token_hash=?').get(String(id));
-    return inv && inv.target_email ? inv : null;
+    return inv && (inv.target_email || inv.target_phone) ? inv : null;
   }
 
   router.post('/invites/incoming/:id/accept', requireAuth, (req, res) => acceptInvite(req, res, incomingInvite(req.params.id)));
@@ -381,12 +422,53 @@ function createPartyLinksRouter(deps) {
     const partyId = validPartyId(req.query.party_id);
     if (!PARTY_KINDS.has(partyKind) || !partyId) return res.status(400).json({ error: 'invalid_party' });
     const rows = db.prepare(`SELECT * FROM party_link_invites WHERE sender_account_id=? AND sender_workspace_id=? AND party_kind=? AND party_id=?
-      AND target_email IS NOT NULL AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 5`)
+      AND (target_email IS NOT NULL OR target_phone IS NOT NULL) AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 5`)
       .all(req.user.id, ws, partyKind, partyId, nowSql());
     res.json({ invites: rows.map(r => ({
-      id: r.token_hash, email: r.target_email, created_at: r.created_at, expires_at: r.expires_at,
+      id: r.token_hash, email: r.target_email || r.target_phone, created_at: r.created_at, expires_at: r.expires_at,
       declined: !!r.declined_at, with_statement: !!r.pending_statement,
     })) });
+  });
+
+  // همه‌ی درخواست‌های هدف‌دارِ هنوز پذیرفته‌نشده‌ی این میزکار (برای صفحه‌ی «مشتریان عضو تیم‌پالس»).
+  router.get('/invites/sent-all', requireAuth, (req, res) => {
+    const ws = workspaceOf(req, res, req.query.workspace);
+    if (!ws) return;
+    const rows = db.prepare(`SELECT * FROM party_link_invites WHERE sender_account_id=? AND sender_workspace_id=?
+      AND (target_email IS NOT NULL OR target_phone IS NOT NULL) AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1000`)
+      .all(req.user.id, ws, nowSql());
+    res.json({ invites: rows.map(r => ({
+      id: r.token_hash, party_kind: r.party_kind, party_id: r.party_id, target: r.target_email || r.target_phone,
+      declined: !!r.declined_at, created_at: r.created_at,
+    })) });
+  });
+
+  // «کدام مشتری‌های من عضو تیم‌پالس‌اند؟» فقط شماره‌ی تأییدشده و ایمیل تأییدشده (گوگل) تطبیق داده می‌شود،
+  // فقط حساب‌هایی که «مرا پیدا نکنند» را نزده‌اند، و چیزی جز «عضو است» (بدون نام یا شناسه‌ی حساب) برنمی‌گردد.
+  // سقف: ۵۰۰ در هر درخواست، ۲۰۰۰ در روز برای هر حساب (جلوی جمع‌آوری شماره‌ها).
+  router.post('/discover', requireAuth, (req, res) => {
+    const ws = workspaceOf(req, res, req.body?.workspace);
+    if (!ws) return;
+    const contacts = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+    if (contacts.length > DISCOVER_PER_REQUEST) return res.status(413).json({ error: 'too_many_contacts' });
+    const used = db.prepare('SELECT COALESCE(SUM(lookups),0) AS n FROM party_discover_log WHERE account_id=? AND created_at > ?')
+      .get(req.user.id, nowSql(-86400000)).n;
+    if (used + contacts.length > DISCOVER_PER_DAY) return res.status(429).json({ error: 'discover_limit', message: 'سقف بررسی امروز پر شده؛ فردا دوباره امتحان کنید.' });
+    db.prepare('INSERT INTO party_discover_log (account_id, created_at, lookups) VALUES (?,?,?)').run(req.user.id, nowSql(), contacts.length);
+    const byPhone = db.prepare(`SELECT id FROM accounts WHERE phone=? AND phone_verified_at IS NOT NULL
+      AND COALESCE(discoverable,1)=1 AND is_active=1 AND deleted_at IS NULL AND id<>? LIMIT 1`);
+    const byEmail = db.prepare(`SELECT id FROM accounts WHERE lower(trim(email))=? AND (email_verified_at IS NOT NULL OR google_sub IS NOT NULL)
+      AND COALESCE(discoverable,1)=1 AND is_active=1 AND deleted_at IS NULL AND id<>? LIMIT 1`);
+    const matches = [];
+    for (const c of contacts) {
+      const key = cleanText(c?.key, 80);
+      if (!key) continue;
+      const phone = normalizeIranMobile(c?.phone);
+      if (phone && byPhone.get(phone, req.user.id)) { matches.push({ key, by: 'phone', phone }); continue; }
+      const email = String(c?.email || '').trim().toLowerCase();
+      if (email && EMAIL_RE.test(email) && byEmail.get(email, req.user.id)) matches.push({ key, by: 'email', email });
+    }
+    res.json({ matches, checked: contacts.length });
   });
 
   router.post('/invites/sent/:id/cancel', requireAuth, (req, res) => {

@@ -202,8 +202,13 @@ async function sendPartyStatementByEmail() {
   const view = window._partyTxPrintPayload;
   if (!view) return;
   if (typeof _partyTxHasInternal === 'function' && _partyTxHasInternal(view)) { showToast('قالب «داخلی» قابل ارسال نیست', 'error'); return; }
-  const email = String(document.getElementById('pl-email')?.value || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { showToast('ایمیل را درست وارد کنید', 'error'); return; }
+  const raw = _plLatinDigits(String(document.getElementById('pl-email')?.value || '').trim()).toLowerCase();
+  // ایمیل یا شماره موبایلِ تأییدشده‌ی حساب تیم‌پالس طرف حساب.
+  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw);
+  const phoneNorm = raw.replace(/[^0-9+]/g, '').replace(/^\+98/, '0').replace(/^0098/, '0').replace(/^9(\d{9})$/, '09$1');
+  const isPhone = !isEmail && /^09\d{9}$/.test(phoneNorm);
+  if (!isEmail && !isPhone) { showToast('ایمیل یا شماره موبایل را درست وارد کنید', 'error'); return; }
+  const email = isEmail ? raw : '';
   const btn = document.getElementById('pl-email-btn');
   if (btn) btn.disabled = true;
   const r = await _plApi('/invites', {
@@ -213,13 +218,13 @@ async function sendPartyStatementByEmail() {
       party_id: String(view.partyId),
       party_name: view.partyName || '',
       sender_name: view.brand || '',
-      email,
+      ...(isEmail ? { email } : { phone: phoneNorm }),
       statement: _plStatementBody(view),
     },
   });
   if (btn) btn.disabled = false;
   if (!r.ok) { showToast(_plErr(r, 'ارسال ناموفق بود'), 'error'); return; }
-  _plRememberEmail(view, email);
+  _plRememberEmail(view, isEmail ? email : phoneNorm);
   showToast('درخواست و صورتحساب فرستاده شد ✓', 'success');
   await _plRenderSentEmailInvites();
 }
@@ -253,10 +258,10 @@ function _plNotLinkedHtml(view) {
   return `
     <div class="pl-sub"><strong>${escapeHtml(view.partyName || 'این ' + w.party)}</strong> هنوز به حساب تیم‌پالس خودش وصل نشده.</div>
     <div class="pl-card">
-      <div class="pl-section-title" style="margin-top:0">✉️ ارسال با ایمیل حساب تیم‌پالس ${w.party}</div>
-      <div class="pl-sub">ایمیلی را بنویسید که ${w.party} با آن در تیم‌پالس عضو شده. همین صورتحساب (${escapeHtml(view.periodLabel || 'همه تراکنش‌ها')} · قالب «${escapeHtml((_PARTY_TX_TEMPLATES[view.template] || {}).label || '')}») همراه درخواست می‌رود و بعد از پذیرفتن، در بخش ${w.where} او ثبت می‌شود.</div>
+      <div class="pl-section-title" style="margin-top:0">✉️ ارسال با ایمیل یا شماره‌ی حساب تیم‌پالس ${w.party}</div>
+      <div class="pl-sub">ایمیل یا شماره موبایلی را بنویسید که ${w.party} با آن در تیم‌پالس عضو شده (شماره باید در حسابش تأیید شده باشد). همین صورتحساب (${escapeHtml(view.periodLabel || 'همه تراکنش‌ها')} · قالب «${escapeHtml((_PARTY_TX_TEMPLATES[view.template] || {}).label || '')}») همراه درخواست می‌رود و بعد از پذیرفتن، در بخش ${w.where} او ثبت می‌شود.</div>
       ${internal ? `<div class="tx-tpl-warn">🔒 قالب «داخلی» قابل ارسال نیست. اول در پنجره‌ی صورتحساب قالب «${w.party}» را انتخاب کنید.</div>` : ''}
-      <input class="form-input" id="pl-email" type="email" dir="ltr" style="text-align:left" placeholder="name@example.com" value="${escapeHtml(_plRememberedEmail(view))}">
+      <input class="form-input" id="pl-email" type="text" inputmode="email" dir="ltr" style="text-align:left" placeholder="name@example.com یا 09123456789" value="${escapeHtml(_plRememberedEmail(view))}">
       <div class="pl-actions" style="margin-top:0"><button type="button" class="btn btn-primary" id="pl-email-btn" ${internal ? 'disabled' : ''} onclick="sendPartyStatementByEmail()">📤 ارسال درخواست و صورتحساب</button></div>
       <div id="pl-email-sent"></div>
     </div>
@@ -535,7 +540,9 @@ function _plHasCustomerInbox() {
 }
 
 async function _tpInjectCustomerInboxBanner() {
-  if (_plIsTeamSession() || !_plHasCustomerInbox()) return;
+  if (_plIsTeamSession()) return;
+  _plInjectDiscoverEntry();
+  if (!_plHasCustomerInbox()) return;
   const now = Date.now();
   const ws = _plWorkspace();
   let info = window._plCustomerInbox;
@@ -561,6 +568,132 @@ async function _tpInjectCustomerInboxBanner() {
   const nav = content.firstElementChild;
   if (nav) nav.insertAdjacentHTML('afterend', html);
   else content.insertAdjacentHTML('afterbegin', html);
+}
+
+// ── «مشتریان عضو تیم‌پالس» (۱۴۰۵/۰۹/۱۱) ──
+// شماره (و ایمیل اگر ثبت شده) مشتری‌ها با حساب‌های تیم‌پالس تطبیق داده می‌شود؛ سرور فقط شماره‌ی تأییدشده و ایمیل
+// تأییدشده (گوگل) را، آن هم برای حساب‌هایی که «مرا پیدا نکنند» را نزده‌اند، می‌شمارد و نام یا شناسه‌ی حساب نمی‌دهد.
+function _plInjectDiscoverEntry() {
+  const content = document.getElementById('content');
+  if (!content || currentPage !== 'students' || content.querySelector('.pl-discover-entry')) return;
+  const html = `<button type="button" class="pl-discover-entry" onclick="openPartyDiscover()">🔎 کدام مشتری‌ها عضو تیم‌پالس‌اند؟</button>`;
+  const nav = content.firstElementChild;
+  if (nav) nav.insertAdjacentHTML('afterend', html);
+  else content.insertAdjacentHTML('afterbegin', html);
+}
+
+async function openPartyDiscover() {
+  _plShowOverlay('👥 مشتریان عضو تیم‌پالس', '<div id="pl-discover"><div class="pl-loading">در حال بررسی مشتری‌ها…</div></div>');
+  await _plRenderDiscover();
+}
+
+function _plDiscoverBrand() {
+  try { return (META && META.appTitle) || 'TeamPulse'; } catch (_) { return 'TeamPulse'; }
+}
+
+async function _plRenderDiscover() {
+  const box = () => document.getElementById('pl-discover');
+  if (_plIsTeamSession()) { _plSetBody('<div id="pl-discover" class="pl-sub">این بخش فقط در حساب خود صاحب کسب‌وکار در دسترس است.</div>'); return; }
+  try {
+    if (typeof _ensureBusinessPartLoaded === 'function') { await _ensureBusinessPartLoaded('students'); await _ensureBusinessPartLoaded('families'); }
+  } catch (e) { /* offline cache */ }
+  try {
+    if (window.api?.students?.getAll) allStudents = await window.api.students.getAll();
+    if (window.api?.families?.getAll) FAMILIES = await window.api.families.getAll();
+  } catch (e) {}
+  const isClient = s => typeof _partyRoles !== 'function' || _partyRoles(s).is_client;
+  const customers = (allStudents || []).filter(s => isClient(s) && (String(s.phone || '').trim() || String(s.email || '').trim()));
+  if (!customers.length) { _plSetBody('<div id="pl-discover" class="pl-sub">هیچ مشتری‌ای شماره موبایل ثبت‌شده ندارد.</div>'); return; }
+  const ws = _plWorkspace();
+  const matches = new Map();
+  for (let i = 0; i < customers.length; i += 500) {
+    const chunk = customers.slice(i, i + 500).map(s => ({ key: 's:' + s.id, phone: s.phone || '', email: s.email || '' }));
+    const r = await _plApi('/discover', { body: { workspace: ws, contacts: chunk } });
+    if (!r.ok) { _plSetBody(`<div id="pl-discover" class="pl-error">${escapeHtml(_plErr(r, 'بررسی انجام نشد'))}</div>`); return; }
+    (r.data.matches || []).forEach(m => matches.set(m.key, m));
+  }
+  const q = encodeURIComponent(ws);
+  const [ln, sent] = await Promise.all([_plApi('/links?workspace=' + q), _plApi('/invites/sent-all?workspace=' + q)]);
+  const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'sender');
+  const invites = sent.ok ? (sent.data.invites || []) : [];
+  const famById = new Map((FAMILIES || []).map(f => [String(f.id), f]));
+  const nameOf = s => `${s.name || ''} ${s.lname || ''}`.trim() || '—';
+  // مشتری‌های یک خانواده یک صورتحساب مشترک دارند؛ اتصال برای خانواده ساخته می‌شود.
+  const rows = new Map();
+  customers.forEach(s => {
+    const m = matches.get('s:' + s.id);
+    if (!m) return;
+    const fam = s.family_id ? famById.get(String(s.family_id)) : null;
+    const party = fam ? { kind: 'family', id: String(fam.id), name: fam.name || nameOf(s) } : { kind: 'student', id: String(s.id), name: nameOf(s) };
+    const pk = party.kind + ':' + party.id;
+    if (!rows.has(pk)) rows.set(pk, { ...party, people: [], target: m });
+    rows.get(pk).people.push({ name: nameOf(s), by: m.by });
+  });
+  window._plDiscoverRows = rows;
+  const statusOf = r => {
+    if (links.some(l => l.party_kind === r.kind && String(l.party_id) === r.id)) return 'linked';
+    const inv = invites.find(i => i.party_kind === r.kind && String(i.party_id) === r.id);
+    if (inv) return inv.declined ? 'declined' : 'pending';
+    return 'none';
+  };
+  const list = [...rows.values()].map(r => ({ ...r, status: statusOf(r) }));
+  const toSend = list.filter(r => r.status === 'none');
+  window._plDiscoverToSend = toSend.map(r => r.kind + ':' + r.id);
+  const statusHtml = (r, pk) => r.status === 'linked'
+    ? `<span class="pl-claim-status confirmed">✓ متصل</span><button type="button" class="btn btn-ghost btn-sm" onclick="openDiscoverStatement('${escapeHtml(pk)}')">📑 صورتحساب</button>`
+    : r.status === 'pending' ? '<span class="pl-claim-status pending">منتظر پذیرش</span>'
+    : r.status === 'declined' ? '<span class="pl-claim-status rejected">رد کرد</span>'
+    : `<button type="button" class="btn btn-primary btn-sm" onclick="sendDiscoverInvite('${escapeHtml(pk)}')">📤 درخواست اتصال</button>`;
+  const body = list.length ? list.map(r => {
+    const pk = r.kind + ':' + r.id;
+    const who = r.kind === 'family' ? `<div class="pl-sub">${escapeHtml(r.people.map(p => p.name).join('، '))}</div>` : '';
+    return `<div class="pl-history-row">
+      <div><strong>${escapeHtml(r.name)}</strong>${r.kind === 'family' ? ' <span class="pl-sub">(گروه)</span>' : ''}${who}
+        <div class="pl-sub">${r.target.by === 'phone' ? '📱 با شماره موبایل تأییدشده' : '✉️ با ایمیل تأییدشده'}</div></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${statusHtml(r, pk)}</div>
+    </div>`;
+  }).join('') : '<div class="pl-sub">هنوز هیچ‌کدام از مشتری‌هایتان با شماره‌ی تأییدشده در تیم‌پالس عضو نشده‌اند.</div>';
+  if (!box()) return;
+  _plSetBody(`<div id="pl-discover">
+    <div class="pl-sub" style="font-size:13px">از ${fa(customers.length)} مشتری که شماره دارند، <strong>${fa(list.length)}</strong> ${list.length ? 'نفر/گروه' : ''} عضو تیم‌پالس‌اند.</div>
+    ${toSend.length > 1 ? `<div class="pl-actions"><button type="button" class="btn btn-primary btn-sm" onclick="sendDiscoverInviteAll()">📤 درخواست اتصال برای همه (${fa(toSend.length)})</button></div>` : ''}
+    <div class="pl-history" style="margin-top:8px">${body}</div>
+    <div class="pl-sub" style="margin-top:10px;line-height:1.9">فقط کسانی نشان داده می‌شوند که شماره یا ایمیلشان را در تیم‌پالس تأیید کرده‌اند و «مرا پیدا نکنند» را نزده‌اند. با پذیرفتن درخواست، صورتحساب‌هایشان با یک کلیک از «📑 صورتحساب» برایشان می‌رود.</div>
+  </div>`);
+}
+
+async function _plSendDiscoverInvite(pk) {
+  const r = (window._plDiscoverRows || new Map()).get(pk);
+  if (!r) return false;
+  const body = { workspace: _plWorkspace(), party_kind: r.kind, party_id: r.id, party_name: r.name, sender_name: _plDiscoverBrand() };
+  if (r.target.by === 'phone') body.phone = r.target.phone; else body.email = r.target.email;
+  const res = await _plApi('/invites', { body });
+  if (!res.ok) { showToast(_plErr(res, 'ارسال درخواست انجام نشد'), 'error'); return false; }
+  return true;
+}
+
+async function sendDiscoverInvite(pk) {
+  if (await _plSendDiscoverInvite(pk)) showToast('درخواست اتصال فرستاده شد ✓', 'success');
+  await _plRenderDiscover();
+}
+
+async function sendDiscoverInviteAll() {
+  const rows = [...(window._plDiscoverRows || new Map()).keys()];
+  if (typeof tpConfirm === 'function' && !await tpConfirm(`برای همه‌ی مشتری‌های عضو که هنوز درخواستی نگرفته‌اند درخواست اتصال فرستاده شود؟ هر کدام در حساب خودشان می‌پذیرند یا رد می‌کنند.`)) return;
+  let sent = 0;
+  const pending = (window._plDiscoverToSend || []).filter(pk => rows.includes(pk));
+  for (const pk of pending) { if (await _plSendDiscoverInvite(pk)) sent++; }
+  showToast(`${fa(sent)} درخواست اتصال فرستاده شد ✓`, 'success');
+  await _plRenderDiscover();
+}
+
+async function openDiscoverStatement(pk) {
+  const r = (window._plDiscoverRows || new Map()).get(pk);
+  if (!r) return;
+  _plCloseOverlay();
+  try { await _tpEnsureChunk('app-finance.js'); } catch (e) {}
+  if (r.kind === 'family' && typeof openFamilyTransactions === 'function') return openFamilyTransactions(Number(r.id));
+  if (typeof openStudentTransactions === 'function') return openStudentTransactions(Number(r.id));
 }
 
 // صفحه‌ی ثابت «📥 صورتحساب‌های دریافتی» (تب تأمین‌کنندگان): همیشه دیده می‌شود، حتی وقتی خالی است،
@@ -1229,6 +1362,8 @@ function downloadReceivedStatement() {
 .pl-claim-status.confirmed { color: var(--green); }
 .pl-claim-status.rejected { color: var(--red); }
 .pl-banner.claims { border-color: rgba(16,185,129,.45); background: rgba(16,185,129,.08); }
+.pl-discover-entry { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 7px 12px; border-radius: 999px; border: 1px dashed rgba(124,106,247,.5); background: transparent; color: var(--accent2); font-family: var(--font); font-size: 12px; font-weight: 700; cursor: pointer; }
+.pl-discover-entry:hover { background: rgba(124,106,247,.08); }
 /* بدنه‌ی پنجره flex ستونی با ارتفاع محدود است و در Safari آیفون قاب صورتحساب به صفر جمع می‌شد.
    قاب داخل یک جعبه با ارتفاع ثابت و بدون جمع‌شدن قرار می‌گیرد. */
 .pl-modal .pl-frame-wrap { flex: 0 0 auto; height: min(52vh, 560px); min-height: 320px; display: block; }

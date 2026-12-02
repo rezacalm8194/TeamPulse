@@ -68,7 +68,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 ].forEach(name => _tpLazyFor('app-suppliers.js', name));
 [
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
-  '_partyInboxBannerHtml', 'openReceivedStatements'
+  '_partyInboxBannerHtml', 'openReceivedStatements', 'openPartyDiscover'
 ].forEach(name => _tpLazyFor('app-partylinks.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -12130,7 +12130,18 @@ async function _paintStudentsUi(search = '') {
   setContent(html);
   _tpBindLazyLoaders();
   // صورتحساب خرید از مشتریانِ متصل (app-partylinks.js؛ فقط اگر آن ماژول قبلاً بار شده باشد)
-  try { if (typeof window._tpInjectCustomerInboxBanner === 'function') window._tpInjectCustomerInboxBanner().catch(() => {}); } catch (e) {}
+  try {
+    if (typeof window._tpInjectCustomerInboxBanner === 'function') window._tpInjectCustomerInboxBanner().catch(() => {});
+    else if (_sbUser && !(typeof _teamAccessSession === 'function' && _teamAccessSession())) {
+      // ورودی «مشتریان عضو تیم‌پالس»؛ ماژول صورتحساب‌ها فقط با کلیک بار می‌شود.
+      const content = document.getElementById('content');
+      if (content && !content.querySelector('.pl-discover-entry')) {
+        const nav = content.firstElementChild;
+        const html = '<button type="button" class="pl-discover-entry" onclick="openPartyDiscover()" style="margin:0 0 12px;padding:7px 12px;border-radius:999px;border:1px dashed rgba(124,106,247,.5);background:transparent;color:var(--accent2);font-family:var(--font);font-size:12px;font-weight:700;cursor:pointer">🔎 کدام مشتری‌ها عضو تیم‌پالس‌اند؟</button>';
+        if (nav) nav.insertAdjacentHTML('afterend', html); else content.insertAdjacentHTML('afterbegin', html);
+      }
+    }
+  } catch (e) {}
 
   const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
              document.querySelector('#content .table-search input');
@@ -15761,6 +15772,7 @@ async function renderSettings() {
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button></div>
           ${_phoneVerifyHtml()}
+          ${_discoverableHtml()}
           <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.</p>
         </div>
       </div>
@@ -15898,6 +15910,7 @@ async function renderSettings() {
         <button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button>
       </div>
       ${_phoneVerifyHtml()}
+      ${_discoverableHtml()}
       <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
         اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.
       </div>
@@ -26864,6 +26877,29 @@ async function _doOtpLogin() {
   } catch (e) {
     _authMsg(_authOtpErrorText(e));
     _authLoading(false, 'otp');
+  }
+}
+
+// «مرا پیدا کنند»: کسب‌وکارهایی که شماره یا ایمیل تأییدشده‌ی من را دارند، می‌بینند در تیم‌پالس عضوم. (۱۴۰۵/۰۹/۱۱)
+function _discoverableHtml() {
+  if (!_sbUser?.id || (typeof _teamAccessSession === 'function' && _teamAccessSession())) return '';
+  const on = _sbUser.discoverable !== false;
+  return `<label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12px;color:var(--text2);line-height:1.9;cursor:pointer">
+    <input type="checkbox" id="security-discoverable" ${on ? 'checked' : ''} onchange="_saveDiscoverable(this.checked)" style="margin-top:4px">
+    <span>کسب‌وکارهایی که شماره یا ایمیل تأییدشده‌ی من را دارند، ببینند در تیم‌پالس عضوم (تا بتوانند صورتحساب‌هایم را مستقیم بفرستند؛ هر درخواستی را خودم می‌پذیرم یا رد می‌کنم).</span>
+  </label>`;
+}
+
+async function _saveDiscoverable(on) {
+  try {
+    const res = await _apiFetch('/api/auth/discoverable', { method: 'PUT', body: JSON.stringify({ discoverable: !!on }) });
+    if (!res.ok) throw new Error();
+    _sbUser = { ..._sbUser, discoverable: !!on };
+    _authSaveSession({ token: _sbSession?.token, user: _sbUser });
+    showToast(on ? 'دیگران می‌توانند ببینند عضو تیم‌پالس هستید ✓' : 'دیگر در جستجوی کسب‌وکارها نشان داده نمی‌شوید ✓', 'success');
+  } catch (e) {
+    showToast('ذخیره نشد؛ دوباره امتحان کنید', 'error');
+    const cb = document.getElementById('security-discoverable'); if (cb) cb.checked = !on;
   }
 }
 
