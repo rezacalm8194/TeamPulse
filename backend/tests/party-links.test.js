@@ -521,3 +521,14 @@ test('client: discover page, opt-out toggle in settings, phone accepted in the s
   assert.match(app, /\/api\/auth\/discoverable/);
   assert.match(app, /'openPartyDiscover'\s*\]\.forEach\(name => _tpLazyFor\('app-partylinks\.js', name\)\)/);
 });
+
+test('customer file has an optional email used for discovery and to prefill the send panel', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const app = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
+  assert.match(app, /id="f-email"/);
+  assert.equal((app.match(/email: _studentEmailFromForm\(\),/g) || []).length, 2, 'add and update both save it');
+  assert.match(app, /email:p\.email!==undefined\?String\(p\.email\|\|''\)\.trim\(\)\.toLowerCase\(\):\(s\.email\|\|''\)/, 'other updates keep the stored email');
+  const pl = fs.readFileSync(path.join(__dirname, '..', '..', 'app-partylinks.js'), 'utf8');
+  assert.match(pl, /_plRememberedEmail\(view\) \|\| _plPartyContactGuess\(view\)/);
+});

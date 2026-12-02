@@ -168,6 +168,20 @@ function _plPartyEmailKey(view) { return `${_plWorkspace()}:${view.partyKind}:${
 function _plRememberedEmail(view) {
   try { return (JSON.parse(localStorage.getItem(_PL_PARTY_EMAIL_KEY) || '{}') || {})[_plPartyEmailKey(view)] || ''; } catch (_) { return ''; }
 }
+// پیش‌فرض کادر ارسال: ایمیل یا شماره‌ی ثبت‌شده در پرونده‌ی همین مشتری/تأمین‌کننده (یا اعضای گروه).
+function _plPartyContactGuess(view) {
+  try {
+    const list = (typeof allStudents !== 'undefined' && Array.isArray(allStudents) && allStudents.length) ? allStudents : (_db.students || []);
+    const people = view.partyKind === 'family'
+      ? list.filter(x => String(x.family_id) === String(view.partyId))
+      : list.filter(x => String(x.id) === String(view.partyId));
+    const withEmail = people.find(x => String(x.email || '').includes('@'));
+    if (withEmail) return String(withEmail.email).trim().toLowerCase();
+    const withPhone = people.find(x => String(x.phone || '').trim());
+    return withPhone ? String(withPhone.phone).trim() : '';
+  } catch (_) { return ''; }
+}
+
 function _plRememberEmail(view, email) {
   try {
     const map = JSON.parse(localStorage.getItem(_PL_PARTY_EMAIL_KEY) || '{}') || {};
@@ -261,7 +275,7 @@ function _plNotLinkedHtml(view) {
       <div class="pl-section-title" style="margin-top:0">✉️ ارسال با ایمیل یا شماره‌ی حساب تیم‌پالس ${w.party}</div>
       <div class="pl-sub">ایمیل یا شماره موبایلی را بنویسید که ${w.party} با آن در تیم‌پالس عضو شده (شماره باید در حسابش تأیید شده باشد). همین صورتحساب (${escapeHtml(view.periodLabel || 'همه تراکنش‌ها')} · قالب «${escapeHtml((_PARTY_TX_TEMPLATES[view.template] || {}).label || '')}») همراه درخواست می‌رود و بعد از پذیرفتن، در بخش ${w.where} او ثبت می‌شود.</div>
       ${internal ? `<div class="tx-tpl-warn">🔒 قالب «داخلی» قابل ارسال نیست. اول در پنجره‌ی صورتحساب قالب «${w.party}» را انتخاب کنید.</div>` : ''}
-      <input class="form-input" id="pl-email" type="text" inputmode="email" dir="ltr" style="text-align:left" placeholder="name@example.com یا 09123456789" value="${escapeHtml(_plRememberedEmail(view))}">
+      <input class="form-input" id="pl-email" type="text" inputmode="email" dir="ltr" style="text-align:left" placeholder="name@example.com یا 09123456789" value="${escapeHtml(_plRememberedEmail(view) || _plPartyContactGuess(view))}">
       <div class="pl-actions" style="margin-top:0"><button type="button" class="btn btn-primary" id="pl-email-btn" ${internal ? 'disabled' : ''} onclick="sendPartyStatementByEmail()">📤 ارسال درخواست و صورتحساب</button></div>
       <div id="pl-email-sent"></div>
     </div>

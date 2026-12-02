@@ -3918,7 +3918,7 @@ window.api = {
       const description=p.description||p.address||p.main_need||'';
       const createdAt=new Date().toISOString();
       const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-      _db.students.push({id,name:p.name,lname:p.lname,phone:p.phone||'',date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,created_at:createdAt,updated_at:createdAt});
+      _db.students.push({id,name:p.name,lname:p.lname,phone:p.phone||'',email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,created_at:createdAt,updated_at:createdAt});
       (p.packages||[]).forEach(pkg=>{
         const pkgId=_nextId('packages');
         const startDate = pkg.start_date || p.date || '';
@@ -3948,7 +3948,7 @@ window.api = {
       if(p.loss_reason!==undefined)s.loss_reason=String(p.loss_reason||'').trim().slice(0,200);
       else if(p.relationship_status!==undefined&&nextStatus!=='ناموفق')s.loss_reason='';
       const roles = _partyRoles({ is_supplier: p.is_supplier ?? s.is_supplier, is_client: p.is_client ?? s.is_client });
-      Object.assign(s,{name:p.name,lname:p.lname,phone:p.phone||'',date_jalali:p.date||s.date_jalali,customer_category:p.customer_category||'',referral_source:p.referral_source??s.referral_source??'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:nextStatus,archive_data:p.archive_data??s.archive_data??{},note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:p.supplier_category??s.supplier_category??'',payment_terms:p.payment_terms??s.payment_terms??'',supplier_rating:p.supplier_rating??s.supplier_rating??0,supplier_note:p.supplier_note??s.supplier_note??'',contact_name:String(p.contact_name??s.contact_name??'').trim().slice(0,120),updated_at:new Date().toISOString()});
+      Object.assign(s,{name:p.name,lname:p.lname,phone:p.phone||'',email:p.email!==undefined?String(p.email||'').trim().toLowerCase():(s.email||''),date_jalali:p.date||s.date_jalali,customer_category:p.customer_category||'',referral_source:p.referral_source??s.referral_source??'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:nextStatus,archive_data:p.archive_data??s.archive_data??{},note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:p.supplier_category??s.supplier_category??'',payment_terms:p.payment_terms??s.payment_terms??'',supplier_rating:p.supplier_rating??s.supplier_rating??0,supplier_note:p.supplier_note??s.supplier_note??'',contact_name:String(p.contact_name??s.contact_name??'').trim().slice(0,120),updated_at:new Date().toISOString()});
       const selectedPackages = p.packages || [];
       const selectedIds = new Set(selectedPackages.filter(pkg=>pkg.id).map(pkg=>String(pkg.id)));
       const removedPackageIds = _db.packages
@@ -13221,6 +13221,10 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
         <input class="form-input" id="f-phone" placeholder="09xxxxxxxxx" value="${escapeHtml(s?.phone || '')}">
       </div>
       <div class="form-group">
+        <label class="form-label">ایمیل</label>
+        <input class="form-input" id="f-email" type="email" inputmode="email" dir="ltr" autocomplete="off" placeholder="name@example.com" value="${escapeHtml(s?.email || '')}">
+      </div>
+      <div class="form-group">
         <label class="form-label">نام مجموعه</label>
         <input class="form-input" id="f-organization-name" placeholder="نام شرکت یا مجموعه" value="${escapeHtml(s?.organization_name || '')}">
       </div>
@@ -13404,9 +13408,11 @@ async function saveStudentNew() {
     showToast('حداقل یک نقش (مشتری یا تامین‌کننده) را انتخاب کنید', 'error');
     return;
   }
+  if (_studentEmailFromForm() === null) { showToast('ایمیل مشتری درست نیست', 'error'); return; }
   await window.api.students.add({
     name, lname,
     phone: document.getElementById('f-phone')?.value || '',
+    email: _studentEmailFromForm(),
     date: readCalendarDateField('f-date'),
     customer_category: document.getElementById('f-customer-category')?.value.trim() || 'شخصی',
     referral_source: document.getElementById('f-referral-source')?.value.trim() || 'متفرقه',
@@ -13447,9 +13453,11 @@ async function saveStudentEdit(id) {
     showToast('حداقل یک نقش (مشتری یا تامین‌کننده) را انتخاب کنید', 'error');
     return;
   }
+  if (_studentEmailFromForm() === null) { showToast('ایمیل مشتری درست نیست', 'error'); return; }
   await window.api.students.update({
     id, name, lname,
     phone: document.getElementById('f-phone')?.value || '',
+    email: _studentEmailFromForm(),
     date: readCalendarDateField('f-date'),
     customer_category: document.getElementById('f-customer-category')?.value.trim() || 'شخصی',
     referral_source: document.getElementById('f-referral-source')?.value.trim() || 'متفرقه',
@@ -26888,6 +26896,14 @@ function _discoverableHtml() {
     <input type="checkbox" id="security-discoverable" ${on ? 'checked' : ''} onchange="_saveDiscoverable(this.checked)" style="margin-top:4px">
     <span>کسب‌وکارهایی که شماره یا ایمیل تأییدشده‌ی من را دارند، ببینند در تیم‌پالس عضوم (تا بتوانند صورتحساب‌هایم را مستقیم بفرستند؛ هر درخواستی را خودم می‌پذیرم یا رد می‌کنم).</span>
   </label>`;
+}
+
+// ایمیل پرونده‌ی مشتری (اختیاری): برای تطبیق در «مشتریان عضو تیم‌پالس» و فرستادن صورتحساب.
+// null = نامعتبر؛ '' = خالی.
+function _studentEmailFromForm() {
+  const raw = String(document.getElementById('f-email')?.value || '').trim().toLowerCase();
+  if (!raw) return '';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw) ? raw : null;
 }
 
 async function _saveDiscoverable(on) {
