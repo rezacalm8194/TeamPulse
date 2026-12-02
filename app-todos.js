@@ -8438,9 +8438,14 @@ function _tpTodoFocusGroupHtml(boardTodos, visibleToday, renderFn) {
     if (!free.length) return '';
     return `<button type="button" class="tp-focus-add is-${b.kind}" onclick="_openTodo135Picker(${free[0]})">+ ${bandLabel[b.kind]}${b.ranks.length > 1 ? ` <small>${fa(free.length)} جای خالی</small>` : ''}</button>`;
   }).join('') : '';
-  const status = filled.length
-    ? (doneN >= filled.length ? '<b class="tp-prog-done">همه انجام شد ✓</b>' : `<b class="tp-prog-num">${fa(doneN)} از ${fa(filled.length)}</b> انجام شد`)
-    : 'هنوز چیده نشده';
+  // با فیلتر دسته، شمارش فقط کارهای همان دسته است (هم‌خوان با پیشرفت «امروز»)
+  const cntTotal = items.length;
+  const cntDone = doneItems.length;
+  const status = !filled.length
+    ? 'هنوز چیده نشده'
+    : !cntTotal
+      ? 'در این دسته کاری نیست'
+      : (cntDone >= cntTotal ? '<b class="tp-prog-done">همه انجام شد ✓</b>' : `<b class="tp-prog-num">${fa(cntDone)} از ${fa(cntTotal)}</b> انجام شد`);
   const hint = !filled.length
     ? '<div class="tp-focus-hint">کارهای کلیدی امروز را انتخاب کن: ۱ کار بزرگ، ۳ متوسط، ۵ کوچک. اگر فقط کار بزرگ انجام شود، روز موفقی بوده.</div>'
     : '';
