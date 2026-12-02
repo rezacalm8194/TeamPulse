@@ -6157,7 +6157,15 @@ function _quickTodoStoreDom(i) {
     const id = String(f.id);
     if (!Object.prototype.hasOwnProperty.call(read.values, id)) return;
     const cur = read.values[id] || '';
-    if (cur !== (person.auto[id] || '')) person.manual[id] = cur; else delete person.manual[id];
+    const auto = person.auto[id] || '';
+    if (!person.manualBase) person.manualBase = {};
+    if (cur === auto || (cur === '' && auto)) {
+      // برابر حدس، یا کاربر فیلد را پاک کرده تا دوباره از متن پر شود
+      delete person.manual[id]; delete person.manualBase[id];
+    } else {
+      person.manual[id] = cur;
+      if (!Object.prototype.hasOwnProperty.call(person.manualBase, id)) person.manualBase[id] = auto;
+    }
   });
   person.extra = read.extra;
 }
@@ -6174,6 +6182,19 @@ function _quickTodoSyncForm(items, ta, defaults) {
   const item = items.find(it => it.qIndex === active) || null;
   const person = _quickTodoPerson(active);
   person.auto = _quickTodoAutoFor(item, fields);
+  // تاریخ/ساعت: اگر کاربر حدسِ متن را در فرم اصلاح کرده بود و بعد تاریخ/ساعتِ متن را عوض کرد، متن تازه برنده است.
+  // (برای فیلدهای متنی نه؛ حدس نام وسط تایپ عوض می‌شود و نباید نوشته‌ی کاربر را پاک کند.)
+  if (person.manualBase) {
+    const typeOf = {};
+    fields.forEach(f => { typeOf[String(f.id)] = f.type; });
+    Object.keys(person.manualBase).forEach(id => {
+      const base = person.manualBase[id];
+      const next = person.auto[id] || '';
+      if ((typeOf[id] === 'date' || typeOf[id] === 'time') && base && next && next !== base) {
+        delete person.manual[id]; delete person.manualBase[id];
+      }
+    });
+  }
   const values = _quickTodoEffective(person, fields);
   const els = _quickTodoFieldEls(box);
   const filled = [];
@@ -7821,7 +7842,7 @@ function _todoFormInputHtml(f, value) {
   const v = escapeHtml(value || '');
   if (f.type === 'textarea') return `<textarea ${common} rows="2">${v}</textarea>`;
   if (f.type === 'number') return `<input ${common} type="text" inputmode="numeric" value="${v}" style="direction:ltr;text-align:right">`;
-  if (f.type === 'date') return `<input ${common} type="text" inputmode="numeric" value="${v}" placeholder="۱۴۰۵/۱۲/۲۰" style="direction:ltr;text-align:right">`;
+  if (f.type === 'date') return `<input ${common.replace('class="form-input todo-ff"', 'class="form-input todo-ff jdate"')} type="text" inputmode="numeric" value="${v}" placeholder="۱۴۰۵/۱۲/۲۰" style="direction:ltr;text-align:right">`;
   if (f.type === 'time') return `<input ${common} type="time" value="${v}" style="direction:ltr;text-align:right">`;
   if (f.type === 'phone') return `<input ${common} type="tel" inputmode="tel" value="${v}" placeholder="۰۹۱۲..." style="direction:ltr;text-align:right">`;
   if (f.type === 'location') return `<input ${common} type="text" value="${v}" placeholder="آدرس، نام تالار یا لینک نقشه">`;
@@ -7858,6 +7879,7 @@ function _todoFormFieldsHtml() {
 function _todoFormRenderFields() {
   const box = document.getElementById('todo-form-fields');
   if (box) box.innerHTML = _todoFormFieldsHtml();
+  if (box && typeof attachJalaliDatePicker === 'function') box.querySelectorAll('.jdate').forEach(el => attachJalaliDatePicker(el));
   if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
 }
 
