@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp7b8f661b39';
+const TP_ASSET_V = 'tp98aeaeee4b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -5118,6 +5118,33 @@ function _parkGoogleIntegrations() {
   try { _gdrive.park(); } catch (e) {}
   try { _gcal.park(); } catch (e) {}
 }
+// ۱۴۰۵/۰۹/۱۱: وضعیت گوگل‌درایو/تقویمِ داخل حافظه مال یک حساب است. بعد از خروج یا ورود حساب دیگری در
+// همان صفحه، توکن و ایمیل گوگل حساب قبلی در حافظه می‌ماند و داده‌ی حساب تازه به Drive حساب قبلی می‌رفت.
+// این تابع حافظه را بدون نوشتن چیزی در localStorage (که حالا کلیدِ حساب دیگری است) پاک می‌کند.
+function _tpForgetGoogleState() {
+  try {
+    _gdrive._suspended = false;
+    _gdrive.enabled = false;
+    _gdrive.token = null;
+    _gdrive.tokenExpiry = 0;
+    _gdrive.fileId = null;
+    _gdrive._oauthReady = null;
+    _gdrive._oauthConnected = undefined;
+    _gdrive._boundAccountId = null;
+    _gdrive.email = '';
+    clearTimeout(_gdrive.timer);
+    clearInterval(_gdrive.beat);
+    _gdrive.timer = null;
+    _gdrive.beat = null;
+  } catch (e) {}
+  try { _gcal.park(); _gcal._suspended = false; _gcal._boundAccountId = null; } catch (e) {}
+  window._tpGoogleOwnerId = '';
+}
+
+function _tpGoogleAccountChanged(obj) {
+  return !!(obj && obj._boundAccountId && obj._boundAccountId !== _googleOauthAccountId());
+}
+
 async function _rebindGoogleIntegrations() {
   _parkGoogleIntegrations();
   try { await _gdrive.initOnLoad(); } catch (e) {}
@@ -5610,6 +5637,8 @@ const _gdrive = {
 
   async push() {
     if (this._suspended) return false;
+    // هرگز داده‌ی یک حساب را با اتصال Drive حساب دیگری نفرست.
+    if (_tpGoogleAccountChanged(this) || !_googleOauthAccountId()) { _tpForgetGoogleState(); return false; }
     await this.ensureToken(false);
     if (this._suspended) return false;
     const layout = await this.ensureLayout();
@@ -5791,9 +5820,11 @@ const _gdrive = {
       try { if (localStorage.getItem('tp_impersonating_state')) return; } catch (e) {}
     }
     if (this._initing) return;
+    if (_tpGoogleAccountChanged(this) || _tpGoogleAccountChanged(_gcal)) _tpForgetGoogleState();
     this._initing = true;
     this._suspended = false;
     this._boundAccountId = _googleOauthAccountId();
+    window._tpGoogleOwnerId = this._boundAccountId;
     try {
       const sess = _gdriveReadSession();
       if (sess && sess.enabled) _gdriveApplySession(sess);
@@ -5842,6 +5873,16 @@ const _gdrive = {
           this.checkServerStatus().then(() => this.renderAccountLine()).catch(() => {});
         }
       } else {
+        // این حساب به Drive وصل نیست: هر وضعیت باقی‌مانده در حافظه (از حساب دیگر) پاک شود.
+        this.enabled = false;
+        this.token = null;
+        this.tokenExpiry = 0;
+        this.fileId = null;
+        this.email = '';
+        clearTimeout(this.timer);
+        clearInterval(this.beat);
+        this.timer = null;
+        this.beat = null;
         this.setSyncStatusUI('idle', 'متصل نشده');
       }
     } finally {
@@ -6182,6 +6223,7 @@ const _gcal = {
   },
 
   async req(url,opts={}) {
+    if (_tpGoogleAccountChanged(this)) { _tpForgetGoogleState(); throw new Error('حساب عوض شده؛ دوباره وارد شوید'); }
     const token=await this.ensureToken();
     const res=await fetch(url,{...opts,headers:{'Authorization':'Bearer '+token,...(opts.headers||{})}});
     if(res.status===401){
@@ -6441,6 +6483,7 @@ const _gcal = {
 
   // fetch for background work: never opens a Google window, retries once on 401
   async _bgFetch(url, opts = {}) {
+    if (_tpGoogleAccountChanged(this)) { _tpForgetGoogleState(); throw this._transient('حساب عوض شده است'); }
     let token = await this.backgroundToken();
     if (!token) throw this._transient(this._lastRefreshFatal
       ? 'اتصال Google Calendar منقضی شده؛ یک‌بار «اتصال با گوگل» را بزن'
@@ -6753,6 +6796,7 @@ const _gcal = {
 
   async importEvents({silent=true, forceAuth=false} = {}) {
     if(this._suspended)return {created:0,updated:0};
+    if(_tpGoogleAccountChanged(this)){ _tpForgetGoogleState(); return {created:0,updated:0}; }
     if(!this.enabled&&!_db._gcal_enabled)return {created:0,updated:0};
     const token = forceAuth ? await this.ensureToken() : await this.backgroundToken();
     if(!token){
@@ -7061,9 +7105,11 @@ const _gcal = {
       try { if (localStorage.getItem('tp_impersonating_state')) return; } catch (e) {}
     }
     if (this._initing) return;
+    if (_tpGoogleAccountChanged(this) || _tpGoogleAccountChanged(_gdrive)) _tpForgetGoogleState();
     this._initing = true;
     try {
       this._suspended=false;
+      this._boundAccountId = _googleOauthAccountId();
       this.clientId=APP_GOOGLE_CLIENT_ID;
       if(_consumeStoredGcalOAuthResult())return;
       if(_db._gcal_account_email && !this.email) this.email = String(_db._gcal_account_email);
@@ -7092,6 +7138,8 @@ const _gcal = {
         setTimeout(()=>this.refreshCalendars({silent:true}).catch(()=>{}),500);
         setTimeout(()=>this.importEvents({silent:true}),1200);
       } else {
+        this.enabled=false;this.token=null;this.tokenExpiry=0;this.email='';
+        if(this.importTimer){clearInterval(this.importTimer);this.importTimer=null;}
         this.setStatusUI('idle','متصل نشده');
       }
     } finally {
@@ -22305,7 +22353,7 @@ function _authTokenUsable(token, skewSeconds = 20) {
 }
 
 function _tpIsPublicAuthPath(path) {
-  return /^\/api\/auth\/(login|register|refresh|forgot-password)(?:[/?]|$)/.test(path);
+  return /^\/api\/auth\/(login|register|refresh|forgot-password|google)(?:[/?]|$)/.test(path);
 }
 
 function _tpUnauthorizedResponse() {
@@ -22767,6 +22815,9 @@ const _auth = {
     // (مثلاً با «ادامه بدون ورود») خودکار وارد این حساب نشود.
     try { localStorage.removeItem(TP_AUTH_CREDENTIALS_KEY); } catch (_) {}
     window._tpGuestChosen = false;
+    // اتصال گوگلِ این حساب در حافظه و روی دستگاه پاک می‌شود (اتصال اصلی روی سرور می‌ماند و با ورود دوباره برمی‌گردد).
+    try { _gdriveClearSession(); } catch (_) {}
+    _tpForgetGoogleState();
     _resetWorkspaceAfterIdentityChange();
     _showAuthScreen('login');
   },
@@ -26331,9 +26382,12 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>' +
     '</div>'
   ) : '';
-  const otpLoginLink = isLogin
+  const otpLoginLink = (isLogin
     ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
-    : '';
+    : '') +
+    '<button type="button" class="btn btn-ghost" id="auth-google-btn" style="width:100%;text-align:center;font-weight:700" onclick="_doGoogleLogin()">' +
+    '<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#fff;color:#1f2937;font-weight:800;font-size:13px;margin-left:6px;font-family:Arial,sans-serif">G</span>' +
+    (isLogin ? 'ورود با حساب گوگل' : 'ثبت‌نام با حساب گوگل') + '</button>';
 
   const captchaSection = !isLogin ? (
     '<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:14px">' +
@@ -26643,6 +26697,128 @@ async function _authResendRegisterCode() {
   }
 }
 
+// ── ورود / ثبت‌نام با گوگل (۱۴۰۵/۰۹/۱۱) ──
+// پنجره‌ی ورود گوگل (authorization code + PKCE) → /api/auth/google. اگر ایمیل قبلاً با رمز ثبت شده باشد،
+// یک بار رمز همان حساب خواسته می‌شود تا گوگل به آن وصل شود.
+function _googleLoginPopupCode() {
+  return new Promise(async (resolve, reject) => {
+    const w = window.open('', '_blank', 'width=500,height=650');
+    if (!w) { reject(new Error('پنجره‌ی گوگل باز نشد؛ اجازه‌ی باز شدن پنجره را بده')); return; }
+    const pkce = await _gdrivePkcePair();
+    const state = 'glogin_' + Math.random().toString(36).slice(2);
+    const resultKey = 'teampulse_oauth_result_' + state;
+    const redirectUri = location.origin + '/oauth_callback.html';
+    const params = new URLSearchParams({
+      client_id: APP_GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      code_challenge: pkce.challenge,
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    });
+    try { localStorage.removeItem(resultKey); } catch (e) {}
+    w.location = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
+    let done = false;
+    let channel = null;
+    const cleanup = () => {
+      done = true;
+      window.removeEventListener('message', onMessage);
+      clearInterval(poll);
+      clearTimeout(timeout);
+      if (channel) { try { channel.close(); } catch (e) {} }
+      try { localStorage.removeItem(resultKey); } catch (e) {}
+    };
+    const accept = data => {
+      if (done || data?.type !== 'glogin_code' || data.state !== state) return;
+      cleanup();
+      if (data.error || !data.code) reject(new Error(data.error === 'access_denied' ? 'ورود با گوگل لغو شد' : (data.error || 'کدی از گوگل نیامد')));
+      else resolve({ code: data.code, redirectUri, verifier: pkce.verifier });
+    };
+    const onMessage = e => { if (e.origin === window.location.origin) accept(e.data); };
+    window.addEventListener('message', onMessage);
+    if ('BroadcastChannel' in window) {
+      try { channel = new BroadcastChannel('teampulse_oauth'); channel.onmessage = ev => accept(ev.data); } catch (e) {}
+    }
+    const poll = setInterval(() => {
+      let raw = null;
+      try { raw = localStorage.getItem(resultKey); } catch (e) {}
+      if (raw) { try { accept(JSON.parse(raw)); } catch (e) {} }
+    }, 500);
+    const timeout = setTimeout(() => { if (!done) { cleanup(); reject(new Error('ورود با گوگل تمام نشد؛ دوباره امتحان کن')); } }, 5 * 60 * 1000);
+  });
+}
+
+async function _googleLoginFinish(data) {
+  _sbSession = { token: data.token };
+  _sbUser = data.user;
+  _authSaveSession({ token: data.token, user: data.user });
+  _authSaveCredentials(data.user?.email || '');
+  _authSaveDeviceToken(data.refresh_token || '');
+  if (data.created) {
+    _resetWorkspaceAfterIdentityChange();
+    const loc = _detectUserLocale();
+    _db.meta = { ...(_db.meta || DEFAULT_META), timezone: loc.timezone, calendarType: loc.calendarType, language: loc.language };
+    _save(false);
+  }
+  await _authOnSuccess();
+}
+
+async function _doGoogleLogin() {
+  const btn = document.getElementById('auth-google-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const { code, redirectUri, verifier } = await _googleLoginPopupCode();
+    _authMsg('در حال ورود با گوگل…', 'success');
+    const res = await _apiFetch('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ code, redirect_uri: redirectUri, code_verifier: verifier, remember: document.getElementById('remember-me')?.checked !== false }),
+    });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'ورود با گوگل انجام نشد'));
+    if (data.link_required) { _showGoogleLinkForm(data); return; }
+    await _googleLoginFinish(data);
+  } catch (e) {
+    _authMsg(e.message || 'ورود با گوگل انجام نشد');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _showGoogleLinkForm(data) {
+  window._googleLinkToken = data.link_token;
+  const form = document.getElementById('auth-form');
+  if (!form) return;
+  form.setAttribute('onsubmit', 'event.preventDefault();_doGoogleLink()');
+  form.innerHTML =
+    '<p class="tp-desc" style="font-size:13px;color:var(--text2);margin:0;line-height:2">ایمیل <strong dir="ltr">' + escapeHtml(data.email || '') + '</strong> قبلاً با رمز در تیم‌پالس ثبت شده. برای اینکه از این به بعد با گوگل وارد همین حساب شوی، یک بار رمز آن را وارد کن.</p>' +
+    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز همان حساب</label>' +
+    '<input class="form-input" id="auth-pass" name="password" autocomplete="current-password" type="password" style="width:100%"></div>' +
+    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">🔗 اتصال گوگل و ورود</button>' +
+    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;reset&#39;)">رمز را فراموش کرده‌ام</button>' +
+    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت</button>' +
+    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>';
+  setTimeout(() => document.getElementById('auth-pass')?.focus(), 50);
+}
+
+async function _doGoogleLink() {
+  const password = document.getElementById('auth-pass')?.value || '';
+  if (!password) { _authMsg('رمز را وارد کن'); return; }
+  const btn = document.getElementById('auth-submit-btn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ در حال اتصال…'; }
+  try {
+    const res = await _apiFetch('/api/auth/google/link', { method: 'POST', body: JSON.stringify({ link_token: window._googleLinkToken, password }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'اتصال انجام نشد'));
+    window._googleLinkToken = null;
+    await _googleLoginFinish(data);
+  } catch (e) {
+    _authMsg(e.message || 'اتصال انجام نشد');
+    if (btn) { btn.disabled = false; btn.textContent = '🔗 اتصال گوگل و ورود'; }
+  }
+}
+
 async function _doReset() {
   if (!_authOtpStep2Visible()) {
     _authLoading(true, 'reset');
@@ -26803,6 +26979,7 @@ function _tpPhoneNudgeAction(action) {
 async function _authOnSuccess() {
   window._tpAccountDeactivated = false;
   window._tpGuestChosen = false;
+  if (window._tpGoogleOwnerId && window._tpGoogleOwnerId !== _googleOauthAccountId()) _tpForgetGoogleState();
   setTimeout(_tpMaybeShowPhoneNudge, 8000);
   _tpSchedulePartyLinkChecks();
   if (typeof _cancelScheduledServerPush === 'function') _cancelScheduledServerPush();

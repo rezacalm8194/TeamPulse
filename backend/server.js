@@ -194,6 +194,7 @@ const authForgotLimiter = rateLimit({
 app.use('/api/auth/login', authLoginLimiter);
 app.use('/api/auth/register', authRegisterLimiter);
 app.use('/api/auth/forgot-password', authForgotLimiter);
+app.use('/api/auth/google', rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'too_many_login_attempts' } }));
 app.use('/api/auth/refresh', rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'too_many_refresh' } }));
 app.post('/api/bale/payment-requests', baleInvoiceLimiter);
 app.post('/api/wallet/bale-topup', baleInvoiceLimiter);

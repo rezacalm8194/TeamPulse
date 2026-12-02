@@ -62,7 +62,7 @@ test('client never stores the password; logout clears device session; legacy pas
   assert.match(signOut, /_authSaveDeviceToken\(''\)/);
   assert.match(signOut, /localStorage\.removeItem\(TP_AUTH_CREDENTIALS_KEY\)/);
   assert.match(app, /await _auth\.signIn\(creds\.email, creds\.password, \{ remember: true \}\)/);
-  assert.match(app, /function _tpIsPublicAuthPath\(path\) \{\s*return \/\^\\\/api\\\/auth\\\/\(login\|register\|refresh\|forgot-password\)/);
+  assert.match(app, /function _tpIsPublicAuthPath\(path\) \{\s*return \/\^\\\/api\\\/auth\\\/\(login\|register\|refresh\|forgot-password\|google\)/);
   const auth = fs.readFileSync(path.join(__dirname, '..', 'routes', 'auth.js'), 'utf8');
   assert.doesNotMatch(auth, /datetime\("now"\)/, 'better-sqlite3 has SQLITE_DQS=0: double-quoted "now" breaks the query');
 });
