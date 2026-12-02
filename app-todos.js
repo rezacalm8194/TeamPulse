@@ -6267,7 +6267,7 @@ function _updateQuickTodoPreview() {
     _updateQuickTodoGcalCount(0);
     el.innerHTML = ta.value.trim()
       ? '<div style="font-size:11px;color:var(--amber)">کاری برای ثبت نمانده. متن را عوض کن یا حذف را برگردان.</div>'
-      : _tpQuickFreeHtml([defaults.dateJalali], [], defaults.assigneeId);
+      : _tpQuickFreeHtml([_tpQuickFormDate() || defaults.dateJalali], [], defaults.assigneeId);
     return;
   }
   const formSync = _quickTodoSyncForm(items, ta, defaults);
@@ -7854,7 +7854,7 @@ function _todoFormInputHtml(f, value) {
   const v = escapeHtml(value || '');
   if (f.type === 'textarea') return `<textarea ${common} rows="2">${v}</textarea>`;
   if (f.type === 'number') return `<input ${common} type="text" inputmode="numeric" value="${v}" style="direction:ltr;text-align:right">`;
-  if (f.type === 'date') return `<input ${common.replace('class="form-input todo-ff"', 'class="form-input todo-ff jdate"')} type="text" inputmode="numeric" value="${v}" placeholder="۱۴۰۵/۱۲/۲۰" style="direction:ltr;text-align:right">`;
+  if (f.type === 'date') return `<input ${common.replace('class="form-input todo-ff"', 'class="form-input todo-ff jdate"')} type="text" inputmode="numeric" value="${v}" placeholder="از تقویم انتخاب کن 📅" style="direction:ltr;text-align:right">`;
   if (f.type === 'time') return `<input ${common} type="time" value="${v}" style="direction:ltr;text-align:right">`;
   if (f.type === 'phone') return `<input ${common} type="tel" inputmode="tel" value="${v}" placeholder="۰۹۱۲..." style="direction:ltr;text-align:right">`;
   if (f.type === 'location') return `<input ${common} type="text" value="${v}" placeholder="آدرس، نام تالار یا لینک نقشه">`;
@@ -8514,7 +8514,7 @@ function _tpQuickOptsHtml() {
       ${chip('', 'دسته: خودکار', '#9d8fff')}${cats}
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🎯 به تمرکز امروز</button>
     </div>
-    <div class="tp-qo-hint">میان‌بر: <bdi>Ctrl+Enter</bdi> ذخیره · <bdi>Ctrl+Shift+Enter</bdi> ذخیره و بعدی</div>
+    <div class="tp-qo-hint"><span class="tp-kbd"><kbd dir="ltr">Ctrl+Enter</kbd> ذخیره</span><span class="tp-kbd"><kbd dir="ltr">Ctrl+Shift+Enter</kbd> ذخیره و بعدی</span></div>
   </div>`;
 }
 function _tpQuickRefreshOpts(items) {
@@ -8599,7 +8599,7 @@ function _tpQuickFreeHtml(dates, batch, assigneeId) {
       cur = Math.max(cur, b);
     });
     if (end - cur >= 30) gaps.push([cur, end]);
-    const label = k === todayK ? 'امروز' : `${jalaliWeekdayName(day)} ${DateService.disp(day)}`;
+    const label = k === todayK ? 'امروز' : `${jalaliWeekdayName(day)} ${DateService.disp(_formatJalali(..._jalaliParse(day)))}`;
     let text;
     if (!busy.length) text = 'کل روز آزاد است';
     else if (!gaps.length) text = 'تا ساعت ۲۲ وقت آزادی نمانده';
@@ -8617,7 +8617,6 @@ function _tpQuickFormInput(ev) {
   const el = ev && ev.target;
   // فقط تاریخ/ساعت فرم روی زمان کار اثر دارد؛ وقتی فیلد خالی است صبر کن تا کاربر دوباره بنویسد
   if (!el || !el.getAttribute || !el.getAttribute('data-ff-sched') || !String(el.value || '').trim()) return;
-  if (!String(document.getElementById('todo-quick')?.value || '').trim()) return;
   clearTimeout(_tpQuickFormTimer);
   _tpQuickFormTimer = setTimeout(() => _updateQuickTodoPreview(), 250);
 }
@@ -8643,7 +8642,7 @@ function _tpQuickFormMarkMissing() {
     box.parentNode.insertBefore(note, box.nextSibling);
   }
   if (note) {
-    note.textContent = missing.length ? '⚠️ هنوز خالی: ' + missing.join('، ') + ' — ذخیره ممکن است، ولی بهتر است کامل شود.' : '';
+    note.textContent = missing.length ? '⚠️ هنوز خالی: ' + missing.join('، ') + ' — ذخیره ممکن است؛ اگر کامل نشود، شب قبل از انجام کار (ساعت ۲۰) یادآوری می‌آید.' : '';
     note.style.display = missing.length ? '' : 'none';
   }
 }
@@ -8671,4 +8670,10 @@ async function _tpSaveTodoAndNext() {
       setTimeout(() => document.getElementById('todo-quick')?.focus(), 120);
     }, 150);
   }
+}
+
+// تاریخِ واردشده در فرم کار (برای ساعت‌های آزاد وقتی متن سریع خالی است)
+function _tpQuickFormDate() {
+  const el = document.querySelector('#todo-form-fields .todo-ff[data-ff-sched="date"]');
+  return el ? _todoFormNormDate(el.value) : '';
 }
