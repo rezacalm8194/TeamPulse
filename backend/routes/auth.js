@@ -88,7 +88,8 @@ function activeAccountByPhone(phone) {
 function publicUser(user) {
   return {
     id: user.id, name: user.name, email: user.email, phone: user.phone || '',
-    phone_verified: !!user.phone_verified_at, business_name: user.business_name, role: user.role,
+    phone_verified: !!user.phone_verified_at, google_connected: !!user.google_sub,
+    business_name: user.business_name, role: user.role,
   };
 }
 
@@ -229,13 +230,13 @@ router.post('/login', async (req, res) => {
 
 router.get('/me', auth, (req, res) => {
   try {
-    const user = db.prepare('SELECT id,name,email,phone,phone_verified_at,discoverable,business_name,business_type,role,plan,created_at,deleted_at FROM accounts WHERE id=?').get(req.user.id);
+    const user = db.prepare('SELECT id,name,email,phone,phone_verified_at,discoverable,google_sub,google_email,business_name,business_type,role,plan,created_at,deleted_at FROM accounts WHERE id=?').get(req.user.id);
     if (!user) return res.status(404).json({ error: 'not found' });
     if (user.deleted_at) {
       return res.status(403).json({ error: 'account_deactivated', message: ACCOUNT_DEACTIVATED_MESSAGE });
     }
-    const { phone_verified_at: verifiedAt, discoverable, ...rest } = user;
-    res.json({ ...rest, phone_verified: !!verifiedAt, discoverable: Number(discoverable ?? 1) === 1 });
+    const { phone_verified_at: verifiedAt, discoverable, google_sub: googleSub, ...rest } = user;
+    res.json({ ...rest, phone_verified: !!verifiedAt, google_connected: !!googleSub, discoverable: Number(discoverable ?? 1) === 1 });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -334,8 +335,8 @@ router.post('/google', async (req, res) => {
     const id = randomUUID();
     const name = identity.name || identity.email.split('@')[0];
     const hash = await bcrypt.hash(require('crypto').randomBytes(24).toString('base64url'), 10);
-    db.prepare(`INSERT INTO accounts (id,name,email,password,google_sub,email_verified_at) VALUES (?,?,?,?,?,datetime('now'))`)
-      .run(id, name, identity.email, hash, identity.sub);
+    db.prepare(`INSERT INTO accounts (id,name,email,password,google_sub,google_email,email_verified_at) VALUES (?,?,?,?,?,?,datetime('now'))`)
+      .run(id, name, identity.email, hash, identity.sub, identity.email);
     logger.info('registration_success', { requestId: req.requestId, userId: id, method: 'google' });
     const user = db.prepare('SELECT * FROM accounts WHERE id=?').get(id);
     const token = sign({ id, tv: currentTokenVersion(db, id) });
@@ -343,6 +344,38 @@ router.post('/google', async (req, res) => {
   } catch (e) {
     logger.error('google_login_error', { requestId: req.requestId, error: e });
     res.status(500).json({ error: 'google_login_failed', message: 'ورود با گوگل انجام نشد.' });
+  }
+});
+
+// وصل کردن حساب گوگل از تنظیمات (کاربرِ واردشده). ایمیل گوگل ممکن است با ایمیل ورود فرق کند؛
+// ایمیل ورود فقط وقتی «تأییدشده» حساب می‌شود که با ایمیل گوگل یکی باشد.
+router.post('/google/connect', auth, async (req, res) => {
+  let identity;
+  try {
+    identity = await googleLogin.fetchGoogleIdentity({
+      code: String(req.body.code || ''),
+      redirectUri: String(req.body.redirect_uri || ''),
+      codeVerifier: String(req.body.code_verifier || ''),
+      clientId: googleOauth.clientId(),
+      clientSecret: String(process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim(),
+      allowedRedirect: googleOauth.allowedRedirect,
+    });
+  } catch (e) {
+    return googleLoginError(req, res, e);
+  }
+  try {
+    const other = db.prepare('SELECT id FROM accounts WHERE google_sub=? AND id<>?').get(identity.sub, req.user.id);
+    if (other) return res.status(409).json({ error: 'google_mismatch', message: 'این حساب گوگل به حساب تیم‌پالس دیگری وصل است.' });
+    const me = db.prepare('SELECT email FROM accounts WHERE id=?').get(req.user.id);
+    const sameEmail = String(me?.email || '').trim().toLowerCase() === identity.email;
+    db.prepare(`UPDATE accounts SET google_sub=?, google_email=?,
+      email_verified_at=CASE WHEN ? THEN COALESCE(email_verified_at, datetime('now')) ELSE email_verified_at END,
+      updated_at=datetime('now') WHERE id=?`).run(identity.sub, identity.email, sameEmail ? 1 : 0, req.user.id);
+    logger.info('google_connected', { requestId: req.requestId, userId: req.user.id, sameEmail });
+    res.json({ ok: true, google_email: identity.email, google_connected: true });
+  } catch (e) {
+    logger.error('google_connect_error', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'google_connect_failed', message: 'اتصال گوگل انجام نشد.' });
   }
 });
 
@@ -359,8 +392,8 @@ router.post('/google/link', async (req, res) => {
     }
     const taken = db.prepare('SELECT id FROM accounts WHERE google_sub=?').get(link.google_sub);
     if (taken && taken.id !== user.id) return res.status(409).json({ error: 'google_mismatch', message: 'این حساب گوگل به حساب دیگری وصل است.' });
-    db.prepare("UPDATE accounts SET google_sub=?, email_verified_at=COALESCE(email_verified_at, datetime('now')), updated_at=datetime('now') WHERE id=?")
-      .run(link.google_sub, user.id);
+    db.prepare("UPDATE accounts SET google_sub=?, google_email=?, email_verified_at=COALESCE(email_verified_at, datetime('now')), updated_at=datetime('now') WHERE id=?")
+      .run(link.google_sub, link.email, user.id);
     googleLogin.dropLinkToken(db, link.hash);
     const fresh = db.prepare('SELECT * FROM accounts WHERE id=?').get(user.id);
     return loginResponse(req, res, fresh, { linked: true });

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp82292d91f3';
+const TP_ASSET_V = 'tpa44b0768b1';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -15780,6 +15780,7 @@ async function renderSettings() {
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button></div>
           ${_phoneVerifyHtml()}
+          ${_googleConnectHtml()}
           ${_discoverableHtml()}
           <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.</p>
         </div>
@@ -15918,7 +15919,8 @@ async function renderSettings() {
         <button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button>
       </div>
       ${_phoneVerifyHtml()}
-      ${_discoverableHtml()}
+      ${_googleConnectHtml()}
+          ${_discoverableHtml()}
       <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
         اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.
       </div>
@@ -26990,37 +26992,58 @@ function _tpSchedulePartyLinkChecks() {
 
 // یادآوری ملایم (بستنی) برای حساب‌هایی که شماره‌ی تأییدشده ندارند؛ کسی را مجبور یا بیرون نمی‌کند.
 const TP_PHONE_NUDGE_KEY = 'tp_phone_nudge_v1';
+// یادآوری «حسابت را کامل کن» (۱۴۰۵/۰۹/۱۱): شماره موبایل تأییدشده + حساب گوگل وصل‌شده.
+// با هر دو، کاربر اگر رمز را فراموش کند برمی‌گردد و کسب‌وکارهایی که با او کار می‌کنند پیدایش می‌کنند.
+// اجباری نیست و کسی را بیرون نمی‌کند؛ «بعداً» = ۳ روز. «خارج از ایرانم» فقط بخش شماره را خاموش می‌کند.
+function _tpProfileGaps() {
+  const gaps = [];
+  if (!_sbUser?.id) return gaps;
+  const abroad = (() => { try { return localStorage.getItem(TP_PHONE_NUDGE_KEY + ':abroad:' + _sbUser.id) === '1'; } catch (e) { return false; } })();
+  if ('phone_verified' in _sbUser && !_sbUser.phone_verified && !String(_sbUser.phone || '').startsWith('+') && !abroad) gaps.push('phone');
+  if ('google_connected' in _sbUser && !_sbUser.google_connected) gaps.push('google');
+  return gaps;
+}
+
 function _tpMaybeShowPhoneNudge() {
   try {
-    if (!_sbUser?.id || !('phone_verified' in _sbUser) || _sbUser.phone_verified || String(_sbUser.phone || '').startsWith('+')) return;
+    if (!_sbUser?.id) return;
     if (typeof _teamAccessSession === 'function' && _teamAccessSession()) return;
     if (localStorage.getItem('tp_impersonating_state')) return;
+    const gaps = _tpProfileGaps();
+    if (!gaps.length) return;
     const key = TP_PHONE_NUDGE_KEY + ':' + _sbUser.id;
     const until = localStorage.getItem(key);
-    if (until === 'never' || Number(until) > Date.now()) return;
+    if (Number(until) > Date.now()) return;
     if (document.getElementById('tp-phone-nudge')) return;
-    const text = _sbUser.phone
-      ? 'شماره‌ی موبایلت هنوز تأیید نشده. با تأیید آن، اگر رمز را فراموش کنی با کد پیامکی برمی‌گردی و می‌توانی با کد وارد شوی.'
-      : 'هنوز شماره‌ی موبایلی روی حسابت نیست. با ثبت و تأیید آن، اگر رمز را فراموش کنی با کد پیامکی برمی‌گردی.';
-    document.body.insertAdjacentHTML('beforeend', `<div id="tp-phone-nudge" role="dialog" aria-label="تأیید شماره موبایل"
+    const items = [];
+    if (gaps.includes('phone')) items.push(`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px">
+      <span>📱 ${_sbUser.phone ? 'تأیید شماره موبایل' : 'ثبت و تأیید شماره موبایل'}</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="_tpPhoneNudgeAction('go')">${_sbUser.phone ? 'تأیید' : 'ثبت'}</button></div>`);
+    if (gaps.includes('google')) items.push(`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px">
+      <span>🔗 اتصال حساب گوگل</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="_tpPhoneNudgeAction('google')">اتصال</button></div>`);
+    document.body.insertAdjacentHTML('beforeend', `<div id="tp-phone-nudge" role="dialog" aria-label="کامل کردن حساب"
       style="position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));max-width:440px;margin:0 auto;z-index:950;background:var(--bg2);border:1px solid rgba(124,106,247,.5);border-radius:14px;padding:12px 14px;box-shadow:0 14px 40px rgba(0,0,0,.35)">
-      <div style="font-size:12.5px;line-height:1.9;color:var(--text)">📱 ${text}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-        <button type="button" class="btn btn-primary btn-sm" onclick="_tpPhoneNudgeAction('go')">${_sbUser.phone ? 'تأیید شماره' : 'ثبت شماره'}</button>
+      <div style="font-size:12.5px;line-height:1.9;color:var(--text)"><strong>حسابت را کامل کن</strong><br>
+        تا اگر رمز را فراموش کردی راحت برگردی، و کسب‌وکارهایی که با آن‌ها کار می‌کنی بتوانند صورتحساب‌هایت را مستقیم در تیم‌پالس بفرستند.</div>
+      <div style="font-size:12.5px;color:var(--text)">${items.join('')}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <button type="button" class="btn btn-ghost btn-sm" onclick="_tpPhoneNudgeAction('later')">بعداً</button>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpPhoneNudgeAction('never')">خارج از ایرانم</button>
+        ${gaps.includes('phone') ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_tpPhoneNudgeAction('abroad')">خارج از ایرانم</button>` : ''}
       </div></div>`);
   } catch (e) { /* */ }
 }
 
-function _tpPhoneNudgeAction(action) {
+async function _tpPhoneNudgeAction(action) {
   document.getElementById('tp-phone-nudge')?.remove();
-  const key = TP_PHONE_NUDGE_KEY + ':' + (_sbUser?.id || '');
+  const id = _sbUser?.id || '';
+  const key = TP_PHONE_NUDGE_KEY + ':' + id;
   try {
-    if (action === 'later') localStorage.setItem(key, String(Date.now() + 14 * 86400000));
-    if (action === 'never') localStorage.setItem(key, 'never');
+    if (action === 'later') localStorage.setItem(key, String(Date.now() + 3 * 86400000));
+    if (action === 'abroad') { localStorage.setItem(TP_PHONE_NUDGE_KEY + ':abroad:' + id, '1'); setTimeout(_tpMaybeShowPhoneNudge, 300); }
     if (action === 'go') localStorage.setItem(key, String(Date.now() + 86400000));
   } catch (e) {}
+  if (action === 'google') { await _connectGoogleAccount(); setTimeout(_tpMaybeShowPhoneNudge, 600); return; }
   if (action === 'go') {
     _settingsActiveTab = 'account';
     currentPage = 'settings';
@@ -27028,6 +27051,34 @@ function _tpPhoneNudgeAction(action) {
     renderPage();
     setTimeout(() => document.getElementById('security-phone')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
   }
+}
+
+// وصل کردن حساب گوگل از داخل برنامه (کاربر واردشده).
+async function _connectGoogleAccount() {
+  try {
+    const { code, redirectUri, verifier } = await _googleLoginPopupCode();
+    const res = await _apiFetch('/api/auth/google/connect', { method: 'POST', body: JSON.stringify({ code, redirect_uri: redirectUri, code_verifier: verifier }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'اتصال گوگل انجام نشد');
+    _sbUser = { ..._sbUser, google_connected: true, google_email: data.google_email || _sbUser?.google_email };
+    _authSaveSession({ token: _sbSession?.token, user: _sbUser });
+    showToast('حساب گوگل وصل شد ✓ از این به بعد با «ورود با حساب گوگل» هم وارد می‌شوی', 'success');
+    if (currentPage === 'settings') renderSettings();
+    return true;
+  } catch (e) {
+    showToast(e.message || 'اتصال گوگل انجام نشد', 'error');
+    return false;
+  }
+}
+
+function _googleConnectHtml() {
+  if (!_sbUser?.id || (typeof _teamAccessSession === 'function' && _teamAccessSession())) return '';
+  if (_sbUser.google_connected) {
+    return `<div class="tp-desc" style="margin-top:10px;font-size:12px;color:var(--green)">✓ حساب گوگل وصل است${_sbUser.google_email ? ` (<span dir="ltr">${escapeHtml(_sbUser.google_email)}</span>)` : ''}؛ با «ورود با حساب گوگل» هم وارد می‌شوی.</div>`;
+  }
+  return `<div style="margin-top:10px;padding:10px 12px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3)">
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;line-height:1.8">🔗 حساب گوگلت را وصل کن تا با یک کلیک وارد شوی و کسب‌وکارها با ایمیل گوگلت پیدایت کنند.</div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_connectGoogleAccount()">اتصال حساب گوگل</button></div>`;
 }
 
 async function _authOnSuccess() {
