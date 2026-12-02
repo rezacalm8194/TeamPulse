@@ -661,6 +661,8 @@ function _tpTogglePassword(id) {
   if (i) i.type = i.type === 'password' ? 'text' : 'password';
 }
 function _tpHideAuthShowApp() {
+  // حالت مهمان: ورود خودکار با رمز ذخیره‌شده برای این صفحه خاموش می‌شود.
+  window._tpGuestChosen = true;
   var a = document.getElementById('auth-screen');
   var app = document.getElementById('app');
   if (a) a.style.display = 'none';

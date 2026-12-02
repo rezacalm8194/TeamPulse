@@ -22353,7 +22353,8 @@ async function _tpHandleUnauthorized() {
   const run = (async () => {
     window._tpAuthInvalid = true;
     _tpStopServerLoops();
-    const ok = await _authTrySavedCredentialLogin();
+    // کسی که «ادامه بدون ورود» را زده مهمان است؛ نباید بی‌صدا با رمز ذخیره‌شده وارد حسابی شود.
+    const ok = !window._tpGuestChosen && await _authTrySavedCredentialLogin();
     if (ok) {
       window._tpAuthInvalid = false;
       if (!window._initialServerLoadPending && typeof _startServerSyncLoops === 'function') {
@@ -22711,6 +22712,8 @@ const _auth = {
 
   async signOut() {
     if (await _tpFlushPendingUndos()) { try { await _syncToServer(); } catch (_) {} }
+    // تغییرات ذخیره‌نشده قبل از خروج به سرور برود.
+    try { await _syncToServer(); } catch (_) {}
     // Detach this device from the account's reminders before the token is
     // revoked; otherwise it keeps receiving the previous user's notifications.
     try { await _detachPushFromThisDevice(); } catch (_) {}
@@ -22718,6 +22721,11 @@ const _auth = {
     _sbSession = null;
     _sbUser = null;
     localStorage.removeItem('tp_session');
+    try { sessionStorage.removeItem('tp_session'); } catch (_) {}
+    // ۱۴۰۵/۰۹/۱۱: بعد از «خروج»، ایمیل و رمز ذخیره‌شده هم پاک می‌شود تا نفر بعدیِ همین دستگاه
+    // (مثلاً با «ادامه بدون ورود») خودکار وارد این حساب نشود.
+    try { localStorage.removeItem(TP_AUTH_CREDENTIALS_KEY); } catch (_) {}
+    window._tpGuestChosen = false;
     _resetWorkspaceAfterIdentityChange();
     _showAuthScreen('login');
   },
@@ -26646,6 +26654,7 @@ function _tpSchedulePartyLinkChecks() {
 
 async function _authOnSuccess() {
   window._tpAccountDeactivated = false;
+  window._tpGuestChosen = false;
   _tpSchedulePartyLinkChecks();
   if (typeof _cancelScheduledServerPush === 'function') _cancelScheduledServerPush();
   const pendingInvite = localStorage.getItem(TEAM_PENDING_INVITE_KEY);
