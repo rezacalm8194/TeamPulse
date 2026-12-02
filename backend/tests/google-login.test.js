@@ -48,3 +48,10 @@ test('routes: existing email needs the account password; oauth callback accepts 
   assert.match(app, /scope: 'openid email profile'/);
   assert.match(app, /function _doGoogleLink\(\)/);
 });
+
+test('oauth_callback.js is versioned past the cached pre-Google-login copy', () => {
+  // ?v=tp402 is served immutable for a year; browsers kept the old callback that rejected "glogin_" states.
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'oauth_callback.html'), 'utf8');
+  assert.match(html, /oauth_callback\.js\?v=/);
+  assert.doesNotMatch(html, /oauth_callback\.js\?v=tp402/);
+});
