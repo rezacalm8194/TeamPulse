@@ -7681,6 +7681,7 @@ function _todoFormFieldRowHtml(f) {
       <input class="form-input tpf-label" placeholder="نام فیلد" value="${escapeHtml(field.label || '')}" style="flex:1;min-width:120px;padding:7px 9px">
       <select class="tpf-type" title="نوع فیلد" style="flex:0 0 auto;width:auto;max-width:96px;height:26px;padding:0 6px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text3);font-family:var(--font);font-size:10.5px;cursor:pointer" onchange="_todoFormTypeChanged(this)">${typeOpts}</select>
       <label title="اگر تا یک روز قبل پر نشود هشدار می‌دهد" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-required" ${field.required ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent)"> الزامی</label>
+      <label title="مقدار این فیلد زیر عنوان کار در فهرست کارها دیده شود" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-inlist" ${_todoFormFieldInList(field) ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent)"> در لیست</label>
       <button type="button" style="${mini};color:var(--red)" onclick="_todoFormRemoveRow(this)" title="حذف فیلد" aria-label="حذف فیلد">✕</button>
     </div>
     <input class="form-input tpf-options" placeholder="گزینه‌های لیست با ویرگول: عروس، مادر عروس، ساقدوش" value="${escapeHtml((field.options || []).join('، '))}" style="margin-top:6px;padding:7px 9px;${field.type === 'select' ? '' : 'display:none'}">
@@ -7748,6 +7749,7 @@ function saveTodoFormEditor() {
     label: String(row.querySelector('.tpf-label')?.value || '').trim(),
     type: row.querySelector('.tpf-type')?.value || 'text',
     required: !!row.querySelector('.tpf-required')?.checked,
+    in_list: !!row.querySelector('.tpf-inlist')?.checked,
     options: String(row.querySelector('.tpf-options')?.value || '').split(/[,،\n]/).map(s => s.trim()).filter(Boolean),
   })).filter(f => f.label);
   if (!fields.length) { showToast('حداقل یک فیلد با نام اضافه کن', 'error'); return; }
@@ -8078,22 +8080,29 @@ function _todoLinkRefresh() {
   const box = document.getElementById('todo-ff-link');
   const d = window._todoFormDraft;
   if (!box) return;
-  if (!d || !d.form) { box.innerHTML = ''; return; }
+  if (!d || !d.form) { _tpSetLinkHtml(box, ''); return; }
   const phoneF = (d.form.fields || []).find(f => f.type === 'phone');
   const phone = phoneF ? (document.getElementById('todo-ff-' + phoneF.id)?.value || '') : '';
   const hasPhone = !!_todoPhoneKey(phone);
   const s = hasPhone ? _todoFindCustomerByPhone(phone) : _todoCustomerById(d.linkedId);
   const wrap = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px';
   if (s) {
-    box.innerHTML = `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span><span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span></div>`;
+    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span><span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span></div>`);
     return;
   }
   if (hasPhone && _todoCanCreateCustomer()) {
     const on = !!_todoLinkState().addCustomer;
-    box.innerHTML = `<label style="${wrap};border:1px dashed var(--border2);cursor:pointer;color:var(--text2)"><input type="checkbox" id="todo-link-add" ${on ? 'checked' : ''} onchange="_todoLinkToggle(this.checked)" style="width:15px;height:15px;accent-color:var(--accent)"> این فرد به مشتریان هم اضافه شود <span style="color:var(--text3);font-size:11px">(بایگانی · ${TODO_LEAD_STATUS})</span></label>`;
+    _tpSetLinkHtml(box, `<label style="${wrap};border:1px dashed var(--border2);cursor:pointer;color:var(--text2)"><input type="checkbox" id="todo-link-add" ${on ? 'checked' : ''} onchange="_todoLinkToggle(this.checked)" style="width:15px;height:15px;accent-color:var(--accent)"> این فرد به مشتریان هم اضافه شود <span style="color:var(--text3);font-size:11px">(بایگانی · ${TODO_LEAD_STATUS})</span></label>`);
     return;
   }
-  box.innerHTML = '';
+  _tpSetLinkHtml(box, '');
+}
+// بازسازی جعبه‌ی «اتصال به مشتری» فقط وقتی محتوا واقعاً عوض شده؛
+// وگرنه blurِ فیلد شماره (رویداد change) چک‌باکس را وسط کلیک عوض می‌کرد و کلیک گم می‌شد
+function _tpSetLinkHtml(box, html) {
+  if (box._tpLinkHtml === html) return;
+  box._tpLinkHtml = html;
+  box.innerHTML = html;
 }
 function _todoCustomerChipHtml(t) {
   const s = _todoCustomerById(t && t.student_id);
@@ -8613,6 +8622,8 @@ function _tpQuickFreeHtml(dates, batch, assigneeId) {
 
 let _tpQuickFormTimer = 0;
 function _tpQuickFormInput(ev) {
+  const tgt = ev && ev.target;
+  if (tgt && tgt.closest && tgt.closest('#todo-ff-link')) return; // چک‌باکس مشتری خودش onchange دارد
   window._tpFormTouched = true;
   if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
   _tpQuickFormMarkMissing();
