@@ -4026,7 +4026,22 @@ function renderTodoList(options = {}) {
   const isGuestList = typeof _isTeamGuest === 'function' && _isTeamGuest();
   const employerLabel = isGuestList ? (_todoEmployerLabel() || '') : '';
   const coarsePointer = typeof _todoIsCoarsePointer === 'function' && _todoIsCoarsePointer();
-  const catMap = {clients:['👥','#f472b6'],routine:['🔄','#34d399'],general:['💼','#60a5fa'],personal:['🧘','#a78bfa']};
+  const catMap = {clients:['مشتریان','#e879f9'],routine:['روتین','#34d399'],general:['کاری','#60a5fa'],personal:['شخصی','#a78bfa']};
+  const _tpNowMin = (() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); })();
+  const _tpHm = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? (+m[1]) * 60 + (+m[2]) : -1; };
+  // کار «الان» (در حال انجام) یا «بعدی» امروز
+  const _tpNextInfo = (() => {
+    let best = null;
+    todayTodos.forEach(x => {
+      if (x.done || !x.time) return;
+      const st = _tpHm(x.time);
+      if (st < 0) return;
+      const en = st + Math.max(_todoDurationMinutes(x) || 0, 0);
+      if (st <= _tpNowMin && _tpNowMin < en) { if (!best || best.kind !== 'now' || st < best.st) best = { id: x.id, kind: 'now', st }; return; }
+      if (st > _tpNowMin && (!best || (best.kind === 'next' && st < best.st))) best = { id: x.id, kind: 'next', st };
+    });
+    return best;
+  })();
   const repeatIcons = {none:'',daily:'🔄',every2days:'↩️',weekly:'📅',monthly:'🗓',custom_weekdays:'⚙️'};
 
   const _tpViewDay = _tpTodoSelectedDay();
@@ -4050,46 +4065,43 @@ function renderTodoList(options = {}) {
     const tpHideDate = !isOverdue && (!tpSched || _jalaliKey(tpSched) === _tpViewKey || (t._isRepeatPreview && _jalaliKey(t.date_jalali) === _tpViewKey));
     let tpEnd = '';
     try { tpEnd = t.time ? (_todoEndTime(t.time, _todoDurationMinutes(t)) || '') : ''; } catch (e) {}
-    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol" dir="ltr" style="--cat:${tpCatColor || '#60a5fa'}"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</div>` : '';
+    let tpTimeState = '';
+    let tpTimeTag = '';
+    if (t.time && _tpIsTodayView && !t.done && !t._isRepeatPreview && (!tpSched || _jalaliKey(tpSched) === todayKey)) {
+      if (_tpNextInfo && _tpNextInfo.id === t.id) { tpTimeState = ' is-next'; tpTimeTag = _tpNextInfo.kind === 'now' ? 'الان' : 'بعدی'; }
+      else {
+        const st = _tpHm(t.time);
+        const en = st + Math.max(_todoDurationMinutes(t) || 0, 0);
+        if (st >= 0 && en <= _tpNowMin) { tpTimeState = ' is-late'; tpTimeTag = 'گذشته'; }
+      }
+    }
+    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol${tpTimeState}"><span class="tp-tc-time" dir="ltr"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</span>${tpTimeTag ? `<i>${tpTimeTag}</i>` : ''}</div>` : '';
     const tpDateBadge = tpHideDate ? '' : _todoDateBadge(t, todayKey, tomorrowKey, isOverdue);
 
-    // رنگ‌بندی بر اساس اولویت و وضعیت
-    let bgColor, borderColor, titleColor, leftBorder, priorityBadge = '';
+    // رنگ‌بندی: دسته = نوار راست، اولویت = دایره + برچسب، قرمز فقط عقب‌افتاده
+    const tpBar = tpCatColor || '#60a5fa';
+    let bgColor = 'var(--bg2)', borderColor = 'var(--border)', titleColor = 'var(--text)', leftBorder = tpBar, priorityBadge = '';
     if (t.done) {
-      bgColor = 'var(--bg2)'; borderColor = 'var(--border)';
-      titleColor = 'var(--text3)'; leftBorder = 'transparent';
+      titleColor = 'var(--text3)'; leftBorder = 'var(--border2)';
     } else if (isOverdue) {
-      bgColor = 'rgba(239,68,68,.08)'; borderColor = 'rgba(239,68,68,.45)';
-      titleColor = 'var(--red)'; leftBorder = 'var(--red)';
-    } else if (priority === 'urgent') {
-      bgColor = 'var(--bg2)'; borderColor = 'rgba(239,68,68,.25)';
-      titleColor = 'var(--text)'; leftBorder = 'var(--red)';
-      priorityBadge = '<span style="font-size:9px;padding:2px 7px;border-radius:4px;background:rgba(239,68,68,.15);color:var(--red);font-weight:700;animation:urgentPulse 1.5s infinite;display:inline-block">🔥 فوری</span>';
-    } else if (priority === 'high') {
-      bgColor = 'var(--bg2)'; borderColor = 'rgba(245,158,11,.2)';
-      titleColor = 'var(--text)'; leftBorder = 'var(--amber)';
-      priorityBadge = '<span style="font-size:9px;padding:2px 7px;border-radius:4px;background:rgba(245,158,11,.12);color:var(--amber);font-weight:600">↑ بالا</span>';
-    } else if (priority === 'medium') {
-      bgColor = 'var(--bg2)'; borderColor = 'var(--border2)';
-      titleColor = 'var(--text)'; leftBorder = 'rgba(96,165,250,.5)';
-      priorityBadge = '<span style="font-size:9px;padding:2px 7px;border-radius:4px;background:rgba(96,165,250,.1);color:#60a5fa;font-weight:600">متوسط</span>';
-    } else {
-      bgColor = 'var(--bg2)'; borderColor = 'var(--border2)';
-      titleColor = 'var(--text)'; leftBorder = 'transparent';
+      bgColor = 'rgba(239,68,68,.07)'; borderColor = 'rgba(239,68,68,.38)'; leftBorder = 'var(--red)';
     }
-
+    if (!t.done) {
+      if (priority === 'urgent') priorityBadge = '<span class="tp-prio is-urgent">فوری</span>';
+      else if (priority === 'high') priorityBadge = '<span class="tp-prio is-high">بالا</span>';
+    }
     return `<div data-todo-id="${t.id}" draggable="${coarsePointer ? 'false' : 'true'}"
       class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
       style="display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding:10px 12px;
         background:${bgColor};
         border:1px solid ${borderColor};
-        border-right:3px solid ${leftBorder};${tpCatColor ? `border-left:3px solid ${tpCatColor};` : ''}
+        border-right:4px solid ${leftBorder};
         border-radius:10px;margin-bottom:6px;opacity:${t.done?.5:1};
         cursor:default;user-select:none">
       <span class="todo-drag-handle">⠿</span>
       <button data-todo-complete onpointerdown="_todoCompletePointerDown(event,${t.id})" onpointerup="_todoCompletePointerUp(event,${t.id})" onpointercancel="_todoCompletePointerCancel(event)" onclick="_todoCompleteClick(event,${t.id})" aria-pressed="${t.done ? 'true' : 'false'}"
         style="width:22px;height:22px;border-radius:50%;flex-shrink:0;margin-top:2px;cursor:pointer;
-          border:2px solid ${t.done?'var(--green)':isOverdue||priority==='urgent'?'var(--red)':priority==='high'?'var(--amber)':'var(--border2)'};
+          border:2px solid ${t.done?'var(--green)':priority==='urgent'?'var(--red)':priority==='high'?'var(--amber)':isOverdue?'rgba(239,68,68,.7)':'var(--text3)'};
           background:${t.done?'var(--green)':'transparent'};
           color:white;font-size:11px;font-weight:700">
         ${t.done?'✓':''}
@@ -4098,14 +4110,14 @@ function renderTodoList(options = {}) {
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
           <span data-todo-title style="font-size:13px;font-weight:${t.done?'400':'600'};text-decoration:${t.done?'line-through':'none'};color:${titleColor}">
             ${escapeHtml(t.title)}
-            ${repeatIcon?`<span style="font-size:10px;opacity:.6"> ${repeatIcon}</span>`:''}
+            ${repeatIcon?`<span class="tp-muted-ic"> ${repeatIcon}</span>`:''}
           </span>
           ${_todoSubtaskBadgeHtml(t)}
           ${_todoFormBadgeHtml(t)}
           ${priorityBadge}
           ${_todo135SlotBadgeHtml(t)}
-          ${cat ? '<span style="font-size:9px;padding:1px 6px;border-radius:4px;background:' + cat[1] + '22;color:' + cat[1] + ';font-weight:600">' + cat[0] + '</span>' : ''}
-          ${isOverdue?'<span style="font-size:9px;padding:1px 6px;border-radius:4px;background:rgba(239,68,68,.15);color:var(--red);font-weight:700">⚠️ ' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
+          ${cat ? '<span class="tp-cat-tag" style="--cat:' + cat[1] + '">' + cat[0] + '</span>' : ''}
+          ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
           ${goal ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(124,106,247,.13);color:var(--accent2);font-weight:600">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
               + (t.goal_action_kind === 'micro'
                 ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(251,191,36,.14);color:var(--amber);font-weight:700">اقدامک</span>'
@@ -4113,7 +4125,7 @@ function renderTodoList(options = {}) {
                   ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(96,165,250,.14);color:#60a5fa;font-weight:700">اقدام</span>'
                   : '')
             : ''}
-          ${t.remind_min>0&&!t.done?'<span style="font-size:10px;color:var(--amber)">🔔</span>':''}
+          ${t.remind_min>0&&!t.done?'<span class="tp-muted-ic" title="یادآوری">🔔</span>':''}
           ${assigneeLabel?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(96,165,250,.12);color:#60a5fa;font-weight:700">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
           ${employerLabel?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(167,139,250,.14);color:#a78bfa;font-weight:700">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${t.requires_report && t.requires_report !== 'none'?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(62,207,142,.10);color:var(--green);font-weight:700">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
@@ -7027,7 +7039,7 @@ function _buildPriorityButtons(selected) {
 function _buildCategoryButtons(selected) {
   const cats = [
     {val:'general', label:'💼 کاری',    color:'#60a5fa'},
-    {val:'clients', label:'👥 مشتریان', color:'#f472b6'},
+    {val:'clients', label:'👥 مشتریان', color:'#e879f9'},
     {val:'routine', label:'🔄 روتین‌ها', color:'#34d399'},
     {val:'personal',label:'🧘 شخصی',    color:'#a78bfa'},
   ];
@@ -7045,7 +7057,7 @@ function _buildCategoryButtons(selected) {
 
 
 function _setTodoCategory(btn, val) {
-  const colors = {clients:'#f472b6', routine:'#34d399', general:'#60a5fa', personal:'#a78bfa'};
+  const colors = {clients:'#e879f9', routine:'#34d399', general:'#60a5fa', personal:'#a78bfa'};
   document.querySelectorAll('[data-cat]').forEach(b => {
     b.style.borderColor = 'var(--border2)';
     b.style.background = 'var(--bg3)';
@@ -8056,7 +8068,7 @@ function _todoFormApply(t, collected) {
 var _TP_TODO_CATS = [
   { key: 'all', label: 'همه', icon: '', color: '#9d8fff' },
   { key: 'general', label: 'کاری', icon: '💼', color: '#60a5fa' },
-  { key: 'clients', label: 'مشتریان', icon: '👥', color: '#f472b6' },
+  { key: 'clients', label: 'مشتریان', icon: '👥', color: '#e879f9' },
   { key: 'routine', label: 'روتین', icon: '🔄', color: '#34d399' },
   { key: 'personal', label: 'شخصی', icon: '🧘', color: '#a78bfa' },
 ];
