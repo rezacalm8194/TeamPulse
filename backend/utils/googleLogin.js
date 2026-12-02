@@ -68,6 +68,10 @@ function ensureGoogleLoginSchema(db) {
   const cols = new Set(db.prepare('PRAGMA table_info(accounts)').all().map(c => c.name));
   if (!cols.has('google_sub')) db.exec('ALTER TABLE accounts ADD COLUMN google_sub TEXT');
   if (!cols.has('email_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN email_verified_at TEXT');
+  // ایمیل تأییدشده‌ی حساب گوگلِ وصل‌شده (ممکن است با ایمیل ورود تیم‌پالس فرق کند).
+  if (!cols.has('google_email')) db.exec('ALTER TABLE accounts ADD COLUMN google_email TEXT');
+  // حساب‌هایی که پیش از این ستون به گوگل وصل شدند فقط با ایمیل یکسان وصل شده بودند.
+  db.exec("UPDATE accounts SET google_email=lower(trim(email)) WHERE google_sub IS NOT NULL AND (google_email IS NULL OR google_email='')");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_google_sub ON accounts(google_sub) WHERE google_sub IS NOT NULL");
   db.exec(`CREATE TABLE IF NOT EXISTS google_link_tokens (
     token_hash TEXT PRIMARY KEY,

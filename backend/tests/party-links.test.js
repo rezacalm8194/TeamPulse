@@ -465,11 +465,12 @@ test('discover: verified phone or verified email only, respects opt-out, never s
   try {
     ctx.db.prepare("UPDATE accounts SET phone='09121111111', phone_verified_at='2026-12-01' WHERE id='B'").run();
     ctx.db.prepare("UPDATE accounts SET phone='09122222222' WHERE id='C'").run(); // unverified
-    ctx.db.prepare("UPDATE accounts SET google_sub='g1' WHERE id='C'").run();       // verified email via Google
+    ctx.db.prepare("UPDATE accounts SET google_sub='g1', google_email='c.google@gmail.com' WHERE id='C'").run(); // Google account with another email
     const r = await ctx.call('A', 'POST', '/discover', { workspace: 'default', contacts: [
       { key: 's:1', phone: '۰۹۱۲۱۱۱۱۱۱۱' },
       { key: 's:2', phone: '09122222222' },
-      { key: 's:3', email: 'C@x.ir' },
+      { key: 's:3', email: 'C.Google@gmail.com' },
+      { key: 's:3b', email: 'C@x.ir' },
       { key: 's:4', email: 'B@x.ir' },
       { key: 's:5', phone: '09129999999' },
       { key: 's:self', email: 'A@x.ir' },

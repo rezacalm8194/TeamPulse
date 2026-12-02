@@ -153,6 +153,7 @@ function ensurePartyLinksSchema(db) {
   if (!accCols.has('phone_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN phone_verified_at TEXT');
   if (!accCols.has('email_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN email_verified_at TEXT');
   if (!accCols.has('google_sub')) db.exec('ALTER TABLE accounts ADD COLUMN google_sub TEXT');
+  if (!accCols.has('google_email')) db.exec('ALTER TABLE accounts ADD COLUMN google_email TEXT');
   db.exec(`CREATE TABLE IF NOT EXISTS party_discover_log (
     account_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -457,7 +458,8 @@ function createPartyLinksRouter(deps) {
     db.prepare('INSERT INTO party_discover_log (account_id, created_at, lookups) VALUES (?,?,?)').run(req.user.id, nowSql(), contacts.length);
     const byPhone = db.prepare(`SELECT id FROM accounts WHERE phone=? AND phone_verified_at IS NOT NULL
       AND COALESCE(discoverable,1)=1 AND is_active=1 AND deleted_at IS NULL AND id<>? LIMIT 1`);
-    const byEmail = db.prepare(`SELECT id FROM accounts WHERE lower(trim(email))=? AND (email_verified_at IS NOT NULL OR google_sub IS NOT NULL)
+    // ایمیل تأییدشده: ایمیل ورودی که تأیید شده، یا ایمیل حساب گوگلِ وصل‌شده.
+    const byEmail = db.prepare(`SELECT id FROM accounts WHERE ((lower(trim(email))=? AND email_verified_at IS NOT NULL) OR (google_sub IS NOT NULL AND lower(google_email)=?))
       AND COALESCE(discoverable,1)=1 AND is_active=1 AND deleted_at IS NULL AND id<>? LIMIT 1`);
     const matches = [];
     for (const c of contacts) {
@@ -466,7 +468,7 @@ function createPartyLinksRouter(deps) {
       const phone = normalizeIranMobile(c?.phone);
       if (phone && byPhone.get(phone, req.user.id)) { matches.push({ key, by: 'phone', phone }); continue; }
       const email = String(c?.email || '').trim().toLowerCase();
-      if (email && EMAIL_RE.test(email) && byEmail.get(email, req.user.id)) matches.push({ key, by: 'email', email });
+      if (email && EMAIL_RE.test(email) && byEmail.get(email, email, req.user.id)) matches.push({ key, by: 'email', email });
     }
     res.json({ matches, checked: contacts.length });
   });

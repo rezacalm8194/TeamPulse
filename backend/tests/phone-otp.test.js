@@ -103,7 +103,8 @@ test('registration: Iranian mobile needs an SMS code; abroad allowed without cod
   assert.match(app, /id="auth-foreign"/);
   assert.match(app, /_auth\.requestPhoneCode\('register', iranPhone\)/);
   assert.match(app, /function _tpMaybeShowPhoneNudge\(\)/);
-  assert.match(app, /_tpPhoneNudgeAction\('never'\)/);
+  assert.match(app, /_tpPhoneNudgeAction\('abroad'\)/);
+  assert.match(app, /_tpPhoneNudgeAction\('google'\)/);
 });
 
 test('login accepts a mobile number with the password; registration still asks for email', () => {
