@@ -150,7 +150,7 @@ test('list, editor, and tick persist through todo delta', () => {
   assert.match(todos, /function _toggleTodoSubtask\(/);
   assert.match(todos, /_persistTodoSubtasks\(t\)/);
   assert.match(todos, /void _syncTodoDelta\(t, 'edit'\)/);
-  assert.match(todos, /class="todo-subtasks"/);
+  assert.match(todos, /class="todo-subtasks(?:\$\{[^}]*\})?"/);
   assert.match(todos, /function _addTodoSubtaskFromList\(/);
   assert.match(todos, /class="todo-subtask-tick"/);
   assert.match(todos, /todo-subtask-add-input/);
