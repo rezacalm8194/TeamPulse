@@ -6615,9 +6615,15 @@ details[open] > summary .tp-fold-chev { transform:rotate(180deg); }
 .tp-todo-v2 .todo-row-lite:not(.tp-sub-open) .todo-subtask-add { display:none; }
 .tp-todo-v2 .todo-row-lite.is-preview { opacity:.55 !important; }
 .tp-todo-v2 .todo-row-lite.is-preview [data-todo-complete] { pointer-events:none; border-style:dashed !important; }
-.tp-todo-timecol { flex:0 0 auto; display:block; text-align:center; direction:ltr; unicode-bidi:isolate; white-space:nowrap; min-width:46px; padding:3px 8px; border-radius:8px; background:color-mix(in srgb, var(--cat, #60a5fa) 13%, transparent); align-self:center; direction:ltr; }
+.tp-todo-timecol { flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:2px; white-space:nowrap; min-width:52px; padding:4px 9px; border-radius:8px; background:var(--bg3); border:1px solid var(--border); align-self:center; }
+.tp-tc-time { direction:ltr; unicode-bidi:isolate; }
 .tp-todo-timecol b { font-size:12px; font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; }
-.tp-todo-timecol span { font-size:10px; color:var(--text3); font-variant-numeric:tabular-nums; }
+.tp-todo-timecol .tp-tc-time span { font-size:10px; color:var(--text3); font-variant-numeric:tabular-nums; }
+.tp-todo-timecol i { font-style:normal; font-size:9px; font-weight:800; line-height:1; }
+.tp-todo-timecol.is-next { background:rgba(124,106,247,.18); border-color:rgba(124,106,247,.55); }
+.tp-todo-timecol.is-next b, .tp-todo-timecol.is-next i { color:var(--accent2); }
+.tp-todo-timecol.is-late { background:rgba(251,146,60,.10); border-color:rgba(251,146,60,.35); }
+.tp-todo-timecol.is-late b, .tp-todo-timecol.is-late i { color:#fb923c; }
 .tp-untimed-label { font-size:11px; font-weight:700; color:var(--text3); margin:12px 4px 6px; display:flex; align-items:center; gap:8px; }
 .tp-untimed-label::after { content:''; flex:1; height:1px; background:var(--border); }
 .tp-day-head { display:flex; align-items:center; justify-content:space-between; margin:14px 0 8px; }
@@ -6638,4 +6644,12 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-wk, .tp-cat-chips { max-width:680px; margin-inline:auto; }
 .tp-wk-day { max-width:76px; justify-self:center; width:100%; }
 @media (min-width:641px) { .tp-cat-chips { justify-content:center; } }
-@media (max-width:420px) { .tp-todo-timecol span { display:none; } }
+@media (max-width:420px) { .tp-todo-timecol .tp-tc-time span { display:none; } }
+/* v2c: رنگ‌بندی کارت‌ها */
+.tp-cat-tag { font-size:10px; font-weight:700; padding:1px 7px; border-radius:999px; color:var(--cat); background:color-mix(in srgb, var(--cat) 14%, transparent); border:1px solid color-mix(in srgb, var(--cat) 35%, transparent); line-height:16px; }
+.tp-prio { font-size:10px; font-weight:800; padding:1px 7px; border-radius:999px; line-height:16px; }
+.tp-prio.is-urgent { color:var(--red); background:rgba(248,113,113,.12); }
+.tp-prio.is-high { color:var(--amber); background:rgba(251,191,36,.12); }
+.tp-prio.is-overdue { color:var(--red); background:rgba(248,113,113,.16); border:1px solid rgba(248,113,113,.35); }
+.tp-muted-ic { font-size:10px; filter:grayscale(1); opacity:.45; }
+.tp-todo-v2 .todo-row-lite:hover { border-color:var(--border2) !important; }
