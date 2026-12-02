@@ -1763,7 +1763,7 @@ function _todoStickyAddBoxHtml(stats = {}) {
       <span style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.2);
         display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0">+</span>
     </button>
-    ${totalToday > 0 ? `
+    ${totalToday > 0 && !stats.hideProgress ? `
     <div class="todo-today-progress" style="margin-top:12px;display:flex;align-items:center;gap:12px">
       <div style="flex:1">
         <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3);margin-bottom:6px">
@@ -4164,7 +4164,9 @@ function renderTodoList(options = {}) {
     totalToday: _tpDayItems.length,
     progress: _tpDayItems.length ? Math.round(_tpDayDone / _tpDayItems.length * 100) : 0,
     progressLabel: 'پیشرفت ' + jalaliWeekdayName(_tpViewDay),
+    hideProgress: true,
   } : {
+    hideProgress: true,
     activeCount,
     todayCount: todayTodos.length,
     overdueCount: overdueTodos.length,
@@ -4197,7 +4199,8 @@ function renderTodoList(options = {}) {
   });
 
   // ── امروز ──
-  html += sectionHeader('☀️', 'امروز', `${DateService.disp(today)} · ${fa(pending)} باقیمانده`, 'var(--text)');
+  html += sectionHeader('☀️', 'امروز', _tpTodoProgressLabel(doneCnt, todayTodos.length, DateService.disp(today)), 'var(--text)');
+  html += _tpTodoProgressBar(doneCnt, todayTodos.length);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
       ${_tpTodoCat === 'all' ? '🎉 امروز کاری نداری!' : 'در این دسته برای امروز کاری نیست.'}
@@ -8345,12 +8348,13 @@ function _tpTodoDayViewHtml(day, renderFn) {
   const todayK = _jalaliKey(_todayJalaliStr());
   const k = _jalaliKey(day);
   const items = _tpTodoItemsForDay(day);
-  const openCnt = items.filter(t => !t.done).length;
+  const real = items.filter(t => !t._isRepeatPreview);
+  const doneN = real.filter(t => t.done).length;
   const rel = k < todayK ? 'گذشته' : (k === _jalaliKey(_tomorrowJalaliStr()) ? 'فردا' : '');
   let h = `<div class="tp-day-head">
     <h3>📅 ${escapeHtml(jalaliWeekdayName(day))} ${DateService.disp(day)}${rel ? ` <small>${rel}</small>` : ''}</h3>
-    <span>${fa(items.length)} کار${openCnt && openCnt !== items.length ? ' · ' + fa(openCnt) + ' باز' : ''}</span>
-  </div>`;
+    <span>${real.length ? _tpTodoProgressLabel(doneN, real.length) : fa(items.length) + ' کار'}</span>
+  </div>${real.length ? _tpTodoProgressBar(doneN, real.length) : ''}`;
   if (!items.length) {
     h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? 'برای این روز کاری ثبت نشده.' : 'در این دسته برای این روز کاری نیست.'}</div>`;
   } else {
@@ -8378,4 +8382,17 @@ function _tpTodoDaysAgoLabel(dateStr) {
   if (n <= 0) return 'گذشته';
   if (n === 1) return 'دیروز';
   return fa(n) + ' روز پیش';
+}
+
+// پیشرفت کنار عنوان روز (جای بلوک «پیشرفت امروز» بالای صفحه)
+function _tpTodoProgressLabel(done, total, prefix) {
+  const head = prefix ? prefix + ' · ' : '';
+  if (!total) return prefix || '';
+  if (done >= total) return head + '<b class="tp-prog-done">همه انجام شد ✓</b>';
+  return head + `<b class="tp-prog-num">${fa(done)} از ${fa(total)}</b> انجام شد`;
+}
+function _tpTodoProgressBar(done, total) {
+  if (!total) return '';
+  const pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
+  return `<div class="tp-prog${pct >= 100 ? ' is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="پیشرفت"><i style="width:${pct}%"></i></div>`;
 }
