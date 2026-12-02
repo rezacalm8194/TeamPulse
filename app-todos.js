@@ -7882,13 +7882,14 @@ function _todoFormFieldsHtml() {
   const d = window._todoFormDraft;
   if (!d || !d.form) return '';
   const fields = (d.form.fields || []).map(f => `<div class="form-group" style="margin-bottom:8px">
-      <label class="form-label" for="${escapeHtml('todo-ff-' + f.id)}">${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--amber)">*</span>' : ''}${f.type === 'date' || f.type === 'time' ? ' <span style="color:var(--text3);font-size:10px;font-weight:400">(زمان انجام کار)</span>' : ''}</label>
+      <label class="form-label tp-ff-label" for="${escapeHtml('todo-ff-' + f.id)}"><span>${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--amber)">*</span>' : ''}${f.type === 'date' || f.type === 'time' ? ' <span style="color:var(--text3);font-size:10px;font-weight:400">(زمان انجام کار)</span>' : ''}</span>${_tpFormEyeHtml(f)}</label>
       ${_todoFormInputHtml(f, d.values?.[f.id] || '')}
     </div>`).join('');
   return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 10px">${fields}</div>
     <div id="todo-ff-link"></div>
     <div id="todo-ff-extras">${(d.extra || []).map(_todoFormExtraRowHtml).join('')}</div>
     <button type="button" class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="_todoFormAddExtra()">+ آیتم دیگر</button>
+    <div class="tp-desc tp-ff-eye-hint">با دکمه‌ی <span class="tp-ff-eye is-on" aria-hidden="true">👁 لیست</span> کنار هر مورد مشخص کن زیر عنوان کار در فهرست کارها دیده شود یا نه.</div>
     ${d.form.fields.some(f => f.required) ? '<div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:6px">موارد ستاره‌دار اگر تا یک روز قبل پر نشوند، هشدار «اطلاعات ناقص» نشان داده می‌شود. ذخیره بدون آن‌ها هم ممکن است.</div>' : ''}`;
 }
 
@@ -8713,4 +8714,22 @@ function _tpApplyFocusToSingleTodo() {
   if (_jalaliKey(date) !== _jalaliToday()) return;
   const free = _tpQuickFreeRanks();
   if (free.length) sel.value = String(free[0]);
+}
+
+// انتخاب فیلدهای فرم که زیر عنوان کار در فهرست کارها دیده شوند (روی نسخه‌ی فرمِ همین کار ذخیره می‌شود)
+function _tpFormEyeHtml(f) {
+  const on = _todoFormFieldInList(f);
+  return `<button type="button" class="tp-ff-eye${on ? ' is-on' : ''}" data-eye="${escapeHtml(String(f.id))}" onclick="event.preventDefault();event.stopPropagation();_tpToggleFormListField('${escapeHtml(String(f.id))}')" title="${on ? 'در فهرست کارها دیده می‌شود؛ برای پنهان کردن بزن' : 'در فهرست کارها دیده نمی‌شود؛ برای نمایش بزن'}" aria-pressed="${on ? 'true' : 'false'}">👁 لیست</button>`;
+}
+function _tpToggleFormListField(id) {
+  const d = window._todoFormDraft;
+  const f = d && d.form && (d.form.fields || []).find(x => String(x.id) === String(id));
+  if (!f) return;
+  f.in_list = !_todoFormFieldInList(f);
+  const btn = document.querySelector('#todo-form-fields .tp-ff-eye[data-eye="' + String(id).replace(/"/g, '') + '"]');
+  if (btn) {
+    btn.classList.toggle('is-on', f.in_list);
+    btn.setAttribute('aria-pressed', f.in_list ? 'true' : 'false');
+    btn.title = f.in_list ? 'در فهرست کارها دیده می‌شود؛ برای پنهان کردن بزن' : 'در فهرست کارها دیده نمی‌شود؛ برای نمایش بزن';
+  }
 }

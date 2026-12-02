@@ -6702,3 +6702,13 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-ff-missing-note { font-size:11px; color:#fb923c; margin-top:6px; line-height:1.8; }
 .tp-day-add { font-family:var(--font); width:100%; margin-top:8px; padding:9px; border-radius:10px; border:1px dashed var(--border2); background:transparent; color:var(--text2); font-size:12px; font-weight:700; cursor:pointer; }
 .tp-day-add:hover { border-color:var(--accent); color:var(--accent2); background:rgba(124,106,247,.06); }
+/* v2k: انتخاب فیلدهای «در لیست» در فرم کار + رنگ autofill در تم تیره */
+.tp-ff-label { display:flex !important; align-items:center; justify-content:space-between; gap:6px; }
+.tp-ff-eye { font-family:var(--font); flex:0 0 auto; font-size:10px; font-weight:700; line-height:1; padding:3px 7px; border-radius:999px; border:1px dashed var(--border2); background:transparent; color:var(--text3); cursor:pointer; opacity:.75; }
+.tp-ff-eye.is-on { border-style:solid; border-color:rgba(124,106,247,.55); background:rgba(124,106,247,.14); color:var(--accent2); opacity:1; }
+.tp-ff-eye:not(.is-on) { text-decoration:line-through; }
+.tp-ff-eye-hint { font-size:10.5px; color:var(--text3); margin-top:8px; line-height:2; }
+.tp-ff-eye-hint .tp-ff-eye { cursor:default; text-decoration:none; }
+body:not(.light) input.form-input:-webkit-autofill,
+body:not(.light) input.form-input:-webkit-autofill:hover,
+body:not(.light) input.form-input:-webkit-autofill:focus { -webkit-box-shadow:0 0 0 1000px var(--bg2) inset !important; -webkit-text-fill-color:var(--text) !important; caret-color:var(--text); transition:background-color 9999s ease-out 0s; }
