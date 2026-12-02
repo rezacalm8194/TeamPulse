@@ -4050,7 +4050,7 @@ function renderTodoList(options = {}) {
     const tpHideDate = !isOverdue && (!tpSched || _jalaliKey(tpSched) === _tpViewKey || (t._isRepeatPreview && _jalaliKey(t.date_jalali) === _tpViewKey));
     let tpEnd = '';
     try { tpEnd = t.time ? (_todoEndTime(t.time, _todoDurationMinutes(t)) || '') : ''; } catch (e) {}
-    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol" style="--cat:${tpCatColor || '#60a5fa'}"><b>${escapeHtml(t.time)}</b>${tpEnd ? `<span>${escapeHtml(tpEnd)}</span>` : ''}</div>` : '';
+    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol" dir="ltr" style="--cat:${tpCatColor || '#60a5fa'}"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</div>` : '';
     const tpDateBadge = tpHideDate ? '' : _todoDateBadge(t, todayKey, tomorrowKey, isOverdue);
 
     // رنگ‌بندی بر اساس اولویت و وضعیت
@@ -4105,7 +4105,7 @@ function renderTodoList(options = {}) {
           ${priorityBadge}
           ${_todo135SlotBadgeHtml(t)}
           ${cat ? '<span style="font-size:9px;padding:1px 6px;border-radius:4px;background:' + cat[1] + '22;color:' + cat[1] + ';font-weight:600">' + cat[0] + '</span>' : ''}
-          ${isOverdue?'<span style="font-size:9px;padding:1px 6px;border-radius:4px;background:rgba(239,68,68,.15);color:var(--red);font-weight:700">⚠️ گذشته</span>':''}
+          ${isOverdue?'<span style="font-size:9px;padding:1px 6px;border-radius:4px;background:rgba(239,68,68,.15);color:var(--red);font-weight:700">⚠️ ' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
           ${goal ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(124,106,247,.13);color:var(--accent2);font-weight:600">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
               + (t.goal_action_kind === 'micro'
                 ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(251,191,36,.14);color:var(--amber);font-weight:700">اقدامک</span>'
@@ -8321,7 +8321,7 @@ function _tpTodoOverdueStripHtml(overdueTodos, renderFn) {
   return `<details class="tp-overdue-strip" ${open ? 'open' : ''} ontoggle="_tpTodoOverdueToggle(this.open)">
     <summary>
       <span class="tp-ov-title">🚨 ${fa(overdueTodos.length)} کار عقب‌افتاده</span>
-      ${oldest ? `<span class="tp-ov-sub">از ${DateService.disp(oldest)}</span>` : ''}
+      ${oldest ? `<span class="tp-ov-sub">قدیمی‌ترین: ${DateService.disp(oldest)} · ${_tpTodoDaysAgoLabel(oldest)}</span>` : ''}
       <button type="button" class="tp-ov-all" onclick="event.preventDefault();event.stopPropagation();_openResolveAllOverdueTodos()">تعیین تکلیف همه</button>
       <span class="tp-fold-chev" aria-hidden="true">▾</span>
     </summary>
@@ -8348,4 +8348,22 @@ function _tpTodoDayViewHtml(day, renderFn) {
     h += '<div class="tp-day-note">کارهای کم‌رنگ نوبت‌های آینده‌ی کارهای تکراری‌اند و در روز خودشان تیک می‌خورند.</div>';
   }
   return h;
+}
+
+// چند روز از تاریخ شمسی گذشته (برای عقب‌افتاده‌ها)
+function _tpTodoDaysAgo(dateStr) {
+  try {
+    const p = _jalaliParse(dateStr || '');
+    const q = _jalaliParse(_todayJalaliStr());
+    if (p.length !== 3 || p.some(isNaN)) return 0;
+    const a = jalaliToGregorian(p[0], p[1], p[2]);
+    const b = jalaliToGregorian(q[0], q[1], q[2]);
+    return Math.max(0, Math.round((Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 86400000));
+  } catch (e) { return 0; }
+}
+function _tpTodoDaysAgoLabel(dateStr) {
+  const n = _tpTodoDaysAgo(dateStr);
+  if (n <= 0) return 'گذشته';
+  if (n === 1) return 'دیروز';
+  return fa(n) + ' روز پیش';
 }
