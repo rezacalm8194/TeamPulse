@@ -1,0 +1,375 @@
+const path = require('path');
+const fs = require('fs');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+require('./utils/jwt');
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const { randomUUID } = require('crypto');
+const db = require('./config/database');
+const { logger, classifySyncOutcome } = require('./utils/logger');
+const { resolveCorsOrigins, isCorsOriginAllowed } = require('./utils/corsOrigins');
+const { initTodoAuditStore, seedHistoricalRecurringSnapshots, migrateTodoAuditOccurrenceIdentityV2, flushPendingTodoAudits } = require('./utils/todoAuditStore');
+const { backfillVersionSummaries, pruneAllVersionSnapshots } = require('./utils/versionSnapshots');
+const { createStorageDriver } = require('./utils/storage');
+const { migrateSharedFilesToDisk, gcOrphanFiles } = require('./utils/fileStore');
+initTodoAuditStore(db);
+const { ensureAccountTrashSchema } = require('./utils/accountTrash');
+ensureAccountTrashSchema(db);
+const app = express();
+app.set('trust proxy', 1);
+const PORT = process.env.PORT || 3001;
+app.use((req, res, next) => {
+  req.requestId = String(req.headers['x-request-id'] || randomUUID()).slice(0, 128);
+  res.setHeader('X-Request-ID', req.requestId);
+  const startedAt = Date.now();
+  const isSync = req.path.startsWith('/api/data/') || req.path.startsWith('/api/sync');
+  if (isSync) logger.info('sync_started', { requestId: req.requestId, method: req.method, path: req.path });
+  res.on('finish', () => {
+    const fields = {
+      requestId: req.requestId,
+      userId: req.user?.id,
+      method: req.method,
+      path: req.path,
+      statusCode: res.statusCode,
+      duration: Date.now() - startedAt,
+    };
+    const syncOutcome = isSync ? classifySyncOutcome(res.statusCode) : null;
+    if (syncOutcome) logger[syncOutcome.level](syncOutcome.event, fields);
+    if (res.statusCode === 403) logger.warn('permission_denied', { ...fields, ip: req.ip });
+    if (res.statusCode >= 500) logger.error('api_error', fields);
+  });
+  next();
+});
+try {
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_email_nocase ON accounts(lower(trim(email)))');
+} catch (error) {
+  // A legacy case-only duplicate must be removed once by an admin before the
+  // database can enforce the new invariant. Registration still performs its
+  // normalized lookup in the meantime.
+  console.error('[accounts] case-insensitive email index pending:', error.message);
+}
+const { origins: allowedCorsOrigins, defaulted: corsOriginsDefaulted } = resolveCorsOrigins({
+  allowedOrigins: process.env.ALLOWED_ORIGINS,
+  corsOrigins: process.env.CORS_ORIGINS,
+  nodeEnv: process.env.NODE_ENV,
+});
+if (corsOriginsDefaulted) {
+  logger.warn('cors_origins_defaulted', {
+    origins: allowedCorsOrigins,
+    nodeEnv: process.env.NODE_ENV || 'development',
+  });
+}
+const corsOptions = {
+  origin(origin, callback) {
+    if (isCorsOriginAllowed(origin, allowedCorsOrigins)) return callback(null, true);
+    return callback(new Error('cors_origin_not_allowed'));
+  },
+  credentials: false,
+};
+const cspValue = [
+  "default-src 'self'",
+  "script-src 'self' https://translate.google.com https://translate.googleapis.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https:",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data: https:",
+  "connect-src 'self' https:",
+  "media-src 'self' blob: data:",
+  "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com",
+  "child-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "form-action 'self'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+  "object-src 'none'",
+  'upgrade-insecure-requests',
+].join('; ');
+app.use(helmet({ contentSecurityPolicy: false }));
+try {
+  app.use(require('compression')({
+    threshold: 1024,
+    level: 6,
+    filter: (req, res) => {
+      if (res.getHeader('Content-Encoding')) return false;
+      return require('compression').filter(req, res);
+    },
+  }));
+} catch (error) {
+  logger.warn('compression_unavailable', { error });
+}
+function securityHeaders(req, res, next) {
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  next();
+}
+function applyCsp(req, res, next) {
+  res.setHeader('Content-Security-Policy', cspValue);
+  next();
+}
+function noStoreApi(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+}
+function sanitizeServerErrors(req, res, next) {
+  const originalJson = res.json.bind(res);
+  res.json = body => {
+    const exposeErrorDetails = process.env.NODE_ENV === 'development';
+    if (!exposeErrorDetails && res.statusCode >= 500 && body && typeof body === 'object') {
+      logger.error('server_error_response', {
+        requestId: req.requestId,
+        path: req.originalUrl,
+        status: res.statusCode,
+        error: body.error || null,
+        message: body.message || null,
+      });
+      return originalJson({ error: 'internal_server_error' });
+    }
+    return originalJson(body);
+  };
+  next();
+}
+app.use(securityHeaders);
+app.use(cors(corsOptions));
+app.use((err, req, res, next) => {
+  if (err && err.message === 'cors_origin_not_allowed') {
+    return res.status(403).json({ error: 'cors_origin_not_allowed' });
+  }
+  return next(err);
+});
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(sanitizeServerErrors);
+const authLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_login_attempts' },
+});
+const authRegisterLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_register_attempts' },
+});
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_admin_requests' },
+});
+const backupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_backup_requests' },
+});
+const speechLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_speech_requests' },
+});
+const baleInvoiceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_invoice_requests' },
+});
+const authForgotLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_reset_attempts' },
+});
+app.use('/api/auth/login', authLoginLimiter);
+app.use('/api/auth/register', authRegisterLimiter);
+app.use('/api/auth/forgot-password', authForgotLimiter);
+app.post('/api/bale/payment-requests', baleInvoiceLimiter);
+app.post('/api/wallet/bale-topup', baleInvoiceLimiter);
+app.use('/api/', noStoreApi);
+app.use('/api/', rateLimit({ windowMs: 15 * 60 * 1000, max: 2000 }));
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/clients', require('./routes/clients'));
+app.use('/api/staff', require('./routes/staff'));
+app.use('/api/payments', require('./routes/payments'));
+app.use('/api/sessions', require('./routes/sessions'));
+app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/files', require('./routes/files'));
+app.use('/api/backup', backupLimiter, require('./routes/backup'));
+app.use('/api/data', require('./routes/data'));
+app.use('/api/admin', adminLimiter, require('./routes/admin'));
+app.use('/api/sync', require('./routes/sync'));
+app.use('/api/share', require('./routes/share'));
+app.use('/api/party-links', require('./routes/partyLinksRoute'));
+app.use('/api/bale', require('./routes/bale'));
+app.use('/api/reminders', require('./routes/reminders'));
+app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/google', require('./routes/google'));
+app.use('/api/speech', speechLimiter, require('./routes/speech'));
+console.log('Speech API loaded');
+function _clientAssetFromAppJs() {
+  try {
+    const src = require('fs').readFileSync(path.join(__dirname, '../app.js'), 'utf8').slice(0, 240);
+    return src.match(/TP_ASSET_V\s*=\s*'([^']+)'/)?.[1] || null;
+  } catch (_) {
+    return null;
+  }
+}
+app.get('/api/health', (req, res) => res.json({
+  status: 'ok',
+  version: '1.0.0',
+  client_asset: _clientAssetFromAppJs(),
+  capabilities: { workspaces: true },
+}));
+app.get('/share/:token', require('./routes/share').serveShare);
+app.get('/pay/bale/:id', require('./routes/bale').servePayPage);
+const {
+  setStaticCacheHeaders,
+  createServePrecompressedStatic,
+  createBlockSensitiveStatic,
+} = require('./utils/staticServing');
+app.get('/app', applyCsp, (req, res) => {
+  const appHtmlPath = path.join(__dirname, '../app.html');
+  setStaticCacheHeaders(res, appHtmlPath, req, cspValue);
+  res.sendFile(appHtmlPath);
+});
+app.use('/api', (req, res) => res.status(404).json({
+  error: 'api_route_not_found',
+  path: req.originalUrl,
+  message: 'API route was not found on this server',
+}));
+const STATIC_ROOT = path.join(__dirname, '../');
+const servePrecompressedStatic = createServePrecompressedStatic({
+  root: STATIC_ROOT,
+  cspValue,
+});
+app.use(createBlockSensitiveStatic());
+app.use(servePrecompressedStatic);
+app.use(express.static(STATIC_ROOT, {
+  dotfiles: 'ignore',
+  index: false,
+  fallthrough: true,
+  setHeaders: (res, filePath) => setStaticCacheHeaders(res, filePath, res.req, cspValue),
+}));
+app.use(applyCsp, (req, res) => {
+  const indexPath = path.join(__dirname, '../index.html');
+  setStaticCacheHeaders(res, indexPath, req, cspValue);
+  res.sendFile(indexPath);
+});
+const HOST = process.env.HOST || '127.0.0.1';
+const server = app.listen(PORT, HOST, () => {
+  logger.info('application_started', { port: PORT, host: HOST });
+  // Nightly consistent DB copy at 23:30 Tehran, before the host's 00:05
+  // file backup, so that backup always holds a database that opens cleanly.
+  if (process.env.NODE_ENV !== 'test' && process.env.DB_SNAPSHOT_DISABLED !== '1') {
+    try {
+      const { startNightlyDbSnapshot } = require('./utils/dbSnapshot');
+      const snapshotDir = process.env.DB_SNAPSHOT_DIR
+        ? path.resolve(__dirname, process.env.DB_SNAPSHOT_DIR)
+        : path.join(path.dirname(db.name), 'snapshots');
+      startNightlyDbSnapshot(db, { dir: snapshotDir, logger });
+    } catch (error) {
+      logger.error('db_snapshot_setup_failed', { error });
+    }
+  }
+  if (process.env.NODE_ENV !== 'test' && process.env.DB_INCREMENTAL_VACUUM_DISABLED !== '1') {
+    try {
+      const { startNightlyIncrementalVacuum } = require('./utils/dbIncrementalVacuum');
+      startNightlyIncrementalVacuum(db, { logger, hour: 3, minute: 30 });
+    } catch (error) {
+      logger.error('db_incremental_vacuum_setup_failed', { error });
+    }
+  }
+  setImmediate(() => {
+    try {
+      try {
+        const precompress = require(path.join(__dirname, '../scripts/precompress-assets.js'));
+        Promise.resolve(precompress.main()).catch((error) => {
+          logger.warn('precompress_assets_failed', { error });
+        });
+      } catch (error) {
+        logger.warn('precompress_assets_unavailable', { error });
+      }
+      seedHistoricalRecurringSnapshots(db);
+      migrateTodoAuditOccurrenceIdentityV2(db);
+      backfillVersionSummaries(db);
+      const prunedSnapshots = pruneAllVersionSnapshots(db);
+      if (prunedSnapshots) logger.info('version_snapshots_pruned', { deleted: prunedSnapshots });
+      const fileDriver = createStorageDriver();
+      const migratedFiles = migrateSharedFilesToDisk(db, fileDriver);
+      if (migratedFiles.migrated) logger.info('shared_files_migrated', migratedFiles);
+      const orphans = gcOrphanFiles(db, fileDriver);
+      if (orphans) logger.info('shared_files_orphans_deleted', { deleted: orphans });
+      // Workspaces deleted more than 30 days ago leave the recycle bin for
+      // good. Runs at startup and every 6 hours; restorable until then.
+      const runTrashPurge = () => {
+        try {
+          const { purgeExpiredTrashedWorkspaces } = require('./utils/workspaceTrash');
+          const { deleteWorkspaceDocument } = require('./utils/documentStore');
+          const { deleteStoredFiles } = require('./utils/fileStore');
+          const { workspaceStorageKey } = require('./utils/teamAccessSchema');
+          purgeExpiredTrashedWorkspaces(db, {
+            deleteWorkspaceDocument,
+            deleteStoredFiles,
+            storageDriver: createStorageDriver(),
+            workspaceStorageKey,
+          }, { logger });
+        } catch (error) {
+          logger.error('workspace_trash_purge_job_failed', { error });
+        }
+      };
+      runTrashPurge();
+      setInterval(runTrashPurge, 6 * 60 * 60 * 1000).unref();
+      const runAccountTrashPurge = () => {
+        try {
+          const {
+            purgeExpiredTrashedAccounts,
+            ensureAccountTrashSchema,
+            purgeOldPrePurgeAccountBackups,
+          } = require('./utils/accountTrash');
+          const { deleteWorkspaceDocumentsForAccount } = require('./utils/documentStore');
+          const { deleteStoredFiles } = require('./utils/fileStore');
+          ensureAccountTrashSchema(db);
+          purgeOldPrePurgeAccountBackups({ logger });
+          purgeExpiredTrashedAccounts(db, {
+            deleteWorkspaceDocumentsForAccount,
+            deleteStoredFiles,
+            storageDriver: createStorageDriver(),
+          }, { logger });
+        } catch (error) {
+          logger.error('account_trash_purge_job_failed', { error });
+        }
+      };
+      runAccountTrashPurge();
+      setInterval(runAccountTrashPurge, 6 * 60 * 60 * 1000).unref();
+      void flushPendingTodoAudits(db, logger);
+    } catch (error) {
+      logger.error('startup_job_failed', { error });
+    }
+  });
+});
+let shuttingDown = false;
+function shutdownAfterFatal(event, error) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.fatal(event, { error });
+  server.close(() => process.exit(1));
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+process.on('unhandledRejection', reason => {
+  logger.fatal('unhandled_rejection', { error: reason instanceof Error ? reason : String(reason) });
+});
+process.on('uncaughtException', error => {
+  shutdownAfterFatal('uncaught_exception', error);
+});
+module.exports = app;

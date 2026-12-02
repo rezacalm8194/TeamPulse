@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc20e854ad6';
+const TP_ASSET_V = 'tp040efe7a53';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -15672,10 +15672,12 @@ async function _saveRecoveryPhone() {
         : (payload.error || 'ثبت شماره انجام نشد');
       throw new Error(message);
     }
-    _sbUser = { ..._sbUser, phone: payload.phone || phone };
+    const changed = (payload.phone || phone) !== _sbUser?.phone;
+    _sbUser = { ..._sbUser, phone: payload.phone || phone, phone_verified: changed ? false : !!_sbUser?.phone_verified };
     _authSaveSession({ token: _sbSession?.token, user: _sbUser });
     const pass = document.getElementById('security-phone-password'); if (pass) pass.value = '';
-    showToast('شماره تماس ذخیره شد ✓', 'success');
+    showToast(changed ? 'شماره ذخیره شد ✓ حالا آن را تأیید کن' : 'شماره تماس ذخیره شد ✓', 'success');
+    if (changed) renderSettings();
   } catch(e) { showToast(e.message || 'ثبت شماره انجام نشد', 'error'); }
 }
 
@@ -15710,7 +15712,8 @@ async function renderSettings() {
             <div class="form-group"><label class="form-label" for="security-phone-password">رمز فعلی برای تأیید</label><input class="form-input" id="security-phone-password" type="password" autocomplete="current-password"></div>
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button></div>
-          <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن و رمز جدید بگذار.</p>
+          ${_phoneVerifyHtml()}
+          <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.</p>
         </div>
       </div>
     `);
@@ -15846,8 +15849,9 @@ async function renderSettings() {
       <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
         <button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button>
       </div>
+      ${_phoneVerifyHtml()}
       <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
-        اگر رمز را فراموش کردی، در صفحه ورود همین شماره تماس را وارد کن و رمز جدید بگذار.
+        اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.
       </div>
       ${checklistHidden ? `<p style="font-size:11px;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" onclick="_reopenSetupChecklist()">مشاهده دوباره راه‌اندازی اولیه</button></p>` : ''}
     </div>
@@ -22718,13 +22722,36 @@ const _auth = {
     _showAuthScreen('login');
   },
 
-  async resetPassword(phone, newPassword) {
-    const res = await _apiFetch('/api/auth/forgot-password', {
+  // purpose: 'reset' (بازیابی رمز) یا 'login' (ورود با کد)
+  async requestPhoneCode(purpose, phone) {
+    const path = purpose === 'login' ? '/api/auth/login/phone/request' : '/api/auth/forgot-password/request';
+    const res = await _apiFetch(path, { method: 'POST', body: JSON.stringify({ phone }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) {
+      const err = new Error(data.message || _apiErrorMessage(data, 'ارسال کد انجام نشد'));
+      err.retryAfter = data.retry_after;
+      throw err;
+    }
+    return data;
+  },
+
+  async resetPasswordWithCode(phone, code, newPassword) {
+    const res = await _apiFetch('/api/auth/forgot-password/verify', {
       method: 'POST',
-      body: JSON.stringify({ phone, new_password: newPassword }),
+      body: JSON.stringify({ phone, code, new_password: newPassword }),
     });
     const data = await _readApiJson(res);
-    if (!res.ok) throw new Error(_apiErrorMessage(data, 'بازیابی رمز انجام نشد'));
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'بازیابی رمز انجام نشد'));
+    return data;
+  },
+
+  async signInWithCode(phone, code) {
+    const res = await _apiFetch('/api/auth/login/phone/verify', { method: 'POST', body: JSON.stringify({ phone, code }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'ورود انجام نشد'));
+    _sbSession = { token: data.token };
+    _sbUser = data.user;
+    _authSaveSession({ token: data.token, user: data.user });
     return data;
   },
 
@@ -24956,6 +24983,35 @@ function _mergeServerTodosIntoLocal(serverData) {
 }
 
 // ── بارگذاری داده از سرور ──────────────────────────────────────────────────
+// تنظیمات نمایشی حساب کارفرما (تقویم شمسی/میلادی، منطقه‌ی زمانی، زبان، نام‌ها)
+// برای هم‌تیمی همیشه از سرور می‌آید. هم‌تیمی نمی‌تواند این‌ها را عوض کند (سرور
+// نادیده می‌گیرد)؛ بدون این، اگر نسخه‌ی گوشی «جدیدتر» به نظر می‌رسید، پیش‌فرض
+// گوشی (مثلاً شمسی) جای تقویم میلادیِ کارفرما می‌نشست.
+const TEAM_OWNER_DISPLAY_META_KEYS = [
+  'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang',
+  'appTitle', 'entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural',
+  'jobId', 'modules', 'archive_stale_days',
+];
+function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
+  const incoming = data?.meta;
+  if (!incoming || typeof incoming !== 'object') return false;
+  const pick = {};
+  TEAM_OWNER_DISPLAY_META_KEYS.forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(incoming, key)) pick[key] = incoming[key];
+  });
+  if (!Object.keys(pick).length) return false;
+  const before = JSON.stringify(TEAM_OWNER_DISPLAY_META_KEYS.map(k => _db?.meta?.[k]));
+  [_db, localBeforeLoad].forEach(doc => {
+    if (doc && typeof doc === 'object') doc.meta = { ...(doc.meta || {}), ...pick };
+  });
+  try { if (typeof META === 'object' && META) META = { ...META, ...pick }; } catch (e) {}
+  const changed = before !== JSON.stringify(TEAM_OWNER_DISPLAY_META_KEYS.map(k => _db?.meta?.[k]));
+  if (changed) {
+    try { if (typeof applyMetaToUI === 'function') applyMetaToUI(); } catch (e) {}
+  }
+  return changed;
+}
+
 async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapshot = false, rebaseBusinessKeys = [] } = {}) {
   if (window._tpAccountDeactivated) return false;
   if (!_sbUser || !_sbSession?.token) return false;
@@ -25102,6 +25158,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
     const incomingEtag = payload.etag || null;
     if (!data) return false;
     if (activeWorkspaceId !== 'default') data._workspaceId = activeWorkspaceId;
+    if (teamSession) _teamAdoptOwnerDisplayMeta(data, localBeforeLoad);
     _applyLocalTodoDeletionsToIncoming(data);
     const hydratedTodos = Array.isArray(_db?.todos) ? _db.todos : null;
     if (localBeforeLoad && _incomingServerDocumentLooksTruncated(localBeforeLoad, data)) {
@@ -26133,7 +26190,7 @@ function _showAuthScreen(mode) {
   }
   authDiv.style.cssText = 'display:block;position:fixed;inset:0;z-index:9999;overflow-y:auto;background:var(--bg);-webkit-overflow-scrolling:touch';
   authDiv.innerHTML = _authHTML(mode);
-  if (mode === 'login' || mode === 'reset') setTimeout(_authHydrateSavedFields, 80);
+  if (mode === 'login') setTimeout(_authHydrateSavedFields, 80);
   if (mode === 'register') setTimeout(_refreshCaptcha, 50);
 }
 
@@ -26159,6 +26216,7 @@ function _hideAuthScreen() {
 }
 
 function _authHTML(mode) {
+  const isOtp = mode === 'otp';
   const isLogin = mode === 'login';
   const isReset = mode === 'reset';
   const savedCreds = _authLoadCredentials() || {};
@@ -26178,17 +26236,34 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<span style="font-size:14px">' + f.icon + '</span><span>' + f.text + '</span></div>'
   ).join('');
 
+  // بازیابی رمز دو مرحله‌ای (۱۴۰۵/۰۹/۱۱): شماره → کد پیامکی → رمز تازه.
+  const codeField = '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده</label>' +
+    '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
+    '<button type="button" id="auth-resend-btn" onclick="_authResendCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>';
   const resetForm =
     '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماسی که هنگام ثبت‌نام ذخیره شده را وارد کن و رمز جدید بگذار.</p>' +
+    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
     '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
     '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور جدید</label>' +
+    codeField +
+    '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور جدید</label>' +
     '<input class="form-input" id="auth-pass" name="new-password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر" style="width:100%"></div>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">تکرار رمز عبور جدید</label>' +
+    '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">تکرار رمز عبور جدید</label>' +
     '<input class="form-input" id="auth-pass2" name="new-password-confirm" autocomplete="new-password" type="password" placeholder="رمز عبور را تکرار کنید" style="width:100%"></div>' +
-    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">ذخیره رمز جدید</button>' +
+    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">📩 ارسال کد</button>' +
     '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← بازگشت به ورود</button>' +
+    '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
+    '</form>';
+
+  // ورود با شماره و کد پیامکی (فقط برای شماره‌ی تأییدشده در تنظیمات).
+  const otpForm =
+    '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doOtpLogin()" style="display:flex;flex-direction:column;gap:14px">' +
+    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را بزن تا کد ورود پیامک شود. این روش برای شماره‌ای کار می‌کند که در تنظیمات تأیید شده باشد.</p>' +
+    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
+    '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
+    codeField +
+    '<button type="submit" class="btn btn-primary" id="auth-submit-btn" style="width:100%;padding:13px;font-size:15px;border-radius:12px">📩 ارسال کد</button>' +
+    '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;login&#39;)">← ورود با ایمیل و رمز</button>' +
     '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
     '</form>';
 
@@ -26204,6 +26279,9 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>' +
     '</div>'
   ) : '';
+  const otpLoginLink = isLogin
+    ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
+    : '';
 
   const captchaSection = !isLogin ? (
     '<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:14px">' +
@@ -26241,6 +26319,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<button type="submit" class="btn btn-primary" id="auth-submit-btn" ' +
     'style="width:100%;padding:14px;font-size:15px;font-weight:700;border-radius:12px;letter-spacing:.3px">' +
     (isLogin ? '🔐 ورود به TeamPulse' : '✅ ایجاد حساب رایگان') + '</button>' +
+    otpLoginLink +
     '<div id="auth-msg" style="display:none;padding:10px 14px;border-radius:10px;font-size:13px;text-align:center"></div>' +
     '<div style="text-align:center;font-size:13px;color:var(--text3)">' + switchText + '</div>' +
     '</form>';
@@ -26255,15 +26334,15 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     logo +
     '<h1 style="margin:14px 0 6px;font-size:26px;font-weight:800;background:linear-gradient(135deg,#fff,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">TeamPulse</h1>' +
     '<p style="font-size:13px;color:var(--text3);margin:0 0 14px">' +
-    (isReset ? '🔑 بازیابی رمز عبور' : isLogin ? 'خوش برگشتی! ✨' : '۱۴ روز رایگان — بدون نیاز به پرداخت') + '</p>' +
+    (isReset ? '🔑 بازیابی رمز عبور' : isOtp ? '📱 ورود با کد پیامکی' : isLogin ? 'خوش برگشتی! ✨' : '۱۴ روز رایگان — بدون نیاز به پرداخت') + '</p>' +
     (!isReset ? '<div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap">' + featureHtml + '</div>' : '') +
     '</div>' +
 
     // کارت فرم
     '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:20px;padding:28px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">' +
     '<h2 style="font-size:16px;font-weight:700;margin:0 0 18px;text-align:center">' +
-    (isReset ? 'بازیابی رمز عبور' : isLogin ? 'ورود به حساب' : 'ثبت‌نام رایگان') + '</h2>' +
-    (isReset ? resetForm : mainForm) +
+    (isReset ? 'بازیابی رمز عبور' : isOtp ? 'ورود با شماره تماس' : isLogin ? 'ورود به حساب' : 'ثبت‌نام رایگان') + '</h2>' +
+    (isReset ? resetForm : isOtp ? otpForm : mainForm) +
     '</div>' +
 
     // لینک بستن
@@ -26310,7 +26389,11 @@ function _authLoading(on, mode) {
   if (on) {
     btn.textContent = '⏳ در حال پردازش...';
   } else {
-    btn.textContent = mode === 'login' ? '🔐 ورود' : mode === 'reset' ? '💾 ذخیره رمز جدید' : '✅ ایجاد حساب';
+    const step2 = !!document.querySelector('.auth-otp-step2:not([style*="none"])');
+    btn.textContent = mode === 'login' ? '🔐 ورود'
+      : mode === 'reset' ? (step2 ? '💾 ذخیره رمز جدید' : '📩 ارسال کد')
+      : mode === 'otp' ? (step2 ? '🔐 ورود' : '📩 ارسال کد')
+      : '✅ ایجاد حساب';
   }
 }
 
@@ -26390,26 +26473,161 @@ function _normalizeAuthPhone(value) {
   return /^09\d{9}$/.test(phone) ? phone : '';
 }
 
-async function _doReset() {
+// ── کد پیامکی (بازیابی رمز و ورود با شماره) ──
+function _authOtpStep2Visible() {
+  return !!document.querySelector('.auth-otp-step2:not([style*="none"])');
+}
+
+function _authShowOtpStep2(mode) {
+  document.querySelectorAll('.auth-otp-step2').forEach(el => { el.style.display = ''; });
+  const phoneEl = document.getElementById('auth-phone');
+  if (phoneEl) phoneEl.readOnly = true;
+  const btn = document.getElementById('auth-submit-btn');
+  if (btn) btn.textContent = mode === 'otp' ? '🔐 ورود' : '💾 ذخیره رمز جدید';
+  setTimeout(() => document.getElementById('auth-code')?.focus(), 50);
+}
+
+function _authResendCountdown(seconds) {
+  const btn = document.getElementById('auth-resend-btn');
+  if (!btn) return;
+  clearInterval(window._authResendTimer);
+  let left = seconds;
+  const tick = () => {
+    if (!document.getElementById('auth-resend-btn')) { clearInterval(window._authResendTimer); return; }
+    btn.disabled = left > 0;
+    btn.textContent = left > 0 ? `ارسال دوباره تا ${fa(left)} ثانیه دیگر` : 'ارسال دوباره‌ی کد';
+    btn.style.opacity = left > 0 ? '.6' : '1';
+    left -= 1;
+    if (left < 0) clearInterval(window._authResendTimer);
+  };
+  tick();
+  window._authResendTimer = setInterval(tick, 1000);
+}
+
+function _authOtpErrorText(e) {
+  const msg = String(e?.message || '');
+  if (/invalid_code|کد درست نیست/.test(msg)) return 'کد درست نیست یا منقضی شده است';
+  if (/too many|too_many/.test(msg)) return 'خیلی زیاد تلاش کردی — چند دقیقه صبر کن';
+  return msg || 'انجام نشد';
+}
+
+async function _authRequestCode(mode) {
   const phone = _normalizeAuthPhone(document.getElementById('auth-phone')?.value || '');
+  if (!phone) { _authMsg('شماره تماس باید ۱۱ رقم و با ۰۹ شروع شود'); return false; }
+  const data = await _auth.requestPhoneCode(mode === 'otp' ? 'login' : 'reset', phone);
+  _authMsg(data.message || 'کد پیامک شد', 'success');
+  _authShowOtpStep2(mode);
+  _authResendCountdown(90);
+  return true;
+}
+
+async function _authResendCode() {
+  const mode = document.getElementById('auth-pass2') ? 'reset' : 'otp';
+  try { await _authRequestCode(mode); } catch (e) {
+    _authMsg(_authOtpErrorText(e));
+    if (e.retryAfter) _authResendCountdown(Math.min(Number(e.retryAfter) || 60, 3600));
+  }
+}
+
+async function _doReset() {
+  if (!_authOtpStep2Visible()) {
+    _authLoading(true, 'reset');
+    try { await _authRequestCode('reset'); } catch (e) { _authMsg(_authOtpErrorText(e)); }
+    finally { _authLoading(false, 'reset'); }
+    return;
+  }
+  const phone = _normalizeAuthPhone(document.getElementById('auth-phone')?.value || '');
+  const code = enDigits(document.getElementById('auth-code')?.value || '').replace(/\D/g, '');
   const pass = document.getElementById('auth-pass')?.value || '';
   const pass2 = document.getElementById('auth-pass2')?.value || '';
-  if (!phone) { _authMsg('شماره تماس باید ۱۱ رقم و با ۰۹ شروع شود'); return; }
+  if (code.length !== 5) { _authMsg('کد ۵ رقمی پیامک‌شده را وارد کن'); return; }
   if (pass.length < 8) { _authMsg('رمز عبور باید حداقل ۸ کاراکتر باشد'); return; }
   if (pass !== pass2) { _authMsg('رمزهای عبور یکسان نیستند'); return; }
   _authLoading(true, 'reset');
   try {
-    await _auth.resetPassword(phone, pass);
+    await _auth.resetPasswordWithCode(phone, code, pass);
     _authMsg('رمز عبور تغییر کرد. حالا با رمز جدید وارد شو ✓', 'success');
     setTimeout(() => _showAuthScreen('login'), 1200);
   } catch(e) {
-    const msg = e.message || '';
-    if (msg.includes('phone not found')) _authMsg('این شماره روی هیچ حسابی ثبت نشده');
-    else if (msg.includes('too many') || msg.includes('too_many')) _authMsg('خیلی زیاد تلاش کردی — چند دقیقه صبر کن');
-    else _authMsg('خطا: ' + msg);
+    _authMsg(_authOtpErrorText(e));
   } finally {
     _authLoading(false, 'reset');
   }
+}
+
+async function _doOtpLogin() {
+  if (!_authOtpStep2Visible()) {
+    _authLoading(true, 'otp');
+    try { await _authRequestCode('otp'); } catch (e) { _authMsg(_authOtpErrorText(e)); }
+    finally { _authLoading(false, 'otp'); }
+    return;
+  }
+  const phone = _normalizeAuthPhone(document.getElementById('auth-phone')?.value || '');
+  const code = enDigits(document.getElementById('auth-code')?.value || '').replace(/\D/g, '');
+  if (code.length !== 5) { _authMsg('کد ۵ رقمی پیامک‌شده را وارد کن'); return; }
+  _authLoading(true, 'otp');
+  try {
+    await _auth.signInWithCode(phone, code);
+    await _authOnSuccess();
+  } catch (e) {
+    _authMsg(_authOtpErrorText(e));
+    _authLoading(false, 'otp');
+  }
+}
+
+// ── تأیید شماره در تنظیمات ──
+function _phoneVerifyHtml() {
+  if (!_sbUser?.phone) return '';
+  if (_sbUser.phone_verified) {
+    return '<div class="tp-desc" style="margin-top:8px;font-size:12px;color:var(--green)">✓ این شماره تأیید شده؛ ورود با کد پیامکی و بازیابی رمز با آن کار می‌کند.</div>';
+  }
+  return `<div id="phone-verify-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3)">
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;line-height:1.8">⚠️ شماره‌ی <span dir="ltr">${escapeHtml(_sbUser.phone)}</span> هنوز تأیید نشده. با تأیید آن، ورود با کد پیامکی فعال می‌شود.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-primary btn-sm" id="phone-verify-send" onclick="_sendPhoneVerifyCode()">📩 ارسال کد تأیید</button>
+      <input class="form-input" id="phone-verify-code" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="کد ۵ رقمی" dir="ltr" style="width:130px;display:none;text-align:center;letter-spacing:4px">
+      <button type="button" class="btn btn-ghost btn-sm" id="phone-verify-confirm" style="display:none" onclick="_confirmPhoneVerifyCode()">تأیید</button>
+    </div></div>`;
+}
+
+async function _sendPhoneVerifyCode() {
+  const btn = document.getElementById('phone-verify-send');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await _apiFetch('/api/auth/phone/verify/request', { method: 'POST', body: '{}' });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || data.error || 'ارسال کد انجام نشد');
+    if (data.already) { _sbUser = { ..._sbUser, phone_verified: true }; showToast('این شماره قبلاً تأیید شده ✓', 'success'); renderSettings(); return; }
+    ['phone-verify-code', 'phone-verify-confirm'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = ''; });
+    document.getElementById('phone-verify-code')?.focus();
+    showToast('کد تأیید پیامک شد', 'success');
+    if (btn) {
+      let left = 90;
+      const t = setInterval(() => {
+        if (!document.body.contains(btn)) { clearInterval(t); return; }
+        btn.textContent = left > 0 ? `ارسال دوباره (${fa(left)})` : '📩 ارسال دوباره';
+        btn.disabled = left > 0;
+        if (left-- <= 0) clearInterval(t);
+      }, 1000);
+    }
+  } catch (e) {
+    showToast(e.message || 'ارسال کد انجام نشد', 'error');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function _confirmPhoneVerifyCode() {
+  const code = enDigits(document.getElementById('phone-verify-code')?.value || '').replace(/\D/g, '');
+  if (code.length !== 5) { showToast('کد ۵ رقمی را وارد کن', 'error'); return; }
+  try {
+    const res = await _apiFetch('/api/auth/phone/verify/confirm', { method: 'POST', body: JSON.stringify({ code }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'کد درست نیست');
+    _sbUser = { ..._sbUser, phone_verified: true };
+    _authSaveSession({ token: _sbSession?.token, user: _sbUser });
+    showToast('شماره تأیید شد ✓ از این به بعد می‌توانی با کد پیامکی وارد شوی', 'success');
+    renderSettings();
+  } catch (e) { showToast(e.message || 'کد درست نیست', 'error'); }
 }
 
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.

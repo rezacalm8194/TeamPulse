@@ -262,7 +262,9 @@ const TEAM_DOCUMENT_KEY_PERMISSIONS = Object.freeze({
   session_order: ['students', 'sessions', 'calendar'],
   service_type_aliases: CUSTOMER_VIEW_PERMISSIONS,
   staff_roles: [...CUSTOMER_VIEW_PERMISSIONS, 'staff'],
-  meta: ['payments', 'families', 'dashboard'],
+  // Display settings go to everyone (see teamMetaForRead); the rest of meta
+  // (finance columns, automation) only with a finance permission.
+  meta: '*',
   // Staff money rows are filtered to the teammate's own rows by the caller
   // unless they hold a staff-management permission.
   staff_payments: '*',
@@ -273,6 +275,26 @@ const TEAM_DOCUMENT_KEY_PERMISSIONS = Object.freeze({
   goals: ['goals'],
   habits: ['habits'],
 });
+
+// Account display settings every teammate needs to see the business the way
+// its owner set it up: calendar (شمسی/میلادی), timezone, language, names.
+const TEAM_META_DISPLAY_KEYS = Object.freeze([
+  'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang',
+  'appTitle', 'entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural',
+  'jobId', 'modules', 'archive_stale_days',
+]);
+const TEAM_META_FULL_PERMISSIONS = ['payments', 'families', 'dashboard'];
+
+function teamMetaForRead(meta, permissions) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return meta;
+  const list = Array.isArray(permissions) ? permissions : [];
+  if (TEAM_META_FULL_PERMISSIONS.some(p => list.includes(p))) return meta;
+  const out = {};
+  TEAM_META_DISPLAY_KEYS.forEach(key => {
+    if (Object.prototype.hasOwnProperty.call(meta, key)) out[key] = meta[key];
+  });
+  return out;
+}
 
 function teamCanReadDocumentKey(permissions, key) {
   if (Object.prototype.hasOwnProperty.call(TEAM_COLLECTION_READ_PERMISSIONS, key)) {
@@ -776,6 +798,8 @@ module.exports = {
   teamWritableCollections,
   teamCanReadCollection,
   teamCanReadDocumentKey,
+  teamMetaForRead,
+  TEAM_META_DISPLAY_KEYS,
   filterTeamInstructionsForRead,
   TEAM_DOCUMENT_KEY_PERMISSIONS,
   TEAM_COLLECTION_READ_PERMISSIONS,
