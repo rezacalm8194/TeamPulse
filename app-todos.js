@@ -4120,6 +4120,7 @@ function renderTodoList(options = {}) {
           ${_todoFormBadgeHtml(t)}
           ${priorityBadge}
           ${_todo135SlotBadgeHtml(t)}
+          ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${cat ? '<span class="tp-cat-tag" style="--cat:' + cat[1] + '">' + cat[0] + '</span>' : ''}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
           ${goal ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(124,106,247,.13);color:var(--accent2);font-weight:600">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
@@ -4143,6 +4144,7 @@ function renderTodoList(options = {}) {
         <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
         <div class="row-menu-panel" id="${todoMenuId}">
           ${_todoCanEdit(t) && !t._isRepeatPreview ? `<div class="row-menu-item" onclick="_tpTodoOpenSubAdd(${t.id})">➕ ریزکار جدید</div>` : ''}
+          ${!_isTeamGuest() && !t._isRepeatPreview && (!t.repeat || t.repeat === 'none') ? `<div class="row-menu-item" onclick="_tpOpenShareTodo('${_tpSharedIdArg(t.id)}')">👥 دعوت همکار</div>` : ''}
           ${_todoCanEdit(t) && !t._isRepeatPreview && +t.main_today_rank > 0 ? `<div class="row-menu-item" onclick="_clearTodo135Slot(${t.id})">🎯 خارج از ۱-۳-۵</div>` : ''}
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_tomorrow')">↪ ببر به فردا</div>
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_today')">↩ ببر به امروز</div>
@@ -4183,6 +4185,7 @@ function renderTodoList(options = {}) {
   });
   html += _todoStaffOverdueNoticeHtml(todayKey);
   html += _tpTodoHeaderHtml(_tpViewDay);
+  if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
   // ── عقب‌افتاده ──
   if (!_tpIsTodayView) {
@@ -4206,12 +4209,13 @@ function renderTodoList(options = {}) {
   });
 
   // ── امروز ──
-  html += sectionHeader('☀️', 'امروز', _tpTodoProgressLabel(doneCnt, todayTodos.length, DateService.disp(today)), 'var(--text)');
-  html += _tpTodoProgressBar(doneCnt, todayTodos.length);
+  const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
+  html += sectionHeader('☀️', 'امروز', _tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today)), 'var(--text)');
+  html += _tpTodoProgressBar(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total);
   if (_tpUseFocusGroup) html += _tpTodoFocusGroupHtml(boardTodos, todayTodos, renderTodo);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
-      ${_tpTodoCat === 'all' ? '🎉 امروز کاری نداری!' : 'در این دسته برای امروز کاری نیست.'}
+      ${_tpTodoCat === 'all' ? (typeof _tpSharedDayCount === 'function' && _tpSharedDayCount(today) ? 'کار دیگری برای امروز نداری.' : '🎉 امروز کاری نداری!') : 'در این دسته برای امروز کاری نیست.'}
     </div>`;
   } else {
     // تیک‌خورده‌های امروز همان‌جا در لیست می‌مانند (خط‌خورده) تا نوبت بعدی برسد.
@@ -8222,6 +8226,7 @@ function _tpTodoCatOf(t) {
   return (c === 'clients' || c === 'routine' || c === 'personal' || c === 'general') ? c : 'general';
 }
 function _tpTodoCatColor(key) {
+  if (key === 'shared') return '#22d3ee';
   const c = _TP_TODO_CATS.find(x => x.key === key);
   return c ? c.color : '#60a5fa';
 }
@@ -8330,6 +8335,15 @@ function _tpTodoDayIndex(days) {
         cursor = { ...cursor, date_jalali: nd };
       }
     }
+  }
+  // کار مشترکِ پذیرفته‌شده از حساب دیگر: فقط زیر «همه» شمرده می‌شود (دسته ندارد).
+  if (typeof _tpSharedAccepted === 'function') {
+    _tpSharedAccepted().forEach(x => {
+      const k = _jalaliKey(x.date_jalali);
+      if (!idx[k]) return;
+      const b = idx[k].all || (idx[k].all = { open: 0, done: 0 });
+      if (x.done) b.done++; else b.open++;
+    });
   }
   return { idx, overdue };
 }
@@ -8568,6 +8582,9 @@ function _tpTodoCalIndex(fromKey, toKey) {
       }
     }
   });
+  if (_tpTodoCat === 'all' && typeof _tpSharedAccepted === 'function') {
+    _tpSharedAccepted().forEach(x => bump(_jalaliKey(x.date_jalali), 'shared', !!x.done));
+  }
   return idx;
 }
 
@@ -8596,7 +8613,7 @@ function _tpTodoCalWeekdayIdx(day) {
 }
 function _tpTodoCalDots(b) {
   if (!b || !b.total) return '<span class="tp-cal-dots"></span>';
-  const order = ['general', 'clients', 'routine', 'personal'];
+  const order = ['shared', 'general', 'clients', 'routine', 'personal'];
   const dots = [];
   order.forEach(c => { for (let i = 0; i < (b.cats[c] || 0) && dots.length < 3; i++) dots.push(c); });
   const more = b.total > 3 ? '<span class="tp-cal-more">+</span>' : '';
@@ -8766,14 +8783,16 @@ function _tpTodoDayViewHtml(day, renderFn) {
   const k = _jalaliKey(day);
   const items = _tpTodoItemsForDay(day);
   const real = items.filter(t => !t._isRepeatPreview);
-  const doneN = real.filter(t => t.done).length;
+  const sh = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(day) : { total: 0, done: 0 };
+  const doneN = real.filter(t => t.done).length + sh.done;
+  const realN = real.length + sh.total;
   const rel = k < todayK ? 'گذشته' : (k === _jalaliKey(_tomorrowJalaliStr()) ? 'فردا' : '');
   let h = `<div class="tp-day-head">
     <h3>📅 ${escapeHtml(jalaliWeekdayName(day))} ${DateService.disp(day)}${rel ? ` <small>${rel}</small>` : ''}</h3>
-    <span>${real.length ? _tpTodoProgressLabel(doneN, real.length) : fa(items.length) + ' کار'}</span>
-  </div>${real.length ? _tpTodoProgressBar(doneN, real.length) : ''}`;
+    <span>${realN ? _tpTodoProgressLabel(doneN, realN) : fa(items.length) + ' کار'}</span>
+  </div>${realN ? _tpTodoProgressBar(doneN, realN) : ''}`;
   if (!items.length) {
-    h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? 'برای این روز کاری ثبت نشده.' : 'در این دسته برای این روز کاری نیست.'}</div>`;
+    h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? (sh.total ? 'کار دیگری برای این روز ثبت نشده.' : 'برای این روز کاری ثبت نشده.') : 'در این دسته برای این روز کاری نیست.'}</div>`;
   } else {
     h += _tpTodoTimedSplitHtml(items.filter(t => !t.done), 'day-' + k, renderFn);
     h += _tpTodoDoneFoldHtml(items.filter(t => t.done), 'day-' + k + '-done', renderFn);
@@ -8953,6 +8972,13 @@ function _tpQuickFreeHtml(dates, batch, assigneeId) {
       : _tpTodoItemsForDay(day, true).filter(t => !t.done && t.time);
     const busy = [];
     src.forEach(t => { const st = _quickTodoMinutes(t.time); if (st != null) busy.push([st, st + Math.max(_todoDurationMinutes(t) || 30, 15)]); });
+    if (!assigneeId && typeof _tpSharedAccepted === 'function') {
+      _tpSharedAccepted().forEach(x => {
+        if (x.done || !x.time || _jalaliKey(x.date_jalali) !== k) return;
+        const st = _quickTodoMinutes(x.time);
+        if (st != null) busy.push([st, st + Math.max(Number(x.duration_min) || 30, 15)]);
+      });
+    }
     (batch || []).forEach(it => { if (it.time && _jalaliKey(it.dateJalali) === k) { const st = _quickTodoMinutes(it.time); if (st != null) busy.push([st, st + (it.durationMin || 30)]); } });
     let start = 8 * 60;
     const end = 22 * 60;
@@ -9206,4 +9232,402 @@ function _tpTodoMapUrl(t, address) {
   // اندروید: geo: تا کاربر بین گوگل‌مپ، نشان و بلد انتخاب کند؛ بقیه: گوگل‌مپ
   const android = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
   return android ? `geo:0,0?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+
+// ── کار مشترک بین حساب‌ها، مرحله ۱ (۱۴۰۵/۰۹/۱۲) ─────────────────────────────
+// سازنده از منوی ⋮ کار، همکار را با شماره یا ایمیل تأییدشده دعوت می‌کند. کار کپی نمی‌شود: سرور
+// (/api/shared-tasks) یک تصویر از عنوان، روز و ساعت نگه می‌دارد. همکار دعوت را در فهرست کارهای
+// خودش می‌بیند، می‌پذیرد و از آن به بعد کار در روز خودش نشان داده می‌شود؛ تیک او جدا از سازنده است.
+const _tpShared = { incoming: [], mine: [], contacts: [], at: 0, loading: null, pushTimer: null, pushed: {} };
+function _tpSharedEnabled() {
+  return !!(typeof _sbUser !== 'undefined' && _sbUser?.id && _sbSession?.token)
+    && !(typeof _isTeamGuest === 'function' && _isTeamGuest());
+}
+function _tpSharedWs() {
+  try { return encodeURIComponent(_currentAccountId() || 'default'); } catch (e) { return 'default'; }
+}
+async function _tpSharedRefresh(force) {
+  if (!_tpSharedEnabled()) return false;
+  if (!force && Date.now() - _tpShared.at < 60000) return false;
+  if (_tpShared.loading) return _tpShared.loading;
+  _tpShared.at = Date.now();
+  _tpShared.loading = (async () => {
+    try {
+      const [a, b] = await Promise.all([
+        _apiFetch('/api/shared-tasks/incoming'),
+        _apiFetch('/api/shared-tasks/mine?workspace=' + _tpSharedWs()),
+      ]);
+      if (!a.ok || !b.ok) return false;
+      const incoming = (await a.json()).items || [];
+      const mine = (await b.json()).tasks || [];
+      const before = JSON.stringify([_tpShared.incoming, _tpShared.mine]);
+      _tpShared.incoming = incoming;
+      _tpShared.mine = mine;
+      _tpSharedOwnerSyncSoon();
+      return before !== JSON.stringify([incoming, mine]);
+    } catch (e) {
+      return false;
+    } finally {
+      _tpShared.loading = null;
+    }
+  })();
+  return _tpShared.loading;
+}
+function _tpSharedKick(force) {
+  _tpSharedRefresh(force).then(changed => { if (changed && typeof _tpTodoRerender === 'function') _tpTodoRerender(); });
+}
+function _tpSharedTaskForTodo(t) {
+  return t && t.id != null ? _tpShared.mine.find(x => String(x.todo_id) === String(t.id)) || null : null;
+}
+function _tpSharedSnapshot(t) {
+  const date = _todoScheduledDate(t) || t.date_jalali || '';
+  return {
+    title: String(t.title || '').trim(),
+    note: String(t.note || ''),
+    date_jalali: date ? _tpSharedLatinDate(date) : '',
+    time: t.time || '',
+    duration_min: Number(_todoDurationMinutes(t) || 0),
+    done: !!t.done,
+  };
+}
+function _tpSharedLatinDate(d) {
+  const k = _jalaliKey(d);
+  if (!k) return '';
+  const y = Math.floor(k / 10000), m = Math.floor(k / 100) % 100, day = k % 100;
+  return `${y}/${String(m).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+}
+// تغییرات سازنده (روز، ساعت، عنوان، تیک) از هر مسیری که آمده باشد بعد از رندر به سرور می‌رود.
+function _tpSharedOwnerSyncSoon() {
+  if (!_tpSharedEnabled() || !_tpShared.mine.length) return;
+  clearTimeout(_tpShared.pushTimer);
+  _tpShared.pushTimer = setTimeout(_tpSharedOwnerSync, 1500);
+}
+async function _tpSharedOwnerSync() {
+  const todos = Array.isArray(_db?.todos) ? _db.todos : [];
+  const deleted = new Set(Array.isArray(_db?._deletedTodoIds) ? _db._deletedTodoIds.map(String) : []);
+  for (const task of _tpShared.mine) {
+    const id = String(task.todo_id);
+    if (deleted.has(id)) {
+      try { await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/cancel', { method: 'POST', body: '{}' }); } catch (e) {}
+      _tpShared.mine = _tpShared.mine.filter(x => x !== task);
+      continue;
+    }
+    const t = todos.find(x => String(x.id) === id);
+    if (!t) continue;
+    const snap = _tpSharedSnapshot(t);
+    if (!snap.title) continue;
+    const same = snap.title === task.title && snap.note === (task.note || '') && snap.date_jalali === (task.date_jalali || '')
+      && snap.time === (task.time || '') && snap.duration_min === Number(task.duration_min || 0) && snap.done === !!task.owner_done;
+    if (same) continue;
+    try {
+      const res = await _apiFetch('/api/shared-tasks', { method: 'POST', body: JSON.stringify({ workspace: decodeURIComponent(_tpSharedWs()), todo_id: id, owner_name: _tpSharedOwnerName(), ...snap }) });
+      if (res.ok) Object.assign(task, (await res.json()).task || {});
+    } catch (e) { /* offline: next render retries */ }
+  }
+}
+function _tpSharedOwnerName() {
+  return (typeof META === 'object' && META?.appTitle && META.appTitle !== 'TeamPulse' ? META.appTitle : '')
+    || _sbUser?.name || (_sbUser?.email ? _sbUser.email.split('@')[0] : '');
+}
+
+// نشان «👥» روی کارت سازنده.
+function _tpSharedBadgeHtml(t) {
+  const task = _tpSharedTaskForTodo(t);
+  if (!task || !task.members?.length) return '';
+  const acc = task.members.filter(m => m.status === 'accepted').length;
+  const done = task.members.filter(m => m.done).length;
+  const title = task.members.map(m => (m.name || m.target) + ': ' + _tpSharedStatusLabel(m)).join('، ');
+  return `<span class="tp-shared-badge" title="${escapeHtml(title)}" onclick="event.stopPropagation();_tpOpenShareTodo('${_tpSharedIdArg(t.id)}')">👥 ${fa(acc)}/${fa(task.members.length)}${done ? ' · ✓' + fa(done) : ''}</span>`;
+}
+function _tpSharedIdArg(id) {
+  return String(id ?? '').replace(/[^A-Za-z0-9_-]/g, '');
+}
+function _tpSharedStatusLabel(m) {
+  if (m.done) return '✓ انجام داد';
+  return { pending: 'در انتظار پاسخ', accepted: 'پذیرفت', maybe: 'شاید', declined: 'رد کرد' }[m.status] || m.status;
+}
+
+// بخش «کارهای مشترک» در فهرست کارها: دعوت‌های تازه + کارهای پذیرفته‌شده‌ی همین روز.
+function _tpSharedTasksHtml(day) {
+  if (!_tpSharedEnabled()) return '';
+  setTimeout(() => _tpSharedKick(false), 0);
+  _tpSharedOwnerSyncSoon();
+  const k = _jalaliKey(day);
+  const pending = _tpShared.incoming.filter(x => x.status === 'pending' && !x.cancelled);
+  const items = (typeof _tpTodoCat === 'undefined' || _tpTodoCat === 'all') ? _tpShared.incoming.filter(x => (x.status === 'accepted' || x.status === 'maybe')
+    && (x.date_jalali ? _jalaliKey(x.date_jalali) === k : _jalaliKey(_todayJalaliStr()) === k)) : [];
+  if (!pending.length && !items.length) return '';
+  let h = '<div class="tp-shared-wrap">';
+  if (pending.length) {
+    h += `<div class="tp-shared-head">📨 دعوت به کار مشترک <span>${fa(pending.length)}</span></div>`;
+    h += pending.map(x => `<div class="tp-shared-card is-invite">
+      <div class="tp-shared-main">
+        <div class="tp-shared-title">${escapeHtml(x.title)}</div>
+        <div class="tp-shared-meta">از <b>${escapeHtml(x.owner_name || 'یک همکار')}</b> · ${_tpSharedWhenHtml(x)}</div>
+        ${x.note ? `<div class="tp-shared-note">${escapeHtml(x.note.slice(0, 120))}</div>` : ''}
+      </div>
+      <div class="tp-shared-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_tpSharedRespond('${x.id}','accepted')">پذیرفتن</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpSharedRespond('${x.id}','maybe')">شاید</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpSharedRespond('${x.id}','declined')">رد</button>
+      </div>
+    </div>`).join('');
+  }
+  if (items.length) {
+    h += `<div class="tp-shared-head">👥 کارهای مشترک این روز</div>`;
+    h += items.map(x => `<div class="tp-shared-card${x.done ? ' is-done' : ''}${x.cancelled ? ' is-cancelled' : ''}">
+      <button type="button" class="tp-shared-check" ${x.cancelled ? 'disabled' : ''} onclick="_tpSharedToggleDone('${x.id}',${x.done ? 'false' : 'true'})" aria-label="انجام شد">${x.done ? '✓' : ''}</button>
+      <div class="tp-shared-main">
+        <div class="tp-shared-title">${escapeHtml(x.title)}${x.cancelled ? ' <small>لغو شد</small>' : ''}${x.status === 'maybe' ? ' <small>شاید</small>' : ''}</div>
+        <div class="tp-shared-meta">با <b>${escapeHtml(x.owner_name || 'همکار')}</b>${x.accepted_count > 1 ? ' و ' + fa(x.accepted_count - 1) + ' نفر دیگر' : ''} · ${_tpSharedWhenHtml(x)}${x.owner_done ? ' · سازنده انجام داد' : ''}</div>
+      </div>
+      ${x.time && !x.cancelled && !x.done ? `<button type="button" class="tp-shared-bell${(x.remind_mins || []).length ? '' : ' is-off'}" onclick="_tpSharedOpenReminders('${x.id}')" title="یادآوری" aria-label="یادآوری">🔔 ${_tpSharedRemindShort(x.remind_mins)}</button>` : ''}
+    </div>`).join('');
+  }
+  return h + '</div>';
+}
+// کارهای مشترکِ پذیرفته‌شده‌ی دارای روز (برای تقویم، نوار هفته، پیشرفت و ساعت‌های آزاد).
+function _tpSharedAccepted() {
+  if (!_tpSharedEnabled()) return [];
+  return _tpShared.incoming.filter(x => (x.status === 'accepted' || x.status === 'maybe') && !x.cancelled && x.date_jalali && _jalaliKey(x.date_jalali));
+}
+function _tpSharedDayStats(day) {
+  if (typeof _tpTodoCat !== 'undefined' && _tpTodoCat !== 'all') return { total: 0, done: 0 };
+  const k = _jalaliKey(day);
+  const list = _tpSharedAccepted().filter(x => _jalaliKey(x.date_jalali) === k);
+  return { total: list.length, done: list.filter(x => x.done).length };
+}
+function _tpSharedDayCount(day) {
+  if (!_tpSharedEnabled()) return 0;
+  const k = _jalaliKey(day);
+  return _tpShared.incoming.filter(x => (x.status === 'accepted' || x.status === 'maybe') && x.date_jalali && _jalaliKey(x.date_jalali) === k).length;
+}
+// یادآوری همکار (مرحله ۲): هر همکار زمان‌های خودش را دارد؛ سرور push می‌فرستد.
+const _TP_SHARED_REMIND_CHOICES = [[10, '۱۰ دقیقه قبل'], [15, '۱۵ دقیقه قبل'], [30, '۳۰ دقیقه قبل'], [60, '۱ ساعت قبل'],
+  [120, '۲ ساعت قبل'], [180, '۳ ساعت قبل'], [1440, '۱ روز قبل'], [2880, '۲ روز قبل']];
+function _tpSharedRemindShort(mins) {
+  const list = (mins || []).slice().sort((a, b) => a - b);
+  if (!list.length) return 'خاموش';
+  if (list.length > 1) return fa(list.length) + ' یادآوری';
+  const label = (_TP_SHARED_REMIND_CHOICES.find(([m]) => m === list[0]) || [0, ''])[1];
+  return label || fa(list[0]) + ' دقیقه قبل';
+}
+function _tpSharedOpenReminders(memberId) {
+  const x = _tpShared.incoming.find(i => i.id === memberId);
+  if (!x) return;
+  const on = new Set(x.remind_mins || []);
+  openModal('🔔 یادآوری کار مشترک', `
+    <div class="tp-share-task"><b>${escapeHtml(x.title)}</b><div>${_tpSharedWhenHtml(x)}</div></div>
+    <div class="tp-share-hint">تا ۳ زمان انتخاب کن. یادآوری به همین حساب (گوشی و لپ‌تاپی که نوتیفیکیشن را روشن کرده) می‌آید و به سازنده ربطی ندارد.</div>
+    <div class="tp-remind-grid">${_TP_SHARED_REMIND_CHOICES.map(([m, label]) =>
+      `<label class="tp-remind-opt"><input type="checkbox" class="tp-remind-cb" value="${m}" ${on.has(m) ? 'checked' : ''}> ${label}</label>`).join('')}</div>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: `_tpSharedSaveReminders('${memberId}')` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+async function _tpSharedSaveReminders(memberId) {
+  const mins = [...document.querySelectorAll('.tp-remind-cb:checked')].map(el => Number(el.value));
+  if (mins.length > 3) return showToast('حداکثر ۳ یادآوری', 'error');
+  try {
+    const res = await _apiFetch('/api/shared-tasks/incoming/' + encodeURIComponent(memberId) + '/reminders', { method: 'POST', body: JSON.stringify({ mins }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'ذخیره نشد');
+    const x = _tpShared.incoming.find(i => i.id === memberId);
+    if (x) x.remind_mins = data.remind_mins || mins;
+    closeModal();
+    showToast(mins.length ? 'یادآوری ذخیره شد ✓' : 'یادآوری خاموش شد', 'success');
+    _tpTodoRerender();
+  } catch (e) { showToast(e.message || 'ذخیره نشد', 'error'); }
+}
+function _tpSharedWhenHtml(x) {
+  const parts = [];
+  if (x.date_jalali) parts.push(`${escapeHtml(jalaliWeekdayName(x.date_jalali) || '')} ${fa(DateService.disp(x.date_jalali))}`);
+  if (x.time) {
+    let end = '';
+    try { end = x.duration_min ? _todoEndTime(x.time, x.duration_min) : ''; } catch (e) {}
+    parts.push(`<span dir="ltr">${fa(x.time)}${end ? '–' + fa(end) : ''}</span>`);
+  }
+  return parts.join(' · ') || 'بدون تاریخ';
+}
+async function _tpSharedRespond(memberId, status) {
+  try {
+    const res = await _apiFetch('/api/shared-tasks/incoming/' + encodeURIComponent(memberId) + '/respond', { method: 'POST', body: JSON.stringify({ status }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'ثبت نشد');
+    showToast(status === 'accepted' ? 'کار به فهرست کارهایت اضافه شد ✓ یادآوری: ۲ ساعت قبل (با 🔔 عوضش کن)' : status === 'maybe' ? 'ثبت شد: شاید' : 'دعوت رد شد', 'success');
+    const item = data.item;
+    if (status === 'accepted' && item?.date_jalali && typeof _tpTodoSelectDay === 'function') _tpTodoSelectDay(item.date_jalali);
+  } catch (e) { showToast(e.message || 'ثبت نشد', 'error'); }
+  await _tpSharedRefresh(true);
+  _tpTodoRerender();
+}
+async function _tpSharedToggleDone(memberId, done) {
+  const x = _tpShared.incoming.find(i => i.id === memberId);
+  if (x) { x.done = done; _tpTodoRerender(); }
+  try {
+    const res = await _apiFetch('/api/shared-tasks/incoming/' + encodeURIComponent(memberId) + '/done', { method: 'POST', body: JSON.stringify({ done }) });
+    if (!res.ok) throw new Error();
+  } catch (e) {
+    if (x) { x.done = !done; _tpTodoRerender(); }
+    showToast('ذخیره نشد؛ اتصال را بررسی کن', 'error');
+  }
+}
+
+// پنجره‌ی «دعوت همکار» برای سازنده.
+async function _tpOpenShareTodo(todoId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  if (!t) return showToast('کار پیدا نشد', 'error');
+  if (!_tpSharedEnabled()) return showToast('برای دعوت همکار باید با حساب خودت وارد شده باشی', 'error');
+  if (t.repeat && t.repeat !== 'none') return showToast('فعلاً فقط کارهای یک‌باره را می‌شود مشترک کرد', 'error');
+  await Promise.all([_tpSharedRefresh(true), _tpSharedLoadContacts()]);
+  _tpShareModal(t);
+}
+async function _tpSharedLoadContacts() {
+  try {
+    const res = await _apiFetch('/api/shared-tasks/contacts');
+    if (res.ok) _tpShared.contacts = (await res.json()).contacts || [];
+  } catch (e) { /* offline: بدون پیشنهاد */ }
+}
+// همکاران اخیر: دعوت با یک لمس (مرحله ۵). کسی که همین الان عضو این کار است نشان داده نمی‌شود.
+function _tpShareContactsHtml(t, task) {
+  const members = task?.members || [];
+  const taken = new Set(members.map(m => String(m.name || '') + '|' + String(m.target || '')));
+  const names = new Set(members.map(m => m.name).filter(Boolean));
+  const list = (_tpShared.contacts || []).filter(c => !names.has(c.name) && !taken.has(c.name + '|' + c.target)).slice(0, 12);
+  if (!list.length) return '';
+  return `<div class="tp-share-list-head">همکاران اخیر</div>
+    <div class="tp-share-contacts">${list.map(c => `<button type="button" class="tp-share-contact" onclick="_tpShareInviteContact('${_tpSharedIdArg(t.id)}','${_tpSharedIdArg(c.account_id)}')" title="${escapeHtml(c.target || '')}">
+      <span class="tp-share-avatar">${escapeHtml((c.name || '؟').trim().charAt(0))}</span><span>${escapeHtml(c.name)}</span><b>+</b></button>`).join('')}</div>`;
+}
+async function _tpShareInviteContact(todoId, accountId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  if (!t) return;
+  try {
+    const task = await _tpShareEnsureTask(t);
+    const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/members', { method: 'POST', body: JSON.stringify({ account_id: accountId }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'دعوت ارسال نشد');
+    showToast(`دعوت برای ${data.member?.name || 'همکار'} فرستاده شد ✓`, 'success');
+    await _tpSharedRefresh(true);
+    _tpShareModal(t);
+    _tpTodoRerender();
+  } catch (e) { showToast(e.message || 'دعوت ارسال نشد', 'error'); }
+}
+function _tpShareModal(t) {
+  const task = _tpSharedTaskForTodo(t);
+  const members = task?.members || [];
+  const list = members.length
+    ? members.map(m => `<div class="tp-share-member">
+        <div><b>${escapeHtml(m.name || m.target)}</b>${m.name ? ` <small dir="ltr">${escapeHtml(m.via_link ? '🔗' : m.target)}</small>` : ''}<div class="tp-share-st is-${m.done ? 'done' : m.status}">${m.link_expired ? 'لینک منقضی شد' : (m.via_link && m.status === 'pending' ? 'لینک فرستاده شده؛ هنوز باز نشده' : _tpSharedStatusLabel(m))}</div></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpShareRemove('${_tpSharedIdArg(t.id)}','${m.id}')">حذف</button>
+      </div>`).join('')
+    : '<div class="tp-share-empty">هنوز کسی دعوت نشده.</div>';
+  openModal('👥 دعوت همکار به این کار', `
+    <div class="tp-share-task"><b>${escapeHtml(t.title || '')}</b><div>${_tpSharedWhenHtml(_tpSharedSnapshot(t))}</div></div>
+    ${_tpShareContactsHtml(t, task)}
+    <div class="form-group">
+      <label class="form-label" for="tp-share-target">شماره موبایل یا جیمیل همکار</label>
+      <input class="form-input" id="tp-share-target" dir="ltr" autocomplete="off" placeholder="09123456789 یا name@gmail.com">
+    </div>
+    <div class="tp-share-hint">همکار باید در تیم‌پالس عضو باشد و همین شماره یا جیمیل را در حسابش تأیید کرده باشد. دعوت در فهرست کارهایش می‌آید و با «پذیرفتن» کار در برنامه‌اش ثبت می‌شود. فقط همین کار را می‌بیند، نه بقیه‌ی اطلاعات حسابت.</div>
+    <button type="button" class="btn btn-primary" style="width:100%;margin:6px 0 8px" onclick="_tpShareInvite('${_tpSharedIdArg(t.id)}')">📨 ارسال دعوت</button>
+    <div class="tp-share-or">یا</div>
+    <button type="button" class="btn btn-ghost" style="width:100%;margin:0 0 6px" onclick="_tpShareMakeLink('${_tpSharedIdArg(t.id)}')">🔗 ساخت لینک دعوت (برای واتساپ، تلگرام…)</button>
+    <div id="tp-share-link-box"></div>
+    <div class="tp-share-hint">لینک یک‌بارمصرف و ۷ روزه است و برای کسی که هنوز عضو تیم‌پالس نیست هم کار می‌کند: با لینک ثبت‌نام یا وارد می‌شود و کار در برنامه‌اش ثبت می‌شود.</div>
+    <div style="height:8px"></div>
+    <div class="tp-share-list-head">دعوت‌شده‌ها</div>
+    <div id="tp-share-list">${list}</div>
+    ${task ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:12px;color:var(--red)" onclick="_tpShareCancel('${_tpSharedIdArg(t.id)}')">لغو اشتراک این کار</button>` : ''}
+  `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  setTimeout(() => document.getElementById('tp-share-target')?.focus(), 50);
+}
+async function _tpShareEnsureTask(t) {
+  let task = _tpSharedTaskForTodo(t);
+  if (task) return task;
+  const res = await _apiFetch('/api/shared-tasks', { method: 'POST', body: JSON.stringify({ workspace: decodeURIComponent(_tpSharedWs()), todo_id: String(t.id), owner_name: _tpSharedOwnerName(), ..._tpSharedSnapshot(t) }) });
+  const data = await _readApiJson(res);
+  if (!res.ok) throw new Error(data.message || 'اشتراک ساخته نشد');
+  task = { ...data.task, todo_id: String(t.id), members: [] };
+  _tpShared.mine.push(task);
+  return task;
+}
+async function _tpShareInvite(todoId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  const raw = enDigits(String(document.getElementById('tp-share-target')?.value || '')).trim();
+  if (!t || !raw) return showToast('شماره یا ایمیل همکار را بنویس', 'error');
+  const body = raw.includes('@') ? { email: raw.toLowerCase() } : { phone: raw };
+  try {
+    const task = await _tpShareEnsureTask(t);
+    const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/members', { method: 'POST', body: JSON.stringify(body) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'دعوت ارسال نشد');
+    showToast('دعوت ثبت شد ✓ اگر همکار عضو باشد، آن را در فهرست کارهایش می‌بیند', 'success');
+    await _tpSharedRefresh(true);
+    _tpShareModal(t);
+    _tpTodoRerender();
+  } catch (e) { showToast(e.message || 'دعوت ارسال نشد', 'error'); }
+}
+async function _tpShareMakeLink(todoId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  if (!t) return;
+  try {
+    const task = await _tpShareEnsureTask(t);
+    const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/link', { method: 'POST', body: '{}' });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'لینک ساخته نشد');
+    await _tpSharedRefresh(true);
+    _tpShareModal(t);
+    const box = document.getElementById('tp-share-link-box');
+    window._tpShareLastLink = { url: data.url, title: t.title || '' };
+    if (box) box.innerHTML = `<div class="tp-share-linkrow">
+        <input class="form-input" id="tp-share-link" dir="ltr" readonly value="${escapeHtml(data.url)}">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_tpShareCopyLink()">کپی</button>
+        ${navigator.share ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_tpShareSendLink()">ارسال…</button>' : ''}
+      </div>`;
+    _tpTodoRerender();
+  } catch (e) { showToast(e.message || 'لینک ساخته نشد', 'error'); }
+}
+function _tpShareInviteText() {
+  const l = window._tpShareLastLink || {};
+  return `دعوت به کار مشترک در تیم‌پالس: «${l.title || ''}»\n${l.url || ''}`;
+}
+async function _tpShareCopyLink() {
+  const l = window._tpShareLastLink;
+  if (!l) return;
+  try { await navigator.clipboard.writeText(_tpShareInviteText()); showToast('لینک دعوت کپی شد ✓', 'success'); }
+  catch (e) { const el = document.getElementById('tp-share-link'); if (el) { el.select(); } showToast('لینک را انتخاب کن و کپی کن', 'error'); }
+}
+async function _tpShareSendLink() {
+  const l = window._tpShareLastLink;
+  if (!l || !navigator.share) return;
+  try { await navigator.share({ title: 'دعوت به کار مشترک', text: _tpShareInviteText() }); } catch (e) { /* user cancelled */ }
+}
+async function _tpShareRemove(todoId, memberId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  const task = t && _tpSharedTaskForTodo(t);
+  if (!task) return;
+  try {
+    const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/members/' + encodeURIComponent(memberId), { method: 'DELETE' });
+    if (!res.ok) throw new Error();
+    await _tpSharedRefresh(true);
+    _tpShareModal(t);
+    _tpTodoRerender();
+  } catch (e) { showToast('حذف نشد', 'error'); }
+}
+async function _tpShareCancel(todoId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  const task = t && _tpSharedTaskForTodo(t);
+  if (!task) return;
+  const ok = await tpConfirm('اشتراک این کار لغو شود؟ همکاران پیام لغو می‌گیرند و کار از فهرستشان کنار می‌رود.');
+  if (!ok) return;
+  try {
+    const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/cancel', { method: 'POST', body: '{}' });
+    if (!res.ok) throw new Error();
+    _tpShared.mine = _tpShared.mine.filter(x => x !== task);
+    closeModal();
+    showToast('اشتراک لغو شد', 'success');
+    _tpTodoRerender();
+  } catch (e) { showToast('لغو نشد', 'error'); }
 }

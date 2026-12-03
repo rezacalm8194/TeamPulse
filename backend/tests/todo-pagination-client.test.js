@@ -23,11 +23,12 @@ test('client loads business collections from paginated endpoints', () => {
   assert.match(app, /BUSINESS_SERVER_PAGE_SIZE\s*=\s*200/);
   assert.match(app, /function _ensureBusinessPartLoaded\(/);
   assert.match(app, /function _loadMoreBusiness\(/);
-  assert.match(app, /'packages', 'families', 'reminders', 'expenses', 'wallet_tx'/);
+  // «purchases» (خریدها/تأمین‌کنندگان) بعداً به همین فهرست اضافه شد
+  assert.match(app, /'packages', (?:'purchases', )?'families', 'reminders', 'expenses', 'wallet_tx'/);
   assert.match(app, /FINANCE_NEWEST_FIRST_KEYS/);
   assert.match(app, /if \(order === 'desc'\) query \+= '&order=desc'/);
   assert.match(app, /if \(order === 'id_desc'\) query \+= '&order=id_desc'/);
-  assert.match(app, /if \(collection === 'packages'\) return 'id_desc'/);
+  assert.match(app, /if \(collection === 'packages'(?: \|\| collection === 'purchases')?\) return 'id_desc'/);
   assert.doesNotMatch(app, /function _reconcileLocalBusinessRowsToServerPages\(/);
   assert.match(app, /FINANCE_NEWEST_FIRST_KEYS.includes\(key\)/);
   assert.match(app, /FINANCE_NEWEST_FIRST_KEYS.includes\(key\)\) return true/);
@@ -43,9 +44,11 @@ test('financial surfaces fully hydrate paginated data before rendering totals an
   const extra = fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8');
   const finance = fs.readFileSync(path.join(root, 'app-finance.js'), 'utf8');
   assert.match(app, /async function _ensureCompleteBusinessParts\(/);
-  assert.match(finance, /_ensureCompleteBusinessParts\(\['students', 'payments'\]\)/);
+  assert.match(finance, /_ensureCompleteBusinessParts\(\['students', 'payments'(?:, 'financial_accounts')?\]\)/);
   assert.match(finance, /_ensureCompleteBusinessParts\(\['students', 'reminders', 'payments', 'packages'\]\)/);
-  assert.match(extra, /await _ensureCompleteBusinessParts\(\[\s*'students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx'/);
+  // داشبورد فهرستش را در _DASHBOARD_PARTS نگه می‌دارد
+  assert.match(extra, /_DASHBOARD_PARTS = \[\s*'students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx'/);
+  assert.match(extra, /await _ensureCompleteBusinessParts\(_DASHBOARD_PARTS\)/);
   const dashboardParts = app.match(/dashboard:\s*\[([^\]]+)\]/)?.[1] || '';
   assert.match(dashboardParts, /'reminders'/);
 });

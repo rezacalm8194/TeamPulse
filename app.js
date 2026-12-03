@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0aaab4ae53';
+const TP_ASSET_V = 'tpa60f3f4631';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -27102,6 +27102,65 @@ async function _confirmPhoneVerifyCode() {
   } catch (e) { showToast(e.message || 'کد درست نیست', 'error'); }
 }
 
+// ── لینک دعوت به کار مشترک (۱۴۰۵/۰۹/۱۲) ──
+const TP_PENDING_SHARED_TASK_KEY = 'tp_pending_shared_task';
+async function _tpCheckPendingSharedTask() {
+  let token = null;
+  try { token = localStorage.getItem(TP_PENDING_SHARED_TASK_KEY); } catch (e) {}
+  if (!token || !_sbUser?.id) return;
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) {
+    showToast('برای پذیرفتن دعوت کار مشترک، با حساب خودت (نه حساب تیمی) وارد شو', 'error');
+    return;
+  }
+  let res, data;
+  try {
+    res = await _apiFetch('/api/shared-tasks/link/' + encodeURIComponent(token));
+    data = await _readApiJson(res);
+  } catch (e) { return; }
+  if (!res.ok) {
+    if (res.status !== 401 && res.status !== 503) {
+      try { localStorage.removeItem(TP_PENDING_SHARED_TASK_KEY); } catch (e) {}
+      showToast(data?.message || 'لینک دعوت معتبر نیست', 'error');
+    }
+    return;
+  }
+  const when = [data.date_jalali ? `${jalaliWeekdayName(data.date_jalali) || ''} ${fa(DateService.disp(data.date_jalali))}` : '',
+    data.time ? `ساعت ${fa(data.time)}` : ''].filter(Boolean).join(' · ');
+  openModal('👥 دعوت به کار مشترک', `
+    <div style="font-size:13px;line-height:2;color:var(--text2)"><b style="color:var(--text)">${escapeHtml(data.owner_name || 'یک همکار')}</b> تو را به این کار دعوت کرده:</div>
+    <div style="margin:10px 0;padding:12px 14px;border-radius:10px;background:var(--bg3);line-height:1.9">
+      <div style="font-size:15px;font-weight:800;color:var(--text)">${escapeHtml(data.title || '')}</div>
+      <div style="font-size:12px;color:var(--text3)">${escapeHtml(when) || 'بدون تاریخ'}</div>
+      ${data.note ? `<div style="font-size:12px;color:var(--text3)">${escapeHtml(String(data.note).slice(0, 200))}</div>` : ''}
+    </div>
+    <div style="font-size:11.5px;color:var(--text3);line-height:1.8">با پذیرفتن، کار در فهرست کارهایت ثبت می‌شود و ۲ ساعت قبل یادآوری می‌گیری. فقط همین کار بین شما مشترک است.</div>
+  `, [
+    { label: 'پذیرفتن', cls: 'btn-primary', action: "_tpRespondSharedTaskLink('accepted')" },
+    { label: 'شاید', cls: 'btn-ghost', action: "_tpRespondSharedTaskLink('maybe')" },
+    { label: 'رد', cls: 'btn-ghost', action: "_tpRespondSharedTaskLink('declined')" },
+  ]);
+}
+async function _tpRespondSharedTaskLink(status) {
+  let token = null;
+  try { token = localStorage.getItem(TP_PENDING_SHARED_TASK_KEY); } catch (e) {}
+  if (!token) { closeModal(); return; }
+  try {
+    const res = await _apiFetch('/api/shared-tasks/link/' + encodeURIComponent(token) + '/respond', { method: 'POST', body: JSON.stringify({ status }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'ثبت نشد');
+    try { localStorage.removeItem(TP_PENDING_SHARED_TASK_KEY); } catch (e) {}
+    closeModal();
+    showToast(status === 'accepted' ? 'کار به فهرست کارهایت اضافه شد ✓' : status === 'maybe' ? 'ثبت شد: شاید' : 'دعوت رد شد', 'success');
+    if (status !== 'declined') {
+      try { if (typeof _tpShared === 'object') _tpShared.at = 0; } catch (e) {}
+      if (typeof _homeNavigate === 'function') _homeNavigate('todolist');
+      if (typeof renderPage === 'function') await renderPage();
+      const day = data.item?.date_jalali;
+      if (day && typeof _tpTodoSelectDay === 'function') _tpTodoSelectDay(day);
+    }
+  } catch (e) { showToast(e.message || 'ثبت نشد', 'error'); }
+}
+
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
 function _tpSchedulePartyLinkChecks() {
   if (window._tpPartyLinkChecksScheduled) return;
@@ -27111,6 +27170,7 @@ function _tpSchedulePartyLinkChecks() {
       let pending = null;
       try { pending = localStorage.getItem('tp_pending_party_link'); } catch (e) {}
       if (pending) await _tpCheckPendingPartyLink();
+      await _tpCheckPendingSharedTask();
       await _tpCheckReceivedStatements();
     } catch (e) { /* offline / chunk unavailable */ }
   }, 4000);
@@ -27818,6 +27878,11 @@ async function _initAuth() {
   const partyLinkToken = urlParams.get('party_link');
   if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {
     try { localStorage.setItem('tp_pending_party_link', partyLinkToken); } catch (e) {}
+  }
+  // لینک دعوت به کار مشترک: بعد از ورود یا ثبت‌نام پرسیده می‌شود.
+  const sharedTaskToken = urlParams.get('shared_task');
+  if (sharedTaskToken && /^[A-Za-z0-9_-]{20,64}$/.test(sharedTaskToken)) {
+    try { localStorage.setItem(TP_PENDING_SHARED_TASK_KEY, sharedTaskToken); } catch (e) {}
   }
 
   // پاک کردن URL param بدون reload، ولی hash صفحه فعلی را نگه دار

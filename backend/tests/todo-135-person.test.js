@@ -83,6 +83,9 @@ test('linked staff HTML shows the manager-assigned 1-3-5 task for that person on
     _jalaliToday: () => todayKey,
     _isTeamGuest: () => true,
     _todoSessionStaff: () => ({ id: 10, name: 'علی' }),
+    // نشان زیرکارها از ۱۴۰۵/۰۸/۰۶ روی کارت‌های ۱-۳-۵ آمده و در app-todos.js جدا تعریف شده
+    _todoSubtaskBadgeHtml: () => '',
+    _todoFormBadgeHtml: () => '',
   };
   vm.createContext(context);
   vm.runInContext(todos.slice(start, end), context);

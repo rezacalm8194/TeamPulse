@@ -26,6 +26,7 @@ function client(fetch) {
     _apiFetch: fetch, _readDurableTodoDeltaQueue: () => [],
     _applyTodoIdHighWater: () => {}, _persistPartLoadState: () => {},
     _persistDatabaseSnapshot: () => {}, _isTodoRecurring: () => false,
+    _tpNoteTodoHistoryWindow: () => {}, // پنجره‌ی تاریخچه‌ی کارها (بعد از نوشتن این تست اضافه شد)
   });
   vm.runInContext(['_cloneData', '_todoMergeTime', '_todoHasReopenAfter', '_pickMergedTodo',
     '_todoPendingDeltaOp', '_todoServerHydrateIsAuthoritative', '_resolveIncomingTodo',
