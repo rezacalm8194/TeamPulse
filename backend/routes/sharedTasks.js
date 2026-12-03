@@ -391,9 +391,9 @@ function createSharedTasksRouter(deps) {
     const target = findAccountByTarget(email, phone);
     if (target && target.id !== req.user.id) {
       notify(target.id, `دعوت به کار مشترک از ${task.owner_name || 'یک همکار'}`, `${task.title} — برای پذیرفتن، فهرست کارهای تیم‌پالس را باز کنید.`);
-    } else if (!target) {
-      deliverToOutsider(req, task, id, { email, phone });
     }
+    // ایمیل برای همه (هزینه‌ای ندارد و عضوی که push ندارد هم باخبر می‌شود)؛ پیامک فقط برای غیرعضو.
+    if (email || !target) deliverToOutsider(req, task, id, { email, phone });
     // عمداً نمی‌گوییم حسابی با این شماره/ایمیل هست یا نه (پاسخ در هر حالت یکی است).
     res.json({ member: memberView(db.prepare('SELECT * FROM shared_task_members WHERE id=?').get(id)) });
   });
@@ -426,6 +426,21 @@ function createSharedTasksRouter(deps) {
       try { db.prepare('UPDATE shared_task_members SET delivered_via=? WHERE id=?').run(via + '_failed', memberId); } catch (_) {}
     });
   }
+
+  // سازنده: ارسال دوباره‌ی پیامک/ایمیل برای دعوتی که هنوز جواب نگرفته (همان سقف‌های روزانه).
+  router.post('/:id/members/:memberId/resend', requireAuth, (req, res) => {
+    const task = ownTask(req, res);
+    if (!task) return;
+    if (task.status !== 'active') return res.status(409).json({ error: 'task_cancelled' });
+    const m = db.prepare("SELECT * FROM shared_task_members WHERE id=? AND task_id=? AND status='pending' AND account_id IS NULL").get(String(req.params.memberId || ''), task.id);
+    if (!m || (!m.target_email && !m.target_phone)) return res.status(404).json({ error: 'not_found' });
+    if (m.delivered_at && m.delivered_at > nowSql(-10 * 60000)) return res.status(429).json({ error: 'too_soon', message: 'چند دقیقه‌ی دیگر دوباره امتحان کن.' });
+    const target = findAccountByTarget(m.target_email, m.target_phone);
+    if (target) notify(target.id, `یادآوری دعوت به کار مشترک از ${task.owner_name || 'یک همکار'}`, `${task.title} — برای پذیرفتن، فهرست کارهای تیم‌پالس را باز کنید.`);
+    if (m.target_email || !target) deliverToOutsider(req, task, m.id, { email: m.target_email || '', phone: m.target_phone || '' });
+    // مثل دعوت: پاسخ در هر حالت یکی است.
+    res.json({ ok: true });
+  });
 
   function invitesToday(userId) {
     return db.prepare(`SELECT COUNT(*) AS n FROM shared_task_members m JOIN shared_tasks t ON t.id=m.task_id
