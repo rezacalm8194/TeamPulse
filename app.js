@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3db73e1195';
+const TP_ASSET_V = 'tp7935dc981f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -86,6 +86,23 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   '_openQuickStaffRepeatSheet', '_openQuickStaffRemindSheet',
   '_setQuickStaffChecklistDate'
 ].forEach(name => _tpLazyFor('app-todos.js', name));
+// منوی ⋮ کارت‌ها (toggleRowMenu) در app-extra.js است که ۱۲ ثانیه بعد از باز شدن برنامه بار می‌شود.
+// تا آن موقع (یا بعد از هر رفرش) ⋮ کار نمی‌کرد (۱۴۰۵/۰۹/۱۲). این جانشین، دکمه را همان لحظه نگه می‌دارد،
+// ماژول را بار می‌کند و منو را باز می‌کند؛ بعد از بار شدن، نسخه‌ی اصلی جایش را می‌گیرد.
+(function () {
+  const stub = function (ev, menuId) {
+    const btn = (ev && ev.currentTarget && ev.currentTarget.nodeType === 1 ? ev.currentTarget : null)
+      || (ev && ev.target && ev.target.closest ? ev.target.closest('.row-menu-btn') : null);
+    try { if (ev) ev.stopPropagation(); } catch (e) {}
+    _tpEnsureExtra().then(() => {
+      const impl = window.toggleRowMenu;
+      if (typeof impl !== 'function' || impl === stub || !btn) return;
+      impl({ stopPropagation() {}, preventDefault() {}, currentTarget: btn, target: btn }, menuId);
+    }).catch(() => { if (typeof showToast === 'function') showToast('منو باز نشد؛ اتصال را بررسی کن', 'error'); });
+  };
+  if (typeof window.toggleRowMenu !== 'function') window.toggleRowMenu = stub;
+})();
+
 function _tpPrefetchExtra() {
   const run = () => { _tpEnsureExtra().catch(() => {}); };
   setTimeout(() => {
