@@ -4,6 +4,15 @@ const requireAuth = require('../middleware/auth');
 const { isWorkspaceActive } = require('../utils/workspaceTrash');
 const { publicBaseUrl } = require('../utils/balePayCore');
 const { createSharedTasksRouter, processSharedReminders } = require('./sharedTasks');
+const { createInviteDelivery } = require('../utils/inviteDelivery');
+
+// پیامک/ایمیل دعوت برای غیرعضوها؛ بدون این متغیرها خاموش است.
+const delivery = createInviteDelivery({
+  kavenegarApiKey: process.env.KAVENEGAR_API_KEY,
+  smsTemplate: process.env.KAVENEGAR_INVITE_TEMPLATE,
+  smtpUrl: process.env.SMTP_URL,
+  mailFrom: process.env.MAIL_FROM,
+});
 
 function push(accountId, workspaceId, title, body, options) {
   const reminders = require('./reminders');
@@ -11,7 +20,7 @@ function push(accountId, workspaceId, title, body, options) {
   return reminders.pushToOwner(accountId, workspaceId, title, body, options);
 }
 
-module.exports = createSharedTasksRouter({ db, requireAuth, isWorkspaceActive, push, publicBaseUrl });
+module.exports = createSharedTasksRouter({ db, requireAuth, isWorkspaceActive, push, publicBaseUrl, delivery });
 
 // یادآوری کار مشترک برای همکاران؛ هر دقیقه. در تست‌ها (NODE_ENV=test) اجرا نمی‌شود.
 if (process.env.NODE_ENV !== 'test') {

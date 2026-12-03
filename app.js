@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp958a6b3fc3';
+const TP_ASSET_V = 'tpfcf012c338';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -28344,12 +28344,23 @@ function _todoDuplicateKey(t) {
   return [assignee, date, title].join('|');
 }
 
+// پاک‌سازی نسخه‌های تکراریِ همان یک کار (مثلاً یک کار که دو بار از سرور آمده).
+// قبلاً کلید فقط «مسئول + روز + عنوان» بود؛ پس دو کار جدا با یک مشتری در یک روز
+// (مثلاً ساعت ۱۰ و ساعت ۱۶) یکی حساب می‌شد و دومی بی‌صدا حذف می‌شد (۱۴۰۵/۰۹/۱۲).
+// حالا ساعت و زمان ساخت هم در کلید است: فقط کپی واقعیِ یک کار پاک می‌شود.
+function _todoDedupeKey(t) {
+  const base = _todoDuplicateKey(t);
+  if (!base) return '';
+  const created = String(t.created_at || t.createdAt || '').slice(0, 19);
+  if (!created) return '';
+  return [base, String(t.time || ''), created].join('|');
+}
 function _dedupeOpenTodos() {
   _todosInit();
   const seen = new Set();
   let removed = 0;
   _db.todos = (_db.todos || []).filter(t => {
-    const key = _todoDuplicateKey(t);
+    const key = _todoDedupeKey(t);
     if (!key) return true;
     if (seen.has(key)) { removed++; return false; }
     seen.add(key);
