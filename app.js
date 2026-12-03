@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0446d7e788';
+const TP_ASSET_V = 'tp48cd9b7b9a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -26363,7 +26363,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
   ];
 
   const featureHtml = features.map(f =>
-    '<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:rgba(255,255,255,.7)">' +
+    '<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2)">' +
     '<span style="font-size:14px">' + f.icon + '</span><span>' + f.text + '</span></div>'
   ).join('');
 
@@ -26471,7 +26471,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     // هدر با لوگو و معرفی
     '<div style="text-align:center;margin-bottom:28px">' +
     logo +
-    '<h1 style="margin:14px 0 6px;font-size:26px;font-weight:800;background:linear-gradient(135deg,#fff,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">TeamPulse</h1>' +
+    '<h1 style="margin:14px 0 6px;font-size:26px;font-weight:800;background:linear-gradient(135deg,var(--text),#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">TeamPulse</h1>' +
     '<p style="font-size:13px;color:var(--text3);margin:0 0 14px">' +
     (isReset ? '🔑 بازیابی رمز عبور' : isOtp ? '📱 ورود با کد پیامکی' : isLogin ? 'خوش برگشتی! ✨' : '۱۴ روز رایگان — بدون نیاز به پرداخت') + '</p>' +
     (!isReset ? '<div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap">' + featureHtml + '</div>' : '') +
