@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa60f3f4631';
+const TP_ASSET_V = 'tp958a6b3fc3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11309,6 +11309,7 @@ async function renderHome() {
       </div>
     </header>
     <div class="home-grid">
+      <section class="home-card home-shared-card" id="home-shared-card"${_tpSharedHomeCardInner() ? '' : ' style="display:none"'}>${_tpSharedHomeCardInner()}</section>
       <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || empty('برای امروز جلسه‌ای ثبت نشده است.')}</section>
       <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
       <section class="home-card">${homeTodoHead}${homeTodoBody}</section>
@@ -21388,6 +21389,7 @@ function _renderBottomNav() {
   if (typeof setActiveMenu === 'function' && typeof currentPage !== 'undefined') {
     setActiveMenu(currentPage);
   }
+  if (typeof _tpSharedApplySummary === 'function' && typeof _tpSharedSummary === 'object' && _tpSharedSummary.at) _tpSharedApplySummary();
 }
 
 function _syncBnReminderBadgeFromSidebar() {
@@ -27102,6 +27104,79 @@ async function _confirmPhoneVerifyCode() {
   } catch (e) { showToast(e.message || 'کد درست نیست', 'error'); }
 }
 
+// ── خلاصه‌ی کار مشترک برای داشبورد و منو (مرحله ۷) ──
+// بدون نیاز به ماژول کارها: دعوت‌های بی‌پاسخ، کارهای مشترک امروز و پیام‌های خوانده‌نشده.
+var _tpSharedSummary = { pending: [], today: [], unread: 0, at: 0, timer: null };
+function _tpSharedSummaryOn() {
+  return !!(_sbUser?.id && _sbSession?.token) && !(typeof _isTeamGuest === 'function' && _isTeamGuest());
+}
+function _tpSharedSummaryFromLists(incoming, mine) {
+  const todayK = _jalaliKey(_todayJalaliStr());
+  const active = (incoming || []).filter(x => !x.cancelled);
+  _tpSharedSummary.pending = active.filter(x => x.status === 'pending');
+  _tpSharedSummary.today = active.filter(x => (x.status === 'accepted' || x.status === 'maybe') && x.date_jalali && _jalaliKey(x.date_jalali) === todayK)
+    .sort((a, b) => String(a.time || '99').localeCompare(String(b.time || '99')));
+  _tpSharedSummary.unread = active.reduce((n, x) => n + (Number(x.unread_count) || 0), 0)
+    + (mine || []).reduce((n, x) => n + (Number(x.unread_count) || 0), 0);
+  _tpSharedSummary.at = Date.now();
+  _tpSharedApplySummary();
+}
+async function _tpSharedSummaryRefresh(force) {
+  if (!_tpSharedSummaryOn()) return;
+  if (!force && Date.now() - _tpSharedSummary.at < 90000) return;
+  _tpSharedSummary.at = Date.now();
+  try {
+    let ws = 'default';
+    try { ws = _currentAccountId() || 'default'; } catch (e) {}
+    const [a, b] = await Promise.all([
+      _apiFetch('/api/shared-tasks/incoming'),
+      _apiFetch('/api/shared-tasks/mine?workspace=' + encodeURIComponent(ws)),
+    ]);
+    if (!a.ok || !b.ok) return;
+    _tpSharedSummaryFromLists((await a.json()).items || [], (await b.json()).tasks || []);
+  } catch (e) { /* offline */ }
+}
+function _tpSharedSummaryStart() {
+  if (_tpSharedSummary.timer || !_tpSharedSummaryOn()) return;
+  _tpSharedSummaryRefresh(true);
+  _tpSharedSummary.timer = setInterval(() => { if (!document.hidden) _tpSharedSummaryRefresh(false); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) _tpSharedSummaryRefresh(false); });
+}
+// نشان کوچک فیروزه‌ای روی «کارها» در منو و نوار پایین: دعوت بی‌پاسخ یا پیام تازه.
+function _tpSharedApplySummary() {
+  const n = _tpSharedSummary.pending.length + _tpSharedSummary.unread;
+  document.querySelectorAll('[data-page="todolist"] .nav-icon, .bottom-nav [data-page="todolist"] .bn-icon-wrap').forEach(host => {
+    let dot = host.querySelector('.tp-shared-dot');
+    if (!n) { if (dot) dot.remove(); return; }
+    if (!dot) { dot = document.createElement('span'); dot.className = 'tp-shared-dot'; host.appendChild(dot); }
+    dot.title = [_tpSharedSummary.pending.length ? `${fa(_tpSharedSummary.pending.length)} دعوت به کار مشترک` : '',
+      _tpSharedSummary.unread ? `${fa(_tpSharedSummary.unread)} پیام تازه` : ''].filter(Boolean).join(' · ');
+  });
+  const card = document.getElementById('home-shared-card');
+  if (card) {
+    const inner = _tpSharedHomeCardInner();
+    card.innerHTML = inner;
+    card.style.display = inner ? '' : 'none';
+  }
+}
+function _tpSharedHomeCardInner() {
+  if (!_tpSharedSummaryOn()) return '';
+  const { pending, today, unread } = _tpSharedSummary;
+  if (!pending.length && !today.length && !unread) return '';
+  const rows = [];
+  pending.slice(0, 3).forEach(x => rows.push(`<div class="home-row" style="cursor:pointer" onclick="_homeNavigate('todolist')">
+    <span style="font-size:14px">📨</span><span class="home-row-title">${escapeHtml(x.title)} <span style="color:var(--text3)">· دعوت از ${escapeHtml(x.owner_name || 'همکار')}</span></span>
+    <span class="home-row-meta" style="color:var(--accent2);font-weight:700">پاسخ بده</span></div>`));
+  today.slice(0, 4).forEach(x => rows.push(`<div class="home-row" style="cursor:pointer" onclick="_homeNavigate('todolist')">
+    <span class="home-session-time">${x.time ? fa(x.time) : '—'}</span>
+    <span class="home-row-title"${x.done ? ' style="text-decoration:line-through;color:var(--text3)"' : ''}>${escapeHtml(x.title)} <span style="color:var(--text3)">· با ${escapeHtml(x.owner_name || 'همکار')}</span></span>
+    ${x.unread_count ? `<span class="home-row-meta" style="color:var(--red)">💬 ${fa(x.unread_count)}</span>` : ''}</div>`));
+  if (unread && !today.some(x => x.unread_count)) {
+    rows.push(`<div class="home-row" style="cursor:pointer" onclick="_homeNavigate('todolist')"><span>💬</span><span class="home-row-title">${fa(unread)} پیام تازه روی کارهای مشترک</span></div>`);
+  }
+  return `<div class="home-card-head"><h3>👥 کار مشترک${pending.length ? ` <span class="home-shared-new">${fa(pending.length)} دعوت تازه</span>` : ''}</h3><button class="home-link" onclick="_homeNavigate('todolist')">رفتن به فهرست کارها</button></div>${rows.join('')}`;
+}
+
 // ── لینک دعوت به کار مشترک (۱۴۰۵/۰۹/۱۲) ──
 const TP_PENDING_SHARED_TASK_KEY = 'tp_pending_shared_task';
 async function _tpCheckPendingSharedTask() {
@@ -27171,6 +27246,7 @@ function _tpSchedulePartyLinkChecks() {
       try { pending = localStorage.getItem('tp_pending_party_link'); } catch (e) {}
       if (pending) await _tpCheckPendingPartyLink();
       await _tpCheckPendingSharedTask();
+      _tpSharedSummaryStart();
       await _tpCheckReceivedStatements();
     } catch (e) { /* offline / chunk unavailable */ }
   }, 4000);
