@@ -7873,7 +7873,7 @@ function _todoFormInputHtml(f, value) {
   if (f.type === 'date') return `<input ${common.replace('class="form-input todo-ff"', 'class="form-input todo-ff jdate"')} type="text" inputmode="numeric" value="${v}" placeholder="از تقویم انتخاب کن 📅" style="direction:ltr;text-align:right">`;
   if (f.type === 'time') return `<input ${common} type="time" value="${v}" style="direction:ltr;text-align:right">`;
   if (f.type === 'phone') return `<input ${common} type="tel" inputmode="tel" value="${v}" placeholder="۰۹۱۲..." style="direction:ltr;text-align:right">`;
-  if (f.type === 'location') return `<input ${common} type="text" value="${v}" placeholder="آدرس، نام تالار یا لینک نقشه">`;
+  if (f.type === 'location') return `<div class="tp-loc-wrap"><input ${common} type="text" value="${v}" placeholder="آدرس یا نام تالار"><button type="button" class="tp-loc-paste" onclick="_tpPasteMapLink('${escapeHtml(id)}')" title="لینک لوکیشن را از نشان یا گوگل‌مپ کپی کن و این را بزن">📍 لینک</button></div>`;
   if (f.type === 'select') {
     const opts = (f.options || []);
     const extraOpt = value && !opts.includes(value) ? [value] : [];
@@ -9156,8 +9156,11 @@ function _tpTodoFormChipsHtml(t) {
       return `<a class="tp-fchip is-phone" href="tel:${escapeHtml(tel)}" onclick="event.stopPropagation()" title="${escapeHtml(it.label)}" dir="ltr">📞 ${escapeHtml(it.value)}</a>`;
     }
     if (it.type === 'location') {
+      const loc = _tpSplitLoc(it.value);
       const url = _tpTodoMapUrl(t, it.value);
-      return `<a class="tp-fchip is-map" href="${escapeHtml(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${escapeHtml('نمایش روی نقشه: ' + _tpTodoMapQuery(t, it.value))}">📍 ${escapeHtml(it.value)}</a>`;
+      const label = loc.text || 'لوکیشن روی نقشه';
+      const tip = loc.url ? 'باز کردن لوکیشن ثبت‌شده' : 'جستجو روی نقشه: ' + _tpTodoMapQuery(t, loc.text);
+      return `<a class="tp-fchip is-map${loc.url ? ' has-pin' : ''}" href="${escapeHtml(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${escapeHtml(tip)}">📍 ${escapeHtml(label)}${loc.url ? '<b>نقشه</b>' : ''}</a>`;
     }
     if (isMoney) return `<span class="tp-fchip is-money" title="${escapeHtml(it.label)}"><i>${escapeHtml(it.label)}</i> ${_tpTodoMoneyText(it.value)}</span>`;
     const text = it.label ? `<i>${escapeHtml(it.label)}</i> ${escapeHtml(it.value)}` : escapeHtml(it.value);
@@ -9167,15 +9170,38 @@ function _tpTodoFormChipsHtml(t) {
 }
 
 // آدرس + شهرِ همان فرم → جستجو در نقشه. اگر خود آدرس لینک نقشه باشد همان باز می‌شود.
+// مقدار فیلد آدرس می‌تواند «آدرس متنی + لینک نقشه» باشد
+function _tpSplitLoc(value) {
+  const v = String(value || '').trim();
+  const m = v.match(/https?:\/\/\S+/i);
+  const url = m ? m[0] : '';
+  const text = (url ? v.replace(url, '') : v).replace(/\s{2,}/g, ' ').replace(/^[\s،,|\-–]+|[\s،,|\-–]+$/g, '').trim();
+  return { text, url };
+}
+async function _tpPasteMapLink(inputId) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  let clip = '';
+  try { clip = await navigator.clipboard.readText(); } catch (e) {}
+  if (!clip) clip = (typeof prompt === 'function' ? prompt('لینک لوکیشن (از نشان، بلد یا گوگل‌مپ) را اینجا بچسبان:') : '') || '';
+  const m = String(clip).match(/https?:\/\/\S+/i);
+  if (!m) { showToast('لینکی پیدا نشد؛ اول در نشان یا گوگل‌مپ «اشتراک‌گذاری ← کپی لینک» را بزن', 'error'); return; }
+  const cur = _tpSplitLoc(el.value);
+  el.value = (cur.text ? cur.text + ' ' : '') + m[0];
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  showToast('لینک لوکیشن اضافه شد ✓', 'success');
+}
 function _tpTodoMapQuery(t, address) {
-  const addr = String(address || '').trim();
+  const addr = _tpSplitLoc(address).text;
   const cityF = ((t && t.form && t.form.fields) || []).find(f => (f.type === 'text' || !f.type) && /شهر/.test(String(f.label || '')));
   const city = cityF ? _todoFormValue(t, cityF.id).trim() : '';
   return city && !addr.includes(city) ? `${addr}، ${city}` : addr;
 }
 function _tpTodoMapUrl(t, address) {
-  const addr = String(address || '').trim();
-  if (/^https?:\/\//i.test(addr)) return addr;
+  const loc = _tpSplitLoc(address);
+  if (loc.url) return loc.url;
+  const addr = loc.text;
   const q = encodeURIComponent(_tpTodoMapQuery(t, addr));
   // اندروید: geo: تا کاربر بین گوگل‌مپ، نشان و بلد انتخاب کند؛ بقیه: گوگل‌مپ
   const android = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
