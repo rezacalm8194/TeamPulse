@@ -180,8 +180,11 @@ function mergeAndApplyDeletedItems(previousData, nextData, {
 const DESTRUCTIVE_COUNT_KEYS = [
   'students', 'packages', 'payments', 'sessions', 'expenses', 'families',
   'todos', 'staff', 'instructions', 'team_members', 'goals', 'habits',
-  'reminders', 'wallet_tx', 'purchases',
+  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements',
 ];
+// مجموعه‌های کوچک شخصی: ۱۱ عادت و ۲۴۶ تیک (۱۴۰۵/۰۹/۱۱) با یک سند خالی پاک شد چون
+// آستانه‌ی «۱۰ ردیف» برای عادت‌ها بالا بود و تیک‌ها اصلاً محافظت نداشتند.
+const SMALL_WIPE_GUARD_COLLECTIONS = ['habits', 'habit_logs', 'goals', 'goal_achievements'];
 
 function collectionLength(data, key) {
   return Array.isArray(data?.[key]) ? data[key].length : 0;
@@ -215,7 +218,8 @@ function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
     // Knowledge parts are tiny (often 1-9 rows): any unexplained wipe to
     // empty is a stale cache, not a user action. Explicit deletes (which the
     // client stamps into _deletedItems) are already subtracted above.
-    if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) && key in nextData && Array.isArray(nextData[key])) {
+    if ((KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key))
+      && key in nextData && Array.isArray(nextData[key])) {
       if (prev >= 3 && next === 0) return true;
     }
     if (prev >= 10 && next === 0) return true;
@@ -261,7 +265,7 @@ function patchLooksDestructive(previousData, patch) {
     const deletes = Array.isArray(change?.delete)
       ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)).length : 0;
     const prev = collectionLength(previousData, key);
-    if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key)) {
+    if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
       if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
     }
     if (prev >= 10 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;

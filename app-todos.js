@@ -6249,7 +6249,8 @@ function _quickTodoFormsForSave(items) {
     const all = _quickTodoEffective(person, fields);
     const values = {};
     Object.keys(all).forEach(k => { if (ids.has(k) && all[k]) values[k] = all[k]; });
-    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: !!person.addCustomer, linked_id: null };
+    const customer_mode = typeof _todoCustMode === 'function' ? _todoCustMode(person, d.form, values) : (person.addCustomer ? 'lead' : 'off');
+    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: customer_mode !== 'off', customer_mode, linked_id: null };
   });
 }
 
@@ -6486,6 +6487,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
     _updateQuickTodoPreview();
     _tpBindTodoModalKeys();
     _tpQuickFormMarkMissing();
+    _tpTodoModalChrome();
     document.getElementById('todo-date')?.addEventListener('change', _updateQuickTodoPreview);
     document.getElementById('todo-date')?.addEventListener('input', _updateQuickTodoPreview);
   }, 50);
@@ -6524,6 +6526,15 @@ function _todoGcalRemembered() {
   try { return !!_gcal.enabled && localStorage.getItem('tp_todo_gcal_default') === '1'; } catch (_) { return false; }
 }
 function _todoGcalCheckboxHtml(checked, isNew) {
+  if (isNew) {
+    const tip = `افزودن به Google Calendar (${_gcal.calendarName()})` + (_gcal.enabled ? '' : ' — با زدن این تیک یک‌بار به گوگل وصل می‌شوی');
+    return `<label class="todo-gcal-foot" title="${escapeHtml(tip)}">
+        <input type="checkbox" id="todo-gcal" data-new="1" onchange="_onTodoGcalToggle(this)" ${checked ? 'checked' : ''}>
+        <span>🗓️ گوگل کلندر</span>
+        <span id="todo-gcal-count" class="todo-gcal-count" style="display:none"></span>
+        <span id="todo-gcal-hint" style="display:none"></span>
+      </label>`;
+  }
   return `
     <div class="form-group full todo-gcal-group" style="margin-top:4px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text2);flex-wrap:wrap">
@@ -7844,7 +7855,7 @@ function _todoFormBlockHtml(t) {
     ? `<button type="button" onclick="_openTodoFormsManager(true)" style="margin-right:auto;font-size:10px;padding:2px 8px;border-radius:5px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">مدیریت فرم‌ها</button>`
     : '';
   return `<div class="form-group full" id="todo-form-block" style="border:1px solid rgba(124,106,247,.28);border-radius:10px;padding:10px;background:rgba(124,106,247,.045)">
-    <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار ${manageBtn}</label>
+    <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار${typeof tpHint === 'function' ? ' ' + tpHint('موارد غیر اختیاری اگر تا شب قبل از انجام کار پر نشوند، یادآوری «اطلاعات ناقص» می‌آید؛ ذخیره بدون آن‌ها هم ممکن است. اینکه کدام مورد زیر عنوان کار در فهرست دیده شود از «مدیریت فرم‌ها» تنظیم می‌شود.') : ''} ${manageBtn}</label>
     <select class="form-input" id="todo-form-select" onchange="_onTodoFormSelect(this.value)">${options}</select>
     ${t ? '' : '<div id="todo-form-person" class="todo-form-person" style="display:none"></div>'}
     <div id="todo-form-fields" style="margin-top:8px" oninput="_tpQuickFormInput(event)" onchange="_tpQuickFormInput(event)">${_todoFormFieldsHtml()}</div>
@@ -7878,19 +7889,27 @@ function _todoFormExtraRowHtml(x) {
   </div>`;
 }
 
+// فیلدهای فرم در پنجره‌ی کار: بدون دکمه‌ی «👁 لیست» (این تنظیم در «مدیریت فرم‌ها» است)،
+// به جای ستاره روی همه، فقط کنار موارد غیرضروری «اختیاری»، و دو گروه «مشخصات» و «زمان و مبلغ»
+function _tpFormIsWhenField(f) {
+  return f.type === 'date' || f.type === 'time' || f.type === 'number' || /مبلغ|بیعانه|قیمت|هزینه|پرداخت/.test(String(f.label || ''));
+}
 function _todoFormFieldsHtml() {
   const d = window._todoFormDraft;
   if (!d || !d.form) return '';
-  const fields = (d.form.fields || []).map(f => `<div class="form-group" style="margin-bottom:8px">
-      <label class="form-label tp-ff-label" for="${escapeHtml('todo-ff-' + f.id)}"><span>${escapeHtml(f.label)}${f.required ? ' <span style="color:var(--amber)">*</span>' : ''}${f.type === 'date' || f.type === 'time' ? ' <span style="color:var(--text3);font-size:10px;font-weight:400">(زمان انجام کار)</span>' : ''}</span>${_tpFormEyeHtml(f)}</label>
+  const all = d.form.fields || [];
+  const anyRequired = all.some(f => f.required);
+  const cell = f => `<div class="form-group tp-ff-cell${f.type === 'textarea' ? ' is-wide' : ''}">
+      <label class="form-label tp-ff-label" for="${escapeHtml('todo-ff-' + f.id)}"><span>${escapeHtml(f.label)}${anyRequired && !f.required ? ' <i class="tp-ff-opt">اختیاری</i>' : ''}</span></label>
       ${_todoFormInputHtml(f, d.values?.[f.id] || '')}
-    </div>`).join('');
-  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 10px">${fields}</div>
+    </div>`;
+  const who = all.filter(f => !_tpFormIsWhenField(f));
+  const when = all.filter(f => _tpFormIsWhenField(f));
+  const group = (title, list) => list.length ? `${who.length && when.length ? `<div class="tp-ff-group-title">${title}</div>` : ''}<div class="tp-ff-grid">${list.map(cell).join('')}</div>` : '';
+  return `${group('مشخصات', who)}${group('زمان و مبلغ', when)}
     <div id="todo-ff-link"></div>
     <div id="todo-ff-extras">${(d.extra || []).map(_todoFormExtraRowHtml).join('')}</div>
-    <button type="button" class="btn btn-ghost" style="font-size:11px;padding:4px 10px" onclick="_todoFormAddExtra()">+ آیتم دیگر</button>
-    <div class="tp-desc tp-ff-eye-hint">با دکمه‌ی <span class="tp-ff-eye is-on" aria-hidden="true">👁 لیست</span> کنار هر مورد مشخص کن زیر عنوان کار در فهرست کارها دیده شود یا نه.</div>
-    ${d.form.fields.some(f => f.required) ? '<div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:6px">موارد ستاره‌دار اگر تا یک روز قبل پر نشوند، هشدار «اطلاعات ناقص» نشان داده می‌شود. ذخیره بدون آن‌ها هم ممکن است.</div>' : ''}`;
+    <button type="button" class="tp-ff-add-extra" onclick="_todoFormAddExtra()">+ آیتم دیگر</button>`;
 }
 
 function _todoFormRenderFields() {
@@ -7921,6 +7940,7 @@ function _onTodoFormSelect(value) {
   if (value === '__own') return;
   d.form = value ? _todoFormSnapshot(_todoFormById(value)) : null;
   _todoFormRenderFields();
+  _tpQuickCompactSync();
 }
 
 function _todoFormAddExtra() {
@@ -7945,7 +7965,8 @@ function _todoFormCollect() {
   const ids = new Set(d.form.fields.map(f => String(f.id)));
   const values = {};
   Object.keys(read.values).forEach(k => { if (ids.has(k) && read.values[k]) values[k] = read.values[k]; });
-  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: !!d.addCustomer, linked_id: d.linkedId ?? null };
+  const customer_mode = _todoCustMode(d, d.form, values);
+  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: customer_mode !== 'off', customer_mode, linked_id: d.linkedId ?? null };
 }
 
 // تاریخ/ساعتِ فرم = زمانی که کار قرار است انجام شود.
@@ -8027,20 +8048,36 @@ function _todoCustomerName(s) {
 function _todoCustomerKindLabel(s) {
   return s.archived ? `بایگانی · ${s.relationship_status || '—'}` : 'مشتری';
 }
-function _todoCreateLeadFromForm(idn) {
+// بیعانه ثبت شده = مشتری قطعی (پیش‌فرض انتخاب «مشتری قطعی»)
+function _todoFormDepositFilled(form, values) {
+  const f = (form?.fields || []).find(x => /بیعانه|پیش.?پرداخت/.test(String(x.label || '')));
+  if (!f) return false;
+  const n = parseInt(String(_todoFormDigits(values?.[f.id] || '')).replace(/\D/g, ''), 10);
+  return n > 0;
+}
+// حالت افزودن فرد جدید: off | lead (بایگانی · نیازمند پیگیری) | customer (مستقیم به مشتریان)
+function _todoCustMode(state, form, values) {
+  if (state && state.custMode) return state.custMode;
+  if (_todoFormDepositFilled(form, values)) return 'customer';
+  return state && state.addCustomer ? 'lead' : 'off';
+}
+function _todoCreateLeadFromForm(idn, asCustomer) {
   const parts = String(idn.fullName || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const cityKey = typeof archiveHeaderKey === 'function' ? archiveHeaderKey('شهر') : 'شهر';
   const row = {
     name: parts.shift() || idn.phone, lname: parts.join(' '),
     phone: idn.phone, description: idn.address,
-    relationship_status: TODO_LEAD_STATUS,
+    relationship_status: asCustomer ? 'مشتری شد' : TODO_LEAD_STATUS,
     customer_category: 'شخصی', referral_source: 'متفرقه',
     date: typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : '',
     archive_data: idn.city ? { [cityKey]: idn.city } : {},
   };
   try { window.api.students.addArchivedBulk([row]); } catch (e) { return null; }
   const s = _todoFindCustomerByPhone(idn.phone);
-  if (s) showToast(`«${_todoCustomerName(s)}» با وضعیت «${TODO_LEAD_STATUS}» به بایگانی مشتریان اضافه شد`, 'success');
+  if (s && asCustomer) {
+    try { window.api.students.setArchived({ id: s.id, archived: false }); } catch (e) {}
+    showToast(`«${_todoCustomerName(s)}» به مشتریان اضافه شد`, 'success');
+  } else if (s) showToast(`«${_todoCustomerName(s)}» با وضعیت «${TODO_LEAD_STATUS}» به بایگانی مشتریان اضافه شد`, 'success');
   return s;
 }
 function _todoApplyCustomerLink(t, collected) {
@@ -8048,7 +8085,8 @@ function _todoApplyCustomerLink(t, collected) {
   const idn = _todoFormIdentity(collected.form, collected.form_values);
   const hasPhone = !!_todoPhoneKey(idn.phone);
   let s = hasPhone ? _todoFindCustomerByPhone(idn.phone) : null;
-  if (!s && hasPhone && collected.add_customer && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn);
+  const mode = collected.customer_mode || (collected.add_customer ? 'lead' : 'off');
+  if (!s && hasPhone && mode !== 'off' && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn, mode === 'customer');
   if (s) t.student_id = Number(s.id);
   else if (hasPhone) delete t.student_id; // شماره عوض شد و به کسی نمی‌خورد
   else if (_todoCustomerById(collected.linked_id)) t.student_id = Number(collected.linked_id);
@@ -8077,6 +8115,20 @@ function _todoLinkState() {
 function _todoLinkToggle(on) {
   _todoLinkState().addCustomer = !!on;
 }
+function _todoLinkSetMode(mode) {
+  const st = _todoLinkState();
+  st.custMode = mode;
+  st.addCustomer = mode !== 'off';
+  _todoLinkRefresh();
+}
+// فردِ بایگانی (سرنخ) که به این کار وصل است → همین‌جا مستقیم مشتری شود
+async function _todoLinkConvert(id) {
+  const s = _todoCustomerById(id);
+  if (!s) return;
+  try { await window.api.students.setArchived({ id: Number(id), archived: false }); } catch (e) { showToast('تبدیل به مشتری ناموفق بود', 'error'); return; }
+  showToast(`«${_todoCustomerName(s)}» به مشتریان منتقل شد ✓`, 'success');
+  _todoLinkRefresh();
+}
 function _todoLinkRefresh() {
   const box = document.getElementById('todo-ff-link');
   const d = window._todoFormDraft;
@@ -8088,12 +8140,21 @@ function _todoLinkRefresh() {
   const s = hasPhone ? _todoFindCustomerByPhone(phone) : _todoCustomerById(d.linkedId);
   const wrap = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px';
   if (s) {
-    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span><span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span></div>`);
+    const convert = s.archived && _todoCanCreateCustomer()
+      ? `<button type="button" class="tp-link-convert" onclick="_todoLinkConvert(${Number(s.id)})">✓ تبدیل به مشتری</button>`
+      : `<span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span>`;
+    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span>${convert}</div>`);
     return;
   }
   if (hasPhone && _todoCanCreateCustomer()) {
-    const on = !!_todoLinkState().addCustomer;
-    _tpSetLinkHtml(box, `<label style="${wrap};border:1px dashed var(--border2);cursor:pointer;color:var(--text2)"><input type="checkbox" id="todo-link-add" ${on ? 'checked' : ''} onchange="_todoLinkToggle(this.checked)" style="width:15px;height:15px;accent-color:var(--accent)"> این فرد به مشتریان هم اضافه شود <span style="color:var(--text3);font-size:11px">(بایگانی · ${TODO_LEAD_STATUS})</span></label>`);
+    const st = _todoLinkState();
+    const values = typeof _todoFormReadDom === 'function' ? _todoFormReadDom().values : {};
+    const mode = _todoCustMode(st, d.form, values);
+    const auto = !st.custMode && mode === 'customer';
+    const opt = (m, label) => `<button type="button" class="${mode === m ? 'is-on' : ''}" aria-pressed="${mode === m}" onclick="_todoLinkSetMode('${m}')">${label}</button>`;
+    _tpSetLinkHtml(box, `<div class="tp-link-pick"><span class="tp-link-q">👤 فرد جدید است. اضافه شود به:</span>
+      <span class="tp-link-seg" role="group">${opt('off', 'اضافه نشود')}${opt('lead', 'سرنخ · بایگانی')}${opt('customer', 'مشتری قطعی')}</span>
+      ${auto ? '<span class="tp-link-auto">چون بیعانه ثبت شده</span>' : ''}</div>`);
     return;
   }
   _tpSetLinkHtml(box, '');
@@ -8596,10 +8657,20 @@ function _tpTodoCalYearHtml(y) {
     for (let d = 1; d <= mDays.length; d++) {
       const day = mDays[d - 1];
       const k = _jalaliKey(day);
-      const n = (idx[k] || {}).total || 0;
+      const b = idx[k];
+      const n = (b || {}).total || 0;
       total += n;
       const fri = (off + d - 1) % 7 === 6;
-      cells += `<i class="tp-yr-d${heat(n)}${k === todayK ? ' is-today' : ''}${fri ? ' is-fri' : ''}" title="${escapeHtml(DateService.disp(day) + (n ? ' · ' + fa(n) + ' کار' : ''))}" onclick="event.stopPropagation();_tpTodoCalPickDay('${day}')"></i>`;
+      // رنگ خانه = رنگ دسته‌ای که آن روز بیشترین کار را دارد؛ پررنگی = تعداد کارها
+      let tip = DateService.disp(day);
+      let style = '';
+      if (n) {
+        const parts = _TP_TODO_CATS.filter(c => c.key !== 'all' && b.cats[c.key]);
+        const top = parts.slice().sort((x, y) => b.cats[y.key] - b.cats[x.key])[0];
+        if (top) style = ` style="--c:${top.color}"`;
+        tip += ' · ' + parts.map(c => `${c.label} ${fa(b.cats[c.key])}`).join('، ');
+      }
+      cells += `<i class="tp-yr-d${heat(n)}${k === todayK ? ' is-today' : ''}${fri ? ' is-fri' : ''}"${style} title="${escapeHtml(tip)}" onclick="event.stopPropagation();_tpTodoCalPickDay('${day}')"></i>`;
     }
     const isCur = y === curM.y && m === curM.m;
     months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter')_tpTodoCalPickMonth(${y},${m})">
@@ -8623,7 +8694,7 @@ function _tpTodoCalPanelHtml() {
   const legend = _TP_TODO_CATS.filter(c => c.key !== 'all' && (_tpTodoCat === 'all' || _tpTodoCat === c.key))
     .map(c => `<span><i style="--c:${c.color}"></i>${c.label}</span>`).join('');
   const extra = isYear
-    ? '<span class="tp-cal-heatlg">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>'
+    ? `${legend}<span class="tp-cal-heatlg" style="--c:${_tpTodoCat === 'all' ? '#9aa3b8' : _tpTodoCatColor(_tpTodoCat)}">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>`
     : `${legend}<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>`;
   const enter = _tpTodoCalAnimate ? ' is-entering' : '';
   _tpTodoCalAnimate = false;
@@ -8811,7 +8882,6 @@ function _tpQuickOptsHtml() {
       ${chip('', 'دسته: خودکار', '#9d8fff')}${cats}
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🎯 به تمرکز امروز</button>
     </div>
-    <div class="tp-qo-hint"><span class="tp-kbd"><kbd dir="ltr">Ctrl+Enter</kbd> ذخیره</span><span class="tp-kbd"><kbd dir="ltr">Ctrl+Shift+Enter</kbd> ذخیره و بعدی</span></div>
   </div>`;
 }
 function _tpQuickRefreshOpts(items) {
@@ -8903,7 +8973,56 @@ function _tpQuickFreeHtml(dates, batch, assigneeId) {
     else text = 'آزاد ' + gaps.slice(0, 4).map(([a, b]) => `<span dir="ltr">${b >= end ? _tpHm(a) + '+' : _tpHm(a) + '–' + _tpHm(b)}</span>`).join(' · ');
     return `<div class="tp-quick-free-row">🕒 <b>${escapeHtml(label)}</b>: ${text}</div>`;
   }).join('');
-  return rows ? `<div class="tp-quick-free">${rows}</div>` : '';
+  const relevant = (batch || []).some(it => it && it.time);
+  return rows ? `<div class="tp-quick-free${relevant ? ' is-relevant' : ''}">${rows}</div>` : '';
+}
+// ساعت‌های آزاد زیر فیلد ساعت، فقط وقتی کاربر روی آن است
+function _tpTimeFocusIn(ev) {
+  const el = ev && ev.target;
+  if (!el || el.type !== 'time' || !el.closest('#modal-overlay')) return;
+  clearTimeout(window._tpTimeFreeHide);
+  const sched = document.getElementById('todo-date')?.value || '';
+  const date = (el.closest('#todo-form-fields') && _tpQuickFormDate()) || sched || _todayJalaliStr();
+  const html = _tpQuickFreeHtml([date], [], document.getElementById('todo-assignee')?.value || '');
+  let box = document.getElementById('tp-time-free');
+  if (!box) { box = document.createElement('div'); box.id = 'tp-time-free'; }
+  box.innerHTML = html;
+  el.insertAdjacentElement('afterend', box);
+}
+function _tpTimeFocusOut(ev) {
+  const el = ev && ev.target;
+  if (!el || el.type !== 'time') return;
+  window._tpTimeFreeHide = setTimeout(() => document.getElementById('tp-time-free')?.remove(), 150);
+}
+// متن سریع وقتی فرمی انتخاب شده جمع‌وجور می‌شود (با فوکوس باز می‌شود)
+function _tpQuickCompactSync() {
+  const box = document.querySelector('#modal-overlay .todo-quick-box');
+  if (!box) return;
+  const d = window._todoFormDraft;
+  const empty = !String(document.getElementById('todo-quick')?.value || '').trim();
+  box.classList.toggle('is-compact', !!(d && d.form) && empty);
+}
+// تنظیمات پایین پنجره‌ی کار جدید: گوگل کلندر کنار دکمه‌ها، میان‌برها در راهنمای دکمه‌ها
+function _tpTodoModalChrome() {
+  const act = document.querySelector('#modal-overlay .modal-actions');
+  if (!act) return;
+  const g = document.querySelector('#modal-overlay .modal-body .todo-gcal-foot');
+  if (g) act.appendChild(g);
+  const btns = act.querySelectorAll('.btn');
+  if (btns[0]) btns[0].title = 'Ctrl+Enter';
+  if (btns[1]) btns[1].title = 'Ctrl+Shift+Enter';
+  const ov = document.getElementById('modal-overlay');
+  if (ov && !ov._tpTimeBound) {
+    ov._tpTimeBound = true;
+    ov.addEventListener('focusin', _tpTimeFocusIn);
+    ov.addEventListener('focusout', _tpTimeFocusOut);
+  }
+  const ta = document.getElementById('todo-quick');
+  if (ta && !ta._tpCompactBound) {
+    ta._tpCompactBound = true;
+    ta.addEventListener('input', _tpQuickCompactSync);
+  }
+  _tpQuickCompactSync();
 }
 
 let _tpQuickFormTimer = 0;
