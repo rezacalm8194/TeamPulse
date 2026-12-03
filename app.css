@@ -6860,3 +6860,8 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
 @media (max-width:480px) { .tp-fchip { max-width:100%; } }
 .tp-fchip.is-map { color:var(--text2); }
 .tp-fchip.is-map:hover { background:rgba(251,146,60,.14); color:#fb923c; }
+.tp-loc-wrap { display:flex; gap:6px; align-items:stretch; }
+.tp-loc-wrap .form-input { flex:1; min-width:0; }
+.tp-loc-paste { font-family:var(--font); flex:0 0 auto; font-size:11px; font-weight:700; padding:0 10px; border-radius:9px; border:1px solid var(--border2); background:var(--bg3); color:var(--text2); cursor:pointer; white-space:nowrap; }
+.tp-loc-paste:hover { color:#fb923c; border-color:rgba(251,146,60,.5); }
+.tp-fchip.is-map b { font-size:9.5px; font-weight:800; padding:0 5px; border-radius:4px; background:rgba(251,146,60,.16); color:#fb923c; }
