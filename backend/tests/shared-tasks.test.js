@@ -345,5 +345,19 @@ test('outsider delivery: SMS/email only for non-members, with a one-time link, r
     await call('E', 'POST', `/${t3.id}/members`, { phone: '09129999999' });
     await new Promise(r => setTimeout(r, 30));
     assert.equal(smsCalls.length, 2, 'third SMS to the same number in a day is not sent');
+    // عضوی که با ایمیل دعوت شود هم ایمیل می‌گیرد (پیامک نه).
+    db.prepare("UPDATE accounts SET email_verified_at='2026-01-01' WHERE id='F'").run();
+    await call('E', 'POST', `/${t2.id}/members`, { email: 'f@x.ir' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(mails.length, 2);
+    assert.equal(mails[1].to, 'f@x.ir');
+    // ارسال دوباره: فقط برای دعوت بی‌پاسخ، نه زودتر از ۱۰ دقیقه، و فقط سازنده.
+    const pend = (await call('E', 'GET', '/mine?workspace=default')).body.tasks.find(t => t.id === t2.id).members.find(m => m.target === 'f@x.ir');
+    assert.equal((await call('E', 'POST', `/${t2.id}/members/${pend.id}/resend`)).status, 429);
+    db.prepare("UPDATE shared_task_members SET delivered_at='2000-01-01 00:00:00' WHERE id=?").run(pend.id);
+    assert.equal((await call('N', 'POST', `/${t2.id}/members/${pend.id}/resend`)).status, 404);
+    assert.equal((await call('E', 'POST', `/${t2.id}/members/${pend.id}/resend`)).status, 200);
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(mails.length, 3);
   } finally { server.close(); }
 });

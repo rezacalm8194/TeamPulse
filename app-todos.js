@@ -9679,7 +9679,10 @@ function _tpShareModal(t) {
   const list = members.length
     ? members.map(m => `<div class="tp-share-member">
         <div><b>${escapeHtml(m.name || m.target)}</b>${m.name ? ` <small dir="ltr">${escapeHtml(m.via_link ? '🔗' : m.target)}</small>` : ''}<div class="tp-share-st is-${m.done ? 'done' : m.status}">${m.link_expired ? 'لینک منقضی شد' : (m.via_link && m.status === 'pending' ? 'لینک فرستاده شده؛ هنوز باز نشده' : _tpSharedStatusLabel(m))}</div></div>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="_tpShareRemove('${_tpSharedIdArg(t.id)}','${m.id}')">حذف</button>
+        <div style="display:flex;gap:6px">
+          ${m.status === 'pending' && !m.via_link && !m.name ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_tpShareResend('${_tpSharedIdArg(t.id)}','${m.id}')">ارسال دوباره</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_tpShareRemove('${_tpSharedIdArg(t.id)}','${m.id}')">حذف</button>
+        </div>
       </div>`).join('')
     : '<div class="tp-share-empty">هنوز کسی دعوت نشده.</div>';
   openModal('👥 دعوت همکار به این کار', `
@@ -9770,6 +9773,17 @@ async function _tpShareSendLink() {
   const l = window._tpShareLastLink;
   if (!l || !navigator.share) return;
   try { await navigator.share({ title: 'دعوت به کار مشترک', text: _tpShareInviteText() }); } catch (e) { /* user cancelled */ }
+}
+async function _tpShareResend(todoId, memberId) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
+  const task = t && _tpSharedTaskForTodo(t);
+  if (!task) return;
+  try {
+    const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/members/' + encodeURIComponent(memberId) + '/resend', { method: 'POST', body: '{}' });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'ارسال نشد');
+    showToast('دعوت دوباره فرستاده شد ✓ اگر ایمیل نرسید، پوشه‌ی Spam را هم ببیند', 'success');
+  } catch (e) { showToast(e.message || 'ارسال نشد', 'error'); }
 }
 async function _tpShareRemove(todoId, memberId) {
   const t = (_db.todos || []).find(x => String(x.id) === String(todoId));
