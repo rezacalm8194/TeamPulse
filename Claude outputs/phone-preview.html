@@ -1,0 +1,73 @@
+<!doctype html><html dir=rtl data-theme=dark><head><meta charset=utf-8><link rel=stylesheet href=app.css></head><body style="padding:12px"><div class="settings-pane active"><div class="detail-section"><h3 style="font-size:14px">📱 شماره تماس و تکمیل حساب</h3>
+    <div id="account-completion" style="margin:4px 0 14px;padding:12px 14px;border:1px solid rgba(52,211,153,.35);border-radius:12px;background:var(--bg3)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <strong style="font-size:13px">✅ حساب کامل است</strong>
+      <span style="font-size:11px;color:var(--text3)">۳ از ۳</span>
+    </div>
+    <div style="height:5px;border-radius:4px;background:var(--border2);overflow:hidden;margin-bottom:10px"><div style="height:100%;width:100%;background:var(--green)"></div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>✅</span><span style="color:var(--text3);min-width:78px">ایمیل حساب</span><span><span dir="ltr">rezasafarinet1@gmail.com</span></span></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>✅</span><span style="color:var(--text3);min-width:78px">شماره تماس</span><span><span dir="ltr">09117432884</span> — تأیید شده</span></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>✅</span><span style="color:var(--text3);min-width:78px">حساب گوگل</span><span>وصل به <span dir="ltr">rezasafarinet1@gmail.com</span></span></div>
+  </div>
+    <button type="button" class="btn btn-ghost btn-sm" id="phone-change-toggle" onclick="_togglePhoneChange()">✏️ تغییر شماره تماس</button>
+    <div id="phone-change-form" style="display:none;margin-top:8px">
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="security-phone">شماره تماس جدید</label>
+          <input class="form-input" id="security-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" value="" placeholder="09123456789">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="security-phone-password">رمز فعلی</label>
+          <input class="form-input" id="security-phone-password" type="password" autocomplete="current-password">
+        </div>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+        <button type="button" class="btn btn-primary" id="phone-change-send" onclick="_requestPhoneChange()">📩 ارسال کد تأیید به این شماره</button>
+      </div>
+      <div id="phone-change-code-row" style="display:none;margin-top:10px;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="form-input" id="phone-change-code" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="کد ۵ رقمی" dir="ltr" style="width:130px;text-align:center;letter-spacing:4px">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_confirmPhoneChange()">تأیید و ذخیره شماره</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:8px">شماره‌ی فعلی تا وقتی کد شماره‌ی جدید را نزنی عوض نمی‌شود.</div>
+    </div>
+    </div></div><hr><div class="settings-pane active"><div class="detail-section"><h3 style="font-size:14px">📱 شماره تماس و تکمیل حساب</h3>
+    <div id="account-completion" style="margin:4px 0 14px;padding:12px 14px;border:1px solid rgba(251,191,36,.35);border-radius:12px;background:var(--bg3)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <strong style="font-size:13px">🧩 تکمیل حساب کاربری</strong>
+      <span style="font-size:11px;color:var(--text3)">۱ از ۳</span>
+    </div>
+    <div style="height:5px;border-radius:4px;background:var(--border2);overflow:hidden;margin-bottom:10px"><div style="height:100%;width:33%;background:var(--accent,#7c6af7)"></div></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>✅</span><span style="color:var(--text3);min-width:78px">ایمیل حساب</span><span><span dir="ltr">x@y.com</span></span></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>⚪</span><span style="color:var(--text3);min-width:78px">شماره تماس</span><span><span dir="ltr">09121112233</span> — <span style="color:var(--yellow,#fbbf24)">هنوز تأیید نشده</span></span></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>⚪</span><span style="color:var(--text3);min-width:78px">حساب گوگل</span><span>وصل نیست <button type="button" class="btn btn-ghost btn-sm" style="margin-inline-start:6px" onclick="_connectGoogleAccount()">اتصال حساب گوگل</button></span></div>
+  </div>
+    
+    <div id="phone-change-form" style="margin-top:8px">
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="security-phone">شماره تماس جدید</label>
+          <input class="form-input" id="security-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" value="09121112233" placeholder="09123456789">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="security-phone-password">رمز فعلی</label>
+          <input class="form-input" id="security-phone-password" type="password" autocomplete="current-password">
+        </div>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+        <button type="button" class="btn btn-primary" id="phone-change-send" onclick="_requestPhoneChange()">📩 ارسال کد تأیید به این شماره</button>
+      </div>
+      <div id="phone-change-code-row" style="display:none;margin-top:10px;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="form-input" id="phone-change-code" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="کد ۵ رقمی" dir="ltr" style="width:130px;text-align:center;letter-spacing:4px">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_confirmPhoneChange()">تأیید و ذخیره شماره</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:8px">با تأیید شماره، ورود با کد پیامکی و بازیابی رمز فعال می‌شود.</div>
+    </div>
+    <div id="phone-verify-box" style="margin-top:10px;padding:10px 12px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3)">
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px;line-height:1.8">⚠️ شماره‌ی <span dir="ltr">09121112233</span> هنوز تأیید نشده. با تأیید آن، ورود با کد پیامکی فعال می‌شود.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="btn btn-primary btn-sm" id="phone-verify-send" onclick="_sendPhoneVerifyCode()">📩 ارسال کد تأیید</button>
+      <input class="form-input" id="phone-verify-code" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="کد ۵ رقمی" dir="ltr" style="width:130px;display:none;text-align:center;letter-spacing:4px">
+      <button type="button" class="btn btn-ghost btn-sm" id="phone-verify-confirm" style="display:none" onclick="_confirmPhoneVerifyCode()">تأیید</button>
+    </div></div></div></div><hr></body></html>

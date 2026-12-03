@@ -80,6 +80,8 @@ function issueDeviceToken(req, accountId) {
 
 googleLogin.ensureGoogleLoginSchema(db);
 try { db.exec('ALTER TABLE accounts ADD COLUMN discoverable INTEGER NOT NULL DEFAULT 1'); } catch {}
+// شماره‌ای که کاربر می‌خواهد جایگزین کند تا کدش را بزند (کد پیامکی فقط برای همین حساب معتبر است).
+try { db.exec('ALTER TABLE accounts ADD COLUMN phone_change_pending TEXT'); } catch {}
 
 function activeAccountByPhone(phone) {
   return db.prepare('SELECT * FROM accounts WHERE phone=? AND is_active=1 AND deleted_at IS NULL').get(phone) || null;
@@ -745,6 +747,69 @@ router.post('/phone/verify/confirm', auth, (req, res) => {
   db.prepare("UPDATE accounts SET phone_verified_at=datetime('now'), updated_at=datetime('now') WHERE id=? AND phone=?").run(req.user.id, phone);
   logger.info('phone_verified', { requestId: req.requestId, userId: req.user.id });
   res.json({ ok: true, phone_verified: true });
+});
+
+// ── عوض‌کردن شماره‌ی حساب با کد پیامکی (۱۴۰۵/۰۹/۱۲) ──
+// شماره‌ی قبلی تا وقتی کد شماره‌ی جدید زده نشده سر جایش می‌ماند؛ پس شماره‌ی اشتباه هم با این راه درست می‌شود.
+// رمز فعلی لازم است؛ فقط حساب گوگلی که شماره‌اش هنوز تأیید نشده (رمز ندارد که بداند) بدون رمز می‌تواند.
+router.post('/phone/change/request', auth, async (req, res) => {
+  try {
+    const phone = normalizeIranPhone(req.body.phone);
+    if (!phone) return res.status(400).json({ error: 'invalid phone', message: 'شماره باید ۱۱ رقم و با ۰۹ شروع شود.' });
+    const user = db.prepare('SELECT id, phone, phone_verified_at, password, google_sub FROM accounts WHERE id=?').get(req.user.id);
+    if (!user) return res.status(404).json({ error: 'not found' });
+    const currentPassword = String(req.body.current_password || '');
+    if (currentPassword) {
+      if (!await bcrypt.compare(currentPassword, user.password)) {
+        return res.status(401).json({ error: 'current password wrong', message: 'رمز فعلی اشتباه است.' });
+      }
+    } else if (!(user.google_sub && !user.phone_verified_at)) {
+      return res.status(401).json({ error: 'password_required', message: 'برای عوض‌کردن شماره، رمز فعلی را وارد کن.' });
+    }
+    if (user.phone === phone && user.phone_verified_at) return res.json({ ok: true, already: true, phone });
+    const owner = phoneOwner(phone);
+    if (owner && owner.id !== user.id && owner.phone_verified_at) {
+      return res.status(409).json({ error: 'phone_registered', message: 'این شماره روی حساب دیگری ثبت و تأیید شده است.' });
+    }
+    db.prepare("UPDATE accounts SET phone_change_pending=?, updated_at=datetime('now') WHERE id=?").run(phone, user.id);
+    try {
+      await otp.requestCode({ phone, purpose: 'change', ip: req.ip, shouldSend: true });
+    } catch (e) {
+      return otpErrorResponse(req, res, e);
+    }
+    res.json({ ok: true, phone, ttl: 180 });
+  } catch (e) {
+    logger.error('phone_change_request_error', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'phone_change_failed' });
+  }
+});
+
+router.post('/phone/change/confirm', auth, (req, res) => {
+  try {
+    const phone = normalizeIranPhone(req.body.phone);
+    const user = db.prepare('SELECT id, phone_change_pending FROM accounts WHERE id=?').get(req.user.id);
+    // کد فقط برای شماره‌ای که همین حساب درخواست داده پذیرفته می‌شود.
+    if (!phone || !user || user.phone_change_pending !== phone
+      || !otp.verifyCode({ phone, purpose: 'change', code: req.body.code })) {
+      return res.status(400).json(INVALID_CODE);
+    }
+    db.transaction(() => {
+      const owner = phoneOwner(phone);
+      if (owner && owner.id !== user.id) {
+        if (owner.phone_verified_at) throw Object.assign(new Error('phone_registered'), { code: 'PHONE_TAKEN' });
+        db.prepare("UPDATE accounts SET phone=NULL, updated_at=datetime('now') WHERE id=? AND phone_verified_at IS NULL").run(owner.id);
+        logger.audit('phone_reassigned', { requestId: req.requestId, actorUserId: user.id, targetUserId: owner.id, entityType: 'account', entityId: owner.id, metadata: { reason: 'verified_by_new_owner' } });
+      }
+      db.prepare(`UPDATE accounts SET phone=?, phone_verified_at=datetime('now'), phone_change_pending=NULL,
+        updated_at=datetime('now') WHERE id=?`).run(phone, user.id);
+    })();
+    logger.info('phone_changed', { requestId: req.requestId, userId: user.id });
+    res.json({ ok: true, phone, phone_verified: true });
+  } catch (e) {
+    if (e.code === 'PHONE_TAKEN') return res.status(409).json({ error: 'phone_registered', message: 'این شماره روی حساب دیگری ثبت و تأیید شده است.' });
+    logger.error('phone_change_confirm_error', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'phone_change_failed' });
+  }
 });
 
 router.put('/password', auth, async (req, res) => {
