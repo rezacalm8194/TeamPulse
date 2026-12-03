@@ -12,7 +12,7 @@ const RESEND_GAP_MS = 90 * 1000;
 const PER_PHONE_HOUR = 5;
 const PER_PHONE_DAY = 10;
 const PER_IP_HOUR = 20;
-const PURPOSES = new Set(['reset', 'verify', 'login', 'register']);
+const PURPOSES = new Set(['reset', 'verify', 'login', 'register', 'change']);
 
 function sqlTime(ms) {
   return new Date(ms).toISOString().replace('T', ' ').slice(0, 19);

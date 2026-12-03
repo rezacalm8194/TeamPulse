@@ -67,7 +67,8 @@ test('settings tabs exclude advanced; danger zone lives in data pane', () => {
 
 test('each settings section sits in the correct tab pane', () => {
   const expect = {
-    account: ['🔐 امنیت حساب و رمز عبور', '📱 شماره تماس بازیابی'],
+    // بخش شماره تماس و تکمیل حساب از _recoveryPhoneSectionHtml() می‌آید (پایین چک می‌شود).
+    account: ['🔐 امنیت حساب و رمز عبور'],
     business: [
       'برچسب‌های برنامه',
       'خدمات قابل ارائه',
@@ -92,6 +93,7 @@ test('each settings section sits in the correct tab pane', () => {
     }
     assert.equal(found.length, titles.length, `pane ${pane} section count`);
   }
+  assert.match(paneBlock('account'), /\$\{_recoveryPhoneSectionHtml\(\)\}/);
   const personal = paneBlock('personal');
   assert.match(personal, /\$\{_pushSettingsSectionHtml\(\)\}/);
   assert.match(personal, /settings-voice/);

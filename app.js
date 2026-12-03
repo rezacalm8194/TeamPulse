@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6db7007c82';
+const TP_ASSET_V = 'tp9f5ba10b83';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -14907,13 +14907,34 @@ const SAMPLE_PKG_TYPES = [
   { label:'طراحی', color:'#f472b6' },
 ];
 
+// زمان آخرین پشتیبان در meta حساب هم ذخیره می‌شود تا روی همه‌ی دستگاه‌ها دیده شود
+// (قبلاً فقط در localStorage همان دستگاه بود؛ پشتیبانِ لپ‌تاپ در گوشی «انجام‌نشده» می‌ماند).
+function _lastBackupTs() {
+  let local = 0;
+  try { local = Number(localStorage.getItem('tp_last_backup_ts')) || 0; } catch (e) {}
+  const synced = Number(META?.lastBackupAt) || 0;
+  if (local > synced && !(typeof _isTeamGuest === 'function' && _isTeamGuest())) {
+    // پشتیبانی که قبل از این تغییر روی این دستگاه گرفته شده، یک بار به حساب منتقل شود.
+    setTimeout(() => _recordBackupTime(local), 0);
+  }
+  return Math.max(local, synced);
+}
+function _recordBackupTime(ts) {
+  try { localStorage.setItem('tp_last_backup_ts', String(ts)); } catch (e) {}
+  if ((Number(META?.lastBackupAt) || 0) >= ts) return;
+  try {
+    META = { ...META, lastBackupAt: ts };
+    window.api.meta.update({ lastBackupAt: ts });
+  } catch (e) { /* offline: next backup retries */ }
+}
+
 function _settingsSetupState() {
   const items = [
     { id:'apptitle', label:'نام برنامه را تنظیم کن', done: !!(META.appTitle && META.appTitle !== 'TeamPulse'), go:'business', section:'set-app-title' },
     { id:'pkgs',     label:`اولین ${META.entitySingular?'خدمت':'خدمت'} را بساز`, done: PKG_TYPES.length>0, go:'business', section:'pkg-types-list' },
     { id:'calendar', label:'نوع تقویم را انتخاب کن', done: !!META.calendarType, go:'business', section:'set-calendar-type' },
     { id:'notif',    label:'نوتیفیکیشن را فعال کن', done: (typeof Notification!=='undefined' && Notification.permission==='granted'), go:'personal', section:'push-settings' },
-    { id:'backup',   label:'اولین پشتیبان را بگیر', done: !!localStorage.getItem('tp_last_backup_ts'), go:'data' },
+    { id:'backup',   label:'اولین پشتیبان را بگیر', done: !!_lastBackupTs() || !!(typeof _gdrive !== 'undefined' && _gdrive.enabled), go:'data' },
   ];
   return items;
 }
@@ -15773,14 +15794,7 @@ async function renderSettings() {
           </div>
           <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button></div>
           <div style="height:1px;background:var(--border);margin:20px 0"></div>
-          <h3 style="font-size:14px">📱 شماره تماس بازیابی</h3>
-          <div class="form-grid">
-            <div class="form-group"><label class="form-label" for="security-phone">شماره تماس</label><input class="form-input" id="security-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" value="${escapeHtml(_sbUser?.phone || '')}" placeholder="09123456789"></div>
-            <div class="form-group"><label class="form-label" for="security-phone-password">رمز فعلی برای تأیید</label><input class="form-input" id="security-phone-password" type="password" autocomplete="current-password"></div>
-          </div>
-          <div class="modal-actions" style="justify-content:flex-start;margin-top:12px"><button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button></div>
-          ${_phoneVerifyHtml()}
-          ${_googleConnectHtml()}
+          ${_recoveryPhoneSectionHtml()}
           ${_discoverableHtml()}
           <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:10px">اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.</p>
         </div>
@@ -15815,7 +15829,7 @@ async function renderSettings() {
   </div>`;
 
   const dbSize = _fmtBytes(new Blob([JSON.stringify(_db)]).size);
-  const lastBackup = _fmtBackupTime(localStorage.getItem('tp_last_backup_ts'));
+  const lastBackup = _fmtBackupTime(_lastBackupTs() || null);
   const lastRestore = _fmtBackupTime(localStorage.getItem('tp_last_restore_ts'));
 
   const pkgSectionHtml = PKG_TYPES.length === 0 ? `
@@ -15904,22 +15918,7 @@ async function renderSettings() {
         <button class="btn btn-primary" id="security-change-password-btn" onclick="_changeOwnPassword()">تغییر رمز عبور</button>
       </div>
       <div style="height:1px;background:var(--border);margin:20px 0"></div>
-      <h3 style="font-size:14px">📱 شماره تماس بازیابی</h3>
-      <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label" for="security-phone">شماره تماس</label>
-          <input class="form-input" id="security-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" value="${escapeHtml(_sbUser?.phone || '')}" placeholder="09123456789">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="security-phone-password">رمز فعلی برای تأیید شماره</label>
-          <input class="form-input" id="security-phone-password" type="password" autocomplete="current-password">
-        </div>
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
-        <button class="btn btn-ghost" onclick="_saveRecoveryPhone()">ذخیره شماره تماس</button>
-      </div>
-      ${_phoneVerifyHtml()}
-      ${_googleConnectHtml()}
+      ${_recoveryPhoneSectionHtml()}
           ${_discoverableHtml()}
       <div class="tp-desc" style="margin-top:12px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.22);font-size:11px;color:var(--text2);line-height:1.8">
         اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.
@@ -26921,6 +26920,127 @@ async function _saveDiscoverable(on) {
   }
 }
 
+// ── تکمیل حساب: شماره‌ی تأییدشده + حساب گوگل (۱۴۰۵/۰۹/۱۲) ──
+// وضعیت باید همیشه دیده شود؛ قبلاً با کلاس tp-desc پشت آیکون «!» پنهان می‌شد.
+function _accountCompletionHtml() {
+  if (!_sbUser?.id) return '';
+  const team = typeof _teamAccessSession === 'function' && _teamAccessSession();
+  const phone = _sbUser.phone || '';
+  const verified = !!(phone && _sbUser.phone_verified);
+  const rows = [
+    { ok: !!_sbUser.email, label: 'ایمیل حساب', val: _sbUser.email ? `<span dir="ltr">${escapeHtml(_sbUser.email)}</span>` : 'ثبت نشده' },
+    { ok: verified, label: 'شماره تماس', val: phone
+        ? `<span dir="ltr">${escapeHtml(phone)}</span> — ${verified ? 'تأیید شده' : '<span style="color:var(--yellow,#fbbf24)">هنوز تأیید نشده</span>'}`
+        : 'ثبت نشده' },
+  ];
+  if (!team) {
+    const g = !!_sbUser.google_connected;
+    rows.push({ ok: g, label: 'حساب گوگل', val: g
+      ? (_sbUser.google_email ? `وصل به <span dir="ltr">${escapeHtml(_sbUser.google_email)}</span>` : 'وصل است')
+      : `وصل نیست <button type="button" class="btn btn-ghost btn-sm" style="margin-inline-start:6px" onclick="_connectGoogleAccount()">اتصال حساب گوگل</button>` });
+  }
+  const done = rows.filter(r => r.ok).length;
+  const all = done === rows.length;
+  return `<div id="account-completion" style="margin:4px 0 14px;padding:12px 14px;border:1px solid ${all ? 'rgba(52,211,153,.35)' : 'rgba(251,191,36,.35)'};border-radius:12px;background:var(--bg3)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <strong style="font-size:13px">${all ? '✅ حساب کامل است' : '🧩 تکمیل حساب کاربری'}</strong>
+      <span style="font-size:11px;color:var(--text3)">${fa(done)} از ${fa(rows.length)}</span>
+    </div>
+    <div style="height:5px;border-radius:4px;background:var(--border2);overflow:hidden;margin-bottom:10px"><div style="height:100%;width:${Math.round(done * 100 / rows.length)}%;background:${all ? 'var(--green)' : 'var(--accent,#7c6af7)'}"></div></div>
+    ${rows.map(r => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;line-height:2;color:var(--text2)">
+      <span>${r.ok ? '✅' : '⚪'}</span><span style="color:var(--text3);min-width:78px">${r.label}</span><span>${r.val}</span></div>`).join('')}
+  </div>`;
+}
+
+function _recoveryPhoneSectionHtml() {
+  const phone = _sbUser?.phone || '';
+  const verified = !!(phone && _sbUser?.phone_verified);
+  // حساب گوگلی با شماره‌ی تأییدنشده رمزی نمی‌داند؛ سرور بدون رمز هم می‌پذیرد.
+  const passOptional = !!(_sbUser?.google_connected && !verified);
+  const formOpen = !phone;
+  return `<h3 style="font-size:14px">📱 شماره تماس و تکمیل حساب</h3>
+    ${_accountCompletionHtml()}
+    ${phone && !verified ? _phoneVerifyHtml() : ''}
+    ${phone ? `<button type="button" class="btn btn-ghost btn-sm" id="phone-change-toggle" style="margin-top:8px" onclick="_togglePhoneChange()">✏️ ${verified ? 'تغییر شماره تماس' : 'شماره اشتباه است؟ تغییرش بده'}</button>` : ''}
+    <div id="phone-change-form" style="${formOpen ? '' : 'display:none;'}margin-top:8px">
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="security-phone">${phone ? 'شماره تماس جدید' : 'شماره تماس'}</label>
+          <input class="form-input" id="security-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" value="" placeholder="09123456789">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="security-phone-password">رمز فعلی${passOptional ? ' (اگر با گوگل وارد شده‌ای و رمز نداری، خالی بگذار)' : ''}</label>
+          <input class="form-input" id="security-phone-password" type="password" autocomplete="current-password">
+        </div>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+        <button type="button" class="btn btn-primary" id="phone-change-send" onclick="_requestPhoneChange()">📩 ارسال کد تأیید به این شماره</button>
+      </div>
+      <div id="phone-change-code-row" style="display:none;margin-top:10px;gap:8px;flex-wrap:wrap;align-items:center">
+        <input class="form-input" id="phone-change-code" inputmode="numeric" autocomplete="one-time-code" maxlength="5" placeholder="کد ۵ رقمی" dir="ltr" style="width:130px;text-align:center;letter-spacing:4px">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_confirmPhoneChange()">تأیید و ذخیره شماره</button>
+      </div>
+      <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:8px">${phone ? 'شماره‌ی فعلی تا وقتی کد شماره‌ی جدید را نزنی عوض نمی‌شود.' : 'با تأیید شماره، ورود با کد پیامکی و بازیابی رمز فعال می‌شود.'}</div>
+    </div>
+`;
+}
+
+function _togglePhoneChange() {
+  const f = document.getElementById('phone-change-form');
+  if (!f) return;
+  const open = f.style.display === 'none';
+  f.style.display = open ? '' : 'none';
+  if (open) document.getElementById('security-phone')?.focus();
+}
+
+let _phoneChangeTarget = '';
+async function _requestPhoneChange() {
+  const phone = enDigits(document.getElementById('security-phone')?.value || '').replace(/\D/g, '');
+  const currentPassword = document.getElementById('security-phone-password')?.value || '';
+  if (!/^09\d{9}$/.test(phone)) return showToast('شماره تماس باید ۱۱ رقم و با ۰۹ شروع شود', 'error');
+  const btn = document.getElementById('phone-change-send');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await _apiFetch('/api/auth/phone/change/request', { method: 'POST', body: JSON.stringify({ phone, current_password: currentPassword }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || data.error || 'ارسال کد انجام نشد');
+    if (data.already) { showToast('این همان شماره‌ی تأییدشده‌ی فعلی است', 'success'); if (btn) btn.disabled = false; return; }
+    _phoneChangeTarget = phone;
+    const row = document.getElementById('phone-change-code-row');
+    if (row) row.style.display = 'flex';
+    document.getElementById('phone-change-code')?.focus();
+    showToast('کد تأیید به شماره‌ی جدید پیامک شد', 'success');
+    if (btn) {
+      let left = 90;
+      const t = setInterval(() => {
+        if (!document.body.contains(btn)) { clearInterval(t); return; }
+        btn.textContent = left > 0 ? `ارسال دوباره (${fa(left)})` : '📩 ارسال دوباره';
+        btn.disabled = left > 0;
+        if (left-- <= 0) clearInterval(t);
+      }, 1000);
+    }
+  } catch (e) {
+    showToast(e.message || 'ارسال کد انجام نشد', 'error');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function _confirmPhoneChange() {
+  const code = enDigits(document.getElementById('phone-change-code')?.value || '').replace(/\D/g, '');
+  if (code.length !== 5) return showToast('کد ۵ رقمی را وارد کن', 'error');
+  if (!_phoneChangeTarget) return showToast('اول کد تأیید را بفرست', 'error');
+  try {
+    const res = await _apiFetch('/api/auth/phone/change/confirm', { method: 'POST', body: JSON.stringify({ phone: _phoneChangeTarget, code }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'کد درست نیست');
+    _sbUser = { ..._sbUser, phone: data.phone || _phoneChangeTarget, phone_verified: true };
+    _authSaveSession({ token: _sbSession?.token, user: _sbUser });
+    _phoneChangeTarget = '';
+    showToast('شماره‌ی جدید ثبت و تأیید شد ✓', 'success');
+    renderSettings();
+  } catch (e) { showToast(e.message || 'کد درست نیست', 'error'); }
+}
+
 // ── تأیید شماره در تنظیمات ──
 function _phoneVerifyHtml() {
   if (!_sbUser?.phone) return '';
@@ -31712,7 +31832,7 @@ async function gcalImportUI() {
 async function manualBackup() {
   const result = await window.api.backup.manual();
   if (result && result.ok) {
-    localStorage.setItem('tp_last_backup_ts', String(Date.now()));
+    _recordBackupTime(Date.now());
     showToast('پشتیبان ذخیره شد ✓', 'success');
   } else {
     showToast('پشتیبان‌گیری لغو شد');
