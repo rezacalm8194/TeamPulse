@@ -285,3 +285,65 @@ test('messages: only owner and accepted members talk; others notified; unread co
     assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM shared_task_messages').get().n, 0);
   } finally { ctx.server.close(); }
 });
+
+test('outsider delivery: SMS/email only for non-members, with a one-time link, rate-limited, same response', { skip }, async () => {
+  const { createInviteDelivery } = require('../utils/inviteDelivery');
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, email TEXT, email_verified_at TEXT, google_sub TEXT, google_email TEXT,
+      phone TEXT, phone_verified_at TEXT, is_active INTEGER DEFAULT 1, deleted_at TEXT);`);
+  db.prepare("INSERT INTO accounts (id,name,email,email_verified_at,phone,phone_verified_at) VALUES ('E','الهام کریمی','e@x.ir','2026-01-01','09120000001','2026-01-01')").run();
+  db.prepare("INSERT INTO accounts (id,name,email,phone,phone_verified_at) VALUES ('F','فاطمه','f@x.ir','09120000002','2026-01-01')").run();
+  const smsCalls = [];
+  const mails = [];
+  const delivery = createInviteDelivery({
+    kavenegarApiKey: 'k', smsTemplate: 'tpinvite', smtpUrl: 'smtp://x', mailFrom: 'TeamPulse <no-reply@teampulse.ir>',
+    fetchImpl: async url => { smsCalls.push(url); return { ok: true, json: async () => ({ return: { status: 200 } }) }; },
+    mailer: { sendMail: async m => { mails.push(m); } },
+  });
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.user = { id: req.get('x-test-user') }; next(); });
+  app.use('/api/shared-tasks', createSharedTasksRouter({ db, requireAuth: (q, r, n) => n(), isWorkspaceActive: () => true, push: async () => {},
+    publicBaseUrl: () => 'https://teampulse.ir', delivery }));
+  const server = await new Promise(r => { const s = app.listen(0, () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api/shared-tasks`;
+  const call = async (user, method, path, body) => {
+    const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-test-user': user }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const task = (await call('E', 'POST', '/', { workspace: 'default', todo_id: '1', title: 'عروس RAK', date_jalali: '1405/09/20', time: '10:30', owner_name: 'الهام کریمی' })).body.task;
+    const member = await call('E', 'POST', `/${task.id}/members`, { phone: '09120000002' });
+    const outsider = await call('E', 'POST', `/${task.id}/members`, { phone: '09129999999' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(smsCalls.length, 1, 'member is not texted; outsider is');
+    assert.match(smsCalls[0], /receptor=09129999999/);
+    assert.match(smsCalls[0], /template=tpinvite/);
+    assert.match(smsCalls[0], /token10=/);
+    assert.deepEqual(Object.keys(member.body.member).sort(), Object.keys(outsider.body.member).sort(), 'same response shape');
+    assert.equal(outsider.body.member.via_link, false);
+    // کد پیامک همان لینک یک‌بارمصرف است.
+    const code = decodeURIComponent(smsCalls[0].match(/[?&]token=([^&]+)/)[1]);
+    db.prepare("INSERT INTO accounts (id,name,email) VALUES ('N','تازه‌وارد','n@x.ir')").run();
+    const prev = await call('N', 'GET', `/link/${code}`);
+    assert.equal(prev.status, 200);
+    assert.equal(prev.body.title, 'عروس RAK');
+    assert.equal((await call('N', 'POST', `/link/${code}/respond`, { status: 'accepted' })).status, 200);
+    const mine = (await call('E', 'GET', '/mine?workspace=default')).body.tasks[0].members.find(m => m.target === '09129999999');
+    assert.equal(mine.status, 'accepted');
+    assert.equal(mine.name, 'تازه‌وارد');
+    // ایمیل برای غیرعضو با لینک /i/
+    await call('E', 'POST', `/${task.id}/members`, { email: 'friend@gmail.com' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, 'friend@gmail.com');
+    assert.match(mails[0].html, /https:\/\/teampulse\.ir\/i\/[A-Za-z0-9_-]{20,}/);
+    // سقف ۲ دعوت در روز برای یک شماره
+    const t2 = (await call('E', 'POST', '/', { workspace: 'default', todo_id: '2', title: 'دوم' })).body.task;
+    const t3 = (await call('E', 'POST', '/', { workspace: 'default', todo_id: '3', title: 'سوم' })).body.task;
+    await call('E', 'POST', `/${t2.id}/members`, { phone: '09129999999' });
+    await call('E', 'POST', `/${t3.id}/members`, { phone: '09129999999' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(smsCalls.length, 2, 'third SMS to the same number in a day is not sent');
+  } finally { server.close(); }
+});

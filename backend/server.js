@@ -246,6 +246,13 @@ app.get('/app', applyCsp, (req, res) => {
   setStaticCacheHeaders(res, appHtmlPath, req, cspValue);
   res.sendFile(appHtmlPath);
 });
+// لینک کوتاه دعوت کار مشترک در پیامک/ایمیل: teampulse.ir/i/<کد> → app.html?shared_task=<کد>
+app.get('/i/:token', (req, res) => {
+  const token = String(req.params.token || '');
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return res.redirect(302, '/app.html');
+  res.set('Cache-Control', 'no-store');
+  res.redirect(302, '/app.html?shared_task=' + token);
+});
 app.use('/api', (req, res) => res.status(404).json({
   error: 'api_route_not_found',
   path: req.originalUrl,

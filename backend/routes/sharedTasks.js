@@ -177,6 +177,9 @@ function ensureSharedTasksSchema(db) {
   if (!memCols.has('remind_mins')) db.exec(`ALTER TABLE shared_task_members ADD COLUMN remind_mins TEXT NOT NULL DEFAULT '[120]'`);
   // دعوت با لینک (مرحله ۴): ردیف عضو بدون شماره/ایمیل؛ اولین حسابی که لینک را بپذیرد صاحبش می‌شود.
   if (!memCols.has('link_token_hash')) db.exec('ALTER TABLE shared_task_members ADD COLUMN link_token_hash TEXT');
+  // رساندن دعوت به غیرعضو با پیامک/ایمیل (۱۴۰۵/۰۹/۱۲)؛ فقط داخلی، به سازنده نشان داده نمی‌شود.
+  if (!memCols.has('delivered_at')) db.exec('ALTER TABLE shared_task_members ADD COLUMN delivered_at TEXT');
+  if (!memCols.has('delivered_via')) db.exec('ALTER TABLE shared_task_members ADD COLUMN delivered_via TEXT');
   if (!memCols.has('link_expires_at')) db.exec('ALTER TABLE shared_task_members ADD COLUMN link_expires_at TEXT');
   if (!memCols.has('reminded_keys')) db.exec(`ALTER TABLE shared_task_members ADD COLUMN reminded_keys TEXT NOT NULL DEFAULT '[]'`);
   // پیام کوتاه روی کار مشترک (مرحله ۶)
@@ -270,8 +273,8 @@ function createSharedTasksRouter(deps) {
     return {
       id: m.id,
       target: m.target_email || m.target_phone || (m.link_token_hash ? 'لینک دعوت' : ''),
-      via_link: !!m.link_token_hash,
-      link_expired: !!(m.link_token_hash && !m.account_id && m.link_expires_at && m.link_expires_at < nowSql()),
+      via_link: !!(m.link_token_hash && !m.target_email && !m.target_phone),
+      link_expired: !!(m.link_token_hash && !m.target_email && !m.target_phone && !m.account_id && m.link_expires_at && m.link_expires_at < nowSql()),
       name: m.status === 'accepted' || m.status === 'maybe' || m.status === 'declined' || (m.account_id && !m.target_email && !m.target_phone) ? m.member_name : '',
       status: m.status,
       done: !!m.done_at,
@@ -328,7 +331,8 @@ function createSharedTasksRouter(deps) {
     const tasks = db.prepare("SELECT * FROM shared_tasks WHERE owner_account_id=? AND owner_workspace_id=? AND status='active' ORDER BY created_at DESC LIMIT 500").all(req.user.id, ws);
     const members = db.prepare("SELECT * FROM shared_task_members WHERE task_id=? AND status<>'removed' ORDER BY invited_at");
     res.json({ tasks: tasks.map(t => ({ ...taskView(t), todo_id: t.owner_todo_id, members: members.all(t.id).map(memberView),
-      ...messageStats(t.id, req.user.id, t.owner_seen_at) })) });
+      ...messageStats(t.id, req.user.id, t.owner_seen_at) })),
+      delivery: { sms: !!deps.delivery?.smsEnabled, email: !!deps.delivery?.emailEnabled } });
   });
 
   // همکاران اخیر (مرحله ۵): کسانی که قبلاً دعوت کار مشترکِ همین سازنده را پذیرفته‌اند (یا «شاید» زده‌اند).
@@ -387,10 +391,41 @@ function createSharedTasksRouter(deps) {
     const target = findAccountByTarget(email, phone);
     if (target && target.id !== req.user.id) {
       notify(target.id, `دعوت به کار مشترک از ${task.owner_name || 'یک همکار'}`, `${task.title} — برای پذیرفتن، فهرست کارهای تیم‌پالس را باز کنید.`);
+    } else if (!target) {
+      deliverToOutsider(req, task, id, { email, phone });
     }
-    // عمداً نمی‌گوییم حسابی با این شماره/ایمیل هست یا نه.
+    // عمداً نمی‌گوییم حسابی با این شماره/ایمیل هست یا نه (پاسخ در هر حالت یکی است).
     res.json({ member: memberView(db.prepare('SELECT * FROM shared_task_members WHERE id=?').get(id)) });
   });
+
+  // غیرعضو: لینک یک‌بارمصرف روی همین ردیف دعوت ساخته و با پیامک یا ایمیل فرستاده می‌شود.
+  // فقط اگر پنل پیامک/ایمیل تنظیم شده باشد. سقف: ۲۰ پیامک و ۳۰ ایمیل در روز برای هر سازنده،
+  // و برای هر شماره/ایمیل حداکثر ۲ دعوت در روز از همه‌ی سازنده‌ها (جلوی مزاحمت).
+  function deliverToOutsider(req, task, memberId, { email, phone }) {
+    const delivery = deps.delivery;
+    if (!delivery || (phone ? !delivery.smsEnabled : !delivery.emailEnabled)) return;
+    const base = typeof deps.publicBaseUrl === 'function' ? deps.publicBaseUrl(req) : '';
+    if (!base) return;
+    const via = phone ? 'sms' : 'email';
+    const since = nowSql(-86400000);
+    const ownerSent = db.prepare(`SELECT COUNT(*) AS n FROM shared_task_members m JOIN shared_tasks t ON t.id=m.task_id
+      WHERE t.owner_account_id=? AND m.delivered_via=? AND m.delivered_at > ?`).get(req.user.id, via, since).n;
+    if (ownerSent >= (phone ? 20 : 30)) return;
+    const targetSent = db.prepare(`SELECT COUNT(*) AS n FROM shared_task_members WHERE ${phone ? 'target_phone' : 'target_email'}=?
+      AND delivered_via=? AND delivered_at > ?`).get(phone || email, via, since).n;
+    if (targetSent >= 2) return;
+    const token = crypto.randomBytes(16).toString('base64url');
+    db.prepare('UPDATE shared_task_members SET link_token_hash=?, link_expires_at=?, delivered_at=?, delivered_via=? WHERE id=?')
+      .run(hashToken(token), nowSql(LINK_TTL_DAYS * 86400000), nowSql(), via, memberId);
+    const ownerName = task.owner_name || account(req.user.id)?.name || '';
+    const when = [task.date_jalali, task.time].filter(Boolean).join(' · ساعت ');
+    const job = phone
+      ? delivery.sms(phone, { ownerName, code: token })
+      : delivery.email(email, { ownerName, title: task.title, when, url: `${base}/i/${token}` });
+    Promise.resolve(job).catch(() => {
+      try { db.prepare('UPDATE shared_task_members SET delivered_via=? WHERE id=?').run(via + '_failed', memberId); } catch (_) {}
+    });
+  }
 
   function invitesToday(userId) {
     return db.prepare(`SELECT COUNT(*) AS n FROM shared_task_members m JOIN shared_tasks t ON t.id=m.task_id

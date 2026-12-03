@@ -6341,6 +6341,8 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
   window._todoSubtaskDraft = [];
   window._tpQuickCat = '';
   window._tpQuickFocus = false;
+  window._tpQuickInvitees = [];
+  window._tpQuickInviteOpen = false;
   window._tpFormTouched = false;
   const today = _todayJalaliStr();
   const presetRank = _parseMainTodayRank(presetMainTodayRank);
@@ -6692,6 +6694,7 @@ async function _commitNewTodos(created, relatedRankChanged) {
     if (newTodo.sync_gcal && newTodo.date_jalali) _gcal.upsertEvent(newTodo);
   });
   closeModal();
+  if ((window._tpQuickInvitees || []).length) setTimeout(() => { _tpQuickSendInvites(created); }, 600);
   showToast(created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`, 'success');
   renderTodoList();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
@@ -8901,8 +8904,84 @@ function _tpQuickOptsHtml() {
     <div class="tp-qo-row">
       ${chip('', 'دسته: خودکار', '#9d8fff')}${cats}
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🎯 به تمرکز امروز</button>
+      ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()">👥 دعوت همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
     </div>
+    <div id="tp-qo-invite-box">${window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : ''}</div>
   </div>`;
+}
+// دعوت همکار از همان پنجره‌ی «کار جدید» (۱۴۰۵/۰۹/۱۲): همکاران انتخاب‌شده بعد از ذخیره دعوت می‌شوند.
+function _tpQuickInviteBoxHtml() {
+  const picked = window._tpQuickInvitees || [];
+  const pickedKeys = new Set(picked.map(x => x.account_id || x.phone || x.email));
+  const contacts = (typeof _tpShared === 'object' ? _tpShared.contacts || [] : []).filter(c => !pickedKeys.has(c.account_id)).slice(0, 8);
+  return `<div class="tp-qo-invite-box">
+    ${picked.length ? `<div class="tp-share-contacts">${picked.map((x, i) => `<button type="button" class="tp-share-contact is-picked" onclick="_tpQuickRemoveInvitee(${i})"><span>${escapeHtml(x.name || x.phone || x.email)}</span><b>×</b></button>`).join('')}</div>` : ''}
+    ${contacts.length ? `<div class="tp-share-contacts">${contacts.map(c => `<button type="button" class="tp-share-contact" onclick="_tpQuickAddContact('${_tpSharedIdArg(c.account_id)}')"><span class="tp-share-avatar">${escapeHtml((c.name || '؟').trim().charAt(0))}</span><span>${escapeHtml(c.name)}</span><b>+</b></button>`).join('')}</div>` : ''}
+    <div class="tp-qo-invite-row">
+      <input class="form-input" id="tp-qo-invite-input" dir="ltr" autocomplete="off" placeholder="09123456789 یا name@gmail.com">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_tpQuickAddTyped()">افزودن</button>
+    </div>
+    <div class="tp-share-hint">بعد از ذخیره، دعوت برای این‌ها می‌رود. فقط برای کار یک‌باره.</div>
+  </div>`;
+}
+function _tpQuickRenderInvite() {
+  const box = document.getElementById('tp-qo-invite-box');
+  if (box) box.innerHTML = window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : '';
+  const chip = document.getElementById('tp-qo-invite');
+  const n = (window._tpQuickInvitees || []).length;
+  if (chip) { chip.classList.toggle('is-on', !!n || !!window._tpQuickInviteOpen); chip.textContent = '👥 دعوت همکار' + (n ? ' (' + fa(n) + ')' : ''); }
+}
+async function _tpQuickToggleInvite() {
+  window._tpQuickInviteOpen = !window._tpQuickInviteOpen;
+  _tpQuickRenderInvite();
+  if (window._tpQuickInviteOpen && typeof _tpSharedLoadContacts === 'function' && !(_tpShared.contacts || []).length) {
+    await _tpSharedLoadContacts();
+    _tpQuickRenderInvite();
+  }
+}
+function _tpQuickAddContact(accountId) {
+  const c = (_tpShared.contacts || []).find(x => x.account_id === accountId);
+  if (!c) return;
+  window._tpQuickInvitees = (window._tpQuickInvitees || []).concat([{ account_id: c.account_id, name: c.name }]);
+  _tpQuickRenderInvite();
+}
+function _tpQuickAddTyped() {
+  const el = document.getElementById('tp-qo-invite-input');
+  const raw = enDigits(String(el?.value || '')).trim();
+  if (!raw) return;
+  let x = null;
+  if (raw.includes('@')) { if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw)) x = { email: raw.toLowerCase() }; }
+  else { const ph = raw.replace(/\D/g, '').replace(/^98/, '0').replace(/^9/, '09'); if (/^09\d{9}$/.test(ph)) x = { phone: ph }; }
+  if (!x) return showToast('شماره موبایل یا ایمیل درست نیست', 'error');
+  window._tpQuickInvitees = (window._tpQuickInvitees || []).concat([x]);
+  _tpQuickRenderInvite();
+  setTimeout(() => document.getElementById('tp-qo-invite-input')?.focus(), 0);
+}
+function _tpQuickRemoveInvitee(i) {
+  (window._tpQuickInvitees || []).splice(i, 1);
+  _tpQuickRenderInvite();
+}
+// بعد از ذخیره: برای هر کار یک‌باره‌ی تازه، اشتراک ساخته و دعوت‌ها فرستاده می‌شود.
+async function _tpQuickSendInvites(created) {
+  const list = (window._tpQuickInvitees || []).slice();
+  window._tpQuickInvitees = [];
+  if (!list.length || typeof _tpShareEnsureTask !== 'function') return;
+  const todos = (created || []).filter(t => !t.repeat || t.repeat === 'none');
+  if (!todos.length) return showToast('دعوت همکار فقط برای کار یک‌باره است', 'error');
+  let ok = 0, fail = 0;
+  for (const t of todos) {
+    try {
+      const task = await _tpShareEnsureTask(t);
+      for (const x of list) {
+        const res = await _apiFetch('/api/shared-tasks/' + encodeURIComponent(task.id) + '/members', { method: 'POST', body: JSON.stringify(x.account_id ? { account_id: x.account_id } : x) });
+        if (res.ok) ok++; else fail++;
+      }
+    } catch (e) { fail++; }
+  }
+  if (ok) showToast(`دعوت همکار ثبت شد ✓ (${fa(ok)})`, 'success');
+  if (fail) showToast(`${fa(fail)} دعوت ثبت نشد؛ از منوی ⋮ کار دوباره امتحان کن`, 'error');
+  await _tpSharedRefresh(true);
+  _tpTodoRerender();
 }
 function _tpQuickRefreshOpts(items) {
   const box = document.getElementById('tp-quick-opts');
@@ -9259,7 +9338,9 @@ async function _tpSharedRefresh(force) {
       ]);
       if (!a.ok || !b.ok) return false;
       const incoming = (await a.json()).items || [];
-      const mine = (await b.json()).tasks || [];
+      const mineBody = await b.json();
+      const mine = mineBody.tasks || [];
+      _tpShared.delivery = mineBody.delivery || {};
       const before = JSON.stringify([_tpShared.incoming, _tpShared.mine]);
       _tpShared.incoming = incoming;
       _tpShared.mine = mine;
@@ -9608,7 +9689,7 @@ function _tpShareModal(t) {
       <label class="form-label" for="tp-share-target">شماره موبایل یا جیمیل همکار</label>
       <input class="form-input" id="tp-share-target" dir="ltr" autocomplete="off" placeholder="09123456789 یا name@gmail.com">
     </div>
-    <div class="tp-share-hint">همکار باید در تیم‌پالس عضو باشد و همین شماره یا جیمیل را در حسابش تأیید کرده باشد. دعوت در فهرست کارهایش می‌آید و با «پذیرفتن» کار در برنامه‌اش ثبت می‌شود. فقط همین کار را می‌بیند، نه بقیه‌ی اطلاعات حسابت.</div>
+    <div class="tp-share-hint">${_tpShareTargetHint()}</div>
     <button type="button" class="btn btn-primary" style="width:100%;margin:6px 0 8px" onclick="_tpShareInvite('${_tpSharedIdArg(t.id)}')">📨 ارسال دعوت</button>
     <div class="tp-share-or">یا</div>
     <button type="button" class="btn btn-ghost" style="width:100%;margin:0 0 6px" onclick="_tpShareMakeLink('${_tpSharedIdArg(t.id)}')">🔗 ساخت لینک دعوت (برای واتساپ، تلگرام…)</button>
@@ -9620,6 +9701,14 @@ function _tpShareModal(t) {
     ${task ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:12px;color:var(--red)" onclick="_tpShareCancel('${_tpSharedIdArg(t.id)}')">لغو اشتراک این کار</button>` : ''}
   `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
   setTimeout(() => document.getElementById('tp-share-target')?.focus(), 50);
+}
+function _tpShareTargetHint() {
+  const d = _tpShared.delivery || {};
+  const out = d.sms && d.email ? 'اگر عضو نباشد، لینک دعوت برایش پیامک یا ایمیل می‌شود.'
+    : d.sms ? 'اگر با شماره دعوت کنی و عضو نباشد، لینک دعوت برایش پیامک می‌شود. برای ایمیلِ غیرعضو از «ساخت لینک» استفاده کن.'
+    : d.email ? 'اگر با ایمیل دعوت کنی و عضو نباشد، لینک دعوت برایش ایمیل می‌شود. برای شماره‌ی غیرعضو از «ساخت لینک» استفاده کن.'
+    : 'اگر همکار هنوز عضو تیم‌پالس نیست، از «ساخت لینک دعوت» پایین استفاده کن و لینک را برایش بفرست.';
+  return 'اگر همکار عضو تیم‌پالس است و همین شماره یا جیمیل را تأیید کرده، دعوت در فهرست کارهایش می‌آید. ' + out + ' او فقط همین کار را می‌بیند، نه بقیه‌ی اطلاعات حسابت.';
 }
 async function _tpShareEnsureTask(t) {
   let task = _tpSharedTaskForTodo(t);
