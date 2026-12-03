@@ -6718,3 +6718,91 @@ body.light .tp-todo-sticky { background:var(--bg); }
 body:not(.light) input.form-input:-webkit-autofill,
 body:not(.light) input.form-input:-webkit-autofill:hover,
 body:not(.light) input.form-input:-webkit-autofill:focus { -webkit-box-shadow:0 0 0 1000px var(--bg2) inset !important; -webkit-text-fill-color:var(--text) !important; caret-color:var(--text); transition:background-color 9999s ease-out 0s; }
+/* ═══ تقویم ادغام‌شده در فهرست کارها (۱۴۰۵/۰۹/۱۲) ═══ */
+button.tp-wk-month { font-family:var(--font); display:inline-flex; align-items:center; gap:5px; padding:4px 10px; margin-inline-start:-6px; border-radius:9px; border:1px solid transparent; background:transparent; cursor:pointer; transition:background .15s, border-color .15s; }
+button.tp-wk-month:hover { background:var(--bg2); border-color:var(--border2); }
+.tp-wk-caret { font-size:10px; color:var(--text3); transition:transform .2s; }
+button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translateY(1px); }
+.tp-todo-sticky.is-cal-open { position:relative; }
+.tp-cal { max-width:680px; margin:0 auto; outline:none; animation:tpCalIn .18s ease-out; }
+@keyframes tpCalIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+.tp-cal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 2px 8px; flex-wrap:wrap; }
+.tp-cal-nav { display:flex; align-items:center; gap:2px; }
+.tp-cal-title { font-family:var(--font); font-size:15px; font-weight:800; color:var(--text); padding:4px 10px; border-radius:9px; border:none; background:transparent; cursor:pointer; min-width:96px; }
+.tp-cal-title:hover { background:var(--bg2); color:var(--accent2); }
+.tp-cal-tools { display:flex; align-items:center; gap:6px; }
+.tp-cal-seg { display:inline-flex; padding:2px; border-radius:10px; background:var(--bg2); border:1px solid var(--border); }
+.tp-cal-seg button { font-family:var(--font); font-size:11px; font-weight:700; padding:4px 11px; border-radius:8px; border:none; background:transparent; color:var(--text2); cursor:pointer; }
+.tp-cal-seg button.is-on { background:var(--accent, #7c6af7); color:#fff; box-shadow:0 2px 8px rgba(124,106,247,.35); }
+.tp-cal-close { font-family:var(--font); width:28px; height:28px; border-radius:8px; border:1px solid var(--border2); background:var(--bg2); color:var(--text2); cursor:pointer; font-size:12px; }
+.tp-cal-close:hover { color:var(--text); background:var(--bg3); }
+
+.tp-cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+.tp-cal-wds { margin-bottom:4px; }
+.tp-cal-wd { text-align:center; font-size:11px; font-weight:700; color:var(--text3); padding:2px 0; }
+.tp-cal-wd.is-fri { color:var(--red); opacity:.8; }
+.tp-cal-cell { font-family:var(--font); position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:3px; min-height:52px; padding:7px 0 5px; border-radius:11px; border:1px solid transparent; background:transparent; color:var(--text); cursor:pointer; transition:background .15s, border-color .15s; min-width:0; }
+.tp-cal-cell:hover { background:var(--bg2); border-color:var(--border); }
+.tp-cal-cell.is-blank { cursor:default; pointer-events:none; }
+.tp-cal-num { font-size:14px; font-weight:800; line-height:1.2; font-variant-numeric:tabular-nums; }
+.tp-cal-cell.is-past .tp-cal-num { color:var(--text2); }
+.tp-cal-cell.is-holiday .tp-cal-num { color:var(--red); }
+.tp-cal-cell.is-today { border-color:rgba(124,106,247,.55); }
+.tp-cal-cell.is-today .tp-cal-num { color:var(--accent2); }
+.tp-cal-cell.is-sel { background:linear-gradient(160deg,#7c6af7,#5b4de0); border-color:transparent; box-shadow:0 4px 14px rgba(124,106,247,.35); }
+.tp-cal-cell.is-sel .tp-cal-num { color:#fff; }
+.tp-cal-cell.is-late:not(.is-sel) { background:rgba(248,113,113,.07); border-color:rgba(248,113,113,.28); }
+.tp-cal-dots { display:flex; align-items:center; justify-content:center; gap:3px; height:6px; }
+.tp-cal-dots i, .tp-cal-legend i { width:6px; height:6px; border-radius:50%; background:var(--c); display:inline-block; }
+.tp-cal-cell.is-sel .tp-cal-dots i { box-shadow:0 0 0 1.5px rgba(255,255,255,.85); }
+.tp-cal-more { font-size:9px; font-weight:800; color:var(--text3); line-height:6px; }
+.tp-cal-cell.is-sel .tp-cal-more { color:#fff; }
+.tp-cal-marks { position:absolute; top:5px; inset-inline-end:6px; display:flex; gap:2px; }
+.tp-cal-mark, .tp-cal-legend i.is-occ, .tp-cal-legend i.is-rem { width:5px; height:5px; border-radius:50%; display:inline-block; }
+.tp-cal-mark.is-occ, .tp-cal-legend i.is-occ { background:#f59e0b; }
+.tp-cal-mark.is-rem, .tp-cal-legend i.is-rem { background:transparent; box-shadow:inset 0 0 0 1.5px #fbbf24; }
+
+.tp-cal-foot { display:flex; align-items:center; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; margin:10px 2px 2px; padding-top:8px; border-top:1px dashed var(--border); }
+.tp-cal-legend { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:11px; color:var(--text3); }
+.tp-cal-legend > span { display:inline-flex; align-items:center; gap:4px; }
+.tp-cal-actions { display:flex; align-items:center; gap:10px; }
+.tp-cal-rep { display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--text2); cursor:pointer; user-select:none; }
+.tp-cal-rep input { accent-color:#7c6af7; margin:0; }
+.tp-cal-occ-add { font-family:var(--font); font-size:11px; font-weight:700; padding:4px 10px; border-radius:8px; border:1px solid var(--border2); background:var(--bg2); color:var(--text2); cursor:pointer; }
+.tp-cal-occ-add:hover { color:var(--text); border-color:rgba(124,106,247,.5); }
+
+.tp-cal-year { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.tp-yr-m { padding:8px 8px 9px; border-radius:12px; border:1px solid var(--border); background:var(--bg2); cursor:pointer; transition:border-color .15s, transform .15s; }
+.tp-yr-m:hover { border-color:rgba(124,106,247,.5); transform:translateY(-1px); }
+.tp-yr-m.is-cur { border-color:rgba(124,106,247,.65); box-shadow:0 0 0 1px rgba(124,106,247,.25) inset; }
+.tp-yr-mh { display:flex; align-items:baseline; justify-content:space-between; gap:4px; margin-bottom:6px; }
+.tp-yr-mh b { font-size:12px; font-weight:800; color:var(--text); }
+.tp-yr-m.is-cur .tp-yr-mh b { color:var(--accent2); }
+.tp-yr-mh span { font-size:10px; color:var(--text3); }
+.tp-yr-g { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; }
+.tp-yr-g i { aspect-ratio:1; border-radius:3px; background:var(--bg3); display:block; }
+.tp-yr-g i.is-blank { background:transparent; }
+.tp-yr-g i.h1, .tp-cal-heatlg i.h1 { background:rgba(124,106,247,.28); }
+.tp-yr-g i.h2, .tp-cal-heatlg i.h2 { background:rgba(124,106,247,.5); }
+.tp-yr-g i.h3, .tp-cal-heatlg i.h3 { background:rgba(124,106,247,.75); }
+.tp-yr-g i.h4, .tp-cal-heatlg i.h4 { background:#7c6af7; }
+.tp-yr-g i.is-today { outline:1.5px solid #fbbf24; outline-offset:0; }
+.tp-yr-g i:not(.is-blank):hover { outline:1.5px solid var(--text2); }
+.tp-cal-heatlg { display:inline-flex; align-items:center; gap:3px; }
+.tp-cal-heatlg i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+
+.tp-day-occ { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; max-width:680px; margin:8px auto 0; }
+.tp-day-occ-chip { font-size:11px; font-weight:700; padding:3px 10px; border-radius:999px; color:#f59e0b; background:rgba(245,158,11,.10); border:1px solid rgba(245,158,11,.28); }
+.tp-day-occ-chip.is-off { color:var(--red); background:rgba(248,113,113,.10); border-color:rgba(248,113,113,.3); }
+
+@media (max-width:640px) {
+  .tp-cal-cell { min-height:46px; padding-top:6px; border-radius:9px; }
+  .tp-cal-num { font-size:13px; }
+  .tp-cal-grid { gap:2px; }
+  .tp-cal-year { grid-template-columns:repeat(2,1fr); }
+  .tp-cal-head { justify-content:center; }
+  .tp-cal-foot { flex-direction:column; align-items:stretch; }
+  .tp-cal-actions { justify-content:space-between; }
+}
+@media (min-width:900px) { .tp-cal-year { grid-template-columns:repeat(4,1fr); } .tp-cal { max-width:760px; } }
+@media (prefers-reduced-motion:reduce) { .tp-cal { animation:none; } .tp-yr-m { transition:none; } }
