@@ -248,3 +248,40 @@ test('recent collaborators: one-tap invite only for people who accepted before',
     assert.equal((await ctx.call('U', 'GET', '/contacts')).body.contacts.length, 0);
   } finally { ctx.server.close(); }
 });
+
+test('messages: only owner and accepted members talk; others notified; unread counts; author deletes', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    const task = await shared(ctx);
+    await ctx.call('E', 'POST', `/${task.id}/members`, { email: 'fateme@gmail.com' });
+    const item = (await ctx.call('F', 'GET', '/incoming')).body.items[0];
+    assert.equal((await ctx.call('F', 'POST', `/tasks/${task.id}/messages`, { body: 'سلام' })).status, 404, 'pending invitee cannot write');
+    await ctx.call('F', 'POST', `/incoming/${item.id}/respond`, { status: 'accepted' });
+    ctx.pushes.length = 0;
+    const sent = await ctx.call('F', 'POST', `/tasks/${task.id}/messages`, { body: '  من ۱۰ دقیقه دیرتر می‌رسم  ' });
+    assert.equal(sent.status, 200);
+    assert.equal(sent.body.message.body, 'من ۱۰ دقیقه دیرتر می‌رسم');
+    assert.equal(ctx.pushes.length, 1);
+    assert.equal(ctx.pushes[0][0], 'E', 'owner is notified, not the author');
+    let mine = (await ctx.call('E', 'GET', '/mine?workspace=default')).body.tasks[0];
+    assert.equal(mine.message_count, 1);
+    assert.equal(mine.unread_count, 1);
+    const thread = await ctx.call('E', 'GET', `/tasks/${task.id}/messages`);
+    assert.equal(thread.body.messages.length, 1);
+    assert.equal(thread.body.messages[0].mine, false);
+    assert.equal(thread.body.messages[0].author, 'فاطمه حسن‌تبار');
+    mine = (await ctx.call('E', 'GET', '/mine?workspace=default')).body.tasks[0];
+    assert.equal(mine.unread_count, 0, 'opening the thread marks it read');
+    assert.equal((await ctx.call('U', 'GET', `/tasks/${task.id}/messages`)).status, 404, 'outsider cannot read');
+    assert.equal((await ctx.call('F', 'POST', `/tasks/${task.id}/messages`, { body: '   ' })).status, 400);
+    const long = await ctx.call('E', 'POST', `/tasks/${task.id}/messages`, { body: 'x'.repeat(900) });
+    assert.equal(long.body.message.body.length, 500);
+    assert.equal((await ctx.call('E', 'DELETE', `/tasks/${task.id}/messages/${sent.body.message.id}`)).status, 404, 'only the author deletes');
+    assert.equal((await ctx.call('F', 'DELETE', `/tasks/${task.id}/messages/${sent.body.message.id}`)).status, 200);
+    assert.equal((await ctx.call('F', 'GET', `/tasks/${task.id}/messages`)).body.messages.length, 1);
+    await ctx.call('E', 'POST', `/${task.id}/cancel`);
+    assert.equal((await ctx.call('F', 'POST', `/tasks/${task.id}/messages`, { body: 'باشه' })).status, 409);
+    deleteSharedTasksForAccount(ctx.db, 'E');
+    assert.equal(ctx.db.prepare('SELECT COUNT(*) AS n FROM shared_task_messages').get().n, 0);
+  } finally { ctx.server.close(); }
+});

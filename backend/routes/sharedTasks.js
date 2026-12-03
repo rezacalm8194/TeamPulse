@@ -11,6 +11,8 @@ const express = require('express');
 const crypto = require('crypto');
 
 const MAX_MEMBERS = 20;
+const MESSAGE_MAX = 500;
+const MESSAGES_PER_DAY = 200;
 const LINK_TTL_DAYS = 7;
 const hashToken = token => crypto.createHash('sha256').update(String(token)).digest('hex');
 const INVITES_PER_DAY = 50;
@@ -177,6 +179,21 @@ function ensureSharedTasksSchema(db) {
   if (!memCols.has('link_token_hash')) db.exec('ALTER TABLE shared_task_members ADD COLUMN link_token_hash TEXT');
   if (!memCols.has('link_expires_at')) db.exec('ALTER TABLE shared_task_members ADD COLUMN link_expires_at TEXT');
   if (!memCols.has('reminded_keys')) db.exec(`ALTER TABLE shared_task_members ADD COLUMN reminded_keys TEXT NOT NULL DEFAULT '[]'`);
+  // پیام کوتاه روی کار مشترک (مرحله ۶)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS shared_task_messages (
+      id          TEXT PRIMARY KEY,
+      task_id     TEXT NOT NULL,
+      account_id  TEXT NOT NULL,
+      author_name TEXT NOT NULL DEFAULT '',
+      body        TEXT NOT NULL,
+      created_at  TEXT NOT NULL,
+      deleted_at  TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_shared_task_messages_task ON shared_task_messages(task_id, created_at);
+  `);
+  const taskCols = new Set(db.prepare('PRAGMA table_info(shared_tasks)').all().map(c => c.name));
+  if (!taskCols.has('owner_seen_at')) db.exec('ALTER TABLE shared_tasks ADD COLUMN owner_seen_at TEXT');
   const accCols = new Set(db.prepare('PRAGMA table_info(accounts)').all().map(c => c.name));
   if (!accCols.has('phone')) db.exec('ALTER TABLE accounts ADD COLUMN phone TEXT');
   if (!accCols.has('phone_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN phone_verified_at TEXT');
@@ -189,6 +206,10 @@ function deleteSharedTasksForAccount(db, accountId) {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_tasks'").get()) return;
   const ids = db.prepare('SELECT id FROM shared_tasks WHERE owner_account_id=?').all(accountId).map(r => r.id);
   ids.forEach(id => db.prepare('DELETE FROM shared_task_members WHERE task_id=?').run(id));
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_task_messages'").get()) {
+    ids.forEach(id => db.prepare('DELETE FROM shared_task_messages WHERE task_id=?').run(id));
+    db.prepare('DELETE FROM shared_task_messages WHERE account_id=?').run(accountId);
+  }
   db.prepare('DELETE FROM shared_tasks WHERE owner_account_id=?').run(accountId);
   db.prepare('DELETE FROM shared_task_members WHERE account_id=?').run(accountId);
 }
@@ -259,6 +280,13 @@ function createSharedTasksRouter(deps) {
       responded_at: m.responded_at || null,
     };
   }
+  // خوانده‌نشده = پیام دیگران بعد از آخرین باری که این نفر گفتگو را باز کرده.
+  function messageStats(taskId, me, seenAt) {
+    const total = db.prepare('SELECT COUNT(*) AS n FROM shared_task_messages WHERE task_id=? AND deleted_at IS NULL').get(taskId).n;
+    const unread = db.prepare(`SELECT COUNT(*) AS n FROM shared_task_messages WHERE task_id=? AND deleted_at IS NULL AND account_id<>?
+      AND created_at > ?`).get(taskId, me, seenAt || '').n;
+    return { message_count: total, unread_count: unread };
+  }
   function taskView(t) {
     return {
       id: t.id, title: t.title, note: t.note, date_jalali: t.date_jalali, time: t.time, duration_min: t.duration_min,
@@ -299,7 +327,8 @@ function createSharedTasksRouter(deps) {
     if (!ws) return;
     const tasks = db.prepare("SELECT * FROM shared_tasks WHERE owner_account_id=? AND owner_workspace_id=? AND status='active' ORDER BY created_at DESC LIMIT 500").all(req.user.id, ws);
     const members = db.prepare("SELECT * FROM shared_task_members WHERE task_id=? AND status<>'removed' ORDER BY invited_at");
-    res.json({ tasks: tasks.map(t => ({ ...taskView(t), todo_id: t.owner_todo_id, members: members.all(t.id).map(memberView) })) });
+    res.json({ tasks: tasks.map(t => ({ ...taskView(t), todo_id: t.owner_todo_id, members: members.all(t.id).map(memberView),
+      ...messageStats(t.id, req.user.id, t.owner_seen_at) })) });
   });
 
   // همکاران اخیر (مرحله ۵): کسانی که قبلاً دعوت کار مشترکِ همین سازنده را پذیرفته‌اند (یا «شاید» زده‌اند).
@@ -469,6 +498,7 @@ function createSharedTasksRouter(deps) {
       title: r.title, note: r.note, date_jalali: r.date_jalali, time: r.time, duration_min: r.duration_min,
       owner_name: r.owner_name, owner_done: !!r.owner_done, cancelled: r.task_status !== 'active',
       accepted_count: accepted, updated_at: r.task_updated_at, remind_mins: parseRemindMins(r.remind_mins),
+      ...((r.status === 'accepted' || r.status === 'maybe') ? messageStats(r.task_id, r.account_id, r.seen_version) : { message_count: 0, unread_count: 0 }),
     };
   }
   router.get('/incoming', requireAuth, (req, res) => {
@@ -514,6 +544,67 @@ function createSharedTasksRouter(deps) {
     const mins = [...new Set(raw)].sort((a, b) => b - a);
     db.prepare('UPDATE shared_task_members SET remind_mins=? WHERE id=?').run(JSON.stringify(mins), r.id);
     res.json({ ok: true, remind_mins: mins });
+  });
+
+  // ── پیام کوتاه روی کار مشترک (مرحله ۶) ──
+  // فقط سازنده و همکارانی که پذیرفته‌اند (یا «شاید» زده‌اند) می‌خوانند و می‌نویسند.
+  function threadAccess(req, res) {
+    const task = db.prepare('SELECT * FROM shared_tasks WHERE id=?').get(String(req.params.taskId || ''));
+    if (!task) { res.status(404).json({ error: 'not_found' }); return null; }
+    if (task.owner_account_id === req.user.id) return { task, member: null };
+    const member = db.prepare("SELECT * FROM shared_task_members WHERE task_id=? AND account_id=? AND status IN ('accepted','maybe')").get(task.id, req.user.id);
+    if (!member) { res.status(404).json({ error: 'not_found' }); return null; }
+    return { task, member };
+  }
+  function participants(task) {
+    const ids = new Set([task.owner_account_id]);
+    db.prepare("SELECT account_id FROM shared_task_members WHERE task_id=? AND account_id IS NOT NULL AND status IN ('accepted','maybe')").all(task.id)
+      .forEach(r => ids.add(r.account_id));
+    return [...ids];
+  }
+  function markSeen(ctx, at) {
+    if (ctx.member) db.prepare('UPDATE shared_task_members SET seen_version=? WHERE id=?').run(at, ctx.member.id);
+    else db.prepare('UPDATE shared_tasks SET owner_seen_at=? WHERE id=?').run(at, ctx.task.id);
+  }
+  router.get('/tasks/:taskId/messages', requireAuth, (req, res) => {
+    const ctx = threadAccess(req, res);
+    if (!ctx) return;
+    const rows = db.prepare(`SELECT id, account_id, author_name, body, created_at FROM shared_task_messages
+      WHERE task_id=? AND deleted_at IS NULL ORDER BY created_at, rowid LIMIT 300`).all(ctx.task.id);
+    markSeen(ctx, nowSql());
+    res.json({
+      title: ctx.task.title, cancelled: ctx.task.status !== 'active',
+      messages: rows.map(m => ({ id: m.id, mine: m.account_id === req.user.id, author: m.author_name,
+        is_owner: m.account_id === ctx.task.owner_account_id, body: m.body, created_at: m.created_at })),
+    });
+  });
+  router.post('/tasks/:taskId/messages', requireAuth, (req, res) => {
+    const ctx = threadAccess(req, res);
+    if (!ctx) return;
+    if (ctx.task.status !== 'active') return res.status(409).json({ error: 'task_cancelled', message: 'این کار لغو شده است.' });
+    const body = cleanNote(req.body?.body, MESSAGE_MAX).replace(/\n{3,}/g, '\n\n');
+    if (!body) return res.status(400).json({ error: 'empty_message' });
+    const today = db.prepare('SELECT COUNT(*) AS n FROM shared_task_messages WHERE account_id=? AND created_at > ?').get(req.user.id, nowSql(-86400000)).n;
+    if (today >= MESSAGES_PER_DAY) return res.status(429).json({ error: 'too_many_messages', message: 'تعداد پیام‌های امروز زیاد شده.' });
+    const me = account(req.user.id);
+    const author = ctx.member ? cleanText(me?.name || me?.email, 80) : (ctx.task.owner_name || cleanText(me?.name, 80));
+    const id = newId();
+    const at = nowSql();
+    // ترتیب ثابت حتی برای دو پیام در یک ثانیه: rowid در ORDER BY.
+    db.prepare('INSERT INTO shared_task_messages (id, task_id, account_id, author_name, body, created_at) VALUES (?,?,?,?,?,?)')
+      .run(id, ctx.task.id, req.user.id, author, body, at);
+    markSeen(ctx, at);
+    participants(ctx.task).filter(a => a !== req.user.id)
+      .forEach(a => notify(a, `💬 ${author || 'همکار'} · ${ctx.task.title}`, body.slice(0, 120)));
+    res.json({ message: { id, mine: true, author, is_owner: !ctx.member, body, created_at: at } });
+  });
+  router.delete('/tasks/:taskId/messages/:messageId', requireAuth, (req, res) => {
+    const ctx = threadAccess(req, res);
+    if (!ctx) return;
+    const m = db.prepare('SELECT * FROM shared_task_messages WHERE id=? AND task_id=? AND deleted_at IS NULL').get(String(req.params.messageId || ''), ctx.task.id);
+    if (!m || m.account_id !== req.user.id) return res.status(404).json({ error: 'not_found' });
+    db.prepare('UPDATE shared_task_messages SET deleted_at=? WHERE id=?').run(nowSql(), m.id);
+    res.json({ ok: true });
   });
 
   return router;

@@ -9264,6 +9264,7 @@ async function _tpSharedRefresh(force) {
       _tpShared.incoming = incoming;
       _tpShared.mine = mine;
       _tpSharedOwnerSyncSoon();
+      if (typeof _tpSharedSummaryFromLists === 'function') _tpSharedSummaryFromLists(incoming, mine);
       return before !== JSON.stringify([incoming, mine]);
     } catch (e) {
       return false;
@@ -9337,7 +9338,9 @@ function _tpSharedBadgeHtml(t) {
   const acc = task.members.filter(m => m.status === 'accepted').length;
   const done = task.members.filter(m => m.done).length;
   const title = task.members.map(m => (m.name || m.target) + ': ' + _tpSharedStatusLabel(m)).join('، ');
-  return `<span class="tp-shared-badge" title="${escapeHtml(title)}" onclick="event.stopPropagation();_tpOpenShareTodo('${_tpSharedIdArg(t.id)}')">👥 ${fa(acc)}/${fa(task.members.length)}${done ? ' · ✓' + fa(done) : ''}</span>`;
+  const chat = task.message_count || acc
+    ? `<span class="tp-shared-badge${task.unread_count ? ' has-unread' : ''}" onclick="event.stopPropagation();_tpSharedOpenThread('${_tpSharedIdArg(task.id)}')">💬${task.message_count ? ' ' + fa(task.message_count) : ''}${task.unread_count ? ' · ' + fa(task.unread_count) + ' تازه' : ''}</span>` : '';
+  return `<span class="tp-shared-badge" title="${escapeHtml(title)}" onclick="event.stopPropagation();_tpOpenShareTodo('${_tpSharedIdArg(t.id)}')">👥 ${fa(acc)}/${fa(task.members.length)}${done ? ' · ✓' + fa(done) : ''}</span>${chat}`;
 }
 function _tpSharedIdArg(id) {
   return String(id ?? '').replace(/[^A-Za-z0-9_-]/g, '');
@@ -9381,6 +9384,7 @@ function _tpSharedTasksHtml(day) {
         <div class="tp-shared-title">${escapeHtml(x.title)}${x.cancelled ? ' <small>لغو شد</small>' : ''}${x.status === 'maybe' ? ' <small>شاید</small>' : ''}</div>
         <div class="tp-shared-meta">با <b>${escapeHtml(x.owner_name || 'همکار')}</b>${x.accepted_count > 1 ? ' و ' + fa(x.accepted_count - 1) + ' نفر دیگر' : ''} · ${_tpSharedWhenHtml(x)}${x.owner_done ? ' · سازنده انجام داد' : ''}</div>
       </div>
+      ${_tpSharedChatBtnHtml(x.task_id, x.message_count, x.unread_count)}
       ${x.time && !x.cancelled && !x.done ? `<button type="button" class="tp-shared-bell${(x.remind_mins || []).length ? '' : ' is-off'}" onclick="_tpSharedOpenReminders('${x.id}')" title="یادآوری" aria-label="یادآوری">🔔 ${_tpSharedRemindShort(x.remind_mins)}</button>` : ''}
     </div>`).join('');
   }
@@ -9402,6 +9406,80 @@ function _tpSharedDayCount(day) {
   const k = _jalaliKey(day);
   return _tpShared.incoming.filter(x => (x.status === 'accepted' || x.status === 'maybe') && x.date_jalali && _jalaliKey(x.date_jalali) === k).length;
 }
+// ── پیام کوتاه روی کار مشترک (مرحله ۶) ──
+function _tpSharedChatBtnHtml(taskId, count, unread) {
+  if (!taskId) return '';
+  return `<button type="button" class="tp-shared-bell tp-shared-chat${unread ? ' has-unread' : ''}" onclick="_tpSharedOpenThread('${_tpSharedIdArg(taskId)}')" aria-label="پیام‌ها">💬${count ? ' ' + fa(count) : ''}${unread ? `<i>${fa(unread)}</i>` : ''}</button>`;
+}
+const _TP_SHARED_QUICK_MSGS = ['دیرتر می‌رسم', 'رسیدم', 'لوازم با من', 'تمام شد ✓'];
+async function _tpSharedOpenThread(taskId) {
+  let data;
+  try {
+    const res = await _apiFetch('/api/shared-tasks/tasks/' + encodeURIComponent(taskId) + '/messages');
+    data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'پیام‌ها باز نشد');
+  } catch (e) { return showToast(e.message || 'پیام‌ها باز نشد', 'error'); }
+  // شمارش «تازه» همان لحظه صفر شود.
+  _tpShared.mine.forEach(x => { if (x.id === taskId) x.unread_count = 0; });
+  _tpShared.incoming.forEach(x => { if (x.task_id === taskId) x.unread_count = 0; });
+  window._tpSharedThreadId = taskId;
+  if (typeof _tpSharedSummaryFromLists === 'function') _tpSharedSummaryFromLists(_tpShared.incoming, _tpShared.mine);
+  const msgs = (data.messages || []).map(m => `<div class="tp-msg${m.mine ? ' is-mine' : ''}">
+      ${m.mine ? '' : `<div class="tp-msg-author">${escapeHtml(m.author || 'همکار')}${m.is_owner ? ' <small>سازنده</small>' : ''}</div>`}
+      <div class="tp-msg-body">${escapeHtml(m.body).replace(/\n/g, '<br>')}</div>
+      <div class="tp-msg-time">${_tpSharedMsgTime(m.created_at)}${m.mine ? ` · <button type="button" class="tp-msg-del" onclick="_tpSharedDeleteMsg('${_tpSharedIdArg(taskId)}','${_tpSharedIdArg(m.id)}')">حذف</button>` : ''}</div>
+    </div>`).join('') || '<div class="tp-share-empty">هنوز پیامی نیست. هماهنگی‌های کوچک را همین‌جا بنویس؛ بقیه نوتیفیکیشن می‌گیرند.</div>';
+  openModal('💬 ' + escapeHtml(data.title || 'کار مشترک'), `
+    <div class="tp-msg-list" id="tp-msg-list">${msgs}</div>
+    ${data.cancelled ? '<div class="tp-share-hint">این کار لغو شده و پیام تازه نمی‌شود فرستاد.</div>' : `
+    <div class="tp-msg-quick">${_TP_SHARED_QUICK_MSGS.map((q, i) => `<button type="button" onclick="_tpSharedQuickMsg(${i})">${escapeHtml(q)}</button>`).join('')}</div>
+    <div class="tp-msg-compose">
+      <textarea class="form-input" id="tp-msg-input" rows="2" maxlength="500" placeholder="پیام کوتاه…"></textarea>
+      <button type="button" class="btn btn-primary" onclick="_tpSharedSendMsg()">ارسال</button>
+    </div>`}
+  `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  setTimeout(() => { const l = document.getElementById('tp-msg-list'); if (l) l.scrollTop = l.scrollHeight; }, 30);
+  _tpTodoRerender();
+}
+function _tpSharedMsgTime(at) {
+  const d = new Date(String(at || '').replace(' ', 'T') + 'Z');
+  if (isNaN(d)) return '';
+  const hm = d.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tehran' });
+  const sameDay = new Date().toDateString() === d.toDateString();
+  return sameDay ? hm : `${d.toLocaleDateString('fa-IR', { month: 'short', day: 'numeric', timeZone: 'Asia/Tehran' })} ${hm}`;
+}
+function _tpSharedQuickMsg(i) {
+  const el = document.getElementById('tp-msg-input');
+  if (el) { el.value = _TP_SHARED_QUICK_MSGS[i] || ''; _tpSharedSendMsg(); }
+}
+async function _tpSharedSendMsg() {
+  const taskId = window._tpSharedThreadId;
+  const el = document.getElementById('tp-msg-input');
+  const body = String(el?.value || '').trim();
+  if (!taskId || !body) return;
+  if (el) el.disabled = true;
+  try {
+    const res = await _apiFetch('/api/shared-tasks/tasks/' + encodeURIComponent(taskId) + '/messages', { method: 'POST', body: JSON.stringify({ body }) });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || 'ارسال نشد');
+    _tpShared.mine.forEach(x => { if (x.id === taskId) x.message_count = (x.message_count || 0) + 1; });
+    _tpShared.incoming.forEach(x => { if (x.task_id === taskId) x.message_count = (x.message_count || 0) + 1; });
+    await _tpSharedOpenThread(taskId);
+  } catch (e) {
+    if (el) el.disabled = false;
+    showToast(e.message || 'ارسال نشد', 'error');
+  }
+}
+async function _tpSharedDeleteMsg(taskId, msgId) {
+  try {
+    const res = await _apiFetch('/api/shared-tasks/tasks/' + encodeURIComponent(taskId) + '/messages/' + encodeURIComponent(msgId), { method: 'DELETE' });
+    if (!res.ok) throw new Error();
+    _tpShared.mine.forEach(x => { if (x.id === taskId) x.message_count = Math.max(0, (x.message_count || 1) - 1); });
+    _tpShared.incoming.forEach(x => { if (x.task_id === taskId) x.message_count = Math.max(0, (x.message_count || 1) - 1); });
+    await _tpSharedOpenThread(taskId);
+  } catch (e) { showToast('حذف نشد', 'error'); }
+}
+
 // یادآوری همکار (مرحله ۲): هر همکار زمان‌های خودش را دارد؛ سرور push می‌فرستد.
 const _TP_SHARED_REMIND_CHOICES = [[10, '۱۰ دقیقه قبل'], [15, '۱۵ دقیقه قبل'], [30, '۳۰ دقیقه قبل'], [60, '۱ ساعت قبل'],
   [120, '۲ ساعت قبل'], [180, '۳ ساعت قبل'], [1440, '۱ روز قبل'], [2880, '۲ روز قبل']];
