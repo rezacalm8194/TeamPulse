@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp9f5ba10b83';
+const TP_ASSET_V = 'tp31690b275f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9237,7 +9237,6 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'goals', label:'اهداف', icon:'🎯', desc:'برنامه‌ریزی و پیگیری هدف‌ها'},
   {key:'habits', label:'عادت‌ها', icon:'🔥', desc:'مدیریت عادت‌ها و گزارش انجام'},
   {key:'todolist', label:'فهرست کارها', icon:'✅', desc:'کارها، یادآوری‌ها و پیگیری روزانه'},
-  {key:'calendar', label:'تقویم', icon:'📅', desc:'تقویم کارها، مناسبت‌ها، تولدها و یادآوری‌ها'},
   {key:'instructions', label:'مرکز دانش', icon:'💡', desc:'یادداشت‌ها، پوشه‌ها و فایل‌های دانشی'},
   {key:'staff', label:'حساب پرسنل و اعضا', icon:'💼', desc:'پرسنل، اعضای پرداختی، نقش‌ها، حقوق و یادآوری‌ها'},
   {key:'customerlist', label:'لیست مشتریان', icon:'📋', desc:'نمای جدولی مشتریان و اطلاعات تماس'},
@@ -11447,6 +11446,13 @@ async function renderPage() {
   }
   if (_sbSession?.token && requestedPage !== 'home') {
     try { await _ensureDocumentParts(_partsForPage(requestedPage)); } catch (e) {}
+  }
+  // صفحه‌ی تقویم با فهرست کارها ادغام شد (۱۴۰۵/۰۹/۱۲): تقویم ماه داخل فهرست کارها باز می‌شود
+  if (currentPage === 'calendar') {
+    currentPage = 'todolist';
+    window._tpTodoCalOpenOnLoad = true;
+    if (typeof _tpTodoCalSetMode === 'function') { _tpTodoCalMode = 'month'; _tpTodoCalYM = null; }
+    updatePageTitle();
   }
   if (currentPage === 'reminders') {
     currentPage = 'payments';
@@ -21248,7 +21254,7 @@ async function init() {
 
 const BN_STORAGE_KEY = 'teampulse_bn_pages';
 const DEFAULT_BN_PAGES = ['home', 'students', 'todolist', 'dashboard'];
-const BN_FILL_POOL = ['home', 'students', 'todolist', 'dashboard', 'calendar', 'goals', 'habits', 'instructions'];
+const BN_FILL_POOL = ['home', 'students', 'todolist', 'dashboard', 'goals', 'habits', 'instructions'];
 
 const BN_PAGE_DEFS = {
   home: { label: () => 'داشبورد' },
@@ -21630,7 +21636,7 @@ function applyNavOrder() {
     const group = document.getElementById('nav-group-plan');
     const list = document.getElementById('nav-plan-list');
     if (!group || !list) return;
-    const planOrder = ['goals', 'habits', 'todolist', 'calendar'];
+    const planOrder = ['goals', 'habits', 'todolist'];
     const items = {};
     planOrder.forEach(p => { if (navItems[p]) items[p] = navItems[p]; });
     sidebar.querySelectorAll('a.nav-item[data-plan]').forEach(a => { items[a.dataset.page] = items[a.dataset.page] || a; });
@@ -31595,7 +31601,7 @@ function _refreshPlanBadgesFromDb(){
 function toggleSidebar(){const sb=document.getElementById('sidebar');if(sb&&sb.classList.contains('open')){closeSidebar();}else{openSidebar();}}
 
 /* ── گروه برنامه‌ریزی: هدر جمع‌شونده + ریل + بج ── */
-const _PLAN_PAGES = ['goals', 'habits', 'todolist', 'calendar'];
+const _PLAN_PAGES = ['goals', 'habits', 'todolist'];
 function _togglePlanGroup(e){
   if (e) { e.preventDefault(); e.stopPropagation(); }
   const g = document.getElementById('nav-group-plan');
@@ -33657,7 +33663,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'payments', tab: 'reminders', label: 'یادآوری پرداخت', icon: '🔔', keys: 'reminders یادآوری' },
   { page: 'staff', tab: '', label: 'حساب پرسنل و اعضا', icon: '🧑‍💼', keys: 'پرسنل staff' },
   { page: 'todolist', tab: '', label: 'فهرست کارها', icon: '✅', keys: 'کار todo' },
-  { page: 'calendar', tab: '', label: 'تقویم', icon: '📅', keys: 'calendar' },
+  { page: 'todolist', tab: '', label: 'تقویم (در فهرست کارها)', icon: '📅', keys: 'calendar تقویم' },
   { page: 'goals', tab: '', label: 'اهداف', icon: '🎯', keys: 'goals' },
   { page: 'habits', tab: '', label: 'عادت‌ها', icon: '🔥', keys: 'habits' },
   { page: 'instructions', tab: '', label: 'مرکز دانش', icon: '💡', keys: 'دانش instructions' },

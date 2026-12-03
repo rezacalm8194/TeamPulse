@@ -8341,7 +8341,7 @@ function _tpTodoWeekStripHtml(index, days) {
   const showToday = !thisWeek || selK !== todayK;
   return `<div class="tp-wk" ontouchstart="_tpTodoWeekTouchStart(event)" ontouchend="_tpTodoWeekTouchEnd(event)">
     <div class="tp-wk-head">
-      <span class="tp-wk-month">${monthLabel}</span>
+      <button type="button" class="tp-wk-month" onclick="_tpTodoCalSetMode('month')" aria-expanded="false" title="باز کردن تقویم ماه و سال">${monthLabel}<span class="tp-wk-caret" aria-hidden="true">▾</span></button>
       ${showToday ? '<button type="button" class="tp-wk-today" onclick="_tpTodoGoToday()">امروز</button>' : ''}
     </div>
     <div class="tp-wk-row">
@@ -8374,7 +8374,289 @@ function _tpTodoHeaderHtml(selDay) {
   const today = _todayJalaliStr();
   if (!all.some(d => _jalaliKey(d) === _jalaliKey(today))) all.push(today);
   const index = _tpTodoDayIndex(all);
-  return `<div class="tp-todo-sticky">${_tpTodoWeekStripHtml(index, days)}${_tpTodoCatChipsHtml(index, selDay)}</div>`;
+  const open = _tpTodoCalMode === 'month' || _tpTodoCalMode === 'year';
+  const top = open ? _tpTodoCalPanelHtml() : _tpTodoWeekStripHtml(index, days);
+  return `<div class="tp-todo-sticky${open ? ' is-cal-open' : ''}">${top}${_tpTodoCatChipsHtml(index, selDay)}${open ? '' : _tpTodoDayOccasionsHtml(selDay)}</div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// تقویم ادغام‌شده در فهرست کارها (۱۴۰۵/۰۹/۱۲): نوار هفته با کلیک روی عنوان ماه
+// به تقویم ماه و سال باز می‌شود؛ نقطه‌ها هم‌رنگ دسته‌بندی کارها هستند.
+// ═══════════════════════════════════════════════════════════════════════════
+var _tpTodoCalMode = (typeof window !== 'undefined' && window._tpTodoCalOpenOnLoad) ? 'month' : 'week'; // week | month | year
+var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا میلادی)
+var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
+var _tpTodoCalTouchX = null;
+var _TP_TODO_MONTH_WD = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
+
+// روزهای یک ماهِ تقویم حساب، به فرمت ذخیره (رشته‌ی شمسی)
+function _tpTodoCalMonthDays(ym) {
+  const [a, b] = DateService.monthRange(ym);
+  const out = [];
+  let cur = _jalaliParse(a);
+  const endK = _jalaliKey(b);
+  for (let i = 0; i < 32; i++) {
+    const d = _formatJalali(...cur);
+    if (_jalaliKey(d) > endK) break;
+    out.push(d);
+    cur = _addDays(cur[0], cur[1], cur[2], 1);
+  }
+  return out;
+}
+// شماره‌ی روز در تقویم حساب
+function _tpTodoCalDayNum(day) {
+  const p = _jalaliParse(day);
+  if (!DateService.isGregorian()) return p[2];
+  return jalaliToGregorian(p[0], p[1], p[2])[2];
+}
+function _tpTodoCalCurYM() {
+  if (!_tpTodoCalYM) {
+    // ماهِ هفته‌ای که الان روی نوار دیده می‌شود (وسط هفته)
+    const wk = _tpTodoWeekDays();
+    _tpTodoCalYM = DateService.monthOf(wk[3] || _tpTodoSelectedDay()) || DateService.currentMonth();
+  }
+  return _tpTodoCalYM;
+}
+function _tpTodoCalSetMode(mode) {
+  _tpTodoCalMode = (mode === 'month' || mode === 'year') ? mode : 'week';
+  if (_tpTodoCalMode === 'week') _tpTodoCalYM = null;
+  else _tpTodoCalCurYM();
+  _tpTodoRerender();
+}
+// کلیک روی عنوان: هفته → ماه → سال
+function _tpTodoCalCycle() {
+  _tpTodoCalSetMode(_tpTodoCalMode === 'week' ? 'month' : (_tpTodoCalMode === 'month' ? 'year' : 'month'));
+}
+function _tpTodoCalShift(dir) {
+  const ym = _tpTodoCalCurYM();
+  _tpTodoCalYM = _tpTodoCalMode === 'year' ? { y: ym.y + (+dir || 0), m: ym.m } : DateService.shiftMonth(ym, +dir || 0);
+  _tpTodoRerender();
+}
+function _tpTodoCalToday() {
+  _tpTodoCalYM = DateService.currentMonth();
+  _tpTodoGoToday();
+}
+function _tpTodoCalPickDay(day) {
+  _tpTodoCalMode = 'week';
+  _tpTodoCalYM = null;
+  _tpTodoSelectDay(day);
+  try { const el = document.querySelector('.tp-todo-sticky'); if (el) el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+}
+function _tpTodoCalPickMonth(y, m) {
+  _tpTodoCalYM = { y: +y, m: +m };
+  _tpTodoCalSetMode('month');
+}
+function _tpTodoCalToggleRepeats() {
+  _tpTodoCalRepeats = !_tpTodoCalRepeats;
+  _tpTodoLsSet('tp_todo_cal_repeats', _tpTodoCalRepeats ? '1' : '0');
+  _tpTodoRerender();
+}
+function _tpTodoCalAddOccasion() {
+  const d = _tpTodoSelectedDay();
+  if (typeof openAddTodoCalendarEvent === 'function') openAddTodoCalendarEvent(d, 'custom');
+}
+function _tpTodoCalTouchStart(ev) {
+  const t = ev && ev.touches && ev.touches[0];
+  _tpTodoCalTouchX = t ? t.clientX : null;
+}
+function _tpTodoCalTouchEnd(ev) {
+  const t = ev && ev.changedTouches && ev.changedTouches[0];
+  if (_tpTodoCalTouchX == null || !t) return;
+  const dx = t.clientX - _tpTodoCalTouchX;
+  _tpTodoCalTouchX = null;
+  if (Math.abs(dx) < 50) return;
+  _tpTodoCalShift(dx > 0 ? 1 : -1);
+}
+function _tpTodoCalEsc(ev) {
+  if (ev && ev.key === 'Escape' && _tpTodoCalMode !== 'week') _tpTodoCalSetMode('week');
+}
+
+// شمارش کارها در بازه‌ی [fromKey, toKey] به تفکیک دسته (با رعایت فیلتر دسته‌بندی)
+function _tpTodoCalIndex(fromKey, toKey) {
+  const todayKey = _jalaliKey(_todayJalaliStr());
+  const idx = {};
+  const bump = (k, cat, done) => {
+    if (k < fromKey || k > toKey) return;
+    const b = idx[k] || (idx[k] = { total: 0, open: 0, done: 0, cats: {} });
+    b.total++;
+    if (done) b.done++; else b.open++;
+    b.cats[cat] = (b.cats[cat] || 0) + 1;
+  };
+  (_db.todos || []).forEach(t => {
+    if (!t || !_todoCanView(t) || !_todoIsMineScope(t) || !_tpTodoCatMatch(t)) return;
+    if (t.archived && !t.done) return;
+    const isRepeat = !!(t.repeat && t.repeat !== 'none');
+    if (isRepeat && !_tpTodoCalRepeats) return;
+    const cat = _tpTodoCatOf(t);
+    const sched = _todoScheduledDate(t);
+    const sk = sched ? _jalaliKey(sched) : todayKey;
+    bump(sk, cat, !!t.done);
+    if (isRepeat && !t.done && !t.archived && toKey > todayKey) {
+      let cursor = { ...t };
+      for (let n = 0; n < 400; n++) {
+        const nd = _calcNextRepeatDate(cursor);
+        if (!nd) break;
+        const nk = _jalaliKey(nd);
+        if (!nk || nk > toKey) break;
+        if (nk > todayKey && nk !== sk) bump(nk, cat, false);
+        if (nd === cursor.date_jalali) break;
+        cursor = { ...cursor, date_jalali: nd };
+      }
+    }
+  });
+  return idx;
+}
+
+function _tpTodoCalIsHoliday(day) {
+  const [jy, jm, jd] = _jalaliParse(day);
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  if (new Date(gy, gm - 1, gd).getDay() === 5) return true; // جمعه
+  try { return typeof _todoOfficialHolidaysForDate === 'function' && _todoOfficialHolidaysForDate(day).length > 0; } catch (e) { return false; }
+}
+function _tpTodoCalOccasions(day) {
+  const out = [];
+  try { if (typeof _todoBuiltInOccasions === 'function') _todoBuiltInOccasions(day, true).forEach(e => out.push(e)); } catch (e) {}
+  try { if (typeof _todoCustomEvents === 'function') _todoCustomEvents(day, true).forEach(e => out.push(e)); } catch (e) {}
+  return out;
+}
+function _tpTodoCalReminderCount(day) {
+  let n = 0;
+  try { if (typeof _todoCalendarPaymentReminders === 'function') n += _todoCalendarPaymentReminders(day, true).length; } catch (e) {}
+  try { if (typeof _todoCalendarKeyEvents === 'function') n += _todoCalendarKeyEvents(day, true).length; } catch (e) {}
+  return n;
+}
+function _tpTodoCalWeekdayIdx(day) {
+  const [jy, jm, jd] = _jalaliParse(day);
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  return (new Date(gy, gm - 1, gd).getDay() + 1) % 7; // ۰ = شنبه
+}
+function _tpTodoCalDots(b) {
+  if (!b || !b.total) return '<span class="tp-cal-dots"></span>';
+  const order = ['general', 'clients', 'routine', 'personal'];
+  const dots = [];
+  order.forEach(c => { for (let i = 0; i < (b.cats[c] || 0) && dots.length < 3; i++) dots.push(c); });
+  const more = b.total > 3 ? '<span class="tp-cal-more">+</span>' : '';
+  return `<span class="tp-cal-dots">${dots.map(c => `<i style="--c:${_tpTodoCatColor(c)}"></i>`).join('')}${more}</span>`;
+}
+
+function _tpTodoCalMonthHtml(ym) {
+  const days = _tpTodoCalMonthDays(ym);
+  const first = days[0];
+  const last = days[days.length - 1];
+  const todayK = _jalaliKey(_todayJalaliStr());
+  const selK = _jalaliKey(_tpTodoSelectedDay());
+  const idx = _tpTodoCalIndex(_jalaliKey(first), _jalaliKey(last));
+  const off = _tpTodoCalWeekdayIdx(first);
+  let cells = '';
+  for (let i = 0; i < off; i++) cells += '<span class="tp-cal-cell is-blank"></span>';
+  for (const day of days) {
+    const d = _tpTodoCalDayNum(day);
+    const k = _jalaliKey(day);
+    const b = idx[k];
+    const occ = _tpTodoCalOccasions(day);
+    const rem = _tpTodoCalReminderCount(day);
+    const cls = ['tp-cal-cell'];
+    if (k === todayK) cls.push('is-today');
+    if (k === selK) cls.push('is-sel');
+    if (k < todayK) cls.push('is-past');
+    if (_tpTodoCalIsHoliday(day)) cls.push('is-holiday');
+    if (b && b.open && k < todayK) cls.push('is-late');
+    const tip = [jalaliWeekdayName(day) + ' ' + DateService.disp(day)];
+    if (b && b.total) tip.push(fa(b.total) + ' کار' + (b.open ? ` (${fa(b.open)} باز)` : ''));
+    occ.forEach(e => tip.push((_todoEventTypeMeta(e.type).icon || '') + ' ' + (e.title || '')));
+    if (rem) tip.push('🔔 ' + fa(rem) + ' یادآور');
+    const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');
+    cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
+      ${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}
+      <span class="tp-cal-num">${fa(d)}</span>
+      ${_tpTodoCalDots(b)}
+    </button>`;
+  }
+  const head = _TP_TODO_MONTH_WD.map((w, i) => `<span class="tp-cal-wd${i === 6 ? ' is-fri' : ''}">${w}</span>`).join('');
+  return `<div class="tp-cal-month" ontouchstart="_tpTodoCalTouchStart(event)" ontouchend="_tpTodoCalTouchEnd(event)">
+    <div class="tp-cal-grid tp-cal-wds">${head}</div>
+    <div class="tp-cal-grid">${cells}</div>
+  </div>`;
+}
+
+function _tpTodoCalYearHtml(y) {
+  const monthsDays = Array.from({ length: 12 }, (_, i) => _tpTodoCalMonthDays({ y, m: i + 1 }));
+  const idx = _tpTodoCalIndex(_jalaliKey(monthsDays[0][0]), _jalaliKey(monthsDays[11][monthsDays[11].length - 1]));
+  const todayK = _jalaliKey(_todayJalaliStr());
+  const curM = DateService.currentMonth();
+  const heat = n => !n ? '' : (n <= 2 ? ' h1' : (n <= 5 ? ' h2' : (n <= 8 ? ' h3' : ' h4')));
+  let months = '';
+  for (let m = 1; m <= 12; m++) {
+    const mDays = monthsDays[m - 1];
+    const off = _tpTodoCalWeekdayIdx(mDays[0]);
+    let total = 0;
+    let cells = '';
+    for (let i = 0; i < off; i++) cells += '<i class="is-blank"></i>';
+    for (let d = 1; d <= mDays.length; d++) {
+      const day = mDays[d - 1];
+      const k = _jalaliKey(day);
+      const n = (idx[k] || {}).total || 0;
+      total += n;
+      const fri = (off + d - 1) % 7 === 6;
+      cells += `<i class="tp-yr-d${heat(n)}${k === todayK ? ' is-today' : ''}${fri ? ' is-fri' : ''}" title="${escapeHtml(DateService.disp(day) + (n ? ' · ' + fa(n) + ' کار' : ''))}" onclick="event.stopPropagation();_tpTodoCalPickDay('${day}')"></i>`;
+    }
+    const isCur = y === curM.y && m === curM.m;
+    months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter')_tpTodoCalPickMonth(${y},${m})">
+      <div class="tp-yr-mh"><b>${DateService.monthName(m)}</b>${total ? `<span>${fa(total)} کار</span>` : ''}</div>
+      <div class="tp-yr-g">${cells}</div>
+    </div>`;
+  }
+  return `<div class="tp-cal-year" ontouchstart="_tpTodoCalTouchStart(event)" ontouchend="_tpTodoCalTouchEnd(event)">${months}</div>`;
+}
+
+function _tpTodoCalPanelHtml() {
+  const ym = _tpTodoCalCurYM();
+  const isYear = _tpTodoCalMode === 'year';
+  const label = isYear ? `سال ${fa(ym.y)}` : DateService.monthLabel(ym);
+  const today = DateService.currentMonth();
+  const onToday = isYear ? ym.y === today.y : DateService.sameMonth(ym, today);
+  const seg = ['week', 'month', 'year'].map(m => {
+    const lbl = m === 'week' ? 'هفته' : (m === 'month' ? 'ماه' : 'سال');
+    return `<button type="button" class="${_tpTodoCalMode === m ? 'is-on' : ''}" onclick="_tpTodoCalSetMode('${m}')" aria-pressed="${_tpTodoCalMode === m}">${lbl}</button>`;
+  }).join('');
+  const legend = _TP_TODO_CATS.filter(c => c.key !== 'all' && (_tpTodoCat === 'all' || _tpTodoCat === c.key))
+    .map(c => `<span><i style="--c:${c.color}"></i>${c.label}</span>`).join('');
+  const extra = isYear
+    ? '<span class="tp-cal-heatlg">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>'
+    : `${legend}<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>`;
+  return `<div class="tp-cal" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
+    <div class="tp-cal-head">
+      <div class="tp-cal-nav">
+        <button type="button" class="tp-wk-nav" onclick="_tpTodoCalShift(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}">›</button>
+        <button type="button" class="tp-cal-title" onclick="_tpTodoCalCycle()" title="${isYear ? 'نمای ماه' : 'نمای سال'}">${label}</button>
+        <button type="button" class="tp-wk-nav" onclick="_tpTodoCalShift(1)" aria-label="${isYear ? 'سال بعد' : 'ماه بعد'}">‹</button>
+      </div>
+      <div class="tp-cal-tools">
+        ${onToday ? '' : '<button type="button" class="tp-wk-today" onclick="_tpTodoCalToday()">امروز</button>'}
+        <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
+        <button type="button" class="tp-cal-close" onclick="_tpTodoCalSetMode('week')" aria-label="بستن تقویم">▴</button>
+      </div>
+    </div>
+    ${isYear ? _tpTodoCalYearHtml(ym.y) : _tpTodoCalMonthHtml(ym)}
+    <div class="tp-cal-foot">
+      <div class="tp-cal-legend">${extra}</div>
+      <div class="tp-cal-actions">
+        <label class="tp-cal-rep"><input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"> نمایش کارهای تکراری</label>
+        <button type="button" class="tp-cal-occ-add" onclick="_tpTodoCalAddOccasion()">+ مناسبت</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// مناسبت‌ها و تعطیلی روز انتخاب‌شده (جایگزین ستون مناسبت‌های صفحه‌ی تقویم قدیم)
+function _tpTodoDayOccasionsHtml(day) {
+  const occ = _tpTodoCalOccasions(day);
+  if (!occ.length) return '';
+  return `<div class="tp-day-occ">${occ.slice(0, 4).map(e => {
+    const meta = _todoEventTypeMeta(e.type);
+    const off = e.officialHoliday ? ' is-off' : '';
+    return `<span class="tp-day-occ-chip${off}">${meta.icon} ${escapeHtml(e.title || '')}</span>`;
+  }).join('')}</div>`;
 }
 
 // کارهای ساعت‌دار بالا (به ترتیب ساعت)، بعد «بدون ساعت»
