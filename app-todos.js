@@ -8387,6 +8387,7 @@ var _tpTodoCalMode = (typeof window !== 'undefined' && window._tpTodoCalOpenOnLo
 var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا میلادی)
 var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
 var _tpTodoCalTouchX = null;
+var _tpTodoCalAnimate = false; // انیمیشن فقط لحظه‌ی باز شدن، نه در هر رندر دوباره
 var _TP_TODO_MONTH_WD = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
 // روزهای یک ماهِ تقویم حساب، به فرمت ذخیره (رشته‌ی شمسی)
@@ -8418,6 +8419,7 @@ function _tpTodoCalCurYM() {
   return _tpTodoCalYM;
 }
 function _tpTodoCalSetMode(mode) {
+  _tpTodoCalAnimate = _tpTodoCalMode === 'week' && mode !== 'week';
   _tpTodoCalMode = (mode === 'month' || mode === 'year') ? mode : 'week';
   if (_tpTodoCalMode === 'week') _tpTodoCalYM = null;
   else _tpTodoCalCurYM();
@@ -8567,8 +8569,7 @@ function _tpTodoCalMonthHtml(ym) {
     if (rem) tip.push('🔔 ' + fa(rem) + ' یادآور');
     const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');
     cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
-      ${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}
-      <span class="tp-cal-num">${fa(d)}</span>
+      <span class="tp-cal-numrow"><span class="tp-cal-num">${fa(d)}</span>${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}</span>
       ${_tpTodoCalDots(b)}
     </button>`;
   }
@@ -8624,7 +8625,9 @@ function _tpTodoCalPanelHtml() {
   const extra = isYear
     ? '<span class="tp-cal-heatlg">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>'
     : `${legend}<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>`;
-  return `<div class="tp-cal" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
+  const enter = _tpTodoCalAnimate ? ' is-entering' : '';
+  _tpTodoCalAnimate = false;
+  return `<div class="tp-cal${enter}" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
     <div class="tp-cal-head">
       <div class="tp-cal-nav">
         <button type="button" class="tp-wk-nav" onclick="_tpTodoCalShift(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}">›</button>
