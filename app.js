@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1d697f77a9';
+const TP_ASSET_V = 'tp69b0eb7fe7';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -28653,12 +28653,40 @@ function _todoFormFieldInList(f) {
 }
 
 // خلاصه‌ی فرم روی کارت لیست: فقط فیلدهای «در لیست»، بدون تکرار عنوان کار
+// تیک «در لیست» از نسخه‌ی فعلی فرم در «مدیریت فرم‌ها» خوانده می‌شود تا تغییرش روی کارهای قبلی هم اثر کند
+function _todoFormFieldInListLive(t, f) {
+  try {
+    const cur = t && t.form && t.form.id != null ? _todoFormById(t.form.id) : null;
+    const cf = cur && (cur.fields || []).find(x => String(x.id) === String(f.id));
+    if (cf && typeof cf.in_list === 'boolean') return cf.in_list;
+  } catch (e) {}
+  return _todoFormFieldInList(f);
+}
+// فیلدهای «در لیست» با نوعشان (برای چیپ‌های کارت)
+function _todoFormListItems(t) {
+  const out = [];
+  const title = String(t?.title || '').trim();
+  if (t && t.form && Array.isArray(t.form.fields)) {
+    t.form.fields.forEach(f => {
+      if (!_todoFormFieldInListLive(t, f)) return;
+      const v = _todoFormValue(t, f.id).trim();
+      if (!v || v === title) return;
+      out.push({ label: String(f.label || ''), value: v, type: f.type || 'text' });
+    });
+  }
+  (Array.isArray(t?.form_extra) ? t.form_extra : []).forEach(x => {
+    const label = String(x?.label || '').trim();
+    const value = String(x?.value || '').trim();
+    if (label || value) out.push({ label, value, type: 'extra' });
+  });
+  return out;
+}
 function _todoFormListLines(t) {
   const lines = [];
   const title = String(t?.title || '').trim();
   if (t && t.form && Array.isArray(t.form.fields)) {
     t.form.fields.forEach(f => {
-      if (!_todoFormFieldInList(f)) return;
+      if (!_todoFormFieldInListLive(t, f)) return;
       const v = _todoFormValue(t, f.id).trim();
       if (!v || v === title) return;
       lines.push(`${f.label}: ${v}`);

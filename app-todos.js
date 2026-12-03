@@ -4134,7 +4134,8 @@ function renderTodoList(options = {}) {
           ${employerLabel?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(167,139,250,.14);color:#a78bfa;font-weight:700">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${t.requires_report && t.requires_report !== 'none'?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(62,207,142,.10);color:var(--green);font-weight:700">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
-        ${t.note?`<div style="font-size:11px;color:var(--text3);line-height:1.4">${escapeHtml(t.note.slice(0,60))}${t.note.length>60?'…':''}</div>`:(_todoFormSummaryText(t)?`<div style="font-size:11px;color:var(--text3);line-height:1.4">📝 ${escapeHtml(_todoFormSummaryText(t).slice(0,80))}</div>`:'')}
+        ${t.note?`<div style="font-size:11px;color:var(--text3);line-height:1.4">${escapeHtml(t.note.slice(0,60))}${t.note.length>60?'…':''}</div>`:''}
+        ${_tpTodoFormChipsHtml(t)}
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
       ${tpTimeCol}
@@ -9136,4 +9137,28 @@ function _tpToggleFormListField(id) {
     btn.setAttribute('aria-pressed', f.in_list ? 'true' : 'false');
     btn.title = f.in_list ? 'در فهرست کارها دیده می‌شود؛ برای پنهان کردن بزن' : 'در فهرست کارها دیده نمی‌شود؛ برای نمایش بزن';
   }
+}
+
+
+// ═══ فیلدهای فرم روی کارت کار: همه‌ی موارد «در لیست» به‌صورت چیپ (۱۴۰۵/۰۹/۱۲) ═══
+function _tpTodoMoneyText(v) {
+  const digits = String(_todoFormDigits(v)).replace(/[,\s٬]/g, '');
+  if (!/^\d+$/.test(digits)) return v;
+  return fa(Number(digits).toLocaleString('en-US').replace(/,/g, '٬'));
+}
+function _tpTodoFormChipsHtml(t) {
+  const items = typeof _todoFormListItems === 'function' ? _todoFormListItems(t) : [];
+  if (!items.length) return '';
+  const chips = items.map(it => {
+    const isMoney = it.type === 'number' && /مبلغ|بیعانه|قیمت|هزینه|پرداخت|مانده/.test(it.label);
+    if (it.type === 'phone') {
+      const tel = String(_todoFormDigits(it.value)).replace(/[^\d+]/g, '');
+      return `<a class="tp-fchip is-phone" href="tel:${escapeHtml(tel)}" onclick="event.stopPropagation()" title="${escapeHtml(it.label)}" dir="ltr">📞 ${escapeHtml(it.value)}</a>`;
+    }
+    if (it.type === 'location') return `<span class="tp-fchip" title="${escapeHtml(it.label + ': ' + it.value)}">📍 ${escapeHtml(it.value)}</span>`;
+    if (isMoney) return `<span class="tp-fchip is-money" title="${escapeHtml(it.label)}"><i>${escapeHtml(it.label)}</i> ${_tpTodoMoneyText(it.value)}</span>`;
+    const text = it.label ? `<i>${escapeHtml(it.label)}</i> ${escapeHtml(it.value)}` : escapeHtml(it.value);
+    return `<span class="tp-fchip" title="${escapeHtml((it.label ? it.label + ': ' : '') + it.value)}">${text}</span>`;
+  }).join('');
+  return `<div class="tp-fchips">${chips}</div>`;
 }
