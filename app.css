@@ -6858,3 +6858,5 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
 .tp-fchip.is-money { color:var(--green); background:rgba(62,207,142,.10); font-weight:700; font-variant-numeric:tabular-nums; }
 .tp-fchip.is-money i { font-weight:500; }
 @media (max-width:480px) { .tp-fchip { max-width:100%; } }
+.tp-fchip.is-map { color:var(--text2); }
+.tp-fchip.is-map:hover { background:rgba(251,146,60,.14); color:#fb923c; }
