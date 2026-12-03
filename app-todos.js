@@ -9155,10 +9155,29 @@ function _tpTodoFormChipsHtml(t) {
       const tel = String(_todoFormDigits(it.value)).replace(/[^\d+]/g, '');
       return `<a class="tp-fchip is-phone" href="tel:${escapeHtml(tel)}" onclick="event.stopPropagation()" title="${escapeHtml(it.label)}" dir="ltr">📞 ${escapeHtml(it.value)}</a>`;
     }
-    if (it.type === 'location') return `<span class="tp-fchip" title="${escapeHtml(it.label + ': ' + it.value)}">📍 ${escapeHtml(it.value)}</span>`;
+    if (it.type === 'location') {
+      const url = _tpTodoMapUrl(t, it.value);
+      return `<a class="tp-fchip is-map" href="${escapeHtml(url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${escapeHtml('نمایش روی نقشه: ' + _tpTodoMapQuery(t, it.value))}">📍 ${escapeHtml(it.value)}</a>`;
+    }
     if (isMoney) return `<span class="tp-fchip is-money" title="${escapeHtml(it.label)}"><i>${escapeHtml(it.label)}</i> ${_tpTodoMoneyText(it.value)}</span>`;
     const text = it.label ? `<i>${escapeHtml(it.label)}</i> ${escapeHtml(it.value)}` : escapeHtml(it.value);
     return `<span class="tp-fchip" title="${escapeHtml((it.label ? it.label + ': ' : '') + it.value)}">${text}</span>`;
   }).join('');
   return `<div class="tp-fchips">${chips}</div>`;
+}
+
+// آدرس + شهرِ همان فرم → جستجو در نقشه. اگر خود آدرس لینک نقشه باشد همان باز می‌شود.
+function _tpTodoMapQuery(t, address) {
+  const addr = String(address || '').trim();
+  const cityF = ((t && t.form && t.form.fields) || []).find(f => (f.type === 'text' || !f.type) && /شهر/.test(String(f.label || '')));
+  const city = cityF ? _todoFormValue(t, cityF.id).trim() : '';
+  return city && !addr.includes(city) ? `${addr}، ${city}` : addr;
+}
+function _tpTodoMapUrl(t, address) {
+  const addr = String(address || '').trim();
+  if (/^https?:\/\//i.test(addr)) return addr;
+  const q = encodeURIComponent(_tpTodoMapQuery(t, addr));
+  // اندروید: geo: تا کاربر بین گوگل‌مپ، نشان و بلد انتخاب کند؛ بقیه: گوگل‌مپ
+  const android = /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+  return android ? `geo:0,0?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
