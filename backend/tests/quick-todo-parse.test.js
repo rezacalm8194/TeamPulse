@@ -421,8 +421,9 @@ test('customer-info preset asks for the city before the location, and quick text
   assert.deepEqual(guess('رضا شهرک غرب خیابان ۲'), { l: 'شهرک غرب خیابان 2', n: 'رضا' });
 });
 
-test('quick tab shows the Google Calendar toggle, remembers the choice and counts events', () => {
-  assert.match(todos, /quick: \[\s*quickCapture,\s*formGroup,\s*gcalGroup,\s*\]/);
+test('new-todo modal shows the Google Calendar toggle, remembers the choice and counts events', () => {
+  // پنجره‌ی یکپارچه (۱۴۰۵/۰۹/۱۳): تب سریع/جزئیات نیست، تیک گوگل کلندر همیشه در نوار پایین است
+  assert.doesNotMatch(todos, /_setTodoFormTab|todo-form-tabs/);
   assert.match(todos, /\$\{_todoGcalCheckboxHtml\(_todoGcalRemembered\(\), true\)\}/);
   assert.match(todos, /localStorage\.setItem\('tp_todo_gcal_default', cb\.checked \? '1' : '0'\)/);
   assert.match(todos, /رویداد به تقویم اضافه می‌شود/);
