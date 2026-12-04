@@ -495,84 +495,59 @@ function _confirmQuickStaffPick() {
 }
 
 
-function _todoFormSections() {
-  const byId = id => document.getElementById(id);
-  const quickCapture = byId('todo-quick')?.closest('.form-group');
-  const titleGroup = byId('todo-title')?.closest('.form-group');
-  const noteGroup = byId('todo-note')?.closest('.form-group');
-  const accessGroup = byId('todo-assignee')?.closest('.form-group');
-  const mainTodayGroup = byId('todo-main-today-rank')?.closest('.form-group');
-  const priorityGroup = byId('todo-priority')?.closest('.form-group');
-  const categoryGroup = byId('todo-category')?.closest('.form-group');
-  const goalGroup = byId('todo-goal')?.closest('.form-group');
-  const repeatGroup = byId('todo-repeat')?.closest('.form-group');
-  const remindGroup = byId('todo-remind')?.closest('.form-group');
-  const gcalGroup = byId('todo-gcal')?.closest('.form-group');
-  const formGroup = byId('todo-form-block') || byId('todo-form-block-empty');
-  const subtaskGroup = document.querySelector('#modals .todo-subtasks-editor');
-  return {
-    quick: [
-      quickCapture,
-      formGroup,
-      gcalGroup,
-    ],
-    details: [
-      titleGroup,
-      formGroup,
-      noteGroup,
-      subtaskGroup,
-      accessGroup,
-      mainTodayGroup,
-      byId('todo-schedule-row'),
-      repeatGroup,
-      byId('weekdays-picker'),
-      remindGroup,
-      byId('notif-status'),
-      gcalGroup,
-      priorityGroup,
-      categoryGroup,
-      goalGroup,
-      byId('todo-sec-when'),
-      byId('todo-sec-type'),
-      byId('todo-sec-more'),
-      byId('todo-end-preview'),
-    ],
-  };
+// «کار جدید» یک پنجره‌ی یکپارچه است (۱۴۰۵/۰۹/۱۳): تب‌های «سریع/جزئیات» حذف شد.
+// خط بالا عنوان کار است (هر خط یک کار) و بقیه‌ی تنظیمات در «＋ جزئیات بیشتر» جمع شده.
+function _tpExtraSummary() {
+  const sum = document.getElementById('todo-extra-sum');
+  if (!sum) return;
+  const v = id => document.getElementById(id);
+  const sel = id => { const el = v(id); return el && el.selectedIndex > 0 ? (el.options[el.selectedIndex]?.text || '') : ''; };
+  const bits = [];
+  const time = v('todo-time')?.value || '';
+  if (time) bits.push('⏰ <span dir="ltr">' + escapeHtml(time) + '</span>');
+  const rep = v('todo-repeat')?.value || 'none';
+  if (rep !== 'none') bits.push('🔁 ' + escapeHtml(sel('todo-repeat')));
+  if ((parseInt(v('todo-remind')?.value || '0') || 0) > 0) bits.push('🔔 ' + escapeHtml(sel('todo-remind')));
+  const who = v('todo-assignee');
+  if (who && who.value) bits.push('👤 ' + escapeHtml(who.options[who.selectedIndex]?.text || ''));
+  if (String(v('todo-note')?.value || '').trim()) bits.push('📝 توضیحات');
+  const subs = (window._todoSubtaskDraft || []).length;
+  if (subs) bits.push('☑ ' + fa(subs) + ' ریزکار');
+  if (_parseMainTodayRank(v('todo-main-today-rank')?.value) > 0) bits.push('⭐ ۱-۳-۵');
+  if (v('todo-goal')?.value) bits.push('🎯 ' + escapeHtml(sel('todo-goal')));
+  sum.innerHTML = bits.length ? bits.map(b => '<span class="todo-extra-pill">' + b + '</span>').join('') : '<span class="todo-extra-hint">توضیحات، ساعت و تکرار، یادآوری، اولویت، مسئول</span>';
 }
-
-
-function _setTodoFormTab(tab) {
-  document.querySelectorAll('.todo-form-tabs button').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
-  const sections = _todoFormSections();
-  const all = new Set();
-  Object.values(sections).flat().filter(Boolean).forEach(el => all.add(el));
-  all.forEach(el => { el.style.display = 'none'; });
-  (sections[tab] || sections.quick).filter(Boolean).forEach(el => {
-    el.style.display = el.id === 'todo-schedule-row' ? 'grid' : '';
-  });
-  if (tab === 'details') {
-    _onTodoRepeatChange(document.getElementById('todo-repeat')?.value || 'none');
-  } else {
-    const weekdays = document.getElementById('weekdays-picker');
-    if (weekdays) weekdays.style.display = 'none';
-    setTimeout(() => document.getElementById('todo-quick')?.focus(), 30);
+function _tpQuickAutoGrow() {
+  const ta = document.getElementById('todo-quick');
+  if (!ta) return;
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(Math.max(ta.scrollHeight + 2, 48), 200) + 'px';
+}
+function _tpQuickKeydown(e) {
+  if (!e || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return; // Shift+Enter: خط بعد · Ctrl+Enter: میان‌بر سراسری
+  if (_todoIsCoarsePointer()) return; // روی موبایل Enter خط جدید است
+  e.preventDefault();
+  saveTodo();
+}
+function _tpInitUnifiedTodoModal() {
+  const ta = document.getElementById('todo-quick');
+  if (!ta || ta._tpUnified) return;
+  ta._tpUnified = true;
+  ta.placeholder = _todoIsCoarsePointer()
+    ? 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nبرای چند کار، هر کار را در یک خط بنویس'
+    : 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nEnter ذخیره · Shift+Enter خط بعد (هر خط یک کار)';
+  ta.addEventListener('keydown', _tpQuickKeydown);
+  ta.addEventListener('input', _tpQuickAutoGrow);
+  const extra = document.getElementById('todo-extra');
+  if (extra) {
+    extra.addEventListener('input', _tpExtraSummary);
+    extra.addEventListener('change', _tpExtraSummary);
+    extra.addEventListener('click', () => setTimeout(_tpExtraSummary, 0));
   }
-}
-
-
-function _initTodoFormTabs() {
-  const title = document.getElementById('todo-title');
-  if (!title || document.getElementById('todo-form-tabs')) return;
-  const tabs = document.createElement('div');
-  tabs.id = 'todo-form-tabs';
-  tabs.className = 'todo-form-tabs';
-  tabs.innerHTML = `
-    <button type="button" class="active" data-tab="quick" onclick="_setTodoFormTab('quick')">سریع</button>
-    <button type="button" data-tab="details" onclick="_setTodoFormTab('details')">جزئیات</button>
-  `;
-  const mount = document.getElementById('todo-quick')?.closest('.form-group') || title.closest('.form-group');
-  mount?.before(tabs);
-  _setTodoFormTab('quick');
+  _tpQuickAutoGrow();
+  _tpExtraSummary();
+  setTimeout(() => ta.focus(), 30);
 }
 
 
@@ -6369,16 +6344,18 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
   openModal('✅ کار جدید', `
     <div class="form-group full todo-quick-box">
       <div class="todo-quick-input">
-        <textarea class="form-textarea" id="todo-quick" rows="4" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus placeholder="هر خط یک کار — مثلاً:&#10;چهارشنبه هفته آینده جلسه با فاطمه&#10;فردا ۱۰ صبح تماس با فاطمه ۳۰ دقیقه"></textarea>
+        <textarea class="form-textarea" id="todo-quick" rows="1" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه"></textarea>
       </div>
-      ${_tpQuickOptsHtml()}
       <div id="todo-quick-preview"></div>
+      ${_tpQuickOptsHtml()}
     </div>
-    <div class="form-group full">
-      <label class="form-label">عنوان کار *</label>
-      <input class="form-input" id="todo-title" placeholder="مثلاً: تماس با مشتری">
+    <div class="form-group full" style="display:none" aria-hidden="true">
+      <input class="form-input" id="todo-title" tabindex="-1">
     </div>
     ${_todoFormBlockHtml(null)}
+    <details class="todo-extra" id="todo-extra" ${selectedAssigneeId || presetRank ? 'open' : ''}>
+      <summary><span class="todo-extra-title">＋ جزئیات بیشتر</span><span class="todo-extra-sum" id="todo-extra-sum"></span></summary>
+      <div class="todo-extra-body">
     <div class="form-group full">
       <label class="form-label">توضیحات</label>
       <textarea class="form-input" id="todo-note" rows="2" placeholder="جزئیات..."></textarea>
@@ -6442,7 +6419,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
       <div id="notif-status" class="todo-notif-status">${('Notification' in window && Notification.permission==='granted') ? '' : '⚠️ نوتیفیکیشن غیرفعال است؛ یادآوری‌ها نمی‌رسند. <button type="button" onclick="_requestNotifPermission()">فعال‌سازی</button>'}</div>
     </div>
     <div class="todo-sec" id="todo-sec-type">
-      <div class="form-group full">
+      <div class="form-group full" style="display:none">
         <label class="form-label">دسته‌بندی</label>
         <div class="todo-chips">
           ${_buildCategoryButtons(defaultCategory)}
@@ -6457,8 +6434,8 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
         </div>
       </div>
     </div>
-    <details class="todo-sec todo-more" id="todo-sec-more" ${selectedAssigneeId || presetRank ? 'open' : ''}>
-      <summary class="todo-sec-title">تنظیمات بیشتر <span class="todo-more-sub">مسئول، دسترسی، قانون ۱-۳-۵، هدف</span></summary>
+    <div class="todo-sec" id="todo-sec-more">
+      <div class="todo-sec-title">مسئول، دسترسی و هدف</div>
       <div class="form-group full">
         <label class="form-label">مسئول و دسترسی</label>
         <div class="todo-grid2">
@@ -6480,21 +6457,25 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
         <label class="form-label">مرتبط با هدف</label>
         <select class="form-input" id="todo-goal">${_buildGoalSelectOptions('')}</select>
       </div>
+    </div>
+      </div>
     </details>
     ${_todoGcalCheckboxHtml(_todoGcalRemembered(), true)}
   `, [
     {label: '+ ذخیره', cls: 'btn-primary', action: 'saveTodo()'},
-    {label: 'ذخیره و بعدی', cls: 'btn-ghost', action: '_tpSaveTodoAndNext()'},
-    {label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()'},
-  ]);
+    {label: 'ذخیره و بعدی', cls: 'btn-secondary', action: '_tpSaveTodoAndNext()'},
+  ], { overlayClass: 'tp-new-todo' });
   setTimeout(() => {
     initDatePickers();
     _updateTodoEndPreview();
-    _initTodoFormTabs();
+    _onTodoRepeatChange(document.getElementById('todo-repeat')?.value || 'none');
     _updateQuickTodoPreview();
     _tpBindTodoModalKeys();
     _tpQuickFormMarkMissing();
     _tpTodoModalChrome();
+    _tpInitUnifiedTodoModal();
+    document.getElementById('todo-time')?.addEventListener('change', _updateQuickTodoPreview);
+    document.getElementById('todo-time')?.addEventListener('input', _updateQuickTodoPreview);
     document.getElementById('todo-date')?.addEventListener('change', _updateQuickTodoPreview);
     document.getElementById('todo-date')?.addEventListener('input', _updateQuickTodoPreview);
   }, 50);
@@ -6749,16 +6730,17 @@ async function saveTodo() {
     }
     const subtasks = _takeTodoSubtaskDraftForSave();
     const _tpFocusRanks = window._tpQuickFocus ? _tpQuickFreeRanks() : [];
+    const single = quickItems.length === 1;
     const created = quickItems.map(item => _buildTodoRecord(meta, {
       title: item.title,
       dateJalali: item.dateJalali,
       time: item.time,
       durationMin: item.durationMin,
       category: item.category,
-      note: item.note || '',
-      mainTodayRank: (window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() && _tpFocusRanks.length) ? _tpFocusRanks.shift() : 0,
+      note: item.note || (single ? meta.note : ''),
+      mainTodayRank: (window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() && _tpFocusRanks.length) ? _tpFocusRanks.shift() : (single && !window._tpQuickFocus ? meta.mainTodayRank : 0),
       remindMin: item.remindMin != null ? item.remindMin : meta.remindMin,
-      subtasks: quickItems.length === 1 ? subtasks : [],
+      subtasks: single ? subtasks : [],
     }));
     if (_isTeamGuest() && created.some(t => !t.assignee_id && !t.assignee_email)) {
       window._todoSaveInProgress = false;
@@ -6766,15 +6748,16 @@ async function saveTodo() {
       return;
     }
     created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); });
+    const quickRankChanged = single && created[0].main_today_rank > 0 && !window._tpQuickFocus ? _applyTodoMainTodayRank(created[0]) : false;
     created.forEach(t => _db.todos.push(t));
     _todoRememberLastForm();
-    await _commitNewTodos(created, false);
+    await _commitNewTodos(created, quickRankChanged);
     return;
   }
 
   // حالت سریع با متن خالی ولی فرم پر: عنوان از نام فرد (یا نام فرم) ساخته می‌شود
   const title = document.getElementById('todo-title')?.value.trim() || _tpTitleFromForm();
-  if (!title) { window._todoSaveInProgress = false; showToast('یک خط در کادر بالا بنویس (مثلاً «فردا ساعت ۱۰ تماس با علی») یا در تب جزئیات عنوان کار را وارد کن', 'error'); document.getElementById('todo-quick')?.focus(); return; }
+  if (!title) { window._todoSaveInProgress = false; showToast('یک خط در کادر بالا بنویس؛ مثلاً «فردا ساعت ۱۰ تماس با علی»', 'error'); document.getElementById('todo-quick')?.focus(); return; }
   _tpApplyFocusToSingleTodo();
   const meta = _todoCreateMetaFromForm();
   if (meta.error) { window._todoSaveInProgress = false; showToast(meta.error, 'error'); return; }
@@ -9012,8 +8995,10 @@ function _tpQuickToggleFocus() {
 function _tpQuickApplyOverrides(items, withFormSchedule) {
   const d = window._todoFormDraft;
   const hasForm = withFormSchedule && d && d.form && document.getElementById('todo-form-block');
+  const manualTime = (items || []).length === 1 ? (document.getElementById('todo-time')?.value || '') : '';
   return (items || []).map(it => {
     const out = window._tpQuickCat ? { ...it, category: window._tpQuickCat } : { ...it };
+    if (!out.time && manualTime) out.time = manualTime;
     if (hasForm) {
       const person = _quickTodoPerson(it.qIndex != null ? it.qIndex : 0);
       const sc = _todoFormSchedule(d.form, _quickTodoEffective(person, d.form.fields || []));
@@ -9181,6 +9166,22 @@ function _tpBindTodoModalKeys() {
       if (!document.getElementById('todo-quick')) return;
       e.stopPropagation();
       if (e.shiftKey) _tpSaveTodoAndNext(); else saveTodo();
+      return;
+    }
+    // Esc پنجره‌ی «کار جدید» را می‌بندد؛ اگر چیزی نوشته شده، Esc دوم لازم است تا متن از دست نرود
+    if (e.key === 'Escape' && !e.isComposing && document.querySelector('#modal-overlay.tp-new-todo')) {
+      if (typeof activeDatePicker !== 'undefined' && activeDatePicker) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dirty = String(document.getElementById('todo-quick')?.value || '').trim() || window._tpFormTouched || String(document.getElementById('todo-note')?.value || '').trim();
+      const now = Date.now();
+      if (dirty && !(window._tpEscArmedAt && now - window._tpEscArmedAt < 1800)) {
+        window._tpEscArmedAt = now;
+        showToast('برای بستن بدون ذخیره، دوباره Esc بزن', 'info');
+        return;
+      }
+      window._tpEscArmedAt = 0;
+      closeModal();
     }
   }, true);
 }

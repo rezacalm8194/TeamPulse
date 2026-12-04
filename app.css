@@ -6945,3 +6945,52 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
 .tp-qo-invite-row{display:flex;gap:6px;align-items:center}
 .tp-qo-invite-row .form-input{flex:1;min-width:0;font-size:16px}
 .tp-share-contact.is-picked{border-color:#22d3ee;background:rgba(34,211,238,.14)}
+
+/* ── «کار جدید» یکپارچه (۱۴۰۵/۰۹/۱۳): بدون تب سریع/جزئیات ── */
+.tp-new-todo .todo-quick-box { border:0; background:transparent; padding:0; margin:0 0 4px; }
+.tp-new-todo .todo-quick-box .form-textarea,
+.tp-new-todo .todo-quick-box.is-compact .form-textarea,
+.tp-new-todo .todo-quick-box.is-compact .form-textarea:focus {
+  min-height:48px; resize:none; overflow-y:auto; line-height:1.8;
+  font-size:15px; font-weight:600; padding:11px 14px 11px 46px;
+  border-radius:12px; transition:border-color .15s, box-shadow .15s;
+}
+.tp-new-todo .todo-quick-box .form-textarea::placeholder { font-weight:400; font-size:13px; }
+.tp-new-todo .todo-quick-input .voice-mic-btn { top:9px; bottom:auto; }
+.tp-new-todo #todo-quick-preview { margin-top:8px; }
+.tp-new-todo .tp-quick-opts { margin:10px 0 0; }
+.tp-new-todo .tp-qo-row { gap:5px; }
+.tp-new-todo .tp-qo-chip { padding:4px 10px; font-size:11px; font-weight:600; background:transparent; }
+.tp-new-todo .tp-qo-chip:hover { border-color:var(--cat, var(--accent)); color:var(--text); }
+.tp-new-todo .tp-qo-chip.is-on { background:color-mix(in srgb, var(--cat, #7c6af7) 16%, var(--bg2)); }
+@media (max-width:560px) {
+  .tp-new-todo .tp-qo-row { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; margin-inline:-2px; }
+  .tp-new-todo .tp-qo-row::-webkit-scrollbar { display:none; }
+  .tp-new-todo .tp-qo-chip { flex:0 0 auto; }
+  .tp-new-todo .todo-quick-box .form-textarea { font-size:16px; }
+}
+/* فرم کار: بدون کادر تو در تو؛ فقط یک جداکننده */
+.tp-new-todo #todo-form-block { border:0 !important; border-top:1px solid var(--border) !important; border-radius:0 !important; background:transparent !important; padding:14px 0 0 !important; margin-top:12px; }
+.tp-new-todo .todo-form-cta { margin-top:12px; padding:12px; border-style:solid; border-width:1px; border-color:var(--border2); background:var(--bg2); }
+/* «＋ جزئیات بیشتر» */
+.tp-new-todo .todo-extra { border-top:1px solid var(--border); margin:14px 0 0; padding-top:4px; }
+.tp-new-todo .todo-extra > summary { list-style:none; display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:9px 2px; cursor:pointer; user-select:none; border-radius:8px; }
+.tp-new-todo .todo-extra > summary::-webkit-details-marker { display:none; }
+.tp-new-todo .todo-extra > summary::after { content:'▾'; margin-inline-start:auto; color:var(--text3); font-size:13px; transition:transform .15s; }
+.tp-new-todo .todo-extra[open] > summary::after { transform:rotate(180deg); }
+.tp-new-todo .todo-extra > summary:hover .todo-extra-title { color:var(--accent2); }
+.tp-new-todo .todo-extra-title { font-size:12.5px; font-weight:800; color:var(--text); white-space:nowrap; }
+.tp-new-todo .todo-extra[open] .todo-extra-title { color:var(--accent2); }
+.tp-new-todo .todo-extra-sum { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
+.tp-new-todo .todo-extra-hint { font-size:11px; color:var(--text3); }
+.tp-new-todo .todo-extra-pill { font-size:10.5px; font-weight:700; color:var(--text2); background:var(--bg3); border-radius:999px; padding:1px 8px; line-height:19px; white-space:nowrap; }
+.tp-new-todo .todo-extra-pill span[dir="ltr"] { unicode-bidi:isolate; font-variant-numeric:tabular-nums; }
+.tp-new-todo .todo-extra-body { padding:4px 0 2px; }
+.tp-new-todo .todo-extra .todo-sec { border:0; background:transparent; padding:0; margin:16px 0 0; }
+.tp-new-todo .todo-extra .todo-sec-title { font-size:11px; font-weight:700; color:var(--text3); margin:0 0 8px; padding-bottom:6px; border-bottom:1px solid var(--border); }
+/* نوار پایین: ذخیره‌ی اصلی + «ذخیره و بعدی» واضح؛ بستن با × یا Esc */
+.tp-new-todo .modal-actions .btn-secondary { padding:10px 16px; font-size:12.5px; }
+@media (max-width:560px) {
+  .tp-new-todo .modal-actions .btn-primary { flex:1; min-width:0; }
+  .tp-new-todo .modal-actions .btn-secondary { flex:0 0 auto; }
+}

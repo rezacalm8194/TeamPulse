@@ -7986,8 +7986,9 @@ function openAddTodoForGoal(goalId) {
   setTimeout(() => {
     const sel = document.getElementById('todo-goal');
     if (sel) sel.value = String(goalId);
-    const title = document.getElementById('todo-title');
-    if (title) title.placeholder = 'اولین قدم امروز برای این هدف...';
+    const quick = document.getElementById('todo-quick');
+    if (quick) quick.placeholder = 'اولین قدم امروز برای این هدف...';
+    if (typeof _tpExtraSummary === 'function') _tpExtraSummary();
   }, 80);
 }
 
