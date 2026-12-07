@@ -61,12 +61,42 @@ function sessionsBoardFilterHtml(active){
 function _sessTodoDateOf(t){return String((t&&(t.scheduled_date||t.scheduledDate||t.date_jalali))||'');}
 function _sessTodoIsDone(t){return !!(t&&(t.done||t.status==='completed'||t.status==='late_completed'));}
 function _sessTodoIsGone(t){return !t||t.status==='deleted'||!!t.deleted_at||!!t._deleted;}
+// کاری که مستقیم به مشتری وصل نیست ولی نام کامل مشتری در عنوانش آمده (مثلاً کار «فاطمه حسن تبار»
+// در دسته‌ی مشتریان) هم مال همان مشتری حساب می‌شود. اگر دو مشتری با یک اندازه جور شوند، به هیچ‌کدام نمی‌چسبد.
+function _sessNameNorm(v){
+  const n=typeof _tpSearchNormalize==='function'?_tpSearchNormalize(v):String(v||'');
+  return String(n).toLowerCase().replace(/[\u200c\u200f\u200e]/g,' ').replace(/\s+/g,' ').trim();
+}
+function _sessCustomerNameMatcher(){
+  const list=[];
+  ((typeof _db!=='undefined'&&_db&&_db.students)||[]).forEach(s=>{
+    if(!s||s.deleted_at||!String(s.name||'').trim()||!String(s.lname||'').trim())return;
+    const full=_sessNameNorm(`${s.name} ${s.lname}`); if(full.length<5)return;
+    list.push({id:Number(s.id),full,tight:full.replace(/ /g,'')});
+  });
+  return title=>{
+    const t=_sessNameNorm(title); if(!t)return null;
+    const tt=t.replace(/ /g,'');
+    let best=null,bestLen=0,tie=false;
+    list.forEach(c=>{
+      if(!(t.includes(c.full)||tt.includes(c.tight)))return;
+      if(c.tight.length>bestLen){best=c.id;bestLen=c.tight.length;tie=false;}
+      else if(c.tight.length===bestLen&&c.id!==best)tie=true;
+    });
+    return tie?null:best;
+  };
+}
 function _sessionsTodayTodoIndex(){
   const todayKey=_jalaliToday();
   const idx=new Map();
+  let byName=null;
   ((typeof _db!=='undefined'&&_db&&_db.todos)||[]).forEach(t=>{
-    if(_sessTodoIsGone(t)||t.student_id==null||t.student_id==='')return;
-    const sid=Number(t.student_id); if(!Number.isFinite(sid))return;
+    if(_sessTodoIsGone(t))return;
+    let sid=t.student_id==null||t.student_id===''?NaN:Number(t.student_id);
+    if(!Number.isFinite(sid)){
+      if(!byName)byName=_sessCustomerNameMatcher();
+      const m=byName(t.title); if(m==null)return; sid=m;
+    }
     const d=_sessTodoDateOf(t); const k=d?_jalaliKey(d):0; if(!k)return;
     const done=_sessTodoIsDone(t);
     let e=idx.get(sid); if(!e){e={items:[],next:null};idx.set(sid,e);}

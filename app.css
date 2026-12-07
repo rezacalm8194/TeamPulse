@@ -7019,3 +7019,15 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
   .tp-new-todo .modal-actions .btn-primary { flex:1; min-width:0; }
   .tp-new-todo .modal-actions .btn-secondary { flex:0 0 auto; }
 }
+
+/* ۱۴۰۵/۰۹/۱۶: شماره‌ی اولویت کنار کار + برچسب‌های بی‌رنگ (مثل آیتم‌های منو) */
+.tp-prio-num{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 4px;border-radius:999px;border:1.5px solid var(--text3);color:var(--text);font-size:11px;font-weight:800;line-height:1;flex-shrink:0}
+.todo-row-lite .tp-chip,
+.tp-todo-v2 .todo-row-lite .tp-cat-tag,
+.tp-todo-v2 .todo-row-lite .tp-prio,
+.tp-todo-v2 .todo-row-lite .todo-subtask-badge,
+.tp-todo-v2 .todo-row-lite .tp-shared-badge,
+.tp-todo-v2 .todo-row-lite .todo-form-warn{font-size:10px !important;font-weight:500 !important;padding:0 6px !important;margin:0 !important;border-radius:6px !important;background:transparent !important;border:1px solid var(--border) !important;color:var(--text3) !important;line-height:16px !important;white-space:nowrap}
+.tp-todo-v2 .todo-row-lite .tp-prio.is-overdue,
+.tp-todo-v2 .todo-row-lite .tp-shared-badge.has-unread{color:var(--red) !important}
+.tp-todo-v2 .todo-row-lite .todo-form-warn{color:var(--amber) !important}

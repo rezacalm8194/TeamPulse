@@ -3255,15 +3255,15 @@ function _todoShowMore(key) {
 }
 
 const _TODO_135_SLOTS = [
-  { rank: 1, kind: 'big', kindLabel: 'بزرگ', slotLabel: '۱ بزرگ' },
-  { rank: 2, kind: 'medium', kindLabel: 'متوسط', slotLabel: 'متوسط ۱' },
-  { rank: 3, kind: 'medium', kindLabel: 'متوسط', slotLabel: 'متوسط ۲' },
-  { rank: 4, kind: 'medium', kindLabel: 'متوسط', slotLabel: 'متوسط ۳' },
-  { rank: 5, kind: 'small', kindLabel: 'کوچک', slotLabel: 'کوچک ۱' },
-  { rank: 6, kind: 'small', kindLabel: 'کوچک', slotLabel: 'کوچک ۲' },
-  { rank: 7, kind: 'small', kindLabel: 'کوچک', slotLabel: 'کوچک ۳' },
-  { rank: 8, kind: 'small', kindLabel: 'کوچک', slotLabel: 'کوچک ۴' },
-  { rank: 9, kind: 'small', kindLabel: 'کوچک', slotLabel: 'کوچک ۵' },
+  { rank: 1, kind: 'big', kindLabel: 'بزرگ', slotLabel: 'اولویت ۱' },
+  { rank: 2, kind: 'medium', kindLabel: 'متوسط', slotLabel: 'اولویت ۲' },
+  { rank: 3, kind: 'medium', kindLabel: 'متوسط', slotLabel: 'اولویت ۳' },
+  { rank: 4, kind: 'medium', kindLabel: 'متوسط', slotLabel: 'اولویت ۴' },
+  { rank: 5, kind: 'small', kindLabel: 'کوچک', slotLabel: 'اولویت ۵' },
+  { rank: 6, kind: 'small', kindLabel: 'کوچک', slotLabel: 'اولویت ۶' },
+  { rank: 7, kind: 'small', kindLabel: 'کوچک', slotLabel: 'اولویت ۷' },
+  { rank: 8, kind: 'small', kindLabel: 'کوچک', slotLabel: 'اولویت ۸' },
+  { rank: 9, kind: 'small', kindLabel: 'کوچک', slotLabel: 'اولویت ۹' },
 ];
 const _TODO_135_BANDS = [
   { kind: 'big', title: '۱ بزرگ', hint: 'تمرکز اصلی', ranks: [1] },
@@ -3282,7 +3282,7 @@ function _todo135SlotMeta(rank) {
 
 function _todo135RankSelectHtml(selectedRank) {
   const selected = _parseMainTodayRank(selectedRank);
-  const opts = ['<option value="0"' + (selected === 0 ? ' selected' : '') + '>در قانون ۱-۳-۵ نیست</option>']
+  const opts = ['<option value="0"' + (selected === 0 ? ' selected' : '') + '>بدون شماره اولویت</option>']
     .concat(_TODO_135_SLOTS.map(s =>
       '<option value="' + s.rank + '"' + (selected === s.rank ? ' selected' : '') + '>' + s.slotLabel + '</option>'
     ));
@@ -3713,6 +3713,17 @@ function _assignTodo135Slot(id, rank) {
   else void _syncTodoDelta(t, 'edit');
 }
 
+// «شماره اولویت بده» از منوی ⋮: اولین شماره‌ی خالی امروزِ همان نفر (۱۴۰۵/۰۹/۱۶)
+function _tpTodoGivePriority(id) {
+  _todosInit();
+  const t = (_db.todos || []).find(x => x.id == id);
+  if (!t) return;
+  const byRank = _todo135ByRank(_todo135TodosForPerson(_todo135PersonKey(t)).filter(x => x.id != t.id));
+  const free = _TODO_135_SLOTS.map(sl => sl.rank).filter(r => !byRank[r]);
+  if (!free.length) { showToast('هر ۹ شماره‌ی اولویت امروز پر است', 'error'); return; }
+  _assignTodo135Slot(id, free[0]);
+}
+
 function _clearTodo135Slot(id) {
   _todosInit();
   const t = (_db.todos || []).find(x => x.id == id);
@@ -4076,7 +4087,7 @@ function renderTodoList(options = {}) {
       else if (priority === 'high') priorityBadge = '<span class="tp-prio is-high">بالا</span>';
     }
     return `<div data-todo-id="${t.id}" draggable="${coarsePointer ? 'false' : 'true'}"
-      class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpIsTodayView && +t.main_today_rank === 1 && !t.done ? ' is-focus-big' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
+      class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
       style="display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding:10px 12px;
         background:${bgColor};
         border:1px solid ${borderColor};
@@ -4093,6 +4104,7 @@ function renderTodoList(options = {}) {
       </button>
       <div style="flex:1;min-width:0;cursor:pointer" onclick="${_todoCanEdit(t)?`openEditTodo(${t.id})`:`_openTodoReadonly(${t.id})`}">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
+          ${(+t.main_today_rank > 0 && (!tpSched || _jalaliKey(tpSched) === todayKey)) ? `<span class="tp-prio-num" title="اولویت ${fa(+t.main_today_rank)} امروز">${fa(+t.main_today_rank)}</span>` : ''}
           <span data-todo-title style="font-size:13px;font-weight:${t.done?'400':'600'};text-decoration:${t.done?'line-through':'none'};color:${titleColor}">
             ${escapeHtml(t.title)}
             ${repeatIcon?`<span class="tp-muted-ic"> ${repeatIcon}</span>`:''}
@@ -4100,21 +4112,20 @@ function renderTodoList(options = {}) {
           ${_todoSubtaskBadgeHtml(t)}
           ${_todoFormBadgeHtml(t)}
           ${priorityBadge}
-          ${_todo135SlotBadgeHtml(t)}
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${cat ? '<span class="tp-cat-tag" style="--cat:' + cat[1] + '">' + cat[0] + '</span>' : ''}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
-          ${goal ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(124,106,247,.13);color:var(--accent2);font-weight:600">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
+          ${goal ? '<span class="tp-chip">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
               + (t.goal_action_kind === 'micro'
-                ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(251,191,36,.14);color:var(--amber);font-weight:700">اقدامک</span>'
+                ? '<span class="tp-chip">اقدامک</span>'
                 : t.goal_action_kind === 'action'
-                  ? '<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(96,165,250,.14);color:#60a5fa;font-weight:700">اقدام</span>'
+                  ? '<span class="tp-chip">اقدام</span>'
                   : '')
             : ''}
           ${t.remind_min>0&&!t.done?'<span class="tp-muted-ic" title="یادآوری">🔔</span>':''}
-          ${assigneeLabel?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(96,165,250,.12);color:#60a5fa;font-weight:700">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
-          ${employerLabel?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(167,139,250,.14);color:#a78bfa;font-weight:700">🏢 ${escapeHtml(employerLabel)}</span>`:''}
-          ${t.requires_report && t.requires_report !== 'none'?`<span style="font-size:9px;padding:1px 7px;border-radius:4px;background:rgba(62,207,142,.10);color:var(--green);font-weight:700">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
+          ${assigneeLabel?`<span class="tp-chip">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
+          ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
+          ${t.requires_report && t.requires_report !== 'none'?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
         ${t.note?`<div style="font-size:11px;color:var(--text3);line-height:1.4">${escapeHtml(t.note.slice(0,60))}${t.note.length>60?'…':''}</div>`:''}
         ${_tpTodoFormChipsHtml(t)}
@@ -4126,7 +4137,8 @@ function renderTodoList(options = {}) {
         <div class="row-menu-panel" id="${todoMenuId}">
           ${_todoCanEdit(t) && !t._isRepeatPreview ? `<div class="row-menu-item" onclick="_tpTodoOpenSubAdd(${t.id})">➕ ریزکار جدید</div>` : ''}
           ${!_isTeamGuest() && !t._isRepeatPreview && (!t.repeat || t.repeat === 'none') ? `<div class="row-menu-item" onclick="_tpOpenShareTodo('${_tpSharedIdArg(t.id)}')">👥 دعوت همکار</div>` : ''}
-          ${_todoCanEdit(t) && !t._isRepeatPreview && +t.main_today_rank > 0 ? `<div class="row-menu-item" onclick="_clearTodo135Slot(${t.id})">🎯 خارج از ۱-۳-۵</div>` : ''}
+          ${_todoCanEdit(t) && !t._isRepeatPreview && !t.done && +t.main_today_rank > 0 ? `<div class="row-menu-item" onclick="_clearTodo135Slot(${t.id})">✕ حذف شماره اولویت</div>` : ''}
+          ${_todoCanEdit(t) && !t._isRepeatPreview && !t.done && !(+t.main_today_rank > 0) && (!tpSched || _jalaliKey(tpSched) === todayKey) ? `<div class="row-menu-item" onclick="_tpTodoGivePriority(${t.id})">🔢 شماره اولویت بده</div>` : ''}
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_tomorrow')">↪ ببر به فردا</div>
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_today')">↩ ببر به امروز</div>
           <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'skip')">⏭ رد کردن این نوبت</div>
@@ -4181,34 +4193,24 @@ function renderTodoList(options = {}) {
   boardTodos.forEach(t => {
     if (_parseMainTodayRank(t.main_today_rank) > 0) mainTodayIds.add(t.id);
   });
-  const _tpUseFocusGroup = !isGuestList;
-  if (!_tpUseFocusGroup) html += _todo135BoardHtml(boardTodos, {
-    staffId: guestStaff ? guestStaff.id : '',
-    titleSuffix: isGuestList ? 'شما' : '',
-    canAssign: _todoCanCreateForStaff(guestStaff?.id || ''),
-    collapsible: true,
-  });
+  // ۱۴۰۵/۰۹/۱۶: بخش «تمرکز امروز» حذف شد؛ کارهای شماره‌دار (اولویت ۱، ۲، …) بالای همین لیست امروز می‌آیند.
 
   // ── امروز ──
   const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
   html += sectionHeader('☀️', 'امروز', _tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today)), 'var(--text)');
   html += _tpTodoProgressBar(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total);
-  if (_tpUseFocusGroup) html += _tpTodoFocusGroupHtml(boardTodos, todayTodos, renderTodo);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
       ${_tpTodoCat === 'all' ? (typeof _tpSharedDayCount === 'function' && _tpSharedDayCount(today) ? 'کار دیگری برای امروز نداری.' : '🎉 امروز کاری نداری!') : 'در این دسته برای امروز کاری نیست.'}
     </div>`;
   } else {
-    // تیک‌خورده‌های امروز همان‌جا در لیست می‌مانند (خط‌خورده) تا نوبت بعدی برسد.
-    const regularToday = todayTodos.filter(t => !mainTodayIds.has(t.id)).sort(_sortByTime);
-    const _tpOpenToday = regularToday.filter(t => !t.done);
-    const _tpDoneToday = regularToday.filter(t => t.done);
-    if (_tpUseFocusGroup && _tpOpenToday.length && regularToday.length !== todayTodos.length) {
-      html += '<div class="tp-untimed-label">بقیه‌ی کارهای امروز</div>';
-    }
-    html += _tpOpenToday.length
-      ? _tpTodoTimedSplitHtml(_tpOpenToday, 'today', renderTodo)
-      : (!_tpUseFocusGroup && pending > 0 ? `<div style="text-align:center;padding:14px;color:var(--text3);font-size:12px;background:var(--bg2);border-radius:10px;margin-bottom:8px">کارهای ۱-۳-۵ امروز در بخش بالا هستند.</div>` : '');
+    const _tpRk = t => _parseMainTodayRank(t.main_today_rank);
+    const _tpRanked = todayTodos.filter(t => !t.done && _tpRk(t) > 0).sort((a, b) => _tpRk(a) - _tpRk(b));
+    const _tpOpenToday = todayTodos.filter(t => !t.done && !(_tpRk(t) > 0));
+    // تیک‌خورده‌های امروز در «انجام‌شده» می‌مانند تا نوبت بعدی برسد.
+    const _tpDoneToday = todayTodos.filter(t => t.done).sort((a, b) => ((_tpRk(a) || 99) - (_tpRk(b) || 99)) || _sortByTime(a, b));
+    if (_tpRanked.length) html += _todoRenderedListHtml(_tpRanked, 'today-ranked', renderTodo);
+    if (_tpOpenToday.length) html += _tpTodoTimedSplitHtml(_tpOpenToday, 'today', renderTodo);
     html += _tpTodoDoneFoldHtml(_tpDoneToday, 'today-done', renderTodo);
   }
 
@@ -6290,7 +6292,7 @@ function _updateQuickTodoPreview() {
       </div>` : '';
       const formActive = live.length > 1 && parsed.qIndex === formSync.active && window._todoFormDraft?.form;
       const catMeta = _TP_TODO_CATS.find(c => c.key === _tpTodoCatOf({ category: item.category })) || _TP_TODO_CATS[1];
-      const focusTag = window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() ? '<span class="tp-prio is-high">🎯 تمرکز امروز</span>' : '';
+      const focusTag = window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() ? '<span class="tp-prio is-high">🔢 اولویت امروز</span>' : '';
       return `<div class="todo-quick-hit tp-qh${item.extraOpen ? ' is-open' : ''}${formActive ? ' is-form-active' : ''}" data-qk="${key}" style="--cat:${catMeta.color}">
         <div class="todo-quick-hit-head">
           <div>
@@ -6453,11 +6455,11 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
         <label class="todo-check-row"><input type="checkbox" id="todo-requires-approval" style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
       </div>
       <div class="form-group full">
-        <label class="form-label">قانون ۱-۳-۵ امروز</label>
+        <label class="form-label">شماره اولویت امروز</label>
         <select class="form-input" id="todo-main-today-rank">
           ${_todo135RankSelectHtml(presetRank)}
         </select>
-        <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">اگر تاریخ کار امروز باشد، قبل از بخش امروز در جایگاه انتخاب‌شده می‌نشیند.</div>
+        <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">اگر تاریخ کار امروز باشد، با همین شماره بالای لیست امروز می‌آید.</div>
       </div>
       <div class="form-group full">
         <label class="form-label">مرتبط با هدف</label>
@@ -6896,11 +6898,11 @@ function openEditTodo(id) {
         <div class="todo-edit-section-title"><span>زمان‌بندی</span><small>چه زمانی؟ چگونه تکرار شود؟</small></div>
         <div class="todo-edit-grid-3">
           <div class="form-group">
-            <label class="form-label">قانون ۱-۳-۵ امروز</label>
+            <label class="form-label">شماره اولویت امروز</label>
             <select class="form-input" id="todo-main-today-rank">
               ${_todo135RankSelectHtml(t.main_today_rank)}
             </select>
-            <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:5px;line-height:1.6">اگر تاریخ کار امروز باشد، قبل از بخش امروز نمایش داده می‌شود.</div>
+            <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:5px;line-height:1.6">اگر تاریخ کار امروز باشد، با همین شماره بالای لیست امروز می‌آید.</div>
           </div>
           <div class="form-group">
             <label class="form-label">تاریخ</label>
@@ -8904,7 +8906,7 @@ function _tpQuickOptsHtml() {
   return `<div class="tp-quick-opts" id="tp-quick-opts">
     <div class="tp-qo-row">
       ${chip('', 'دسته: خودکار', '#9d8fff')}${cats}
-      <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🎯 به تمرکز امروز</button>
+      <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🔢 شماره اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()">👥 دعوت همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
     </div>
     <div id="tp-qo-invite-box">${window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : ''}</div>
