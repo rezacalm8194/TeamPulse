@@ -1,0 +1,106 @@
+// ۱۴۰۵/۰۹/۱۶: کار ساخته‌شده توسط هم‌تیمی با اتصال گوگلِ صاحب حساب در تقویم او ثبت می‌شود.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const sync = require('../utils/teamGcalSync');
+
+function fakeOauth({ connected = true, email = 'owner@gmail.com' } = {}) {
+  return {
+    readStatus: () => ({ connected }),
+    refreshAccess: async () => ({ access_token: 'owner-token', expires_in: 3600 }),
+    readEmail: () => email,
+  };
+}
+
+function fakeGoogle() {
+  const calls = [];
+  let n = 0;
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null, auth: opts.headers.Authorization });
+    if (opts.method === 'DELETE') return { ok: true, status: 204, json: async () => ({}) };
+    const id = opts.method === 'POST' ? 'ev' + (++n) : decodeURIComponent(url.split('/events/')[1]);
+    return { ok: true, status: 200, json: async () => ({ id, updated: '2026-12-07T10:00:00Z' }) };
+  };
+  return { calls, fetchImpl };
+}
+
+const ownerData = { _gcal_enabled: true, _gcal_calendar_id: 'primary', meta: { timezone: 'Asia/Tehran' } };
+
+test.beforeEach(() => { sync._tokenCache.clear(); sync._setOauthForTest(fakeOauth()); });
+
+test('new staff todo with the Google tick is created in the owner calendar with the owner token', async () => {
+  const g = fakeGoogle();
+  const todo = { id: 501, title: 'تماس با مشتری', date_jalali: '1405/09/16', time: '10:30', duration_min: 45, sync_gcal: true, gcal_event_id: null, gcal_calendar_id: 'owner@gmail.com' };
+  const r = await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, previousTodos: [], nextTodos: [todo], touchedIds: [501], operation: 'create', fetchImpl: g.fetchImpl });
+  assert.equal(r.pushed, 1);
+  assert.equal(g.calls.length, 1);
+  assert.equal(g.calls[0].method, 'POST');
+  assert.equal(g.calls[0].auth, 'Bearer owner-token');
+  assert.match(g.calls[0].url, /calendars\/primary\/events$/);
+  assert.deepEqual(g.calls[0].body.start, { dateTime: '2026-12-07T10:30:00', timeZone: 'Asia/Tehran' });
+  assert.deepEqual(g.calls[0].body.end, { dateTime: '2026-12-07T11:15:00', timeZone: 'Asia/Tehran' });
+  assert.equal(todo.gcal_event_id, 'ev1');
+  assert.equal(todo.gcal_calendar_id, 'primary');
+});
+
+test('nothing is sent when the owner has not connected Google Calendar', async () => {
+  const g = fakeGoogle();
+  const todo = { id: 1, title: 'x', date_jalali: '1405/09/16', sync_gcal: true };
+  let r = await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData: { meta: {} }, nextTodos: [todo], fetchImpl: g.fetchImpl });
+  assert.equal(r.skipped, 'owner_not_enabled');
+  sync._setOauthForTest(fakeOauth({ connected: false }));
+  r = await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, nextTodos: [todo], fetchImpl: g.fetchImpl });
+  assert.equal(r.skipped, 'owner_not_connected');
+  assert.equal(g.calls.length, 0);
+});
+
+test('todo without the Google tick is not sent', async () => {
+  const g = fakeGoogle();
+  const r = await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, nextTodos: [{ id: 2, title: 'x', date_jalali: '1405/09/16', sync_gcal: false }], fetchImpl: g.fetchImpl });
+  assert.equal(r.pushed, 0);
+  assert.equal(g.calls.length, 0);
+});
+
+test('staff edit with a stale copy patches the existing event instead of creating a duplicate', async () => {
+  const g = fakeGoogle();
+  const prev = { id: 3, title: 'قدیمی', date_jalali: '1405/09/16', sync_gcal: true, gcal_event_id: 'evX', gcal_calendar_id: 'primary' };
+  const next = { id: 3, title: 'جدید', date_jalali: '1405/09/17', sync_gcal: true, gcal_event_id: null, gcal_calendar_id: 'owner@gmail.com' };
+  const r = await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, previousTodos: [prev], nextTodos: [next], touchedIds: [3], operation: 'edit', fetchImpl: g.fetchImpl });
+  assert.equal(r.pushed, 1);
+  assert.equal(g.calls[0].method, 'PATCH');
+  assert.match(g.calls[0].url, /events\/evX$/);
+  assert.deepEqual(g.calls[0].body.start, { date: '2026-12-08' });
+  assert.equal(next.gcal_event_id, 'evX');
+});
+
+test('completing marks the event title; deleting removes the event', async () => {
+  const g = fakeGoogle();
+  const prev = { id: 4, title: 'کار', date_jalali: '1405/09/16', sync_gcal: true, gcal_event_id: 'ev4', gcal_calendar_id: 'primary' };
+  const done = { ...prev, done: true };
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, previousTodos: [prev], nextTodos: [done], touchedIds: [4], operation: 'complete', fetchImpl: g.fetchImpl });
+  assert.equal(g.calls[0].body.summary, '✓ کار');
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, previousTodos: [prev], nextTodos: [], deletedIds: [4], operation: 'delete', fetchImpl: g.fetchImpl });
+  assert.equal(g.calls[1].method, 'DELETE');
+  assert.match(g.calls[1].url, /events\/ev4$/);
+});
+
+test('repeating staff todo becomes a Google series; ticking a day does not move the series', async () => {
+  const g = fakeGoogle();
+  const t = { id: 6, title: 'هر روز', date_jalali: '1405/09/16', time: '08:00', repeat: 'daily', sync_gcal: true };
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, nextTodos: [t], operation: 'create', fetchImpl: g.fetchImpl });
+  assert.deepEqual(g.calls[0].body.recurrence, ['RRULE:FREQ=DAILY']);
+  assert.equal(t.gcal_series_sig, 'daily||08:00|30');
+  const prev = { ...t };
+  const moved = { ...t, date_jalali: '1405/09/17' };
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, previousTodos: [prev], nextTodos: [moved], operation: 'complete', fetchImpl: g.fetchImpl });
+  assert.equal(g.calls.length, 1);
+});
+
+test('Google failure never throws and leaves the todo for the owner device to retry', async () => {
+  const todo = { id: 7, title: 'x', date_jalali: '1405/09/16', sync_gcal: true };
+  const r = await sync.syncTeamTodosToOwnerCalendar({
+    ownerAccountId: 'u1', ownerData, nextTodos: [todo],
+    fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'no' } }) }),
+  });
+  assert.equal(r.failed, 1);
+  assert.equal(todo.gcal_event_id, undefined);
+});

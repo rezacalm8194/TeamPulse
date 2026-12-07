@@ -3818,6 +3818,12 @@ function _setTodo135Repeat(id, repeat, weekdays) {
 }
 
 function renderTodoList(options = {}) {
+  // تیک‌زدن کار از بُرد جلسات (امور مشتریان) همین تابع را صدا می‌زند؛
+  // آن‌جا نباید صفحه به فهرست کارها عوض شود، فقط نوار «امروز» ستون‌ها تازه شود.
+  if (typeof currentPage !== 'undefined' && currentPage === 'students') {
+    if (typeof _sessionsRefreshTodayStrips === 'function') _sessionsRefreshTodayStrips();
+    return;
+  }
   const _renderT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   window._todoRenderRowCount = 0;
   _todosInit();
@@ -6510,12 +6516,23 @@ function _toggleWeekDay(btn, day) {
 
 
 // انتخاب «افزودن به Google Calendar» برای کار جدید یادش می‌ماند (فقط وقتی به گوگل وصل است روشن شروع می‌شود)
+// در دسترسی هم‌تیمی، رویداد را سرور با اتصال گوگل صاحب حساب ثبت می‌کند؛ پرسنل لازم نیست به گوگل وصل شود.
+function _todoGcalTeamMode() {
+  try { return typeof _gcal.requiresTeamOwnerCalendar === 'function' && _gcal.requiresTeamOwnerCalendar(); } catch (_) { return false; }
+}
 function _todoGcalRemembered() {
-  try { return !!_gcal.enabled && localStorage.getItem('tp_todo_gcal_default') === '1'; } catch (_) { return false; }
+  try {
+    const pref = localStorage.getItem('tp_todo_gcal_default');
+    if (_todoGcalTeamMode()) return pref !== '0'; // پیش‌فرض روشن برای هم‌تیمی
+    return !!_gcal.enabled && pref === '1';
+  } catch (_) { return false; }
 }
 function _todoGcalCheckboxHtml(checked, isNew) {
+  const team = _todoGcalTeamMode();
   if (isNew) {
-    const tip = `افزودن به Google Calendar (${_gcal.calendarName()})` + (_gcal.enabled ? '' : ' — با زدن این تیک یک‌بار به گوگل وصل می‌شوی');
+    const tip = team
+      ? 'ثبت در Google Calendar صاحب حساب (اگر صاحب حساب به گوگل وصل باشد)'
+      : `افزودن به Google Calendar (${_gcal.calendarName()})` + (_gcal.enabled ? '' : ' — با زدن این تیک یک‌بار به گوگل وصل می‌شوی');
     return `<label class="todo-gcal-foot" title="${escapeHtml(tip)}">
         <input type="checkbox" id="todo-gcal" data-new="1" onchange="_onTodoGcalToggle(this)" ${checked ? 'checked' : ''}>
         <span>🗓️ گوگل کلندر</span>
@@ -6527,9 +6544,9 @@ function _todoGcalCheckboxHtml(checked, isNew) {
     <div class="form-group full todo-gcal-group" style="margin-top:4px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text2);flex-wrap:wrap">
         <input type="checkbox" id="todo-gcal" ${isNew ? 'data-new="1"' : ''} onchange="_onTodoGcalToggle(this)" ${checked?'checked':''}>
-        🗓️ افزودن به Google Calendar (${escapeHtml(_gcal.calendarName())})
+        🗓️ ${team ? 'ثبت در Google Calendar صاحب حساب' : `افزودن به Google Calendar (${escapeHtml(_gcal.calendarName())})`}
         <span id="todo-gcal-count" class="todo-gcal-count" style="display:none"></span>
-        <span id="todo-gcal-hint" style="display:${_gcal.enabled?'none':'inline'};font-size:11px;color:var(--amber)">(با زدن این تیک یک‌بار به گوگل وصل می‌شوی)</span>
+        <span id="todo-gcal-hint" style="display:${(_gcal.enabled || team)?'none':'inline'};font-size:11px;color:var(--amber)">(با زدن این تیک یک‌بار به گوگل وصل می‌شوی)</span>
       </label>
     </div>`;
 }
@@ -6554,6 +6571,7 @@ async function _onTodoGcalToggle(cb) {
   _updateQuickTodoGcalCount();
 }
 async function _onTodoGcalToggleInner(cb) {
+  if (_todoGcalTeamMode()) return; // اتصال گوگل پرسنل لازم نیست
   if (cb.checked && !_gcal.enabled) {
     cb.checked = false;
     cb.disabled = true;

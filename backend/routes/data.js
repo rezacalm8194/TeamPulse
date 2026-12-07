@@ -9,6 +9,7 @@ const { createHash } = require('crypto');
 const { ensureTeamAccessSchema, normalizeWorkspaceId, workspaceStorageKey } = require('../utils/teamAccessSchema');
 const { logger } = require('../utils/logger');
 const { diffTodos } = require('../utils/todoAudit');
+const { syncTeamTodosToOwnerCalendar } = require('../utils/teamGcalSync');
 const {
   enqueueTodoAuditEvents,
   flushPendingTodoAudits,
@@ -689,6 +690,18 @@ async function persistWorkspaceDocumentLocked(req, res, {
     }
     if (grant) {
       data = mergeAllowedTeamDocument(previousData, data, grant);
+      if (Array.isArray(data?.todos)) {
+        // پاک‌کردن رویداد فقط از مسیر todos/delta (حذف صریح)؛ ذخیره‌ی کامل ممکن است ردیفی را فقط ندیده باشد.
+        await syncTeamTodosToOwnerCalendar({
+          ownerAccountId: String(storageKey).split(':')[0],
+          ownerData: previousData,
+          previousTodos: previousData?.todos || [],
+          nextTodos: data.todos,
+          deletedIds: [],
+          operation: 'upsert',
+          requestId: req.requestId,
+        });
+      }
     } else if (replaceAll || Array.isArray(previousData?.todos) || Array.isArray(data?.todos)) {
       data = mergeOwnerTodosWithPrevious(previousData, data);
       if (!replaceTodoCollection && previousLayout === 'parts') {
@@ -1162,6 +1175,20 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       }
     }
     if (nextData && typeof nextData === 'object') delete nextData._deletedTodoIds;
+
+    if (grant) {
+      // کار ساخته‌/ویرایش‌شده توسط هم‌تیمی → تقویم گوگل صاحب حساب (با اتصال خود او)
+      await syncTeamTodosToOwnerCalendar({
+        ownerAccountId: targetId,
+        ownerData: previousData,
+        previousTodos,
+        nextTodos: nextData.todos || [],
+        touchedIds: incomingTodos.map(todo => todo.id),
+        deletedIds: deletedTodoIds,
+        operation,
+        requestId: req.requestId,
+      });
+    }
 
     const todoIdCollisions = findTodoIdCollisions(
       db,
