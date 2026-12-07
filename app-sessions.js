@@ -1,8 +1,8 @@
 // TeamPulse deferred UI — sessions board.
 // Loaded when the sessions page opens.
-function sessionsBoardFilter(){try{const v=localStorage.getItem('tp_sessions_board_filter')||'all';return ['all','open','overdue','no_month'].includes(v)?v:'all';}catch{return 'all';}}
+function sessionsBoardFilter(){try{const v=localStorage.getItem('tp_sessions_board_filter')||'all';return ['all','today','open','overdue','no_month'].includes(v)?v:'all';}catch{return 'all';}}
 
-function setSessionsBoardFilter(value){const allowed=new Set(['all','open','overdue','no_month']);const next=allowed.has(value)?value:'all';try{localStorage.setItem('tp_sessions_board_filter',next);}catch{}_sessionBoardShown=SESSION_BOARD_COLUMN_CHUNK;renderSessions(currentStudentAccountSearch());}
+function setSessionsBoardFilter(value){const allowed=new Set(['all','today','open','overdue','no_month']);const next=allowed.has(value)?value:'all';try{localStorage.setItem('tp_sessions_board_filter',next);}catch{}_sessionBoardShown=SESSION_BOARD_COLUMN_CHUNK;renderSessions(currentStudentAccountSearch());}
 
 if(!window._expandedSessionCols) window._expandedSessionCols = new Set();
 function toggleSessionsColumnExpand(ev, studentId){
@@ -32,8 +32,9 @@ function toggleSessionsColumnExpand(ev, studentId){
   }catch(_){}
 }
 
-function sessionGroupMatchesBoardFilter(g,filter,todayParts){
+function sessionGroupMatchesBoardFilter(g,filter,todayParts,todayIdx){
   const [ty,tm]=todayParts||_todayJalali();
+  if(filter==='today')return _sessEntryActive((todayIdx||_sessionsTodayTodoIndex()).get(Number(g.student_id)));
   const fus=(g.sessions||[]).flatMap(s=>s.followups||[]);
   if(filter==='open')return fus.some(f=>!f.done);
   if(filter==='overdue')return fus.some(f=>_sessionFollowupOverdue(f));
@@ -45,12 +46,113 @@ function sessionGroupMatchesBoardFilter(g,filter,todayParts){
 function sessionsBoardFilterHtml(active){
   const filters=[
     ['all','همه','همه ستون‌ها'],
+    ['today','امروز','مشتری‌هایی که امروز (یا عقب‌افتاده) کاری در فهرست کارها دارند'],
     ['open','اقدام‌باز','حداقل یک اقدام باز تا جلسه بعد'],
     ['overdue','موعدگذشته','اقدام باز با موعد قبل از امروز'],
     ['no_month','بی‌جلسهٔ‌ماه','در ماه جاری جلالی جلسه‌ای ثبت نشده'],
   ];
   const [,label,tooltip]=filters.find(([id])=>id===active)||filters[0];
   return '<details class="sessions-board-filter-menu"><summary class="btn btn-ghost" title="'+tooltip+'" aria-label="فیلتر بورد جلسات: '+label+'"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M4 6h16M7 12h10m-7 6h4"/></svg><span>'+label+'</span></summary><div class="sessions-board-filter-options" role="menu" aria-label="فیلتر بورد جلسات">'+filters.map(([id,short,full])=>'<button type="button" role="menuitemradio" class="'+(active===id?'active':'')+'" title="'+full+'" aria-label="'+full+'" aria-checked="'+(active===id?'true':'false')+'" onclick="setSessionsBoardFilter(\''+id+'\')">'+short+'</button>').join('')+'</div></details>';
+}
+
+
+// ── «امروز» روی ستون هر مشتری: کارهای فهرست کارها که به این مشتری وصل‌اند ──
+// تیک همین‌جا همان تیک فهرست کارهاست (همان رکورد کار)، پس هر دو صفحه با هم عوض می‌شوند.
+function _sessTodoDateOf(t){return String((t&&(t.scheduled_date||t.scheduledDate||t.date_jalali))||'');}
+function _sessTodoIsDone(t){return !!(t&&(t.done||t.status==='completed'||t.status==='late_completed'));}
+function _sessTodoIsGone(t){return !t||t.status==='deleted'||!!t.deleted_at||!!t._deleted;}
+function _sessionsTodayTodoIndex(){
+  const todayKey=_jalaliToday();
+  const idx=new Map();
+  ((typeof _db!=='undefined'&&_db&&_db.todos)||[]).forEach(t=>{
+    if(_sessTodoIsGone(t)||t.student_id==null||t.student_id==='')return;
+    const sid=Number(t.student_id); if(!Number.isFinite(sid))return;
+    const d=_sessTodoDateOf(t); const k=d?_jalaliKey(d):0; if(!k)return;
+    const done=_sessTodoIsDone(t);
+    let e=idx.get(sid); if(!e){e={items:[],next:null};idx.set(sid,e);}
+    if(k===todayKey)e.items.push({t,k,state:done?'done':'today'});
+    else if(k<todayKey&&!done&&!t.archived)e.items.push({t,k,state:'overdue'});
+    else if(k>todayKey&&!done&&(!e.next||k<e.next.k))e.next={t,k};
+  });
+  const rank={overdue:0,today:1,done:2};
+  idx.forEach(e=>e.items.sort((a,b)=>rank[a.state]-rank[b.state]||a.k-b.k||String(a.t.time||'99').localeCompare(String(b.t.time||'99'))));
+  return idx;
+}
+function _sessEntryActive(e){return !!(e&&e.items.length);}
+if(!window._sessTodayExpanded)window._sessTodayExpanded=new Set();
+function _sessToggleTodayExpand(ev,sid){
+  try{ev&&ev.stopPropagation();}catch(_){}
+  const s=window._sessTodayExpanded; const n=Number(sid);
+  if(s.has(n))s.delete(n);else s.add(n);
+  _sessionsRefreshTodayStrips();
+}
+// بعد از تیک یک کار، اگر واقعاً انجام شد، پیشنهاد «ثبت جلسه» در همان ستون نشان داده می‌شود.
+function _sessTodoAskResolve(){
+  const a=window._sessTodoAsk; if(!a||a.ready)return;
+  if(Date.now()-a.at>10*60*1000){window._sessTodoAsk=null;return;}
+  const t=((_db&&_db.todos)||[]).find(x=>String(x.id)===String(a.id));
+  if(!t){window._sessTodoAsk=null;return;}
+  // کار تکراری: خودِ کار به نوبت بعد می‌رود و تاریخش عوض می‌شود.
+  if(_sessTodoIsDone(t)||_sessTodoDateOf(t)!==a.beforeDate)a.ready=true;
+}
+function _sessionTodayStripInner(sid,e){
+  const ask=window._sessTodoAsk&&window._sessTodoAsk.ready&&Number(window._sessTodoAsk.sid)===Number(sid)?window._sessTodoAsk:null;
+  const sw=(typeof META!=='undefined'&&META.sessionSingular)||'جلسه';
+  let html='';
+  const items=(e&&e.items)||[];
+  if(items.length){
+    const open=window._sessTodayExpanded.has(Number(sid));
+    const shown=open?items:items.slice(0,3);
+    html+=shown.map(({t,state})=>{
+      const d=_sessTodoDateOf(t);
+      const time=t.time?' · '+fa(escapeHtml(String(t.time).slice(0,5))):'';
+      const meta=state==='done'?'انجام شد'+time:(state==='overdue'?'عقب‌افتاده از '+DateService.disp(d):'امروز'+time);
+      const label=(state==='done'?'برداشتن تیک: ':'انجام شد: ')+(t.title||'کار');
+      return `<div class="scn-today-item is-${state}">
+        <button type="button" class="scn-today-tick" onclick="_sessToggleTodayTodo(event,${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state==='done'?'برداشتن تیک':'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state==='done'?'✓':''}</button>
+        <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title">${escapeHtml(t.title||'(بدون عنوان)')}</span></div>
+      </div>`;
+    }).join('');
+    if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
+  } else if(e&&e.next){
+    const d=_sessTodoDateOf(e.next.t);
+    html+=`<div class="scn-today-next" title="${escapeAttr(e.next.t.title||'')}">کار بعدی: ${escapeHtml(jalaliWeekdayName(d)||'')} ${DateService.disp(d)}</div>`;
+  }
+  if(ask){
+    html+=`<div class="scn-today-ask" role="status"><span>کار انجام شد. ${escapeHtml(sw)}‌اش رو ثبت کنی؟</span><div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">ثبت ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div></div>`;
+  }
+  return html;
+}
+function _sessionTodayStripHtml(sid,e){return `<div class="scn-today" data-student-id="${Number(sid)}">${_sessionTodayStripInner(sid,e)}</div>`;}
+function _sessionsRefreshTodayStrips(){
+  const board=document.getElementById('sessions-board'); if(!board)return;
+  _sessTodoAskResolve();
+  const idx=_sessionsTodayTodoIndex();
+  board.querySelectorAll('.scn-today[data-student-id]').forEach(el=>{
+    const sid=Number(el.dataset.studentId); const e=idx.get(sid);
+    el.innerHTML=_sessionTodayStripInner(sid,e);
+    const col=el.closest('.session-column'); if(col)col.classList.toggle('has-today-todo',_sessEntryActive(e));
+  });
+}
+async function _sessToggleTodayTodo(ev,id,sid){
+  try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
+  const btn=ev&&ev.currentTarget; if(btn)btn.disabled=true;
+  try{
+    try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
+    const t=((_db&&_db.todos)||[]).find(x=>String(x.id)===String(id)); if(!t)return;
+    const wasDone=_sessTodoIsDone(t); const d=_sessTodoDateOf(t);
+    window._sessTodoAsk=wasDone?null:{id:String(id),sid:Number(sid),title:String(t.title||''),beforeDate:d,at:Date.now(),ready:false};
+    const needsForm=typeof _todoCompletionRequiresForm==='function'&&_todoCompletionRequiresForm(t);
+    if(!wasDone&&!needsForm&&d&&_jalaliKey(d)<_jalaliToday()&&typeof _resolveOverdueTodo==='function')await _resolveOverdueTodo(id,'done');
+    else if(typeof _toggleTodo==='function')await _toggleTodo(id);
+  }catch(e){console.error('[TeamPulse] sessions board todo tick failed:',e);}
+  finally{if(btn&&btn.isConnected)btn.disabled=false;_sessionsRefreshTodayStrips();}
+}
+function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window._sessTodoAsk=null;_sessionsRefreshTodayStrips();}
+function _sessTodoAskSession(ev,sid){
+  try{ev&&ev.stopPropagation();}catch(_){}
+  const a=window._sessTodoAsk; window._sessTodoAsk=null; _sessionsRefreshTodayStrips();
+  openAddSessionGeneral(Number(sid),a&&Number(a.sid)===Number(sid)?a.title:'');
 }
 
 
@@ -102,8 +204,19 @@ async function renderSessions(search = '') {
   if (search) {
     groupsSorted = groupsSorted.filter(g => _tpPersonNameMatches(g, search));
   }
+  // کارهای فهرست کارها برای نوار «امروز» هر ستون. اگر هنوز بار نشده‌اند،
+  // فیلتر «امروز» منتظر می‌ماند؛ بقیه حالت‌ها اول بُرد را نشان می‌دهند و بعد تازه می‌شوند.
+  let _todosReady = typeof _tpPartLoaded !== 'function' || _tpPartLoaded('todos');
+  if (!_todosReady && boardFilter === 'today' && typeof _ensureDocumentParts === 'function') {
+    try { await _ensureDocumentParts(['todos']); } catch (e) {}
+    _todosReady = true;
+  }
+  const todayIdx = _sessionsTodayTodoIndex();
   const todayParts = _todayJalali();
-  groupsSorted = groupsSorted.filter(g => sessionGroupMatchesBoardFilter(g, boardFilter, todayParts));
+  groupsSorted = groupsSorted.filter(g => sessionGroupMatchesBoardFilter(g, boardFilter, todayParts, todayIdx));
+  // مشتری‌هایی که امروز کار دارند اول بُرد می‌آیند (ترتیب ذخیره‌شده عوض نمی‌شود).
+  const _hasToday = g => _sessEntryActive(todayIdx.get(Number(g.student_id)));
+  groupsSorted = [...groupsSorted.filter(_hasToday), ...groupsSorted.filter(g => !_hasToday(g))];
 
   if (groupsSorted.length === 0) {
     setContent(html + `<div class="empty"><span>🔍</span>چیزی پیدا نشد</div>`);
@@ -129,11 +242,13 @@ async function renderSessions(search = '') {
     const openFU = followupCounts[g.student_id] || 0;
     const odFU = overdueCounts[g.student_id] || 0;
     const _nameArg = escapeAttr((g.name) + ' ' + (g.lname));
+    const _todayEntry = todayIdx.get(Number(g.student_id));
+    const _floated = _sessEntryActive(_todayEntry);
     html += `
-    <div class="session-column" data-student-id="${g.student_id}">
+    <div class="session-column${_floated ? ' has-today-todo' : ''}" data-student-id="${g.student_id}"${_floated ? ' data-floated="1"' : ''}>
       <div class="session-column-header">
         <div class="scn-title-row">
-          <span class="scn-drag" title="برای تغییر ترتیب، بکش و رها کن" aria-hidden="true">⠿</span>
+          <span class="scn-drag" title="${_floated ? 'امروز با این مشتری کار داری؛ برای همین اول بُرد آمده' : 'برای تغییر ترتیب، بکش و رها کن'}" aria-hidden="true">⠿</span>
           <span class="scn-name">${escapeHtml(g.name)} ${escapeHtml(g.lname)}</span>
           ${studentBoardPinHtml(g.student_id)}
           <span class="scn-count" title="تعداد ${META.sessionPlural||'جلسات'}">${fa(g.sessions.length)} ${META.sessionSingular||'جلسه'}</span>
@@ -152,6 +267,7 @@ async function renderSessions(search = '') {
             </div>
           </details>
         </div>
+        ${_sessionTodayStripHtml(g.student_id, _todayEntry)}
       </div>
       <div class="session-column-body">
         ${g.sessions.length === 0
@@ -215,6 +331,14 @@ async function renderSessions(search = '') {
       }
     })().finally(() => { window._tpSessionsBoardWalk = null; });
   }
+  if (!_todosReady && !window._tpSessTodosLoading && typeof _ensureDocumentParts === 'function') {
+    window._tpSessTodosLoading = _ensureDocumentParts(['todos']).catch(() => {}).then(() => {
+      if (currentPage === 'students' && _studentsTab === 'sessions' && document.getElementById('sessions-board') &&
+          (typeof _tpPartLoaded !== 'function' || _tpPartLoaded('todos'))) {
+        return renderSessions(currentStudentAccountSearch());
+      }
+    }).finally(() => { window._tpSessTodosLoading = null; });
+  }
   if (!search) initSessionsDragDrop();
   _tpBindLazyLoaders();
 
@@ -261,7 +385,7 @@ function initSessionsDragDrop() {
   board.querySelectorAll('.session-column').forEach(col => {
     // Only the ⠿ handle starts a drag, so selecting text or clicking a
     // header button never moves the column by accident.
-    const handle = col.querySelector('.scn-drag');
+    const handle = col.dataset.floated === '1' ? null : col.querySelector('.scn-drag');
     if (handle) {
       const arm = () => { col.draggable = true; };
       const disarm = () => { if (dragEl !== col) col.draggable = false; };
@@ -316,7 +440,8 @@ function _mergeSessionsBoardOrder(saved, visible) {
 async function saveSessionsOrder() {
   const board = document.getElementById('sessions-board');
   if (!board) return;
-  const visible = [...board.querySelectorAll('.session-column[data-student-id]')].map(el => +el.dataset.studentId).filter(id => Number.isFinite(id));
+  // Columns floated to the front for today's todos keep their saved slot.
+  const visible = [...board.querySelectorAll('.session-column[data-student-id]:not([data-floated="1"])')].map(el => +el.dataset.studentId).filter(id => Number.isFinite(id));
   if (!visible.length) return;
   let saved = [];
   try { saved = (await window.api.sessions.getOrder()) || []; } catch (e) { saved = []; }

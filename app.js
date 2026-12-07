@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd42754bff7';
+const TP_ASSET_V = 'tpde54ad228a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6400,6 +6400,9 @@ const _gcal = {
 
   _enqueue(job) {
     if (!job || !job.k) return;
+    // ۱۴۰۵/۰۹/۱۶: در دسترسی هم‌تیمی، سرور با اتصال گوگلِ صاحب حساب رویداد را ثبت می‌کند
+    // (هنگام ذخیره‌ی کار). دستگاه پرسنل با جیمیل خودش چیزی نمی‌فرستد تا تکراری نشود.
+    if (this.requiresTeamOwnerCalendar()) return;
     const rows = this._readQueue();
     const same = r => {
       if (r.k !== job.k) return false;
@@ -6720,9 +6723,31 @@ const _gcal = {
     });
   },
 
+  // کارهایی که هم‌تیمی با تیک گوگل ساخته ولی سرور نتوانسته به گوگل بفرستد (قطعی گوگل،
+  // اتصال منقضی): دستگاه صاحب حساب آن‌ها را می‌فرستد. فقط کارهای باز از دیروز به بعد.
+  _catchUpMissingEvents() {
+    if (this.requiresTeamOwnerCalendar() || !this.enabled) return 0;
+    const me = String(_sbUser?.id || '');
+    const fromDay = _gcalJalaliToUtcDay(_todayJalaliStr());
+    if (fromDay == null) return 0;
+    let n = 0;
+    (_db.todos || []).forEach(x => {
+      if (!x || !x.sync_gcal || x.gcal_event_id || !x.date_jalali || x.done || x.archived) return;
+      if (x._snapshot || x._occurrence || x.recurrence_parent_id != null) return;
+      if (me && String(x.created_by || '') === me) return; // کارهای خودم از صف خودم می‌روند
+      const day = _gcalJalaliToUtcDay(x.date_jalali);
+      if (day == null || day < fromDay - 86400000) return;
+      if (this._hasPendingUpsert(x.id)) return;
+      this._enqueue({ k: 'upsert', id: x.id, ifNeeded: true });
+      n++;
+    });
+    return n;
+  },
+
   // Called by todo code for every change that should reach Google.
   upsertEvent(t, { quiet = false } = {}) {
     if (!t || t.id == null) return;
+    if (this.requiresTeamOwnerCalendar()) return; // سرور می‌فرستد
     if (!this.enabled && !_db._gcal_enabled) return;
     this._enqueue({ k: 'upsert', id: t.id, notify: !quiet });
   },
@@ -6824,6 +6849,7 @@ const _gcal = {
       }
       return {created:0,updated:0};
     }
+    try { this._catchUpMissingEvents(); } catch (e) {}
     // local changes first, so Google never overwrites an edit that was not sent yet
     try { await this.flushQueue(); } catch (e) {}
     if(!silent)this.setStatusUI('syncing','در حال وارد کردن رویدادهای Google Calendar...');
@@ -7468,7 +7494,8 @@ function _refreshTodoGcalCheckboxes() {
   const cb = document.getElementById('todo-gcal');
   if (cb) cb.disabled = false;
   const hint = document.getElementById('todo-gcal-hint');
-  if (hint) hint.style.display = _gcal.enabled ? 'none' : 'inline';
+  const team = typeof _gcal.requiresTeamOwnerCalendar === 'function' && _gcal.requiresTeamOwnerCalendar();
+  if (hint) hint.style.display = (_gcal.enabled || team) ? 'none' : 'inline';
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -14305,7 +14332,7 @@ function _initSessionEditorUI({ followupCount = 0, hasAchievements = false } = {
   _bindSessionTextareaVisibilityGuard();
 }
 
-async function openAddSessionGeneral(presetStudentId = null) {
+async function openAddSessionGeneral(presetStudentId = null, presetTitle = '') {
   // Same lazy fill as the students page: ensure only fills _db, so re-read allStudents via the api.
   if (!allStudents.length) { try { await _ensureBusinessPartLoaded('students'); allStudents = await window.api.students.getAll(); } catch (e) {} }
   if (!allStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
@@ -14327,7 +14354,7 @@ async function openAddSessionGeneral(presetStudentId = null) {
       showChangeStudent: !!presetStudentId,
       showStudentSelect: !presetStudentId,
       studentSelectHtml: opts,
-      title: '',
+      title: typeof presetTitle === 'string' ? presetTitle : '',
       titlePlaceholder: 'عنوان جلسه، مثلاً: بررسی اهداف سه‌ماهه',
       note: '',
       extraNote: '',

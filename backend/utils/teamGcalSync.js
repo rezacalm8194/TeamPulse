@@ -1,0 +1,366 @@
+// ۱۴۰۵/۰۹/۱۶: کاری که هم‌تیمی (پرسنل) در حساب صاحب کار می‌سازد یا عوض می‌کند،
+// با اتصال گوگلِ خودِ صاحب حساب (refresh token ذخیره‌شده روی سرور) در تقویم او ثبت می‌شود.
+// قبلاً این کار فقط روی دستگاه سازنده و با جیمیل خود پرسنل انجام می‌شد و عملاً هیچ‌وقت نمی‌رسید.
+// فقط برای نوشتن هم‌تیمی صدا زده می‌شود؛ کارهای خود صاحب حساب مثل قبل از دستگاه خودش می‌رود.
+const { logger } = require('./logger');
+
+const GOOGLE_TIMEOUT_MS = 6000;
+const FORM_MARK = '📝 اطلاعات کار:';
+const DAY_CODES = { sat: 'SA', sun: 'SU', mon: 'MO', tue: 'TU', wed: 'WE', thu: 'TH', fri: 'FR' };
+const DAY_ORDER = ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'];
+
+let gcalOauth = null;
+function oauth() {
+  if (!gcalOauth) gcalOauth = require('./googleCalendarOauth');
+  return gcalOauth;
+}
+
+function jalaliToGregorian(jy, jm, jd) {
+  jy += 1595;
+  let days = -355668 + (365 * jy) + (~~(jy / 33) * 8) + ~~(((jy % 33) + 3) / 4) + jd + ((jm < 7) ? (jm - 1) * 31 : ((jm - 7) * 30) + 186);
+  let gy = 400 * ~~(days / 146097);
+  days %= 146097;
+  if (days > 36524) { gy += 100 * ~~(--days / 36524); days %= 36524; if (days >= 365) days++; }
+  gy += 4 * ~~(days / 1461);
+  days %= 1461;
+  if (days > 365) { gy += ~~((days - 1) / 365); days = (days - 1) % 365; }
+  let gd = days + 1;
+  const sal = [0, 31, ((gy % 4 === 0 && gy % 100 !== 0) || (gy % 400 === 0)) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 0;
+  for (gm = 0; gm < 13 && gd > sal[gm]; gm++) gd -= sal[gm];
+  return [gy, gm, gd];
+}
+
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+function latinDigits(value) {
+  return String(value || '').replace(/[۰-۹٠-٩]/g, ch => {
+    const i = FA_DIGITS.indexOf(ch);
+    return String(i >= 0 ? i : AR_DIGITS.indexOf(ch));
+  });
+}
+
+function parseJalali(value) {
+  const m = latinDigits(value).trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  if (!m) return null;
+  const jy = +m[1], jm = +m[2], jd = +m[3];
+  if (jm < 1 || jm > 12 || jd < 1 || jd > 31) return null;
+  return jalaliToGregorian(jy, jm, jd);
+}
+
+function parseTime(value) {
+  const m = latinDigits(value).trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const h = +m[1], mi = +m[2];
+  if (h > 23 || mi > 59) return null;
+  return [h, mi];
+}
+
+const pad = n => String(n).padStart(2, '0');
+
+function weekdayList(weekdays) {
+  const set = new Set(String(weekdays || '').split(',').map(s => s.trim().toLowerCase()).filter(d => DAY_CODES[d]));
+  return DAY_ORDER.filter(d => set.has(d));
+}
+
+function recurrenceRule(t) {
+  const repeat = t?.repeat || 'none';
+  if (repeat === 'daily') return 'RRULE:FREQ=DAILY';
+  if (repeat === 'every2days') return 'RRULE:FREQ=DAILY;INTERVAL=2';
+  if (repeat === 'weekly') return 'RRULE:FREQ=WEEKLY';
+  if (repeat === 'custom_weekdays') {
+    const days = weekdayList(t.weekdays);
+    if (!days.length) return null;
+    return 'RRULE:FREQ=WEEKLY;BYDAY=' + days.map(d => DAY_CODES[d]).join(',');
+  }
+  return null;
+}
+
+// همان امضای `_gcalSeriesSig` در app.js تا دستگاه صاحب حساب سری را «همان» بشناسد.
+function seriesSig(t) {
+  const repeat = t?.repeat || 'none';
+  const days = repeat === 'custom_weekdays' ? weekdayList(t.weekdays).join(',') : '';
+  const time = t?.time || '';
+  const dur = time ? (Number(t.duration_min) || 30) : 0;
+  return [repeat, days, time, dur].join('|');
+}
+
+function forgetSeries(t) {
+  t.gcal_series_start = null;
+  t.gcal_series_sig = '';
+  t.gcal_series_rrule = '';
+  t.gcal_series_allday = false;
+}
+
+function stripDone(title) {
+  return String(title || '').replace(/^\s*✓\s*/, '');
+}
+
+function cleanNote(note) {
+  const text = String(note || '');
+  const at = text.indexOf(FORM_MARK);
+  return (at >= 0 ? text.slice(0, at) : text).replace(/\n*Google Calendar: \S+\s*$/, '').trim();
+}
+
+function buildEventBody(t, timeZone) {
+  const g = parseJalali(t.date_jalali);
+  if (!g) return null;
+  const [gy, gm, gd] = g;
+  const tm = parseTime(t.time);
+  let start, end;
+  if (tm) {
+    const dur = Number(t.duration_min) > 0 ? Number(t.duration_min) : 30;
+    // ساعت دیواری در منطقه‌ی زمانی حساب؛ گوگل خودش با timeZone تفسیرش می‌کند.
+    const s = new Date(Date.UTC(gy, gm - 1, gd, tm[0], tm[1], 0));
+    const e = new Date(s.getTime() + dur * 60000);
+    const iso = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:00`;
+    start = { dateTime: iso(s), timeZone };
+    end = { dateTime: iso(e), timeZone };
+  } else {
+    const next = new Date(Date.UTC(gy, gm - 1, gd + 1));
+    start = { date: `${gy}-${pad(gm)}-${pad(gd)}` };
+    end = { date: `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}` };
+  }
+  const title = stripDone(t.title || '') || 'بدون عنوان';
+  const body = {
+    summary: t.done ? '✓ ' + title : title,
+    description: cleanNote(t.note || ''),
+    start,
+    end,
+  };
+  if (Number(t.remind_min) > 0) {
+    body.reminders = { useDefault: false, overrides: [{ method: 'popup', minutes: Number(t.remind_min) }] };
+  }
+  return body;
+}
+
+function isCopyRow(t) {
+  return !!(t && (t._snapshot || t._occurrence || t.recurrence_parent_id != null));
+}
+
+function wantsEvent(t) {
+  return !!(t && t.sync_gcal && t.date_jalali && !t.archived && !isCopyRow(t) && parseJalali(t.date_jalali));
+}
+
+// owner settings live in the workspace document (scalars)
+function ownerCalendarSettings(ownerData) {
+  if (!ownerData || !ownerData._gcal_enabled) return null;
+  const calendarId = String(ownerData._gcal_calendar_id || '').trim() || 'primary';
+  const timeZone = String(ownerData.meta?.timezone || '').trim() || 'Asia/Tehran';
+  return { calendarId, timeZone };
+}
+
+const tokenCache = new Map();
+async function ownerAccessToken(ownerAccountId, fetchImpl) {
+  const hit = tokenCache.get(ownerAccountId);
+  if (hit && hit.expiresAt > Date.now()) return hit.token;
+  const st = oauth().readStatus(ownerAccountId);
+  if (!st || !st.connected) return null;
+  const tokens = await oauth().refreshAccess(ownerAccountId, fetchImpl);
+  if (!tokens?.access_token) return null;
+  tokenCache.set(ownerAccountId, {
+    token: tokens.access_token,
+    expiresAt: Date.now() + Math.max(60, (Number(tokens.expires_in) || 3600) - 120) * 1000,
+  });
+  return tokens.access_token;
+}
+
+function eventsUrl(calendarId, path = '') {
+  return `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events${path}`;
+}
+
+async function googleFetch(fetchImpl, url, token, opts = {}) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), GOOGLE_TIMEOUT_MS) : null;
+  try {
+    return await fetchImpl(url, {
+      ...opts,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function sameCalendar(a, b, ownerEmail = '') {
+  const norm = v => {
+    const x = String(v || '').trim().toLowerCase() || 'primary';
+    return x === 'primary' && ownerEmail ? String(ownerEmail).toLowerCase() : x;
+  };
+  return norm(a) === norm(b);
+}
+
+// فیلدهای گوگل را فقط سرور و دستگاه صاحب حساب می‌نویسند؛ نسخه‌ی پرسنل ممکن است قدیمی یا خالی باشد.
+const SERVER_OWNED_GCAL_FIELDS = [
+  'gcal_event_id', 'gcal_calendar_id', 'gcal_updated', 'gcal_import_id', 'gcal_instance_of',
+  'gcal_series_start', 'gcal_series_sig', 'gcal_series_rrule', 'gcal_series_allday',
+];
+function restoreServerGcalFields(t, prev) {
+  if (!t || !prev) return;
+  SERVER_OWNED_GCAL_FIELDS.forEach(k => {
+    if (Object.prototype.hasOwnProperty.call(prev, k)) t[k] = prev[k];
+    else delete t[k];
+  });
+}
+
+// Pushes one todo; mutates its gcal_* fields. Returns 'ok' | 'skip' | 'deleted'.
+async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
+  const { calendarId, timeZone } = settings;
+  if (!wantsEvent(t)) {
+    // تیک گوگل برداشته شد: رویداد قبلی پاک شود
+    if (t && !t.sync_gcal && prev && prev.sync_gcal && prev.gcal_event_id && t.gcal_event_id === prev.gcal_event_id && !isCopyRow(t)) {
+      await deleteEvent(prev.gcal_event_id, prev.gcal_calendar_id || calendarId, token, fetchImpl);
+      t.gcal_event_id = null;
+      forgetSeries(t);
+      return 'deleted';
+    }
+    return 'skip';
+  }
+  if (t.gcal_event_id && t.gcal_calendar_id && !sameCalendar(t.gcal_calendar_id, calendarId, settings.ownerEmail)) {
+    // صاحب حساب تقویم مقصد را عوض کرده: رویداد قبلی برود و در تقویم فعلی ساخته شود (مثل دستگاه صاحب حساب).
+    try { await deleteEvent(t.gcal_event_id, t.gcal_calendar_id, token, fetchImpl); } catch (_) {}
+    t.gcal_event_id = null;
+    forgetSeries(t);
+  }
+  const rrule = recurrenceRule(t);
+  const sig = rrule ? seriesSig(t) : '';
+  if (t.gcal_event_id && rrule && t.gcal_series_sig === sig) {
+    // سری تغییر نکرده: تیک زدن روزهای سری را دستگاه صاحب حساب با «mark» انجام می‌دهد.
+    if (operation === 'complete' || operation === 'reopen') return 'skip';
+    const unchanged = prev && ['title', 'note', 'remind_min'].every(k => String(prev[k] ?? '') === String(t[k] ?? ''));
+    if (unchanged) return 'skip';
+  }
+  const body = buildEventBody(t, timeZone);
+  if (!body) return 'skip';
+  const keepRule = !!(t.gcal_event_id && rrule && t.gcal_series_sig === sig);
+  if (rrule && !keepRule) body.recurrence = [rrule];
+  if (keepRule) {
+    // start/end سری را جابه‌جا نکن (روز باز فعلی ممکن است وسط سری باشد)
+    delete body.start;
+    delete body.end;
+  }
+  if (!t.gcal_event_id && !rrule && t.done) return 'skip'; // کار تمام‌شده‌ی بدون رویداد: چیزی نساز
+  let res;
+  if (t.gcal_event_id) {
+    res = await googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token,
+      { method: 'PATCH', body: JSON.stringify(body) });
+    if (res.status === 404 || res.status === 410) {
+      t.gcal_event_id = null;
+      forgetSeries(t);
+      return pushTodo(t, null, settings, token, fetchImpl, 'create');
+    }
+  } else {
+    res = await googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify(body) });
+  }
+  if (!res.ok) {
+    let why = '';
+    try { why = JSON.stringify((await res.json())?.error || {}).slice(0, 300); } catch (_) {}
+    const err = new Error('google_' + res.status);
+    err.detail = why;
+    throw err;
+  }
+  const j = await res.json();
+  t.gcal_event_id = j.id;
+  t.gcal_calendar_id = calendarId;
+  t.gcal_updated = j.updated || '';
+  if (rrule) {
+    if (!keepRule) {
+      t.gcal_series_start = t.date_jalali;
+      t.gcal_series_rrule = rrule;
+      t.gcal_series_allday = !parseTime(t.time);
+    }
+    t.gcal_series_sig = sig;
+  } else {
+    forgetSeries(t);
+  }
+  return 'ok';
+}
+
+async function deleteEvent(eventId, calendarId, token, fetchImpl) {
+  if (!eventId) return;
+  const res = await googleFetch(fetchImpl, eventsUrl(calendarId || 'primary', '/' + encodeURIComponent(eventId)), token, { method: 'DELETE' });
+  if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error('google_' + res.status);
+}
+
+/**
+ * Team write → owner's Google Calendar.
+ * Mutates matching rows of `nextTodos` (gcal_event_id etc.) before they are saved.
+ * Never throws: Google trouble must not block the teammate's save. Failed rows keep
+ * sync_gcal=true without an event id; the owner's device fills them in later.
+ */
+async function syncTeamTodosToOwnerCalendar({
+  ownerAccountId,
+  ownerData,
+  previousTodos = [],
+  nextTodos = [],
+  touchedIds = null,
+  deletedIds = [],
+  operation = 'upsert',
+  requestId = null,
+  fetchImpl = (typeof fetch === 'function' ? fetch : null),
+} = {}) {
+  const result = { pushed: 0, deleted: 0, failed: 0, skipped: 'none' };
+  try {
+    if (!fetchImpl || !ownerAccountId) { result.skipped = 'no_fetch'; return result; }
+    const settings = ownerCalendarSettings(ownerData);
+    if (!settings) { result.skipped = 'owner_not_enabled'; return result; }
+    const prevById = new Map((previousTodos || []).filter(Boolean).map(t => [String(t.id), t]));
+    const touched = touchedIds ? new Set([...touchedIds].map(String)) : null;
+    const work = (nextTodos || []).filter(t => {
+      if (!t || t.id == null) return false;
+      const id = String(t.id);
+      if (touched && !touched.has(id)) return false;
+      const prev = prevById.get(id);
+      if (prev === t) return false;
+      restoreServerGcalFields(t, prev);
+      if (prev && JSON.stringify(prev) === JSON.stringify(t)) return false;
+      return wantsEvent(t) || (prev && prev.gcal_event_id && prev.sync_gcal && !t.sync_gcal);
+    });
+    const removed = (deletedIds || []).map(id => prevById.get(String(id)))
+      .filter(t => t && t.gcal_event_id && !isCopyRow(t));
+    if (!work.length && !removed.length) { result.skipped = 'nothing'; return result; }
+    let token;
+    try { token = await ownerAccessToken(String(ownerAccountId), fetchImpl); }
+    catch (e) {
+      logger.warn('team_gcal_token_failed', { requestId, owner: ownerAccountId, error: e.message });
+      result.skipped = 'token';
+      return result;
+    }
+    if (!token) { result.skipped = 'owner_not_connected'; return result; }
+    try { settings.ownerEmail = oauth().readEmail(String(ownerAccountId)) || ''; } catch (_) { settings.ownerEmail = ''; }
+    for (const t of work) {
+      try {
+        const outcome = await pushTodo(t, prevById.get(String(t.id)) || null, settings, token, fetchImpl, operation);
+        if (outcome === 'ok') result.pushed++;
+        if (outcome === 'deleted') result.deleted++;
+      } catch (e) {
+        result.failed++;
+        logger.warn('team_gcal_push_failed', { requestId, owner: ownerAccountId, todo: t.id, error: e.message, detail: e.detail || '' });
+      }
+    }
+    for (const t of removed) {
+      try {
+        await deleteEvent(t.gcal_event_id, t.gcal_calendar_id || settings.calendarId, token, fetchImpl);
+        result.deleted++;
+      } catch (e) {
+        result.failed++;
+        logger.warn('team_gcal_delete_failed', { requestId, owner: ownerAccountId, todo: t.id, error: e.message });
+      }
+    }
+  } catch (e) {
+    logger.warn('team_gcal_sync_error', { requestId, owner: ownerAccountId, error: e.message });
+  }
+  return result;
+}
+
+module.exports = {
+  syncTeamTodosToOwnerCalendar,
+  buildEventBody,
+  recurrenceRule,
+  seriesSig,
+  ownerCalendarSettings,
+  restoreServerGcalFields,
+  _tokenCache: tokenCache,
+  _setOauthForTest(o) { gcalOauth = o; },
+};

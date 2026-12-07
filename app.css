@@ -6195,6 +6195,31 @@ body { top: 0 !important; }
 .session-column-header .scn-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .session-column-header .scn-count { margin-right:0; white-space:nowrap; }
 .scn-actions-row { display:flex; align-items:center; gap:6px; margin-top:8px; }
+/* نوار «امروز» ستون مشتری در بُرد جلسات — کارهای فهرست کارها که به این مشتری وصل‌اند */
+.session-column.has-today-todo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.session-column[data-floated="1"] .scn-drag { opacity:.35; cursor:default; }
+.scn-today { display:flex; flex-direction:column; gap:5px; }
+.scn-today:not(:empty) { margin-top:8px; }
+.scn-today-item { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:rgba(251,191,36,.12); border:1px solid rgba(251,191,36,.28); }
+.scn-today-item.is-overdue { background:rgba(248,113,113,.12); border-color:rgba(248,113,113,.32); }
+.scn-today-item.is-done { background:rgba(52,211,153,.10); border-color:rgba(52,211,153,.28); }
+.scn-today-tick { flex:0 0 auto; width:22px; height:22px; padding:0; border-radius:50%; border:2px solid var(--amber); background:none; color:#fff; font-size:12px; font-weight:700; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:background .1s ease, transform .1s ease; }
+.scn-today-item.is-overdue .scn-today-tick { border-color: var(--red); }
+.scn-today-item.is-done .scn-today-tick { border-color: var(--green); background: var(--green); }
+.scn-today-tick:hover { transform:scale(1.08); background:rgba(255,255,255,.06); }
+.scn-today-item.is-done .scn-today-tick:hover { background: var(--green); }
+.scn-today-tick:disabled { opacity:.5; cursor:wait; }
+.scn-today-text { min-width:0; display:flex; flex-direction:column; }
+.scn-today-meta { font-size:10.5px; color: var(--amber); }
+.scn-today-item.is-overdue .scn-today-meta { color: var(--red); }
+.scn-today-item.is-done .scn-today-meta { color: var(--green); }
+.scn-today-title { font-size:12px; font-weight:600; color: var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.scn-today-item.is-done .scn-today-title { text-decoration: line-through; color: var(--text3); }
+.scn-today-more { align-self:flex-start; border:0; background:none; color: var(--accent2); font:inherit; font-size:11px; padding:0 2px; cursor:pointer; }
+.scn-today-next { font-size:11px; color: var(--text3); padding:4px 8px; border-radius:6px; background: var(--bg2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.scn-today-ask { display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:8px; border:1px dashed var(--border2); font-size:12px; color: var(--text2); }
+.scn-today-ask-btns { display:flex; gap:6px; }
+.scn-today-ask-btns .btn { flex:1; }
 .scn-actions-row .session-fu-badge { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
 .scn-actions-row .session-column-add { width:auto; flex:1 1 auto; margin-top:0; min-height:28px; }
 .scn-menu { position:relative; flex:0 0 auto; }
