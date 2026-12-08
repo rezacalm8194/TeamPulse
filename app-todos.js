@@ -1734,7 +1734,12 @@ function _todoStickyAddBoxHtml(stats = {}) {
         color:white;letter-spacing:.01em;
         box-shadow:0 4px 20px rgba(124,106,247,.4);
         display:flex;align-items:center;justify-content:center;gap:10px">
-      <span>کار جدید اضافه کن</span>
+      <span>${(() => {
+        // ۱۴۰۵/۰۹/۱۷: اگر دسته‌ای انتخاب شده، دکمه می‌گوید کار کجا ساخته می‌شود
+        const c = (typeof currentPage === 'string' && currentPage === 'todolist' && typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all' && typeof _TP_TODO_CATS !== 'undefined')
+          ? _TP_TODO_CATS.find(x => x.key === _tpTodoCat) : null;
+        return c ? `کار جدید در <span class="tp-cta-cat" style="--cat:${c.color}"><i></i>${c.label}</span>` : 'کار جدید اضافه کن';
+      })()}</span>
       <span style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.2);
         display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0">+</span>
     </button>
@@ -4114,6 +4119,7 @@ function renderTodoList(options = {}) {
           ${priorityBadge}
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${cat ? '<span class="tp-cat-tag" style="--cat:' + cat[1] + '">' + cat[0] + '</span>' : ''}
+          ${_todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
           ${goal ? '<span class="tp-chip">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
               + (t.goal_action_kind === 'micro'
@@ -4304,7 +4310,7 @@ function renderTodoList(options = {}) {
   if (!paging.done) {
     html += '<button type="button" class="todo-show-more" onclick="_loadMoreTodos(false)">دریافت کارهای بیشتر از سرور</button>';
   }
-  setContent(`${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell tp-todo-v2">${html}</div>`);
+  setContent(`${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell tp-todo-v2">${_tpLinkCustomersBannerHtml()}${html}</div>`);
   if (!skipMaintenance) _checkTodoReminders();
   _initTodoDragDrop();
   const _renderMs = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - _renderT0;
@@ -8193,6 +8199,21 @@ function _tpSetLinkHtml(box, html) {
   box._tpLinkHtml = html;
   box.innerHTML = html;
 }
+// نشان «👥 مشتری» روی کارت کارِ وصل‌شده؛ کلیک = رفتن به ستون همان مشتری در بُرد جلسات (۱۴۰۵/۰۹/۱۷).
+function _todoCustomerGotoChipHtml(t) {
+  if (!t || t.student_id == null || t.student_id === '') return '';
+  const s = _todoCustomerById(t.student_id);
+  if (!s || s.deleted_at) return '';
+  const name = _todoCustomerName(s);
+  return `<button type="button" class="tp-chip tp-cust-goto" onclick="_todoGotoCustomerColumn(event,${Number(s.id)})" title="رفتن به ستون ${escapeHtml(name)} در امور مشتریان">👥 ${escapeHtml(name)}</button>`;
+}
+function _todoGotoCustomerColumn(ev, sid) {
+  try { if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); } } catch (_) {}
+  const s = _todoCustomerById(sid);
+  if (s && s.archived) { if (typeof _openLinkedCustomer === 'function') _openLinkedCustomer(Number(sid)); return; }
+  window._sessFocusStudentId = Number(sid);
+  if (typeof _homeNavigate === 'function') _homeNavigate('students', 'sessions');
+}
 function _todoCustomerChipHtml(t) {
   const s = _todoCustomerById(t && t.student_id);
   if (!s) return '';
@@ -8331,6 +8352,88 @@ function _tpCustomerPickApply(t) {
   if (!t || !st || !st.touched) return;
   if (st.id != null && _todoCustomerById(st.id)) t.student_id = Number(st.id);
   else if (st.id == null) delete t.student_id;
+}
+
+// ── وصل گروهی کارها به مشتری (۱۴۰۵/۰۹/۱۷) ─────────────────────────────────
+// کارهای بازِ وصل‌نشده‌ای که اسم یک مشتری در عنوانشان است (همان تطبیق بُرد جلسات)
+// یک‌جا نشان داده می‌شوند تا با یک دکمه student_id بگیرند.
+function _tpLinkCustomerCandidates() {
+  if (typeof _sessCustomerNameMatcher !== 'function') return [];
+  const match = _sessCustomerNameMatcher();
+  const out = [];
+  (_db.todos || []).forEach(t => {
+    if (!t || t.status === 'deleted' || t.deleted_at || t._deleted) return;
+    if (t.student_id != null && t.student_id !== '') return;
+    if (t.done || t.archived || t._snapshot || t._occurrence) return;
+    if (typeof _todoCanEdit === 'function' && !_todoCanEdit(t)) return;
+    const sid = match(t.title);
+    if (sid == null) return;
+    const s = _todoCustomerById(sid);
+    if (!s || s.deleted_at) return;
+    out.push({ t, s });
+  });
+  return out;
+}
+function _tpLinkCustomersDismissKey() { return 'tp_link_cust_dismiss_' + (typeof _sbUser !== 'undefined' && _sbUser?.id ? _sbUser.id : ''); }
+function _tpLinkCustomersBannerInner() {
+  try { if (localStorage.getItem(_tpLinkCustomersDismissKey()) === _todayJalaliStr()) return ''; } catch (_) {}
+  const n = _tpLinkCustomerCandidates().length;
+  if (!n) return '';
+  return `<div class="tp-link-cust-banner" role="status"><span>🔗 ${fa(n)} کار اسم یک مشتری را دارد ولی به پرونده‌اش وصل نیست؛ برای همین در «امور مشتریان» کامل دیده نمی‌شود.</span><button type="button" class="btn btn-primary btn-sm" onclick="_tpOpenLinkCustomers()">بررسی و وصل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_tpDismissLinkCustomers()">بعداً</button></div>`;
+}
+function _tpLinkCustomersBannerHtml() {
+  // مشتری‌ها در صفحه‌ی کارها همیشه بار نیستند؛ بعد از بار شدن، همین نوار تازه می‌شود.
+  if (!window._tpCustomerPickLoaded && !window._tpLinkCustLoading && typeof _tpCustomerPickEnsureLoaded === 'function') {
+    window._tpLinkCustLoading = true;
+    _tpCustomerPickEnsureLoaded().finally(() => {
+      window._tpLinkCustLoading = false;
+      const el = document.getElementById('tp-link-cust-banner');
+      if (el) el.innerHTML = _tpLinkCustomersBannerInner();
+    });
+  }
+  return `<div id="tp-link-cust-banner">${_tpLinkCustomersBannerInner()}</div>`;
+}
+function _tpDismissLinkCustomers() {
+  try { localStorage.setItem(_tpLinkCustomersDismissKey(), _todayJalaliStr()); } catch (_) {}
+  const el = document.getElementById('tp-link-cust-banner');
+  if (el) el.innerHTML = '';
+}
+function _tpOpenLinkCustomers() {
+  const rows = _tpLinkCustomerCandidates();
+  if (!rows.length) { showToast('کار وصل‌نشده‌ای با اسم مشتری پیدا نشد', 'success'); return; }
+  const list = rows.map(({ t, s }) => `<label class="tp-link-cust-row"><input type="checkbox" checked data-tp-link-todo="${escapeHtml(String(t.id))}" data-tp-link-sid="${Number(s.id)}"><span class="tp-link-cust-title">${escapeHtml(t.title || '')}</span><span class="tp-link-cust-arrow">←</span><span class="tp-link-cust-name">👤 ${escapeHtml(_todoCustomerName(s))}</span></label>`).join('');
+  openModal('🔗 وصل کارها به مشتری', `
+    <div class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-bottom:10px">این کارها اسم یک مشتری را دارند. هر کدام که درست نیست تیکش را بردار؛ بقیه به پرونده‌ی همان مشتری وصل می‌شوند و از این به بعد روی ستونش در «امور مشتریان» می‌آیند. عنوان و تاریخ کارها عوض نمی‌شود.</div>
+    <div class="tp-link-cust-list">${list}</div>
+  `, [
+    { label: 'وصل کن', cls: 'btn-primary', action: '_tpApplyLinkCustomers()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+function _tpApplyLinkCustomers() {
+  const boxes = [...document.querySelectorAll('input[data-tp-link-todo]')].filter(b => b.checked);
+  if (!boxes.length) { showToast('هیچ کاری انتخاب نشده', 'error'); return; }
+  const now = new Date().toISOString();
+  const changed = [];
+  boxes.forEach(b => {
+    const t = (_db.todos || []).find(x => String(x.id) === String(b.dataset.tpLinkTodo));
+    const sid = Number(b.dataset.tpLinkSid);
+    if (!t || !Number.isFinite(sid) || !_todoCustomerById(sid)) return;
+    if (t.student_id != null && t.student_id !== '') return;
+    t.student_id = sid;
+    t.updated_at = now;
+    changed.push(t);
+  });
+  closeModal();
+  if (!changed.length) return;
+  try {
+    _save(true, { scheduleServerSync: false, quiet: true });
+    changed.forEach(t => { void _syncTodoDelta(t, 'edit'); });
+  } catch (e) {
+    console.error('[TeamPulse] link todos to customers persist failed:', e);
+  }
+  showToast(`${fa(changed.length)} کار به مشتری وصل شد ✓`, 'success');
+  renderTodoList({ skipMaintenance: true });
 }
 
 function _todoFormApply(t, collected) {
@@ -9026,7 +9129,8 @@ function _tpTodoProgressLabel(done, total, prefix) {
   return head + `<b class="tp-prog-num">${fa(done)} از ${fa(total)}</b> انجام شد`;
 }
 function _tpTodoProgressBar(done, total) {
-  if (!total) return '';
+  // ۱۴۰۵/۰۹/۱۷: تا اولین تیک، نوار خالی نشان داده نمی‌شود
+  if (!total || !done) return '';
   const pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
   return `<div class="tp-prog${pct >= 100 ? ' is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="پیشرفت"><i style="width:${pct}%"></i></div>`;
 }
