@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp152ce1a7c1';
+const TP_ASSET_V = 'tp3b2461657c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9283,7 +9283,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'todolist', label:'فهرست کارها', icon:'✅', desc:'کارها، یادآوری‌ها و پیگیری روزانه'},
   {key:'instructions', label:'مرکز دانش', icon:'💡', desc:'یادداشت‌ها، پوشه‌ها و فایل‌های دانشی'},
   {key:'staff', label:'حساب پرسنل و اعضا', icon:'💼', desc:'پرسنل، اعضای پرداختی، نقش‌ها، حقوق و یادآوری‌ها'},
-  {key:'customerlist', label:'لیست مشتریان', icon:'📋', desc:'نمای جدولی مشتریان و اطلاعات تماس'},
+  {key:'customerlist', label:'دانلود اکسل مشتریان', icon:'⬇', desc:'خروجی اکسل از فهرست مشتریان در بخش پرونده‌ها'},
   {key:'archive', label:'بایگانی', icon:'🗃️', desc:'مشاهده و بازیابی موارد بایگانی‌شده'},
   {key:'families', label:'حساب مشتری', icon:'👨‍👩‍👧', desc:'پرونده مالی مشتریان، مانده حساب و گروه‌های مشترک'},
   {key:'payments', label:'حساب مشتریان', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
@@ -11567,6 +11567,13 @@ async function renderPage() {
   if (currentPage && currentPage !== 'students' || currentPage === 'students') {
     localStorage.setItem('tp_last_page', currentPage);
   }
+  // تب «فهرست» حذف شد (۱۴۰۵/۰۹/۱۷): لینک/صفحه قدیمی به «پرونده‌ها» می‌رود.
+  // فقط اگر کاربر اجازه پرونده‌ها را نداشته باشد، همان جدول ساده قبلی نمایش داده می‌شود.
+  if (currentPage === 'customerlist' && (typeof _teamCan !== 'function' || _teamCan('students'))) {
+    currentPage = 'students';
+    _studentsTab = 'students';
+    try { localStorage.setItem('tp_last_page', 'students'); } catch (e) {}
+  }
   // Keep sidebar highlight + URL hash in sync with the page being rendered,
   // regardless of which handler triggered the navigation.
   setActiveMenu(currentPage);
@@ -12008,7 +12015,6 @@ function studentSectionNav(active) {
   const items = [
     { page: 'sessions', label: META.sessionPlural || 'جلسات', cls: 'students-tab-sessions' },
     { page: 'students', label: 'پرونده‌ها' },
-    { page: 'customerlist', label: 'فهرست' },
     { page: 'archive', label: 'بایگانی' },
   ].filter(item => typeof _teamCan !== 'function' || _teamCan(item.page));
   return `<div class="students-section-nav" aria-label="بخش‌های ${plural}">
@@ -12229,6 +12235,7 @@ async function _paintStudentsUi(search = '') {
       <button class="btn btn-primary" onclick="openCaseFormBuilder()" style="border-radius:0;border:none;box-shadow:none"><span class="btn-icon">+</span><span> افزودن فرم</span></button>
       <button class="btn btn-ghost" onclick="openStudentModal()" style="border-radius:0;border:0;border-right:1px solid var(--border2)"><span class="btn-icon">+</span><span> افزودن ${_entityWord()}</span></button>
     </div>
+    ${(typeof _teamCan !== 'function' || _teamCan('customerlist')) ? `<button class="btn btn-ghost stu-export-btn" onclick="exportCustomerList()" title="دانلود فهرست ${_entityWordPlain(true)} (اگر جستجو کرده باشید، فقط نتیجه‌های جستجو)" style="flex-shrink:0"><span class="btn-icon">⬇</span><span> اکسل</span></button>` : ''}
   `);
 
   allStudents = await window.api.students.getAll();
@@ -14997,14 +15004,37 @@ async function renderCustomerList() {
 }
 
 async function exportCustomerList() {
-  const rows = [['نام','نام خانوادگی','شماره تماس','پکیج‌ها']];
-  allStudents.slice().reverse().forEach(s => rows.push([
-    s.name, s.lname, s.phone || '',
-    uniqueDisplayPackages(s.packages||[]).map(p=>p.type_label).join('، ')
-  ]));
+  // از صفحه «پرونده‌ها»: اگر جستجو فعال است فقط نتیجه‌های همان جستجو خروجی گرفته می‌شود.
+  const search = currentPage === 'students' && typeof currentStudentAccountSearch === 'function'
+    ? String(currentStudentAccountSearch() || '').trim() : '';
+  try {
+    if (typeof _ensureCompleteBusinessParts === 'function')
+      await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'families', 'sessions']);
+  } catch (e) {}
+  allStudents = await window.api.students.getAll();
+  const list = search && typeof filterAccountStudents === 'function' ? filterAccountStudents(allStudents, search) : allStudents;
+  if (!list.length) { showToast('موردی برای خروجی نیست'); return; }
+  const num = v => { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : ''; };
+  // عضو تیمی که اجازه دیدن مبالغ مالی ندارد، ستون‌های مالی را در خروجی هم نمی‌گیرد.
+  const showMoney = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+  const head = ['نام','نام خانوادگی','شماره تماس','پکیج‌ها','تعداد جلسات','آخرین جلسه','جلسه بعد'];
+  if (showMoney) head.push('کل پرداختی (تومان)','مانده حساب (تومان، مثبت = بدهکار)');
+  head.push('یادداشت پین');
+  const rows = [head];
+  list.slice().reverse().forEach(s => {
+    let sch = {};
+    try { sch = typeof studentContactSchedule === 'function' ? studentContactSchedule(s.id) : {}; } catch (e) {}
+    rows.push([
+      s.name || '', s.lname || '', s.phone || '',
+      uniqueDisplayPackages(s.packages||[]).map(p=>p.type_label).join('، '),
+      num(s.sessionCount), sch.last_session_date || '', sch.next_session_date || '',
+      ...(showMoney ? [num(s.totalPaid), num(s.balance)] : []),
+      String(s.pinned_note || '').replace(/\s+/g, ' ').trim(),
+    ]);
+  });
   const csv = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g,'""')}"`).join(',')).join('\r\n');
-  const result = await window.api.exportCsv({ filename: 'customers.csv', content: csv });
-  if (result.ok) showToast('فایل ذخیره شد ✓', 'success');
+  const result = await window.api.exportCsv({ filename: search ? 'customers-filtered.csv' : 'customers.csv', content: csv });
+  if (result.ok) showToast(search ? `${fa(list.length)} مورد (نتیجه جستجو) ذخیره شد ✓` : `${fa(list.length)} مورد ذخیره شد ✓`, 'success');
   else showToast('لغو شد');
 }
 
