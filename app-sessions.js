@@ -72,8 +72,11 @@ function _sessCustomerNameMatcher(){
   ((typeof _db!=='undefined'&&_db&&_db.students)||[]).forEach(s=>{
     if(!s||s.deleted_at||!String(s.name||'').trim()||!String(s.lname||'').trim())return;
     const full=_sessNameNorm(`${s.name} ${s.lname}`); if(full.length<5)return;
-    list.push({id:Number(s.id),full,tight:full.replace(/ /g,'')});
+    const first=_sessNameNorm(s.name).replace(/ /g,''), last=_sessNameNorm(s.lname).replace(/ /g,'');
+    list.push({id:Number(s.id),full,tight:full.replace(/ /g,''),first,last,lastWords:_sessNameNorm(s.lname).split(' ').length});
   });
+  // یک حرف اختلاف در نام خانوادگی (مثل «الافیان» / «علافیان»)؛ اسم کوچک باید دقیق باشد.
+  const oneOff=(a,b)=>{if(a.length!==b.length||a.length<5)return false;let d=0;for(let i=0;i<a.length;i++){if(a[i]!==b[i]&&++d>1)return false;}return d===1;};
   return title=>{
     const t=_sessNameNorm(title); if(!t)return null;
     const tt=t.replace(/ /g,'');
@@ -83,7 +86,16 @@ function _sessCustomerNameMatcher(){
       if(c.tight.length>bestLen){best=c.id;bestLen=c.tight.length;tie=false;}
       else if(c.tight.length===bestLen&&c.id!==best)tie=true;
     });
-    return tie?null:best;
+    if(best!=null||tie)return tie?null:best;
+    const words=t.split(' ');
+    const hits=new Set();
+    list.forEach(c=>{
+      for(let i=0;i+c.lastWords<words.length;i++){
+        if(words[i]!==c.first)continue;
+        if(oneOff(words.slice(i+1,i+1+c.lastWords).join(''),c.last)){hits.add(c.id);break;}
+      }
+    });
+    return hits.size===1?[...hits][0]:null;
   };
 }
 function _sessionsTodayTodoIndex(){
@@ -177,6 +189,11 @@ async function _sessToggleTodayTodo(ev,id,sid){
     else if(typeof _toggleTodo==='function')await _toggleTodo(id);
   }catch(e){console.error('[TeamPulse] sessions board todo tick failed:',e);}
   finally{if(btn&&btn.isConnected)btn.disabled=false;_sessionsRefreshTodayStrips();}
+}
+// «+ کار برای این مشتری» از منوی ⋯ ستون: پنجره‌ی کار جدید با مشتری انتخاب‌شده و تاریخ امروز.
+async function _sessAddTodoForCustomer(sid){
+  try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
+  if(typeof openAddTodo==='function')openAddTodo(typeof _todayJalaliStr==='function'?_todayJalaliStr():'','',0,Number(sid));
 }
 function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window._sessTodoAsk=null;_sessionsRefreshTodayStrips();}
 function _sessTodoAskSession(ev,sid){
@@ -289,6 +306,7 @@ async function renderSessions(search = '') {
           <details class="scn-menu">
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
+              <button type="button" onclick="_sessAddTodoForCustomer(${g.student_id})">✅ کار برای این ${_entityWord()}</button>
               <button type="button" onclick="openTopics(${g.student_id}, ${_nameArg})">📌 موضوعات مهم</button>
               <button type="button" onclick="openKeyEvents(${g.student_id}, ${_nameArg})">🌟 رویدادهای مهم</button>
               <button type="button" onclick="openSessionsSummary(${g.student_id}, ${_nameArg})">📋 خلاصه کل ${META.sessionPlural||'جلسات'}</button>

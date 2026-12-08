@@ -6196,7 +6196,7 @@ body { top: 0 !important; }
 .session-column-header .scn-count { margin-right:0; white-space:nowrap; }
 .scn-actions-row { display:flex; align-items:center; gap:6px; margin-top:8px; }
 /* نوار «امروز» ستون مشتری در بُرد جلسات — کارهای فهرست کارها که به این مشتری وصل‌اند */
-.session-column.has-today-todo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.session-column.has-today-todo { border-color: var(--accent); box-shadow: 0 0 0 .6px var(--accent) inset; }
 .session-column[data-floated="1"] .scn-drag { opacity:.35; cursor:default; }
 .scn-today { display:flex; flex-direction:column; gap:5px; }
 .scn-today:not(:empty) { margin-top:8px; }
@@ -6220,6 +6220,16 @@ body { top: 0 !important; }
 .scn-today-ask { display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:8px; border:1px dashed var(--border2); font-size:12px; color: var(--text2); }
 .scn-today-ask-btns { display:flex; gap:6px; }
 .scn-today-ask-btns .btn { flex:1; }
+/* انتخاب مشتری در پنجره‌ی کار */
+.tp-cust-box:not(:empty) { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+.tp-cust-results { display:flex; flex-direction:column; gap:2px; }
+.tp-cust-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; border:0; border-radius:8px; background:var(--bg3); color:var(--text); font:inherit; font-size:13px; text-align:right; cursor:pointer; }
+.tp-cust-row:hover, .tp-cust-row:focus-visible { background:var(--bg4); outline:none; }
+.tp-cust-row small { color:var(--text3); font-size:11px; }
+.tp-cust-hint { font-size:12px; color:var(--text3); padding:4px 2px; }
+.tp-cust-picked { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; border:1px solid rgba(62,207,142,.3); background:rgba(62,207,142,.07); font-size:13px; font-weight:600; color:var(--text); }
+.tp-cust-picked button { border:0; background:none; color:var(--text3); font-size:18px; line-height:1; cursor:pointer; padding:0 4px; }
+.tp-cust-picked button:hover { color:var(--red); }
 .scn-actions-row .session-fu-badge { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
 .scn-actions-row .session-column-add { width:auto; flex:1 1 auto; margin-top:0; min-height:28px; }
 .scn-menu { position:relative; flex:0 0 auto; }
@@ -7031,3 +7041,20 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
 .tp-todo-v2 .todo-row-lite .tp-prio.is-overdue,
 .tp-todo-v2 .todo-row-lite .tp-shared-badge.has-unread{color:var(--red) !important}
 .tp-todo-v2 .todo-row-lite .todo-form-warn{color:var(--amber) !important}
+
+/* ۱۴۰۵/۰۹/۱۷: نوار جمع‌وجور عقب‌افتاده‌ها (من + پرسنل) */
+.tp-ovb{margin:8px 0 6px;border-radius:10px;border:1px solid var(--border)}
+.tp-ovb[open]{border-color:rgba(248,113,113,.3)}
+.tp-ovb-head{list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;cursor:pointer;user-select:none}
+div.tp-ovb .tp-ovb-head{cursor:default}
+.tp-ovb-head::-webkit-details-marker{display:none}
+.tp-ovb-label{font-size:12px;font-weight:700;color:var(--text3);margin-inline-end:2px}
+.tp-ovb-chip{display:inline-flex;align-items:center;gap:5px;font:500 11.5px/1 var(--font);padding:5px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text2);cursor:pointer;white-space:nowrap}
+.tp-ovb-chip b{color:var(--red);font-weight:800}
+.tp-ovb-chip:hover{background:var(--bg3)}
+.tp-ovb-chip.is-me{color:var(--text)}
+.tp-ovb-chip .tp-fold-chev{font-style:normal;font-size:10px;color:var(--text3);transition:transform .15s}
+.tp-ovb[open] .tp-ovb-chip .tp-fold-chev{transform:rotate(180deg)}
+.tp-ovb-act{margin-inline-start:auto;font:600 11px/1 var(--font);padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text3);cursor:pointer}
+.tp-ovb-act:hover{color:var(--red);border-color:rgba(248,113,113,.4)}
+.tp-ovb-body{padding:0 6px 4px}
