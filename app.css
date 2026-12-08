@@ -6230,6 +6230,8 @@ body { top: 0 !important; }
 .tp-cust-picked { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; border:1px solid rgba(62,207,142,.3); background:rgba(62,207,142,.07); font-size:13px; font-weight:600; color:var(--text); }
 .tp-cust-picked button { border:0; background:none; color:var(--text3); font-size:18px; line-height:1; cursor:pointer; padding:0 4px; }
 .tp-cust-picked button:hover { color:var(--red); }
+.tp-cust-suggest { margin-top:8px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:7px 10px; border-radius:8px; border:1px dashed var(--accent); background:color-mix(in srgb, var(--accent) 8%, transparent); font-size:12.5px; color:var(--text); }
+.tp-cust-suggest span { flex:1; min-width:140px; }
 .scn-actions-row .session-fu-badge { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
 .scn-actions-row .session-column-add { width:auto; flex:1 1 auto; margin-top:0; min-height:28px; }
 .scn-menu { position:relative; flex:0 0 auto; }

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3044112ab0';
+const TP_ASSET_V = 'tp6e0675318c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11727,6 +11727,43 @@ function _tpPersonNameMatches(person, search) {
   const full = norm(`${person?.name || ''} ${person?.lname || ''}`).replace(/\s+/g, ' ').trim();
   if (full.includes(q)) return true;
   return full.replace(/ /g, '').includes(q.replace(/ /g, ''));
+}
+// کاری که مستقیم به مشتری وصل نیست ولی نام کامل مشتری در عنوانش آمده (مثلاً کار «فاطمه حسن تبار»
+// در دسته‌ی مشتریان) هم مال همان مشتری حساب می‌شود. اگر دو مشتری با یک اندازه جور شوند، به هیچ‌کدام نمی‌چسبد.
+function _sessNameNorm(v){
+  const n=typeof _tpSearchNormalize==='function'?_tpSearchNormalize(v):String(v||'');
+  return String(n).toLowerCase().replace(/[\u200c\u200f\u200e]/g,' ').replace(/\s+/g,' ').trim();
+}
+function _sessCustomerNameMatcher(){
+  const list=[];
+  ((typeof _db!=='undefined'&&_db&&_db.students)||[]).forEach(s=>{
+    if(!s||s.deleted_at||!String(s.name||'').trim()||!String(s.lname||'').trim())return;
+    const full=_sessNameNorm(`${s.name} ${s.lname}`); if(full.length<5)return;
+    const first=_sessNameNorm(s.name).replace(/ /g,''), last=_sessNameNorm(s.lname).replace(/ /g,'');
+    list.push({id:Number(s.id),full,tight:full.replace(/ /g,''),first,last,lastWords:_sessNameNorm(s.lname).split(' ').length});
+  });
+  // یک حرف اختلاف در نام خانوادگی (مثل «الافیان» / «علافیان»)؛ اسم کوچک باید دقیق باشد.
+  const oneOff=(a,b)=>{if(a.length!==b.length||a.length<5)return false;let d=0;for(let i=0;i<a.length;i++){if(a[i]!==b[i]&&++d>1)return false;}return d===1;};
+  return title=>{
+    const t=_sessNameNorm(title); if(!t)return null;
+    const tt=t.replace(/ /g,'');
+    let best=null,bestLen=0,tie=false;
+    list.forEach(c=>{
+      if(!(t.includes(c.full)||tt.includes(c.tight)))return;
+      if(c.tight.length>bestLen){best=c.id;bestLen=c.tight.length;tie=false;}
+      else if(c.tight.length===bestLen&&c.id!==best)tie=true;
+    });
+    if(best!=null||tie)return tie?null:best;
+    const words=t.split(' ');
+    const hits=new Set();
+    list.forEach(c=>{
+      for(let i=0;i+c.lastWords<words.length;i++){
+        if(words[i]!==c.first)continue;
+        if(oneOff(words.slice(i+1,i+1+c.lastWords).join(''),c.last)){hits.add(c.id);break;}
+      }
+    });
+    return hits.size===1?[...hits][0]:null;
+  };
 }
 function filterAccountStudents(students, search) {
   let filtered = search
