@@ -107,7 +107,7 @@ async function staleWhileRevalidate(request) {
 }
 
 function isVersionedAppBundle(url) {
-  return url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
+  return url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
 }
 
 self.addEventListener('fetch', event => {

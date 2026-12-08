@@ -46,3 +46,8 @@ test('app loads the built-in English and no longer toasts when Google is blocked
   assert.match(app, /_tpEnsureChunk\('i18n-en\.js'\)/);
   assert.doesNotMatch(app, /showToast\('ترجمه خودکار در دسترس نیست/);
 });
+
+test('the server actually serves i18n-en.js (static allowlist)', () => {
+  const { isAllowedStaticPath } = require('../utils/staticServing');
+  assert.equal(isAllowedStaticPath('/i18n-en.js'), true);
+});
