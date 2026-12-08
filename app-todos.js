@@ -3838,6 +3838,7 @@ function renderTodoList(options = {}) {
   // آن‌جا نباید صفحه به فهرست کارها عوض شود، فقط نوار «امروز» ستون‌ها تازه شود.
   if (typeof currentPage !== 'undefined' && currentPage === 'students') {
     if (typeof _sessionsRefreshTodayStrips === 'function') _sessionsRefreshTodayStrips();
+    if (typeof _studentTodosRefresh === 'function') _studentTodosRefresh();
     return;
   }
   const _renderT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -4007,6 +4008,25 @@ function renderTodoList(options = {}) {
   });
 
   const pending = todayTodos.filter(t=>!t.done).length;
+  // ۱۴۰۵/۰۹/۱۷: شماره‌ی اولویت پشت سر هم نمایش داده می‌شود (۱، ۲، ۳ …) حتی اگر رتبه‌ی ذخیره‌شده فاصله داشته باشد
+  const _tpPrioSeq = new Map();
+  (() => {
+    const byPerson = new Map();
+    todayTodos.concat(_tpBoardExtra).forEach(t => {
+      const r = _parseMainTodayRank(t.main_today_rank);
+      if (!(r > 0)) return;
+      const s = _todoScheduledDate(t);
+      if (s && _jalaliKey(s) !== todayKey) return;
+      const k = _todo135PersonKey(t);
+      if (!byPerson.has(k)) byPerson.set(k, []);
+      byPerson.get(k).push(t);
+    });
+    byPerson.forEach(list => {
+      const seen = new Set();
+      list.sort((a, b) => _parseMainTodayRank(a.main_today_rank) - _parseMainTodayRank(b.main_today_rank))
+        .forEach(t => { if (seen.has(t.id)) return; seen.add(t.id); _tpPrioSeq.set(t.id, seen.size); });
+    });
+  })();
   const doneCnt = todayTodos.filter(t=>t.done).length;
   const progress = todayTodos.length > 0 ? Math.round(doneCnt/todayTodos.length*100) : 0;
   const mainTodayTodos = todayTodos
@@ -4109,16 +4129,13 @@ function renderTodoList(options = {}) {
       </button>
       <div style="flex:1;min-width:0;cursor:pointer" onclick="${_todoCanEdit(t)?`openEditTodo(${t.id})`:`_openTodoReadonly(${t.id})`}">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px">
-          ${(+t.main_today_rank > 0 && (!tpSched || _jalaliKey(tpSched) === todayKey)) ? `<span class="tp-prio-num" title="اولویت ${fa(+t.main_today_rank)} امروز">${fa(+t.main_today_rank)}</span>` : ''}
+          ${_tpPrioSeq.has(t.id) ? `<span class="tp-prio-num" title="اولویت ${fa(_tpPrioSeq.get(t.id))} امروز">${fa(_tpPrioSeq.get(t.id))}</span>` : ''}
           <span data-todo-title style="font-size:13px;font-weight:${t.done?'400':'600'};text-decoration:${t.done?'line-through':'none'};color:${titleColor}">
             ${escapeHtml(t.title)}
-            ${repeatIcon?`<span class="tp-muted-ic"> ${repeatIcon}</span>`:''}
           </span>
           ${_todoSubtaskBadgeHtml(t)}
           ${_todoFormBadgeHtml(t)}
-          ${priorityBadge}
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
-          ${cat ? '<span class="tp-cat-tag" style="--cat:' + cat[1] + '">' + cat[0] + '</span>' : ''}
           ${_todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
           ${goal ? '<span class="tp-chip">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
@@ -4128,7 +4145,6 @@ function renderTodoList(options = {}) {
                   ? '<span class="tp-chip">اقدام</span>'
                   : '')
             : ''}
-          ${t.remind_min>0&&!t.done?'<span class="tp-muted-ic" title="یادآوری">🔔</span>':''}
           ${assigneeLabel?`<span class="tp-chip">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${t.requires_report && t.requires_report !== 'none'?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
@@ -8711,7 +8727,8 @@ function _tpTodoHeaderHtml(selDay) {
   const index = _tpTodoDayIndex(all);
   const open = _tpTodoCalMode === 'month' || _tpTodoCalMode === 'year';
   const top = open ? _tpTodoCalPanelHtml() : _tpTodoWeekStripHtml(index, days);
-  return `<div class="tp-todo-sticky${open ? ' is-cal-open' : ''}">${top}${_tpTodoCatChipsHtml(index, selDay)}${open ? '' : _tpTodoDayOccasionsHtml(selDay)}</div>`;
+  // ۱۴۰۵/۰۹/۱۷: موقع اسکرول فقط چیپ‌های دسته ثابت می‌مانند؛ نوار هفته همراه صفحه بالا می‌رود
+  return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}">${_tpTodoCatChipsHtml(index, selDay)}${open ? '' : _tpTodoDayOccasionsHtml(selDay)}</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -8777,7 +8794,7 @@ function _tpTodoCalPickDay(day) {
   _tpTodoCalMode = 'week';
   _tpTodoCalYM = null;
   _tpTodoSelectDay(day);
-  try { const el = document.querySelector('.tp-todo-sticky'); if (el) el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  try { const el = document.querySelector('.tp-todo-top'); if (el) el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
 }
 function _tpTodoCalPickMonth(y, m) {
   _tpTodoCalYM = { y: +y, m: +m };
