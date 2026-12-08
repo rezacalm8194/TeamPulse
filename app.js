@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp9667e9ec4d';
+const TP_ASSET_V = 'tpcf66fed73f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11460,10 +11460,16 @@ function _applyAppTranslation(targetLang) {
     _setGoogleTranslateCookie('fa');
     _selectGoogleTranslateLanguage('fa');
     document.body?.classList.remove('app-translated');
+    // برگشت از انگلیسی به فارسی: متن‌های ترجمه‌شده فقط با بارگذاری دوباره برمی‌گردند
+    if (window.TP_I18N_EN?.active) { window.TP_I18N_EN.stop(); setTimeout(() => location.reload(), 300); }
     return;
   }
   _setGoogleTranslateCookie('en');
   document.body?.classList.add('app-translated');
+  // ۱۴۰۵/۰۹/۱۷: ترجمه‌ی خود برنامه (بدون گوگل، در ایران هم کار می‌کند). گوگل فقط برای باقی‌مانده.
+  _tpEnsureChunk('i18n-en.js')
+    .then(() => { if (_getAppLanguage() === 'en') window.TP_I18N_EN?.start(); })
+    .catch(e => console.warn('[TeamPulse] i18n-en load failed', e));
 
   if (!document.getElementById('google_translate_element')) {
     const holder = document.createElement('div');
@@ -11487,7 +11493,8 @@ function _applyAppTranslation(targetLang) {
     const script = document.createElement('script');
     script.id = 'google-translate-script';
     script.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
-    script.onerror = () => showToast('ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن', 'error');
+    // گوگل فقط تکمیلی است؛ اگر در دسترس نباشد (مثلاً از ایران) ترجمه‌ی خود برنامه کافی است.
+    script.onerror = () => console.warn('[TeamPulse] Google Translate unavailable; using built-in English only');
     document.head.appendChild(script);
   } else {
     setTimeout(() => _selectGoogleTranslateLanguage('en'), 150);
