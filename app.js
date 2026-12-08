@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpcf66fed73f';
+const TP_ASSET_V = 'tp438c42b956';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11466,6 +11466,14 @@ function _applyAppTranslation(targetLang) {
   }
   _setGoogleTranslateCookie('en');
   document.body?.classList.add('app-translated');
+  // چیدمان چپ‌به‌راست: آینه‌ی app.css (ساخته‌شده با scripts/build-ltr-css.js)
+  if (!document.getElementById('tp-ltr-css')) {
+    const link = document.createElement('link');
+    link.id = 'tp-ltr-css';
+    link.rel = 'stylesheet';
+    link.href = '/app-ltr.css?v=' + TP_ASSET_V;
+    document.head.appendChild(link);
+  }
   // ۱۴۰۵/۰۹/۱۷: ترجمه‌ی خود برنامه (بدون گوگل، در ایران هم کار می‌کند). گوگل فقط برای باقی‌مانده.
   _tpEnsureChunk('i18n-en.js')
     .then(() => { if (_getAppLanguage() === 'en') window.TP_I18N_EN?.start(); })
