@@ -1,0 +1,3333 @@
+// TeamPulse deferred UI — income, families, reminders.
+// Loaded when those pages open.
+async function renderPurchases(search = '') {
+  updateTopbarActions(`
+    <div class="table-search"><svg width="14" height="14" viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input placeholder="جستجو با نام ${_entityWord()}..." oninput="renderPurchases(this.value)" value="${escapeHtml(search)}">
+    </div>`);
+  let packages = await window.api.packages.getAll();
+  if (search.trim()) {
+    const q = search.trim().toLowerCase();
+    packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
+  }
+  let html = `<div class="table-card">
+    <div class="table-header"><span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span><div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button></div></div>
+    <table><thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ کل</th><th>شروع / سررسید پرداخت</th><th>تکرار</th><th>توضیحات</th><th>عملیات</th></tr></thead><tbody>`;
+  if (packages.length === 0) {
+    html += `<tr><td colspan="8"><div class="empty"><span>🛒</span>خریدی ثبت نشده</div></td></tr>`;
+  } else {
+    packages.forEach(p => {
+      html += `<tr class="student-record-row" onclick="openStudentDetail(${s.id})" title="مشاهده جزئیات پرونده ${escapeHtml(`${s.name} ${s.lname}`.trim())}">
+        <td style="font-weight:500">${escapeHtml(p.name)} ${escapeHtml(p.lname)}</td>
+        <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span></td>
+        <td style="font-size:11px;color:var(--text2)">${escapeHtml(p.staff_name||'—')}</td>
+        <td><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+        <td style="color:var(--text2)">
+          <div>شروع: ${DateService.disp(p.start_date)||'—'}</div>
+          <div style="font-size:10px;color:${_isPackageChargeable(p)?'var(--green)':'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date)||'—'}${_isPackageChargeable(p)?'':' · آینده'}</div>
+        </td>
+        <td style="font-size:11px;color:var(--text2)">${p.repeat_months>0?(Number(p.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(p.repeat_months)} ماه`):'یک‌بار'}</td>
+        <td style="font-size:11px;color:var(--text3)">${escapeHtml(p.note||'')}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:5px">
+            <button class="btn btn-ghost btn-sm" onclick="openEditPackage(${p.id})">✏️</button>
+            <button class="btn btn-danger btn-sm" onclick="deletePackage(${p.id})">🗑</button>
+          </div>
+        </td>
+      </tr>`;
+    });
+  }
+  html += `</tbody></table></div>`;
+  setContent(html);
+  if (search) {
+    requestAnimationFrame(() => {
+      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+                 document.querySelector('.table-search input');
+      if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
+    });
+  }
+}
+
+
+async function openEditPackage(id) {
+  const packages = await window.api.packages.getAll();
+  const p = packages.find(x => x.id === id);
+  if (!p) return;
+  const pts = await window.api.packageTypes.getAll();
+  const typeOptions = pts.map(pt => `<option value="${pt.id}" ${pt.id===p.type_id?'selected':''}>${escapeHtml(pt.label)}</option>`).join('');
+  openModal(`✏️ ویرایش خرید — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
+    <div class="form-grid purchase-compact">
+      <div class="form-group full">
+        <label class="form-label">خدمت / محصول</label>
+        <select class="form-select" id="ep-type" onchange="onPurchaseTypeChange('ep')">${typeOptions}</select>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">مجری خدمت / پرسنل</label>
+        <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">تعداد</label>
+        <input class="form-input" id="ep-qty" type="number" min="1" step="1" value="${p.quantity || 1}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">واحد پول</label>
+        <select class="form-select" id="ep-currency">${currencyOptions(p.currency || 'تومان')}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">مبلغ کل</label>
+        <input class="form-input amount-input" id="ep-total" type="number" value="${p.total_amount}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">بدهی قبلی</label>
+        <input class="form-input amount-input" id="ep-initial" type="number" value="${p.initial_cost||0}">
+      </div>
+      <div class="form-group">
+        ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ شروع')}
+      </div>
+      <div class="form-group">
+        ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
+      </div>
+      <div class="form-group">
+        <label class="form-label">🔁 تکرار</label>
+        <select class="form-select" id="ep-repeat">
+          <option value="0" ${!p.repeat_months?'selected':''}>بدون تکرار</option>
+          <option value="1" ${p.repeat_months===1?'selected':''}>ماهانه</option>
+          <option value="3" ${p.repeat_months===3?'selected':''}>هر ۳ ماه</option>
+          <option value="6" ${p.repeat_months===6?'selected':''}>هر ۶ ماه</option>
+          <option value="12" ${p.repeat_months===12?'selected':''}>هر ۱۲ ماه</option>
+        </select>
+      </div>
+      <div class="form-group full">
+        ${purchaseDeferUntilDueCheckboxHtml('ep-start','ep-payment-due','ep-repeat', !!p.defer_until_due)}
+      </div>
+      <div class="form-group full">
+        <label class="form-label">شرح برای مشتری</label>
+        <input class="form-input" id="ep-public-note" value="${escapeHtml(p.public_note||'')}" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
+        <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">🔒 یادداشت داخلی</label>
+        <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+      </div>
+    </div>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: `saveEditPackage(${id}, ${p.student_id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+  onPurchaseTypeChange('ep');
+}
+
+async function saveEditPackage(id, studentId) {
+  const startDate = readCalendarDateField('ep-start');
+  const deferUntilDue = readPurchaseDeferUntilDue('ep-payment-due');
+  if (deferUntilDue) onPurchaseDeferUntilDueChange('ep-start','ep-payment-due','ep-repeat');
+  const paymentDueDate = readCalendarDateField('ep-payment-due');
+  const repeat_months = +(document.getElementById('ep-repeat')?.value||0);
+  if (deferUntilDue && !paymentDueDate) {
+    showToast('برای لحاظ از سررسید، تاریخ سررسید را وارد کنید', 'error');
+    return;
+  }
+  if (repeat_months > 0 && !paymentDueDate) {
+    showToast('برای تکرار، سررسید پرداخت را وارد کنید یا تکرار را روی «بدون تکرار» بگذارید', 'error');
+    return;
+  }
+  const quantity = _packageQuantity({ quantity: document.getElementById('ep-qty')?.value });
+  const total_amount = +(document.getElementById('ep-total')?.value||0);
+  await window.api.packages.update({
+    id, type_id: +(document.getElementById('ep-type')?.value||0),
+    staff_id: document.getElementById('ep-staff')?.value || null,
+    quantity,
+    unit_price: quantity ? total_amount / quantity : total_amount,
+    currency: document.getElementById('ep-currency')?.value,
+    total_amount,
+    initial_cost: +(document.getElementById('ep-initial')?.value||0),
+    start_date: startDate,
+    payment_due_date: paymentDueDate,
+    defer_until_due: deferUntilDue,
+    repeat_months,
+    note: document.getElementById('ep-note')?.value,
+    public_note: document.getElementById('ep-public-note')?.value || '',
+  });
+  closeModal();
+  showToast('ذخیره شد ✓', 'success');
+  _paymentsTab = 'purchases';
+  if (currentPage === 'payments') await renderPayments();
+  else { allStudents = await window.api.students.getAll(); await openStudentDetail(studentId); }
+}
+
+async function deletePackage(id) {
+  if (!await _ensureFinancePartsFreshForDecision()) return;
+  const studentIdOfPackage = (_db.packages || []).find(p => String(p.id) === String(id))?.student_id;
+  const relatedPayments = (_db.payments || []).filter(p => String(p.package_id) === String(id));
+  let deletePayments = false;
+  if (relatedPayments.length) {
+    const payTotal = relatedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const choice = await _tpDialog({
+      message: `این خرید ${fa(relatedPayments.length)} پرداخت به مبلغ ${fmt(payTotal)} تومان دارد. چه کاری انجام شود؟`,
+      buttons: [
+        { label: 'حذف خرید و پرداخت‌هایش', value: 'both', danger: true },
+        { label: 'فقط خرید (پرداخت‌ها اعتبار مشتری بمانند)', value: 'pkg_only' },
+        { label: 'انصراف', value: 'cancel' },
+      ],
+    });
+    if (choice !== 'both' && choice !== 'pkg_only') return;
+    deletePayments = choice === 'both';
+  }
+  const collections = deletePayments ? ['packages', 'reminders', 'payments'] : ['packages', 'reminders'];
+  const relatedIds = deletePayments ? relatedPayments.map(p => p.id) : [];
+  await _tpUndoableDelete({
+    label: deletePayments ? 'خرید، یادآوری‌ها و پرداخت‌های مرتبط حذف شد' : 'خرید و یادآوری‌های مرتبط حذف شد',
+    collections,
+    run: async () => {
+      if (deletePayments) {
+        for (const payId of relatedIds) await window.api.payments.delete(payId);
+      }
+      await window.api.packages.delete(id);
+    },
+    refresh: async () => {
+      allStudents = await window.api.students.getAll();
+      if (currentPage === 'payments') await renderPayments();
+      else if (studentIdOfPackage != null && typeof openStudentDetail === 'function') await openStudentDetail(studentIdOfPackage);
+      else await renderPage();
+    },
+  });
+  // حذف فوری از DOM بدون نیاز به رفرش
+  const el = document.getElementById('pkg-row-' + id);
+  if (el) {
+    el.style.transition = 'opacity .2s, max-height .2s';
+    el.style.opacity = '0';
+    el.style.maxHeight = '0';
+    el.style.overflow = 'hidden';
+    setTimeout(() => el.remove(), 220);
+  }
+  _paymentsTab = 'purchases';
+  // آپدیت آمار بدون re-render کامل
+  if (currentPage === 'payments') await renderPayments();
+  else if (typeof openStudentDetail === 'function') {
+    // آپدیت modal جزئیات اگه باز است
+    const sid = allStudents.find(s => s.packages?.some(p => p.id === id))?.id;
+    if (sid) setTimeout(() => openStudentDetail(sid), 300);
+  }
+}
+
+// ── Edit / Delete payment ──────────────────────────────────────────────────────
+
+async function openEditPayment(id) {
+  const payments = await window.api.payments.getAll();
+  const p = payments.find(x => x.id === id);
+  if (!p) return;
+  const packages = await window.api.packages.getByStudent(p.student_id);
+  const pkgOptions = paymentPackageOptionsHtml(packages, { includeNew: false, selectedId: p.package_id || null });
+
+  openModal(`✏️ ویرایش پرداخت — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">ثبت این پرداخت بابت</label>
+        <select class="form-select" id="ep-pkg">${pkgOptions}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">مبلغ دریافتی الان *</label>
+        <input class="form-input amount-input" id="ep-amount" type="number" min="0" value="${p.amount}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">واحد پول</label>
+        <select class="form-select" id="ep-currency">${currencyOptions(p.currency||'تومان')}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">تاریخ (شمسی) *</label>
+        <input class="form-input jdate" id="ep-date" value="${p.date_jalali}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">بابت / شماره پیگیری</label>
+        <input class="form-input" id="ep-method" value="${escapeHtml(p.method||'')}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">واریز به حساب</label>
+        <select class="form-select" id="ep-account">${financialAccountOptionsHtml(p.account_id)}</select>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">🔒 یادداشت داخلی</label>
+        <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+      </div>
+    </div>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+}
+
+
+async function savePaymentEdit(id) {
+  const amountRaw = document.getElementById('ep-amount')?.value?.trim() ?? '';
+  const amount = Number(amountRaw);
+  const date = document.getElementById('ep-date')?.value;
+  if (amountRaw === '' || !Number.isFinite(amount) || amount < 0) { showToast('مبلغ معتبر وارد کنید (صفر مجاز است)', 'error'); return; }
+  if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
+  const payments = await window.api.payments.getAll();
+  const p = payments.find(x => x.id === id);
+  const pkgValue = document.getElementById('ep-pkg')?.value;
+  await window.api.payments.update({
+    id, amount, date,
+    package_id: pkgValue === '__general__' ? null : +pkgValue,
+    currency: document.getElementById('ep-currency')?.value,
+    method: document.getElementById('ep-method')?.value,
+    account_id: document.getElementById('ep-account')?.value || null,
+    note: document.getElementById('ep-note')?.value,
+  });
+  try { await _syncToServer(); } catch (e) {}
+  closeModal();
+  showToast('ذخیره شد ✓', 'success');
+  if (currentPage === 'payments') await renderPayments();
+  else { allStudents = await window.api.students.getAll(); await openStudentDetail(p.student_id); }
+}
+
+
+async function deletePayment(id, context) {
+  // No confirm: the delete can be undone for a few seconds instead.
+  const payments = await window.api.payments.getAll();
+  const p = payments.find(x => x.id === id);
+  const rerender = async () => {
+    if (context === 'payments') await renderPayments();
+    else { allStudents = await window.api.students.getAll(); if (p) await openStudentDetail(p.student_id); }
+  };
+  await _tpUndoableDelete({
+    label: 'پرداخت حذف شد',
+    collections: ['payments'],
+    run: () => window.api.payments.delete(id),
+    refresh: rerender,
+  });
+  await rerender();
+}
+
+// ── General "add payment" (from Payments page) ────────────────────────────────
+
+async function openGeneralPurchaseModal() {
+  allStudents = allStudents.length ? allStudents : await window.api.students.getAll();
+  const options = allStudents.filter(s => !s.archived)
+    .map(s => `<option value="${s.id}">${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`).join('');
+  openModal('🛒 افزودن خرید جدید', `
+    <div class="form-group full">
+      <label class="form-label">${_entityWord()} *</label>
+      <select class="form-select" id="gpur-student">${options}</select>
+    </div>
+    <p style="font-size:11px;color:var(--text3);margin-top:6px">پس از انتخاب، فرم خرید کامل باز می‌شود.</p>
+  `, [
+    { label: 'ادامه', cls: 'btn-primary', action: 'confirmGeneralPurchaseStudent()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function confirmGeneralPurchaseStudent() {
+  const id = +document.getElementById('gpur-student')?.value;
+  closeModal();
+  if (id) openNewPurchase(id);
+}
+
+async function openServiceProductsCatalog() {
+  await _ensureCompleteBusinessParts(['packages', 'reminders', 'students']);
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const orphanGroups = typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [];
+  const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
+    <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
+    ${orphanGroups.map(g => `
+      <div class="svc-orphan-group">
+        <div class="svc-orphan-head">
+          <span>شناسه ${escapeHtml(g.type_id)} · ${fa(g.count)} فروش</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openRelinkOrphanPackageType('${_tpOnclickStr(g.type_id)}')">وصل کردن به…</button>
+        </div>
+        ${g.aliasHint ? `<div class="svc-orphan-alias" style="font-size:11px;color:var(--amber);margin-top:4px">${escapeHtml(g.aliasHint)}</div>` : ''}
+        <div class="svc-orphan-meta" style="font-size:11px;color:var(--text3)">${escapeHtml((g.students || []).slice(0, 4).join('، ') || '—')}${g.students?.length > 4 ? ` و ${fa(g.students.length - 4)} نفر دیگر` : ''}${g.sampleNote ? ` · ${escapeHtml(g.sampleNote)}` : ''}</div>
+      </div>`).join('')}
+  </div>` : '';
+  const rows = PKG_TYPES.length ? PKG_TYPES.map(pt => {
+    const price = _pkgTypePrice(pt.price);
+    const hint = _pkgTypeUnitHint(pt);
+    return `<div class="service-price-row">
+      <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
+      <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
+      ${_pkgUnitSelectHtml(pt, {
+        onchange: `onPkgUnitKindChange(this);saveServiceProductUnit(${pt.id}, this)`,
+        customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
+      })}
+      <div class="service-price-amount">
+        <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+      </div>
+    </div>`;
+  }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;
+  openModal('خدمات و محصولات', `
+    ${orphanSection}
+    <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
+    <div class="svc-cat-toolbar">
+      ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
+    </div>
+    <div class="service-price-list">${rows}<div id="svc-cat-filter-empty" class="empty" style="display:none;padding:14px">خدمتی با این نام نیست</div></div>
+    <div class="service-price-add">
+      <input class="form-input" id="svc-cat-new-label" placeholder="نام خدمت جدید">
+      ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
+      <div class="service-price-amount">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" placeholder="قیمت">
+      </div>
+      <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ خدمت">
+      <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
+    </div>
+  `, [
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function saveServiceProductPrice(id, price) {
+  const next = _pkgTypePrice(price);
+  await window.api.packageTypes.update({ id, price: next });
+  const pt = PKG_TYPES.find(x => x.id === id);
+  if (pt) pt.price = next;
+  showToast('قیمت ذخیره شد ✓', 'success');
+}
+
+async function saveServiceProductColor(id, color) {
+  const next = color || '#7c6af7';
+  await window.api.packageTypes.update({ id, color: next });
+  const pt = PKG_TYPES.find(x => x.id === id);
+  if (pt) pt.color = next;
+  showToast('رنگ ذخیره شد ✓', 'success');
+}
+
+async function saveServiceProductLabel(id, label) {
+  const next = String(label || '').trim();
+  if (!next) {
+    showToast('نام خدمت را وارد کنید', 'error');
+    await openServiceProductsCatalog();
+    return;
+  }
+  const result = await window.api.packageTypes.update({ id, label: next });
+  const pt = PKG_TYPES.find(x => x.id === id);
+  if (pt) pt.label = next;
+  if (result?.merged) {
+    showToast(`${fa(result.merged)} مورد تکراری با حفظ سوابق ادغام شد ✓`, 'success');
+    await openServiceProductsCatalog();
+    return;
+  }
+  showToast('نام ذخیره شد ✓', 'success');
+}
+
+async function saveServiceProductUnit(id, el) {
+  const row = el?.closest('.service-price-row, .service-price-add, .settings-pkg-row, .modal-actions');
+  const select = row?.querySelector('.service-unit-select');
+  const custom = row?.querySelector('.service-unit-custom');
+  const unit = _pkgTypeUnitKind(select?.value);
+  const unit_label = unit === 'custom' ? String(custom?.value || '').trim() : '';
+  await window.api.packageTypes.update({ id, unit, unit_label });
+  const pt = PKG_TYPES.find(x => x.id === id);
+  if (pt) { pt.unit = unit; pt.unit_label = unit_label; }
+  showToast('واحد ذخیره شد ✓', 'success');
+}
+
+async function openRelinkOrphanPackageType(fromTypeId) {
+  if (!await _ensurePackageCatalogPartsFresh()) return;
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const group = (typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [])
+    .find(g => String(g.type_id) === String(fromTypeId));
+  if (!group) {
+    showToast('این گروه دیگر پیدا نشد', 'error');
+    return;
+  }
+  const opts = PKG_TYPES.map(pt =>
+    `<option value="${pt.id}">${escapeHtml(pt.label)}</option>`).join('');
+  openModal('وصل کردن فروش‌های بدون خدمت', `
+    <p style="font-size:12px;color:var(--text2);line-height:1.7;margin-bottom:10px">
+      ${fa(group.count)} فروش با شناسه ${escapeHtml(fromTypeId)} به خدمت انتخاب‌شده وصل می‌شوند. مبلغ و سوابق فروش تغییر نمی‌کند؛ فقط ارجاع خدمت اصلاح می‌شود.
+    </p>
+    <div class="form-group full">
+      <label class="form-label">خدمت مقصد</label>
+      <select class="form-select" id="svc-relink-target">${opts}</select>
+    </div>
+    <details style="margin-top:10px;font-size:12px;color:var(--text2)">
+      <summary style="cursor:pointer">ساخت خدمت جدید</summary>
+      <div class="form-group" style="margin-top:8px">
+        <input class="form-input" id="svc-relink-new-label" placeholder="نام خدمت جدید">
+      </div>
+    </details>
+  `, [
+    { label: 'وصل کردن', cls: 'btn-primary', action: `confirmRelinkOrphanPackageType('${_tpOnclickStr(fromTypeId)}')` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function confirmRelinkOrphanPackageType(fromTypeId) {
+  const newLabel = document.getElementById('svc-relink-new-label')?.value.trim();
+  let targetId = document.getElementById('svc-relink-target')?.value;
+  if (newLabel) {
+    const created = await window.api.packageTypes.add({ label: newLabel, color: '#7c6af7' });
+    PKG_TYPES = await window.api.packageTypes.getAll();
+    targetId = created?.id ?? PKG_TYPES.find(pt => pt.label === newLabel)?.id;
+  }
+  if (!targetId) {
+    showToast('خدمت مقصد را انتخاب کن', 'error');
+    return;
+  }
+  const count = (_db.packages || []).filter(p => String(p.type_id) === String(fromTypeId)).length;
+  if (!count) {
+    showToast('فروشی برای وصل کردن نیست', 'error');
+    closeModal();
+    await openServiceProductsCatalog();
+    return;
+  }
+  if (!await tpConfirm(`${fa(count)} فروش به خدمت جدید وصل شود؟`)) return;
+  const coercedTarget = typeof _coercePackageTypeId === 'function' ? _coercePackageTypeId(targetId) : targetId;
+  const rows = (_db.packages || []).filter(p => String(p.type_id) === String(fromTypeId));
+  for (const row of rows) {
+    await window.api.packages.update({ id: row.id, type_id: coercedTarget });
+  }
+  closeModal();
+  showToast('فروش‌ها وصل شدند ✓', 'success');
+  if (currentPage === 'payments') await renderPayments(currentStudentAccountSearch());
+  await openServiceProductsCatalog();
+}
+
+async function addServiceProductFromCatalog() {
+  const label = document.getElementById('svc-cat-new-label')?.value.trim();
+  const color = document.getElementById('svc-cat-new-color')?.value || '#7c6af7';
+  const price = _pkgTypePrice(document.getElementById('svc-cat-new-price')?.value);
+  const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
+  const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
+  if (!label) { showToast('نام خدمت را وارد کنید', 'error'); return; }
+  if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
+  await window.api.packageTypes.add({ label, color, price, unit, unit_label });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  showToast('اضافه شد ✓', 'success');
+  await openServiceProductsCatalog();
+}
+
+// ── Bulk add services / products (Excel, CSV or pasted rows) ────────────────
+// Rows are parsed and previewed first; nothing is saved until «افزودن». Names
+// that already exist (same merge key as the single add) are skipped unless
+// «به‌روز کردن قیمت» is ticked. One save for the whole batch.
+let _svcImportRows = [];
+const _SVC_IMPORT_COLORS = ['#7c6af7', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#a855f7'];
+
+function _svcImportNumber(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+  const s = String(v == null ? '' : v)
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[٫]/g, '.')
+    .replace(/[^0-9.]/g, '');
+  const n = Number(s);
+  return s && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function _svcImportUnit(v) {
+  const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  if (!s) return { unit: '', unit_label: '' };
+  const low = s.toLowerCase();
+  if (/^(کیلو|کیلوگرم|کیلو ?گرم|kg|kilo|kilogram)$/.test(low)) return { unit: 'kg', unit_label: '' };
+  if (/^(عدد|تعداد|دانه|count|pcs|piece)$/.test(low)) return { unit: 'count', unit_label: '' };
+  return { unit: 'custom', unit_label: s.slice(0, 24) };
+}
+
+function _svcImportHeaderMap(row) {
+  const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').trim().toLowerCase());
+  const find = re => cells.findIndex(c => re.test(c));
+  const name = find(/^(نام|عنوان|خدمت|محصول|کالا|name|title|product|service)/);
+  if (name < 0) return null;
+  return {
+    name,
+    price: find(/(قیمت|مبلغ|price|amount)/),
+    unit: find(/(واحد|unit)/),
+  };
+}
+
+// rows: array of arrays (first sheet, or pasted lines split into cells).
+function _svcImportFromRows(rows) {
+  const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
+  if (!clean.length) return [];
+  let map = _svcImportHeaderMap(clean[0]);
+  let body = clean;
+  if (map) body = clean.slice(1);
+  else map = { name: 0, price: 1, unit: 2 };
+  const existing = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
+  const seen = new Set();
+  return body.map((r, i) => {
+    const label = String(r[map.name] == null ? '' : r[map.name]).replace(/\s+/g, ' ').trim().slice(0, 120);
+    const rawPrice = map.price >= 0 ? r[map.price] : '';
+    const price = _svcImportNumber(rawPrice);
+    const { unit, unit_label } = _svcImportUnit(map.unit >= 0 ? r[map.unit] : '');
+    const key = label ? _serviceMergeKey(label) : '';
+    let status = 'new';
+    if (!label) status = 'invalid';
+    else if (seen.has(key)) status = 'dup';
+    else if (existing.has(key)) status = 'exists';
+    if (key) seen.add(key);
+    const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
+    return { row: i + 1, label, price, unit, unit_label, status, priceWarn, existingLabel: existing.get(key)?.label || '' };
+  });
+}
+
+function _svcImportSplitPaste(text) {
+  return String(text || '').split(/\r?\n/).map(line => {
+    if (line.includes('\t')) return line.split('\t');
+    const m = line.match(/^(.*?)[,،;؛]\s*([\d۰-۹٠-٩,٬٫.\s]+)\s*(?:[,،;؛]\s*(.*))?$/);
+    if (m) return [m[1], m[2], m[3] || ''];
+    return [line];
+  });
+}
+
+function openServicesBulkImport() {
+  _svcImportRows = [];
+  openModal('ورود گروهی خدمات و محصولات', `
+    <div class="svc-import-steps">
+      <div><b>۱.</b> فایل نمونه را بگیر یا از فایل اکسل خودت استفاده کن. ستون‌ها: <b>نام</b>، <b>قیمت</b> (اختیاری)، <b>واحد</b> (اختیاری: عدد، کیلو یا هر واحد دیگر).</div>
+      <div><b>۲.</b> فایل را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان.</div>
+      <div><b>۳.</b> پیش‌نمایش را ببین و «افزودن» را بزن. چیزی قبل از آن ذخیره نمی‌شود.</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ دانلود فایل نمونه</button>
+      <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
+        <input type="file" id="svc-import-file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importServicesFile(this)">
+      </label>
+    </div>
+    <textarea class="form-input" id="svc-import-paste" rows="4" placeholder="یا اینجا بچسبان؛ هر خط یک خدمت. مثلاً:&#10;کوچینگ	75000000&#10;قهوه عربیکا	1200000	کیلو" style="width:100%;resize:vertical;font-size:13px"></textarea>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="previewServicesPaste()">بررسی متن چسبانده‌شده</button>
+      <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer">
+        <input type="checkbox" id="svc-import-update" onchange="renderServicesImportPreview()">
+        قیمت و واحد خدمت‌های موجودِ هم‌نام را به‌روز کن
+      </label>
+    </div>
+    <div id="svc-import-preview" style="margin-top:10px"></div>
+  `, [
+    { label: 'افزودن', cls: 'btn-primary', action: 'applyServicesImport()' },
+    { label: 'بازگشت', cls: 'btn-ghost', action: 'openServiceProductsCatalog()' },
+  ]);
+}
+
+async function downloadServicesTemplate() {
+  try {
+    const X = await loadXlsxLibrary();
+    const wb = X.utils.book_new();
+    const sheet = X.utils.aoa_to_sheet([['نام', 'قیمت', 'واحد']]);
+    sheet['!cols'] = [{ wch: 36 }, { wch: 16 }, { wch: 12 }];
+    X.utils.book_append_sheet(wb, sheet, 'خدمات');
+    const help = X.utils.aoa_to_sheet([
+      ['راهنما'],
+      ['هر ردیف برگه «خدمات» یک خدمت یا محصول است. ردیف اول (عنوان ستون‌ها) را نگه دار.'],
+      ['نام: الزامی. خدمت هم‌نام با فهرست فعلی دوباره اضافه نمی‌شود.'],
+      ['قیمت: اختیاری، به تومان و بدون واحد؛ مثل 75000000'],
+      ['واحد: اختیاری؛ «عدد»، «کیلو» یا هر واحد دیگر مثل «بسته»'],
+      [],
+      ['نمونه:', '', ''],
+      ['کوچینگ ۶ ماهه', 75000000, ''],
+      ['قهوه عربیکا', 1200000, 'کیلو'],
+      ['ماگ سرامیکی', 350000, 'عدد'],
+    ]);
+    help['!cols'] = [{ wch: 70 }, { wch: 14 }, { wch: 10 }];
+    X.utils.book_append_sheet(wb, help, 'راهنما');
+    X.writeFile(wb, 'نمونه-خدمات-و-محصولات.xlsx');
+  } catch (e) {
+    showToast(e?.message || 'ساخت فایل نمونه ممکن نشد', 'error');
+  }
+}
+
+async function importServicesFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { showToast('فایل بزرگ‌تر از ۱۰ مگابایت است', 'error'); input.value = ''; return; }
+  try {
+    const X = await loadXlsxLibrary();
+    const buf = await file.arrayBuffer();
+    const wb = X.read(buf, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+    PKG_TYPES = await window.api.packageTypes.getAll();
+    _svcImportRows = _svcImportFromRows(rows);
+    renderServicesImportPreview(file.name);
+  } catch (e) {
+    showToast('خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
+  } finally {
+    input.value = '';
+  }
+}
+
+async function previewServicesPaste() {
+  const text = document.getElementById('svc-import-paste')?.value || '';
+  if (!text.trim()) { showToast('متنی چسبانده نشده', 'error'); return; }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  _svcImportRows = _svcImportFromRows(_svcImportSplitPaste(text));
+  renderServicesImportPreview('متن چسبانده‌شده');
+}
+
+function _svcImportWillAdd(r, update) {
+  return r.status === 'new' || (update && r.status === 'exists' && (r.price > 0 || r.unit));
+}
+
+function renderServicesImportPreview(source) {
+  const box = document.getElementById('svc-import-preview');
+  if (!box) return;
+  if (source) box.dataset.source = source;
+  const rows = _svcImportRows;
+  if (!rows.length) { box.innerHTML = `<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
+  const update = !!document.getElementById('svc-import-update')?.checked;
+  const c = { new: 0, exists: 0, dup: 0, invalid: 0 };
+  rows.forEach(r => { c[r.status]++; });
+  const updCount = update ? rows.filter(r => r.status === 'exists' && (r.price > 0 || r.unit)).length : 0;
+  const tag = r => {
+    if (r.status === 'new') return `<span class="tag svc-imp-new">جدید</span>`;
+    if (r.status === 'exists') return update && (r.price > 0 || r.unit)
+      ? `<span class="tag svc-imp-upd">به‌روزرسانی</span>`
+      : `<span class="tag svc-imp-skip" title="${escapeHtml(r.existingLabel)}">موجود است</span>`;
+    if (r.status === 'dup') return `<span class="tag svc-imp-skip">تکراری در فایل</span>`;
+    return `<span class="tag svc-imp-bad">بدون نام</span>`;
+  };
+  const LIMIT = 200;
+  box.innerHTML = `
+    <div class="rpi-summary">
+      ${escapeHtml(box.dataset.source || '')}: ${fa(rows.length)} ردیف ·
+      <b style="color:var(--green)">${fa(c.new)} جدید</b>
+      ${updCount ? ` · <b>${fa(updCount)} به‌روزرسانی</b>` : ''}
+      ${c.exists - updCount > 0 ? ` · ${fa(c.exists - updCount)} موجود (رد می‌شود)` : ''}
+      ${c.dup ? ` · ${fa(c.dup)} تکراری در فایل` : ''}
+      ${c.invalid ? ` · ${fa(c.invalid)} بدون نام` : ''}
+    </div>
+    <div class="table-card rpi-table" style="margin-top:8px"><table>
+      <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد</th><th>وضعیت</th></tr></thead>
+      <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${_svcImportWillAdd(r, update) ? '' : 'rpi-row-off'}">
+        <td style="color:var(--text3)">${fa(r.row)}</td>
+        <td>${escapeHtml(r.label || '—')}</td>
+        <td style="white-space:nowrap">${r.price ? fmt(r.price) : (r.priceWarn ? '<span style="color:var(--amber)">نامعتبر</span>' : '—')}</td>
+        <td>${escapeHtml(r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || '—'))}</td>
+        <td>${tag(r)}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>
+    ${rows.length > LIMIT ? `<div style="font-size:12px;color:var(--text3);margin-top:6px">${fa(LIMIT)} ردیف اول نمایش داده شد؛ همه ${fa(rows.length)} ردیف بررسی و اعمال می‌شوند.</div>` : ''}`;
+}
+
+async function applyServicesImport() {
+  if (window._svcImportSaving) return;
+  const update = !!document.getElementById('svc-import-update')?.checked;
+  const items = _svcImportRows.filter(r => _svcImportWillAdd(r, update));
+  if (!items.length) { showToast('ردیف جدیدی برای افزودن نیست', 'error'); return; }
+  window._svcImportSaving = true;
+  try {
+    let i = 0;
+    const res = await window.api.packageTypes.addMany({
+      updateExisting: update,
+      items: items.map(r => ({
+        label: r.label,
+        price: r.price,
+        ...(r.unit ? { unit: r.unit, unit_label: r.unit_label } : {}),
+        color: _SVC_IMPORT_COLORS[(i++) % _SVC_IMPORT_COLORS.length],
+      })),
+    });
+    try { await _syncToServer(); } catch (e) {}
+    PKG_TYPES = await window.api.packageTypes.getAll();
+    const parts = [];
+    if (res?.added) parts.push(`${fa(res.added)} خدمت اضافه شد`);
+    if (res?.updated) parts.push(`${fa(res.updated)} خدمت به‌روز شد`);
+    showToast((parts.join(' · ') || 'تغییری لازم نبود') + ' ✓', 'success');
+    _svcImportRows = [];
+    await openServiceProductsCatalog();
+  } finally {
+    window._svcImportSaving = false;
+  }
+}
+
+function _filterServiceCatalog(q) {
+  const key = String(q || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let shown = 0;
+  document.querySelectorAll('.service-price-list .service-price-row').forEach(row => {
+    const name = String(row.querySelector('.service-price-name')?.value || '').toLowerCase();
+    const on = !key || name.includes(key);
+    row.style.display = on ? '' : 'none';
+    if (on) shown++;
+  });
+  const empty = document.getElementById('svc-cat-filter-empty');
+  if (empty) empty.style.display = shown ? 'none' : '';
+}
+
+
+async function openGeneralPaymentModal() {
+  try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
+  const financeStudents = _studentsForFinance();
+  if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
+  const studentOptions = _financeStudentPickerOptionsHtml();
+
+  openModal('افزودن پرداختی', `
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">${_entityWord()} *</label>
+        <select class="form-select" id="gp-student" onchange="updateGeneralPaymentPkgs()">${studentOptions}</select>
+      </div>
+      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-6px"></div>
+      <div class="form-group full">
+        <label class="form-label">پکیج / خدمت *</label>
+        <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
+      </div>
+      ${newPurchaseHintHtml(`document.getElementById('gp-student')?.value`)}
+      ${quickNewPackageFieldsHtml('gp')}
+      <div class="form-group">
+        <label class="form-label">مبلغ دریافتی الان *</label>
+        <input class="form-input amount-input" id="gp-amount" type="number" placeholder="0">
+      </div>
+      <div class="form-group">
+        <label class="form-label">واحد پول</label>
+        <select class="form-select" id="gp-currency">${currencyOptions()}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">تاریخ (شمسی) *</label>
+        <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">بابت / شماره پیگیری</label>
+        <input class="form-input" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
+      </div>
+      <div class="form-group">
+        <label class="form-label">واریز به حساب</label>
+        <select class="form-select" id="gp-account">${financialAccountOptionsHtml()}</select>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">🔒 یادداشت داخلی</label>
+        <input class="form-input" id="gp-note" placeholder="مثلاً: پرداخت نقدی امروز">
+        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+      </div>
+    </div>
+  `, [
+    { label: 'ثبت پرداخت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  updateGeneralPaymentPkgs();
+  initDatePickers();
+}
+
+
+function updateGeneralPaymentPkgs() {
+  const sid = +document.getElementById('gp-student')?.value;
+  const s = _resolveStudentFinanceSummary(sid);
+  const sel = document.getElementById('gp-pkg');
+  const opts = paymentPackageOptionsHtml(s?.packages || []);
+  sel.innerHTML = opts || '<option value="">— پکیجی ثبت نشده —</option>';
+  toggleQuickNewPackage('gp');
+  const info = document.getElementById('gp-pkg-info');
+  const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
+  if (info) info.innerHTML = `<p style="font-size:11px;color:var(--text3)">خدمات فعال: ${pkgLabels} — مانده فعلی: ${balanceHtml(s?.balance||0)}</p>`;
+}
+
+
+async function saveGeneralPayment() {
+  const studentId = +document.getElementById('gp-student')?.value;
+  const pkgId = document.getElementById('gp-pkg')?.value;
+  const amount = +(document.getElementById('gp-amount')?.value || 0);
+  const date = document.getElementById('gp-date')?.value;
+  if (!pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
+  if (!amount || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
+  if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
+
+  let packageId = pkgId === '__general__' ? null : +pkgId;
+  if (pkgId === '__new__') {
+    const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
+    const res = await window.api.packages.add({
+      student_id: studentId,
+      type_id: +(document.getElementById('gp-new-type')?.value || 0),
+      total_amount: newTotal,
+      initial_cost: 0,
+      current_payment: 0,
+      repeat_months: 0,
+      note: document.getElementById('gp-note')?.value || '',
+      date,
+    });
+    packageId = +res?.id;
+  }
+
+  await window.api.payments.add({
+    package_id: packageId,
+    student_id: studentId,
+    amount,
+    currency: document.getElementById('gp-currency')?.value || 'تومان',
+    date,
+    method: document.getElementById('gp-method')?.value,
+    account_id: document.getElementById('gp-account')?.value || null,
+    note: document.getElementById('gp-note')?.value,
+  });
+  try { await _syncToServer(); } catch (e) {}
+  closeModal();
+  showToast('پرداخت ثبت شد ✓', 'success');
+  await renderPayments();
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// PAYMENTS PAGE
+// ════════════════════════════════════════════════════════════════════════════
+
+function accountCustomerTabsHtml(tab, search = '') {
+  return `
+    <div class="payments-toolbar account-tabs-toolbar">
+      <div class="payments-segmented" role="tablist" aria-label="حساب مشتریان">
+        <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
+        <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
+        <button class="${tab==='reminders'?'active':''}" role="tab" aria-selected="${tab==='reminders'}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
+        <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
+      </div>
+    </div>`;
+}
+
+// A small, client-side drill-down filter for the income tables.  Keeping it
+// per tab lets a user inspect a group and return to the other tabs unchanged.
+const _incomeQuickFilters = { purchases: null, payments: null, reminders: null };
+
+function incomeQuickFilterHtml(tab) {
+  const filter = _incomeQuickFilters[tab];
+  if (!filter) return '';
+  return `<div class="income-quick-filter" role="status">
+    <span>فیلتر: ${escapeHtml(filter.label)}</span>
+    <button type="button" onclick="clearIncomeQuickFilter('${tab}')" aria-label="حذف فیلتر">× حذف فیلتر</button>
+  </div>`;
+}
+
+function filterIncomeRows(tab, rows) {
+  const filter = _incomeQuickFilters[tab];
+  if (!filter) return rows;
+  const value = String(filter.value);
+  return rows.filter(row => {
+    if (filter.kind === 'student') return String(row.student_id) === value;
+    if (filter.kind === 'type') return String(row.type_label || row.pkg_label || '') === value;
+    if (filter.kind === 'staff') return String(row.staff_name || '') === value;
+    if (filter.kind === 'title') return String(row.title || '') === value;
+    return false;
+  });
+}
+
+function setIncomeQuickFilter(kind, value, label) {
+  const tab = _paymentsTab === 'reminders' ? 'reminders' : _paymentsTab;
+  if (!Object.prototype.hasOwnProperty.call(_incomeQuickFilters, tab)) return;
+  _incomeQuickFilters[tab] = { kind, value, label };
+  _paymentsListRenderKey = '';
+  const search = currentStudentAccountSearch();
+  if (currentPage === 'payments') renderPayments(search);
+  else if (tab === 'reminders') renderReminders(search);
+}
+
+function clearIncomeQuickFilter(tab = _paymentsTab) {
+  if (!_incomeQuickFilters[tab]) return;
+  _incomeQuickFilters[tab] = null;
+  _paymentsListRenderKey = '';
+  const search = currentStudentAccountSearch();
+  if (currentPage === 'payments') renderPayments(search);
+  else if (tab === 'reminders') renderReminders(search);
+}
+
+function incomeFilterButton(kind, value, label, content, className = '') {
+  const attr = value => escapeHtml(String(value == null ? '' : value));
+  return `<button type="button" class="income-filter-link ${className}" data-income-filter-kind="${attr(kind)}" data-income-filter-value="${attr(value)}" data-income-filter-label="${attr(label)}" onclick="setIncomeQuickFilter(this.dataset.incomeFilterKind,this.dataset.incomeFilterValue,this.dataset.incomeFilterLabel)">${content}</button>`;
+}
+
+function incomeStudentHistoryButton(studentId, content, kind) {
+  return `<button type="button" class="income-filter-link" onclick="openStudentIncomeHistory(${Number(studentId)},'${kind}')">${content}</button>`;
+}
+
+async function openStudentIncomeHistory(studentId, kind) {
+  if (!allStudents.length) allStudents = await window.api.students.getAll();
+  const student = allStudents.find(s => String(s.id) === String(studentId));
+  if (!student) return showToast(`${_entityWordPlain()} پیدا نشد`, 'error');
+  const fullName = `${student.name || ''} ${student.lname || ''}`.trim();
+
+  if (kind === 'sales') {
+    const sales = await window.api.packages.getByStudent(studentId);
+    const rows = sales.sort((a, b) => jalaliKey(b.start_date || '') - jalaliKey(a.start_date || '') || Number(b.id) - Number(a.id)).map(p => `<tr>
+      <td>${DateService.disp(p.start_date) || '—'}</td>
+      <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label || '—')}</span></td>
+      <td>${escapeHtml(p.staff_name || '—')}</td>
+      <td><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+      <td style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '—')}</td>
+    </tr>`).join('') || `<tr><td colspan="5"><div class="empty">فروشی برای این ${_entityWord()} ثبت نشده</div></td></tr>`;
+    openModal(`🛒 فروش‌های ${escapeHtml(fullName)}`, `<div class="family-history-table"><table><thead><tr><th>تاریخ</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ</th><th>توضیحات</th></tr></thead><tbody>${rows}</tbody></table></div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+    return;
+  }
+
+  const payments = await window.api.payments.getByStudent(studentId);
+  const rows = payments.sort((a, b) => jalaliKey(b.date_jalali || '') - jalaliKey(a.date_jalali || '') || Number(b.id) - Number(a.id)).map(p => `<tr>
+    <td>${DateService.disp(p.date_jalali) || '—'}</td>
+    <td>${escapeHtml(p.pkg_label || '—')}</td>
+    <td><span class="amount amount-paid">${fmt(p.amount)} ${escapeHtml(p.currency || 'تومان')}</span></td>
+    <td>${escapeHtml(p.account_label || '—')}</td>
+    <td style="color:var(--text3);font-size:11px">${escapeHtml([p.note, p.method].filter(Boolean).join(' · ') || '—')}</td>
+  </tr>`).join('') || `<tr><td colspan="5"><div class="empty">دریافتی برای این ${_entityWord()} ثبت نشده</div></td></tr>`;
+  openModal(`💳 دریافت‌های ${escapeHtml(fullName)}`, `<div class="family-history-table"><table><thead><tr><th>تاریخ</th><th>پکیج</th><th>مبلغ</th><th>واریز به حساب</th><th>یادداشت</th></tr></thead><tbody>${rows}</tbody></table></div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+
+window._paymentsHistoryView = window._paymentsHistoryView || { studentId: '', range: 'all' };
+
+// ماهِ تاریخ در تقویم حساب (شمسی یا میلادی) — jy/jm یعنی سال/ماهِ همان تقویم
+function _paymentHistoryMonthKey(dateJalali) {
+  const mo = DateService.monthOf(dateJalali || '');
+  if (!mo) return null;
+  return { jy: mo.y, jm: mo.m, key: mo.y * 100 + mo.m };
+}
+
+function _paymentsHistoryRangeMatch(dateJalali, range) {
+  if (!range || range === 'all') return true;
+  const mk = _paymentHistoryMonthKey(dateJalali);
+  if (!mk) return false;
+  const cur = DateService.currentMonth();
+  const at = d => DateService.shiftMonth(cur, d);
+  const is = ym => mk.jy === ym.y && mk.jm === ym.m;
+  if (range === 'this_month') return is(cur);
+  if (range === 'last_month') return is(at(-1));
+  if (range === 'last3') return is(cur) || is(at(-1)) || is(at(-2));
+  if (range === 'year') return mk.jy === cur.y;
+  return true;
+}
+
+function _filterPaymentsHistoryView(payments) {
+  const view = window._paymentsHistoryView || {};
+  let rows = payments || [];
+  if (view.studentId) rows = rows.filter(p => String(p.student_id) === String(view.studentId));
+  if (view.range && view.range !== 'all') {
+    rows = rows.filter(p => _paymentsHistoryRangeMatch(p.date_jalali, view.range));
+  }
+  return rows;
+}
+
+function _paymentsHistoryShowAccountColumn(payments) {
+  if ((_db.financial_accounts || []).length > 0) return true;
+  return (payments || []).some(p => p.account_id != null && String(p.account_id).trim() !== '');
+}
+
+function _paymentHistoryPackageCell(p) {
+  const pkgId = p?.package_id;
+  if (pkgId == null || pkgId === '') {
+    return `<span style="color:var(--text3);font-size:12px">${escapeHtml('پرداخت به حساب')}</span>`;
+  }
+  const orphan = _paymentOrphanPackageBadgeHtml(p);
+  if (orphan) return orphan;
+  const label = p.pkg_label || 'بدون پکیج';
+  return incomeFilterButton('type', label, label, `<span class="tag" style="background:${p.pkg_color || '#888'}22;color:${p.pkg_color || '#888'}">${escapeHtml(label)}</span>`, 'income-filter-tag');
+}
+
+function _paymentHistoryAmountCell(p) {
+  const method = String(p.method || '').trim();
+  const methodHtml = method
+    ? `<span class="payment-method-chip">${escapeHtml(method)}</span>`
+    : '';
+  return `<div class="payment-amount-cell"><span class="amount amount-paid">${_moneyLabel(p.amount, p.currency)}</span>${methodHtml}</div>`;
+}
+
+function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
+  let tomanSum = 0;
+  const fx = new Map();
+  for (const r of rowsInSlice) {
+    const amt = Number(r.amount) || 0;
+    if (_isTomanCurrency(r.currency)) tomanSum += amt;
+    else {
+      const cur = _moneyCurrency(r.currency);
+      fx.set(cur, (fx.get(cur) || 0) + amt);
+    }
+  }
+  const partial = rowsInSlice.length < allInMonth.length;
+  return { count: rowsInSlice.length, tomanSum, fx, partial };
+}
+
+function _paymentsMonthHeaderLabel(mk, stats) {
+  const partial = stats.partial ? ' (تا اینجا)' : '';
+  let sum = `جمع ${fmt(stats.tomanSum)} تومان${partial}`;
+  if (stats.fx.size) {
+    sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
+  }
+  return `${DateService.monthLabel({ y: mk.jy, m: mk.jm })} — ${fa(stats.count)} دریافت — ${sum}`;
+}
+
+function _buildPaymentsMonthLayout(visibleRows, allFiltered) {
+  return _buildIncomeMonthLayout(visibleRows, allFiltered, 'date_jalali', _paymentsMonthHeaderStats);
+}
+
+function _buildIncomeMonthLayout(visibleRows, allFiltered, dateField, statsFn) {
+  const layout = [];
+  let lastKey = null;
+  for (const p of visibleRows) {
+    const mk = _paymentHistoryMonthKey(p[dateField]);
+    const key = mk ? mk.key : 0;
+    if (key !== lastKey) {
+      lastKey = key;
+      if (mk) {
+        const allInMonth = allFiltered.filter(r => _paymentHistoryMonthKey(r[dateField])?.key === mk.key);
+        const sliceInMonth = visibleRows.filter(r => _paymentHistoryMonthKey(r[dateField])?.key === mk.key);
+        layout.push({ kind: 'month', mk, stats: statsFn(sliceInMonth, allInMonth) });
+      }
+    }
+    layout.push({ kind: 'payment', p });
+  }
+  return layout;
+}
+
+function _filterPurchasesHistoryView(packages) {
+  const view = window._paymentsHistoryView || {};
+  let rows = packages || [];
+  if (view.studentId) rows = rows.filter(p => String(p.student_id) === String(view.studentId));
+  if (view.range && view.range !== 'all') {
+    rows = rows.filter(p => _paymentsHistoryRangeMatch(p.start_date, view.range));
+  }
+  return rows;
+}
+
+function _sortPurchasesHistoryFirst(rows) {
+  return (rows || []).slice().sort((a, b) => {
+    const dateDiff = _jalaliKey(b.start_date) - _jalaliKey(a.start_date);
+    if (dateDiff) return dateDiff;
+    return (Number(b.id) || 0) - (Number(a.id) || 0);
+  });
+}
+
+function _purchaseMonthTomanAmount(p) {
+  if (!_isTomanCurrency(p.currency)) return 0;
+  return (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0);
+}
+
+function _purchasesMonthHeaderStats(rowsInSlice, allInMonth) {
+  let tomanSum = 0;
+  const fx = new Map();
+  for (const r of rowsInSlice) {
+    if (_isTomanCurrency(r.currency)) tomanSum += _purchaseMonthTomanAmount(r);
+    else {
+      const cur = _moneyCurrency(r.currency);
+      const amt = (Number(r.total_amount) || 0) + (Number(r.initial_cost) || 0);
+      fx.set(cur, (fx.get(cur) || 0) + amt);
+    }
+  }
+  const partial = rowsInSlice.length < allInMonth.length;
+  return { count: rowsInSlice.length, tomanSum, fx, partial };
+}
+
+function _purchasesMonthHeaderLabel(mk, stats) {
+  const partial = stats.partial ? ' (تا اینجا)' : '';
+  let sum = `جمع ${fmt(stats.tomanSum)} تومان${partial}`;
+  if (stats.fx.size) {
+    sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
+  }
+  return `${DateService.monthLabel({ y: mk.jy, m: mk.jm })} — ${fa(stats.count)} فروش — ${sum}`;
+}
+
+function _purchaseNoteDisplayHtml(note) {
+  const raw = String(note || '').trim();
+  if (!raw) return '<span style="color:var(--text3)">—</span>';
+  const prefix = 'از یادآوری پرداخت:';
+  if (!raw.startsWith(prefix)) return escapeHtml(raw);
+  let tail = raw.slice(prefix.length).trim();
+  let extra = '';
+  if (tail.startsWith('سررسید پرداخت:')) {
+    const sep = tail.indexOf(' · ');
+    if (sep >= 0) {
+      extra = tail.slice(sep + 3).trim();
+    }
+  } else {
+    const sep = tail.indexOf(' · ');
+    extra = sep >= 0 ? tail.slice(sep + 3).trim() : '';
+  }
+  const badge = '<span class="purchase-from-reminder-chip">از یادآوری</span>';
+  return extra ? `${badge} <span class="purchase-note-extra">${escapeHtml(extra)}</span>` : badge;
+}
+
+function _purchaseMobileMetaParts(p) {
+  const parts = [];
+  const staff = String(p.staff_name || '').trim();
+  if (staff) parts.push(escapeHtml(staff));
+  if (Number(p.repeat_months) > 0) parts.push((Number(p.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(p.repeat_months)} ماه`));
+  else parts.push('یک‌بار');
+  const startDisp = DateService.disp(p.start_date);
+  if (startDisp) parts.push(`شروع: ${startDisp}`);
+  const dueDisp = DateService.disp(p.payment_due_date);
+  if (dueDisp) {
+    parts.push(`سررسید: ${dueDisp}${_isPackageChargeable(p) ? '' : ' · آینده'}`);
+  } else if (!_isPackageChargeable(p)) {
+    parts.push('آینده');
+  }
+  return parts;
+}
+
+function _purchaseHistoryMobileCardHtml(p) {
+  const saleMenuId = `sale-menu-${p.id}`;
+  const typeBtn = p.type_orphan ? _orphanPackageTypeTagHtml() : incomeFilterButton('type', p.type_label || '', p.type_label || 'بدون نوع', `<span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span>`, 'income-filter-tag');
+  const metaHtml = [typeBtn, ..._purchaseMobileMetaParts(p)]
+    .join('<span class="mpay-meta-sep" aria-hidden="true">·</span>');
+  const noteTrim = String(p.note || '').trim();
+  return `<div class="mpay-card customer-sale-row">
+    <div class="mpay-top">
+      <div class="mpay-name-amount">
+        <div class="mpay-name">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</div>
+        <span class="mpay-amount amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span>
+      </div>
+      <div class="row-menu">
+        <button class="row-menu-btn" type="button" aria-label="عملیات فروش" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
+        <div class="row-menu-panel" id="${saleMenuId}" role="menu">
+          ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
+          <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
+          <div class="row-menu-divider"></div>
+          <div class="row-menu-item danger" role="menuitem" onclick="deletePackage(${p.id})">🗑 حذف فروش</div>
+        </div>
+      </div>
+    </div>
+    <div class="mpay-meta">${metaHtml}</div>
+    ${noteTrim ? `<div class="mpay-note purchase-note-cell">${_purchaseNoteDisplayHtml(p.note)}</div>` : ''}
+  </div>`;
+}
+
+function _purchaseHistoryRowMenuHtml(p) {
+  const saleMenuId = `sale-menu-${p.id}`;
+  return `<div class="row-menu">
+    <button class="row-menu-btn" type="button" aria-label="عملیات فروش ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
+    <div class="row-menu-panel" id="${saleMenuId}" role="menu">
+      ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
+      <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
+      <div class="row-menu-divider"></div>
+      <div class="row-menu-item danger" role="menuitem" onclick="deletePackage(${p.id})">🗑 حذف فروش</div>
+    </div>
+  </div>`;
+}
+
+function incomeInlineSearchHtml(search = '') {
+  return `<div class="table-search income-inline-search">
+    <span style="color:var(--text3)">🔍</span>
+    <input placeholder="جست‌وجو در همین فهرست…" oninput="renderPayments(this.value)" value="${escapeHtml(search)}" aria-label="جست‌وجو در همین فهرست">
+  </div>`;
+}
+
+function paymentsHistoryFiltersHtml(search = '') {
+  const view = window._paymentsHistoryView || { studentId: '', range: 'all' };
+  const students = _studentsForFinance();
+  const ranges = [
+    ['all', 'همه'],
+    ['this_month', 'این ماه'],
+    ['last_month', 'ماه قبل'],
+    ['last3', '۳ ماه اخیر'],
+    ['year', 'امسال'],
+  ];
+  const studentOpts = `<option value="">همه ${escapeHtml(_entityWordPlain(true))}</option>${students.map(s =>
+    `<option value="${s.id}" ${String(view.studentId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`
+  ).join('')}`;
+  const rangeChips = ranges.map(([id, label]) =>
+    `<button type="button" class="chip ${view.range === id ? 'active' : ''}" onclick="_setPaymentsHistoryRange('${id}')">${escapeHtml(label)}</button>`
+  ).join('');
+  return `<div class="payments-history-filters-wrap">
+    ${incomeInlineSearchHtml(search)}
+    <div class="payments-history-filters">
+      <select class="form-select payments-history-student" aria-label="فیلتر مشتری" onchange="_setPaymentsHistoryStudent(this.value)">${studentOpts}</select>
+      <div class="chip-bar payments-history-range">${rangeChips}</div>
+    </div>
+  </div>`;
+}
+
+function _setPaymentsHistoryStudent(id) {
+  window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: id || '' };
+  _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
+  _paymentsListRenderKey = '';
+  const search = document.querySelector('#content .income-inline-search input')?.value
+    || document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input')?.value || '';
+  renderPayments(search);
+}
+
+function _setPaymentsHistoryRange(range) {
+  window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), range: range || 'all' };
+  _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
+  _paymentsListRenderKey = '';
+  const search = document.querySelector('#content .income-inline-search input')?.value
+    || document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input')?.value || '';
+  renderPayments(search);
+}
+
+function _paymentHistoryRowMenuHtml(p) {
+  const paymentMenuId = `payment-menu-${p.id}`;
+  return `<div class="row-menu">
+    <button class="row-menu-btn" type="button" aria-label="عملیات دریافت ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${paymentMenuId}')">⋮</button>
+    <div class="row-menu-panel" id="${paymentMenuId}" role="menu">
+      <div class="row-menu-item" role="menuitem" onclick="openEditPayment(${p.id})">✏️ ویرایش دریافت</div>
+      <div class="row-menu-divider"></div>
+      <div class="row-menu-item danger" role="menuitem" onclick="deletePayment(${p.id}, 'payments')">🗑 حذف دریافت</div>
+    </div>
+  </div>`;
+}
+
+function _paymentHistoryMobileCardHtml(p, showAccountColumn) {
+  const accountBit = showAccountColumn && p.account_label
+    ? `<span class="mpay-account">${escapeHtml(p.account_label)}</span>`
+    : '';
+  const method = String(p.method || '').trim();
+  const metaParts = [
+    DateService.disp(p.date_jalali) || '—',
+    _paymentHistoryPackageCell(p),
+    method ? `<span class="payment-method-chip">${escapeHtml(method)}</span>` : '',
+    accountBit,
+  ].filter(Boolean);
+  return `<div class="mpay-card customer-payment-row">
+    <div class="mpay-top">
+      <div class="mpay-name-amount">
+        <div class="mpay-name">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'payments')}</div>
+        <span class="mpay-amount amount amount-paid">${_moneyLabel(p.amount, p.currency)}</span>
+      </div>
+      ${_paymentHistoryRowMenuHtml(p)}
+    </div>
+    <div class="mpay-meta">${metaParts.join('<span class="mpay-meta-sep" aria-hidden="true">·</span>')}</div>
+    ${p.note ? `<div class="mpay-note">${escapeHtml(p.note)}</div>` : ''}
+  </div>`;
+}
+
+function accountCustomerTopbarHtml(tab, search = '') {
+  if (tab === 'families') {
+    return `<div class="table-search income-topbar-search">
+    <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input placeholder="جستجوی مشتری..." oninput="renderPayments(this.value)" value="${escapeHtml(search)}">
+  </div>
+  <button class="btn btn-primary" onclick="openNewFamily()"><span class="btn-icon">+</span><span> افزودن گروه جدید</span></button>`;
+  }
+  if (!['purchases', 'payments', 'reminders'].includes(tab)) return '';
+  const searchPlaceholder = tab === 'reminders' ? 'جستجوی یادآوری...' : 'جستجو با نام...';
+  return `<div class="table-search income-topbar-search">
+    <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input placeholder="${searchPlaceholder}" oninput="renderPayments(this.value)" value="${escapeHtml(search)}">
+  </div>`;
+}
+
+
+async function renderPayments(search = '') {
+  const tab = _paymentsTab;
+  const view = window._paymentsHistoryView || {};
+  _syncPaymentsListShown(tab, `${search}\x1e${view.studentId || ''}\x1e${view.range || 'all'}`);
+
+  updateTopbarActions(accountCustomerTopbarHtml(tab, search));
+
+  if (tab === 'payments') {
+    await _ensureCompleteBusinessParts(['students', 'payments', 'financial_accounts']);
+  } else if (tab === 'purchases') {
+    await _ensureCompleteBusinessParts(['students', 'packages']);
+  } else if (tab === 'reminders') {
+    await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
+    _reconcileOverdueRemindersForSettledCustomers();
+  }
+
+  allStudents = await window.api.students.getAll();
+  const financeStudents = _studentsForFinance();
+  const financeById = new Map(financeStudents.map(s => [Number(s.id), s]));
+  try {
+    const remindersForBadge = await window.api.reminders.getAll();
+    updateReminderBadges(_pendingPaymentReminderCount(remindersForBadge));
+  } catch(e) {}
+  const q = search.trim().toLowerCase();
+
+  if (tab === 'families') {
+    await renderFamilies(true, search);
+    return;
+  }
+
+  if (tab === 'purchases') {
+    let packages = await window.api.packages.getAll();
+    if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
+    packages = filterIncomeRows('purchases', packages);
+    packages = _filterPurchasesHistoryView(packages);
+    packages = _sortPurchasesHistoryFirst(packages);
+    const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
+    const colSpan = 8;
+
+    let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">
+      <div class="table-header payments-history-header">
+        ${paymentsHistoryFiltersHtml(search)}
+        <span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span>
+        <div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button><button class="btn btn-primary btn-sm payment-header-add" title="افزودن خرید" onclick="openGeneralPurchaseModal()">+</button></div>
+      </div>`;
+
+    const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
+    const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
+
+    if (packages.length === 0) {
+      html += `<div class="empty"><span>🛒</span>خریدی ثبت نشده</div>`;
+    } else if (compact) {
+      html += '<div class="mpay-list">';
+      for (const block of layout) {
+        if (block.kind === 'month') {
+          html += `<div class="payments-month-banner">${escapeHtml(_purchasesMonthHeaderLabel(block.mk, block.stats))}</div>`;
+        } else {
+          html += _purchaseHistoryMobileCardHtml(block.p);
+        }
+      }
+      html += '</div>';
+    } else {
+      html += `<table>
+        <thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ کل</th><th>شروع / سررسید پرداخت</th><th>تکرار</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+        <tbody>`;
+      for (const block of layout) {
+        if (block.kind === 'month') {
+          html += `<tr class="payments-month-row"><td colspan="${colSpan}">${escapeHtml(_purchasesMonthHeaderLabel(block.mk, block.stats))}</td></tr>`;
+          continue;
+        }
+        const p = block.p;
+        html += `<tr class="customer-sale-row">
+          <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
+          <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
+          <td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>
+          <td data-label="مبلغ کل"><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+          <td data-label="تاریخ" style="color:var(--text2)">
+            <div>شروع: ${DateService.disp(p.start_date) || '—'}</div>
+            <div style="font-size:10px;color:${_isPackageChargeable(p) ? 'var(--green)' : 'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date) || '—'}${_isPackageChargeable(p) ? '' : ' · آینده'}</div>
+          </td>
+          <td data-label="تکرار" style="font-size:11px;color:var(--text2)">${p.repeat_months > 0 ? (Number(p.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(p.repeat_months)} ماه`) : 'یک‌بار'}</td>
+          <td data-label="توضیحات" class="purchase-note-cell" style="font-size:11px;color:var(--text3)">${_purchaseNoteDisplayHtml(p.note)}</td>
+          <td data-label="عملیات">${_purchaseHistoryRowMenuHtml(p)}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    html += `${_paymentsMoreButtonHtml('purchases', purchaseSlice.remaining)}</div>`;
+    const packagePaging = _businessPagingState('packages');
+    const morePackages = (purchaseSlice.remaining > 0 || packagePaging.done) ? '' :
+      '<button class="todo-show-more" onclick="_loadMoreBusiness(\'packages\')">دریافت فروش‌های بیشتر</button>';
+    setContent(html + morePackages);
+
+  } else if (tab === 'payments') {
+    const allPayments = await window.api.payments.getAll();
+    let payments = allPayments;
+    if (q) payments = payments.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
+    payments = filterIncomeRows('payments', payments);
+    payments = _filterPaymentsHistoryView(payments);
+    payments = _sortPaymentsNewestFirst(payments);
+    const showAccountColumn = _paymentsHistoryShowAccountColumn(allPayments);
+    const colSpan = showAccountColumn ? 7 : 6;
+    const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
+
+    let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('payments')}<div class="table-card tbl-responsive customer-payments-table">
+      <div class="table-header payments-history-header">
+        ${paymentsHistoryFiltersHtml(search)}
+        <span class="title">💳 تاریخچه دریافت‌ها (${fa(payments.length)} مورد)</span>
+        <button class="btn btn-primary btn-sm payment-header-add" title="افزودن دریافت" onclick="openGeneralPaymentModal()">+</button>
+      </div>`;
+
+    const paymentSlice = _visiblePaymentsSlice('payments', payments);
+    const layout = _buildPaymentsMonthLayout(paymentSlice.rows, payments);
+
+    if (payments.length === 0) {
+      html += `<div class="empty"><span>💳</span>پرداختی ثبت نشده</div>`;
+    } else if (compact) {
+      html += '<div class="mpay-list">';
+      for (const block of layout) {
+        if (block.kind === 'month') {
+          html += `<div class="payments-month-banner">${escapeHtml(_paymentsMonthHeaderLabel(block.mk, block.stats))}</div>`;
+        } else {
+          html += _paymentHistoryMobileCardHtml(block.p, showAccountColumn);
+        }
+      }
+      html += '</div>';
+    } else {
+      const accountTh = showAccountColumn ? '<th>واریز به حساب</th>' : '';
+      html += `<table>
+        <thead><tr><th>${_entityWord()}</th><th>پکیج</th><th>مبلغ</th><th>تاریخ</th>${accountTh}<th>یادداشت</th><th>عملیات</th></tr></thead>
+        <tbody>`;
+      for (const block of layout) {
+        if (block.kind === 'month') {
+          html += `<tr class="payments-month-row"><td colspan="${colSpan}">${escapeHtml(_paymentsMonthHeaderLabel(block.mk, block.stats))}</td></tr>`;
+          continue;
+        }
+        const p = block.p;
+        const accountTd = showAccountColumn
+          ? `<td data-label="واریز به حساب" style="font-size:11px;color:${p.account_label ? 'var(--accent2)' : 'var(--text3)'}">${escapeHtml(p.account_label || 'ثبت نشده')}</td>`
+          : '';
+        html += `<tr class="customer-payment-row">
+          <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'payments')}</td>
+          <td data-label="پکیج">${_paymentHistoryPackageCell(p)}</td>
+          <td data-label="مبلغ">${_paymentHistoryAmountCell(p)}</td>
+          <td data-label="تاریخ" style="color:var(--text2)">${DateService.disp(p.date_jalali)}</td>
+          ${accountTd}
+          <td data-label="یادداشت" style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '')}</td>
+          <td data-label="عملیات">${_paymentHistoryRowMenuHtml(p)}</td>
+        </tr>`;
+      }
+      html += '</tbody></table>';
+    }
+    html += `${_paymentsMoreButtonHtml('payments', paymentSlice.remaining)}</div>`;
+    const paymentPaging = _businessPagingState('payments');
+    const morePayments = (paymentSlice.remaining > 0 || paymentPaging.done) ? '' :
+      '<button class="todo-show-more" onclick="_loadMoreBusiness(\'payments\')">دریافت دریافت‌های بیشتر</button>';
+    setContent(html + morePayments);
+    // پرداخت‌هایی که مشتری‌ها در تیم‌پالس اعلام کرده‌اند (app-partylinks.js)
+    try {
+      if (typeof _tpEnsureChunk === 'function') {
+        _tpEnsureChunk('app-partylinks.js').then(() => window._tpInjectClaimsBanner && window._tpInjectClaimsBanner()).catch(() => {});
+      }
+    } catch (e) {}
+  } else {
+    await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + incomeInlineSearchHtml(search));
+  }
+
+  if (search) {
+    requestAnimationFrame(() => {
+      const sp = document.querySelector('#content .income-inline-search input') ||
+                 document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+                 document.querySelector('.table-search input');
+      if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
+    });
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SESSIONS PAGE
+// ════════════════════════════════════════════════════════════════════════════
+
+function familyActionsHtml(familyId) {
+  return `<div class="family-actions" data-family-actions="${familyId}">
+    <button type="button" class="family-actions-trigger" aria-label="عملیات گروه" aria-haspopup="menu" aria-expanded="false" onclick="toggleFamilyActions(event, ${familyId})">•••</button>
+    <div class="family-actions-menu" role="menu" aria-label="عملیات گروه">
+      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 صورتحساب</button>
+      <button role="menuitem" onclick="openFamilySalesHistory(${familyId})">🛒 تاریخچه فروش به گروه</button>
+      <button role="menuitem" onclick="openFamilyPaymentsHistory(${familyId})">💳 تاریخچه دریافت از گروه</button>
+      <button role="menuitem" onclick="openAddFamilyMemberById(${familyId})">＋ افزودن عضو</button>
+      <button role="menuitem" class="danger" onclick="deleteFamilyById(${familyId})">🗑 حذف گروه</button>
+    </div>
+  </div>`;
+}
+
+
+function closeFamilyActions() {
+  document.querySelectorAll('.family-actions.open').forEach(wrap => {
+    wrap.classList.remove('open');
+    wrap.querySelector('.family-actions-trigger')?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+
+function toggleFamilyActions(event, familyId) {
+  event.stopPropagation();
+  const wrap = document.querySelector(`[data-family-actions="${familyId}"]`);
+  const shouldOpen = wrap && !wrap.classList.contains('open');
+  closeFamilyActions();
+  if (shouldOpen) {
+    wrap.classList.add('open');
+    wrap.querySelector('.family-actions-trigger')?.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => wrap.querySelector('.family-actions-menu button')?.focus());
+  }
+}
+
+document.addEventListener('click', event => {
+  if (!event.target.closest('.family-actions')) closeFamilyActions();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    const trigger = document.querySelector('.family-actions.open .family-actions-trigger');
+    closeFamilyActions();
+    trigger?.focus();
+  }
+});
+
+
+function familyGroupsSectionHtml(families, search = '', { showWalletColumn = true, accountBalanceView = false } = {}) {
+  const q = String(search || '').trim().toLowerCase();
+  let list = families;
+  if (q) {
+    list = list.filter(f => String(f.name || '').toLowerCase().includes(q) ||
+      (f.members || []).some(m => `${m.name || ''} ${m.lname || ''}`.toLowerCase().includes(q)));
+  }
+  if (stuChip === 'debt') list = list.filter(f => f.totalBalance > 0);
+  else if (stuChip === 'paid') list = list.filter(f => f.totalBalance <= 0);
+
+  if (!families.length) {
+    return `<div class="table-card" style="margin-top:16px">
+      <div class="table-header"><span class="title">گروه‌های مشترک</span></div>
+      <div class="empty"><span>👨‍👩‍👧</span>
+        هنوز گروه مشترکی ساخته نشده. اگر چند ${_entityWord()} با هم (مثلاً زن و شوهر) پرداخت می‌کنند، یک گروه بسازید.
+        <div style="margin-top:12px"><button class="btn btn-ghost btn-sm" onclick="openNewFamily()">+ افزودن گروه</button></div>
+      </div>
+    </div>`;
+  }
+  if (!list.length) {
+    return `<div class="table-card" style="margin-top:16px">
+      <div class="table-header"><span class="title">گروه‌های مشترک</span></div>
+      <div class="empty"><span>🔎</span>گروهی با این فیلتر پیدا نشد</div>
+    </div>`;
+  }
+
+  let html = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 2px 10px">
+    <div style="font-size:13px;font-weight:800;color:var(--text)">گروه‌های مشترک</div>
+    <div style="font-size:11px;color:var(--text3)">${fa(list.length)} گروه</div>
+  </div>`;
+  const memberColSpan = 6 + (showWalletColumn ? 1 : 0) + (accountBalanceView ? 0 : 1);
+  const walletTh = showWalletColumn ? '<th>کیف پول</th>' : '';
+  const statusTh = accountBalanceView ? '' : '<th>وضعیت</th>';
+  list.forEach(f => {
+    const familyBalanceLabel = f.totalBalance > 0 ? 'بدهی مشترک' : f.totalBalance < 0 ? 'اعتبار مشترک' : 'مانده مشترک';
+    const members = _sortAccountStudentsDefault(f.members || []);
+    const walletSummary = showWalletColumn
+      ? `<div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">کیف پول کل</div><div style="font-size:13px;font-weight:800;color:var(--blue)">${fmt(f.totalWallet)} ت</div></div>`
+      : '';
+  const balanceCell = (m) => (accountBalanceView ? studentAccountBalanceHtml(m.balance) : balanceHtml(m.balance));
+  const walletTd = (m) => (showWalletColumn
+    ? `<td>${Number(m.wallet) !== 0 ? `<span class="wallet-badge">👛 ${fmt(m.wallet)}</span>` : '<span class="wallet-badge empty">—</span>'}</td>`
+    : '');
+  const statusTd = (m) => (accountBalanceView ? '' : `<td>${statusHtml(m.balance)}</td>`);
+    html += `
+    <div class="table-card family-card tbl-responsive">
+      <div class="table-header">
+        <span class="title">👨‍👩‍👧 ${escapeHtml(f.name)}</span>
+        <span style="margin-right:auto;font-size:12px;font-weight:700">${familyBalanceLabel}: ${familyBalanceHtml(f.totalBalance)}</span>
+        ${familyActionsHtml(f.id)}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.015)">
+        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">قرارداد کل</div><div style="font-size:13px;font-weight:800;color:var(--text)">${fmt(f.totalAmount)} ت</div></div>
+        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">پرداخت‌شده کل</div><div style="font-size:13px;font-weight:800;color:var(--green)">${fmt(f.totalPaid)} ت</div></div>
+        ${walletSummary}
+        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">${familyBalanceLabel}</div><div style="font-size:13px;font-weight:800">${familyBalanceHtml(f.totalBalance)}</div></div>
+      </div>
+      <table>
+        <thead><tr><th>نام</th><th>پکیج‌ها</th><th>قرارداد کل</th><th>پرداخت‌شده</th>${walletTh}<th>مانده حساب</th>${statusTh}<th>عملیات</th></tr></thead>
+        <tbody>
+          ${members.length === 0
+            ? `<tr><td colspan="${memberColSpan}"><div class="empty">عضوی ندارد — از ویرایش مشتری، عضو اضافه کن</div></td></tr>`
+            : members.map(m => `
+              <tr>
+                <td style="font-weight:500">${escapeHtml(m.name)} ${escapeHtml(m.lname)}</td>
+                <td>${pkgTagsHtml(m.packages)}</td>
+                <td><span class="amount amount-neutral">${fmt(m.totalAmount)}</span>${fxBooksHtml(m.fxBooks, 'contract')}</td>
+                <td><span class="amount amount-paid">${fmt(m.totalPaid)}</span>${fxBooksHtml(m.fxBooks, 'paid')}</td>
+                ${walletTd(m)}
+                <td>${balanceCell(m)}${accountBalanceView ? fxBooksHtml(m.fxBooks, 'balance') : ''}</td>
+                ${statusTd(m)}
+                <td>${studentAccountRowMenuHtml(m, `fam-${f.id}-menu-${m.id}`)}</td>
+              </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  });
+  return html;
+}
+
+
+async function renderFamilies(embedded = currentPage === 'payments', search = '') {
+  await _ensureCompleteBusinessParts(['students', 'payments', 'families']);
+  const familyPaging = _businessPagingState('families');
+  if (!embedded) updateTopbarActions(`<button class="btn btn-primary" onclick="openNewFamily()">+ افزودن گروه جدید</button>`);
+  else updateTopbarActions(accountCustomerTopbarHtml('families', search));
+  FAMILIES = await window.api.families.getAll();
+  allStudents = await window.api.students.getAll();
+  const financeStudents = _studentsForFinance();
+  { const _sb = document.getElementById('student-badge'); if (_sb) { _sb.textContent = fa(allStudents.length); _sb.style.display = allStudents.length ? '' : 'none'; } }
+  const prefix = embedded ? accountCustomerTabsHtml('families') + incomeInlineSearchHtml(search) : '';
+  const filtered = _sortAccountStudentsDefault(filterAccountStudents(financeStudents, search));
+  const totalReceivedToman = _totalTomanPaymentsReceived();
+  const showWalletColumn = financeStudents.some(s => Number(s.wallet) !== 0)
+    || (FAMILIES || []).some(f => (f.members || []).some(m => Number(m.wallet) !== 0));
+  // Embedded inside renderPayments: the outer render already synced the
+  // "show more" counter with its full key (search + filters). Re-syncing here
+  // with a different key reset the counter on every render, so «موارد بیشتر»
+  // never showed more rows.
+  const familySlice = embedded ? _visiblePaymentsSlice('families', filtered) : null;
+  const html = `${prefix}
+  ${studentAccountOverviewHtml(financeStudents, filtered, {
+    showSessions: false,
+    menuPrefix: 'acct',
+    totalReceivedToman,
+    showWalletColumn,
+    accountBalanceView: true,
+    ...(familySlice ? { slice: familySlice, moreButtonHtml: _paymentsMoreButtonHtml('families', familySlice.remaining) } : {}),
+  })}
+  ${familyGroupsSectionHtml(FAMILIES, search, { showWalletColumn, accountBalanceView: true })}`;
+  setContent(html + (familyPaging.done ? '' :
+    '<button class="todo-show-more" onclick="_loadMoreBusiness(\'families\')">دریافت گروه‌های بیشتر</button>'));
+}
+
+
+function openNewFamily() {
+  const membersChecklist = allStudents.map(x => `
+    <label class="pkg-check" for="fam-new-member-${x.id}" style="width:100%;justify-content:flex-start">
+      <input type="checkbox" id="fam-new-member-${x.id}" class="fam-member-cb" value="${x.id}" onchange="_tpSyncPkgCheckFromInput(this)"> ${escapeHtml(`${x.name} ${x.lname}`.trim())}
+    </label>`).join('');
+
+  openModal('افزودن گروه جدید', `
+    <div class="form-group full">
+      <label class="form-label">نام گروه *</label>
+      <input class="form-input" id="f-fam-name" placeholder="مثلاً: خانواده محمدی">
+    </div>
+    <div class="form-section">اعضای گروه</div>
+    <div class="pkg-row" style="flex-direction:column;align-items:stretch">${membersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
+  `, [
+    { label: 'ایجاد', cls: 'btn-primary', action: 'saveNewFamily()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  setTimeout(() => document.getElementById('f-fam-name')?.focus(), 50);
+}
+
+
+async function saveNewFamily() {
+  const name = document.getElementById('f-fam-name')?.value.trim();
+  if (!name) { showToast('نام گروه را وارد کنید', 'error'); return; }
+  const memberIds = [...document.querySelectorAll('.fam-member-cb:checked')].map(cb => +cb.value);
+  await window.api.families.add({ name, member_ids: memberIds });
+  closeModal();
+  showToast('گروه ایجاد شد ✓', 'success');
+  await renderFamilies(currentPage === 'payments', currentStudentAccountSearch());
+}
+
+
+async function deleteFamily(id, name) {
+  if (!await tpConfirm(`آیا مطمئن هستی به حذف حساب مشترک "${name}" یا خیر؟ (اعضا حذف نمی‌شوند، فقط اتصال‌شان قطع می‌شود)`)) return;
+  await window.api.families.delete(id);
+  showToast('گروه حذف شد', 'error');
+  await renderFamilies(currentPage === 'payments', currentStudentAccountSearch());
+}
+
+
+function openAddFamilyMember(familyId, familyName) {
+  allStudents = allStudents.length ? allStudents : [];
+  const fam = FAMILIES.find(f => f.id === familyId);
+  const memberIds = new Set((fam?.members || []).map(m => m.id));
+  const candidates = allStudents.filter(s => !memberIds.has(s.id));
+
+  if (candidates.length === 0) {
+    showToast(`همه ${_entityWord(true)} ثبت‌شده عضو این گروه هستند`, '');
+    return;
+  }
+
+  const list = candidates.map(s => `
+    <label class="pkg-check" style="width:100%;justify-content:flex-start" onclick="this.classList.toggle('checked')">
+      <input type="checkbox" class="fam-add-cb" value="${s.id}"> ${escapeHtml(s.name)} ${escapeHtml(s.lname)}
+    </label>`).join('');
+
+  openModal(`افزودن عضو به "${escapeHtml(familyName)}"`, `
+    <div class="pkg-row" style="flex-direction:column;align-items:stretch">${list}</div>
+  `, [
+    { label: 'افزودن', cls: 'btn-primary', action: `saveAddFamilyMembers(${familyId}, ${escapeAttr(familyName)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+
+async function saveAddFamilyMembers(familyId, familyName) {
+  const ids = [...document.querySelectorAll('.fam-add-cb:checked')].map(cb => +cb.value);
+  if (ids.length === 0) { showToast('کسی را انتخاب نکردی', 'error'); return; }
+  for (const id of ids) {
+    await window.api.students.setFamily({ id, family_id: familyId });
+  }
+  closeModal();
+  showToast('اضافه شد ✓', 'success');
+  allStudents = await window.api.students.getAll();
+  await renderFamilies(currentPage === 'payments', currentStudentAccountSearch());
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// REMINDERS PAGE
+// ════════════════════════════════════════════════════════════════════════════
+
+async function renderReminders(search = '', embedded = false, contentPrefix = '') {
+  // See renderFamilies: when embedded, renderPayments owns the counter key.
+  if (!embedded) _syncPaymentsListShown('reminders', search);
+  if (!embedded) {
+    updateTopbarActions(`
+      <div class="payments-toolbar">
+        <div class="payments-segmented" role="tablist" aria-label="تاریخچه مالی">
+          <button role="tab" onclick="_tpPaymentsTab('purchases',1)">🛒 فروش</button>
+          <button role="tab" onclick="_tpPaymentsTab('payments',1)">💳 دریافت</button>
+          <button class="active" role="tab" aria-selected="true">🔔 یادآوری</button>
+        </div>
+        <div class="table-search">
+          <span style="color:var(--text3)">🔍</span>
+          <input placeholder="جستجوی یادآوری..." oninput="renderReminders(this.value)" value="${escapeHtml(search)}">
+        </div>
+      </div>
+    `);
+  }
+  await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
+  _reconcileOverdueRemindersForSettledCustomers();
+  try{_runAutomationScans();}catch(e){}
+  const reminderPaging = _businessPagingState('reminders');
+  allStudents = await window.api.students.getAll();
+  const reminders = (await window.api.reminders.getAll()).filter(r => _isPaymentReminder(r) && (r.done || !_reminderPausedByArchive(r)));
+  const today = jalaliKey(formatJalali(...todayJalali()));
+
+  updateReminderBadges(_pendingPaymentReminderCount(reminders));
+
+  if (reminders.length === 0) {
+    setContent(`${contentPrefix}<div class="detail-section" style="margin-bottom:12px;border-color:rgba(124,106,247,.28)">
+      <h3 style="margin-bottom:6px">چرخه فروش، دریافت و یادآوری</h3>
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
+        فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. یادآوری دستی فقط برای مواردی است که فروش مشخصی پشتش نیست.
+      </p>
+    </div><div class="table-card">
+      <div class="table-header"><span class="title">🔔 یادآوری‌ها</span><button class="btn btn-primary btn-sm payment-header-add" title="افزودن یادآوری" onclick="openAddReminder()">+</button></div>
+      <div class="empty"><span>⏰</span>
+        یادآوری‌ای ثبت نشده. با ثبت فروش دوره‌ای، یادآوری پرداخت به‌صورت خودکار اینجا ساخته می‌شود.
+      </div>
+    </div>`);
+    return;
+  }
+
+  const filtered = (search
+    ? reminders.filter(r => (r.name + r.lname + r.title + (r.note || '')).toLowerCase().includes(search.toLowerCase()))
+    : reminders).filter(r => {
+      if (r.done) return true;
+      if (Number(r.repeat_months || 0) > 0) return true;
+      const student = allStudents.find(s => String(s.id) === String(r.student_id));
+      if (!student) return true;
+      const due = jalaliKey(r.due_date_jalali);
+      return !(Number(student.balance || 0) <= 0 && due && due <= today);
+    });
+  const quickFiltered = filterIncomeRows('reminders', filtered);
+
+  let html = `${contentPrefix}<div class="detail-section" style="margin-bottom:12px;border-color:rgba(124,106,247,.28)">
+    <h3 style="margin-bottom:6px">چرخه فروش، دریافت و یادآوری</h3>
+    <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
+      فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. وقتی از همین صفحه پرداخت را تأیید کنی، دریافت ثبت می‌شود و سررسید بعدی هم خودکار جلو می‌رود.
+    </p>
+  </div>${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">
+    <div class="table-header"><span class="title">🔔 یادآوری‌ها (${fa(quickFiltered.length)} مورد)</span><span style="display:flex;gap:6px;align-items:center"><button class="btn btn-ghost btn-sm" title="افزایش قیمت تمدیدها" onclick="openRenewalPriceIncrease()">↗ افزایش قیمت</button><button class="btn btn-primary btn-sm payment-header-add" title="افزودن یادآوری" onclick="openAddReminder()">+</button></span></div>
+    <table>
+      <thead><tr><th>${_entityWord()}</th><th>عنوان</th><th>سررسید</th><th>مبلغ</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+      <tbody>`;
+
+  if (quickFiltered.length === 0) {
+    html += `<tr><td colspan="7"><div class="empty"><span>🔍</span>چیزی پیدا نشد</div></td></tr>`;
+  }
+
+  const reminderSlice = _visiblePaymentsSlice('reminders', quickFiltered);
+  reminderSlice.rows.forEach(r => {
+    const due = jalaliKey(r.due_date_jalali);
+    const reminderMenuId = `reminder-menu-${r.id}`;
+    let statusBadge;
+    if (r.done) statusBadge = `<span class="status status-ok">پرداخت شد</span>`;
+    else if (due < today) statusBadge = `<span class="status status-debt">سررسید گذشته</span>`;
+    else if (due === today) statusBadge = `<span class="status" style="color:var(--amber)"><span style="width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block;margin-left:5px"></span>امروز</span>`;
+    else if (r.days_until !== undefined && r.days_until <= 3) statusBadge = `<span class="status" style="color:var(--blue)"><span style="width:7px;height:7px;border-radius:50%;background:var(--blue);display:inline-block;margin-left:5px"></span>آینده (فقط ${fa(r.days_until)} روز مانده)</span>`;
+    else {
+      const months = Math.floor(r.days_until / 30);
+      const remDays = r.days_until % 30;
+      let remainText;
+      if (months > 0 && remDays > 0) remainText = `${fa(months)} ماه و ${fa(remDays)} روز مانده`;
+      else if (months > 0) remainText = `${fa(months)} ماه مانده`;
+      else remainText = `${fa(remDays)} روز مانده`;
+      statusBadge = `<span class="status" style="color:var(--green)"><span style="width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;margin-left:5px"></span>آینده (هنوز نرسیده — ${remainText})</span>`;
+    }
+
+    html += `<tr>
+      <td data-label="مشتری" style="font-weight:500">${incomeFilterButton('student', r.student_id, `${r.name} ${r.lname}`.trim(), `${escapeHtml(r.name)} ${escapeHtml(r.lname)}`)}</td>
+      <td data-label="عنوان">${incomeFilterButton('title', r.title || '', r.title || 'بدون عنوان', escapeHtml(typeof _displayReminderTitle === 'function' ? _displayReminderTitle(r.title) : (r.title || '')))}${r.note ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(r.note)}</div>`:''}</td>
+      <td data-label="سررسید">
+        <div>${DateService.disp(r.due_date_jalali)}</div>
+      </td>
+      <td data-label="مبلغ">${r.amount ? fmt(r.amount) + ' ت' : '—'}</td>
+      <td data-label="تکرار" style="color:var(--text2);font-size:11px">${r.repeat_months > 0 ? (Number(r.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(r.repeat_months)} ماه`) : 'یک‌بار'}</td>
+      <td data-label="وضعیت">${statusBadge}</td>
+      <td data-label="عملیات">
+        <div class="row-menu">
+          <button class="row-menu-btn" onclick="toggleRowMenu(event,'${reminderMenuId}')" aria-label="عملیات یادآوری">⋮</button>
+          <div class="row-menu-panel" id="${reminderMenuId}">
+            ${!r.done ? `<div class="row-menu-item" onclick="markReminderPaid(${r.id})">✓ پرداخت شد</div>` : ''}
+            ${!r.done && r.amount ? `<div class="row-menu-item" onclick="openBalePaymentRequest({student_id:${r.student_id},reminder_id:${r.id},package_id:${r.package_id == null ? 'null' : `'${_tpOnclickStr(r.package_id)}'`},amount:${Math.round(Number(r.amount) || 0)},title:'${_tpOnclickStr(String(r.title || 'سررسید پرداخت').slice(0, 32))}'})">بله‌پی</div>` : ''}
+            ${!r.done ? `<div class="row-menu-item" onclick="savePurchaseFromReminder(${r.id})">🛒 خرید جدید</div>` : ''}
+            <div class="row-menu-item" onclick="openEditReminder(${r.id})">✏️ ویرایش</div>
+            <div class="row-menu-divider"></div>
+            <div class="row-menu-item danger" onclick="deleteReminder(${r.id})">🗑 حذف</div>
+          </div>
+        </div>
+      </td>
+    </tr>`;
+  });
+
+  html += `</tbody></table>${_paymentsMoreButtonHtml('reminders', reminderSlice.remaining)}</div>`;
+  setContent(html + ((reminderSlice.remaining > 0 || reminderPaging.done) ? '' :
+    '<button class="todo-show-more" onclick="_loadMoreBusiness(\'reminders\')">دریافت یادآوری‌های بیشتر</button>'));
+}
+
+
+function openAddReminder(presetStudentId = null) {
+  if (!allStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
+  const opts = allStudents.map(s => `<option value="${s.id}" ${s.id===presetStudentId?'selected':''}>${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`).join('');
+
+  openModal('یادآوری پرداخت جدید', `
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">${_entityWord()} *</label>
+        <select class="form-select" id="r-student">${opts}</select>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">عنوان</label>
+        <input class="form-input" id="r-title" placeholder="مثلاً: تجدید کوچینگ ۶ ماهه">
+      </div>
+      <div class="form-group">
+        <label class="form-label">تاریخ سررسید (شمسی) *</label>
+        <input class="form-input jdate" id="r-date" placeholder="انتخاب تاریخ">
+      </div>
+      <div class="form-group">
+        <label class="form-label">مبلغ مورد انتظار (تومان)</label>
+        <input class="form-input amount-input" id="r-amount" type="number" placeholder="0">
+      </div>
+      <div class="form-group full">
+        <label class="form-label">تکرار</label>
+        <select class="form-select" id="r-repeat">
+          <option value="0">بدون تکرار (یک‌بار)</option>
+          <option value="1">ماهانه</option>
+          <option value="3">هر ۳ ماه</option>
+          <option value="6" selected>هر ۶ ماه</option>
+          <option value="12">هر ۱۲ ماه</option>
+        </select>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">یادداشت</label>
+        <input class="form-input" id="r-note" placeholder="اختیاری">
+      </div>
+    </div>
+  `, [
+    { label: 'ثبت یادآوری', cls: 'btn-primary', action: 'saveReminder()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+}
+
+
+async function saveReminder() {
+  const studentId = +document.getElementById('r-student')?.value;
+  const due = document.getElementById('r-date')?.value;
+  if (!due) { showToast('تاریخ سررسید را وارد کنید', 'error'); return; }
+  await window.api.reminders.add({
+    student_id: studentId,
+    title: document.getElementById('r-title')?.value || 'یادآوری پرداخت',
+    due_date: due,
+    amount: +(document.getElementById('r-amount')?.value || 0),
+    repeat_months: +(document.getElementById('r-repeat')?.value || 0),
+    note: document.getElementById('r-note')?.value || '',
+  });
+  closeModal();
+  showToast('یادآوری ثبت شد ✓', 'success');
+  await refreshReminderSurface();
+}
+
+
+async function markReminderPaid(id) {
+  const reminders = await window.api.reminders.getAll();
+  const r = reminders.find(x => x.id === id);
+  if (!r) return;
+
+  openModal('تأیید پرداخت', `
+    <p style="font-size:13px;margin-bottom:12px">آیا پرداخت "<b>${escapeHtml(typeof _displayReminderTitle === 'function' ? _displayReminderTitle(r.title) : (r.title || ''))}</b>" برای <b>${escapeHtml(r.name)} ${escapeHtml(r.lname)}</b> انجام شده؟</p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label">مبلغ دریافتی (تومان)</label>
+        <input class="form-input amount-input" id="rp-amount" type="number" value="${r.amount || 0}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">تاریخ دریافت (شمسی)</label>
+        <input class="form-input jdate" id="rp-date" value="${formatJalali(...todayJalali())}">
+      </div>
+    </div>
+    <label class="pkg-check checked" style="width:100%;margin-top:8px" onclick="this.classList.toggle('checked')">
+      <input type="checkbox" id="rp-record" checked> این مبلغ را به‌عنوان پرداخت در سیستم ثبت کن
+    </label>
+    ${r.repeat_months > 0 ? `<p class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:8px">این یادآوری تکرارشونده است؛ بعد از تأیید، سررسید بعدی به‌صورت خودکار ${fa(r.repeat_months)} ماه بعد تنظیم می‌شود.</p>` : ''}
+  `, [
+    { label: 'تأیید', cls: 'btn-primary', action: `confirmReminderPaid(${id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+}
+
+
+async function confirmReminderPaid(id) {
+  const record = document.querySelector('#rp-record')?.checked;
+  const amount = +(document.getElementById('rp-amount')?.value || 0);
+  const date = document.getElementById('rp-date')?.value;
+  await window.api.reminders.markPaid({ id, record_payment: record, amount, date });
+  closeModal();
+  showToast('ثبت شد ✓', 'success');
+  await refreshReminderSurface();
+}
+
+
+function _packageTypeMatchesLabel(pt, label) {
+  const clean = String(label || '').trim();
+  if (String(pt?.label || '').trim() === clean) return true;
+  if (typeof _serviceMergeKey === 'function') {
+    return _serviceMergeKey(pt?.label) === _serviceMergeKey(clean);
+  }
+  return false;
+}
+
+function _purchaseTypeDisplayHtml(p) {
+  if (p.type_orphan) return _orphanPackageTypeTagHtml();
+  const label = p.type_label || 'بدون نوع';
+  return incomeFilterButton('type', label, label, `<span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span>`, 'income-filter-tag');
+}
+
+async function _ensurePackageTypeByLabel(label) {
+  const clean = (typeof _normalizePackageTypeTitle === 'function' ? _normalizePackageTypeTitle(label) : String(label || '').trim()) || 'خرید جدید';
+  const find = (list) => (list || []).find(x => _packageTypeMatchesLabel(x, clean));
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  let pt = find(PKG_TYPES);
+  if (pt) return pt;
+  const item = await window.api.packageTypes.add({ label: clean, color: '#7c6af7' });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  pt = find(PKG_TYPES);
+  if (pt) return pt;
+  if (item?.id != null) {
+    return PKG_TYPES.find(x => String(x.id) === String(item.id)) || item;
+  }
+  return null;
+}
+
+
+async function _saveCyclePurchase(spec) {
+  const date = spec.date || formatJalali(...todayJalali());
+  const paymentDueDate = spec.payment_due_date;
+  const repeat_months = Number(spec.repeat_months || 0);
+  if (repeat_months > 0 && !_nextFuturePaymentReminderDate(paymentDueDate, repeat_months)) {
+    showToast('تاریخ سررسید معتبر نیست؛ تاریخ را اصلاح کنید', 'error');
+    return false;
+  }
+  const res = await window.api.packages.add({
+    student_id: spec.student_id,
+    type_id: spec.type_id,
+    staff_id: spec.staff_id || null,
+    total_amount: spec.amount || 0,
+    initial_cost: 0,
+    current_payment: 0,
+    repeat_months,
+    note: spec.note || '',
+    date,
+    payment_due_date: paymentDueDate,
+    skip_reminder: !!spec.reminder_id,
+  });
+  if (spec.reminder_id) {
+    const completed = await window.api.reminders.completePurchase({
+      id: spec.reminder_id,
+      package_id: res?.id,
+      repeat_months,
+      payment_due_date: paymentDueDate,
+      ...(spec.next_amount > 0 ? { next_amount: spec.next_amount } : {}),
+    });
+    if (!completed?.ok) {
+      showToast(completed?.error || 'فروش ثبت شد اما انتقال یادآوری انجام نشد؛ یادآوری را ویرایش کنید', 'error');
+      return false;
+    }
+  }
+  showToast('فروش این دوره ثبت شد ✓', 'success');
+  if (typeof _tpPaymentsTab === 'function') _tpPaymentsTab('purchases');
+  else {
+    _paymentsTab = 'purchases';
+    if (currentPage === 'payments') await renderPayments();
+    else if (currentPage === 'reminders') await renderReminders();
+  }
+  return true;
+}
+
+// Renewal from a reminder / a past sale opens a short confirm with the amount,
+// so a price increase can be entered for this cycle. Past sales keep their own
+// amount; «از دوره‌های بعد هم همین مبلغ» moves the reminder to the new price.
+let _cyclePurchaseDraft = null;
+
+function _openCyclePurchaseConfirm(spec, ctx) {
+  _cyclePurchaseDraft = spec;
+  const prev = Number(spec.amount || 0);
+  const recurring = Number(spec.repeat_months || 0) > 0 && !!spec.reminder_id;
+  openModal(`🛒 ثبت فروش این دوره — ${escapeHtml(ctx.customer || '')}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <div style="font-size:12.5px;color:var(--text2);line-height:1.9">
+          خدمت: <b>${escapeHtml(ctx.service || '—')}</b> · سررسید: ${escapeHtml(spec.payment_due_date ? DateService.disp(spec.payment_due_date) : '—')}
+          ${prev ? `<br>مبلغ دوره قبل: ${fmt(prev)} تومان` : ''}
+        </div>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">مبلغ این دوره (تومان) *</label>
+        <input class="form-input amount-input" id="cyc-amount" type="number" min="0" value="${prev || ''}">
+      </div>
+      ${recurring ? `<div class="form-group full">
+        <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="cyc-carry" checked>
+          اگر مبلغ را تغییر دادم، یادآوری دوره‌های بعد هم با همین مبلغ باشد
+        </label>
+      </div>` : ''}
+    </div>
+  `, [
+    { label: 'ثبت فروش', cls: 'btn-primary', action: 'confirmCyclePurchase()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function confirmCyclePurchase() {
+  const spec = _cyclePurchaseDraft;
+  if (!spec || window._savingNewPurchase) return;
+  const raw = document.getElementById('cyc-amount')?.value?.trim() ?? '';
+  const amount = Number(raw);
+  if (raw === '' || !Number.isFinite(amount) || amount < 0) { showToast('مبلغ معتبر وارد کنید', 'error'); return; }
+  const changed = Math.round(amount) !== Math.round(Number(spec.amount || 0));
+  const carry = !!document.getElementById('cyc-carry')?.checked;
+  window._savingNewPurchase = true;
+  try {
+    const ok = await _saveCyclePurchase({
+      ...spec,
+      amount: Math.round(amount),
+      next_amount: changed && carry && amount > 0 ? Math.round(amount) : 0,
+    });
+    if (ok) {
+      _cyclePurchaseDraft = null;
+      closeModal();
+      if (changed && carry && amount > 0) showToast(`یادآوری دوره‌های بعد هم ${fmt(amount)} تومان شد`, 'success');
+    }
+  } finally {
+    window._savingNewPurchase = false;
+  }
+}
+
+async function savePurchaseFromReminder(id) {
+  const reminders = await window.api.reminders.getAll();
+  const r = reminders.find(x => String(x.id) === String(id));
+  if (!r) {
+    showToast('یادآوری پیدا نشد', 'error');
+    return;
+  }
+  allStudents = allStudents.length ? allStudents : await window.api.students.getAll();
+  let pt = null;
+  let staffId = null;
+  if (r.package_id) {
+    const pkgs = await window.api.packages.getByStudent(r.student_id);
+    const pkg = (pkgs || []).find(p => String(p.id) === String(r.package_id));
+    if (pkg?.type_id) {
+      const types = await window.api.packageTypes.getAll();
+      const exists = types.find(t => String(t.id) === String(pkg.type_id));
+      if (exists) {
+        pt = exists;
+        staffId = pkg.staff_id || null;
+      }
+    }
+  }
+  if (!pt?.id) pt = await _ensurePackageTypeByLabel(r.title);
+  if (!pt?.id) {
+    showToast('خدمت این یادآوری پیدا نشد', 'error');
+    return;
+  }
+  _openCyclePurchaseConfirm({
+    student_id: r.student_id,
+    type_id: pt.id,
+    staff_id: staffId,
+    amount: r.amount || 0,
+    repeat_months: r.repeat_months || 0,
+    note: r.note || `از یادآوری پرداخت: ${r.title || ''}`,
+    date: formatJalali(...todayJalali()),
+    payment_due_date: r.due_date_jalali,
+    reminder_id: r.id,
+  }, { customer: `${r.name || ''} ${r.lname || ''}`.trim(), service: pt.label });
+}
+
+async function savePurchaseFromSale(packageId) {
+  const packages = await window.api.packages.getAll();
+  const pkg = packages.find(x => String(x.id) === String(packageId));
+  if (!pkg) {
+    showToast('فروش پیدا نشد', 'error');
+    return;
+  }
+  if (!pkg.type_id) {
+    showToast('خدمت این فروش پیدا نشد', 'error');
+    return;
+  }
+  const date = formatJalali(...todayJalali());
+  const todayKey = jalaliKey(date);
+  const already = packages.some(p =>
+    String(p.id) !== String(pkg.id)
+    && String(p.student_id) === String(pkg.student_id)
+    && String(p.type_id) === String(pkg.type_id)
+    && jalaliKey(p.start_date) === todayKey
+  );
+  if (already) {
+    showToast('فروش این دوره قبلاً ثبت شده', 'error');
+    return;
+  }
+  const reminders = await window.api.reminders.getAll();
+  const rem = reminders.find(r =>
+    String(r.package_id) === String(pkg.id) && !r.done && (typeof _isPaymentReminder !== 'function' || _isPaymentReminder(r))
+  );
+  _openCyclePurchaseConfirm({
+    student_id: pkg.student_id,
+    type_id: pkg.type_id,
+    staff_id: pkg.staff_id || null,
+    // The open reminder carries the current price (it may have been raised
+    // after this sale), so prefer it over the old sale's amount.
+    amount: (rem && Number(rem.amount) > 0) ? Number(rem.amount) : (pkg.total_amount || 0),
+    repeat_months: pkg.repeat_months || 0,
+    note: pkg.note || '',
+    date,
+    payment_due_date: pkg.payment_due_date || rem?.due_date_jalali || date,
+    reminder_id: rem?.id || 0,
+  }, { customer: `${pkg.name || ''} ${pkg.lname || ''}`.trim(), service: pkg.type_label || '' });
+}
+
+// ── Bulk renewal price increase ─────────────────────────────────────────────
+// Changes only the amount of OPEN recurring payment reminders. Past sales and
+// payments are never touched. Every row stays editable: the same service can
+// have a different price per customer, so a computed amount can be overridden
+// or a customer left out.
+let _renewalPriceRows = [];
+let _renewalManual = {};
+let _renewalUnchecked = new Set();
+
+function _renewalServiceLabel(r, pkgById, typeById) {
+  const clean = v => {
+    let label = String(v || '').replace(/\s+/g, ' ').trim().replace(/^سررسید پرداخت:\s*/, '');
+    if (label && typeof _normalizePackageTypeTitle === 'function') label = _normalizePackageTypeTitle(label);
+    return label.trim();
+  };
+  const own = clean(r.title);
+  if (own && own !== 'خرید جدید') return own;
+  const pkg = r.package_id != null ? pkgById.get(String(r.package_id)) : null;
+  const t = pkg ? typeById.get(String(pkg.type_id)) : null;
+  return clean(t?.label) || 'بدون عنوان';
+}
+
+// Accepts Persian/Arabic digits, separators and decimals («۲۰», «1,500,000», «۷٫۵»).
+function _renewalParseNumber(v) {
+  const s = String(v == null ? '' : v)
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[٫]/g, '.')
+    .replace(/[^0-9.]/g, '');
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+async function openRenewalPriceIncrease() {
+  await _ensureCompleteBusinessParts(['students', 'reminders', 'packages']);
+  const [reminders, packages, types] = await Promise.all([
+    window.api.reminders.getAll(), window.api.packages.getAll(), window.api.packageTypes.getAll(),
+  ]);
+  const pkgById = new Map((packages || []).map(p => [String(p.id), p]));
+  const typeById = new Map((types || []).map(t => [String(t.id), t]));
+  _renewalPriceRows = (reminders || [])
+    .filter(r => !r.done && Number(r.amount) > 0 && Number(r.repeat_months || 0) > 0
+      && (typeof _isPaymentReminder !== 'function' || _isPaymentReminder(r))
+      && !(typeof _reminderPausedByArchive === 'function' && _reminderPausedByArchive(r)))
+    .map(r => ({
+      id: r.id, amount: Number(r.amount), due: r.due_date_jalali, repeat: Number(r.repeat_months || 0),
+      customer: `${r.name || ''} ${r.lname || ''}`.trim(), service: _renewalServiceLabel(r, pkgById, typeById),
+    }));
+  if (!_renewalPriceRows.length) { showToast('یادآوری دوره‌ای بازی برای تغییر قیمت نیست', 'error'); return; }
+  _renewalManual = {};
+  _renewalUnchecked = new Set();
+  const counts = new Map();
+  _renewalPriceRows.forEach(x => counts.set(x.service, (counts.get(x.service) || 0) + 1));
+  const services = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fa'));
+  openModal('↗ افزایش قیمت تمدیدها', `
+    <div class="tp-desc" style="font-size:12.5px;color:var(--text2);line-height:1.9;margin-bottom:10px">
+      فقط مبلغ یادآوری‌های بازِ دوره‌ای عوض می‌شود. فروش‌ها و دریافت‌های گذشته دست نمی‌خورند.
+      مبلغ جدید هر نفر را می‌توانی دستی هم بنویسی.
+    </div>
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">خدمت</label>
+        <select class="form-select" id="rpi-service" onchange="_renewalServiceChanged()">
+          ${services.map(([label, n]) => `<option value="${escapeHtml(label)}">${escapeHtml(label)} (${fa(n)} مورد)</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">نوع تغییر</label>
+        <select class="form-select" id="rpi-mode" onchange="renderRenewalPricePreview()">
+          <option value="percent">درصد افزایش</option>
+          <option value="add">افزودن مبلغ ثابت</option>
+          <option value="set">مبلغ جدید برای همه</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" id="rpi-value-label">درصد افزایش</label>
+        <input class="form-input" id="rpi-value" type="text" inputmode="decimal" autocomplete="off" placeholder="مثلاً ۲۰" oninput="renderRenewalPricePreview()">
+      </div>
+      <div class="form-group full" id="rpi-quick" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:-4px">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_renewalQuickPercent(10)">۱۰٪</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_renewalQuickPercent(15)">۱۵٪</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_renewalQuickPercent(20)">۲۰٪</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_renewalQuickPercent(25)">۲۵٪</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_renewalQuickPercent(30)">۳۰٪</button>
+      </div>
+      <div class="form-group full" id="rpi-round-group">
+        <label class="form-label">گرد کردن مبلغ جدید</label>
+        <select class="form-select" id="rpi-round" onchange="renderRenewalPricePreview()">
+          <option value="100000">به نزدیک‌ترین ۱۰۰ هزار تومان</option>
+          <option value="1000000">به نزدیک‌ترین ۱ میلیون تومان</option>
+          <option value="1000">به نزدیک‌ترین هزار تومان</option>
+        </select>
+      </div>
+    </div>
+    <div id="rpi-summary" class="rpi-summary"></div>
+    <div id="rpi-preview" style="margin-top:8px"></div>
+  `, [
+    { label: 'اعمال تغییرات', cls: 'btn-primary', action: 'applyRenewalPriceIncrease()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  renderRenewalPricePreview();
+  setTimeout(() => document.getElementById('rpi-value')?.focus(), 50);
+}
+
+function _renewalNewAmount(old, mode, value, round) {
+  let next = old;
+  if (mode === 'percent') next = old * (1 + value / 100);
+  else if (mode === 'add') next = old + value;
+  else if (mode === 'set') next = value;
+  if (round > 0 && mode !== 'set') next = Math.round(next / round) * round;
+  return Math.max(0, Math.round(next));
+}
+
+function _renewalParams() {
+  const mode = document.getElementById('rpi-mode')?.value || 'percent';
+  const value = _renewalParseNumber(document.getElementById('rpi-value')?.value);
+  return {
+    service: document.getElementById('rpi-service')?.value || '',
+    mode,
+    value,
+    valid: Number.isFinite(value) && value > 0,
+    round: Number(document.getElementById('rpi-round')?.value || 0),
+  };
+}
+
+function _renewalTarget(row, params) {
+  if (Object.prototype.hasOwnProperty.call(_renewalManual, row.id)) return _renewalManual[row.id];
+  return params.valid ? _renewalNewAmount(row.amount, params.mode, params.value, params.round) : row.amount;
+}
+
+function _renewalServiceChanged() {
+  _renewalManual = {};
+  _renewalUnchecked = new Set();
+  renderRenewalPricePreview();
+}
+
+function _renewalQuickPercent(n) {
+  const mode = document.getElementById('rpi-mode');
+  const input = document.getElementById('rpi-value');
+  if (mode) mode.value = 'percent';
+  if (input) input.value = fa(n);
+  renderRenewalPricePreview();
+}
+
+function _renewalRepeatLabel(m) {
+  if (m === 12) return 'سالانه';
+  return `هر ${fa(m)} ماه`;
+}
+
+function renderRenewalPricePreview() {
+  const box = document.getElementById('rpi-preview');
+  if (!box) return;
+  const params = _renewalParams();
+  const label = document.getElementById('rpi-value-label');
+  const input = document.getElementById('rpi-value');
+  if (label) label.textContent = params.mode === 'percent' ? 'درصد افزایش' : params.mode === 'add' ? 'مبلغ افزایش (تومان)' : 'مبلغ جدید (تومان)';
+  if (input) input.placeholder = params.mode === 'percent' ? 'مثلاً ۲۰' : 'مثلاً ۱,۰۰۰,۰۰۰';
+  const quick = document.getElementById('rpi-quick');
+  if (quick) quick.style.display = params.mode === 'percent' ? 'flex' : 'none';
+  const roundGroup = document.getElementById('rpi-round-group');
+  if (roundGroup) roundGroup.style.display = params.mode === 'set' ? 'none' : '';
+  const rows = _renewalPriceRows.filter(x => x.service === params.service);
+  const setNote = params.mode === 'set'
+    ? `<div style="font-size:12px;color:var(--amber);margin-bottom:6px">در این حالت همه یک مبلغ می‌گیرند؛ برای مشتری‌هایی که قیمت متفاوت دارند «درصد» یا «افزودن مبلغ» مناسب‌تر است.</div>`
+    : '';
+  box.innerHTML = `${setNote}<div class="table-card rpi-table"><table>
+    <thead><tr>
+      <th style="width:34px"><input type="checkbox" id="rpi-all" title="انتخاب همه" onchange="_renewalToggleAll(this.checked)"></th>
+      <th>${_entityWord()}</th><th>سررسید</th><th>تکرار</th><th>مبلغ فعلی</th><th>مبلغ جدید</th>
+    </tr></thead>
+    <tbody>${rows.map(x => {
+      const next = _renewalTarget(x, params);
+      const manual = Object.prototype.hasOwnProperty.call(_renewalManual, x.id);
+      return `<tr data-rpi-row="${x.id}">
+        <td><input type="checkbox" class="rpi-pick" data-id="${x.id}" onchange="_renewalRowPick(this)"></td>
+        <td>${escapeHtml(x.customer || '—')}</td>
+        <td>${escapeHtml(x.due || '—')}</td>
+        <td style="color:var(--text3);white-space:nowrap">${_renewalRepeatLabel(x.repeat)}</td>
+        <td style="white-space:nowrap">${fmt(x.amount)}</td>
+        <td><input class="form-input rpi-new${manual ? ' rpi-manual' : ''}" type="text" inputmode="numeric" autocomplete="off" data-id="${x.id}" value="${fmt(next)}" oninput="_renewalRowEdit(this)" aria-label="مبلغ جدید ${escapeHtml(x.customer || '')}"></td>
+      </tr>`;
+    }).join('')}</tbody></table></div>`;
+  _renewalSyncChecks();
+}
+
+// Updates checkboxes and the summary without re-rendering (keeps input focus).
+function _renewalSyncChecks() {
+  const params = _renewalParams();
+  const rows = _renewalPriceRows.filter(x => x.service === params.service);
+  let picked = 0; let before = 0; let after = 0; let changedCount = 0;
+  rows.forEach(x => {
+    const next = _renewalTarget(x, params);
+    const changed = next > 0 && next !== x.amount;
+    if (changed) changedCount++;
+    const on = changed && !_renewalUnchecked.has(x.id);
+    const cb = document.querySelector(`#rpi-preview .rpi-pick[data-id="${x.id}"]`);
+    if (cb) cb.checked = on;
+    const tr = document.querySelector(`#rpi-preview tr[data-rpi-row="${x.id}"]`);
+    if (tr) tr.classList.toggle('rpi-row-off', !on);
+    if (on) { picked++; before += x.amount; after += next; }
+  });
+  const all = document.getElementById('rpi-all');
+  if (all) {
+    all.checked = changedCount > 0 && picked === changedCount;
+    all.indeterminate = picked > 0 && picked < changedCount;
+  }
+  const summary = document.getElementById('rpi-summary');
+  if (summary) {
+    summary.innerHTML = picked
+      ? `<b>${fa(picked)}</b> از ${fa(rows.length)} مورد تغییر می‌کند · جمع یک دوره: ${fmt(before)} ← <b>${fmt(after)}</b> تومان <span style="color:var(--green)">(${after >= before ? '+' : '−'}${fmt(Math.abs(after - before))})</span>`
+      : (params.valid || Object.keys(_renewalManual).length
+        ? 'موردی برای تغییر انتخاب نشده.'
+        : 'مقدار افزایش را بنویس یا مبلغ جدید هر نفر را در جدول وارد کن.');
+  }
+}
+
+function _renewalRowEdit(el) {
+  const id = Number(el?.dataset?.id);
+  if (!id) return;
+  const n = _renewalParseNumber(el.value);
+  if (Number.isFinite(n) && n > 0) {
+    _renewalManual[id] = Math.round(n);
+    _renewalUnchecked.delete(id);
+  } else {
+    delete _renewalManual[id];
+  }
+  el.classList.toggle('rpi-manual', Object.prototype.hasOwnProperty.call(_renewalManual, id));
+  _renewalSyncChecks();
+}
+
+function _renewalRowPick(el) {
+  const id = Number(el?.dataset?.id);
+  if (!id) return;
+  if (el.checked) _renewalUnchecked.delete(id); else _renewalUnchecked.add(id);
+  _renewalSyncChecks();
+}
+
+function _renewalToggleAll(on) {
+  const params = _renewalParams();
+  _renewalPriceRows.filter(x => x.service === params.service).forEach(x => {
+    if (on) _renewalUnchecked.delete(x.id); else _renewalUnchecked.add(x.id);
+  });
+  _renewalSyncChecks();
+}
+
+function _renewalPicks() {
+  const params = _renewalParams();
+  return _renewalPriceRows
+    .filter(x => x.service === params.service && !_renewalUnchecked.has(x.id))
+    .map(x => ({ id: x.id, amount: _renewalTarget(x, params), old: x.amount }))
+    .filter(x => x.amount > 0 && x.amount !== x.old);
+}
+
+async function applyRenewalPriceIncrease() {
+  const picks = _renewalPicks();
+  if (!picks.length) { showToast('موردی برای تغییر انتخاب نشده', 'error'); return; }
+  if (!await tpConfirm(`مبلغ ${fa(picks.length)} یادآوری عوض شود؟ فروش‌ها و دریافت‌های گذشته تغییری نمی‌کنند.`)) return;
+  const res = await window.api.reminders.setAmounts(picks.map(({ id, amount }) => ({ id, amount })));
+  try { await _syncToServer(); } catch (e) {}
+  closeModal();
+  showToast(`مبلغ ${fa(res?.updated || 0)} یادآوری به‌روز شد ✓`, 'success');
+  if (currentPage === 'reminders') await renderReminders();
+  else if (currentPage === 'payments') await renderPayments();
+}
+
+function openAddFamilyMemberById(familyId) {
+  closeFamilyActions();
+  const family = FAMILIES.find(f => f.id === familyId);
+  if (family) openAddFamilyMember(family.id, family.name);
+}
+
+
+function deleteFamilyById(familyId) {
+  closeFamilyActions();
+  const family = FAMILIES.find(f => f.id === familyId);
+  if (family) deleteFamily(family.id, family.name);
+}
+
+
+async function getFamilyFinancialHistory(familyId) {
+  const family = FAMILIES.find(f => f.id === familyId);
+  if (!family) return null;
+  const members = family.members || [];
+  const memberById = new Map(members.map(m => [m.id, m]));
+  const [salesByMember, paymentsByMember] = await Promise.all([
+    Promise.all(members.map(m => window.api.packages.getByStudent(m.id))),
+    Promise.all(members.map(m => window.api.payments.getByStudent(m.id))),
+  ]);
+  const sales = salesByMember.flat().map(p => ({...p, member: memberById.get(p.student_id)}))
+    .sort((a,b) => jalaliKey(b.start_date || '') - jalaliKey(a.start_date || '') || b.id - a.id);
+  const payments = paymentsByMember.flat().map(p => ({...p, member: memberById.get(p.student_id)}))
+    .sort((a,b) => jalaliKey(b.date_jalali || '') - jalaliKey(a.date_jalali || '') || b.id - a.id);
+  return {family, sales, payments};
+}
+
+
+function _partyTxSortKey(date, createdAt, id) {
+  return [jalaliKey(date || '') || 0, Date.parse(createdAt || '') || 0, Number(id) || 0];
+}
+
+
+// ─── قالب ستون‌های صورتحساب (مرحله ۲ — ۱۴۰۵/۰۹/۱۰) ───
+// modes: در کدام صورتحساب این ستون معنا دارد. internalOnly: فقط در قالب «داخلی».
+const _PARTY_TX_COLS = [
+  { key: 'date', label: 'تاریخ' },
+  { key: 'member', label: 'عضو', modes: ['customer'] },
+  { key: 'kind', label: 'نوع' },
+  { key: 'item', label: 'خدمت / محصول' },
+  { key: 'invoice', label: 'شماره فاکتور', modes: ['supplier'] },
+  { key: 'period', label: 'دوره خدمت', modes: ['customer'] },
+  { key: 'qty', label: 'تعداد × فی' },
+  { key: 'amount', label: 'مبلغ' },
+  { key: 'debit', label: 'بدهکار' },
+  { key: 'credit', label: 'بستانکار' },
+  { key: 'method', label: 'روش / پیگیری پرداخت' },
+  { key: 'due', label: 'سررسید' },
+  { key: 'running', label: 'مانده' },
+  { key: 'internal', label: '🔒 یادداشت داخلی', internalOnly: true },
+];
+const _PARTY_TX_TEMPLATES = {
+  customer: { label: 'مشتری', cols: ['date', 'member', 'kind', 'item', 'amount'] },
+  supplier: { label: 'تأمین‌کننده', cols: ['date', 'invoice', 'item', 'qty', 'amount', 'method', 'running'] },
+  internal: { label: 'داخلی', cols: ['date', 'member', 'kind', 'item', 'debit', 'credit', 'running', 'internal'] },
+};
+const _PARTY_TX_COLS_LS = 'tp_tx_cols_v1';
+
+function _partyTxColsAllowed(view, template) {
+  const mode = view?.mode === 'supplier' ? 'supplier' : 'customer';
+  return _PARTY_TX_COLS.filter(c => (!c.modes || c.modes.includes(mode)) && (!c.internalOnly || template === 'internal'));
+}
+
+function _partyTxSavedCols() {
+  let saved = null;
+  try { if (typeof _db !== 'undefined' && _db && _db.meta && _db.meta.tx_columns) saved = _db.meta.tx_columns; } catch (_) {}
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(_PARTY_TX_COLS_LS) || 'null'); } catch (_) {} }
+  return saved && typeof saved === 'object' ? saved : {};
+}
+
+// ستون‌های قالب: انتخاب ذخیره‌شده‌ی کاربر یا پیش‌فرض؛ ستون‌های نامجاز برای این حالت حذف می‌شوند.
+function _partyTxColsFor(view, template) {
+  const allowed = new Set(_partyTxColsAllowed(view, template).map(c => c.key));
+  const saved = _partyTxSavedCols()[template];
+  const base = Array.isArray(saved) && saved.length ? saved : (_PARTY_TX_TEMPLATES[template] || _PARTY_TX_TEMPLATES.customer).cols;
+  const cols = base.filter(k => allowed.has(k));
+  return cols.length ? cols : ['date', 'item', 'amount'];
+}
+
+function _partyTxPersistCols(template, cols) {
+  const all = { ..._partyTxSavedCols(), [template]: cols.slice() };
+  try { localStorage.setItem(_PARTY_TX_COLS_LS, JSON.stringify(all)); } catch (_) {}
+  try { if (typeof _db !== 'undefined' && _db && _db.meta) _db.meta.tx_columns = all; } catch (_) {}
+  try { if (window.api && window.api.meta && window.api.meta.update) window.api.meta.update({ tx_columns: all }); } catch (err) { console.warn('tx_columns save failed', err); }
+}
+
+// ستون‌هایی که واقعاً نمایش داده می‌شوند (عضو وقتی همه‌ی ردیف‌ها مال یک نفر است پنهان می‌شود).
+function _partyTxVisibleCols(view) {
+  const cols = (view.cols || _partyTxColsFor(view, view.template || 'customer')).slice();
+  const members = new Set((view.items || []).map(it => it.memberName).filter(Boolean));
+  return cols.filter(k => k !== 'member' || (view.isGroup && members.size > 1));
+}
+
+function _partyTxHasInternal(view) {
+  return (view?.cols || []).includes('internal');
+}
+
+// مانده با برچسب به‌جای علامت منفی.
+function _partyTxBalanceText(view, n) {
+  const v = Number(n || 0);
+  if (!v) return 'تسویه';
+  const supplier = view?.mode === 'supplier';
+  if (v > 0) return `${fmt(v)} ${supplier ? 'بدهی ما' : 'بدهکار'}`;
+  return `${fmt(-v)} ${supplier ? 'طلب ما' : 'بستانکار'}`;
+}
+
+function _partyTxStatusTitle(view, n) {
+  const v = Number(n || 0);
+  if (!v) return 'حساب تسویه است';
+  if (view?.mode === 'supplier') return v > 0 ? 'بدهی ما به تأمین‌کننده' : 'طلب ما از تأمین‌کننده';
+  return v > 0 ? 'مبلغ قابل پرداخت' : 'اعتبار (طلب) شما';
+}
+
+// واژه‌ی پرداخت‌ها: صورتحسابی که به مشتری می‌رود از دید مشتری نوشته می‌شود («خرید» و «پرداخت»)،
+// تا برای هر دو طرف یک معنی بدهد. فقط قالب «داخلی» (برای خود کسب‌وکار) «دریافت» می‌گوید.
+function _partyTxPayWord(view) {
+  if (view?.mode === 'supplier') return 'پرداخت';
+  return view?.template === 'internal' ? 'دریافت' : 'پرداخت';
+}
+
+function _partyTxKindLabel(view, it) {
+  if (it.kind === 'purchase') return view?.mode === 'supplier' ? 'خرید' : 'خرید';
+  return _partyTxPayWord(view);
+}
+
+// مقدار متنی هر ستون (بدون HTML) — مشترک بین جدول، چاپ و کپی.
+function _partyTxCellText(view, it, key, cols) {
+  const money = (n, cur) => `${fmt(n)}${cur && cur !== 'تومان' ? ' ' + cur : ''}`;
+  switch (key) {
+    case 'date': return DateService.disp(it.date) || it.date || '—';
+    case 'member': return it.memberName || '—';
+    case 'kind': return _partyTxKindLabel(view, it);
+    case 'item': {
+      if (it.kind === 'purchase') return _partyTxPublicDesc(it) || '—';
+      const base = it.payLabel || (view?.mode === 'supplier' ? 'پرداخت' : `${_partyTxPayWord(view)} وجه`);
+      const extra = cols.includes('method') ? '' : it.methodText;
+      return [base, extra].filter(Boolean).join(' · ');
+    }
+    case 'invoice': return it.invoiceNo || '—';
+    case 'period': return it.periodText || '—';
+    case 'qty': return it.qtyText || '—';
+    case 'amount': {
+      const v = it.kind === 'purchase' ? money(it.debit, it.currency) : money(it.credit, it.currency);
+      return it.kind === 'payment' && !cols.includes('kind') ? `${v} (${_partyTxKindLabel(view, it)})` : v;
+    }
+    case 'debit': return it.debit ? money(it.debit, it.currency) : '—';
+    case 'credit': return it.credit ? money(it.credit, it.currency) : '—';
+    case 'method': return it.kind === 'payment' ? (it.methodText || '—') : '—';
+    case 'due': return it.kind === 'purchase' ? (DateService.disp(it.due) || it.due || '—') : '—';
+    case 'running': return it.affectsBalance ? _partyTxBalanceText(view, it.running) : '—';
+    case 'internal': return String(it.note || '').trim() || '—';
+    default: return '';
+  }
+}
+
+function _partyTxCellClass(it, key) {
+  if (key === 'amount') return it.kind === 'purchase' ? 'tx-debit' : 'tx-credit';
+  if (key === 'debit') return 'tx-debit';
+  if (key === 'credit') return 'tx-credit';
+  if (key === 'kind') return `tx-kind ${it.kind === 'purchase' ? 'buy' : 'pay'}`;
+  if (key === 'internal') return 'tx-internal-note-cell';
+  if (key === 'running' || key === 'qty' || key === 'date' || key === 'due') return 'tx-nowrap';
+  return '';
+}
+
+function _partyTxHeadHtml(view) {
+  const cols = _partyTxVisibleCols(view);
+  const byKey = Object.fromEntries(_PARTY_TX_COLS.map(c => [c.key, c.label]));
+  return `<tr>${cols.map(k => `<th>${escapeHtml(byKey[k] || k)}</th>`).join('')}</tr>`;
+}
+
+// ردیف «مانده از قبل» / «مانده پایان دوره» (فقط وقتی بازه محدود است و ستون مانده یا مبلغ هست).
+function _partyTxBalanceRowHtml(view, cols, label, value) {
+  if (!cols.length) return '';
+  const idx = cols.includes('running') ? cols.indexOf('running') : -1;
+  if (idx < 0) {
+    return `<tr class="tx-balance-row"><td colspan="${cols.length}">${escapeHtml(label)}: <strong>${escapeHtml(_partyTxBalanceText(view, value))}</strong></td></tr>`;
+  }
+  const rest = cols.length - idx - 1;
+  const before = idx > 0 ? `<td colspan="${idx}">${escapeHtml(label)}</td>` : '';
+  const after = rest > 0 ? `<td colspan="${rest}">${idx === 0 ? escapeHtml(label) : ''}</td>` : '';
+  return `<tr class="tx-balance-row">${before}<td class="tx-nowrap"><strong>${escapeHtml(_partyTxBalanceText(view, value))}</strong></td>${after}</tr>`;
+}
+
+async function _partyTxConfirmInternalOut(view) {
+  if (!_partyTxHasInternal(view)) return true;
+  const msg = 'قالب «داخلی» یادداشت‌های داخلی شما را هم دارد. اگر برای مشتری یا تأمین‌کننده می‌فرستید، اول قالب را عوض کنید. ادامه می‌دهید؟';
+  if (typeof tpConfirm === 'function') return !!(await tpConfirm(msg));
+  return true;
+}
+
+function _partyTxScrollToEnd() {
+  requestAnimationFrame(() => {
+    const box = document.querySelector('#tx-invoice-sheet .tx-invoice-table');
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+}
+
+function setPartyTxTemplate(template) {
+  const view = window._partyTxPrintPayload;
+  if (!view || !_PARTY_TX_TEMPLATES[template]) return;
+  view.template = template;
+  view.cols = _partyTxColsFor(view, template);
+  _rerenderPartyTxModal();
+}
+
+function togglePartyTxCol(key, on) {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  const allowed = _partyTxColsAllowed(view, view.template).map(c => c.key);
+  const set = new Set(view.cols || []);
+  if (on) set.add(key); else set.delete(key);
+  const cols = allowed.filter(k => set.has(k));
+  if (!cols.length) { showToast('حداقل یک ستون لازم است', 'error'); _rerenderPartyTxModal(); return; }
+  view.cols = cols;
+  _partyTxPersistCols(view.template, cols);
+  _rerenderPartyTxModal();
+}
+
+function resetPartyTxCols() {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  const def = (_PARTY_TX_TEMPLATES[view.template] || _PARTY_TX_TEMPLATES.customer).cols;
+  const allowed = new Set(_partyTxColsAllowed(view, view.template).map(c => c.key));
+  view.cols = def.filter(k => allowed.has(k));
+  _partyTxPersistCols(view.template, view.cols);
+  _rerenderPartyTxModal();
+}
+
+
+function _partyTxShiftJalali(str, months, days) {
+  const p = parseJalali(str) || todayJalali();
+  if (months) return formatJalali(...addJalaliMonths(p[0], p[1], p[2], months));
+  const [gy, gm, gd] = jalaliToGregorian(p[0], p[1], p[2]);
+  const d = new Date(Date.UTC(gy, gm - 1, gd + (days || 0)));
+  return formatJalali(...gregorianToJalali(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()));
+}
+
+
+function _partyTxPeriodRange(period, fromStr, toStr) {
+  const today = formatJalali(...todayJalali());
+  if (period === 'week') {
+    const from = _partyTxShiftJalali(today, 0, -6);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `یک هفته اخیر (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+  }
+  // ماه و سال شمسی تقویمی (برای صورتحساب ماهانه/سالانه).
+  const jt = parseJalali(today) || todayJalali();
+  const monthName = (y, m) => (typeof JMONTHS !== 'undefined' && JMONTHS[m - 1]) ? `${JMONTHS[m - 1]} ${fa(y)}` : `${fa(y)}/${fa(m)}`;
+  if (period === 'this_month') {
+    const from = formatJalali(jt[0], jt[1], 1);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `ماه ${monthName(jt[0], jt[1])} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+  }
+  if (period === 'last_month') {
+    const py = jt[1] === 1 ? jt[0] - 1 : jt[0];
+    const pm = jt[1] === 1 ? 12 : jt[1] - 1;
+    const from = formatJalali(py, pm, 1);
+    const to = _partyTxShiftJalali(formatJalali(jt[0], jt[1], 1), 0, -1);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(to), fromStr: from, toStr: to, label: `ماه ${monthName(py, pm)} (${DateService.disp(from)} تا ${DateService.disp(to)})` };
+  }
+  if (period === 'year') {
+    const from = formatJalali(jt[0], 1, 1);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `سال ${fa(jt[0])} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+  }
+  if (period === 'month') {
+    const from = _partyTxShiftJalali(today, -1, 0);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `یک ماه اخیر (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+  }
+  if (period === 'custom') {
+    const from = fromStr || '';
+    const to = toStr || today;
+    return {
+      fromKey: jalaliKey(from) || 0,
+      toKey: jalaliKey(to) || 99999999,
+      fromStr: from,
+      toStr: to,
+      label: `از ${DateService.disp(from) || from || '—'} تا ${DateService.disp(to) || to || '—'}`,
+    };
+  }
+  return { fromKey: 0, toKey: 0, fromStr: '', toStr: '', label: 'همه تراکنش‌ها' };
+}
+
+
+function _refreshPartyTxView(view) {
+  const range = _partyTxPeriodRange(view.period, view.periodFrom, view.periodTo);
+  view.periodLabel = range.label;
+  const all = view.allItems || [];
+  const inRange = it => {
+    if (view.period === 'all') return true;
+    const key = jalaliKey(it.date);
+    if (!key) return false;
+    if (range.fromKey && key < range.fromKey) return false;
+    if (range.toKey && key > range.toKey) return false;
+    return true;
+  };
+  // ترتیب صورتحساب: قدیم ← جدید، تا مانده‌ی هر ردیف از بالا به پایین خوانده شود.
+  view.items = all.filter(inRange);
+  view.hasOpening = view.period !== 'all' && !!range.fromKey;
+  let opening = 0;
+  if (view.hasOpening) {
+    all.forEach(it => {
+      const key = jalaliKey(it.date);
+      if (key && key < range.fromKey && it.affectsBalance) opening = it.running;
+    });
+  }
+  view.openingBalance = opening;
+  const lastAffecting = view.items.filter(it => it.affectsBalance).pop();
+  view.closingBalance = lastAffecting ? lastAffecting.running : opening;
+  view.periodPurchases = view.items.reduce((sum, it) => sum + (it.kind === 'purchase' ? Number(it.debit || 0) : 0), 0);
+  view.periodPaid = view.items.reduce((sum, it) => sum + (it.kind === 'payment' && it.currency === 'تومان' ? Number(it.credit || 0) : 0), 0);
+  view.statPurchases = view.period === 'all' ? view.totalAmount : view.periodPurchases;
+  view.statPaid = view.period === 'all' ? view.totalPaid : view.periodPaid;
+}
+
+
+function _bindPartyTxPeriodFields() {
+  ['tx-period-from', 'tx-period-to'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el || el._partyTxBound) return;
+    el._partyTxBound = true;
+    el.addEventListener('change', applyPartyTxCustomPeriod);
+  });
+}
+
+
+function _rerenderPartyTxModal() {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  _refreshPartyTxView(view);
+  const body = document.querySelector('#modal-overlay.tx-invoice-overlay .modal-body');
+  if (!body) return;
+  const openCols = !!body.querySelector('.tx-cols-pick[open]');
+  body.innerHTML = _partyTxModalHtml(view);
+  if (openCols) body.querySelector('.tx-cols-pick')?.setAttribute('open', '');
+  if (typeof initDatePickers === 'function') initDatePickers();
+  _bindPartyTxPeriodFields();
+  _partyTxScrollToEnd();
+}
+
+
+function setPartyTxPeriod(period) {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  view.period = period;
+  if (['week', 'month', 'this_month', 'last_month', 'year'].includes(period)) {
+    const range = _partyTxPeriodRange(period);
+    view.periodFrom = range.fromStr;
+    view.periodTo = range.toStr;
+  }
+  if (period === 'custom' && !view.periodFrom && !view.periodTo) {
+    const range = _partyTxPeriodRange('month');
+    view.periodFrom = range.fromStr;
+    view.periodTo = range.toStr;
+  }
+  _rerenderPartyTxModal();
+}
+
+
+function applyPartyTxCustomPeriod() {
+  const view = window._partyTxPrintPayload;
+  if (!view) return;
+  const from = readCalendarDateField('tx-period-from') || '';
+  const to = readCalendarDateField('tx-period-to') || '';
+  if (jalaliKey(from) && jalaliKey(to) && jalaliKey(from) > jalaliKey(to)) {
+    showToast('تاریخ شروع نباید بعد از تاریخ پایان باشد', 'error');
+    return;
+  }
+  view.period = 'custom';
+  view.periodFrom = from;
+  view.periodTo = to;
+  _refreshPartyTxView(view);
+  const periodNote = document.getElementById('tx-invoice-period');
+  const purch = document.getElementById('tx-stat-purchases');
+  const paid = document.getElementById('tx-stat-paid');
+  const thead = document.querySelector('#tx-invoice-sheet thead');
+  const tbody = document.querySelector('#tx-invoice-sheet tbody');
+  if (periodNote) periodNote.textContent = view.periodLabel || '';
+  if (purch) purch.textContent = `${fmt(view.statPurchases)} ت`;
+  if (paid) paid.textContent = `${fmt(view.statPaid)} ت`;
+  if (thead) thead.innerHTML = _partyTxHeadHtml(view);
+  if (tbody) tbody.innerHTML = _partyTxRowsHtml(view);
+  _partyTxScrollToEnd();
+}
+
+
+// برچسب‌های عمومی مثل «مانده فعلی» برای مشتری معنایی ندارند.
+const _PARTY_TX_GENERIC_PAY_LABELS = new Set(['مانده فعلی', 'مانده حساب', 'مانده']);
+function _partyTxPaymentLabel(label) {
+  const t = String(label || '').trim();
+  return _PARTY_TX_GENERIC_PAY_LABELS.has(t) ? '' : t;
+}
+
+// شرح قابل نمایش به مشتری: عنوان خدمت + «شرح برای مشتری». یادداشت داخلی (note) هرگز اینجا نمی‌آید.
+function _partyTxPublicDesc(it) {
+  return [it.title, it.publicNote].filter(Boolean).join(' — ');
+}
+
+function _buildPartyTxItems(payload) {
+  const items = [];
+  const supplierMode = payload.mode === 'supplier';
+  const money = (n, cur) => `${fmt(n)}${cur && cur !== 'تومان' ? ' ' + cur : ''}`;
+  (payload.sales || []).forEach(p => {
+    const amount = supplierMode
+      ? Number(p.total_amount || 0)
+      : Number(p.total_amount || 0) + Number(p.initial_cost || 0);
+    const currency = supplierMode ? (p.currency || 'تومان') : (p.currency || 'تومان');
+    const start = (supplierMode ? p.date_jalali : p.start_date) || '';
+    let periodText = '';
+    const months = Number(p.repeat_months || 0);
+    if (!supplierMode && months > 0 && parseJalali(start)) {
+      const s = parseJalali(start);
+      const end = formatJalali(...addJalaliMonths(s[0], s[1], s[2], months));
+      periodText = `${DateService.disp(start) || start} تا ${DateService.disp(end) || end}`;
+    }
+    let qtyText = '';
+    if (supplierMode) {
+      const rows = Array.isArray(p.items) ? p.items.filter(x => x && (x.name || x.qty)) : [];
+      if (rows.length === 1) {
+        const r = rows[0];
+        qtyText = `${fa(Number(r.qty) || 0)} ${r.unit || ''} × ${money(Number(r.unit_price) || 0, currency)}`.replace(/\s+/g, ' ').trim();
+      } else if (rows.length > 1) qtyText = `${fa(rows.length)} قلم`;
+    } else {
+      const q = Number(p.quantity || 0);
+      const up = Number(p.unit_price || 0);
+      if (q && up) qtyText = `${fa(q)} × ${money(up, currency)}`;
+    }
+    items.push({
+      kind: 'purchase',
+      date: start,
+      created_at: p.created_at || '',
+      id: p.id,
+      memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
+      title: p.type_label || (supplierMode ? 'خرید از تامین‌کننده' : 'خرید'),
+      publicNote: supplierMode ? '' : String(p.public_note || '').trim(),
+      note: p.note || '',
+      invoiceNo: supplierMode ? String(p.invoice_no || '').trim() : '',
+      periodText,
+      qtyText,
+      due: (supplierMode ? (p.due_date || p.due_date_jalali) : p.payment_due_date) || '',
+      debit: amount,
+      credit: 0,
+      currency,
+      affectsBalance: supplierMode ? currency === 'تومان' : true,
+    });
+  });
+  (payload.payments || []).forEach(p => {
+    const currency = p.currency || 'تومان';
+    const payLabel = _partyTxPaymentLabel(p.pkg_label);
+    const methodText = [p.method, p.account_label].filter(Boolean).join(' · ');
+    items.push({
+      kind: 'payment',
+      date: p.date_jalali || '',
+      created_at: p.created_at || '',
+      id: p.id,
+      memberName: `${p.member?.name || p.name || ''} ${p.member?.lname || p.lname || ''}`.trim(),
+      title: [payLabel, methodText].filter(Boolean).join(' · ')
+        || (supplierMode ? 'پرداخت به تامین‌کننده' : 'دریافت'),
+      payLabel,
+      methodText,
+      publicNote: '',
+      note: p.note || '',
+      debit: 0,
+      credit: Number(p.amount || 0),
+      currency,
+      affectsBalance: currency === 'تومان',
+    });
+  });
+  items.sort((a, b) => {
+    const ka = _partyTxSortKey(a.date, a.created_at, a.id);
+    const kb = _partyTxSortKey(b.date, b.created_at, b.id);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] !== kb[1]) return ka[1] - kb[1];
+    if (a.kind !== b.kind) return a.kind === 'purchase' ? -1 : 1;
+    return ka[2] - kb[2];
+  });
+  let running = 0;
+  items.forEach(it => {
+    if (it.kind === 'purchase' && it.affectsBalance) running += it.debit;
+    else if (it.kind === 'payment' && it.affectsBalance) running -= it.credit;
+    it.running = running;
+  });
+  return items;
+}
+
+
+function _partyTxRowsHtml(view, opts = {}) {
+  const cols = _partyTxVisibleCols(view);
+  // یادداشت داخلی فقط وقتی ستونش در قالب «داخلی» انتخاب شده باشد؛ forCustomer آن را همیشه حذف می‌کند.
+  const visible = opts.forCustomer && !opts.allowInternal ? cols.filter(k => k !== 'internal') : cols;
+  if (!(view.items || []).length) {
+    const empty = view.period && view.period !== 'all' ? 'در این بازه خرید یا پرداختی ثبت نشده' : 'خرید یا پرداختی ثبت نشده';
+    const opening = view.hasOpening ? _partyTxBalanceRowHtml(view, visible, 'مانده از قبل', view.openingBalance) : '';
+    return `${opening}<tr><td colspan="${visible.length || 1}" class="tx-invoice-empty">${empty}</td></tr>`;
+  }
+  const rows = view.items.map(it => `<tr>${visible.map(k => {
+    const cls = _partyTxCellClass(it, k);
+    return `<td${cls ? ` class="${cls}"` : ''}>${escapeHtml(_partyTxCellText(view, it, k, visible))}</td>`;
+  }).join('')}</tr>`).join('');
+  if (!view.hasOpening) return rows;
+  return _partyTxBalanceRowHtml(view, visible, 'مانده از قبل', view.openingBalance)
+    + rows
+    + _partyTxBalanceRowHtml(view, visible, 'مانده پایان دوره', view.closingBalance);
+}
+
+
+function _partyTxModalHtml(view) {
+  const groupLink = view.familyId
+    ? `<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openFamilyTransactions(${view.familyId})">صورتحساب گروه «${escapeHtml(view.familyName || '')}»</button>`
+    : '';
+  const template = view.template || 'customer';
+  const tplChips = Object.entries(_PARTY_TX_TEMPLATES)
+    .filter(([key]) => !(key === 'supplier' && view.mode !== 'supplier') && !(key === 'customer' && view.mode === 'supplier'))
+    .map(([key, t]) => `<button type="button" class="tx-period-chip ${template === key ? 'active' : ''}" onclick="setPartyTxTemplate('${key}')">${escapeHtml(t.label)}</button>`).join('');
+  const colChecks = _partyTxColsAllowed(view, template).map(c => `
+    <label class="tx-col-check"><input type="checkbox" ${(view.cols || []).includes(c.key) ? 'checked' : ''} onchange="togglePartyTxCol('${c.key}', this.checked)"> ${escapeHtml(c.label)}</label>`).join('');
+  const internalWarn = _partyTxHasInternal(view)
+    ? '<div class="tx-tpl-warn">🔒 این قالب یادداشت‌های داخلی شما را هم نشان می‌دهد؛ برای ارسال به مشتری نیست.</div>'
+    : '';
+  const walletCard = Number(view.wallet || 0)
+    ? `<div class="tx-invoice-stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ت</div></div>`
+    : '';
+  const status = Number(view.balance || 0);
+  return `
+    <div class="tx-invoice" id="tx-invoice-sheet">
+      <div class="tx-invoice-head">
+        <div>
+          <div class="tx-invoice-brand">${escapeHtml(view.brand)}</div>
+          <div class="tx-invoice-kicker" id="tx-kicker">${view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : `صورتحساب خرید و ${_partyTxPayWord(view)}`}</div>
+        </div>
+        <div class="tx-invoice-issued">تاریخ صدور: ${DateService.disp(view.issued) || view.issued}</div>
+      </div>
+      <div class="tx-invoice-party">
+        <div class="tx-invoice-party-name">${escapeHtml(view.partyName)}</div>
+        ${view.partySub ? `<div class="tx-invoice-party-sub">${escapeHtml(view.partySub)}</div>` : ''}
+        ${groupLink}
+      </div>
+      <div class="tx-tpl">
+      <div class="tx-invoice-period">
+        <div class="tx-tpl-row">
+        <span class="tx-tpl-label" style="min-width:34px">دوره:</span>
+        <div class="tx-invoice-period-chips" role="group" aria-label="بازه صورتحساب">
+          <button type="button" class="tx-period-chip ${view.period === 'all' ? 'active' : ''}" onclick="setPartyTxPeriod('all')">همه</button>
+          <button type="button" class="tx-period-chip ${view.period === 'week' ? 'active' : ''}" onclick="setPartyTxPeriod('week')">هفتگی</button>
+          <button type="button" class="tx-period-chip ${view.period === 'this_month' ? 'active' : ''}" onclick="setPartyTxPeriod('this_month')">ماه جاری</button>
+          <button type="button" class="tx-period-chip ${view.period === 'last_month' ? 'active' : ''}" onclick="setPartyTxPeriod('last_month')">ماه قبل</button>
+          <button type="button" class="tx-period-chip ${view.period === 'year' ? 'active' : ''}" onclick="setPartyTxPeriod('year')">امسال</button>
+          <button type="button" class="tx-period-chip ${view.period === 'custom' ? 'active' : ''}" onclick="setPartyTxPeriod('custom')">سفارشی</button>
+        </div>
+        </div>
+        ${view.period === 'custom' ? `<div class="tx-invoice-period-custom">
+          <div>${calendarDateFieldHtml('tx-period-from', view.periodFrom, 'از تاریخ', false)}</div>
+          <div>${calendarDateFieldHtml('tx-period-to', view.periodTo, 'تا تاریخ', false)}</div>
+        </div>` : `<div class="tx-invoice-period-label" id="tx-invoice-period">${escapeHtml(view.periodLabel || '')}</div>`}
+      </div>
+        <div class="tx-tpl-row">
+          <span class="tx-tpl-label" style="min-width:34px">قالب:</span>
+          <div class="tx-invoice-period-chips" role="group" aria-label="قالب صورتحساب">${tplChips}</div>
+          <details class="tx-cols-pick">
+            <summary>ستون‌ها ▾</summary>
+            <div class="tx-cols-list">${colChecks}</div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="resetPartyTxCols()">برگشت به پیش‌فرض این قالب</button>
+          </details>
+        </div>
+        ${internalWarn}
+      </div>
+      <div class="tx-invoice-stats">
+        <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ت</div></div>
+        <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ت</div></div>
+        ${walletCard}
+        <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
+      </div>
+      <div class="tx-invoice-table">
+        <table>
+          <thead>${_partyTxHeadHtml(view)}</thead>
+          <tbody>${_partyTxRowsHtml(view)}</tbody>
+        </table>
+      </div>
+      <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
+    </div>
+    <div class="row-menu-panel" id="tx-more-menu">
+      <div class="row-menu-item" role="menuitem" onclick="sharePartyTransactionsLink()">↗ اشتراک لینک</div>
+      <div class="row-menu-item" role="menuitem" onclick="downloadPartyTransactions()">⬇ دانلود فایل</div>
+      <div class="row-menu-item" role="menuitem" onclick="copyPartyTransactions()">📋 کپی متن</div>
+    </div>`;
+}
+
+
+function _partyTxDocumentHtml(view, autoPrint) {
+  const printScript = autoPrint ? '<' + 'script>window.onload=()=>{window.focus();setTimeout(()=>window.print(),300);};</' + 'script>' : '';
+  const internal = _partyTxHasInternal(view);
+  const status = Number(view.balance || 0);
+  const rows = _partyTxRowsHtml(view, { forCustomer: true, allowInternal: internal })
+    .replaceAll('class="tx-kind buy"', 'style="color:#111827;font-weight:700"')
+    .replaceAll('class="tx-kind pay"', 'style="color:#059669;font-weight:700"')
+    .replaceAll('class="tx-debit"', 'style="color:#b91c1c;white-space:nowrap"')
+    .replaceAll('class="tx-credit"', 'style="color:#059669;white-space:nowrap"')
+    .replaceAll('class="tx-nowrap"', 'style="white-space:nowrap"')
+    .replaceAll('class="tx-internal-note-cell"', 'style="color:#6b7280;font-size:11px"')
+    .replaceAll('class="tx-balance-row"', 'style="background:#f9fafb;font-weight:700"')
+    .replaceAll('class="tx-invoice-empty"', 'style="text-align:center;color:#6b7280;padding:28px 10px"');
+  const headCols = _partyTxVisibleCols(view).filter(k => internal || k !== 'internal');
+  const byKey = Object.fromEntries(_PARTY_TX_COLS.map(c => [c.key, c.label]));
+  const kicker = view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : `صورتحساب خرید و ${_partyTxPayWord(view)}`;
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(view.title)}</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{direction:rtl;font-family:Tahoma,Arial,sans-serif;color:#1f2937;background:#fff;max-width:860px;margin:0 auto;padding:28px 32px;font-size:12px;line-height:1.8}
+.brand{font-size:18px;font-weight:800;color:#111827}
+.kicker{font-size:11px;color:#6b7280;margin-top:2px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:14px;border-bottom:2px solid #111827;margin-bottom:16px}
+.issued{font-size:11px;color:#4b5563}
+.party{margin-bottom:16px}
+.party-name{font-size:16px;font-weight:800}
+.party-sub{font-size:11px;color:#6b7280;margin-top:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:16px}
+.stat{border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px}
+.stat .k{font-size:10px;color:#6b7280}
+.stat .v{font-size:13px;font-weight:800;margin-top:2px}
+.internal{border:1px dashed #9ca3af;color:#374151;border-radius:8px;padding:6px 10px;margin-bottom:12px;font-size:11px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:7px 8px;border-bottom:1px solid #e5e7eb;text-align:right;vertical-align:top}
+th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5db}
+.foot{margin-top:16px;padding-top:12px;border-top:2px solid #111827;display:flex;justify-content:space-between;font-size:13px}
+.sign{margin-top:36px;display:flex;justify-content:space-between;gap:24px}
+.sign div{flex:1;text-align:center;font-size:11px;color:#6b7280}
+.sign span{display:block;margin-top:40px;border-top:1px dashed #d1d5db;padding-top:6px}
+@page{size:A4;margin:14mm}
+@media print{body{max-width:none;padding:0}}
+</style></head><body>
+<div class="head"><div><div class="brand">${escapeHtml(view.brand)}</div><div class="kicker">${kicker}</div></div><div class="issued">تاریخ صدور: ${DateService.disp(view.issued) || escapeHtml(view.issued || '')}${view.periodLabel ? `<div>دوره: ${escapeHtml(view.periodLabel)}</div>` : ''}</div></div>
+<div class="party"><div class="party-name">${escapeHtml(view.partyName)}</div>${view.partySub ? `<div class="party-sub">${escapeHtml(view.partySub)}</div>` : ''}</div>
+${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یادداشت‌های داخلی؛ برای ارسال به مشتری نیست.</div>' : ''}
+<div class="stats">
+  <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} تومان</div></div>
+  <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} تومان</div></div>
+  ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} تومان</div></div>` : ''}
+  <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
+</div>
+<table><thead><tr>${headCols.map(k => `<th>${escapeHtml(byKey[k] || k)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+<div class="foot"><span>${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}</span><strong>${escapeHtml(_partyTxBalanceText(view, status))} تومان</strong></div>
+<div class="sign"><div>مهر و امضای صادرکننده<span></span></div><div>${view.mode === 'supplier' ? 'رسید تأمین‌کننده' : 'رسید مشتری'}<span></span></div></div>
+${printScript}</body></html>`;
+}
+
+
+function _openPartyTransactions(payload) {
+  const view = {
+    ...payload,
+    allItems: _buildPartyTxItems(payload),
+    period: payload.period || 'all',
+    periodFrom: payload.periodFrom || '',
+    periodTo: payload.periodTo || '',
+    issued: formatJalali(...todayJalali()),
+    brand: (META && META.appTitle) || 'TeamPulse',
+  };
+  view.template = payload.template || (payload.mode === 'supplier' ? 'supplier' : 'customer');
+  view.cols = _partyTxColsFor(view, view.template);
+  _refreshPartyTxView(view);
+  window._partyTxPrintPayload = view;
+  const canSendToAccount = view.partyKind && view.partyId != null
+    && (view.mode !== 'supplier' || view.partyKind === 'supplier')
+    && !(typeof _teamAccessSession === 'function' && _teamAccessSession());
+  const sendLabel = view.partyKind === 'supplier' ? '📤 ارسال به حساب تأمین‌کننده' : '📤 ارسال به حساب مشتری';
+  // سه دکمه: کار اصلی (ارسال، یا چاپ وقتی ارسال ممکن نیست)، چاپ، و «بیشتر» برای لینک/دانلود/کپی.
+  // بستن با × بالای پنجره.
+  openModal('📑 صورتحساب', _partyTxModalHtml(view), [
+    ...(canSendToAccount
+      ? [{ label: sendLabel, cls: 'btn-primary', action: 'openPartyTxSendPanel()' },
+         { label: '🖨 چاپ', cls: 'btn-ghost', action: 'printPartyTransactions()' }]
+      : [{ label: '🖨 چاپ صورتحساب', cls: 'btn-primary', action: 'printPartyTransactions()' }]),
+    { label: '⋯ بیشتر', cls: 'btn-ghost', action: "toggleRowMenu(event,'tx-more-menu')" },
+  ], { overlayClass: 'tx-invoice-overlay' });
+  if (typeof initDatePickers === 'function') initDatePickers();
+  _bindPartyTxPeriodFields();
+  _partyTxScrollToEnd();
+}
+
+
+function _partyTxFilename(view) {
+  return String(view?.title || 'صورتحساب').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 70) || 'صورتحساب';
+}
+
+
+function _partyTxPlainText(view) {
+  const internal = _partyTxHasInternal(view);
+  const cols = _partyTxVisibleCols(view).filter(k => internal || k !== 'internal');
+  const status = Number(view.balance || 0);
+  const lines = [
+    view.brand,
+    view.mode === 'supplier' ? 'صورتحساب خرید و پرداخت به تامین‌کننده' : `صورتحساب خرید و ${_partyTxPayWord(view)}`,
+    view.partyName,
+    view.partySub,
+    `تاریخ صدور: ${DateService.disp(view.issued) || view.issued || ''}`,
+    view.periodLabel ? `دوره: ${view.periodLabel}` : '',
+    internal ? '(نسخه‌ی داخلی — برای ارسال به مشتری نیست)' : '',
+    '',
+  ];
+  if (view.hasOpening) lines.push(`مانده از قبل: ${_partyTxBalanceText(view, view.openingBalance)}`);
+  (view.items || []).forEach(it => {
+    lines.push(cols.map(k => _partyTxCellText(view, it, k, cols)).join(' · '));
+  });
+  if (!(view.items || []).length) lines.push('خرید یا پرداختی ثبت نشده');
+  if (view.hasOpening) lines.push(`مانده پایان دوره: ${_partyTxBalanceText(view, view.closingBalance)}`);
+  if (Number(view.wallet || 0)) lines.push(`کیف پول: ${fmt(view.wallet)} تومان`);
+  lines.push(`${_partyTxStatusTitle(view, status)}: ${_partyTxBalanceText(view, status)} تومان`);
+  return lines.filter(line => line !== undefined && line !== null).join('\n');
+}
+
+
+function printPartyTransactions() {
+  const view = window._partyTxPrintPayload;
+  if (!view) { showToast('صورتحساب آماده چاپ نیست', 'error'); return; }
+  // پنجره باید همزمان با کلیک باز شود (popup blocker)؛ هشدار نسخه‌ی داخلی داخل خود سند است.
+  const popup = window.open('', '_blank', 'width=900,height=760');
+  if (!popup) { showToast('مرورگر اجازه بازکردن پنجره پرینت را نداد', 'error'); return; }
+  popup.document.open();
+  popup.document.write(_partyTxDocumentHtml(view, true));
+  popup.document.close();
+}
+
+
+async function downloadPartyTransactions() {
+  const view = window._partyTxPrintPayload;
+  if (!view) { showToast('صورتحساب آماده دانلود نیست', 'error'); return; }
+  if (!await _partyTxConfirmInternalOut(view)) return;
+  const blob = new Blob(['﻿' + _partyTxDocumentHtml(view, false)], { type: 'application/msword;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = _partyTxFilename(view) + '.doc';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  showToast('فایل صورتحساب آماده دانلود شد ✓', 'success');
+}
+
+
+async function copyPartyTransactions() {
+  const view = window._partyTxPrintPayload;
+  if (!view) { showToast('صورتحساب آماده کپی نیست', 'error'); return; }
+  if (!await _partyTxConfirmInternalOut(view)) return;
+  copyToClipboard(_partyTxPlainText(view), 'متن صورتحساب کپی شد ✓');
+}
+
+
+async function openStudentTransactions(studentId) {
+  if (!allStudents.length) allStudents = await window.api.students.getAll();
+  if (!FAMILIES.length) FAMILIES = await window.api.families.getAll();
+  const s = allStudents.find(x => x.id === studentId);
+  if (!s) return showToast('مشتری پیدا نشد', 'error');
+  const fam = FAMILIES.find(f => f.id === s.family_id);
+  const [sales, payments] = await Promise.all([
+    window.api.packages.getByStudent(studentId),
+    window.api.payments.getByStudent(studentId),
+  ]);
+  const member = { id: s.id, name: s.name, lname: s.lname };
+  _openPartyTransactions({
+    partyKind: 'student',
+    partyId: s.id,
+    title: `صورتحساب ${s.name} ${s.lname}`.trim(),
+    partyName: `${s.name} ${s.lname}`.trim(),
+    partySub: [s.phone, s.organization_name].filter(Boolean).join(' · '),
+    isGroup: false,
+    familyId: fam ? fam.id : null,
+    familyName: fam ? fam.name : '',
+    sales: sales.map(p => ({ ...p, member })),
+    payments: payments.map(p => ({ ...p, member })),
+    totalAmount: s.totalAmount,
+    totalPaid: s.totalPaid,
+    wallet: s.wallet || 0,
+    balance: s.balance,
+  });
+}
+
+
+async function openFamilyTransactions(familyId) {
+  closeFamilyActions();
+  const data = await getFamilyFinancialHistory(familyId);
+  if (!data) return showToast('گروه پیدا نشد', 'error');
+  const f = data.family;
+  _openPartyTransactions({
+    partyKind: 'family',
+    partyId: f.id,
+    title: `صورتحساب گروه ${f.name}`,
+    partyName: f.name,
+    partySub: (f.members || []).map(m => `${m.name} ${m.lname}`.trim()).join('، '),
+    isGroup: true,
+    familyId: null,
+    sales: data.sales,
+    payments: data.payments,
+    totalAmount: f.totalAmount,
+    totalPaid: f.totalPaid,
+    wallet: f.totalWallet,
+    balance: f.totalBalance,
+  });
+}
+
+
+async function openFamilySalesHistory(familyId) {
+  closeFamilyActions();
+  const data = await getFamilyFinancialHistory(familyId);
+  if (!data) return showToast('گروه پیدا نشد', 'error');
+  const totals = new Map();
+  data.sales.forEach(p => totals.set(_moneyCurrency(p.currency), (totals.get(_moneyCurrency(p.currency)) || 0) + Number(p.total_amount || 0)));
+  const totalLabel = [...totals].map(([currency, amount]) => `${fmt(amount)} ${escapeHtml(currency)}`).join(' + ') || '۰ تومان';
+  const rows = data.sales.length ? data.sales.map(p => `<tr>
+    <td>${escapeHtml(`${p.member?.name || ''} ${p.member?.lname || ''}`.trim())}</td>
+    <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label || '—')}</span></td>
+    <td><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+    <td>${DateService.disp(p.start_date) || '—'}</td>
+    <td style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '')}</td>
+  </tr>`).join('') : `<tr><td colspan="5"><div class="empty">فروشی برای اعضای این گروه ثبت نشده</div></td></tr>`;
+  openModal(`🛒 تاریخچه فروش به گروه «${escapeHtml(data.family.name)}»`, `
+    <div class="family-history-summary">${fa(data.sales.length)} فروش · جمع کل: <strong>${totalLabel}</strong></div>
+    <div class="family-history-table"><table><thead><tr><th>عضو</th><th>نوع فروش</th><th>مبلغ</th><th>تاریخ</th><th>توضیحات</th></tr></thead><tbody>${rows}</tbody></table></div>
+  `, [{label:'بستن', cls:'btn-ghost', action:'closeModal()'}]);
+}
+
+
+async function openFamilyPaymentsHistory(familyId) {
+  closeFamilyActions();
+  const data = await getFamilyFinancialHistory(familyId);
+  if (!data) return showToast('گروه پیدا نشد', 'error');
+  const totals = new Map();
+  data.payments.forEach(p => totals.set(p.currency || 'تومان', (totals.get(p.currency || 'تومان') || 0) + Number(p.amount || 0)));
+  const totalLabel = [...totals].map(([currency, amount]) => `${fmt(amount)} ${escapeHtml(currency)}`).join(' + ') || '۰ تومان';
+  const rows = data.payments.length ? data.payments.map(p => `<tr>
+    <td>${escapeHtml(`${p.member?.name || ''} ${p.member?.lname || ''}`.trim())}</td>
+    <td>${escapeHtml(p.pkg_label || 'مانده فعلی')}</td>
+    <td><span class="amount amount-paid">${fmt(p.amount)} ${escapeHtml(p.currency || 'تومان')}</span></td>
+    <td>${DateService.disp(p.date_jalali) || '—'}</td>
+    <td style="color:var(--text3);font-size:11px">${escapeHtml([p.note, p.method].filter(Boolean).join(' · '))}</td>
+  </tr>`).join('') : `<tr><td colspan="5"><div class="empty">دریافتی از اعضای این گروه ثبت نشده</div></td></tr>`;
+  openModal(`💳 تاریخچه دریافت از گروه «${escapeHtml(data.family.name)}»`, `
+    <div class="family-history-summary">${fa(data.payments.length)} دریافت · جمع کل: <strong>${totalLabel}</strong></div>
+    <div class="family-history-table"><table><thead><tr><th>عضو</th><th>بابت</th><th>مبلغ</th><th>تاریخ</th><th>یادداشت / پیگیری</th></tr></thead><tbody>${rows}</tbody></table></div>
+  `, [{label:'بستن', cls:'btn-ghost', action:'closeModal()'}]);
+}
+
+
+async function openEditReminder(id) {
+  const reminders = await window.api.reminders.getAll();
+  const r = reminders.find(x => x.id === id);
+  if (!r) return;
+
+  openModal(`✏️ ویرایش یادآوری — ${escapeHtml(r.name)} ${escapeHtml(r.lname)}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">عنوان</label>
+        <input class="form-input" id="er-title" value="${escapeHtml(r.title)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">تاریخ سررسید (شمسی) *</label>
+        <input class="form-input jdate" id="er-date" value="${r.due_date_jalali}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">مبلغ مورد انتظار (تومان)</label>
+        <input class="form-input amount-input" id="er-amount" type="number" value="${r.amount || 0}">
+      </div>
+      <div class="form-group full">
+        <label class="form-label">تکرار</label>
+        <select class="form-select" id="er-repeat">
+          <option value="0" ${r.repeat_months===0?'selected':''}>بدون تکرار (یک‌بار)</option>
+          <option value="1" ${r.repeat_months===1?'selected':''}>ماهانه</option>
+          <option value="3" ${r.repeat_months===3?'selected':''}>هر ۳ ماه</option>
+          <option value="6" ${r.repeat_months===6?'selected':''}>هر ۶ ماه</option>
+          <option value="12" ${r.repeat_months===12?'selected':''}>هر ۱۲ ماه</option>
+        </select>
+      </div>
+      <div class="form-group full">
+        <label class="form-label">یادداشت</label>
+        <input class="form-input" id="er-note" value="${escapeHtml(r.note||'')}">
+      </div>
+    </div>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: `saveEditReminder(${id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+}
+
+
+async function saveEditReminder(id) {
+  const due = document.getElementById('er-date')?.value;
+  if (!due) { showToast('تاریخ سررسید را وارد کنید', 'error'); return; }
+  await window.api.reminders.update({
+    id,
+    patch: {
+      title: document.getElementById('er-title')?.value || 'یادآوری پرداخت',
+      due_date_jalali: due,
+      amount: +(document.getElementById('er-amount')?.value || 0),
+      repeat_months: +(document.getElementById('er-repeat')?.value || 0),
+      note: document.getElementById('er-note')?.value || '',
+      notified_levels: [],
+    },
+  });
+  closeModal();
+  showToast('ذخیره شد ✓', 'success');
+  await refreshReminderSurface();
+}
+
+
+async function deleteReminder(id) {
+  if (!await tpConfirm('این یادآوری حذف شود؟')) return;
+  await window.api.reminders.delete(id);
+  showToast('حذف شد', 'error');
+  if (typeof _applyDeletedItemTombstones === 'function') _applyDeletedItemTombstones(_db);
+  await refreshReminderSurface();
+}
+

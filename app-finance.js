@@ -2666,23 +2666,21 @@ function _partyTxPeriodRange(period, fromStr, toStr) {
     const from = _partyTxShiftJalali(today, 0, -6);
     return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `یک هفته اخیر (${DateService.disp(from)} تا ${DateService.disp(today)})` };
   }
-  // ماه و سال شمسی تقویمی (برای صورتحساب ماهانه/سالانه).
-  const jt = parseJalali(today) || todayJalali();
-  const monthName = (y, m) => (typeof JMONTHS !== 'undefined' && JMONTHS[m - 1]) ? `${JMONTHS[m - 1]} ${fa(y)}` : `${fa(y)}/${fa(m)}`;
+  // ماه و سال تقویمی در تقویم حساب (شمسی یا میلادی) برای صورتحساب ماهانه/سالانه — ۱۴۰۵/۰۹/۱۷
+  const cur = ['this_month', 'last_month', 'year'].includes(period) ? DateService.currentMonth() : null;
+  const norm = s => { const p = _jalaliParse(s); return p && p[0] ? formatJalali(...p) : s; };
   if (period === 'this_month') {
-    const from = formatJalali(jt[0], jt[1], 1);
-    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `ماه ${monthName(jt[0], jt[1])} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+    const from = norm(DateService.monthRange(cur)[0]);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `ماه ${DateService.monthLabel(cur)} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
   }
   if (period === 'last_month') {
-    const py = jt[1] === 1 ? jt[0] - 1 : jt[0];
-    const pm = jt[1] === 1 ? 12 : jt[1] - 1;
-    const from = formatJalali(py, pm, 1);
-    const to = _partyTxShiftJalali(formatJalali(jt[0], jt[1], 1), 0, -1);
-    return { fromKey: jalaliKey(from), toKey: jalaliKey(to), fromStr: from, toStr: to, label: `ماه ${monthName(py, pm)} (${DateService.disp(from)} تا ${DateService.disp(to)})` };
+    const prev = DateService.shiftMonth(cur, -1);
+    const [from, to] = DateService.monthRange(prev).map(norm);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(to), fromStr: from, toStr: to, label: `ماه ${DateService.monthLabel(prev)} (${DateService.disp(from)} تا ${DateService.disp(to)})` };
   }
   if (period === 'year') {
-    const from = formatJalali(jt[0], 1, 1);
-    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `سال ${fa(jt[0])} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
+    const from = norm(DateService.monthRange({ y: cur.y, m: 1 })[0]);
+    return { fromKey: jalaliKey(from), toKey: jalaliKey(today), fromStr: from, toStr: today, label: `سال ${fa(cur.y)} (${DateService.disp(from)} تا ${DateService.disp(today)})` };
   }
   if (period === 'month') {
     const from = _partyTxShiftJalali(today, -1, 0);
