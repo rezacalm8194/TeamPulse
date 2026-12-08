@@ -1293,7 +1293,7 @@ function _todoStaffReportTimelineHtml(g, range, openTick) {
   const dates = g.expected.length ? g.expected : [...g.byDate.keys()].sort((a, b) => _jalaliKey(a) - _jalaliKey(b));
   const dots = dates.map(d => {
     const kind = _todoStaffReportTickKind(g, d);
-    const day = _jalaliParse(d)[2];
+    const day = _tpTodoCalDayNum(d);
     const open = openDate === d ? ' is-open' : '';
     return `<button type="button" class="todo-staff-report-dot is-${kind}${open}" onclick="_openStaffReportTick('${encodeURIComponent(g.key)}','${d}')" title="${DateService.disp(d)}">${fa(day)}</button>`;
   }).join('');
@@ -8660,12 +8660,13 @@ function _tpTodoWeekStripHtml(index, days) {
   const todayK = _jalaliKey(todayStr);
   const selK = _jalaliKey(_tpTodoSelectedDay());
   const cat = _tpTodoCat;
-  const first = _jalaliParse(days[0]);
-  const last = _jalaliParse(days[6]);
-  const mName = m => (typeof JMONTHS !== 'undefined' && JMONTHS[m - 1]) || '';
-  const monthLabel = first[1] === last[1]
-    ? `${mName(first[1])} ${fa(first[0])}`
-    : `${mName(first[1])} – ${mName(last[1])} ${fa(last[0])}`;
+  // ماه و روز در تقویم حساب (شمسی یا میلادی) — ۱۴۰۵/۰۹/۱۷
+  const first = DateService.monthOf(days[0]) || DateService.currentMonth();
+  const last = DateService.monthOf(days[6]) || first;
+  const mName = m => DateService.monthName(m);
+  const monthLabel = first.m === last.m
+    ? `${mName(first.m)} ${fa(first.y)}`
+    : `${mName(first.m)} – ${mName(last.m)} ${fa(last.y)}`;
   const thisWeek = days.some(d => _jalaliKey(d) === todayK);
   const cells = days.map((d, i) => {
     const k = _jalaliKey(d);
@@ -8685,7 +8686,7 @@ function _tpTodoWeekStripHtml(index, days) {
     if (late && k === todayK) cls.push('has-late');
     return `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoSelectDay('${d}')" aria-pressed="${k === selK ? 'true' : 'false'}" aria-label="${escapeHtml(jalaliWeekdayName(d) + ' ' + DateService.disp(d))}">
       <span class="tp-wk-wd">${_TP_TODO_WD_SHORT[i]}</span>
-      <span class="tp-wk-num">${fa(_jalaliParse(d)[2])}</span>
+      <span class="tp-wk-num">${fa(_tpTodoCalDayNum(d))}</span>
       ${badge}
     </button>`;
   }).join('');
