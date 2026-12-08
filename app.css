@@ -6799,8 +6799,18 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
 .tp-cal.is-entering { animation:tpCalIn .18s ease-out; }
 @keyframes tpCalIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
 .tp-cal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 2px 8px; flex-wrap:wrap; }
-.tp-cal-nav { display:flex; align-items:center; gap:2px; }
-.tp-cal-title { font-family:var(--font); font-size:15px; font-weight:800; color:var(--text); padding:4px 10px; border-radius:9px; border:none; background:transparent; cursor:pointer; min-width:96px; }
+.tp-cal-nav { display:flex; align-items:center; gap:2px; flex:0 0 auto; padding:3px; border-radius:13px; background:var(--bg2); border:1px solid var(--border); }
+.tp-cal-title { font-family:var(--font); font-size:15px; font-weight:800; color:var(--text); padding:4px 10px; border-radius:9px; border:none; background:transparent; cursor:pointer; min-width:96px; white-space:nowrap; }
+/* ۱۴۰۵/۰۹/۱۷: پیکان‌های ماه/سال قبل و بعد (SVG، همیشه هر دو دیده می‌شوند) + ورق زدن نرم */
+.tp-cal-arrow { flex:0 0 34px; width:34px; height:34px; display:grid; place-items:center; padding:0; border-radius:10px; border:none; background:transparent; color:var(--text2); cursor:pointer; transition:background .15s, color .15s, transform .12s; -webkit-tap-highlight-color:transparent; }
+.tp-cal-arrow:hover { background:var(--bg3); color:var(--accent2); }
+.tp-cal-arrow:active { transform:scale(.88); background:rgba(124,106,247,.18); color:var(--accent2); }
+.tp-cal-arrow svg { display:block; }
+html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
+.tp-cal-viewport { overflow:hidden; touch-action:pan-y; border-radius:12px; }
+.tp-cal-body { will-change:transform; }
+.tp-cal-body.is-sliding { animation:tpCalSlide .26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes tpCalSlide { from { opacity:0; transform:translateX(var(--tp-cal-from, 0)); } to { opacity:1; transform:none; } }
 .tp-cal-title:hover { background:var(--bg2); color:var(--accent2); }
 .tp-cal-tools { display:flex; align-items:center; gap:6px; }
 .tp-cal-seg { display:inline-flex; padding:2px; border-radius:10px; background:var(--bg2); border:1px solid var(--border); }
@@ -6878,7 +6888,7 @@ button.tp-wk-month:hover .tp-wk-caret { color:var(--accent2); transform:translat
   .tp-cal-actions { justify-content:space-between; }
 }
 @media (min-width:900px) { .tp-cal-year { grid-template-columns:repeat(4,1fr); } .tp-cal { max-width:760px; } }
-@media (prefers-reduced-motion:reduce) { .tp-cal { animation:none; } .tp-yr-m { transition:none; } }
+@media (prefers-reduced-motion:reduce) { .tp-cal { animation:none; } .tp-yr-m { transition:none; } .tp-cal-body.is-sliding { animation:none; } }
 /* ═══ پنجره‌ی «کار جدید» جمع‌وجور (۱۴۰۵/۰۹/۱۲) ═══ */
 .tp-ff-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 10px; }
 .tp-ff-cell { margin-bottom:8px; min-width:0; }
