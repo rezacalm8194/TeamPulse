@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp4ebb947e14';
+const TP_ASSET_V = 'tp152ce1a7c1';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11084,6 +11084,31 @@ function _homeToggleHabit(id) {
     if (currentPage === 'home') renderHome();
   });
 }
+function _homeCustomerTodayTodos() {
+  const todayKey = _jalaliToday();
+  let byName = null;
+  const out = [];
+  (_db.todos || []).forEach(t => {
+    if (!t || t.status === 'deleted' || t.deleted_at || t._deleted || t.archived) return;
+    if (t.done || t.status === 'completed' || t.status === 'late_completed') return;
+    let sid = t.student_id != null && t.student_id !== '' ? Number(t.student_id) : NaN;
+    if (!Number.isFinite(sid)) {
+      if (t.category !== 'clients' || typeof _sessCustomerNameMatcher !== 'function') return;
+      if (!byName) byName = _sessCustomerNameMatcher();
+      const m = byName(t.title); if (m == null) return; sid = m;
+    }
+    const k = _jalaliKey(t.scheduled_date || t.scheduledDate || t.date_jalali || '');
+    if (!k || k > todayKey) return;
+    out.push({ t, sid, k, overdue: k < todayKey });
+  });
+  out.sort((a, b) => (b.overdue - a.overdue) || a.k - b.k || String(a.t.time || '99').localeCompare(String(b.t.time || '99')));
+  return out;
+}
+function _homeGotoCustomer(ev, sid) {
+  try { if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); } } catch (_) {}
+  window._sessFocusStudentId = Number(sid);
+  _homeNavigate('students', 'sessions');
+}
 function _homeToggleTodo(id) {
   Promise.resolve(_toggleTodo(id)).finally(() => {
     if (currentPage === 'home') renderHome();
@@ -11319,6 +11344,15 @@ async function renderHome() {
     : homeTodoScope === '135'
       ? (todo135Rows || empty('کاری در قانون ۱-۳-۵ امروز نیست.'))
       : (todoRows || empty('کار بازی برای امروز نیست.'));
+  // کارهای امروز/عقب‌افتاده‌ی وصل به مشتری‌ها (همان قانون بُرد جلسات) زیر جلسات امروز (۱۴۰۵/۰۹/۱۷).
+  const custTodos = _homeCustomerTodayTodos();
+  const custTodoRows = custTodos.slice(0, 6).map(({ t, sid, overdue }) => {
+    const who = escapeHtml(_homeStudentName(sid));
+    return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
+    <button type="button" class="home-check" aria-label="تکمیل کار ${escapeHtml(t.title || '')}" aria-pressed="false" onclick="_homeToggleTodo(${JSON.stringify(String(t.id)).replace(/"/g, '&quot;')})"></button>
+    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> <span style="color:var(--text3)">· ${escapeHtml(t.title || 'کار')}</span></span>
+    ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
+  </div>`; }).join('') + (custTodos.length > 6 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 6)} کار دیگر در امور مشتریان</button>` : '');
   const sessionRows = sessions.slice(0, 6).map(s => {
     const who = escapeHtml(_homeStudentName(s.student_id));
     const title = s.title ? ` <span style="color:var(--text3)">· ${escapeHtml(s.title)}</span>` : '';
@@ -11354,7 +11388,7 @@ async function renderHome() {
     </header>
     <div class="home-grid">
       <section class="home-card home-shared-card" id="home-shared-card"${_tpSharedHomeCardInner() ? '' : ' style="display:none"'}>${_tpSharedHomeCardInner()}</section>
-      <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || empty('برای امروز جلسه‌ای ثبت نشده است.')}</section>
+      <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || (custTodoRows ? '' : empty('برای امروز جلسه‌ای ثبت نشده است.'))}${custTodoRows ? `<div class="home-subhead">کارهای امروز با مشتری‌ها</div>${custTodoRows}` : ''}</section>
       <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
       <section class="home-card">${homeTodoHead}${homeTodoBody}</section>
       <section class="home-card"><div class="home-card-head"><h3>اهداف مهم</h3><button class="home-link" onclick="_homeNavigate('goals')">همه اهداف</button></div>${goalRows || empty('هدف فعالی برای نمایش نیست.')}</section>
@@ -12310,18 +12344,94 @@ function showMoreStudentTimeline(id, limit) {
   const target=document.getElementById('student-timeline');
   if(target)target.innerHTML=studentTimelineHtml(id,limit);
 }
-// کارهایی که به این فرد وصل شده‌اند (از فرم کار با شماره تماس)
+// کارهای این مشتری در پرونده (۱۴۰۵/۰۹/۱۷): مثل نوار «امروز» بُرد جلسات — امروز/عقب‌افتاده بالا با تیک
+// دوطرفه (همان تیک فهرست کارها)، بعد کارهای آینده، و انجام‌شده‌های اخیر جمع‌شده.
+// کار وصل‌شده (student_id) از هر دسته، و کار وصل‌نشده‌ی دسته‌ی «مشتریان» که اسم کامل مشتری را دارد.
+function _studentTodoRows(studentId) {
+  const sid = Number(studentId);
+  let byName = null;
+  return (_db.todos || []).filter(t => {
+    if (!t || t.status === 'deleted' || t.deleted_at || t._deleted) return false;
+    if (t.student_id != null && t.student_id !== '') return Number(t.student_id) === sid;
+    if (t.category !== 'clients' || typeof _sessCustomerNameMatcher !== 'function') return false;
+    if (!byName) byName = _sessCustomerNameMatcher();
+    return byName(t.title) === sid;
+  });
+}
+function _studentTodoDate(t) { return String(t.scheduled_date || t.scheduledDate || t.date_jalali || ''); }
+function _studentTodoDone(t) { return !!(t.done || t.status === 'completed' || t.status === 'late_completed'); }
+function _studentTodoItemHtml(t, state, sid) {
+  const d = _studentTodoDate(t);
+  const time = t.time ? ' · ' + fa(escapeHtml(String(t.time).slice(0, 5))) : '';
+  const meta = state === 'done' ? 'انجام شد' + (d ? ' · ' + DateService.disp(d) : '')
+    : state === 'overdue' ? 'عقب‌افتاده از ' + DateService.disp(d)
+    : state === 'today' ? 'امروز' + time
+    : (jalaliWeekdayName(d) || '') + ' ' + DateService.disp(d) + time;
+  const canTick = state !== 'upcoming';
+  const label = (state === 'done' ? 'برداشتن تیک: ' : 'انجام شد: ') + (t.title || 'کار');
+  const idArg = JSON.stringify(String(t.id)).replace(/"/g, '&quot;');
+  return `<div class="scn-today-item is-${state === 'upcoming' ? 'upcoming' : state}">
+    ${canTick ? `<button type="button" class="scn-today-tick" onclick="_studentTodoTick(event,${idArg},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state === 'done' ? 'برداشتن تیک' : 'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state === 'done' ? '✓' : ''}</button>` : '<span class="scn-today-dot" aria-hidden="true"></span>'}
+    <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title">${escapeHtml(t.title || '(بدون عنوان)')}</span></div>
+  </div>`;
+}
 function _studentTodosSectionHtml(studentId) {
-  const rows = (_db.todos || []).filter(t => t && t.student_id != null && Number(t.student_id) === Number(studentId) && t.status !== 'deleted');
-  if (!rows.length) return '';
-  rows.sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || String(b.time || '').localeCompare(String(a.time || '')));
-  const today = _jalaliToday();
-  const items = rows.slice(0, 20).map(t => {
-    const done = !!t.done || t.status === 'completed' || t.status === 'late_completed';
-    const icon = done ? '✅' : (_jalaliKey(t.date_jalali) >= today ? '🗓' : '⏳');
-    return `<div class="detail-row"><span class="detail-key">${icon} ${escapeHtml(t.title || 'کار')}</span><span class="detail-val">${t.date_jalali ? DateService.disp(t.date_jalali) : '—'}${t.time ? ' · ' + escapeHtml(t.time) : ''}</span></div>`;
-  }).join('');
-  return `<div class="detail-section"><h3>🗓 کارها</h3>${items}</div>`;
+  const sid = Number(studentId);
+  const todayKey = _jalaliToday();
+  const now = [], upcoming = [], done = [];
+  _studentTodoRows(sid).forEach(t => {
+    const k = _jalaliKey(_studentTodoDate(t)) || 0;
+    const isDone = _studentTodoDone(t);
+    if (k === todayKey) now.push({ t, k, state: isDone ? 'done' : 'today' });
+    else if (!isDone && k && k < todayKey && !t.archived) now.push({ t, k, state: 'overdue' });
+    else if (!isDone && k > todayKey) upcoming.push({ t, k });
+    else if (isDone) done.push({ t, k });
+  });
+  const rank = { overdue: 0, today: 1, done: 2 };
+  now.sort((a, b) => rank[a.state] - rank[b.state] || a.k - b.k || String(a.t.time || '99').localeCompare(String(b.t.time || '99')));
+  upcoming.sort((a, b) => a.k - b.k || String(a.t.time || '99').localeCompare(String(b.t.time || '99')));
+  done.sort((a, b) => b.k - a.k);
+  // کار تکراری فقط یک بار در «آینده» بیاید.
+  const seenUp = new Set();
+  const up = upcoming.filter(x => { const key = x.t.recurrence_parent_id || x.t.id; if (seenUp.has(key)) return false; seenUp.add(key); return true; }).slice(0, 5);
+  const recentDone = done.filter(x => x.k !== todayKey).slice(0, 8);
+  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button>`;
+  let body = '';
+  if (now.length) body += `<div class="student-todos-group">${now.map(x => _studentTodoItemHtml(x.t, x.state, sid)).join('')}</div>`;
+  if (up.length) body += `<div class="student-todos-label">بعدی</div><div class="student-todos-group">${up.map(x => _studentTodoItemHtml(x.t, 'upcoming', sid)).join('')}</div>`;
+  if (recentDone.length) body += `<details class="student-todos-done"><summary>انجام‌شده‌های اخیر (${fa(recentDone.length)})</summary><div class="student-todos-group">${recentDone.map(x => _studentTodoItemHtml(x.t, 'done', sid)).join('')}</div></details>`;
+  if (!body) body = `<div class="detail-row"><span class="detail-key" style="color:var(--text3)">کاری در فهرست کارها به این ${escapeHtml(typeof _entityWord === 'function' ? _entityWord() : 'مشتری')} وصل نیست</span></div>`;
+  if (typeof _tpPartLoaded === 'function' && !_tpPartLoaded('todos') && typeof _ensureDocumentParts === 'function' && !window._tpStudentTodosLoading) {
+    window._tpStudentTodosLoading = _ensureDocumentParts(['todos']).catch(() => {}).then(() => _studentTodosRefresh()).finally(() => { window._tpStudentTodosLoading = null; });
+  }
+  return `<section class="detail-section student-todos" id="student-todos-section" data-student-id="${sid}"><h3>🗓 کارها ${addBtn}</h3>${body}</section>`;
+}
+function _studentTodosRefresh() {
+  const el = document.getElementById('student-todos-section');
+  if (!el) return;
+  const sid = Number(el.dataset.studentId);
+  if (!Number.isFinite(sid)) return;
+  const wrap = document.createElement('div');
+  wrap.innerHTML = _studentTodosSectionHtml(sid);
+  const next = wrap.firstElementChild;
+  if (next) el.replaceWith(next);
+}
+async function _studentTodoTick(ev, id, sid) {
+  try { if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); } } catch (_) {}
+  const btn = ev && ev.currentTarget; if (btn) btn.disabled = true;
+  try {
+    try { await _tpEnsureChunk('app-todos.js'); } catch (_) { showToast('بارگذاری فهرست کارها ناموفق بود', 'error'); return; }
+    const t = (_db.todos || []).find(x => String(x.id) === String(id)); if (!t) return;
+    const wasDone = _studentTodoDone(t); const d = _studentTodoDate(t);
+    const needsForm = typeof _todoCompletionRequiresForm === 'function' && _todoCompletionRequiresForm(t);
+    if (!wasDone && !needsForm && d && _jalaliKey(d) < _jalaliToday() && typeof _resolveOverdueTodo === 'function') await _resolveOverdueTodo(id, 'done');
+    else if (typeof _toggleTodo === 'function') await _toggleTodo(id);
+  } catch (e) { console.error('[TeamPulse] customer detail todo tick failed:', e); }
+  finally { _studentTodosRefresh(); if (typeof _sessionsRefreshTodayStrips === 'function') _sessionsRefreshTodayStrips(); }
+}
+async function _studentAddTodo(sid) {
+  try { await _tpEnsureChunk('app-todos.js'); } catch (_) { showToast('بارگذاری فهرست کارها ناموفق بود', 'error'); return; }
+  if (typeof openAddTodo === 'function') openAddTodo(_todayJalaliStr(), '', 0, Number(sid));
 }
 async function _openLinkedCustomer(id) {
   const s = (_db.students || []).find(x => Number(x.id) === Number(id));
