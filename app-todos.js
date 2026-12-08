@@ -6250,6 +6250,7 @@ function _updateQuickTodoPreview() {
     return !(_quickTodoExtrasStore()[_quickTodoItemKey(item)] || {}).deleted;
   });
   _tpQuickRefreshOpts(items);
+  _tpCustomerSuggestRefresh();
   if (!items.length) {
     _quickTodoSyncForm([], ta, defaults);
     _updateQuickTodoGcalCount(0);
@@ -6330,6 +6331,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   if (window._tpCustomerPick.id != null) window._tpQuickCat = 'clients';
   // ۱۴۰۵/۰۹/۱۷: اگر در فهرست کارها دسته‌ای (کاری/مشتریان/روتین/شخصی) انتخاب شده، کار جدید در همان دسته ساخته می‌شود
   else if (typeof currentPage === 'string' && currentPage === 'todolist' && typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all') window._tpQuickCat = _tpTodoCat;
+  _tpCustomerPickEnsureLoaded().then(() => _tpCustomerSuggestRefresh());
   const today = _todayJalaliStr();
   const presetRank = _parseMainTodayRank(presetMainTodayRank);
   const forcedSelfId = _isTeamGuest() && !_teamPerm('todo_create_others') && !_teamPerm('todo_manage_staff') && ownStaff ? String(ownStaff.id) : '';
@@ -6833,7 +6835,7 @@ function openEditTodo(id) {
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
   _tpCustomerPickReset(t.student_id, false);
-  _tpCustomerPickEnsureLoaded().then(() => _tpCustomerPickRender());
+  _tpCustomerPickEnsureLoaded().then(() => { _tpCustomerPickRender(); _tpCustomerSuggestRefresh(); });
   if (!_todoCanEdit(t)) { _openTodoReadonly(id); return; }
   _requestNotificationPermission();
   window._todoSubtaskDraft = _todoSubtasks(t);
@@ -6874,7 +6876,7 @@ function openEditTodo(id) {
         <div class="todo-edit-section-title"><span>اطلاعات اصلی</span><small>چه کاری؟ چه کسی؟</small></div>
         <div class="form-group full">
           <label class="form-label">عنوان کار *</label>
-          <input class="form-input" id="todo-title" value="${escapeHtml(t.title)}" autofocus>
+          <input class="form-input" id="todo-title" value="${escapeHtml(t.title)}" oninput="_tpCustomerSuggestRefresh()" autofocus>
         </div>
         <details class="todo-note-disclosure">
           <summary>
@@ -6900,6 +6902,7 @@ function openEditTodo(id) {
         </div>
         <div class="form-group full">
           <label class="form-label">مشتری مرتبط</label>
+          <div id="tp-cust-suggest"></div>
           <div id="tp-cust-box" class="tp-cust-box" data-quick="0">${_tpCustomerPickerInner()}</div>
           <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">این کار روی ستون همین مشتری در «امور مشتریان» دیده می‌شود.</div>
         </div>
@@ -8200,7 +8203,7 @@ function _todoCustomerChipHtml(t) {
 // کار با student_id به پرونده‌ی مشتری وصل می‌شود؛ همان چیزی که نوار «امروز» بُرد جلسات و
 // بخش کارهای پرونده‌ی مشتری می‌خوانند. انتخاب دستی بر اتصال خودکار از روی شماره‌ی فرم مقدم است.
 function _tpCustomerPickReset(id, touched) {
-  window._tpCustomerPick = { id: id != null && id !== '' ? Number(id) : null, touched: !!touched, open: false, q: '' };
+  window._tpCustomerPick = { id: id != null && id !== '' ? Number(id) : null, touched: !!touched, open: false, q: '', dismissed: [] };
 }
 function _tpCustomerPickState() {
   if (!window._tpCustomerPick) _tpCustomerPickReset(null, false);
@@ -8285,7 +8288,43 @@ function _tpCustomerPickSet(id) {
     if (document.getElementById('tp-quick-opts') && !(window._tpQuickCat || '') && typeof _tpQuickSetCat === 'function') _tpQuickSetCat('clients');
   }
   _tpCustomerPickRender();
-  if (st.id == null) setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
+  _tpCustomerSuggestRefresh();
+  if (st.id == null && st.open) setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
+}
+// پیشنهاد خودکار: اگر متن کار اسم یک مشتری را دارد (حتی با یک حرف اختلاف در فامیل)
+// و هنوز مشتری‌ای انتخاب نشده، زیر چیپ‌ها می‌پرسد «به فلانی وصل بشه؟».
+function _tpCustomerSuggestId() {
+  const st = _tpCustomerPickState();
+  if (st.id != null) return null;
+  // پنجره‌ی کار جدید: کادر متن سریع؛ پنجره‌ی ویرایش: عنوان کار.
+  const quick = document.getElementById('todo-quick');
+  const text = (quick ? quick.value : document.getElementById('todo-title')?.value) || '';
+  if (!text.trim() || typeof _sessCustomerNameMatcher !== 'function') return null;
+  const sig = (_db.students || []).length;
+  if (!window._tpCustomerSuggestMatcher || window._tpCustomerSuggestSig !== sig) {
+    window._tpCustomerSuggestMatcher = _sessCustomerNameMatcher();
+    window._tpCustomerSuggestSig = sig;
+  }
+  const id = window._tpCustomerSuggestMatcher(text);
+  if (id == null || (st.dismissed || []).includes(Number(id)) || !_todoCustomerById(id)) return null;
+  return Number(id);
+}
+function _tpCustomerSuggestRefresh() {
+  const box = document.getElementById('tp-cust-suggest');
+  if (!box) return;
+  const id = _tpCustomerSuggestId();
+  if (id == null) { box.innerHTML = ''; return; }
+  const name = _tpCustomerPickName(id);
+  box.innerHTML = `<div class="tp-cust-suggest" role="status"><span>👤 به «${escapeHtml(name)}» وصل بشه؟</span><button type="button" class="btn btn-primary btn-sm" onclick="_tpCustomerSuggestAccept(${id})">وصل کن</button><button type="button" class="btn btn-ghost btn-sm" onclick="_tpCustomerSuggestDismiss(${id})">نه</button></div>`;
+}
+function _tpCustomerSuggestAccept(id) {
+  _tpCustomerPickSet(id);
+  _tpCustomerSuggestRefresh();
+}
+function _tpCustomerSuggestDismiss(id) {
+  const st = _tpCustomerPickState();
+  st.dismissed = (st.dismissed || []).concat([Number(id)]);
+  _tpCustomerSuggestRefresh();
 }
 function _tpCustomerPickApply(t) {
   const st = window._tpCustomerPick;
@@ -9061,6 +9100,7 @@ function _tpQuickOptsHtml() {
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🔢 شماره اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()">👥 دعوت همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
     </div>
+    <div id="tp-cust-suggest"></div>
     <div id="tp-cust-box" class="tp-cust-box" data-quick="1">${_tpCustomerPickState().open ? _tpCustomerPickerInner() : ''}</div>
     <div id="tp-qo-invite-box">${window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : ''}</div>
   </div>`;
