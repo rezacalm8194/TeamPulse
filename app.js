@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8b91520550';
+const TP_ASSET_V = 'tp9667e9ec4d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4325,9 +4325,9 @@ window.api = {
       const monthMap={};
       // ماه‌ها به تقویم حساب (شمسی یا میلادی) — jy/jm یعنی سال/ماهِ همان تقویم
       _db.payments.filter(p=>(p.currency||'تومان')==='تومان').forEach(p=>{const mo=DateService.monthOf(p.date_jalali);if(!mo)return;const jy=mo.y,jm=mo.m;const k=jy*100+jm;monthMap[k]=(monthMap[k]||0)+(p.amount||0);});
-      const JMONTHS=DateService.monthNames();
+      const _acctMonths=DateService.monthNames();
       const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
-      const monthlyIncome=Object.entries(monthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${JMONTHS[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
+      const monthlyIncome=Object.entries(monthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${_acctMonths[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
       const{y:tjy,m:tjm}=DateService.currentMonth();
       const expenses=(_db.expenses||[]).map(e=>({...e,amount:Number(e.amount||0)}));
       const expenseMonthOf=e=>DateService.monthOf(e.date_jalali)||{y:0,m:0};
@@ -4341,7 +4341,7 @@ window.api = {
       const topExpenseCategory=Object.entries(categoryTotals).sort((a,b)=>b[1]-a[1])[0]||null;
       const expenseMonthMap={};
       expenses.forEach(e=>{const{y,m}=expenseMonthOf(e);if(!y||!m)return;const k=y*100+m;expenseMonthMap[k]=(expenseMonthMap[k]||0)+e.amount;});
-      const monthlyExpenses=Object.entries(expenseMonthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${JMONTHS[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
+      const monthlyExpenses=Object.entries(expenseMonthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${_acctMonths[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
       // تعهد پرسنلی فقط از مواردی ساخته می‌شود که صراحتاً برایشان رکورد حقوق
       // ثبت شده اما هنوز پرداخت نشده است؛ حقوق احتمالیِ ماه‌های آینده بدهی نیست.
       const unpaidStaffSalary=(_db.staff_monthly||[])
@@ -4386,7 +4386,7 @@ window.api = {
       const familyGroups = _db.families.map(f => {
         return _familySummary(f);
       }).filter(f => f.members.length > 0);
-      return _P({totalStudents:_db.students.length,totalPaid,totalAmount,totalWallet,totalSessions:_db.sessions.length,debtors,topEarners,familyGroups,pkgDistribution,upcomingReminders,monthlyIncome,monthlyExpenses,currentMonthIncome:monthMap[tjy*100+tjm]||0,currentMonthLabel:`${JMONTHS[tjm-1]} ${faNum(tjy)}`,currentYearTotal:monthlyIncome.filter(m=>m.jy===tjy).reduce((a,m)=>a+m.total,0),currentJalaliYear:tjy,currentMonthExpenses,previousMonthExpenses,expenseChangePercent,topExpenseCategory,unpaidStaffSalary,staffDueCount,staffPaymentAlerts,customerDueAlerts,expenseDueAlerts});
+      return _P({totalStudents:_db.students.length,totalPaid,totalAmount,totalWallet,totalSessions:_db.sessions.length,debtors,topEarners,familyGroups,pkgDistribution,upcomingReminders,monthlyIncome,monthlyExpenses,currentMonthIncome:monthMap[tjy*100+tjm]||0,currentMonthLabel:`${_acctMonths[tjm-1]} ${faNum(tjy)}`,currentYearTotal:monthlyIncome.filter(m=>m.jy===tjy).reduce((a,m)=>a+m.total,0),currentJalaliYear:tjy,currentMonthExpenses,previousMonthExpenses,expenseChangePercent,topExpenseCategory,unpaidStaffSalary,staffDueCount,staffPaymentAlerts,customerDueAlerts,expenseDueAlerts});
     },
   },
 
@@ -4675,8 +4675,6 @@ window.api = {
       // اگه ماه/سال هدف مشخص شده (یعنی این پرداخت برای کدوم ماه حقوق است) از همون استفاده کن
       const tjy = p.for_jy || ty;
       const tjm = p.for_jm || tm;
-      const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-      const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       const roles=(s.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);return{role_id:r.role_id,role_label:rr?rr.label:'—',rate:r.amount||0,count:r.count??1,amount:_staffRolePayTotal(r),bonus_items:Array.isArray(r.bonus_items)?r.bonus_items:[]};});
       const total=(s.salary||0)+roles.reduce((a,r)=>a+r.amount,0);
       const rem=_db.staff_reminders
@@ -4760,13 +4758,9 @@ window.api = {
   staffMonthly: {
     getByStaff: (staffId)=>{
       const records=[..._db.staff_monthly].filter(m=>m.staff_id===staffId).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
-      const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-      const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       return _P(records.map((r,i)=>{const prev=records[i+1];return{...r,label:`${DateService.recordMonthLabel(r.jy,r.jm)}`,trend:prev?r.total-prev.total:null};}));
     },
     getAllPaid: ()=>{
-      const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-      const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       return _P(_db.staff_monthly.filter(m=>m.paid).map(m=>{
         const s=_db.staff.find(x=>x.id===m.staff_id);
         const[tjy,tjm]=[m.jy,m.jm];
@@ -4775,8 +4769,6 @@ window.api = {
       }).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm)));
     },
     getTrends: ()=>{
-      const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-      const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       return _P(_db.staff.map(s=>{
         // روند «پرداخت» فقط از حقوقی که واقعاً پرداخت شده ساخته می‌شود. برای
         // داده‌های قدیمیِ تکراری هم آخرین رکورد هر ماه نگه داشته می‌شود.
@@ -4791,15 +4783,13 @@ window.api = {
       }).filter(t=>t.months.length>=2));
     },
     add: (p)=>{
-      const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
-      const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       const roles=(p.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);return{role_id:r.role_id,role_label:rr?rr.label:'—',rate:r.rate||0,count:r.count||1,amount:(r.rate||0)*(r.count||1)};});
       const total=(p.fixed_salary||0)+roles.reduce((a,r)=>a+r.amount,0);
       const item={id:_nextId('staff_monthly'),staff_id:p.staff_id,jy:p.jy,jm:p.jm,fixed_salary:p.fixed_salary||0,roles,total,paid:false,paid_date:null,note:p.note||'',created_at:new Date().toISOString()};
       if(p.mark_paid){item.paid=true;item.paid_date=p.paid_date||null;const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,monthly_id:item.id,amount:total,date_jalali:p.paid_date||(DateService.isGregorianYear(p.jy)?_formatJalali(...gregorianToJalali(p.jy,p.jm,1)):_formatJalali(p.jy,p.jm,1)),account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(p.jy,p.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}
       _db.staff_monthly.push(item); if(item.paid)_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(item.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]); _save(); return _P({ok:true,id:item.id});
     },
-    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){const JMONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);m.paid=true;m.paid_date=p.date;const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
+    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){m.paid=true;m.paid_date=p.date;const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
     delete: (id)=>{
       const m=_db.staff_monthly.find(x=>x.id===id);
       if(!m)return _P({ok:true});

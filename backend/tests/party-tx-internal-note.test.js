@@ -158,6 +158,9 @@ test('calendar periods: this month, full previous month, this year', () => {
     pick('gregorianToJalali'), pick('jalaliToGregorian'),
     'var JMONTHS = ' + JSON.stringify(['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند']) + ';',
     extract('_partyTxShiftJalali'), extract('_partyTxPeriodRange')].join('\n'), jctx);
+  // DateService واقعی؛ امروز = ۱۴۰۵/۰۹/۱۰ = ۱ دسامبر ۲۰۲۶
+  const { installDateService } = require('./_date-service-sandbox');
+  installDateService(jctx, 'jalali', { year: 2026, month: 12, day: 1 });
   const tm = jctx._partyTxPeriodRange('this_month');
   assert.equal(tm.fromStr, '1405/09/01');
   assert.equal(tm.toStr, '1405/09/10');
@@ -169,7 +172,30 @@ test('calendar periods: this month, full previous month, this year', () => {
   const yr = jctx._partyTxPeriodRange('year');
   assert.equal(yr.fromStr, '1405/01/01');
   jctx.todayJalali = () => [1405, 1, 5];
+  jctx._appTodayGregorianParts = () => ({ year: 2026, month: 3, day: 25 });
+  jctx._todayJalali = () => [1405, 1, 5];
   const lmFarvardin = jctx._partyTxPeriodRange('last_month');
   assert.equal(lmFarvardin.fromStr, '1404/12/01');
   assert.match(lmFarvardin.label, /اسفند/);
+});
+
+// حساب میلادی: «ماه جاری» یعنی دسامبر، نه آذر — ۱۴۰۵/۰۹/۱۷
+test('calendar periods follow a Gregorian account', () => {
+  const jsrc = fs.readFileSync(path.join(root, 'jalali.js'), 'utf8').replace(/\r\n/g, '\n');
+  const pick = name => { const m = new RegExp(`^function ${name}\\(`, 'm').exec(jsrc); return jsrc.slice(m.index, jsrc.indexOf('\n}\n', m.index) + 2); };
+  const gctx = { ...ctx, Math, Date, todayJalali: () => [1405, 9, 17] };
+  vm.createContext(gctx);
+  vm.runInContext(['function div(a, b) { return Math.floor(a / b); }', 'function mod(a, b) { return a - div(a, b) * b; }',
+    pick('gregorianToJalali'), pick('jalaliToGregorian'),
+    extract('_partyTxShiftJalali'), extract('_partyTxPeriodRange')].join('\n'), gctx);
+  const { installDateService } = require('./_date-service-sandbox');
+  installDateService(gctx, 'gregorian', { year: 2026, month: 12, day: 8 });
+  const tm = gctx._partyTxPeriodRange('this_month');
+  assert.equal(tm.fromStr, '1405/09/10', '1 Dec 2026');
+  assert.match(tm.label, /دسامبر/);
+  const lm = gctx._partyTxPeriodRange('last_month');
+  assert.equal(lm.fromStr, '1405/08/10', '1 Nov 2026');
+  assert.equal(lm.toStr, '1405/09/09', '30 Nov 2026');
+  assert.match(lm.label, /نوامبر/);
+  assert.equal(gctx._partyTxPeriodRange('year').fromStr, '1404/10/11', '1 Jan 2026');
 });
