@@ -8741,6 +8741,9 @@ var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا �
 var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
 var _tpTodoCalTouchX = null;
 var _tpTodoCalAnimate = false; // انیمیشن فقط لحظه‌ی باز شدن، نه در هر رندر دوباره
+var _tpTodoCalSlideIn = 0;     // ۱۴۰۵/۰۹/۱۷: ورق زدن نرم ماه/سال (جهت دیداری خروج: ۱ راست، ‎-1 چپ)
+var _tpTodoCalBusy = false;
+var _tpTodoCalDrag = null;
 var _TP_TODO_MONTH_WD = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
 // روزهای یک ماهِ تقویم حساب، به فرمت ذخیره (رشته‌ی شمسی)
@@ -8810,19 +8813,83 @@ function _tpTodoCalAddOccasion() {
   const d = _tpTodoSelectedDay();
   if (typeof openAddTodoCalendarEvent === 'function') openAddTodoCalendarEvent(d, 'custom');
 }
+function _tpTodoCalRtl() {
+  try { return (document.documentElement.getAttribute('dir') || 'rtl') !== 'ltr'; } catch (e) { return true; }
+}
+function _tpTodoCalReducedMotion() {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+}
+// dir: ‎-1 ماه/سال قبل، 1 بعد. ماه فعلی به سمت «گذشته» یا «آینده» می‌لغزد و ماه تازه از سمت مقابل می‌آید.
+// در راست‌به‌چپ زمان به سمت چپ جلو می‌رود: «بعد» = خروج به راست.
+function _tpTodoCalGo(dir) {
+  dir = +dir || 0;
+  if (!dir || _tpTodoCalBusy) return;
+  const body = document.getElementById('tp-cal-body');
+  if (!body || _tpTodoCalReducedMotion()) { _tpTodoCalShift(dir); return; }
+  _tpTodoCalBusy = true;
+  const exit = dir * (_tpTodoCalRtl() ? 1 : -1);
+  body.classList.remove('is-sliding');
+  body.style.transition = 'transform .19s cubic-bezier(.4,0,.6,1), opacity .19s ease';
+  body.style.transform = `translateX(${exit * 36}%)`;
+  body.style.opacity = '0';
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    _tpTodoCalBusy = false;
+    _tpTodoCalSlideIn = exit;
+    _tpTodoCalShift(dir);
+  };
+  body.addEventListener('transitionend', finish, { once: true });
+  setTimeout(finish, 240);
+}
 function _tpTodoCalTouchStart(ev) {
   const t = ev && ev.touches && ev.touches[0];
-  _tpTodoCalTouchX = t ? t.clientX : null;
+  if (!t || _tpTodoCalBusy || (ev.touches && ev.touches.length > 1)) { _tpTodoCalDrag = null; return; }
+  _tpTodoCalDrag = { x: t.clientX, y: t.clientY, at: Date.now(), dx: 0, lock: null };
 }
-function _tpTodoCalTouchEnd(ev) {
-  const t = ev && ev.changedTouches && ev.changedTouches[0];
-  if (_tpTodoCalTouchX == null || !t) return;
-  const dx = t.clientX - _tpTodoCalTouchX;
-  _tpTodoCalTouchX = null;
-  if (Math.abs(dx) < 50) return;
-  _tpTodoCalShift(dx > 0 ? 1 : -1);
+// ماه زیر انگشت حرکت می‌کند (مثل ورق زدن)
+function _tpTodoCalTouchMove(ev) {
+  const d = _tpTodoCalDrag;
+  const t = ev && ev.touches && ev.touches[0];
+  if (!d || !t) return;
+  const dx = t.clientX - d.x;
+  const dy = t.clientY - d.y;
+  if (d.lock == null) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    d.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+  }
+  if (d.lock !== 'x') return;
+  d.dx = dx;
+  const body = document.getElementById('tp-cal-body');
+  if (!body) return;
+  body.classList.remove('is-sliding');
+  body.style.transition = 'none';
+  body.style.transform = `translateX(${dx}px)`;
+  body.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 420));
+}
+function _tpTodoCalTouchEnd() {
+  const d = _tpTodoCalDrag;
+  _tpTodoCalDrag = null;
+  if (!d || d.lock !== 'x') return;
+  const body = document.getElementById('tp-cal-body');
+  const speed = Math.abs(d.dx) / Math.max(1, Date.now() - d.at);
+  if (Math.abs(d.dx) > 60 || (speed > 0.45 && Math.abs(d.dx) > 24)) {
+    const exit = d.dx > 0 ? 1 : -1;
+    _tpTodoCalGo(exit * (_tpTodoCalRtl() ? 1 : -1));
+  } else if (body) {
+    body.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s ease';
+    body.style.transform = '';
+    body.style.opacity = '';
+  }
 }
 function _tpTodoCalEsc(ev) {
+  if (ev && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && _tpTodoCalMode !== 'week' && !(ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName))) {
+    ev.preventDefault();
+    const visual = ev.key === 'ArrowRight' ? 1 : -1;
+    _tpTodoCalGo(visual * (_tpTodoCalRtl() ? -1 : 1));
+    return;
+  }
   if (ev && ev.key === 'Escape' && _tpTodoCalMode !== 'week') _tpTodoCalSetMode('week');
 }
 
@@ -8930,7 +8997,7 @@ function _tpTodoCalMonthHtml(ym) {
     </button>`;
   }
   const head = _TP_TODO_MONTH_WD.map((w, i) => `<span class="tp-cal-wd${i === 6 ? ' is-fri' : ''}">${w}</span>`).join('');
-  return `<div class="tp-cal-month" ontouchstart="_tpTodoCalTouchStart(event)" ontouchend="_tpTodoCalTouchEnd(event)">
+  return `<div class="tp-cal-month">
     <div class="tp-cal-grid tp-cal-wds">${head}</div>
     <div class="tp-cal-grid">${cells}</div>
   </div>`;
@@ -8993,12 +9060,14 @@ function _tpTodoCalPanelHtml() {
     : `${legend}<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>`;
   const enter = _tpTodoCalAnimate ? ' is-entering' : '';
   _tpTodoCalAnimate = false;
+  const slide = _tpTodoCalSlideIn; // جهت خروج ماه قبلی؛ ماه تازه از سمت مقابل می‌آید
+  _tpTodoCalSlideIn = 0;
   return `<div class="tp-cal${enter}" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
     <div class="tp-cal-head">
       <div class="tp-cal-nav">
-        <button type="button" class="tp-wk-nav" onclick="_tpTodoCalShift(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}">›</button>
+        <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}" title="${isYear ? 'سال قبل' : 'ماه قبل'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button type="button" class="tp-cal-title" onclick="_tpTodoCalCycle()" title="${isYear ? 'نمای ماه' : 'نمای سال'}">${label}</button>
-        <button type="button" class="tp-wk-nav" onclick="_tpTodoCalShift(1)" aria-label="${isYear ? 'سال بعد' : 'ماه بعد'}">‹</button>
+        <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(1)" aria-label="${isYear ? 'سال بعد' : 'ماه بعد'}" title="${isYear ? 'سال بعد' : 'ماه بعد'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
       <div class="tp-cal-tools">
         ${onToday ? '' : '<button type="button" class="tp-wk-today" onclick="_tpTodoCalToday()">امروز</button>'}
@@ -9006,7 +9075,11 @@ function _tpTodoCalPanelHtml() {
         <button type="button" class="tp-cal-close" onclick="_tpTodoCalSetMode('week')" aria-label="بستن تقویم">▴</button>
       </div>
     </div>
-    ${isYear ? _tpTodoCalYearHtml(ym.y) : _tpTodoCalMonthHtml(ym)}
+    <div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
+      <div class="tp-cal-body${slide ? ' is-sliding' : ''}" id="tp-cal-body"${slide ? ` style="--tp-cal-from:${slide * -36}%"` : ''}>
+        ${isYear ? _tpTodoCalYearHtml(ym.y) : _tpTodoCalMonthHtml(ym)}
+      </div>
+    </div>
     <div class="tp-cal-foot">
       <div class="tp-cal-legend">${extra}</div>
       <div class="tp-cal-actions">

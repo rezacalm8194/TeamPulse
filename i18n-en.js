@@ -149,7 +149,7 @@
     // ── finance ──
     'درآمد': 'Income', 'هزینه': 'Expense', 'پرداختی پرسنل': 'Staff payouts', 'ابزارهای مالی': 'Finance tools',
     'فروش‌ها': 'Sales', 'دریافتی‌ها': 'Payments received', 'یادآوری‌ها': 'Reminders', 'مانده حساب‌ها': 'Balances',
-    'این ماه': 'This month', 'ماه قبل': 'Last month', 'امسال': 'This year', 'خدمات و محصولات': 'Services & products',
+    'این ماه': 'This month', 'ماه قبل': 'Previous month', 'امسال': 'This year', 'خدمات و محصولات': 'Services & products',
     'خدمت / محصول': 'Service / product', 'مجری': 'Provider', 'شروع / سررسید پرداخت': 'Start / payment due', 'عملیات': 'Actions',
     'ثبت فروش این دوره': 'Record sale for this period', 'ویرایش فروش': 'Edit sale', 'حذف فروش': 'Delete sale',
     'سررسید پرداخت:': 'Payment due:', 'یک‌بار': 'One-time', 'پاداش': 'Bonus', 'از یادآوری': 'From reminder', 'موارد بیشتر': 'More items',
@@ -194,6 +194,11 @@
     'تومان — مناسب گزارش پایان سال': 'Toman — for the year-end report', 'مشاهده ادامه': 'Show more', 'خلاصه مالی ماه جاری': "This month's finance summary",
     'بازه نمودار': 'Chart period', 'معیار رتبه‌بندی': 'Ranking metric', 'ساخت یا ویرایش معیار دلخواه': 'Create or edit custom metric',
     'نمایش جزئیات امتیاز': 'Show score details', 'انتخاب سال گزارش درآمد': 'Choose income report year', 'بعدا': 'Later',
+    // ── month/year calendar ──
+    'ماه بعد': 'Next month', 'سال قبل': 'Previous year', 'سال بعد': 'Next year', 'نمای ماه': 'Month view', 'نمای سال': 'Year view',
+    'نمای تقویم': 'Calendar view', 'بستن تقویم': 'Close calendar', 'هفته': 'Week', 'سال': 'Year',
+    'نمایش کارهای تکراری': 'Show repeating tasks', '+ مناسبت': '+ Occasion', 'مناسبت': 'Occasion', 'یادآور': 'Reminder',
+    'کم': 'Less', 'زیاد': 'More', 'در این دسته برای این روز کاری نیست.': 'No tasks in this category for this day.',
     // toasts / misc
     'ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن': 'Automatic translation is unavailable',
     'تنظیمات منطقه ذخیره شد ✓': 'Region settings saved ✓', 'کار روی دستگاه ذخیره شد ✓': 'Task saved on this device ✓',
@@ -273,6 +278,9 @@
     [new RegExp('^' + N + ' پرداخت ثبت‌شده$'), (m, n) => `${n} payments recorded`],
     [new RegExp('^حقوق ثابت: ' + N + '$'), (m, n) => `Fixed salary: ${n}`],
     [new RegExp('^' + MRX + ' ' + N + ' — ' + N + ' فروش — جمع ' + N + ' تومان \\(تا اینجا\\)$'), (m, mo, y, c, t) => `${MONTH[mo]} ${y} — ${c} sales — total ${t} Toman (so far)`],
+    [/^کار جدید در (.+)$/, (m, x) => `New task in ${tr(x) || x}`],
+    [new RegExp('^سال ' + N + '$'), (m, y) => `Year ${y}`],
+    [new RegExp('^' + WRX + ' ' + N + ' ' + MRX + ' ' + N + '$'), (m, w, d, mo, y) => `${WEEKDAY[w]} ${d} ${MONTH[mo]} ${y}`],
     [/^مدیریت (.+)$/, (m, w) => ent(w) ? `${cap(ent(w))} management` : null],
     [/^\+ افزودن (.+)$/, (m, w) => ent(w) ? `+ Add ${ent(w)}` : null],
     [/^جستجوی (.+)\.\.\.$/, (m, w) => ent(w) ? `Search ${ent(w)}s…` : null],
