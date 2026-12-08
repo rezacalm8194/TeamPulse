@@ -70,6 +70,9 @@ function _sessionsTodayTodoIndex(){
     if(_sessTodoIsGone(t))return;
     let sid=t.student_id==null||t.student_id===''?NaN:Number(t.student_id);
     if(!Number.isFinite(sid)){
+      // تطبیق با اسم فقط برای کارهای دسته‌ی «مشتریان»؛ کار شخصی/کاری که اسم مشتری را دارد
+      // فقط وقتی روی ستون می‌آید که واقعاً به مشتری وصل شده باشد (۱۴۰۵/۰۹/۱۷).
+      if(t.category!=='clients')return;
       if(!byName)byName=_sessCustomerNameMatcher();
       const m=byName(t.title); if(m==null)return; sid=m;
     }
@@ -228,12 +231,19 @@ async function renderSessions(search = '') {
   // مشتری‌هایی که امروز کار دارند اول بُرد می‌آیند (ترتیب ذخیره‌شده عوض نمی‌شود).
   const _hasToday = g => _sessEntryActive(todayIdx.get(Number(g.student_id)));
   groupsSorted = [...groupsSorted.filter(_hasToday), ...groupsSorted.filter(g => !_hasToday(g))];
+  // آمدن از نشان «👥 مشتری» روی یک کار: ستون همان مشتری حتماً روی بُرد باشد (حتی اگر جستجو/فیلتر آن را نمی‌گرفت).
+  const _focusSid = window._sessFocusStudentId != null ? Number(window._sessFocusStudentId) : null;
+  if (_focusSid != null && !groupsSorted.some(g => Number(g.student_id) === _focusSid)) {
+    const fg = groups.find(g => Number(g.student_id) === _focusSid);
+    if (fg) groupsSorted.unshift(fg);
+  }
 
   if (groupsSorted.length === 0) {
     setContent(html + `<div class="empty"><span>🔍</span>چیزی پیدا نشد</div>`);
     return;
   }
-  const _boardCap = Math.max(SESSION_BOARD_COLUMN_CHUNK, Number(_sessionBoardShown || SESSION_BOARD_COLUMN_CHUNK));
+  const _focusIdx = _focusSid != null ? groupsSorted.findIndex(g => Number(g.student_id) === _focusSid) : -1;
+  const _boardCap = Math.max(SESSION_BOARD_COLUMN_CHUNK, Number(_sessionBoardShown || SESSION_BOARD_COLUMN_CHUNK), _focusIdx + 1);
   const _boardHidden = Math.max(0, groupsSorted.length - _boardCap);
   groupsSorted = groupsSorted.slice(0, _boardCap);
   window._sessionBoardHiddenCount = _boardHidden;
@@ -356,6 +366,16 @@ async function renderSessions(search = '') {
 
   const board = document.getElementById('sessions-board');
   if (board) board.scrollLeft = prevScroll;
+  if (_focusSid != null) {
+    window._sessFocusStudentId = null;
+    requestAnimationFrame(() => {
+      const col = document.querySelector('.session-column[data-student-id="' + _focusSid + '"]');
+      if (!col) return;
+      try { col.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); } catch (_) { col.scrollIntoView(); }
+      col.classList.add('scn-focus-flash');
+      setTimeout(() => col.classList.remove('scn-focus-flash'), 2200);
+    });
+  }
   if (!search && !_keySessionsExpanded) {
     requestAnimationFrame(() => {
       const contentEl = document.getElementById('content');
