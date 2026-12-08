@@ -4176,7 +4176,6 @@ function renderTodoList(options = {}) {
     progress,
     completedTodayTotal
   });
-  html += _todoStaffOverdueNoticeHtml(todayKey);
   html += _tpTodoHeaderHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
@@ -4184,7 +4183,7 @@ function renderTodoList(options = {}) {
   if (!_tpIsTodayView) {
     html += _tpTodoDayViewHtml(_tpViewDay, renderTodo);
   } else {
-  html += _tpTodoOverdueStripHtml(overdueTodos, renderTodo);
+  html += _tpTodoOverdueBarHtml(overdueTodos, renderTodo, todayKey);
 
   const guestStaff = isGuestList && typeof _todoSessionStaff === 'function' ? _todoSessionStaff() : null;
   const boardTodos = guestStaff
@@ -4197,7 +4196,7 @@ function renderTodoList(options = {}) {
 
   // ── امروز ──
   const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
-  html += sectionHeader('☀️', 'امروز', _tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today)), 'var(--text)');
+  html += sectionHeader('', 'امروز', _tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today)), 'var(--text)');
   html += _tpTodoProgressBar(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
@@ -6309,7 +6308,7 @@ function _updateQuickTodoPreview() {
     }).join('') + _tpQuickFreeHtml(live.map(it => it.dateJalali), live, defaults.assigneeId);
 }
 
-function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
+function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, presetCustomerId = null) {
   if (!_todoCanCreateForStaff(presetAssigneeId)) { showToast('برای ساخت این کار دسترسی نداری', 'error'); return; }
   const ownStaff = _todoSessionStaff();
   if (_isTeamGuest() && !ownStaff) {
@@ -6327,12 +6326,16 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0) {
   window._tpQuickInvitees = [];
   window._tpQuickInviteOpen = false;
   window._tpFormTouched = false;
+  _tpCustomerPickReset(presetCustomerId, presetCustomerId != null && presetCustomerId !== '');
+  if (window._tpCustomerPick.id != null) window._tpQuickCat = 'clients';
+  // ۱۴۰۵/۰۹/۱۷: اگر در فهرست کارها دسته‌ای (کاری/مشتریان/روتین/شخصی) انتخاب شده، کار جدید در همان دسته ساخته می‌شود
+  else if (typeof currentPage === 'string' && currentPage === 'todolist' && typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all') window._tpQuickCat = _tpTodoCat;
   const today = _todayJalaliStr();
   const presetRank = _parseMainTodayRank(presetMainTodayRank);
   const forcedSelfId = _isTeamGuest() && !_teamPerm('todo_create_others') && !_teamPerm('todo_manage_staff') && ownStaff ? String(ownStaff.id) : '';
   const selectedAssigneeId = String(presetAssigneeId || forcedSelfId || '');
   const isStaffTodo = !!selectedAssigneeId;
-  const defaultCategory = isStaffTodo ? 'clients' : 'personal';
+  const defaultCategory = window._tpQuickCat || ((isStaffTodo || window._tpCustomerPick.id != null) ? 'clients' : 'personal');
   const defaultPriority = isStaffTodo ? 'urgent' : 'high';
   const canChooseAssignee = !_isTeamGuest() || _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
   const staffRows = (_db.staff || []).filter(s => staffIsPersonnel(s) && (!_isTeamGuest() || canChooseAssignee || String(s.id) === selectedAssigneeId));
@@ -6767,7 +6770,7 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
-    created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); });
+    created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); _tpCustomerPickApply(t); });
     const quickRankChanged = single && created[0].main_today_rank > 0 && !window._tpQuickFocus ? _applyTodoMainTodayRank(created[0]) : false;
     created.forEach(t => _db.todos.push(t));
     _todoRememberLastForm();
@@ -6792,6 +6795,7 @@ async function saveTodo() {
   }
   const newTodo = _buildTodoRecord(meta, { title, subtasks: _takeTodoSubtaskDraftForSave() });
   _todoFormApply(newTodo, _todoFormCollect());
+  _tpCustomerPickApply(newTodo);
   if (_isTeamGuest() && !newTodo.assignee_id && !newTodo.assignee_email) {
     window._todoSaveInProgress = false;
     showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
@@ -6828,6 +6832,8 @@ function openEditTodo(id) {
   _todosInit();
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
+  _tpCustomerPickReset(t.student_id, false);
+  _tpCustomerPickEnsureLoaded().then(() => _tpCustomerPickRender());
   if (!_todoCanEdit(t)) { _openTodoReadonly(id); return; }
   _requestNotificationPermission();
   window._todoSubtaskDraft = _todoSubtasks(t);
@@ -6891,6 +6897,11 @@ function openEditTodo(id) {
             <label class="form-label">سطح دسترسی</label>
             <select class="form-input" id="todo-visibility"><option value="private" ${(t.visibility||'private')==='private'?'selected':''}>فقط من</option><option value="assignee" ${t.visibility==='assignee'?'selected':''}>فقط مسئول انجام</option><option value="selected" ${t.visibility==='selected'?'selected':''}>افراد انتخاب‌شده</option><option value="team" ${t.visibility==='team'?'selected':''}>اعضای مجاز تیم</option></select>
           </div>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">مشتری مرتبط</label>
+          <div id="tp-cust-box" class="tp-cust-box" data-quick="0">${_tpCustomerPickerInner()}</div>
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">این کار روی ستون همین مشتری در «امور مشتریان» دیده می‌شود.</div>
         </div>
       </section>
 
@@ -7227,6 +7238,7 @@ async function updateTodo(id) {
         updated_at: new Date().toISOString(),
       };
       _todoFormApply(occurrence, _todoFormCollect());
+      _tpCustomerPickApply(occurrence);
       _db.todos.push(occurrence);
       _advanceRecurringTodoOccurrence(t, originalScheduledDate);
       try { _gcal.onOccurrenceDetached(t, originalScheduledDate); } catch (e) {}
@@ -7255,6 +7267,7 @@ async function updateTodo(id) {
     updated_at: new Date().toISOString(),
   });
   _todoFormApply(t, _todoFormCollect());
+  _tpCustomerPickApply(t);
   _save(true, { scheduleServerSync: false });
 
   if (remindMin > 0 && time && dateJalali) {
@@ -8183,6 +8196,104 @@ function _todoCustomerChipHtml(t) {
   return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid rgba(62,207,142,.28);border-radius:10px;padding:8px 10px;background:rgba(62,207,142,.05)">👤 <b style="color:var(--text)">${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3);font-size:11px">${escapeHtml(_todoCustomerKindLabel(s))}</span><button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="closeModal();_openLinkedCustomer(${Number(s.id)})">مشاهده پرونده</button></div>`;
 }
 
+// ── انتخاب مشتری برای کار (۱۴۰۵/۰۹/۱۶) ─────────────────────────────────────
+// کار با student_id به پرونده‌ی مشتری وصل می‌شود؛ همان چیزی که نوار «امروز» بُرد جلسات و
+// بخش کارهای پرونده‌ی مشتری می‌خوانند. انتخاب دستی بر اتصال خودکار از روی شماره‌ی فرم مقدم است.
+function _tpCustomerPickReset(id, touched) {
+  window._tpCustomerPick = { id: id != null && id !== '' ? Number(id) : null, touched: !!touched, open: false, q: '' };
+}
+function _tpCustomerPickState() {
+  if (!window._tpCustomerPick) _tpCustomerPickReset(null, false);
+  return window._tpCustomerPick;
+}
+function _tpCustomerPickName(id) {
+  const s = id != null ? _todoCustomerById(id) : null;
+  return s ? _todoCustomerName(s) : '';
+}
+function _tpCustomerPickResultsHtml(q) {
+  const query = String(q || '').trim();
+  if (!query) return '<div class="tp-cust-hint">اسم یا شماره‌ی مشتری را بنویس</div>';
+  const digits = query.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '');
+  const rows = (_db.students || []).filter(s => s && !s.deleted_at && (
+    (typeof _tpPersonNameMatches === 'function' ? _tpPersonNameMatches(s, query) : _todoCustomerName(s).includes(query)) ||
+    (digits.length >= 4 && String(s.phone || '').replace(/\D/g, '').includes(digits))
+  )).slice(0, 6);
+  if (!rows.length) return '<div class="tp-cust-hint">مشتری‌ای با این اسم پیدا نشد</div>';
+  return rows.map(s => `<button type="button" class="tp-cust-row" onclick="_tpCustomerPickSet(${Number(s.id)})"><span>${escapeHtml(_todoCustomerName(s))}</span>${s.archived ? '<small>بایگانی</small>' : ''}</button>`).join('');
+}
+function _tpCustomerPickerInner() {
+  const st = _tpCustomerPickState();
+  const name = _tpCustomerPickName(st.id);
+  if (name) {
+    return `<div class="tp-cust-picked"><span>👤 ${escapeHtml(name)}</span><button type="button" onclick="_tpCustomerPickSet(null)" aria-label="برداشتن مشتری" title="برداشتن مشتری">×</button></div>`;
+  }
+  return `<input class="form-input tp-cust-q" id="tp-cust-q" autocomplete="off" value="${escapeHtml(st.q || '')}" placeholder="نام یا شماره‌ی مشتری…" oninput="_tpCustomerPickSearch(this.value)" onkeydown="_tpCustomerPickKey(event)">
+    <div class="tp-cust-results" id="tp-cust-results">${_tpCustomerPickResultsHtml(st.q)}</div>`;
+}
+function _tpCustomerPickRender() {
+  const st = _tpCustomerPickState();
+  const box = document.getElementById('tp-cust-box');
+  if (box) {
+    const quick = box.dataset.quick === '1';
+    box.innerHTML = (!quick || st.open) ? _tpCustomerPickerInner() : '';
+  }
+  const chip = document.getElementById('tp-qo-customer');
+  if (chip) {
+    const name = _tpCustomerPickName(st.id);
+    chip.classList.toggle('is-on', !!name || !!st.open);
+    chip.textContent = name ? '👤 ' + name : '👤 مشتری';
+  }
+}
+async function _tpCustomerPickEnsureLoaded() {
+  if (window._tpCustomerPickLoaded) return;
+  try {
+    if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students']);
+    window._tpCustomerPickLoaded = true;
+  } catch (e) {}
+}
+// Enter = اولین نتیجه (handler ساده تا با CSP / tp-inline-bind سازگار باشد).
+function _tpCustomerPickKey(ev) {
+  if (!ev || ev.key !== 'Enter') return;
+  ev.preventDefault();
+  const b = document.querySelector('#tp-cust-results .tp-cust-row');
+  if (b) b.click();
+}
+function _tpCustomerPickSearch(q) {
+  const st = _tpCustomerPickState();
+  st.q = q;
+  const res = document.getElementById('tp-cust-results');
+  if (res) res.innerHTML = _tpCustomerPickResultsHtml(q);
+}
+async function _tpQuickToggleCustomer() {
+  const st = _tpCustomerPickState();
+  st.open = !st.open;
+  _tpCustomerPickRender();
+  if (st.open) {
+    setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
+    await _tpCustomerPickEnsureLoaded();
+    if (st.q) _tpCustomerPickSearch(st.q);
+  }
+}
+function _tpCustomerPickSet(id) {
+  const st = _tpCustomerPickState();
+  st.id = id != null ? Number(id) : null;
+  st.touched = true;
+  st.q = '';
+  if (st.id != null) {
+    st.open = false;
+    // کار مشتری: دسته‌ی «مشتریان» اگر دسته هنوز خودکار است.
+    if (document.getElementById('tp-quick-opts') && !(window._tpQuickCat || '') && typeof _tpQuickSetCat === 'function') _tpQuickSetCat('clients');
+  }
+  _tpCustomerPickRender();
+  if (st.id == null) setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
+}
+function _tpCustomerPickApply(t) {
+  const st = window._tpCustomerPick;
+  if (!t || !st || !st.touched) return;
+  if (st.id != null && _todoCustomerById(st.id)) t.student_id = Number(st.id);
+  else if (st.id == null) delete t.student_id;
+}
+
 function _todoFormApply(t, collected) {
   if (!t || !collected) return;
   if (!collected.form) {
@@ -8769,6 +8880,46 @@ function _tpTodoTimedSplitHtml(items, keyPrefix, renderFn) {
   return h;
 }
 
+// ۱۴۰۵/۰۹/۱۷: یک نوار جمع‌وجور برای عقب‌افتاده‌ها: «من» (باز/بسته می‌شود) + چیپ هر پرسنل (می‌رود به کارهای همان نفر)
+function _tpTodoOverdueStaffGroups(todayKey) {
+  if (_isTeamGuest()) return [];
+  const grouped = new Map();
+  (_db.todos || [])
+    .filter(t => _todoCanView(t) && !t.archived && !t.done && _todoIsStaffAssignedTask(t) && _todoIsOverdue(t, todayKey))
+    .forEach(t => {
+      const sid = String(t.assignee_id || t.staff_id || '');
+      const key = sid || String(t.assignee_email || 'unknown');
+      const g = grouped.get(key) || { staffId: sid, label: _todoAssigneeLabel(t) || 'پرسنل', count: 0 };
+      g.count++;
+      grouped.set(key, g);
+    });
+  return [...grouped.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+function _tpOverdueOpenStaff(staffId) {
+  _todoStaffReportId = '';
+  _todoStaffFilter.staffId = String(staffId || 'all');
+  _setTodoTab('staff');
+}
+function _tpTodoOverdueBarHtml(overdueTodos, renderFn, todayKey) {
+  const mine = overdueTodos || [];
+  const people = _tpTodoOverdueStaffGroups(todayKey || _jalaliToday());
+  if (!mine.length && !people.length) return '';
+  const shown = people.slice(0, 4);
+  const more = people.length - shown.length;
+  const staffChips = shown.map(g => `<button type="button" class="tp-ovb-chip" onclick="event.preventDefault();event.stopPropagation();_tpOverdueOpenStaff('${escapeHtml(g.staffId)}')" title="کارهای عقب‌افتاده‌ی ${escapeHtml(g.label)}"><b>${fa(g.count)}</b>${escapeHtml(g.label)}</button>`).join('')
+    + (more > 0 ? `<button type="button" class="tp-ovb-chip" onclick="event.preventDefault();event.stopPropagation();_tpOverdueOpenStaff('all')">+${fa(more)} نفر</button>` : '');
+  const head = `<span class="tp-ovb-label">عقب‌افتاده</span>
+      ${mine.length ? `<span class="tp-ovb-chip is-me"><b>${fa(mine.length)}</b>من<i class="tp-fold-chev" aria-hidden="true">▾</i></span>` : ''}
+      ${staffChips}
+      ${mine.length ? `<button type="button" class="tp-ovb-act" onclick="event.preventDefault();event.stopPropagation();_openResolveAllOverdueTodos()">تعیین تکلیف</button>` : ''}`;
+  if (!mine.length) return `<div class="tp-ovb"><div class="tp-ovb-head">${head}</div></div>`;
+  const open = _tpTodoLsGet('tp_todo_overdue_open') === '1';
+  return `<details class="tp-ovb" ${open ? 'open' : ''} ontoggle="_tpTodoOverdueToggle(this.open)">
+    <summary class="tp-ovb-head">${head}</summary>
+    <div class="tp-ovb-body">${_todoRenderedListHtml(mine, 'overdue', renderFn)}</div>
+  </details>`;
+}
+
 function _tpTodoOverdueStripHtml(overdueTodos, renderFn) {
   if (!overdueTodos.length) return '';
   const open = _tpTodoLsGet('tp_todo_overdue_open') === '1';
@@ -8906,9 +9057,11 @@ function _tpQuickOptsHtml() {
   return `<div class="tp-quick-opts" id="tp-quick-opts">
     <div class="tp-qo-row">
       ${chip('', 'دسته: خودکار', '#9d8fff')}${cats}
+      ${(() => { const _cn = _tpCustomerPickName(_tpCustomerPickState().id); return `<button type="button" class="tp-qo-chip tp-qo-customer${_cn || _tpCustomerPickState().open ? ' is-on' : ''}" id="tp-qo-customer" onclick="_tpQuickToggleCustomer()">${_cn ? '👤 ' + escapeHtml(_cn) : '👤 مشتری'}</button>`; })()}
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🔢 شماره اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()">👥 دعوت همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
     </div>
+    <div id="tp-cust-box" class="tp-cust-box" data-quick="1">${_tpCustomerPickState().open ? _tpCustomerPickerInner() : ''}</div>
     <div id="tp-qo-invite-box">${window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : ''}</div>
   </div>`;
 }
