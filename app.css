@@ -7261,3 +7261,23 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-rk.is-done { color:var(--green); opacity:.55; }
 .tp-rk-band.is-big .tp-rk:not(.is-busy):not(.is-on) { border-color:color-mix(in srgb, var(--amber) 55%, var(--border2)); }
 .tp-rk-note { margin-top:4px; font-size:11.5px; color:var(--amber); }
+
+/* ── کار جدید: بدون پرش هنگام باز شدن (۱۴۰۵/۰۹/۱۹) — گوگل کلندر تا رفتن به نوار پایین دیده نمی‌شود ── */
+.tp-new-todo .modal-body .todo-gcal-foot { display:none; }
+
+/* ── کار جدید: ساعت آزاد قابل انتخاب (۱۴۰۵/۰۹/۱۹) ── */
+.tp-free-pick { font-family:var(--font); font-variant-numeric:tabular-nums; font-size:11.5px; font-weight:700; padding:1px 8px; margin:2px 0; border-radius:999px; border:1px solid rgba(62,207,142,.45); background:transparent; color:var(--green); cursor:pointer; }
+.tp-free-pick:hover { background:rgba(62,207,142,.14); }
+
+/* ── کار جدید: ساعت آزاد ۷ روز آینده (۱۴۰۵/۰۹/۱۹) ── */
+.tp-free2 { padding:9px 10px; }
+.tp-free-head { font-size:11.5px; color:var(--text); font-weight:700; margin-bottom:6px; }
+.tp-free-head small { font-weight:400; color:var(--text3); }
+.tp-free-days { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; margin-bottom:6px; }
+.tp-free-days::-webkit-scrollbar { display:none; }
+.tp-free-day { flex:0 0 auto; font-family:var(--font); font-size:11px; font-weight:600; padding:3px 10px; border-radius:8px; border:1px solid var(--border2); background:var(--bg2); color:var(--text2); cursor:pointer; white-space:nowrap; }
+.tp-free-day:hover { color:var(--text); }
+.tp-free-day.is-on { background:rgba(62,207,142,.16); border-color:rgba(62,207,142,.6); color:var(--text); }
+.tp-free-day.is-full { opacity:.45; }
+.tp-free-slots { display:flex; flex-wrap:wrap; gap:5px; }
+.tp-free-none { font-size:11.5px; color:var(--text3); }

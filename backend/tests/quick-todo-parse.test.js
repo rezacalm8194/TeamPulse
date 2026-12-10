@@ -550,3 +550,22 @@ test('half-space (ZWNJ) typed by the user is kept in the title (1405/09/19)', ()
   assert.equal(ctx._parseQuickTodos('پس‌فردا جلسه', d)[0].title, 'جلسه');
   assert.equal(ctx._guessQuickTodoCategory('پیاده روی عصر', 'general'), 'routine');
 });
+
+test('dash-separated shopping list and quantities are not hours (1405/09/19)', () => {
+  const ctx = load();
+  const d = { todayJalali: TODAY, durationMin: 30, category: 'general' };
+  const items = ctx._parseQuickTodos('#شخصی خرید: لامپ مادون قرمز - پمپ گالن 19 لیتری -  لوازم اصلاح مو ( شونه - قیچی - پیتاژ گیره مو ) - خرید برای ماهلین -خرید آب خوری بلژیکی', d);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'خرید');
+  assert.equal(items[0].category, 'personal');
+  assert.equal(items[0].time, '');
+  assert.ok(items[0].subtasks.includes('پمپ گالن 19 لیتری'));
+  assert.ok(items[0].subtasks.includes('خرید آب خوری بلژیکی'));
+  assert.ok(items[0].subtasks.includes('لوازم اصلاح مو ( شونه - قیچی - پیتاژ گیره مو )'), JSON.stringify(items[0].subtasks));
+  assert.equal(items[0].subtasks.length, 5);
+  assert.equal(ctx._parseQuickTodos('پمپ گالن 19 لیتری بخر', d)[0].time, '');
+  assert.equal(ctx._parseQuickTodos('برنج 10 کیلویی', d)[0].time, '');
+  assert.equal(ctx._parseQuickTodos('جلسه 17 با تیم', d)[0].time, '17:00');
+  // «A-B» بدون فاصله یک مورد است
+  assert.deepEqual([...ctx._parseQuickTodos('خرید: کابل USB-C، شارژر', d)[0].subtasks], ['کابل USB-C', 'شارژر']);
+});
