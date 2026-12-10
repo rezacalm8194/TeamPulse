@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1b59ec047b';
+const TP_ASSET_V = 'tp25b6ca1dfb';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -14349,7 +14349,15 @@ async function _buildPreSessionSummary(studentId, excludeSessionId = null, opts 
 
   return `<div class="ses-presummary-box" id="ses-presummary-box">
     <button type="button" class="ses-presummary-toggle" onclick="_togglePreSummaryBox()">
-      <span style="font-size:11px;font-weight:700;color:var(--accent2)">📋 خلاصه قبل از جلسه</span>
+      <span class="ses-presummary-line">${(() => {
+        // فرم ثبت جلسه (۱۴۰۵/۰۹/۱۹): یک خط باریک به‌جای باکس بزرگ؛ جزئیات با کلیک باز می‌شود.
+        // خلاصه‌ی کامل (با تیک اقدام‌ها و مالی) جایش پنجره‌ی «آمادگی جلسه» در بُرد است.
+        const bits = [];
+        if (lastSession) bits.push(`${META.sessionSingular || 'جلسه'}‌ی قبل: ${DateService.disp(lastSession.date_jalali)}`);
+        if (openFU.length) bits.push(`${fa(openFU.length)} اقدام باز`);
+        if (recentAch.length) bits.push(`${fa(recentAch.length)} دستاورد`);
+        return `📋 ${bits.join(' · ')}`;
+      })()}</span>
       <span class="ses-presummary-arrow" id="ses-presummary-arrow">▶</span>
     </button>
     <div class="ses-presummary-body" id="ses-presummary-body" style="display:none">
@@ -14862,7 +14870,8 @@ async function openEditSession(sessionId) {
   }
   if (!session) return;
 
-  const preSummary = await _buildPreSessionSummary(session.student_id, sessionId);
+  // ویرایش جلسه‌ای که برگزار شده: «خلاصه قبل از جلسه» لازم نیست (۱۴۰۵/۰۹/۱۹)؛ فرم مستقیم با عنوان و یادداشت شروع می‌شود.
+  const preSummary = '';
   const followups = session.followups || [];
   const followupListHtml = followups.map(f => _sesEditFollowupRowHtml(sessionId, f)).join('');
   const extraNote = session.extra_note || '';
