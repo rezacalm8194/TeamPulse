@@ -142,7 +142,7 @@ function _sessionTodayStripInner(sid,e){
     if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
   }
   if(ask){
-    html+=`<div class="scn-today-ask" role="status"><span>کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:</span>
+    html+=`<div class="scn-today-ask" role="status"><span>${ask.manual?`یادداشت ${escapeHtml(sw)} امروز:`:`کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:`}</span>
       <textarea class="form-input scn-quick-note" id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea>
       <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div></div>`;
   }
@@ -370,6 +370,32 @@ async function _sessAddTodoForCustomer(sid){
   try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
   if(typeof openAddTodo==='function')openAddTodo(typeof _todayJalaliStr==='function'?_todayJalaliStr():'','',0,Number(sid));
 }
+// «+ ثبت جلسه» ستون (۱۴۰۵/۰۹/۱۹): به‌جای فرم کامل همان کادر یادداشت سریع را باز می‌کند.
+// اگر امروز کار تیک‌نخورده‌ای با این مشتری هست، با ذخیره‌ی یادداشت خودش تیک می‌خورد.
+function _sessOpenQuickNote(ev,sid){
+  try{ev&&ev.stopPropagation();}catch(_){}
+  sid=Number(sid);
+  const cur=window._sessTodoAsk;
+  if(cur&&cur.ready&&Number(cur.sid)===sid){window._sessTodoAsk=null;_sessionsRefreshTodayStrips();return;}
+  const e=_sessionsTodayTodoIndex().get(sid);
+  const open=((e&&e.items)||[]).find(x=>x.state==='today'||x.state==='overdue');
+  window._sessTodoAsk={sid,id:open?String(open.t.id):null,title:open?String(open.t.title||''):'',beforeDate:'',at:Date.now(),ready:true,manual:true,autoTickId:open?String(open.t.id):null};
+  _sessionsRefreshTodayStrips();
+  setTimeout(()=>{const ta=document.getElementById('scn-quick-note-'+sid);if(ta){ta.focus();try{ta.scrollIntoView({block:'nearest'});}catch(_){}}},0);
+}
+async function _sessAutoTickTodo(id){
+  try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){return false;}
+  const t=((_db&&_db.todos)||[]).find(x=>String(x.id)===String(id));
+  if(!t||_sessTodoIsDone(t))return false;
+  if(typeof _todoCompletionRequiresForm==='function'&&_todoCompletionRequiresForm(t))return false;
+  if(typeof _todoCanComplete==='function'&&!_todoCanComplete(t))return false;
+  const d=_sessTodoDateOf(t);
+  try{
+    if(d&&_jalaliKey(d)<_jalaliToday()&&typeof _resolveOverdueTodo==='function')await _resolveOverdueTodo(id,'done');
+    else if(typeof _toggleTodo==='function')await _toggleTodo(id);
+  }catch(e){console.error('[TeamPulse] auto tick after quick session failed:',e);return false;}
+  return true;
+}
 // عنوان جلسه از روی عنوان کار (۱۴۰۵/۰۹/۱۹): اگر عنوان کار فقط اسم همین مشتری است
 // (با «جلسه»، «با»، پرانتز یا یک حرف اختلاف در فامیل)، عنوان خالی می‌ماند تا کارت جلسه
 // خط اول یادداشت را نشان دهد. عنوان معنادار (مثل «بهبود سایت …») می‌ماند.
@@ -404,7 +430,9 @@ async function _sessQuickSaveSession(ev,sid){
     const per=typeof _matchPeriodForDate==='function'?(_matchPeriodForDate(sid,date)||{}):{};
     await window.api.sessions.add({student_id:sid,date,title:Number(a.sid)===sid?_sessSessionTitleFromTask(a.title,sid):'',importance:'normal',note,followups:[],achievements:'',eval_form_id:per.formId||null,eval_period_id:per.pid||null});
     window._sessTodoAsk=null;
-    showToast(sw+' ثبت شد ✓','success');
+    let ticked=false;
+    if(a.manual&&a.autoTickId&&Number(a.sid)===sid)ticked=await _sessAutoTickTodo(a.autoTickId);
+    showToast(sw+' ثبت شد ✓'+(ticked?' — کار امروز هم تیک خورد':''),'success');
     if(typeof openSessionGroups!=='undefined'&&openSessionGroups&&openSessionGroups.add)openSessionGroups.add(sid);
     await renderSessions(currentStudentAccountSearch());
   }catch(e){
@@ -529,13 +557,6 @@ async function renderSessions(search = '') {
           <span class="scn-name-wrap"><span class="scn-name">${escapeHtml(g.name)} ${escapeHtml(g.lname)}</span><span class="scn-next" data-student-id="${g.student_id}" title="${escapeAttr((_todayEntry&&_todayEntry.nextMeet&&_todayEntry.nextMeet.t.title)||'')}">${_sessNextMeetInner(_todayEntry)}</span></span>
           ${studentBoardPinHtml(g.student_id)}
           <span class="scn-count" title="تعداد ${META.sessionPlural||'جلسات'}">${fa(g.sessions.length)} ${META.sessionSingular||'جلسه'}</span>
-        </div>
-        <div class="scn-meta-row">
-          <span class="scn-fin-slot" data-student-id="${g.student_id}">${_sessFinChipInner(g.student_id)}</span>
-          ${openFU > 0 ? `<button type="button" class="session-fu-badge${odFU>0?' is-overdue':''}" title="${fa(openFU)} اقدام باز${odFU>0 ? ' — '+fa(odFU)+' موعدگذشته' : ''} — مشاهده" onclick="openStudentFollowups(${g.student_id}, ${_nameArg})">${fa(openFU)} اقدام</button>` : ''}
-        </div>
-        <div class="scn-actions-row">
-          <button type="button" class="session-column-add" onclick="openAddSessionGeneral(${g.student_id})">+ ثبت ${META.sessionSingular||'جلسه'}</button>
           <details class="scn-menu">
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
@@ -549,7 +570,14 @@ async function renderSessions(search = '') {
             </div>
           </details>
         </div>
+        <div class="scn-meta-row">
+          <span class="scn-fin-slot" data-student-id="${g.student_id}">${_sessFinChipInner(g.student_id)}</span>
+          ${openFU > 0 ? `<button type="button" class="session-fu-badge${odFU>0?' is-overdue':''}" title="${fa(openFU)} اقدام باز${odFU>0 ? ' — '+fa(odFU)+' موعدگذشته' : ''} — مشاهده" onclick="openStudentFollowups(${g.student_id}, ${_nameArg})">${fa(openFU)} اقدام</button>` : ''}
+        </div>
         ${_sessionTodayStripHtml(g.student_id, _todayEntry)}
+        <div class="scn-actions-row">
+          <button type="button" class="session-column-add" onclick="_sessOpenQuickNote(event,${g.student_id})">+ ثبت ${META.sessionSingular||'جلسه'}</button>
+        </div>
       </div>
       <div class="session-column-body">
         ${g.sessions.length === 0
