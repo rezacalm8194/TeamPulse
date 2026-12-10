@@ -82,12 +82,28 @@ function _sessionsTodayTodoIndex(){
     if(k===todayKey)e.items.push({t,k,state:done?'done':'today'});
     else if(k<todayKey&&!done&&!t.archived)e.items.push({t,k,state:'overdue'});
     else if(k>todayKey&&!done&&(!e.next||k<e.next.k))e.next={t,k};
+    // «بعدی» روی سر ستون: نزدیک‌ترین تاریخ بعد از امروز، با حساب نوبت بعدی کارهای تکراری.
+    if(!done&&!t._snapshot&&!t._occurrence){
+      let nk=0,nd='';
+      if(k>todayKey){nk=k;nd=d;}
+      else if(t.repeat&&t.repeat!=='none'&&typeof _calcNextRepeatDate==='function'){
+        try{const x=_calcNextRepeatDate(t);const xk=x?_jalaliKey(x):0;if(xk>todayKey){nk=xk;nd=x;}}catch(_){}
+      }
+      if(nk&&(!e.nextMeet||nk<e.nextMeet.k||(nk===e.nextMeet.k&&String(t.time||'99')<String(e.nextMeet.t.time||'99'))))e.nextMeet={t,k:nk,d:nd};
+    }
   });
   const rank={overdue:0,today:1,done:2};
   idx.forEach(e=>e.items.sort((a,b)=>rank[a.state]-rank[b.state]||a.k-b.k||String(a.t.time||'99').localeCompare(String(b.t.time||'99'))));
   return idx;
 }
 function _sessEntryActive(e){return !!(e&&e.items.length);}
+function _sessNextMeetInner(e){
+  const n=e&&e.nextMeet; if(!n)return '';
+  const tomorrow=(()=>{try{const x=_calcNextRepeatDate({repeat:'daily',date_jalali:_todayJalaliStr()});return x?_jalaliKey(x):0;}catch(_){return 0;}})();
+  const day=n.k===tomorrow?'فردا':(jalaliWeekdayName(n.d)||'');
+  const time=n.t.time?' · '+fa(escapeHtml(String(n.t.time).slice(0,5))):'';
+  return `🗓 بعدی: ${escapeHtml(day)} ${DateService.disp(n.d)}${time}`;
+}
 if(!window._sessTodayExpanded)window._sessTodayExpanded=new Set();
 function _sessToggleTodayExpand(ev,sid){
   try{ev&&ev.stopPropagation();}catch(_){}
@@ -123,12 +139,11 @@ function _sessionTodayStripInner(sid,e){
       </div>`;
     }).join('');
     if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
-  } else if(e&&e.next){
-    const d=_sessTodoDateOf(e.next.t);
-    html+=`<div class="scn-today-next" title="${escapeAttr(e.next.t.title||'')}">کار بعدی: ${escapeHtml(jalaliWeekdayName(d)||'')} ${DateService.disp(d)}</div>`;
   }
   if(ask){
-    html+=`<div class="scn-today-ask" role="status"><span>کار انجام شد. ${escapeHtml(sw)}‌اش رو ثبت کنی؟</span><div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">ثبت ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div></div>`;
+    html+=`<div class="scn-today-ask" role="status"><span>کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:</span>
+      <textarea class="form-input scn-quick-note" id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea>
+      <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div></div>`;
   }
   return html;
 }
@@ -142,6 +157,7 @@ function _sessionsRefreshTodayStrips(){
     el.innerHTML=_sessionTodayStripInner(sid,e);
     const col=el.closest('.session-column'); if(col)col.classList.toggle('has-today-todo',_sessEntryActive(e));
   });
+  board.querySelectorAll('.scn-next[data-student-id]').forEach(el=>{el.innerHTML=_sessNextMeetInner(idx.get(Number(el.dataset.studentId)));});
   _sessDaySummaryRefresh();
 }
 // ── خلاصه‌ی امروز بالای بُرد جلسات (۱۴۰۵/۰۹/۱۹) ─────────────────────────────
@@ -211,7 +227,7 @@ async function _sessOpenPrep(ev,sid,todoId){
   const t=todoId!=null?((_db.todos)||[]).find(x=>String(x.id)===String(todoId)):null;
   window._sessPrepCtx={sid,title:t?String(t.title||''):''};
   let summary='';
-  try{summary=await _buildPreSessionSummary(sid);}catch(e){console.error('[TeamPulse] pre-session summary failed:',e);}
+  try{summary=await _buildPreSessionSummary(sid,null,{tickable:true});}catch(e){console.error('[TeamPulse] pre-session summary failed:',e);}
   const pinned=String(s.pinned_note||'').trim();
   const todayItems=((_sessionsTodayTodoIndex().get(sid)||{}).items||[]);
   const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(x.title||'')}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
@@ -226,6 +242,25 @@ async function _sessOpenPrep(ev,sid,todoId){
     const b=document.getElementById('ses-presummary-body'); if(b)b.style.display='block';
     const a=document.getElementById('ses-presummary-arrow'); if(a)a.style.transform='rotate(90deg)';
   },0);
+}
+// تیک اقدام باز در پنجره‌ی آمادگی: همان toggleFollowup جزئیات جلسه؛ بُرد پشت پنجره تازه می‌شود
+// تا عدد «اقدام باز» ستون درست شود. برداشتن تیک هم برمی‌گرداند.
+async function _sessPrepToggleFU(sessionId,itemId,cb){
+  const row=cb&&cb.closest?cb.closest('.sess-prep-fu'):null;
+  if(cb)cb.disabled=true;
+  try{
+    await window.api.sessions.toggleFollowup({session_id:sessionId,item_id:itemId});
+    if(row)row.classList.toggle('is-done',!!cb.checked);
+  }catch(e){
+    if(cb)cb.checked=!cb.checked;
+    showToast('ثبت اقدام انجام نشد','error');
+  }finally{
+    if(cb)cb.disabled=false;
+  }
+  clearTimeout(window._sessPrepBoardTimer);
+  window._sessPrepBoardTimer=setTimeout(()=>{
+    if(currentPage==='students'&&document.getElementById('sessions-board'))renderSessions(currentStudentAccountSearch());
+  },400);
 }
 function _sessPrepAddSession(){
   const c=window._sessPrepCtx||{}; closeModal();
@@ -250,6 +285,34 @@ async function _sessAddTodoForCustomer(sid){
   try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
   if(typeof openAddTodo==='function')openAddTodo(typeof _todayJalaliStr==='function'?_todayJalaliStr():'','',0,Number(sid));
 }
+// یادداشت سریع: جلسه با عنوان همان کار و تاریخ امروز، بدون فرم کامل (۱۴۰۵/۰۹/۱۹).
+function _sessQuickNoteInput(el){const a=window._sessTodoAsk;if(a)a.draft=el.value;}
+function _sessQuickNoteKey(ev,sid){
+  if(!ev||ev.key!=='Enter'||ev.shiftKey||ev.isComposing)return;
+  ev.preventDefault();_sessQuickSaveSession(ev,sid);
+}
+async function _sessQuickSaveSession(ev,sid){
+  try{ev&&ev.stopPropagation();}catch(_){}
+  sid=Number(sid);
+  const ta=document.getElementById('scn-quick-note-'+sid);
+  const note=String((ta&&ta.value)||'').trim();
+  const sw=(typeof META!=='undefined'&&META.sessionSingular)||'جلسه';
+  if(!note){showToast('چند کلمه از '+sw+' بنویس','error');if(ta)ta.focus();return;}
+  const a=window._sessTodoAsk||{};
+  if(window._sessQuickSaving)return; window._sessQuickSaving=true;
+  try{
+    const date=formatJalali(...todayJalali());
+    const per=typeof _matchPeriodForDate==='function'?(_matchPeriodForDate(sid,date)||{}):{};
+    await window.api.sessions.add({student_id:sid,date,title:Number(a.sid)===sid?String(a.title||''):'',importance:'normal',note,followups:[],achievements:'',eval_form_id:per.formId||null,eval_period_id:per.pid||null});
+    window._sessTodoAsk=null;
+    showToast(sw+' ثبت شد ✓','success');
+    if(typeof openSessionGroups!=='undefined'&&openSessionGroups&&openSessionGroups.add)openSessionGroups.add(sid);
+    await renderSessions(currentStudentAccountSearch());
+  }catch(e){
+    console.error('[TeamPulse] quick session save failed:',e);
+    showToast('ثبت '+sw+' انجام نشد','error');
+  }finally{window._sessQuickSaving=false;}
+}
 function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window._sessTodoAsk=null;_sessionsRefreshTodayStrips();}
 function _sessTodoAskSession(ev,sid){
   try{ev&&ev.stopPropagation();}catch(_){}
@@ -258,8 +321,17 @@ function _sessTodoAskSession(ev,sid){
 }
 
 
+// نمای «امروز» موبایل (۱۴۰۵/۰۹/۱۹): روی صفحه‌ی باریک، فقط مشتری‌های امروز، ستون‌ها زیر هم.
+function _sessIsMobile(){try{return window.matchMedia('(max-width: 768px)').matches;}catch(_){return false;}}
+function _sessMobileView(){try{return localStorage.getItem('tp_sessions_mobile_view')==='all'?'all':'today';}catch(_){return 'today';}}
+function _sessSetMobileView(v){try{localStorage.setItem('tp_sessions_mobile_view',v==='all'?'all':'today');}catch(_){}_sessionBoardShown=SESSION_BOARD_COLUMN_CHUNK;renderSessions(currentStudentAccountSearch());}
+function _sessMobileToggleHtml(active){
+  return `<div class="sessions-mobile-toggle" role="tablist" aria-label="نمای بُرد"><button type="button" role="tab" aria-selected="${active==='today'}" class="${active==='today'?'is-on':''}" onclick="_sessSetMobileView('today')">امروز</button><button type="button" role="tab" aria-selected="${active==='all'}" class="${active==='all'?'is-on':''}" onclick="_sessSetMobileView('all')">همه‌ی ستون‌ها</button></div>`;
+}
 async function renderSessions(search = '') {
-  const boardFilter = sessionsBoardFilter();
+  const _mobile = _sessIsMobile();
+  const _mobileToday = _mobile && !search && _sessMobileView() === 'today';
+  const boardFilter = _mobileToday ? 'today' : sessionsBoardFilter();
   const prevScroll = document.getElementById('sessions-board')?.scrollLeft || 0;
   updateTopbarActions(`
     <div class="table-search stu-topbar-search" style="margin-left:8px">
@@ -284,6 +356,7 @@ async function renderSessions(search = '') {
   const keyOnes = await window.api.sessions.keyOnes();
 
   let html = studentSectionNav('sessions');
+  if (_mobile && !search) html += _sessMobileToggleHtml(_mobileToday ? 'today' : 'all');
 
   // ── Board: students as vertical columns, in stable user-defined order ────
   const savedOrder = await window.api.sessions.getOrder();
@@ -327,6 +400,10 @@ async function renderSessions(search = '') {
   }
 
   if (groupsSorted.length === 0) {
+    if (_mobileToday) {
+      setContent(html + `<div class="empty"><span>☀️</span>امروز با مشتری‌ای کار نداری.<button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="_sessSetMobileView('all')">همه‌ی ستون‌ها</button></div>`);
+      return;
+    }
     setContent(html + `<div class="empty"><span>🔍</span>چیزی پیدا نشد</div>`);
     return;
   }
@@ -352,7 +429,7 @@ async function renderSessions(search = '') {
     window._sessTodaySessionSids = new Set(groups.filter(g => (g.sessions || []).some(x => _jalaliKey(x.date_jalali || '') === _tk)).map(g => Number(g.student_id)));
   }
   if (!search) html += _sessDaySummaryHtml();
-  html += `<div class="sessions-board" id="sessions-board">`;
+  html += `<div class="sessions-board${_mobileToday ? ' is-stacked' : ''}" id="sessions-board">`;
   groupsSorted.forEach(g => {
     const openFU = followupCounts[g.student_id] || 0;
     const odFU = overdueCounts[g.student_id] || 0;
@@ -364,7 +441,7 @@ async function renderSessions(search = '') {
       <div class="session-column-header">
         <div class="scn-title-row">
           <span class="scn-drag" title="${_floated ? 'امروز با این مشتری کار داری؛ برای همین اول بُرد آمده' : 'برای تغییر ترتیب، بکش و رها کن'}" aria-hidden="true">⠿</span>
-          <span class="scn-name">${escapeHtml(g.name)} ${escapeHtml(g.lname)}</span>
+          <span class="scn-name-wrap"><span class="scn-name">${escapeHtml(g.name)} ${escapeHtml(g.lname)}</span><span class="scn-next" data-student-id="${g.student_id}" title="${escapeAttr((_todayEntry&&_todayEntry.nextMeet&&_todayEntry.nextMeet.t.title)||'')}">${_sessNextMeetInner(_todayEntry)}</span></span>
           ${studentBoardPinHtml(g.student_id)}
           <span class="scn-count" title="تعداد ${META.sessionPlural||'جلسات'}">${fa(g.sessions.length)} ${META.sessionSingular||'جلسه'}</span>
         </div>
@@ -456,7 +533,7 @@ async function renderSessions(search = '') {
       }
     }).finally(() => { window._tpSessTodosLoading = null; });
   }
-  if (!search) initSessionsDragDrop();
+  if (!search && !_mobileToday) initSessionsDragDrop();
   _tpBindLazyLoaders();
 
   const board = document.getElementById('sessions-board');

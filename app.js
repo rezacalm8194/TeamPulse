@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpb8ebb4ffc9';
+const TP_ASSET_V = 'tp01cbfb387d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -14279,7 +14279,7 @@ async function toggleFollowupFromDetail(sessionId, itemId, checkbox) {
   showToast(checkbox.checked ? '✅ انجام شد' : 'بازگشت به باز', 'success');
 }
 
-async function _buildPreSessionSummary(studentId, excludeSessionId = null) {
+async function _buildPreSessionSummary(studentId, excludeSessionId = null, opts = {}) {
   if (!studentId) return '';
   const openFU = await window.api.sessions.getOpenFollowups(studentId);
   const recentAch = await window.api.sessions.getRecentAchievements(studentId);
@@ -14307,9 +14307,13 @@ async function _buildPreSessionSummary(studentId, excludeSessionId = null) {
   }
 
   if (openFU.length > 0) {
-    const fuContent = openFU.slice(0,5).map(f =>
-      `<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2);padding:4px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text3);flex-shrink:0">☐</span><span>${escapeHtml(f.text)}</span></div>`
-    ).join('') + (openFU.length > 5 ? `<div style="font-size:10px;color:var(--text3);margin-top:4px">و ${fa(openFU.length-5)} مورد دیگر...</div>` : '');
+    // opts.tickable (پنجره‌ی «آمادگی جلسه»، ۱۴۰۵/۰۹/۱۹): هر اقدام تیک‌پذیر، تا ۱۰ مورد.
+    const fuLimit = opts.tickable ? 10 : 5;
+    const _fuArg = v => JSON.stringify(v).replace(/"/g, '&quot;');
+    const fuContent = openFU.slice(0, fuLimit).map(f => opts.tickable
+      ? `<label class="sess-prep-fu${f.overdue ? ' is-overdue' : ''}"><input type="checkbox" onchange="_sessPrepToggleFU(${_fuArg(f.session_id)},${_fuArg(f.id)},this)" aria-label="انجام شد: ${escapeHtml(f.text)}"><span>${escapeHtml(f.text)}</span>${f.due_date_jalali ? `<small>${f.overdue ? 'موعد گذشته · ' : ''}${DateService.disp(f.due_date_jalali)}</small>` : (f.overdue ? '<small>موعد گذشته</small>' : '')}</label>`
+      : `<div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text2);padding:4px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text3);flex-shrink:0">☐</span><span>${escapeHtml(f.text)}</span></div>`
+    ).join('') + (openFU.length > fuLimit ? `<div style="font-size:10px;color:var(--text3);margin-top:4px">و ${fa(openFU.length-fuLimit)} مورد دیگر...</div>` : '');
     sections += _sec('📌', 'اقدامات باز', `${fa(openFU.length)} مورد`, 'var(--amber)', fuContent);
   }
 
