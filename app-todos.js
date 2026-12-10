@@ -801,13 +801,16 @@ function _tpQuickKeydown(e) {
   e.preventDefault();
   saveTodo();
 }
+function _tpQuickPlaceholder() {
+  return _todoIsCoarsePointer()
+    ? 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nبرای چند کار، هر کار را در یک خط بنویس'
+    : 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nEnter ذخیره · Shift+Enter خط بعد · @ مشتری یا همکار · # دسته · ! مهم';
+}
 function _tpInitUnifiedTodoModal() {
   const ta = document.getElementById('todo-quick');
   if (!ta || ta._tpUnified) return;
   ta._tpUnified = true;
-  ta.placeholder = _todoIsCoarsePointer()
-    ? 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nبرای چند کار، هر کار را در یک خط بنویس'
-    : 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nEnter ذخیره · Shift+Enter خط بعد · @ مشتری یا همکار · # دسته · ! مهم';
+  ta.placeholder = _tpQuickPlaceholder();
   ta.addEventListener('keydown', _tpMentionKeydown, true);
   ta.addEventListener('keydown', _tpSuggestKeydown, true);
   ta.addEventListener('keydown', _tpQuickKeydown);
@@ -5878,7 +5881,7 @@ function _extractQuickTodoTime(line) {
     time = _quickTodoPadTime(colon[1], colon[2]);
     work = work.replace(colon[0], ' ');
   } else {
-    const military = work.match(/(?:^|[^\d])(1[3-9]|2[0-3])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|\d))/);
+    const military = work.match(/(?:^|[^\d])(1[3-9]|2[0-3])(?![\d.\/])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|هفته|لیتر|لیتری|کیلو|کیلویی|گرم|گرمی|متر|متری|سانت|سانتی|اینچ|اینچی|عدد|عددی|تا|تایی|نفر|نفره|بسته|جلد|کارتن|درصد|هزار|میلیون|تومن|تومان|ریال|ام|م(?![\u0600-\u06FF])))/);
     if (military) {
       time = _quickTodoPadTime(military[1], 0);
       work = work.replace(military[1], ' ');
@@ -6071,7 +6074,7 @@ function _splitQuickTodoChunks(text) {
 // «فردا ۲ تا نان»، «فردا ۳ نفر»، «شنبه ۲۰ دقیقه» ساعت نیستند.
 function _quickTodoBareHourRewrite(line) {
   const anchor = '(امروز|پس[\\s-]*فردا|فردا|جمعه|پنج[\\s‌]*شنبه|چهارشنبه|سه[\\s‌]*شنبه|دوشنبه|یکشنبه|شنبه)';
-  const unit = '(?:تا|دقیقه|ساعت|روز|ماه|سال|هفته|نفر|عدد|کیلو|بسته|بار|هزار|میلیون|تومن|تومان|درصد|ام|م(?![\\u0600-\\u06FF])|صبح|ظهر|عصر|شب|بعد)';
+  const unit = '(?:تا|دقیقه|ساعت|روز|ماه|سال|هفته|نفر|عدد|کیلو|گرم|لیتر|متر|سانت|اینچ|بسته|جلد|کارتن|بار|هزار|میلیون|تومن|تومان|ریال|درصد|ام|م(?![\\u0600-\\u06FF])|صبح|ظهر|عصر|شب|بعد)';
   const re = new RegExp(anchor + '\\s+(\\d{1,2})(?![\\d:\\.\\/])(?!\\s*' + unit + ')');
   return String(line || '').replace(re, (all, day, h) => {
     const n = parseInt(h, 10);
@@ -6127,7 +6130,12 @@ function _quickTodoListSplit(text, mode) {
   if (mode === 'lines') return null;
   const lines = String(text || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
   if (!lines.length) return null;
-  const splitItems = str => String(str || '').split(/[،,؛;]+/).map(x => x.replace(/^(?:[-•*]+|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  // جداکننده: «،» «,» «؛» یا خط تیره با فاصله («لامپ - پمپ»، «ماهلین -خرید»)؛ «A-B» بدون فاصله جدا نمی‌شود
+  // داخل پرانتز جدا نمی‌شود: «لوازم اصلاح مو (شانه - قیچی)» یک مورد است
+  const splitItems = str => String(str || '')
+    .replace(/[(（][^)）]*[)）]/g, m => m.replace(/[-–—،,؛;]/g, ch => '\u0001' + ch.charCodeAt(0) + '\u0002'))
+    .split(/[،,؛;]+|\s+[-–—]+\s*|\s*[-–—]+\s+/)
+    .map(x => x.replace(/\u0001(\d+)\u0002/g, (m, c) => String.fromCharCode(+c))).map(x => x.replace(/^(?:[-•*]+|\d+[.)])\s*/, '').trim()).filter(Boolean);
   const first = lines[0];
   // دونقطه‌ای که بین دو رقم نیست (۱۰:۳۰ ساعت است، نه سرِ لیست)
   let head = '', items = [];
@@ -6307,11 +6315,14 @@ function _toggleQuickTodoExtra(btn) {
 
 function _mergeQuickTodoExtras(item) {
   const extra = _quickTodoExtrasStore()[_quickTodoItemKey(item)] || {};
-  const time = extra.time != null && extra.time !== '' ? extra.time : item.time;
+  // ساعت/روزی که از «ساعت آزاد» برای کار اول انتخاب شده، با ادامه‌ی تایپ عنوان گم نمی‌شود
+  const pick = item.qIndex === 0 && typeof window !== 'undefined' ? window._tpQuickPick : null;
+  const time = extra.time != null && extra.time !== '' ? extra.time : (pick && pick.time) || item.time;
   const durationMin = extra.durationMin ? Number(extra.durationMin) : item.durationMin;
   const remindMin = extra.remindMin === '' || extra.remindMin == null ? null : Number(extra.remindMin);
   return {
     ...item,
+    dateJalali: extra.dateJalali || (pick && pick.date) || item.dateJalali,
     time,
     durationMin: time ? (durationMin || 30) : 0,
     note: extra.note || '',
@@ -6664,11 +6675,12 @@ function _updateQuickTodoPreview() {
   _tpQuickRefreshOpts(items);
   _tpCustomerSuggestRefresh();
   if (!items.length) {
+    if (!ta.value.trim()) { window._tpQuickPick = null; window._tpFreeDay = null; }
     _quickTodoSyncForm([], ta, defaults);
     _updateQuickTodoGcalCount(0);
     el.innerHTML = ta.value.trim()
       ? '<div style="font-size:11px;color:var(--amber)">کاری برای ثبت نمانده. متن را عوض کن یا حذف را برگردان.</div>'
-      : _tpQuickFreeHtml([_tpQuickFormDate() || defaults.dateJalali], [], defaults.assigneeId);
+      : ''; // ساعت‌های آزاد بدون متن پنهان است (.tp-quick-free:not(.is-relevant))؛ چیزی نگذار تا کادر خالی فاصله و پرش نسازد
     return;
   }
   const formSync = _quickTodoSyncForm(items, ta, defaults);
@@ -6712,7 +6724,7 @@ function _updateQuickTodoPreview() {
       const _rIdx = live.slice(0, idx).filter(x => _jalaliKey(x.dateJalali) === _jalaliToday()).length;
       const focusTag = (_rl[_rIdx] ? `<span class="tp-prio is-high">🔢 اولویت ${fa(_rl[_rIdx])}</span>` : '')
         + (item.priority === 'urgent' ? '<span class="tp-prio is-urgent">‼ فوری</span>' : item.priority === 'high' ? '<span class="tp-prio is-high">! بالا</span>' : '');
-      return `<div class="todo-quick-hit tp-qh${item.extraOpen ? ' is-open' : ''}${formActive ? ' is-form-active' : ''}" data-qk="${key}" style="--cat:${catMeta.color}">
+      return `<div class="todo-quick-hit tp-qh${item.extraOpen ? ' is-open' : ''}${formActive ? ' is-form-active' : ''}" data-qk="${key}" data-dk="${_jalaliKey(item.dateJalali)}" style="--cat:${catMeta.color}">
         <div class="todo-quick-hit-head">
           <div>
             <div class="tq-title">${escapeHtml(item.title)}${item.extraFilled ? ' ·' : ''} <span class="tp-cat-tag" style="--cat:${catMeta.color}">${catMeta.label}</span>${focusTag}</div>
@@ -6726,7 +6738,7 @@ function _updateQuickTodoPreview() {
         ${(item.subtasks || []).length ? `<div class="tq-subs">☑ ${fa(item.subtasks.length)} ریزکار: ${item.subtasks.slice(0, 6).map(escapeHtml).join('، ')}${item.subtasks.length > 6 ? '، …' : ''}</div>` : ''}
         ${dateWarn}${warn}${slotHtml}${extra}
       </div>`;
-    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpQuickFreeHtml(live.map(it => it.dateJalali), live, defaults.assigneeId);
+    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpQuickFreePickerHtml(live, defaults.assigneeId);
 }
 
 function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, presetCustomerId = null) {
@@ -6745,6 +6757,8 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   window._tpQuickCat = '';
   window._tpQuickFocus = false;
   window._tpQuickFocusRank = 0;
+  window._tpFreeDay = null;
+  window._tpQuickPick = null;
   window._tpQuickRankOpen = false;
   window._tpQuickListMode = '';
   window._tpFormOpen = false;
@@ -6782,7 +6796,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   openModal('✅ کار جدید', `
     <div class="form-group full todo-quick-box">
       <div class="todo-quick-input">
-        <textarea class="form-textarea" id="todo-quick" rows="1" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه"></textarea>
+        <textarea class="form-textarea" id="todo-quick" rows="2" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="${escapeHtml(_tpQuickPlaceholder())}"></textarea>
         <button type="button" class="tp-qhelp-btn${_tpQuickHelpSeen() ? '' : ' is-new'}" id="tp-qhelp-btn" onclick="_tpQuickHelpToggle()" aria-expanded="false" aria-controls="tp-qhelp" title="راهنمای نوشتن کار و میان‌برها">؟</button>
       </div>
       <div id="tp-qhelp" class="tp-qhelp" hidden></div>
@@ -6904,7 +6918,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   `, [
     {label: '+ ذخیره', cls: 'btn-primary', action: 'saveTodo()'},
     {label: 'ذخیره و بعدی', cls: 'btn-secondary', action: '_tpSaveTodoAndNext()'},
-  ], { overlayClass: 'tp-new-todo' });
+  ], { overlayClass: 'tp-new-todo' + (window._todoFormDraft && window._todoFormDraft.form ? '' : ' tp-form-collapsed') });
   setTimeout(() => {
     initDatePickers();
     _updateTodoEndPreview();
@@ -9716,14 +9730,14 @@ function _tpTodoDefaultAddDay() {
 }
 
 function _tpQuickOptsHtml() {
-  const chip = (key, label, color) => `<button type="button" class="tp-qo-chip${(window._tpQuickCat || '') === key ? ' is-on' : ''}" data-qcat="${key}" style="--cat:${color}" onclick="_tpQuickSetCat('${key}')">${key ? '<i class="tp-cat-dot"></i>' : ''}<span>${label}</span></button>`;
+  const chip = (key, label, color) => `<button type="button" class="tp-qo-chip${(window._tpQuickCat || '') === key ? ' is-on' : ''}" data-qcat="${key}" style="--cat:${color}" onclick="_tpQuickSetCat('${key}')"${key === 'routine' && window._tpQuickCat !== 'routine' ? ' hidden' : ''}>${key ? '<i class="tp-cat-dot"></i>' : ''}<span>${label}</span></button>`;
   const cats = _TP_TODO_CATS.filter(c => c.key !== 'all').map(c => chip(c.key, c.label, c.color)).join('');
   return `<div class="tp-quick-opts" id="tp-quick-opts">
     <div class="tp-qo-row">
       <div class="tp-qo-cats" role="radiogroup" aria-label="دسته">${chip('', 'خودکار', '#9d8fff')}${cats}</div>
       <div class="tp-qo-adds" aria-label="افزودن به کار">
       ${(() => { const _cn = _tpCustomerPickName(_tpCustomerPickState().id); return `<button type="button" class="tp-qo-chip tp-qo-customer${_cn || _tpCustomerPickState().open ? ' is-on' : ''}" id="tp-qo-customer" onclick="_tpQuickToggleCustomer()">${_cn ? '👤 ' + escapeHtml(_cn) : '👤 مشتری'}</button>`; })()}
-      <button type="button" class="tp-qo-chip tp-qo-form" id="tp-qo-form" onclick="_tpQuickToggleForm()" hidden>📝 فرم</button>
+      <button type="button" class="tp-qo-chip tp-qo-form" id="tp-qo-form" onclick="_tpQuickToggleForm()"${(_todoForms().length || _todoFormsCanManage()) ? '' : ' hidden'}>📝 فرم</button>
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()" aria-expanded="false" title="انتخاب شماره‌ی اولویت در لیست امروز (۱-۳-۵)">🔢 اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()" title="دعوت همکار به این کار">👥 همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
       </div>
@@ -10111,54 +10125,119 @@ function _tpHm(min) {
   const h = Math.floor(min / 60), m = min % 60;
   return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
 }
-function _tpQuickFreeHtml(dates, batch, assigneeId) {
-  const seen = new Set();
-  const days = [];
-  (dates || []).forEach(d => {
-    const k = _jalaliKey(d || '');
-    if (!k || seen.has(k)) return;
-    seen.add(k); days.push(d);
-  });
-  if (!days.length) return '';
-  const todayK = _jalaliKey(_todayJalaliStr());
-  const rows = days.slice(0, 2).map(day => {
-    const k = _jalaliKey(day);
-    if (k < todayK) return '';
-    const src = assigneeId
-      ? (_db.todos || []).filter(t => t && !t.done && !t.archived && t.time && _todoSameAssigneeId(t, assigneeId) && _jalaliKey(_todoScheduledDate(t) || t.date_jalali) === k)
-      : _tpTodoItemsForDay(day, true).filter(t => !t.done && t.time);
-    const busy = [];
-    src.forEach(t => { const st = _quickTodoMinutes(t.time); if (st != null) busy.push([st, st + Math.max(_todoDurationMinutes(t) || 30, 15)]); });
-    if (!assigneeId && typeof _tpSharedAccepted === 'function') {
-      _tpSharedAccepted().forEach(x => {
-        if (x.done || !x.time || _jalaliKey(x.date_jalali) !== k) return;
-        const st = _quickTodoMinutes(x.time);
-        if (st != null) busy.push([st, st + Math.max(Number(x.duration_min) || 30, 15)]);
-      });
-    }
-    (batch || []).forEach(it => { if (it.time && _jalaliKey(it.dateJalali) === k) { const st = _quickTodoMinutes(it.time); if (st != null) busy.push([st, st + (it.durationMin || 30)]); } });
-    let start = 8 * 60;
-    const end = 22 * 60;
-    if (k === todayK) { const n = new Date(); start = Math.max(start, Math.ceil((n.getHours() * 60 + n.getMinutes()) / 15) * 15); }
-    if (start >= end) return '';
-    busy.sort((a, b) => a[0] - b[0]);
-    const gaps = [];
-    let cur = start;
-    busy.forEach(([a, b]) => {
-      if (b <= cur) return;
-      if (a - cur >= 30) gaps.push([cur, Math.min(a, end)]);
-      cur = Math.max(cur, b);
+// ── ساعت‌های آزاد (۱۴۰۵/۰۹/۱۹): بازه‌های بلند به ساعت‌های رُند شکسته می‌شوند؛ پیش‌نمایش ۷ روز آینده را با زبانه نشان می‌دهد ──
+function _tpFreeBusy(day, batch, assigneeId) {
+  const k = _jalaliKey(day);
+  const src = assigneeId
+    ? (_db.todos || []).filter(t => t && !t.done && !t.archived && t.time && _todoSameAssigneeId(t, assigneeId) && _jalaliKey(_todoScheduledDate(t) || t.date_jalali) === k)
+    : _tpTodoItemsForDay(day, true).filter(t => !t.done && t.time);
+  const busy = [];
+  src.forEach(t => { const st = _quickTodoMinutes(t.time); if (st != null) busy.push([st, st + Math.max(_todoDurationMinutes(t) || 30, 15)]); });
+  if (!assigneeId && typeof _tpSharedAccepted === 'function') {
+    _tpSharedAccepted().forEach(x => {
+      if (x.done || !x.time || _jalaliKey(x.date_jalali) !== k) return;
+      const st = _quickTodoMinutes(x.time);
+      if (st != null) busy.push([st, st + Math.max(Number(x.duration_min) || 30, 15)]);
     });
-    if (end - cur >= 30) gaps.push([cur, end]);
-    const label = k === todayK ? 'امروز' : `${jalaliWeekdayName(day)} ${DateService.disp(_formatJalali(..._jalaliParse(day)))}`;
-    let text;
-    if (!busy.length) text = 'کل روز آزاد است';
-    else if (!gaps.length) text = 'تا ساعت ۲۲ وقت آزادی نمانده';
-    else text = 'آزاد ' + gaps.slice(0, 4).map(([a, b]) => `<span dir="ltr">${b >= end ? _tpHm(a) + '+' : _tpHm(a) + '–' + _tpHm(b)}</span>`).join(' · ');
-    return `<div class="tp-quick-free-row">🕒 <b>${escapeHtml(label)}</b>: ${text}</div>`;
-  }).join('');
-  const relevant = (batch || []).some(it => it && it.time);
-  return rows ? `<div class="tp-quick-free${relevant ? ' is-relevant' : ''}">${rows}</div>` : '';
+  }
+  (batch || []).forEach(it => { if (it && it.time && _jalaliKey(it.dateJalali) === k) { const st = _quickTodoMinutes(it.time); if (st != null) busy.push([st, st + (it.durationMin || 30)]); } });
+  return busy.sort((x, y) => x[0] - y[0]);
+}
+// شروع‌های ممکن در یک روز (۸ تا ۲۲) برای کاری به مدت dur: اول هر بازه‌ی آزاد + ساعت‌های رُند داخلش
+function _tpFreeSlots(day, batch, assigneeId, dur, max) {
+  const k = _jalaliKey(day);
+  const todayK = _jalaliKey(_todayJalaliStr());
+  if (k < todayK) return [];
+  const need = Math.max(Number(dur) || 30, 15);
+  let start = 8 * 60;
+  const end = 22 * 60;
+  if (k === todayK) { const n = new Date(); start = Math.max(start, Math.ceil((n.getHours() * 60 + n.getMinutes()) / 15) * 15); }
+  if (start + need > end) return [];
+  const gaps = [];
+  let cur = start;
+  _tpFreeBusy(day, batch, assigneeId).forEach(([a, b2]) => {
+    if (b2 <= cur) return;
+    if (a - cur >= need) gaps.push([cur, Math.min(a, end)]);
+    cur = Math.max(cur, b2);
+  });
+  if (end - cur >= need) gaps.push([cur, end]);
+  const out = [];
+  gaps.forEach(([a, b2]) => {
+    if (a % 60) out.push(a); // شروع بازه اگر رُند نیست (مثلاً ۱۱:۳۰ بعد از یک جلسه)
+    for (let t = Math.ceil(a / 60) * 60; t + need <= b2; t += 60) out.push(t);
+  });
+  return out.slice(0, max || 12);
+}
+function _tpFreeBtn(t, day) {
+  return `<button type="button" class="tp-free-pick" dir="ltr" data-day="${escapeHtml(day || '')}" onmousedown="event.preventDefault()" onclick="_tpFreePick(this,'${_tpHm(t)}')" title="ساعت ${_tpHm(t)}">${_tpHm(t)}</button>`;
+}
+function _tpFreeDayLabel(day, short) {
+  const k = _jalaliKey(day);
+  const t0 = _jalaliKey(_todayJalaliStr());
+  const t1 = _jalaliKey(_formatJalali(..._addDays(..._jalaliParse(_todayJalaliStr()), 1)));
+  if (k === t0) return 'امروز';
+  if (k === t1) return 'فردا';
+  const wd = jalaliWeekdayName(day);
+  return short ? `${wd} ${fa(_jalaliParse(day)[2])}` : `${wd} ${DateService.disp(_formatJalali(..._jalaliParse(day)))}`;
+}
+// زیر فیلدهای ساعت (جزئیات بیشتر، فرم): یک روز، ساعت‌های رُند
+function _tpQuickFreeHtml(dates, batch, assigneeId) {
+  const day = (dates || []).find(Boolean);
+  if (!day || _jalaliKey(day) < _jalaliKey(_todayJalaliStr())) return '';
+  const slots = _tpFreeSlots(day, batch, assigneeId, 30, 10);
+  const text = slots.length ? slots.map(t => _tpFreeBtn(t, '')).join(' ') : 'تا ساعت ۲۲ وقت آزادی نمانده';
+  return `<div class="tp-quick-free is-relevant"><div class="tp-quick-free-row">🕒 <b>${escapeHtml(_tpFreeDayLabel(day))}</b>: ${text}</div></div>`;
+}
+// پیش‌نمایش: زبانه‌ی ۷ روز آینده + ساعت‌های آزاد روز انتخابی برای اولین کار متن؛ کلیک ← تاریخ و ساعت همان کار
+function _tpQuickFreePickerHtml(live, assigneeId) {
+  if (!(live || []).length) return '';
+  const target = live[0];
+  const others = live.slice(1);
+  const dur = target.time ? (Number(target.durationMin) || 30) : (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30);
+  const tp = _jalaliParse(_todayJalaliStr());
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(_formatJalali(..._addDays(...tp, i)));
+  const keys = days.map(d => _jalaliKey(d));
+  const slotsOf = days.map(d => _tpFreeSlots(d, others, assigneeId, dur, 12));
+  let sel = keys.indexOf(window._tpFreeDay);
+  if (sel < 0) sel = keys.indexOf(_jalaliKey(target.dateJalali));
+  if (sel < 0) sel = Math.max(0, slotsOf.findIndex(x => x.length));
+  const tabs = days.map((d, i) => `<button type="button" class="tp-free-day${i === sel ? ' is-on' : ''}${slotsOf[i].length ? '' : ' is-full'}" onmousedown="event.preventDefault()" onclick="_tpFreeSetDay(${keys[i]})" aria-pressed="${i === sel}"${slotsOf[i].length ? '' : ' title="وقت آزادی نمانده"'}>${escapeHtml(_tpFreeDayLabel(d, true))}</button>`).join('');
+  const sl = slotsOf[sel];
+  const who = live.length > 1 ? ` برای «${escapeHtml(String(target.title || '').slice(0, 24))}»` : '';
+  return `<div class="tp-quick-free is-relevant tp-free2">
+    <div class="tp-free-head">🕒 ساعت آزاد${who} <small>(بزن تا تاریخ و ساعت گذاشته شود)</small></div>
+    <div class="tp-free-days" role="group" aria-label="روز">${tabs}</div>
+    <div class="tp-free-slots">${sl.length ? sl.map(t => _tpFreeBtn(t, days[sel])).join('') : '<span class="tp-free-none">این روز تا ساعت ۲۲ وقت آزادی ندارد</span>'}</div>
+  </div>`;
+}
+function _tpFreeSetDay(key) {
+  window._tpFreeDay = Number(key);
+  _updateQuickTodoPreview();
+}
+// کلیک روی بازه‌ی آزاد: زیر فیلد ساعت ← همان فیلد؛ در پیش‌نمایش ← ساعت اولین کارِ همان روز
+function _tpFreePick(btn, time) {
+  if (!btn || !time) return;
+  const fieldBox = btn.closest('#tp-time-free');
+  if (fieldBox) {
+    const input = fieldBox.previousElementSibling;
+    if (input && input.type === 'time') {
+      input.value = time;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    fieldBox.remove();
+    return;
+  }
+  // پیش‌نمایش: همیشه اولین کار (انتخاب‌گر برای همان ساخته شده)
+  const card = document.querySelector('#todo-quick-preview .todo-quick-hit');
+  const key = card ? decodeURIComponent(card.dataset.qk || '') : '';
+  if (!key) return;
+  const extras = _quickTodoExtrasStore();
+  if (extras[key]) { delete extras[key].time; delete extras[key].dateJalali; }
+  window._tpQuickPick = { time, date: btn.dataset.day || null };
+  if (btn.dataset.day) window._tpFreeDay = _jalaliKey(btn.dataset.day);
+  _updateQuickTodoPreview();
 }
 // ساعت‌های آزاد زیر فیلد ساعت، فقط وقتی کاربر روی آن است
 function _tpTimeFocusIn(ev) {
