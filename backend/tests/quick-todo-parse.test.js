@@ -439,3 +439,27 @@ test('empty form state is a clear call to action with a one-click customer-info 
   assert.match(todos, /formId: document\.getElementById\('todo-form-select'\) \? val\('todo-form-select'\) : null,/);
   assert.match(todos, /if \(quick && d\.quick\) \{ quick\.value = d\.quick; _updateQuickTodoPreview\(\); \}/);
 });
+
+test('quick todo category guess: shopping, meetings, routine and fallback (1405/09/19)', () => {
+  const ctx = load();
+  const g = (t, fb) => ctx._guessQuickTodoCategory(t, fb);
+  assert.equal(g('خرید: شیر، نان، تخم‌مرغ', 'general'), 'personal');
+  assert.equal(g('نون بخر', 'general'), 'personal');
+  assert.equal(g('نوبت دندانپزشکی', 'general'), 'clients'); // «نوبت» کلمه‌ی مشتری است
+  assert.equal(g('دکتر بچه‌ها', 'general'), 'personal');
+  assert.equal(g('جلسه با تیم فروش', 'personal'), 'general');
+  assert.equal(g('قرار با مهندس', 'personal'), 'general');
+  assert.equal(g('پیاده‌روی عصر', 'general'), 'routine');
+  assert.equal(g('تماس با فاطمه', 'personal'), 'clients');
+  // کلمه‌ی کامل: «شیراز» شیر نیست، «قرارداد» کاری است
+  assert.equal(g('سفر شیراز', 'routine'), 'routine');
+  assert.equal(g('قرارداد امضا', 'personal'), 'general');
+  assert.equal(g('یه چیزی', 'personal'), 'personal');
+});
+
+test('quick todo category guess uses customer name match when available', () => {
+  const ctx = load();
+  ctx._tpQuickCustomerMatch = t => (t.includes('حسن تبار') ? 7 : null);
+  assert.equal(ctx._guessQuickTodoCategory('فردا ۱۰ فاطمه حسن تبار', 'personal'), 'clients');
+  assert.equal(ctx._guessQuickTodoCategory('سفر شیراز', 'personal'), 'personal');
+});
