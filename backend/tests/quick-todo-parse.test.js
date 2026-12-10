@@ -539,3 +539,14 @@ test('typed shortcuts: #category and ! priority (1405/09/19)', () => {
   assert.equal(it.priority, '');
   assert.ok(it.title.includes('تخفیف'));
 });
+
+test('half-space (ZWNJ) typed by the user is kept in the title (1405/09/19)', () => {
+  const ctx = load();
+  const d = { todayJalali: TODAY, durationMin: 30, category: 'general' };
+  const it = ctx._parseQuickTodos('فردا ۱۰ صبح پیگیری پیش‌فاکتور سایت', d)[0];
+  assert.equal(it.title, 'پیگیری پیش‌فاکتور سایت');
+  assert.equal(it.time, '10:00');
+  assert.equal(it.category, 'clients');
+  assert.equal(ctx._parseQuickTodos('پس‌فردا جلسه', d)[0].title, 'جلسه');
+  assert.equal(ctx._guessQuickTodoCategory('پیاده روی عصر', 'general'), 'routine');
+});

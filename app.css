@@ -7202,3 +7202,40 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-mention-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tp-mention-row small { font-size:10.5px; color:var(--text3); }
 .tp-mention-empty { padding:8px 10px; font-size:12px; color:var(--text3); }
+.tp-suggest-h { padding:3px 9px 2px; font-size:10.5px; color:var(--text3); }
+.tp-suggest .tp-mention-ic { color:var(--text3); }
+
+/* ── کار جدید: دو گروه تراشه — «دسته» (یکی از چند) و «افزودنی‌ها» (۱۴۰۵/۰۹/۱۹) ── */
+.tp-new-todo .tp-qo-row { justify-content:space-between; align-items:center; gap:8px 12px; }
+.tp-new-todo .tp-qo-cats { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--border2); border-radius:11px; background:var(--bg2); flex:0 0 auto; }
+.tp-new-todo .tp-qo-cats .tp-qo-chip { border:0; border-radius:8px; padding:5px 11px; color:var(--text3); background:transparent; }
+.tp-new-todo .tp-qo-cats .tp-qo-chip:hover { color:var(--text); background:var(--bg3); }
+.tp-new-todo .tp-qo-cats .tp-qo-chip.is-on { color:var(--text); background:color-mix(in srgb, var(--cat, #7c6af7) 20%, var(--bg3)); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--cat, #7c6af7) 45%, transparent); }
+.tp-new-todo .tp-qo-adds { display:inline-flex; align-items:center; gap:2px; flex:0 0 auto; }
+.tp-new-todo .tp-qo-adds .tp-qo-chip { border:1px solid transparent; border-radius:8px; padding:5px 9px; color:var(--text3); background:transparent; }
+.tp-new-todo .tp-qo-adds .tp-qo-chip:hover { color:var(--text); background:var(--bg3); border-color:transparent; }
+.tp-new-todo .tp-qo-adds .tp-qo-chip.is-on { color:var(--accent2); background:color-mix(in srgb, var(--accent) 14%, transparent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); }
+@media (max-width: 640px) {
+  .tp-new-todo .tp-qo-row { flex-wrap:wrap; overflow:visible; }
+  .tp-new-todo .tp-qo-cats { max-width:100%; overflow-x:auto; scrollbar-width:none; }
+  .tp-new-todo .tp-qo-cats::-webkit-scrollbar { display:none; }
+  .tp-new-todo .tp-qo-adds { width:100%; overflow-x:auto; scrollbar-width:none; }
+}
+
+/* ── کار جدید: راهنما (۱۴۰۵/۰۹/۱۹) ── */
+.tp-qhelp-btn { position:absolute; top:11px; left:46px; z-index:3; width:26px; height:26px; border-radius:50%; border:1px solid var(--border2); background:var(--bg2); color:var(--text3); font-family:var(--font); font-size:13px; font-weight:800; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.tp-qhelp-btn:hover, .tp-qhelp-btn.is-on { color:var(--accent2); border-color:var(--accent); }
+.tp-qhelp-btn.is-new::after { content:''; position:absolute; top:-2px; right:-2px; width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--bg1, #151821); }
+.tp-new-todo .todo-quick-input textarea { padding-left:82px; }
+.tp-qhelp { margin-top:8px; padding:10px 12px; border:1px solid var(--border2); border-radius:12px; background:var(--bg2); font-size:12px; color:var(--text2); line-height:1.9; }
+.tp-qhelp[hidden] { display:none; }
+.tp-qhelp-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; color:var(--text); font-size:12.5px; }
+.tp-qhelp-x { border:0; background:transparent; color:var(--text3); font-size:18px; line-height:1; cursor:pointer; padding:0 4px; }
+.tp-qhelp-row { display:flex; gap:10px; padding:5px 0; border-top:1px dashed var(--border); }
+.tp-qhelp-k { flex:0 0 34px; text-align:center; color:var(--text); font-weight:800; }
+.tp-qhelp-t { flex:1; min-width:0; }
+.tp-qhelp kbd, .tp-qhelp code { font-family:var(--font); font-size:11px; padding:0 6px; border-radius:5px; border:1px solid var(--border2); background:var(--bg3); color:var(--text); white-space:nowrap; }
+.tp-qhelp-exs { display:flex; flex-wrap:wrap; gap:5px; margin-top:3px; }
+.tp-qhelp-ex { font-family:var(--font); font-size:11px; padding:2px 9px; border-radius:999px; border:1px dashed color-mix(in srgb, var(--accent) 55%, transparent); background:transparent; color:var(--accent2); cursor:pointer; }
+.tp-qhelp-ex:hover { background:color-mix(in srgb, var(--accent) 12%, transparent); }
+.tp-qhelp-foot { margin-top:4px; padding-top:6px; border-top:1px dashed var(--border); font-size:11.5px; color:var(--text3); }
