@@ -32,9 +32,32 @@ function dateKey(row, collection) {
   return Number(value) || 0;
 }
 
+// شماره با ارقام فارسی/عربی یا با فاصله و خط تیره هم پیدا شود (۱۴۰۵/۰۹/۱۹).
+function phoneDigits(value) {
+  const raw = String(value || '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  let d = raw.replace(/\D/g, '');
+  const intl = /^\s*(\+|00)/.test(raw);
+  // هم‌شکل با _tpPhoneCanonical در app.js: ‎+98/0098/98 و موبایل بدون صفر → 0…
+  if (d.startsWith('0098')) d = d.slice(4);
+  else if (d.startsWith('98') && (intl || d.length === 12)) d = d.slice(2);
+  else if (intl) return d;
+  if (d.length === 10 && (d.startsWith('9') || intl)) d = '0' + d;
+  return d;
+}
+// ستون‌های اختصاصی اکسل سرنخ‌ها (archive_data) هم در جستجوی پرونده‌ها/بایگانی پیدا شوند.
+function archiveDataValues(row) {
+  const data = row && row.archive_data && typeof row.archive_data === 'object' ? row.archive_data : null;
+  return data ? Object.values(data).map(v => String(v ?? '').trim()).filter(Boolean) : [];
+}
+
 function searchableText(row, collection) {
   const fieldsByCollection = {
-    students: [row?.name, row?.lname, row?.phone, row?.organization_name, row?.supplier_category],
+    students: [
+      row?.name, row?.lname, row?.phone, phoneDigits(row?.phone), row?.organization_name, row?.supplier_category,
+      row?.customer_category, ...archiveDataValues(row),
+    ],
     sessions: [row?.title, row?.note, row?.type],
     payments: [row?.note, row?.method],
     packages: [row?.note, row?.type_label],
@@ -66,7 +89,30 @@ function ensureChangeColumn(db) {
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_workspace_business_changed
     ON workspace_business_rows(storage_key,collection_key,changed_at,row_id)`);
+  reindexStudentSearchText(db);
   changeColumnReady.add(db);
+}
+
+// یک‌بار: search_text ردیف‌های قدیمی students با فیلدهای جدید (شماره بدون فاصله، دسته‌بندی، ستون‌های اختصاصی)
+// دوباره ساخته می‌شود. ردیف‌های جدید هنگام ذخیره خودشان درست ساخته می‌شوند.
+function reindexStudentSearchText(db) {
+  const name = 'students_search_text_v3';
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, applied_at TEXT DEFAULT (datetime(\'now\')))');
+    if (db.prepare('SELECT 1 FROM app_migrations WHERE name=?').get(name)) return;
+    const rows = db.prepare("SELECT storage_key,row_id,payload FROM workspace_business_rows WHERE collection_key='students'").all();
+    const update = db.prepare("UPDATE workspace_business_rows SET search_text=? WHERE storage_key=? AND collection_key='students' AND row_id=?");
+    db.transaction(() => {
+      for (const r of rows) {
+        let payload = null;
+        try { payload = JSON.parse(r.payload); } catch (_) { continue; }
+        update.run(searchableText(payload, 'students'), r.storage_key, r.row_id);
+      }
+      db.prepare('INSERT OR IGNORE INTO app_migrations(name) VALUES (?)').run(name);
+    })();
+  } catch (e) {
+    console.warn('[businessStore] students search reindex skipped:', e && e.message);
+  }
 }
 
 let lastChangeStamp = 0;
