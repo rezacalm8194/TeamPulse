@@ -188,8 +188,10 @@ function _sessDaySummaryInner(){
   const sw=(typeof META!=='undefined'&&META.sessionSingular)||'جلسه';
   const missing=rows.filter(r=>r.done&&!r.hasSession).length;
   const doneAll=rows.reduce((n,r)=>n+r.done,0), totalAll=rows.reduce((n,r)=>n+r.total,0);
+  // هیچ‌وقت خودش باز نمی‌شود (۱۴۰۵/۰۹/۱۹): با هر تیک یک «بی‌یادداشت» ساخته می‌شد و خلاصه باز می‌شد
+  // و بُرد را پایین هل می‌داد. فقط با کلیک کاربر باز/بسته می‌شود و همان حالت یادش می‌ماند.
   let open=window._sessDaySummaryOpen;
-  if(open==null){const h=new Date().getHours();open=h>=17||missing>0;}
+  if(open==null){try{open=localStorage.getItem('tp_sessions_day_summary_open')==='1';}catch(_){open=false;}}
   const list=rows.map(r=>{
     const status=r.hasSession?`<span class="sds-chip is-ok">✓ ${escapeHtml(sw)} ثبت شد</span>`
       :r.done?`<span class="sds-chip is-warn">${escapeHtml(sw)}‌ای ثبت نشده</span><button type="button" class="btn btn-primary btn-sm" onclick="_sessDaySummaryAddSession(${Number(r.sid)})">ثبت ${escapeHtml(sw)}</button>`
@@ -203,7 +205,7 @@ function _sessDaySummaryInner(){
 }
 function _sessDaySummaryHtml(){return `<div id="sessions-day-summary">${_sessDaySummaryInner()}</div>`;}
 function _sessDaySummaryRefresh(){const el=document.getElementById('sessions-day-summary');if(el)el.innerHTML=_sessDaySummaryInner();}
-function _sessDaySummaryToggle(open){window._sessDaySummaryOpen=!!open;}
+function _sessDaySummaryToggle(open){window._sessDaySummaryOpen=!!open;try{localStorage.setItem('tp_sessions_day_summary_open',open?'1':'0');}catch(_){}}
 function _sessDaySummaryAddSession(sid){
   const r=_sessDaySummaryRows().find(x=>Number(x.sid)===Number(sid));
   openAddSessionGeneral(Number(sid),r?_sessSessionTitleFromTask(r.title,sid):'');
