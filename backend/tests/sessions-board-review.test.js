@@ -108,7 +108,9 @@ test('column header keeps every action, with archive last inside the ⋯ menu', 
   const panel = slice(render, '<div class="scn-menu-panel">', '</details>');
   const lastButton = panel.lastIndexOf('<button');
   assert.match(panel.slice(lastButton), /archiveStudent\(/);
-  assert.match(render, /اقدام باز<\/button>/);
+  // ۱۴۰۵/۰۹/۱۹: برچسب جمع‌وجور «N اقدام» در ردیف اطلاعات؛ «+ ثبت جلسه» دکمه‌ی اصلی ردیف دکمه‌ها.
+  assert.match(render, /\$\{fa\(openFU\)\} اقدام<\/button>/);
+  assert.match(render, /class="scn-meta-row"/);
 });
 
 test('customer name search ignores spaces between first and last name and Arabic letters', () => {
