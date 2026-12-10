@@ -269,7 +269,29 @@ function _sessFinanceInfo(sid){
   const nextDue=dues.find(x=>x.k>=tk)||null;
   const pays=((typeof _rowsForStudent==='function'?_rowsForStudent('payments',sid):[])||[]).slice().sort((a,b)=>_jalaliKey(b.date_jalali)-_jalaliKey(a.date_jalali));
   const last=pays[0]||null;
-  return {balance:Number(s.balance)||0,wallet:Number(s.wallet)||0,totalPaid:Number(s.totalPaid)||0,nextDue,overdueDues,upcoming:dues.filter(x=>x.k>=tk).slice(0,3),last};
+  const debtBy=(Number(s.balance)||0)>0?_sessDebtBreakdown(raw,s):null;
+  return {balance:Number(s.balance)||0,wallet:Number(s.wallet)||0,totalPaid:Number(s.totalPaid)||0,nextDue,overdueDues,upcoming:dues.filter(x=>x.k>=tk).slice(0,3),last,debtBy};
+}
+// بدهی به تفکیک خدمت (۱۴۰۵/۰۹/۱۹): هر پکیجِ بدهی‌دار منهای دریافت‌های همان پکیج؛ دریافت‌های بدون پکیج
+// («بابت مانده»)، کیف پول و اضافه‌پرداخت‌ها از قدیمی‌ترین پکیج کم می‌شوند. جمعش دقیقاً همان مانده است.
+function _sessDebtBreakdown(raw,s){
+  const toman=c=>typeof _isTomanCurrency!=='function'||_isTomanCurrency(c);
+  const pk=(s.packages||[]).filter(p=>Number(p.due_total)>0).map(p=>({id:String(p.id),label:p.type_label||'خدمت',k:_jalaliKey(p.start_date||p.date_jalali||'')||0,rem:Number(p.due_total)||0}));
+  let pool=Number(s.wallet)||0, spread=false;
+  ((typeof _rowsForStudent==='function'?_rowsForStudent('payments',raw.id):[])||[]).filter(p=>toman(p.currency)).forEach(p=>{
+    const t=p.package_id!=null?pk.find(x=>x.id===String(p.package_id)):null;
+    if(t)t.rem-=Number(p.amount)||0; else pool+=Number(p.amount)||0;
+  });
+  pk.forEach(p=>{if(p.rem<0){pool+=-p.rem;p.rem=0;}});
+  pk.sort((a,b)=>a.k-b.k||(Number(a.id)-Number(b.id)));
+  pk.forEach(p=>{const u=Math.min(pool,p.rem);if(u>0)spread=true;p.rem-=u;pool-=u;});
+  const by=new Map(); pk.filter(p=>p.rem>0).forEach(p=>by.set(p.label,(by.get(p.label)||0)+p.rem));
+  return {items:[...by.entries()].map(([label,amount])=>({label,amount})).sort((a,b)=>b.amount-a.amount),spread};
+}
+function _sessDebtBreakdownHtml(f){
+  if(!f||!(f.balance>0)||!f.debtBy||f.debtBy.items.length<1)return '';
+  const chips=f.debtBy.items.map(x=>`<span class="sess-fin-svc"><b>${escapeHtml(x.label)}</b> ${_sessMoneyShort(x.amount)}</span>`).join('');
+  return `<div class="sess-fin-svcs" title="${f.debtBy.spread?'دریافت‌های بدون پکیج از قدیمی‌ترین خرید کم شده‌اند':''}">${chips}</div>`;
 }
 function _sessFinChipInner(sid){
   const f=_sessFinanceInfo(sid); if(!f)return '';
@@ -319,6 +341,7 @@ function _sessFinPopup(ev,sid){
   btns.push({label:'📑 صورتحساب کامل',cls:'btn-ghost',action:'_sessFinStatement()'});
   openModal(`💰 ${escapeHtml(name)}`,`<div class="sess-fin-pop">
     <div class="sess-fin-bal">مانده‌ی حساب: ${bal}</div>
+    ${_sessDebtBreakdownHtml(f)}
     ${dues?`<div class="sess-fin-dues">${dues}</div>`:'<div class="sess-fin-note">سررسید بازی ثبت نشده</div>'}
     <div class="sess-fin-note">${last}</div>
   </div>`,btns);
@@ -348,7 +371,7 @@ function _sessFinPrepHtml(sid){
   const due=f.overdueDues.slice(0,3).map(x=>dueRow(x,true)).join('')+f.upcoming.map(x=>dueRow(x,false)).join('');
   const last=f.last?`<div>آخرین دریافت: ${DateService.disp(f.last.date_jalali)} · ${fmt(f.last.amount)} ${escapeHtml(f.last.currency||'تومان')}</div>`:'<div>هنوز دریافتی ثبت نشده</div>';
   const wallet=f.wallet?`<div>کیف پول: ${fmt(f.wallet)} تومان</div>`:'';
-  return `<div class="sess-prep-sec"><div class="sess-prep-h" style="display:flex;align-items:center;gap:8px">💰 وضعیت مالی <button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="_sessOpenFinance(event,${Number(sid)})">صورتحساب</button></div><div>مانده‌ی حساب: ${bal}</div>${due}${last}${wallet}</div>`;
+  return `<div class="sess-prep-sec"><div class="sess-prep-h" style="display:flex;align-items:center;gap:8px">💰 وضعیت مالی <button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="_sessOpenFinance(event,${Number(sid)})">صورتحساب</button></div><div>مانده‌ی حساب: ${bal}</div>${_sessDebtBreakdownHtml(f)}${due}${last}${wallet}</div>`;
 }
 // ── آمادگی قبل از جلسه (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────────────
 // کلیک روی عنوان کار در نوار «امروز» (یا «📋 آمادگی جلسه» در منوی ⋯ ستون):
