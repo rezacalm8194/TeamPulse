@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-vaffdd62dba';
+const CACHE = 'team-pulse-static-vbfbdd7b0ea';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
 const CORE_ASSETS = [
   '/app',
@@ -130,15 +130,31 @@ self.addEventListener('fetch', event => {
 const _t = new Map();
 const NOTIFICATION_ICON = new URL('/app-icon-192-v3.png', self.location.origin).href;
 const NOTIFICATION_BADGE = new URL('/notification-badge.png', self.location.origin).href;
+// کلیک روی خود اعلان برنامه را باز می‌کند؛ پس دکمه‌ی «مشاهده» لازم نیست.
 function notificationActionsFor(data) {
   return data?.kind === 'todo' && data?.todoId
     ? [
         { action: 'done', title: 'انجام شد' },
-        { action: 'open', title: 'مشاهده' },
+        { action: 'snooze', title: '۱۰ دقیقه بعد' },
       ]
-    : [
-        { action: 'open', title: 'مشاهده' },
-      ];
+    : [];
+}
+
+const SNOOZE_MINUTES = 10;
+const IS_MOBILE_DEVICE = !!(self.navigator?.userAgentData?.mobile)
+  || /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator?.userAgent || '');
+
+function faDigits(value) {
+  return String(value || '').replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+}
+
+// «📋 عنوان» + «ساعت 09:00 — یادداشت» → «📋 عنوان · ۰۹:۰۰» + «یادداشت»
+function compactTodoNotification(title, body, data) {
+  if (data?.kind !== 'todo') return { title, body };
+  const m = String(body || '').match(/^(?:ساعت|زمان)\s+([0-9۰-۹:\s\-–]+?)\s*(?:—\s*([\s\S]*))?$/);
+  if (!m) return { title, body };
+  const time = faDigits(m[1].replace(/\s+/g, ' ').trim());
+  return { title: `${title} · ${time}`, body: (m[2] || '').trim() };
 }
 
 function assetUrl(value, fallback) {
@@ -147,12 +163,17 @@ function assetUrl(value, fallback) {
   try { return new URL(raw, self.location.origin).href; } catch { return fallback; }
 }
 
-async function displayAppNotification(title, options = {}) {
+async function displayAppNotification(rawTitle, options = {}) {
   const data = options.data || {};
+  const compact = compactTodoNotification(rawTitle, options.body || '', data);
+  const title = compact.title;
+  options = { ...options, body: compact.body };
+  // دسکتاپ: بدون لوگوی بزرگ، اعلان جمع‌وجورتر می‌شود. موبایل همان آیکون را نگه می‌دارد.
+  const bigIcon = IS_MOBILE_DEVICE ? { icon: assetUrl(options.icon, NOTIFICATION_ICON) } : {};
   const attempts = [
     {
       body: options.body || '',
-      icon: assetUrl(options.icon, NOTIFICATION_ICON),
+      ...bigIcon,
       badge: NOTIFICATION_BADGE,
       tag: options.tag || 'tp',
       data,
@@ -166,7 +187,7 @@ async function displayAppNotification(title, options = {}) {
     },
     {
       body: options.body || '',
-      icon: NOTIFICATION_ICON,
+      ...(IS_MOBILE_DEVICE ? { icon: NOTIFICATION_ICON } : {}),
       badge: NOTIFICATION_BADGE,
       tag: options.tag || 'tp',
       data,
@@ -175,7 +196,7 @@ async function displayAppNotification(title, options = {}) {
     },
     {
       body: options.body || '',
-      icon: NOTIFICATION_ICON,
+      ...(IS_MOBILE_DEVICE ? { icon: NOTIFICATION_ICON } : {}),
       tag: options.tag || 'tp',
       data,
     },
@@ -331,8 +352,34 @@ async function focusOrOpenApp(targetUrl = '/app', navigateExisting = true) {
   return clients.openWindow(absoluteUrl);
 }
 
+// «۱۰ دقیقه بعد»: سرور همین اعلان را ۱۰ دقیقه بعد دوباره به همین دستگاه می‌فرستد
+// (Service Worker نمی‌تواند ۱۰ دقیقه بیدار بماند). endpoint همین دستگاه کافی است،
+// مثل /resubscribe.
+async function snoozeNotification(notification) {
+  const data = notification.data || {};
+  const sub = await self.registration.pushManager.getSubscription();
+  if (!sub?.endpoint) return;
+  await fetch('/api/reminders/snooze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      endpoint: sub.endpoint,
+      title: notification.title || '',
+      body: notification.body || '',
+      tag: notification.tag || '',
+      todoId: data.todoId || null,
+      url: data.url || '/app#todolist',
+      minutes: SNOOZE_MINUTES,
+    }),
+  });
+}
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
+  if (event.action === 'snooze') {
+    event.waitUntil(snoozeNotification(event.notification).catch(() => {}));
+    return;
+  }
   const data = event.notification.data || {};
   const tag = event.notification.tag || '';
   const todoId = data.todoId || (tag.startsWith('todo-') ? tag.slice(5) : null);
