@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp9167f09a04';
+const TP_ASSET_V = 'tp57cf5d3d59';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -711,6 +711,16 @@ const DEFAULT_PKG_TYPES = [
   { id:6, key:'other',    label:'متفرقه', color:'#9399ab' },
 ];
 const DEFAULT_AUTOMATION = { stale_lead:true, session_followup:false, package_due:true, convert_onboarding:true, package_due_days:3, session_followup_days:3 };
+// ۱۴۰۵/۰۹/۱۹: پیش‌فرض قدیمی شغل «فروشگاه» برای بخش جلسات «خرید / خریدها» بود و با «ثبت خرید / تاریخچه خریدها»ی
+// واقعی (مالی) قاطی می‌شد. حساب‌هایی که هنوز دقیقاً همان پیش‌فرض را دارند «مراجعه / مراجعه‌ها» نمایش داده می‌شوند.
+// فقط نمایش است؛ داده‌ی حساب دست نمی‌خورد تا صاحب حساب در تنظیمات ذخیره کند.
+function _metaLegacyTerms(m) {
+  if (!m || typeof m !== 'object') return m;
+  if (String(m.sessionSingular || '').trim() === 'خرید' && String(m.sessionPlural || '').trim() === 'خریدها') {
+    return { ...m, sessionSingular: 'مراجعه', sessionPlural: 'مراجعه‌ها' };
+  }
+  return m;
+}
 const DEFAULT_META = { entitySingular:'شاگرد', entityPlural:'شاگردان', sessionSingular:'جلسه', sessionPlural:'جلسات', appTitle:'TeamPulse', appLanguage:'fa', archive_stale_days:14, automation:{...DEFAULT_AUTOMATION} };
 
 function _appTimeZone() {
@@ -3828,7 +3838,7 @@ window.api = {
   openExternal: (url)=>{ window.open(url,'_blank','noopener,noreferrer'); return _P(true); },
 
   meta: {
-    get: ()=>_P({..._db.meta}),
+    get: ()=>_P(_metaLegacyTerms({..._db.meta})),
     update: (p)=>{ _db.meta={..._db.meta,...p}; _save(); return _P({..._db.meta}); },
     currencies: ()=>_P([..._ALL_CURRENCIES]),
   },
@@ -3926,10 +3936,34 @@ window.api = {
       _save(true,{urgent:true});return _P({ok:true,count:ids.size});
     },
     setArchived: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const wasArchived=!!s.archived;if(s.archived&&!p.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=new Date().toISOString();s.archived=!!p.archived;s.last_activity_at=new Date().toISOString();s.updated_at=s.last_activity_at;if(wasArchived&&!p.archived)_automationOnConvertToCustomer(s);_save(true,{urgent:true});} return _P({ok:true}); },
+    // ورود اکسل با «به‌روز کن» (۱۴۰۵/۰۹/۱۹): فقط افراد بایگانی‌شده؛ فقط مقدارهای پُر جایگزین می‌شوند.
+    updateArchivedFromImport: (payload)=>{
+      const items=Array.isArray(payload?.items)?payload.items:[];
+      const touchedAt=new Date().toISOString();let count=0;
+      _db.archive_categories=Array.isArray(_db.archive_categories)?_db.archive_categories:[];
+      _db.archive_relationship_statuses=Array.isArray(_db.archive_relationship_statuses)?_db.archive_relationship_statuses:[];
+      items.forEach(({id,row})=>{
+        const s=_db.students.find(x=>Number(x.id)===Number(id));
+        if(!s||!s.archived||!row)return;
+        const set=(field,value)=>{value=String(value??'').trim();if(value)s[field]=value;};
+        ['name','lname','phone','organization_name','customer_category','relationship_status'].forEach(f=>set(f,row[f]));
+        if(String(row.referral_source||'').trim()&&row.referral_source!=='متفرقه')set('referral_source',row.referral_source);
+        set('date_jalali',row.date);
+        if(String(row.description||'').trim()){s.description=String(row.description).trim();s.address=s.description;}
+        const data={...(s.archive_data||{})};
+        Object.entries(row.archive_data||{}).forEach(([k,v])=>{if(String(v??'').trim())data[k]=String(v).trim();});
+        s.archive_data=data;s.updated_at=touchedAt;
+        if(s.customer_category&&!_db.archive_categories.includes(s.customer_category))_db.archive_categories.push(s.customer_category);
+        if(s.relationship_status&&!_db.archive_relationship_statuses.includes(s.relationship_status))_db.archive_relationship_statuses.push(s.relationship_status);
+        count++;
+      });
+      if(count)_save(true,{urgent:true});
+      return _P({ok:true,count});
+    },
     addArchivedBulk: (payload)=>{
       const rows=Array.isArray(payload)?payload:(payload?.rows||[]);
       const columns=Array.isArray(payload?.columns)?payload.columns:[];
-      if(columns.length){_db.archive_columns=normalizeArchiveColumns(columns);if(!_db.archive_columns.some(x=>archiveFieldForHeader(x)==='referral_source')){const i=_db.archive_columns.findIndex(x=>archiveFieldForHeader(x)==='customer_category');_db.archive_columns.splice(i>=0?i+1:_db.archive_columns.length,0,'نحوه آشنایی');}}
+      if(columns.length){const _prevCols=Array.isArray(_db.archive_columns)?_db.archive_columns:[];const _prevKeys=new Set(_prevCols.map(archiveHeaderKey));_db.archive_columns=normalizeArchiveColumns([..._prevCols,...columns.filter(c=>!_prevKeys.has(archiveHeaderKey(c)))]);if(!_db.archive_columns.some(x=>archiveFieldForHeader(x)==='referral_source')){const i=_db.archive_columns.findIndex(x=>archiveFieldForHeader(x)==='customer_category');_db.archive_columns.splice(i>=0?i+1:_db.archive_columns.length,0,'نحوه آشنایی');}}
       const added=[];
       (rows||[]).forEach(p=>{
         const name=String(p.name||'').trim(), lname=String(p.lname||'').trim();
@@ -9288,7 +9322,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'instructions', label:'مرکز دانش', icon:'💡', desc:'یادداشت‌ها، پوشه‌ها و فایل‌های دانشی'},
   {key:'staff', label:'حساب پرسنل و اعضا', icon:'💼', desc:'پرسنل، اعضای پرداختی، نقش‌ها، حقوق و یادآوری‌ها'},
   {key:'customerlist', label:'دانلود اکسل مشتریان', icon:'⬇', desc:'خروجی اکسل از فهرست مشتریان در بخش پرونده‌ها'},
-  {key:'archive', label:'بایگانی', icon:'🗃️', desc:'مشاهده و بازیابی موارد بایگانی‌شده'},
+  {key:'archive', label:'سرنخ‌ها و بایگانی', icon:'🗃️', desc:'سرنخ‌ها، ورود از اکسل و افراد بایگانی‌شده'},
   {key:'families', label:'حساب مشتری', icon:'👨‍👩‍👧', desc:'پرونده مالی مشتریان، مانده حساب و گروه‌های مشترک'},
   {key:'payments', label:'حساب مشتریان', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
   {key:'reminders', label:'یادآوری', icon:'🔔', desc:'یادآوری‌های مالی و سررسیدها'},
@@ -11034,14 +11068,14 @@ function updatePageTitle() {
   document.body.classList.toggle('primary-mobile-page', ['goals','habits','todolist'].includes(currentPage));
   const titles = {
     home: 'داشبورد',
-    students: 'امور مشتریان',
-    payments: 'حساب مشتریان',
+    students: `امور ${_entityWordPlain(true)}`,
+    payments: `حساب ${_entityWordPlain(true)}`,
     purchases: 'تاریخچه کل فروش ها',
-    sessions: 'امور مشتریان',
-    families: 'حساب مشتریان',
-    reminders: 'حساب مشتریان',
+    sessions: `امور ${_entityWordPlain(true)}`,
+    families: `حساب ${_entityWordPlain(true)}`,
+    reminders: `حساب ${_entityWordPlain(true)}`,
     customerlist: `لیست ${_entityWordPlain(true)}`,
-    archive: `بایگانی ${_entityWordPlain(true)}`,
+    archive: 'سرنخ‌ها و بایگانی',
     staff: 'حساب پرسنل و اعضا',
     instructions: 'مرکز دانش',
     todolist: 'فهرست کارها',
@@ -11442,12 +11476,13 @@ function applyMetaToUI() {
   document.getElementById('app-title').textContent = META.appTitle || 'TeamPulse';
   document.getElementById('app-subtitle').textContent = `مدیریت ${_entityWordPlain(true)}`;
   document.getElementById('logo-icon').textContent = (META.appTitle || 'س').charAt(0);
-  document.getElementById('nav-label-students').textContent = 'امور مشتریان';
+  document.getElementById('nav-label-students').textContent = `امور ${_entityWordPlain(true)}`;
+  { const _ns = document.querySelector('.nav-item[data-page="students"]'); if (_ns) _ns.title = `امور ${_entityWordPlain(true)}`; }
   document.getElementById('nav-label-sessions').textContent = META.sessionPlural || 'جلسات';
   const customerListLabel = document.getElementById('nav-label-customerlist');
   if (customerListLabel) customerListLabel.textContent = `لیست ${_entityWordPlain(true)}`;
   const archiveLabel = document.getElementById('nav-label-archive');
-  if (archiveLabel) archiveLabel.textContent = `بایگانی ${_entityWordPlain(true)}`;
+  if (archiveLabel) archiveLabel.textContent = 'سرنخ‌ها و بایگانی';
   document.title = (META.appTitle || 'TeamPulse');
   updatePageTitle();
   _applyTeamAccessToNav();
@@ -12034,7 +12069,7 @@ function studentSectionNav(active) {
   const items = [
     { page: 'sessions', label: META.sessionPlural || 'جلسات', cls: 'students-tab-sessions' },
     { page: 'students', label: 'پرونده‌ها' },
-    { page: 'archive', label: 'بایگانی' },
+    { page: 'archive', label: 'سرنخ‌ها و بایگانی' },
   ].filter(item => typeof _teamCan !== 'function' || _teamCan(item.page));
   return `<div class="students-section-nav" aria-label="بخش‌های ${plural}">
     ${items.map(item => `<button class="${[active === item.page ? 'active' : '', item.cls || ''].filter(Boolean).join(' ')}" onclick="goStudentSection('${item.page}')">${escapeHtml(item.label)}</button>`).join('')}
@@ -12466,7 +12501,11 @@ async function _openLinkedCustomer(id) {
   if (!archiveStudents.some(x => Number(x.id) === Number(id))) {
     try { archiveStudents = await window.api.students.getArchived(); } catch (e) {}
   }
-  if (!archiveColumns.length) archiveColumns = [...ARCHIVE_DEFAULT_COLUMNS];
+  if (!archiveColumns.length) {
+    let saved = [];
+    try { saved = await window.api.students.getArchiveColumns(); } catch (e) {}
+    archiveColumns = archiveDisplayColumns(saved, archiveStudents);
+  }
   openArchivePersonDetail(Number(id));
 }
 function studentPinnedNoteHtml(s) {
@@ -17568,6 +17607,23 @@ function archiveFieldForHeader(label){
   return Object.keys(aliases).find(field=>aliases[field].includes(k))||'';
 }
 function normalizeArchiveColumns(columns){const result=[];let hasDescription=false;(columns||[]).map(x=>String(x||'').trim()).filter(Boolean).forEach(label=>{if(archiveFieldForHeader(label)==='description'){if(hasDescription)return;hasDescription=true;result.push('توضیحات');return;}result.push(label);});return result;}
+// ستون‌های نمایشی بایگانی (۱۴۰۵/۰۹/۱۹): ستون‌های پیش‌فرض + ستون‌های اختصاصی که کاربر از فایل اکسل خودش
+// وارد کرده (ستونی که به هیچ فیلد شناخته‌شده‌ای نمی‌خورد). قبلاً فقط پیش‌فرض‌ها نمایش داده می‌شد و
+// داده‌ی ستون‌های اختصاصی با اینکه ذخیره شده بود، هیچ‌جا دیده نمی‌شد. ستون اختصاصیِ کاملاً خالی نمایش داده نمی‌شود.
+function archiveDisplayColumns(saved,students){
+  const cols=[...ARCHIVE_DEFAULT_COLUMNS];
+  const seen=new Set(cols.map(archiveHeaderKey));
+  const rows=Array.isArray(students)?students:[];
+  (Array.isArray(saved)?saved:[]).forEach(label=>{
+    label=String(label||'').trim();
+    if(!label||archiveFieldForHeader(label))return;
+    const key=archiveHeaderKey(label);
+    if(!key||seen.has(key))return;
+    if(!rows.some(r=>String(r?.archive_data?.[key]??'').trim()))return;
+    seen.add(key);cols.push(label);
+  });
+  return cols;
+}
 function archiveColumnValue(s,label){const field=archiveFieldForHeader(label);if(field==='full_name')return [s.name,s.lname].filter(Boolean).join(' ').trim();if(field)return field==='date_jalali'?(DateService.disp(s[field])||''):String(s[field]??'');return String(s.archive_data?.[archiveHeaderKey(label)]??'');}
 function archiveColumnClass(label){const field=archiveFieldForHeader(label);if(archiveHeaderKey(label)==='شهر')return 'archive-col-city';return ({full_name:'archive-col-name',name:'archive-col-name',lname:'archive-col-name',phone:'archive-col-phone',organization_name:'archive-col-org',customer_category:'archive-col-category',referral_source:'archive-col-referral',description:'archive-col-need',relationship_status:'archive-col-status',date_jalali:'archive-col-date'})[field]||'';}
 function archiveStatusClass(value){const k=archiveHeaderKey(value);return ({'نیازمندپیگیری':'archive-status-followup','ناموفق':'archive-status-failed','تماسگرفتهشد':'archive-status-contacted','جلسه':'archive-status-meeting'})[k]||'';}
@@ -17733,18 +17789,23 @@ async function renderArchive() {
   _warmXlsxLibrary();
   updateTopbarActions('');
   const archiveData = await Promise.all([window.api.students.getArchived(),window.api.students.getArchiveColumns(),window.api.students.getArchiveOptions()]);
-  archiveStudents=sortArchiveFieldReferralsFirst(archiveData[0]);archiveColumns=[...ARCHIVE_DEFAULT_COLUMNS];archiveCategoryOptions=archiveData[2].categories;archiveStatusOptions=archiveData[2].statuses;
+  archiveStudents=sortArchiveFieldReferralsFirst(archiveData[0]);archiveColumns=archiveDisplayColumns(archiveData[1],archiveStudents);archiveCategoryOptions=archiveData[2].categories;archiveStatusOptions=archiveData[2].statuses;
   try{_runAutomationScans();}catch(e){}
   const html = `${studentSectionNav('archive')}<div class="table-card">
     <div class="archive-toolbar">
       <div class="archive-toolbar-head">
-        <div><div class="title">🗃 فهرست بایگانی</div><div class="archive-sheet-count" id="archive-count">${fa(archiveStudents.length)} نفر</div></div>
-        <div class="archive-toolbar-actions"><button class="btn btn-primary btn-sm" onclick="openArchiveImport()">📥 ورود از Excel</button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal()">＋ افزودن دستی</button><button class="btn btn-ghost btn-sm" onclick="exportArchiveExcel()">⬇ دانلود Excel</button></div>
+        <div><div class="title">🗃 سرنخ‌ها و بایگانی</div><div class="archive-sheet-count" id="archive-count">${fa(archiveStudents.length)} نفر</div></div>
+        <div class="archive-toolbar-actions"><button class="btn btn-primary btn-sm" onclick="openArchiveImport()">📥 <span class="ab-full">ورود از Excel</span><span class="ab-short">ورود اکسل</span></button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal()">＋ <span class="ab-full">افزودن دستی</span><span class="ab-short">افزودن</span></button><button class="btn btn-ghost btn-sm" onclick="exportArchiveExcel()">⬇ <span class="ab-full">دانلود Excel</span><span class="ab-short">دانلود</span></button></div>
       </div>
       <div class="archive-toolbar-filters">
-        ${archiveViewControlsHtml()}
-        <label class="archive-control"><span class="archive-control-label">دسته‌بندی</span><select class="form-select archive-category-filter" id="archive-category-filter" aria-label="نمایش بر اساس دسته‌بندی" onchange="applyArchiveFilters()">${archiveCategoryFilterOptionsHtml()}</select></label>
-        <label class="archive-control archive-control-search"><span class="archive-control-label">جستجو</span><input class="form-input archive-search" id="archive-search" placeholder="جست‌وجو در تمام ستون‌های بایگانی..." value="${escapeHtml(archiveSearchQuery)}" oninput="queueArchiveSearch()"></label>
+        <div class="archive-filter-panel${window._tpArchiveFiltersOpen?' open':''}" id="archive-filter-panel">
+          ${archiveViewControlsHtml()}
+          <label class="archive-control"><span class="archive-control-label">دسته‌بندی</span><select class="form-select archive-category-filter" id="archive-category-filter" aria-label="نمایش بر اساس دسته‌بندی" onchange="applyArchiveFilters()">${archiveCategoryFilterOptionsHtml()}</select></label>
+        </div>
+        <div class="archive-search-row">
+          <label class="archive-control archive-control-search"><span class="archive-control-label">جستجو</span><input class="form-input archive-search" id="archive-search" placeholder="جست‌وجو در سرنخ‌ها و بایگانی..." value="${escapeHtml(archiveSearchQuery)}" oninput="queueArchiveSearch()"></label>
+          <button type="button" class="btn btn-ghost archive-filter-toggle${window._tpArchiveFiltersOpen?' active':''}" id="archive-filter-toggle" aria-expanded="${window._tpArchiveFiltersOpen?'true':'false'}" aria-controls="archive-filter-panel" onclick="toggleArchiveFilters()">⚙ فیلتر<span class="archive-filter-badge" id="archive-filter-badge"></span></button>
+        </div>
       </div>
     </div>
     <div class="archive-bulkbar" id="archive-bulkbar"><span class="archive-selected-count" id="archive-selected-count"></span><button class="btn btn-ghost btn-sm" onclick="selectAllArchiveRows()">☑ انتخاب همه</button><button class="btn btn-primary btn-sm" onclick="bulkConvertArchive()">✓ تبدیل به مشتری</button><button class="btn btn-ghost btn-sm" onclick="bulkSetArchiveCategory()">🏷 دسته‌بندی</button><button class="btn btn-ghost btn-sm" onclick="bulkSetArchiveStatus()">📞 وضعیت ارتباط</button><button class="btn btn-danger btn-sm" onclick="bulkDeleteArchive()">🗑 حذف کامل</button><button class="btn btn-ghost btn-sm" onclick="clearArchiveSelection()">لغو انتخاب</button></div>
@@ -17764,6 +17825,7 @@ async function renderArchive() {
 function paintArchiveRows(rows) {
   const body=document.getElementById('archive-tbody'),mobile=document.getElementById('archive-mobile-list'); if(!body)return;
   archiveVisibleRows=rows;
+  try{updateArchiveFilterBadge();}catch(e){}
   document.getElementById('archive-count').textContent=`${fa(rows.length)} نفر${archiveCategoryFilter==='__empty__'?' · بدون دسته‌بندی':(archiveCategoryFilter?` · ${archiveCategoryFilter}`:'')}`;
   const pipelineMode=archiveViewMode()==='pipeline';
   if(pipelineMode){
@@ -17779,13 +17841,25 @@ function paintArchiveRows(rows) {
     ${archiveColumns.map(c=>`<td class="${archiveColumnClass(c)}">${archiveTableCellHtml(s,c)}</td>`).join('')}
     <td class="archive-operation-col" onclick="event.stopPropagation()">${archiveActivityHtml(s)}<div class="archive-actions"><button class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button class="btn btn-primary btn-sm" onclick="convertArchiveToCustomer(${s.id})">✓ تبدیل به مشتری</button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️</button><button class="btn btn-danger btn-sm" onclick="deleteArchivePerson(${s.id})">🗑</button></div></td></tr>`).join('')
     :`<tr><td colspan="${archiveColumns.length+3}"><div class="empty"><span>📦</span>${archiveEmptyMessage()}</div></td></tr>`;
-  if(mobile)mobile.innerHTML=rows.length?rows.map(s=>{const fullName=`${escapeHtml(s.name||'')} ${escapeHtml(s.lname||'')}`.trim()||'بدون نام',city=archiveColumnValue(s,'شهر')||'—',category=s.customer_category||'—',referral=s.referral_source||'متفرقه',startDate=DateService.disp(s.date_jalali)||'—',phone=String(s.phone||'').trim(),tel=phone.replace(/[^\d+]/g,'');return `<article class="archive-mobile-card${archiveSelectedIds.has(Number(s.id))?' selected':''}" data-archive-mobile-id="${s.id}"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<div class="archive-mobile-title">${escapeHtml(fullName)}</div>${archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions)}</div>${archiveActivityHtml(s)}<div class="archive-mobile-sub">${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><div class="archive-mobile-phone">☎ ${escapeHtml(phone||'—')}</div><div class="archive-mobile-meta">${escapeHtml(category)} · ${escapeHtml(city)} · ${escapeHtml(referral)}</div><button type="button" class="archive-details-toggle" aria-expanded="false" onclick="toggleArchiveMobileCard(${s.id},this)">جزئیات <span class="archive-details-chevron">⌄</span></button><div class="archive-mobile-quick-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}">☎ تماس</a>`:'<button class="btn btn-ghost btn-sm" disabled>☎ تماس</button>'}<button type="button" class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button><button type="button" class="btn btn-ghost btn-sm archive-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button></div><div class="archive-mobile-expand"><div class="archive-mobile-grid"><div class="archive-mobile-field"><small>نحوه آشنایی</small><span>${escapeHtml(referral)}</span></div><div class="archive-mobile-field"><small>تاریخ شروع همکاری</small><span>${escapeHtml(startDate)}</span></div><div class="archive-mobile-field full"><small>توضیحات</small><span title="${escapeHtml(s.description||'')}">${escapeHtml(s.description||'—')}</span></div></div><div class="archive-mobile-actions"><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️ ویرایش اطلاعات</button></div></div></article>`;}).join(''):`<div class="empty"><span>📦</span>${archiveEmptyMessage()}</div>`;
+  if(mobile)mobile.innerHTML=rows.length?rows.map(s=>{const fullName=`${escapeHtml(s.name||'')} ${escapeHtml(s.lname||'')}`.trim()||'بدون نام',city=archiveColumnValue(s,'شهر')||'—',category=s.customer_category||'—',referral=s.referral_source||'متفرقه',startDate=DateService.disp(s.date_jalali)||'—',phone=String(s.phone||'').trim(),tel=phone.replace(/[^\d+]/g,'');return `<article class="archive-mobile-card${archiveSelectedIds.has(Number(s.id))?' selected':''}" data-archive-mobile-id="${s.id}"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<div class="archive-mobile-title">${escapeHtml(fullName)}</div>${archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions)}</div>${archiveActivityHtml(s)}<div class="archive-mobile-sub">${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><div class="archive-mobile-phone">☎ ${escapeHtml(phone||'—')}</div><div class="archive-mobile-meta">${escapeHtml(category)} · ${escapeHtml(city)} · ${escapeHtml(referral)}</div><button type="button" class="archive-details-toggle" aria-expanded="false" onclick="toggleArchiveMobileCard(${s.id},this)">جزئیات <span class="archive-details-chevron">⌄</span></button><div class="archive-mobile-quick-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}">☎ تماس</a>`:'<button class="btn btn-ghost btn-sm" disabled>☎ تماس</button>'}<button type="button" class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button><button type="button" class="btn btn-ghost btn-sm archive-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button></div><div class="archive-mobile-expand"><div class="archive-mobile-grid"><div class="archive-mobile-field"><small>نحوه آشنایی</small><span>${escapeHtml(referral)}</span></div><div class="archive-mobile-field"><small>تاریخ شروع همکاری</small><span>${escapeHtml(startDate)}</span></div><div class="archive-mobile-field full"><small>توضیحات</small><span title="${escapeHtml(s.description||'')}">${escapeHtml(s.description||'—')}</span></div>${archiveColumns.filter(c=>!archiveFieldForHeader(c)&&!ARCHIVE_DEFAULT_COLUMNS.includes(c)).map(c=>{const v=archiveColumnValue(s,c);return v?`<div class="archive-mobile-field"><small>${escapeHtml(c)}</small><span>${escapeHtml(v)}</span></div>`:'';}).join('')}</div><div class="archive-mobile-actions"><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️ ویرایش اطلاعات</button></div></div></article>`;}).join(''):`<div class="empty"><span>📦</span>${archiveEmptyMessage()}</div>`;
   paintArchivePipeline(rows);
   updateArchiveBulkbar();
 }
 
 let archiveStaleFilter='';
 function archiveViewMode(){try{return localStorage.getItem('tp_archive_view')==='pipeline'?'pipeline':'table';}catch{return 'table';}}
+// موبایل (۱۴۰۵/۰۹/۱۹): فیلترها پشت دکمه «فیلتر» جمع می‌شوند تا لیست افراد از صفحه اول دیده شود.
+function toggleArchiveFilters(){
+  window._tpArchiveFiltersOpen=!window._tpArchiveFiltersOpen;
+  const panel=document.getElementById('archive-filter-panel'),btn=document.getElementById('archive-filter-toggle');
+  if(panel)panel.classList.toggle('open',window._tpArchiveFiltersOpen);
+  if(btn){btn.classList.toggle('active',window._tpArchiveFiltersOpen);btn.setAttribute('aria-expanded',window._tpArchiveFiltersOpen?'true':'false');}
+}
+function updateArchiveFilterBadge(){
+  const el=document.getElementById('archive-filter-badge');if(!el)return;
+  const n=(archiveViewMode()==='pipeline'?1:0)+(archiveStaleFilter?1:0)+(archiveCategoryFilter?1:0);
+  el.textContent=n?fa(n):'';el.style.display=n?'':'none';
+}
 function setArchiveViewMode(value){try{localStorage.setItem('tp_archive_view',value);}catch{}applyArchiveFilters();}
 function setArchiveStaleFilter(value){archiveStaleFilter=value;applyArchiveFilters();}
 function setArchiveStaleDays(value){const days=Number(value);if(!Number.isInteger(days)||days<1){showToast('تعداد روز باید عدد صحیح مثبت باشد','error');return;} _db.meta.archive_stale_days=days;_save();applyArchiveFilters();}
@@ -18030,10 +18104,17 @@ async function exportArchiveExcel(){
 }
 
 let archiveImportRows=[],archiveImportColumns=[];
+// روی گوشی، فیلتر accept باعث می‌شد فایل xlsx دریافتی از واتس‌اپ/تلگرام (که نوعش application/octet-stream ثبت شده)
+// در پنجره انتخاب فایل خاکستری و غیرقابل‌انتخاب شود؛ برای همین روی دستگاه لمسی فیلتر نمی‌گذاریم و بعد از انتخاب بررسی می‌کنیم.
+function _archiveFileAcceptAttr(){
+  try{if(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches)return '';}catch(e){}
+  return 'accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"';
+}
 function openArchiveImport(){
-  openModal('📥 افزودن گروهی با Excel',`<div class="tp-desc archive-import-help">ردیف اول فایل باید عنوان ستون‌ها باشد. <b>عنوان، ترتیب و تمام ستون‌های فایل شما عیناً در جدول بایگانی نمایش داده می‌شود</b> و ستون ناشناخته‌ای حذف نخواهد شد.<br>برای تبدیل درست به پرونده، وجود ستون نام یا نام خانوادگی پیشنهاد می‌شود.</div><input type="file" id="archive-file" class="form-input" accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت و استفاده از همین ستون‌ها',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
+  openModal('📥 افزودن گروهی با Excel',`<div class="tp-desc archive-import-help">هر فایل اکسل یا CSV با هر ستونی قبول است. بعد از انتخاب فایل، کنار هر ستون مشخص کنید چه اطلاعاتی است؛ برنامه حدس اولیه را می‌زند. ستون‌هایی که به هیچ مورد نمی‌خورند با همان اسم خودشان به‌عنوان <b>ستون اختصاصی</b> نگه داشته می‌شوند.</div><input type="file" id="archive-file" class="form-input" ${_archiveFileAcceptAttr()} onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت در بایگانی',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
   archiveImportRows=[];
   archiveImportColumns=[];
+  archiveImportMatrix=[];archiveImportMap=[];archiveImportFileName='';archiveImportDupMode='skip';
 }
 function mapArchiveImportRow(row){
   const data={};
@@ -18058,9 +18139,19 @@ function mapArchiveImportRow(row){
   result.referral_source=String(result.referral_source||'').trim()||'متفرقه';
   return result;
 }
+function _archiveDecodeText(bytes){
+  if(bytes[0]===0xFF&&bytes[1]===0xFE)return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  if(bytes[0]===0xFE&&bytes[1]===0xFF)return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^﻿/,'');}
+  catch(e){
+    try{return new TextDecoder('windows-1256').decode(bytes);}
+    catch(e2){return new TextDecoder('utf-8').decode(bytes).replace(/^﻿/,'');}
+  }
+}
 function readArchiveWorkbook(buffer,fileName){
   const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
-  const asText=()=>new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/,'');
+  // CSV فارسی که با Excel ویندوز ذخیره شده معمولاً UTF-8 نیست (windows-1256) و حروفش به «�» تبدیل می‌شد.
+  const asText=()=>_archiveDecodeText(bytes);
   if(/\.csv$/i.test(fileName||''))return XLSX.read(asText(),{type:'string'});
   try{
     return XLSX.read(bytes,{type:'array',cellDates:false});
@@ -18083,36 +18174,205 @@ function archiveImportMatrixFromWorkbook(wb){
   });
   return best?best.matrix:[];
 }
+// ── ورود اکسل با تطبیق ستون‌ها (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────
+// بعد از خواندن فایل: ردیف عنوان خودکار پیدا می‌شود (قابل تغییر) و کنار هر ستون یک منو هست که مشخص
+// می‌کند ستون به کدام فیلد برود، ستون اختصاصی بماند یا وارد نشود.
+const ARCHIVE_IMPORT_TARGETS=[
+  ['full_name','نام و نام خانوادگی'],['name','نام'],['lname','نام خانوادگی'],['phone','شماره تماس'],
+  ['organization_name','نام مجموعه'],['customer_category','دسته‌بندی'],['referral_source','نحوه آشنایی'],
+  ['relationship_status','وضعیت ارتباط'],['date_jalali','شروع همکاری'],['city','شهر'],['description','توضیحات'],
+  ['custom','ستون اختصاصی (با همین اسم)'],['skip','وارد نشود'],
+];
+let archiveImportMatrix=[],archiveImportHeaderIndex=0,archiveImportMap=[],archiveImportFileName='';
+function _archiveImportFilled(row){return (row||[]).filter(x=>String(x??'').trim()).length;}
+function _archiveImportGuessHeader(matrix){
+  // ردیفی از ۲۰ ردیف اول که بیشترین خانه‌ی پُر را دارد؛ در تساوی، ردیف بالاتر.
+  let best=0,bestCount=-1;
+  matrix.slice(0,20).forEach((row,i)=>{const n=_archiveImportFilled(row);if(n>bestCount){best=i;bestCount=n;}});
+  return best;
+}
+function _archiveImportGuessTarget(label){
+  const f=archiveFieldForHeader(label);
+  if(f)return f;
+  if(archiveHeaderKey(label)===archiveHeaderKey('شهر'))return 'city';
+  return 'custom';
+}
+function _archiveImportColumnDefs(){
+  const header=archiveImportMatrix[archiveImportHeaderIndex]||[];
+  const body=archiveImportMatrix.slice(archiveImportHeaderIndex+1);
+  const width=Math.max(header.length,...body.slice(0,200).map(r=>(r||[]).length),0);
+  const defs=[];
+  for(let index=0;index<width;index++){
+    let label=String(header[index]??'').trim();
+    const sample=(body.find(r=>String(r?.[index]??'').trim())||[])[index];
+    if(!label&&sample===undefined)continue;
+    if(!label)label=`ستون ${fa(index+1)}`;
+    defs.push({index,label,sample:String(sample??'').trim()});
+  }
+  return defs;
+}
+function _archiveImportResetMap(){archiveImportMap=_archiveImportColumnDefs().map(d=>({index:d.index,label:d.label,target:_archiveImportGuessTarget(d.label)}));}
+function _archiveImportBuild(){
+  const body=archiveImportMatrix.slice(archiveImportHeaderIndex+1);
+  const cityKey=archiveHeaderKey('شهر');
+  const rows=[];
+  body.forEach(values=>{
+    const r={archive_data:{}};
+    archiveImportMap.forEach(m=>{
+      const value=String(values?.[m.index]??'').trim();
+      const t=m.target;
+      if(t==='skip')return;
+      if(t==='custom'){if(value)r.archive_data[archiveHeaderKey(m.label)]=value;return;}
+      if(t==='city'){if(value)r.archive_data[cityKey]=value;return;}
+      if(t==='full_name'){if(value){const parts=value.split(/\s+/).filter(Boolean);if(!r.name)r.name=parts.shift()||'';if(!r.lname)r.lname=parts.join(' ');}return;}
+      if(t==='description'){if(value)r.description=r.description&&!r.description.split('\n').includes(value)?`${r.description}\n${value}`:(r.description||value);return;}
+      const target=t==='date_jalali'?'date':t;
+      if(value&&!r[target])r[target]=value;else if(r[target]===undefined)r[target]=value;
+    });
+    r.phone=enDigits(r.phone||'').replace(/\.0$/,'');
+    r.referral_source=String(r.referral_source||'').trim()||'متفرقه';
+    if(r.name||r.lname||r.phone||Object.values(r.archive_data).some(Boolean))rows.push(r);
+  });
+  const labelFor=Object.fromEntries(ARCHIVE_IMPORT_TARGETS);
+  const columns=[];
+  archiveImportMap.forEach(m=>{
+    if(m.target==='skip')return;
+    const label=m.target==='custom'?m.label:labelFor[m.target];
+    if(!columns.some(c=>archiveHeaderKey(c)===archiveHeaderKey(label)))columns.push(label);
+  });
+  return {rows,columns};
+}
+function _archiveImportWarnings(){
+  const w=[];const targets=archiveImportMap.map(m=>m.target);
+  if(!targets.some(t=>['full_name','name','lname'].includes(t)))w.push('هیچ ستونی به‌عنوان «نام» مشخص نشده؛ افراد بدون نام ثبت می‌شوند و بعداً تبدیلشان به مشتری سخت‌تر است.');
+  const labelFor=Object.fromEntries(ARCHIVE_IMPORT_TARGETS);
+  const dup=[...new Set(targets.filter((t,i)=>!['custom','skip','description'].includes(t)&&targets.indexOf(t)!==i))];
+  if(dup.length)w.push(`این موارد به بیش از یک ستون وصل شده‌اند و فقط اولین مقدار پُر نگه داشته می‌شود: ${dup.map(t=>labelFor[t]).join('، ')}`);
+  return w;
+}
+// ── تشخیص تکراری‌ها بر اساس شماره تماس (۱۴۰۵/۰۹/۱۹) ──────────────────────────
+let archiveImportDupMode='skip'; // skip | update | add
+function _archivePhoneKey(v){
+  let d=enDigits(String(v||'')).replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/\D/g,'');
+  if(d.startsWith('0098'))d=d.slice(4);else if(d.startsWith('98')&&d.length===12)d=d.slice(2);
+  if(d.length===10&&d.startsWith('9'))d='0'+d;
+  return d.length>=7?d:'';
+}
+function _archiveImportDuplicates(rows){
+  const known=new Map();
+  (_db.students||[]).forEach(s=>{if(s&&!s._deleted&&!s.deleted_at){const k=_archivePhoneKey(s.phone);if(k&&!known.has(k))known.set(k,s);}});
+  const seen=new Set();
+  return rows.map(r=>{
+    const k=_archivePhoneKey(r.phone);
+    if(!k)return null;
+    const existing=known.get(k);
+    if(existing)return {kind:existing.archived?'archive':'customer',id:existing.id,name:[existing.name,existing.lname].filter(Boolean).join(' ')};
+    if(seen.has(k))return {kind:'file'};
+    seen.add(k);return null;
+  });
+}
+function _archiveImportPlan(){
+  const {rows,columns}=_archiveImportBuild();
+  const dups=_archiveImportDuplicates(rows);
+  const plan={columns,add:[],update:[],skipped:0,counts:{archive:0,customer:0,file:0}};
+  rows.forEach((r,i)=>{
+    const d=dups[i];
+    if(!d||archiveImportDupMode==='add'){plan.add.push(r);if(d)plan.counts[d.kind]++;return;}
+    plan.counts[d.kind]++;
+    if(archiveImportDupMode==='update'&&d.kind==='archive')plan.update.push({id:d.id,row:r});
+    else plan.skipped++;
+  });
+  return plan;
+}
+function setArchiveImportDupMode(v){archiveImportDupMode=['skip','update','add'].includes(v)?v:'skip';renderArchiveImportMapping();}
+function _archiveImportDupHtml(plan){
+  const c=plan.counts,total=c.archive+c.customer+c.file;
+  if(!total)return '';
+  const parts=[];
+  if(c.archive)parts.push(`${fa(c.archive)} نفر از قبل در بایگانی`);
+  if(c.customer)parts.push(`${fa(c.customer)} نفر از قبل در پرونده‌ها (مشتری)`);
+  if(c.file)parts.push(`${fa(c.file)} ردیف تکراری داخل همین فایل`);
+  const opt=(v,l)=>`<label class="archive-import-dup-opt"><input type="radio" name="archive-dup-mode" value="${v}"${archiveImportDupMode===v?' checked':''} onchange="setArchiveImportDupMode(this.value)"> ${l}</label>`;
+  return `<div class="archive-import-dup">
+    <div class="archive-import-dup-title">شماره تماس تکراری: ${parts.join('، ')}</div>
+    ${opt('skip','ثبت نشوند')}
+    ${c.archive?opt('update','اطلاعات افراد بایگانی با فایل به‌روز شود (بقیه تکراری‌ها ثبت نمی‌شوند)'):''}
+    ${opt('add','با این حال جدید ثبت شوند')}
+    ${c.customer&&archiveImportDupMode!=='add'?'<div class="archive-import-dup-note">پرونده مشتری‌ها از روی فایل تغییر نمی‌کند.</div>':''}
+  </div>`;
+}
+function renderArchiveImportMapping(){
+  const status=document.getElementById('archive-import-status');
+  if(!status)return;
+  if(archiveImportDupMode==='update'&&!_archiveImportPlan().counts.archive)archiveImportDupMode='skip';
+  const plan=_archiveImportPlan();
+  const defs=Object.fromEntries(_archiveImportColumnDefs().map(d=>[d.index,d]));
+  const headerOptions=archiveImportMatrix.slice(0,20).map((row,i)=>{
+    const preview=(row||[]).map(x=>String(x??'').trim()).filter(Boolean).slice(0,3).join(' · ');
+    return preview?`<option value="${i}"${i===archiveImportHeaderIndex?' selected':''}>ردیف ${fa(i+1)}: ${escapeHtml(preview.slice(0,60))}</option>`:'';
+  }).join('');
+  const warnings=_archiveImportWarnings();
+  status.innerHTML=`
+    <div class="archive-import-file">📄 ${escapeHtml(archiveImportFileName)}</div>
+    <div class="form-group" style="margin-bottom:10px">
+      <label class="form-label">ردیف عنوان ستون‌ها</label>
+      <select class="form-input" onchange="setArchiveImportHeaderRow(this.value)">${headerOptions}</select>
+    </div>
+    <div class="archive-import-map-title">هر ستون فایل چه اطلاعاتی است؟</div>
+    <div class="archive-import-map">${archiveImportMap.map((m,i)=>`
+      <div class="archive-import-map-row${m.target==='skip'?' is-skip':''}">
+        <div class="archive-import-map-src"><b>${escapeHtml(m.label)}</b><small>${defs[m.index]?.sample?'مثال: '+escapeHtml(defs[m.index].sample.slice(0,40)):'بدون مقدار'}</small></div>
+        <select class="form-input" aria-label="ستون ${escapeHtml(m.label)}" onchange="setArchiveImportTarget(${i},this.value)">${ARCHIVE_IMPORT_TARGETS.map(([v,l])=>`<option value="${v}"${v===m.target?' selected':''}>${escapeHtml(l)}</option>`).join('')}</select>
+      </div>`).join('')}</div>
+    ${warnings.map(x=>`<div class="archive-import-warn">⚠ ${escapeHtml(x)}</div>`).join('')}
+    ${_archiveImportDupHtml(plan)}
+    <div class="archive-import-summary">${plan.add.length||plan.update.length?[plan.add.length?`${fa(plan.add.length)} نفر جدید ثبت می‌شود`:'',plan.update.length?`${fa(plan.update.length)} نفر به‌روز می‌شود`:'',plan.skipped?`${fa(plan.skipped)} ردیف تکراری ثبت نمی‌شود`:''].filter(Boolean).join(' · ')+'.':'هیچ ردیف قابل ثبتی پیدا نشد؛ ردیف عنوان، ستون‌ها یا تکراری‌ها را بررسی کنید.'}</div>`;
+}
+function setArchiveImportHeaderRow(v){archiveImportHeaderIndex=Math.max(0,Number(v)||0);_archiveImportResetMap();renderArchiveImportMapping();}
+function setArchiveImportTarget(i,v){if(archiveImportMap[i])archiveImportMap[i].target=v;renderArchiveImportMapping();}
 async function readArchiveImportFile(fileOrEvent){
   const file=fileOrEvent&&fileOrEvent.target&&fileOrEvent.target.files?fileOrEvent.target.files[0]:fileOrEvent;
-  if(!file||!file.name)return;
   const status=document.getElementById('archive-import-status');
+  if(!file||!file.name){if(status)status.innerHTML='<div style="color:var(--red)">فایلی انتخاب نشد. اگر روی گوشی هستید و پنجره انتخاب فایل باز نشد، از مرورگر گوشی یا کامپیوتر امتحان کنید.</div>';return;}
   if(status)status.innerHTML='در حال خواندن فایل...';
+  archiveImportMatrix=[];archiveImportMap=[];archiveImportFileName=file.name;
   try{
+    // فایل‌هایی که از گوگل‌درایو یا برخی برنامه‌های گوشی انتخاب می‌شوند گاهی پسوند ندارند؛ فقط فرمت‌های قطعاً نامربوط رد می‌شوند.
+    if(/\.(pdf|docx?|pptx?|jpe?g|png|gif|webp|heic|zip|rar|txt)$/i.test(file.name)||/^(image|video|audio)\//.test(file.type||''))throw new Error('این فایل اکسل نیست؛ فایل xlsx ،xls یا csv انتخاب کنید');
     await loadXlsxLibrary();
+    try{if(typeof _ensureCompleteBusinessParts==='function')await _ensureCompleteBusinessParts(['students']);}catch(e){}
     const buffer=await file.arrayBuffer();
-    const matrix=archiveImportMatrixFromWorkbook(readArchiveWorkbook(buffer,file.name));
-    const headerCells=matrix.shift()||[];
-    const columnDefs=headerCells.map((x,index)=>({label:String(x||'').trim(),index})).filter(x=>x.label);
-    archiveImportColumns=columnDefs.map(x=>x.label);
-    if(!archiveImportColumns.length)throw new Error('ردیف عنوان ستون‌ها پیدا نشد');
-    const raw=matrix.map(values=>Object.fromEntries(columnDefs.map(c=>[c.label,values[c.index]??''])));
-    archiveImportRows=raw.map(mapArchiveImportRow).filter(r=>r.name||r.lname||Object.values(r.archive_data||{}).some(Boolean));
-    if(status)status.innerHTML=`<div style="margin-bottom:8px;color:var(--green)">${fa(archiveImportRows.length)} ردیف و ${fa(archiveImportColumns.length)} ستون آماده ثبت است.</div><div class="archive-preview"><table dir="rtl"><thead><tr>${archiveImportColumns.map(c=>`<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${raw.slice(0,100).map(row=>`<tr>${archiveImportColumns.map(c=>`<td>${escapeHtml(row[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${archiveImportRows.length>100?'<div style="margin-top:6px;color:var(--text3)">فقط ۱۰۰ ردیف اول در پیش‌نمایش نشان داده شده است.</div>':''}`;
+    const wb=readArchiveWorkbook(buffer,file.name);
+    let best=null;
+    (wb.SheetNames||[]).forEach(name=>{
+      const sheet=wb.Sheets[name];if(!sheet)return;
+      const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false,blankrows:false});
+      const h=_archiveImportGuessHeader(matrix),filled=_archiveImportFilled(matrix[h]);
+      if(filled&&(!best||filled>best.filled))best={matrix,h,filled};
+    });
+    if(!best)throw new Error('فایل خالی است یا هیچ داده‌ای در آن پیدا نشد');
+    archiveImportMatrix=best.matrix;archiveImportHeaderIndex=best.h;
+    _archiveImportResetMap();
+    if(!archiveImportMap.length)throw new Error('ردیف عنوان ستون‌ها پیدا نشد');
+    renderArchiveImportMapping();
   }catch(e){
-    archiveImportRows=[];
-    archiveImportColumns=[];
-    if(status)status.innerHTML=`<div style="color:var(--red)">خواندن فایل ممکن نشد: ${escapeHtml(e.message||'فرمت نامعتبر')}</div>`;
+    archiveImportMatrix=[];archiveImportMap=[];
+    const msg=/password|encrypt|رمز/i.test(String(e.message||''))?'فایل رمزدار است؛ رمز را در Excel بردارید و دوباره ذخیره کنید':(e.message||'فرمت نامعتبر');
+    if(status)status.innerHTML=`<div style="color:var(--red);line-height:1.9">خواندن فایل ممکن نشد: ${escapeHtml(msg)}</div><div style="color:var(--text3);font-size:11px;margin-top:4px;direction:ltr;text-align:right">${escapeHtml(file.name)} · ${escapeHtml(file.type||'نوع نامشخص')} · ${fa(Math.round((file.size||0)/1024))}KB</div><div style="color:var(--text3);font-size:11px;margin-top:4px">اگر مشکل ماند، فایل را در Excel با «Save As» و نوع «Excel Workbook (.xlsx)» دوباره ذخیره کنید.</div>`;
   }
 }
 async function commitArchiveImport(){
-  if(!archiveImportRows.length||!archiveImportColumns.length){
-    showToast('ابتدا فایل Excel را انتخاب کنید تا پیش‌نمایش ردیف‌ها نمایش داده شود','error');
+  if(!archiveImportMap.length){
+    showToast('ابتدا فایل Excel را انتخاب کنید','error');
     return;
   }
-  const result=await window.api.students.addArchivedBulk({rows:archiveImportRows,columns:archiveImportColumns});
+  const plan=_archiveImportPlan();
+  if(!plan.add.length&&!plan.update.length){showToast('هیچ ردیف قابل ثبتی پیدا نشد','error');return;}
+  const added=await window.api.students.addArchivedBulk({rows:plan.add,columns:plan.columns});
+  const updated=plan.update.length?await window.api.students.updateArchivedFromImport({items:plan.update}):{count:0};
   closeModal();
-  showToast(`${fa(result.count)} نفر با ساختار ستون‌های فایل به بایگانی افزوده شد ✓`,'success');
+  archiveImportMatrix=[];archiveImportMap=[];archiveImportDupMode='skip';
+  showToast([added.count?`${fa(added.count)} نفر افزوده شد`:'',updated.count?`${fa(updated.count)} نفر به‌روز شد`:'',plan.skipped?`${fa(plan.skipped)} تکراری رد شد`:''].filter(Boolean).join(' · ')+' ✓','success');
   await renderArchive();
 }
 
@@ -21422,6 +21682,7 @@ function _tpPlacePageSearch() {
   let slot = document.getElementById('tp-page-search');
   const mobile = _tpPageSearchIsMobile();
   const inTopbar = actions.querySelector('.table-search:not(.income-topbar-search)');
+  if (inTopbar) inTopbar.classList.remove('tp-search-mobile-hidden');
   if (!mobile) {
     // برگشت به دسکتاپ (مثلاً چرخش تبلت): کادر را به topbar برگردان
     const moved = slot && slot.querySelector('.table-search');
@@ -21431,6 +21692,13 @@ function _tpPlacePageSearch() {
   }
   if (!inTopbar) {
     // صفحه‌ی جدید جستجو ندارد؛ کادر صفحه‌ی قبلی نباید بماند
+    if (slot) { slot.replaceChildren(); slot.hidden = true; }
+    return;
+  }
+  // امور مشتریان روی موبایل (۱۴۰۵/۰۹/۱۹): ذره‌بین بالای صفحه (جست‌وجوی سریع) مشتری‌ها را هم پیدا می‌کند
+  // و روی بُرد جلسات ستون همان مشتری را باز می‌کند؛ نوار جستجوی دوم فقط جا می‌گرفت.
+  if (typeof currentPage === 'string' && currentPage === 'students') {
+    inTopbar.classList.add('tp-search-mobile-hidden');
     if (slot) { slot.replaceChildren(); slot.hidden = true; }
     return;
   }
@@ -21549,7 +21817,7 @@ function _bnNavSvgMarkup(page) {
 function _readLocalMetaForBoot() {
   try {
     if (typeof _db !== 'undefined' && _db && _db.meta) {
-      META = { ...DEFAULT_META, ...(typeof META === 'object' ? META : {}), ..._db.meta };
+      META = _metaLegacyTerms({ ...DEFAULT_META, ...(typeof META === 'object' ? META : {}), ..._db.meta });
       return;
     }
     const key = window._activeDBKey || (typeof DB_KEY !== 'undefined' ? DB_KEY : '');
@@ -21557,7 +21825,7 @@ function _readLocalMetaForBoot() {
     const raw = localStorage.getItem(key);
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.meta) META = { ...DEFAULT_META, ...parsed.meta };
+    if (parsed && parsed.meta) META = _metaLegacyTerms({ ...DEFAULT_META, ...parsed.meta });
   } catch (e) {}
 }
 
@@ -21755,12 +22023,12 @@ function _bnNavSettingsReset() {
 // ════════════════════════════════════════════════════════════════════════════
 
 const DEFAULT_NAV_ORDER = [
-  { page: 'students',     icon: '👥', label: () => 'امور مشتریان' },
+  { page: 'students',     icon: '👥', label: () => `امور ${_entityWordPlain(true)}` },
   { page: 'goals',        icon: '🎯', label: () => 'اهداف' },
   { page: 'habits',       icon: '🔥', label: () => 'عادت‌ها' },
   { page: 'todolist',     icon: '✅', label: () => 'فهرست کارها' },
   { page: 'instructions', icon: '💡', label: () => 'مرکز دانش' },
-  { page: 'payments',     icon: '🛒', label: () => 'حساب مشتریان' },
+  { page: 'payments',     icon: '🛒', label: () => `حساب ${_entityWordPlain(true)}` },
   { page: 'staff',        icon: '🧑‍💼', label: () => 'حساب پرسنل و اعضا' },
   { page: 'dashboard',    icon: '📊', label: () => 'مدیریت مالی' },
   { page: 'transactions', icon: '📒', label: () => 'تراکنش‌های مالی' },
@@ -25399,7 +25667,7 @@ function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
   [_db, localBeforeLoad].forEach(doc => {
     if (doc && typeof doc === 'object') doc.meta = { ...(doc.meta || {}), ...pick };
   });
-  try { if (typeof META === 'object' && META) META = { ...META, ...pick }; } catch (e) {}
+  try { if (typeof META === 'object' && META) META = _metaLegacyTerms({ ...META, ...pick }); } catch (e) {}
   const changed = before !== JSON.stringify(TEAM_OWNER_DISPLAY_META_KEYS.map(k => _db?.meta?.[k]));
   if (changed) {
     try { if (typeof applyMetaToUI === 'function') applyMetaToUI(); } catch (e) {}
@@ -27755,7 +28023,7 @@ const _JOB_PRESETS = [
     pkgs:[{label:'کلاس موسیقی',color:'#7c6af7'},{label:'کلاس نقاشی',color:'#f472b6'},{label:'کلاس گروهی',color:'#60a5fa'}] },
   { id:'cooking',  icon:'👨‍🍳', label:'آشپزی و قنادی',   s:'مشتری',    sp:'مشتریان',    ss:'مراجعه',   ssp:'مراجعه‌ها',
     pkgs:[{label:'کلاس آشپزی',color:'#fbbf24'},{label:'سفارش کیک',color:'#f472b6'},{label:'کلاس قنادی',color:'#7c6af7'}] },
-  { id:'shop',     icon:'🛍️', label:'فروشگاه',          s:'مشتری',     sp:'مشتریان',     ss:'خرید',     ssp:'خریدها',
+  { id:'shop',     icon:'🛍️', label:'فروشگاه',          s:'مشتری',     sp:'مشتریان',     ss:'مراجعه',   ssp:'مراجعه‌ها',
     pkgs:[{label:'فروش حضوری',color:'#7c6af7'},{label:'فروش آنلاین',color:'#60a5fa'},{label:'خدمات پس از فروش',color:'#34d399'}] },
   { id:'other',    icon:'⭐', label:'سایر',              s:'مخاطب',     sp:'مخاطبان',     ss:'جلسه',     ssp:'جلسات',
     pkgs:[{label:'کوچینگ',color:'#7c6af7'},{label:'دوره آموزشی',color:'#60a5fa'},{label:'مشاوره',color:'#34d399'},{label:'طراحی',color:'#f472b6'}] },
@@ -34112,10 +34380,10 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'home', tab: '', label: 'داشبورد', icon: '🏠', keys: 'خانه' },
   { page: 'dashboard', tab: '', label: 'مدیریت مالی', icon: '📊', keys: 'مدیریت مالی finance' },
   { page: 'transactions', tab: '', label: 'تراکنش‌های مالی', icon: '📒', keys: 'تراکنش' },
-  { page: 'students', tab: '', label: 'امور مشتریان', icon: '👥', keys: 'مشتری شاگرد students' },
+  { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
   { page: 'suppliers', tab: '', label: 'تامین‌کنندگان', icon: '🏭', keys: 'supplier تامین‌کننده خرید' },
   { page: 'students', tab: 'sessions', label: 'جلسات', icon: '📅', keys: 'session جلسه' },
-  { page: 'payments', tab: '', label: 'حساب مشتریان', icon: '🛒', keys: 'پرداخت payments' },
+  { page: 'payments', tab: '', get label() { return `حساب ${_entityWordPlain(true)}`; }, icon: '🛒', keys: 'پرداخت حساب مشتری payments' },
   { page: 'payments', tab: 'reminders', label: 'یادآوری پرداخت', icon: '🔔', keys: 'reminders یادآوری' },
   { page: 'staff', tab: '', label: 'حساب پرسنل و اعضا', icon: '🧑‍💼', keys: 'پرسنل staff' },
   { page: 'todolist', tab: '', label: 'فهرست کارها', icon: '✅', keys: 'کار todo' },
@@ -34385,6 +34653,12 @@ async function _tpSearchActivateItem(item) {
     return;
   }
   if (item.kind === 'student') {
+    // روی بُرد جلسات: ستون همان مشتری (اسکرول و چشمک)؛ جای دیگر پرونده‌ی مشتری.
+    const st = (_db.students || []).find(s => Number(s.id) === Number(item.id));
+    if (currentPage === 'students' && _studentsTab === 'sessions' && st && !st.archived && typeof _sessFocusColumn === 'function') {
+      _sessFocusColumn(Number(item.id));
+      return;
+    }
     openStudentDetail(item.id);
     return;
   }

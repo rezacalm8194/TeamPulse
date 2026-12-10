@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' https:; media-src 'self' blob: data:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com; child-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="app-build" content="app-startup-fast-2026-08-22">
+  <title>TeamPulse</title>
+  <link rel="manifest" href="manifest.json?v=6">
+  <meta name="theme-color" content="#7c6af7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TeamPulse">
+  <link rel="apple-touch-icon" href="/app-icon-192-v3.png?v=3">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
+  <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2?v=tp402" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/app.css?v=tp9167f09a04" as="style">
+    <link rel="preload" href="/tp-inline-bind.js?v=tp9167f09a04" as="script">
+  <link rel="preload" href="/app.js?v=tp9167f09a04" as="script">
+  <link rel="stylesheet" href="/app.css?v=tp9167f09a04">
+  <script src="/tp-inline-bind.js?v=tp9167f09a04" defer></script>
+  <script src="/app.js?v=tp9167f09a04" defer></script>
+
+</head>
+<body>
+
+<div class="sidebar-backdrop" id="sidebar-backdrop" data-tp-onclick="closeSidebar()"></div>
+
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-logo">
+      <button class="sidebar-close-btn" data-tp-onclick="closeSidebar()" title="بستن منو">✕</button>
+      <img src="logo.png" id="logo-icon" style="width:40px;height:40px;border-radius:10px;flex-shrink:0;object-fit:cover" alt="TeamPulse">
+      <div><h1 id="app-title">TeamPulse</h1><p id="app-subtitle">مدیریت مشتریان</p></div>
+    </div>
+    <div class="sidebar-scroll" id="sidebar-scroll">
+    <nav class="sidebar-nav" id="sidebar-nav">
+      <a class="nav-item" data-page="home" title="داشبورد"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 7-5.5L17 9v7.5a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5z"/><path d="M7.5 17v-4.5h5V17"/></svg></span><span>داشبورد</span></a>
+      <div class="nav-group-plan" id="nav-group-plan">
+        <button class="nav-group-head" id="nav-plan-head" data-tp-onclick="_togglePlanGroup(event)" title="برنامه‌ریزی">
+          <span class="nav-group-head-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3"/></svg></span>
+          <span class="nav-group-head-label">برنامه‌ریزی</span>
+          <span class="nav-group-head-count" id="nav-plan-count" style="display:none">0</span>
+          <span class="nav-group-head-chev"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5l4 4 4-4"/></svg></span>
+        </button>
+        <div class="nav-plan-list" id="nav-plan-list">
+          <a class="nav-item nav-sub" data-page="goals" data-plan="1" title="اهداف"><span class="nav-rail-dot"></span><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3.6"/><circle cx="10" cy="10" r=".6" fill="currentColor" stroke="none"/></svg></span><span class="nav-sub-label">اهداف</span><span class="nav-sub-badge" id="nav-count-goals" style="display:none">0</span></a>
+          <a class="nav-item nav-sub" data-page="habits" data-plan="1" title="عادت‌ها"><span class="nav-rail-dot"></span><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2c1 3-3 4-3 7.5A3.5 3.5 0 0010 13a2.6 2.6 0 002.6-2.6c1.4 1 2.4 2.7 2.4 4.4A5 5 0 0110 19a5 5 0 01-5-5c0-4 3-5.5 3-8.5C8 3.7 9 2.8 10 2z"/></svg></span><span class="nav-sub-label">عادت‌ها</span><span class="nav-sub-badge" id="nav-count-habits" style="display:none">0</span></a>
+          <a class="nav-item nav-sub" data-page="todolist" data-plan="1" title="فهرست کارها"><span class="nav-rail-dot"></span><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6.5 10.2l2.3 2.3 4.7-5"/></svg></span><span class="nav-sub-label">فهرست کارها</span><span class="nav-sub-badge" id="nav-count-todos" style="display:none">0</span></a>
+        </div>
+      </div>
+
+      <a class="nav-item" data-page="instructions" title="مرکز دانش"><span class="knowledge-lamp-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg"><path class="lamp-glow-core" d="M12 3.8c-3 0-5.4 2.35-5.4 5.25 0 1.9.95 3.15 2.05 4.25.7.7 1.15 1.45 1.25 2.25h4.2c.1-.8.55-1.55 1.25-2.25 1.1-1.1 2.05-2.35 2.05-4.25C17.4 6.15 15 3.8 12 3.8Z"/><path d="M12 3.8c-3 0-5.4 2.35-5.4 5.25 0 1.9.95 3.15 2.05 4.25.7.7 1.15 1.45 1.25 2.25h4.2c.1-.8.55-1.55 1.25-2.25 1.1-1.1 2.05-2.35 2.05-4.25C17.4 6.15 15 3.8 12 3.8Z"/><path d="M9.5 18h5"/><path d="M10.2 21h3.6"/><path class="lamp-ray" d="M12 1.6v1.3"/><path class="lamp-ray" d="M4.4 4.4l1 1"/><path class="lamp-ray" d="M19.6 4.4l-1 1"/><path class="lamp-ray" d="M2.2 11h1.5"/><path class="lamp-ray" d="M20.3 11h1.5"/><path class="lamp-ray" d="M5.2 17.4l1.1-1.1"/><path class="lamp-ray" d="M18.8 17.4l-1.1-1.1"/></svg></span><span>مرکز دانش</span></a>
+
+      <a class="nav-item" data-page="students" title="امور مشتریان"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="6" r="2.6"/><path d="M2.5 16c0-2.8 2-4.6 4.5-4.6s4.5 1.8 4.5 4.6"/><circle cx="14.5" cy="7" r="2"/><path d="M13 11.6c2 .2 3.5 1.8 3.5 4.1"/></svg></span><span id="nav-label-students">امور مشتریان</span><span class="badge" id="student-badge" style="display:none">0</span></a>
+      <a class="nav-item" data-page="suppliers" title="تامین‌کنندگان" style="display:none"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5h13v9a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3.5 16.5v-9z"/><path d="M7 7.5V5.8c0-.7.6-1.3 1.3-1.3h3.4c.7 0 1.3.6 1.3 1.3V7.5M5 11h2.5M12.5 11H15M8 13.5h4"/></svg></span><span>تامین‌کنندگان</span></a>
+      <a class="nav-item" data-page="sessions" title="جلسات" style="display:none"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="15" height="13" rx="2"/><path d="M2.5 8h15M6.5 2v3.5M13.5 2v3.5"/></svg></span><span id="nav-label-sessions">جلسات</span></a>
+
+      <a class="nav-item" data-page="payments" title="حساب مشتریان"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3h2l1.7 9.3a2 2 0 002 1.7h6.2a2 2 0 002-1.7L18 6.5H5.3"/><circle cx="8" cy="17" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="17" r="1.1" fill="currentColor" stroke="none"/></svg></span><span>حساب مشتریان</span><span class="badge" id="payments-reminder-badge" style="display:none">0</span></a>
+      <a class="nav-item" data-page="staff" title="حساب پرسنل و اعضا"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="15" height="10" rx="2"/><path d="M7 6.5V5a2 2 0 012-2h2a2 2 0 012 2v1.5M2.5 11h15"/></svg></span><span>حساب پرسنل و اعضا</span></a>
+      <a class="nav-item" data-page="dashboard" title="مدیریت مالی"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="3" height="7" rx="1"/><rect x="8.5" y="5" width="3" height="12" rx="1"/><rect x="14" y="12" width="3" height="5" rx="1"/></svg></span><span>مدیریت مالی</span></a>
+      <a class="nav-item" data-page="transactions" title="تراکنش‌های مالی"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5h14M3 14.5h14M5.5 3v5M14.5 12v5"/><circle cx="5.5" cy="5.5" r="1.4"/><circle cx="14.5" cy="14.5" r="1.4"/></svg></span><span>تراکنش‌های مالی</span></a>
+      <div class="nav-section">سیستم</div>
+      <a class="nav-item" data-tp-onclick="_tpWalletNav()" title="کیف پول"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h10.5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2v-6a2 2 0 012-2z"/><path d="M4.8 6.5V5.2c0-.9.6-1.6 1.5-1.8l6.5-1.1c1-.2 1.9.6 1.9 1.6v2.6"/><path d="M13.4 11.5h3.1"/><circle cx="13.2" cy="11.5" r=".7" fill="currentColor" stroke="none"/></svg></span><span>کیف پول</span></a>
+      <a class="nav-item" data-page="settings" title="تنظیمات"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.7v2M10 15.3v2M17.3 10h-2M4.7 10h-2M15.2 4.8l-1.4 1.4M6.2 13.8l-1.4 1.4M15.2 15.2l-1.4-1.4M6.2 6.2L4.8 4.8"/></svg></span><span>تنظیمات</span></a>
+      <a class="nav-item" data-page="tutorial" title="راهنمای نرم‌افزار"><span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5.2C8.7 4 6.7 3.5 3.5 3.5v11c3.2 0 5.2.5 6.5 1.7 1.3-1.2 3.3-1.7 6.5-1.7v-11c-3.2 0-5.2.5-6.5 1.7z"/><path d="M10 5.2v11"/></svg></span><span>راهنمای نرم‌افزار</span></a>
+    </nav>
+    </div>
+
+
+    <div class="sidebar-bottom">
+      <button id="admin-panel-btn" class="btn-sidebar sidebar-admin-btn" data-tp-onclick="_tpOpenAdminPanel()" style="display:none;width:100%;padding:8px;font-size:12.5px;text-align:center">👑 پنل مدیریت</button>
+      <div id="admin-panel-divider" class="sidebar-divider" style="display:none"></div>
+      <div class="sidebar-data-actions" style="display:flex;gap:6px">
+        <button class="btn-sidebar btn-sidebar-muted" data-tp-onclick="_tpAuthThenBackup()" style="flex:1;padding:6px 8px;text-align:center">💾 پشتیبان</button>
+        <button class="btn-sidebar btn-sidebar-muted" data-tp-onclick="_tpAuthThenImport()" style="flex:1;padding:6px 8px;text-align:center">📂 درون‌ریزی اطلاعات</button>
+      </div>
+      <button id="logout-btn" class="btn-sidebar sidebar-logout-btn" data-tp-onclick="_tpSignOut()" style="width:100%;background:rgba(248,113,113,.1);color:var(--red);border-color:rgba(248,113,113,.3);padding:7px 8px;font-size:12px;text-align:center">🚪 خروج</button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="hamburger" id="hamburger-btn" data-role="menu" data-tp-onclick="toggleSidebar()">☰</button>
+      <h2 class="page-title" id="page-title">امور مشتریان</h2>
+      <div class="topbar-actions" id="topbar-actions"></div>
+      <!-- Auth buttons - shown when NOT logged in -->
+      <div id="topbar-auth-btns" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+        <button class="tp-hover-bg3" data-tp-onclick="_showAuthScreen('login')"
+          style="padding:7px 16px;border-radius:20px;border:1px solid var(--border2);
+            background:var(--bg3);color:var(--text);cursor:pointer;font-family:var(--font);
+            font-size:12px;font-weight:600;white-space:nowrap;transition:all .15s">
+          🔐 ورود
+        </button>
+        <button data-tp-onclick="_showAuthScreen('register')"
+          style="padding:7px 12px;border-radius:20px;
+            background:linear-gradient(135deg,var(--accent),var(--accent2));color:white;
+            border:none;cursor:pointer;font-family:var(--font);font-size:12px;font-weight:700;
+            white-space:nowrap;box-shadow:0 2px 12px rgba(124,106,247,.5);
+            animation:pulse-btn 2s infinite">
+          ✨ ثبت‌نام رایگان
+        </button>
+      </div>
+      <!-- User info - shown when logged in -->
+      <div id="topbar-user-btns" style="display:none;align-items:center;gap:8px;flex-shrink:0">
+        <button id="account-btn" class="tp-hover-bg3" data-tp-onclick="renderAccountSwitcher()" title="حساب کاربری"
+          style="display:flex;align-items:center;gap:6px;padding:6px 12px;border-radius:20px;
+            border:1px solid var(--border2);background:var(--bg3);color:var(--text);
+            font-family:var(--font);font-size:12px;cursor:pointer;white-space:nowrap;transition:all .15s">
+          <span style="font-size:16px">👤</span>
+          <span id="account-name-display" style="max-width:100px;overflow:hidden;text-overflow:ellipsis">---</span>
+        </button>
+        <button id="topbar-logout-btn" class="topbar-logout-btn" data-tp-onclick="_tpSignOut()"
+          style="padding:6px 12px;border-radius:20px;border:1px solid rgba(239,68,68,.3);
+            background:rgba(239,68,68,.1);color:var(--red);cursor:pointer;
+            font-family:var(--font);font-size:12px;font-weight:600;white-space:nowrap;transition:all .15s">
+          خروج
+        </button>
+      </div>
+    </header>
+    <!-- نوار بازگشت ادمین -->
+    <div id="impersonate-bar" style="display:none;background:linear-gradient(90deg,#7c3aed,#4f46e5);
+      color:white;padding:8px 16px;font-size:12px;font-weight:600;
+      display:none;align-items:center;justify-content:space-between;gap:12px;
+      border-bottom:2px solid rgba(255,255,255,.2);z-index:100">
+      <span>👑 در حال مشاهده حساب <strong id="impersonate-name">---</strong> هستید</span>
+      <button class="tp-hover-admin" data-tp-onclick="_adminReturnToAdmin()"
+        style="padding:5px 14px;border-radius:20px;border:2px solid white;background:rgba(255,255,255,.15);
+        color:white;cursor:pointer;font-family:var(--font);font-size:12px;font-weight:700;
+        transition:background .15s">
+        ↩️ بازگشت به حساب ادمین
+      </button>
+    </div>
+    <main class="content" id="content">
+      <div class="loading" id="loading-msg">در حال بارگذاری...</div>
+    </main>
+    <nav class="bottom-nav" id="bottom-nav" aria-label="ناوبری اصلی">
+      <div class="bn-row" id="bn-row">
+        <button type="button" class="bn-item" data-page="home" data-tp-onclick="bnNav(this)" aria-label="داشبورد">
+          <span class="bn-icon-wrap"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 7-5.5L17 9v7.5a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5z"/><path d="M7.5 17v-4.5h5V17"/></svg></span></span>
+          <span class="bn-label">داشبورد</span>
+        </button>
+        <button type="button" class="bn-item" data-page="students" data-tp-onclick="bnNav(this)" aria-label="امور مشتریان">
+          <span class="bn-icon-wrap"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="6" r="2.6"/><path d="M2.5 16c0-2.8 2-4.6 4.5-4.6s4.5 1.8 4.5 4.6"/><circle cx="14.5" cy="7" r="2"/><path d="M13 11.6c2 .2 3.5 1.8 3.5 4.1"/></svg></span></span>
+          <span class="bn-label">امور مشتریان</span>
+        </button>
+        <button type="button" class="bn-item" data-page="todolist" data-tp-onclick="bnNav(this)" aria-label="کارها">
+          <span class="bn-icon-wrap"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6.5 10.2l2.3 2.3 4.7-5"/></svg></span><span class="bn-badge" id="bn-todo-badge" style="display:none" aria-hidden="true">۰</span></span>
+          <span class="bn-label">کارها</span>
+        </button>
+        <button type="button" class="bn-item" data-page="dashboard" data-tp-onclick="bnNav(this)" aria-label="مدیریت مالی">
+          <span class="bn-icon-wrap"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="3" height="7" rx="1"/><rect x="8.5" y="5" width="3" height="12" rx="1"/><rect x="14" y="12" width="3" height="5" rx="1"/></svg></span><span class="bn-badge" id="bn-reminder-badge" style="display:none" aria-hidden="true">۰</span></span>
+          <span class="bn-label">مدیریت مالی</span>
+        </button>
+        <button type="button" class="bn-item bn-more" data-tp-onclick="openSidebar()" aria-label="بیشتر — منوی کناری">
+          <span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h12M4 10h12M4 13h12"/></svg></span>
+          <span class="bn-label">بیشتر</span>
+        </button>
+      </div>
+      <div class="bn-safe-spacer"></div>
+    </nav>
+  </div>
+</div>
+
+<div id="modals"></div>
+<div class="toast" id="toast"></div>
+
+<!-- ── Bottom Sheet: ایجاد مورد جدید ── -->
+<div class="bottom-sheet-overlay" id="new-item-sheet" data-tp-onclick="if(event.target===this)closeNewItemSheet()">
+  <div class="bottom-sheet">
+    <div class="bottom-sheet-handle"></div>
+    <div class="bs-title">ایجاد مورد جدید</div>
+
+    <div class="bs-option bs-task" data-tp-onclick="closeNewItemSheet();openAddTodo()">
+      <span class="bs-option-icon">📝</span>
+      <div>
+        <div class="bs-option-label">کار</div>
+        <div class="bs-option-desc">یک کار با تاریخ، اولویت و یادآوری</div>
+      </div>
+    </div>
+
+    <div class="bs-option bs-goal" data-tp-onclick="closeNewItemSheet();openAddGoal()">
+      <span class="bs-option-icon">🎯</span>
+      <div>
+        <div class="bs-option-label">هدف</div>
+        <div class="bs-option-desc">هدف بلندمدت با مراحل و پیشرفت</div>
+      </div>
+    </div>
+
+    <div class="bs-option bs-habit" data-tp-onclick="closeNewItemSheet();openAddHabit()">
+      <span class="bs-option-icon">🔥</span>
+      <div>
+        <div class="bs-option-label">عادت</div>
+        <div class="bs-option-desc">عادت روزانه با streak و آمار</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
