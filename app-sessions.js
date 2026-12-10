@@ -206,7 +206,7 @@ function _sessDaySummaryRefresh(){const el=document.getElementById('sessions-day
 function _sessDaySummaryToggle(open){window._sessDaySummaryOpen=!!open;}
 function _sessDaySummaryAddSession(sid){
   const r=_sessDaySummaryRows().find(x=>Number(x.sid)===Number(sid));
-  openAddSessionGeneral(Number(sid),r?r.title:'');
+  openAddSessionGeneral(Number(sid),r?_sessSessionTitleFromTask(r.title,sid):'');
 }
 function _sessFocusColumn(sid){
   const col=document.querySelector('.session-column[data-student-id="'+Number(sid)+'"]');
@@ -234,11 +234,11 @@ async function _sessFinEnsureLoaded(){
   await window._tpSessFinLoading;
   return _sessFinLoaded();
 }
-function _sessMoneyShort(n){
+function _sessMoneyShort(n,compact){
   n=Math.round(Number(n)||0);
   const a=Math.abs(n);
-  if(a>=1e6){const v=(a/1e6);return fa((v>=10?Math.round(v):Math.round(v*10)/10).toString())+' میلیون';}
-  if(a>=1e3)return fa(Math.round(a/1e3).toString())+' هزار';
+  if(a>=1e6){const v=(a/1e6);return fa((v>=10?Math.round(v):Math.round(v*10)/10).toString())+(compact?'م':' میلیون');}
+  if(a>=1e3)return fa(Math.round(a/1e3).toString())+(compact?'ه':' هزار');
   return fa(String(a));
 }
 function _sessFinanceInfo(sid){
@@ -268,7 +268,7 @@ function _sessFinanceInfo(sid){
 }
 function _sessFinChipInner(sid){
   const f=_sessFinanceInfo(sid); if(!f)return '';
-  if(f.balance>0)return `<button type="button" class="scn-fin is-debt" onclick="_sessOpenFinance(event,${Number(sid)})" title="مانده‌ی حساب: ${fmt(f.balance)} تومان — صورتحساب">بدهکار ${_sessMoneyShort(f.balance)}</button>`;
+  if(f.balance>0)return `<button type="button" class="scn-fin is-debt" onclick="_sessOpenFinance(event,${Number(sid)})" title="مانده‌ی حساب: ${fmt(f.balance)} تومان — صورتحساب">بدهکار ${_sessMoneyShort(f.balance,true)}</button>`;
   if(f.overdueDues.length){
     const o=f.overdueDues[0];
     return `<button type="button" class="scn-fin is-debt" onclick="_sessOpenFinance(event,${Number(sid)})" title="${escapeAttr(o.label)}: سررسید ${DateService.disp(o.d)} گذشته — صورتحساب">سررسید گذشته</button>`;
@@ -347,7 +347,7 @@ async function _sessPrepToggleFU(sessionId,itemId,cb){
 }
 function _sessPrepAddSession(){
   const c=window._sessPrepCtx||{}; closeModal();
-  if(c.sid!=null)openAddSessionGeneral(Number(c.sid),c.title||'');
+  if(c.sid!=null)openAddSessionGeneral(Number(c.sid),_sessSessionTitleFromTask(c.title,c.sid));
 }
 async function _sessToggleTodayTodo(ev,id,sid){
   try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
@@ -368,6 +368,20 @@ async function _sessAddTodoForCustomer(sid){
   try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
   if(typeof openAddTodo==='function')openAddTodo(typeof _todayJalaliStr==='function'?_todayJalaliStr():'','',0,Number(sid));
 }
+// عنوان جلسه از روی عنوان کار (۱۴۰۵/۰۹/۱۹): اگر عنوان کار فقط اسم همین مشتری است
+// (با «جلسه»، «با»، پرانتز یا یک حرف اختلاف در فامیل)، عنوان خالی می‌ماند تا کارت جلسه
+// خط اول یادداشت را نشان دهد. عنوان معنادار (مثل «بهبود سایت …») می‌ماند.
+function _sessSessionTitleFromTask(title,sid){
+  title=String(title||'').trim(); if(!title)return '';
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid)); if(!s)return title;
+  const N=v=>typeof _sessNameNorm==='function'?_sessNameNorm(v):String(v||'').trim();
+  const nameWords=new Set([...N(s.name).split(' '),...N(s.lname).split(' ')].filter(Boolean));
+  const lnameTight=N(s.lname).replace(/ /g,'');
+  const filler=new Set(['جلسه','جلسه‌ی','با','و','-','–','—',':','،','.']);
+  const oneOff=(a,b)=>{if(a.length!==b.length||a.length<5)return false;let d=0;for(let i=0;i<a.length;i++){if(a[i]!==b[i]&&++d>1)return false;}return d===1;};
+  const rest=N(title).replace(/\([^)]*\)/g,' ').split(' ').filter(w=>w&&!filler.has(w)&&!nameWords.has(w)&&w!==lnameTight&&!oneOff(w,lnameTight));
+  return rest.length?title:'';
+}
 // یادداشت سریع: جلسه با عنوان همان کار و تاریخ امروز، بدون فرم کامل (۱۴۰۵/۰۹/۱۹).
 function _sessQuickNoteInput(el){const a=window._sessTodoAsk;if(a)a.draft=el.value;}
 function _sessQuickNoteKey(ev,sid){
@@ -386,7 +400,7 @@ async function _sessQuickSaveSession(ev,sid){
   try{
     const date=formatJalali(...todayJalali());
     const per=typeof _matchPeriodForDate==='function'?(_matchPeriodForDate(sid,date)||{}):{};
-    await window.api.sessions.add({student_id:sid,date,title:Number(a.sid)===sid?String(a.title||''):'',importance:'normal',note,followups:[],achievements:'',eval_form_id:per.formId||null,eval_period_id:per.pid||null});
+    await window.api.sessions.add({student_id:sid,date,title:Number(a.sid)===sid?_sessSessionTitleFromTask(a.title,sid):'',importance:'normal',note,followups:[],achievements:'',eval_form_id:per.formId||null,eval_period_id:per.pid||null});
     window._sessTodoAsk=null;
     showToast(sw+' ثبت شد ✓','success');
     if(typeof openSessionGroups!=='undefined'&&openSessionGroups&&openSessionGroups.add)openSessionGroups.add(sid);
@@ -400,7 +414,7 @@ function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window.
 function _sessTodoAskSession(ev,sid){
   try{ev&&ev.stopPropagation();}catch(_){}
   const a=window._sessTodoAsk; window._sessTodoAsk=null; _sessionsRefreshTodayStrips();
-  openAddSessionGeneral(Number(sid),a&&Number(a.sid)===Number(sid)?a.title:'');
+  openAddSessionGeneral(Number(sid),a&&Number(a.sid)===Number(sid)?_sessSessionTitleFromTask(a.title,sid):'');
 }
 
 
@@ -514,10 +528,12 @@ async function renderSessions(search = '') {
           ${studentBoardPinHtml(g.student_id)}
           <span class="scn-count" title="تعداد ${META.sessionPlural||'جلسات'}">${fa(g.sessions.length)} ${META.sessionSingular||'جلسه'}</span>
         </div>
-        <div class="scn-actions-row">
+        <div class="scn-meta-row">
           <span class="scn-fin-slot" data-student-id="${g.student_id}">${_sessFinChipInner(g.student_id)}</span>
-          ${openFU > 0 ? `<button type="button" class="session-fu-badge${odFU>0?' is-overdue':''}" title="${odFU>0 ? fa(odFU)+' اقدام موعدگذشته — ' : ''}مشاهده اقدامات باز" onclick="openStudentFollowups(${g.student_id}, ${_nameArg})">${fa(openFU)} اقدام باز</button>` : ''}
-          <button type="button" class="session-column-add" onclick="openAddSessionGeneral(${g.student_id})">+ ${META.sessionSingular||'جلسه'}</button>
+          ${openFU > 0 ? `<button type="button" class="session-fu-badge${odFU>0?' is-overdue':''}" title="${fa(openFU)} اقدام باز${odFU>0 ? ' — '+fa(odFU)+' موعدگذشته' : ''} — مشاهده" onclick="openStudentFollowups(${g.student_id}, ${_nameArg})">${fa(openFU)} اقدام</button>` : ''}
+        </div>
+        <div class="scn-actions-row">
+          <button type="button" class="session-column-add" onclick="openAddSessionGeneral(${g.student_id})">+ ثبت ${META.sessionSingular||'جلسه'}</button>
           <details class="scn-menu">
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
