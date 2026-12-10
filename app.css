@@ -5710,6 +5710,10 @@ body.modal-keyboard-open .note-editor-modal .modal-body > .form-grid {
 .archive-toolbar-head{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .archive-toolbar-actions{display:flex;gap:8px;flex-wrap:wrap}
 .archive-toolbar-filters{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;width:100%}
+.archive-filter-panel{display:contents}
+.archive-search-row{display:flex;gap:8px;align-items:flex-end;flex:1 1 260px;min-width:0}
+.archive-filter-toggle{display:none}
+.archive-toolbar-actions .ab-short{display:none}
 .archive-control{display:flex;flex-direction:column;gap:4px;min-width:148px;flex:0 1 auto}
 .archive-control-label{font-size:11px;color:var(--text3);font-weight:600;line-height:1.2}
 .archive-control .form-select,.archive-control .form-input{width:100%;min-width:0}
@@ -5880,6 +5884,22 @@ body.modal-keyboard-open .note-editor-modal .modal-body > .form-grid {
 .archive-mobile-field.full span{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-height:1.8}
 .archive-mobile-actions{display:grid;grid-template-columns:1fr;gap:7px;margin-top:9px}
 .archive-mobile-actions .btn{min-height:34px;justify-content:center;padding:6px}
+.archive-import-file{font-size:12px;color:var(--text2);margin-bottom:10px;word-break:break-all}
+.archive-import-map-title{font-size:12px;font-weight:600;margin:4px 0 8px}
+.archive-import-map{display:flex;flex-direction:column;gap:6px;max-height:46dvh;overflow:auto;-webkit-overflow-scrolling:touch;padding-left:2px}
+.archive-import-map-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:8px;align-items:center;padding:7px 9px;border:1px solid var(--border);border-radius:9px;background:var(--bg3)}
+.archive-import-map-row.is-skip{opacity:.55}
+.archive-import-map-row .form-input{padding:6px 8px;font-size:12px;min-height:34px}
+.archive-import-map-src{min-width:0;display:flex;flex-direction:column;gap:2px}
+.archive-import-map-src b{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.archive-import-map-src small{font-size:10.5px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.archive-import-warn{margin-top:8px;font-size:11.5px;color:var(--amber,#f5a524);line-height:1.8}
+.archive-import-dup{margin-top:10px;padding:9px 11px;border:1px solid rgba(245,165,36,.35);background:rgba(245,165,36,.07);border-radius:10px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.archive-import-dup-title{font-weight:600;line-height:1.8}
+.archive-import-dup-opt{display:flex;align-items:flex-start;gap:7px;line-height:1.7;cursor:pointer}
+.archive-import-dup-opt input{margin-top:5px;accent-color:var(--accent2)}
+.archive-import-dup-note{font-size:11px;color:var(--text3)}
+.archive-import-summary{margin-top:10px;font-size:12px;color:var(--green)}
 .archive-import-help{font-size:12px;color:var(--text2);line-height:2;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .archive-preview{max-height:330px;overflow:auto;border:1px solid var(--border);border-radius:10px}
 .archive-preview table{min-width:900px}
@@ -6323,6 +6343,10 @@ body { top: 0 !important; }
 .sess-fin-svcs { display:flex; flex-wrap:wrap; gap:5px; margin:2px 0 4px; }
 .sess-fin-svc { font-size:11.5px; padding:2px 9px; border-radius:20px; background:rgba(248,113,113,.10); border:1px solid rgba(248,113,113,.25); color:var(--text2); }
 .sess-fin-svc b { color:var(--text); font-weight:600; margin-left:3px; }
+@media(max-width:768px){ .table-search.tp-search-mobile-hidden{display:none!important} }
+.session-column.has-quick-note .scn-actions-row { display:none; }
+.scn-today-ask-btns .btn { flex:0 1 auto; }
+.scn-today-ask-btns .btn-primary { flex:1 1 auto; }
 @keyframes scnFocusFlash { 0%,60% { box-shadow: 0 0 0 3px var(--accent), 0 0 18px rgba(124,106,247,.45); } 100% { box-shadow: none; } }
 .scn-actions-row .session-fu-badge { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
 .scn-actions-row .session-column-add { width:auto; flex:1 1 auto; margin-top:0; min-height:28px; }
@@ -7281,3 +7305,21 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-free-day.is-full { opacity:.45; }
 .tp-free-slots { display:flex; flex-wrap:wrap; gap:5px; }
 .tp-free-none { font-size:11.5px; color:var(--text3); }
+
+/* بایگانی — چیدمان موبایل (۱۴۰۵/۰۹/۱۹): فیلترها پشت دکمه «فیلتر» */
+@media(max-width:768px){
+  .archive-toolbar-actions{grid-template-columns:repeat(3,1fr)!important}
+  .archive-toolbar-actions .btn:nth-child(3){grid-column:auto!important}
+  .archive-toolbar-actions .ab-full{display:none}
+  .archive-toolbar-actions .ab-short{display:inline}
+  .archive-search-row{order:-1;width:100%;flex:none}
+  .archive-search-row .archive-control-label{display:none}
+  .archive-search-row .archive-control-search{flex:1 1 auto;min-width:0}
+  .archive-filter-toggle{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;min-height:44px;padding:0 12px;white-space:nowrap}
+  .archive-filter-toggle.active{border-color:var(--accent2);color:var(--accent2)}
+  .archive-filter-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--accent2);color:#fff;font-size:10px}
+  .archive-filter-panel{display:none;flex-direction:column;gap:9px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg3)}
+  .archive-filter-panel.open{display:flex}
+  .archive-filter-panel .archive-control{min-width:0;flex:none;width:100%}
+  .archive-filter-panel .archive-stale-days{max-width:none}
+}
