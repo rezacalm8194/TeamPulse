@@ -119,7 +119,7 @@ function _sessionTodayStripInner(sid,e){
       const label=(state==='done'?'برداشتن تیک: ':'انجام شد: ')+(t.title||'کار');
       return `<div class="scn-today-item is-${state}">
         <button type="button" class="scn-today-tick" onclick="_sessToggleTodayTodo(event,${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state==='done'?'برداشتن تیک':'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state==='done'?'✓':''}</button>
-        <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title">${escapeHtml(t.title||'(بدون عنوان)')}</span></div>
+        <button type="button" class="scn-today-text scn-today-open" onclick="_sessOpenPrep(event,${Number(sid)},${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')})" title="آمادگی جلسه: خلاصه‌ی جلسه‌ی قبل و اقدام‌های باز"><span class="scn-today-meta">${meta}</span><span class="scn-today-title">${escapeHtml(t.title||'(بدون عنوان)')}</span></button>
       </div>`;
     }).join('');
     if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
@@ -197,6 +197,39 @@ function _sessFocusColumn(sid){
   try{col.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});}catch(_){col.scrollIntoView();}
   col.classList.remove('scn-focus-flash');void col.offsetWidth;col.classList.add('scn-focus-flash');
   setTimeout(()=>col.classList.remove('scn-focus-flash'),2200);
+}
+// ── آمادگی قبل از جلسه (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────────────
+// کلیک روی عنوان کار در نوار «امروز» (یا «📋 آمادگی جلسه» در منوی ⋯ ستون):
+// یادداشت پین‌شده + خلاصه‌ی جلسه‌ی قبل، اقدام‌های باز و دستاوردها (همان خلاصه‌ی فرم ثبت جلسه).
+async function _sessOpenPrep(ev,sid,todoId){
+  try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
+  sid=Number(sid);
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===sid);
+  if(!s){showToast('این مشتری پیدا نشد','error');return;}
+  const name=`${s.name||''} ${s.lname||''}`.trim();
+  const sw=(typeof META!=='undefined'&&META.sessionSingular)||'جلسه';
+  const t=todoId!=null?((_db.todos)||[]).find(x=>String(x.id)===String(todoId)):null;
+  window._sessPrepCtx={sid,title:t?String(t.title||''):''};
+  let summary='';
+  try{summary=await _buildPreSessionSummary(sid);}catch(e){console.error('[TeamPulse] pre-session summary failed:',e);}
+  const pinned=String(s.pinned_note||'').trim();
+  const todayItems=((_sessionsTodayTodoIndex().get(sid)||{}).items||[]);
+  const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(x.title||'')}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
+  const pinnedHtml=pinned?`<div class="sess-prep-sec sess-prep-pin"><div class="sess-prep-h">📌 یادداشت پین‌شده</div><div>${escapeHtml(pinned)}</div></div>`:'';
+  const body=pinnedHtml+todayHtml+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
+  openModal(`📋 آمادگی ${escapeHtml(sw)} با ${escapeHtml(name)}`,`<div class="sess-prep">${body}</div>`,[
+    {label:`ثبت ${sw}`,cls:'btn-primary',action:'_sessPrepAddSession()'},
+    {label:'بستن',cls:'btn-ghost',action:'closeModal()'},
+  ]);
+  // خلاصه این‌جا خودِ محتواست؛ جمع‌شده نباشد.
+  setTimeout(()=>{
+    const b=document.getElementById('ses-presummary-body'); if(b)b.style.display='block';
+    const a=document.getElementById('ses-presummary-arrow'); if(a)a.style.transform='rotate(90deg)';
+  },0);
+}
+function _sessPrepAddSession(){
+  const c=window._sessPrepCtx||{}; closeModal();
+  if(c.sid!=null)openAddSessionGeneral(Number(c.sid),c.title||'');
 }
 async function _sessToggleTodayTodo(ev,id,sid){
   try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
@@ -341,6 +374,7 @@ async function renderSessions(search = '') {
           <details class="scn-menu">
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
+              <button type="button" onclick="_sessOpenPrep(event,${g.student_id},null)">📋 آمادگی ${META.sessionSingular||'جلسه'}</button>
               <button type="button" onclick="_sessAddTodoForCustomer(${g.student_id})">✅ کار برای این ${_entityWord()}</button>
               <button type="button" onclick="openTopics(${g.student_id}, ${_nameArg})">📌 موضوعات مهم</button>
               <button type="button" onclick="openKeyEvents(${g.student_id}, ${_nameArg})">🌟 رویدادهای مهم</button>
