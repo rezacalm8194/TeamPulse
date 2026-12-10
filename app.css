@@ -6280,7 +6280,24 @@ body { top: 0 !important; }
 .sess-prep-todo.is-done { color:var(--green); text-decoration:line-through; }
 .sess-prep-todo.is-overdue { color:var(--red); }
 .sess-prep-todo small { color:var(--text3); }
+.sess-prep-fu { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text2); padding:5px 0; border-bottom:1px solid var(--border); cursor:pointer; }
+.sess-prep-fu input { width:16px; height:16px; accent-color:var(--green); flex-shrink:0; cursor:pointer; }
+.sess-prep-fu span { flex:1; }
+.sess-prep-fu small { color:var(--text3); font-size:10.5px; white-space:nowrap; }
+.sess-prep-fu.is-overdue small { color:var(--red); }
+.sess-prep-fu.is-done span { text-decoration:line-through; color:var(--text3); }
 .sess-prep-empty { font-size:12.5px; color:var(--text3); padding:8px 2px; }
+.scn-name-wrap { display:flex; flex-direction:column; min-width:0; flex:1; }
+.scn-next { font-size:10.5px; color:var(--text3); font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.scn-next:empty { display:none; }
+.scn-quick-note { width:100%; min-height:52px; font-size:12px; resize:vertical; }
+.sessions-mobile-toggle { display:flex; gap:4px; padding:3px; margin:0 0 10px; border:1px solid var(--border); border-radius:10px; background:var(--bg2); }
+.sessions-mobile-toggle button { flex:1; border:0; border-radius:8px; padding:7px 10px; background:none; color:var(--text2); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.sessions-mobile-toggle button.is-on { background:var(--accent); color:#fff; }
+.sessions-board.is-stacked { flex-direction:column; overflow-x:visible; gap:10px; }
+.sessions-board.is-stacked .session-column { flex:none; width:100%; max-height:none; }
+.sessions-board.is-stacked .session-column-body { display:none; }
+.sessions-board.is-stacked .scn-drag { display:none; }
 @keyframes scnFocusFlash { 0%,60% { box-shadow: 0 0 0 3px var(--accent), 0 0 18px rgba(124,106,247,.45); } 100% { box-shadow: none; } }
 .scn-actions-row .session-fu-badge { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
 .scn-actions-row .session-column-add { width:auto; flex:1 1 auto; margin-top:0; min-height:28px; }
