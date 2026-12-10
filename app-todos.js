@@ -3615,7 +3615,10 @@ function _todo135IsTodayItem(t, todayKey = _jalaliToday()) {
 
 function _todo135TodosForPerson(personKey, todayKey = _jalaliToday()) {
   return (_db.todos || []).filter(t => {
-    if (!_todoCanView(t) || t.archived) return false;
+    // ۱۴۰۵/۰۹/۱۹: نسخه‌ی انجام‌شده‌ی امروزِ کار تکراری (snapshot/occurrence بایگانی‌شده) جای شماره‌اش را نگه می‌دارد؛
+    // وگرنه با تیک خوردن «اولویت ۱ هر روز»، شماره‌ی ۱ آزاد به نظر می‌رسید و به کار تازه داده می‌شد.
+    if (!_todoCanView(t)) return false;
+    if (t.archived && !((t._snapshot || t._occurrence) && _todoIsDoneToday(t, todayKey))) return false;
     if (t.done && !_todoIsDoneToday(t, todayKey)) return false;
     if (_todo135PersonKey(t) !== personKey) return false;
     return _todo135IsTodayItem(t, todayKey);
@@ -8293,6 +8296,7 @@ function _todoFormBlockHtml(t) {
   if (!forms.length && !own) {
     if (!_todoFormsCanManage()) return '';
     return `<div class="form-group full todo-form-cta" id="todo-form-block-empty">
+      ${t ? '' : '<button type="button" class="tp-form-close" onclick="_tpQuickCloseForm()" aria-label="بستن" title="بستن">×</button>'}
       <div class="todo-form-cta-body">
         <div class="todo-form-cta-title">برای کارهایت فرم بساز</div>
         <div class="tp-desc todo-form-cta-text">نام، تاریخ و ساعت، شماره تماس، شهر و آدرس هر مشتری را منظم ثبت کن. از متن سریع خودکار پر می‌شود و اگر چیزی جا بماند، یک روز قبل هشدار می‌دهد.</div>
@@ -8312,8 +8316,9 @@ function _todoFormBlockHtml(t) {
   const manageBtn = _todoFormsCanManage() && !t
     ? `<button type="button" onclick="_openTodoFormsManager(true)" style="margin-right:auto;font-size:10px;padding:2px 8px;border-radius:5px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">مدیریت فرم‌ها</button>`
     : '';
+  const closeBtn = !t ? `<button type="button" class="tp-form-close" onclick="_tpQuickCloseForm()" aria-label="برداشتن فرم" title="برداشتن فرم از این کار">×</button>` : '';
   return `<div class="form-group full" id="todo-form-block" style="border:1px solid rgba(124,106,247,.28);border-radius:10px;padding:10px;background:rgba(124,106,247,.045)">
-    <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار${typeof tpHint === 'function' ? ' ' + tpHint('موارد غیر اختیاری اگر تا شب قبل از انجام کار پر نشوند، یادآوری «اطلاعات ناقص» می‌آید؛ ذخیره بدون آن‌ها هم ممکن است. اینکه کدام مورد زیر عنوان کار در فهرست دیده شود از «مدیریت فرم‌ها» تنظیم می‌شود.') : ''} ${manageBtn}</label>
+    <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار${typeof tpHint === 'function' ? ' ' + tpHint('موارد غیر اختیاری اگر تا شب قبل از انجام کار پر نشوند، یادآوری «اطلاعات ناقص» می‌آید؛ ذخیره بدون آن‌ها هم ممکن است. اینکه کدام مورد زیر عنوان کار در فهرست دیده شود از «مدیریت فرم‌ها» تنظیم می‌شود.') : ''} ${manageBtn}${closeBtn}</label>
     <select class="form-input" id="todo-form-select" onchange="_onTodoFormSelect(this.value)">${options}</select>
     ${t ? '' : '<div id="todo-form-person" class="todo-form-person" style="display:none"></div>'}
     <div id="todo-form-fields" style="margin-top:8px" oninput="_tpQuickFormInput(event)" onchange="_tpQuickFormInput(event)">${_todoFormFieldsHtml()}</div>
@@ -9833,9 +9838,29 @@ function _tpFormRowSync() {
   const open = !!(d && d.form) || !!window._tpFormOpen;
   ov.classList.toggle('tp-form-collapsed', !!hasBlock && !open);
   const chip = document.getElementById('tp-qo-form');
-  if (chip) chip.hidden = !hasBlock || open;
+  if (chip) {
+    chip.hidden = !hasBlock;
+    chip.classList.toggle('is-on', open);
+    chip.setAttribute('aria-pressed', open ? 'true' : 'false');
+    chip.title = open ? 'برداشتن فرم از این کار' : 'افزودن فرم به این کار';
+  }
+}
+// تراشه‌ی «📝 فرم» باز و بسته می‌کند؛ بستن یعنی «بدون فرم» (اگر چیزی در فرم نوشته شده، اول می‌پرسد)
+function _tpQuickCloseForm() {
+  const d = window._todoFormDraft;
+  if (d && d.form && window._tpFormTouched && !confirm('فرم و چیزهایی که در آن نوشته‌ای از این کار برداشته شود؟')) return;
+  window._tpFormOpen = false;
+  if (window._tpCatTouched) window._tpCatTouched.form = true; // پیش‌فرض دسته دوباره بازش نکند
+  const sel = document.getElementById('todo-form-select');
+  if (sel && d && d.form) { sel.value = ''; _onTodoFormSelect(''); }
+  window._tpFormTouched = false;
+  _tpFormRowSync();
+  try { _updateQuickTodoPreview(); } catch (_) {}
 }
 function _tpQuickToggleForm() {
+  const d = window._todoFormDraft;
+  const open = !!(d && d.form) || !!window._tpFormOpen;
+  if (open) { _tpQuickCloseForm(); return; }
   window._tpFormOpen = true;
   _tpFormRowSync();
   setTimeout(() => {
