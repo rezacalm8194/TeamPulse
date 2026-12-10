@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa6a529685d';
+const TP_ASSET_V = 'tp771c33feb4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13232,7 +13232,12 @@ async function saveNewPurchase(studentId, reminderId = 0) {
   if (currentPage === 'reminders') await renderReminders();
   else if (currentPage === 'payments' && _paymentsTab === 'reminders') await renderPayments();
   else if (currentPage === 'payments') await renderPayments();
-  else if (currentPage === 'students' && _studentsTab === 'sessions' && typeof renderSessions === 'function') await renderSessions(currentStudentAccountSearch());
+  else if (currentPage === 'students' && _studentsTab === 'sessions' && typeof renderSessions === 'function') {
+    // فروش از بُرد جلسات: ستون همان مشتری نشان داده می‌شود و اگر جلسه‌ی بعدی‌ای ندارد، پیشنهاد گذاشتنش می‌آید.
+    window._sessAfterSale = { sid: Number(studentId), at: Date.now() };
+    window._sessFocusStudentId = Number(studentId);
+    await renderSessions(currentStudentAccountSearch());
+  }
   else await renderStudents();
   } finally {
     window._savingNewPurchase = false;
