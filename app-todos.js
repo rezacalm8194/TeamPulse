@@ -517,6 +517,117 @@ function _tpExtraSummary() {
   if (v('todo-goal')?.value) bits.push('🎯 ' + escapeHtml(sel('todo-goal')));
   sum.innerHTML = bits.length ? bits.map(b => '<span class="todo-extra-pill">' + b + '</span>').join('') : '<span class="todo-extra-hint">توضیحات، ساعت و تکرار، یادآوری، اولویت، مسئول</span>';
 }
+// ── @ برای مشتری یا همکار (۱۴۰۵/۰۹/۱۹) ──
+// «@فاط» ← فهرست کوچک زیر کادر. مشتری: اسم کاملش جای @ می‌نشیند و کار به پرونده‌اش وصل می‌شود.
+// همکار: مسئول کار می‌شود و @ از متن پاک می‌شود. ↑↓ جابه‌جایی، Enter/Tab انتخاب، Esc بستن.
+function _tpMentionQuery() {
+  const ta = document.getElementById('todo-quick');
+  if (!ta) return null;
+  const pos = ta.selectionStart;
+  const before = ta.value.slice(0, pos);
+  const at = Math.max(before.lastIndexOf('@'), before.lastIndexOf('＠'));
+  if (at < 0) return null;
+  if (at > 0 && !/\s/.test(before[at - 1])) return null;
+  const q = before.slice(at + 1);
+  if (/\n/.test(q) || q.length > 30 || /\s{2}/.test(q)) return null;
+  return { start: at, end: pos, q };
+}
+function _tpMentionMatches(q) {
+  const out = [];
+  const query = String(q || '').trim();
+  const norm = x => (typeof _tpSearchNormalize === 'function' ? _tpSearchNormalize(x) : String(x || '').trim());
+  const nq = norm(query);
+  const asg = document.getElementById('todo-assignee');
+  if (asg && !asg.disabled) {
+    (_db.staff || []).filter(s => typeof staffIsPersonnel === 'function' && staffIsPersonnel(s)).forEach(s => {
+      const name = _todoStaffName(s);
+      if (!nq || norm(name).includes(nq)) out.push({ kind: 'staff', id: String(s.id), name });
+    });
+  }
+  const custs = (_db.students || []).filter(s => s && !s.deleted_at && (!query
+    ? !s.archived
+    : (typeof _tpPersonNameMatches === 'function' ? _tpPersonNameMatches(s, query) : _todoCustomerName(s).includes(query))));
+  custs.slice(0, 8).forEach(s => out.push({ kind: 'customer', id: Number(s.id), name: _todoCustomerName(s), archived: !!s.archived }));
+  // همکارها اول، بعد مشتری‌ها؛ حداکثر ۷ ردیف
+  return out.slice(0, 7);
+}
+function _tpMentionInput() {
+  const m = window._tpMention;
+  if (!m) return;
+  const q = _tpMentionQuery();
+  if (!q) { _tpMentionClose(); return; }
+  m.items = _tpMentionMatches(q.q);
+  m.start = q.start;
+  m.idx = 0;
+  m.open = true;
+  _tpMentionRender(q.q);
+}
+function _tpMentionRender(q) {
+  const m = window._tpMention;
+  let box = document.getElementById('tp-mention');
+  const ta = document.getElementById('todo-quick');
+  if (!ta) return;
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'tp-mention';
+    box.className = 'tp-mention';
+    box.setAttribute('role', 'listbox');
+    ta.insertAdjacentElement('afterend', box);
+  }
+  if (!m.items.length) {
+    box.innerHTML = `<div class="tp-mention-empty">${String(q || '').trim() ? 'کسی با این اسم پیدا نشد' : 'اسم مشتری یا همکار را بنویس'}</div>`;
+    return;
+  }
+  box.innerHTML = m.items.map((it, i) => `<button type="button" role="option" aria-selected="${i === m.idx}" class="tp-mention-row${i === m.idx ? ' is-on' : ''}" onmousedown="event.preventDefault()" onclick="_tpMentionPick(${i})">
+      <span class="tp-mention-ic">${it.kind === 'staff' ? '🧑‍💼' : '👤'}</span><span class="tp-mention-name">${escapeHtml(it.name)}</span><small>${it.kind === 'staff' ? 'مسئول' : (it.archived ? 'بایگانی' : 'مشتری')}</small>
+    </button>`).join('');
+}
+function _tpMentionClose() {
+  const m = window._tpMention;
+  if (m) m.open = false;
+  document.getElementById('tp-mention')?.remove();
+}
+function _tpMentionKeydown(e) {
+  const m = window._tpMention;
+  if (!m || !m.open || e.isComposing) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!m.items.length) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    m.idx = (m.idx + (e.key === 'ArrowDown' ? 1 : -1) + m.items.length) % m.items.length;
+    _tpMentionRender();
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.ctrlKey && !e.metaKey) {
+    if (!m.items.length) { if (e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); _tpMentionClose(); } return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    _tpMentionPick(m.idx);
+  }
+}
+function _tpMentionPick(i) {
+  const m = window._tpMention;
+  const it = m && m.items[i];
+  const ta = document.getElementById('todo-quick');
+  if (!it || !ta) return;
+  const q = _tpMentionQuery();
+  const start = q ? q.start : m.start;
+  const end = q ? q.end : ta.selectionStart;
+  const insert = it.kind === 'customer' ? it.name + ' ' : '';
+  ta.value = ta.value.slice(0, start) + insert + ta.value.slice(end).replace(/^ +/, insert ? '' : '');
+  const caret = start + insert.length;
+  ta.setSelectionRange(caret, caret);
+  _tpMentionClose();
+  if (it.kind === 'customer') {
+    _tpCustomerPickSet(it.id);
+  } else {
+    const asg = document.getElementById('todo-assignee');
+    if (asg) { asg.value = it.id; asg.dispatchEvent(new Event('change', { bubbles: true })); }
+    const vis = document.getElementById('todo-visibility');
+    if (vis && vis.value === 'private') vis.value = 'assignee';
+    showToast('مسئول: ' + it.name, 'success');
+  }
+  try { _tpExtraSummary(); } catch (_) {}
+  _updateQuickTodoPreview();
+  try { _tpQuickAutoGrow(); } catch (_) {}
+  ta.focus();
+}
 function _tpQuickAutoGrow() {
   const ta = document.getElementById('todo-quick');
   if (!ta) return;
@@ -536,8 +647,13 @@ function _tpInitUnifiedTodoModal() {
   ta._tpUnified = true;
   ta.placeholder = _todoIsCoarsePointer()
     ? 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nبرای چند کار، هر کار را در یک خط بنویس'
-    : 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nEnter ذخیره · Shift+Enter خط بعد (هر خط یک کار)';
+    : 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nEnter ذخیره · Shift+Enter خط بعد · @ مشتری یا همکار · # دسته · ! مهم';
+  ta.addEventListener('keydown', _tpMentionKeydown, true);
   ta.addEventListener('keydown', _tpQuickKeydown);
+  ta.addEventListener('input', _tpMentionInput);
+  ta.addEventListener('click', _tpMentionInput);
+  ta.addEventListener('blur', () => setTimeout(_tpMentionClose, 180));
+  window._tpMention = { open: false, items: [], idx: 0, start: -1 };
   ta.addEventListener('input', _tpQuickAutoGrow);
   const extra = document.getElementById('todo-extra');
   if (extra) {
@@ -5795,7 +5911,25 @@ function _quickTodoBareHourRewrite(line) {
   });
 }
 
+// میان‌برهای تایپی: #شخصی #کاری #مشتری #روتین ← دسته · «!» ← اولویت بالا · «!!» ← فوری
+var _QT_TAG_CATS = { 'شخصی': 'personal', 'کاری': 'general', 'کار': 'general', 'مشتری': 'clients', 'مشتریان': 'clients', 'روتین': 'routine' };
+function _quickTodoTags(chunk) {
+  let rest = String(chunk || '');
+  let cat = '', priority = '';
+  rest = rest.replace(/(^|\s)[#＃]([\u0600-\u06FF‌]+)/g, (all, sp, w) => {
+    const k = _QT_TAG_CATS[w.replace(/‌/g, '')];
+    if (!k) return all;
+    cat = k;
+    return sp + ' ';
+  });
+  rest = rest.replace(/(^|\s)([!！]{1,3})(?=\s|$)/g, (all, sp, bang) => { priority = bang.length >= 2 ? 'urgent' : 'high'; return sp + ' '; });
+  rest = rest.replace(/([\u0600-\u06FFa-zA-Z0-9])([!！]{1,3})(?=\s|$)/g, (all, ch, bang) => { priority = bang.length >= 2 ? 'urgent' : 'high'; return ch + ' '; });
+  return { rest: rest.replace(/\s{2,}/g, ' ').trim(), cat, priority };
+}
+
 function _parseQuickTodoChunk(chunk, defaults) {
+  const tags = _quickTodoTags(chunk);
+  chunk = tags.rest;
   const dated = _extractQuickTodoDate(chunk, defaults);
   const timed = _extractQuickTodoTime(dated.rest);
   const dur = _extractQuickTodoDuration(timed.rest);
@@ -5810,7 +5944,9 @@ function _parseQuickTodoChunk(chunk, defaults) {
     dateJalali,
     time,
     durationMin,
-    category: _guessQuickTodoCategory(title, defaults?.category),
+    category: tags.cat || _guessQuickTodoCategory(title, defaults?.category),
+    catTag: tags.cat || '',
+    priority: tags.priority || '',
     dateWarning: !dated.dateJalali && _quickTodoLooksLikeDate(title),
     dateExplicit: !!dated.dateJalali,
   };
@@ -6387,7 +6523,8 @@ function _updateQuickTodoPreview() {
       </div>` : '';
       const formActive = live.length > 1 && parsed.qIndex === formSync.active && window._todoFormDraft?.form;
       const catMeta = _TP_TODO_CATS.find(c => c.key === _tpTodoCatOf({ category: item.category })) || _TP_TODO_CATS[1];
-      const focusTag = window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() ? '<span class="tp-prio is-high">🔢 اولویت امروز</span>' : '';
+      const focusTag = (window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() ? '<span class="tp-prio is-high">🔢 اولویت امروز</span>' : '')
+        + (item.priority === 'urgent' ? '<span class="tp-prio is-urgent">‼ فوری</span>' : item.priority === 'high' ? '<span class="tp-prio is-high">! بالا</span>' : '');
       return `<div class="todo-quick-hit tp-qh${item.extraOpen ? ' is-open' : ''}${formActive ? ' is-form-active' : ''}" data-qk="${key}" style="--cat:${catMeta.color}">
         <div class="todo-quick-hit-head">
           <div>
@@ -6774,7 +6911,7 @@ function _buildTodoRecord(meta, fields) {
     duration_min: durationMin,
     repeat: meta.repeat,
     weekdays: meta.weekdays,
-    priority: meta.priority,
+    priority: fields.priority || meta.priority,
     category: fields.category || meta.category,
     main_today_rank: _jalaliKey(dateJalali) === _jalaliToday() ? (mainTodayRank || 0) : 0,
     goal_id: meta.goalId ? +meta.goalId : null,
@@ -6866,6 +7003,7 @@ async function saveTodo() {
       time: item.time,
       durationMin: item.durationMin,
       category: item.category,
+      priority: item.priority || '',
       note: item.note || (single ? meta.note : ''),
       mainTodayRank: (window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() && _tpFocusRanks.length) ? _tpFocusRanks.shift() : (single && !window._tpQuickFocus ? meta.mainTodayRank : 0),
       remindMin: item.remindMin != null ? item.remindMin : meta.remindMin,
@@ -9680,7 +9818,7 @@ function _tpQuickApplyOverrides(items, withFormSchedule) {
   const hasForm = withFormSchedule && d && d.form && document.getElementById('todo-form-block');
   const manualTime = (items || []).length === 1 ? (document.getElementById('todo-time')?.value || '') : '';
   return (items || []).map(it => {
-    const out = window._tpQuickCat ? { ...it, category: window._tpQuickCat } : { ...it };
+    const out = window._tpQuickCat && !it.catTag ? { ...it, category: window._tpQuickCat } : { ...it };
     if (!out.time && manualTime) out.time = manualTime;
     if (hasForm) {
       const person = _quickTodoPerson(it.qIndex != null ? it.qIndex : 0);
@@ -9854,6 +9992,7 @@ function _tpBindTodoModalKeys() {
     // Esc پنجره‌ی «کار جدید» را می‌بندد؛ اگر چیزی نوشته شده، Esc دوم لازم است تا متن از دست نرود
     if (e.key === 'Escape' && !e.isComposing && document.querySelector('#modal-overlay.tp-new-todo')) {
       if (typeof activeDatePicker !== 'undefined' && activeDatePicker) return;
+      if (window._tpMention && window._tpMention.open) { e.preventDefault(); e.stopPropagation(); _tpMentionClose(); return; }
       e.preventDefault();
       e.stopPropagation();
       const dirty = String(document.getElementById('todo-quick')?.value || '').trim() || window._tpFormTouched || String(document.getElementById('todo-note')?.value || '').trim();

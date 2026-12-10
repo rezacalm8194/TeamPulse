@@ -518,3 +518,24 @@ test('bare hour right after a day word is the time (1405/09/19)', () => {
   // ساعت صریح دست نمی‌خورد
   assert.equal(ctx._parseQuickTodos('فردا ۱۰ صبح تماس با علی', d)[0].time, '10:00');
 });
+
+test('typed shortcuts: #category and ! priority (1405/09/19)', () => {
+  const ctx = load();
+  const d = { todayJalali: TODAY, durationMin: 30, category: 'general' };
+  let it = ctx._parseQuickTodos('فردا ۱۰ صبح جلسه با علی #شخصی !', d)[0];
+  assert.equal(it.title, 'جلسه با علی');
+  assert.equal(it.category, 'personal');
+  assert.equal(it.catTag, 'personal');
+  assert.equal(it.priority, 'high');
+  assert.equal(it.time, '10:00');
+  it = ctx._parseQuickTodos('پرداخت قبض!! #کاری', d)[0];
+  assert.equal(it.title, 'پرداخت قبض');
+  assert.equal(it.category, 'general');
+  assert.equal(it.priority, 'urgent');
+  it = ctx._parseQuickTodos('#مشتری پیگیری پیش‌فاکتور', d)[0];
+  assert.equal(it.category, 'clients');
+  // هشتگ ناشناخته دست نمی‌خورد
+  it = ctx._parseQuickTodos('پست #تخفیف', d)[0];
+  assert.equal(it.priority, '');
+  assert.ok(it.title.includes('تخفیف'));
+});
