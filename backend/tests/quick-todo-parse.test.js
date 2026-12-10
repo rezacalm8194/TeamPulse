@@ -463,3 +463,58 @@ test('quick todo category guess uses customer name match when available', () => 
   assert.equal(ctx._guessQuickTodoCategory('فردا ۱۰ فاطمه حسن تبار', 'personal'), 'clients');
   assert.equal(ctx._guessQuickTodoCategory('سفر شیراز', 'personal'), 'personal');
 });
+
+test('shopping list becomes one todo with subtasks (1405/09/19)', () => {
+  const ctx = load();
+  const d = { todayJalali: TODAY, durationMin: 30, category: 'general' };
+  let items = ctx._parseQuickTodos('خرید: شیر، نان، تخم‌مرغ', d);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'خرید');
+  assert.equal(items[0].category, 'personal');
+  assert.deepEqual([...items[0].subtasks], ['شیر', 'نان', 'تخم‌مرغ']);
+
+  items = ctx._parseQuickTodos('فردا خرید از سوپر:\n- ۲ تا نان\nشیر، ماست\n3) پنیر', d);
+  assert.equal(items.length, 1);
+  assert.equal(ctx._jalaliKey(items[0].dateJalali), ctx._jalaliKey('۱۴۰۵/۰۷/۰۶'));
+  assert.deepEqual([...items[0].subtasks], ['۲ تا نان', 'شیر', 'ماست', 'پنیر']);
+
+  items = ctx._parseQuickTodos('لیست خرید\nشیر\nنان', d);
+  assert.equal(items.length, 1);
+  assert.deepEqual([...items[0].subtasks], ['شیر', 'نان']);
+
+  // ساعت با دونقطه و یک مورد تنها لیست نیست
+  items = ctx._parseQuickTodos('امروز 10:30 جلسه با تیم', d);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].time, '10:30');
+  assert.equal(items[0].subtasks, undefined);
+  items = ctx._parseQuickTodos('یادداشت: به علی بگو', d);
+  assert.equal(items[0].subtasks, undefined);
+
+  // دو کار معمولی در دو خط همان دو کار می‌مانند؛ با «یک کار با ریزکار» یکی می‌شوند
+  const two = 'آماده کردن گزارش\nفردا تماس با علی';
+  assert.equal(ctx._parseQuickTodos(two, d).length, 2);
+  items = ctx._parseQuickTodos(two, { ...d, listMode: 'list' });
+  assert.equal(items.length, 1);
+  assert.deepEqual([...items[0].subtasks], ['فردا تماس با علی']);
+  // «هر خط یک کار» لیست خرید را هم جدا می‌کند
+  assert.equal(ctx._parseQuickTodos('خرید\nشیر\nنان', { ...d, listMode: 'lines' }).length, 3);
+});
+
+test('bare hour right after a day word is the time (1405/09/19)', () => {
+  const ctx = load();
+  const d = { todayJalali: TODAY, durationMin: 30, category: 'general' };
+  let it = ctx._parseQuickTodos('فردا ۱۰ فاطمه حسن تبار', d)[0];
+  assert.equal(it.time, '10:00');
+  assert.equal(it.title, 'فاطمه حسن تبار');
+  assert.equal(ctx._jalaliKey(it.dateJalali), ctx._jalaliKey('۱۴۰۵/۰۷/۰۶'));
+  it = ctx._parseQuickTodos('شنبه 4 جلسه با تیم', d)[0];
+  assert.equal(it.time, '16:00');
+  it = ctx._parseQuickTodos('پنجشنبه ۱۸ مهمانی', d)[0];
+  assert.equal(it.time, '18:00');
+  // نه ساعت
+  for (const t of ['فردا ۲ تا نان بخر', 'فردا ۳ نفر مهمان', 'امروز ۲۰ دقیقه ورزش', 'تماس با ۳ مشتری']) {
+    assert.equal(ctx._parseQuickTodos(t, d)[0].time, '', t);
+  }
+  // ساعت صریح دست نمی‌خورد
+  assert.equal(ctx._parseQuickTodos('فردا ۱۰ صبح تماس با علی', d)[0].time, '10:00');
+});

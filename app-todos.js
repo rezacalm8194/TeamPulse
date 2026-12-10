@@ -5775,11 +5775,24 @@ function _splitQuickTodoChunks(text) {
   const chunks = [];
   const lines = String(text || '').split(/\n+|؛|;/);
   for (const raw of lines) {
-    const line = _normalizeQuickTodoText(raw);
+    const line = _quickTodoBareHourRewrite(_normalizeQuickTodoText(raw));
     if (!line) continue;
     chunks.push(..._splitQuickTodoLine(line));
   }
   return chunks;
+}
+
+// «فردا ۱۰ فاطمه»: عدد تنها درست بعد از امروز/فردا/پس‌فردا/روز هفته ساعت است (۱ تا ۷ ← بعدازظهر).
+// به «فردا ساعت ۱۰» تبدیل می‌شود تا بقیه‌ی پارسر (جدا کردن کارها، ساعت) همان مسیر همیشگی را برود.
+// «فردا ۲ تا نان»، «فردا ۳ نفر»، «شنبه ۲۰ دقیقه» ساعت نیستند.
+function _quickTodoBareHourRewrite(line) {
+  const anchor = '(امروز|پس[\\s-]*فردا|فردا|جمعه|پنج[\\s‌]*شنبه|چهارشنبه|سه[\\s‌]*شنبه|دوشنبه|یکشنبه|شنبه)';
+  const unit = '(?:تا|دقیقه|ساعت|روز|ماه|سال|هفته|نفر|عدد|کیلو|بسته|بار|هزار|میلیون|تومن|تومان|درصد|ام|م(?![\\u0600-\\u06FF])|صبح|ظهر|عصر|شب|بعد)';
+  const re = new RegExp(anchor + '\\s+(\\d{1,2})(?![\\d:\\.\\/])(?!\\s*' + unit + ')');
+  return String(line || '').replace(re, (all, day, h) => {
+    const n = parseInt(h, 10);
+    return n >= 1 && n <= 23 ? day + ' ساعت ' + h : all;
+  });
 }
 
 function _parseQuickTodoChunk(chunk, defaults) {
@@ -5803,7 +5816,50 @@ function _parseQuickTodoChunk(chunk, defaults) {
   };
 }
 
+// ── لیست خرید / چک‌لیست: یک کار با چند ریزکار (۱۴۰۵/۰۹/۱۹) ──
+// «خرید: شیر، نان» یا «خرید» + خط‌های زیرش ← یک کار «خرید» با ریزکار.
+// mode: '' خودکار · 'list' چند خط = یک کار (خط اول عنوان) · 'lines' هر خط یک کار
+function _quickTodoListSplit(text, mode) {
+  if (mode === 'lines') return null;
+  const lines = String(text || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+  if (!lines.length) return null;
+  const splitItems = str => String(str || '').split(/[،,؛;]+/).map(x => x.replace(/^(?:[-•*]+|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  const first = lines[0];
+  // دونقطه‌ای که بین دو رقم نیست (۱۰:۳۰ ساعت است، نه سرِ لیست)
+  let head = '', items = [];
+  let ci = -1;
+  for (let i = 0; i < first.length; i++) {
+    const c = first[i];
+    if (c !== ':' && c !== '：') continue;
+    if (/[\d۰-۹]/.test(first[i - 1] || '') && /[\d۰-۹]/.test(first[i + 1] || '')) continue;
+    ci = i; break;
+  }
+  if (ci > 0 && first.slice(0, ci).trim()) {
+    head = first.slice(0, ci).trim();
+    items = splitItems(first.slice(ci + 1)).concat(...lines.slice(1).map(splitItems));
+  }
+  if (!head) {
+    const shop = /^((?:لیست\s*)?خرید(?:\s*(?:از|برای)\s+[^\s،,]+)?)\s*(.*)$/.exec(first);
+    if (shop && /[،,]/.test(shop[2])) { head = shop[1].trim(); items = splitItems(shop[2]).concat(...lines.slice(1).map(splitItems)); }
+    else if (shop && lines.length > 1) { head = first; items = lines.slice(1).flatMap(splitItems); }
+  }
+  if (!head && mode === 'list' && lines.length > 1) { head = first; items = lines.slice(1).flatMap(splitItems); }
+  // یک خط با فقط یک مورد («یادداشت: به علی بگو») لیست نیست
+  if (!head || !items.length || (lines.length === 1 && items.length < 2)) return null;
+  return { head, items: items.map(x => x.slice(0, 200)).slice(0, 40) };
+}
+
 function _parseQuickTodos(text, defaults) {
+  const list = _quickTodoListSplit(text, defaults && defaults.listMode);
+  if (list) {
+    const item = _parseQuickTodoChunk(_quickTodoBareHourRewrite(_normalizeQuickTodoText(list.head)), defaults || {});
+    if (item) {
+      item.raw = list.head;
+      item.qIndex = 0;
+      item.subtasks = list.items;
+      return [item];
+    }
+  }
   const seen = new Set();
   return _splitQuickTodoChunks(text)
     .map(chunk => {
@@ -5879,8 +5935,9 @@ function _quickTodoDefaultsFromForm() {
   return {
     dateJalali: document.getElementById('todo-date')?.value.trim() || _todayJalaliStr(),
     durationMin: _todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30,
-    category: document.getElementById('todo-category')?.value || 'general',
+    category: ((document.getElementById('todo-repeat')?.value || 'none') !== 'none' && !window._tpQuickCat) ? 'routine' : (document.getElementById('todo-category')?.value || 'general'),
     assigneeId: document.getElementById('todo-assignee')?.value || '',
+    listMode: window._tpQuickListMode || '',
   };
 }
 
@@ -6312,6 +6369,10 @@ function _updateQuickTodoPreview() {
         if (c.kind === 'overlap') return `<div class="todo-quick-warn is-overlap">تداخل با «${escapeHtml(label)}»${where}</div>`;
         return `<div class="todo-quick-warn is-near">نزدیک به «${escapeHtml(label)}»${where} (${fa(c.gap)} دقیقه فاصله)</div>`;
       }).join('');
+      const slots = conflicts.some(c => c.kind === 'overlap') ? _tpQuickNearestFree(item, others, defaults.assigneeId) : [];
+      const slotHtml = slots.length
+        ? `<div class="tq-slots">ساعت آزاد نزدیک: ${slots.map(t => `<button type="button" class="tq-slot" dir="ltr" onclick="_tpQuickUseSlot(this,'${t}')">${t}</button>`).join('')}</div>`
+        : '';
       const dateWarn = parsed.dateWarning
         ? `<div class="todo-quick-warn is-near is-date">⚠️ تاریخ تشخیص داده نشد؛ ${escapeHtml(DateService.disp(item.dateJalali))} ثبت می‌شود. اگر تاریخ دیگری منظورت است، آن را مثل «۲۴ اسفند» یا «۱۴۰۵/۱۲/۲۴» بنویس.</div>`
         : '';
@@ -6338,9 +6399,10 @@ function _updateQuickTodoPreview() {
             <button type="button" class="tq-del" onclick="_removeQuickTodoPreview(this)" title="حذف این کار">حذف</button>
           </div>
         </div>
-        ${dateWarn}${warn}${extra}
+        ${(item.subtasks || []).length ? `<div class="tq-subs">☑ ${fa(item.subtasks.length)} ریزکار: ${item.subtasks.slice(0, 6).map(escapeHtml).join('، ')}${item.subtasks.length > 6 ? '، …' : ''}</div>` : ''}
+        ${dateWarn}${warn}${slotHtml}${extra}
       </div>`;
-    }).join('') + _tpQuickFreeHtml(live.map(it => it.dateJalali), live, defaults.assigneeId);
+    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpQuickFreeHtml(live.map(it => it.dateJalali), live, defaults.assigneeId);
 }
 
 function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, presetCustomerId = null) {
@@ -6358,6 +6420,9 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   window._todoSubtaskDraft = [];
   window._tpQuickCat = '';
   window._tpQuickFocus = false;
+  window._tpQuickListMode = '';
+  window._tpFormOpen = false;
+  window._tpCatTouched = null; // پیش‌فرض دسته تا _tpCatTouchInit اعمال نشود
   window._tpQuickInvitees = [];
   window._tpQuickInviteOpen = false;
   window._tpFormTouched = false;
@@ -6533,6 +6598,8 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
 function _onTodoRepeatChange(val) {
   const el = document.getElementById('weekdays-picker');
   if (el) el.style.display = val === 'custom_weekdays' ? 'block' : 'none';
+  // کار جدید: تکرار روی دسته‌ی خودکار اثر دارد (کار تکراری ← روتین)
+  if (document.getElementById('todo-quick') && typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 
 
@@ -6802,7 +6869,9 @@ async function saveTodo() {
       note: item.note || (single ? meta.note : ''),
       mainTodayRank: (window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() && _tpFocusRanks.length) ? _tpFocusRanks.shift() : (single && !window._tpQuickFocus ? meta.mainTodayRank : 0),
       remindMin: item.remindMin != null ? item.remindMin : meta.remindMin,
-      subtasks: single ? subtasks : [],
+      subtasks: (item.subtasks || []).length
+        ? _normalizeTodoSubtasks(item.subtasks.map(text => ({ text })).concat(single ? subtasks.map(x => ({ text: x.text, done: x.done, defer_to: x.defer_to })) : []))
+        : (single ? subtasks : []),
     }));
     if (_isTeamGuest() && created.some(t => !t.assignee_id && !t.assignee_email)) {
       window._todoSaveInProgress = false;
@@ -8008,6 +8077,7 @@ function _onTodoFormSelect(value) {
   d.form = value ? _todoFormSnapshot(_todoFormById(value)) : null;
   _todoFormRenderFields();
   _tpQuickCompactSync();
+  if (typeof _tpFormRowSync === 'function') _tpFormRowSync();
 }
 
 function _todoFormAddExtra() {
@@ -9321,7 +9391,8 @@ function _tpQuickOptsHtml() {
     <div class="tp-qo-row">
       ${chip('', 'دسته: خودکار', '#9d8fff')}${cats}
       ${(() => { const _cn = _tpCustomerPickName(_tpCustomerPickState().id); return `<button type="button" class="tp-qo-chip tp-qo-customer${_cn || _tpCustomerPickState().open ? ' is-on' : ''}" id="tp-qo-customer" onclick="_tpQuickToggleCustomer()">${_cn ? '👤 ' + escapeHtml(_cn) : '👤 مشتری'}</button>`; })()}
-      <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🔢 شماره اولویت امروز</button>
+      <button type="button" class="tp-qo-chip tp-qo-form" id="tp-qo-form" onclick="_tpQuickToggleForm()" hidden>📝 فرم</button>
+      <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()" title="شماره‌ی اولویت در لیست امروز (۱-۳-۵)">🔢 اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()">👥 دعوت همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
     </div>
     <div id="tp-cat-mem" class="tp-cat-mem" aria-live="polite"></div>
@@ -9419,6 +9490,29 @@ function _tpQuickRefreshOpts(items) {
   const first = (items || [])[0];
   const effCat = window._tpQuickCat || (first && first.category) || document.getElementById('todo-category')?.value || '';
   _tpCatDefaultsApply(effCat);
+  // «روتین» فقط وقتی دسته‌ی همین کار است دیده می‌شود؛ کار تکراری بدون کلمه‌ی خاص خودکار روتین است.
+  const rt = box.querySelector('[data-qcat="routine"]');
+  if (rt) rt.hidden = effCat !== 'routine';
+  _tpFormRowSync();
+}
+// ردیف «فرم کار» فقط وقتی فرمی انتخاب شده (یا کاربر تراشه‌ی «📝 فرم» را زده) باز است.
+function _tpFormRowSync() {
+  const ov = document.getElementById('modal-overlay');
+  if (!ov || !ov.classList.contains('tp-new-todo')) return;
+  const hasBlock = document.getElementById('todo-form-block') || document.getElementById('todo-form-block-empty');
+  const d = window._todoFormDraft;
+  const open = !!(d && d.form) || !!window._tpFormOpen;
+  ov.classList.toggle('tp-form-collapsed', !!hasBlock && !open);
+  const chip = document.getElementById('tp-qo-form');
+  if (chip) chip.hidden = !hasBlock || open;
+}
+function _tpQuickToggleForm() {
+  window._tpFormOpen = true;
+  _tpFormRowSync();
+  setTimeout(() => {
+    const sel = document.getElementById('todo-form-select');
+    if (sel) sel.focus();
+  }, 0);
 }
 
 // ═══ تنظیمات پیش‌فرض هر دسته (۱۴۰۵/۰۹/۱۹) ═══
@@ -9529,6 +9623,51 @@ function _tpQuickSetCat(key) {
     const btn = document.querySelector('#todo-sec-type [data-cat="' + key + '"]');
     if (btn && typeof _setTodoCategory === 'function') _setTodoCategory(btn, key);
   }
+  _updateQuickTodoPreview();
+}
+// چند خط نوشته شده: «یک کار با ریزکار» یا «هر خط یک کار»
+function _tpQuickListToggleHtml(raw, live) {
+  const lines = String(raw || '').split(/\n+/).filter(x => x.trim()).length;
+  const isList = (live || []).length === 1 && ((live[0].subtasks || []).length > 0);
+  if (lines < 2 && !isList) return '';
+  const opt = (mode, label, on) => `<button type="button" class="tp-ql-opt${on ? ' is-on' : ''}" onclick="_tpQuickSetListMode('${mode}')">${label}</button>`;
+  return `<div class="tp-ql-toggle" role="group" aria-label="نحوه‌ی ثبت چند خط">${opt('list', '☑ یک کار با ریزکار', isList)}${opt('lines', '☰ هر خط یک کار', !isList)}</div>`;
+}
+function _tpQuickSetListMode(mode) {
+  window._tpQuickListMode = mode === 'list' || mode === 'lines' ? mode : '';
+  window._quickTodoExtras = {};
+  _updateQuickTodoPreview();
+  document.getElementById('todo-quick')?.focus();
+}
+// نزدیک‌ترین ساعت‌های آزادِ همان روز با همان مدت (هر ۳۰ دقیقه، ۸ تا ۲۲؛ امروز فقط از حالا به بعد)
+function _tpQuickNearestFree(item, others, assigneeId) {
+  const want = _quickTodoMinutes(item && item.time);
+  if (want == null) return [];
+  const dur = Math.max(Number(item.durationMin) || 30, 15);
+  let from = 8 * 60;
+  if (_jalaliKey(item.dateJalali) === _jalaliKey(_todayJalaliStr())) {
+    const n = new Date(); from = Math.max(from, Math.ceil((n.getHours() * 60 + n.getMinutes()) / 30) * 30);
+  }
+  const out = [];
+  for (let st = from; st + dur <= 22 * 60; st += 30) {
+    if (st === want) continue;
+    const cand = { ...item, time: _tpHm(st), durationMin: dur };
+    const hit = _quickTodoConflicts(cand, { extras: others, assigneeId, nearMin: 0 }).some(c => c.kind === 'overlap');
+    if (!hit) out.push(st);
+  }
+  // یکی قبل، یکی بعد، بعد نزدیک‌ترینِ باقی‌مانده
+  const before = out.filter(t => t < want).pop();
+  const after = out.find(t => t > want);
+  const pick = [before, after].filter(t => t != null);
+  out.sort((a, b) => Math.abs(a - want) - Math.abs(b - want) || a - b).forEach(t => { if (pick.length < 3 && !pick.includes(t)) pick.push(t); });
+  return pick.sort((a, b) => a - b).map(_tpHm);
+}
+function _tpQuickUseSlot(btn, time) {
+  const card = btn && btn.closest('.todo-quick-hit');
+  const key = card ? decodeURIComponent(card.dataset.qk || '') : '';
+  if (!key) return;
+  const extras = _quickTodoExtrasStore();
+  extras[key] = { ...(extras[key] || {}), time };
   _updateQuickTodoPreview();
 }
 function _tpQuickToggleFocus() {
