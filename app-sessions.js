@@ -322,17 +322,8 @@ function _sessTodoAskSession(ev,sid){
 }
 
 
-// نمای «امروز» موبایل (۱۴۰۵/۰۹/۱۹): روی صفحه‌ی باریک، فقط مشتری‌های امروز، ستون‌ها زیر هم.
-function _sessIsMobile(){try{return window.matchMedia('(max-width: 768px)').matches;}catch(_){return false;}}
-function _sessMobileView(){try{return localStorage.getItem('tp_sessions_mobile_view')==='all'?'all':'today';}catch(_){return 'today';}}
-function _sessSetMobileView(v){try{localStorage.setItem('tp_sessions_mobile_view',v==='all'?'all':'today');}catch(_){}_sessionBoardShown=SESSION_BOARD_COLUMN_CHUNK;renderSessions(currentStudentAccountSearch());}
-function _sessMobileToggleHtml(active){
-  return `<div class="sessions-mobile-toggle" role="tablist" aria-label="نمای بُرد"><button type="button" role="tab" aria-selected="${active==='today'}" class="${active==='today'?'is-on':''}" onclick="_sessSetMobileView('today')">امروز</button><button type="button" role="tab" aria-selected="${active==='all'}" class="${active==='all'?'is-on':''}" onclick="_sessSetMobileView('all')">همه‌ی ستون‌ها</button></div>`;
-}
 async function renderSessions(search = '') {
-  const _mobile = _sessIsMobile();
-  const _mobileToday = _mobile && !search && _sessMobileView() === 'today';
-  const boardFilter = _mobileToday ? 'today' : sessionsBoardFilter();
+  const boardFilter = sessionsBoardFilter();
   const prevScroll = document.getElementById('sessions-board')?.scrollLeft || 0;
   updateTopbarActions(`
     <div class="table-search stu-topbar-search" style="margin-left:8px">
@@ -357,7 +348,6 @@ async function renderSessions(search = '') {
   const keyOnes = await window.api.sessions.keyOnes();
 
   let html = studentSectionNav('sessions');
-  if (_mobile && !search) html += _sessMobileToggleHtml(_mobileToday ? 'today' : 'all');
 
   // ── Board: students as vertical columns, in stable user-defined order ────
   const savedOrder = await window.api.sessions.getOrder();
@@ -401,10 +391,6 @@ async function renderSessions(search = '') {
   }
 
   if (groupsSorted.length === 0) {
-    if (_mobileToday) {
-      setContent(html + `<div class="empty"><span>☀️</span>امروز با مشتری‌ای کار نداری.<button type="button" class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="_sessSetMobileView('all')">همه‌ی ستون‌ها</button></div>`);
-      return;
-    }
     setContent(html + `<div class="empty"><span>🔍</span>چیزی پیدا نشد</div>`);
     return;
   }
@@ -430,7 +416,7 @@ async function renderSessions(search = '') {
     window._sessTodaySessionSids = new Set(groups.filter(g => (g.sessions || []).some(x => _jalaliKey(x.date_jalali || '') === _tk)).map(g => Number(g.student_id)));
   }
   if (!search) html += _sessDaySummaryHtml();
-  html += `<div class="sessions-board${_mobileToday ? ' is-stacked' : ''}" id="sessions-board">`;
+  html += `<div class="sessions-board" id="sessions-board">`;
   groupsSorted.forEach(g => {
     const openFU = followupCounts[g.student_id] || 0;
     const odFU = overdueCounts[g.student_id] || 0;
@@ -534,7 +520,7 @@ async function renderSessions(search = '') {
       }
     }).finally(() => { window._tpSessTodosLoading = null; });
   }
-  if (!search && !_mobileToday) initSessionsDragDrop();
+  if (!search) initSessionsDragDrop();
   _tpBindLazyLoaders();
 
   const board = document.getElementById('sessions-board');
