@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp9bf7a38807';
+const TP_ASSET_V = 'tp8387bb504f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -3422,6 +3422,20 @@ function _consumePaymentReminder(reminder) {
   return true;
 }
 
+// دریافتی که از پنجره‌ی مالی بُرد جلسات برای یک سررسید مشخص ثبت می‌شود (۱۴۰۵/۰۹/۱۹):
+// همان یادآوری بسته می‌شود (تکراری ← نوبت بعد) حتی اگر سررسیدش هنوز نرسیده باشد.
+// فقط وقتی مبلغ دریافتی دست‌کم مبلغ یادآوری باشد و یادآوری در این فاصله عوض نشده باشد.
+function _tpConsumeTargetReminderAfterPayment(studentId, amount) {
+  const c = window._tpPayTargetReminder;
+  window._tpPayTargetReminder = null;
+  if (!c || String(c.sid) !== String(studentId) || Date.now() - Number(c.at || 0) > 30 * 60 * 1000) return null;
+  const r = (_db.reminders || []).find(x => String(x.id) === String(c.reminderId));
+  if (!r || r.done || String(r.due_date_jalali || '') !== String(c.due || '')) return null;
+  if (Number(r.amount || 0) > 0 && Number(amount || 0) < Number(r.amount)) return null;
+  if (!_consumePaymentReminder(r)) return null;
+  try { _save(true, { urgent: true }); } catch (e) {}
+  return r;
+}
 function _reconcileStudentPaymentReminders(studentId, payment = null) {
   const sid = String(studentId ?? '');
   if (!sid) return false;
@@ -13927,9 +13941,10 @@ async function savePayment(studentId) {
     account_id: document.getElementById('f-pay-account')?.value || null,
     note: document.getElementById('f-pay-note')?.value,
   });
+  const closedReminder = _tpConsumeTargetReminderAfterPayment(studentId, amount);
   try { await _syncToServer(); } catch (e) {}
   closeModal();
-  showToast(`${fmt(amount)} ثبت شد ✓`, 'success');
+  showToast(`${fmt(amount)} ثبت شد ✓${closedReminder ? ` — «${closedReminder.title || 'سررسید'}» هم ${Number(closedReminder.repeat_months || 0) > 0 ? 'به نوبت بعد رفت' : 'بسته شد'}` : ''}`, 'success');
   if (currentPage === 'students') await renderStudents();
   else await renderPage();
 }
