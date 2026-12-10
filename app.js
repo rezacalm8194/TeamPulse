@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpaffdd62dba';
+const TP_ASSET_V = 'tpbfbdd7b0ea';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -28389,6 +28389,10 @@ function _todoBelongsToActiveAccount(t) {
   const taskCreatorId = String(t?.created_by || t?.createdBy || '').trim();
   if (!activeOwnerId) return true;
   if (taskOwnerId && taskOwnerId !== 'local-owner' && taskOwnerId !== activeOwnerId) return false;
+  // کاری که صریحاً مال همین حساب است (مثلاً هم‌تیمی با دسترسی در حساب مدیر ساخته)
+  // باید دیده شود؛ سرور هم برای همین کارها یادآوری می‌فرستد. چک سازنده فقط برای
+  // کارهای بی‌صاحب/local-owner می‌ماند که ممکن است از حساب دیگری نشت کرده باشند.
+  if (taskOwnerId && taskOwnerId === activeOwnerId) return true;
   if (
     !_isTeamGuest() &&
     taskCreatorId &&
@@ -29478,6 +29482,16 @@ async function _handleTodoNotificationDone(todoId) {
   }
   currentPage = 'todolist';
   _todoActiveTab = (!_isTeamGuest() && _todoIsStaffAssignedTask(t) && _todoCanOpenStaffTasksTab()) ? 'staff' : 'mine';
+  // یادآوری برای نوبت امروزِ کار تکراری آمده؛ اگر نوبت ذخیره‌شده عقب‌افتاده است،
+  // «انجام شد» باید نوبت امروز را ببندد (و کار به نوبت بعدی برود)، نه نوبت قدیمی را.
+  if (!t.done && _isTodoRecurring(t) && typeof _setRecurringTodoOnOrAfterToday === 'function') {
+    const sk = _jalaliKey(_todoScheduledDate(t));
+    if (sk && sk < _jalaliToday()) {
+      _setRecurringTodoOnOrAfterToday(t);
+      t.scheduled_date = t.date_jalali || '';
+      t.scheduledDate = t.scheduled_date;
+    }
+  }
   if (!t.done) {
     _completeTodoWithReport(t, '');
   } else {

@@ -65,6 +65,16 @@ try {
     )
   `).run();
   ensurePushDueIndexSchema(db);
+  db.prepare(`
+    CREATE TABLE IF NOT EXISTS push_snoozes (
+      id TEXT PRIMARY KEY,
+      endpoint TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      due_ms INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `).run();
+  db.prepare('CREATE INDEX IF NOT EXISTS idx_push_snoozes_due ON push_snoozes(due_ms)').run();
 } catch(e) {}
 
 function ensurePushSubscriptionColumn(name, ddl) {
@@ -445,6 +455,27 @@ async function deliverIndexedItem(item) {
   return false;
 }
 
+// ── «۱۰ دقیقه بعد» روی اعلان: همان اعلان فقط به همان دستگاه دوباره می‌رود ──
+const SNOOZE_MAX_PER_ENDPOINT = 10;
+
+async function deliverDueSnoozes(now) {
+  const rows = db.prepare('SELECT id, endpoint, payload FROM push_snoozes WHERE due_ms<=? ORDER BY due_ms LIMIT 200').all(now.getTime());
+  for (const row of rows) {
+    db.prepare('DELETE FROM push_snoozes WHERE id=?').run(row.id);
+    let p = {};
+    try { p = JSON.parse(row.payload || '{}'); } catch (_) { continue; }
+    const sub = db.prepare('SELECT id, endpoint, subscription FROM push_subscriptions WHERE endpoint=? LIMIT 1').get(row.endpoint);
+    if (!sub) continue;
+    try {
+      await sendPushSubscriptions([sub], p.title, p.body || '', {
+        kind: 'todo', tag: p.tag || undefined, todoId: p.todoId || null, url: p.url || '/app#todolist',
+      });
+    } catch (e) {
+      console.error('[Push] snooze delivery failed:', e.message);
+    }
+  }
+}
+
 cron.schedule('* * * * *', async () => {
   // node-cron does not wait for a previous async run. Avoid piling up full
   // account scans when push delivery or the host is temporarily slow.
@@ -473,6 +504,8 @@ cron.schedule('* * * * *', async () => {
         } catch (_) {}
       }
     }
+
+    await deliverDueSnoozes(now);
 
     const dueItems = listDuePushItems(db, now);
     for (const item of dueItems) {
@@ -606,6 +639,43 @@ router.post('/resubscribe', (req, res) => {
   } catch (e) {
     console.error('[Push] resubscribe failed:', e.message);
     res.status(500).json({ error: 'resubscribe_failed' });
+  }
+});
+
+// ── API: «۱۰ دقیقه بعد» از Service Worker ─────────────────────
+// مثل /resubscribe بدون توکن: endpoint همین دستگاه مجوز است و اعلان فقط به همان
+// دستگاه برمی‌گردد. متن کوتاه می‌شود و تعداد صف هر دستگاه محدود است.
+router.post('/snooze', (req, res) => {
+  try {
+    const endpoint = String(req.body?.endpoint || '').trim();
+    if (!endpoint || !/^https:\/\//.test(endpoint)) return res.status(400).json({ error: 'invalid' });
+    const exists = db.prepare('SELECT 1 FROM push_subscriptions WHERE endpoint=? LIMIT 1').get(endpoint);
+    if (!exists) return res.status(404).json({ error: 'push_subscription_not_found' });
+    const minutes = Math.min(60, Math.max(1, Number(req.body?.minutes) || 10));
+    const clip = (v, n) => String(v || '').slice(0, n);
+    const todoId = clip(req.body?.todoId, 64);
+    const rawUrl = clip(req.body?.url, 200);
+    const payload = {
+      title: clip(req.body?.title, 140) || 'یادآوری',
+      body: clip(req.body?.body, 200),
+      tag: clip(req.body?.tag, 80),
+      todoId: /^[A-Za-z0-9_-]{1,64}$/.test(todoId) ? todoId : null,
+      url: rawUrl.startsWith('/app') ? rawUrl : '/app#todolist',
+    };
+    const tx = db.transaction(() => {
+      db.prepare('INSERT INTO push_snoozes (id, endpoint, payload, due_ms) VALUES (?,?,?,?)')
+        .run(randomUUID(), endpoint, JSON.stringify(payload), Date.now() + minutes * 60000);
+      db.prepare(`
+        DELETE FROM push_snoozes WHERE endpoint=? AND id NOT IN (
+          SELECT id FROM push_snoozes WHERE endpoint=? ORDER BY due_ms DESC LIMIT ?
+        )
+      `).run(endpoint, endpoint, SNOOZE_MAX_PER_ENDPOINT);
+    });
+    tx();
+    res.json({ success: true, minutes });
+  } catch (e) {
+    console.error('[Push] snooze failed:', e.message);
+    res.status(500).json({ error: 'snooze_failed' });
   }
 });
 
