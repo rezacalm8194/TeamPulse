@@ -142,6 +142,61 @@ function _sessionsRefreshTodayStrips(){
     el.innerHTML=_sessionTodayStripInner(sid,e);
     const col=el.closest('.session-column'); if(col)col.classList.toggle('has-today-todo',_sessEntryActive(e));
   });
+  _sessDaySummaryRefresh();
+}
+// ── خلاصه‌ی امروز بالای بُرد جلسات (۱۴۰۵/۰۹/۱۹) ─────────────────────────────
+// مشتری‌هایی که امروز کاری در فهرست کارها دارند: چند کار تیک خورده، و آیا امروز جلسه‌ای
+// (یادداشت) برایشان ثبت شده. کار انجام‌شده بدون جلسه‌ی امروز ← دکمه‌ی «ثبت جلسه».
+function _sessDaySummaryRows(){
+  const idx=_sessionsTodayTodoIndex();
+  const withSession=window._sessTodaySessionSids||new Set();
+  const rows=[];
+  idx.forEach((e,sid)=>{
+    const today=e.items.filter(x=>x.state==='today'||x.state==='done');
+    if(!today.length)return;
+    const done=today.filter(x=>x.state==='done');
+    const s=((typeof _db!=='undefined'&&_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid));
+    if(!s||s.deleted_at)return;
+    rows.push({sid,name:`${s.name||''} ${s.lname||''}`.trim(),total:today.length,done:done.length,
+      hasSession:withSession.has(Number(sid)),title:String((done[0]||today[0]).t.title||'')});
+  });
+  // اول آن‌هایی که کار تیک‌خورده دارند ولی جلسه‌شان ثبت نشده.
+  const rank=r=>r.done&&!r.hasSession?0:(!r.done?1:2);
+  rows.sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name,'fa'));
+  return rows;
+}
+function _sessDaySummaryInner(){
+  const rows=_sessDaySummaryRows();
+  if(!rows.length)return '';
+  const sw=(typeof META!=='undefined'&&META.sessionSingular)||'جلسه';
+  const missing=rows.filter(r=>r.done&&!r.hasSession).length;
+  const doneAll=rows.reduce((n,r)=>n+r.done,0), totalAll=rows.reduce((n,r)=>n+r.total,0);
+  let open=window._sessDaySummaryOpen;
+  if(open==null){const h=new Date().getHours();open=h>=17||missing>0;}
+  const list=rows.map(r=>{
+    const status=r.hasSession?`<span class="sds-chip is-ok">✓ ${escapeHtml(sw)} ثبت شد</span>`
+      :r.done?`<span class="sds-chip is-warn">${escapeHtml(sw)}‌ای ثبت نشده</span><button type="button" class="btn btn-primary btn-sm" onclick="_sessDaySummaryAddSession(${Number(r.sid)})">ثبت ${escapeHtml(sw)}</button>`
+      :`<span class="sds-chip">هنوز تیک نخورده</span>`;
+    return `<div class="sds-row"><button type="button" class="sds-name" onclick="_sessFocusColumn(${Number(r.sid)})" title="رفتن به ستون ${escapeAttr(r.name)}">👥 ${escapeHtml(r.name)}</button><span class="sds-count">${fa(r.done)} از ${fa(r.total)} کار</span><span class="sds-status">${status}</span></div>`;
+  }).join('');
+  return `<details class="sessions-day-summary"${open?' open':''} ontoggle="_sessDaySummaryToggle(this.open)">
+    <summary><span class="sds-title">📋 خلاصه‌ی امروز</span><span class="sds-sub">${fa(rows.length)} مشتری · ${fa(doneAll)} از ${fa(totalAll)} کار انجام شد${missing?` · <b>${fa(missing)} ${escapeHtml(sw)} بی‌یادداشت</b>`:''}</span></summary>
+    <div class="sds-list">${list}</div>
+  </details>`;
+}
+function _sessDaySummaryHtml(){return `<div id="sessions-day-summary">${_sessDaySummaryInner()}</div>`;}
+function _sessDaySummaryRefresh(){const el=document.getElementById('sessions-day-summary');if(el)el.innerHTML=_sessDaySummaryInner();}
+function _sessDaySummaryToggle(open){window._sessDaySummaryOpen=!!open;}
+function _sessDaySummaryAddSession(sid){
+  const r=_sessDaySummaryRows().find(x=>Number(x.sid)===Number(sid));
+  openAddSessionGeneral(Number(sid),r?r.title:'');
+}
+function _sessFocusColumn(sid){
+  const col=document.querySelector('.session-column[data-student-id="'+Number(sid)+'"]');
+  if(!col){window._sessFocusStudentId=Number(sid);renderSessions(currentStudentAccountSearch());return;}
+  try{col.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});}catch(_){col.scrollIntoView();}
+  col.classList.remove('scn-focus-flash');void col.offsetWidth;col.classList.add('scn-focus-flash');
+  setTimeout(()=>col.classList.remove('scn-focus-flash'),2200);
 }
 async function _sessToggleTodayTodo(ev,id,sid){
   try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
@@ -258,6 +313,12 @@ async function renderSessions(search = '') {
     overdueCounts[g.student_id] = overdueCount;
   });
 
+  // چه مشتری‌هایی امروز جلسه‌ی ثبت‌شده دارند (از همه‌ی گروه‌ها، نه فقط ستون‌های دیده‌شده).
+  {
+    const _tk = _jalaliToday();
+    window._sessTodaySessionSids = new Set(groups.filter(g => (g.sessions || []).some(x => _jalaliKey(x.date_jalali || '') === _tk)).map(g => Number(g.student_id)));
+  }
+  if (!search) html += _sessDaySummaryHtml();
   html += `<div class="sessions-board" id="sessions-board">`;
   groupsSorted.forEach(g => {
     const openFU = followupCounts[g.student_id] || 0;
