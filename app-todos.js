@@ -6708,7 +6708,9 @@ function _updateQuickTodoPreview() {
       </div>` : '';
       const formActive = live.length > 1 && parsed.qIndex === formSync.active && window._todoFormDraft?.form;
       const catMeta = _TP_TODO_CATS.find(c => c.key === _tpTodoCatOf({ category: item.category })) || _TP_TODO_CATS[1];
-      const focusTag = (window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() ? '<span class="tp-prio is-high">🔢 اولویت امروز</span>' : '')
+      const _rl = window._tpQuickFocus && _jalaliKey(item.dateJalali) === _jalaliToday() ? _tpQuickFocusRankList() : [];
+      const _rIdx = live.slice(0, idx).filter(x => _jalaliKey(x.dateJalali) === _jalaliToday()).length;
+      const focusTag = (_rl[_rIdx] ? `<span class="tp-prio is-high">🔢 اولویت ${fa(_rl[_rIdx])}</span>` : '')
         + (item.priority === 'urgent' ? '<span class="tp-prio is-urgent">‼ فوری</span>' : item.priority === 'high' ? '<span class="tp-prio is-high">! بالا</span>' : '');
       return `<div class="todo-quick-hit tp-qh${item.extraOpen ? ' is-open' : ''}${formActive ? ' is-form-active' : ''}" data-qk="${key}" style="--cat:${catMeta.color}">
         <div class="todo-quick-hit-head">
@@ -6742,6 +6744,8 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   window._todoSubtaskDraft = [];
   window._tpQuickCat = '';
   window._tpQuickFocus = false;
+  window._tpQuickFocusRank = 0;
+  window._tpQuickRankOpen = false;
   window._tpQuickListMode = '';
   window._tpFormOpen = false;
   window._tpCatTouched = null; // پیش‌فرض دسته تا _tpCatTouchInit اعمال نشود
@@ -7182,7 +7186,7 @@ async function saveTodo() {
       return;
     }
     const subtasks = _takeTodoSubtaskDraftForSave();
-    const _tpFocusRanks = window._tpQuickFocus ? _tpQuickFreeRanks() : [];
+    const _tpFocusRanks = _tpQuickFocusRankList();
     const single = quickItems.length === 1;
     const created = quickItems.map(item => _buildTodoRecord(meta, {
       title: item.title,
@@ -9720,13 +9724,14 @@ function _tpQuickOptsHtml() {
       <div class="tp-qo-adds" aria-label="افزودن به کار">
       ${(() => { const _cn = _tpCustomerPickName(_tpCustomerPickState().id); return `<button type="button" class="tp-qo-chip tp-qo-customer${_cn || _tpCustomerPickState().open ? ' is-on' : ''}" id="tp-qo-customer" onclick="_tpQuickToggleCustomer()">${_cn ? '👤 ' + escapeHtml(_cn) : '👤 مشتری'}</button>`; })()}
       <button type="button" class="tp-qo-chip tp-qo-form" id="tp-qo-form" onclick="_tpQuickToggleForm()" hidden>📝 فرم</button>
-      <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()" title="شماره‌ی اولویت در لیست امروز (۱-۳-۵)">🔢 اولویت امروز</button>
+      <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()" aria-expanded="false" title="انتخاب شماره‌ی اولویت در لیست امروز (۱-۳-۵)">🔢 اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()" title="دعوت همکار به این کار">👥 همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
       </div>
     </div>
     <div id="tp-cat-mem" class="tp-cat-mem" aria-live="polite"></div>
     <div id="tp-cust-suggest"></div>
     <div id="tp-cust-box" class="tp-cust-box" data-quick="1">${_tpCustomerPickState().open ? _tpCustomerPickerInner() : ''}</div>
+    <div id="tp-qo-rank-box"></div>
     <div id="tp-qo-invite-box">${window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : ''}</div>
   </div>`;
 }
@@ -9817,8 +9822,8 @@ function _tpQuickRefreshOpts(items) {
   const f = document.getElementById('tp-qo-focus');
   if (f) {
     f.classList.toggle('is-on', !!window._tpQuickFocus);
-    const free = window._tpQuickFocus ? _tpQuickFreeRanks() : [];
-    f.textContent = window._tpQuickFocus && free.length ? '🔢 اولویت امروز · ' + fa(free[0]) : '🔢 اولویت امروز';
+    const free = _tpQuickFocusRankList();
+    f.textContent = window._tpQuickFocus && free.length ? '🔢 اولویت ' + fa(free[0]) : '🔢 اولویت امروز';
     f.setAttribute('aria-pressed', window._tpQuickFocus ? 'true' : 'false');
   }
   const first = (items || [])[0];
@@ -10024,20 +10029,60 @@ function _tpQuickUseSlot(btn, time) {
   extras[key] = { ...(extras[key] || {}), time };
   _updateQuickTodoPreview();
 }
+// «🔢 اولویت امروز» یک انتخاب‌گر کوچک باز می‌کند: ۱ بزرگ · ۲-۴ متوسط · ۵-۹ کوچک.
+// شماره‌های پر (حتی کار انجام‌شده‌ی امروز) غیرفعال‌اند و عنوان کارشان را نشان می‌دهند.
+function _tpQuickRankOccupants() {
+  const assignee = document.getElementById('todo-assignee')?.value || '';
+  return _todo135ByRank(_todo135TodosForPerson(_todo135PersonKeyFromStaffId(assignee)));
+}
+function _tpQuickRankBoxHtml() {
+  const occ = _tpQuickRankOccupants();
+  const cur = window._tpQuickFocus ? (window._tpQuickFocusRank || 0) : 0;
+  const bands = _TODO_135_BANDS.map(b => `<div class="tp-rk-band is-${b.kind}">
+      <span class="tp-rk-label">${escapeHtml(b.title)}<small>${escapeHtml(b.hint)}</small></span>
+      <span class="tp-rk-btns">${b.ranks.map(r => {
+        const t = occ[r];
+        if (t) return `<button type="button" class="tp-rk is-busy${t.done ? ' is-done' : ''}" disabled title="${escapeHtml((t.done ? 'انجام شد: ' : 'پر: ') + (t.title || ''))}">${t.done ? '✓' : fa(r)}</button>`;
+        return `<button type="button" class="tp-rk${cur === r ? ' is-on' : ''}" onclick="_tpQuickPickRank(${r})" aria-pressed="${cur === r}">${fa(r)}</button>`;
+      }).join('')}</span>
+    </div>`).join('');
+  const anyFree = _TODO_135_SLOTS.some(sl => !occ[sl.rank]);
+  return `<div class="tp-rk-box">
+    <div class="tp-rk-head"><b>شماره‌ی اولویت در لیست امروز</b>${cur ? `<button type="button" class="tp-rk-clear" onclick="_tpQuickPickRank(0)">برداشتن</button>` : ''}</div>
+    ${bands}
+    ${anyFree ? '' : '<div class="tp-rk-note">هر ۹ شماره‌ی امروز پر است؛ اول یکی را از لیست امروز آزاد کن.</div>'}
+  </div>`;
+}
+function _tpQuickRenderRankBox() {
+  const box = document.getElementById('tp-qo-rank-box');
+  if (box) box.innerHTML = window._tpQuickRankOpen ? _tpQuickRankBoxHtml() : '';
+}
 function _tpQuickToggleFocus() {
-  if (!window._tpQuickFocus) {
-    const free = _tpQuickFreeRanks();
-    if (!free.length) { showToast('هر ۹ شماره‌ی اولویت امروز پر است؛ اول یکی را آزاد کن', 'error'); return; }
-    window._tpQuickFocus = true;
+  window._tpQuickRankOpen = !window._tpQuickRankOpen;
+  _tpQuickRenderRankBox();
+  const f = document.getElementById('tp-qo-focus');
+  if (f) f.setAttribute('aria-expanded', window._tpQuickRankOpen ? 'true' : 'false');
+}
+function _tpQuickPickRank(rank) {
+  const r = _parseMainTodayRank(rank);
+  window._tpQuickFocus = r > 0;
+  window._tpQuickFocusRank = r;
+  window._tpQuickRankOpen = false;
+  _tpQuickRenderRankBox();
+  if (r > 0) {
     const items = _collectQuickTodosForSave();
     const date = items[0] ? items[0].dateJalali : (document.getElementById('todo-date')?.value || _todayJalaliStr());
-    showToast(_jalaliKey(date) === _jalaliToday()
-      ? `این کار با شماره‌ی ${fa(free[0])} بالای لیست امروز می‌آید`
-      : 'شماره‌ی اولویت فقط به کار امروز داده می‌شود؛ تاریخ این کار امروز نیست', _jalaliKey(date) === _jalaliToday() ? 'success' : 'info');
-  } else {
-    window._tpQuickFocus = false;
+    if (_jalaliKey(date) !== _jalaliToday()) showToast('شماره‌ی اولویت فقط به کار امروز داده می‌شود؛ تاریخ این کار امروز نیست', 'info');
   }
   _updateQuickTodoPreview();
+}
+// شماره‌هایی که به کارهای امروزِ همین متن داده می‌شود: اول شماره‌ی انتخابی، بعد بقیه‌ی آزادها
+function _tpQuickFocusRankList() {
+  if (!window._tpQuickFocus) return [];
+  const free = _tpQuickFreeRanks();
+  const chosen = window._tpQuickFocusRank;
+  // بعد از شماره‌ی انتخابی، شماره‌های بعدی و در آخر کوچک‌ترها (انتخاب ۵ با دو کار ← ۵ و ۶)
+  return chosen && free.includes(chosen) ? [chosen].concat(free.filter(r => r > chosen), free.filter(r => r < chosen)) : free;
 }
 // دسته‌ی انتخابی + (در پیش‌نمایش) تاریخ/ساعت فرم همان نفر، تا پیش‌نمایش همان چیزی باشد که ذخیره می‌شود
 function _tpQuickApplyOverrides(items, withFormSchedule) {
@@ -10275,7 +10320,7 @@ function _tpApplyFocusToSingleTodo() {
   if (!sel || _parseMainTodayRank(sel.value) > 0) return;
   const date = document.getElementById('todo-date')?.value || '';
   if (_jalaliKey(date) !== _jalaliToday()) return;
-  const free = _tpQuickFreeRanks();
+  const free = _tpQuickFocusRankList();
   if (free.length) sel.value = String(free[0]);
 }
 
