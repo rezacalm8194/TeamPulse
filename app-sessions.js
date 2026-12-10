@@ -312,6 +312,7 @@ function _sessFinPopup(ev,sid){
   const btns=[];
   if(_sessFinCanRecord())btns.push({label:'💳 ثبت دریافت',cls:'btn-primary',action:'_sessFinAddPayment()'});
   if(_sessFinCanRecord()&&typeof openBalePaymentRequest==='function'&&payAmount>0)btns.push({label:'لینک پرداخت (بله‌پی)',cls:'btn-ghost',action:'_sessFinBaleRequest()'});
+  if(_sessFinCanRecord())btns.push({label:'🛒 فروش جدید',cls:'btn-ghost',action:'_sessFinNewSale()'});
   btns.push({label:'📑 صورتحساب کامل',cls:'btn-ghost',action:'_sessFinStatement()'});
   openModal(`💰 ${escapeHtml(name)}`,`<div class="sess-fin-pop">
     <div class="sess-fin-bal">مانده‌ی حساب: ${bal}</div>
@@ -332,6 +333,10 @@ function _sessFinAddPayment(){
   },0);
 }
 function _sessFinBaleRequest(){const c=window._sessFinCtx||{};closeModal();if(c.sid!=null)openBalePaymentRequest({student_id:Number(c.sid),amount:c.amount,title:c.title||'درخواست پرداخت',reminder_id:c.reminderId,package_id:c.packageId});}
+function _sessFinNewSale(){const c=window._sessFinCtx||{};closeModal();if(c.sid!=null)_sessNewSale(c.sid);}
+// دریافت/فروش جدید از منوی ⋯ ستون (۱۴۰۵/۰۹/۱۹): همان فرم‌های پرونده‌ی مشتری؛ بعد از ذخیره بُرد جلسات دوباره رسم می‌شود.
+function _sessNewPayment(sid){window._tpPayTargetReminder=null;openAddPayment(Number(sid));}
+function _sessNewSale(sid){openNewPurchase(Number(sid));}
 function _sessFinStatement(){const c=window._sessFinCtx||{};closeModal();if(c.sid!=null)openStudentTransactions(Number(c.sid));}
 function _sessFinPrepHtml(sid){
   const f=_sessFinanceInfo(sid); if(!f)return '';
@@ -605,6 +610,8 @@ async function renderSessions(search = '') {
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
               <button type="button" onclick="_sessOpenPrep(event,${g.student_id},null)">📋 آمادگی ${META.sessionSingular||'جلسه'}</button>
+              ${_sessFinCanRecord() ? `<button type="button" onclick="_sessNewPayment(${g.student_id})">💳 دریافت جدید</button>
+              <button type="button" onclick="_sessNewSale(${g.student_id})">🛒 فروش جدید</button>` : ''}
               <button type="button" onclick="_sessAddTodoForCustomer(${g.student_id})">✅ کار برای این ${_entityWord()}</button>
               <button type="button" onclick="openTopics(${g.student_id}, ${_nameArg})">📌 موضوعات مهم</button>
               <button type="button" onclick="openKeyEvents(${g.student_id}, ${_nameArg})">🌟 رویدادهای مهم</button>

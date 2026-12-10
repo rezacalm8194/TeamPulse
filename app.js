@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8387bb504f';
+const TP_ASSET_V = 'tpa6a529685d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13232,6 +13232,7 @@ async function saveNewPurchase(studentId, reminderId = 0) {
   if (currentPage === 'reminders') await renderReminders();
   else if (currentPage === 'payments' && _paymentsTab === 'reminders') await renderPayments();
   else if (currentPage === 'payments') await renderPayments();
+  else if (currentPage === 'students' && _studentsTab === 'sessions' && typeof renderSessions === 'function') await renderSessions(currentStudentAccountSearch());
   else await renderStudents();
   } finally {
     window._savingNewPurchase = false;
@@ -13945,7 +13946,9 @@ async function savePayment(studentId) {
   try { await _syncToServer(); } catch (e) {}
   closeModal();
   showToast(`${fmt(amount)} ثبت شد ✓${closedReminder ? ` — «${closedReminder.title || 'سررسید'}» هم ${Number(closedReminder.repeat_months || 0) > 0 ? 'به نوبت بعد رفت' : 'بسته شد'}` : ''}`, 'success');
-  if (currentPage === 'students') await renderStudents();
+  // از بُرد جلسات (امور مشتریان) ثبت شده ← همان بُرد بماند، نه فهرست پرونده‌ها.
+  if (currentPage === 'students' && _studentsTab === 'sessions' && typeof renderSessions === 'function') await renderSessions(currentStudentAccountSearch());
+  else if (currentPage === 'students') await renderStudents();
   else await renderPage();
 }
 
