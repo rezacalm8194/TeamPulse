@@ -145,6 +145,9 @@ function _sessionTodayStripInner(sid,e){
     html+=`<div class="scn-today-ask" role="status"><span>${ask.manual?`یادداشت ${escapeHtml(sw)} امروز:`:`کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:`}</span>
       <textarea class="form-input scn-quick-note" id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea>
       <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div></div>`;
+  } else if(_sessAfterSaleFor(sid,e)){
+    // بعد از فروش از همین بُرد (۱۴۰۵/۰۹/۱۹): مشتری‌ای که جلسه‌ی بعدی ندارد ← پیشنهاد گذاشتن جلسه در فهرست کارها.
+    html+=`<div class="scn-today-ask scn-after-sale" role="status"><span>🛒 فروش ثبت شد. ${escapeHtml(sw)} بعدی رو توی فهرست کارها بذارم؟</span><div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessPlanNextMeeting(event,${Number(sid)})">+ گذاشتن ${escapeHtml(sw)} بعدی</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessAfterSaleDismiss(event)">نه</button></div></div>`;
   }
   return html;
 }
@@ -488,6 +491,27 @@ async function _sessQuickSaveSession(ev,sid){
     console.error('[TeamPulse] quick session save failed:',e);
     showToast('ثبت '+sw+' انجام نشد','error');
   }finally{window._sessQuickSaving=false;}
+}
+function _sessAfterSaleFor(sid,e){
+  const a=window._sessAfterSale;
+  if(!a||Number(a.sid)!==Number(sid))return false;
+  if(Date.now()-Number(a.at||0)>15*60*1000){window._sessAfterSale=null;return false;}
+  // جلسه‌ی بعدی یا کار امروزِ باز دارد ← پیشنهاد لازم نیست.
+  if(e&&(e.nextMeet||(e.items||[]).some(x=>x.state==='today'||x.state==='overdue'))){window._sessAfterSale=null;return false;}
+  return true;
+}
+function _sessAfterSaleDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window._sessAfterSale=null;_sessionsRefreshTodayStrips();}
+async function _sessPlanNextMeeting(ev,sid){
+  try{ev&&ev.stopPropagation();}catch(_){}
+  sid=Number(sid); window._sessAfterSale=null; _sessionsRefreshTodayStrips();
+  try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===sid);
+  openAddTodo('','',0,sid);
+  // عنوان = اسم مشتری (همان روال کارهای جلسه‌ی کاربر)؛ تاریخ/ساعت/تکرار را خودش در همان پنجره می‌گذارد.
+  setTimeout(()=>{
+    const q=document.getElementById('todo-quick');
+    if(q&&!q.value&&s){q.value=`${s.name||''} ${s.lname||''}`.trim();try{q.dispatchEvent(new Event('input',{bubbles:true}));}catch(_){} if(typeof _updateQuickTodoPreview==='function')_updateQuickTodoPreview();q.focus();}
+  },0);
 }
 function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window._sessTodoAsk=null;_sessionsRefreshTodayStrips();}
 function _sessTodoAskSession(ev,sid){
