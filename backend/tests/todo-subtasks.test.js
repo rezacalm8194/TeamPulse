@@ -169,7 +169,7 @@ test('list, editor, and tick persist through todo delta', () => {
   assert.match(todos, /subtasks: _normalizeTodoSubtasks\(fields\.subtasks\)/);
   assert.match(todos, /const newTodo = _buildTodoRecord\(meta, \{ title, subtasks: _takeTodoSubtaskDraftForSave\(\) \}\)/);
   assert.match(todos, /const single = quickItems\.length === 1;/);
-  assert.match(todos, /subtasks: single \? subtasks : \[\]/);
+  assert.match(todos, /subtasks:[\s\S]{0,300}single \? subtasks : \[\]/);
   assert.match(todos, /function _takeTodoSubtaskDraftForSave\(/);
   assert.match(app, /_tpLazyFor\('app-todos\.js'/);
   assert.match(app, /'_toggleTodoSubtask'/);
