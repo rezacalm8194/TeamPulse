@@ -5615,11 +5615,23 @@ function _cleanQuickTodoTitle(s) {
     .trim();
 }
 
+// ۱۴۰۵/۰۹/۱۹: تشخیص زنده‌ی دسته. ترتیب: اسم مشتری ← کلمه‌های مشتری ← روتین ← خرید و شخصی ← جلسه و کاری ← آخرین دسته.
+// مرز کلمه بدون lookbehind (برای مرورگرهای قدیمی‌تر iOS).
+var _QT_W = '(?:^|[^\\u0600-\\u06FF])(?:';
+var _QT_E = ')(?![\\u0600-\\u06FF])';
+var _QT_CAT_RES = {
+  clients: new RegExp(_QT_W + 'تماس|زنگ|پیگیری|مشتری|مشتریان|نوبت|مراجعه|مراجعه‌کننده|مشاوره|پیش‌فاکتور|فاکتور|بیعانه' + _QT_E),
+  routine: new RegExp(_QT_W + 'ورزش|پیاده‌روی|پیاده|باشگاه|دویدن|روتین|عادت|مدیتیشن|یوگا|نرمش' + _QT_E),
+  personal: new RegExp('^\\s*(?:لیست\\s*)?خرید|' + _QT_W + 'بخر|بخرم|بخریم|خرید|سوپر|سوپرمارکت|میوه|نان|نون|شیر|تخم‌مرغ|دکتر|دندانپزشک|دندون‌پزشکی|داروخانه|تولد|مهمانی|مهمونی|خانواده|خانه|خونه|بچه|بچه‌ها|مدرسه|شخصی|قبض|آرایشگاه|سلمانی' + _QT_E),
+  general: new RegExp(_QT_W + 'جلسه|میتینگ|قرار|ملاقات|کنفرانس|وبینار|ارائه|گزارش|پروژه|ایمیل|پروپوزال|قرارداد|همکار|تیم' + _QT_E),
+};
 function _guessQuickTodoCategory(title, fallback) {
   const t = String(title || '');
-  if (/تماس|زنگ|پیگیری|مشتری/.test(t)) return 'clients';
-  if (/ورزش|پیاده|باشگاه|دویدن|روتین|عادت/.test(t)) return 'routine';
-  if (/شخصی|خانواده|خانه/.test(t)) return 'personal';
+  try { if (typeof _tpQuickCustomerMatch === 'function' && _tpQuickCustomerMatch(t) != null) return 'clients'; } catch (e) {}
+  if (_QT_CAT_RES.clients.test(t)) return 'clients';
+  if (_QT_CAT_RES.routine.test(t)) return 'routine';
+  if (_QT_CAT_RES.personal.test(t)) return 'personal';
+  if (_QT_CAT_RES.general.test(t)) return 'general';
   return fallback || 'general';
 }
 
@@ -6504,6 +6516,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
     initDatePickers();
     _updateTodoEndPreview();
     _onTodoRepeatChange(document.getElementById('todo-repeat')?.value || 'none');
+    _tpCatTouchInit();
     _updateQuickTodoPreview();
     _tpBindTodoModalKeys();
     _tpQuickFormMarkMissing();
@@ -6757,6 +6770,8 @@ async function saveTodo() {
     }
     const meta = _todoCreateMetaFromForm();
     if (meta.error) { window._todoSaveInProgress = false; showToast(meta.error, 'error'); return; }
+    // یادآوریِ آمده از پیش‌فرض دسته برای کار بدون ساعت جلوی ذخیره را نمی‌گیرد
+    if (window._tpCatRemindAuto && !quickItems.some(item => item.time)) meta.remindMin = 0;
     const perForms = _quickTodoFormsForSave(quickItems);
     quickItems.forEach((item, i) => {
       const pf = perForms[i];
@@ -6798,6 +6813,7 @@ async function saveTodo() {
     const quickRankChanged = single && created[0].main_today_rank > 0 && !window._tpQuickFocus ? _applyTodoMainTodayRank(created[0]) : false;
     created.forEach(t => _db.todos.push(t));
     _todoRememberLastForm();
+    _tpCatDefaultsRemember(created[0] && created[0].category, created);
     await _commitNewTodos(created, quickRankChanged);
     return;
   }
@@ -6808,6 +6824,7 @@ async function saveTodo() {
   _tpApplyFocusToSingleTodo();
   const meta = _todoCreateMetaFromForm();
   if (meta.error) { window._todoSaveInProgress = false; showToast(meta.error, 'error'); return; }
+  if (window._tpCatRemindAuto && !meta.time) meta.remindMin = 0;
   if (meta.remindMin > 0 && !meta.time) {
     window._todoSaveInProgress = false;
     showToast('برای ارسال نوتیفیکیشن، ساعت کار را مشخص کن', 'error');
@@ -6828,6 +6845,7 @@ async function saveTodo() {
   const relatedRankChanged = _applyTodoMainTodayRank(newTodo);
   _db.todos.push(newTodo);
   _todoRememberLastForm();
+  _tpCatDefaultsRemember(newTodo.category, [newTodo]);
   await _commitNewTodos([newTodo], relatedRankChanged);
 }
 
@@ -8330,6 +8348,17 @@ function _tpCustomerPickSet(id) {
 }
 // پیشنهاد خودکار: اگر متن کار اسم یک مشتری را دارد (حتی با یک حرف اختلاف در فامیل)
 // و هنوز مشتری‌ای انتخاب نشده، زیر چیپ‌ها می‌پرسد «به فلانی وصل بشه؟».
+// اسم یک مشتری در متن هست؟ (برای تشخیص دسته؛ «نه» گفتن به پیشنهاد وصل، دسته را عوض نمی‌کند)
+function _tpQuickCustomerMatch(text) {
+  if (!String(text || '').trim() || typeof _sessCustomerNameMatcher !== 'function' || typeof _db === 'undefined') return null;
+  const sig = (_db.students || []).length;
+  if (!window._tpCustomerSuggestMatcher || window._tpCustomerSuggestSig !== sig) {
+    window._tpCustomerSuggestMatcher = _sessCustomerNameMatcher();
+    window._tpCustomerSuggestSig = sig;
+  }
+  const id = window._tpCustomerSuggestMatcher(text);
+  return id == null ? null : Number(id);
+}
 function _tpCustomerSuggestId() {
   const st = _tpCustomerPickState();
   if (st.id != null) return null;
@@ -9295,6 +9324,7 @@ function _tpQuickOptsHtml() {
       <button type="button" class="tp-qo-chip tp-qo-focus${window._tpQuickFocus ? ' is-on' : ''}" id="tp-qo-focus" onclick="_tpQuickToggleFocus()">🔢 شماره اولویت امروز</button>
       ${typeof _tpSharedEnabled === 'function' && _tpSharedEnabled() ? `<button type="button" class="tp-qo-chip tp-qo-invite${(window._tpQuickInvitees || []).length ? ' is-on' : ''}" id="tp-qo-invite" onclick="_tpQuickToggleInvite()">👥 دعوت همکار${(window._tpQuickInvitees || []).length ? ' (' + fa(window._tpQuickInvitees.length) + ')' : ''}</button>` : ''}
     </div>
+    <div id="tp-cat-mem" class="tp-cat-mem" aria-live="polite"></div>
     <div id="tp-cust-suggest"></div>
     <div id="tp-cust-box" class="tp-cust-box" data-quick="1">${_tpCustomerPickState().open ? _tpCustomerPickerInner() : ''}</div>
     <div id="tp-qo-invite-box">${window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : ''}</div>
@@ -9386,6 +9416,112 @@ function _tpQuickRefreshOpts(items) {
   box.querySelectorAll('[data-qcat]').forEach(b => b.classList.toggle('is-on', b.getAttribute('data-qcat') === (window._tpQuickCat || '')));
   const f = document.getElementById('tp-qo-focus');
   if (f) f.classList.toggle('is-on', !!window._tpQuickFocus);
+  const first = (items || [])[0];
+  const effCat = window._tpQuickCat || (first && first.category) || document.getElementById('todo-category')?.value || '';
+  _tpCatDefaultsApply(effCat);
+}
+
+// ═══ تنظیمات پیش‌فرض هر دسته (۱۴۰۵/۰۹/۱۹) ═══
+// هر دسته آخرین فرم، مدت، یادآوری و تیک گوگل کلندرِ کار جدید را یادش می‌ماند و با عوض شدن دسته
+// (دستی یا خودکار از متن) همان‌ها روی پنجره می‌نشیند؛ هر چیزی که کاربر در همین پنجره دست زده عوض نمی‌شود.
+function _tpCatDefaultsKey() {
+  return 'tp_todo_cat_defaults' + (typeof _sbUser !== 'undefined' && _sbUser?.id ? '_' + _sbUser.id : '');
+}
+function _tpCatDefaultsAll() {
+  try { const o = JSON.parse(localStorage.getItem(_tpCatDefaultsKey()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+}
+function _tpCatDefaultsRemember(cat, items) {
+  if (!cat || cat === 'all') return;
+  const all = _tpCatDefaultsAll();
+  const f = window._todoFormDraft && window._todoFormDraft.form;
+  const rec = {};
+  if (document.getElementById('todo-form-select')) rec.formId = f && f.id != null ? String(f.id) : 'none';
+  const gc = document.getElementById('todo-gcal');
+  if (gc) rec.gcal = !!gc.checked;
+  const rm = document.getElementById('todo-remind');
+  if (rm) rec.remind = String(rm.value || '0');
+  const timed = (items || []).find(x => x && x.time && (x.durationMin || x.duration_min));
+  if (timed) rec.dur = Number(timed.durationMin || timed.duration_min) || 30;
+  else if (all[cat] && all[cat].dur) rec.dur = all[cat].dur;
+  all[cat] = rec;
+  try { localStorage.setItem(_tpCatDefaultsKey(), JSON.stringify(all)); } catch (_) {}
+}
+function _tpCatTouchInit() {
+  window._tpCatTouched = {};
+  window._tpCatApplied = null;
+  window._tpCatRemindAuto = false;
+  // حالت اول پنجره: دسته‌ای که چیزی یادش نیست به همین برمی‌گردد
+  const sel = document.getElementById('todo-form-select');
+  window._tpCatBase = {
+    formId: sel ? (sel.value === '__own' ? null : (sel.value || 'none')) : null,
+    dur: Number(document.getElementById('todo-duration')?.value) || 30,
+    remind: document.getElementById('todo-remind')?.value || '0',
+    gcal: !!document.getElementById('todo-gcal')?.checked,
+  };
+  const mark = k => () => { window._tpCatTouched[k] = true; if (k === 'remind') window._tpCatRemindAuto = false; _tpCatMemNote(); };
+  // تغییر برنامه‌ای value رویداد change نمی‌دهد؛ پس هر change یعنی دست کاربر.
+  document.getElementById('todo-form-select')?.addEventListener('change', mark('form'));
+  document.getElementById('todo-gcal')?.addEventListener('change', mark('gcal'));
+  document.getElementById('todo-remind')?.addEventListener('change', mark('remind'));
+  const du = document.getElementById('todo-duration');
+  du?.addEventListener('change', mark('dur'));
+  du?.addEventListener('input', mark('dur'));
+}
+function _tpCatDefaultsApply(cat) {
+  if (!window._tpCatTouched || !cat || cat === 'all' || window._tpCatApplied === cat) return;
+  window._tpCatApplied = cat;
+  const mem = _tpCatDefaultsAll()[cat];
+  // هر مورد که این دسته یادش نیست، به حالت اول پنجره برمی‌گردد
+  const rec = { ...(window._tpCatBase || {}), ...(mem || {}) };
+  const own = k => !!(mem && mem[k] != null);
+  window._tpCatMemBits = [];
+  if (!rec) { _tpCatMemNote(); return; }
+  const touched = window._tpCatTouched;
+  const bits = [];
+  let changed = false;
+  const sel = document.getElementById('todo-form-select');
+  if (sel && !touched.form && !window._tpFormTouched && rec.formId != null) {
+    const want = rec.formId === 'none' ? '' : (_todoFormById(rec.formId) ? rec.formId : null);
+    if (want != null && sel.value !== '__own' && sel.value !== want) {
+      sel.value = want;
+      _onTodoFormSelect(want);
+      changed = true;
+    }
+    if (want && own('formId')) bits.push('📝 ' + escapeHtml((_todoFormById(want) || {}).name || 'فرم'));
+  }
+  const du = document.getElementById('todo-duration');
+  if (du && !touched.dur && rec.dur && String(du.value) !== String(rec.dur)) {
+    du.value = rec.dur;
+    try { _updateTodoEndPreview(); } catch (_) {}
+    changed = true;
+  }
+  if (own('dur') && rec.dur !== 30) bits.push('⏱ ' + fa(rec.dur) + ' دقیقه');
+  const rm = document.getElementById('todo-remind');
+  if (rm && !touched.remind && rec.remind != null && rm.querySelector('option[value="' + rec.remind + '"]')) {
+    if (rm.value !== rec.remind) { rm.value = rec.remind; changed = true; }
+    window._tpCatRemindAuto = own('remind') && rec.remind !== '0';
+    if (window._tpCatRemindAuto) bits.push('🔔 ' + escapeHtml(rm.options[rm.selectedIndex]?.text || ''));
+  }
+  const gc = document.getElementById('todo-gcal');
+  if (gc && !touched.gcal && typeof rec.gcal === 'boolean') {
+    // بدون اتصال گوگل تیک خودکار زده نمی‌شود (زدنش پنجره‌ی اتصال را باز می‌کند)
+    const can = !rec.gcal || _todoGcalTeamMode() || (typeof _gcal !== 'undefined' && _gcal.enabled);
+    if (can && gc.checked !== rec.gcal) { gc.checked = rec.gcal; changed = true; }
+    if (gc.checked && own('gcal')) bits.push('🗓️ گوگل کلندر');
+  }
+  window._tpCatMemBits = bits;
+  try { _tpExtraSummary(); } catch (_) {}
+  _tpCatMemNote();
+  if (changed) setTimeout(() => { try { _updateQuickTodoPreview(); } catch (_) {} }, 0);
+}
+function _tpCatMemNote() {
+  const box = document.getElementById('tp-cat-mem');
+  if (!box) return;
+  const bits = window._tpCatMemBits || [];
+  const cat = _TP_TODO_CATS.find(c => c.key === window._tpCatApplied);
+  box.innerHTML = bits.length && cat
+    ? `<span class="tp-cat-mem-l">مثل آخرین کار «${escapeHtml(cat.label)}»:</span> ${bits.map(b => '<span class="tp-cat-mem-b">' + b + '</span>').join('')}`
+    : '';
 }
 function _tpQuickSetCat(key) {
   window._tpQuickCat = key || '';

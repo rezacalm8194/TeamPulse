@@ -7171,3 +7171,9 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 /* ۱۴۰۵/۰۹/۱۷: نوار هفته جدا از بخش ثابت؛ فقط چیپ‌های دسته ثابت می‌مانند */
 .tp-todo-top{padding-top:6px}
 .tp-todo-sticky{padding-top:8px !important}
+
+/* ── کار جدید: پیش‌فرض‌های هر دسته (۱۴۰۵/۰۹/۱۹) ── */
+.tp-cat-mem:empty { display:none; }
+.tp-cat-mem { margin-top:6px; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; font-size:11px; color:var(--text3); }
+.tp-cat-mem-l { color:var(--text3); }
+.tp-cat-mem-b { padding:1px 7px; border-radius:6px; background:var(--bg3); color:var(--text2); }
