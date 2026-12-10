@@ -83,7 +83,8 @@ function _sessionsTodayTodoIndex(){
     else if(k<todayKey&&!done&&!t.archived)e.items.push({t,k,state:'overdue'});
     else if(k>todayKey&&!done&&(!e.next||k<e.next.k))e.next={t,k};
     // «بعدی» روی سر ستون: نزدیک‌ترین تاریخ بعد از امروز، با حساب نوبت بعدی کارهای تکراری.
-    if(!done&&!t._snapshot&&!t._occurrence){
+    // یادآورهای خودکار (سررسید پرداخت، تجدید پکیج: source = auto_…) جلسه نیستند؛ در «بعدی» حساب نمی‌شوند.
+    if(!done&&!t._snapshot&&!t._occurrence&&!String(t.source||'').startsWith('auto_')){
       let nk=0,nd='';
       if(k>todayKey){nk=k;nd=d;}
       else if(t.repeat&&t.repeat!=='none'&&typeof _calcNextRepeatDate==='function'){
