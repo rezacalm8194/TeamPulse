@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v35284b2616';
+const CACHE = 'team-pulse-static-v6e4f2d12dd';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
 const CORE_ASSETS = [
   '/app',
@@ -148,13 +148,61 @@ function faDigits(value) {
   return String(value || '').replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
 }
 
-// «📋 عنوان» + «ساعت 09:00 — یادداشت» → «📋 عنوان · ۰۹:۰۰» + «یادداشت»
+// «📋 عنوان» + «ساعت 09:00 — یادداشت» → «📋 عنوان — ۰۹:۰۰» + «یادداشت»
+// (جداکننده «·» نیست: کنار صفر فارسی «۰» شبیه یک صفر اضافه دیده می‌شد.)
 function compactTodoNotification(title, body, data) {
   if (data?.kind !== 'todo') return { title, body };
   const m = String(body || '').match(/^(?:ساعت|زمان)\s+([0-9۰-۹:\s\-–]+?)\s*(?:—\s*([\s\S]*))?$/);
   if (!m) return { title, body };
   const time = faDigits(m[1].replace(/\s+/g, ' ').trim());
-  return { title: `${title} · ${time}`, body: (m[2] || '').trim() };
+  const startTime = (time.match(/[۰-۹]{1,2}:[۰-۹]{2}/) || [time])[0];
+  return { title: `${title} — ${time}`, body: (m[2] || '').trim(), startTime, itemTitle: title };
+}
+
+const GROUP_WINDOW_MS = 30 * 60 * 1000;
+
+function notificationActionsForGroup() {
+  return [{ action: 'snooze', title: `${faDigits(SNOOZE_MINUTES)} دقیقه بعد` }];
+}
+
+// چند کار با یک ساعت شروع → یک اعلان: «📋 ۲ کار — ۰۹:۰۰» و اسم کارها در خط‌های بعد.
+// اعلان‌های قبلی همان ساعت (که هنوز روی صفحه یا در مرکز اعلان‌اند) بسته می‌شوند.
+async function mergeWithSameTimeTodos(compact, data, tag) {
+  if (data?.kind !== 'todo' || !compact.startTime) return null;
+  let existing = [];
+  try { existing = await self.registration.getNotifications(); } catch (_) { return null; }
+  const now = Date.now();
+  const peers = existing.filter(n => {
+    const d = n.data || {};
+    if (d.kind !== 'todo' && d.kind !== 'todo-group') return false;
+    if (d.startTime !== compact.startTime) return false;
+    if (!d.shownAt || now - d.shownAt > GROUP_WINDOW_MS) return false;
+    return n.tag !== tag; // همان کار دوباره آمده: جایگزین می‌شود، گروه نمی‌شود.
+  });
+  if (!peers.length) return null;
+  const items = [];
+  const seen = new Set();
+  const add = item => {
+    const key = String(item.todoId || item.title || '');
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    items.push(item);
+  };
+  peers.forEach(n => {
+    const d = n.data || {};
+    if (d.kind === 'todo-group') (d.items || []).forEach(add);
+    else add({ title: d.itemTitle || n.title, todoId: d.todoId || null });
+  });
+  add({ title: compact.itemTitle, todoId: data.todoId || null });
+  if (items.length < 2) return null;
+  peers.forEach(n => { try { n.close(); } catch (_) {} });
+  const clean = t => String(t || '').replace(/^[⏰📋🔥💳💼🌟🔔]\s*/u, '');
+  return {
+    title: `📋 ${faDigits(items.length)} کار — ${compact.startTime}`,
+    body: items.slice(0, 5).map(i => '• ' + clean(i.title)).join('\n') + (items.length > 5 ? `\n+${faDigits(items.length - 5)} کار دیگر` : ''),
+    tag: 'todo-group-' + compact.startTime,
+    data: { kind: 'todo-group', startTime: compact.startTime, items, shownAt: now, url: '/app#todolist' },
+  };
 }
 
 function assetUrl(value, fallback) {
@@ -164,10 +212,22 @@ function assetUrl(value, fallback) {
 }
 
 async function displayAppNotification(rawTitle, options = {}) {
-  const data = options.data || {};
+  let data = options.data || {};
   const compact = compactTodoNotification(rawTitle, options.body || '', data);
-  const title = compact.title;
+  let title = compact.title;
   options = { ...options, body: compact.body };
+  if (data.kind === 'todo') {
+    data = { ...data, startTime: compact.startTime || '', itemTitle: compact.itemTitle || rawTitle, shownAt: Date.now() };
+    const group = await mergeWithSameTimeTodos(compact, data, options.tag || 'tp');
+    if (group) {
+      title = group.title;
+      data = group.data;
+      options = { ...options, body: group.body, tag: group.tag, actions: notificationActionsForGroup() };
+    }
+  }
+  // دسکتاپ: اعلان چند ثانیه می‌ماند و خودش به مرکز اعلان‌های ویندوز می‌رود؛
+  // موبایل مثل قبل تا وقتی کاربر کاری نکند می‌ماند.
+  const stayOnScreen = IS_MOBILE_DEVICE;
   // دسکتاپ: بدون لوگوی بزرگ، اعلان جمع‌وجورتر می‌شود. موبایل همان آیکون را نگه می‌دارد.
   const bigIcon = IS_MOBILE_DEVICE ? { icon: assetUrl(options.icon, NOTIFICATION_ICON) } : {};
   const attempts = [
@@ -177,7 +237,7 @@ async function displayAppNotification(rawTitle, options = {}) {
       badge: NOTIFICATION_BADGE,
       tag: options.tag || 'tp',
       data,
-      requireInteraction: true,
+      requireInteraction: stayOnScreen,
       renotify: true,
       silent: false,
       dir: 'rtl',
@@ -191,7 +251,7 @@ async function displayAppNotification(rawTitle, options = {}) {
       badge: NOTIFICATION_BADGE,
       tag: options.tag || 'tp',
       data,
-      requireInteraction: true,
+      requireInteraction: stayOnScreen,
       renotify: true,
     },
     {

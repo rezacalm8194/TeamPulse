@@ -6291,6 +6291,13 @@ body { top: 0 !important; }
 .scn-next { font-size:10.5px; color:var(--text3); font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .scn-next:empty { display:none; }
 .scn-quick-note { width:100%; min-height:52px; font-size:12px; resize:vertical; }
+.scn-fin-slot:empty { display:none; }
+.scn-fin { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
+.scn-fin.is-debt { background:rgba(248,113,113,.15); color:var(--red); }
+.scn-fin.is-due { background:rgba(251,191,36,.15); color:var(--amber); }
+.sess-fin-debt { color:var(--red); }
+.sess-fin-credit { color:var(--green); }
+.sess-fin-ok { color:var(--green); }
 @keyframes scnFocusFlash { 0%,60% { box-shadow: 0 0 0 3px var(--accent), 0 0 18px rgba(124,106,247,.45); } 100% { box-shadow: none; } }
 .scn-actions-row .session-fu-badge { border:0; font:inherit; font-size:11px; font-weight:700; min-height:28px; padding:3px 9px; border-radius:20px; cursor:pointer; white-space:nowrap; }
 .scn-actions-row .session-column-add { width:auto; flex:1 1 auto; margin-top:0; min-height:28px; }

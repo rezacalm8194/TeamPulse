@@ -215,6 +215,87 @@ function _sessFocusColumn(sid){
   col.classList.remove('scn-focus-flash');void col.offsetWidth;col.classList.add('scn-focus-flash');
   setTimeout(()=>col.classList.remove('scn-focus-flash'),2200);
 }
+// ── مالی مشتری روی بُرد جلسات (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────
+// فقط برای کسی که اجازه‌ی دیدن مبالغ مالی را دارد (_teamCanSeeFinanceAmounts). داده‌ی مالی
+// (پکیج‌ها/پرداخت‌ها) روی این صفحه از اول بار نمی‌شود؛ بعد از نمایش بُرد در پس‌زمینه بار می‌شود.
+function _sessFinCanSee(){try{return typeof _teamCanSeeFinanceAmounts!=='function'||_teamCanSeeFinanceAmounts();}catch(_){return false;}}
+function _sessFinLoaded(){
+  if(typeof _businessPartCompleteAndFresh!=='function')return true;
+  return ['packages','payments','reminders'].every(k=>_businessPartCompleteAndFresh(k));
+}
+async function _sessFinEnsureLoaded(){
+  if(_sessFinLoaded())return true;
+  if(!window._tpSessFinLoading){
+    window._tpSessFinLoading=(async()=>{
+      try{await _ensureCompleteBusinessParts(['packages','payments','families','reminders']);}catch(_){}
+      try{if(typeof _invalidateStudentRelIndex==='function')_invalidateStudentRelIndex();}catch(_){}
+    })().finally(()=>{window._tpSessFinLoading=null;});
+  }
+  await window._tpSessFinLoading;
+  return _sessFinLoaded();
+}
+function _sessMoneyShort(n){
+  n=Math.round(Number(n)||0);
+  const a=Math.abs(n);
+  if(a>=1e6){const v=(a/1e6);return fa((v>=10?Math.round(v):Math.round(v*10)/10).toString())+' میلیون';}
+  if(a>=1e3)return fa(Math.round(a/1e3).toString())+' هزار';
+  return fa(String(a));
+}
+function _sessFinanceInfo(sid){
+  if(!_sessFinCanSee()||!_sessFinLoaded())return null;
+  const raw=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid));
+  if(!raw||typeof _studentSummary!=='function')return null;
+  const s=_studentSummary(raw);
+  const today=_todayJalaliStr(); const tk=_jalaliToday(); const td=_jalaliApproxDays(today);
+  // سررسیدها از «یادآوری پرداخت» (reminders) می‌آیند؛ تاریخ سررسید خود پکیج هم اگر بود حساب می‌شود.
+  const dues=[];
+  ((_db&&_db.reminders)||[]).forEach(r=>{
+    if(!r||r.done||r.deleted_at||Number(r.student_id)!==Number(sid))return;
+    const d=String(r.due_date_jalali||''); const k=d?_jalaliKey(d):0; if(!k)return;
+    dues.push({k,d,days:(_jalaliApproxDays(d)||td)-td,amount:Number(r.amount)||0,label:String(r.title||'')});
+  });
+  (s.packages||[]).forEach(p=>{
+    const d=p.payment_due_date; const k=d?_jalaliKey(d):0;
+    if(!k||k<tk)return;
+    dues.push({k,d,days:(_jalaliApproxDays(d)||td)-td,amount:p.grand_total||p.total_amount||0,label:p.type_label||''});
+  });
+  dues.sort((a,b)=>a.k-b.k);
+  const overdueDues=dues.filter(x=>x.k<tk);
+  const nextDue=dues.find(x=>x.k>=tk)||null;
+  const pays=((typeof _rowsForStudent==='function'?_rowsForStudent('payments',sid):[])||[]).slice().sort((a,b)=>_jalaliKey(b.date_jalali)-_jalaliKey(a.date_jalali));
+  const last=pays[0]||null;
+  return {balance:Number(s.balance)||0,wallet:Number(s.wallet)||0,totalPaid:Number(s.totalPaid)||0,nextDue,overdueDues,upcoming:dues.filter(x=>x.k>=tk).slice(0,3),last};
+}
+function _sessFinChipInner(sid){
+  const f=_sessFinanceInfo(sid); if(!f)return '';
+  if(f.balance>0)return `<button type="button" class="scn-fin is-debt" onclick="_sessOpenFinance(event,${Number(sid)})" title="مانده‌ی حساب: ${fmt(f.balance)} تومان — صورتحساب">بدهکار ${_sessMoneyShort(f.balance)}</button>`;
+  if(f.overdueDues.length){
+    const o=f.overdueDues[0];
+    return `<button type="button" class="scn-fin is-debt" onclick="_sessOpenFinance(event,${Number(sid)})" title="${escapeAttr(o.label)}: سررسید ${DateService.disp(o.d)} گذشته — صورتحساب">سررسید گذشته</button>`;
+  }
+  if(f.nextDue&&f.nextDue.days<=7){
+    const day=f.nextDue.days<=0?'امروز':f.nextDue.days===1?'فردا':(jalaliWeekdayName(f.nextDue.d)||DateService.disp(f.nextDue.d));
+    return `<button type="button" class="scn-fin is-due" onclick="_sessOpenFinance(event,${Number(sid)})" title="سررسید پرداخت ${escapeAttr(f.nextDue.label)}: ${DateService.disp(f.nextDue.d)} — صورتحساب">سررسید: ${escapeHtml(day)}</button>`;
+  }
+  return '';
+}
+function _sessFinRefresh(){
+  document.querySelectorAll('.scn-fin-slot[data-student-id]').forEach(el=>{el.innerHTML=_sessFinChipInner(Number(el.dataset.studentId));});
+}
+function _sessOpenFinance(ev,sid){
+  try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
+  try{closeModal();}catch(_){}
+  openStudentTransactions(Number(sid));
+}
+function _sessFinPrepHtml(sid){
+  const f=_sessFinanceInfo(sid); if(!f)return '';
+  const bal=f.balance>0?`<b class="sess-fin-debt">${fmt(f.balance)} تومان بدهکار</b>`:f.balance<0?`<b class="sess-fin-credit">${fmt(-f.balance)} تومان بستانکار</b>`:'<b class="sess-fin-ok">تسویه</b>';
+  const dueRow=(x,late)=>`<div${late?' class="sess-fin-debt"':''}>${late?'سررسید گذشته':'سررسید'}: ${DateService.disp(x.d)}${x.label?' · '+escapeHtml(x.label):''}${x.amount?' · '+fmt(x.amount)+' تومان':''}</div>`;
+  const due=f.overdueDues.slice(0,3).map(x=>dueRow(x,true)).join('')+f.upcoming.map(x=>dueRow(x,false)).join('');
+  const last=f.last?`<div>آخرین دریافت: ${DateService.disp(f.last.date_jalali)} · ${fmt(f.last.amount)} ${escapeHtml(f.last.currency||'تومان')}</div>`:'<div>هنوز دریافتی ثبت نشده</div>';
+  const wallet=f.wallet?`<div>کیف پول: ${fmt(f.wallet)} تومان</div>`:'';
+  return `<div class="sess-prep-sec"><div class="sess-prep-h" style="display:flex;align-items:center;gap:8px">💰 وضعیت مالی <button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="_sessOpenFinance(event,${Number(sid)})">صورتحساب</button></div><div>مانده‌ی حساب: ${bal}</div>${due}${last}${wallet}</div>`;
+}
 // ── آمادگی قبل از جلسه (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────────────
 // کلیک روی عنوان کار در نوار «امروز» (یا «📋 آمادگی جلسه» در منوی ⋯ ستون):
 // یادداشت پین‌شده + خلاصه‌ی جلسه‌ی قبل، اقدام‌های باز و دستاوردها (همان خلاصه‌ی فرم ثبت جلسه).
@@ -228,12 +309,13 @@ async function _sessOpenPrep(ev,sid,todoId){
   const t=todoId!=null?((_db.todos)||[]).find(x=>String(x.id)===String(todoId)):null;
   window._sessPrepCtx={sid,title:t?String(t.title||''):''};
   let summary='';
+  if(_sessFinCanSee()){try{await _sessFinEnsureLoaded();}catch(_){}}
   try{summary=await _buildPreSessionSummary(sid,null,{tickable:true});}catch(e){console.error('[TeamPulse] pre-session summary failed:',e);}
   const pinned=String(s.pinned_note||'').trim();
   const todayItems=((_sessionsTodayTodoIndex().get(sid)||{}).items||[]);
   const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(x.title||'')}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
   const pinnedHtml=pinned?`<div class="sess-prep-sec sess-prep-pin"><div class="sess-prep-h">📌 یادداشت پین‌شده</div><div>${escapeHtml(pinned)}</div></div>`:'';
-  const body=pinnedHtml+todayHtml+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
+  const body=pinnedHtml+todayHtml+_sessFinPrepHtml(sid)+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
   openModal(`📋 آمادگی ${escapeHtml(sw)} با ${escapeHtml(name)}`,`<div class="sess-prep">${body}</div>`,[
     {label:`ثبت ${sw}`,cls:'btn-primary',action:'_sessPrepAddSession()'},
     {label:'بستن',cls:'btn-ghost',action:'closeModal()'},
@@ -433,6 +515,7 @@ async function renderSessions(search = '') {
           <span class="scn-count" title="تعداد ${META.sessionPlural||'جلسات'}">${fa(g.sessions.length)} ${META.sessionSingular||'جلسه'}</span>
         </div>
         <div class="scn-actions-row">
+          <span class="scn-fin-slot" data-student-id="${g.student_id}">${_sessFinChipInner(g.student_id)}</span>
           ${openFU > 0 ? `<button type="button" class="session-fu-badge${odFU>0?' is-overdue':''}" title="${odFU>0 ? fa(odFU)+' اقدام موعدگذشته — ' : ''}مشاهده اقدامات باز" onclick="openStudentFollowups(${g.student_id}, ${_nameArg})">${fa(openFU)} اقدام باز</button>` : ''}
           <button type="button" class="session-column-add" onclick="openAddSessionGeneral(${g.student_id})">+ ${META.sessionSingular||'جلسه'}</button>
           <details class="scn-menu">
@@ -519,6 +602,9 @@ async function renderSessions(search = '') {
         return renderSessions(currentStudentAccountSearch());
       }
     }).finally(() => { window._tpSessTodosLoading = null; });
+  }
+  if (_sessFinCanSee() && !_sessFinLoaded()) {
+    _sessFinEnsureLoaded().then(ok => { if (ok && document.getElementById('sessions-board')) _sessFinRefresh(); });
   }
   if (!search) initSessionsDragDrop();
   _tpBindLazyLoaders();
