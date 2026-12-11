@@ -466,7 +466,15 @@ router.get('/users/:id', auth, adminOnly, (req, res) => {
     if (!user) return res.status(404).json({ error: 'not found' });
     const clients = db.prepare("SELECT * FROM clients WHERE account_id=? AND is_archived=0").all(req.params.id);
     const payments = db.prepare("SELECT * FROM payments WHERE account_id=? ORDER BY created_at DESC LIMIT 20").all(req.params.id);
-    res.json({ user: withProtectedFlag(db, user), clients, payments });
+    // ۱۴۰۵/۰۹/۲۰: وضعیت و تاریخچه‌ی اتصال Google Calendar / Drive
+    const { listGoogleOauthEvents } = require('../utils/googleOauthEvents');
+    const google = {
+      calendar: require('../utils/googleCalendarOauth').readStatus(req.params.id),
+      drive: require('../utils/googleDriveOauth').readStatus(req.params.id),
+      events: listGoogleOauthEvents(req.params.id, { limit: 20 }),
+    };
+    ['calendar', 'drive'].forEach(k => { google[k] = { connected: !!google[k].connected, email: google[k].email || '' }; });
+    res.json({ user: withProtectedFlag(db, user), clients, payments, google });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
