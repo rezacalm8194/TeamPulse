@@ -7389,3 +7389,11 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .stu-meta-sep{opacity:.6}
 /* سررسید مالی روی نوار امروز (۱۴۰۵/۰۹/۲۰): جلسه نیست؛ نشان 💰 کوچک کنار عنوان */
 .scn-today-item.is-auto .scn-today-auto{font-size:10px;margin-inline-end:3px}
+
+/* پرونده‌ها (۱۴۰۵/۰۹/۲۰): دکمه سریع خرید و چیپ‌های دسته‌بندی */
+.stu-table-actions{display:flex;align-items:center;gap:6px;justify-content:center}
+.stu-quick-buy{white-space:nowrap;padding:4px 9px;font-size:11.5px;min-height:30px;flex-shrink:0}
+.mstu-top .stu-quick-buy{margin-inline-start:auto}
+.stu-cat-chips{margin-top:8px;align-items:center;flex-wrap:wrap}
+.stu-cat-label{font-size:11px;color:var(--text3);margin-inline-end:2px}
+.stu-cat-chips .chip-count{opacity:.6;font-size:10px;margin-inline-start:3px}

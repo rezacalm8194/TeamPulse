@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3050d6fb7c';
+const TP_ASSET_V = 'tpbdf6fa711e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11911,6 +11911,13 @@ async function renderPage() {
 // STUDENTS PAGE
 // ════════════════════════════════════════════════════════════════════════════
 let stuChip = 'all';
+// فیلتر دسته‌بندی (۱۴۰۵/۰۹/۲۰): جدا از همه/بدهکار/تسویه تا با آن‌ها ترکیب شود (مثلاً «بدهکارهای بالای ۵ م»).
+let stuCatFilter = '';
+function setStuCatFilter(val) {
+  stuCatFilter = stuCatFilter === val ? '' : val;
+  _studentListShown = STUDENT_LIST_CHUNK;
+  refreshStudentAccountView();
+}
 let stuChipsExpanded = false;
 function currentStudentAccountSearch() {
   const cur = document.querySelector('#content .income-inline-search input') ||
@@ -12141,6 +12148,7 @@ function filterAccountStudents(students, search) {
   let filtered = search
     ? students.filter(s => _tpStudentSearchMatches(s, search))
     : students;
+  if (stuCatFilter) filtered = filtered.filter(s => String(s.customer_category || 'شخصی').trim() === stuCatFilter);
   if (stuChip === 'debt') filtered = filtered.filter(s => s.balance > 0);
   else if (stuChip === 'paid') filtered = filtered.filter(s => s.balance <= 0 && !s.archived);
   else if (stuChip && stuChip !== 'all') {
@@ -12164,10 +12172,24 @@ function studentAccountChipBarHtml(students) {
           : `<button class="chip chip-more" onclick="toggleStuChipsExpanded()" title="فیلترهای بیشتر">+</button>`
         ) : ''}
       </div>
+      ${studentCategoryChipsHtml(students)}
+    </div>`;
+}
+function studentCategoryChipsHtml(students) {
+  const counts = new Map();
+  students.forEach(s => { const c = String(s.customer_category || 'شخصی').trim(); if (c) counts.set(c, (counts.get(c) || 0) + 1); });
+  // فقط وقتی معنی دارد که دسته‌ای غیر از «شخصی» هم باشد.
+  if (![...counts.keys()].some(c => c !== 'شخصی')) { if (stuCatFilter) stuCatFilter = ''; return ''; }
+  if (stuCatFilter && !counts.has(stuCatFilter)) stuCatFilter = '';
+  const cats = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fa'));
+  return `<div class="chip-bar stu-cat-chips" aria-label="فیلتر دسته‌بندی">
+      <span class="stu-cat-label">دسته‌بندی:</span>
+      ${cats.map(([c, n]) => `<button class="chip ${stuCatFilter === c ? 'active' : ''}" onclick="setStuCatFilter(${escapeAttr(c)})">${escapeHtml(c)} <span class="chip-count">${fa(n)}</span></button>`).join('')}
     </div>`;
 }
 function studentAccountRowMenuHtml(s, menuId) {
   return `<div class="stu-table-actions">
+            <button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="event.stopPropagation();openNewPurchase(${s.id})" title="ثبت خرید برای ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}">🛍 خرید</button>
             <div class="row-menu">
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
@@ -12244,6 +12266,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
             ${studentAccountMetaHtml(s)}
             ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
           </div>
+          <button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="event.stopPropagation();openNewPurchase(${s.id})" aria-label="ثبت خرید">🛍 خرید</button>
           <div class="row-menu">
             <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
             <div class="row-menu-panel" id="${menuId}">
@@ -12368,11 +12391,10 @@ function renderCaseFormsSection(search = '') {
   const allForms = Array.isArray(_db.case_forms) ? _db.case_forms : [];
   const query = String(search || '').trim().toLowerCase();
   const forms = query ? allForms.filter(form => [form.title, form.description, form.content].some(value => String(value || '').toLowerCase().includes(query))) : allForms;
+  // بدون فرم (۱۴۰۵/۰۹/۲۰): به‌جای کادر بزرگ خالی، یک لینک کوچک؛ هنگام جستجو هم اگر فرمی جور نشد چیزی نشان داده نمی‌شود.
   if (!allForms.length) return `
-    <div class="table-card" style="margin-top:16px">
-      <div class="table-header"><div class="title-wrap"><span class="title">فرم‌های پرونده</span><span class="subtitle">فرم آماده‌ای ساخته نشده است</span></div></div>
-      <div class="empty" style="padding:22px"><span>▣</span>با دکمه «افزودن فرم» یک فرم بسازید یا متن فرم آماده را وارد کنید</div>
-    </div>`;
+    <div class="case-forms-empty-link" style="margin-top:12px;text-align:center"><button type="button" class="btn btn-ghost btn-sm" onclick="openCaseFormBuilder()" style="color:var(--text3);border-style:dashed">▣ ساخت فرم پرونده (مثلاً فرم پذیرش یا قرارداد)</button></div>`;
+  if (!forms.length && query) return '';
   if (!forms.length) return `
     <div class="table-card" style="margin-top:16px">
       <div class="table-header"><div class="title-wrap"><span class="title">فرم‌های پرونده</span><span class="subtitle">نتیجه‌ای برای جستجو پیدا نشد</span></div></div>
@@ -12571,11 +12593,11 @@ async function _paintStudentsUi(search = '') {
   updateTopbarActions(`
     <div class="table-search stu-topbar-search">
       <span class="search-toggle-icon" style="color:var(--text3)">🔍</span>
-      <input placeholder="جستجوی مشتری یا فرم..." aria-label="جستجوی مشتری یا فرم پرونده" oninput="queueRenderStudents(this.value)" value="${escapeHtml(search)}">
+      <input placeholder="جستجو با نام، شماره یا …" aria-label="جستجوی ${_entityWordPlain(true)} با نام، شماره، دسته‌بندی یا ستون‌های اختصاصی" title="نام، شماره، نام مجموعه، دسته‌بندی و ستون‌های اختصاصی (و فرم‌های پرونده)" oninput="queueRenderStudents(this.value)" value="${escapeHtml(search)}">
     </div>
     <div style="display:flex;align-items:stretch;border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--bg2);flex-shrink:0">
-      <button class="btn btn-primary" onclick="openCaseFormBuilder()" style="border-radius:0;border:none;box-shadow:none"><span class="btn-icon">+</span><span> افزودن فرم</span></button>
-      <button class="btn btn-ghost" onclick="openStudentModal()" style="border-radius:0;border:0;border-right:1px solid var(--border2)"><span class="btn-icon">+</span><span> افزودن ${_entityWord()}</span></button>
+      <button class="btn btn-primary" onclick="openStudentModal()" style="border-radius:0;border:none;box-shadow:none"><span class="btn-icon">+</span><span> افزودن ${_entityWord()}</span></button>
+      <button class="btn btn-ghost" onclick="openCaseFormBuilder()" style="border-radius:0;border:0;border-right:1px solid var(--border2)"><span class="btn-icon">+</span><span> افزودن فرم</span></button>
     </div>
     ${(typeof _teamCan !== 'function' || _teamCan('customerlist')) ? `<button class="btn btn-ghost stu-export-btn" onclick="exportCustomerList()" title="دانلود فهرست ${_entityWordPlain(true)} (اگر جستجو کرده باشید، فقط نتیجه‌های جستجو)" style="flex-shrink:0"><span class="btn-icon">⬇</span><span> اکسل</span></button>` : ''}
   `);
@@ -12591,7 +12613,7 @@ async function _paintStudentsUi(search = '') {
     && _paginatedCollectionFullyLoaded('payments');
   const caseFormsHtml = window._tpCaseFormsRevealed
     ? _tpRevealCaseForms(search)
-    : '<div class="table-card" data-tp-lazy="case-forms" style="margin-top:16px;padding:18px;color:var(--text3);font-size:12px;text-align:center">فرم‌های پرونده با اسکرول بارگذاری می‌شوند…</div>';
+    : '<div data-tp-lazy="case-forms" style="margin-top:12px;padding:6px;color:var(--text3);font-size:11px;text-align:center;opacity:.7">…</div>';
   const html = `
   ${studentSectionNav('students')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
