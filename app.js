@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp7ddb863849';
+const TP_ASSET_V = 'tpe97ff233ef';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7244,6 +7244,7 @@ const _gcal = {
         this.enabled=false;this.token=null;this.tokenExpiry=0;this.email='';
         if(this.importTimer){clearInterval(this.importTimer);this.importTimer=null;}
         this.setStatusUI('idle','متصل نشده');
+        setTimeout(() => { try { _tpOwnerGcalNudge(); } catch (e) {} }, 4000);
       }
     } finally {
       this._initing = false;
@@ -7550,6 +7551,49 @@ function _cleanupStaleOAuthResults() {
 }
 
 // وقتی وضعیت اتصال گوگل‌کلندر عوض میشه، تیک داخل فرم‌های باز رو آپدیت کن
+// ۱۴۰۵/۰۹/۲۰: هم‌تیمی ببیند کارش در Google Calendar صاحب حساب ثبت شد یا چرا نشد (قبلاً بی‌صدا رد می‌شد).
+function _tpTeamGcalReport(gcal, todos) {
+  if (!gcal) return;
+  const wanted = (todos || []).some(t => t && t.sync_gcal && t.date_jalali && !t._snapshot && !t._occurrence);
+  if (!wanted && !gcal.pushed) return;
+  if (gcal.pushed > 0 && !gcal.failed) { showToast('در Google Calendar صاحب حساب ثبت شد ✓', 'success'); return; }
+  const why = {
+    owner_not_connected: 'صاحب حساب هنوز Google Calendar را در تیم‌پالس وصل نکرده. از او بخواه یک‌بار در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزند؛ بعد از آن کارهای تیک‌خورده خودکار ثبت می‌شوند.',
+    owner_not_enabled: 'Google Calendar در حساب صاحب حساب روشن نیست. از او بخواه در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزند.',
+    token: 'اتصال گوگل صاحب حساب منقضی شده؛ از او بخواه یک‌بار دوباره «اتصال با گوگل» را بزند.',
+  }[gcal.skipped];
+  if (why) {
+    const key = 'tp_team_gcal_warn:' + gcal.skipped + ':' + new Date().toDateString();
+    let seen = false;
+    try { seen = sessionStorage.getItem(key) === '1'; sessionStorage.setItem(key, '1'); } catch (e) {}
+    if (!seen) _tpLongToast('در Google Calendar ثبت نشد: ' + why, 'error');
+    return;
+  }
+  if (gcal.failed > 0) _tpLongToast('ثبت در Google Calendar صاحب حساب ناموفق بود؛ گوگل اجازه نداد. صاحب حساب یک‌بار دوباره «اتصال با گوگل» را بزند.', 'error');
+}
+// پیام طولانی‌تر از ۲٫۸ ثانیه‌ی showToast، تا وقت خواندن باشد
+function _tpLongToast(msg, type) {
+  showToast(msg, type);
+  const t = document.getElementById('toast');
+  if (t) { clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 9000); }
+}
+// صاحب حساب: هم‌تیمی کار با تیک گوگل ساخته ولی خودش به Google Calendar وصل نیست → روزی یک‌بار یادآوری
+function _tpOwnerGcalNudge() {
+  try {
+    if (_isTeamGuest() || window._impersonating || _gcal.enabled) return;
+    const me = String(_sbUser?.id || '');
+    const fromDay = _gcalJalaliToUtcDay(_todayJalaliStr());
+    const pending = (_db.todos || []).filter(x => x && x.sync_gcal && !x.gcal_event_id && x.date_jalali && !x.done && !x.archived &&
+      !x._snapshot && !x._occurrence && me && String(x.created_by || '') !== me &&
+      (_gcalJalaliToUtcDay(x.date_jalali) || 0) >= (fromDay || 0) - 86400000);
+    if (!pending.length) return;
+    const key = 'tp_owner_gcal_nudge:' + me + ':' + new Date().toDateString();
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, '1');
+    _tpLongToast(`${fa(pending.length)} کار از هم‌تیمی‌ها با تیک Google Calendar منتظر ثبت است. برای ثبت در تقویمت یک‌بار در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزن.`, '');
+  } catch (e) {}
+}
+
 function _refreshTodoGcalCheckboxes() {
   const cb = document.getElementById('todo-gcal');
   if (cb) cb.disabled = false;
@@ -11410,7 +11454,7 @@ async function renderHome() {
     const who = escapeHtml(_homeStudentName(sid));
     return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
     <button type="button" class="home-check" aria-label="تکمیل کار ${escapeHtml(t.title || '')}" aria-pressed="false" onclick="_homeToggleTodo(${JSON.stringify(String(t.id)).replace(/"/g, '&quot;')})"></button>
-    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> <span style="color:var(--text3)">· ${escapeHtml(t.title || 'کار')}</span></span>
+    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> ${(() => { const tt = _tpTaskTitleWithoutCustomer(t.title, sid); return tt ? `<span style="color:var(--text3)">· ${escapeHtml(tt)}</span>` : ''; })()}</span>
     ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
   </div>`; }).join('') + (custTodos.length > 6 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 6)} کار دیگر در امور مشتریان</button>` : '');
   const sessionRows = sessions.slice(0, 6).map(s => {
@@ -11900,6 +11944,30 @@ function _sessCustomerNameMatcher(){
     });
     return hits.size===1?[...hits][0]:null;
   };
+}
+// عنوان جلسه از روی عنوان کار (۱۴۰۵/۰۹/۱۹): اگر عنوان کار فقط اسم همین مشتری است
+// (با «جلسه»، «با»، پرانتز یا یک حرف اختلاف در فامیل)، عنوان خالی می‌ماند تا کارت جلسه
+// خط اول یادداشت را نشان دهد. عنوان معنادار (مثل «بهبود سایت …») می‌ماند.
+function _sessSessionTitleFromTask(title,sid){
+  title=String(title||'').trim(); if(!title)return '';
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid)); if(!s)return title;
+  const N=v=>typeof _sessNameNorm==='function'?_sessNameNorm(v):String(v||'').trim();
+  const nameWords=new Set([...N(s.name).split(' '),...N(s.lname).split(' ')].filter(Boolean));
+  const lnameTight=N(s.lname).replace(/ /g,'');
+  const filler=new Set(['جلسه','جلسه‌ی','با','و','-','–','—',':','،','.']);
+  const oneOff=(a,b)=>{if(a.length!==b.length||a.length<5)return false;let d=0;for(let i=0;i<a.length;i++){if(a[i]!==b[i]&&++d>1)return false;}return d===1;};
+  const rest=N(title).replace(/\([^)]*\)/g,' ').split(' ').filter(w=>w&&!filler.has(w)&&!nameWords.has(w)&&w!==lnameTight&&!oneOff(w,lnameTight));
+  return rest.length?title:'';
+}
+// عنوان کار بدون اسم مشتری، برای جاهایی که اسم مشتری جدا نوشته شده (داشبورد، ۱۴۰۵/۰۹/۲۰):
+// اگر عنوان فقط اسم مشتری است ← خالی؛ «تجدید پکیج: کوچینگ — مریم اسرافیلیان» ← «تجدید پکیج: کوچینگ».
+function _tpTaskTitleWithoutCustomer(title,sid){
+  const t=_sessSessionTitleFromTask(title,sid); if(!t)return '';
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid)); if(!s)return t;
+  const full=`${s.name||''} ${s.lname||''}`.trim(); if(!full)return t;
+  const esc=full.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'[\\s\u200c]+');
+  const out=t.replace(new RegExp('\\s*[—–\\-:،]\\s*'+esc+'\\s*$'),'').trim();
+  return out||t;
 }
 function filterAccountStudents(students, search) {
   let filtered = search
@@ -24954,6 +25022,7 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
           _scheduleFollowupDocumentSyncAfterTodoDelta();
           window._pendingTodoDeltaRetry = null;
           if (teamSession) window._teamLastOwnerDataSavedAt = Math.max(window._teamLastOwnerDataSavedAt || 0, syncSavedAt);
+          if (teamSession) { try { _tpTeamGcalReport(responseData?.gcal, [todoSnapshot, ...extraSnapshots]); } catch (e) {} }
           if (operation === 'create') {
             setTimeout(() => _notifyTodoCreated(accId, todoSnapshot.id), 0);
           }
@@ -29863,8 +29932,31 @@ async function _openTodoListFromNotification(todoId = null) {
   await renderPage();
 }
 
+// وقتی «انجام شد» پنجره‌ی تازه‌ای باز می‌کند، پیام Service Worker پیش از ورود و
+// بارگذاری داده می‌رسید؛ کار پیدا نمی‌شد و تیک هیچ‌وقت ذخیره نمی‌شد. صبر می‌کنیم تا
+// نشست و فهرست کارها آماده شوند (حداکثر ۲۰ ثانیه).
+async function _waitTodoNotificationTarget(todoId, timeoutMs = 20000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (typeof _sbSession !== 'undefined' && _sbSession?.token && Array.isArray(_db?.todos)) {
+      if (_db.todos.some(x => String(x?.id) === String(todoId))) return true;
+      if (Date.now() - started > 4000) return false;
+    }
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
+// پیام Service Worker و پارامتر notif_done آدرس ممکن است هر دو برسند؛
+// یک تیک نباید دو نوبت کار تکراری را ببندد.
+const _todoNotificationDoneSeen = new Map();
+
 async function _handleTodoNotificationDone(todoId) {
   if (!todoId) return;
+  const seenAt = _todoNotificationDoneSeen.get(String(todoId));
+  if (seenAt && Date.now() - seenAt < 2 * 60 * 1000) return;
+  _todoNotificationDoneSeen.set(String(todoId), Date.now());
+  await _waitTodoNotificationTarget(todoId);
   _todosInit();
   let t = (_db.todos || []).find(x => String(x.id) === String(todoId));
   if (!t) {
@@ -30015,6 +30107,18 @@ if ('serviceWorker' in navigator) {
     }
   });
 }
+
+// «انجام شد» روی اعلانی که پنجره‌ی تازه باز کرده: شناسه در آدرس می‌آید.
+(function _tpNotificationDoneFromUrl() {
+  try {
+    const url = new URL(location.href);
+    const todoId = url.searchParams.get('notif_done');
+    if (!todoId) return;
+    url.searchParams.delete('notif_done');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(todoId)) setTimeout(() => { void _handleTodoNotificationDone(todoId); }, 0);
+  } catch (e) {}
+})();
 
 // Schedule نوتیفیکیشن‌ها برای کارهای امروز (حتی وقتی تب بسته‌ست)
 function _scheduleTodoNotifications() {
