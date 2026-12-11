@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v0a92c91f1a';
+const CACHE = 'team-pulse-static-v53ccde0976';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
 const CORE_ASSETS = [
   '/app',
@@ -445,17 +445,25 @@ self.addEventListener('notificationclick', event => {
   const tag = event.notification.tag || '';
   const todoId = data.todoId || (tag.startsWith('todo-') ? tag.slice(5) : null);
   const targetUrl = data.url || (data.kind === 'todo' ? '/app#todolist' : '/app');
+  const isTodoKind = data.kind === 'todo' || data.kind === 'todo-group';
+  const viewIds = data.kind === 'todo-group'
+    ? (data.items || []).map(item => item && item.todoId).filter(Boolean).map(String).slice(0, 10)
+    : (todoId ? [String(todoId)] : []);
   const doneUrl = data.kind === 'todo' && event.action === 'done' && todoId
     ? '/app?notif_done=' + encodeURIComponent(todoId) + '#todolist'
     : null;
+  const newWindowUrl = doneUrl || (isTodoKind && viewIds.length
+    ? '/app?notif_view=' + viewIds.map(encodeURIComponent).join(',') + '#todolist'
+    : null);
   event.waitUntil(
-    focusOrOpenApp(targetUrl, data.kind !== 'todo', doneUrl).then(client => {
+    // پنجره‌ی باز برنامه ری‌لود نمی‌شود (پیام از دست می‌رفت)؛ خود برنامه به کار می‌رود.
+    focusOrOpenApp(targetUrl, !isTodoKind, newWindowUrl).then(client => {
       if (!client || !client.postMessage) return;
       if (data.kind === 'todo' && event.action === 'done' && todoId) {
         client.postMessage({ type: 'TODO_NOTIFICATION_DONE', todoId });
         return;
       }
-      if (data.kind === 'todo') client.postMessage({ type: 'TODO_NOTIFICATION_VIEW', todoId });
+      if (isTodoKind) client.postMessage({ type: 'TODO_NOTIFICATION_VIEW', todoId: viewIds[0] || null, todoIds: viewIds });
     })
   );
 });
