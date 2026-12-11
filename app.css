@@ -7351,3 +7351,11 @@ div.tp-ovb .tp-ovb-head{cursor:default}
   .todo-topbar-tabs{max-width:none !important;flex:0 0 auto !important}
   .todo-topbar-tabs button{min-width:0 !important;padding:7px 8px !important}
 }
+
+/* کلیک روی اعلان کار: کار چند ثانیه پررنگ می‌شود (_tpFocusTodosFromNotification) */
+@keyframes tpTodoFlash {
+  0%, 60% { box-shadow: 0 0 0 2px #7c6af7, 0 0 18px rgba(124,106,247,.45); background-color: rgba(124,106,247,.14); }
+  100% { box-shadow: 0 0 0 0 transparent; background-color: transparent; }
+}
+.tp-todo-flash { animation: tpTodoFlash 3s ease-out 1; border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) { .tp-todo-flash { animation: none; box-shadow: 0 0 0 2px #7c6af7; } }

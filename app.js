@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0a92c91f1a';
+const TP_ASSET_V = 'tp53ccde0976';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11203,10 +11203,20 @@ function _homeCustomerTodayTodos() {
     }
     const k = _jalaliKey(t.scheduled_date || t.scheduledDate || t.date_jalali || '');
     if (!k || k > todayKey) return;
-    out.push({ t, sid, k, overdue: k < todayKey });
+    out.push({ t, sid, k, overdue: k < todayKey, auto: String(t.source || '').startsWith('auto_') });
   });
   out.sort((a, b) => (b.overdue - a.overdue) || a.k - b.k || String(a.t.time || '99').localeCompare(String(b.t.time || '99')));
   return out;
+}
+// کارت «جلسات امروز» داشبورد (۱۴۰۵/۰۹/۲۰): فقط جلسه‌های خود امروز. یادآورهای خودکار مالی
+// (سررسید پرداخت / تجدید پکیج، source = auto_…) جلسه نیستند و فقط شمرده می‌شوند؛ کارهای
+// عقب‌افتاده هم این‌جا نمی‌آیند (در کارت «کارها» با برچسب «معوق» هستند).
+function _homeTodayMeetings() {
+  const all = _homeCustomerTodayTodos();
+  return {
+    meetings: all.filter(x => !x.overdue && !x.auto),
+    autoCount: all.filter(x => x.auto).length,
+  };
 }
 function _homeGotoCustomer(ev, sid) {
   try { if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); } } catch (_) {}
@@ -11449,7 +11459,7 @@ async function renderHome() {
       ? (todo135Rows || empty('کاری در قانون ۱-۳-۵ امروز نیست.'))
       : (todoRows || empty('کار بازی برای امروز نیست.'));
   // کارهای امروز/عقب‌افتاده‌ی وصل به مشتری‌ها (همان قانون بُرد جلسات) زیر جلسات امروز (۱۴۰۵/۰۹/۱۷).
-  const custTodos = _homeCustomerTodayTodos();
+  const { meetings: custTodos, autoCount: custAutoCount } = _homeTodayMeetings();
   const custTodoRows = custTodos.slice(0, 6).map(({ t, sid, overdue }) => {
     const who = escapeHtml(_homeStudentName(sid));
     return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
@@ -11492,7 +11502,7 @@ async function renderHome() {
     </header>
     <div class="home-grid">
       <section class="home-card home-shared-card" id="home-shared-card"${_tpSharedHomeCardInner() ? '' : ' style="display:none"'}>${_tpSharedHomeCardInner()}</section>
-      <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || (custTodoRows ? '' : empty('برای امروز جلسه‌ای ثبت نشده است.'))}${custTodoRows ? `<div class="home-subhead">کارهای امروز با مشتری‌ها</div>${custTodoRows}` : ''}</section>
+      <section class="home-card"><div class="home-card-head"><h3 style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به امور مشتریان / جلسات">جلسات امروز</h3><button class="btn btn-primary btn-sm" onclick="_homeQuickSession()">+ ثبت جلسه جدید</button></div>${sessionRows || (custTodoRows ? '' : empty('امروز جلسه‌ای نداری.'))}${custTodoRows ? `<div class="home-subhead">برنامه‌ی امروز در فهرست کارها</div>${custTodoRows}` : ''}${custAutoCount && (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts()) ? `<button type="button" class="home-more-link home-fin-link" onclick="_homeNavigate('payments','reminders')" title="یادآورهای خودکار سررسید پرداخت و تجدید پکیج (امروز و گذشته)">💰 ${_homeFa(custAutoCount)} سررسید و تمدید پرداخت ←</button>` : ''}</section>
       <section class="home-card"><div class="home-card-head"><h3>عادت‌های امروز${dueHabits.length ? ` (${_homeFa(doneHabitsCount)} از ${_homeFa(dueHabits.length)})` : ''}</h3><button class="home-link" onclick="_homeNavigate('habits')">همه عادت‌ها</button></div>${habitRows || empty(habitEmpty || 'عادت سررسیدشده‌ای برای امروز نیست.')}</section>
       <section class="home-card">${homeTodoHead}${homeTodoBody}</section>
       <section class="home-card"><div class="home-card-head"><h3>اهداف مهم</h3><button class="home-link" onclick="_homeNavigate('goals')">همه اهداف</button></div>${goalRows || empty('هدف فعالی برای نمایش نیست.')}</section>
@@ -29919,7 +29929,7 @@ function _showTodoReminder(t) {
   showToast('⏰ ' + t.title + ' — ' + t.remind_min + ' دقیقه دیگه', 'success');
 }
 
-async function _openTodoListFromNotification(todoId = null) {
+async function _openTodoListFromNotification(todoId = null, extraIds = []) {
   let t = todoId ? (_db.todos || []).find(x => String(x.id) === String(todoId)) : null;
   if (todoId && !t) {
     await _loadFromServer();
@@ -29930,6 +29940,53 @@ async function _openTodoListFromNotification(todoId = null) {
   _todoActiveTab = (!_isTeamGuest() && t && _todoIsStaffAssignedTask(t) && _todoCanOpenStaffTasksTab()) ? 'staff' : 'mine';
   updatePageTitle();
   await renderPage();
+  const ids = [todoId, ...(Array.isArray(extraIds) ? extraIds : [])].filter(id => id != null && id !== '').map(String);
+  if (ids.length) await _tpFocusTodosFromNotification(ids, t);
+}
+
+// کلیک روی اعلان: روز همان کار را باز کن (عقب‌افتاده → امروز با نوار عقب‌افتاده باز)،
+// فیلتر دسته را برای دیدنش بردار، تا کار اسکرول کن و چند ثانیه پررنگش کن.
+async function _tpFocusTodosFromNotification(ids, primary = null) {
+  try {
+    const t = primary || (_db.todos || []).find(x => ids.includes(String(x?.id)));
+    if (t && _todoActiveTab === 'mine' && typeof _tpTodoSelectDay === 'function') {
+      const day = _todoScheduledDate(t);
+      const overdue = day && _jalaliKey(day) < _jalaliToday();
+      if (typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all' && typeof _tpTodoCatOf === 'function' && _tpTodoCatOf(t) !== _tpTodoCat) {
+        _tpTodoCat = 'all'; // فقط برای همین نمایش؛ انتخاب ذخیره‌شده‌ی کاربر عوض نمی‌شود.
+      }
+      _tpTodoSelectDay(overdue || !day ? '' : day);
+    }
+    // فهرست ممکن است کمی بعد (بارگذاری تنبل صفحه‌ی کارها / رندر بعدی) کشیده شود.
+    const selector = ids.map(id => '[data-todo-id="' + _cssIdentEscape(id) + '"]').join(',');
+    for (let i = 0; i < 25 && !document.querySelector(selector); i++) {
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
+    await new Promise(resolve => requestAnimationFrame(() => resolve()));
+    let first = null;
+    ids.forEach(id => {
+      document.querySelectorAll('[data-todo-id="' + _cssIdentEscape(id) + '"]').forEach(row => {
+        for (let p = row.parentElement; p; p = p.parentElement) {
+          if (p.tagName === 'DETAILS' && !p.open) p.open = true;
+        }
+        if (!row.getClientRects().length) return;
+        row.classList.remove('tp-todo-flash');
+        void row.offsetWidth;
+        row.classList.add('tp-todo-flash');
+        setTimeout(() => row.classList.remove('tp-todo-flash'), 3200);
+        if (!first) first = row;
+      });
+    });
+    if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (e) {
+    console.warn('[TeamPulse] notification focus failed:', e);
+  }
+}
+
+async function _tpViewTodosFromNotification(ids) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(id => id != null && id !== '').map(String);
+  if (list.length) await _waitTodoNotificationTarget(list[0]);
+  await _openTodoListFromNotification(list[0] || null, list.slice(1));
 }
 
 // وقتی «انجام شد» پنجره‌ی تازه‌ای باز می‌کند، پیام Service Worker پیش از ورود و
@@ -30094,7 +30151,7 @@ if ('serviceWorker' in navigator) {
       _tpReloadIfServiceWorkerCacheMoved(data.cache);
     }
     if (data.type === 'TODO_NOTIFICATION_VIEW') {
-      _openTodoListFromNotification(data.todoId);
+      void _tpViewTodosFromNotification(Array.isArray(data.todoIds) && data.todoIds.length ? data.todoIds : [data.todoId]);
     }
     if (data.type === 'TODO_NOTIFICATION_DONE') {
       _handleTodoNotificationDone(data.todoId);
@@ -30117,6 +30174,19 @@ if ('serviceWorker' in navigator) {
     url.searchParams.delete('notif_done');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
     if (/^[A-Za-z0-9_-]{1,64}$/.test(todoId)) setTimeout(() => { void _handleTodoNotificationDone(todoId); }, 0);
+  } catch (e) {}
+})();
+
+// کلیک روی اعلان کار که پنجره‌ی تازه باز کرده: شناسه(ها) در آدرس می‌آید.
+(function _tpNotificationViewFromUrl() {
+  try {
+    const url = new URL(location.href);
+    const raw = url.searchParams.get('notif_view');
+    if (!raw) return;
+    url.searchParams.delete('notif_view');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    const ids = raw.split(',').filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id)).slice(0, 10);
+    if (ids.length) setTimeout(() => { void _tpViewTodosFromNotification(ids); }, 0);
   } catch (e) {}
 })();
 
