@@ -528,17 +528,33 @@ var _TP_QHELP_EX = [
   'پیگیری پیش‌فاکتور @',
   'پرداخت قبض #شخصی !',
 ];
+function _tpQuickHelpHtmlEn(touch, ex) {
+  const row = (k, t, e) => `<div class="tp-qhelp-row" data-no-i18n><div class="tp-qhelp-k">${k}</div><div class="tp-qhelp-t">${t}${e ? '<div class="tp-qhelp-exs">' + e + '</div>' : ''}</div></div>`;
+  return `<div class="tp-qhelp-head" data-no-i18n><b>How to add tasks quickly</b><button type="button" class="tp-qhelp-x" onclick="_tpQuickHelpToggle(false)" aria-label="Close">×</button></div>
+    ${row('📅', 'Write the date and time in the text; the app understands it. «فردا ۱۰» means tomorrow at 10; 1–7 is read as afternoon.', ex(0) + ex(1))}
+    ${row('↵', 'Each line is one task' + (touch ? '.' : ' (<kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line).'), '')}
+    ${row('☑', 'Shopping list: after «خرید:» separate items with «،», «-» or new lines; one task with subtasks is created.', ex(2))}
+    ${row('<kbd>@</kbd>', 'Mention a <b>client</b> (linked to their file) or a <b>colleague</b> (becomes the assignee). Type a few letters after @ and pick from the list.', ex(3))}
+    ${row('<kbd>#</kbd>', 'Category: <code>#شخصی</code> personal · <code>#کاری</code> work · <code>#مشتری</code> client · <code>#روتین</code> routine', '')}
+    ${row('<kbd>!</kbd>', 'High priority; <code>!!</code> means urgent.', ex(4))}
+    ${row('🕒', 'Free times for the next 7 days appear under the preview; tap one to set the date and time.', '')}
+    ${row('↺', 'Type the first letters of an earlier task; suggestions appear' + (touch ? '. Tap to pick.' : ' and <kbd>Tab</kbd> picks the first.'), '')}
+    ${touch ? '' : row('⌨', '<kbd>Enter</kbd> save · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> save &amp; next · <kbd>Esc</kbd> close', '')}
+    <div class="tp-qhelp-foot" data-no-i18n>The category is detected automatically, and each category remembers the form, duration, reminder and Google Calendar choice of its last task.</div>`;
+}
 function _tpQuickHelpHtml() {
   const touch = _todoIsCoarsePointer();
-  const ex = i => `<button type="button" class="tp-qhelp-ex" onclick="_tpQuickHelpTry(${i})">${escapeHtml(_TP_QHELP_EX[i])}</button>`;
+  const ex = i => `<button type="button" class="tp-qhelp-ex" data-no-i18n onclick="_tpQuickHelpTry(${i})">${escapeHtml(_TP_QHELP_EX[i])}</button>`;
+  if (_tpIsEn()) return _tpQuickHelpHtmlEn(touch, ex);
   const row = (k, t, e) => `<div class="tp-qhelp-row"><div class="tp-qhelp-k">${k}</div><div class="tp-qhelp-t">${t}${e ? '<div class="tp-qhelp-exs">' + e + '</div>' : ''}</div></div>`;
   return `<div class="tp-qhelp-head"><b>چطور سریع کار بنویسم؟</b><button type="button" class="tp-qhelp-x" onclick="_tpQuickHelpToggle(false)" aria-label="بستن راهنما">×</button></div>
     ${row('📅', 'تاریخ و ساعت را همان‌جا بنویس؛ برنامه خودش می‌فهمد. «فردا ۱۰» یعنی فردا ساعت ۱۰، و ۱ تا ۷ بعدازظهر حساب می‌شود.', ex(0) + ex(1))}
     ${row('↵', 'هر خط یک کار است' + (touch ? '.' : ' (<span dir="ltr"><kbd>Shift</kbd>+<kbd>Enter</kbd></span> خط بعد).'), '')}
-    ${row('☑', 'لیست خرید: بعد از «خرید:» موارد را با «،» یا هر کدام در یک خط بنویس؛ یک کار با چند ریزکار ساخته می‌شود.', ex(2))}
+    ${row('☑', 'لیست خرید: بعد از «خرید:» موارد را با «،» یا «-» یا هر کدام در یک خط بنویس؛ یک کار با چند ریزکار ساخته می‌شود.', ex(2))}
     ${row('<kbd>@</kbd>', 'صدا زدن <b>مشتری</b> (به پرونده‌اش وصل می‌شود) یا <b>همکار</b> (مسئول کار می‌شود). بعد از @ چند حرف از اسم را بنویس و از فهرست انتخاب کن.', ex(3))}
     ${row('<kbd>#</kbd>', 'انتخاب دسته: <code>#شخصی</code> <code>#کاری</code> <code>#مشتری</code> <code>#روتین</code>', '')}
     ${row('<kbd>!</kbd>', 'اولویت بالا؛ <code>!!</code> یعنی فوری.', ex(4))}
+    ${row('🕒', 'ساعت‌های آزاد ۷ روز آینده زیر پیش‌نمایش می‌آید؛ روی یکی بزن تا تاریخ و ساعت کار گذاشته شود.', '')}
     ${row('↺', 'چند حرف اول کاری که قبلاً نوشته‌ای را بنویس؛ پیشنهادها زیر کادر می‌آیند' + (touch ? '. با لمس انتخاب کن.' : ' و <kbd>Tab</kbd> اولی را می‌گذارد.'), '')}
     ${touch ? '' : row('⌨', '<kbd>Enter</kbd> ذخیره · <span dir="ltr"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></span> ذخیره و کار بعدی · <kbd>Esc</kbd> بستن', '')}
     <div class="tp-qhelp-foot">دسته خودکار تشخیص داده می‌شود و هر دسته فرم، مدت، یادآوری و گوگل کلندرِ آخرین کارش را یادش می‌ماند. با تراشه‌های زیر کادر همیشه می‌توانی عوضش کنی.</div>`;
@@ -801,7 +817,11 @@ function _tpQuickKeydown(e) {
   e.preventDefault();
   saveTodo();
 }
+function _tpIsEn() { try { return typeof META === 'object' && META && META.appLanguage === 'en'; } catch (_) { return false; } }
 function _tpQuickPlaceholder() {
+  if (_tpIsEn()) return _todoIsCoarsePointer()
+    ? 'What needs doing? e.g. tomorrow 10am call Fatemeh\nOne task per line'
+    : 'What needs doing? e.g. tomorrow 10am call Fatemeh\nEnter save · Shift+Enter new line · @ client or colleague · # category · ! important';
   return _todoIsCoarsePointer()
     ? 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nبرای چند کار، هر کار را در یک خط بنویس'
     : 'چه کاری؟ مثلاً: فردا ۱۰ صبح تماس با فاطمه\nEnter ذخیره · Shift+Enter خط بعد · @ مشتری یا همکار · # دسته · ! مهم';
@@ -822,6 +842,9 @@ function _tpInitUnifiedTodoModal() {
   window._tpMention = { open: false, items: [], idx: 0, start: -1 };
   window._tpSuggest = { open: false, items: [], idx: -1 };
   ta.addEventListener('input', _tpQuickAutoGrow);
+  const _sendSync = () => ta.closest('.todo-quick-input')?.classList.toggle('has-text', !!ta.value.trim());
+  ta.addEventListener('input', _sendSync);
+  _sendSync();
   const extra = document.getElementById('todo-extra');
   if (extra) {
     extra.addEventListener('input', _tpExtraSummary);
@@ -1080,6 +1103,22 @@ function _uniqueTodoStaffDoneItems(items) {
 }
 
 
+// ۱۴۰۵/۰۹/۲۰: شماره‌ی پشت‌سرهم اولویت امروز یک کار، بین کارهای امروز همان نفر (۰ یعنی شماره ندارد)
+function _tpTodoPrioSeqOf(t) {
+  const r = _parseMainTodayRank(t?.main_today_rank);
+  if (!(r > 0)) return 0;
+  const todayKey = _jalaliToday();
+  const s = _todoScheduledDate(t);
+  if (s && _jalaliKey(s) !== todayKey) return 0;
+  const list = _todo135TodosForPerson(_todo135PersonKey(t), todayKey)
+    .filter(x => _parseMainTodayRank(x.main_today_rank) > 0)
+    .sort((a, b) => _parseMainTodayRank(a.main_today_rank) - _parseMainTodayRank(b.main_today_rank));
+  const seen = [];
+  list.forEach(x => { if (!seen.includes(String(x.id))) seen.push(String(x.id)); });
+  const i = seen.indexOf(String(t.id));
+  return i >= 0 ? i + 1 : 0;
+}
+
 function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
   const scheduled = _todoScheduledDate(t);
   const scheduledKey = scheduled ? _jalaliKey(scheduled) : 0;
@@ -1094,7 +1133,8 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
   const timeLabel = _todoTimeRangeLabel(t);
   const showPerson = String(_todoStaffFilter.staffId || 'all') === 'all';
   const person = showPerson ? escapeHtml(_todoAssigneeLabel(t) || 'پرسنل') : '';
-  const rankBadge = _todo135SlotBadgeHtml(t);
+  const _seq = _tpTodoPrioSeqOf(t);
+  const rankBadge = '';
   const subBadge = _todoSubtaskBadgeHtml(t) + _todoFormBadgeHtml(t);
   const meta = [person, dateLabel, timeLabel].filter(Boolean).join(' · ');
   return `<div data-todo-id="${t.id}" class="todo-row todo-row-lite${t.done ? ' is-done' : ''}${isOverdue ? ' is-overdue' : ''}">
@@ -1102,12 +1142,14 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
       ${t.done?'✓':''}
     </button>
     <div class="todo-row-body" onclick="${canEdit ? `openEditTodo(${t.id})` : `_openTodoReadonly(${t.id})`}">
-      <span data-todo-title class="todo-row-title">${escapeHtml(t.title || 'بدون عنوان')}${rankBadge ? ` ${rankBadge}` : ''}</span>${subBadge}
+      <span data-todo-title class="todo-row-title">${_seq ? `<span class="tp-prio-num" title="اولویت ${fa(_seq)} امروز">${fa(_seq)}</span> ` : ''}${escapeHtml(t.title || 'بدون عنوان')}</span>${subBadge}
       <span class="todo-row-sub">${meta}</span>
     </div>
     <div class="row-menu" onclick="event.stopPropagation()">
       <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
       <div class="row-menu-panel" id="${todoMenuId}">
+        ${canEdit && !t.done && _seq ? `<div class="row-menu-item" onclick="_clearTodo135Slot(${t.id})">✕ حذف شماره اولویت</div>` : ''}
+        ${canEdit && !t.done && !_seq && (!scheduledKey || scheduledKey === todayKey) ? `<div class="row-menu-item" onclick="_tpTodoGivePriority(${t.id})">🔢 شماره اولویت بده</div>` : ''}
         <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_tomorrow')">↪ ببر به فردا</div>
         <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_today')">↩ ببر به امروز</div>
         <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'skip')">⏭ رد کردن این نوبت</div>
@@ -1155,10 +1197,12 @@ function _todoStaffFilteredListHtml() {
     const key = scheduled ? _jalaliKey(scheduled) : 0;
     return !scheduled || key === todayKey;
   }).sort(_sortByTime);
-  const staff135Html = _todoStaff135SectionHtml();
-  const boardStaffId = _todoStaff135TargetId();
-  const hideRankedToday = todayMode && boardStaffId && String(_todoStaffFilter.staffId) === String(boardStaffId);
-  const todayOpenItems = todayItems.filter(t => !t.done && !(hideRankedToday && _parseMainTodayRank(t.main_today_rank) > 0));
+  // ۱۴۰۵/۰۹/۲۰: جدول ۹ خانه‌ای ۱-۳-۵ از تب پرسنل هم حذف شد؛ شماره‌ی اولویت کنار خود کار است
+  const staff135Html = '';
+  const hideRankedToday = false;
+  const _tpRk = t => (_tpTodoPrioSeqOf(t) || 99);
+  const todayOpenItems = todayItems.filter(t => !t.done && !(hideRankedToday && _parseMainTodayRank(t.main_today_rank) > 0))
+    .sort((a, b) => (_tpRk(a) - _tpRk(b)) || _sortByTime(a, b));
   const doneTodayItems = _uniqueTodoStaffDoneItems(list.filter(t => _todoStaffDoneToday(t, todayKey)))
     .sort((a,b) => new Date(b.done_at || b.completed_at || 0) - new Date(a.done_at || a.completed_at || 0));
   const tomorrowItems = list.filter(t => !t.done && t.date_jalali && tomorrowKey && _jalaliKey(t.date_jalali) === tomorrowKey).sort(_sortByTime);
@@ -6793,11 +6837,11 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
     d.label + '</button>'
   ).join('');
 
-  openModal('✅ کار جدید', `
+  openModal(`✅ کار جدید <button type="button" class="tp-qhelp-btn${_tpQuickHelpSeen() ? '' : ' is-new'}" id="tp-qhelp-btn" onclick="_tpQuickHelpToggle()" aria-expanded="false" aria-controls="tp-qhelp" title="راهنمای نوشتن کار و میان‌برها">؟ راهنما</button>`, `
     <div class="form-group full todo-quick-box">
       <div class="todo-quick-input">
         <textarea class="form-textarea" id="todo-quick" rows="2" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="${escapeHtml(_tpQuickPlaceholder())}"></textarea>
-        <button type="button" class="tp-qhelp-btn${_tpQuickHelpSeen() ? '' : ' is-new'}" id="tp-qhelp-btn" onclick="_tpQuickHelpToggle()" aria-expanded="false" aria-controls="tp-qhelp" title="راهنمای نوشتن کار و میان‌برها">؟</button>
+        <button type="button" class="tp-quick-send" id="tp-quick-send" onmousedown="event.preventDefault()" onclick="saveTodo()" aria-label="ذخیره">✓ ذخیره</button>
       </div>
       <div id="tp-qhelp" class="tp-qhelp" hidden></div>
       <div id="todo-quick-preview"></div>

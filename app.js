@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp40e8c3f31c';
+const TP_ASSET_V = 'tpe97ff233ef';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11454,7 +11454,7 @@ async function renderHome() {
     const who = escapeHtml(_homeStudentName(sid));
     return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
     <button type="button" class="home-check" aria-label="تکمیل کار ${escapeHtml(t.title || '')}" aria-pressed="false" onclick="_homeToggleTodo(${JSON.stringify(String(t.id)).replace(/"/g, '&quot;')})"></button>
-    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> <span style="color:var(--text3)">· ${escapeHtml(t.title || 'کار')}</span></span>
+    <span class="home-row-title"><button type="button" class="home-cust-link" onclick="_homeGotoCustomer(event,${Number(sid)})" title="رفتن به ستون ${who} در امور مشتریان">👥 ${who}</button> ${(() => { const tt = _tpTaskTitleWithoutCustomer(t.title, sid); return tt ? `<span style="color:var(--text3)">· ${escapeHtml(tt)}</span>` : ''; })()}</span>
     ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
   </div>`; }).join('') + (custTodos.length > 6 ? `<button type="button" class="home-more-link" onclick="_homeGotoSessions()">+${_homeFa(custTodos.length - 6)} کار دیگر در امور مشتریان</button>` : '');
   const sessionRows = sessions.slice(0, 6).map(s => {
@@ -11944,6 +11944,30 @@ function _sessCustomerNameMatcher(){
     });
     return hits.size===1?[...hits][0]:null;
   };
+}
+// عنوان جلسه از روی عنوان کار (۱۴۰۵/۰۹/۱۹): اگر عنوان کار فقط اسم همین مشتری است
+// (با «جلسه»، «با»، پرانتز یا یک حرف اختلاف در فامیل)، عنوان خالی می‌ماند تا کارت جلسه
+// خط اول یادداشت را نشان دهد. عنوان معنادار (مثل «بهبود سایت …») می‌ماند.
+function _sessSessionTitleFromTask(title,sid){
+  title=String(title||'').trim(); if(!title)return '';
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid)); if(!s)return title;
+  const N=v=>typeof _sessNameNorm==='function'?_sessNameNorm(v):String(v||'').trim();
+  const nameWords=new Set([...N(s.name).split(' '),...N(s.lname).split(' ')].filter(Boolean));
+  const lnameTight=N(s.lname).replace(/ /g,'');
+  const filler=new Set(['جلسه','جلسه‌ی','با','و','-','–','—',':','،','.']);
+  const oneOff=(a,b)=>{if(a.length!==b.length||a.length<5)return false;let d=0;for(let i=0;i<a.length;i++){if(a[i]!==b[i]&&++d>1)return false;}return d===1;};
+  const rest=N(title).replace(/\([^)]*\)/g,' ').split(' ').filter(w=>w&&!filler.has(w)&&!nameWords.has(w)&&w!==lnameTight&&!oneOff(w,lnameTight));
+  return rest.length?title:'';
+}
+// عنوان کار بدون اسم مشتری، برای جاهایی که اسم مشتری جدا نوشته شده (داشبورد، ۱۴۰۵/۰۹/۲۰):
+// اگر عنوان فقط اسم مشتری است ← خالی؛ «تجدید پکیج: کوچینگ — مریم اسرافیلیان» ← «تجدید پکیج: کوچینگ».
+function _tpTaskTitleWithoutCustomer(title,sid){
+  const t=_sessSessionTitleFromTask(title,sid); if(!t)return '';
+  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid)); if(!s)return t;
+  const full=`${s.name||''} ${s.lname||''}`.trim(); if(!full)return t;
+  const esc=full.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'[\\s\u200c]+');
+  const out=t.replace(new RegExp('\\s*[—–\\-:،]\\s*'+esc+'\\s*$'),'').trim();
+  return out||t;
 }
 function filterAccountStudents(students, search) {
   let filtered = search

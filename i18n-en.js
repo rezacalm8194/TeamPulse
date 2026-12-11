@@ -126,6 +126,17 @@
     'سفارشی — انتخاب دستی': 'Custom — choose manually', 'مجوزهای دقیق فهرست کارها': 'Detailed task permissions',
 
     // ── new task window ──
+    // پنجره‌ی کار جدید (۱۴۰۵/۰۹/۱۹–۲۰)
+    'خودکار': 'Auto', 'اولویت امروز': "Today's priority", 'همکار': 'Colleague', 'برداشتن': 'Remove', 'راهنما': 'Help',
+    'دعوت همکار به این کار': 'Invite a colleague to this task', 'افزودن فرم به این کار': 'Add a form to this task', 'برداشتن فرم از این کار': 'Remove the form from this task',
+    'راهنمای نوشتن کار و میان‌برها': 'How to write tasks and shortcuts', 'انتخاب شماره‌ی اولویت در لیست امروز (۱-۳-۵)': "Pick a priority number in today's list (1-3-5)",
+    'شماره‌ی اولویت در لیست امروز': "Priority number in today's list", '۱ بزرگ': '1 big', '۳ متوسط': '3 medium', '۵ کوچک': '5 small',
+    'تمرکز اصلی': 'Main focus', 'کارهای مهم': 'Important', 'کارهای سریع': 'Quick wins',
+    'هر ۹ شماره‌ی امروز پر است؛ اول یکی را از لیست امروز آزاد کن.': "All 9 of today's numbers are taken; free one in today's list first.",
+    'ساعت آزاد': 'Free times', '(بزن تا تاریخ و ساعت گذاشته شود)': '(tap to set date and time)', 'این روز تا ساعت ۲۲ وقت آزادی ندارد': 'No free time on this day until 22:00',
+    'ساعت آزاد نزدیک:': 'Nearby free times:', 'یک کار با ریزکار': 'One task with subtasks', 'هر خط یک کار': 'One task per line',
+    'از کارهای قبلی · Tab': 'From earlier tasks · Tab', 'کسی با این اسم پیدا نشد': 'No one with that name', 'اسم مشتری یا همکار را بنویس': 'Type a client or colleague name',
+    'وقت آزادی نمانده': 'No free time left', 'برداشتن فرم': 'Remove form', 'بستن راهنما': 'Close help', 'افزودن به کار': 'Add to task',
     'آزاد': 'Free', 'دسته: خودکار': 'Category: auto', 'مشتری': 'Client', 'شماره اولویت امروز': "Today's priority number",
     'فرم کار': 'Task form', 'بدون فرم': 'No form', 'اطلاعات مشتری': 'Client details', 'مشخصات': 'Details',
     'نام و نام خانوادگی': 'Full name', 'شهر': 'City', 'آدرس': 'Address', 'لینک': 'Link', 'زمان و مبلغ': 'Time & amount',
@@ -229,6 +240,11 @@
 
   // ── templated strings ─────────────────────────────────────────────────────
   const TP_EN_PATTERNS = [
+    [/^خودکار · (.+)$/, (m, c) => `Auto · ${tr(c) || c}`],
+    [new RegExp('^اولویت ' + N + '$'), (m, n) => `Priority ${n}`],
+    [/^مثل آخرین کار «(.+)»:$/, (m, c) => `Like the last «${tr(c) || c}» task:`],
+    [new RegExp('^' + N + ' ریزکار: (.+)$'), (m, n, x) => `${n} subtasks: ${x}`],
+    [/^برای «(.+)»$/, (m, x) => `for «${x}»`],
     [new RegExp('^' + N + ' از ' + N + '$'), (m, a, b) => `${a} of ${b}`],
     [new RegExp('^' + N + ' از ' + N + ' انجام شد$'), (m, a, b) => `${a} of ${b} done`],
     [new RegExp('^' + N + ' ' + MRX + ' ' + N + '$'), (m, d, mo, y) => `${d} ${MONTH[mo]} ${y}`],

@@ -477,20 +477,7 @@ async function _sessAutoTickTodo(id){
   }catch(e){console.error('[TeamPulse] auto tick after quick session failed:',e);return false;}
   return true;
 }
-// عنوان جلسه از روی عنوان کار (۱۴۰۵/۰۹/۱۹): اگر عنوان کار فقط اسم همین مشتری است
-// (با «جلسه»، «با»، پرانتز یا یک حرف اختلاف در فامیل)، عنوان خالی می‌ماند تا کارت جلسه
-// خط اول یادداشت را نشان دهد. عنوان معنادار (مثل «بهبود سایت …») می‌ماند.
-function _sessSessionTitleFromTask(title,sid){
-  title=String(title||'').trim(); if(!title)return '';
-  const s=((_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid)); if(!s)return title;
-  const N=v=>typeof _sessNameNorm==='function'?_sessNameNorm(v):String(v||'').trim();
-  const nameWords=new Set([...N(s.name).split(' '),...N(s.lname).split(' ')].filter(Boolean));
-  const lnameTight=N(s.lname).replace(/ /g,'');
-  const filler=new Set(['جلسه','جلسه‌ی','با','و','-','–','—',':','،','.']);
-  const oneOff=(a,b)=>{if(a.length!==b.length||a.length<5)return false;let d=0;for(let i=0;i<a.length;i++){if(a[i]!==b[i]&&++d>1)return false;}return d===1;};
-  const rest=N(title).replace(/\([^)]*\)/g,' ').split(' ').filter(w=>w&&!filler.has(w)&&!nameWords.has(w)&&w!==lnameTight&&!oneOff(w,lnameTight));
-  return rest.length?title:'';
-}
+// _sessSessionTitleFromTask در app.js است (داشبورد هم از آن استفاده می‌کند).
 // یادداشت سریع: جلسه با عنوان همان کار و تاریخ امروز، بدون فرم کامل (۱۴۰۵/۰۹/۱۹).
 function _sessQuickNoteInput(el){const a=window._sessTodoAsk;if(a)a.draft=el.value;}
 function _sessQuickNoteKey(ev,sid){
