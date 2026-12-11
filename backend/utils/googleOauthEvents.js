@@ -29,12 +29,12 @@ function recordGoogleOauthEvent({ accountId, service, event, reason = null, acto
     if (event === 'undecryptable' || event === 'push_failed') {
       // یک‌بار کافی است؛ هر بار باز شدن تنظیمات دوباره ثبت نشود
       const last = lastGoogleOauthEvent(accountId, service, database);
-      if (last && last.event === event && (event === 'undecryptable' || last.reason === (reason ? String(reason).slice(0, 200) : null))) return;
+      if (last && last.event === event && (event === 'undecryptable' || last.reason === (reason ? String(reason).slice(0, 1500) : null))) return;
     }
     database.prepare(`
       INSERT INTO google_oauth_events (account_id, service, event, reason, actor_id, email)
       VALUES (?, ?, ?, ?, ?, ?)
-    `).run(String(accountId), String(service), String(event), reason ? String(reason).slice(0, 200) : null,
+    `).run(String(accountId), String(service), String(event), reason ? String(reason).slice(0, 1500) : null,
       actorId ? String(actorId) : null, email ? String(email).slice(0, 200) : null);
     database.prepare(`
       DELETE FROM google_oauth_events WHERE account_id=? AND id NOT IN (
