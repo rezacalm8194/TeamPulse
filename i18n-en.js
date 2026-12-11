@@ -606,6 +606,9 @@
       'On the Google screen the “see, edit, create and delete events” permission was not given, so tasks (including teammates’ tasks) cannot be added to your calendar. Disconnect once, tap “Connect Google” again and tick every box on the Google screen.',
     'وصل است ولی اجازه‌ی ساختن رویداد داده نشده؛ قطع کن، دوباره وصل شو و در صفحه‌ی گوگل همه‌ی تیک‌ها را بزن':
       'Connected, but permission to create events was not given; disconnect, reconnect and tick every box on the Google screen',
+    'رمز فعلی (اگر با گوگل وارد شده‌ای و رمز نداری، خالی بگذار)': 'Current password (leave empty if you signed in with Google and have no password)',
+    'تکمیل حساب کاربری': 'Complete your profile', 'ثبت نشده': 'Not set', 'اتصال حساب گوگل': 'Connect Google account', 'وصل نیست': 'Not connected',
+    'هنوز تأیید نشده': 'Not verified yet', 'تأیید شده': 'Verified',
     // toasts / misc
     'ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن': 'Automatic translation is unavailable',
     'تنظیمات منطقه ذخیره شد ✓': 'Region settings saved ✓', 'کار روی دستگاه ذخیره شد ✓': 'Task saved on this device ✓',
