@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp39ff7e64c0';
+const TP_ASSET_V = 'tp6161c80775';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -328,7 +328,19 @@ function _tpSearchForServer(search) {
   const d = q.replace(/[\s\-+()]/g, '');
   return /^\d{10,}$/.test(d) ? _tpPhoneCanonical(q) : q;
 }
+// چند شماره در یک خانه (مثلاً «0912… / 0935…» یا «0912… - 0935…»): هر کدام جدا استاندارد و با «، » جدا می‌شوند؛
+// قبلاً ارقامشان به هم چسبیده و یک عدد ۲۲ رقمی می‌شد.
 function _tpPhoneCanonical(v) {
+  const src = enDigits(String(v ?? '')).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+  const parts = src.split(/[,،;\/|\n]+|\s+-\s+|\s{2,}|\s+(?:و|یا|or)\s+/).map(x => x.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.filter(x => x.replace(/\D/g, '').length >= 7).length > 1) {
+    return parts.map(_tpPhoneCanonicalOne).filter(Boolean).join('، ');
+  }
+  const one = _tpPhoneCanonicalOne(v);
+  if (/^09\d{9}09\d{9}$/.test(one)) return one.slice(0, 11) + '، ' + one.slice(11);
+  return one;
+}
+function _tpPhoneCanonicalOne(v) {
   const raw = enDigits(String(v ?? '')).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim().replace(/\.0$/, '');
   if (!raw) return '';
   if (/[^\d\s\-+().\/]/.test(raw)) return String(v ?? '').trim();
@@ -17892,7 +17904,7 @@ function archiveDisplayColumns(saved,students){
   });
   return cols;
 }
-function archiveColumnValue(s,label){const field=archiveFieldForHeader(label);if(field==='full_name')return [s.name,s.lname].filter(Boolean).join(' ').trim();if(field)return field==='date_jalali'?(DateService.disp(s[field])||''):String(s[field]??'');return String(s.archive_data?.[archiveHeaderKey(label)]??'');}
+function archiveColumnValue(s,label){const field=archiveFieldForHeader(label);if(field==='full_name')return [s.name,s.lname].filter(Boolean).join(' ').trim();if(field==='phone')return _tpPhoneCanonical(s.phone);if(field)return field==='date_jalali'?(DateService.disp(s[field])||''):String(s[field]??'');return String(s.archive_data?.[archiveHeaderKey(label)]??'');}
 function archiveColumnClass(label){const field=archiveFieldForHeader(label);if(archiveHeaderKey(label)==='شهر')return 'archive-col-city';return ({full_name:'archive-col-name',name:'archive-col-name',lname:'archive-col-name',phone:'archive-col-phone',organization_name:'archive-col-org',customer_category:'archive-col-category',referral_source:'archive-col-referral',description:'archive-col-need',relationship_status:'archive-col-status',date_jalali:'archive-col-date'})[field]||(field?'':'archive-col-custom');}
 function archiveStatusClass(value){const k=archiveHeaderKey(value);return ({'نیازمندپیگیری':'archive-status-followup','ناموفق':'archive-status-failed','تماسگرفتهشد':'archive-status-contacted','جلسه':'archive-status-meeting'})[k]||'';}
 function archiveStatusBadge(value){const label=String(value||'').trim();if(!label)return '<span class="archive-status-badge is-neutral">—</span>';const k=archiveHeaderKey(label),cls=({'تماسنگرفته':'is-uncontacted','تماسگرفتهشد':'is-contacted','جلسه':'is-meeting','نیازمندپیگیری':'is-followup','مشتریشد':'is-customer','ناموفق':'is-failed'})[k]||'is-neutral';return `<span class="archive-status-badge ${cls}">${escapeHtml(label)}</span>`;}
@@ -18082,7 +18094,7 @@ async function renderArchive() {
       <label class="archive-check-wrap"><input class="archive-check" id="archive-check-all-mobile" type="checkbox" aria-label="انتخاب همه موارد نمایش‌داده‌شده" onchange="toggleArchiveSelectAll(this.checked)"></label>
       <span>انتخاب چند مورد</span>
     </div>
-    <div class="archive-sheet"><table dir="rtl" style="min-width:${1167+130*archiveColumns.filter(c=>archiveColumnClass(c)==='archive-col-custom').length}px"><thead><tr><th class="archive-select-col"><label class="archive-check-wrap"><input class="archive-check" id="archive-check-all" type="checkbox" aria-label="انتخاب همه" onclick="event.stopPropagation()" onchange="toggleArchiveSelectAll(this.checked)"></label></th><th class="archive-number-col">ردیف</th>${archiveColumns.map(c=>`<th class="${archiveColumnClass(c)}" title="${escapeHtml(c)}">${escapeHtml(c)}</th>`).join('')}<th class="archive-operation-col"><span class="archive-operation-title">عملیات</span></th></tr></thead><tbody id="archive-tbody"></tbody></table></div>
+    <div class="archive-sheet"><table dir="rtl" style="min-width:${1207+130*archiveColumns.filter(c=>archiveColumnClass(c)==='archive-col-custom').length}px"><thead><tr><th class="archive-select-col"><label class="archive-check-wrap"><input class="archive-check" id="archive-check-all" type="checkbox" aria-label="انتخاب همه" onclick="event.stopPropagation()" onchange="toggleArchiveSelectAll(this.checked)"></label></th><th class="archive-number-col">ردیف</th>${archiveColumns.map(c=>`<th class="${archiveColumnClass(c)}" title="${escapeHtml(c)}">${escapeHtml(c)}</th>`).join('')}<th class="archive-operation-col"><span class="archive-operation-title">عملیات</span></th></tr></thead><tbody id="archive-tbody"></tbody></table></div>
     <div class="archive-mobile-list" id="archive-mobile-list"></div><div class="archive-pipeline" id="archive-pipeline" dir="rtl"></div>
   </div>`;
   setContent(html);
@@ -18110,7 +18122,7 @@ function paintArchiveRows(rows) {
     ${archiveColumns.map(c=>`<td class="${archiveColumnClass(c)}">${archiveTableCellHtml(s,c)}</td>`).join('')}
     <td class="archive-operation-col" onclick="event.stopPropagation()">${archiveActivityHtml(s)}<div class="archive-actions"><button class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button class="btn btn-primary btn-sm" onclick="convertArchiveToCustomer(${s.id})">✓ تبدیل به مشتری</button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️</button><button class="btn btn-danger btn-sm" onclick="deleteArchivePerson(${s.id})">🗑</button></div></td></tr>`).join('')
     :`<tr><td colspan="${archiveColumns.length+3}"><div class="empty"><span>📦</span>${archiveEmptyMessage()}</div></td></tr>`;
-  if(mobile)mobile.innerHTML=rows.length?rows.map(s=>{const fullName=`${escapeHtml(s.name||'')} ${escapeHtml(s.lname||'')}`.trim()||'بدون نام',city=archiveColumnValue(s,'شهر')||'—',category=s.customer_category||'—',referral=s.referral_source||'متفرقه',startDate=DateService.disp(s.date_jalali)||'—',phone=String(s.phone||'').trim(),tel=phone.replace(/[^\d+]/g,'');return `<article class="archive-mobile-card${archiveSelectedIds.has(Number(s.id))?' selected':''}" data-archive-mobile-id="${s.id}"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<div class="archive-mobile-title">${escapeHtml(fullName)}</div>${archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions)}</div>${archiveActivityHtml(s)}<div class="archive-mobile-sub">${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><div class="archive-mobile-phone">☎ ${escapeHtml(phone||'—')}</div><div class="archive-mobile-meta">${escapeHtml(category)} · ${escapeHtml(city)} · ${escapeHtml(referral)}</div><button type="button" class="archive-details-toggle" aria-expanded="false" onclick="toggleArchiveMobileCard(${s.id},this)">جزئیات <span class="archive-details-chevron">⌄</span></button><div class="archive-mobile-quick-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}">☎ تماس</a>`:'<button class="btn btn-ghost btn-sm" disabled>☎ تماس</button>'}<button type="button" class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button><button type="button" class="btn btn-ghost btn-sm archive-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button></div><div class="archive-mobile-expand"><div class="archive-mobile-grid"><div class="archive-mobile-field"><small>نحوه آشنایی</small><span>${escapeHtml(referral)}</span></div><div class="archive-mobile-field"><small>تاریخ شروع همکاری</small><span>${escapeHtml(startDate)}</span></div><div class="archive-mobile-field full"><small>توضیحات</small><span title="${escapeHtml(s.description||'')}">${escapeHtml(s.description||'—')}</span></div>${archiveColumns.filter(c=>!archiveFieldForHeader(c)&&!ARCHIVE_DEFAULT_COLUMNS.includes(c)).map(c=>{const v=archiveColumnValue(s,c);return v?`<div class="archive-mobile-field"><small>${escapeHtml(c)}</small><span>${escapeHtml(v)}</span></div>`:'';}).join('')}</div><div class="archive-mobile-actions"><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️ ویرایش اطلاعات</button></div></div></article>`;}).join(''):`<div class="empty"><span>📦</span>${archiveEmptyMessage()}</div>`;
+  if(mobile)mobile.innerHTML=rows.length?rows.map(s=>{const fullName=`${escapeHtml(s.name||'')} ${escapeHtml(s.lname||'')}`.trim()||'بدون نام',city=archiveColumnValue(s,'شهر')||'—',category=s.customer_category||'—',referral=s.referral_source||'متفرقه',startDate=DateService.disp(s.date_jalali)||'—',phone=_tpPhoneCanonical(s.phone),tel=_tpPhoneCanonical(phone).split('، ')[0].replace(/[^\d+]/g,'');return `<article class="archive-mobile-card${archiveSelectedIds.has(Number(s.id))?' selected':''}" data-archive-mobile-id="${s.id}"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<div class="archive-mobile-title">${escapeHtml(fullName)}</div>${archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions)}</div>${archiveActivityHtml(s)}<div class="archive-mobile-sub">${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><div class="archive-mobile-phone">☎ ${escapeHtml(phone||'—')}</div><div class="archive-mobile-meta">${escapeHtml(category)} · ${escapeHtml(city)} · ${escapeHtml(referral)}</div><button type="button" class="archive-details-toggle" aria-expanded="false" onclick="toggleArchiveMobileCard(${s.id},this)">جزئیات <span class="archive-details-chevron">⌄</span></button><div class="archive-mobile-quick-actions">${tel?`<a class="btn btn-ghost btn-sm" href="tel:${escapeHtml(tel)}">☎ تماس</a>`:'<button class="btn btn-ghost btn-sm" disabled>☎ تماس</button>'}<button type="button" class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button><button type="button" class="btn btn-ghost btn-sm archive-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button></div><div class="archive-mobile-expand"><div class="archive-mobile-grid"><div class="archive-mobile-field"><small>نحوه آشنایی</small><span>${escapeHtml(referral)}</span></div><div class="archive-mobile-field"><small>تاریخ شروع همکاری</small><span>${escapeHtml(startDate)}</span></div><div class="archive-mobile-field full"><small>توضیحات</small><span title="${escapeHtml(s.description||'')}">${escapeHtml(s.description||'—')}</span></div>${archiveColumns.filter(c=>!archiveFieldForHeader(c)&&!ARCHIVE_DEFAULT_COLUMNS.includes(c)).map(c=>{const v=archiveColumnValue(s,c);return v?`<div class="archive-mobile-field"><small>${escapeHtml(c)}</small><span>${escapeHtml(v)}</span></div>`:'';}).join('')}</div><div class="archive-mobile-actions"><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">✏️ ویرایش اطلاعات</button></div></div></article>`;}).join(''):`<div class="empty"><span>📦</span>${archiveEmptyMessage()}</div>`;
   paintArchivePipeline(rows);
   updateArchiveBulkbar();
 }
@@ -18598,7 +18610,7 @@ function _archiveImportWarnings(){
 // ── تشخیص تکراری‌ها بر اساس شماره تماس (۱۴۰۵/۰۹/۱۹) ──────────────────────────
 let archiveImportDupMode='skip'; // skip | update | add
 function _archivePhoneKey(v){
-  const d=_tpPhoneCanonical(v);
+  const d=_tpPhoneCanonical(v).split('، ')[0];
   return /^\+?\d{7,}$/.test(d)?d:'';
 }
 function _archiveImportDuplicates(rows){
@@ -32093,7 +32105,7 @@ async function openAdminUserDetail(userId) {
         '<div>📧 ' + (user.email||'') + '</div>' +
         '<div>🗓 ' + DateService.fromInstant(new Date(user.created_at)) + '</div>' +
       '</div>' +
-      _adminGoogleOauthHtml(google) +
+      _adminGoogleOauthHtml(google, user.id) +
       '<div style="display:flex;gap:8px">' +
         '<select id="admin-user-role-select" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-family:var(--font)">' +
           '<option value="owner"' + (user.role==='owner'?' selected':'') + '>👤 مالک</option>' +
@@ -32122,7 +32134,7 @@ async function openAdminUserDetail(userId) {
 }
 
 // ۱۴۰۵/۰۹/۲۰: وضعیت و تاریخچه‌ی اتصال گوگل کاربر، تا علت قطع شدن حدس زده نشود
-function _adminGoogleOauthHtml(google) {
+function _adminGoogleOauthHtml(google, userId = '') {
   if (!google) return '';
   const st = (x, label) => `<span style="padding:3px 8px;border-radius:99px;background:${x?.connected ? 'rgba(52,211,153,.15)' : 'rgba(248,113,113,.12)'};color:${x?.connected ? 'var(--green)' : 'var(--red)'}">${label}: ${x?.connected ? 'وصل' + (x.email ? ' (' + escapeHtml(x.email) + ')' : '') + (x.can_write === false ? ' — ⚠️ فقط اجازه‌ی دیدن، نه ساختن رویداد' : '') : 'وصل نیست'}</span>`;
   const names = { connected: '✅ وصل شد', disconnected: '🔌 قطع دستی', revoked: '⛔ گوگل اجازه را باطل کرد', undecryptable: '⚠️ روی سرور خوانده نشد' };
@@ -32130,7 +32142,11 @@ function _adminGoogleOauthHtml(google) {
     let when = '';
     try { when = DateService.fromInstantTime ? DateService.fromInstantTime(new Date(e.created_at * 1000)) : new Date(e.created_at * 1000).toLocaleString(); } catch (err) {}
     const svc = e.service === 'calendar' ? 'تقویم' : 'Drive';
-    const extra = [e.email, e.reason, e.actor_id && e.event === 'disconnected' ? 'توسط ' + e.actor_id.slice(0, 8) : ''].filter(Boolean).map(escapeHtml).join(' · ');
+    const reasonFa = { settings_button: 'دکمه‌ی تنظیمات', new_refresh_token: 'اجازه‌ی تازه', kept_refresh_token: 'اجازه‌ی قبلی' }[e.reason] || e.reason;
+    const who = e.actor_id && e.event === 'disconnected'
+      ? (String(e.actor_id) === String(userId) ? 'توسط خود کاربر (از حساب خودش)' : (String(e.actor_id) === String(_sbUser?.id || window._impersonating?.adminUser?.id || '') ? 'توسط شما (مدیر)' : 'توسط مدیر ' + e.actor_id.slice(0, 8)))
+      : '';
+    const extra = [e.email, reasonFa, who].filter(Boolean).map(escapeHtml).join(' · ');
     return `<div style="display:flex;gap:6px;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--border)"><b>${svc}</b> ${names[e.event] || escapeHtml(e.event)} <span style="color:var(--text3)">${escapeHtml(when)}</span>${extra ? `<span style="color:var(--text3);direction:ltr">${extra}</span>` : ''}</div>`;
   }).join('');
   return `<div style="font-size:12px;background:var(--bg3);border-radius:8px;padding:10px">

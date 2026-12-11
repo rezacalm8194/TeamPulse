@@ -55,7 +55,7 @@ function archiveDataValues(row) {
 function searchableText(row, collection) {
   const fieldsByCollection = {
     students: [
-      row?.name, row?.lname, row?.phone, phoneDigits(row?.phone), row?.organization_name, row?.supplier_category,
+      row?.name, row?.lname, row?.phone, ...String(row?.phone || '').split(/[,،;\/|\n]+|\s+-\s+/).map(phoneDigits), row?.organization_name, row?.supplier_category,
       row?.customer_category, ...archiveDataValues(row),
     ],
     sessions: [row?.title, row?.note, row?.type],
