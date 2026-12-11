@@ -104,3 +104,32 @@ test('Google failure never throws and leaves the todo for the owner device to re
   assert.equal(r.failed, 1);
   assert.equal(todo.gcal_event_id, undefined);
 });
+
+// ۱۴۰۵/۰۹/۲۰: نتیجه به هم‌تیمی برمی‌گردد و بی‌صدا رد نمی‌شود
+test('todos/delta returns the owner-calendar result and the client explains a skip', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const data = fs.readFileSync(path.join(__dirname, '../routes/data.js'), 'utf8');
+  assert.match(data, /gcal: gcalResult \?/);
+  const app = fs.readFileSync(path.join(__dirname, '../../app.js'), 'utf8');
+  const start = app.indexOf('function _tpTeamGcalReport(');
+  const body = app.slice(start, app.indexOf('\n}\n', start) + 2);
+  const toasts = [];
+  const store = {};
+  const ctx = {
+    showToast: (m, k) => toasts.push([m, k]), _tpLongToast: (m, k) => toasts.push([m, k]),
+    sessionStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } }, Date,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(body, ctx);
+  const todo = { sync_gcal: true, date_jalali: '1405/09/20' };
+  ctx._tpTeamGcalReport({ pushed: 0, failed: 0, skipped: 'owner_not_connected' }, [todo]);
+  assert.match(toasts[0][0], /وصل نکرده/);
+  ctx._tpTeamGcalReport({ pushed: 0, failed: 0, skipped: 'owner_not_connected' }, [todo]);
+  assert.equal(toasts.length, 1, 'same warning only once per day');
+  ctx._tpTeamGcalReport({ pushed: 1, failed: 0, skipped: 'none' }, [todo]);
+  assert.match(toasts[1][0], /ثبت شد/);
+  ctx._tpTeamGcalReport({ pushed: 0, failed: 0, skipped: 'nothing' }, [{ sync_gcal: false }]);
+  assert.equal(toasts.length, 2);
+});

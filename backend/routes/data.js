@@ -1176,9 +1176,10 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
     }
     if (nextData && typeof nextData === 'object') delete nextData._deletedTodoIds;
 
+    let gcalResult = null;
     if (grant) {
       // کار ساخته‌/ویرایش‌شده توسط هم‌تیمی → تقویم گوگل صاحب حساب (با اتصال خود او)
-      await syncTeamTodosToOwnerCalendar({
+      gcalResult = await syncTeamTodosToOwnerCalendar({
         ownerAccountId: targetId,
         ownerData: previousData,
         previousTodos,
@@ -1240,6 +1241,8 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       todo_id_high_water: getTodoHighWater(db, storageKey),
       todo: trimTodoHistoryForClient(savedTodo),
       server_changed: !baseEtag || baseEtag !== currentEtag,
+      // ۱۴۰۵/۰۹/۲۰: نتیجه‌ی ثبت در Google Calendar صاحب حساب، تا هم‌تیمی بداند ثبت شد یا چرا نشد
+      gcal: gcalResult ? { pushed: gcalResult.pushed, failed: gcalResult.failed, skipped: gcalResult.skipped } : undefined,
     });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });

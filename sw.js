@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v7ddb863849';
+const CACHE = 'team-pulse-static-v40e8c3f31c';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
 const CORE_ASSETS = [
   '/app',
@@ -399,7 +399,7 @@ self.addEventListener('pushsubscriptionchange', event => {
   })());
 });
 
-async function focusOrOpenApp(targetUrl = '/app', navigateExisting = true) {
+async function focusOrOpenApp(targetUrl = '/app', navigateExisting = true, newWindowUrl = null) {
   const absoluteUrl = new URL(targetUrl, self.location.origin).href;
   const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of clientList) {
@@ -409,7 +409,8 @@ async function focusOrOpenApp(targetUrl = '/app', navigateExisting = true) {
       return client;
     }
   }
-  return clients.openWindow(absoluteUrl);
+  // پنجره‌ی تازه ممکن است پیام را پیش از آماده‌شدن برنامه بگیرد؛ کار لازم در آدرس هم می‌رود.
+  return clients.openWindow(newWindowUrl ? new URL(newWindowUrl, self.location.origin).href : absoluteUrl);
 }
 
 // «۱۰ دقیقه بعد»: سرور همین اعلان را ۱۰ دقیقه بعد دوباره به همین دستگاه می‌فرستد
@@ -444,8 +445,11 @@ self.addEventListener('notificationclick', event => {
   const tag = event.notification.tag || '';
   const todoId = data.todoId || (tag.startsWith('todo-') ? tag.slice(5) : null);
   const targetUrl = data.url || (data.kind === 'todo' ? '/app#todolist' : '/app');
+  const doneUrl = data.kind === 'todo' && event.action === 'done' && todoId
+    ? '/app?notif_done=' + encodeURIComponent(todoId) + '#todolist'
+    : null;
   event.waitUntil(
-    focusOrOpenApp(targetUrl, data.kind !== 'todo').then(client => {
+    focusOrOpenApp(targetUrl, data.kind !== 'todo', doneUrl).then(client => {
       if (!client || !client.postMessage) return;
       if (data.kind === 'todo' && event.action === 'done' && todoId) {
         client.postMessage({ type: 'TODO_NOTIFICATION_DONE', todoId });

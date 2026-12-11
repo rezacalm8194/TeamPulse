@@ -199,6 +199,7 @@
     'نمای تقویم': 'Calendar view', 'بستن تقویم': 'Close calendar', 'هفته': 'Week', 'سال': 'Year',
     'نمایش کارهای تکراری': 'Show repeating tasks', '+ مناسبت': '+ Occasion', 'مناسبت': 'Occasion', 'یادآور': 'Reminder',
     'کم': 'Less', 'زیاد': 'More', 'در این دسته برای این روز کاری نیست.': 'No tasks in this category for this day.',
+    'در Google Calendar صاحب حساب ثبت شد ✓': "Added to the account owner's Google Calendar ✓",
     // toasts / misc
     'ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن': 'Automatic translation is unavailable',
     'تنظیمات منطقه ذخیره شد ✓': 'Region settings saved ✓', 'کار روی دستگاه ذخیره شد ✓': 'Task saved on this device ✓',
@@ -281,6 +282,7 @@
     [/^کار جدید در (.+)$/, (m, x) => `New task in ${tr(x) || x}`],
     [new RegExp('^سال ' + N + '$'), (m, y) => `Year ${y}`],
     [new RegExp('^' + WRX + ' ' + N + ' ' + MRX + ' ' + N + '$'), (m, w, d, mo, y) => `${WEEKDAY[w]} ${d} ${MONTH[mo]} ${y}`],
+    [new RegExp('^' + N + ' کار از هم‌تیمی‌ها با تیک Google Calendar منتظر ثبت است\\. برای ثبت در تقویمت یک‌بار در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزن\\.$'), (m, n) => `${n} task(s) from teammates are waiting to be added to Google Calendar. Go to Settings → Connections and tap “Connect Google” once.`],
     [/^مدیریت (.+)$/, (m, w) => ent(w) ? `${cap(ent(w))} management` : null],
     [/^\+ افزودن (.+)$/, (m, w) => ent(w) ? `+ Add ${ent(w)}` : null],
     [/^جستجوی (.+)\.\.\.$/, (m, w) => ent(w) ? `Search ${ent(w)}s…` : null],
