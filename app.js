@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3d56055865';
+const TP_ASSET_V = 'tp25ef38584c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7670,7 +7670,9 @@ function _tpTeamGcalReport(gcal, todos) {
     else if (er.status === 401 || er.reason === 'authError') why = 'اتصال گوگل صاحب حساب معتبر نیست' + code + '؛ صاحب حساب یک‌بار دوباره «اتصال با گوگل» را بزند.';
     else if (er.status === 404 || er.reason === 'notFound') why = 'تقویم مقصد صاحب حساب پیدا نشد' + code + '؛ در تنظیمات تقویم مقصد را دوباره انتخاب کند.';
     else if (/accessNotConfigured|SERVICE_DISABLED/i.test(er.reason || '')) why = 'Google Calendar API در پروژه‌ی گوگل فعال نیست' + code + '.';
-    _tpLongToast('ثبت فوری در Google Calendar صاحب حساب انجام نشد: ' + why + ' کار ذخیره شده و دفعه‌ی بعد که صاحب حساب برنامه را باز کند، از دستگاه خودش ثبت می‌شود.', 'error');
+    // ۱۴۰۵/۰۹/۲۰: یک پیام به‌جای «ذخیره شد ✓» + خطای فنی پشت‌سرهم؛ جزئیات فنی در پنل مدیر (اتصال گوگل) ثبت می‌شود.
+    const tech = (er.reason === 'timeout' || er.reason === 'network' || er.status === 401 || er.status === 404 || /accessNotConfigured|SERVICE_DISABLED/i.test(er.reason || '')) ? ' ' + why : '';
+    _tpLongToast('ذخیره شد ✓ — ولی هنوز در Google Calendar صاحب حساب ثبت نشد.' + tech + ' وقتی صاحب حساب برنامه را باز کند، خودکار از دستگاه خودش ثبت می‌شود.', 'warning');
     try { console.warn('[TeamPulse] team gcal push failed', er); } catch (e) {}
   }
 }

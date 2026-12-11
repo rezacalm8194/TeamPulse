@@ -97,6 +97,9 @@ function _sessionsTodayTodoIndex(){
   idx.forEach(e=>e.items.sort((a,b)=>rank[a.state]-rank[b.state]||a.k-b.k||String(a.t.time||'99').localeCompare(String(b.t.time||'99'))));
   return idx;
 }
+// یادآورهای خودکار مالی (سررسید پرداخت / تجدید پکیج، source = auto_…) جلسه نیستند (۱۴۰۵/۰۹/۲۰):
+// تیکشان «یادداشت جلسه» نمی‌خواهد، در خلاصه‌ی امروز «جلسه‌ی ثبت‌نشده» نمی‌سازند و «+ ثبت جلسه» تیکشان نمی‌زند.
+function _sessTodoIsAuto(t){return String((t&&t.source)||'').startsWith('auto_');}
 function _sessEntryActive(e){return !!(e&&e.items.length);}
 function _sessNextMeetInner(e){
   const n=e&&e.nextMeet; if(!n)return '';
@@ -134,9 +137,12 @@ function _sessionTodayStripInner(sid,e){
       const time=t.time?' · '+fa(escapeHtml(String(t.time).slice(0,5))):'';
       const meta=state==='done'?'انجام شد'+time:(state==='overdue'?'عقب‌افتاده از '+DateService.disp(d):'امروز'+time);
       const label=(state==='done'?'برداشتن تیک: ':'انجام شد: ')+(t.title||'کار');
-      return `<div class="scn-today-item is-${state}">
-        <button type="button" class="scn-today-tick" onclick="_sessToggleTodayTodo(event,${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state==='done'?'برداشتن تیک':'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state==='done'?'✓':''}</button>
-        <button type="button" class="scn-today-text scn-today-open" onclick="_sessOpenPrep(event,${Number(sid)},${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')})" title="آمادگی جلسه: خلاصه‌ی جلسه‌ی قبل و اقدام‌های باز"><span class="scn-today-meta">${meta}</span><span class="scn-today-title" title="${escapeAttr(t.title||'')}">${escapeHtml(_tpTaskTitleWithoutCustomer(t.title,sid)||sw)}</span></button>
+      const auto=_sessTodoIsAuto(t); const idq=JSON.stringify(String(t.id)).replace(/"/g,'&quot;');
+      // سررسید مالی: تیک ← پنجره‌ی «ثبت دریافت این قسط / فقط ببند»؛ کلیک روی متن ← پنجره‌ی مالی مشتری.
+      const tickFn=auto&&state!=='done'?'_sessAutoDueTick':'_sessToggleTodayTodo';
+      return `<div class="scn-today-item is-${state}${auto?' is-auto':''}">
+        <button type="button" class="scn-today-tick" onclick="${tickFn}(event,${idq},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state==='done'?'برداشتن تیک':auto?'پرداخت شد؟ — ثبت دریافت این قسط یا فقط بستن':'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state==='done'?'✓':''}</button>
+        <button type="button" class="scn-today-text scn-today-open" onclick="${auto?`_sessFinPopup(event,${Number(sid)})`:`_sessOpenPrep(event,${Number(sid)},${idq})`}" title="${auto?'وضعیت مالی این مشتری':'آمادگی جلسه: خلاصه‌ی جلسه‌ی قبل و اقدام‌های باز'}"><span class="scn-today-meta">${auto?'<span class="scn-today-auto" aria-hidden="true">💰</span>':''}${meta}</span><span class="scn-today-title" title="${escapeAttr(t.title||'')}">${escapeHtml(_tpTaskTitleWithoutCustomer(t.title,sid)||sw)}</span></button>
       </div>`;
     }).join('');
     if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
@@ -177,7 +183,7 @@ function _sessDaySummaryRows(){
   const withSession=window._sessTodaySessionSids||new Set();
   const rows=[];
   idx.forEach((e,sid)=>{
-    const today=e.items.filter(x=>x.state==='today'||x.state==='done');
+    const today=e.items.filter(x=>(x.state==='today'||x.state==='done')&&!_sessTodoIsAuto(x.t));
     if(!today.length)return;
     const done=today.filter(x=>x.state==='done');
     const s=((typeof _db!=='undefined'&&_db&&_db.students)||[]).find(x=>Number(x.id)===Number(sid));
@@ -439,12 +445,44 @@ async function _sessToggleTodayTodo(ev,id,sid){
     try{if(typeof _tpEnsureChunk==='function')await _tpEnsureChunk('app-todos.js');}catch(_){showToast('بارگذاری فهرست کارها ناموفق بود','error');return;}
     const t=((_db&&_db.todos)||[]).find(x=>String(x.id)===String(id)); if(!t)return;
     const wasDone=_sessTodoIsDone(t); const d=_sessTodoDateOf(t);
-    window._sessTodoAsk=wasDone?null:{id:String(id),sid:Number(sid),title:String(t.title||''),beforeDate:d,at:Date.now(),ready:false};
+    window._sessTodoAsk=wasDone||_sessTodoIsAuto(t)?null:{id:String(id),sid:Number(sid),title:String(t.title||''),beforeDate:d,at:Date.now(),ready:false};
     const needsForm=typeof _todoCompletionRequiresForm==='function'&&_todoCompletionRequiresForm(t);
     if(!wasDone&&!needsForm&&d&&_jalaliKey(d)<_jalaliToday()&&typeof _resolveOverdueTodo==='function')await _resolveOverdueTodo(id,'done');
     else if(typeof _toggleTodo==='function')await _toggleTodo(id);
   }catch(e){console.error('[TeamPulse] sessions board todo tick failed:',e);}
   finally{if(btn&&btn.isConnected)btn.disabled=false;_sessionsRefreshTodayStrips();}
+}
+// تیک سررسید مالی روی نوار امروز (۱۴۰۵/۰۹/۲۰): به‌جای بستن خالیِ کار (که یادآوری مالی را باز می‌گذاشت)
+// می‌پرسد: دریافت همین قسط ثبت شود (فرم آماده با همان مبلغ و خدمت؛ بعد از ذخیره یادآوری جلو می‌رود و
+// کار خودش بسته می‌شود) یا فقط کار بسته شود. کسی که اجازه‌ی مالی ندارد ← مثل قبل فقط بسته می‌شود.
+async function _sessAutoDueTick(ev,id,sid){
+  try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
+  sid=Number(sid);
+  const t=((_db&&_db.todos)||[]).find(x=>String(x.id)===String(id));
+  if(!t||!_sessFinCanSee()||!_sessFinCanRecord())return _sessToggleTodayTodo(null,id,sid);
+  try{await _sessFinEnsureLoaded();}catch(_){}
+  const r=((_db&&_db.reminders)||[]).find(x=>String(x.id)===String(t.source_key));
+  if(!r||r.done)return _sessToggleTodayTodo(null,id,sid);
+  const st=((_db&&_db.students)||[]).find(x=>Number(x.id)===sid)||{};
+  const name=`${st.name||''} ${st.lname||''}`.trim();
+  const amount=Number(r.amount)||0; const due=String(r.due_date_jalali||'');
+  const label=String(r.title||'سررسید پرداخت');
+  const renewal=/تجدید|تمدید/.test(label);
+  window._sessFinCtx={sid,amount:Math.round(amount),title:label,reminderId:r.id,packageId:r.package_id??null,due,dueAmount:amount};
+  window._sessAutoDueCtx={id:String(id),sid};
+  const btns=[];
+  if(renewal)btns.push({label:'🛒 فروش / تمدید',cls:'btn-primary',action:'_sessFinNewSale()'});
+  btns.push({label:'💳 ثبت دریافت این قسط',cls:renewal?'btn-ghost':'btn-primary',action:'_sessFinAddPayment()'});
+  btns.push({label:'✓ فقط ببند',cls:'btn-ghost',action:'_sessAutoDueCloseOnly()'});
+  openModal(`💰 ${escapeHtml(name)}`,`<div class="sess-fin-pop">
+    <div class="sess-fin-dues"><div class="sess-fin-due"><div class="sess-fin-due-t">${escapeHtml(label)}</div><div class="sess-fin-due-m">${due?DateService.disp(due):''}${amount?` · <b>${fmt(amount)} ${_curLabel()}</b>`:''}</div></div></div>
+    <div class="sess-fin-note">${renewal?'تمدید انجام شد؟ فروش تازه را ثبت کن تا یادآوری و این کار با هم بسته شوند.':'پرداخت شد؟ دریافت را ثبت کن تا یادآوری مالی به نوبت بعد برود و این کار خودش تیک بخورد.'} «فقط ببند» یعنی یادآوری مالی دست نمی‌خورد.</div>
+  </div>`,btns);
+}
+async function _sessAutoDueCloseOnly(){
+  const c=window._sessAutoDueCtx||{}; window._sessAutoDueCtx=null;
+  try{closeModal();}catch(_){}
+  if(c.id!=null)await _sessToggleTodayTodo(null,c.id,c.sid);
 }
 // «+ کار برای این مشتری» از منوی ⋯ ستون: پنجره‌ی کار جدید با مشتری انتخاب‌شده و تاریخ امروز.
 async function _sessAddTodoForCustomer(sid){
@@ -459,7 +497,7 @@ function _sessOpenQuickNote(ev,sid){
   const cur=window._sessTodoAsk;
   if(cur&&cur.ready&&Number(cur.sid)===sid){window._sessTodoAsk=null;_sessionsRefreshTodayStrips();return;}
   const e=_sessionsTodayTodoIndex().get(sid);
-  const open=((e&&e.items)||[]).find(x=>x.state==='today'||x.state==='overdue');
+  const open=((e&&e.items)||[]).find(x=>(x.state==='today'||x.state==='overdue')&&!_sessTodoIsAuto(x.t));
   window._sessTodoAsk={sid,id:open?String(open.t.id):null,title:open?String(open.t.title||''):'',beforeDate:'',at:Date.now(),ready:true,manual:true,autoTickId:open?String(open.t.id):null};
   _sessionsRefreshTodayStrips();
   setTimeout(()=>{const ta=document.getElementById('scn-quick-note-'+sid);if(ta){ta.focus();try{ta.scrollIntoView({block:'nearest'});}catch(_){}}},0);

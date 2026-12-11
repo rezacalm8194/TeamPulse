@@ -299,7 +299,16 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   const send = b => t.gcal_event_id
     ? googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token, { method: 'PATCH', body: JSON.stringify(b) })
     : googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify(b) });
+  const attempts = [];
+  const note = async (mode, r, b) => {
+    let m = '';
+    if (!r.ok) { try { const e = (await r.clone().json())?.error || {}; m = JSON.stringify(e.errors || e.message || e).slice(0, 160); } catch (_) {} }
+    let hdr = '';
+    try { hdr = [r.headers?.get?.('server'), r.headers?.get?.('via')].filter(Boolean).join('/'); } catch (_) {}
+    attempts.push(`${mode}:${r.status}${hdr ? '@' + hdr : ''}${m ? ' ' + m : ''} sent=${JSON.stringify(b.start || null)}`);
+  };
   res = await send(body);
+  await note(t.gcal_event_id ? 'patch' : 'post', res, body);
   if (t.gcal_event_id && (res.status === 404 || res.status === 410)) {
     t.gcal_event_id = null;
     forgetSeries(t);
@@ -313,6 +322,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
         const alt = withExplicitTimes(body, timeZone, mode);
         if (!alt) continue;
         const r2 = await send(alt);
+        await note(mode, r2, alt);
         if (r2.ok) {
           try {
             require('./googleOauthEvents').recordGoogleOauthEvent({
@@ -342,6 +352,8 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
     err.googleStatus = res.status;
     err.googleReason = reason;
     err.googleMessage = message;
+    err.attempts = attempts;
+    err.sentBody = JSON.stringify({ ...body, summary: undefined, description: undefined });
     throw err;
   }
   const j = await res.json();
@@ -428,7 +440,7 @@ async function syncTeamTodosToOwnerCalendar({
           try {
             require('./googleOauthEvents').recordGoogleOauthEvent({
               accountId: String(ownerAccountId), service: 'calendar', event: 'push_failed',
-              reason: `${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${JSON.stringify(settings.timeZone)} rawtz=${JSON.stringify(settings.rawTimeZone || '')} cal=${settings.calendarId} date=${JSON.stringify(t.date_jalali || '')} time=${JSON.stringify(t.time || '')} dur=${t.duration_min ?? ''} rem=${t.remind_min ?? ''} rep=${t.repeat || ''}`.trim(),
+              reason: `${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${JSON.stringify(settings.timeZone)} rawtz=${JSON.stringify(settings.rawTimeZone || '')} cal=${settings.calendarId} date=${JSON.stringify(t.date_jalali || '')} time=${JSON.stringify(t.time || '')} dur=${t.duration_min ?? ''} rem=${t.remind_min ?? ''} rep=${t.repeat || ''} node=${process.version} · ${(e.attempts || []).join(' | ')} · body=${e.sentBody || ''}`.trim(),
             });
           } catch (_) {}
         }
