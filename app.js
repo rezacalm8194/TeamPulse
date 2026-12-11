@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6161c80775';
+const TP_ASSET_V = 'tpdfb0df9605';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12158,12 +12158,22 @@ function studentAccountRowMenuHtml(s, menuId) {
             </div>
           </div>`;
 }
+// زیر نام در فهرست پرونده‌ها (۱۴۰۵/۰۹/۲۰): شماره و دسته‌بندی، تا بدون باز کردن جزئیات معلوم باشد کیست.
+function studentAccountMetaHtml(s) {
+  const phone = typeof _tpPhoneCanonical === 'function' ? _tpPhoneCanonical(s.phone).split('، ')[0] : String(s.phone || '');
+  const cat = String(s.customer_category || '').trim();
+  const parts = [];
+  if (phone) parts.push(`<span class="stu-meta-phone" dir="ltr">${escapeHtml(phone)}</span>`);
+  if (cat && cat !== 'شخصی') parts.push(`<span class="stu-meta-cat">${escapeHtml(cat)}</span>`);
+  return parts.length ? `<div class="stu-meta">${parts.join('<span class="stu-meta-sep">·</span>')}</div>` : '';
+}
 function studentAccountNameCellHtml(s, i) {
   const fam = FAMILIES.find(f => f.id === s.family_id);
   return `<div class="name-cell">
             ${avatar(s.name, i)}
             <div>
               <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+              ${studentAccountMetaHtml(s)}
               ${fam ? `<div class="name-cell-sub"><span class="family-badge">👨‍👩‍👧 ${escapeHtml(fam.name)}</span></div>` : ''}
             </div>
           </div>`;
@@ -12207,6 +12217,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
           ${avatar(s.name, i)}
           <div class="mstu-name-wrap">
             <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+            ${studentAccountMetaHtml(s)}
             ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
           </div>
           <div class="row-menu">
