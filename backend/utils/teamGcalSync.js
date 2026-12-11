@@ -355,7 +355,16 @@ async function syncTeamTodosToOwnerCalendar({
         if (outcome === 'deleted') result.deleted++;
       } catch (e) {
         result.failed++;
-        if (!result.error) result.error = { status: e.googleStatus ?? null, reason: e.googleReason || e.message || '', message: e.googleMessage || '' };
+        if (!result.error) {
+          result.error = { status: e.googleStatus ?? null, reason: e.googleReason || e.message || '', message: e.googleMessage || '' };
+          // ۱۴۰۵/۰۹/۲۰: متن کامل خطای گوگل در پنل مدیر (جزئیات کاربر ← اتصال گوگل) دیده شود
+          try {
+            require('./googleOauthEvents').recordGoogleOauthEvent({
+              accountId: String(ownerAccountId), service: 'calendar', event: 'push_failed',
+              reason: `${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${settings.timeZone} cal=${settings.calendarId} date=${t.date_jalali || ''} time=${t.time || ''} dur=${t.duration_min ?? ''} rem=${t.remind_min ?? ''} rep=${t.repeat || ''}`.trim(),
+            });
+          } catch (_) {}
+        }
         logger.warn('team_gcal_push_failed', { requestId, owner: ownerAccountId, todo: t.id, error: e.message, detail: e.detail || '', reason: e.googleReason || '', message: e.googleMessage || '' });
       }
     }

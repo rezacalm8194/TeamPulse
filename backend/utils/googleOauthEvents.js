@@ -26,10 +26,10 @@ function recordGoogleOauthEvent({ accountId, service, event, reason = null, acto
   try {
     if (!accountId || !service || !event) return;
     ensureGoogleOauthEventsSchema(database);
-    if (event === 'undecryptable') {
+    if (event === 'undecryptable' || event === 'push_failed') {
       // یک‌بار کافی است؛ هر بار باز شدن تنظیمات دوباره ثبت نشود
       const last = lastGoogleOauthEvent(accountId, service, database);
-      if (last && last.event === 'undecryptable') return;
+      if (last && last.event === event && (event === 'undecryptable' || last.reason === (reason ? String(reason).slice(0, 200) : null))) return;
     }
     database.prepare(`
       INSERT INTO google_oauth_events (account_id, service, event, reason, actor_id, email)

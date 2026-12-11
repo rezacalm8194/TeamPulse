@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpdfb0df9605';
+const TP_ASSET_V = 'tpbe7a267072';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7646,7 +7646,7 @@ function _tpTeamGcalReport(gcal, todos) {
     // ۱۴۰۵/۰۹/۲۰: علت واقعی را نشان بده؛ قبلاً همیشه «گوگل اجازه نداد» می‌گفت حتی وقتی سرور اصلاً به گوگل نمی‌رسید.
     // کار با تیک گوگل ذخیره شده و دستگاه صاحب حساب دفعه‌ی بعد آن را ثبت می‌کند (_catchUpMissingEvents).
     const er = gcal.error || {};
-    const code = er.status ? ` (کد ${er.status}${er.reason ? ' · ' + er.reason : ''})` : (er.reason ? ` (${er.reason})` : '');
+    const code = er.status ? ` (کد ${er.status}${er.reason ? ' · ' + er.reason : ''}${er.message ? ' · ' + er.message : ''})` : (er.reason ? ` (${er.reason})` : '');
     let why = 'گوگل درخواست را رد کرد' + code + '.';
     if (er.reason === 'timeout' || er.reason === 'network') why = 'سرور تیم‌پالس الان به Google Calendar نرسید' + code + '.';
     else if (er.status === 401 || er.reason === 'authError') why = 'اتصال گوگل صاحب حساب معتبر نیست' + code + '؛ صاحب حساب یک‌بار دوباره «اتصال با گوگل» را بزند.';
@@ -32148,7 +32148,7 @@ async function openAdminUserDetail(userId) {
 function _adminGoogleOauthHtml(google, userId = '') {
   if (!google) return '';
   const st = (x, label) => `<span style="padding:3px 8px;border-radius:99px;background:${x?.connected ? 'rgba(52,211,153,.15)' : 'rgba(248,113,113,.12)'};color:${x?.connected ? 'var(--green)' : 'var(--red)'}">${label}: ${x?.connected ? 'وصل' + (x.email ? ' (' + escapeHtml(x.email) + ')' : '') + (x.can_write === false ? ' — ⚠️ فقط اجازه‌ی دیدن، نه ساختن رویداد' : '') : 'وصل نیست'}</span>`;
-  const names = { connected: '✅ وصل شد', disconnected: '🔌 قطع دستی', revoked: '⛔ گوگل اجازه را باطل کرد', undecryptable: '⚠️ روی سرور خوانده نشد' };
+  const names = { connected: '✅ وصل شد', disconnected: '🔌 قطع دستی', revoked: '⛔ گوگل اجازه را باطل کرد', undecryptable: '⚠️ روی سرور خوانده نشد', push_failed: '❌ ثبت کار هم‌تیمی ناموفق' };
   const rows = (google.events || []).map(e => {
     let when = '';
     try { when = DateService.fromInstantTime ? DateService.fromInstantTime(new Date(e.created_at * 1000)) : new Date(e.created_at * 1000).toLocaleString(); } catch (err) {}
