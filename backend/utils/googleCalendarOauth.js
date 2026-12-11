@@ -102,6 +102,7 @@ async function exchangeCode({ accountId, code, redirectUri, codeVerifier }, fetc
   if (!json.access_token) throw fail(400, 'no_access_token');
   const email = await fetchCalendarEmail(json.access_token, fetchImpl);
   if (email) persistEmail(accountId, email);
+  require('./googleOauthEvents').recordGoogleOauthEvent({ accountId, service: 'calendar', event: 'connected', reason: json.refresh_token ? 'new_refresh_token' : 'kept_refresh_token', email });
   return {
     access_token: json.access_token,
     expires_in: Number(json.expires_in) || 3600,
@@ -136,7 +137,11 @@ async function refreshAccess(accountId, fetchImpl = fetch) {
     };
   } catch (err) {
     // Only a definitive "revoked/expired" from Google ends the connection.
-    if (err.code === 'invalid_grant') deleteRefresh(accountId);
+    if (err.code === 'invalid_grant') {
+      const lostEmail = readEmail(accountId);
+      deleteRefresh(accountId);
+      require('./googleOauthEvents').recordGoogleOauthEvent({ accountId, service: 'calendar', event: 'revoked', reason: 'invalid_grant' + (err.description ? ': ' + err.description : ''), email: lostEmail });
+    }
     throw err;
   }
 }

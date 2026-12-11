@@ -1129,8 +1129,10 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
   const deleteMenuItem = canDelete
     ? `<div class="row-menu-item" style="color:var(--red)" onclick="_deleteStaffTodoCompletely(${t.id})">🗑 حذف کامل</div>`
     : '';
-  const dateLabel = scheduled ? DateService.disp(scheduled) : 'بدون تاریخ';
-  const timeLabel = _todoTimeRangeLabel(t);
+  // ۱۴۰۵/۰۹/۲۰: برای کار امروز تاریخ نمی‌آید (زیر «امروز» است) و مدت هم نه (از ساعت شروع/پایان پیداست)
+  const dateLabel = !scheduled ? 'بدون تاریخ' : (scheduledKey === todayKey ? '' : DateService.disp(scheduled));
+  const _end = t.time ? _todoEndTime(t.time, _todoDurationMinutes(t)) : '';
+  const timeLabel = t.time ? (t.time + (_end ? ' تا ' + _end : '')) : '';
   const showPerson = String(_todoStaffFilter.staffId || 'all') === 'all';
   const person = showPerson ? escapeHtml(_todoAssigneeLabel(t) || 'پرسنل') : '';
   const _seq = _tpTodoPrioSeqOf(t);

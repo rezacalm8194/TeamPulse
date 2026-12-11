@@ -1,6 +1,14 @@
 const router = require('express').Router();
 const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
+const { recordGoogleOauthEvent, lastGoogleOauthEvent } = require('../utils/googleOauthEvents');
+
+// ۱۴۰۵/۰۹/۲۰: وقتی وصل نیست، آخرین علت قطع شدن هم برگردد تا صاحب حساب بداند چه شده
+function lostInfo(accountId, service) {
+  const last = lastGoogleOauthEvent(accountId, service);
+  if (!last || last.event === 'connected') return null;
+  return { event: last.event, at: last.created_at, by_admin: !!(last.actor_id && last.actor_id !== accountId) };
+}
 const {
   ensureGoogleDriveOauthSchema,
   isConfigured,
@@ -46,12 +54,14 @@ router.get('/drive/status', auth, (req, res) => {
     const st = readStatus(accountId);
     if (st.undecryptable) {
       logger.warn('google_drive_oauth_undecryptable', { requestId: req.requestId, accountId });
+      recordGoogleOauthEvent({ accountId, service: 'drive', event: 'undecryptable' });
     }
     res.json({
       configured: isConfigured(),
       connected: st.connected,
       email: st.connected ? st.email : '',
       account_id: accountId,
+      lost: st.connected ? null : lostInfo(accountId, 'drive'),
     });
   } catch (err) {
     sendErr(req, res, err);
@@ -87,7 +97,9 @@ router.post('/drive/refresh', auth, async (req, res) => {
 router.delete('/drive', auth, (req, res) => {
   try {
     const accountId = resolveOauthAccountId(req);
+    const hadEmail = readStatus(accountId).email || '';
     deleteRefresh(accountId);
+    recordGoogleOauthEvent({ accountId, service: 'drive', event: 'disconnected', reason: String(req.body?.reason || req.query?.reason || 'settings_button').slice(0, 60), actorId: req.user?.id, email: hadEmail });
     res.json({ ok: true, account_id: accountId });
   } catch (err) {
     sendErr(req, res, err);
@@ -104,12 +116,14 @@ router.get('/calendar/status', auth, (req, res) => {
     const st = gcal.readStatus(accountId);
     if (st.undecryptable) {
       logger.warn('google_calendar_oauth_undecryptable', { requestId: req.requestId, accountId });
+      recordGoogleOauthEvent({ accountId, service: 'calendar', event: 'undecryptable' });
     }
     res.json({
       configured: isConfigured(),
       connected: st.connected,
       email: st.connected ? st.email : '',
       account_id: accountId,
+      lost: st.connected ? null : lostInfo(accountId, 'calendar'),
     });
   } catch (err) {
     sendErr(req, res, err);
@@ -145,7 +159,9 @@ router.post('/calendar/refresh', auth, async (req, res) => {
 router.delete('/calendar', auth, (req, res) => {
   try {
     const accountId = resolveOauthAccountId(req);
+    const hadEmail = gcal.readStatus(accountId).email || '';
     gcal.deleteRefresh(accountId);
+    recordGoogleOauthEvent({ accountId, service: 'calendar', event: 'disconnected', reason: String(req.body?.reason || req.query?.reason || 'settings_button').slice(0, 60), actorId: req.user?.id, email: hadEmail });
     res.json({ ok: true, account_id: accountId });
   } catch (err) {
     sendErr(req, res, err);

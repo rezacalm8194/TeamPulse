@@ -160,6 +160,7 @@ async function googleTokenRequest(params, fetchImpl = fetch, attempt = 0) {
     const code = json.error || 'google_token_failed';
     const err = new Error(code === 'invalid_grant' ? 'invalid_grant' : (json.error_description || code));
     err.code = code;
+    err.description = String(json.error_description || '').slice(0, 200);
     if (code === 'invalid_grant') err.status = 401;
     else if (res.status >= 500) { err.status = 503; err.transient = true; err.message = 'google_unreachable'; }
     else err.status = res.status === 401 ? 401 : 400;
@@ -207,6 +208,7 @@ async function exchangeCode({ accountId, code, redirectUri, codeVerifier }, fetc
   if (!json.access_token) throw fail(400, 'no_access_token');
   const email = await fetchDriveEmail(json.access_token, fetchImpl);
   if (email) persistEmail(accountId, email);
+  require('./googleOauthEvents').recordGoogleOauthEvent({ accountId, service: 'drive', event: 'connected', reason: json.refresh_token ? 'new_refresh_token' : 'kept_refresh_token', email });
   return {
     access_token: json.access_token,
     expires_in: Number(json.expires_in) || 3600,
@@ -241,7 +243,11 @@ async function refreshAccess(accountId, fetchImpl = fetch) {
   } catch (err) {
     // Only a definitive answer from Google (revoked / expired grant) ends the
     // connection. Timeouts and 5xx keep the refresh token for the next try.
-    if (err.code === 'invalid_grant') deleteRefresh(accountId);
+    if (err.code === 'invalid_grant') {
+      const lostEmail = readEmail(accountId);
+      deleteRefresh(accountId);
+      require('./googleOauthEvents').recordGoogleOauthEvent({ accountId, service: 'drive', event: 'revoked', reason: 'invalid_grant' + (err.description ? ': ' + err.description : ''), email: lostEmail });
+    }
     throw err;
   }
 }

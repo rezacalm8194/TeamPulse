@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp53ccde0976';
+const TP_ASSET_V = 'tp469397b5cf';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11211,6 +11211,8 @@ function _homeCustomerTodayTodos() {
 // کارت «جلسات امروز» داشبورد (۱۴۰۵/۰۹/۲۰): فقط جلسه‌های خود امروز. یادآورهای خودکار مالی
 // (سررسید پرداخت / تجدید پکیج، source = auto_…) جلسه نیستند و فقط شمرده می‌شوند؛ کارهای
 // عقب‌افتاده هم این‌جا نمی‌آیند (در کارت «کارها» با برچسب «معوق» هستند).
+function _homeOverdueToggle(open) { window._homeOverdueOpen = !!open; }
+function _homeIsAutoTodo(t) { return String((t && t.source) || '').startsWith('auto_'); }
 function _homeTodayMeetings() {
   const all = _homeCustomerTodayTodos();
   return {
@@ -11398,9 +11400,11 @@ async function renderHome() {
   try {
     const mine = t => (typeof _todoIsMineScope === 'function' ? _todoIsMineScope(t) : true);
     const doneKey = t => (typeof _todoDoneDayKey === 'function' ? _todoDoneDayKey(t) : 0);
-    doneTodayTodos = ((_db.todos || [])).filter(t => { try { return mine(t) && t.done && doneKey(t) === todayKey; } catch (e) { return false; } }).length;
+    doneTodayTodos = ((_db.todos || [])).filter(t => { try { return mine(t) && t.done && doneKey(t) === todayKey && !_homeIsAutoTodo(t); } catch (e) { return false; } }).length;
   } catch (e) { doneTodayTodos = 0; }
-  const totalTodayTodos = todosSorted.length + doneTodayTodos;
+  // «X از Y کار انجام‌شده امروز» (۱۴۰۵/۰۹/۲۰): فقط کارهای واقعی امروز — بدون عقب‌افتاده‌ها (در کارت
+  // «کارها» با «معوق» هستند) و بدون یادآورهای خودکار مالی (در «یادآوری پرداخت» شمرده می‌شوند).
+  const totalTodayTodos = todayTodos.filter(t => !_homeIsAutoTodo(t)).length + doneTodayTodos;
   // همان ترتیب تب mine برای «کارهای من»؛ همین ترتیب برای «کارهای پرسنل» هم اعمال می‌شود.
   const pinnedStaffToday = todayStaffTodos
     .filter(t => +t.main_today_rank > 0)
@@ -11420,14 +11424,25 @@ async function renderHome() {
       return !scheduled || scheduledKey === todayKey;
     })
     .sort((a, b) => (parseInt(a.main_today_rank, 10) || 99) - (parseInt(b.main_today_rank, 10) || 99) || _sortByTime(a, b));
-  const todoRows = todosSorted.slice(0, 6).map(t => {
+  const _homeTodoRowHtml = t => {
     const k = _jalaliKey(_todoScheduledDate(t));
     const overdue = k > 0 && k < todayKey;
     return `<div class="home-row ${overdue ? 'is-overdue' : ''}">
     <button type="button" class="home-check" aria-label="تکمیل کار ${escapeHtml(t.title)}" aria-pressed="false" onclick="_homeToggleTodo(${Number(t.id)})"></button>
     <span class="home-row-title">${escapeHtml(t.title || 'کار بدون عنوان')}</span>
     ${overdue ? `<span class="home-row-meta" style="color:var(--red)">معوق</span>` : (t.time ? `<span class="home-row-meta">${escapeHtml(t.time)}</span>` : '')}
-  </div>`; }).join('');
+  </div>`; };
+  // کارهای امروز اول؛ معوق‌ها در یک خط جمع‌شده‌ی «⏳ N کار معوق» زیرشان (۱۴۰۵/۰۹/۲۰) تا کار امروز
+  // زیر کارهای عقب‌افتاده گم نشود. باز/بسته بودنش در همین نشست یادش می‌ماند.
+  const _homeTodayOnly = todosSorted.filter(t => { const k = _jalaliKey(_todoScheduledDate(t)); return !(k > 0 && k < todayKey); });
+  const _homeOverdueOnly = todosSorted.filter(t => { const k = _jalaliKey(_todoScheduledDate(t)); return k > 0 && k < todayKey; });
+  const _homeTodayRows = _homeTodayOnly.slice(0, 6).map(_homeTodoRowHtml).join('');
+  const _homeOverdueFold = _homeOverdueOnly.length ? `<details class="home-overdue-fold"${window._homeOverdueOpen ? ' open' : ''} ontoggle="_homeOverdueToggle(this.open)">
+    <summary>⏳ ${_homeFa(_homeOverdueOnly.length)} کار معوق</summary>
+    ${_homeOverdueOnly.slice(0, 6).map(_homeTodoRowHtml).join('')}
+    ${_homeOverdueOnly.length > 6 ? `<button type="button" class="home-more-link" onclick="_homeNavigate('todolist')">همه‌ی معوق‌ها در فهرست کارها ←</button>` : ''}
+  </details>` : '';
+  const todoRows = (_homeTodayRows || (_homeOverdueFold ? empty('کار دیگری برای امروز نمانده.') : '')) + _homeOverdueFold;
   const staffTodoRows = staffTodosSorted.slice(0, 6).map(t => {
     const k = _jalaliKey(_todoScheduledDate(t));
     const overdue = k > 0 && k < todayKey;
