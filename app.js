@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp469397b5cf';
+const TP_ASSET_V = 'tp0dd3c0a90e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6068,7 +6068,8 @@ const _gcal = {
       if (!res.ok) return { ok: false };
       this._oauthReady = !!j.configured;
       if (j.connected && j.email) this.setEmail(j.email);
-      return { ok: true, configured: !!j.configured, connected: !!j.connected, email: j.email || '' };
+      this._lost = j.connected ? null : (j.lost || null);
+      return { ok: true, configured: !!j.configured, connected: !!j.connected, email: j.email || '', lost: j.lost || null };
     } catch (e) {
       return { ok: false };
     }
@@ -6138,6 +6139,7 @@ const _gcal = {
   },
 
   _markDisconnected(message) {
+    try { setTimeout(() => _tpGcalLostBanner(this._lost), 600); } catch (e) {}
     this.enabled = false;
     this.token = null;
     this.tokenExpiry = 0;
@@ -7245,6 +7247,8 @@ const _gcal = {
         if(this.importTimer){clearInterval(this.importTimer);this.importTimer=null;}
         this.setStatusUI('idle','متصل نشده');
         setTimeout(() => { try { _tpOwnerGcalNudge(); } catch (e) {} }, 4000);
+        // قبلاً وصل بود و حالا روی سرور نیست (گوگل اجازه را پس گرفته یا قطع شده): پیام واضح، نه فقط یک خط در تنظیمات
+        if (this._lost && this._lost.event !== 'connected') setTimeout(() => { try { _tpGcalLostBanner(this._lost); } catch (e) {} }, 1500);
       }
     } finally {
       this._initing = false;
@@ -7592,6 +7596,40 @@ function _tpOwnerGcalNudge() {
     localStorage.setItem(key, '1');
     _tpLongToast(`${fa(pending.length)} کار از هم‌تیمی‌ها با تیک Google Calendar منتظر ثبت است. برای ثبت در تقویمت یک‌بار در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزن.`, '');
   } catch (e) {}
+}
+
+// ۱۴۰۵/۰۹/۲۰: اتصال Google Calendar صاحب حساب قطع شده → نوار واضح با «اتصال دوباره» (روزی یک‌بار، قابل بستن)
+function _tpGcalLostBanner(lost) {
+  try {
+    if (_isTeamGuest() || window._impersonating || _gcal.enabled) return;
+    if (document.getElementById('tp-gcal-lost')) return;
+    const me = String(_sbUser?.id || '');
+    const key = 'tp_gcal_lost_banner:' + me + ':' + new Date().toDateString();
+    if (localStorage.getItem(key)) return;
+    const ev = lost && lost.event;
+    let why = 'اتصال Google Calendar به تیم‌پالس قطع است.';
+    if (ev === 'revoked') why = 'گوگل اجازه‌ی تیم‌پالس برای تقویمت را باطل کرد (اجازه منقضی شده یا از حساب گوگل برداشته شده).';
+    else if (ev === 'disconnected') why = lost.by_admin ? 'اتصال Google Calendar به‌دست مدیر قطع شد.' : 'اتصال Google Calendar از تنظیمات قطع شد.';
+    else if (ev === 'undecryptable') why = 'اتصال Google Calendar روی سرور خوانده نمی‌شود.';
+    let when = '';
+    try { if (lost && lost.at) when = ' (' + DateService.fromInstant(new Date(lost.at * 1000)) + ')'; } catch (e) {}
+    const el = document.createElement('div');
+    el.id = 'tp-gcal-lost';
+    el.className = 'tp-gcal-lost';
+    el.setAttribute('role', 'alert');
+    el.innerHTML = `<div class="tp-gcal-lost-text"><b>🗓️ Google Calendar وصل نیست</b><span>${escapeHtml(why + when)} کارهای تازه و کارهایی که هم‌تیمی‌ها با تیک گوگل می‌سازند در تقویمت ثبت نمی‌شوند.</span></div>
+      <div class="tp-gcal-lost-actions"><button type="button" class="btn btn-primary" onclick="_tpGcalLostReconnect()">اتصال دوباره</button><button type="button" class="tp-gcal-lost-x" onclick="_tpGcalLostDismiss()" aria-label="بستن">×</button></div>`;
+    document.body.appendChild(el);
+  } catch (e) {}
+}
+function _tpGcalLostDismiss() {
+  try { localStorage.setItem('tp_gcal_lost_banner:' + String(_sbUser?.id || '') + ':' + new Date().toDateString(), '1'); } catch (e) {}
+  document.getElementById('tp-gcal-lost')?.remove();
+}
+async function _tpGcalLostReconnect() {
+  document.getElementById('tp-gcal-lost')?.remove();
+  try { await _gcal.connect(); } catch (e) {}
+  if (typeof currentPage !== 'undefined' && currentPage === 'settings' && typeof renderSettings === 'function') renderSettings();
 }
 
 function _refreshTodoGcalCheckboxes() {
@@ -31913,7 +31951,7 @@ async function openAdminUserDetail(userId) {
   try {
     const res = await _apiFetch('/api/admin/users/' + userId);
     if (!res.ok) { showToast('خطا در دریافت اطلاعات', 'error'); return; }
-    const { user, clients, payments } = await res.json();
+    const { user, clients, payments, google } = await res.json();
     const toggleLabel = user.is_active ? '🚫 غیرفعال کردن' : '✅ فعال کردن';
     const toggleCls = user.is_active ? 'btn-danger' : 'btn-primary';
     const newStatus = user.is_active ? 0 : 1;
@@ -31932,6 +31970,7 @@ async function openAdminUserDetail(userId) {
         '<div>📧 ' + (user.email||'') + '</div>' +
         '<div>🗓 ' + DateService.fromInstant(new Date(user.created_at)) + '</div>' +
       '</div>' +
+      _adminGoogleOauthHtml(google) +
       '<div style="display:flex;gap:8px">' +
         '<select id="admin-user-role-select" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);font-family:var(--font)">' +
           '<option value="owner"' + (user.role==='owner'?' selected':'') + '>👤 مالک</option>' +
@@ -31957,6 +31996,25 @@ async function openAdminUserDetail(userId) {
     '</div>';
     openModal('👤 ' + userName, html, [{label:'بستن', cls:'btn-ghost', action:'closeModal()'}]);
   } catch(e) { showToast('خطا: ' + e.message, 'error'); }
+}
+
+// ۱۴۰۵/۰۹/۲۰: وضعیت و تاریخچه‌ی اتصال گوگل کاربر، تا علت قطع شدن حدس زده نشود
+function _adminGoogleOauthHtml(google) {
+  if (!google) return '';
+  const st = (x, label) => `<span style="padding:3px 8px;border-radius:99px;background:${x?.connected ? 'rgba(52,211,153,.15)' : 'rgba(248,113,113,.12)'};color:${x?.connected ? 'var(--green)' : 'var(--red)'}">${label}: ${x?.connected ? 'وصل' + (x.email ? ' (' + escapeHtml(x.email) + ')' : '') : 'وصل نیست'}</span>`;
+  const names = { connected: '✅ وصل شد', disconnected: '🔌 قطع دستی', revoked: '⛔ گوگل اجازه را باطل کرد', undecryptable: '⚠️ روی سرور خوانده نشد' };
+  const rows = (google.events || []).map(e => {
+    let when = '';
+    try { when = DateService.fromInstantTime ? DateService.fromInstantTime(new Date(e.created_at * 1000)) : new Date(e.created_at * 1000).toLocaleString(); } catch (err) {}
+    const svc = e.service === 'calendar' ? 'تقویم' : 'Drive';
+    const extra = [e.email, e.reason, e.actor_id && e.event === 'disconnected' ? 'توسط ' + e.actor_id.slice(0, 8) : ''].filter(Boolean).map(escapeHtml).join(' · ');
+    return `<div style="display:flex;gap:6px;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--border)"><b>${svc}</b> ${names[e.event] || escapeHtml(e.event)} <span style="color:var(--text3)">${escapeHtml(when)}</span>${extra ? `<span style="color:var(--text3);direction:ltr">${extra}</span>` : ''}</div>`;
+  }).join('');
+  return `<div style="font-size:12px;background:var(--bg3);border-radius:8px;padding:10px">
+    <div style="font-weight:700;margin-bottom:6px">اتصال گوگل</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${st(google.calendar, 'تقویم')}${st(google.drive, 'Drive')}</div>
+    ${rows ? `<div style="margin-top:8px">${rows}</div>` : '<div style="margin-top:6px;color:var(--text3)">هنوز رویدادی ثبت نشده (ثبت از ۱۴۰۵/۰۹/۲۰ شروع شد).</div>'}
+  </div>`;
 }
 
 async function _adminGetUserData(userId) {
@@ -32758,7 +32816,11 @@ document.addEventListener('click', function(e) {
 
 // GDrive connect UI
 async function gdriveConnectUI() {
-  if (_gdrive.enabled) { _gdrive.disconnect(); renderSettings(); return; }
+  if (_gdrive.enabled) {
+    const ok = await tpConfirm('اتصال Google Drive قطع شود؟ بعد از قطع، پشتیبان خودکار در Drive گرفته نمی‌شود تا دوباره وصل شوی.', { danger: true, okText: 'بله، قطع شود', title: 'قطع Google Drive' });
+    if (!ok) return;
+    _gdrive.disconnect(); renderSettings(); return;
+  }
   await _gdrive.connect(APP_GOOGLE_CLIENT_ID);
   renderSettings();
 }
@@ -32790,7 +32852,12 @@ function _gcalCalendarSelectHtml() {
 }
 
 async function gcalConnectUI() {
-  if (_gcal.enabled) { _gcal.disconnect(); renderSettings(); return; }
+  if (_gcal.enabled) {
+    // ۱۴۰۵/۰۹/۲۰: همین دکمه هم وصل می‌کند هم قطع؛ قطع با یک لمس اشتباه نشود
+    const ok = await tpConfirm('اتصال Google Calendar قطع شود؟ بعد از قطع، کارهای تازه (از جمله کارهایی که هم‌تیمی‌ها با تیک گوگل می‌سازند) در تقویمت ثبت نمی‌شوند تا دوباره وصل شوی.', { danger: true, okText: 'بله، قطع شود', title: 'قطع Google Calendar' });
+    if (!ok) return;
+    _gcal.disconnect(); renderSettings(); return;
+  }
   await _gcal.connect();
   renderSettings();
 }

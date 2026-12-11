@@ -184,6 +184,7 @@
 :where(html[dir="ltr"]) .tp-new-todo .todo-quick-input textarea{padding-right:46px;padding-left:0}
 :where(html[dir="ltr"]) .modal-title .tp-qhelp-btn{right:auto;left:auto}
 :where(html[dir="ltr"]) .tp-quick-send{right:8px;left:auto}
+:where(html[dir="ltr"]) .tp-gcal-lost{right:0;left:0}
 
 /* hand-written LTR extras */
 html[dir="ltr"] body{direction:ltr}
