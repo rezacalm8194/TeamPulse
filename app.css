@@ -7342,3 +7342,12 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 @media (max-width: 768px) {
   body.modal-keyboard-open .tp-new-todo .modal-actions { bottom: var(--vv-bottom-gap, 0px) !important; }
 }
+
+/* ۱۴۰۵/۰۹/۲۰: تب پرسنل — کادر «ریزکار جدید» فقط با منوی ⋮ باز می‌شود (مثل کارهای من) */
+.todo-staff-lite .todo-row-lite:not(.tp-sub-open) .todo-subtasks.is-empty,
+.todo-staff-lite .todo-row-lite:not(.tp-sub-open) .todo-subtask-add{display:none}
+/* ۱۴۰۵/۰۹/۲۰: موبایل — متن تب «کارهای من / کارهای پرسنل» بریده نشود */
+@media (max-width:768px){
+  .todo-topbar-tabs{max-width:none !important;flex:0 0 auto !important}
+  .todo-topbar-tabs button{min-width:0 !important;padding:7px 8px !important}
+}

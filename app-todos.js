@@ -1137,7 +1137,7 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
   const rankBadge = '';
   const subBadge = _todoSubtaskBadgeHtml(t) + _todoFormBadgeHtml(t);
   const meta = [person, dateLabel, timeLabel].filter(Boolean).join(' · ');
-  return `<div data-todo-id="${t.id}" class="todo-row todo-row-lite${t.done ? ' is-done' : ''}${isOverdue ? ' is-overdue' : ''}">
+  return `<div data-todo-id="${t.id}" class="todo-row todo-row-lite${t.done ? ' is-done' : ''}${isOverdue ? ' is-overdue' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}">
     <button data-todo-complete onpointerdown="_todoCompletePointerDown(event,${t.id})" onpointerup="_todoCompletePointerUp(event,${t.id})" onpointercancel="_todoCompletePointerCancel(event)" onclick="_todoCompleteClick(event,${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" title="${t.done?'برداشتن تیک':'تیک انجام'}">
       ${t.done?'✓':''}
     </button>
@@ -1148,6 +1148,7 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
     <div class="row-menu" onclick="event.stopPropagation()">
       <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
       <div class="row-menu-panel" id="${todoMenuId}">
+        ${canEdit && !t.done ? `<div class="row-menu-item" onclick="_tpTodoOpenSubAdd(${t.id})">➕ ریزکار جدید</div>` : ''}
         ${canEdit && !t.done && _seq ? `<div class="row-menu-item" onclick="_clearTodo135Slot(${t.id})">✕ حذف شماره اولویت</div>` : ''}
         ${canEdit && !t.done && !_seq && (!scheduledKey || scheduledKey === todayKey) ? `<div class="row-menu-item" onclick="_tpTodoGivePriority(${t.id})">🔢 شماره اولویت بده</div>` : ''}
         <div class="row-menu-item" onclick="_resolveTodoMenuAction(${t.id},'move_tomorrow')">↪ ببر به فردا</div>
@@ -6739,7 +6740,7 @@ function _updateQuickTodoPreview() {
       const parsed = items[idx];
       const others = live.filter((_, i) => i !== idx);
       const conflicts = _quickTodoConflicts(item, { extras: others, assigneeId: defaults.assigneeId });
-      const when = `${DateService.disp(item.dateJalali)}${item.time ? ' · ' + item.time + (item.durationMin ? ' تا ' + _todoEndTime(item.time, item.durationMin) : '') : ' · بدون ساعت'}`;
+      const when = `${DateService.disp(item.dateJalali)}${item.time ? '' : ' · بدون ساعت'}`; // ساعت در تراشه‌ی کنارش هست
       const warn = conflicts.map(c => {
         const label = c.other?.title || 'کار ثبت‌شده';
         const where = c.fromBatch ? ' در همین متن' : '';
@@ -6837,7 +6838,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
     d.label + '</button>'
   ).join('');
 
-  openModal(`✅ کار جدید <button type="button" class="tp-qhelp-btn${_tpQuickHelpSeen() ? '' : ' is-new'}" id="tp-qhelp-btn" onclick="_tpQuickHelpToggle()" aria-expanded="false" aria-controls="tp-qhelp" title="راهنمای نوشتن کار و میان‌برها">؟ راهنما</button>`, `
+  openModal(`✅ کار جدید <button type="button" class="tp-qhelp-btn${_tpQuickHelpSeen() ? '' : ' is-new'}" id="tp-qhelp-btn" onclick="_tpQuickHelpToggle()" aria-expanded="false" aria-controls="tp-qhelp" title="راهنمای نوشتن کار و میان‌برها">${_tpIsEn() ? '?' : '؟'} راهنما</button>`, `
     <div class="form-group full todo-quick-box">
       <div class="todo-quick-input">
         <textarea class="form-textarea" id="todo-quick" rows="2" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="${escapeHtml(_tpQuickPlaceholder())}"></textarea>
