@@ -133,3 +133,24 @@ test('todos/delta returns the owner-calendar result and the client explains a sk
   ctx._tpTeamGcalReport({ pushed: 0, failed: 0, skipped: 'nothing' }, [{ sync_gcal: false }]);
   assert.equal(toasts.length, 2);
 });
+
+// ۱۴۰۵/۰۹/۲۰: «400 invalid · Invalid start time.» → همان زمان با offset صریح دوباره فرستاده می‌شود
+test('when Google rejects the start time, the push retries with an explicit offset', async () => {
+  const bodies = [];
+  const mk = (ok, status, json) => ({ ok, status, json: async () => json, clone() { return mk(ok, status, json); } });
+  const fetchImpl = async (url, opts) => {
+    const b = JSON.parse(opts.body);
+    bodies.push(b);
+    if (!/[+-]\d\d:\d\d$|Z$/.test(b.start.dateTime)) return mk(false, 400, { error: { errors: [{ reason: 'invalid' }], message: 'Invalid start time.' } });
+    return mk(true, 200, { id: 'evOK', updated: 'u' });
+  };
+  const todo = { id: 77, title: 'تست', date_jalali: '1405/09/21', time: '21:00', duration_min: 30, sync_gcal: true };
+  const r = await sync.syncTeamTodosToOwnerCalendar({
+    ownerAccountId: 'u1', ownerData: { _gcal_enabled: true, _gcal_calendar_id: 'f@gmail.com', meta: { timezone: 'Asia/Dubai' } },
+    nextTodos: [todo], fetchImpl,
+  });
+  assert.equal(r.pushed, 1);
+  assert.equal(todo.gcal_event_id, 'evOK');
+  assert.equal(bodies[1].start.dateTime, '2026-12-12T21:00:00+04:00');
+  assert.equal(bodies[1].end.dateTime, '2026-12-12T21:30:00+04:00');
+});
