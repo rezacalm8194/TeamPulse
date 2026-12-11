@@ -8,6 +8,13 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    // ۱۴۰۵/۰۹/۲۰: تب کارهای پرسنل، نوار عقب‌افتاده، شماره اولویت
+    '+ کار پرسنل': '+ Staff task', 'همه پرسنل': 'All staff', 'موردی نیست.': 'Nothing here.', 'پرسنل بدون نام': 'Unnamed staff',
+    'انجام‌شده': 'Done', 'انجام‌شده امروز': 'Done today', 'بعد': 'Later', 'قدیمی‌تر': 'Older', '🗑 حذف کامل': '🗑 Delete completely',
+    'برداشتن تیک': 'Untick', 'تیک انجام': 'Mark done', 'بدون عنوان': 'Untitled', 'کار جدید در': 'New task in',
+    'هر ۹ شماره‌ی اولویت امروز پر است': "All 9 of today's priority numbers are taken",
+    'کار دیگری برای امروز نداری.': 'No other tasks for today.', '🎉 امروز کاری نداری!': '🎉 Nothing to do today!',
+    'در این دسته برای امروز کاری نیست.': 'No tasks in this category today.',
     // navigation
     'داشبورد': 'Dashboard', 'برنامه‌ریزی': 'Planning', 'اهداف': 'Goals', 'عادت‌ها': 'Habits',
     'فهرست کارها': 'Task list', 'مرکز دانش': 'Knowledge base', 'امور مشتریان': 'Clients',
@@ -136,7 +143,8 @@
     'ساعت آزاد': 'Free times', '(بزن تا تاریخ و ساعت گذاشته شود)': '(tap to set date and time)', 'این روز تا ساعت ۲۲ وقت آزادی ندارد': 'No free time on this day until 22:00',
     'ساعت آزاد نزدیک:': 'Nearby free times:', 'یک کار با ریزکار': 'One task with subtasks', 'هر خط یک کار': 'One task per line',
     'از کارهای قبلی · Tab': 'From earlier tasks · Tab', 'کسی با این اسم پیدا نشد': 'No one with that name', 'اسم مشتری یا همکار را بنویس': 'Type a client or colleague name',
-    'وقت آزادی نمانده': 'No free time left', 'برداشتن فرم': 'Remove form', 'بستن راهنما': 'Close help', 'افزودن به کار': 'Add to task',
+    'وقت آزادی نمانده': 'No free time left', 'جزئیات یا حذف برای هر مورد': 'details or delete for each one', 'بدون ساعت': 'No time',
+    'برداشتن فرم': 'Remove form', 'بستن راهنما': 'Close help', 'افزودن به کار': 'Add to task',
     'آزاد': 'Free', 'دسته: خودکار': 'Category: auto', 'مشتری': 'Client', 'شماره اولویت امروز': "Today's priority number",
     'فرم کار': 'Task form', 'بدون فرم': 'No form', 'اطلاعات مشتری': 'Client details', 'مشخصات': 'Details',
     'نام و نام خانوادگی': 'Full name', 'شهر': 'City', 'آدرس': 'Address', 'لینک': 'Link', 'زمان و مبلغ': 'Time & amount',
@@ -240,6 +248,10 @@
 
   // ── templated strings ─────────────────────────────────────────────────────
   const TP_EN_PATTERNS = [
+    [new RegExp('^' + N + ' مانده$'), (m, n) => `${n} left`],
+    [new RegExp('^' + N + ' انجام$'), (m, n) => `${n} done`],
+    [new RegExp('^\\+' + N + ' نفر$'), (m, n) => `+${n} more`],
+    [/^نمای (.+)$/, (m, x) => `View: ${tr(x) || x}`],
     [/^خودکار · (.+)$/, (m, c) => `Auto · ${tr(c) || c}`],
     [new RegExp('^اولویت ' + N + '$'), (m, n) => `Priority ${n}`],
     [/^مثل آخرین کار «(.+)»:$/, (m, c) => `Like the last «${tr(c) || c}» task:`],

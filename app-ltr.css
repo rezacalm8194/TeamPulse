@@ -123,6 +123,7 @@
 :where(html[dir="ltr"]) .archive-bulkbar .archive-selected-count{margin-right:auto;margin-left:0}
 :where(html[dir="ltr"]) .archive-mobile-phone{text-align:left}
 :where(html[dir="ltr"]) .archive-details-chevron{margin-left:4px;margin-right:0}
+:where(html[dir="ltr"]) .archive-import-map{padding-right:2px;padding-left:0}
 :where(html[dir="ltr"]) .todo-overview-select select{padding:0 18px 0 0;text-align:left}
 :where(html[dir="ltr"]) .todo-filter-clear{margin-left:auto;margin-right:0}
 :where(html[dir="ltr"]) .calendar-add-menu{right:0;left:auto}
@@ -143,6 +144,11 @@
 }
 :where(html[dir="ltr"]) .session-column-header .scn-count{margin-left:0;margin-right:0}
 :where(html[dir="ltr"]) .tp-cust-row{text-align:left}
+:where(html[dir="ltr"]) .sds-name{text-align:left}
+:where(html[dir="ltr"]) .sds-status{margin-left:auto;margin-right:0}
+:where(html[dir="ltr"]) .scn-today-open{text-align:left}
+:where(html[dir="ltr"]) .scn-title-row .scn-menu{margin-left:auto;margin-right:0}
+:where(html[dir="ltr"]) .sess-fin-svc b{margin-right:3px;margin-left:0}
 :where(html[dir="ltr"]) .scn-menu-panel{right:0;left:auto}
 :where(html[dir="ltr"]) .scn-menu-panel button{text-align:left}
 :where(html[dir="ltr"]) .student-timeline{padding:0 0 0 16px}
@@ -173,6 +179,11 @@
 :where(html[dir="ltr"]) .tp-msg{border-radius:12px 12px 12px 4px}
 :where(html[dir="ltr"]) .tp-msg.is-mine{border-radius:12px 12px 4px 12px}
 :where(html[dir="ltr"]) .tp-new-todo .todo-quick-box .form-textarea,:where(html[dir="ltr"]) .tp-new-todo .todo-quick-box.is-compact .form-textarea,:where(html[dir="ltr"]) .tp-new-todo .todo-quick-box.is-compact .form-textarea:focus{padding:11px 46px 11px 14px}
+:where(html[dir="ltr"]) .tp-qhelp-btn{right:46px;left:auto}
+:where(html[dir="ltr"]) .tp-qhelp-btn.is-new::after{left:-2px;right:auto}
+:where(html[dir="ltr"]) .tp-new-todo .todo-quick-input textarea{padding-right:46px;padding-left:0}
+:where(html[dir="ltr"]) .modal-title .tp-qhelp-btn{right:auto;left:auto}
+:where(html[dir="ltr"]) .tp-quick-send{right:8px;left:auto}
 
 /* hand-written LTR extras */
 html[dir="ltr"] body{direction:ltr}
