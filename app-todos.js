@@ -2335,14 +2335,16 @@ function _todoBuiltInOccasions(date, force = false) {
   const [jy,jm,jd] = _jalaliParse(date);
   const [gy,gm,gd] = jalaliToGregorian(jy,jm,jd);
   const out = [];
-  (_IRAN_SOLAR_OCCASIONS[`${jm}/${jd}`] || []).forEach(([title,category]) => {
+  // ۱۴۰۵/۰۹/۲۰: حساب با تقویم میلادی فقط مناسبت‌های جهانی را می‌بیند (نه مناسبت‌ها و تعطیلات ایران و قمری)
+  const iranOcc = !_todoIsGregorianAccount();
+  if (iranOcc) (_IRAN_SOLAR_OCCASIONS[`${jm}/${jd}`] || []).forEach(([title,category]) => {
     if (_todoOccasionCategoryEnabled(category)) out.push({id:`solar-${category}-${jm}-${jd}`,title,type:'holiday',category,system:true,officialHoliday:category==='official'});
   });
   if (_todoOccasionCategoryEnabled('global')) {
     const title = _GLOBAL_GREGORIAN_OCCASIONS[`${gm}/${gd}`];
     if (title) out.push({id:`global-${gm}-${gd}`,title,type:'custom',category:'global',system:true});
   }
-  if (_todoOccasionCategoryEnabled('religious')) {
+  if (iranOcc && _todoOccasionCategoryEnabled('religious')) {
     const [,hm,hd] = _todoOfficialIranIslamicParts(jy,gy,gm,gd);
     const next = _addDays(jy,jm,jd,1);
     const ng = jalaliToGregorian(...next);
@@ -2357,7 +2359,12 @@ function _todoBuiltInOccasions(date, force = false) {
 }
 
 
+function _todoIsGregorianAccount() {
+  try { return typeof META !== 'undefined' && META && META.calendarType === 'gregorian'; } catch (e) { return false; }
+}
+
 function _todoOfficialHolidaysForDate(date) {
+  if (_todoIsGregorianAccount()) return []; // تعطیلات رسمی ایران برای حساب میلادی معنا ندارد
   const [jy,jm,jd] = _jalaliParse(date);
   const [gy,gm,gd] = jalaliToGregorian(jy,jm,jd);
   const out = [];
@@ -8967,14 +8974,18 @@ var _TP_TODO_CATS = [
   { key: 'routine', label: 'روتین', icon: '🔄', color: '#34d399' },
   { key: 'personal', label: 'شخصی', icon: '🧘', color: '#a78bfa' },
 ];
+// ۱۴۰۵/۰۹/۲۰: در ردیف فیلتر، «مشتریان» زیر «کاری» آمده (چیپ جدا ندارد). دسته‌ی ذخیره‌شده‌ی هر کار عوض نمی‌شود،
+// چون دسترسی هم‌تیمی‌ها بر اساس دسته است (پیش‌فرض: فقط مشتریان) و بُرد مشتریان کارهای مشتری را از student_id می‌خواند.
+function _tpTodoFilterKey(cat) { return cat === 'clients' ? 'general' : cat; }
+var _TP_TODO_FILTER_CATS = _TP_TODO_CATS.filter(c => c.key !== 'clients');
 var _TP_TODO_WD_SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
 function _tpTodoLsGet(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
 function _tpTodoLsSet(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
 
 var _tpTodoCat = (() => {
-  const v = _tpTodoLsGet('tp_todo_list_cat');
-  return _TP_TODO_CATS.some(c => c.key === v) ? v : 'all';
+  const v = _tpTodoFilterKey(_tpTodoLsGet('tp_todo_list_cat'));
+  return _TP_TODO_FILTER_CATS.some(c => c.key === v) ? v : 'all';
 })();
 var _tpTodoDay = '';
 var _tpTodoWeekStart = '';
@@ -8997,7 +9008,7 @@ function _tpTodoCatColor(key) {
   return c ? c.color : '#60a5fa';
 }
 function _tpTodoCatMatch(t) {
-  return _tpTodoCat === 'all' || _tpTodoCatOf(t) === _tpTodoCat;
+  return _tpTodoCat === 'all' || _tpTodoFilterKey(_tpTodoCatOf(t)) === _tpTodoCat;
 }
 function _tpTodoSelectedDay() {
   return (_tpTodoDay && _jalaliKey(_tpTodoDay)) ? _tpTodoDay : _todayJalaliStr();
@@ -9049,7 +9060,8 @@ function _tpTodoWeekTouchEnd(ev) {
   _tpTodoShiftWeek(dx > 0 ? 1 : -1);
 }
 function _tpTodoSetCat(key) {
-  _tpTodoCat = _TP_TODO_CATS.some(c => c.key === key) ? key : 'all';
+  key = _tpTodoFilterKey(key);
+  _tpTodoCat = _TP_TODO_FILTER_CATS.some(c => c.key === key) ? key : 'all';
   _tpTodoLsSet('tp_todo_list_cat', _tpTodoCat);
   _tpTodoRerender();
 }
@@ -9081,7 +9093,7 @@ function _tpTodoDayIndex(days) {
     const t = all[i];
     if (!t || !_todoCanView(t) || !_todoIsMineScope(t)) continue;
     if (t.archived && !t.done) continue;
-    const cat = _tpTodoCatOf(t);
+    const cat = _tpTodoFilterKey(_tpTodoCatOf(t)); // شمارش چیپ «کاری» = کاری + مشتریان
     const sched = _todoScheduledDate(t);
     const sk = sched ? _jalaliKey(sched) : todayKey;
     if (!t.done && sk < todayKey) bump(overdue, cat, false);
@@ -9199,7 +9211,7 @@ function _tpTodoCatChipsHtml(index, selDay) {
   const selK = _jalaliKey(selDay);
   const isToday = selK === _jalaliKey(_todayJalaliStr());
   const bucket = index.idx[selK] || {};
-  const chips = _TP_TODO_CATS.map(c => {
+  const chips = _TP_TODO_FILTER_CATS.map(c => {
     let n = (bucket[c.key] || {}).open || 0;
     if (isToday) n += (index.overdue[c.key] || {}).open || 0;
     const on = _tpTodoCat === c.key;
@@ -9544,7 +9556,7 @@ function _tpTodoCalPanelHtml() {
     const lbl = m === 'week' ? 'هفته' : (m === 'month' ? 'ماه' : 'سال');
     return `<button type="button" class="${_tpTodoCalMode === m ? 'is-on' : ''}" onclick="_tpTodoCalSetMode('${m}')" aria-pressed="${_tpTodoCalMode === m}">${lbl}</button>`;
   }).join('');
-  const legend = _TP_TODO_CATS.filter(c => c.key !== 'all' && (_tpTodoCat === 'all' || _tpTodoCat === c.key))
+  const legend = _TP_TODO_CATS.filter(c => c.key !== 'all' && (_tpTodoCat === 'all' || _tpTodoCat === _tpTodoFilterKey(c.key)))
     .map(c => `<span><i style="--c:${c.color}"></i>${c.label}</span>`).join('');
   const extra = isYear
     ? `${legend}<span class="tp-cal-heatlg" style="--c:${_tpTodoCat === 'all' ? '#9aa3b8' : _tpTodoCatColor(_tpTodoCat)}">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>`
