@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbe7a267072';
+const TP_ASSET_V = 'tp3d56055865';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -2099,6 +2099,7 @@ function _trimStoredVersions() {
 
 function _save(stamp=true, { scheduleServerSync = true, quiet = false, urgent = false } = {}) {
   if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
+  try { if (typeof _automationCloseSettledPackageDueTodos === 'function') _automationCloseSettledPackageDueTodos(); } catch (e) {}
   if (stamp) _db._lastSaved = Date.now();
   const key = window._activeDBKey || DB_KEY;
   let localSaved = false;
@@ -2967,6 +2968,23 @@ function _automationEnsurePackageDueTodo(reminder){
   _db.todos.push(todo);
   if(typeof _syncTodoDelta==='function'){try{void _syncTodoDelta(todo,'create');}catch(e){}}
   return true;
+}
+// بستن فوری کارهای «سررسید پرداخت/تجدید پکیج» (۱۴۰۵/۰۹/۲۰): وقتی یادآوری مالی‌اش انجام شد یا به
+// دوره‌ی بعد رفت، همان لحظه کارش در فهرست کارها تیک می‌خورد. قبلاً فقط اسکن اتوماسیون (صفحه‌ی
+// یادآوری‌ها/بایگانی، هر ۵ دقیقه یک بار) این کار را می‌کرد و کار تا مدت‌ها باز می‌ماند.
+// فقط می‌بندد (کار تازه نمی‌سازد)، و اگر یادآوری روی این دستگاه بار نشده باشد کاری نمی‌کند.
+function _automationCloseSettledPackageDueTodos(){
+  const todos=_db&&_db.todos; const rems=_db&&_db.reminders;
+  if(!Array.isArray(todos)||!Array.isArray(rems)||!rems.length)return false;
+  let byId=null, changed=false;
+  todos.forEach(t=>{
+    if(!t||t.source!=='auto_package_due'||t.done||t.archived||t.status==='deleted')return;
+    if(!byId){byId=new Map();rems.forEach(r=>{if(r&&r.id!=null)byId.set(String(r.id),r);});}
+    const r=byId.get(String(t.source_key)); if(!r)return;
+    const due=String(r.due_date_jalali||'').trim();
+    if(r.done||(due&&_automationPackageDueDate(t)!==due)){if(_automationSetPackageDueTodoClosed(t))changed=true;}
+  });
+  return changed;
 }
 function _runAutomationPackageDue(){
   let changed=false;
