@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1f01933db0';
+const TP_ASSET_V = 'tp93984dae29';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12314,10 +12314,19 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
         </div>
         ${financeReady ? (accountBalanceView ? `<div class="mstu-balance-wrap">${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}</div>` : `${mstuStatusLine(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`) : '<div class="mstu-status"><span>مانده حساب: —</span></div>'}
         <div class="mstu-pkgs">
-          ${financeReady ? pkgTagsHtml(s.packages, { variant: 'line', emptyHtml: '<span style="color:var(--text3);font-size:11px">بدون پکیج</span>' }) : '<span style="color:var(--text3);font-size:11px">—</span>'}
+          ${financeReady ? pkgTagsHtml(s.packages, { variant: 'line', emptyHtml: `<span style="color:var(--text3);font-size:11px">${_tpShopTerms() ? 'بدون خرید' : 'بدون پکیج'}</span>` }) : '<span style="color:var(--text3);font-size:11px">—</span>'}
         </div>
       </div>`;
   }).join('')}</div>`;
+}
+// اسم ستون‌ها برای فروشگاه (۱۴۰۵/۰۹/۲۰): شغل ذخیره نمی‌شود؛ اسم بخش جلسات «مراجعه» (پیش‌فرض شغل فروشگاه) نشانه‌ی آن است.
+function _tpShopTerms() {
+  try { return String((typeof META === 'object' && META && META.sessionPlural) || '').trim() === 'مراجعه‌ها'; } catch (e) { return false; }
+}
+// ستون کیف پول فقط وقتی معنی دارد که کسی کیف پول داشته باشد یا تراکنشی ثبت شده باشد.
+function _tpAnyWalletInUse(students) {
+  if ((students || []).some(s => Number(s && s.wallet) > 0)) return true;
+  try { return Array.isArray(_db.wallet_tx) && _db.wallet_tx.length > 0; } catch (e) { return false; }
 }
 function studentAccountOverviewHtml(students, filtered, {
   showSessions = true, financeReady = true, menuPrefix = 'stu', slice = null, moreButtonHtml = null,
@@ -12375,8 +12384,8 @@ function studentAccountOverviewHtml(students, filtered, {
       <thead>
         <tr>
           <th>نام</th>
-          <th>پکیج‌ها</th>
-          <th>قرارداد کل</th>
+          <th>${_tpShopTerms() ? 'خریدها' : 'پکیج‌ها'}</th>
+          <th>${_tpShopTerms() ? 'جمع خرید' : 'قرارداد کل'}</th>
           <th>پرداخت‌شده</th>
           ${walletTh}
           <th>مانده حساب</th>
@@ -12649,7 +12658,7 @@ async function _paintStudentsUi(search = '') {
   const html = `
   ${studentSectionNav('students')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
-  ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance() })}
+  ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents) })}
   ${studentPaging.done ? '' : '<button class="todo-show-more" onclick="_loadMoreBusiness(\'students\')">دریافت مشتریان بیشتر</button>'}
   ${caseFormsHtml}`;
   setContent(html);
