@@ -1,5 +1,8 @@
 @echo off
 chcp 65001 >nul
+rem git must not open a pager (the ":" prompt that stopped the deploy)
+set "GIT_PAGER=cat"
+set "PAGER=cat"
 cd /d D:\TeamPulse
 
 echo.

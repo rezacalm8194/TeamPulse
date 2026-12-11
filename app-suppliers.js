@@ -129,7 +129,7 @@ function _supplierBuysMonthHeaderLabel(mk, stats) {
   const partial = stats.partial ? ' (تا اینجا)' : '';
   let sum = '';
   if (_suppliersSeeMoney()) {
-    sum = `جمع ${fmt(stats.tomanSum)} تومان${partial}`;
+    sum = `جمع ${fmt(stats.tomanSum)} ${_curLabel()}${partial}`;
     if (stats.fx.size) {
       sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
     }
@@ -156,7 +156,7 @@ function _supplierPaymentMonthHeaderLabel(mk, stats) {
   const partial = stats.partial ? ' (تا اینجا)' : '';
   let sum = '';
   if (_suppliersSeeMoney()) {
-    sum = `جمع ${fmt(stats.tomanSum)} تومان${partial}`;
+    sum = `جمع ${fmt(stats.tomanSum)} ${_curLabel()}${partial}`;
     if (stats.fx.size) {
       sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
     }
@@ -266,7 +266,7 @@ function _supplierPaymentRowActionsHtml(e) {
 
 function _moneyCell(amount, currency) {
   if (!_suppliersSeeMoney()) return '<span style="color:var(--text3)">—</span>';
-  return `<span class="amount amount-paid">${_moneyLabel(amount, currency || 'تومان')}</span>`;
+  return `<span class="amount amount-paid">${_moneyLabel(amount, currency || _mainCurrency())}</span>`;
 }
 
 function _renderSuppliersTab(search) {
@@ -310,8 +310,8 @@ function _renderSuppliersTab(search) {
         <td data-label="دسته">${escapeHtml(s.supplier_category || '—')}</td>
         <td data-label="تماس" style="font-size:12px;color:var(--text2)">${escapeHtml(s.phone || '—')}${s.contact_name ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(s.contact_name)}</div>` : ''}</td>
         <td data-label="شرایط پرداخت" style="font-size:12px;color:var(--text2)">${escapeHtml(s.payment_terms || '—')}</td>
-        ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(sum.purchaseToman, 'تومان')}</td>` : ''}
-        ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(sum.paidToman, 'تومان')}</td>` : ''}
+        ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(sum.purchaseToman, _mainCurrency())}</td>` : ''}
+        ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(sum.paidToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(sum.balance, true)}</td>` : ''}
         <td data-label="عملیات">${_supplierRowActionsHtml(s)}</td>
       </tr>`;
@@ -502,8 +502,8 @@ function _renderSuppliersDebtsTab(search) {
       html += `<tr>
         <td data-label="تامین‌کننده" style="font-weight:500">${escapeHtml(_supplierDisplayName(s))}</td>
         <td data-label="تماس">${escapeHtml(s.phone || '—')}</td>
-        ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(s.purchaseToman, 'تومان')}</td>` : ''}
-        ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(s.paidToman, 'تومان')}</td>` : ''}
+        ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(s.purchaseToman, _mainCurrency())}</td>` : ''}
+        ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(s.paidToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(s.balance, true)}</td>` : ''}
         <td data-label="عملیات">
           <button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal(${Number(s.id)})">💸 پرداخت</button>
@@ -735,7 +735,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId) {
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="sp-currency" disabled title="فاز ۱: خرید فقط به تومان؛ گزارش هزینه‌ها چندارزی نیست"><option value="تومان" selected>تومان</option></select>
+        <select class="form-select" id="sp-currency" disabled title="فاز ۱: خرید فقط به تومان؛ گزارش هزینه‌ها چندارزی نیست"><option value="${_curLabel()}" selected>${_curLabel()}</option></select>
       </div>
       <div class="form-group">
         <label class="form-label">شماره فاکتور</label>
@@ -775,7 +775,7 @@ async function saveSupplierPurchase(purchaseId) {
     due_date_jalali: (document.getElementById('sp-due')?.value || '').trim(),
     items,
     total_amount: total,
-    currency: 'تومان',
+    currency: _mainCurrency(),
     invoice_no: (document.getElementById('sp-invoice')?.value || '').trim(),
     note: (document.getElementById('sp-note')?.value || '').trim(),
   };
@@ -914,7 +914,7 @@ async function saveSupplierPayment(expenseId) {
   const payload = {
     supplier_id: supplierId,
     amount,
-    currency: 'تومان',
+    currency: _mainCurrency(),
     date_jalali: dateJalali,
     account_id: document.getElementById('spay-account')?.value || null,
     payment_method: document.getElementById('spay-method')?.value || 'سایر',
@@ -936,7 +936,7 @@ async function saveSupplierPayment(expenseId) {
       source: 'supplier_payment',
       supplier_id: supplierId,
       purchase_id: payload.purchase_id,
-      currency: 'تومان',
+      currency: _mainCurrency(),
       updated_at: new Date().toISOString(),
     };
     if (editing) {
@@ -1025,7 +1025,7 @@ async function openSupplierTransactions(supplierId) {
     ...e,
     date_jalali: e.date_jalali,
     amount: e.amount,
-    currency: e.currency || 'تومان',
+    currency: e.currency || _mainCurrency(),
     note: e.note || e.description,
     method: e.payment_method,
     pkg_label: e.purchase_id ? 'پرداخت بابت خرید' : 'پرداخت به تامین‌کننده',
@@ -1039,7 +1039,7 @@ async function openSupplierTransactions(supplierId) {
     name: s.name,
     lname: s.lname,
     initial_cost: 0,
-    currency: p.currency || 'تومان',
+    currency: p.currency || _mainCurrency(),
   }));
   _openPartyTransactions({
     mode: 'supplier',

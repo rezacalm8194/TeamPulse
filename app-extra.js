@@ -42,7 +42,7 @@ const _EARNER_METRICS = {
 function _earnerNum(v) { v = Number(v); return isFinite(v) ? v : 0; }
 const _EARNER_PRESETS = {
   money:    { label: 'پول‌سازترین',   icon: '💰', w: { paid: 70, speed: 30 }, filter: e => _earnerNum(e.paid) > 0,
-              show: e => `${fmt(e.paid)} تومان` },
+              show: e => `${fmt(e.paid)} ${_curLabel()}` },
   reliable: { label: 'خوش‌حساب‌ترین', icon: '🤝', w: { speed: 60, noDebt: 40 }, filter: e => _earnerNum(e.paid) > 0,
               show: e => _earnerNum(e.debt) > 0 ? `بدهی ${fmt(e.debt)}` : 'بدون بدهی' },
   loyal:    { label: 'وفادارترین',    icon: '💎', w: { tenure: 50, sessions: 50 }, filter: e => e.tenure != null || _earnerNum(e.sessions) > 0,
@@ -54,7 +54,7 @@ const _EARNER_PRESETS = {
               filter: e => _earnerNum(e.sessions) > 0 || _earnerNum(e.paid) > 0,
               empty: 'مشتری‌ای با جلسه یا پرداخت پیدا نشد.',
               show: e => [_earnerNum(e.dislikes) > 0 ? `${fa(_earnerNum(e.dislikes))} 👎` : '',
-                          _earnerNum(e.paid) > 0 ? `${fmt(e.paid)} تومان` : 'بدون پرداخت'].filter(Boolean).join(' · ') },
+                          _earnerNum(e.paid) > 0 ? `${fmt(e.paid)} ${_curLabel()}` : 'بدون پرداخت'].filter(Boolean).join(' · ') },
 };
 // ── معیار سفارشی کاربر (اسلایدر وزن) ─────────────────────────────────────
 // وزن‌های خام اسلایدرها (۰ تا ۱۰۰) ذخیره می‌شوند و موقع استفاده به درصد با جمع ۱۰۰ تبدیل می‌شوند.
@@ -70,7 +70,7 @@ const _EARNER_EDITABLE = {
   dislikes: 'دیس‌لایک بیشتر = امتیاز بیشتر (برای پیدا کردن ناراضی‌ها)',
 };
 const _EARNER_SHOW = {
-  paid:     e => `${fmt(_earnerNum(e.paid))} تومان`,
+  paid:     e => `${fmt(_earnerNum(e.paid))} ${_curLabel()}`,
   speed:    e => e.delay == null ? '' : `تأخیر ${fa(_earnerNum(e.delay))} روز`,
   noDebt:   e => _earnerNum(e.debt) > 0 ? `بدهی ${fmt(e.debt)}` : 'بدون بدهی',
   sessions: e => `${fa(_earnerNum(e.sessions))} جلسه`,
@@ -406,7 +406,7 @@ function selectDashboardTrendMonth(index) {
 
 function openDashboardCommitments() {
   const data = window._dashboardCommitments || { netDebt: 0, unpaidStaffSalary: 0, openCommitments: 0 };
-  const content = `<div class="finance-commit-modal"><div class="detail-row"><span class="detail-key">مطالبات مشتریان</span><span class="detail-val" style="color:var(--amber)">${fmt(data.netDebt)} تومان</span></div><div class="detail-row"><span class="detail-key">حقوق پرداخت‌نشده</span><span class="detail-val" style="color:var(--amber)">${fmt(data.unpaidStaffSalary)} تومان</span></div><div class="detail-row"><span class="detail-key">جمع تعهدات باز</span><span class="detail-val">${fmt(data.openCommitments)} تومان</span></div></div>`;
+  const content = `<div class="finance-commit-modal"><div class="detail-row"><span class="detail-key">مطالبات مشتریان</span><span class="detail-val" style="color:var(--amber)">${fmt(data.netDebt)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">حقوق پرداخت‌نشده</span><span class="detail-val" style="color:var(--amber)">${fmt(data.unpaidStaffSalary)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">جمع تعهدات باز</span><span class="detail-val">${fmt(data.openCommitments)} ${_curLabel()}</span></div></div>`;
   openModal('تعهدات باز', content, [
     { label: 'حساب مشتریان', cls: 'btn-ghost', action: "closeModal();openFinanceDestination('income')" },
     { label: 'حساب پرسنل', cls: 'btn-ghost', action: "closeModal();openFinanceDestination('staff')" },
@@ -461,9 +461,9 @@ function _financialTransactionsFilters() {
 function _financialTransactionRows() {
   const accounts=new Map((_db.financial_accounts||[]).map(a=>[String(a.id),a.name]));
   const staff=new Map((_db.staff||[]).map(s=>[String(s.id),`${s.name||''} ${s.lname||''}`.trim()||'پرسنل']));
-  const income=(_db.payments||[]).map(p=>{const customer=(_db.students||[]).find(s=>String(s.id)===String(p.student_id));return{id:`income-${p.id}`,kind:'income',kindLabel:'دریافت مشتری',date:p.date_jalali||'',amount:Number(p.amount||0),currency:p.currency||'تومان',accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:customer?`${customer.name||''} ${customer.lname||''}`.trim():'مشتری',description:p.note||p.method||'دریافت از مشتری'};});
-  const salary=(_db.staff_payments||[]).map(p=>({id:`salary-${p.id}`,kind:'salary',kindLabel:'حقوق و پرسنل',date:p.date_jalali||'',amount:Number(p.amount||0),currency:'تومان',accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:staff.get(String(p.staff_id))||'پرسنل',description:p.note||'پرداخت حقوق'}));
-  const expense=(_db.expenses||[]).filter(e=>e.source!=='staff_payment').map(e=>({id:`expense-${e.id}`,kind:'expense',kindLabel:'هزینه',date:e.date_jalali||'',amount:Number(e.amount||0),currency:'تومان',accountId:e.account_id||'',account:accounts.get(String(e.account_id||''))||'—',party:e.category||'سایر',description:e.description||e.payment_method||'هزینه'}));
+  const income=(_db.payments||[]).map(p=>{const customer=(_db.students||[]).find(s=>String(s.id)===String(p.student_id));return{id:`income-${p.id}`,kind:'income',kindLabel:'دریافت مشتری',date:p.date_jalali||'',amount:Number(p.amount||0),currency:p.currency||_mainCurrency(),accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:customer?`${customer.name||''} ${customer.lname||''}`.trim():'مشتری',description:p.note||p.method||'دریافت از مشتری'};});
+  const salary=(_db.staff_payments||[]).map(p=>({id:`salary-${p.id}`,kind:'salary',kindLabel:'حقوق و پرسنل',date:p.date_jalali||'',amount:Number(p.amount||0),currency:_mainCurrency(),accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:staff.get(String(p.staff_id))||'پرسنل',description:p.note||'پرداخت حقوق'}));
+  const expense=(_db.expenses||[]).filter(e=>e.source!=='staff_payment').map(e=>({id:`expense-${e.id}`,kind:'expense',kindLabel:'هزینه',date:e.date_jalali||'',amount:Number(e.amount||0),currency:_mainCurrency(),accountId:e.account_id||'',account:accounts.get(String(e.account_id||''))||'—',party:e.category||'سایر',description:e.description||e.payment_method||'هزینه'}));
   return [...income,...salary,...expense].sort((a,b)=>_jalaliKey(b.date)-_jalaliKey(a.date));
 }
 function updateFinancialTransactionsFilters() {
@@ -488,20 +488,20 @@ async function renderFinancialTransactions() {
   const f=_financialTransactionsFilters();
   const from=_jalaliKey(f.from),to=_jalaliKey(f.to);
   const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||DateService.monthOfForYear(x.date,f.year)?.y===Number(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
-  const income=rows.filter(x=>x.kind==='income'&&x.currency==='تومان').reduce((s,x)=>s+x.amount,0);
+  const income=rows.filter(x=>x.kind==='income'&&x.currency===_mainCurrency()).reduce((s,x)=>s+x.amount,0);
   const outgoing=rows.filter(x=>x.kind!=='income').reduce((s,x)=>s+x.amount,0);
   const accountOptions=(_db.financial_accounts||[]).map(a=>`<option value="${a.id}" ${String(f.account)===String(a.id)?'selected':''}>${escapeHtml(a.name)}</option>`).join('');
   const years=[...new Set(_financialTransactionRows().map(x=>DateService.monthOf(x.date)?.y).filter(Boolean))].sort((a,b)=>b-a);
   const yearOptions=years.map(y=>`<option value="${y}" ${String(f.year)===String(y)?'selected':''}>${fa(y)}</option>`).join('');
   const kindColor={income:'var(--green)',salary:'var(--amber)',expense:'var(--red)'};
-  const html=`<div class="table-card" style="margin-bottom:12px"><div class="table-header"><div><div class="title">📒 تراکنش‌های مالی</div><div class="subtitle">همهٔ دریافت‌ها و پرداخت‌ها در یک نمای واحد</div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openFiscalYearClosing()">🏁 بستن سال مالی</button><button class="btn btn-ghost btn-sm" onclick="downloadFinancialTransactionsCsv()">↓ خروجی اکسل</button></div></div><div class="form-grid" style="padding:0 16px 16px"><div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div><div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option></select></div><div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}</select></div><div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div><div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div></div></div><div class="stats-row" style="margin-bottom:12px"><div class="stat-card s-green"><div class="stat-label">ورود وجه</div><div class="stat-value">${fmt(income)}</div><div class="stat-sub">تومان · نتایج فیلترشده</div></div><div class="stat-card s-red"><div class="stat-label">خروج وجه</div><div class="stat-value">${fmt(outgoing)}</div><div class="stat-sub">تومان · هزینه و حقوق</div></div><div class="stat-card"><div class="stat-label">خالص جریان نقدی</div><div class="stat-value" style="color:${income-outgoing>=0?'var(--green)':'var(--red)'}">${fmt(income-outgoing)}</div><div class="stat-sub">تومان</div></div></div><div class="table-card tbl-responsive"><div class="table-header"><span class="title">${fa(rows.length)} تراکنش</span></div><table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>شرح</th><th>حساب مالی</th><th>مبلغ</th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td data-label="تاریخ">${DateService.disp(x.date)||'—'}</td><td data-label="نوع"><span class="tag" style="color:${kindColor[x.kind]};background:color-mix(in srgb, ${kindColor[x.kind]} 15%, transparent)">${x.kindLabel}</span></td><td data-label="طرف حساب">${escapeHtml(x.party)}</td><td data-label="شرح" style="color:var(--text2);font-size:11px">${escapeHtml(x.description)}</td><td data-label="حساب مالی" style="color:${x.accountId?'var(--accent2)':'var(--text3)'}">${escapeHtml(x.account)}</td><td data-label="مبلغ" style="font-weight:800;color:${x.kind==='income'?'var(--green)':'var(--red)'}">${x.kind==='income'?'+':'-'}${fmt(x.amount)} <small>${escapeHtml(x.currency)}</small></td></tr>`).join(''):`<tr><td colspan="6"><div class="empty"><span>📒</span>تراکنشی با این فیلتر پیدا نشد</div></td></tr>`}</tbody></table></div>`;
+  const html=`<div class="table-card" style="margin-bottom:12px"><div class="table-header"><div><div class="title">📒 تراکنش‌های مالی</div><div class="subtitle">همهٔ دریافت‌ها و پرداخت‌ها در یک نمای واحد</div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openFiscalYearClosing()">🏁 بستن سال مالی</button><button class="btn btn-ghost btn-sm" onclick="downloadFinancialTransactionsCsv()">↓ خروجی اکسل</button></div></div><div class="form-grid" style="padding:0 16px 16px"><div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div><div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option></select></div><div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}</select></div><div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div><div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div></div></div><div class="stats-row" style="margin-bottom:12px"><div class="stat-card s-green"><div class="stat-label">ورود وجه</div><div class="stat-value">${fmt(income)}</div><div class="stat-sub">${_curLabel()} · نتایج فیلترشده</div></div><div class="stat-card s-red"><div class="stat-label">خروج وجه</div><div class="stat-value">${fmt(outgoing)}</div><div class="stat-sub">${_curLabel()} · هزینه و حقوق</div></div><div class="stat-card"><div class="stat-label">خالص جریان نقدی</div><div class="stat-value" style="color:${income-outgoing>=0?'var(--green)':'var(--red)'}">${fmt(income-outgoing)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="table-card tbl-responsive"><div class="table-header"><span class="title">${fa(rows.length)} تراکنش</span></div><table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>شرح</th><th>حساب مالی</th><th>مبلغ</th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td data-label="تاریخ">${DateService.disp(x.date)||'—'}</td><td data-label="نوع"><span class="tag" style="color:${kindColor[x.kind]};background:color-mix(in srgb, ${kindColor[x.kind]} 15%, transparent)">${x.kindLabel}</span></td><td data-label="طرف حساب">${escapeHtml(x.party)}</td><td data-label="شرح" style="color:var(--text2);font-size:11px">${escapeHtml(x.description)}</td><td data-label="حساب مالی" style="color:${x.accountId?'var(--accent2)':'var(--text3)'}">${escapeHtml(x.account)}</td><td data-label="مبلغ" style="font-weight:800;color:${x.kind==='income'?'var(--green)':'var(--red)'}">${x.kind==='income'?'+':'-'}${fmt(x.amount)} <small>${escapeHtml(x.currency)}</small></td></tr>`).join(''):`<tr><td colspan="6"><div class="empty"><span>📒</span>تراکنشی با این فیلتر پیدا نشد</div></td></tr>`}</tbody></table></div>`;
   setContent(html);initDatePickers();
 }
 
 function _fiscalYearReport(year) {
   const inYear=d=>DateService.monthOfForYear(d,year)?.y===Number(year); // سالِ گزارش در تقویم خودش
   const rows=_financialTransactionRows().filter(x=>inYear(x.date));
-  const income=rows.filter(x=>x.kind==='income'&&x.currency==='تومان').reduce((s,x)=>s+x.amount,0);
+  const income=rows.filter(x=>x.kind==='income'&&x.currency===_mainCurrency()).reduce((s,x)=>s+x.amount,0);
   const salaries=rows.filter(x=>x.kind==='salary').reduce((s,x)=>s+x.amount,0);
   const expenses=rows.filter(x=>x.kind==='expense').reduce((s,x)=>s+x.amount,0);
   const byCategory={};
@@ -519,7 +519,7 @@ function openFiscalYearClosing(year=null) {
   const closing=_db.fiscal_year_closings.find(x=>Number(x.year)===selected&&x.closed!==false);
   const opts=available.length?available.map(y=>`<option value="${y}" ${Number(y)===selected?'selected':''}>${fa(y)}</option>`).join(''):`<option value="${selected}">${fa(selected)}</option>`;
   const status=closing?`<div style="padding:10px 12px;border-radius:10px;background:rgba(62,207,142,.11);color:var(--green);font-size:12px;margin-bottom:12px">✓ گزارش سال ${fa(selected)} در ${DateService.disp(closing.closed_date||'')} بسته و ثبت شده است.</div>`:`<div style="padding:10px 12px;border-radius:10px;background:rgba(251,191,36,.10);color:var(--amber);font-size:12px;margin-bottom:12px">این عمل یک تصویر ثابت از گزارش سال ثبت می‌کند و داده‌های تراکنش را حذف نمی‌کند.</div>`;
-  const content=`<div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="fy-year" onchange="openFiscalYearClosing(this.value)">${opts}</select></div>${status}<div class="stats-row" style="margin:12px 0"><div class="stat-card s-green"><div class="stat-label">درآمد واقعی</div><div class="stat-value">${fmt(report.income)}</div><div class="stat-sub">تومان · دریافت مشتریان</div></div><div class="stat-card s-red"><div class="stat-label">هزینه و حقوق</div><div class="stat-value">${fmt(report.outgoing)}</div><div class="stat-sub">تومان</div></div><div class="stat-card"><div class="stat-label">سود نقدی</div><div class="stat-value" style="color:${report.profit>=0?'var(--green)':'var(--red)'}">${fmt(report.profit)}</div><div class="stat-sub">تومان</div></div></div><div class="detail-section"><div class="detail-row"><span class="detail-key">تعداد تراکنش‌های سال</span><span class="detail-val">${fa(report.rows)}</span></div><div class="detail-row"><span class="detail-key">بیشترین دسته هزینه</span><span class="detail-val">${report.topCategory?`${escapeHtml(report.topCategory[0])} · ${fmt(report.topCategory[1])} تومان`:'—'}</span></div><div class="detail-row"><span class="detail-key">مطالبات باز فعلی مشتریان</span><span class="detail-val amount-debt">${fmt(report.receivables)} تومان</span></div><div class="detail-row"><span class="detail-key">تعهدات پرداخت‌نشده پرسنل</span><span class="detail-val amount-debt">${fmt(report.unpaidStaff)} تومان</span></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">یادداشت مدیریتی سال</label><textarea class="form-input" id="fy-note" rows="3" placeholder="مثلاً: تمرکز سال بعد روی کاهش هزینه تبلیغات">${escapeHtml(closing?.note||'')}</textarea></div>`;
+  const content=`<div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="fy-year" onchange="openFiscalYearClosing(this.value)">${opts}</select></div>${status}<div class="stats-row" style="margin:12px 0"><div class="stat-card s-green"><div class="stat-label">درآمد واقعی</div><div class="stat-value">${fmt(report.income)}</div><div class="stat-sub">${_curLabel()} · دریافت مشتریان</div></div><div class="stat-card s-red"><div class="stat-label">هزینه و حقوق</div><div class="stat-value">${fmt(report.outgoing)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card"><div class="stat-label">سود نقدی</div><div class="stat-value" style="color:${report.profit>=0?'var(--green)':'var(--red)'}">${fmt(report.profit)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="detail-section"><div class="detail-row"><span class="detail-key">تعداد تراکنش‌های سال</span><span class="detail-val">${fa(report.rows)}</span></div><div class="detail-row"><span class="detail-key">بیشترین دسته هزینه</span><span class="detail-val">${report.topCategory?`${escapeHtml(report.topCategory[0])} · ${fmt(report.topCategory[1])} ${_curLabel()}`:'—'}</span></div><div class="detail-row"><span class="detail-key">مطالبات باز فعلی مشتریان</span><span class="detail-val amount-debt">${fmt(report.receivables)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">تعهدات پرداخت‌نشده پرسنل</span><span class="detail-val amount-debt">${fmt(report.unpaidStaff)} ${_curLabel()}</span></div></div><div class="form-group" style="margin-top:12px"><label class="form-label">یادداشت مدیریتی سال</label><textarea class="form-input" id="fy-note" rows="3" placeholder="مثلاً: تمرکز سال بعد روی کاهش هزینه تبلیغات">${escapeHtml(closing?.note||'')}</textarea></div>`;
   const actions=closing?[{label:'بازگشایی گزارش',cls:'btn-ghost',action:`reopenFiscalYear(${selected})`},{label:'بستن',cls:'btn-primary',action:'closeModal()'}]:[{label:'ثبت و بستن سال',cls:'btn-primary',action:`confirmFiscalYearClosing(${selected})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}];
   openModal(`🏁 بستن سال مالی ${fa(selected)}`,content,actions,{fullPage:true});
 }
@@ -543,7 +543,7 @@ function _budgetFor(year, month=0) { return (_db.financial_budgets||[]).find(b=>
 function _budgetActual(year, month=0) {
   // سال/ماه بودجه در تقویم خودش (سال بالای ۱۷۰۰ = میلادی)
   const match=date=>{const mo=DateService.monthOfForYear(date,year);return !!mo&&Number(mo.y)===Number(year)&&(!month||Number(mo.m)===Number(month));};
-  const income=(_db.payments||[]).filter(p=>(p.currency||'تومان')==='تومان'&&match(p.date_jalali)).reduce((s,p)=>s+Number(p.amount||0),0);
+  const income=(_db.payments||[]).filter(p=>(p.currency||_mainCurrency())===_mainCurrency()&&match(p.date_jalali)).reduce((s,p)=>s+Number(p.amount||0),0);
   const expenses=(_db.expenses||[]).filter(e=>match(e.date_jalali)).reduce((s,e)=>s+Number(e.amount||0),0);
   const categories={};(_db.expenses||[]).filter(e=>match(e.date_jalali)).forEach(e=>{const k=e.category||'سایر';categories[k]=(categories[k]||0)+Number(e.amount||0);});
   return {income,expenses,profit:income-expenses,categories};
@@ -562,7 +562,7 @@ function openBudgetManager() {
 function openBudgetForm(id=null) {
   const b=id==null?{}:(_db.financial_budgets||[]).find(x=>Number(x.id)===Number(id))||{};
   const{y:year,m:month}=DateService.currentMonth();const months=DateService.isGregorianYear(b.year||year)?GMONTHS:JMONTHS;
-  const html=`<div class="form-grid"><div class="form-group"><label class="form-label">سال</label><input class="form-input" id="budget-year" type="number" value="${b.year||year}"></div><div class="form-group"><label class="form-label">دوره</label><select class="form-select" id="budget-month"><option value="0" ${!b.month?'selected':''}>بودجه سالانه</option>${months.map((n,i)=>`<option value="${i+1}" ${Number(b.month)===i+1?'selected':''}>${n}</option>`).join('')}</select></div><div class="form-group"><label class="form-label">هدف درآمد (تومان)</label><input class="form-input amount-input" id="budget-income" inputmode="numeric" value="${b.income_target?fmt(b.income_target):''}"></div><div class="form-group"><label class="form-label">سقف هزینه کل (تومان)</label><input class="form-input amount-input" id="budget-expense" inputmode="numeric" value="${b.expense_limit?fmt(b.expense_limit):''}"></div><div class="form-group full"><label class="form-label">هدف سود نقدی (تومان)</label><input class="form-input amount-input" id="budget-profit" inputmode="numeric" value="${b.profit_target?fmt(b.profit_target):''}"></div><div class="form-group full"><label class="form-label">سقف هزینه بر اساس دسته (اختیاری)</label><div class="form-grid" style="margin-top:8px">${_budgetCategoryFields(b.category_limits||{})}</div></div></div>`;
+  const html=`<div class="form-grid"><div class="form-group"><label class="form-label">سال</label><input class="form-input" id="budget-year" type="number" value="${b.year||year}"></div><div class="form-group"><label class="form-label">دوره</label><select class="form-select" id="budget-month"><option value="0" ${!b.month?'selected':''}>بودجه سالانه</option>${months.map((n,i)=>`<option value="${i+1}" ${Number(b.month)===i+1?'selected':''}>${n}</option>`).join('')}</select></div><div class="form-group"><label class="form-label">هدف درآمد (${_curLabel()})</label><input class="form-input amount-input" id="budget-income" inputmode="numeric" value="${b.income_target?fmt(b.income_target):''}"></div><div class="form-group"><label class="form-label">سقف هزینه کل (${_curLabel()})</label><input class="form-input amount-input" id="budget-expense" inputmode="numeric" value="${b.expense_limit?fmt(b.expense_limit):''}"></div><div class="form-group full"><label class="form-label">هدف سود نقدی (${_curLabel()})</label><input class="form-input amount-input" id="budget-profit" inputmode="numeric" value="${b.profit_target?fmt(b.profit_target):''}"></div><div class="form-group full"><label class="form-label">سقف هزینه بر اساس دسته (اختیاری)</label><div class="form-grid" style="margin-top:8px">${_budgetCategoryFields(b.category_limits||{})}</div></div></div>`;
   openModal(id==null?'🎯 بودجه جدید':'✏️ ویرایش بودجه',html,[{label:'ذخیره',cls:'btn-primary',action:`saveFinancialBudget(${id==null?'null':Number(id)})`},{label:'انصراف',cls:'btn-ghost',action:'openBudgetManager()'}],{fullPage:true});
 }
 function saveFinancialBudget(id=null) {
@@ -588,8 +588,8 @@ function _cashForecast(days=30) {
   return {days,incoming,outgoing,totalIn,totalOut,net:totalIn-totalOut,cash,ending:cash+totalIn-totalOut,lowest};
 }
 function _forecastDueLabel(days) { return days<0?`${fa(Math.abs(days))} روز عقب‌افتاده`:days===0?'امروز':`${fa(days)} روز دیگر`; }
-function cashForecastDashboardHtml() { const f=_cashForecast(30);const risk=f.lowest.amount<0;const headline=risk?`⚠️ احتمال کسری ${fmt(Math.abs(f.lowest.amount))} تومان${f.lowest.item?` تا ${_forecastDueLabel(f.lowest.item.dueIn)}`:''}`:`✓ مانده پیش‌بینی‌شده تا ۳۰ روز آینده: ${fmt(f.ending)} تومان`;return `<div class="detail-section" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><h3 style="margin:0">🔮 پیش‌بینی جریان نقدی ۳۰ روز آینده</h3><div style="font-size:10px;color:var(--text3);margin-top:4px">بر پایه سررسیدهای ثبت‌شدهٔ مشتریان و پرسنل</div></div><button class="btn btn-ghost btn-sm" onclick="openCashForecast()">جزئیات</button></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;font-size:11px"><div>ورودی پیش‌بینی‌شده <b style="display:block;color:var(--green);margin-top:4px">${fmt(f.totalIn)}</b></div><div>خروجی پیش‌بینی‌شده <b style="display:block;color:var(--red);margin-top:4px">${fmt(f.totalOut)}</b></div><div>مانده حساب‌ها <b style="display:block;color:var(--accent2);margin-top:4px">${fmt(f.cash)}</b></div></div><div style="font-size:11px;color:${risk?'var(--red)':'var(--green)'};margin-top:11px">${headline}</div></div>`; }
-function openCashForecast() { const f=_cashForecast(30);const renderList=(list,empty,color)=>list.length?`<div style="display:flex;flex-direction:column;gap:7px">${list.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)"><div><b style="font-size:12px">${escapeHtml(x.name)}</b><div style="font-size:10px;color:var(--text3);margin-top:2px">${escapeHtml(x.title)} · ${DateService.disp(x.date)} · ${_forecastDueLabel(x.dueIn)}</div></div><b style="color:${color};white-space:nowrap">${fmt(x.amount)} ت</b></div>`).join('')}</div>`:`<div style="color:var(--text3);font-size:12px;padding:12px 0">${empty}</div>`;const content=`<div class="stats-row" style="margin-bottom:14px"><div class="stat-card"><div class="stat-label">مانده فعلی حساب‌ها</div><div class="stat-value">${fmt(f.cash)}</div><div class="stat-sub">تومان</div></div><div class="stat-card s-green"><div class="stat-label">ورودی تا ۳۰ روز</div><div class="stat-value">${fmt(f.totalIn)}</div><div class="stat-sub">تومان</div></div><div class="stat-card s-red"><div class="stat-label">خروجی تا ۳۰ روز</div><div class="stat-value">${fmt(f.totalOut)}</div><div class="stat-sub">تومان</div></div></div><div class="detail-section"><h3>📥 دریافت‌های پیش‌بینی‌شده</h3>${renderList(f.incoming,'سررسید دریافت ثبت‌شده‌ای در ۳۰ روز آینده نیست.','var(--green)')}</div><div class="detail-section"><h3>📤 پرداخت‌های پیش‌بینی‌شده</h3>${renderList(f.outgoing,'سررسید پرداخت پرسنلی در ۳۰ روز آینده نیست.','var(--red)')}</div><div style="padding:11px;border-radius:10px;background:${f.lowest.amount<0?'rgba(248,113,113,.11)':'rgba(62,207,142,.10)'};color:${f.lowest.amount<0?'var(--red)':'var(--green)'};font-size:12px">${f.lowest.amount<0?`کسری احتمالی: ${fmt(Math.abs(f.lowest.amount))} تومان`:`پس از سررسیدهای ثبت‌شده، کسری نقدینگی پیش‌بینی نمی‌شود.`}</div>`;openModal('🔮 پیش‌بینی جریان نقدی',content,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true}); }
+function cashForecastDashboardHtml() { const f=_cashForecast(30);const risk=f.lowest.amount<0;const headline=risk?`⚠️ احتمال کسری ${fmt(Math.abs(f.lowest.amount))} ${_curLabel()}${f.lowest.item?` تا ${_forecastDueLabel(f.lowest.item.dueIn)}`:''}`:`✓ مانده پیش‌بینی‌شده تا ۳۰ روز آینده: ${fmt(f.ending)} ${_curLabel()}`;return `<div class="detail-section" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><h3 style="margin:0">🔮 پیش‌بینی جریان نقدی ۳۰ روز آینده</h3><div style="font-size:10px;color:var(--text3);margin-top:4px">بر پایه سررسیدهای ثبت‌شدهٔ مشتریان و پرسنل</div></div><button class="btn btn-ghost btn-sm" onclick="openCashForecast()">جزئیات</button></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;font-size:11px"><div>ورودی پیش‌بینی‌شده <b style="display:block;color:var(--green);margin-top:4px">${fmt(f.totalIn)}</b></div><div>خروجی پیش‌بینی‌شده <b style="display:block;color:var(--red);margin-top:4px">${fmt(f.totalOut)}</b></div><div>مانده حساب‌ها <b style="display:block;color:var(--accent2);margin-top:4px">${fmt(f.cash)}</b></div></div><div style="font-size:11px;color:${risk?'var(--red)':'var(--green)'};margin-top:11px">${headline}</div></div>`; }
+function openCashForecast() { const f=_cashForecast(30);const renderList=(list,empty,color)=>list.length?`<div style="display:flex;flex-direction:column;gap:7px">${list.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)"><div><b style="font-size:12px">${escapeHtml(x.name)}</b><div style="font-size:10px;color:var(--text3);margin-top:2px">${escapeHtml(x.title)} · ${DateService.disp(x.date)} · ${_forecastDueLabel(x.dueIn)}</div></div><b style="color:${color};white-space:nowrap">${fmt(x.amount)} ${_curShort()}</b></div>`).join('')}</div>`:`<div style="color:var(--text3);font-size:12px;padding:12px 0">${empty}</div>`;const content=`<div class="stats-row" style="margin-bottom:14px"><div class="stat-card"><div class="stat-label">مانده فعلی حساب‌ها</div><div class="stat-value">${fmt(f.cash)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card s-green"><div class="stat-label">ورودی تا ۳۰ روز</div><div class="stat-value">${fmt(f.totalIn)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card s-red"><div class="stat-label">خروجی تا ۳۰ روز</div><div class="stat-value">${fmt(f.totalOut)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="detail-section"><h3>📥 دریافت‌های پیش‌بینی‌شده</h3>${renderList(f.incoming,'سررسید دریافت ثبت‌شده‌ای در ۳۰ روز آینده نیست.','var(--green)')}</div><div class="detail-section"><h3>📤 پرداخت‌های پیش‌بینی‌شده</h3>${renderList(f.outgoing,'سررسید پرداخت پرسنلی در ۳۰ روز آینده نیست.','var(--red)')}</div><div style="padding:11px;border-radius:10px;background:${f.lowest.amount<0?'rgba(248,113,113,.11)':'rgba(62,207,142,.10)'};color:${f.lowest.amount<0?'var(--red)':'var(--green)'};font-size:12px">${f.lowest.amount<0?`کسری احتمالی: ${fmt(Math.abs(f.lowest.amount))} ${_curLabel()}`:`پس از سررسیدهای ثبت‌شده، کسری نقدینگی پیش‌بینی نمی‌شود.`}</div>`;openModal('🔮 پیش‌بینی جریان نقدی',content,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true}); }
 
 async function openDashboardCustomerAccount(id) {
   currentPage='students'; _studentsTab='students'; location.hash='students';
@@ -707,7 +707,7 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
 }
 function _financialAccountBalance(account) {
   const id=String(account.id);
-  const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||'تومان')==='تومان').reduce((sum,p)=>sum+Number(p.amount||0),0);
+  const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()).reduce((sum,p)=>sum+Number(p.amount||0),0);
   const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id).reduce((sum,e)=>sum+Number(e.amount||0),0);
   return Number(account.opening_balance||0)+received-spent;
 }
@@ -747,7 +747,7 @@ function _removeStaffPaymentExpense(payment) {
 }
 function openFinancialAccounts() {
   const accounts=(_db.financial_accounts||[]).slice();
-  const cards=accounts.map(a=>`<div style="padding:13px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div style="font-size:12px;color:var(--text2)">${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</div><div style="font-size:18px;font-weight:800;color:var(--green);margin:7px 0">${fmt(_financialAccountBalance(a))}</div><div style="font-size:10px;color:var(--text3)">موجودی فعلی (تومان)</div><div style="display:flex;gap:5px;margin-top:10px"><button class="btn btn-ghost btn-sm" onclick="openFinancialAccountForm(${a.id})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="deleteFinancialAccount(${a.id})">حذف</button></div></div>`).join('');
+  const cards=accounts.map(a=>`<div style="padding:13px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div style="font-size:12px;color:var(--text2)">${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</div><div style="font-size:18px;font-weight:800;color:var(--green);margin:7px 0">${fmt(_financialAccountBalance(a))}</div><div style="font-size:10px;color:var(--text3)">موجودی فعلی (${_curLabel()})</div><div style="display:flex;gap:5px;margin-top:10px"><button class="btn btn-ghost btn-sm" onclick="openFinancialAccountForm(${a.id})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="deleteFinancialAccount(${a.id})">حذف</button></div></div>`).join('');
   const list=accounts.length
     ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">${cards}</div>`
     : '<div style="text-align:center;padding:28px;color:var(--text3)">حسابی ثبت نشده است. با ثبت نقد، بانک یا کارت‌خوان شروع کنید.</div>';
@@ -756,7 +756,7 @@ function openFinancialAccounts() {
 }
 function openFinancialAccountForm(id=null) {
   const a=id==null?{}:(_db.financial_accounts||[]).find(a=>String(a.id)===String(id))||{};
-  openModal(id==null?'➕ حساب مالی جدید':'✏️ ویرایش حساب مالی',`<div class="form-grid"><div class="form-group"><label class="form-label">نام حساب *</label><input class="form-input" id="fa-name" value="${escapeHtml(a.name||'')}" placeholder="مثلاً: کارت‌خوان فروشگاه"></div><div class="form-group"><label class="form-label">نوع</label><select class="form-select" id="fa-type">${Object.entries(FINANCIAL_ACCOUNT_TYPES).map(([key,label])=>`<option value="${key}" ${a.type===key?'selected':''}>${label}</option>`).join('')}</select></div><div class="form-group full"><label class="form-label">موجودی اولیه (تومان)</label><input class="form-input amount-input" id="fa-opening" inputmode="numeric" value="${a.opening_balance?fmt(a.opening_balance):''}" placeholder="برای شروع مانده فعلی حساب را وارد کنید"></div></div>`,[{label:'ذخیره',cls:'btn-primary',action:`saveFinancialAccount(${id==null?'null':Number(id)})`},{label:'انصراف',cls:'btn-ghost',action:'openFinancialAccounts()'}]);
+  openModal(id==null?'➕ حساب مالی جدید':'✏️ ویرایش حساب مالی',`<div class="form-grid"><div class="form-group"><label class="form-label">نام حساب *</label><input class="form-input" id="fa-name" value="${escapeHtml(a.name||'')}" placeholder="مثلاً: کارت‌خوان فروشگاه"></div><div class="form-group"><label class="form-label">نوع</label><select class="form-select" id="fa-type">${Object.entries(FINANCIAL_ACCOUNT_TYPES).map(([key,label])=>`<option value="${key}" ${a.type===key?'selected':''}>${label}</option>`).join('')}</select></div><div class="form-group full"><label class="form-label">موجودی اولیه (${_curLabel()})</label><input class="form-input amount-input" id="fa-opening" inputmode="numeric" value="${a.opening_balance?fmt(a.opening_balance):''}" placeholder="برای شروع مانده فعلی حساب را وارد کنید"></div></div>`,[{label:'ذخیره',cls:'btn-primary',action:`saveFinancialAccount(${id==null?'null':Number(id)})`},{label:'انصراف',cls:'btn-ghost',action:'openFinancialAccounts()'}]);
 }
 function saveFinancialAccount(id=null) {
   const name=(document.getElementById('fa-name')?.value||'').trim();
@@ -783,10 +783,10 @@ function toggleExpenseRepeatOptions() {
 }
 function _expenseFormHtml(expense={}, isNew=false) {
   const today = _formatJalali(..._todayJalali());
-  const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)"><label class="form-label">⚡ ثبت سریع چند هزینه (اختیاری)</label><textarea class="form-textarea" id="expense-quick" rows="3" oninput="_updateQuickExpensePreview()" placeholder="هر خط یک هزینه — مثلاً:&#10;500 هزار تومان گوشت&#10;300 هزار تومان اسنپ"></textarea><div id="expense-quick-preview" style="margin-top:8px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">هر خط یک هزینه. اگر در یک خط دو مبلغ بنویسی، دو هزینه جدا ثبت می‌شود.</div></div></div>` : '';
+  const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)"><label class="form-label">⚡ ثبت سریع چند هزینه (اختیاری)</label><textarea class="form-textarea" id="expense-quick" rows="3" oninput="_updateQuickExpensePreview()" placeholder="هر خط یک هزینه — مثلاً:&#10;500 هزار ${_curLabel()} گوشت&#10;300 هزار ${_curLabel()} اسنپ"></textarea><div id="expense-quick-preview" style="margin-top:8px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">هر خط یک هزینه. اگر در یک خط دو مبلغ بنویسی، دو هزینه جدا ثبت می‌شود.</div></div></div>` : '';
   return `<div class="form-grid">
     ${quickBox}
-    <div class="form-group"><label class="form-label">مبلغ (تومان) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"></div>
+    <div class="form-group"><label class="form-label">مبلغ (${_curLabel()}) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"></div>
     <div class="form-group"><label class="form-label">تاریخ *</label><input class="form-input jdate" id="expense-date" value="${escapeHtml(expense.date_jalali||today)}" placeholder="۱۴۰۵/۰۵/۲۲"></div>
     <div class="form-group"><label class="form-label">دسته‌بندی *</label><select class="form-select" id="expense-category">${EXPENSE_CATEGORIES.map(c=>`<option ${expense.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">روش پرداخت</label><select class="form-select" id="expense-method">${EXPENSE_PAYMENT_METHODS.map(m=>`<option ${expense.payment_method===m?'selected':''}>${m}</option>`).join('')}</select></div>
@@ -901,8 +901,8 @@ function openExpenseManager() {
   const list=(_db.expenses||[]).slice().sort((a,b)=>_jalaliKey(b.date_jalali)-_jalaliKey(a.date_jalali)||Number(b.id)-Number(a.id));
   const total=list.reduce((s,e)=>s+Number(e.amount||0),0);
   const reminderByExpense=new Map((_db.expense_reminders||[]).filter(r=>!r.done).map(r=>[String(r.expense_id),r]));
-  openModal('🧾 مدیریت هزینه‌ها',`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap"><div><div style="font-size:11px;color:var(--text3)">جمع کل هزینه‌های ثبت‌شده</div><div style="font-size:20px;font-weight:800;color:var(--red)">${fmt(total)} <small style="font-size:10px">تومان</small></div></div><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>
-    ${list.length?`<div style="display:flex;flex-direction:column;gap:8px">${list.map(e=>{const reminder=reminderByExpense.get(String(e.id));return `<div style="display:grid;grid-template-columns:minmax(120px,1fr) auto;gap:10px;padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div><div style="font-size:13px;font-weight:700">${escapeHtml(e.category||'سایر')} ${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--accent2);font-weight:400">خودکار از حقوق</span>':''} <span style="font-size:10px;color:var(--text3);font-weight:400">${DateService.disp(e.date_jalali||'')}</span></div><div style="font-size:11px;color:var(--text2);margin-top:4px">${escapeHtml(e.description||e.payment_method||'بدون شرح')}</div>${Number(e.repeat_months||0)>0?`<div style="font-size:10px;color:var(--accent2);margin-top:5px">🔁 ${_expenseRepeatLabel(e.repeat_months)} · یادآوری: ${DateService.disp(reminder?.due_date_jalali||'—')}</div>`:''}${(e.receipts||[]).length?`<button class="btn btn-ghost btn-sm" style="margin-top:7px" onclick="_openAttachment('${e.receipts[0].id}',${escapeAttr(e.receipts[0].name)},${escapeAttr(e.receipts[0].type)})">🖼 مشاهده رسید</button>`:''}</div><div style="text-align:left"><div style="font-weight:800;color:var(--red);white-space:nowrap">${fmt(e.amount)} تومان</div><div style="display:flex;gap:4px;margin-top:8px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--text3);align-self:center">از حساب پرسنل</span>':`<button class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}</div></div></div>`;}).join('')}</div>`:'<div style="text-align:center;padding:32px;color:var(--text3)">هنوز هزینه‌ای ثبت نشده است</div>'}`,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true});
+  openModal('🧾 مدیریت هزینه‌ها',`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap"><div><div style="font-size:11px;color:var(--text3)">جمع کل هزینه‌های ثبت‌شده</div><div style="font-size:20px;font-weight:800;color:var(--red)">${fmt(total)} <small style="font-size:10px">${_curLabel()}</small></div></div><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>
+    ${list.length?`<div style="display:flex;flex-direction:column;gap:8px">${list.map(e=>{const reminder=reminderByExpense.get(String(e.id));return `<div style="display:grid;grid-template-columns:minmax(120px,1fr) auto;gap:10px;padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div><div style="font-size:13px;font-weight:700">${escapeHtml(e.category||'سایر')} ${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--accent2);font-weight:400">خودکار از حقوق</span>':''} <span style="font-size:10px;color:var(--text3);font-weight:400">${DateService.disp(e.date_jalali||'')}</span></div><div style="font-size:11px;color:var(--text2);margin-top:4px">${escapeHtml(e.description||e.payment_method||'بدون شرح')}</div>${Number(e.repeat_months||0)>0?`<div style="font-size:10px;color:var(--accent2);margin-top:5px">🔁 ${_expenseRepeatLabel(e.repeat_months)} · یادآوری: ${DateService.disp(reminder?.due_date_jalali||'—')}</div>`:''}${(e.receipts||[]).length?`<button class="btn btn-ghost btn-sm" style="margin-top:7px" onclick="_openAttachment('${e.receipts[0].id}',${escapeAttr(e.receipts[0].name)},${escapeAttr(e.receipts[0].type)})">🖼 مشاهده رسید</button>`:''}</div><div style="text-align:left"><div style="font-weight:800;color:var(--red);white-space:nowrap">${fmt(e.amount)} ${_curLabel()}</div><div style="display:flex;gap:4px;margin-top:8px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--text3);align-self:center">از حساب پرسنل</span>':`<button class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}</div></div></div>`;}).join('')}</div>`:'<div style="text-align:center;padding:32px;color:var(--text3)">هنوز هزینه‌ای ثبت نشده است</div>'}`,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true});
 }
 
 var _DASHBOARD_PARTS = ['students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx'];
@@ -982,9 +982,9 @@ async function _paintDashboard(syncing) {
   }).join('');
   const dueLabel = days => days < 0 ? `${fa(Math.abs(days))} روز تأخیر` : days === 0 ? 'سررسید امروز' : `${fa(days)} روز مانده`;
   const financialAlerts = [
-    ...(customerDueAlerts||[]).map(item=>({kind:'customer',title:`پرداخت ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} تومان`,id:item.studentId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
-    ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} تومان`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
-    ...(expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} تومان${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
+    ...(customerDueAlerts||[]).map(item=>({kind:'customer',title:`پرداخت ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.studentId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
+    ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
+    ...(expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
     ...(previousMonthExpenses>0&&expenseChangePercent>=20?[{kind:'expense',title:'افزایش هزینه ماهانه',detail:`هزینه‌ها ${fa(expenseChangePercent)}٪ بیشتر از ماه قبل شده‌اند`,urgent:true}]:[])
   ];
   window._dashboardFinanceAlerts = financialAlerts;
@@ -1069,9 +1069,9 @@ async function _paintDashboard(syncing) {
       <strong style="color:var(--red)">${fmt(currentMonthExpenses||0)}</strong>
     </summary>
     <div class="finance-fold-body">
-      <div class="detail-row"><span class="detail-key">هزینه ${escapeHtml(currentMonthLabel||'ماه جاری')}</span><span class="detail-val" style="color:var(--red)">${fmt(currentMonthExpenses||0)} تومان</span></div>
+      <div class="detail-row"><span class="detail-key">هزینه ${escapeHtml(currentMonthLabel||'ماه جاری')}</span><span class="detail-val" style="color:var(--red)">${fmt(currentMonthExpenses||0)} ${_curLabel()}</span></div>
       <div class="detail-row"><span class="detail-key">تغییر نسبت به ماه قبل</span><span class="detail-val" style="color:${expenseChangePercent>0?'var(--red)':'var(--green)'}">${previousMonthExpenses?`${expenseChangePercent>=0?'▲':'▼'} ${fa(Math.abs(expenseChangePercent))}٪`:'—'}</span></div>
-      ${expenseBreakdown.map(([category, amount]) => `<div class="detail-row"><span class="detail-key">${escapeHtml(category)}</span><span class="detail-val">${fmt(amount)} تومان</span></div>`).join('')}
+      ${expenseBreakdown.map(([category, amount]) => `<div class="detail-row"><span class="detail-key">${escapeHtml(category)}</span><span class="detail-val">${fmt(amount)} ${_curLabel()}</span></div>`).join('')}
       <div class="finance-fold-actions"><button class="btn btn-ghost btn-sm" onclick="openExpenseManager()">مدیریت هزینه‌ها</button></div>
     </div>
   </details>
@@ -1163,18 +1163,18 @@ async function _paintDashboard(syncing) {
       <div class="stat-card s-green">
         <div class="stat-label">درآمد ${escapeHtml(selectedFocusMonth.label)}${selectedIncomeYear===currentJalaliYear?' (ماه جاری)':''}</div>
         <div class="stat-value">${fmt(selectedFocusMonth.total)}</div>
-        <div class="stat-sub">تومان</div>
+        <div class="stat-sub">${_curLabel()}</div>
       </div>
       <div class="stat-card s-accent">
         <div class="stat-label">جمع درآمد سال ${fa(selectedIncomeYear)}</div>
         <div class="stat-value">${fmt(selectedYearTotal)}</div>
-        <div class="stat-sub">تومان — مناسب گزارش پایان سال</div>
+        <div class="stat-sub">${_curLabel()} — مناسب گزارش پایان سال</div>
       </div>
     </div>
     ${selectedYearMonths.map((m, index) => `
         <div class="detail-row" ${index >= 6 ? 'data-monthly-income-extra style="display:none"' : ''}>
           <span class="detail-key">${escapeHtml(m.label)}${selectedIncomeYear===currentJalaliYear && m.jm===currentJalaliMonth ? ' <span style="color:var(--accent2);font-size:10px">(ماه جاری)</span>' : ''}</span>
-          <span class="detail-val amount-paid">${fmt(m.total)} تومان</span>
+          <span class="detail-val amount-paid">${fmt(m.total)} ${_curLabel()}</span>
         </div>`).join('')}
     ${selectedYearMonths.length > 6 ? `
       <div style="display:flex;justify-content:center;padding-top:12px">
@@ -1256,7 +1256,7 @@ async function renderStaff() {
     <div class="stat-card">
       <div class="stat-label">جمع حقوق ثابت ماهانه</div>
       <div class="stat-value">${fmt(dash.totalMonthlySalary)}</div>
-      <div class="stat-sub">تومان</div>
+      <div class="stat-sub">${_curLabel()}</div>
     </div>
     <div class="stat-card s-green">
       <div class="stat-label">پرداختی این ماه</div>
@@ -1317,8 +1317,8 @@ async function renderStaff() {
         <td data-label="نوع"><span class="tag" style="background:${staffIsPersonnel(s)?'rgba(124,106,247,.18)':'rgba(96,165,250,.16)'};color:${staffIsPersonnel(s)?'var(--accent2)':'#60a5fa'}">${staffPersonTypeLabel(s)}</span></td>
         <td data-label="نقش‌ها" class="staff-role-cell"><div class="staff-role-cell-inner">${staffIsPersonnel(s) ? roleTags : '<span style="color:var(--text3)">عضو پرداختی</span>'}</div></td>
         <td data-label="شماره کارت">${cardMasked}</td>
-        <td data-label="حقوق این ماه"><span class="amount ${(s.remainingThisMonth??s.expectedMonthly)<=0?'amount-paid':'amount-neutral'}">${fmt(s.remainingThisMonth??s.expectedMonthly)} ت</span></td>
-        <td data-label="جمع پرداختی"><span class="amount amount-paid">${fmt(totalPaidDisplay)} ت</span></td>
+        <td data-label="حقوق این ماه"><span class="amount ${(s.remainingThisMonth??s.expectedMonthly)<=0?'amount-paid':'amount-neutral'}">${fmt(s.remainingThisMonth??s.expectedMonthly)} ${_curShort()}</span></td>
+        <td data-label="جمع پرداختی"><span class="amount amount-paid">${fmt(totalPaidDisplay)} ${_curShort()}</span></td>
         <td data-label="سررسید این ماه" style="font-size:12px;color:var(--text2)">${dueDateCell}</td>
         <td data-label="عملیات" class="staff-actions-cell">
           <div class="row-menu">
@@ -1367,7 +1367,7 @@ async function renderStaff() {
       html += `<tr>
         <td style="font-weight:500">${escapeHtml(r.name)} ${escapeHtml(r.lname)}</td>
         <td style="font-size:12px">${DateService.disp(r.due_date_jalali)}</td>
-        <td><span class="amount" style="${du<0&&!r.paid_this_month&&!r.paid_for_due_month&&!r.settled_by_payments?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ت</span></td>
+        <td><span class="amount" style="${du<0&&!r.paid_this_month&&!r.paid_for_due_month&&!r.settled_by_payments?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span></td>
         <td style="font-size:11px;color:var(--text2)">${r.repeat_months>0?`هر ${fa(r.repeat_months)} ماه`:'یک‌بار'}</td>
         <td>${statusBadge}</td>
         <td>
@@ -1402,7 +1402,7 @@ async function renderStaff() {
         <td style="font-weight:500">${escapeHtml(m.name)} ${escapeHtml(m.lname)}</td>
         <td>${escapeHtml(m.label)}</td>
         <td>
-          <span class="amount amount-paid">${fmt(m.grand_total)} تومان</span>
+          <span class="amount amount-paid">${fmt(m.grand_total)} ${_curLabel()}</span>
           ${m.adj_total !== 0 ? `<div style="font-size:10px;color:${m.adj_total>0?'var(--green)':'var(--red)'};margin-top:2px">(حقوق: ${fmt(m.total)} ${m.adj_total>0?'+ پاداش':'- جریمه'}: ${fmt(Math.abs(m.adj_total))})</div>` : ''}
           ${staffPayRolesHtml(m.roles, m.fixed_salary)}
         </td>
@@ -1500,7 +1500,7 @@ function buildSalaryReportCard(t, teamAvg = 0) {
     else changeHtml = `<div class="salary-change flat">= بدون تغییر نسبت به ماه قبل</div>`;
     changeHero = `<div class="salary-change-hero">
       <div><strong style="color:${changeColor}">${diff > 0 ? '▲' : diff < 0 ? '▼' : '='} ${fa(sign + Math.abs(pct))}٪</strong><small>${changeClass === 'up' ? 'افزایش' : changeClass === 'down' ? 'کاهش' : 'بدون تغییر'} نسبت به ماه قبل</small></div>
-      <div class="amount">${diff === 0 ? 'بدون تغییر مبلغ' : `${diff > 0 ? '+' : '-'}${fmt(Math.abs(diff))} تومان`}</div>
+      <div class="amount">${diff === 0 ? 'بدون تغییر مبلغ' : `${diff > 0 ? '+' : '-'}${fmt(Math.abs(diff))} ${_curLabel()}`}</div>
     </div>`;
   }
 
@@ -1557,7 +1557,7 @@ ${p.m.paid ? 'پرداخت شد' : 'در انتظار پرداخت'}</title>
     const addBreakdownRow = (label, value) => {
       const pct = last.total ? Math.max(2, Math.round((Math.abs(value) / last.total) * 100)) : 0;
       rows.push(`<div class="salary-breakdown-row">
-        <div class="top"><span class="label">${label}</span><span class="val">${value ? `${fmt(value)} تومان` : '—'}</span></div>
+        <div class="top"><span class="label">${label}</span><span class="val">${value ? `${fmt(value)} ${_curLabel()}` : '—'}</span></div>
         <div class="salary-bar"><span style="width:${pct}%"></span></div>
       </div>`);
     };
@@ -1582,22 +1582,22 @@ ${p.m.paid ? 'پرداخت شد' : 'در انتظار پرداخت'}</title>
     const reason = diff > 0
       ? (dominant ? `که عمدتاً به دلیل <b>${escapeHtml(dominant.role_label)}</b> بوده است` : `که به دلیل افزایش حقوق پایه بوده است`)
       : '';
-    insight = `<div class="salary-insight"><div class="salary-insight-title">تحلیل هوشمند</div>حقوق این ماه نسبت به ماه قبل <b>${fa(Math.abs(pct))}٪ ${diff > 0 ? 'افزایش' : 'کاهش'}</b> داشته است${reason}. روند پرداخت در ${fa(months.length)} ماه اخیر ${paidCount === months.length ? '<b>منظم</b>' : `<b>${fa(paidCount)} پرداخت ثبت‌شده</b>`} بوده و میانگین دریافتی <b>${fmt(avg)} تومان</b> است.</div>`;
+    insight = `<div class="salary-insight"><div class="salary-insight-title">تحلیل هوشمند</div>حقوق این ماه نسبت به ماه قبل <b>${fa(Math.abs(pct))}٪ ${diff > 0 ? 'افزایش' : 'کاهش'}</b> داشته است${reason}. روند پرداخت در ${fa(months.length)} ماه اخیر ${paidCount === months.length ? '<b>منظم</b>' : `<b>${fa(paidCount)} پرداخت ثبت‌شده</b>`} بوده و میانگین دریافتی <b>${fmt(avg)} ${_curLabel()}</b> است.</div>`;
   } else {
-    insight = `<div class="salary-insight"><div class="salary-insight-title">تحلیل هوشمند</div>میانگین حقوق <b>${escapeHtml(t.name)} ${escapeHtml(t.lname)}</b> در ${fa(months.length)} ماه اخیر <b>${fmt(avg)} تومان</b> بوده است. برای تحلیل تغییرات، حداقل یک ماه دیگر داده لازم است.</div>`;
+    insight = `<div class="salary-insight"><div class="salary-insight-title">تحلیل هوشمند</div>میانگین حقوق <b>${escapeHtml(t.name)} ${escapeHtml(t.lname)}</b> در ${fa(months.length)} ماه اخیر <b>${fmt(avg)} ${_curLabel()}</b> بوده است. برای تحلیل تغییرات، حداقل یک ماه دیگر داده لازم است.</div>`;
   }
 
   const goalHtml = `<div>
     <div class="salary-goal-card">
       <div class="salary-goal-label">هدف حقوق</div>
-      <div class="salary-goal-value">${fmt(salaryGoal)} تومان</div>
+      <div class="salary-goal-value">${fmt(salaryGoal)} ${_curLabel()}</div>
       <div class="salary-bar" style="margin-top:8px"><span style="width:${goalPct}%"></span></div>
       <div class="salary-goal-sub">فعلی: ${fmt(last.total)} تومان، ${fa(goalPct)}٪ هدف</div>
     </div>
     ${teamAvg ? `<div class="salary-goal-card">
       <div class="salary-goal-label">مقایسه با تیم</div>
       <div class="salary-goal-value">${fa(Math.abs(teamDeltaPct))}٪ ${teamDeltaPct >= 0 ? 'بیشتر' : 'کمتر'}</div>
-      <div class="salary-goal-sub">میانگین تیم: ${fmt(teamAvg)} تومان</div>
+      <div class="salary-goal-sub">میانگین تیم: ${fmt(teamAvg)} ${_curLabel()}</div>
     </div>` : ''}
   </div>`;
 
@@ -1617,15 +1617,15 @@ ${p.m.paid ? 'پرداخت شد' : 'در انتظار پرداخت'}</title>
       <div class="salary-timeline-status">${m.paid ? '✓ پرداخت شد' : 'در انتظار پرداخت'}</div>
     </div>
     <div>
-      <div class="salary-timeline-amount">${fmt(m.total)} تومان</div>
+      <div class="salary-timeline-amount">${fmt(m.total)} ${_curLabel()}</div>
       <button class="salary-slip-link" type="button" onclick="openSalarySlip('${slipPayload(m)}')">مشاهده فیش</button>
     </div>
   </div>`).join('');
   const reportTitle = `گزارش حقوق ${escapeHtml(t.name)} ${escapeHtml(t.lname)}`;
   const reportText = `${reportTitle}
-حقوق این ماه: ${fmt(last.total)} تومان
-تغییر نسبت به ماه قبل: ${prev ? `${pct > 0 ? '+' : ''}${fa(pct)}٪، ${fmt(Math.abs(diff))} تومان` : 'بدون سابقه'}
-میانگین: ${fmt(avg)} تومان
+حقوق این ماه: ${fmt(last.total)} ${_curLabel()}
+تغییر نسبت به ماه قبل: ${prev ? `${pct > 0 ? '+' : ''}${fa(pct)}٪، ${fmt(Math.abs(diff))} ${_curLabel()}` : 'بدون سابقه'}
+میانگین: ${fmt(avg)} ${_curLabel()}
 وضعیت پرداخت: ${fa(paidCount)} از ${fa(months.length)} ماه پرداخت شده`;
   const encodedReportTitle = encodeURIComponent(reportTitle);
   const encodedReportText = encodeURIComponent(reportText);
@@ -1642,7 +1642,7 @@ ${p.m.paid ? 'پرداخت شد' : 'در انتظار پرداخت'}</title>
     }
     return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:4px 6px;font-weight:500">${escapeHtml(m.label)}</td>
-      <td style="padding:4px 6px">${fmt(m.total)} تومان</td>
+      <td style="padding:4px 6px">${fmt(m.total)} ${_curLabel()}</td>
       <td style="padding:4px 6px;color:${changeColor};font-weight:600">${changeBadge}</td>
       <td style="padding:4px 6px">${m.paid ? '<span style="color:var(--green)">✓ پرداخت شد</span>' : '<span style="color:var(--text3)">در انتظار</span>'}</td>
       <td style="padding:4px 6px"><button class="salary-slip-link" type="button" onclick="openSalarySlip('${slipPayload(m)}')">مشاهده فیش</button></td>
@@ -1672,7 +1672,7 @@ ${p.m.paid ? 'پرداخت شد' : 'در انتظار پرداخت'}</title>
       </div>
       <div class="salary-current">
         <div class="salary-current-kicker">حقوق این ماه</div>
-        <div class="salary-current-amount">${fmt(last.total)} <span>تومان</span></div>
+        <div class="salary-current-amount">${fmt(last.total)} <span>${_curLabel()}</span></div>
         ${changeHtml}
       </div>
     </div>
@@ -1833,14 +1833,14 @@ function staffPayRoleItemHtml(role, item) {
   const unit = _staffRoleItemRate(role, item);
   const noteHtml = note ? `<span class="staff-pay-item-note">${escapeHtml(note)}</span>` : '';
   if (isBonus) {
-    return `<li>${noteHtml}${noteHtml && unit ? '<span class="staff-pay-item-dot">·</span>' : ''}${unit ? `<span class="staff-pay-item-amt">${fmt(unit)} تومان</span>` : ''}</li>`;
+    return `<li>${noteHtml}${noteHtml && unit ? '<span class="staff-pay-item-dot">·</span>' : ''}${unit ? `<span class="staff-pay-item-amt">${fmt(unit)} ${_curLabel()}</span>` : ''}</li>`;
   }
   const total = unit * count;
   const bits = [
     noteHtml,
     unit ? `<span class="staff-pay-item-amt">${fmt(unit)}</span>` : '',
     count ? `<span class="staff-pay-item-count">× ${fa(count)}</span>` : '',
-    total ? `<span class="staff-pay-item-total">${fmt(total)} تومان</span>` : '',
+    total ? `<span class="staff-pay-item-total">${fmt(total)} ${_curLabel()}</span>` : '',
   ].filter(Boolean);
   return `<li>${bits.join('<span class="staff-pay-item-dot">·</span>')}</li>`;
 }
@@ -1855,7 +1855,7 @@ function staffPayRoleChipHtml(role, amount, items) {
   const head = `
     <span class="staff-pay-role-name">${escapeHtml(label)}</span>
     ${meta ? `<span class="staff-pay-role-meta">${meta}</span>` : ''}
-    <span class="staff-pay-role-amt">${amount ? `${fmt(amount)} تومان` : '—'}</span>`;
+    <span class="staff-pay-role-amt">${amount ? `${fmt(amount)} ${_curLabel()}` : '—'}</span>`;
   if (!items.length) return `<div class="staff-pay-role">${head}</div>`;
   return `<details class="staff-pay-role is-expandable">
     <summary>${head}</summary>
@@ -1943,7 +1943,7 @@ function staffRoleRowHtml(role, existing) {
     ? items.reduce((a, item) => a + (+(item.amount || 0)), 0)
     : defaultRate;
   const total = _staffRolePayTotal({ ...(existing || {}), amount: isBonus ? rate : defaultRate, count, bonus_items: items, label: role.label });
-  const summaryText = isBonus ? `${fmt(rate)} تومان` : (count ? `${fa(count)} نفر` : 'بدون تعداد');
+  const summaryText = isBonus ? `${fmt(rate)} ${_curLabel()}` : (count ? `${fa(count)} نفر` : 'بدون تعداد');
   return `
     <div class="role-row staff-items-row" data-role-label="${escapeHtml(role.label)}" data-role-kind="${isBonus ? 'bonus' : 'rate'}" data-pay-total="${total}">
       <label class="role-row-label">
@@ -1954,7 +1954,7 @@ function staffRoleRowHtml(role, existing) {
       ${isBonus ? '' : `
       <div class="role-rate-row">
         <div class="role-field">
-          <label class="form-label">نرخ پیش‌فرض (تومان)</label>
+          <label class="form-label">نرخ پیش‌فرض (${_curLabel()})</label>
           <input class="form-input role-amount amount-input" type="number" min="0" placeholder="0" value="${rate}" ${checked ? '' : 'disabled'} oninput="updateRoleRowTotal(this)">
         </div>
       </div>
@@ -1973,7 +1973,7 @@ function staffRoleRowHtml(role, existing) {
       <div class="role-row-fields">
         ${isBonus ? `
         <div class="role-field">
-          <label class="form-label">جمع آیتم‌ها (تومان)</label>
+          <label class="form-label">جمع آیتم‌ها (${_curLabel()})</label>
           <input class="form-input role-amount" type="number" placeholder="0" value="${rate}" ${checked ? '' : 'disabled'} readonly oninput="updateRoleRowTotal(this)">
         </div>` : ''}
         <div class="role-field role-field-sm">
@@ -1982,8 +1982,8 @@ function staffRoleRowHtml(role, existing) {
         </div>
         <div class="role-field role-total-wrap">
           <label class="form-label">${isBonus ? 'جمع کل این نقش' : 'جمع ردیف‌ها'}</label>
-          <div class="role-total-amount">${fmt(total)} تومان</div>
-          <div class="role-total-words">${total > 0 ? numberToPersianWords(total) + ' تومان' : ''}</div>
+          <div class="role-total-amount">${fmt(total)} ${_curLabel()}</div>
+          <div class="role-total-words">${total > 0 ? numberToPersianWords(total) + (' '+_curLabel()+'') : ''}</div>
         </div>
       </div>
     </div>`;
@@ -2032,7 +2032,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
         <input class="form-input" id="st-card" style="direction:ltr;text-align:right" value="${s?.card_number||''}" placeholder="xxxx-xxxx-xxxx-xxxx">
       </div>
       <div class="form-group">
-        <label class="form-label">حقوق ثابت ماهانه (تومان)</label>
+        <label class="form-label">حقوق ثابت ماهانه (${_curLabel()})</label>
         <input class="form-input amount-input" id="st-salary" type="number" value="${s?.salary||0}" oninput="updateStaffModalGrandTotal()">
       </div>
       <div class="form-group">
@@ -2082,7 +2082,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
     actionsEl.insertAdjacentHTML('beforeend', `
       <div id="staff-modal-grand-total" class="staff-modal-grand-total">
         <div class="staff-modal-grand-label">مجموع حساب</div>
-        <div class="staff-modal-grand-amount">۰ تومان</div>
+        <div class="staff-modal-grand-amount">۰ ${_curLabel()}</div>
         <div class="staff-modal-grand-words"></div>
       </div>`);
   }
@@ -2109,8 +2109,8 @@ function updateRoleRowTotal(input) {
   const count = +(row.querySelector('.role-count').value || 0);
   const total = amount * count;
   row.dataset.payTotal = String(total);
-  row.querySelector('.role-total-amount').textContent = `${fmt(total)} تومان`;
-  row.querySelector('.role-total-words').textContent = total > 0 ? `${numberToPersianWords(total)} تومان` : '';
+  row.querySelector('.role-total-amount').textContent = `${fmt(total)} ${_curLabel()}`;
+  row.querySelector('.role-total-words').textContent = total > 0 ? `${numberToPersianWords(total)} ${_curLabel()}` : '';
   updateStaffModalGrandTotal();
 }
 
@@ -2139,11 +2139,11 @@ function updateStaffBonusTotal(elOrRow) {
     if (count) count.value = countValue;
   }
   row.dataset.payTotal = String(total);
-  row.querySelector('.role-total-amount').textContent = `${fmt(total)} تومان`;
-  row.querySelector('.role-total-words').textContent = total > 0 ? `${numberToPersianWords(total)} تومان` : '';
+  row.querySelector('.role-total-amount').textContent = `${fmt(total)} ${_curLabel()}`;
+  row.querySelector('.role-total-words').textContent = total > 0 ? `${numberToPersianWords(total)} ${_curLabel()}` : '';
   const summaryAmount = row.querySelector('.bonus-summary-amount');
   if (summaryAmount) {
-    if (isBonus) summaryAmount.textContent = `${fmt(unitRate)} تومان`;
+    if (isBonus) summaryAmount.textContent = `${fmt(unitRate)} ${_curLabel()}`;
     else summaryAmount.textContent = countValue ? `${fa(countValue)} نفر` : 'بدون تعداد';
   }
   updateStaffModalGrandTotal();
@@ -2159,8 +2159,8 @@ function updateStaffModalGrandTotal() {
   });
   const amountEl = el.querySelector('.staff-modal-grand-amount');
   const wordsEl = el.querySelector('.staff-modal-grand-words');
-  if (amountEl) amountEl.textContent = `${fmt(total)} تومان`;
-  if (wordsEl) wordsEl.textContent = total > 0 ? `${numberToPersianWords(total)} تومان` : '';
+  if (amountEl) amountEl.textContent = `${fmt(total)} ${_curLabel()}`;
+  if (wordsEl) wordsEl.textContent = total > 0 ? `${numberToPersianWords(total)} ${_curLabel()}` : '';
 }
 
 function addStaffBonusItem(button) {
@@ -2444,8 +2444,8 @@ async function openStaffDetail(id) {
       }).join('؛ ')||'—'}</span></div>
       <div class="detail-row"><span class="detail-key">تلفن</span><span class="detail-val">${escapeHtml(s.phone||'—')}</span></div>
       <div class="detail-row"><span class="detail-key">شماره کارت</span><span class="detail-val" style="direction:ltr">${s.card_number||'—'}</span></div>
-      <div class="detail-row"><span class="detail-key">حقوق ثابت ماهانه</span><span class="detail-val">${fmt(s.salary)} تومان</span></div>
-      <div class="detail-row"><span class="detail-key">حقوق کل تخمینی این ماه</span><span class="detail-val" style="font-weight:700">${fmt(s.expectedMonthly)} تومان</span></div>
+      <div class="detail-row"><span class="detail-key">حقوق ثابت ماهانه</span><span class="detail-val">${fmt(s.salary)} ${_curLabel()}</span></div>
+      <div class="detail-row"><span class="detail-key">حقوق کل تخمینی این ماه</span><span class="detail-val" style="font-weight:700">${fmt(s.expectedMonthly)} ${_curLabel()}</span></div>
       <div class="detail-row"><span class="detail-key">یادداشت</span><span class="detail-val">${escapeHtml(s.note||'')||'—'}</span></div>
     </div>
 
@@ -2461,7 +2461,7 @@ async function openStaffDetail(id) {
               ${p.note ? `<div class="staff-pay-history-note">${escapeHtml(p.note)}</div>` : ''}
             </div>
             <span class="detail-val amount-paid" style="display:flex;align-items:center;gap:6px">
-              ${fmt(p.amount)} تومان
+              ${fmt(p.amount)} ${_curLabel()}
               <button class="btn btn-ghost btn-sm" onclick="openEditStaffPayment(${p.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✏️</button>
               <button class="btn btn-danger btn-sm" onclick="deleteStaffPayment(${p.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">🗑</button>
             </span>
@@ -2477,7 +2477,7 @@ async function openStaffDetail(id) {
         <div class="detail-row">
           <span class="detail-key">${DateService.disp(a.date_jalali)} — ${adjLabel[a.type]}${a.title?`: ${escapeHtml(a.title)}`:''}</span>
           <span class="detail-val" style="color:${adjColor[a.type]};display:flex;align-items:center;gap:6px">
-            ${a.type==='penalty'?'-':'+'}${fmt(a.amount)} تومان
+            ${a.type==='penalty'?'-':'+'}${fmt(a.amount)} ${_curLabel()}
             <button class="btn btn-ghost btn-sm" onclick="openEditStaffAdjustment(${a.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✏️</button>
             <button class="btn btn-danger btn-sm" onclick="deleteStaffAdjustment(${a.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">🗑</button>
           </span>
@@ -2501,7 +2501,7 @@ async function openStaffDetail(id) {
               <div class="staff-pay-history-date">${escapeHtml(m.label)} ${trendBadge}${m.paid?' <span class="status status-ok" style="margin-right:4px">پرداخت‌شده</span>':''}</div>
             </div>
             <span class="detail-val" style="display:flex;align-items:center;gap:6px">
-              ${fmt(m.total)} تومان
+              ${fmt(m.total)} ${_curLabel()}
               ${!m.paid?`<button class="btn btn-primary btn-sm" onclick="markMonthlyPaid(${m.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✓ پرداخت شد</button>`:''}
               <button class="btn btn-ghost btn-sm" onclick="openFixMonthlyMonth(${m.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))}, ${m.jy}, ${m.jm})">✏️ اصلاح ماه</button>
               <button class="btn btn-danger btn-sm" onclick="deleteMonthly(${m.id}, ${id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">🗑</button>
@@ -2523,7 +2523,7 @@ async function openEditStaffPayment(id, staffId, name) {
   openModal(`✏️ ویرایش پرداخت — ${name}`, `
     <div class="form-grid">
       <div class="form-group">
-        <label class="form-label">مبلغ (تومان)</label>
+        <label class="form-label">مبلغ (${_curLabel()})</label>
         <input class="form-input amount-input" id="esp-amount" type="number" value="${p.amount}">
       </div>
       <div class="form-group">
@@ -2577,7 +2577,7 @@ async function openEditStaffAdjustment(id, staffId, name) {
         <input class="form-input" id="esa-title" value="${escapeHtml(a.title||'')}">
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ (تومان)</label>
+        <label class="form-label">مبلغ (${_curLabel()})</label>
         <input class="form-input amount-input" id="esa-amount" type="number" value="${a.amount}">
       </div>
       <div class="form-group">
@@ -2619,7 +2619,7 @@ function openStaffPayment(staffId, name) {
   openModal(`💳 ثبت پرداخت حقوق — ${name}`, `
     <div class="form-grid">
       <div class="form-group">
-        <label class="form-label">مبلغ (تومان) *</label>
+        <label class="form-label">مبلغ (${_curLabel()}) *</label>
         <input class="form-input amount-input" id="sp-amount" type="number">
       </div>
       <div class="form-group">
@@ -2667,7 +2667,7 @@ function openStaffAdjustment(staffId, name) {
         <input class="form-input" id="sa-title" placeholder="مثلاً: پروژه ادیت ویدیو محصول جدید">
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ (تومان) *</label>
+        <label class="form-label">مبلغ (${_curLabel()}) *</label>
         <input class="form-input amount-input" id="sa-amount" type="number">
       </div>
       <div class="form-group">
@@ -2709,7 +2709,7 @@ async function openStaffMonthly(staffId, name) {
     <div class="role-row" style="align-items:flex-end">
       <span style="min-width:100px;font-size:13px">${escapeHtml(r.role_label)}</span>
       <div style="flex:1">
-        <label class="form-label">دستمزد هر بار (تومان)</label>
+        <label class="form-label">دستمزد هر بار (${_curLabel()})</label>
         <input class="form-input amount-input sm-role-rate" data-role-id="${r.role_id}" data-role-label="${escapeHtml(r.role_label)}" type="number" value="${r.amount||0}">
       </div>
       <div style="flex:1">
@@ -2717,7 +2717,7 @@ async function openStaffMonthly(staffId, name) {
         <input class="form-input sm-role-count" type="number" min="0" value="${r.count ?? 1}">
       </div>
       <div style="flex:1;font-size:11px;color:var(--text2)">
-        جمع: <span class="sm-role-total">${fmt((r.amount||0)*(r.count??1))}</span> تومان
+        جمع: <span class="sm-role-total">${fmt((r.amount||0)*(r.count??1))}</span> ${_curLabel()}
       </div>
     </div>`).join('');
 
@@ -2734,7 +2734,7 @@ async function openStaffMonthly(staffId, name) {
         <input class="form-input" id="sm-year" type="number" value="${fa(tjy).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d))}" dir="ltr">
       </div>
       <div class="form-group full">
-        <label class="form-label">حقوق ثابت این ماه (تومان)</label>
+        <label class="form-label">حقوق ثابت این ماه (${_curLabel()})</label>
         <input class="form-input amount-input" id="sm-fixed" type="number" value="${s.salary||0}">
       </div>
     </div>
@@ -2863,16 +2863,16 @@ async function openSalaryTransfer(staffId) {
     <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:10px;padding:12px 16px;font-size:12px;margin-bottom:14px">
       <div style="display:flex;justify-content:space-between;margin-bottom:4px">
         <span style="color:var(--text3)">حقوق پایه ${monthName}</span>
-        <span>${fmt(baseSalary)} تومان</span>
+        <span>${fmt(baseSalary)} ${_curLabel()}</span>
       </div>
       ${monthAdj !== 0 ? `
       <div style="display:flex;justify-content:space-between;margin-bottom:4px">
         <span style="color:var(--text3)">پاداش/جریمه این ماه</span>
-        <span style="color:${monthAdj>0?'var(--green)':'var(--red)'}">${monthAdj>0?'+':''}${fmt(monthAdj)} تومان</span>
+        <span style="color:${monthAdj>0?'var(--green)':'var(--red)'}">${monthAdj>0?'+':''}${fmt(monthAdj)} ${_curLabel()}</span>
       </div>` : ''}
       <div style="display:flex;justify-content:space-between;border-top:1px solid var(--border2);padding-top:6px;margin-top:6px;font-weight:700">
         <span>جمع قابل پرداخت</span>
-        <span style="color:var(--green)">${fmt(totalToman)} تومان = ${fmt(totalRial)} ریال</span>
+        <span style="color:var(--green)">${fmt(totalToman)} ${_curLabel()}${_mainCurrency() === 'تومان' ? ` = ${fmt(totalRial)} ریال` : ''}</span>
       </div>
     </div>
 
@@ -3016,8 +3016,8 @@ function openSalarySlip(encodedPayload) {
   const base = slip.fixed_salary || 0;
   const rolesTotal = roles.reduce((sum, r) => sum + (r.amount || 0), 0);
   const rows = [
-    base ? `<div class="detail-row"><span class="detail-key">حقوق پایه</span><span class="detail-val">${fmt(base)} تومان</span></div>` : '',
-    ...roles.map(r => `<div class="detail-row"><span class="detail-key">${escapeHtml(r.role_label || 'مزایا')}</span><span class="detail-val">${fmt(r.amount || 0)} تومان</span></div>`),
+    base ? `<div class="detail-row"><span class="detail-key">حقوق پایه</span><span class="detail-val">${fmt(base)} ${_curLabel()}</span></div>` : '',
+    ...roles.map(r => `<div class="detail-row"><span class="detail-key">${escapeHtml(r.role_label || 'مزایا')}</span><span class="detail-val">${fmt(r.amount || 0)} ${_curLabel()}</span></div>`),
     !roles.some(r => /پاداش|bonus/i.test(r.role_label || '')) ? `<div class="detail-row"><span class="detail-key">پاداش</span><span class="detail-val">—</span></div>` : '',
     `<div class="detail-row"><span class="detail-key">کسورات</span><span class="detail-val">—</span></div>`,
   ].filter(Boolean).join('');
@@ -3034,7 +3034,7 @@ function openSalarySlip(encodedPayload) {
       ${rows}
       <div class="detail-row" style="border-top:1px solid var(--border);margin-top:8px;padding-top:10px">
         <span class="detail-key" style="font-weight:800;color:var(--text)">جمع کل</span>
-        <span class="detail-val" style="font-size:16px;font-weight:900">${fmt(slip.total || base + rolesTotal)} تومان</span>
+        <span class="detail-val" style="font-size:16px;font-weight:900">${fmt(slip.total || base + rolesTotal)} ${_curLabel()}</span>
       </div>
     </div>
   `, [
@@ -3068,8 +3068,8 @@ async function payStaffSalary(staffId, name) {
     `<option value="${i+1}" ${i+1===defJm?'selected':''}>${mn}</option>`).join('');
 
   openModal(`✓ تأیید پرداخت حقوق — ${name}`, `
-    <p style="font-size:12px;color:var(--text2);margin-bottom:4px">حقوق کل این ماه: <b>${fmt(s.expectedMonthly)} تومان</b> (حقوق ثابت + جمع ردیف‌های نقش‌ها)</p>
-    <p style="font-size:13px;color:var(--amber);margin-bottom:8px">مانده قابل پرداخت: <b>${fmt(remainingAmount)} تومان</b></p>
+    <p style="font-size:12px;color:var(--text2);margin-bottom:4px">حقوق کل این ماه: <b>${fmt(s.expectedMonthly)} ${_curLabel()}</b> (حقوق ثابت + جمع ردیف‌های نقش‌ها)</p>
+    <p style="font-size:13px;color:var(--amber);margin-bottom:8px">مانده قابل پرداخت: <b>${fmt(remainingAmount)} ${_curLabel()}</b></p>
 
     <div class="form-group full">
       <label class="form-label">تاریخ واقعی پرداخت (شمسی)</label>
@@ -3112,7 +3112,7 @@ async function confirmPayStaffSalary(staffId) {
     for_jm: forMonth,
   });
   closeModal();
-  showToast(`پرداخت ${fmt(result.amount)} تومان ثبت شد ✓`, 'success');
+  showToast(`پرداخت ${fmt(result.amount)} ${_curLabel()} ثبت شد ✓`, 'success');
   await renderStaff();
 }
 
@@ -3183,7 +3183,7 @@ async function openAddStaffReminder() {
   window._staffReminderStaffList = staffList;
   _staffReminderDateRowSeq = 0;
   const staffOptions = staffList.map((s, i) =>
-    `<option value="${s.id}" ${i === 0 ? 'selected' : ''}>${escapeHtml((s.name + ' ' + (s.lname || '')).trim())} — ${fmt(s.expectedMonthly || 0)} تومان</option>`
+    `<option value="${s.id}" ${i === 0 ? 'selected' : ''}>${escapeHtml((s.name + ' ' + (s.lname || '')).trim())} — ${fmt(s.expectedMonthly || 0)} ${_curLabel()}</option>`
   ).join('') || '<option value="">هنوز همکاری ثبت نشده</option>';
   const defaultAmount = staffList[0]?.expectedMonthly || 0;
   openModal('⏰ افزودن یادآوری پرداخت حقوق', `
@@ -3221,7 +3221,7 @@ async function openAddStaffReminder() {
         <input class="form-input" id="sr-title" value="پرداخت حقوق">
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ مرجع (تومان)</label>
+        <label class="form-label">مبلغ مرجع (${_curLabel()})</label>
         <input class="form-input amount-input" id="sr-amount" type="number" value="${defaultAmount}">
       </div>
       <div class="form-group">
@@ -3271,7 +3271,7 @@ async function _quickAddStaffFromReminder() {
   const select = document.getElementById('sr-staff');
   if (select) {
     select.innerHTML = staffList.map(s =>
-      `<option value="${s.id}" ${added && s.id === added.id ? 'selected' : ''}>${escapeHtml((s.name + ' ' + (s.lname || '')).trim())} — ${fmt(s.expectedMonthly || 0)} تومان</option>`
+      `<option value="${s.id}" ${added && s.id === added.id ? 'selected' : ''}>${escapeHtml((s.name + ' ' + (s.lname || '')).trim())} — ${fmt(s.expectedMonthly || 0)} ${_curLabel()}</option>`
     ).join('');
   }
   const amountInput = document.getElementById('sr-amount');
@@ -3316,7 +3316,7 @@ async function openEditStaffReminder(id) {
         <input class="form-input jdate" id="esr-date" value="${r.due_date_jalali}">
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ (تومان)</label>
+        <label class="form-label">مبلغ (${_curLabel()})</label>
         <input class="form-input amount-input" id="esr-amount" type="number" value="${r.amount||0}">
       </div>
       <div class="form-group full">

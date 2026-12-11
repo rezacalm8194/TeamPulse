@@ -12,11 +12,11 @@ function purchaseTotal(row) {
   return fromItems > 0 ? fromItems : manual;
 }
 
-function fxBooksFromPurchases(purchases, payments) {
+function fxBooksFromPurchases(purchases, payments, main = 'تومان') {
   const books = new Map();
   const bump = (currency, field, amount) => {
-    const cur = moneyCurrency(currency);
-    if (cur === 'تومان') return;
+    const cur = moneyCurrency(currency, main);
+    if (cur === moneyCurrency('', main)) return;
     const n = Number(amount) || 0;
     if (!n) return;
     const row = books.get(cur) || { currency: cur, contract: 0, paid: 0 };
@@ -39,17 +39,18 @@ function supplierListSummaryDebt(supplierId, purchases, expenses, options = {}) 
     (e) => e?.source === 'supplier_payment' && String(e.supplier_id) === sid,
   );
 
+  const main = options.mainCurrency || 'تومان';
   let purchaseToman = 0;
   let paidToman = 0;
   supplierPurchases.forEach((p) => {
-    if (isTomanCurrency(p.currency)) purchaseToman += purchaseTotal(p);
+    if (isTomanCurrency(p.currency, main)) purchaseToman += purchaseTotal(p);
   });
   supplierPayments.forEach((e) => {
-    if (isTomanCurrency(e.currency)) paidToman += Number(e.amount) || 0;
+    if (isTomanCurrency(e.currency, main)) paidToman += Number(e.amount) || 0;
   });
 
   const balance = purchaseToman - paidToman;
-  const fxBooks = fxBooksFromPurchases(supplierPurchases, supplierPayments);
+  const fxBooks = fxBooksFromPurchases(supplierPurchases, supplierPayments, main);
   const hasFxDebt = fxBooks.some((b) => Number(b.balance) !== 0);
   return {
     balance,

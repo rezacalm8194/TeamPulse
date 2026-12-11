@@ -547,6 +547,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
       note: r.note || '',
       reminderId: r.id,
       personName: personNameFrom(userData?.students, r.student_id),
+      currency: String(userData?.meta?.mainCurrency || '').trim() || 'تومان',
     });
   }
   for (const r of (userData?.staff_reminders || [])) {
@@ -562,6 +563,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
       note: r.note || '',
       reminderId: r.id,
       personName: personNameFrom(userData?.staff, r.staff_id),
+      currency: String(userData?.meta?.mainCurrency || '').trim() || 'تومان',
     });
   }
   for (const e of (userData?.key_events || [])) {

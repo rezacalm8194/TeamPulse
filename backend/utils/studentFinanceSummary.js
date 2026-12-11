@@ -58,13 +58,25 @@ function jalaliKey(str) {
   return p[0] * 10000 + p[1] * 100 + p[2];
 }
 
-function moneyCurrency(v) {
+// ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب (userData.meta.mainCurrency، پیش‌فرض تومان) + کدهای سه‌حرفی ISO
+function isKnownCurrency(v) {
   const s = String(v || '').trim();
-  return ALL_CURRENCIES.includes(s) ? s : 'تومان';
+  return ALL_CURRENCIES.includes(s) || /^[A-Z]{3}$/.test(s);
 }
 
-function isTomanCurrency(v) {
-  return moneyCurrency(v) === 'تومان';
+function mainCurrencyOf(userDataOrMeta) {
+  const meta = userDataOrMeta && userDataOrMeta.meta ? userDataOrMeta.meta : userDataOrMeta;
+  const c = String((meta && meta.mainCurrency) || '').trim();
+  return isKnownCurrency(c) ? c : 'تومان';
+}
+
+function moneyCurrency(v, main = 'تومان') {
+  const s = String(v || '').trim();
+  return isKnownCurrency(s) ? s : (isKnownCurrency(main) ? main : 'تومان');
+}
+
+function isTomanCurrency(v, main = 'تومان') {
+  return moneyCurrency(v, main) === (isKnownCurrency(main) ? main : 'تومان');
 }
 
 function packagePaymentDueDate(pkg) {
@@ -88,11 +100,11 @@ function isPackageChargeable(pkg, now = new Date()) {
   return dueKey <= todayJalaliKey(now);
 }
 
-function fxBooksFrom(packages, payments) {
+function fxBooksFrom(packages, payments, main = 'تومان') {
   const books = new Map();
   const bump = (currency, field, amount) => {
-    const cur = moneyCurrency(currency);
-    if (cur === 'تومان') return;
+    const cur = moneyCurrency(currency, main);
+    if (cur === moneyCurrency('', main)) return;
     const n = Number(amount) || 0;
     if (!n && field !== 'contract') return;
     const row = books.get(cur) || { currency: cur, contract: 0, paid: 0 };
@@ -112,7 +124,7 @@ function fxBooksFrom(packages, payments) {
     .filter((b) => b.contract || b.paid);
 }
 
-function studentListSummaryDebt(student, packages, payments, now = new Date()) {
+function studentListSummaryDebt(student, packages, payments, now = new Date(), main = 'تومان') {
   const sid = String(student?.id ?? '');
   if (!sid) return { balance: 0, fxBooks: [], hasDebt: false };
   const studentPackages = (packages || []).filter((p) => String(p.student_id) === sid);
@@ -123,23 +135,23 @@ function studentListSummaryDebt(student, packages, payments, now = new Date()) {
     const chargeable = isPackageChargeable(p, now);
     return {
       id: p.id,
-      currency: moneyCurrency(p.currency),
+      currency: moneyCurrency(p.currency, main),
       total_amount: Number(p.total_amount) || 0,
       initial_cost: Number(p.initial_cost) || 0,
       grand_total: grandTotal,
-      due_total: chargeable && isTomanCurrency(p.currency) ? grandTotal : 0,
+      due_total: chargeable && isTomanCurrency(p.currency, main) ? grandTotal : 0,
       is_chargeable: chargeable,
     };
   });
 
   let totalPaid = 0;
   for (const p of studentPayments) {
-    if (isTomanCurrency(p.currency)) totalPaid += Number(p.amount) || 0;
+    if (isTomanCurrency(p.currency, main)) totalPaid += Number(p.amount) || 0;
   }
   const totalAmount = mapped.reduce((a, pkg) => a + pkg.due_total, 0);
   const wallet = Number(student.wallet) || 0;
   const balance = totalAmount - totalPaid - wallet;
-  const fxBooks = fxBooksFrom(mapped, studentPayments);
+  const fxBooks = fxBooksFrom(mapped, studentPayments, main);
   const hasFxDebt = fxBooks.some((b) => Number(b.balance) !== 0);
   return {
     balance,
@@ -157,6 +169,7 @@ function studentHasFinanceDebt(userData, studentId, options = {}) {
     userData?.packages,
     userData?.payments,
     now,
+    mainCurrencyOf(userData),
   ).hasDebt;
 }
 
@@ -166,6 +179,8 @@ module.exports = {
   isPackageChargeable,
   isTomanCurrency,
   moneyCurrency,
+  isKnownCurrency,
+  mainCurrencyOf,
   jalaliKey,
   todayJalaliKey,
   fxBooksFrom,

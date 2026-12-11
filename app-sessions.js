@@ -300,7 +300,7 @@ function _sessDebtBreakdownHtml(f){
 }
 function _sessFinChipInner(sid){
   const f=_sessFinanceInfo(sid); if(!f)return '';
-  if(f.balance>0)return `<button type="button" class="scn-fin is-debt" onclick="_sessFinPopup(event,${Number(sid)})" title="مانده‌ی حساب: ${fmt(f.balance)} تومان — صورتحساب">بدهکار ${_sessMoneyShort(f.balance,true)}</button>`;
+  if(f.balance>0)return `<button type="button" class="scn-fin is-debt" onclick="_sessFinPopup(event,${Number(sid)})" title="مانده‌ی حساب: ${fmt(f.balance)} ${_curLabel()} — صورتحساب">بدهکار ${_sessMoneyShort(f.balance,true)}</button>`;
   if(f.overdueDues.length){
     const o=f.overdueDues[0];
     return `<button type="button" class="scn-fin is-debt" onclick="_sessFinPopup(event,${Number(sid)})" title="${escapeAttr(o.label)}: سررسید ${DateService.disp(o.d)} گذشته — صورتحساب">سررسید گذشته</button>`;
@@ -332,13 +332,13 @@ function _sessFinPopup(ev,sid){
   // مبلغ پیشنهادی لینک پرداخت: سررسید نزدیک، وگرنه مانده‌ی بدهی.
   const payAmount=due&&due.amount?due.amount:(f.balance>0?f.balance:0);
   window._sessFinCtx={sid,amount:Math.round(payAmount),title:due?due.label:'تسویه مانده',reminderId:due?due.reminderId:null,packageId:due?due.packageId:null,due:due?due.d:'',dueAmount:due?due.amount:0};
-  const bal=f.balance>0?`<b class="sess-fin-debt">${fmt(f.balance)} تومان بدهکار</b>`:f.balance<0?`<b class="sess-fin-credit">${fmt(-f.balance)} تومان بستانکار</b>`:'<b class="sess-fin-ok">تسویه</b>';
+  const bal=f.balance>0?`<b class="sess-fin-debt">${fmt(f.balance)} ${_curLabel()} بدهکار</b>`:f.balance<0?`<b class="sess-fin-credit">${fmt(-f.balance)} ${_curLabel()} بستانکار</b>`:'<b class="sess-fin-ok">تسویه</b>';
   const dueRow=(x,late)=>{
     const when=x.days===0?'امروز':x.days===1?'فردا':(late?'گذشته · ':'')+(jalaliWeekdayName(x.d)||'');
-    return `<div class="sess-fin-due${late?' is-late':''}"><div class="sess-fin-due-t">${escapeHtml(x.label||'سررسید پرداخت')}</div><div class="sess-fin-due-m">${escapeHtml(when)} ${DateService.disp(x.d)}${x.amount?` · <b>${fmt(x.amount)} تومان</b>`:''}</div></div>`;
+    return `<div class="sess-fin-due${late?' is-late':''}"><div class="sess-fin-due-t">${escapeHtml(x.label||'سررسید پرداخت')}</div><div class="sess-fin-due-m">${escapeHtml(when)} ${DateService.disp(x.d)}${x.amount?` · <b>${fmt(x.amount)} ${_curLabel()}</b>`:''}</div></div>`;
   };
   const dues=f.overdueDues.slice(0,3).map(x=>dueRow(x,true)).join('')+f.upcoming.slice(0,3).map(x=>dueRow(x,false)).join('');
-  const last=f.last?`آخرین دریافت: ${DateService.disp(f.last.date_jalali)} · ${fmt(f.last.amount)} ${escapeHtml(f.last.currency||'تومان')}`:'هنوز دریافتی ثبت نشده';
+  const last=f.last?`آخرین دریافت: ${DateService.disp(f.last.date_jalali)} · ${fmt(f.last.amount)} ${escapeHtml(f.last.currency||_mainCurrency())}`:'هنوز دریافتی ثبت نشده';
   const btns=[];
   if(_sessFinCanRecord())btns.push({label:'💳 ثبت دریافت',cls:'btn-primary',action:'_sessFinAddPayment()'});
   if(_sessFinCanRecord()&&typeof openBalePaymentRequest==='function'&&payAmount>0)btns.push({label:'🔗 بله‌پی',cls:'btn-ghost',action:'_sessFinBaleRequest()'});
@@ -371,12 +371,12 @@ function _sessNewSale(sid){openNewPurchase(Number(sid));}
 function _sessFinStatement(){const c=window._sessFinCtx||{};closeModal();if(c.sid!=null)openStudentTransactions(Number(c.sid));}
 function _sessFinPrepHtml(sid){
   const f=_sessFinanceInfo(sid); if(!f)return '';
-  const bal=f.balance>0?`<b class="sess-fin-debt">${fmt(f.balance)} تومان بدهکار</b>`:f.balance<0?`<b class="sess-fin-credit">${fmt(-f.balance)} تومان بستانکار</b>`:'<b class="sess-fin-ok">تسویه</b>';
-  const dueRow=(x,late)=>`<div class="sess-fin-due${late?' is-late':''}"><div class="sess-fin-due-t">${escapeHtml(x.label||'سررسید پرداخت')}</div><div class="sess-fin-due-m">${late?'گذشته · ':''}${DateService.disp(x.d)}${x.amount?` · <b>${fmt(x.amount)} تومان</b>`:''}</div></div>`;
+  const bal=f.balance>0?`<b class="sess-fin-debt">${fmt(f.balance)} ${_curLabel()} بدهکار</b>`:f.balance<0?`<b class="sess-fin-credit">${fmt(-f.balance)} ${_curLabel()} بستانکار</b>`:'<b class="sess-fin-ok">تسویه</b>';
+  const dueRow=(x,late)=>`<div class="sess-fin-due${late?' is-late':''}"><div class="sess-fin-due-t">${escapeHtml(x.label||'سررسید پرداخت')}</div><div class="sess-fin-due-m">${late?'گذشته · ':''}${DateService.disp(x.d)}${x.amount?` · <b>${fmt(x.amount)} ${_curLabel()}</b>`:''}</div></div>`;
   const dueList=f.overdueDues.slice(0,3).map(x=>dueRow(x,true)).join('')+f.upcoming.map(x=>dueRow(x,false)).join('');
   const due=dueList?`<div class="sess-fin-dues" style="margin:6px 0">${dueList}</div>`:'';
-  const last=f.last?`<div>آخرین دریافت: ${DateService.disp(f.last.date_jalali)} · ${fmt(f.last.amount)} ${escapeHtml(f.last.currency||'تومان')}</div>`:'<div>هنوز دریافتی ثبت نشده</div>';
-  const wallet=f.wallet?`<div>کیف پول: ${fmt(f.wallet)} تومان</div>`:'';
+  const last=f.last?`<div>آخرین دریافت: ${DateService.disp(f.last.date_jalali)} · ${fmt(f.last.amount)} ${escapeHtml(f.last.currency||_mainCurrency())}</div>`:'<div>هنوز دریافتی ثبت نشده</div>';
+  const wallet=f.wallet?`<div>کیف پول: ${fmt(f.wallet)} ${_curLabel()}</div>`:'';
   return `<div class="sess-prep-sec"><div class="sess-prep-h" style="display:flex;align-items:center;gap:8px">💰 وضعیت مالی <button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="_sessOpenFinance(event,${Number(sid)})">صورتحساب</button></div><div>مانده‌ی حساب: ${bal}</div>${_sessDebtBreakdownHtml(f)}${due}${last}${wallet}</div>`;
 }
 // ── آمادگی قبل از جلسه (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────────────
