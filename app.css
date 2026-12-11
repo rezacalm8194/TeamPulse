@@ -7380,3 +7380,6 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .archive-sheet th.archive-col-custom{overflow:hidden;text-overflow:ellipsis}
 .archive-sheet .archive-col-need{width:160px}
 .archive-import-warn.is-strong{color:var(--red);font-weight:600}
+
+.archive-sheet .archive-col-category{width:108px;max-width:108px}
+.archive-sheet .archive-col-phone{width:118px;max-width:118px}
