@@ -173,6 +173,24 @@ function isTimeRejection(res, msg) {
   return res && res.status === 400 && /start|end|time/i.test(String(msg || ''));
 }
 
+// ۱۴۰۵/۰۹/۲۰: PATCH گوگل فیلدهای start/end را «ادغام» می‌کند. کاری که اول بدون ساعت (تمام‌روز، start.date)
+// ساخته شده و بعد ساعت گرفته، با PATCH فقط dateTime می‌فرستد و date قبلی روی رویداد می‌ماند ←
+// گوگل هر دو را با هم می‌بیند و «400 Invalid start time» می‌دهد (برای offset و UTC هم). در PATCH
+// نوع دیگر تاریخ را صریحاً null می‌کنیم تا پاک شود؛ برعکسش (ساعت‌دار ← تمام‌روز) هم همین‌طور.
+function forPatch(body) {
+  if (!body) return body;
+  const fix = side => {
+    if (!side) return side;
+    if (side.dateTime) return { date: null, ...side };
+    if (side.date) return { dateTime: null, timeZone: null, ...side };
+    return side;
+  };
+  const out = { ...body };
+  if (body.start) out.start = fix(body.start);
+  if (body.end) out.end = fix(body.end);
+  return out;
+}
+
 function isCopyRow(t) {
   return !!(t && (t._snapshot || t._occurrence || t.recurrence_parent_id != null));
 }
@@ -297,7 +315,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   if (!t.gcal_event_id && !rrule && t.done) return 'skip'; // کار تمام‌شده‌ی بدون رویداد: چیزی نساز
   let res;
   const send = b => t.gcal_event_id
-    ? googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token, { method: 'PATCH', body: JSON.stringify(b) })
+    ? googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token, { method: 'PATCH', body: JSON.stringify(forPatch(b)) })
     : googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify(b) });
   const attempts = [];
   const note = async (mode, r, b) => {
@@ -465,6 +483,7 @@ async function syncTeamTodosToOwnerCalendar({
 module.exports = {
   syncTeamTodosToOwnerCalendar,
   withExplicitTimes,
+  forPatch,
   buildEventBody,
   recurrenceRule,
   seriesSig,

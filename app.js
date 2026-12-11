@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp25ef38584c';
+const TP_ASSET_V = 'tp3050d6fb7c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6802,8 +6802,12 @@ const _gcal = {
     if (rrule && !keepRule) body.recurrence = [rrule];
     let res;
     if (t.gcal_event_id) {
+      // PATCH گوگل start/end را ادغام می‌کند: تمام‌روز ← ساعت‌دار (یا برعکس) بدون پاک کردن نوع قبلی
+      // «400 Invalid start time» می‌گیرد. نوع دیگر را صریحاً null می‌کنیم (۱۴۰۵/۰۹/۲۰، مثل سرور).
+      const patchSide = side => !side ? side : side.dateTime ? { date: null, ...side } : side.date ? { dateTime: null, timeZone: null, ...side } : side;
+      const patchBody = { ...body, ...(body.start ? { start: patchSide(body.start) } : {}), ...(body.end ? { end: patchSide(body.end) } : {}) };
       res = await this._bgFetch(this._eventsUrl(targetCalendarId, '/' + encodeURIComponent(t.gcal_event_id)),
-        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patchBody) });
       if (res.status === 404 || res.status === 410) {
         // removed in Google meanwhile: create it again
         t.gcal_event_id = null;

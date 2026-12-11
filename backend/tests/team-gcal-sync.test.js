@@ -68,8 +68,27 @@ test('staff edit with a stale copy patches the existing event instead of creatin
   assert.equal(r.pushed, 1);
   assert.equal(g.calls[0].method, 'PATCH');
   assert.match(g.calls[0].url, /events\/evX$/);
-  assert.deepEqual(g.calls[0].body.start, { date: '2026-12-08' });
+  assert.deepEqual(g.calls[0].body.start, { dateTime: null, timeZone: null, date: '2026-12-08' });
   assert.equal(next.gcal_event_id, 'evX');
+});
+
+test('all-day event that gets a time is patched with date cleared (Google: Invalid start time)', async () => {
+  const g = fakeGoogle();
+  const prev = { id: 4, title: 'تست3', date_jalali: '1405/09/21', time: '', sync_gcal: true, gcal_event_id: 'evA', gcal_calendar_id: 'primary' };
+  const next = { ...prev, time: '21:00', duration_min: 30 };
+  const r = await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData: { ...ownerData, meta: { timezone: 'Asia/Dubai' } }, previousTodos: [prev], nextTodos: [next], touchedIds: [4], operation: 'edit', fetchImpl: g.fetchImpl });
+  assert.equal(r.pushed, 1);
+  assert.equal(g.calls[0].method, 'PATCH');
+  assert.deepEqual(g.calls[0].body.start, { date: null, dateTime: '2026-12-12T21:00:00', timeZone: 'Asia/Dubai' });
+  assert.deepEqual(g.calls[0].body.end, { date: null, dateTime: '2026-12-12T21:30:00', timeZone: 'Asia/Dubai' });
+});
+
+test('new events are posted without the null fields', async () => {
+  const g = fakeGoogle();
+  const next = { id: 5, title: 'x', date_jalali: '1405/09/21', time: '21:00', sync_gcal: true };
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData, previousTodos: [], nextTodos: [next], touchedIds: [5], fetchImpl: g.fetchImpl });
+  assert.equal(g.calls[0].method, 'POST');
+  assert.equal('date' in g.calls[0].body.start, false);
 });
 
 test('completing marks the event title; deleting removes the event', async () => {
