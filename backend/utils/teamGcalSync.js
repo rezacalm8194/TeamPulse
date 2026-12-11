@@ -156,6 +156,7 @@ async function ownerAccessToken(ownerAccountId, fetchImpl) {
   if (hit && hit.expiresAt > Date.now()) return hit.token;
   const st = oauth().readStatus(ownerAccountId);
   if (!st || !st.connected) return null;
+  if (st.canWrite === false) { const e = new Error('owner_no_write_scope'); e.noWriteScope = true; throw e; }
   const tokens = await oauth().refreshAccess(ownerAccountId, fetchImpl);
   if (!tokens?.access_token) return null;
   tokenCache.set(ownerAccountId, {
@@ -178,6 +179,13 @@ async function googleFetch(fetchImpl, url, token, opts = {}) {
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(opts.headers || {}) },
       ...(controller ? { signal: controller.signal } : {}),
     });
+  } catch (e) {
+    // سرور به Google Calendar نرسید (قطعی، فیلتر، کندی) — جدا از «گوگل اجازه نداد»
+    const err = new Error(e && e.name === 'AbortError' ? 'google_timeout' : 'google_unreachable');
+    err.googleStatus = 0;
+    err.googleReason = e && e.name === 'AbortError' ? 'timeout' : 'network';
+    err.googleMessage = String((e && (e.cause && e.cause.code)) || (e && e.message) || '').slice(0, 120);
+    throw err;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -255,9 +263,19 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   }
   if (!res.ok) {
     let why = '';
-    try { why = JSON.stringify((await res.json())?.error || {}).slice(0, 300); } catch (_) {}
+    let reason = '';
+    let message = '';
+    try {
+      const e = (await res.json())?.error || {};
+      why = JSON.stringify(e).slice(0, 300);
+      reason = String((e.errors && e.errors[0] && e.errors[0].reason) || e.status || '').slice(0, 60);
+      message = String(e.message || '').slice(0, 160);
+    } catch (_) {}
     const err = new Error('google_' + res.status);
     err.detail = why;
+    err.googleStatus = res.status;
+    err.googleReason = reason;
+    err.googleMessage = message;
     throw err;
   }
   const j = await res.json();
@@ -323,6 +341,7 @@ async function syncTeamTodosToOwnerCalendar({
     let token;
     try { token = await ownerAccessToken(String(ownerAccountId), fetchImpl); }
     catch (e) {
+      if (e && e.noWriteScope) { result.skipped = 'owner_no_write_scope'; return result; }
       logger.warn('team_gcal_token_failed', { requestId, owner: ownerAccountId, error: e.message });
       result.skipped = 'token';
       return result;
@@ -336,7 +355,8 @@ async function syncTeamTodosToOwnerCalendar({
         if (outcome === 'deleted') result.deleted++;
       } catch (e) {
         result.failed++;
-        logger.warn('team_gcal_push_failed', { requestId, owner: ownerAccountId, todo: t.id, error: e.message, detail: e.detail || '' });
+        if (!result.error) result.error = { status: e.googleStatus ?? null, reason: e.googleReason || e.message || '', message: e.googleMessage || '' };
+        logger.warn('team_gcal_push_failed', { requestId, owner: ownerAccountId, todo: t.id, error: e.message, detail: e.detail || '', reason: e.googleReason || '', message: e.googleMessage || '' });
       }
     }
     for (const t of removed) {

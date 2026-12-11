@@ -473,7 +473,7 @@ router.get('/users/:id', auth, adminOnly, (req, res) => {
       drive: require('../utils/googleDriveOauth').readStatus(req.params.id),
       events: listGoogleOauthEvents(req.params.id, { limit: 20 }),
     };
-    ['calendar', 'drive'].forEach(k => { google[k] = { connected: !!google[k].connected, email: google[k].email || '' }; });
+    ['calendar', 'drive'].forEach(k => { google[k] = { connected: !!google[k].connected, email: google[k].email || '', can_write: google[k].canWrite !== false }; });
     res.json({ user: withProtectedFlag(db, user), clients, payments, google });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });

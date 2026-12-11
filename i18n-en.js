@@ -601,6 +601,11 @@
       'Disconnect Google Calendar? New tasks (including ones teammates create with the Google tick) will not be added to your calendar until you reconnect.',
     'اتصال Google Drive قطع شود؟ بعد از قطع، پشتیبان خودکار در Drive گرفته نمی‌شود تا دوباره وصل شوی.':
       'Disconnect Google Drive? Automatic backups to Drive stop until you reconnect.',
+    'اجازه‌ی تقویم کامل نیست': 'Calendar permission is incomplete',
+    'در صفحه‌ی گوگل اجازه‌ی «دیدن، ویرایش، ساختن و حذف رویدادها» داده نشد؛ برای همین کارها در تقویمت ثبت نمی‌شوند (کارهای هم‌تیمی‌ها هم). یک‌بار اتصال را قطع کن، دوباره «اتصال با گوگل» را بزن و در صفحه‌ی گوگل همه‌ی تیک‌ها را بزن.':
+      'On the Google screen the “see, edit, create and delete events” permission was not given, so tasks (including teammates’ tasks) cannot be added to your calendar. Disconnect once, tap “Connect Google” again and tick every box on the Google screen.',
+    'وصل است ولی اجازه‌ی ساختن رویداد داده نشده؛ قطع کن، دوباره وصل شو و در صفحه‌ی گوگل همه‌ی تیک‌ها را بزن':
+      'Connected, but permission to create events was not given; disconnect, reconnect and tick every box on the Google screen',
     // toasts / misc
     'ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن': 'Automatic translation is unavailable',
     'تنظیمات منطقه ذخیره شد ✓': 'Region settings saved ✓', 'کار روی دستگاه ذخیره شد ✓': 'Task saved on this device ✓',

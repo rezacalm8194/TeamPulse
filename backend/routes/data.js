@@ -1242,7 +1242,7 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       todo: trimTodoHistoryForClient(savedTodo),
       server_changed: !baseEtag || baseEtag !== currentEtag,
       // ۱۴۰۵/۰۹/۲۰: نتیجه‌ی ثبت در Google Calendar صاحب حساب، تا هم‌تیمی بداند ثبت شد یا چرا نشد
-      gcal: gcalResult ? { pushed: gcalResult.pushed, failed: gcalResult.failed, skipped: gcalResult.skipped } : undefined,
+      gcal: gcalResult ? { pushed: gcalResult.pushed, failed: gcalResult.failed, skipped: gcalResult.skipped, error: gcalResult.error || null } : undefined,
     });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });

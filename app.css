@@ -7374,3 +7374,9 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-gcal-lost-x { width:30px; height:30px; border-radius:9px; border:1px solid var(--border2); background:var(--bg3); color:var(--text2); cursor:pointer; font-size:16px; }
 @keyframes tpGcalLostIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
 @media (max-width:520px) { .tp-gcal-lost { flex-direction:column; align-items:stretch; } .tp-gcal-lost-actions { justify-content:space-between; } }
+
+/* ستون‌های اختصاصی بایگانی (۱۴۰۵/۰۹/۲۰): عرض ثابت تا عنوان و مقدار له نشوند */
+.archive-sheet .archive-col-custom{width:130px;max-width:130px}
+.archive-sheet th.archive-col-custom{overflow:hidden;text-overflow:ellipsis}
+.archive-sheet .archive-col-need{width:160px}
+.archive-import-warn.is-strong{color:var(--red);font-weight:600}

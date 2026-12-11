@@ -57,12 +57,21 @@ function readEmail(accountId, database = db) {
   return (row && row.email) || '';
 }
 
+// ۱۴۰۵/۰۹/۲۰: در صفحه‌ی اجازه‌ی گوگل می‌شود تیک «دیدن و ویرایش رویدادها» را برداشت؛ آن‌وقت اتصال
+// برقرار است (ایمیل خوانده می‌شود) ولی ساختن رویداد با 403 رد می‌شود.
+function scopeCanWriteEvents(scope) {
+  const list = String(scope || '').split(/\s+/);
+  return list.some(s => /\/auth\/calendar(\.events)?$/.test(s));
+}
+
 function readStatus(accountId, database = db) {
   ensureGoogleCalendarOauthSchema(database);
-  const row = database.prepare('SELECT refresh_token, email FROM google_calendar_oauth WHERE account_id=?').get(accountId);
-  if (!row) return { connected: false, email: '', undecryptable: false };
+  const row = database.prepare('SELECT refresh_token, email, scope FROM google_calendar_oauth WHERE account_id=?').get(accountId);
+  if (!row) return { connected: false, email: '', undecryptable: false, canWrite: false, scope: '' };
   const plain = decryptSecret(row.refresh_token);
-  return { connected: !!plain, email: row.email || '', undecryptable: !plain };
+  // scope خالی (اتصال‌های قدیمی) = نامعلوم؛ فرض بر اجازه داشتن
+  const canWrite = !row.scope || scopeCanWriteEvents(row.scope);
+  return { connected: !!plain, email: row.email || '', undecryptable: !plain, canWrite, scope: row.scope || '' };
 }
 
 function deleteRefresh(accountId, database = db) {
@@ -102,8 +111,14 @@ async function exchangeCode({ accountId, code, redirectUri, codeVerifier }, fetc
   if (!json.access_token) throw fail(400, 'no_access_token');
   const email = await fetchCalendarEmail(json.access_token, fetchImpl);
   if (email) persistEmail(accountId, email);
-  require('./googleOauthEvents').recordGoogleOauthEvent({ accountId, service: 'calendar', event: 'connected', reason: json.refresh_token ? 'new_refresh_token' : 'kept_refresh_token', email });
+  const canWrite = scopeCanWriteEvents(json.scope);
+  if (json.scope) {
+    // scope همین اجازه را همیشه ذخیره کن (حتی وقتی refresh token تازه نیامد)
+    try { db.prepare('UPDATE google_calendar_oauth SET scope=? WHERE account_id=?').run(String(json.scope), accountId); } catch (_) {}
+  }
+  require('./googleOauthEvents').recordGoogleOauthEvent({ accountId, service: 'calendar', event: 'connected', reason: (json.refresh_token ? 'new_refresh_token' : 'kept_refresh_token') + (canWrite ? '' : ' · missing_events_scope'), email });
   return {
+    can_write: canWrite,
     access_token: json.access_token,
     expires_in: Number(json.expires_in) || 3600,
     scope: json.scope || '',
@@ -147,6 +162,7 @@ async function refreshAccess(accountId, fetchImpl = fetch) {
 }
 
 module.exports = {
+  scopeCanWriteEvents,
   ensureGoogleCalendarOauthSchema,
   persistRefresh,
   persistEmail,
