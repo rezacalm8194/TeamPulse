@@ -464,6 +464,16 @@ router.get('/users/:id', auth, adminOnly, (req, res) => {
     ensureAdminAccountColumns();
     const user = db.prepare("SELECT id,name,email,role,plan,is_active,created_at,updated_at,subscription_until FROM accounts WHERE id=?").get(req.params.id);
     if (!user) return res.status(404).json({ error: 'not found' });
+    // ۱۴۰۵/۰۹/۲۰: «ورود به‌جای کاربر» _sbUser را از همین پاسخ می‌سازد؛ بدون این فیلدها کارت «تکمیل حساب»
+    // برای مدیر «گوگل وصل نیست / شماره ثبت نشده» نشان می‌داد در حالی که برای خود کاربر وصل بود.
+    try {
+      const extra = db.prepare("SELECT phone, phone_verified_at, google_sub, google_email, business_name FROM accounts WHERE id=?").get(req.params.id) || {};
+      user.phone = extra.phone || '';
+      user.phone_verified = !!extra.phone_verified_at;
+      user.google_connected = !!extra.google_sub;
+      user.google_email = extra.google_email || '';
+      if (extra.business_name) user.business_name = extra.business_name;
+    } catch (_) { /* older schema */ }
     const clients = db.prepare("SELECT * FROM clients WHERE account_id=? AND is_archived=0").all(req.params.id);
     const payments = db.prepare("SELECT * FROM payments WHERE account_id=? ORDER BY created_at DESC LIMIT 20").all(req.params.id);
     // ۱۴۰۵/۰۹/۲۰: وضعیت و تاریخچه‌ی اتصال Google Calendar / Drive
