@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+require('./_currency-sandbox').patchVm(vm); // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب
 // DateService (تقویم حساب) را در هر sandbox نصب کن؛ توابع app.js به آن وابسته‌اند
 { const _cc = vm.createContext.bind(vm); vm.createContext = (o, ...r) => { const c = _cc(o, ...r); require('./_date-service-sandbox').installDateService(c, (o && o.META && o.META.calendarType) || 'jalali'); return c; }; }
 

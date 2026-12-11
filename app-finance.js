@@ -71,7 +71,7 @@ async function openEditPackage(id) {
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="ep-currency">${currencyOptions(p.currency || 'تومان')}</select>
+        <select class="form-select" id="ep-currency">${currencyOptions(p.currency || _mainCurrency())}</select>
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ کل</label>
@@ -165,7 +165,7 @@ async function deletePackage(id) {
   if (relatedPayments.length) {
     const payTotal = relatedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
     const choice = await _tpDialog({
-      message: `این خرید ${fa(relatedPayments.length)} پرداخت به مبلغ ${fmt(payTotal)} تومان دارد. چه کاری انجام شود؟`,
+      message: `این خرید ${fa(relatedPayments.length)} پرداخت به مبلغ ${fmt(payTotal)} ${_curLabel()} دارد. چه کاری انجام شود؟`,
       buttons: [
         { label: 'حذف خرید و پرداخت‌هایش', value: 'both', danger: true },
         { label: 'فقط خرید (پرداخت‌ها اعتبار مشتری بمانند)', value: 'pkg_only' },
@@ -233,7 +233,7 @@ async function openEditPayment(id) {
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="ep-currency">${currencyOptions(p.currency||'تومان')}</select>
+        <select class="form-select" id="ep-currency">${currencyOptions(p.currency||_mainCurrency())}</select>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
@@ -616,7 +616,7 @@ async function downloadServicesTemplate() {
       ['راهنما'],
       ['هر ردیف برگه «خدمات» یک خدمت یا محصول است. ردیف اول (عنوان ستون‌ها) را نگه دار.'],
       ['نام: الزامی. خدمت هم‌نام با فهرست فعلی دوباره اضافه نمی‌شود.'],
-      ['قیمت: اختیاری، به تومان و بدون واحد؛ مثل 75000000'],
+      [('قیمت: اختیاری، به '+_curLabel()+' و بدون واحد؛ مثل 75000000')],
       ['واحد: اختیاری؛ «عدد»، «کیلو» یا هر واحد دیگر مثل «بسته»'],
       [],
       ['نمونه:', '', ''],
@@ -845,7 +845,7 @@ async function saveGeneralPayment() {
     package_id: packageId,
     student_id: studentId,
     amount,
-    currency: document.getElementById('gp-currency')?.value || 'تومان',
+    currency: document.getElementById('gp-currency')?.value || _mainCurrency(),
     date,
     method: document.getElementById('gp-method')?.value,
     account_id: document.getElementById('gp-account')?.value || null,
@@ -950,7 +950,7 @@ async function openStudentIncomeHistory(studentId, kind) {
   const rows = payments.sort((a, b) => jalaliKey(b.date_jalali || '') - jalaliKey(a.date_jalali || '') || Number(b.id) - Number(a.id)).map(p => `<tr>
     <td>${DateService.disp(p.date_jalali) || '—'}</td>
     <td>${escapeHtml(p.pkg_label || '—')}</td>
-    <td><span class="amount amount-paid">${fmt(p.amount)} ${escapeHtml(p.currency || 'تومان')}</span></td>
+    <td><span class="amount amount-paid">${fmt(p.amount)} ${escapeHtml(p.currency || _mainCurrency())}</span></td>
     <td>${escapeHtml(p.account_label || '—')}</td>
     <td style="color:var(--text3);font-size:11px">${escapeHtml([p.note, p.method].filter(Boolean).join(' · ') || '—')}</td>
   </tr>`).join('') || `<tr><td colspan="5"><div class="empty">دریافتی برای این ${_entityWord()} ثبت نشده</div></td></tr>`;
@@ -1032,7 +1032,7 @@ function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
 
 function _paymentsMonthHeaderLabel(mk, stats) {
   const partial = stats.partial ? ' (تا اینجا)' : '';
-  let sum = `جمع ${fmt(stats.tomanSum)} تومان${partial}`;
+  let sum = `جمع ${fmt(stats.tomanSum)} ${_curLabel()}${partial}`;
   if (stats.fx.size) {
     sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
   }
@@ -1102,7 +1102,7 @@ function _purchasesMonthHeaderStats(rowsInSlice, allInMonth) {
 
 function _purchasesMonthHeaderLabel(mk, stats) {
   const partial = stats.partial ? ' (تا اینجا)' : '';
-  let sum = `جمع ${fmt(stats.tomanSum)} تومان${partial}`;
+  let sum = `جمع ${fmt(stats.tomanSum)} ${_curLabel()}${partial}`;
   if (stats.fx.size) {
     sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
   }
@@ -1553,7 +1553,7 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
     const familyBalanceLabel = f.totalBalance > 0 ? 'بدهی مشترک' : f.totalBalance < 0 ? 'اعتبار مشترک' : 'مانده مشترک';
     const members = _sortAccountStudentsDefault(f.members || []);
     const walletSummary = showWalletColumn
-      ? `<div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">کیف پول کل</div><div style="font-size:13px;font-weight:800;color:var(--blue)">${fmt(f.totalWallet)} ت</div></div>`
+      ? `<div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">کیف پول کل</div><div style="font-size:13px;font-weight:800;color:var(--blue)">${fmt(f.totalWallet)} ${_curShort()}</div></div>`
       : '';
   const balanceCell = (m) => (accountBalanceView ? studentAccountBalanceHtml(m.balance) : balanceHtml(m.balance));
   const walletTd = (m) => (showWalletColumn
@@ -1568,8 +1568,8 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
         ${familyActionsHtml(f.id)}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.015)">
-        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">قرارداد کل</div><div style="font-size:13px;font-weight:800;color:var(--text)">${fmt(f.totalAmount)} ت</div></div>
-        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">پرداخت‌شده کل</div><div style="font-size:13px;font-weight:800;color:var(--green)">${fmt(f.totalPaid)} ت</div></div>
+        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">قرارداد کل</div><div style="font-size:13px;font-weight:800;color:var(--text)">${fmt(f.totalAmount)} ${_curShort()}</div></div>
+        <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">پرداخت‌شده کل</div><div style="font-size:13px;font-weight:800;color:var(--green)">${fmt(f.totalPaid)} ${_curShort()}</div></div>
         ${walletSummary}
         <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">${familyBalanceLabel}</div><div style="font-size:13px;font-weight:800">${familyBalanceHtml(f.totalBalance)}</div></div>
       </div>
@@ -1807,7 +1807,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
       <td data-label="سررسید">
         <div>${DateService.disp(r.due_date_jalali)}</div>
       </td>
-      <td data-label="مبلغ">${r.amount ? fmt(r.amount) + ' ت' : '—'}</td>
+      <td data-label="مبلغ">${r.amount ? fmt(r.amount) + (' '+_curShort()+'') : '—'}</td>
       <td data-label="تکرار" style="color:var(--text2);font-size:11px">${r.repeat_months > 0 ? (Number(r.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(r.repeat_months)} ماه`) : 'یک‌بار'}</td>
       <td data-label="وضعیت">${statusBadge}</td>
       <td data-label="عملیات">
@@ -1851,7 +1851,7 @@ function openAddReminder(presetStudentId = null) {
         <input class="form-input jdate" id="r-date" placeholder="انتخاب تاریخ">
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ مورد انتظار (تومان)</label>
+        <label class="form-label">مبلغ مورد انتظار (${_curLabel()})</label>
         <input class="form-input amount-input" id="r-amount" type="number" placeholder="0">
       </div>
       <div class="form-group full">
@@ -1904,7 +1904,7 @@ async function markReminderPaid(id) {
     <p style="font-size:13px;margin-bottom:12px">آیا پرداخت "<b>${escapeHtml(typeof _displayReminderTitle === 'function' ? _displayReminderTitle(r.title) : (r.title || ''))}</b>" برای <b>${escapeHtml(r.name)} ${escapeHtml(r.lname)}</b> انجام شده؟</p>
     <div class="form-grid">
       <div class="form-group">
-        <label class="form-label">مبلغ دریافتی (تومان)</label>
+        <label class="form-label">مبلغ دریافتی (${_curLabel()})</label>
         <input class="form-input amount-input" id="rp-amount" type="number" value="${r.amount || 0}">
       </div>
       <div class="form-group">
@@ -2025,11 +2025,11 @@ function _openCyclePurchaseConfirm(spec, ctx) {
       <div class="form-group full">
         <div style="font-size:12.5px;color:var(--text2);line-height:1.9">
           خدمت: <b>${escapeHtml(ctx.service || '—')}</b> · سررسید: ${escapeHtml(spec.payment_due_date ? DateService.disp(spec.payment_due_date) : '—')}
-          ${prev ? `<br>مبلغ دوره قبل: ${fmt(prev)} تومان` : ''}
+          ${prev ? `<br>مبلغ دوره قبل: ${fmt(prev)} ${_curLabel()}` : ''}
         </div>
       </div>
       <div class="form-group full">
-        <label class="form-label">مبلغ این دوره (تومان) *</label>
+        <label class="form-label">مبلغ این دوره (${_curLabel()}) *</label>
         <input class="form-input amount-input" id="cyc-amount" type="number" min="0" value="${prev || ''}">
       </div>
       ${recurring ? `<div class="form-group full">
@@ -2063,7 +2063,7 @@ async function confirmCyclePurchase() {
     if (ok) {
       _cyclePurchaseDraft = null;
       closeModal();
-      if (changed && carry && amount > 0) showToast(`یادآوری دوره‌های بعد هم ${fmt(amount)} تومان شد`, 'success');
+      if (changed && carry && amount > 0) showToast(`یادآوری دوره‌های بعد هم ${fmt(amount)} ${_curLabel()} شد`, 'success');
     }
   } finally {
     window._savingNewPurchase = false;
@@ -2241,9 +2241,9 @@ async function openRenewalPriceIncrease() {
       <div class="form-group full" id="rpi-round-group">
         <label class="form-label">گرد کردن مبلغ جدید</label>
         <select class="form-select" id="rpi-round" onchange="renderRenewalPricePreview()">
-          <option value="100000">به نزدیک‌ترین ۱۰۰ هزار تومان</option>
-          <option value="1000000">به نزدیک‌ترین ۱ میلیون تومان</option>
-          <option value="1000">به نزدیک‌ترین هزار تومان</option>
+          <option value="100000">به نزدیک‌ترین ۱۰۰ هزار ${_curLabel()}</option>
+          <option value="1000000">به نزدیک‌ترین ۱ میلیون ${_curLabel()}</option>
+          <option value="1000">به نزدیک‌ترین هزار ${_curLabel()}</option>
         </select>
       </div>
     </div>
@@ -2308,7 +2308,7 @@ function renderRenewalPricePreview() {
   const params = _renewalParams();
   const label = document.getElementById('rpi-value-label');
   const input = document.getElementById('rpi-value');
-  if (label) label.textContent = params.mode === 'percent' ? 'درصد افزایش' : params.mode === 'add' ? 'مبلغ افزایش (تومان)' : 'مبلغ جدید (تومان)';
+  if (label) label.textContent = params.mode === 'percent' ? 'درصد افزایش' : params.mode === 'add' ? ('مبلغ افزایش ('+_curLabel()+')') : ('مبلغ جدید ('+_curLabel()+')');
   if (input) input.placeholder = params.mode === 'percent' ? 'مثلاً ۲۰' : 'مثلاً ۱,۰۰۰,۰۰۰';
   const quick = document.getElementById('rpi-quick');
   if (quick) quick.style.display = params.mode === 'percent' ? 'flex' : 'none';
@@ -2362,7 +2362,7 @@ function _renewalSyncChecks() {
   const summary = document.getElementById('rpi-summary');
   if (summary) {
     summary.innerHTML = picked
-      ? `<b>${fa(picked)}</b> از ${fa(rows.length)} مورد تغییر می‌کند · جمع یک دوره: ${fmt(before)} ← <b>${fmt(after)}</b> تومان <span style="color:var(--green)">(${after >= before ? '+' : '−'}${fmt(Math.abs(after - before))})</span>`
+      ? `<b>${fa(picked)}</b> از ${fa(rows.length)} مورد تغییر می‌کند · جمع یک دوره: ${fmt(before)} ← <b>${fmt(after)}</b> ${_curLabel()} <span style="color:var(--green)">(${after >= before ? '+' : '−'}${fmt(Math.abs(after - before))})</span>`
       : (params.valid || Object.keys(_renewalManual).length
         ? 'موردی برای تغییر انتخاب نشده.'
         : 'مقدار افزایش را بنویس یا مبلغ جدید هر نفر را در جدول وارد کن.');
@@ -2548,7 +2548,7 @@ function _partyTxKindLabel(view, it) {
 
 // مقدار متنی هر ستون (بدون HTML) — مشترک بین جدول، چاپ و کپی.
 function _partyTxCellText(view, it, key, cols) {
-  const money = (n, cur) => `${fmt(n)}${cur && cur !== 'تومان' ? ' ' + cur : ''}`;
+  const money = (n, cur) => `${fmt(n)}${cur && cur !== _mainCurrency() ? ' ' + cur : ''}`;
   switch (key) {
     case 'date': return DateService.disp(it.date) || it.date || '—';
     case 'member': return it.memberName || '—';
@@ -2727,7 +2727,7 @@ function _refreshPartyTxView(view) {
   const lastAffecting = view.items.filter(it => it.affectsBalance).pop();
   view.closingBalance = lastAffecting ? lastAffecting.running : opening;
   view.periodPurchases = view.items.reduce((sum, it) => sum + (it.kind === 'purchase' ? Number(it.debit || 0) : 0), 0);
-  view.periodPaid = view.items.reduce((sum, it) => sum + (it.kind === 'payment' && it.currency === 'تومان' ? Number(it.credit || 0) : 0), 0);
+  view.periodPaid = view.items.reduce((sum, it) => sum + (it.kind === 'payment' && it.currency === _mainCurrency() ? Number(it.credit || 0) : 0), 0);
   view.statPurchases = view.period === 'all' ? view.totalAmount : view.periodPurchases;
   view.statPaid = view.period === 'all' ? view.totalPaid : view.periodPaid;
 }
@@ -2795,8 +2795,8 @@ function applyPartyTxCustomPeriod() {
   const thead = document.querySelector('#tx-invoice-sheet thead');
   const tbody = document.querySelector('#tx-invoice-sheet tbody');
   if (periodNote) periodNote.textContent = view.periodLabel || '';
-  if (purch) purch.textContent = `${fmt(view.statPurchases)} ت`;
-  if (paid) paid.textContent = `${fmt(view.statPaid)} ت`;
+  if (purch) purch.textContent = `${fmt(view.statPurchases)} ${_curShort()}`;
+  if (paid) paid.textContent = `${fmt(view.statPaid)} ${_curShort()}`;
   if (thead) thead.innerHTML = _partyTxHeadHtml(view);
   if (tbody) tbody.innerHTML = _partyTxRowsHtml(view);
   _partyTxScrollToEnd();
@@ -2818,12 +2818,12 @@ function _partyTxPublicDesc(it) {
 function _buildPartyTxItems(payload) {
   const items = [];
   const supplierMode = payload.mode === 'supplier';
-  const money = (n, cur) => `${fmt(n)}${cur && cur !== 'تومان' ? ' ' + cur : ''}`;
+  const money = (n, cur) => `${fmt(n)}${cur && cur !== _mainCurrency() ? ' ' + cur : ''}`;
   (payload.sales || []).forEach(p => {
     const amount = supplierMode
       ? Number(p.total_amount || 0)
       : Number(p.total_amount || 0) + Number(p.initial_cost || 0);
-    const currency = supplierMode ? (p.currency || 'تومان') : (p.currency || 'تومان');
+    const currency = supplierMode ? (p.currency || _mainCurrency()) : (p.currency || _mainCurrency());
     const start = (supplierMode ? p.date_jalali : p.start_date) || '';
     let periodText = '';
     const months = Number(p.repeat_months || 0);
@@ -2860,11 +2860,11 @@ function _buildPartyTxItems(payload) {
       debit: amount,
       credit: 0,
       currency,
-      affectsBalance: supplierMode ? currency === 'تومان' : true,
+      affectsBalance: supplierMode ? currency === _mainCurrency() : true,
     });
   });
   (payload.payments || []).forEach(p => {
-    const currency = p.currency || 'تومان';
+    const currency = p.currency || _mainCurrency();
     const payLabel = _partyTxPaymentLabel(p.pkg_label);
     const methodText = [p.method, p.account_label].filter(Boolean).join(' · ');
     items.push({
@@ -2882,7 +2882,7 @@ function _buildPartyTxItems(payload) {
       debit: 0,
       credit: Number(p.amount || 0),
       currency,
-      affectsBalance: currency === 'تومان',
+      affectsBalance: currency === _mainCurrency(),
     });
   });
   items.sort((a, b) => {
@@ -2937,7 +2937,7 @@ function _partyTxModalHtml(view) {
     ? '<div class="tx-tpl-warn">🔒 این قالب یادداشت‌های داخلی شما را هم نشان می‌دهد؛ برای ارسال به مشتری نیست.</div>'
     : '';
   const walletCard = Number(view.wallet || 0)
-    ? `<div class="tx-invoice-stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ت</div></div>`
+    ? `<div class="tx-invoice-stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ${_curShort()}</div></div>`
     : '';
   const status = Number(view.balance || 0);
   return `
@@ -2984,8 +2984,8 @@ function _partyTxModalHtml(view) {
         ${internalWarn}
       </div>
       <div class="tx-invoice-stats">
-        <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ت</div></div>
-        <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ت</div></div>
+        <div class="tx-invoice-stat"><div class="k">جمع خرید</div><div class="v" id="tx-stat-purchases">${fmt(view.statPurchases)} ${_curShort()}</div></div>
+        <div class="tx-invoice-stat"><div class="k" id="tx-stat-paid-k">جمع ${_partyTxPayWord(view)}</div><div class="v" id="tx-stat-paid" style="color:var(--green)">${fmt(view.statPaid)} ${_curShort()}</div></div>
         ${walletCard}
         <div class="tx-invoice-stat tx-status ${status > 0 ? 'debt' : status < 0 ? 'credit' : 'settled'}"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div><div class="k">${escapeHtml(_partyTxStatusTitle(view, status))}</div></div>
       </div>
@@ -3051,13 +3051,13 @@ th{background:#f3f4f6;font-size:11px;color:#4b5563;border-bottom:1px solid #d1d5
 <div class="party"><div class="party-name">${escapeHtml(view.partyName)}</div>${view.partySub ? `<div class="party-sub">${escapeHtml(view.partySub)}</div>` : ''}</div>
 ${internal ? '<div class="internal">نسخه‌ی داخلی — شامل یادداشت‌های داخلی؛ برای ارسال به مشتری نیست.</div>' : ''}
 <div class="stats">
-  <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} تومان</div></div>
-  <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} تومان</div></div>
-  ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} تومان</div></div>` : ''}
+  <div class="stat"><div class="k">جمع خرید دوره</div><div class="v">${fmt(view.statPurchases)} ${_curLabel()}</div></div>
+  <div class="stat"><div class="k">جمع ${_partyTxPayWord(view)} دوره</div><div class="v">${fmt(view.statPaid)} ${_curLabel()}</div></div>
+  ${Number(view.wallet || 0) ? `<div class="stat"><div class="k">کیف پول</div><div class="v">${fmt(view.wallet)} ${_curLabel()}</div></div>` : ''}
   <div class="stat"><div class="k">وضعیت حساب</div><div class="v">${escapeHtml(_partyTxBalanceText(view, status))}</div></div>
 </div>
 <table><thead><tr>${headCols.map(k => `<th>${escapeHtml(byKey[k] || k)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
-<div class="foot"><span>${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}</span><strong>${escapeHtml(_partyTxBalanceText(view, status))} تومان</strong></div>
+<div class="foot"><span>${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}</span><strong>${escapeHtml(_partyTxBalanceText(view, status))} ${_curLabel()}</strong></div>
 <div class="sign"><div>مهر و امضای صادرکننده<span></span></div><div>${view.mode === 'supplier' ? 'رسید تأمین‌کننده' : 'رسید مشتری'}<span></span></div></div>
 ${printScript}</body></html>`;
 }
@@ -3121,8 +3121,8 @@ function _partyTxPlainText(view) {
   });
   if (!(view.items || []).length) lines.push('خرید یا پرداختی ثبت نشده');
   if (view.hasOpening) lines.push(`مانده پایان دوره: ${_partyTxBalanceText(view, view.closingBalance)}`);
-  if (Number(view.wallet || 0)) lines.push(`کیف پول: ${fmt(view.wallet)} تومان`);
-  lines.push(`${_partyTxStatusTitle(view, status)}: ${_partyTxBalanceText(view, status)} تومان`);
+  if (Number(view.wallet || 0)) lines.push(`کیف پول: ${fmt(view.wallet)} ${_curLabel()}`);
+  lines.push(`${_partyTxStatusTitle(view, status)}: ${_partyTxBalanceText(view, status)} ${_curLabel()}`);
   return lines.filter(line => line !== undefined && line !== null).join('\n');
 }
 
@@ -3223,7 +3223,7 @@ async function openFamilySalesHistory(familyId) {
   if (!data) return showToast('گروه پیدا نشد', 'error');
   const totals = new Map();
   data.sales.forEach(p => totals.set(_moneyCurrency(p.currency), (totals.get(_moneyCurrency(p.currency)) || 0) + Number(p.total_amount || 0)));
-  const totalLabel = [...totals].map(([currency, amount]) => `${fmt(amount)} ${escapeHtml(currency)}`).join(' + ') || '۰ تومان';
+  const totalLabel = [...totals].map(([currency, amount]) => `${fmt(amount)} ${escapeHtml(currency)}`).join(' + ') || ('۰ '+_curLabel()+'');
   const rows = data.sales.length ? data.sales.map(p => `<tr>
     <td>${escapeHtml(`${p.member?.name || ''} ${p.member?.lname || ''}`.trim())}</td>
     <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label || '—')}</span></td>
@@ -3243,12 +3243,12 @@ async function openFamilyPaymentsHistory(familyId) {
   const data = await getFamilyFinancialHistory(familyId);
   if (!data) return showToast('گروه پیدا نشد', 'error');
   const totals = new Map();
-  data.payments.forEach(p => totals.set(p.currency || 'تومان', (totals.get(p.currency || 'تومان') || 0) + Number(p.amount || 0)));
-  const totalLabel = [...totals].map(([currency, amount]) => `${fmt(amount)} ${escapeHtml(currency)}`).join(' + ') || '۰ تومان';
+  data.payments.forEach(p => totals.set(p.currency || _mainCurrency(), (totals.get(p.currency || _mainCurrency()) || 0) + Number(p.amount || 0)));
+  const totalLabel = [...totals].map(([currency, amount]) => `${fmt(amount)} ${escapeHtml(currency)}`).join(' + ') || ('۰ '+_curLabel()+'');
   const rows = data.payments.length ? data.payments.map(p => `<tr>
     <td>${escapeHtml(`${p.member?.name || ''} ${p.member?.lname || ''}`.trim())}</td>
     <td>${escapeHtml(p.pkg_label || 'مانده فعلی')}</td>
-    <td><span class="amount amount-paid">${fmt(p.amount)} ${escapeHtml(p.currency || 'تومان')}</span></td>
+    <td><span class="amount amount-paid">${fmt(p.amount)} ${escapeHtml(p.currency || _mainCurrency())}</span></td>
     <td>${DateService.disp(p.date_jalali) || '—'}</td>
     <td style="color:var(--text3);font-size:11px">${escapeHtml([p.note, p.method].filter(Boolean).join(' · '))}</td>
   </tr>`).join('') : `<tr><td colspan="5"><div class="empty">دریافتی از اعضای این گروه ثبت نشده</div></td></tr>`;
@@ -3275,7 +3275,7 @@ async function openEditReminder(id) {
         <input class="form-input jdate" id="er-date" value="${r.due_date_jalali}">
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ مورد انتظار (تومان)</label>
+        <label class="form-label">مبلغ مورد انتظار (${_curLabel()})</label>
         <input class="form-input amount-input" id="er-amount" type="number" value="${r.amount || 0}">
       </div>
       <div class="form-group full">

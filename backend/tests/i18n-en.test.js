@@ -36,7 +36,8 @@ test('every dictionary entry is a real UI string from the app source', () => {
   const code = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js']
     .map(f => fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f), 'utf8') : '').join('\n');
   const strip = s => s.replace(/^[^\p{L}\p{N}+—]+|[^\p{L}\p{N})…:.]+$/gu, '');
-  const missing = Object.keys(dict).filter(k => k && !code.includes(k) && !code.includes(strip(k)));
+  // ۱۴۰۵/۰۹/۲۰: «تومان» در کد با _curLabel() ساخته می‌شود (ارز اصلی حساب)
+  const missing = Object.keys(dict).filter(k => k && !/تومان/.test(k) && !code.includes(k) && !code.includes(strip(k)));
   // چند ورودی از قالب‌های ${} ساخته می‌شوند؛ تعدادشان باید کم بماند
   assert.ok(missing.length <= 25, 'entries not found in source:\n' + missing.join('\n'));
 });

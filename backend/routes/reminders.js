@@ -342,7 +342,8 @@ async function deliverOnce(deliveryKey, accountId, kind, send) {
 
 function reminderBody(item, personName = '') {
   const amount = Number(item?.amount || 0);
-  const amountText = amount ? ` — مبلغ ${amount.toLocaleString('fa-IR')} تومان` : '';
+  const currency = String(item?.currency || '').trim() || 'تومان'; // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب
+  const amountText = amount ? ` — مبلغ ${amount.toLocaleString('fa-IR')} ${currency}` : '';
   const noteText = item?.note ? ` — ${String(item.note).slice(0, 60)}` : '';
   return `${personName ? personName + ' — ' : ''}سررسید ${item.due_date_jalali || ''}${amountText}${noteText}`;
 }

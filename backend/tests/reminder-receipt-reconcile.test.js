@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+require('./_currency-sandbox').patchVm(vm); // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب
 
 const root = path.resolve(__dirname, '..', '..');
 const appSource = fs.readFileSync(path.join(root, 'app.js'), 'utf8');

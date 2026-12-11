@@ -1,6 +1,9 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableExtensions EnableDelayedExpansion
+rem git must not open a pager (the ":" prompt that stopped the deploy)
+set "GIT_PAGER=cat"
+set "PAGER=cat"
 
 rem Always run from a TEMP copy. git checkout/pull can replace this file on
 rem disk mid-flight; CMD would then continue reading a different bat and crash

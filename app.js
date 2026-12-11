@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0dd3c0a90e';
+const TP_ASSET_V = 'tp83998d3ec0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -189,7 +189,7 @@ function _syncSupplierPaymentExpense(payment) {
     supplier_id: payment.supplier_id,
     supplier_payment_id: payment.id,
     purchase_id: payment.purchase_id || null,
-    currency: payment.currency || 'تومان',
+    currency: payment.currency || _mainCurrency(),
     updated_at: new Date().toISOString(),
   };
   if (expense) Object.assign(expense, data);
@@ -722,6 +722,44 @@ const RESTORE_SIGNATURE_KEY = 'tp_restore_expected_signature';
 const SERVER_SYNC_PENDING_PREFIX = 'tp_pending_server_sync_';
 const SERVER_SYNC_BASELINE_PREFIX = 'tp_server_sync_baseline_';
 const _ALL_CURRENCIES = ['تومان', 'درهم', 'دلار', 'یورو'];
+// ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب (META.mainCurrency، پیش‌فرض تومان) + همه‌ی ارزهای جهانی.
+// چهار ارز قدیمی با نام فارسی ذخیره می‌شوند (سازگار با داده‌های فعلی)؛ بقیه با کد سه‌حرفی ISO (مثلاً GBP، TRY).
+const _FA_CURRENCY_CODE = { 'تومان': 'IRT', 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };
+const _COMMON_CURRENCY_CODES = ['GBP', 'TRY', 'CAD', 'AUD', 'CHF', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'IQD', 'AFN', 'CNY', 'JPY', 'INR', 'RUB', 'SEK', 'NOK', 'DKK', 'MYR', 'SGD', 'NZD', 'GEL', 'AMD', 'AZN'];
+function _isKnownCurrency(v) {
+  const s = String(v || '').trim();
+  return _ALL_CURRENCIES.includes(s) || /^[A-Z]{3}$/.test(s);
+}
+function _mainCurrency() {
+  let c = '';
+  try { c = String((META && META.mainCurrency) || ''); } catch (e) {} // META قبل از تعریف (TDZ) خطا می‌دهد
+  if (!c) { try { c = String((_db && _db.meta && _db.meta.mainCurrency) || ''); } catch (e) {} }
+  c = c.trim();
+  return _isKnownCurrency(c) ? c : 'تومان';
+}
+// نامی که کنار مبلغ نوشته می‌شود: همان مقدار ذخیره‌شده (تومان / درهم / GBP …)
+function _curLabel(c) { return c == null || c === '' ? _mainCurrency() : String(c); }
+// نسخه‌ی کوتاه در جدول‌ها: «ت» برای تومان، بقیه همان نام
+function _curShort() { const c = _mainCurrency(); return c === 'تومان' ? 'ت' : c; }
+// همه‌ی کدهای ارز (از مرورگر اگر پشتیبانی کند، وگرنه فهرست رایج)
+function _worldCurrencyCodes() {
+  let list = [];
+  try { if (typeof Intl.supportedValuesOf === 'function') list = Intl.supportedValuesOf('currency'); } catch (e) {}
+  if (!list || !list.length) list = _COMMON_CURRENCY_CODES.slice();
+  const skip = new Set(['IRR', 'IRT', ...Object.values(_FA_CURRENCY_CODE)]);
+  return [...new Set(list.filter(c => /^[A-Z]{3}$/.test(c) && !skip.has(c)))];
+}
+let _curNamesFa = null;
+function _currencyDisplayName(c) {
+  const s = String(c || '');
+  if (_ALL_CURRENCIES.includes(s)) return s;
+  try {
+    _curNamesFa ||= new Intl.DisplayNames([(typeof META !== 'undefined' && META && META.appLanguage === 'en') ? 'en' : 'fa'], { type: 'currency' });
+    const n = _curNamesFa.of(s);
+    if (n && n !== s) return `${s} — ${n}`;
+  } catch (e) {}
+  return s;
+}
 
 const DEFAULT_PKG_TYPES = [
   { id:1, key:'coaching', label:'کوچینگ', color:'#7c6af7' },
@@ -896,10 +934,10 @@ function _pkgTypeUnitHint(pt) {
 
 function _moneyCurrency(v) {
   const s = String(v || '').trim();
-  return _ALL_CURRENCIES.includes(s) ? s : 'تومان';
+  return _isKnownCurrency(s) ? s : _mainCurrency();
 }
 function _isTomanCurrency(v) {
-  return _moneyCurrency(v) === 'تومان';
+  return _moneyCurrency(v) === _mainCurrency();
 }
 function _packageQuantity(p) {
   const n = Math.round(Number(p?.quantity));
@@ -922,7 +960,7 @@ function _fxBooksFrom(packages, payments) {
   const books = new Map();
   const bump = (currency, field, amount) => {
     const cur = _moneyCurrency(currency);
-    if (cur === 'تومان') return;
+    if (cur === _mainCurrency()) return;
     const n = Number(amount) || 0;
     if (!n && field !== 'contract') return;
     const row = books.get(cur) || { currency: cur, contract: 0, paid: 0 };
@@ -1383,7 +1421,7 @@ function _migrate(d) {
     const parts=[s.description,s.address,s.main_need,...importedDescriptions].map(x=>String(x||'').trim()).filter(Boolean);
     s.description=[...new Set(parts)].join('\n');
   });
-  d.payments.forEach(p=>{if(!p.currency)p.currency='تومان';});
+  { const _mc = (d.meta && _isKnownCurrency(d.meta.mainCurrency)) ? d.meta.mainCurrency : 'تومان'; d.payments.forEach(p=>{if(!p.currency)p.currency=_mc;}); }
   d.packages.forEach(p=>{if(p.initial_cost===undefined)p.initial_cost=0;});
   _dedupeExactPackages(d);
   _dedupePackageTypeIds(d);
@@ -3112,9 +3150,9 @@ function _supplierListSummary(raw) {
   let purchaseToman = 0;
   let paidToman = 0;
   purchases.forEach(p => {
-    if ((p.currency || 'تومان') === 'تومان') purchaseToman += _supplierPurchaseTotal(p);
+    if ((p.currency || _mainCurrency()) === _mainCurrency()) purchaseToman += _supplierPurchaseTotal(p);
   });
-  payments.forEach(e => { if ((e.currency || 'تومان') === 'تومان') paidToman += Number(e.amount) || 0; });
+  payments.forEach(e => { if ((e.currency || _mainCurrency()) === _mainCurrency()) paidToman += Number(e.amount) || 0; });
   const balance = purchaseToman - paidToman;
   return {
     ...s,
@@ -3254,7 +3292,7 @@ function _studentFinanceBlockMessage(counts) {
   if (counts.payments) parts.push(`${fa(counts.payments)} پرداخت`);
   if (counts.wallet || counts.walletBalance) {
     if (counts.wallet) parts.push(`${fa(counts.wallet)} تراکنش کیف پول`);
-    if (counts.walletBalance) parts.push(`اعتبار کیف پول ${fmt(counts.walletBalance)} تومان`);
+    if (counts.walletBalance) parts.push(`اعتبار کیف پول ${fmt(counts.walletBalance)} ${_curLabel()}`);
   }
   const detail = parts.join(' و ') || 'سابقه مالی';
   return `این مشتری ${detail} دارد. حذف او سوابق مالی و گزارش درآمد ماه‌های گذشته را تغییر می‌دهد. به‌جای حذف، بایگانی کن تا حسابش حفظ شود.`;
@@ -4012,7 +4050,7 @@ window.api = {
         const row={id:pkgId,student_id:id,type_id:pkg.type_id,staff_id:pkg.staff_id||null,total_amount:pkg.total_amount||0,initial_cost:pkg.initial_cost||0,repeat_months:pkg.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(pkg),note:pkg.note||'',created_at:createdAt,..._packageDeferPersist(pkg)};
         _db.packages.push(row);
         _enqueueDurableBusinessDelta('packages', row, 'upsert');
-        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:'تومان',date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
+        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
         _createRepeatReminder(id,pkgId,pkg,p.date);
       });
       _reconcileStudentPaymentReminders(id);
@@ -4063,7 +4101,7 @@ window.api = {
           target.updated_at = new Date().toISOString();
           _enqueueDurableBusinessDelta('packages', target, 'upsert');
         }
-        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:s.id,amount:pkg.current_payment,currency:'تومان',date_jalali:s.date_jalali||'',method:'کارت',note:'پرداخت ثبت‌شده هنگام ویرایش',created_at:new Date().toISOString()});}
+        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:s.id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:s.date_jalali||'',method:'کارت',note:'پرداخت ثبت‌شده هنگام ویرایش',created_at:new Date().toISOString()});}
         _syncPackageReminder(s.id,pkgId,target,target.start_date);
       });
       _reconcileStudentPaymentReminders(s.id);
@@ -4138,7 +4176,7 @@ window.api = {
           unit_price: Number(it.unit_price) || 0,
         })),
         total_amount: total,
-        currency: p.currency || 'تومان',
+        currency: p.currency || _mainCurrency(),
         due_date: p.due_date || p.due_date_jalali || '',
         invoice_no: String(p.invoice_no || '').trim(),
         note: String(p.note || '').trim(),
@@ -4201,7 +4239,7 @@ window.api = {
   },
 
   payments: {
-    add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||'تومان',date_jalali:p.date,method:p.method||'',account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true}); },
+    add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||_mainCurrency(),date_jalali:p.date,method:p.method||'',account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true}); },
     update: (p)=>{ const pay=_db.payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,currency:p.currency??pay.currency,date_jalali:p.date??pay.date_jalali,method:p.method??pay.method,account_id:Object.prototype.hasOwnProperty.call(p,'account_id')?p.account_id:pay.account_id,note:p.note??pay.note,package_id:Object.prototype.hasOwnProperty.call(p,'package_id')?p.package_id:pay.package_id,updated_at:new Date().toISOString()});_enqueueDurableBusinessDelta('payments', pay, 'upsert');_reconcileStudentPaymentReminders(pay.student_id, pay);_save(true,{urgent:true});} return _P({ok:true}); },
     delete: (id)=>{ const row=(_db.payments||[]).find(x=>x.id===id); _db.payments=_db.payments.filter(x=>x.id!==id); if(row) _enqueueDurableBusinessDelta('payments', row, 'delete'); _save(); return _P({ok:true}); },
     getByStudent: (sid)=>_P(_sortPaymentsNewestFirst(_rowsForStudent('payments',sid)).map(p=>{const pkg=_db.packages.find(x=>x.id===p.package_id);const pt=pkg?(_db.package_types||[]).find(t=>String(t.id)===String(pkg.type_id)):null;const account=(_db.financial_accounts||[]).find(a=>String(a.id)===String(p.account_id));return{...p,pkg_label:pt?pt.label:'مانده فعلی',account_label:account?account.name:''};})),
@@ -4286,7 +4324,7 @@ window.api = {
       const r=_db.reminders.find(x=>String(x.id)===String(p.id)); if(!r)return _P({ok:false,error:'یادآوری پیدا نشد'});
       const next = r.repeat_months>0 ? _nextFuturePaymentReminderDate(r.due_date_jalali,r.repeat_months) : '';
       if(r.repeat_months>0&&!next)return _P({ok:false,error:'تاریخ سررسید یادآوری معتبر نیست'});
-      if(p.record_payment&&p.amount>0){_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:'تومان',date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
+      if(p.record_payment&&p.amount>0){_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:_mainCurrency(),date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
       const pkg = r.package_id ? _db.packages.find(x=>String(x.id)===String(r.package_id)) : null;
       if(r.repeat_months>0){
         r.due_date_jalali=next;
@@ -4369,7 +4407,7 @@ window.api = {
       const earnerCandidates=summaries.map(s=>{
         // Indexed lookup: filtering the whole payments/packages arrays per
         // customer made this O(customers × rows) on large workspaces.
-        const sp=_rowsForStudent('payments', s.id).filter(p=>(p.currency||'تومان')==='تومان');
+        const sp=_rowsForStudent('payments', s.id).filter(p=>(p.currency||_mainCurrency())===_mainCurrency());
         const pkg=_rowsForStudent('packages', s.id);
         const startDays=pkg.map(p=>_dayNum(p.start_date)).filter(d=>d!=null);
         const payDays=sp.map(p=>_dayNum(p.date_jalali)).filter(d=>d!=null);
@@ -4394,7 +4432,7 @@ window.api = {
       const upcomingReminders=_pendingPaymentReminderCount(_db.reminders);
       const monthMap={};
       // ماه‌ها به تقویم حساب (شمسی یا میلادی) — jy/jm یعنی سال/ماهِ همان تقویم
-      _db.payments.filter(p=>(p.currency||'تومان')==='تومان').forEach(p=>{const mo=DateService.monthOf(p.date_jalali);if(!mo)return;const jy=mo.y,jm=mo.m;const k=jy*100+jm;monthMap[k]=(monthMap[k]||0)+(p.amount||0);});
+      _db.payments.filter(p=>(p.currency||_mainCurrency())===_mainCurrency()).forEach(p=>{const mo=DateService.monthOf(p.date_jalali);if(!mo)return;const jy=mo.y,jm=mo.m;const k=jy*100+jm;monthMap[k]=(monthMap[k]||0)+(p.amount||0);});
       const _acctMonths=DateService.monthNames();
       const faNum=n=>String(n).replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[+d]);
       const monthlyIncome=Object.entries(monthMap).map(([k,total])=>{const jy=Math.floor(+k/100),jm=+k%100;return{jy,jm,total,label:`${_acctMonths[jm-1]} ${faNum(jy)}`};}).sort((a,b)=>(b.jy*100+b.jm)-(a.jy*100+a.jm));
@@ -9368,7 +9406,7 @@ const COLORS = ['#7c6af7','#3ecf8e','#f87171','#60a5fa','#fbbf24','#f472b6','#34
 let META = {};
 let PKG_TYPES = [];
 let FAMILIES = [];
-let CURRENCIES = ['تومان'];
+let CURRENCIES = [_mainCurrency()];
 let allStudents = [];
 // safe pages list (don't restore admin panel from refresh unless admin)
 const _SAFE_RESTORE_PAGES = ['home','students','suppliers','payments','sessions','families','reminders',
@@ -10710,23 +10748,23 @@ function _backupProgressFinish(ok, detail = '') {
 }
 function balanceHtml(balance, isSupplier) {
   if (isSupplier) {
-    if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ت (ما بدهکار)</span>`;
-    if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ت (ما طلبکار)</span>`;
+    if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ${_curShort()} (ما بدهکار)</span>`;
+    if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} (ما طلبکار)</span>`;
     return `<span class="amount amount-paid">تسویه</span>`;
   }
-  if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ت</span>`;
-  if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ت طلب</span>`;
+  if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ${_curShort()}</span>`;
+  if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} طلب</span>`;
   return `<span class="amount amount-paid">تسویه</span>`;
 }
 function familyBalanceHtml(balance) {
-  if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ت بدهی</span>`;
-  if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ت اعتبار</span>`;
+  if (balance > 0) return `<span class="amount amount-debt">${fmt(balance)} ${_curShort()} بدهی</span>`;
+  if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} اعتبار</span>`;
   return `<span class="amount amount-paid">تسویه</span>`;
 }
 function mstuStatusLine(balance) {
   let color, label, amt = '';
-  if (balance > 0)      { color = 'var(--red)';   label = 'بدهکار'; amt = fmt(balance) + ' تومان'; }
-  else if (balance < 0) { color = 'var(--blue)';  label = 'طلبکار'; amt = fmt(-balance) + ' تومان'; }
+  if (balance > 0)      { color = 'var(--red)';   label = 'بدهکار'; amt = fmt(balance) + (' '+_curLabel()+''); }
+  else if (balance < 0) { color = 'var(--blue)';  label = 'طلبکار'; amt = fmt(-balance) + (' '+_curLabel()+''); }
   else                  { color = 'var(--green)'; label = 'تسویه'; }
   return `<div class="mstu-status-line" style="color:${color}">
     <span class="dot" style="background:${color}"></span>
@@ -10746,10 +10784,10 @@ function statusHtml(balance, isSupplier) {
 }
 function studentAccountBalanceHtml(balance) {
   if (balance > 0) {
-    return `<div class="stu-balance-cell"><span class="amount amount-debt">${fmt(balance)} ت</span><span class="stu-balance-tag">بدهکار</span></div>`;
+    return `<div class="stu-balance-cell"><span class="amount amount-debt">${fmt(balance)} ${_curShort()}</span><span class="stu-balance-tag">بدهکار</span></div>`;
   }
   if (balance < 0) {
-    return `<div class="stu-balance-cell"><span class="amount balance-credit">${fmt(-balance)} ت</span><span class="stu-balance-tag">طلبکار</span></div>`;
+    return `<div class="stu-balance-cell"><span class="amount balance-credit">${fmt(-balance)} ${_curShort()}</span><span class="stu-balance-tag">طلبکار</span></div>`;
   }
   return `<span class="amount amount-paid">تسویه</span>`;
 }
@@ -11410,7 +11448,7 @@ async function renderHome() {
   try {
     const thisMonth = DateService.monthOf(today) || DateService.currentMonth(); // تقویم حساب
     ((_db.payments || [])).forEach(p => {
-      if ((p.currency || 'تومان') !== 'تومان') return;
+      if ((p.currency || _mainCurrency()) !== _mainCurrency()) return;
       const amt = Number(p.amount || 0);
       if (String(p.date_jalali || '') === today) todayIncome += amt;
       if (DateService.inMonth(p.date_jalali, thisMonth)) monthIncome += amt;
@@ -11562,8 +11600,8 @@ async function renderHome() {
       <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(pendingPayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
       <section class="home-card home-finance"><div class="home-card-head"><h3>گزارش مالی و دسترسی سریع</h3><button class="home-link" onclick="_homeNavigate('dashboard')">مدیریت مالی کامل</button></div>
         <div class="home-stats" aria-label="خلاصه مالی" style="margin-bottom:10px">
-          <div><strong>${fmt(todayIncome)}</strong><span>دریافتی امروز (تومان)</span></div>
-          <div><strong>${fmt(monthIncome)}</strong><span>درآمد این ماه (تومان)</span></div>
+          <div><strong>${fmt(todayIncome)}</strong><span>دریافتی امروز (${_curLabel()})</span></div>
+          <div><strong>${fmt(monthIncome)}</strong><span>درآمد این ماه (${_curLabel()})</span></div>
           <div><strong>${_homeFa(pendingPayReminders.length)}</strong><span>یادآوری پرداخت</span></div>
         </div>
         <div class="home-quick-actions">
@@ -12187,12 +12225,12 @@ function studentAccountOverviewHtml(students, filtered, {
     <div class="stat-card s-green">
       <div class="stat-label">کل دریافتی</div>
       <div class="stat-value">${financeReady ? fmt(totalPaid) : '—'}</div>
-      <div class="stat-sub">تومان</div>
+      <div class="stat-sub">${_curLabel()}</div>
     </div>
     <div class="stat-card s-red">
       <div class="stat-label">کل مانده بدهی</div>
       <div class="stat-value">${financeReady ? fmt(totalDebt) : '—'}</div>
-      <div class="stat-sub">تومان</div>
+      <div class="stat-sub">${_curLabel()}</div>
     </div>
     ${fourthStat}
   </div>
@@ -12570,8 +12608,8 @@ function studentTimeline(studentId) {
   const excerpt=text=>String(text||'').replace(/<[^>]*>/g,'').trim().slice(0,140);
   const add=(type,row,date,title,summary)=>events.push({type,id:row.id,date_jalali:date||studentIsoJalali(row.created_at||row.updated_at),title,summary:excerpt(summary),timestamp:row.created_at||row.updated_at||''});
   _rowsForStudent('sessions', studentId).forEach(r=>add('session',r,r.date_jalali,r.title||'جلسه',r.note));
-  _rowsForStudent('payments', studentId).forEach(r=>add('payment',r,r.date_jalali,'پرداخت: '+fmt(r.amount)+' '+(r.currency||'تومان'),r.note));
-  _rowsForStudent('packages', studentId).forEach(r=>add('purchase',r,r.start_date,'خرید: '+((_db.package_types||[]).find(t=>t.id===r.type_id)?.label||'خدمت')+' · '+fmt(r.total_amount)+' '+(r.currency||'تومان'),r.note));
+  _rowsForStudent('payments', studentId).forEach(r=>add('payment',r,r.date_jalali,'پرداخت: '+fmt(r.amount)+' '+(r.currency||_mainCurrency()),r.note));
+  _rowsForStudent('packages', studentId).forEach(r=>add('purchase',r,r.start_date,'خرید: '+((_db.package_types||[]).find(t=>t.id===r.type_id)?.label||'خدمت')+' · '+fmt(r.total_amount)+' '+(r.currency||_mainCurrency()),r.note));
   ['note','pinned_note'].forEach(key=>{
     const changedAt=student[key+'_updated_at'];
     if(student[key]||changedAt)add('note',{id:student.id,updated_at:changedAt||student.updated_at||student.created_at},'',key==='note'?'یادداشت پرونده':'یادداشت پین‌شده',student[key]||(key==='note'?'یادداشت پاک شد':'پین برداشته شد'));
@@ -12748,7 +12786,7 @@ async function openStudentDetail(id) {
       <div class="detail-row">
         <span class="detail-key">${DateService.disp(p.date_jalali)} — ${escapeHtml(p.pkg_label)}${_paymentOrphanPackageBadgeHtml(p)}${p.account_label ? ` <small style="color:var(--accent2)">· ${escapeHtml(p.account_label)}</small>`:''}${p.note ? ` <small style="color:var(--text3)">(${escapeHtml(p.note)})</small>`:''}</span>
         <span class="detail-val amount-paid">
-          ${fmt(p.amount)} ${escapeHtml(p.currency || 'تومان')}
+          ${fmt(p.amount)} ${escapeHtml(p.currency || _mainCurrency())}
           <button class="btn btn-ghost btn-sm" style="margin-right:4px" onclick="openEditPayment(${p.id})">✏️</button>
           <button class="btn btn-danger btn-sm" onclick="deletePayment(${p.id}, 'students')">🗑</button>
         </span>
@@ -12759,7 +12797,7 @@ async function openStudentDetail(id) {
     ? walletHistory.slice(0,5).map(w => `
       <div class="detail-row">
         <span class="detail-key">${DateService.disp(w.date_jalali) || '—'} ${w.note ? '— ' + escapeHtml(w.note) : ''}</span>
-        <span class="detail-val" style="color:${w.delta>=0?'var(--green)':'var(--red)'}">${w.delta>=0?'+':''}${fmt(w.delta)} ت</span>
+        <span class="detail-val" style="color:${w.delta>=0?'var(--green)':'var(--red)'}">${w.delta>=0?'+':''}${fmt(w.delta)} ${_curShort()}</span>
       </div>`).join('')
     : '';
 
@@ -12799,8 +12837,8 @@ async function openStudentDetail(id) {
       <h3>پکیج‌ها و مبالغ</h3>
       ${pkgRows || '<div class="detail-row"><span style="color:var(--text3)">پکیجی ثبت نشده</span></div>'}
       <div class="detail-row" style="margin-top:6px;border-top:1px solid var(--border2)">
-        <span class="detail-key">پرداخت‌شده کل (تومان)</span>
-        <span class="detail-val amount-paid">${fmt(s.totalPaid)} تومان</span>
+        <span class="detail-key">پرداخت‌شده کل (${_curLabel()})</span>
+        <span class="detail-val amount-paid">${fmt(s.totalPaid)} ${_curLabel()}</span>
       </div>
       <div class="detail-row">
         <span class="detail-key">مانده حساب (با کیف پول)</span>
@@ -12809,7 +12847,7 @@ async function openStudentDetail(id) {
     </div>
     ${familySection}
     <div class="detail-section">
-      <h3>👛 کیف پول — موجودی: <span style="color:var(--green)">${fmt(s.wallet)} تومان</span></h3>
+      <h3>👛 کیف پول — موجودی: <span style="color:var(--green)">${fmt(s.wallet)} ${_curLabel()}</span></h3>
       <div class="wallet-actions">
         <button class="btn btn-ghost btn-sm" onclick="closeModal();openWalletAdjust(${id}, 1)">+ افزایش موجودی</button>
         <button class="btn btn-ghost btn-sm" onclick="closeModal();openWalletAdjust(${id}, -1)">- برداشت / استفاده</button>
@@ -13052,13 +13090,13 @@ function newPurchaseServicePickerHtml(preset = {}) {
         <div class="np-svc-amount-wrap">
           <input class="form-input amount-input np-svc-amount" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${on ? (price || '') : (catalogPrice || '')}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
         </div>
-        <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : 'تومان')}</select>
+        <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       </div>`;
   }).join('');
   return `
     <div class="form-group full np-quick-box">
       <label class="form-label">⚡ ثبت سریع چند خدمت (اختیاری)</label>
-      <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک خدمت — مثلاً:&#10;طراحی سایت&#10;ادیت ویدیو ۹۹۰ هزار تومان"></textarea>
+      <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک خدمت — مثلاً:&#10;طراحی سایت&#10;ادیت ویدیو ۹۹۰ هزار ${_curLabel()}"></textarea>
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>
     <div class="form-group full">
@@ -13328,14 +13366,14 @@ async function openNewPurchase(studentId, preset = {}) {
         </select>
       </div>
       <div class="form-group">
-        <label class="form-label" title="فقط روی اولین خدمت تومانی می‌نشیند.">بدهی قبلی (تومان)</label>
+        <label class="form-label" title="فقط روی اولین خدمت تومانی می‌نشیند.">بدهی قبلی (${_curLabel()})</label>
         <input class="form-input amount-input" id="np-initial" type="number" placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
       </div>
       <div class="form-group np-pay-now">
         <label class="form-label" title="بین خدمت‌های همان واحد پول تقسیم می‌شود.">پرداخت الآن</label>
         <div class="np-pay-now-row">
           <input class="form-input amount-input" id="np-current" type="number" placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
-          <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || 'تومان')}</select>
+          <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
         </div>
       </div>
       <div class="form-group">
@@ -13473,7 +13511,7 @@ function openWalletAdjust(studentId, sign) {
   openModal(`${title} — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     <div class="form-grid">
       <div class="form-group">
-        <label class="form-label">مبلغ (تومان) *</label>
+        <label class="form-label">مبلغ (${_curLabel()}) *</label>
         <input class="form-input amount-input" id="f-wallet-amount" type="number" placeholder="0">
       </div>
       <div class="form-group">
@@ -13485,7 +13523,7 @@ function openWalletAdjust(studentId, sign) {
         <input class="form-input" id="f-wallet-note" placeholder="مثلاً: پرداخت اضافه برای دوره بعد">
       </div>
     </div>
-    <p style="font-size:11px;color:var(--text3);margin-top:6px">موجودی فعلی: ${fmt(s.wallet)} تومان</p>
+    <p style="font-size:11px;color:var(--text3);margin-top:6px">موجودی فعلی: ${fmt(s.wallet)} ${_curLabel()}</p>
   `, [
     { label: 'ثبت', cls: 'btn-primary', action: `saveWalletAdjust(${studentId}, ${sign})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
@@ -13622,15 +13660,15 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
       </label>
       <div class="pkg-amount-fields" style="display:${checked?'grid':'none'}">
         <div class="form-group">
-          <label class="form-label">مبلغ کل / دوره‌ای (تومان)</label>
+          <label class="form-label">مبلغ کل / دوره‌ای (${_curLabel()})</label>
           <input class="form-input pkg-amount amount-input" data-type-id="${pt.id}" type="number" placeholder="0" value="${existing?.total_amount || (pt.price ? pt.price : '')}">
         </div>
         <div class="form-group">
-          <label class="form-label">بدهی قبلی (تومان)</label>
+          <label class="form-label">بدهی قبلی (${_curLabel()})</label>
           <input class="form-input pkg-initial amount-input" data-type-id="${pt.id}" type="number" placeholder="0" value="${existing?.initial_cost || ''}">
         </div>
         <div class="form-group">
-          <label class="form-label">پرداختی حال حاضر (تومان)</label>
+          <label class="form-label">پرداختی حال حاضر (${_curLabel()})</label>
           <input class="form-input pkg-current-payment amount-input" data-type-id="${pt.id}" type="number" placeholder="0">
         </div>
         <div class="form-group">
@@ -13736,7 +13774,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
     <div class="form-section">کیف پول اولیه (اختیاری)</div>
     <div class="form-grid">
       <div class="form-group">
-        <label class="form-label">موجودی اولیه کیف پول (تومان)</label>
+        <label class="form-label">موجودی اولیه کیف پول (${_curLabel()})</label>
         <input class="form-input amount-input" id="f-wallet" type="number" placeholder="0">
       </div>
     </div>` : ''}
@@ -13946,8 +13984,8 @@ async function _archiveStudentWithBalanceConfirm(id, name) {
   // One confirm (with the balance and reminder facts) + an undo toast,
   // instead of three confirms in a row. Archiving deletes nothing.
   const lines = [`«${name}» از لیست فعال به «بایگانی ${_entityWord(true)}» منتقل می‌شود.`];
-  if (bal > 0) lines.push(`این مشتری ${fmt(bal)} تومان بدهکار است؛ در مانده حساب‌ها و پیگیری‌های مالی می‌ماند و می‌توانی از او دریافت ثبت کنی.`);
-  else if (bal < 0) lines.push(`این مشتری ${fmt(Math.abs(bal))} تومان بستانکار است؛ در مانده حساب‌ها و پیگیری‌های مالی می‌ماند.`);
+  if (bal > 0) lines.push(`این مشتری ${fmt(bal)} ${_curLabel()} بدهکار است؛ در مانده حساب‌ها و پیگیری‌های مالی می‌ماند و می‌توانی از او دریافت ثبت کنی.`);
+  else if (bal < 0) lines.push(`این مشتری ${fmt(Math.abs(bal))} ${_curLabel()} بستانکار است؛ در مانده حساب‌ها و پیگیری‌های مالی می‌ماند.`);
   lines.push('یادآوری‌های تمدید تا وقتی در بایگانی است متوقف می‌شوند. هیچ اطلاعاتی حذف نمی‌شود و تا چند ثانیه بعد می‌توانی برگردانی.');
   if (!await tpConfirm(lines.join('\n\n'), { title: 'بایگانی', okText: 'بایگانی کن', danger: false })) return false;
   const raw = (_db.students || []).find(x => Number(x.id) === Number(id));
@@ -14013,10 +14051,12 @@ async function deleteStudent(id) {
 }
 
 // ── Add Payment Modal ─────────────────────────────────────────────────────────
-function currencyOptions(selected='تومان') {
-  const list = [...new Set([...(Array.isArray(CURRENCIES) && CURRENCIES.length ? CURRENCIES : []), ..._ALL_CURRENCIES])];
+function currencyOptions(selected=_mainCurrency()) {
+  // ارز اصلی اول، بعد چهار ارز قدیمی و ارزهای استفاده‌شده، بعد بقیه‌ی ارزهای جهانی
   const cur = _moneyCurrency(selected);
-  return list.map(c => `<option ${c===cur?'selected':''}>${c}</option>`).join('');
+  const head = [_mainCurrency(), ..._ALL_CURRENCIES, ...(Array.isArray(CURRENCIES) ? CURRENCIES : []), cur];
+  const list = [...new Set([...head.filter(_isKnownCurrency), ..._worldCurrencyCodes()])];
+  return list.map(c => `<option value="${escapeHtml(c)}" ${c===cur?'selected':''}>${escapeHtml(_currencyDisplayName(c))}</option>`).join('');
 }
 
 function uniquePaymentPackageOptions(packages = []) {
@@ -14163,7 +14203,7 @@ async function savePayment(studentId) {
     package_id: packageId,
     student_id: studentId,
     amount,
-    currency: document.getElementById('f-pay-currency')?.value || 'تومان',
+    currency: document.getElementById('f-pay-currency')?.value || _mainCurrency(),
     date,
     method: document.getElementById('f-pay-method')?.value,
     account_id: document.getElementById('f-pay-account')?.value || null,
@@ -15281,7 +15321,7 @@ async function exportCustomerList() {
   // عضو تیمی که اجازه دیدن مبالغ مالی ندارد، ستون‌های مالی را در خروجی هم نمی‌گیرد.
   const showMoney = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
   const head = ['نام','نام خانوادگی','شماره تماس','پکیج‌ها','تعداد جلسات','آخرین جلسه','جلسه بعد'];
-  if (showMoney) head.push('کل پرداختی (تومان)','مانده حساب (تومان، مثبت = بدهکار)');
+  if (showMoney) head.push(('کل پرداختی ('+_curLabel()+')'),'مانده حساب (تومان، مثبت = بدهکار)');
   head.push('یادداشت پین');
   const rows = [head];
   list.slice().reverse().forEach(s => {
@@ -15384,6 +15424,15 @@ function saveLocaleSettings() {
   META.language = META.appLanguage === 'en' ? 'en-US' : 'fa-IR';
   META.numberLang = document.getElementById('set-number-lang')?.value || 'fa';
   META.location = document.getElementById('set-location')?.value.trim() || '';
+  // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب — مبلغ‌های قبلی تبدیل نمی‌شوند، پس عوض کردنش تأیید می‌خواهد
+  const _newCur = document.getElementById('set-main-currency')?.value || '';
+  const _oldCur = _mainCurrency();
+  if (_newCur && _isKnownCurrency(_newCur) && _newCur !== _oldCur) {
+    const _hasMoney = (_db.payments || []).length || (_db.packages || []).length || (_db.staff_payments || []).length || (_db.expenses || []).length;
+    if (!_hasMoney || confirm(`ارز اصلی از «${_oldCur}» به «${_newCur}» عوض شود؟\n\nمبلغ‌های ثبت‌شده تبدیل نمی‌شوند: مبلغ‌هایی که با «${_oldCur}» ثبت شده‌اند از این به بعد جدا (مثل ارز دوم) نشان داده می‌شوند و در جمع‌های «${_newCur}» نمی‌آیند.`)) {
+      META.mainCurrency = _newCur;
+    }
+  }
   _db.meta = { ..._db.meta, ...META };
   _save();
   applyMetaToUI();
@@ -16343,7 +16392,7 @@ async function renderSettings() {
       <div class="modal-actions" style="justify-content:center;margin-top:14px">
         <input class="form-input" id="new-pkg-label" placeholder="نام خدمت جدید" style="max-width:220px">
         ${_pkgUnitSelectHtml({}, { id: 'new-pkg-unit', customId: 'new-pkg-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
-        <input class="form-input amount-input" id="new-pkg-price" type="number" min="0" placeholder="قیمت (تومان)" style="width:140px">
+        <input class="form-input amount-input" id="new-pkg-price" type="number" min="0" placeholder="قیمت (${_curLabel()})" style="width:140px">
         <input type="color" class="color-input" id="new-pkg-color" value="#7c6af7">
         <button class="btn btn-primary btn-sm" onclick="addPkgType()">+ افزودن</button>
       </div>
@@ -16367,7 +16416,7 @@ async function renderSettings() {
     <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
       <input class="form-input" id="new-pkg-label" placeholder="نام خدمت جدید" style="max-width:220px">
       ${_pkgUnitSelectHtml({}, { id: 'new-pkg-unit', customId: 'new-pkg-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
-      <input class="form-input amount-input" id="new-pkg-price" type="number" min="0" placeholder="قیمت (تومان)" style="width:140px">
+      <input class="form-input amount-input" id="new-pkg-price" type="number" min="0" placeholder="قیمت (${_curLabel()})" style="width:140px">
       <input type="color" class="color-input" id="new-pkg-color" value="#7c6af7">
       <button class="btn btn-primary" onclick="addPkgType()">+ افزودن</button>
     </div>
@@ -16546,6 +16595,11 @@ async function renderSettings() {
             <option value="fa" ${(META.numberLang||'fa')==='fa'?'selected':''}>فارسی (۱۲۳)</option>
             <option value="en" ${META.numberLang==='en'?'selected':''}>انگلیسی (123)</option>
           </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">ارز اصلی حساب</label>
+          <select class="form-input" id="set-main-currency">${currencyOptions(_mainCurrency())}</select>
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">جمع‌ها، مانده‌ها و گزارش‌های مالی با این ارز حساب می‌شوند. مبلغ‌های ثبت‌شده تبدیل نمی‌شوند.</div>
         </div>
         <div class="form-group">
           <label class="form-label">منطقه جغرافیایی (شهر)</label>
@@ -21802,7 +21856,7 @@ function initAmountHints() {
     input.insertAdjacentElement('afterend', hint);
     const update = () => {
       const val = +input.value || 0;
-      hint.textContent = val > 0 ? `${numberToPersianWords(val)} تومان` : '';
+      hint.textContent = val > 0 ? `${numberToPersianWords(val)} ${_curLabel()}` : '';
     };
     input.addEventListener('input', update);
     update();
@@ -30768,7 +30822,7 @@ function renderStaffRolesPanel(staffId) {
           <div style="font-size:11px;color:var(--text3)">${DateService.disp(e.date_jalali)} • ${e.time} • تعداد: ${fa(e.count)}</div>
           ${e.note?`<div style="font-size:11px;color:var(--text2)">${escapeHtml(e.note)}</div>`:''}
         </div>
-        <div style="font-size:12px;font-weight:600;color:var(--accent2)">${fa(e.count * (e.rate||0))} ت</div>
+        <div style="font-size:12px;font-weight:600;color:var(--accent2)">${fa(e.count * (e.rate||0))} ${_curShort()}</div>
         <button class="x-close-sm" onclick="_deleteStaffRoleEntry(${staffId},'${e.id}')">×</button>
       </div>`).join('');
 
@@ -30796,7 +30850,7 @@ function renderStaffRolesPanel(staffId) {
             <select class="form-input" id="sre-role">
               ${roles.map(r => {
                 const rr = _db.staff_roles.find(x=>x.id===r.role_id);
-                return `<option value="${r.role_id}" data-rate="${r.amount||0}">${rr?rr.label:'—'} (${fa(r.amount||0)} ت)</option>`;
+                return `<option value="${r.role_id}" data-rate="${r.amount||0}">${rr?rr.label:'—'} (${fa(r.amount||0)} ${_curShort()})</option>`;
               }).join('')}
               <option value="0" data-rate="0">سایر</option>
             </select>
@@ -30818,7 +30872,7 @@ function renderStaffRolesPanel(staffId) {
       <!-- لیست ورودی‌ها -->
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
         <h3 style="font-size:13px;font-weight:600;margin:0">نقش‌های ثبت‌شده این دوره</h3>
-        <span style="font-size:12px;color:var(--accent2);font-weight:600">جمع: ${fa(totalEarned)} تومان</span>
+        <span style="font-size:12px;color:var(--accent2);font-weight:600">جمع: ${fa(totalEarned)} ${_curLabel()}</span>
       </div>
       ${entriesHTML}
     </div>`);
