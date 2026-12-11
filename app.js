@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe97ff233ef';
+const TP_ASSET_V = 'tp41df0129aa';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12552,7 +12552,7 @@ function _studentTodoItemHtml(t, state, sid) {
   const idArg = JSON.stringify(String(t.id)).replace(/"/g, '&quot;');
   return `<div class="scn-today-item is-${state === 'upcoming' ? 'upcoming' : state}">
     ${canTick ? `<button type="button" class="scn-today-tick" onclick="_studentTodoTick(event,${idArg},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state === 'done' ? 'برداشتن تیک' : 'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state === 'done' ? '✓' : ''}</button>` : '<span class="scn-today-dot" aria-hidden="true"></span>'}
-    <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title">${escapeHtml(t.title || '(بدون عنوان)')}</span></div>
+    <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title" title="${escapeAttr(t.title || '')}">${escapeHtml(_tpTaskTitleWithoutCustomer(t.title, sid) || (typeof META !== 'undefined' && META.sessionSingular) || 'جلسه')}</span></div>
   </div>`;
 }
 function _studentTodosSectionHtml(studentId) {

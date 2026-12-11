@@ -127,7 +127,7 @@
 
     // ── new task window ──
     // پنجره‌ی کار جدید (۱۴۰۵/۰۹/۱۹–۲۰)
-    'خودکار': 'Auto', 'اولویت امروز': "Today's priority", 'همکار': 'Colleague', 'برداشتن': 'Remove', 'راهنما': 'Help',
+    'خودکار': 'Auto', 'فرم': 'Form', 'اولویت امروز': "Today's priority", 'همکار': 'Colleague', 'برداشتن': 'Remove', 'راهنما': 'Help',
     'دعوت همکار به این کار': 'Invite a colleague to this task', 'افزودن فرم به این کار': 'Add a form to this task', 'برداشتن فرم از این کار': 'Remove the form from this task',
     'راهنمای نوشتن کار و میان‌برها': 'How to write tasks and shortcuts', 'انتخاب شماره‌ی اولویت در لیست امروز (۱-۳-۵)': "Pick a priority number in today's list (1-3-5)",
     'شماره‌ی اولویت در لیست امروز': "Priority number in today's list", '۱ بزرگ': '1 big', '۳ متوسط': '3 medium', '۵ کوچک': '5 small',

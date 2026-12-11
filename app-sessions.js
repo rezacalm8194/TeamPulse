@@ -136,7 +136,7 @@ function _sessionTodayStripInner(sid,e){
       const label=(state==='done'?'برداشتن تیک: ':'انجام شد: ')+(t.title||'کار');
       return `<div class="scn-today-item is-${state}">
         <button type="button" class="scn-today-tick" onclick="_sessToggleTodayTodo(event,${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state==='done'?'برداشتن تیک':'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state==='done'?'✓':''}</button>
-        <button type="button" class="scn-today-text scn-today-open" onclick="_sessOpenPrep(event,${Number(sid)},${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')})" title="آمادگی جلسه: خلاصه‌ی جلسه‌ی قبل و اقدام‌های باز"><span class="scn-today-meta">${meta}</span><span class="scn-today-title">${escapeHtml(t.title||'(بدون عنوان)')}</span></button>
+        <button type="button" class="scn-today-text scn-today-open" onclick="_sessOpenPrep(event,${Number(sid)},${JSON.stringify(String(t.id)).replace(/"/g,'&quot;')})" title="آمادگی جلسه: خلاصه‌ی جلسه‌ی قبل و اقدام‌های باز"><span class="scn-today-meta">${meta}</span><span class="scn-today-title" title="${escapeAttr(t.title||'')}">${escapeHtml(_tpTaskTitleWithoutCustomer(t.title,sid)||sw)}</span></button>
       </div>`;
     }).join('');
     if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
@@ -396,7 +396,7 @@ async function _sessOpenPrep(ev,sid,todoId){
   try{summary=await _buildPreSessionSummary(sid,null,{tickable:true});}catch(e){console.error('[TeamPulse] pre-session summary failed:',e);}
   const pinned=String(s.pinned_note||'').trim();
   const todayItems=((_sessionsTodayTodoIndex().get(sid)||{}).items||[]);
-  const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(x.title||'')}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
+  const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(_tpTaskTitleWithoutCustomer(x.title,sid)||sw)}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
   const pinnedHtml=pinned?`<div class="sess-prep-sec sess-prep-pin"><div class="sess-prep-h">📌 یادداشت پین‌شده</div><div>${escapeHtml(pinned)}</div></div>`:'';
   const body=pinnedHtml+todayHtml+_sessFinPrepHtml(sid)+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
   openModal(`📋 آمادگی ${escapeHtml(sw)} با ${escapeHtml(name)}`,`<div class="sess-prep">${body}</div>`,[
