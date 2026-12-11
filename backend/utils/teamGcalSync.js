@@ -134,6 +134,45 @@ function buildEventBody(t, timeZone) {
   return body;
 }
 
+// ۱۴۰۵/۰۹/۲۰: گوگل برای کار «تست» هستی (۲۱:۰۰، Asia/Dubai) «400 invalid · Invalid start time.» داد
+// در حالی که همین بدنه در تست محلی معتبر است. برای اطمینان، اگر گوگل زمان را رد کرد، همان زمان را
+// با offset صریح (‎+04:00) و بعد به UTC (Z) هم امتحان می‌کنیم و نتیجه را در پنل مدیر ثبت می‌کنیم.
+function zoneOffsetMinutes(timeZone, utcMs) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(utcMs));
+    const g = k => Number((parts.find(p => p.type === k) || {}).value);
+    const asUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'), g('second'));
+    return Math.round((asUtc - utcMs) / 60000);
+  } catch (_) {
+    return null;
+  }
+}
+function withExplicitTimes(body, timeZone, mode) {
+  if (!body || !body.start || !body.start.dateTime) return null;
+  const conv = side => {
+    const m = String(side.dateTime).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/);
+    if (!m) return null;
+    const wallAsUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+    let off = zoneOffsetMinutes(timeZone, wallAsUtc);
+    if (off == null) return null;
+    off = zoneOffsetMinutes(timeZone, wallAsUtc - off * 60000) ?? off; // دقیق‌تر نزدیک تغییر ساعت
+    const utc = new Date(wallAsUtc - off * 60000);
+    if (mode === 'utc') return { dateTime: utc.toISOString().replace(/\.\d{3}Z$/, 'Z') };
+    const sign = off >= 0 ? '+' : '-';
+    const a = Math.abs(off);
+    return { dateTime: `${side.dateTime}${sign}${pad(Math.floor(a / 60))}:${pad(a % 60)}`, timeZone };
+  };
+  const start = conv(body.start);
+  const end = conv(body.end);
+  if (!start || !end) return null;
+  return { ...body, start, end };
+}
+function isTimeRejection(res, msg) {
+  return res && res.status === 400 && /start|end|time/i.test(String(msg || ''));
+}
+
 function isCopyRow(t) {
   return !!(t && (t._snapshot || t._occurrence || t.recurrence_parent_id != null));
 }
@@ -142,12 +181,19 @@ function wantsEvent(t) {
   return !!(t && t.sync_gcal && t.date_jalali && !t.archived && !isCopyRow(t) && parseJalali(t.date_jalali));
 }
 
+// منطقه‌ی زمانی معتبر IANA؛ نویسه‌های نامرئی (مثل علامت جهت) حذف می‌شوند — گوگل آن‌ها را رد می‌کند
+function cleanTimeZone(raw) {
+  const tz = String(raw || '').replace(/[^A-Za-z0-9_+\-\/]/g, '');
+  if (!tz) return 'Asia/Tehran';
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz; } catch (_) { return 'Asia/Tehran'; }
+}
+
 // owner settings live in the workspace document (scalars)
 function ownerCalendarSettings(ownerData) {
   if (!ownerData || !ownerData._gcal_enabled) return null;
   const calendarId = String(ownerData._gcal_calendar_id || '').trim() || 'primary';
-  const timeZone = String(ownerData.meta?.timezone || '').trim() || 'Asia/Tehran';
-  return { calendarId, timeZone };
+  const timeZone = cleanTimeZone(ownerData.meta?.timezone);
+  return { calendarId, timeZone, rawTimeZone: String(ownerData.meta?.timezone || '') };
 }
 
 const tokenCache = new Map();
@@ -250,16 +296,36 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   }
   if (!t.gcal_event_id && !rrule && t.done) return 'skip'; // کار تمام‌شده‌ی بدون رویداد: چیزی نساز
   let res;
-  if (t.gcal_event_id) {
-    res = await googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token,
-      { method: 'PATCH', body: JSON.stringify(body) });
-    if (res.status === 404 || res.status === 410) {
-      t.gcal_event_id = null;
-      forgetSeries(t);
-      return pushTodo(t, null, settings, token, fetchImpl, 'create');
+  const send = b => t.gcal_event_id
+    ? googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token, { method: 'PATCH', body: JSON.stringify(b) })
+    : googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify(b) });
+  res = await send(body);
+  if (t.gcal_event_id && (res.status === 404 || res.status === 410)) {
+    t.gcal_event_id = null;
+    forgetSeries(t);
+    return pushTodo(t, null, settings, token, fetchImpl, 'create');
+  }
+  if (res.status === 400 && body.start && body.start.dateTime) {
+    let firstMsg = '';
+    try { firstMsg = String((await res.clone().json())?.error?.message || ''); } catch (_) {}
+    if (isTimeRejection(res, firstMsg)) {
+      for (const mode of ['offset', 'utc']) {
+        const alt = withExplicitTimes(body, timeZone, mode);
+        if (!alt) continue;
+        const r2 = await send(alt);
+        if (r2.ok) {
+          try {
+            require('./googleOauthEvents').recordGoogleOauthEvent({
+              accountId: String(settings.ownerAccountId || ''), service: 'calendar', event: 'push_recovered',
+              reason: `${mode}: ${firstMsg} · sent ${JSON.stringify(body.start)} → ${JSON.stringify(alt.start)}`,
+            });
+          } catch (_) {}
+          res = r2;
+          break;
+        }
+        res = r2;
+      }
     }
-  } else {
-    res = await googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify(body) });
   }
   if (!res.ok) {
     let why = '';
@@ -348,6 +414,7 @@ async function syncTeamTodosToOwnerCalendar({
     }
     if (!token) { result.skipped = 'owner_not_connected'; return result; }
     try { settings.ownerEmail = oauth().readEmail(String(ownerAccountId)) || ''; } catch (_) { settings.ownerEmail = ''; }
+    settings.ownerAccountId = String(ownerAccountId);
     for (const t of work) {
       try {
         const outcome = await pushTodo(t, prevById.get(String(t.id)) || null, settings, token, fetchImpl, operation);
@@ -361,7 +428,7 @@ async function syncTeamTodosToOwnerCalendar({
           try {
             require('./googleOauthEvents').recordGoogleOauthEvent({
               accountId: String(ownerAccountId), service: 'calendar', event: 'push_failed',
-              reason: `${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${settings.timeZone} cal=${settings.calendarId} date=${t.date_jalali || ''} time=${t.time || ''} dur=${t.duration_min ?? ''} rem=${t.remind_min ?? ''} rep=${t.repeat || ''}`.trim(),
+              reason: `${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${JSON.stringify(settings.timeZone)} rawtz=${JSON.stringify(settings.rawTimeZone || '')} cal=${settings.calendarId} date=${JSON.stringify(t.date_jalali || '')} time=${JSON.stringify(t.time || '')} dur=${t.duration_min ?? ''} rem=${t.remind_min ?? ''} rep=${t.repeat || ''}`.trim(),
             });
           } catch (_) {}
         }
@@ -385,6 +452,7 @@ async function syncTeamTodosToOwnerCalendar({
 
 module.exports = {
   syncTeamTodosToOwnerCalendar,
+  withExplicitTimes,
   buildEventBody,
   recurrenceRule,
   seriesSig,

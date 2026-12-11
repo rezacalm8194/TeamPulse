@@ -1,6 +1,6 @@
 // ۱۴۰۵/۰۹/۲۰ — تاریخچه‌ی وصل و قطع شدن Google Calendar / Drive هر حساب.
 // قبلاً وقتی اتصال پاک می‌شد (قطع دستی یا رد اجازه از سوی گوگل) هیچ ردی نمی‌ماند و علت فقط حدس زده می‌شد.
-// event: connected | disconnected | revoked | undecryptable
+// event: connected | disconnected | revoked | undecryptable | push_failed | push_recovered
 // پایگاه داده دیر بار می‌شود تا تست‌ها بتوانند پایگاه داده‌ی خودشان را بدهند
 const defaultDb = () => require('../config/database');
 
