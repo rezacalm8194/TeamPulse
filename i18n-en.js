@@ -219,6 +219,13 @@
     'نمایش کارهای تکراری': 'Show repeating tasks', '+ مناسبت': '+ Occasion', 'مناسبت': 'Occasion', 'یادآور': 'Reminder',
     'کم': 'Less', 'زیاد': 'More', 'در این دسته برای این روز کاری نیست.': 'No tasks in this category for this day.',
     'در Google Calendar صاحب حساب ثبت شد ✓': "Added to the account owner's Google Calendar ✓",
+    // ── Google connection lost / disconnect confirm (1405/09/20) ──
+    'Google Calendar وصل نیست': 'Google Calendar is not connected', 'اتصال دوباره': 'Reconnect', 'بله، قطع شود': 'Yes, disconnect',
+    'قطع Google Calendar': 'Disconnect Google Calendar', 'قطع Google Drive': 'Disconnect Google Drive',
+    'اتصال Google Calendar قطع شود؟ بعد از قطع، کارهای تازه (از جمله کارهایی که هم‌تیمی‌ها با تیک گوگل می‌سازند) در تقویمت ثبت نمی‌شوند تا دوباره وصل شوی.':
+      'Disconnect Google Calendar? New tasks (including ones teammates create with the Google tick) will not be added to your calendar until you reconnect.',
+    'اتصال Google Drive قطع شود؟ بعد از قطع، پشتیبان خودکار در Drive گرفته نمی‌شود تا دوباره وصل شوی.':
+      'Disconnect Google Drive? Automatic backups to Drive stop until you reconnect.',
     // toasts / misc
     'ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن': 'Automatic translation is unavailable',
     'تنظیمات منطقه ذخیره شد ✓': 'Region settings saved ✓', 'کار روی دستگاه ذخیره شد ✓': 'Task saved on this device ✓',
@@ -311,6 +318,16 @@
     [new RegExp('^سال ' + N + '$'), (m, y) => `Year ${y}`],
     [new RegExp('^' + WRX + ' ' + N + ' ' + MRX + ' ' + N + '$'), (m, w, d, mo, y) => `${WEEKDAY[w]} ${d} ${MONTH[mo]} ${y}`],
     [new RegExp('^' + N + ' کار از هم‌تیمی‌ها با تیک Google Calendar منتظر ثبت است\\. برای ثبت در تقویمت یک‌بار در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزن\\.$'), (m, n) => `${n} task(s) from teammates are waiting to be added to Google Calendar. Go to Settings → Connections and tap “Connect Google” once.`],
+    [/^(.+?)( \([^()]+\))? کارهای تازه و کارهایی که هم‌تیمی‌ها با تیک گوگل می‌سازند در تقویمت ثبت نمی‌شوند\.$/, (m, why, when) => {
+      const W = {
+        'اتصال Google Calendar به تیم‌پالس قطع است.': 'Google Calendar is disconnected from TeamPulse.',
+        'گوگل اجازه‌ی تیم‌پالس برای تقویمت را باطل کرد (اجازه منقضی شده یا از حساب گوگل برداشته شده).': "Google revoked TeamPulse's access to your calendar (it expired or was removed from your Google account).",
+        'اتصال Google Calendar به‌دست مدیر قطع شد.': 'Google Calendar was disconnected by an administrator.',
+        'اتصال Google Calendar از تنظیمات قطع شد.': 'Google Calendar was disconnected from Settings.',
+        'اتصال Google Calendar روی سرور خوانده نمی‌شود.': 'The Google Calendar connection cannot be read on the server.',
+      };
+      return `${W[why] || why}${when ? ' (' + (tr(when.trim().slice(1, -1)) || when.trim().slice(1, -1)) + ')' : ''} New tasks, including ones teammates create with the Google tick, will not be added to your calendar.`;
+    }],
     [/^مدیریت (.+)$/, (m, w) => ent(w) ? `${cap(ent(w))} management` : null],
     [/^\+ افزودن (.+)$/, (m, w) => ent(w) ? `+ Add ${ent(w)}` : null],
     [/^جستجوی (.+)\.\.\.$/, (m, w) => ent(w) ? `Search ${ent(w)}s…` : null],

@@ -1,11 +1,12 @@
 // ۱۴۰۵/۰۹/۲۰ — تاریخچه‌ی وصل و قطع شدن Google Calendar / Drive هر حساب.
 // قبلاً وقتی اتصال پاک می‌شد (قطع دستی یا رد اجازه از سوی گوگل) هیچ ردی نمی‌ماند و علت فقط حدس زده می‌شد.
 // event: connected | disconnected | revoked | undecryptable
-const db = require('../config/database');
+// پایگاه داده دیر بار می‌شود تا تست‌ها بتوانند پایگاه داده‌ی خودشان را بدهند
+const defaultDb = () => require('../config/database');
 
 const KEEP_PER_ACCOUNT = 50;
 
-function ensureGoogleOauthEventsSchema(database = db) {
+function ensureGoogleOauthEventsSchema(database = defaultDb()) {
   database.prepare(`
     CREATE TABLE IF NOT EXISTS google_oauth_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -21,7 +22,7 @@ function ensureGoogleOauthEventsSchema(database = db) {
   database.prepare('CREATE INDEX IF NOT EXISTS idx_google_oauth_events_account ON google_oauth_events(account_id, service, id)').run();
 }
 
-function recordGoogleOauthEvent({ accountId, service, event, reason = null, actorId = null, email = null }, database = db) {
+function recordGoogleOauthEvent({ accountId, service, event, reason = null, actorId = null, email = null }, database = defaultDb()) {
   try {
     if (!accountId || !service || !event) return;
     ensureGoogleOauthEventsSchema(database);
@@ -43,7 +44,7 @@ function recordGoogleOauthEvent({ accountId, service, event, reason = null, acto
   } catch (_) { /* never break OAuth because of the log */ }
 }
 
-function lastGoogleOauthEvent(accountId, service, database = db) {
+function lastGoogleOauthEvent(accountId, service, database = defaultDb()) {
   try {
     ensureGoogleOauthEventsSchema(database);
     return database.prepare(`
@@ -53,7 +54,7 @@ function lastGoogleOauthEvent(accountId, service, database = db) {
   } catch (_) { return null; }
 }
 
-function listGoogleOauthEvents(accountId, { limit = 30 } = {}, database = db) {
+function listGoogleOauthEvents(accountId, { limit = 30 } = {}, database = defaultDb()) {
   try {
     ensureGoogleOauthEventsSchema(database);
     return database.prepare(`
