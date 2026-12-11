@@ -8,6 +8,15 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    // ۱۴۰۵/۰۹/۲۰: تنظیمات حساب پرسنل (تغییر رمز، دسترسی من، نمایش در جستجو)
+    'دسترسی من': 'My access', 'رمز جدید': 'New password', 'تکرار رمز جدید': 'Repeat new password',
+    'رمز جدید باید حداقل ۸ کاراکتر باشد': 'The new password must be at least 8 characters',
+    'تکرار رمز جدید یکسان نیست': "The new passwords don't match",
+    'اگر رمز را فراموش کردی، در صفحه ورود همین شماره را بزن؛ کد پیامکی برایت می‌آید و رمز جدید می‌گذاری.': "Forgot your password? Enter this number on the sign-in page — you'll get an SMS code and can set a new password.",
+    'کسب‌وکارهایی که شماره یا ایمیل تأییدشده‌ی من را دارند، ببینند در تیم‌پالس عضوم (تا بتوانند صورتحساب‌هایم را مستقیم بفرستند؛ هر درخواستی را خودم می‌پذیرم یا رد می‌کنم).': 'Let businesses that have my verified phone or email see that I use TeamPulse (so they can send my invoices directly; I accept or decline each request myself).',
+    'دیگران می‌توانند ببینند عضو تیم‌پالس هستید ✓': 'Others can see you use TeamPulse ✓',
+    'دیگر در جستجوی کسب‌وکارها نشان داده نمی‌شوید ✓': "You no longer appear in business searches ✓",
+    'ذخیره نشد؛ دوباره امتحان کنید': "Couldn't save; please try again",
     // ۱۴۰۵/۰۹/۲۰: تب کارهای پرسنل، نوار عقب‌افتاده، شماره اولویت
     '+ کار پرسنل': '+ Staff task', 'همه پرسنل': 'All staff', 'موردی نیست.': 'Nothing here.', 'پرسنل بدون نام': 'Unnamed staff',
     'انجام‌شده': 'Done', 'انجام‌شده امروز': 'Done today', 'بعد': 'Later', 'قدیمی‌تر': 'Older', '🗑 حذف کامل': '🗑 Delete completely',
@@ -418,13 +427,19 @@
       if (v && HAS_FA.test(v)) { const t = tr(v); if (t != null && t !== v) el.setAttribute(a, t); }
     }
   }
+  // ۱۴۰۵/۰۹/۲۰: placeholder/title خودِ input و textarea هم ترجمه شود (مقدارشان نه)؛ قبلاً با SKIP کنار گذاشته می‌شدند
+  function trFieldAttrs(el) {
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
+    if (el.closest('[data-no-i18n]')) return;
+    trAttrs(el);
+  }
   function walk(root) {
     if (!root) return;
     if (root.nodeType === 3) { trTextNode(root); return; }
     if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
-    if (root.nodeType === 1) { if (root.closest(SKIP)) return; trAttrs(root); }
+    if (root.nodeType === 1) { if (root.closest(SKIP)) { trFieldAttrs(root); return; } trAttrs(root); }
     const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: node => (node.nodeType === 1 && node.matches(SKIP)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      acceptNode: node => { if (node.nodeType === 1 && node.matches(SKIP)) { trFieldAttrs(node); return NodeFilter.FILTER_REJECT; } return NodeFilter.FILTER_ACCEPT; },
     });
     let n;
     while ((n = w.nextNode())) { if (n.nodeType === 3) trTextNode(n); else trAttrs(n); }
