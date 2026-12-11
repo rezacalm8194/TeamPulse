@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbdf6fa711e';
+const TP_ASSET_V = 'tp1f01933db0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11913,6 +11913,35 @@ async function renderPage() {
 let stuChip = 'all';
 // فیلتر دسته‌بندی (۱۴۰۵/۰۹/۲۰): جدا از همه/بدهکار/تسویه تا با آن‌ها ترکیب شود (مثلاً «بدهکارهای بالای ۵ م»).
 let stuCatFilter = '';
+// مرتب‌سازی فهرست پرونده‌ها (۱۴۰۵/۰۹/۲۰): پیش‌فرض همان ترتیب قبلی (جدیدترین مشتری اول).
+let stuSort = (() => { try { return localStorage.getItem('tp_stu_sort') || ''; } catch (e) { return ''; } })();
+function setStuSort(val) {
+  stuSort = ['recent', 'total', 'debt', 'name'].includes(val) ? val : '';
+  try { localStorage.setItem('tp_stu_sort', stuSort); } catch (e) {}
+  _studentListShown = STUDENT_LIST_CHUNK;
+  refreshStudentAccountView();
+}
+function _studentLastPurchaseKey(s) {
+  let best = 0;
+  _rowsForStudent('packages', s.id).forEach(p => {
+    let k = _jalaliKey(p.start_date || p.date_jalali);
+    if (!k && p.created_at) {
+      const d = Date.parse(p.created_at);
+      if (d) { const parts = Object.fromEntries(new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', { year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); k = (Number(parts.year) || 0) * 10000 + (Number(parts.month) || 0) * 100 + (Number(parts.day) || 0); }
+    }
+    if (k > best) best = k;
+  });
+  return best;
+}
+function _sortAccountStudents(list) {
+  if (!stuSort) return list;
+  const arr = list.slice();
+  if (stuSort === 'recent') { const key = new Map(arr.map(s => [s.id, _studentLastPurchaseKey(s)])); arr.sort((a, b) => key.get(b.id) - key.get(a.id)); }
+  else if (stuSort === 'total') arr.sort((a, b) => (Number(b.totalAmount) || 0) - (Number(a.totalAmount) || 0));
+  else if (stuSort === 'debt') arr.sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+  else if (stuSort === 'name') arr.sort((a, b) => `${a.name || ''} ${a.lname || ''}`.trim().localeCompare(`${b.name || ''} ${b.lname || ''}`.trim(), 'fa'));
+  return arr;
+}
 function setStuCatFilter(val) {
   stuCatFilter = stuCatFilter === val ? '' : val;
   _studentListShown = STUDENT_LIST_CHUNK;
@@ -12155,7 +12184,7 @@ function filterAccountStudents(students, search) {
     const chipKey = _serviceMergeKey(stuChip);
     filtered = filtered.filter(s => uniqueDisplayPackages(s.packages || []).some(p => _serviceMergeKey(p.type_label) === chipKey));
   }
-  return filtered;
+  return _sortAccountStudents(filtered);
 }
 function studentAccountChipBarHtml(students) {
   const typeCounts = {};
@@ -12173,6 +12202,9 @@ function studentAccountChipBarHtml(students) {
         ) : ''}
       </div>
       ${studentCategoryChipsHtml(students)}
+      <label class="stu-sort"><span>مرتب‌سازی:</span><select class="form-select" aria-label="مرتب‌سازی فهرست" onchange="setStuSort(this.value)">
+        ${[['', 'جدیدترین مشتری'], ['recent', 'آخرین خرید'], ['total', 'بیشترین خرید'], ['debt', 'بیشترین بدهی'], ['name', 'نام (الفبا)']].map(([v, l]) => `<option value="${v}"${stuSort === v ? ' selected' : ''}>${l}</option>`).join('')}
+      </select></label>
     </div>`;
 }
 function studentCategoryChipsHtml(students) {
