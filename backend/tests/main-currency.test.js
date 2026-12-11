@@ -19,6 +19,7 @@ function sandbox(meta) {
   vm.createContext(ctx);
   const consts = app.match(/^const _ALL_CURRENCIES[\s\S]*?^const _COMMON_CURRENCY_CODES[^\n]*\n/m)[0];
   vm.runInContext(consts.replace(/^const /gm, 'var '), ctx);
+  vm.runInContext('var _curNamesFa = null;', ctx);
   ['_isKnownCurrency', '_mainCurrency', '_curLabel', '_curShort', '_worldCurrencyCodes', '_currencyDisplayName',
    '_moneyCurrency', '_isTomanCurrency', '_fxBooksFrom', 'currencyOptions']
     .forEach(n => vm.runInContext(fn(app, n), ctx));
@@ -60,6 +61,17 @@ test('ISO currencies are accepted and listed after the main one', () => {
   assert.match(html, /^<option value="GBP" selected>/);
   assert.match(html, /value="تومان"/);
   assert.ok((html.match(/<option/g) || []).length > 20, 'world currencies listed');
+});
+
+test('dirham/dollar/euro show their ISO code and popular currencies come next', () => {
+  const c = sandbox({});
+  const html = c.currencyOptions();
+  const values = [...html.matchAll(/value="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(values.slice(0, 7), ['تومان', 'درهم', 'دلار', 'یورو', 'GBP', 'TRY', 'SAR']);
+  assert.match(html, />درهم — AED</);
+  assert.match(html, />دلار — USD</);
+  assert.match(html, />تومان</);
+  assert.equal(new Set(values).size, values.length, 'no duplicates');
 });
 
 test('backend debt uses the account main currency', () => {

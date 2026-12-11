@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp83998d3ec0';
+const TP_ASSET_V = 'tp157f48bdb3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -725,7 +725,8 @@ const _ALL_CURRENCIES = ['تومان', 'درهم', 'دلار', 'یورو'];
 // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب (META.mainCurrency، پیش‌فرض تومان) + همه‌ی ارزهای جهانی.
 // چهار ارز قدیمی با نام فارسی ذخیره می‌شوند (سازگار با داده‌های فعلی)؛ بقیه با کد سه‌حرفی ISO (مثلاً GBP، TRY).
 const _FA_CURRENCY_CODE = { 'تومان': 'IRT', 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };
-const _COMMON_CURRENCY_CODES = ['GBP', 'TRY', 'CAD', 'AUD', 'CHF', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'IQD', 'AFN', 'CNY', 'JPY', 'INR', 'RUB', 'SEK', 'NOK', 'DKK', 'MYR', 'SGD', 'NZD', 'GEL', 'AMD', 'AZN'];
+// پرکاربرد برای مشتری‌های ایرانی: بالای فهرست، بعد از چهار ارز قدیمی (۱۴۰۵/۰۹/۲۰)
+const _COMMON_CURRENCY_CODES = ['GBP', 'TRY', 'SAR', 'IQD', 'AFN', 'CAD', 'QAR', 'KWD', 'OMR', 'BHD', 'AUD', 'CHF', 'CNY', 'RUB', 'INR', 'JPY', 'SEK', 'NOK', 'DKK', 'MYR', 'SGD', 'NZD', 'GEL', 'AMD', 'AZN'];
 function _isKnownCurrency(v) {
   const s = String(v || '').trim();
   return _ALL_CURRENCIES.includes(s) || /^[A-Z]{3}$/.test(s);
@@ -752,10 +753,19 @@ function _worldCurrencyCodes() {
 let _curNamesFa = null;
 function _currencyDisplayName(c) {
   const s = String(c || '');
-  if (_ALL_CURRENCIES.includes(s)) return s;
+  let en = false;
+  try { en = META && META.appLanguage === 'en'; } catch (e) {}
+  // درهم/دلار/یورو با کد ISO کنارشان («درهم — AED») تا معلوم باشد کدام کشور است
+  if (_ALL_CURRENCIES.includes(s)) {
+    const code = _FA_CURRENCY_CODE[s];
+    if (s === 'تومان' || !code) return s;
+    if (!en) return `${s} — ${code}`;
+  }
+  const iso = _FA_CURRENCY_CODE[s] || s;
   try {
-    _curNamesFa ||= new Intl.DisplayNames([(typeof META !== 'undefined' && META && META.appLanguage === 'en') ? 'en' : 'fa'], { type: 'currency' });
-    const n = _curNamesFa.of(s);
+    _curNamesFa ||= new Intl.DisplayNames([en ? 'en' : 'fa'], { type: 'currency' });
+    const n = _curNamesFa.of(iso);
+    if (n && n !== iso && iso !== s) return `${iso} — ${n}`;
     if (n && n !== s) return `${s} — ${n}`;
   } catch (e) {}
   return s;
@@ -14055,7 +14065,7 @@ function currencyOptions(selected=_mainCurrency()) {
   // ارز اصلی اول، بعد چهار ارز قدیمی و ارزهای استفاده‌شده، بعد بقیه‌ی ارزهای جهانی
   const cur = _moneyCurrency(selected);
   const head = [_mainCurrency(), ..._ALL_CURRENCIES, ...(Array.isArray(CURRENCIES) ? CURRENCIES : []), cur];
-  const list = [...new Set([...head.filter(_isKnownCurrency), ..._worldCurrencyCodes()])];
+  const list = [...new Set([...head.filter(_isKnownCurrency), ..._COMMON_CURRENCY_CODES, ..._worldCurrencyCodes()])];
   return list.map(c => `<option value="${escapeHtml(c)}" ${c===cur?'selected':''}>${escapeHtml(_currencyDisplayName(c))}</option>`).join('');
 }
 
