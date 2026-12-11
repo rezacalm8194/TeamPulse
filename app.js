@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp728225ca72';
+const TP_ASSET_V = 'tp39ff7e64c0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6117,6 +6117,7 @@ const _gcal = {
       this._oauthReady = !!j.configured;
       if (j.connected && j.email) this.setEmail(j.email);
       this._lost = j.connected ? null : (j.lost || null);
+      this._canWrite = j.connected ? j.can_write !== false : null;
       return { ok: true, configured: !!j.configured, connected: !!j.connected, email: j.email || '', lost: j.lost || null };
     } catch (e) {
       return { ok: false };
@@ -6176,6 +6177,10 @@ const _gcal = {
     if (!res.ok || !j.access_token) throw new Error(j.message || j.error || 'تبادل کد گوگل ناموفق');
     const tok = this.applyAccessToken(j.access_token, j.expires_in, j.scope);
     if (j.email) this.setEmail(j.email);
+    if (j.can_write === false) {
+      // ۱۴۰۵/۰۹/۲۰: کاربر در صفحه‌ی گوگل تیک ساختن/ویرایش رویدادها را برداشته
+      setTimeout(() => { try { tpAlert('در صفحه‌ی گوگل اجازه‌ی «دیدن، ویرایش، ساختن و حذف رویدادها» داده نشد؛ برای همین کارها در تقویمت ثبت نمی‌شوند (کارهای هم‌تیمی‌ها هم). یک‌بار اتصال را قطع کن، دوباره «اتصال با گوگل» را بزن و در صفحه‌ی گوگل همه‌ی تیک‌ها را بزن.', { title: 'اجازه‌ی تقویم کامل نیست' }); } catch (e) {} }, 400);
+    }
     return tok;
   },
 
@@ -6224,6 +6229,9 @@ const _gcal = {
     }
     if (this.enabled && !this.email && st.connected) {
       try { await this.silentRefresh(); } catch (e) {}
+    }
+    if (st.connected && this._canWrite === false) {
+      this.setStatusUI('error', 'وصل است ولی اجازه‌ی ساختن رویداد داده نشده؛ قطع کن، دوباره وصل شو و در صفحه‌ی گوگل همه‌ی تیک‌ها را بزن');
     }
     this.renderAccountLine();
   },
@@ -7613,6 +7621,7 @@ function _tpTeamGcalReport(gcal, todos) {
     owner_not_connected: 'صاحب حساب هنوز Google Calendar را در تیم‌پالس وصل نکرده. از او بخواه یک‌بار در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزند؛ بعد از آن کارهای تیک‌خورده خودکار ثبت می‌شوند.',
     owner_not_enabled: 'Google Calendar در حساب صاحب حساب روشن نیست. از او بخواه در تنظیمات ← اتصال‌ها «اتصال با گوگل» را بزند.',
     token: 'اتصال گوگل صاحب حساب منقضی شده؛ از او بخواه یک‌بار دوباره «اتصال با گوگل» را بزند.',
+    owner_no_write_scope: 'صاحب حساب هنگام اتصال به گوگل، اجازه‌ی «ساختن و ویرایش رویدادها» را نداده (فقط دیدن تقویم). از او بخواه در تنظیمات ← اتصال‌ها اتصال را قطع و دوباره وصل کند و در صفحه‌ی گوگل همه‌ی تیک‌ها را بزند.',
   }[gcal.skipped];
   if (why) {
     const key = 'tp_team_gcal_warn:' + gcal.skipped + ':' + new Date().toDateString();
@@ -7621,7 +7630,19 @@ function _tpTeamGcalReport(gcal, todos) {
     if (!seen) _tpLongToast('در Google Calendar ثبت نشد: ' + why, 'error');
     return;
   }
-  if (gcal.failed > 0) _tpLongToast('ثبت در Google Calendar صاحب حساب ناموفق بود؛ گوگل اجازه نداد. صاحب حساب یک‌بار دوباره «اتصال با گوگل» را بزند.', 'error');
+  if (gcal.failed > 0) {
+    // ۱۴۰۵/۰۹/۲۰: علت واقعی را نشان بده؛ قبلاً همیشه «گوگل اجازه نداد» می‌گفت حتی وقتی سرور اصلاً به گوگل نمی‌رسید.
+    // کار با تیک گوگل ذخیره شده و دستگاه صاحب حساب دفعه‌ی بعد آن را ثبت می‌کند (_catchUpMissingEvents).
+    const er = gcal.error || {};
+    const code = er.status ? ` (کد ${er.status}${er.reason ? ' · ' + er.reason : ''})` : (er.reason ? ` (${er.reason})` : '');
+    let why = 'گوگل درخواست را رد کرد' + code + '.';
+    if (er.reason === 'timeout' || er.reason === 'network') why = 'سرور تیم‌پالس الان به Google Calendar نرسید' + code + '.';
+    else if (er.status === 401 || er.reason === 'authError') why = 'اتصال گوگل صاحب حساب معتبر نیست' + code + '؛ صاحب حساب یک‌بار دوباره «اتصال با گوگل» را بزند.';
+    else if (er.status === 404 || er.reason === 'notFound') why = 'تقویم مقصد صاحب حساب پیدا نشد' + code + '؛ در تنظیمات تقویم مقصد را دوباره انتخاب کند.';
+    else if (/accessNotConfigured|SERVICE_DISABLED/i.test(er.reason || '')) why = 'Google Calendar API در پروژه‌ی گوگل فعال نیست' + code + '.';
+    _tpLongToast('ثبت فوری در Google Calendar صاحب حساب انجام نشد: ' + why + ' کار ذخیره شده و دفعه‌ی بعد که صاحب حساب برنامه را باز کند، از دستگاه خودش ثبت می‌شود.', 'error');
+    try { console.warn('[TeamPulse] team gcal push failed', er); } catch (e) {}
+  }
 }
 // پیام طولانی‌تر از ۲٫۸ ثانیه‌ی showToast، تا وقت خواندن باشد
 function _tpLongToast(msg, type) {
@@ -17872,7 +17893,7 @@ function archiveDisplayColumns(saved,students){
   return cols;
 }
 function archiveColumnValue(s,label){const field=archiveFieldForHeader(label);if(field==='full_name')return [s.name,s.lname].filter(Boolean).join(' ').trim();if(field)return field==='date_jalali'?(DateService.disp(s[field])||''):String(s[field]??'');return String(s.archive_data?.[archiveHeaderKey(label)]??'');}
-function archiveColumnClass(label){const field=archiveFieldForHeader(label);if(archiveHeaderKey(label)==='شهر')return 'archive-col-city';return ({full_name:'archive-col-name',name:'archive-col-name',lname:'archive-col-name',phone:'archive-col-phone',organization_name:'archive-col-org',customer_category:'archive-col-category',referral_source:'archive-col-referral',description:'archive-col-need',relationship_status:'archive-col-status',date_jalali:'archive-col-date'})[field]||'';}
+function archiveColumnClass(label){const field=archiveFieldForHeader(label);if(archiveHeaderKey(label)==='شهر')return 'archive-col-city';return ({full_name:'archive-col-name',name:'archive-col-name',lname:'archive-col-name',phone:'archive-col-phone',organization_name:'archive-col-org',customer_category:'archive-col-category',referral_source:'archive-col-referral',description:'archive-col-need',relationship_status:'archive-col-status',date_jalali:'archive-col-date'})[field]||(field?'':'archive-col-custom');}
 function archiveStatusClass(value){const k=archiveHeaderKey(value);return ({'نیازمندپیگیری':'archive-status-followup','ناموفق':'archive-status-failed','تماسگرفتهشد':'archive-status-contacted','جلسه':'archive-status-meeting'})[k]||'';}
 function archiveStatusBadge(value){const label=String(value||'').trim();if(!label)return '<span class="archive-status-badge is-neutral">—</span>';const k=archiveHeaderKey(label),cls=({'تماسنگرفته':'is-uncontacted','تماسگرفتهشد':'is-contacted','جلسه':'is-meeting','نیازمندپیگیری':'is-followup','مشتریشد':'is-customer','ناموفق':'is-failed'})[k]||'is-neutral';return `<span class="archive-status-badge ${cls}">${escapeHtml(label)}</span>`;}
 function archiveInlineSelectHtml(id,field,value,options){
@@ -18061,7 +18082,7 @@ async function renderArchive() {
       <label class="archive-check-wrap"><input class="archive-check" id="archive-check-all-mobile" type="checkbox" aria-label="انتخاب همه موارد نمایش‌داده‌شده" onchange="toggleArchiveSelectAll(this.checked)"></label>
       <span>انتخاب چند مورد</span>
     </div>
-    <div class="archive-sheet"><table dir="rtl"><thead><tr><th class="archive-select-col"><label class="archive-check-wrap"><input class="archive-check" id="archive-check-all" type="checkbox" aria-label="انتخاب همه" onclick="event.stopPropagation()" onchange="toggleArchiveSelectAll(this.checked)"></label></th><th class="archive-number-col">ردیف</th>${archiveColumns.map(c=>`<th class="${archiveColumnClass(c)}">${escapeHtml(c)}</th>`).join('')}<th class="archive-operation-col"><span class="archive-operation-title">عملیات</span></th></tr></thead><tbody id="archive-tbody"></tbody></table></div>
+    <div class="archive-sheet"><table dir="rtl" style="min-width:${1167+130*archiveColumns.filter(c=>archiveColumnClass(c)==='archive-col-custom').length}px"><thead><tr><th class="archive-select-col"><label class="archive-check-wrap"><input class="archive-check" id="archive-check-all" type="checkbox" aria-label="انتخاب همه" onclick="event.stopPropagation()" onchange="toggleArchiveSelectAll(this.checked)"></label></th><th class="archive-number-col">ردیف</th>${archiveColumns.map(c=>`<th class="${archiveColumnClass(c)}" title="${escapeHtml(c)}">${escapeHtml(c)}</th>`).join('')}<th class="archive-operation-col"><span class="archive-operation-title">عملیات</span></th></tr></thead><tbody id="archive-tbody"></tbody></table></div>
     <div class="archive-mobile-list" id="archive-mobile-list"></div><div class="archive-pipeline" id="archive-pipeline" dir="rtl"></div>
   </div>`;
   setContent(html);
@@ -18480,11 +18501,32 @@ function _archiveImportGuessHeader(matrix){
   matrix.slice(0,20).forEach((row,i)=>{const n=_archiveImportFilled(row);if(n>bestCount){best=i;bestCount=n;}});
   return best;
 }
+// حدس ستون از روی عنوان (۱۴۰۵/۰۹/۲۰): علاوه بر اسم‌های دقیق، عنوان‌های رایج مثل «نام مشتری»، «شماره همراه»،
+// «نام فروشگاه» و «ردیف» هم شناخته می‌شوند. ستونی که شناخته نشود «ستون اختصاصی» می‌ماند.
 function _archiveImportGuessTarget(label){
   const f=archiveFieldForHeader(label);
   if(f)return f;
-  if(archiveHeaderKey(label)===archiveHeaderKey('شهر'))return 'city';
+  const k=archiveHeaderKey(label);
+  const has=(...w)=>w.some(x=>k.includes(x));
+  if(k===archiveHeaderKey('شهر')||k==='city')return 'city';
+  if(['مشتری','customer','خریدار','مخاطب','شخص','client','contact'].includes(k))return 'full_name';
+  if(['ردیف','row','no','#','شمارهردیف','شماره','کد','id'].includes(k)&&k!=='شماره')return k==='کد'||k==='id'?'custom':'skip';
+  if(has('خانوادگی','فامیل','lastname','surname'))return k.startsWith('نامو')||has('fullname')?'full_name':'lname';
+  if(has('موبایل','تلفن','همراه','تماس','phone','mobile','tel','واتساپ','whatsapp'))return 'phone';
+  if(has('نام','name')){
+    if(has('مجموعه','شرکت','فروشگاه','سازمان','برند','کسبوکار','مغازه','company','organization','shop','store'))return 'organization_name';
+    if(has('کاربری','محصول','کالا','خدمت','پکیج','username','product','معرف'))return has('معرف')?'referral_source':'custom';
+    if(has('firstname'))return 'name';
+    return 'full_name';
+  }
+  if(has('دسته','گروه','category'))return 'customer_category';
+  if(has('آشنایی','معرف','منبع','source'))return 'referral_source';
+  if(has('آدرس','نشانی','توضیح','address','description'))return 'description';
   return 'custom';
+}
+function _archiveLooksLikePhone(v){
+  const d=_tpPhoneCanonical(v);
+  return /^0\d{9,10}$/.test(d)||/^\+\d{8,15}$/.test(d);
 }
 function _archiveImportColumnDefs(){
   const header=archiveImportMatrix[archiveImportHeaderIndex]||[];
@@ -18500,7 +18542,21 @@ function _archiveImportColumnDefs(){
   }
   return defs;
 }
-function _archiveImportResetMap(){archiveImportMap=_archiveImportColumnDefs().map(d=>({index:d.index,label:d.label,target:_archiveImportGuessTarget(d.label)}));}
+function _archiveImportResetMap(){
+  archiveImportMap=_archiveImportColumnDefs().map(d=>({index:d.index,label:d.label,target:_archiveImportGuessTarget(d.label)}));
+  const body=archiveImportMatrix.slice(archiveImportHeaderIndex+1,archiveImportHeaderIndex+61);
+  const vals=m=>body.map(r=>String(r?.[m.index]??'').trim()).filter(Boolean);
+  // اگر هیچ ستونی با عنوانش «شماره» تشخیص داده نشد، ستونی که بیشتر مقدارهایش شکل شماره تلفن دارد شماره است.
+  if(!archiveImportMap.some(m=>m.target==='phone')){
+    const best=archiveImportMap.filter(m=>['custom','skip'].includes(m.target)).map(m=>{const v=vals(m);return {m,ratio:v.length?v.filter(_archiveLooksLikePhone).length/v.length:0,n:v.length};}).filter(x=>x.n>=1&&x.ratio>=0.6).sort((a,b)=>b.ratio-a.ratio)[0];
+    if(best)best.m.target='phone';
+  }
+  // ستون خالیِ کامل وارد نشود.
+  archiveImportMap.forEach(m=>{if(m.target!=='skip'&&!vals(m).length)m.target='skip';});
+  // هر فیلد فقط یک بار (جز توضیحات): ستون‌های بعدی همان فیلد، ستون اختصاصی می‌شوند.
+  const used=new Set();
+  archiveImportMap.forEach(m=>{if(['custom','skip','description'].includes(m.target))return;if(used.has(m.target))m.target='custom';else used.add(m.target);});
+}
 function _archiveImportBuild(){
   const body=archiveImportMatrix.slice(archiveImportHeaderIndex+1);
   const cityKey=archiveHeaderKey('شهر');
@@ -18611,7 +18667,7 @@ function renderArchiveImportMapping(){
         <div class="archive-import-map-src"><b>${escapeHtml(m.label)}</b><small>${defs[m.index]?.sample?'مثال: '+escapeHtml(defs[m.index].sample.slice(0,40)):'بدون مقدار'}</small></div>
         <select class="form-input" aria-label="ستون ${escapeHtml(m.label)}" onchange="setArchiveImportTarget(${i},this.value)">${ARCHIVE_IMPORT_TARGETS.map(([v,l])=>`<option value="${v}"${v===m.target?' selected':''}>${escapeHtml(l)}</option>`).join('')}</select>
       </div>`).join('')}</div>
-    ${warnings.map(x=>`<div class="archive-import-warn">⚠ ${escapeHtml(x)}</div>`).join('')}
+    ${warnings.map(x=>`<div class="archive-import-warn${/«نام»/.test(x)?' is-strong':''}">⚠ ${escapeHtml(x)}</div>`).join('')}
     ${_archiveImportDupHtml(plan)}
     <div class="archive-import-summary">${plan.add.length||plan.update.length?[plan.add.length?`${fa(plan.add.length)} نفر جدید ثبت می‌شود`:'',plan.update.length?`${fa(plan.update.length)} نفر به‌روز می‌شود`:'',plan.skipped?`${fa(plan.skipped)} ردیف تکراری ثبت نمی‌شود`:''].filter(Boolean).join(' · ')+'.':'هیچ ردیف قابل ثبتی پیدا نشد؛ ردیف عنوان، ستون‌ها یا تکراری‌ها را بررسی کنید.'}</div>`;
 }
@@ -18655,6 +18711,9 @@ async function commitArchiveImport(){
   }
   const plan=_archiveImportPlan();
   if(!plan.add.length&&!plan.update.length){showToast('هیچ ردیف قابل ثبتی پیدا نشد','error');return;}
+  if(!archiveImportMap.some(m=>['full_name','name','lname'].includes(m.target))){
+    if(!await tpConfirm('هیچ ستونی به‌عنوان «نام» انتخاب نشده و همه افراد بدون نام ثبت می‌شوند.\n\nاگر فایل ستون نام دارد، «انصراف» را بزنید و در منوی کنار آن ستون «نام و نام خانوادگی» را انتخاب کنید.\n\nبا این حال ثبت شود؟'))return;
+  }
   const _snapFields=['name','lname','phone','organization_name','customer_category','referral_source','relationship_status','date_jalali','description','address','archive_data','updated_at'];
   const before=plan.update.map(u=>{const st=(_db.students||[]).find(x=>Number(x.id)===Number(u.id));return st?{id:st.id,fields:JSON.parse(JSON.stringify(Object.fromEntries(_snapFields.map(f=>[f,st[f]]))))}:null;}).filter(Boolean);
   const added=await window.api.students.addArchivedBulk({rows:plan.add,columns:plan.columns});
@@ -32065,7 +32124,7 @@ async function openAdminUserDetail(userId) {
 // ۱۴۰۵/۰۹/۲۰: وضعیت و تاریخچه‌ی اتصال گوگل کاربر، تا علت قطع شدن حدس زده نشود
 function _adminGoogleOauthHtml(google) {
   if (!google) return '';
-  const st = (x, label) => `<span style="padding:3px 8px;border-radius:99px;background:${x?.connected ? 'rgba(52,211,153,.15)' : 'rgba(248,113,113,.12)'};color:${x?.connected ? 'var(--green)' : 'var(--red)'}">${label}: ${x?.connected ? 'وصل' + (x.email ? ' (' + escapeHtml(x.email) + ')' : '') : 'وصل نیست'}</span>`;
+  const st = (x, label) => `<span style="padding:3px 8px;border-radius:99px;background:${x?.connected ? 'rgba(52,211,153,.15)' : 'rgba(248,113,113,.12)'};color:${x?.connected ? 'var(--green)' : 'var(--red)'}">${label}: ${x?.connected ? 'وصل' + (x.email ? ' (' + escapeHtml(x.email) + ')' : '') + (x.can_write === false ? ' — ⚠️ فقط اجازه‌ی دیدن، نه ساختن رویداد' : '') : 'وصل نیست'}</span>`;
   const names = { connected: '✅ وصل شد', disconnected: '🔌 قطع دستی', revoked: '⛔ گوگل اجازه را باطل کرد', undecryptable: '⚠️ روی سرور خوانده نشد' };
   const rows = (google.events || []).map(e => {
     let when = '';

@@ -39,3 +39,15 @@ test('the disconnect button asks first; a lost calendar shows a clear banner', (
   assert.match(app, /function _tpGcalLostBanner\(lost\)/);
   assert.match(app, /_markDisconnected\(message\) \{\n    try \{ setTimeout\(\(\) => _tpGcalLostBanner\(this\._lost\)/);
 });
+
+test('a connection without the "create events" permission is detected', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../utils/googleCalendarOauth.js'), 'utf8');
+  const start = src.indexOf('function scopeCanWriteEvents(');
+  const fn = new Function(src.slice(start, src.indexOf('\n}\n', start) + 2) + '; return scopeCanWriteEvents;')();
+  assert.equal(fn('https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly'), true);
+  assert.equal(fn('https://www.googleapis.com/auth/calendar'), true);
+  assert.equal(fn('https://www.googleapis.com/auth/calendar.calendarlist.readonly'), false);
+  assert.equal(fn('https://www.googleapis.com/auth/calendar.events.readonly'), false);
+  const sync = fs.readFileSync(path.join(__dirname, '../utils/teamGcalSync.js'), 'utf8');
+  assert.match(sync, /owner_no_write_scope/);
+});

@@ -124,6 +124,7 @@ router.get('/calendar/status', auth, (req, res) => {
       email: st.connected ? st.email : '',
       account_id: accountId,
       lost: st.connected ? null : lostInfo(accountId, 'calendar'),
+      can_write: st.connected ? st.canWrite !== false : false,
     });
   } catch (err) {
     sendErr(req, res, err);
