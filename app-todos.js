@@ -9402,9 +9402,9 @@ function _tpTodoCalIndex(fromKey, toKey) {
   const idx = {};
   const bump = (k, cat, done) => {
     if (k < fromKey || k > toKey) return;
-    const b = idx[k] || (idx[k] = { total: 0, open: 0, done: 0, cats: {} });
+    const b = idx[k] || (idx[k] = { total: 0, open: 0, done: 0, cats: {}, openCats: {} });
     b.total++;
-    if (done) b.done++; else b.open++;
+    if (done) b.done++; else { b.open++; b.openCats[cat] = (b.openCats[cat] || 0) + 1; }
     b.cats[cat] = (b.cats[cat] || 0) + 1;
   };
   (_db.todos || []).forEach(t => {
@@ -9458,13 +9458,30 @@ function _tpTodoCalWeekdayIdx(day) {
   const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
   return (new Date(gy, gm - 1, gd).getDay() + 1) % 7; // ۰ = شنبه
 }
+// ۱۴۰۵/۰۹/۲۱: نقطه‌ها دقیق‌اند — هر نقطه یک کار باز (انجام‌شده‌ها شمرده نمی‌شوند)، به رنگ دسته‌اش.
+// تا ۴ کار از یک دسته = همان تعداد نقطه؛ بیشتر از ۴ (یا وقتی جا نمی‌شود) = یک نقطه با عدد دقیق، مثل «● ۹».
+var _TP_CAL_DOT_ORDER = ['clients', 'general', 'personal', 'routine', 'shared'];
+function _tpTodoCalDotGroups(b) {
+  const oc = (b && b.openCats) || {};
+  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0).map(c => ({ c, n: oc[c], num: oc[c] > 4 }));
+  // جای خانه محدود است (موبایل ~۵۰px): حداکثر ~۶ واحد (نقطه = ۱، نقطه+عدد = ۲)؛ اگر بیشتر شد، پرتعدادترها عددی
+  // می‌شوند (فقط وقتی جا باز می‌کند، یعنی بیش از ۲ کار). اگر باز هم جا نشد، ردیف دوم (flex-wrap).
+  const width = () => groups.reduce((s2, g) => s2 + (g.num ? 2 : g.n), 0);
+  const byN = groups.slice().sort((a, b2) => b2.n - a.n);
+  for (const g of byN) { if (width() <= 6) break; if (!g.num && g.n > 2) g.num = true; }
+  return groups;
+}
 function _tpTodoCalDots(b) {
-  if (!b || !b.total) return '<span class="tp-cal-dots"></span>';
-  const order = ['shared', 'general', 'clients', 'routine', 'personal'];
-  const dots = [];
-  order.forEach(c => { for (let i = 0; i < (b.cats[c] || 0) && dots.length < 3; i++) dots.push(c); });
-  const more = b.total > 3 ? '<span class="tp-cal-more">+</span>' : '';
-  return `<span class="tp-cal-dots">${dots.map(c => `<i style="--c:${_tpTodoCatColor(c)}"></i>`).join('')}${more}</span>`;
+  const groups = _tpTodoCalDotGroups(b);
+  if (!groups.length) return '<span class="tp-cal-dots"></span>';
+  return `<span class="tp-cal-dots">${groups.map(g => `<span class="tp-cal-dg" style="--c:${_tpTodoCatColor(g.c)}">${g.num
+    ? `<i></i><b>${fa(g.n)}</b>`
+    : '<i></i>'.repeat(g.n)}</span>`).join('')}</span>`;
+}
+function _tpTodoCalDotsTip(b) {
+  const oc = (b && b.openCats) || {};
+  const label = c => c === 'shared' ? 'مشترک' : ((_TP_TODO_CATS.find(x => x.key === c) || {}).label || c);
+  return _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0).map(c => fa(oc[c]) + ' ' + label(c)).join(' · ');
 }
 
 function _tpTodoCalMonthHtml(ym) {
@@ -9490,7 +9507,8 @@ function _tpTodoCalMonthHtml(ym) {
     if (_tpTodoCalIsHoliday(day)) cls.push('is-holiday');
     if (b && b.open && k < todayK) cls.push('is-late');
     const tip = [jalaliWeekdayName(day) + ' ' + DateService.disp(day)];
-    if (b && b.total) tip.push(fa(b.total) + ' کار' + (b.open ? ` (${fa(b.open)} باز)` : ''));
+    if (b && b.open) tip.push(fa(b.open) + ' کار باز: ' + _tpTodoCalDotsTip(b));
+    if (b && b.done) tip.push(fa(b.done) + ' انجام شد');
     occ.forEach(e => tip.push((_todoEventTypeMeta(e.type).icon || '') + ' ' + (e.title || '')));
     if (rem) tip.push('🔔 ' + fa(rem) + ' یادآور');
     const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');

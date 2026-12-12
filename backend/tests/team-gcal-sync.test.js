@@ -173,3 +173,19 @@ test('when Google rejects the start time, the push retries with an explicit offs
   assert.equal(bodies[1].start.dateTime, '2026-12-12T21:00:00+04:00');
   assert.equal(bodies[1].end.dateTime, '2026-12-12T21:30:00+04:00');
 });
+
+// ۱۴۰۵/۰۹/۲۱: کاری که از تقویم اضافه‌ی صاحب حساب وارد شده، در همان تقویم ویرایش می‌شود (منتقل نمی‌شود)
+test('a todo imported from an extra owner calendar is patched there, not moved', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => { calls.push([opts.method, url]); return { ok: true, status: 200, json: async () => ({ id: 'evX', updated: 'u2' }), clone() { return this; }, headers: { get: () => null } }; };
+  const prev = { id: 9, title: 'جلسه', date_jalali: '1405/09/25', time: '10:00', sync_gcal: true, gcal_event_id: 'evX', gcal_calendar_id: 'work@group.calendar.google.com', gcal_updated: 'u1' };
+  const next = { ...prev, title: 'جلسه‌ی تیم' };
+  const r = await sync.syncTeamTodosToOwnerCalendar({
+    ownerAccountId: 'u1', ownerData: { _gcal_enabled: true, _gcal_calendar_id: 'f@gmail.com', _gcal_import_calendars: ['work@group.calendar.google.com'], meta: { timezone: 'Asia/Dubai' } },
+    previousTodos: [prev], nextTodos: [next], fetchImpl,
+  });
+  assert.equal(r.pushed, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'PATCH');
+  assert.match(calls[0][1], /work%40group\.calendar\.google\.com\/events\/evX/);
+});

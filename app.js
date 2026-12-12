@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp93984dae29';
+const TP_ASSET_V = 'tp145b0520ad';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4654,7 +4654,7 @@ window.api = {
             _gdrive_file_id:_db._gdrive_file_id,_gdrive_enabled:_db._gdrive_enabled,
             _gdrive_folder_id:_db._gdrive_folder_id,_gdrive_file_ids:_db._gdrive_file_ids,
             _gcal_token:_db._gcal_token,_gcal_token_expiry:_db._gcal_token_expiry,_gcal_enabled:_db._gcal_enabled,
-            _gcal_calendar_id:_db._gcal_calendar_id,_gcal_calendars:_db._gcal_calendars,
+            _gcal_calendar_id:_db._gcal_calendar_id,_gcal_calendars:_db._gcal_calendars,_gcal_import_calendars:_db._gcal_import_calendars,
             _gcal_owner_calendar_email:_db._gcal_owner_calendar_email,
           };
           _db = {...(payload.data || {}),...creds};
@@ -4695,6 +4695,7 @@ window.api = {
           _gcal_enabled:_db._gcal_enabled,
           _gcal_calendar_id:_db._gcal_calendar_id,
           _gcal_calendars:_db._gcal_calendars,
+          _gcal_import_calendars:_db._gcal_import_calendars,
           _gcal_owner_calendar_email:_db._gcal_owner_calendar_email,
         };
         clearTimeout(window._serverSyncTimer);
@@ -5117,6 +5118,7 @@ async function _importFile() {
           _gcal_enabled:_db._gcal_enabled,
           _gcal_calendar_id:_db._gcal_calendar_id,
           _gcal_calendars:_db._gcal_calendars,
+          _gcal_import_calendars:_db._gcal_import_calendars,
           _gcal_owner_calendar_email:_db._gcal_owner_calendar_email,
         };
         // حفظ session قبل از بازنویسی
@@ -6510,7 +6512,7 @@ const _gcal = {
     this.enabled=false;this.token=null;this.tokenExpiry=0;this.email='';
     try { _apiFetch('/api/google/calendar' + _gdriveOauthQs(), { method: 'DELETE' }); } catch (e) {}
     delete _db._gcal_account_email;
-    delete _db._gcal_token;delete _db._gcal_token_expiry;delete _db._gcal_enabled;delete _db._gcal_calendar_id;delete _db._gcal_calendars;
+    delete _db._gcal_token;delete _db._gcal_token_expiry;delete _db._gcal_enabled;delete _db._gcal_calendar_id;delete _db._gcal_calendars;delete _db._gcal_import_calendars;
     _save(false);
     this.setStatusUI('idle','متصل نشده');
     showToast('از Google Calendar قطع شدی','');
@@ -6688,6 +6690,27 @@ const _gcal = {
   },
 
   // 'primary' and the primary calendar's own id are the same calendar
+  // ۱۴۰۵/۰۹/۲۱: تقویم‌های اضافه‌ای که فقط «وارد کردن» از آن‌ها انجام می‌شود (تقویم مقصد همیشه وارد می‌شود)
+  importCalendarIds() {
+    const target = this.calendarId();
+    const ids = [target];
+    const extra = Array.isArray(_db._gcal_import_calendars) ? _db._gcal_import_calendars : [];
+    extra.forEach(id => {
+      if (id && !ids.some(x => this._calId(x) === this._calId(id))) ids.push(String(id));
+    });
+    return ids;
+  },
+  _isExtraImportCalendar(id) {
+    if (!id) return false;
+    const target = this._calId(this.calendarId());
+    if (this._calId(id) === target) return false;
+    return (Array.isArray(_db._gcal_import_calendars) ? _db._gcal_import_calendars : []).some(x => this._calId(x) === this._calId(id));
+  },
+  calendarLabel(id) {
+    const row = (_db._gcal_calendars || []).find(c => c.id === id);
+    return row?.summary || (id === 'primary' ? 'تقویم اصلی' : id);
+  },
+
   _calId(x) {
     const v = String(x || '');
     if (v && v !== 'primary') return v;
@@ -6753,7 +6776,9 @@ const _gcal = {
   // Sends one todo to Google: create, update, move calendar, or split a series.
   async _pushTodoNow(t, { ifNeeded = false } = {}) {
     if (!t.sync_gcal || !t.date_jalali) return 'skip';
-    const targetCalendarId = this.calendarId();
+    let targetCalendarId = this.calendarId();
+    // کاری که از یک تقویم اضافه وارد شده، در همان تقویم ویرایش می‌شود (به تقویم مقصد منتقل نمی‌شود)
+    if (t.gcal_event_id && t.gcal_calendar_id && this._isExtraImportCalendar(t.gcal_calendar_id)) targetCalendarId = t.gcal_calendar_id;
     if (this.requiresTeamOwnerCalendar() && targetCalendarId === 'primary') {
       throw new Error('در دسترسی هم‌تیمی، ثبت در تقویم خودت مجاز نیست. در تنظیمات Google Calendar ایمیل تقویم صاحب حساب را وارد/انتخاب کن یا لینک دعوت را دوباره باز کن.');
     }
@@ -7007,59 +7032,108 @@ const _gcal = {
     if(!silent)this.setStatusUI('syncing','در حال وارد کردن رویدادهای Google Calendar...');
     try{
       _todosInit();
-      const calendarId = this.calendarId();
+      const calendarIds = this.importCalendarIds();
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || _appTimeZone();
       const now = new Date();
       const timeMin = new Date(now.getTime() - 183*24*60*60*1000).toISOString();
       const timeMax = new Date(now.getTime() + 548*24*60*60*1000).toISOString();
       const todayStart = _gcalDayBounds(_todayJalaliStr(), tz).from;
-      let pageToken = '';
       let created = 0, updated = 0, removed = 0;
-      const seen = new Set();
-      do{
-        // singleEvents=false: a repeating event comes once, with its rule
-        const params = new URLSearchParams({
-          singleEvents:'false',
-          showDeleted:'false',
-          maxResults:'2500',
-          timeMin,
-          timeMax,
-          timeZone:tz,
-          fields:'items(id,summary,description,start,end,updated,status,htmlLink,recurrence,recurringEventId),nextPageToken'
-        });
-        if(pageToken)params.set('pageToken',pageToken);
-        const res = await this._bgFetch(`${this._eventsUrl(calendarId)}?${params.toString()}`);
-        if(!res.ok){
-          const msg = await this._googleError(res);
-          throw new Error(res.status===403 && !/API/.test(msg)
-            ? 'گوگل اجازهٔ خواندن این تقویم را نداد (کد 403)؛ «قطع» و دوباره «اتصال با گوگل» را بزن و Select all را تیک بزن'
-            : msg);
-        }
-        const data = await res.json();
-        for(const ev of (data.items||[])){
-          if(!ev || !ev.id || ev.status==='cancelled' || ev.recurringEventId)continue;
-          seen.add(ev.id);
-          let next = null;
-          if(Array.isArray(ev.recurrence) && ev.recurrence.length){
-            next = await this._nextInstance(calendarId, ev.id, todayStart);
+      // ۱۴۰۵/۰۹/۲۱: گزارش کامل — چند رویداد بررسی شد، چندتا بی‌تغییر/ردشده/خطادار
+      let checked = 0, unchanged = 0, skipped = 0, failed = 0;
+      const calErrors = [];
+      for(const calendarId of calendarIds){
+       try{
+        let pageToken = '';
+        const seen = new Set();
+        do{
+          // singleEvents=false: a repeating event comes once, with its rule
+          const params = new URLSearchParams({
+            singleEvents:'false',
+            showDeleted:'false',
+            maxResults:'2500',
+            timeMin,
+            timeMax,
+            timeZone:tz,
+            fields:'items(id,summary,description,start,end,updated,status,htmlLink,recurrence,recurringEventId),nextPageToken'
+          });
+          if(pageToken)params.set('pageToken',pageToken);
+          const res = await this._bgFetch(`${this._eventsUrl(calendarId)}?${params.toString()}`);
+          if(!res.ok){
+            const msg = await this._googleError(res);
+            throw new Error(res.status===403 && !/API/.test(msg)
+              ? 'گوگل اجازهٔ خواندن این تقویم را نداد (کد 403)؛ «قطع» و دوباره «اتصال با گوگل» را بزن و Select all را تیک بزن'
+              : msg);
           }
-          const result = this._upsertImportedTodo(ev, { calendarId, next });
-          if(result==='created')created++;
-          if(result==='updated')updated++;
-        }
-        pageToken = data.nextPageToken || '';
-      }while(pageToken);
-      removed = this._applyGoogleDeletions(calendarId, seen, timeMin, timeMax);
+          const data = await res.json();
+          for(const ev of (data.items||[])){
+            // تغییرِ یک روزِ سری (recurringEventId) جزو خود سری حساب می‌شود، نه رویداد جدا
+            if(!ev || !ev.id || ev.status==='cancelled' || ev.recurringEventId)continue;
+            checked++;
+            seen.add(ev.id);
+            try{
+              let next = null;
+              if(Array.isArray(ev.recurrence) && ev.recurrence.length){
+                next = await this._nextInstance(calendarId, ev.id, todayStart);
+              }
+              const result = this._upsertImportedTodo(ev, { calendarId, next });
+              if(result==='created')created++;
+              else if(result==='updated')updated++;
+              else if(result==='unchanged')unchanged++;
+              else skipped++; // بدون تاریخ قابل‌خواندن و مانند آن
+            }catch(err){
+              failed++; // یک رویداد خراب کل واردسازی را متوقف نکند
+              try { console.warn('[TeamPulse] gcal import event failed', ev.id, err); } catch (e) {}
+            }
+          }
+          pageToken = data.nextPageToken || '';
+        }while(pageToken);
+        removed += this._applyGoogleDeletions(calendarId, seen, timeMin, timeMax);
+       }catch(err){
+        // یک تقویم که خوانده نشد، بقیه را متوقف نکند (تقویم مقصد مثل قبل خطا می‌دهد)
+        if(calendarId === calendarIds[0])throw err;
+        calErrors.push({ calendarId, message: err && err.message || String(err) });
+       }
+      }
       _db._gcal_last_import_at = Date.now();
       _save();
-      _syncToServer();
-      if(!silent){
-        const removedTxt = removed ? `، ${fa(removed)} حذف` : '';
-        this.setStatusUI('ok',`وارد شد: ${fa(created)} جدید، ${fa(updated)} به‌روزرسانی${removedTxt}`);
-        showToast(`Google Calendar وارد شد: ${fa(created)} جدید، ${fa(updated)} به‌روزرسانی${removedTxt}`,'success');
+      const changed = created + updated + removed > 0;
+      if(silent || !changed){
+        _syncToServer();
       }
       if(currentPage==='todolist')renderTodoList();
-      return {created,updated,removed};
+      if(!silent){
+        // پیام نهایی فقط بعد از تأیید سرور؛ تا ۱۵ ثانیه صبر می‌کنیم
+        let serverOk = true;
+        if(changed){
+          this.setStatusUI('syncing','در حال ثبت روی سرور...');
+          let res = null;
+          try {
+            res = await Promise.race([
+              Promise.resolve(_syncToServer()).catch(() => null),
+              new Promise(r => setTimeout(() => r({ timeout: true }), 15000)),
+            ]);
+          } catch (e) { res = null; }
+          serverOk = !!(res && res.ok);
+        }
+        const parts = [`${fa(created)} جدید`, `${fa(updated)} به‌روزرسانی`, `${fa(unchanged)} بدون تغییر`];
+        if(removed)parts.push(`${fa(removed)} حذف`);
+        if(skipped)parts.push(`${fa(skipped)} ردشده`);
+        if(failed)parts.push(`${fa(failed)} خطادار`);
+        if(calErrors.length)parts.push(`${fa(calErrors.length)} تقویم خوانده‌نشده`);
+        const names = calendarIds.filter(id => !calErrors.some(x => x.calendarId === id)).map(id => this.calendarLabel(id)).join('، ');
+        const summary = `تقویم «${names}»: ${fa(checked)} رویداد بررسی شد — ${parts.join('، ')}`;
+        const scope = calendarIds.length > 1 ? 'فقط تقویم‌های انتخاب‌شده و بازه‌ی ۶ ماه گذشته تا ۱۸ ماه آینده' : 'فقط همین تقویم و بازه‌ی ۶ ماه گذشته تا ۱۸ ماه آینده';
+        if(calErrors.length)try { console.warn('[TeamPulse] gcal import calendars failed', calErrors); } catch (e) {}
+        if(serverOk){
+          this.setStatusUI('ok', `${summary} (${scope})`);
+          _tpLongToast(`Google Calendar وارد شد ✓ ${summary}`, failed ? 'warning' : 'success');
+        }else{
+          this.setStatusUI('error', `${summary} — ثبت روی سرور هنوز تأیید نشده`);
+          _tpLongToast(`${summary}. روی این دستگاه وارد شد ولی ثبت روی سرور هنوز تأیید نشده؛ خودکار دوباره تلاش می‌شود و تا آن موقع روی دستگاه‌های دیگر دیده نمی‌شود.`, 'warning');
+        }
+      }
+      return {created,updated,removed,checked,unchanged,skipped,failed};
     }catch(e){
       if(!silent){
         this.setStatusUI('error',e.message);
@@ -33085,7 +33159,35 @@ function _gcalCalendarSelectHtml() {
         </select>
         <button class="btn btn-ghost" onclick="gcalRefreshCalendarsUI()">↻ بروزرسانی لیست</button>
       </div>
+      ${_gcalImportCalendarsHtml(rows, selected)}
     </div>`;
+}
+// ۱۴۰۵/۰۹/۲۱: وارد کردن از چند تقویم؛ کارهای تازه همچنان فقط در تقویم مقصد ثبت می‌شوند
+function _gcalImportCalendarsHtml(rows, selected) {
+  if (_gcal.requiresTeamOwnerCalendar && _gcal.requiresTeamOwnerCalendar()) return '';
+  const others = (rows || []).filter(c => c && c.id && _gcal._calId(c.id) !== _gcal._calId(selected));
+  if (!others.length) return '';
+  const on = Array.isArray(_db._gcal_import_calendars) ? _db._gcal_import_calendars : [];
+  const items = others.map(c => {
+    const checked = on.some(x => _gcal._calId(x) === _gcal._calId(c.id));
+    const dot = c.backgroundColor ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${escapeHtml(c.backgroundColor)}"></span>` : '';
+    return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer;font-weight:400">
+      <input type="checkbox" ${checked ? 'checked' : ''} onchange="gcalToggleImportCalendarUI(decodeURIComponent('${encodeURIComponent(c.id)}'), this.checked)">
+      ${dot}<span>${escapeHtml(c.summary || c.id)}</span></label>`;
+  }).join('');
+  return `
+    <div style="margin-top:10px">
+      <div style="font-size:13px;opacity:.85;margin-bottom:4px">وارد کردن از این تقویم‌ها هم:</div>
+      ${items}
+      <div style="font-size:12px;opacity:.7;margin-top:4px">کارهای تازه فقط در تقویم مقصد ثبت می‌شوند؛ ویرایش کاری که از این تقویم‌ها آمده در همان تقویم انجام می‌شود.</div>
+    </div>`;
+}
+function gcalToggleImportCalendarUI(id, on) {
+  const list = (Array.isArray(_db._gcal_import_calendars) ? _db._gcal_import_calendars : []).filter(x => _gcal._calId(x) !== _gcal._calId(id));
+  if (on) list.push(String(id));
+  _db._gcal_import_calendars = list;
+  _save(false);
+  showToast(on ? 'این تقویم هم وارد می‌شود؛ «وارد کردن از گوگل» را بزن' : 'این تقویم دیگر وارد نمی‌شود', 'success');
 }
 
 async function gcalConnectUI() {
