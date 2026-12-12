@@ -211,7 +211,8 @@ function ownerCalendarSettings(ownerData) {
   if (!ownerData || !ownerData._gcal_enabled) return null;
   const calendarId = String(ownerData._gcal_calendar_id || '').trim() || 'primary';
   const timeZone = cleanTimeZone(ownerData.meta?.timezone);
-  return { calendarId, timeZone, rawTimeZone: String(ownerData.meta?.timezone || '') };
+  const importCalendars = Array.isArray(ownerData._gcal_import_calendars) ? ownerData._gcal_import_calendars.map(String) : [];
+  return { calendarId, timeZone, rawTimeZone: String(ownerData.meta?.timezone || ''), importCalendars };
 }
 
 const tokenCache = new Map();
@@ -278,7 +279,7 @@ function restoreServerGcalFields(t, prev) {
 
 // Pushes one todo; mutates its gcal_* fields. Returns 'ok' | 'skip' | 'deleted'.
 async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
-  const { calendarId, timeZone } = settings;
+  let { calendarId, timeZone } = settings;
   if (!wantsEvent(t)) {
     // تیک گوگل برداشته شد: رویداد قبلی پاک شود
     if (t && !t.sync_gcal && prev && prev.sync_gcal && prev.gcal_event_id && t.gcal_event_id === prev.gcal_event_id && !isCopyRow(t)) {
@@ -289,7 +290,10 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
     }
     return 'skip';
   }
-  if (t.gcal_event_id && t.gcal_calendar_id && !sameCalendar(t.gcal_calendar_id, calendarId, settings.ownerEmail)) {
+  // ۱۴۰۵/۰۹/۲۱: کاری که از تقویم اضافه‌ی صاحب حساب وارد شده، در همان تقویم ویرایش شود
+  const fromExtra = !!(t.gcal_event_id && t.gcal_calendar_id && (settings.importCalendars || []).some(c => sameCalendar(c, t.gcal_calendar_id, settings.ownerEmail)));
+  if (fromExtra) { settings = { ...settings, calendarId: t.gcal_calendar_id }; calendarId = t.gcal_calendar_id; }
+  if (!fromExtra && t.gcal_event_id && t.gcal_calendar_id && !sameCalendar(t.gcal_calendar_id, settings.calendarId, settings.ownerEmail)) {
     // صاحب حساب تقویم مقصد را عوض کرده: رویداد قبلی برود و در تقویم فعلی ساخته شود (مثل دستگاه صاحب حساب).
     try { await deleteEvent(t.gcal_event_id, t.gcal_calendar_id, token, fetchImpl); } catch (_) {}
     t.gcal_event_id = null;

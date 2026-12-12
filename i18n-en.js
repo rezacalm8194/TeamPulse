@@ -8,6 +8,11 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    'وارد کردن از این تقویم‌ها هم:': 'Also import from these calendars:',
+    'کارهای تازه فقط در تقویم مقصد ثبت می‌شوند؛ ویرایش کاری که از این تقویم‌ها آمده در همان تقویم انجام می‌شود.': 'New tasks are only added to the target calendar; tasks imported from these calendars are edited in their own calendar.',
+    'این تقویم هم وارد می‌شود؛ «وارد کردن از گوگل» را بزن': 'This calendar will be imported too; tap “Import from Google”',
+    'این تقویم دیگر وارد نمی‌شود': 'This calendar will no longer be imported',
+    'در حال ثبت روی سرور...': 'Saving to the server…',
     // ۱۴۰۵/۰۹/۲۰ (۳): امور مشتریان، پرونده‌ها، سرنخ‌ها، تنظیمات، مناسبت‌های تقویم
     'همه دسته‌بندی‌ها': 'All categories', 'بدون دسته‌بندی': 'Uncategorized',
     'با دکمه «افزودن فرم» یک فرم بسازید یا متن فرم آماده را وارد کنید': 'Use “Add form” to build a form or paste a ready-made form text',
@@ -638,6 +643,17 @@
 
   // ── templated strings ─────────────────────────────────────────────────────
   const TP_EN_PATTERNS = [
+    // ۱۴۰۵/۰۹/۲۱ گزارش واردسازی Google Calendar
+    [/^(Google Calendar وارد شد ✓ )?تقویم «(.+?)»: (\S+) رویداد بررسی شد — (.+?)(\. روی این دستگاه وارد شد.*| — ثبت روی سرور هنوز تأیید نشده| \(فقط .*\))?$/, (m, ok, cal, n, rest, tail) => {
+      const w = { 'جدید': 'new', 'به‌روزرسانی': 'updated', 'بدون تغییر': 'unchanged', 'حذف': 'removed', 'ردشده': 'skipped', 'خطادار': 'failed', 'تقویم خوانده‌نشده': 'calendar(s) not read' };
+      const list = rest.split('، ').map(x => { const i = x.indexOf(' '); const k = x.slice(i + 1); return w[k] ? `${x.slice(0, i)} ${w[k]}` : x; }).join(', ');
+      const c = cal.split('، ').map(x => x === 'تقویم اصلی' ? 'Main calendar' : x).join(', ');
+      let out = `${ok ? 'Google Calendar imported ✓ ' : ''}Calendar “${c}”: ${n} events checked — ${list}`;
+      if (tail && tail.startsWith('.')) out += '. Imported on this device, but the server has not confirmed it yet; it will retry automatically and other devices won’t see it until then.';
+      else if (tail && tail.startsWith(' —')) out += ' — not yet confirmed by the server';
+      else if (tail) out += tail.includes('انتخاب') ? ' (selected calendars only, from 6 months ago to 18 months ahead)' : ' (this calendar only, from 6 months ago to 18 months ahead)';
+      return out;
+    }],
     // ۱۴۰۵/۰۹/۲۰ (۳)
     [/^(.+) \*$/, (m, x) => { const t = tr(x); return t ? `${t} *` : null; }],
     [/^هنوز (.+?)\u200c?ای ثبت نشده$/, (m, w) => ent(w) ? `No ${ent(w)}s yet` : null],
