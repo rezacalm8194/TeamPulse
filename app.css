@@ -7410,3 +7410,28 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-cal-cell.is-sel .tp-cal-dg b { color:#fff; }
 .tp-cal-dots { flex-wrap:wrap; max-width:100%; row-gap:3px; column-gap:4px; }
 .tp-cal-cell { overflow:hidden; }
+
+/* ── تقویم ماهانه: حالت «جزئیات بیشتر» (۱۴۰۵/۰۹/۲۱) ── */
+.tp-cal-detail { font-family:var(--font); font-size:11px; font-weight:700; padding:5px 10px; border-radius:9px; border:1px solid var(--border); background:var(--bg2); color:var(--text2); cursor:pointer; white-space:nowrap; }
+.tp-cal-detail:hover { color:var(--text); }
+.tp-cal-detail.is-on { color:var(--accent2); border-color:color-mix(in srgb, var(--accent) 55%, transparent); background:color-mix(in srgb, var(--accent) 12%, var(--bg2)); }
+.tp-cal-month.is-detail .tp-cal-grid:not(.tp-cal-wds) { gap:3px; }
+.tp-cal-month.is-detail .tp-cal-cell { min-height:104px; align-items:stretch; padding:5px 4px 4px; gap:3px; border-color:var(--border); border-radius:9px; }
+.tp-cal-month.is-detail .tp-cal-cell.is-blank { border-color:transparent; }
+.tp-cal-month.is-detail .tp-cal-numrow { align-self:center; }
+.tp-cal-chips { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.tp-cal-chip { display:block; min-width:0; font-size:10.5px; font-weight:600; line-height:1.55; padding:0 4px; border-radius:4px; text-align:start; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); background:color-mix(in srgb, var(--c, #60a5fa) 20%, transparent); border-inline-start:2px solid var(--c, #60a5fa); }
+.tp-cal-chip em { font-style:normal; font-variant-numeric:tabular-nums; opacity:.75; unicode-bidi:isolate; padding:0 3px; }
+.tp-cal-chip.is-occ { --c:#f59e0b; color:#f59e0b; background:rgba(245,158,11,.1); }
+.tp-cal-chipmore { font-size:10px; font-weight:700; color:var(--text3); text-align:start; padding:0 4px; }
+.tp-cal-chipmore.is-mob { display:none; }
+.tp-cal-cell.is-sel .tp-cal-chip { color:#fff; background:rgba(255,255,255,.16); }
+.tp-cal-cell.is-sel .tp-cal-chipmore { color:rgba(255,255,255,.85); }
+@media (max-width: 640px) {
+  .tp-cal-month.is-detail .tp-cal-cell { min-height:84px; padding:4px 2px 3px; }
+  .tp-cal-chip { font-size:9.5px; padding:0 2px; border-inline-start-width:2px; }
+  .tp-cal-chip em { display:none; }
+  .tp-cal-chip.is-desk, .tp-cal-chipmore.is-desk { display:none; }
+  .tp-cal-chipmore.is-mob { display:block; font-size:9px; }
+  .tp-cal-detail { padding:5px 8px; }
+}
