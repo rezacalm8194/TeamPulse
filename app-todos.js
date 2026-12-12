@@ -9242,6 +9242,8 @@ function _tpTodoHeaderHtml(selDay) {
 var _tpTodoCalMode = (typeof window !== 'undefined' && window._tpTodoCalOpenOnLoad) ? 'month' : 'week'; // week | month | year
 var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا میلادی)
 var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
+// ۱۴۰۵/۰۹/۲۱: نمای ماهانه‌ی «جزئیات» (عنوان و ساعت کارها داخل خانه‌ی روز، مثل گوگل کلندر)
+var _tpTodoCalDetail = _tpTodoLsGet('tp_todo_cal_detail') === '1';
 var _tpTodoCalTouchX = null;
 var _tpTodoCalAnimate = false; // انیمیشن فقط لحظه‌ی باز شدن، نه در هر رندر دوباره
 var _tpTodoCalSlideIn = 0;     // ۱۴۰۵/۰۹/۱۷: ورق زدن نرم ماه/سال (جهت دیداری خروج: ۱ راست، ‎-1 چپ)
@@ -9306,6 +9308,11 @@ function _tpTodoCalPickDay(day) {
 function _tpTodoCalPickMonth(y, m) {
   _tpTodoCalYM = { y: +y, m: +m };
   _tpTodoCalSetMode('month');
+}
+function _tpTodoCalToggleDetail() {
+  _tpTodoCalDetail = !_tpTodoCalDetail;
+  _tpTodoLsSet('tp_todo_cal_detail', _tpTodoCalDetail ? '1' : '0');
+  _tpTodoRerender();
 }
 function _tpTodoCalToggleRepeats() {
   _tpTodoCalRepeats = !_tpTodoCalRepeats;
@@ -9400,11 +9407,11 @@ function _tpTodoCalEsc(ev) {
 function _tpTodoCalIndex(fromKey, toKey) {
   const todayKey = _jalaliKey(_todayJalaliStr());
   const idx = {};
-  const bump = (k, cat, done) => {
+  const bump = (k, cat, done, item) => {
     if (k < fromKey || k > toKey) return;
-    const b = idx[k] || (idx[k] = { total: 0, open: 0, done: 0, cats: {}, openCats: {} });
+    const b = idx[k] || (idx[k] = { total: 0, open: 0, done: 0, cats: {}, openCats: {}, items: [] });
     b.total++;
-    if (done) b.done++; else { b.open++; b.openCats[cat] = (b.openCats[cat] || 0) + 1; }
+    if (done) b.done++; else { b.open++; b.openCats[cat] = (b.openCats[cat] || 0) + 1; if (item) b.items.push({ ...item, cat }); }
     b.cats[cat] = (b.cats[cat] || 0) + 1;
   };
   (_db.todos || []).forEach(t => {
@@ -9415,7 +9422,8 @@ function _tpTodoCalIndex(fromKey, toKey) {
     const cat = _tpTodoCatOf(t);
     const sched = _todoScheduledDate(t);
     const sk = sched ? _jalaliKey(sched) : todayKey;
-    bump(sk, cat, !!t.done);
+    const item = { title: String(t.title || ''), time: t.time || '', id: t.id };
+    bump(sk, cat, !!t.done, item);
     if (isRepeat && !t.done && !t.archived && toKey > todayKey) {
       let cursor = { ...t };
       for (let n = 0; n < 400; n++) {
@@ -9423,14 +9431,14 @@ function _tpTodoCalIndex(fromKey, toKey) {
         if (!nd) break;
         const nk = _jalaliKey(nd);
         if (!nk || nk > toKey) break;
-        if (nk > todayKey && nk !== sk) bump(nk, cat, false);
+        if (nk > todayKey && nk !== sk) bump(nk, cat, false, item);
         if (nd === cursor.date_jalali) break;
         cursor = { ...cursor, date_jalali: nd };
       }
     }
   });
   if (_tpTodoCat === 'all' && typeof _tpSharedAccepted === 'function') {
-    _tpSharedAccepted().forEach(x => bump(_jalaliKey(x.date_jalali), 'shared', !!x.done));
+    _tpSharedAccepted().forEach(x => bump(_jalaliKey(x.date_jalali), 'shared', !!x.done, { title: String(x.title || ''), time: x.time || '' }));
   }
   return idx;
 }
@@ -9478,6 +9486,20 @@ function _tpTodoCalDots(b) {
     ? `<i></i><b>${fa(g.n)}</b>`
     : '<i></i>'.repeat(g.n)}</span>`).join('')}</span>`;
 }
+// خانه‌ی روز در حالت «جزئیات»: مناسبت (اگر هست) + کارهای باز به ترتیب ساعت؛ دسکتاپ ۴ ردیف، موبایل ۳ ردیف
+function _tpTodoCalChips(b, occ) {
+  const items = ((b && b.items) || []).slice().sort((x, y) => {
+    if (!!x.time !== !!y.time) return x.time ? -1 : 1;
+    return String(x.time).localeCompare(String(y.time));
+  });
+  const rows = [];
+  if (occ && occ.length) rows.push(`<span class="tp-cal-chip is-occ" title="${escapeHtml(occ.map(e => e.title || '').join('، '))}">${escapeHtml(occ[0].title || '')}</span>`);
+  items.forEach(it => rows.push(`<span class="tp-cal-chip" style="--c:${_tpTodoCatColor(it.cat)}" title="${escapeHtml((it.time ? it.time + ' ' : '') + it.title)}">${it.time ? `<em dir="ltr">${escapeHtml(it.time)}</em>` : ''}${escapeHtml(it.title)}</span>`));
+  const DESK = 4, MOB = 3;
+  const shown = rows.slice(0, DESK).map((r, i) => i >= MOB ? r.replace('class="tp-cal-chip', 'class="tp-cal-chip is-desk') : r).join('');
+  const moreD = rows.length - DESK, moreM = rows.length - MOB;
+  return `<span class="tp-cal-chips">${shown}${moreD > 0 ? `<span class="tp-cal-chipmore is-desk">+${fa(moreD)} بیشتر</span>` : ''}${moreM > 0 ? `<span class="tp-cal-chipmore is-mob">+${fa(moreM)} بیشتر</span>` : ''}</span>`;
+}
 function _tpTodoCalDotsTip(b) {
   const oc = (b && b.openCats) || {};
   const label = c => c === 'shared' ? 'مشترک' : ((_TP_TODO_CATS.find(x => x.key === c) || {}).label || c);
@@ -9514,11 +9536,11 @@ function _tpTodoCalMonthHtml(ym) {
     const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');
     cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
       <span class="tp-cal-numrow"><span class="tp-cal-num">${fa(d)}</span>${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}</span>
-      ${_tpTodoCalDots(b)}
+      ${_tpTodoCalDetail ? _tpTodoCalChips(b, occ) : _tpTodoCalDots(b)}
     </button>`;
   }
   const head = _TP_TODO_MONTH_WD.map((w, i) => `<span class="tp-cal-wd${i === 6 ? ' is-fri' : ''}">${w}</span>`).join('');
-  return `<div class="tp-cal-month">
+  return `<div class="tp-cal-month${_tpTodoCalDetail ? ' is-detail' : ''}">
     <div class="tp-cal-grid tp-cal-wds">${head}</div>
     <div class="tp-cal-grid">${cells}</div>
   </div>`;
@@ -9593,6 +9615,7 @@ function _tpTodoCalPanelHtml() {
       <div class="tp-cal-tools">
         ${onToday ? '' : '<button type="button" class="tp-wk-today" onclick="_tpTodoCalToday()">امروز</button>'}
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
+        ${isYear ? '' : `<button type="button" class="tp-cal-detail${_tpTodoCalDetail ? ' is-on' : ''}" onclick="_tpTodoCalToggleDetail()" aria-pressed="${_tpTodoCalDetail}" title="${_tpTodoCalDetail ? 'نمای خلاصه (نقطه‌ها)' : 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز'}">${_tpTodoCalDetail ? 'خلاصه' : 'جزئیات بیشتر'}</button>`}
         <button type="button" class="tp-cal-close" onclick="_tpTodoCalSetMode('week')" aria-label="بستن تقویم">▴</button>
       </div>
     </div>
