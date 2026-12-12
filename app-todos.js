@@ -9418,13 +9418,14 @@ function _tpTodoCalIndex(fromKey, toKey) {
     if (!t || !_todoCanView(t) || !_todoIsMineScope(t) || !_tpTodoCatMatch(t)) return;
     if (t.archived && !t.done) return;
     const isRepeat = !!(t.repeat && t.repeat !== 'none');
-    if (isRepeat && !_tpTodoCalRepeats) return;
+    // ۱۴۰۵/۰۹/۲۱: تیک «نمایش کارهای تکراری» فقط تکرارهای آینده را پنهان می‌کند؛ نوبت فعلی کار تکراری
+    // (همان که در فهرست امروز/آن روز هست) همیشه شمرده و نشان داده می‌شود.
     const cat = _tpTodoCatOf(t);
     const sched = _todoScheduledDate(t);
     const sk = sched ? _jalaliKey(sched) : todayKey;
     const item = { title: String(t.title || ''), time: t.time || '', id: t.id };
     bump(sk, cat, !!t.done, item);
-    if (isRepeat && !t.done && !t.archived && toKey > todayKey) {
+    if (isRepeat && _tpTodoCalRepeats && !t.done && !t.archived && toKey > todayKey) {
       let cursor = { ...t };
       for (let n = 0; n < 400; n++) {
         const nd = _calcNextRepeatDate(cursor);

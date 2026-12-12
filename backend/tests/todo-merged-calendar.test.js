@@ -68,14 +68,16 @@ const sample = [
   { id: 4, date_jalali: '1405/09/12', category: 'routine', repeat: 'daily' },
 ];
 
-test('month panel (jalali): آذر ۱۴۰۵ has 30 days, dots by category, repeats hidden by default', () => {
+test('month panel (jalali): آذر ۱۴۰۵ has 30 days, dots by category, future repeats hidden by default', () => {
   const sb = sandbox('jalali', sample);
   sb._tpTodoCalMode = 'month';
   const html = sb._tpTodoCalPanelHtml();
   assert.match(html, /آذر ۱۴۰۵/);
   assert.equal((html.match(/_tpTodoCalPickDay\('/g) || []).length, 30);
   const idx = sb._tpTodoCalIndex(14050901, 14050930);
-  assert.equal(idx[14050912].total, 2, 'routine repeat excluded');
+  // ۱۴۰۵/۰۹/۲۱: نوبت فعلی کار تکراری همیشه شمرده می‌شود (مثل فهرست همان روز)؛ فقط تکرارهای آینده با تیک
+  assert.equal(idx[14050912].total, 3, 'current occurrence of a repeat is counted');
+  assert.equal(idx[14050925], undefined, 'future repeat previews hidden by default');
   sb._tpTodoCalRepeats = true;
   const idx2 = sb._tpTodoCalIndex(14050901, 14050930);
   assert.equal(idx2[14050912].total, 3);
