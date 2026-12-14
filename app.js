@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe87833b623';
+const TP_ASSET_V = 'tp57e749769a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -31070,7 +31070,7 @@ async function _tpFocusTodosFromNotification(ids, primary = null) {
     if (t && _todoActiveTab === 'mine' && typeof _tpTodoSelectDay === 'function') {
       const day = _todoScheduledDate(t);
       const overdue = day && _jalaliKey(day) < _jalaliToday();
-      if (typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all' && typeof _tpTodoCatOf === 'function' && _tpTodoCatOf(t) !== _tpTodoCat) {
+      if (typeof _tpTodoCatMatch === 'function' && !_tpTodoCatMatch(t)) {
         _tpTodoCat = 'all'; // فقط برای همین نمایش؛ انتخاب ذخیره‌شده‌ی کاربر عوض نمی‌شود.
       }
       _tpTodoSelectDay(overdue || !day ? '' : day);
