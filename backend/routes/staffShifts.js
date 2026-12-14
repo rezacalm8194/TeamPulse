@@ -1,3 +1,19 @@
+function validPoint(p) {
+  return Number.isFinite(p?.lat) && Math.abs(p.lat)<=90 && Number.isFinite(p.lon) && Math.abs(p.lon)<=180;
+}
+
+function locationError(site, point) {
+  if (!site) return 'unconfigured';
+  if (!validPoint(point) || !Number.isFinite(point.timestamp) || Math.abs(Date.now()-point.timestamp)>60000) return 'stale';
+  if (!Number.isFinite(point.accuracy) || point.accuracy<=0 || point.accuracy>Math.min(100,site.radius)) return 'accuracy';
+  const rad = Math.PI/180;
+  const a = Math.sin((site.lat-point.lat)*rad/2)**2 +
+    Math.cos(site.lat*rad)*Math.cos(point.lat*rad)*Math.sin((site.lon-point.lon)*rad/2)**2;
+  const distance = 12742000*Math.asin(Math.sqrt(Math.min(1,a)));
+  if (distance>site.radius) return 'outside';
+  if (distance+point.accuracy>site.radius) return 'accuracy';
+}
+
 // Keep attendance evidence out of replicated team documents and client clocks.
 module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync }) => {
   db.prepare('CREATE TABLE IF NOT EXISTS staff_portraits (space TEXT, staff TEXT, photo TEXT, PRIMARY KEY(space,staff))').run();
@@ -8,6 +24,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
   db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS one_active_shift ON staff_shifts(space,staff) WHERE finished IS NULL AND decision!='rejected'").run();
   db.prepare('CREATE INDEX IF NOT EXISTS staff_shift_history ON staff_shifts(space,staff,id)').run();
 
+  db.prepare('CREATE TABLE IF NOT EXISTS staff_worksites (space TEXT PRIMARY KEY, lat REAL, lon REAL, radius INTEGER)').run();
   const jpeg = s => typeof s === 'string' && s.length < 500000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(s);
   router.post('/:accountId/staff-shifts', auth, async (req,res,next) => {
     try {
@@ -22,6 +39,15 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       const grant = !owner && getTeamGrant(req,target,ws.workspaceId);
       const { action, staff, id, photo, report, evidence, decision, before } = req.body;
       const space = ws.storageKey;
+      if (!owner && ['worksite','setWorksite'].includes(action)) return deny();
+      const readSite = () => db.prepare('SELECT lat,lon,radius FROM staff_worksites WHERE space=?').get(space);
+      if (owner && action === 'worksite') return res.json({site:readSite() || null});
+      if (owner && action === 'setWorksite') {
+        const site = req.body.site;
+        if (!validPoint(site) || !Number.isInteger(site.radius) || site.radius<30 || site.radius>5000) return invalid();
+        db.prepare('INSERT OR REPLACE INTO staff_worksites(space,lat,lon,radius) VALUES(?,?,?,?)').run(space,site.lat,site.lon,site.radius);
+        return res.json({ok:true});
+      }
       const member = String(req.user.id);
       const sid = String(staff || '');
       if (!owner && (!grant?.staffId || String(grant.staffId) !== sid)) return deny();
@@ -47,7 +73,10 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
           .all(space,sid,Number(owner),member,Number(before)||Number.MAX_SAFE_INTEGER);
         return res.json({rows:rows.slice(0,20),more:rows.length>20});
       }
-      if (!owner && action === 'start') {
+      if (!owner && (action === 'checkLocation' || action === 'start')) {
+        const error = locationError(readSite(),req.body.point);
+        if (error) return res.status(422).json({error});
+        if (action === 'checkLocation') return res.json({ok:true});
         if (!jpeg(photo)) return invalid();
         return ok(db.prepare('INSERT OR IGNORE INTO staff_shifts(space,staff,member,started,selfie) VALUES(?,?,?,?,?)').run(space,sid,member,now,photo));
       }

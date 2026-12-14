@@ -1276,6 +1276,7 @@ async function renderStaff() {
         <span class="title">لیست پرسنل و اعضا</span>
         <span class="subtitle">${fa(staffList.length)} نفر — مدیریت حقوق، اجاره، پرداخت‌ها و اعضای غیرپرسنل</span>
       </div>
+      ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openWorksite()">تعیین محل کار</button>':''}
       <button class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
     </div>
     <table>

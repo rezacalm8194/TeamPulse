@@ -1,0 +1,288 @@
+const TOMBSTONE_COLLECTIONS = [
+  'students',
+  'packages',
+  'purchases',
+  'payments',
+  'sessions',
+  'wallet_tx',
+  'reminders',
+  'topics',
+  'key_events',
+  'staff',
+  'staff_payments',
+  'staff_reminders',
+  'staff_adjustments',
+  'staff_monthly',
+  'staff_role_entries',
+  // Finance rows: a stale device must not bring back a deleted expense or
+  // shared account and silently change the totals.
+  'expenses',
+  'families',
+  // Knowledge-center parts are synced as whole arrays (not 200-row pages).
+  // Track explicit deletes so a stale empty cache cannot wipe them silently.
+  'instructions',
+  'guide_categories',
+  'guide_items',
+  'case_forms',
+];
+
+// Knowledge collections are small (often <10 rows), so the generic
+// >=10-row destructive heuristics never catch a stale wipe of them.
+const KNOWLEDGE_DELETE_COLLECTIONS = [
+  'instructions',
+  'guide_categories',
+  'guide_items',
+  'case_forms',
+];
+
+// These collections are served in pages of 200. A client that only loaded the
+// first page still sends a shorter array; missing ids are not user deletions.
+const PAGINATED_COLLECTIONS = [
+  'students',
+  'sessions',
+  'payments',
+  'packages',
+  'purchases',
+  'families',
+  'reminders',
+  'expenses',
+  'wallet_tx',
+  // Staff is loaded as a workspace part, not a 200-row page. Treat it the same
+  // so an unloaded empty array is not inferred as "delete everyone".
+  'staff',
+  'staff_payments',
+  'staff_reminders',
+  'staff_adjustments',
+  'staff_monthly',
+  'staff_role_entries',
+];
+
+const MAX_TOMBSTONES_PER_COLLECTION = 4000;
+
+function cloneTombstoneMap(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const next = {};
+  Object.entries(value).forEach(([id, deletedAt]) => {
+    if (id == null || id === '') return;
+    next[String(id)] = deletedAt || '';
+  });
+  return next;
+}
+
+function mergeDeletedItemMaps(previous, incoming) {
+  const merged = {};
+  const keys = new Set([
+    ...Object.keys(previous && typeof previous === 'object' ? previous : {}),
+    ...Object.keys(incoming && typeof incoming === 'object' ? incoming : {}),
+  ]);
+  keys.forEach(key => {
+    const prevCol = previous?.[key] && typeof previous[key] === 'object' ? previous[key] : {};
+    const nextCol = incoming?.[key] && typeof incoming[key] === 'object' ? incoming[key] : {};
+    const col = cloneTombstoneMap(prevCol);
+    // The earliest known deletion time wins. With "newest wins", a device
+    // that re-stamps an existing tombstone with "now" changed the stored
+    // value on every sync and every other device pulled and re-sent it
+    // (seen 2026-11-24: 937 todo tombstones re-stamped every ~30 s).
+    Object.entries(cloneTombstoneMap(nextCol)).forEach(([id, deletedAt]) => {
+      const prevAt = col[id] || '';
+      if (!prevAt || (deletedAt && String(deletedAt) < String(prevAt))) col[id] = deletedAt || prevAt;
+    });
+    merged[key] = col;
+  });
+  return merged;
+}
+
+function collectionIds(data, key) {
+  return (Array.isArray(data?.[key]) ? data[key] : [])
+    .filter(item => item && item.id != null)
+    .map(item => String(item.id));
+}
+
+function capTombstones(map) {
+  const entries = Object.entries(map || {});
+  if (entries.length <= MAX_TOMBSTONES_PER_COLLECTION) return map || {};
+  entries.sort((a, b) => String(a[1] || '').localeCompare(String(b[1] || '')));
+  return Object.fromEntries(entries.slice(entries.length - MAX_TOMBSTONES_PER_COLLECTION));
+}
+
+function filterCollectionByTombstones(items, tombstones) {
+  if (!Array.isArray(items) || !tombstones || typeof tombstones !== 'object') return items;
+  return items.filter(item => (
+    !item || item.id == null || !Object.prototype.hasOwnProperty.call(tombstones, String(item.id))
+  ));
+}
+
+function resurrectPresentIds(tombstones, nextData) {
+  TOMBSTONE_COLLECTIONS.concat(PAGINATED_COLLECTIONS).forEach(key => {
+    if (!Array.isArray(nextData?.[key]) || !tombstones[key]) return;
+    collectionIds(nextData, key).forEach(id => {
+      delete tombstones[key][id];
+    });
+  });
+}
+
+function retainUnsentPaginatedRows(previousData, nextData) {
+  if (!nextData || typeof nextData !== 'object') return nextData;
+  PAGINATED_COLLECTIONS.forEach(key => {
+    if (!Array.isArray(nextData[key]) || !Array.isArray(previousData?.[key])) return;
+    const tombstones = nextData._deletedItems?.[key] && typeof nextData._deletedItems[key] === 'object'
+      ? nextData._deletedItems[key]
+      : {};
+    const nextIds = new Set(collectionIds(nextData, key));
+    const extras = previousData[key].filter(item => {
+      if (!item || item.id == null) return false;
+      const id = String(item.id);
+      if (nextIds.has(id)) return false;
+      return !Object.prototype.hasOwnProperty.call(tombstones, id);
+    });
+    if (extras.length) nextData[key] = nextData[key].concat(extras);
+  });
+  return nextData;
+}
+
+function mergeAndApplyDeletedItems(previousData, nextData, {
+  inferRemovals = true,
+  resurrectPresent = false,
+} = {}) {
+  if (!nextData || typeof nextData !== 'object') return nextData;
+  const tombstones = mergeDeletedItemMaps(previousData?._deletedItems, nextData._deletedItems);
+  if (resurrectPresent) resurrectPresentIds(tombstones, nextData);
+  if (inferRemovals) {
+    const now = new Date().toISOString();
+    TOMBSTONE_COLLECTIONS.forEach(key => {
+      // Paginated business collections are often sent as a first page. Never
+      // treat the unloaded remainder as a user delete.
+      if (PAGINATED_COLLECTIONS.includes(key)) return;
+      // A missing key means the client did not send this collection (partial
+      // pagination / unloaded part), not that every row was deleted.
+      if (!Array.isArray(nextData[key])) return;
+      const previousIds = collectionIds(previousData, key);
+      const nextIds = new Set(collectionIds(nextData, key));
+      const missing = previousIds.filter(id => !nextIds.has(id));
+      if (previousIds.length >= 10 && missing.length > Math.max(5, Math.ceil(previousIds.length * 0.1))) return;
+      missing.forEach(id => {
+        tombstones[key] = tombstones[key] || {};
+        if (!tombstones[key][id]) tombstones[key][id] = now;
+      });
+    });
+  }
+  TOMBSTONE_COLLECTIONS.forEach(key => {
+    const blocked = tombstones[key] || {};
+    if (Array.isArray(nextData[key])) {
+      nextData[key] = filterCollectionByTombstones(nextData[key], blocked);
+    }
+    if (blocked && Object.keys(blocked).length) tombstones[key] = capTombstones(blocked);
+  });
+  nextData._deletedItems = tombstones;
+  return retainUnsentPaginatedRows(previousData, nextData);
+}
+
+const DESTRUCTIVE_COUNT_KEYS = [
+  'students', 'packages', 'payments', 'sessions', 'expenses', 'families',
+  'todos', 'staff', 'instructions', 'team_members', 'goals', 'habits',
+  'reminders', 'wallet_tx', 'purchases', 'habit_logs', 'goal_achievements',
+];
+// مجموعه‌های کوچک شخصی: ۱۱ عادت و ۲۴۶ تیک (۱۴۰۵/۰۹/۱۱) با یک سند خالی پاک شد چون
+// آستانه‌ی «۱۰ ردیف» برای عادت‌ها بالا بود و تیک‌ها اصلاً محافظت نداشتند.
+const SMALL_WIPE_GUARD_COLLECTIONS = ['habits', 'habit_logs', 'goals', 'goal_achievements'];
+
+function collectionLength(data, key) {
+  return Array.isArray(data?.[key]) ? data[key].length : 0;
+}
+
+const STUDENT_DELETE_COLLECTIONS = ['students', 'packages', 'payments', 'purchases', 'sessions', 'wallet_tx', 'reminders', 'topics', 'key_events'];
+
+function hasExplicitStudentDeletion(data, key, id) {
+  const map = data?._deletedItems?.[key];
+  return STUDENT_DELETE_COLLECTIONS.includes(key) && map && !Array.isArray(map)
+    && Object.prototype.hasOwnProperty.call(map, String(id));
+}
+
+function hasExplicitKnowledgeDeletion(data, key, id) {
+  const map = data?._deletedItems?.[key];
+  return KNOWLEDGE_DELETE_COLLECTIONS.includes(key) && map && !Array.isArray(map)
+    && Object.prototype.hasOwnProperty.call(map, String(id));
+}
+
+function countWithoutExplicitStudentDeletes(previousData, nextData, key) {
+  return (Array.isArray(previousData?.[key]) ? previousData[key] : [])
+    .filter(row => !hasExplicitStudentDeletion(nextData, key, row?.id) && !hasExplicitKnowledgeDeletion(nextData, key, row?.id)).length;
+}
+
+function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
+  if (!previousData || !nextData) return false;
+  return DESTRUCTIVE_COUNT_KEYS.some(key => {
+    if (!Object.prototype.hasOwnProperty.call(nextData, key) || !Array.isArray(nextData[key])) return false;
+    const prev = countWithoutExplicitStudentDeletes(previousData, nextData, key);
+    const next = collectionLength(nextData, key);
+    // Knowledge parts are tiny (often 1-9 rows): any unexplained wipe to
+    // empty is a stale cache, not a user action. Explicit deletes (which the
+    // client stamps into _deletedItems) are already subtracted above.
+    if ((KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key))
+      && key in nextData && Array.isArray(nextData[key])) {
+      if (prev >= 3 && next === 0) return true;
+    }
+    if (prev >= 10 && next === 0) return true;
+    return prev >= 20 && next < Math.ceil(prev * 0.5);
+  });
+}
+
+function looksLikeDestructiveOverwrite(previousData, nextData) {
+  const previousCount = DESTRUCTIVE_COUNT_KEYS.reduce((sum, key) => sum + countWithoutExplicitStudentDeletes(previousData, nextData, key), 0);
+  const nextCount = DESTRUCTIVE_COUNT_KEYS.reduce((sum, key) => sum + collectionLength(nextData, key), 0);
+  if (previousCount < 3) return false;
+  if (nextCount === 0) return true;
+  return previousCount >= 10 && nextCount < Math.ceil(previousCount * 0.1);
+}
+
+function stampPatchDeletesAsTombstones(data, patch) {
+  if (!data || typeof data !== 'object') return data;
+  const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
+  const now = new Date().toISOString();
+  data._deletedItems = data._deletedItems && typeof data._deletedItems === 'object' && !Array.isArray(data._deletedItems)
+    ? data._deletedItems
+    : {};
+  Object.entries(collections).forEach(([key, change]) => {
+    const deletes = Array.isArray(change?.delete) ? change.delete : [];
+    if (!deletes.length) return;
+    const col = data._deletedItems[key] && typeof data._deletedItems[key] === 'object' && !Array.isArray(data._deletedItems[key])
+      ? data._deletedItems[key]
+      : {};
+    deletes.forEach(id => {
+      if (id == null || id === '') return;
+      const sid = String(id);
+      if (!col[sid]) col[sid] = now;
+    });
+    data._deletedItems[key] = col;
+  });
+  return data;
+}
+
+function patchLooksDestructive(previousData, patch) {
+  const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
+  return Object.keys(collections).some(key => {
+    const change = collections[key];
+    const deletes = Array.isArray(change?.delete)
+      ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)).length : 0;
+    const prev = collectionLength(previousData, key);
+    if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
+      if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
+    }
+    if (prev >= 10 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
+    return prev >= 20 && deletes > Math.ceil(prev * 0.5);
+  });
+}
+
+module.exports = {
+  TOMBSTONE_COLLECTIONS,
+  KNOWLEDGE_DELETE_COLLECTIONS,
+  PAGINATED_COLLECTIONS,
+  MAX_TOMBSTONES_PER_COLLECTION,
+  mergeAndApplyDeletedItems,
+  stampPatchDeletesAsTombstones,
+  retainUnsentPaginatedRows,
+  filterCollectionByTombstones,
+  looksLikeDestructiveOverwrite,
+  looksLikeDestructiveCollectionOverwrite,
+  patchLooksDestructive,
+};
