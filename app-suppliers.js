@@ -803,6 +803,7 @@ async function saveSupplierPurchase(purchaseId) {
   closeModal();
   showToast('خرید ذخیره شد ✓', 'success');
   if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+  else if (currentPage === 'payments' && _paymentsTab === 'cheques') await renderPayments();
   else if (typeof renderPage === 'function') await renderPage();
 }
 

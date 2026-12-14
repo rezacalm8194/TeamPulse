@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp622b293197';
+const TP_ASSET_V = 'tp3e01231670';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -226,8 +226,16 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
     <select class="form-select" id="${id + key}">
       ${values.map((name, index) => `<option value="${index}" ${index === cheque?.[key] ? 'selected' : ''}>${name}</option>`).join('')}
     </select></div>`;
+  const field = (key, label) => `<div class="form-group">
+        <label class="form-label" for="${id + key}">${label}</label>
+        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? 'inputmode="numeric" dir="ltr"' : ''}
+          value="${escapeHtml(cheque?.[key] || '')}">
+      </div>`;
   return `<section class="form-group full cheque-fields" id="${id}fields" ${cheque ? '' : 'hidden'}>
     <div class="form-grid">
+      <div class="form-group">${date('due', 'سررسید چک *')}</div>
+      ${chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days)}
+      ${field('sayad_id', CHEQUE_FIELDS.sayad_id)}
       <div class="form-group full">
         <p class="tp-field-hint">${outgoing
           ? 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک بانک صادرکننده، چک را به نام تأمین‌کننده ثبت کن. تأمین‌کننده آن را در صیاد تأیید می‌کند.'
@@ -235,17 +243,21 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
         <div class="cheque-bank-actions"><a class="btn btn-primary btn-sm" href="${outgoing ? 'https://cbi.ir/page/20914.aspx' : 'https://cbi.ir/EstelamPichak/22036.aspx'}" target="_blank" rel="noopener noreferrer">${outgoing ? 'راهنمای رسمی ثبت چک صیادی' : 'استعلام ثبت چک به نام ذی‌نفع'} ↗</a>
         <a class="btn btn-ghost btn-sm" href="https://www.cbi.ir/EstelamSayad/19689.aspx" target="_blank" rel="noopener noreferrer">استعلام اعتبار صادرکننده ↗</a></div>
       </div>
-      <div class="form-group">${date('due', 'سررسید چک *')}</div>
-      ${chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days)}
-      ${Object.entries(CHEQUE_FIELDS).map(([key, label]) => `<div class="form-group">
-        <label class="form-label" for="${id + key}">${label}</label>
-        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? 'inputmode="numeric" dir="ltr"' : ''}
-          value="${escapeHtml(cheque?.[key] || '')}">
-      </div>`).join('')}
-      ${options('sayad', 'وضعیت صیاد (ثبت دستی)', CHEQUE_BANK_STATUS)}
-      ${options('status', 'وضعیت وصول', CHEQUE_STATUS)}
-      <div class="form-group">${date('cleared', 'تاریخ وصول')}</div>
-      <p class="form-group full tp-field-hint">مبلغ بالای فرم مبلغ روی چک است. با انتخاب «وصول شده» و ورود تاریخ وصول، مبلغ در حساب منظور می‌شود.</p>
+      <details class="form-group full cheque-details">
+        <summary>جزئیات چک</summary>
+        <div class="form-grid">
+          ${Object.entries(CHEQUE_FIELDS).filter(([key]) => key !== 'sayad_id').map(([key, label]) => field(key, label)).join('')}
+        </div>
+      </details>
+      <details class="form-group full cheque-details" ${cheque ? 'open' : ''}>
+        <summary>وضعیت صیاد و وصول</summary>
+        <div class="form-grid">
+          ${options('sayad', 'وضعیت صیاد (ثبت دستی)', CHEQUE_BANK_STATUS)}
+          ${options('status', 'وضعیت وصول', CHEQUE_STATUS)}
+          <div class="form-group">${date('cleared', 'تاریخ وصول')}</div>
+          <p class="form-group full tp-field-hint">مبلغ بالای فرم مبلغ روی چک است. با انتخاب «وصول شده» و ورود تاریخ وصول، مبلغ در حساب منظور می‌شود.</p>
+        </div>
+      </details>
     </div>
   </section>`;
 }
@@ -356,7 +368,18 @@ function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, not
   const faceAmount = Number(cheque.amount);
   if (!Number.isFinite(faceAmount) || faceAmount <= 0) throw new Error('مبلغ چک معتبر نیست');
   const amount = cleared ? faceAmount : 0;
+  const supplierName = [supplier.name, supplier.lname].filter(Boolean).join(' ');
+  const history = [...(previous?.history || [])];
+  if (previous && !history.length) {
+    const priorSupplier = (_db.students || []).find(row => String(row.id) === String(existing.supplier_id));
+    history.push({ status: previous.status, supplier: [priorSupplier?.name, priorSupplier?.lname].filter(Boolean).join(' '),
+      route: previous.route, legacyDate: previous.started });
+  }
+  if (!previous || previous.status !== status || String(existing.supplier_id) !== String(supplierId) || previous.route !== route) {
+    history.push({ status, supplier: supplierName, route, at: new Date().toISOString() });
+  }
   const handoff = {
+    history,
     payment_id: payment.id,
     route,
     status,
@@ -373,7 +396,7 @@ function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, not
     payment_method: 'واگذاری چک مشتری',
     note,
     cheque_handoff: handoff,
-    cheque: { ...cheque, beneficiary: [supplier.name, supplier.lname].filter(Boolean).join(' '), beneficiary_id: '',
+    cheque: { ...cheque, beneficiary: supplierName, beneficiary_id: '',
       status: cleared ? 1 : status === 'bounced' ? 2 : status === 'cancelled' ? 3 : 0,
       sayad: ['confirmed', 'cleared', 'bounced'].includes(status) ? 3 : 0, cleared },
   });
@@ -10756,7 +10779,7 @@ function _entityWord(plural = false) {
 function _resolvePaymentsTabForTeam(tab) {
   const requested = tab || 'purchases';
   if (!_isTeamGuest()) return requested;
-  const tabPage = { purchases: 'payments', payments: 'payments', reminders: 'reminders', families: 'families' };
+  const tabPage = { purchases: 'payments', payments: 'payments', cheques: 'payments', reminders: 'reminders', families: 'families' };
   if (_teamCan(tabPage[requested] || requested)) return requested;
   for (const t of ['purchases', 'payments', 'reminders', 'families']) {
     if (_teamCan(tabPage[t])) return t;

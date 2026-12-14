@@ -7438,3 +7438,21 @@ div.tp-ovb .tp-ovb-head{cursor:default}
   .tp-cal-chipmore.is-mob { display:block; font-size:9px; }
   .tp-cal-detail { padding:5px 8px; }
 }
+
+.cheque-details { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.cheque-details summary { cursor: pointer; font-weight: 600; }
+.cheque-details[open] > summary { margin-bottom: 10px; }
+.cheque-history { display: grid; gap: 8px; margin-block: 4px; padding-inline-start: 22px; }
+.cheque-history span { display: block; color: var(--text2); }
+.cheque-queue { padding: 14px; }
+.cheque-queue-header, .cheque-queue-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.cheque-queue-header { justify-content: space-between; }
+.cheque-queue-header h2 { font-size: 16px; }
+.cheque-queue-header input { width: min(100%, 290px); }
+.cheque-queue-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-block: 13px; overflow-wrap: anywhere; }
+.cheque-queue-meta { display: block; margin-top: 3px; color: var(--text2); font-size: 12px; }
+.cheque-queue-overdue { color: var(--red); }
+@media (max-width: 700px) {
+  .cheque-queue-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .cheque-queue-row .cheque-bank-actions { grid-column: 1 / -1; }
+}

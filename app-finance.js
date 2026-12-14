@@ -214,7 +214,160 @@ async function deletePackage(id) {
 
 // ── Edit / Delete payment ──────────────────────────────────────────────────────
 
+const CHEQUE_QUEUE_FILTERS = {
+  all: 'همه چک‌ها',
+  today: 'سررسید امروز',
+  week: '۷ روز آینده',
+  overdue: 'عقب‌افتاده',
+  sayad: 'در انتظار صیاد',
+};
+let chequeQueueFilter = 'all';
+let chequeQueueSearch = '';
+
+function chequeQueueRows(payments, expenses, students) {
+  const people = new Map(students.map(person => [String(person.id), person]));
+  const handoffs = new Map(expenses.filter(expense => expense.cheque_handoff)
+    .map(expense => [String(expense.cheque_handoff.payment_id), expense]));
+  const name = id => {
+    const person = people.get(String(id));
+    return [person?.name, person?.lname].filter(Boolean).join(' ');
+  };
+  const makeRow = (record, direction, expense) => {
+    const transfer = expense?.cheque_handoff;
+    const handoffStatus = transfer?.status || record.cheque.handoff_status;
+    const handedOff = !!handoffStatus && handoffStatus !== 'cancelled';
+    const customer = direction === 'in' ? name(record.student_id) : '';
+    const supplier = direction === 'out' ? name(record.supplier_id) : name(expense?.supplier_id);
+    const pending = record.cheque.status === 0;
+    return {
+      record, direction, customer, supplier, pending, handoffStatus, handedOff,
+      days: _daysUntil(record.cheque.due),
+      awaitingSayad: pending && (handedOff ? handoffStatus === 'pending' : [0, 1, 2].includes(record.cheque.sayad)),
+    };
+  };
+  return [
+    ...payments.filter(record => record.cheque).map(record => makeRow(record, 'in', handoffs.get(String(record.id)))),
+    ...expenses.filter(record => record.cheque && record.source === 'supplier_payment' && !record.cheque_handoff)
+      .map(record => makeRow(record, 'out')),
+  ].sort((a, b) => Number(b.pending) - Number(a.pending) ||
+    (a.pending ? a.days - b.days : String(b.record.updated_at || '').localeCompare(String(a.record.updated_at || ''))));
+}
+
+function chequeQueueMatches(row, filter) {
+  if (filter === 'today') return row.pending && row.days === 0;
+  if (filter === 'week') return row.pending && row.days > 0 && row.days <= 7;
+  if (filter === 'overdue') return row.pending && row.days < 0;
+  if (filter === 'sayad') return row.awaitingSayad;
+  return true;
+}
+
+function chequeQueueActionHtml(row, supplierAccess) {
+  const id = Number(row.record.id);
+  if (row.handedOff) {
+    if (!supplierAccess) return '';
+    const action = row.handoffStatus === 'pending' ? 'پیگیری تأیید'
+      : row.pending ? 'ثبت نتیجه وصول' : 'سابقه واگذاری';
+    return `<button class="btn btn-primary btn-sm" onclick="openChequeHandoff(${id})">${action}</button>`;
+  }
+  const edit = row.direction === 'out'
+    ? `openSupplierPaymentModal(${Number(row.record.supplier_id)}, ${id})` : `openEditPayment(${id})`;
+  const handoff = row.pending && supplierAccess && row.direction === 'in'
+    ? `<button class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">واگذاری</button>` : '';
+  if (row.awaitingSayad) {
+    return `<a class="btn btn-primary btn-sm" href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">استعلام ثبت ↗</a>
+      <button class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>${handoff}`;
+  }
+  const action = row.pending ? 'ثبت نتیجه وصول' : 'جزئیات چک';
+  const history = row.handoffStatus === 'cancelled' && supplierAccess
+    ? `<button class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">سابقه واگذاری</button>` : '';
+  return `<button class="btn btn-primary btn-sm" onclick="${edit}">${action}</button>${history || handoff}`;
+}
+
+function canSeeChequeSuppliers() {
+  return _teamCan('suppliers') && _moduleEnabled('suppliers');
+}
+
+function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueueFilter) {
+  const target = document.getElementById('cheque-queue-results');
+  if (!target) return;
+  chequeQueueSearch = value;
+  chequeQueueFilter = Object.hasOwn(CHEQUE_QUEUE_FILTERS, filter) ? filter : 'all';
+  const supplierAccess = canSeeChequeSuppliers();
+  const money = _teamCanSeeFinanceAmounts();
+  const query = _tpSearchNormalize(value).trim();
+  const rows = chequeQueueRows(_db.payments || [], supplierAccess ? _db.expenses || [] : [], _db.students || [])
+    .filter(row => [row.customer, row.supplier, row.record.cheque.sayad_id, row.record.cheque.serial]
+      .some(text => _tpSearchNormalize(text).includes(query)));
+  const visible = rows.filter(row => chequeQueueMatches(row, chequeQueueFilter));
+  target.innerHTML = `<div class="cheque-queue-filters" aria-label="فیلتر چک‌ها">
+    ${Object.entries(CHEQUE_QUEUE_FILTERS).map(([key, title]) =>
+      `<button type="button" class="btn btn-sm ${key === chequeQueueFilter ? 'btn-primary' : 'btn-ghost'}"
+        aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">
+        ${title} <span>${fa(rows.filter(row => chequeQueueMatches(row, key)).length)}</span>
+      </button>`).join('')}
+  </div>
+  ${visible.length ? visible.map(row => {
+    const cheque = row.record.cheque;
+    const party = [row.customer, row.supplier].filter(Boolean).map(escapeHtml).join(' ← ');
+    const kind = row.handedOff ? 'واگذارشده' : row.direction === 'out' ? 'پرداختی' : 'دریافتی';
+    return `<article class="cheque-queue-row">
+      <div><strong>${party || 'طرف حساب'}</strong><span class="cheque-queue-meta">${kind} · <bdi>${escapeHtml(cheque.sayad_id)}</bdi></span></div>
+      <div>${money ? _moneyLabel(cheque.amount, row.record.currency) : ''}
+        <span class="cheque-queue-meta ${row.pending && row.days < 0 ? 'cheque-queue-overdue' : ''}">سررسید ${escapeHtml(DateService.disp(cheque.due) || '—')}</span></div>
+      <div>${chequeStatusHtml(cheque)}</div>
+      <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
+    </article>`;
+  }).join('') : '<div class="empty">چکی برای این فیلتر پیدا نشد.</div>'}`;
+}
+
+function filterChequeQueue(filter) {
+  renderChequeQueueResults(chequeQueueSearch, filter);
+  document.querySelector('#cheque-queue-results button[aria-pressed="true"]')?.focus();
+}
+
+async function renderChequeQueue() {
+  updateTopbarActions('');
+  setContent(`${accountCustomerTabsHtml('cheques')}
+    <section class="table-card cheque-queue">
+      <div class="cheque-queue-header">
+        <h2>پیگیری چک‌ها</h2>
+        <input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
+          value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)">
+      </div>
+      <div id="cheque-queue-results">در حال بارگیری چک‌ها…</div>
+    </section>`);
+  try {
+    await _ensureCompleteBusinessParts(['students', 'payments', ...(canSeeChequeSuppliers() ? ['expenses'] : [])]);
+  } catch (error) {
+    const target = document.getElementById('cheque-queue-results');
+    if (target) target.innerHTML = '<div class="empty">بارگیری کامل نشد. <button class="btn btn-ghost btn-sm" onclick="renderPayments()">تلاش دوباره</button></div>';
+    return;
+  }
+  if (currentPage === 'payments' && _paymentsTab === 'cheques') renderChequeQueueResults();
+}
+
+function chequeHandoffHistoryHtml(expense, customer, supplier) {
+  const info = expense?.cheque_handoff;
+  if (!info) return '';
+  const events = info.history?.length ? info.history : [{
+    status: info.status, supplier, route: info.route, legacyDate: info.started,
+  }];
+  const time = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium', timeStyle: 'short' });
+  return `<details class="form-group full cheque-details" open>
+    <summary>سابقه واگذاری</summary>
+    <p>مشتری: ${escapeHtml(customer || '—')} · تأمین‌کننده: ${escapeHtml(supplier || '—')}</p>
+    <ol class="cheque-history">${[...events].reverse().map(event => {
+      const date = event.at ? new Date(event.at) : null;
+      const label = date && Number.isFinite(date.getTime()) ? time.format(date)
+        : event.legacyDate ? 'شروع واگذاری: ' + (DateService.disp(event.legacyDate) || '') : '';
+      return `<li><strong>${escapeHtml(CHEQUE_HANDOFF_STATUS[event.status] || '')}</strong>
+        <span>${escapeHtml(event.supplier || '')}${label ? ' · ' + escapeHtml(label) : ''}</span></li>`;
+    }).join('')}</ol>
+  </details>`;
+}
+
 async function openChequeHandoff(id) {
+  if (!canSeeChequeSuppliers()) { showToast('دسترسی به تأمین‌کنندگان لازم است', 'error'); return; }
   await _ensureBusinessPartLoaded('expenses');
   await _ensureBusinessPartLoaded('payments');
   await _ensureBusinessPartLoaded('students');
@@ -222,6 +375,10 @@ async function openChequeHandoff(id) {
   if (!p?.cheque) { showToast('چک دریافتی پیدا نشد', 'error'); return; }
   const expense = chequeHandoffExpense(id);
   const previous = expense?.cheque_handoff;
+  const partyName = id => {
+    const person = (_db.students || []).find(row => String(row.id) === String(id));
+    return [person?.name, person?.lname].filter(Boolean).join(' ');
+  };
   const locked = previous && previous.status !== 'cancelled';
   const suppliers = _suppliersForFinance();
   if (!suppliers.length) { showToast('ابتدا تأمین‌کننده را ثبت کن', 'error'); return; }
@@ -259,6 +416,7 @@ async function openChequeHandoff(id) {
           `<option value="${key}" ${key === currentStatus ? 'selected' : ''}>${label}</option>`).join('')}</select>
       </div>
       ${chequeReminderOptionsHtml('ch-reminder', p.cheque.remind_days)}
+      ${chequeHandoffHistoryHtml(expense, partyName(p.student_id), partyName(expense?.supplier_id))}
       <div class="form-group">${calendarDateFieldHtml('ch-date', escapeHtml(p.cheque.cleared || ''), 'تاریخ وصول', false)}</div>
       <div class="form-group full">
         <label class="form-label" for="ch-note">یادداشت یا شماره پیگیری انتقال</label>
@@ -992,6 +1150,7 @@ function accountCustomerTabsHtml(tab, search = '') {
       <div class="payments-segmented" role="tablist" aria-label="حساب مشتریان">
         <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
         <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
+        ${_teamPerm('payments') ? `<button class="${tab==='cheques'?'active':''}" role="tab" aria-selected="${tab==='cheques'}" onclick="_tpPaymentsTab('cheques')">پیگیری چک‌ها</button>` : ''}
         <button class="${tab==='reminders'?'active':''}" role="tab" aria-selected="${tab==='reminders'}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
         <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
       </div>
@@ -1417,6 +1576,10 @@ function accountCustomerTopbarHtml(tab, search = '') {
 
 
 async function renderPayments(search = '') {
+  if (_paymentsTab === 'cheques') {
+    if (_teamPerm('payments')) return renderChequeQueue();
+    _paymentsTab = _teamPerm('reminders') ? 'reminders' : 'families';
+  }
   const tab = _paymentsTab;
   const view = window._paymentsHistoryView || {};
   _syncPaymentsListShown(tab, `${search}\x1e${view.studentId || ''}\x1e${view.range || 'all'}`);
