@@ -334,6 +334,10 @@ async function renderChequeQueue() {
         <input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
           value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)">
       </div>
+      <div class="cheque-bank-actions" aria-label="ثبت چک جدید">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ چک دریافتی</button>
+        ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ چک پرداختی</button>` : ''}
+      </div>
       <div id="cheque-queue-results">در حال بارگیری چک‌ها…</div>
     </section>`);
   try {
@@ -1000,13 +1004,13 @@ function _filterServiceCatalog(q) {
 }
 
 
-async function openGeneralPaymentModal() {
+async function openGeneralPaymentModal(chequeOnly = false) {
   try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
   const financeStudents = _studentsForFinance();
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
   const studentOptions = _financeStudentPickerOptionsHtml();
 
-  openModal('افزودن پرداختی', `
+  openModal(chequeOnly ? 'ثبت چک دریافتی' : 'افزودن پرداختی', `
     <div class="form-grid">
       <div class="form-group full">
         <label class="form-label">${_entityWord()} *</label>
@@ -1034,9 +1038,9 @@ async function openGeneralPaymentModal() {
       </div>
       <div class="form-group">
         <label class="form-label" for="gp-cheque-mode">روش دریافت</label>
-        <select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')">
+        <select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}>
           <option value="other">سایر روش‌ها</option>
-          <option value="cheque">چک صیادی</option>
+          <option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option>
         </select>
         <input class="form-input" aria-label="شرح روش دریافت" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
       </div>
@@ -1055,6 +1059,7 @@ async function openGeneralPaymentModal() {
     { label: 'ثبت پرداخت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
   initDatePickers();
 }

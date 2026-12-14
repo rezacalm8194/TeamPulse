@@ -4560,7 +4560,11 @@ function renderTodoList(options = {}) {
 
   // ── امروز ──
   const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
-  html += sectionHeader('', 'امروز', _tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today)), 'var(--text)');
+  html += `<div class="tp-day-head">
+    <h3>امروز</h3>
+    <span>${_tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today))}</span>
+    ${_tpTodoDayAddHtml()}
+  </div>`;
   html += _tpTodoProgressBar(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
@@ -9661,9 +9665,9 @@ function _tpTodoCalPanelHtml() {
         <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}" title="${isYear ? 'سال قبل' : 'ماه قبل'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button type="button" class="tp-cal-title" onclick="_tpTodoCalCycle()" title="${isYear ? 'نمای ماه' : 'نمای سال'}">${label}</button>
         <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(1)" aria-label="${isYear ? 'سال بعد' : 'ماه بعد'}" title="${isYear ? 'سال بعد' : 'ماه بعد'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        ${onToday ? '' : '<button type="button" class="tp-wk-today" onclick="_tpTodoCalToday()">امروز</button>'}
       </div>
       <div class="tp-cal-tools">
-        ${onToday ? '' : '<button type="button" class="tp-wk-today" onclick="_tpTodoCalToday()">امروز</button>'}
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
         ${isYear ? '' : `<button type="button" class="tp-cal-detail${_tpTodoCalDetail ? ' is-on' : ''}" onclick="_tpTodoCalToggleDetail()" aria-pressed="${_tpTodoCalDetail}" title="${_tpTodoCalDetail ? 'نمای خلاصه (نقطه‌ها)' : 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز'}">${_tpTodoCalDetail ? 'خلاصه' : 'جزئیات بیشتر'}</button>`}
         <button type="button" class="tp-cal-close" onclick="_tpTodoCalSetMode('week')" aria-label="بستن تقویم">▴</button>
@@ -9767,6 +9771,11 @@ function _tpTodoOverdueStripHtml(overdueTodos, renderFn) {
   </details>`;
 }
 
+function _tpTodoDayAddHtml() {
+  if (!_todoCanCreateForStaff('')) return '';
+  return '<button type="button" class="tp-day-add" onclick="openAddTodo(_tpTodoSelectedDay())">+ افزودن کار</button>';
+}
+
 function _tpTodoDayViewHtml(day, renderFn) {
   const todayK = _jalaliKey(_todayJalaliStr());
   const k = _jalaliKey(day);
@@ -9779,6 +9788,7 @@ function _tpTodoDayViewHtml(day, renderFn) {
   let h = `<div class="tp-day-head">
     <h3>📅 ${escapeHtml(jalaliWeekdayName(day))} ${DateService.disp(day)}${rel ? ` <small>${rel}</small>` : ''}</h3>
     <span>${realN ? _tpTodoProgressLabel(doneN, realN) : fa(items.length) + ' کار'}</span>
+    ${_tpTodoDayAddHtml()}
   </div>${realN ? _tpTodoProgressBar(doneN, realN) : ''}`;
   if (!items.length) {
     h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? (sh.total ? 'کار دیگری برای این روز ثبت نشده.' : 'برای این روز کاری ثبت نشده.') : 'در این دسته برای این روز کاری نیست.'}</div>`;
@@ -9786,7 +9796,6 @@ function _tpTodoDayViewHtml(day, renderFn) {
     h += _tpTodoTimedSplitHtml(items.filter(t => !t.done), 'day-' + k, renderFn);
     h += _tpTodoDoneFoldHtml(items.filter(t => t.done), 'day-' + k + '-done', renderFn);
   }
-  h += `<button type="button" class="tp-day-add" onclick="openAddTodo('${day}')">+ افزودن کار به ${escapeHtml(jalaliWeekdayName(day))}</button>`;
   if (items.some(t => t._isRepeatPreview)) {
     h += '<div class="tp-day-note">کارهای کم‌رنگ نوبت‌های آینده‌ی کارهای تکراری‌اند و در روز خودشان تیک می‌خورند.</div>';
   }

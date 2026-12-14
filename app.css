@@ -6804,7 +6804,7 @@ details[open] > summary .tp-fold-chev { transform:rotate(180deg); }
 .tp-todo-timecol.is-late b, .tp-todo-timecol.is-late i { color:#fb923c; }
 .tp-untimed-label { font-size:11px; font-weight:700; color:var(--text3); margin:12px 4px 6px; display:flex; align-items:center; gap:8px; }
 .tp-untimed-label::after { content:''; flex:1; height:1px; background:var(--border); }
-.tp-day-head { display:flex; align-items:center; justify-content:space-between; margin:14px 0 8px; }
+.tp-day-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin:14px 0 8px; }
 .tp-day-head h3 { font-size:14px; font-weight:800; margin:0; color:var(--text); }
 .tp-day-head h3 small { font-size:10px; font-weight:700; padding:2px 8px; border-radius:6px; background:var(--bg3); color:var(--text2); margin-inline-start:4px; }
 .tp-day-head > span { font-size:11px; color:var(--text3); }
@@ -6878,7 +6878,7 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-quick-free-row span[dir="ltr"] { direction:ltr; unicode-bidi:isolate; font-variant-numeric:tabular-nums; color:var(--green); font-weight:700; }
 .todo-ff.tp-ff-missing { border-color:rgba(251,146,60,.75) !important; background:rgba(251,146,60,.06) !important; }
 .tp-ff-missing-note { font-size:11px; color:#fb923c; margin-top:6px; line-height:1.8; }
-.tp-day-add { font-family:var(--font); width:100%; margin-top:8px; padding:9px; border-radius:10px; border:1px dashed var(--border2); background:transparent; color:var(--text2); font-size:12px; font-weight:700; cursor:pointer; }
+.tp-day-add { font-family:var(--font); min-height:32px; padding:4px 9px; border-radius:8px; border:1px solid var(--border2); background:var(--bg2); color:var(--accent2); font-size:12px; font-weight:700; white-space:nowrap; cursor:pointer; }
 .tp-day-add:hover { border-color:var(--accent); color:var(--accent2); background:rgba(124,106,247,.06); }
 /* v2k: انتخاب فیلدهای «در لیست» در فرم کار + رنگ autofill در تم تیره */
 .tp-ff-label { display:flex !important; align-items:center; justify-content:space-between; gap:6px; }
