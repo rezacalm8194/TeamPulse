@@ -9,7 +9,7 @@ const { createHash } = require('crypto');
 const { ensureTeamAccessSchema, normalizeWorkspaceId, workspaceStorageKey } = require('../utils/teamAccessSchema');
 const { logger } = require('../utils/logger');
 const { diffTodos } = require('../utils/todoAudit');
-const { syncTeamTodosToOwnerCalendar } = require('../utils/teamGcalSync');
+const { syncTeamTodosToOwnerCalendar, restoreServerGcalFields } = require('../utils/teamGcalSync');
 const {
   enqueueTodoAuditEvents,
   flushPendingTodoAudits,
@@ -565,6 +565,89 @@ function sanitizeDataForTeamMember(data, grant) {
 }
 
 const persistLocks = new Map();
+// A stale owner tab can still hold the pending version after a server retry.
+function retainCalendarResult(previous, next) {
+  const rows = new Map((previous || []).filter(t => t?.gcal_insert_key).map(t => [String(t.id), t]));
+  for (const t of next || []) {
+    const old = rows.get(String(t?.id));
+    if (!old || !t.sync_gcal || old === t || t._snapshot || t._occurrence) continue;
+    if (!t.gcal_event_id || (old.gcal_delivery === 'sent' && t.gcal_delivery === 'pending') ||
+        (old.gcal_delivery === 'failed' && t.gcal_delivery === 'pending')) restoreServerGcalFields(t, old);
+  }
+}
+const calendarQueue = require('../utils/teamGcalQueue').createTeamGcalQueue(db, (job, lease) =>
+  withPersistLock(job.workspace, async () => {
+    if (calendarQueue.find.get(job.workspace, job.todo)?.due !== lease) return;
+    await retryTeamCalendar(job.workspace, job.todo, job);
+  }), logger);
+
+async function retryTeamCalendar(key, id, job, req) {
+  const [owner, workspace = 'default'] = key.split('::workspace::');
+  const cancel = () => {
+    if (job) calendarQueue.drop.run(key, id);
+    return null;
+  };
+  if (!workspaceExists(owner, workspace) ||
+      !db.prepare('SELECT 1 FROM accounts WHERE id=? AND is_active=1').get(owner)) return cancel();
+  const meta = await loadWorkspaceMetaAsync(db, key);
+  if (!meta) return cancel();
+  const parts = meta.layout === 'parts';
+  const data = parts ? (await loadDocumentPartsAsync(db, key, ['staff','team_members'])).data : JSON.parse(meta.serialized);
+  const t = (parts ? loadTodosByIds(db, key, [id]) : data.todos || []).find(x => String(x.id) === id);
+  if (!t || !t.sync_gcal || !t.date_jalali || t.archived || t._snapshot || t._occurrence ||
+      t.recurrence_parent_id != null || (t.done && !t.gcal_event_id)) return cancel();
+  if (job && (t.gcal_insert_key !== job.insert_key || t.gcal_delivery !== 'pending')) return cancel();
+  if (req && String(req.user.id) !== owner) {
+    const grant = getTeamGrant(req, owner, workspace);
+    if (!grant || !todoVisibleToTeamMember(t, grant.email, grant.permissions || [],
+        ownStaffIdsForGrant(data, grant), teamTodoCategoriesForGrant(grant)) ||
+        !(String(t.created_by) === String(req.user.id) ||
+          grant.permissions?.some(p => ['todo_manage_staff','todo_edit_manager'].includes(p)))) return null;
+  }
+  const status = () => ({ gcal_delivery: t.gcal_delivery, gcal_event_id: t.gcal_event_id,
+    gcal_calendar_id: t.gcal_calendar_id, gcal_updated: t.gcal_updated, gcal_insert_key: t.gcal_insert_key });
+  if (t.gcal_event_id && !['pending','failed'].includes(t.gcal_delivery)) {
+    require('../utils/googleOauthEvents').recordGoogleOauthEvent({ accountId: owner,
+      service: 'calendar', event: 'push_skipped', reason: 'todo=' + id + ' · retry · already_sent' });
+    return status();
+  }
+  const attempts = job ? job.attempts + 1 : 0;
+  await syncTeamTodosToOwnerCalendar({
+    ownerAccountId: owner, storageKey: key, ownerData: data, previousTodos: [{ ...t }],
+    nextTodos: [t], operation: 'retry', requestId: req?.requestId || 'auto-' + attempts,
+  });
+  if (t.gcal_delivery === 'pending' && attempts >= 10) {
+    t.gcal_delivery = 'failed';
+    require('../utils/googleOauthEvents').recordGoogleOauthEvent({ accountId: owner,
+      service: 'calendar', event: 'push_exhausted', reason: 'todo=' + id });
+  }
+  data._lastSaved = Math.max(Date.now(), Number(data._lastSaved) || 0);
+  if (parts) {
+    data.todos = [t];
+    delete data.staff;
+    delete data.team_members;
+  }
+  if (t.gcal_delivery === 'pending') calendarQueue.schedule(key, t, attempts);
+  await writeWorkspaceDocumentAsync(db, key, data, { replaceAll: !parts });
+  if (t.gcal_delivery !== 'pending') calendarQueue.drop.run(key, id);
+  return status();
+}
+
+router.post('/:accountId/todos/:todoId/calendar-retry', auth, async (req, res) => {
+  try {
+    const owner = req.params.accountId;
+    const ws = resolveWorkspace(req, res, owner);
+    if (!ws) return;
+    if (!canAccessWorkspace(req, owner, ws.workspaceId)) return res.sendStatus(403);
+    const status = await withPersistLock(ws.storageKey, () =>
+      retryTeamCalendar(ws.storageKey, req.params.todoId, null, req));
+    if (!status) return res.status(404).json({ error: 'calendar_task_unavailable' });
+    res.json(status);
+  } catch (e) {
+    logger.warn('calendar_retry_failed', { requestId: req.requestId, error: e.message });
+    res.status(500).json({ error: 'calendar_retry_failed' });
+  }
+});
 
 function withPersistLock(storageKey, fn) {
   const previous = persistLocks.get(storageKey) || Promise.resolve();
@@ -690,18 +773,6 @@ async function persistWorkspaceDocumentLocked(req, res, {
     }
     if (grant) {
       data = mergeAllowedTeamDocument(previousData, data, grant);
-      if (Array.isArray(data?.todos)) {
-        // پاک‌کردن رویداد فقط از مسیر todos/delta (حذف صریح)؛ ذخیره‌ی کامل ممکن است ردیفی را فقط ندیده باشد.
-        await syncTeamTodosToOwnerCalendar({
-          ownerAccountId: String(storageKey).split(':')[0],
-          ownerData: previousData,
-          previousTodos: previousData?.todos || [],
-          nextTodos: data.todos,
-          deletedIds: [],
-          operation: 'upsert',
-          requestId: req.requestId,
-        });
-      }
     } else if (replaceAll || Array.isArray(previousData?.todos) || Array.isArray(data?.todos)) {
       data = mergeOwnerTodosWithPrevious(previousData, data);
       if (!replaceTodoCollection && previousLayout === 'parts') {
@@ -747,6 +818,13 @@ async function persistWorkspaceDocumentLocked(req, res, {
         todo_id_high_water: getTodoHighWater(db, storageKey),
       });
     }
+    if (grant && Array.isArray(data.todos)) {
+      await syncTeamTodosToOwnerCalendar({
+        storageKey, ownerAccountId: String(storageKey).split(':')[0],
+        ownerData: previousData, previousTodos: previousData?.todos || [],
+        nextTodos: data.todos, deletedIds: [], operation: 'upsert', requestId: req.requestId,
+      });
+    } else if (!grant) retainCalendarResult(previousData?.todos, data.todos);
     data._todoIdHighWater = Math.max(getTodoHighWater(db, storageKey), documentTodoHighWater(data));
     data._workspaceId = workspace.workspaceId;
     todoChanges = diffTodos(previousData?.todos, data?.todos);
@@ -754,6 +832,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
       if (previousLayout === 'parts') saveVersionSnapshotParts(db, storageKey);
       else persistVersionSnapshot(db, storageKey, previousSerialized || JSON.stringify(previousData || {}));
     }
+    if (grant) calendarQueue.reconcile(storageKey, data.todos);
     savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, data, {
       replaceAll,
       replaceTodoCollection,
@@ -1070,180 +1149,186 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       incomingTodos.push(incomingTodo);
     }
     if (!incomingTodos.length) return res.status(400).json({ error: 'invalid_todo' });
-    const todoClockSkew = clientClockSkewMs(req.body?.client_now);
-    if (todoClockSkew) {
-      correctRowsClock(incomingTodos, todoClockSkew).forEach((todo, i) => { incomingTodos[i] = todo; });
-      logger.info('client_clock_skew_corrected', { route: 'todos', skew_ms: todoClockSkew, user: req.user.id });
-    }
-    const meta = await loadWorkspaceMetaAsync(db, storageKey);
-    if (!meta) return res.status(409).json({ error: 'delta_requires_full_sync' });
-    const useParts = meta.layout === 'parts';
-    let previousData;
-    if (useParts) {
-      previousData = (await loadDocumentPartsAsync(db, storageKey, grant ? ['staff', 'team_members'] : [])).data;
-      previousData.todos = grant
-        ? loadAllTodos(db, storageKey)
-        : loadTodosByIds(db, storageKey, incomingTodos.map(todo => todo.id));
-    } else {
-      try { previousData = JSON.parse(meta.serialized); }
-      catch { return res.status(500).json({ error: 'invalid_server_data' }); }
-    }
-    const currentEtag = meta.etag;
-    const baseEtag = req.body?.base_etag || null;
-    const previousTodos = Array.isArray(previousData.todos) ? previousData.todos : [];
-    const primaryIncoming = incomingTodos[incomingTodos.length - 1];
-    const oldTodo = previousTodos.find(todo => String(todo?.id) === String(primaryIncoming.id));
-    if (grant) {
-      const bodyStaffId = String(req.body?.staff_id || req.body?.staffId || '').trim();
-      const assigneeId = String(oldTodo?.assignee_id || oldTodo?.assigneeId || oldTodo?.staff_id || primaryIncoming?.assignee_id || '').trim();
-      grant = attachClaimedStaffId(grant, previousData, bodyStaffId);
-      grant = attachClaimedStaffId(grant, previousData, assigneeId);
-      if (bodyStaffId && assigneeId && bodyStaffId === assigneeId) {
-        // First bind wins: never rebind a grant to a staff row already owned
-        // by another active teammate, otherwise ticking someone else's shared
-        // task would hijack their identity for all future ticks.
-        const clash = db.prepare(`
-          SELECT 1 FROM team_access_grants
-          WHERE owner_account_id=? AND workspace_id=? AND member_email<>? AND staff_id=? AND status='active'
-        `).get(targetId, workspace.workspaceId, grant.email, bodyStaffId);
-        if (!clash) grant = { ...grant, staffId: bodyStaffId, claimedStaffId: bodyStaffId };
+    return await withPersistLock(storageKey, saveTodoDelta);
+    async function saveTodoDelta() {
+      const todoClockSkew = clientClockSkewMs(req.body?.client_now);
+      if (todoClockSkew) {
+        correctRowsClock(incomingTodos, todoClockSkew).forEach((todo, i) => { incomingTodos[i] = todo; });
+        logger.info('client_clock_skew_corrected', { route: 'todos', skew_ms: todoClockSkew, user: req.user.id });
       }
-      // Legacy invites saved with an empty permission list (role «custom»,
-      // nothing ticked) were always allowed to tick their own tasks; keep
-      // that, but only for complete/reopen and only when the list is empty.
-      if ((operation === 'complete' || operation === 'reopen') && !grant.permissions?.length) {
-        grant = {
-          ...grant,
-          permissions: pickResolvedTeamPermissions([], [], 'staff_basic'),
-        };
-      }
-      persistGrantStaffId(targetId, workspace.workspaceId, grant);
-    }
-
-    const deletedTodoIds = operation === 'delete'
-      ? [...new Set(incomingTodos.map(todo => String(todo.id)))]
-      : [];
-    const candidateById = new Map(previousTodos.map(todo => [String(todo?.id), todo]));
-    const tombstonedIds = deletedTodoIdSet(previousData, {});
-    if (operation !== 'delete') {
-      incomingTodos.forEach(todo => {
-        const id = String(todo.id);
-        if (tombstonedIds.has(id)) return;
-        const previous = candidateById.get(id);
-        candidateById.set(id, previous ? applyTodoDeltaMerge(todo, previous, operation) : todo);
-      });
-    }
-    const candidateTodos = [...candidateById.values()];
-    let nextData = {
-      ...previousData,
-      todos: operation === 'delete'
-        ? previousTodos.filter(todo => !deletedTodoIds.includes(String(todo?.id)))
-        : candidateTodos,
-      _lastSaved: Math.max(Date.now(), Number(previousData._lastSaved || 0)),
-      _workspaceId: workspace.workspaceId,
-    };
-    if (operation === 'delete') nextData._deletedTodoIds = deletedTodoIds;
-    if (grant) {
-      // Team complete/reopen must merge the request payload, not the
-      // applyTodoDeltaMerge candidate. That helper can keep a newer open
-      // template (owner catch-up) and then writeApplied 403s the tick.
-      if (operation === 'complete' || operation === 'reopen') {
-        nextData.todos = incomingTodos;
-      }
-      nextData = mergeAllowedTeamTodos(previousData, nextData, grant, operation);
-    } else if (operation === 'delete') {
-      const nextTodoIds = (nextData.todos || []).map(todo => String(todo.id));
-      const removedTodoIds = previousTodos
-        .map(todo => String(todo?.id))
-        .filter(id => id && !nextTodoIds.includes(id));
-      nextData._todoTombstones = mergeTodoTombstones(previousData, nextTodoIds, removedTodoIds);
-    }
-    const savedTodo = (nextData.todos || []).find(todo => String(todo?.id) === String(primaryIncoming.id));
-    if (operation === 'delete') {
-      if (oldTodo && savedTodo) return res.status(403).json({ error: 'todo_operation_forbidden' });
-    } else {
-      if (!savedTodo) return res.status(403).json({ error: 'todo_operation_forbidden' });
-      const snapshotApplied = grant && (nextData.todos || []).some(todo =>
-        todo && (todo._snapshot || todo._occurrence) &&
-        incomingTodos.some(item => String(item?.id) === String(todo.id)) &&
-        !previousTodos.some(item => String(item?.id) === String(todo.id))
-      );
-      if (grant && oldTodo && JSON.stringify(primaryIncoming) !== JSON.stringify(oldTodo) &&
-          !teamTodoWriteApplied(oldTodo, savedTodo, primaryIncoming, operation) &&
-          !snapshotApplied) {
-        return res.status(403).json({ error: 'todo_operation_forbidden' });
-      }
-    }
-    if (nextData && typeof nextData === 'object') delete nextData._deletedTodoIds;
-
-    let gcalResult = null;
-    if (grant) {
-      // کار ساخته‌/ویرایش‌شده توسط هم‌تیمی → تقویم گوگل صاحب حساب (با اتصال خود او)
-      gcalResult = await syncTeamTodosToOwnerCalendar({
-        ownerAccountId: targetId,
-        ownerData: previousData,
-        previousTodos,
-        nextTodos: nextData.todos || [],
-        touchedIds: incomingTodos.map(todo => todo.id),
-        deletedIds: deletedTodoIds,
-        operation,
-        requestId: req.requestId,
-      });
-    }
-
-    const todoIdCollisions = findTodoIdCollisions(
-      db,
-      storageKey,
-      previousTodos,
-      nextData.todos,
-      { incomingHighWater: req.body?.todo_id_high_water }
-    );
-    if (todoIdCollisions.length) {
-      return res.status(409).json({
-        error: 'todo_id_collision',
-        message: 'A new todo reused an historical numeric id.',
-        todo_ids: todoIdCollisions,
-        todo_id_high_water: getTodoHighWater(db, storageKey),
-      });
-    }
-
-    nextData._todoIdHighWater = Math.max(getTodoHighWater(db, storageKey), documentTodoHighWater(nextData));
-    const todoChanges = diffTodos(previousTodos, nextData.todos);
-    let savedEtag = null;
-    await withPersistLock(storageKey, async () => {
-      if (isVersionSnapshotDue(db, storageKey)) {
-        saveCurrentVersionSnapshot(storageKey, meta);
-      }
+      const meta = await loadWorkspaceMetaAsync(db, storageKey);
+      if (!meta) return res.status(409).json({ error: 'delta_requires_full_sync' });
+      const useParts = meta.layout === 'parts';
+      let previousData;
       if (useParts) {
-        if (grant) replaceTodos(db, storageKey, nextData.todos || []);
-        else if (operation === 'delete') deleteTodos(db, storageKey, deletedTodoIds);
-        else upsertTodos(db, storageKey, nextData.todos || []);
-        const scalarData = { ...nextData };
-        delete scalarData.todos;
-        savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, scalarData, { replaceAll: false })).etag;
+        previousData = (await loadDocumentPartsAsync(db, storageKey, grant ? ['staff', 'team_members'] : [])).data;
+        previousData.todos = grant
+          ? loadAllTodos(db, storageKey)
+          : loadTodosByIds(db, storageKey, incomingTodos.map(todo => todo.id));
       } else {
-        savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, nextData, { replaceAll: true })).etag;
+        try { previousData = JSON.parse(meta.serialized); }
+        catch { return res.status(500).json({ error: 'invalid_server_data' }); }
       }
-      db.transaction(() => {
-        writeTodoHighWater(db, storageKey, nextData._todoIdHighWater);
-        enqueueTodoAuditEvents(db, storageKey, {
-          requestId: req.requestId,
-          actorUserId: req.user?.id,
-        }, todoChanges);
-      })();
-    });
-    const saved = db.prepare("SELECT updated_at FROM user_data WHERE account_id=?").get(storageKey);
-    void flushPendingTodoAudits(db, logger);
-    res.json({
-      success: true,
-      etag: savedEtag,
-      updated_at: saved?.updated_at || null,
-      todo_id_high_water: getTodoHighWater(db, storageKey),
-      todo: trimTodoHistoryForClient(savedTodo),
-      server_changed: !baseEtag || baseEtag !== currentEtag,
-      // ۱۴۰۵/۰۹/۲۰: نتیجه‌ی ثبت در Google Calendar صاحب حساب، تا هم‌تیمی بداند ثبت شد یا چرا نشد
-      gcal: gcalResult ? { pushed: gcalResult.pushed, failed: gcalResult.failed, skipped: gcalResult.skipped, error: gcalResult.error || null } : undefined,
-    });
+      const currentEtag = meta.etag;
+      const baseEtag = req.body?.base_etag || null;
+      const previousTodos = Array.isArray(previousData.todos) ? previousData.todos : [];
+      const primaryIncoming = incomingTodos[incomingTodos.length - 1];
+      const oldTodo = previousTodos.find(todo => String(todo?.id) === String(primaryIncoming.id));
+      if (grant) {
+        const bodyStaffId = String(req.body?.staff_id || req.body?.staffId || '').trim();
+        const assigneeId = String(oldTodo?.assignee_id || oldTodo?.assigneeId || oldTodo?.staff_id || primaryIncoming?.assignee_id || '').trim();
+        grant = attachClaimedStaffId(grant, previousData, bodyStaffId);
+        grant = attachClaimedStaffId(grant, previousData, assigneeId);
+        if (bodyStaffId && assigneeId && bodyStaffId === assigneeId) {
+          // First bind wins: never rebind a grant to a staff row already owned
+          // by another active teammate, otherwise ticking someone else's shared
+          // task would hijack their identity for all future ticks.
+          const clash = db.prepare(`
+            SELECT 1 FROM team_access_grants
+            WHERE owner_account_id=? AND workspace_id=? AND member_email<>? AND staff_id=? AND status='active'
+          `).get(targetId, workspace.workspaceId, grant.email, bodyStaffId);
+          if (!clash) grant = { ...grant, staffId: bodyStaffId, claimedStaffId: bodyStaffId };
+        }
+        // Legacy invites saved with an empty permission list (role «custom»,
+        // nothing ticked) were always allowed to tick their own tasks; keep
+        // that, but only for complete/reopen and only when the list is empty.
+        if ((operation === 'complete' || operation === 'reopen') && !grant.permissions?.length) {
+          grant = {
+            ...grant,
+            permissions: pickResolvedTeamPermissions([], [], 'staff_basic'),
+          };
+        }
+        persistGrantStaffId(targetId, workspace.workspaceId, grant);
+      }
+
+      const deletedTodoIds = operation === 'delete'
+        ? [...new Set(incomingTodos.map(todo => String(todo.id)))]
+        : [];
+      const candidateById = new Map(previousTodos.map(todo => [String(todo?.id), todo]));
+      const tombstonedIds = deletedTodoIdSet(previousData, {});
+      if (operation !== 'delete') {
+        incomingTodos.forEach(todo => {
+          const id = String(todo.id);
+          if (tombstonedIds.has(id)) return;
+          const previous = candidateById.get(id);
+          candidateById.set(id, previous ? applyTodoDeltaMerge(todo, previous, operation) : todo);
+        });
+      }
+      const candidateTodos = [...candidateById.values()];
+      let nextData = {
+        ...previousData,
+        todos: operation === 'delete'
+          ? previousTodos.filter(todo => !deletedTodoIds.includes(String(todo?.id)))
+          : candidateTodos,
+        _lastSaved: Math.max(Date.now(), Number(previousData._lastSaved || 0)),
+        _workspaceId: workspace.workspaceId,
+      };
+      if (operation === 'delete') nextData._deletedTodoIds = deletedTodoIds;
+      if (grant) {
+        // Team complete/reopen must merge the request payload, not the
+        // applyTodoDeltaMerge candidate. That helper can keep a newer open
+        // template (owner catch-up) and then writeApplied 403s the tick.
+        if (operation === 'complete' || operation === 'reopen') {
+          nextData.todos = incomingTodos;
+        }
+        nextData = mergeAllowedTeamTodos(previousData, nextData, grant, operation);
+      } else if (operation === 'delete') {
+        const nextTodoIds = (nextData.todos || []).map(todo => String(todo.id));
+        const removedTodoIds = previousTodos
+          .map(todo => String(todo?.id))
+          .filter(id => id && !nextTodoIds.includes(id));
+        nextData._todoTombstones = mergeTodoTombstones(previousData, nextTodoIds, removedTodoIds);
+      }
+      const savedTodo = (nextData.todos || []).find(todo => String(todo?.id) === String(primaryIncoming.id));
+      if (operation === 'delete') {
+        if (oldTodo && savedTodo) return res.status(403).json({ error: 'todo_operation_forbidden' });
+      } else {
+        if (!savedTodo) return res.status(403).json({ error: 'todo_operation_forbidden' });
+        const snapshotApplied = grant && (nextData.todos || []).some(todo =>
+          todo && (todo._snapshot || todo._occurrence) &&
+          incomingTodos.some(item => String(item?.id) === String(todo.id)) &&
+          !previousTodos.some(item => String(item?.id) === String(todo.id))
+        );
+        if (grant && oldTodo && JSON.stringify(primaryIncoming) !== JSON.stringify(oldTodo) &&
+            !teamTodoWriteApplied(oldTodo, savedTodo, primaryIncoming, operation) &&
+            !snapshotApplied) {
+          return res.status(403).json({ error: 'todo_operation_forbidden' });
+        }
+      }
+      if (nextData && typeof nextData === 'object') delete nextData._deletedTodoIds;
+
+      const todoIdCollisions = findTodoIdCollisions(
+        db,
+        storageKey,
+        previousTodos,
+        nextData.todos,
+        { incomingHighWater: req.body?.todo_id_high_water }
+      );
+      if (todoIdCollisions.length) {
+        return res.status(409).json({
+          error: 'todo_id_collision',
+          message: 'A new todo reused an historical numeric id.',
+          todo_ids: todoIdCollisions,
+          todo_id_high_water: getTodoHighWater(db, storageKey),
+        });
+      }
+
+      const touchedIds = incomingTodos.map(todo => todo.id);
+      let gcalResult = null;
+      if (grant) {
+        gcalResult = await syncTeamTodosToOwnerCalendar({
+          storageKey, ownerAccountId: targetId, ownerData: previousData, previousTodos,
+          nextTodos: nextData.todos || [], touchedIds, deletedIds: deletedTodoIds,
+          operation, requestId: req.requestId,
+        });
+      }
+      if (!grant) retainCalendarResult(previousTodos, nextData.todos);
+      nextData._todoIdHighWater = Math.max(getTodoHighWater(db, storageKey), documentTodoHighWater(nextData));
+      if (grant) calendarQueue.reconcile(storageKey, nextData.todos, touchedIds);
+      const todoChanges = diffTodos(previousTodos, nextData.todos);
+      let savedEtag = null;
+      {
+        if (isVersionSnapshotDue(db, storageKey)) {
+          saveCurrentVersionSnapshot(storageKey, meta);
+        }
+        if (useParts) {
+          if (grant) replaceTodos(db, storageKey, nextData.todos || []);
+          else if (operation === 'delete') deleteTodos(db, storageKey, deletedTodoIds);
+          else upsertTodos(db, storageKey, nextData.todos || []);
+          const scalarData = { ...nextData };
+          delete scalarData.todos;
+          savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, scalarData, { replaceAll: false })).etag;
+        } else {
+          savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, nextData, { replaceAll: true })).etag;
+        }
+        db.transaction(() => {
+          writeTodoHighWater(db, storageKey, nextData._todoIdHighWater);
+          enqueueTodoAuditEvents(db, storageKey, {
+            requestId: req.requestId,
+            actorUserId: req.user?.id,
+          }, todoChanges);
+        })();
+      }
+      const saved = db.prepare("SELECT updated_at FROM user_data WHERE account_id=?").get(storageKey);
+      void flushPendingTodoAudits(db, logger);
+      res.json({
+        success: true,
+        etag: savedEtag,
+        updated_at: saved?.updated_at || null,
+        todo_id_high_water: getTodoHighWater(db, storageKey),
+        todo: trimTodoHistoryForClient(savedTodo),
+        calendarUpdates: grant && operation !== 'delete' ? incomingTodos.map(item => {
+          const row = nextData.todos.find(t => String(t.id) === String(item.id));
+          if (!row?.sync_gcal || !row.gcal_delivery || String(row.updated_at || '') !== String(item.updated_at || '')) return null;
+          if (!todoVisibleToTeamMember(row, grant.email, grant.permissions || [], ownStaffIdsForGrant(previousData, grant), teamTodoCategoriesForGrant(grant))) return null;
+          const { id, updated_at, gcal_delivery, gcal_event_id, gcal_calendar_id, gcal_updated, gcal_insert_key } = row;
+          return { id, updated_at, gcal_delivery, gcal_event_id, gcal_calendar_id, gcal_updated, gcal_insert_key };
+        }).filter(Boolean) : undefined,
+        server_changed: !baseEtag || baseEtag !== currentEtag,
+        // ۱۴۰۵/۰۹/۲۰: نتیجه‌ی ثبت در Google Calendar صاحب حساب، تا هم‌تیمی بداند ثبت شد یا چرا نشد
+        gcal: gcalResult ? { pushed: gcalResult.pushed, failed: gcalResult.failed, skipped: gcalResult.skipped, error: gcalResult.error || null } : undefined,
+      });
+    }
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/:accountId/chunks', auth, async (req, res) => {

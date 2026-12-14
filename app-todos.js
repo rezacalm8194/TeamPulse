@@ -1137,7 +1137,7 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
   const person = showPerson ? escapeHtml(_todoAssigneeLabel(t) || 'پرسنل') : '';
   const _seq = _tpTodoPrioSeqOf(t);
   const rankBadge = '';
-  const subBadge = _todoSubtaskBadgeHtml(t) + _todoFormBadgeHtml(t);
+  const subBadge = _todoSubtaskBadgeHtml(t) + _todoFormBadgeHtml(t) + (t.sync_gcal ? _todoCalendarDeliveryHtml(t) : '');
   const meta = [person, dateLabel, timeLabel].filter(Boolean).join(' · ');
   return `<div data-todo-id="${t.id}" class="todo-row todo-row-lite${t.done ? ' is-done' : ''}${isOverdue ? ' is-overdue' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}">
     <button data-todo-complete onpointerdown="_todoCompletePointerDown(event,${t.id})" onpointerup="_todoCompletePointerUp(event,${t.id})" onpointercancel="_todoCompletePointerCancel(event)" onclick="_todoCompleteClick(event,${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" title="${t.done?'برداشتن تیک':'تیک انجام'}">
@@ -3733,6 +3733,7 @@ function _todo135BoardHtml(todayTodos, opts = {}) {
       return `<div class="todo-135-item${t.done ? ' is-done' : ''}${repeating ? ' is-repeat' : ''}" data-todo-id="${t.id}" draggable="false">
         <button data-todo-complete onpointerdown="_todoCompletePointerDown(event,${t.id})" onpointerup="_todoCompletePointerUp(event,${t.id})" onpointercancel="_todoCompletePointerCancel(event)" onclick="_todoCompleteClick(event,${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="تکمیل">${t.done ? '✓' : ''}</button>
         <span class="todo-135-item-title" onclick="${canEdit ? `openEditTodo(${t.id})` : `_openTodoReadonly(${t.id})`}">${escapeHtml(t.title || 'بدون عنوان')}${_todoSubtaskBadgeHtml(t)}${_todoFormBadgeHtml(t)}</span>
+        ${t.sync_gcal ? _todoCalendarDeliveryHtml(t) : ''}
         ${repeatBtn}
         ${unpinBtn}
       </div>`;
@@ -4475,6 +4476,7 @@ function renderTodoList(options = {}) {
           </span>
           ${_todoSubtaskBadgeHtml(t)}
           ${_todoFormBadgeHtml(t)}
+          ${t.sync_gcal ? _todoCalendarDeliveryHtml(t) : ''}
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${_todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
@@ -7022,6 +7024,60 @@ function _toggleWeekDay(btn, day) {
 
 // انتخاب «افزودن به Google Calendar» برای کار جدید یادش می‌ماند (فقط وقتی به گوگل وصل است روشن شروع می‌شود)
 // در دسترسی هم‌تیمی، رویداد را سرور با اتصال گوگل صاحب حساب ثبت می‌کند؛ پرسنل لازم نیست به گوگل وصل شود.
+function _todoCalendarDeliveryHtml(t) {
+  if (!t.sync_gcal || t._snapshot || t._occurrence || t.recurrence_parent_id != null || t.archived) return '';
+  const failed = t.gcal_delivery === 'failed' || !t.date_jalali;
+  const sent = !failed && t.gcal_event_id && t.gcal_delivery !== 'pending';
+  const label = sent ? '✓ ثبت در گوگل' : !t.date_jalali ? 'تاریخ لازم است' : failed ? 'ارسال به گوگل ناموفق' : 'در انتظار ارسال به گوگل';
+  const color = sent ? 'green' : failed ? 'red' : 'amber';
+  const retry = !sent && t.date_jalali && !t.done && Number.isSafeInteger(Number(t.id))
+    ? `<button type="button" class="tp-chip" style="color:inherit;cursor:pointer" onclick="event.stopPropagation();_retryTodoCalendar(${Number(t.id)},this)">↻ تلاش مجدد</button>` : '';
+  return `<span class="tp-gcal-state" data-gcal-task="${escapeHtml(String(t.id))}" style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--${color})">📅 ${label}${retry}</span>`;
+}
+
+function _refreshTodoCalendarDelivery(t) {
+  if (!t || !Number.isSafeInteger(Number(t.id))) return;
+  document.querySelectorAll('[data-gcal-task="' + Number(t.id) + '"]').forEach(el => {
+    el.outerHTML = _todoCalendarDeliveryHtml(t);
+  });
+}
+
+async function _retryTodoCalendar(id, button) {
+  const t = (_db.todos || []).find(x => String(x.id) === String(id));
+  if (!t?.sync_gcal || button.disabled) return;
+  const session = _teamAccessSession();
+  const owner = session?.ownerUserId || _sbUser?.id;
+  const workspace = _workspaceQuery();
+  const original = _db;
+  button.disabled = true;
+  button.textContent = 'در حال ارسال…';
+  try {
+    if (!session && !t.gcal_insert_key && (!t.created_by || String(t.created_by) === String(owner))) {
+      if (!_gcal.enabled) throw new Error('ابتدا Google Calendar را از تنظیمات وصل کنید.');
+      _gcal.upsertEvent(t);
+      return;
+    }
+    if (!owner || !_tpSyncTargetIsSafe('todo-delta')) throw new Error('اتصال به حساب را بررسی کنید.');
+    const res = await _apiFetch('/api/data/' + encodeURIComponent(owner) + '/todos/' + id + '/calendar-retry' + workspace, {
+      method: 'POST', body: JSON.stringify({ workspace: _currentAccountId() }),
+    });
+    if (!res.ok) throw new Error(res.status === 404 ? 'کار برای ارسال در دسترس نیست. همگام‌سازی و دسترسی را بررسی کنید.' : 'ارسال مجدد انجام نشد.');
+    const status = await res.json();
+    if (_db !== original || workspace !== _workspaceQuery() || !_db.todos.includes(t) || !t.sync_gcal) return;
+    Object.assign(t, status);
+    _save(false);
+    if (t.gcal_delivery === 'failed') showToast('ارسال ناموفق بود. تاریخ و اتصال تقویم را بررسی کنید.', 'error');
+    else if (t.gcal_event_id && t.gcal_delivery !== 'pending') showToast('در Google Calendar ثبت شد ✓','success');
+    else showToast('سرور دوباره برای ثبت در گوگل تلاش می‌کند.', 'warning');
+  } catch (e) {
+    showToast(e.message || 'ارتباط با سرور برقرار نشد.', 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = '↻ تلاش مجدد';
+    if (_db === original) _refreshTodoCalendarDelivery(t);
+  }
+}
+
 function _todoGcalTeamMode() {
   try { return typeof _gcal.requiresTeamOwnerCalendar === 'function' && _gcal.requiresTeamOwnerCalendar(); } catch (_) { return false; }
 }

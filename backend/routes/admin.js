@@ -481,7 +481,7 @@ router.get('/users/:id', auth, adminOnly, (req, res) => {
     const google = {
       calendar: require('../utils/googleCalendarOauth').readStatus(req.params.id),
       drive: require('../utils/googleDriveOauth').readStatus(req.params.id),
-      events: listGoogleOauthEvents(req.params.id, { limit: 20 }),
+      events: listGoogleOauthEvents(req.params.id, { limit: 100 }),
     };
     ['calendar', 'drive'].forEach(k => { google[k] = { connected: !!google[k].connected, email: google[k].email || '', can_write: google[k].canWrite !== false }; });
     res.json({ user: withProtectedFlag(db, user), clients, payments, google });
