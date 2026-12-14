@@ -63,16 +63,17 @@ test('archive follow-up opens the activity form and persists one reusable source
   const reminders = [];
   let modalOpened = false;
   const markArchiveFollowup = loadFunction('markArchiveFollowup', {
-    archiveStudents: [student],
-    archiveActivityFields: () => '<form>activity</form>',
-    openModal: (_title, html) => { modalOpened = html.includes('activity'); },
-    initDatePickers: () => {},
+    openCustomerFollowup: id => { modalOpened = id === 9; },
   });
   markArchiveFollowup(9);
   assert.equal(modalOpened, true);
 
   const persistArchiveActivity = loadFunction('persistArchiveActivity', {
     _db: { students: [student], reminders },
+    CUSTOMER_STATES: ['فعال'],
+    CONTACT_TYPES: { call: 'تماس', meeting: 'جلسه' },
+    customerContactHistory: row => row.contact_history || [],
+    _teamEmail: () => 'agent@example.com',
     Date,
     _save: () => {},
     window: { api: { reminders: {
@@ -83,8 +84,21 @@ test('archive follow-up opens the activity form and persists one reusable source
   const first = { next_activity_type: 'call', next_activity_date: '1405/06/20', next_activity_note: 'تماس اول' };
   const second = { next_activity_type: 'meeting', next_activity_date: '1405/06/22', next_activity_note: 'زمان جدید' };
 
-  await persistArchiveActivity(9, first);
-  await persistArchiveActivity(9, second);
+  await persistArchiveActivity(9, first, { contact: { type: 'call', result: 'پاسخ نداد' } });
+  assert.equal(student.relationship_status, 'نیازمند پیگیری');
+  const conversion = source.match(/    setArchived: (.+),$/m);
+  assert.ok(conversion);
+  const setArchived = vm.runInNewContext(conversion[1], {
+    _db: { students: [student] }, _save() {}, _automationOnConvertToCustomer() {}, _P: Promise.resolve.bind(Promise),
+  });
+  await setArchived({ id: 9, archived: false });
+  assert.equal(student.archived, false);
+  assert.equal(student.contact_history[0].result, 'پاسخ نداد');
+  assert.equal(student.next_activity_date, first.next_activity_date);
+  assert.equal(reminders[0].done, false);
+
+  await persistArchiveActivity(9, second, { customerStatus: 'فعال' });
+  assert.equal(student.customer_status, 'فعال');
 
   assert.equal(student.relationship_status, 'نیازمند پیگیری');
   assert.equal(student.next_activity_type, 'meeting');
@@ -134,4 +148,15 @@ test('inline archive status select saves through changeArchiveStage', async () =
   assert.equal(calls[1][0], 'bulk');
   assert.equal(calls[1][1].action, 'category');
   assert.equal(rec.relationship_status, 'جلسه');
+});
+
+test('customer follow-ups split by Jalali due date', () => {
+  const followupBucket = loadFunction('followupBucket', {
+    _jalaliKey: value => Number(String(value || '').replaceAll('/', '')),
+    _jalaliToday: () => 14050923,
+  });
+  assert.equal(followupBucket('1405/09/22'), 'overdue');
+  assert.equal(followupBucket('1405/09/23'), 'today');
+  assert.equal(followupBucket('1405/09/24'), 'future');
+  assert.equal(followupBucket(''), '');
 });
