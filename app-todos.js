@@ -2040,7 +2040,7 @@ function _todoViewSwitcherHtml() {
 
 
 function _todoStickyAddBoxHtml() {
-  const category = _TP_TODO_CATS.find(c => c.key === _tpTodoCat && c.key !== 'all');
+  const category = _TP_TODO_CATS.find(c => c.key === (_tpTodoCat === 'work' ? 'general' : _tpTodoCat) && c.key !== 'all');
   const label = category ? 'افزودن کار در دستهٔ ' + category.label : 'افزودن کار';
   const add = _todoCanCreateForStaff('') ? `<button type="button" class="tp-todo-add${category ? ' is-category' : ''}"${category ? ` style="--cat:${category.color}"` : ''} onclick="openAddTodo()" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span>${category ? `<span class="tp-todo-add-category">${category.label}</span>` : ''}</button>` : '';
   return `<div class="todo-sticky-add-box">${add}
@@ -2083,7 +2083,7 @@ async function _openTodoBulkForm(trigger) {
         ${forms.map(f => `<option value="${escapeHtml(String(f.id))}">${escapeHtml(f.name)}</option>`).join('')}
       </select></label>
       <label class="form-group">دستهٔ فعلی<select class="form-input" id="todo-bulk-form-category" onchange="_todoBulkFormFilter()">
-        ${_TP_TODO_CATS.map(c => `<option value="${c.key}" ${c.key === _tpTodoCat ? 'selected' : ''}>${c.key === 'clients' ? 'فقط امور مشتریان' : c.label}</option>`).join('')}
+        ${_TP_TODO_CATS.map(c => `<option value="${c.key}" ${c.key === (_tpTodoCat === 'work' ? 'all' : _tpTodoCat) ? 'selected' : ''}>${c.key === 'clients' ? 'فقط امور مشتریان' : c.label}</option>`).join('')}
       </select></label>
       <label class="form-group">دستهٔ مقصد<select class="form-input" id="todo-bulk-form-destination">
         <option value="">بدون تغییر دسته</option>
@@ -6868,7 +6868,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   _tpCustomerPickReset(presetCustomerId, presetCustomerId != null && presetCustomerId !== '');
   if (window._tpCustomerPick.id != null) window._tpQuickCat = 'clients';
   // ۱۴۰۵/۰۹/۱۷: اگر در فهرست کارها دسته‌ای (کاری/مشتریان/روتین/شخصی) انتخاب شده، کار جدید در همان دسته ساخته می‌شود
-  else if (typeof currentPage === 'string' && currentPage === 'todolist' && typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all') window._tpQuickCat = _tpTodoCat;
+  else if (typeof currentPage === 'string' && currentPage === 'todolist' && typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all') window._tpQuickCat = _tpTodoCat === 'work' ? 'general' : _tpTodoCat;
   _tpCustomerPickEnsureLoaded().then(() => _tpCustomerSuggestRefresh());
   const today = _todayJalaliStr();
   const presetRank = _parseMainTodayRank(presetMainTodayRank);
@@ -9082,7 +9082,7 @@ function _tpTodoLsSet(key, value) { try { localStorage.setItem(key, value); } ca
 
 var _tpTodoCat = (() => {
   const v = _tpTodoLsGet('tp_todo_list_cat');
-  return _TP_TODO_CATS.some(c => c.key === v) ? v : 'all';
+  return v === 'work' || _TP_TODO_CATS.some(c => c.key === v) ? v : 'all';
 })();
 var _tpTodoDay = '';
 var _tpTodoWeekStart = '';
@@ -9099,7 +9099,9 @@ function _tpTodoCatColor(key) {
   return c ? c.color : '#60a5fa';
 }
 function _tpTodoCatMatch(t) {
-  return _tpTodoCat === 'all' || _tpTodoCatOf(t) === _tpTodoCat;
+  const key = _tpTodoCatOf(t);
+  return _tpTodoCat === 'all' || key === _tpTodoCat
+    || (_tpTodoCat === 'work' && (key === 'general' || key === 'clients'));
 }
 function _tpTodoSelectedDay() {
   return (_tpTodoDay && _jalaliKey(_tpTodoDay)) ? _tpTodoDay : _todayJalaliStr();
@@ -9150,7 +9152,7 @@ function _tpTodoWeekTouchEnd(ev) {
   _tpTodoShiftWeek(dx > 0 ? 1 : -1);
 }
 function _tpTodoSetCat(key) {
-  _tpTodoCat = _TP_TODO_CATS.some(c => c.key === key) ? key : 'all';
+  _tpTodoCat = key === 'work' || _TP_TODO_CATS.some(c => c.key === key) ? key : 'all';
   _tpTodoLsSet('tp_todo_list_cat', _tpTodoCat);
   _tpTodoRerender();
 }
@@ -9301,16 +9303,23 @@ function _tpTodoCatChipsHtml(index, selDay) {
   const selK = _jalaliKey(selDay);
   const isToday = selK === _jalaliKey(_todayJalaliStr());
   const bucket = index.idx[selK] || {};
-  const chips = _TP_TODO_CATS.map(c => {
-    let n = (bucket[c.key] || {}).open || 0;
-    if (isToday) n += (index.overdue[c.key] || {}).open || 0;
-    const on = _tpTodoCat === c.key;
+  const count = key => (bucket[key]?.open || 0) + (isToday ? index.overdue[key]?.open || 0 : 0);
+  const workOn = ['work', 'general', 'clients'].includes(_tpTodoCat);
+  const chips = _TP_TODO_CATS.filter(c => c.key !== 'clients').map(c => {
+    const work = c.key === 'general';
+    const n = work ? count('general') + count('clients') : count(c.key);
+    const on = work ? workOn : _tpTodoCat === c.key;
     const dots = c.key === 'all' ? '' : '<i class="tp-cat-dot" aria-hidden="true"></i>';
-    return `<button type="button" class="tp-cat-chip${on ? ' is-on' : ''}" style="--cat:${c.color}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${on ? 'true' : 'false'}">
+    return `<button type="button" class="tp-cat-chip${on ? ' is-on' : ''}" style="--cat:${c.color}" onclick="_tpTodoSetCat('${work ? 'work' : c.key}')" aria-pressed="${on ? 'true' : 'false'}">
       ${dots}<span>${c.label}</span>${n ? `<b>${fa(n)}</b>` : ''}
     </button>`;
   }).join('');
-  return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>`;
+  const workFilters = workOn ? [
+    { key:'work', label:'همه' },
+    { key:'general', label:'قرارهای کاری' },
+    { key:'clients', label:'امور مشتریان' },
+  ].map(c => `<button type="button" class="tp-cat-chip${_tpTodoCat === c.key ? ' is-on' : ''}" style="--cat:${_tpTodoCatColor(c.key)}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${_tpTodoCat === c.key}">${c.key === 'work' ? '' : '<i class="tp-cat-dot" aria-hidden="true"></i>'}${c.label}</button>`).join('') : '';
+  return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>${workOn ? `<div class="tp-cat-chips" role="group" aria-label="فیلتر کارهای کاری">${workFilters}</div>` : ''}`;
 }
 
 function _tpTodoHeaderHtml(selDay) {
