@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpdbfbfdafdf';
+const TP_ASSET_V = 'tpcd47fca0b3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7283,6 +7283,7 @@ const _gcal = {
     if(this._suspended)return {created:0,updated:0};
     if(_tpGoogleAccountChanged(this)){ _tpForgetGoogleState(); return {created:0,updated:0}; }
     if(!this.enabled&&!_db._gcal_enabled)return {created:0,updated:0};
+    const importDb = _db;
     const token = forceAuth ? await this.ensureToken() : await this.backgroundToken();
     if(!token){
       if(this._lastRefreshFatal){
@@ -7292,6 +7293,21 @@ const _gcal = {
       }
       return {created:0,updated:0};
     }
+    if (_sbUser && _sbSession?.token) {
+      // Import matches Google IDs against active tasks and archived history.
+      // A partial task list can make an already imported event look new.
+      const ready = await Promise.all([false, true].map(async archived => {
+        while (_db === importDb && !_todoPagingState(archived).done) {
+          if (!await _loadTodoPage(archived)) return false;
+        }
+        return _db === importDb;
+      }));
+      if (!ready.every(Boolean)) {
+        if (!silent && _db === importDb) this.setStatusUI('error', 'فهرست کارها کامل بارگیری نشد. دوباره همگام‌سازی کن.');
+        return {created:0,updated:0};
+      }
+    }
+    if (_db !== importDb) return {created:0,updated:0};
     try { this._catchUpMissingEvents(); } catch (e) {}
     // local changes first, so Google never overwrites an edit that was not sent yet
     try { await this.flushQueue(); } catch (e) {}
@@ -7332,6 +7348,7 @@ const _gcal = {
               : msg);
           }
           const data = await res.json();
+          if (_db !== importDb) return {created,updated};
           for(const ev of (data.items||[])){
             // تغییرِ یک روزِ سری (recurringEventId) جزو خود سری حساب می‌شود، نه رویداد جدا
             if(!ev || !ev.id || ev.status==='cancelled' || ev.recurringEventId)continue;
@@ -7342,6 +7359,7 @@ const _gcal = {
               if(Array.isArray(ev.recurrence) && ev.recurrence.length){
                 next = await this._nextInstance(calendarId, ev.id, todayStart);
               }
+              if (_db !== importDb) return {created,updated};
               const result = this._upsertImportedTodo(ev, { calendarId, next });
               if(result==='created')created++;
               else if(result==='updated')updated++;

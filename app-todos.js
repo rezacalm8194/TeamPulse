@@ -2040,7 +2040,7 @@ function _todoViewSwitcherHtml() {
 
 
 function _todoStickyAddBoxHtml() {
-  const category = _TP_TODO_FILTER_CATS.find(c => c.key === _tpTodoCat && c.key !== 'all');
+  const category = _TP_TODO_CATS.find(c => c.key === _tpTodoCat && c.key !== 'all');
   const label = category ? 'افزودن کار در دستهٔ ' + category.label : 'افزودن کار';
   const add = _todoCanCreateForStaff('') ? `<button type="button" class="tp-todo-add${category ? ' is-category' : ''}"${category ? ` style="--cat:${category.color}"` : ''} onclick="openAddTodo()" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span>${category ? `<span class="tp-todo-add-category">${category.label}</span>` : ''}</button>` : '';
   return `<div class="todo-sticky-add-box">${add}
@@ -9067,18 +9067,14 @@ var _TP_TODO_CATS = [
   { key: 'routine', label: 'روتین', icon: '🔄', color: '#34d399' },
   { key: 'personal', label: 'شخصی', icon: '🧘', color: '#a78bfa' },
 ];
-// ۱۴۰۵/۰۹/۲۰: در ردیف فیلتر، «مشتریان» زیر «کاری» آمده (چیپ جدا ندارد). دسته‌ی ذخیره‌شده‌ی هر کار عوض نمی‌شود،
-// چون دسترسی هم‌تیمی‌ها بر اساس دسته است (پیش‌فرض: فقط مشتریان) و بُرد مشتریان کارهای مشتری را از student_id می‌خواند.
-function _tpTodoFilterKey(cat) { return cat === 'clients' ? 'general' : cat; }
-var _TP_TODO_FILTER_CATS = _TP_TODO_CATS.filter(c => c.key !== 'clients');
 var _TP_TODO_WD_SHORT = ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'];
 
 function _tpTodoLsGet(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
 function _tpTodoLsSet(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
 
 var _tpTodoCat = (() => {
-  const v = _tpTodoFilterKey(_tpTodoLsGet('tp_todo_list_cat'));
-  return _TP_TODO_FILTER_CATS.some(c => c.key === v) ? v : 'all';
+  const v = _tpTodoLsGet('tp_todo_list_cat');
+  return _TP_TODO_CATS.some(c => c.key === v) ? v : 'all';
 })();
 var _tpTodoDay = '';
 var _tpTodoWeekStart = '';
@@ -9095,7 +9091,7 @@ function _tpTodoCatColor(key) {
   return c ? c.color : '#60a5fa';
 }
 function _tpTodoCatMatch(t) {
-  return _tpTodoCat === 'all' || _tpTodoFilterKey(_tpTodoCatOf(t)) === _tpTodoCat;
+  return _tpTodoCat === 'all' || _tpTodoCatOf(t) === _tpTodoCat;
 }
 function _tpTodoSelectedDay() {
   return (_tpTodoDay && _jalaliKey(_tpTodoDay)) ? _tpTodoDay : _todayJalaliStr();
@@ -9146,8 +9142,7 @@ function _tpTodoWeekTouchEnd(ev) {
   _tpTodoShiftWeek(dx > 0 ? 1 : -1);
 }
 function _tpTodoSetCat(key) {
-  key = _tpTodoFilterKey(key);
-  _tpTodoCat = _TP_TODO_FILTER_CATS.some(c => c.key === key) ? key : 'all';
+  _tpTodoCat = _TP_TODO_CATS.some(c => c.key === key) ? key : 'all';
   _tpTodoLsSet('tp_todo_list_cat', _tpTodoCat);
   _tpTodoRerender();
 }
@@ -9180,7 +9175,7 @@ function _tpTodoDayIndex(days) {
     const t = all[i];
     if (!t || !_todoCanView(t) || !_todoIsMineScope(t)) continue;
     if (t.archived && !t.done) continue;
-    const cat = _tpTodoFilterKey(_tpTodoCatOf(t)); // شمارش چیپ «کاری» = کاری + مشتریان
+    const cat = _tpTodoCatOf(t);
     const sched = _todoScheduledDate(t);
     const sk = sched ? _jalaliKey(sched) : todayKey;
     if (!t.done && sk < todayKey) bump(overdue, cat, false);
@@ -9298,15 +9293,13 @@ function _tpTodoCatChipsHtml(index, selDay) {
   const selK = _jalaliKey(selDay);
   const isToday = selK === _jalaliKey(_todayJalaliStr());
   const bucket = index.idx[selK] || {};
-  const chips = _TP_TODO_FILTER_CATS.map(c => {
+  const chips = _TP_TODO_CATS.map(c => {
     let n = (bucket[c.key] || {}).open || 0;
     if (isToday) n += (index.overdue[c.key] || {}).open || 0;
     const on = _tpTodoCat === c.key;
-    const isWork = c.key === 'general';
     const dots = c.key === 'all' ? '' : '<i class="tp-cat-dot" aria-hidden="true"></i>';
-    const customerDot = isWork ? `<i class="tp-cat-dot" style="--cat:${_tpTodoCatColor('clients')}" aria-hidden="true"></i>` : '';
-    return `<button type="button" class="tp-cat-chip${on ? ' is-on' : ''}" style="--cat:${c.color}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${on ? 'true' : 'false'}"${isWork ? ' title="آبی: سایر کارهای کاری، صورتی: امور مشتریان"' : ''}>
-      ${dots}${customerDot}<span>${c.label}</span>${n ? `<b>${fa(n)}</b>` : ''}
+    return `<button type="button" class="tp-cat-chip${on ? ' is-on' : ''}" style="--cat:${c.color}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${on ? 'true' : 'false'}">
+      ${dots}<span>${c.label}</span>${n ? `<b>${fa(n)}</b>` : ''}
     </button>`;
   }).join('');
   return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>`;
