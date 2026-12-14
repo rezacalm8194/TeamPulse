@@ -4442,11 +4442,13 @@ function renderTodoList(options = {}) {
 
     // رنگ‌بندی: دسته = نوار راست، اولویت = دایره + برچسب، قرمز فقط عقب‌افتاده
     const tpBar = tpCatColor || '#60a5fa';
-    let bgColor = 'var(--bg2)', borderColor = 'var(--border)', titleColor = 'var(--text)', leftBorder = tpBar, priorityBadge = '';
+    const bgColor = `color-mix(in srgb, ${tpBar} 14%, var(--bg2))`;
+    let borderColor = `color-mix(in srgb, ${tpBar} 35%, var(--border))`;
+    let titleColor = 'var(--text)', priorityBadge = '';
     if (t.done) {
-      titleColor = 'var(--text3)'; leftBorder = 'var(--border2)';
+      titleColor = 'var(--text3)';
     } else if (isOverdue) {
-      bgColor = 'rgba(239,68,68,.07)'; borderColor = 'rgba(239,68,68,.38)'; leftBorder = 'var(--red)';
+      borderColor = 'rgba(239,68,68,.38)';
     }
     if (!t.done) {
       if (priority === 'urgent') priorityBadge = '<span class="tp-prio is-urgent">فوری</span>';
@@ -4455,9 +4457,9 @@ function renderTodoList(options = {}) {
     return `<div data-todo-id="${t.id}" draggable="${coarsePointer ? 'false' : 'true'}"
       class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
       style="display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding:10px 12px;
-        background:${bgColor};
+        background:var(--bg2);background:${bgColor};
         border:1px solid ${borderColor};
-        border-right:4px solid ${leftBorder};
+        border-inline-start:4px solid ${tpBar};
         border-radius:10px;margin-bottom:6px;opacity:${t.done?.5:1};
         cursor:default;user-select:none">
       <span class="todo-drag-handle">⠿</span>
@@ -9650,11 +9652,9 @@ function _tpTodoCalPanelHtml() {
     const lbl = m === 'week' ? 'هفته' : (m === 'month' ? 'ماه' : 'سال');
     return `<button type="button" class="${_tpTodoCalMode === m ? 'is-on' : ''}" onclick="_tpTodoCalSetMode('${m}')" aria-pressed="${_tpTodoCalMode === m}">${lbl}</button>`;
   }).join('');
-  const legend = _TP_TODO_CATS.filter(c => c.key !== 'all' && (_tpTodoCat === 'all' || _tpTodoCat === _tpTodoFilterKey(c.key)))
-    .map(c => `<span><i style="--c:${c.color}"></i>${c.label}</span>`).join('');
   const extra = isYear
-    ? `${legend}<span class="tp-cal-heatlg" style="--c:${_tpTodoCat === 'all' ? '#9aa3b8' : _tpTodoCatColor(_tpTodoCat)}">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>`
-    : `${legend}<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>`;
+    ? `<span class="tp-cal-heatlg" style="--c:${_tpTodoCat === 'all' ? '#9aa3b8' : _tpTodoCatColor(_tpTodoCat)}">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>`
+    : '<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>';
   const enter = _tpTodoCalAnimate ? ' is-entering' : '';
   _tpTodoCalAnimate = false;
   const slide = _tpTodoCalSlideIn; // جهت خروج ماه قبلی؛ ماه تازه از سمت مقابل می‌آید
