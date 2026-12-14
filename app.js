@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpae0c5a36f7';
+const TP_ASSET_V = 'tp0717549ab0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22093,6 +22093,57 @@ function _unsavedDialogContinue() {
   _closeUnsavedDialog();
 }
 
+function shiftPosition() {
+  return new Promise((resolve,reject)=>{
+    if (!navigator.geolocation) return reject(Error('موقعیت مکانی در دسترس نیست'));
+    navigator.geolocation.getCurrentPosition(({coords,timestamp})=>{
+      resolve({lat:coords.latitude,lon:coords.longitude,accuracy:coords.accuracy,timestamp});
+    },e=>reject(Error(e.code===1?'اجازه دسترسی به موقعیت مکانی را فعال کنید':'موقعیت دریافت نشد. مکان‌یابی دقیق را فعال و دوباره تلاش کنید')),
+    {enableHighAccuracy:true,maximumAge:0,timeout:15000});
+  });
+}
+
+async function openWorksite() {
+  try {
+    const {site}=await shiftRequest('worksite');
+    openModal('محدوده محل کار',`<form id="worksite-form" style="display:grid;gap:12px">
+      <p>این محدوده برای شروع فعالیت همه پرسنل این فضای کاری است. در محل کار موقعیت فعلی را بگیرید یا مختصات را وارد کنید.</p>
+      <button type="button" class="btn btn-ghost">دریافت موقعیت فعلی</button>
+      <label>عرض جغرافیایی<input class="form-input" dir="ltr" type="number" step="any" min="-90" max="90" required name="lat" value="${site?.lat??''}"></label>
+      <label>طول جغرافیایی<input class="form-input" dir="ltr" type="number" step="any" min="-180" max="180" required name="lon" value="${site?.lon??''}"></label>
+      <label>شعاع به متر (۳۰ تا ۵۰۰۰)<input class="form-input" dir="ltr" type="number" min="30" max="5000" required name="radius" value="${site?.radius??150}"></label>
+      <small role="status"></small><button class="btn btn-primary" type="submit">ذخیره محدوده</button>
+    </form>`,[]);
+    const form=document.getElementById('worksite-form');
+    const info=form.querySelector('small');
+    const locate=form.querySelector('button');
+    const submit=form.querySelector('[type=submit]');
+    locate.onclick=async()=>{
+      locate.disabled=submit.disabled=true;
+      info.textContent='در حال مکان‌یابی…';
+      try {
+        const p=await shiftPosition();
+        if(p.accuracy>100) throw Error('دقت موقعیت کافی نیست. مختصات را دستی وارد کنید');
+        form.elements.lat.value=p.lat;
+        form.elements.lon.value=p.lon;
+        info.textContent='دقت تقریبی '+fa(Math.ceil(p.accuracy))+' متر';
+      } catch(e) { info.textContent=e.message; }
+      finally { locate.disabled=submit.disabled=false; }
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      submit.disabled=true;
+      try {
+        const site=Object.fromEntries(Array.from(new FormData(form),([k,v])=>[k,Number(v)]));
+        await shiftRequest('setWorksite',null,{site});
+        if(form.isConnected) closeModal();
+        showToast('محدوده محل کار ذخیره شد','success');
+      } catch(e) { info.textContent=e.message; }
+      finally { submit.disabled=false; }
+    };
+  } catch(e) { showToast(e.message,'error'); }
+}
+
 async function shiftRequest(action, staff, payload = {}) {
   const account = _teamAccessSession()?.ownerUserId || _sbUser?.id;
   if (!account) throw Error('ابتدا وارد حساب شوید');
@@ -22100,6 +22151,10 @@ async function shiftRequest(action, staff, payload = {}) {
   const url = path();
   const res = await _apiFetch(url,{method:'POST',body:JSON.stringify({action,staff,...payload})});
   if (url !== path()) throw Error('فضای کاری تغییر کرده است');
+  if (res.status===422) {
+    const {error}=await res.json();
+    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
+  }
   if (!res.ok) throw Error(({403:'دسترسی ندارید یا حساب به پرسنل متصل نیست',409:'وضعیت فعالیت تغییر کرده است. فهرست را دوباره باز کنید.',400:'نوع فایل یا مشخصات گزارش معتبر نیست',413:'حجم فایل زیاد است'})[res.status] || 'ارتباط با سرور برقرار نشد');
   return res.json();
 }
@@ -22233,7 +22288,9 @@ async function openStaffShifts(staff, before) {
       stop();
       root.innerHTML='<img alt="پیش‌نمایش" style="max-width:100%;max-height:300px">';
       root.querySelector('img').src=photo;
-      button('شروع فعالیت',()=>save('start',{photo}),true);
+      const start=button('شروع فعالیت',async()=>{
+        await save('start',{photo,point:await shiftPosition()});
+      },true);
       button('عکس مجدد',camera);
       button('بازگشت',back);
     },true);
@@ -22314,7 +22371,13 @@ async function openStaffShifts(staff, before) {
     else if(guest) {
       const active=rows.find(r=>!r.finished && r.decision!=='rejected');
       if(active) button('پایان فعالیت و گزارش کار',()=>finish(active.id),true);
-      else button('شروع فعالیت با دوربین',camera,true);
+      else {
+        root.append('برای شروع، موقعیت فعلی شما با محدوده محل کار بررسی می‌شود. مختصات شما ذخیره نمی‌شود.');
+        button('بررسی موقعیت و باز کردن دوربین',async()=>{
+          await shiftRequest('checkLocation',staff,{point:await shiftPosition()});
+          if(root.isConnected) await camera();
+        },true);
+      }
     } else {
       root.innerHTML='<label>عکس پروفایل پرسنل<input type="file" class="form-input" id="shift-profile" accept="image/*"></label>';
       button('ذخیره عکس',async()=>{

@@ -1,0 +1,58 @@
+# نادیده گرفتن پوشه‌های اضافی و بک‌آپ
+Backups/
+New folder/
+TeamPulse-Deploy/
+win_package/
+web_final/
+
+# نادیده گرفتن فایل‌های فشرده
+*.zip
+/*.js.br
+/*.js.gz
+/*.css.br
+/*.css.gz
+/sw.js.br
+/sw.js.gz
+
+# نادیده گرفتن فایل‌های سیستمی
+.DS_Store
+Thumbs.db
+*.log
+
+project for git/
+
+# Local environment files
+backend/.env*
+!backend/.env.example
+
+# Runtime and debug files
+node_modules/
+backend/.speech-debug/
+backend/archive/
+
+# Local speech models
+backend/speech-models/
+
+# SQLite runtime files
+backend/database/*.db
+backend/database/*.db-shm
+backend/database/*.db-wal
+backend/database/snapshots/
+backend/database/purged-accounts/
+backend/database/pre-compact-*.db
+backend/database.db
+backend/database.db-shm
+backend/database.db-wal
+
+# Object storage (local disk driver)
+backend/storage/
+
+# Old local copies that must never ship
+.trash/
+
+logs/
+*.log
+*.log.*
+
+# Claude backups and working files (not needed on the server)
+Claude outputs/
