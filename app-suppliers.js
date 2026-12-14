@@ -22,7 +22,7 @@ function _suppliersSeeMoney() {
 
 function currentSuppliersSearch() {
   const cur = document.querySelector('#content .income-inline-search input') ||
-    document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+    document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
     document.querySelector('#content .table-search input');
   return cur ? cur.value : '';
 }
@@ -574,7 +574,7 @@ async function renderSuppliers(search) {
   setContent(html);
   if (search) {
     requestAnimationFrame(() => {
-      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
         document.querySelector('.table-search input');
       if (sp) {
         sp.focus();

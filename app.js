@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp224afc5dc8';
+const TP_ASSET_V = 'tpddaf5bd403';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12289,7 +12289,7 @@ function setStuCatFilter(val) {
 let stuChipsExpanded = false;
 function currentStudentAccountSearch() {
   const cur = document.querySelector('#content .income-inline-search input') ||
-              document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+              document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
               document.querySelector('#content .table-search input');
   return cur ? cur.value : '';
 }
@@ -13018,7 +13018,7 @@ async function _paintStudentsUi(search = '') {
     }
   } catch (e) {}
 
-  const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+  const si = document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
              document.querySelector('#content .table-search input');
   if (si && search) {
     si.focus();
@@ -18524,7 +18524,7 @@ async function renderArchive() {
           <label class="archive-control"><span class="archive-control-label">دسته‌بندی</span><select class="form-select archive-category-filter" id="archive-category-filter" aria-label="نمایش بر اساس دسته‌بندی" onchange="applyArchiveFilters()">${archiveCategoryFilterOptionsHtml()}</select></label>
         </div>
         <div class="archive-search-row">
-          <label class="archive-control archive-control-search"><span class="archive-control-label">جستجو</span><input class="form-input archive-search" id="archive-search" placeholder="جست‌وجو در سرنخ‌ها و بایگانی..." value="${escapeHtml(archiveSearchQuery)}" oninput="queueArchiveSearch()"></label>
+          <label class="archive-control archive-control-search tp-list-search-source"><input class="form-input archive-search" id="archive-search" placeholder="جست‌وجو در سرنخ‌ها و بایگانی..." value="${escapeHtml(archiveSearchQuery)}" oninput="queueArchiveSearch()"></label>
           <button type="button" class="btn btn-ghost archive-filter-toggle${window._tpArchiveFiltersOpen?' active':''}" id="archive-filter-toggle" aria-expanded="${window._tpArchiveFiltersOpen?'true':'false'}" aria-controls="archive-filter-panel" onclick="toggleArchiveFilters()">⚙ فیلتر<span class="archive-filter-badge" id="archive-filter-badge"></span></button>
         </div>
       </div>
@@ -22861,11 +22861,12 @@ function setContent(html) {
   const prevWindowScroll = samePage ? (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0) : 0;
   const preserveScroll = samePage && (prevContentScroll > 0 || prevWindowScroll > 0);
   // Save content search state
-  const prevC = document.querySelector('#content .table-search input');
+  const prevC = document.querySelector('#tp-page-search input, #content .table-search input');
   const prevCVal = prevC ? prevC.value : null;
   const prevCPos = prevC ? prevC.selectionStart : null;
   
   contentEl.innerHTML = _isFinancePage() ? _financeNavHtml()+html : html;
+  _tpPlacePageSearch(true);
   if (typeof _applyResponsiveTableLabels === 'function') {
     try { _applyResponsiveTableLabels(); } catch(e) {}
   }
@@ -22893,7 +22894,7 @@ function setContent(html) {
 }
 function updateTopbarActions(html) {
   // Save search state before rebuild (روی موبایل جستجو در نوار زیر topbar است)
-  const prev = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input');
+  const prev = document.querySelector('#topbar-actions .table-search input, #tp-page-search input');
   const prevVal = prev ? prev.value : null;
   const prevPos = prev ? prev.selectionStart : null;
   
@@ -22902,7 +22903,7 @@ function updateTopbarActions(html) {
   
   // Restore search focus after rebuild — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود
   if (prevVal) {
-    const next = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input');
+    const next = document.querySelector('#topbar-actions .table-search input, #tp-page-search input');
     if (next && next.value === prevVal) {
       next.closest('.table-search')?.classList.add('tb-search-open');
       next.focus();
@@ -22911,61 +22912,64 @@ function updateTopbarActions(html) {
   }
 }
 
-// روی موبایل بالای هر صفحه دکمه‌ی «جست‌وجوی سریع» کل برنامه (🔍) هست. جستجوی مخصوص
-// صفحه هم اگر در topbar بماند به یک ذره‌بین دوم جمع می‌شود و دو ذره‌بین کنار هم
-// گیج‌کننده است. پس روی موبایل، کادر جستجوی صفحه به یک نوار کامل بالای محتوا می‌رود
-// (همان کاری که برای درآمد با income-inline-search شده). روی دسکتاپ تغییری نیست.
-const _TP_PAGE_SEARCH_MQ = '(max-width: 768px)';
-function _tpPageSearchIsMobile() {
-  try { return window.matchMedia(_TP_PAGE_SEARCH_MQ).matches; } catch (e) { return window.innerWidth <= 768; }
-}
-function _tpPlacePageSearch() {
+
+function _tpPlacePageSearch(contentRendered = false) {
   const actions = document.getElementById('topbar-actions');
   const content = document.getElementById('content');
-  if (!actions || !content || !content.parentNode) return;
+  if (!actions || !content?.parentNode) return;
   let slot = document.getElementById('tp-page-search');
-  const mobile = _tpPageSearchIsMobile();
-  const inTopbar = actions.querySelector('.table-search:not(.income-topbar-search)');
-  if (inTopbar) inTopbar.classList.remove('tp-search-mobile-hidden');
-  if (!mobile) {
-    // برگشت به دسکتاپ (مثلاً چرخش تبلت): کادر را به topbar برگردان
-    const moved = slot && slot.querySelector('.table-search');
-    if (moved && !inTopbar) actions.insertBefore(moved, actions.firstChild);
-    if (slot) { slot.replaceChildren(); slot.hidden = true; }
+  const topbar = actions.querySelector('.table-search');
+  const inline = contentRendered ? content.querySelector('.income-inline-search, .tp-list-search-source') : null;
+  const search = inline || topbar;
+  if (!search) {
+    if (slot && (!contentRendered || slot.dataset.page !== currentPage || slot.dataset.source === 'inline')) {
+      slot.replaceChildren();
+      slot.hidden = true;
+    }
     return;
   }
-  if (!inTopbar) {
-    // صفحه‌ی جدید جستجو ندارد؛ کادر صفحه‌ی قبلی نباید بماند
-    if (slot) { slot.replaceChildren(); slot.hidden = true; }
-    return;
-  }
-  // امور مشتریان روی موبایل (۱۴۰۵/۰۹/۱۹): ذره‌بین بالای صفحه (جست‌وجوی سریع) مشتری‌ها را هم پیدا می‌کند
-  // و روی بُرد جلسات ستون همان مشتری را باز می‌کند؛ نوار جستجوی دوم فقط جا می‌گرفت.
-  if (typeof currentPage === 'string' && currentPage === 'students') {
-    inTopbar.classList.add('tp-search-mobile-hidden');
-    if (slot) { slot.replaceChildren(); slot.hidden = true; }
-    return;
-  }
+  const input = search.querySelector('input');
+  if (!input) return;
   if (!slot) {
     slot = document.createElement('div');
     slot.id = 'tp-page-search';
     slot.className = 'tp-page-search';
     content.parentNode.insertBefore(slot, content);
   }
-  inTopbar.classList.remove('tb-search-open');
-  slot.replaceChildren(inTopbar);
+  const focused = document.activeElement === input;
+  if (inline && topbar) topbar.remove();
+  for (const element of Array.from(search.children)) {
+    if (element !== input) element.hidden = true;
+  }
+  if (!input.getAttribute('aria-label')) input.setAttribute('aria-label', input.placeholder || 'جست‌وجو در فهرست');
+  const field = document.createElement('div');
+  field.className = 'tp-unified-search';
+  field.setAttribute('role', 'search');
+  const icon = document.createElement('span');
+  icon.className = 'tp-unified-search-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.className = 'tp-unified-search-clear';
+  clear.textContent = '×';
+  clear.setAttribute('aria-label', 'پاک کردن جست‌وجو');
+  const syncClear = () => { clear.hidden = input.value === ''; };
+  input.addEventListener('input', syncClear);
+  clear.addEventListener('click', () => {
+    input.value = '';
+    input.focus();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  syncClear();
+  field.append(icon, input, clear);
+  search.remove();
+  slot.replaceChildren(field);
+  slot.dataset.page = currentPage;
+  slot.dataset.source = inline ? 'inline' : 'topbar';
   slot.hidden = false;
+  if (focused) input.focus({ preventScroll: true });
 }
-(function _tpPageSearchWatch() {
-  try {
-    const mq = window.matchMedia(_TP_PAGE_SEARCH_MQ);
-    const onChange = () => _tpPlacePageSearch();
-    if (mq.addEventListener) mq.addEventListener('change', onChange);
-    else if (mq.addListener) mq.addListener(onChange);
-  } catch (e) {}
-})();
 
-// ── Theme ─────────────────────────────────────────────────────────────────────
 let isDark = true;
 function toggleTheme() {
   isDark = !isDark;
