@@ -6768,6 +6768,8 @@ body.modal-open #pwa-install-banner { display: none !important; }
 .tp-cat-chips { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:8px 2px 0; }
 .tp-cat-chips::-webkit-scrollbar { display:none; }
 .tp-todo-category-badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; background:var(--cat); color:#181322; font-size:11px; font-weight:800; white-space:nowrap; }
+.tp-todo-category-badge.tp-cust-goto { border:1px solid transparent; }
+.tp-todo-category-badge.tp-cust-goto:hover { color:#181322; border-color:currentColor; }
 .tp-cat-chip { font-family:var(--font); flex:0 0 auto; display:inline-flex; align-items:center; gap:6px; padding:6px 13px; border-radius:999px; border:1px solid var(--border2); background:var(--bg2); color:var(--text2); font-size:12px; font-weight:700; cursor:pointer; }
 .tp-cat-chip b { font-size:10px; font-weight:800; padding:0 6px; border-radius:999px; background:var(--bg3); color:var(--text2); line-height:16px; }
 .tp-cat-dot { width:8px; height:8px; border-radius:50%; background:var(--cat); display:inline-block; }
