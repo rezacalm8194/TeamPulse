@@ -9207,8 +9207,11 @@ function _tpTodoCatChipsHtml(index, selDay) {
     let n = (bucket[c.key] || {}).open || 0;
     if (isToday) n += (index.overdue[c.key] || {}).open || 0;
     const on = _tpTodoCat === c.key;
-    return `<button type="button" class="tp-cat-chip${on ? ' is-on' : ''}" style="--cat:${c.color}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${on ? 'true' : 'false'}">
-      ${c.key === 'all' ? '' : '<i class="tp-cat-dot"></i>'}<span>${c.label}</span>${n ? `<b>${fa(n)}</b>` : ''}
+    const isWork = c.key === 'general';
+    const dots = c.key === 'all' ? '' : '<i class="tp-cat-dot" aria-hidden="true"></i>';
+    const customerDot = isWork ? `<i class="tp-cat-dot" style="--cat:${_tpTodoCatColor('clients')}" aria-hidden="true"></i>` : '';
+    return `<button type="button" class="tp-cat-chip${on ? ' is-on' : ''}" style="--cat:${c.color}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${on ? 'true' : 'false'}"${isWork ? ' title="آبی: سایر کارهای کاری، صورتی: امور مشتریان"' : ''}>
+      ${dots}${customerDot}<span>${c.label}</span>${n ? `<b>${fa(n)}</b>` : ''}
     </button>`;
   }).join('');
   return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>`;
@@ -9462,7 +9465,9 @@ function _tpTodoCalWeekdayIdx(day) {
 var _TP_CAL_DOT_ORDER = ['clients', 'general', 'personal', 'routine', 'shared'];
 function _tpTodoCalDotGroups(b) {
   const oc = (b && b.openCats) || {};
-  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0).map(c => ({ c, n: oc[c], num: oc[c] > 4 }));
+  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0).map(c => ({
+    c, n: oc[c], num: c === 'general' || c === 'clients' || oc[c] > 4,
+  }));
   // جای خانه محدود است (موبایل ~۵۰px): حداکثر ~۶ واحد (نقطه = ۱، نقطه+عدد = ۲)؛ اگر بیشتر شد، پرتعدادترها عددی
   // می‌شوند (فقط وقتی جا باز می‌کند، یعنی بیش از ۲ کار). اگر باز هم جا نشد، ردیف دوم (flex-wrap).
   const width = () => groups.reduce((s2, g) => s2 + (g.num ? 2 : g.n), 0);
