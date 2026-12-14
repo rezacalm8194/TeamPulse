@@ -5,6 +5,7 @@
 const defaultDb = () => require('../config/database');
 
 const KEEP_PER_ACCOUNT = 50;
+const KEEP_DELIVERIES = 200;
 
 function ensureGoogleOauthEventsSchema(database = defaultDb()) {
   database.prepare(`
@@ -37,20 +38,21 @@ function recordGoogleOauthEvent({ accountId, service, event, reason = null, acto
     `).run(String(accountId), String(service), String(event), reason ? String(reason).slice(0, 1500) : null,
       actorId ? String(actorId) : null, email ? String(email).slice(0, 200) : null);
     database.prepare(`
-      DELETE FROM google_oauth_events WHERE account_id=? AND id NOT IN (
-        SELECT id FROM google_oauth_events WHERE account_id=? ORDER BY id DESC LIMIT ?
+      DELETE FROM google_oauth_events WHERE account_id=? AND (event GLOB 'push_*')=? AND id NOT IN (
+        SELECT id FROM google_oauth_events WHERE account_id=? AND (event GLOB 'push_*')=? ORDER BY id DESC LIMIT ?
       )
-    `).run(String(accountId), String(accountId), KEEP_PER_ACCOUNT);
+    `).run(String(accountId), Number(event.startsWith('push_')), String(accountId),
+      Number(event.startsWith('push_')), event.startsWith('push_') ? KEEP_DELIVERIES : KEEP_PER_ACCOUNT);
   } catch (_) { /* never break OAuth because of the log */ }
 }
 
-function lastGoogleOauthEvent(accountId, service, database = defaultDb()) {
+function lastGoogleOauthEvent(accountId, service, database = defaultDb(), connectionsOnly = false) {
   try {
     ensureGoogleOauthEventsSchema(database);
     return database.prepare(`
       SELECT event, reason, actor_id, email, created_at FROM google_oauth_events
-      WHERE account_id=? AND service=? ORDER BY id DESC LIMIT 1
-    `).get(String(accountId), String(service)) || null;
+      WHERE account_id=? AND service=? AND (?=0 OR event NOT GLOB 'push_*') ORDER BY id DESC LIMIT 1
+    `).get(String(accountId), String(service), Number(connectionsOnly)) || null;
   } catch (_) { return null; }
 }
 

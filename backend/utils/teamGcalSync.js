@@ -3,6 +3,7 @@
 // قبلاً این کار فقط روی دستگاه سازنده و با جیمیل خود پرسنل انجام می‌شد و عملاً هیچ‌وقت نمی‌رسید.
 // فقط برای نوشتن هم‌تیمی صدا زده می‌شود؛ کارهای خود صاحب حساب مثل قبل از دستگاه خودش می‌رود.
 const { logger } = require('./logger');
+const { createHash } = require('crypto');
 
 const GOOGLE_TIMEOUT_MS = 6000;
 const FORM_MARK = '📝 اطلاعات کار:';
@@ -218,14 +219,15 @@ function ownerCalendarSettings(ownerData) {
 const tokenCache = new Map();
 async function ownerAccessToken(ownerAccountId, fetchImpl) {
   const hit = tokenCache.get(ownerAccountId);
-  if (hit && hit.expiresAt > Date.now()) return hit.token;
   const st = oauth().readStatus(ownerAccountId);
   if (!st || !st.connected) return null;
   if (st.canWrite === false) { const e = new Error('owner_no_write_scope'); e.noWriteScope = true; throw e; }
+  if (hit && hit.email === st.email && hit.expiresAt > Date.now()) return hit.token;
   const tokens = await oauth().refreshAccess(ownerAccountId, fetchImpl);
   if (!tokens?.access_token) return null;
   tokenCache.set(ownerAccountId, {
     token: tokens.access_token,
+    email: st.email,
     expiresAt: Date.now() + Math.max(60, (Number(tokens.expires_in) || 3600) - 120) * 1000,
   });
   return tokens.access_token;
@@ -266,6 +268,7 @@ function sameCalendar(a, b, ownerEmail = '') {
 
 // فیلدهای گوگل را فقط سرور و دستگاه صاحب حساب می‌نویسند؛ نسخه‌ی پرسنل ممکن است قدیمی یا خالی باشد.
 const SERVER_OWNED_GCAL_FIELDS = [
+  'gcal_delivery', 'gcal_insert_key',
   'gcal_event_id', 'gcal_calendar_id', 'gcal_updated', 'gcal_import_id', 'gcal_instance_of',
   'gcal_series_start', 'gcal_series_sig', 'gcal_series_rrule', 'gcal_series_allday',
 ];
@@ -301,7 +304,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   }
   const rrule = recurrenceRule(t);
   const sig = rrule ? seriesSig(t) : '';
-  if (t.gcal_event_id && rrule && t.gcal_series_sig === sig) {
+  if (operation !== 'retry' && t.gcal_event_id && rrule && t.gcal_series_sig === sig) {
     // سری تغییر نکرده: تیک زدن روزهای سری را دستگاه صاحب حساب با «mark» انجام می‌دهد.
     if (operation === 'complete' || operation === 'reopen') return 'skip';
     const unchanged = prev && ['title', 'note', 'remind_min'].every(k => String(prev[k] ?? '') === String(t[k] ?? ''));
@@ -320,7 +323,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   let res;
   const send = b => t.gcal_event_id
     ? googleFetch(fetchImpl, eventsUrl(calendarId, '/' + encodeURIComponent(t.gcal_event_id)), token, { method: 'PATCH', body: JSON.stringify(forPatch(b)) })
-    : googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify(b) });
+    : googleFetch(fetchImpl, eventsUrl(calendarId), token, { method: 'POST', body: JSON.stringify({ ...b, id: t.gcal_insert_key }) });
   const attempts = [];
   const note = async (mode, r, b) => {
     let m = '';
@@ -332,6 +335,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   res = await send(body);
   await note(t.gcal_event_id ? 'patch' : 'post', res, body);
   if (t.gcal_event_id && (res.status === 404 || res.status === 410)) {
+    t.gcal_insert_key = createHash('sha256').update(t.gcal_insert_key + ':' + t.gcal_event_id).digest('hex');
     t.gcal_event_id = null;
     forgetSeries(t);
     return pushTodo(t, null, settings, token, fetchImpl, 'create');
@@ -359,6 +363,15 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
       }
     }
   }
+  if (!t.gcal_event_id && res.status === 409 && t.gcal_insert_key) {
+    // A previous POST may have committed before the response timed out.
+    const url = eventsUrl(calendarId, '/' + t.gcal_insert_key);
+    const found = await googleFetch(fetchImpl, url, token, { method: 'GET' });
+    const event = found.ok ? await found.json() : null;
+    if (event && event.id === t.gcal_insert_key && event.status !== 'cancelled') {
+      res = await googleFetch(fetchImpl, url, token, { method: 'PATCH', body: JSON.stringify(forPatch(body)) });
+    } else res = found.ok ? res : found;
+  }
   if (!res.ok) {
     let why = '';
     let reason = '';
@@ -379,6 +392,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
     throw err;
   }
   const j = await res.json();
+  if (!j.id) throw new Error('missing_event_id');
   t.gcal_event_id = j.id;
   t.gcal_calendar_id = calendarId;
   t.gcal_updated = j.updated || '';
@@ -404,11 +418,11 @@ async function deleteEvent(eventId, calendarId, token, fetchImpl) {
 /**
  * Team write → owner's Google Calendar.
  * Mutates matching rows of `nextTodos` (gcal_event_id etc.) before they are saved.
- * Never throws: Google trouble must not block the teammate's save. Failed rows keep
- * sync_gcal=true without an event id; the owner's device fills them in later.
+ * The save path queues pending deliveries, including edits with an existing event ID.
  */
 async function syncTeamTodosToOwnerCalendar({
   ownerAccountId,
+  storageKey = ownerAccountId,
   ownerData,
   previousTodos = [],
   nextTodos = [],
@@ -419,10 +433,18 @@ async function syncTeamTodosToOwnerCalendar({
   fetchImpl = (typeof fetch === 'function' ? fetch : null),
 } = {}) {
   const result = { pushed: 0, deleted: 0, failed: 0, skipped: 'none' };
+  const pending = new Set();
+  function report(t, event, reason) {
+    try {
+      require('./googleOauthEvents').recordGoogleOauthEvent({
+        accountId: String(ownerAccountId), service: 'calendar', event,
+        reason: 'todo=' + t.id + ' · ' + operation + ' · ' + (requestId || '') + ' · ' + reason,
+      });
+    } catch (_) {}
+  }
   try {
-    if (!fetchImpl || !ownerAccountId) { result.skipped = 'no_fetch'; return result; }
+    if (!ownerAccountId) { result.skipped = 'no_fetch'; return result; }
     const settings = ownerCalendarSettings(ownerData);
-    if (!settings) { result.skipped = 'owner_not_enabled'; return result; }
     const prevById = new Map((previousTodos || []).filter(Boolean).map(t => [String(t.id), t]));
     const touched = touchedIds ? new Set([...touchedIds].map(String)) : null;
     const work = (nextTodos || []).filter(t => {
@@ -430,14 +452,41 @@ async function syncTeamTodosToOwnerCalendar({
       const id = String(t.id);
       if (touched && !touched.has(id)) return false;
       const prev = prevById.get(id);
-      if (prev === t) return false;
+      if (prev === t && operation !== 'retry') {
+        if (touched && t.sync_gcal) report(t, 'push_skipped', 'unchanged');
+        return false;
+      }
       restoreServerGcalFields(t, prev);
-      if (prev && JSON.stringify(prev) === JSON.stringify(t)) return false;
-      return wantsEvent(t) || (prev && prev.gcal_event_id && prev.sync_gcal && !t.sync_gcal);
+      if (!prev && operation !== 'retry') SERVER_OWNED_GCAL_FIELDS.forEach(k => delete t[k]);
+      if (operation !== 'retry' && prev && JSON.stringify(prev) === JSON.stringify(t)) {
+        if (touched && t.sync_gcal) report(t, 'push_skipped', 'unchanged');
+        return false;
+      }
+      if (!wantsEvent(t)) {
+        if (!isCopyRow(t)) report(t, 'push_skipped', !t.sync_gcal ? 'unchecked' : t.archived ? 'archived' : 'invalid_date');
+        if (t.sync_gcal && !isCopyRow(t) && !t.archived) t.gcal_delivery = 'failed';
+        else delete t.gcal_delivery;
+        if (!t.sync_gcal) delete t.gcal_insert_key;
+        return !!(prev && prev.gcal_event_id && prev.sync_gcal && !t.sync_gcal);
+      }
+      if (!t.gcal_event_id && !recurrenceRule(t) && t.done) {
+        delete t.gcal_delivery;
+        report(t, 'push_skipped', 'completed');
+        return false;
+      }
+      if (!/^[a-f0-9]{64}$/.test(t.gcal_insert_key || '')) {
+        t.gcal_insert_key = createHash('sha256').update(JSON.stringify([
+          storageKey, String(t.id), t.created_at || '', prev && !prev.sync_gcal ? t.updated_at : ''
+        ])).digest('hex');
+      }
+      pending.add(t);
+      return true;
     });
     const removed = (deletedIds || []).map(id => prevById.get(String(id)))
       .filter(t => t && t.gcal_event_id && !isCopyRow(t));
     if (!work.length && !removed.length) { result.skipped = 'nothing'; return result; }
+    if (!fetchImpl) { result.skipped = 'no_fetch'; return result; }
+    if (!settings) { result.skipped = 'owner_not_enabled'; return result; }
     let token;
     try { token = await ownerAccessToken(String(ownerAccountId), fetchImpl); }
     catch (e) {
@@ -452,17 +501,23 @@ async function syncTeamTodosToOwnerCalendar({
     for (const t of work) {
       try {
         const outcome = await pushTodo(t, prevById.get(String(t.id)) || null, settings, token, fetchImpl, operation);
+        pending.delete(t);
+        if (outcome === 'ok') t.gcal_delivery = 'sent';
+        else if (!t.gcal_event_id) delete t.gcal_delivery;
+        report(t, outcome === 'skip' ? 'push_skipped' : 'push_success', outcome === 'skip' ? (t.done ? 'completed' : 'series_unchanged') : outcome);
         if (outcome === 'ok') result.pushed++;
         if (outcome === 'deleted') result.deleted++;
       } catch (e) {
         result.failed++;
+        if (e.googleStatus === 401) tokenCache.delete(String(ownerAccountId));
+        if (result.error) report(t, 'push_failed', [e.googleStatus, e.googleReason, e.googleMessage || e.message].join(' '));
         if (!result.error) {
           result.error = { status: e.googleStatus ?? null, reason: e.googleReason || e.message || '', message: e.googleMessage || '' };
           // ۱۴۰۵/۰۹/۲۰: متن کامل خطای گوگل در پنل مدیر (جزئیات کاربر ← اتصال گوگل) دیده شود
           try {
             require('./googleOauthEvents').recordGoogleOauthEvent({
               accountId: String(ownerAccountId), service: 'calendar', event: 'push_failed',
-              reason: `${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${JSON.stringify(settings.timeZone)} rawtz=${JSON.stringify(settings.rawTimeZone || '')} cal=${settings.calendarId} date=${JSON.stringify(t.date_jalali || '')} time=${JSON.stringify(t.time || '')} dur=${t.duration_min ?? ''} rem=${t.remind_min ?? ''} rep=${t.repeat || ''} node=${process.version} · ${(e.attempts || []).join(' | ')} · body=${e.sentBody || ''}`.trim(),
+              reason: `todo=${t.id} · ${operation} · ${requestId || ''} · ${e.googleStatus ?? ''} ${e.googleReason || e.message || ''} ${e.googleMessage || ''} · tz=${settings.timeZone} cal=${settings.calendarId} date=${t.date_jalali} time=${t.time || ''} · ${(e.attempts || []).join(' | ')} · body=${e.sentBody || ''}`,
             });
           } catch (_) {}
         }
@@ -472,14 +527,25 @@ async function syncTeamTodosToOwnerCalendar({
     for (const t of removed) {
       try {
         await deleteEvent(t.gcal_event_id, t.gcal_calendar_id || settings.calendarId, token, fetchImpl);
+        report(t, 'push_success', 'deleted');
         result.deleted++;
       } catch (e) {
+        report(t, 'push_failed', e.message);
         result.failed++;
         logger.warn('team_gcal_delete_failed', { requestId, owner: ownerAccountId, todo: t.id, error: e.message });
       }
     }
   } catch (e) {
     logger.warn('team_gcal_sync_error', { requestId, owner: ownerAccountId, error: e.message });
+    result.skipped = 'internal_error';
+  } finally {
+    if (result.skipped !== 'none') {
+      for (const t of deletedIds || []) report({ id: t }, 'push_skipped', result.skipped);
+    }
+    for (const t of pending) {
+      t.gcal_delivery = 'pending';
+      if (result.skipped !== 'none') report(t, 'push_skipped', result.skipped);
+    }
   }
   return result;
 }

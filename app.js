@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp263bb9c90d';
+const TP_ASSET_V = 'tp1d92a8853e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6614,6 +6614,12 @@ const _gcal = {
             }
             showToast('خطا در سینک با Google Calendar: ' + (e?.message || e), 'error');
             outcome = 'dropped';
+            const failedTodo = job.k === 'upsert' && this._todoById(job.id);
+            if (failedTodo) {
+              failedTodo.gcal_delivery = 'failed';
+              _save(false);
+              if (typeof _refreshTodoCalendarDelivery === 'function') _refreshTodoCalendarDelivery(failedTodo);
+            }
           }
           // remove exactly this job (new jobs may have been queued meanwhile)
           rows = this._readQueue();
@@ -6776,6 +6782,7 @@ const _gcal = {
   // Sends one todo to Google: create, update, move calendar, or split a series.
   async _pushTodoNow(t, { ifNeeded = false } = {}) {
     if (!t.sync_gcal || !t.date_jalali) return 'skip';
+    if (t.gcal_insert_key && ['pending','failed'].includes(t.gcal_delivery)) return 'skip';
     let targetCalendarId = this.calendarId();
     // کاری که از یک تقویم اضافه وارد شده، در همان تقویم ویرایش می‌شود (به تقویم مقصد منتقل نمی‌شود)
     if (t.gcal_event_id && t.gcal_calendar_id && this._isExtraImportCalendar(t.gcal_calendar_id)) targetCalendarId = t.gcal_calendar_id;
@@ -6851,6 +6858,8 @@ const _gcal = {
     }
     const j = await res.json();
     t.gcal_event_id = j.id;
+    t.gcal_delivery = 'sent';
+    if (typeof _refreshTodoCalendarDelivery === 'function') _refreshTodoCalendarDelivery(t);
     t.gcal_calendar_id = targetCalendarId;
     t.gcal_updated = j.updated || '';
     if (rrule) {
@@ -6910,6 +6919,7 @@ const _gcal = {
     let n = 0;
     (_db.todos || []).forEach(x => {
       if (!x || !x.sync_gcal || x.gcal_event_id || !x.date_jalali || x.done || x.archived) return;
+      if (x.gcal_insert_key) return; // the server owns retries for this task
       if (x._snapshot || x._occurrence || x.recurrence_parent_id != null) return;
       if (me && String(x.created_by || '') === me) return; // کارهای خودم از صف خودم می‌روند
       const day = _gcalJalaliToUtcDay(x.date_jalali);
@@ -6926,6 +6936,7 @@ const _gcal = {
     if (!t || t.id == null) return;
     if (this.requiresTeamOwnerCalendar()) return; // سرور می‌فرستد
     if (!this.enabled && !_db._gcal_enabled) return;
+    if (!t.gcal_insert_key) t.gcal_delivery = 'pending';
     this._enqueue({ k: 'upsert', id: t.id, notify: !quiet });
   },
 
@@ -7740,7 +7751,7 @@ function _tpTeamGcalReport(gcal, todos) {
   }
   if (gcal.failed > 0) {
     // ۱۴۰۵/۰۹/۲۰: علت واقعی را نشان بده؛ قبلاً همیشه «گوگل اجازه نداد» می‌گفت حتی وقتی سرور اصلاً به گوگل نمی‌رسید.
-    // کار با تیک گوگل ذخیره شده و دستگاه صاحب حساب دفعه‌ی بعد آن را ثبت می‌کند (_catchUpMissingEvents).
+    // کارهای تیمی در صف پایدار سرور می‌مانند.
     const er = gcal.error || {};
     const code = er.status ? ` (کد ${er.status}${er.reason ? ' · ' + er.reason : ''}${er.message ? ' · ' + er.message : ''})` : (er.reason ? ` (${er.reason})` : '');
     let why = 'گوگل درخواست را رد کرد' + code + '.';
@@ -7750,7 +7761,7 @@ function _tpTeamGcalReport(gcal, todos) {
     else if (/accessNotConfigured|SERVICE_DISABLED/i.test(er.reason || '')) why = 'Google Calendar API در پروژه‌ی گوگل فعال نیست' + code + '.';
     // ۱۴۰۵/۰۹/۲۰: یک پیام به‌جای «ذخیره شد ✓» + خطای فنی پشت‌سرهم؛ جزئیات فنی در پنل مدیر (اتصال گوگل) ثبت می‌شود.
     const tech = (er.reason === 'timeout' || er.reason === 'network' || er.status === 401 || er.status === 404 || /accessNotConfigured|SERVICE_DISABLED/i.test(er.reason || '')) ? ' ' + why : '';
-    _tpLongToast('ذخیره شد ✓ — ولی هنوز در Google Calendar صاحب حساب ثبت نشد.' + tech + ' وقتی صاحب حساب برنامه را باز کند، خودکار از دستگاه خودش ثبت می‌شود.', 'warning');
+    _tpLongToast('کار ذخیره شد. ثبت در Google Calendar هنوز تأیید نشده است.' + tech + ' وضعیت ارسال را روی کارت کار ببینید.', 'warning');
     try { console.warn('[TeamPulse] team gcal push failed', er); } catch (e) {}
   }
 }
@@ -25368,9 +25379,18 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
           }
           _applyTodoIdHighWater(responseData?.todo_id_high_water);
           const localTodo = (_db.todos || []).find(item => String(item?.id) === String(todoSnapshot.id));
+          if (teamSession && Array.isArray(responseData?.calendarUpdates)) {
+            for (const update of responseData.calendarUpdates) {
+              const row = _db.todos.find(t => String(t.id) === String(update.id));
+              if (!row?.sync_gcal || String(row.updated_at || '') !== String(update.updated_at || '')) continue;
+              Object.assign(row, update);
+              if (typeof _refreshTodoCalendarDelivery === 'function') _refreshTodoCalendarDelivery(row);
+            }
+          }
           if (localTodo && responseData?.todo &&
               String(localTodo.updated_at || '') === String(todoSnapshot.updated_at || '')) {
             Object.assign(localTodo, _pickMergedTodo(localTodo, responseData.todo));
+            if (typeof _refreshTodoCalendarDelivery === 'function') _refreshTodoCalendarDelivery(localTodo);
           }
           window._serverDataEtag = responseData?.etag || window._serverDataEtag || null;
           window._lastServerSyncSavedAt = Math.max(window._lastServerSyncSavedAt || 0, syncSavedAt);
@@ -32310,6 +32330,17 @@ function _adminGoogleOauthHtml(google, userId = '') {
   if (!google) return '';
   const st = (x, label) => `<span style="padding:3px 8px;border-radius:99px;background:${x?.connected ? 'rgba(52,211,153,.15)' : 'rgba(248,113,113,.12)'};color:${x?.connected ? 'var(--green)' : 'var(--red)'}">${label}: ${x?.connected ? 'وصل' + (x.email ? ' (' + escapeHtml(x.email) + ')' : '') + (x.can_write === false ? ' — ⚠️ فقط اجازه‌ی دیدن، نه ساختن رویداد' : '') : 'وصل نیست'}</span>`;
   const names = { connected: '✅ وصل شد', disconnected: '🔌 قطع دستی', revoked: '⛔ گوگل اجازه را باطل کرد', undecryptable: '⚠️ روی سرور خوانده نشد', push_failed: '❌ ثبت کار هم‌تیمی ناموفق' };
+  Object.assign(names, {
+    push_success: '✅ ارسال موفق کار هم‌تیمی', push_recovered: '✅ موفق پس از تلاش مجدد',
+    push_skipped: '⏭ ارسال انجام نشد', push_exhausted: '⚠️ پایان تلاش‌های خودکار',
+  });
+  const deliveryReasons = {
+    unchecked: 'تیک تقویم خاموش است', invalid_date: 'تاریخ معتبر ندارد', archived: 'بایگانی شده',
+    unchanged: 'کار تغییری نکرده', series_unchanged: 'سری تکراری تغییری نکرده', completed: 'کار تمام شده',
+    owner_not_enabled: 'تقویم غیرفعال است', owner_not_connected: 'حساب متصل نیست',
+    owner_no_write_scope: 'مجوز نوشتن وجود ندارد', token: 'دریافت دسترسی گوگل ناموفق بود',
+    no_fetch: 'ارتباط با گوگل در دسترس نیست', internal_error: 'خطای داخلی سرور',
+  };
   const rows = (google.events || []).map(e => {
     let when = '';
     try { when = DateService.fromInstantTime ? DateService.fromInstantTime(new Date(e.created_at * 1000)) : new Date(e.created_at * 1000).toLocaleString(); } catch (err) {}
@@ -32318,13 +32349,14 @@ function _adminGoogleOauthHtml(google, userId = '') {
     const who = e.actor_id && e.event === 'disconnected'
       ? (String(e.actor_id) === String(userId) ? 'توسط خود کاربر (از حساب خودش)' : (String(e.actor_id) === String(_sbUser?.id || window._impersonating?.adminUser?.id || '') ? 'توسط شما (مدیر)' : 'توسط مدیر ' + e.actor_id.slice(0, 8)))
       : '';
-    const extra = [e.email, reasonFa, who].filter(Boolean).map(escapeHtml).join(' · ');
+    const detail = e.event === 'push_skipped' ? deliveryReasons[String(e.reason).split(' · ').pop()] : '';
+    const extra = [e.email, detail, reasonFa, who].filter(Boolean).map(escapeHtml).join(' · ');
     return `<div style="display:flex;gap:6px;flex-wrap:wrap;padding:5px 0;border-top:1px solid var(--border)"><b>${svc}</b> ${names[e.event] || escapeHtml(e.event)} <span style="color:var(--text3)">${escapeHtml(when)}</span>${extra ? `<span style="color:var(--text3);direction:ltr">${extra}</span>` : ''}</div>`;
   }).join('');
   return `<div style="font-size:12px;background:var(--bg3);border-radius:8px;padding:10px">
     <div style="font-weight:700;margin-bottom:6px">اتصال گوگل</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">${st(google.calendar, 'تقویم')}${st(google.drive, 'Drive')}</div>
-    ${rows ? `<div style="margin-top:8px">${rows}</div>` : '<div style="margin-top:6px;color:var(--text3)">هنوز رویدادی ثبت نشده (ثبت از ۱۴۰۵/۰۹/۲۰ شروع شد).</div>'}
+    ${rows ? `<div style="margin-top:8px;max-height:350px;overflow:auto;overflow-wrap:anywhere">${rows}</div>` : '<div style="margin-top:6px;color:var(--text3)">هنوز رویدادی ثبت نشده (ثبت از ۱۴۰۵/۰۹/۲۰ شروع شد).</div>'}
   </div>`;
 }
 

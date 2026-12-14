@@ -5,7 +5,7 @@ const { recordGoogleOauthEvent, lastGoogleOauthEvent } = require('../utils/googl
 
 // ۱۴۰۵/۰۹/۲۰: وقتی وصل نیست، آخرین علت قطع شدن هم برگردد تا صاحب حساب بداند چه شده
 function lostInfo(accountId, service) {
-  const last = lastGoogleOauthEvent(accountId, service);
+  const last = lastGoogleOauthEvent(accountId, service, undefined, true);
   if (!last || last.event === 'connected') return null;
   return { event: last.event, at: last.created_at, by_admin: !!(last.actor_id && last.actor_id !== accountId) };
 }
