@@ -2040,7 +2040,9 @@ function _todoViewSwitcherHtml() {
 
 
 function _todoStickyAddBoxHtml() {
-  const add = _todoCanCreateForStaff('') ? '<button type="button" class="tp-todo-add" onclick="openAddTodo()" aria-label="افزودن کار" title="افزودن کار">+</button>' : '';
+  const category = _TP_TODO_FILTER_CATS.find(c => c.key === _tpTodoCat && c.key !== 'all');
+  const label = category ? 'افزودن کار در دستهٔ ' + category.label : 'افزودن کار';
+  const add = _todoCanCreateForStaff('') ? `<button type="button" class="tp-todo-add${category ? ' is-category' : ''}"${category ? ` style="--cat:${category.color}"` : ''} onclick="openAddTodo()" aria-label="${label}" title="${label}"><span aria-hidden="true">+</span>${category ? `<span class="tp-todo-add-category">${category.label}</span>` : ''}</button>` : '';
   return `<div class="todo-sticky-add-box">${add}
     <button type="button" class="btn btn-ghost tp-todo-search" onclick="_tpSearchOpen(true)">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
