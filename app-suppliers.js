@@ -834,7 +834,7 @@ async function deleteSupplierPurchase(id) {
   }
 }
 
-async function openSupplierPaymentModal(supplierId, expenseId) {
+async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = false) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
       await _ensureBusinessPartLoaded('students');
@@ -866,9 +866,9 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
     : ['کارت', 'انتقال بانکی', 'نقدی', 'چک', 'کیف پول', 'سایر'];
   const methodOpts = methods.filter(m => m !== 'چک' || (expense?.payment_method === 'چک' && !expense.cheque)).map(m =>
     `<option ${expense?.payment_method === m ? 'selected' : ''}>${escapeHtml(m)}</option>`
-  ).join('') + `<option value="cheque" ${expense?.cheque ? 'selected' : ''}>چک صیادی</option>`;
+  ).join('') + `<option value="cheque" ${(expense?.cheque || chequeOnly) ? 'selected' : ''}>چک صیادی</option>`;
 
-  openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : '💸 پرداخت به تامین‌کننده', `
+  openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : chequeOnly ? 'ثبت چک پرداختی' : '💸 پرداخت به تامین‌کننده', `
     <div class="form-grid">
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
@@ -888,7 +888,7 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
       </div>
       <div class="form-group">
         <label class="form-label">روش پرداخت</label>
-        <select class="form-select" id="spay-method" onchange="toggleChequeFields('spay')" ${expense?.cheque ? 'disabled' : ''}>${methodOpts}</select>
+        <select class="form-select" id="spay-method" onchange="toggleChequeFields('spay')" ${(expense?.cheque || chequeOnly) ? 'disabled' : ''}>${methodOpts}</select>
       </div>
       ${chequeFieldsHtml('spay', expense?.cheque, true)}
       <div class="form-group full">
@@ -961,6 +961,7 @@ async function saveSupplierPayment(expenseId) {
   closeModal();
   showToast('پرداخت ذخیره شد ✓', 'success');
   if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+  else if (currentPage === 'payments' && _paymentsTab === 'cheques') await renderPayments();
   else if (typeof renderPage === 'function') await renderPage();
 }
 
