@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v254c996796';
+const CACHE = 'team-pulse-static-v1454c04109';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
 const CORE_ASSETS = [
   '/app',
