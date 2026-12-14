@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1d92a8853e';
+const TP_ASSET_V = 'tpae0c5a36f7';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22091,6 +22091,248 @@ function _unsavedDialogDiscard() {
 }
 function _unsavedDialogContinue() {
   _closeUnsavedDialog();
+}
+
+async function shiftRequest(action, staff, payload = {}) {
+  const account = _teamAccessSession()?.ownerUserId || _sbUser?.id;
+  if (!account) throw Error('ابتدا وارد حساب شوید');
+  const path = () => '/api/data/' + encodeURIComponent(_teamAccessSession()?.ownerUserId || _sbUser?.id) + '/staff-shifts' + _workspaceQuery();
+  const url = path();
+  const res = await _apiFetch(url,{method:'POST',body:JSON.stringify({action,staff,...payload})});
+  if (url !== path()) throw Error('فضای کاری تغییر کرده است');
+  if (!res.ok) throw Error(({403:'دسترسی ندارید یا حساب به پرسنل متصل نیست',409:'وضعیت فعالیت تغییر کرده است. فهرست را دوباره باز کنید.',400:'نوع فایل یا مشخصات گزارش معتبر نیست',413:'حجم فایل زیاد است'})[res.status] || 'ارتباط با سرور برقرار نشد');
+  return res.json();
+}
+
+function shiftLabel(row) {
+  const status = {pending:'در انتظار بررسی',approved:'تأیید شده',rejected:'رد شده'}[row.decision];
+  const stamp = date => new Date(date).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'});
+  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) : '');
+}
+
+async function refreshStaffShifts() {
+  const table = document.querySelector('.staff-accounts-table');
+  if (!table || !_sbUser?.id) return;
+  try {
+    const {rows,latest} = await shiftRequest('overview');
+    if (!table.isConnected) return;
+    for (const row of rows) {
+      const holder = document.getElementById('shift-avatar-'+row.staff);
+      if (!holder) continue;
+      const image = new Image(42,42);
+      image.style.cssText='object-fit:cover;border-radius:50%';
+      image.alt='عکس پرسنل';
+      image.src=row.photo;
+      holder.replaceChildren(image);
+    }
+    for (const row of latest) {
+      const info = document.getElementById('shift-info-'+row.staff);
+      if (info) info.textContent = shiftLabel(row);
+    }
+  } catch { if (table.isConnected) showToast('دریافت وضعیت فعالیت پرسنل ممکن نشد','error'); }
+}
+
+function shiftReadFile(file) {
+  return new Promise((resolve,reject)=>{
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(Error('خواندن فایل ممکن نشد'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function shiftPicture(source) {
+  const w = source.videoWidth || source.naturalWidth;
+  const h = source.videoHeight || source.naturalHeight;
+  if (!w || !h) throw Error('تصویر هنوز آماده نیست');
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(1,640/Math.max(w,h));
+  canvas.width = Math.round(w*scale);
+  canvas.height = Math.round(h*scale);
+  canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL('image/jpeg',0.78);
+}
+
+async function openStaffShifts(staff, before) {
+  const guest = _isTeamGuest();
+  const person = (_db.staff||[]).find(s=>String(s.id)===String(staff));
+  const title = [person?.name,person?.lname].filter(Boolean).join(' ');
+  openModal('فعالیت‌ها · '+escapeHtml(title),'<div id="shift-body" style="display:grid;gap:12px;min-width:0;line-height:1.9">در حال دریافت…</div>',[]);
+  const root = document.getElementById('shift-body');
+  const find = id => root.querySelector('#'+id);
+  const back = () => openStaffShifts(staff);
+  function button(label, fn, primary=false) {
+    const b = document.createElement('button');
+    b.type='button';
+    b.className='btn '+(primary?'btn-primary':'btn-ghost');
+    b.style.cssText='white-space:normal;height:auto;min-height:40px';
+    b.textContent=label;
+    b.onclick=async ()=>{
+      b.disabled=true;
+      try { await fn(); }
+      catch(e) { showToast(e.message || 'عملیات انجام نشد','error'); }
+      finally { b.disabled=false; }
+    };
+    root.append(b);
+    return b;
+  }
+  async function save(action, payload) {
+    if (!root.isConnected) return;
+    await shiftRequest(action,staff,payload);
+    showToast('ثبت شد ✓','success');
+    if (!guest) refreshStaffShifts();
+    if (root.isConnected) back();
+  }
+  async function detail(id) {
+    const row = await shiftRequest('detail',staff,{id});
+    if (!root.isConnected) return;
+    root.innerHTML='<strong>'+shiftLabel(row)+'</strong><img alt="تصویر شروع فعالیت" style="width:100%;max-height:300px;object-fit:contain;border-radius:12px"><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
+    root.querySelector('img').src=row.selfie;
+    for (const file of JSON.parse(row.evidence||'[]')) {
+      const el = document.createElement(file.data.startsWith('data:image/')?'img':file.data.startsWith('data:audio/')?'audio':'a');
+      el.style.cssText='max-width:100%;border-radius:8px';
+      if (el.tagName==='A') {
+        el.download=file.name;
+        el.href=file.data;
+        el.textContent='دانلود '+file.name;
+      } else {
+        el.controls=true;
+        el.src=file.data;
+        el.alt=file.name;
+      }
+      root.append(el);
+    }
+    if (!guest && row.decision==='pending') {
+      button('تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
+      button('رد شروع',async()=>{if(await tpConfirm('شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
+    }
+    button('بازگشت به فعالیت‌ها',back);
+  }
+  async function camera() {
+    if (!navigator.mediaDevices?.getUserMedia) throw Error('دوربین در این مرورگر در دسترس نیست');
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+    const stop = ()=>stream.getTracks().forEach(t=>t.stop());
+    if (!root.isConnected) return stop();
+    root.innerHTML='<div>در محل کار چهره‌تان را در کادر قرار دهید. عکس و ساعت شروع برای بررسی مدیر ذخیره می‌شود.</div><video muted playsinline autoplay style="width:100%;max-height:300px"></video>';
+    const video=root.querySelector('video');
+    const observer=new MutationObserver(()=>{if(!video.isConnected){stop();observer.disconnect();}});
+    observer.observe(document.body,{childList:true,subtree:true});
+    video.srcObject=stream;
+    button('گرفتن عکس',async()=>{
+      const photo=shiftPicture(video);
+      if (window.FaceDetector) {
+        const image = new Image();
+        image.src = photo;
+        await image.decode();
+        let faces;
+        try { faces = await new FaceDetector({maxDetectedFaces:2}).detect(image); }
+        catch { /* Some browsers expose the API without a platform detector. */ }
+        if (faces && faces.length !== 1) throw Error('فقط یک چهره باید در کادر دیده شود');
+        if (!video.isConnected) return;
+      }
+      stop();
+      root.innerHTML='<img alt="پیش‌نمایش" style="max-width:100%;max-height:300px">';
+      root.querySelector('img').src=photo;
+      button('شروع فعالیت',()=>save('start',{photo}),true);
+      button('عکس مجدد',camera);
+      button('بازگشت',back);
+    },true);
+    button('بازگشت',back);
+  }
+  function finish(id) {
+    root.innerHTML=`
+      <label>گزارش پایان فعالیت<textarea class="form-input" id="shift-text" maxlength="4000" rows="3"></textarea></label>
+      <label>عکس کار<input class="form-input" id="shift-photo" type="file" accept="image/*"></label>
+      <label>خروجی کار (عکس یا PDF)<input class="form-input" id="shift-output" type="file" accept="image/*,application/pdf"></label>
+      <label>نظر صوتی مشتری با رضایت او<input class="form-input" id="shift-sound" type="file" accept="audio/*"></label>
+      <small>حداقل یک توضیح یا پیوست ارسال کنید. مجموع پیوست‌ها حداکثر ۶ مگابایت است.</small>
+      <audio id="shift-preview" controls hidden style="max-width:100%"></audio>`;
+    let recording, voice, timer;
+    const input=find('shift-sound');
+    const preview=find('shift-preview');
+    input.onchange=()=>{voice=null;preview.hidden=true;preview.removeAttribute('src');};
+    if (window.MediaRecorder && navigator.mediaDevices?.getUserMedia) {
+      const record=button('ضبط نظر مشتری (تا ۲ دقیقه)',async()=>{
+        if (recording?.state==='recording') { recording.stop(); return; }
+        const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+        const stop=()=>stream.getTracks().forEach(t=>t.stop());
+        if (!record.isConnected) return stop();
+        try {
+          const chunks=[];
+          recording=new MediaRecorder(stream);
+          recording.ondataavailable=e=>{if(e.data.size) chunks.push(e.data);};
+          const observer=new MutationObserver(()=>{
+            if(!record.isConnected && recording.state==='recording') recording.stop();
+          });
+          recording.onstop=async()=>{
+            clearTimeout(timer);
+            observer.disconnect();
+            stop();
+            input.disabled=false;
+            record.textContent='ضبط مجدد';
+            if (!record.isConnected || !chunks.length) return;
+            input.value='';
+            voice=new Blob(chunks,{type:recording.mimeType.split(';')[0]});
+            preview.src=await shiftReadFile(voice);
+            preview.hidden=false;
+          };
+          recording.start();
+          observer.observe(document.body,{childList:true,subtree:true});
+          timer=setTimeout(()=>{if(recording.state==='recording') recording.stop();},120000);
+          input.disabled=true;
+          record.textContent='توقف ضبط';
+        } catch(e) {stop();throw e;}
+      });
+    }
+    button('ارسال گزارش و پایان فعالیت',async()=>{
+      if(input.disabled) throw Error('ابتدا ضبط را متوقف کنید');
+      const report=find('shift-text').value.trim();
+      const evidence=[];
+      for(const file of [find('shift-photo').files[0],find('shift-output').files[0],voice||input.files[0]]) {
+        if(!file) continue;
+        if(file.size>15*1024*1024) throw Error('حجم فایل زیاد است');
+        let data=await shiftReadFile(file);
+        if(file.type.startsWith('image/')) {
+          const image=new Image();
+          image.src=data;
+          await image.decode();
+          data=shiftPicture(image);
+        }
+        evidence.push({name:file.name||'نظر مشتری',data});
+      }
+      if(!report && !evidence.length) throw Error('توضیح یا پیوست لازم است');
+      if(JSON.stringify(evidence).length>8*1024*1024) throw Error('حجم پیوست‌ها بیشتر از ۶ مگابایت است');
+      await save('finish',{id,report,evidence});
+    },true);
+    button('بازگشت',back);
+  }
+  try {
+    const {rows,more}=await shiftRequest('list',staff,{before});
+    if(!root.isConnected) return;
+    root.replaceChildren();
+    if(before) button('آخرین فعالیت‌ها',back);
+    else if(guest) {
+      const active=rows.find(r=>!r.finished && r.decision!=='rejected');
+      if(active) button('پایان فعالیت و گزارش کار',()=>finish(active.id),true);
+      else button('شروع فعالیت با دوربین',camera,true);
+    } else {
+      root.innerHTML='<label>عکس پروفایل پرسنل<input type="file" class="form-input" id="shift-profile" accept="image/*"></label>';
+      button('ذخیره عکس',async()=>{
+        const file=find('shift-profile').files[0];
+        if(!file || file.size>15*1024*1024) throw Error('عکس تا ۱۵ مگابایت انتخاب کنید');
+        const image=new Image();
+        image.src=await shiftReadFile(file);
+        await image.decode();
+        await save('portrait',{photo:shiftPicture(image)});
+      });
+    }
+    root.append(rows.length?'سوابق و گزارش‌ها':'هنوز فعالیتی ثبت نشده است');
+    rows.forEach(row=>button(shiftLabel(row),()=>detail(row.id)));
+    if(more) button('فعالیت‌های قدیمی‌تر',()=>openStaffShifts(staff,rows.at(-1).id));
+  } catch(e) {
+    root.textContent=e.message;
+    button('تلاش مجدد',back);
+  }
 }
 
 function closeModal() {

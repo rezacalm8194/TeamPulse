@@ -1310,8 +1310,11 @@ async function renderStaff() {
       html += `<tr${ended ? ' class="staff-row-ended"' : ''}>
         <td data-label="نام">
           <div class="name-cell">
-            ${avatar(s.name, i)}
-            <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div><div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
+            <span id="shift-avatar-${s.id}">${avatar(s.name, i)}</span>
+            <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
+              ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml((s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش')}</div>
+                ${!_isTeamGuest() ? `<button class="btn btn-ghost btn-sm" onclick="openStaffShifts(${Number(s.id)})">عکس و فعالیت‌ها</button><div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}` : ''}
+              <div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
           </div>
         </td>
         <td data-label="نوع"><span class="tag" style="background:${staffIsPersonnel(s)?'rgba(124,106,247,.18)':'rgba(96,165,250,.16)'};color:${staffIsPersonnel(s)?'var(--accent2)':'#60a5fa'}">${staffPersonTypeLabel(s)}</span></td>
@@ -1459,7 +1462,7 @@ async function renderStaff() {
   html += `</div>`;
 
   setContent(html);
-
+  if (!_isTeamGuest()) refreshStaffShifts();
 }
 
 function _selectStaffTrend(staffId) {
