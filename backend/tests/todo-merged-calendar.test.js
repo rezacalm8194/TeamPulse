@@ -56,7 +56,7 @@ function sandbox(calendarType, todosList) {
   vm.runInContext('function _tpTodoLsGet(){return ""} function _tpTodoLsSet(){} var _tpTodoCat="all";', sb);
   ['_tpTodoCatOf', '_tpTodoCatColor', '_tpTodoCatMatch', '_tpTodoIsTodayView'].forEach(n => vm.runInContext(grabFrom(todos, n), sb));
   const calStart = todos.indexOf('var _tpTodoCalMode');
-  const calEnd = todos.indexOf('// مناسبت‌ها و تعطیلی روز انتخاب‌شده');
+  const calEnd = todos.indexOf('function _tpTodoTimedSplitHtml(');
   vm.runInContext(todos.slice(calStart, calEnd), sb);
   return sb;
 }

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8a98bcd114';
+const TP_ASSET_V = 'tpf9e3dc48f7';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22861,7 +22861,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()],['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🔍','جست‌وجوی سراسری',()=>{void _tpSearchOpen();}],['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()],['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
@@ -35878,7 +35878,7 @@ function _tpSearchCommandAllowed(action) {
   if (action === 'expense') return typeof _teamCan !== 'function' || _teamCan('dashboard');
   return false;
 }
-async function _tpSearchBuildIndex() {
+async function _tpSearchBuildIndex(todosOnly = false) {
   const pageRows = _TP_SEARCH_PAGE_DEFS.filter(p => typeof _teamCan !== 'function' || _teamCan(p.page)).map(p => {
     const fields = _tpSearchHayFields(p.label + ' ' + (p.keys || ''));
     return {
@@ -35918,10 +35918,10 @@ async function _tpSearchBuildIndex() {
     todosEnabled = true;
     const canView = typeof _todoCanView === 'function' ? _todoCanView : () => true;
     for (const t of (_db && _db.todos) || []) {
-      if (!t || t.archived || !canView(t)) continue;
+      if (!t || (!todosOnly && t.archived) || !canView(t)) continue;
       const title = String(t.title || '').trim() || 'بدون عنوان';
       const sub = t.date_jalali && typeof DateService !== 'undefined' ? DateService.disp(t.date_jalali) : (t.date_jalali || '');
-      const fields = _tpSearchHayFields(title);
+      const fields = _tpSearchHayFields(todosOnly ? [title, t.note, sub].filter(Boolean).join(' ') : title);
       const row = {
         kind: 'todo',
         icon: '✅',
@@ -35976,12 +35976,13 @@ function _tpSearchCollect(query) {
   const q = _tpSearchNormalize(query);
   const idx = _tpSearchUi.index;
   if (!idx) return { groups: [], flat: [] };
+  const todoLimit = idx.todosOnly ? 30 : 6;
   const groups = [
     { kind: 'page', items: _tpSearchMatch(idx.pageRows, q, 6) },
     { kind: 'student', items: _tpSearchMatch(idx.students, q, 6) },
     { kind: 'todo', items: idx.todosEnabled ? (() => {
-      const pending = _tpSearchMatch(idx.todosPending, q, 6);
-      const need = Math.max(0, 6 - pending.length);
+      const pending = _tpSearchMatch(idx.todosPending, q, todoLimit);
+      const need = Math.max(0, todoLimit - pending.length);
       return pending.concat(_tpSearchMatch(idx.todosDone, q, need));
     })() : [] },
     { kind: 'command', items: _tpSearchMatch(idx.commands, q, 6) },
@@ -36180,7 +36181,7 @@ function _tpSearchEnsureRoot() {
   }
   return root;
 }
-async function _tpSearchOpen() {
+async function _tpSearchOpen(todosOnly = false) {
   if (_tpSearchUi.open) {
     _tpSearchUi.input?.focus();
     _tpSearchUi.input?.select?.();
@@ -36212,6 +36213,10 @@ async function _tpSearchOpen() {
     _tpSearchUi.active = 0;
     _tpSearchScheduleRender();
   });
+  if (todosOnly) {
+    panel.setAttribute('aria-label', 'جست‌وجو در همه کارها');
+    input.placeholder = 'جست‌وجو در همه کارها…';
+  }
   const kbd = document.createElement('span');
   kbd.className = 'tp-search-kbd';
   kbd.textContent = 'Esc';
@@ -36242,9 +36247,17 @@ async function _tpSearchOpen() {
   });
   setTimeout(() => { input.focus(); }, 20);
   try {
-    const index = await _tpSearchBuildIndex();
+    if (todosOnly && _sbUser && _sbSession?.token) {
+      await Promise.all([false, true].map(async archived => {
+        while (_tpSearchUi.open && seq === _tpSearchUi.openSeq && !_todoPagingState(archived).done) {
+          if (!await _loadTodoPage(archived)) break;
+        }
+      }));
+    }
     if (!_tpSearchUi.open || seq !== _tpSearchUi.openSeq) return;
-    _tpSearchUi.index = index;
+    const index = await _tpSearchBuildIndex(todosOnly);
+    if (!_tpSearchUi.open || seq !== _tpSearchUi.openSeq) return;
+    _tpSearchUi.index = todosOnly ? { ...index, todosOnly, pageRows: [], students: [], commands: [] } : index;
   } catch (_) {
     if (!_tpSearchUi.open || seq !== _tpSearchUi.openSeq) return;
     _tpSearchUi.index = {

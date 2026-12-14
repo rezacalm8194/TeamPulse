@@ -2040,8 +2040,13 @@ function _todoViewSwitcherHtml() {
 
 
 function _todoStickyAddBoxHtml() {
-  if (!_todoCanCreateForStaff('')) return '';
-  return '<div class="todo-sticky-add-box"><button type="button" class="tp-todo-add" onclick="openAddTodo()" aria-label="افزودن کار" title="افزودن کار">+</button></div>';
+  const add = _todoCanCreateForStaff('') ? '<button type="button" class="tp-todo-add" onclick="openAddTodo()" aria-label="افزودن کار" title="افزودن کار">+</button>' : '';
+  return `<div class="todo-sticky-add-box">${add}
+    <button type="button" class="btn btn-ghost tp-todo-search" onclick="_tpSearchOpen(true)">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
+      جست‌وجو در همه کارها
+    </button>
+  </div>`;
 }
 
 
@@ -9219,7 +9224,7 @@ function _tpTodoHeaderHtml(selDay) {
   const open = _tpTodoCalMode === 'month' || _tpTodoCalMode === 'year';
   const top = open ? _tpTodoCalPanelHtml() : _tpTodoWeekStripHtml(index, days);
   // ۱۴۰۵/۰۹/۱۷: موقع اسکرول فقط چیپ‌های دسته ثابت می‌مانند؛ نوار هفته همراه صفحه بالا می‌رود
-  return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}">${_tpTodoCatChipsHtml(index, selDay)}${open ? '' : _tpTodoDayOccasionsHtml(selDay)}</div>`;
+  return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}">${_tpTodoCatChipsHtml(index, selDay)}</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -9473,13 +9478,12 @@ function _tpTodoCalDots(b) {
     : '<i></i>'.repeat(g.n)}</span>`).join('')}</span>`;
 }
 // خانه‌ی روز در حالت «جزئیات»: مناسبت (اگر هست) + کارهای باز به ترتیب ساعت؛ دسکتاپ ۴ ردیف، موبایل ۳ ردیف
-function _tpTodoCalChips(b, occ) {
+function _tpTodoCalChips(b) {
   const items = ((b && b.items) || []).slice().sort((x, y) => {
     if (!!x.time !== !!y.time) return x.time ? -1 : 1;
     return String(x.time).localeCompare(String(y.time));
   });
   const rows = [];
-  if (occ && occ.length) rows.push(`<span class="tp-cal-chip is-occ" title="${escapeHtml(occ.map(e => e.title || '').join('، '))}">${escapeHtml(occ[0].title || '')}</span>`);
   items.forEach(it => rows.push(`<span class="tp-cal-chip" style="--c:${_tpTodoCatColor(it.cat)}" title="${escapeHtml((it.time ? it.time + ' ' : '') + it.title)}">${it.time ? `<em dir="ltr">${escapeHtml(it.time)}</em>` : ''}${escapeHtml(it.title)}</span>`));
   const DESK = 4, MOB = 3;
   const shown = rows.slice(0, DESK).map((r, i) => i >= MOB ? r.replace('class="tp-cal-chip', 'class="tp-cal-chip is-desk') : r).join('');
@@ -9522,7 +9526,7 @@ function _tpTodoCalMonthHtml(ym) {
     const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');
     cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" aria-pressed="${k === selK}"${k === todayK ? ' aria-current="date"' : ''} title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
       <span class="tp-cal-numrow"><span class="tp-cal-num">${fa(d)}</span>${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}</span>
-      ${_tpTodoCalDetail ? _tpTodoCalChips(b, occ) : _tpTodoCalDots(b)}
+      ${_tpTodoCalDetail ? _tpTodoCalChips(b) : _tpTodoCalDots(b)}
     </button>`;
   }
   const head = _TP_TODO_MONTH_WD.map((w, i) => `<span class="tp-cal-wd${i === 6 ? ' is-fri' : ''}">${w}</span>`).join('');
@@ -9584,7 +9588,7 @@ function _tpTodoCalPanelHtml() {
   }).join('');
   const extra = isYear
     ? `<span class="tp-cal-heatlg" style="--c:${_tpTodoCat === 'all' ? '#9aa3b8' : _tpTodoCatColor(_tpTodoCat)}">کم<i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i>زیاد</span>`
-    : '<span><i class="is-occ"></i>مناسبت</span><span><i class="is-rem"></i>یادآور</span>';
+    : '';
   const enter = _tpTodoCalAnimate ? ' is-entering' : '';
   _tpTodoCalAnimate = false;
   const slide = _tpTodoCalSlideIn; // جهت خروج ماه قبلی؛ ماه تازه از سمت مقابل می‌آید
@@ -9604,9 +9608,9 @@ function _tpTodoCalPanelHtml() {
           <div class="tp-cal-options-panel">
             ${isYear ? '' : `<button type="button" class="tp-cal-detail${_tpTodoCalDetail ? ' is-on' : ''}" onclick="_tpTodoCalToggleDetail()" aria-pressed="${_tpTodoCalDetail}" title="${_tpTodoCalDetail ? 'نمای خلاصه (نقطه‌ها)' : 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز'}">${_tpTodoCalDetail ? 'خلاصه' : 'جزئیات بیشتر'}</button>`}
             <label class="tp-cal-rep"><input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"> نمایش کارهای تکراری</label>
+            <button type="button" class="tp-cal-occ-add" onclick="_tpTodoCalAddOccasion()">+ مناسبت</button>
           </div>
         </details>
-        <button type="button" class="tp-cal-close" onclick="_tpTodoCalSetMode('week')" aria-label="بستن تقویم">▴</button>
       </div>
     </div>
     <div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
@@ -9614,24 +9618,8 @@ function _tpTodoCalPanelHtml() {
         ${isYear ? _tpTodoCalYearHtml(ym.y) : _tpTodoCalMonthHtml(ym)}
       </div>
     </div>
-    <div class="tp-cal-foot">
-      <div class="tp-cal-legend">${extra}</div>
-      <div class="tp-cal-actions">
-        <button type="button" class="tp-cal-occ-add" onclick="_tpTodoCalAddOccasion()">+ مناسبت</button>
-      </div>
-    </div>
+    ${isYear ? `<div class="tp-cal-foot"><div class="tp-cal-legend">${extra}</div></div>` : ''}
   </div>`;
-}
-
-// مناسبت‌ها و تعطیلی روز انتخاب‌شده (جایگزین ستون مناسبت‌های صفحه‌ی تقویم قدیم)
-function _tpTodoDayOccasionsHtml(day) {
-  const occ = _tpTodoCalOccasions(day);
-  if (!occ.length) return '';
-  return `<div class="tp-day-occ">${occ.slice(0, 4).map(e => {
-    const meta = _todoEventTypeMeta(e.type);
-    const off = e.officialHoliday ? ' is-off' : '';
-    return `<span class="tp-day-occ-chip${off}">${meta.icon} ${escapeHtml(e.title || '')}</span>`;
-  }).join('')}</div>`;
 }
 
 // کارهای ساعت‌دار بالا (به ترتیب ساعت)، بعد «بدون ساعت»
