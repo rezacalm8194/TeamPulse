@@ -6880,6 +6880,9 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-ff-missing-note { font-size:11px; color:#fb923c; margin-top:6px; line-height:1.8; }
 .tp-todo-add { display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:12px; background:#6754db; color:#fff; font:700 26px/1 var(--font); cursor:pointer; }
 .tp-todo-add:hover { background:#5845c7; }
+.tp-todo-add.is-category { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; gap:5px; width:auto; padding-inline:10px; background:var(--cat); color:#181322; }
+.tp-todo-add.is-category:hover { filter:brightness(.93); }
+.tp-todo-add-category { font-size:12px; font-weight:800; white-space:nowrap; }
 /* v2k: انتخاب فیلدهای «در لیست» در فرم کار + رنگ autofill در تم تیره */
 .tp-ff-label { display:flex !important; align-items:center; justify-content:space-between; gap:6px; }
 .tp-ff-eye { font-family:var(--font); flex:0 0 auto; font-size:10px; font-weight:700; line-height:1; padding:3px 7px; border-radius:999px; border:1px dashed var(--border2); background:transparent; color:var(--text3); cursor:pointer; opacity:.75; }
