@@ -9049,12 +9049,6 @@ var _tpTodoDay = '';
 var _tpTodoWeekStart = '';
 var _tpTodoSubOpenId = null;
 var _tpTodoTouchX = null;
-(function _tpTodoRestoreDay() {
-  try {
-    const parts = _tpTodoLsGet('tp_todo_list_day').split('|');
-    if (parts[0] && parts[1] && parts[0] === _todayJalaliStr()) _tpTodoDay = parts[1];
-  } catch (e) {}
-})();
 
 function _tpTodoCatOf(t) {
   const c = t && t.category;
@@ -9095,7 +9089,6 @@ function _tpTodoSelectDay(day) {
   _tpTodoDay = _jalaliKey(target) === _jalaliKey(today) ? '' : target;
   _tpTodoWeekStart = _tpTodoWeekStartOf(target);
   _tpTodoSubOpenId = null;
-  _tpTodoLsSet('tp_todo_list_day', today + '|' + (_tpTodoDay || ''));
   _tpTodoRerender();
 }
 function _tpTodoGoToday() { _tpTodoSelectDay(''); }
@@ -9297,7 +9290,7 @@ function _tpTodoHeaderHtml(selDay) {
 // تقویم ادغام‌شده در فهرست کارها (۱۴۰۵/۰۹/۱۲): نوار هفته با کلیک روی عنوان ماه
 // به تقویم ماه و سال باز می‌شود؛ نقطه‌ها هم‌رنگ دسته‌بندی کارها هستند.
 // ═══════════════════════════════════════════════════════════════════════════
-var _tpTodoCalMode = (typeof window !== 'undefined' && window._tpTodoCalOpenOnLoad) ? 'month' : 'week'; // week | month | year
+var _tpTodoCalMode = 'month'; // week | month | year
 var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا میلادی)
 var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
 // ۱۴۰۵/۰۹/۲۱: نمای ماهانه‌ی «جزئیات» (عنوان و ساعت کارها داخل خانه‌ی روز، مثل گوگل کلندر)
@@ -9332,8 +9325,7 @@ function _tpTodoCalDayNum(day) {
 function _tpTodoCalCurYM() {
   if (!_tpTodoCalYM) {
     // ماهِ هفته‌ای که الان روی نوار دیده می‌شود (وسط هفته)
-    const wk = _tpTodoWeekDays();
-    _tpTodoCalYM = DateService.monthOf(wk[3] || _tpTodoSelectedDay()) || DateService.currentMonth();
+    _tpTodoCalYM = DateService.monthOf(_tpTodoSelectedDay()) || DateService.currentMonth();
   }
   return _tpTodoCalYM;
 }
@@ -9358,10 +9350,9 @@ function _tpTodoCalToday() {
   _tpTodoGoToday();
 }
 function _tpTodoCalPickDay(day) {
-  _tpTodoCalMode = 'week';
-  _tpTodoCalYM = null;
+  _tpTodoCalMode = 'month';
+  _tpTodoCalYM = DateService.monthOf(day) || DateService.currentMonth();
   _tpTodoSelectDay(day);
-  try { const el = document.querySelector('.tp-todo-top'); if (el) el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
 }
 function _tpTodoCalPickMonth(y, m) {
   _tpTodoCalYM = { y: +y, m: +m };
@@ -9436,13 +9427,14 @@ function _tpTodoCalTouchMove(ev) {
   body.style.transform = `translateX(${dx}px)`;
   body.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 420));
 }
-function _tpTodoCalTouchEnd() {
+function _tpTodoCalTouchEnd(ev) {
   const d = _tpTodoCalDrag;
   _tpTodoCalDrag = null;
   if (!d || d.lock !== 'x') return;
   const body = document.getElementById('tp-cal-body');
   const speed = Math.abs(d.dx) / Math.max(1, Date.now() - d.at);
-  if (Math.abs(d.dx) > 60 || (speed > 0.45 && Math.abs(d.dx) > 24)) {
+  if (ev?.cancelable) ev.preventDefault();
+  if (ev?.type !== 'touchcancel' && (Math.abs(d.dx) > 60 || (speed > 0.45 && Math.abs(d.dx) > 24))) {
     const exit = d.dx > 0 ? 1 : -1;
     _tpTodoCalGo(exit * (_tpTodoCalRtl() ? 1 : -1));
   } else if (body) {
@@ -9642,7 +9634,7 @@ function _tpTodoCalYearHtml(y) {
       <div class="tp-yr-g">${cells}</div>
     </div>`;
   }
-  return `<div class="tp-cal-year" ontouchstart="_tpTodoCalTouchStart(event)" ontouchend="_tpTodoCalTouchEnd(event)">${months}</div>`;
+  return `<div class="tp-cal-year">${months}</div>`;
 }
 
 function _tpTodoCalPanelHtml() {
@@ -9650,7 +9642,7 @@ function _tpTodoCalPanelHtml() {
   const isYear = _tpTodoCalMode === 'year';
   const label = isYear ? `سال ${fa(ym.y)}` : DateService.monthLabel(ym);
   const today = DateService.currentMonth();
-  const onToday = isYear ? ym.y === today.y : DateService.sameMonth(ym, today);
+  const onToday = _tpTodoIsTodayView() && (isYear ? ym.y === today.y : DateService.sameMonth(ym, today));
   const seg = ['week', 'month', 'year'].map(m => {
     const lbl = m === 'week' ? 'هفته' : (m === 'month' ? 'ماه' : 'سال');
     return `<button type="button" class="${_tpTodoCalMode === m ? 'is-on' : ''}" onclick="_tpTodoCalSetMode('${m}')" aria-pressed="${_tpTodoCalMode === m}">${lbl}</button>`;

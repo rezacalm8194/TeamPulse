@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0717549ab0';
+const TP_ASSET_V = 'tp09d49dfa1e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -53,7 +53,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 [
   'renderPayments', 'renderFamilies', 'renderReminders', 'renderPurchases',
   'openEditPackage', 'deletePackage', 'openEditPayment', 'deletePayment',
-  'openGeneralPurchaseModal', 'openGeneralPaymentModal',
+  'openGeneralPurchaseModal', 'openGeneralPaymentModal', 'openChequeHandoff',
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
   'saveServiceProductPrice', 'saveServiceProductLabel',
   'saveServiceProductUnit', 'saveServiceProductColor', 'addServiceProductFromCatalog', 'openServicesBulkImport',
@@ -162,6 +162,183 @@ function _removeStaffPaymentExpense(payment) {
   });
   _db.expenses=(_db.expenses||[]).filter(e=>!linked.includes(e));
 }
+const CHEQUE_BANK_STATUS = ['بررسی نشده', 'ثبت نشده', 'در انتظار تأیید ذی‌نفع', 'تأیید ذی‌نفع', 'رد ذی‌نفع'];
+const CHEQUE_STATUS = ['در انتظار وصول', 'وصول شده', 'برگشتی', 'عودت داده شده'];
+const CHEQUE_FIELDS = {
+  sayad_id: 'شناسه ۱۶ رقمی صیادی *', serial: 'سری و سریال', bank: 'بانک', branch: 'نام یا کد شعبه',
+  account: 'شماره حساب روی چک', issuer: 'نام صادرکننده', issuer_id: 'کد یا شناسه ملی صادرکننده',
+  beneficiary: 'نام ذی‌نفع', beneficiary_id: 'کد یا شناسه ملی ذی‌نفع', amount_words: 'مبلغ به حروف',
+  purpose: 'بابت', tracking: 'شماره پیگیری بانکی',
+};
+
+function chequeFieldsHtml(prefix, cheque, outgoing) {
+  const id = prefix + '-cheque-';
+  const date = (key, label) => calendarDateFieldHtml(id + key, escapeHtml(cheque?.[key] || ''), label, false);
+  const options = (key, label, values) => `<div class="form-group">
+    <label class="form-label" for="${id + key}">${label}</label>
+    <select class="form-select" id="${id + key}">
+      ${values.map((name, index) => `<option value="${index}" ${index === cheque?.[key] ? 'selected' : ''}>${name}</option>`).join('')}
+    </select></div>`;
+  return `<section class="form-group full cheque-fields" id="${id}fields" ${cheque ? '' : 'hidden'}>
+    <div class="form-grid">
+      <div class="form-group full">
+        <p class="tp-field-hint">${outgoing
+          ? 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک بانک صادرکننده، چک را به نام تأمین‌کننده ثبت کن. تأمین‌کننده آن را در صیاد تأیید می‌کند.'
+          : 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک، ثبت چک به نام خودت را بررسی کن. پس از تطبیق مبلغ، سررسید و ذی‌نفع با برگ چک، آن را تأیید یا رد کن.'}</p>
+        <a href="${outgoing ? 'https://cbi.ir/page/20914.aspx' : 'https://cbi.ir/EstelamPichak/22036.aspx'}" target="_blank" rel="noopener noreferrer">${outgoing ? 'راهنمای رسمی ثبت چک صیادی' : 'استعلام ثبت چک به نام ذی‌نفع'}</a>
+        <a href="https://www.cbi.ir/EstelamSayad/19689.aspx" target="_blank" rel="noopener noreferrer">استعلام اعتبار صادرکننده در بانک مرکزی</a>
+      </div>
+      <div class="form-group">${date('due', 'سررسید چک *')}</div>
+      ${Object.entries(CHEQUE_FIELDS).map(([key, label]) => `<div class="form-group">
+        <label class="form-label" for="${id + key}">${label}</label>
+        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? 'inputmode="numeric" dir="ltr"' : ''}
+          value="${escapeHtml(cheque?.[key] || '')}">
+      </div>`).join('')}
+      ${options('sayad', 'وضعیت صیاد (ثبت دستی)', CHEQUE_BANK_STATUS)}
+      ${options('status', 'وضعیت وصول', CHEQUE_STATUS)}
+      <div class="form-group">${date('cleared', 'تاریخ وصول')}</div>
+      <p class="form-group full tp-field-hint">مبلغ بالای فرم مبلغ روی چک است. با انتخاب «وصول شده» و ورود تاریخ وصول، مبلغ در حساب منظور می‌شود.</p>
+    </div>
+  </section>`;
+}
+
+function toggleChequeFields(prefix) {
+  const mode = document.getElementById(prefix + '-cheque-mode');
+  const method = document.getElementById(prefix + '-method');
+  const show = mode ? mode.value === 'cheque' : method.value === 'cheque';
+  document.getElementById(prefix + '-cheque-fields').hidden = !show;
+  if (mode) method.hidden = show;
+}
+
+function readChequeFields(prefix, amount, recorded, rows, currentId) {
+  const id = prefix + '-cheque-';
+  const get = key => document.getElementById(id + key).value.trim();
+  const digits = value => enDigits(value).replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+  const readDate = key => {
+    const raw = digits(readCalendarDateField(id + key));
+    if (!/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(raw)) return '';
+    const formatted = formatJalali(...parseJalali(raw));
+    return isoToJalaliStr(jalaliStrToISO(formatted)) === formatted ? formatted : '';
+  };
+  const fields = Object.fromEntries(Object.keys(CHEQUE_FIELDS).map(key => [key, get(key)]));
+  fields.sayad_id = digits(fields.sayad_id);
+  const due = readDate('due');
+  const status = Number(get('status'));
+  const sayad = Number(get('sayad'));
+  const cleared = status === 1 ? readDate('cleared') : '';
+  if (!/^\d{16}$/.test(fields.sayad_id)) throw new Error('شناسه صیادی باید ۱۶ رقم باشد');
+  if (!due) throw new Error('تاریخ سررسید معتبر وارد کن');
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('مبلغ چک را وارد کن');
+  if (!CHEQUE_STATUS[status] || !CHEQUE_BANK_STATUS[sayad]) throw new Error('وضعیت چک معتبر نیست');
+  if (status === 1 && !cleared) throw new Error('تاریخ وصول معتبر وارد کن');
+  if (rows.some(row => String(row.id) !== String(currentId) && row.cheque?.sayad_id === fields.sayad_id)) {
+    throw new Error('این شناسه صیادی قبلاً در همین بخش ثبت شده است');
+  }
+  return { ...fields, amount, recorded, due, status, sayad, cleared };
+}
+
+function chequeStatusHtml(cheque) {
+  return `<span class="payment-method-chip">${cheque.handed_off ? 'واگذاری: ' + (CHEQUE_HANDOFF_STATUS[cheque.handoff_status] || '') : CHEQUE_STATUS[cheque.status] || ''} · صیاد: ${CHEQUE_BANK_STATUS[cheque.sayad] || ''} · سررسید ${escapeHtml(DateService.disp(cheque.due) || '')}</span>`;
+}
+
+const CHEQUE_HANDOFF_STATUS = {
+  pending: 'در انتظار ثبت یا تأیید تأمین‌کننده',
+  confirmed: 'تأیید تأمین‌کننده',
+  cleared: 'وصول شده',
+  bounced: 'برگشتی',
+  cancelled: 'لغو و عودت',
+};
+
+function chequeHandoffExpense(paymentId) {
+  return (_db.expenses || []).find(expense =>
+    expense.source === 'supplier_payment' && String(expense.cheque_handoff?.payment_id) === String(paymentId));
+}
+
+function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, note) {
+  const payment = (_db.payments || []).find(row => String(row.id) === String(paymentId));
+  const cheque = payment?.cheque;
+  if (!cheque) throw new Error('چک دریافتی پیدا نشد');
+  const existing = chequeHandoffExpense(paymentId);
+  const previous = existing?.cheque_handoff;
+  if ((!previous || previous.status === 'cancelled') && (cheque.status !== 0 || payment.amount > 0)) {
+    throw new Error('فقط چک در انتظار وصول را می‌توان واگذار کرد');
+  }
+  const supplier = _suppliersForFinance().find(row => String(row.id) === String(supplierId));
+  if (!supplier) {
+    throw new Error('تأمین‌کننده را انتخاب کن');
+  }
+  if (!['direct', 'transfer'].includes(route) || !Object.hasOwn(CHEQUE_HANDOFF_STATUS, status)) {
+    throw new Error('مسیر و وضعیت واگذاری را انتخاب کن');
+  }
+  if (previous && previous.status !== 'cancelled' &&
+      (String(existing.supplier_id) !== String(supplierId) || previous.route !== route)) {
+    throw new Error('برای تغییر تأمین‌کننده یا مسیر، ابتدا لغو و عودت واگذاری قبلی را ثبت کن');
+  }
+  if (route === 'transfer' && cheque.sayad !== 3 && status !== 'cancelled') {
+    throw new Error('ابتدا دریافت چک به نام خودت را در صیاد تأیید و وضعیت آن را در تیم‌پالس ثبت کن');
+  }
+  if (route === 'direct' && [2, 3].includes(cheque.sayad) && status !== 'cancelled') {
+    throw new Error('برای چکی که به نام خودت در صیاد ثبت شده، مسیر انتقال را انتخاب کن');
+  }
+  const allowed = {
+    pending: ['pending', 'confirmed', 'cancelled'],
+    confirmed: ['confirmed', 'cleared', 'bounced', 'cancelled'],
+    cleared: ['cleared'],
+    bounced: ['bounced', 'cancelled'],
+    cancelled: ['cancelled', 'pending', 'confirmed'],
+  };
+  if (!(previous ? allowed[previous.status] : ['pending', 'confirmed']).includes(status)) {
+    throw new Error('ابتدا تأیید تأمین‌کننده در صیاد را ثبت کن');
+  }
+  if ((_db.expenses || []).some(row => row !== existing && row.cheque?.sayad_id === cheque.sayad_id)) {
+    throw new Error('این چک قبلاً در پرداخت‌های تأمین‌کننده ثبت شده است');
+  }
+  const cleared = status === 'cleared' ? date : '';
+  if (status === 'cleared') {
+    const normalized = String(date || '');
+    const parsed = parseJalali(normalized);
+    if (!parsed || isoToJalaliStr(jalaliStrToISO(normalized)) !== formatJalali(...parsed)) {
+      throw new Error('تاریخ وصول معتبر وارد کن');
+    }
+  }
+  const wasCleared = previous?.status === 'cleared';
+  const faceAmount = Number(cheque.amount);
+  if (!Number.isFinite(faceAmount) || faceAmount <= 0) throw new Error('مبلغ چک معتبر نیست');
+  const amount = cleared ? faceAmount : 0;
+  const handoff = {
+    payment_id: payment.id,
+    route,
+    status,
+    started: previous && previous.status !== 'cancelled' ? previous.started : formatJalali(...todayJalali()),
+  };
+  const effectiveDate = cleared || handoff.started;
+  _syncSupplierPaymentExpense({
+    id: existing?.supplier_payment_id || existing?.id,
+    expense_id: existing?.id,
+    supplier_id: supplierId,
+    amount,
+    currency: payment.currency,
+    date_jalali: effectiveDate,
+    payment_method: 'واگذاری چک مشتری',
+    note,
+    cheque_handoff: handoff,
+    cheque: { ...cheque, beneficiary: [supplier.name, supplier.lname].filter(Boolean).join(' '), beneficiary_id: '',
+      status: cleared ? 1 : status === 'bounced' ? 2 : status === 'cancelled' ? 3 : 0,
+      sayad: ['confirmed', 'cleared', 'bounced'].includes(status) ? 3 : 0, cleared },
+  });
+  Object.assign(payment, {
+    amount,
+    date_jalali: cleared || cheque.recorded,
+    updated_at: new Date().toISOString(),
+    cheque: { ...cheque, status: cleared ? 1 : status === 'bounced' || previous?.status === 'bounced' ? 2 : 0, cleared,
+      handed_off: status !== 'cancelled', handoff_status: status },
+  });
+  if (cleared) payment.account_id = null;
+  _enqueueDurableBusinessDelta('payments', payment, 'upsert');
+  if (cleared && !wasCleared) _reconcileStudentPaymentReminders(payment.student_id, payment);
+  _save(true, { urgent: true });
+}
+
 function _syncSupplierPaymentExpense(payment) {
   if (!payment) return null;
   if (!payment.id) payment.id = _nextId('expenses');
@@ -183,6 +360,8 @@ function _syncSupplierPaymentExpense(payment) {
     date_jalali: payment.date_jalali || '',
     category: 'خرید از تامین‌کننده',
     payment_method: payment.payment_method || 'پرداخت تامین‌کننده',
+    ...(payment.cheque ? { cheque: payment.cheque } : {}),
+    ...(payment.cheque_handoff ? { cheque_handoff: payment.cheque_handoff } : {}),
     account_id: payment.account_id || null,
     description: payment.note || title,
     source: 'supplier_payment',
@@ -4279,8 +4458,8 @@ window.api = {
   },
 
   payments: {
-    add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||_mainCurrency(),date_jalali:p.date,method:p.method||'',account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true}); },
-    update: (p)=>{ const pay=_db.payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,currency:p.currency??pay.currency,date_jalali:p.date??pay.date_jalali,method:p.method??pay.method,account_id:Object.prototype.hasOwnProperty.call(p,'account_id')?p.account_id:pay.account_id,note:p.note??pay.note,package_id:Object.prototype.hasOwnProperty.call(p,'package_id')?p.package_id:pay.package_id,updated_at:new Date().toISOString()});_enqueueDurableBusinessDelta('payments', pay, 'upsert');_reconcileStudentPaymentReminders(pay.student_id, pay);_save(true,{urgent:true});} return _P({ok:true}); },
+    add: (p)=>{ const createdAt=new Date().toISOString(); const row={id:_nextId('payments'),package_id:p.package_id||null,student_id:p.student_id,amount:p.amount,currency:p.currency||_mainCurrency(),date_jalali:p.date,method:p.method||'',...(p.cheque ? {cheque:p.cheque} : {}),account_id:p.account_id||null,note:p.note||'',created_at:createdAt,updated_at:createdAt}; _db.payments.push(row); _enqueueDurableBusinessDelta('payments', row, 'upsert'); if(!row.cheque || row.amount > 0) _reconcileStudentPaymentReminders(p.student_id, row); _save(true,{urgent:true}); return _P({ok:true}); },
+    update: (p)=>{ const pay=_db.payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,currency:p.currency??pay.currency,date_jalali:p.date??pay.date_jalali,method:p.method??pay.method,...(p.cheque ? {cheque:p.cheque} : {}),account_id:Object.prototype.hasOwnProperty.call(p,'account_id')?p.account_id:pay.account_id,note:p.note??pay.note,package_id:Object.prototype.hasOwnProperty.call(p,'package_id')?p.package_id:pay.package_id,updated_at:new Date().toISOString()});_enqueueDurableBusinessDelta('payments', pay, 'upsert');if(!pay.cheque || pay.amount > 0) _reconcileStudentPaymentReminders(pay.student_id, pay);_save(true,{urgent:true});} return _P({ok:true}); },
     delete: (id)=>{ const row=(_db.payments||[]).find(x=>x.id===id); _db.payments=_db.payments.filter(x=>x.id!==id); if(row) _enqueueDurableBusinessDelta('payments', row, 'delete'); _save(); return _P({ok:true}); },
     getByStudent: (sid)=>_P(_sortPaymentsNewestFirst(_rowsForStudent('payments',sid)).map(p=>{const pkg=_db.packages.find(x=>x.id===p.package_id);const pt=pkg?(_db.package_types||[]).find(t=>String(t.id)===String(pkg.type_id)):null;const account=(_db.financial_accounts||[]).find(a=>String(a.id)===String(p.account_id));return{...p,pkg_label:pt?pt.label:'مانده فعلی',account_label:account?account.name:''};})),
     getAll: ()=>{
@@ -9587,16 +9766,16 @@ function _getInitialPage() {
   try { fromStorage = localStorage.getItem('tp_last_page') || ''; } catch (e) { fromStorage = ''; }
   // Closing a PWA/Android WebView keeps the last hash AND sessionStorage, so
   // "fresh session" is not a reliable signal. If the hash is empty or matches
-  // the last visited page, this is a reopen — land on the dashboard (home).
+  // the last visited page, this is a reopen - land on the task list.
   // A different hash (notification / pasted link) is still honored.
   const leftoverRestore = !fromHash || fromHash === fromStorage;
   if (leftoverRestore) {
-    try { localStorage.setItem('tp_last_page', 'home'); } catch (e) {}
-    try { history.replaceState(null, '', '#home'); } catch (e) {}
-    return 'home';
+    try { localStorage.setItem('tp_last_page', 'todolist'); } catch (e) {}
+    try { history.replaceState(null, '', '#todolist'); } catch (e) {}
+    return 'todolist';
   }
   if (fromHash && _SAFE_RESTORE_PAGES.includes(fromHash)) return fromHash;
-  return 'home';
+  return 'todolist';
 }
 let currentPage = _getInitialPage();
 let _studentsTab = 'sessions';
@@ -11902,7 +12081,6 @@ async function renderPage() {
   // صفحه‌ی تقویم با فهرست کارها ادغام شد (۱۴۰۵/۰۹/۱۲): تقویم ماه داخل فهرست کارها باز می‌شود
   if (currentPage === 'calendar') {
     currentPage = 'todolist';
-    window._tpTodoCalOpenOnLoad = true;
     if (typeof _tpTodoCalSetMode === 'function') { _tpTodoCalMode = 'month'; _tpTodoCalYM = null; }
     updatePageTitle();
   }

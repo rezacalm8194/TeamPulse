@@ -53,10 +53,14 @@ function initialPage({ hash, search = '', last = '' }) {
   return vm.runInContext('_getInitialPage()', sandbox);
 }
 
-test('a shortcut opens its page even if it was the last page; plain reopen still lands home', () => {
+test('ordinary launches open the task list and explicit links keep their destination', () => {
   assert.equal(initialPage({ hash: '#todolist', search: '?shortcut=1', last: 'todolist' }), 'todolist');
-  assert.equal(initialPage({ hash: '#todolist', last: 'todolist' }), 'home');
-  assert.equal(initialPage({ hash: '#nope', search: '?shortcut=1' }), 'home');
+  assert.equal(initialPage({ hash: '#habits', search: '?shortcut=1', last: 'habits' }), 'habits');
+  assert.equal(initialPage({ hash: '#instructions/5', last: 'instructions' }), 'instructions');
+  assert.equal(initialPage({ hash: '#home', last: 'habits' }), 'home');
+  assert.equal(initialPage({ hash: '', search: '?installed=v3' }), 'todolist');
+  assert.equal(initialPage({ hash: '#habits', last: 'habits' }), 'todolist');
+  assert.equal(initialPage({ hash: '#nope', search: '?shortcut=1' }), 'todolist');
 });
 
 test('theme follows the device until the user chooses, and keeps toggle state in sync', () => {

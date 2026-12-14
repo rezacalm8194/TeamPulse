@@ -117,9 +117,9 @@ test('desktop push uses PNG assets and in-app fallback', () => {
   assert.equal(fs.existsSync(path.join(root, 'notification-badge.png')), true);
 });
 
-test('reopening the app lands on home, not the leftover last page', () => {
+test('reopening the app lands on the task list, subject to team access', () => {
   assert.match(appJs, /const leftoverRestore = !fromHash \|\| fromHash === fromStorage;/);
-  assert.match(appJs, /history\.replaceState\(null, '', '#home'\)/);
+  assert.match(appJs, /history\.replaceState\(null, '', '#todolist'\)/);
   assert.match(appJs, /if \(!_teamCan\(currentPage\)\) \{/);
   assert.match(appJs, /currentPage = _teamDefaultPage\(\);/);
   assert.doesNotMatch(appJs, /tp_session_alive/);
