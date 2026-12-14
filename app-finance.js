@@ -250,14 +250,15 @@ async function openChequeHandoff(id) {
       </div>
       <div class="form-group full">
         <p class="tp-field-hint">اگر مشتری هنوز چک را ثبت نکرده، می‌تواند برگ چک و ثبت صیاد را به نام تأمین‌کننده انجام دهد. اگر چک به نام توست، ابتدا دریافت را تأیید کن و سپس از گزینه «انتقال چک» در صیاد استفاده کن. تأمین‌کننده در هر دو مسیر باید دریافت را در صیاد تأیید کند.</p>
-        <a href="https://cbi.ir/page/20914.aspx" target="_blank" rel="noopener noreferrer">راهنمای بانک مرکزی</a>
-        <a href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">بررسی ثبت به نام ذی‌نفع</a>
+        <div class="cheque-bank-actions"><a class="btn btn-ghost btn-sm" href="https://cbi.ir/page/20914.aspx" target="_blank" rel="noopener noreferrer">راهنمای بانک مرکزی ↗</a>
+        <a class="btn btn-primary btn-sm" href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">استعلام ثبت به نام ذی‌نفع ↗</a></div>
       </div>
       <div class="form-group">
         <label class="form-label" for="ch-status">وضعیت واگذاری (ثبت دستی)</label>
         <select class="form-select" id="ch-status">${Object.entries(CHEQUE_HANDOFF_STATUS).map(([key, label]) =>
           `<option value="${key}" ${key === currentStatus ? 'selected' : ''}>${label}</option>`).join('')}</select>
       </div>
+      ${chequeReminderOptionsHtml('ch-reminder', p.cheque.remind_days)}
       <div class="form-group">${calendarDateFieldHtml('ch-date', escapeHtml(p.cheque.cleared || ''), 'تاریخ وصول', false)}</div>
       <div class="form-group full">
         <label class="form-label" for="ch-note">یادداشت یا شماره پیگیری انتقال</label>
@@ -275,7 +276,7 @@ async function openChequeHandoff(id) {
 async function saveChequeHandoff(id) {
   const get = key => document.getElementById('ch-' + key)?.value || '';
   try {
-    saveChequeHandoffRecord(id, get('supplier'), get('route'), get('status'), readCalendarDateField('ch-date'), get('note').trim());
+    saveChequeHandoffRecord(id, get('supplier'), get('route'), get('status'), readCalendarDateField('ch-date'), get('note').trim(), get('reminder') === '' ? null : Number(get('reminder')));
   } catch (error) {
     showToast(error.message, 'error');
     return;
@@ -388,7 +389,7 @@ async function deletePayment(id, context) {
   };
   await _tpUndoableDelete({
     label: 'پرداخت حذف شد',
-    collections: ['payments'],
+    collections: ['payments', 'reminders'],
     run: () => window.api.payments.delete(id),
     refresh: rerender,
   });
@@ -851,6 +852,7 @@ async function openGeneralPaymentModal() {
     <div class="form-grid">
       <div class="form-group full">
         <label class="form-label">${_entityWord()} *</label>
+        <input class="form-input" id="gp-student-search" type="search" aria-label="جست‌وجوی مشتری" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه" oninput="filterReceiptCustomers()">
         <select class="form-select" id="gp-student" onchange="updateGeneralPaymentPkgs()">${studentOptions}</select>
       </div>
       <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-6px"></div>
@@ -900,6 +902,25 @@ async function openGeneralPaymentModal() {
 }
 
 
+function financeCustomerSearchMatch(customer, query) {
+  const normalized = _tpSearchNormalize(query).trim();
+  const name = customer.lname === undefined ? customer.name : [customer.name, customer.lname].filter(Boolean).join(' ');
+  return [name, customer.phone, customer.organization_name].some(value =>
+    _tpSearchNormalize(value).includes(normalized));
+}
+
+function filterReceiptCustomers() {
+  const select = document.getElementById('gp-student');
+  const previous = select.value;
+  const query = document.getElementById('gp-student-search').value;
+  const matches = _studentsForFinance().filter(customer => financeCustomerSearchMatch(customer, query));
+  select.innerHTML = '<option value="">' + (matches.length ? 'انتخاب مشتری' : 'مشتری پیدا نشد') + '</option>' +
+    matches.map(customer => `<option value="${Number(customer.id)}">${escapeHtml([customer.name, customer.lname].filter(Boolean).join(' '))}</option>`).join('');
+  if (matches.some(customer => String(customer.id) === previous)) select.value = previous;
+  else if (matches.length === 1) select.value = String(matches[0].id);
+  updateGeneralPaymentPkgs();
+}
+
 function updateGeneralPaymentPkgs() {
   const sid = +document.getElementById('gp-student')?.value;
   const s = _resolveStudentFinanceSummary(sid);
@@ -918,6 +939,7 @@ async function saveGeneralPayment() {
   const pkgId = document.getElementById('gp-pkg')?.value;
   const amount = +(document.getElementById('gp-amount')?.value || 0);
   const date = document.getElementById('gp-date')?.value;
+  if (!studentId) { showToast('مشتری را انتخاب کن', 'error'); return; }
   if (!pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
   if (!amount || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
@@ -1490,7 +1512,12 @@ async function renderPayments(search = '') {
   } else if (tab === 'payments') {
     const allPayments = await window.api.payments.getAll();
     let payments = allPayments;
-    if (q) payments = payments.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
+    if (q) {
+      const customers = new Map((_db.students || []).map(customer => [String(customer.id), customer]));
+      const normalized = _tpSearchNormalize(q);
+      payments = payments.filter(p => financeCustomerSearchMatch(customers.get(String(p.student_id)) || p, q) ||
+        [p.cheque?.sayad_id, p.cheque?.serial].some(value => _tpSearchNormalize(value).includes(normalized)));
+    }
     payments = filterIncomeRows('payments', payments);
     payments = _filterPaymentsHistoryView(payments);
     payments = _sortPaymentsNewestFirst(payments);

@@ -977,7 +977,7 @@ async function deleteSupplierPayment(id) {
     if (typeof _tpUndoableDelete === 'function') {
       await _tpUndoableDelete({
         label: 'پرداخت حذف شد',
-        collections: ['expenses'],
+        collections: ['expenses', 'reminders'],
         run: async () => { _removeSupplierPaymentExpense(expense); },
         refresh,
       });

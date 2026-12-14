@@ -535,7 +535,8 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
   }
 
   for (const r of (userData?.reminders || [])) {
-    if (r.done || !isPaymentReminder(r) || reminderPausedByArchive(r, userData)) continue;
+    if (r.done) continue;
+    if (r.source !== 'cheque_due' && (!isPaymentReminder(r) || reminderPausedByArchive(r, userData))) continue;
     const key = `financial:${accountId}:${r.id}:${r.due_date_jalali}`;
     if (delivered.has(key)) continue;
     const dueMs = dailyFireMs(r.due_date_jalali, today);
@@ -547,7 +548,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
       note: r.note || '',
       reminderId: r.id,
       personName: personNameFrom(userData?.students, r.student_id),
-      currency: String(userData?.meta?.mainCurrency || '').trim() || 'تومان',
+      currency: String(r.currency || userData?.meta?.mainCurrency || '').trim() || 'تومان',
     });
   }
   for (const r of (userData?.staff_reminders || [])) {
