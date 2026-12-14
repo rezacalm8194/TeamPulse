@@ -55,7 +55,7 @@ function _plSideOfKind(kind) { return _plIsSupplierKind(kind) ? 'customer' : 'su
 function _plKindWords(kind) {
   return _plIsSupplierKind(kind)
     ? { party: 'تأمین‌کننده', where: '«مشتریان ← صورتحساب‌های دریافتی»' }
-    : { party: 'مشتری', where: '«تأمین‌کنندگان ← صورتحساب‌های دریافتی»' };
+    : { party: 'مشتری', where: '«تأمین‌کنندگان ← حساب‌ها ← صورتحساب‌های دریافتی»' };
 }
 
 function _plCloseOverlay() {
@@ -712,6 +712,24 @@ async function openDiscoverStatement(pk) {
 
 // صفحه‌ی ثابت «📥 صورتحساب‌های دریافتی» (تب تأمین‌کنندگان): همیشه دیده می‌شود، حتی وقتی خالی است،
 // تا جای صورتحساب‌ها برای کاربر (و مدیر سایت هنگام «ورود به حساب») معلوم باشد. خطاها هم نمایش داده می‌شوند.
+function _plShowSupplierInboxCount(rows) {
+  const badge = document.getElementById('supplier-inbox-count');
+  if (!badge) return;
+  const count = rows.filter(row => !_plIsSupplierKind(row.party_kind) && !row.seen_at).length;
+  badge.hidden = !count;
+  badge.textContent = count ? fa(count) : '';
+}
+
+async function _plUpdateSupplierInboxCount() {
+  const badge = document.getElementById('supplier-inbox-count');
+  if (!badge || _plIsTeamSession()) return;
+  const ws = _plWorkspace();
+  const result = await _plApi('/statements/received?workspace=' + encodeURIComponent(ws));
+  if (result.ok && ws === _plWorkspace() && badge === document.getElementById('supplier-inbox-count')) {
+    _plShowSupplierInboxCount(result.data.statements || []);
+  }
+}
+
 async function _tpRenderPartyInboxPage(boxId, side) {
   const box = document.getElementById(boxId);
   if (!box) return;
@@ -732,6 +750,7 @@ async function _tpRenderPartyInboxPage(boxId, side) {
   }
   const links = (ln.ok ? ln.data.links || [] : []).filter(l => l.role === 'receiver' && _plIsSupplierKind(l.party_kind) === customerSide);
   const statements = (st.data.statements || []).filter(s => _plIsSupplierKind(s.party_kind) === customerSide);
+  if (!customerSide) _plShowSupplierInboxCount(statements);
   const incoming = inc.filter(i => _plIsSupplierKind(i.party_kind) === customerSide);
   const byLink = new Map();
   statements.forEach(s => { if (!byLink.has(s.link_id)) byLink.set(s.link_id, []); byLink.get(s.link_id).push(s); });

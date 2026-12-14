@@ -71,16 +71,24 @@ function suppliersTabsHtml(tab) {
     ['suppliers', '🏭 تامین‌کنندگان'],
     ['buys', '🛍 خریدها'],
     ['payments', '💸 پرداخت‌ها'],
-    ['debts', '📋 بدهی‌ها'],
-    // صورتحساب‌هایی که کسب‌وکارهای متصل برای این حساب فرستاده‌اند (app-partylinks.js) — همیشه در دسترس
-    ['inbox', '📥 صورتحساب‌های دریافتی'],
+    ['debts', 'حساب‌ها'],
   ];
+  const active = tab === 'inbox' ? 'debts' : tab;
   const btns = tabs.map(([id, label]) =>
-    `<button type="button" class="${tab === id ? 'active' : ''}" role="tab" aria-selected="${tab === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
+    `<button type="button" class="${active === id ? 'active' : ''}" role="tab" aria-selected="${active === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
   ).join('');
   return `<div class="payments-toolbar account-tabs-toolbar">
     <div class="payments-segmented" role="tablist" aria-label="تامین‌کنندگان">
       ${btns}
+    </div>
+  </div>`;
+}
+
+function supplierAccountTabsHtml(tab) {
+  return `<div class="payments-toolbar account-tabs-toolbar">
+    <div class="payments-segmented" role="tablist" aria-label="حساب‌های تأمین‌کنندگان">
+      <button type="button" class="${tab === 'debts' ? 'active' : ''}" role="tab" aria-selected="${tab === 'debts'}" onclick="_tpSuppliersTab('debts')">مانده حساب‌ها</button>
+      <button type="button" class="${tab === 'inbox' ? 'active' : ''}" role="tab" aria-selected="${tab === 'inbox'}" onclick="_tpSuppliersTab('inbox')">صورتحساب‌های دریافتی <span id="supplier-inbox-count" class="pl-badge" hidden></span></button>
     </div>
   </div>`;
 }
@@ -478,7 +486,7 @@ function _renderSuppliersDebtsTab(search) {
   let rows = _suppliersForFinance().map(s => {
     const sum = _supplierListSummary(s.id);
     return { ...s, ...sum };
-  }).filter(r => Number(r.balance) > 0);
+  });
   if (q) {
     rows = rows.filter(s => `${s.name} ${s.lname} ${s.phone}`.toLowerCase().includes(q));
   }
@@ -487,11 +495,11 @@ function _renderSuppliersDebtsTab(search) {
   const slice = _visibleSuppliersSlice('debts', rows);
   const showMoney = _suppliersSeeMoney();
 
-  let html = `${suppliersTabsHtml('debts')}<div class="table-card tbl-responsive supplier-debts-table">
-    <div class="table-header"><span class="title">📋 بدهی به تامین‌کنندگان (${fa(rows.length)} نفر)</span></div>`;
+  let html = `${suppliersTabsHtml('debts')}${supplierAccountTabsHtml('debts')}<div class="table-card tbl-responsive supplier-debts-table">
+    <div class="table-header"><span class="title">📋 مانده حساب تأمین‌کنندگان (${fa(rows.length)} نفر)</span></div>`;
 
   if (!slice.rows.length) {
-    html += `<div class="empty"><span>✓</span>بدهی باز به تامین‌کننده ندارید</div>`;
+    html += `<div class="empty"><span>✓</span>حسابی برای نمایش وجود ندارد</div>`;
   } else {
     html += `<table><thead><tr>
       <th>تامین‌کننده</th><th>تماس</th>
@@ -500,7 +508,7 @@ function _renderSuppliersDebtsTab(search) {
     </tr></thead><tbody>`;
     for (const s of slice.rows) {
       html += `<tr>
-        <td data-label="تامین‌کننده" style="font-weight:500">${escapeHtml(_supplierDisplayName(s))}</td>
+        <td data-label="تامین‌کننده" style="font-weight:500"><button class="btn btn-ghost btn-sm" onclick="openSupplierTransactions(${Number(s.id)})">${escapeHtml(_supplierDisplayName(s))}</button></td>
         <td data-label="تماس">${escapeHtml(s.phone || '—')}</td>
         ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(s.purchaseToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(s.paidToman, _mainCurrency())}</td>` : ''}
@@ -526,7 +534,7 @@ async function renderSuppliers(search) {
   const tab = _suppliersTab || 'suppliers';
   updateTopbarActions(suppliersTopbarHtml(tab, search));
   if (tab === 'inbox') {
-    setContent(`${suppliersTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
+    setContent(`${suppliersTabsHtml('inbox')}${supplierAccountTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
     try {
       await _tpEnsureChunk('app-partylinks.js');
       if (currentPage === 'suppliers' && _suppliersTab === 'inbox' && typeof window._tpRenderPartyInboxPage === 'function') {
@@ -572,6 +580,9 @@ async function renderSuppliers(search) {
   } catch (e) { /* offline */ }
 
   setContent(html);
+  if (tab === 'debts') {
+    _tpEnsureChunk('app-partylinks.js').then(() => window._plUpdateSupplierInboxCount?.()).catch(() => {});
+  }
   if (search) {
     requestAnimationFrame(() => {
       const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
