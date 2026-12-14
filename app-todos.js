@@ -4470,12 +4470,14 @@ function renderTodoList(options = {}) {
           <span data-todo-title style="font-size:13px;font-weight:${t.done?'400':'600'};text-decoration:${t.done?'line-through':'none'};color:${titleColor}">
             ${escapeHtml(t.title)}
           </span>
-          ${cat ? `<span class="tp-todo-category-badge" style="--cat:${cat.color}">${cat.key === 'clients' ? 'امور مشتریان' : cat.label}</span>` : ''}
+          ${cat?.key === 'clients'
+            ? (_todoCustomerGotoChipHtml(t, cat) || `<span class="tp-todo-category-badge" style="--cat:${cat.color}">امور مشتریان</span>`)
+            : (cat ? `<span class="tp-todo-category-badge" style="--cat:${cat.color}">${cat.label}</span>` : '')}
           ${_todoSubtaskBadgeHtml(t)}
           ${_todoFormBadgeHtml(t)}
           ${t.sync_gcal ? _todoCalendarDeliveryHtml(t) : ''}
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
-          ${_todoCustomerGotoChipHtml(t)}
+          ${cat?.key === 'clients' ? '' : _todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
           ${goal ? '<span class="tp-chip">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
               + (t.goal_action_kind === 'micro'
@@ -8762,12 +8764,14 @@ function _tpSetLinkHtml(box, html) {
   box.innerHTML = html;
 }
 // نشان «👥 مشتری» روی کارت کارِ وصل‌شده؛ کلیک = رفتن به ستون همان مشتری در بُرد جلسات (۱۴۰۵/۰۹/۱۷).
-function _todoCustomerGotoChipHtml(t) {
-  if (!t || t.student_id == null || t.student_id === '') return '';
-  const s = _todoCustomerById(t.student_id);
-  if (!s || s.deleted_at) return '';
-  const name = _todoCustomerName(s);
-  return `<button type="button" class="tp-chip tp-cust-goto" onclick="_todoGotoCustomerColumn(event,${Number(s.id)})" title="رفتن به ستون ${escapeHtml(name)} در امور مشتریان">👥 ${escapeHtml(name)}</button>`;
+function _todoCustomerGotoChipHtml(t, category) {
+  const sid = Number(t?.student_id);
+  if (!Number.isSafeInteger(sid) || sid <= 0 || !_teamCan('students')) return '';
+  const s = _todoCustomerById(sid);
+  if (s?.deleted_at || (!s && !category)) return '';
+  const name = s ? _todoCustomerName(s) : '';
+  const title = name ? `باز کردن ${name} در امور مشتریان` : 'باز کردن مشتری مرتبط در امور مشتریان';
+  return `<button type="button" ${category ? `class="tp-todo-category-badge tp-cust-goto" style="--cat:${category.color}"` : 'class="tp-chip tp-cust-goto"'} onclick="_todoGotoCustomerColumn(event,${sid})" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${category ? 'امور مشتریان ↗' : '👥 ' + escapeHtml(name)}</button>`;
 }
 function _todoGotoCustomerColumn(ev, sid) {
   try { if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); } } catch (_) {}
