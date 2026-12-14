@@ -84,6 +84,20 @@ test('month panel (jalali): آذر ۱۴۰۵ has 30 days, dots by category, futur
   assert.equal(idx2[14050925].total, 1, 'future repeat previews counted when enabled');
 });
 
+test('past dates stay selectable and reveal their calendar details only when selected', () => {
+  const sb = sandbox('jalali', []);
+  const day = sb._tpTodoCalMonthDays(sb._tpTodoCalCurYM())[10];
+  sb._db.todos.push({ id: 1, date_jalali: day, category: 'personal', title: 'Past task' });
+  sb._tpTodoCalDetail = true;
+  const before = sb._tpTodoCalPanelHtml();
+  assert.ok(before.includes(`class="tp-cal-cell is-past" onclick="_tpTodoCalPickDay('${day}')" aria-pressed="false"`));
+  assert.ok(!before.includes('Past task'));
+  sb._tpTodoSelectedDay = () => day;
+  const after = sb._tpTodoCalPanelHtml();
+  assert.ok(after.includes(`class="tp-cal-cell is-sel is-past" onclick="_tpTodoCalPickDay('${day}')" aria-pressed="true"`));
+  assert.ok(after.includes('Past task'));
+});
+
 test('year panel renders 12 months; gregorian account uses gregorian months', () => {
   const sb = sandbox('jalali', sample);
   sb._tpTodoCalMode = 'year';
