@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa5c232eec1';
+const TP_ASSET_V = 'tp8a98bcd114';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22600,6 +22600,35 @@ function shiftPicture(source) {
   return canvas.toDataURL('image/jpeg',0.78);
 }
 
+async function saveStaffProfilePhoto(staffId, input) {
+  const file = input?.files?.[0];
+  if (!file || file.size > 15 * 1024 * 1024) throw Error('یک عکس با حجم حداکثر ۱۵ مگابایت انتخاب کن');
+  const image = new Image();
+  image.src = await shiftReadFile(file);
+  await image.decode();
+  if (!input.isConnected) return false;
+  await shiftRequest('portrait', staffId, { photo: shiftPicture(image) });
+  return true;
+}
+
+async function saveStaffProfilePhotoFromEdit(staffId) {
+  if (_isTeamGuest()) return;
+  const input = document.getElementById('st-profile-photo');
+  const button = document.getElementById('st-profile-save');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    if (!(await saveStaffProfilePhoto(staffId, input))) return;
+    if (input.isConnected) input.value = '';
+    showToast('عکس پروفایل ذخیره شد', 'success');
+    await refreshStaffShifts();
+  } catch (error) {
+    showToast(error.message || 'ذخیره عکس انجام نشد', 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function openStaffShifts(staff, before) {
   const guest = _isTeamGuest();
   const person = (_db.staff||[]).find(s=>String(s.id)===String(staff));
@@ -22770,16 +22799,6 @@ async function openStaffShifts(staff, before) {
           if(root.isConnected) await camera();
         },true);
       }
-    } else {
-      root.innerHTML='<label>عکس پروفایل پرسنل<input type="file" class="form-input" id="shift-profile" accept="image/*"></label>';
-      button('ذخیره عکس',async()=>{
-        const file=find('shift-profile').files[0];
-        if(!file || file.size>15*1024*1024) throw Error('عکس تا ۱۵ مگابایت انتخاب کنید');
-        const image=new Image();
-        image.src=await shiftReadFile(file);
-        await image.decode();
-        await save('portrait',{photo:shiftPicture(image)});
-      });
     }
     root.append(rows.length?'سوابق و گزارش‌ها':'هنوز فعالیتی ثبت نشده است');
     rows.forEach(row=>button(shiftLabel(row),()=>detail(row.id)));
@@ -22831,7 +22850,7 @@ function _financeNavHtml() {
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
   const staffIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.5-6 5.5-6s5 2 5.5 6M16 8h5m-2.5-2.5v5"/></svg>';
-  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرداختی پرسنل</span></button><button class="finance-nav-btn" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارهای مالی</span></button></div></nav>`;
+  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرسنل</span></button><button class="finance-nav-btn" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارهای مالی</span></button></div></nav>`;
 }
 function openFinanceDestination(destination) {
   if(destination==='expense'){openExpenseManager();return;}

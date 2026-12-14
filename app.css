@@ -6877,8 +6877,8 @@ body.light .tp-todo-sticky { background:var(--bg); }
 .tp-quick-free-row span[dir="ltr"] { direction:ltr; unicode-bidi:isolate; font-variant-numeric:tabular-nums; color:var(--green); font-weight:700; }
 .todo-ff.tp-ff-missing { border-color:rgba(251,146,60,.75) !important; background:rgba(251,146,60,.06) !important; }
 .tp-ff-missing-note { font-size:11px; color:#fb923c; margin-top:6px; line-height:1.8; }
-.tp-day-add { font-family:var(--font); min-height:32px; padding:4px 9px; border-radius:8px; border:1px solid var(--border2); background:var(--bg2); color:var(--accent2); font-size:12px; font-weight:700; white-space:nowrap; cursor:pointer; }
-.tp-day-add:hover { border-color:var(--accent); color:var(--accent2); background:rgba(124,106,247,.06); }
+.tp-todo-add { display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:12px; background:#6754db; color:#fff; font:700 26px/1 var(--font); cursor:pointer; }
+.tp-todo-add:hover { background:#5845c7; }
 /* v2k: انتخاب فیلدهای «در لیست» در فرم کار + رنگ autofill در تم تیره */
 .tp-ff-label { display:flex !important; align-items:center; justify-content:space-between; gap:6px; }
 .tp-ff-eye { font-family:var(--font); flex:0 0 auto; font-size:10px; font-weight:700; line-height:1; padding:3px 7px; border-radius:999px; border:1px dashed var(--border2); background:transparent; color:var(--text3); cursor:pointer; opacity:.75; }
@@ -6913,6 +6913,10 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 @keyframes tpCalSlide { from { opacity:0; transform:translateX(var(--tp-cal-from, 0)); } to { opacity:1; transform:none; } }
 .tp-cal-title:hover { background:var(--bg2); color:var(--accent2); }
 .tp-cal-tools { display:flex; align-items:center; gap:6px; }
+.tp-cal-options { position:relative; }
+.tp-cal-options > summary { display:grid; place-items:center; width:34px; min-height:34px; list-style:none; cursor:pointer; border:1px solid var(--border2); border-radius:8px; background:var(--bg2); color:var(--text); font-size:20px; }
+.tp-cal-options > summary::-webkit-details-marker { display:none; }
+.tp-cal-options-panel { position:absolute; inset-inline-end:0; top:calc(100% + 6px); z-index:5; display:grid; gap:8px; min-width:max-content; padding:8px; border:1px solid var(--border2); border-radius:10px; background:var(--bg2); box-shadow:0 6px 18px rgba(0,0,0,.2); }
 .tp-cal-seg { display:inline-flex; padding:2px; border-radius:10px; background:var(--bg2); border:1px solid var(--border); }
 .tp-cal-seg button { font-family:var(--font); font-size:11px; font-weight:700; padding:4px 11px; border-radius:8px; border:none; background:transparent; color:var(--text2); cursor:pointer; }
 .tp-cal-seg button.is-on { background:var(--accent, #7c6af7); color:#fff; box-shadow:0 2px 8px rgba(124,106,247,.35); }
@@ -7187,7 +7191,7 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-ovb-chip:hover{background:var(--bg3)}
 .tp-ovb-chip.is-me{color:var(--text)}
 .tp-ovb-chip .tp-fold-chev{font-style:normal;font-size:10px;color:var(--text3);transition:transform .15s}
-.tp-ovb[open] .tp-ovb-chip .tp-fold-chev{transform:rotate(180deg)}
+.tp-ovb[open] .tp-ovb-head .tp-fold-chev{transform:rotate(180deg)}
 .tp-ovb-act{margin-inline-start:auto;font:600 11px/1 var(--font);padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text3);cursor:pointer}
 .tp-ovb-act:hover{color:var(--red);border-color:rgba(248,113,113,.4)}
 .tp-ovb-body{padding:0 6px 4px}
@@ -7469,3 +7473,8 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
   .tp-unified-search { gap: 7px; padding-inline: 8px; }
   .tp-unified-search input { font-size: 16px; }
 }
+
+.staff-avatar-edit { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.staff-avatar-edit img { display: block; }
+.staff-avatar-pencil { position: absolute; inset-inline-end: -4px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--bg2); border: 1px solid var(--border2); color: var(--text); font-size: 13px; line-height: 1; }
+.staff-avatar-edit:is(:hover, :focus-visible) .staff-avatar-pencil { border-color: var(--accent); color: var(--accent); }

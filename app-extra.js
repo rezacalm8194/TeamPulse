@@ -1311,10 +1311,10 @@ async function renderStaff() {
       html += `<tr${ended ? ' class="staff-row-ended"' : ''}>
         <td data-label="نام">
           <div class="name-cell">
-            <span id="shift-avatar-${s.id}">${avatar(s.name, i)}</span>
+            <button type="button" class="staff-avatar-edit" onclick="openStaffModal(${Number(s.id)})" aria-label="ویرایش ${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}" title="ویرایش پرسنل"><span id="shift-avatar-${s.id}">${avatar(s.name, i)}</span><span class="staff-avatar-pencil" aria-hidden="true">✎</span></button>
             <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
               ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml((s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش')}</div>
-                ${!_isTeamGuest() ? `<button class="btn btn-ghost btn-sm" onclick="openStaffShifts(${Number(s.id)})">عکس و فعالیت‌ها</button><div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}` : ''}
+                ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}` : ''}
               <div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
           </div>
         </td>
@@ -1330,6 +1330,7 @@ async function renderStaff() {
             <div class="row-menu-panel" id="${rowMenuId}">
               ${!isPaid ? `<div class="row-menu-item" onclick="openSalaryTransfer(${s.id})">💳 واریز حقوق</div><div class="row-menu-item" onclick="payStaffSalary(${s.id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✓ ثبت دستی پرداخت</div>` : `<div class="row-menu-item" onclick="payStaffSalary(${s.id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✓ ثبت پرداخت اصلاحی</div>`}
               <div class="row-menu-item" onclick="openStaffDetail(${s.id})">📊 جزئیات و آمار</div>
+              ${staffIsPersonnel(s) && !_isTeamGuest() ? `<div class="row-menu-item" onclick="openStaffShifts(${Number(s.id)})">فعالیت‌ها</div>` : ''}
               <div class="row-menu-item" onclick="openStaffModal(${s.id})">✏️ حساب و کتاب</div>
               <div class="row-menu-item" onclick="openSetStaffPassword(${s.id})">🔐 تغییر رمز</div>
               <div class="row-menu-item" onclick="setStaffActive(${s.id}, ${ended ? 'true' : 'false'})">${ended ? '▶ ازسرگیری همکاری' : '⏹ پایان همکاری'}</div>
@@ -2012,6 +2013,11 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
     ${!editing ? `<div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:12px;padding:12px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:4px">${isPersonnel ? 'پرسنل برای نقش‌ها، چک‌لیست و گزارش عملکرد استفاده می‌شود.' : 'عضو فقط طرف حساب پرداختی است و وارد چک‌لیست پرسنل نمی‌شود.'}</div>
       <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8">برای افزودن فوری فقط نام را وارد کن و ذخیره بزن. اگر خواستی، شماره تماس، کارت، مبلغ پرداخت و یادآوری را هم تکمیل کن.</div>
+    </div>` : ''}
+    ${editing && s && isPersonnel && !_isTeamGuest() ? `<div class="form-group">
+      <label class="form-label" for="st-profile-photo">عکس پروفایل</label>
+      <input type="file" class="form-input" id="st-profile-photo" accept="image/*">
+      <div><button type="button" class="btn btn-ghost btn-sm" id="st-profile-save" onclick="saveStaffProfilePhotoFromEdit(${Number(id)})">ذخیره عکس</button></div>
     </div>` : ''}
     <input type="hidden" id="st-person-type" value="${currentType}">
     <div class="form-grid">
