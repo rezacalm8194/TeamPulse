@@ -7455,8 +7455,9 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
   .cheque-queue-row .cheque-bank-actions { grid-column: 1 / -1; }
 }
 
-.tp-page-search:not([hidden]) { display: block; flex: 0 0 auto; padding: 8px 14px; background: var(--bg); }
-.tp-unified-search { display: flex; align-items: center; gap: 10px; min-height: 42px; max-width: 460px; padding-inline: 12px; border: 1px solid var(--border2); border-radius: 12px; background: var(--bg3); }
+.tp-page-search:not([hidden]) { display: block; flex: 0 1 270px; min-width: 88px; }
+.topbar:has(.tp-page-search:not([hidden])) .page-title { flex-shrink: 1; }
+.tp-unified-search { display: flex; align-items: center; gap: 10px; min-height: 34px; padding-inline: 10px; border: 1px solid var(--border2); border-radius: 12px; background: var(--bg3); }
 .tp-unified-search:focus-within { border-color: var(--accent); }
 .tp-unified-search input { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; outline: 0; }
 .tp-unified-search-icon { flex: 0 0 13px; height: 13px; border: 2px solid currentColor; border-radius: 50%; position: relative; color: var(--text2); }
@@ -7464,6 +7465,7 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-unified-search-clear { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text2); font-size: 20px; }
 .tp-unified-search-clear[hidden], .tp-unified-search input::-webkit-search-cancel-button { display: none; }
 @media (max-width: 768px) {
-  .tp-unified-search { max-width: none; }
+  .tp-page-search:not([hidden]) { flex-basis: 155px; }
+  .tp-unified-search { gap: 7px; padding-inline: 8px; }
   .tp-unified-search input { font-size: 16px; }
 }
