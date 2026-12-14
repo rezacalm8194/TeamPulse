@@ -4388,7 +4388,6 @@ function renderTodoList(options = {}) {
   const isGuestList = typeof _isTeamGuest === 'function' && _isTeamGuest();
   const employerLabel = isGuestList ? (_todoEmployerLabel() || '') : '';
   const coarsePointer = typeof _todoIsCoarsePointer === 'function' && _todoIsCoarsePointer();
-  const catMap = {clients:['مشتریان','#e879f9'],routine:['روتین','#34d399'],general:['کاری','#60a5fa'],personal:['شخصی','#a78bfa']};
   const _tpNowMin = (() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); })();
   const _tpHm = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? (+m[1]) * 60 + (+m[2]) : -1; };
   // کار «الان» (در حال انجام) یا «بعدی» امروز
@@ -4421,8 +4420,7 @@ function renderTodoList(options = {}) {
       return t.assignee_email || '';
     })();
     const goal = t.goal_id ? (goalById.get(t.goal_id) || goalById.get(String(t.goal_id))) : null;
-    const cat = t.category && catMap[t.category] ? catMap[t.category] : null;
-    const tpCatColor = cat ? cat[1] : '';
+    const cat = _TP_TODO_CATS.find(c => c.key === _tpTodoCatOf(t));
     const tpSched = _todoScheduledDate(t);
     const tpHideDate = !isOverdue && (!tpSched || _jalaliKey(tpSched) === _tpViewKey || (t._isRepeatPreview && _jalaliKey(t.date_jalali) === _tpViewKey));
     let tpEnd = '';
@@ -4440,10 +4438,7 @@ function renderTodoList(options = {}) {
     const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol${tpTimeState}"><span class="tp-tc-time" dir="ltr"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</span>${tpTimeTag ? `<i>${tpTimeTag}</i>` : ''}</div>` : '';
     const tpDateBadge = tpHideDate ? '' : _todoDateBadge(t, todayKey, tomorrowKey, isOverdue);
 
-    // رنگ‌بندی: دسته = نوار راست، اولویت = دایره + برچسب، قرمز فقط عقب‌افتاده
-    const tpBar = tpCatColor || '#60a5fa';
-    const bgColor = `color-mix(in srgb, ${tpBar} 14%, var(--bg2))`;
-    let borderColor = `color-mix(in srgb, ${tpBar} 35%, var(--border))`;
+    let borderColor = 'var(--border)';
     let titleColor = 'var(--text)', priorityBadge = '';
     if (t.done) {
       titleColor = 'var(--text3)';
@@ -4457,9 +4452,8 @@ function renderTodoList(options = {}) {
     return `<div data-todo-id="${t.id}" draggable="${coarsePointer ? 'false' : 'true'}"
       class="todo-row todo-row-lite${t._isRepeatPreview ? ' is-preview' : ''}${_tpTodoSubOpenId == t.id ? ' tp-sub-open' : ''}"
       style="display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding:10px 12px;
-        background:var(--bg2);background:${bgColor};
+        background:var(--bg2);
         border:1px solid ${borderColor};
-        border-inline-start:4px solid ${tpBar};
         border-radius:10px;margin-bottom:6px;opacity:${t.done?.5:1};
         cursor:default;user-select:none">
       <span class="todo-drag-handle">⠿</span>
@@ -4476,6 +4470,7 @@ function renderTodoList(options = {}) {
           <span data-todo-title style="font-size:13px;font-weight:${t.done?'400':'600'};text-decoration:${t.done?'line-through':'none'};color:${titleColor}">
             ${escapeHtml(t.title)}
           </span>
+          ${cat ? `<span class="tp-todo-category-badge" style="--cat:${cat.color}">${cat.key === 'clients' ? 'امور مشتریان' : cat.label}</span>` : ''}
           ${_todoSubtaskBadgeHtml(t)}
           ${_todoFormBadgeHtml(t)}
           ${t.sync_gcal ? _todoCalendarDeliveryHtml(t) : ''}
