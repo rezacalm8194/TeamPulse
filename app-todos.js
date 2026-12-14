@@ -9294,7 +9294,7 @@ var _tpTodoCalMode = 'month'; // week | month | year
 var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا میلادی)
 var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
 // ۱۴۰۵/۰۹/۲۱: نمای ماهانه‌ی «جزئیات» (عنوان و ساعت کارها داخل خانه‌ی روز، مثل گوگل کلندر)
-var _tpTodoCalDetail = _tpTodoLsGet('tp_todo_cal_detail') === '1';
+var _tpTodoCalDetail = false;
 var _tpTodoCalTouchX = null;
 var _tpTodoCalAnimate = false; // انیمیشن فقط لحظه‌ی باز شدن، نه در هر رندر دوباره
 var _tpTodoCalSlideIn = 0;     // ۱۴۰۵/۰۹/۱۷: ورق زدن نرم ماه/سال (جهت دیداری خروج: ۱ راست، ‎-1 چپ)
@@ -9360,7 +9360,6 @@ function _tpTodoCalPickMonth(y, m) {
 }
 function _tpTodoCalToggleDetail() {
   _tpTodoCalDetail = !_tpTodoCalDetail;
-  _tpTodoLsSet('tp_todo_cal_detail', _tpTodoCalDetail ? '1' : '0');
   _tpTodoRerender();
 }
 function _tpTodoCalToggleRepeats() {
