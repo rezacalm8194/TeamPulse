@@ -41,7 +41,7 @@ async function renderPurchases(search = '') {
   setContent(html);
   if (search) {
     requestAnimationFrame(() => {
-      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+      const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
                  document.querySelector('.table-search input');
       if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
     });
@@ -331,8 +331,8 @@ async function renderChequeQueue() {
     <section class="table-card cheque-queue">
       <div class="cheque-queue-header">
         <h2>پیگیری چک‌ها</h2>
-        <input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
-          value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)">
+        <div class="tp-list-search-source"><input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
+          value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)"></div>
       </div>
       <div class="cheque-bank-actions" aria-label="ثبت چک جدید">
         <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ چک دریافتی</button>
@@ -1523,7 +1523,7 @@ function _setPaymentsHistoryStudent(id) {
   _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
   _paymentsListRenderKey = '';
   const search = document.querySelector('#content .income-inline-search input')?.value
-    || document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input')?.value || '';
+    || document.querySelector('#topbar-actions .table-search input, #tp-page-search input')?.value || '';
   renderPayments(search);
 }
 
@@ -1532,7 +1532,7 @@ function _setPaymentsHistoryRange(range) {
   _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
   _paymentsListRenderKey = '';
   const search = document.querySelector('#content .income-inline-search input')?.value
-    || document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input')?.value || '';
+    || document.querySelector('#topbar-actions .table-search input, #tp-page-search input')?.value || '';
   renderPayments(search);
 }
 
@@ -1597,7 +1597,7 @@ async function renderPayments(search = '') {
     _paymentsTab = _teamPerm('reminders') ? 'reminders' : 'families';
   }
   const tab = _paymentsTab;
-  const reminderSearchFocused = tab === 'reminders' && document.activeElement?.matches('.reminder-inline-search input');
+  const reminderSearchFocused = tab === 'reminders' && document.activeElement?.matches('#tp-page-search input, .reminder-inline-search input');
   const view = window._paymentsHistoryView || {};
   _syncPaymentsListShown(tab, `${search}\x1e${view.studentId || ''}\x1e${view.range || 'all'}`);
 
@@ -1772,7 +1772,7 @@ async function renderPayments(search = '') {
     requestAnimationFrame(() => {
       if (currentPage !== 'payments' || _paymentsTab !== tab) return;
       const sp = document.querySelector('#content .income-inline-search input') ||
-                 document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
+                 document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
                  document.querySelector('.table-search input');
       if (sp) { sp.focus(); try { sp.setSelectionRange(search.length, search.length); } catch(e){} }
     });
