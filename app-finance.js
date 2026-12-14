@@ -2025,6 +2025,34 @@ async function saveAddFamilyMembers(familyId, familyName) {
 // REMINDERS PAGE
 // ════════════════════════════════════════════════════════════════════════════
 
+const FINANCIAL_REMINDER_FILTERS = {
+  open: 'انجام‌نشده', overdue: 'عقب‌افتاده', today: 'امروز',
+  week: '۷ روز آینده', done: 'انجام‌شده',
+};
+let financialReminderFilter = 'open';
+
+function financialReminderMatches(reminder, filter) {
+  if (filter === 'done') return !!reminder.done;
+  if (reminder.done) return false;
+  if (filter === 'open') return true;
+  if (!jalaliKey(reminder.due_date_jalali)) return false;
+  const days = _daysUntil(reminder.due_date_jalali);
+  if (filter === 'overdue') return days < 0;
+  if (filter === 'today') return days === 0;
+  return days >= 1 && days <= 7;
+}
+
+async function setFinancialReminderFilter(filter) {
+  if (!Object.hasOwn(FINANCIAL_REMINDER_FILTERS, filter)) return;
+  financialReminderFilter = filter;
+  _paymentsListRenderKey = '';
+  const embedded = currentPage === 'payments';
+  const search = currentStudentAccountSearch();
+  if (embedded) await renderPayments(search);
+  else await renderReminders(search);
+  document.querySelector('#financial-reminder-filters button[aria-pressed="true"]')?.focus();
+}
+
 async function renderReminders(search = '', embedded = false, contentPrefix = '') {
   // See renderFamilies: when embedded, renderPayments owns the counter key.
   if (!embedded) _syncPaymentsListShown('reminders', search);
@@ -2064,9 +2092,22 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
       const due = jalaliKey(r.due_date_jalali);
       return !(Number(student.balance || 0) <= 0 && due && due <= today);
     });
-  const quickFiltered = filterIncomeRows('reminders', filtered);
+  const matching = filterIncomeRows('reminders', filtered);
+  const quickFiltered = matching.filter(row => financialReminderMatches(row, financialReminderFilter))
+    .sort((a, b) => {
+      const aDue = jalaliKey(a.due_date_jalali) || Number.MAX_SAFE_INTEGER;
+      const bDue = jalaliKey(b.due_date_jalali) || Number.MAX_SAFE_INTEGER;
+      return financialReminderFilter === 'done' ? bDue - aDue : aDue - bDue;
+    });
+  const filtersHtml = `<div id="financial-reminder-filters" class="cheque-queue-filters" aria-label="فیلتر موعد یادآوری">
+    ${Object.entries(FINANCIAL_REMINDER_FILTERS).map(([key, title]) =>
+      `<button type="button" class="btn btn-sm ${key === financialReminderFilter ? 'btn-primary' : 'btn-ghost'}"
+        aria-pressed="${key === financialReminderFilter}" onclick="setFinancialReminderFilter('${key}')">
+        ${title} <span>${fa(matching.filter(row => financialReminderMatches(row, key)).length)}</span>
+      </button>`).join('')}
+  </div>`;
 
-  let html = `${contentPrefix}${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">
+  let html = `${contentPrefix}${incomeQuickFilterHtml('reminders')}${filtersHtml}<div class="table-card tbl-responsive customer-reminders-table">
     <div class="table-header"><span class="title">🔔 یادآوری‌ها (${fa(quickFiltered.length)} مورد)</span><span style="display:flex;gap:6px;align-items:center"><button class="btn btn-ghost btn-sm" title="افزایش قیمت تمدیدها" onclick="openRenewalPriceIncrease()">↗ افزایش قیمت</button><button class="btn btn-primary btn-sm" onclick="openAddReminder()">+ یادآوری جدید</button></span></div>
     <table>
       <thead><tr><th>${_entityWord()}</th><th>عنوان</th><th>سررسید</th><th>مبلغ</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead>
