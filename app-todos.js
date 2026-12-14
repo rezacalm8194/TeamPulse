@@ -4549,8 +4549,6 @@ function renderTodoList(options = {}) {
   if (!_tpIsTodayView) {
     html += _tpTodoDayViewHtml(_tpViewDay, renderTodo);
   } else {
-  html += _tpTodoOverdueBarHtml(overdueTodos, renderTodo, todayKey);
-
   const guestStaff = isGuestList && typeof _todoSessionStaff === 'function' ? _todoSessionStaff() : null;
   const boardTodos = guestStaff
     ? _todo135TodosForPerson(_todo135PersonKeyFromStaffId(guestStaff.id))
@@ -4579,8 +4577,10 @@ function renderTodoList(options = {}) {
     html += _tpTodoDoneFoldHtml(_tpDoneToday, 'today-done', renderTodo);
   }
 
+  html += _tpTodoOverdueBarHtml(overdueTodos, renderTodo, todayKey);
+
   // ── فردا (کشویی - بدنه فقط وقتی باز است) ──
-  if (tomorrowTodos.length > 0) {
+  if (_tpTodoCalMode === 'week' && tomorrowTodos.length > 0) {
     const tomorrowOpen = !!( _todoTomorrowExpanded || _todoListShown.tomorrow );
     const _tomorrowSorted = tomorrowOpen ? tomorrowTodos.sort(_sortByTime) : tomorrowTodos;
     html += `<details ${tomorrowOpen ? 'open' : ''} ontoggle="_setTodoTomorrowExpanded(this.open)" style="margin-top:12px">
@@ -4614,10 +4614,10 @@ function renderTodoList(options = {}) {
     const endOfYearKey = _jalaliKey(_formatJalali(jy, 12, 29));
     return { endOfWeekKey, endOfMonthKey, endOfSeasonKey, endOfYearKey, jy };
   };
-  const { endOfWeekKey, endOfMonthKey, endOfSeasonKey, endOfYearKey, jy: _jy } = _getWeekMonthSeasonYear();
 
   // ── دسته‌بندی آینده ──
-  if (futureTodos.length > 0) {
+  if (_tpTodoCalMode === 'week' && futureTodos.length > 0) {
+    const { endOfWeekKey, endOfMonthKey, endOfSeasonKey, endOfYearKey } = _getWeekMonthSeasonYear();
     const _renderCollapsible = (key, icon, title, subtitle, color, items) => {
       if (!items.length) return '';
       const isOpen = !!_todoFutureExpanded[key];
@@ -9570,22 +9570,22 @@ function _tpTodoCalMonthHtml(ym) {
   for (const day of days) {
     const d = _tpTodoCalDayNum(day);
     const k = _jalaliKey(day);
-    const b = idx[k];
-    const occ = _tpTodoCalOccasions(day);
-    const rem = _tpTodoCalReminderCount(day);
+    const showDetails = k >= todayK || k === selK;
+    const b = showDetails ? idx[k] : undefined;
+    const occ = showDetails ? _tpTodoCalOccasions(day) : [];
+    const rem = showDetails ? _tpTodoCalReminderCount(day) : 0;
     const cls = ['tp-cal-cell'];
     if (k === todayK) cls.push('is-today');
     if (k === selK) cls.push('is-sel');
     if (k < todayK) cls.push('is-past');
     if (_tpTodoCalIsHoliday(day)) cls.push('is-holiday');
-    if (b && b.open && k < todayK) cls.push('is-late');
     const tip = [jalaliWeekdayName(day) + ' ' + DateService.disp(day)];
     if (b && b.open) tip.push(fa(b.open) + ' کار باز: ' + _tpTodoCalDotsTip(b));
     if (b && b.done) tip.push(fa(b.done) + ' انجام شد');
     occ.forEach(e => tip.push((_todoEventTypeMeta(e.type).icon || '') + ' ' + (e.title || '')));
     if (rem) tip.push('🔔 ' + fa(rem) + ' یادآور');
     const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');
-    cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
+    cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" aria-pressed="${k === selK}"${k === todayK ? ' aria-current="date"' : ''} title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
       <span class="tp-cal-numrow"><span class="tp-cal-num">${fa(d)}</span>${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}</span>
       ${_tpTodoCalDetail ? _tpTodoCalChips(b, occ) : _tpTodoCalDots(b)}
     </button>`;
@@ -9709,11 +9709,11 @@ function _tpTodoTimedSplitHtml(items, keyPrefix, renderFn) {
 }
 
 // ۱۴۰۵/۰۹/۱۷: یک نوار جمع‌وجور برای عقب‌افتاده‌ها: «من» (باز/بسته می‌شود) + چیپ هر پرسنل (می‌رود به کارهای همان نفر)
-function _tpTodoOverdueStaffGroups(todayKey) {
+function _tpTodoOverdueStaffGroups(todayKey, ownIds) {
   if (_isTeamGuest()) return [];
   const grouped = new Map();
   (_db.todos || [])
-    .filter(t => _todoCanView(t) && !t.archived && !t.done && _todoIsStaffAssignedTask(t) && _todoIsOverdue(t, todayKey))
+    .filter(t => _todoCanView(t) && !ownIds.has(t.id) && !t.archived && !t.done && _todoIsStaffAssignedTask(t) && _todoIsOverdue(t, todayKey))
     .forEach(t => {
       const sid = String(t.assignee_id || t.staff_id || '');
       const key = sid || String(t.assignee_email || 'unknown');
@@ -9730,21 +9730,26 @@ function _tpOverdueOpenStaff(staffId) {
 }
 function _tpTodoOverdueBarHtml(overdueTodos, renderFn, todayKey) {
   const mine = overdueTodos || [];
-  const people = _tpTodoOverdueStaffGroups(todayKey || _jalaliToday());
+  const people = _tpTodoOverdueStaffGroups(todayKey || _jalaliToday(), new Set(mine.map(t => t.id)));
   if (!mine.length && !people.length) return '';
   const shown = people.slice(0, 4);
   const more = people.length - shown.length;
   const staffChips = shown.map(g => `<button type="button" class="tp-ovb-chip" onclick="event.preventDefault();event.stopPropagation();_tpOverdueOpenStaff('${escapeHtml(g.staffId)}')" title="کارهای عقب‌افتاده‌ی ${escapeHtml(g.label)}"><b>${fa(g.count)}</b>${escapeHtml(g.label)}</button>`).join('')
     + (more > 0 ? `<button type="button" class="tp-ovb-chip" onclick="event.preventDefault();event.stopPropagation();_tpOverdueOpenStaff('all')">+${fa(more)} نفر</button>` : '');
-  const head = `<span class="tp-ovb-label">عقب‌افتاده</span>
-      ${mine.length ? `<span class="tp-ovb-chip is-me"><b>${fa(mine.length)}</b>من<i class="tp-fold-chev" aria-hidden="true">▾</i></span>` : ''}
-      ${staffChips}
-      ${mine.length ? `<button type="button" class="tp-ovb-act" onclick="event.preventDefault();event.stopPropagation();_openResolveAllOverdueTodos()">تعیین تکلیف</button>` : ''}`;
-  if (!mine.length) return `<div class="tp-ovb"><div class="tp-ovb-head">${head}</div></div>`;
+  const count = mine.length + people.reduce((sum, group) => sum + group.count, 0);
   const open = _tpTodoLsGet('tp_todo_overdue_open') === '1';
   return `<details class="tp-ovb" ${open ? 'open' : ''} ontoggle="_tpTodoOverdueToggle(this.open)">
-    <summary class="tp-ovb-head">${head}</summary>
-    <div class="tp-ovb-body">${_todoRenderedListHtml(mine, 'overdue', renderFn)}</div>
+    <summary class="tp-ovb-head">
+      <span class="tp-ovb-label">عقب‌افتاده‌ها</span>
+      <span class="tp-ovb-chip is-me"><b>${fa(count)}</b><i class="tp-fold-chev" aria-hidden="true">▾</i></span>
+    </summary>
+    <div class="tp-ovb-body">
+      <div class="tp-ovb-actions">
+        ${staffChips}
+        ${mine.length ? `<button type="button" class="tp-ovb-act" onclick="_openResolveAllOverdueTodos()">تعیین تکلیف</button>` : ''}
+      </div>
+      ${_todoRenderedListHtml(mine, 'overdue', renderFn)}
+    </div>
   </details>`;
 }
 

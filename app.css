@@ -6928,13 +6928,12 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-cal-cell:hover { background:var(--bg2); border-color:var(--border); }
 .tp-cal-cell.is-blank { cursor:default; pointer-events:none; }
 .tp-cal-num { font-size:14px; font-weight:800; line-height:1.2; font-variant-numeric:tabular-nums; }
-.tp-cal-cell.is-past .tp-cal-num { color:var(--text2); }
 .tp-cal-cell.is-holiday .tp-cal-num { color:var(--red); }
+.tp-cal-cell.is-past:not(.is-sel) .tp-cal-num { color:var(--text3); }
 .tp-cal-cell.is-today { border-color:rgba(124,106,247,.55); }
 .tp-cal-cell.is-today .tp-cal-num { color:var(--accent2); }
 .tp-cal-cell.is-sel { background:linear-gradient(160deg,#7c6af7,#5b4de0); border-color:transparent; box-shadow:0 4px 14px rgba(124,106,247,.35); }
 .tp-cal-cell.is-sel .tp-cal-num { color:#fff; }
-.tp-cal-cell.is-late:not(.is-sel) { background:rgba(248,113,113,.07); border-color:rgba(248,113,113,.28); }
 .tp-cal-dots { display:flex; align-items:center; justify-content:center; gap:3px; height:6px; }
 .tp-cal-dots i, .tp-cal-legend i { width:6px; height:6px; border-radius:50%; background:var(--c); display:inline-block; }
 .tp-cal-cell.is-sel .tp-cal-dots i { box-shadow:0 0 0 1.5px rgba(255,255,255,.85); }
@@ -7182,7 +7181,6 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-ovb{margin:8px 0 6px;border-radius:10px;border:1px solid var(--border)}
 .tp-ovb[open]{border-color:rgba(248,113,113,.3)}
 .tp-ovb-head{list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;cursor:pointer;user-select:none}
-div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-ovb-head::-webkit-details-marker{display:none}
 .tp-ovb-label{font-size:12px;font-weight:700;color:var(--text3);margin-inline-end:2px}
 .tp-ovb-chip{display:inline-flex;align-items:center;gap:5px;font:500 11.5px/1 var(--font);padding:5px 9px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text2);cursor:pointer;white-space:nowrap}
@@ -7194,6 +7192,7 @@ div.tp-ovb .tp-ovb-head{cursor:default}
 .tp-ovb-act{margin-inline-start:auto;font:600 11px/1 var(--font);padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text3);cursor:pointer}
 .tp-ovb-act:hover{color:var(--red);border-color:rgba(248,113,113,.4)}
 .tp-ovb-body{padding:0 6px 4px}
+.tp-ovb-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 2px 6px}
 
 /* ۱۴۰۵/۰۹/۱۷: نوار پیشرفت نازک‌تر + اسم دسته روی دکمه‌ی کار جدید */
 .tp-prog{height:2px !important;margin:-4px 0 10px !important;background:var(--border) !important}

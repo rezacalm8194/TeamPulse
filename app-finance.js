@@ -327,7 +327,7 @@ function filterChequeQueue(filter) {
 
 async function renderChequeQueue() {
   updateTopbarActions('');
-  setContent(`${accountCustomerTabsHtml('cheques')}
+  setContent(`${accountCustomerTabsHtml('cheques')}${accountReminderTabsHtml('cheques')}
     <section class="table-card cheque-queue">
       <div class="cheque-queue-header">
         <h2>پیگیری چک‌ها</h2>
@@ -1145,16 +1145,26 @@ async function saveGeneralPayment() {
 // ════════════════════════════════════════════════════════════════════════════
 
 function accountCustomerTabsHtml(tab, search = '') {
+  const remindersActive = tab === 'reminders' || tab === 'cheques';
   return `
     <div class="payments-toolbar account-tabs-toolbar">
       <div class="payments-segmented" role="tablist" aria-label="حساب مشتریان">
         <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
         <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
-        ${_teamPerm('payments') ? `<button class="${tab==='cheques'?'active':''}" role="tab" aria-selected="${tab==='cheques'}" onclick="_tpPaymentsTab('cheques')">پیگیری چک‌ها</button>` : ''}
-        <button class="${tab==='reminders'?'active':''}" role="tab" aria-selected="${tab==='reminders'}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
+        <button class="${remindersActive?'active':''}" role="tab" aria-selected="${remindersActive}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
         <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
       </div>
     </div>`;
+}
+
+function accountReminderTabsHtml(tab) {
+  if (!_teamPerm('payments')) return '';
+  return `<div class="payments-toolbar account-tabs-toolbar">
+    <div class="payments-segmented" role="tablist" aria-label="بخش‌های یادآوری">
+      <button class="${tab === 'reminders' ? 'active' : ''}" role="tab" aria-selected="${tab === 'reminders'}" onclick="_tpPaymentsTab('reminders')">یادآوری‌های مالی</button>
+      <button class="${tab === 'cheques' ? 'active' : ''}" role="tab" aria-selected="${tab === 'cheques'}" onclick="_tpPaymentsTab('cheques')">پیگیری چک‌ها</button>
+    </div>
+  </div>`;
 }
 
 // A small, client-side drill-down filter for the income tables.  Keeping it
@@ -1748,7 +1758,7 @@ async function renderPayments(search = '') {
       }
     } catch (e) {}
   } else {
-    await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + incomeInlineSearchHtml(search));
+    await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + accountReminderTabsHtml(tab) + incomeInlineSearchHtml(search));
   }
 
   if (search) {
