@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpddaf5bd403';
+const TP_ASSET_V = 'tped1f555562';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22884,8 +22884,8 @@ function setContent(html) {
   }
   
   // Restore content search — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود
-  if (prevCVal) {
-    const nextC = document.querySelector('#content .table-search input');
+  if (prevCVal || (prevC && document.activeElement === prevC)) {
+    const nextC = document.querySelector('#tp-page-search input, #content .table-search input');
     if (nextC && nextC.value === prevCVal) {
       nextC.focus();
       try { nextC.setSelectionRange(prevCPos, prevCPos); } catch(e) {}
@@ -22916,7 +22916,7 @@ function updateTopbarActions(html) {
 function _tpPlacePageSearch(contentRendered = false) {
   const actions = document.getElementById('topbar-actions');
   const content = document.getElementById('content');
-  if (!actions || !content?.parentNode) return;
+  if (!actions?.parentNode || !content) return;
   let slot = document.getElementById('tp-page-search');
   const topbar = actions.querySelector('.table-search');
   const inline = contentRendered ? content.querySelector('.income-inline-search, .tp-list-search-source') : null;
@@ -22934,7 +22934,7 @@ function _tpPlacePageSearch(contentRendered = false) {
     slot = document.createElement('div');
     slot.id = 'tp-page-search';
     slot.className = 'tp-page-search';
-    content.parentNode.insertBefore(slot, content);
+    actions.parentNode.insertBefore(slot, actions);
   }
   const focused = document.activeElement === input;
   if (inline && topbar) topbar.remove();
