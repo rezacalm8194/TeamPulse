@@ -59,3 +59,28 @@ test('swipe in the English (LTR) layout: left = next month', () => {
   ctx._tpTodoCalTouchStart(t(250, 300)); ctx._tpTodoCalTouchMove(t(150, 305)); ctx._tpTodoCalTouchEnd();
   assert.deepEqual(shifts, [1]);
 });
+
+test('cancelled swipes reset the drag without changing months', () => {
+  const { ctx, shifts, body } = sandbox();
+  ctx._tpTodoCalTouchStart(t(100, 300));
+  ctx._tpTodoCalTouchMove(t(200, 305));
+  ctx._tpTodoCalTouchEnd({ type: 'touchcancel' });
+  assert.deepEqual(shifts, []);
+  assert.equal(body.style.transform, '');
+});
+
+test('picking a day updates the checklist selection and keeps the month visible', () => {
+  const month = { y: 1405, m: 9 };
+  const selected = [];
+  const ctx = {
+    DateService: { monthOf: () => month },
+    _tpTodoCalMode: 'year',
+    _tpTodoSelectDay: day => selected.push(day),
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fn('_tpTodoCalPickDay'), ctx);
+  ctx._tpTodoCalPickDay('1405/09/23');
+  assert.equal(ctx._tpTodoCalMode, 'month');
+  assert.equal(ctx._tpTodoCalYM, month);
+  assert.deepEqual(selected, ['1405/09/23']);
+});

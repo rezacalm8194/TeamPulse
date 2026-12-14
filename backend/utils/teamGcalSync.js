@@ -103,6 +103,29 @@ function cleanNote(note) {
   return (at >= 0 ? text.slice(0, at) : text).replace(/\n*Google Calendar: \S+\s*$/, '').trim();
 }
 
+// Match the owner's _todoFormLines and _todoFormLocation. Only export the
+// task's saved form, never the linked customer's other records.
+function eventDetails(t) {
+  const lines = [];
+  let location = '';
+  for (const field of Array.isArray(t.form?.fields) ? t.form.fields : []) {
+    if (field?.id == null) continue;
+    const value = String(t.form_values?.[field.id] ?? '').trim();
+    if (!value) continue;
+    const label = String(field.label ?? '').trim();
+    lines.push(label ? label + ': ' + value : value);
+    if (!location && field.type === 'location') location = value;
+  }
+  for (const extra of Array.isArray(t.form_extra) ? t.form_extra : []) {
+    const label = String(extra?.label ?? '').trim();
+    const value = String(extra?.value ?? '').trim();
+    if (label || value) lines.push(label ? label + ': ' + value : value);
+  }
+  const description = [cleanNote(t.note), lines.length ? FORM_MARK + '\n' + lines.join('\n') : '']
+    .filter(Boolean).join('\n\n');
+  return location ? { description, location } : { description };
+}
+
 function buildEventBody(t, timeZone) {
   const g = parseJalali(t.date_jalali);
   if (!g) return null;
@@ -125,7 +148,7 @@ function buildEventBody(t, timeZone) {
   const title = stripDone(t.title || '') || 'بدون عنوان';
   const body = {
     summary: t.done ? '✓ ' + title : title,
-    description: cleanNote(t.note || ''),
+    ...eventDetails(t),
     start,
     end,
   };
@@ -268,7 +291,7 @@ function sameCalendar(a, b, ownerEmail = '') {
 
 // فیلدهای گوگل را فقط سرور و دستگاه صاحب حساب می‌نویسند؛ نسخه‌ی پرسنل ممکن است قدیمی یا خالی باشد.
 const SERVER_OWNED_GCAL_FIELDS = [
-  'gcal_delivery', 'gcal_insert_key',
+  'gcal_delivery', 'gcal_insert_key', 'gcal_clear_location',
   'gcal_event_id', 'gcal_calendar_id', 'gcal_updated', 'gcal_import_id', 'gcal_instance_of',
   'gcal_series_start', 'gcal_series_sig', 'gcal_series_rrule', 'gcal_series_allday',
 ];
@@ -307,11 +330,13 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
   if (operation !== 'retry' && t.gcal_event_id && rrule && t.gcal_series_sig === sig) {
     // سری تغییر نکرده: تیک زدن روزهای سری را دستگاه صاحب حساب با «mark» انجام می‌دهد.
     if (operation === 'complete' || operation === 'reopen') return 'skip';
-    const unchanged = prev && ['title', 'note', 'remind_min'].every(k => String(prev[k] ?? '') === String(t[k] ?? ''));
+    const unchanged = prev && ['title', 'remind_min'].every(k => String(prev[k] ?? '') === String(t[k] ?? '')) &&
+      JSON.stringify(eventDetails(prev)) === JSON.stringify(eventDetails(t));
     if (unchanged) return 'skip';
   }
   const body = buildEventBody(t, timeZone);
   if (!body) return 'skip';
+  if (t.gcal_event_id && !body.location && t.gcal_clear_location) body.location = '';
   const keepRule = !!(t.gcal_event_id && rrule && t.gcal_series_sig === sig);
   if (rrule && !keepRule) body.recurrence = [rrule];
   if (keepRule) {
@@ -388,7 +413,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
     err.googleReason = reason;
     err.googleMessage = message;
     err.attempts = attempts;
-    err.sentBody = JSON.stringify({ ...body, summary: undefined, description: undefined });
+    err.sentBody = JSON.stringify({ ...body, summary: undefined, description: undefined, location: undefined });
     throw err;
   }
   const j = await res.json();
@@ -480,6 +505,9 @@ async function syncTeamTodosToOwnerCalendar({
         ])).digest('hex');
       }
       pending.add(t);
+      if (t.gcal_event_id && prev && eventDetails(prev).location && !eventDetails(t).location) {
+        t.gcal_clear_location = true;
+      }
       return true;
     });
     const removed = (deletedIds || []).map(id => prevById.get(String(id)))
@@ -502,7 +530,10 @@ async function syncTeamTodosToOwnerCalendar({
       try {
         const outcome = await pushTodo(t, prevById.get(String(t.id)) || null, settings, token, fetchImpl, operation);
         pending.delete(t);
-        if (outcome === 'ok') t.gcal_delivery = 'sent';
+        if (outcome === 'ok') {
+          t.gcal_delivery = 'sent';
+          delete t.gcal_clear_location;
+        }
         else if (!t.gcal_event_id) delete t.gcal_delivery;
         report(t, outcome === 'skip' ? 'push_skipped' : 'push_success', outcome === 'skip' ? (t.done ? 'completed' : 'series_unchanged') : outcome);
         if (outcome === 'ok') result.pushed++;

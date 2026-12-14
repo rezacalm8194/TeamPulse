@@ -214,10 +214,84 @@ async function deletePackage(id) {
 
 // ── Edit / Delete payment ──────────────────────────────────────────────────────
 
+async function openChequeHandoff(id) {
+  await _ensureBusinessPartLoaded('expenses');
+  await _ensureBusinessPartLoaded('payments');
+  await _ensureBusinessPartLoaded('students');
+  const p = (_db.payments || []).find(row => String(row.id) === String(id));
+  if (!p?.cheque) { showToast('چک دریافتی پیدا نشد', 'error'); return; }
+  const expense = chequeHandoffExpense(id);
+  const previous = expense?.cheque_handoff;
+  const locked = previous && previous.status !== 'cancelled';
+  const suppliers = _suppliersForFinance();
+  if (!suppliers.length) { showToast('ابتدا تأمین‌کننده را ثبت کن', 'error'); return; }
+  const route = previous?.route || (p.cheque.sayad === 3 ? 'transfer' : 'direct');
+  const currentStatus = previous?.status || 'pending';
+  const disable = locked ? 'disabled' : '';
+  openModal('واگذاری چک مشتری به تأمین‌کننده', `
+    <div class="form-grid">
+      <div class="form-group full">
+        <strong>${_moneyLabel(p.cheque.amount, p.currency)} · سررسید ${escapeHtml(DateService.disp(p.cheque.due) || '')}</strong>
+        <span dir="ltr">${escapeHtml(p.cheque.sayad_id)}</span>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ch-supplier">تأمین‌کننده</label>
+        <select class="form-select" id="ch-supplier" ${disable}>
+          <option value="">انتخاب تأمین‌کننده</option>
+          ${suppliers.map(s => `<option value="${Number(s.id)}" ${String(s.id) === String(expense?.supplier_id) ? 'selected' : ''}>${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ch-route">مسیر واگذاری</label>
+        <select class="form-select" id="ch-route" ${disable}>
+          <option value="direct" ${route === 'direct' ? 'selected' : ''}>ثبت مستقیم مشتری به نام تأمین‌کننده</option>
+          <option value="transfer" ${route === 'transfer' ? 'selected' : ''}>انتقال چک ثبت‌شده به نام ما</option>
+        </select>
+      </div>
+      <div class="form-group full">
+        <p class="tp-field-hint">اگر مشتری هنوز چک را ثبت نکرده، می‌تواند برگ چک و ثبت صیاد را به نام تأمین‌کننده انجام دهد. اگر چک به نام توست، ابتدا دریافت را تأیید کن و سپس از گزینه «انتقال چک» در صیاد استفاده کن. تأمین‌کننده در هر دو مسیر باید دریافت را در صیاد تأیید کند.</p>
+        <a href="https://cbi.ir/page/20914.aspx" target="_blank" rel="noopener noreferrer">راهنمای بانک مرکزی</a>
+        <a href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">بررسی ثبت به نام ذی‌نفع</a>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ch-status">وضعیت واگذاری (ثبت دستی)</label>
+        <select class="form-select" id="ch-status">${Object.entries(CHEQUE_HANDOFF_STATUS).map(([key, label]) =>
+          `<option value="${key}" ${key === currentStatus ? 'selected' : ''}>${label}</option>`).join('')}</select>
+      </div>
+      <div class="form-group">${calendarDateFieldHtml('ch-date', escapeHtml(p.cheque.cleared || ''), 'تاریخ وصول', false)}</div>
+      <div class="form-group full">
+        <label class="form-label" for="ch-note">یادداشت یا شماره پیگیری انتقال</label>
+        <input class="form-input" id="ch-note" value="${escapeHtml(expense?.description || '')}" maxlength="240">
+        <span class="tp-field-hint">با ثبت وصول، مبلغ هم از مانده مشتری و هم از بدهی تأمین‌کننده کم می‌شود. حساب بانکی تیم‌پالس گردش نقدی ثبت نمی‌کند.</span>
+      </div>
+    </div>
+  `, [
+    { label: 'ذخیره واگذاری', cls: 'btn-primary', action: `saveChequeHandoff(${Number(id)})` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+}
+
+async function saveChequeHandoff(id) {
+  const get = key => document.getElementById('ch-' + key)?.value || '';
+  try {
+    saveChequeHandoffRecord(id, get('supplier'), get('route'), get('status'), readCalendarDateField('ch-date'), get('note').trim());
+  } catch (error) {
+    showToast(error.message, 'error');
+    return;
+  }
+  closeModal();
+  showToast('واگذاری چک ذخیره شد', 'success');
+  try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
+  if (currentPage === 'payments') await renderPayments();
+  else if (currentPage === 'suppliers') await renderSuppliers();
+}
+
 async function openEditPayment(id) {
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
   if (!p) return;
+  if (p.cheque?.handed_off) return openChequeHandoff(id);
   const packages = await window.api.packages.getByStudent(p.student_id);
   const pkgOptions = paymentPackageOptionsHtml(packages, { includeNew: false, selectedId: p.package_id || null });
 
@@ -229,7 +303,7 @@ async function openEditPayment(id) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="ep-amount" type="number" min="0" value="${p.amount}">
+        <input class="form-input amount-input" id="ep-amount" type="number" min="0" value="${Number(p.cheque?.amount ?? p.amount)}">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
@@ -237,12 +311,17 @@ async function openEditPayment(id) {
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
-        <input class="form-input jdate" id="ep-date" value="${p.date_jalali}">
+        <input class="form-input jdate" id="ep-date" value="${escapeHtml(p.cheque?.recorded || p.date_jalali || '')}">
       </div>
       <div class="form-group">
-        <label class="form-label">بابت / شماره پیگیری</label>
-        <input class="form-input" id="ep-method" value="${escapeHtml(p.method||'')}">
+        <label class="form-label" for="ep-cheque-mode">روش دریافت</label>
+        <select class="form-select" id="ep-cheque-mode" onchange="toggleChequeFields('ep')" ${p.cheque ? 'disabled' : ''}>
+          <option value="other">سایر روش‌ها</option>
+          <option value="cheque" ${p.cheque ? 'selected' : ''}>چک صیادی</option>
+        </select>
+        <input class="form-input" aria-label="شرح روش دریافت" id="ep-method" ${p.cheque ? 'hidden' : ''} value="${escapeHtml(p.method||'')}">
       </div>
+      ${chequeFieldsHtml('ep', p.cheque, false)}
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
         <select class="form-select" id="ep-account">${financialAccountOptionsHtml(p.account_id)}</select>
@@ -269,12 +348,24 @@ async function savePaymentEdit(id) {
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
+  if (p?.cheque?.handed_off) { showToast('این چک را از فرم واگذاری ویرایش کن', 'error'); return; }
+  let cheque;
+  if (p?.cheque || document.getElementById('ep-cheque-mode')?.value === 'cheque') {
+    try {
+      cheque = readChequeFields('ep', amount, date, payments, id);
+      if (p?.cheque?.handoff_status) cheque.handoff_status = p.cheque.handoff_status;
+    }
+    catch (error) { showToast(error.message, 'error'); return; }
+  }
   const pkgValue = document.getElementById('ep-pkg')?.value;
   await window.api.payments.update({
-    id, amount, date,
+    id,
+    amount: cheque && !cheque.cleared ? 0 : amount,
+    date: cheque?.cleared || date,
+    cheque,
     package_id: pkgValue === '__general__' ? null : +pkgValue,
     currency: document.getElementById('ep-currency')?.value,
-    method: document.getElementById('ep-method')?.value,
+    method: cheque ? 'چک' : document.getElementById('ep-method')?.value,
     account_id: document.getElementById('ep-account')?.value || null,
     note: document.getElementById('ep-note')?.value,
   });
@@ -290,6 +381,7 @@ async function deletePayment(id, context) {
   // No confirm: the delete can be undone for a few seconds instead.
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
+  if (p?.cheque?.handed_off || p?.cheque?.handoff_status) { showToast('این دریافت به سابقه واگذاری چک متصل است', 'error'); return; }
   const rerender = async () => {
     if (context === 'payments') await renderPayments();
     else { allStudents = await window.api.students.getAll(); if (p) await openStudentDetail(p.student_id); }
@@ -781,9 +873,14 @@ async function openGeneralPaymentModal() {
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
       </div>
       <div class="form-group">
-        <label class="form-label">بابت / شماره پیگیری</label>
-        <input class="form-input" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
+        <label class="form-label" for="gp-cheque-mode">روش دریافت</label>
+        <select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')">
+          <option value="other">سایر روش‌ها</option>
+          <option value="cheque">چک صیادی</option>
+        </select>
+        <input class="form-input" aria-label="شرح روش دریافت" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
       </div>
+      ${chequeFieldsHtml('gp', null, false)}
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
         <select class="form-select" id="gp-account">${financialAccountOptionsHtml()}</select>
@@ -825,6 +922,11 @@ async function saveGeneralPayment() {
   if (!amount || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
 
+  let cheque;
+  if (document.getElementById('gp-cheque-mode')?.value === 'cheque') {
+    try { cheque = readChequeFields('gp', amount, date, _db.payments || []); }
+    catch (error) { showToast(error.message, 'error'); return; }
+  }
   let packageId = pkgId === '__general__' ? null : +pkgId;
   if (pkgId === '__new__') {
     const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
@@ -844,10 +946,11 @@ async function saveGeneralPayment() {
   await window.api.payments.add({
     package_id: packageId,
     student_id: studentId,
-    amount,
+    amount: cheque && !cheque.cleared ? 0 : amount,
+    cheque,
     currency: document.getElementById('gp-currency')?.value || _mainCurrency(),
-    date,
-    method: document.getElementById('gp-method')?.value,
+    date: cheque?.cleared || date,
+    method: cheque ? 'چک' : document.getElementById('gp-method')?.value,
     account_id: document.getElementById('gp-account')?.value || null,
     note: document.getElementById('gp-note')?.value,
   });
@@ -1012,7 +1115,7 @@ function _paymentHistoryAmountCell(p) {
   const methodHtml = method
     ? `<span class="payment-method-chip">${escapeHtml(method)}</span>`
     : '';
-  return `<div class="payment-amount-cell"><span class="amount amount-paid">${_moneyLabel(p.amount, p.currency)}</span>${methodHtml}</div>`;
+  return `<div class="payment-amount-cell"><span class="amount amount-paid">${_moneyLabel(p.cheque?.amount ?? p.amount, p.currency)}</span>${methodHtml}${p.cheque ? chequeStatusHtml(p.cheque) : ''}</div>`;
 }
 
 function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
@@ -1241,6 +1344,7 @@ function _paymentHistoryRowMenuHtml(p) {
   return `<div class="row-menu">
     <button class="row-menu-btn" type="button" aria-label="عملیات دریافت ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${paymentMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${paymentMenuId}" role="menu">
+      ${p.cheque && (p.cheque.status === 0 || p.cheque.handed_off) ? `<div class="row-menu-item" role="menuitem" onclick="openChequeHandoff(${Number(p.id)})">${p.cheque.handed_off ? 'پیگیری واگذاری' : 'واگذاری به تأمین‌کننده'}</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="openEditPayment(${p.id})">✏️ ویرایش دریافت</div>
       <div class="row-menu-divider"></div>
       <div class="row-menu-item danger" role="menuitem" onclick="deletePayment(${p.id}, 'payments')">🗑 حذف دریافت</div>
@@ -1257,13 +1361,14 @@ function _paymentHistoryMobileCardHtml(p, showAccountColumn) {
     DateService.disp(p.date_jalali) || '—',
     _paymentHistoryPackageCell(p),
     method ? `<span class="payment-method-chip">${escapeHtml(method)}</span>` : '',
+    p.cheque ? chequeStatusHtml(p.cheque) : '',
     accountBit,
   ].filter(Boolean);
   return `<div class="mpay-card customer-payment-row">
     <div class="mpay-top">
       <div class="mpay-name-amount">
         <div class="mpay-name">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'payments')}</div>
-        <span class="mpay-amount amount amount-paid">${_moneyLabel(p.amount, p.currency)}</span>
+        <span class="mpay-amount amount amount-paid">${_moneyLabel(p.cheque?.amount ?? p.amount, p.currency)}</span>
       </div>
       ${_paymentHistoryRowMenuHtml(p)}
     </div>

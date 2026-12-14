@@ -257,7 +257,7 @@ function _supplierPaymentRowActionsHtml(e) {
   return `<div class="row-menu">
     <button class="row-menu-btn" type="button" aria-label="عملیات پرداخت" aria-haspopup="menu" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
     <div class="row-menu-panel" id="${menuId}" role="menu">
-      <div class="row-menu-item" role="menuitem" onclick="openSupplierPaymentModal(${Number(e.supplier_id) || 'null'}, ${Number(e.id)})">✏️ ویرایش</div>
+      <div class="row-menu-item" role="menuitem" onclick="openSupplierPaymentModal(${Number(e.supplier_id) || 'null'}, ${Number(e.id)})">${e.cheque_handoff ? 'پیگیری واگذاری' : '✏️ ویرایش'}</div>
       <div class="row-menu-divider"></div>
       <div class="row-menu-item danger" role="menuitem" onclick="deleteSupplierPayment(${Number(e.id)})">🗑 حذف</div>
     </div>
@@ -444,9 +444,9 @@ function _renderSuppliersPaymentsTab(search) {
       html += `<tr>
         <td data-label="تامین‌کننده" style="font-weight:500">${escapeHtml(e.supplier_name)}</td>
         <td data-label="تاریخ">${DateService.disp(e.date_jalali) || '—'}</td>
-        ${showMoney ? `<td data-label="مبلغ">${_moneyCell(e.amount, e.currency)}</td>` : ''}
+        ${showMoney ? `<td data-label="مبلغ">${_moneyCell(e.cheque?.amount ?? e.amount, e.currency)}</td>` : ''}
         <td data-label="حساب" style="font-size:12px;color:var(--text2)">${escapeHtml(e.account_label || '—')}</td>
-        <td data-label="روش" style="font-size:12px">${escapeHtml(e.payment_method || '—')}</td>
+        <td data-label="روش" style="font-size:12px">${escapeHtml(e.payment_method || '—')}${e.cheque_handoff ? escapeHtml(CHEQUE_HANDOFF_STATUS[e.cheque_handoff.status] || '') + ' · ' : ''}${e.cheque ? chequeStatusHtml(e.cheque) : ''}</td>
         <td data-label="یادداشت" style="font-size:11px;color:var(--text3)">${escapeHtml(e.note || e.description || '')}</td>
         <td data-label="عملیات">${_supplierPaymentRowActionsHtml(e)}</td>
       </tr>`;
@@ -460,9 +460,9 @@ function _renderSuppliersPaymentsTab(search) {
       html += `<tr>
         <td data-label="تامین‌کننده" style="font-weight:500">${escapeHtml(e.supplier_name)}</td>
         <td data-label="تاریخ">${DateService.disp(e.date_jalali) || '—'}</td>
-        ${showMoney ? `<td data-label="مبلغ">${_moneyCell(e.amount, e.currency)}</td>` : ''}
+        ${showMoney ? `<td data-label="مبلغ">${_moneyCell(e.cheque?.amount ?? e.amount, e.currency)}</td>` : ''}
         <td data-label="حساب" style="font-size:12px;color:var(--text2)">${escapeHtml(e.account_label || '—')}</td>
-        <td data-label="روش" style="font-size:12px">${escapeHtml(e.payment_method || '—')}</td>
+        <td data-label="روش" style="font-size:12px">${escapeHtml(e.payment_method || '—')}${e.cheque_handoff ? escapeHtml(CHEQUE_HANDOFF_STATUS[e.cheque_handoff.status] || '') + ' · ' : ''}${e.cheque ? chequeStatusHtml(e.cheque) : ''}</td>
         <td data-label="یادداشت" style="font-size:11px;color:var(--text3)">${escapeHtml(e.note || e.description || '')}</td>
         <td data-label="عملیات">${_supplierPaymentRowActionsHtml(e)}</td>
       </tr>`;
@@ -854,6 +854,7 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
       showToast('پرداخت پیدا نشد', 'error');
       return;
     }
+    if (expense.cheque_handoff) return openChequeHandoff(expense.cheque_handoff.payment_id);
     supplierId = expense.supplier_id;
   }
   const sid = supplierId || suppliers[0].id;
@@ -862,9 +863,9 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
   const methods = typeof EXPENSE_PAYMENT_METHODS !== 'undefined'
     ? EXPENSE_PAYMENT_METHODS
     : ['کارت', 'انتقال بانکی', 'نقدی', 'چک', 'کیف پول', 'سایر'];
-  const methodOpts = methods.map(m =>
+  const methodOpts = methods.filter(m => m !== 'چک' || (expense?.payment_method === 'چک' && !expense.cheque)).map(m =>
     `<option ${expense?.payment_method === m ? 'selected' : ''}>${escapeHtml(m)}</option>`
-  ).join('');
+  ).join('') + `<option value="cheque" ${expense?.cheque ? 'selected' : ''}>چک صیادی</option>`;
 
   openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : '💸 پرداخت به تامین‌کننده', `
     <div class="form-grid">
@@ -874,11 +875,11 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ *</label>
-        <input class="form-input amount-input" id="spay-amount" type="number" value="${expense ? Number(expense.amount) : (sum.balance > 0 ? sum.balance : '')}">
+        <input class="form-input amount-input" id="spay-amount" type="number" value="${expense ? Number(expense.cheque?.amount ?? expense.amount) : (sum.balance > 0 ? sum.balance : '')}">
         ${sum.balance > 0 ? `<p style="font-size:11px;color:var(--text3);margin:4px 0 0">بدهی فعلی: ${balanceHtml(sum.balance, true)}</p>` : ''}
       </div>
       <div class="form-group">
-        ${calendarDateFieldHtml('spay-date', expense?.date_jalali || today, 'تاریخ پرداخت')}
+        ${calendarDateFieldHtml('spay-date', expense?.cheque?.recorded || expense?.date_jalali || today, 'تاریخ پرداخت')}
       </div>
       <div class="form-group">
         <label class="form-label">پرداخت از حساب</label>
@@ -886,8 +887,9 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
       </div>
       <div class="form-group">
         <label class="form-label">روش پرداخت</label>
-        <select class="form-select" id="spay-method">${methodOpts}</select>
+        <select class="form-select" id="spay-method" onchange="toggleChequeFields('spay')" ${expense?.cheque ? 'disabled' : ''}>${methodOpts}</select>
       </div>
+      ${chequeFieldsHtml('spay', expense?.cheque, true)}
       <div class="form-group full">
         <label class="form-label">اتصال به خرید (اختیاری)</label>
         <select class="form-select" id="spay-purchase">${_supplierPurchaseOptionsForPayment(sid, expense?.purchase_id)}</select>
@@ -901,6 +903,7 @@ async function openSupplierPaymentModal(supplierId, expenseId) {
     { label: 'ذخیره پرداخت', cls: 'btn-primary', action: `saveSupplierPayment(${editing ? Number(expenseId) : 'null'})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  toggleChequeFields('spay');
   initDatePickers();
 }
 
@@ -911,45 +914,48 @@ async function saveSupplierPayment(expenseId) {
   if (!(amount > 0)) { showToast('مبلغ پرداخت را وارد کنید', 'error'); return; }
   const dateJalali = readCalendarDateField('spay-date');
   if (!dateJalali) { showToast('تاریخ پرداخت را وارد کنید', 'error'); return; }
+  const method = document.getElementById('spay-method')?.value || 'سایر';
+  let cheque;
+  if (method === 'cheque') {
+    try { cheque = readChequeFields('spay', amount, dateJalali, _db.expenses || [], expenseId); }
+    catch (error) { showToast(error.message, 'error'); return; }
+  }
   const payload = {
     supplier_id: supplierId,
-    amount,
+    amount: cheque && !cheque.cleared ? 0 : amount,
+    ...(cheque ? { cheque } : {}),
     currency: _mainCurrency(),
-    date_jalali: dateJalali,
+    date_jalali: cheque?.cleared || dateJalali,
     account_id: document.getElementById('spay-account')?.value || null,
-    payment_method: document.getElementById('spay-method')?.value || 'سایر',
+    payment_method: cheque ? 'چک' : method,
     purchase_id: document.getElementById('spay-purchase')?.value || null,
     note: (document.getElementById('spay-note')?.value || '').trim(),
   };
   const editing = expenseId != null && expenseId !== '' && !Number.isNaN(Number(expenseId));
   if (typeof _syncSupplierPaymentExpense === 'function') {
-    _syncSupplierPaymentExpense({ ...payload, id: editing ? Number(expenseId) : undefined });
+    _syncSupplierPaymentExpense({ ...payload, expense_id: editing ? Number(expenseId) : undefined, id: editing ? Number(expenseId) : undefined });
   } else {
     const data = {
-      amount,
-      date_jalali: dateJalali,
+      ...payload,
       category: 'پرداخت تامین‌کننده',
-      payment_method: payload.payment_method,
-      account_id: payload.account_id,
       description: payload.note || 'پرداخت به تامین‌کننده',
-      note: payload.note,
       source: 'supplier_payment',
-      supplier_id: supplierId,
-      purchase_id: payload.purchase_id,
-      currency: _mainCurrency(),
       updated_at: new Date().toISOString(),
     };
     if (editing) {
       const ex = (_db.expenses || []).find(e => String(e.id) === String(expenseId));
-      if (ex) Object.assign(ex, data);
+      if (ex) {
+        Object.assign(ex, data);
+        if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('expenses', ex, 'upsert');
+      }
     } else {
       const row = { id: _nextId('expenses'), created_at: new Date().toISOString(), ...data };
       _db.expenses = _db.expenses || [];
       _db.expenses.push(row);
       if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('expenses', row, 'upsert');
     }
-    if (typeof _save === 'function') _save(true, { urgent: true });
   }
+  if (typeof _save === 'function') _save(true, { urgent: true });
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
   showToast('پرداخت ذخیره شد ✓', 'success');
@@ -961,6 +967,7 @@ async function deleteSupplierPayment(id) {
   if (!id) return;
   const expense = (_db.expenses || []).find(e => String(e.id) === String(id));
   if (!expense) return;
+  if (expense.cheque_handoff) return openChequeHandoff(expense.cheque_handoff.payment_id);
   if (!await tpConfirm('این پرداخت به تامین‌کننده حذف شود؟')) return;
   const refresh = async () => {
     if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());

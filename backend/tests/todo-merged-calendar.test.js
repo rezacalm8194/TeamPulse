@@ -54,7 +54,7 @@ function sandbox(calendarType, todosList) {
   const block = todos.slice(todos.indexOf('var _TP_TODO_CATS = ['), todos.indexOf('function _tpTodoLsGet('));
   vm.runInContext(block.replace(/^var /gm, 'var '), sb);
   vm.runInContext('function _tpTodoLsGet(){return ""} function _tpTodoLsSet(){} var _tpTodoCat="all";', sb);
-  ['_tpTodoCatOf', '_tpTodoCatColor', '_tpTodoCatMatch'].forEach(n => vm.runInContext(grabFrom(todos, n), sb));
+  ['_tpTodoCatOf', '_tpTodoCatColor', '_tpTodoCatMatch', '_tpTodoIsTodayView'].forEach(n => vm.runInContext(grabFrom(todos, n), sb));
   const calStart = todos.indexOf('var _tpTodoCalMode');
   const calEnd = todos.indexOf('// مناسبت‌ها و تعطیلی روز انتخاب‌شده');
   vm.runInContext(todos.slice(calStart, calEnd), sb);
@@ -70,7 +70,7 @@ const sample = [
 
 test('month panel (jalali): آذر ۱۴۰۵ has 30 days, dots by category, future repeats hidden by default', () => {
   const sb = sandbox('jalali', sample);
-  sb._tpTodoCalMode = 'month';
+  assert.equal(sb._tpTodoCalMode, 'month');
   const html = sb._tpTodoCalPanelHtml();
   assert.match(html, /آذر ۱۴۰۵/);
   assert.equal((html.match(/_tpTodoCalPickDay\('/g) || []).length, 30);
