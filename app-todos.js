@@ -4523,7 +4523,9 @@ function renderTodoList(options = {}) {
 
   const _tpDayItems = _tpIsTodayView ? null : _tpTodoItemsForDay(_tpViewDay).filter(x => !x._isRepeatPreview);
   const _tpDayDone = _tpDayItems ? _tpDayItems.filter(x => x.done).length : 0;
-  let html = _todoTabsHtml() + _todoStickyAddBoxHtml(_tpDayItems ? {
+  const shiftStaff = _isTeamGuest() && _todoSessionStaff();
+  const shiftButton = shiftStaff ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
+  let html = _todoTabsHtml() + shiftButton + _todoStickyAddBoxHtml(_tpDayItems ? {
     todayCount: _tpDayItems.length,
     doneCnt: _tpDayDone,
     totalToday: _tpDayItems.length,

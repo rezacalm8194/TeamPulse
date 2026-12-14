@@ -975,6 +975,7 @@ async function handleDocumentDelta(req, res) {
 // coerce it to text/plain). Parse that body as JSON so the JWT can travel
 // in the POST body instead of the query string.
 router.use(express.json({ type: 'text/plain', limit: '10mb' }));
+require('./staffShifts')(router, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync });
 router.put('/:accountId', auth, handleSaveData);
 router.post('/:accountId/delta', auth, handleDocumentDelta);
 router.get('/:accountId/todos/stats', auth, async (req, res) => {
