@@ -500,6 +500,7 @@ button { cursor: pointer; font-family: var(--font); }
 .payments-history-student { min-width: 160px; max-width: 220px; font-size: 12px; }
 .payments-history-filters-wrap { display: flex; flex-direction: column; gap: 8px; flex: 1 1 100%; order: -1; }
 .income-inline-search { display: none; }
+.income-inline-search.reminder-inline-search { display: flex; margin-block-end: 10px; }
 .payments-history-range { flex-wrap: wrap; gap: 4px; }
 .payments-history-range .chip { font-size: 11px; padding: 4px 8px; }
 .payments-month-row td {

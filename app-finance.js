@@ -1485,10 +1485,11 @@ function _purchaseHistoryRowMenuHtml(p) {
   </div>`;
 }
 
-function incomeInlineSearchHtml(search = '') {
-  return `<div class="table-search income-inline-search">
+function incomeInlineSearchHtml(search = '', reminderView = false) {
+  const label = reminderView ? 'جست‌وجوی مشتری یا یادآوری' : 'جست‌وجو در همین فهرست';
+  return `<div class="table-search income-inline-search${reminderView ? ' reminder-inline-search' : ''}">
     <span style="color:var(--text3)">🔍</span>
-    <input placeholder="جست‌وجو در همین فهرست…" oninput="renderPayments(this.value)" value="${escapeHtml(search)}" aria-label="جست‌وجو در همین فهرست">
+    <input placeholder="${label}…" oninput="renderPayments(this.value)" value="${escapeHtml(search)}" aria-label="${label}">
   </div>`;
 }
 
@@ -1581,8 +1582,8 @@ function accountCustomerTopbarHtml(tab, search = '') {
   </div>
   <button class="btn btn-primary" onclick="openNewFamily()"><span class="btn-icon">+</span><span> افزودن گروه جدید</span></button>`;
   }
-  if (!['purchases', 'payments', 'reminders'].includes(tab)) return '';
-  const searchPlaceholder = tab === 'reminders' ? 'جستجوی یادآوری...' : 'جستجو با نام...';
+  if (!['purchases', 'payments'].includes(tab)) return '';
+  const searchPlaceholder = 'جستجو با نام...';
   return `<div class="table-search income-topbar-search">
     <svg width="14" height="14" viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     <input placeholder="${searchPlaceholder}" oninput="renderPayments(this.value)" value="${escapeHtml(search)}">
@@ -1596,6 +1597,7 @@ async function renderPayments(search = '') {
     _paymentsTab = _teamPerm('reminders') ? 'reminders' : 'families';
   }
   const tab = _paymentsTab;
+  const reminderSearchFocused = tab === 'reminders' && document.activeElement?.matches('.reminder-inline-search input');
   const view = window._paymentsHistoryView || {};
   _syncPaymentsListShown(tab, `${search}\x1e${view.studentId || ''}\x1e${view.range || 'all'}`);
 
@@ -1763,11 +1765,12 @@ async function renderPayments(search = '') {
       }
     } catch (e) {}
   } else {
-    await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + accountReminderTabsHtml(tab) + incomeInlineSearchHtml(search));
+    await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + accountReminderTabsHtml(tab) + incomeInlineSearchHtml(search, true));
   }
 
-  if (search) {
+  if (search || reminderSearchFocused) {
     requestAnimationFrame(() => {
+      if (currentPage !== 'payments' || _paymentsTab !== tab) return;
       const sp = document.querySelector('#content .income-inline-search input') ||
                  document.querySelector('#topbar-actions .table-search input, #tp-page-search .table-search input') ||
                  document.querySelector('.table-search input');
@@ -2050,23 +2053,9 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
 
   updateReminderBadges(_pendingPaymentReminderCount(reminders));
 
-  if (reminders.length === 0) {
-    setContent(`${contentPrefix}<div class="detail-section" style="margin-bottom:12px;border-color:rgba(124,106,247,.28)">
-      <h3 style="margin-bottom:6px">چرخه فروش، دریافت و یادآوری</h3>
-      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
-        فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. یادآوری دستی فقط برای مواردی است که فروش مشخصی پشتش نیست.
-      </p>
-    </div><div class="table-card">
-      <div class="table-header"><span class="title">🔔 یادآوری‌ها</span><button class="btn btn-primary btn-sm payment-header-add" title="افزودن یادآوری" onclick="openAddReminder()">+</button></div>
-      <div class="empty"><span>⏰</span>
-        یادآوری‌ای ثبت نشده. با ثبت فروش دوره‌ای، یادآوری پرداخت به‌صورت خودکار اینجا ساخته می‌شود.
-      </div>
-    </div>`);
-    return;
-  }
-
-  const filtered = (search
-    ? reminders.filter(r => (r.name + r.lname + r.title + (r.note || '')).toLowerCase().includes(search.toLowerCase()))
+  const query = _tpSearchNormalize(search).trim();
+  const filtered = (query
+    ? reminders.filter(r => _tpSearchNormalize([r.name, r.lname, r.title, r.note].filter(Boolean).join(' ')).includes(query))
     : reminders).filter(r => {
       if (r.done) return true;
       if (Number(r.repeat_months || 0) > 0) return true;
@@ -2077,19 +2066,14 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
     });
   const quickFiltered = filterIncomeRows('reminders', filtered);
 
-  let html = `${contentPrefix}<div class="detail-section" style="margin-bottom:12px;border-color:rgba(124,106,247,.28)">
-    <h3 style="margin-bottom:6px">چرخه فروش، دریافت و یادآوری</h3>
-    <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">
-      فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. وقتی از همین صفحه پرداخت را تأیید کنی، دریافت ثبت می‌شود و سررسید بعدی هم خودکار جلو می‌رود.
-    </p>
-  </div>${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">
-    <div class="table-header"><span class="title">🔔 یادآوری‌ها (${fa(quickFiltered.length)} مورد)</span><span style="display:flex;gap:6px;align-items:center"><button class="btn btn-ghost btn-sm" title="افزایش قیمت تمدیدها" onclick="openRenewalPriceIncrease()">↗ افزایش قیمت</button><button class="btn btn-primary btn-sm payment-header-add" title="افزودن یادآوری" onclick="openAddReminder()">+</button></span></div>
+  let html = `${contentPrefix}${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">
+    <div class="table-header"><span class="title">🔔 یادآوری‌ها (${fa(quickFiltered.length)} مورد)</span><span style="display:flex;gap:6px;align-items:center"><button class="btn btn-ghost btn-sm" title="افزایش قیمت تمدیدها" onclick="openRenewalPriceIncrease()">↗ افزایش قیمت</button><button class="btn btn-primary btn-sm" onclick="openAddReminder()">+ یادآوری جدید</button></span></div>
     <table>
       <thead><tr><th>${_entityWord()}</th><th>عنوان</th><th>سررسید</th><th>مبلغ</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead>
       <tbody>`;
 
   if (quickFiltered.length === 0) {
-    html += `<tr><td colspan="7"><div class="empty"><span>🔍</span>چیزی پیدا نشد</div></td></tr>`;
+    html += `<tr><td colspan="7"><div class="empty">${search.trim() ? 'یادآوری مطابق جست‌وجو پیدا نشد.' : 'یادآوری برای نمایش وجود ندارد.'}</div></td></tr>`;
   }
 
   const reminderSlice = _visiblePaymentsSlice('reminders', quickFiltered);
