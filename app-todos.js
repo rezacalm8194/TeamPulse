@@ -2048,7 +2048,6 @@ function _todoStickyAddBoxHtml() {
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
       جست‌وجو در همه کارها
     </button>
-    <button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
   </div>`;
 }
 
@@ -2057,6 +2056,8 @@ function _todoBulkFormEligible(t) {
 }
 
 async function _openTodoBulkForm(trigger) {
+  const menu = trigger.closest('details');
+  if (menu) menu.open = false;
   trigger.disabled = true;
   const db = _db;
   try {
@@ -9290,6 +9291,7 @@ function _tpTodoWeekStripHtml(index, days) {
     <div class="tp-wk-head">
       <button type="button" class="tp-wk-month" onclick="_tpTodoCalSetMode('month')" aria-expanded="false" title="باز کردن تقویم ماه و سال">${monthLabel}<span class="tp-wk-caret" aria-hidden="true">▾</span></button>
       ${showToday ? '<button type="button" class="tp-wk-today" onclick="_tpTodoGoToday()">امروز</button>' : ''}
+      ${_tpTodoCalOptionsHtml('week')}
     </div>
     <div class="tp-wk-row">
       <button type="button" class="tp-wk-nav" onclick="_tpTodoShiftWeek(-1)" aria-label="هفته قبل">›</button>
@@ -9686,6 +9688,19 @@ function _tpTodoCalYearHtml(y) {
   return `<div class="tp-cal-year">${months}</div>`;
 }
 
+function _tpTodoCalOptionsHtml(mode) {
+  return `<details class="tp-cal-options">
+    <summary aria-label="گزینه‌های فهرست کارها" title="گزینه‌های فهرست کارها">⋯</summary>
+    <div class="tp-cal-options-panel">
+      <button type="button" class="tp-cal-option" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
+      <button type="button" class="tp-cal-option" onclick="_tpTodoCalAddOccasion()">افزودن مناسبت</button>
+      ${mode === 'week' ? '' : `<div class="tp-cal-option-divider"></div>
+        ${mode === 'month' ? `<button type="button" class="tp-cal-option" onclick="_tpTodoCalToggleDetail()">${_tpTodoCalDetail ? 'نمای خلاصه' : 'نمای جزئیات'}</button>` : ''}
+        <label class="tp-cal-option tp-cal-rep">نمایش کارهای تکراری<input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"></label>`}
+    </div>
+  </details>`;
+}
+
 function _tpTodoCalPanelHtml() {
   const ym = _tpTodoCalCurYM();
   const isYear = _tpTodoCalMode === 'year';
@@ -9713,14 +9728,7 @@ function _tpTodoCalPanelHtml() {
       </div>
       <div class="tp-cal-tools">
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
-        <details class="tp-cal-options">
-          <summary aria-label="تنظیمات تقویم" title="تنظیمات تقویم">⋯</summary>
-          <div class="tp-cal-options-panel">
-            ${isYear ? '' : `<button type="button" class="tp-cal-detail${_tpTodoCalDetail ? ' is-on' : ''}" onclick="_tpTodoCalToggleDetail()" aria-pressed="${_tpTodoCalDetail}" title="${_tpTodoCalDetail ? 'نمای خلاصه (نقطه‌ها)' : 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز'}">${_tpTodoCalDetail ? 'خلاصه' : 'جزئیات بیشتر'}</button>`}
-            <label class="tp-cal-rep"><input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"> نمایش کارهای تکراری</label>
-            <button type="button" class="tp-cal-occ-add" onclick="_tpTodoCalAddOccasion()">+ مناسبت</button>
-          </div>
-        </details>
+        ${_tpTodoCalOptionsHtml(_tpTodoCalMode)}
       </div>
     </div>
     <div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
