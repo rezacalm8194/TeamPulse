@@ -2048,7 +2048,100 @@ function _todoStickyAddBoxHtml() {
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
       جست‌وجو در همه کارها
     </button>
+    ${_todoForms().length ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoBulkForm(this)">اتصال فرم گروهی</button>' : ''}
   </div>`;
+}
+
+function _todoBulkFormEligible(t) {
+  return t && !t.archived && !t.form && _todoCanView(t) && _todoCanEdit(t);
+}
+
+async function _openTodoBulkForm(trigger) {
+  trigger.disabled = true;
+  const db = _db;
+  try {
+    if (_sbUser && _sbSession?.token) {
+      while (currentPage === 'todolist' && _db === db && !_todoPagingState(false).done) {
+        if (!await _loadTodoPage(false)) {
+          if (currentPage === 'todolist' && _db === db) showToast('همهٔ کارها بارگیری نشدند. دوباره تلاش کن.', 'error');
+          return;
+        }
+      }
+    }
+    if (currentPage !== 'todolist' || _db !== db || !trigger.isConnected) return;
+    const forms = _todoForms();
+    const cards = (_db.todos || []).filter(_todoBulkFormEligible).map(t => {
+      const date = _todoScheduledDate(t);
+      return `<label data-bulk-todo-category="${_tpTodoCatOf(t)}" style="align-items:center;gap:8px;padding:5px 0">
+        <input type="checkbox" value="${escapeHtml(String(t.id))}" onchange="_todoBulkFormSyncSelection()">
+        <span>${escapeHtml(t.title || 'کار بدون عنوان')}${date ? ' · ' + escapeHtml(DateService.disp(date)) : ''}</span>
+      </label>`;
+    }).join('');
+    openModal('اتصال گروهی فرم', `<div id="todo-bulk-form">
+      <label class="form-group">فرم مقصد<select class="form-input" id="todo-bulk-form-id">
+        <option value="">انتخاب فرم</option>
+        ${forms.map(f => `<option value="${escapeHtml(String(f.id))}">${escapeHtml(f.name)}</option>`).join('')}
+      </select></label>
+      <label class="form-group">دسته<select class="form-input" id="todo-bulk-form-category" onchange="_todoBulkFormFilter()">
+        ${_TP_TODO_CATS.map(c => `<option value="${c.key}" ${c.key === 'clients' ? 'selected' : ''}>${c.key === 'clients' ? 'فقط امور مشتریان' : c.label}</option>`).join('')}
+      </select></label>
+      <label><input id="todo-bulk-form-all" type="checkbox" onchange="_todoBulkFormSelectAll(this.checked)"> انتخاب همهٔ کارهای این فهرست</label>
+      <span id="todo-bulk-form-count" aria-live="polite"></span>
+      <div style="max-height:42vh;overflow:auto">${cards}</div>
+      <div id="todo-bulk-form-empty">در این دسته کاری بدون فرم پیدا نشد.</div>
+    </div>`, [
+      { label:'انصراف', cls:'btn-ghost', action:'closeModal()' },
+      { label:'اتصال فرم', cls:'btn-primary', action:'_saveTodoBulkForm()' },
+    ]);
+    _todoBulkFormFilter();
+  } finally {
+    trigger.disabled = false;
+  }
+}
+
+function _todoBulkFormFilter() {
+  const category = document.getElementById('todo-bulk-form-category').value;
+  document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category]').forEach(row => {
+    const visible = category === 'all' || row.dataset.bulkTodoCategory === category;
+    row.style.display = visible ? 'flex' : 'none';
+    row.querySelector('input').disabled = !visible;
+    row.querySelector('input').checked = false;
+  });
+  _todoBulkFormSyncSelection();
+}
+
+function _todoBulkFormSelectAll(checked) {
+  document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled').forEach(input => { input.checked = checked; });
+  _todoBulkFormSyncSelection();
+}
+
+function _todoBulkFormSyncSelection() {
+  const inputs = [...document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled')];
+  const count = inputs.filter(input => input.checked).length;
+  const all = document.getElementById('todo-bulk-form-all');
+  all.disabled = !inputs.length;
+  all.checked = inputs.length > 0 && count === inputs.length;
+  all.indeterminate = count > 0 && count < inputs.length;
+  document.getElementById('todo-bulk-form-count').textContent = ' · ' + fa(count) + ' انتخاب';
+  document.getElementById('todo-bulk-form-empty').hidden = inputs.length > 0;
+}
+
+function _saveTodoBulkForm() {
+  const form = _todoFormById(document.getElementById('todo-bulk-form-id')?.value);
+  if (!form) { showToast('فرم مقصد را انتخاب کن.', 'error'); return; }
+  const ids = new Set([...document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled:checked')].map(input => input.value));
+  const todos = (_db.todos || []).filter(t => _todoBulkFormEligible(t) && ids.has(String(t.id)));
+  if (!todos.length) { showToast('دست‌کم یک کار بدون فرم انتخاب کن.', 'error'); return; }
+  const now = new Date().toISOString();
+  todos.forEach(t => {
+    t.form = _todoFormSnapshot(form);
+    t.updated_at = now;
+  });
+  _save(true, { scheduleServerSync: false });
+  todos.forEach(t => { void _syncTodoDelta(t, 'edit'); });
+  closeModal();
+  _tpTodoRerender();
+  showToast('فرم به ' + fa(todos.length) + ' کار وصل شد.', 'success');
 }
 
 

@@ -6736,7 +6736,7 @@ body.modal-open #pwa-install-banner { display: none !important; }
 }
 
 /* ═══ فهرست کارها v2 (۱۴۰۵/۰۹/۱۱) ═══ */
-.tp-todo-v2 .todo-sticky-add-box { position:relative !important; display:flex; align-items:center; gap:8px; margin-bottom:10px !important; }
+.tp-todo-v2 .todo-sticky-add-box { position:relative !important; display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px !important; }
 .tp-todo-search { flex:1; min-height:44px; justify-content:flex-start; text-align:start; }
 .tp-todo-sticky { position:sticky; top:0; z-index:31; background:var(--bg); padding:6px 0 8px; margin:0 0 6px; border-bottom:1px solid var(--border); }
 .tp-wk-head { display:flex; align-items:center; justify-content:space-between; margin:0 4px 6px; }

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbee90499fb';
+const TP_ASSET_V = 'tpdbfbfdafdf';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22861,7 +22861,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🔍','جست‌وجوی سراسری',()=>{void _tpSearchOpen();}],['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()],['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()],['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
