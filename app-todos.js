@@ -2039,54 +2039,9 @@ function _todoViewSwitcherHtml() {
 }
 
 
-function _todoStickyAddBoxHtml(stats = {}) {
-  _todosInit();
-  let todayCount, doneCnt, totalToday, progress;
-  if (stats.totalToday != null) {
-    todayCount = stats.todayCount;
-    doneCnt = stats.doneCnt;
-    totalToday = stats.totalToday;
-    progress = stats.progress ?? (totalToday ? Math.round(doneCnt / totalToday * 100) : 0);
-  } else {
-    const today = _todayJalaliStr();
-    const todayKey = _jalaliKey(today);
-    const todos = (_db.todos || []).filter(t => !t.archived);
-    todayCount = todos.filter(t => !t.date_jalali || _jalaliKey(t.date_jalali) === todayKey).length;
-    doneCnt = todos.filter(t => t.done && t.date_jalali && _jalaliKey(t.date_jalali) === todayKey).length;
-    totalToday = todayCount;
-    progress = totalToday ? Math.round(doneCnt / totalToday * 100) : 0;
-  }
-  return `<div class="todo-sticky-add-box" style="position:sticky;top:0;z-index:30;background:transparent;border:none;border-radius:0;padding:0;margin-bottom:14px;box-shadow:none">
-    <button class="tp-cta" onclick="openAddTodo()"
-      style="width:100%;padding:14px 20px;border-radius:14px;border:none;cursor:pointer;
-        font-family:var(--font);font-size:15px;font-weight:700;
-        background:linear-gradient(135deg,#7c6af7,#5b4de0);
-        color:white;letter-spacing:.01em;
-        box-shadow:0 4px 20px rgba(124,106,247,.4);
-        display:flex;align-items:center;justify-content:center;gap:10px">
-      <span>${(() => {
-        // ۱۴۰۵/۰۹/۱۷: اگر دسته‌ای انتخاب شده، دکمه می‌گوید کار کجا ساخته می‌شود
-        const c = (typeof currentPage === 'string' && currentPage === 'todolist' && typeof _tpTodoCat === 'string' && _tpTodoCat !== 'all' && typeof _TP_TODO_CATS !== 'undefined')
-          ? _TP_TODO_CATS.find(x => x.key === _tpTodoCat) : null;
-        return c ? `کار جدید در <span class="tp-cta-cat" style="--cat:${c.color}"><i></i>${c.label}</span>` : 'کار جدید اضافه کن';
-      })()}</span>
-      <span style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.2);
-        display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0">+</span>
-    </button>
-    ${totalToday > 0 && !stats.hideProgress ? `
-    <div class="todo-today-progress" style="margin-top:12px;display:flex;align-items:center;gap:12px">
-      <div style="flex:1">
-        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3);margin-bottom:6px">
-          <span>${stats.progressLabel || 'پیشرفت امروز'}</span>
-          <span>${fa(doneCnt)}/${fa(totalToday)} کار</span>
-        </div>
-        <div style="height:6px;background:var(--bg3);border-radius:3px;overflow:hidden">
-          <div style="height:100%;width:${progress}%;background:${progress===100?'var(--green)':'var(--accent)'};border-radius:3px;transition:width .4s"></div>
-        </div>
-      </div>
-      <div style="font-size:18px;font-weight:800;color:${progress===100?'var(--green)':'var(--accent)'}">${progress}٪</div>
-    </div>` : ''}
-  </div>`;
+function _todoStickyAddBoxHtml() {
+  if (!_todoCanCreateForStaff('')) return '';
+  return '<div class="todo-sticky-add-box"><button type="button" class="tp-todo-add" onclick="openAddTodo()" aria-label="افزودن کار" title="افزودن کار">+</button></div>';
 }
 
 
@@ -4295,8 +4250,6 @@ function renderTodoList(options = {}) {
   const todayTodos = [];
   const tomorrowTodos = [];
   const futureTodos = [];
-  let completedTodayTotal = 0;
-  let activeCount = 0;
   const _allTodos = _db.todos || [];
   const _tpBoardExtra = [];
   for (let i = 0; i < _allTodos.length; i++) {
@@ -4312,8 +4265,6 @@ function renderTodoList(options = {}) {
       continue;
     }
     const doneToday = _todoIsDoneToday(t, todayKey);
-    if (doneToday) completedTodayTotal++;
-    if (!t.done) activeCount++;
     const scheduled = _todoScheduledDate(t);
     const scheduledKey = scheduled ? _jalaliKey(scheduled) : 0;
     if (_todoIsOverdue(t, todayKey) && !doneToday) overdueTodos.push(t);
@@ -4369,7 +4320,6 @@ function renderTodoList(options = {}) {
     });
   })();
   const doneCnt = todayTodos.filter(t=>t.done).length;
-  const progress = todayTodos.length > 0 ? Math.round(doneCnt/todayTodos.length*100) : 0;
   const mainTodayTodos = todayTodos
     .filter(t => +t.main_today_rank > 0)
     .sort((a,b) => (+a.main_today_rank || 99) - (+b.main_today_rank || 99) || _sortByTime(a,b));
@@ -4479,7 +4429,7 @@ function renderTodoList(options = {}) {
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${cat?.key === 'clients' ? '' : _todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
-          ${goal ? '<span class="tp-chip">' + (goal.icon||'🎯') + ' ' + escapeHtml(goal.title) + '</span>'
+          ${goal ? '<span class="tp-chip">' + escapeHtml(goal.title) + '</span>'
               + (t.goal_action_kind === 'micro'
                 ? '<span class="tp-chip">اقدامک</span>'
                 : t.goal_action_kind === 'action'
@@ -4520,27 +4470,9 @@ function renderTodoList(options = {}) {
       ${subtitle?`<span style="font-size:11px;color:var(--text3)">${subtitle}</span>`:''}
     </div>`;
 
-  const _tpDayItems = _tpIsTodayView ? null : _tpTodoItemsForDay(_tpViewDay).filter(x => !x._isRepeatPreview);
-  const _tpDayDone = _tpDayItems ? _tpDayItems.filter(x => x.done).length : 0;
   const shiftStaff = _isTeamGuest() && _todoSessionStaff();
   const shiftButton = shiftStaff ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
-  let html = _todoTabsHtml() + shiftButton + _todoStickyAddBoxHtml(_tpDayItems ? {
-    todayCount: _tpDayItems.length,
-    doneCnt: _tpDayDone,
-    totalToday: _tpDayItems.length,
-    progress: _tpDayItems.length ? Math.round(_tpDayDone / _tpDayItems.length * 100) : 0,
-    progressLabel: 'پیشرفت ' + jalaliWeekdayName(_tpViewDay),
-    hideProgress: true,
-  } : {
-    hideProgress: true,
-    activeCount,
-    todayCount: todayTodos.length,
-    overdueCount: overdueTodos.length,
-    doneCnt,
-    totalToday: todayTodos.length,
-    progress,
-    completedTodayTotal
-  });
+  let html = _todoTabsHtml() + shiftButton + _todoStickyAddBoxHtml();
   html += _tpTodoHeaderHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
@@ -4562,12 +4494,10 @@ function renderTodoList(options = {}) {
   html += `<div class="tp-day-head">
     <h3>امروز</h3>
     <span>${_tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today))}</span>
-    ${_tpTodoDayAddHtml()}
   </div>`;
-  html += _tpTodoProgressBar(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total);
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
-      ${_tpTodoCat === 'all' ? (typeof _tpSharedDayCount === 'function' && _tpSharedDayCount(today) ? 'کار دیگری برای امروز نداری.' : '🎉 امروز کاری نداری!') : 'در این دسته برای امروز کاری نیست.'}
+      ${_tpTodoCat === 'all' ? (typeof _tpSharedDayCount === 'function' && _tpSharedDayCount(today) ? 'کار دیگری برای امروز نداری.' : 'امروز کاری نداری.') : 'در این دسته برای امروز کاری نیست.'}
     </div>`;
   } else {
     const _tpRk = t => _parseMainTodayRank(t.main_today_rank);
@@ -9121,7 +9051,8 @@ function _tpTodoSetCat(key) {
   _tpTodoLsSet('tp_todo_list_cat', _tpTodoCat);
   _tpTodoRerender();
 }
-function _tpTodoOverdueToggle(open) { _tpTodoLsSet('tp_todo_overdue_open', open ? '1' : '0'); }
+let _tpTodoOverdueOpen = false;
+function _tpTodoOverdueToggle(open) { _tpTodoOverdueOpen = open; }
 function _tpTodo135Toggle(open) { _tpTodoLsSet('tp_todo_135_open', open ? '1' : '0'); }
 function _tpTodoOpenSubAdd(id) {
   _tpTodoSubOpenId = id;
@@ -9668,7 +9599,13 @@ function _tpTodoCalPanelHtml() {
       </div>
       <div class="tp-cal-tools">
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
-        ${isYear ? '' : `<button type="button" class="tp-cal-detail${_tpTodoCalDetail ? ' is-on' : ''}" onclick="_tpTodoCalToggleDetail()" aria-pressed="${_tpTodoCalDetail}" title="${_tpTodoCalDetail ? 'نمای خلاصه (نقطه‌ها)' : 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز'}">${_tpTodoCalDetail ? 'خلاصه' : 'جزئیات بیشتر'}</button>`}
+        <details class="tp-cal-options">
+          <summary aria-label="تنظیمات تقویم" title="تنظیمات تقویم">⋯</summary>
+          <div class="tp-cal-options-panel">
+            ${isYear ? '' : `<button type="button" class="tp-cal-detail${_tpTodoCalDetail ? ' is-on' : ''}" onclick="_tpTodoCalToggleDetail()" aria-pressed="${_tpTodoCalDetail}" title="${_tpTodoCalDetail ? 'نمای خلاصه (نقطه‌ها)' : 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز'}">${_tpTodoCalDetail ? 'خلاصه' : 'جزئیات بیشتر'}</button>`}
+            <label class="tp-cal-rep"><input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"> نمایش کارهای تکراری</label>
+          </div>
+        </details>
         <button type="button" class="tp-cal-close" onclick="_tpTodoCalSetMode('week')" aria-label="بستن تقویم">▴</button>
       </div>
     </div>
@@ -9680,7 +9617,6 @@ function _tpTodoCalPanelHtml() {
     <div class="tp-cal-foot">
       <div class="tp-cal-legend">${extra}</div>
       <div class="tp-cal-actions">
-        <label class="tp-cal-rep"><input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"> نمایش کارهای تکراری</label>
         <button type="button" class="tp-cal-occ-add" onclick="_tpTodoCalAddOccasion()">+ مناسبت</button>
       </div>
     </div>
@@ -9739,11 +9675,11 @@ function _tpTodoOverdueBarHtml(overdueTodos, renderFn, todayKey) {
   const staffChips = shown.map(g => `<button type="button" class="tp-ovb-chip" onclick="event.preventDefault();event.stopPropagation();_tpOverdueOpenStaff('${escapeHtml(g.staffId)}')" title="کارهای عقب‌افتاده‌ی ${escapeHtml(g.label)}"><b>${fa(g.count)}</b>${escapeHtml(g.label)}</button>`).join('')
     + (more > 0 ? `<button type="button" class="tp-ovb-chip" onclick="event.preventDefault();event.stopPropagation();_tpOverdueOpenStaff('all')">+${fa(more)} نفر</button>` : '');
   const count = mine.length + people.reduce((sum, group) => sum + group.count, 0);
-  const open = _tpTodoLsGet('tp_todo_overdue_open') === '1';
+  const open = _tpTodoOverdueOpen;
   return `<details class="tp-ovb" ${open ? 'open' : ''} ontoggle="_tpTodoOverdueToggle(this.open)">
     <summary class="tp-ovb-head">
-      <span class="tp-ovb-label">عقب‌افتاده‌ها</span>
-      <span class="tp-ovb-chip is-me"><b>${fa(count)}</b><i class="tp-fold-chev" aria-hidden="true">▾</i></span>
+      <span class="tp-ovb-label">عقب‌افتاده‌ها · ${fa(count)}</span>
+      <span class="tp-fold-chev" aria-hidden="true">▾</span>
     </summary>
     <div class="tp-ovb-body">
       <div class="tp-ovb-actions">
@@ -9757,7 +9693,7 @@ function _tpTodoOverdueBarHtml(overdueTodos, renderFn, todayKey) {
 
 function _tpTodoOverdueStripHtml(overdueTodos, renderFn) {
   if (!overdueTodos.length) return '';
-  const open = _tpTodoLsGet('tp_todo_overdue_open') === '1';
+  const open = _tpTodoOverdueOpen;
   const oldest = _todoScheduledDate(overdueTodos[0]);
   return `<details class="tp-overdue-strip" ${open ? 'open' : ''} ontoggle="_tpTodoOverdueToggle(this.open)">
     <summary>
@@ -9770,11 +9706,6 @@ function _tpTodoOverdueStripHtml(overdueTodos, renderFn) {
   </details>`;
 }
 
-function _tpTodoDayAddHtml() {
-  if (!_todoCanCreateForStaff('')) return '';
-  return '<button type="button" class="tp-day-add" onclick="openAddTodo(_tpTodoSelectedDay())">+ افزودن کار</button>';
-}
-
 function _tpTodoDayViewHtml(day, renderFn) {
   const todayK = _jalaliKey(_todayJalaliStr());
   const k = _jalaliKey(day);
@@ -9785,10 +9716,9 @@ function _tpTodoDayViewHtml(day, renderFn) {
   const realN = real.length + sh.total;
   const rel = k < todayK ? 'گذشته' : (k === _jalaliKey(_tomorrowJalaliStr()) ? 'فردا' : '');
   let h = `<div class="tp-day-head">
-    <h3>📅 ${escapeHtml(jalaliWeekdayName(day))} ${DateService.disp(day)}${rel ? ` <small>${rel}</small>` : ''}</h3>
+    <h3>${escapeHtml(jalaliWeekdayName(day))} ${DateService.disp(day)}${rel ? ` <small>${rel}</small>` : ''}</h3>
     <span>${realN ? _tpTodoProgressLabel(doneN, realN) : fa(items.length) + ' کار'}</span>
-    ${_tpTodoDayAddHtml()}
-  </div>${realN ? _tpTodoProgressBar(doneN, realN) : ''}`;
+  </div>`;
   if (!items.length) {
     h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? (sh.total ? 'کار دیگری برای این روز ثبت نشده.' : 'برای این روز کاری ثبت نشده.') : 'در این دسته برای این روز کاری نیست.'}</div>`;
   } else {
@@ -9826,13 +9756,6 @@ function _tpTodoProgressLabel(done, total, prefix) {
   if (done >= total) return head + '<b class="tp-prog-done">همه انجام شد ✓</b>';
   return head + `<b class="tp-prog-num">${fa(done)} از ${fa(total)}</b> انجام شد`;
 }
-function _tpTodoProgressBar(done, total) {
-  // ۱۴۰۵/۰۹/۱۷: تا اولین تیک، نوار خالی نشان داده نمی‌شود
-  if (!total || !done) return '';
-  const pct = Math.max(0, Math.min(100, Math.round(done / total * 100)));
-  return `<div class="tp-prog${pct >= 100 ? ' is-full' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="پیشرفت"><i style="width:${pct}%"></i></div>`;
-}
-
 // ── گروه «تمرکز امروز» (۱-۳-۵ داخل لیست امروز) ──
 function _tpTodoDoneToggle(open) { _tpTodoLsSet('tp_todo_done_open', open ? '1' : '0'); }
 
