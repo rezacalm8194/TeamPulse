@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp4d5ae1b941';
+const TP_ASSET_V = 'tpcd37b8bd53';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6729,6 +6729,7 @@ const _gcal = {
     this.clientId=APP_GOOGLE_CLIENT_ID;
     this.setStatusUI('syncing','در حال اتصال...');
     try{
+      if (this._disconnectRequest) await this._disconnectRequest;
       await this.ensureToken();
       this.enabled=true;
       _db._gcal_enabled=true;
@@ -6765,7 +6766,13 @@ const _gcal = {
   disconnect() {
     this._clearQueue();
     this.enabled=false;this.token=null;this.tokenExpiry=0;this.email='';
-    try { _apiFetch('/api/google/calendar' + _gdriveOauthQs(), { method: 'DELETE' }); } catch (e) {}
+    const request = Promise.resolve().then(() =>
+      _apiFetch('/api/google/calendar' + _gdriveOauthQs(), { method: 'DELETE' })
+    ).catch(() => null);
+    this._disconnectRequest = request;
+    void request.finally(() => {
+      if (this._disconnectRequest === request) this._disconnectRequest = null;
+    });
     delete _db._gcal_account_email;
     delete _db._gcal_token;delete _db._gcal_token_expiry;delete _db._gcal_enabled;delete _db._gcal_calendar_id;delete _db._gcal_calendars;delete _db._gcal_import_calendars;
     _save(false);
