@@ -2048,12 +2048,12 @@ function _todoStickyAddBoxHtml() {
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
       جست‌وجو در همه کارها
     </button>
-    ${_todoForms().length ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoBulkForm(this)">اتصال فرم گروهی</button>' : ''}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
   </div>`;
 }
 
 function _todoBulkFormEligible(t) {
-  return t && !t.archived && !t.form && _todoCanView(t) && _todoCanEdit(t);
+  return t && !t.archived && _todoCanView(t) && _todoCanEdit(t);
 }
 
 async function _openTodoBulkForm(trigger) {
@@ -2077,21 +2077,25 @@ async function _openTodoBulkForm(trigger) {
         <span>${escapeHtml(t.title || 'کار بدون عنوان')}${date ? ' · ' + escapeHtml(DateService.disp(date)) : ''}</span>
       </label>`;
     }).join('');
-    openModal('اتصال گروهی فرم', `<div id="todo-bulk-form">
+    openModal('ویرایش گروهی کارها', `<div id="todo-bulk-form">
       <label class="form-group">فرم مقصد<select class="form-input" id="todo-bulk-form-id">
-        <option value="">انتخاب فرم</option>
+        <option value="">بدون تغییر فرم</option>
         ${forms.map(f => `<option value="${escapeHtml(String(f.id))}">${escapeHtml(f.name)}</option>`).join('')}
       </select></label>
-      <label class="form-group">دسته<select class="form-input" id="todo-bulk-form-category" onchange="_todoBulkFormFilter()">
-        ${_TP_TODO_CATS.map(c => `<option value="${c.key}" ${c.key === 'clients' ? 'selected' : ''}>${c.key === 'clients' ? 'فقط امور مشتریان' : c.label}</option>`).join('')}
+      <label class="form-group">دستهٔ فعلی<select class="form-input" id="todo-bulk-form-category" onchange="_todoBulkFormFilter()">
+        ${_TP_TODO_CATS.map(c => `<option value="${c.key}" ${c.key === _tpTodoCat ? 'selected' : ''}>${c.key === 'clients' ? 'فقط امور مشتریان' : c.label}</option>`).join('')}
+      </select></label>
+      <label class="form-group">دستهٔ مقصد<select class="form-input" id="todo-bulk-form-destination">
+        <option value="">بدون تغییر دسته</option>
+        ${_TP_TODO_CATS.filter(c => c.key !== 'all').map(c => `<option value="${c.key}">${c.key === 'clients' ? 'امور مشتریان' : c.label}</option>`).join('')}
       </select></label>
       <label><input id="todo-bulk-form-all" type="checkbox" onchange="_todoBulkFormSelectAll(this.checked)"> انتخاب همهٔ کارهای این فهرست</label>
       <span id="todo-bulk-form-count" aria-live="polite"></span>
       <div style="max-height:42vh;overflow:auto">${cards}</div>
-      <div id="todo-bulk-form-empty">در این دسته کاری بدون فرم پیدا نشد.</div>
+      <div id="todo-bulk-form-empty">در این دسته کار قابل‌ویرایشی پیدا نشد.</div>
     </div>`, [
       { label:'انصراف', cls:'btn-ghost', action:'closeModal()' },
-      { label:'اتصال فرم', cls:'btn-primary', action:'_saveTodoBulkForm()' },
+      { label:'اعمال به کارهای انتخاب‌شده', cls:'btn-primary', action:'_saveTodoBulkForm()' },
     ]);
     _todoBulkFormFilter();
   } finally {
@@ -2128,20 +2132,24 @@ function _todoBulkFormSyncSelection() {
 
 function _saveTodoBulkForm() {
   const form = _todoFormById(document.getElementById('todo-bulk-form-id')?.value);
-  if (!form) { showToast('فرم مقصد را انتخاب کن.', 'error'); return; }
+  const category = document.getElementById('todo-bulk-form-destination')?.value;
+  const validCategory = _TP_TODO_CATS.some(c => c.key === category && c.key !== 'all');
+  if (!form && !validCategory) { showToast('فرم یا دستهٔ مقصد را انتخاب کن.', 'error'); return; }
   const ids = new Set([...document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled:checked')].map(input => input.value));
-  const todos = (_db.todos || []).filter(t => _todoBulkFormEligible(t) && ids.has(String(t.id)));
-  if (!todos.length) { showToast('دست‌کم یک کار بدون فرم انتخاب کن.', 'error'); return; }
+  const todos = (_db.todos || []).filter(t => _todoBulkFormEligible(t) && ids.has(String(t.id))
+    && ((form && !t.form) || (validCategory && _tpTodoCatOf(t) !== category)));
+  if (!todos.length) { showToast('کار انتخاب‌شده‌ای برای این تغییر پیدا نشد.', 'error'); return; }
   const now = new Date().toISOString();
   todos.forEach(t => {
-    t.form = _todoFormSnapshot(form);
+    if (form && !t.form) t.form = _todoFormSnapshot(form);
+    if (validCategory) t.category = category;
     t.updated_at = now;
   });
   _save(true, { scheduleServerSync: false });
   todos.forEach(t => { void _syncTodoDelta(t, 'edit'); });
   closeModal();
   _tpTodoRerender();
-  showToast('فرم به ' + fa(todos.length) + ' کار وصل شد.', 'success');
+  showToast(fa(todos.length) + ' کار به‌روزرسانی شد.', 'success');
 }
 
 
