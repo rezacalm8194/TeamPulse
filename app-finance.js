@@ -1486,7 +1486,8 @@ function _purchaseHistoryRowMenuHtml(p) {
 }
 
 function incomeInlineSearchHtml(search = '', reminderView = false) {
-  const label = reminderView ? 'جست‌وجوی مشتری یا یادآوری' : 'جست‌وجو در همین فهرست';
+  const labels = { purchases: 'جست‌وجو در فروش‌ها', payments: 'جست‌وجو در دریافت‌ها', families: 'جست‌وجو در گروه‌ها' };
+  const label = reminderView ? 'جست‌وجوی مشتری یا یادآوری' : (labels[_paymentsTab] || 'جست‌وجو در همین فهرست');
   return `<div class="table-search income-inline-search${reminderView ? ' reminder-inline-search' : ''}">
     <span style="color:var(--text3)">🔍</span>
     <input placeholder="${label}…" oninput="renderPayments(this.value)" value="${escapeHtml(search)}" aria-label="${label}">

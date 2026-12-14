@@ -6736,7 +6736,8 @@ body.modal-open #pwa-install-banner { display: none !important; }
 }
 
 /* ═══ فهرست کارها v2 (۱۴۰۵/۰۹/۱۱) ═══ */
-.tp-todo-v2 .todo-sticky-add-box { position:relative !important; margin-bottom:10px !important; }
+.tp-todo-v2 .todo-sticky-add-box { position:relative !important; display:flex; align-items:center; gap:8px; margin-bottom:10px !important; }
+.tp-todo-search { flex:1; min-height:44px; justify-content:flex-start; text-align:start; }
 .tp-todo-sticky { position:sticky; top:0; z-index:31; background:var(--bg); padding:6px 0 8px; margin:0 0 6px; border-bottom:1px solid var(--border); }
 .tp-wk-head { display:flex; align-items:center; justify-content:space-between; margin:0 4px 6px; }
 .tp-wk-month { font-size:13px; font-weight:800; color:var(--text); }
@@ -6920,8 +6921,6 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-cal-seg { display:inline-flex; padding:2px; border-radius:10px; background:var(--bg2); border:1px solid var(--border); }
 .tp-cal-seg button { font-family:var(--font); font-size:11px; font-weight:700; padding:4px 11px; border-radius:8px; border:none; background:transparent; color:var(--text2); cursor:pointer; }
 .tp-cal-seg button.is-on { background:var(--accent, #7c6af7); color:#fff; box-shadow:0 2px 8px rgba(124,106,247,.35); }
-.tp-cal-close { font-family:var(--font); width:28px; height:28px; border-radius:8px; border:1px solid var(--border2); background:var(--bg2); color:var(--text2); cursor:pointer; font-size:12px; }
-.tp-cal-close:hover { color:var(--text); background:var(--bg3); }
 
 .tp-cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
 .tp-cal-wds { margin-bottom:4px; }
@@ -6944,9 +6943,9 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-cal-cell.is-sel .tp-cal-more { color:#fff; }
 .tp-cal-numrow { position:relative; display:inline-flex; align-items:center; }
 .tp-cal-marks { position:absolute; top:1px; inset-inline-start:100%; margin-inline-start:2px; display:flex; gap:2px; }
-.tp-cal-mark, .tp-cal-legend i.is-occ, .tp-cal-legend i.is-rem { width:5px; height:5px; border-radius:50%; display:inline-block; }
-.tp-cal-mark.is-occ, .tp-cal-legend i.is-occ { background:#f59e0b; }
-.tp-cal-mark.is-rem, .tp-cal-legend i.is-rem { background:transparent; box-shadow:inset 0 0 0 1.5px #fbbf24; }
+.tp-cal-mark { width:5px; height:5px; border-radius:50%; display:inline-block; }
+.tp-cal-mark.is-occ { background:#f59e0b; }
+.tp-cal-mark.is-rem { background:#f87171; }
 
 .tp-cal-foot { display:flex; align-items:center; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; margin:10px 2px 2px; padding-top:8px; border-top:1px dashed var(--border); }
 .tp-cal-legend { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:11px; color:var(--text3); }
@@ -7470,6 +7469,7 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-unified-search-clear[hidden], .tp-unified-search input::-webkit-search-cancel-button { display: none; }
 @media (max-width: 768px) {
   .tp-page-search:not([hidden]) { flex-basis: 155px; }
+  .topbar:has(.tp-page-search:not([hidden]):is([data-page="dashboard"], [data-page="payments"], [data-page="staff"], [data-page="transactions"], [data-page="suppliers"])) .tp-search-open-btn { display: none; }
   .tp-unified-search { gap: 7px; padding-inline: 8px; }
   .tp-unified-search input { font-size: 16px; }
 }
