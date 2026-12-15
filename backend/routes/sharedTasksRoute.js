@@ -15,6 +15,7 @@ const delivery = createInviteDelivery({
 });
 
 function push(accountId, workspaceId, title, body, options) {
+  if (process.env.TP_ENV === 'staging') return Promise.resolve({ sent: 0 });
   const reminders = require('./reminders');
   if (typeof reminders.pushToOwner !== 'function') return Promise.resolve({ sent: 0 });
   return reminders.pushToOwner(accountId, workspaceId, title, body, options);
@@ -23,7 +24,7 @@ function push(accountId, workspaceId, title, body, options) {
 module.exports = createSharedTasksRouter({ db, requireAuth, isWorkspaceActive, push, publicBaseUrl, delivery });
 
 // یادآوری کار مشترک برای همکاران؛ هر دقیقه. در تست‌ها (NODE_ENV=test) اجرا نمی‌شود.
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && process.env.TP_ENV !== 'staging') {
   let running = false;
   setInterval(() => {
     if (running) return;

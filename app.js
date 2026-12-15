@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa7f0fabb2f';
+const TP_ASSET_V = 'tpc07856e684';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -792,7 +792,7 @@ function openDatePicker(input) {
   let [jy, jm, jd] = parseJalali(input.value) || todayJalali();
 
   const pop = document.createElement('div');
-  pop.className = 'jdate-popup';
+  pop.className = input.closest('.invoice-form-modal') ? 'jdate-popup invoice-date-popup' : 'jdate-popup';
 
   function render() {
     const monthLen = jMonthLength(jy, jm);
@@ -851,7 +851,7 @@ function openDatePicker(input) {
   const vpW = window.innerWidth;
   const vpH = window.innerHeight;
   pop.style.position = 'fixed';
-  pop.style.zIndex = 9999;
+  pop.style.zIndex = pop.classList.contains('invoice-date-popup') ? 2147483641 : 9999;
 
   if (vpW < 480) {
     // موبایل: وسط صفحه
@@ -1219,7 +1219,7 @@ function _isTomanCurrency(v) {
   return _moneyCurrency(v) === _mainCurrency();
 }
 function _packageQuantity(p) {
-  const n = Math.round(Number(p?.quantity));
+  const n = p?.invoice_id ? Number(p.quantity) : Math.round(Number(p?.quantity));
   return Number.isFinite(n) && n > 0 ? n : 1;
 }
 function _packageQtyPersist(p, prev) {
@@ -1266,6 +1266,12 @@ function fxBooksHtml(books, field = 'contract') {
     return `<span class="fx-chip">${fmt(b[field] || 0)} ${escapeHtml(b.currency)}</span>`;
   }).join('')}</div>`;
 }
+function _packageMoneyLabel(row, amount = row.total_amount) {
+  if (row.invoice_id) return _moneyLabel(amount, row.currency) + ' (' + _invoiceQuantityLabel(row) + ' × ' +
+    _moneyLabel(row.unit_price, row.currency) + ')';
+  return _moneyLabel(amount, row.currency, row.quantity, row.unit_price);
+}
+
 function _moneyLabel(amount, currency, quantity, unitPrice) {
   // `amount` is always the TOTAL. With a quantity, show the breakdown after it
   // («۱۴۷,۲۰۰,۰۰۰ تومان (۹۲ × ۱,۶۰۰,۰۰۰)») instead of «۹۲ × ۱۴۷,۲۰۰,۰۰۰»,
@@ -1523,7 +1529,7 @@ function _freshData() {
   return {
     meta: {...DEFAULT_META},
     package_types: [],
-    families:[], students:[], packages:[], payments:[], purchases:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], fiscal_year_closings:[], financial_budgets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[],
@@ -1594,7 +1600,7 @@ function _migrate(d) {
   if (!d.meta.modules || typeof d.meta.modules !== 'object') d.meta.modules = {};
   d.package_types = d.package_types || [];
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
-  ['families','students','packages','payments','purchases','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
+  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
@@ -1707,7 +1713,7 @@ function _migrate(d) {
   _mergeDuplicatePackageTypes(d);
   _mergeDuplicateStaffRoles(d);
   d._nextId = d._nextId||{};
-  ['students','packages','payments','purchases','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
+  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
    'key_events','topics','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','todos'].forEach(k=>{
     const maxId=(d[k]||[]).reduce((m,x)=>Math.max(m, Number(x?.id)||0), 0);
@@ -2443,7 +2449,7 @@ const _SYNC_SKIP_KEYS = new Set([
   '_loadedParts', '_availableParts'
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
-  'families','students','packages','payments','sessions','expenses','expense_reminders',
+  'families','students','packages','payments','sessions','expenses','expense_reminders','invoices',
   'financial_accounts','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
@@ -3344,7 +3350,7 @@ function _studentSummary(s) {
       ...p,
       quantity: _packageQuantity(p),
       currency: _moneyCurrency(p.currency),
-      type_label: typeMeta.type_label,
+      type_label: p.invoice_id ? p.type_label : typeMeta.type_label,
       type_color: typeMeta.type_color,
       type_orphan: typeMeta.type_orphan,
       type_key: pt ? pt.key : '',
@@ -3383,7 +3389,8 @@ function _studentListSummary(s) {
     return {
       id: p.id,
       type_id: p.type_id,
-      type_label: typeMeta.type_label,
+      ...(p.invoice_id ? { invoice_id: p.invoice_id, invoice_number: p.invoice_number } : {}),
+      type_label: p.invoice_id ? p.type_label : typeMeta.type_label,
       type_color: typeMeta.type_color,
       type_orphan: typeMeta.type_orphan,
       type_key: pt ? pt.key : '',
@@ -3796,7 +3803,7 @@ function _tpConsumeTargetReminderAfterPayment(studentId, amount) {
   window._tpPayTargetReminder = null;
   if (!c || String(c.sid) !== String(studentId) || Date.now() - Number(c.at || 0) > 30 * 60 * 1000) return null;
   const r = (_db.reminders || []).find(x => String(x.id) === String(c.reminderId));
-  if (!r || r.done || String(r.due_date_jalali || '') !== String(c.due || '')) return null;
+  if (!r || r.invoice_id || r.done || String(r.due_date_jalali || '') !== String(c.due || '')) return null;
   if (Number(r.amount || 0) > 0 && Number(amount || 0) < Number(r.amount)) return null;
   if (!_consumePaymentReminder(r)) return null;
   try { _save(true, { urgent: true }); } catch (e) {}
@@ -3807,13 +3814,22 @@ function _reconcileStudentPaymentReminders(studentId, payment = null) {
   if (!sid) return false;
   const student = (_db.students || []).find(item => String(item.id) === sid);
   if (!student) return false;
+  let invoiceChanged = false;
+  const invoicePackages = (_db.packages || []).filter(row => row.invoice_id && String(row.student_id) === sid);
+  if (invoicePackages.length) {
+    for (const reminder of _db.reminders || []) {
+      if (!reminder.invoice_id || reminder.done || String(reminder.student_id) !== sid) continue;
+      if (_invoiceReminderBalance(reminder, invoicePackages) === 0) invoiceChanged = _consumePaymentReminder(reminder) || invoiceChanged;
+    }
+  }
+  if (payment && invoicePackages.some(row => String(row.id) === String(payment.package_id))) return invoiceChanged;
   const todayKey = _jalaliKey(_formatJalali(..._todayJalali()));
   const overdue = (_db.reminders || [])
-    .filter(reminder => String(reminder.student_id) === sid && !reminder.done && _isPaymentReminder(reminder) && _reminderDueKey(reminder) && _reminderDueKey(reminder) <= todayKey)
+    .filter(reminder => !reminder.invoice_id && String(reminder.student_id) === sid && !reminder.done && _isPaymentReminder(reminder) && _reminderDueKey(reminder) && _reminderDueKey(reminder) <= todayKey)
     .sort((a, b) => _reminderDueKey(a) - _reminderDueKey(b));
-  if (!overdue.length) return false;
+  if (!overdue.length) return invoiceChanged;
   const balance = Number(_studentSummary(student).balance || 0);
-  let changed = false;
+  let changed = invoiceChanged;
   if (balance <= 0) {
     overdue.forEach(reminder => {
       // Recurring renewals stay until خرید جدید / پرداخت شد.
@@ -3823,7 +3839,7 @@ function _reconcileStudentPaymentReminders(studentId, payment = null) {
     });
     return changed;
   }
-  if (!payment || Number(payment.amount || 0) <= 0) return false;
+  if (!payment || Number(payment.amount || 0) <= 0) return invoiceChanged;
   const pkgId = payment.package_id != null && payment.package_id !== '' ? String(payment.package_id) : '';
   let remaining = Number(payment.amount || 0);
   const ranked = [
@@ -4095,7 +4111,7 @@ function _patchPackageReminderMetadata(studentId, pkgId, pkg) {
 }
 function _packagesUpdateRow(p) {
   const pkg = (_db.packages || []).find(x => x.id === p.id);
-  if (!pkg) return null;
+  if (!pkg || pkg.invoice_id) return null;
   const before = _packageSnapshotPaymentSchedule(pkg);
   const qty = _packageQtyPersist(p, pkg);
   const deferPatch = _packageDeferPersist(p, pkg);
@@ -4150,6 +4166,7 @@ function _createRepeatReminder(studentId,pkgId,pkg,startDate) {
 }
 
 function _syncPackageReminder(studentId,pkgId,pkg,startDate) {
+  if (pkg.invoice_id) return;
   const repeatMonths = Number(pkg.repeat_months || 0);
   const existing = _db.reminders.find(r=>String(r.package_id)===String(pkgId));
   const dueDate = _packagePaymentDueDate({...pkg,start_date:startDate});
@@ -4374,17 +4391,18 @@ window.api = {
       const selectedPackages = p.packages || [];
       const selectedIds = new Set(selectedPackages.filter(pkg=>pkg.id).map(pkg=>String(pkg.id)));
       const removedPackageIds = _db.packages
-        .filter(pkg=>pkg.student_id===s.id&&!selectedIds.has(String(pkg.id)))
+        .filter(pkg=>pkg.student_id===s.id&&!pkg.invoice_id&&!selectedIds.has(String(pkg.id)))
         .map(pkg=>pkg.id);
       if(removedPackageIds.length){
         const removedReminderIds=_db.reminders.filter(r=>removedPackageIds.includes(r.package_id)).map(r=>r.id);
         _recordDeletedItems('packages',removedPackageIds);
         _recordDeletedItems('reminders',removedReminderIds);
       }
-      _db.packages = _db.packages.filter(pkg=>pkg.student_id!==s.id || selectedIds.has(String(pkg.id)));
+      _db.packages = _db.packages.filter(pkg=>pkg.student_id!==s.id || pkg.invoice_id || selectedIds.has(String(pkg.id)));
       if(removedPackageIds.length)_db.reminders=_db.reminders.filter(r=>!removedPackageIds.includes(r.package_id));
       selectedPackages.forEach(pkg=>{
         let target = pkg.id ? _db.packages.find(x=>x.id===pkg.id&&x.student_id===s.id) : null;
+        if (target?.invoice_id || pkg.invoice_id) return;
         const pkgId = target ? target.id : _nextId('packages');
         if(target){
           const startDate = pkg.start_date||target.start_date||s.date_jalali||'';
@@ -4619,6 +4637,17 @@ window.api = {
     delete: (id)=>{ const row=(_db.reminders||[]).find(x=>String(x.id)===String(id)); _recordDeletedItems('reminders',id); if(row&&row.package_id!=null&&row.package_id!=='')_recordDeletedItems('package_reminders',row.package_id); _db.reminders=(_db.reminders||[]).filter(x=>String(x.id)!==String(id)); if(row&&typeof _enqueueDurableBusinessDelta==='function')_enqueueDurableBusinessDelta('reminders',row,'delete'); _save(true,{urgent:true}); return (typeof _syncToServer==='function'?_syncToServer():_P({ok:true})).then(()=>({ok:true})).catch(()=>({ok:true})); },
     markPaid: (p)=>{
       const r=_db.reminders.find(x=>String(x.id)===String(p.id)); if(!r)return _P({ok:false,error:'یادآوری پیدا نشد'});
+      if (r.invoice_id) {
+        const pkg = (_db.packages || []).find(row => String(row.invoice_id) === String(r.invoice_id));
+        if (p.record_payment && p.amount > 0) {
+          if (!pkg || r.done) return _P({ ok: false });
+          return window.api.payments.add({ package_id: pkg.id, student_id: r.student_id,
+            amount: p.amount, currency: r.currency, date: p.date || r.due_date_jalali });
+        }
+        _consumePaymentReminder(r);
+        _save(true, { urgent: true });
+        return _P({ ok: true, reminder: r });
+      }
       const next = r.repeat_months>0 ? _nextFuturePaymentReminderDate(r.due_date_jalali,r.repeat_months) : '';
       if(r.repeat_months>0&&!next)return _P({ok:false,error:'تاریخ سررسید یادآوری معتبر نیست'});
       if(p.record_payment&&p.amount>0){_db.payments.push({id:_nextId('payments'),package_id:r.package_id||null,student_id:r.student_id,amount:p.amount,currency:_mainCurrency(),date_jalali:p.date||r.due_date_jalali,method:'',note:'پرداخت از طریق یادآوری: '+r.title,created_at:new Date().toISOString()});}
@@ -6115,6 +6144,7 @@ const _gdrive = {
   },
 
   async connect(clientId) {
+    if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
     this._suspended = false;
     this.clientId = clientId || APP_GOOGLE_CLIENT_ID;
     _db._gdrive_client_id = this.clientId;
@@ -6727,6 +6757,7 @@ const _gcal = {
   },
 
   async connect() {
+    if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
     this._suspended=false;
     this.clientId=APP_GOOGLE_CLIENT_ID;
     this.setStatusUI('syncing','در حال اتصال...');
@@ -8141,6 +8172,7 @@ function _tpLongToast(msg, type) {
 }
 // صاحب حساب: هم‌تیمی کار با تیک گوگل ساخته ولی خودش به Google Calendar وصل نیست → روزی یک‌بار یادآوری
 function _tpOwnerGcalNudge() {
+  if (_tpIsStaging()) return;
   try {
     if (_isTeamGuest() || window._impersonating || _gcal.enabled) return;
     const me = String(_sbUser?.id || '');
@@ -8158,6 +8190,7 @@ function _tpOwnerGcalNudge() {
 
 // ۱۴۰۵/۰۹/۲۰: اتصال Google Calendar صاحب حساب قطع شده → نوار واضح با «اتصال دوباره» (روزی یک‌بار، قابل بستن)
 function _tpGcalLostBanner(lost) {
+  if (_tpIsStaging()) return;
   try {
     if (_isTeamGuest() || window._impersonating || _gcal.enabled) return;
     if (document.getElementById('tp-gcal-lost')) return;
@@ -8317,15 +8350,16 @@ const _CORE_DOCUMENT_PARTS = [
 ];
 const _KNOWLEDGE_SESSION_REFRESH_KEYS = new Set(['instructions', 'guide_categories', 'guide_items']);
 const BUSINESS_PAGINATED_KEYS = Object.freeze([
-  'students', 'sessions', 'payments', 'packages', 'purchases', 'families', 'reminders', 'expenses', 'wallet_tx',
+  'students', 'sessions', 'payments', 'packages', 'purchases', 'families', 'reminders', 'expenses', 'wallet_tx', 'invoices',
 ]);
 // Income / purchase / cash lists are newest-first. Server default pages oldest
 // first, so Android's page-1 cache stayed years behind desktop receipts.
 const FINANCE_NEWEST_FIRST_KEYS = Object.freeze([
-  'payments', 'packages', 'purchases', 'expenses', 'wallet_tx',
+  'payments', 'packages', 'purchases', 'expenses', 'wallet_tx', 'invoices',
 ]);
 function _businessPageOrder(collection) {
   if (collection === 'packages' || collection === 'purchases') return 'id_desc';
+  if (collection === 'invoices') return 'desc';
   return FINANCE_NEWEST_FIRST_KEYS.includes(collection) ? 'desc' : 'asc';
 }
 const _PAGINATED_PART_KEYS = new Set(['todos', ...BUSINESS_PAGINATED_KEYS]);
@@ -9992,6 +10026,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'suppliers', label:'تامین‌کنندگان', icon:'🏭', desc:'ثبت تامین‌کننده، خرید و بدهی'},
 ];
 const WORKSPACE_MODULES = [
+  { key: 'invoices', label: 'فاکتور', desc: 'ثبت فاکتور فروش چندقلمی', default: false },
   { key: 'todolist', label: 'فهرست کارها', desc: 'کارها، یادآوری‌ها و پیگیری روزانه', default: true },
   { key: 'dashboard', label: 'مدیریت مالی', desc: 'گزارش‌های مالی و خلاصه درآمد', default: true },
   // از ۱۴۰۵/۰۹/۱۰ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.suppliers=false) همان می‌ماند.
@@ -10836,6 +10871,7 @@ function _mapPackageListRow(p) {
   return {
     ...p,
     ...typeMeta,
+    ...(p.invoice_id ? { type_label: p.type_label } : {}),
     name: s ? s.name : '',
     lname: s ? s.lname : '',
     staff_name: staff ? `${staff.name || ''} ${staff.lname || ''}`.trim() : '',
@@ -12200,7 +12236,7 @@ function _applyAppTranslation(targetLang) {
     if (window.TP_I18N_EN?.active) { window.TP_I18N_EN.stop(); setTimeout(() => location.reload(), 300); }
     return;
   }
-  _setGoogleTranslateCookie('en');
+  if (!_tpIsStaging()) _setGoogleTranslateCookie('en');
   document.body?.classList.add('app-translated');
   // چیدمان چپ‌به‌راست: آینه‌ی app.css (ساخته‌شده با scripts/build-ltr-css.js)
   if (!document.getElementById('tp-ltr-css')) {
@@ -12215,6 +12251,7 @@ function _applyAppTranslation(targetLang) {
     .then(() => { if (_getAppLanguage() === 'en') window.TP_I18N_EN?.start(); })
     .catch(e => console.warn('[TeamPulse] i18n-en load failed', e));
 
+  if (_tpIsStaging()) return;
   if (!document.getElementById('google_translate_element')) {
     const holder = document.createElement('div');
     holder.id = 'google_translate_element';
@@ -12671,6 +12708,15 @@ function studentCategoryChipsHtml(students) {
       ${cats.map(([c, n]) => `<button class="chip ${stuCatFilter === c ? 'active' : ''}" onclick="setStuCatFilter(${escapeAttr(c)})">${escapeHtml(c)} <span class="chip-count">${fa(n)}</span></button>`).join('')}
     </div>`;
 }
+function _customerCanInvoice(customer) {
+  return _moduleEnabled('invoices') && _teamPerm('payments') && !customer?.archived && _isClientStudent(customer);
+}
+
+function _customerInvoiceMenuItemHtml(customer) {
+  return _customerCanInvoice(customer)
+    ? `<div class="row-menu-item" onclick="openInvoiceForm('',false,false,${Number(customer.id)})">🧾 فاکتور جدید</div>` : '';
+}
+
 function studentAccountRowMenuHtml(s, menuId) {
   return `<div class="stu-table-actions">
             <button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="event.stopPropagation();openNewPurchase(${s.id})" title="ثبت خرید برای ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}">🛍 خرید</button>
@@ -12681,6 +12727,7 @@ function studentAccountRowMenuHtml(s, menuId) {
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
                 <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
+                ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
                 <div class="row-menu-divider"></div>
                 <div class="row-menu-item danger" onclick="deleteStudent(${s.id})">🗑 حذف</div>
@@ -12759,6 +12806,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
               <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
               <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
               <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
+              ${_customerInvoiceMenuItemHtml(s)}
               <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
               <div class="row-menu-divider"></div>
               <div class="row-menu-item danger" onclick="deleteStudent(${s.id})">🗑 حذف</div>
@@ -13352,7 +13400,7 @@ async function openStudentDetail(id) {
   const studentPackages = await window.api.packages.getByStudent(id);
 
   const purchaseRows = studentPackages.length
-    ? studentPackages.map(p => `
+    ? _invoicePackageGroupsHtml(studentPackages) + studentPackages.filter(p => !p.invoice_id).map(p => `
       <div class="detail-row" id="pkg-row-${p.id}">
         <span class="detail-key">
           <span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color};font-size:10px">${escapeHtml(p.type_label)}</span>
@@ -13373,7 +13421,7 @@ async function openStudentDetail(id) {
   const pkgRows = (s.packages || []).map(p => `
     <div class="detail-row">
       <span class="detail-key">${escapeHtml(p.type_label)}${p.initial_cost ? ` <small style="color:var(--text3)">(+${fmt(p.initial_cost)} بدهی قبلی)</small>` : ''}</span>
-      <span class="detail-val">${_moneyLabel(p.grand_total, p.currency, p.quantity, p.unit_price)}${!p.is_chargeable?' · آینده':''}</span>
+      <span class="detail-val">${_packageMoneyLabel(p, p.grand_total)}${!p.is_chargeable?' · آینده':''}</span>
     </div>`).join('');
 
   const payRows = payments.length
@@ -13451,7 +13499,7 @@ async function openStudentDetail(id) {
       ${walletRows ? '<div style="margin-top:8px">' + walletRows + '</div>' : ''}
     </div>
     <div class="detail-section">
-      <h3>🛒 تاریخچه خریدها <button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openNewPurchase(${id})">+ خرید جدید</button></h3>
+      <h3>🛒 تاریخچه خریدها <button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openNewPurchase(${id})">+ خرید جدید</button>${_customerCanInvoice((_db.students || []).find(row => Number(row.id) === Number(id))) ? `<button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openInvoiceForm('',false,false,${Number(id)})">+ فاکتور جدید</button>` : ''}</h3>
       ${purchaseRows}
     </div>
     <div class="detail-section">
@@ -14658,7 +14706,7 @@ function currencyOptions(selected=_mainCurrency()) {
 function uniquePaymentPackageOptions(packages = []) {
   const seen = new Set();
   return (packages || []).filter(p => {
-    const key = String(p.type_id || p.type_label || p.id);
+    const key = p.invoice_id ? "invoice:" + p.invoice_id + ":" + p.id : String(p.type_id || p.type_label || p.id);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -14669,7 +14717,7 @@ function paymentPackageOptionsHtml(packages = [], opts = {}) {
   const selectedId = opts.selectedId == null ? '__general__' : String(opts.selectedId);
   const includeNew = opts.includeNew !== false;
   const options = uniquePaymentPackageOptions(packages)
-    .map(p => `<option value="${p.id}" ${String(p.id) === selectedId ? 'selected' : ''}>${escapeHtml(p.type_label || 'عمومی')}</option>`)
+    .map(p => `<option value="${p.id}" ${String(p.id) === selectedId ? 'selected' : ''}>${p.invoice_id ? _invoiceNumber(p.invoice_number) + ' · ' : ''}${escapeHtml(p.type_label || 'عمومی')}</option>`)
     .join('');
   return `<option value="__general__" ${selectedId === '__general__' ? 'selected' : ''}>پرداخت بابت مانده فعلی (بدون فروش جدید)</option>` +
     options +
@@ -14718,10 +14766,10 @@ function toggleQuickNewPackage(prefix) {
   }
 }
 
-function openAddPayment(studentId) {
+function openAddPayment(studentId, selectedPackage = null, currency = undefined, amount = '') {
   const s = _resolveStudentFinanceSummary(studentId);
   if (!s) return;
-  const pkgOptions = paymentPackageOptionsHtml(s.packages || []);
+  const pkgOptions = paymentPackageOptionsHtml(s.packages || [], { selectedId: selectedPackage });
   const pkgLabels = uniquePaymentPackageOptions(s.packages || []).map(p=>p.type_label).join('، ') || '—';
   const archivedBanner = s.archived ? `<p style="font-size:12px;color:var(--amber);margin:0 0 8px;padding:8px 10px;border:1px solid var(--border2);border-radius:10px;background:rgba(255,255,255,.03)">این مشتری بایگانی شده است</p>` : '';
 
@@ -14740,11 +14788,11 @@ function openAddPayment(studentId) {
       ${quickNewPackageFieldsHtml('f')}
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="f-pay-amount" type="number" placeholder="0">
+        <input class="form-input amount-input" id="f-pay-amount" type="number" placeholder="0" value="${Number(amount) > 0 ? Number(amount) : ''}">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="f-pay-currency">${currencyOptions()}</select>
+        <select class="form-select" id="f-pay-currency">${currencyOptions(currency)}</select>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
@@ -14795,6 +14843,13 @@ async function savePayment(studentId) {
     packageId = +res?.id;
   }
 
+  const targetReminder = window._tpPayTargetReminder;
+  if (!packageId && targetReminder && String(targetReminder.sid) === String(studentId) &&
+      Date.now() - Number(targetReminder.at || 0) <= 30 * 60 * 1000) {
+    const reminder = (_db.reminders || []).find(row => String(row.id) === String(targetReminder.reminderId));
+    const invoicePackage = reminder?.invoice_id && (_db.packages || []).find(row => row.invoice_id === reminder.invoice_id);
+    if (invoicePackage) packageId = invoicePackage.id;
+  }
   await window.api.payments.add({
     package_id: packageId,
     student_id: studentId,
@@ -17102,6 +17157,9 @@ async function renderSettings() {
       </div>
     </div>
 
+    ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section">
+      <button class="btn btn-ghost" onclick="openInvoiceBranding()">${_invoiceText('اطلاعات فاکتور', 'Invoice information')}</button>
+    </div>` : ''}
     <div class="detail-section" id="settings-modules">
       <h3>بخش‌های اختیاری</h3>
       <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">بخش‌هایی که الان به کارتان نیاز ندارید را خاموش کنید.</p>
@@ -21182,7 +21240,7 @@ function _evalBuildSharePage(title, senderName, bodyHtml, studentName) {
   const appTitle = (typeof META !== 'undefined' && META.appTitle) ? META.appTitle : 'TeamPulse';
   // همیشه از URL ثابت سرور استفاده می‌کنیم
   const logoUrl = '/logo.png';
-  const inviteUrl = 'https://teampulse.ir';
+  const inviteUrl = _tpIsStaging() ? window.location.origin : 'https://teampulse.ir';
 
   return `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -21442,7 +21500,7 @@ function evalShareCopyMsg() {
 function _evalShareFallback(filename, htmlContent, title) {
   const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
-  const shareText = `${title}\n\nارزیابی عملکرد با TeamPulse\n🔗 teampulse.ir`;
+  const shareText = `${title}\n\nارزیابی عملکرد با TeamPulse\n🔗 ${_tpIsStaging() ? window.location.hostname : 'teampulse.ir'}`;
   const encodedText = encodeURIComponent(shareText);
 
   document.getElementById('modals').innerHTML += `
@@ -21513,12 +21571,14 @@ function evalShareCopyText(encodedText) {
 }
 
 function evalShareSMS(encodedText) {
+  if (_tpIsStaging()) return;
   const text = decodeURIComponent(encodedText);
   window.location.href = `sms:?body=${encodeURIComponent(text)}`;
   setTimeout(closeShareModal, 500);
 }
 
 function evalShareEmail(encodedText, encodedSubject) {
+  if (_tpIsStaging()) return;
   const text = decodeURIComponent(encodedText);
   const subject = decodeURIComponent(encodedSubject);
   window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
@@ -21526,9 +21586,10 @@ function evalShareEmail(encodedText, encodedSubject) {
 }
 
 function shareEvalCopyLink() {
-  navigator.clipboard.writeText('https://teampulse.ir').then(() => {
+  const url = _tpIsStaging() ? window.location.origin : 'https://teampulse.ir';
+  navigator.clipboard.writeText(url).then(() => {
     showToast('لینک دعوت کپی شد ✅');
-  }).catch(() => { showToast('لینک: teampulse.ir'); });
+  }).catch(() => { showToast('لینک: ' + (_tpIsStaging() ? window.location.hostname : 'teampulse.ir')); });
 }
 
 function downloadShareFile(url, filename) {
@@ -24271,7 +24332,11 @@ function _pickSessionFilesRefresh() {
 // ════════════════════════════════════════════════════════════════════════════
 // ── TeamPulse Server API (سرور خودت) ─────────────────────────────────────
 const _PUBLIC_API_ORIGIN = 'https://teampulse.ir';
+function _tpIsStaging() {
+  return window.location?.hostname === 'staging.teampulse.ir';
+}
 function _tpApiOrigin() {
+  if (_tpIsStaging()) return window.location.origin;
   try {
     const protocol = String(window.location?.protocol || '');
     const host = String(window.location?.hostname || '');
@@ -24503,7 +24568,12 @@ function _tpLocalEditTime(ms) {
   return n ? n + (Number(window._tpServerClockOffset) || 0) : 0;
 }
 async function _apiFetch(path, opts = {}) {
-  const url = _tpApiOrigin() + path;
+  const staging = _tpIsStaging();
+  const origin = staging ? window.location.origin : '';
+  const url = staging ? new URL(path, origin).href : _tpApiOrigin() + path;
+  if (staging && new URL(url).origin !== origin) {
+    return new Response(null, { status: 403 });
+  }
   const isFormData = (typeof FormData !== 'undefined') && opts.body instanceof FormData;
   const headers = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -24562,7 +24632,8 @@ async function _apiFetch(path, opts = {}) {
           externalSignal.addEventListener('abort', onExternalAbort, { once: true });
         }
       }
-      const response = await fetch(url, { cache: 'no-store', ...fetchOpts, headers, ...(ctrl ? { signal: ctrl.signal } : {}) });
+      const response = await fetch(url, { cache: 'no-store', ...fetchOpts, headers,
+        ...(staging ? { redirect: 'error' } : {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
       _tpNoteServerClock(response);
       if (response.status === 401) {
         if (!skipAuthRecover && !_tpIsPublicAuthPath(path)) void _tpHandleUnauthorized();
@@ -24576,7 +24647,7 @@ async function _apiFetch(path, opts = {}) {
       _tpMarkNetworkFailure();
       const isNetwork = error?.name === 'TypeError' || /Failed to fetch|NetworkError|Load failed|network/i.test(String(error?.message || ''));
       const publicUrl = _PUBLIC_API_ORIGIN + path;
-      if (!isNetwork && url !== publicUrl) {
+      if (!staging && !isNetwork && url !== publicUrl) {
         try {
           return await fetch(publicUrl, { cache: 'no-store', ...fetchOpts, headers, ...(ctrl ? { signal: ctrl.signal } : {}) });
         } catch (fallbackError) {
@@ -28328,7 +28399,7 @@ function _bindServerSyncLifecycleHandlers() {
 }
 
 function _showAuthScreen(mode) {
-  mode = mode || 'login';
+  mode = _tpIsStaging() ? 'login' : mode || 'login';
   document.getElementById('app').style.display = 'none';
   const bn = document.querySelector('.bottom-nav');
   if (bn) bn.style.display = 'none';
@@ -28427,10 +28498,10 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<div style="display:flex;align-items:center;justify-content:space-between">' +
     '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text2)">' +
     '<input type="checkbox" id="remember-me" checked style="width:16px;height:16px;cursor:pointer"> مرا به خاطر بسپار</label>' +
-    '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>' +
+    (_tpIsStaging() ? '' : '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>') +
     '</div>'
   ) : '';
-  const otpLoginLink = (isLogin
+  const otpLoginLink = _tpIsStaging() ? '' : (isLogin
     ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
     : '') +
     '<button type="button" class="btn btn-ghost" id="auth-google-btn" style="width:100%;text-align:center;font-weight:700" onclick="_doGoogleLogin()">' +
@@ -28448,7 +28519,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '</div></div>'
   ) : '';
 
-  const switchText = isLogin
+  const switchText = _tpIsStaging() ? '' : isLogin
     ? 'حساب نداری؟ <button type="button" onclick="_showAuthScreen(\'register\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">ثبت‌نام رایگان ←</button>'
     : 'حساب داری؟ <button type="button" onclick="_showAuthScreen(\'login\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">وارد شو</button>';
 
@@ -28816,6 +28887,7 @@ async function _googleLoginFinish(data) {
 }
 
 async function _doGoogleLogin() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const btn = document.getElementById('auth-google-btn');
   if (btn) btn.disabled = true;
   try {
@@ -28853,6 +28925,7 @@ function _showGoogleLinkForm(data) {
 }
 
 async function _doGoogleLink() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const password = document.getElementById('auth-pass')?.value || '';
   if (!password) { _authMsg('رمز را وارد کن'); return; }
   const btn = document.getElementById('auth-submit-btn');
@@ -29285,6 +29358,7 @@ function _tpProfileGaps() {
 }
 
 function _tpMaybeShowPhoneNudge() {
+  if (_tpIsStaging()) return;
   try {
     if (!_sbUser?.id) return;
     if (typeof _teamAccessSession === 'function' && _teamAccessSession()) return;
@@ -29335,6 +29409,7 @@ async function _tpPhoneNudgeAction(action) {
 
 // وصل کردن حساب گوگل از داخل برنامه (کاربر واردشده).
 async function _connectGoogleAccount() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   try {
     const { code, redirectUri, verifier } = await _googleLoginPopupCode();
     const res = await _apiFetch('/api/auth/google/connect', { method: 'POST', body: JSON.stringify({ code, redirect_uri: redirectUri, code_verifier: verifier }) });
@@ -29447,13 +29522,7 @@ async function _authOnSuccess() {
     if (loadedFromServer) _applyHydratedWorkspaceMeta();
     try { await _gdrive.initOnLoad(); } catch (e) {}
     try { await _gcal.initOnLoad(); } catch (e) {}
-    if (loadedFromServer) {
-      console.log('[TeamPulse] Data synced from server');
-      updateAccountDisplay();
-      if (_canAutoRefresh()) renderPage();
-      applyMetaToUI();
-      return;
-    }
+    if (loadedFromServer) return;
     if (_teamAccessSession()) {
       window._teamOwnerDataReady = true;
       updateAccountDisplay();
@@ -29737,6 +29806,7 @@ function _applyLabelsAndNext() {
 
 // ── Step 2: نوتیفیکیشن داخل ویزارد ──
 async function _enablePushFromWizard() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const statusBox = document.getElementById('wz-push-status');
   const btn = document.getElementById('wz-push-enable-btn');
 
@@ -31441,6 +31511,7 @@ function _showLaptopInAppPush(title, body, data) {
 }
 
 async function _showLaptopPushEnableBanner() {
+  if (_tpIsStaging()) return;
   if (_isMobilePushDevice()) return;
   if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator)) return;
   if (document.getElementById('laptop-push-banner')) return;
@@ -31611,6 +31682,7 @@ function _iosPushNeedsHomeScreen() {
 }
 
 async function _ensureReminderPushEnabled(statusId) {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const el = statusId ? document.getElementById(statusId) : null;
   if (_iosPushNeedsHomeScreen()) {
     const message = 'در آیفون ابتدا از Share گزینه Add to Home Screen را بزن، سپس TeamPulse را از آیکن صفحه اصلی باز کن و نوتیفیکیشن را فعال کن';
@@ -31763,6 +31835,7 @@ async function _disablePushFromSettings() {
 }
 
 async function _enablePushFromSettings() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const statusBox = document.getElementById('push-status-box');
   const enableBtn = document.getElementById('push-enable-btn');
   const reBtn = document.getElementById('push-reregister-btn');
@@ -34571,7 +34644,7 @@ function _showAndroidInstallHelp() {
 }
 
 async function _copyPWAInstallUrl(btn) {
-  const url = 'https://teampulse.ir/app';
+  const url = _tpIsStaging() ? window.location.origin + '/app' : 'https://teampulse.ir/app';
   try {
     await navigator.clipboard.writeText(url);
     if (btn) {
@@ -34911,6 +34984,18 @@ if (document.readyState === 'loading') {
 }
 
 function _startApp() {
+  if (_tpIsStaging()) {
+    document.body.classList.add('tp-staging');
+    let banner = document.getElementById('tp-staging-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'tp-staging-banner';
+      banner.setAttribute('role', 'note');
+      banner.textContent = 'نسخه آزمایشی';
+      document.body.prepend(banner);
+    }
+    banner.hidden = false;
+  }
   _initAuth().then(authed => {
     if (authed) {
       updateAccountDisplay();
@@ -36806,3 +36891,972 @@ if (document.readyState === 'loading') {
   }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
+
+function _invoiceText(faText, enText) {
+  return _getAppLanguage() === 'en' ? enText : faText;
+}
+
+function _invoiceStatus(status) {
+  const t = _invoiceText;
+  return { draft: t('پیش‌نویس', 'Draft'), quote: t('پیش‌فاکتور', 'Quote'),
+    final: t('قطعی', 'Final'), void: t('باطل', 'Voided') }[status] || '';
+}
+
+function _invoiceDocumentLabel(row) {
+  if (!row.number) return _invoiceStatus(row.status);
+  if (row.status === 'quote') return _invoiceStatus('quote') + ' ' + fmt(row.number);
+  return _invoiceNumber(row.number);
+}
+
+function _invoiceNumber(number) {
+  return _invoiceText('فاکتور', 'Invoice') + ' ' + fmt(number);
+}
+
+function _invoiceReminderBalance(reminder, packages = _db.packages || []) {
+  const ids = new Set(packages.filter(row => row.invoice_id === reminder.invoice_id).map(row => String(row.id)));
+  const settled = (_db.payments || []).reduce((sum, row) =>
+    ids.has(String(row.package_id)) &&
+    (row.currency || _mainCurrency()) === (reminder.currency || _mainCurrency()) &&
+    (!row.cheque || Number(row.cheque.status) === 1) ? sum + Number(row.amount || 0) : sum, 0);
+  return Math.max(0, Number(reminder.amount || 0) - settled);
+}
+
+function _invoicePackageGroupsHtml(packages) {
+  const groups = new Map();
+  packages.filter(row => row.invoice_id).forEach(row => {
+    if (!groups.has(row.invoice_id)) groups.set(row.invoice_id, []);
+    groups.get(row.invoice_id).push(row);
+  });
+  return [...groups].map(([id, rows]) => {
+    const row = rows[0];
+    const label = _invoiceNumber(row.invoice_number);
+    const heading = _moduleEnabled('invoices') && /^[\w-]+$/.test(id)
+      ? `<button class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${id}')">${label}</button>` : label;
+    return `<section class="detail-section"><strong>${heading}</strong> · ${escapeHtml([row.name, row.lname].filter(Boolean).join(' '))}
+      <span>${DateService.disp(row.start_date) || ''}</span>
+      ${rows.map(item => `<div class="detail-row"><span>${escapeHtml(item.type_label || '')} × ${_invoiceQuantityLabel(item)}</span>
+        <span>${_moneyLabel(item.total_amount, item.currency)}</span></div>`).join('')}</section>`;
+  }).join('');
+}
+
+// Opens the invoice list: «مدیریت مالی» › «فروش‌ها» › «فاکتورها».
+async function openInvoices() {
+  if (!_moduleEnabled('invoices')) return;
+  closeModal();
+  window._salesView = 'invoices';
+  _paymentsTab = 'purchases';
+  if (currentPage === 'payments') return renderPayments(currentStudentAccountSearch());
+  currentPage = 'payments';
+  location.hash = currentPage;
+  renderPage();
+}
+
+// Redraws the list behind an invoice dialog after that invoice changed.
+function _refreshInvoiceList() {
+  if (currentPage === 'payments' && _paymentsTab === 'purchases' && typeof renderPayments === 'function') {
+    return renderPayments(currentStudentAccountSearch());
+  }
+}
+
+
+function _invoiceField(name, label, value, type = 'text') {
+  return `<label class="form-label" for="invoice-${name}">${label}</label>
+    <input class="form-input" id="invoice-${name}" type="text" ${type === 'money' ? 'inputmode="numeric" onblur="formatInvoiceInput(this)"' : ''}
+      value="${escapeHtml(type === 'money' ? fmt(value) : String(value ?? ''))}">`;
+}
+
+function _invoiceOptions(rows, selected, title) {
+  return rows.map(row => `<option value="${escapeHtml(String(row.id))}"${String(row.id) === String(selected) ? ' selected' : ''}>
+    ${escapeHtml(title(row) || '')}</option>`).join('');
+}
+
+function _invoiceDateField(id, date, faLabel, enLabel, defaultToday = true) {
+  const clean = String(date || '').replace(/[^0-9۰-۹٠-٩/]/g, '');
+  const field = calendarDateFieldHtml(id, clean, _invoiceText(faLabel, enLabel), defaultToday);
+  return _getAppLanguage() !== 'en' ? field : field.replace('(میلادی)', '(Gregorian)')
+    .replace('(شمسی)', '(Solar Hijri)').replace('انتخاب تاریخ', 'Select date');
+}
+
+function invoiceQuantityThousandths(value, unit) {
+  const clean = String(value ?? '').trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/[٫/]/, '.');
+  const match = /^(\d+|\d{1,3}(?:[,٬،]\d{3})+)(?:\.(\d{1,3}))?$/.exec(clean);
+  if (!match) return null;
+  const quantity = BigInt(match[1].replace(/[,٬،]/g, '')) * 1000n + BigInt((match[2] || '').padEnd(3, '0'));
+  if (!quantity || quantity > BigInt(Number.MAX_SAFE_INTEGER) || (unit === 'count' && quantity % 1000n)) return null;
+  return quantity;
+}
+
+function invoiceLineGross(quantity, price, unit) {
+  const thousandths = invoiceQuantityThousandths(quantity, unit);
+  if (thousandths === null || !Number.isSafeInteger(price) || price < 0) return NaN;
+  return Number((thousandths * BigInt(price) + 500n) / 1000n);
+}
+
+function _invoiceInteger(value) {
+  const clean = enDigits(String(value ?? '')).replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
+    .replace(/[,،٬\s]/g, '');
+  return /^-?\d*$/.test(clean) ? Number(clean) : NaN;
+}
+
+
+function _invoiceSearchKey(value) {
+  return String(value ?? '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064b-\u0652\u0640\s\u200b-\u200f]/g, '').toLowerCase();
+}
+
+function _invoiceLookupRows(kind) {
+  const customers = kind === 'customer';
+  const rows = customers ? (_db.students || []).filter(row => !row.archived && _isClientStudent(row)) : (_db.package_types || []);
+  const labels = rows.map(row => String((customers ? [row.name, row.lname].filter(Boolean).join(' ') : row.label) || ''));
+  const keys = labels.map(_invoiceSearchKey);
+  const counts = new Map();
+  for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
+  return rows.map((row, i) => {
+    const label = counts.get(keys[i]) === 1 ? labels[i] : labels[i] + ' (' + fmt(row.id) + ')';
+    return { id: String(row.id), label, key: _invoiceSearchKey(label), phone: customers ? String(row.phone || '') : '' };
+  });
+}
+
+function _invoiceLookupMatches(kind, query, limit = 20) {
+  const words = String(query || '').split(/[\s\u200c]+/).map(_invoiceSearchKey).filter(Boolean);
+  const whole = words.join('');
+  const found = [];
+  for (const row of _invoiceLookupRows(kind)) {
+    const phone = _invoiceSearchKey(row.phone);
+    if (!words.every(word => row.key.includes(word) || (/^\+?\d{3,}$/.test(word) && phone.includes(word)))) continue;
+    found.push({ row, rank: row.key === whole ? 0 : row.key.startsWith(whole) ? 1 : row.key.endsWith(whole) ? 2 : 3 });
+  }
+  return found.sort((a, b) => a.rank - b.rank).slice(0, limit).map(item => item.row);
+}
+
+function _invoiceLookup(id, kind, current, addButton = '') {
+  const label = kind === 'customer' ? _invoiceText('جست‌وجوی مشتری', 'Search customers') : _invoiceText('جست‌وجوی کالا', 'Search products');
+  const selected = _invoiceLookupRows(kind).find(row => row.id === String(current));
+  return `<div class="invoice-lookup"><input class="form-input" type="text" autocomplete="off" id="${id}" data-invoice-lookup="${kind}"
+      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-options"
+      aria-label="${label}" placeholder="${label}" value="${escapeHtml(selected?.label || '')}"
+      data-selected="${escapeHtml(selected?.id || '')}" ${kind === 'product' ? 'data-invoice-line="type_id"' : ''}>${addButton}
+    <div class="invoice-lookup-list" id="${id}-options" role="listbox" hidden></div></div>`;
+}
+
+function _closeInvoiceLookup(input) {
+  const list = document.getElementById(input.id + '-options');
+  if (list) { list.hidden = true; list.replaceChildren(); }
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
+}
+
+function _openInvoiceLookup(input) {
+  const list = document.getElementById(input.id + '-options');
+  const rows = _invoiceLookupMatches(input.dataset.invoiceLookup, input.dataset.selected ? '' : input.value);
+  list.innerHTML = rows.map((row, i) => `<div role="option" id="${input.id}-option-${i}" data-id="${escapeHtml(row.id)}" aria-selected="false">
+    <span>${escapeHtml(row.label)}</span>${row.phone ? `<small dir="ltr">${escapeHtml(row.phone)}</small>` : ''}</div>`).join('') ||
+    `<p>${_invoiceText('موردی پیدا نشد', 'No matches')}</p>`;
+  list.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  input.removeAttribute('aria-activedescendant');
+  list.scrollIntoView({ block: 'nearest' });
+}
+
+function _moveInvoiceLookup(input, step) {
+  const list = document.getElementById(input.id + '-options');
+  if (list.hidden) _openInvoiceLookup(input);
+  const options = [...list.querySelectorAll('[role="option"]')];
+  if (!options.length) return;
+  const current = options.findIndex(option => option.getAttribute('aria-selected') === 'true');
+  const next = current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length;
+  options.forEach((option, i) => option.setAttribute('aria-selected', String(i === next)));
+  input.setAttribute('aria-activedescendant', options[next].id);
+  options[next].scrollIntoView({ block: 'nearest' });
+}
+
+function _bindInvoiceLookups(form) {
+  const lookup = event => event.target.closest?.('[data-invoice-lookup]');
+  form.addEventListener('focusin', event => {
+    const input = lookup(event);
+    if (input && !input.dataset.selected) _openInvoiceLookup(input);
+  });
+  form.addEventListener('input', event => {
+    const input = lookup(event);
+    if (!input) return;
+    input.dataset.selected = '';
+    _openInvoiceLookup(input);
+  }, true);
+  form.addEventListener('focusout', event => {
+    const input = lookup(event);
+    if (!input) return;
+    _closeInvoiceLookup(input);
+    const key = _invoiceSearchKey(input.value);
+    if (input.dataset.selected || !key) return;
+    const exact = _invoiceLookupRows(input.dataset.invoiceLookup).filter(row => row.key === key);
+    if (exact.length === 1) selectInvoiceLookup(input, exact[0].id);
+  });
+  form.addEventListener('mousedown', event => {
+    if (event.target.closest('.invoice-lookup-list')) event.preventDefault();
+  });
+  form.addEventListener('click', event => {
+    const option = event.target.closest('.invoice-lookup-list [role="option"]');
+    if (option) selectInvoiceLookup(option.closest('.invoice-lookup').querySelector('input'), option.dataset.id, true);
+  });
+  form.addEventListener('keydown', event => {
+    const input = lookup(event);
+    if (!input) return;
+    const list = document.getElementById(input.id + '-options');
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      _moveInvoiceLookup(input, event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Enter' && !list.hidden) {
+      event.preventDefault();
+      const options = list.querySelectorAll('[role="option"]');
+      const option = list.querySelector('[aria-selected="true"]') || (input.value.trim() && options.length === 1 ? options[0] : null);
+      if (option) selectInvoiceLookup(input, option.dataset.id, true);
+    } else if (event.key === 'Escape' && !list.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      _closeInvoiceLookup(input);
+    }
+  });
+}
+
+async function selectInvoiceLookup(input, id, explicit = false) {
+  const kind = input.dataset.invoiceLookup;
+  const row = _invoiceLookupRows(kind).find(item => item.id === String(id));
+  if (!row) return;
+  input.value = row.label;
+  input.dataset.selected = row.id;
+  _closeInvoiceLookup(input);
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (kind !== 'product') return;
+  updateInvoiceProduct(input, explicit);
+  const item = input.closest('fieldset');
+  const other = [...document.querySelectorAll('#invoice-lines [data-invoice-line="type_id"]')].find(field =>
+    field !== input && field.dataset.selected === row.id);
+  if (!other || !await tpConfirm(_invoiceText('تعداد این کالا در ردیف قبلی یک واحد بیشتر شود؟', 'Increase the quantity on the existing line by one?'))) return;
+  const quantity = other.closest('fieldset')?.querySelector('[data-invoice-line="quantity"]');
+  const before = invoiceQuantityThousandths(quantity?.value);
+  if (before === null || !item.isConnected || !quantity.isConnected) return;
+  quantity.value = _invoiceQuantityInput(Number(before + 1000n) / 1000);
+  item.remove();
+  quantity.focus();
+  refreshInvoiceTotals();
+}
+
+async function quickInvoiceCatalog(button, kind) {
+  const customers = kind === 'customer';
+  if (customers ? !_teamPerm('students') : !!_teamAccessSession()) return;
+  const t = _invoiceText;
+  const input = button.parentElement.querySelector('[data-invoice-lookup]');
+  const value = await tpPrompt(customers ? t('نام مشتری', 'Customer name') : t('نام کالا', 'Product name'),
+    input.dataset.selected ? '' : input.value.trim());
+  const name = value?.trim();
+  if (!name || !button.isConnected) return;
+  const existing = !customers && (_db.package_types || []).find(row => _serviceMergeKey(row.label) === _serviceMergeKey(name));
+  const result = customers
+    ? await window.api.students.add({ name, lname: '', is_client: true, packages: [] })
+    : existing || await window.api.packageTypes.add({ label: name, unit: 'count' });
+  if (result?.id == null) return;
+  await selectInvoiceLookup(input, result.id, true);
+}
+
+let _invoiceEditingId = '';
+let _invoiceSourceQuote = null;
+let _invoiceSubmitting = false;
+let _invoiceVoidRevision = '';
+
+async function openInvoiceForm(id = '', copy = false, convert = false, customerId = '') {
+  if (!_moduleEnabled('invoices') || !_teamPerm('payments') || _invoiceSubmitting) return;
+  await Promise.all([_ensureCompleteBusinessParts(['students']), _ensureDocumentParts(['financial_accounts', 'package_types'])]);
+  const row = (_db.invoices || []).find(item => item.id === id);
+  if (row && row.status !== 'draft' && !copy) return openInvoiceDetail(id);
+  if (convert && (row?.status !== 'quote' || row.converted_invoice_id)) return;
+  _invoiceEditingId = row && !copy ? row.id : crypto.randomUUID();
+  _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
+  const t = _invoiceText;
+  openModal(t('فاکتور فروش', 'Sales invoice'), `
+    <div class="form-group">
+    <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
+    ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
+        _teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'customer')">+ ${t('مشتری جدید', 'New customer')}</button>` : '')}</div>
+    <div class="form-grid">
+      <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : row?.date_jalali, 'تاریخ', 'Date')}</div>
+      <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : row?.due_date_jalali, 'سررسید', 'Due date', false)}
+        <div class="invoice-due-shortcuts">${[0, 7, 30, 60, 90].map(days =>
+          `<button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceDue(${days})">${days ? fmt(days) + ' ' + t('روز', 'days') : t('بدون سررسید', 'No due date')}</button>`).join('')}</div>
+      </div>
+    </div>
+    <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
+    <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">${t('افزودن قلم', 'Add item')}</button>
+    <div class="form-grid">
+      <div class="form-group">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}</div>
+      <div class="form-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
+        <select class="form-select" id="invoice-method">${_invoiceOptions(
+          [{id:'نقدی',name:t('نقدی','Cash')},{id:'کارت',name:t('کارت','Card')},
+           {id:'انتقال',name:t('انتقال','Transfer')},{id:'سایر',name:t('سایر','Other')}], row?.payment_method, item => item.name)}</select></div>
+      <div class="form-group full"><label class="form-label" for="invoice-account">${t('حساب مالی (اختیاری)', 'Financial account (optional)')}</label>
+        <select class="form-select" id="invoice-account"><option value="">—</option>
+          ${_invoiceOptions(_db.financial_accounts || [], copy ? '' : row?.account_id, item => item.name)}
+        </select></div>
+    </div>
+    <details class="form-group"><summary>${t('ارز، تخفیف کل و یادداشت‌ها', 'Currency, invoice discount and notes')}</summary>
+      <div class="form-group"><label class="form-label" for="invoice-currency">${t('ارز', 'Currency')}</label>
+        <select class="form-select" id="invoice-currency" onchange="refreshInvoiceTotals()">${currencyOptions(row?.currency)}</select></div>
+      <div class="form-group" oninput="refreshInvoiceTotals()">${_invoiceField('discount', t('تخفیف کل', 'Invoice discount'), row?.discount ?? 0, 'money')}</div>
+      <div class="form-group">${_invoiceField('internal', t('یادداشت داخلی', 'Internal note'), row?.internal_note)}</div>
+      <div class="form-group">${_invoiceField('description', t('شرح عمومی', 'Description'), row?.description)}</div>
+    </details>
+    <p id="invoice-error" role="alert"></p>`, [
+    { label: t('ذخیره پیش‌نویس', 'Save draft'), cls: 'btn-ghost', action: "saveInvoiceForm('draft')" },
+    ...(_invoiceSourceQuote ? [] : [{ label: t('ثبت پیش‌فاکتور', 'Issue quote'), cls: 'btn-ghost', action: "saveInvoiceForm('quote')" }]),
+    { label: t('قطعی‌کردن', 'Finalize'), cls: 'btn-primary', action: "saveInvoiceForm('final')" },
+  ], { fullPage: true, overlayClass: 'invoice-form-modal' });
+  const total = document.createElement('output');
+  total.id = 'invoice-total';
+  total.setAttribute('aria-live', 'polite');
+  document.querySelector('.invoice-form-modal .modal-actions').prepend(total);
+  initDatePickers();
+  _bindInvoiceDates();
+  _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
+  (row?.lines?.length ? row.lines : [{}]).forEach(addInvoiceLine);
+}
+
+function _invoiceDueFromDate(date, days) {
+  const parts = parseJalali(date);
+  if (!parts || parts[1] < 1 || parts[1] > 12 || parts[2] < 1 || parts[2] > jMonthLength(parts[0], parts[1])) return '';
+  return formatJalali(..._addDays(...parts, days));
+}
+
+let _invoiceDueOffset = null;
+let _invoiceWritingDue = false;
+
+function setInvoiceDue(days) {
+  _invoiceDueOffset = days || null;
+  const date = readCalendarDateField('invoice-date');
+  _invoiceWritingDue = true;
+  try { writeCalendarDateField('invoice-due', days ? _invoiceDueFromDate(date, days) : ''); }
+  finally { _invoiceWritingDue = false; }
+}
+
+function _bindInvoiceDates() {
+  _invoiceDueOffset = null;
+  const form = document.querySelector('.invoice-form-modal .modal-body');
+  function update(event) {
+    const field = event.target;
+    if (field.getAttribute('aria-invalid') === 'true') {
+      field.removeAttribute('aria-invalid');
+      const id = field.getAttribute('aria-describedby');
+      if (id === 'invoice-error') document.getElementById(id).textContent = '';
+    }
+    if (field.id === 'invoice-due' && !_invoiceWritingDue) _invoiceDueOffset = null;
+    if (field.id === 'invoice-date' && _invoiceDueOffset) setInvoiceDue(_invoiceDueOffset);
+  }
+  form.addEventListener('click', event => {
+    const input = event.target;
+    if (input.id !== 'invoice-date' && input.id !== 'invoice-due') return;
+    if (input.dataset.cal === 'gregorian') {
+      try { input.showPicker?.(); } catch {}
+    } else {
+      event.stopPropagation();
+      if (!activeDatePicker) openDatePicker(input);
+    }
+  });
+  form.addEventListener('input', update);
+  form.addEventListener('change', update);
+}
+
+function addInvoiceLine(line = {}) {
+  const container = document.getElementById('invoice-lines');
+  if (!container || container.children.length >= 200) return;
+  const t = _invoiceText;
+  const field = (name, label, value) => `<label class="form-label">${label}
+    <input class="form-input" data-invoice-line="${name}" type="text" inputmode="${name === 'quantity' ? 'decimal' : 'numeric'}" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(value))}">
+  </label>`;
+  const item = document.createElement('fieldset');
+  item.className = 'detail-section';
+  item.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target.dataset.invoiceLine === 'discount' && item === container.lastElementChild) {
+      event.preventDefault();
+      addInvoiceLine();
+      container.lastElementChild.querySelector('[data-invoice-line="type_id"]').focus();
+    }
+  });
+  item.innerHTML = `
+    <div class="form-group">
+      ${_invoiceLookup('invoice-product-' + crypto.randomUUID(), 'product', line.type_id,
+        !_teamAccessSession() ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'product')">+ ${t('کالای جدید', 'New product')}</button>` : '')}
+    </div>
+    <div class="invoice-line-values">
+      ${field('quantity', t('تعداد', 'Quantity'), line.quantity ?? 1)}
+      ${field('unit_price', t('قیمت واحد', 'Unit price'), line.unit_price ?? 0)}
+      ${field('discount', t('تخفیف ردیف', 'Line discount'), line.discount ?? 0)}
+    </div>
+    <output></output>
+    <button class="btn btn-ghost btn-sm" onclick="removeInvoiceLine(this)">${t('برداشتن قلم', 'Remove item')}</button>`;
+  container.appendChild(item);
+  item.querySelectorAll('.invoice-line-values input').forEach(formatInvoiceInput);
+  refreshInvoiceTotals();
+}
+
+function _invoiceQuantityInput(value) {
+  const text = Number(value).toLocaleString('en', { maximumFractionDigits: 3 });
+  return _getAppLanguage() === 'en' ? text : faDigits(text.replace('.', '٫'));
+}
+
+function formatInvoiceInput(input) {
+  if (input.dataset.invoiceLine === 'quantity') {
+    const quantity = invoiceQuantityThousandths(input.value);
+    if (quantity !== null) input.value = _invoiceQuantityInput(Number(quantity) / 1000);
+  } else {
+    const value = _invoiceInteger(input.value);
+    if (Number.isSafeInteger(value)) input.value = fmt(value);
+  }
+}
+
+function updateInvoiceProduct(select, focusQuantity = false) {
+  const product = (_db.package_types || []).find(row => String(row.id) === select.dataset.selected);
+  const item = select.closest('fieldset');
+  item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypePrice(product?.price));
+  if (focusQuantity) item.querySelector('[data-invoice-line="quantity"]').focus();
+  refreshInvoiceTotals();
+}
+
+function removeInvoiceLine(button) {
+  button.closest('fieldset').remove();
+  refreshInvoiceTotals();
+}
+
+function _readInvoiceForm() {
+  const read = key => document.getElementById('invoice-' + key)?.value || '';
+  const products = new Map((_db.package_types || []).map(row => [String(row.id), row]));
+  const lines = [...document.querySelectorAll('#invoice-lines fieldset')].map(item => {
+    const value = key => item.querySelector(`[data-invoice-line="${key}"]`).value;
+    const typeId = item.querySelector('[data-invoice-line="type_id"]').dataset.selected || '';
+    const type = products.get(typeId);
+    return { type_id: typeId, name: type?.label || '', unit_label: type?.unit_label || '', unit: type?.unit || 'count',
+      quantity: String(value('quantity')), unit_price: _invoiceInteger(value('unit_price')), discount: _invoiceInteger(value('discount')) };
+  });
+  return { id: _invoiceEditingId, type: 'sale', status: 'draft', student_id: document.getElementById('invoice-customer')?.dataset.selected || '',
+    date_jalali: readCalendarDateField('invoice-date'), due_date_jalali: readCalendarDateField('invoice-due'),
+    currency: read('currency'), discount: _invoiceInteger(read('discount')), initial_payment: _invoiceInteger(read('initial')),
+    payment_method: read('method'), ...(_invoiceSourceQuote ? { source_quote_id: _invoiceSourceQuote } : {}),
+    account_id: read('account'), internal_note: read('internal'), description: read('description'), lines };
+}
+
+function refreshInvoiceTotals() {
+  const target = document.getElementById('invoice-total');
+  if (!target) return;
+  const draft = _readInvoiceForm();
+  const outputs = document.querySelectorAll('#invoice-lines fieldset output');
+  let subtotal = 0;
+  let lineDiscount = 0;
+  let valid = Number.isSafeInteger(draft.discount) && draft.discount >= 0;
+  draft.lines.forEach((row, i) => {
+    const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
+    valid = valid && Number.isSafeInteger(gross) &&
+      Number.isSafeInteger(row.unit_price) && row.unit_price >= 0 && Number.isSafeInteger(row.discount) &&
+      row.discount >= 0 && row.discount <= gross;
+    subtotal += gross;
+    lineDiscount += row.discount;
+    outputs[i].textContent = fmt(gross - row.discount) + ' ' + draft.currency;
+  });
+  valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
+  target.textContent = valid
+    ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(subtotal - lineDiscount - draft.discount)} ${draft.currency}`
+    : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
+  return valid ? { subtotal, line_discount: lineDiscount, total_amount: subtotal - lineDiscount - draft.discount } : null;
+}
+
+async function _requestInvoiceAction(action, input) {
+  const owner = _teamAccessSession()?.ownerUserId || _sbUser?.id;
+  if (!owner || navigator.onLine === false) throw new Error('offline');
+  const response = await _apiFetch('/api/data/' + encodeURIComponent(owner) + '/invoice-actions' + _workspaceQuery(), {
+    method: 'POST', body: JSON.stringify({ ...input, action }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+function _invoiceError(error) {
+  const t = _invoiceText;
+  return ({
+    offline: t('اتصال لازم است. می‌توانید پیش‌نویس را ذخیره کنید.', 'Connect to continue. You can save a draft.'),
+    forbidden: t('دسترسی ندارید.', 'Access denied.'),
+    invalid_invoice_date: t('تاریخ فروش یا سررسید نامعتبر است.', 'Check the sale and due dates.'),
+    invalid_invoice_account: t('حساب دریافت باید هم‌ارز فاکتور باشد.', 'Select a receipt account in the invoice currency.'),
+    invalid_invoice_payment: t('مبلغ دریافت اولیه نامعتبر است.', 'Check the initial receipt amount.'),
+    invoice_receipts_changed: t('دریافت‌ها تغییر کرده‌اند. ابطال را دوباره بررسی کنید.', 'Receipts changed. Review the void request again.'),
+  })[error.message] || t('ثبت انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.', 'The invoice could not be saved. Check the fields and retry.');
+}
+
+async function _acceptInvoiceAction(result) {
+  const invoice = result.invoice;
+  if (!invoice) return;
+  const updated = [invoice, result.source_quote].filter(Boolean);
+  _db.invoices = (_db.invoices || []).filter(row => !updated.some(item => item.id === row.id)).concat(updated);
+  _db._nextId ||= {};
+  for (const [key, nextId] of Object.entries(result.nextIds || {})) {
+    _db._nextId[key] = Math.max(Number(_db._nextId[key]) || 1, nextId);
+  }
+  if (invoice.status === 'void') {
+    const ids = new Set(invoice.package_ids.map(String));
+    _db._deletedItems ||= {};
+    _db._deletedItems.packages ||= {};
+    for (const id of ids) _db._deletedItems.packages[id] = invoice.voided_at;
+    _db.packages = (_db.packages || []).filter(row => !ids.has(String(row.id)));
+    for (const row of _db.payments || []) if (ids.has(String(row.package_id))) row.package_id = null;
+  }
+  await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
+  _save(false, { scheduleServerSync: false });
+  await _refreshInvoiceList();
+}
+
+function _invoiceFormError(message, field) {
+  const box = document.getElementById('invoice-error');
+  if (!box) return;
+  box.textContent = message;
+  if (field) {
+    const details = field.closest('details');
+    if (details) details.open = true;
+    const container = field.closest('.form-group') || field.closest('fieldset') || field;
+    container.after(box);
+    box.id = 'invoice-error';
+    field.setAttribute('aria-describedby', box.id);
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+  }
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+async function saveInvoiceForm(action) {
+  if (_invoiceSubmitting || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
+  const draft = _readInvoiceForm();
+  const totals = refreshInvoiceTotals();
+  const field = key => document.getElementById('invoice-' + key);
+  const items = [...document.querySelectorAll('#invoice-lines fieldset')];
+  for (const input of document.querySelectorAll('.invoice-form-modal [aria-invalid]')) input.removeAttribute('aria-invalid');
+  if (field('error')) field('error').textContent = '';
+  if (action !== 'draft' && !draft.student_id) return _invoiceFormError(_invoiceText('مشتری را از فهرست انتخاب کنید.', 'Select a customer from the list.'), field('customer'));
+  if (action !== 'draft' && (!draft.lines.length || draft.lines.some(line => !line.type_id))) {
+    const product = items[draft.lines.findIndex(line => !line.type_id)]?.querySelector('[data-invoice-line="type_id"]');
+    return _invoiceFormError(_invoiceText('کالا یا خدمت را از فهرست انتخاب کنید.', 'Select a product or service from the list.'), product);
+  }
+  for (const [index, row] of draft.lines.entries()) {
+    const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
+    const invalidKey = invoiceQuantityThousandths(row.quantity, row.unit) === null ? 'quantity'
+      : !Number.isSafeInteger(row.unit_price) || row.unit_price < 0 || !Number.isSafeInteger(gross) ? 'unit_price'
+      : !Number.isSafeInteger(row.discount) || row.discount < 0 || row.discount > gross ? 'discount' : '';
+    if (invalidKey) return _invoiceFormError(invalidKey === 'quantity'
+      ? row.unit === 'count' ? _invoiceText('تعداد این کالا باید عدد صحیح و بیشتر از صفر باشد.', 'Enter a whole quantity above zero.')
+        : _invoiceText('مقدار باید بیشتر از صفر و حداکثر با سه رقم اعشار باشد.', 'Enter a quantity above zero with up to three decimals.')
+      : _invoiceText('مبلغ یا تخفیف نامعتبر است.', 'Invalid amount or discount.'),
+      items[index].querySelector(`[data-invoice-line="${invalidKey}"]`));
+  }
+  if (draft.due_date_jalali && draft.date_jalali && jalaliKey(draft.due_date_jalali) < jalaliKey(draft.date_jalali)) {
+    return _invoiceFormError(_invoiceText('سررسید باید در تاریخ فاکتور یا پس از آن باشد.', 'Due date must be on or after the invoice date.'), field('due'));
+  }
+  if (!totals) return _invoiceFormError(_invoiceText('تخفیف کل نامعتبر است.', 'Invalid invoice discount.'), field('discount'));
+  if (!Number.isSafeInteger(draft.initial_payment) || draft.initial_payment < 0 || draft.initial_payment > totals.total_amount ||
+      (action === 'quote' && draft.initial_payment > 0)) {
+    return _invoiceFormError(_invoiceError(new Error('invalid_invoice_payment')), field('initial'));
+  }
+  const customer = (_db.students || []).find(row => String(row.id) === draft.student_id);
+  if (action === 'final') {
+    _invoiceSubmitting = true;
+    try {
+      const confirmed = await tpConfirm(_invoiceText('فاکتور قطعی برای', 'Finalize invoice for') + ' ' +
+        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency),
+        { okText: _invoiceText('قطعی‌کردن', 'Finalize'), cancelText: _invoiceText('بازگشت', 'Back') });
+      if (!confirmed || _invoiceEditingId !== draft.id || !field('customer')) return;
+    } finally { _invoiceSubmitting = false; }
+  }
+  for (const row of draft.lines) row.quantity = Number(invoiceQuantityThousandths(row.quantity, row.unit)) / 1000;
+  _db.invoices ||= [];
+  const previous = _db.invoices.find(row => row.id === draft.id);
+  if (previous && previous.status !== 'draft') return openInvoiceDetail(previous.id);
+  const now = new Date().toISOString();
+  Object.assign(draft, totals, { created_at: previous?.created_at || now, updated_at: now,
+    created_by: previous?.created_by || _sbUser?.id,
+    customer_name: [customer?.name, customer?.lname].filter(Boolean).join(' ') });
+  _db.invoices = _db.invoices.filter(row => row.id !== draft.id).concat(draft);
+  _save(true, { urgent: action === 'draft' });
+  if (action === 'draft') {
+    await _refreshInvoiceList();
+    return openInvoiceDetail(draft.id);
+  }
+  _invoiceSubmitting = true;
+  try {
+    await _syncToServer();
+    const result = await _requestInvoiceAction(action, draft);
+    await _acceptInvoiceAction(result);
+    await openInvoiceDetail(result.invoice.id);
+  } catch (error) {
+    const byError = { invalid_invoice_account: 'account', invalid_invoice_date: 'date', invalid_invoice_payment: 'initial',
+      invalid_invoice_payment_method: 'method', invalid_invoice_customer: 'customer', invalid_invoice_currency: 'currency',
+      invalid_invoice_discount: 'discount' };
+    _invoiceFormError(_invoiceError(error), byError[error.message] ? field(byError[error.message]) : null);
+  } finally { _invoiceSubmitting = false; }
+}
+
+function _invoiceCoverage(invoice, payments = _db.payments || []) {
+  const ids = new Set((invoice.package_ids || []).map(String));
+  let settled = 0;
+  let pending = 0;
+  for (const payment of payments) {
+    if (!ids.has(String(payment.package_id)) || (payment.currency || _mainCurrency()) !== invoice.currency) continue;
+    if (!payment.cheque || Number(payment.cheque.status) === 1) settled += Number(payment.amount) || 0;
+    else if (payment.cheque.status === 0 || payment.cheque.status === '0') pending += Number(payment.cheque.amount) || 0;
+  }
+  const remaining = Number(invoice.total_amount || 0) - settled - pending;
+  return { settled, pending, uncovered: Math.max(0, remaining), excess: Math.max(0, -remaining) };
+}
+
+function openInvoiceReceipt(id) {
+  const invoice = (_db.invoices || []).find(row => row.id === id && row.status === 'final');
+  if (invoice?.package_ids?.length && _teamPerm('payments')) {
+    openAddPayment(invoice.student_id, invoice.package_ids[0], invoice.currency, _invoiceCoverage(invoice).uncovered);
+  }
+}
+
+async function openInvoiceDetail(id) {
+  if (!_moduleEnabled('invoices') || !/^[\w-]+$/.test(id)) return;
+  let invoice = (_db.invoices || []).find(row => row.id === id);
+  if (!invoice) {
+    await _ensureCompleteBusinessParts(['invoices']);
+    invoice = (_db.invoices || []).find(row => row.id === id);
+  }
+  if (!invoice) return;
+  if (invoice.status === 'final') await _ensureCompleteBusinessParts(['payments', 'packages', 'students']);
+  const t = _invoiceText;
+  const coverage = _invoiceCoverage(invoice);
+  const amountRow = (label, amount) => `<div class="detail-row"><span>${label}</span><span>${_moneyLabel(amount, invoice.currency)}</span></div>`;
+  const actions = [{ label: t('فاکتورها', 'Invoices'), cls: 'btn-ghost', action: 'openInvoices()' }];
+  if (_teamPerm('payments')) {
+    if (invoice.status === 'draft') actions.push({ label: t('ویرایش', 'Edit'), cls: 'btn-primary', action: `openInvoiceForm('${id}')` });
+    else actions.push({ label: t('پیش‌نویس از روی این فاکتور', 'Copy to draft'), cls: 'btn-ghost', action: `openInvoiceForm('${id}',true)` });
+  }
+  if (_teamPerm('payments') && invoice.status === 'quote' && !invoice.converted_invoice_id) {
+    actions.push({ label: t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), cls: 'btn-primary', action: `openInvoiceForm('${id}',true,true)` });
+  }
+  if (_teamPerm('payments') && invoice.status === 'final') {
+    actions.push({ label: t('ثبت دریافت', 'Record receipt'), cls: 'btn-primary', action: `openInvoiceReceipt('${id}')` });
+  }
+  if (invoice.status !== 'draft' && _teamPerm('payments')) {
+    actions.push({ label: t('چاپ و اشتراک', 'Print and share'), cls: 'btn-ghost', action: `openInvoiceExport('${id}')` });
+  }
+  if (invoice.status === 'final' && !_teamAccessSession() && _sbUser?.id) {
+    actions.push({ label: t('ابطال', 'Void'), cls: 'btn-danger', action: `openInvoiceVoid('${id}')` });
+  }
+  openModal(_invoiceDocumentLabel(invoice), `
+    <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}</p>
+    <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'} · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali) || '—'}</p>
+    ${(invoice.lines || []).map(row => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
+      ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
+      <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}
+    ${amountRow(t('جمع اقلام پیش از تخفیف', 'Subtotal before discounts'), invoice.subtotal)}
+    ${amountRow(t('تخفیف ردیف‌ها', 'Line discounts'), invoice.line_discount)}
+    ${amountRow(t('تخفیف کل', 'Invoice discount'), invoice.discount)}
+    ${amountRow(t('مبلغ نهایی', 'Final total'), invoice.total_amount)}
+    ${invoice.status === 'final' ? amountRow(t('وصول قطعی', 'Settled receipts'), coverage.settled) +
+      amountRow(t('چک در جریان', 'Pending cheques'), coverage.pending) +
+      amountRow(t('مانده بدون پوشش', 'Uncovered balance'), coverage.uncovered) +
+      (coverage.excess ? amountRow(t('پوشش مازاد', 'Excess coverage'), coverage.excess) : '') : ''}
+    ${[invoice.source_quote_id, invoice.converted_invoice_id].filter(ref => /^[\w-]{16,100}$/.test(ref || '')).map(ref =>
+      `<button class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${ref}')">${t('مشاهده سند مرتبط', 'View linked document')}</button>`).join('')}
+    ${invoice.description ? `<p>${escapeHtml(invoice.description)}</p>` : ''}
+    ${invoice.internal_note ? `<p>${t('یادداشت داخلی', 'Internal note')} · ${escapeHtml(invoice.internal_note)}</p>` : ''}
+    ${invoice.void_reason ? `<p>${t('دلیل ابطال', 'Void reason')} · ${escapeHtml(invoice.void_reason)}</p>` : ''}
+    <div id="invoice-void-controls" data-invoice="${id}"></div>`, actions, { fullPage: true });
+}
+
+async function openInvoiceVoid(id) {
+  if (_invoiceSubmitting) return;
+  _invoiceSubmitting = true;
+  try {
+    await _syncToServer();
+    const result = await _requestInvoiceAction('preview', { id });
+    const target = document.getElementById('invoice-void-controls');
+    if (target?.dataset.invoice !== id) return;
+    _invoiceVoidRevision = result.receipt_revision;
+    const t = _invoiceText;
+    target.innerHTML = `<p>${t('این دریافت‌ها به عنوان اعتبار مشتری می‌مانند.', 'These receipts will remain as customer credit.')}</p>
+      ${result.receipts.map(row => `<div class="detail-row"><span>${row.cheque ? t('چک', 'Cheque') : t('دریافت', 'Receipt')}</span>
+        <span>${_moneyLabel(row.cheque?.amount ?? row.amount, row.currency)}</span></div>`).join('')}
+      ${_invoiceField('void-reason', t('دلیل اجباری ابطال', 'Required void reason'), '')}
+      <button class="btn btn-danger" onclick="confirmInvoiceVoid('${id}')">${t('تأیید ابطال', 'Confirm void')}</button>`;
+  } catch (error) { showToast(_invoiceError(error), 'error'); }
+  finally { _invoiceSubmitting = false; }
+}
+
+async function confirmInvoiceVoid(id) {
+  if (_invoiceSubmitting) return;
+  const reason = document.getElementById('invoice-void-reason')?.value.trim();
+  if (!reason) return showToast(_invoiceText('دلیل ابطال الزامی است.', 'Enter a void reason.'), 'error');
+  _invoiceSubmitting = true;
+  try {
+    await _acceptInvoiceAction(await _requestInvoiceAction('void', { id, reason, receipt_revision: _invoiceVoidRevision }));
+    await openInvoiceDetail(id);
+  } catch (error) { showToast(_invoiceError(error), 'error'); }
+  finally { _invoiceSubmitting = false; }
+}
+
+function _invoiceDisplayDate(date) {
+  const display = DateService.disp(date) || '';
+  return _getAppLanguage() === 'en' ? display : faDigits(display);
+}
+
+function _invoiceQuantityLabel(row, escaped = true) {
+  const unit = row.unit === 'count' ? _invoiceText('عدد', 'pcs')
+    : row.unit === 'kg' ? _invoiceText('کیلو', 'kg') : (row.unit_label || '');
+  const display = new Intl.NumberFormat(_getAppLanguage() === 'en' ? 'en' : 'fa', { maximumFractionDigits: 3 });
+  const label = [display.format(Number(invoiceQuantityThousandths(row.quantity) || 0n) / 1000), unit].filter(Boolean).join(' ');
+  return escaped ? escapeHtml(label) : label;
+}
+
+const _invoiceBrandFields = [
+  ['name', 'نام فروشگاه', 'Store name'], ['phone', 'تلفن', 'Phone'], ['address', 'آدرس', 'Address'],
+  ['tax_id', 'شناسه ملی یا کد اقتصادی', 'Business identification'], ['card', 'شماره کارت', 'Card number'],
+  ['iban', 'شماره شبا', 'IBAN'], ['account_name', 'نام صاحب حساب', 'Account holder'],
+  ['footer', 'متن پایین فاکتور', 'Invoice footer'],
+];
+
+async function openInvoiceBranding() {
+  if (_teamAccessSession() || !_moduleEnabled('invoices')) return;
+  const t = _invoiceText;
+  try {
+    const { branding } = await _requestInvoiceAction('branding', {});
+    openModal(t('اطلاعات فاکتور', 'Invoice information'), `
+      ${_invoiceBrandFields.map(([key, faLabel, enLabel]) => `<div class="form-group">
+        ${_invoiceField('brand-' + key, t(faLabel, enLabel), branding[key])}
+      </div>`).join('')}
+      <label class="form-label"><input type="checkbox" id="invoice-show-card" ${branding.show_card ? 'checked' : ''}>
+        ${t('چاپ شماره کارت', 'Print card number')}</label>
+      <label class="form-label"><input type="checkbox" id="invoice-show-iban" ${branding.show_iban ? 'checked' : ''}>
+        ${t('چاپ شبا', 'Print IBAN')}</label>
+      <label class="form-label">${t('لوگو', 'Logo')} <input type="file" id="invoice-brand-logo" accept="image/png,image/jpeg,image/webp"></label>
+      ${branding.logo_hash ? `<label class="form-label"><input type="checkbox" id="invoice-remove-logo">
+        ${t('حذف لوگوی فعلی', 'Remove current logo')}</label>` : ''}
+      <p id="invoice-error" role="alert"></p>`, [
+      { label: t('ذخیره', 'Save'), cls: 'btn-primary', action: 'saveInvoiceBranding()' },
+    ]);
+  } catch (error) { showToast(_invoiceError(error), 'error'); }
+}
+
+async function saveInvoiceBranding() {
+  if (_teamAccessSession()) return;
+  const field = key => document.getElementById('invoice-' + key);
+  const input = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, field('brand-' + key)?.value || '']));
+  Object.assign(input, { show_card: !!field('show-card')?.checked, show_iban: !!field('show-iban')?.checked,
+    remove_logo: !!field('remove-logo')?.checked });
+  const image = field('brand-logo')?.files?.[0];
+  const t = _invoiceText;
+  try {
+    if (image) {
+      if (image.size > 145000 || !['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('invalid_invoice_logo');
+      input.logo = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(image);
+      });
+    }
+    await _requestInvoiceAction('save-branding', input);
+    closeModal();
+    showToast(t('اطلاعات فاکتور ذخیره شد', 'Invoice information saved'), 'success');
+  } catch (error) {
+    const messages = {
+      invalid_invoice_card: ['card', t('شماره کارت باید ۱۶ رقم باشد.', 'Enter a 16-digit card number.')],
+      invalid_invoice_iban: ['iban', t('شبا باید با IR و ۲۴ رقم وارد شود.', 'Enter IR followed by 24 digits.')],
+      invalid_invoice_logo: ['logo', t('تصویر PNG، JPEG یا WebP تا ۱۴۵ کیلوبایت انتخاب کنید.', 'Choose a PNG, JPEG or WebP up to 145 KB.')],
+    };
+    const issue = messages[error.message];
+    _invoiceFormError(issue ? issue[1] : _invoiceError(error), issue ? field('brand-' + issue[0]) : null);
+  }
+}
+
+function _invoicePublicView(invoice, coverage, logo = '') {
+  if (!invoice || !['quote', 'final', 'void'].includes(invoice.status)) return null;
+  const brand = invoice.branding || {};
+  const t = _invoiceText;
+  const money = value => _moneyLabel(value || 0, invoice.currency);
+  return {
+    lang: _getAppLanguage() === 'en' ? 'en' : 'fa',
+    title: _invoiceDocumentLabel(invoice), voided: invoice.status === 'void',
+    voidLabel: t('باطل شد', 'VOID'), customer: invoice.customer_name || '',
+    date: _invoiceDisplayDate(invoice.date_jalali), due: _invoiceDisplayDate(invoice.due_date_jalali),
+    dateLabel: t('تاریخ', 'Date'), dueLabel: t('سررسید', 'Due date'),
+    logo: /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo) ? logo : '',
+    // [label, value, left-to-right]
+    merchant: [['', brand.name], [t('تلفن', 'Phone'), brand.phone, true], [t('آدرس', 'Address'), brand.address],
+      [t('شناسه/کد اقتصادی', 'Business ID'), brand.tax_id, true], [t('صاحب حساب', 'Account holder'), brand.account_name],
+      [t('شماره کارت', 'Card number'), brand.show_card && String(brand.card || '').replace(/(.{4})(?=.)/g, '$1 '), true],
+      [t('شبا', 'IBAN'), brand.show_iban && brand.iban, true]].filter(row => row[1]),
+    currency: invoice.currency || '',
+    labels: { name: t('قلم', 'Item'), quantity: t('تعداد', 'Quantity'), price: t('قیمت واحد', 'Unit price'),
+      discount: t('تخفیف ردیف', 'Line discount'), net: t('خالص', 'Net') },
+    hasDiscount: (invoice.lines || []).some(row => Number(row.discount) > 0),
+    lines: (invoice.lines || []).map(row => ({ name: row.name || '', quantity: _invoiceQuantityLabel(row, false),
+      price: fmt(row.unit_price || 0), discount: Number(row.discount) > 0 ? fmt(row.discount) : '',
+      // row.net also carries this line's share of the invoice discount, which the totals already list.
+      net: fmt((row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit)) - (row.discount || 0)) })),
+    totals: [[t('جمع', 'Subtotal'), money(invoice.subtotal)],
+      ...(Number(invoice.line_discount) > 0 ? [[t('تخفیف ردیف‌ها', 'Line discounts'), money(invoice.line_discount)]] : []),
+      ...(Number(invoice.discount) > 0 ? [[t('تخفیف کل', 'Invoice discount'), money(invoice.discount)]] : []),
+      [t('مبلغ نهایی', 'Final total'), money(invoice.total_amount)],
+      ...(invoice.status === 'final' ? [[t('دریافت‌شده', 'Received'), money(coverage.settled)],
+        [t('مانده', 'Balance'), money(Number(invoice.total_amount || 0) - coverage.settled)]] : [])],
+    description: invoice.description || '', footer: brand.footer || '',
+  };
+}
+
+function _invoiceDocumentHtml(view, paper) {
+  const e = escapeHtml;
+  const size = paper === '80' ? '80mm 297mm' : paper === 'A5' ? 'A5' : 'A4';
+  const narrow = paper === '80';
+  const columns = ['name', 'quantity', 'price', ...(view.hasDiscount ? ['discount'] : []), 'net'];
+  const renderRow = row => `<tr>${columns.map(key => `<td class="${key}"${key === 'discount' && row[key] ? ` data-label="${e(view.labels[key])}"` : ''}>${e(row[key])}</td>`).join('')}</tr>`;
+  // Receipt paper and phone screens: product name on its own line, figures below it.
+  const stacked = `table,tbody{display:block}thead{display:none}tbody tr{display:flex;flex-wrap:wrap;gap:0 6px;border-bottom:1px solid #bbb;padding:4px 0}td{border:0;padding:0}td.name{flex:1 0 100%;font-weight:bold}td.price::before{content:'× '}td.discount{order:1;flex:1 0 100%}td.discount:empty{display:none}td.discount::before{content:attr(data-label) ' '}td.net{margin-inline-start:auto;font-weight:bold}tr.total{border:0}tr.total td{flex:1 0 100%}`;
+  return `<!DOCTYPE html><html lang="${view.lang}" dir="${view.lang === 'en' ? 'ltr' : 'rtl'}"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>${e(view.title)}</title>
+<style>
+@page{size:${size};margin:${narrow ? '4mm' : '10mm'}}
+*{box-sizing:border-box}body{max-width:${narrow ? '72mm' : '185mm'};margin:0 auto;padding:10px;font:${narrow ? '10px' : '13px'}/1.5 Tahoma,Arial,sans-serif;color:#111;background:white;overflow-wrap:anywhere}h1{font-size:1.55em;margin:0 0 6px}header{border-bottom:1px solid;padding-block:6px;break-inside:avoid}header img{max-width:90px;max-height:65px;object-fit:contain}header p{margin:2px 0}.void{font-size:2em;color:#a00000;font-weight:bold;border:2px solid;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border-bottom:1px solid #bbb;padding:5px;text-align:start;vertical-align:top}th{background:#eee;overflow-wrap:normal}th:first-child{width:38%}td.quantity,td.price,td.discount,td.net,.sums strong,bdi{white-space:nowrap}.closing{break-inside:avoid;page-break-inside:avoid}.sums{border-top:2px solid;margin-top:9px;padding-top:5px}.sums div{display:flex;justify-content:space-between;gap:8px}.description{white-space:pre-wrap}${narrow ? stacked : `@media screen and (max-width:480px){${stacked}}`}@media print{body{padding:0;max-width:none}}
+</style></head><body>
+<header>${view.logo ? `<img alt="" src="${e(view.logo)}">` : ''}<h1>${e(view.title)}</h1>
+${view.voided ? `<div class="void">${e(view.voidLabel)}</div>` : ''}
+${view.merchant.map(([label, value, ltr]) => `<p>${label ? e(label) + ': ' : ''}${ltr ? `<bdi dir="ltr">${e(value)}</bdi>` : e(value)}</p>`).join('')}
+<p><strong>${e(view.customer)}</strong></p><p>${e(view.dateLabel)} ${e(view.date)}</p>
+${view.due ? `<p>${e(view.dueLabel)} ${e(view.due)}</p>` : ''}</header>
+<table><thead><tr>${columns.map(key => `<th scope="col">${e(view.labels[key])}${['price', 'discount', 'net'].includes(key) ? ` (${e(view.currency)})` : ''}</th>`).join('')}</tr></thead>
+<tbody>${view.lines.slice(0, -1).map(renderRow).join('')}</tbody>
+<tbody class="closing">${view.lines.slice(-1).map(renderRow).join('')}
+<tr class="total"><td colspan="${columns.length}"><div class="sums">${view.totals.map(([key, value]) => `<div><span>${e(key)}</span><strong>${e(value)}</strong></div>`).join('')}</div></td></tr>
+</tbody></table>
+<section>
+${view.description ? `<p class="description">${e(view.description)}</p>` : ''}
+${view.footer ? `<p class="description">${e(view.footer)}</p>` : ''}</section></body></html>`;
+}
+
+function _invoicePublicText(view) {
+  return [view.title, view.voided && view.voidLabel, ...view.merchant.map(([label, value]) => label ? label + ': ' + value : value), view.customer,
+    view.date && view.dateLabel + ' ' + view.date, view.due && view.dueLabel + ' ' + view.due,
+    ...view.lines.map(row => '- ' + row.name + ': ' + row.quantity + ' × ' + row.price +
+      (row.discount ? ' − ' + row.discount : '') + ' = ' + row.net + ' ' + view.currency),
+    ...view.totals.map(row => row.join(': ')), view.description, view.footer].filter(Boolean).join('\n');
+}
+
+let _invoiceExport = null;
+const _invoiceShareStorage = 'tp_invoice_links';
+
+function _invoiceExportLinks() {
+  try { return JSON.parse(localStorage.getItem(_invoiceShareStorage) || '{}'); } catch { return {}; }
+}
+
+async function openInvoiceExport(id) {
+  if (!_teamPerm('payments')) return;
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  if (!invoice || invoice.status === 'draft') return;
+  let logo = '';
+  try { if (invoice.branding?.logo_hash) ({ logo } = await _requestInvoiceAction('logo', { id })); } catch {}
+  const view = _invoicePublicView(invoice, _invoiceCoverage(invoice), logo);
+  const key = [_sbUser?.id, _teamAccessSession()?.ownerUserId, _workspaceQuery(), id].join('|');
+  _invoiceExport = { view, key };
+  const t = _invoiceText;
+  openModal(t('پیش‌نمایش فاکتور', 'Invoice preview'), `
+    <label class="form-label" for="invoice-paper">${t('اندازه کاغذ', 'Paper size')}</label>
+    <select class="form-select" id="invoice-paper" onchange="refreshInvoiceExport()"><option>A4</option><option>A5</option><option value="80">80 mm</option></select>
+    <div id="invoice-preview"></div>
+    <p>${t('لینک شامل همین پیش‌نمایش است، ۳۰ روز اعتبار دارد و هر کسی لینک را داشته باشد آن را می‌بیند.', 'The link contains this preview. Anyone who has it can view it for 30 days.')}</p>
+    <div id="invoice-share-links"></div>`, [
+    { label: t('چاپ یا PDF', 'Print or save PDF'), cls: 'btn-primary', action: 'printInvoiceExport()' },
+    { label: t('کپی خلاصه', 'Copy summary'), cls: 'btn-ghost', action: 'copyInvoiceExport()' },
+    { label: t('ساخت لینک', 'Create link'), cls: 'btn-ghost', action: 'createInvoiceShare()' },
+  ], { fullPage: true });
+  // The HTML sanitizer removes srcdoc frames, so this sandboxed one is built directly.
+  const frame = document.createElement('iframe');
+  frame.id = 'invoice-preview-frame';
+  frame.title = t('پیش‌نمایش', 'Preview');
+  frame.setAttribute('sandbox', '');
+  document.getElementById('invoice-preview').append(frame);
+  refreshInvoiceExport();
+  renderInvoiceShareLinks();
+}
+
+function refreshInvoiceExport() {
+  const frame = document.getElementById('invoice-preview-frame');
+  const paper = document.getElementById('invoice-paper')?.value;
+  if (frame && _invoiceExport) frame.srcdoc = _invoiceDocumentHtml(_invoiceExport.view, paper);
+}
+
+function printInvoiceExport() {
+  if (!_invoiceExport) return;
+  const popup = window.open('', '_blank', 'width=900,height=760');
+  if (!popup) return showToast(_invoiceText('مرورگر پنجره چاپ را مسدود کرد', 'The browser blocked the print window'), 'error');
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(_invoiceDocumentHtml(_invoiceExport.view, document.getElementById('invoice-paper')?.value));
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 350);
+}
+
+async function copyInvoiceExport() {
+  if (!_invoiceExport) return;
+  try {
+    await navigator.clipboard.writeText(_invoicePublicText(_invoiceExport.view));
+    showToast(_invoiceText('خلاصه کپی شد', 'Summary copied'), 'success');
+  } catch { showToast(_invoiceText('کپی انجام نشد', 'Could not copy'), 'error'); }
+}
+
+function renderInvoiceShareLinks() {
+  const target = document.getElementById('invoice-share-links');
+  if (!target || !_invoiceExport) return;
+  const links = _invoiceExportLinks()[_invoiceExport.key] || [];
+  const t = _invoiceText;
+  target.innerHTML = links.filter(link => /^https?:\/\/[^\s]+\/share\/[a-f0-9]{32}$/.test(link.url) && /^[a-f0-9]{32}$/.test(link.token)).map(link => `
+    <p><a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${t('بازکردن لینک', 'Open link')}</a>
+      <button class="btn btn-ghost btn-sm" onclick="copyInvoiceShare('${link.token}')">${t('کپی لینک', 'Copy link')}</button>
+      <button class="btn btn-danger btn-sm" onclick="revokeInvoiceShare('${link.token}')">${t('لغو لینک', 'Revoke link')}</button></p>`).join('');
+}
+
+async function createInvoiceShare() {
+  const state = _invoiceExport;
+  if (!state || state.creating || !_teamPerm('payments')) return;
+  state.creating = true;
+  try {
+    if (!await tpConfirm(_invoiceText('پیش‌نمایش فعلی برای هر دارندهٔ لینک تا ۳۰ روز قابل مشاهده خواهد بود.', 'Anyone with the link can see this preview for 30 days.'))) return;
+    const html = _invoiceDocumentHtml(state.view, document.getElementById('invoice-paper')?.value);
+    const response = await _apiFetch('/api/share', { method: 'POST', body: JSON.stringify({ html, revocable: true }) });
+    if (!response.ok) throw new Error('share');
+    const { url, token } = await response.json();
+    const links = _invoiceExportLinks();
+    (links[state.key] ||= []).push({ token, url });
+    localStorage.setItem(_invoiceShareStorage, JSON.stringify(links));
+    renderInvoiceShareLinks();
+  } catch { showToast(_invoiceText('ساخت لینک انجام نشد', 'Could not create the link'), 'error'); }
+  finally { state.creating = false; }
+}
+
+async function copyInvoiceShare(token) {
+  const link = (_invoiceExportLinks()[_invoiceExport?.key] || []).find(item => item.token === token);
+  if (link) {
+    try { await navigator.clipboard.writeText(link.url); showToast(_invoiceText('لینک کپی شد', 'Link copied'), 'success'); }
+    catch { showToast(_invoiceText('کپی انجام نشد', 'Could not copy'), 'error'); }
+  }
+}
+
+async function revokeInvoiceShare(token) {
+  const key = _invoiceExport?.key;
+  if (!key || !/^[a-f0-9]{32}$/.test(token)) return;
+  try {
+    const response = await _apiFetch('/api/share/' + token, { method: 'DELETE' });
+    if (!response.ok && response.status !== 404) throw new Error('share');
+    const links = _invoiceExportLinks();
+    links[key] = (links[key] || []).filter(link => link.token !== token);
+    localStorage.setItem(_invoiceShareStorage, JSON.stringify(links));
+    renderInvoiceShareLinks();
+  } catch { showToast(_invoiceText('لغو لینک انجام نشد', 'Could not revoke the link'), 'error'); }
+}

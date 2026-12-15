@@ -59,7 +59,7 @@ test('month header shows jalali month and count', () => {
   });
   assert.match(label, /آبان/);
   assert.match(label, /۱۶ دریافت/);
-  assert.match(label, /جمع 1200000 تومان/);
+  assert.match(label, /وصول‌شده 1200000 تومان/);
 });
 
 test('orphan-free payment without package shows پرداخت به حساب', () => {
@@ -86,4 +86,4 @@ test('asset version tp451', () => {
   assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /team-pulse-static-v451/);
   assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /app\.js\?v=tp451/);
   assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /tp402/);
-});
+});

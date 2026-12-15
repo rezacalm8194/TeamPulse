@@ -8,6 +8,8 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    'نسخه آزمایشی': 'Staging',
+    'این قابلیت در نسخه آزمایشی غیرفعال است.': 'This feature is disabled on staging.',
     '💳 دریافت آنلاین با کیف\u200cپول بله': '💳 Online payments with Bale wallet',
     'راه\u200cاندازی': 'Set up',
     'متصل ✓': 'Connected ✓',

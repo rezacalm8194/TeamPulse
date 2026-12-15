@@ -8,11 +8,14 @@ const {
 const { normalizeWorkspaceId, workspaceStorageKey } = require('./teamAccessSchema');
 const { ensureVersionSnapshotSchema, saveVersionSnapshot, saveVersionSnapshotParts } = require('./versionSnapshots');
 const { BUSINESS_COLLECTIONS } = require('./businessStore');
+const { createHmac, timingSafeEqual } = require('node:crypto');
+const { restoreInvoiceRows } = require('./invoices');
 const { ensureWorkspaceTrashSchema } = require('./workspaceTrash');
 
 const DATA_ARRAY_KEYS = [
   'students',
   'packages',
+  'invoices',
   'payments',
   'sessions',
   'expenses',
@@ -114,6 +117,14 @@ function collectLegacyRelationalRows(db, accountId) {
   return legacy;
 }
 
+function invoiceBackupProof(accountId, workspaceId, data) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || !Array.isArray(data?.invoices) || !data.invoices.some(row => ['final', 'quote', 'void'].includes(row?.status))) return '';
+  const payload = JSON.stringify([accountId, workspaceId, data.invoices,
+    data.packages || [], data.reminders || []]);
+  return createHmac('sha256', secret).update('invoice-backup-v1\0').update(payload).digest('hex');
+}
+
 function collectAccountAppBackup(db, account, exportedAt = new Date().toISOString()) {
   ensureDocumentStoreSchema(db);
   const accountId = account.id;
@@ -151,6 +162,10 @@ function collectAccountAppBackup(db, account, exportedAt = new Date().toISOStrin
     });
   });
 
+  for (const workspace of workspaces) {
+    const proof = invoiceBackupProof(accountId, workspace.id, workspace.data);
+    if (proof) workspace.invoice_proof = proof;
+  }
   const legacy_tables = collectLegacyRelationalRows(db, accountId);
   return {
     meta: {
@@ -201,6 +216,7 @@ function restoreAccountAppBackup(db, accountId, backup) {
       if (!data) return;
       documents.push({
         workspaceId,
+        invoiceProof: workspace.invoice_proof,
         name: String(workspace.name || '').trim().slice(0, 80),
         data,
       });
@@ -220,6 +236,10 @@ function restoreAccountAppBackup(db, accountId, backup) {
       if (meta?.layout === 'parts') saveVersionSnapshotParts(db, storageKey, { force: true });
       else saveVersionSnapshot(db, storageKey, meta?.serialized || serializeWorkspaceDocument(db, storageKey), { force: true });
     }
+    const proof = invoiceBackupProof(accountId, doc.workspaceId, doc.data);
+    const trusted = !!proof && typeof doc.invoiceProof === 'string' && /^[a-f0-9]{64}$/.test(doc.invoiceProof) &&
+      timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(doc.invoiceProof, 'hex'));
+    restoreInvoiceRows(db, storageKey, existing?.data, doc.data, trusted);
     writeWorkspaceDocument(db, storageKey, doc.data, {
       replaceAll: true,
       replaceTodoCollection: true,

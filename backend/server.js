@@ -1,6 +1,14 @@
 const path = require('path');
 const fs = require('fs');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
+const staging = process.env.TP_ENV === 'staging';
+if (staging) {
+  if (module.parent?.filename !== path.join(__dirname, 'staging-server.js')) {
+    throw new Error('Use backend/staging-server.js');
+  }
+  require('./config/staging').loadStagingEnv();
+} else {
+  require('dotenv').config({ path: path.join(__dirname, '.env') });
+}
 require('./utils/jwt');
 const express = require('express');
 const cors = require('cors');
@@ -20,6 +28,20 @@ ensureAccountTrashSchema(db);
 const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3001;
+if (staging) {
+  app.use((req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    next();
+  });
+  const disabled = (req, res) => res.status(403).json({ error: 'disabled_in_staging' });
+  app.use([
+    '/api/auth/register', '/api/auth/google', '/api/auth/forgot-password',
+    '/api/auth/login/phone', '/api/auth/phone', '/api/bale', '/pay/bale',
+    '/api/reminders', '/api/google', '/api/speech', '/api/admin/users/notify',
+    /^\/api\/wallet\/bale(?:-[^/]+)?(?:\/.*)?$/i,
+  ], disabled);
+  app.get(['/', '/index.html', '/oauth_callback.html'], (req, res) => res.redirect(302, '/app'));
+}
 app.use((req, res, next) => {
   req.requestId = String(req.headers['x-request-id'] || randomUUID()).slice(0, 128);
   res.setHeader('X-Request-ID', req.requestId);
@@ -70,13 +92,13 @@ const corsOptions = {
 };
 const cspValue = [
   "default-src 'self'",
-  "script-src 'self' https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com https://www.gstatic.com",
+  staging ? "script-src 'self'" : "script-src 'self' https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com https://www.gstatic.com",
   "style-src 'self' 'unsafe-inline' https:",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https:",
-  "connect-src 'self' https:",
+  staging ? "connect-src 'self'" : "connect-src 'self' https:",
   "media-src 'self' blob: data:",
-  "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com",
+  staging ? "frame-src 'self'" : "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com",
   "child-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://translate.google.com",
   "worker-src 'self'",
   "manifest-src 'self'",
@@ -214,12 +236,16 @@ app.use('/api/sync', require('./routes/sync'));
 app.use('/api/share', require('./routes/share'));
 app.use('/api/party-links', require('./routes/partyLinksRoute'));
 app.use('/api/shared-tasks', require('./routes/sharedTasksRoute'));
-app.use('/api/bale', require('./routes/bale'));
-app.use('/api/reminders', require('./routes/reminders'));
+if (!staging) {
+  app.use('/api/bale', require('./routes/bale'));
+  app.use('/api/reminders', require('./routes/reminders'));
+}
 app.use('/api/wallet', require('./routes/wallet'));
-app.use('/api/google', require('./routes/google'));
-app.use('/api/speech', speechLimiter, require('./routes/speech'));
-console.log('Speech API loaded');
+if (!staging) {
+  app.use('/api/google', require('./routes/google'));
+  app.use('/api/speech', speechLimiter, require('./routes/speech'));
+  console.log('Speech API loaded');
+}
 function _clientAssetFromAppJs() {
   try {
     const src = require('fs').readFileSync(path.join(__dirname, '../app.js'), 'utf8').slice(0, 240);
@@ -233,9 +259,10 @@ app.get('/api/health', (req, res) => res.json({
   version: '1.0.0',
   client_asset: _clientAssetFromAppJs(),
   capabilities: { workspaces: true },
+  ...(staging ? { environment: 'staging' } : {}),
 }));
 app.get('/share/:token', require('./routes/share').serveShare);
-app.get('/pay/bale/:id', require('./routes/bale').servePayPage);
+if (!staging) app.get('/pay/bale/:id', require('./routes/bale').servePayPage);
 const {
   setStaticCacheHeaders,
   createServePrecompressedStatic,
@@ -264,6 +291,16 @@ const servePrecompressedStatic = createServePrecompressedStatic({
   cspValue,
 });
 app.use(createBlockSensitiveStatic());
+if (staging) {
+  app.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /\n'));
+  app.get(/^\/(?:privacy\.html|502\.html|blog\/[a-z0-9][a-z0-9._-]*\.html)$/i, applyCsp, (req, res, next) => {
+    const file = path.join(STATIC_ROOT, req.path);
+    if (!fs.existsSync(file)) return next();
+    const { withStagingBanner } = require('./config/staging');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(withStagingBanner(fs.readFileSync(file, 'utf8')));
+  });
+}
 app.use(servePrecompressedStatic);
 app.use(express.static(STATIC_ROOT, {
   dotfiles: 'ignore',
@@ -272,6 +309,7 @@ app.use(express.static(STATIC_ROOT, {
   setHeaders: (res, filePath) => setStaticCacheHeaders(res, filePath, res.req, cspValue),
 }));
 app.use(applyCsp, (req, res) => {
+  if (staging) return res.redirect(302, '/app');
   const indexPath = path.join(__dirname, '../index.html');
   setStaticCacheHeaders(res, indexPath, req, cspValue);
   res.sendFile(indexPath);
