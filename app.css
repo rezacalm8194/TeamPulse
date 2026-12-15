@@ -7660,3 +7660,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .sales-filters .form-select { flex: 1 1 130px; }
   .sales-filters .chip-bar { flex: 1 1 100%; order: 1; }
 }
+.sales-header > .title { font-size: 15px; margin: 0; }
+.receipt-settled { color: var(--green); }
+.receipt-pending { color: var(--amber); }
+.receipt-bounced { color: var(--red); }
+.receipt-returned { color: var(--text3); }
+.receipt-cheque { font-family: inherit; background: none; cursor: pointer; }
+.tp-first-load { position: fixed; inset: 0; z-index: 2147483640; display: grid; place-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--bg); color: var(--text); }

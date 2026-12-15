@@ -315,3 +315,16 @@ test('both sales views share one total that adds single sales and invoices for t
   assert.equal(context.salesTotalHtml([]), '');
   assert.match(functionText(finance, 'renderPayments'), /if \(split\) packages = packages\.filter\(p => !p\.invoice_id\)/);
 });
+
+test('receipt sums keep cleared money apart from pending and bounced cheques', () => {
+  const context = setup(finance, ['_receiptState', '_receiptStateLabel', 'receiptSumsHtml'], {
+    _invoiceText: (_fa, en) => en, _moneyCurrency: value => value || 'TMN', _moneyLabel: (value, currency) => value + ' ' + currency });
+  const cheque = (status, extra) => ({ amount: status === 1 ? 75 : 0, cheque: { status, amount: 75, ...extra } });
+  const rows = [{ amount: 100 }, cheque(0), cheque(0, { handed_off: true }), cheque(1), cheque(2), cheque(3), { amount: 5, currency: 'USD' }];
+  assert.deepEqual(rows.map(context._receiptState), ['settled', 'pending', 'pending', 'settled', 'bounced', 'returned', 'settled']);
+  const text = context.receiptSumsHtml(rows).replace(/<[^>]+>/g, '|');
+  assert.match(text, /Received \|175 TMN \+ 5 USD\|/);
+  assert.match(text, /Pending cheques \|150 TMN\|/);
+  assert.match(text, /Bounced \|75 TMN\|/);
+  assert.doesNotMatch(text, /Returned/);
+});
