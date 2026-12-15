@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp574c4c700a';
+const TP_ASSET_V = 'tp8c10e5a91f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12706,6 +12706,15 @@ function studentCategoryChipsHtml(students) {
       ${cats.map(([c, n]) => `<button class="chip ${stuCatFilter === c ? 'active' : ''}" onclick="setStuCatFilter(${escapeAttr(c)})">${escapeHtml(c)} <span class="chip-count">${fa(n)}</span></button>`).join('')}
     </div>`;
 }
+function _customerCanInvoice(customer) {
+  return _moduleEnabled('invoices') && _teamPerm('payments') && !customer?.archived && _isClientStudent(customer);
+}
+
+function _customerInvoiceMenuItemHtml(customer) {
+  return _customerCanInvoice(customer)
+    ? `<div class="row-menu-item" onclick="openInvoiceForm('',false,false,${Number(customer.id)})">🧾 فاکتور جدید</div>` : '';
+}
+
 function studentAccountRowMenuHtml(s, menuId) {
   return `<div class="stu-table-actions">
             <button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="event.stopPropagation();openNewPurchase(${s.id})" title="ثبت خرید برای ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}">🛍 خرید</button>
@@ -12716,6 +12725,7 @@ function studentAccountRowMenuHtml(s, menuId) {
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
                 <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
+                ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
                 <div class="row-menu-divider"></div>
                 <div class="row-menu-item danger" onclick="deleteStudent(${s.id})">🗑 حذف</div>
@@ -12794,6 +12804,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
               <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
               <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
               <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
+              ${_customerInvoiceMenuItemHtml(s)}
               <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
               <div class="row-menu-divider"></div>
               <div class="row-menu-item danger" onclick="deleteStudent(${s.id})">🗑 حذف</div>
@@ -13486,7 +13497,7 @@ async function openStudentDetail(id) {
       ${walletRows ? '<div style="margin-top:8px">' + walletRows + '</div>' : ''}
     </div>
     <div class="detail-section">
-      <h3>🛒 تاریخچه خریدها <button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openNewPurchase(${id})">+ خرید جدید</button></h3>
+      <h3>🛒 تاریخچه خریدها <button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openNewPurchase(${id})">+ خرید جدید</button>${_customerCanInvoice((_db.students || []).find(row => Number(row.id) === Number(id))) ? `<button class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="closeModal();openInvoiceForm('',false,false,${Number(id)})">+ فاکتور جدید</button>` : ''}</h3>
       ${purchaseRows}
     </div>
     <div class="detail-section">
@@ -36853,35 +36864,25 @@ function _invoicePackageGroupsHtml(packages) {
   }).join('');
 }
 
+// Opens the invoice list: «مدیریت مالی» › «فروش‌ها» › «فاکتورها».
 async function openInvoices() {
   if (!_moduleEnabled('invoices')) return;
-  await _ensureCompleteBusinessParts(['invoices']);
-  const t = _invoiceText;
-  openModal(t('فاکتورها', 'Invoices'), `
-    <label class="form-label" for="invoice-find">${t('جست‌وجو', 'Search')}</label>
-    <input class="form-input" id="invoice-find" type="search" oninput="renderInvoiceList()">
-    <label class="form-label" for="invoice-status">${t('وضعیت', 'Status')}</label>
-    <select class="form-select" id="invoice-status" onchange="renderInvoiceList()">
-      <option value="">${t('همه وضعیت‌ها', 'All statuses')}</option>
-      ${['draft', 'quote', 'final', 'void'].map(status => `<option value="${status}">${_invoiceStatus(status)}</option>`).join('')}
-    </select><div id="invoice-list"></div>`, _teamPerm('payments') ? [
-      { label: t('فاکتور جدید', 'New invoice'), cls: 'btn-primary', action: 'openInvoiceForm()' },
-    ] : [], { fullPage: true });
-  renderInvoiceList();
+  closeModal();
+  window._salesView = 'invoices';
+  _paymentsTab = 'purchases';
+  if (currentPage === 'payments') return renderPayments(currentStudentAccountSearch());
+  currentPage = 'payments';
+  location.hash = currentPage;
+  renderPage();
 }
 
-function renderInvoiceList() {
-  const query = document.getElementById('invoice-find').value.trim().toLowerCase();
-  const status = document.getElementById('invoice-status').value;
-  const rows = (_db.invoices || []).filter(row => /^[\w-]+$/.test(row.id) && (!status || row.status === status) &&
-    [row.number, fmt(row.number || 0), row.customer_name, row.description, ...(row.lines || []).map(line => line.name)]
-      .join(' ').toLowerCase().includes(query));
-  rows.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
-  document.getElementById('invoice-list').innerHTML = rows.map(row => `<div class="detail-row">
-    <button class="btn btn-ghost btn-sm" onclick="openInvoiceDetail('${row.id}')">${_invoiceDocumentLabel(row)}</button>
-    <span>${escapeHtml(row.customer_name || '')} · ${_invoiceStatus(row.status)} · ${_moneyLabel(row.total_amount, row.currency)}</span>
-  </div>`).join('') || `<p>${_invoiceText('فاکتوری پیدا نشد', 'No invoices found')}</p>`;
+// Redraws the list behind an invoice dialog after that invoice changed.
+function _refreshInvoiceList() {
+  if (currentPage === 'payments' && _paymentsTab === 'purchases' && typeof renderPayments === 'function') {
+    return renderPayments(currentStudentAccountSearch());
+  }
 }
+
 
 function _invoiceField(name, label, value, type = 'text') {
   return `<label class="form-label" for="invoice-${name}">${label}</label>
@@ -37088,7 +37089,7 @@ let _invoiceSourceQuote = null;
 let _invoiceSubmitting = false;
 let _invoiceVoidRevision = '';
 
-async function openInvoiceForm(id = '', copy = false, convert = false) {
+async function openInvoiceForm(id = '', copy = false, convert = false, customerId = '') {
   if (!_moduleEnabled('invoices') || !_teamPerm('payments') || _invoiceSubmitting) return;
   await Promise.all([_ensureCompleteBusinessParts(['students']), _ensureDocumentParts(['financial_accounts', 'package_types'])]);
   const row = (_db.invoices || []).find(item => item.id === id);
@@ -37100,7 +37101,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false) {
   openModal(t('فاکتور فروش', 'Sales invoice'), `
     <div class="form-group">
     <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
-    ${_invoiceLookup('invoice-customer', 'customer', row?.student_id,
+    ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
         _teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'customer')">+ ${t('مشتری جدید', 'New customer')}</button>` : '')}</div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : row?.date_jalali, 'تاریخ', 'Date')}</div>
@@ -37332,6 +37333,7 @@ async function _acceptInvoiceAction(result) {
   }
   await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
   _save(false, { scheduleServerSync: false });
+  await _refreshInvoiceList();
 }
 
 function _invoiceFormError(message, field) {
@@ -37403,7 +37405,10 @@ async function saveInvoiceForm(action) {
     customer_name: [customer?.name, customer?.lname].filter(Boolean).join(' ') });
   _db.invoices = _db.invoices.filter(row => row.id !== draft.id).concat(draft);
   _save(true, { urgent: action === 'draft' });
-  if (action === 'draft') return openInvoiceDetail(draft.id);
+  if (action === 'draft') {
+    await _refreshInvoiceList();
+    return openInvoiceDetail(draft.id);
+  }
   _invoiceSubmitting = true;
   try {
     await _syncToServer();

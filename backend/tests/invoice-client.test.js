@@ -269,3 +269,36 @@ test('the preview frame is created outside sanitized modal markup and stays sand
   assert.doesNotMatch(source, /<iframe/);
   assert.match(source, /createElement\('iframe'\)[\s\S]*setAttribute\('sandbox', ''\)[\s\S]*refreshInvoiceExport\(\)/);
 });
+
+test('invoice list derives payment state from receipts and sorts newest first', () => {
+  const context = setup(app, ['enDigits', 'parseJalali', 'jalaliKey', '_invoiceCoverage'], { _mainCurrency: () => 'تومان' });
+  vm.runInContext(functionText(finance, '_invoiceListRows'), context);
+  const final = (id, extra = {}) => ({ id, status: 'final', date_jalali: '1405/09/10', due_date_jalali: '1405/10/10',
+    currency: 'تومان', total_amount: 100, package_ids: [id], ...extra });
+  const rows = plain(context._invoiceListRows([
+    final('unpaid', { date_jalali: '1405/09/20' }), final('partial'), final('settled', { due_date_jalali: '1405/09/01' }),
+    final('overdue', { due_date_jalali: '1405/09/23' }), final('today', { due_date_jalali: '1405/09/24' }),
+    final('cheque', { due_date_jalali: '1405/09/01' }), final('returned', { due_date_jalali: '' }),
+    { id: 'quote', status: 'quote', total_amount: 5 }, { id: 'done', status: 'quote', converted_invoice_id: 'x' },
+    { id: 'draft', status: 'draft' }, { id: 'void', status: 'void', total_amount: 9 }, { id: "bad'id", status: 'draft' },
+  ], [
+    { package_id: 'partial', amount: 40 }, { package_id: 'settled', amount: 100 }, { package_id: 'overdue', amount: 30 },
+    { package_id: 'cheque', amount: 0, cheque: { status: 0, amount: 100 } }, { package_id: 'returned', amount: 0, cheque: { status: 2, amount: 100 } },
+    { package_id: null, amount: 999 }, { package_id: 'unpaid', amount: 50, currency: 'USD' },
+  ], 14050924));
+  assert.equal(rows[0].invoice.id, 'unpaid');
+  assert.deepEqual(Object.fromEntries(rows.map(row => [row.invoice.id, [row.state, row.remaining]])), {
+    unpaid: ['unpaid', 100], partial: ['partial', 60], settled: ['settled', 0], overdue: ['overdue', 70], today: ['unpaid', 100],
+    cheque: ['cheque', 100], returned: ['unpaid', 100], quote: ['quote', 0], done: ['converted', 0], draft: ['draft', 0], void: ['void', 0],
+  });
+});
+
+test('invoices live under sales, so the account bar keeps four tabs and the module stays optional', () => {
+  assert.equal((functionText(finance, 'accountCustomerTabsHtml').match(/role="tab"/g) || []).length, 4);
+  const context = setup(finance, ['_currentSalesView'], { window: {}, localStorage: { getItem: () => null }, _moduleEnabled: () => false });
+  assert.equal(context._currentSalesView(), 'sales');
+  context._moduleEnabled = () => true;
+  assert.equal(context._currentSalesView(), 'invoices');
+  context.window._salesView = 'sales';
+  assert.equal(context._currentSalesView(), 'sales');
+});
