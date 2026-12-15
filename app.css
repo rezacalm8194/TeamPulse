@@ -7578,3 +7578,6 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 button.tp-dx{font-family:var(--font);cursor:pointer}
 button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-dx.is-key i{color:#fbbf24}
+
+.tp-rt-chip.is-preview{opacity:.6}
+.tp-rt-chip.is-preview .tp-rt-tick{border-style:dashed;cursor:default}

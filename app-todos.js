@@ -4641,8 +4641,14 @@ function renderTodoList(options = {}) {
   // ۱۴۰۵/۰۹/۲۴: عنوان «امروز · تاریخ · انجام‌شده/کل» در همان ردیف ثابتِ دکمه‌های دسته می‌آید.
   if (_tpIsTodayView) {
     const _shH = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
-    window._tpTodayHeadInfo = { date: today, done: doneCnt + _shH.done, total: todayTodos.length + _shH.total };
-  } else window._tpTodayHeadInfo = null;
+    window._tpTodayHeadInfo = { date: today, done: doneCnt + _shH.done, total: todayTodos.length + _shH.total, title: 'امروز' };
+  } else {
+    // ۱۴۰۵/۰۹/۲۴: روزهای دیگر هم همان ردیف «عنوان روز · تاریخ · انجام‌شده/کل + دسته‌ها» را دارند.
+    const _dItems = _tpTodoItemsForDay(_tpViewDay).filter(t => !t._isRepeatPreview);
+    const _dSh = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(_tpViewDay) : { total: 0, done: 0 };
+    const _isTomorrow = _jalaliKey(_tpViewDay) === _jalaliKey(_tomorrowJalaliStr());
+    window._tpTodayHeadInfo = { date: _tpViewDay, done: _dItems.filter(t => t.done).length + _dSh.done, total: _dItems.length + _dSh.total, title: _isTomorrow ? 'فردا' : jalaliWeekdayName(_tpViewDay) };
+  }
   html += _tpTodoHeaderHtml(_tpViewDay);
   html += _tpTodoDayExtrasHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
@@ -9425,7 +9431,7 @@ function _tpTodoHeaderHtml(selDay) {
     const m = /^(\d{4}|[۰-۹]{4})([\/\-.])(.*)$/.exec(p);
     const dateHtml = m ? `<span class="tp-db-y">${escapeHtml(m[1] + m[2])}</span>${escapeHtml(m[3])}` : escapeHtml(p);
     const prog = info.total ? (info.done >= info.total ? '<b class="tp-db-done">✓</b>' : `<b>${fa(info.done)}/${fa(info.total)}</b>`) : '';
-    head = `<h3 class="tp-db-title">امروز <span class="tp-db-date">${dateHtml}</span>${prog ? `<span class="tp-db-prog" title="${fa(info.done)} از ${fa(info.total)} انجام شد">· ${prog}</span>` : ''}</h3>`;
+    head = `<h3 class="tp-db-title">${escapeHtml(info.title || 'امروز')} <span class="tp-db-date">${dateHtml}</span>${prog ? `<span class="tp-db-prog" title="${fa(info.done)} از ${fa(info.total)} انجام شد">· ${prog}</span>` : ''}</h3>`;
   }
   return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}${info ? ' has-daybar' : ''}">${info ? (() => { const all = _tpTodoCatChipsHtml(index, selDay); const cut = all.indexOf('<div class="tp-cat-chips" role="group"'); return `<div class="tp-day-bar">${head}${cut > 0 ? all.slice(0, cut) : all}</div>${cut > 0 ? all.slice(cut) : ''}`; })() : _tpTodoCatChipsHtml(index, selDay)}</div>`;
 }
@@ -9926,16 +9932,19 @@ function _tpTodoDayViewHtml(day, renderFn) {
   const sh = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(day) : { total: 0, done: 0 };
   const doneN = real.filter(t => t.done).length + sh.done;
   const realN = real.length + sh.total;
-  const rel = k < todayK ? 'گذشته' : (k === _jalaliKey(_tomorrowJalaliStr()) ? 'فردا' : '');
-  let h = `<div class="tp-day-head">
-    <h3>${escapeHtml(jalaliWeekdayName(day))} ${DateService.disp(day)}${rel ? ` <small>${rel}</small>` : ''}</h3>
-    <span>${realN ? _tpTodoProgressLabel(doneN, realN) : fa(items.length) + ' کار'}</span>
-  </div>`;
+  // ۱۴۰۵/۰۹/۲۴: عنوان روز و پیشرفت در ردیف ثابت بالا (`_tpTodoHeaderHtml`) است؛ چیدمان مثل امروز:
+  // روتین‌ها در ردیف جمع‌شونده (در «همه»)، بقیه به ترتیب ساعت، انجام‌شده‌ها جمع‌شده.
+  void doneN; void realN; void todayK;
+  let h = '';
   if (!items.length) {
     h += `<div class="tp-day-empty">${_tpTodoCat === 'all' ? (sh.total ? 'کار دیگری برای این روز ثبت نشده.' : 'برای این روز کاری ثبت نشده.') : 'در این دسته برای این روز کاری نیست.'}</div>`;
   } else {
-    h += _tpTodoTimedSplitHtml(items.filter(t => !t.done), 'day-' + k, renderFn);
-    h += _tpTodoDoneFoldHtml(items.filter(t => t.done), 'day-' + k + '-done', renderFn);
+    const isRt = t => _tpTodoCat === 'all' && _tpTodoCatOf(t) === 'routine';
+    const routines = items.filter(isRt);
+    const main = items.filter(t => !isRt(t));
+    if (routines.length) h += _tpTodoRoutineGroupHtml(routines, renderFn);
+    h += _tpTodoTimedSplitHtml(main.filter(t => !t.done), 'day-' + k, renderFn);
+    h += _tpTodoDoneFoldHtml(main.filter(t => t.done), 'day-' + k + '-done', renderFn);
   }
   if (items.some(t => t._isRepeatPreview)) {
     h += '<div class="tp-day-note">کارهای کم‌رنگ نوبت‌های آینده‌ی کارهای تکراری‌اند و در روز خودشان تیک می‌خورند.</div>';
@@ -9979,12 +9988,12 @@ function _tpTodoRoutineGroupHtml(items, renderFn) {
   const open = _tpTodoLsGet('tp_todo_routine_open') === '1';
   const done = items.filter(t => t.done).length;
   const sorted = items.slice().sort((a, b) => (a.done - b.done) || _sortByTime(a, b));
-  const chips = sorted.map(t => `<span class="tp-rt-chip${t.done ? ' is-done' : ''}">
-      <button type="button" class="tp-rt-tick" onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>
+  const chips = sorted.map(t => `<span class="tp-rt-chip${t.done ? ' is-done' : ''}${t._isRepeatPreview ? ' is-preview' : ''}">
+      ${t._isRepeatPreview ? '<span class="tp-rt-tick" aria-hidden="true"></span>' : `<button type="button" class="tp-rt-tick" onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>`}
       <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
     </span>`).join('');
   return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpTodoLsSet('tp_todo_routine_open', this.open ? '1' : '0')">
-    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌های امروز <b>${fa(done)} از ${fa(items.length)}</b></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
+    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
       <span class="tp-rt-chips">${chips}</span></summary>
     <div class="tp-rt-body">${_todoRenderedListHtml(sorted, 'today-routine', renderFn)}</div>
   </details>`;
