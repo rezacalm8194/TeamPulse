@@ -7617,3 +7617,14 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-balepay[open] > summary::after { transform:rotate(180deg); }
 .tp-balepay-state { margin-inline-start:auto; font-size:11px; font-weight:500; color:var(--text3); border:1px solid var(--border); border-radius:999px; padding:2px 9px; }
 .tp-balepay-state.on { color:var(--green); border-color:rgba(62,207,142,.4); }
+
+.invoice-line-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.invoice-line-values .form-input { width: 100%; min-width: 0; }
+.invoice-form-modal .modal-actions { flex-wrap: wrap; }
+.invoice-form-modal #invoice-total { flex: 1 0 100%; font-weight: 700; }
+.invoice-form-modal #invoice-error { color: var(--red); }
+.invoice-form-modal details > summary { cursor: pointer; margin-block: 8px; }

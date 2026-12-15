@@ -65,7 +65,8 @@ function fixture() {
   }
   return {
     meta: { businessName: 'ابزارگاه سپید', businessType: 'shop', jobId: 'shop', calendarType: 'jalali', mainCurrency: currency,
-      modules: { suppliers: true } },
+      entitySingular: 'مشتری', entityPlural: 'مشتریان', sessionSingular: 'مراجعه', sessionPlural: 'مراجعه‌ها',
+      modules: { suppliers: true, invoices: true } },
     staff, students, package_types, packages, purchases, payments, expenses, todos: [],
     financial_accounts: [{ id: 1, name: 'صندوق آزمایشی', type: 'cash', currency, opening_balance: 1000000 }],
     reminders: packages.map(p => ({ id: p.id, student_id: p.student_id, package_id: p.id,

@@ -1,0 +1,280 @@
+'use strict';
+
+const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
+const { upsertRows, deleteRows } = require('./businessStore');
+
+function invalid(code, status = 400) {
+  throw Object.assign(new Error(code), { status });
+}
+
+function integer(value) {
+  if (!Number.isSafeInteger(value) || value < 0) invalid('invalid_invoice_amount');
+  return value;
+}
+
+function calculateInvoice(lines, discount = 0) {
+  if (!Array.isArray(lines) || !lines.length || lines.length > 200) invalid('invalid_invoice_lines');
+  const rows = lines.map(line => {
+    const quantity = Number(line?.quantity);
+    const unit_price = integer(line?.unit_price);
+    const gross = integer(Math.round(quantity * unit_price));
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) invalid('invalid_invoice_quantity');
+    const discount = integer(line.discount ?? 0);
+    if (discount > gross) invalid('invalid_invoice_discount');
+    return { type_id: line.type_id, quantity, unit_price, gross, discount, net: gross - discount };
+  });
+  const subtotal = integer(rows.reduce((sum, row) => sum + row.gross, 0));
+  const eligible = integer(rows.reduce((sum, row) => sum + row.net, 0));
+  integer(discount);
+  if (discount > eligible) invalid('invalid_invoice_discount');
+  const denominator = BigInt(eligible || 1);
+  const shares = rows.map((row, index) => {
+    const weight = BigInt(row.net) * BigInt(discount);
+    row.invoice_discount = Number(weight / denominator);
+    return { index, remainder: weight % denominator };
+  });
+  const remaining = discount - rows.reduce((sum, row) => sum + row.invoice_discount, 0);
+  shares.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
+  shares.slice(0, remaining).forEach(({ index }) => rows[index].invoice_discount++);
+  for (const row of rows) row.net -= row.invoice_discount;
+  return { lines: rows, subtotal, line_discount: subtotal - eligible, discount, total_amount: eligible - discount };
+}
+
+function ensureInvoiceSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS workspace_invoice_counters (
+      storage_key TEXT NOT NULL, kind TEXT NOT NULL, number INTEGER NOT NULL,
+      PRIMARY KEY (storage_key, kind)
+    )
+  `);
+}
+
+const lockedInvoice = row => ['final', 'quote', 'void'].includes(row?.status);
+const sameId = (a, b) => String(a) === String(b);
+
+function protectInvoiceRows(current, incoming) {
+  const invoices = (Array.isArray(current?.invoices) ? current.invoices : []).filter(lockedInvoice);
+  const invoiceIds = new Set(invoices.map(row => String(row.id)));
+  const packageIds = new Set(invoices.flatMap(row => (row.package_ids || []).map(String)));
+  const reminderInvoices = new Map(invoices.filter(row => row.reminder_id != null)
+    .map(row => [String(row.reminder_id), row]));
+  const incomingReminders = new Map((Array.isArray(incoming.reminders) ? incoming.reminders : [])
+    .filter(Boolean).map(row => [String(row.id), row]));
+  const voidPackages = new Set(invoices.filter(row => row.status === 'void').flatMap(row => row.package_ids.map(String)));
+  for (const payment of Array.isArray(incoming.payments) ? incoming.payments : []) {
+    if (voidPackages.has(String(payment?.package_id))) payment.package_id = null;
+  }
+  const protectedRows = {
+    invoices: row => row.status !== 'draft' || invoiceIds.has(String(row.id)),
+    packages: row => row.invoice_id != null || packageIds.has(String(row.id)),
+    reminders: row => reminderInvoices.has(String(row.id)) || !!row.invoice_id || packageIds.has(String(row.package_id)),
+  };
+  for (const [key, isProtected] of Object.entries(protectedRows)) {
+    let original = (Array.isArray(current?.[key]) ? current[key] : [])
+      .filter(row => row && (key === 'invoices' ? lockedInvoice(row) : isProtected(row)));
+    if (key === 'reminders') {
+      original = original.filter(row => reminderInvoices.has(String(row.id))).map(row => {
+        const update = incomingReminders.get(String(row.id));
+        const invoice = reminderInvoices.get(String(row.id));
+        if (invoice.status === 'void' || !update || typeof update.done !== 'boolean') return row;
+        return { ...row, done: update.done, updated_at: update.updated_at || row.updated_at,
+          notified_levels: Array.isArray(update.notified_levels) ? update.notified_levels : row.notified_levels };
+      });
+    }
+    if (Array.isArray(incoming[key]) || original.length) {
+      incoming[key] = [...(Array.isArray(incoming[key]) ? incoming[key] : []).filter(row => row && !isProtected(row)), ...original];
+    }
+    const tombstones = incoming._deletedItems?.[key];
+    if (tombstones) {
+      for (const row of original) delete tombstones[String(row.id)];
+    }
+  }
+  if (voidPackages.size) {
+    incoming._deletedItems ||= {};
+    incoming._deletedItems.packages ||= {};
+    for (const invoice of invoices.filter(row => row.status === 'void')) {
+      for (const id of invoice.package_ids) incoming._deletedItems.packages[id] = invoice.voided_at;
+    }
+  }
+  return incoming;
+}
+
+function nextRowId(data, key) {
+  const ids = [...(data[key] || []).map(row => row.id), ...Object.keys(data._deletedItems?.[key] || {})];
+  const next = ids.reduce((max, id) => Math.max(max, Number(id) || 0), Number(data._nextId?.[key] || 1) - 1) + 1;
+  data._nextId ||= {};
+  data._nextId[key] = next + 1;
+  return next;
+}
+
+function restoreInvoiceRows(db, storageKey, current, restored, trusted = false) {
+  const authoritative = (Array.isArray(current?.invoices) ? current.invoices : []).filter(lockedInvoice);
+  if (!trusted || authoritative.length) {
+    protectInvoiceRows(current, restored);
+    if (!authoritative.length) return;
+    const invoiceIds = new Set(authoritative.map(row => String(row.id)));
+    const packageIds = new Set(authoritative.flatMap(row => (row.package_ids || []).map(String)));
+    const receiptIds = new Set(authoritative.flatMap(row => (row.detached_receipts || []).map(item => String(item.id))));
+    const receipts = (current.payments || []).filter(row => receiptIds.has(String(row.id)) ||
+      packageIds.has(String(row.package_id)) || invoiceIds.has(String(row.invoice_id)));
+    const reminders = (current.reminders || []).filter(row => invoiceIds.has(String(row.invoice_id)));
+    for (const [key, rows] of [['payments', receipts], ['reminders', reminders]]) {
+      const rowIds = new Set(rows.map(row => String(row.id)));
+      restored[key] = [...(restored[key] || []).filter(row => !rowIds.has(String(row.id))), ...rows];
+      for (const row of rows) {
+        if (restored._deletedItems?.[key]) delete restored._deletedItems[key][row.id];
+      }
+    }
+    return;
+  }
+  const numbered = (restored.invoices || []).filter(lockedInvoice);
+  if (!numbered.length) return;
+  ensureInvoiceSchema(db);
+  const raiseCounter = db.prepare(`
+    INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, ?)
+    ON CONFLICT(storage_key, kind) DO UPDATE SET number = max(number, excluded.number)
+  `);
+  for (const [kind, matches] of [['final', row => row.status !== 'quote'], ['quote', row => row.status === 'quote']]) {
+    const highest = numbered.filter(matches).reduce((max, row) => Math.max(max, row.number || 0), 0);
+    if (highest) raiseCounter.run(storageKey, kind, highest);
+  }
+}
+
+function invoiceDate(value, required) {
+  if (!value && !required) return '';
+  const date = String(value || '').trim().replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
+    .replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+  const parts = /^(1[2345]\d\d)\/(\d{1,2})\/(\d{1,2})$/.exec(date);
+  const month = Number(parts?.[2]), day = Number(parts?.[3]);
+  if (!parts || month < 1 || month > 12 || day < 1 || day > (month <= 6 ? 31 : 30)) invalid('invalid_invoice_date');
+  return [parts[1], String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('/');
+}
+
+function invoiceReceipts(data, invoice) {
+  const ids = new Set((invoice.package_ids || []).map(String));
+  return (data.payments || []).filter(row => ids.has(String(row.package_id)));
+}
+
+function transactInvoice(db, storageKey, actorId, action, input) {
+  ensureInvoiceSchema(db);
+  return db.transaction(() => {
+    const data = loadWorkspaceDocument(db, storageKey)?.data;
+    if (!data?.meta?.modules?.invoices) invalid('invoice_module_disabled', 403);
+    data.invoices ||= [];
+    const existing = data.invoices.find(row => sameId(row.id, input.id));
+    if (action === 'preview') {
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      const receipts = invoiceReceipts(data, existing);
+      return { receipts, receipt_revision: JSON.stringify(receipts.map(row =>
+        ({ id: row.id, package_id: row.package_id, amount: row.amount, cheque: row.cheque }))) };
+    }
+    const now = new Date().toISOString();
+    if (action === 'void') {
+      if (existing?.status === 'void') return { invoice: existing };
+      if (existing?.status !== 'final') invalid('invoice_not_final', 409);
+      const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+      if (!reason || reason.length > 2000) invalid('invoice_void_reason_required');
+      const receipts = invoiceReceipts(data, existing);
+      const links = receipts.map(row => ({ id: row.id, package_id: row.package_id, amount: row.amount, cheque: row.cheque }));
+      if (input.receipt_revision !== JSON.stringify(links)) invalid('invoice_receipts_changed', 409);
+      for (const row of receipts) { row.package_id = null; row.updated_at = now; }
+      data._deletedItems ||= {};
+      data._deletedItems.packages ||= {};
+      for (const id of existing.package_ids) data._deletedItems.packages[id] = now;
+      data.packages = (data.packages || []).filter(row => !sameId(row.invoice_id, existing.id));
+      for (const row of data.reminders || []) {
+        if (sameId(row.invoice_id, existing.id)) Object.assign(row, { done: true, updated_at: now });
+      }
+      Object.assign(existing, { status: 'void', voided_at: now, updated_at: now, voided_by: actorId, void_reason: reason, detached_receipts: links });
+      const options = { authoritative: true };
+      upsertRows(db, storageKey, 'payments', receipts, options);
+      upsertRows(db, storageKey, 'reminders', (data.reminders || []).filter(row => sameId(row.invoice_id, existing.id)), options);
+      upsertRows(db, storageKey, 'invoices', [existing], options);
+      deleteRows(db, storageKey, 'packages', existing.package_ids);
+      const { etag } = writeWorkspaceDocument(db, storageKey, data);
+      return { invoice: existing, etag };
+    }
+    if (!/^[\w-]{16,100}$/.test(input.id || '') || !['quote', 'final'].includes(action)) invalid('invalid_invoice_request');
+    if (lockedInvoice(existing)) {
+      if (existing.status === action || (existing.status === 'void' && action === 'final')) return { invoice: existing };
+      invalid('invoice_already_numbered', 409);
+    }
+    const source = input.source_quote_id == null ? null : data.invoices.find(row =>
+      row.status === 'quote' && sameId(row.id, input.source_quote_id));
+    if (input.source_quote_id != null && (!source || action !== 'final')) invalid('invalid_source_quote', 409);
+    if (source?.converted_invoice_id) {
+      const converted = data.invoices.find(row => sameId(row.id, source.converted_invoice_id));
+      if (!converted) invalid('invoice_quote_already_converted', 409);
+      return { invoice: converted, source_quote: source };
+    }
+    const customer = (data.students || []).find(row => sameId(row.id, input.student_id) && !row.archived && row.is_client !== false);
+    if (!customer) invalid('invalid_invoice_customer');
+    const currency = typeof input.currency === 'string' ? input.currency.trim() : '';
+    if (!/^(?:[A-Z]{3}|تومان|درهم|دلار|یورو)$/.test(currency)) invalid('invalid_invoice_currency');
+    const date_jalali = invoiceDate(input.date_jalali, true);
+    const due_date_jalali = invoiceDate(input.due_date_jalali, false);
+    if (due_date_jalali && due_date_jalali < date_jalali) invalid('invalid_invoice_date');
+    const totals = calculateInvoice(input.lines, input.discount);
+    const payment = integer(input.initial_payment ?? 0);
+    if (payment > totals.total_amount || (payment && action !== 'final')) invalid('invalid_invoice_payment');
+    const account = (data.financial_accounts || []).find(row => sameId(row.id, input.account_id));
+    if (input.account_id != null && input.account_id !== '' &&
+        (!account || (account.currency || data.meta.mainCurrency || 'تومان') !== currency)) invalid('invalid_invoice_account');
+    const method = input.payment_method || 'نقدی';
+    if (payment && !['نقدی', 'کارت', 'انتقال', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
+    for (const row of totals.lines) {
+      const type = (data.package_types || []).find(type => sameId(type.id, row.type_id));
+      if (!type) invalid('invalid_invoice_product');
+      Object.assign(row, { type_id: type.id, name: type.label || type.name || '', unit: type.unit || 'count' });
+    }
+    const { number } = db.prepare(`
+      INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, 1)
+      ON CONFLICT(storage_key, kind) DO UPDATE SET number = number + 1 RETURNING number
+    `).get(storageKey, action);
+    const invoice = {
+      id: input.id, type: 'sale', status: action, number, student_id: customer.id,
+      customer_name: [customer.name, customer.lname].filter(Boolean).join(' '),
+      date_jalali, due_date_jalali, currency, ...totals, package_ids: [],
+      internal_note: String(input.internal_note || '').slice(0, 4000),
+      description: String(input.description || '').slice(0, 4000),
+      created_by: existing?.created_by || actorId, created_at: existing?.created_at || now, updated_at: now,
+    };
+    if (action === 'final') {
+      invoice.finalized_at = now;
+      if (source) invoice.source_quote_id = source.id;
+      data.packages ||= [];
+      let unallocated = payment;
+      for (const row of invoice.lines) {
+        const id = nextRowId(data, 'packages');
+        invoice.package_ids.push(id);
+        data.packages.push({ id, invoice_id: invoice.id, invoice_number: number, student_id: customer.id,
+          type_id: row.type_id, type_label: row.name, unit: row.unit, quantity: row.quantity, defer_until_due: false,
+          unit_price: row.unit_price, total_amount: row.net, currency, start_date: date_jalali,
+          payment_due_date: due_date_jalali, updated_at: now, created_at: now });
+        const amount = Math.min(row.net, unallocated);
+        if (amount > 0) {
+          data.payments ||= [];
+          data.payments.push({ id: nextRowId(data, 'payments'), invoice_id: invoice.id, student_id: customer.id,
+            package_id: id, amount, account_id: account?.id ?? null, currency,
+            date_jalali, method, created_at: now, updated_at: now });
+          unallocated -= amount;
+        }
+      }
+      if (due_date_jalali) {
+        data.reminders ||= [];
+        invoice.reminder_id = nextRowId(data, 'reminders');
+        data.reminders.push({ id: invoice.reminder_id, invoice_id: invoice.id, student_id: customer.id,
+          title: 'فاکتور ' + number, kind: 'payment', amount: totals.total_amount, currency,
+          due_date: due_date_jalali, due_date_jalali, done: payment === totals.total_amount, updated_at: now });
+      }
+    }
+    data.invoices = data.invoices.filter(row => !sameId(row.id, invoice.id));
+    data.invoices.push(invoice);
+    if (source) Object.assign(source, { converted_invoice_id: invoice.id, converted_at: now, updated_at: now });
+    upsertRows(db, storageKey, 'invoices', source ? [invoice, source] : [invoice], { authoritative: true });
+    const { etag } = writeWorkspaceDocument(db, storageKey, data);
+    return { invoice, ...(source ? { source_quote: source } : {}), etag, nextIds: data._nextId };
+  }).immediate();
+}
+
+module.exports = { calculateInvoice, protectInvoiceRows, restoreInvoiceRows, transactInvoice };

@@ -102,6 +102,7 @@ const {
   ensureDocumentStoreSchema,
   loadWorkspaceMeta,
   loadWorkspaceMetaAsync,
+  loadWorkspaceDocument,
   loadWorkspaceDocumentAsync,
   loadDocumentParts,
   loadDocumentPartsAsync,
@@ -174,6 +175,8 @@ setInterval(cleanExpiredChunkUploads, 60 * 1000).unref();
 ensureVersionSnapshotSchema(db);
 ensureDocumentStoreSchema(db);
 ensureTodoStoreSchema(db);
+const { protectInvoiceRows, restoreInvoiceRows, transactInvoice } = require('../utils/invoices');
+
 ensureBusinessStoreSchema(db);
 
 function saveVersionSnapshot(accountId, serializedData, { force = false } = {}) {
@@ -564,7 +567,7 @@ function sanitizeDataForTeamMember(data, grant) {
   return clean;
 }
 
-const persistLocks = new Map();
+const { withPersistLock } = require('../utils/workspacePersistLock');
 // A stale owner tab can still hold the pending version after a server retry.
 function retainCalendarResult(previous, next) {
   const rows = new Map((previous || []).filter(t => t?.gcal_insert_key).map(t => [String(t.id), t]));
@@ -650,14 +653,6 @@ router.post('/:accountId/todos/:todoId/calendar-retry', auth, async (req, res) =
   }
 });
 
-function withPersistLock(storageKey, fn) {
-  const previous = persistLocks.get(storageKey) || Promise.resolve();
-  const next = previous.catch(() => {}).then(fn);
-  persistLocks.set(storageKey, next);
-  return next.finally(() => {
-    if (persistLocks.get(storageKey) === next) persistLocks.delete(storageKey);
-  });
-}
 
 async function persistWorkspaceDocument(req, res, {
   storageKey,
@@ -727,6 +722,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
     delete data._restored_at;
     data._workspaceId = workspace.workspaceId;
   }
+
   let todoChanges = [];
   let savedEtag = null;
   // The client is saving on top of a version that belongs to ANOTHER
@@ -743,6 +739,17 @@ async function persistWorkspaceDocumentLocked(req, res, {
       error: 'document_identity_mismatch',
       message: 'This save was built on another account\'s data and was refused.',
     });
+  }
+  const currentMeta = loadWorkspaceMeta(db, storageKey);
+  if ((currentMeta?.etag || null) !== (existing?.etag || null)) {
+    return res.status(409).json({ error: 'sync_conflict', etag: currentMeta?.etag });
+  }
+  let invoiceContext = previousData;
+  if (currentMeta?.layout === 'parts') {
+    invoiceContext = loadDocumentParts(db, storageKey, ['invoices']).data;
+    if (invoiceContext.invoices?.some(row => row.status === 'final' || row.status === 'void')) {
+      invoiceContext = loadDocumentParts(db, storageKey, ['invoices', 'packages', 'reminders']).data;
+    }
   }
   if (existing) {
     const currentEtag = existing.etag || (previousSerialized ? dataEtag(previousSerialized) : null);
@@ -789,10 +796,12 @@ async function persistWorkspaceDocumentLocked(req, res, {
       const removedTodoIds = previousTodoIds.filter(id => !nextTodoIds.has(id));
       data._todoTombstones = mergeTodoTombstones(previousData, [...nextTodoIds], removedTodoIds);
     }
+    protectInvoiceRows(invoiceContext, data);
     data = mergeAndApplyDeletedItems(previousData, data, {
       inferRemovals: !grant,
       resurrectPresent,
     });
+    protectInvoiceRows(invoiceContext, data);
     if (data && typeof data === 'object') {
       delete data._deletedTodoIds;
       delete data._restored_at;
@@ -847,6 +856,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
       }, todoChanges);
     })();
   } else {
+    protectInvoiceRows(null, data);
     data._todoIdHighWater = documentTodoHighWater(data);
     data._workspaceId = workspace.workspaceId;
     todoChanges = diffTodos([], data?.todos);
@@ -979,6 +989,27 @@ router.use(express.json({ type: 'text/plain', limit: '10mb' }));
 require('./staffShifts')(router, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync });
 router.put('/:accountId', auth, handleSaveData);
 router.post('/:accountId/delta', auth, handleDocumentDelta);
+router.post('/:accountId/invoice-actions', auth, async (req, res) => {
+  const targetId = req.params.accountId;
+  const workspace = resolveWorkspace(req, res, targetId);
+  if (!workspace) return;
+  if (!canAccessWorkspace(req, targetId, workspace.workspaceId)) return res.status(403).json({ error: 'forbidden' });
+  const action = req.body?.action;
+  if (req.user.id !== targetId) {
+    const grant = getTeamGrant(req, targetId, workspace.workspaceId);
+    if (!['quote', 'final'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+  }
+  try {
+    const result = await withPersistLock(workspace.storageKey, () =>
+      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body));
+    return res.json(result);
+  } catch (error) {
+    if (!error.status) logger.error('invoice_action_failed', { error });
+    return res.status(error.status || 500).json({ error: error.status ? error.message : 'invoice_action_failed' });
+  }
+});
 router.get('/:accountId/todos/stats', auth, async (req, res) => {
   try {
     const targetId = req.params.accountId;
@@ -1531,6 +1562,7 @@ router.post('/:accountId/versions/:versionId/restore', auth, async (req, res) =>
     await withPersistLock(storageKey, async () => {
       const currentMeta = loadWorkspaceMeta(db, storageKey);
       saveCurrentVersionSnapshot(storageKey, currentMeta, { force: true });
+      restoreInvoiceRows(db, storageKey, loadWorkspaceDocument(db, storageKey)?.data, restored, true);
       savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, restored, {
         replaceAll: true,
         replaceTodoCollection: true,

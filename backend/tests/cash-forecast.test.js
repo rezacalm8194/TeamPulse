@@ -363,3 +363,38 @@ test('linked handoffs cover their purchase first, then oldest residual debt, cap
   assert.equal(forecast().handoffCoverage, 120);
   assert.equal(forecast().ifAllCollected, 5);
 });
+
+test('an invoice reminder counts cash and reserves a pending cheque across different lines once', () => {
+  const { forecast } = setup({
+    packages: [{ id: 11, student_id: 1, invoice_id: 'sale' }, { id: 12, student_id: 1, invoice_id: 'sale' }],
+    payments: [
+      { id: 1, student_id: 1, package_id: 11, amount: 25 },
+      receipt({ id: 2, package_id: 12, cheque: { amount: 40 } }),
+    ],
+    reminders: [{ id: 1, invoice_id: 'sale', student_id: 1, amount: 100, due_date_jalali: day }],
+  });
+  const result = forecast();
+  assert.deepEqual(result.incoming.map(row => row.amount), [35]);
+  assert.deepEqual(result.cheques.map(row => row.amount), [40]);
+});
+
+test('unlinked customer cheques cover invoice reminders after invoice-specific allocations', () => {
+  const { forecast } = setup({
+    payments: [receipt({ amount: 150 })],
+    reminders: [{ id: 1, invoice_id: 'sale', student_id: 1, amount: 150, due_date_jalali: day }],
+  });
+  const result = forecast();
+  assert.deepEqual(result.incoming, []);
+  assert.deepEqual(result.cheques.map(row => row.amount), [150]);
+});
+
+test('invoice and ordinary reminders consume the same customer credit in due-date order', () => {
+  const { forecast } = setup({
+    payments: [receipt({ amount: 100 })],
+    reminders: [
+      { id: 1, student_id: 1, amount: 100, due_date_jalali: '2026-12-21', title: 'Ordinary' },
+      { id: 2, invoice_id: 'sale', student_id: 1, amount: 100, due_date_jalali: day, title: 'Invoice' },
+    ],
+  });
+  assert.deepEqual(forecast().incoming.map(row => [row.title, row.amount]), [['Ordinary', 100]]);
+});

@@ -622,6 +622,14 @@ function _cashForecast(days = 30) {
   const activeHandoff = status => status === 'pending' || status === 'confirmed';
   // Reserve the face value even when the cheque clears outside the selected period.
   const reservedByPackage = new Map();
+  const reservedByInvoice = new Map();
+  const settledByInvoice = new Map();
+  for (const payment of _db.payments || []) {
+    const invoiceId = packages.get(String(payment.package_id))?.invoice_id;
+    if (invoiceId && isMain(payment) && (!payment.cheque || Number(payment.cheque.status) === 1)) {
+      addCredit(settledByInvoice, String(invoiceId), amountOf(payment.amount));
+    }
+  }
   const reservedByCustomer = new Map();
   const receiptCustomerByPackage = new Map();
   const packageKey = (pid, sid) => JSON.stringify([pid, sid]);
@@ -636,7 +644,10 @@ function _cashForecast(days = 30) {
     if (!date || (handedOff && status && !activeHandoff(status))) continue;
     const pid = String(payment.package_id ?? '');
     const sid = String(payment.student_id ?? packages.get(pid)?.student_id ?? '');
-    if (pid) {
+    const invoiceId = packages.get(pid)?.invoice_id;
+    if (invoiceId) {
+      addCredit(reservedByInvoice, String(invoiceId), amount);
+    } else if (pid) {
       if (sid && !receiptCustomerByPackage.has(pid)) receiptCustomerByPackage.set(pid, sid);
       addCredit(reservedByPackage, packageKey(pid, sid), amount);
     } else if (sid) {
@@ -713,7 +724,12 @@ function _cashForecast(days = 30) {
     if ((row.currency || pkg?.currency || currency) !== currency) continue;
     const sid = String(row.student_id ?? pkg?.student_id ?? receiptCustomerByPackage.get(pid) ?? '');
     let remaining = amountOf(row.amount);
-    remaining -= useCredit(reservedByPackage, packageKey(pid, sid), remaining);
+    if (row.invoice_id) {
+      remaining -= useCredit(settledByInvoice, String(row.invoice_id), remaining);
+      remaining -= useCredit(reservedByInvoice, String(row.invoice_id), remaining);
+    } else {
+      remaining -= useCredit(reservedByPackage, packageKey(pid, sid), remaining);
+    }
     remaining -= useCredit(reservedByCustomer, sid, remaining);
     append(incoming, date, remaining, students.get(sid), 'مشتری', row.title || 'دریافت مشتری');
   }

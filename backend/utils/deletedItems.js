@@ -1,6 +1,7 @@
 const TOMBSTONE_COLLECTIONS = [
   'students',
   'packages',
+  'invoices',
   'purchases',
   'payments',
   'sessions',
@@ -38,6 +39,7 @@ const KNOWLEDGE_DELETE_COLLECTIONS = [
 // These collections are served in pages of 200. A client that only loaded the
 // first page still sends a shorter array; missing ids are not user deletions.
 const PAGINATED_COLLECTIONS = [
+  'invoices',
   'students',
   'sessions',
   'payments',

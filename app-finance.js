@@ -10,6 +10,8 @@ async function renderPurchases(search = '') {
     const q = search.trim().toLowerCase();
     packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
   }
+  const groupedInvoices = packages.some(row => row.invoice_id) ? _invoicePackageGroupsHtml(packages) : '';
+  packages = packages.filter(row => !row.invoice_id);
   let html = `<div class="table-card">
     <div class="table-header"><span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span><div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button></div></div>
     <table><thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ کل</th><th>شروع / سررسید پرداخت</th><th>تکرار</th><th>توضیحات</th><th>عملیات</th></tr></thead><tbody>`;
@@ -38,7 +40,7 @@ async function renderPurchases(search = '') {
     });
   }
   html += `</tbody></table></div>`;
-  setContent(html);
+  setContent(groupedInvoices + html);
   if (search) {
     requestAnimationFrame(() => {
       const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
@@ -52,7 +54,7 @@ async function renderPurchases(search = '') {
 async function openEditPackage(id) {
   const packages = await window.api.packages.getAll();
   const p = packages.find(x => x.id === id);
-  if (!p) return;
+  if (!p || p.invoice_id) return;
   const pts = await window.api.packageTypes.getAll();
   const typeOptions = pts.map(pt => `<option value="${pt.id}" ${pt.id===p.type_id?'selected':''}>${escapeHtml(pt.label)}</option>`).join('');
   openModal(`✏️ ویرایش خرید — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
@@ -158,6 +160,7 @@ async function saveEditPackage(id, studentId) {
 }
 
 async function deletePackage(id) {
+  if ((_db.packages || []).some(row => String(row.id) === String(id) && row.invoice_id)) return;
   if (!await _ensureFinancePartsFreshForDecision()) return;
   const studentIdOfPackage = (_db.packages || []).find(p => String(p.id) === String(id))?.student_id;
   const relatedPayments = (_db.payments || []).filter(p => String(p.package_id) === String(id));
@@ -1371,6 +1374,24 @@ function _filterPurchasesHistoryView(packages) {
   return rows;
 }
 
+function _groupPurchasesHistory(rows, allRows = rows) {
+  const members = new Map();
+  for (const row of allRows) {
+    if (!row.invoice_id) continue;
+    if (!members.has(row.invoice_id)) members.set(row.invoice_id, []);
+    members.get(row.invoice_id).push(row);
+  }
+  const seen = new Set();
+  return rows.flatMap(row => {
+    if (!row.invoice_id) return [row];
+    if (seen.has(row.invoice_id)) return [];
+    seen.add(row.invoice_id);
+    const invoiceRows = members.get(row.invoice_id);
+    return [{ ...row, invoiceRows, initial_cost: 0,
+      total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
+  });
+}
+
 function _sortPurchasesHistoryFirst(rows) {
   return (rows || []).slice().sort((a, b) => {
     const dateDiff = _jalaliKey(b.start_date) - _jalaliKey(a.start_date);
@@ -1630,9 +1651,8 @@ async function renderPayments(search = '') {
   if (tab === 'purchases') {
     let packages = await window.api.packages.getAll();
     if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
-    packages = filterIncomeRows('purchases', packages);
-    packages = _filterPurchasesHistoryView(packages);
-    packages = _sortPurchasesHistoryFirst(packages);
+    const history = _filterPurchasesHistoryView(packages);
+    packages = _sortPurchasesHistoryFirst(_groupPurchasesHistory(filterIncomeRows('purchases', history), history));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
     const colSpan = 8;
 
@@ -1642,6 +1662,10 @@ async function renderPayments(search = '') {
         <span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span>
         <div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button><button class="btn btn-primary btn-sm payment-header-add" title="افزودن خرید" onclick="openGeneralPurchaseModal()">+</button></div>
       </div>`;
+
+    if (_moduleEnabled('invoices')) {
+      html += `<button class="btn btn-ghost btn-sm" onclick="openInvoices()">${_invoiceText('فاکتورها', 'Invoices')}</button>`;
+    }
 
     const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
@@ -1654,7 +1678,7 @@ async function renderPayments(search = '') {
         if (block.kind === 'month') {
           html += `<div class="payments-month-banner">${escapeHtml(_purchasesMonthHeaderLabel(block.mk, block.stats))}</div>`;
         } else {
-          html += _purchaseHistoryMobileCardHtml(block.p);
+          html += block.p.invoiceRows ? _invoicePackageGroupsHtml(block.p.invoiceRows) : _purchaseHistoryMobileCardHtml(block.p);
         }
       }
       html += '</div>';
@@ -1668,6 +1692,10 @@ async function renderPayments(search = '') {
           continue;
         }
         const p = block.p;
+        if (p.invoiceRows) {
+          html += `<tr class="customer-sale-row"><td colspan="${colSpan}">${_invoicePackageGroupsHtml(p.invoiceRows)}</td></tr>`;
+          continue;
+        }
         html += `<tr class="customer-sale-row">
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
           <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
@@ -2241,7 +2269,7 @@ async function markReminderPaid(id) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی (${_curLabel()})</label>
-        <input class="form-input amount-input" id="rp-amount" type="number" value="${r.amount || 0}">
+        <input class="form-input amount-input" id="rp-amount" type="number" value="${r.invoice_id ? _invoiceReminderBalance(r) : r.amount || 0}">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ دریافت (شمسی)</label>
