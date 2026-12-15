@@ -23,6 +23,8 @@ function load() {
   const state = { team: null, user: { id: 'fatemeh' }, account: 'default' };
   const ctx = {
     window: {},
+    _db: {},
+    _deviceNeverHeldAccount: () => state.neverLoaded === true,
     console: { warn() {} },
     _teamAccessSession: () => state.team,
     _currentAccountId: () => state.account,
@@ -99,5 +101,15 @@ test('هستی (staff of two businesses) switching manager → Fatemeh: manager 
   assert.equal(ctx._tpSyncTargetIsSafe('pagehide'), false);
   // after reload the new account's key is set and Fatemeh's own data is loaded
   ctx.window._activeDBKey = 'tp_team_fatemeh_v3_default';
+  assert.equal(ctx._tpSyncTargetIsSafe('sync'), true);
+});
+
+test('a device that has not loaded the account yet sends no whole document, and resumes after the answer', () => {
+  const { ctx, state } = load();
+  ctx.window._activeDBKey = 'tp_fatemeh_v3';
+  state.neverLoaded = true;
+  assert.equal(ctx._tpSyncTargetIsSafe('sync'), false);
+  assert.equal(ctx._tpSyncTargetIsSafe('pagehide'), false);
+  ctx.window._tpServerAnswered = true;
   assert.equal(ctx._tpSyncTargetIsSafe('sync'), true);
 });

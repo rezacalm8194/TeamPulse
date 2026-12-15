@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8ff0b70aae';
+const TP_ASSET_V = 'tpa7f0fabb2f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -974,6 +974,8 @@ function _tpSyncIdentity() {
 }
 function _tpSyncTargetIsSafe(where) {
   if (window._leavingTeamAccess) return false;
+  // Never send a whole document from a device that has not loaded this account yet.
+  if (where !== 'todo-delta' && !window._tpServerAnswered && !_teamAccessSession() && _deviceNeverHeldAccount(_db)) return false;
   const identity = _tpSyncIdentity();
   if (!identity) return false;
   if (!window._tpBoundSyncIdentity) {
@@ -16027,7 +16029,11 @@ function saveLocaleSettings() {
       META.mainCurrency = _newCur;
     }
   }
-  _db.meta = { ..._db.meta, ...META };
+  const regional = {};
+  for (const key of ['timezone', 'calendarType', 'appLanguage', 'language', 'numberLang', 'location', 'mainCurrency']) {
+    if (META[key] !== undefined) regional[key] = META[key];
+  }
+  _db.meta = { ..._db.meta, ...regional };
   _save();
   applyMetaToUI();
   showToast('تنظیمات منطقه ذخیره شد ✓', 'success');
@@ -23221,6 +23227,14 @@ function _bnNavSvgMarkup(page) {
   return BN_FALLBACK_SVG;
 }
 
+function _applyHydratedWorkspaceMeta() {
+  META = _metaLegacyTerms({ ...DEFAULT_META, ..._db.meta });
+  applyMetaToUI();
+  _applyTeamAccessToNav();
+  updateAccountDisplay();
+  if (_canAutoRefresh({ allowTodoList: true, ignoreScroll: true })) renderPage();
+}
+
 function _readLocalMetaForBoot() {
   try {
     if (typeof _db !== 'undefined' && _db && _db.meta) {
@@ -27092,6 +27106,35 @@ function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
   return changed;
 }
 
+function _deviceNeverHeldAccount(local) {
+  return !_readServerSyncBaseline() && !local?.meta?.jobId;
+}
+
+function _hasLocalRows(local) {
+  return ['students', 'todos', 'instructions', 'staff', 'packages', 'payments', 'purchases', 'expenses', 'sessions', 'invoices', 'case_forms', 'key_events']
+    .some(key => local?.[key]?.length);
+}
+
+function _accountDocumentIsSetUp(data) {
+  return !!(data?.meta?.jobId || ['staff', 'package_types', 'financial_accounts', 'students', 'todos', 'instructions'].some(key => data?.[key]?.length));
+}
+
+// First sign-in on a device: nothing may be entered until the server has said
+// what the account holds, because new rows would reuse ids that are taken.
+function _showFirstLoadGate() {
+  const gate = document.createElement('div');
+  gate.className = 'tp-first-load';
+  gate.setAttribute('role', 'status');
+  gate.textContent = 'در حال دریافت اطلاعات حساب…';
+  const blocked = [...document.body.children].filter(element => !element.inert);
+  blocked.forEach(element => { element.inert = true; });
+  document.body.append(gate);
+  return {
+    retrying() { gate.textContent = 'اطلاعات حساب هنوز نرسیده است. اتصال اینترنت را بررسی کنید؛ دوباره تلاش می‌کنیم…'; },
+    close() { gate.remove(); blocked.forEach(element => { element.inert = false; }); },
+  };
+}
+
 async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapshot = false, rebaseBusinessKeys = [] } = {}) {
   if (window._tpAccountDeactivated) return false;
   if (!_sbUser || !_sbSession?.token) return false;
@@ -27138,6 +27181,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) return false;
     const payload = await res.json();
+    window._tpServerPayloadSeen = true;
     if (payload.part_hashes && typeof payload.part_hashes === 'object') _applyServerPartHashes(payload.part_hashes);
     const remoteDocumentChanged = !!window._remoteServerDocumentChanged ||
       !!(payload.etag && previousEtag && payload.etag !== previousEtag);
@@ -27454,6 +27498,30 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
         console.warn('[Workspace] replaced mismatched local cache with scoped server data');
         return true;
       }
+      // A device that never finished loading this account has only default settings.
+      // Their save time is «now», so without this they would count as newer than the
+      // account and overwrite its names, modules, products and financial accounts.
+      if (_deviceNeverHeldAccount(localBeforeLoad) && _accountDocumentIsSetUp(data)) {
+        const keepRows = _hasLocalRows(localBeforeLoad);
+        const serverSnapshot = _cloneData(data);
+        _db = keepRows ? _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, data) : data;
+        if (!_db.todos?.length && hydratedTodos?.length) _db.todos = hydratedTodos;
+        _migrate(_db);
+        try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
+        if (incomingEtag) {
+          window._serverDataEtag = incomingEtag;
+          _markServerDocumentHydrated(incomingEtag);
+        }
+        _clearServerSyncPending(Infinity);
+        _writeServerSyncBaseline(serverSnapshot, window._serverDataEtag);
+        if (keepRows && _localDataDivergedFromServerBaseline(_db)) {
+          _markServerSyncPending('legacy-safe-merge');
+          _ensurePendingServerSync(50);
+        } else {
+          window._lastServerSyncSavedAt = Number(_db._lastSaved || 0) || 0;
+        }
+        return true;
+      }
       const { serverTime, localTime } = _serverTimes(data, localBeforeLoad);
       const pendingSync = _readServerSyncPending();
       if (pendingSync) {
@@ -27570,7 +27638,10 @@ async function _loadFromServer(options = {}) {
   const run = (async () => {
     window._tpHydratingFromServer = true;
     try {
+      window._tpServerPayloadSeen = false;
       const loaded = await _loadFromServerImpl(options);
+      // Set only once the answer is applied; until then whole-document saves wait.
+      if (window._tpServerPayloadSeen) window._tpServerAnswered = true;
       const strippedKnowledge = loaded ? _stripCopiedAdminKnowledgeIfImpersonating() : 0;
       if (strippedKnowledge) {
         try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
@@ -29346,6 +29417,9 @@ async function _authOnSuccess() {
 
   _hideAuthScreen();
   _updateAuthUI();
+  window._tpServerAnswered = false;
+  const firstLoadGate = !_teamAccessSession() && _currentAccountId() === 'default' && _deviceNeverHeldAccount(_db)
+    ? _showFirstLoadGate() : null;
   await init();
   updateAccountDisplay();
 
@@ -29358,10 +29432,19 @@ async function _authOnSuccess() {
   });
   const initialHydrate = deferAfterFirstPaint(async () => {
     loadedFromServer = await _loadFromServer();
+    for (let attempt = 0; firstLoadGate && !window._tpServerAnswered && _sbSession?.token && !window._tpAccountDeactivated; attempt += 1) {
+      if (attempt >= 3 && _hasLocalRows(_db)) break;
+      firstLoadGate.retrying();
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      loadedFromServer = await _loadFromServer();
+    }
+    if (loadedFromServer && firstLoadGate) _applyHydratedWorkspaceMeta();
+    firstLoadGate?.close();
     try {
       const hydrated = await _pollServerStatus();
       if (hydrated) loadedFromServer = true;
     } catch (e) {}
+    if (loadedFromServer) _applyHydratedWorkspaceMeta();
     try { await _gdrive.initOnLoad(); } catch (e) {}
     try { await _gcal.initOnLoad(); } catch (e) {}
     if (loadedFromServer) {
@@ -29385,6 +29468,7 @@ async function _authOnSuccess() {
   }).finally(() => {
     window._initialServerLoadPending = false;
     setTimeout(_startServerSyncLoops, 8000);
+    firstLoadGate?.close();
     if (!_teamAccessSession()) setTimeout(() => { void _refreshWorkspacesFromServer(); }, 2200);
     // A local edit made while the authoritative document was loading is now
     // safe to send (or will use the normal offline retry path). Skip a dead
