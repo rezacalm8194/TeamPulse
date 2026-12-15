@@ -22,7 +22,56 @@ function _todoTopbarActionsHtml() {
   const tabs = [_todoTabButton('mine','کارهای من')];
   if (_todoCanOpenStaffTasksTab()) tabs.push(_todoTabButton('staff','کارهای پرسنل'));
   return `<div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
+    ${_todoGcalChipHtml()}
     <button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`;
+}
+
+// ۱۴۰۵/۰۹/۲۴: نشانگر Google Calendar در نوار بالای فهرست کارها — فقط وقتی مشکلی هست
+// (آخرین دریافت بیش از ۲۴ ساعت پیش یا خطای دریافت). قطع اتصال را بنر جداگانه (_tpGcalLostBanner) می‌گوید.
+const TODO_GCAL_STALE_MIN = 24 * 60;
+function _todoGcalChipState() {
+  const last = Number(_db._gcal_last_import_at || 0);
+  const ageMin = last ? Math.floor((Date.now() - last) / 60000) : null;
+  let when = 'هنوز دریافت نشده';
+  if (ageMin != null) {
+    if (ageMin < 1) when = 'همین الان';
+    else if (ageMin < 60) when = `${fa(ageMin)} دقیقه پیش`;
+    else if (ageMin < 24 * 60) when = `${fa(Math.floor(ageMin / 60))} ساعت پیش`;
+    else when = `${fa(Math.floor(ageMin / 1440))} روز پیش`;
+  }
+  const error = (typeof _gcal !== 'undefined' && _gcal._lastImportError) || '';
+  const stale = ageMin == null || ageMin > TODO_GCAL_STALE_MIN;
+  const acct = String(_gcal.email || _db._gcal_account_email || '').trim();
+  return { problem: !!error || stale, error, stale, when, acct };
+}
+function _todoGcalChipHtml() {
+  try {
+    if (typeof _gcal === 'undefined' || !_gcal.enabled) return '';
+    if (typeof _teamAccessSession === 'function' && _teamAccessSession()) return '';
+    if (window._impersonating) return '';
+    const st = _todoGcalChipState();
+    if (!st.problem && !_todoGcalChipBusy) return '<span id="todo-gcal-chip" hidden></span>';
+    const why = st.error ? `خطا در دریافت: ${st.error}` : `آخرین دریافت: ${st.when}`;
+    const title = `Google Calendar (${st.acct || '—'}) · ${why} — برای دوباره امتحان کردن بزن`;
+    return `<button class="btn btn-ghost btn-sm todo-archive-btn todo-gcal-chip${_todoGcalChipBusy ? ' busy' : ''}" id="todo-gcal-chip" onclick="_todoGcalChipImport()" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">🗓️<span class="todo-gcal-dot ${st.error ? 'error' : 'stale'}"></span></button>`;
+  } catch (e) { return ''; }
+}
+function _todoGcalChipRefresh() {
+  const el = document.getElementById('todo-gcal-chip');
+  if (el) el.outerHTML = _todoGcalChipHtml();
+}
+let _todoGcalChipBusy = false;
+async function _todoGcalChipImport() {
+  if (_todoGcalChipBusy) return;
+  _todoGcalChipBusy = true;
+  const refresh = _todoGcalChipRefresh;
+  refresh();
+  const st = _todoGcalChipState();
+  if (st.error) showToast('آخرین دریافت از Google Calendar خطا داد: ' + st.error + ' — دوباره امتحان می‌شود…', 'warning');
+  else showToast('از Google Calendar ' + st.when + ' چیزی دریافت نشده — دوباره امتحان می‌شود…', 'warning');
+  try { await _gcal.importEvents({ silent: false, forceAuth: true }); }
+  catch (e) { showToast('خطا در دریافت از Google Calendar: ' + (e && e.message || e), 'error'); }
+  finally { _todoGcalChipBusy = false; refresh(); }
 }
 
 
@@ -4411,11 +4460,15 @@ function renderTodoList(options = {}) {
   const pending = todayTodos.filter(t=>!t.done).length;
   // ۱۴۰۵/۰۹/۱۷: شماره‌ی اولویت پشت سر هم نمایش داده می‌شود (۱، ۲، ۳ …) حتی اگر رتبه‌ی ذخیره‌شده فاصله داشته باشد
   const _tpPrioSeq = new Map();
+  // ۱۴۰۵/۰۹/۲۴: در «همه»، روتین‌های امروز در یک ردیف جمع‌شونده جدا می‌آیند و در شماره‌گذاری اولویت لیست اصلی حساب نمی‌شوند.
+  const _tpGroupRoutines = _tpTodoCat === 'all';
+  const _tpIsRoutine = t => _tpTodoCatOf(t) === 'routine';
   (() => {
     const byPerson = new Map();
     todayTodos.concat(_tpBoardExtra).forEach(t => {
       const r = _parseMainTodayRank(t.main_today_rank);
       if (!(r > 0)) return;
+      if (_tpGroupRoutines && _tpIsRoutine(t)) return;
       const s = _todoScheduledDate(t);
       if (s && _jalaliKey(s) !== todayKey) return;
       const k = _todo135PersonKey(t);
@@ -4538,7 +4591,7 @@ function renderTodoList(options = {}) {
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${cat?.key === 'clients' ? '' : _todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
-          ${goal ? '<span class="tp-chip">' + escapeHtml(goal.title) + '</span>'
+          ${goal ? '<span class="tp-chip" title="هدف: ' + escapeHtml(goal.title) + '">🎯 ' + escapeHtml(String(goal.title || '').length > 22 ? String(goal.title).slice(0, 22) + '…' : String(goal.title || '')) + '</span>'
               + (t.goal_action_kind === 'micro'
                 ? '<span class="tp-chip">اقدامک</span>'
                 : t.goal_action_kind === 'action'
@@ -4549,7 +4602,7 @@ function renderTodoList(options = {}) {
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${t.requires_report && t.requires_report !== 'none'?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
-        ${t.note?`<div style="font-size:11px;color:var(--text3);line-height:1.4">${escapeHtml(t.note.slice(0,60))}${t.note.length>60?'…':''}</div>`:''}
+        ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">📝 توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
         ${_tpTodoFormChipsHtml(t)}
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
@@ -4600,8 +4653,13 @@ function renderTodoList(options = {}) {
 
   // ── امروز ──
   const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
+  const _tpSortMode = _tpTodaySortMode();
   html += `<div class="tp-day-head">
     <h3>امروز</h3>
+    <span class="tp-day-sort" role="group" aria-label="ترتیب لیست امروز">
+      <button type="button" class="${_tpSortMode === 'rank' ? 'is-on' : ''}" onclick="_tpSetTodaySort('rank')" title="کارهای شماره‌دار اول، به ترتیب اولویت">اولویت</button>
+      <button type="button" class="${_tpSortMode === 'time' ? 'is-on' : ''}" onclick="_tpSetTodaySort('time')" title="همه کارها به ترتیب ساعت؛ شماره اولویت کنار کار می‌ماند">ساعت</button>
+    </span>
     <span>${_tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today))}</span>
   </div>`;
   if (todayTodos.length === 0) {
@@ -4610,12 +4668,20 @@ function renderTodoList(options = {}) {
     </div>`;
   } else {
     const _tpRk = t => _parseMainTodayRank(t.main_today_rank);
-    const _tpRanked = todayTodos.filter(t => !t.done && _tpRk(t) > 0).sort((a, b) => _tpRk(a) - _tpRk(b));
-    const _tpOpenToday = todayTodos.filter(t => !t.done && !(_tpRk(t) > 0));
-    // تیک‌خورده‌های امروز در «انجام‌شده» می‌مانند تا نوبت بعدی برسد.
-    const _tpDoneToday = todayTodos.filter(t => t.done).sort((a, b) => ((_tpRk(a) || 99) - (_tpRk(b) || 99)) || _sortByTime(a, b));
-    if (_tpRanked.length) html += _todoRenderedListHtml(_tpRanked, 'today-ranked', renderTodo);
-    if (_tpOpenToday.length) html += _tpTodoTimedSplitHtml(_tpOpenToday, 'today', renderTodo);
+    const _tpRoutinesAll = _tpGroupRoutines ? todayTodos.filter(_tpIsRoutine) : [];
+    const _tpMain = _tpGroupRoutines ? todayTodos.filter(t => !_tpIsRoutine(t)) : todayTodos;
+    if (_tpRoutinesAll.length) html += _tpTodoRoutineGroupHtml(_tpRoutinesAll, renderTodo);
+    if (_tpSortMode === 'time') {
+      const _tpOpenAll = _tpMain.filter(t => !t.done);
+      if (_tpOpenAll.length) html += _tpTodoTimedSplitHtml(_tpOpenAll, 'today', renderTodo);
+    } else {
+      const _tpRanked = _tpMain.filter(t => !t.done && _tpRk(t) > 0).sort((a, b) => _tpRk(a) - _tpRk(b));
+      const _tpOpenToday = _tpMain.filter(t => !t.done && !(_tpRk(t) > 0));
+      if (_tpRanked.length) html += _todoRenderedListHtml(_tpRanked, 'today-ranked', renderTodo);
+      if (_tpOpenToday.length) html += _tpTodoTimedSplitHtml(_tpOpenToday, 'today', renderTodo);
+    }
+    // تیک‌خورده‌های امروز در «انجام‌شده» می‌مانند تا نوبت بعدی برسد (روتین‌های انجام‌شده داخل ردیف روتین‌اند).
+    const _tpDoneToday = _tpMain.filter(t => t.done).sort((a, b) => ((_tpRk(a) || 99) - (_tpRk(b) || 99)) || _sortByTime(a, b));
     html += _tpTodoDoneFoldHtml(_tpDoneToday, 'today-done', renderTodo);
   }
 
@@ -9616,9 +9682,16 @@ function _tpTodoCalMonthHtml(ym) {
   const selK = _jalaliKey(_tpTodoSelectedDay());
   const idx = _tpTodoCalIndex(_jalaliKey(first), _jalaliKey(last));
   const off = _tpTodoCalWeekdayIdx(first);
+  // ۱۴۰۵/۰۹/۲۴: در ماه جاری، ردیف هفته‌هایی که تمام شده‌اند (و روز انتخاب‌شده در آن‌ها نیست) کوتاه و کم‌رنگ می‌شوند.
+  const _hasToday = _jalaliKey(first) <= todayK && todayK <= _jalaliKey(last);
+  const _rowPast = [];
+  if (_hasToday) days.forEach((day, i) => { const r = Math.floor((off + i) / 7); const k2 = _jalaliKey(day); _rowPast[r] = (_rowPast[r] !== false) && k2 < todayK && k2 !== selK; });
+  const _pastCls = i => (_hasToday && !_tpTodoCalDetail && _rowPast[Math.floor(i / 7)]) ? ' is-pastweek' : '';
   let cells = '';
-  for (let i = 0; i < off; i++) cells += '<span class="tp-cal-cell is-blank"></span>';
+  for (let i = 0; i < off; i++) cells += `<span class="tp-cal-cell is-blank${_pastCls(i)}"></span>`;
+  let _ci = off;
   for (const day of days) {
+    const _pw = _pastCls(_ci++);
     const d = _tpTodoCalDayNum(day);
     const k = _jalaliKey(day);
     const showDetails = k >= todayK || k === selK;
@@ -9626,6 +9699,7 @@ function _tpTodoCalMonthHtml(ym) {
     const occ = showDetails ? _tpTodoCalOccasions(day) : [];
     const rem = showDetails ? _tpTodoCalReminderCount(day) : 0;
     const cls = ['tp-cal-cell'];
+    if (_pw) cls.push('is-pastweek');
     if (k === todayK) cls.push('is-today');
     if (k === selK) cls.push('is-sel');
     if (k < todayK) cls.push('is-past');
@@ -9865,6 +9939,24 @@ function _tpTodoProgressLabel(done, total, prefix) {
 // ── گروه «تمرکز امروز» (۱-۳-۵ داخل لیست امروز) ──
 function _tpTodoDoneToggle(open) { _tpTodoLsSet('tp_todo_done_open', open ? '1' : '0'); }
 
+// ۱۴۰۵/۰۹/۲۴: ترتیب لیست امروز — «اولویت» (شماره‌دارها اول) یا «ساعت» (همه به ترتیب زمان).
+function _tpTodaySortMode() { return _tpTodoLsGet('tp_todo_today_sort') === 'time' ? 'time' : 'rank'; }
+function _tpSetTodaySort(mode) { _tpTodoLsSet('tp_todo_today_sort', mode === 'time' ? 'time' : 'rank'); renderTodoList(); }
+// ردیف جمع‌شونده‌ی روتین‌های امروز: بسته که باشد، هر روتین یک تراشه با تیک سریع است؛ باز که باشد کارت‌های کامل.
+function _tpTodoRoutineGroupHtml(items, renderFn) {
+  const open = _tpTodoLsGet('tp_todo_routine_open') === '1';
+  const done = items.filter(t => t.done).length;
+  const sorted = items.slice().sort((a, b) => (a.done - b.done) || _sortByTime(a, b));
+  const chips = sorted.map(t => `<span class="tp-rt-chip${t.done ? ' is-done' : ''}">
+      <button type="button" class="tp-rt-tick" onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>
+      <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
+    </span>`).join('');
+  return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpTodoLsSet('tp_todo_routine_open', this.open ? '1' : '0')">
+    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌های امروز <b>${fa(done)} از ${fa(items.length)}</b></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
+      <span class="tp-rt-chips">${chips}</span></summary>
+    <div class="tp-rt-body">${_todoRenderedListHtml(sorted, 'today-routine', renderFn)}</div>
+  </details>`;
+}
 function _tpTodoDoneFoldHtml(items, key, renderFn) {
   if (!items || !items.length) return '';
   const open = _tpTodoLsGet('tp_todo_done_open') === '1';

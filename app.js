@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpea1323be9e';
+const TP_ASSET_V = 'tp758a2b62af';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7302,6 +7302,13 @@ const _gcal = {
     this.importTimer=setInterval(()=>this.importEvents({silent:true}),10*60*1000);
   },
 
+  // ۱۴۰۵/۰۹/۲۴: آخرین مشکل دریافت (برای نشانگر «فقط وقت مشکل» در فهرست کارها)
+  _noteImportProblem(msg) {
+    const prev = this._lastImportError || null;
+    this._lastImportError = msg ? String(msg).slice(0, 200) : null;
+    if (prev !== this._lastImportError) { try { if (typeof _todoGcalChipRefresh === 'function') _todoGcalChipRefresh(); } catch (e) {} }
+  },
+
   async importEvents({silent=true, forceAuth=false} = {}) {
     if(this._suspended)return {created:0,updated:0};
     if(_tpGoogleAccountChanged(this)){ _tpForgetGoogleState(); return {created:0,updated:0}; }
@@ -7314,6 +7321,7 @@ const _gcal = {
       }else if(!silent){
         this.setStatusUI('error','ارتباط با گوگل موقتاً برقرار نشد؛ دوباره تلاش می‌شود');
       }
+      if(!this._lastRefreshFatal)this._noteImportProblem('ارتباط با گوگل برقرار نشد');
       return {created:0,updated:0};
     }
     if (_sbUser && _sbSession?.token) {
@@ -7327,6 +7335,7 @@ const _gcal = {
       }));
       if (!ready.every(Boolean)) {
         if (!silent && _db === importDb) this.setStatusUI('error', 'فهرست کارها کامل بارگیری نشد. دوباره همگام‌سازی کن.');
+        if (_db === importDb) this._noteImportProblem('فهرست کارها کامل بارگیری نشد');
         return {created:0,updated:0};
       }
     }
@@ -7446,8 +7455,10 @@ const _gcal = {
           _tpLongToast(`${summary}. روی این دستگاه وارد شد ولی ثبت روی سرور هنوز تأیید نشده؛ خودکار دوباره تلاش می‌شود و تا آن موقع روی دستگاه‌های دیگر دیده نمی‌شود.`, 'warning');
         }
       }
+      this._noteImportProblem(null);
       return {created,updated,removed,checked,unchanged,skipped,failed};
     }catch(e){
+      this._noteImportProblem(e && e.message || String(e));
       if(!silent){
         this.setStatusUI('error',e.message);
         showToast('خطا در وارد کردن Google Calendar: '+e.message,'error');
@@ -17219,6 +17230,7 @@ async function renderSettings() {
         </button>
         ${_gcal.enabled ? `<button class="btn btn-ghost" onclick="gcalImportUI()">⬇️ وارد کردن از گوگل</button>` : ''}
       </div>
+      ${_gcal.enabled ? _gcalImportSourceHtml() : ''}
       ${_gcal.enabled ? _gcalCalendarSelectHtml() : ''}
       ${_teamAccessSession() ? `
         <div class="form-group full" style="margin-top:10px;max-width:520px">
@@ -33938,6 +33950,27 @@ async function gdriveConnectUI() {
 async function gdriveManualPushUI() {
   await _gdrive.manualPush();
   renderSettings();
+}
+
+// ۱۴۰۵/۰۹/۲۴: زیر دکمه‌ی «وارد کردن از گوگل» معلوم باشد رویدادها از کدام حساب و تقویم خوانده می‌شوند
+function _gcalImportSourceHtml() {
+  if (_teamAccessSession && _teamAccessSession()) return '';
+  const acct = String(_gcal.email || _db._gcal_account_email || '').trim();
+  const cals = (_gcal.importCalendarIds ? _gcal.importCalendarIds() : [_gcal.calendarId()]).map(id => _gcal.calendarLabel ? _gcal.calendarLabel(id) : id);
+  const last = Number(_db._gcal_last_import_at || 0);
+  let lastTxt = 'هنوز وارد نشده';
+  if (last > 0) {
+    const d = new Date(last);
+    const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const sameDay = new Date().toDateString() === d.toDateString();
+    let day = '';
+    try { const [jy, jm, jd] = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate()); day = DateService.disp(_formatJalali(jy, jm, jd)); } catch (e) { day = d.toLocaleDateString(); }
+    lastTxt = sameDay ? `امروز ${fa(hm)}` : `${day} ${fa(hm)}`;
+  }
+  return `<div id="gcal-import-source" style="font-size:12px;color:var(--text2);margin-top:6px;line-height:1.9">
+    ⬇️ دریافت از حساب گوگل <b dir="ltr">${escapeHtml(acct || '—')}</b> · تقویم: ${escapeHtml(cals.join('، '))}<br>
+    <span style="color:var(--text3)">آخرین دریافت: ${escapeHtml(lastTxt)} · هر ۱۰ دقیقه خودکار هم انجام می‌شود</span>
+  </div>`;
 }
 
 // Google Calendar connect UI

@@ -643,7 +643,26 @@
   const WRX = '(' + Object.keys(WEEKDAY).sort((a, b) => b.length - a.length).join('|') + ')';
 
   // ── templated strings ─────────────────────────────────────────────────────
+  function gcalAgo(w) {
+    const ww = w === 'هنوز دریافت نشده' ? 'not yet' : w === 'همین الان' ? 'just now'
+      : w.replace(/ دقیقه پیش$/, ' min ago').replace(/ ساعت پیش$/, ' h ago').replace(/ روز پیش$/, ' days ago');
+    return ww.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+  }
   const TP_EN_PATTERNS = [
+    // ۱۴۰۵/۰۹/۲۴ نشانگر Google Calendar در فهرست کارها (فقط وقت مشکل)
+    [/^Google Calendar \((.+?)\) · (آخرین دریافت|خطا در دریافت): (.+?) — برای دوباره امتحان کردن بزن$/, (m, a, kind, w) => {
+      if (kind === 'خطا در دریافت') return `Google Calendar (${a}) · import failed: ${w} — tap to try again`;
+      return `Google Calendar (${a}) · last import: ${gcalAgo(w)} — tap to try again`;
+    }],
+    [/^آخرین دریافت از Google Calendar خطا داد: (.+) — دوباره امتحان می‌شود…$/, (m, e) => `The last Google Calendar import failed: ${e} — trying again…`],
+    [/^از Google Calendar (.+) چیزی دریافت نشده — دوباره امتحان می‌شود…$/, (m, w) => `Nothing imported from Google Calendar (last: ${gcalAgo(w)}) — trying again…`],
+    // ۱۴۰۵/۰۹/۲۴ منبع دریافت Google Calendar
+    [/^⬇️ دریافت از حساب گوگل$/, () => '⬇️ Importing from Google account'],
+    [/^· تقویم: (.+)$/, (m, c) => `· Calendar: ${c.split('، ').map(x => x === 'تقویم اصلی' ? 'Main calendar' : x).join(', ')}`],
+    [/^آخرین دریافت: (.+?) · هر ۱۰ دقیقه خودکار هم انجام می‌شود$/, (m, w) => {
+      const t = w === 'هنوز وارد نشده' ? 'not yet' : w.replace(/^امروز /, 'today ');
+      return `Last import: ${tr(t) || t} · also runs automatically every 10 minutes`;
+    }],
     // ۱۴۰۵/۰۹/۲۴ تقویم خالی هنگام واردسازی
     [/^در تقویم «(.+?)» در این بازه هیچ رویدادی نیست\. حساب گوگل وصل‌شده: (\S+)\./, (m, cal, acct) =>
       `Calendar “${cal === 'تقویم اصلی' ? 'Main calendar' : cal}” has no events in this range. Connected Google account: ${acct}. If your events are in another Google account, tap “Disconnect” and connect again with that account; if they are in another calendar of this account, tick it under “Also import from these calendars”.`],

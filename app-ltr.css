@@ -18,6 +18,7 @@
 @media (max-width: 640px){
   :where(html[dir="ltr"]) .family-actions-menu{right:12px;left:12px}
 }
+:where(html[dir="ltr"]) .todo-gcal-dot{right:5px;left:auto}
 :where(html[dir="ltr"]) .payment-header-actions{margin-left:auto;margin-right:0}
 :where(html[dir="ltr"]) .password-field-wrap>.form-input{padding-right:48px !important;padding-left:0 !important}
 :where(html[dir="ltr"]) .password-visibility-toggle{right:7px;left:auto}
@@ -185,6 +186,7 @@
 :where(html[dir="ltr"]) .modal-title .tp-qhelp-btn{right:auto;left:auto}
 :where(html[dir="ltr"]) .tp-quick-send{right:8px;left:auto}
 :where(html[dir="ltr"]) .tp-gcal-lost{right:0;left:0}
+:where(html[dir="ltr"]) .tp-unified-search-icon::after{left:-5px;right:auto}
 
 /* hand-written LTR extras */
 html[dir="ltr"] body{direction:ltr}
