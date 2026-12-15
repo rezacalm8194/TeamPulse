@@ -8,6 +8,14 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    'بدون قانون (کاری)': 'No rule (Work)',
+    'اعمال روی کارهای قبلی': 'Apply to earlier tasks',
+    'رویدادهای تازه\u200cی هر تقویم با این دسته و فرم وارد شوند:': 'Import new events of each calendar with this category and form:',
+    'در دسته\u200cی «مشتریان»، اگر شماره یا اسم کامل یک مشتری در رویداد باشد، کار خودکار به پرونده\u200cاش وصل می\u200cشود.': 'In the “Clients” category, if an event contains a client’s number or full name, the task is linked to that client’s file automatically.',
+    'قانون این تقویم ذخیره شد؛ رویدادهای تازه با آن وارد می\u200cشوند': 'Calendar rule saved; new events will be imported with it',
+    'کار قبلیِ دست\u200cنخورده\u200cای از این تقویم پیدا نشد': 'No untouched earlier tasks from this calendar',
+    'اعمال قانون تقویم': 'Apply calendar rule',
+    'اعمال شود': 'Apply',
     'جست\u200cوجو در عنوان و یادداشت': 'Search titles and notes',
     'فقط کارهای آمده از گوگل': 'Only tasks from Google',
     'فقط کارهای بدون فرم': 'Only tasks without a form',
@@ -661,6 +669,9 @@
     return ww.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
   }
   const TP_EN_PATTERNS = [
+    // ۱۴۰۵/۰۹/۲۴ قانون تقویم گوگل
+    [/^قانون این تقویم روی (\S+) کار قبلی که از آن آمده‌اند و هنوز دسته و فرم نگرفته‌اند اعمال شود؟$/, (m, n) => `Apply this calendar’s rule to ${n} earlier task(s) from it that have no category or form yet?`],
+    [/^قانون روی (\S+) کار اعمال شد$/, (m, n) => `Rule applied to ${n} task(s)`],
     // ۱۴۰۵/۰۹/۲۴ ویرایش گروهی کارها
     [/^فرم (\S+) کار که فرم دیگری دارند هم عوض شود$/, (m, n) => `Also replace the form of ${n} task(s) that have another form`],
     [/^وصل به (.+)$/, (m, n) => n === 'مشتری موجود…' ? null : `Link to ${n}`],

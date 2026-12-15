@@ -98,3 +98,27 @@ test('task list Google Calendar chip appears only when import is stale or failin
   assert.equal(c.window.TP_I18N_EN.tr('Google Calendar (f@gmail.com) · آخرین دریافت: ۲ روز پیش — برای دوباره امتحان کردن بزن'),
     'Google Calendar (f@gmail.com) · last import: 2 days ago — tap to try again');
 });
+
+// ۱۴۰۵/۰۹/۲۴: قانون هر تقویم گوگل (دسته، فرم و اتصال به مشتری برای رویدادهای تازه)
+test('calendar rule sets category, form (with phone) and links an existing client', () => {
+  const start = app.indexOf('  calendarRule(calendarId) {');
+  const end = app.indexOf('\n  },\n', app.indexOf('  _applyCalendarRule(row, calendarId) {')) + 5;
+  const phoneFn = app.slice(app.indexOf('function _gcalPhoneIn(text) {'), app.indexOf('// ۱۴۰۵/۰۹/۲۴: قانون هر تقویم (دسته و فرم رویدادهای تازه)'));
+  const ctx = {
+    _db: { _gcal_calendar_rules: { 'clients@group': { category: 'clients', formId: 'f1' } }, students: [{ id: 7, name: 'مریم', phone: '۰۹۱۲۰۰۰۰۰۰۷' }] },
+    _todoFormById: id => ({ id, name: 'نوبت', fields: [{ id: 'p', type: 'phone', label: 'شماره' }] }),
+    _todoFormSnapshot: f => JSON.parse(JSON.stringify(f)),
+  };
+  vm.createContext(ctx);
+  vm.runInContext(phoneFn + '\nvar g = {_calId: x => String(x || ""),' + app.slice(start, end) + '};', ctx);
+  const row = { title: 'مشاوره 0912 000 0007', note: '', category: 'general' };
+  assert.equal(vm.runInContext('(r => g._applyCalendarRule(r, "clients@group"))', ctx)(row), true);
+  assert.equal(row.category, 'clients');
+  assert.equal(row.form.id, 'f1');
+  assert.equal(row.form_values.p, '09120000007');
+  assert.equal(row.student_id, 7);
+  const other = { title: 'x', category: 'general' };
+  assert.equal(vm.runInContext('(r => g._applyCalendarRule(r, "other@group"))', ctx)(other), false);
+  assert.equal(other.category, 'general');
+  assert.match(app, /try \{ this\._applyCalendarRule\(row, calendarId\); \} catch \(e\) \{\}\n    _db\.todos\.push\(row\);/);
+});
