@@ -54,3 +54,47 @@ test('a calendar list from another Google account does not redefine "primary"', 
   assert.deepEqual(JSON.parse(JSON.stringify(ctx._db._gcal_calendars)), [{ id: 'fateme@gmail.com' }]);
   assert.deepEqual(JSON.parse(JSON.stringify(ctx._db._gcal_import_calendars)), []);
 });
+
+// ۱۴۰۵/۰۹/۲۴: زیر دکمه‌ی واردکردن، حساب گوگل، تقویم‌ها و آخرین دریافت دیده می‌شود
+test('settings show which Google account and calendars the import reads', () => {
+  assert.match(app, /\$\{_gcal\.enabled \? _gcalImportSourceHtml\(\) : ''\}/);
+  const fn = app.slice(app.indexOf('function _gcalImportSourceHtml()'), app.indexOf('// Google Calendar connect UI'));
+  const ctx = {
+    _teamAccessSession: () => null,
+    _gcal: { email: 'fateme@gmail.com', importCalendarIds: () => ['fateme@gmail.com', 'work@group'], calendarLabel: id => id === 'work@group' ? 'کار' : id, calendarId: () => 'fateme@gmail.com' },
+    _db: { _gcal_last_import_at: 0 }, fa: x => x, escapeHtml: x => String(x), DateService: { disp: x => x },
+    gregorianToJalali: () => [1405, 9, 24], _formatJalali: () => '1405/09/24',
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fn, ctx);
+  const html = vm.runInContext('_gcalImportSourceHtml()', ctx);
+  assert.match(html, /fateme@gmail\.com/);
+  assert.match(html, /تقویم: fateme@gmail\.com، کار/);
+  assert.match(html, /آخرین دریافت: هنوز وارد نشده/);
+});
+
+// ۱۴۰۵/۰۹/۲۴: نشانگر Google Calendar در فهرست کارها — فقط وقت مشکل
+test('task list Google Calendar chip appears only when import is stale or failing', () => {
+  const todos = fs.readFileSync(path.join(ROOT, 'app-todos.js'), 'utf8');
+  const fn = todos.slice(todos.indexOf('const TODO_GCAL_STALE_MIN'), todos.indexOf('function _todoGcalChipRefresh'));
+  const ctx = { _db: { _gcal_last_import_at: Date.now() - 5 * 60000 }, _gcal: { enabled: true, email: 'f@gmail.com', _lastImportError: null }, window: {}, fa: x => String(x), escapeHtml: x => String(x), _todoGcalChipBusy: false, _teamAccessSession: () => null };
+  vm.createContext(ctx);
+  vm.runInContext(fn, ctx);
+  const html = () => vm.runInContext('_todoGcalChipHtml()', ctx);
+  assert.match(html(), /<span id="todo-gcal-chip" hidden><\/span>/); // همه‌چیز خوب → پنهان
+  ctx._db._gcal_last_import_at = Date.now() - 26 * 3600000;
+  assert.match(html(), /todo-gcal-dot stale/);
+  assert.match(html(), /آخرین دریافت: 1 روز پیش/);
+  ctx._db._gcal_last_import_at = Date.now();
+  ctx._gcal._lastImportError = 'کد 403';
+  assert.match(html(), /todo-gcal-dot error/);
+  assert.match(html(), /خطا در دریافت: کد 403/);
+  ctx._gcal.enabled = false;
+  assert.equal(html(), '');
+  assert.match(todos, /\$\{_todoGcalChipHtml\(\)\}/);
+  assert.match(app, /this\._noteImportProblem\(null\);/);
+  const c = { window: {}, console }; vm.createContext(c);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'i18n-en.js'), 'utf8'), c);
+  assert.equal(c.window.TP_I18N_EN.tr('Google Calendar (f@gmail.com) · آخرین دریافت: ۲ روز پیش — برای دوباره امتحان کردن بزن'),
+    'Google Calendar (f@gmail.com) · last import: 2 days ago — tap to try again');
+});

@@ -802,6 +802,13 @@ button { cursor: pointer; font-family: var(--font); }
 .todo-topbar-tabs button {
   min-width: 112px;
 }
+.todo-gcal-chip { position: relative; }
+.todo-gcal-dot { position: absolute; top: 5px; left: 5px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--bg2, #1a1d29); }
+.todo-gcal-dot.error { background: var(--red, #ef4444); }
+.todo-gcal-dot.stale { background: #f59e0b; }
+.todo-gcal-chip.busy { opacity: .6; pointer-events: none; }
+.todo-gcal-chip.busy .todo-gcal-dot { animation: tpGcalPulse 1s ease-in-out infinite; }
+@keyframes tpGcalPulse { 50% { transform: scale(1.6); opacity: .5; } }
 .todo-archive-btn {
   width: 38px;
   height: 38px;
@@ -7484,3 +7491,32 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .staff-avatar-edit img { display: block; }
 .staff-avatar-pencil { position: absolute; inset-inline-end: -4px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--bg2); border: 1px solid var(--border2); color: var(--text); font-size: 13px; line-height: 1; }
 .staff-avatar-edit:is(:hover, :focus-visible) .staff-avatar-pencil { border-color: var(--accent); color: var(--accent); }
+
+/* فهرست کارها (۱۴۰۵/۰۹/۲۴): ترتیب امروز، روتین‌ها، تقویم ماه فشرده، توضیحات جمع‌شده */
+.tp-day-sort{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-inline-start:auto;margin-inline-end:8px}
+.tp-day-sort button{font-family:var(--font);font-size:11px;padding:3px 10px;background:transparent;border:0;color:var(--text3);cursor:pointer}
+.tp-day-sort button.is-on{background:var(--accent2);color:#fff}
+.tp-routine-fold{margin:0 0 8px;border:1px solid var(--border);border-inline-start:4px solid #34d399;border-radius:10px;background:var(--bg2)}
+.tp-routine-fold>summary{list-style:none;cursor:pointer;display:block;padding:8px 12px;user-select:none}
+.tp-rt-row{display:flex;align-items:center;justify-content:space-between}
+.tp-routine-fold>summary::-webkit-details-marker{display:none}
+.tp-rt-head{font-size:12.5px;font-weight:700;color:var(--text)}
+.tp-rt-head b{font-size:11px;font-weight:700;color:var(--text3);margin-inline-start:6px}
+.tp-routine-fold[open] .tp-fold-chev{transform:rotate(180deg)}
+.tp-rt-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 2px}
+.tp-routine-fold[open] .tp-rt-chips{display:none}
+.tp-rt-body{padding:0 8px 4px}
+.tp-rt-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px 3px 4px;border:1px solid var(--border);border-radius:999px;font-size:11.5px;color:var(--text2);background:var(--bg3);max-width:100%}
+.tp-rt-chip.is-done{opacity:.55}
+.tp-rt-chip.is-done .tp-rt-title{text-decoration:line-through}
+.tp-rt-tick{width:18px;height:18px;border-radius:50%;border:2px solid var(--text3);background:transparent;color:#fff;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;padding:0;line-height:1}
+.tp-rt-chip.is-done .tp-rt-tick{background:var(--green);border-color:var(--green)}
+.tp-rt-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.tp-rt-time{font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums}
+.tp-cal-month:not(.is-detail) .tp-cal-cell{min-height:44px}
+.tp-cal-month:not(.is-detail) .tp-cal-cell.is-pastweek{min-height:26px;padding-top:3px;padding-bottom:2px;opacity:.5}
+.tp-note-toggle{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:3px;padding:0;background:none;border:0;font-family:var(--font);cursor:pointer;text-align:start;max-width:100%}
+.tp-note-ic{font-size:10.5px;color:var(--text3)}
+.tp-note-text{display:none;font-size:11px;color:var(--text3);line-height:1.6;white-space:pre-wrap}
+.tp-note-toggle.is-open .tp-note-text{display:block}
+@media(max-width:768px){.tp-cal-month:not(.is-detail) .tp-cal-cell{min-height:40px}.tp-cal-month:not(.is-detail) .tp-cal-cell.is-pastweek{min-height:24px}}
