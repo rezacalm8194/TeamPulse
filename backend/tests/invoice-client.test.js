@@ -328,3 +328,23 @@ test('receipt sums keep cleared money apart from pending and bounced cheques', (
   assert.match(text, /Bounced \|75 TMN\|/);
   assert.doesNotMatch(text, /Returned/);
 });
+
+test('reminder balances follow the invoice or its own sale and leave renewals and repeats alone', () => {
+  const context = setup(app, ['enDigits', 'parseJalali', 'jalaliKey'], { _moneyCurrency: value => value || 'TMN' });
+  vm.runInContext(functionText(finance, 'reminderBalances'), context);
+  const sales = [{ id: 1, total_amount: 300, payment_due_date: '1405/10/10' },
+    { id: 2, invoice_id: 'inv', total_amount: 400 }, { id: 3, invoice_id: 'inv', total_amount: 250 },
+    { id: 4, total_amount: 100, payment_due_date: '1405/10/10', repeat_months: 1 }];
+  const payments = [{ package_id: 1, amount: 100 }, { package_id: 1, amount: 0, cheque: { status: 0, amount: 50 } },
+    { package_id: 1, amount: 0, cheque: { status: 2, amount: 90 } }, { package_id: 2, amount: 150 }, { package_id: 4, amount: 100 },
+    { package_id: 1, amount: 5, currency: 'USD' }, { package_id: null, amount: 999 }];
+  const balances = context.reminderBalances([
+    { id: 'sale', package_id: 1, amount: 300, due_date_jalali: '1405/10/10' },
+    { id: 'renewal', package_id: 1, amount: 320, due_date_jalali: '1406/10/10' },
+    { id: 'invoice', invoice_id: 'inv', amount: 650, due_date_jalali: '1405/11/29' },
+    { id: 'repeat', package_id: 4, amount: 100, due_date_jalali: '1405/10/10', repeat_months: 1 },
+    { id: 'plain', amount: 70, due_date_jalali: '1405/10/11' },
+  ], sales, payments);
+  const get = id => { const { remaining, pending } = balances.get(id); return [remaining, pending]; };
+  assert.deepEqual(['sale', 'renewal', 'invoice', 'repeat', 'plain'].map(get), [[200, 50], [320, 0], [500, 0], [100, 0], [70, 0]]);
+});

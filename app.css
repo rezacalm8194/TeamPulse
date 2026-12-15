@@ -7667,3 +7667,13 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .receipt-returned { color: var(--text3); }
 .receipt-cheque { font-family: inherit; background: none; cursor: pointer; }
 .tp-first-load { position: fixed; inset: 0; z-index: 2147483640; display: grid; place-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--bg); color: var(--text); }
+.receipt-later { color: var(--text2); }
+.reminder-note { display: block; margin-top: 2px; font-size: 11px; color: var(--text3); }
+.reminder-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.cheque-queue:has(.cheque-queue-top) { padding: 0 0 14px; }
+.cheque-queue-top { border-bottom: 0; padding-bottom: 0; }
+.cheque-queue-row { padding-inline: 16px; }
+@media (max-width: 600px) {
+  .sales-filters:not(:has(.form-select)) { flex-wrap: nowrap; }
+  .sales-filters:not(:has(.form-select)) .chip-bar { flex: 1 1 0; order: 0; }
+}
