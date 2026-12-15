@@ -39,11 +39,15 @@ describe('one-click deploy scripts', () => {
     assert.match(read('deploy.sh'), /pachim-post-pull\.sh/);
   });
 
-  it('staging shell deploy resets hard to origin/develop', () => {
+  it('staging shell deploy fast-forwards only the staging checkout and restarts its supervised PID', () => {
     const sh = read('scripts/pachim-deploy-staging.sh');
-    assert.match(sh, /git reset --hard "origin\/\$BRANCH"/);
-    assert.match(sh, /pm2 restart/);
-    assert.doesNotMatch(sh, /git pull origin/);
+    assert.match(sh, /git fetch origin staging/);
+    assert.match(sh, /git merge --ff-only/);
+    assert.match(sh, /readlink -f "\/proc\/\$pid\/cwd"/);
+    assert.match(sh, /kill -TERM "\$old"/);
+    assert.match(sh, /3001\/api\/health/);
+    assert.match(sh, /3002\/api\/health/);
+    assert.doesNotMatch(sh, /pm2|git (?:reset|checkout|switch|stash)/);
   });
 
   it('deploy-all.bat auto-switches to develop and SSHs production sync', () => {
@@ -61,9 +65,16 @@ describe('one-click deploy scripts', () => {
     assert.doesNotMatch(bat, /cd \/d D:\\TeamPulse/);
   });
 
-  it('deploy-staging.bat refreshes remote script before running it', () => {
+  it('deploy-staging.bat requires staging and streams its script to the staging site on the shared server', () => {
     const bat = read('deploy-staging.bat');
-    assert.match(bat, /git checkout origin\/develop -- scripts\/pachim-deploy-staging\.sh/);
-    assert.match(bat, /bash scripts\/pachim-deploy-staging\.sh/);
+    assert.match(bat, /pachim@85\.198\.53\.38/);
+    assert.match(bat, /if not "%BRANCH%"=="staging"/);
+    assert.match(bat, /--ignore-submodules=none -- \. ":\(top,exclude,literal\)teampulse"/);
+    assert.match(bat, /--ignore-submodules=dirty -- teampulse/);
+    assert.match(bat, /git push --no-force --no-follow-tags --recurse-submodules=no origin "%RELEASE%:refs\/heads\/staging"/);
+    assert.match(bat, /"bash -s -- %RELEASE%".*pachim-deploy-staging\.sh/);
+    assert.ok(bat.indexOf('git push') < bat.indexOf('ssh -o'));
+    assert.match(bat, /pause\s+exit \/b %RESULT%/);
+    assert.doesNotMatch(bat, /git (?:checkout|switch|stash|commit)|refs\/heads\/(?:main|develop)/);
   });
 });

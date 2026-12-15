@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8ff0b70aae';
+const TP_ASSET_V = 'tpcb453e784f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6113,6 +6113,7 @@ const _gdrive = {
   },
 
   async connect(clientId) {
+    if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
     this._suspended = false;
     this.clientId = clientId || APP_GOOGLE_CLIENT_ID;
     _db._gdrive_client_id = this.clientId;
@@ -6725,6 +6726,7 @@ const _gcal = {
   },
 
   async connect() {
+    if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
     this._suspended=false;
     this.clientId=APP_GOOGLE_CLIENT_ID;
     this.setStatusUI('syncing','در حال اتصال...');
@@ -12198,7 +12200,7 @@ function _applyAppTranslation(targetLang) {
     if (window.TP_I18N_EN?.active) { window.TP_I18N_EN.stop(); setTimeout(() => location.reload(), 300); }
     return;
   }
-  _setGoogleTranslateCookie('en');
+  if (!_tpIsStaging()) _setGoogleTranslateCookie('en');
   document.body?.classList.add('app-translated');
   // چیدمان چپ‌به‌راست: آینه‌ی app.css (ساخته‌شده با scripts/build-ltr-css.js)
   if (!document.getElementById('tp-ltr-css')) {
@@ -12213,6 +12215,7 @@ function _applyAppTranslation(targetLang) {
     .then(() => { if (_getAppLanguage() === 'en') window.TP_I18N_EN?.start(); })
     .catch(e => console.warn('[TeamPulse] i18n-en load failed', e));
 
+  if (_tpIsStaging()) return;
   if (!document.getElementById('google_translate_element')) {
     const holder = document.createElement('div');
     holder.id = 'google_translate_element';
@@ -21176,7 +21179,7 @@ function _evalBuildSharePage(title, senderName, bodyHtml, studentName) {
   const appTitle = (typeof META !== 'undefined' && META.appTitle) ? META.appTitle : 'TeamPulse';
   // همیشه از URL ثابت سرور استفاده می‌کنیم
   const logoUrl = '/logo.png';
-  const inviteUrl = 'https://teampulse.ir';
+  const inviteUrl = _tpIsStaging() ? window.location.origin : 'https://teampulse.ir';
 
   return `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -21436,7 +21439,7 @@ function evalShareCopyMsg() {
 function _evalShareFallback(filename, htmlContent, title) {
   const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
-  const shareText = `${title}\n\nارزیابی عملکرد با TeamPulse\n🔗 teampulse.ir`;
+  const shareText = `${title}\n\nارزیابی عملکرد با TeamPulse\n🔗 ${_tpIsStaging() ? window.location.hostname : 'teampulse.ir'}`;
   const encodedText = encodeURIComponent(shareText);
 
   document.getElementById('modals').innerHTML += `
@@ -21507,12 +21510,14 @@ function evalShareCopyText(encodedText) {
 }
 
 function evalShareSMS(encodedText) {
+  if (_tpIsStaging()) return;
   const text = decodeURIComponent(encodedText);
   window.location.href = `sms:?body=${encodeURIComponent(text)}`;
   setTimeout(closeShareModal, 500);
 }
 
 function evalShareEmail(encodedText, encodedSubject) {
+  if (_tpIsStaging()) return;
   const text = decodeURIComponent(encodedText);
   const subject = decodeURIComponent(encodedSubject);
   window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
@@ -21520,9 +21525,10 @@ function evalShareEmail(encodedText, encodedSubject) {
 }
 
 function shareEvalCopyLink() {
-  navigator.clipboard.writeText('https://teampulse.ir').then(() => {
+  const url = _tpIsStaging() ? window.location.origin : 'https://teampulse.ir';
+  navigator.clipboard.writeText(url).then(() => {
     showToast('لینک دعوت کپی شد ✅');
-  }).catch(() => { showToast('لینک: teampulse.ir'); });
+  }).catch(() => { showToast('لینک: ' + (_tpIsStaging() ? window.location.hostname : 'teampulse.ir')); });
 }
 
 function downloadShareFile(url, filename) {
@@ -24257,7 +24263,11 @@ function _pickSessionFilesRefresh() {
 // ════════════════════════════════════════════════════════════════════════════
 // ── TeamPulse Server API (سرور خودت) ─────────────────────────────────────
 const _PUBLIC_API_ORIGIN = 'https://teampulse.ir';
+function _tpIsStaging() {
+  return window.location?.hostname === 'staging.teampulse.ir';
+}
 function _tpApiOrigin() {
+  if (_tpIsStaging()) return window.location.origin;
   try {
     const protocol = String(window.location?.protocol || '');
     const host = String(window.location?.hostname || '');
@@ -24489,7 +24499,12 @@ function _tpLocalEditTime(ms) {
   return n ? n + (Number(window._tpServerClockOffset) || 0) : 0;
 }
 async function _apiFetch(path, opts = {}) {
-  const url = _tpApiOrigin() + path;
+  const staging = _tpIsStaging();
+  const origin = staging ? window.location.origin : '';
+  const url = staging ? new URL(path, origin).href : _tpApiOrigin() + path;
+  if (staging && new URL(url).origin !== origin) {
+    return new Response(null, { status: 403 });
+  }
   const isFormData = (typeof FormData !== 'undefined') && opts.body instanceof FormData;
   const headers = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -24548,7 +24563,8 @@ async function _apiFetch(path, opts = {}) {
           externalSignal.addEventListener('abort', onExternalAbort, { once: true });
         }
       }
-      const response = await fetch(url, { cache: 'no-store', ...fetchOpts, headers, ...(ctrl ? { signal: ctrl.signal } : {}) });
+      const response = await fetch(url, { cache: 'no-store', ...fetchOpts, headers,
+        ...(staging ? { redirect: 'error' } : {}), ...(ctrl ? { signal: ctrl.signal } : {}) });
       _tpNoteServerClock(response);
       if (response.status === 401) {
         if (!skipAuthRecover && !_tpIsPublicAuthPath(path)) void _tpHandleUnauthorized();
@@ -24562,7 +24578,7 @@ async function _apiFetch(path, opts = {}) {
       _tpMarkNetworkFailure();
       const isNetwork = error?.name === 'TypeError' || /Failed to fetch|NetworkError|Load failed|network/i.test(String(error?.message || ''));
       const publicUrl = _PUBLIC_API_ORIGIN + path;
-      if (!isNetwork && url !== publicUrl) {
+      if (!staging && !isNetwork && url !== publicUrl) {
         try {
           return await fetch(publicUrl, { cache: 'no-store', ...fetchOpts, headers, ...(ctrl ? { signal: ctrl.signal } : {}) });
         } catch (fallbackError) {
@@ -28257,7 +28273,7 @@ function _bindServerSyncLifecycleHandlers() {
 }
 
 function _showAuthScreen(mode) {
-  mode = mode || 'login';
+  mode = _tpIsStaging() ? 'login' : mode || 'login';
   document.getElementById('app').style.display = 'none';
   const bn = document.querySelector('.bottom-nav');
   if (bn) bn.style.display = 'none';
@@ -28356,10 +28372,10 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<div style="display:flex;align-items:center;justify-content:space-between">' +
     '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text2)">' +
     '<input type="checkbox" id="remember-me" checked style="width:16px;height:16px;cursor:pointer"> مرا به خاطر بسپار</label>' +
-    '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>' +
+    (_tpIsStaging() ? '' : '<button type="button" onclick="_showAuthScreen(&#39;reset&#39;)" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2)">فراموشی رمز؟</button>') +
     '</div>'
   ) : '';
-  const otpLoginLink = (isLogin
+  const otpLoginLink = _tpIsStaging() ? '' : (isLogin
     ? '<button type="button" class="btn btn-ghost" style="width:100%;text-align:center" onclick="_showAuthScreen(&#39;otp&#39;)">📱 ورود با شماره و کد پیامکی</button>'
     : '') +
     '<button type="button" class="btn btn-ghost" id="auth-google-btn" style="width:100%;text-align:center;font-weight:700" onclick="_doGoogleLogin()">' +
@@ -28377,7 +28393,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '</div></div>'
   ) : '';
 
-  const switchText = isLogin
+  const switchText = _tpIsStaging() ? '' : isLogin
     ? 'حساب نداری؟ <button type="button" onclick="_showAuthScreen(\'register\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">ثبت‌نام رایگان ←</button>'
     : 'حساب داری؟ <button type="button" onclick="_showAuthScreen(\'login\')" style="background:none;border:none;cursor:pointer;color:var(--accent2);font-weight:600;font-size:13px">وارد شو</button>';
 
@@ -28745,6 +28761,7 @@ async function _googleLoginFinish(data) {
 }
 
 async function _doGoogleLogin() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const btn = document.getElementById('auth-google-btn');
   if (btn) btn.disabled = true;
   try {
@@ -28782,6 +28799,7 @@ function _showGoogleLinkForm(data) {
 }
 
 async function _doGoogleLink() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const password = document.getElementById('auth-pass')?.value || '';
   if (!password) { _authMsg('رمز را وارد کن'); return; }
   const btn = document.getElementById('auth-submit-btn');
@@ -29264,6 +29282,7 @@ async function _tpPhoneNudgeAction(action) {
 
 // وصل کردن حساب گوگل از داخل برنامه (کاربر واردشده).
 async function _connectGoogleAccount() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   try {
     const { code, redirectUri, verifier } = await _googleLoginPopupCode();
     const res = await _apiFetch('/api/auth/google/connect', { method: 'POST', body: JSON.stringify({ code, redirect_uri: redirectUri, code_verifier: verifier }) });
@@ -29653,6 +29672,7 @@ function _applyLabelsAndNext() {
 
 // ── Step 2: نوتیفیکیشن داخل ویزارد ──
 async function _enablePushFromWizard() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const statusBox = document.getElementById('wz-push-status');
   const btn = document.getElementById('wz-push-enable-btn');
 
@@ -31527,6 +31547,7 @@ function _iosPushNeedsHomeScreen() {
 }
 
 async function _ensureReminderPushEnabled(statusId) {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const el = statusId ? document.getElementById(statusId) : null;
   if (_iosPushNeedsHomeScreen()) {
     const message = 'در آیفون ابتدا از Share گزینه Add to Home Screen را بزن، سپس TeamPulse را از آیکن صفحه اصلی باز کن و نوتیفیکیشن را فعال کن';
@@ -31679,6 +31700,7 @@ async function _disablePushFromSettings() {
 }
 
 async function _enablePushFromSettings() {
+  if (_tpIsStaging()) return showToast('این قابلیت در نسخه آزمایشی غیرفعال است.');
   const statusBox = document.getElementById('push-status-box');
   const enableBtn = document.getElementById('push-enable-btn');
   const reBtn = document.getElementById('push-reregister-btn');
@@ -34487,7 +34509,7 @@ function _showAndroidInstallHelp() {
 }
 
 async function _copyPWAInstallUrl(btn) {
-  const url = 'https://teampulse.ir/app';
+  const url = _tpIsStaging() ? window.location.origin + '/app' : 'https://teampulse.ir/app';
   try {
     await navigator.clipboard.writeText(url);
     if (btn) {
@@ -34827,6 +34849,18 @@ if (document.readyState === 'loading') {
 }
 
 function _startApp() {
+  if (_tpIsStaging()) {
+    document.body.classList.add('tp-staging');
+    let banner = document.getElementById('tp-staging-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'tp-staging-banner';
+      banner.setAttribute('role', 'note');
+      banner.textContent = 'نسخه آزمایشی';
+      document.body.prepend(banner);
+    }
+    banner.hidden = false;
+  }
   _initAuth().then(authed => {
     if (authed) {
       updateAccountDisplay();

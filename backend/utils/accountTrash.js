@@ -19,7 +19,9 @@ const ACCOUNT_TRASH_RETENTION_MS = ACCOUNT_TRASH_RETENTION_DAYS * 24 * 60 * 60 *
 const PURGED_BACKUP_RETENTION_DAYS = 90;
 const PURGED_BACKUP_RETENTION_MS = PURGED_BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const PURGE_BACKUP_REUSE_MS = 24 * 60 * 60 * 1000;
-const PURGED_BACKUP_DIR = path.join(__dirname, '..', 'database', 'purged-accounts');
+const PURGED_BACKUP_DIR = process.env.TP_ENV === 'staging'
+  ? require('../config/staging').loadStagingEnv().PURGED_BACKUP_DIR
+  : path.join(__dirname, '..', 'database', 'purged-accounts');
 
 const schemaReady = new WeakSet();
 

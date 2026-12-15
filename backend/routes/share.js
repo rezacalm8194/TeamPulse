@@ -62,6 +62,8 @@ router.post('/', requireAuth, (req, res) => {
 });
 
 function serveShare(req, res) {
+  const staging = process.env.TP_ENV === 'staging';
+  const render = staging ? require('../config/staging').withStagingBanner : html => html;
   const { token } = req.params;
   if (!/^[a-f0-9]{32}$/.test(token))
     return res.status(404).send('Not found');
@@ -73,7 +75,7 @@ function serveShare(req, res) {
 
   if (!row) {
     setShareSecurityHeaders(res);
-    return res.status(404).send(`<!DOCTYPE html>
+    return res.status(404).send(render(`<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head><meta charset="UTF-8"><title>لینک منقضی شده</title>
 <style>body{font-family:Tahoma,sans-serif;text-align:center;padding:60px 20px;background:#f5f5f5}
@@ -83,14 +85,14 @@ a{display:inline-block;padding:10px 24px;background:#7c6af7;color:#fff;border-ra
 <div style="font-size:40px;margin-bottom:16px">⏰</div>
 <h2>این لینک منقضی شده</h2>
 <p>لینک‌های اشتراک‌گذاری ۳۰ روز معتبر هستند.</p>
-<a href="https://teampulse.ir">ورود به TeamPulse</a>
-</div></body></html>`);
+<a href="${staging ? '/app' : 'https://teampulse.ir'}">ورود به TeamPulse</a>
+</div></body></html>`));
   }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600');
   setShareSecurityHeaders(res);
-  res.send(row.html);
+  res.send(render(row.html));
 }
 
 setInterval(() => {

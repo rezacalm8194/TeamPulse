@@ -18,6 +18,10 @@ function parseArgs(argv) {
 }
 
 function resolveDbPath(cliDb) {
+  if (process.env.TP_ENV === 'staging') {
+    if (cliDb) throw new Error('Staging uses DB_PATH from .env.staging');
+    return require('../config/staging').loadStagingEnv().DB_PATH;
+  }
   if (cliDb) return path.resolve(cliDb);
   try {
     require('dotenv').config({ path: path.join(__dirname, '..', '.env') });

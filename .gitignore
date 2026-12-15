@@ -24,6 +24,7 @@ project for git/
 # Local environment files
 backend/.env*
 !backend/.env.example
+!backend/.env.staging.example
 
 # Runtime and debug files
 node_modules/

@@ -575,13 +575,14 @@ function retainCalendarResult(previous, next) {
         (old.gcal_delivery === 'failed' && t.gcal_delivery === 'pending')) restoreServerGcalFields(t, old);
   }
 }
-const calendarQueue = require('../utils/teamGcalQueue').createTeamGcalQueue(db, (job, lease) =>
+const calendarQueue = process.env.TP_ENV === 'staging' ? null : require('../utils/teamGcalQueue').createTeamGcalQueue(db, (job, lease) =>
   withPersistLock(job.workspace, async () => {
     if (calendarQueue.find.get(job.workspace, job.todo)?.due !== lease) return;
     await retryTeamCalendar(job.workspace, job.todo, job);
   }), logger);
 
 async function retryTeamCalendar(key, id, job, req) {
+  if (!calendarQueue) return null;
   const [owner, workspace = 'default'] = key.split('::workspace::');
   const cancel = () => {
     if (job) calendarQueue.drop.run(key, id);
@@ -818,7 +819,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
         todo_id_high_water: getTodoHighWater(db, storageKey),
       });
     }
-    if (grant && Array.isArray(data.todos)) {
+    if (calendarQueue && grant && Array.isArray(data.todos)) {
       await syncTeamTodosToOwnerCalendar({
         storageKey, ownerAccountId: String(storageKey).split(':')[0],
         ownerData: previousData, previousTodos: previousData?.todos || [],
@@ -832,7 +833,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
       if (previousLayout === 'parts') saveVersionSnapshotParts(db, storageKey);
       else persistVersionSnapshot(db, storageKey, previousSerialized || JSON.stringify(previousData || {}));
     }
-    if (grant) calendarQueue.reconcile(storageKey, data.todos);
+    if (grant) calendarQueue?.reconcile(storageKey, data.todos);
     savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, data, {
       replaceAll,
       replaceTodoCollection,
@@ -1276,7 +1277,7 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
 
       const touchedIds = incomingTodos.map(todo => todo.id);
       let gcalResult = null;
-      if (grant) {
+      if (calendarQueue && grant) {
         gcalResult = await syncTeamTodosToOwnerCalendar({
           storageKey, ownerAccountId: targetId, ownerData: previousData, previousTodos,
           nextTodos: nextData.todos || [], touchedIds, deletedIds: deletedTodoIds,
@@ -1285,7 +1286,7 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       }
       if (!grant) retainCalendarResult(previousTodos, nextData.todos);
       nextData._todoIdHighWater = Math.max(getTodoHighWater(db, storageKey), documentTodoHighWater(nextData));
-      if (grant) calendarQueue.reconcile(storageKey, nextData.todos, touchedIds);
+      if (grant) calendarQueue?.reconcile(storageKey, nextData.todos, touchedIds);
       const todoChanges = diffTodos(previousTodos, nextData.todos);
       let savedEtag = null;
       {

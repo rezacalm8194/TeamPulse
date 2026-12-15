@@ -1,3 +1,4 @@
+if (process.env.TP_ENV === 'staging') throw new Error('Use backend/staging-server.js');
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');

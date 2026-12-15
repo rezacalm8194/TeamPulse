@@ -16,6 +16,10 @@ function parseArgs(argv) {
 }
 
 function resolveDbPath(cliDb) {
+  if (process.env.TP_ENV === 'staging') {
+    if (cliDb) throw new Error('Staging uses DB_PATH from .env.staging');
+    return require('../config/staging').loadStagingEnv().DB_PATH;
+  }
   if (cliDb) return path.resolve(cliDb);
   const envPath = process.env.DB_PATH;
   if (envPath) return path.resolve(path.join(__dirname, '..'), envPath);
