@@ -21,7 +21,9 @@ function _todoTabsHtml() {
 function _todoTopbarActionsHtml() {
   const tabs = [_todoTabButton('mine','کارهای من')];
   if (_todoCanOpenStaffTasksTab()) tabs.push(_todoTabButton('staff','کارهای پرسنل'));
-  return `<div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
+  // ۱۴۰۵/۰۹/۲۴: دکمه «+» افزودن کار به نوار بالا، کنار عنوان صفحه آمد (کادر جست‌وجوی تکراری داخل صفحه حذف شد).
+  const add = _todoActiveTab !== 'staff' && _todoCanCreateForStaff('') ? `<button type="button" class="todo-topbar-add" onclick="openAddTodo()" title="افزودن کار" aria-label="افزودن کار">+</button>` : '';
+  return `${add}<div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
     ${_todoGcalChipHtml()}
     <button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`;
 }
@@ -4634,7 +4636,12 @@ function renderTodoList(options = {}) {
 
   const shiftStaff = _isTeamGuest() && _todoSessionStaff();
   const shiftButton = shiftStaff ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
-  let html = _todoTabsHtml() + shiftButton + _todoStickyAddBoxHtml();
+  let html = _todoTabsHtml() + shiftButton;
+  // ۱۴۰۵/۰۹/۲۴: عنوان «امروز · تاریخ · انجام‌شده/کل» در همان ردیف ثابتِ دکمه‌های دسته می‌آید.
+  if (_tpIsTodayView) {
+    const _shH = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
+    window._tpTodayHeadInfo = { date: today, done: doneCnt + _shH.done, total: todayTodos.length + _shH.total };
+  } else window._tpTodayHeadInfo = null;
   html += _tpTodoHeaderHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
@@ -4654,14 +4661,6 @@ function renderTodoList(options = {}) {
   // ── امروز ──
   const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
   const _tpSortMode = _tpTodaySortMode();
-  html += `<div class="tp-day-head">
-    <h3>امروز <span class="tp-day-date">${DateService.disp(today)}</span></h3>
-    <span class="tp-day-sort" role="group" aria-label="ترتیب لیست امروز">
-      <button type="button" class="${_tpSortMode === 'rank' ? 'is-on' : ''}" onclick="_tpSetTodaySort('rank')" title="کارهای شماره‌دار اول، به ترتیب اولویت">اولویت</button>
-      <button type="button" class="${_tpSortMode === 'time' ? 'is-on' : ''}" onclick="_tpSetTodaySort('time')" title="همه کارها به ترتیب ساعت؛ شماره اولویت کنار کار می‌ماند">ساعت</button>
-    </span>
-    <span>${_tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, '')}</span>
-  </div>`;
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
       ${_tpTodoCat === 'all' ? (typeof _tpSharedDayCount === 'function' && _tpSharedDayCount(today) ? 'کار دیگری برای امروز نداری.' : 'امروز کاری نداری.') : 'در این دسته برای امروز کاری نیست.'}
@@ -9400,7 +9399,16 @@ function _tpTodoHeaderHtml(selDay) {
   const open = _tpTodoCalMode === 'month' || _tpTodoCalMode === 'year';
   const top = open ? _tpTodoCalPanelHtml() : _tpTodoWeekStripHtml(index, days);
   // ۱۴۰۵/۰۹/۱۷: موقع اسکرول فقط چیپ‌های دسته ثابت می‌مانند؛ نوار هفته همراه صفحه بالا می‌رود
-  return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}">${_tpTodoCatChipsHtml(index, selDay)}</div>`;
+  const info = window._tpTodayHeadInfo;
+  let head = '';
+  if (info) {
+    const p = String(DateService.disp(info.date) || '');
+    const m = /^(\d{4}|[۰-۹]{4})([\/\-.])(.*)$/.exec(p);
+    const dateHtml = m ? `<span class="tp-db-y">${escapeHtml(m[1] + m[2])}</span>${escapeHtml(m[3])}` : escapeHtml(p);
+    const prog = info.total ? (info.done >= info.total ? '<b class="tp-db-done">✓</b>' : `<b>${fa(info.done)}/${fa(info.total)}</b>`) : '';
+    head = `<h3 class="tp-db-title">امروز <span class="tp-db-date">${dateHtml}</span>${prog ? `<span class="tp-db-prog" title="${fa(info.done)} از ${fa(info.total)} انجام شد">· ${prog}</span>` : ''}</h3>`;
+  }
+  return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}${info ? ' has-daybar' : ''}">${info ? (() => { const all = _tpTodoCatChipsHtml(index, selDay); const cut = all.indexOf('<div class="tp-cat-chips" role="group"'); return `<div class="tp-day-bar">${head}${cut > 0 ? all.slice(0, cut) : all}</div>${cut > 0 ? all.slice(cut) : ''}`; })() : _tpTodoCatChipsHtml(index, selDay)}</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -9767,7 +9775,10 @@ function _tpTodoCalOptionsHtml(mode) {
     <summary aria-label="گزینه‌های فهرست کارها" title="گزینه‌های فهرست کارها">⋯</summary>
     <div class="tp-cal-options-panel">
       <button type="button" class="tp-cal-option" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
+      <button type="button" class="tp-cal-option" onclick="openTodoArchive()">بایگانی کارها</button>
       <button type="button" class="tp-cal-option" onclick="_tpTodoCalAddOccasion()">افزودن مناسبت</button>
+      <div class="tp-cal-option-divider"></div>
+      <button type="button" class="tp-cal-option" onclick="_tpSetTodaySort(_tpTodaySortMode() === 'time' ? 'rank' : 'time')" title="ترتیب لیست امروز">${_tpTodaySortMode() === 'time' ? 'مرتب‌سازی امروز بر اساس اولویت' : 'مرتب‌سازی امروز بر اساس ساعت'}</button>
       ${mode === 'week' ? '' : `<div class="tp-cal-option-divider"></div>
         ${mode === 'month' ? `<button type="button" class="tp-cal-option" onclick="_tpTodoCalToggleDetail()">${_tpTodoCalDetail ? 'نمای خلاصه' : 'نمای جزئیات'}</button>` : ''}
         <label class="tp-cal-option tp-cal-rep">نمایش کارهای تکراری<input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"></label>`}
