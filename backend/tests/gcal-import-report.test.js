@@ -122,3 +122,15 @@ test('calendar rule sets category, form (with phone) and links an existing clien
   assert.equal(other.category, 'general');
   assert.match(app, /this\._applyCalendarRule\(row, calendarId\)/);
 });
+
+// ۱۴۰۵/۰۹/۲۴: تاریخ فرم در متن رویداد گوگل به تقویم حساب (میلادی) نوشته شود
+test('form date lines follow the account calendar in the Google event description', () => {
+  const fn = app.slice(app.indexOf('function _todoFormDateForAccount(v) {'), app.indexOf('function _todoFormLines(t) {'));
+  const ctx = { DateService: { isGregorian: () => true }, _jalaliParse: s => String(s).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).split('/').map(Number), jalaliToGregorian: () => [2026, 12, 18] };
+  vm.createContext(ctx);
+  vm.runInContext(fn, ctx);
+  assert.equal(vm.runInContext("_todoFormDateForAccount('۱۴۰۵/۰۹/۲۷')", ctx), '2026-12-18');
+  ctx.DateService.isGregorian = () => false;
+  assert.equal(vm.runInContext("_todoFormDateForAccount('۱۴۰۵/۰۹/۲۷')", ctx), '۱۴۰۵/۰۹/۲۷');
+  assert.match(app, /if \(v && f\.type === 'date'\) v = _todoFormDateForAccount\(v\);/);
+});

@@ -189,3 +189,18 @@ test('a todo imported from an extra owner calendar is patched there, not moved',
   assert.equal(calls[0][0], 'PATCH');
   assert.match(calls[0][1], /work%40group\.calendar\.google\.com\/events\/evX/);
 });
+
+// ۱۴۰۵/۰۹/۲۴: تاریخ فرم در توضیح رویداد حساب میلادی، میلادی نوشته شود
+test('form date field is written in Gregorian for a Gregorian owner account', async () => {
+  const bodies = [];
+  const fetchImpl = async (url, opts) => { bodies.push(JSON.parse(opts.body)); return { ok: true, status: 200, json: async () => ({ id: 'ev1', updated: 'u' }), clone() { return this; }, headers: { get: () => null } }; };
+  const mk = () => ({ id: 31, title: 'مشتری دسامبر', date_jalali: '1405/09/27', time: '13:00', duration_min: 240, sync_gcal: true,
+    form: { id: 'f', name: 'نوبت', fields: [{ id: 'd', label: 'تاریخ', type: 'date' }, { id: 'g', label: 'روز میلادی', type: 'date' }] },
+    form_values: { d: '۱۴۰۵/۰۹/۲۷', g: '2026-12-18' } });
+  const owner = cal => ({ _gcal_enabled: true, _gcal_calendar_id: 'f@gmail.com', meta: { timezone: 'Asia/Dubai', calendarType: cal } });
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData: owner('gregorian'), nextTodos: [mk()], fetchImpl });
+  assert.match(bodies[0].description, /تاریخ: 2026-12-18/);
+  assert.match(bodies[0].description, /روز میلادی: 2026-12-18/);
+  await sync.syncTeamTodosToOwnerCalendar({ ownerAccountId: 'u1', ownerData: owner('jalali'), nextTodos: [mk()], fetchImpl });
+  assert.match(bodies[1].description, /تاریخ: ۱۴۰۵\/۰۹\/۲۷/);
+});

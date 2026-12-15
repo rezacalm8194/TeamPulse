@@ -105,12 +105,23 @@ function cleanNote(note) {
 
 // Match the owner's _todoFormLines and _todoFormLocation. Only export the
 // task's saved form, never the linked customer's other records.
-function eventDetails(t) {
+// ۱۴۰۵/۰۹/۲۴: در حساب میلادی، فیلد تاریخ فرم در توضیح رویداد میلادی نوشته شود (مثل _todoFormDateForAccount)
+function formDateForAccount(value, gregorian) {
+  if (!gregorian) return value;
+  const y = Number((latinDigits(value).trim().match(/^(\d{4})/) || [])[1]);
+  if (!(y >= 1300 && y <= 1600)) return value; // از قبل میلادی است یا تاریخ نیست
+  const g = parseJalali(value);
+  if (!g) return value;
+  const [gy, gm, gd] = g;
+  return `${gy}-${pad(gm)}-${pad(gd)}`;
+}
+function eventDetails(t, opts = {}) {
   const lines = [];
   let location = '';
   for (const field of Array.isArray(t.form?.fields) ? t.form.fields : []) {
     if (field?.id == null) continue;
-    const value = String(t.form_values?.[field.id] ?? '').trim();
+    let value = String(t.form_values?.[field.id] ?? '').trim();
+    if (value && field.type === 'date') value = formDateForAccount(value, !!opts.gregorian);
     if (!value) continue;
     const label = String(field.label ?? '').trim();
     lines.push(label ? label + ': ' + value : value);
@@ -126,7 +137,7 @@ function eventDetails(t) {
   return location ? { description, location } : { description };
 }
 
-function buildEventBody(t, timeZone) {
+function buildEventBody(t, timeZone, opts = {}) {
   const g = parseJalali(t.date_jalali);
   if (!g) return null;
   const [gy, gm, gd] = g;
@@ -148,7 +159,7 @@ function buildEventBody(t, timeZone) {
   const title = stripDone(t.title || '') || 'بدون عنوان';
   const body = {
     summary: t.done ? '✓ ' + title : title,
-    ...eventDetails(t),
+    ...eventDetails(t, opts),
     start,
     end,
   };
@@ -236,7 +247,7 @@ function ownerCalendarSettings(ownerData) {
   const calendarId = String(ownerData._gcal_calendar_id || '').trim() || 'primary';
   const timeZone = cleanTimeZone(ownerData.meta?.timezone);
   const importCalendars = Array.isArray(ownerData._gcal_import_calendars) ? ownerData._gcal_import_calendars.map(String) : [];
-  return { calendarId, timeZone, rawTimeZone: String(ownerData.meta?.timezone || ''), importCalendars };
+  return { calendarId, timeZone, rawTimeZone: String(ownerData.meta?.timezone || ''), importCalendars, gregorian: ownerData.meta?.calendarType === 'gregorian' };
 }
 
 const tokenCache = new Map();
@@ -334,7 +345,7 @@ async function pushTodo(t, prev, settings, token, fetchImpl, operation) {
       JSON.stringify(eventDetails(prev)) === JSON.stringify(eventDetails(t));
     if (unchanged) return 'skip';
   }
-  const body = buildEventBody(t, timeZone);
+  const body = buildEventBody(t, timeZone, { gregorian: !!settings.gregorian });
   if (!body) return 'skip';
   if (t.gcal_event_id && !body.location && t.gcal_clear_location) body.location = '';
   const keepRule = !!(t.gcal_event_id && rrule && t.gcal_series_sig === sig);
