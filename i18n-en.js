@@ -8,6 +8,10 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    '💳 دریافت آنلاین با کیف\u200cپول بله': '💳 Online payments with Bale wallet',
+    'راه\u200cاندازی': 'Set up',
+    'متصل ✓': 'Connected ✓',
+    'با این اتصال از بُرد جلسات و پرونده\u200cی مشتری «لینک پرداخت» می\u200cفرستی و پرداخت مشتری خودکار ثبت می\u200cشود. پیش\u200cنیاز: حساب پذیرنده\u200cی کیف\u200cپول بله.': 'With this connection you send “payment links” from the sessions board and client files, and the client’s payment is recorded automatically. Requires a Bale wallet merchant account.',
     'دسته\u200cبندی': 'Categorize',
     '📥 کارهای تازه از Google Calendar': '📥 New tasks from Google Calendar',
     'همه «کاری» بمانند': 'Keep all as “Work”',

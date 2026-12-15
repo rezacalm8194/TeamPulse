@@ -7602,3 +7602,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-gcal-inbox-title b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tp-gcal-inbox-title small { color:var(--text3); font-size:11px; }
 @media (max-width:600px) { .tp-gcal-inbox-row { grid-template-columns:1fr 1fr; } .tp-gcal-inbox-title { grid-column:1 / -1; } }
+/* ۱۴۰۵/۰۹/۲۴ بله‌پی جمع‌شده در «اتصال‌ها» */
+.tp-balepay > summary { display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer; list-style:none; font-weight:700; font-size:14px; }
+.tp-balepay > summary::-webkit-details-marker { display:none; }
+.tp-balepay > summary::after { content:'▾'; color:var(--text3); transition:transform .2s; }
+.tp-balepay[open] > summary::after { transform:rotate(180deg); }
+.tp-balepay-state { margin-inline-start:auto; font-size:11px; font-weight:500; color:var(--text3); border:1px solid var(--border); border-radius:999px; padding:2px 9px; }
+.tp-balepay-state.on { color:var(--green); border-color:rgba(62,207,142,.4); }
