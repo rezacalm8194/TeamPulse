@@ -348,3 +348,13 @@ test('reminder balances follow the invoice or its own sale and leave renewals an
   const get = id => { const { remaining, pending } = balances.get(id); return [remaining, pending]; };
   assert.deepEqual(['sale', 'renewal', 'invoice', 'repeat', 'plain'].map(get), [[200, 50], [320, 0], [500, 0], [100, 0], [70, 0]]);
 });
+
+test('the sales header works without the invoice module and only then drops the view switch', () => {
+  for (const enabled of [false, true]) {
+    const context = setup(finance, ['salesHeaderHtml'], { _invoiceText: (_fa, en) => en, _moduleEnabled: () => enabled,
+      financeListHeaderHtml: options => options });
+    const header = context.salesHeaderHtml('sales');
+    assert.equal(/role="tablist"/.test(header.lead), enabled);
+    assert.deepEqual(plain(header.add), ['openGeneralPurchaseModal()', enabled ? 'Single sale' : 'New sale']);
+  }
+});
