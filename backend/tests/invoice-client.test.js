@@ -302,3 +302,16 @@ test('invoices live under sales, so the account bar keeps four tabs and the modu
   context.window._salesView = 'sales';
   assert.equal(context._currentSalesView(), 'sales');
 });
+
+test('both sales views share one total that adds single sales and invoices for the chosen dates', () => {
+  const context = setup(finance, ['salesTotalHtml'], {
+    _paymentsHistoryRangeMatch: (date, range) => range === 'all' || date.startsWith('1405/09'), _salesRanges: () => [['this_month', 'This month']],
+    _moneyCurrency: value => value || 'TMN', _moneyLabel: (value, currency) => value + ' ' + currency, fmt: String, _invoiceText: (_fa, en) => en });
+  const rows = [{ start_date: '1405/09/01', total_amount: 100 }, { start_date: '1405/09/02', total_amount: 50, invoice_id: 'a' },
+    { start_date: '1405/08/02', total_amount: 7, invoice_id: 'b' }, { start_date: '1405/09/02', total_amount: 3, currency: 'USD' }];
+  assert.equal(context.salesTotalHtml(rows, 'this_month'),
+    '<span>Sales This month: Single sales 100 + Invoices 50 = <strong>150 TMN</strong> · <strong>3 USD</strong></span>');
+  assert.match(context.salesTotalHtml(rows), /100 \+ Invoices 57 = <strong>157 TMN/);
+  assert.equal(context.salesTotalHtml([]), '');
+  assert.match(functionText(finance, 'renderPayments'), /if \(split\) packages = packages\.filter\(p => !p\.invoice_id\)/);
+});

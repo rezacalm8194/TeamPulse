@@ -7643,18 +7643,20 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-list-row { cursor: pointer; }
 .invoice-list-row .mpay-meta { gap: 4px 10px; }
 .invoice-open { border: 0; padding: 0; background: none; color: var(--accent2); font: inherit; font-weight: 600; cursor: pointer; }
-.invoice-list-tools { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
-.invoice-list-tools .form-select { flex: 0 0 auto; width: auto; font-size: 12px; }
-.invoice-list-tools .chip-bar { flex: 1 1 auto; min-width: 0; margin: 0; }
-.invoice-list-sums { display: flex; flex-wrap: wrap; gap: 4px 20px; flex: 1 1 100%; font-size: 12px; color: var(--text2); }
+.sales-add { margin-inline-start: auto; min-height: 36px; }
+.sales-filters { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.sales-filters .form-select { flex: 0 1 auto; width: auto; min-width: 0; font-size: 12px; }
+.sales-filters .chip-bar { flex: 1 1 auto; min-width: 0; margin: 0; }
+.sales-catalog { flex: 0 0 auto; margin-inline-start: auto; }
+.sales-sums { display: flex; flex-wrap: wrap; gap: 4px 20px; flex: 1 1 100%; font-size: 12px; color: var(--text2); }
 .invoice-state { display: inline-block; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 11px; white-space: nowrap; color: var(--text3); }
 .invoice-state-settled { color: var(--green); }
 .invoice-state-overdue { color: var(--red); }
 .invoice-state-partial, .invoice-state-unpaid { color: var(--amber); }
 .invoice-state-cheque, .invoice-state-quote { color: var(--blue); }
 .invoice-state-void { text-decoration: line-through; }
-.sale-chooser { display: grid; gap: 10px; }
 @media (max-width: 600px) {
-  .invoice-list-tools { flex-wrap: wrap; }
-  .invoice-list-tools .chip-bar { flex-basis: 100%; }
+  .sales-filters { flex-wrap: wrap; }
+  .sales-filters .form-select { flex: 1 1 130px; }
+  .sales-filters .chip-bar { flex: 1 1 100%; order: 1; }
 }
