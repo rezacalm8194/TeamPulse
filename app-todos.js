@@ -9245,7 +9245,10 @@ function _tpSyncTopbarAdd() {
   if (category) btn.style.setProperty('--cat', category.color); else btn.style.removeProperty('--cat');
   btn.title = label;
   btn.setAttribute('aria-label', label);
-  btn.innerHTML = category ? `<span aria-hidden="true">+</span><span class="tta-cat">${escapeHtml(category.label)}</span>` : '<span aria-hidden="true">+</span>';
+  // ساختار دکمه ثابت می‌ماند و فقط متن دسته عوض می‌شود؛ باز و بسته شدن اسم دسته با انیمیشن (CSS) است، نه پرش.
+  if (!btn.querySelector('.tta-plus')) btn.innerHTML = '<span class="tta-plus" aria-hidden="true">+</span><span class="tta-cat"></span>';
+  const catEl = btn.querySelector('.tta-cat');
+  if (category) catEl.textContent = category.label;
 }
 let _tpTodoOverdueOpen = false;
 function _tpTodoOverdueToggle(open) { _tpTodoOverdueOpen = open; }

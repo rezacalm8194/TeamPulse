@@ -6354,7 +6354,7 @@ body { top: 0 !important; }
 .sess-fin-svcs { display:flex; flex-wrap:wrap; gap:5px; margin:2px 0 4px; }
 .sess-fin-svc { font-size:11.5px; padding:2px 9px; border-radius:20px; background:rgba(248,113,113,.10); border:1px solid rgba(248,113,113,.25); color:var(--text2); }
 .sess-fin-svc b { color:var(--text); font-weight:600; margin-left:3px; }
-@media(max-width:768px){ .table-search.tp-search-mobile-hidden{display:none!important} }
+@media(max-width:768px){ .table-search.tp-search-mobile-hidden, #tp-page-search.tp-search-mobile-hidden{display:none!important} }
 .session-column.has-quick-note .scn-actions-row { display:none; }
 .scn-today-ask-btns .btn { flex:0 1 auto; }
 .scn-today-ask-btns .btn-primary { flex:1 1 auto; }
@@ -7581,3 +7581,12 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 
 .tp-rt-chip.is-preview{opacity:.6}
 .tp-rt-chip.is-preview .tp-rt-tick{border-style:dashed;cursor:default}
+
+/* ۱۴۰۵/۰۹/۲۴: «+ دسته» بدون پرش — اسم دسته با max-width باز و بسته می‌شود */
+.todo-topbar-add{display:inline-flex !important;align-items:center;justify-content:center;width:auto !important;min-width:36px;padding-inline:0 !important;gap:0;transition:background-color .2s ease,padding .2s ease,gap .2s ease}
+.todo-topbar-add .tta-plus{display:inline-block;width:36px;text-align:center;transition:width .22s ease}
+.todo-topbar-add .tta-cat{display:inline-block;max-width:0;overflow:hidden;white-space:nowrap;opacity:0;font-size:12px;font-weight:800;transition:max-width .22s ease,opacity .18s ease,margin .22s ease}
+.todo-topbar-add.is-category{padding-inline:0 10px !important}
+.todo-topbar-add.is-category .tta-plus{width:24px}
+.todo-topbar-add.is-category .tta-cat{max-width:80px;opacity:1}
+@media (max-width:480px){.todo-topbar-add{min-width:34px}.todo-topbar-add .tta-plus{width:34px}.todo-topbar-add.is-category .tta-plus{width:22px}}
