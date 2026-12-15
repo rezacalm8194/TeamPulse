@@ -4591,7 +4591,7 @@ function renderTodoList(options = {}) {
           ${typeof _tpSharedBadgeHtml === 'function' ? _tpSharedBadgeHtml(t) : ''}
           ${cat?.key === 'clients' ? '' : _todoCustomerGotoChipHtml(t)}
           ${isOverdue?'<span class="tp-prio is-overdue">' + _tpTodoDaysAgoLabel(_todoScheduledDate(t)) + '</span>':''}
-          ${goal ? '<span class="tp-chip" title="هدف: ' + escapeHtml(goal.title) + '">🎯 ' + escapeHtml(String(goal.title || '').length > 22 ? String(goal.title).slice(0, 22) + '…' : String(goal.title || '')) + '</span>'
+          ${goal ? '<span class="tp-chip" title="هدف: ' + escapeHtml(goal.title) + '">' + escapeHtml(String(goal.title || '').length > 22 ? String(goal.title).slice(0, 22) + '…' : String(goal.title || '')) + '</span>'
               + (t.goal_action_kind === 'micro'
                 ? '<span class="tp-chip">اقدامک</span>'
                 : t.goal_action_kind === 'action'
@@ -4602,7 +4602,7 @@ function renderTodoList(options = {}) {
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${t.requires_report && t.requires_report !== 'none'?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
-        ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">📝 توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
+        ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
         ${_tpTodoFormChipsHtml(t)}
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
@@ -4655,12 +4655,12 @@ function renderTodoList(options = {}) {
   const _tpShToday = typeof _tpSharedDayStats === 'function' ? _tpSharedDayStats(today) : { total: 0, done: 0 };
   const _tpSortMode = _tpTodaySortMode();
   html += `<div class="tp-day-head">
-    <h3>امروز</h3>
+    <h3>امروز <span class="tp-day-date">${DateService.disp(today)}</span></h3>
     <span class="tp-day-sort" role="group" aria-label="ترتیب لیست امروز">
       <button type="button" class="${_tpSortMode === 'rank' ? 'is-on' : ''}" onclick="_tpSetTodaySort('rank')" title="کارهای شماره‌دار اول، به ترتیب اولویت">اولویت</button>
       <button type="button" class="${_tpSortMode === 'time' ? 'is-on' : ''}" onclick="_tpSetTodaySort('time')" title="همه کارها به ترتیب ساعت؛ شماره اولویت کنار کار می‌ماند">ساعت</button>
     </span>
-    <span>${_tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, DateService.disp(today))}</span>
+    <span>${_tpTodoProgressLabel(doneCnt + _tpShToday.done, todayTodos.length + _tpShToday.total, '')}</span>
   </div>`;
   if (todayTodos.length === 0) {
     html += `<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px;background:var(--bg2);border-radius:10px;margin-bottom:8px">
@@ -9940,7 +9940,7 @@ function _tpTodoProgressLabel(done, total, prefix) {
 function _tpTodoDoneToggle(open) { _tpTodoLsSet('tp_todo_done_open', open ? '1' : '0'); }
 
 // ۱۴۰۵/۰۹/۲۴: ترتیب لیست امروز — «اولویت» (شماره‌دارها اول) یا «ساعت» (همه به ترتیب زمان).
-function _tpTodaySortMode() { return _tpTodoLsGet('tp_todo_today_sort') === 'time' ? 'time' : 'rank'; }
+function _tpTodaySortMode() { return _tpTodoLsGet('tp_todo_today_sort') === 'rank' ? 'rank' : 'time'; }
 function _tpSetTodaySort(mode) { _tpTodoLsSet('tp_todo_today_sort', mode === 'time' ? 'time' : 'rank'); renderTodoList(); }
 // ردیف جمع‌شونده‌ی روتین‌های امروز: بسته که باشد، هر روتین یک تراشه با تیک سریع است؛ باز که باشد کارت‌های کامل.
 function _tpTodoRoutineGroupHtml(items, renderFn) {
