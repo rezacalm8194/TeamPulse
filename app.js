@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpaded2011ad';
+const TP_ASSET_V = 'tp78eea20acb';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -30706,11 +30706,23 @@ function _todoFormBadgeHtml(t) {
 }
 
 // "label: value" lines of a todo's form (filled fields + extra items).
+// ۱۴۰۵/۰۹/۲۴: تاریخ فرم (همیشه شمسی ذخیره می‌شود) در متن رویداد گوگل به تقویم حساب نوشته شود؛
+// حساب میلادی → 2026-12-18 (رقم لاتین، برای همه‌ی زبان‌ها خوانا)
+function _todoFormDateForAccount(v) {
+  try {
+    if (typeof DateService === 'undefined' || !DateService.isGregorian()) return v;
+    const p = _jalaliParse(v);
+    if (!p || p.length !== 3 || p.some(isNaN) || p[0] < 1300 || p[0] > 1600) return v;
+    const [gy, gm, gd] = jalaliToGregorian(p[0], p[1], p[2]);
+    return `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`;
+  } catch (e) { return v; }
+}
 function _todoFormLines(t) {
   const lines = [];
   if (t && t.form && Array.isArray(t.form.fields)) {
     t.form.fields.forEach(f => {
-      const v = _todoFormValue(t, f.id).trim();
+      let v = _todoFormValue(t, f.id).trim();
+      if (v && f.type === 'date') v = _todoFormDateForAccount(v);
       if (v) lines.push(`${f.label}: ${v}`);
     });
   }
