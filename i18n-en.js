@@ -8,6 +8,11 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    'دسته\u200cبندی': 'Categorize',
+    '📥 کارهای تازه از Google Calendar': '📥 New tasks from Google Calendar',
+    'همه «کاری» بمانند': 'Keep all as “Work”',
+    'ثبت دسته\u200cبندی': 'Save categories',
+    'دسته و فرم هر کار را انتخاب کن. کارهای «مشتریان» اگر شماره یا اسم کامل یک مشتری را داشته باشند، به پرونده\u200cاش وصل می\u200cشوند. برای اینکه رویدادهای یک تقویم همیشه خودکار دسته بگیرند، در تنظیمات ← Google Calendar برایش قانون بگذار.': 'Pick a category and form for each task. “Clients” tasks that contain a client’s number or full name are linked to that client’s file. To have a calendar’s events categorized automatically, add a rule for it in Settings → Google Calendar.',
     'بدون قانون (کاری)': 'No rule (Work)',
     'اعمال روی کارهای قبلی': 'Apply to earlier tasks',
     'رویدادهای تازه\u200cی هر تقویم با این دسته و فرم وارد شوند:': 'Import new events of each calendar with this category and form:',
@@ -669,6 +674,11 @@
     return ww.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
   }
   const TP_EN_PATTERNS = [
+    // ۱۴۰۵/۰۹/۲۴ صندوق «تازه از گوگل»
+    [/^📥 (\S+) کار تازه از Google Calendar هنوز دسته‌بندی نشده$/, (m, n) => `📥 ${n} new task(s) from Google Calendar not categorized yet`],
+    [/^(.+) \(پیشنهاد\)$/, (m, x) => { const t = tr(x); return t ? `${t} (suggested)` : null; }],
+    [/^(\S+) کار در دسته‌ی «کاری» ماند$/, (m, n) => `${n} task(s) kept as “Work”`],
+    [/^(\S+) کار دسته‌بندی شد( · (\S+) کار به مشتری وصل شد)?$/, (m, n, x, k) => `${n} task(s) categorized${k ? ` · ${k} linked to a client` : ''}`],
     // ۱۴۰۵/۰۹/۲۴ قانون تقویم گوگل
     [/^قانون این تقویم روی (\S+) کار قبلی که از آن آمده‌اند و هنوز دسته و فرم نگرفته‌اند اعمال شود؟$/, (m, n) => `Apply this calendar’s rule to ${n} earlier task(s) from it that have no category or form yet?`],
     [/^قانون روی (\S+) کار اعمال شد$/, (m, n) => `Rule applied to ${n} task(s)`],

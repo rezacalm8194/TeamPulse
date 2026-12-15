@@ -99,3 +99,29 @@ test('nothing selected or nothing to change gives a clear message', async () => 
   await ctx._saveTodoBulkForm();
   assert.match(ctx.toasts.at(-1)[1], /چیزی عوض نشد/);
 });
+
+// ۱۴۰۵/۰۹/۲۴: صندوق «تازه از گوگل»
+test('Google inbox lists untouched new imports and categorizes them with form and client link', () => {
+  const inbox = src.slice(src.indexOf('function _todoGcalInboxList()'), src.indexOf('function _tpTodoHeaderHtml(selDay)'));
+  const students = [{ id: 7, name: 'مریم', lname: 'اسرافیلیان', phone: '09120000007' }];
+  const todos = [
+    { id: 1, title: 'مشاوره 09120000007', gcal_inbox: true, gcal_guess: 'clients', category: 'general' },
+    { id: 2, title: 'دسته‌بندی‌شده', gcal_inbox: true, category: 'personal' },
+    { id: 3, title: 'پیاده‌روی', gcal_inbox: true, category: 'general' },
+  ];
+  const ctx = setup({ todos, students, selected: [] });
+  vm.runInContext(inbox, ctx);
+  assert.deepEqual(vm.runInContext('_todoGcalInboxList().map(t => t.id)', ctx), [1, 3]);
+  const row = (id, cat, form) => ({ dataset: { inboxId: String(id) }, querySelector: q => q === '[data-inbox-cat]' ? { value: cat } : { value: form } });
+  ctx.document.querySelectorAll = () => [row(1, 'clients', 'f1'), row(3, 'routine', '')];
+  vm.runInContext('_todoGcalInboxSave(false)', ctx);
+  assert.equal(todos[0].category, 'clients');
+  assert.equal(todos[0].form.id, 'f1');
+  assert.equal(todos[0].form_values.p, '09120000007');
+  assert.equal(todos[0].student_id, 7);
+  assert.equal(todos[2].category, 'routine');
+  assert.ok(!todos[0].gcal_inbox && !todos[2].gcal_inbox);
+  assert.match(ctx.toasts.at(-1)[1], /2 کار دسته‌بندی شد · 1 کار به مشتری وصل شد/);
+  const appSrc = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  assert.match(appSrc, /row\.gcal_inbox = true;/);
+});

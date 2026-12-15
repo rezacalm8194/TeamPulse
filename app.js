@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp4f6b7ba7c4';
+const TP_ASSET_V = 'tpaded2011ad';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7610,7 +7610,18 @@ const _gcal = {
       row.gcal_series_start = _gcalSeriesStartJalali(ev) || fields.date_jalali;
       row.gcal_series_allday = !!ev.start?.date;
     }
-    try { this._applyCalendarRule(row, calendarId); } catch (e) {}
+    let ruled = false;
+    try { ruled = !!this.calendarRule(calendarId) && this._applyCalendarRule(row, calendarId) !== null; } catch (e) {}
+    if (!ruled) {
+      // ۱۴۰۵/۰۹/۲۴: تقویم بی‌قانون → کار در صندوق «تازه از گوگل» می‌نشیند، با دسته‌ی پیشنهادی از روی متن
+      row.gcal_inbox = true;
+      try {
+        if (typeof _guessQuickTodoCategory === 'function') {
+          const g = _guessQuickTodoCategory(`${row.title || ''} ${String(row.note || '').slice(0, 300)}`, 'general');
+          if (g && g !== 'general') row.gcal_guess = g;
+        }
+      } catch (e) {}
+    }
     _db.todos.push(row);
     return 'created';
   },
