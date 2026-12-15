@@ -1205,11 +1205,13 @@ function _financeCustomerFilterHtml() {
 function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
   const t = _invoiceText;
   const tab = (id, label) => `<button class="${view === id ? 'active' : ''}" role="tab" aria-selected="${view === id}" onclick="_setSalesView('${id}')">${label}</button>`;
+  // Without the invoice module there is only one kind of sale, so no view switch.
+  const split = _moduleEnabled('invoices');
   return financeListHeaderHtml({ search, filters, sums,
-    lead: `<div class="payments-segmented" role="tablist" aria-label="${t('نمای فروش', 'Sales view')}">
+    lead: split ? `<div class="payments-segmented" role="tablist" aria-label="${t('نمای فروش', 'Sales view')}">
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
-    </div>`,
-    add: view === 'invoices' ? ['openInvoiceForm()', t('فاکتور جدید', 'New invoice')] : ['openGeneralPurchaseModal()', t('فروش تکی', 'Single sale')],
+    </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
+    add: view === 'invoices' ? ['openInvoiceForm()', t('فاکتور جدید', 'New invoice')] : ['openGeneralPurchaseModal()', split ? t('فروش تکی', 'Single sale') : t('فروش جدید', 'New sale')],
     placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری', 'Customer name'),
     tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('خدمات و محصولات', 'Products and services')}</button>` });
 }
@@ -1813,28 +1815,6 @@ function _paymentsHistoryStudentOptionsHtml() {
   ).join('')}`;
 }
 
-function paymentsHistoryFiltersHtml(search = '') {
-  const view = window._paymentsHistoryView || { studentId: '', range: 'all' };
-  const ranges = [
-    ['all', 'همه'],
-    ['this_month', 'این ماه'],
-    ['last_month', 'ماه قبل'],
-    ['last3', '۳ ماه اخیر'],
-    ['year', 'امسال'],
-  ];
-  const studentOpts = _paymentsHistoryStudentOptionsHtml();
-  const rangeChips = ranges.map(([id, label]) =>
-    `<button type="button" class="chip ${view.range === id ? 'active' : ''}" onclick="_setPaymentsHistoryRange('${id}')">${escapeHtml(label)}</button>`
-  ).join('');
-  return `<div class="payments-history-filters-wrap">
-    ${incomeInlineSearchHtml(search)}
-    <div class="payments-history-filters">
-      <select class="form-select payments-history-student" aria-label="فیلتر مشتری" onchange="_setPaymentsHistoryStudent(this.value)">${studentOpts}</select>
-      <div class="chip-bar payments-history-range">${rangeChips}</div>
-    </div>
-  </div>`;
-}
-
 function _setPaymentsHistoryStudent(id) {
   window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: id || '' };
   _paymentsListShown.payments = PAYMENTS_LIST_CHUNK;
@@ -1951,22 +1931,16 @@ async function renderPayments(search = '') {
     // With the invoice module on, invoices have their own view and are left out here.
     const split = _moduleEnabled('invoices');
     const historyView = window._paymentsHistoryView || {};
-    const totalHtml = split && !q && !historyView.studentId ? salesTotalHtml(packages, historyView.range || 'all') : '';
+    const totalHtml = !q && !historyView.studentId ? salesTotalHtml(packages, historyView.range || 'all') : '';
     if (split) packages = packages.filter(p => !p.invoice_id);
     if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
     const history = _filterPurchasesHistoryView(packages);
     packages = _sortPurchasesHistoryFirst(_groupPurchasesHistory(filterIncomeRows('purchases', history), history));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
-    const showColumn = { staff: !split || packages.some(p => p.staff_name), repeat: !split || packages.some(p => p.repeat_months > 0),
-      note: !split || packages.some(p => String(p.note || '').trim()) };
+    const showColumn = { staff: packages.some(p => p.staff_name), repeat: packages.some(p => p.repeat_months > 0),
+      note: packages.some(p => String(p.note || '').trim()) };
     const colSpan = 5 + Object.values(showColumn).filter(Boolean).length;
-    const header = split ? salesHeaderHtml('sales', { search, sums: totalHtml,
-      filters: _financeCustomerFilterHtml() })
-      : `<div class="table-header payments-history-header">
-        ${paymentsHistoryFiltersHtml(search)}
-        <span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span>
-        <div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button><button class="btn btn-primary btn-sm payment-header-add" title="افزودن خرید" onclick="openGeneralPurchaseModal()">+</button></div>
-      </div>`;
+    const header = salesHeaderHtml('sales', { search, sums: totalHtml, filters: _financeCustomerFilterHtml() });
 
     let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">${header}`;
 
@@ -1974,7 +1948,7 @@ async function renderPayments(search = '') {
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
 
     if (packages.length === 0) {
-      html += `<div class="empty"><span>🛒</span>${split ? 'فروش تکی پیدا نشد' : 'خریدی ثبت نشده'}</div>`;
+      html += `<div class="empty"><span>🛒</span>${split ? 'فروش تکی پیدا نشد' : 'فروشی پیدا نشد'}</div>`;
     } else if (compact) {
       html += '<div class="mpay-list">';
       for (const block of layout) {
@@ -2554,7 +2528,7 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
       <td data-label="مشتری" style="font-weight:500">${incomeFilterButton('student', r.student_id, `${r.name} ${r.lname}`.trim(), `${escapeHtml(r.name)} ${escapeHtml(r.lname)}`)}</td>
       <td data-label="بابت">${_reminderSubjectHtml(r)}${r.note ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(r.note)}</div>` : ''}</td>
       <td data-label="سررسید" style="white-space:nowrap">${_invoiceDisplayDate(r.due_date_jalali) || '—'}</td>
-      <td data-label="مانده"><div>${amount ? _moneyLabel(r.done ? amount : remaining, currency) : '—'}${notes.map(note => `<small class="reminder-note">${note}</small>`).join('')}</div></td>
+      <td data-label="مانده"><div class="reminder-amount">${amount ? _moneyLabel(r.done ? amount : remaining, currency) : '—'}${notes.map(note => `<small class="reminder-note">${note}</small>`).join('')}</div></td>
       ${showRepeat ? `<td data-label="تکرار" style="color:var(--text2);font-size:11px">${r.repeat_months > 0 ? (Number(r.repeat_months) === 1 ? t('ماهانه', 'Monthly') : `${t('هر', 'Every')} ${fmt(r.repeat_months)} ${t('ماه', 'months')}`) : t('یک‌بار', 'Once')}</td>` : ''}
       <td data-label="وضعیت"><span class="invoice-state receipt-${when.state}">${when.label}</span></td>
       <td data-label="عملیات"><div class="reminder-actions">
