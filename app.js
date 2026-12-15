@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe172004e39';
+const TP_ASSET_V = 'tp4f6b7ba7c4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -7610,8 +7610,50 @@ const _gcal = {
       row.gcal_series_start = _gcalSeriesStartJalali(ev) || fields.date_jalali;
       row.gcal_series_allday = !!ev.start?.date;
     }
+    try { this._applyCalendarRule(row, calendarId); } catch (e) {}
     _db.todos.push(row);
     return 'created';
+  },
+
+  // ۱۴۰۵/۰۹/۲۴: قانون هر تقویم گوگل — رویدادهای تازه‌ی این تقویم با این دسته و فرم وارد شوند
+  calendarRule(calendarId) {
+    const rules = _db._gcal_calendar_rules && typeof _db._gcal_calendar_rules === 'object' ? _db._gcal_calendar_rules : {};
+    const key = this._calId(calendarId);
+    const r = rules[key] || rules[String(calendarId || '')];
+    if (!r || (!r.category && !r.formId)) return null;
+    return r;
+  },
+  _applyCalendarRule(row, calendarId) {
+    const r = this.calendarRule(calendarId);
+    if (!r || !row) return false;
+    let changed = false;
+    if (['general', 'clients', 'routine', 'personal'].includes(r.category) && row.category !== r.category) { row.category = r.category; changed = true; }
+    if (r.formId && !row.form) {
+      const f = typeof _todoFormById === 'function' ? _todoFormById(r.formId) : null;
+      if (f) {
+        const snap = _todoFormSnapshot(f);
+        const values = { ...(row.form_values || {}) };
+        const phoneF = (snap.fields || []).find(x => x.type === 'phone');
+        const phone = _gcalPhoneIn(`${row.title || ''} ${row.note || ''}`);
+        if (phoneF && phone && !values[phoneF.id]) values[phoneF.id] = phone;
+        row.form = snap;
+        row.form_values = values;
+        if (!Array.isArray(row.form_extra)) row.form_extra = [];
+        changed = true;
+      }
+    }
+    // دسته‌ی مشتریان: اگر شماره یا اسم کامل یک مشتری موجود در رویداد هست، به پرونده‌اش وصل شود (پرونده‌ی تازه ساخته نمی‌شود)
+    if (row.category === 'clients' && row.student_id == null) {
+      const phone = _gcalPhoneIn(`${row.title || ''} ${row.note || ''}`);
+      const k = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
+      let s = k ? (_db.students || []).find(x => x && !x.deleted_at && String(x.phone || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '').slice(-10) === k) : null;
+      if (!s && typeof _tpQuickCustomerMatch === 'function') {
+        const sid = _tpQuickCustomerMatch(row.title || '');
+        s = sid != null ? (_db.students || []).find(x => Number(x.id) === Number(sid) && !x.deleted_at) : null;
+      }
+      if (s) { row.student_id = Number(s.id); changed = true; }
+    }
+    return changed;
   },
 
   // Events deleted in Google: imported todos go away, TeamPulse todos are unlinked.
@@ -33980,6 +34022,76 @@ function _gcalImportSourceHtml() {
   </div>`;
 }
 
+// اولین چیزی شبیه شماره تلفن در متن رویداد (۸ تا ۱۵ رقم)
+function _gcalPhoneIn(text) {
+  const s = String(text || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const re = /(?:\+|00)?\d[\d\s\-()]{6,18}\d/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const digits = m[0].replace(/\D/g, '');
+    if (digits.length >= 8 && digits.length <= 15) return m[0].replace(/[\s()-]/g, '');
+  }
+  return '';
+}
+
+// ۱۴۰۵/۰۹/۲۴: قانون هر تقویم (دسته و فرم رویدادهای تازه)
+const _GCAL_RULE_CATS = [['', 'بدون قانون (کاری)'], ['general', 'کاری'], ['clients', 'مشتریان'], ['routine', 'روتین'], ['personal', 'شخصی']];
+function _gcalCalendarRulesHtml() {
+  if (_gcal.requiresTeamOwnerCalendar && _gcal.requiresTeamOwnerCalendar()) return '';
+  const ids = _gcal.importCalendarIds ? _gcal.importCalendarIds() : [_gcal.calendarId()];
+  const forms = typeof _todoForms === 'function' ? _todoForms() : [];
+  const rows = ids.map(id => {
+    const r = _gcal.calendarRule(id) || {};
+    const enc = encodeURIComponent(id);
+    const catSel = `<select class="form-input" style="max-width:150px;height:34px;padding:4px 8px" onchange="gcalSetCalendarRuleUI(decodeURIComponent('${enc}'),'category',this.value)">
+      ${_GCAL_RULE_CATS.map(([k, l]) => `<option value="${k}" ${String(r.category || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const formSel = forms.length ? `<select class="form-input" style="max-width:170px;height:34px;padding:4px 8px" onchange="gcalSetCalendarRuleUI(decodeURIComponent('${enc}'),'formId',this.value)">
+      <option value="">بدون فرم</option>
+      ${forms.map(f => `<option value="${escapeHtml(String(f.id))}" ${String(r.formId || '') === String(f.id) ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}</select>` : '';
+    const applyBtn = (r.category || r.formId) ? `<button class="btn btn-ghost btn-sm" onclick="gcalApplyCalendarRuleUI(decodeURIComponent('${enc}'))">اعمال روی کارهای قبلی</button>` : '';
+    return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 0">
+      <span style="min-width:140px;font-size:13px">${escapeHtml(_gcal.calendarLabel ? _gcal.calendarLabel(id) : id)}</span>
+      <span style="font-size:12px;color:var(--text3)">←</span>${catSel}${formSel}${applyBtn}</div>`;
+  }).join('');
+  return `<div style="margin-top:12px">
+    <div style="font-size:13px;opacity:.85;margin-bottom:2px">رویدادهای تازه‌ی هر تقویم با این دسته و فرم وارد شوند:</div>
+    ${rows}
+    <div style="font-size:12px;opacity:.7;margin-top:2px">در دسته‌ی «مشتریان»، اگر شماره یا اسم کامل یک مشتری در رویداد باشد، کار خودکار به پرونده‌اش وصل می‌شود.</div>
+  </div>`;
+}
+function gcalSetCalendarRuleUI(calendarId, field, value) {
+  const rules = _db._gcal_calendar_rules && typeof _db._gcal_calendar_rules === 'object' ? { ..._db._gcal_calendar_rules } : {};
+  const key = _gcal._calId(calendarId);
+  const r = { ...(rules[key] || {}) };
+  if (value) r[field] = String(value); else delete r[field];
+  if (r.category || r.formId) rules[key] = r; else delete rules[key];
+  _db._gcal_calendar_rules = rules;
+  _save(false);
+  showToast('قانون این تقویم ذخیره شد؛ رویدادهای تازه با آن وارد می‌شوند', 'success');
+  renderSettings();
+}
+// کارهای قبلی همین تقویم که هنوز دست‌نخورده‌اند (دسته‌ی کاری، بدون فرم، بدون مشتری)
+function _gcalRuleCandidates(calendarId) {
+  const key = _gcal._calId(calendarId);
+  return (_db.todos || []).filter(t => t && !t.archived && !t._snapshot && !t._occurrence &&
+    (t.source === 'google_calendar' || t.gcal_import_id) &&
+    _gcal._calId(t.gcal_calendar_id || calendarId) === key &&
+    !t.form && (!t.category || t.category === 'general') && t.student_id == null);
+}
+async function gcalApplyCalendarRuleUI(calendarId) {
+  const list = _gcalRuleCandidates(calendarId);
+  if (!list.length) { showToast('کار قبلیِ دست‌نخورده‌ای از این تقویم پیدا نشد', 'warning'); return; }
+  const ok = await tpConfirm(`قانون این تقویم روی ${fa(list.length)} کار قبلی که از آن آمده‌اند و هنوز دسته و فرم نگرفته‌اند اعمال شود؟`, { okText: 'اعمال شود', title: 'اعمال قانون تقویم' });
+  if (!ok) return;
+  const now = new Date().toISOString();
+  let n = 0;
+  list.forEach(t => { if (_gcal._applyCalendarRule(t, calendarId)) { t.updated_at = now; n++; } });
+  _save();
+  try { _syncToServer(); } catch (e) {}
+  showToast(`قانون روی ${fa(n)} کار اعمال شد`, 'success');
+  renderSettings();
+}
+
 // Google Calendar connect UI
 function _gcalCalendarSelectHtml() {
   const calendars = _db._gcal_calendars || [];
@@ -33999,6 +34111,7 @@ function _gcalCalendarSelectHtml() {
         <button class="btn btn-ghost" onclick="gcalRefreshCalendarsUI()">↻ بروزرسانی لیست</button>
       </div>
       ${_gcalImportCalendarsHtml(rows, selected)}
+      ${_gcalCalendarRulesHtml()}
     </div>`;
 }
 // ۱۴۰۵/۰۹/۲۱: وارد کردن از چند تقویم؛ کارهای تازه همچنان فقط در تقویم مقصد ثبت می‌شوند
