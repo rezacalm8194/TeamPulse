@@ -57,3 +57,4 @@ logs/
 
 # Claude backups and working files (not needed on the server)
 Claude outputs/
+/teampulse/
