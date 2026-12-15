@@ -9227,8 +9227,12 @@ function _tpTodoSetCat(key) {
 }
 // ۱۴۰۵/۰۹/۲۴: وقتی دسته‌ای انتخاب شده، «+» نوار بالا اسم و رنگ همان دسته را می‌گیرد («+ روتین»).
 function _tpSyncTopbarAdd() {
-  const btn = document.querySelector('#topbar-actions .todo-topbar-add');
+  let btn = document.querySelector('#topbar-actions .todo-topbar-add, .topbar > .todo-topbar-add');
   if (!btn) return;
+  // «+» درست کنار عنوان صفحه و قبل از ذره‌بین جست‌وجو (ذره‌بین قبل از #topbar-actions قرار دارد).
+  const actions = document.getElementById('topbar-actions');
+  const title = document.getElementById('page-title');
+  if (actions && title && title.parentNode === actions.parentNode && btn.parentNode !== actions.parentNode) title.after(btn);
   const category = _TP_TODO_CATS.find(c => c.key === (_tpTodoCat === 'work' ? 'general' : _tpTodoCat) && c.key !== 'all');
   const label = category ? 'افزودن کار در دستهٔ ' + category.label : 'افزودن کار';
   btn.classList.toggle('is-category', !!category);
@@ -9430,7 +9434,7 @@ function _tpTodoHeaderHtml(selDay) {
 // تقویم ادغام‌شده در فهرست کارها (۱۴۰۵/۰۹/۱۲): نوار هفته با کلیک روی عنوان ماه
 // به تقویم ماه و سال باز می‌شود؛ نقطه‌ها هم‌رنگ دسته‌بندی کارها هستند.
 // ═══════════════════════════════════════════════════════════════════════════
-var _tpTodoCalMode = 'month'; // week | month | year
+var _tpTodoCalMode = 'month'; // month | year (۱۴۰۵/۰۹/۲۴: هفته حذف شد)
 var _tpTodoCalYM = null;     // {y, m} در تقویم حساب (شمسی یا میلادی)
 var _tpTodoCalRepeats = _tpTodoLsGet('tp_todo_cal_repeats') === '1';
 // ۱۴۰۵/۰۹/۲۱: نمای ماهانه‌ی «جزئیات» (عنوان و ساعت کارها داخل خانه‌ی روز، مثل گوگل کلندر)
@@ -9471,7 +9475,8 @@ function _tpTodoCalCurYM() {
 }
 function _tpTodoCalSetMode(mode) {
   _tpTodoCalAnimate = _tpTodoCalMode === 'week' && mode !== 'week';
-  _tpTodoCalMode = (mode === 'month' || mode === 'year') ? mode : 'week';
+  // ۱۴۰۵/۰۹/۲۴: نمای «هفته» حذف شد؛ هر درخواست هفته به ماه می‌رود.
+  _tpTodoCalMode = mode === 'year' ? 'year' : 'month';
   if (_tpTodoCalMode === 'week') _tpTodoCalYM = null;
   else _tpTodoCalCurYM();
   _tpTodoRerender();
@@ -9589,7 +9594,7 @@ function _tpTodoCalEsc(ev) {
     _tpTodoCalGo(visual * (_tpTodoCalRtl() ? -1 : 1));
     return;
   }
-  if (ev && ev.key === 'Escape' && _tpTodoCalMode !== 'week') _tpTodoCalSetMode('week');
+  if (ev && ev.key === 'Escape' && _tpTodoCalMode === 'year') _tpTodoCalSetMode('month');
 }
 
 // شمارش کارها در بازه‌ی [fromKey, toKey] به تفکیک دسته (با رعایت فیلتر دسته‌بندی)
@@ -9808,7 +9813,7 @@ function _tpTodoCalPanelHtml() {
   const label = isYear ? `سال ${fa(ym.y)}` : DateService.monthLabel(ym);
   const today = DateService.currentMonth();
   const onToday = _tpTodoIsTodayView() && (isYear ? ym.y === today.y : DateService.sameMonth(ym, today));
-  const seg = ['week', 'month', 'year'].map(m => {
+  const seg = ['month', 'year'].map(m => {
     const lbl = m === 'week' ? 'هفته' : (m === 'month' ? 'ماه' : 'سال');
     return `<button type="button" class="${_tpTodoCalMode === m ? 'is-on' : ''}" onclick="_tpTodoCalSetMode('${m}')" aria-pressed="${_tpTodoCalMode === m}">${lbl}</button>`;
   }).join('');
@@ -9825,7 +9830,7 @@ function _tpTodoCalPanelHtml() {
         <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}" title="${isYear ? 'سال قبل' : 'ماه قبل'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button type="button" class="tp-cal-title" onclick="_tpTodoCalCycle()" title="${isYear ? 'نمای ماه' : 'نمای سال'}">${label}</button>
         <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(1)" aria-label="${isYear ? 'سال بعد' : 'ماه بعد'}" title="${isYear ? 'سال بعد' : 'ماه بعد'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        ${onToday ? '' : '<button type="button" class="tp-wk-today" onclick="_tpTodoCalToday()">امروز</button>'}
+        ${onToday ? '' : '<button type="button" class="tp-wk-today tp-cal-today-mini" onclick="_tpTodoCalToday()" title="برگشت به امروز">امروز</button>'}
       </div>
       <div class="tp-cal-tools">
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
@@ -11311,19 +11316,34 @@ if (typeof document !== 'undefined' && !window._tpCalOptionsOutsideBound) {
 
 // ۱۴۰۵/۰۹/۲۴: مناسبت‌ها و یادآورهای روزِ انتخاب‌شده با اسم، زیر نوار امروز (روی تقویم فقط نقطه بودند).
 function _tpTodoDayExtrasHtml(day) {
-  let occ = [], rem = [];
+  let occ = [], pay = [], keys = [];
   try { occ = _tpTodoCalOccasions(day) || []; } catch (e) {}
-  try { if (typeof _todoCalendarPaymentReminders === 'function') rem = rem.concat(_todoCalendarPaymentReminders(day, true)); } catch (e) {}
-  try { if (typeof _todoCalendarKeyEvents === 'function') rem = rem.concat(_todoCalendarKeyEvents(day, true)); } catch (e) {}
-  if (!occ.length && !rem.length) return '';
-  const remTitle = r => {
-    const t = String(r.title || r.text || r.label || r.note || 'یادآور').trim();
-    const who = String(r._personName || '').trim();
-    return who && !t.includes(who) ? `${t} — ${who}` : t;
-  };
-  const items = occ.map(e => ({ k: 'occ', t: String(e.title || '').trim() })).filter(x => x.t)
-    .concat(rem.map(r => ({ k: 'rem', t: remTitle(r) })));
+  try { if (typeof _todoCalendarPaymentReminders === 'function') pay = _todoCalendarPaymentReminders(day, true) || []; } catch (e) {}
+  try { if (typeof _todoCalendarKeyEvents === 'function') keys = _todoCalendarKeyEvents(day, true) || []; } catch (e) {}
+  if (!occ.length && !pay.length && !keys.length) return '';
+  const cut = (v, n) => { v = String(v || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n) + '…' : v; };
+  const staffName = id => { const st = (_db.staff || []).find(x => String(x.id) === String(id)); return st ? `${st.name || ''} ${st.lname || ''}`.trim() : ''; };
+  const items = [];
+  occ.forEach(e => { const t = String(e.title || '').trim(); if (t) items.push({ k: 'occ', label: 'مناسبت', text: cut(t, 30), full: t, on: '' }); });
+  pay.forEach(r => {
+    if (r._calendarReminderKind === 'staff') {
+      const who = staffName(r.staff_id) || cut(r.title || r.text, 20) || 'پرسنل';
+      items.push({ k: 'rem', label: 'پرداخت به پرسنل', text: who, full: [who, r.title, r.note].filter(Boolean).join(' · '), on: `goStudentSection('staff')` });
+    } else {
+      const who = r._personName || '';
+      const what = cut(r.title || r.text || r.note, 22);
+      items.push({ k: 'rem', label: 'سررسید پرداخت', text: who || what || 'مشتری', full: [who, r.title, r.note].filter(Boolean).join(' · '), on: r.student_id != null ? `openStudentDetail(${Number(r.student_id)})` : '' });
+    }
+  });
+  keys.forEach(e => {
+    const who = e._personName || '';
+    const what = cut(e.title || e.text, who ? 18 : 28);
+    items.push({ k: 'key', label: 'رویداد مهم', text: who ? `${who}: ${what}` : what, full: [who, String(e.title || e.text || '').replace(/<[^>]*>/g, ' ')].filter(Boolean).join(' · '), on: `_openTodoCalendarKeyEvent('${_tpOnclickStr(e.id)}')` });
+  });
   const shown = items.slice(0, 4);
   const more = items.length - shown.length;
-  return `<div class="tp-day-extras">${shown.map(x => `<span class="tp-dx is-${x.k}" title="${escapeHtml(x.t)}"><i>${x.k === 'occ' ? 'مناسبت' : 'یادآور'}</i>${escapeHtml(x.t.length > 40 ? x.t.slice(0, 40) + '…' : x.t)}</span>`).join('')}${more > 0 ? `<span class="tp-dx is-more" title="${escapeHtml(items.slice(4).map(x => x.t).join('\n'))}">+${fa(more)}</span>` : ''}</div>`;
+  const chip = x => x.on
+    ? `<button type="button" class="tp-dx is-${x.k}" onclick="${x.on}" title="${escapeHtml(x.full)}"><i>${x.label}</i>${escapeHtml(x.text)}</button>`
+    : `<span class="tp-dx is-${x.k}" title="${escapeHtml(x.full)}"><i>${x.label}</i>${escapeHtml(x.text)}</span>`;
+  return `<div class="tp-day-extras">${shown.map(chip).join('')}${more > 0 ? `<span class="tp-dx is-more" title="${escapeHtml(items.slice(4).map(x => x.label + ': ' + x.full).join('\n'))}">+${fa(more)}</span>` : ''}</div>`;
 }

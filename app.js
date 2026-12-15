@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp260f9233b0';
+const TP_ASSET_V = 'tp9ad72184d4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22977,6 +22977,8 @@ function updateTopbarActions(html) {
   const prevPos = prev ? prev.selectionStart : null;
   
   document.getElementById('topbar-actions').innerHTML = html;
+  // «+» فهرست کارها که کنار عنوان منتقل شده، با عوض شدن صفحه برداشته می‌شود (۱۴۰۵/۰۹/۲۴).
+  document.querySelectorAll('.topbar > .todo-topbar-add').forEach(n => n.remove());
   _tpPlacePageSearch();
   
   // Restore search focus after rebuild — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود

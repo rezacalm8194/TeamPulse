@@ -7546,16 +7546,15 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 }
 
 /* ۱۴۰۵/۰۹/۲۴: «+» افزودن کار در نوار بالا، کنار عنوان؛ بقیه دکمه‌ها سمت مقابل */
-.topbar-actions:has(.todo-topbar-add){flex:1 1 auto;margin-right:0}
-.todo-topbar-add{flex:0 0 auto;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:11px;background:#6754db;color:#fff;font:700 22px/1 var(--font);cursor:pointer;margin-inline-end:auto}
+.todo-topbar-add{flex:0 0 auto;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:11px;background:#6754db;color:#fff;font:700 22px/1 var(--font);cursor:pointer}
 .todo-topbar-add:hover{background:#5845c7}
 @media (max-width:480px){
-  .topbar-actions:has(.todo-topbar-add) .todo-archive-btn{display:none}
+  .topbar:has(.todo-topbar-add) .todo-archive-btn{display:none}
   .todo-topbar-add{width:34px;height:34px;font-size:20px;border-radius:10px}
 }
 @media (max-width:400px){
   .topbar:has(.todo-topbar-add) .page-title{display:none}
-  .topbar-actions:has(.todo-topbar-add) .todo-topbar-tabs button{padding:6px 7px !important;font-size:10.5px}
+  .topbar:has(.todo-topbar-add) .todo-topbar-tabs button{padding:6px 7px !important;font-size:10.5px}
 }
 
 /* ۱۴۰۵/۰۹/۲۴ (ادامه): منوی ⋯ بالای نوار دسته‌ها؛ دسته‌ها رنگی؛ «+ دسته»؛ مناسبت‌ها و یادآورهای روز */
@@ -7572,3 +7571,10 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-dx.is-occ i{color:#f87171}
 .tp-dx.is-rem i{color:#fbbf24}
 .tp-dx.is-more{color:var(--text3)}
+
+/* ۱۴۰۵/۰۹/۲۴: دکمه «امروز» تقویم کوچک، تا ماه/سال و ⋯ به خط بعد نروند؛ تراشه‌های یادآور قابل کلیک */
+.tp-cal-today-mini{padding:2px 8px;font-size:10.5px;margin-inline-start:2px}
+@media (max-width:480px){.tp-cal-head{flex-wrap:nowrap;gap:6px}.tp-cal-nav .tp-cal-title{padding-inline:6px}}
+button.tp-dx{font-family:var(--font);cursor:pointer}
+button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
+.tp-dx.is-key i{color:#fbbf24}
