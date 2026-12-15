@@ -120,5 +120,5 @@ test('calendar rule sets category, form (with phone) and links an existing clien
   const other = { title: 'x', category: 'general' };
   assert.equal(vm.runInContext('(r => g._applyCalendarRule(r, "other@group"))', ctx)(other), false);
   assert.equal(other.category, 'general');
-  assert.match(app, /try \{ this\._applyCalendarRule\(row, calendarId\); \} catch \(e\) \{\}\n    _db\.todos\.push\(row\);/);
+  assert.match(app, /this\._applyCalendarRule\(row, calendarId\)/);
 });

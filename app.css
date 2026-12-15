@@ -7593,3 +7593,12 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 /* ۱۴۰۵/۰۹/۲۴ ویرایش گروهی کارها */
 .tp-bulk-tag { font-size:10.5px; color:var(--text3); background:rgba(255,255,255,.06); border:1px solid var(--border); border-radius:999px; padding:1px 7px; white-space:nowrap; }
 .tp-bulk-cust-results { display:flex; flex-direction:column; gap:4px; margin-top:4px; }
+/* ۱۴۰۵/۰۹/۲۴ صندوق «تازه از گوگل» */
+.tp-gcal-inbox { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 10px; padding:9px 12px; border:1px solid rgba(96,165,250,.35); border-radius:12px; background:rgba(96,165,250,.08); font-size:13px; }
+.tp-gcal-inbox > span { flex:1; min-width:180px; }
+.tp-gcal-inbox-row { display:grid; grid-template-columns:minmax(140px,1fr) 130px 150px; gap:8px; align-items:center; padding:7px 0; border-top:1px solid var(--border); }
+.tp-gcal-inbox-row .form-input { height:34px; padding:4px 8px; }
+.tp-gcal-inbox-title { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.tp-gcal-inbox-title b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tp-gcal-inbox-title small { color:var(--text3); font-size:11px; }
+@media (max-width:600px) { .tp-gcal-inbox-row { grid-template-columns:1fr 1fr; } .tp-gcal-inbox-title { grid-column:1 / -1; } }

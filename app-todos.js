@@ -2383,7 +2383,7 @@ async function _saveTodoBulkForm() {
       }
       if (s && !s.deleted_at) { t.student_id = Number(s.id); linked++; touched = true; }
     }
-    if (touched) { t.updated_at = now; changed.push(t); }
+    if (touched) { delete t.gcal_inbox; delete t.gcal_guess; t.updated_at = now; changed.push(t); }
   }
   if (!changed.length) {
     showToast(skippedForm ? `چیزی عوض نشد: ${fa(skippedForm)} کار فرم دیگری دارند (برای عوض کردنشان تیک «فرم … هم عوض شود» را بزن).` : 'چیزی عوض نشد: کارهای انتخاب‌شده همین دسته و فرم را دارند.', 'error');
@@ -9611,6 +9611,115 @@ function _tpTodoCatChipsHtml(index, selDay) {
   return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>${workOn ? `<div class="tp-cat-chips" role="group" aria-label="فیلتر کارهای کاری">${workFilters}</div>` : ''}`;
 }
 
+// ── صندوق «تازه از گوگل» (۱۴۰۵/۰۹/۲۴) ─────────────────────────────────────────
+// کارهای تازه‌ای که از تقویمِ بی‌قانون آمده‌اند و هنوز دست‌نخورده‌اند (دسته‌ی کاری، بی‌فرم، بی‌مشتری).
+function _todoGcalInboxList() {
+  return (_db.todos || []).filter(t => t && t.gcal_inbox && !t.archived && !t.done && !t._snapshot && !t._occurrence &&
+    !t.form && (!t.category || t.category === 'general') && t.student_id == null && _todoCanEdit(t));
+}
+function _todoGcalInboxDismissKey() { return 'tp_gcal_inbox_later_' + (_sbUser?.id || ''); }
+function _todoGcalInboxStripHtml() {
+  try {
+    if (_isTeamGuest() || window._impersonating) return '';
+    const n = _todoGcalInboxList().length;
+    if (!n) return '';
+    let later = 0;
+    try { later = Number(sessionStorage.getItem(_todoGcalInboxDismissKey()) || 0); } catch (e) {}
+    if (later >= n) return '';
+    return `<div class="tp-gcal-inbox" role="status">
+      <span>📥 ${fa(n)} کار تازه از Google Calendar هنوز دسته‌بندی نشده</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="_todoGcalInboxOpen()">دسته‌بندی</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_todoGcalInboxLater(${n})">بعداً</button>
+    </div>`;
+  } catch (e) { return ''; }
+}
+function _todoGcalInboxLater(n) {
+  try { sessionStorage.setItem(_todoGcalInboxDismissKey(), String(n)); } catch (e) {}
+  _tpTodoRerender();
+}
+function _todoGcalInboxDefaultForm(cat) {
+  try {
+    const rec = (typeof _tpCatDefaultsAll === 'function' ? _tpCatDefaultsAll() : {})[cat];
+    const id = rec && rec.formId && rec.formId !== 'none' ? rec.formId : '';
+    return id && _todoFormById(id) ? String(id) : '';
+  } catch (e) { return ''; }
+}
+function _todoGcalInboxOpen() {
+  const list = _todoGcalInboxList();
+  if (!list.length) { _tpTodoRerender(); return; }
+  const forms = _todoForms();
+  const cats = _TP_TODO_CATS.filter(c => c.key !== 'all');
+  const rows = list.map(t => {
+    const guess = t.gcal_guess && cats.some(c => c.key === t.gcal_guess) ? t.gcal_guess : 'general';
+    const formId = _todoGcalInboxDefaultForm(guess);
+    const date = _todoScheduledDate(t);
+    const id = escapeHtml(String(t.id));
+    return `<div class="tp-gcal-inbox-row" data-inbox-id="${id}">
+      <div class="tp-gcal-inbox-title"><b>${escapeHtml(t.title || 'کار بدون عنوان')}</b>${date ? `<small>${escapeHtml(DateService.disp(date))}${t.time ? ' · ' + escapeHtml(t.time) : ''}</small>` : ''}</div>
+      <select class="form-input" data-inbox-cat onchange="_todoGcalInboxCatChanged(this)">
+        ${cats.map(c => `<option value="${c.key}" ${c.key === guess ? 'selected' : ''}>${c.label}${c.key === guess && guess !== 'general' ? ' (پیشنهاد)' : ''}</option>`).join('')}
+      </select>
+      ${forms.length ? `<select class="form-input" data-inbox-form onchange="_todoGcalInboxFormTouched(this)">
+        <option value="">بدون فرم</option>
+        ${forms.map(f => `<option value="${escapeHtml(String(f.id))}" ${String(f.id) === formId ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
+      </select>` : ''}
+    </div>`;
+  }).join('');
+  openModal('📥 کارهای تازه از Google Calendar', `<div id="tp-gcal-inbox-form">
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">دسته و فرم هر کار را انتخاب کن. کارهای «مشتریان» اگر شماره یا اسم کامل یک مشتری را داشته باشند، به پرونده‌اش وصل می‌شوند. برای اینکه رویدادهای یک تقویم همیشه خودکار دسته بگیرند، در تنظیمات ← Google Calendar برایش قانون بگذار.</div>
+    <div style="max-height:55vh;overflow:auto">${rows}</div>
+  </div>`, [
+    { label:'همه «کاری» بمانند', cls:'btn-ghost', action:'_todoGcalInboxSave(true)' },
+    { label:'ثبت دسته‌بندی', cls:'btn-primary', action:'_todoGcalInboxSave(false)' },
+  ]);
+}
+function _todoGcalInboxFormTouched(sel) { sel.dataset.touched = '1'; }
+function _todoGcalInboxCatChanged(sel) {
+  const row = sel.closest('[data-inbox-id]');
+  const formSel = row && row.querySelector('[data-inbox-form]');
+  if (!formSel || formSel.dataset.touched) return;
+  formSel.value = _todoGcalInboxDefaultForm(sel.value);
+}
+function _todoGcalInboxSave(keepAll) {
+  const now = new Date().toISOString();
+  const changed = [];
+  let linked = 0;
+  document.querySelectorAll('#tp-gcal-inbox-form [data-inbox-id]').forEach(row => {
+    const t = (_db.todos || []).find(x => String(x.id) === row.dataset.inboxId);
+    if (!t || !_todoCanEdit(t)) return;
+    if (!keepAll) {
+      const cat = row.querySelector('[data-inbox-cat]')?.value || 'general';
+      const formId = row.querySelector('[data-inbox-form]')?.value || '';
+      if (_TP_TODO_CATS.some(c => c.key === cat && c.key !== 'all')) t.category = cat;
+      const form = formId ? _todoFormById(formId) : null;
+      if (form && !t.form) {
+        const snap = _todoFormSnapshot(form);
+        const values = { ...(t.form_values || {}) };
+        const phoneF = (snap.fields || []).find(f => f.type === 'phone');
+        const p = _todoBulkPhoneIn(`${t.title || ''} ${t.note || ''}`);
+        if (phoneF && p && !values[phoneF.id]) values[phoneF.id] = p;
+        t.form = snap;
+        t.form_values = values;
+        if (!Array.isArray(t.form_extra)) t.form_extra = [];
+      }
+      if (t.category === 'clients' && t.student_id == null) {
+        const s = _todoBulkAutoCustomer(t);
+        if (s) { t.student_id = Number(s.id); linked++; }
+      }
+    }
+    delete t.gcal_inbox;
+    delete t.gcal_guess;
+    t.updated_at = now;
+    changed.push(t);
+  });
+  if (!changed.length) { closeModal(); return; }
+  _save(true, { scheduleServerSync: false });
+  changed.forEach(t => { void _syncTodoDelta(t, 'edit'); });
+  closeModal();
+  _tpTodoRerender();
+  showToast(keepAll ? `${fa(changed.length)} کار در دسته‌ی «کاری» ماند` : `${fa(changed.length)} کار دسته‌بندی شد` + (linked ? ` · ${fa(linked)} کار به مشتری وصل شد` : ''), 'success');
+}
+
 function _tpTodoHeaderHtml(selDay) {
   const days = _tpTodoWeekDays();
   const all = days.slice();
@@ -9630,7 +9739,7 @@ function _tpTodoHeaderHtml(selDay) {
     const prog = info.total ? (info.done >= info.total ? '<b class="tp-db-done">✓</b>' : `<b>${fa(info.done)}/${fa(info.total)}</b>`) : '';
     head = `<h3 class="tp-db-title">${escapeHtml(info.title || 'امروز')} <span class="tp-db-date">${dateHtml}</span>${prog ? `<span class="tp-db-prog" title="${fa(info.done)} از ${fa(info.total)} انجام شد">· ${prog}</span>` : ''}</h3>`;
   }
-  return `<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}${info ? ' has-daybar' : ''}">${info ? (() => { const all = _tpTodoCatChipsHtml(index, selDay); const cut = all.indexOf('<div class="tp-cat-chips" role="group"'); return `<div class="tp-day-bar">${head}${cut > 0 ? all.slice(0, cut) : all}</div>${cut > 0 ? all.slice(cut) : ''}`; })() : _tpTodoCatChipsHtml(index, selDay)}</div>`;
+  return `${_todoGcalInboxStripHtml()}<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}${info ? ' has-daybar' : ''}">${info ? (() => { const all = _tpTodoCatChipsHtml(index, selDay); const cut = all.indexOf('<div class="tp-cat-chips" role="group"'); return `<div class="tp-day-bar">${head}${cut > 0 ? all.slice(0, cut) : all}</div>${cut > 0 ? all.slice(cut) : ''}`; })() : _tpTodoCatChipsHtml(index, selDay)}</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
