@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp16074188ab';
+const TP_ASSET_V = 'tp49e3d50511';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -22979,6 +22979,8 @@ function updateTopbarActions(html) {
   document.getElementById('topbar-actions').innerHTML = html;
   // «+» فهرست کارها که کنار عنوان منتقل شده، با عوض شدن صفحه برداشته می‌شود (۱۴۰۵/۰۹/۲۴).
   document.querySelectorAll('.topbar > .todo-topbar-add').forEach(n => n.remove());
+  // همان لحظه کنار عنوان و با حالت دسته‌ی فعلی قرار می‌گیرد (نه با تأخیر) تا جابه‌جایی دیده نشود.
+  if (typeof _tpSyncTopbarAdd === 'function') { try { _tpSyncTopbarAdd(); } catch (e) {} }
   _tpPlacePageSearch();
   
   // Restore search focus after rebuild — فقط اگه قبلاً واقعاً متن جستجو وارد شده بود
@@ -23047,6 +23049,9 @@ function _tpPlacePageSearch(contentRendered = false) {
   slot.dataset.page = currentPage;
   slot.dataset.source = inline ? 'inline' : 'topbar';
   slot.hidden = false;
+  // امور مشتریان روی گوشی (۱۴۰۵/۰۹/۲۴): جستجوی سراسری 🔍 بالای صفحه همین کار را می‌کند
+  // (انتخاب مشتری ← رفتن به ستونش)؛ کادر بزرگ جستجوی صفحه فقط جا می‌گرفت.
+  slot.classList.toggle('tp-search-mobile-hidden', currentPage === 'students');
   if (focused) input.focus({ preventScroll: true });
 }
 
