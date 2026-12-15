@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf1c30ce904';
+const TP_ASSET_V = 'tp8ff0b70aae';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -8348,7 +8348,7 @@ const _PAGE_DOCUMENT_PARTS = {
   calendar: ['todos', 'todo_calendar_events', 'sessions', 'habits', 'habit_logs', 'reminders', 'staff_reminders', 'key_events', 'students'],
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
-  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'financial_accounts', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'students', 'packages'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
@@ -22994,7 +22994,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()],['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
