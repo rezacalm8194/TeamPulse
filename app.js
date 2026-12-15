@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp78eea20acb';
+const TP_ASSET_V = 'tpf1c30ce904';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -17247,30 +17247,6 @@ async function renderSettings() {
   </div>
 
   <div class="settings-pane ${_settingsActiveTab==='connections'?'active':''}" id="pane-connections">
-    <div class="detail-section" id="bale-pay-settings">
-      <h3>بله‌پی — لینک پرداخت</h3>
-      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">
-        توکن بازو و توکن پرداخت کیف‌پولی را از <span dir="ltr">@BotFather</span> در بله بگیرید. این اسرار فقط روی سرور ذخیره می‌شوند و با موبایل همگام نمی‌شوند.
-        برای تست می‌توانید توکن پرداخت را خالی بگذارید تا از حالت آزمایشی استفاده شود.
-      </p>
-      <div id="bale-pay-status" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.8">در حال بررسی اتصال…</div>
-      <div class="form-grid">
-        <div class="form-group full">
-          <label class="form-label" for="bale-bot-token">توکن بازو (Bot Token)</label>
-          <input class="form-input" id="bale-bot-token" type="password" autocomplete="off" dir="ltr" placeholder="از BotFather">
-        </div>
-        <div class="form-group full">
-          <label class="form-label" for="bale-provider-token">توکن پرداخت کیف‌پولی (Provider Token)</label>
-          <input class="form-input" id="bale-provider-token" type="password" autocomplete="off" dir="ltr" placeholder="خالی = حالت تست WALLET-TEST">
-        </div>
-      </div>
-      <div class="modal-actions" style="justify-content:flex-start;margin-top:14px;gap:8px;flex-wrap:wrap">
-        <button class="btn btn-primary" onclick="saveBalePayCredentials()">ذخیره اتصال بله‌پی</button>
-        <button class="btn btn-ghost" onclick="registerBalePayWebhook()">ثبت وب‌هوک</button>
-        <button class="btn btn-ghost" onclick="disconnectBalePay()">قطع اتصال</button>
-      </div>
-    </div>
-
     <div class="detail-section" id="gcal-settings">
       <h3>🗓️ اتصال به Google Calendar</h3>
       <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
@@ -17320,6 +17296,7 @@ async function renderSettings() {
         ورود گوگل فقط از همین دکمه انجام می‌شود؛ باز کردن برنامه پنجره گوگل را نشان نمی‌دهد.
       </p>
     </div>
+    ${_balePaySectionHtml()}
   </div>
 
   <div class="settings-pane ${_settingsActiveTab==='team'?'active':''}" id="pane-team">
@@ -17606,6 +17583,46 @@ async function saveAutomationSettings() {
   showToast('اتوماسیون ذخیره شد ✓', 'success');
 }
 
+// ۱۴۰۵/۰۹/۲۴: بله‌پی فقط برای حساب‌های ایرانی (تقویم شمسی یا ارز تومان/ریال) یا حسابی که قبلاً وصل کرده؛
+// به‌صورت پیش‌فرض جمع‌شده و آخرِ «اتصال‌ها».
+function _balePayRelevant() {
+  try {
+    const cal = (META && META.calendarType) || (_db && _db.meta && _db.meta.calendarType) || '';
+    const cur = String((META && META.mainCurrency) || (_db && _db.meta && _db.meta.mainCurrency) || '').trim();
+    return cal !== 'gregorian' || ['تومان', 'ریال', 'IRR', 'IRT'].includes(cur);
+  } catch (e) { return true; }
+}
+function _balePaySectionHtml() {
+  return `<details class="detail-section tp-balepay" id="bale-pay-settings"${_balePayRelevant() ? '' : ' hidden'}>
+    <summary><span>💳 دریافت آنلاین با کیف‌پول بله</span><span class="tp-balepay-state" id="bale-pay-summary-state">راه‌اندازی</span></summary>
+    <div class="tp-balepay-body">
+      <p style="font-size:12px;color:var(--text2);line-height:1.8;margin:8px 0 10px">
+        با این اتصال از بُرد جلسات و پرونده‌ی مشتری «لینک پرداخت» می‌فرستی و پرداخت مشتری خودکار ثبت می‌شود. پیش‌نیاز: حساب پذیرنده‌ی کیف‌پول بله.
+      </p>
+      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">
+        توکن بازو و توکن پرداخت کیف‌پولی را از <span dir="ltr">@BotFather</span> در بله بگیرید. این اسرار فقط روی سرور ذخیره می‌شوند و با موبایل همگام نمی‌شوند.
+        برای تست می‌توانید توکن پرداخت را خالی بگذارید تا از حالت آزمایشی استفاده شود.
+      </p>
+      <div id="bale-pay-status" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.8">در حال بررسی اتصال…</div>
+      <div class="form-grid">
+        <div class="form-group full">
+          <label class="form-label" for="bale-bot-token">توکن بازو (Bot Token)</label>
+          <input class="form-input" id="bale-bot-token" type="password" autocomplete="off" dir="ltr" placeholder="از BotFather">
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="bale-provider-token">توکن پرداخت کیف‌پولی (Provider Token)</label>
+          <input class="form-input" id="bale-provider-token" type="password" autocomplete="off" dir="ltr" placeholder="خالی = حالت تست WALLET-TEST">
+        </div>
+      </div>
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:14px;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="saveBalePayCredentials()">ذخیره اتصال بله‌پی</button>
+        <button class="btn btn-ghost" onclick="registerBalePayWebhook()">ثبت وب‌هوک</button>
+        <button class="btn btn-ghost" onclick="disconnectBalePay()">قطع اتصال</button>
+      </div>
+    </div>
+  </details>`;
+}
+
 let _balePayConnected = false;
 
 async function loadBalePayStatus() {
@@ -17620,6 +17637,10 @@ async function loadBalePayStatus() {
     const res = await _apiFetch('/api/bale/credentials' + _workspaceQuery());
     const data = await res.json().catch(() => ({}));
     _balePayConnected = !!(res.ok && data.connected);
+    const box = document.getElementById('bale-pay-settings');
+    const badge = document.getElementById('bale-pay-summary-state');
+    if (box && _balePayConnected) box.hidden = false; // حساب غیرایرانی که قبلاً وصل کرده، بخش را می‌بیند
+    if (badge) { badge.textContent = _balePayConnected ? 'متصل ✓' : 'راه‌اندازی'; badge.classList.toggle('on', _balePayConnected); }
     if (!_balePayConnected) {
       el.textContent = 'هنوز متصل نیست. توکن‌ها را وارد و ذخیره کنید.';
       return;
