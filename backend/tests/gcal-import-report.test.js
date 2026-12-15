@@ -41,3 +41,16 @@ test('import reads the target calendar plus the extra calendars chosen in settin
   assert.equal(ctx.window.TP_I18N_EN.tr('تقویم «تقویم اصلی، کار»: ۵ رویداد بررسی شد — ۵ جدید، ۰ به‌روزرسانی، ۰ بدون تغییر (فقط تقویم‌های انتخاب‌شده و بازه‌ی ۶ ماه گذشته تا ۱۸ ماه آینده)'),
     'Calendar “Main calendar, کار”: 5 events checked — 5 new, 0 updated, 0 unchanged (selected calendars only, from 6 months ago to 18 months ahead)');
 });
+
+// ۱۴۰۵/۰۹/۲۴: فهرست تقویمی که با حساب گوگل دیگری گرفته شده، «primary» را به آن حساب نسبت ندهد
+test('a calendar list from another Google account does not redefine "primary"', () => {
+  const start = app.indexOf('  _calId(x) {');
+  const end = app.indexOf('\n  },\n', app.indexOf('_dropForeignCalendarList() {')) + 5;
+  const ctx = { _db: { _gcal_account_email: 'fateme@gmail.com', _gcal_calendars: [{ id: 'reza@gmail.com', primary: true }, { id: 'fateme@gmail.com' }], _gcal_import_calendars: ['reza@gmail.com'] }, console: { warn() {} } };
+  vm.createContext(ctx);
+  vm.runInContext('var g = {' + app.slice(start, end) + '};', ctx);
+  assert.equal(vm.runInContext("g._calId('primary')", ctx), 'fateme@gmail.com');
+  assert.equal(vm.runInContext('g._dropForeignCalendarList()', ctx), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx._db._gcal_calendars)), [{ id: 'fateme@gmail.com' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx._db._gcal_import_calendars)), []);
+});

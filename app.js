@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpcd37b8bd53';
+const TP_ASSET_V = 'tpea1323be9e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6982,8 +6982,24 @@ const _gcal = {
   _calId(x) {
     const v = String(x || '');
     if (v && v !== 'primary') return v;
+    const acct = String(this.email || _db._gcal_account_email || '').trim().toLowerCase();
     const p = (_db._gcal_calendars || []).find(c => c && c.primary);
-    return (p && p.id) || this.email || v || 'primary';
+    // ۱۴۰۵/۰۹/۲۴: فهرست تقویم‌ها ممکن است با حساب گوگل دیگری گرفته شده باشد (مثلاً ورود مدیر به حساب)؛
+    // «primary» یعنی تقویم اصلی همین حساب وصل‌شده، نه تقویم اصلی آن فهرست قدیمی.
+    if (p && p.id && acct && String(p.id).toLowerCase() !== acct) return acct;
+    return (p && p.id) || acct || v || 'primary';
+  },
+  // فهرستی که تقویم اصلی‌اش مال حساب گوگل دیگری است کنار گذاشته می‌شود تا دوباره از همین حساب گرفته شود
+  _dropForeignCalendarList() {
+    const acct = String(this.email || _db._gcal_account_email || '').trim().toLowerCase();
+    const p = (_db._gcal_calendars || []).find(c => c && c.primary);
+    if (!acct || !p || !p.id || String(p.id).toLowerCase() === acct) return false;
+    _db._gcal_calendars = (_db._gcal_calendars || []).filter(c => c && !c.primary && String(c.id).toLowerCase() !== String(p.id).toLowerCase());
+    if (Array.isArray(_db._gcal_import_calendars)) {
+      _db._gcal_import_calendars = _db._gcal_import_calendars.filter(id => String(id).toLowerCase() !== String(p.id).toLowerCase());
+    }
+    try { console.warn('[TeamPulse] dropped calendar list of another Google account', p.id, 'connected:', acct); } catch (e) {}
+    return true;
   },
 
   _todoById(id) {
@@ -7315,6 +7331,7 @@ const _gcal = {
       }
     }
     if (_db !== importDb) return {created:0,updated:0};
+    try { if (this._dropForeignCalendarList()) setTimeout(() => this.refreshCalendars({ silent: true }).catch(() => {}), 0); } catch (e) {}
     try { this._catchUpMissingEvents(); } catch (e) {}
     // local changes first, so Google never overwrites an edit that was not sent yet
     try { await this.flushQueue(); } catch (e) {}
@@ -7416,7 +7433,12 @@ const _gcal = {
         const summary = `تقویم «${names}»: ${fa(checked)} رویداد بررسی شد — ${parts.join('، ')}`;
         const scope = calendarIds.length > 1 ? 'فقط تقویم‌های انتخاب‌شده و بازه‌ی ۶ ماه گذشته تا ۱۸ ماه آینده' : 'فقط همین تقویم و بازه‌ی ۶ ماه گذشته تا ۱۸ ماه آینده';
         if(calErrors.length)try { console.warn('[TeamPulse] gcal import calendars failed', calErrors); } catch (e) {}
-        if(serverOk){
+        if(!checked && !calErrors.length){
+          // ۱۴۰۵/۰۹/۲۴: تقویم خالی معمولاً یعنی رویدادها در حساب گوگل دیگری‌اند
+          const acct = String(this.email || _db._gcal_account_email || '').trim();
+          this.setStatusUI('ok', `${summary} (${scope})`);
+          _tpLongToast(`در تقویم «${names}» در این بازه هیچ رویدادی نیست. حساب گوگل وصل‌شده: ${acct || '—'}. اگر رویدادهایت در حساب گوگل دیگری است، «قطع» و با همان حساب دوباره «اتصال با گوگل» را بزن؛ اگر در تقویم دیگری از همین حساب است، آن را در «وارد کردن از این تقویم‌ها هم» تیک بزن.`, 'warning');
+        }else if(serverOk){
           this.setStatusUI('ok', `${summary} (${scope})`);
           _tpLongToast(`Google Calendar وارد شد ✓ ${summary}`, failed ? 'warning' : 'success');
         }else{

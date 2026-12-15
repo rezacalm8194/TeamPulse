@@ -644,6 +644,9 @@
 
   // ── templated strings ─────────────────────────────────────────────────────
   const TP_EN_PATTERNS = [
+    // ۱۴۰۵/۰۹/۲۴ تقویم خالی هنگام واردسازی
+    [/^در تقویم «(.+?)» در این بازه هیچ رویدادی نیست\. حساب گوگل وصل‌شده: (\S+)\./, (m, cal, acct) =>
+      `Calendar “${cal === 'تقویم اصلی' ? 'Main calendar' : cal}” has no events in this range. Connected Google account: ${acct}. If your events are in another Google account, tap “Disconnect” and connect again with that account; if they are in another calendar of this account, tick it under “Also import from these calendars”.`],
     // ۱۴۰۵/۰۹/۲۱ گزارش واردسازی Google Calendar
     [/^(Google Calendar وارد شد ✓ )?تقویم «(.+?)»: (\S+) رویداد بررسی شد — (.+?)(\. روی این دستگاه وارد شد.*| — ثبت روی سرور هنوز تأیید نشده| \(فقط .*\))?$/, (m, ok, cal, n, rest, tail) => {
       const w = { 'جدید': 'new', 'به‌روزرسانی': 'updated', 'بدون تغییر': 'unchanged', 'حذف': 'removed', 'ردشده': 'skipped', 'خطادار': 'failed', 'تقویم خوانده‌نشده': 'calendar(s) not read' };
