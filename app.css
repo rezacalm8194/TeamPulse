@@ -7557,3 +7557,18 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
   .topbar:has(.todo-topbar-add) .page-title{display:none}
   .topbar-actions:has(.todo-topbar-add) .todo-topbar-tabs button{padding:6px 7px !important;font-size:10.5px}
 }
+
+/* ۱۴۰۵/۰۹/۲۴ (ادامه): منوی ⋯ بالای نوار دسته‌ها؛ دسته‌ها رنگی؛ «+ دسته»؛ مناسبت‌ها و یادآورهای روز */
+.tp-todo-top:has(.tp-cal-options[open]){position:relative;z-index:40}
+.tp-cal-options-panel{z-index:45}
+.tp-day-bar .tp-cat-chip:not(.is-on){border-color:color-mix(in srgb,var(--cat) 50%,var(--border2));color:color-mix(in srgb,var(--cat) 70%,var(--text))}
+.tp-day-bar .tp-cat-chip:not(.is-on) b{color:inherit}
+.todo-topbar-add.is-category{width:auto;padding-inline:9px 11px;gap:4px;display:inline-flex;align-items:center;background:var(--cat);color:#181322}
+.todo-topbar-add.is-category:hover{filter:brightness(.93)}
+.todo-topbar-add .tta-cat{font-size:12px;font-weight:800;white-space:nowrap}
+.tp-day-extras{display:flex;flex-wrap:wrap;gap:5px;max-width:680px;margin:0 auto 8px}
+.tp-dx{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:var(--bg2);font-size:11px;color:var(--text2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tp-dx i{font-style:normal;font-size:10px;font-weight:700}
+.tp-dx.is-occ i{color:#f87171}
+.tp-dx.is-rem i{color:#fbbf24}
+.tp-dx.is-more{color:var(--text3)}

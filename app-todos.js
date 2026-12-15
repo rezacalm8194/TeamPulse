@@ -22,7 +22,8 @@ function _todoTopbarActionsHtml() {
   const tabs = [_todoTabButton('mine','کارهای من')];
   if (_todoCanOpenStaffTasksTab()) tabs.push(_todoTabButton('staff','کارهای پرسنل'));
   // ۱۴۰۵/۰۹/۲۴: دکمه «+» افزودن کار به نوار بالا، کنار عنوان صفحه آمد (کادر جست‌وجوی تکراری داخل صفحه حذف شد).
-  const add = _todoActiveTab !== 'staff' && _todoCanCreateForStaff('') ? `<button type="button" class="todo-topbar-add" onclick="openAddTodo()" title="افزودن کار" aria-label="افزودن کار">+</button>` : '';
+  const add = _todoActiveTab !== 'staff' && _todoCanCreateForStaff('') ? `<button type="button" class="todo-topbar-add" onclick="openAddTodo()">+</button>` : '';
+  setTimeout(_tpSyncTopbarAdd, 0);
   return `${add}<div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
     ${_todoGcalChipHtml()}
     <button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`;
@@ -4643,6 +4644,7 @@ function renderTodoList(options = {}) {
     window._tpTodayHeadInfo = { date: today, done: doneCnt + _shH.done, total: todayTodos.length + _shH.total };
   } else window._tpTodayHeadInfo = null;
   html += _tpTodoHeaderHtml(_tpViewDay);
+  html += _tpTodoDayExtrasHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
   // ── عقب‌افتاده ──
@@ -9221,6 +9223,19 @@ function _tpTodoSetCat(key) {
   _tpTodoCat = key === 'work' || _TP_TODO_CATS.some(c => c.key === key) ? key : 'all';
   _tpTodoLsSet('tp_todo_list_cat', _tpTodoCat);
   _tpTodoRerender();
+  _tpSyncTopbarAdd();
+}
+// ۱۴۰۵/۰۹/۲۴: وقتی دسته‌ای انتخاب شده، «+» نوار بالا اسم و رنگ همان دسته را می‌گیرد («+ روتین»).
+function _tpSyncTopbarAdd() {
+  const btn = document.querySelector('#topbar-actions .todo-topbar-add');
+  if (!btn) return;
+  const category = _TP_TODO_CATS.find(c => c.key === (_tpTodoCat === 'work' ? 'general' : _tpTodoCat) && c.key !== 'all');
+  const label = category ? 'افزودن کار در دستهٔ ' + category.label : 'افزودن کار';
+  btn.classList.toggle('is-category', !!category);
+  if (category) btn.style.setProperty('--cat', category.color); else btn.style.removeProperty('--cat');
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.innerHTML = category ? `<span aria-hidden="true">+</span><span class="tta-cat">${escapeHtml(category.label)}</span>` : '<span aria-hidden="true">+</span>';
 }
 let _tpTodoOverdueOpen = false;
 function _tpTodoOverdueToggle(open) { _tpTodoOverdueOpen = open; }
@@ -9646,7 +9661,8 @@ function _tpTodoCalWeekdayIdx(day) {
 var _TP_CAL_DOT_ORDER = ['clients', 'general', 'personal', 'routine', 'shared'];
 function _tpTodoCalDotGroups(b) {
   const oc = (b && b.openCats) || {};
-  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0).map(c => ({
+  // ۱۴۰۵/۰۹/۲۴: روتین‌ها هر روز تکرار می‌شوند و نقطه‌شان چیزی نمی‌گوید؛ در «همه» نشان داده نمی‌شوند (با فیلتر «روتین» دیده می‌شوند).
+  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0 && !(c === 'routine' && _tpTodoCat === 'all')).map(c => ({
     c, n: oc[c], num: c === 'general' || c === 'clients' || oc[c] > 4,
   }));
   // جای خانه محدود است (موبایل ~۵۰px): حداکثر ~۶ واحد (نقطه = ۱، نقطه+عدد = ۲)؛ اگر بیشتر شد، پرتعدادترها عددی
@@ -9771,7 +9787,7 @@ function _tpTodoCalYearHtml(y) {
 }
 
 function _tpTodoCalOptionsHtml(mode) {
-  return `<details class="tp-cal-options">
+  return `<details class="tp-cal-options" onclick="if(event.target.closest('button.tp-cal-option'))this.open=false">
     <summary aria-label="گزینه‌های فهرست کارها" title="گزینه‌های فهرست کارها">⋯</summary>
     <div class="tp-cal-options-panel">
       <button type="button" class="tp-cal-option" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
@@ -11283,4 +11299,31 @@ async function _tpShareCancel(todoId) {
     showToast('اشتراک لغو شد', 'success');
     _tpTodoRerender();
   } catch (e) { showToast('لغو نشد', 'error'); }
+}
+
+// ۱۴۰۵/۰۹/۲۴: منوی «⋯» تقویم با کلیک بیرون از آن بسته می‌شود.
+if (typeof document !== 'undefined' && !window._tpCalOptionsOutsideBound) {
+  window._tpCalOptionsOutsideBound = true;
+  document.addEventListener('click', e => {
+    document.querySelectorAll('details.tp-cal-options[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  }, true);
+}
+
+// ۱۴۰۵/۰۹/۲۴: مناسبت‌ها و یادآورهای روزِ انتخاب‌شده با اسم، زیر نوار امروز (روی تقویم فقط نقطه بودند).
+function _tpTodoDayExtrasHtml(day) {
+  let occ = [], rem = [];
+  try { occ = _tpTodoCalOccasions(day) || []; } catch (e) {}
+  try { if (typeof _todoCalendarPaymentReminders === 'function') rem = rem.concat(_todoCalendarPaymentReminders(day, true)); } catch (e) {}
+  try { if (typeof _todoCalendarKeyEvents === 'function') rem = rem.concat(_todoCalendarKeyEvents(day, true)); } catch (e) {}
+  if (!occ.length && !rem.length) return '';
+  const remTitle = r => {
+    const t = String(r.title || r.text || r.label || r.note || 'یادآور').trim();
+    const who = String(r._personName || '').trim();
+    return who && !t.includes(who) ? `${t} — ${who}` : t;
+  };
+  const items = occ.map(e => ({ k: 'occ', t: String(e.title || '').trim() })).filter(x => x.t)
+    .concat(rem.map(r => ({ k: 'rem', t: remTitle(r) })));
+  const shown = items.slice(0, 4);
+  const more = items.length - shown.length;
+  return `<div class="tp-day-extras">${shown.map(x => `<span class="tp-dx is-${x.k}" title="${escapeHtml(x.t)}"><i>${x.k === 'occ' ? 'مناسبت' : 'یادآور'}</i>${escapeHtml(x.t.length > 40 ? x.t.slice(0, 40) + '…' : x.t)}</span>`).join('')}${more > 0 ? `<span class="tp-dx is-more" title="${escapeHtml(items.slice(4).map(x => x.t).join('\n'))}">+${fa(more)}</span>` : ''}</div>`;
 }
