@@ -7590,3 +7590,6 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .todo-topbar-add.is-category .tta-plus{width:24px}
 .todo-topbar-add.is-category .tta-cat{max-width:80px;opacity:1}
 @media (max-width:480px){.todo-topbar-add{min-width:34px}.todo-topbar-add .tta-plus{width:34px}.todo-topbar-add.is-category .tta-plus{width:22px}}
+/* ۱۴۰۵/۰۹/۲۴ ویرایش گروهی کارها */
+.tp-bulk-tag { font-size:10.5px; color:var(--text3); background:rgba(255,255,255,.06); border:1px solid var(--border); border-radius:999px; padding:1px 7px; white-space:nowrap; }
+.tp-bulk-cust-results { display:flex; flex-direction:column; gap:4px; margin-top:4px; }

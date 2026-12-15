@@ -2103,8 +2103,42 @@ function _todoStickyAddBoxHtml() {
   </div>`;
 }
 
+// ── ویرایش گروهی کارها (۱۴۰۵/۰۹/۲۴) ─────────────────────────────────────────
+// فیلتر گوگل/بدون فرم/جست‌وجو، جایگزینی فرم با اجازه، پر کردن شماره‌ی فرم از متن کار،
+// و اتصال کارهای «مشتریان» به پرونده‌ها (خودکار با شماره یا اسم، یا انتخاب/ساخت دستی).
 function _todoBulkFormEligible(t) {
   return t && !t.archived && _todoCanView(t) && _todoCanEdit(t);
+}
+function _todoBulkIsGoogle(t) {
+  return !!(t && (t.source === 'google_calendar' || t.gcal_import_id));
+}
+function _todoBulkNorm(v) {
+  return String(v || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').toLowerCase();
+}
+// اولین چیزی شبیه شماره تلفن در متن (۸ تا ۱۵ رقم، با فاصله/خط تیره/+)
+function _todoBulkPhoneIn(text) {
+  const s = _todoBulkNorm(text);
+  const re = /(?:\+|00)?\d[\d\s\-()]{6,18}\d/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const digits = m[0].replace(/\D/g, '');
+    if (digits.length >= 8 && digits.length <= 15 && _todoPhoneKey(m[0])) return m[0].replace(/[\s()-]/g, '');
+  }
+  return '';
+}
+function _todoBulkTodoPhone(t) {
+  const fromForm = t && t.form ? _todoFormIdentity(t.form, t.form_values || {}).phone : '';
+  return fromForm || _todoBulkPhoneIn(`${t?.title || ''} ${t?.note || ''}`);
+}
+// مشتری‌ای که این کار خودکار به آن وصل می‌شود: اول شماره، بعد اسم کامل در عنوان
+function _todoBulkAutoCustomer(t) {
+  const phone = _todoBulkTodoPhone(t);
+  const byPhone = phone ? _todoFindCustomerByPhone(phone) : null;
+  if (byPhone && !byPhone.deleted_at) return byPhone;
+  const sid = typeof _tpQuickCustomerMatch === 'function' ? _tpQuickCustomerMatch(t?.title || '') : null;
+  const byName = sid != null ? _todoCustomerById(sid) : null;
+  return byName && !byName.deleted_at ? byName : null;
 }
 
 async function _openTodoBulkForm(trigger) {
@@ -2123,29 +2157,43 @@ async function _openTodoBulkForm(trigger) {
     }
     if (currentPage !== 'todolist' || _db !== db || !trigger.isConnected) return;
     const forms = _todoForms();
+    window._todoBulkCust = {};
+    window._todoBulkSearch = new Map();
     const cards = (_db.todos || []).filter(_todoBulkFormEligible).map(t => {
       const date = _todoScheduledDate(t);
-      return `<label data-bulk-todo-category="${_tpTodoCatOf(t)}" style="align-items:center;gap:8px;padding:5px 0">
+      const g = _todoBulkIsGoogle(t);
+      const s = _todoCustomerById(t.student_id);
+      window._todoBulkSearch.set(String(t.id), _todoBulkNorm(`${t.title || ''} ${t.note || ''}`));
+      return `<label data-bulk-todo-category="${_tpTodoCatOf(t)}" data-bulk-google="${g ? 1 : 0}" data-bulk-form="${t.form ? 1 : 0}" style="align-items:center;gap:8px;padding:5px 0">
         <input type="checkbox" value="${escapeHtml(String(t.id))}" onchange="_todoBulkFormSyncSelection()">
         <span>${escapeHtml(t.title || 'کار بدون عنوان')}${date ? ' · ' + escapeHtml(DateService.disp(date)) : ''}</span>
+        ${g ? '<small class="tp-bulk-tag">گوگل</small>' : ''}${t.form ? `<small class="tp-bulk-tag">📝 ${escapeHtml(t.form.name || 'فرم')}</small>` : ''}${s ? `<small class="tp-bulk-tag">👤 ${escapeHtml(_todoCustomerName(s))}</small>` : ''}
       </label>`;
     }).join('');
+    const hasGoogle = (_db.todos || []).some(t => _todoBulkFormEligible(t) && _todoBulkIsGoogle(t));
     openModal('ویرایش گروهی کارها', `<div id="todo-bulk-form">
-      <label class="form-group">فرم مقصد<select class="form-input" id="todo-bulk-form-id">
+      <label class="form-group">فرم مقصد<select class="form-input" id="todo-bulk-form-id" onchange="_todoBulkFormSyncSelection()">
         <option value="">بدون تغییر فرم</option>
         ${forms.map(f => `<option value="${escapeHtml(String(f.id))}">${escapeHtml(f.name)}</option>`).join('')}
       </select></label>
+      <label id="todo-bulk-form-replace-row" hidden style="font-size:12px"><input id="todo-bulk-form-replace" type="checkbox"> فرم کارهایی که فرم دیگری دارند هم عوض شود</label>
       <label class="form-group">دستهٔ فعلی<select class="form-input" id="todo-bulk-form-category" onchange="_todoBulkFormFilter()">
         ${_TP_TODO_CATS.map(c => `<option value="${c.key}" ${c.key === (_tpTodoCat === 'work' ? 'all' : _tpTodoCat) ? 'selected' : ''}>${c.key === 'clients' ? 'فقط امور مشتریان' : c.label}</option>`).join('')}
       </select></label>
-      <label class="form-group">دستهٔ مقصد<select class="form-input" id="todo-bulk-form-destination">
+      <label class="form-group">دستهٔ مقصد<select class="form-input" id="todo-bulk-form-destination" onchange="_todoBulkCustomerRender()">
         <option value="">بدون تغییر دسته</option>
         ${_TP_TODO_CATS.filter(c => c.key !== 'all').map(c => `<option value="${c.key}">${c.key === 'clients' ? 'امور مشتریان' : c.label}</option>`).join('')}
       </select></label>
+      <div class="tp-bulk-filters" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 8px">
+        <input class="form-input" id="todo-bulk-form-search" placeholder="جست‌وجو در عنوان و یادداشت" oninput="_todoBulkFormFilter()" style="flex:1;min-width:180px">
+        ${hasGoogle ? '<label style="font-size:12px"><input id="todo-bulk-form-google" type="checkbox" onchange="_todoBulkFormFilter()"> فقط کارهای آمده از گوگل</label>' : ''}
+        <label style="font-size:12px"><input id="todo-bulk-form-noform" type="checkbox" onchange="_todoBulkFormFilter()"> فقط کارهای بدون فرم</label>
+      </div>
       <label><input id="todo-bulk-form-all" type="checkbox" onchange="_todoBulkFormSelectAll(this.checked)"> انتخاب همهٔ کارهای این فهرست</label>
       <span id="todo-bulk-form-count" aria-live="polite"></span>
       <div style="max-height:42vh;overflow:auto">${cards}</div>
       <div id="todo-bulk-form-empty">در این دسته کار قابل‌ویرایشی پیدا نشد.</div>
+      <div id="todo-bulk-customer" hidden></div>
     </div>`, [
       { label:'انصراف', cls:'btn-ghost', action:'closeModal()' },
       { label:'اعمال به کارهای انتخاب‌شده', cls:'btn-primary', action:'_saveTodoBulkForm()' },
@@ -2158,11 +2206,19 @@ async function _openTodoBulkForm(trigger) {
 
 function _todoBulkFormFilter() {
   const category = document.getElementById('todo-bulk-form-category').value;
+  const q = _todoBulkNorm(document.getElementById('todo-bulk-form-search')?.value || '').trim();
+  const onlyGoogle = !!document.getElementById('todo-bulk-form-google')?.checked;
+  const onlyNoForm = !!document.getElementById('todo-bulk-form-noform')?.checked;
   document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category]').forEach(row => {
-    const visible = category === 'all' || row.dataset.bulkTodoCategory === category;
+    const input = row.querySelector('input');
+    const text = (window._todoBulkSearch && window._todoBulkSearch.get(input.value)) || '';
+    const visible = (category === 'all' || row.dataset.bulkTodoCategory === category)
+      && (!onlyGoogle || row.dataset.bulkGoogle === '1')
+      && (!onlyNoForm || row.dataset.bulkForm === '0')
+      && (!q || text.includes(q));
     row.style.display = visible ? 'flex' : 'none';
-    row.querySelector('input').disabled = !visible;
-    row.querySelector('input').checked = false;
+    input.disabled = !visible;
+    if (!visible) input.checked = false;
   });
   _todoBulkFormSyncSelection();
 }
@@ -2170,6 +2226,11 @@ function _todoBulkFormFilter() {
 function _todoBulkFormSelectAll(checked) {
   document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled').forEach(input => { input.checked = checked; });
   _todoBulkFormSyncSelection();
+}
+
+function _todoBulkSelectedTodos() {
+  const ids = new Set([...document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled:checked')].map(input => input.value));
+  return (_db.todos || []).filter(t => _todoBulkFormEligible(t) && ids.has(String(t.id)));
 }
 
 function _todoBulkFormSyncSelection() {
@@ -2181,28 +2242,161 @@ function _todoBulkFormSyncSelection() {
   all.indeterminate = count > 0 && count < inputs.length;
   document.getElementById('todo-bulk-form-count').textContent = ' · ' + fa(count) + ' انتخاب';
   document.getElementById('todo-bulk-form-empty').hidden = inputs.length > 0;
+  // تیک «جایگزینی فرم» فقط وقتی معنی دارد که فرمی انتخاب شده و بین انتخاب‌ها کار فرم‌دار هست
+  const formId = document.getElementById('todo-bulk-form-id')?.value;
+  const withForm = formId ? _todoBulkSelectedTodos().filter(t => t.form && String(t.form.id) !== String(formId)).length : 0;
+  const rr = document.getElementById('todo-bulk-form-replace-row');
+  if (rr) {
+    rr.hidden = !withForm;
+    const lab = rr.lastChild;
+    if (lab && lab.nodeType === 3) lab.textContent = ` فرم ${fa(withForm)} کار که فرم دیگری دارند هم عوض شود`;
+  }
+  _todoBulkCustomerRender();
 }
 
-function _saveTodoBulkForm() {
-  const form = _todoFormById(document.getElementById('todo-bulk-form-id')?.value);
+// ── بخش «اتصال به امور مشتریان» ──
+function _todoBulkCustState(t) {
+  const map = window._todoBulkCust || (window._todoBulkCust = {});
+  const id = String(t.id);
+  if (!map[id]) {
+    const auto = _todoBulkAutoCustomer(t);
+    const phone = _todoBulkTodoPhone(t);
+    map[id] = { auto: auto ? Number(auto.id) : null, phone, mode: auto ? 'auto' : (phone && _todoCanCreateCustomer() ? 'lead' : 'off'), pickId: null, q: '' };
+  }
+  return map[id];
+}
+function _todoBulkCustomerRowHtml(t) {
+  const st = _todoBulkCustState(t);
+  const id = escapeHtml(String(t.id));
+  const autoS = st.auto != null ? _todoCustomerById(st.auto) : null;
+  const pickS = st.pickId != null ? _todoCustomerById(st.pickId) : null;
+  const canCreate = !!st.phone && _todoCanCreateCustomer();
+  const opt = (m, label) => `<option value="${m}" ${st.mode === m ? 'selected' : ''}>${label}</option>`;
+  const select = `<select class="form-input" style="max-width:190px;height:34px;padding:4px 8px" onchange="_todoBulkCustSetMode('${id}', this.value)">
+    ${autoS ? opt('auto', 'وصل به ' + escapeHtml(_todoCustomerName(autoS))) : ''}
+    ${opt('pick', pickS ? 'وصل به ' + escapeHtml(_todoCustomerName(pickS)) : 'وصل به مشتری موجود…')}
+    ${canCreate ? opt('lead', 'سرنخ در بایگانی') + opt('customer', 'مشتری قطعی') : ''}
+    ${opt('off', 'وصل نشود')}
+  </select>`;
+  const picker = st.mode === 'pick' && !pickS ? `<div style="width:100%"><input class="form-input" style="height:34px" placeholder="اسم یا شماره‌ی مشتری" value="${escapeHtml(st.q)}" oninput="_todoBulkCustSearch('${id}', this.value)"><div class="tp-bulk-cust-results" id="todo-bulk-cust-res-${id}">${_todoBulkCustResultsHtml(String(t.id), st.q)}</div></div>` : '';
+  const hint = canCreate && (st.mode === 'lead' || st.mode === 'customer') ? `<small style="color:var(--text3)">با شماره ${escapeHtml(st.phone)}</small>`
+    : (st.mode === 'pick' && pickS ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_todoBulkCustPick('${id}', null)">تغییر</button>` : '');
+  return `<div class="tp-bulk-cust-row" data-bulk-cust="${id}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border)">
+    <span style="flex:1;min-width:140px">${escapeHtml(t.title || 'کار بدون عنوان')}</span>${select}${hint}${picker}</div>`;
+}
+function _todoBulkCustResultsHtml(todoId, q) {
+  const query = String(q || '').trim();
+  if (!query) return '<div class="tp-cust-hint">اسم یا شماره‌ی مشتری را بنویس</div>';
+  const nq = _todoBulkNorm(query);
+  const digits = nq.replace(/\D/g, '');
+  const rows = (_db.students || []).filter(s => s && !s.deleted_at && (
+    (typeof _tpPersonNameMatches === 'function' ? _tpPersonNameMatches(s, query) : _todoBulkNorm(_todoCustomerName(s)).includes(nq)) ||
+    (digits.length >= 4 && String(s.phone || '').replace(/\D/g, '').includes(digits))
+  )).slice(0, 6);
+  if (!rows.length) return '<div class="tp-cust-hint">مشتری‌ای با این اسم پیدا نشد</div>';
+  return rows.map(s => `<button type="button" class="tp-cust-row" onclick="_todoBulkCustPick('${escapeHtml(todoId)}', ${Number(s.id)})"><span>${escapeHtml(_todoCustomerName(s))}</span>${s.archived ? '<small>بایگانی</small>' : ''}</button>`).join('');
+}
+function _todoBulkCustSetMode(todoId, mode) {
+  const st = (window._todoBulkCust || {})[todoId];
+  if (!st) return;
+  st.mode = mode;
+  _todoBulkCustomerRender();
+}
+function _todoBulkCustSearch(todoId, q) {
+  const st = (window._todoBulkCust || {})[todoId];
+  if (!st) return;
+  st.q = q;
+  const box = document.getElementById('todo-bulk-cust-res-' + todoId);
+  if (box) box.innerHTML = _todoBulkCustResultsHtml(todoId, q);
+}
+function _todoBulkCustPick(todoId, sid) {
+  const st = (window._todoBulkCust || {})[todoId];
+  if (!st) return;
+  st.pickId = sid == null ? null : Number(sid);
+  st.mode = 'pick';
+  if (sid == null) st.q = '';
+  _todoBulkCustomerRender();
+}
+function _todoBulkCustomerRender() {
+  const box = document.getElementById('todo-bulk-customer');
+  if (!box) return;
+  const dest = document.getElementById('todo-bulk-form-destination')?.value;
+  const rows = dest === 'clients' ? _todoBulkSelectedTodos().filter(t => !_todoCustomerById(t.student_id)) : [];
+  if (!rows.length) { box.hidden = true; box.innerHTML = ''; return; }
+  // اگر کاربر در کادر جست‌وجوی یک ردیف می‌نویسد، کل بخش را از نو نساز (نوشته‌اش نپرد)
+  const active = document.activeElement;
+  if (active && box.contains(active) && active.tagName === 'INPUT' && box.dataset.sig === rows.map(t => t.id).join(',')) return;
+  box.dataset.sig = rows.map(t => t.id).join(',');
+  box.hidden = false;
+  box.innerHTML = `<div style="margin-top:12px;padding:10px;border:1px solid rgba(232,121,249,.35);border-radius:10px;background:rgba(232,121,249,.05)">
+    <b>👥 اتصال به امور مشتریان</b>
+    <div style="font-size:12px;color:var(--text3);margin:4px 0 6px">${fa(rows.length)} کار انتخاب‌شده هنوز به پرونده‌ی کسی وصل نیست. کار وصل‌شده در بُرد جلسات و پرونده‌ی همان مشتری دیده می‌شود.</div>
+    ${rows.map(_todoBulkCustomerRowHtml).join('')}
+  </div>`;
+}
+
+async function _saveTodoBulkForm() {
+  const formId = document.getElementById('todo-bulk-form-id')?.value;
+  const form = formId ? _todoFormById(formId) : null;
   const category = document.getElementById('todo-bulk-form-destination')?.value;
   const validCategory = _TP_TODO_CATS.some(c => c.key === category && c.key !== 'all');
   if (!form && !validCategory) { showToast('فرم یا دستهٔ مقصد را انتخاب کن.', 'error'); return; }
-  const ids = new Set([...document.querySelectorAll('#todo-bulk-form [data-bulk-todo-category] input:enabled:checked')].map(input => input.value));
-  const todos = (_db.todos || []).filter(t => _todoBulkFormEligible(t) && ids.has(String(t.id))
-    && ((form && !t.form) || (validCategory && _tpTodoCatOf(t) !== category)));
-  if (!todos.length) { showToast('کار انتخاب‌شده‌ای برای این تغییر پیدا نشد.', 'error'); return; }
+  const replace = !!document.getElementById('todo-bulk-form-replace')?.checked;
+  const chosen = _todoBulkSelectedTodos();
+  if (!chosen.length) { showToast('هیچ کاری انتخاب نشده.', 'error'); return; }
+  const custMap = window._todoBulkCust || {};
   const now = new Date().toISOString();
-  todos.forEach(t => {
-    if (form && !t.form) t.form = _todoFormSnapshot(form);
-    if (validCategory) t.category = category;
-    t.updated_at = now;
-  });
+  let skippedForm = 0, linked = 0, created = 0;
+  const changed = [];
+  for (const t of chosen) {
+    let touched = false;
+    if (form) {
+      const hasOther = t.form && String(t.form.id) !== String(form.id);
+      if (!t.form || (hasOther && replace)) {
+        const snap = _todoFormSnapshot(form);
+        // مقدار فیلدهای هم‌شناسه حفظ می‌شود؛ بقیه‌ی مقدارها در خود کار می‌مانند (پاک نمی‌شوند)
+        const values = { ...(t.form_values || {}) };
+        const phoneF = (snap.fields || []).find(f => f.type === 'phone');
+        if (phoneF && !String(values[phoneF.id] || '').trim()) {
+          const p = _todoBulkPhoneIn(`${t.title || ''} ${t.note || ''}`);
+          if (p) values[phoneF.id] = p;
+        }
+        t.form = snap;
+        t.form_values = values;
+        if (!Array.isArray(t.form_extra)) t.form_extra = [];
+        touched = true;
+      } else if (hasOther) skippedForm++;
+    }
+    if (validCategory && _tpTodoCatOf(t) !== category) { t.category = category; touched = true; }
+    if (category === 'clients' && !_todoCustomerById(t.student_id)) {
+      const st = custMap[String(t.id)] || _todoBulkCustState(t);
+      let s = null;
+      if (st.mode === 'auto' && st.auto != null) s = _todoCustomerById(st.auto);
+      else if (st.mode === 'pick' && st.pickId != null) s = _todoCustomerById(st.pickId);
+      else if ((st.mode === 'lead' || st.mode === 'customer') && st.phone && _todoCanCreateCustomer()) {
+        s = _todoFindCustomerByPhone(st.phone);
+        if (!s) {
+          const idn = t.form ? _todoFormIdentity(t.form, t.form_values || {}) : { fullName: '', phone: '', city: '', address: '' };
+          s = _todoCreateLeadFromForm({ ...idn, phone: idn.phone || st.phone, fullName: idn.fullName || String(t.title || '').trim() }, st.mode === 'customer');
+          if (s) created++;
+        }
+      }
+      if (s && !s.deleted_at) { t.student_id = Number(s.id); linked++; touched = true; }
+    }
+    if (touched) { t.updated_at = now; changed.push(t); }
+  }
+  if (!changed.length) {
+    showToast(skippedForm ? `چیزی عوض نشد: ${fa(skippedForm)} کار فرم دیگری دارند (برای عوض کردنشان تیک «فرم … هم عوض شود» را بزن).` : 'چیزی عوض نشد: کارهای انتخاب‌شده همین دسته و فرم را دارند.', 'error');
+    return;
+  }
   _save(true, { scheduleServerSync: false });
-  todos.forEach(t => { void _syncTodoDelta(t, 'edit'); });
+  changed.forEach(t => { void _syncTodoDelta(t, 'edit'); });
   closeModal();
   _tpTodoRerender();
-  showToast(fa(todos.length) + ' کار به‌روزرسانی شد.', 'success');
+  const parts = [`${fa(changed.length)} کار به‌روزرسانی شد`];
+  if (skippedForm) parts.push(`${fa(skippedForm)} کار فرمش عوض نشد (فرم دیگری داشت)`);
+  if (linked) parts.push(`${fa(linked)} کار به مشتری وصل شد` + (created ? ` (${fa(created)} پرونده‌ی تازه)` : ''));
+  showToast(parts.join(' · '), 'success');
 }
 
 

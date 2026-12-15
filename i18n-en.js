@@ -8,6 +8,18 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    'جست\u200cوجو در عنوان و یادداشت': 'Search titles and notes',
+    'فقط کارهای آمده از گوگل': 'Only tasks from Google',
+    'فقط کارهای بدون فرم': 'Only tasks without a form',
+    'گوگل': 'Google',
+    '👥 اتصال به امور مشتریان': '👥 Link to client affairs',
+    'وصل به مشتری موجود…': 'Link to an existing client…',
+    'سرنخ در بایگانی': 'Lead in archive',
+    'مشتری قطعی': 'Confirmed client',
+    'وصل نشود': 'Don’t link',
+    'اسم یا شماره\u200cی مشتری': 'Client name or number',
+    'هیچ کاری انتخاب نشده.': 'No task selected.',
+    'چیزی عوض نشد: کارهای انتخاب\u200cشده همین دسته و فرم را دارند.': 'Nothing changed: the selected tasks already have this category and form.',
     'وارد کردن از این تقویم‌ها هم:': 'Also import from these calendars:',
     'کارهای تازه فقط در تقویم مقصد ثبت می‌شوند؛ ویرایش کاری که از این تقویم‌ها آمده در همان تقویم انجام می‌شود.': 'New tasks are only added to the target calendar; tasks imported from these calendars are edited in their own calendar.',
     'این تقویم هم وارد می‌شود؛ «وارد کردن از گوگل» را بزن': 'This calendar will be imported too; tap “Import from Google”',
@@ -649,6 +661,21 @@
     return ww.replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
   }
   const TP_EN_PATTERNS = [
+    // ۱۴۰۵/۰۹/۲۴ ویرایش گروهی کارها
+    [/^فرم (\S+) کار که فرم دیگری دارند هم عوض شود$/, (m, n) => `Also replace the form of ${n} task(s) that have another form`],
+    [/^وصل به (.+)$/, (m, n) => n === 'مشتری موجود…' ? null : `Link to ${n}`],
+    [/^با شماره (.+)$/, (m, n) => `with number ${n}`],
+    [/^(\S+) کار انتخاب‌شده هنوز به پرونده‌ی کسی وصل نیست\. کار وصل‌شده در بُرد جلسات و پرونده‌ی همان مشتری دیده می‌شود\.$/, (m, n) => `${n} selected task(s) aren’t linked to a client yet. Linked tasks show on the sessions board and in that client’s file.`],
+    [/^چیزی عوض نشد: (\S+) کار فرم دیگری دارند/, (m, n) => `Nothing changed: ${n} task(s) have another form (tick “also replace the form” to change them).`],
+    [/^(\S+) کار به‌روزرسانی شد( · .*)?$/, (m, n, rest) => {
+      let out = `${n} task(s) updated`;
+      String(rest || '').split(' · ').filter(Boolean).forEach(p => {
+        let x;
+        if ((x = p.match(/^(\S+) کار فرمش عوض نشد/))) out += ` · ${x[1]} kept their form (had another form)`;
+        else if ((x = p.match(/^(\S+) کار به مشتری وصل شد(?: \((\S+) پرونده‌ی تازه\))?/))) out += ` · ${x[1]} linked to a client${x[2] ? ` (${x[2]} new file(s))` : ''}`;
+      });
+      return out;
+    }],
     // ۱۴۰۵/۰۹/۲۴ نشانگر Google Calendar در فهرست کارها (فقط وقت مشکل)
     [/^Google Calendar \((.+?)\) · (آخرین دریافت|خطا در دریافت): (.+?) — برای دوباره امتحان کردن بزن$/, (m, a, kind, w) => {
       if (kind === 'خطا در دریافت') return `Google Calendar (${a}) · import failed: ${w} — tap to try again`;
