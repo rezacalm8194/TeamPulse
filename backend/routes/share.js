@@ -14,6 +14,10 @@ db.exec(`
   );
 `);
 
+if (!db.prepare('PRAGMA table_info(share_pages)').all().some(column => column.name === 'created_by')) {
+  db.exec('ALTER TABLE share_pages ADD COLUMN created_by TEXT');
+}
+
 const SHARE_MAX_SIZE = 600 * 1024;
 const SHARE_TTL_DAYS = 30;
 const SHARE_CSP = [
@@ -55,10 +59,18 @@ router.post('/', requireAuth, (req, res) => {
     });
   }
 
-  db.prepare(`INSERT INTO share_pages (token, html, expires_at) VALUES (?, ?, ?)`)
-    .run(token, html, expiresStr);
+  db.prepare(`INSERT INTO share_pages (token, html, expires_at, created_by) VALUES (?, ?, ?, ?)`)
+    .run(token, html, expiresStr, req.body.revocable === true ? req.user.id : null);
 
   res.json({ token, url: `${base}/share/${token}` });
+});
+
+router.delete('/:token', requireAuth, (req, res) => {
+  const { token } = req.params;
+  if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).json({ error: 'share_not_found' });
+  const result = db.prepare('DELETE FROM share_pages WHERE token=? AND created_by=?').run(token, req.user.id);
+  if (!result.changes) return res.status(404).json({ error: 'share_not_found' });
+  return res.json({ ok: true });
 });
 
 function serveShare(req, res) {
@@ -69,7 +81,7 @@ function serveShare(req, res) {
     return res.status(404).send('Not found');
 
   const row = db.prepare(`
-    SELECT html FROM share_pages
+    SELECT html, created_by FROM share_pages
     WHERE token = ? AND expires_at > datetime('now')
   `).get(token);
 
@@ -90,7 +102,7 @@ a{display:inline-block;padding:10px 24px;background:#7c6af7;color:#fff;border-ra
   }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', row.created_by ? 'no-store' : 'public, max-age=3600');
   setShareSecurityHeaders(res);
   res.send(render(row.html));
 }
@@ -98,7 +110,7 @@ a{display:inline-block;padding:10px 24px;background:#7c6af7;color:#fff;border-ra
 setInterval(() => {
   const r = db.prepare(`DELETE FROM share_pages WHERE expires_at <= datetime('now')`).run();
   if (r.changes > 0) console.log(`[share] cleaned up ${r.changes} expired pages`);
-}, 6 * 60 * 60 * 1000);
+}, 6 * 60 * 60 * 1000).unref();
 
 router.serveShare = serveShare;
 module.exports = router;

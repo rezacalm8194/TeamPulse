@@ -67,25 +67,16 @@ test('quote headings include Quote and receipt breakdown ignores returned cheque
   ]);
   assert.deepEqual(plain(coverage), { settled: 55, pending: 45, uncovered: 50, excess: 0 });
   context.openInvoiceReceipt('a');
-  assert.deepEqual(context.selected, [9, 1, 'USD']);
+  assert.deepEqual(context.selected, [9, 1, 'USD', 0]);
 });
 
 test('mobile invoice fields support localized grouped digits, filtered dropdowns and sticky total', () => {
-  const context = setup(app, ['enDigits', '_invoiceInteger', 'filterInvoiceOptions'], { _invoicePickerOptions: new WeakMap() });
+  const context = setup(app, ['enDigits', '_invoiceInteger'], {});
   assert.equal(context._invoiceInteger('۱٬۲٣٤'), 1234);
   assert.equal(context._invoiceInteger('١،٠٠٠'), 1000);
   assert.equal(context._invoiceInteger('1,234'), 1234);
   assert.ok(Number.isNaN(context._invoiceInteger('۱۲٫۵')));
-  const select = {
-    value: '', options: [{ value: '', textContent: '—' }, { value: '1', textContent: 'Apple' }, { value: '2', textContent: 'Pear' }],
-    replaceChildren(...options) { this.options = options; },
-  };
-  const input = { value: 'pea', parentElement: { querySelector: () => select } };
-  context.filterInvoiceOptions(input);
-  assert.deepEqual(select.options.map(row => row.value), ['', '2']);
-  input.value = '';
-  context.filterInvoiceOptions(input);
-  assert.equal(select.options.length, 3);
+  assert.match(functionText(app, '_invoiceLookup'), /role="combobox"[\s\S]*role="listbox"/);
   assert.match(css, /\.invoice-line-values[\s\S]*?repeat\(3, minmax\(0, 1fr\)\)/);
   assert.match(functionText(app, 'openInvoiceForm'), /<details[\s\S]*?modal-actions'\)\.prepend\(total\)/);
 });
@@ -94,7 +85,7 @@ test('finalization confirmation shows the customer and total and cancellation le
   const field = {};
   const request = { id: 'draft-id', student_id: '9', currency: 'USD', initial_payment: 0,
     lines: [{ type_id: '1', quantity: 1, unit_price: 150, discount: 0 }] };
-  const context = setup(app, ['saveInvoiceForm'], {
+  const context = setup(app, ['invoiceQuantityThousandths', 'invoiceLineGross', 'saveInvoiceForm'], {
     _invoiceSubmitting: false, _invoiceEditingId: request.id, _moduleEnabled: () => true, _teamPerm: () => true,
     _readInvoiceForm: () => request, refreshInvoiceTotals: () => ({ total_amount: 150 }),
     _invoiceText: (_fa, en) => en, _moneyLabel: (amt, cur) => amt + ' ' + cur,
@@ -103,6 +94,12 @@ test('finalization confirmation shows the customer and total and cancellation le
     tpConfirm: async message => { context.message = message; return false; },
     _save: () => assert.fail('cancelled finalization must not save'),
   });
+  for (const [unit, quantity, price] of [['count', '۳', 50], ['kg', '۲٫۵', 60], ['kg', '2.333', 100]]) {
+    context.message = '';
+    request.lines = [{ type_id: '1', unit, quantity, unit_price: price, discount: 0 }];
+    await context.saveInvoiceForm('final');
+    assert.match(context.message, /Customer/, quantity);
+  }
   await context.saveInvoiceForm('final');
   assert.match(context.message, /Customer.*150 USD/);
   assert.deepEqual(context._db.invoices, []);
@@ -142,4 +139,133 @@ test('first server hydration replaces job names and modules for both owner and s
     assert.deepEqual(calls, ['meta', role, 'account', 'page']);
   }
   assert.match(app, /if \(loadedFromServer\) _applyHydratedWorkspaceMeta\(\)/);
+});
+
+test('quick due dates use the invoice date through leap days, month ends and Esfand', () => {
+  const context = setup(app, ['enDigits','parseJalali','div','mod','gregorianToJalali','jalaliToGregorian',
+    'g2dCount','jMonthLength','_addDays','isoToJalaliStr','jalaliStrToISO','_invoiceDueFromDate'], {
+    formatJalali: (year, month, day) => [year, month, day].map(x => String(x).padStart(2, '0')).join('/'),
+  });
+  assert.equal(context._invoiceDueFromDate('1403/12/25', 7), '1404/01/02');
+  assert.equal(context._invoiceDueFromDate('1404/12/30', 7), '');
+  assert.equal(context._invoiceDueFromDate('1405/06/29', 7), '1405/07/05');
+  const feb = context.isoToJalaliStr('2024-02-28');
+  assert.equal(context.jalaliStrToISO(context._invoiceDueFromDate(feb, 7)), '2024-03-06');
+  const form = functionText(app, 'openInvoiceForm');
+  assert.match(form, /initDatePickers\(\);[\s\S]*?_bindInvoiceDates\(\)/);
+  assert.match(form, /\[0, 7, 30, 60, 90\]/);
+});
+
+test('editing due manually cancels the date offset while editing the sale date recalculates it', () => {
+  const values = { 'invoice-date': 'sale', 'invoice-due': '' };
+  const handlers = {};
+  const ctx = setup(app, ['_bindInvoiceDates','setInvoiceDue'], {
+    _invoiceDueOffset: null, _invoiceWritingDue: false,
+    document: { querySelector: () => ({ addEventListener: (event, fn) => { handlers[event] = fn; } }) },
+    _invoiceDueFromDate: (date, offset) => date + '+' + offset,
+    readCalendarDateField: key => values[key],
+    writeCalendarDateField: (key, value) => { values[key] = value; handlers.input({ target: { id: key, getAttribute: () => null } }); },
+  });
+  ctx._bindInvoiceDates();
+  ctx.setInvoiceDue(7);
+  values['invoice-date'] = 'edited';
+  handlers.change({ target: { id: 'invoice-date', getAttribute: () => null } });
+  assert.equal(values['invoice-due'], 'edited+7');
+  values['invoice-due'] = 'manual';
+  handlers.input({ target: { id: 'invoice-due', getAttribute: () => null } });
+  handlers.input({ target: { id: 'invoice-date', getAttribute: () => null } });
+  assert.equal(values['invoice-due'], 'manual');
+});
+
+test('client gross agrees with server thousandths and old package quantity rounding is preserved', () => {
+  const context = setup(app, ['invoiceQuantityThousandths','invoiceLineGross','_packageQuantity'], {});
+  const { calculateInvoice } = require('../utils/invoices');
+  for (const quantity of ['۲٫۵', '٢.٠٠٥', '1.999']) {
+    assert.equal(context.invoiceLineGross(quantity, 101, 'custom'),
+      calculateInvoice([{ type_id: 1, quantity, unit: 'custom', unit_price: 101 }]).total_amount);
+  }
+  assert.ok(Number.isNaN(context.invoiceLineGross('۲٫۵', 101, 'count')));
+  assert.equal(context._packageQuantity({ invoice_id: 'invoice', quantity: 2.5 }), 2.5);
+  assert.equal(context._packageQuantity({ quantity: 2.5 }), 3);
+});
+
+test('public print, text and share HTML omit internal fields and support 1, 20 and 100 lines', () => {
+  const context = setup(app, ['_invoiceText','_invoiceStatus','_invoiceNumber','_invoiceDocumentLabel',
+    'invoiceQuantityThousandths','invoiceLineGross','_invoiceQuantityLabel','_invoicePublicView','_invoiceDocumentHtml','_invoicePublicText'], {
+    _getAppLanguage: () => 'en', fmt: String, _invoiceDisplayDate: String, _moneyLabel: (value, currency) => value + ' ' + currency,
+    escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]),
+  });
+  const invoice = { id: 'secret-id', internal_note: 'secret-note', created_by: 'secret-user', description: '<Public note>',
+    status: 'quote', number: 5, currency: 'EUR', branding: { name: 'Store', card: '1234567890123456', iban: 'IR123', show_iban: true } };
+  for (const [paper, count] of [['A4', 1], ['A5', 20], ['80', 100]]) {
+    invoice.lines = Array.from({ length: count }, () => ({ name: 'Cable', quantity: 2.5, unit_label: 'm', unit_price: 10, gross: 25, discount: 0, net: 24 }));
+    const view = context._invoicePublicView(invoice, { settled: 0 });
+    const text = context._invoicePublicText(view);
+    const html = context._invoiceDocumentHtml(view, paper);
+    for (const output of [JSON.stringify(view), text, html]) assert.doesNotMatch(output, /secret-|1234567890123456/);
+    assert.match(html, /Quote 5/);
+    assert.match(html, /&lt;Public note&gt;/);
+    assert.match(html, /Net \(EUR\)/);
+    assert.doesNotMatch(html, /Line discount/);
+    assert.match(text, /- Cable: 2\.5 m × 10 = 25 EUR/);
+    assert.match(html, /IBAN: <bdi dir="ltr">IR123/);
+    assert.match(html, /2\.5 m/);
+    assert.match(html, /<thead>[\s\S]*?class="closing"/);
+    assert.equal((html.match(/<td class="name">Cable<\/td>/g) || []).length, count);
+    assert.equal(html.includes('@page{size:' + (paper === '80' ? '80mm' : paper)), true);
+  }
+  assert.equal(context._invoicePublicView({ ...invoice, status: 'draft' }, {}), null);
+  const voided = context._invoicePublicView({ ...invoice, status: 'void' }, {});
+  assert.match(context._invoiceDocumentHtml(voided, 'A4'), /class="void">VOID/);
+  assert.match(functionText(app, 'createInvoiceShare'), /\/api\/share[\s\S]*revocable: true/);
+  assert.match(read('backend/routes/share.js'), /DELETE FROM share_pages WHERE token=\? AND created_by=\?/);
+});
+
+test('invoice quick creation reuses catalog permissions without replacing the open form', () => {
+  const quick = functionText(app, 'quickInvoiceCatalog');
+  const line = functionText(app, 'addInvoiceLine');
+  assert.match(quick, /_teamPerm\('students'\)[\s\S]*_teamAccessSession/);
+  assert.match(quick, /students\.add[\s\S]*packageTypes\.add/);
+  assert.doesNotMatch(quick, /openModal|closeModal/);
+  assert.match(line, /event.key === 'Enter'[\s\S]*addInvoiceLine\(\)/);
+  assert.match(functionText(app, 'selectInvoiceLookup'), /tpConfirm[\s\S]*1000n/);
+  assert.match(css, /repeat\(3, minmax\(0, 1fr\)\)/);
+});
+
+test('quantity accepts slash and Persian decimals but never turns a misplaced comma into another number', () => {
+  const context = setup(app, ['faDigits', 'invoiceQuantityThousandths', '_invoiceQuantityLabel', '_invoiceQuantityInput'], {
+    _getAppLanguage: () => 'fa', _invoiceText: text => text, escapeHtml: String });
+  const server = require('../utils/invoices').calculateInvoice;
+  for (const [input, expected] of [['۲/۵', 2500n], ['2.5', 2500n], ['۲٫۵', 2500n], ['1,500', 1500000n], ['۱٬۵۰۰٫۲۵', 1500250n],
+    ['1,5', null], ['1,50,000', null], ['1 5', null], ['1/2/3', null], ['0', null]]) {
+    assert.equal(context.invoiceQuantityThousandths(input), expected, input);
+    const run = () => server([{ type_id: 1, quantity: input, unit: 'kg', unit_price: 1000 }]).total_amount;
+    if (expected === null) assert.throws(run, /invalid_invoice_quantity/, input);
+    else assert.equal(run(), Number(expected), input);
+  }
+  for (const quantity of ['۲.۵', 2.5]) assert.equal(context._invoiceQuantityLabel({ quantity, unit: 'kg' }), '۲٫۵ کیلو');
+  assert.equal(context._invoiceQuantityInput(1500.25), '۱,۵۰۰٫۲۵');
+  assert.equal(context.invoiceQuantityThousandths(context._invoiceQuantityInput(1500.25)), 1500250n);
+});
+
+test('lookup matches partial names, phones and letter or digit variants without merging same-name customers', () => {
+  const context = setup(app, ['_invoiceSearchKey', '_invoiceLookupRows', '_invoiceLookupMatches'], {
+    fmt: String, _isClientStudent: () => true,
+    _db: { students: [{ id: 1, name: 'خریدار نمونه 5', phone: '+989121112233' }, { id: 2, name: 'علي', lname: 'کریمی' },
+      { id: 3, name: 'علی', lname: 'كریمی' }, { id: 4, name: 'بایگانی', archived: true }], package_types: [{ id: 7, label: 'پیچ‌گوشتی' }] } });
+  const ids = (kind, query) => plain(context._invoiceLookupMatches(kind, query)).map(row => row.id);
+  assert.deepEqual(ids('customer', 'نمونه ۵'), ['1']);
+  assert.deepEqual(ids('customer', '۹۱۲۱۱'), ['1']);
+  assert.deepEqual(ids('customer', 'علی كريمی'), ['2', '3']);
+  assert.deepEqual(ids('customer', 'بایگانی'), []);
+  assert.deepEqual(ids('product', 'پیچ گوشتی'), ['7']);
+  const labels = plain(context._invoiceLookupRows('customer')).filter(row => row.id !== '1').map(row => row.label);
+  assert.equal(new Set(labels).size, 2);
+  assert.match(labels[0], /\(2\)$/);
+});
+
+test('the preview frame is created outside sanitized modal markup and stays sandboxed', () => {
+  const source = functionText(app, 'openInvoiceExport');
+  assert.doesNotMatch(source, /<iframe/);
+  assert.match(source, /createElement\('iframe'\)[\s\S]*setAttribute\('sandbox', ''\)[\s\S]*refreshInvoiceExport\(\)/);
 });

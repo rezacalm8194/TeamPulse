@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
 
@@ -12,13 +13,30 @@ function integer(value) {
   return value;
 }
 
+function invoiceQuantityThousandths(value, unit) {
+  const clean = String(value ?? '').trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/[٫/]/, '.');
+  const match = /^(\d+|\d{1,3}(?:[,٬،]\d{3})+)(?:\.(\d{1,3}))?$/.exec(clean);
+  if (!match) return null;
+  const quantity = BigInt(match[1].replace(/[,٬،]/g, '')) * 1000n + BigInt((match[2] || '').padEnd(3, '0'));
+  if (!quantity || quantity > BigInt(Number.MAX_SAFE_INTEGER) || (unit === 'count' && quantity % 1000n)) return null;
+  return quantity;
+}
+
+function invoiceLineGross(quantity, price, unit) {
+  const thousandths = invoiceQuantityThousandths(quantity, unit);
+  if (thousandths === null || !Number.isSafeInteger(price) || price < 0) return NaN;
+  return Number((thousandths * BigInt(price) + 500n) / 1000n);
+}
+
 function calculateInvoice(lines, discount = 0) {
   if (!Array.isArray(lines) || !lines.length || lines.length > 200) invalid('invalid_invoice_lines');
   const rows = lines.map(line => {
-    const quantity = Number(line?.quantity);
+    const thousandths = invoiceQuantityThousandths(line?.quantity, line?.unit);
+    if (thousandths === null) invalid('invalid_invoice_quantity');
+    const quantity = Number(thousandths) / 1000;
     const unit_price = integer(line?.unit_price);
-    const gross = integer(Math.round(quantity * unit_price));
-    if (!Number.isSafeInteger(quantity) || quantity <= 0) invalid('invalid_invoice_quantity');
+    const gross = integer(Number((thousandths * BigInt(unit_price) + 500n) / 1000n));
     const discount = integer(line.discount ?? 0);
     if (discount > gross) invalid('invalid_invoice_discount');
     return { type_id: line.type_id, quantity, unit_price, gross, discount, net: gross - discount };
@@ -45,7 +63,14 @@ function ensureInvoiceSchema(db) {
     CREATE TABLE IF NOT EXISTS workspace_invoice_counters (
       storage_key TEXT NOT NULL, kind TEXT NOT NULL, number INTEGER NOT NULL,
       PRIMARY KEY (storage_key, kind)
-    )
+    );
+    CREATE TABLE IF NOT EXISTS workspace_invoice_branding (
+      storage_key TEXT PRIMARY KEY, payload TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workspace_invoice_logos (
+      storage_key TEXT NOT NULL, hash TEXT NOT NULL, image TEXT NOT NULL,
+      PRIMARY KEY (storage_key, hash)
+    );
   `);
 }
 
@@ -147,6 +172,16 @@ function invoiceDate(value, required) {
   const parts = /^(1[2345]\d\d)\/(\d{1,2})\/(\d{1,2})$/.exec(date);
   const month = Number(parts?.[2]), day = Number(parts?.[3]);
   if (!parts || month < 1 || month > 12 || day < 1 || day > (month <= 6 ? 31 : 30)) invalid('invalid_invoice_date');
+  if (month === 12 && day === 30) {
+    const calendar = new Intl.DateTimeFormat('en-u-ca-persian', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
+    const year = Number(parts[1]);
+    const leap = [18, 19, 20, 21, 22, 23].some(marchDay => {
+      const fields = Object.fromEntries(calendar.formatToParts(new Date(Date.UTC(year + 622, 2, marchDay)))
+        .map(part => [part.type, Number(part.value)]));
+      return fields.year === year && fields.month === 12 && fields.day === 30;
+    });
+    if (!leap) invalid('invalid_invoice_date');
+  }
   return [parts[1], String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('/');
 }
 
@@ -155,13 +190,52 @@ function invoiceReceipts(data, invoice) {
   return (data.payments || []).filter(row => ids.has(String(row.package_id)));
 }
 
+function invoiceBranding(db, storageKey) {
+  const row = db.prepare('SELECT payload FROM workspace_invoice_branding WHERE storage_key=?').get(storageKey);
+  return row ? JSON.parse(row.payload) : {};
+}
+
+function saveInvoiceBranding(db, storageKey, input) {
+  const details = {};
+  for (const key of ['name', 'phone', 'address', 'tax_id', 'account_name', 'footer']) {
+    const value = typeof input[key] === 'string' ? input[key].trim().slice(0, 1000) : '';
+    if (value) details[key] = value;
+  }
+  for (const key of ['card', 'iban']) {
+    const value = String(input[key] || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
+      .replace(/[\s-]/g, '').toUpperCase();
+    const pattern = key === 'card' ? /^\d{16}$/ : /^IR\d{24}$/;
+    if (value && !pattern.test(value)) invalid('invalid_invoice_' + key);
+    if (value) details[key] = value;
+  }
+  details.show_card = input.show_card === true;
+  details.show_iban = input.show_iban === true;
+  if (!input.remove_logo) details.logo_hash = invoiceBranding(db, storageKey).logo_hash;
+  if (input.logo) {
+    if (typeof input.logo !== 'string' || input.logo.length > 200000 ||
+        !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(input.logo)) invalid('invalid_invoice_logo');
+    details.logo_hash = createHash('sha256').update(input.logo).digest('hex');
+    db.prepare('INSERT OR IGNORE INTO workspace_invoice_logos VALUES (?,?,?)').run(storageKey, details.logo_hash, input.logo);
+  }
+  db.prepare(`INSERT INTO workspace_invoice_branding VALUES (?,?)
+    ON CONFLICT(storage_key) DO UPDATE SET payload=excluded.payload`).run(storageKey, JSON.stringify(details));
+  return details;
+}
+
 function transactInvoice(db, storageKey, actorId, action, input) {
   ensureInvoiceSchema(db);
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
     if (!data?.meta?.modules?.invoices) invalid('invoice_module_disabled', 403);
+    if (action === 'branding') return { branding: invoiceBranding(db, storageKey) };
+    if (action === 'save-branding') return { branding: saveInvoiceBranding(db, storageKey, input) };
     data.invoices ||= [];
     const existing = data.invoices.find(row => sameId(row.id, input.id));
+    if (action === 'logo') {
+      const hash = existing?.branding?.logo_hash;
+      const logo = hash && db.prepare('SELECT image FROM workspace_invoice_logos WHERE storage_key=? AND hash=?').get(storageKey, hash)?.image;
+      return { logo: logo || '' };
+    }
     if (action === 'preview') {
       if (existing?.status !== 'final') invalid('invoice_not_final', 409);
       const receipts = invoiceReceipts(data, existing);
@@ -214,7 +288,14 @@ function transactInvoice(db, storageKey, actorId, action, input) {
     const date_jalali = invoiceDate(input.date_jalali, true);
     const due_date_jalali = invoiceDate(input.due_date_jalali, false);
     if (due_date_jalali && due_date_jalali < date_jalali) invalid('invalid_invoice_date');
-    const totals = calculateInvoice(input.lines, input.discount);
+    const lines = Array.isArray(input.lines) && input.lines.map(line => {
+      const type = (data.package_types || []).find(type => sameId(type.id, line?.type_id));
+      if (!type) invalid('invalid_invoice_product');
+      return { ...line, type_id: type.id, unit: type.unit || 'count', unit_label: type.unit_label || '',
+        name: type.label || type.name || '' };
+    });
+    const totals = calculateInvoice(lines, input.discount);
+    totals.lines.forEach((row, i) => Object.assign(row, { unit: lines[i].unit, unit_label: lines[i].unit_label, name: lines[i].name }));
     const payment = integer(input.initial_payment ?? 0);
     if (payment > totals.total_amount || (payment && action !== 'final')) invalid('invalid_invoice_payment');
     const account = (data.financial_accounts || []).find(row => sameId(row.id, input.account_id));
@@ -222,11 +303,7 @@ function transactInvoice(db, storageKey, actorId, action, input) {
         (!account || (account.currency || data.meta.mainCurrency || 'تومان') !== currency)) invalid('invalid_invoice_account');
     const method = input.payment_method || 'نقدی';
     if (payment && !['نقدی', 'کارت', 'انتقال', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
-    for (const row of totals.lines) {
-      const type = (data.package_types || []).find(type => sameId(type.id, row.type_id));
-      if (!type) invalid('invalid_invoice_product');
-      Object.assign(row, { type_id: type.id, name: type.label || type.name || '', unit: type.unit || 'count' });
-    }
+
     const { number } = db.prepare(`
       INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, 1)
       ON CONFLICT(storage_key, kind) DO UPDATE SET number = number + 1 RETURNING number
@@ -234,6 +311,7 @@ function transactInvoice(db, storageKey, actorId, action, input) {
     const invoice = {
       id: input.id, type: 'sale', status: action, number, student_id: customer.id,
       customer_name: [customer.name, customer.lname].filter(Boolean).join(' '),
+      branding: invoiceBranding(db, storageKey),
       date_jalali, due_date_jalali, currency, ...totals, package_ids: [],
       internal_note: String(input.internal_note || '').slice(0, 4000),
       description: String(input.description || '').slice(0, 4000),
@@ -248,7 +326,7 @@ function transactInvoice(db, storageKey, actorId, action, input) {
         const id = nextRowId(data, 'packages');
         invoice.package_ids.push(id);
         data.packages.push({ id, invoice_id: invoice.id, invoice_number: number, student_id: customer.id,
-          type_id: row.type_id, type_label: row.name, unit: row.unit, quantity: row.quantity, defer_until_due: false,
+          type_id: row.type_id, type_label: row.name, unit: row.unit, unit_label: row.unit_label, quantity: row.quantity, defer_until_due: false,
           unit_price: row.unit_price, total_amount: row.net, currency, start_date: date_jalali,
           payment_due_date: due_date_jalali, updated_at: now, created_at: now });
         const amount = Math.min(row.net, unallocated);

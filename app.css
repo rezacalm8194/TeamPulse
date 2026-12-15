@@ -7621,6 +7621,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-line-values {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
   gap: 8px;
 }
 .invoice-line-values .form-input { width: 100%; min-width: 0; }
@@ -7628,3 +7629,14 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-form-modal #invoice-total { flex: 1 0 100%; font-weight: 700; }
 .invoice-form-modal #invoice-error { color: var(--red); }
 .invoice-form-modal details > summary { cursor: pointer; margin-block: 8px; }
+
+.invoice-due-shortcuts { display: flex; flex-wrap: wrap; gap: 4px; }
+#invoice-preview-frame { display: block; width: 100%; min-height: 54vh; border: 1px solid var(--border2); background: white; }
+.invoice-lookup { position: relative; }
+.invoice-lookup-list { position: absolute; inset-inline: 0; top: 100%; z-index: 30; max-height: 232px; overflow-y: auto; scroll-margin-bottom: 150px; background: var(--bg2); border: 1px solid var(--border2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.invoice-lookup-list[hidden] { display: none; }
+.invoice-lookup-list > * { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 42px; margin: 0; padding: 6px 12px; cursor: pointer; overflow-wrap: anywhere; }
+.invoice-lookup-list > p { cursor: default; color: var(--text3); }
+.invoice-lookup-list small { color: var(--text3); white-space: nowrap; }
+.invoice-lookup-list [aria-selected="true"], .invoice-lookup-list [role="option"]:hover { background: var(--bg3); }
+.invoice-form-modal .invoice-quick-add { display: inline-flex; width: auto; margin-block: 6px 10px; }

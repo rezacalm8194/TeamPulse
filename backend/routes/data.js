@@ -997,7 +997,7 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   const action = req.body?.action;
   if (req.user.id !== targetId) {
     const grant = getTeamGrant(req, targetId, workspace.workspaceId);
-    if (!['quote', 'final'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
+    if (!['quote', 'final', 'logo'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
       return res.status(403).json({ error: 'forbidden' });
     }
   }

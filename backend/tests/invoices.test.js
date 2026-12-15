@@ -151,6 +151,9 @@ test('HTTP invoice actions enforce team access, serialize concurrent requests an
   const app = express();
   app.use(express.json());
   app.use('/api/data', routes);
+  const shares = require('../routes/share');
+  app.use('/api/share', shares);
+  app.get('/share/:token', shares.serveShare);
   const server = app.listen(0, '127.0.0.1');
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
@@ -188,6 +191,26 @@ test('HTTP invoice actions enforce team access, serialize concurrent requests an
     return { status: res.status, data: JSON.parse(bodyText) };
   };
   const submit = (id, fields = sale()) => request(id, '/invoice-actions', 'POST', { ...fields, action: 'final' });
+  assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'save-branding', name: 'Staff edit' })).status, 403);
+  const branding = await request(workspace, '/invoice-actions', 'POST', { action: 'save-branding', name: 'Test store' });
+  assert.equal(branding.status, 200);
+  assert.equal(branding.data.branding.name, 'Test store');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const share = await fetch(origin + '/api/share', { method: 'POST',
+    headers: { authorization: 'Bearer ' + sign({ id: workspace }), 'content-type': 'application/json' },
+    body: JSON.stringify({ html: '<p>Public invoice preview</p>', revocable: true }) });
+  assert.equal(share.status, 200);
+  const { token } = await share.json();
+  const publicLink = origin + '/share/' + token;
+  const preview = await fetch(publicLink);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('cache-control'), 'no-store');
+  assert.match(preview.headers.get('content-security-policy'), /script-src 'none'/);
+  assert.match(await preview.text(), /Public invoice preview/);
+  const revoke = id => fetch(origin + '/api/share/' + token, { method: 'DELETE', headers: { authorization: 'Bearer ' + sign({ id }) } });
+  assert.equal((await revoke('can-sell')).status, 404);
+  assert.equal((await revoke(workspace)).status, 200);
+  assert.equal((await fetch(publicLink)).status, 404);
   assert.equal((await submit('cannot-sell')).status, 403);
   const results = await Promise.all([submit('can-sell'), submit('can-sell'), submit(workspace, sale('invoice-request-2'))]);
   assert.deepEqual(results.map(result => result.status), [200, 200, 200]);
@@ -294,4 +317,64 @@ test('initial receipt uses optional same-currency account and allocates in packa
   const allocations = read().payments.filter(row => row.invoice_id === invoice.id);
   assert.deepEqual(allocations.map(row => [row.package_id, row.amount, row.account_id, row.method]),
     [[invoice.package_ids[0], 100, null, 'کارت'], [invoice.package_ids[1], 50, null, 'کارت']]);
+});
+
+test('invoice quantity uses localized thousandths, rounds half up and enforces catalog units', t => {
+  const { act, db, read } = fixture(t);
+  const old = read();
+  old.package_types.push({ id: 2, label: 'Cable', unit: 'custom', unit_label: 'm' });
+  writeWorkspaceDocument(db, workspace, old);
+  const request = { ...sale(), currency: 'USD', initial_payment: 0, account_id: null, discount: 0 };
+  assert.throws(() => act('final', { ...request, lines: [{ type_id: 1, unit: 'kg', quantity: '۲٫۵', unit_price: 101 }] }),
+    /invalid_invoice_quantity/);
+  const { invoice } = act('final', { ...request, lines: [{ type_id: 2, quantity: '٢٫٥٠٠', unit_price: 101 }] });
+  assert.equal(invoice.total_amount, 253);
+  const row = read().packages.find(packageRow => packageRow.invoice_id === invoice.id);
+  assert.deepEqual([row.quantity, row.unit_label, row.total_amount], [2.5, 'm', 253]);
+  assert.throws(() => act('final', { ...request, id: 'invoice-bad-quantity', lines: [{ type_id: 2, quantity: '2.5001', unit_price: 101 }] }),
+    /invalid_invoice_quantity/);
+});
+
+test('server accepts the last day of a leap Esfand and rejects it in a common year', t => {
+  const { act } = fixture(t);
+  assert.throws(() => act('final', { ...sale(), date_jalali: '1404/12/30', due_date_jalali: '' }), /invalid_invoice_date/);
+  const { invoice } = act('final', { ...sale(), date_jalali: '1403/12/30', due_date_jalali: '1404/01/07' });
+  assert.equal(invoice.date_jalali, '1403/12/30');
+});
+
+test('branding snapshots do not change with settings and repeated logos are stored once per workspace', t => {
+  const { db, act, read } = fixture(t);
+  const logo = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.throws(() => act('save-branding', { card: '123' }), /invalid_invoice_card/);
+  assert.throws(() => act('save-branding', { iban: 'GB000000000000000000000000' }), /invalid_invoice_iban/);
+  act('save-branding', { name: 'Store A', card: '1234-5678-0000-1111', show_card: false, logo });
+  const first = act('final').invoice;
+  act('save-branding', { name: 'Store B', logo });
+  assert.equal(read().invoices.find(row => row.id === first.id).branding.name, 'Store A');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM workspace_invoice_logos').get().n, 1);
+  assert.equal(act('logo', { id: first.id }).logo, logo);
+  assert.doesNotMatch(JSON.stringify(read()), /data:image/);
+});
+
+test('permanent deletion removes only that account\'s invoice branding, logos, counters and public links', t => {
+  const { db, act } = fixture(t);
+  const { deleteWorkspaceDocumentsForAccount } = require('../utils/documentStore');
+  const { hardDeleteAccount } = require('../utils/accountTrash');
+  const logo = 'data:image/png;base64,iVBORw0KGgo=';
+  for (const key of ['owner::workspace::b', 'other']) {
+    writeWorkspaceDocument(db, key, base);
+    transactInvoice(db, key, key, 'save-branding', { name: key, logo });
+  }
+  act('save-branding', { name: 'Store', card: '1234567800001111', logo });
+  act('final');
+  db.exec(`CREATE TABLE share_pages (token TEXT PRIMARY KEY, html TEXT, created_by TEXT);
+    INSERT INTO share_pages VALUES ('a','x','owner'),('b','x','other'),('c','x',NULL);
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT, deleted_at TEXT);
+    INSERT INTO accounts VALUES ('owner','a@example.com',datetime('now')),('other','b@example.com',NULL)`);
+  hardDeleteAccount(db, 'owner', { deleteWorkspaceDocumentsForAccount, skipPrePurgeBackup: true });
+  for (const table of ['workspace_invoice_branding', 'workspace_invoice_logos']) {
+    assert.deepEqual(db.prepare(`SELECT storage_key FROM ${table}`).pluck().all(), ['other'], table);
+  }
+  assert.equal(db.prepare('SELECT count(*) FROM workspace_invoice_counters').pluck().get(), 0);
+  assert.deepEqual(db.prepare('SELECT token FROM share_pages ORDER BY token').pluck().all(), ['b', 'c']);
 });
