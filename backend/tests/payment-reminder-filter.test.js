@@ -65,7 +65,7 @@ test('session followup rows are not payment reminders', () => {
 test('financial reminder list and cash forecast skip session followups', () => {
   assert.match(financeSource, /const reminders = \(await window\.api\.reminders\.getAll\(\)\)\.filter\(r => _isPaymentReminder\(r\) && \(r\.done \|\| !_reminderPausedByArchive\(r\)\)\)/);
   assert.match(financeSource, /updateReminderBadges\(_pendingPaymentReminderCount\(reminders\)\)/);
-  assert.match(extraSource, /filter\(r=>!r\.done&&_isPaymentReminder\(r\)&&!_reminderPausedByArchive\(r\)\)/);
+  assert.match(extraSource, /filter\(r\s*=>\s*!r\.done\s*&&\s*_isPaymentReminder\(r\)\s*&&\s*!_reminderPausedByArchive\(r\)\)/);
   const pushIndex = fs.readFileSync(path.join(root, 'backend', 'utils', 'pushDueIndex.js'), 'utf8');
   assert.match(pushIndex, /reminderPausedByArchive\(r, userData\)/);
 });

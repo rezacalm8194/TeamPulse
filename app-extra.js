@@ -577,19 +577,269 @@ function saveFinancialBudget(id=null) {
 async function deleteFinancialBudget(id) { if(!await tpConfirm('این بودجه حذف شود؟'))return;_db.financial_budgets=(_db.financial_budgets||[]).filter(b=>Number(b.id)!==Number(id));_save();openBudgetManager(); }
 function budgetDashboardHtml(year,month) { const b=_budgetFor(year,month);if(!b)return `<div class="detail-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h3 style="margin:0">🎯 بودجه ماه</h3><p style="font-size:11px;color:var(--text3);margin:5px 0 0">برای این ماه هنوز بودجه‌ای ثبت نشده است.</p></div><button class="btn btn-ghost btn-sm" onclick="openBudgetForm()">تعریف بودجه</button></div></div>`;const a=_budgetActual(year,month);const alerts=[];if(b.expense_limit&&a.expenses>=b.expense_limit)alerts.push('سقف هزینه کل رد شده');else if(b.expense_limit&&a.expenses/b.expense_limit>=.8)alerts.push('هزینه به ۸۰٪ سقف رسیده');Object.entries(b.category_limits||{}).forEach(([c,l])=>{if((a.categories[c]||0)>=l)alerts.push(`سقف ${c} رد شده`);});return `<div class="detail-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">🎯 بودجه ${fa(year)}/${fa(month)}</h3><button class="btn btn-ghost btn-sm" onclick="openBudgetManager()">مدیریت</button></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;font-size:11px"><div>درآمد ${fmt(a.income)} / ${fmt(b.income_target)}${_budgetBar(a.income,b.income_target,'var(--green)')}</div><div>هزینه ${fmt(a.expenses)} / ${fmt(b.expense_limit)}${_budgetBar(a.expenses,b.expense_limit,'var(--red)')}</div><div>سود ${fmt(a.profit)} / ${fmt(b.profit_target)}${_budgetBar(a.profit,b.profit_target,'var(--accent)')}</div></div>${alerts.length?`<div style="font-size:11px;color:var(--amber);margin-top:10px">⚠️ ${alerts.join(' · ')}</div>`:''}</div>`; }
 
-function _cashForecast(days=30) {
-  if (typeof _reconcileStaffRemindersForPaidMonths === 'function') _reconcileStaffRemindersForPaidMonths();
-  const incoming=(_db.reminders||[]).filter(r=>!r.done&&_isPaymentReminder(r)&&!_reminderPausedByArchive(r)).map(r=>{const dueIn=_daysUntil(r.due_date_jalali||'');const s=(_db.students||[]).find(x=>String(x.id)===String(r.student_id));return {kind:'in',dueIn,date:r.due_date_jalali||'',amount:Number(r.amount||0),name:`${s?.name||'مشتری'} ${s?.lname||''}`.trim(),title:r.title||'دریافت مشتری'};}).filter(x=>x.dueIn<=days);
-  const outgoing=(_db.staff_reminders||[]).filter(r=>!r.done&&!(typeof _staffReminderSettlement==='function'&&_staffReminderSettlement(r).settled)).map(r=>{const dueIn=_daysUntil(r.due_date_jalali||'');const s=(_db.staff||[]).find(x=>String(x.id)===String(r.staff_id));return {kind:'out',dueIn,date:r.due_date_jalali||'',amount:Number(r.amount||0),name:`${s?.name||'پرسنل'} ${s?.lname||''}`.trim(),title:r.title||'پرداخت پرسنل'};}).filter(x=>x.dueIn<=days);
-  const sort=(a,b)=>a.dueIn-b.dueIn;incoming.sort(sort);outgoing.sort(sort);
-  const totalIn=incoming.reduce((s,x)=>s+x.amount,0),totalOut=outgoing.reduce((s,x)=>s+x.amount,0);
-  const cash=(_db.financial_accounts||[]).reduce((s,a)=>s+Number(_financialAccountBalance(a)||0),0);
-  const timeline=[...incoming,...outgoing].sort(sort);let running=cash,lowest={amount:cash,item:null};timeline.forEach(x=>{running+=x.kind==='in'?x.amount:-x.amount;if(running<lowest.amount)lowest={amount:running,item:x};});
-  return {days,incoming,outgoing,totalIn,totalOut,net:totalIn-totalOut,cash,ending:cash+totalIn-totalOut,lowest};
+function _forecastDate(value) {
+  const parts = parseJalali(String(value || ''));
+  if (!parts) return '';
+  const [year, month, day] = parts;
+  if (DateService.isGregorianYear(year)) {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+      ? isoToJalaliStr(date.toISOString().slice(0, 10)) : '';
+  }
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= _jalaliDaysInMonth(year, month)
+    ? _formatJalali(year, month, day) : '';
 }
-function _forecastDueLabel(days) { return days<0?`${fa(Math.abs(days))} روز عقب‌افتاده`:days===0?'امروز':`${fa(days)} روز دیگر`; }
-function cashForecastDashboardHtml() { const f=_cashForecast(30);const risk=f.lowest.amount<0;const headline=risk?`⚠️ احتمال کسری ${fmt(Math.abs(f.lowest.amount))} ${_curLabel()}${f.lowest.item?` تا ${_forecastDueLabel(f.lowest.item.dueIn)}`:''}`:`✓ مانده پیش‌بینی‌شده تا ۳۰ روز آینده: ${fmt(f.ending)} ${_curLabel()}`;return `<div class="detail-section" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><h3 style="margin:0">🔮 پیش‌بینی جریان نقدی ۳۰ روز آینده</h3><div style="font-size:10px;color:var(--text3);margin-top:4px">بر پایه سررسیدهای ثبت‌شدهٔ مشتریان و پرسنل</div></div><button class="btn btn-ghost btn-sm" onclick="openCashForecast()">جزئیات</button></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;font-size:11px"><div>ورودی پیش‌بینی‌شده <b style="display:block;color:var(--green);margin-top:4px">${fmt(f.totalIn)}</b></div><div>خروجی پیش‌بینی‌شده <b style="display:block;color:var(--red);margin-top:4px">${fmt(f.totalOut)}</b></div><div>مانده حساب‌ها <b style="display:block;color:var(--accent2);margin-top:4px">${fmt(f.cash)}</b></div></div><div style="font-size:11px;color:${risk?'var(--red)':'var(--green)'};margin-top:11px">${headline}</div></div>`; }
-function openCashForecast() { const f=_cashForecast(30);const renderList=(list,empty,color)=>list.length?`<div style="display:flex;flex-direction:column;gap:7px">${list.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)"><div><b style="font-size:12px">${escapeHtml(x.name)}</b><div style="font-size:10px;color:var(--text3);margin-top:2px">${escapeHtml(x.title)} · ${DateService.disp(x.date)} · ${_forecastDueLabel(x.dueIn)}</div></div><b style="color:${color};white-space:nowrap">${fmt(x.amount)} ${_curShort()}</b></div>`).join('')}</div>`:`<div style="color:var(--text3);font-size:12px;padding:12px 0">${empty}</div>`;const content=`<div class="stats-row" style="margin-bottom:14px"><div class="stat-card"><div class="stat-label">مانده فعلی حساب‌ها</div><div class="stat-value">${fmt(f.cash)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card s-green"><div class="stat-label">ورودی تا ۳۰ روز</div><div class="stat-value">${fmt(f.totalIn)}</div><div class="stat-sub">${_curLabel()}</div></div><div class="stat-card s-red"><div class="stat-label">خروجی تا ۳۰ روز</div><div class="stat-value">${fmt(f.totalOut)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="detail-section"><h3>📥 دریافت‌های پیش‌بینی‌شده</h3>${renderList(f.incoming,'سررسید دریافت ثبت‌شده‌ای در ۳۰ روز آینده نیست.','var(--green)')}</div><div class="detail-section"><h3>📤 پرداخت‌های پیش‌بینی‌شده</h3>${renderList(f.outgoing,'سررسید پرداخت پرسنلی در ۳۰ روز آینده نیست.','var(--red)')}</div><div style="padding:11px;border-radius:10px;background:${f.lowest.amount<0?'rgba(248,113,113,.11)':'rgba(62,207,142,.10)'};color:${f.lowest.amount<0?'var(--red)':'var(--green)'};font-size:12px">${f.lowest.amount<0?`کسری احتمالی: ${fmt(Math.abs(f.lowest.amount))} ${_curLabel()}`:`پس از سررسیدهای ثبت‌شده، کسری نقدینگی پیش‌بینی نمی‌شود.`}</div>`;openModal('🔮 پیش‌بینی جریان نقدی',content,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true}); }
+
+function _cashForecast(days = 30) {
+  const currency = _mainCurrency();
+  const isMain = row => (row.currency || currency) === currency;
+  const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+  const byId = rows => new Map((rows || []).map(row => [String(row.id), row]));
+  const students = byId(_db.students);
+  const staff = byId(_db.staff);
+  const packages = byId(_db.packages);
+  const receipts = byId(_db.payments);
+  const outgoing = [], cheques = [], incoming = [];
+  const append = (list, date, amount, party, fallback, title, handoffCoverage = 0) => {
+    if (!date || !(amount > 0)) return;
+    const dueIn = _daysUntil(date);
+    if (dueIn <= days) {
+      list.push({ date, dueIn, amount, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, handoffCoverage });
+    }
+  };
+  const addCredit = (credits, key, amount) => credits.set(key, (credits.get(key) || 0) + amount);
+  const useCredit = (credits, key, amount) => {
+    const balance = credits.get(key) || 0;
+    const used = Math.min(balance, amount);
+    if (used) credits.set(key, balance - used);
+    return used;
+  };
+
+  const supplierPayments = (_db.expenses || []).filter(row => row.source === 'supplier_payment');
+  const handoffs = new Map(supplierPayments.filter(row => row.cheque_handoff?.payment_id != null)
+    .map(row => [String(row.cheque_handoff.payment_id), row.cheque_handoff.status]));
+  const pending = row => [0, '0'].includes(row.cheque?.status);
+  const activeHandoff = status => status === 'pending' || status === 'confirmed';
+  // Reserve the face value even when the cheque clears outside the selected period.
+  const reservedByPackage = new Map();
+  const reservedByCustomer = new Map();
+  const receiptCustomerByPackage = new Map();
+  const packageKey = (pid, sid) => JSON.stringify([pid, sid]);
+
+  for (const payment of _db.payments || []) {
+    if (!isMain(payment) || !pending(payment)) continue;
+    const status = handoffs.get(String(payment.id)) || payment.cheque.handoff_status;
+    const handedOff = status ? status !== 'cancelled' : payment.cheque.handed_off;
+    const amount = amountOf(payment.cheque.amount);
+    const date = _forecastDate(payment.cheque.due);
+    if (!handedOff) append(cheques, date, amount, students.get(String(payment.student_id)), 'مشتری', 'چک دریافتی');
+    if (!date || (handedOff && status && !activeHandoff(status))) continue;
+    const pid = String(payment.package_id ?? '');
+    const sid = String(payment.student_id ?? packages.get(pid)?.student_id ?? '');
+    if (pid) {
+      if (sid && !receiptCustomerByPackage.has(pid)) receiptCustomerByPackage.set(pid, sid);
+      addCredit(reservedByPackage, packageKey(pid, sid), amount);
+    } else if (sid) {
+      addCredit(reservedByCustomer, sid, amount);
+    }
+  }
+
+  const purchases = (_db.purchases || []).filter(isMain).map(row => ({
+    row,
+    date: _forecastDate(row.date_jalali),
+    remaining: amountOf(_supplierPurchaseTotal(row)),
+  })).sort((a, b) => _jalaliKey(a.date) - _jalaliKey(b.date) || Number(a.row.id) - Number(b.row.id));
+  const purchasesById = new Map(purchases.map(p => [String(p.row.id), p]));
+  const unlinked = new Map();
+  const linkedHandoffCoverage = new Map();
+  const unlinkedHandoffCoverage = new Map();
+  for (const payment of supplierPayments.filter(isMain)) {
+    const sid = String(payment.supplier_id);
+    const handoff = payment.cheque_handoff;
+    if (activeHandoff(handoff?.status)) {
+      const receipt = handoff.payment_id == null ? null : receipts.get(String(handoff.payment_id));
+      if ((payment.cheque?.status != null && !pending(payment)) ||
+          (receipt?.cheque?.status != null && !pending(receipt))) continue;
+      const amount = amountOf(payment.cheque?.amount ?? receipt?.cheque?.amount);
+      const pid = String(payment.purchase_id ?? '');
+      const purchase = purchasesById.get(pid);
+      if (purchase && String(purchase.row.supplier_id) === sid) addCredit(linkedHandoffCoverage, pid, amount);
+      else addCredit(unlinkedHandoffCoverage, sid, amount);
+      continue;
+    }
+    const date = _forecastDate(payment.cheque?.due);
+    const bankCheque = pending(payment) && !payment.cheque_handoff &&
+      !payment.cheque.handed_off && (!payment.cheque.handoff_status || payment.cheque.handoff_status === 'cancelled');
+    if (bankCheque) {
+      append(outgoing, date, amountOf(payment.cheque.amount), students.get(sid), 'تأمین‌کننده', 'چک پرداختی');
+    }
+    const settled = !payment.cheque ? !payment.cheque_handoff
+      : [1, '1'].includes(payment.cheque.status) &&
+        (!payment.cheque_handoff || payment.cheque_handoff.status === 'cleared');
+    const credit = bankCheque && date ? amountOf(payment.cheque.amount) : settled ? amountOf(payment.amount) : 0;
+    if (payment.purchase_id == null || payment.purchase_id === '') {
+      addCredit(unlinked, sid, credit);
+    } else {
+      const purchase = purchasesById.get(String(payment.purchase_id));
+      if (purchase && String(purchase.row.supplier_id) === sid) {
+        purchase.remaining = Math.max(0, purchase.remaining - credit);
+      }
+    }
+  }
+  // Undated purchases still absorb general payments before later purchases do.
+  for (const purchase of purchases) {
+    const { row } = purchase;
+    const sid = String(row.supplier_id);
+    purchase.remaining -= useCredit(unlinked, sid, purchase.remaining);
+    const linked = linkedHandoffCoverage.get(String(row.id)) || 0;
+    purchase.handoffCoverage = Math.min(purchase.remaining, linked);
+    addCredit(unlinkedHandoffCoverage, sid, linked - purchase.handoffCoverage);
+  }
+  // Apply every linked allocation before using excess or unlinked coverage.
+  for (const { row, remaining, handoffCoverage } of purchases) {
+    const sid = String(row.supplier_id);
+    const coverage = handoffCoverage + useCredit(unlinkedHandoffCoverage, sid, remaining - handoffCoverage);
+    append(outgoing, _forecastDate(row.due_date_jalali || row.due_date), remaining,
+      students.get(sid), 'تأمین‌کننده', 'مانده خرید', coverage);
+  }
+
+  const reminders = (_db.reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r))
+    .map(row => ({ row, date: _forecastDate(row.due_date_jalali) }))
+    .filter(r => r.date)
+    .sort((a, b) => _jalaliKey(a.date) - _jalaliKey(b.date));
+  for (const { row, date } of reminders) {
+    const pid = String(row.package_id ?? '');
+    const pkg = packages.get(pid);
+    if ((row.currency || pkg?.currency || currency) !== currency) continue;
+    const sid = String(row.student_id ?? pkg?.student_id ?? receiptCustomerByPackage.get(pid) ?? '');
+    let remaining = amountOf(row.amount);
+    remaining -= useCredit(reservedByPackage, packageKey(pid, sid), remaining);
+    remaining -= useCredit(reservedByCustomer, sid, remaining);
+    append(incoming, date, remaining, students.get(sid), 'مشتری', row.title || 'دریافت مشتری');
+  }
+  for (const row of _db.staff_reminders || []) {
+    if (row.done || !isMain(row)) continue;
+    const settlement = _staffReminderSettlement(row);
+    append(outgoing, _forecastDate(row.due_date_jalali), settlement.remaining,
+      staff.get(String(row.staff_id)), 'پرسنل', row.title || 'پرداخت پرسنل');
+  }
+
+  const sum = list => list.reduce((total, item) => total + item.amount, 0);
+  [outgoing, cheques, incoming].forEach(list => list.sort((a, b) => a.dueIn - b.dueIn));
+  const cash = (_db.financial_accounts || []).filter(isMain)
+    .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true }), 0);
+  const totals = { outgoing: sum(outgoing), cheques: sum(cheques), incoming: sum(incoming) };
+  const handoffCoverage = outgoing.reduce((total, item) => total + item.handoffCoverage, 0);
+  let withoutUncertainReceipts = cash;
+  let ifAllCollected = cash;
+  const today = _formatJalali(..._todayJalali());
+  const lowest = { withoutUncertainReceipts: { amount: cash, date: today }, ifAllCollected: { amount: cash, date: today } };
+  // The stable sort keeps outflows ahead of receipts on the same effective day.
+  const timeline = [...outgoing.map(item => ({ ...item, debit: true })), ...cheques, ...incoming]
+    .sort((a, b) => Math.max(0, a.dueIn) - Math.max(0, b.dueIn));
+  for (const item of timeline) {
+    const date = item.dueIn <= 0 ? today : item.date;
+    if (item.debit) {
+      withoutUncertainReceipts -= item.amount;
+      ifAllCollected -= item.amount - item.handoffCoverage;
+    } else {
+      ifAllCollected += item.amount;
+    }
+    if (withoutUncertainReceipts < lowest.withoutUncertainReceipts.amount) {
+      lowest.withoutUncertainReceipts = { amount: withoutUncertainReceipts, date };
+    }
+    if (ifAllCollected < lowest.ifAllCollected.amount) lowest.ifAllCollected = { amount: ifAllCollected, date };
+  }
+  return { cash, outgoing, cheques, incoming, totals, handoffCoverage, withoutUncertainReceipts, ifAllCollected, lowest };
+}
+
+const _CASH_FORECAST_DOCUMENT_PARTS = ['financial_accounts', 'staff', 'staff_payments', 'staff_reminders',
+  'staff_adjustments', 'staff_monthly', 'staff_roles', 'staff_role_entries'];
+
+function _cashForecastReady() {
+  if (!_teamCan('dashboard') || window._initialServerLoadPending) return false;
+  return _CASH_FORECAST_DOCUMENT_PARTS.every(_tpPartLoaded) &&
+    (_sbUser ? _DASHBOARD_PARTS.every(_businessPartCompleteAndFresh) : _DASHBOARD_PARTS.every(_tpPartLoaded));
+}
+
+function _forecastDueLabel(days) {
+  return days < 0 ? `${fa(Math.abs(days))} روز عقب‌افتاده` : days === 0 ? 'امروز' : `${fa(days)} روز دیگر`;
+}
+
+function _cashForecastBalancesHtml(f) {
+  const scenarios = [
+    ['withoutUncertainReceipts', 'بدون دریافت‌های نامطمئن'],
+    ['ifAllCollected', 'اگر همه وصول شوند'],
+  ];
+  return `<div class="stats-row" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));margin:12px 0">
+    ${scenarios.map(([key, title]) => {
+      const { amount, date } = f.lowest[key];
+      return `<div class="stat-card"><div class="stat-label">${title}</div>
+        <div class="stat-value">${fmt(f[key])}</div><div class="stat-sub">${escapeHtml(_curLabel())}</div>
+        ${amount < 0 ? `<div class="stat-sub" style="color:var(--red)">احتمال کسری ${fmt(-amount)} در تاریخ ${escapeHtml(DateService.disp(date))}</div>` : ''}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function cashForecastDashboardHtml() {
+  if (!_teamCan('dashboard')) return '';
+  const ready = _cashForecastReady();
+  return `<div class="detail-section" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+    <h3 style="margin:0">پیش‌بینی جریان نقدی ۳۰ روز آینده</h3>
+    <button class="btn btn-ghost btn-sm" onclick="openCashForecast()">جزئیات</button></div>
+    ${ready ? _cashForecastBalancesHtml(_cashForecast()) : '<p>داده‌های پیش‌بینی هنوز کامل نیست.</p>'}
+  </div>`;
+}
+
+async function openCashForecast(days = 30) {
+  if (!_teamCan('dashboard')) return;
+  if (![7, 30, 90].includes(days)) days = 30;
+  const show = body => openModal('پیش‌بینی جریان نقدی', `<div id="cash-forecast-view">${body}</div>`,
+    [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }], { fullPage: true });
+  const workspace = window._activeDBKey;
+  if (!_cashForecastReady()) {
+    show('<p role="status">در حال بارگیری داده‌های پیش‌بینی…</p>');
+    const view = document.getElementById('cash-forecast-view');
+    try {
+      await _ensureDocumentParts(_CASH_FORECAST_DOCUMENT_PARTS);
+      await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
+    } catch (e) {
+      console.warn('[TeamPulse] cash forecast load failed', e);
+    }
+    if (!view?.isConnected || workspace !== window._activeDBKey || !_teamCan('dashboard')) return;
+    if (!_cashForecastReady()) {
+      view.innerHTML = `<p role="status">داده‌های پیش‌بینی هنوز کامل نیست.</p>
+        <button class="btn btn-ghost" onclick="openCashForecast(${days})">تلاش مجدد</button>`;
+      return;
+    }
+  }
+  const f = _cashForecast(days);
+  const money = amount => `${fmt(amount)} ${escapeHtml(_curShort())}`;
+  const sections = [
+    ['outgoing', 'تعهد پرداخت', 'var(--red)'],
+    ['cheques', 'چک دریافتی در جریان', 'var(--green)'],
+    ['incoming', 'دریافت احتمالی', 'var(--text2)'],
+  ];
+  show(`<div style="display:flex;flex-wrap:wrap;gap:8px" role="group" aria-label="بازه پیش‌بینی">
+    ${[7, 30, 90].map(n => `<button class="btn ${n === days ? 'btn-primary' : 'btn-ghost'} btn-sm"
+      aria-pressed="${n === days}" onclick="openCashForecast(${n})">${fa(n)} روز</button>`).join('')}
+    </div>
+    <p><span>مانده فعلی حساب‌ها</span> <b>${money(f.cash)}</b></p>
+    ${_cashForecastBalancesHtml(f)}
+    ${sections.map(([key, title, color]) => {
+      const list = f[key];
+      return `<div class="detail-section"><h3>${title}</h3>
+      <div><span>جمع</span> <b style="color:${color}">${money(f.totals[key])}</b></div>
+      ${key === 'outgoing' && f.handoffCoverage > 0 ? `<div style="font-size:11px;color:var(--text2)">
+        <span>پوشش با چک واگذارشده</span> <b>${money(f.handoffCoverage)}</b> · <span>اگر همه وصول شوند</span></div>` : ''}
+      ${list.length ? list.map(x => `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:9px 0;border-bottom:1px solid var(--border)">
+        <div><b>${escapeHtml(x.name)}</b><div style="font-size:11px;color:var(--text3)">
+          <span>${escapeHtml(x.title)}</span> · <span>${escapeHtml(DateService.disp(x.date))}</span> · <span>${_forecastDueLabel(x.dueIn)}</span></div></div>
+        <b style="color:${color}">${money(x.amount)}</b></div>`).join('') : '<p>در این بازه موردی ثبت نشده است.</p>'}
+    </div>`;
+    }).join('')}`);
+}
 
 async function openDashboardCustomerAccount(id) {
   currentPage='students'; _studentsTab='students'; location.hash='students';
@@ -705,10 +955,10 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
   const accounts=_db.financial_accounts||[];
   return `<option value="">${emptyLabel}</option>${accounts.map(a=>`<option value="${a.id}" ${String(a.id)===String(selectedId||'')?'selected':''}>${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</option>`).join('')}`;
 }
-function _financialAccountBalance(account) {
+function _financialAccountBalance(account, { mainCurrencyOnly = false } = {}) {
   const id=String(account.id);
   const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()).reduce((sum,p)=>sum+Number(p.amount||0),0);
-  const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id).reduce((sum,e)=>sum+Number(e.amount||0),0);
+  const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
   return Number(account.opening_balance||0)+received-spent;
 }
 function _syncStaffPaymentExpense(payment) {
@@ -905,7 +1155,7 @@ function openExpenseManager() {
     ${list.length?`<div style="display:flex;flex-direction:column;gap:8px">${list.map(e=>{const reminder=reminderByExpense.get(String(e.id));return `<div style="display:grid;grid-template-columns:minmax(120px,1fr) auto;gap:10px;padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div><div style="font-size:13px;font-weight:700">${escapeHtml(e.category||'سایر')} ${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--accent2);font-weight:400">خودکار از حقوق</span>':''} <span style="font-size:10px;color:var(--text3);font-weight:400">${DateService.disp(e.date_jalali||'')}</span></div><div style="font-size:11px;color:var(--text2);margin-top:4px">${escapeHtml(e.description||e.payment_method||'بدون شرح')}</div>${Number(e.repeat_months||0)>0?`<div style="font-size:10px;color:var(--accent2);margin-top:5px">🔁 ${_expenseRepeatLabel(e.repeat_months)} · یادآوری: ${DateService.disp(reminder?.due_date_jalali||'—')}</div>`:''}${(e.receipts||[]).length?`<button class="btn btn-ghost btn-sm" style="margin-top:7px" onclick="_openAttachment('${e.receipts[0].id}',${escapeAttr(e.receipts[0].name)},${escapeAttr(e.receipts[0].type)})">🖼 مشاهده رسید</button>`:''}</div><div style="text-align:left"><div style="font-weight:800;color:var(--red);white-space:nowrap">${fmt(e.amount)} ${_curLabel()}</div><div style="display:flex;gap:4px;margin-top:8px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--text3);align-self:center">از حساب پرسنل</span>':`<button class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}</div></div></div>`;}).join('')}</div>`:'<div style="text-align:center;padding:32px;color:var(--text3)">هنوز هزینه‌ای ثبت نشده است</div>'}`,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true});
 }
 
-var _DASHBOARD_PARTS = ['students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx'];
+var _DASHBOARD_PARTS = ['students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx', 'purchases'];
 async function renderDashboard() {
   // Financial totals must be calculated from every server page. Desktop often
   // already has the complete cache, while a new mobile install starts with
