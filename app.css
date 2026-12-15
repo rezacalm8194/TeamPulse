@@ -7677,3 +7677,8 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .sales-filters:not(:has(.form-select)) { flex-wrap: nowrap; }
   .sales-filters:not(:has(.form-select)) .chip-bar { flex: 1 1 0; order: 0; }
 }
+.reminder-actions .btn { white-space: nowrap; }
+@media (min-width: 1100px) {
+  .reminder-amount, .payment-amount-cell .amount, .invoice-list-card td, .customer-sales-table .amount { white-space: nowrap; }
+}
+.customer-sales-table .mpay-card, .customer-payments-table .mpay-card, .invoice-list-card .mpay-card { padding-inline-end: 54px; }
