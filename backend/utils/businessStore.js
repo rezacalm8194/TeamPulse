@@ -3,7 +3,7 @@ const { createHash } = require('crypto');
 const PHASE5_COLLECTIONS = Object.freeze(['students', 'sessions', 'payments']);
 const PHASE6_COLLECTIONS = Object.freeze(['packages', 'families', 'reminders', 'expenses', 'wallet_tx']);
 const PHASE7_COLLECTIONS = Object.freeze(['purchases']);
-const BUSINESS_COLLECTIONS = Object.freeze([...PHASE5_COLLECTIONS, ...PHASE6_COLLECTIONS, ...PHASE7_COLLECTIONS]);
+const BUSINESS_COLLECTIONS = Object.freeze([...PHASE5_COLLECTIONS, ...PHASE6_COLLECTIONS, ...PHASE7_COLLECTIONS, 'invoices']);
 const BUSINESS_MIGRATION_PHASE5 = 'phase5_business_rows_v1';
 const BUSINESS_MIGRATION_PHASE6 = 'phase6_business_rows_v2';
 const BUSINESS_MIGRATION_PHASE7 = 'phase7_business_rows_v1';
@@ -61,6 +61,7 @@ function searchableText(row, collection) {
     sessions: [row?.title, row?.note, row?.type],
     payments: [row?.note, row?.method],
     packages: [row?.note, row?.type_label],
+    invoices: [row?.number, row?.customer_name, row?.description, ...(Array.isArray(row?.lines) ? row.lines.map(line => line?.name) : [])],
     purchases: [
       row?.note,
       row?.invoice_no,
@@ -199,7 +200,7 @@ function hasMigratedCollection(db, storageKey, collection) {
   `).get(storageKey, collection);
 }
 
-function upsertRows(db, storageKey, collection, rows, { refresh = true } = {}) {
+function upsertRows(db, storageKey, collection, rows, { refresh = true, authoritative = false } = {}) {
   ensureBusinessStoreSchema(db);
   assertCollection(collection);
   const find = db.prepare(`
@@ -223,7 +224,7 @@ function upsertRows(db, storageKey, collection, rows, { refresh = true } = {}) {
     const payloadHash = hashText(payload);
     const existing = find.get(storageKey, collection, id);
     if (existing?.payload_hash === payloadHash) continue;
-    if (existing?.payload) {
+    if (existing?.payload && !authoritative) {
       try {
         const prev = JSON.parse(existing.payload);
         const prevTs = Date.parse(prev?.updated_at || prev?.created_at || '') || 0;
@@ -413,6 +414,7 @@ function migrateCollectionParts(db, migrationName, collections) {
 }
 
 function migrateBusinessParts(db) {
+  migrateCollectionParts(db, 'invoice_business_rows_v1', ['invoices']);
   const phase5 = migrateCollectionParts(db, BUSINESS_MIGRATION_PHASE5, PHASE5_COLLECTIONS);
   const phase6 = migrateCollectionParts(db, BUSINESS_MIGRATION_PHASE6, PHASE6_COLLECTIONS);
   const phase7 = migrateCollectionParts(db, BUSINESS_MIGRATION_PHASE7, PHASE7_COLLECTIONS);
@@ -431,6 +433,11 @@ function deleteBusinessWorkspace(db, storageKey) {
   db.prepare('DELETE FROM workspace_business_rows WHERE storage_key=?').run(storageKey);
   db.prepare('DELETE FROM workspace_business_state WHERE storage_key=?').run(storageKey);
   db.prepare('DELETE FROM workspace_business_migrations WHERE storage_key=?').run(storageKey);
+  for (const table of ['workspace_invoice_counters', 'workspace_invoice_branding', 'workspace_invoice_logos']) {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)) {
+      db.prepare(`DELETE FROM ${table} WHERE storage_key=?`).run(storageKey);
+    }
+  }
 }
 
 module.exports = {

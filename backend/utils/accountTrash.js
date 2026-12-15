@@ -19,7 +19,9 @@ const ACCOUNT_TRASH_RETENTION_MS = ACCOUNT_TRASH_RETENTION_DAYS * 24 * 60 * 60 *
 const PURGED_BACKUP_RETENTION_DAYS = 90;
 const PURGED_BACKUP_RETENTION_MS = PURGED_BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const PURGE_BACKUP_REUSE_MS = 24 * 60 * 60 * 1000;
-const PURGED_BACKUP_DIR = path.join(__dirname, '..', 'database', 'purged-accounts');
+const PURGED_BACKUP_DIR = process.env.TP_ENV === 'staging'
+  ? require('../config/staging').loadStagingEnv().PURGED_BACKUP_DIR
+  : path.join(__dirname, '..', 'database', 'purged-accounts');
 
 const schemaReady = new WeakSet();
 
@@ -259,6 +261,10 @@ function deleteAccountRows(db, accountId, { deleteWorkspaceDocumentsForAccount }
   if (hasTable(db, 'shared_files')) {
     db.prepare('DELETE FROM shared_files WHERE owner_account_id=?').run(accountId);
   }
+  // Public invoice links (created_by is set only for revocable ones).
+  if (hasTable(db, 'share_pages') && db.prepare('PRAGMA table_info(share_pages)').all().some(column => column.name === 'created_by')) {
+    db.prepare('DELETE FROM share_pages WHERE created_by=?').run(accountId);
+  }
   if (hasTable(db, 'task_history') && hasTable(db, 'tasks')) {
     db.prepare(`
       DELETE FROM task_history
@@ -389,4 +395,4 @@ module.exports = {
   hardDeleteAccount,
   purgeExpiredTrashedAccounts,
   daysRemaining,
-};
+};

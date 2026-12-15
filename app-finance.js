@@ -10,6 +10,8 @@ async function renderPurchases(search = '') {
     const q = search.trim().toLowerCase();
     packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
   }
+  const groupedInvoices = packages.some(row => row.invoice_id) ? _invoicePackageGroupsHtml(packages) : '';
+  packages = packages.filter(row => !row.invoice_id);
   let html = `<div class="table-card">
     <div class="table-header"><span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span><div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button></div></div>
     <table><thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ کل</th><th>شروع / سررسید پرداخت</th><th>تکرار</th><th>توضیحات</th><th>عملیات</th></tr></thead><tbody>`;
@@ -21,7 +23,7 @@ async function renderPurchases(search = '') {
         <td style="font-weight:500">${escapeHtml(p.name)} ${escapeHtml(p.lname)}</td>
         <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span></td>
         <td style="font-size:11px;color:var(--text2)">${escapeHtml(p.staff_name||'—')}</td>
-        <td><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+        <td><span class="amount amount-paid">${_packageMoneyLabel(p)}</span></td>
         <td style="color:var(--text2)">
           <div>شروع: ${DateService.disp(p.start_date)||'—'}</div>
           <div style="font-size:10px;color:${_isPackageChargeable(p)?'var(--green)':'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date)||'—'}${_isPackageChargeable(p)?'':' · آینده'}</div>
@@ -38,7 +40,7 @@ async function renderPurchases(search = '') {
     });
   }
   html += `</tbody></table></div>`;
-  setContent(html);
+  setContent(groupedInvoices + html);
   if (search) {
     requestAnimationFrame(() => {
       const sp = document.querySelector('#topbar-actions .table-search input, #tp-page-search input') ||
@@ -52,7 +54,7 @@ async function renderPurchases(search = '') {
 async function openEditPackage(id) {
   const packages = await window.api.packages.getAll();
   const p = packages.find(x => x.id === id);
-  if (!p) return;
+  if (!p || p.invoice_id) return;
   const pts = await window.api.packageTypes.getAll();
   const typeOptions = pts.map(pt => `<option value="${pt.id}" ${pt.id===p.type_id?'selected':''}>${escapeHtml(pt.label)}</option>`).join('');
   openModal(`✏️ ویرایش خرید — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
@@ -158,6 +160,7 @@ async function saveEditPackage(id, studentId) {
 }
 
 async function deletePackage(id) {
+  if ((_db.packages || []).some(row => String(row.id) === String(id) && row.invoice_id)) return;
   if (!await _ensureFinancePartsFreshForDecision()) return;
   const studentIdOfPackage = (_db.packages || []).find(p => String(p.id) === String(id))?.student_id;
   const relatedPayments = (_db.payments || []).filter(p => String(p.package_id) === String(id));
@@ -299,21 +302,36 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     .filter(row => [row.customer, row.supplier, row.record.cheque.sayad_id, row.record.cheque.serial]
       .some(text => _tpSearchNormalize(text).includes(query)));
   const visible = rows.filter(row => chequeQueueMatches(row, chequeQueueFilter));
-  target.innerHTML = `<div class="cheque-queue-filters" aria-label="فیلتر چک‌ها">
-    ${Object.entries(CHEQUE_QUEUE_FILTERS).map(([key, title]) =>
-      `<button type="button" class="btn btn-sm ${key === chequeQueueFilter ? 'btn-primary' : 'btn-ghost'}"
-        aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">
-        ${title} <span>${fa(rows.filter(row => chequeQueueMatches(row, key)).length)}</span>
-      </button>`).join('')}
-  </div>
+  const t = _invoiceText;
+  const labels = { all: t('همه', 'All'), today: t('امروز', 'Today'), week: t('۷ روز آینده', 'Next 7 days'), overdue: t('عقب‌افتاده', 'Overdue'), sayad: t('در انتظار صیاد', 'Awaiting Sayad') };
+  const chips = Object.keys(CHEQUE_QUEUE_FILTERS).map(key => [key, rows.filter(row => chequeQueueMatches(row, key)).length])
+    .filter(([key, count]) => key === 'all' || key === chequeQueueFilter || count);
+  const sum = (label, matching, cls) => {
+    const totals = new Map();
+    for (const { record } of matching) {
+      const currency = _moneyCurrency(record.currency);
+      totals.set(currency, (totals.get(currency) || 0) + (Number(record.cheque.amount) || 0));
+    }
+    return totals.size ? `<span>${label} <strong class="${cls}">${[...totals].map(([currency, total]) => _moneyLabel(total, currency)).join(' + ')}</strong></span>` : '';
+  };
+  const pending = rows.filter(row => row.pending);
+  const sums = money ? sum(t('دریافتی در جریان', 'Incoming'), pending.filter(row => row.direction === 'in' && !row.handedOff), 'receipt-settled') +
+    sum(t('پرداختی در جریان', 'Outgoing'), pending.filter(row => row.direction === 'out'), 'receipt-pending') +
+    sum(t('واگذارشده در جریان', 'Handed over'), pending.filter(row => row.handedOff), '') +
+    sum(t('دریافتی برگشتی', 'Bounced incoming'), rows.filter(row => row.direction === 'in' && Number(row.record.cheque.status) === 2), 'receipt-bounced') +
+    sum(t('پرداختی برگشتی', 'Bounced outgoing'), rows.filter(row => row.direction === 'out' && Number(row.record.cheque.status) === 2), 'receipt-bounced') : '';
+  target.innerHTML = `<div class="table-header payments-history-header sales-header"><div class="sales-filters"><div class="chip-bar" aria-label="${t('فیلتر چک‌ها', 'Cheque filter')}">
+    ${chips.map(([key, count]) => `<button type="button" class="chip ${key === chequeQueueFilter ? 'active' : ''}"
+        aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">${labels[key]} ${fmt(count)}</button>`).join('')}
+  </div></div>${sums ? `<div class="sales-sums">${sums}</div>` : ''}</div>
   ${visible.length ? visible.map(row => {
     const cheque = row.record.cheque;
     const party = [row.customer, row.supplier].filter(Boolean).map(escapeHtml).join(' ← ');
     const kind = row.handedOff ? 'واگذارشده' : row.direction === 'out' ? 'پرداختی' : 'دریافتی';
     return `<article class="cheque-queue-row">
       <div><strong>${party || 'طرف حساب'}</strong><span class="cheque-queue-meta">${kind} · <bdi>${escapeHtml(cheque.sayad_id)}</bdi></span></div>
-      <div>${money ? _moneyLabel(cheque.amount, row.record.currency) : ''}
-        <span class="cheque-queue-meta ${row.pending && row.days < 0 ? 'cheque-queue-overdue' : ''}">سررسید ${escapeHtml(DateService.disp(cheque.due) || '—')}</span></div>
+      <div>${money ? `<span class="receipt-${_receiptState(row.record)}">${_moneyLabel(cheque.amount, row.record.currency)}</span>` : ''}
+        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(cheque.due) || '—')}${row.pending && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span></div>
       <div>${chequeStatusHtml(cheque)}</div>
       <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
     </article>`;
@@ -327,16 +345,14 @@ function filterChequeQueue(filter) {
 
 async function renderChequeQueue() {
   updateTopbarActions('');
-  setContent(`${accountCustomerTabsHtml('cheques')}${accountReminderTabsHtml('cheques')}
+  setContent(`${accountCustomerTabsHtml('cheques')}
     <section class="table-card cheque-queue">
-      <div class="cheque-queue-header">
-        <h2>پیگیری چک‌ها</h2>
+      <div class="table-header payments-history-header sales-header cheque-queue-top">
         <div class="tp-list-search-source"><input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
           value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)"></div>
-      </div>
-      <div class="cheque-bank-actions" aria-label="ثبت چک جدید">
-        <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ چک دریافتی</button>
-        ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ چک پرداختی</button>` : ''}
+        ${reminderViewTabsHtml('cheques')}
+        <button type="button" class="btn btn-primary btn-sm sales-add" onclick="openGeneralPaymentModal(true)">+ ${_invoiceText('چک دریافتی', 'Incoming cheque')}</button>
+        ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${_invoiceText('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
       </div>
       <div id="cheque-queue-results">در حال بارگیری چک‌ها…</div>
     </section>`);
@@ -1162,14 +1178,291 @@ function accountCustomerTabsHtml(tab, search = '') {
     </div>`;
 }
 
-function accountReminderTabsHtml(tab) {
-  if (!_teamPerm('payments')) return '';
-  return `<div class="payments-toolbar account-tabs-toolbar">
-    <div class="payments-segmented" role="tablist" aria-label="بخش‌های یادآوری">
-      <button class="${tab === 'reminders' ? 'active' : ''}" role="tab" aria-selected="${tab === 'reminders'}" onclick="_tpPaymentsTab('reminders')">یادآوری‌های مالی</button>
-      <button class="${tab === 'cheques' ? 'active' : ''}" role="tab" aria-selected="${tab === 'cheques'}" onclick="_tpPaymentsTab('cheques')">پیگیری چک‌ها</button>
+const _salesRanges = () => [['all', _invoiceText('همه تاریخ‌ها', 'All dates')], ['this_month', _invoiceText('این ماه', 'This month')],
+  ['last_month', _invoiceText('ماه قبل', 'Last month')], ['last3', _invoiceText('۳ ماه اخیر', 'Last 3 months')], ['year', _invoiceText('امسال', 'This year')]];
+
+// Shared top of the sales and receipts lists: name and add button, then filters, then sums.
+function financeListHeaderHtml({ lead, add, search = '', placeholder = '', filters = '', sums = '', tools = '',
+  searchHtml = incomeInlineSearchHtml(search, false, placeholder), dateRange = true, canAdd = _teamPerm('payments') }) {
+  const range = window._paymentsHistoryView?.range || 'all';
+  return `<div class="table-header payments-history-header sales-header">
+    ${searchHtml}
+    ${lead}
+    ${canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
+    <div class="sales-filters">
+      ${dateRange ? `<select class="form-select" aria-label="${_invoiceText('بازه تاریخ', 'Date range')}" onchange="_setSalesRange(this.value)">
+        ${_salesRanges().map(([key, label]) => `<option value="${key}"${key === range ? ' selected' : ''}>${label}</option>`).join('')}</select>` : ''}
+      ${filters}${tools}
     </div>
+    ${sums ? `<div class="sales-sums">${sums}</div>` : ''}
   </div>`;
+}
+
+function _financeCustomerFilterHtml() {
+  return `<select class="form-select" aria-label="${_invoiceText('فیلتر مشتری', 'Customer')}" onchange="_setPaymentsHistoryStudent(this.value)">${_paymentsHistoryStudentOptionsHtml()}</select>`;
+}
+
+function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
+  const t = _invoiceText;
+  const tab = (id, label) => `<button class="${view === id ? 'active' : ''}" role="tab" aria-selected="${view === id}" onclick="_setSalesView('${id}')">${label}</button>`;
+  return financeListHeaderHtml({ search, filters, sums,
+    lead: `<div class="payments-segmented" role="tablist" aria-label="${t('نمای فروش', 'Sales view')}">
+      ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
+    </div>`,
+    add: view === 'invoices' ? ['openInvoiceForm()', t('فاکتور جدید', 'New invoice')] : ['openGeneralPurchaseModal()', t('فروش تکی', 'Single sale')],
+    placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری', 'Customer name'),
+    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('خدمات و محصولات', 'Products and services')}</button>` });
+}
+
+// Only «settled» receipts are money in hand; a cheque counts after it clears.
+function _receiptState(payment) {
+  return payment.cheque ? ['pending', 'settled', 'bounced', 'returned'][Number(payment.cheque.status)] || 'pending' : 'settled';
+}
+
+function _receiptStateLabel(state) {
+  const t = _invoiceText;
+  return { settled: t('وصول‌شده', 'Received'), pending: t('چک در جریان', 'Pending cheques'), bounced: t('برگشتی', 'Bounced'), returned: t('عودت‌شده', 'Returned') }[state];
+}
+
+function _setReceiptFilter(state) {
+  window._receiptFilter = state;
+  _paymentsListRenderKey = '';
+  return renderPayments(currentStudentAccountSearch());
+}
+
+function receiptSumsHtml(payments) {
+  const sums = new Map();
+  for (const payment of payments) {
+    const state = _receiptState(payment);
+    if (state === 'returned') continue;
+    const amount = Number(state === 'settled' ? payment.amount : payment.cheque.amount) || 0;
+    const currency = _moneyCurrency(payment.currency);
+    if (!sums.has(state)) sums.set(state, new Map());
+    sums.get(state).set(currency, (sums.get(state).get(currency) || 0) + amount);
+  }
+  return ['settled', 'pending', 'bounced'].filter(state => sums.has(state)).map(state =>
+    `<span>${_receiptStateLabel(state)} <strong class="receipt-${state}">${[...sums.get(state)].map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ')}</strong></span>`).join('');
+}
+
+function receiptsHeaderHtml(payments, filter, search) {
+  const t = _invoiceText;
+  const counts = { all: payments.length };
+  for (const payment of payments) counts[_receiptState(payment)] = (counts[_receiptState(payment)] || 0) + 1;
+  const chips = ['all', 'settled', 'pending', 'bounced', 'returned'].filter(key => key === 'all' || key === filter || counts[key]);
+  return financeListHeaderHtml({ search, placeholder: t('نام مشتری یا شناسه چک', 'Customer or cheque ID'),
+    lead: `<span class="title">${t('دریافتی‌ها', 'Receipts')}</span>`,
+    add: ['openGeneralPaymentModal()', t('دریافت جدید', 'New receipt')],
+    filters: `${_financeCustomerFilterHtml()}<div class="chip-bar">${chips.map(key =>
+      `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setReceiptFilter('${key}')">${key === 'all' ? t('همه', 'All') : _receiptStateLabel(key)} ${fmt(counts[key] || 0)}</button>`).join('')}</div>`,
+    sums: receiptSumsHtml(payments) });
+}
+
+function _receiptAmountHtml(p) {
+  return `<span class="amount receipt-${_receiptState(p)}">${_moneyLabel(p.cheque?.amount ?? p.amount, p.currency)}</span>`;
+}
+
+function _receiptMethodHtml(p) {
+  const t = _invoiceText;
+  if (!p.cheque) {
+    const method = String(p.method || '').trim();
+    return method ? `<span class="payment-method-chip">${escapeHtml(method)}</span>` : '';
+  }
+  const state = _receiptState(p);
+  const due = _invoiceDisplayDate(p.cheque.due);
+  const year = _invoiceDisplayDate(formatJalali(...todayJalali())).slice(0, 5);
+  const label = [t('چک', 'Cheque'), p.cheque.handed_off ? t('واگذارشده', 'Handed over') : '',
+    { settled: t('وصول‌شده', 'Cleared'), pending: t('در جریان', 'Pending'), bounced: t('برگشتی', 'Bounced'), returned: t('عودت‌شده', 'Returned') }[state],
+    state === 'pending' && due ? (due.startsWith(year) ? due.slice(5) : due) : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="payment-method-chip receipt-cheque receipt-${state}" title="${t('جزئیات چک', 'Cheque details')}" onclick="openReceiptCheque(${Number(p.id)})">${escapeHtml(label)}</button>`;
+}
+
+function openReceiptCheque(id) {
+  const payment = (_db.payments || []).find(row => Number(row.id) === Number(id));
+  if (!payment?.cheque) return;
+  const t = _invoiceText;
+  const cheque = payment.cheque;
+  const rows = [[t('مبلغ', 'Amount'), _moneyLabel(cheque.amount, payment.currency)], [t('وضعیت وصول', 'Status'), escapeHtml(CHEQUE_STATUS[cheque.status] || '')],
+    ...(cheque.handoff_status ? [[t('واگذاری', 'Hand-over'), escapeHtml(CHEQUE_HANDOFF_STATUS[cheque.handoff_status] || '')]] : []),
+    [t('صیاد', 'Sayad'), escapeHtml(CHEQUE_BANK_STATUS[cheque.sayad] || '')], [t('شناسه صیادی', 'Sayad ID'), `<bdi dir="ltr">${escapeHtml(cheque.sayad_id || '')}</bdi>`],
+    [t('سررسید', 'Due date'), escapeHtml(_invoiceDisplayDate(cheque.due))], [t('تاریخ وصول', 'Cleared on'), escapeHtml(_invoiceDisplayDate(cheque.cleared))]];
+  openModal(t('جزئیات چک', 'Cheque details'), rows.filter(row => row[1]).map(([label, value]) =>
+    `<div class="detail-row"><span class="detail-key">${label}</span><span class="detail-val">${value}</span></div>`).join(''),
+  [{ label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' },
+    ...(_teamPerm('payments') ? [{ label: t('ویرایش دریافت', 'Edit receipt'), cls: 'btn-primary', action: `closeModal();openEditPayment(${Number(id)})` }] : [])]);
+}
+
+function _setSalesRange(range) {
+  _paymentsListShown.invoices = 0;
+  return _setPaymentsHistoryRange(range);
+}
+
+// «فروش تکی + فاکتور = جمع» for the chosen dates, so neither view hides part of the sales.
+function salesTotalHtml(packages, range = 'all') {
+  const sums = new Map();
+  for (const row of packages) {
+    if (!_paymentsHistoryRangeMatch(row.start_date, range)) continue;
+    const currency = _moneyCurrency(row.currency);
+    if (!sums.has(currency)) sums.set(currency, { single: 0, invoice: 0 });
+    sums.get(currency)[row.invoice_id ? 'invoice' : 'single'] += (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
+  }
+  const t = _invoiceText;
+  const parts = [...sums].filter(([, sum]) => sum.single || sum.invoice).map(([currency, { single, invoice }]) =>
+    (single && invoice ? `${t('تکی', 'Single sales')} ${fmt(single)} + ${t('فاکتور', 'Invoices')} ${fmt(invoice)} = ` : '') +
+    `<strong>${_moneyLabel(single + invoice, currency)}</strong>`);
+  if (!parts.length) return '';
+  const period = range === 'all' ? '' : ' ' + (_salesRanges().find(([key]) => key === range)?.[1] || '');
+  return `<span>${t('جمع فروش', 'Sales')}${period}: ${parts.join(' · ')}</span>`;
+}
+
+function _currentSalesView() {
+  if (!_moduleEnabled('invoices')) return 'sales';
+  if (!window._salesView) {
+    try { window._salesView = localStorage.getItem('tp_sales_view'); } catch {}
+  }
+  return window._salesView === 'sales' ? 'sales' : 'invoices';
+}
+
+function _setSalesView(view) {
+  window._salesView = view;
+  try { localStorage.setItem('tp_sales_view', view); } catch {}
+  return renderPayments(currentStudentAccountSearch());
+}
+
+// Adds payment state to each invoice in one pass over the receipts.
+function _invoiceListRows(invoices, payments, todayKey) {
+  const byPackage = new Map();
+  for (const payment of payments) {
+    const key = String(payment.package_id ?? '');
+    if (!key) continue;
+    if (!byPackage.has(key)) byPackage.set(key, []);
+    byPackage.get(key).push(payment);
+  }
+  return invoices.filter(row => /^[\w-]+$/.test(row.id)).map(invoice => {
+    if (invoice.status !== 'final') {
+      const converted = invoice.status === 'quote' && invoice.converted_invoice_id;
+      return { invoice, state: converted ? 'converted' : invoice.status, remaining: 0 };
+    }
+    const coverage = _invoiceCoverage(invoice, (invoice.package_ids || []).flatMap(id => byPackage.get(String(id)) || []));
+    const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled);
+    const due = jalaliKey(invoice.due_date_jalali);
+    const state = !remaining ? 'settled'
+      : !coverage.uncovered ? 'cheque'
+      : due && due < todayKey ? 'overdue'
+      : coverage.settled ? 'partial' : 'unpaid';
+    return { invoice, state, remaining };
+  }).sort((a, b) => jalaliKey(b.invoice.date_jalali) - jalaliKey(a.invoice.date_jalali) ||
+    String(b.invoice.created_at || '').localeCompare(String(a.invoice.created_at || '')));
+}
+
+function _invoiceStateLabel(state) {
+  const t = _invoiceText;
+  return { settled: t('تسویه', 'Paid'), cheque: t('چک در جریان', 'Cheque pending'), overdue: t('سررسید گذشته', 'Overdue'),
+    partial: t('بخشی پرداخت‌شده', 'Partly paid'), unpaid: t('پرداخت‌نشده', 'Unpaid'), converted: t('تبدیل‌شده به فاکتور', 'Converted') }[state] || _invoiceStatus(state);
+}
+
+const _invoiceListFilters = {
+  all: () => true,
+  open: row => row.remaining > 0,
+  overdue: row => row.state === 'overdue',
+  settled: row => row.state === 'settled',
+  quote: row => row.state === 'quote',
+  draft: row => row.state === 'draft',
+  void: row => row.state === 'void',
+};
+
+function _setInvoiceListFilter(filter) {
+  window._invoiceListFilter = filter;
+  _paymentsListShown.invoices = 0;
+  return renderPayments(currentStudentAccountSearch());
+}
+
+function _invoiceListSum(rows) {
+  const sums = new Map();
+  for (const { invoice, remaining } of rows) {
+    const currency = _moneyCurrency(invoice.currency);
+    sums.set(currency, (sums.get(currency) || 0) + remaining);
+  }
+  return [...sums].filter(([, sum]) => sum > 0).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') || _moneyLabel(0);
+}
+
+function _invoiceListMenuHtml({ invoice, remaining }) {
+  const t = _invoiceText;
+  const id = invoice.id;
+  const items = invoice.status === 'draft' ? [[t('ویرایش', 'Edit'), `openInvoiceForm('${id}')`]] : [
+    ...(remaining > 0 ? [[t('ثبت دریافت', 'Record receipt'), `openInvoiceReceipt('${id}')`]] : []),
+    ...(invoice.status === 'quote' && !invoice.converted_invoice_id ? [[t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), `openInvoiceForm('${id}',true,true)`]] : []),
+    [t('چاپ و اشتراک', 'Print and share'), `openInvoiceExport('${id}')`],
+    [t('پیش‌نویس از روی این فاکتور', 'Copy to draft'), `openInvoiceForm('${id}',true)`],
+  ];
+  return `<div class="row-menu">
+    <button class="row-menu-btn" type="button" aria-label="${t('عملیات فاکتور', 'Invoice actions')}" aria-haspopup="menu" onclick="toggleRowMenu(event,'invoice-menu-${id}')">⋮</button>
+    <div class="row-menu-panel" id="invoice-menu-${id}" role="menu">
+      ${items.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}
+    </div></div>`;
+}
+
+function invoiceListHtml(search = '', packages = []) {
+  const t = _invoiceText;
+  const today = todayJalali();
+  const words = String(search || '').split(/[\s\u200c]+/).map(_invoiceSearchKey).filter(Boolean);
+  const range = window._paymentsHistoryView?.range || 'all';
+  const rows = _invoiceListRows(_db.invoices || [], _db.payments || [], today[0] * 10000 + today[1] * 100 + today[2])
+    .filter(({ invoice }) => {
+      if (!_paymentsHistoryRangeMatch(invoice.date_jalali, range)) return false;
+      if (!words.length) return true;
+      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.customer_name, invoice.description,
+        ...(invoice.lines || []).map(line => line.name)].join(' '));
+      return words.every(word => text.includes(word));
+    });
+  const counts = Object.fromEntries(Object.entries(_invoiceListFilters).map(([key, match]) => [key, rows.filter(match).length]));
+  const filter = _invoiceListFilters[window._invoiceListFilter] ? window._invoiceListFilter : 'all';
+  const shown = rows.filter(_invoiceListFilters[filter]);
+  const slice = _visiblePaymentsSlice('invoices', shown);
+  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid'),
+    quote: _invoiceStatus('quote'), draft: _invoiceStatus('draft'), void: _invoiceStatus('void') };
+  const date = value => _invoiceDisplayDate(value) || '—';
+  const customer = invoice => escapeHtml(invoice.customer_name || t('بدون مشتری', 'No customer'));
+  const state = row => `<span class="invoice-state invoice-state-${row.state}">${_invoiceStateLabel(row.state)}</span>`;
+  const open = invoice => `<button type="button" class="invoice-open" onclick="event.stopPropagation();openInvoiceDetail('${invoice.id}')">${_invoiceDocumentLabel(invoice)}</button>`;
+  const canEdit = _teamPerm('payments');
+  const compact = _isCompactStudentViewport();
+  const list = !shown.length
+    ? `<div class="empty">${rows.length || search || range !== 'all' ? t('فاکتوری با این شرایط پیدا نشد', 'No invoices match')
+      : t('هنوز فاکتوری ثبت نشده است. فروش‌های قبلی در «فروش تکی» هستند.', 'No invoices yet. Earlier sales are under “Single sales”.')}</div>`
+    : compact ? slice.rows.map(row => `<div class="mpay-card invoice-list-row" onclick="openInvoiceDetail('${row.invoice.id}')">
+        <div class="mpay-top"><div class="mpay-name-amount"><div class="mpay-name">${customer(row.invoice)}</div>
+          <span class="mpay-amount">${_moneyLabel(row.invoice.total_amount, row.invoice.currency)}</span></div>
+          ${canEdit ? _invoiceListMenuHtml(row) : ''}</div>
+        <div class="mpay-meta">${open(row.invoice)} ${['quote', 'draft'].includes(row.state) ? '' : state(row)}
+          <span>${date(row.invoice.date_jalali)}</span>
+          ${row.remaining ? `<span>${t('مانده', 'Balance')} ${_moneyLabel(row.remaining, row.invoice.currency)}</span>` : ''}
+          ${row.remaining && row.invoice.due_date_jalali ? `<span>${t('سررسید', 'Due')} ${date(row.invoice.due_date_jalali)}</span>` : ''}</div>
+      </div>`).join('')
+    : `<table><thead><tr><th>${t('مشتری', 'Customer')}</th><th>${t('شماره', 'Number')}</th><th>${t('تاریخ', 'Date')}</th><th>${t('سررسید', 'Due date')}</th>
+        <th>${t('مبلغ', 'Amount')}</th><th>${t('مانده', 'Balance')}</th><th>${t('وضعیت', 'Status')}</th>${canEdit ? `<th>${t('عملیات', 'Actions')}</th>` : ''}</tr></thead>
+        <tbody>${slice.rows.map(row => `<tr class="invoice-list-row" onclick="openInvoiceDetail('${row.invoice.id}')">
+          <td style="font-weight:500">${customer(row.invoice)}</td><td>${open(row.invoice)}</td>
+          <td>${date(row.invoice.date_jalali)}</td><td>${date(row.invoice.due_date_jalali)}</td>
+          <td>${_moneyLabel(row.invoice.total_amount, row.invoice.currency)}</td>
+          <td>${row.invoice.status === 'final' ? _moneyLabel(row.remaining, row.invoice.currency) : '—'}</td>
+          <td>${state(row)}</td>${canEdit ? `<td>${_invoiceListMenuHtml(row)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+  const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
+  const header = salesHeaderHtml('invoices', { search,
+    filters: `<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
+      `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setInvoiceListFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('')}</div>`,
+    sums: (words.length ? '' : salesTotalHtml(packages, range)) +
+      sum(t('مانده تسویه‌نشده', 'Open balance'), rows.filter(_invoiceListFilters.open)) +
+      sum(t('سررسید گذشته', 'Overdue'), rows.filter(_invoiceListFilters.overdue), 'amount-debt') });
+  return `<div class="table-card tbl-responsive invoice-list-card">${header}
+    ${list}${_paymentsMoreButtonHtml('invoices', slice.remaining)}</div>`;
+}
+
+function reminderViewTabsHtml(view) {
+  const t = _invoiceText;
+  if (!_teamPerm('payments')) return `<span class="title">${t('یادآوری‌ها', 'Reminders')}</span>`;
+  const tab = (id, label) => `<button class="${view === id ? 'active' : ''}" role="tab" aria-selected="${view === id}" onclick="_tpPaymentsTab('${id}')">${label}</button>`;
+  return `<div class="payments-segmented" role="tablist" aria-label="${t('بخش‌های یادآوری', 'Reminder views')}">
+    ${tab('reminders', t('یادآوری‌ها', 'Reminders'))}${tab('cheques', t('چک‌ها', 'Cheques'))}</div>`;
 }
 
 // A small, client-side drill-down filter for the income tables.  Keeping it
@@ -1238,7 +1531,7 @@ async function openStudentIncomeHistory(studentId, kind) {
       <td>${DateService.disp(p.start_date) || '—'}</td>
       <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label || '—')}</span></td>
       <td>${escapeHtml(p.staff_name || '—')}</td>
-      <td><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+      <td><span class="amount amount-paid">${_packageMoneyLabel(p)}</span></td>
       <td style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '—')}</td>
     </tr>`).join('') || `<tr><td colspan="5"><div class="empty">فروشی برای این ${_entityWord()} ثبت نشده</div></td></tr>`;
     openModal(`🛒 فروش‌های ${escapeHtml(fullName)}`, `<div class="family-history-table"><table><thead><tr><th>تاریخ</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ</th><th>توضیحات</th></tr></thead><tbody>${rows}</tbody></table></div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
@@ -1300,6 +1593,10 @@ function _paymentHistoryPackageCell(p) {
   if (pkgId == null || pkgId === '') {
     return `<span style="color:var(--text3);font-size:12px">${escapeHtml('پرداخت به حساب')}</span>`;
   }
+  const sale = (_db.packages || []).find(row => String(row.id) === String(pkgId));
+  if (sale?.invoice_id && _moduleEnabled('invoices') && /^[\w-]+$/.test(sale.invoice_id)) {
+    return `<button type="button" class="invoice-open" onclick="openInvoiceDetail('${sale.invoice_id}')">${_invoiceNumber(sale.invoice_number)}</button>`;
+  }
   const orphan = _paymentOrphanPackageBadgeHtml(p);
   if (orphan) return orphan;
   const label = p.pkg_label || 'بدون پکیج';
@@ -1307,11 +1604,7 @@ function _paymentHistoryPackageCell(p) {
 }
 
 function _paymentHistoryAmountCell(p) {
-  const method = String(p.method || '').trim();
-  const methodHtml = method
-    ? `<span class="payment-method-chip">${escapeHtml(method)}</span>`
-    : '';
-  return `<div class="payment-amount-cell"><span class="amount amount-paid">${_moneyLabel(p.cheque?.amount ?? p.amount, p.currency)}</span>${methodHtml}${p.cheque ? chequeStatusHtml(p.cheque) : ''}</div>`;
+  return `<div class="payment-amount-cell">${_receiptAmountHtml(p)}${_receiptMethodHtml(p)}</div>`;
 }
 
 function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
@@ -1331,7 +1624,7 @@ function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
 
 function _paymentsMonthHeaderLabel(mk, stats) {
   const partial = stats.partial ? ' (تا اینجا)' : '';
-  let sum = `جمع ${fmt(stats.tomanSum)} ${_curLabel()}${partial}`;
+  let sum = `وصول‌شده ${fmt(stats.tomanSum)} ${_curLabel()}${partial}`;
   if (stats.fx.size) {
     sum += [...stats.fx.entries()].map(([cur, amt]) => ` · ${fmt(amt)} ${escapeHtml(cur)}`).join('');
   }
@@ -1369,6 +1662,24 @@ function _filterPurchasesHistoryView(packages) {
     rows = rows.filter(p => _paymentsHistoryRangeMatch(p.start_date, view.range));
   }
   return rows;
+}
+
+function _groupPurchasesHistory(rows, allRows = rows) {
+  const members = new Map();
+  for (const row of allRows) {
+    if (!row.invoice_id) continue;
+    if (!members.has(row.invoice_id)) members.set(row.invoice_id, []);
+    members.get(row.invoice_id).push(row);
+  }
+  const seen = new Set();
+  return rows.flatMap(row => {
+    if (!row.invoice_id) return [row];
+    if (seen.has(row.invoice_id)) return [];
+    seen.add(row.invoice_id);
+    const invoiceRows = members.get(row.invoice_id);
+    return [{ ...row, invoiceRows, initial_cost: 0,
+      total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
+  });
 }
 
 function _sortPurchasesHistoryFirst(rows) {
@@ -1455,7 +1766,7 @@ function _purchaseHistoryMobileCardHtml(p) {
     <div class="mpay-top">
       <div class="mpay-name-amount">
         <div class="mpay-name">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</div>
-        <span class="mpay-amount amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span>
+        <span class="mpay-amount amount amount-paid">${_packageMoneyLabel(p)}</span>
       </div>
       <div class="row-menu">
         <button class="row-menu-btn" type="button" aria-label="عملیات فروش" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
@@ -1485,18 +1796,25 @@ function _purchaseHistoryRowMenuHtml(p) {
   </div>`;
 }
 
-function incomeInlineSearchHtml(search = '', reminderView = false) {
+function incomeInlineSearchHtml(search = '', reminderView = false, placeholder = '') {
   const labels = { purchases: 'جست‌وجو در فروش‌ها', payments: 'جست‌وجو در دریافت‌ها', families: 'جست‌وجو در گروه‌ها' };
-  const label = reminderView ? 'جست‌وجوی مشتری یا یادآوری' : (labels[_paymentsTab] || 'جست‌وجو در همین فهرست');
+  const label = placeholder || (reminderView ? 'جست‌وجوی مشتری یا یادآوری' : (labels[_paymentsTab] || 'جست‌وجو در همین فهرست'));
   return `<div class="table-search income-inline-search${reminderView ? ' reminder-inline-search' : ''}">
     <span style="color:var(--text3)">🔍</span>
     <input placeholder="${label}…" oninput="renderPayments(this.value)" value="${escapeHtml(search)}" aria-label="${label}">
   </div>`;
 }
 
+function _paymentsHistoryStudentOptionsHtml() {
+  const view = window._paymentsHistoryView || {};
+  const students = _studentsForFinance();
+  return `<option value="">همه ${escapeHtml(_entityWordPlain(true))}</option>${students.map(s =>
+    `<option value="${s.id}" ${String(view.studentId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`
+  ).join('')}`;
+}
+
 function paymentsHistoryFiltersHtml(search = '') {
   const view = window._paymentsHistoryView || { studentId: '', range: 'all' };
-  const students = _studentsForFinance();
   const ranges = [
     ['all', 'همه'],
     ['this_month', 'این ماه'],
@@ -1504,9 +1822,7 @@ function paymentsHistoryFiltersHtml(search = '') {
     ['last3', '۳ ماه اخیر'],
     ['year', 'امسال'],
   ];
-  const studentOpts = `<option value="">همه ${escapeHtml(_entityWordPlain(true))}</option>${students.map(s =>
-    `<option value="${s.id}" ${String(view.studentId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`
-  ).join('')}`;
+  const studentOpts = _paymentsHistoryStudentOptionsHtml();
   const rangeChips = ranges.map(([id, label]) =>
     `<button type="button" class="chip ${view.range === id ? 'active' : ''}" onclick="_setPaymentsHistoryRange('${id}')">${escapeHtml(label)}</button>`
   ).join('');
@@ -1554,19 +1870,17 @@ function _paymentHistoryMobileCardHtml(p, showAccountColumn) {
   const accountBit = showAccountColumn && p.account_label
     ? `<span class="mpay-account">${escapeHtml(p.account_label)}</span>`
     : '';
-  const method = String(p.method || '').trim();
   const metaParts = [
-    DateService.disp(p.date_jalali) || '—',
+    _invoiceDisplayDate(p.date_jalali) || '—',
     _paymentHistoryPackageCell(p),
-    method ? `<span class="payment-method-chip">${escapeHtml(method)}</span>` : '',
-    p.cheque ? chequeStatusHtml(p.cheque) : '',
+    _receiptMethodHtml(p),
     accountBit,
   ].filter(Boolean);
   return `<div class="mpay-card customer-payment-row">
     <div class="mpay-top">
       <div class="mpay-name-amount">
         <div class="mpay-name">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'payments')}</div>
-        <span class="mpay-amount amount amount-paid">${_moneyLabel(p.cheque?.amount ?? p.amount, p.currency)}</span>
+        <span class="mpay-amount">${_receiptAmountHtml(p)}</span>
       </div>
       ${_paymentHistoryRowMenuHtml(p)}
     </div>
@@ -1606,6 +1920,9 @@ async function renderPayments(search = '') {
 
   if (tab === 'payments') {
     await _ensureCompleteBusinessParts(['students', 'payments', 'financial_accounts']);
+    if (_moduleEnabled('invoices')) await _ensureCompleteBusinessParts(['packages']);
+  } else if (tab === 'purchases' && _currentSalesView() === 'invoices') {
+    await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'invoices']);
   } else if (tab === 'purchases') {
     await _ensureCompleteBusinessParts(['students', 'packages']);
   } else if (tab === 'reminders') {
@@ -1627,40 +1944,50 @@ async function renderPayments(search = '') {
     return;
   }
 
-  if (tab === 'purchases') {
+  if (tab === 'purchases' && _currentSalesView() === 'invoices') {
+    setContent(accountCustomerTabsHtml(tab, search) + invoiceListHtml(search, await window.api.packages.getAll()));
+  } else if (tab === 'purchases') {
     let packages = await window.api.packages.getAll();
+    // With the invoice module on, invoices have their own view and are left out here.
+    const split = _moduleEnabled('invoices');
+    const historyView = window._paymentsHistoryView || {};
+    const totalHtml = split && !q && !historyView.studentId ? salesTotalHtml(packages, historyView.range || 'all') : '';
+    if (split) packages = packages.filter(p => !p.invoice_id);
     if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
-    packages = filterIncomeRows('purchases', packages);
-    packages = _filterPurchasesHistoryView(packages);
-    packages = _sortPurchasesHistoryFirst(packages);
+    const history = _filterPurchasesHistoryView(packages);
+    packages = _sortPurchasesHistoryFirst(_groupPurchasesHistory(filterIncomeRows('purchases', history), history));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
-    const colSpan = 8;
-
-    let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">
-      <div class="table-header payments-history-header">
+    const showColumn = { staff: !split || packages.some(p => p.staff_name), repeat: !split || packages.some(p => p.repeat_months > 0),
+      note: !split || packages.some(p => String(p.note || '').trim()) };
+    const colSpan = 5 + Object.values(showColumn).filter(Boolean).length;
+    const header = split ? salesHeaderHtml('sales', { search, sums: totalHtml,
+      filters: _financeCustomerFilterHtml() })
+      : `<div class="table-header payments-history-header">
         ${paymentsHistoryFiltersHtml(search)}
         <span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span>
         <div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button><button class="btn btn-primary btn-sm payment-header-add" title="افزودن خرید" onclick="openGeneralPurchaseModal()">+</button></div>
       </div>`;
 
+    let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">${header}`;
+
     const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
 
     if (packages.length === 0) {
-      html += `<div class="empty"><span>🛒</span>خریدی ثبت نشده</div>`;
+      html += `<div class="empty"><span>🛒</span>${split ? 'فروش تکی پیدا نشد' : 'خریدی ثبت نشده'}</div>`;
     } else if (compact) {
       html += '<div class="mpay-list">';
       for (const block of layout) {
         if (block.kind === 'month') {
           html += `<div class="payments-month-banner">${escapeHtml(_purchasesMonthHeaderLabel(block.mk, block.stats))}</div>`;
         } else {
-          html += _purchaseHistoryMobileCardHtml(block.p);
+          html += block.p.invoiceRows ? _invoicePackageGroupsHtml(block.p.invoiceRows) : _purchaseHistoryMobileCardHtml(block.p);
         }
       }
       html += '</div>';
     } else {
       html += `<table>
-        <thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ کل</th><th>شروع / سررسید پرداخت</th><th>تکرار</th><th>توضیحات</th><th>عملیات</th></tr></thead>
+        <thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th>${showColumn.staff ? '<th>مجری</th>' : ''}<th>مبلغ کل</th><th>شروع / سررسید پرداخت</th>${showColumn.repeat ? '<th>تکرار</th>' : ''}${showColumn.note ? '<th>توضیحات</th>' : ''}<th>عملیات</th></tr></thead>
         <tbody>`;
       for (const block of layout) {
         if (block.kind === 'month') {
@@ -1668,17 +1995,21 @@ async function renderPayments(search = '') {
           continue;
         }
         const p = block.p;
+        if (p.invoiceRows) {
+          html += `<tr class="customer-sale-row"><td colspan="${colSpan}">${_invoicePackageGroupsHtml(p.invoiceRows)}</td></tr>`;
+          continue;
+        }
         html += `<tr class="customer-sale-row">
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
           <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
-          <td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>
-          <td data-label="مبلغ کل"><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+          ${showColumn.staff ? `<td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>` : ''}
+          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span></td>
           <td data-label="تاریخ" style="color:var(--text2)">
             <div>شروع: ${DateService.disp(p.start_date) || '—'}</div>
             <div style="font-size:10px;color:${_isPackageChargeable(p) ? 'var(--green)' : 'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date) || '—'}${_isPackageChargeable(p) ? '' : ' · آینده'}</div>
           </td>
-          <td data-label="تکرار" style="font-size:11px;color:var(--text2)">${p.repeat_months > 0 ? (Number(p.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(p.repeat_months)} ماه`) : 'یک‌بار'}</td>
-          <td data-label="توضیحات" class="purchase-note-cell" style="font-size:11px;color:var(--text3)">${_purchaseNoteDisplayHtml(p.note)}</td>
+          ${showColumn.repeat ? `<td data-label="تکرار" style="font-size:11px;color:var(--text2)">${p.repeat_months > 0 ? (Number(p.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(p.repeat_months)} ماه`) : 'یک‌بار'}</td>` : ''}
+          ${showColumn.note ? `<td data-label="توضیحات" class="purchase-note-cell" style="font-size:11px;color:var(--text3)">${_purchaseNoteDisplayHtml(p.note)}</td>` : ''}
           <td data-label="عملیات">${_purchaseHistoryRowMenuHtml(p)}</td>
         </tr>`;
       }
@@ -1703,21 +2034,20 @@ async function renderPayments(search = '') {
     payments = _filterPaymentsHistoryView(payments);
     payments = _sortPaymentsNewestFirst(payments);
     const showAccountColumn = _paymentsHistoryShowAccountColumn(allPayments);
-    const colSpan = showAccountColumn ? 7 : 6;
+    const filter = ['settled', 'pending', 'bounced', 'returned'].includes(window._receiptFilter) ? window._receiptFilter : 'all';
+    const header = receiptsHeaderHtml(payments, filter, search);
+    if (filter !== 'all') payments = payments.filter(p => _receiptState(p) === filter);
+    const showNote = payments.some(p => String(p.note || '').trim());
+    const colSpan = 5 + Number(showAccountColumn) + Number(showNote);
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
 
-    let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('payments')}<div class="table-card tbl-responsive customer-payments-table">
-      <div class="table-header payments-history-header">
-        ${paymentsHistoryFiltersHtml(search)}
-        <span class="title">💳 تاریخچه دریافت‌ها (${fa(payments.length)} مورد)</span>
-        <button class="btn btn-primary btn-sm payment-header-add" title="افزودن دریافت" onclick="openGeneralPaymentModal()">+</button>
-      </div>`;
+    let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('payments')}<div class="table-card tbl-responsive customer-payments-table">${header}`;
 
     const paymentSlice = _visiblePaymentsSlice('payments', payments);
     const layout = _buildPaymentsMonthLayout(paymentSlice.rows, payments);
 
     if (payments.length === 0) {
-      html += `<div class="empty"><span>💳</span>پرداختی ثبت نشده</div>`;
+      html += `<div class="empty"><span>💳</span>${filter === 'all' ? 'دریافتی ثبت نشده' : 'دریافتی با این وضعیت نیست'}</div>`;
     } else if (compact) {
       html += '<div class="mpay-list">';
       for (const block of layout) {
@@ -1731,7 +2061,7 @@ async function renderPayments(search = '') {
     } else {
       const accountTh = showAccountColumn ? '<th>واریز به حساب</th>' : '';
       html += `<table>
-        <thead><tr><th>${_entityWord()}</th><th>پکیج</th><th>مبلغ</th><th>تاریخ</th>${accountTh}<th>یادداشت</th><th>عملیات</th></tr></thead>
+        <thead><tr><th>${_entityWord()}</th><th>بابت</th><th>مبلغ</th><th>تاریخ</th>${accountTh}${showNote ? '<th>یادداشت</th>' : ''}<th>عملیات</th></tr></thead>
         <tbody>`;
       for (const block of layout) {
         if (block.kind === 'month') {
@@ -1740,15 +2070,15 @@ async function renderPayments(search = '') {
         }
         const p = block.p;
         const accountTd = showAccountColumn
-          ? `<td data-label="واریز به حساب" style="font-size:11px;color:${p.account_label ? 'var(--accent2)' : 'var(--text3)'}">${escapeHtml(p.account_label || 'ثبت نشده')}</td>`
+          ? `<td data-label="واریز به حساب" style="font-size:11px;color:${p.account_label ? 'var(--accent2)' : 'var(--text3)'}">${escapeHtml(p.account_label || '—')}</td>`
           : '';
         html += `<tr class="customer-payment-row">
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'payments')}</td>
-          <td data-label="پکیج">${_paymentHistoryPackageCell(p)}</td>
+          <td data-label="بابت">${_paymentHistoryPackageCell(p)}</td>
           <td data-label="مبلغ">${_paymentHistoryAmountCell(p)}</td>
-          <td data-label="تاریخ" style="color:var(--text2)">${DateService.disp(p.date_jalali)}</td>
+          <td data-label="تاریخ" style="color:var(--text2);white-space:nowrap">${_invoiceDisplayDate(p.date_jalali)}</td>
           ${accountTd}
-          <td data-label="یادداشت" style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '')}</td>
+          ${showNote ? `<td data-label="یادداشت" style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '')}</td>` : ''}
           <td data-label="عملیات">${_paymentHistoryRowMenuHtml(p)}</td>
         </tr>`;
       }
@@ -1766,7 +2096,7 @@ async function renderPayments(search = '') {
       }
     } catch (e) {}
   } else {
-    await renderReminders(search, true, accountCustomerTabsHtml(tab, search) + accountReminderTabsHtml(tab) + incomeInlineSearchHtml(search, true));
+    await renderReminders(search, true, accountCustomerTabsHtml(tab, search));
   }
 
   if (search || reminderSearchFocused) {
@@ -2032,6 +2362,80 @@ const FINANCIAL_REMINDER_FILTERS = {
 };
 let financialReminderFilter = 'open';
 
+// What is still owed on each open reminder. Invoice reminders follow the invoice. A sale's
+// own due-date reminder follows that sale. Renewals and repeating reminders are about a
+// later purchase, so receipts for the current one do not reduce them.
+function reminderBalances(reminders, packages, payments) {
+  const sales = new Map(packages.map(row => [String(row.id), row]));
+  const received = new Map();
+  for (const payment of payments) {
+    const sale = sales.get(String(payment.package_id));
+    if (!sale || _moneyCurrency(payment.currency) !== _moneyCurrency(sale.currency)) continue;
+    const key = sale.invoice_id ? 'i' + sale.invoice_id : 'p' + sale.id;
+    if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+    const sum = received.get(key);
+    if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += Number(payment.amount) || 0;
+    else if (Number(payment.cheque.status) === 0) sum.pending += Number(payment.cheque.amount) || 0;
+  }
+  const result = new Map();
+  const left = new Map();
+  for (const reminder of [...reminders].sort((a, b) => jalaliKey(a.due_date_jalali) - jalaliKey(b.due_date_jalali))) {
+    const amount = Number(reminder.amount) || 0;
+    const sale = sales.get(String(reminder.package_id));
+    const balance = { amount, remaining: amount, pending: 0, currency: _moneyCurrency(reminder.currency || sale?.currency) };
+    const ownDue = sale && !reminder.invoice_id && !(Number(reminder.repeat_months) > 0) && !(Number(sale.repeat_months) > 0) &&
+      jalaliKey(sale.payment_due_date) && jalaliKey(sale.payment_due_date) === jalaliKey(reminder.due_date_jalali) &&
+      _moneyCurrency(sale.currency) === balance.currency;
+    const key = reminder.invoice_id ? 'i' + reminder.invoice_id : ownDue ? 'p' + sale.id : '';
+    if (key && !reminder.done) {
+      const sum = received.get(key) || { settled: 0, pending: 0 };
+      if (!left.has(key)) {
+        left.set(key, Math.max(0, (reminder.invoice_id ? amount
+          : (Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0)) - sum.settled));
+      }
+      balance.remaining = Math.min(amount, left.get(key));
+      balance.pending = Math.min(balance.remaining, sum.pending);
+      left.set(key, left.get(key) - balance.remaining);
+    }
+    result.set(String(reminder.id), balance);
+  }
+  return result;
+}
+
+function _reminderWhen(days) {
+  const t = _invoiceText;
+  if (!Number.isFinite(days)) return { label: t('بدون تاریخ', 'No date'), state: 'returned' };
+  const count = Math.abs(days);
+  const months = Math.floor(count / 30);
+  const span = count < 60 ? `${fmt(count)} ${t('روز', 'days')}`
+    : [`${fmt(months)} ${t('ماه', 'months')}`, count % 30 ? `${fmt(count % 30)} ${t('روز', 'days')}` : ''].filter(Boolean).join(t(' و ', ' '));
+  if (days < 0) return { label: `${span} ${t('گذشته', 'overdue')}`, state: 'bounced' };
+  if (days === 0) return { label: t('امروز', 'Today'), state: 'pending' };
+  if (days === 1) return { label: t('فردا', 'Tomorrow'), state: 'pending' };
+  return { label: `${span} ${t('دیگر', 'left')}`, state: days <= 7 ? 'pending' : 'later' };
+}
+
+function _reminderSubjectHtml(reminder) {
+  const sale = (_db.packages || []).find(row => reminder.invoice_id
+    ? row.invoice_id === reminder.invoice_id : String(row.id) === String(reminder.package_id));
+  if (reminder.invoice_id && _moduleEnabled('invoices') && /^[\w-]+$/.test(reminder.invoice_id) && sale?.invoice_number) {
+    return `<button type="button" class="invoice-open" onclick="openInvoiceDetail('${reminder.invoice_id}')">${_invoiceNumber(sale.invoice_number)}</button>`;
+  }
+  const title = _displayReminderTitle(reminder.title) || '';
+  const generic = !title || ['یادآوری پرداخت فروش', 'سررسید پرداخت'].includes(title.trim());
+  const product = generic && sale ? (_db.package_types || []).find(row => String(row.id) === String(sale.type_id))?.label : '';
+  return incomeFilterButton('title', reminder.title || '', reminder.title || 'بدون عنوان', escapeHtml(product || title));
+}
+
+function _reminderSum(rows, balances) {
+  const sums = new Map();
+  for (const row of rows) {
+    const { remaining, currency } = balances.get(String(row.id));
+    sums.set(currency, (sums.get(currency) || 0) + remaining);
+  }
+  return [...sums].filter(([, sum]) => sum > 0).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ');
+}
+
 function financialReminderMatches(reminder, filter) {
   if (filter === 'done') return !!reminder.done;
   if (reminder.done) return false;
@@ -2100,64 +2504,72 @@ async function renderReminders(search = '', embedded = false, contentPrefix = ''
       const bDue = jalaliKey(b.due_date_jalali) || Number.MAX_SAFE_INTEGER;
       return financialReminderFilter === 'done' ? bDue - aDue : aDue - bDue;
     });
-  const filtersHtml = `<div id="financial-reminder-filters" class="cheque-queue-filters" aria-label="فیلتر موعد یادآوری">
-    ${Object.entries(FINANCIAL_REMINDER_FILTERS).map(([key, title]) =>
-      `<button type="button" class="btn btn-sm ${key === financialReminderFilter ? 'btn-primary' : 'btn-ghost'}"
-        aria-pressed="${key === financialReminderFilter}" onclick="setFinancialReminderFilter('${key}')">
-        ${title} <span>${fa(matching.filter(row => financialReminderMatches(row, key)).length)}</span>
-      </button>`).join('')}
-  </div>`;
+  const t = _invoiceText;
+  const open = matching.filter(row => !row.done);
+  const balances = reminderBalances(reminders, _db.packages || [], _db.payments || []);
+  const soon = open.filter(row => financialReminderMatches(row, 'today') || financialReminderMatches(row, 'week'));
+  const sum = (label, rows, cls) => {
+    const value = _reminderSum(rows, balances);
+    return value ? `<span>${label} <strong class="${cls}">${value}</strong></span>` : '';
+  };
+  const filterLabels = { open: t('انجام‌نشده', 'Open'), overdue: t('عقب‌افتاده', 'Overdue'), today: t('امروز', 'Today'),
+    week: t('۷ روز آینده', 'Next 7 days'), done: t('انجام‌شده', 'Done') };
+  const chips = Object.keys(FINANCIAL_REMINDER_FILTERS).map(key => [key, matching.filter(row => financialReminderMatches(row, key)).length])
+    .filter(([key, count]) => key === 'open' || key === financialReminderFilter || count);
+  const header = financeListHeaderHtml({
+    lead: reminderViewTabsHtml('reminders'),
+    add: ['openAddReminder()', t('یادآوری جدید', 'New reminder')],
+    canAdd: true, dateRange: false,
+    searchHtml: embedded ? incomeInlineSearchHtml(search, true, t('مشتری یا یادآوری', 'Customer or reminder')) : '',
+    filters: `<div class="chip-bar" id="financial-reminder-filters" aria-label="${t('فیلتر موعد یادآوری', 'Due filter')}">${chips.map(([key, count]) =>
+      `<button type="button" class="chip ${key === financialReminderFilter ? 'active' : ''}" aria-pressed="${key === financialReminderFilter}"
+        onclick="setFinancialReminderFilter('${key}')">${filterLabels[key]} ${fmt(count)}</button>`).join('')}</div>`,
+    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" title="${t('افزایش قیمت تمدیدها', 'Raise renewal prices')}" onclick="openRenewalPriceIncrease()">↗ ${t('افزایش قیمت', 'Raise prices')}</button>`,
+    sums: sum(t('عقب‌افتاده', 'Overdue'), open.filter(row => financialReminderMatches(row, 'overdue')), 'receipt-bounced') +
+      sum(t('تا ۷ روز آینده', 'Due within 7 days'), soon, 'receipt-pending') + sum(t('کل در انتظار', 'Total expected'), open, ''),
+  });
+  const reminderSlice = _visiblePaymentsSlice('reminders', quickFiltered);
+  const showRepeat = quickFiltered.some(row => Number(row.repeat_months) > 0);
 
-  let html = `${contentPrefix}${incomeQuickFilterHtml('reminders')}${filtersHtml}<div class="table-card tbl-responsive customer-reminders-table">
-    <div class="table-header"><span class="title">🔔 یادآوری‌ها (${fa(quickFiltered.length)} مورد)</span><span style="display:flex;gap:6px;align-items:center"><button class="btn btn-ghost btn-sm" title="افزایش قیمت تمدیدها" onclick="openRenewalPriceIncrease()">↗ افزایش قیمت</button><button class="btn btn-primary btn-sm" onclick="openAddReminder()">+ یادآوری جدید</button></span></div>
+  let html = `${contentPrefix}${incomeQuickFilterHtml('reminders')}<div class="table-card tbl-responsive customer-reminders-table">${header}
     <table>
-      <thead><tr><th>${_entityWord()}</th><th>عنوان</th><th>سررسید</th><th>مبلغ</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+      <thead><tr><th>${_entityWord()}</th><th>${t('بابت', 'For')}</th><th>${t('سررسید', 'Due date')}</th><th>${t('مانده', 'Balance')}</th>${showRepeat ? `<th>${t('تکرار', 'Repeats')}</th>` : ''}<th>${t('وضعیت', 'Status')}</th><th>${t('عملیات', 'Actions')}</th></tr></thead>
       <tbody>`;
 
   if (quickFiltered.length === 0) {
-    html += `<tr><td colspan="7"><div class="empty">${search.trim() ? 'یادآوری مطابق جست‌وجو پیدا نشد.' : 'یادآوری برای نمایش وجود ندارد.'}</div></td></tr>`;
+    html += `<tr><td colspan="${showRepeat ? 7 : 6}"><div class="empty">${search.trim() ? 'یادآوری مطابق جست‌وجو پیدا نشد.' : 'یادآوری برای نمایش وجود ندارد.'}</div></td></tr>`;
   }
 
-  const reminderSlice = _visiblePaymentsSlice('reminders', quickFiltered);
   reminderSlice.rows.forEach(r => {
-    const due = jalaliKey(r.due_date_jalali);
     const reminderMenuId = `reminder-menu-${r.id}`;
-    let statusBadge;
-    if (r.done) statusBadge = `<span class="status status-ok">پرداخت شد</span>`;
-    else if (due < today) statusBadge = `<span class="status status-debt">سررسید گذشته</span>`;
-    else if (due === today) statusBadge = `<span class="status" style="color:var(--amber)"><span style="width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block;margin-left:5px"></span>امروز</span>`;
-    else if (r.days_until !== undefined && r.days_until <= 3) statusBadge = `<span class="status" style="color:var(--blue)"><span style="width:7px;height:7px;border-radius:50%;background:var(--blue);display:inline-block;margin-left:5px"></span>آینده (فقط ${fa(r.days_until)} روز مانده)</span>`;
-    else {
-      const months = Math.floor(r.days_until / 30);
-      const remDays = r.days_until % 30;
-      let remainText;
-      if (months > 0 && remDays > 0) remainText = `${fa(months)} ماه و ${fa(remDays)} روز مانده`;
-      else if (months > 0) remainText = `${fa(months)} ماه مانده`;
-      else remainText = `${fa(remDays)} روز مانده`;
-      statusBadge = `<span class="status" style="color:var(--green)"><span style="width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;margin-left:5px"></span>آینده (هنوز نرسیده — ${remainText})</span>`;
-    }
-
+    const { amount, remaining, pending, currency } = balances.get(String(r.id));
+    const paid = amount > 0 && remaining === 0;
+    const when = r.done || paid ? { label: t('پرداخت شد', 'Paid'), state: 'settled' } : _reminderWhen(jalaliKey(r.due_date_jalali) ? _daysUntil(r.due_date_jalali) : NaN);
+    const notes = r.done ? [] : [
+      remaining < amount ? `${t('از', 'of')} ${_moneyLabel(amount, currency)}` : '',
+      pending ? `${_moneyLabel(pending, currency)} ${t('چک در جریان', 'in pending cheques')}` : ''].filter(Boolean);
+    const receive = r.invoice_id ? `openInvoiceReceipt('${_tpOnclickStr(r.invoice_id)}')` : `markReminderPaid(${r.id})`;
+    const canReceive = !r.done && !paid && (!r.invoice_id || _teamPerm('payments'));
     html += `<tr>
       <td data-label="مشتری" style="font-weight:500">${incomeFilterButton('student', r.student_id, `${r.name} ${r.lname}`.trim(), `${escapeHtml(r.name)} ${escapeHtml(r.lname)}`)}</td>
-      <td data-label="عنوان">${incomeFilterButton('title', r.title || '', r.title || 'بدون عنوان', escapeHtml(typeof _displayReminderTitle === 'function' ? _displayReminderTitle(r.title) : (r.title || '')))}${r.note ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(r.note)}</div>`:''}</td>
-      <td data-label="سررسید">
-        <div>${DateService.disp(r.due_date_jalali)}</div>
-      </td>
-      <td data-label="مبلغ">${r.amount ? fmt(r.amount) + (' '+_curShort()+'') : '—'}</td>
-      <td data-label="تکرار" style="color:var(--text2);font-size:11px">${r.repeat_months > 0 ? (Number(r.repeat_months) === 1 ? 'ماهانه' : `هر ${fa(r.repeat_months)} ماه`) : 'یک‌بار'}</td>
-      <td data-label="وضعیت">${statusBadge}</td>
-      <td data-label="عملیات">
+      <td data-label="بابت">${_reminderSubjectHtml(r)}${r.note ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(r.note)}</div>` : ''}</td>
+      <td data-label="سررسید" style="white-space:nowrap">${_invoiceDisplayDate(r.due_date_jalali) || '—'}</td>
+      <td data-label="مانده"><div>${amount ? _moneyLabel(r.done ? amount : remaining, currency) : '—'}${notes.map(note => `<small class="reminder-note">${note}</small>`).join('')}</div></td>
+      ${showRepeat ? `<td data-label="تکرار" style="color:var(--text2);font-size:11px">${r.repeat_months > 0 ? (Number(r.repeat_months) === 1 ? t('ماهانه', 'Monthly') : `${t('هر', 'Every')} ${fmt(r.repeat_months)} ${t('ماه', 'months')}`) : t('یک‌بار', 'Once')}</td>` : ''}
+      <td data-label="وضعیت"><span class="invoice-state receipt-${when.state}">${when.label}</span></td>
+      <td data-label="عملیات"><div class="reminder-actions">
+        ${canReceive ? `<button type="button" class="btn btn-ghost btn-sm" onclick="${receive}">${t('ثبت دریافت', 'Record receipt')}</button>` : ''}
         <div class="row-menu">
           <button class="row-menu-btn" onclick="toggleRowMenu(event,'${reminderMenuId}')" aria-label="عملیات یادآوری">⋮</button>
           <div class="row-menu-panel" id="${reminderMenuId}">
-            ${!r.done ? `<div class="row-menu-item" onclick="markReminderPaid(${r.id})">✓ پرداخت شد</div>` : ''}
-            ${!r.done && r.amount ? `<div class="row-menu-item" onclick="openBalePaymentRequest({student_id:${r.student_id},reminder_id:${r.id},package_id:${r.package_id == null ? 'null' : `'${_tpOnclickStr(r.package_id)}'`},amount:${Math.round(Number(r.amount) || 0)},title:'${_tpOnclickStr(String(r.title || 'سررسید پرداخت').slice(0, 32))}'})">بله‌پی</div>` : ''}
+            ${!r.done && (r.invoice_id || paid) ? `<div class="row-menu-item" onclick="markReminderPaid(${r.id})">✓ پرداخت شد</div>` : ''}
+            ${!r.done && remaining > 0 ? `<div class="row-menu-item" onclick="openBalePaymentRequest({student_id:${r.student_id},reminder_id:${r.id},package_id:${r.package_id == null ? 'null' : `'${_tpOnclickStr(r.package_id)}'`},amount:${Math.round(remaining)},title:'${_tpOnclickStr(String(r.title || 'سررسید پرداخت').slice(0, 32))}'})">بله‌پی</div>` : ''}
             ${!r.done ? `<div class="row-menu-item" onclick="savePurchaseFromReminder(${r.id})">🛒 خرید جدید</div>` : ''}
             <div class="row-menu-item" onclick="openEditReminder(${r.id})">✏️ ویرایش</div>
             <div class="row-menu-divider"></div>
             <div class="row-menu-item danger" onclick="deleteReminder(${r.id})">🗑 حذف</div>
           </div>
-        </div>
+        </div></div>
       </td>
     </tr>`;
   });
@@ -2241,7 +2653,7 @@ async function markReminderPaid(id) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی (${_curLabel()})</label>
-        <input class="form-input amount-input" id="rp-amount" type="number" value="${r.amount || 0}">
+        <input class="form-input amount-input" id="rp-amount" type="number" value="${reminderBalances(reminders, _db.packages || [], _db.payments || []).get(String(r.id)).remaining}">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ دریافت (شمسی)</label>
@@ -3563,7 +3975,7 @@ async function openFamilySalesHistory(familyId) {
   const rows = data.sales.length ? data.sales.map(p => `<tr>
     <td>${escapeHtml(`${p.member?.name || ''} ${p.member?.lname || ''}`.trim())}</td>
     <td><span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label || '—')}</span></td>
-    <td><span class="amount amount-paid">${_moneyLabel(p.total_amount, p.currency, p.quantity, p.unit_price)}</span></td>
+    <td><span class="amount amount-paid">${_packageMoneyLabel(p)}</span></td>
     <td>${DateService.disp(p.start_date) || '—'}</td>
     <td style="color:var(--text3);font-size:11px">${escapeHtml(p.note || '')}</td>
   </tr>`).join('') : `<tr><td colspan="5"><div class="empty">فروشی برای اعضای این گروه ثبت نشده</div></td></tr>`;

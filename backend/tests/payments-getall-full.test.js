@@ -103,10 +103,10 @@ test('month header sum includes all payments in old jalali month', () => {
     stats,
   );
   assert.match(label, /اسفند/);
-  assert.match(label, /جمع 100000 تومان/);
+  assert.match(label, /وصول‌شده 100000 تومان/);
 });
 
 test('asset version tp451', () => {
   assert.match(app, /const TP_ASSET_V = 'tp451'/);
   assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /team-pulse-static-v451/);
-});
+});

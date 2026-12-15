@@ -2,7 +2,8 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const jwt = require('jsonwebtoken');
 
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+if (process.env.TP_ENV === 'staging') require('../config/staging').loadStagingEnv();
+else require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 function requireJwtSecret(value = process.env.JWT_SECRET) {
   if (typeof value !== 'string' || !value.trim()) {

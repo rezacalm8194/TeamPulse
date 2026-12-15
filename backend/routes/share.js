@@ -14,6 +14,10 @@ db.exec(`
   );
 `);
 
+if (!db.prepare('PRAGMA table_info(share_pages)').all().some(column => column.name === 'created_by')) {
+  db.exec('ALTER TABLE share_pages ADD COLUMN created_by TEXT');
+}
+
 const SHARE_MAX_SIZE = 600 * 1024;
 const SHARE_TTL_DAYS = 30;
 const SHARE_CSP = [
@@ -55,25 +59,35 @@ router.post('/', requireAuth, (req, res) => {
     });
   }
 
-  db.prepare(`INSERT INTO share_pages (token, html, expires_at) VALUES (?, ?, ?)`)
-    .run(token, html, expiresStr);
+  db.prepare(`INSERT INTO share_pages (token, html, expires_at, created_by) VALUES (?, ?, ?, ?)`)
+    .run(token, html, expiresStr, req.body.revocable === true ? req.user.id : null);
 
   res.json({ token, url: `${base}/share/${token}` });
 });
 
+router.delete('/:token', requireAuth, (req, res) => {
+  const { token } = req.params;
+  if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).json({ error: 'share_not_found' });
+  const result = db.prepare('DELETE FROM share_pages WHERE token=? AND created_by=?').run(token, req.user.id);
+  if (!result.changes) return res.status(404).json({ error: 'share_not_found' });
+  return res.json({ ok: true });
+});
+
 function serveShare(req, res) {
+  const staging = process.env.TP_ENV === 'staging';
+  const render = staging ? require('../config/staging').withStagingBanner : html => html;
   const { token } = req.params;
   if (!/^[a-f0-9]{32}$/.test(token))
     return res.status(404).send('Not found');
 
   const row = db.prepare(`
-    SELECT html FROM share_pages
+    SELECT html, created_by FROM share_pages
     WHERE token = ? AND expires_at > datetime('now')
   `).get(token);
 
   if (!row) {
     setShareSecurityHeaders(res);
-    return res.status(404).send(`<!DOCTYPE html>
+    return res.status(404).send(render(`<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head><meta charset="UTF-8"><title>لینک منقضی شده</title>
 <style>body{font-family:Tahoma,sans-serif;text-align:center;padding:60px 20px;background:#f5f5f5}
@@ -83,20 +97,20 @@ a{display:inline-block;padding:10px 24px;background:#7c6af7;color:#fff;border-ra
 <div style="font-size:40px;margin-bottom:16px">⏰</div>
 <h2>این لینک منقضی شده</h2>
 <p>لینک‌های اشتراک‌گذاری ۳۰ روز معتبر هستند.</p>
-<a href="https://teampulse.ir">ورود به TeamPulse</a>
-</div></body></html>`);
+<a href="${staging ? '/app' : 'https://teampulse.ir'}">ورود به TeamPulse</a>
+</div></body></html>`));
   }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', row.created_by ? 'no-store' : 'public, max-age=3600');
   setShareSecurityHeaders(res);
-  res.send(row.html);
+  res.send(render(row.html));
 }
 
 setInterval(() => {
   const r = db.prepare(`DELETE FROM share_pages WHERE expires_at <= datetime('now')`).run();
   if (r.changes > 0) console.log(`[share] cleaned up ${r.changes} expired pages`);
-}, 6 * 60 * 60 * 1000);
+}, 6 * 60 * 60 * 1000).unref();
 
 router.serveShare = serveShare;
 module.exports = router;
