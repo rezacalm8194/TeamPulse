@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp65e1ff42ec';
+const TP_ASSET_V = 'tpb6161107e9';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -37,7 +37,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
   'openExpenseManager', 'openExpenseForm',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
-  'runDashboardAlertAction', 'openDashboardAllAlerts',
+  'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
   'renderStaff', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
@@ -4239,6 +4239,38 @@ function _syncPackageReminder(studentId,pkgId,pkg,startDate) {
 // ════════════════════════════════════════════════════════════════════════════
 // window.api
 // ════════════════════════════════════════════════════════════════════════════
+// Day number of a Jalali date, so differences are exact days.
+function _jalaliDayNum(str) {
+  const [jy, jm, jd] = _jalaliParse(str || '');
+  if (!jy || !jm || !jd) return null;
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  const t = Date.UTC(gy, gm - 1, gd);
+  return isFinite(t) ? Math.round(t / 86400000) : null;
+}
+// Ranking inputs per customer; shared by the dashboard ranking and the customer levels.
+function _customerMetrics(summaries) {
+  // روزشمار دقیق (نه تقریب ماه ۳۰ روزه) تا «چند روز پیش» و تأخیر پرداخت درست باشد
+  const todayDays=_jalaliDayNum(_todayJalaliStr());
+  return summaries.map(s=>{
+    // Indexed lookup: filtering the whole payments/packages arrays per
+    // customer made this O(customers × rows) on large workspaces.
+    const sp=_rowsForStudent('payments', s.id).filter(p=>(p.currency||_mainCurrency())===_mainCurrency());
+    const pkg=_rowsForStudent('packages', s.id);
+    const startDays=pkg.map(p=>_jalaliDayNum(p.start_date)).filter(d=>d!=null);
+    const payDays=sp.map(p=>_jalaliDayNum(p.date_jalali)).filter(d=>d!=null);
+    let delay=null; if(startDays.length&&payDays.length)delay=Math.max(0,Math.min(...payDays)-Math.min(...startDays));
+    // معیارهای اضافه برای قالب‌های رتبه‌بندی (خوش‌حساب/وفادار/فعال/در خطر ریزش)
+    const ses=_rowsForStudent('sessions', s.id);
+    const sesDays=ses.map(x=>_jalaliDayNum(x.date_jalali)).filter(d=>d!=null);
+    // تاریخ‌های آینده (جلسه/پرداخت برنامه‌ریزی‌شده) فعالیت محسوب نمی‌شوند
+    const activityDays=payDays.concat(sesDays).filter(d=>todayDays==null||d<=todayDays);
+    const lastActivity=activityDays.length?Math.max(...activityDays):null;
+    const firstDay=startDays.concat(activityDays);
+    const sinceLast=(lastActivity!=null&&todayDays!=null)?Math.max(0,todayDays-lastActivity):null;
+    const tenure=(firstDay.length&&todayDays!=null)?Math.max(0,todayDays-Math.min(...firstDay)):null;
+    return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),likes:ses.filter(x=>x.rating==='like').length,dislikes:ses.filter(x=>x.rating==='dislike').length,sessions:ses.filter(x=>{const d=_jalaliDayNum(x.date_jalali);return d==null||todayDays==null||d<=todayDays;}).length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
+  });
+}
 window.api = {
 
   openNewWindow: ()=>{ window.open(location.href,'_blank'); return _P(true); },
@@ -4758,28 +4790,7 @@ window.api = {
         debt:s.balance,
         archived:!!s.archived,
       })).sort((a,b)=>b.debt-a.debt);
-      // روزشمار دقیق (نه تقریب ماه ۳۰ روزه) تا «چند روز پیش» و تأخیر پرداخت درست باشد
-      const _dayNum=str=>{const [jy,jm,jd]=_jalaliParse(str||'');if(!jy||!jm||!jd)return null;const [gy,gm,gd]=jalaliToGregorian(jy,jm,jd);const t=Date.UTC(gy,gm-1,gd);return isFinite(t)?Math.round(t/86400000):null;};
-      const todayDays=_dayNum(_todayJalaliStr());
-      const earnerCandidates=summaries.map(s=>{
-        // Indexed lookup: filtering the whole payments/packages arrays per
-        // customer made this O(customers × rows) on large workspaces.
-        const sp=_rowsForStudent('payments', s.id).filter(p=>(p.currency||_mainCurrency())===_mainCurrency());
-        const pkg=_rowsForStudent('packages', s.id);
-        const startDays=pkg.map(p=>_dayNum(p.start_date)).filter(d=>d!=null);
-        const payDays=sp.map(p=>_dayNum(p.date_jalali)).filter(d=>d!=null);
-        let delay=null; if(startDays.length&&payDays.length)delay=Math.max(0,Math.min(...payDays)-Math.min(...startDays));
-        // معیارهای اضافه برای قالب‌های رتبه‌بندی (خوش‌حساب/وفادار/فعال/در خطر ریزش)
-        const ses=_rowsForStudent('sessions', s.id);
-        const sesDays=ses.map(x=>_dayNum(x.date_jalali)).filter(d=>d!=null);
-        // تاریخ‌های آینده (جلسه/پرداخت برنامه‌ریزی‌شده) فعالیت محسوب نمی‌شوند
-        const activityDays=payDays.concat(sesDays).filter(d=>todayDays==null||d<=todayDays);
-        const lastActivity=activityDays.length?Math.max(...activityDays):null;
-        const firstDay=startDays.concat(activityDays);
-        const sinceLast=(lastActivity!=null&&todayDays!=null)?Math.max(0,todayDays-lastActivity):null;
-        const tenure=(firstDay.length&&todayDays!=null)?Math.max(0,todayDays-Math.min(...firstDay)):null;
-        return{id:s.id,name:s.name,lname:s.lname,family_id:s.family_id??null,paid:s.totalPaid,delay,debt:Math.max(0,Number(s.balance)||0),likes:ses.filter(x=>x.rating==='like').length,dislikes:ses.filter(x=>x.rating==='dislike').length,sessions:ses.filter(x=>{const d=_dayNum(x.date_jalali);return d==null||todayDays==null||d<=todayDays;}).length,sinceLast,tenure,firstStart:startDays.length?Math.min(...startDays):null,firstPay:payDays.length?Math.min(...payDays):null};
-      });
+      const earnerCandidates=_customerMetrics(summaries);
       const maxPaid=Math.max(1,...earnerCandidates.map(e=>e.paid));
       const maxDelay=Math.max(1,...earnerCandidates.map(e=>e.delay).filter(d=>d!=null));
       const topEarners=earnerCandidates.map(e=>{const an=e.paid/maxPaid;const sn=e.paid<=0?0:(e.delay==null?0.5:1-(e.delay/maxDelay));return{...e,score:0.7*an+0.3*sn};}).sort((a,b)=>b.score-a.score);
@@ -12464,6 +12475,90 @@ function _sortAccountStudents(list) {
   else if (stuSort === 'name') arr.sort((a, b) => `${a.name || ''} ${a.lname || ''}`.trim().localeCompare(`${b.name || ''} ${b.lname || ''}`.trim(), 'fa'));
   return arr;
 }
+// Customer level (gold / silver / bronze) and "no contact for N days" filters.
+let stuLevelFilter = '';
+let stuQuietDays = 0;
+const CUSTOMER_LEVELS = {
+  gold: { icon: '🥇', fa: 'طلایی', en: 'Gold' },
+  silver: { icon: '🥈', fa: 'نقره‌ای', en: 'Silver' },
+  bronze: { icon: '🥉', fa: 'برنزی', en: 'Bronze' },
+};
+function setStuLevelFilter(val) {
+  stuLevelFilter = stuLevelFilter === val ? '' : val;
+  _studentListShown = STUDENT_LIST_CHUNK;
+  refreshStudentAccountView();
+}
+function setStuQuietDays(val) {
+  stuQuietDays = Number(val) || 0;
+  _studentListShown = STUDENT_LIST_CHUNK;
+  refreshStudentAccountView();
+}
+async function setCustomerLevelBasis(val) {
+  if (_teamAccessSession()) return;
+  await window.api.meta.update({ customer_level_by: val });
+  await _refreshCustomerLevels();
+  refreshStudentAccountView();
+}
+function _customerLevelLabel(level) {
+  const row = CUSTOMER_LEVELS[level];
+  return row ? _invoiceText(row.fa, row.en) : '';
+}
+function customerLevelBadgeHtml(id) {
+  const level = window._customerLevelData?.levels.get(String(id));
+  return level ? ` <span class="stu-level is-${level}" title="${_invoiceText('سطح مشتری', 'Customer level')}">${CUSTOMER_LEVELS[level].icon} ${_customerLevelLabel(level)}</span>` : '';
+}
+// Ranks need every sale, receipt and session; on a partial list the levels would be wrong, so none are shown.
+async function _refreshCustomerLevels() {
+  if (!_teamCanSeeFinanceAmounts()) { window._customerLevelData = null; return false; }
+  const parts = ['students', 'packages', 'payments', 'families', 'sessions'];
+  await _ensureCompleteBusinessParts(parts);
+  if (!parts.every(key => _paginatedCollectionFullyLoaded(key))) return false;
+  await _tpEnsureChunk('app-extra.js');
+  const next = _computeCustomerLevels();
+  const changed = JSON.stringify([window._customerLevelData?.by, ...(window._customerLevelData?.levels || [])]) !== JSON.stringify([next.by, ...next.levels]);
+  window._customerLevelData = next;
+  return changed;
+}
+// Latest session, sale, receipt, recorded contact or finished task per customer, in days ago. Absent = none recorded.
+function _customerQuietDaysIndex() {
+  const today = _jalaliDayNum(_todayJalaliStr());
+  const last = new Map();
+  const add = (id, date) => {
+    const day = _jalaliDayNum(date);
+    if (id == null || id === '' || day == null || day > today) return;
+    const key = String(id);
+    if (!last.has(key) || last.get(key) < day) last.set(key, day);
+  };
+  for (const row of _db.sessions || []) add(row.student_id, row.date_jalali);
+  for (const row of _db.payments || []) add(row.student_id, row.date_jalali);
+  for (const row of _db.packages || []) add(row.student_id, row.start_date);
+  for (const row of _db.students || []) if (row.contact_history?.length) add(row.id, studentIsoJalali(row.contact_history[0].at));
+  for (const row of _db.todos || []) {
+    if (row?.student_id != null && _studentTodoDone(row)) add(row.student_id, studentIsoJalali(row.done_at || row.completed_at) || _studentTodoDate(row));
+  }
+  return new Map([...last].map(([id, day]) => [id, today - day]));
+}
+function studentLevelChipsHtml(students) {
+  const data = window._customerLevelData;
+  const t = _invoiceText;
+  const followup = !isCustomerAccountTab() && _canCreateFollowups()
+    ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkFollowup()">+ ${t('پیگیری گروهی', 'Group follow-up')}</button>` : '';
+  if (!data || !_teamCanSeeFinanceAmounts()) return followup && `<div class="stu-level-tools">${followup}</div>`;
+  const counts = { gold: 0, silver: 0, bronze: 0 };
+  for (const s of students) { const level = data.levels.get(String(s.id)); if (level) counts[level]++; }
+  const basis = _teamAccessSession() ? '' : `<select class="form-select" aria-label="${t('سطح بر اساس', 'Level by')}" onchange="setCustomerLevelBasis(this.value)">
+      ${data.options.map(([key, label]) => `<option value="${key}"${key === data.by ? ' selected' : ''}>${t('سطح', 'Level')}: ${escapeHtml(label)}</option>`).join('')}</select>`;
+  return `<div class="stu-level-tools">
+      ${data.levels.size ? `<div class="chip-bar stu-cat-chips" aria-label="${t('فیلتر سطح مشتری', 'Customer level filter')}">
+        <span class="stu-cat-label">${t('سطح', 'Level')}:</span>
+        ${Object.keys(CUSTOMER_LEVELS).map(key => `<button class="chip ${stuLevelFilter === key ? 'active' : ''}" aria-pressed="${stuLevelFilter === key}" onclick="setStuLevelFilter('${key}')">${CUSTOMER_LEVELS[key].icon} ${_customerLevelLabel(key)} <span class="chip-count">${fa(counts[key])}</span></button>`).join('')}
+      </div>` : ''}
+      <select class="form-select" aria-label="${t('بدون ارتباط', 'No contact')}" onchange="setStuQuietDays(this.value)">
+        ${[[0, t('آخرین ارتباط: همه', 'Last contact: any')], ...[14, 30, 60, 90].map(n => [n, t(`${fa(n)} روز بی‌ارتباط`, `No contact ${n}+ days`)])].map(([n, label]) => `<option value="${n}"${n === stuQuietDays ? ' selected' : ''}>${label}</option>`).join('')}</select>
+      ${data.levels.size ? basis : ''}
+      ${followup}
+    </div>`;
+}
 function setStuCatFilter(val) {
   stuCatFilter = stuCatFilter === val ? '' : val;
   _studentListShown = STUDENT_LIST_CHUNK;
@@ -12700,6 +12795,14 @@ function filterAccountStudents(students, search) {
     ? students.filter(s => _tpStudentSearchMatches(s, search))
     : students;
   if (stuCatFilter) filtered = filtered.filter(s => String(s.customer_category || 'شخصی').trim() === stuCatFilter);
+  // A filter is ignored while its data is not loaded, instead of showing an empty or wrong list.
+  if (window._customerLevelData && _teamCanSeeFinanceAmounts()) {
+    if (stuLevelFilter) filtered = filtered.filter(s => window._customerLevelData.levels.get(String(s.id)) === stuLevelFilter);
+    if (stuQuietDays) {
+      const quiet = _customerQuietDaysIndex();
+      filtered = filtered.filter(s => _isClientStudent(s) && (quiet.get(String(s.id)) ?? Infinity) >= stuQuietDays);
+    }
+  }
   if (stuChip === 'debt') filtered = filtered.filter(s => s.balance > 0);
   else if (stuChip === 'paid') filtered = filtered.filter(s => s.balance <= 0 && !s.archived);
   else if (stuChip && stuChip !== 'all') {
@@ -12724,6 +12827,7 @@ function studentAccountChipBarHtml(students) {
         ) : ''}
       </div>
       ${studentCategoryChipsHtml(students)}
+      ${studentLevelChipsHtml(students)}
       <label class="stu-sort"><span>مرتب‌سازی:</span><select class="form-select" aria-label="مرتب‌سازی فهرست" onchange="setStuSort(this.value)">
         ${[['', 'جدیدترین مشتری'], ['recent', 'آخرین خرید'], ['total', 'بیشترین خرید'], ['debt', 'بیشترین بدهی'], ['name', 'نام (الفبا)']].map(([v, l]) => `<option value="${v}"${stuSort === v ? ' selected' : ''}>${l}</option>`).join('')}
       </select></label>
@@ -12782,7 +12886,7 @@ function studentAccountNameCellHtml(s, i) {
   return `<div class="name-cell">
             ${avatar(s.name, i)}
             <div>
-              <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+              <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
               ${studentAccountMetaHtml(s)}
               ${fam ? `<div class="name-cell-sub"><span class="family-badge">👨‍👩‍👧 ${escapeHtml(fam.name)}</span></div>` : ''}
             </div>
@@ -12826,7 +12930,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
         <div class="mstu-top">
           ${avatar(s.name, i)}
           <div class="mstu-name-wrap">
-            <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+            <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
             ${studentAccountMetaHtml(s)}
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
             ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
@@ -13224,13 +13328,17 @@ async function renderStudents(search = '') {
   await _paintStudentsUi(search);
   const financeKeys = ['packages', 'payments', 'families'];
   const needsFinance = financeKeys.some(k => typeof _paginatedCollectionFullyLoaded === 'function' && !_paginatedCollectionFullyLoaded(k));
-  if (!needsFinance) return;
   const token = (window._studentsPaintToken = (window._studentsPaintToken || 0) + 1);
-  _ensureCompleteBusinessParts(financeKeys).then(() => {
+  const repaint = () => {
     if (token !== window._studentsPaintToken) return;
     if (currentPage !== 'students' || _studentsTab === 'sessions') return;
     return _paintStudentsUi(currentStudentAccountSearch());
-  }).catch(() => {});
+  };
+  (needsFinance ? _ensureCompleteBusinessParts(financeKeys).then(repaint) : Promise.resolve())
+    .then(_refreshCustomerLevels).then(changed => changed && repaint()).catch(() => {});
+}
+function _canCreateFollowups() {
+  return !_teamAccessSession() || ['todo_create_self', 'todo_create_others', 'todo_manage_staff'].some(_teamPerm);
 }
 
 // ── Student Detail Modal ──────────────────────────────────────────────────────
@@ -13329,7 +13437,7 @@ function _studentTodoItemHtml(t, state, sid) {
   const idArg = JSON.stringify(String(t.id)).replace(/"/g, '&quot;');
   return `<div class="scn-today-item is-${state === 'upcoming' ? 'upcoming' : state}">
     ${canTick ? `<button type="button" class="scn-today-tick" onclick="_studentTodoTick(event,${idArg},${Number(sid)})" aria-label="${escapeAttr(label)}" title="${state === 'done' ? 'برداشتن تیک' : 'انجام شد — در فهرست کارها هم تیک می‌خورد'}">${state === 'done' ? '✓' : ''}</button>` : '<span class="scn-today-dot" aria-hidden="true"></span>'}
-    <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title" title="${escapeAttr(t.title || '')}">${escapeHtml(_tpTaskTitleWithoutCustomer(t.title, sid) || (typeof META !== 'undefined' && META.sessionSingular) || 'جلسه')}</span></div>
+    <div class="scn-today-text"><span class="scn-today-meta">${meta}</span><span class="scn-today-title" title="${escapeAttr(t.title || '')}">${escapeHtml(_tpTaskTitleWithoutCustomer(t.title, sid) || (typeof META !== 'undefined' && META.sessionSingular) || 'جلسه')}</span>${state === 'done' && String(t.staff_report || '').trim() ? `<span class="student-todo-result">${_invoiceText('نتیجه', 'Result')}: ${escapeHtml(String(t.staff_report).trim())}</span>` : ''}</div>
   </div>`;
 }
 function _studentTodosSectionHtml(studentId) {
@@ -19037,7 +19145,7 @@ function customerFollowupSection(s) {
   const history = customerContactHistory(s);
   return `<section class="detail-section">
     <h3>ارتباط و پیگیری</h3>
-    ${s.archived ? '' : `<div class="detail-row"><span>وضعیت مشتری</span><strong>${escapeHtml(customerState(s))}</strong></div>`}
+    ${s.archived ? '' : `<div class="detail-row"><span>وضعیت مشتری</span><strong>${escapeHtml(customerState(s))}${customerLevelBadgeHtml(id)}</strong></div>`}
     <div class="detail-row"><span>پیگیری بعدی</span><span>${escapeHtml(customerNextFollowup(s))}</span></div>
     ${s.relationship_status ? `<div class="detail-row"><span>وضعیت ارتباط سرنخ</span><span>${escapeHtml(s.relationship_status)}</span></div>` : ''}
     ${_teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id})">ثبت ارتباط یا برنامه‌ریزی پیگیری</button>
@@ -27354,7 +27462,7 @@ function _mergeServerTodosIntoLocal(serverData) {
 const TEAM_OWNER_DISPLAY_META_KEYS = [
   'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang',
   'appTitle', 'entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural',
-  'jobId', 'modules', 'archive_stale_days',
+  'jobId', 'modules', 'archive_stale_days', 'customer_level_by', 'earner_custom',
 ];
 function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
   const incoming = data?.meta;

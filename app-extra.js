@@ -281,6 +281,7 @@ function _mergeFamilyEarners(list, families) {
       name: x._fam.name || 'حساب مشترک',
       lname: '',
       memberNames: ms.map(m => `${m.name || ''} ${m.lname || ''}`.trim()),
+      memberIds: ms.map(m => m.id),
       paid: ms.reduce((a, m) => a + _earnerNum(m.paid), 0),
       // داده‌ی قدیمی بدون firstStart/firstPay: کمترین تأخیر اعضا
       delay: delayFromDays != null ? delayFromDays : minOf(ms.map(m => m.delay)),
@@ -300,6 +301,119 @@ function _earnerSource() {
   const split = _earnerSplitFamilies();
   return { source: (hasFamilies && !split) ? _mergeFamilyEarners(list, families) : list, hasFamilies, split };
 }
+// Top 20% gold, next 30% silver, the rest bronze. Equal scores share one level (by the middle of the tie), members of a shared
+// account share one level, and people who never paid or met stay without a level.
+function _computeCustomerLevels() {
+  _earnerSyncCustomPreset();
+  const options = ['money', 'reliable', 'loyal', 'active', 'custom'].filter(key => _EARNER_PRESETS[key])
+    .map(key => [key, _EARNER_PRESETS[key].label]);
+  const saved = _db.meta?.customer_level_by;
+  const by = options.some(([key]) => key === saved) ? saved : 'money';
+  const clients = (_db.students || []).filter(s => !s.archived && _isClientStudent(s)).map(_studentSummary);
+  const rows = _mergeFamilyEarners(_customerMetrics(clients), (_db.families || []).map(_familySummary))
+    .filter(e => _earnerNum(e.paid) > 0 || _earnerNum(e.sessions) > 0);
+  const ranked = _rankEarners(rows, by);
+  const goldEnd = Math.ceil(ranked.length * 0.2);
+  const silverEnd = Math.ceil(ranked.length * 0.5);
+  const levels = new Map();
+  for (let start = 0, end; start < ranked.length; start = end) {
+    end = start + 1;
+    while (end < ranked.length && Math.abs(ranked[end].rankScore - ranked[start].rankScore) < 1e-9) end++;
+    const middle = (start + end - 1) / 2;
+    const level = middle < goldEnd ? 'gold' : middle < silverEnd ? 'silver' : 'bronze';
+    for (const row of ranked.slice(start, end)) for (const id of row.memberIds || [row.id]) levels.set(String(id), level);
+  }
+  return { by, options, levels };
+}
+
+const BULK_FOLLOWUP_MAX = 50;
+// One linked task per chosen customer, so the follow-up shows in the assignee's list and in the customer's file.
+async function openBulkFollowup() {
+  if (!_canCreateFollowups()) return;
+  const t = _invoiceText;
+  try {
+    await _tpEnsureChunk('app-todos.js');
+    await _ensureDocumentParts(['staff', 'todos']);
+  } catch (e) { showToast(t('فهرست کارها بارگذاری نشد', 'The task list could not be loaded'), 'error'); return; }
+  const rows = filterAccountStudents(allStudents, currentStudentAccountSearch()).filter(s => !s.archived && _isClientStudent(s));
+  if (!rows.length) { showToast(t('با این فیلتر مشتری‌ای نیست', 'No customers match this filter'), 'error'); return; }
+  const open = new Set((_db.todos || []).filter(row => row && row.student_id != null && !_studentTodoDone(row) && !row.archived &&
+    row.status !== 'deleted' && !row.deleted_at && !row._deleted).map(row => String(row.student_id)));
+  const quiet = _customerQuietDaysIndex();
+  // A short filtered list is most likely meant as a whole; a long one is picked by hand.
+  const preselect = rows.length <= 20;
+  const ownOnly = _teamAccessSession() && !_teamPerm('todo_create_others') && !_teamPerm('todo_manage_staff');
+  const staff = ownOnly ? [] : (_db.staff || []).filter(s => staffIsPersonnel(s) && s.is_active !== false && s.is_active !== 0);
+  openModal(t('پیگیری گروهی', 'Group follow-up'), `
+    <div class="form-grid">
+      <div class="form-group"><label class="form-label" for="bf-title">${t('عنوان', 'Title')}</label>
+        <input class="form-input" id="bf-title" maxlength="80" value="${t('پیگیری', 'Follow up')}">
+        <span class="tp-field-hint">${t('نام مشتری خودش به آخر عنوان اضافه می‌شود', 'The customer name is added at the end')}</span></div>
+      <div class="form-group"><label class="form-label" for="bf-assignee">${t('مسئول', 'Assignee')}</label>
+        <select class="form-select" id="bf-assignee"><option value="">${t('خودم', 'Me')}</option>${staff.map(s => `<option value="${Number(s.id)}">${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select></div>
+      <div class="form-group">${calendarDateFieldHtml('bf-date', _todayJalaliStr(), t('تاریخ', 'Date'))}</div>
+      <div class="form-group"><label class="form-label" for="bf-note">${t('توضیح برای مسئول', 'Note for the assignee')}</label>
+        <input class="form-input" id="bf-note" maxlength="500" placeholder="${t('اختیاری؛ مثلاً تخفیف آخر ماه را بگو', 'Optional')}"></div>
+      <label class="form-group full bf-check"><input type="checkbox" id="bf-report" checked> ${t('موقع تیک زدن، نتیجه نوشته شود', 'Ask for the result when it is ticked')}</label>
+    </div>
+    <div class="bf-head"><strong id="bf-count" aria-live="polite"></strong>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_toggleBulkFollowup()">${t('انتخاب همه / هیچ‌کدام', 'Select all / none')}</button></div>
+    <div class="bf-list" id="bf-list" onchange="_countBulkFollowup()">${rows.map(s => {
+      const days = quiet.get(String(s.id));
+      const busy = open.has(String(s.id));
+      return `<label class="bf-row"><input type="checkbox" value="${Number(s.id)}"${preselect && !busy ? ' checked' : ''}>
+        <span class="bf-name">${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}${customerLevelBadgeHtml(s.id)}</span>
+        <small>${busy ? t('کار باز دارد', 'Has an open task') + ' · ' : ''}${days == null ? t('ارتباطی ثبت نشده', 'No contact recorded') : days === 0 ? t('امروز', 'Today') : t(`${fa(days)} روز پیش`, `${days} days ago`)}</small></label>`;
+    }).join('')}</div>`, [
+    { label: t('ساختن کارها', 'Create tasks'), cls: 'btn-primary', action: 'saveBulkFollowup()' },
+    { label: t('انصراف', 'Cancel'), cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+  _countBulkFollowup();
+}
+function _countBulkFollowup() {
+  const boxes = [...document.querySelectorAll('#bf-list input')];
+  const n = boxes.filter(box => box.checked).length;
+  document.getElementById('bf-count').textContent = _invoiceText(`${fa(n)} نفر از ${fa(boxes.length)} انتخاب شده`, `${n} of ${boxes.length} selected`);
+}
+function _toggleBulkFollowup() {
+  const boxes = [...document.querySelectorAll('#bf-list input')];
+  const on = boxes.some(box => !box.checked);
+  boxes.forEach(box => { box.checked = on; });
+  _countBulkFollowup();
+}
+async function saveBulkFollowup() {
+  const t = _invoiceText;
+  const ids = [...document.querySelectorAll('#bf-list input:checked')].map(box => Number(box.value));
+  const title = document.getElementById('bf-title')?.value.trim();
+  const dateJalali = readCalendarDateField('bf-date');
+  if (!ids.length) { showToast(t('هیچ مشتری‌ای انتخاب نشده', 'No customer is selected'), 'error'); return; }
+  if (ids.length > BULK_FOLLOWUP_MAX) { showToast(t(`هر بار حداکثر ${fa(BULK_FOLLOWUP_MAX)} نفر را انتخاب کنید`, `Choose at most ${BULK_FOLLOWUP_MAX} customers at a time`), 'error'); return; }
+  if (!title) { showToast(t('عنوان را بنویسید', 'Enter a title'), 'error'); return; }
+  if (!dateJalali) { showToast(t('تاریخ را وارد کنید', 'Enter a date'), 'error'); return; }
+  const assigneeId = document.getElementById('bf-assignee')?.value || '';
+  if (window._todoSaveInProgress || !_todoCanCreateForStaff(assigneeId)) return;
+  const assignee = (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === assigneeId);
+  const ownStaff = _todoSessionStaff();
+  if (_isTeamGuest() && !assignee && !ownStaff) { showToast(t('حساب پرسنلی شما شناسایی نشد', 'Your staff record was not found'), 'error'); return; }
+  window._todoSaveInProgress = true;
+  window._tpQuickInvitees = [];
+  _todosInit();
+  const meta = {
+    repeat: 'none', weekdays: '', remindMin: 0, dateJalali, time: '', durationMin: 0, priority: 'medium', category: 'clients',
+    goalId: '', mainTodayRank: 0, syncGcal: false, assignee, ownStaff: _isTeamGuest() ? ownStaff : null,
+    visibility: assignee ? 'assignee' : 'private', note: document.getElementById('bf-note')?.value.trim() || '',
+    requires_report: document.getElementById('bf-report')?.checked ? 'required' : 'none', requires_attachment: 'none', requires_approval: false,
+  };
+  const created = ids.map(id => {
+    const s = (_db.students || []).find(row => Number(row.id) === id);
+    return s && { ..._buildTodoRecord(meta, { title: `${title} ${[s.name, s.lname].filter(Boolean).join(' ')}`.trim() }), student_id: id };
+  }).filter(Boolean);
+  if (!created.length) { window._todoSaveInProgress = false; return; }
+  _db.todos.push(...created);
+  try { await _commitNewTodos(created, false); } finally { window._todoSaveInProgress = false; }
+}
+
 function _earnerListHtml() {
   const key = _earnerPresetKey();
   const preset = _EARNER_PRESETS[key];
