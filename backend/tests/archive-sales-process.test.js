@@ -88,7 +88,7 @@ test('archive follow-up opens the activity form and persists one reusable source
   assert.equal(student.relationship_status, 'نیازمند پیگیری');
   const conversion = source.match(/    setArchived: (.+),$/m);
   assert.ok(conversion);
-  const setArchived = vm.runInNewContext(conversion[1], {
+  const setArchived = vm.runInNewContext(conversion[1], { _queueStudentRow: () => {},
     _db: { students: [student] }, _save() {}, _automationOnConvertToCustomer() {}, _P: Promise.resolve.bind(Promise),
   });
   await setArchived({ id: 9, archived: false });

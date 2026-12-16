@@ -30,7 +30,7 @@ test('paginated finance hydrate raises collection nextId so a new receipt is not
 });
 
 test('payments.add skips ids already present after a page hydrate left _nextId at 1', () => {
-  const sandbox = { _db: { payments: [{ id: 1 }, { id: 2 }], _nextId: { payments: 1 }, _deletedItems: {} } };
+  const sandbox = { _tpTimeBasedId: () => 0, _db: { payments: [{ id: 1 }, { id: 2 }], _nextId: { payments: 1 }, _deletedItems: {} } };
   vm.createContext(sandbox);
   for (const name of ['_collectionIdHighWater', '_bumpCollectionNextId', '_nextId']) {
     vm.runInContext(extractFunction(appSource, name), sandbox);

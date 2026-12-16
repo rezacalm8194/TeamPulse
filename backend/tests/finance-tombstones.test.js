@@ -49,6 +49,7 @@ test('client never reuses a deleted id for a new expense, payment or shared acco
     // Another device's counter is behind: max present id is 4, ids 5 and 6
     // were deleted on this device.
     const sandbox = {
+      _tpTimeBasedId: () => 0,
       _db: {
         [collection]: [{ id: 3 }, { id: 4 }],
         _nextId: { [collection]: 1 },

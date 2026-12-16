@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf75fa4b91d';
+const TP_ASSET_V = 'tpd881180978';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -2702,9 +2702,14 @@ function _capDocumentPatch(patch, maxChars = 350000) {
   if (scalarJson.length <= Math.floor(maxChars * 0.35)) capped.scalars = patch.scalars || {};
   let size = JSON.stringify(capped.scalars).length;
   const keys = Object.keys(patch.collections || {});
+  // What the user just recorded goes first; bulk catch-up rows take the room that is left.
+  const queued = new Set(_readDurableBusinessDeltaQueue().map(entry => entry?.collection + '|' + entry?.id));
+  const isQueued = key => row => queued.has(key + '|' + row?.id);
+  keys.sort((a, b) => Number((patch.collections[b]?.upsert || []).some(isQueued(b))) - Number((patch.collections[a]?.upsert || []).some(isQueued(a))));
   for (const key of keys) {
     const change = patch.collections[key] || {};
-    const upserts = Array.isArray(change.upsert) ? change.upsert : [];
+    const allUpserts = Array.isArray(change.upsert) ? change.upsert : [];
+    const upserts = [...allUpserts.filter(isQueued(key)), ...allUpserts.filter(row => !isQueued(key)(row))];
     const deletes = Array.isArray(change.delete) ? change.delete.slice(0, 250) : [];
     const out = { upsert: [], delete: deletes };
     for (const row of upserts) {
@@ -2878,8 +2883,14 @@ function _bumpCollectionNextId(collection, extraRows) {
   _db._nextId[collection] = next;
   return next;
 }
+// Highest of «next in this device's list» and a time-based number. Counting alone gave a new
+// receipt id 1 whenever the list had not arrived yet (or another device had added rows since),
+// and saving it replaced the receipt that already owned that id on the server.
+function _tpTimeBasedId() {
+  return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+}
 function _nextId(t) {
-  let id = _bumpCollectionNextId(t);
+  let id = Math.max(_bumpCollectionNextId(t), _tpTimeBasedId());
   const used = new Set((_db[t] || []).map(x => String(x?.id)));
   // Never hand out an id that was deleted: its tombstone would hide the new
   // row everywhere (server and other devices filter tombstoned ids).
@@ -3153,6 +3164,8 @@ function _automationApplySessionFollowup(session){
   return changed;
 }
 function _automationEnsureStaleLeadReminder(student){
+  // Until the reminders list has arrived, «no open reminder» only means «not loaded yet».
+  if(typeof _tpPartLoaded==='function'&&!_tpPartLoaded('reminders'))return false;
   if(!_automationCfg().stale_lead||!student||typeof isArchiveStale!=='function'||!isArchiveStale(student))return false;
   const open=(_db.reminders||[]).some(r=>Number(r.student_id)===Number(student.id)&&r.source==='auto_stale_lead'&&!r.done);
   if(open)return false;
@@ -4374,7 +4387,7 @@ window.api = {
       }
       _save(true,{urgent:true});return _P({ok:true,count:ids.size});
     },
-    setArchived: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const wasArchived=!!s.archived;if(s.archived&&!p.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=new Date().toISOString();s.archived=!!p.archived;s.last_activity_at=new Date().toISOString();s.updated_at=s.last_activity_at;if(wasArchived&&!p.archived)_automationOnConvertToCustomer(s);_save(true,{urgent:true});} return _P({ok:true}); },
+    setArchived: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const wasArchived=!!s.archived;if(s.archived&&!p.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=new Date().toISOString();s.archived=!!p.archived;s.last_activity_at=new Date().toISOString();s.updated_at=s.last_activity_at;if(wasArchived&&!p.archived)_automationOnConvertToCustomer(s);_queueStudentRow(s);_save(true,{urgent:true});} return _P({ok:true}); },
     // ورود اکسل با «به‌روز کن» (۱۴۰۵/۰۹/۱۹): فقط افراد بایگانی‌شده؛ فقط مقدارهای پُر جایگزین می‌شوند.
     updateArchivedFromImport: (payload)=>{
       const items=Array.isArray(payload?.items)?payload.items:[];
@@ -4417,13 +4430,14 @@ window.api = {
       });
       _save(true,{urgent:true}); return _P({ok:true,count:added.length,ids:added.map(s=>s.id)});
     },
-    setFamily: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){s.family_id=p.family_id;_save();} return _P({ok:true}); },
+    setFamily: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){s.family_id=p.family_id;s.updated_at=new Date().toISOString();_queueStudentRow(s);_save();} return _P({ok:true}); },
     add: (p)=>{
       const id=_nextId('students');
       const description=p.description||p.address||p.main_need||'';
       const createdAt=new Date().toISOString();
       const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
       _db.students.push({id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,created_at:createdAt,updated_at:createdAt});
+      _queueStudentRow(_db.students[_db.students.length-1]);
       (p.packages||[]).forEach(pkg=>{
         const pkgId=_nextId('packages');
         const startDate = pkg.start_date || p.date || '';
@@ -4443,7 +4457,7 @@ window.api = {
         const pin=String(p.pinned_note||'').trim().slice(0,500);
         if(pin!==(s.pinned_note||'')){s.pinned_note=pin;s.pinned_note_updated_at=noteAt;s.updated_at=noteAt;}
         // A pin-only patch must never enter the full form/package replacement path.
-        if(Object.keys(p).every(k=>['id','pinned_note'].includes(k))){_save(true,{urgent:true});return _P({ok:true});}
+        if(Object.keys(p).every(k=>['id','pinned_note'].includes(k))){_queueStudentRow(s);_save(true,{urgent:true});return _P({ok:true});}
       }
       if(p.note!==undefined&&p.note!==(s.note||''))s.note_updated_at=noteAt;
       const description=p.description??p.address??p.main_need??s.description??s.address??s.main_need??'';
@@ -4454,6 +4468,7 @@ window.api = {
       else if(p.relationship_status!==undefined&&nextStatus!=='ناموفق')s.loss_reason='';
       const roles = _partyRoles({ is_supplier: p.is_supplier ?? s.is_supplier, is_client: p.is_client ?? s.is_client });
       Object.assign(s,{name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:p.email!==undefined?String(p.email||'').trim().toLowerCase():(s.email||''),date_jalali:p.date||s.date_jalali,customer_category:p.customer_category||'',referral_source:p.referral_source??s.referral_source??'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:nextStatus,archive_data:p.archive_data??s.archive_data??{},note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:p.supplier_category??s.supplier_category??'',payment_terms:p.payment_terms??s.payment_terms??'',supplier_rating:p.supplier_rating??s.supplier_rating??0,supplier_note:p.supplier_note??s.supplier_note??'',contact_name:String(p.contact_name??s.contact_name??'').trim().slice(0,120),updated_at:new Date().toISOString()});
+      _queueStudentRow(s);
       const selectedPackages = p.packages || [];
       const selectedIds = new Set(selectedPackages.filter(pkg=>pkg.id).map(pkg=>String(pkg.id)));
       const removedPackageIds = _db.packages
@@ -4482,7 +4497,7 @@ window.api = {
           target.updated_at = new Date().toISOString();
           _enqueueDurableBusinessDelta('packages', target, 'upsert');
         }
-        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:s.id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:s.date_jalali||'',method:'کارت',note:'پرداخت ثبت‌شده هنگام ویرایش',created_at:new Date().toISOString()});}
+        if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:s.id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:s.date_jalali||'',method:'کارت',note:'پرداخت ثبت‌شده هنگام ویرایش',created_at:new Date().toISOString()});_enqueueDurableBusinessDelta('payments',_db.payments[_db.payments.length-1],'upsert');}
         _syncPackageReminder(s.id,pkgId,target,target.start_date);
       });
       _reconcileStudentPaymentReminders(s.id);
@@ -4612,7 +4627,7 @@ window.api = {
   },
 
   wallet: {
-    adjust: (p)=>{ const s=_db.students.find(x=>x.id===p.student_id); if(!s)return _P({ok:false}); s.wallet=(s.wallet||0)+p.delta; _db.wallet_tx.push({id:_nextId('wallet_tx'),student_id:p.student_id,delta:p.delta,date_jalali:p.date||'',note:p.note||'',created_at:new Date().toISOString()}); _reconcileStudentPaymentReminders(p.student_id); _save(); return _P({ok:true,wallet:s.wallet}); },
+    adjust: (p)=>{ const s=_db.students.find(x=>x.id===p.student_id); if(!s)return _P({ok:false}); s.wallet=(s.wallet||0)+p.delta; s.updated_at=new Date().toISOString(); _queueStudentRow(s); const tx={id:_nextId('wallet_tx'),student_id:p.student_id,delta:p.delta,date_jalali:p.date||'',note:p.note||'',created_at:new Date().toISOString()}; _db.wallet_tx.push(tx); _enqueueDurableBusinessDelta('wallet_tx',tx,'upsert'); _reconcileStudentPaymentReminders(p.student_id); _save(); return _P({ok:true,wallet:s.wallet}); },
     history: (sid)=>_P([..._db.wallet_tx].filter(x=>x.student_id===sid).reverse()),
   },
 
@@ -8504,7 +8519,11 @@ function _rememberServerParts(payload) {
 function _tpPartLoaded(key) {
   if (!window._tpLoadedParts) return true;
   if (window._tpLoadedParts.has(key)) return true;
-  return false;
+  // Customer and finance pages travel in their own requests, so a document response arriving
+  // later does not list them. Forgetting them left their offline edits out of every sync.
+  return BUSINESS_PAGINATED_KEYS.includes(key)
+    && !!window._tpSessionFetchedParts?.has(key)
+    && Array.isArray(_db?.[key]) && _db[key].length > 0;
 }
 function _isPaginatedSyncKey(key) {
   return key === 'todos' || BUSINESS_PAGINATED_KEYS.includes(key);
@@ -26188,6 +26207,38 @@ function _enqueueDurableBusinessDelta(collection, item, operation = 'upsert') {
 function _clearDurableBusinessDeltaQueue() {
   _writeDurableBusinessDeltaQueue([]);
 }
+function _queueStudentRow(student) {
+  _enqueueDurableBusinessDelta('students', student, 'upsert');
+}
+// Removes only what a finished request carried. An edit queued while it was on the way, or a
+// row a size-capped patch had no room for, stays queued for the next one.
+function _confirmDurableBusinessDeltas(sentQueue, cappedPatch = null) {
+  const entryKey = entry => [entry?.collection, entry?.id, entry?.operation, entry?.enqueuedAt].join('|');
+  const sent = new Set((sentQueue || []).filter(entry => {
+    if (!cappedPatch) return true;
+    const change = cappedPatch.collections?.[entry?.collection];
+    if (entry?.operation === 'delete') return (change?.delete || []).map(String).includes(String(entry.id));
+    return (change?.upsert || []).some(row => String(row?.id) === String(entry.id));
+  }).map(entryKey));
+  _writeDurableBusinessDeltaQueue(_readDurableBusinessDeltaQueue().filter(entry => !sent.has(entryKey(entry))));
+}
+// A capped patch holds only part of the changes: record just those rows as synced. Writing the
+// whole document as the baseline here would mark the unsent rest as already on the server.
+function _writePartialServerSyncBaseline(patch, etag = null) {
+  const previous = _readServerSyncBaseline() || {};
+  const known = _readServerSyncHashes() || {};
+  const hashes = { collections: { ...(known.collections || {}) }, scalars: { ...(known.scalars || {}) } };
+  Object.entries(patch?.collections || {}).forEach(([key, change]) => {
+    const rows = { ...(hashes.collections[key] || {}) };
+    (change?.upsert || []).forEach(row => { if (row?.id != null) rows[String(row.id)] = _isolationItemHash(row); });
+    (change?.delete || []).forEach(id => { delete rows[String(id)]; });
+    hashes.collections[key] = rows;
+  });
+  Object.entries(patch?.scalars || {}).forEach(([key, value]) => { hashes.scalars[key] = _isolationItemHash(value); });
+  const record = { ...previous, fingerprint: previous.fingerprint || 'partial', etag: etag || previous.etag || null, updatedAt: Date.now(), hashes };
+  window._serverSyncHashCache = { etag: record.etag, hashes };
+  try { localStorage.setItem(_serverSyncBaselineKey(), JSON.stringify(record)); } catch (e) {}
+}
 
 function _mergeDurableBusinessDeltasIntoCollections(collections) {
   const queue = _readDurableBusinessDeltaQueue();
@@ -26205,7 +26256,7 @@ function _mergeDurableBusinessDeltasIntoCollections(collections) {
       return;
     }
     const live = (_db?.[key] || []).find(row => String(row?.id) === String(entry.id));
-    const row = live || entry.item;
+    const row = live && _businessRowTimestamp(entry.item) <= _businessRowTimestamp(live) ? live : (entry.item || live);
     if (!row || row.id == null) return;
     const idx = change.upsert.findIndex(item => String(item?.id) === String(row.id));
     if (idx >= 0) change.upsert[idx] = row;
@@ -27015,13 +27066,15 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
     const avoidFullDocument = !manualRestore && (!!window._avoidFullDocumentSync ||
       String(_readServerSyncPending()?.reason || '') === 'payload-too-large');
     if (avoidFullDocument) window._forceNextSync = false;
+    const queueAtSend = _readDurableBusinessDeltaQueue();
+    let cappedPatch = null;
     let documentPatch = (forceSync && !avoidFullDocument) ? null : _buildServerSyncPatch(syncPayload);
     if (documentPatch && JSON.stringify({
       collections: documentPatch.collections,
       scalars: documentPatch.scalars,
     }).length > 350000) {
       const capped = _capDocumentPatch(documentPatch);
-      if (capped) documentPatch = capped;
+      if (capped) documentPatch = cappedPatch = capped;
     }
     let useDocumentDelta = _preferDocumentDelta(documentPatch, fullRequestPayload) ||
       (avoidFullDocument && !!documentPatch);
@@ -27085,10 +27138,12 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
           (res.status === 400 && deltaBody?.error === 'empty_patch') ||
           (res.status === 409 && (deltaBody?.error === 'delta_requires_full_sync' || deltaBody?.error === 'empty_patch')))) {
         res = await sendFullDocument();
+        cappedPatch = null;
       }
     } else if (avoidFullDocument) {
       return null;
     } else {
+      cappedPatch = null;
       res = await sendFullDocument();
     }
     if (!res) return null;
@@ -27281,21 +27336,29 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
     if (res && res.ok) {
       _applyTodoIdHighWater(responseData?.todo_id_high_water);
       if (forceSync) window._forceNextSync = false;
-      window._lastServerSyncSavedAt = syncSavedAt;
-      window._lastServerSyncFingerprint = _dataFingerprint(_serverDataSignature(syncPayload));
+      if (!cappedPatch) {
+        window._lastServerSyncSavedAt = syncSavedAt;
+        window._lastServerSyncFingerprint = _dataFingerprint(_serverDataSignature(syncPayload));
+      }
       window._serverDataEtag = responseData?.etag || window._serverDataEtag || null;
       if (responseData?.part_hashes) _applyServerPartHashes(responseData.part_hashes);
       if (walkFreshnessCtx) _tpRefreshWalkMarkersAfterOwnDelta(documentPatch, responseData, walkFreshnessCtx);
-      _writeServerSyncBaseline(syncPayload, window._serverDataEtag);
+      if (cappedPatch) _writePartialServerSyncBaseline(cappedPatch, window._serverDataEtag);
+      else _writeServerSyncBaseline(syncPayload, window._serverDataEtag);
       window._avoidFullDocumentSync = false;
       window._serverPayloadTooLargeRetried = false;
-      _clearDurableBusinessDeltaQueue();
+      _confirmDurableBusinessDeltas(queueAtSend, cappedPatch);
       window._serverSyncRetryAttempt = 0;
       clearTimeout(window._serverSyncRetryTimer);
       window._serverSyncRetryTimer = null;
       window._serverSyncFailureWarned = false;
-      _clearServerSyncPending(syncSavedAt);
-      if (_db?._restored_at) {
+      if (cappedPatch) {
+        _markServerSyncPending('capped-delta');
+        _scheduleServerSyncSoon(400);
+      } else {
+        _clearServerSyncPending(syncSavedAt);
+      }
+      if (!cappedPatch && _db?._restored_at) {
         delete _db._restored_at;
         _clearManualRestoreProtection();
         try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
