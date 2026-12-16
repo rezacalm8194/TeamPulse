@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp340cdc434e';
+const TP_ASSET_V = 'tp7a72bae587';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -30412,9 +30412,11 @@ async function _initAuth() {
   }
 
   const saved = _authLoadSession();
+  let asGuest = false;
+  try { asGuest = sessionStorage.getItem('tp_guest_once') === '1'; sessionStorage.removeItem('tp_guest_once'); } catch (e) {}
 
   if (!saved) {
-    if (!actionLogout && await _authTrySavedCredentialLogin()) {
+    if (!asGuest && !actionLogout && await _authTrySavedCredentialLogin()) {
       await _authOnSuccess();
       return true;
     }
@@ -30422,6 +30424,11 @@ async function _initAuth() {
     document.getElementById('app').style.display = '';
     const bn = document.querySelector('.bottom-nav');
     if (bn) bn.style.display = '';
+    if (asGuest && !actionRegister) {
+      window._tpGuestChosen = true;
+      setTimeout(() => renderPage(), 0);
+      return false;
+    }
     _showAuthScreen(actionRegister ? 'register' : 'login');
     return false;
   }

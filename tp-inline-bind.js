@@ -661,6 +661,16 @@ function _tpTogglePassword(id) {
   if (i) i.type = i.type === 'password' ? 'text' : 'password';
 }
 function _tpHideAuthShowApp() {
+  // The login ended but the account's data is still in memory. Without its password it must not open:
+  // start again with the guest's own data. The account's copy stays on the device for the next sign-in.
+  if (!_sbUser && (_teamAccessSession() || !/^(?:tp_guest_v3|coaching_reza_v3)/.test(window._activeDBKey || ''))) {
+    try {
+      sessionStorage.setItem('tp_guest_once', '1');
+      localStorage.removeItem(TEAM_ACCESS_SESSION_KEY);
+    } catch (e) { return; }
+    window.location.reload();
+    return;
+  }
   // حالت مهمان: ورود خودکار با رمز ذخیره‌شده برای این صفحه خاموش می‌شود.
   window._tpGuestChosen = true;
   var a = document.getElementById('auth-screen');
