@@ -37,6 +37,12 @@
       "purpose": "maskable"
     }
   ],
+  "share_target": {
+    "action": "/app/share-sms",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
   "shortcuts": [
     {
       "name": "لیست کارها",

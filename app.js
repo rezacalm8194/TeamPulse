@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd881180978';
+const TP_ASSET_V = 'tp4d8fc8b5c1';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -70,6 +70,9 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
   '_partyInboxBannerHtml', 'openReceivedStatements', 'openPartyDiscover'
 ].forEach(name => _tpLazyFor('app-partylinks.js', name));
+[
+  'openBankSms', '_tpOpenSharedBankSms'
+].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
   '_openTodo135Picker', '_assignTodo135Slot', '_assignHabitTo135Slot', '_clearTodo135Slot', '_addTodoTo135Slot',
@@ -23414,7 +23417,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
@@ -29728,6 +29731,16 @@ async function _tpRespondSharedTaskLink(status) {
   } catch (e) { showToast(e.message || 'ثبت نشد', 'error'); }
 }
 
+// پیامکی که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده، بعد از رسیدن اطلاعات حساب باز می‌شود.
+async function _tpOpenPendingBankSms() {
+  if (!window._tpBankSmsPending) return;
+  window._tpBankSmsPending = false;
+  for (let wait = 0; wait < 60 && window._initialServerLoadPending; wait += 1) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  try { await _tpOpenSharedBankSms(); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
+}
+
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
 function _tpSchedulePartyLinkChecks() {
   if (window._tpPartyLinkChecksScheduled) return;
@@ -29898,6 +29911,7 @@ async function _authOnSuccess() {
     ? _showFirstLoadGate() : null;
   await init();
   updateAccountDisplay();
+  void _tpOpenPendingBankSms();
 
   // داده محلی را فوری نشان می‌دهیم؛ رجیستری میزکار و sync سرور بعد از اولین
   // paint انجام می‌شود تا رفرش صفحه روی درخواست شبکه مکث نکند.
@@ -30453,6 +30467,7 @@ async function _initAuth() {
     localStorage.setItem(TEAM_PENDING_INVITE_KEY, teamInviteToken);
   }
   // لینک اتصال صورتحساب (app-partylinks.js): بعد از ورود پرسیده می‌شود.
+  if (urlParams.has('bank_sms')) window._tpBankSmsPending = true;
   const partyLinkToken = urlParams.get('party_link');
   if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {
     try { localStorage.setItem('tp_pending_party_link', partyLinkToken); } catch (e) {}
@@ -30489,7 +30504,7 @@ async function _initAuth() {
     if (bn) bn.style.display = '';
     if (asGuest && !actionRegister) {
       window._tpGuestChosen = true;
-      setTimeout(() => renderPage(), 0);
+      setTimeout(() => { renderPage(); void _tpOpenPendingBankSms(); }, 0);
       return false;
     }
     _showAuthScreen(actionRegister ? 'register' : 'login');
@@ -36670,6 +36685,7 @@ const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'todo', title: 'کار جدید', subtitle: 'افزودن کار', icon: '✅', keys: 'todo task' },
   { action: 'student', title: 'مشتری جدید', subtitle: 'ثبت مشتری', icon: '➕', keys: 'شاگرد student' },
   { action: 'expense', title: 'هزینه جدید', subtitle: 'ثبت هزینه', icon: '🧾', keys: 'expense' },
+  { action: 'bank_sms', title: 'ثبت از پیامک بانک', subtitle: 'دریافت یا هزینه', icon: '📩', keys: 'sms واریز برداشت' },
 ];
 const _TP_SEARCH_GROUP_LABELS = { page: 'صفحه‌ها', student: 'مشتری‌ها', todo: 'کارها', command: 'دستورهای سریع' };
 const _tpSearchUi = {
@@ -36697,6 +36713,7 @@ function _tpSearchCommandAllowed(action) {
   if (action === 'payment') return typeof _teamCan !== 'function' || _teamCan('payments');
   if (action === 'student') return typeof _teamCanWriteOwnerStudents !== 'function' || _teamCanWriteOwnerStudents();
   if (action === 'expense') return typeof _teamCan !== 'function' || _teamCan('dashboard');
+  if (action === 'bank_sms') return _tpSearchCommandAllowed('payment') || _tpSearchCommandAllowed('expense');
   return false;
 }
 async function _tpSearchBuildIndex(todosOnly = false) {
@@ -36946,6 +36963,8 @@ async function _tpSearchActivateItem(item) {
       openStudentModal();
     } else if (item.action === 'expense') {
       try { await _tpEnsureChunk('app-extra.js'); if (typeof openExpenseForm === 'function') openExpenseForm(); } catch (_) {}
+    } else if (item.action === 'bank_sms') {
+      openBankSms();
     }
   }
 }

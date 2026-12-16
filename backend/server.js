@@ -273,6 +273,8 @@ app.get('/app', applyCsp, (req, res) => {
   setStaticCacheHeaders(res, appHtmlPath, req, cspValue);
   res.sendFile(appHtmlPath);
 });
+// اشتراک پیامک را خود دستگاه می‌گیرد (sw.js)؛ اگر آماده نبود، فقط پنجره‌ی چسباندن باز شود.
+app.post('/app/share-sms', (req, res) => res.redirect(303, '/app?bank_sms=1'));
 // لینک کوتاه دعوت کار مشترک در پیامک/ایمیل: teampulse.ir/i/<کد> → app.html?shared_task=<کد>
 app.get('/i/:token', (req, res) => {
   const token = String(req.params.token || '');
