@@ -7791,7 +7791,8 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .archive-import-aud small { display:block; font-size:11px; color:var(--text3); }
 .archive-import-aud em { font-style:normal; font-size:10.5px; color:var(--green); }
 .stu-table-wrap { overflow-x:auto; }
-.stu-col-extra { max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.stu-col-extra { white-space:nowrap; font-size:12px; }
+.stu-col-extra bdi { display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
 th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacity:.65; }
 .stu-cols-btn { margin-top:8px; }
 .stu-level-tools .stu-cols-btn { margin-top:0; }

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa4432aee83';
+const TP_ASSET_V = 'tp46a050bfa8';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12990,7 +12990,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
     const statusTd = accountBalanceView ? '' : `<td>${financeReady ? statusHtml(s.balance) : '—'}</td>`;
     return `<tr>
         <td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
-        ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" dir="auto" title="${escapeHtml(v)}">${escapeHtml(v || '—')}</td>`; }).join('')}
+        ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" title="${escapeHtml(v)}"><bdi>${escapeHtml(v || '—')}</bdi></td>`; }).join('')}
         <td class="stu-pkgs-cell">${financeReady ? pkgTagsHtml(s.packages) : '—'}</td>
         <td>${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
         <td>${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
@@ -19944,6 +19944,7 @@ function renderArchiveImportMapping(){
     return preview?`<option value="${i}"${i===archiveImportHeaderIndex?' selected':''}>ردیف ${fa(i+1)}: ${escapeHtml(preview.slice(0,60))}</option>`:'';
   }).join('');
   const warnings=_archiveImportWarnings();
+  const moving=archiveImportAudience==='customer'?plan.update.filter(u=>(_db.students||[]).find(x=>Number(x.id)===Number(u.id))?.archived).length:0;
   status.innerHTML=`
     <div class="archive-import-file">📄 ${escapeHtml(archiveImportFileName)}</div>
     <div class="form-group" style="margin-bottom:10px">
@@ -19958,7 +19959,7 @@ function renderArchiveImportMapping(){
       </div>`).join('')}</div>
     ${warnings.map(x=>`<div class="archive-import-warn${/«نام»/.test(x)?' is-strong':''}">⚠ ${escapeHtml(x)}</div>`).join('')}
     ${_archiveImportDupHtml(plan)}
-    <div class="archive-import-summary">${plan.add.length||plan.update.length?[plan.add.length?`${fa(plan.add.length)} نفر جدید ثبت می‌شود`:'',plan.update.length?`${fa(plan.update.length)} نفر به‌روز می‌شود`:'',plan.skipped?`${fa(plan.skipped)} ردیف تکراری ثبت نمی‌شود`:''].filter(Boolean).join(' · ')+'.':'هیچ ردیف قابل ثبتی پیدا نشد؛ ردیف عنوان، ستون‌ها یا تکراری‌ها را بررسی کنید.'}</div>`;
+    <div class="archive-import-summary">${plan.add.length||plan.update.length?[plan.add.length?`${fa(plan.add.length)} نفر جدید ثبت می‌شود`:'',moving?`${fa(moving)} نفر از سرنخ‌ها و بایگانی به پرونده‌ها می‌آید`:'',plan.update.length-moving?`${fa(plan.update.length-moving)} نفر به‌روز می‌شود`:'',plan.skipped?`${fa(plan.skipped)} ردیف تکراری ثبت نمی‌شود`:''].filter(Boolean).join(' · ')+'.':'هیچ ردیف قابل ثبتی پیدا نشد؛ ردیف عنوان، ستون‌ها یا تکراری‌ها را بررسی کنید.'}</div>`;
 }
 function setArchiveImportHeaderRow(v){archiveImportHeaderIndex=Math.max(0,Number(v)||0);_archiveImportResetMap();renderArchiveImportMapping();}
 function setArchiveImportTarget(i,v){if(archiveImportMap[i])archiveImportMap[i].target=v;renderArchiveImportMapping();}
