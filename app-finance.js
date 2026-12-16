@@ -605,8 +605,10 @@ function confirmGeneralPurchaseStudent() {
 }
 
 async function openServiceProductsCatalog() {
-  await _ensureCompleteBusinessParts(['packages', 'reminders', 'students']);
+  const showBuys = _moduleEnabled('suppliers') && !_teamAccessSession();
+  await _ensureCompleteBusinessParts(['packages', 'reminders', 'students', ...(showBuys ? ['purchases'] : [])]);
   PKG_TYPES = await window.api.packageTypes.getAll();
+  const lastBuys = showBuys ? _lastPurchasePrices() : new Map();
   const orphanGroups = typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [];
   const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
     <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
@@ -632,6 +634,7 @@ async function openServiceProductsCatalog() {
       })}
       <div class="service-price-amount">
         <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        ${lastBuys.has(String(pt.id)) ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(lastBuys.get(String(pt.id)).price)}</small>` : ''}
       </div>
     </div>`;
   }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;

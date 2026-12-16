@@ -374,7 +374,7 @@ async function _renderSuppliersBuysTab(search) {
         ${showMoney ? `<td data-label="جمع">${_moneyCell(_computePurchaseTotal(p), p.currency)}</td>` : ''}
         <td data-label="تاریخ" style="color:var(--text2);font-size:12px">
           <div>خرید: ${DateService.disp(p.date_jalali) || '—'}</div>
-          <div style="font-size:10px;margin-top:2px">سررسید: ${DateService.disp(p.due_date_jalali) || '—'}</div>
+          <div style="font-size:10px;margin-top:2px">سررسید: ${DateService.disp(p.due_date_jalali || p.due_date) || '—'}</div>
         </td>
         <td data-label="فاکتور">${escapeHtml(p.invoice_no || '—')}</td>
         <td data-label="یادداشت" style="font-size:11px;color:var(--text3)">${escapeHtml(p.note || '')}</td>
@@ -602,20 +602,26 @@ function _supplierPickerOptionsHtml(selectedId) {
   ).join('') || '<option value="">— تامین‌کننده‌ای نیست —</option>';
 }
 
+var _supplierPurchaseItemSeq = 0;
 function _supplierPurchaseItemRowHtml(item, idx) {
   const it = item || {};
-  return `<div class="form-grid sp-item-row" data-sp-item="${idx}" style="margin-bottom:8px;padding:10px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3)">
+  const type = it.type_id ? _resolvePackageType(it.type_id) : null;
+  const unit = (type && _pkgTypeUnitLabel(type)) || it.unit || '';
+  const lookup = _invoiceLookup('sp-item-name-' + (++_supplierPurchaseItemSeq), 'product', type?.id);
+  return `<div class="form-grid sp-item-row" data-sp-item="${idx}" data-type="${type ? Number(type.id) : ''}" data-name="${escapeHtml(it.name || '')}" data-unit="${escapeHtml(it.unit || '')}" style="margin-bottom:8px;padding:10px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3)">
     <div class="form-group" style="grid-column:1/-1">
       <label class="form-label">شرح کالا / خدمت</label>
-      <input class="form-input sp-item-name" type="text" value="${escapeHtml(it.name || '')}" placeholder="مثلاً قهوه عربیکا" oninput="_recalcSupplierPurchaseTotal()">
+      ${type ? lookup : lookup.replace('value=""', () => `value="${escapeHtml(it.name || '')}"`)}
+      <div class="sp-item-info tp-field-hint" aria-live="polite"></div>
+      ${_teamAccessSession() ? '' : `<button type="button" class="btn btn-ghost btn-sm sp-item-new" onclick="_addSupplierPurchaseProduct(this)">+ ${_invoiceText('افزودن به فهرست کالا', 'Add to product list')}</button>`}
     </div>
     <div class="form-group">
-      <label class="form-label">تعداد</label>
+      <label class="form-label">تعداد <span class="sp-item-unit">${unit ? `(${escapeHtml(unit)})` : ''}</span></label>
       <input class="form-input sp-item-qty" type="number" min="0" step="any" value="${it.qty != null ? Number(it.qty) : 1}" oninput="_recalcSupplierPurchaseTotal()">
     </div>
     <div class="form-group">
       <label class="form-label">قیمت واحد</label>
-      <input class="form-input sp-item-price amount-input" type="number" min="0" value="${it.unit_price != null ? Number(it.unit_price) : ''}" oninput="_recalcSupplierPurchaseTotal()">
+      <input class="form-input sp-item-price amount-input" type="number" min="0" value="${Number(it.unit_price) || ''}" oninput="_recalcSupplierPurchaseTotal()">
     </div>
     <div class="form-group" style="display:flex;align-items:flex-end">
       <button type="button" class="btn btn-danger btn-sm" onclick="_removeSupplierPurchaseItemRow(${idx})">حذف ردیف</button>
@@ -625,11 +631,77 @@ function _supplierPurchaseItemRowHtml(item, idx) {
 
 function _readSupplierPurchaseItems() {
   const rows = [...document.querySelectorAll('#sp-items .sp-item-row')];
-  return rows.map(row => ({
-    name: String(row.querySelector('.sp-item-name')?.value || '').trim(),
+  return rows.map(row => {
+    const input = row.querySelector('[data-invoice-lookup]');
+    const type = input?.dataset.selected ? _resolvePackageType(input.dataset.selected) : null;
+    // A product renamed later does not rewrite the name saved on an earlier purchase.
+    const same = type && row.dataset.name && row.dataset.type === String(type.id);
+    const text = String(input?.value || '').trim();
+    const unit = type ? _pkgTypeUnitLabel(type) : text === row.dataset.name ? row.dataset.unit : '';
+    return {
+    ...(type ? { type_id: type.id } : {}),
+    name: same ? row.dataset.name : type ? type.label : text,
+    ...(unit ? { unit } : {}),
     qty: Number(row.querySelector('.sp-item-qty')?.value) || 0,
     unit_price: Number(row.querySelector('.sp-item-price')?.value) || 0,
-  })).filter(it => it.name || it.qty || it.unit_price);
+    };
+  }).filter(it => it.name || it.qty || it.unit_price);
+}
+
+// Unit, latest buying price and sale price of the chosen product, so a wrong price is noticed while typing.
+function _refreshSupplierPurchaseItems() {
+  const supplierId = document.getElementById('sp-supplier')?.value;
+  const excludeId = document.getElementById('sp-items')?.dataset.purchase || null;
+  const t = _invoiceText;
+  const own = _lastPurchasePrices(supplierId, excludeId);
+  const any = _lastPurchasePrices(null, excludeId);
+  document.querySelectorAll('#sp-items .sp-item-row').forEach(row => {
+    const input = row.querySelector('[data-invoice-lookup]');
+    const type = input.dataset.selected ? _resolvePackageType(input.dataset.selected) : null;
+    const unit = type ? _pkgTypeUnitLabel(type) : '';
+    row.querySelector('.sp-item-unit').textContent = unit ? `(${unit})` : '';
+    const add = row.querySelector('.sp-item-new');
+    if (add) add.style.display = type || !input.value.trim() ? 'none' : '';
+    const price = row.querySelector('.sp-item-price');
+    const info = row.querySelector('.sp-item-info');
+    if (!type) {
+      info.textContent = input.value.trim() ? t('متن آزاد؛ به فهرست کالا وصل نیست', 'Free text; not linked to the product list') : '';
+      return;
+    }
+    const last = own.get(String(type.id)) || any.get(String(type.id));
+    // Fill the price only while it is empty or still the one filled here.
+    if (!Number(price.value) || price.value === price.dataset.autoPrice) {
+      price.value = last ? String(last.price) : '';
+      price.dataset.autoPrice = price.value;
+      price.dispatchEvent(new Event('input'));
+    }
+    const sale = _pkgTypePrice(type.price);
+    const supplier = last && String(last.supplier_id) !== String(supplierId)
+      ? _supplierDisplayName((_db.students || []).find(s => String(s.id) === String(last.supplier_id))) : '';
+    info.textContent = [
+      last ? `${t('آخرین خرید', 'Last bought')}: ${fmt(last.price)} (${[DateService.disp(last.date), supplier].filter(Boolean).join('، ')})` : t('اولین خرید این کالا', 'First purchase of this product'),
+      sale ? `${t('قیمت فروش', 'Sale price')}: ${fmt(sale)}` : '',
+      sale && Number(price.value) > sale ? '⚠️ ' + t('خرید گران‌تر از قیمت فروش', 'Costs more than its sale price') : '',
+    ].filter(Boolean).join(' · ');
+  });
+}
+
+function _onSupplierPurchaseProduct(input, explicit) {
+  _refreshSupplierPurchaseItems();
+  _recalcSupplierPurchaseTotal();
+  if (explicit) input.closest('.sp-item-row').querySelector('.sp-item-qty').focus();
+}
+
+async function _addSupplierPurchaseProduct(button) {
+  const input = button.parentElement.querySelector('[data-invoice-lookup]');
+  const name = input.value.trim();
+  if (!name || _teamAccessSession()) return;
+  // Same name rules as the product list, so a second copy is never created.
+  const existing = (_db.package_types || []).find(row => _serviceMergeKey(row.label) === _serviceMergeKey(name));
+  const result = existing || await window.api.packageTypes.add({ label: name, unit: 'count' });
+  if (result?.id == null || !input.isConnected) return;
+  await selectInvoiceLookup(input, result.id, true);
+  showToast(_invoiceText('به فهرست کالا وصل شد ✓', 'Linked to the product list ✓'), 'success');
 }
 
 function _recalcSupplierPurchaseTotal() {
@@ -648,6 +720,7 @@ function _addSupplierPurchaseItemRow() {
   if (!box) return;
   const idx = box.querySelectorAll('.sp-item-row').length;
   box.insertAdjacentHTML('beforeend', _supplierPurchaseItemRowHtml({}, idx));
+  _refreshSupplierPurchaseItems();
   _recalcSupplierPurchaseTotal();
 }
 
@@ -664,8 +737,9 @@ function onSupplierPurchaseSupplierChange() {
   const dateVal = readCalendarDateField('sp-date') || _formatJalali(...todayJalali());
   const dueEl = document.getElementById('sp-due');
   if (dueEl && supplier && typeof _dueDateFromPaymentTerms === 'function') {
-    dueEl.value = _dueDateFromPaymentTerms(supplier, dateVal) || '';
+    dueEl.value = _dueDateFromPaymentTerms(supplier.payment_terms, dateVal) || '';
   }
+  _refreshSupplierPurchaseItems();
 }
 
 function _supplierPurchaseOptionsForPayment(supplierId, selectedPurchaseId) {
@@ -690,8 +764,9 @@ function onSupplierPaymentSupplierChange() {
 async function openSupplierPurchaseModal(supplierId, purchaseId) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
-      await _ensureBusinessPartLoaded('students');
-      await _ensureBusinessPartLoaded('purchases');
+      // Wait for the full lists: while the page is still loading them the supplier list is briefly empty,
+      // and the last buying price may be on an older page.
+      await Promise.all([_ensureCompleteBusinessParts(['students', 'purchases']), _ensureDocumentParts(['package_types'])]);
     } catch (e) { /* */ }
   }
   const suppliers = _suppliersForFinance();
@@ -714,8 +789,8 @@ async function openSupplierPurchaseModal(supplierId, purchaseId) {
     : [{ name: '', qty: 1, unit_price: '' }];
   const today = _formatJalali(...todayJalali());
   const dateVal = purchase?.date_jalali || today;
-  const dueDefault = purchase?.due_date_jalali
-    || (typeof _dueDateFromPaymentTerms === 'function' ? _dueDateFromPaymentTerms(supplier, dateVal) : '');
+  const dueDefault = purchase?.due_date_jalali || purchase?.due_date
+    || (typeof _dueDateFromPaymentTerms === 'function' ? _dueDateFromPaymentTerms(supplier.payment_terms, dateVal) : '');
   const total = purchase ? _computePurchaseTotal(purchase) : 0;
   const itemsHtml = items.map((it, i) => _supplierPurchaseItemRowHtml(it, i)).join('');
 
@@ -737,7 +812,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId) {
           <label class="form-label" style="margin:0">اقلام خرید</label>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_addSupplierPurchaseItemRow()">+ ردیف</button>
         </div>
-        <div id="sp-items">${itemsHtml}</div>
+        <div id="sp-items" data-purchase="${editing ? Number(purchaseId) : ''}">${itemsHtml}</div>
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ کل</label>
@@ -767,6 +842,13 @@ async function openSupplierPurchaseModal(supplierId, purchaseId) {
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
+  const box = document.getElementById('sp-items');
+  _bindInvoiceLookups(box);
+  // Also runs after free typing and after an exact name links itself.
+  for (const type of ['input', 'change']) box.addEventListener(type, event => {
+    if (event.target.matches('[data-invoice-lookup]') || (type === 'change' && event.target.matches('.sp-item-price'))) _refreshSupplierPurchaseItems();
+  });
+  _refreshSupplierPurchaseItems();
   _recalcSupplierPurchaseTotal();
 }
 
