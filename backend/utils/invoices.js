@@ -1,5 +1,6 @@
 'use strict';
 
+const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice } = require('../../app-allocations');
 const { createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
@@ -85,9 +86,17 @@ function protectInvoiceRows(current, incoming) {
     .map(row => [String(row.reminder_id), row]));
   const incomingReminders = new Map((Array.isArray(incoming.reminders) ? incoming.reminders : [])
     .filter(Boolean).map(row => [String(row.id), row]));
-  const voidPackages = new Set(invoices.filter(row => row.status === 'void').flatMap(row => row.package_ids.map(String)));
+  const voidInvoices = invoices.filter(row => row.status === 'void');
+  const validInvoices = new Map(invoices.filter(row => row.status === 'final').map(row => [String(row.id), row]));
   for (const payment of Array.isArray(incoming.payments) ? incoming.payments : []) {
-    if (voidPackages.has(String(payment?.package_id))) payment.package_id = null;
+    if (!payment) continue;
+    for (const invoice of voidInvoices) detachPaymentInvoice(payment, invoice);
+    if (current && !payment.package_id && Array.isArray(payment.allocations)) {
+      payment.allocations = paymentAllocationParts(payment).shares.filter(share => {
+        const invoice = validInvoices.get(share.invoice_id);
+        return invoice && sameId(invoice.student_id, payment.student_id) && invoice.currency === payment.currency;
+      });
+    }
   }
   const protectedRows = {
     invoices: row => row.status !== 'draft' || invoiceIds.has(String(row.id)),
@@ -114,7 +123,7 @@ function protectInvoiceRows(current, incoming) {
       for (const row of original) delete tombstones[String(row.id)];
     }
   }
-  if (voidPackages.size) {
+  if (voidInvoices.length) {
     incoming._deletedItems ||= {};
     incoming._deletedItems.packages ||= {};
     for (const invoice of invoices.filter(row => row.status === 'void')) {
@@ -141,7 +150,8 @@ function restoreInvoiceRows(db, storageKey, current, restored, trusted = false) 
     const packageIds = new Set(authoritative.flatMap(row => (row.package_ids || []).map(String)));
     const receiptIds = new Set(authoritative.flatMap(row => (row.detached_receipts || []).map(item => String(item.id))));
     const receipts = (current.payments || []).filter(row => receiptIds.has(String(row.id)) ||
-      packageIds.has(String(row.package_id)) || invoiceIds.has(String(row.invoice_id)));
+      packageIds.has(String(row.package_id)) || invoiceIds.has(String(row.invoice_id)) ||
+      paymentAllocationParts(row).shares.some(share => invoiceIds.has(share.invoice_id)));
     const reminders = (current.reminders || []).filter(row => invoiceIds.has(String(row.invoice_id)));
     for (const [key, rows] of [['payments', receipts], ['reminders', reminders]]) {
       const rowIds = new Set(rows.map(row => String(row.id)));
@@ -153,6 +163,10 @@ function restoreInvoiceRows(db, storageKey, current, restored, trusted = false) 
     return;
   }
   const numbered = (restored.invoices || []).filter(lockedInvoice);
+  for (const payment of restored.payments || []) {
+    if (!payment) continue;
+    for (const invoice of numbered) if (invoice.status === 'void') detachPaymentInvoice(payment, invoice);
+  }
   if (!numbered.length) return;
   ensureInvoiceSchema(db);
   const raiseCounter = db.prepare(`
@@ -187,7 +201,14 @@ function invoiceDate(value, required) {
 
 function invoiceReceipts(data, invoice) {
   const ids = new Set((invoice.package_ids || []).map(String));
-  return (data.payments || []).filter(row => ids.has(String(row.package_id)));
+  return (data.payments || []).filter(row => ids.has(String(row.package_id)) ||
+    (!row.package_id && Array.isArray(row.allocations) && row.allocations.some(share => share?.invoice_id === String(invoice.id))));
+}
+
+function receiptRevision(receipts) {
+  return JSON.stringify(receipts.map(row => ({
+    id: row.id, package_id: row.package_id, amount: row.amount, cheque: row.cheque, allocations: row.allocations,
+  })));
 }
 
 function invoiceBranding(db, storageKey) {
@@ -239,8 +260,10 @@ function transactInvoice(db, storageKey, actorId, action, input) {
     if (action === 'preview') {
       if (existing?.status !== 'final') invalid('invoice_not_final', 409);
       const receipts = invoiceReceipts(data, existing);
-      return { receipts, receipt_revision: JSON.stringify(receipts.map(row =>
-        ({ id: row.id, package_id: row.package_id, amount: row.amount, cheque: row.cheque }))) };
+      return {
+        receipts: receipts.map(row => ({ ...row, detached_amount: paymentInvoiceShare(row, existing) })),
+        receipt_revision: receiptRevision(receipts),
+      };
     }
     const now = new Date().toISOString();
     if (action === 'void') {
@@ -249,9 +272,14 @@ function transactInvoice(db, storageKey, actorId, action, input) {
       const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
       if (!reason || reason.length > 2000) invalid('invoice_void_reason_required');
       const receipts = invoiceReceipts(data, existing);
-      const links = receipts.map(row => ({ id: row.id, package_id: row.package_id, amount: row.amount, cheque: row.cheque }));
-      if (input.receipt_revision !== JSON.stringify(links)) invalid('invoice_receipts_changed', 409);
-      for (const row of receipts) { row.package_id = null; row.updated_at = now; }
+      if (input.receipt_revision !== receiptRevision(receipts)) invalid('invoice_receipts_changed', 409);
+      const links = receipts.map(row => ({
+        id: row.id, package_id: row.package_id, amount: paymentInvoiceShare(row, existing), cheque: row.cheque,
+      }));
+      for (const row of receipts) {
+        detachPaymentInvoice(row, existing);
+        row.updated_at = now;
+      }
       data._deletedItems ||= {};
       data._deletedItems.packages ||= {};
       for (const id of existing.package_ids) data._deletedItems.packages[id] = now;

@@ -466,7 +466,7 @@ async function saveChequeHandoff(id) {
   else if (currentPage === 'suppliers') await renderSuppliers();
 }
 
-async function openEditPayment(id) {
+async function openEditPayment(id, split = false) {
   const payments = await window.api.payments.getAll();
   const p = payments.find(x => x.id === id);
   if (!p) return;
@@ -482,7 +482,7 @@ async function openEditPayment(id) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="ep-amount" type="number" min="0" value="${Number(p.cheque?.amount ?? p.amount)}">
+        <input class="form-input amount-input" id="ep-amount" inputmode="decimal" value="${Number(p.cheque?.amount ?? p.amount)}">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
@@ -515,13 +515,16 @@ async function openEditPayment(id) {
     { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  _mountReceiptAllocation('ep', p.student_id, p, split);
   initDatePickers();
 }
 
 
 async function savePaymentEdit(id) {
   const amountRaw = document.getElementById('ep-amount')?.value?.trim() ?? '';
-  const amount = Number(amountRaw);
+  const amount = _receiptAmountNumber(amountRaw);
+  const allocations = _readReceiptAllocations('ep');
+  if (allocations === false) return;
   const date = document.getElementById('ep-date')?.value;
   if (amountRaw === '' || !Number.isFinite(amount) || amount < 0) { showToast('مبلغ معتبر وارد کنید (صفر مجاز است)', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
@@ -537,12 +540,15 @@ async function savePaymentEdit(id) {
     catch (error) { showToast(error.message, 'error'); return; }
   }
   const pkgValue = document.getElementById('ep-pkg')?.value;
+  // Only a form that showed the split may clear it.
+  const clearsSplit = p?.allocations?.length && (pkgValue !== '__general__' || document.getElementById('ep-allocation'));
   await window.api.payments.update({
     id,
     amount: cheque && !cheque.cleared ? 0 : amount,
     date: cheque?.cleared || date,
     cheque,
-    package_id: pkgValue === '__general__' ? null : +pkgValue,
+    package_id: allocations || pkgValue === '__general__' ? null : +pkgValue,
+    ...(allocations || clearsSplit ? { allocations: allocations || [] } : {}),
     currency: document.getElementById('ep-currency')?.value,
     method: cheque ? 'چک' : document.getElementById('ep-method')?.value,
     account_id: document.getElementById('ep-account')?.value || null,
@@ -1042,7 +1048,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="gp-amount" type="number" placeholder="0">
+        <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="0">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
@@ -1077,6 +1083,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
   ]);
   toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
+  _mountReceiptAllocation('gp');
   initDatePickers();
 }
 
@@ -1108,6 +1115,7 @@ function updateGeneralPaymentPkgs() {
   sel.innerHTML = opts || '<option value="">— پکیجی ثبت نشده —</option>';
   toggleQuickNewPackage('gp');
   const info = document.getElementById('gp-pkg-info');
+  document.getElementById('gp-allocation')?.resetAllocations();
   const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
   if (info) info.innerHTML = `<p style="font-size:11px;color:var(--text3)">خدمات فعال: ${pkgLabels} — مانده فعلی: ${balanceHtml(s?.balance||0)}</p>`;
 }
@@ -1116,11 +1124,13 @@ function updateGeneralPaymentPkgs() {
 async function saveGeneralPayment() {
   const studentId = +document.getElementById('gp-student')?.value;
   const pkgId = document.getElementById('gp-pkg')?.value;
-  const amount = +(document.getElementById('gp-amount')?.value || 0);
+  const amount = _receiptAmountNumber(document.getElementById('gp-amount')?.value);
+  const allocations = _readReceiptAllocations('gp');
+  if (allocations === false) return;
   const date = document.getElementById('gp-date')?.value;
   if (!studentId) { showToast('مشتری را انتخاب کن', 'error'); return; }
-  if (!pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
-  if (!amount || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
+  if (!allocations && !pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
+  if (!Number.isFinite(amount) || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
 
   let cheque;
@@ -1128,8 +1138,8 @@ async function saveGeneralPayment() {
     try { cheque = readChequeFields('gp', amount, date, _db.payments || []); }
     catch (error) { showToast(error.message, 'error'); return; }
   }
-  let packageId = pkgId === '__general__' ? null : +pkgId;
-  if (pkgId === '__new__') {
+  let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
+  if (!allocations && pkgId === '__new__') {
     const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
     const res = await window.api.packages.add({
       student_id: studentId,
@@ -1146,6 +1156,7 @@ async function saveGeneralPayment() {
 
   await window.api.payments.add({
     package_id: packageId,
+    allocations,
     student_id: studentId,
     amount: cheque && !cheque.cleared ? 0 : amount,
     cheque,
@@ -1327,21 +1338,31 @@ function _setSalesView(view) {
   return renderPayments(currentStudentAccountSearch());
 }
 
-// Adds payment state to each invoice in one pass over the receipts.
+// Index the receipts once so the list only checks relevant receipts per invoice.
 function _invoiceListRows(invoices, payments, todayKey) {
   const byPackage = new Map();
+  const byInvoice = new Map();
+  function add(index, key, payment) {
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(payment);
+  }
   for (const payment of payments) {
-    const key = String(payment.package_id ?? '');
-    if (!key) continue;
-    if (!byPackage.has(key)) byPackage.set(key, []);
-    byPackage.get(key).push(payment);
+    if (payment.package_id != null && payment.package_id !== '') {
+      add(byPackage, String(payment.package_id), payment);
+    } else if (payment.allocations?.length) {
+      for (const share of paymentAllocationParts(payment).shares) add(byInvoice, share.invoice_id, payment);
+    }
   }
   return invoices.filter(row => /^[\w-]+$/.test(row.id)).map(invoice => {
     if (invoice.status !== 'final') {
       const converted = invoice.status === 'quote' && invoice.converted_invoice_id;
       return { invoice, state: converted ? 'converted' : invoice.status, remaining: 0 };
     }
-    const coverage = _invoiceCoverage(invoice, (invoice.package_ids || []).flatMap(id => byPackage.get(String(id)) || []));
+    const receipts = new Set([
+      ...(invoice.package_ids || []).flatMap(id => byPackage.get(String(id)) || []),
+      ...(byInvoice.get(String(invoice.id)) || []),
+    ]);
+    const coverage = _invoiceCoverage(invoice, receipts);
     const remaining = Math.max(0, Number(invoice.total_amount || 0) - coverage.settled);
     const due = jalaliKey(invoice.due_date_jalali);
     const state = !remaining ? 'settled'
@@ -1589,6 +1610,15 @@ function _paymentsHistoryShowAccountColumn(payments) {
 
 function _paymentHistoryPackageCell(p) {
   const pkgId = p?.package_id;
+  if (!pkgId && p?.allocations?.length && _moduleEnabled('invoices')) {
+    const { shares, unallocated } = paymentAllocationParts(p);
+    const invoices = new Map((_db.invoices || []).map(row => [String(row.id), row]));
+    const links = shares.filter(share => /^[\w-]+$/.test(share.invoice_id)).map(share =>
+      `<span><button type="button" class="invoice-open" onclick="openInvoiceDetail('${share.invoice_id}')">${_invoiceNumber(invoices.get(share.invoice_id)?.number || share.invoice_id)}</button>
+        ${_moneyLabel(share.amount, p.currency)}</span>`);
+    if (unallocated > 0) links.push(`<span>${_invoiceText('روی حساب', 'On account')} ${_moneyLabel(unallocated, p.currency)}</span>`);
+    if (links.length) return `<div class="receipt-allocation-links">${links.join('')}</div>`;
+  }
   if (pkgId == null || pkgId === '') {
     return `<span style="color:var(--text3);font-size:12px">${escapeHtml('پرداخت به حساب')}</span>`;
   }
@@ -1837,6 +1867,9 @@ function _paymentHistoryRowMenuHtml(p) {
     <div class="row-menu-panel" id="${paymentMenuId}" role="menu">
       ${p.cheque && (p.cheque.status === 0 || p.cheque.handed_off) ? `<div class="row-menu-item" role="menuitem" onclick="openChequeHandoff(${Number(p.id)})">${p.cheque.handed_off ? 'پیگیری واگذاری' : 'واگذاری به تأمین‌کننده'}</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="openEditPayment(${p.id})">✏️ ویرایش دریافت</div>
+      ${!p.package_id && !p.allocations?.length && !p.cheque?.handed_off && _moduleEnabled('invoices') &&
+        _receiptAllocationCandidates(p.student_id, p.currency || _mainCurrency(), p.id).length
+        ? `<div class="row-menu-item" role="menuitem" onclick="openEditPayment(${Number(p.id)},true)">${_invoiceText('تقسیم بین فاکتورها', 'Split across invoices')}</div>` : ''}
       <div class="row-menu-divider"></div>
       <div class="row-menu-item danger" role="menuitem" onclick="deletePayment(${p.id}, 'payments')">🗑 حذف دریافت</div>
     </div>
@@ -1897,7 +1930,7 @@ async function renderPayments(search = '') {
 
   if (tab === 'payments') {
     await _ensureCompleteBusinessParts(['students', 'payments', 'financial_accounts']);
-    if (_moduleEnabled('invoices')) await _ensureCompleteBusinessParts(['packages']);
+    if (_moduleEnabled('invoices')) await _ensureCompleteBusinessParts(['packages', 'invoices']);
   } else if (tab === 'purchases' && _currentSalesView() === 'invoices') {
     await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'invoices']);
   } else if (tab === 'purchases') {
@@ -2341,6 +2374,18 @@ function reminderBalances(reminders, packages, payments) {
   const received = new Map();
   for (const payment of payments) {
     const sale = sales.get(String(payment.package_id));
+    if (!payment.package_id && payment.allocations?.length) {
+      for (const share of paymentAllocationParts(payment).shares) {
+        const key = 'i' + share.invoice_id;
+        const matching = reminders.some(row => String(row.invoice_id) === share.invoice_id &&
+          String(row.student_id) === String(payment.student_id) && _moneyCurrency(row.currency) === _moneyCurrency(payment.currency));
+        if (!matching) continue;
+        if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });
+        const sum = received.get(key);
+        if (!payment.cheque || Number(payment.cheque.status) === 1) sum.settled += share.amount;
+        else if (Number(payment.cheque.status) === 0) sum.pending += share.amount;
+      }
+    }
     if (!sale || _moneyCurrency(payment.currency) !== _moneyCurrency(sale.currency)) continue;
     const key = sale.invoice_id ? 'i' + sale.invoice_id : 'p' + sale.id;
     if (!received.has(key)) received.set(key, { settled: 0, pending: 0 });

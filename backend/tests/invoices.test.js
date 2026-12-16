@@ -378,3 +378,47 @@ test('permanent deletion removes only that account\'s invoice branding, logos, c
   assert.equal(db.prepare('SELECT count(*) FROM workspace_invoice_counters').pluck().get(), 0);
   assert.deepEqual(db.prepare('SELECT token FROM share_pages ORDER BY token').pluck().all(), ['b', 'c']);
 });
+
+test('split receipt revision, void, late device update and backup preserve the other share', t => {
+  const { act, db, read } = fixture(t);
+  const a = act('final', { ...sale(), initial_payment: 0 }).invoice;
+  const b = act('final', { ...sale('invoice-request-2'), initial_payment: 0 }).invoice;
+  const current = read();
+  const receipt = { id: 100, student_id: 1, currency: a.currency, package_id: null, amount: 50,
+    allocations: [{ invoice_id: a.id, amount: 30 }, { invoice_id: b.id, amount: 15 }] };
+  current.payments.push(receipt);
+  writeWorkspaceDocument(db, workspace, current);
+  const preview = act('preview', { id: a.id });
+  assert.equal(preview.receipts[0].detached_amount, 30);
+
+  receipt.allocations[1].amount = 14;
+  receipt.updated_at = new Date().toISOString();
+  writeWorkspaceDocument(db, workspace, current);
+  assert.throws(() => act('void', { id: a.id, reason: 'Correct the invoice', receipt_revision: preview.receipt_revision }),
+    { status: 409 });
+
+  const fresh = act('preview', { id: a.id });
+  const { invoice } = act('void', { id: a.id, reason: 'Correct the invoice', receipt_revision: fresh.receipt_revision });
+  assert.equal(invoice.detached_receipts[0].amount, 30);
+  const after = read();
+  const saved = after.payments.find(row => row.id === receipt.id);
+  assert.equal(saved.amount, 50);
+  assert.equal(saved.package_id, null);
+  assert.deepEqual(saved.allocations, [{ invoice_id: b.id, amount: 14 }]);
+
+  const { applyDocumentPatch } = require('../utils/documentPatch');
+  const stale = { ...structuredClone(receipt), updated_at: '2099-01-01T00:00:00.000Z' };
+  const patched = applyDocumentPatch(structuredClone(after), { collections: { payments: { upsert: [stale] } } });
+  assert.equal(patched.payments.find(row => row.id === receipt.id).allocations.length, 2);
+  const late = protectInvoiceRows(after, patched);
+  assert.deepEqual(late.payments.find(row => row.id === receipt.id).allocations, saved.allocations);
+  writeWorkspaceDocument(db, workspace, late);
+  const { loadRowsPage } = require('../utils/businessStore');
+  const page = loadRowsPage(db, workspace, 'payments', { order: 'id_desc', limit: 1 });
+  assert.equal(page.items[0].id, receipt.id);
+  assert.deepEqual(page.items[0].allocations, saved.allocations);
+  const backup = JSON.parse(JSON.stringify(current));
+  const { restoreInvoiceRows } = require('../utils/invoices');
+  restoreInvoiceRows(db, workspace, after, backup, true);
+  assert.deepEqual(backup.payments.find(row => row.id === receipt.id), saved);
+});

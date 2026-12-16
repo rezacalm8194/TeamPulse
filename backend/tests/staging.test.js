@@ -125,7 +125,7 @@ function isolated(t) {
   for (const file of ['server.js', 'staging-server.js', 'database/schema.sql']) {
     fs.copyFileSync(path.join(root, 'backend', file), path.join(backend, file));
   }
-  for (const file of ['app.html', 'app.js', 'privacy.html']) fs.copyFileSync(path.join(root, file), path.join(tmp, file));
+  for (const file of ['app.html', 'app.js', 'app-allocations.js', 'privacy.html']) fs.copyFileSync(path.join(root, file), path.join(tmp, file));
   const config = path.join(backend, 'config', 'staging.js');
   fs.writeFileSync(config, fs.readFileSync(config, 'utf8')
     .replace("'/home/pachim/teampulse-staging-data'", JSON.stringify(data)));

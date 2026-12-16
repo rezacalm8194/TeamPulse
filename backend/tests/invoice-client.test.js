@@ -19,6 +19,7 @@ function functionText(source, name) {
 
 function setup(source, names, context) {
   vm.createContext(context);
+  vm.runInContext(read('app-allocations.js'), context);
   vm.runInContext(names.map(name => functionText(source, name)).join('\n'), context);
   return context;
 }
@@ -53,7 +54,7 @@ test('sales history filters the date and customer before counting one invoice in
 
 test('quote headings include Quote and receipt breakdown ignores returned cheques and other invoices', () => {
   const context = setup(app, ['_invoiceText', '_invoiceStatus', '_invoiceNumber', '_invoiceDocumentLabel',
-    '_invoiceCoverage', 'openInvoiceReceipt'], {
+    '_settledInvoiceShare', '_invoiceCoverage', 'openInvoiceReceipt'], {
     _getAppLanguage: () => 'en', _mainCurrency: () => 'USD', fmt: String, _teamPerm: () => true,
     openAddPayment: (...args) => { context.selected = args; },
     _db: { invoices: [{ id: 'a', status: 'final', student_id: 9, package_ids: [1, 2], currency: 'USD' }] },
@@ -271,7 +272,7 @@ test('the preview frame is created outside sanitized modal markup and stays sand
 });
 
 test('invoice list derives payment state from receipts and sorts newest first', () => {
-  const context = setup(app, ['enDigits', 'parseJalali', 'jalaliKey', '_invoiceCoverage'], { _mainCurrency: () => 'تومان' });
+  const context = setup(app, ['enDigits', 'parseJalali', 'jalaliKey', '_settledInvoiceShare', '_invoiceCoverage'], { _mainCurrency: () => 'تومان' });
   vm.runInContext(functionText(finance, '_invoiceListRows'), context);
   const final = (id, extra = {}) => ({ id, status: 'final', date_jalali: '1405/09/10', due_date_jalali: '1405/10/10',
     currency: 'تومان', total_amount: 100, package_ids: [id], ...extra });
@@ -357,4 +358,181 @@ test('the sales header works without the invoice module and only then drops the 
     assert.equal(/role="tablist"/.test(header.lead), enabled);
     assert.deepEqual(plain(header.add), ['openGeneralPurchaseModal()', enabled ? 'Single sale' : 'New sale']);
   }
+});
+
+test('split receipts settle only the matching invoices and preserve the customer ledger total', () => {
+  const invoices = [
+    { id: 'one', student_id: 1, currency: 'USD', total_amount: 40, package_ids: [1, 2], status: 'final' },
+    { id: 'two', student_id: 1, currency: 'USD', total_amount: 25, package_ids: [3], status: 'final' },
+  ];
+  const context = setup(app, ['_settledInvoiceShare', '_invoiceCoverage', '_invoiceReminderBalance'], {
+    _mainCurrency: () => 'USD', _db: { payments: [] },
+  });
+  const shares = [{ invoice_id: 'one', amount: 30 }, { invoice_id: 'two', amount: 15 }];
+  const general = { id: 1, student_id: 1, currency: 'USD', package_id: null, amount: 50 };
+  const split = { ...general, allocations: shares };
+  assert.deepEqual(plain(context.paymentAllocationParts(split)), { shares, unallocated: 5 });
+  context._db.payments = [split];
+  assert.deepEqual(invoices.map(invoice => context._invoiceCoverage(invoice).uncovered), [10, 10]);
+  assert.equal(context._invoiceCoverage({ ...invoices[0], currency: 'EUR' }).uncovered, 40);
+  assert.equal(context._invoiceCoverage({ ...invoices[0], student_id: 2 }).uncovered, 40);
+  assert.equal(context._invoiceReminderBalance({ invoice_id: 'one', student_id: 1, currency: 'USD', amount: 40 }, []), 10);
+
+  for (const status of [0, 1, 2]) {
+    const cheque = { ...split, amount: status === 1 ? 50 : 0, cheque: { status, amount: 50 } };
+    context._db.payments = [cheque];
+    const [one, two] = invoices.map(invoice => context._invoiceCoverage(invoice));
+    assert.deepEqual([one.settled, two.settled], status === 1 ? [30, 15] : [0, 0]);
+    assert.deepEqual([one.pending, two.pending], status === 0 ? [30, 15] : [0, 0]);
+    assert.equal(context._invoiceReminderBalance({ invoice_id: 'one', student_id: 1, currency: 'USD', amount: 40 }, []),
+      status === 1 ? 10 : 40);
+  }
+  assert.equal(context._invoiceCoverage(invoices[0], [general]).uncovered, 40);
+  assert.equal(context._invoiceCoverage(invoices[1], [{ ...split, package_id: 2 }]).uncovered, 25);
+  assert.equal(context._invoiceCoverage(invoices[0], [{ ...split, package_id: 2 }]).settled, 50);
+
+  const edited = { ...split, amount: 35 };
+  assert.deepEqual(plain(context.paymentAllocationParts(edited)), {
+    shares: [{ invoice_id: 'one', amount: 30 }, { invoice_id: 'two', amount: 5 }], unallocated: 0,
+  });
+  context._db.payments = [];
+  assert.equal(context._invoiceCoverage(invoices[0]).uncovered, 40);
+  context._db.payments.push(structuredClone(edited));
+  assert.equal(context._invoiceCoverage(invoices[1]).uncovered, 20);
+
+  const ledger = setup(app, ['_studentListSummary'], {
+    _studentListSummaryCache: null,
+    _resolvePackageType: () => null,
+    _packageTypeDisplayFields: () => ({}),
+    _packageQuantity: () => 1,
+    _moneyCurrency: () => 'USD',
+    _isTomanCurrency: () => true,
+    _isPackageChargeable: () => true,
+    _fxBooksFrom: () => [],
+    _rowsForStudent: key => key === 'payments' ? [general] : [{ total_amount: 65 }],
+  });
+  const before = ledger._studentListSummary({ id: 1 });
+  ledger._rowsForStudent = key => key === 'payments' ? [split] : [{ total_amount: 65 }];
+  ledger._studentListSummaryCache = null;
+  const after = ledger._studentListSummary({ id: 1 });
+  assert.equal(after.balance, 15);
+  assert.equal(after.totalPaid, 50);
+  assert.deepEqual(plain(after), plain(before));
+});
+
+test('split receipt history stays hidden when the invoice module is off', () => {
+  const context = setup(finance, ['_paymentHistoryPackageCell'], {
+    _moduleEnabled: () => false, escapeHtml: String,
+  });
+  const payment = { amount: 50, allocations: [{ invoice_id: 'one', amount: 30 }] };
+  assert.equal(context._paymentHistoryPackageCell(payment), context._paymentHistoryPackageCell({ amount: 50 }));
+});
+
+test('undo restores the edited receipt and its allocations through the actual undo path', async () => {
+  const allocations = [{ invoice_id: 'one', amount: 25 }, { invoice_id: 'two', amount: 10 }];
+  const receipt = { id: 8, package_id: null, student_id: 1, amount: 40, allocations };
+  let undo;
+  const context = setup(app, ['_tpIdsOf', '_tpRecomputeSyncHold', '_tpUndoableDelete'], {
+    _db: { payments: [receipt] },
+    window: { _tpActiveUndos: [] },
+    _TP_UNDO_MS: 6000,
+    _tpShowUndoToast: (_label, action) => { undo = action; },
+    _save() {},
+    setTimeout() {},
+    showToast() {},
+  });
+  await context._tpUndoableDelete({
+    collections: ['payments'],
+    run: () => { context._db.payments = []; },
+    refresh() {},
+  });
+  assert.equal(context._db.payments.length, 0);
+  await undo();
+  assert.deepEqual(plain(context._db.payments), [receipt]);
+});
+
+test('reconciliation closes only fully settled invoices and spends only the unallocated credit elsewhere', () => {
+  const receipt = { student_id: 1, package_id: null, currency: 'TMN', amount: 50,
+    allocations: [{ invoice_id: 'one', amount: 30 }, { invoice_id: 'two', amount: 15 }] };
+  const reminders = [
+    { id: 1, invoice_id: 'one', student_id: 1, currency: 'TMN', amount: 30 },
+    { id: 2, invoice_id: 'two', student_id: 1, currency: 'TMN', amount: 16 },
+    { id: 3, student_id: 1, currency: 'TMN', amount: 10 },
+    { id: 4, student_id: 1, currency: 'TMN', amount: 5 },
+  ];
+  const context = setup(app, ['_settledInvoiceShare', '_invoiceReminderBalance', '_reconcileStudentPaymentReminders'], {
+    _db: { students: [{ id: 1 }], packages: [], reminders, payments: [receipt] },
+    _mainCurrency: () => 'TMN',
+    _moneyCurrency: value => value || 'TMN',
+    _isTomanCurrency: () => true,
+    _studentSummary: () => ({ balance: 0 }),
+    _consumePaymentReminder: row => { row.done = true; return true; },
+    _todayJalali: () => [1405, 9, 20],
+    _formatJalali: () => '1405/09/20',
+    _jalaliKey: () => 14050920,
+    _reminderDueKey: () => 14050919,
+    _isPaymentReminder: () => true,
+  });
+  assert.equal(context._reconcileStudentPaymentReminders(1, receipt), true);
+  assert.deepEqual(reminders.map(row => !!row.done), [true, false, false, true]);
+});
+
+test('a settled customer with a split receipt still has leftover one-time reminders closed', () => {
+  const reminders = [{ id: 1, student_id: 1, currency: 'TMN', amount: 10 }];
+  const context = setup(app, ['_settledInvoiceShare', '_invoiceReminderBalance', '_reconcileStudentPaymentReminders'], {
+    _db: { students: [{ id: 1 }], packages: [], reminders, payments: [{ student_id: 1, package_id: null,
+      currency: 'TMN', amount: 30, allocations: [{ invoice_id: 'one', amount: 30 }] }] },
+    _mainCurrency: () => 'TMN', _moneyCurrency: value => value || 'TMN', _isTomanCurrency: () => true,
+    // The summary already counts the invoice as debt, so its receipts must not be added back.
+    _studentSummary: () => ({ balance: 0 }),
+    _consumePaymentReminder: row => { row.done = true; return true; },
+    _todayJalali: () => [1405, 9, 20], _formatJalali: () => '1405/09/20',
+    _jalaliKey: () => 14050920, _reminderDueKey: () => 14050919, _isPaymentReminder: () => true,
+  });
+  assert.equal(context._reconcileStudentPaymentReminders(1), true);
+  assert.equal(reminders[0].done, true);
+});
+
+test('editing a split receipt keeps the split when the form could not show it', async () => {
+  const allocations = [{ invoice_id: 'one', amount: 30 }];
+  const save = async (shown, pkg) => {
+    let update;
+    const fields = { 'ep-amount': { value: '50' }, 'ep-date': { value: '1405/09/25' }, 'ep-pkg': { value: pkg },
+      ...(shown ? { 'ep-allocation': {} } : {}) };
+    const context = setup(finance, ['savePaymentEdit'], {
+      document: { getElementById: id => fields[id] || null },
+      window: { api: { payments: {
+        getAll: async () => [{ id: 1, student_id: 8, package_id: null, amount: 50, allocations }],
+        update: async row => { update = row; },
+      }, students: { getAll: async () => [] } } },
+      _receiptAmountNumber: Number, _readReceiptAllocations: () => null, _moduleEnabled: () => true,
+      _syncToServer: async () => {}, closeModal() {}, showToast() {}, renderPayments: async () => {}, currentPage: 'payments',
+    });
+    await context.savePaymentEdit(1);
+    return update.allocations && plain(update.allocations);
+  };
+  assert.equal(await save(false, '__general__'), undefined);
+  assert.deepEqual(await save(true, '__general__'), []);
+  assert.deepEqual(await save(false, '4'), []);
+});
+
+test('customer session debt applies split credit to the selected invoice lines first', () => {
+  const sessions = read('app-sessions.js');
+  const context = setup(sessions, ['_sessDebtBreakdown'], {
+    _isTomanCurrency: () => true,
+    _jalaliKey: () => 0,
+    _rowsForStudent: () => [{
+      student_id: 1, amount: 50, package_id: null,
+      allocations: [{ invoice_id: 'one', amount: 30 }, { invoice_id: 'two', amount: 15 }],
+    }],
+  });
+  const result = context._sessDebtBreakdown({ id: 1 }, { packages: [
+    { id: 1, type_label: 'Ordinary', due_total: 20 },
+    { id: 2, invoice_id: 'one', type_label: 'One', due_total: 10 },
+    { id: 3, invoice_id: 'one', type_label: 'One', due_total: 25 },
+    { id: 4, invoice_id: 'two', type_label: 'Two', due_total: 20 },
+  ] });
+  assert.deepEqual(plain(result.items), [
+    { label: 'Ordinary', amount: 15 }, { label: 'One', amount: 5 }, { label: 'Two', amount: 5 },
+  ]);
 });
