@@ -54,7 +54,7 @@ function setup(rows = {}, options = {}) {
   const customer = functions(app, ['_studentListSummary', '_isPaymentReminder', '_reminderPausedByArchive']);
   const dates = functions(app, ['parseJalali', 'isoToJalaliStr', 'formatJalali', '_jalaliKey', '_jalaliParse', '_daysUntil', '_jalaliDaysInMonth']);
   const forecast = extra.slice(extra.indexOf('function _forecastDate('), extra.indexOf('async function openDashboardCustomerAccount('));
-  vm.runInContext([calendar, digits, format, supplier, customer, dates, displayDates, gregorianMonths, forecast,
+  vm.runInContext([read('app-allocations.js'), calendar, digits, format, supplier, customer, dates, displayDates, gregorianMonths, forecast,
     functions(extra, ['_financialAccountBalance']),
     extra.match(/^var _DASHBOARD_PARTS = .+$/m)[0],
     'const _moneyCurrency = value => value || _mainCurrency(); const _isTomanCurrency = value => _moneyCurrency(value) === _mainCurrency();',
@@ -397,4 +397,28 @@ test('invoice and ordinary reminders consume the same customer credit in due-dat
     ],
   });
   assert.deepEqual(forecast().incoming.map(row => [row.title, row.amount]), [['Ordinary', 100]]);
+});
+
+test('one split cheque reserves each invoice share and only its remainder on the ordinary reminder', () => {
+  const allocations = [{ invoice_id: 'one', amount: 30 }, { invoice_id: 'two', amount: 15 }];
+  const { forecast, db } = setup({
+    payments: [receipt({ amount: 50, allocations })],
+    reminders: [
+      { id: 1, invoice_id: 'one', student_id: 1, amount: 40, due_date_jalali: day },
+      { id: 2, invoice_id: 'two', student_id: 1, amount: 25, due_date_jalali: day },
+      { id: 3, student_id: 1, amount: 15, due_date_jalali: day },
+    ],
+  });
+  assert.deepEqual(forecast().cheques.map(row => row.amount), [50]);
+  assert.deepEqual(forecast().incoming.map(row => row.amount), [10, 10, 10]);
+
+  Object.assign(db.payments[0], { amount: 50 });
+  db.payments[0].cheque.status = 1;
+  assert.deepEqual(forecast().cheques, []);
+  assert.deepEqual(forecast().incoming.map(row => row.amount), [10, 10, 15]);
+
+  db.payments[0].cheque.status = 2;
+  db.payments[0].amount = 0;
+  assert.deepEqual(forecast().cheques, []);
+  assert.deepEqual(forecast().incoming.map(row => row.amount), [40, 25, 15]);
 });

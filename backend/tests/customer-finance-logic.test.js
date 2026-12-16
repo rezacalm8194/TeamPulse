@@ -132,6 +132,8 @@ test('openAddPayment opens form for archived customer with balance', () => {
     todayJalali: () => [1404, 1, 1],
     balanceHtml: () => '',
     escapeHtml: s => String(s),
+    _moduleEnabled: () => false,
+    _mountReceiptAllocation: () => {},
     initDatePickers: () => {},
   });
   vm.runInContext(fn(app, 'openAddPayment') + '\nthis.openAddPayment=openAddPayment;', ctx);

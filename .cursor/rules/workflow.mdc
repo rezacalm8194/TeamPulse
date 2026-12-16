@@ -1,0 +1,8 @@
+---
+description: TeamPulse workflow - which folder to edit (main or staging), testing and release rules
+alwaysApply: true
+---
+
+# TeamPulse workflow
+
+Before any change, read `AGENTS.md` in the project root and follow it.
