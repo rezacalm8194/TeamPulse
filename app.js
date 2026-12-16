@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe49147f118';
+const TP_ASSET_V = 'tpa4432aee83';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -70,6 +70,9 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
   '_partyInboxBannerHtml', 'openReceivedStatements', 'openPartyDiscover'
 ].forEach(name => _tpLazyFor('app-partylinks.js', name));
+[
+  'openBankSms', '_tpOpenSharedBankSms'
+].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
   '_openTodo135Picker', '_assignTodo135Slot', '_assignHabitTo135Slot', '_clearTodo135Slot', '_addTodoTo135Slot',
@@ -4413,9 +4416,42 @@ window.api = {
       if(count)_save(true,{urgent:true});
       return _P({ok:true,count});
     },
+    // ورود اکسل «مشتری فعلی» برای کسی که از قبل هست: ستون‌های اکسل و دسته‌بندی از فایل می‌آید؛ نام، شماره و بقیه
+    // فقط اگر خالی باشند پر می‌شوند. کسی که در سرنخ‌ها و بایگانی است به پرونده‌ها می‌آید. changes برای «برگرداندن» است.
+    updateCustomersFromImport: (payload)=>{
+      const touchedAt=new Date().toISOString(),changes=[];
+      _db.archive_categories=Array.isArray(_db.archive_categories)?_db.archive_categories:[];
+      (payload?.items||[]).forEach(({id,row})=>{
+        const s=_db.students.find(x=>Number(x.id)===Number(id));
+        if(!s||!row||(!s.archived&&!_isClientStudent(s)))return;
+        const text=v=>String(v??'').trim(),next={};
+        const fill=(field,value,blank='')=>{const now=text(s[field]);if(text(value)&&(!now||now===blank))next[field]=text(value);};
+        if(!text(s.name)&&!text(s.lname)){fill('name',row.name);fill('lname',row.lname);}
+        fill('phone',_tpPhoneCanonical(row.phone));
+        fill('organization_name',row.organization_name);
+        fill('referral_source',row.referral_source,'متفرقه');
+        fill('date_jalali',row.date);
+        if(text(row.description)&&!text(s.description||s.address))next.description=next.address=text(row.description);
+        if(text(row.customer_category))next.customer_category=text(row.customer_category);
+        const data={...(s.archive_data||{})};
+        Object.entries(row.archive_data||{}).forEach(([k,v])=>{if(text(v))data[k]=text(v);});
+        next.archive_data=data;
+        if(s.archived){next.archived=false;next.relationship_status=text(s.relationship_status)&&s.relationship_status!=='ناموفق'?s.relationship_status:'مشتری شد';if(s.is_client===false)next.is_client=true;}
+        const before={},after={};
+        Object.keys(next).forEach(f=>{if(JSON.stringify(s[f]??'')!==JSON.stringify(next[f])){before[f]=JSON.parse(JSON.stringify(s[f]??''));after[f]=JSON.parse(JSON.stringify(next[f]));}});
+        if(!Object.keys(after).length)return;
+        Object.assign(s,next,{updated_at:touchedAt});
+        if(s.customer_category&&!_db.archive_categories.includes(s.customer_category))_db.archive_categories.push(s.customer_category);
+        changes.push({id:s.id,before,after});
+      });
+      if(changes.length)_save(true,{urgent:true});
+      return _P({ok:true,count:changes.length,changes});
+    },
     addArchivedBulk: (payload)=>{
       const rows=Array.isArray(payload)?payload:(payload?.rows||[]);
       const columns=Array.isArray(payload?.columns)?payload.columns:[];
+      // «مشتری فعلی» (۱۴۰۵/۰۹/۲۵): مستقیم به پرونده‌ها می‌رود، بدون مرحله سرنخ و بدون چک‌لیست شروع همکاری.
+      const asCustomer=!Array.isArray(payload)&&payload?.audience==='customer';
       if(columns.length){const _prevCols=Array.isArray(_db.archive_columns)?_db.archive_columns:[];const _prevKeys=new Set(_prevCols.map(archiveHeaderKey));_db.archive_columns=normalizeArchiveColumns([..._prevCols,...columns.filter(c=>!_prevKeys.has(archiveHeaderKey(c)))]);if(!_db.archive_columns.some(x=>archiveFieldForHeader(x)==='referral_source')){const i=_db.archive_columns.findIndex(x=>archiveFieldForHeader(x)==='customer_category');_db.archive_columns.splice(i>=0?i+1:_db.archive_columns.length,0,'نحوه آشنایی');}}
       const added=[];
       (rows||[]).forEach(p=>{
@@ -4423,7 +4459,7 @@ window.api = {
         const id=_nextId('students');
         const description=String(p.description||p.address||p.main_need||'');
         const createdAt=new Date().toISOString();
-        const item={id,name,lname,next_activity_type:p.next_activity_type||'',next_activity_date:p.next_activity_date||'',next_activity_note:p.next_activity_note||'',last_activity_at:p.last_activity_at||'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),phone:_tpPhoneCanonical(p.phone),date_jalali:String(p.date||''),customer_category:String(p.customer_category||'شخصی'),referral_source:String(p.referral_source||'متفرقه'),organization_name:String(p.organization_name||''),description,address:description,main_need:'',relationship_status:String(p.relationship_status||''),archive_data:{...(p.archive_data||{})},note:String(p.note||''),family_id:null,is_supplier:false,wallet:0,archived:true,created_at:createdAt,updated_at:createdAt};
+        const item={id,name,lname,next_activity_type:p.next_activity_type||'',next_activity_date:p.next_activity_date||'',next_activity_note:p.next_activity_note||'',last_activity_at:p.last_activity_at||'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),phone:_tpPhoneCanonical(p.phone),date_jalali:String(p.date||''),customer_category:String(p.customer_category||'شخصی'),referral_source:String(p.referral_source||'متفرقه'),organization_name:String(p.organization_name||''),description,address:description,main_need:'',relationship_status:String(p.relationship_status||(asCustomer?'مشتری شد':'')),archive_data:{...(p.archive_data||{})},note:String(p.note||''),family_id:null,is_supplier:false,...(asCustomer?{is_client:true}:{}),wallet:0,archived:!asCustomer,created_at:createdAt,updated_at:createdAt};
         if(item.customer_category&&!_db.archive_categories.includes(item.customer_category))_db.archive_categories.push(item.customer_category);
         if(item.relationship_status&&!_db.archive_relationship_statuses.includes(item.relationship_status))_db.archive_relationship_statuses.push(item.relationship_status);
         _db.students.push(item); added.push(item);
@@ -12855,11 +12891,11 @@ function studentFilterSummaryHtml(students, filtered) {
       ${followup}
     </div>`;
 }
-function studentAccountChipBarHtml(students, filtered = students) {
+function studentAccountChipBarHtml(students, filtered = students, canPickColumns = false) {
   const unfiltered = stuChip === 'all' && !stuCatFilter && !(window._customerLevelData && (stuLevelFilter || stuQuietDays));
   const sort = `<label class="stu-sort"><span>مرتب‌سازی:</span><select class="form-select" aria-label="مرتب‌سازی فهرست" onchange="setStuSort(this.value)">
         ${[['', 'جدیدترین مشتری'], ['recent', 'آخرین خرید'], ['total', 'بیشترین خرید'], ['debt', 'بیشترین بدهی'], ['name', 'نام (الفبا)']].map(([v, l]) => `<option value="${v}"${stuSort === v ? ' selected' : ''}>${l}</option>`).join('')}
-      </select></label>`;
+      </select></label>${canPickColumns ? `<button type="button" class="btn btn-ghost btn-sm stu-cols-btn" onclick="openCustomerColumnsPicker()">▦ ${_invoiceText('ستون‌ها', 'Columns')}</button>` : ''}`;
   const typeCounts = {};
   students.forEach(s => uniqueDisplayPackages(s.packages || []).forEach(p => { typeCounts[p.type_label] = (typeCounts[p.type_label] || 0) + 1; }));
   const topTypes = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0]);
@@ -12938,8 +12974,8 @@ function studentAccountNameCellHtml(s, i) {
             </div>
           </div>`;
 }
-function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false } = {}) {
-  const colSpan = 6 + (showWalletColumn ? 1 : 0) + (accountBalanceView ? 0 : 1);
+function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false, extraColumns = [] } = {}) {
+  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0) + (accountBalanceView ? 0 : 1);
   if (filtered.length === 0) {
     return `<tr><td colspan="${colSpan}"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></td></tr>`;
   }
@@ -12954,6 +12990,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
     const statusTd = accountBalanceView ? '' : `<td>${financeReady ? statusHtml(s.balance) : '—'}</td>`;
     return `<tr>
         <td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
+        ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" dir="auto" title="${escapeHtml(v)}">${escapeHtml(v || '—')}</td>`; }).join('')}
         <td class="stu-pkgs-cell">${financeReady ? pkgTagsHtml(s.packages) : '—'}</td>
         <td>${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
         <td>${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
@@ -12964,7 +13001,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
       </tr>`;
   }).join('');
 }
-function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { accountBalanceView = false } = {}) {
+function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { accountBalanceView = false, extraColumns = [] } = {}) {
   if (filtered.length === 0) {
     return `<div class="mstu-list"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></div>`;
   }
@@ -13000,6 +13037,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
         <div class="mstu-pkgs">
           ${financeReady ? pkgTagsHtml(s.packages, { variant: 'line', emptyHtml: `<span style="color:var(--text3);font-size:11px">${_tpShopTerms() ? 'بدون خرید' : 'بدون پکیج'}</span>` }) : '<span style="color:var(--text3);font-size:11px">—</span>'}
         </div>
+        ${_customerExtraMobileHtml(s, extraColumns)}
       </div>`;
   }).join('')}</div>`;
 }
@@ -13012,9 +13050,50 @@ function _tpAnyWalletInUse(students) {
   if ((students || []).some(s => Number(s && s.wallet) > 0)) return true;
   try { return Array.isArray(_db.wallet_tx) && _db.wallet_tx.length > 0; } catch (e) { return false; }
 }
+// ستون‌های اکسل در «پرونده‌ها» (۱۴۰۵/۰۹/۲۵): ستون‌هایی که با ورود اکسل آمده‌اند بعد از مشتری شدن هم در فهرست دیده شوند.
+// انتخاب صاحب حساب در meta.customer_table_columns است؛ تا انتخابی نکرده، حداکثر سه ستون نشان داده می‌شود.
+const _CUSTOMER_MONEY_COLUMN = /مانده|بدهی|بدهکار|بستانکار|خرید|فروش|مبلغ|پرداخت|دریافت|تسویه|balance|debt|amount|total|paid/i;
+function _customerExtraColumns(students) {
+  const canSeeMoney = _teamCanSeeFinanceAmounts();
+  const all = archiveDisplayColumns(_db.archive_columns, students).filter(label => {
+    const field = archiveFieldForHeader(label);
+    if (['full_name', 'name', 'lname', 'phone', 'customer_category'].includes(field)) return false;
+    if (!field && !canSeeMoney && _CUSTOMER_MONEY_COLUMN.test(archiveHeaderKey(label))) return false;
+    return students.some(s => {
+      const v = archiveColumnValue(s, label).trim();
+      return v && !(field === 'referral_source' && v === 'متفرقه') && !(field === 'relationship_status' && v === 'مشتری شد');
+    });
+  });
+  const saved = _db.meta?.customer_table_columns;
+  if (Array.isArray(saved)) {
+    const keys = new Set(saved.map(archiveHeaderKey));
+    return { all, shown: all.filter(c => keys.has(archiveHeaderKey(c))) };
+  }
+  // «مانده» پیش‌فرض نیست: عدد فایل است و کنار مانده حساب خود برنامه اشتباه گرفته می‌شود.
+  const rank = c => { const i = [/آخرینخرید/, /خریدخالص|جمعخرید/, /فاکتور/].findIndex(r => r.test(archiveHeaderKey(c))); return i < 0 ? 9 : i; };
+  const pick = new Set(all.filter(c => !archiveFieldForHeader(c) && !/مانده|بدهی|بدهکار/.test(archiveHeaderKey(c)))
+    .sort((a, b) => rank(a) - rank(b)).slice(0, 3));
+  return { all, shown: all.filter(c => pick.has(c)) };
+}
+function _customerExtraMobileHtml(s, extraColumns) {
+  const parts = extraColumns.map(c => [c, archiveColumnValue(s, c).trim()]).filter(([, v]) => v);
+  return parts.length ? `<div class="mstu-extra">${parts.map(([c, v]) => `<span>${escapeHtml(c)}: <b dir="auto">${escapeHtml(v)}</b></span>`).join('')}</div>` : '';
+}
+function openCustomerColumnsPicker() {
+  const t = _invoiceText, { all, shown } = _customerExtraColumns(allStudents);
+  openModal(t('ستون‌های فهرست', 'List columns'), `<div class="tp-desc archive-import-help">${t('ستون‌هایی که می‌خواهید در فهرست پرونده‌ها ببینید انتخاب کنید. عددهای این ستون‌ها از فایل اکسل آمده‌اند و در حساب‌وکتاب برنامه حساب نمی‌شوند.', 'Choose the columns to show in the list. Their numbers come from your Excel file and are not part of the app’s accounting.')}</div>
+    <div class="stu-cols-list">${all.map(c => `<label><input type="checkbox" data-customer-col="${escapeHtml(c)}"${shown.includes(c) ? ' checked' : ''}> ${escapeHtml(c)}</label>`).join('')}</div>`,
+  [{ label: t('ذخیره', 'Save'), cls: 'btn-primary', action: 'saveCustomerColumns()' }, { label: t('انصراف', 'Cancel'), cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+async function saveCustomerColumns() {
+  const picked = [...document.querySelectorAll('[data-customer-col]')].filter(x => x.checked).map(x => x.dataset.customerCol);
+  await window.api.meta.update({ customer_table_columns: picked });
+  closeModal();
+  refreshStudentAccountView();
+}
 function studentAccountOverviewHtml(students, filtered, {
   showSessions = true, financeReady = true, menuPrefix = 'stu', slice = null, moreButtonHtml = null,
-  statsStudents = null, totalReceivedToman = null, showWalletColumn = true, accountBalanceView = false,
+  statsStudents = null, totalReceivedToman = null, showWalletColumn = true, accountBalanceView = false, extraColumns = [], canPickColumns = false,
 } = {}) {
   const statsSource = statsStudents || students;
   const totalDebt = statsSource.reduce((a, s) => a + Math.max(0, s.balance), 0);
@@ -13040,7 +13119,7 @@ function studentAccountOverviewHtml(students, filtered, {
     : (view.remaining > 0 ? `<button type="button" class="todo-show-more" onclick="_studentShowMoreList()">نمایش بیشتر · ${fa(view.remaining)} مورد باقی‌مانده</button>` : '');
   const walletTh = showWalletColumn ? '<th>کیف پول</th>' : '';
   const statusTh = accountBalanceView ? '' : '<th>وضعیت</th>';
-  const tableOpts = { showWalletColumn, accountBalanceView };
+  const tableOpts = { showWalletColumn, accountBalanceView, extraColumns };
   return `
   <div class="stats-row stu-stats-row">
     <div class="stat-card s-accent">
@@ -13062,12 +13141,13 @@ function studentAccountOverviewHtml(students, filtered, {
   </div>
 
   <div class="table-card">
-    ${studentAccountChipBarHtml(students, filtered)}
+    ${studentAccountChipBarHtml(students, filtered, canPickColumns)}
     <div class="stu-table-wrap">
     <table>
       <thead>
         <tr>
           <th>نام</th>
+          ${extraColumns.map(c => `<th class="stu-col-extra" title="${escapeHtml(c)}">${escapeHtml(c)}${archiveFieldForHeader(c) || archiveHeaderKey(c) === 'شهر' ? '' : `<small>${_invoiceText('از اکسل', 'from Excel')}</small>`}</th>`).join('')}
           <th>${_tpShopTerms() ? 'خریدها' : 'پکیج‌ها'}</th>
           <th>${_tpShopTerms() ? 'جمع خرید' : 'قرارداد کل'}</th>
           <th>پرداخت‌شده</th>
@@ -13324,6 +13404,7 @@ async function _paintStudentsUi(search = '') {
       <button class="btn btn-primary" onclick="openStudentModal()" style="border-radius:0;border:none;box-shadow:none"><span class="btn-icon">+</span><span> افزودن ${_entityWord()}</span></button>
       <button class="btn btn-ghost" onclick="openCaseFormBuilder()" style="border-radius:0;border:0;border-right:1px solid var(--border2)"><span class="btn-icon">+</span><span> افزودن فرم</span></button>
     </div>
+    ${_teamCan('archive') ? `<button class="btn btn-ghost stu-import-btn" onclick="openArchiveImport('customer')" title="${_invoiceText('ورود مشتری‌های فعلی از فایل اکسل', 'Import your current customers from Excel')}" style="flex-shrink:0"><span class="btn-icon">📥</span><span> ${_invoiceText('ورود از اکسل', 'Import Excel')}</span></button>` : ''}
     ${(typeof _teamCan !== 'function' || _teamCan('customerlist')) ? `<button class="btn btn-ghost stu-export-btn" onclick="exportCustomerList()" title="دانلود فهرست ${_entityWordPlain(true)} (اگر جستجو کرده باشید، فقط نتیجه‌های جستجو)" style="flex-shrink:0"><span class="btn-icon">⬇</span><span> اکسل</span></button>` : ''}
   `);
 
@@ -13336,14 +13417,16 @@ async function _paintStudentsUi(search = '') {
   const financeReady = typeof _paginatedCollectionFullyLoaded === 'function'
     && _paginatedCollectionFullyLoaded('packages')
     && _paginatedCollectionFullyLoaded('payments');
+  const extra = _customerExtraColumns(allStudents);
   const caseFormsHtml = window._tpCaseFormsRevealed
     ? _tpRevealCaseForms(search)
     : '<div data-tp-lazy="case-forms" style="margin-top:12px;padding:6px;color:var(--text3);font-size:11px;text-align:center;opacity:.7">…</div>';
   const html = `
   ${studentSectionNav('students')}
   <button type="button" class="btn btn-ghost" style="margin-bottom:12px" onclick="openMyCustomerFollowups()">پیگیری‌های من</button>
+  ${archiveLastImportBannerHtml('customer')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
-  ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents) })}
+  ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents), extraColumns: extra.shown, canPickColumns: extra.all.length > 0 && !_teamAccessSession() })}
   ${studentPaging.done ? '' : '<button class="todo-show-more" onclick="_loadMoreBusiness(\'students\')">دریافت مشتریان بیشتر</button>'}
   ${caseFormsHtml}`;
   setContent(html);
@@ -19515,20 +19598,61 @@ let archiveImportRows=[],archiveImportColumns=[];
 // تا ۳ روز بعد، بالای صفحه بایگانی دکمه «برگرداندن» دیده می‌شود. فقط افرادی که هنوز در بایگانی‌اند حذف یا
 // برگردانده می‌شوند؛ کسی که در این فاصله به مشتری تبدیل شده دست نمی‌خورد.
 const ARCHIVE_UNDO_DAYS=3;
-function _archiveLastImport(){
+// مشتری‌هایی که بعد از ورود، خرید، جلسه، کار، فاکتور یا ویرایش داشته‌اند؛ «برگرداندن» آن‌ها را حذف نمی‌کند.
+function _archiveImportTouchedIds(at){
+  const ids=new Set();
+  Object.entries(_db||{}).forEach(([key,rows])=>{
+    if(key==='students'||!Array.isArray(rows))return;
+    rows.forEach(x=>{if(!x||typeof x!=='object')return;[x.student_id,x.customer_id].forEach(id=>{if(id!=null&&id!=='')ids.add(Number(id));});});
+  });
+  (_db.students||[]).forEach(s=>{if(Number(s.wallet)||s.family_id||String(s.updated_at||'')>String(at||''))ids.add(Number(s.id));});
+  return ids;
+}
+function _archiveLastImport(audience='lead'){
   const r=_db?.meta?.archive_last_import;
-  if(!r||!r.at)return null;
+  if(!r||!r.at||(r.audience||'lead')!==audience)return null;
+  if(audience==='customer'){
+    if(Date.now()-new Date(r.at).getTime()>ARCHIVE_UNDO_DAYS*864e5)return null;
+    const people=new Set((_db.students||[]).filter(x=>!x.archived).map(x=>Number(x.id)));
+    const touched=_archiveImportTouchedIds(r.at);
+    const addedLive=(r.added_ids||[]).filter(id=>people.has(Number(id))&&!touched.has(Number(id)));
+    const updatedLive=(r.updated||[]).filter(u=>people.has(Number(u.id)));
+    return addedLive.length||updatedLive.length?{...r,addedLive,updatedLive}:null;
+  }
   if(Date.now()-new Date(r.at).getTime()>ARCHIVE_UNDO_DAYS*864e5)return null;
   const live=id=>(_db.students||[]).some(x=>Number(x.id)===Number(id)&&x.archived);
   const addedLive=(r.added_ids||[]).filter(live),updatedLive=(r.updated||[]).filter(u=>live(u.id));
   if(!addedLive.length&&!updatedLive.length)return null;
   return {...r,addedLive,updatedLive};
 }
-function archiveLastImportBannerHtml(){
-  const r=_archiveLastImport();if(!r)return '';
+function archiveLastImportBannerHtml(audience='lead'){
+  const r=_archiveLastImport(audience);if(!r)return '';
   const when=(()=>{const d=new Date(r.at),today=new Date();const sameDay=d.toDateString()===today.toDateString();const t=d.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});return sameDay?`امروز ${t}`:new Intl.DateTimeFormat('fa-IR-u-ca-persian',{month:'long',day:'numeric'}).format(d)+' '+t;})();
   const parts=[r.addedLive.length?`${fa(r.addedLive.length)} نفر جدید`:'',r.updatedLive.length?`${fa(r.updatedLive.length)} نفر به‌روزشده`:''].filter(Boolean).join(' و ');
-  return `<div class="archive-undo-banner" role="status"><span>📥 آخرین ورود اکسل (${escapeHtml(when)}${r.file?' · '+escapeHtml(r.file):''}): ${parts}</span><span class="archive-undo-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="undoArchiveLastImport()">↶ برگرداندن</button><button type="button" class="x-close-sm" aria-label="بستن" title="بستن (دیگر قابل برگرداندن نیست)" onclick="dismissArchiveLastImport()">✕</button></span></div>`;
+  return `<div class="archive-undo-banner" role="status"><span>📥 آخرین ورود اکسل (${escapeHtml(when)}${r.file?' · '+escapeHtml(r.file):''}): ${parts}</span><span class="archive-undo-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="${audience==='customer'?'undoCustomerImport()':'undoArchiveLastImport()'}">↶ برگرداندن</button><button type="button" class="x-close-sm" aria-label="بستن" title="بستن (دیگر قابل برگرداندن نیست)" onclick="dismissArchiveLastImport()">✕</button></span></div>`;
+}
+async function undoCustomerImport(){
+  if(!await _ensureFinancePartsFreshForDecision())return;
+  try{await _ensureCompleteBusinessParts(['students',...BUSINESS_PAGINATED_KEYS]);}catch(e){showToast('اطلاعات کامل دریافت نشد؛ دوباره تلاش کنید','error');return;}
+  const r=_archiveLastImport('customer');
+  if(!r){showToast('ورودی برای برگرداندن نیست');return;}
+  const lines=[],kept=(r.added_ids||[]).length-r.addedLive.length;
+  if(r.addedLive.length)lines.push(`${fa(r.addedLive.length)} نفری که با این فایل اضافه شدند کاملاً حذف می‌شوند.`);
+  if(r.updatedLive.length)lines.push(`${fa(r.updatedLive.length)} نفرِ به‌روزشده به قبل از ورود برمی‌گردند (اگر از سرنخ‌ها آمده بودند، به همان‌جا).`);
+  if(kept>0)lines.push(`${fa(kept)} نفر که بعد از ورود تغییری داشته‌اند یا دیگر در فهرست نیستند دست نمی‌خورند.`);
+  if(!await tpConfirm(`آخرین ورود اکسل برگردانده شود؟\n\n${lines.join('\n')}`))return;
+  if(r.addedLive.length)await window.api.students.bulkArchiveAction({ids:r.addedLive,action:'delete'});
+  const touchedAt=new Date().toISOString();
+  r.updatedLive.forEach(u=>{
+    const s=_db.students.find(x=>Number(x.id)===Number(u.id));if(!s)return;
+    // فیلدی که بعد از ورود دستی عوض شده، همان می‌ماند.
+    Object.keys(u.before||{}).forEach(f=>{if(JSON.stringify(s[f]??'')===JSON.stringify(u.after?.[f]??''))s[f]=JSON.parse(JSON.stringify(u.before[f]));});
+    s.updated_at=touchedAt;
+  });
+  delete _db.meta.archive_last_import;
+  _save(true,{urgent:true});
+  showToast('آخرین ورود اکسل برگردانده شد ✓','success');
+  await renderStudents(currentStudentAccountSearch());
 }
 async function undoArchiveLastImport(){
   const r=_archiveLastImport();
@@ -19557,11 +19681,32 @@ function _archiveFileAcceptAttr(){
   try{if(window.matchMedia&&window.matchMedia('(pointer:coarse)').matches)return '';}catch(e){}
   return 'accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"';
 }
-function openArchiveImport(){
-  openModal('📥 افزودن گروهی با Excel',`<div class="tp-desc archive-import-help">هر فایل اکسل یا CSV با هر ستونی قبول است. بعد از انتخاب فایل، کنار هر ستون مشخص کنید چه اطلاعاتی است؛ برنامه حدس اولیه را می‌زند. ستون‌هایی که به هیچ مورد نمی‌خورند با همان اسم خودشان به‌عنوان <b>ستون اختصاصی</b> نگه داشته می‌شوند.</div><input type="file" id="archive-file" class="form-input" ${_archiveFileAcceptAttr()} onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت در بایگانی',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
+// «این افراد چه کسانی هستند؟» (۱۴۰۵/۰۹/۲۵): مشتری فعلی مستقیم به پرونده‌ها می‌رود و سرنخ به سرنخ‌ها و بایگانی.
+let archiveImportAudience=''; // '' (هنوز انتخاب نشده) | customer | lead
+function _archiveImportLooksLikeCustomers(){
+  return archiveImportMap.some(m=>m.target!=='skip'&&/مانده|فاکتور|بدهکار|بستانکار|آخرینخرید|خریدخالص|جمعخرید|کدمشتری/.test(archiveHeaderKey(m.label)));
+}
+function renderArchiveImportAudience(){
+  const box=document.getElementById('archive-import-audience');if(!box)return;
+  const t=_invoiceText,suggest=!archiveImportAudience&&archiveImportMap.length?(_archiveImportLooksLikeCustomers()?'customer':'lead'):'';
+  const opt=(v,title,desc)=>`<label class="archive-import-aud${archiveImportAudience===v?' is-on':''}"><input type="radio" name="archive-import-audience" value="${v}"${archiveImportAudience===v?' checked':''} onchange="setArchiveImportAudience(this.value)"><span><b>${title}</b>${suggest===v?` <em>${t('پیشنهاد برنامه','Suggested')}</em>`:''}<small>${desc}</small></span></label>`;
+  box.innerHTML=`<div class="archive-import-map-title">${t('این افراد چه کسانی هستند؟','Who are these people?')}</div><div class="archive-import-auds">${opt('customer',t('مشتری‌های فعلی من','My current customers'),t('قبلاً خرید کرده‌اند؛ مستقیم به پرونده‌ها می‌روند','They already buy from you; they go straight to Files'))}${opt('lead',t('هنوز مشتری نشده‌اند','Not customers yet'),t('برای تماس و پیگیری؛ به سرنخ‌ها و بایگانی می‌روند','To contact and follow up; they go to Leads & archive'))}</div>`;
+  const btn=document.querySelector('#modal-overlay .modal-actions .btn-primary');
+  if(btn)btn.textContent=archiveImportAudience==='customer'?t('ثبت در پرونده‌ها','Save to Files'):archiveImportAudience==='lead'?t('ثبت در سرنخ‌ها','Save to Leads'):t('ثبت','Save');
+}
+function setArchiveImportAudience(v){
+  archiveImportAudience=v==='customer'?'customer':'lead';
+  archiveImportDupMode=archiveImportAudience==='customer'?'update':'skip';
+  renderArchiveImportAudience();
+  if(archiveImportMap.length)renderArchiveImportMapping();
+}
+function openArchiveImport(audience=''){
+  archiveImportAudience=audience==='customer'?'customer':'';
+  openModal('📥 افزودن گروهی با Excel',`<div id="archive-import-audience" style="margin-bottom:12px"></div><div class="tp-desc archive-import-help">هر فایل اکسل یا CSV با هر ستونی قبول است. بعد از انتخاب فایل، کنار هر ستون مشخص کنید چه اطلاعاتی است؛ برنامه حدس اولیه را می‌زند. ستون‌هایی که به هیچ مورد نمی‌خورند با همان اسم خودشان به‌عنوان <b>ستون اختصاصی</b> نگه داشته می‌شوند.</div><input type="file" id="archive-file" class="form-input" ${_archiveFileAcceptAttr()} onchange="readArchiveImportFile(event)"><div id="archive-import-status" style="margin-top:12px"></div>`,[{label:'ثبت',cls:'btn-primary',action:'commitArchiveImport()'},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);
   archiveImportRows=[];
   archiveImportColumns=[];
-  archiveImportMatrix=[];archiveImportMap=[];archiveImportFileName='';archiveImportDupMode='skip';
+  archiveImportMatrix=[];archiveImportMap=[];archiveImportFileName='';archiveImportDupMode=archiveImportAudience==='customer'?'update':'skip';
+  renderArchiveImportAudience();
 }
 function mapArchiveImportRow(row){
   const data={};
@@ -19739,14 +19884,18 @@ function _archivePhoneKey(v){
   return /^\+?\d{7,}$/.test(d)?d:'';
 }
 function _archiveImportDuplicates(rows){
-  const known=new Map();
-  (_db.students||[]).forEach(s=>{if(s&&!s._deleted&&!s.deleted_at){const k=_archivePhoneKey(s.phone);if(k&&!known.has(k))known.set(k,s);}});
+  const known=new Map(),byName=new Map();
+  const nameKey=x=>archiveHeaderKey([x.name,x.lname].filter(Boolean).join(' '));
+  (_db.students||[]).forEach(s=>{if(s&&!s._deleted&&!s.deleted_at){const k=_archivePhoneKey(s.phone);if(k)known.set(k,[...(known.get(k)||[]),s]);const n=nameKey(s);if(n&&!byName.has(n))byName.set(n,s);}});
   const seen=new Set();
   return rows.map(r=>{
     const k=_archivePhoneKey(r.phone);
-    if(!k)return null;
-    const existing=known.get(k);
-    if(existing)return {kind:existing.archived?'archive':'customer',id:existing.id,name:[existing.name,existing.lname].filter(Boolean).join(' ')};
+    // مشتری بدون شماره در فایل، با نام یکسان شناخته می‌شود تا ورود دوباره همان فایل او را دوباره نسازد.
+    if(!k&&archiveImportAudience!=='customer')return null;
+    const same=k?(known.get(k)||[]):[byName.get(nameKey(r))].filter(Boolean);
+    const existing=same.find(s=>nameKey(s)===nameKey(r))||same[0];
+    if(!k&&!existing)return null;
+    if(existing)return {kind:existing.archived?'archive':(_isClientStudent(existing)?'customer':'supplier'),id:existing.id,name:[existing.name,existing.lname].filter(Boolean).join(' ')};
     if(seen.has(k))return {kind:'file'};
     seen.add(k);return null;
   });
@@ -19754,37 +19903,40 @@ function _archiveImportDuplicates(rows){
 function _archiveImportPlan(){
   const {rows,columns}=_archiveImportBuild();
   const dups=_archiveImportDuplicates(rows);
-  const plan={columns,add:[],update:[],skipped:0,counts:{archive:0,customer:0,file:0}};
+  const plan={columns,add:[],update:[],skipped:0,counts:{archive:0,customer:0,supplier:0,file:0}};
+  const updatable=archiveImportAudience==='customer'?['archive','customer']:['archive'],updating=new Set();
   rows.forEach((r,i)=>{
     const d=dups[i];
     if(!d||archiveImportDupMode==='add'){plan.add.push(r);if(d)plan.counts[d.kind]++;return;}
     plan.counts[d.kind]++;
-    if(archiveImportDupMode==='update'&&d.kind==='archive')plan.update.push({id:d.id,row:r});
+    if(archiveImportDupMode==='update'&&updatable.includes(d.kind)&&!updating.has(d.id)){updating.add(d.id);plan.update.push({id:d.id,row:r});}
     else plan.skipped++;
   });
   return plan;
 }
 function setArchiveImportDupMode(v){archiveImportDupMode=['skip','update','add'].includes(v)?v:'skip';renderArchiveImportMapping();}
 function _archiveImportDupHtml(plan){
-  const c=plan.counts,total=c.archive+c.customer+c.file;
+  const c=plan.counts,total=c.archive+c.customer+c.supplier+c.file,asCustomer=archiveImportAudience==='customer';
   if(!total)return '';
   const parts=[];
   if(c.archive)parts.push(`${fa(c.archive)} نفر از قبل در بایگانی`);
   if(c.customer)parts.push(`${fa(c.customer)} نفر از قبل در پرونده‌ها (مشتری)`);
+  if(c.supplier)parts.push(`${fa(c.supplier)} نفر از قبل در تأمین‌کنندگان`);
   if(c.file)parts.push(`${fa(c.file)} ردیف تکراری داخل همین فایل`);
   const opt=(v,l)=>`<label class="archive-import-dup-opt"><input type="radio" name="archive-dup-mode" value="${v}"${archiveImportDupMode===v?' checked':''} onchange="setArchiveImportDupMode(this.value)"> ${l}</label>`;
   return `<div class="archive-import-dup">
-    <div class="archive-import-dup-title">شماره تماس تکراری: ${parts.join('، ')}</div>
+    <div class="archive-import-dup-title">${asCustomer?'شماره یا نام تکراری':'شماره تماس تکراری'}: ${parts.join('، ')}</div>
+    ${asCustomer&&(c.archive||c.customer)?opt('update',[c.archive?'افراد سرنخ‌ها و بایگانی به پرونده‌ها بیایند':'','ستون‌های اکسل و دسته‌بندی از فایل به‌روز شود (نام و شماره‌ای که در برنامه هست عوض نمی‌شود)'].filter(Boolean).join(' و ')):''}
     ${opt('skip','ثبت نشوند')}
-    ${c.archive?opt('update','اطلاعات افراد بایگانی با فایل به‌روز شود (بقیه تکراری‌ها ثبت نمی‌شوند)'):''}
+    ${!asCustomer&&c.archive?opt('update','اطلاعات افراد بایگانی با فایل به‌روز شود (بقیه تکراری‌ها ثبت نمی‌شوند)'):''}
     ${opt('add','با این حال جدید ثبت شوند')}
-    ${c.customer&&archiveImportDupMode!=='add'?'<div class="archive-import-dup-note">پرونده مشتری‌ها از روی فایل تغییر نمی‌کند.</div>':''}
+    ${!asCustomer&&c.customer&&archiveImportDupMode!=='add'?'<div class="archive-import-dup-note">پرونده مشتری‌ها از روی فایل تغییر نمی‌کند.</div>':''}
   </div>`;
 }
 function renderArchiveImportMapping(){
   const status=document.getElementById('archive-import-status');
   if(!status)return;
-  if(archiveImportDupMode==='update'&&!_archiveImportPlan().counts.archive)archiveImportDupMode='skip';
+  if(archiveImportAudience!=='customer'&&archiveImportDupMode==='update'&&!_archiveImportPlan().counts.archive)archiveImportDupMode='skip';
   const plan=_archiveImportPlan();
   const defs=Object.fromEntries(_archiveImportColumnDefs().map(d=>[d.index,d]));
   const headerOptions=archiveImportMatrix.slice(0,20).map((row,i)=>{
@@ -19834,6 +19986,7 @@ async function readArchiveImportFile(fileOrEvent){
     archiveImportMatrix=best.matrix;archiveImportHeaderIndex=best.h;
     _archiveImportResetMap();
     if(!archiveImportMap.length)throw new Error('ردیف عنوان ستون‌ها پیدا نشد');
+    renderArchiveImportAudience();
     renderArchiveImportMapping();
   }catch(e){
     archiveImportMatrix=[];archiveImportMap=[];
@@ -19841,9 +19994,26 @@ async function readArchiveImportFile(fileOrEvent){
     if(status)status.innerHTML=`<div style="color:var(--red);line-height:1.9">خواندن فایل ممکن نشد: ${escapeHtml(msg)}</div><div style="color:var(--text3);font-size:11px;margin-top:4px;direction:ltr;text-align:right">${escapeHtml(file.name)} · ${escapeHtml(file.type||'نوع نامشخص')} · ${fa(Math.round((file.size||0)/1024))}KB</div><div style="color:var(--text3);font-size:11px;margin-top:4px">اگر مشکل ماند، فایل را در Excel با «Save As» و نوع «Excel Workbook (.xlsx)» دوباره ذخیره کنید.</div>`;
   }
 }
+async function _commitCustomerImport(plan){
+  const updated=plan.update.length?await window.api.students.updateCustomersFromImport({items:plan.update}):{count:0,changes:[]};
+  const added=await window.api.students.addArchivedBulk({rows:plan.add,columns:plan.columns,audience:'customer'});
+  const moved=updated.changes.filter(c=>c.after.archived===false).length;
+  _db.meta.archive_last_import={audience:'customer',at:new Date().toISOString(),file:String(archiveImportFileName||'').slice(0,120),added_ids:(added.ids||[]).map(Number),updated:updated.changes};
+  _save(true,{urgent:true});
+  closeModal();
+  archiveImportMatrix=[];archiveImportMap=[];archiveImportDupMode='skip';
+  showToast([added.count?`${fa(added.count)} مشتری اضافه شد`:'',moved?`${fa(moved)} نفر از سرنخ‌ها و بایگانی به پرونده‌ها آمد`:'',updated.count-moved?`${fa(updated.count-moved)} مشتری به‌روز شد`:'',plan.skipped?`${fa(plan.skipped)} تکراری رد شد`:''].filter(Boolean).join(' · ')||'همه اطلاعات از قبل به‌روز بود','success');
+  stuCatFilter='';stuLevelFilter='';stuQuietDays=0;stuChip='all';
+  goStudentSection('students');
+}
 async function commitArchiveImport(){
   if(!archiveImportMap.length){
     showToast('ابتدا فایل Excel را انتخاب کنید','error');
+    return;
+  }
+  if(!archiveImportAudience){
+    showToast('اول مشخص کنید این افراد مشتری فعلی هستند یا هنوز مشتری نشده‌اند','error');
+    document.getElementById('archive-import-audience')?.scrollIntoView({block:'center'});
     return;
   }
   const plan=_archiveImportPlan();
@@ -19851,6 +20021,7 @@ async function commitArchiveImport(){
   if(!archiveImportMap.some(m=>['full_name','name','lname'].includes(m.target))){
     if(!await tpConfirm('هیچ ستونی به‌عنوان «نام» انتخاب نشده و همه افراد بدون نام ثبت می‌شوند.\n\nاگر فایل ستون نام دارد، «انصراف» را بزنید و در منوی کنار آن ستون «نام و نام خانوادگی» را انتخاب کنید.\n\nبا این حال ثبت شود؟'))return;
   }
+  if(archiveImportAudience==='customer')return _commitCustomerImport(plan);
   const _snapFields=['name','lname','phone','organization_name','customer_category','referral_source','relationship_status','date_jalali','description','address','archive_data','updated_at'];
   const before=plan.update.map(u=>{const st=(_db.students||[]).find(x=>Number(x.id)===Number(u.id));return st?{id:st.id,fields:JSON.parse(JSON.stringify(Object.fromEntries(_snapFields.map(f=>[f,st[f]]))))}:null;}).filter(Boolean);
   const added=await window.api.students.addArchivedBulk({rows:plan.add,columns:plan.columns});
@@ -23414,7 +23585,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
@@ -27552,7 +27723,7 @@ function _mergeServerTodosIntoLocal(serverData) {
 const TEAM_OWNER_DISPLAY_META_KEYS = [
   'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang',
   'appTitle', 'entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural',
-  'jobId', 'modules', 'archive_stale_days', 'customer_level_by', 'earner_custom',
+  'jobId', 'modules', 'archive_stale_days', 'customer_level_by', 'earner_custom', 'customer_table_columns',
 ];
 function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
   const incoming = data?.meta;
@@ -29728,6 +29899,16 @@ async function _tpRespondSharedTaskLink(status) {
   } catch (e) { showToast(e.message || 'ثبت نشد', 'error'); }
 }
 
+// پیامکی که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده، بعد از رسیدن اطلاعات حساب باز می‌شود.
+async function _tpOpenPendingBankSms() {
+  if (!window._tpBankSmsPending) return;
+  window._tpBankSmsPending = false;
+  for (let wait = 0; wait < 60 && window._initialServerLoadPending; wait += 1) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  try { await _tpOpenSharedBankSms(); } catch (e) { showToast('پنجره باز نشد؛ اتصال را بررسی کن', 'error'); }
+}
+
 // بعد از ورود: درخواست اتصال صورتحساب در انتظار، و صورتحساب‌های دریافتی تازه.
 function _tpSchedulePartyLinkChecks() {
   if (window._tpPartyLinkChecksScheduled) return;
@@ -29898,6 +30079,7 @@ async function _authOnSuccess() {
     ? _showFirstLoadGate() : null;
   await init();
   updateAccountDisplay();
+  void _tpOpenPendingBankSms();
 
   // داده محلی را فوری نشان می‌دهیم؛ رجیستری میزکار و sync سرور بعد از اولین
   // paint انجام می‌شود تا رفرش صفحه روی درخواست شبکه مکث نکند.
@@ -30453,6 +30635,7 @@ async function _initAuth() {
     localStorage.setItem(TEAM_PENDING_INVITE_KEY, teamInviteToken);
   }
   // لینک اتصال صورتحساب (app-partylinks.js): بعد از ورود پرسیده می‌شود.
+  if (urlParams.has('bank_sms')) window._tpBankSmsPending = true;
   const partyLinkToken = urlParams.get('party_link');
   if (partyLinkToken && /^[A-Za-z0-9_-]{20,64}$/.test(partyLinkToken)) {
     try { localStorage.setItem('tp_pending_party_link', partyLinkToken); } catch (e) {}
@@ -30489,7 +30672,7 @@ async function _initAuth() {
     if (bn) bn.style.display = '';
     if (asGuest && !actionRegister) {
       window._tpGuestChosen = true;
-      setTimeout(() => renderPage(), 0);
+      setTimeout(() => { renderPage(); void _tpOpenPendingBankSms(); }, 0);
       return false;
     }
     _showAuthScreen(actionRegister ? 'register' : 'login');
@@ -36670,6 +36853,7 @@ const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'todo', title: 'کار جدید', subtitle: 'افزودن کار', icon: '✅', keys: 'todo task' },
   { action: 'student', title: 'مشتری جدید', subtitle: 'ثبت مشتری', icon: '➕', keys: 'شاگرد student' },
   { action: 'expense', title: 'هزینه جدید', subtitle: 'ثبت هزینه', icon: '🧾', keys: 'expense' },
+  { action: 'bank_sms', title: 'ثبت از پیامک بانک', subtitle: 'دریافت یا هزینه', icon: '📩', keys: 'sms واریز برداشت' },
 ];
 const _TP_SEARCH_GROUP_LABELS = { page: 'صفحه‌ها', student: 'مشتری‌ها', todo: 'کارها', command: 'دستورهای سریع' };
 const _tpSearchUi = {
@@ -36697,6 +36881,7 @@ function _tpSearchCommandAllowed(action) {
   if (action === 'payment') return typeof _teamCan !== 'function' || _teamCan('payments');
   if (action === 'student') return typeof _teamCanWriteOwnerStudents !== 'function' || _teamCanWriteOwnerStudents();
   if (action === 'expense') return typeof _teamCan !== 'function' || _teamCan('dashboard');
+  if (action === 'bank_sms') return _tpSearchCommandAllowed('payment') || _tpSearchCommandAllowed('expense');
   return false;
 }
 async function _tpSearchBuildIndex(todosOnly = false) {
@@ -36946,6 +37131,8 @@ async function _tpSearchActivateItem(item) {
       openStudentModal();
     } else if (item.action === 'expense') {
       try { await _tpEnsureChunk('app-extra.js'); if (typeof openExpenseForm === 'function') openExpenseForm(); } catch (_) {}
+    } else if (item.action === 'bank_sms') {
+      openBankSms();
     }
   }
 }
