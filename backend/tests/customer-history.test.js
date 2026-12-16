@@ -19,7 +19,7 @@ function fn(name) {
 }
 function setup() {
   const db={meta:{timezone:'Asia/Tehran'},students:[{id:1,name:'مینا',note:'عمومی',archived:true}],sessions:[],payments:[],packages:[],package_types:[{id:1,label:'مشاوره'}]};
-  const context=vm.createContext({_db:db,Intl,Date,_P:Promise.resolve.bind(Promise),_save:()=>{},_nextId:()=>2,_reconcileStudentPaymentReminders:()=>{},
+  const context=vm.createContext({_db:db,Intl,Date,_P:Promise.resolve.bind(Promise),_save:()=>{},_nextId:()=>2,_queueStudentRow:()=>{},_reconcileStudentPaymentReminders:()=>{},
     _automationOnConvertToCustomer:()=>{},
     _formatJalali:(...p)=>p.join('/'),_todayJalali:()=>[1405,6,15],
     _jalaliKey:s=>Number(String(s||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).split('/').map((x,i)=>i?x.padStart(2,'0'):x).join('')),
