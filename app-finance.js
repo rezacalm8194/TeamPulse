@@ -1318,15 +1318,12 @@ function salesTotalHtml(packages, range = 'all') {
 
 function _currentSalesView() {
   if (!_moduleEnabled('invoices')) return 'sales';
-  if (!window._salesView) {
-    try { window._salesView = localStorage.getItem('tp_sales_view'); } catch {}
-  }
-  return window._salesView === 'sales' ? 'sales' : 'invoices';
+  // Opens on single sales; the choice lasts only until the app is opened again.
+  return window._salesView === 'invoices' ? 'invoices' : 'sales';
 }
 
 function _setSalesView(view) {
   window._salesView = view;
-  try { localStorage.setItem('tp_sales_view', view); } catch {}
   return renderPayments(currentStudentAccountSearch());
 }
 
