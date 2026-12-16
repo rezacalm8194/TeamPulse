@@ -26,7 +26,8 @@ function _todoTopbarActionsHtml() {
   setTimeout(_tpSyncTopbarAdd, 0);
   return `${add}<div class="payments-segmented todo-topbar-tabs" role="tablist" aria-label="فهرست کارها">${tabs.join('')}</div>
     ${_todoGcalChipHtml()}
-    <button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`;
+    ${_todoActiveTab === 'staff' ? '<button class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>' : ''}`;
+  // ۱۴۰۵/۰۹/۲۵: در «کارهای من» بایگانی فقط در منوی «⋯» تقویم است (دکمه‌ی 📦 نوار بالا حذف شد).
 }
 
 // ۱۴۰۵/۰۹/۲۴: نشانگر Google Calendar در نوار بالای فهرست کارها — فقط وقتی مشکلی هست
@@ -9603,12 +9604,14 @@ function _tpTodoCatChipsHtml(index, selDay) {
       ${dots}<span>${c.label}</span>${n ? `<b>${fa(n)}</b>` : ''}
     </button>`;
   }).join('');
+  // ۱۴۰۵/۰۹/۲۵: زیردسته‌های «کاری» زبانه‌های متنی کوچک با خط زیر و تعداد، با برچسب «کاری ›» — نه ردیف دوم هم‌شکل ردیف اصلی
+  const nGen = count('general'), nCli = count('clients');
   const workFilters = workOn ? [
-    { key:'work', label:'همه' },
-    { key:'general', label:'قرارهای کاری' },
-    { key:'clients', label:'امور مشتریان' },
-  ].map(c => `<button type="button" class="tp-cat-chip${_tpTodoCat === c.key ? ' is-on' : ''}" style="--cat:${_tpTodoCatColor(c.key)}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${_tpTodoCat === c.key}">${c.key === 'work' ? '' : '<i class="tp-cat-dot" aria-hidden="true"></i>'}${c.label}</button>`).join('') : '';
-  return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>${workOn ? `<div class="tp-cat-chips" role="group" aria-label="فیلتر کارهای کاری">${workFilters}</div>` : ''}`;
+    { key:'work', label:'همه', n: nGen + nCli },
+    { key:'general', label:'قرارهای کاری', n: nGen },
+    { key:'clients', label:'امور مشتریان', n: nCli },
+  ].map(c => `<button type="button" class="tp-sub-tab${_tpTodoCat === c.key ? ' is-on' : ''}" style="--cat:${c.key === 'work' ? _tpTodoCatColor('general') : _tpTodoCatColor(c.key)}" onclick="_tpTodoSetCat('${c.key}')" aria-pressed="${_tpTodoCat === c.key}">${c.key === 'work' ? '' : '<i class="tp-cat-dot" aria-hidden="true"></i>'}<span>${c.label}</span>${c.n ? `<b>${fa(c.n)}</b>` : ''}</button>`).join('') : '';
+  return `<div class="tp-cat-chips" role="toolbar" aria-label="فیلتر دسته‌بندی">${chips}</div>${workOn ? `<div class="tp-sub-tabs" role="group" aria-label="فیلتر کارهای کاری"><span class="tp-sub-lbl">کاری ›</span>${workFilters}</div>` : ''}`;
 }
 
 // ── صندوق «تازه از گوگل» (۱۴۰۵/۰۹/۲۴) ─────────────────────────────────────────
@@ -9732,14 +9735,13 @@ function _tpTodoHeaderHtml(selDay) {
   // ۱۴۰۵/۰۹/۱۷: موقع اسکرول فقط چیپ‌های دسته ثابت می‌مانند؛ نوار هفته همراه صفحه بالا می‌رود
   const info = window._tpTodayHeadInfo;
   let head = '';
-  if (info) {
-    const p = String(DateService.disp(info.date) || '');
-    const m = /^(\d{4}|[۰-۹]{4})([\/\-.])(.*)$/.exec(p);
-    const dateHtml = m ? `<span class="tp-db-y">${escapeHtml(m[1] + m[2])}</span>${escapeHtml(m[3])}` : escapeHtml(p);
-    const prog = info.total ? (info.done >= info.total ? '<b class="tp-db-done">✓</b>' : `<b>${fa(info.done)}/${fa(info.total)}</b>`) : '';
-    head = `<h3 class="tp-db-title">${escapeHtml(info.title || 'امروز')} <span class="tp-db-date">${dateHtml}</span>${prog ? `<span class="tp-db-prog" title="${fa(info.done)} از ${fa(info.total)} انجام شد">· ${prog}</span>` : ''}</h3>`;
+  // ۱۴۰۵/۰۹/۲۵: برای امروز عنوانی لازم نیست (تقویم روز را نشان می‌دهد)؛ برای روز دیگر «پنج‌شنبه ۲۷ آذر» + «امروز ↩»
+  if (info && info.date && _jalaliKey(info.date) !== _jalaliKey(today)) {
+    const mo = DateService.monthOf(info.date);
+    const lbl = `${jalaliWeekdayName(info.date)} ${fa(_tpTodoCalDayNum(info.date))}${mo ? ' ' + DateService.monthName(mo.m) : ''}`;
+    head = `<h3 class="tp-db-title">${escapeHtml(lbl)}<button type="button" class="tp-db-back" onclick="_tpTodoCalPickDay('${today}')" title="برگشت به امروز" aria-label="برگشت به امروز"><span>امروز</span> ↩</button></h3>`;
   }
-  return `${_todoGcalInboxStripHtml()}<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}${info ? ' has-daybar' : ''}">${info ? (() => { const all = _tpTodoCatChipsHtml(index, selDay); const cut = all.indexOf('<div class="tp-cat-chips" role="group"'); return `<div class="tp-day-bar">${head}${cut > 0 ? all.slice(0, cut) : all}</div>${cut > 0 ? all.slice(cut) : ''}`; })() : _tpTodoCatChipsHtml(index, selDay)}</div>`;
+  return `${_todoGcalInboxStripHtml()}<div class="tp-todo-top${open ? ' is-cal-open' : ''}">${top}</div><div class="tp-todo-sticky${open ? ' is-cal-open' : ''}${info ? ' has-daybar' : ''}">${info ? (() => { const all = _tpTodoCatChipsHtml(index, selDay); const cut = all.indexOf('<div class="tp-sub-tabs"'); return `<div class="tp-day-bar">${head}${cut > 0 ? all.slice(0, cut) : all}</div>${cut > 0 ? all.slice(cut) : ''}`; })() : _tpTodoCatChipsHtml(index, selDay)}</div>`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -9979,7 +9981,9 @@ var _TP_CAL_DOT_ORDER = ['clients', 'general', 'personal', 'routine', 'shared'];
 function _tpTodoCalDotGroups(b) {
   const oc = (b && b.openCats) || {};
   // ۱۴۰۵/۰۹/۲۴: روتین‌ها هر روز تکرار می‌شوند و نقطه‌شان چیزی نمی‌گوید؛ در «همه» نشان داده نمی‌شوند (با فیلتر «روتین» دیده می‌شوند).
-  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0 && !(c === 'routine' && _tpTodoCat === 'all')).map(c => ({
+  // ۱۴۰۵/۰۹/۲۵: در «همه» و «کاری» فقط کاری و مشتریان نقطه می‌گیرند (شخصی و روتین نه)؛ با فیلتر شخصی/روتین همان دسته.
+  const only = ['all', 'work', 'general', 'clients'].includes(_tpTodoCat) ? ['clients', 'general'] : null;
+  const groups = _TP_CAL_DOT_ORDER.filter(c => oc[c] > 0 && (!only || only.includes(c))).map(c => ({
     c, n: oc[c], num: c === 'general' || c === 'clients' || oc[c] > 4,
   }));
   // جای خانه محدود است (موبایل ~۵۰px): حداکثر ~۶ واحد (نقطه = ۱، نقطه+عدد = ۲)؛ اگر بیشتر شد، پرتعدادترها عددی
@@ -10050,7 +10054,8 @@ function _tpTodoCalMonthHtml(ym) {
     if (b && b.done) tip.push(fa(b.done) + ' انجام شد');
     occ.forEach(e => tip.push((_todoEventTypeMeta(e.type).icon || '') + ' ' + (e.title || '')));
     if (rem) tip.push('🔔 ' + fa(rem) + ' یادآور');
-    const marks = (occ.length ? '<span class="tp-cal-mark is-occ"></span>' : '') + (rem ? '<span class="tp-cal-mark is-rem"></span>' : '');
+    // ۱۴۰۵/۰۹/۲۵: مناسبت و یادآور (سررسید، تولد…) نقطه نمی‌گیرند؛ در «جزئیات بیشتر» و بالای فهرست روز نوشته می‌شوند (و در title خانه)
+    const marks = '';
     cells += `<button type="button" class="${cls.join(' ')}" onclick="_tpTodoCalPickDay('${day}')" aria-pressed="${k === selK}"${k === todayK ? ' aria-current="date"' : ''} title="${escapeHtml(tip.join('\n'))}" aria-label="${escapeHtml(tip.join('، '))}">
       <span class="tp-cal-numrow"><span class="tp-cal-num">${fa(d)}</span>${marks ? `<span class="tp-cal-marks">${marks}</span>` : ''}</span>
       ${_tpTodoCalDetail ? _tpTodoCalChips(b) : _tpTodoCalDots(b)}
@@ -10063,44 +10068,66 @@ function _tpTodoCalMonthHtml(ym) {
   </div>`;
 }
 
+// ۱۴۰۵/۰۹/۲۵: نمای سالانه هم‌خوان با نقطه‌های ماه — فقط کارهای باز، و در «همه/کاری» فقط مشتریان و کاری.
+// خلاصه: پررنگی خانه = تعداد این کارها، رنگ = دسته‌ی غالب؛ کنار اسم ماه جمع ماه.
+// جزئیات (همان دکمه‌ی «نمای جزئیات» منوی ⋯): زیر هر ماه تعداد به تفکیک دسته + مناسبت‌های ماه.
+function _tpTodoCalCountKeys() {
+  if (['all', 'work', 'general', 'clients'].includes(_tpTodoCat)) return ['clients', 'general'];
+  return [_tpTodoCat];
+}
 function _tpTodoCalYearHtml(y) {
   const monthsDays = Array.from({ length: 12 }, (_, i) => _tpTodoCalMonthDays({ y, m: i + 1 }));
   const idx = _tpTodoCalIndex(_jalaliKey(monthsDays[0][0]), _jalaliKey(monthsDays[11][monthsDays[11].length - 1]));
   const todayK = _jalaliKey(_todayJalaliStr());
   const curM = DateService.currentMonth();
+  const keys = _tpTodoCalCountKeys();
+  const label = c => c === 'shared' ? 'مشترک' : ((_TP_TODO_CATS.find(x => x.key === c) || {}).label || c);
   const heat = n => !n ? '' : (n <= 2 ? ' h1' : (n <= 5 ? ' h2' : (n <= 8 ? ' h3' : ' h4')));
   let months = '';
   for (let m = 1; m <= 12; m++) {
     const mDays = monthsDays[m - 1];
     const off = _tpTodoCalWeekdayIdx(mDays[0]);
     let total = 0;
+    const byCat = {};
+    const occs = [];
     let cells = '';
     for (let i = 0; i < off; i++) cells += '<i class="is-blank"></i>';
     for (let d = 1; d <= mDays.length; d++) {
       const day = mDays[d - 1];
       const k = _jalaliKey(day);
-      const b = idx[k];
-      const n = (b || {}).total || 0;
+      const oc = (idx[k] || {}).openCats || {};
+      const n = keys.reduce((s2, c) => s2 + (oc[c] || 0), 0);
       total += n;
+      keys.forEach(c => { if (oc[c]) byCat[c] = (byCat[c] || 0) + oc[c]; });
       const fri = (off + d - 1) % 7 === 6;
-      // رنگ خانه = رنگ دسته‌ای که آن روز بیشترین کار را دارد؛ پررنگی = تعداد کارها
       let tip = DateService.disp(day);
       let style = '';
       if (n) {
-        const parts = _TP_TODO_CATS.filter(c => c.key !== 'all' && b.cats[c.key]);
-        const top = parts.slice().sort((x, y) => b.cats[y.key] - b.cats[x.key])[0];
-        if (top) style = ` style="--c:${top.color}"`;
-        tip += ' · ' + parts.map(c => `${c.label} ${fa(b.cats[c.key])}`).join('، ');
+        const top = keys.filter(c => oc[c]).sort((a2, b2) => oc[b2] - oc[a2])[0];
+        if (top) style = ` style="--c:${_tpTodoCatColor(top)}"`;
+        tip += ' · ' + keys.filter(c => oc[c]).map(c => `${label(c)} ${fa(oc[c])}`).join('، ');
       }
+      if (_tpTodoCalDetail) _tpTodoCalOccasions(day).forEach(e => { if (e && e.title) occs.push({ title: e.title, d }); });
       cells += `<i class="tp-yr-d${heat(n)}${k === todayK ? ' is-today' : ''}${fri ? ' is-fri' : ''}"${style} title="${escapeHtml(tip)}" onclick="event.stopPropagation();_tpTodoCalPickDay('${day}')"></i>`;
     }
     const isCur = y === curM.y && m === curM.m;
+    let sum = '';
+    if (_tpTodoCalDetail) {
+      const cats = keys.filter(c => byCat[c]).map(c => `<span class="tp-yr-cnt" style="--c:${_tpTodoCatColor(c)}"><i></i>${escapeHtml(label(c))} <b>${fa(byCat[c])}</b></span>`).join('');
+      const seen = new Set();
+      const uniq = occs.filter(o => !seen.has(o.title) && seen.add(o.title));
+      const occHtml = uniq.length
+        ? `<div class="tp-yr-occ" title="${escapeHtml(uniq.map(o => fa(o.d) + ' ' + o.title).join('\n'))}">${uniq.slice(0, 2).map(o => `<span>${fa(o.d)} ${escapeHtml(o.title)}</span>`).join('')}${uniq.length > 2 ? `<em>+${fa(uniq.length - 2)} بیشتر</em>` : ''}</div>`
+        : '';
+      sum = `<div class="tp-yr-sum">${cats || '<span class="tp-yr-none">کاری ثبت نشده</span>'}</div>${occHtml}`;
+    }
     months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter')_tpTodoCalPickMonth(${y},${m})">
       <div class="tp-yr-mh"><b>${DateService.monthName(m)}</b>${total ? `<span>${fa(total)} کار</span>` : ''}</div>
       <div class="tp-yr-g">${cells}</div>
+      ${sum}
     </div>`;
   }
-  return `<div class="tp-cal-year">${months}</div>`;
+  return `<div class="tp-cal-year${_tpTodoCalDetail ? ' is-detail' : ''}">${months}</div>`;
 }
 
 function _tpTodoCalOptionsHtml(mode) {
@@ -10113,7 +10140,7 @@ function _tpTodoCalOptionsHtml(mode) {
       <div class="tp-cal-option-divider"></div>
       <button type="button" class="tp-cal-option" onclick="_tpSetTodaySort(_tpTodaySortMode() === 'time' ? 'rank' : 'time')" title="ترتیب لیست امروز">${_tpTodaySortMode() === 'time' ? 'مرتب‌سازی امروز بر اساس اولویت' : 'مرتب‌سازی امروز بر اساس ساعت'}</button>
       ${mode === 'week' ? '' : `<div class="tp-cal-option-divider"></div>
-        ${mode === 'month' ? `<button type="button" class="tp-cal-option" onclick="_tpTodoCalToggleDetail()">${_tpTodoCalDetail ? 'نمای خلاصه' : 'نمای جزئیات'}</button>` : ''}
+        ${mode === 'month' || mode === 'year' ? `<button type="button" class="tp-cal-option" onclick="_tpTodoCalToggleDetail()">${_tpTodoCalDetail ? 'نمای خلاصه' : 'نمای جزئیات'}</button>` : ''}
         <label class="tp-cal-option tp-cal-rep">نمایش کارهای تکراری<input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"></label>`}
     </div>
   </details>`;
