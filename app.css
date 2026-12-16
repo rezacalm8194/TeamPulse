@@ -7746,3 +7746,24 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .new-purchase-hint[hidden] {
   display: none;
 }
+
+/* Customer levels and group follow-up */
+.stu-level { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--bg3); color: var(--text2); font-size: 10.5px; font-weight: 600; line-height: 1.9; white-space: nowrap; }
+.stu-level.is-gold { background: rgba(234, 179, 8, .16); }
+.stu-level-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.stu-level-tools .chip-bar { margin: 0; }
+.stu-level-tools .stu-sort { margin: 0; }
+.stu-filter-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; min-width: 0; font-size: 12.5px; color: var(--text2); }
+.stu-filter-summary .stu-followup { margin-inline-start: auto; }
+.stu-tools-row { padding-block-end: 12px; }
+.stu-level-tools .form-select { flex: 0 1 auto; width: auto; min-width: 0; min-height: 32px; padding-block: 4px; font-size: 12px; }
+.student-todo-result { display: block; margin-top: 2px; font-size: 11.5px; color: var(--text2); overflow-wrap: anywhere; }
+.bf-check, .bf-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.form-group.bf-check { flex-direction: row; justify-content: flex-start; font-size: 13px; }
+.bf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: 12px 6px; font-size: 13px; }
+.bf-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--border2); border-radius: 10px; }
+.bf-row { min-height: 44px; padding: 6px 12px; border-block-end: 1px solid var(--border); font-size: 13px; }
+.bf-row:last-child { border-block-end: 0; }
+.bf-row input, .bf-check input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--accent); }
+.bf-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.bf-row small { color: var(--text3); text-align: end; }
