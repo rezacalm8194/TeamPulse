@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp4fb090c65a';
+const TP_ASSET_V = 'tp7aa4efbc98';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -3485,6 +3485,36 @@ function _computePurchaseTotal(itemsOrRow, manualTotal) {
   if (fromItems > 0) return fromItems;
   return Number(manualTotal) || 0;
 }
+// type_id links a purchased item to the shared product list; items without it stay free text.
+function _purchaseItemRow(item) {
+  const { type_id, ...rest } = item || {};
+  const typeId = Number(type_id);
+  return {
+    ...rest,
+    ...(typeId > 0 ? { type_id: typeId } : {}),
+    name: String(rest.name || '').trim(),
+    qty: Number(rest.qty) || 0,
+    unit: String(rest.unit || 'عدد').trim() || 'عدد',
+    unit_price: Number(rest.unit_price) || 0,
+  };
+}
+// Latest buying price per product id. Older free-text items count when their name matches the product exactly.
+function _lastPurchasePrices(supplierId = null, excludeId = null) {
+  const byName = new Map((_db.package_types || []).map(row => [_serviceMergeKey(row.label), row]));
+  const latest = new Map();
+  for (const row of _sortPurchasesNewestFirst(_db.purchases || [])) {
+    if (row.status === 'cancelled' || (excludeId != null && String(row.id) === String(excludeId))) continue;
+    if (supplierId != null && String(row.supplier_id) !== String(supplierId)) continue;
+    if (_moneyCurrency(row.currency) !== _mainCurrency()) continue;
+    for (const item of row.items || []) {
+      const price = Number(item?.unit_price) || 0;
+      const type = item?.type_id ? _resolvePackageType(item.type_id) : byName.get(_serviceMergeKey(item?.name));
+      if (!type || price <= 0 || latest.has(String(type.id))) continue;
+      latest.set(String(type.id), { price, date: row.date_jalali, supplier_id: row.supplier_id });
+    }
+  }
+  return latest;
+}
 function _purchaseItemsSummary(row) {
   const items = Array.isArray(row?.items) ? row.items.filter(it => String(it?.name || '').trim()) : [];
   if (!items.length) return row?.note || '—';
@@ -3499,8 +3529,9 @@ function _dueDateFromPaymentTerms(terms, baseDate) {
   const days = map[String(terms || '').trim()] ?? 0;
   if (!days) return base;
   const p = _jalaliParse(base);
-  if (p.length !== 3) return base;
-  const d = new Date(p[0], p[1] - 1, p[2]);
+  if (p.length !== 3 || p.some(isNaN)) return base;
+  const [gy, gm, gd] = jalaliToGregorian(...p);
+  const d = new Date(gy, gm - 1, gd);
   d.setDate(d.getDate() + days);
   const [jy, jm, jd] = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
   return _formatJalali(jy, jm, jd);
@@ -3558,8 +3589,8 @@ async function _ensureFinancePartsFreshForDecision() {
   return true;
 }
 
-const _PACKAGE_CATALOG_PARTS = ['packages', 'reminders'];
-const _PACKAGE_CATALOG_LOAD_ALERT = 'سوابق فروش و یادآوری هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن.';
+const _PACKAGE_CATALOG_PARTS = ['packages', 'reminders', 'purchases'];
+const _PACKAGE_CATALOG_LOAD_ALERT = 'سوابق فروش، خرید و یادآوری هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن.';
 
 async function _ensurePackageCatalogPartsFresh() {
   try {
@@ -4487,12 +4518,7 @@ window.api = {
         id: _nextId('purchases'),
         supplier_id: p.supplier_id,
         date_jalali: p.date || p.date_jalali || _formatJalali(..._todayJalali()),
-        items: items.map(it => ({
-          name: String(it.name || '').trim(),
-          qty: Number(it.qty) || 0,
-          unit: String(it.unit || 'عدد').trim() || 'عدد',
-          unit_price: Number(it.unit_price) || 0,
-        })),
+        items: items.map(_purchaseItemRow),
         total_amount: total,
         currency: p.currency || _mainCurrency(),
         due_date: p.due_date || p.due_date_jalali || '',
@@ -4523,7 +4549,8 @@ window.api = {
     update: (p) => {
       const row = (_db.purchases || []).find(x => String(x.id) === String(p.id));
       if (!row) return _P({ ok: false });
-      const items = Array.isArray(p.items) ? p.items : row.items;
+      const items = Array.isArray(p.items) ? p.items.map(_purchaseItemRow) : row.items;
+      const due = p.due_date ?? p.due_date_jalali ?? row.due_date ?? row.due_date_jalali ?? '';
       const total = p.total_amount != null ? Number(p.total_amount) : _computePurchaseTotal(items, row.total_amount);
       Object.assign(row, {
         supplier_id: p.supplier_id ?? row.supplier_id,
@@ -4531,7 +4558,8 @@ window.api = {
         items,
         total_amount: total,
         currency: p.currency ?? row.currency,
-        due_date: p.due_date ?? row.due_date,
+        due_date: due,
+        ...(row.due_date_jalali !== undefined ? { due_date_jalali: due } : {}),
         invoice_no: p.invoice_no ?? row.invoice_no,
         note: p.note ?? row.note,
         status: p.status ?? row.status,
@@ -10839,6 +10867,8 @@ function _packageTypeHasReferences(d, typeId) {
   const id = String(typeId);
   const packages = d.packages || [];
   if (packages.some(p => String(p.type_id) === id)) return true;
+  if ((d.purchases || []).some(row => (row.items || []).some(item => item?.type_id != null && item.type_id !== '' &&
+    (String(item.type_id) === id || String(_resolvePackageType(item.type_id)?.id) === id)))) return true;
   const pkgIds = new Set(packages.filter(p => String(p.type_id) === id).map(p => String(p.id)));
   return (d.reminders || []).some(r => r.package_id != null && pkgIds.has(String(r.package_id)));
 }
@@ -27744,7 +27774,11 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       if (_deviceNeverHeldAccount(localBeforeLoad) && _accountDocumentIsSetUp(data)) {
         const keepRows = _hasLocalRows(localBeforeLoad);
         const serverSnapshot = _cloneData(data);
+        const loadedRows = BUSINESS_PAGINATED_KEYS.map(key => [key, _db?.[key]]);
         _db = keepRows ? _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, data) : data;
+        // Customer and finance pages arrive in separate requests and may land while this one is
+        // in flight. Their pager already counts them as loaded, so dropping them empties the lists.
+        for (const [key, rows] of loadedRows) if (rows?.length && !_db[key]?.length) _db[key] = rows;
         if (!_db.todos?.length && hydratedTodos?.length) _db.todos = hydratedTodos;
         _migrate(_db);
         try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
@@ -37218,10 +37252,13 @@ function _closeInvoiceLookup(input) {
 
 function _openInvoiceLookup(input) {
   const list = document.getElementById(input.id + '-options');
+  const none = input.closest('#sp-items')
+    ? _invoiceText('در فهرست کالا نیست؛ همین متن ثبت می‌شود', 'Not in the product list; this text will be saved as is')
+    : _invoiceText('موردی پیدا نشد', 'No matches');
   const rows = _invoiceLookupMatches(input.dataset.invoiceLookup, input.dataset.selected ? '' : input.value);
   list.innerHTML = rows.map((row, i) => `<div role="option" id="${input.id}-option-${i}" data-id="${escapeHtml(row.id)}" aria-selected="false">
     <span>${escapeHtml(row.label)}</span>${row.phone ? `<small dir="ltr">${escapeHtml(row.phone)}</small>` : ''}</div>`).join('') ||
-    `<p>${_invoiceText('موردی پیدا نشد', 'No matches')}</p>`;
+    `<p>${none}</p>`;
   list.hidden = false;
   input.setAttribute('aria-expanded', 'true');
   input.removeAttribute('aria-activedescendant');
@@ -37297,6 +37334,7 @@ async function selectInvoiceLookup(input, id, explicit = false) {
   _closeInvoiceLookup(input);
   input.dispatchEvent(new Event('change', { bubbles: true }));
   if (kind !== 'product') return;
+  if (input.closest('#sp-items')) return _onSupplierPurchaseProduct(input, explicit);
   updateInvoiceProduct(input, explicit);
   const item = input.closest('fieldset');
   const other = [...document.querySelectorAll('#invoice-lines [data-invoice-line="type_id"]')].find(field =>
