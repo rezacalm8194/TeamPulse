@@ -1150,7 +1150,7 @@ function saveFinancialAccount(id=null) {
   const name=(document.getElementById('fa-name')?.value||'').trim();
   if(!name){showToast('نام حساب را وارد کنید','error');return;}
   const data={name,type:document.getElementById('fa-type')?.value||'other',opening_balance:_expenseAmountValue(document.getElementById('fa-opening')?.value)};
-  if(id==null){const item={id:_db._nextId.financial_accounts++,...data,created_at:new Date().toISOString()};_db.financial_accounts.push(item);}else{const item=(_db.financial_accounts||[]).find(a=>String(a.id)===String(id));if(item)Object.assign(item,data);}
+  if(id==null){const item={id:_nextId('financial_accounts'),...data,created_at:new Date().toISOString()};_db.financial_accounts.push(item);}else{const item=(_db.financial_accounts||[]).find(a=>String(a.id)===String(id));if(item)Object.assign(item,data);}
   _save();showToast('حساب مالی ذخیره شد ✓','success');openFinancialAccounts();
 }
 async function deleteFinancialAccount(id) {
@@ -1256,7 +1256,7 @@ function saveExpense() {
     const [jy,jm,jd]=_jalaliParse(date);
     const nextDate=_formatJalali(..._addMonths(jy,jm,jd,repeatMonths));
     if(existingReminder)Object.assign(existingReminder,{due_date_jalali:nextDate,repeat_months:repeatMonths,reminder_days:reminderDays,amount,category:expense.category,description:expense.description||'',updated_at:new Date().toISOString()});
-    else _db.expense_reminders.push({id:_db._nextId.expense_reminders++,expense_id:expense.id,due_date_jalali:nextDate,repeat_months:repeatMonths,reminder_days:reminderDays,amount,category:expense.category,description:expense.description||'',done:false,created_at:new Date().toISOString()});
+    else _db.expense_reminders.push({id:_nextId('expense_reminders'),expense_id:expense.id,due_date_jalali:nextDate,repeat_months:repeatMonths,reminder_days:reminderDays,amount,category:expense.category,description:expense.description||'',done:false,created_at:new Date().toISOString()});
   }else if(existingReminder){_db.expense_reminders=_db.expense_reminders.filter(r=>r!==existingReminder);}
   _save();
   showToast('هزینه ذخیره شد ✓','success');

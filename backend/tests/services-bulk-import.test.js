@@ -71,6 +71,7 @@ test('addMany adds 1000 items in one save and skips or updates existing names', 
   const end = appSource.indexOf('\n    },', start);
   const body = appSource.slice(start + 'addMany: '.length, end + 6).replace(/,\s*$/, '');
   const sb = {
+    _tpTimeBasedId: () => 0,
     _db: { package_types: [{ id: 1, label: 'کوچینگ', price: 0 }], _nextId: {}, _deletedItems: {} },
     saves: 0,
     _save() { sb.saves++; },
