@@ -7717,3 +7717,32 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-yr-occ em { font-style:normal; color:var(--text3); }
 .tp-cal-year .tp-yr-m { min-width:0; overflow:hidden; }
 .tp-yr-sum, .tp-yr-occ { min-width:0; }
+
+.receipt-allocation,
+.receipt-allocation-row,
+.receipt-allocation-links {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.receipt-allocation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-block: 8px;
+}
+.receipt-allocation-row input {
+  min-block-size: 40px;
+  min-inline-size: 0;
+  width: 100%;
+}
+.receipt-allocation-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.receipt-allocation[hidden],
+.receipt-allocation [hidden],
+.form-group[hidden],
+.new-purchase-hint[hidden] {
+  display: none;
+}

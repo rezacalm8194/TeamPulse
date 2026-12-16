@@ -56,7 +56,7 @@ function updateSw(version) {
 function updateAppHtml(version) {
   const file = path.join(ROOT, 'app.html');
   let text = fs.readFileSync(file, 'utf8');
-  text = text.replace(/(\/(?:app\.css|app\.js|tp-inline-bind\.js)\?v=)tp[a-f0-9]+/g, `$1${version}`);
+  text = text.replace(/(\/(?:app\.css|app\.js|app-allocations\.js|tp-inline-bind\.js)\?v=)tp[a-f0-9]+/g, `$1${version}`);
   fs.writeFileSync(file, text);
 }
 

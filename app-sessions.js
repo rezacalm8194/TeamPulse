@@ -287,11 +287,29 @@ function _sessFinanceInfo(sid){
 // («بابت مانده»)، کیف پول و اضافه‌پرداخت‌ها از قدیمی‌ترین پکیج کم می‌شوند. جمعش دقیقاً همان مانده است.
 function _sessDebtBreakdown(raw,s){
   const toman=c=>typeof _isTomanCurrency!=='function'||_isTomanCurrency(c);
-  const pk=(s.packages||[]).filter(p=>Number(p.due_total)>0).map(p=>({id:String(p.id),label:p.type_label||'خدمت',k:_jalaliKey(p.start_date||p.date_jalali||'')||0,rem:Number(p.due_total)||0}));
+  const pk=(s.packages||[]).filter(p=>Number(p.due_total)>0).map(p=>({id:String(p.id),label:p.type_label||'خدمت',invoiceId:p.invoice_id,k:_jalaliKey(p.start_date||p.date_jalali||'')||0,rem:Number(p.due_total)||0}));
   let pool=Number(s.wallet)||0, spread=false;
   ((typeof _rowsForStudent==='function'?_rowsForStudent('payments',raw.id):[])||[]).filter(p=>toman(p.currency)).forEach(p=>{
     const t=p.package_id!=null?pk.find(x=>x.id===String(p.package_id)):null;
-    if(t)t.rem-=Number(p.amount)||0; else pool+=Number(p.amount)||0;
+    if (t) {
+      t.rem -= Number(p.amount) || 0;
+    } else if (p.package_id == null && p.allocations?.length) {
+      if (p.cheque && Number(p.cheque.status) !== 1) return;
+      const { shares, unallocated } = paymentAllocationParts(p);
+      pool += unallocated;
+      for (const share of shares) {
+        let left = share.amount;
+        for (const line of pk) {
+          if (String(line.invoiceId) !== share.invoice_id) continue;
+          const covered = Math.min(left, Math.max(0, line.rem));
+          line.rem -= covered;
+          left -= covered;
+        }
+        pool += left;
+      }
+    } else {
+      pool += Number(p.amount) || 0;
+    }
   });
   pk.forEach(p=>{if(p.rem<0){pool+=-p.rem;p.rem=0;}});
   pk.sort((a,b)=>a.k-b.k||(Number(a.id)-Number(b.id)));

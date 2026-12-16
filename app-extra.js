@@ -626,11 +626,16 @@ function _cashForecast(days = 30) {
   const settledByInvoice = new Map();
   for (const payment of _db.payments || []) {
     const invoiceId = packages.get(String(payment.package_id))?.invoice_id;
-    if (invoiceId && isMain(payment) && (!payment.cheque || Number(payment.cheque.status) === 1)) {
-      addCredit(settledByInvoice, String(invoiceId), amountOf(payment.amount));
+    if (!isMain(payment) || (payment.cheque && Number(payment.cheque.status) !== 1)) continue;
+    if (invoiceId) addCredit(settledByInvoice, String(invoiceId), amountOf(payment.amount));
+    if (!payment.package_id && payment.allocations?.length) {
+      for (const share of paymentAllocationParts(payment).shares) {
+        addCredit(settledByInvoice, share.invoice_id, share.amount);
+      }
     }
   }
   const reservedByCustomer = new Map();
+  const splitReservedByCustomer = new Map();
   const receiptCustomerByPackage = new Map();
   const packageKey = (pid, sid) => JSON.stringify([pid, sid]);
 
@@ -651,7 +656,9 @@ function _cashForecast(days = 30) {
       if (sid && !receiptCustomerByPackage.has(pid)) receiptCustomerByPackage.set(pid, sid);
       addCredit(reservedByPackage, packageKey(pid, sid), amount);
     } else if (sid) {
-      addCredit(reservedByCustomer, sid, amount);
+      const parts = payment.allocations?.length ? paymentAllocationParts(payment) : { shares: [], unallocated: amount };
+      for (const share of parts.shares) addCredit(reservedByInvoice, share.invoice_id, share.amount);
+      addCredit(parts.shares.length ? splitReservedByCustomer : reservedByCustomer, sid, parts.unallocated);
     }
   }
 
@@ -729,6 +736,7 @@ function _cashForecast(days = 30) {
       remaining -= useCredit(reservedByInvoice, String(row.invoice_id), remaining);
     } else {
       remaining -= useCredit(reservedByPackage, packageKey(pid, sid), remaining);
+      remaining -= useCredit(splitReservedByCustomer, sid, remaining);
     }
     remaining -= useCredit(reservedByCustomer, sid, remaining);
     append(incoming, date, remaining, students.get(sid), 'مشتری', row.title || 'دریافت مشتری');

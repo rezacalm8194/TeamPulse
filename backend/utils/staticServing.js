@@ -50,6 +50,7 @@ const PUBLIC_STATIC_ROOT_FILES = new Set([
   'app-sessions.js',
   'i18n-en.js',
   'app-ltr.css',
+  'app-allocations.js',
   'tp-inline-bind.js',
   'landing.js',
   'sw.js',

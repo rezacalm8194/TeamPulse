@@ -8,6 +8,12 @@
 
   // ── exact strings (UI only) ───────────────────────────────────────────────
   const TP_EN = {
+    'تقسیم بین فاکتورها': 'Split across invoices',
+    'تقسیم خودکار': 'Auto-allocate',
+    'تقسیم‌شده': 'Allocated',
+    'روی حساب می‌ماند': 'On account',
+    'روی حساب': 'On account',
+    'مبلغ سهم': 'Allocation amount',
     'نسخه آزمایشی': 'Staging',
     'این قابلیت در نسخه آزمایشی غیرفعال است.': 'This feature is disabled on staging.',
     '💳 دریافت آنلاین با کیف\u200cپول بله': '💳 Online payments with Bale wallet',
