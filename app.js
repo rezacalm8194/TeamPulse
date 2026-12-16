@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpb6161107e9';
+const TP_ASSET_V = 'tp340cdc434e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12538,16 +12538,14 @@ function _customerQuietDaysIndex() {
   }
   return new Map([...last].map(([id, day]) => [id, today - day]));
 }
-function studentLevelChipsHtml(students) {
+function studentLevelChipsHtml(students, sortHtml = '') {
   const data = window._customerLevelData;
   const t = _invoiceText;
-  const followup = !isCustomerAccountTab() && _canCreateFollowups()
-    ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkFollowup()">+ ${t('پیگیری گروهی', 'Group follow-up')}</button>` : '';
-  if (!data || !_teamCanSeeFinanceAmounts()) return followup && `<div class="stu-level-tools">${followup}</div>`;
+  if (!data || !_teamCanSeeFinanceAmounts()) return sortHtml;
   const counts = { gold: 0, silver: 0, bronze: 0 };
   for (const s of students) { const level = data.levels.get(String(s.id)); if (level) counts[level]++; }
   const basis = _teamAccessSession() ? '' : `<select class="form-select" aria-label="${t('سطح بر اساس', 'Level by')}" onchange="setCustomerLevelBasis(this.value)">
-      ${data.options.map(([key, label]) => `<option value="${key}"${key === data.by ? ' selected' : ''}>${t('سطح', 'Level')}: ${escapeHtml(label)}</option>`).join('')}</select>`;
+      ${data.options.map(([key, label]) => `<option value="${key}"${key === data.by ? ' selected' : ''}>${t('مبنای سطح', 'Level by')}: ${escapeHtml(label)}</option>`).join('')}</select>`;
   return `<div class="stu-level-tools">
       ${data.levels.size ? `<div class="chip-bar stu-cat-chips" aria-label="${t('فیلتر سطح مشتری', 'Customer level filter')}">
         <span class="stu-cat-label">${t('سطح', 'Level')}:</span>
@@ -12556,7 +12554,7 @@ function studentLevelChipsHtml(students) {
       <select class="form-select" aria-label="${t('بدون ارتباط', 'No contact')}" onchange="setStuQuietDays(this.value)">
         ${[[0, t('آخرین ارتباط: همه', 'Last contact: any')], ...[14, 30, 60, 90].map(n => [n, t(`${fa(n)} روز بی‌ارتباط`, `No contact ${n}+ days`)])].map(([n, label]) => `<option value="${n}"${n === stuQuietDays ? ' selected' : ''}>${label}</option>`).join('')}</select>
       ${data.levels.size ? basis : ''}
-      ${followup}
+      ${sortHtml}
     </div>`;
 }
 function setStuCatFilter(val) {
@@ -12584,6 +12582,13 @@ async function refreshOpenStudentSurface() {
   else if (currentPage === 'payments') await renderPayments();
   else if (currentPage === 'students') await renderStudents(currentStudentAccountSearch());
   else await renderPage();
+}
+// «همه» shows everyone again, whichever filters were on.
+function clearStuFilters() {
+  stuCatFilter = '';
+  stuLevelFilter = '';
+  stuQuietDays = 0;
+  setStuChip('all');
 }
 function setStuChip(val) {
   stuChip = val;
@@ -12811,13 +12816,37 @@ function filterAccountStudents(students, search) {
   }
   return _sortAccountStudents(filtered);
 }
-function studentAccountChipBarHtml(students) {
+// Says how many people are shown and why, with the way back next to it.
+function studentFilterSummaryHtml(students, filtered) {
+  const t = _invoiceText;
+  const data = window._customerLevelData;
+  const active = [
+    stuChip === 'debt' ? t('بدهکار', 'In debt') : stuChip === 'paid' ? t('تسویه', 'Settled') : stuChip !== 'all' ? stuChip : '',
+    stuCatFilter,
+    data && stuLevelFilter ? _customerLevelLabel(stuLevelFilter) : '',
+    data && stuQuietDays ? t(`${fa(stuQuietDays)} روز بی‌ارتباط`, `No contact ${stuQuietDays}+ days`) : '',
+  ].filter(Boolean);
+  const followup = !isCustomerAccountTab() && filtered.length && _canCreateFollowups()
+    ? `<button type="button" class="btn btn-ghost btn-sm stu-followup" onclick="openBulkFollowup()">+ ${active.length
+      ? t(`پیگیری این ${fa(filtered.length)} نفر`, `Follow up these ${filtered.length}`) : t('پیگیری گروهی', 'Group follow-up')}</button>` : '';
+  if (!active.length && !followup) return '';
+  return `<div class="stu-filter-summary" aria-live="polite">
+      ${active.length ? `<span><b>${t(`${fa(filtered.length)} از ${fa(students.length)} نفر`, `${filtered.length} of ${students.length}`)}</b> · ${escapeHtml(active.join('، '))}</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="clearStuFilters()">✕ ${t('نمایش همه', 'Show all')}</button>` : ''}
+      ${followup}
+    </div>`;
+}
+function studentAccountChipBarHtml(students, filtered = students) {
+  const unfiltered = stuChip === 'all' && !stuCatFilter && !(window._customerLevelData && (stuLevelFilter || stuQuietDays));
+  const sort = `<label class="stu-sort"><span>مرتب‌سازی:</span><select class="form-select" aria-label="مرتب‌سازی فهرست" onchange="setStuSort(this.value)">
+        ${[['', 'جدیدترین مشتری'], ['recent', 'آخرین خرید'], ['total', 'بیشترین خرید'], ['debt', 'بیشترین بدهی'], ['name', 'نام (الفبا)']].map(([v, l]) => `<option value="${v}"${stuSort === v ? ' selected' : ''}>${l}</option>`).join('')}
+      </select></label>`;
   const typeCounts = {};
   students.forEach(s => uniqueDisplayPackages(s.packages || []).forEach(p => { typeCounts[p.type_label] = (typeCounts[p.type_label] || 0) + 1; }));
   const topTypes = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0]);
   return `<div class="stu-tools-row">
       <div class="chip-bar">
-        <button class="chip ${stuChip==='all'?'active':''}" onclick="setStuChip('all')">همه</button>
+        <button class="chip ${unfiltered ? 'active' : ''}" onclick="clearStuFilters()">همه</button>
         <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار</button>
         <button class="chip ${stuChip==='paid'?'active':''}" onclick="setStuChip('paid')">🟢 تسویه</button>
         ${topTypes.length ? (stuChipsExpanded
@@ -12827,10 +12856,8 @@ function studentAccountChipBarHtml(students) {
         ) : ''}
       </div>
       ${studentCategoryChipsHtml(students)}
-      ${studentLevelChipsHtml(students)}
-      <label class="stu-sort"><span>مرتب‌سازی:</span><select class="form-select" aria-label="مرتب‌سازی فهرست" onchange="setStuSort(this.value)">
-        ${[['', 'جدیدترین مشتری'], ['recent', 'آخرین خرید'], ['total', 'بیشترین خرید'], ['debt', 'بیشترین بدهی'], ['name', 'نام (الفبا)']].map(([v, l]) => `<option value="${v}"${stuSort === v ? ' selected' : ''}>${l}</option>`).join('')}
-      </select></label>
+      ${studentLevelChipsHtml(students, sort)}
+      ${studentFilterSummaryHtml(students, filtered)}
     </div>`;
 }
 function studentCategoryChipsHtml(students) {
@@ -13016,7 +13043,7 @@ function studentAccountOverviewHtml(students, filtered, {
   </div>
 
   <div class="table-card">
-    ${studentAccountChipBarHtml(students)}
+    ${studentAccountChipBarHtml(students, filtered)}
     <div class="stu-table-wrap">
     <table>
       <thead>

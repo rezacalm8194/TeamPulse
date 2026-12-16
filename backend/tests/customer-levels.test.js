@@ -77,3 +77,13 @@ test('last contact uses the newest past event, a result or a finished task', () 
   const days = context._customerQuietDaysIndex();
   assert.deepEqual([1, 2, 3, 4, 5].map(id => days.get(String(id))), [20, 25, 2, 1, undefined]);
 });
+
+test('«همه» clears every filter and is only marked active when none is on', () => {
+  const context = { stuChip: 'debt', stuCatFilter: 'x', stuLevelFilter: 'gold', stuQuietDays: 30, setStuChip(value) { context.stuChip = value; } };
+  vm.createContext(context);
+  vm.runInContext(functionText(app, 'clearStuFilters'), context);
+  context.clearStuFilters();
+  assert.deepEqual([context.stuChip, context.stuCatFilter, context.stuLevelFilter, context.stuQuietDays], ['all', '', '', 0]);
+  const bar = functionText(app, 'studentAccountChipBarHtml');
+  assert.match(bar, /class="chip \$\{unfiltered \? 'active' : ''\}" onclick="clearStuFilters\(\)">همه</);
+});
