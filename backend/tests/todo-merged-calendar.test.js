@@ -50,6 +50,8 @@ function sandbox(calendarType, todosList) {
     _tpTodoWeekDays: () => ['1405/09/08', '1405/09/09', '1405/09/10', '1405/09/11', '1405/09/12', '1405/09/13', '1405/09/14'],
     _tpTodoSelectedDay: () => '1405/09/12',
     _tpTodoRerender: () => {},
+    // منوی «⋯» تقویم (۱۴۰۵/۰۹/۲۴) ترتیب لیست امروز را می‌خواند؛ تابعش بیرون از بلوک تقویم است
+    _tpTodaySortMode: () => 'time',
   });
   const block = todos.slice(todos.indexOf('var _TP_TODO_CATS = ['), todos.indexOf('function _tpTodoLsGet('));
   vm.runInContext(block.replace(/^var /gm, 'var '), sb);

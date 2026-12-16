@@ -298,9 +298,9 @@ test('invoices live under sales, so the account bar keeps four tabs and the modu
   const context = setup(finance, ['_currentSalesView'], { window: {}, localStorage: { getItem: () => null }, _moduleEnabled: () => false });
   assert.equal(context._currentSalesView(), 'sales');
   context._moduleEnabled = () => true;
+  assert.equal(context._currentSalesView(), 'sales', 'single sales come first');
+  context.window._salesView = 'invoices';
   assert.equal(context._currentSalesView(), 'invoices');
-  context.window._salesView = 'sales';
-  assert.equal(context._currentSalesView(), 'sales');
 });
 
 test('both sales views share one total that adds single sales and invoices for the chosen dates', () => {
