@@ -573,7 +573,7 @@
     'ساعت آزاد': 'Free times', '(بزن تا تاریخ و ساعت گذاشته شود)': '(tap to set date and time)', 'این روز تا ساعت ۲۲ وقت آزادی ندارد': 'No free time on this day until 22:00',
     'ساعت آزاد نزدیک:': 'Nearby free times:', 'یک کار با ریزکار': 'One task with subtasks', 'هر خط یک کار': 'One task per line',
     'از کارهای قبلی · Tab': 'From earlier tasks · Tab', 'کسی با این اسم پیدا نشد': 'No one with that name', 'اسم مشتری یا همکار را بنویس': 'Type a client or colleague name',
-    'وقت آزادی نمانده': 'No free time left', 'خلاصه': 'Summary',
+    'وقت آزادی نمانده': 'No free time left', 'کاری ›': 'Work ›', 'کاری ثبت نشده': 'No tasks', 'قرارهای کاری': 'Work meetings', 'امروز ↩': 'Today ↩', 'برگشت به امروز': 'Back to today', 'خلاصه': 'Summary',
     'نمای خلاصه (نقطه‌ها)': 'Summary view (dots)', 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز': 'More details: task titles and times in each day', 'جزئیات یا حذف برای هر مورد': 'details or delete for each one', 'بدون ساعت': 'No time',
     'برداشتن فرم': 'Remove form', 'بستن راهنما': 'Close help', 'افزودن به کار': 'Add to task',
     'آزاد': 'Free', 'دسته: خودکار': 'Category: auto', 'مشتری': 'Client', 'شماره اولویت امروز': "Today's priority number",

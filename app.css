@@ -7683,3 +7683,37 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .reminder-amount, .payment-amount-cell .amount, .invoice-list-card td, .customer-sales-table .amount { white-space: nowrap; }
 }
 .customer-sales-table .mpay-card, .customer-payments-table .mpay-card, .invoice-list-card .mpay-card { padding-inline-end: 54px; }
+
+/* ── فهرست کارها ۱۴۰۵/۰۹/۲۵: زیردسته‌های «کاری» به شکل زبانه، عنوان روز فقط برای روزهای غیر امروز ── */
+.tp-sub-tabs { display:flex; align-items:center; justify-content:flex-end; gap:2px; max-width:680px; margin:4px auto 0; padding:0 2px; border-bottom:1px solid var(--border); overflow-x:auto; scrollbar-width:none; }
+.tp-sub-tabs::-webkit-scrollbar { display:none; }
+.tp-sub-lbl { font-size:11px; font-weight:700; color:var(--text3); margin-inline-end:6px; white-space:nowrap; }
+.tp-sub-tab { font-family:var(--font); display:inline-flex; align-items:center; gap:5px; padding:6px 9px 7px; margin-bottom:-1px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--text3); font-size:11.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.tp-sub-tab:hover { color:var(--text); }
+.tp-sub-tab.is-on { color:var(--text); border-bottom-color:var(--cat); }
+.tp-sub-tab .tp-cat-dot { width:6px; height:6px; border-radius:50%; background:var(--cat); display:inline-block; }
+.tp-sub-tab b { font-size:9.5px; font-weight:800; padding:0 5px; line-height:14px; border-radius:999px; background:var(--bg3); color:var(--text2); }
+.tp-sub-tab.is-on b { background:color-mix(in srgb, var(--cat) 22%, var(--bg3)); color:var(--text); }
+.tp-db-title { display:inline-flex; align-items:center; gap:8px; }
+.tp-db-back { font-family:var(--font); font-size:11px; font-weight:700; padding:2px 9px; border-radius:999px; border:1px solid color-mix(in srgb, var(--accent) 45%, transparent); background:transparent; color:var(--accent2); cursor:pointer; }
+@media (max-width: 640px) {
+  .tp-sub-tab { padding:5px 7px 6px; font-size:11px; }
+  .tp-sub-lbl { font-size:10.5px; }
+}
+@media (max-width: 640px) {
+  .tp-db-title { gap:5px; }
+  .tp-db-back { padding:1px 7px; }
+  .tp-db-back span { display:none; }
+}
+
+/* ── نمای سالانه: جزئیات زیر هر ماه (۱۴۰۵/۰۹/۲۵) ── */
+.tp-yr-sum { display:flex; flex-wrap:wrap; gap:3px 8px; margin-top:7px; padding-top:6px; border-top:1px dashed var(--border); }
+.tp-yr-cnt { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; color:var(--text2); white-space:nowrap; }
+.tp-yr-cnt i { width:6px; height:6px; border-radius:50%; background:var(--c); display:inline-block; }
+.tp-yr-cnt b { color:var(--text); font-weight:800; font-variant-numeric:tabular-nums; }
+.tp-yr-none { font-size:10.5px; color:var(--text3); }
+.tp-yr-occ { display:flex; flex-direction:column; gap:1px; margin-top:4px; font-size:10px; color:#f59e0b; min-width:0; }
+.tp-yr-occ span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tp-yr-occ em { font-style:normal; color:var(--text3); }
+.tp-cal-year .tp-yr-m { min-width:0; overflow:hidden; }
+.tp-yr-sum, .tp-yr-occ { min-width:0; }
