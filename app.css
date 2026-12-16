@@ -7767,3 +7767,18 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .bf-row input, .bf-check input { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--accent); }
 .bf-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .bf-row small { color: var(--text3); text-align: end; }
+
+/* ثبت از پیامک بانک (app-banksms.js) */
+.bank-sms-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:8px; }
+.bank-sms-card { padding:14px; margin-block:12px; border:1px solid var(--border2); border-radius:12px; background:var(--bg3); }
+.bank-sms-amount { font-size:22px; font-weight:800; color:var(--text); }
+.bank-sms-amount small { font-size:11px; font-weight:400; color:var(--text2); }
+.bank-sms-meta { margin-block:4px; font-size:12px; color:var(--text2); }
+.bank-sms-card .form-grid { margin-top:12px; }
+.bank-sms-warn { margin:10px 0 0; padding:10px 12px; border:1px solid var(--amber); border-radius:10px; font-size:12px; line-height:1.9; color:var(--text); }
+.bank-sms-question { margin-block:12px 8px; font-size:13px; font-weight:700; color:var(--text); }
+.bank-sms-kinds { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+.bank-sms-kinds .btn { justify-content:center; min-height:48px; }
+.bank-sms-suggestions { display:grid; gap:8px; margin-bottom:14px; }
+.bank-sms-suggestions .btn { justify-content:space-between; min-height:44px; gap:10px; text-align:start; white-space:normal; }
+.bank-sms-suggestions small { font-weight:400; color:var(--text2); }

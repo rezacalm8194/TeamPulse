@@ -33,7 +33,7 @@ test('user content is left alone', () => {
 });
 
 test('every dictionary entry is a real UI string from the app source', () => {
-  const code = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js']
+  const code = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js', 'app-banksms.js']
     .map(f => fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f), 'utf8') : '').join('\n');
   const strip = s => s.replace(/^[^\p{L}\p{N}+—]+|[^\p{L}\p{N})…:.]+$/gu, '');
   // ۱۴۰۵/۰۹/۲۰: «تومان» در کد با _curLabel() ساخته می‌شود (ارز اصلی حساب)

@@ -1,4 +1,6 @@
-const CACHE = 'team-pulse-static-vd881180978';
+const CACHE = 'team-pulse-static-v4d8fc8b5c1';
+// متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
+const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
 const CORE_ASSETS = [
   '/app',
@@ -20,7 +22,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)));
+    await Promise.all(keys.filter(key => key !== CACHE && key !== SHARED_SMS_CACHE).map(key => caches.delete(key)));
     await self.clients.claim();
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     clients.forEach(client => {
@@ -107,11 +109,26 @@ async function staleWhileRevalidate(request) {
 }
 
 function isVersionedAppBundle(url) {
-  return url.pathname === '/app-allocations.js' || url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app-ltr.css' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
+  return url.pathname === '/app-allocations.js' || url.pathname === '/app-banksms.js' || url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app-ltr.css' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
+}
+
+// manifest.share_target: the message is kept here and never goes to the server or into a URL.
+async function receiveSharedSms(request) {
+  try {
+    const form = await request.formData();
+    const text = ['title', 'text', 'url'].map(key => String(form.get(key) || '').trim()).filter(Boolean).join('\n').slice(0, 4000);
+    const cache = await caches.open(SHARED_SMS_CACHE);
+    await cache.put('/__shared-bank-sms', new Response(JSON.stringify({ at: Date.now(), text })));
+  } catch (e) {}
+  return Response.redirect('/app?bank_sms=1', 303);
 }
 
 self.addEventListener('fetch', event => {
   const request = event.request;
+  if (request.method === 'POST' && isSameOrigin(request) && new URL(request.url).pathname === '/app/share-sms') {
+    event.respondWith(receiveSharedSms(request));
+    return;
+  }
   if (shouldSkip(request)) return;
   const url = new URL(request.url);
   if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
