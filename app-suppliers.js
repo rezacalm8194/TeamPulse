@@ -764,9 +764,9 @@ function onSupplierPaymentSupplierChange() {
 async function openSupplierPurchaseModal(supplierId, purchaseId) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
-      await _ensureBusinessPartLoaded('students');
-      // All purchases: the last buying price may be on an older page.
-      await Promise.all([_ensureCompleteBusinessParts(['purchases']), _ensureDocumentParts(['package_types'])]);
+      // Wait for the full lists: while the page is still loading them the supplier list is briefly empty,
+      // and the last buying price may be on an older page.
+      await Promise.all([_ensureCompleteBusinessParts(['students', 'purchases']), _ensureDocumentParts(['package_types'])]);
     } catch (e) { /* */ }
   }
   const suppliers = _suppliersForFinance();

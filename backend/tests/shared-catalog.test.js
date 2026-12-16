@@ -80,3 +80,11 @@ test('the due date follows the supplier payment terms in Jalali days', () => {
   assert.equal(context._dueDateFromPaymentTerms('نقدی', '۱۴۰۵/۰۹/۲۵'), '۱۴۰۵/۰۹/۲۵');
   assert.doesNotMatch(suppliers, /_dueDateFromPaymentTerms\(supplier,/);
 });
+
+test('the first document load keeps customer and finance pages that arrived before it', () => {
+  // Both responses race on a fresh device; losing the page emptied the lists while the pager said they were loaded.
+  const branch = app.slice(app.indexOf('if (_deviceNeverHeldAccount(localBeforeLoad)'));
+  const [keep, replace, restore] = ['const loadedRows = BUSINESS_PAGINATED_KEYS', '_db = keepRows ?', 'of loadedRows) if (rows?.length && !_db[key]?.length)']
+    .map(text => branch.indexOf(text));
+  assert.ok(keep > 0 && keep < replace && replace < restore && restore < 2000);
+});

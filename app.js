@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp7af2717053';
+const TP_ASSET_V = 'tp65e1ff42ec';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -27774,7 +27774,11 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       if (_deviceNeverHeldAccount(localBeforeLoad) && _accountDocumentIsSetUp(data)) {
         const keepRows = _hasLocalRows(localBeforeLoad);
         const serverSnapshot = _cloneData(data);
+        const loadedRows = BUSINESS_PAGINATED_KEYS.map(key => [key, _db?.[key]]);
         _db = keepRows ? _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, data) : data;
+        // Customer and finance pages arrive in separate requests and may land while this one is
+        // in flight. Their pager already counts them as loaded, so dropping them empties the lists.
+        for (const [key, rows] of loadedRows) if (rows?.length && !_db[key]?.length) _db[key] = rows;
         if (!_db.todos?.length && hydratedTodos?.length) _db.todos = hydratedTodos;
         _migrate(_db);
         try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
