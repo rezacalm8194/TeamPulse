@@ -7782,3 +7782,22 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .bank-sms-suggestions { display:grid; gap:8px; margin-bottom:14px; }
 .bank-sms-suggestions .btn { justify-content:space-between; min-height:44px; gap:10px; text-align:start; white-space:normal; }
 .bank-sms-suggestions small { font-weight:400; color:var(--text2); }
+
+/* ورود اکسل مشتری‌های فعلی و ستون‌های اکسل در پرونده‌ها (۱۴۰۵/۰۹/۲۵) */
+.archive-import-auds { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px; }
+.archive-import-aud { display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border:1px solid var(--border2); border-radius:10px; background:var(--bg3); cursor:pointer; font-size:12.5px; line-height:1.8; }
+.archive-import-aud.is-on { border-color:var(--accent2); background:rgba(124,106,247,.1); }
+.archive-import-aud input { margin-top:6px; accent-color:var(--accent2); }
+.archive-import-aud small { display:block; font-size:11px; color:var(--text3); }
+.archive-import-aud em { font-style:normal; font-size:10.5px; color:var(--green); }
+.stu-table-wrap { overflow-x:auto; }
+.stu-col-extra { white-space:nowrap; font-size:12px; }
+.stu-col-extra bdi { display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacity:.65; }
+.stu-cols-btn { margin-top:8px; }
+.stu-level-tools .stu-cols-btn { margin-top:0; }
+.stu-cols-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:8px; }
+.stu-cols-list label { display:flex; align-items:center; gap:8px; min-height:36px; font-size:13px; cursor:pointer; }
+.mstu-extra { display:flex; flex-wrap:wrap; gap:3px 12px; margin-top:6px; font-size:11px; color:var(--text3); }
+.mstu-extra b { font-weight:500; color:var(--text2); }
+#content > .archive-undo-banner { margin-bottom:12px; }
