@@ -7,8 +7,11 @@ const { goalPlan } = require('../utils/aiGoalPlan');
 const { todoSplit, visitNote } = require('../utils/aiVisitNote');
 const { customerMessage } = require('../utils/aiMessage');
 const { transcribe, voiceTest } = require('../utils/aiVoice');
+const { createAiJobs } = require('../utils/aiJobs');
+const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
 const ai = createAiService(db);
+const jobs = createAiJobs();
 
 function adminOnly(req, res, next) {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'forbidden' });
@@ -52,9 +55,12 @@ router.post('/admin/try', handle(req => {
 }));
 
 // ── قابلیت‌های کاربران ──
-router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), voice: !!ai.available(req.user, 'voice') })));
+router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image'), voice: !!ai.available(req.user, 'voice') })));
 router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body)));
+router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoicePhotoTest(ai, req.user, req.body || {}))));
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
+router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoicePhoto(ai, req.user, req.body))));
+router.get('/jobs/:id', auth, handle(req => jobs.read(req.user.id, req.params.id)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
 router.post('/customer-message', auth, handle(req => customerMessage(ai, req.user, req.body)));

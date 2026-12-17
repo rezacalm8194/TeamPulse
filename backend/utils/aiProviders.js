@@ -278,13 +278,24 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     const payload = { model, messages: input.messages };
     if (input.json) payload.response_format = { type: 'json_object' };
     const limit = input.maxTokens || 2000;
+    payload.max_tokens = limit;
+    // مدل‌های استدلالی بدون این تنظیم برای کار ساده هم طولانی فکر می‌کنند.
+    if (input.effort) payload.reasoning_effort = input.effort;
     let body;
-    try {
-      body = await post(provider, '/chat/completions', { ...payload, max_tokens: limit }, timeoutMs);
-    } catch (error) {
-      // بعضی مدل‌های تازه به‌جای max_tokens نام دیگری می‌خواهند.
-      if (error.httpStatus !== 400 || !/max_completion_tokens/.test(error.detail)) throw error;
-      body = await post(provider, '/chat/completions', { ...payload, max_completion_tokens: limit }, Math.max(1000, deadline - Date.now()));
+    for (;;) {
+      try {
+        body = await post(provider, '/chat/completions', payload, Math.max(1000, deadline - Date.now()));
+        break;
+      } catch (error) {
+        // تفاوت مدل‌ها: بعضی نام دیگری برای سقف پاسخ می‌خواهند و بعضی سطح استدلال ندارند.
+        if (![400, 422].includes(error.httpStatus)) throw error;
+        if (payload.max_tokens && /max_completion_tokens/.test(error.detail)) {
+          delete payload.max_tokens;
+          payload.max_completion_tokens = limit;
+        } else if (payload.reasoning_effort && /reasoning/i.test(error.detail)) {
+          delete payload.reasoning_effort;
+        } else throw error;
+      }
     }
     const message = body.choices?.[0]?.message;
     if (!message) throw new AiError('provider_bad_response');
