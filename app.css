@@ -7838,3 +7838,25 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
   .goal-habit-row .form-input[type="time"] { margin-inline-start:44px; }
   .goal-ai-note { flex-direction:column; align-items:flex-start; gap:6px; }
 }
+
+/* ── جزئیات هدف ── */
+.goal-progress-line { display:flex; align-items:center; gap:14px; margin-bottom:8px; }
+.goal-progress-line > b { font-size:28px; font-weight:800; line-height:1.2; color:var(--text); }
+.goal-progress-line span { display:block; font-size:13px; font-weight:800; }
+.goal-progress-line small { font-size:11.5px; color:var(--text2); }
+.goal-why { margin:12px 0 0; font-size:13px; line-height:1.9; color:var(--text2); white-space:pre-line; overflow-wrap:anywhere; }
+.goal-more .goal-why { margin:0 0 12px; }
+.goal-sec h3 small { margin-inline-start:6px; font-size:11.5px; font-weight:400; color:var(--text3); }
+.goal-item { display:flex; align-items:center; gap:4px; min-height:40px; border-bottom:1px solid var(--border); }
+.goal-item:last-child { border-bottom:none; }
+.goal-item-title { flex:1; min-width:0; font-size:13px; line-height:1.7; color:var(--text); overflow-wrap:anywhere; }
+.goal-item.done .goal-item-title { color:var(--text3); text-decoration:line-through; }
+.goal-item small { flex-shrink:0; font-size:11px; color:var(--text3); }
+.goal-check { position:relative; flex-shrink:0; width:36px; height:36px; margin-inline-start:-8px; padding:0; border:none; background:none; color:#fff; font-size:12px; font-weight:800; cursor:pointer; isolation:isolate; }
+.goal-check::before { content:''; position:absolute; inset:8px; z-index:-1; border:2px solid var(--border2); border-radius:6px; }
+.goal-check.on::before { border-color:var(--green); background:var(--green); }
+.goal-check:focus-visible, .goal-add-btn:focus-visible, .goal-row-del:focus-visible { outline:2px solid var(--accent2); outline-offset:-2px; border-radius:8px; }
+.goal-done summary { cursor:pointer; padding:8px 0; font-size:12px; color:var(--text2); }
+.modal-actions .goal-delete-btn { color:var(--red); }
+.modal:has(.goal-detail) .modal-actions .btn { white-space:nowrap; }
+@media (max-width:480px) { .modal:has(.goal-detail) .modal-actions { gap:2px; } .modal:has(.goal-detail) .modal-actions .btn-primary { min-width:100px; } .modal:has(.goal-detail) .modal-actions .btn-ghost { padding-inline:8px; } }
