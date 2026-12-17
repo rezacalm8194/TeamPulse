@@ -73,7 +73,7 @@ test('full path: availability follows the admin switch and the wish reaches the 
 });
 
 test('a goal without a chosen deadline stays open-ended instead of ending today', () => {
-  assert.match(read('app-extra.js'), /calendarDateFieldHtml\(prefix \+ '-deadline', [^\n]+, prefix === 'ach'\)/);
+  assert.match(read('app-extra.js'), /calendarDateFieldHtml\(prefix \+ '-deadline', [^\n]+, isAch\)/);
 });
 
 test('the AI module only opens a draft; saving stays in the goal form', () => {

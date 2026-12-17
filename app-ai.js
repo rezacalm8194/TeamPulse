@@ -381,14 +381,14 @@ function _goalAiPeriod(days) {
 
 function _goalAiHabitsHtml(habits) {
   if (!habits.length) return '';
-  return `<div id="goal-ai-habits" style="background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.25);border-radius:12px;padding:12px;margin-top:10px">
-    <div style="font-size:13px;font-weight:800;color:var(--amber);margin-bottom:4px">🔥 عادت‌های روزانه پیشنهادی</div>
-    <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:8px">فقط تیک‌خورده‌ها ثبت و به همین هدف وصل می‌شوند. ساعت اختیاری است.</div>
-    ${habits.map((h, i) => `<div data-ai-habit="${escapeHtml(h.icon)}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;min-height:38px"><input type="checkbox" data-ai-habit-on checked aria-label="ثبت عادت ${i + 1}"> ${escapeHtml(h.icon)}</label>
-      <input class="form-input" data-ai-habit-title value="${escapeHtml(h.title)}" maxlength="100" aria-label="نام عادت ${i + 1}" style="flex:1 1 180px;width:auto">
-      <input class="form-input" data-ai-habit-time type="time" dir="ltr" aria-label="ساعت عادت ${i + 1}" style="flex:0 0 110px;width:110px"></div>`).join('')}
-  </div>`;
+  return `<section class="goal-sec" id="goal-ai-habits">
+    <h3>عادت‌های روزانه</h3>
+    <p class="goal-hint">فقط تیک‌خورده‌ها ثبت می‌شوند. ساعت اختیاری است.</p>
+    ${habits.map((h, i) => `<div class="goal-row goal-habit-row" data-ai-habit="${escapeHtml(h.icon)}">
+      <label><input type="checkbox" data-ai-habit-on checked aria-label="ثبت عادت ${i + 1}"> ${escapeHtml(h.icon)}</label>
+      <input class="form-input" data-ai-habit-title value="${escapeHtml(h.title)}" maxlength="100" aria-label="نام عادت ${i + 1}">
+      <input class="form-input" data-ai-habit-time type="time" dir="ltr" aria-label="ساعت عادت ${i + 1}"></div>`).join('')}
+  </section>`;
 }
 
 function _goalAiReview(plan) {
@@ -401,11 +401,10 @@ function _goalAiReview(plan) {
     deadline,
     stages: plan.stages,
     actions: plan.first_action ? [plan.first_action] : [],
-    ai_note_html: `<div style="background:rgba(124,106,247,.12);border:1px solid rgba(124,106,247,.3);border-radius:12px;padding:12px;margin-bottom:12px;font-size:12.5px;line-height:1.9">
-      <b>✨ پیش‌نویس آماده است.</b> هر چیزی را که خواستی عوض یا حذف کن؛ تا «ثبت و شروع مسیر» را نزنی چیزی ذخیره نمی‌شود.
-      <div style="margin-top:4px">پایان پیشنهادی: ${fa(DateService.disp(deadline))} (${fa(plan.days)} روز دیگر)؛ در «برنامه‌ریزی هدف» عوض می‌شود.</div>
-      ${plan.note ? `<div style="color:var(--text2);margin-top:4px">فرض و نکته: ${escapeHtml(plan.note)}</div>` : ''}
-      <div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" onclick="_goalAiWishForm()">تغییر خواسته</button></div></div>`,
+    ai_note_html: `<div class="goal-ai-note">
+      <div><b>✨ پیش‌نویس آماده است.</b> مرور کن و هر چه خواستی عوض کن؛ هنوز چیزی ذخیره نشده.
+      ${plan.note ? `<div class="goal-hint">${escapeHtml(plan.note)}</div>` : ''}</div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_goalAiWishForm()">تغییر خواسته</button></div>`,
     ai_habits_html: _goalAiHabitsHtml(plan.habits),
   });
 }
