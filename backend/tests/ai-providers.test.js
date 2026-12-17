@@ -174,3 +174,26 @@ test('panel module is wired into every static list', () => {
   for (const file of ['app.js', 'sw.js', 'scripts/precompress-assets.js', 'backend/utils/staticServing.js']) assert.match(read(file), /app-ai\.js/, file);
   assert.match(read('app.js'), /onclick="openAiAdmin\(\)"/);
 });
+
+test('reasoning effort is sent when asked and dropped for models that refuse it', async t => {
+  const Database = require('better-sqlite3');
+  const { createAiService } = require('../utils/aiProviders');
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  const sent = [];
+  const refuse = message => new Response(JSON.stringify({ error: { message } }), { status: 400 });
+  const ai = createAiService(db, { fetchImpl: async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push([body.reasoning_effort, body.max_tokens, body.max_completion_tokens]);
+    if (body.model === 'old' && body.reasoning_effort) return refuse('Unrecognized request argument supplied: reasoning_effort');
+    if (body.model === 'old' && body.max_tokens) return refuse("Use 'max_completion_tokens' instead.");
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
+  } });
+  const { id } = ai.saveProvider({ name: 'x', base_url: 'https://api.avalai.ir/v1', api_key: 'aa-12345678' });
+  const run = (model, extra) => ai.runWith({ id: 'a', role: 'admin' }, { provider: id, model, kind: 'text', feature: 't', messages: [], maxTokens: 9, ...extra });
+  await run('new', { effort: 'low' });
+  await run('new', {});
+  assert.deepEqual(sent.splice(0), [['low', 9, undefined], [undefined, 9, undefined]]);
+  assert.equal((await run('old', { effort: 'low' })).text, 'ok');
+  assert.deepEqual(sent, [['low', 9, undefined], [undefined, 9, undefined], [undefined, undefined, 9]]);
+});

@@ -134,6 +134,7 @@ const input = image => ({
   kind: 'image',
   json: true,
   maxTokens: 12000,
+  effort: 'low',
   messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
 });
 
