@@ -28,10 +28,11 @@
 :where(html[dir="ltr"]) .table-search input{direction:ltr}
 :where(html[dir="ltr"]) thead th{text-align:left}
 :where(html[dir="ltr"]) .voice-mic-btn{right:10px;left:auto}
-:where(html[dir="ltr"]) .voice-status-label{right:48px;left:auto}
+:where(html[dir="ltr"]) .voice-status-label{right:54px;left:auto}
+:where(html[dir="ltr"]) .voice-mic-wide ~ .voice-status-label{right:112px;left:auto}
 :where(html[dir="ltr"]) .voice-debug-grid{text-align:right}
 @media(max-width:480px){
-  :where(html[dir="ltr"]) .voice-status-label{right:52px;left:auto}
+  :where(html[dir="ltr"]) .voice-status-label{right:54px;left:auto}
 }
 :where(html[dir="ltr"]) .form-input,:where(html[dir="ltr"]) .form-select,:where(html[dir="ltr"]) .form-textarea{direction:ltr}
 :where(html[dir="ltr"]) .ses-meta-toggle{text-align:left}
@@ -180,6 +181,13 @@
 :where(html[dir="ltr"]) .tp-msg{border-radius:12px 12px 12px 4px}
 :where(html[dir="ltr"]) .tp-msg.is-mine{border-radius:12px 12px 4px 12px}
 :where(html[dir="ltr"]) .tp-new-todo .todo-quick-box .form-textarea,:where(html[dir="ltr"]) .tp-new-todo .todo-quick-box.is-compact .form-textarea,:where(html[dir="ltr"]) .tp-new-todo .todo-quick-box.is-compact .form-textarea:focus{padding:11px 46px 11px 14px}
+@media (min-width:600px){
+  :where(html[dir="ltr"]) .tp-new-todo .todo-quick-box .form-textarea{padding-right:112px !important;padding-left:0 !important}
+}
+@media (max-width:599px){
+  :where(html[dir="ltr"]) .tp-new-todo .todo-quick-box .form-textarea{padding-right:54px !important;padding-left:0 !important}
+  :where(html[dir="ltr"]) .tp-new-todo .todo-quick-input .voice-status-label{right:54px;left:auto}
+}
 :where(html[dir="ltr"]) .tp-qhelp-btn{right:46px;left:auto}
 :where(html[dir="ltr"]) .tp-qhelp-btn.is-new::after{left:-2px;right:auto}
 :where(html[dir="ltr"]) .tp-new-todo .todo-quick-input textarea{padding-right:46px;padding-left:0}
