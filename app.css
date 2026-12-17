@@ -7876,6 +7876,8 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .invoice-photo-note { justify-content:space-between; color:var(--amber); }
 
 /* یادداشت بعد از تماس با هوش مصنوعی */
+#todo-ai-split { display:none; margin-top:6px; }
+.todo-quick-input.has-text ~ #todo-ai-split:not([hidden]) { display:block; }
 .ai-visit-btn { justify-content:center; color:var(--accent2); border-color:var(--accent2); }
 .student-todos h3 .ai-visit-btn { margin-inline-start:6px; }
 .visit-note-box { position:relative; margin:8px 0; }

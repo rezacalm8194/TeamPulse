@@ -37,6 +37,7 @@ const AI_ERRORS = {
   text_required: 'یک متن بنویس.',
   wish_required: 'خواسته‌ات را کمی کامل‌تر بنویس.',
   ai_bad_answer: 'پاسخ هوش مصنوعی کامل نبود. دوباره امتحان کن.',
+  no_tasks: 'در این متن کاری پیدا نشد.',
   ai_not_allowed: 'این قابلیت هنوز برای حساب تو باز نشده است.',
   image_required: 'یک عکس انتخاب کن.',
   invalid_image: 'این فایل عکس قابل خواندن نیست. عکس JPG یا PNG بفرست.',
@@ -330,7 +331,7 @@ let _goalAi = { wish: '', questions: [] };
 
 // خطاهایی که فقط مدیر سایت می‌تواند رفع کند، برای کاربر ساده گفته می‌شود.
 function _goalAiErrorText(body, status, manual = 'هدف را دستی بساز') {
-  const own = ['wish_required', 'text_required', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  const own = ['wish_required', 'text_required', 'no_tasks', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
   if (own.includes(body?.error)) return AI_ERRORS[body.error];
   return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا ' + manual + '.';
 }
@@ -503,11 +504,16 @@ async function _visitAiSubmit(button) {
   _visitAiReview(body);
 }
 
+// در فهرست کارها نام مشتری فقط از عنوان معلوم است؛ پرونده و بُرد همین پسوند را خودشان پنهان می‌کنند.
+function _visitTaskTitle(title) {
+  return _tpSearchNormalize(title).includes(_tpSearchNormalize(_visitAi.name)) ? title : title + ' — ' + _visitAi.name;
+}
+
 function _visitTaskHtml(task, i) {
   const when = _visitWhen(task.when);
   return `<div class="visit-task" data-visit-task="${i}" data-said="${escapeHtml(task.when)}" onchange="_visitTaskHint(${i})">
     <div class="visit-task-head"><input type="checkbox" data-visit-on checked aria-label="ساختن کار ${fa(i + 1)}">
-      <input class="form-input" data-visit-title maxlength="150" value="${escapeHtml(task.title)}" aria-label="عنوان کار ${fa(i + 1)}"></div>
+      <input class="form-input" data-visit-title maxlength="250" value="${escapeHtml(_visitTaskTitle(task.title))}" aria-label="عنوان کار ${fa(i + 1)}"></div>
     <div class="visit-task-when"><div>${calendarDateFieldHtml('visit-date-' + i, when.date, 'تاریخ', false)}</div>
       <div><label class="form-label" for="visit-time-${i}">ساعت (اختیاری)</label><input class="form-input" id="visit-time-${i}" type="time" dir="ltr" value="${when.time}"></div></div>
     <div class="visit-chips">${[[1, 'فردا'], [3, '۳ روز دیگر'], [7, 'هفته بعد']].map(([days, label]) => `<button type="button" class="btn btn-ghost btn-sm" onclick="_visitSetDate(${i},${days})">${label}</button>`).join('')}</div>
@@ -608,6 +614,59 @@ async function _visitAiSave(button) {
     openSessionGroups.add(sid);
     await renderSessions(currentStudentAccountSearch());
   }
+}
+
+// ── چند کار یک‌جا (فرم «کار جدید») ──
+// متن درهم به «هر خط یک کار» تبدیل می‌شود و همان پیش‌نمایش همیشگی فرم آن را نشان می‌دهد.
+
+let _todoAiOriginal = null;
+
+function _todoAiLine(task) {
+  const { date, time } = _visitWhen(task.when);
+  const days = date ? [0, 1].find(n => _jalaliKey(_quickTodoShiftDate(_todayJalali(), n)) === _jalaliKey(date)) : null;
+  const day = date ? ['امروز', 'فردا'][days] || fa(date) : '';
+  return [day, time ? 'ساعت ' + fa(time) : '', task.title].filter(Boolean).join(' ');
+}
+
+function _todoAiFill(text) {
+  const input = document.getElementById('todo-quick');
+  window._tpQuickListMode = _todoAiOriginal == null ? '' : 'lines';
+  window._quickTodoExtras = {};
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function splitTodosWithAi(button) {
+  const input = document.getElementById('todo-quick');
+  if (!input || button.disabled) return;
+  const label = text => { button.textContent = text; };
+  if (button.dataset.done) {
+    delete button.dataset.done;
+    const original = _todoAiOriginal;
+    _todoAiOriginal = null;
+    _todoAiFill(original);
+    return label('✨ کارهای این متن را جدا کن');
+  }
+  const text = input.value.trim();
+  if (text.length < 5) return showToast('اول کارها را بنویس.', 'error');
+  button.disabled = true;
+  label('در حال جدا کردن…');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/todo-split', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (!button.isConnected) return; // فرم بسته شده
+  button.disabled = false;
+  label('✨ کارهای این متن را جدا کن');
+  if (!res?.ok || !body) return showToast(_goalAiErrorText(body, res ? res.status : 503, 'هر کار را در یک خط بنویس'), 'error');
+  if (input.value.trim() !== text) return showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
+  _todoAiOriginal = text;
+  _todoAiFill(body.tasks.map(_todoAiLine).join('\n'));
+  button.dataset.done = '1';
+  label('↩ برگشت به متن خودم');
+  if (body.new_numbers) showToast('عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.', 'info');
 }
 
 // ── عکس فاکتور ──

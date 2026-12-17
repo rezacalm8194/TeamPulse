@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { parseVisitReply, readVisitRequest } = require('../utils/aiVisitNote');
+const { parseTodoReply, parseVisitReply, readVisitRequest } = require('../utils/aiVisitNote');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').replace(/\r\n/g, '\n');
 const code = expected => error => error.code === expected;
@@ -33,6 +33,14 @@ test('broken replies and empty text are refused', () => {
   assert.throws(() => readVisitRequest(undefined), code('text_required'));
   assert.throws(() => readVisitRequest({ text: ' a ' }), code('text_required'));
   assert.equal(readVisitRequest({ text: 'ا'.repeat(9000) }).text.length, 2000);
+});
+
+test('a loose text becomes separate tasks; an empty list is a clear error', () => {
+  const text = 'فردا ساعت ۱۰ به علی زنگ بزنم و فاکتور مینا را بفرستم';
+  const out = parseTodoReply(JSON.stringify({ tasks: [{ title: 'تماس با علی', when: 'فردا ساعت 10' }, { title: 'ارسال فاکتور مینا', when: 'سه‌شنبه' }] }), { text });
+  assert.deepEqual(out, { tasks: [{ title: 'تماس با علی', when: 'فردا ساعت 10' }, { title: 'ارسال فاکتور مینا', when: '' }], new_numbers: false });
+  assert.throws(() => parseTodoReply('{"tasks":[]}', { text }), code('no_tasks'));
+  assert.throws(() => parseTodoReply('نه', { text }), code('ai_bad_answer'));
 });
 
 function fn(source, name) {

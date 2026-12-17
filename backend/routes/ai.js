@@ -4,7 +4,7 @@ const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
-const { visitNote } = require('../utils/aiVisitNote');
+const { todoSplit, visitNote } = require('../utils/aiVisitNote');
 const { createAiJobs } = require('../utils/aiJobs');
 const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
@@ -59,5 +59,6 @@ router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoic
 router.get('/jobs/:id', auth, handle(req => jobs.read(req.user.id, req.params.id)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
+router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)));
 
 module.exports = router;

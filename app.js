@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpea33ae7b8a';
+const TP_ASSET_V = 'tpb99a40ed58';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openAiVisit'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openAiVisit', 'splitTodosWithAi'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',

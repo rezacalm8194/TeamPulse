@@ -6426,13 +6426,13 @@ function _splitQuickTodoLine(line) {
   return chunks.filter(Boolean);
 }
 
-function _splitQuickTodoChunks(text) {
+function _splitQuickTodoChunks(text, wholeLines) {
   const chunks = [];
   const lines = String(text || '').split(/\n+|؛|;/);
   for (const raw of lines) {
     const line = _quickTodoBareHourRewrite(_normalizeQuickTodoText(raw));
     if (!line) continue;
-    chunks.push(..._splitQuickTodoLine(line));
+    chunks.push(...(wholeLines ? [line] : _splitQuickTodoLine(line)));
   }
   return chunks;
 }
@@ -6558,7 +6558,8 @@ function _parseQuickTodosInner(text, defaults) {
     }
   }
   const seen = new Set();
-  return _splitQuickTodoChunks(text)
+  // «هر خط یک کار»: داخل خط دیگر جدا نمی‌شود.
+  return _splitQuickTodoChunks(text, !!defaults && defaults.listMode === 'lines')
     .map(chunk => {
       const item = _parseQuickTodoChunk(chunk, defaults || {});
       if (item) item.raw = chunk; // متن همین کار، برای پر کردن فرم همین نفر
@@ -7167,6 +7168,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         <textarea class="form-textarea" id="todo-quick" rows="2" oninput="_updateQuickTodoPreview()" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="${escapeHtml(_tpQuickPlaceholder())}"></textarea>
         <button type="button" class="tp-quick-send" id="tp-quick-send" onmousedown="event.preventDefault()" onclick="saveTodo()" aria-label="ذخیره">✓ ذخیره</button>
       </div>
+      <div id="todo-ai-split" data-ai-text${_aiTextHidden()}><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" onclick="splitTodosWithAi(this)">✨ کارهای این متن را جدا کن</button></div>
       <div id="tp-qhelp" class="tp-qhelp" hidden></div>
       <div id="todo-quick-preview"></div>
       ${_tpQuickOptsHtml()}
