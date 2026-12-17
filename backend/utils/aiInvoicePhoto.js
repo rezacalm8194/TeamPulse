@@ -37,13 +37,14 @@ function readImage(body) {
 
 const PROMPT = [
   'این عکس یک فاکتور، لیست بار یا سفارش فارسی است (چاپی یا دست‌نویس). آن را دقیق بخوان و فقط یک شیء JSON برگردان:',
-  '{"is_invoice":true,"currency":"rial|toman|unknown","customer":"","number":"","date":"","lines":[{"name":"","quantity":"","unit":"","unit_price":"","discount_percent":"","discount":"","total":"","unsure":false}],"discount":"","tax":"","total":"","total_words":""}',
+  '{"is_invoice":true,"handwritten":false,"currency":"rial|toman|unknown","customer":"","number":"","date":"","lines":[{"name":"","quantity":"","unit":"","unit_price":"","discount_percent":"","discount":"","total":"","unsure":false}],"discount":"","tax":"","total":"","total_words":""}',
   'قواعد:',
   '- هر ردیف جدول کالا یک عضو lines است، به همان ترتیب. هیچ ردیفی را جا نینداز و چیزی از خودت اضافه نکن. ردیف‌های خالی را نیاور.',
   '- همه عددها را با رقم لاتین و بدون جداکننده هزارگان بنویس، دقیقاً همان که روی کاغذ است. حساب نکن، اصلاح نکن و ریال و تومان را به هم تبدیل نکن؛ حتی اگر ضرب یا جمع غلط است. هرگز عددی را برای جور شدن جمع عوض نکن؛ کنترل جمع کار برنامه است.',
   '- در دست‌نویس فارسی، نقطه یا دایره کوچک صفر است و علامتی مثل «/-» یا «/ــ» بعد از عدد جزو عدد نیست. ۲ و ۳، و ۵ و ۰ را با دقت جدا کن.',
   '- در فاکتور دستی، ستون مبلغ گاهی خانه‌خانه است: هر خانه یک رقم است و نقطه داخل خانه یک صفر. همه صفرها را بشمار؛ مثلاً ۹، ۶ و چهار نقطه یعنی 960000.',
   '- total_words: مبلغ به حروف (مثل «دو میلیون و ...») را کلمه‌به‌کلمه از روی کاغذ بنویس، با واحد ریال یا تومان اگر دارد. از روی عدد نساز؛ اگر نوشته نشده یا خوانا نیست خالی بگذار.',
+  '- handwritten: اگر نام کالا یا عددهای ردیف‌ها با دست نوشته شده true، حتی اگر خود برگه فرم چاپی باشد.',
   '- name: نام کامل کالا با کد، مدل و اندازه. کد کالا یا شماره ردیف را جدا از نام نیاور.',
   '- quantity ستون تعداد است، نه کارتن یا بسته. unit همان واژه ستون واحد است (عدد، کیلو، متر...).',
   '- discount مبلغ تخفیف همان ردیف و discount_percent درصد آن است.',
@@ -127,6 +128,9 @@ function parseInvoiceReply(text) {
     .filter(raw => raw && typeof raw === 'object').map(parseLine)
     .filter(line => line.name || line.quantity !== null || line.unit_price !== null || line.total);
   if (!lines.length) throw new AiError('no_invoice_lines');
+  // در دست‌نویس، مدل رقم بدخوانده را با جمع و حتی با مبلغ به حروف هماهنگ می‌کند؛ پس هر ردیف را کاربر تأیید می‌کند.
+  const handwritten = data.handwritten === true;
+  if (handwritten) lines.forEach(line => line.issues.push('handwritten'));
   const net = lines.reduce((sum, l) => sum + (l.quantity ?? 0) * (l.unit_price ?? 0) - l.discount, 0);
   let total = number(data.total) || null;
   const tax = number(data.tax) || 0;
@@ -154,6 +158,7 @@ function parseInvoiceReply(text) {
   const date = latin(clean(data.date, 20)).match(/^(?:(1[34]\d\d|\d\d)[/\-.])?(\d{1,2})[/\-.](\d{1,2})$/);
   return {
     currency,
+    handwritten,
     customer: clean(data.customer, 80),
     number: clean(data.number, 30),
     date: date ? { year: date[1] ? Number(date[1].length === 2 ? '14' + date[1] : date[1]) : null, month: Number(date[2]), day: Number(date[3]) } : null,

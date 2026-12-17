@@ -1098,6 +1098,7 @@ const PHOTO_ISSUES = {
   price_from_total: 'قیمت واحد نوشته نشده بود؛ از تقسیم جمع ردیف به‌دست آمد',
   unsure: 'این ردیف در عکس خوب خوانا نبود',
   rounded: 'قیمت به تومان گرد شد',
+  handwritten: 'دست‌نویس است؛ نام، تعداد و قیمت را با کاغذ مقایسه کن',
 };
 let _invoicePhoto = null; // { url, invoice, unit }
 
@@ -1403,6 +1404,7 @@ function _renderInvoicePhotoPanel() {
         : ['good', `✓ جمع فاکتور با مبلغ پایین عکس می‌خواند: ${amount(written)}`];
   const customer = document.getElementById('invoice-customer');
   box.innerHTML = `<p><b>${fa(invoice.lines.length)} قلم از عکس وارد شد.</b> قبل از ثبت، با کاغذ مرور کن.</p>
+    ${invoice.handwritten ? '<p class="bad">این فاکتور دست‌نویس است و احتمال اشتباه زیاد است. این فقط یک پیش‌نویس است؛ هر ردیف را با کاغذ مقایسه و تأیید کن.</p>' : ''}
     <p class="${sum[0]}">${sum[1]}</p>
     ${checks ? `<p class="bad">${fa(checks)} ردیف علامت‌دار باید بررسی شود.</p>` : ''}
     ${invoice.issues.includes('tax') ? `<p class="bad">در عکس ${money(invoice.tax)} مالیات هست، ولی این فرم مالیات جدا ندارد.</p>` : ''}
@@ -1452,8 +1454,8 @@ async function _aiInvoiceBench(button) {
           if (!answer.ok) throw new Error(answer.status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(answer.body, answer.status));
           const { invoice, ms, usage } = answer.body;
           const price = (_aiState.models[slot.provider] || []).find(m => m.id === slot.model);
-          results.push({ ...tag, seconds: +(ms / 1000).toFixed(1), currency: invoice.currency, total: invoice.total, words: invoice.total_words,
-            sum_ok: !['total', 'no_total', 'words'].some(issue => invoice.issues.includes(issue)), flagged: invoice.lines.filter(l => l.issues.length).length,
+          results.push({ ...tag, seconds: +(ms / 1000).toFixed(1), currency: invoice.currency, total: invoice.total, words: invoice.total_words, handwritten: invoice.handwritten,
+            sum_ok: !['total', 'no_total', 'words'].some(issue => invoice.issues.includes(issue)), flagged: invoice.lines.filter(l => l.issues.some(issue => issue !== 'handwritten')).length,
             cost: price && price.input_price !== null && price.output_price !== null ? +((usage.input * price.input_price + usage.output * price.output_price) / 1e6).toFixed(5) : null,
             lines: invoice.lines.map(l => [l.name, l.quantity, l.unit_price, l.discount, l.total, l.issues.join(',')]) });
         } catch (error) {

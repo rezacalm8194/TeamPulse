@@ -133,3 +133,11 @@ test('a zero lost from every amount is caught by the words, and words repair a m
   assert.deepEqual(parse({ currency: 'rial', total: '138000', total_words: 'سیزده هزار و هشتصد تومان', lines }).issues, []);
   assert.deepEqual(parse({ currency: 'toman', total: '138000', total_words: 'ناخوانا', lines }).issues, []);
 });
+
+test('every handwritten row waits for the user even when all sums agree', () => {
+  const lines = [row('الف', '2', '39000', '78000'), row('ب', '1', '60000', '60000')];
+  const hand = parse({ handwritten: true, currency: 'toman', total: '138000', total_words: 'صد و سی و هشت هزار تومان', lines });
+  assert.deepEqual([hand.handwritten, hand.issues, hand.lines.map(l => l.issues)], [true, [], [['handwritten'], ['handwritten']]]);
+  const printed = parse({ total: '138000', lines });
+  assert.deepEqual([printed.handwritten, printed.lines.map(l => l.issues)], [false, [[], []]]);
+});
