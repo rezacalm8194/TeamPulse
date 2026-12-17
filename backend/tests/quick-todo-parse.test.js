@@ -74,6 +74,14 @@ test('quick todo parser reads date, time and duration from each line', () => {
   assert.equal(items[1].durationMin, 60);
 });
 
+test('a verb after تماس or زنگ stays in the same task', () => {
+  const ctx = load();
+  const titles = text => Array.from(ctx._parseQuickTodos(text, { todayJalali: TODAY }), i => i.title);
+  assert.deepEqual(titles('فردا ساعت ده به علی رضایی زنگ بزنم'), ['به علی رضایی زنگ بزنم']);
+  assert.deepEqual(titles('شنبه با مینا تماس بگیرم'), ['با مینا تماس بگیرم']);
+  assert.deepEqual(titles('خرید نان زنگ به علی'), ['خرید نان', 'زنگ به علی']);
+});
+
 test('quick todo parser splits one spoken line with two dates', () => {
   const ctx = load();
   const items = ctx._parseQuickTodos(

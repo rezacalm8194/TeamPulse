@@ -149,7 +149,7 @@ function _sessionTodayStripInner(sid,e){
   }
   if(ask){
     html+=`<div class="scn-today-ask" role="status"><span>${ask.manual?`یادداشت ${escapeHtml(sw)} امروز:`:`کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:`}</span>
-      <textarea class="form-input scn-quick-note" id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea>
+      <div class="scn-quick-note-box"><textarea class="form-input scn-quick-note" data-voice id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea></div>
       <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div>
       <button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="_sessAiVisit(event,${Number(sid)})">✨ مرتبش کن و پیگیری بساز</button></div>`;
   } else if(_sessAfterSaleFor(sid,e)){
@@ -165,6 +165,9 @@ function _sessionsRefreshTodayStrips(){
   const idx=_sessionsTodayTodoIndex();
   board.querySelectorAll('.scn-today[data-student-id]').forEach(el=>{
     const sid=Number(el.dataset.studentId); const e=idx.get(sid);
+    // وسط حرف زدن، کادر همان ستون عوض نشود
+    const note=el.querySelector('.scn-quick-note');
+    if(note&&_voiceSessions.has(note)&&Number(window._sessTodoAsk?.sid)===sid)return;
     el.innerHTML=_sessionTodayStripInner(sid,e);
     const col=el.closest('.session-column');
     if(col){
@@ -542,7 +545,12 @@ function _sessAiVisit(ev,sid){
   const a=window._sessTodoAsk||{}; const ta=document.getElementById('scn-quick-note-'+Number(sid));
   openAiVisit(Number(sid),ta?ta.value:'',a.manual&&Number(a.sid)===Number(sid)?a.autoTickId:null);
 }
-function _sessQuickNoteInput(el){const a=window._sessTodoAsk;if(a)a.draft=el.value;}
+function _sessQuickNoteInput(el){
+  const a=window._sessTodoAsk;if(!a||el.id!=='scn-quick-note-'+Number(a.sid))return;
+  a.draft=el.value;
+  // اگر بُرد وسط حرف زدن از نو رسم شده باشد، متن صدا در کادر تازه هم بیاید.
+  if(!el.isConnected){const now=document.getElementById(el.id);if(now)now.value=el.value;}
+}
 function _sessQuickNoteKey(ev,sid){
   if(!ev||ev.key!=='Enter'||ev.shiftKey||ev.isComposing)return;
   ev.preventDefault();_sessQuickSaveSession(ev,sid);
