@@ -5,6 +5,7 @@ const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
 const { todoSplit, visitNote } = require('../utils/aiVisitNote');
+const { transcribe, voiceTest } = require('../utils/aiVoice');
 
 const ai = createAiService(db);
 
@@ -50,7 +51,9 @@ router.post('/admin/try', handle(req => {
 }));
 
 // ── قابلیت‌های کاربران ──
-router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text') })));
+router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), voice: !!ai.available(req.user, 'voice') })));
+router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body)));
+router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
 router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)));

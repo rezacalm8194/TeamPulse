@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp2c7519ab43';
+const TP_ASSET_V = 'tpd4dd84360e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi'
+  'openAiAdmin', 'openGoalAi', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -13604,16 +13604,17 @@ function _studentTodosSectionHtml(studentId) {
   return `<section class="detail-section student-todos" id="student-todos-section" data-student-id="${sid}"><h3>🗓 کارها ${addBtn}</h3>${body}</section>`;
 }
 // دکمه‌های متنی هوش مصنوعی (data-ai-text) فقط وقتی دیده می‌شوند که سرور بگوید برای این کاربر روشن است.
-let _aiTextStatus = { user: '', at: 0, on: false };
+let _aiTextStatus = { user: '', at: 0, on: false, voice: false };
 function _aiTextHidden() {
   const user = String(_sbUser?.id || '');
   if (!user) return ' hidden';
-  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false };
+  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false, voice: false };
   if (Date.now() - _aiTextStatus.at > 5 * 60 * 1000) {
     _aiTextStatus.at = Date.now();
     _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
       if (!data || _aiTextStatus.user !== user) return;
       _aiTextStatus.on = data.text === true;
+      _aiTextStatus.voice = data.voice === true;
       document.querySelectorAll('[data-ai-text]').forEach(el => { el.hidden = !_aiTextStatus.on; });
     }).catch(() => {});
   }
@@ -36067,7 +36068,7 @@ class MediaRecorderVoiceEngine {
           });
       this._chunks = [];
       const mimeType = this._mimeType();
-      this._recorder = new MediaRecorder(this._stream, mimeType ? { mimeType } : undefined);
+      this._recorder = new MediaRecorder(this._stream, { ...(mimeType ? { mimeType } : {}), ...(this.useAi ? { audioBitsPerSecond: 32000 } : {}) });
       this._recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) this._chunks.push(e.data);
       };
@@ -36091,6 +36092,14 @@ class MediaRecorderVoiceEngine {
             return;
           }
           onStatus && onStatus('در حال تبدیل صدا به متن...');
+          if (this.useAi) {
+            const heard = await _aiTranscribe(blob);
+            if (heard.text) { onFinal && onFinal(heard.text); return; }
+            if (!heard.error) { onError && onError('empty-transcription'); return; }
+            // همان صدا به تبدیل‌گر خود سایت داده می‌شود؛ اگر آن هم نشد، علت اصلی گفته می‌شود.
+            const report = onError;
+            onError = () => report && report({ code: 'ai-voice-failed', message: heard.error });
+          }
           const fd = new FormData();
           const fileName = this._fileNameFor(blobType);
           fd.append('audio', blob, fileName);
@@ -36196,6 +36205,14 @@ class MediaRecorderVoiceEngine {
         }
       };
       this._recorder.start();
+      if (this.useAi) {
+        const recorder = this._recorder;
+        setTimeout(() => {
+          if (recorder.state === 'inactive') return;
+          recorder.stop();
+          showToast('هر بار تا دو دقیقه و نیم ضبط می‌شود. برای ادامه دوباره میکروفون را بزن.', 'info');
+        }, 150000);
+      }
       onStatus && onStatus('در حال ضبط... صحبت کنید');
     } catch(e) {
       const name = e && e.name;
@@ -36220,7 +36237,13 @@ class MediaRecorderVoiceEngine {
 }
 
 // نقطه‌ی Feature Flag: هر موتور جدیدی اضافه شد، فقط همین‌جا سوییچ کن
-function _createVoiceEngine() {
+function _createVoiceEngine(noAi = false) {
+  // اگر مدیر سایت برای «تبدیل صدا به متن» مدلی روشن کرده باشد، فارسی دقیق‌تر با همان نوشته می‌شود.
+  if (!noAi && _aiTextStatus.voice && _aiTextStatus.user === String(_sbUser?.id || '') && navigator.onLine && _voiceLangCode() === 'fa-IR') {
+    const ai = new MediaRecorderVoiceEngine();
+    ai.useAi = true;
+    if (ai.isSupported()) return ai;
+  }
   if (VOICE_CONFIG.engine === 'media') return new MediaRecorderVoiceEngine();
   if (VOICE_CONFIG.engine === 'webspeech') return new WebSpeechVoiceEngine();
   if (!_voiceIsIOS()) {
@@ -36524,7 +36547,7 @@ function _startIOSKeyboardDictation(el, btn, statusEl) {
   setTimeout(() => _setVoiceBtnState(btn, statusEl, 'idle', null), 6500);
 }
 
-function _toggleVoiceInput(el, btn, statusEl, debugEl) {
+function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
   const existing = _voiceSessions.get(el);
   if (existing) {
     existing.engine.stop();
@@ -36539,7 +36562,16 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl) {
     return;
   }
 
-  const engine = _createVoiceEngine();
+  const engine = _createVoiceEngine(noAi);
+  if (engine.useAi && !engine.allowed) {
+    let allowed = false;
+    try { allowed = !!localStorage.getItem('tp_ai_consent_v1:' + _sbUser.id); } catch (_) {}
+    if (!allowed) {
+      // بدون اجازه کاربر، همان تبدیل صدای قبلی کار می‌کند.
+      void _aiConsent().then(ok => { if (el.isConnected) _toggleVoiceInput(el, btn, statusEl, debugEl, !ok); });
+      return;
+    }
+  }
   if (!engine.isSupported()) {
     const msg = _voiceIsIOS()
       ? 'این مرورگر ضبط داخلی را پشتیبانی نمی‌کند؛ از دیکته کیبورد آیفون استفاده کن'
@@ -36632,6 +36664,8 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl) {
         msg = 'API اشتباه پیکربندی شده و به جای پاسخ JSON، صفحه HTML برگردانده است.';
       } else if (errCode === 'non-json-response') {
         msg = 'پاسخ سرور قابل خواندن نبود؛ status و responseText را در Debug ببین';
+      } else if (errCode === 'ai-voice-failed') {
+        msg = err.message;
       } else if (errCode === 'debug-report') {
         msg = 'گزارش Debug آماده شد؛ فایل‌های صدا را پخش کن';
       }
@@ -36652,6 +36686,7 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl) {
 function _attachVoiceButton(el) {
   if (!el || el.dataset.voiceReady || el.hasAttribute('data-no-voice')) return;
   el.dataset.voiceReady = '1';
+  _aiTextHidden(); // وضعیت تبدیل صدا پیش از زدن میکروفون معلوم باشد
 
   const parent = el.parentElement;
   if (!parent) return;
@@ -36711,10 +36746,10 @@ function _attachVoiceButton(el) {
 
 function _voiceScanAndAttach(root) {
   const scope = root || document;
-  const nodes = scope.querySelectorAll ? scope.querySelectorAll('textarea.form-textarea:not([data-voice-ready]):not([data-no-voice])') : [];
+  const nodes = scope.querySelectorAll ? scope.querySelectorAll('textarea:is(.form-textarea,[data-voice]):not([data-voice-ready]):not([data-no-voice])') : [];
   nodes.forEach(_attachVoiceButton);
   // اگر خودِ ریشه یک کادر متن باشد (مثلاً در حالت تمرکز)
-  if (scope.matches && scope.matches('textarea.form-textarea:not([data-voice-ready]):not([data-no-voice])')) {
+  if (scope.matches && scope.matches('textarea:is(.form-textarea,[data-voice]):not([data-voice-ready]):not([data-no-voice])')) {
     _attachVoiceButton(scope);
   }
 }
