@@ -205,6 +205,8 @@ const aiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'too_many_ai_requests' },
+  // پرسیدن نتیجه کار پس‌زمینه، درخواست تازه به هوش مصنوعی نیست.
+  skip: req => req.method === 'GET' && req.path.startsWith('/jobs/'),
 });
 const baleInvoiceLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

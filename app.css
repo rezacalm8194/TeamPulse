@@ -7875,6 +7875,20 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .modal:has(.goal-detail) .modal-actions .btn { white-space:nowrap; }
 @media (max-width:480px) { .modal:has(.goal-detail) .modal-actions { gap:2px; } .modal:has(.goal-detail) .modal-actions .btn-primary { min-width:100px; } .modal:has(.goal-detail) .modal-actions .btn-ghost { padding-inline:8px; } }
 
+/* ── فاکتور از عکس ── */
+#invoice-photo { margin-bottom:14px; }
+#invoice-photo[hidden] { display:none; }
+#invoice-photo p { margin:6px 0; font-size:12.5px; line-height:1.9; color:var(--text2); }
+#invoice-photo p.good { color:var(--green); }
+#invoice-photo p.bad { color:var(--amber); }
+#invoice-photo img { display:block; max-width:100%; max-height:260px; border-radius:8px; border:1px solid var(--border); }
+#invoice-photo img.full { max-height:none; }
+#invoice-photo summary { cursor:pointer; padding:8px 0; font-size:12.5px; }
+.invoice-photo-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+#invoice-lines fieldset.invoice-photo-check { border-color:var(--amber); }
+.invoice-photo-note, .invoice-photo-product { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; font-size:12px; line-height:1.8; color:var(--text2); }
+.invoice-photo-note { justify-content:space-between; color:var(--amber); }
+
 /* یادداشت بعد از تماس با هوش مصنوعی */
 #todo-ai-split { display:none; margin-top:6px; }
 .todo-quick-input.has-text ~ #todo-ai-split:not([hidden]) { display:block; }
