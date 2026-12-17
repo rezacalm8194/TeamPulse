@@ -1,0 +1,48 @@
+const router = require('express').Router();
+const db = require('../config/database');
+const auth = require('../middleware/auth');
+const { logger } = require('../utils/logger');
+const { AiError, createAiService } = require('../utils/aiProviders');
+
+const ai = createAiService(db);
+
+function adminOnly(req, res, next) {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'forbidden' });
+  next();
+}
+
+const handle = fn => async (req, res) => {
+  try {
+    res.json(await fn(req));
+  } catch (error) {
+    if (error instanceof AiError) {
+      return res.status(error.status).json({ error: error.code, detail: error.detail || undefined });
+    }
+    logger.error('ai_route_failed', { requestId: req.requestId, path: req.path, error });
+    res.status(500).json({ error: 'ai_internal' });
+  }
+};
+
+const overview = () => ({ settings: ai.getSettings(), providers: ai.listProviders(), usage: ai.usage() });
+
+router.use('/admin', auth, adminOnly);
+router.get('/admin', handle(() => overview()));
+router.put('/admin/settings', handle(req => { ai.saveSettings(req.body); return overview(); }));
+router.post('/admin/providers', handle(req => ({ provider: ai.saveProvider(req.body) })));
+router.delete('/admin/providers/:id', handle(req => { ai.deleteProvider(req.params.id); return { success: true }; }));
+router.get('/admin/providers/:id/models', handle(async req => ({ models: await ai.listModels(req.params.id) })));
+router.post('/admin/test', handle(req => ai.testConnection(req.user, req.body || {})));
+// امتحان مسیر کامل (کلید اصلی، سقف و سرویس پشتیبان) با متن دلخواه مدیر
+router.post('/admin/try', handle(req => {
+  const text = String(req.body?.text || '').trim().slice(0, 1000);
+  if (!text) throw new AiError('text_required', 400);
+  return ai.run(req.user, {
+    feature: 'admin_try',
+    messages: [
+      { role: 'system', content: 'به فارسی روان و کوتاه پاسخ بده.' },
+      { role: 'user', content: text },
+    ],
+  });
+}));
+
+module.exports = router;

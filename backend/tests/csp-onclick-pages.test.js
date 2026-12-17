@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const FILES = ['app.html', 'app.js', 'app-extra.js', 'app-finance.js', 'app-suppliers.js', 'app-partylinks.js', 'app-banksms.js', 'app-sessions.js', 'app-todos.js'];
+const FILES = ['app.html', 'app.js', 'app-extra.js', 'app-finance.js', 'app-suppliers.js', 'app-partylinks.js', 'app-banksms.js', 'app-ai.js', 'app-sessions.js', 'app-todos.js'];
 
 function loadBinder() {
   const htmlStore = new WeakMap();

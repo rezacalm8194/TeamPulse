@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp46a050bfa8';
+const TP_ASSET_V = 'tp87d44af9b4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -73,6 +73,9 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 [
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
+[
+  'openAiAdmin'
+].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
   '_openTodo135Picker', '_assignTodo135Slot', '_assignHabitTo135Slot', '_clearTodo135Slot', '_addTodoTo135Slot',
@@ -33294,6 +33297,7 @@ async function renderAdminPanel() {
       <div class="admin-actions" aria-label="اقدامات اصلی مدیریت">
         <button class="btn btn-primary" onclick="_adminOpenCreateUser()">＋ افزودن کاربر</button>
         <button class="btn btn-ghost" onclick="_adminOpenFinance()">💰 مالی</button>
+        <button class="btn btn-ghost" onclick="openAiAdmin()">🤖 هوش مصنوعی</button>
         <button class="btn btn-ghost" onclick="_adminExportAll()">📊 خروجی Excel</button>
         <button class="btn btn-ghost" onclick="_adminNotifyAll()">🔔 ارسال اعلان</button>
         <button class="btn btn-ghost" onclick="renderAdminPanel()">↻ بروزرسانی اطلاعات</button>

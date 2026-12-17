@@ -199,6 +199,13 @@ const speechLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'too_many_speech_requests' },
 });
+const aiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'too_many_ai_requests' },
+});
 const baleInvoiceLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
@@ -241,6 +248,7 @@ if (!staging) {
   app.use('/api/reminders', require('./routes/reminders'));
 }
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/ai', aiLimiter, require('./routes/ai'));
 if (!staging) {
   app.use('/api/google', require('./routes/google'));
   app.use('/api/speech', speechLimiter, require('./routes/speech'));
