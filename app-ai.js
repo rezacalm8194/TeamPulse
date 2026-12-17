@@ -159,7 +159,7 @@ function _aiRenderPanel() {
     </div>
     <div class="detail-section">
       <h3 style="margin-bottom:4px">سنجش خواندن فاکتور</h3>
-      <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:0 0 8px">چند عکس انتخاب کن تا مدل اصلی و پشتیبانِ «خواندن عکس» روی همه مقایسه شوند. چیزی ثبت نمی‌شود. هر عکس برای هر مدل دو بار خوانده می‌شود: ساده، و با تکه‌های بزرگ‌شده.</p>
+      <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:0 0 8px">چند عکس انتخاب کن تا مدل اصلی و پشتیبانِ «خواندن عکس» روی همه مقایسه شوند. چیزی ثبت نمی‌شود. هر عکس برای هر مدل یک درخواست است.</p>
       <button class="btn btn-ghost btn-sm" onclick="_aiInvoiceBench(this)">انتخاب عکس‌ها</button>
       <div id="ai-bench" role="status" style="font-size:12px;line-height:1.9;margin-top:8px;overflow-x:auto"></div>
     </div>
@@ -1139,39 +1139,6 @@ async function _shrinkPhoto(file) {
   throw new Error(AI_ERRORS.image_too_large);
 }
 
-// کل برگه + نیمه بالا و پایینِ بزرگ‌شده، همه زیر سقف یک درخواست
-async function _photoWithParts(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const { naturalWidth: w, naturalHeight: h } = image;
-    const draw = (top, height, width, quality) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(width);
-      canvas.height = Math.round(height * width / w);
-      const context = canvas.getContext('2d');
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(image, 0, top, w, height, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', quality);
-    };
-    const full = draw(0, h, Math.min(w, 1280 * Math.min(1, w / h)), .6);
-    const half = h * .56;
-    for (const [width, quality] of [[1800, .75], [1700, .65], [1500, .6], [1300, .55], [1100, .5]]) {
-      const parts = [draw(0, half, Math.min(width, w * 2), quality), draw(h - half, half, Math.min(width, w * 2), quality)];
-      if (full.length + parts[0].length + parts[1].length <= PHOTO_MAX_CHARS) return { image: full, parts };
-    }
-  } catch (_) {
-    throw new Error(AI_ERRORS.invalid_image);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-  throw new Error(AI_ERRORS.image_too_large);
-}
-
 // کار را شروع می‌کند و تا آماده شدن نتیجه می‌پرسد. همیشه { ok, status, body } برمی‌گرداند.
 async function _aiJob(path, data, alive) {
   const call = async (url, options) => {
@@ -1428,7 +1395,9 @@ function _renderInvoicePhotoPanel() {
   const now = totals ? totals.total_amount + invoice.tax / divisor : null;
   const amount = value => fmt(Math.round(value)) + ' ' + _invoicePhotoCurrency();
   // گرد کردن ریال به تومان در هر ردیف کمتر از یک واحد اثر دارد.
-  const sum = written === null ? ['', 'جمع کل در عکس خوانده نشد؛ مبلغ نهایی را خودت با کاغذ مقایسه کن.']
+  const sum = invoice.issues.includes('words')
+    ? ['bad', `جمع به عدد ${amount(written)} خوانده شد، ولی مبلغ به حروف ${amount(invoice.total_words / divisor)} است. شاید همه مبلغ‌ها یک صفر کم یا زیاد دارند؛ با کاغذ مقایسه کن.`]
+    : written === null ? ['', 'جمع کل در عکس خوانده نشد؛ مبلغ نهایی را خودت با کاغذ مقایسه کن.']
     : now === null ? ['bad', `پایین عکس ${amount(written)} نوشته شده. اول ردیف‌های ناقص را کامل کن.`]
       : Math.abs(now - written) > lines.length ? ['bad', `جمع فاکتور ${amount(now)} است، ولی پایین عکس ${amount(written)} نوشته شده (اختلاف ${amount(Math.abs(now - written))}). ${checks ? 'ردیف‌های علامت‌دار را ببین.' : 'شاید ردیفی جا افتاده، عددی اشتباه خوانده شده یا جمع خود کاغذ غلط است.'}`]
         : ['good', `✓ جمع فاکتور با مبلغ پایین عکس می‌خواند: ${amount(written)}`];
@@ -1465,26 +1434,26 @@ async function _aiInvoiceBench(button) {
     const results = [];
     const draw = waiting => {
       out.innerHTML = `<table style="width:100%;border-collapse:collapse;text-align:right"><thead><tr>${['عکس', 'مدل', 'قلم', 'جمع', 'ردیف مشکوک', 'ثانیه', 'هزینه (دلار)'].map(h => `<th style="padding:4px 6px;font-weight:700">${h}</th>`).join('')}</tr></thead><tbody>
-        ${results.map(r => `<tr style="border-top:1px solid var(--border)"><td style="padding:4px 6px">${fa(r.photo)}</td><td dir="ltr" style="padding:4px 6px">${escapeHtml(r.model)}${r.way ? ' · ' + escapeHtml(r.way) : ''}</td>${r.error
+        ${results.map(r => `<tr style="border-top:1px solid var(--border)"><td style="padding:4px 6px">${fa(r.photo)}</td><td dir="ltr" style="padding:4px 6px">${escapeHtml(r.model)}</td>${r.error
     ? `<td colspan="5" style="padding:4px 6px;color:var(--red)">${escapeHtml(r.error)}</td>`
     : `<td style="padding:4px 6px">${fa(r.lines.length)}</td><td style="padding:4px 6px;color:${r.sum_ok ? 'var(--green)' : 'var(--red)'}">${r.sum_ok ? '✓ می‌خواند' : '✕ نمی‌خواند'}</td><td style="padding:4px 6px">${fa(r.flagged)}</td><td style="padding:4px 6px">${fa(r.seconds)}</td><td style="padding:4px 6px">${r.cost === null ? '—' : fa(r.cost)}</td>`}</tr>`).join('')}
         </tbody></table>${waiting ? `<p>${escapeHtml(waiting)}</p>` : '<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="_aiCopyBench()">کپی نتیجه (بدون نام مشتری)</button>'}`;
       window._aiBenchResults = results;
     };
     for (const [index, file] of files.entries()) {
-      let ways;
-      try { ways = [['ساده', { image: await _shrinkPhoto(file) }], ['بزرگ', await _photoWithParts(file)]]; } catch (error) { results.push({ photo: index + 1, model: '', error: error.message }); continue; }
-      for (const [slot, [way, data]] of slots.flatMap(slot => ways.map(item => [slot, item]))) {
+      let image;
+      try { image = await _shrinkPhoto(file); } catch (error) { results.push({ photo: index + 1, model: '', error: error.message }); continue; }
+      for (const slot of slots) {
         if (!out.isConnected) return;
-        const tag = { photo: index + 1, file: file.name, model: slot.model, way };
-        draw(`عکس ${fa(index + 1)} از ${fa(files.length)} با ${slot.model} (${way})…`);
+        const tag = { photo: index + 1, file: file.name, model: slot.model };
+        draw(`عکس ${fa(index + 1)} از ${fa(files.length)} با ${slot.model}…`);
         try {
-          const answer = await _aiJob('/admin/invoice-test', { ...slot, ...data }, () => out.isConnected);
+          const answer = await _aiJob('/admin/invoice-test', { ...slot, image }, () => out.isConnected);
           if (!answer.ok) throw new Error(answer.status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(answer.body, answer.status));
           const { invoice, ms, usage } = answer.body;
           const price = (_aiState.models[slot.provider] || []).find(m => m.id === slot.model);
-          results.push({ ...tag, seconds: +(ms / 1000).toFixed(1), currency: invoice.currency, total: invoice.total,
-            sum_ok: !invoice.issues.includes('total') && !invoice.issues.includes('no_total'), flagged: invoice.lines.filter(l => l.issues.length).length,
+          results.push({ ...tag, seconds: +(ms / 1000).toFixed(1), currency: invoice.currency, total: invoice.total, words: invoice.total_words,
+            sum_ok: !['total', 'no_total', 'words'].some(issue => invoice.issues.includes(issue)), flagged: invoice.lines.filter(l => l.issues.length).length,
             cost: price && price.input_price !== null && price.output_price !== null ? +((usage.input * price.input_price + usage.output * price.output_price) / 1e6).toFixed(5) : null,
             lines: invoice.lines.map(l => [l.name, l.quantity, l.unit_price, l.discount, l.total, l.issues.join(',')]) });
         } catch (error) {

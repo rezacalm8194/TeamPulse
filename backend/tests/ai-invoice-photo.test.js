@@ -114,16 +114,22 @@ test('the photo only fills the form; finalising stays with the user', () => {
   assert.match(read('app.js'), /invoice-photo-check'\)\);\s+if \(unchecked\)/);
 });
 
-test('enlarged parts travel with the full page and are validated the same way', async () => {
-  const { invoicePhotoTest } = require('../utils/aiInvoicePhoto');
-  const jpeg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(40)]).toString('base64');
-  let content;
-  const ai = { runWith: async (user, sent) => { content = sent.messages[0].content; return { text: '{"is_invoice":true,"lines":[{"name":"a","quantity":"1","unit_price":"5","total":"5"}],"total":"5"}', ms: 1 }; } };
-  await invoicePhotoTest(ai, {}, { image: jpeg, parts: [jpeg, jpeg] })();
-  assert.equal(content.filter(c => c.type === 'image_url').length, 3);
-  await invoicePhotoTest(ai, {}, { image: jpeg })();
-  assert.equal(content.filter(c => c.type === 'image_url').length, 1);
-  for (const parts of ['x', [1], ['data:text/html;base64,AAAA'], [jpeg, jpeg, jpeg, jpeg]]) {
-    assert.throws(() => invoicePhotoTest(ai, {}, { image: jpeg, parts }), e => ['invalid_image', 'image_required'].includes(e.code));
-  }
+test('the amount in words is read strictly', () => {
+  const { amountInWords } = require('../utils/aiInvoicePhoto');
+  for (const [text, amount, unit] of [
+    ['دو میلیون و چهارصد و هشتاد هزار تومان', 2480000, 'toman'], ['دومیلیون', null], ['چهار میلیون و سیصد و هفتاد هزارتومان', 4370000, 'toman'],
+    ['دویست و نود و چهار میلیون و هشتصد و هشتاد هزار و چهارصد ریال', 294880400, 'rial'], ['هزار و صد', 1100, ''], ['سه صد هزار', 300000, ''],
+    ['پانصد و هفتاد و شش ميليون و هشت‌صد و بيست هزار ريال', 576820000, 'rial'], ['یک میلیارد و هجده میلیون', 1018000000, ''], ['', null], ['constructor', null], ['دو میلیون و ؟', null],
+  ]) assert.deepEqual(amountInWords(text), amount === null ? null : { amount, unit }, text);
+});
+
+test('a zero lost from every amount is caught by the words, and words repair a misread total', () => {
+  const lines = [row('تیرامیسو', '2', '39000', '78000'), row('مارکیک', '2', '30000', '60000')];
+  const lost = parse({ currency: 'toman', total: '138000', total_words: 'یک میلیون و سیصد و هشتاد هزار تومان', lines });
+  assert.deepEqual([lost.issues, lost.total, lost.total_words], [['words'], 138000, 1380000]);
+  const digit = parse({ currency: 'toman', total: '188000', total_words: 'صد و سی و هشت هزار تومان', lines });
+  assert.deepEqual([digit.issues, digit.total], [[], 138000]);
+  assert.deepEqual(parse({ currency: 'toman', total: '', total_words: 'صد و سی و هشت هزار تومان', lines }).issues, []);
+  assert.deepEqual(parse({ currency: 'rial', total: '138000', total_words: 'سیزده هزار و هشتصد تومان', lines }).issues, []);
+  assert.deepEqual(parse({ currency: 'toman', total: '138000', total_words: 'ناخوانا', lines }).issues, []);
 });
