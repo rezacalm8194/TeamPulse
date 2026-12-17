@@ -258,6 +258,7 @@ function deleteAccountRows(db, accountId, { deleteWorkspaceDocumentsForAccount }
   deleteByAccount('reminders');
   deleteByAccount('staff_payments');
   deleteByAccount('files');
+  deleteByAccount('ai_usage');
   if (hasTable(db, 'shared_files')) {
     db.prepare('DELETE FROM shared_files WHERE owner_account_id=?').run(accountId);
   }
