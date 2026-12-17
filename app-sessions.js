@@ -371,6 +371,7 @@ function _sessFinPopup(ev,sid){
   if(_sessFinCanRecord())btns.push({label:'💳 ثبت دریافت',cls:'btn-primary',action:'_sessFinAddPayment()'});
   if(_sessFinCanRecord()&&typeof openBalePaymentRequest==='function'&&payAmount>0)btns.push({label:'🔗 بله‌پی',cls:'btn-ghost',action:'_sessFinBaleRequest()'});
   if(_sessFinCanRecord())btns.push({label:'🛒 فروش',cls:'btn-ghost',action:'_sessFinNewSale()'});
+  if(payAmount>0)btns.push({label:'💬 پیام یادآوری',cls:'btn-ghost',action:`openCustomerMessage(${sid},'pay')`});
   btns.push({label:'📑 صورتحساب',cls:'btn-ghost',action:'_sessFinStatement()'});
   openModal(`💰 ${escapeHtml(name)}`,`<div class="sess-fin-pop">
     <div class="sess-fin-bal">مانده‌ی حساب: ${bal}</div>
@@ -723,6 +724,7 @@ async function renderSessions(search = '') {
               <button type="button" onclick="_sessOpenPrep(event,${g.student_id},null)">📋 آمادگی ${META.sessionSingular||'جلسه'}</button>
               ${_sessFinCanRecord() ? `<button type="button" onclick="_sessNewPayment(${g.student_id})">💳 دریافت جدید</button>
               <button type="button" onclick="_sessNewSale(${g.student_id})">🛒 فروش جدید</button>` : ''}
+              <button type="button" onclick="openCustomerMessage(${g.student_id})">💬 پیام به این ${_entityWord()}</button>
               <button type="button" onclick="_sessAddTodoForCustomer(${g.student_id})">✅ کار برای این ${_entityWord()}</button>
               <button type="button" onclick="openTopics(${g.student_id}, ${_nameArg})">📌 موضوعات مهم</button>
               <button type="button" onclick="openKeyEvents(${g.student_id}, ${_nameArg})">🌟 رویدادهای مهم</button>

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd4dd84360e';
+const TP_ASSET_V = 'tp939723ff04';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe'
+  'openAiAdmin', 'openGoalAi', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -13592,7 +13592,7 @@ function _studentTodosSectionHtml(studentId) {
   const seenUp = new Set();
   const up = upcoming.filter(x => { const key = x.t.recurrence_parent_id || x.t.id; if (seenUp.has(key)) return false; seenUp.add(key); return true; }).slice(0, 5);
   const recentDone = done.filter(x => x.k !== todayKey).slice(0, 8);
-  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="openAiVisit(${sid})">✨ بگو چه شد</button>`;
+  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="openAiVisit(${sid})">✨ بگو چه شد</button><button type="button" class="btn btn-ghost btn-sm student-message-btn" onclick="openCustomerMessage(${sid})">💬 پیام</button>`;
   let body = '';
   if (now.length) body += `<div class="student-todos-group">${now.map(x => _studentTodoItemHtml(x.t, x.state, sid)).join('')}</div>`;
   if (up.length) body += `<div class="student-todos-label">بعدی</div><div class="student-todos-group">${up.map(x => _studentTodoItemHtml(x.t, 'upcoming', sid)).join('')}</div>`;
@@ -36293,7 +36293,7 @@ function _voiceLangCode() {
 // یک session فعال به‌ازای هر textarea (اجازه‌ی ضبط هم‌زمان چند فیلد را می‌دهد)
 const _voiceSessions = new WeakMap();
 
-const _VOICE_ICON_MIC = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
+const _VOICE_ICON_MIC = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
 const _VOICE_ICON_STOP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
 const _VOICE_ICON_WARN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
 
@@ -36303,7 +36303,7 @@ function _setVoiceBtnState(btn, statusEl, state, label) {
   else if (state === 'error') { btn.classList.add('voice-error'); btn.innerHTML = _VOICE_ICON_WARN; btn.title = 'خطا در ورودی صوتی'; }
   else {
     btn.innerHTML = _VOICE_ICON_MIC;
-    btn.title = 'ورودی صوتی (تبدیل گفتار به متن)';
+    btn.title = 'به‌جای نوشتن، حرف بزن';
   }
   if (statusEl) {
     if (label) {
@@ -36696,8 +36696,11 @@ function _attachVoiceButton(el) {
 
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'voice-mic-btn';
-  btn.title = 'ورودی صوتی (تبدیل گفتار به متن)';
+  // در کادرهای اصلی، کنار آیکن نوشته هم می‌آید تا کارش معلوم باشد.
+  const wide = el.hasAttribute('data-voice') || ['f-ses-note', 'visit-ai-text', 'todo-quick'].includes(el.id);
+  btn.className = 'voice-mic-btn' + (wide ? ' voice-mic-wide' : '');
+  btn.title = 'به‌جای نوشتن، حرف بزن';
+  btn.setAttribute('aria-label', 'نوشتن با صدا');
   btn.innerHTML = _VOICE_ICON_MIC;
 
   const statusEl = document.createElement('span');

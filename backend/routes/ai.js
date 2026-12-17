@@ -5,6 +5,7 @@ const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
 const { todoSplit, visitNote } = require('../utils/aiVisitNote');
+const { customerMessage } = require('../utils/aiMessage');
 const { transcribe, voiceTest } = require('../utils/aiVoice');
 
 const ai = createAiService(db);
@@ -56,6 +57,7 @@ router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
+router.post('/customer-message', auth, handle(req => customerMessage(ai, req.user, req.body)));
 router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)));
 
 module.exports = router;
