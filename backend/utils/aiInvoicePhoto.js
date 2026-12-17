@@ -40,7 +40,7 @@ const PROMPT = [
   '{"is_invoice":true,"currency":"rial|toman|unknown","customer":"","number":"","date":"","lines":[{"name":"","quantity":"","unit":"","unit_price":"","discount_percent":"","discount":"","total":"","unsure":false}],"discount":"","tax":"","total":""}',
   'قواعد:',
   '- هر ردیف جدول کالا یک عضو lines است، به همان ترتیب. هیچ ردیفی را جا نینداز و چیزی از خودت اضافه نکن. ردیف‌های خالی را نیاور.',
-  '- همه عددها را با رقم لاتین و بدون جداکننده هزارگان بنویس، دقیقاً همان که روی کاغذ است. حساب نکن، اصلاح نکن و ریال و تومان را به هم تبدیل نکن؛ حتی اگر ضرب یا جمع غلط است.',
+  '- همه عددها را با رقم لاتین و بدون جداکننده هزارگان بنویس، دقیقاً همان که روی کاغذ است. حساب نکن، اصلاح نکن و ریال و تومان را به هم تبدیل نکن؛ حتی اگر ضرب یا جمع غلط است. هرگز عددی را برای جور شدن جمع عوض نکن؛ کنترل جمع کار برنامه است.',
   '- در دست‌نویس فارسی، نقطه یا دایره کوچک صفر است و علامتی مثل «/-» یا «/ــ» بعد از عدد جزو عدد نیست. ۲ و ۳، و ۵ و ۰ را با دقت جدا کن.',
   '- name: نام کامل کالا با کد، مدل و اندازه. کد کالا یا شماره ردیف را جدا از نام نیاور.',
   '- quantity ستون تعداد است، نه کارتن یا بسته. unit همان واژه ستون واحد است (عدد، کیلو، متر...).',
@@ -129,13 +129,22 @@ function parseInvoiceReply(text) {
   };
 }
 
-const input = image => ({
+// بخش‌های بزرگ‌شده همان عکس (اختیاری) برای خواناتر شدن رقم‌های ریز
+function readParts(body) {
+  if (body?.parts === undefined) return [];
+  if (!Array.isArray(body.parts) || body.parts.length > 3) throw new AiError('invalid_image', 400);
+  return body.parts.map(image => readImage({ image }));
+}
+const PARTS_NOTE = '\nعکس اول کل برگه است و عکس‌های بعدی تکه‌های بزرگ‌شده همان برگه، از بالا به پایین و کمی روی هم. رقم‌ها را از تکه‌های بزرگ بخوان و هر ردیف را فقط یک بار بیاور.';
+const picture = url => ({ type: 'image_url', image_url: { url, detail: 'high' } });
+
+const input = (image, parts = []) => ({
   feature: 'invoice_photo',
   kind: 'image',
   json: true,
   maxTokens: 12000,
   effort: 'low',
-  messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
+  messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT + (parts.length ? PARTS_NOTE : '') }, picture(image), ...parts.map(picture)] }],
 });
 
 // عکس نادرست همین‌جا رد می‌شود؛ خواندن، کار پس‌زمینه است.
@@ -150,8 +159,9 @@ function invoicePhoto(ai, user, body) {
 // سنجش یک مدل مشخص در پنل مدیر
 function invoicePhotoTest(ai, user, body) {
   const image = readImage(body);
+  const parts = readParts(body);
   return async () => {
-    const { text, ms, usage } = await ai.runWith(user, { ...input(image), feature: 'admin_invoice_test', provider: body.provider, model: body.model });
+    const { text, ms, usage } = await ai.runWith(user, { ...input(image, parts), feature: 'admin_invoice_test', provider: body.provider, model: body.model });
     return { invoice: parseInvoiceReply(text), ms, usage };
   };
 }

@@ -113,3 +113,17 @@ test('the photo only fills the form; finalising stays with the user', () => {
   assert.doesNotMatch(source, /saveInvoiceForm|_requestInvoiceAction|_db\.invoices/);
   assert.match(read('app.js'), /invoice-photo-check'\)\);\s+if \(unchecked\)/);
 });
+
+test('enlarged parts travel with the full page and are validated the same way', async () => {
+  const { invoicePhotoTest } = require('../utils/aiInvoicePhoto');
+  const jpeg = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(40)]).toString('base64');
+  let content;
+  const ai = { runWith: async (user, sent) => { content = sent.messages[0].content; return { text: '{"is_invoice":true,"lines":[{"name":"a","quantity":"1","unit_price":"5","total":"5"}],"total":"5"}', ms: 1 }; } };
+  await invoicePhotoTest(ai, {}, { image: jpeg, parts: [jpeg, jpeg] })();
+  assert.equal(content.filter(c => c.type === 'image_url').length, 3);
+  await invoicePhotoTest(ai, {}, { image: jpeg })();
+  assert.equal(content.filter(c => c.type === 'image_url').length, 1);
+  for (const parts of ['x', [1], ['data:text/html;base64,AAAA'], [jpeg, jpeg, jpeg, jpeg]]) {
+    assert.throws(() => invoicePhotoTest(ai, {}, { image: jpeg, parts }), e => ['invalid_image', 'image_required'].includes(e.code));
+  }
+});
