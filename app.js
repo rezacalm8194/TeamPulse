@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc168992788';
+const TP_ASSET_V = 'tpb8abc997a1';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -36746,10 +36746,10 @@ function _attachVoiceButton(el) {
 
 function _voiceScanAndAttach(root) {
   const scope = root || document;
-  const nodes = scope.querySelectorAll ? scope.querySelectorAll('textarea.form-textarea:not([data-voice-ready]):not([data-no-voice])') : [];
+  const nodes = scope.querySelectorAll ? scope.querySelectorAll('textarea:is(.form-textarea,[data-voice]):not([data-voice-ready]):not([data-no-voice])') : [];
   nodes.forEach(_attachVoiceButton);
   // اگر خودِ ریشه یک کادر متن باشد (مثلاً در حالت تمرکز)
-  if (scope.matches && scope.matches('textarea.form-textarea:not([data-voice-ready]):not([data-no-voice])')) {
+  if (scope.matches && scope.matches('textarea:is(.form-textarea,[data-voice]):not([data-voice-ready]):not([data-no-voice])')) {
     _attachVoiceButton(scope);
   }
 }
