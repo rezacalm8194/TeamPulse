@@ -442,13 +442,7 @@ async function _aiVoiceRun(engine, index, work) {
 
 function _aiVoiceByModel(slot, blob, index) {
   return _aiVoiceRun(slot.model, index, async () => {
-    const audio = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error(AI_ERRORS.invalid_audio));
-      reader.readAsDataURL(blob);
-    });
-    return (await _aiRequest('/voice-test', 'POST', { ...slot, audio })).text;
+    return (await _aiRequest('/voice-test', 'POST', { ...slot, audio: await _aiAudioUrl(blob) })).text;
   });
 }
 
@@ -462,7 +456,7 @@ function _aiVoiceBySite(blob, index) {
       res = await _apiFetch('/api/speech/transcribe', { method: 'POST', body: form, timeoutMs: 58000, headers: { Authorization: 'Bearer ' + _getApiAuthToken() } });
     } catch (_) { throw new Error('پاسخ نداد.'); }
     const body = await res.json().catch(() => null);
-    if (!res.ok || !body) throw new Error(res.status === 404 ? 'روی این سایت بسته است؛ روی سایت اصلی سنجیده می‌شود.' : 'خطا داد' + (body?.error ? ' (' + body.error + ')' : '') + '.');
+    if (!res.ok || !body) throw new Error(res.status === 404 || body?.error === 'disabled_in_staging' ? 'روی این سایت بسته است؛ روی سایت اصلی سنجیده می‌شود.' : 'خطا داد' + (body?.error ? ' (' + body.error + ')' : '') + '.');
     return body.text || '';
   });
 }
@@ -474,6 +468,30 @@ async function _aiVoiceCopy() {
   } catch (_) {
     showToast('کپی نشد؛ از صفحه عکس بگیر.', 'error');
   }
+}
+
+// ── میکروفون برنامه ──
+
+// { text } یا { error }. خطا را میکروفون با تبدیل‌گر خود سایت جبران می‌کند.
+async function _aiTranscribe(blob) {
+  try {
+    const type = blob.type.split(';')[0];
+    const res = await _apiFetch('/api/ai/transcribe', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ audio: await _aiAudioUrl(new Blob([blob], { type })) }) });
+    const body = await res.json().catch(() => null);
+    if (res.ok && typeof body?.text === 'string') return { text: body.text.trim() };
+    return { error: ['audio_required', 'audio_too_large', 'daily_limit'].includes(body?.error) ? AI_ERRORS[body.error] : 'تبدیل صدا الان در دسترس نیست. کمی بعد امتحان کن یا بنویس.' };
+  } catch (_) {
+    return { error: 'ارتباط با سرور برقرار نشد.' };
+  }
+}
+
+function _aiAudioUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error(AI_ERRORS.invalid_audio));
+    reader.readAsDataURL(blob);
+  });
 }
 
 // ── اجازه کاربر ──

@@ -6341,10 +6341,12 @@ function _quickTodoTokenSpecs() {
     { type: 'time', re: new RegExp('^\\d{1,2}\\s*' + period) },
     { type: 'time', re: /^(?:1[3-9]|2[0-3])(?!\s*(?:دقیقه|ساعت|روز|ماه|سال|\d))/ },
     { type: 'time', re: /^\d+(?:\.\d+)?\s*(?:دقیقه|ساعت)(?!\s*\d)/ },
-    { type: 'title', re: /^(?:جلسه|تماس|زنگ|قرار)\s+(?:با\s+)?\S+/ },
+    { type: 'title', re: new RegExp('^(?:جلسه|تماس|زنگ|قرار)' + _QUICK_TODO_VERB_NEXT + '\\s+(?:با\\s+)?\\S+') },
   ];
 }
 
+// «به علی زنگ بزنم»، «با مینا تماس بگیرم»: این کلمه‌ها ادامه همان کارند، نه شروع کار بعدی.
+var _QUICK_TODO_VERB_NEXT = '(?!\\s+(?:بزن|زد|می|نمی|بگیر|گرفت|بذار|بگذار|گذاشت|دار|داشت|کن|کرد|شد|شود|بشه|هست|است)[\\u0600-\\u06FF]*)';
 function _quickTodoMatchAt(line, index) {
   const raw = String(line || '').slice(index);
   const ws = raw.match(/^\s*/);
@@ -6390,7 +6392,7 @@ function _splitQuickTodoLine(line) {
   };
   for (const tok of tokens) {
     if (tok.type === 'title') {
-      const named = /^(?:جلسه|تماس|زنگ|قرار)(?:\s+با)?/.test(tok.text);
+      const named = new RegExp('^(?:جلسه|تماس|زنگ|قرار)' + _QUICK_TODO_VERB_NEXT).test(tok.text);
       if (title && named) {
         emit();
         parts = pending.concat([tok.text]);

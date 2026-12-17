@@ -5,7 +5,7 @@ const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
 const { todoSplit, visitNote } = require('../utils/aiVisitNote');
-const { voiceTest } = require('../utils/aiVoice');
+const { transcribe, voiceTest } = require('../utils/aiVoice');
 const { createAiJobs } = require('../utils/aiJobs');
 const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
@@ -54,7 +54,8 @@ router.post('/admin/try', handle(req => {
 }));
 
 // ── قابلیت‌های کاربران ──
-router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image') })));
+router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image'), voice: !!ai.available(req.user, 'voice') })));
+router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body)));
 router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoicePhotoTest(ai, req.user, req.body || {}))));
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
 router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoicePhoto(ai, req.user, req.body))));

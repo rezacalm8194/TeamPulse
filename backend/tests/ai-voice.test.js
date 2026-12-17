@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const Database = require('better-sqlite3');
-const { readAudio, voiceTest } = require('../utils/aiVoice');
+const { readAudio, transcribe, voiceTest } = require('../utils/aiVoice');
 const { createAiService } = require('../utils/aiProviders');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').replace(/\r\n/g, '\n');
@@ -32,6 +32,22 @@ test('the chosen model receives the recording and only the text comes back', asy
   assert.match(sent.url, /\/audio\/transcriptions$/);
   assert.equal(sent.form.get('model'), 'gpt-transcribe');
   assert.equal(sent.form.get('file').size, 2000);
+});
+
+test('the microphone uses the saved voice model, falls back, and follows the audience setting', async t => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  const models = [];
+  const ai = createAiService(db, { fetchImpl: async (url, init) => {
+    models.push(init.body.get('model'));
+    return init.body.get('model') === 'main' ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ text: 'سلام' }));
+  } });
+  const { id } = ai.saveProvider({ name: 'x', base_url: 'https://api.avalai.ir/v1', api_key: 'aa-12345678' });
+  ai.saveSettings({ enabled: true, audience: 'admin', daily_per_user: 5, monthly_total: 5, routes: { voice: { provider: id, model: 'main', backup_provider: id, backup_model: 'backup' } } });
+  assert.deepEqual([ai.available({ id: 'a', role: 'admin' }, 'voice'), ai.available({ id: 'u', role: 'owner' }, 'voice')], [true, false]);
+  assert.deepEqual(await transcribe(ai, { id: 'a', role: 'admin' }, { audio: audio() }), { text: 'سلام' });
+  assert.deepEqual(models, ['main', 'backup']);
+  await assert.rejects(transcribe(ai, { id: 'u', role: 'owner' }, { audio: audio() }), code('ai_not_allowed'));
 });
 
 test('the score ignores spacing and how numbers are written', () => {
@@ -62,4 +78,7 @@ test('every feature that sends user content asks once first', () => {
     assert.ok(ask < body.search(/_apiFetch\(|_visitRequest\(|_aiJob\(/), name);
   }
   assert.match(read('privacy.html'), /هوش مصنوعی/);
+  const app = read('app.js');
+  const toggle = app.slice(app.indexOf('function _toggleVoiceInput('), app.indexOf('function _attachVoiceButton('));
+  assert.ok(toggle.indexOf('_aiConsent()') > 0 && toggle.indexOf('_aiConsent()') < toggle.indexOf('engine.start('));
 });

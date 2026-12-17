@@ -1,6 +1,6 @@
 'use strict';
 
-// سنجش تبدیل صدا به متن (فقط مدیر سایت): یک صدای کوتاه با یک مدل مشخص. صدا ذخیره نمی‌شود.
+// تبدیل صدا به متن. صدا فقط برای همان درخواست در حافظه می‌ماند و ذخیره نمی‌شود.
 
 const { AiError } = require('./aiProviders');
 
@@ -18,10 +18,18 @@ function readAudio(value) {
   return { buffer, type: 'audio/' + match[1], name: 'voice.' + extension };
 }
 
+// دکمه میکروفون برنامه
+async function transcribe(ai, user, body) {
+  const audio = readAudio(body?.audio);
+  const { text } = await ai.run(user, { kind: 'voice', feature: 'voice', audio });
+  return { text: text.slice(0, 8000) };
+}
+
+// سنجش یک مدل مشخص (فقط مدیر سایت)
 async function voiceTest(ai, user, body) {
   const audio = readAudio(body?.audio);
   const { text, ms } = await ai.runWith(user, { provider: body.provider, model: body.model, kind: 'voice', feature: 'admin_voice_test', audio });
   return { text: text.slice(0, 2000), ms };
 }
 
-module.exports = { readAudio, voiceTest };
+module.exports = { readAudio, transcribe, voiceTest };
