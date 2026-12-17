@@ -7860,3 +7860,26 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .modal-actions .goal-delete-btn { color:var(--red); }
 .modal:has(.goal-detail) .modal-actions .btn { white-space:nowrap; }
 @media (max-width:480px) { .modal:has(.goal-detail) .modal-actions { gap:2px; } .modal:has(.goal-detail) .modal-actions .btn-primary { min-width:100px; } .modal:has(.goal-detail) .modal-actions .btn-ghost { padding-inline:8px; } }
+
+/* یادداشت بعد از تماس با هوش مصنوعی */
+#todo-ai-split { display:none; margin-top:6px; }
+.todo-quick-input.has-text ~ #todo-ai-split:not([hidden]) { display:block; }
+.ai-visit-btn { justify-content:center; color:var(--accent2); border-color:var(--accent2); }
+.student-todos h3 .ai-visit-btn { margin-inline-start:6px; }
+.visit-note-box { position:relative; margin:8px 0; }
+.tp-free-tasks { display:flex; flex-direction:column; gap:4px; margin-bottom:8px; }
+.tp-free-task { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; min-height:32px; border:1px solid var(--border2); border-radius:8px; background:var(--bg2); color:var(--text2); font-family:var(--font); font-size:12px; text-align:start; cursor:pointer; }
+.tp-free-task span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tp-free-task small { flex-shrink:0; color:var(--text3); }
+.tp-free-task.is-on { border-color:var(--green); background:rgba(62,207,142,.16); color:var(--text); }
+.session-editor-modal .ses-composer.has-ai .session-note-wrap { flex:0 0 auto !important; height:auto !important; min-height:0 !important; }
+.session-editor-modal .ses-composer.has-ai #f-ses-note { flex:none !important; height:170px !important; min-height:170px !important; }
+.visit-first { margin-top:0; padding-top:0; border-top:0; }
+.visit-task { padding:10px; margin-bottom:10px; border:1px solid var(--border2); border-radius:10px; }
+.visit-task-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.visit-task-head .form-input { flex:1; min-width:0; }
+.visit-task-when { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.visit-chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.visit-task .goal-hint { margin:0; }
+.visit-open { display:flex; align-items:flex-start; gap:8px; padding:6px 0; font-size:13px; cursor:pointer; }
+.visit-open small { color:var(--text3); }

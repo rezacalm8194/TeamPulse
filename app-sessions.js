@@ -150,7 +150,8 @@ function _sessionTodayStripInner(sid,e){
   if(ask){
     html+=`<div class="scn-today-ask" role="status"><span>${ask.manual?`یادداشت ${escapeHtml(sw)} امروز:`:`کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:`}</span>
       <textarea class="form-input scn-quick-note" id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea>
-      <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div></div>`;
+      <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div>
+      <button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="_sessAiVisit(event,${Number(sid)})">✨ مرتبش کن و پیگیری بساز</button></div>`;
   } else if(_sessAfterSaleFor(sid,e)){
     // بعد از فروش از همین بُرد (۱۴۰۵/۰۹/۱۹): مشتری‌ای که جلسه‌ی بعدی ندارد ← پیشنهاد گذاشتن جلسه در فهرست کارها.
     html+=`<div class="scn-today-ask scn-after-sale" role="status"><span>🛒 فروش ثبت شد. ${escapeHtml(sw)} بعدی رو توی فهرست کارها بذارم؟</span><div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessPlanNextMeeting(event,${Number(sid)})">+ گذاشتن ${escapeHtml(sw)} بعدی</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessAfterSaleDismiss(event)">نه</button></div></div>`;
@@ -535,6 +536,12 @@ async function _sessAutoTickTodo(id){
 }
 // _sessSessionTitleFromTask در app.js است (داشبورد هم از آن استفاده می‌کند).
 // یادداشت سریع: جلسه با عنوان همان کار و تاریخ امروز، بدون فرم کامل (۱۴۰۵/۰۹/۱۹).
+// همان متن کادر با هوش مصنوعی به یادداشت مرتب و کار پیگیری تبدیل می‌شود (app-ai.js).
+function _sessAiVisit(ev,sid){
+  try{ev&&ev.stopPropagation();}catch(_){}
+  const a=window._sessTodoAsk||{}; const ta=document.getElementById('scn-quick-note-'+Number(sid));
+  openAiVisit(Number(sid),ta?ta.value:'',a.manual&&Number(a.sid)===Number(sid)?a.autoTickId:null);
+}
 function _sessQuickNoteInput(el){const a=window._sessTodoAsk;if(a)a.draft=el.value;}
 function _sessQuickNoteKey(ev,sid){
   if(!ev||ev.key!=='Enter'||ev.shiftKey||ev.isComposing)return;

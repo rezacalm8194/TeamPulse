@@ -77,7 +77,8 @@ test('a goal without a chosen deadline stays open-ended instead of ending today'
 });
 
 test('the AI module only opens a draft; saving stays in the goal form', () => {
-  const source = read('app-ai.js');
+  const all = read('app-ai.js');
+  const source = all.slice(0, all.indexOf('let _visitAi'));
   assert.doesNotMatch(source, /_db\.(?:goals|habits|todos)|_save\(/);
   assert.match(source, /openAddGoal\(\{/);
   assert.match(read('app-extra.js'), /const habits = _commitGoalAiHabits\(goal\.id\);\s+_save\(\);/);

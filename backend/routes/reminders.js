@@ -635,7 +635,7 @@ router.post('/resubscribe', (req, res) => {
         }
       }
     });
-    tx();
+    tx.immediate();
     res.json({ success: true, moved: rows.length });
   } catch (e) {
     console.error('[Push] resubscribe failed:', e.message);

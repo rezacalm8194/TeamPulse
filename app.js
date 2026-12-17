@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp103446e1a0';
+const TP_ASSET_V = 'tp2c7519ab43';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi'
+  'openAiAdmin', 'openGoalAi', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -13592,7 +13592,7 @@ function _studentTodosSectionHtml(studentId) {
   const seenUp = new Set();
   const up = upcoming.filter(x => { const key = x.t.recurrence_parent_id || x.t.id; if (seenUp.has(key)) return false; seenUp.add(key); return true; }).slice(0, 5);
   const recentDone = done.filter(x => x.k !== todayKey).slice(0, 8);
-  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button>`;
+  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="openAiVisit(${sid})">✨ بگو چه شد</button>`;
   let body = '';
   if (now.length) body += `<div class="student-todos-group">${now.map(x => _studentTodoItemHtml(x.t, x.state, sid)).join('')}</div>`;
   if (up.length) body += `<div class="student-todos-label">بعدی</div><div class="student-todos-group">${up.map(x => _studentTodoItemHtml(x.t, 'upcoming', sid)).join('')}</div>`;
@@ -13602,6 +13602,22 @@ function _studentTodosSectionHtml(studentId) {
     window._tpStudentTodosLoading = _ensureDocumentParts(['todos']).catch(() => {}).then(() => _studentTodosRefresh()).finally(() => { window._tpStudentTodosLoading = null; });
   }
   return `<section class="detail-section student-todos" id="student-todos-section" data-student-id="${sid}"><h3>🗓 کارها ${addBtn}</h3>${body}</section>`;
+}
+// دکمه‌های متنی هوش مصنوعی (data-ai-text) فقط وقتی دیده می‌شوند که سرور بگوید برای این کاربر روشن است.
+let _aiTextStatus = { user: '', at: 0, on: false };
+function _aiTextHidden() {
+  const user = String(_sbUser?.id || '');
+  if (!user) return ' hidden';
+  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false };
+  if (Date.now() - _aiTextStatus.at > 5 * 60 * 1000) {
+    _aiTextStatus.at = Date.now();
+    _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
+      if (!data || _aiTextStatus.user !== user) return;
+      _aiTextStatus.on = data.text === true;
+      document.querySelectorAll('[data-ai-text]').forEach(el => { el.hidden = !_aiTextStatus.on; });
+    }).catch(() => {});
+  }
+  return _aiTextStatus.on ? '' : ' hidden';
 }
 function _studentTodosRefresh() {
   const el = document.getElementById('student-todos-section');
@@ -15779,6 +15795,7 @@ function _sessionEditorFieldsHtml(opts) {
         <textarea class="form-textarea" id="f-ses-note" rows="6" placeholder="خلاصه جلسه، موضوع بحث، نکات گفته‌شده..." aria-label="توضیحات جلسه" data-no-autogrow onpaste="pasteRichClipboard(event, 'f-ses-note')">${escapeHtml(opts.note || '')}</textarea>
       </div>
 
+      ${opts.aiBlock || ''}
       <div class="ses-sec">
         <div class="ses-sec-tabs" role="tablist">
           <button type="button" class="ses-sec-tab" data-tab="fu" role="tab" aria-selected="false" onclick="_setSesSecTab('fu')">
@@ -15893,7 +15910,10 @@ async function openAddSessionGeneral(presetStudentId = null, presetTitle = '') {
   openModal(title, `
     <div id="ses-presummary-container">${preSummary}</div>
     ${_sessionEditorFieldsHtml({
-      studentName: initStudent ? `${initStudent.name} ${initStudent.lname}` : '',
+      aiBlock: `<div class="form-group full" data-ai-text${_aiTextHidden()}>
+        <button type="button" class="btn btn-ghost btn-sm ai-visit-btn" onclick="fillSessionWithAi(this)">✨ مرتبش کن و پیگیری بساز</button>
+        <div id="ses-ai-panel"></div></div>`,
+      studentName: initStudent ? `${initStudent.name || ''} ${initStudent.lname || ''}`.trim() : '',
       date: formatJalali(...todayJalali()),
       importance: 'normal',
       showStudentStatic: !!presetStudentId,
@@ -15926,7 +15946,7 @@ async function openAddSessionGeneral(presetStudentId = null, presetTitle = '') {
           </div>`,
     })}
   `, [
-    { label: 'ثبت جلسه', cls: 'btn-primary', action: `saveSessionGeneral()` },
+    { label: `ثبت ${META.sessionSingular || 'جلسه'}`, cls: 'btn-primary', action: `saveSessionGeneral()` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ], { fullPage: true, overlayClass: 'session-editor-modal' });
   initDatePickers();
@@ -16172,6 +16192,9 @@ async function saveSessionGeneral() {
   const studentId = +document.getElementById('f-ses-student')?.value;
   const date = document.getElementById('f-ses-date')?.value;
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
+  // کارهای پیگیری که هوش مصنوعی در همین فرم پیشنهاد داده (app-ai.js)
+  const aiPlan = document.getElementById('visit-error') ? _visitReadPlan(studentId) : null;
+  if (aiPlan === false) return;
   const title = document.getElementById('f-ses-title')?.value || '';
   const note = _appendSessionTimerToNote(document.getElementById('f-ses-note')?.value);
   const addAsTopic = document.getElementById('f-ses-add-topic')?.checked;
@@ -16204,7 +16227,8 @@ async function saveSessionGeneral() {
     await window.api.topics.add({ student_id: studentId, date, title, text: note });
   }
   closeModal();
-  showToast(`${META.sessionSingular||'جلسه'} ثبت شد ✓`, 'success');
+  if (aiPlan) await _visitCommitPlan(studentId, aiPlan);
+  else showToast(`${META.sessionSingular||'جلسه'} ثبت شد ✓`, 'success');
   openSessionGroups.add(studentId);
   // From the dashboard stay on the dashboard (re-render it so the new
   // session shows up); everywhere else keep the old sessions-page behavior.
@@ -16231,7 +16255,7 @@ async function openEditSession(sessionId) {
   openModal(`ویرایش ${META.sessionSingular||'جلسه'}<div id="ses-modal-subtitle" style="font-size:11px;font-weight:500;color:var(--text3);margin-top:2px">${_entityWord()}: ${escapeHtml(student.name)} ${escapeHtml(student.lname)}</div>`, `
     <div id="ses-presummary-container">${preSummary}</div>
     ${_sessionEditorFieldsHtml({
-      studentName: `${student.name} ${student.lname}`,
+      studentName: `${student.name || ''} ${student.lname || ''}`.trim(),
       date: session.date_jalali,
       importance: session.importance === 'key' ? 'key' : 'normal',
       rating: session.rating || '',
@@ -20365,7 +20389,7 @@ function _onSesStudentChangeRebuildPeriods(selectEl) {
   const preContainer = document.getElementById('ses-presummary-container');
   const subtitle = document.getElementById('ses-modal-subtitle');
   const student = (allStudents || []).find(s => s.id === studentId);
-  if (subtitle && student) subtitle.textContent = `${_entityWordPlain()}: ${student.name} ${student.lname}`;
+  if (subtitle && student) subtitle.textContent = `${_entityWordPlain()}: ${student.name || ''} ${student.lname || ''}`.trim();
   if (preContainer && studentId) {
     _buildPreSessionSummary(studentId).then(html => { preContainer.innerHTML = html; });
   }

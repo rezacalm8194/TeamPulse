@@ -37,6 +37,7 @@ const AI_ERRORS = {
   text_required: 'یک متن بنویس.',
   wish_required: 'خواسته‌ات را کمی کامل‌تر بنویس.',
   ai_bad_answer: 'پاسخ هوش مصنوعی کامل نبود. دوباره امتحان کن.',
+  no_tasks: 'در این متن کاری پیدا نشد.',
   ai_not_allowed: 'این قابلیت هنوز برای حساب تو باز نشده است.',
   too_many_ai_requests: 'درخواست‌ها زیاد شد. چند دقیقه بعد دوباره امتحان کن.',
 };
@@ -52,7 +53,8 @@ async function _aiRequest(path, method = 'GET', data) {
   let res;
   let body = null;
   try {
-    res = await _apiFetch('/api/ai/admin' + path, { method, ...(data ? { body: JSON.stringify(data) } : {}) });
+    // آزمایش متن ممکن است تا پاسخ مدل پشتیبان طول بکشد.
+    res = await _apiFetch('/api/ai/admin' + path, { method, timeoutMs: 58000, ...(data ? { body: JSON.stringify(data) } : {}) });
     body = await res.json().catch(() => null);
   } catch (_) {
     throw new Error('ارتباط با سرور برقرار نشد.');
@@ -314,10 +316,10 @@ async function _aiDeleteProvider(id) {
 let _goalAi = { wish: '', questions: [] };
 
 // خطاهایی که فقط مدیر سایت می‌تواند رفع کند، برای کاربر ساده گفته می‌شود.
-function _goalAiErrorText(body, status) {
-  const own = ['wish_required', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+function _goalAiErrorText(body, status, manual = 'هدف را دستی بساز') {
+  const own = ['wish_required', 'text_required', 'no_tasks', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
   if (own.includes(body?.error)) return AI_ERRORS[body.error];
-  return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا هدف را دستی بساز.';
+  return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا ' + manual + '.';
 }
 
 function openGoalAi() {
@@ -360,7 +362,7 @@ async function _goalAiSubmit(button) {
     await _tpEnsureExtra();
     // فقط بخش‌های بارشده به سرور همگام می‌شوند.
     await _ensureDocumentParts(['goals', 'todos', 'habits', 'habit_logs']);
-    res = await _apiFetch('/api/ai/goal-plan', { method: 'POST', body: JSON.stringify({
+    res = await _apiFetch('/api/ai/goal-plan', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({
       wish: _goalAi.wish, answers, categories: GOAL_CATEGORY_PRESETS.map(c => c.label),
     }) });
     body = await res.json().catch(() => null);
@@ -407,4 +409,323 @@ function _goalAiReview(plan) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="_goalAiWishForm()">تغییر خواسته</button></div>`,
     ai_habits_html: _goalAiHabitsHtml(plan.habits),
   });
+}
+
+// ── بعد از تماس یا مراجعه چه شد؟ ──
+// متن آزاد ← پیش‌نویس یادداشت + کارهای پیگیری. تاریخ‌ها را همین برنامه حساب می‌کند، نه مدل؛
+// و تا کاربر «ثبت» نزند چیزی ذخیره نمی‌شود.
+
+let _visitAi = null; // { sid, text, tickId, open }
+
+const _visitWord = () => META.sessionSingular || 'جلسه';
+
+// «شنبه صبح» ← تاریخ دقیق. ساعت فقط وقتی می‌آید که گفته شده باشد.
+function _visitWhen(phrase, past = false) {
+  if (!phrase) return { date: '', time: '' };
+  const today = _todayJalali();
+  let text = _normalizeQuickTodoText(phrase);
+  if (past && /پریروز/.test(text)) return { date: _quickTodoShiftDate(today, -2), time: '' };
+  if (past && /دیروز|دیشب/.test(text)) return { date: _quickTodoShiftDate(today, -1), time: '' };
+  const count = { یک: 1, یه: 1, دو: 2, سه: 3, چهار: 4 };
+  text = text.replace(/امشب/g, 'امروز')
+    .replace(/(\d+|یک|یه|دو|سه|چهار)\s*هفته\s*(?:ی\s*)?(?:دیگه|دیگر|بعد|آینده)/, (_, n) => (count[n] || Number(n)) * 7 + ' روز دیگه')
+    .replace(/(\d+\s*)?(ماه|سال)\s*(?:ی\s*)?(?:دیگه|دیگر|بعد|آینده)/, (_, n, unit) => (n || '1 ') + unit + ' دیگه')
+    .replace(/آخر\s*(?:این\s*)?هفته/, 'پنجشنبه');
+  text = _quickTodoBareHourRewrite(text);
+  const found = _extractQuickTodoDate(text, {});
+  const { time } = _extractQuickTodoTime(found.rest);
+  let date = found.dateJalali;
+  const isToday = date && _jalaliKey(date) === _jalaliToday();
+  if (past && date && _jalaliKey(date) > _jalaliToday()) date = _quickTodoShiftDate(_jalaliParse(date), -7);
+  // شنبه بگوید «شنبه زنگ می‌زنم» یعنی شنبه بعد.
+  else if (!past && isToday && /شنبه|جمعه/.test(text) && !/امروز|\d{4}/.test(text)) date = _quickTodoShiftDate(today, 7);
+  if (!past && date && _jalaliKey(date) < _jalaliToday()) date = '';
+  return { date, time };
+}
+
+// کارهای باز همین مشتری، تا پیگیری دوباره ساخته نشود. یادآورهای خودکار مالی جدا هستند.
+function _visitOpenTodos(sid) {
+  return _studentTodoRows(sid)
+    .filter(t => !_studentTodoDone(t) && !t.archived && !t._snapshot && !t._occurrence && !String(t.source || '').startsWith('auto_') && _studentTodoDate(t))
+    .sort((a, b) => _jalaliKey(_studentTodoDate(a)) - _jalaliKey(_studentTodoDate(b))).slice(0, 4);
+}
+
+function openAiVisit(sid, text = '', tickId = null) {
+  const student = (_db.students || []).find(s => Number(s.id) === Number(sid));
+  if (!student) return showToast('این فرد پیدا نشد', 'error');
+  _visitAi = { sid: Number(sid), name: `${student.name || ''} ${student.lname || ''}`.trim(), text: String(text).trim(), tickId };
+  _visitAiForm();
+  if (_visitAi.text.length >= 5) return _visitAiSubmit(document.querySelector('.modal-actions .btn-primary'));
+}
+
+function _visitAiForm() {
+  openModal('✨ با ' + escapeHtml(_visitAi.name) + ' چه شد؟', `
+    <div class="form-group"><textarea class="form-textarea" id="visit-ai-text" rows="5" maxlength="2000" aria-label="شرح ${escapeHtml(_visitWord())}" placeholder="همان‌طور که تعریف می‌کنی بنویس. مثلاً: زنگ زدم، قیمت پرسید، گفت با همسرش صحبت می‌کند. شنبه صبح زنگ بزنم. نمونه‌کار هم بفرستم.">${escapeHtml(_visitAi.text)}</textarea></div>
+    <p class="goal-hint" style="margin-top:8px">یادداشت ${escapeHtml(_visitWord())} و کارهای پیگیری آماده می‌شود و قبل از ثبت می‌بینی. این متن برای سرویس هوش مصنوعی فرستاده می‌شود.</p>
+    <div id="visit-ai-status" role="status" style="font-size:12.5px;line-height:1.9"></div>`,
+  [{ label: 'آماده کن', cls: 'btn-primary', action: '_visitAiSubmit(this)' }, { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+async function _visitRequest(text) {
+  try {
+    await Promise.all([_tpEnsureChunk('app-todos.js'), _tpEnsureChunk('app-sessions.js')]);
+    // فقط بخش‌های بارشده به سرور همگام می‌شوند.
+    await _ensureDocumentParts(['sessions', 'todos']);
+    const res = await _apiFetch('/api/ai/visit-note', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text, word: _visitWord() }) });
+    const body = await res.json().catch(() => null);
+    return { ok: res.ok && !!body, status: res.status, body };
+  } catch (_) {
+    return { ok: false, status: 503, body: null };
+  }
+}
+
+async function _visitAiSubmit(button) {
+  if (!button || button.disabled) return;
+  const visit = _visitAi;
+  const status = document.getElementById('visit-ai-status');
+  const say = (text, color) => { status.textContent = text; status.style.color = color; };
+  visit.text = document.getElementById('visit-ai-text').value.trim();
+  if (visit.text.length < 5) return say('چند کلمه بنویس که چه شد.', 'var(--red)');
+  button.disabled = true;
+  say('در حال آماده کردن… معمولاً چند ثانیه طول می‌کشد.', 'var(--text2)');
+  const { ok, status: code, body } = await _visitRequest(visit.text);
+  if (!status.isConnected || _visitAi !== visit) return; // پنجره بسته شده
+  button.disabled = false;
+  if (!ok) return say(_goalAiErrorText(body, code, 'یادداشت را دستی ثبت کن'), 'var(--red)');
+  _visitAiReview(body);
+}
+
+// در فهرست کارها نام مشتری فقط از عنوان معلوم است؛ پرونده و بُرد همین پسوند را خودشان پنهان می‌کنند.
+function _visitTaskTitle(title) {
+  return _tpSearchNormalize(title).includes(_tpSearchNormalize(_visitAi.name)) ? title : title + ' — ' + _visitAi.name;
+}
+
+function _visitTaskHtml(task, i) {
+  const when = _visitWhen(task.when);
+  return `<div class="visit-task" data-visit-task="${i}" data-said="${escapeHtml(task.when)}" onchange="_visitTaskHint(${i})">
+    <div class="visit-task-head"><input type="checkbox" data-visit-on checked aria-label="ساختن کار ${fa(i + 1)}">
+      <input class="form-input" data-visit-title maxlength="250" value="${escapeHtml(_visitTaskTitle(task.title))}" aria-label="عنوان کار ${fa(i + 1)}"></div>
+    <div class="visit-task-when"><div>${calendarDateFieldHtml('visit-date-' + i, when.date, 'تاریخ', false)}</div>
+      <div><label class="form-label" for="visit-time-${i}">ساعت (اختیاری)</label><input class="form-input" id="visit-time-${i}" type="time" dir="ltr" value="${when.time}"></div></div>
+    <div class="visit-chips">${[[1, 'فردا'], [3, '۳ روز دیگر'], [7, 'هفته بعد']].map(([days, label]) => `<button type="button" class="btn btn-ghost btn-sm" onclick="_visitSetDate(${i},${days})">${label}</button>`).join('')}</div>
+    <div class="goal-hint" data-visit-hint></div></div>`;
+}
+
+function _visitTaskHint(i) {
+  const row = document.querySelector(`[data-visit-task="${i}"]`);
+  if (!row) return;
+  const date = readCalendarDateField('visit-date-' + i);
+  const said = row.dataset.said ? ` · گفتی: «${row.dataset.said}»` : '';
+  const hint = row.querySelector('[data-visit-hint]');
+  hint.textContent = date ? `${jalaliWeekdayName(date) || ''} ${DateService.disp(date)}${said}` : `تاریخش را انتخاب کن${said}`;
+  hint.style.color = date ? '' : 'var(--amber)';
+}
+
+function _visitSetDate(i, days) {
+  const input = document.getElementById('visit-date-' + i);
+  const date = _quickTodoShiftDate(_todayJalali(), days);
+  input.value = input.dataset.cal === 'gregorian' ? jalaliStrToISO(date) : date;
+  _visitTaskHint(i);
+}
+
+// کارهای پیگیری + کارهای باز قبلی؛ هم در پنجره پیش‌نویس و هم در فرم کامل
+function _visitPlanHtml(draft) {
+  const open = _visitOpenTodos(_visitAi.sid);
+  return `<section class="goal-sec"><h3>کارهای پیگیری</h3>
+      ${draft.tasks.length ? '<p class="goal-hint">تیک‌خورده‌ها در فهرست کارها و وصل به همین فرد ساخته می‌شوند.</p>' + draft.tasks.map(_visitTaskHtml).join('') : '<p class="goal-hint">در متن کاری برای بعد نبود.</p>'}</section>
+    ${open.length ? `<section class="goal-sec"><h3>این‌ها انجام شد؟</h3><p class="goal-hint">کارهای باز قبلی. اگر با همین ${escapeHtml(_visitWord())} انجام شد، تیک بزن تا پیگیری تکراری نماند.</p>
+      ${open.map(t => `<label class="visit-open"><input type="checkbox" data-visit-done="${escapeHtml(t.id)}"${String(t.id) === String(_visitAi.tickId) ? ' checked' : ''}> <span>${escapeHtml(t.title || '')} <small>${DateService.disp(_studentTodoDate(t))}</small></span></label>`).join('')}</section>` : ''}
+    <div id="visit-error" role="alert" style="color:var(--red);font-size:12.5px;margin-top:10px"></div>`;
+}
+
+function _visitFail(text) {
+  const box = document.getElementById('visit-error');
+  box.textContent = text;
+  box.scrollIntoView({ block: 'center' });
+  return false;
+}
+
+// کارهای تیک‌خورده را از صفحه می‌خواند؛ اگر چیزی کم باشد پیام می‌دهد و false برمی‌گرداند.
+function _visitReadPlan(sid) {
+  _visitFail('');
+  if (Number(sid) !== _visitAi.sid) return _visitFail('فرد عوض شده است. دکمه ✨ را دوباره بزن تا کارها برای همین فرد آماده شود.');
+  const tasks = [...document.querySelectorAll('[data-visit-task]')].filter(row => row.querySelector('[data-visit-on]').checked)
+    .map(row => ({
+      title: row.querySelector('[data-visit-title]').value.trim(),
+      dateJalali: readCalendarDateField('visit-date-' + row.dataset.visitTask),
+      time: document.getElementById('visit-time-' + row.dataset.visitTask).value,
+    }));
+  if (tasks.some(t => !t.title || !t.dateJalali)) return _visitFail('برای هر کارِ تیک‌خورده عنوان و تاریخ بگذار، یا تیکش را بردار.');
+  const done = [...document.querySelectorAll('[data-visit-done]:checked')].map(el => el.dataset.visitDone);
+  const meta = tasks.length ? _todoCreateMetaFromForm() : null;
+  if (meta?.error) return _visitFail(meta.error + '؛ تیک کارها را بردار تا فقط یادداشت ثبت شود.');
+  return { tasks, done, meta };
+}
+
+// بعد از ثبت یادداشت: ساختن کارهای تازه و تیک زدن کارهای قبلی
+async function _visitCommitPlan(sid, { tasks, done, meta }) {
+  let ticked = 0;
+  let problem = false;
+  try {
+    if (tasks.length) {
+      _todosInit();
+      const created = tasks.map(t => ({ ..._buildTodoRecord(meta, { ...t, category: 'clients', note: '', mainTodayRank: 0, remindMin: 0, subtasks: [] }), student_id: Number(sid) }));
+      window._tpQuickInvitees = [];
+      _db.todos.push(...created);
+      await _commitNewTodos(created, false);
+    }
+    for (const id of done) if (await _sessAutoTickTodo(id)) ticked++;
+  } catch (error) {
+    console.error('[TeamPulse] visit follow-up failed:', error);
+    problem = true;
+  }
+  if (problem) showToast(_visitWord() + ' ثبت شد، ولی کارها کامل ثبت نشد. فهرست کارها را نگاه کن.', 'error');
+  else if (ticked < done.length) showToast(_visitWord() + ' ثبت شد؛ بعضی کارهای قبلی گزارش می‌خواهند و باید در فهرست کارها بسته شوند.', 'info');
+  else showToast(_visitWord() + ' ثبت شد ✓' + (tasks.length ? ` و ${fa(tasks.length)} کار پیگیری ساخته شد` : ''), 'success');
+}
+
+// همان کار داخل فرم کامل «ثبت مراجعه»: یادداشت در خود فرم مرتب می‌شود و بقیه فرم دست نمی‌خورد.
+async function fillSessionWithAi(button) {
+  if (button.disabled) return;
+  const note = document.getElementById('f-ses-note');
+  const panel = document.getElementById('ses-ai-panel');
+  const text = note.value.trim();
+  if (text.length < 5) { note.focus(); return showToast('اول بنویس چه شد.', 'error'); }
+  const student = (_db.students || []).find(s => Number(s.id) === Number(document.getElementById('f-ses-student').value));
+  if (!student) return showToast('این فرد پیدا نشد', 'error');
+  const visit = { sid: Number(student.id), name: `${student.name || ''} ${student.lname || ''}`.trim(), text, tickId: null };
+  button.disabled = true;
+  panel.innerHTML = '<p class="goal-hint" role="status" style="margin-top:8px">در حال آماده کردن… معمولاً چند ثانیه طول می‌کشد.</p>';
+  const { ok, status, body } = await _visitRequest(text);
+  if (!panel.isConnected) return; // فرم بسته شده
+  button.disabled = false;
+  panel.innerHTML = '';
+  if (!ok) return showToast(_goalAiErrorText(body, status, 'یادداشت را دستی ثبت کن'), 'error');
+  if (note.value.trim() !== text) return showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
+  _visitAi = visit;
+  const title = document.getElementById('f-ses-title');
+  if (!title.value.trim()) title.value = body.title;
+  const date = _visitWhen(body.visit_when, true).date;
+  if (date) {
+    document.getElementById('f-ses-date').value = date;
+    _updateSesPeriodBadge();
+    _updateSesMetaSummary();
+  }
+  _visitSetFormNote(body.note);
+  note.closest('.ses-composer').classList.add('has-ai'); // کادر یادداشت کوچک‌تر ولی کامل دیده شود
+  panel.innerHTML = `<div class="goal-ai-note" style="margin:10px 0"><div>یادداشت بالا مرتب شد${date ? ' و تاریخ آن شد ' + DateService.disp(date) : ''}. هنوز چیزی ذخیره نشده.
+      ${body.new_numbers ? '<div style="color:var(--amber)">عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.</div>' : ''}</div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_visitUseOwnText()">متن خودم را بگذار</button></div>
+    ${_visitPlanHtml(body)}`;
+  initDatePickers();
+  body.tasks.forEach((_, i) => _visitTaskHint(i));
+}
+
+function _visitSetFormNote(text) {
+  const note = document.getElementById('f-ses-note');
+  note.value = text;
+  note.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function _visitAiReview(draft) {
+  const word = escapeHtml(_visitWord());
+  const visitDate = _visitWhen(draft.visit_when, true).date || formatJalali(...todayJalali());
+  openModal('✨ ' + escapeHtml(_visitAi.name), `
+    <div class="goal-ai-note"><div><b>پیش‌نویس آماده است.</b> هر چه خواستی عوض کن؛ هنوز چیزی ذخیره نشده.
+      ${draft.new_numbers ? '<div style="color:var(--amber)">عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.</div>' : ''}</div></div>
+    <section class="goal-sec visit-first"><h3>یادداشت ${word}</h3>
+      <input class="form-input" id="visit-title" maxlength="100" value="${escapeHtml(draft.title)}" aria-label="عنوان ${word}">
+      <div class="form-group visit-note-box"><textarea class="form-textarea" id="visit-note" rows="5" maxlength="3000" aria-label="یادداشت ${word}">${escapeHtml(draft.note)}</textarea></div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_visitUseOwnText()">متن خودم را بگذار</button>
+      <div style="margin-top:8px">${calendarDateFieldHtml('visit-date', visitDate, 'تاریخ ' + word)}</div></section>
+    ${_visitPlanHtml(draft)}`,
+  [{ label: 'ثبت', cls: 'btn-primary', action: '_visitAiSave(this)' }, { label: 'برگشت به متن', cls: 'btn-ghost', action: '_visitAiForm()' }]);
+  initDatePickers();
+  draft.tasks.forEach((_, i) => _visitTaskHint(i));
+}
+
+function _visitUseOwnText() {
+  const note = document.getElementById('visit-note');
+  if (note) note.value = _visitAi.text;
+  else _visitSetFormNote(_visitAi.text);
+}
+
+async function _visitAiSave(button) {
+  if (button.disabled) return;
+  const { sid } = _visitAi;
+  const date = readCalendarDateField('visit-date');
+  const note = document.getElementById('visit-note').value.trim();
+  if (!note || !date) return _visitFail('یادداشت و تاریخ را کامل کن.');
+  const plan = _visitReadPlan(sid);
+  if (!plan) return;
+  button.disabled = true;
+  try {
+    const period = _matchPeriodForDate(sid, date) || {};
+    await window.api.sessions.add({ student_id: sid, date, title: document.getElementById('visit-title').value.trim(), importance: 'normal', note,
+      followups: [], achievements: '', eval_form_id: period.formId || null, eval_period_id: period.pid || null });
+  } catch (error) {
+    console.error('[TeamPulse] visit save failed:', error);
+    button.disabled = false;
+    return _visitFail('ثبت ' + _visitWord() + ' انجام نشد. دوباره امتحان کن.');
+  }
+  window._sessTodoAsk = null;
+  closeModal();
+  await _visitCommitPlan(sid, plan);
+  if (document.getElementById('sessions-board')) {
+    openSessionGroups.add(sid);
+    await renderSessions(currentStudentAccountSearch());
+  }
+}
+
+// ── چند کار یک‌جا (فرم «کار جدید») ──
+// متن درهم به «هر خط یک کار» تبدیل می‌شود و همان پیش‌نمایش همیشگی فرم آن را نشان می‌دهد.
+
+let _todoAiOriginal = null;
+
+function _todoAiLine(task) {
+  const { date, time } = _visitWhen(task.when);
+  const days = date ? [0, 1].find(n => _jalaliKey(_quickTodoShiftDate(_todayJalali(), n)) === _jalaliKey(date)) : null;
+  const day = date ? ['امروز', 'فردا'][days] || fa(date) : '';
+  return [day, time ? 'ساعت ' + fa(time) : '', task.title].filter(Boolean).join(' ');
+}
+
+function _todoAiFill(text) {
+  const input = document.getElementById('todo-quick');
+  window._tpQuickListMode = _todoAiOriginal == null ? '' : 'lines';
+  window._quickTodoExtras = {};
+  input.value = text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function splitTodosWithAi(button) {
+  const input = document.getElementById('todo-quick');
+  if (!input || button.disabled) return;
+  const label = text => { button.textContent = text; };
+  if (button.dataset.done) {
+    delete button.dataset.done;
+    const original = _todoAiOriginal;
+    _todoAiOriginal = null;
+    _todoAiFill(original);
+    return label('✨ کارهای این متن را جدا کن');
+  }
+  const text = input.value.trim();
+  if (text.length < 5) return showToast('اول کارها را بنویس.', 'error');
+  button.disabled = true;
+  label('در حال جدا کردن…');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/todo-split', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (!button.isConnected) return; // فرم بسته شده
+  button.disabled = false;
+  label('✨ کارهای این متن را جدا کن');
+  if (!res?.ok || !body) return showToast(_goalAiErrorText(body, res ? res.status : 503, 'هر کار را در یک خط بنویس'), 'error');
+  if (input.value.trim() !== text) return showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
+  _todoAiOriginal = text;
+  _todoAiFill(body.tasks.map(_todoAiLine).join('\n'));
+  button.dataset.done = '1';
+  label('↩ برگشت به متن خودم');
+  if (body.new_numbers) showToast('عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.', 'info');
 }
