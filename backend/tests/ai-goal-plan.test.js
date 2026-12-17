@@ -72,6 +72,10 @@ test('full path: availability follows the admin switch and the wish reaches the 
   assert.match(sent.messages[1].content, /فروش بیشتر/);
 });
 
+test('a goal without a chosen deadline stays open-ended instead of ending today', () => {
+  assert.match(read('app-extra.js'), /calendarDateFieldHtml\(prefix \+ '-deadline', [^\n]+, prefix === 'ach'\)/);
+});
+
 test('the AI module only opens a draft; saving stays in the goal form', () => {
   const source = read('app-ai.js');
   assert.doesNotMatch(source, /_db\.(?:goals|habits|todos)|_save\(/);

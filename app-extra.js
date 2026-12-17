@@ -7313,7 +7313,7 @@ function _goalFormHtml(prefix, g) {
       <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">📅 برنامه‌ریزی هدف</summary>
       <div class="form-grid" style="margin-top:10px">
         <div class="form-group">
-          ${calendarDateFieldHtml(prefix + '-deadline', g.deadline||'', '📅 تاریخ پایان')}
+          ${calendarDateFieldHtml(prefix + '-deadline', g.deadline||'', prefix === 'ach' ? '📅 تاریخ پایان' : '📅 تاریخ پایان (اختیاری)', prefix === 'ach')}
         </div>
         <div class="form-group">
           <label class="form-label">سختی</label>
