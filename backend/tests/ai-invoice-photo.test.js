@@ -77,11 +77,34 @@ test('only real jpeg, png or webp data is sent, and the picture goes out once', 
   assert.throws(() => readImage({ image: 'x'.repeat(6e6) }), code('image_too_large'));
   const calls = [];
   const ai = { run: async (user, input) => { calls.push(input); return { text: '{"lines":[{"name":"الف","quantity":1,"unit_price":5,"total":5}],"total":5}' }; } };
-  const { invoice } = await invoicePhoto(ai, { id: 'u' }, { image: jpeg });
+  assert.throws(() => invoicePhoto(ai, { id: 'u' }, { image: 'x' }), code('invalid_image'));
+  const { invoice } = await invoicePhoto(ai, { id: 'u' }, { image: jpeg })();
   assert.equal(invoice.lines.length, 1);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].kind, 'image');
   assert.equal(calls[0].messages[0].content[1].image_url.url, jpeg);
+});
+
+test('a slow reading runs in the background and belongs to its owner', async () => {
+  const { createAiJobs } = require('../utils/aiJobs');
+  const clock = { now: 0 };
+  const jobs = createAiJobs({ now: () => clock.now });
+  let finish;
+  const { job } = jobs.start('u', () => new Promise(resolve => { finish = resolve; }));
+  await Promise.resolve();
+  assert.deepEqual(jobs.read('u', job), { running: true });
+  assert.throws(() => jobs.read('other', job), code('job_not_found'));
+  finish({ invoice: 1 });
+  await new Promise(setImmediate);
+  assert.deepEqual(jobs.read('u', job), { running: false, invoice: 1 });
+  const failed = jobs.start('u', async () => { throw Object.assign(new Error('x'), { code: 'provider_timeout' }); });
+  await new Promise(setImmediate);
+  assert.throws(() => jobs.read('u', failed.job), code('provider_timeout'));
+  clock.now = 11 * 60 * 1000;
+  for (let i = 0; i < 3; i++) jobs.start('u', () => new Promise(() => {}));
+  assert.throws(() => jobs.read('u', job), code('job_not_found'));
+  assert.throws(() => jobs.start('u', () => 1), code('too_many_jobs'));
+  jobs.start('other', () => 1);
 });
 
 test('the photo only fills the form; finalising stays with the user', () => {

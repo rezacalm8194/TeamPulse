@@ -4,9 +4,12 @@ const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
+const { visitNote } = require('../utils/aiVisitNote');
+const { createAiJobs } = require('../utils/aiJobs');
 const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
 const ai = createAiService(db);
+const jobs = createAiJobs();
 
 function adminOnly(req, res, next) {
   if (req.user.role !== 'admin') return res.status(403).json({ error: 'forbidden' });
@@ -18,7 +21,9 @@ const handle = fn => async (req, res) => {
     res.json(await fn(req));
   } catch (error) {
     if (error instanceof AiError) {
-      return res.status(error.status).json({ error: error.code, detail: error.detail || undefined });
+      logger.warn('ai_request_failed', { requestId: req.requestId, path: req.path, errorCode: error.code, providerStatus: error.httpStatus });
+      // متن خطای سرویس بیرونی فقط به درد مدیر سایت می‌خورد.
+      return res.status(error.status).json({ error: error.code, detail: (req.user?.role === 'admin' && error.detail) || undefined });
     }
     logger.error('ai_route_failed', { requestId: req.requestId, path: req.path, error });
     res.status(500).json({ error: 'ai_internal' });
@@ -49,8 +54,10 @@ router.post('/admin/try', handle(req => {
 
 // ── قابلیت‌های کاربران ──
 router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image') })));
-router.post('/admin/invoice-test', handle(req => invoicePhotoTest(ai, req.user, req.body || {})));
-router.post('/invoice-photo', auth, handle(req => invoicePhoto(ai, req.user, req.body)));
+router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoicePhotoTest(ai, req.user, req.body || {}))));
+router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoicePhoto(ai, req.user, req.body))));
+router.get('/jobs/:id', auth, handle(req => jobs.read(req.user.id, req.params.id)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
+router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
 
 module.exports = router;

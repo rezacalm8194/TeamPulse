@@ -137,16 +137,22 @@ const input = image => ({
   messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: image, detail: 'high' } }] }],
 });
 
-async function invoicePhoto(ai, user, body) {
-  const { text } = await ai.run(user, input(readImage(body)));
-  return { invoice: parseInvoiceReply(text) };
+// عکس نادرست همین‌جا رد می‌شود؛ خواندن، کار پس‌زمینه است.
+function invoicePhoto(ai, user, body) {
+  const image = readImage(body);
+  return async () => {
+    const { text } = await ai.run(user, input(image));
+    return { invoice: parseInvoiceReply(text) };
+  };
 }
 
 // سنجش یک مدل مشخص در پنل مدیر
-async function invoicePhotoTest(ai, user, body) {
+function invoicePhotoTest(ai, user, body) {
   const image = readImage(body);
-  const { text, ms, usage } = await ai.runWith(user, { ...input(image), feature: 'admin_invoice_test', provider: body.provider, model: body.model });
-  return { invoice: parseInvoiceReply(text), ms, usage };
+  return async () => {
+    const { text, ms, usage } = await ai.runWith(user, { ...input(image), feature: 'admin_invoice_test', provider: body.provider, model: body.model });
+    return { invoice: parseInvoiceReply(text), ms, usage };
+  };
 }
 
 module.exports = { invoicePhoto, invoicePhotoTest, parseInvoiceReply, readImage };

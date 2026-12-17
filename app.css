@@ -7874,3 +7874,17 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 #invoice-lines fieldset.invoice-photo-check { border-color:var(--amber); }
 .invoice-photo-note, .invoice-photo-product { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; font-size:12px; line-height:1.8; color:var(--text2); }
 .invoice-photo-note { justify-content:space-between; color:var(--amber); }
+
+/* یادداشت بعد از تماس با هوش مصنوعی */
+.ai-visit-btn { justify-content:center; color:var(--accent2); border-color:var(--accent2); }
+.student-todos h3 .ai-visit-btn { margin-inline-start:6px; }
+.visit-note-box { position:relative; margin:8px 0; }
+.visit-first { margin-top:0; padding-top:0; border-top:0; }
+.visit-task { padding:10px; margin-bottom:10px; border:1px solid var(--border2); border-radius:10px; }
+.visit-task-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.visit-task-head .form-input { flex:1; min-width:0; }
+.visit-task-when { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.visit-chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.visit-task .goal-hint { margin:0; }
+.visit-open { display:flex; align-items:flex-start; gap:8px; padding:6px 0; font-size:13px; cursor:pointer; }
+.visit-open small { color:var(--text3); }

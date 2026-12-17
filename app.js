@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp208e53f46f';
+const TP_ASSET_V = 'tpea33ae7b8a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openAiVisit'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -13592,7 +13592,7 @@ function _studentTodosSectionHtml(studentId) {
   const seenUp = new Set();
   const up = upcoming.filter(x => { const key = x.t.recurrence_parent_id || x.t.id; if (seenUp.has(key)) return false; seenUp.add(key); return true; }).slice(0, 5);
   const recentDone = done.filter(x => x.k !== todayKey).slice(0, 8);
-  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button>`;
+  const addBtn = `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:8px" onclick="_studentAddTodo(${sid})">+ کار</button><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" data-ai-text${_aiTextHidden()} onclick="openAiVisit(${sid})">✨ بگو چه شد</button>`;
   let body = '';
   if (now.length) body += `<div class="student-todos-group">${now.map(x => _studentTodoItemHtml(x.t, x.state, sid)).join('')}</div>`;
   if (up.length) body += `<div class="student-todos-label">بعدی</div><div class="student-todos-group">${up.map(x => _studentTodoItemHtml(x.t, 'upcoming', sid)).join('')}</div>`;
@@ -13602,6 +13602,22 @@ function _studentTodosSectionHtml(studentId) {
     window._tpStudentTodosLoading = _ensureDocumentParts(['todos']).catch(() => {}).then(() => _studentTodosRefresh()).finally(() => { window._tpStudentTodosLoading = null; });
   }
   return `<section class="detail-section student-todos" id="student-todos-section" data-student-id="${sid}"><h3>🗓 کارها ${addBtn}</h3>${body}</section>`;
+}
+// دکمه‌های متنی هوش مصنوعی (data-ai-text) فقط وقتی دیده می‌شوند که سرور بگوید برای این کاربر روشن است.
+let _aiTextStatus = { user: '', at: 0, on: false };
+function _aiTextHidden() {
+  const user = String(_sbUser?.id || '');
+  if (!user) return ' hidden';
+  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false };
+  if (Date.now() - _aiTextStatus.at > 5 * 60 * 1000) {
+    _aiTextStatus.at = Date.now();
+    _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
+      if (!data || _aiTextStatus.user !== user) return;
+      _aiTextStatus.on = data.text === true;
+      document.querySelectorAll('[data-ai-text]').forEach(el => { el.hidden = !_aiTextStatus.on; });
+    }).catch(() => {});
+  }
+  return _aiTextStatus.on ? '' : ' hidden';
 }
 function _studentTodosRefresh() {
   const el = document.getElementById('student-todos-section');

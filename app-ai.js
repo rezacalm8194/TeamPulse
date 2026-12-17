@@ -43,6 +43,9 @@ const AI_ERRORS = {
   image_too_large: 'حجم عکس زیاد است.',
   not_an_invoice: 'در این عکس فاکتور یا فهرست کالا دیده نشد.',
   no_invoice_lines: 'هیچ ردیف کالایی خوانده نشد. عکس را نزدیک‌تر و روشن‌تر بگیر.',
+  too_many_jobs: 'چند عکس هم‌زمان در حال خواندن است. تا تمام شدنشان صبر کن.',
+  job_not_found: 'نتیجه پیدا نشد؛ شاید سرور تازه راه‌اندازی شده. دوباره امتحان کن.',
+  image_wait: 'خواندن عکس خیلی طول کشید. دوباره امتحان کن یا عکس کوچک‌تری بگیر.',
   too_many_ai_requests: 'درخواست‌ها زیاد شد. چند دقیقه بعد دوباره امتحان کن.',
 };
 
@@ -57,7 +60,8 @@ async function _aiRequest(path, method = 'GET', data) {
   let res;
   let body = null;
   try {
-    res = await _apiFetch('/api/ai/admin' + path, { method, ...(data ? { body: JSON.stringify(data) } : {}) });
+    // آزمایش متن ممکن است تا پاسخ مدل پشتیبان طول بکشد.
+    res = await _apiFetch('/api/ai/admin' + path, { method, timeoutMs: 58000, ...(data ? { body: JSON.stringify(data) } : {}) });
     body = await res.json().catch(() => null);
   } catch (_) {
     throw new Error('ارتباط با سرور برقرار نشد.');
@@ -325,10 +329,10 @@ async function _aiDeleteProvider(id) {
 let _goalAi = { wish: '', questions: [] };
 
 // خطاهایی که فقط مدیر سایت می‌تواند رفع کند، برای کاربر ساده گفته می‌شود.
-function _goalAiErrorText(body, status) {
-  const own = ['wish_required', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+function _goalAiErrorText(body, status, manual = 'هدف را دستی بساز') {
+  const own = ['wish_required', 'text_required', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
   if (own.includes(body?.error)) return AI_ERRORS[body.error];
-  return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا هدف را دستی بساز.';
+  return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا ' + manual + '.';
 }
 
 function openGoalAi() {
@@ -371,7 +375,7 @@ async function _goalAiSubmit(button) {
     await _tpEnsureExtra();
     // فقط بخش‌های بارشده به سرور همگام می‌شوند.
     await _ensureDocumentParts(['goals', 'todos', 'habits', 'habit_logs']);
-    res = await _apiFetch('/api/ai/goal-plan', { method: 'POST', body: JSON.stringify({
+    res = await _apiFetch('/api/ai/goal-plan', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({
       wish: _goalAi.wish, answers, categories: GOAL_CATEGORY_PRESETS.map(c => c.label),
     }) });
     body = await res.json().catch(() => null);
@@ -420,11 +424,197 @@ function _goalAiReview(plan) {
   });
 }
 
+// ── بعد از تماس یا مراجعه چه شد؟ ──
+// متن آزاد ← پیش‌نویس یادداشت + کارهای پیگیری. تاریخ‌ها را همین برنامه حساب می‌کند، نه مدل؛
+// و تا کاربر «ثبت» نزند چیزی ذخیره نمی‌شود.
+
+let _visitAi = null; // { sid, text, tickId, open }
+
+const _visitWord = () => META.sessionSingular || 'جلسه';
+
+// «شنبه صبح» ← تاریخ دقیق. ساعت فقط وقتی می‌آید که گفته شده باشد.
+function _visitWhen(phrase, past = false) {
+  if (!phrase) return { date: '', time: '' };
+  const today = _todayJalali();
+  let text = _normalizeQuickTodoText(phrase);
+  if (past && /پریروز/.test(text)) return { date: _quickTodoShiftDate(today, -2), time: '' };
+  if (past && /دیروز|دیشب/.test(text)) return { date: _quickTodoShiftDate(today, -1), time: '' };
+  const count = { یک: 1, یه: 1, دو: 2, سه: 3, چهار: 4 };
+  text = text.replace(/امشب/g, 'امروز')
+    .replace(/(\d+|یک|یه|دو|سه|چهار)\s*هفته\s*(?:ی\s*)?(?:دیگه|دیگر|بعد|آینده)/, (_, n) => (count[n] || Number(n)) * 7 + ' روز دیگه')
+    .replace(/(\d+\s*)?(ماه|سال)\s*(?:ی\s*)?(?:دیگه|دیگر|بعد|آینده)/, (_, n, unit) => (n || '1 ') + unit + ' دیگه')
+    .replace(/آخر\s*(?:این\s*)?هفته/, 'پنجشنبه');
+  text = _quickTodoBareHourRewrite(text);
+  const found = _extractQuickTodoDate(text, {});
+  const { time } = _extractQuickTodoTime(found.rest);
+  let date = found.dateJalali;
+  const isToday = date && _jalaliKey(date) === _jalaliToday();
+  if (past && date && _jalaliKey(date) > _jalaliToday()) date = _quickTodoShiftDate(_jalaliParse(date), -7);
+  // شنبه بگوید «شنبه زنگ می‌زنم» یعنی شنبه بعد.
+  else if (!past && isToday && /شنبه|جمعه/.test(text) && !/امروز|\d{4}/.test(text)) date = _quickTodoShiftDate(today, 7);
+  if (!past && date && _jalaliKey(date) < _jalaliToday()) date = '';
+  return { date, time };
+}
+
+// کارهای باز همین مشتری، تا پیگیری دوباره ساخته نشود. یادآورهای خودکار مالی جدا هستند.
+function _visitOpenTodos(sid) {
+  return _studentTodoRows(sid)
+    .filter(t => !_studentTodoDone(t) && !t.archived && !t._snapshot && !t._occurrence && !String(t.source || '').startsWith('auto_') && _studentTodoDate(t))
+    .sort((a, b) => _jalaliKey(_studentTodoDate(a)) - _jalaliKey(_studentTodoDate(b))).slice(0, 4);
+}
+
+function openAiVisit(sid, text = '', tickId = null) {
+  const student = (_db.students || []).find(s => Number(s.id) === Number(sid));
+  if (!student) return showToast('این فرد پیدا نشد', 'error');
+  _visitAi = { sid: Number(sid), name: `${student.name || ''} ${student.lname || ''}`.trim(), text: String(text).trim(), tickId };
+  _visitAiForm();
+  if (_visitAi.text.length >= 5) return _visitAiSubmit(document.querySelector('.modal-actions .btn-primary'));
+}
+
+function _visitAiForm() {
+  openModal('✨ با ' + escapeHtml(_visitAi.name) + ' چه شد؟', `
+    <div class="form-group"><textarea class="form-textarea" id="visit-ai-text" rows="5" maxlength="2000" aria-label="شرح ${escapeHtml(_visitWord())}" placeholder="همان‌طور که تعریف می‌کنی بنویس. مثلاً: زنگ زدم، قیمت پرسید، گفت با همسرش صحبت می‌کند. شنبه صبح زنگ بزنم. نمونه‌کار هم بفرستم.">${escapeHtml(_visitAi.text)}</textarea></div>
+    <p class="goal-hint" style="margin-top:8px">یادداشت ${escapeHtml(_visitWord())} و کارهای پیگیری آماده می‌شود و قبل از ثبت می‌بینی. این متن برای سرویس هوش مصنوعی فرستاده می‌شود.</p>
+    <div id="visit-ai-status" role="status" style="font-size:12.5px;line-height:1.9"></div>`,
+  [{ label: 'آماده کن', cls: 'btn-primary', action: '_visitAiSubmit(this)' }, { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+async function _visitAiSubmit(button) {
+  if (!button || button.disabled) return;
+  const visit = _visitAi;
+  const status = document.getElementById('visit-ai-status');
+  const say = (text, color) => { status.textContent = text; status.style.color = color; };
+  visit.text = document.getElementById('visit-ai-text').value.trim();
+  if (visit.text.length < 5) return say('چند کلمه بنویس که چه شد.', 'var(--red)');
+  button.disabled = true;
+  say('در حال آماده کردن… معمولاً چند ثانیه طول می‌کشد.', 'var(--text2)');
+  let res = null;
+  let body = null;
+  try {
+    await Promise.all([_tpEnsureChunk('app-todos.js'), _tpEnsureChunk('app-sessions.js')]);
+    // فقط بخش‌های بارشده به سرور همگام می‌شوند.
+    await _ensureDocumentParts(['sessions', 'todos']);
+    res = await _apiFetch('/api/ai/visit-note', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text: visit.text, word: _visitWord() }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (!status.isConnected || _visitAi !== visit) return; // پنجره بسته شده
+  button.disabled = false;
+  if (!res?.ok || !body) return say(_goalAiErrorText(body, res ? res.status : 503, 'یادداشت را دستی ثبت کن'), 'var(--red)');
+  _visitAiReview(body);
+}
+
+function _visitTaskHtml(task, i) {
+  const when = _visitWhen(task.when);
+  return `<div class="visit-task" data-visit-task="${i}" data-said="${escapeHtml(task.when)}" onchange="_visitTaskHint(${i})">
+    <div class="visit-task-head"><input type="checkbox" data-visit-on checked aria-label="ساختن کار ${fa(i + 1)}">
+      <input class="form-input" data-visit-title maxlength="150" value="${escapeHtml(task.title)}" aria-label="عنوان کار ${fa(i + 1)}"></div>
+    <div class="visit-task-when"><div>${calendarDateFieldHtml('visit-date-' + i, when.date, 'تاریخ', false)}</div>
+      <div><label class="form-label" for="visit-time-${i}">ساعت (اختیاری)</label><input class="form-input" id="visit-time-${i}" type="time" dir="ltr" value="${when.time}"></div></div>
+    <div class="visit-chips">${[[1, 'فردا'], [3, '۳ روز دیگر'], [7, 'هفته بعد']].map(([days, label]) => `<button type="button" class="btn btn-ghost btn-sm" onclick="_visitSetDate(${i},${days})">${label}</button>`).join('')}</div>
+    <div class="goal-hint" data-visit-hint></div></div>`;
+}
+
+function _visitTaskHint(i) {
+  const row = document.querySelector(`[data-visit-task="${i}"]`);
+  if (!row) return;
+  const date = readCalendarDateField('visit-date-' + i);
+  const said = row.dataset.said ? ` · گفتی: «${row.dataset.said}»` : '';
+  const hint = row.querySelector('[data-visit-hint]');
+  hint.textContent = date ? `${jalaliWeekdayName(date) || ''} ${DateService.disp(date)}${said}` : `تاریخش را انتخاب کن${said}`;
+  hint.style.color = date ? '' : 'var(--amber)';
+}
+
+function _visitSetDate(i, days) {
+  const input = document.getElementById('visit-date-' + i);
+  const date = _quickTodoShiftDate(_todayJalali(), days);
+  input.value = input.dataset.cal === 'gregorian' ? jalaliStrToISO(date) : date;
+  _visitTaskHint(i);
+}
+
+function _visitAiReview(draft) {
+  const word = escapeHtml(_visitWord());
+  const open = _visitOpenTodos(_visitAi.sid);
+  const visitDate = _visitWhen(draft.visit_when, true).date || formatJalali(...todayJalali());
+  openModal('✨ ' + escapeHtml(_visitAi.name), `
+    <div class="goal-ai-note"><div><b>پیش‌نویس آماده است.</b> هر چه خواستی عوض کن؛ هنوز چیزی ذخیره نشده.
+      ${draft.new_numbers ? '<div style="color:var(--amber)">عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.</div>' : ''}</div></div>
+    <section class="goal-sec visit-first"><h3>یادداشت ${word}</h3>
+      <input class="form-input" id="visit-title" maxlength="100" value="${escapeHtml(draft.title)}" aria-label="عنوان ${word}">
+      <div class="form-group visit-note-box"><textarea class="form-textarea" id="visit-note" rows="5" maxlength="3000" aria-label="یادداشت ${word}">${escapeHtml(draft.note)}</textarea></div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_visitUseOwnText()">متن خودم را بگذار</button>
+      <div style="margin-top:8px">${calendarDateFieldHtml('visit-date', visitDate, 'تاریخ ' + word)}</div></section>
+    <section class="goal-sec"><h3>کارهای پیگیری</h3>
+      ${draft.tasks.length ? '<p class="goal-hint">تیک‌خورده‌ها در فهرست کارها و وصل به همین فرد ساخته می‌شوند.</p>' + draft.tasks.map(_visitTaskHtml).join('') : '<p class="goal-hint">در متن کاری برای بعد نبود.</p>'}</section>
+    ${open.length ? `<section class="goal-sec"><h3>این‌ها انجام شد؟</h3><p class="goal-hint">کارهای باز قبلی. اگر با همین ${word} انجام شد، تیک بزن تا پیگیری تکراری نماند.</p>
+      ${open.map(t => `<label class="visit-open"><input type="checkbox" data-visit-done="${escapeHtml(t.id)}"${String(t.id) === String(_visitAi.tickId) ? ' checked' : ''}> <span>${escapeHtml(t.title || '')} <small>${DateService.disp(_studentTodoDate(t))}</small></span></label>`).join('')}</section>` : ''}
+    <div id="visit-error" role="alert" style="color:var(--red);font-size:12.5px;margin-top:10px"></div>`,
+  [{ label: 'ثبت', cls: 'btn-primary', action: '_visitAiSave(this)' }, { label: 'برگشت به متن', cls: 'btn-ghost', action: '_visitAiForm()' }]);
+  initDatePickers();
+  draft.tasks.forEach((_, i) => _visitTaskHint(i));
+}
+
+function _visitUseOwnText() {
+  document.getElementById('visit-note').value = _visitAi.text;
+}
+
+async function _visitAiSave(button) {
+  if (button.disabled) return;
+  const fail = text => { document.getElementById('visit-error').textContent = text; };
+  const { sid } = _visitAi;
+  const date = readCalendarDateField('visit-date');
+  const note = document.getElementById('visit-note').value.trim();
+  if (!note || !date) return fail('یادداشت و تاریخ را کامل کن.');
+  const tasks = [...document.querySelectorAll('[data-visit-task]')].filter(row => row.querySelector('[data-visit-on]').checked)
+    .map(row => ({
+      title: row.querySelector('[data-visit-title]').value.trim(),
+      dateJalali: readCalendarDateField('visit-date-' + row.dataset.visitTask),
+      time: document.getElementById('visit-time-' + row.dataset.visitTask).value,
+    }));
+  if (tasks.some(t => !t.title || !t.dateJalali)) return fail('برای هر کارِ تیک‌خورده عنوان و تاریخ بگذار، یا تیکش را بردار.');
+  const done = [...document.querySelectorAll('[data-visit-done]:checked')].map(el => el.dataset.visitDone);
+  const meta = tasks.length ? _todoCreateMetaFromForm() : null;
+  if (meta?.error) return fail(meta.error + '؛ تیک کارها را بردار تا فقط یادداشت ثبت شود.');
+  button.disabled = true;
+  try {
+    const period = _matchPeriodForDate(sid, date) || {};
+    await window.api.sessions.add({ student_id: sid, date, title: document.getElementById('visit-title').value.trim(), importance: 'normal', note,
+      followups: [], achievements: '', eval_form_id: period.formId || null, eval_period_id: period.pid || null });
+  } catch (error) {
+    console.error('[TeamPulse] visit save failed:', error);
+    button.disabled = false;
+    return fail('ثبت ' + _visitWord() + ' انجام نشد. دوباره امتحان کن.');
+  }
+  window._sessTodoAsk = null;
+  closeModal();
+  let ticked = 0;
+  let problem = false;
+  try {
+    if (tasks.length) {
+      _todosInit();
+      const created = tasks.map(t => ({ ..._buildTodoRecord(meta, { ...t, category: 'clients', note: '', mainTodayRank: 0, remindMin: 0, subtasks: [] }), student_id: sid }));
+      window._tpQuickInvitees = [];
+      _db.todos.push(...created);
+      await _commitNewTodos(created, false);
+    }
+    for (const id of done) if (await _sessAutoTickTodo(id)) ticked++;
+  } catch (error) {
+    console.error('[TeamPulse] visit follow-up failed:', error);
+    problem = true;
+  }
+  if (problem) showToast(_visitWord() + ' ثبت شد، ولی کارها کامل ثبت نشد. فهرست کارها را نگاه کن.', 'error');
+  else if (ticked < done.length) showToast(_visitWord() + ' ثبت شد؛ بعضی کارهای قبلی گزارش می‌خواهند و باید در فهرست کارها بسته شوند.', 'info');
+  else showToast(_visitWord() + ' ثبت شد ✓' + (tasks.length ? ` و ${fa(tasks.length)} کار پیگیری ساخته شد` : ''), 'success');
+  if (document.getElementById('sessions-board')) {
+    openSessionGroups.add(sid);
+    await renderSessions(currentStudentAccountSearch());
+  }
+}
+
 // ── عکس فاکتور ──
 // عکس در همین دستگاه کوچک می‌شود، یک بار برای خواندن فرستاده می‌شود و ذخیره نمی‌شود.
 // سرور حساب هر ردیف را کنترل می‌کند؛ اینجا فرم پر و مورد مشکوک علامت‌دار می‌شود.
 
-const PHOTO_MAX_CHARS = 950000; // زیر سقف یک مگابایتی وب‌سرور
+const PHOTO_MAX_CHARS = 700000; // زیر سقف وب‌سرور و سبک برای اینترنت موبایل
 const PHOTO_ISSUES = {
   name: 'نام کالا خوانده نشد',
   quantity: 'تعداد خوانده نشد',
@@ -474,6 +664,29 @@ async function _shrinkPhoto(file) {
   throw new Error(AI_ERRORS.image_too_large);
 }
 
+// کار را شروع می‌کند و تا آماده شدن نتیجه می‌پرسد. همیشه { ok, status, body } برمی‌گرداند.
+async function _aiJob(path, data, alive) {
+  const call = async (url, options) => {
+    try {
+      const res = await _apiFetch(url, options);
+      return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+    } catch (_) {
+      return { ok: false, status: 503, body: null };
+    }
+  };
+  const started = await call('/api/ai' + path, { method: 'POST', timeoutMs: 58000, body: JSON.stringify(data) });
+  if (!started.ok || !started.body?.job) return { ...started, ok: false };
+  const until = Date.now() + 170000;
+  while (Date.now() < until && alive()) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    const state = await call('/api/ai/jobs/' + encodeURIComponent(started.body.job), {});
+    // قطعی کوتاه اینترنت کار سرور را خراب نمی‌کند؛ دوباره پرسیده می‌شود.
+    if (state.status >= 500 || (state.ok && state.body?.running)) continue;
+    return state;
+  }
+  return { ok: false, status: 408, body: { error: 'image_wait' } };
+}
+
 async function pickInvoicePhoto() {
   const [file] = await _choosePhotos(false);
   const box = document.getElementById('invoice-photo');
@@ -504,18 +717,21 @@ async function readInvoicePhoto() {
   const box = document.getElementById('invoice-photo');
   const photo = _invoicePhoto;
   if (!box || !photo) return;
-  box.innerHTML = `<img src="${photo.url}" alt="عکس فاکتور"><p role="status">در حال خواندن عکس… برای فاکتور بلند تا یک دقیقه طول می‌کشد.</p>`;
-  let res = null;
-  let body = null;
-  try {
-    res = await _apiFetch('/api/ai/invoice-photo', { method: 'POST', body: JSON.stringify({ image: photo.url }) });
-    body = await res.json().catch(() => null);
-  } catch (_) { /* پیام پایین */ }
+  box.innerHTML = `<img src="${photo.url}" alt="عکس فاکتور"><p role="status">در حال خواندن عکس… برای فاکتور بلند یکی دو دقیقه طول می‌کشد. <span id="invoice-photo-time"></span></p>`;
+  const started = Date.now();
+  const clock = setInterval(() => {
+    const time = document.getElementById('invoice-photo-time');
+    if (time) time.textContent = fa(Math.round((Date.now() - started) / 1000)) + ' ثانیه';
+  }, 1000);
+  const { ok, status, body } = await _aiJob('/invoice-photo', { image: photo.url }, () => box.isConnected && _invoicePhoto === photo);
+  clearInterval(clock);
   if (!box.isConnected || _invoicePhoto !== photo) return;
-  if (!res?.ok || !body?.invoice) {
-    const own = ['invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  if (!ok || !body?.invoice) {
+    // مدیر سایت علت دقیق را می‌بیند تا مدل یا اعتبار را درست کند.
+    if (_auth.isAdmin()) return _invoicePhotoStart(status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status));
+    const own = ['image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
     return _invoicePhotoStart(own.includes(body?.error) ? AI_ERRORS[body.error]
-      : res?.status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.');
+      : status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.');
   }
   photo.invoice = body.invoice;
   if (photo.invoice.currency !== 'unknown') return _fillInvoiceFromPhoto(photo.invoice.currency);
@@ -753,7 +969,9 @@ async function _aiInvoiceBench(button) {
         if (!out.isConnected) return;
         draw(`عکس ${fa(index + 1)} از ${fa(files.length)} با ${slot.model}…`);
         try {
-          const { invoice, ms, usage } = await _aiRequest('/invoice-test', 'POST', { ...slot, image });
+          const answer = await _aiJob('/admin/invoice-test', { ...slot, image }, () => out.isConnected);
+          if (!answer.ok) throw new Error(answer.status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(answer.body, answer.status));
+          const { invoice, ms, usage } = answer.body;
           const price = (_aiState.models[slot.provider] || []).find(m => m.id === slot.model);
           results.push({ photo: index + 1, model: slot.model, seconds: +(ms / 1000).toFixed(1), currency: invoice.currency, total: invoice.total,
             sum_ok: !invoice.issues.includes('total') && !invoice.issues.includes('no_total'), flagged: invoice.lines.filter(l => l.issues.length).length,

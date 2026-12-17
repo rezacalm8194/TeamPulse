@@ -15,8 +15,8 @@ const DEFAULTS = { enabled: false, audience: 'admin', daily_per_user: 20, monthl
 // پروکسی سرور بعد از حدود ۶۰ ثانیه قطع می‌کند؛ اصلی و پشتیبان روی هم باید در آن جا شوند.
 const PRIMARY_TIMEOUT_MS = 35000;
 const BACKUP_TIMEOUT_MS = 18000;
-// خواندن عکس کندتر است؛ سهم بیشتری به مدل اصلی می‌رسد.
-const IMAGE_TIMEOUTS_MS = [42000, 14000];
+// عکس در پس‌زمینه خوانده می‌شود (aiJobs) و به سقف وب‌سرور محدود نیست.
+const IMAGE_TIMEOUTS_MS = [90000, 60000];
 const MAX_MODELS = 2000;
 const TEHRAN_OFFSET_MS = 3.5 * 60 * 60 * 1000;
 // درخواستی که پاسخ قطعی «نه» گرفته هزینه ندارد و در سقف شمرده نمی‌شود.
@@ -374,7 +374,7 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     if (!provider) throw new AiError('route_provider_required', 400);
     const name = String(model || '').trim().slice(0, 200);
     if (!name) throw new AiError('route_model_required', 400);
-    return attempt(user, feature, kind, provider, name, input, kind === 'image' ? 55000 : PRIMARY_TIMEOUT_MS);
+    return attempt(user, feature, kind, provider, name, input, feature === 'admin_invoice_test' ? IMAGE_TIMEOUTS_MS[0] : PRIMARY_TIMEOUT_MS);
   }
 
   return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, listModels, available, run, runWith, testConnection };
