@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6b7fbb1347';
+const TP_ASSET_V = 'tp208e53f46f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -37778,6 +37778,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
   const t = _invoiceText;
   openModal(t('فاکتور فروش', 'Sales invoice'), `
+    <div id="invoice-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ${t('ورود از عکس', 'Fill from photo')}</button></div>
     <div class="form-group">
     <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
@@ -37822,6 +37823,16 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
   (row?.lines?.length ? row.lines : [{}]).forEach(addInvoiceLine);
+  if (!convert) void _showInvoicePhotoButton();
+}
+
+// دکمه فقط وقتی دیده می‌شود که مدیر سایت برای «خواندن عکس» مدلی روشن کرده باشد.
+async function _showInvoicePhotoButton() {
+  const box = document.getElementById('invoice-photo');
+  try {
+    const response = await _apiFetch('/api/ai/status');
+    if (response.ok && (await response.json()).image === true && box?.isConnected) box.hidden = false;
+  } catch (_) { /* بدون هوش مصنوعی هم فرم کامل کار می‌کند */ }
 }
 
 function _invoiceDueFromDate(date, days) {
@@ -37897,6 +37908,8 @@ function addInvoiceLine(line = {}) {
     <output></output>
     <button class="btn btn-ghost btn-sm" onclick="removeInvoiceLine(this)">${t('برداشتن قلم', 'Remove item')}</button>`;
   container.appendChild(item);
+  // ردیف پیش‌نویسی که کالایش هنوز از فهرست انتخاب نشده، نامش را از دست ندهد.
+  if (!line.type_id && line.name) item.querySelector('[data-invoice-line="type_id"]').value = line.name;
   item.querySelectorAll('.invoice-line-values input').forEach(formatInvoiceInput);
   refreshInvoiceTotals();
 }
@@ -37919,7 +37932,8 @@ function formatInvoiceInput(input) {
 function updateInvoiceProduct(select, focusQuantity = false) {
   const product = (_db.package_types || []).find(row => String(row.id) === select.dataset.selected);
   const item = select.closest('fieldset');
-  item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypePrice(product?.price));
+  // قیمتی که از عکس آمده با قیمت فهرست کالا عوض نشود.
+  if (!item.dataset.photoPrice) item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypePrice(product?.price));
   if (focusQuantity) item.querySelector('[data-invoice-line="quantity"]').focus();
   refreshInvoiceTotals();
 }
@@ -37936,7 +37950,7 @@ function _readInvoiceForm() {
     const value = key => item.querySelector(`[data-invoice-line="${key}"]`).value;
     const typeId = item.querySelector('[data-invoice-line="type_id"]').dataset.selected || '';
     const type = products.get(typeId);
-    return { type_id: typeId, name: type?.label || '', unit_label: type?.unit_label || '', unit: type?.unit || 'count',
+    return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit: type?.unit || 'count',
       quantity: String(value('quantity')), unit_price: _invoiceInteger(value('unit_price')), discount: _invoiceInteger(value('discount')) };
   });
   return { id: _invoiceEditingId, type: 'sale', status: 'draft', student_id: document.getElementById('invoice-customer')?.dataset.selected || '',
@@ -38045,10 +38059,15 @@ async function saveInvoiceForm(action) {
     const product = items[draft.lines.findIndex(line => !line.type_id)]?.querySelector('[data-invoice-line="type_id"]');
     return _invoiceFormError(_invoiceText('کالا یا خدمت را از فهرست انتخاب کنید.', 'Select a product or service from the list.'), product);
   }
+  const unchecked = action === 'draft' ? null : items.find(item => item.classList.contains('invoice-photo-check'));
+  if (unchecked) {
+    return _invoiceFormError(_invoiceText('این ردیف از عکس درست خوانده نشده. بررسی‌اش کنید و «درست است» را بزنید.', 'Review this line from the photo, then mark it as correct.'),
+      unchecked.querySelector('[data-invoice-line="quantity"]'));
+  }
   for (const [index, row] of draft.lines.entries()) {
     const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
     const invalidKey = invoiceQuantityThousandths(row.quantity, row.unit) === null ? 'quantity'
-      : !Number.isSafeInteger(row.unit_price) || row.unit_price < 0 || !Number.isSafeInteger(gross) ? 'unit_price'
+      : items[index]?.querySelector('[data-invoice-line="unit_price"]')?.value.trim() === '' || !Number.isSafeInteger(row.unit_price) || row.unit_price < 0 || !Number.isSafeInteger(gross) ? 'unit_price'
       : !Number.isSafeInteger(row.discount) || row.discount < 0 || row.discount > gross ? 'discount' : '';
     if (invalidKey) return _invoiceFormError(invalidKey === 'quantity'
       ? row.unit === 'count' ? _invoiceText('تعداد این کالا باید عدد صحیح و بیشتر از صفر باشد.', 'Enter a whole quantity above zero.')

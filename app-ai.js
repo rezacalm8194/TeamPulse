@@ -38,6 +38,11 @@ const AI_ERRORS = {
   wish_required: 'خواسته‌ات را کمی کامل‌تر بنویس.',
   ai_bad_answer: 'پاسخ هوش مصنوعی کامل نبود. دوباره امتحان کن.',
   ai_not_allowed: 'این قابلیت هنوز برای حساب تو باز نشده است.',
+  image_required: 'یک عکس انتخاب کن.',
+  invalid_image: 'این فایل عکس قابل خواندن نیست. عکس JPG یا PNG بفرست.',
+  image_too_large: 'حجم عکس زیاد است.',
+  not_an_invoice: 'در این عکس فاکتور یا فهرست کالا دیده نشد.',
+  no_invoice_lines: 'هیچ ردیف کالایی خوانده نشد. عکس را نزدیک‌تر و روشن‌تر بگیر.',
   too_many_ai_requests: 'درخواست‌ها زیاد شد. چند دقیقه بعد دوباره امتحان کن.',
 };
 
@@ -145,6 +150,12 @@ function _aiRenderPanel() {
         ${_aiSlotHtml(kind, 'main', s.routes[kind])}${_aiSlotHtml(kind, 'backup', s.routes[kind])}</div>`).join('')}
     </div>
     <div class="detail-section">
+      <h3 style="margin-bottom:4px">سنجش خواندن فاکتور</h3>
+      <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:0 0 8px">چند عکس انتخاب کن تا مدل اصلی و پشتیبانِ «خواندن عکس» روی همه مقایسه شوند. چیزی ثبت نمی‌شود. هر عکس برای هر مدل یک درخواست است.</p>
+      <button class="btn btn-ghost btn-sm" onclick="_aiInvoiceBench(this)">انتخاب عکس‌ها</button>
+      <div id="ai-bench" role="status" style="font-size:12px;line-height:1.9;margin-top:8px;overflow-x:auto"></div>
+    </div>
+    <div class="detail-section" style="margin-top:12px">
       <h3 style="margin-bottom:8px">امتحان با متن خودت</h3>
       <textarea class="form-input" id="ai-try-text" rows="2" maxlength="1000" aria-label="متن آزمایشی" placeholder="مثلاً: سه راه ساده برای پیگیری مشتری قبلی بگو"></textarea>
       <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="_aiTry(this)">بفرست</button>
@@ -381,14 +392,14 @@ function _goalAiPeriod(days) {
 
 function _goalAiHabitsHtml(habits) {
   if (!habits.length) return '';
-  return `<div id="goal-ai-habits" style="background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.25);border-radius:12px;padding:12px;margin-top:10px">
-    <div style="font-size:13px;font-weight:800;color:var(--amber);margin-bottom:4px">🔥 عادت‌های روزانه پیشنهادی</div>
-    <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:8px">فقط تیک‌خورده‌ها ثبت و به همین هدف وصل می‌شوند. ساعت اختیاری است.</div>
-    ${habits.map((h, i) => `<div data-ai-habit="${escapeHtml(h.icon)}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;min-height:38px"><input type="checkbox" data-ai-habit-on checked aria-label="ثبت عادت ${i + 1}"> ${escapeHtml(h.icon)}</label>
-      <input class="form-input" data-ai-habit-title value="${escapeHtml(h.title)}" maxlength="100" aria-label="نام عادت ${i + 1}" style="flex:1 1 180px;width:auto">
-      <input class="form-input" data-ai-habit-time type="time" dir="ltr" aria-label="ساعت عادت ${i + 1}" style="flex:0 0 110px;width:110px"></div>`).join('')}
-  </div>`;
+  return `<section class="goal-sec" id="goal-ai-habits">
+    <h3>عادت‌های روزانه</h3>
+    <p class="goal-hint">فقط تیک‌خورده‌ها ثبت می‌شوند. ساعت اختیاری است.</p>
+    ${habits.map((h, i) => `<div class="goal-row goal-habit-row" data-ai-habit="${escapeHtml(h.icon)}">
+      <label><input type="checkbox" data-ai-habit-on checked aria-label="ثبت عادت ${i + 1}"> ${escapeHtml(h.icon)}</label>
+      <input class="form-input" data-ai-habit-title value="${escapeHtml(h.title)}" maxlength="100" aria-label="نام عادت ${i + 1}">
+      <input class="form-input" data-ai-habit-time type="time" dir="ltr" aria-label="ساعت عادت ${i + 1}"></div>`).join('')}
+  </section>`;
 }
 
 function _goalAiReview(plan) {
@@ -401,11 +412,365 @@ function _goalAiReview(plan) {
     deadline,
     stages: plan.stages,
     actions: plan.first_action ? [plan.first_action] : [],
-    ai_note_html: `<div style="background:rgba(124,106,247,.12);border:1px solid rgba(124,106,247,.3);border-radius:12px;padding:12px;margin-bottom:12px;font-size:12.5px;line-height:1.9">
-      <b>✨ پیش‌نویس آماده است.</b> هر چیزی را که خواستی عوض یا حذف کن؛ تا «ثبت و شروع مسیر» را نزنی چیزی ذخیره نمی‌شود.
-      <div style="margin-top:4px">پایان پیشنهادی: ${fa(DateService.disp(deadline))} (${fa(plan.days)} روز دیگر)؛ در «برنامه‌ریزی هدف» عوض می‌شود.</div>
-      ${plan.note ? `<div style="color:var(--text2);margin-top:4px">فرض و نکته: ${escapeHtml(plan.note)}</div>` : ''}
-      <div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" onclick="_goalAiWishForm()">تغییر خواسته</button></div></div>`,
+    ai_note_html: `<div class="goal-ai-note">
+      <div><b>✨ پیش‌نویس آماده است.</b> مرور کن و هر چه خواستی عوض کن؛ هنوز چیزی ذخیره نشده.
+      ${plan.note ? `<div class="goal-hint">${escapeHtml(plan.note)}</div>` : ''}</div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_goalAiWishForm()">تغییر خواسته</button></div>`,
     ai_habits_html: _goalAiHabitsHtml(plan.habits),
   });
+}
+
+// ── عکس فاکتور ──
+// عکس در همین دستگاه کوچک می‌شود، یک بار برای خواندن فرستاده می‌شود و ذخیره نمی‌شود.
+// سرور حساب هر ردیف را کنترل می‌کند؛ اینجا فرم پر و مورد مشکوک علامت‌دار می‌شود.
+
+const PHOTO_MAX_CHARS = 950000; // زیر سقف یک مگابایتی وب‌سرور
+const PHOTO_ISSUES = {
+  name: 'نام کالا خوانده نشد',
+  quantity: 'تعداد خوانده نشد',
+  unit_price: 'قیمت خوانده نشد',
+  discount: 'تخفیف ردیف با مبلغ نمی‌خواند',
+  price_from_total: 'قیمت واحد نوشته نشده بود؛ از تقسیم جمع ردیف به‌دست آمد',
+  unsure: 'این ردیف در عکس خوب خوانا نبود',
+  rounded: 'قیمت به تومان گرد شد',
+};
+let _invoicePhoto = null; // { url, invoice, unit }
+
+function _choosePhotos(multiple) {
+  return new Promise(resolve => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = multiple;
+    input.addEventListener('change', () => resolve([...input.files]));
+    input.addEventListener('cancel', () => resolve([]));
+    input.click();
+  });
+}
+
+async function _shrinkPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    for (const [side, quality] of [[2000, .85], [2000, .7], [1700, .7], [1400, .65]]) {
+      const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.round(image.naturalWidth * scale);
+      canvas.height = Math.round(image.naturalHeight * scale);
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL('image/jpeg', quality);
+      if (data.length <= PHOTO_MAX_CHARS) return data;
+    }
+  } catch (_) {
+    throw new Error(AI_ERRORS.invalid_image);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  throw new Error(AI_ERRORS.image_too_large);
+}
+
+async function pickInvoicePhoto() {
+  const [file] = await _choosePhotos(false);
+  const box = document.getElementById('invoice-photo');
+  if (!file || !box) return;
+  box.innerHTML = '<p role="status">در حال آماده کردن عکس…</p>';
+  try {
+    _invoicePhoto = { url: await _shrinkPhoto(file), invoice: null, unit: '' };
+  } catch (error) {
+    return _invoicePhotoStart(error.message);
+  }
+  if (!box.isConnected) return;
+  box.innerHTML = `<img src="${_invoicePhoto.url}" alt="عکس فاکتور">
+    <p>عکس برای خواندن به سرویس هوش مصنوعی فرستاده می‌شود و در تیم‌پالس ذخیره نمی‌شود. اگر شماره کارت یا اطلاعات خصوصی دارد، اول عکس را ببُر.</p>
+    <div class="invoice-photo-actions"><button type="button" class="btn btn-primary btn-sm" onclick="readInvoicePhoto()">خواندن عکس</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">عکس دیگر</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="_invoicePhotoStart()">انصراف</button></div>`;
+}
+
+function _invoicePhotoStart(message = '') {
+  const box = document.getElementById('invoice-photo');
+  if (!box) return;
+  _invoicePhoto = null;
+  box.innerHTML = `${message ? `<p role="alert" style="color:var(--red)">${escapeHtml(message)}</p>` : ''}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ورود از عکس</button>`;
+}
+
+async function readInvoicePhoto() {
+  const box = document.getElementById('invoice-photo');
+  const photo = _invoicePhoto;
+  if (!box || !photo) return;
+  box.innerHTML = `<img src="${photo.url}" alt="عکس فاکتور"><p role="status">در حال خواندن عکس… برای فاکتور بلند تا یک دقیقه طول می‌کشد.</p>`;
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/invoice-photo', { method: 'POST', body: JSON.stringify({ image: photo.url }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (!box.isConnected || _invoicePhoto !== photo) return;
+  if (!res?.ok || !body?.invoice) {
+    const own = ['invalid_image', 'image_too_large', 'not_an_invoice', 'no_invoice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+    return _invoicePhotoStart(own.includes(body?.error) ? AI_ERRORS[body.error]
+      : res?.status === 413 ? AI_ERRORS.image_too_large : 'عکس خوانده نشد. کمی بعد امتحان کن یا فاکتور را دستی وارد کن.');
+  }
+  photo.invoice = body.invoice;
+  if (photo.invoice.currency !== 'unknown') return _fillInvoiceFromPhoto(photo.invoice.currency);
+  _renderInvoicePhotoPanel();
+}
+
+function _invoicePhotoCurrency() {
+  return document.getElementById('invoice-currency')?.value || _mainCurrency();
+}
+
+// مبلغ فرم به تومان است؛ فاکتور ریالی تقسیم بر ده می‌شود. ارزهای دیگر تبدیل نمی‌شوند.
+function _invoicePhotoDivisor(unit) {
+  return unit === 'rial' && _invoicePhotoCurrency() === 'تومان' ? 10 : 1;
+}
+
+async function _fillInvoiceFromPhoto(unit) {
+  const photo = _invoicePhoto;
+  const container = document.getElementById('invoice-lines');
+  if (!photo?.invoice || !container) return;
+  const typed = !photo.unit && [...container.querySelectorAll('[data-invoice-line="type_id"]')].some(input => input.value.trim());
+  if (typed && !await tpConfirm('ردیف‌های فعلی فاکتور با ردیف‌های عکس جایگزین شوند؟', { danger: false })) return _invoicePhotoStart();
+  const { invoice } = photo;
+  photo.unit = unit;
+  const divisor = _invoicePhotoDivisor(unit);
+  const products = _invoicePhotoProducts();
+  container.innerHTML = '';
+  if (!container.dataset.photo) {
+    container.dataset.photo = '1';
+    container.addEventListener('change', () => _renderInvoicePhotoPanel());
+  }
+  invoice.lines.forEach(line => {
+    const price = line.unit_price === null ? null : line.unit_price / divisor;
+    const discount = line.discount / divisor;
+    const issues = [...line.issues];
+    if ((price !== null && !Number.isInteger(price)) || !Number.isInteger(discount)) issues.push('rounded');
+    const match = products(line.name);
+    addInvoiceLine({ type_id: match?.id, name: line.name, quantity: line.quantity ?? '', unit_price: Math.round(price ?? 0), discount: Math.round(discount) });
+    const item = container.lastElementChild;
+    if (!item) return;
+    item.dataset.photoPrice = '1';
+    if (price === null) item.querySelector('[data-invoice-line="unit_price"]').value = '';
+    if (issues.length) _markInvoicePhotoLine(item, line, issues, divisor);
+    if (!match && line.name) _markInvoicePhotoProduct(item, line.name);
+  });
+  const discountField = document.getElementById('invoice-discount');
+  if (discountField) discountField.value = fmt(Math.round(invoice.discount / divisor));
+  _fillInvoicePhotoHead(invoice);
+  refreshInvoiceTotals();
+  _renderInvoicePhotoPanel();
+}
+
+// نام یکسان با فرق رقم فارسی/لاتین یا فاصله هم همان کالاست؛ اگر دو کالا این‌طور یکی شوند، انتخاب با کاربر است.
+function _invoicePhotoProducts() {
+  const types = _db.package_types || [];
+  const exact = new Map(types.map(type => [_serviceMergeKey(type.label), type]));
+  const loose = new Map();
+  types.forEach(type => { const key = _invoiceSearchKey(type.label); loose.set(key, loose.has(key) ? null : type); });
+  return name => exact.get(_serviceMergeKey(name)) || loose.get(_invoiceSearchKey(name)) || null;
+}
+
+function _fillInvoicePhotoHead(invoice) {
+  const customer = document.getElementById('invoice-customer');
+  if (customer && !customer.dataset.selected && invoice.customer) {
+    const key = _invoiceSearchKey(invoice.customer);
+    const exact = _invoiceLookupRows('customer').filter(row => row.key === key);
+    customer.value = invoice.customer;
+    if (exact.length === 1) void selectInvoiceLookup(customer, exact[0].id);
+  }
+  if (invoice.date) {
+    const today = todayJalali();
+    const { month, day } = invoice.date;
+    let year = invoice.date.year || today[0];
+    const key = (y, m, d) => y * 10000 + m * 100 + d;
+    if (!invoice.date.year && key(year, month, day) > key(...today)) year -= 1;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= jMonthLength(year, month)) writeCalendarDateField('invoice-date', formatJalali(year, month, day));
+  }
+  const note = document.getElementById('invoice-internal');
+  if (note && !note.value.trim()) note.value = 'از عکس' + (invoice.number ? '، شماره ' + invoice.number : '');
+}
+
+function _markInvoicePhotoLine(item, line, issues, divisor) {
+  const texts = issues.map(issue => issue === 'total'
+    ? `تعداد × قیمت می‌شود ${fmt(line.quantity * line.unit_price / divisor)}، ولی در عکس ${fmt(line.total / divisor)} نوشته شده`
+    : PHOTO_ISSUES[issue]).filter(Boolean);
+  item.classList.add('invoice-photo-check');
+  const note = document.createElement('div');
+  note.className = 'invoice-photo-note';
+  note.innerHTML = `<span>⚠ ${texts.map(escapeHtml).join('؛ ')}.</span>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="confirmInvoicePhotoLine(this)">درست است</button>`;
+  item.prepend(note);
+}
+
+function confirmInvoicePhotoLine(button) {
+  const item = button.closest('fieldset');
+  item.classList.remove('invoice-photo-check');
+  button.closest('.invoice-photo-note').remove();
+  _renderInvoicePhotoPanel();
+}
+
+// نام نزدیک فقط پیشنهاد می‌شود؛ «رولبولت ۸» و «رولبولت ۱۰» نباید خودکار یکی شوند.
+function _suggestInvoiceProduct(name) {
+  const text = value => _invoiceSearchKey(value);
+  const numbers = value => (text(value).match(/\d+/g) || []).sort().join(' ');
+  const pairs = value => { const t = text(value); const out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; };
+  const wanted = pairs(name);
+  let best = null;
+  let bestScore = .6;
+  (_db.package_types || []).forEach(type => {
+    if (numbers(type.label) !== numbers(name)) return;
+    const own = pairs(type.label);
+    const score = 2 * [...wanted].filter(p => own.has(p)).length / (wanted.size + own.size || 1);
+    if (score > bestScore) { best = type; bestScore = score; }
+  });
+  return best;
+}
+
+function _markInvoicePhotoProduct(item, name) {
+  const suggestion = _suggestInvoiceProduct(name);
+  const note = document.createElement('div');
+  note.className = 'invoice-photo-product';
+  note.innerHTML = `<span>این کالا در فهرستت نیست.</span>${suggestion
+    ? ` <button type="button" class="btn btn-ghost btn-sm" onclick="useInvoicePhotoProduct(this,'${_tpOnclickStr(String(suggestion.id))}')">همان «${escapeHtml(suggestion.label)}» است</button>` : ''}`;
+  const lookup = item.querySelector('.invoice-lookup');
+  lookup.before(note);
+  lookup.querySelector('input').addEventListener('change', event => { if (event.target.dataset.selected) { note.remove(); _renderInvoicePhotoPanel(); } });
+}
+
+function _setInvoicePhotoProduct(item, type) {
+  const input = item.querySelector('[data-invoice-line="type_id"]');
+  input.value = _invoiceLookupRows('product').find(row => row.id === String(type.id))?.label || type.label;
+  input.dataset.selected = String(type.id);
+  item.querySelector('.invoice-photo-product')?.remove();
+}
+
+function useInvoicePhotoProduct(button, id) {
+  const type = (_db.package_types || []).find(row => String(row.id) === id);
+  if (!type) return;
+  _setInvoicePhotoProduct(button.closest('fieldset'), type);
+  _renderInvoicePhotoPanel();
+}
+
+async function addInvoicePhotoProducts(button) {
+  if (_teamAccessSession()) return;
+  const rows = [...document.querySelectorAll('#invoice-lines fieldset')].filter(item => item.querySelector('.invoice-photo-product'))
+    .map(item => ({ item, name: item.querySelector('[data-invoice-line="type_id"]').value.trim() })).filter(row => row.name);
+  if (!rows.length) return;
+  const names = [...new Set(rows.map(row => row.name))];
+  const listed = names.slice(0, 8).join('، ') + (names.length > 8 ? ` و ${fa(names.length - 8)} کالای دیگر` : '');
+  if (!await tpConfirm(`${fa(names.length)} کالا با قیمت همین فاکتور به فهرست کالاهایت اضافه شود؟\n${listed}`, { danger: false, okText: 'اضافه کن' }) || !button.isConnected) return;
+  const sameMoney = _invoicePhotoCurrency() === _mainCurrency();
+  await window.api.packageTypes.addMany({ items: rows.map(({ item, name }) => {
+    const value = key => item.querySelector(`[data-invoice-line="${key}"]`).value;
+    const whole = invoiceQuantityThousandths(value('quantity'), 'count') !== null;
+    return { label: name, price: sameMoney ? _invoiceInteger(value('unit_price')) || 0 : 0, ...(whole ? { unit: 'count' } : { unit: 'custom', unit_label: 'واحد' }) };
+  }) });
+  const products = _invoicePhotoProducts();
+  rows.forEach(({ item, name }) => {
+    const type = products(name.replace(/\s+/g, ' ').slice(0, 120));
+    if (type && item.isConnected) _setInvoicePhotoProduct(item, type);
+  });
+  refreshInvoiceTotals();
+  _renderInvoicePhotoPanel();
+}
+
+function _renderInvoicePhotoPanel() {
+  const box = document.getElementById('invoice-photo');
+  const photo = _invoicePhoto;
+  if (!box || !photo?.invoice) return;
+  const { invoice, unit } = photo;
+  const opened = box.querySelector('details')?.open;
+  const picture = `<details${opened ? ' open' : ''}><summary>دیدن عکس</summary><img class="full" src="${photo.url}" alt="عکس فاکتور"></details>`;
+  if (!unit) {
+    box.innerHTML = `<p><b>${fa(invoice.lines.length)} قلم خوانده شد.</b> واحد پول روی عکس معلوم نیست. مبلغ‌های این عکس به چیست؟</p>
+      <div class="invoice-photo-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_fillInvoiceFromPhoto('toman')">تومان</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="_fillInvoiceFromPhoto('rial')">ریال</button></div>${picture}`;
+    return;
+  }
+  const divisor = _invoicePhotoDivisor(unit);
+  const money = value => fmt(value / divisor) + ' ' + _invoicePhotoCurrency();
+  const lines = document.querySelectorAll('#invoice-lines fieldset');
+  const checks = document.querySelectorAll('#invoice-lines .invoice-photo-check').length;
+  const missing = document.querySelectorAll('#invoice-lines .invoice-photo-product').length;
+  const totals = refreshInvoiceTotals();
+  const written = invoice.total === null ? null : invoice.total / divisor;
+  const now = totals ? totals.total_amount + invoice.tax / divisor : null;
+  const amount = value => fmt(Math.round(value)) + ' ' + _invoicePhotoCurrency();
+  // گرد کردن ریال به تومان در هر ردیف کمتر از یک واحد اثر دارد.
+  const sum = written === null ? ['', 'جمع کل در عکس خوانده نشد؛ مبلغ نهایی را خودت با کاغذ مقایسه کن.']
+    : now === null ? ['bad', `پایین عکس ${amount(written)} نوشته شده. اول ردیف‌های ناقص را کامل کن.`]
+      : Math.abs(now - written) > lines.length ? ['bad', `جمع فاکتور ${amount(now)} است، ولی پایین عکس ${amount(written)} نوشته شده (اختلاف ${amount(Math.abs(now - written))}). ${checks ? 'ردیف‌های علامت‌دار را ببین.' : 'شاید ردیفی جا افتاده، عددی اشتباه خوانده شده یا جمع خود کاغذ غلط است.'}`]
+        : ['good', `✓ جمع فاکتور با مبلغ پایین عکس می‌خواند: ${amount(written)}`];
+  const customer = document.getElementById('invoice-customer');
+  box.innerHTML = `<p><b>${fa(invoice.lines.length)} قلم از عکس وارد شد.</b> قبل از ثبت، با کاغذ مرور کن.</p>
+    <p class="${sum[0]}">${sum[1]}</p>
+    ${checks ? `<p class="bad">${fa(checks)} ردیف علامت‌دار باید بررسی شود.</p>` : ''}
+    ${invoice.issues.includes('tax') ? `<p class="bad">در عکس ${money(invoice.tax)} مالیات هست، ولی این فرم مالیات جدا ندارد.</p>` : ''}
+    ${invoice.issues.includes('too_many_lines') ? '<p class="bad">فقط ۲۰۰ ردیف اول وارد شد.</p>' : ''}
+    ${customer?.value && !customer.dataset.selected ? '<p>مشتری در فهرستت پیدا نشد؛ انتخابش کن یا «مشتری جدید» را بزن.</p>' : ''}
+    ${missing ? `<p>${fa(missing)} ردیف کالای تازه دارد. ${_teamAccessSession() ? 'از فهرست انتخابشان کن.' : ''}</p>` : ''}
+    <div class="invoice-photo-actions">
+      ${missing && !_teamAccessSession() ? '<button type="button" class="btn btn-primary btn-sm" onclick="addInvoicePhotoProducts(this)">افزودن همه به فهرست کالا</button>' : ''}
+      ${_invoicePhotoCurrency() === 'تومان' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="switchInvoicePhotoUnit('${unit === 'rial' ? 'toman' : 'rial'}')">مبلغ‌های عکس ${unit === 'rial' ? 'تومان است، نه ریال' : 'ریال است، نه تومان'}</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">عکس دیگر</button></div>
+    ${lines.length ? picture : ''}`;
+}
+
+async function switchInvoicePhotoUnit(unit) {
+  if (await tpConfirm('ردیف‌ها با واحد تازه از نو پر می‌شوند و تغییرهایی که داده‌ای از بین می‌رود. ادامه بدهیم؟', { danger: false })) _fillInvoiceFromPhoto(unit);
+}
+
+// ── سنجش مدل‌ها روی چند عکس (پنل مدیر) ──
+async function _aiInvoiceBench(button) {
+  const slots = ['main', 'backup'].map(slot => ({
+    provider: document.getElementById('ai-image-' + slot + '-provider').value,
+    model: document.getElementById('ai-image-' + slot + '-model').value.trim(),
+  })).filter(slot => slot.provider && slot.model);
+  if (!slots.length) return showToast('اول در ردیف «خواندن عکس» سرویس و مدل را انتخاب کن.', 'error');
+  const files = await _choosePhotos(true);
+  const out = document.getElementById('ai-bench');
+  if (!files.length || !out) return;
+  return _aiBusy(button, async () => {
+    const results = [];
+    const draw = waiting => {
+      out.innerHTML = `<table style="width:100%;border-collapse:collapse;text-align:right"><thead><tr>${['عکس', 'مدل', 'قلم', 'جمع', 'ردیف مشکوک', 'ثانیه', 'هزینه (دلار)'].map(h => `<th style="padding:4px 6px;font-weight:700">${h}</th>`).join('')}</tr></thead><tbody>
+        ${results.map(r => `<tr style="border-top:1px solid var(--border)"><td style="padding:4px 6px">${fa(r.photo)}</td><td dir="ltr" style="padding:4px 6px">${escapeHtml(r.model)}</td>${r.error
+    ? `<td colspan="5" style="padding:4px 6px;color:var(--red)">${escapeHtml(r.error)}</td>`
+    : `<td style="padding:4px 6px">${fa(r.lines.length)}</td><td style="padding:4px 6px;color:${r.sum_ok ? 'var(--green)' : 'var(--red)'}">${r.sum_ok ? '✓ می‌خواند' : '✕ نمی‌خواند'}</td><td style="padding:4px 6px">${fa(r.flagged)}</td><td style="padding:4px 6px">${fa(r.seconds)}</td><td style="padding:4px 6px">${r.cost === null ? '—' : fa(r.cost)}</td>`}</tr>`).join('')}
+        </tbody></table>${waiting ? `<p>${escapeHtml(waiting)}</p>` : '<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="_aiCopyBench()">کپی نتیجه (بدون نام مشتری)</button>'}`;
+      window._aiBenchResults = results;
+    };
+    for (const [index, file] of files.entries()) {
+      let image;
+      try { image = await _shrinkPhoto(file); } catch (error) { results.push({ photo: index + 1, model: '', error: error.message }); continue; }
+      for (const slot of slots) {
+        if (!out.isConnected) return;
+        draw(`عکس ${fa(index + 1)} از ${fa(files.length)} با ${slot.model}…`);
+        try {
+          const { invoice, ms, usage } = await _aiRequest('/invoice-test', 'POST', { ...slot, image });
+          const price = (_aiState.models[slot.provider] || []).find(m => m.id === slot.model);
+          results.push({ photo: index + 1, model: slot.model, seconds: +(ms / 1000).toFixed(1), currency: invoice.currency, total: invoice.total,
+            sum_ok: !invoice.issues.includes('total') && !invoice.issues.includes('no_total'), flagged: invoice.lines.filter(l => l.issues.length).length,
+            cost: price && price.input_price !== null && price.output_price !== null ? +((usage.input * price.input_price + usage.output * price.output_price) / 1e6).toFixed(5) : null,
+            lines: invoice.lines.map(l => [l.name, l.quantity, l.unit_price, l.discount, l.total, l.issues.join(',')]) });
+        } catch (error) {
+          results.push({ photo: index + 1, model: slot.model, error: error.message });
+        }
+      }
+    }
+    if (out.isConnected) draw('');
+  });
+}
+
+async function _aiCopyBench() {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(window._aiBenchResults || []));
+    showToast('نتیجه کپی شد ✓', 'success');
+  } catch (_) { showToast('کپی نشد.', 'error'); }
 }

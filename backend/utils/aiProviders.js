@@ -15,6 +15,8 @@ const DEFAULTS = { enabled: false, audience: 'admin', daily_per_user: 20, monthl
 // پروکسی سرور بعد از حدود ۶۰ ثانیه قطع می‌کند؛ اصلی و پشتیبان روی هم باید در آن جا شوند.
 const PRIMARY_TIMEOUT_MS = 35000;
 const BACKUP_TIMEOUT_MS = 18000;
+// خواندن عکس کندتر است؛ سهم بیشتری به مدل اصلی می‌رسد.
+const IMAGE_TIMEOUTS_MS = [42000, 14000];
 const MAX_MODELS = 2000;
 const TEHRAN_OFFSET_MS = 3.5 * 60 * 60 * 1000;
 // درخواستی که پاسخ قطعی «نه» گرفته هزینه ندارد و در سقف شمرده نمی‌شود.
@@ -316,7 +318,8 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     try {
       const result = await callProvider(provider, model, kind, input, timeoutMs);
       finish('ok', '', result.usage);
-      return { text: result.text, provider: provider.name, model, ms: Date.now() - started };
+      return { text: result.text, provider: provider.name, model, ms: Date.now() - started,
+        usage: { input: Number(result.usage?.prompt_tokens ?? result.usage?.input_tokens) || 0, output: Number(result.usage?.completion_tokens ?? result.usage?.output_tokens) || 0 } };
     } catch (error) {
       const code = error instanceof AiError ? error.code : 'ai_internal';
       finish(code === 'provider_timeout' ? 'timeout' : 'failed', code);
@@ -339,9 +342,10 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     if (!settings.enabled) throw new AiError('ai_disabled', 403);
     if (settings.audience !== 'all' && user.role !== 'admin') throw new AiError('ai_not_allowed', 403);
     const route = settings.routes[kind];
+    const [primaryMs, backupMs] = kind === 'image' ? IMAGE_TIMEOUTS_MS : [PRIMARY_TIMEOUT_MS, BACKUP_TIMEOUT_MS];
     const slots = [
-      [providerRow(route?.provider), route?.model, PRIMARY_TIMEOUT_MS],
-      [providerRow(route?.backup_provider), route?.backup_model, BACKUP_TIMEOUT_MS],
+      [providerRow(route?.provider), route?.model, primaryMs],
+      [providerRow(route?.backup_provider), route?.backup_model, backupMs],
     ].filter(([provider, model]) => provider && provider.enabled && model);
     if (!slots.length) throw new AiError('ai_not_configured', 409);
     let firstError;
@@ -359,16 +363,21 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
   }
 
   // آزمایش یک سرویس و مدل مشخص، حتی پیش از روشن شدن کلید اصلی
-  async function testConnection(user, { provider: id, model, kind }) {
+  async function testConnection(user, { provider, model, kind }) {
+    if (!KINDS.includes(kind)) throw new AiError('invalid_kind', 400);
+    return runWith(user, { ...testInput(kind), provider, model, kind, feature: 'admin_test' });
+  }
+
+  // اجرای یک مدل مشخص، بدون پشتیبان؛ فقط برای آزمایش‌های مدیر
+  async function runWith(user, { provider: id, model, kind, feature, ...input }) {
     const provider = providerRow(id);
     if (!provider) throw new AiError('route_provider_required', 400);
     const name = String(model || '').trim().slice(0, 200);
     if (!name) throw new AiError('route_model_required', 400);
-    if (!KINDS.includes(kind)) throw new AiError('invalid_kind', 400);
-    return attempt(user, 'admin_test', kind, provider, name, testInput(kind), PRIMARY_TIMEOUT_MS);
+    return attempt(user, feature, kind, provider, name, input, kind === 'image' ? 55000 : PRIMARY_TIMEOUT_MS);
   }
 
-  return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, listModels, available, run, testConnection };
+  return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, listModels, available, run, runWith, testConnection };
 }
 
 // مربع سرخ ۶۴×۶۴

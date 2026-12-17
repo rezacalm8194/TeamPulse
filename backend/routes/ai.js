@@ -4,6 +4,7 @@ const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
+const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
 const ai = createAiService(db);
 
@@ -47,7 +48,9 @@ router.post('/admin/try', handle(req => {
 }));
 
 // ── قابلیت‌های کاربران ──
-router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text') })));
+router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image') })));
+router.post('/admin/invoice-test', handle(req => invoicePhotoTest(ai, req.user, req.body || {})));
+router.post('/invoice-photo', auth, handle(req => invoicePhoto(ai, req.user, req.body)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 
 module.exports = router;

@@ -6470,37 +6470,27 @@ function _goalLinkedStats(goalId) {
   return { tasks, habits, doneTasks, doneHabitsToday };
 }
 
-function _goalHealth(g) {
-  const progress = +(g.progress || 0);
-  const milestones = g.milestones || [];
-  const doneMilestones = milestones.filter(m => m.done).length;
-  const linked = _goalLinkedStats(g.id);
-  const taskScore = linked.tasks.length ? (linked.doneTasks / linked.tasks.length) * 100 : progress;
-  const habitScore = linked.habits.length ? (linked.doneHabitsToday / linked.habits.length) * 100 : progress;
-  const milestoneScore = milestones.length ? (doneMilestones / milestones.length) * 100 : progress;
-  const deadline = _goalDaysLeft(g.deadline);
-  let score = Math.round((progress * .4) + (taskScore * .2) + (habitScore * .2) + (milestoneScore * .2));
-  if (deadline !== null && deadline < 0 && progress < 100) score -= 25;
-  if (deadline !== null && deadline <= 7 && progress < 70) score -= 10;
-  score = Math.max(0, Math.min(100, score));
-  if (score >= 75) return { score, icon:'🟢', label:'عالی', color:'var(--green)' };
-  if (score >= 45) return { score, icon:'🟡', label:'متوسط', color:'var(--amber)' };
-  return { score, icon:'🔴', label:'در خطر', color:'var(--red)' };
+// وضعیت هدف فقط از روی داده واقعی: پیشرفت ثبت‌شده در برابر سهمی از زمان که گذشته است.
+function _goalPace(g, now = Date.now()) {
+  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
+  const progress = Math.max(0, Math.min(100, +(g.progress || 0)));
+  if (_isGoalAchieved(g)) return { label: 'تکمیل شد', color: 'var(--green)', text: '' };
+  if (g.status === 'paused') return { label: 'متوقف', color: 'var(--text2)', text: '' };
+  const daysLeft = _goalDaysLeft(g.deadline);
+  if (daysLeft === null) return { label: 'پایان باز', color: 'var(--text2)', text: 'تاریخ پایان ندارد.' };
+  const left = _formatDaysLeft(daysLeft, fa);
+  if (daysLeft < 0) return { label: 'مهلت گذشته', color: 'var(--red)', text: left + '؛ تاریخ پایان را عوض کن یا هدف را ببند.' };
+  const created = Date.parse(g.created_at || '');
+  const daysGone = Number.isFinite(created) ? Math.max(0, Math.floor((now - created) / 86400000)) : null;
+  if (daysGone === null) return { label: 'در جریان', color: 'var(--text2)', text: left };
+  const total = daysGone + daysLeft;
+  // در یک‌دهم اول راه (دست‌کم سه روز) هنوز قضاوتی نمی‌شود.
+  if (daysGone < Math.max(3, total * .1) && daysLeft > 0) return { label: 'تازه شروع شده', color: 'var(--accent2)', text: left };
+  const expected = total ? Math.round(daysGone / total * 100) : 100;
+  if (progress >= expected - 10) return { label: 'طبق برنامه', color: 'var(--green)', text: left };
+  return { label: 'عقب‌تر از برنامه', color: 'var(--amber)', text: `${left} · ${fa(expected)}٪ زمان گذشته` };
 }
 
-function _goalPrediction(g) {
-  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
-  const daysLeft = _goalDaysLeft(g.deadline);
-  const progress = +(g.progress || 0);
-  const health = _goalHealth(g);
-  const probability = Math.max(8, Math.min(96, Math.round((progress * .55) + (health.score * .45))));
-  if (progress >= 100) return { value:'۱۰۰٪', text:'هدف تکمیل شده؛ حالا وقت ثبت خاطرات مسیر است.' };
-  if (daysLeft === null) return { value: fa(probability) + '٪', text:'ددلاین نداری؛ برای پیش‌بینی دقیق‌تر یک تاریخ پایان بگذار.' };
-  if (daysLeft < 0) return { value: fa(probability) + '٪', text:`با روند فعلی ${fa(Math.abs(daysLeft))} روز از زمان هدف گذشته‌ای.` };
-  const neededPerDay = daysLeft > 0 ? Math.ceil((100 - progress) / daysLeft) : 100 - progress;
-  if (neededPerDay > 4) return { value: fa(probability) + '٪', text:`برای رسیدن به‌موقع، هر روز حدود ${fa(neededPerDay)}٪ حرکت لازم داری.` };
-  return { value: fa(probability) + '٪', text:'با روند فعلی در مسیر قابل قبولی هستی؛ قدم امروز را کوچک اما واقعی نگه دار.' };
-}
 
 function _goalMotivationToday(g) {
   const chunks = String(g.why || g.vision || '').split(/[.\n،؛]+/).map(x => x.trim()).filter(x => x.length > 8);
@@ -6509,23 +6499,6 @@ function _goalMotivationToday(g) {
   return chunks[day % chunks.length];
 }
 
-function _goalTimelineHtml(g) {
-  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
-  const progress = Math.max(0, Math.min(100, +(g.progress || 0)));
-  const daysLeft = _goalDaysLeft(g.deadline);
-  const deadlineLabel = g.deadline ? DateService.disp(g.deadline) : 'پایان باز';
-  return `
-    <div style="background:var(--bg3);border-radius:10px;padding:12px;margin:12px 0">
-      <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text3);margin-bottom:10px">
-        <span>شروع</span><span>امروز</span><span>${deadlineLabel}</span>
-      </div>
-      <div style="height:4px;background:var(--bg4);border-radius:999px;position:relative">
-        <div style="position:absolute;inset:0 auto 0 0;width:${progress}%;background:linear-gradient(90deg,var(--accent),var(--green));border-radius:999px"></div>
-        <div style="position:absolute;top:50%;left:${progress}%;width:14px;height:14px;border-radius:50%;background:var(--accent2);box-shadow:0 0 0 4px rgba(124,106,247,.18);transform:translate(-50%,-50%)"></div>
-      </div>
-      <div style="font-size:11px;color:var(--text2);margin-top:10px">${daysLeft === null ? 'برای تایم‌لاین دقیق‌تر ددلاین تعیین کن.' : _formatDaysLeft(daysLeft, fa)}</div>
-    </div>`;
-}
 
 function renderGoals() {
   _goalsInit();
@@ -6548,7 +6521,7 @@ function renderGoals() {
           <div style="font-size:56px;margin-bottom:16px">🎯</div>
           <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز هدفی تعریف نکرده‌ای</h2>
           <p style="color:var(--text2);font-size:13px;margin-bottom:8px;line-height:1.8">
-            اهداف بزرگ‌ات را از دکمه بالای صفحه ثبت کن. هر هدف می‌تواند چند بخش، گام روزانه، یادداشت و deadline داشته باشد.
+            اهداف بزرگ‌ات را از دکمه بالای صفحه ثبت کن. هر هدف می‌تواند چند مرحله، گام روزانه، یادداشت و deadline داشته باشد.
           </p>
         </div>
       </div>`);
@@ -6618,7 +6591,7 @@ function renderGoals() {
     const daysLeft = _goalDaysLeft(g.deadline);
     const linkedTaskCount = (_db.todos||[]).filter(t => t.goal_id === g.id && !t.archived).length;
     const linkedHabitCount = (_db.habits||[]).filter(h => h.goal_id === g.id).length;
-    const health = _goalHealth(g);
+    const pace = _goalPace(g);
 
     // رنگ‌بندی کارت بر اساس فوریت ددلاین
     let urgencyColor = 'var(--border)';
@@ -6674,8 +6647,8 @@ function renderGoals() {
           ⏳ ${_formatDaysLeft(daysLeft, fa)}
         </span>` : ''}
         ${_goalHasStepToday(g) && !_isGoalAchieved(g) ? `<span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(124,106,247,.12);color:var(--accent2);font-weight:700">گام امروز ✓</span>` : ''}
-        ${milestones.length > 0 ? `<span style="font-size:11px;color:var(--text3)">🏁 ${fa(doneMilestones)}/${fa(milestones.length)} بخش</span>` : ''}
-        <span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(255,255,255,.05);color:${health.color};font-weight:700">${escapeHtml(health.icon)} سلامت ${escapeHtml(health.label)}</span>
+        ${milestones.length > 0 ? `<span style="font-size:11px;color:var(--text3)">🏁 ${fa(doneMilestones)}/${fa(milestones.length)} مرحله</span>` : ''}
+        <span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(255,255,255,.05);color:${pace.color};font-weight:700">${pace.label}</span>
         ${linkedTaskCount > 0 ? `<span onclick="event.stopPropagation();openGoalLinkedItems(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(96,165,250,.12);color:#60a5fa;font-weight:600">✅ ${fa(linkedTaskCount)} کار مرتبط</span>` : ''}
         ${linkedHabitCount > 0 ? `<span onclick="event.stopPropagation();openGoalLinkedItems(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(251,191,36,.12);color:var(--amber);font-weight:600">🔥 ${fa(linkedHabitCount)} عادت مرتبط</span>` : ''}
         <span onclick="event.stopPropagation();openGoalJourneyReport(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(124,106,247,.12);color:var(--accent2);font-weight:600">📊 گزارش مسیر</span>
@@ -6684,7 +6657,7 @@ function renderGoals() {
       ${msPreview ? `<div style="border-top:1px solid var(--border);padding-top:8px;margin-bottom:${g.why?'10px':'0'}">${msPreview}</div>` : ''}
 
       ${g.why ? `<div style="background:rgba(62,207,142,.07);border-radius:8px;padding:8px 10px;font-size:11.5px;color:var(--text2);line-height:1.6">
-        💡 ${g.why}
+        💡 ${escapeHtml(g.why)}
       </div>` : ''}
     </div>`;
   };
@@ -6861,24 +6834,52 @@ function _goalPathTitleKey(title) {
   return String(title || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-function _goalPathChipHtml(prefix, listKey, idx, title, badge) {
-  return `<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;margin-bottom:6px">
-    <span style="font-size:10px;font-weight:800;color:var(--accent2);background:rgba(124,106,247,.12);padding:2px 7px;border-radius:999px;flex-shrink:0">${badge}</span>
-    <span style="flex:1;font-size:13px;color:var(--text);line-height:1.6">${escapeHtml(title)}</span>
-    <button type="button" onclick="_removeGoalPathItem('${prefix}','${listKey}',${idx})" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:16px;line-height:1">×</button>
+// یک ردیف قابل ویرایش در فرم هدف (مرحله، اقدام یا اقدامک)
+function _goalRowHtml(value, label, editAction, removeAction, tag = '') {
+  return `<div class="goal-row">
+    <input class="form-input" value="${escapeHtml(value)}" aria-label="${label}" oninput="${editAction}">
+    ${tag ? `<span class="goal-row-tag">${tag}</span>` : ''}
+    <button type="button" class="goal-row-del" onclick="${removeAction}" aria-label="حذف ${label}" title="حذف">×</button>
   </div>`;
+}
+
+// خانه‌ی خالی فقط با لمس «+ افزودن» باز می‌شود.
+function _goalAddRowHtml(inputId, label, placeholder, addAction) {
+  return `<div class="goal-add">
+    <button type="button" class="goal-add-btn" onclick="_goalOpenAddRow('${inputId}',this)">+ ${label}</button>
+    <div class="goal-row" hidden>
+      <input class="form-input" id="${inputId}" aria-label="${label}" placeholder="${placeholder}" onkeydown="if(event.key==='Enter'){event.preventDefault();${addAction}}">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${addAction}">افزودن</button>
+    </div>
+  </div>`;
+}
+
+function _goalOpenAddRow(inputId, button) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  button.hidden = true;
+  input.parentElement.hidden = false;
+  input.focus();
+}
+
+function _editGoalPathItem(prefix, listKey, idx, value) {
+  const list = _goalPathDraft(prefix)[listKey];
+  if (list && idx < list.length) list[idx] = value;
+}
+
+function _editGoalPartItem(prefix, idx, value) {
+  const part = _goalPartsDraft(prefix)[idx];
+  if (part) part.title = value;
 }
 
 function _renderGoalPathDraft(prefix) {
   const draft = _goalPathDraft(prefix);
+  const rows = (listKey, label, tag) => draft[listKey].map((title, i) => _goalRowHtml(title, label + ' ' + (i + 1),
+    `_editGoalPathItem('${prefix}','${listKey}',${i},this.value)`, `_removeGoalPathItem('${prefix}','${listKey}',${i})`, tag)).join('');
   const actionsEl = document.getElementById(prefix + '-path-actions-list');
   const microsEl = document.getElementById(prefix + '-path-micros-list');
-  if (actionsEl) {
-    actionsEl.innerHTML = draft.actions.map((title, i) => _goalPathChipHtml(prefix, 'actions', i, title, 'اقدام')).join('');
-  }
-  if (microsEl) {
-    microsEl.innerHTML = draft.micros.map((title, i) => _goalPathChipHtml(prefix, 'micros', i, title, 'اقدامک')).join('');
-  }
+  if (actionsEl) actionsEl.innerHTML = rows('actions', 'اقدام', '');
+  if (microsEl) microsEl.innerHTML = rows('micros', 'اقدامک', 'اقدامک');
   _refreshGoalFormCompletion(prefix);
 }
 
@@ -7019,33 +7020,23 @@ function _goalLinkedPathPreviewHtml(g) {
   if (!tasks.length) return '';
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
   const open = tasks.filter(t => !t.done).length;
-  return `<div style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:10px">الان ${fa(tasks.length)} کار لینک‌شده داری · ${fa(open)} باز. موارد جدید زیر مستقیم به فهرست کارها اضافه می‌شوند.</div>`;
+  return `<div style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:10px">الان ${fa(tasks.length)} کار لینک‌شده داری · ${fa(open)} باز.</div>`;
 }
 
 function _goalPathComposerHtml(prefix, g) {
   if (prefix === 'ach') return '';
   return `
-    <details open style="background:rgba(96,165,250,.07);border:1px solid rgba(96,165,250,.22);border-radius:12px;padding:12px;margin-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:#60a5fa">⚡ مسیر اجرا</summary>
-      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 12px">اقدام و اقدامک مستقیم به‌صورت کار در فهرست کارها ثبت می‌شوند. اقدامک یعنی کوچک‌ترین حرکت امروز.</div>
+    <section class="goal-sec">
+      <h3>${prefix === 'eg' ? 'کار تازه برای این هدف' : 'قدم اول'}</h3>
+      <p class="goal-hint">امروز به فهرست کارهایت اضافه می‌شود.</p>
       ${_goalLinkedPathPreviewHtml(g)}
-      <div style="margin-bottom:12px">
-        <div style="font-size:12px;font-weight:800;color:var(--text);margin-bottom:6px">اقدام‌ها <span style="font-weight:600;color:var(--text3)">(تا ۳ مورد، تاریخ امروز)</span></div>
-        <div id="${prefix}-path-actions-list"></div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input class="form-input" id="${prefix}-path-action" placeholder="مثلاً: رزومه را برای ۳ شرکت بفرست" onkeydown="if(event.key==='Enter'){event.preventDefault();_addGoalPathItem('${prefix}','action')}">
-          <button type="button" onclick="_addGoalPathItem('${prefix}','action')" style="flex-shrink:0;width:38px;height:38px;border-radius:10px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.14);color:#93c5fd;cursor:pointer;font-size:18px;font-weight:800">+</button>
-        </div>
+      <div id="${prefix}-path-actions-list"></div>
+      <div id="${prefix}-path-micros-list"></div>
+      <div class="goal-add-line">
+        ${_goalAddRowHtml(prefix + '-path-action', 'اقدام', 'مثلاً: رزومه را برای ۳ شرکت بفرست', `_addGoalPathItem('${prefix}','action')`)}
+        ${_goalAddRowHtml(prefix + '-path-micro', 'اقدامک (کوچک‌ترین حرکت امروز)', 'مثلاً: لیست ۱۰ شرکت را در نوت بنویس', `_addGoalPathItem('${prefix}','micro')`)}
       </div>
-      <div>
-        <div style="font-size:12px;font-weight:800;color:var(--text);margin-bottom:6px">اقدامک امروز <span style="font-weight:600;color:var(--text3)">(تا ۳ مورد، تاریخ امروز)</span></div>
-        <div id="${prefix}-path-micros-list"></div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input class="form-input" id="${prefix}-path-micro" placeholder="مثلاً: لیست ۱۰ شرکت را در نوت بنویس" onkeydown="if(event.key==='Enter'){event.preventDefault();_addGoalPathItem('${prefix}','micro')}">
-          <button type="button" onclick="_addGoalPathItem('${prefix}','micro')" style="flex-shrink:0;width:38px;height:38px;border-radius:10px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.14);color:#93c5fd;cursor:pointer;font-size:18px;font-weight:800">+</button>
-        </div>
-      </div>
-    </details>`;
+    </section>`;
 }
 
 function _goalPartsDraft(prefix) {
@@ -7060,24 +7051,19 @@ function _resetGoalPartsDraft(prefix, milestones) {
 function _renderGoalPartsDraft(prefix) {
   const list = document.getElementById(prefix + '-parts-list');
   if (!list) return;
-  const draft = _goalPartsDraft(prefix);
-  list.innerHTML = draft.map((m, i) => `
-    <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;margin-bottom:6px">
-      <span style="font-size:10px;font-weight:800;color:var(--green);background:rgba(62,207,142,.12);padding:2px 7px;border-radius:999px;flex-shrink:0">بخش</span>
-      <span style="flex:1;font-size:13px;color:var(--text);line-height:1.6">${m.done ? '✓ ' : ''}${escapeHtml(m.title)}</span>
-      <button type="button" onclick="_removeGoalPartItem('${prefix}',${i})" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:16px;line-height:1">×</button>
-    </div>`).join('');
+  list.innerHTML = _goalPartsDraft(prefix).map((m, i) => _goalRowHtml(m.title, 'مرحله ' + (i + 1),
+    `_editGoalPartItem('${prefix}',${i},this.value)`, `_removeGoalPartItem('${prefix}',${i})`, m.done ? '✓ انجام شد' : '')).join('');
   _refreshGoalFormCompletion(prefix);
 }
 function _addGoalPartItem(prefix) {
   const input = document.getElementById(prefix + '-part');
   const title = (input?.value || '').trim();
-  if (!title) { showToast('عنوان بخش را بنویس', 'error'); return; }
+  if (!title) { showToast('عنوان مرحله را بنویس', 'error'); return; }
   const draft = _goalPartsDraft(prefix);
-  if (draft.length >= 12) { showToast('حداکثر ۱۲ بخش برای هر هدف', 'warning'); return; }
+  if (draft.length >= 12) { showToast('حداکثر ۱۲ مرحله برای هر هدف', 'warning'); return; }
   const key = _goalPathTitleKey(title);
   if (draft.some(x => _goalPathTitleKey(x.title) === key)) {
-    showToast('این بخش را همین الان اضافه کردی', 'warning');
+    showToast('این مرحله را همین الان اضافه کردی', 'warning');
     return;
   }
   draft.push({ title, done: false });
@@ -7107,15 +7093,11 @@ function _readGoalParts(prefix) {
 function _goalPartsComposerHtml(prefix, g) {
   if (prefix === 'ach') return '';
   return `
-    <details open style="background:rgba(62,207,142,.07);border:1px solid rgba(62,207,142,.22);border-radius:12px;padding:12px;margin-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--green)">🧩 بخش‌های هدف</summary>
-      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 12px">هدف را به چند بخش تقسیم کن. تیک زدن یعنی گام امروز در مسیر این هدف — نه لزوماً ثبت دستاورد.</div>
+    <section class="goal-sec">
+      <h3>مرحله‌ها</h3>
       <div id="${prefix}-parts-list"></div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <input class="form-input" id="${prefix}-part" placeholder="مثلاً: فروش این ماه · پیگیری لیدها · بستن قرارداد" onkeydown="if(event.key==='Enter'){event.preventDefault();_addGoalPartItem('${prefix}')}">
-        <button type="button" onclick="_addGoalPartItem('${prefix}')" style="flex-shrink:0;width:38px;height:38px;border-radius:10px;border:1px solid rgba(62,207,142,.35);background:rgba(62,207,142,.14);color:var(--green);cursor:pointer;font-size:18px;font-weight:800">+</button>
-      </div>
-    </details>`;
+      ${_goalAddRowHtml(prefix + '-part', 'مرحله', 'مثلاً: پیگیری مشتریان قبلی', `_addGoalPartItem('${prefix}')`)}
+    </section>`;
 }
 
 function _goalFormCompletion(prefix) {
@@ -7251,87 +7233,56 @@ function _syncGoalCustomIcon(prefix) {
 function _goalFormHtml(prefix, g) {
   g = g || {};
   const imageCount = _goalVisionItems(g).length;
-  const visionOpen = !!(g.vision);
-  const boardOpen = imageCount > 0;
+  const isAch = prefix === 'ach';
   return `
     ${g.ai_note_html || ''}
-    <div ${g.ai_note_html ? 'hidden' : ''} style="background:linear-gradient(135deg,rgba(124,106,247,.18),rgba(62,207,142,.08));border:1px solid rgba(124,106,247,.28);border-radius:14px;padding:16px;margin-bottom:14px">
-      <div style="font-size:28px;margin-bottom:6px">🎯</div>
-      <div style="font-size:16px;font-weight:900;color:var(--text);line-height:1.5">این هدف زندگی تو را تغییر می‌دهد.</div>
-      <div style="font-size:12px;color:var(--text2);margin-top:4px">هر روز فقط یک قدم.</div>
-      <div style="margin-top:12px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-          <span style="font-size:11px;color:var(--text3)">کامل بودن هدف</span>
-          <span id="${prefix}-completion-label" style="font-size:12px;font-weight:800;color:var(--accent2)">۰٪</span>
-        </div>
-        <div style="height:8px;border-radius:999px;background:var(--bg4);overflow:hidden">
-          <div id="${prefix}-completion-bar" style="height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--green));transition:width .2s"></div>
-        </div>
-      </div>
+    <div class="form-group goal-title-box">
+      <label class="form-label" for="${prefix}-title">${isAch ? 'دستاورد' : 'هدف'} *</label>
+      <input class="form-input" id="${prefix}-title" value="${escapeHtml(g.title||'')}" placeholder="مثلاً: ساختن بدن سالم و قوی" autofocus>
     </div>
-
-    <div class="form-grid">
-      <div class="form-group full" style="background:var(--bg3);border:1px solid var(--border2);border-radius:12px;padding:12px">
-        <label class="form-label">هدف *</label>
-        <input class="form-input" id="${prefix}-title" value="${escapeHtml(g.title||'')}" placeholder="مثلاً: ساختن بدن سالم و قوی" autofocus>
-      </div>
+    <div class="goal-meta">
       ${_goalCategoryPickerHtml(prefix, g.category || '')}
       ${_goalPeriodSelectHtml(prefix, g.period || 'yearly')}
+      <div class="form-group">${calendarDateFieldHtml(prefix + '-deadline', g.deadline||'', isAch ? 'تاریخ پایان' : 'پایان، اختیاری', isAch)}</div>
       ${_goalIconPickerHtml(prefix, g.icon || '🎯')}
+      ${prefix === 'eg' ? `<div class="form-group">
+        <label class="form-label" for="eg-status">وضعیت</label>
+        <select class="form-select" id="eg-status">
+          <option value="active" ${(g.status||'active')==='active'?'selected':''}>در جریان</option>
+          <option value="done" ${g.status==='done'?'selected':''}>تکمیل شده</option>
+          <option value="paused" ${g.status==='paused'?'selected':''}>متوقف</option>
+        </select>
+      </div>` : ''}
     </div>
-
-    <details open style="background:rgba(62,207,142,.07);border:1px solid rgba(62,207,142,.2);border-radius:12px;padding:12px;margin-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--green)">🧠 چرا این هدف برای من مهم است؟</summary>
-      <textarea class="form-textarea" id="${prefix}-why" rows="3" placeholder="دلیل واقعی‌ات را بنویس؛ همان چیزی که روزهای سخت نگهت می‌دارد..." style="margin-top:10px">${escapeHtml(g.why||'')}</textarea>
-    </details>
 
     ${_goalPartsComposerHtml(prefix, g)}
     ${_goalPathComposerHtml(prefix, g)}
     ${g.ai_habits_html || ''}
 
-    <details ${visionOpen ? 'open' : ''} style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">👁 تصویر ذهنی</summary>
-      <div class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0">
-        وقتی رسیدی چه می‌بینی؟ چه می‌شنوی؟ کنارت چه کسانی هستند؟ چه احساسی داری؟
+    <details class="goal-sec goal-more">
+      <summary><span>جزئیات بیشتر</span> <small>چرایی، تصویر ذهنی، تابلو آرزو و سختی · <b id="${prefix}-completion-label">۰٪</b> فرم پر شده</small></summary>
+      <div class="form-group">
+        <label class="form-label" for="${prefix}-why">چرا این هدف برای من مهم است؟</label>
+        <textarea class="form-textarea" id="${prefix}-why" rows="2" placeholder="همان چیزی که روزهای سخت نگهت می‌دارد...">${escapeHtml(g.why||'')}</textarea>
       </div>
-      <textarea class="form-textarea" id="${prefix}-vision" rows="3" placeholder="مثلاً صبح بیدار می‌شوم و..." >${escapeHtml(g.vision||'')}</textarea>
-    </details>
-
-    <details ${boardOpen ? 'open' : ''} style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">🖼 تابلو آرزو</summary>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0">
-        <div style="min-width:0">
-          <div style="font-size:12px;font-weight:700;color:var(--text)">تابلوی آرزوها را جداگانه مدیریت کن</div>
-          <div id="${prefix}-vision-summary" style="font-size:11px;color:var(--text3);margin-top:4px">${imageCount ? imageCount + ' تصویر اضافه شده' : 'هنوز تصویری اضافه نشده'}</div>
-        </div>
-        <button type="button" onclick="openGoalVisionBoardManagerForForm('${prefix}')" style="font-size:12px;padding:8px 12px;border-radius:10px;border:1px solid var(--accent);background:rgba(124,106,247,.12);color:var(--accent2);cursor:pointer;font-family:var(--font);font-weight:800">✨ مدیریت تابلو آرزو</button>
+      <div class="form-group">
+        <label class="form-label" for="${prefix}-vision">وقتی رسیدی چه می‌بینی و چه احساسی داری؟</label>
+        <textarea class="form-textarea" id="${prefix}-vision" rows="2" placeholder="مثلاً صبح بیدار می‌شوم و...">${escapeHtml(g.vision||'')}</textarea>
       </div>
-      <div id="${prefix}-vision-preview" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;margin-top:10px"></div>
-    </details>
-
-    <details style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px">
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">📅 برنامه‌ریزی هدف</summary>
-      <div class="form-grid" style="margin-top:10px">
-        <div class="form-group">
-          ${calendarDateFieldHtml(prefix + '-deadline', g.deadline||'', prefix === 'ach' ? '📅 تاریخ پایان' : '📅 تاریخ پایان (اختیاری)', prefix === 'ach')}
-        </div>
-        <div class="form-group">
-          <label class="form-label">سختی</label>
-          <select class="form-select" id="${prefix}-difficulty">
-            <option value="easy" ${(g.difficulty||'medium')==='easy'?'selected':''}>آسان</option>
-            <option value="medium" ${(g.difficulty||'medium')==='medium'?'selected':''}>متوسط</option>
-            <option value="hard" ${(g.difficulty||'medium')==='hard'?'selected':''}>سخت</option>
-          </select>
-        </div>
-        ${prefix === 'eg' ? `<div class="form-group">
-          <label class="form-label">وضعیت</label>
-          <select class="form-select" id="eg-status">
-            <option value="active" ${(g.status||'active')==='active'?'selected':''}>در جریان</option>
-            <option value="done" ${g.status==='done'?'selected':''}>تکمیل شده</option>
-            <option value="paused" ${g.status==='paused'?'selected':''}>متوقف</option>
-          </select>
-        </div>` : ''}
+      <div class="form-group">
+        <label class="form-label" for="${prefix}-difficulty">سختی</label>
+        <select class="form-select" id="${prefix}-difficulty">
+          <option value="easy" ${(g.difficulty||'medium')==='easy'?'selected':''}>آسان</option>
+          <option value="medium" ${(g.difficulty||'medium')==='medium'?'selected':''}>متوسط</option>
+          <option value="hard" ${(g.difficulty||'medium')==='hard'?'selected':''}>سخت</option>
+        </select>
       </div>
+      <div class="goal-board-line">
+        <div><span class="form-label">تابلو آرزو</span>
+          <div id="${prefix}-vision-summary" class="goal-hint">${imageCount ? imageCount + ' تصویر اضافه شده' : 'هنوز تصویری اضافه نشده'}</div></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openGoalVisionBoardManagerForForm('${prefix}')">مدیریت تابلو آرزو</button>
+      </div>
+      <div id="${prefix}-vision-preview" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px"></div>
     </details>`;
 }
 
@@ -7843,71 +7794,57 @@ function saveAchievementGoal() {
   });
 }
 
+function _goalCheckHtml(done, action, label) {
+  return `<button type="button" class="goal-check${done ? ' on' : ''}" role="checkbox" aria-checked="${!!done}" aria-label="${escapeHtml(label)}" onclick="${action}">${done ? '✓' : ''}</button>`;
+}
+
 function _goalPathTodoRowHtml(goalId, t) {
-  const kind = _goalActionKind(t);
-  const badge = kind === 'micro' ? 'اقدامک' : 'اقدام';
-  const dateLabel = t.date_jalali ? DateService.disp(t.date_jalali) : 'بدون تاریخ';
-  return `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg3);border-radius:8px;margin-bottom:6px">
-      <button type="button" onclick="_toggleGoalPathTodo(${goalId},${t.id})" style="width:20px;height:20px;border-radius:50%;flex-shrink:0;cursor:pointer;
-        border:2px solid ${t.done?'var(--green)':'var(--border2)'};background:${t.done?'var(--green)':'transparent'};color:white;font-size:11px;font-weight:700">
-        ${t.done?'✓':''}
-      </button>
-      <span style="font-size:10px;font-weight:800;color:${kind==='micro'?'var(--amber)':'#60a5fa'};background:${kind==='micro'?'rgba(251,191,36,.12)':'rgba(96,165,250,.12)'};padding:2px 7px;border-radius:999px;flex-shrink:0">${badge}</span>
-      <span style="flex:1;font-size:13px;${t.done?'text-decoration:line-through;color:var(--text3)':'color:var(--text)'}">${escapeHtml(t.title)}</span>
-      <span style="font-size:10px;color:var(--text3);flex-shrink:0">${dateLabel}</span>
+  const note = [_goalActionKind(t) === 'micro' ? 'اقدامک' : '', t.date_jalali ? DateService.disp(t.date_jalali) : ''].filter(Boolean).join(' · ');
+  return `<div class="goal-item${t.done ? ' done' : ''}">
+      ${_goalCheckHtml(t.done, `_toggleGoalPathTodo(${goalId},${t.id})`, t.title)}
+      <span class="goal-item-title">${escapeHtml(t.title)}</span>
+      ${note ? `<small>${note}</small>` : ''}
     </div>`;
 }
 
 function _goalDetailPathHtml(id) {
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
-  const tasks = _goalLinkedTasks(id).slice().sort((a, b) => {
-    if (!!a.done !== !!b.done) return a.done ? 1 : -1;
-    const ka = _goalActionKind(a) === 'micro' ? 0 : 1;
-    const kb = _goalActionKind(b) === 'micro' ? 0 : 1;
-    return ka - kb;
-  });
-  const openTasks = tasks.filter(t => !t.done);
-  const doneTasks = tasks.filter(t => t.done);
-  const openRows = openTasks.map(t => _goalPathTodoRowHtml(id, t)).join('');
-  const doneRows = doneTasks.map(t => _goalPathTodoRowHtml(id, t)).join('');
-  let listHtml;
-  if (!tasks.length) {
-    listHtml = '<div style="text-align:center;color:var(--text3);font-size:12px;padding:10px">هنوز اقدام یا اقدامکی ثبت نشده</div>';
-  } else {
-    const openBlock = openRows
-      ? `<div style="max-height:220px;overflow-y:auto">${openRows}</div>`
-      : '<div style="font-size:12px;color:var(--text3);padding:6px 2px 8px">الان کار بازی نیست</div>';
-    const doneBlock = doneTasks.length
-      ? `<details style="margin-top:4px">
-          <summary style="cursor:pointer;font-size:11px;font-weight:700;color:var(--text3);padding:6px 0">انجام‌شده (${fa(doneTasks.length)}) · برای دیدن باز کن</summary>
-          <div style="margin-top:6px;max-height:220px;overflow-y:auto">${doneRows}</div>
-        </details>`
-      : '';
-    listHtml = openBlock + doneBlock;
-  }
-  return `
-      <div style="margin-bottom:14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px">
-          <span style="font-size:12px;font-weight:600;color:var(--text2)">⚡ مسیر اجرا · کارهای این هدف</span>
-          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-            <span style="font-size:11px;color:var(--text3)">${fa(openTasks.length)} باز از ${fa(tasks.length)}</span>
-            <button type="button" onclick="openGoalJourneyReport(${id})" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.12);color:#93c5fd;cursor:pointer;font-family:var(--font)">گزارش</button>
-          </div>
-        </div>
-        <div>${listHtml}</div>
-        <div style="margin-top:10px">
-          <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px">اقدام جدید (تاریخ امروز، در فهرست کارها)</div>
-          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-            <input class="form-input" id="goal-detail-path-action" placeholder="اقدام بعدی مسیر..." onkeydown="if(event.key==='Enter'){event.preventDefault();addGoalPathTodoFromDetail(${id},'action')}">
-            <button type="button" onclick="addGoalPathTodoFromDetail(${id},'action')" style="flex-shrink:0;width:38px;height:38px;border-radius:10px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.14);color:#93c5fd;cursor:pointer;font-size:18px;font-weight:800">+</button>
-          </div>
-          <div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px">اقدامک امروز</div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <input class="form-input" id="goal-detail-path-micro" placeholder="کوچک‌ترین حرکت امروز..." onkeydown="if(event.key==='Enter'){event.preventDefault();addGoalPathTodoFromDetail(${id},'micro')}">
-            <button type="button" onclick="addGoalPathTodoFromDetail(${id},'micro')" style="flex-shrink:0;width:38px;height:38px;border-radius:10px;border:1px solid rgba(251,191,36,.35);background:rgba(251,191,36,.12);color:var(--amber);cursor:pointer;font-size:18px;font-weight:800">+</button>
-          </div>
-        </div>
-      </div>`;
+  const tasks = _goalLinkedTasks(id).slice().sort((a, b) => (_goalActionKind(a) === 'micro' ? 0 : 1) - (_goalActionKind(b) === 'micro' ? 0 : 1));
+  const open = tasks.filter(t => !t.done);
+  const done = tasks.filter(t => t.done);
+  return `<section class="goal-sec">
+      <h3>کارها ${tasks.length ? `<small>${fa(done.length)} از ${fa(tasks.length)} انجام شده</small>` : ''}</h3>
+      ${open.map(t => _goalPathTodoRowHtml(id, t)).join('')}
+      ${done.length ? `<details class="goal-done" data-goal-keep="done">
+        <summary>انجام‌شده (${fa(done.length)})</summary>
+        ${done.map(t => _goalPathTodoRowHtml(id, t)).join('')}
+      </details>` : ''}
+      <div class="goal-add-line">
+        ${_goalAddRowHtml('goal-detail-path-action', 'اقدام برای امروز', 'اقدام بعدی مسیر...', `addGoalPathTodoFromDetail(${id},'action')`)}
+        ${_goalAddRowHtml('goal-detail-path-micro', 'اقدامک (کوچک‌ترین حرکت امروز)', 'کوچک‌ترین حرکت امروز...', `addGoalPathTodoFromDetail(${id},'micro')`)}
+      </div>
+    </section>`;
+}
+
+function _goalDetailHabitsHtml(id, habits) {
+  if (!habits.length) return '';
+  const today = _todayJalaliStr();
+  return `<section class="goal-sec">
+      <h3>عادت‌های امروز</h3>
+      ${habits.map(h => {
+        const done = (_db.habit_logs || []).some(l => String(l.habit_id) === String(h.id) && l.date === today && l.done);
+        return `<div class="goal-item${done ? ' done' : ''}">
+          ${_goalCheckHtml(done, `_toggleGoalDetailHabit(${id},${h.id})`, h.title)}
+          <span class="goal-item-title">${escapeHtml(h.icon || '🔥')} ${escapeHtml(h.title)}</span>
+          ${h.time ? `<small dir="ltr">${_goalFaNum(escapeHtml(h.time))}</small>` : ''}
+        </div>`;
+      }).join('')}
+    </section>`;
+}
+
+function _toggleGoalDetailHabit(goalId, habitId) {
+  toggleHabitToday(habitId);
+  openGoalDetail(goalId);
 }
 
 function addGoalPathTodoFromDetail(goalId, kind) {
@@ -7920,6 +7857,7 @@ function addGoalPathTodoFromDetail(goalId, kind) {
   _save();
   _syncGoalProgressFromLinkedWork(goalId);
   openGoalDetail(goalId);
+  _goalReopenAddRow(input.id);
   showToast(kind === 'micro' ? 'اقدامک در فهرست کارها ثبت شد ✓' : 'اقدام در فهرست کارها ثبت شد ✓', 'success');
 }
 
@@ -7931,121 +7869,75 @@ function _toggleGoalPathTodo(goalId, todoId) {
   }, 40);
 }
 
+// بعد از افزودن، همان خانه باز می‌ماند تا مورد بعدی نوشته شود.
+function _goalReopenAddRow(inputId) {
+  const button = document.getElementById(inputId)?.closest('.goal-add')?.querySelector('.goal-add-btn');
+  if (button) _goalOpenAddRow(inputId, button);
+}
+
 function openGoalDetail(id) {
   _goalsInit();
   const g = _db.goals.find(x => x.id === id);
   if (!g) return;
-  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
+  const fa = _goalFaNum;
   const milestones = g.milestones || [];
   const linked = _goalLinkedStats(id);
-  const health = _goalHealth(g);
-  const prediction = _goalPrediction(g);
-  const visionImages = _goalVisionImages(g);
-  const motivationToday = _goalMotivationToday(g);
-  const msHTML = milestones.map((m, i) => `
-    <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--bg3);border-radius:8px;margin-bottom:6px">
-      <div onclick="toggleMilestone(${id},${i})" style="width:20px;height:20px;border-radius:6px;flex-shrink:0;cursor:pointer;display:flex;align-items:center;justify-content:center;
-        background:${m.done?'var(--green)':'transparent'};border:2px solid ${m.done?'var(--green)':'var(--border2)'}">
-        ${m.done?'<span style="color:white;font-size:13px">✓</span>':''}
-      </div>
-      <span style="flex:1;font-size:13px;${m.done?'text-decoration:line-through;color:var(--text3)':'color:var(--text)'}">${escapeHtml(m.title)}</span>
-      <button onclick="deleteMilestone(${id},${i})" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:12px">🗑</button>
-    </div>`).join('');
+  const pace = _goalPace(g);
+  const images = _goalVisionImages(g);
+  // هر تیک همین پنجره را دوباره می‌سازد؛ جای اسکرول و بخش‌های باز حفظ شود.
+  const previous = document.querySelector(`.goal-detail[data-goal="${id}"]`);
+  const scrollTop = previous?.closest('.modal-body')?.scrollTop || 0;
+  const kept = previous ? [...previous.querySelectorAll('details[open]')].map(d => d.dataset.goalKeep) : [];
 
   openModal(`${escapeHtml(g.icon || '🎯')} ${escapeHtml(g.title)}`, `
-    <div>
-      ${g.why ? `<div style="background:rgba(62,207,142,.09);border:1px solid rgba(62,207,142,.25);border-radius:12px;padding:14px 16px;margin-bottom:14px">
-        <div style="font-size:11px;color:var(--green);font-weight:800;margin-bottom:6px">💡 چرا؟</div>
-        <div style="font-size:14px;color:var(--text);line-height:1.9;font-weight:600">${escapeHtml(g.why)}</div>
-      </div>` : ''}
-
-      ${motivationToday ? `<div style="background:rgba(124,106,247,.10);border:1px solid rgba(124,106,247,.22);border-radius:10px;padding:11px 14px;margin-bottom:14px">
-        <div style="font-size:10px;color:var(--accent2);font-weight:800;margin-bottom:4px">انگیزه امروز از متن خودت</div>
-        <div style="font-size:13px;color:var(--text);line-height:1.8">«${escapeHtml(motivationToday)}»</div>
-      </div>` : ''}
-
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
-        <div style="background:var(--bg3);border-radius:10px;padding:10px;text-align:center">
-          <div style="font-size:16px;font-weight:800;color:${health.color}">${escapeHtml(health.icon)} ${escapeHtml(health.label)}</div>
-          <div style="font-size:9px;color:var(--text3);margin-top:3px">سلامت هدف ${fa(health.score)}٪</div>
-        </div>
-        <div style="background:var(--bg3);border-radius:10px;padding:10px;text-align:center">
-          <div style="font-size:16px;font-weight:800;color:var(--accent2)">${prediction.value}</div>
-          <div style="font-size:9px;color:var(--text3);margin-top:3px">احتمال موفقیت</div>
-        </div>
-        <div style="background:var(--bg3);border-radius:10px;padding:10px;text-align:center">
-          <div style="font-size:16px;font-weight:800;color:#60a5fa">${fa(linked.doneTasks)}/${fa(linked.tasks.length)}</div>
-          <div style="font-size:9px;color:var(--text3);margin-top:3px">کارهای مرتبط</div>
-        </div>
+    <div class="goal-detail" data-goal="${id}">
+      <div class="goal-progress-line">
+        <b id="goal-progress-label-${id}">${fa(g.progress || 0)}٪</b>
+        <div><span style="color:${pace.color}">${pace.label}</span>${pace.text ? `<small>${pace.text}</small>` : ''}</div>
       </div>
+      <input type="range" min="0" max="100" value="${g.progress || 0}" aria-label="پیشرفت هدف" style="width:100%;accent-color:var(--accent)"
+        oninput="updateGoalProgress(${id},this.value)"
+        onchange="updateGoalProgress(${id},this.value)">
+      ${g.why ? `<p class="goal-why"><b>چرا؟</b> ${escapeHtml(g.why)}</p>` : ''}
 
-      <div style="font-size:12px;color:var(--text2);line-height:1.8;background:rgba(96,165,250,.07);border-radius:10px;padding:10px 12px;margin-bottom:14px">
-        ${escapeHtml(prediction.text)}
-      </div>
-
-      ${_goalTimelineHtml(g)}
-
-      ${visionImages.length ? `<div style="margin:14px 0">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-          <span style="font-size:12px;font-weight:700;color:var(--text2)">🖼 تابلو آرزوها</span>
-          <div style="display:flex;gap:6px">
-            <button onclick="openGoalVisionBoardManager(${id})" style="font-size:11px;padding:5px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">مدیریت</button>
-            <button onclick="openGoalVisionMode(${id})" style="font-size:11px;padding:5px 10px;border-radius:8px;border:1px solid var(--accent);background:rgba(124,106,247,.13);color:var(--accent2);cursor:pointer;font-family:var(--font)">نمایش انگیزشی</button>
-            <button onclick="openGoalFocusMode(${id})" style="font-size:11px;padding:5px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">حالت تمرکز</button>
-            <button onclick="openGoalJourneyReport(${id})" style="font-size:11px;padding:5px 10px;border-radius:8px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.12);color:#93c5fd;cursor:pointer;font-family:var(--font)">📊 گزارش مسیر</button>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px">
-          ${visionImages.map(src => `<img src="${escapeHtml(src)}" alt="" style="width:120px;height:82px;object-fit:cover;border-radius:10px;border:1px solid var(--border2);flex-shrink:0" onerror="_tpHideBrokenImg(this)">`).join('')}
-        </div>
-      </div>` : `<div style="margin:14px 0;display:flex;justify-content:flex-end">
-        <button onclick="openGoalVisionBoardManager(${id})" style="font-size:11px;padding:6px 12px;border-radius:8px;border:1px solid var(--accent);background:rgba(124,106,247,.12);color:var(--accent2);cursor:pointer;font-family:var(--font);margin-left:6px">✨ مدیریت تابلو آرزو</button>
-        <button onclick="openGoalFocusMode(${id})" style="font-size:11px;padding:6px 12px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">حالت تمرکز هدف</button>
-        <button onclick="openGoalJourneyReport(${id})" style="font-size:11px;padding:6px 12px;border-radius:8px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.12);color:#93c5fd;cursor:pointer;font-family:var(--font);margin-right:6px">📊 گزارش مسیر</button>
-      </div>`}
-
-      <div style="margin-bottom:14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-          <span style="font-size:12px;font-weight:600;color:var(--text2)">پیشرفت</span>
-          <span id="goal-progress-label-${id}" style="font-size:18px;font-weight:800;color:var(--accent2)">${fa(g.progress || 0)}٪</span>
-        </div>
-        <input type="range" min="0" max="100" value="${g.progress||0}" style="width:100%;accent-color:var(--accent)"
-          oninput="updateGoalProgress(${id},this.value)"
-          onchange="updateGoalProgress(${id},this.value)">
-      </div>
+      <section class="goal-sec">
+        <h3>مرحله‌ها ${milestones.length ? `<small>${fa(milestones.filter(m => m.done).length)} از ${fa(milestones.length)} انجام شده</small>` : ''}</h3>
+        <div id="milestones-list-${id}">${milestones.map((m, i) => `
+          <div class="goal-item${m.done ? ' done' : ''}">
+            ${_goalCheckHtml(m.done, `toggleMilestone(${id},${i})`, m.title)}
+            <span class="goal-item-title">${escapeHtml(m.title)}</span>
+            <button type="button" class="goal-row-del" onclick="deleteMilestone(${id},${i})" aria-label="حذف مرحله ${i + 1}" title="حذف">×</button>
+          </div>`).join('')}</div>
+        ${_goalAddRowHtml('goal-detail-part', 'مرحله', 'مثلاً: پیگیری مشتریان قبلی', `addMilestone(${id})`)}
+      </section>
 
       ${_goalDetailPathHtml(id)}
+      ${_goalDetailHabitsHtml(id, linked.habits)}
 
-      <div style="margin-bottom:14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-          <span style="font-size:12px;font-weight:600;color:var(--text2)">🧩 بخش‌های هدف</span>
-          <button onclick="addMilestone(${id})" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid var(--accent);background:rgba(124,106,247,.1);color:var(--accent2);cursor:pointer">+ بخش</button>
+      <details class="goal-sec goal-more" data-goal-keep="more">
+        <summary><span>بیشتر</span> <small>تابلو آرزو${images.length ? ` (${fa(images.length)} تصویر)` : ''}، حالت تمرکز${(g.step_log || []).length ? ' و گام‌های ثبت‌شده' : ''}</small></summary>
+        ${g.vision ? `<p class="goal-why">${escapeHtml(g.vision)}</p>` : ''}
+        ${images.length ? `<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:10px">
+          ${images.map(src => `<img src="${escapeHtml(src)}" alt="" style="width:120px;height:82px;object-fit:cover;border-radius:10px;border:1px solid var(--border2);flex-shrink:0" onerror="_tpHideBrokenImg(this)">`).join('')}
+        </div>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openGoalVisionBoardManager(${id})">مدیریت تابلو آرزو</button>
+          ${images.length ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openGoalVisionMode(${id})">نمایش انگیزشی</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openGoalFocusMode(${id})">حالت تمرکز</button>
         </div>
-        <div id="milestones-list-${id}">${msHTML || '<div style="text-align:center;color:var(--text3);font-size:12px;padding:10px">هنوز بخشی اضافه نشده. هدف را به چند بخش تقسیم کن.</div>'}</div>
-      </div>
-
-      ${_goalStepsHtml(g)}
-
-      ${g.deadline ? `<div style="font-size:12px;color:var(--text2);margin-bottom:14px">📅 ددلاین: <strong>${DateService.disp(g.deadline)}</strong></div>` : ''}
-
-      <div>
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-          <span style="font-size:12px;font-weight:600;color:var(--text2)">🔥 عادت‌های مرتبط</span>
-          <button onclick="closeModal();openGoalLinkedItems(${id})" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer">مشاهده</button>
-        </div>
-        <div style="background:var(--bg3);border-radius:8px;padding:8px 10px;text-align:center">
-          <div style="font-size:15px;font-weight:700;color:var(--amber)">🔥 ${fa(linked.habits.length)}</div>
-          <div style="font-size:9px;color:var(--text3)">عادت مرتبط</div>
-        </div>
-      </div>
+        ${_goalStepsHtml(g)}
+      </details>
     </div>
   `, [
-    { label: '✏️ ویرایش', cls: 'btn-ghost', action: `closeModal();openEditGoal(${id})` },
-    { label: '🗑 حذف', cls: 'btn-danger', action: `closeModal();deleteGoal(${id})` },
-    { label: '📊 گزارش', cls: 'btn-ghost', action: `openGoalJourneyReport(${id})` },
     { label: '💾 ذخیره', cls: 'btn-primary', action: `saveGoalDetailAndClose(${id})` },
-    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+    { label: '✏️ ویرایش', cls: 'btn-ghost', action: `closeModal();openEditGoal(${id})` },
+    { label: '📊 گزارش', cls: 'btn-ghost', action: `openGoalJourneyReport(${id})` },
+    { label: '🗑 حذف', cls: 'btn-ghost goal-delete-btn', action: `closeModal();deleteGoal(${id})` },
   ]);
+  const root = document.querySelector('.goal-detail');
+  root?.querySelectorAll('details').forEach(d => { d.open = kept.includes(d.dataset.goalKeep); });
+  const body = root?.closest('.modal-body');
+  if (body && previous) body.scrollTop = scrollTop;
 }
 
 // ذخیره تغییرات این مودال (پیشرفت/مراحل) و به‌روزرسانی زنده صفحه پشت مودال بدون نیاز به رفرش
@@ -8135,7 +8027,7 @@ function _goalJourneyText(id) {
     ...(doneMicros.length ? doneMicros.map(_goalTaskReportLine) : ['— هنوز اقدامکی انجام نشده']),
   ];
   if (milestones.length) {
-    lines.push('', `بخش‌ها (${fa(milestones.filter(m => m.done).length)}/${fa(milestones.length)})`);
+    lines.push('', `مرحله‌ها (${fa(milestones.filter(m => m.done).length)}/${fa(milestones.length)})`);
     milestones.forEach(m => lines.push(`${m.done ? '✓' : '○'} ${m.title}`));
   }
   const steps = g.step_log || [];
@@ -8183,7 +8075,7 @@ function _goalJourneyBodyHtml(data, print) {
       doneActions.length ? doneActions.map(t => _goalTaskRowHtml(t, print)).join('') : empty('هنوز اقدامی انجام نشده'))}
     ${section(`اقدامک‌های انجام‌شده (${fa(doneMicros.length)})`,
       doneMicros.length ? doneMicros.map(t => _goalTaskRowHtml(t, print)).join('') : empty('هنوز اقدامکی انجام نشده'))}
-    ${milestones.length ? section(`بخش‌ها (${fa(milestones.filter(m => m.done).length)} از ${fa(milestones.length)})`,
+    ${milestones.length ? section(`مرحله‌ها (${fa(milestones.filter(m => m.done).length)} از ${fa(milestones.length)})`,
       milestones.map(m => `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;margin-bottom:6px;background:${print ? '#fff' : 'var(--bg3)'};border-radius:8px;border:1px solid ${print ? '#e5e7eb' : 'transparent'}">
         ${m.done ? _goalDoneCheckHtml(print) : `<span style="width:20px;height:20px;border-radius:50%;border:2px solid ${print ? '#d1d5db' : 'var(--border2)'};flex-shrink:0"></span>`}
         <span style="font-size:13px;color:${text};line-height:1.7">${escapeHtml(m.title)}</span>
@@ -8473,15 +8365,8 @@ function updateGoalProgress(id, val) {
 function _goalStepsHtml(g) {
   const log = (g.step_log || []).slice().reverse().slice(0, 8);
   if (!log.length) return '';
-  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
-  return `<div style="margin-bottom:14px">
-    <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:8px">👣 گام‌های ثبت‌شده (${fa((g.step_log || []).length)})</div>
-    ${log.map(s => `<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--bg3);border-radius:8px;margin-bottom:6px">
-      <span style="color:var(--accent2);font-size:12px">✓</span>
-      <span style="flex:1;font-size:12px;color:var(--text);line-height:1.6">${escapeHtml(s.title || 'گام امروز')}</span>
-      <span style="font-size:10px;color:var(--text3)">${DateService.disp(s.date_jalali || '')}</span>
-    </div>`).join('')}
-  </div>`;
+  return `<div class="form-label" style="margin-bottom:4px">آخرین گام‌ها</div>
+    ${log.map(s => `<div class="goal-item"><span class="goal-item-title">${escapeHtml(s.title || 'گام امروز')}</span><small>${DateService.disp(s.date_jalali || '')}</small></div>`).join('')}`;
 }
 
 function toggleGoalAchievement(id) {
@@ -8546,7 +8431,7 @@ function confirmGoalTickAsStep(id) {
   const result = _recordGoalStep(g, Number.isFinite(partIdx) ? partIdx : null);
   _save();
   if (currentPage === 'goals') renderGoals();
-  if (result.allDone) showToast('گام امروز ثبت شد. همه بخش‌ها انجام شده؛ اگر هدف تمام است دوباره تیک بزن و دستاورد را ثبت کن', 'success');
+  if (result.allDone) showToast('گام امروز ثبت شد. همه مرحله‌ها انجام شده؛ اگر هدف تمام است دوباره تیک بزن و دستاورد را ثبت کن', 'success');
   else if (result.partTitle) showToast('گام امروز برای بخش «' + result.partTitle + '» ثبت شد ✓', 'success');
   else showToast('گام امروز در مسیر این هدف ثبت شد ✓', 'success');
 }
@@ -8584,17 +8469,18 @@ function deleteMilestone(goalId, idx) {
   if (currentPage === 'goals') renderGoals();
   openGoalDetail(goalId);
 }
-async function addMilestone(goalId) {
+function addMilestone(goalId) {
   const g = (_db.goals||[]).find(x=>x.id===goalId);
   if (!g) return;
-  const title = await tpPrompt('عنوان بخش:');
-  if (!title) return;
+  const title = (document.getElementById('goal-detail-part')?.value || '').trim();
+  if (!title) { showToast('عنوان مرحله را بنویس', 'error'); return; }
   if (!g.milestones) g.milestones = [];
   g.milestones.push({ title, done: false });
   _touchGoal(g);
   _save();
   if (currentPage === 'goals') renderGoals();
   openGoalDetail(goalId);
+  _goalReopenAddRow('goal-detail-part');
 }
 
 function closeGoalExperience() {
@@ -8618,8 +8504,7 @@ function _openGoalExperience(id, mode) {
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
   const images = _goalVisionImages(g);
   const milestones = g.milestones || [];
-  const health = _goalHealth(g);
-  const prediction = _goalPrediction(g);
+  const pace = _goalPace(g);
   const motivation = _goalMotivationToday(g);
   const cinematic = mode === 'vision';
   const hasPresetMusic = !!(g.music_url && String(g.music_url).startsWith('preset:'));
@@ -8636,7 +8521,7 @@ function _openGoalExperience(id, mode) {
 
   const milestoneHtml = milestones.length
     ? milestones.map(m => `<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span>${m.done?'✅':'⭕'}</span><span style="${m.done?'opacity:.65;text-decoration:line-through':''}">${escapeHtml(m.title)}</span></div>`).join('')
-    : '<div style="opacity:.65;font-size:13px">هنوز بخشی تعریف نشده.</div>';
+    : '<div style="opacity:.65;font-size:13px">هنوز مرحله‌ای تعریف نشده.</div>';
 
   overlay.innerHTML = `
     <div style="position:absolute;inset:0">${slideHtml}</div>
@@ -8655,12 +8540,9 @@ function _openGoalExperience(id, mode) {
         ${g.why ? `<div style="font-size:${cinematic?'clamp(18px,3vw,28px)':'clamp(16px,2.4vw,22px)'};line-height:1.9;font-weight:700;color:#e8eaf0;background:${cinematic?'transparent':'rgba(255,255,255,.06)'};border:${cinematic?'none':'1px solid rgba(255,255,255,.10)'};border-radius:16px;padding:${cinematic?'0':'16px'}">چرا؟<br>${escapeHtml(g.why)}</div>` : ''}
         ${motivation ? `<div style="font-size:15px;line-height:1.9;color:#c8cce0;opacity:.95">امروز یادت باشد: «${escapeHtml(motivation)}»</div>` : ''}
         ${!cinematic && g.vision ? `<div style="background:rgba(124,106,247,.12);border:1px solid rgba(124,106,247,.18);border-radius:16px;padding:16px;font-size:14px;line-height:1.9;color:#dfe2ff">${escapeHtml(g.vision)}</div>` : ''}
-        ${!cinematic ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
-          <div style="background:rgba(255,255,255,.07);border-radius:14px;padding:14px"><b style="color:${health.color}">${escapeHtml(health.icon)} ${escapeHtml(health.label)}</b><div style="font-size:11px;opacity:.7;margin-top:4px">سلامت ${fa(health.score)}٪</div></div>
-          <div style="background:rgba(255,255,255,.07);border-radius:14px;padding:14px"><b style="color:#b8adff">${prediction.value}</b><div style="font-size:11px;opacity:.7;margin-top:4px">${escapeHtml(prediction.text)}</div></div>
-        </div>
+        ${!cinematic ? `<div style="background:rgba(255,255,255,.07);border-radius:14px;padding:14px"><b>${fa(g.progress || 0)}٪ · ${pace.label}</b>${pace.text ? `<div style="font-size:12px;opacity:.75;margin-top:4px">${pace.text}</div>` : ''}</div>
         <div style="background:rgba(255,255,255,.06);border-radius:16px;padding:16px">
-          <div style="font-size:13px;font-weight:800;margin-bottom:8px">بخش‌های هدف</div>${milestoneHtml}
+          <div style="font-size:13px;font-weight:800;margin-bottom:8px">مرحله‌های هدف</div>${milestoneHtml}
         </div>` : ''}
       </div>
     </div>
