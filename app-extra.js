@@ -6066,22 +6066,8 @@ function _goalsStickyAddHtml() {
   </div>`;
 }
 
-// دکمه هوش مصنوعی فقط وقتی دیده می‌شود که سرور بگوید برای این کاربر روشن است.
-let _goalAiStatus = { user: '', at: 0, on: false };
 function _goalAiButtonHtml() {
-  const user = String(_sbUser?.id || '');
-  if (!user) return '';
-  if (_goalAiStatus.user !== user) _goalAiStatus = { user, at: 0, on: false };
-  if (Date.now() - _goalAiStatus.at > 5 * 60 * 1000) {
-    _goalAiStatus.at = Date.now();
-    _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
-      if (!data || _goalAiStatus.user !== user) return;
-      _goalAiStatus.on = data.text === true;
-      const slot = document.getElementById('goal-ai-slot');
-      if (slot) slot.hidden = !_goalAiStatus.on;
-    }).catch(() => {});
-  }
-  return `<div id="goal-ai-slot"${_goalAiStatus.on ? '' : ' hidden'}>
+  return `<div data-ai-text${_aiTextHidden()}>
       <button class="btn btn-ghost" onclick="openGoalAi()" style="width:100%;min-height:44px;margin-top:8px;justify-content:center;color:var(--accent2);border-color:var(--accent2)">✨ خواسته‌ام را به برنامه تبدیل کن</button>
     </div>`;
 }

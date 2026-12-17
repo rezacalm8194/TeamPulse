@@ -4,6 +4,7 @@ const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
+const { todoSplit, visitNote } = require('../utils/aiVisitNote');
 
 const ai = createAiService(db);
 
@@ -17,7 +18,9 @@ const handle = fn => async (req, res) => {
     res.json(await fn(req));
   } catch (error) {
     if (error instanceof AiError) {
-      return res.status(error.status).json({ error: error.code, detail: error.detail || undefined });
+      logger.warn('ai_request_failed', { requestId: req.requestId, path: req.path, errorCode: error.code, providerStatus: error.httpStatus });
+      // متن خطای سرویس بیرونی فقط به درد مدیر سایت می‌خورد.
+      return res.status(error.status).json({ error: error.code, detail: (req.user?.role === 'admin' && error.detail) || undefined });
     }
     logger.error('ai_route_failed', { requestId: req.requestId, path: req.path, error });
     res.status(500).json({ error: 'ai_internal' });
@@ -49,5 +52,7 @@ router.post('/admin/try', handle(req => {
 // ── قابلیت‌های کاربران ──
 router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text') })));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
+router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
+router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)));
 
 module.exports = router;

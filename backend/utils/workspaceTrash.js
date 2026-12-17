@@ -139,7 +139,7 @@ function restoreWorkspace(db, ownerAccountId, workspaceId, { maxSecondary = Infi
     }
     return { ok: true };
   });
-  return run();
+  return run.immediate();
 }
 
 function listTrashedWorkspaces(db, ownerAccountId) {

@@ -367,7 +367,9 @@ function writeWorkspaceDocument(db, accountId, data, {
     upsertUserDataMeta(db, accountId, etag);
     return { etag, layout: 'parts', hashes };
   });
-  return persist();
+  // این تراکنش اول می‌خواند و بعد می‌نویسد. بدون immediate، نوشتن هم‌زمان رشته اصلی باعث خطای فوری
+  // «database is locked» می‌شود و busy_timeout هم کمکی نمی‌کند.
+  return persist.immediate();
 }
 
 function deleteWorkspaceDocument(db, accountId) {
