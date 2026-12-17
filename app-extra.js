@@ -6062,7 +6062,28 @@ function _goalsStickyAddHtml() {
       <span style="width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.2);
         display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0">+</span>
     </button>
+    ${_goalAiButtonHtml()}
   </div>`;
+}
+
+// دکمه هوش مصنوعی فقط وقتی دیده می‌شود که سرور بگوید برای این کاربر روشن است.
+let _goalAiStatus = { user: '', at: 0, on: false };
+function _goalAiButtonHtml() {
+  const user = String(_sbUser?.id || '');
+  if (!user) return '';
+  if (_goalAiStatus.user !== user) _goalAiStatus = { user, at: 0, on: false };
+  if (Date.now() - _goalAiStatus.at > 5 * 60 * 1000) {
+    _goalAiStatus.at = Date.now();
+    _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
+      if (!data || _goalAiStatus.user !== user) return;
+      _goalAiStatus.on = data.text === true;
+      const slot = document.getElementById('goal-ai-slot');
+      if (slot) slot.hidden = !_goalAiStatus.on;
+    }).catch(() => {});
+  }
+  return `<div id="goal-ai-slot"${_goalAiStatus.on ? '' : ' hidden'}>
+      <button class="btn btn-ghost" onclick="openGoalAi()" style="width:100%;min-height:44px;margin-top:8px;justify-content:center;color:var(--accent2);border-color:var(--accent2)">✨ خواسته‌ام را به برنامه تبدیل کن</button>
+    </div>`;
 }
 function _goalPinButtonHtml(g) {
   const on = !!g.pinned;
@@ -7233,7 +7254,8 @@ function _goalFormHtml(prefix, g) {
   const visionOpen = !!(g.vision);
   const boardOpen = imageCount > 0;
   return `
-    <div style="background:linear-gradient(135deg,rgba(124,106,247,.18),rgba(62,207,142,.08));border:1px solid rgba(124,106,247,.28);border-radius:14px;padding:16px;margin-bottom:14px">
+    ${g.ai_note_html || ''}
+    <div ${g.ai_note_html ? 'hidden' : ''} style="background:linear-gradient(135deg,rgba(124,106,247,.18),rgba(62,207,142,.08));border:1px solid rgba(124,106,247,.28);border-radius:14px;padding:16px;margin-bottom:14px">
       <div style="font-size:28px;margin-bottom:6px">🎯</div>
       <div style="font-size:16px;font-weight:900;color:var(--text);line-height:1.5">این هدف زندگی تو را تغییر می‌دهد.</div>
       <div style="font-size:12px;color:var(--text2);margin-top:4px">هر روز فقط یک قدم.</div>
@@ -7265,6 +7287,7 @@ function _goalFormHtml(prefix, g) {
 
     ${_goalPartsComposerHtml(prefix, g)}
     ${_goalPathComposerHtml(prefix, g)}
+    ${g.ai_habits_html || ''}
 
     <details ${visionOpen ? 'open' : ''} style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px">
       <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">👁 تصویر ذهنی</summary>
@@ -7684,14 +7707,16 @@ function _previewVisionBoardManager() {
   });
 }
 
-function openAddGoal() {
+// draft: پیش‌نویس هوش مصنوعی (اختیاری)
+function openAddGoal(draft = {}) {
   window._goalFormVisionAssets = window._goalFormVisionAssets || {};
   window._goalFormVisionMusic = window._goalFormVisionMusic || {};
   window._goalFormVisionAssets.goal = [];
   window._goalFormVisionMusic.goal = '';
   _resetGoalPathDraft('goal');
-  _resetGoalPartsDraft('goal', []);
-  openModal('🎯 هدف جدید', _goalFormHtml('goal', {}), [
+  _goalPathDraft('goal').actions.push(...(draft.actions || []));
+  _resetGoalPartsDraft('goal', (draft.stages || []).map(title => ({ title })));
+  openModal('🎯 هدف جدید', _goalFormHtml('goal', draft), [
     { label: 'ثبت و شروع مسیر', cls: 'btn-primary', action: 'saveNewGoal()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
@@ -7740,17 +7765,44 @@ function saveNewGoal() {
     goal.vision_assets = items;
     _db.goals.push(goal);
     const created = _commitGoalPathTodos(goal.id, 'goal');
+    const habits = _commitGoalAiHabits(goal.id);
     _save();
     if (created.length && typeof _syncTodoDelta === 'function') {
       void _syncTodoDelta(created[0], 'create', created.slice(1));
     }
     closeModal();
-    const extra = created.length
+    const extra = (created.length
       ? (created.length === 1 ? ' · یک کار در فهرست کارها ثبت شد' : ` · ${created.length} کار در فهرست کارها ثبت شد`)
-      : '';
+      : '') + (habits ? ` · ${fa(habits)} عادت ثبت شد` : '');
     showToast('هدف ذخیره شد ✓' + extra, 'success');
     if (currentPage === 'goals') renderGoals();
   });
+}
+
+// عادت‌های پیشنهادی که کاربر در فرم تیک‌خورده نگه داشته؛ در فرم معمولی هدف چیزی پیدا نمی‌شود.
+function _commitGoalAiHabits(goalId) {
+  let count = 0;
+  document.querySelectorAll('#goal-ai-habits [data-ai-habit]').forEach(row => {
+    const title = row.querySelector('[data-ai-habit-title]').value.trim();
+    if (!title || !row.querySelector('[data-ai-habit-on]').checked) return;
+    _habitsInit();
+    const now = new Date().toISOString();
+    _db.habits.push({
+      id: _db._nextId.habits++,
+      title,
+      icon: row.dataset.aiHabit || '🔥',
+      color: '#3ecf8e',
+      time: row.querySelector('[data-ai-habit-time]').value || '',
+      remind_min: 0,
+      start_date: _todayJalaliStr(),
+      goal_id: +goalId,
+      desc: '',
+      created_at: now,
+      updated_at: now,
+    });
+    count++;
+  });
+  return count;
 }
 
 function saveAchievementGoal() {

@@ -1,4 +1,4 @@
-// پنل «هوش مصنوعی» مدیر سایت (۱۴۰۵/۰۹/۲۶): سرویس‌ها، مدل هر کاربرد، سقف مصرف و آزمایش.
+// هوش مصنوعی (۱۴۰۵/۰۹/۲۶): پنل مدیر سایت (سرویس‌ها، مدل‌ها، سقف و آزمایش) و «خواسته به برنامه» در اهداف.
 // کلید سرویس فقط به سرور فرستاده می‌شود؛ سرور آن را برنمی‌گرداند و اینجا هم ذخیره نمی‌شود.
 
 const AI_KINDS = [
@@ -35,6 +35,10 @@ const AI_ERRORS = {
   ai_disabled: 'هوش مصنوعی خاموش است. روشنش کن و ذخیره بزن.',
   ai_not_configured: 'برای متن، سرویس و مدل انتخاب و ذخیره نشده است.',
   text_required: 'یک متن بنویس.',
+  wish_required: 'خواسته‌ات را کمی کامل‌تر بنویس.',
+  ai_bad_answer: 'پاسخ هوش مصنوعی کامل نبود. دوباره امتحان کن.',
+  ai_not_allowed: 'این قابلیت هنوز برای حساب تو باز نشده است.',
+  too_many_ai_requests: 'درخواست‌ها زیاد شد. چند دقیقه بعد دوباره امتحان کن.',
 };
 
 let _aiState = null; // { settings, providers, usage, models }
@@ -301,5 +305,107 @@ async function _aiDeleteProvider(id) {
     _aiState.providers = _aiState.providers.filter(x => x.id !== id);
     _aiRenderPanel();
     showToast('سرویس حذف شد', 'success');
+  });
+}
+
+// ── خواسته به برنامه (بخش اهداف) ──
+// پیش‌نویس در همان فرم معمولی هدف باز می‌شود؛ تا کاربر «ثبت» نزند چیزی ذخیره نمی‌شود.
+
+let _goalAi = { wish: '', questions: [] };
+
+// خطاهایی که فقط مدیر سایت می‌تواند رفع کند، برای کاربر ساده گفته می‌شود.
+function _goalAiErrorText(body, status) {
+  const own = ['wish_required', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  if (own.includes(body?.error)) return AI_ERRORS[body.error];
+  return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا هدف را دستی بساز.';
+}
+
+function openGoalAi() {
+  _goalAi = { wish: '', questions: [] };
+  _goalAiWishForm();
+}
+
+function _goalAiWishForm() {
+  _goalAi.questions = [];
+  openModal('✨ خواسته به برنامه', `
+    <div class="form-group"><label class="form-label" for="goal-ai-wish">چه می‌خواهی؟</label>
+      <textarea class="form-textarea" id="goal-ai-wish" rows="4" maxlength="500" placeholder="مثلاً: می‌خواهم فروش سه ماه آینده‌ام بهتر شود. الان ماهی ۲۰ مشتری دارم.">${escapeHtml(_goalAi.wish)}</textarea></div>
+    <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:8px 0 0">هر چه عدد و زمان بیشتری بگویی، برنامه دقیق‌تر می‌شود. این متن برای سرویس هوش مصنوعی فرستاده می‌شود؛ نام و شماره مشتری ننویس.</p>
+    <div id="goal-ai-status" role="status" style="font-size:12.5px;line-height:1.9;margin-top:10px"></div>`,
+  [{ label: 'ساخت برنامه', cls: 'btn-primary', action: '_goalAiSubmit(this)' }, { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function _goalAiQuestionForm() {
+  openModal('✨ برای برنامه دقیق‌تر', `
+    ${_goalAi.questions.map((q, i) => `<div class="form-group" style="margin-bottom:12px"><label class="form-label" for="goal-ai-q${i}">${escapeHtml(q)}</label>
+      <input class="form-input" id="goal-ai-q${i}" maxlength="300" autocomplete="off"></div>`).join('')}
+    <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:0">اگر نمی‌دانی، خالی بگذار.</p>
+    <div id="goal-ai-status" role="status" style="font-size:12.5px;line-height:1.9;margin-top:10px"></div>`,
+  [{ label: 'ساخت برنامه', cls: 'btn-primary', action: '_goalAiSubmit(this)' }, { label: 'برگشت', cls: 'btn-ghost', action: '_goalAiWishForm()' }]);
+}
+
+async function _goalAiSubmit(button) {
+  if (button.disabled) return;
+  const wishInput = document.getElementById('goal-ai-wish');
+  if (wishInput) _goalAi.wish = wishInput.value.trim();
+  const status = document.getElementById('goal-ai-status');
+  const say = (text, color) => { status.textContent = text; status.style.color = color; };
+  if (_goalAi.wish.length < 5) return say(AI_ERRORS.wish_required, 'var(--red)');
+  const answers = _goalAi.questions.map((question, i) => ({ question, answer: document.getElementById('goal-ai-q' + i).value.trim() }));
+  button.disabled = true;
+  say('در حال ساخت برنامه… معمولاً کمتر از ۲۰ ثانیه طول می‌کشد.', 'var(--text2)');
+  let res = null;
+  let body = null;
+  try {
+    await _tpEnsureExtra();
+    // فقط بخش‌های بارشده به سرور همگام می‌شوند.
+    await _ensureDocumentParts(['goals', 'todos', 'habits', 'habit_logs']);
+    res = await _apiFetch('/api/ai/goal-plan', { method: 'POST', body: JSON.stringify({
+      wish: _goalAi.wish, answers, categories: GOAL_CATEGORY_PRESETS.map(c => c.label),
+    }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (!status.isConnected) return; // کاربر پنجره را بسته؛ چیزی روی کارش باز نشود.
+  button.disabled = false;
+  if (!res?.ok || !body) return say(_goalAiErrorText(body, res ? res.status : 503), 'var(--red)');
+  if (body.questions) {
+    _goalAi.questions = body.questions;
+    return _goalAiQuestionForm();
+  }
+  _goalAiReview(body.plan);
+}
+
+function _goalAiPeriod(days) {
+  return days <= 10 ? 'weekly' : days <= 45 ? 'monthly' : days <= 135 ? 'seasonal' : 'yearly';
+}
+
+function _goalAiHabitsHtml(habits) {
+  if (!habits.length) return '';
+  return `<div id="goal-ai-habits" style="background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.25);border-radius:12px;padding:12px;margin-top:10px">
+    <div style="font-size:13px;font-weight:800;color:var(--amber);margin-bottom:4px">🔥 عادت‌های روزانه پیشنهادی</div>
+    <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:8px">فقط تیک‌خورده‌ها ثبت و به همین هدف وصل می‌شوند. ساعت اختیاری است.</div>
+    ${habits.map((h, i) => `<div data-ai-habit="${escapeHtml(h.icon)}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;min-height:38px"><input type="checkbox" data-ai-habit-on checked aria-label="ثبت عادت ${i + 1}"> ${escapeHtml(h.icon)}</label>
+      <input class="form-input" data-ai-habit-title value="${escapeHtml(h.title)}" maxlength="100" aria-label="نام عادت ${i + 1}" style="flex:1 1 180px;width:auto">
+      <input class="form-input" data-ai-habit-time type="time" dir="ltr" aria-label="ساعت عادت ${i + 1}" style="flex:0 0 110px;width:110px"></div>`).join('')}
+  </div>`;
+}
+
+function _goalAiReview(plan) {
+  const deadline = formatJalali(..._addDays(...todayJalali(), plan.days));
+  openAddGoal({
+    title: plan.title,
+    category: plan.category,
+    icon: GOAL_CATEGORY_PRESETS.find(c => c.label === plan.category)?.icon || '🎯',
+    period: _goalAiPeriod(plan.days),
+    deadline,
+    stages: plan.stages,
+    actions: plan.first_action ? [plan.first_action] : [],
+    ai_note_html: `<div style="background:rgba(124,106,247,.12);border:1px solid rgba(124,106,247,.3);border-radius:12px;padding:12px;margin-bottom:12px;font-size:12.5px;line-height:1.9">
+      <b>✨ پیش‌نویس آماده است.</b> هر چیزی را که خواستی عوض یا حذف کن؛ تا «ثبت و شروع مسیر» را نزنی چیزی ذخیره نمی‌شود.
+      <div style="margin-top:4px">پایان پیشنهادی: ${fa(DateService.disp(deadline))} (${fa(plan.days)} روز دیگر)؛ در «برنامه‌ریزی هدف» عوض می‌شود.</div>
+      ${plan.note ? `<div style="color:var(--text2);margin-top:4px">فرض و نکته: ${escapeHtml(plan.note)}</div>` : ''}
+      <div style="margin-top:6px"><button type="button" class="btn btn-ghost btn-sm" onclick="_goalAiWishForm()">تغییر خواسته</button></div></div>`,
+    ai_habits_html: _goalAiHabitsHtml(plan.habits),
   });
 }

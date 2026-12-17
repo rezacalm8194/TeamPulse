@@ -3,6 +3,7 @@ const db = require('../config/database');
 const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
+const { goalPlan } = require('../utils/aiGoalPlan');
 
 const ai = createAiService(db);
 
@@ -44,5 +45,9 @@ router.post('/admin/try', handle(req => {
     ],
   });
 }));
+
+// ── قابلیت‌های کاربران ──
+router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text') })));
+router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 
 module.exports = router;

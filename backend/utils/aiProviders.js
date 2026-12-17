@@ -324,6 +324,15 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     }
   }
 
+  // برای نمایش یا پنهان کردن دکمه‌ها؛ نام سرویس و مدل به کاربر گفته نمی‌شود.
+  function available(user, kind = 'text') {
+    const settings = getSettings();
+    const route = settings.routes[kind];
+    return settings.enabled && (settings.audience === 'all' || user.role === 'admin') &&
+      [[route.provider, route.model], [route.backup_provider, route.backup_model]]
+        .some(([id, model]) => model && providerRow(id)?.enabled);
+  }
+
   // مسیر مشترک همه قابلیت‌ها. user = { id, role }
   async function run(user, { feature, kind = 'text', ...input }) {
     const settings = getSettings();
@@ -359,7 +368,7 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     return attempt(user, 'admin_test', kind, provider, name, testInput(kind), PRIMARY_TIMEOUT_MS);
   }
 
-  return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, listModels, run, testConnection };
+  return { listProviders, saveProvider, deleteProvider, getSettings, saveSettings, usage, listModels, available, run, testConnection };
 }
 
 // مربع سرخ ۶۴×۶۴
