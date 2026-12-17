@@ -332,6 +332,163 @@ async function _aiDeleteProvider(id) {
   });
 }
 
+// ── پیام آماده به مشتری ──
+// متن پایه بدون هوش مصنوعی هم آماده است. نام، مبلغ و تاریخ را همیشه همین برنامه پر می‌کند.
+// فرستادن با خود کاربر است؛ برنامه پیامی نمی‌فرستد.
+
+let _message = null; // { sid, name, phones, options, purpose, previous }
+
+const MESSAGE_TEXTS = {
+  follow: 'سلام {نام} عزیز، وقتتان بخیر.\nخواستم پیگیری کنم که به نتیجه‌ای رسیدید؟ اگر سؤالی دارید، خوشحال می‌شوم راهنمایی کنم.',
+  thanks: 'سلام {نام} عزیز.\nاز وقتی که گذاشتید ممنونم. اگر سؤال یا نکته‌ای بود، همین‌جا برایم بنویسید.',
+  meet: 'سلام {نام} عزیز، وقتتان بخیر.\nیادآوری {قرار} ما: {تاریخ}{ساعت}.\nاگر این زمان برایتان مناسب نیست، لطفاً خبر بدهید.',
+  pay_next: 'سلام {نام} عزیز، وقتتان بخیر.\nیادآوری دوستانه: سررسید پرداخت {مبلغ}، {تاریخ} است.\nاگر سؤالی دارید، در خدمتم.',
+  pay_late: 'سلام {نام} عزیز، وقتتان بخیر.\nپرداخت {مبلغ} با سررسید {تاریخ} هنوز در حساب ما ثبت نشده است.\nاگر پرداخت کرده‌اید، لطفاً رسیدش را برایم بفرستید.',
+  pay_rest: 'سلام {نام} عزیز، وقتتان بخیر.\nمانده حساب شما {مبلغ} است.\nاگر پرداخت کرده‌اید یا سؤالی دارید، لطفاً خبر بدهید.',
+};
+
+// فقط کاری که واقعاً قرار با مشتری است، نه کار داخلی مثل «ارسال نمونه‌کار»
+function _messageNextMeeting(sid) {
+  const words = new RegExp('جلسه|مراجعه|قرار ملاقات|نوبت|ملاقات' + (META.sessionSingular ? '|' + META.sessionSingular.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : ''));
+  const today = _jalaliToday();
+  const now = new Date();
+  const clock = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  return _studentTodoRows(sid).filter(t => {
+    if (_studentTodoDone(t) || t.archived || t._snapshot || String(t.source || '').startsWith('auto_')) return false;
+    const day = _jalaliKey(_studentTodoDate(t));
+    if (!(day > today || (day === today && t.time && String(t.time).slice(0, 5) > clock))) return false;
+    const title = _sessSessionTitleFromTask(t.title, sid);
+    return !title || (words.test(title) && !/پیگیری|تماس|زنگ|ارسال|آماده/.test(title));
+  }).sort((a, b) => _jalaliKey(_studentTodoDate(a)) - _jalaliKey(_studentTodoDate(b)) || String(a.time || '99').localeCompare(String(b.time || '99')))[0] || null;
+}
+
+function _messageOptions(sid) {
+  const day = date => `${jalaliWeekdayName(date) || ''} ${DateService.disp(date)}`.trim();
+  const options = [{ key: 'follow', label: 'خبر گرفتن' }];
+  const meeting = _messageNextMeeting(sid);
+  if (meeting) options.push({ key: 'meet', label: 'یادآوری ' + _visitWord(), values: { تاریخ: day(_studentTodoDate(meeting)), ساعت: meeting.time ? fa(String(meeting.time).slice(0, 5)) : '' } });
+  const money = _sessFinanceInfo(sid); // بدون دسترسی مالی null است
+  if (money) {
+    const due = money.overdueDues.find(d => d.amount > 0) || (money.nextDue?.amount > 0 ? money.nextDue : null);
+    const late = due && money.overdueDues.includes(due);
+    const currency = due && (_db.reminders || []).find(r => String(r.id) === String(due.reminderId))?.currency;
+    if (due) options.push({ key: late ? 'pay_late' : 'pay_next', label: 'یادآوری پرداخت', pay: true, values: { مبلغ: `${fmt(due.amount)} ${_curLabel(currency)}`, تاریخ: day(due.d) } });
+    else if (money.balance > 0) options.push({ key: 'pay_rest', label: 'یادآوری پرداخت', pay: true, values: { مبلغ: `${fmt(money.balance)} ${_curLabel()}` } });
+  }
+  options.push({ key: 'thanks', label: 'تشکر' });
+  return options;
+}
+
+function _messageFill(text, option) {
+  const values = { نام: _message.name, قرار: _visitWord(), ...(option.values || {}) };
+  // در متن پایه {ساعت} چسبیده به تاریخ است؛ در متن مدل جدا نوشته می‌شود.
+  const time = values.ساعت || '';
+  const body = text.replace('{تاریخ}{ساعت}', '{تاریخ}' + (time ? '، ساعت ' + time : '')).replace(/\{([^{}]+)\}/g, (_, key) => values[key] ?? '');
+  const sign = String(META.appTitle || '').trim();
+  return body + (sign && !['TeamPulse', 'میزکار جدید', 'تیم‌پالس'].includes(sign) ? '\n' + sign : '');
+}
+
+async function openCustomerMessage(sid, purpose = '') {
+  const student = (_db.students || []).find(s => Number(s.id) === Number(sid));
+  if (!student) return showToast('این فرد پیدا نشد', 'error');
+  try {
+    await Promise.all([_tpEnsureChunk('app-sessions.js'), _ensureDocumentParts(['todos'])]);
+    if (_sessFinCanSee()) await _sessFinEnsureLoaded();
+  } catch (_) { /* بدون قرار و مبلغ هم پیام ساده ممکن است */ }
+  const phones = _tpPhoneCanonical(student.phone).split('، ').filter(p => /^(?:0\d{9,10}|\+\d{8,15})$/.test(p));
+  _message = { sid: Number(sid), name: `${student.name || ''} ${student.lname || ''}`.trim(), phones, options: _messageOptions(sid), previous: null };
+  const wanted = _message.options.find(o => (purpose === 'pay' ? o.pay : o.key === purpose)) || _message.options[0];
+  _message.purpose = wanted.key;
+  openModal('💬 پیام به ' + escapeHtml(_message.name), `
+    <div class="message-kinds" role="group" aria-label="نوع پیام">${_message.options.map(o => `<button type="button" class="btn btn-ghost btn-sm" data-message-kind="${o.key}" onclick="_messagePick('${o.key}')">${escapeHtml(o.label)}</button>`).join('')}</div>
+    <div class="form-group visit-note-box"><textarea class="form-textarea" id="message-text" rows="7" maxlength="1500" aria-label="متن پیام"></textarea></div>
+    <div id="message-ai" data-ai-text${_aiTextHidden()}><label class="form-label" for="message-note">چه چیزی را هم بگوید؟ (اختیاری)</label>
+      <div class="message-ai-row"><input class="form-input" id="message-note" maxlength="500" placeholder="مثلاً: نمونه‌کار آماده است، صمیمی‌تر باشد" onkeydown="_tpOnEnter(event,'_messageRewrite')">
+        <button type="button" class="btn btn-ghost btn-sm ai-visit-btn" id="message-rewrite" onclick="_messageRewrite()">✨ بازنویسی</button></div>
+      <div id="message-status" role="status" class="goal-hint" style="margin-top:6px"></div></div>
+    ${phones.length > 1 ? `<label class="form-label" for="message-phone" style="margin-top:8px">به کدام شماره؟</label><select class="form-select" id="message-phone">${phones.map(p => `<option>${escapeHtml(p)}</option>`).join('')}</select>` : ''}
+    <p class="goal-hint" style="margin:10px 0 0">${phones.length ? 'برنامه پیام را فقط آماده می‌کند؛ فرستادنش با خودت است.' : 'برای این فرد شماره درستی ثبت نشده؛ گیرنده را خودت در واتساپ انتخاب می‌کنی.'}</p>`,
+  [{ label: 'باز کردن واتساپ', cls: 'btn-primary', action: "_messageSend('whatsapp')" },
+    ...(_voiceIsMobile() ? [{ label: 'پیامک', cls: 'btn-ghost', action: "_messageSend('sms')" }] : []),
+    { label: '📋 کپی', cls: 'btn-ghost', action: "_messageSend('copy')" }]);
+  _messagePick(wanted.key);
+}
+
+function _messagePick(key) {
+  const option = _message.options.find(o => o.key === key);
+  if (!option) return;
+  _message.purpose = key;
+  _message.previous = null;
+  document.getElementById('message-text').value = _messageFill(MESSAGE_TEXTS[key], option);
+  document.querySelectorAll('[data-message-kind]').forEach(b => {
+    const on = b.dataset.messageKind === key;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  _messageStatus('');
+}
+
+function _messageStatus(text, color = '', undo = false) {
+  const box = document.getElementById('message-status');
+  if (!box) return;
+  box.textContent = text;
+  box.style.color = color;
+  if (undo) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-ghost btn-sm';
+    button.textContent = '↩ متن قبلی';
+    button.style.marginInlineStart = '8px';
+    button.addEventListener('click', _messageUndo);
+    box.append(button);
+  }
+}
+
+function _messageUndo() {
+  if (_message.previous == null) return;
+  document.getElementById('message-text').value = _message.previous;
+  _message.previous = null;
+  _messageStatus('');
+}
+
+async function _messageRewrite() {
+  const button = document.getElementById('message-rewrite');
+  const message = _message;
+  if (button.disabled || !(await _aiConsent()) || button.disabled || !button.isConnected) return;
+  const option = message.options.find(o => o.key === message.purpose);
+  const area = document.getElementById('message-text');
+  const before = area.value;
+  button.disabled = true;
+  _messageStatus('در حال نوشتن…');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/customer-message', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({
+      purpose: option.key, note: document.getElementById('message-note').value.trim(), word: _visitWord(), time: !!option.values?.ساعت,
+    }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (!button.isConnected || _message !== message) return; // پنجره بسته شده
+  button.disabled = false;
+  if (!res?.ok || !body?.text) return _messageStatus(_goalAiErrorText(body, res ? res.status : 503, 'همین متن را دستی کامل کن'), 'var(--red)');
+  if (message.purpose !== option.key || area.value !== before) return _messageStatus('متن در این فاصله عوض شد؛ دوباره بزن.');
+  message.previous = before;
+  area.value = _messageFill(body.text, option);
+  _messageStatus('نوشته شد. پیش از فرستادن یک بار بخوان.', '', true);
+}
+
+function _messageSend(way) {
+  const text = document.getElementById('message-text').value.trim();
+  if (!text) return showToast('متن پیام خالی است.', 'error');
+  if (way === 'copy') return copyToClipboard(text, 'متن پیام کپی شد ✓');
+  // شماره‌های سایت آزمایشی ساختگی‌اند و ممکن است مال آدم‌های واقعی باشند.
+  if (_tpIsStaging()) return showToast('در نسخه آزمایشی پیام باز نمی‌شود؛ متن را کپی کن.', 'info');
+  const phone = document.getElementById('message-phone')?.value || _message.phones[0] || '';
+  const mobile = phone.startsWith('+') ? phone.slice(1) : /^09\d{9}$/.test(phone) ? '98' + phone.slice(1) : '';
+  if (way === 'sms') { window.location.href = `sms:${phone}${_voiceIsIOS() ? '&' : '?'}body=${encodeURIComponent(text)}`; return; }
+  window.open(`https://wa.me/${mobile}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+}
+
 // ── سنجش تبدیل صدا ──
 
 const VOICE_SENTENCES = [

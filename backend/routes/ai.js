@@ -5,6 +5,7 @@ const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
 const { todoSplit, visitNote } = require('../utils/aiVisitNote');
+const { customerMessage } = require('../utils/aiMessage');
 const { transcribe, voiceTest } = require('../utils/aiVoice');
 const { createAiJobs } = require('../utils/aiJobs');
 const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
@@ -62,6 +63,7 @@ router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoic
 router.get('/jobs/:id', auth, handle(req => jobs.read(req.user.id, req.params.id)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));
+router.post('/customer-message', auth, handle(req => customerMessage(ai, req.user, req.body)));
 router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)));
 
 module.exports = router;
