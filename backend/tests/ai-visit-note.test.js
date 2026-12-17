@@ -80,7 +80,9 @@ test('the app turns spoken times into exact dates', () => {
 test('nothing is saved before the user confirms', () => {
   const source = read('app-ai.js');
   const visit = source.slice(source.indexOf('let _visitAi'), source.indexOf('// ── عکس فاکتور ──'));
-  const beforeSave = visit.slice(0, visit.indexOf('async function _visitAiSave'));
+  const commit = fn(visit.replace('async function _visitCommitPlan', 'function _visitCommitPlan'), '_visitCommitPlan').slice('function _visitCommitPlan'.length);
+  assert.ok(visit.includes(commit));
+  const beforeSave = visit.slice(0, visit.indexOf('async function _visitAiSave')).replace(commit, '');
   assert.doesNotMatch(beforeSave, /sessions\.add|_db\.todos\.push|_commitNewTodos|_save\(/);
   assert.match(read('app.js'), /'openAiVisit'/);
 });

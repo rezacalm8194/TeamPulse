@@ -164,7 +164,7 @@ function replaceTodos(db, storageKey, todos) {
     db.prepare('INSERT OR IGNORE INTO workspace_todo_migrations(storage_key) VALUES (?)').run(storageKey);
     return refreshTodoState(db, storageKey);
   });
-  return run();
+  return run.immediate(); // اول می‌خواند، بعد می‌نویسد
 }
 
 function loadAllTodos(db, storageKey) {
