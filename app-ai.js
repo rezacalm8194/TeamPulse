@@ -4,7 +4,7 @@
 const AI_KINDS = [
   ['text', '💬', 'متن', 'هدف، عادت و پیام پیگیری'],
   ['image', '🖼', 'خواندن عکس', 'فاکتور از عکس'],
-  ['voice', '🎙', 'تبدیل صدا به متن', 'فاکتور با صدا'],
+  ['voice', '🎙', 'تبدیل صدا به متن', 'ثبت مراجعه و کار با صدا'],
 ];
 const AI_ERRORS = {
   invalid_base_url: 'نشانی پایه درست نیست. باید با https شروع شود؛ مثل https://api.avalai.ir/v1',
@@ -37,6 +37,9 @@ const AI_ERRORS = {
   text_required: 'یک متن بنویس.',
   wish_required: 'خواسته‌ات را کمی کامل‌تر بنویس.',
   ai_bad_answer: 'پاسخ هوش مصنوعی کامل نبود. دوباره امتحان کن.',
+  audio_required: 'صدای کافی ضبط نشد. نزدیک‌تر به میکروفون حرف بزن.',
+  invalid_audio: 'این نوع صدا قابل خواندن نیست.',
+  audio_too_large: 'صدا خیلی بلند شد. کوتاه‌تر ضبط کن.',
   no_tasks: 'در این متن کاری پیدا نشد.',
   ai_not_allowed: 'این قابلیت هنوز برای حساب تو باز نشده است.',
   image_required: 'یک عکس انتخاب کن.',
@@ -159,6 +162,11 @@ function _aiRenderPanel() {
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:0 0 8px">چند عکس انتخاب کن تا مدل اصلی و پشتیبانِ «خواندن عکس» روی همه مقایسه شوند. چیزی ثبت نمی‌شود. هر عکس برای هر مدل یک درخواست است.</p>
       <button class="btn btn-ghost btn-sm" onclick="_aiInvoiceBench(this)">انتخاب عکس‌ها</button>
       <div id="ai-bench" role="status" style="font-size:12px;line-height:1.9;margin-top:8px;overflow-x:auto"></div>
+    </div>
+    <div class="detail-section" style="margin-top:12px">
+      <h3 style="margin-bottom:4px">سنجش تبدیل صدا</h3>
+      <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:0 0 8px">هر جمله را با لحن معمولی خودت بخوان. همان صدا به مدل اصلی و پشتیبانِ «تبدیل صدا به متن» و موتور فعلی سایت داده می‌شود. صدا ذخیره نمی‌شود. هر جمله برای هر مدل یک درخواست است.</p>
+      <div id="ai-voice-bench">${_aiVoiceBenchHtml()}</div>
     </div>
     <div class="detail-section" style="margin-top:12px">
       <h3 style="margin-bottom:8px">امتحان با متن خودت</h3>
@@ -324,6 +332,160 @@ async function _aiDeleteProvider(id) {
   });
 }
 
+// ── سنجش تبدیل صدا ──
+
+const VOICE_SENTENCES = [
+  'زنگ زدم به خانم کریمی، قیمت دو میلیون و پانصد هزار تومان را پرسید و گفت شنبه صبح خبر می‌دهد.',
+  'دیروز آقای محمدی آمد، از کار راضی بود و بیعانه را کارت به کارت کرد.',
+  'فردا ساعت ده و نیم به علی رضایی زنگ بزنم و پیش‌فاکتور را برایش بفرستم.',
+  'دو هفته دیگه جلسه بعدی داریم، قرارداد انبار رو هم باید تمدید کنم.',
+  'نمونه‌کار خواست، گفت با همسرش صحبت می‌کنه، اگه تا پنج‌شنبه جواب نداد خودم پیگیری کنم.',
+];
+let _voiceBench = { results: [], recorder: null, busy: -1 };
+
+// فاصله، نیم‌فاصله، علامت و شکل نوشتن عدد نباید خطا حساب شود.
+function _voicePlain(text) {
+  return enDigits(String(text || '')).toLowerCase()
+    .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[أإآ]/g, 'ا').replace(/[\u064b-\u065f\u0670\u0640]/g, '')
+    .replace(/(\d)[,٬،](?=\d{3})/g, '$1')
+    .replace(/2500000|2[./]5\s*میلیون|2\s*میلیون\s*و\s*500(?:\s*هزار)?/g, 'دو میلیون و پانصد هزار').replace(/پانصد هزار\s*هزار/g, 'پانصد هزار')
+    .replace(/10[:.]30|10\s*و\s*نیم/g, 'ده و نیم').replace(/(^|\s)2(?=\s*هفته)/g, '$1دو').replace(/5\s*شنبه/g, 'پنجشنبه')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+// درصد شباهت بر اساس تعداد حرف‌های اشتباه
+function _voiceScore(expected, heard) {
+  const a = _voicePlain(expected);
+  const b = _voicePlain(heard);
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return Math.max(0, Math.round(100 * (1 - row[b.length] / Math.max(1, a.length))));
+}
+
+function _aiVoiceBenchHtml() {
+  const { results, recorder, busy } = _voiceBench;
+  const engines = [...new Set(results.flatMap(r => (r || []).map(x => x.engine)))];
+  return VOICE_SENTENCES.map((sentence, i) => {
+    const recording = busy === i && recorder;
+    return `<div style="border-top:1px solid var(--border);padding:10px 0">
+      <div style="font-size:13px;line-height:2">${fa(i + 1)}. ${escapeHtml(sentence)}</div>
+      <button type="button" class="btn ${recording ? 'btn-danger' : 'btn-ghost'} btn-sm" onclick="_aiVoiceRecord(${i})"${busy >= 0 && !recording ? ' disabled' : ''}>${recording ? '⏹ تمام شد' : busy === i ? 'در حال تبدیل…' : results[i] ? '🎙 دوباره' : '🎙 بخوان'}</button>
+      ${(results[i] || []).map(r => `<div style="font-size:12px;line-height:2;margin-top:6px"><b>${escapeHtml(r.engine)}</b> ${r.error
+    ? `<span style="color:var(--red)">${escapeHtml(r.error)}</span>`
+    : `<span style="color:${r.score >= 95 ? 'var(--green)' : r.score >= 85 ? 'var(--amber)' : 'var(--red)'}">${fa(r.score)}٪</span> <span style="color:var(--text3)">${fa(r.seconds)} ثانیه</span><br>${escapeHtml(r.text || '— چیزی نشنید —')}`}</div>`).join('')}</div>`;
+  }).join('') + (engines.length ? `<div style="border-top:1px solid var(--border);padding-top:10px;font-size:12.5px;line-height:2"><b>میانگین</b>${engines.map(engine => {
+    const ok = results.flatMap(r => (r || []).filter(x => x.engine === engine && !x.error));
+    return `<div>${escapeHtml(engine)}: ${ok.length ? `${fa(Math.round(ok.reduce((sum, r) => sum + r.score, 0) / ok.length))}٪ از ${fa(ok.length)} جمله` : 'بدون نتیجه'}</div>`;
+  }).join('')}<button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="_aiVoiceCopy()">کپی نتیجه</button></div>` : '');
+}
+
+function _aiVoiceDraw() {
+  const box = document.getElementById('ai-voice-bench');
+  if (box) box.innerHTML = _aiVoiceBenchHtml();
+  return !!box;
+}
+
+async function _aiVoiceRecord(index) {
+  if (_voiceBench.recorder) return _voiceBench.recorder.stop();
+  if (_voiceBench.busy >= 0) return;
+  const slots = ['main', 'backup'].map(slot => ({
+    provider: document.getElementById('ai-voice-' + slot + '-provider').value,
+    model: document.getElementById('ai-voice-' + slot + '-model').value.trim(),
+  })).filter(slot => slot.provider && slot.model);
+  _voiceBench.busy = index;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
+    const recorder = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 48000 });
+    const chunks = [];
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    _voiceBench.recorder = recorder;
+    _aiVoiceDraw();
+    // اگر پنل بسته شد یا ضبط فراموش شد، میکروفون باز نماند.
+    const limit = setTimeout(() => recorder.state !== 'inactive' && recorder.stop(), 40000);
+    const watch = setInterval(() => { if (!document.getElementById('ai-voice-bench') && recorder.state !== 'inactive') recorder.stop(); }, 1000);
+    await stopped;
+    clearTimeout(limit);
+    clearInterval(watch);
+    stream.getTracks().forEach(track => track.stop());
+    _voiceBench.recorder = null;
+    if (!_aiVoiceDraw()) return;
+    const blob = new Blob(chunks, { type: (recorder.mimeType || type || 'audio/webm').split(';')[0] });
+    _voiceBench.results[index] = await Promise.all([...slots.map(slot => _aiVoiceByModel(slot, blob, index)), _aiVoiceBySite(blob, index)]);
+  } catch (error) {
+    const denied = /NotAllowed|Security/.test(error?.name || '');
+    showToast(denied ? 'دسترسی میکروفون بسته است. از کنار نشانی سایت بازش کن.' : 'ضبط صدا انجام نشد. میکروفون را بررسی کن.', 'error');
+  } finally {
+    stream?.getTracks().forEach(track => track.stop());
+    _voiceBench.recorder = null;
+    _voiceBench.busy = -1;
+    _aiVoiceDraw();
+  }
+}
+
+async function _aiVoiceRun(engine, index, work) {
+  const started = Date.now();
+  try {
+    const text = await work();
+    return { engine, text, score: _voiceScore(VOICE_SENTENCES[index], text), seconds: +((Date.now() - started) / 1000).toFixed(1) };
+  } catch (error) {
+    return { engine, error: error.message };
+  }
+}
+
+function _aiVoiceByModel(slot, blob, index) {
+  return _aiVoiceRun(slot.model, index, async () => {
+    const audio = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error(AI_ERRORS.invalid_audio));
+      reader.readAsDataURL(blob);
+    });
+    return (await _aiRequest('/voice-test', 'POST', { ...slot, audio })).text;
+  });
+}
+
+function _aiVoiceBySite(blob, index) {
+  return _aiVoiceRun('موتور فعلی سایت', index, async () => {
+    const form = new FormData();
+    form.append('audio', blob, blob.type.includes('mp4') ? 'audio.m4a' : blob.type.includes('ogg') ? 'audio.ogg' : 'audio.webm');
+    form.append('language', 'fa');
+    let res;
+    try {
+      res = await _apiFetch('/api/speech/transcribe', { method: 'POST', body: form, timeoutMs: 58000, headers: { Authorization: 'Bearer ' + _getApiAuthToken() } });
+    } catch (_) { throw new Error('پاسخ نداد.'); }
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) throw new Error(res.status === 404 ? 'روی این سایت بسته است؛ روی سایت اصلی سنجیده می‌شود.' : 'خطا داد' + (body?.error ? ' (' + body.error + ')' : '') + '.');
+    return body.text || '';
+  });
+}
+
+async function _aiVoiceCopy() {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(_voiceBench.results.map((r, i) => ({ جمله: VOICE_SENTENCES[i], نتیجه: r })).filter(Boolean), null, 1));
+    showToast('نتیجه کپی شد ✓', 'success');
+  } catch (_) {
+    showToast('کپی نشد؛ از صفحه عکس بگیر.', 'error');
+  }
+}
+
+// ── اجازه کاربر ──
+// پیش از اولین ارسال روی هر دستگاه یک بار گفته می‌شود که متن از تیم‌پالس بیرون می‌رود.
+async function _aiConsent() {
+  const key = 'tp_ai_consent_v1:' + (_sbUser?.id || '');
+  try { if (localStorage.getItem(key)) return true; } catch (_) { /* هر بار پرسیده می‌شود */ }
+  const ok = await tpConfirm('متن، عکس یا صدایی که در این بخش می‌فرستی، برای آماده شدن جواب به یک سرویس هوش مصنوعی بیرون از تیم‌پالس می‌رود.\n\nشماره کارت، کد ملی و اطلاعات پزشکی را در آن نگذار.\n\nتوضیح کامل: ' + location.host + '/privacy.html', { title: '✨ پیش از اولین استفاده', okText: 'متوجه شدم، بفرست', danger: false });
+  if (ok) try { localStorage.setItem(key, new Date().toISOString()); } catch (_) { /* مرورگر اجازه نداد */ }
+  return !!ok;
+}
+
 // ── خواسته به برنامه (بخش اهداف) ──
 // پیش‌نویس در همان فرم معمولی هدف باز می‌شود؛ تا کاربر «ثبت» نزند چیزی ذخیره نمی‌شود.
 
@@ -367,6 +529,7 @@ async function _goalAiSubmit(button) {
   const status = document.getElementById('goal-ai-status');
   const say = (text, color) => { status.textContent = text; status.style.color = color; };
   if (_goalAi.wish.length < 5) return say(AI_ERRORS.wish_required, 'var(--red)');
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
   const answers = _goalAi.questions.map((question, i) => ({ question, answer: document.getElementById('goal-ai-q' + i).value.trim() }));
   button.disabled = true;
   say('در حال ساخت برنامه… معمولاً کمتر از ۲۰ ثانیه طول می‌کشد.', 'var(--text2)');
@@ -500,6 +663,7 @@ async function _visitAiSubmit(button) {
   const say = (text, color) => { status.textContent = text; status.style.color = color; };
   visit.text = document.getElementById('visit-ai-text').value.trim();
   if (visit.text.length < 5) return say('چند کلمه بنویس که چه شد.', 'var(--red)');
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
   button.disabled = true;
   say('در حال آماده کردن… معمولاً چند ثانیه طول می‌کشد.', 'var(--text2)');
   const { ok, status: code, body } = await _visitRequest(visit.text);
@@ -605,6 +769,7 @@ async function fillSessionWithAi(button) {
   const panel = document.getElementById('ses-ai-panel');
   const text = note.value.trim();
   if (text.length < 5) { note.focus(); return showToast('اول بنویس چه شد.', 'error'); }
+  if (!(await _aiConsent()) || button.disabled || !panel.isConnected) return;
   const student = (_db.students || []).find(s => Number(s.id) === Number(document.getElementById('f-ses-student').value));
   if (!student) return showToast('این فرد پیدا نشد', 'error');
   const visit = { sid: Number(student.id), name: `${student.name || ''} ${student.lname || ''}`.trim(), text, tickId: null };
@@ -724,6 +889,7 @@ async function splitTodosWithAi(button) {
   }
   const text = input.value.trim();
   if (text.length < 5) return showToast('اول کارها را بنویس.', 'error');
+  if (!(await _aiConsent()) || button.disabled || !button.isConnected) return;
   button.disabled = true;
   label('در حال جدا کردن…');
   let res = null;
@@ -851,6 +1017,7 @@ async function readInvoicePhoto() {
   const box = document.getElementById('invoice-photo');
   const photo = _invoicePhoto;
   if (!box || !photo) return;
+  if (!(await _aiConsent()) || !box.isConnected || _invoicePhoto !== photo) return;
   box.innerHTML = `<img src="${photo.url}" alt="عکس فاکتور"><p role="status">در حال خواندن عکس… برای فاکتور بلند یکی دو دقیقه طول می‌کشد. <span id="invoice-photo-time"></span></p>`;
   const started = Date.now();
   const clock = setInterval(() => {
