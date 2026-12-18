@@ -211,13 +211,47 @@ function receiptRevision(receipts) {
   })));
 }
 
+const { chosenInvoiceTemplate } = require('./invoiceTemplate');
+
+function invoiceNextNumbers(db, storageKey, invoices) {
+  const counters = db.prepare('SELECT kind, number FROM workspace_invoice_counters WHERE storage_key=?').all(storageKey);
+  const numbers = { final: 1, quote: 1 };
+  for (const { kind, number } of counters) {
+    if (Object.hasOwn(numbers, kind)) numbers[kind] = number + 1;
+  }
+  for (const row of invoices || []) {
+    if (lockedInvoice(row)) {
+      const kind = row.status === 'quote' ? 'quote' : 'final';
+      numbers[kind] = Math.max(numbers[kind], Number(row.number || 0) + 1);
+    }
+  }
+  return numbers;
+}
+
 function invoiceBranding(db, storageKey) {
   const row = db.prepare('SELECT payload FROM workspace_invoice_branding WHERE storage_key=?').get(storageKey);
   return row ? JSON.parse(row.payload) : {};
 }
 
+function readWorkspaceInvoiceTemplate(db, storageKey) {
+  ensureInvoiceSchema(db);
+  const template = invoiceBranding(db, storageKey).template;
+  return template ? chosenInvoiceTemplate(template) : undefined;
+}
+
+function restoreWorkspaceInvoiceTemplate(db, storageKey, template) {
+  if (!template || typeof template !== 'object' || Array.isArray(template)) return;
+  ensureInvoiceSchema(db);
+  const branding = { ...invoiceBranding(db, storageKey), template: chosenInvoiceTemplate(template) };
+  db.prepare(`INSERT INTO workspace_invoice_branding VALUES (?,?)
+    ON CONFLICT(storage_key) DO UPDATE SET payload=excluded.payload`).run(storageKey, JSON.stringify(branding));
+}
+
 function saveInvoiceBranding(db, storageKey, input) {
   const details = {};
+  const current = invoiceBranding(db, storageKey);
+  if (Object.hasOwn(input, 'template')) details.template = chosenInvoiceTemplate(input.template);
+  else if (current.template) details.template = current.template;
   for (const key of ['name', 'phone', 'address', 'tax_id', 'account_name', 'footer']) {
     const value = typeof input[key] === 'string' ? input[key].trim().slice(0, 1000) : '';
     if (value) details[key] = value;
@@ -231,7 +265,7 @@ function saveInvoiceBranding(db, storageKey, input) {
   }
   details.show_card = input.show_card === true;
   details.show_iban = input.show_iban === true;
-  if (!input.remove_logo) details.logo_hash = invoiceBranding(db, storageKey).logo_hash;
+  if (!input.remove_logo) details.logo_hash = current.logo_hash;
   if (input.logo) {
     if (typeof input.logo !== 'string' || input.logo.length > 200000 ||
         !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(input.logo)) invalid('invalid_invoice_logo');
@@ -248,7 +282,16 @@ function transactInvoice(db, storageKey, actorId, action, input) {
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
     if (!data?.meta?.modules?.invoices) invalid('invoice_module_disabled', 403);
-    if (action === 'branding') return { branding: invoiceBranding(db, storageKey) };
+    if (action === 'branding') return { branding: invoiceBranding(db, storageKey),
+      next: invoiceNextNumbers(db, storageKey, data.invoices) };
+    if (action === 'set-next-number') {
+      const { kind, number } = input;
+      if (!['final', 'quote'].includes(kind) || !Number.isSafeInteger(number) || number > 999999999 ||
+          number <= invoiceNextNumbers(db, storageKey, data.invoices)[kind]) invalid('invalid_invoice_next_number');
+      db.prepare(`INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, ?)
+        ON CONFLICT(storage_key, kind) DO UPDATE SET number=excluded.number`).run(storageKey, kind, number - 1);
+      return { next: invoiceNextNumbers(db, storageKey, data.invoices) };
+    }
     if (action === 'save-branding') return { branding: saveInvoiceBranding(db, storageKey, input) };
     data.invoices ||= [];
     const existing = data.invoices.find(row => sameId(row.id, input.id));
@@ -383,4 +426,5 @@ function transactInvoice(db, storageKey, actorId, action, input) {
   }).immediate();
 }
 
-module.exports = { calculateInvoice, protectInvoiceRows, restoreInvoiceRows, transactInvoice };
+module.exports = { calculateInvoice, protectInvoiceRows, restoreInvoiceRows, transactInvoice,
+  readWorkspaceInvoiceTemplate, restoreWorkspaceInvoiceTemplate };

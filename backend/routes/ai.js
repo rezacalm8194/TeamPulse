@@ -10,6 +10,10 @@ const { transcribe, voiceTest } = require('../utils/aiVoice');
 const { createAiJobs } = require('../utils/aiJobs');
 const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
+const { invoiceVoice } = require('../utils/aiInvoiceVoice');
+
+const { invoiceTemplateFromPhoto } = require('../utils/aiInvoiceTemplate');
+
 const ai = createAiService(db);
 const jobs = createAiJobs();
 
@@ -60,6 +64,8 @@ router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body
 router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoicePhotoTest(ai, req.user, req.body || {}))));
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
 router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoicePhoto(ai, req.user, req.body))));
+router.post('/invoice-voice', auth, handle(req => invoiceVoice(ai, req.user, req.body)));
+router.post('/invoice-template', auth, handle(req => jobs.start(req.user.id, invoiceTemplateFromPhoto(ai, req.user, req.body))));
 router.get('/jobs/:id', auth, handle(req => jobs.read(req.user.id, req.params.id)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));
 router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)));

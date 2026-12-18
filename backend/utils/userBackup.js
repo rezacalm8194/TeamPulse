@@ -9,7 +9,7 @@ const { normalizeWorkspaceId, workspaceStorageKey } = require('./teamAccessSchem
 const { ensureVersionSnapshotSchema, saveVersionSnapshot, saveVersionSnapshotParts } = require('./versionSnapshots');
 const { BUSINESS_COLLECTIONS } = require('./businessStore');
 const { createHmac, timingSafeEqual } = require('node:crypto');
-const { restoreInvoiceRows } = require('./invoices');
+const { restoreInvoiceRows, readWorkspaceInvoiceTemplate, restoreWorkspaceInvoiceTemplate } = require('./invoices');
 const { ensureWorkspaceTrashSchema } = require('./workspaceTrash');
 
 const DATA_ARRAY_KEYS = [
@@ -165,6 +165,8 @@ function collectAccountAppBackup(db, account, exportedAt = new Date().toISOStrin
   for (const workspace of workspaces) {
     const proof = invoiceBackupProof(accountId, workspace.id, workspace.data);
     if (proof) workspace.invoice_proof = proof;
+    const template = readWorkspaceInvoiceTemplate(db, workspaceStorageKey(accountId, workspace.id));
+    if (template) workspace.invoice_template = template;
   }
   const legacy_tables = collectLegacyRelationalRows(db, accountId);
   return {
@@ -217,6 +219,7 @@ function restoreAccountAppBackup(db, accountId, backup) {
       documents.push({
         workspaceId,
         invoiceProof: workspace.invoice_proof,
+        invoiceTemplate: workspace.invoice_template,
         name: String(workspace.name || '').trim().slice(0, 80),
         data,
       });
@@ -240,6 +243,7 @@ function restoreAccountAppBackup(db, accountId, backup) {
     const trusted = !!proof && typeof doc.invoiceProof === 'string' && /^[a-f0-9]{64}$/.test(doc.invoiceProof) &&
       timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(doc.invoiceProof, 'hex'));
     restoreInvoiceRows(db, storageKey, existing?.data, doc.data, trusted);
+    restoreWorkspaceInvoiceTemplate(db, storageKey, doc.invoiceTemplate);
     writeWorkspaceDocument(db, storageKey, doc.data, {
       replaceAll: true,
       replaceTodoCollection: true,

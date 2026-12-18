@@ -192,6 +192,7 @@ test('HTTP invoice actions enforce team access, serialize concurrent requests an
   };
   const submit = (id, fields = sale()) => request(id, '/invoice-actions', 'POST', { ...fields, action: 'final' });
   assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'save-branding', name: 'Staff edit' })).status, 403);
+  assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'set-next-number', kind: 'final', number: 40 })).status, 403);
   const branding = await request(workspace, '/invoice-actions', 'POST', { action: 'save-branding', name: 'Test store' });
   assert.equal(branding.status, 200);
   assert.equal(branding.data.branding.name, 'Test store');
@@ -251,6 +252,7 @@ test('server-signed invoice backup restores numbers and rejects edited invoice r
     owner_account_id TEXT NOT NULL, workspace_id TEXT NOT NULL, name TEXT NOT NULL,
     created_at TEXT, updated_at TEXT, PRIMARY KEY (owner_account_id, workspace_id)
   )`);
+  act('save-branding', { template: { theme: 'modern', color: '#1d4ed8' } });
   act('final');
   const backup = collectAccountAppBackup(db, { id: workspace });
   const cleanDb = new Database(':memory:');
@@ -259,6 +261,8 @@ test('server-signed invoice backup restores numbers and rejects edited invoice r
   restoreAccountAppBackup(cleanDb, workspace, backup);
   const restored = loadWorkspaceDocument(cleanDb, workspace).data;
   assert.equal(restored.invoices[0].number, 1);
+  assert.equal(restored.invoices[0].branding.template.theme, 'modern');
+  assert.equal(transactInvoice(cleanDb, workspace, 'owner', 'branding', {}).branding.template.color, '#1d4ed8');
   assert.equal(transactInvoice(cleanDb, workspace, 'owner', 'final', sale('invoice-request-2')).invoice.number, 2);
 
   const edited = structuredClone(backup);

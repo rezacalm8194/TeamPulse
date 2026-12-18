@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6d8a874ed1';
+const TP_ASSET_V = 'tpa7bec966ee';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -37841,6 +37841,15 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   const t = _invoiceText;
   openModal(t('فاکتور فروش', 'Sales invoice'), `
     <div id="invoice-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ${t('ورود از عکس', 'Fill from photo')}</button></div>
+    <div id="invoice-voice" hidden>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
+      <div class="invoice-voice-panel" hidden>
+        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
+        <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
+        <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>
+      </div>
+    </div>
     <div class="form-group">
     <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
@@ -37885,15 +37894,35 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
   (row?.lines?.length ? row.lines : [{}]).forEach(addInvoiceLine);
-  if (!convert) void _showInvoicePhotoButton();
+  if (!convert) {
+    const voice = document.getElementById('invoice-voice');
+    voice.dateChosen = !!(!copy && row?.date_jalali);
+    const form = voice.closest('.modal-body');
+    if (!row?.lines?.length) {
+      voice.blankRow = document.getElementById('invoice-lines').firstElementChild;
+      voice.blankState = JSON.stringify([...voice.blankRow.querySelectorAll('input')].map(input => [input.value, input.dataset.selected])
+        .concat(voice.blankRow.className));
+    }
+    const track = event => {
+      if (event.target.id === 'invoice-date') voice.dateChosen = true;
+      if (voice.blankRow?.contains(event.target)) voice.touchedRow = true;
+    };
+    form.addEventListener('input', track);
+    form.addEventListener('change', track);
+    void _showInvoicePhotoButton();
+  }
 }
 
 // دکمه فقط وقتی دیده می‌شود که مدیر سایت برای «خواندن عکس» مدلی روشن کرده باشد.
 async function _showInvoicePhotoButton() {
   const box = document.getElementById('invoice-photo');
+  const voice = document.getElementById('invoice-voice');
   try {
     const response = await _apiFetch('/api/ai/status');
-    if (response.ok && (await response.json()).image === true && box?.isConnected) box.hidden = false;
+    if (!response.ok || !box?.isConnected) return;
+    const status = await response.json();
+    if (box.isConnected && status.image === true) box.hidden = false;
+    if (voice?.isConnected && status.text === true) voice.hidden = false;
   } catch (_) { /* بدون هوش مصنوعی هم فرم کامل کار می‌کند */ }
 }
 
@@ -38123,7 +38152,9 @@ async function saveInvoiceForm(action) {
   }
   const unchecked = action === 'draft' ? null : items.find(item => item.classList.contains('invoice-photo-check'));
   if (unchecked) {
-    return _invoiceFormError(_invoiceText('این ردیف از عکس درست خوانده نشده. بررسی‌اش کنید و «درست است» را بزنید.', 'Review this line from the photo, then mark it as correct.'),
+    return _invoiceFormError(unchecked.dataset.invoiceVoice
+      ? _invoiceText('این ردیف ویس را بررسی کنید و «درست است» را بزنید.', 'Review this voice entry and mark it as correct.')
+      : _invoiceText('این ردیف از عکس درست خوانده نشده. بررسی‌اش کنید و «درست است» را بزنید.', 'Review this line from the photo, then mark it as correct.'),
       unchecked.querySelector('[data-invoice-line="quantity"]'));
   }
   for (const [index, row] of draft.lines.entries()) {
@@ -38310,11 +38341,94 @@ const _invoiceBrandFields = [
   ['footer', 'متن پایین فاکتور', 'Invoice footer'],
 ];
 
+
+const _invoiceTemplateColors = ['#222222', '#1d4ed8', '#0f766e', '#166534', '#7e22ce', '#9f1239', '#b45309', '#475569'];
+
+function _invoiceTemplateFields(template) {
+  const t = _invoiceText;
+  const select = (key, label, options) => '<label class="form-label">' + label +
+    '<select class="form-select" data-template="' + key + '">' + options.map(([value, name]) =>
+      '<option value="' + value + '"' + (template?.[key] === value ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>';
+  const checkbox = (key, label) => '<label class="form-label"><input type="checkbox" data-template="' + key + '"' +
+    (template?.[key] === true ? ' checked' : '') + '> ' + label + '</label>';
+  return `<fieldset class="detail-section" id="invoice-template"><legend>${t('ظاهر فاکتور', 'Invoice appearance')}</legend>
+    ${select('theme', t('قالب', 'Layout'), [['classic', t('کلاسیک', 'Classic')], ['modern', t('مدرن', 'Modern')], ['compact', t('فشرده', 'Compact')]])}
+    ${select('color', t('رنگ اصلی', 'Accent color'), _invoiceTemplateColors.map((color, i) => [color, [
+      t('زغالی', 'Charcoal'), t('آبی', 'Blue'), t('سبزآبی', 'Teal'), t('سبز', 'Green'), t('بنفش', 'Purple'),
+      t('زرشکی', 'Burgundy'), t('کهربایی', 'Amber'), t('خاکستری', 'Slate'),
+    ][i]]))}
+    <label class="form-label">${t('عنوان دلخواه', 'Custom title')}<input class="form-input" data-template="title" maxlength="40" value="${escapeHtml(template?.title || '')}"></label>
+    ${select('discount', t('ستون تخفیف', 'Discount column'), [['auto', t('خودکار', 'Automatic')], ['always', t('همیشه', 'Always')]])}
+    ${checkbox('row_number', t('شماره ردیف', 'Row number'))}
+    ${checkbox('amount_words', t('مبلغ به حروف', 'Amount in words'))}
+    ${checkbox('seller_signature', t('مهر و امضای فروشنده', 'Seller stamp and signature'))}
+    ${checkbox('buyer_signature', t('امضای خریدار', 'Buyer signature'))}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="resetInvoiceTemplate()">${t('برگشت به شکل اول', 'Restore defaults')}</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="invoice-template-photo" hidden onclick="pickInvoiceTemplatePhoto(this)">📷 ${t('از روی فاکتور قبلی‌ام', 'From my previous invoice')}</button>
+    <p id="invoice-template-photo-status" role="status"></p>
+    <div id="invoice-template-preview"></div>
+  </fieldset>`;
+}
+
+function _readInvoiceTemplate(panel) {
+  return Object.fromEntries([...panel.querySelectorAll('[data-template]')].map(field => [
+    field.dataset.template, field.type === 'checkbox' ? field.checked : field.value.trim(),
+  ]));
+}
+
+// مثل سرور: «همه پیش‌فرض» یعنی همان شکل همیشگی
+function _chosenInvoiceTemplate(template) {
+  const same = template.theme === 'classic' && template.color === _invoiceTemplateColors[0] && template.discount === 'auto';
+  return same && !template.title && !Object.values(template).includes(true) ? undefined : template;
+}
+
+function resetInvoiceTemplate() {
+  const panel = document.getElementById('invoice-template');
+  for (const field of panel.querySelectorAll('[data-template]')) {
+    if (field.type === 'checkbox') field.checked = false;
+    else if (field.tagName === 'SELECT') field.selectedIndex = 0;
+    else field.value = '';
+  }
+  refreshInvoiceTemplate();
+}
+
+function refreshInvoiceTemplate() {
+  const panel = document.getElementById('invoice-template');
+  const frame = panel.querySelector('iframe');
+  const t = _invoiceText;
+  const brand = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, document.getElementById('invoice-brand-' + key)?.value || '']));
+  brand.name ||= t('فروشگاه نمونه', 'Sample shop');
+  brand.template = _chosenInvoiceTemplate(_readInvoiceTemplate(panel));
+  const view = _invoicePublicView({ status: 'final', number: 12, currency: 'تومان', customer_name: t('خریدار نمونه', 'Sample buyer'),
+    date_jalali: '1405/09/20', branding: brand, subtotal: 320000, total_amount: 320000,
+    lines: [{ name: t('کالای نمونه', 'Sample product'), quantity: 2, unit_price: 160000, gross: 320000 }] }, { settled: 0 });
+  frame.srcdoc = _invoiceDocumentHtml(view, 'A4');
+}
+
+async function setInvoiceNextNumber(button, kind) {
+  const field = document.getElementById('invoice-next-' + kind);
+  const value = enDigits(field.value).trim();
+  const t = _invoiceText;
+  const message = t('شمارهٔ بعدی باید یک عدد صحیح بزرگ‌تر از شمارهٔ فعلی باشد.', 'The next number must be a whole number above the current next number.');
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) > 999999999 || Number(value) <= Number(field.defaultValue)) {
+    return _invoiceFormError(message, field);
+  }
+  button.disabled = true;
+  try {
+    if (!await tpConfirm(t('شماره بعدی ' + fmt(Number(value)) + ' شود؟ بعداً نمی‌شود آن را کمتر کرد.', 'Set the next number to ' + value + '? It cannot be lowered later.'), { danger: false }) || !field.isConnected) return;
+    const { next } = await _requestInvoiceAction('set-next-number', { kind, number: Number(value) });
+    field.value = field.defaultValue = next[kind];
+    showToast(t('شمارهٔ بعدی ذخیره شد', 'Next number saved'), 'success');
+  } catch (error) {
+    if (field.isConnected) _invoiceFormError(error.message === 'invalid_invoice_next_number' ? message : _invoiceError(error), field);
+  } finally { button.disabled = false; }
+}
+
 async function openInvoiceBranding() {
   if (_teamAccessSession() || !_moduleEnabled('invoices')) return;
   const t = _invoiceText;
   try {
-    const { branding } = await _requestInvoiceAction('branding', {});
+    const { branding, next } = await _requestInvoiceAction('branding', {});
     openModal(t('اطلاعات فاکتور', 'Invoice information'), `
       ${_invoiceBrandFields.map(([key, faLabel, enLabel]) => `<div class="form-group">
         ${_invoiceField('brand-' + key, t(faLabel, enLabel), branding[key])}
@@ -38326,9 +38440,27 @@ async function openInvoiceBranding() {
       <label class="form-label">${t('لوگو', 'Logo')} <input type="file" id="invoice-brand-logo" accept="image/png,image/jpeg,image/webp"></label>
       ${branding.logo_hash ? `<label class="form-label"><input type="checkbox" id="invoice-remove-logo">
         ${t('حذف لوگوی فعلی', 'Remove current logo')}</label>` : ''}
+      ${_invoiceTemplateFields(branding.template)}
+      ${[['final', t('شماره فاکتور بعدی', 'Next invoice number')], ['quote', t('شماره پیش‌فاکتور بعدی', 'Next quote number')]].map(([kind, label]) => `
+        <label class="form-label">${label}<input class="form-input" id="invoice-next-${kind}" inputmode="numeric" value="${next[kind]}"></label>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceNextNumber(this,'${kind}')">${t('تغییر شماره', 'Change number')}</button>`).join('')}
       <p id="invoice-error" role="alert"></p>`, [
       { label: t('ذخیره', 'Save'), cls: 'btn-primary', action: 'saveInvoiceBranding()' },
     ]);
+    const panel = document.getElementById('invoice-template');
+    const frame = document.createElement('iframe');
+    frame.title = t('پیش‌نمایش', 'Preview');
+    frame.setAttribute('sandbox', '');
+    frame.style.width = '100%';
+    frame.height = '340';
+    document.getElementById('invoice-template-preview').append(frame);
+    panel.closest('.modal-body').addEventListener('input', refreshInvoiceTemplate);
+    panel.closest('.modal-body').addEventListener('change', refreshInvoiceTemplate);
+    refreshInvoiceTemplate();
+    const photo = panel.querySelector('#invoice-template-photo');
+    void _apiFetch('/api/ai/status').then(async response => {
+      if (response.ok && (await response.json()).image === true && photo.isConnected) photo.hidden = false;
+    }).catch(() => {});
   } catch (error) { showToast(_invoiceError(error), 'error'); }
 }
 
@@ -38338,6 +38470,7 @@ async function saveInvoiceBranding() {
   const input = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, field('brand-' + key)?.value || '']));
   Object.assign(input, { show_card: !!field('show-card')?.checked, show_iban: !!field('show-iban')?.checked,
     remove_logo: !!field('remove-logo')?.checked });
+  input.template = _readInvoiceTemplate(field('template'));
   const image = field('brand-logo')?.files?.[0];
   const t = _invoiceText;
   try {
@@ -38372,6 +38505,10 @@ function _invoicePublicView(invoice, coverage, logo = '') {
   return {
     lang: _getAppLanguage() === 'en' ? 'en' : 'fa',
     title: _invoiceDocumentLabel(invoice), voided: invoice.status === 'void',
+    template: brand.template,
+    amountWords: brand.template?.amount_words && _getAppLanguage() !== 'en' &&
+      ['تومان', 'ریال'].includes(invoice.currency) && Number.isSafeInteger(invoice.total_amount) && invoice.total_amount >= 0 && invoice.total_amount < 1e15
+      ? numberToPersianWords(invoice.total_amount) + ' ' + invoice.currency : '',
     voidLabel: t('باطل شد', 'VOID'), customer: invoice.customer_name || '',
     date: _invoiceDisplayDate(invoice.date_jalali), due: _invoiceDisplayDate(invoice.due_date_jalali),
     dateLabel: t('تاریخ', 'Date'), dueLabel: t('سررسید', 'Due date'),
@@ -38403,31 +38540,44 @@ function _invoiceDocumentHtml(view, paper) {
   const e = escapeHtml;
   const size = paper === '80' ? '80mm 297mm' : paper === 'A5' ? 'A5' : 'A4';
   const narrow = paper === '80';
-  const columns = ['name', 'quantity', 'price', ...(view.hasDiscount ? ['discount'] : []), 'net'];
+  const template = view.template;
+  const t = (fa, en) => view.lang === 'en' ? en : fa;
+  const color = template && _invoiceTemplateColors.includes(template.color) ? template.color : '#222222';
+  const theme = template?.theme;
+  const customStyle = template ? `header,.sums{border-color:${color}}h1{color:${color}}th{color:${color}}td.row_number,th.row_number{width:3em}th.name{width:38%}.closing,.closing tr{break-inside:avoid;page-break-inside:avoid}td{overflow-wrap:anywhere}td.quantity,td.price,td.discount,td.net{white-space:normal}.signatures{display:flex;gap:8px;flex-wrap:wrap;break-inside:avoid}.signatures span{flex:1 1 7em;border:1px solid #bbb;padding:6px;min-height:${narrow ? '26px' : '48px'}}` +
+    (theme === 'modern' ? `header{border-block-end:3px solid ${color}}th{background:${color};color:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}tbody tr:nth-child(even){background:#f4f4f4}`
+      : theme === 'compact' ? 'th,td{padding:2px 3px}header{padding-block:3px}.sums{margin-top:4px}body{line-height:1.35}' : '') : '';
+  const columns = [...(template?.row_number ? ['row_number'] : []), 'name', 'quantity', 'price',
+    ...(view.hasDiscount || template?.discount === 'always' ? ['discount'] : []), 'net'];
+  const labels = { ...view.labels, row_number: t('ردیف', 'No.') };
+  const rows = template?.row_number ? view.lines.map((row, i) => ({ ...row, row_number: i + 1 })) : view.lines;
+  const signatures = template?.seller_signature || template?.buyer_signature ? `<div class="signatures">${template.seller_signature ?
+    `<span>${t('مهر و امضای فروشنده', 'Seller stamp and signature')}</span>` : ''}${template.buyer_signature ?
+    `<span>${t('امضای خریدار', 'Buyer signature')}</span>` : ''}</div>` : '';
   const renderRow = row => `<tr>${columns.map(key => `<td class="${key}"${key === 'discount' && row[key] ? ` data-label="${e(view.labels[key])}"` : ''}>${e(row[key])}</td>`).join('')}</tr>`;
   // Receipt paper and phone screens: product name on its own line, figures below it.
-  const stacked = `table,tbody{display:block}thead{display:none}tbody tr{display:flex;flex-wrap:wrap;gap:0 6px;border-bottom:1px solid #bbb;padding:4px 0}td{border:0;padding:0}td.name{flex:1 0 100%;font-weight:bold}td.price::before{content:'× '}td.discount{order:1;flex:1 0 100%}td.discount:empty{display:none}td.discount::before{content:attr(data-label) ' '}td.net{margin-inline-start:auto;font-weight:bold}tr.total{border:0}tr.total td{flex:1 0 100%}`;
+  const stacked = `${template?.row_number ? 'td.row_number{flex:0 0 auto}' : ''}table,tbody{display:block}thead{display:none}tbody tr{display:flex;flex-wrap:wrap;gap:0 6px;border-bottom:1px solid #bbb;padding:4px 0}td{border:0;padding:0}td.name{flex:1 0 ${template?.row_number ? '80%' : '100%'};font-weight:bold}td.price::before{content:'× '}td.discount{order:1;flex:1 0 100%}td.discount:empty{display:none}td.discount::before{content:attr(data-label) ' '}td.net{margin-inline-start:auto;font-weight:bold}tr.total{border:0}tr.total td{flex:1 0 100%}`;
   return `<!DOCTYPE html><html lang="${view.lang}" dir="${view.lang === 'en' ? 'ltr' : 'rtl'}"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>${e(view.title)}</title>
 <style>
 @page{size:${size};margin:${narrow ? '4mm' : '10mm'}}
-*{box-sizing:border-box}body{max-width:${narrow ? '72mm' : '185mm'};margin:0 auto;padding:10px;font:${narrow ? '10px' : '13px'}/1.5 Tahoma,Arial,sans-serif;color:#111;background:white;overflow-wrap:anywhere}h1{font-size:1.55em;margin:0 0 6px}header{border-bottom:1px solid;padding-block:6px;break-inside:avoid}header img{max-width:90px;max-height:65px;object-fit:contain}header p{margin:2px 0}.void{font-size:2em;color:#a00000;font-weight:bold;border:2px solid;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border-bottom:1px solid #bbb;padding:5px;text-align:start;vertical-align:top}th{background:#eee;overflow-wrap:normal}th:first-child{width:38%}td.quantity,td.price,td.discount,td.net,.sums strong,bdi{white-space:nowrap}.closing{break-inside:avoid;page-break-inside:avoid}.sums{border-top:2px solid;margin-top:9px;padding-top:5px}.sums div{display:flex;justify-content:space-between;gap:8px}.description{white-space:pre-wrap}${narrow ? stacked : `@media screen and (max-width:480px){${stacked}}`}@media print{body{padding:0;max-width:none}}
+*{box-sizing:border-box}body{max-width:${narrow ? '72mm' : '185mm'};margin:0 auto;padding:10px;font:${narrow ? '10px' : '13px'}/1.5 Tahoma,Arial,sans-serif;color:#111;background:white;overflow-wrap:anywhere}h1{font-size:1.55em;margin:0 0 6px}header{border-bottom:1px solid;padding-block:6px;break-inside:avoid}header img{max-width:90px;max-height:65px;object-fit:contain}header p{margin:2px 0}.void{font-size:2em;color:#a00000;font-weight:bold;border:2px solid;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border-bottom:1px solid #bbb;padding:5px;text-align:start;vertical-align:top}th{background:#eee;overflow-wrap:normal}th:first-child{width:38%}td.quantity,td.price,td.discount,td.net,.sums strong,bdi{white-space:nowrap}.closing{break-inside:avoid;page-break-inside:avoid}.sums{border-top:2px solid;margin-top:9px;padding-top:5px}.sums div{display:flex;justify-content:space-between;gap:8px}.description{white-space:pre-wrap}${narrow ? stacked : `@media screen and (max-width:480px){${stacked}}`}@media print{body{padding:0;max-width:none}}${customStyle}
 </style></head><body>
-<header>${view.logo ? `<img alt="" src="${e(view.logo)}">` : ''}<h1>${e(view.title)}</h1>
+<header>${view.logo ? `<img alt="" src="${e(view.logo)}">` : ''}<h1>${e(template?.title || view.title)}</h1>${template?.title && template.title !== view.title ? `<p>${e(view.title)}</p>` : ''}
 ${view.voided ? `<div class="void">${e(view.voidLabel)}</div>` : ''}
 ${view.merchant.map(([label, value, ltr]) => `<p>${label ? e(label) + ': ' : ''}${ltr ? `<bdi dir="ltr">${e(value)}</bdi>` : e(value)}</p>`).join('')}
 <p><strong>${e(view.customer)}</strong></p><p>${e(view.dateLabel)} ${e(view.date)}</p>
 ${view.due ? `<p>${e(view.dueLabel)} ${e(view.due)}</p>` : ''}</header>
-<table><thead><tr>${columns.map(key => `<th scope="col">${e(view.labels[key])}${['price', 'discount', 'net'].includes(key) ? ` (${e(view.currency)})` : ''}</th>`).join('')}</tr></thead>
-<tbody>${view.lines.slice(0, -1).map(renderRow).join('')}</tbody>
-<tbody class="closing">${view.lines.slice(-1).map(renderRow).join('')}
-<tr class="total"><td colspan="${columns.length}"><div class="sums">${view.totals.map(([key, value]) => `<div><span>${e(key)}</span><strong>${e(value)}</strong></div>`).join('')}</div></td></tr>
+<table><thead><tr>${columns.map(key => `<th${template ? ` class="${key}"` : ''} scope="col">${e(labels[key])}${['price', 'discount', 'net'].includes(key) ? ` (${e(view.currency)})` : ''}</th>`).join('')}</tr></thead>
+<tbody>${rows.slice(0, -1).map(renderRow).join('')}</tbody>
+<tbody class="closing">${rows.slice(-1).map(renderRow).join('')}
+<tr class="total"><td colspan="${columns.length}"><div class="sums">${view.totals.map(([key, value]) => `<div><span>${e(key)}</span><strong>${e(value)}</strong></div>`).join('')}${template && view.amountWords ? `<p>${e(view.amountWords)}</p>` : ''}</div></td></tr>
 </tbody></table>
 <section>
 ${view.description ? `<p class="description">${e(view.description)}</p>` : ''}
-${view.footer ? `<p class="description">${e(view.footer)}</p>` : ''}</section></body></html>`;
+${view.footer ? `<p class="description">${e(view.footer)}</p>` : ''}${signatures}</section></body></html>`;
 }
 
 function _invoicePublicText(view) {
