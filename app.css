@@ -7933,3 +7933,6 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .visit-task .goal-hint { margin:0; }
 .visit-open { display:flex; align-items:flex-start; gap:8px; padding:6px 0; font-size:13px; cursor:pointer; }
 .visit-open small { color:var(--text3); }
+
+.todo-quick-hit.is-date-warning { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, var(--bg2)); }
+.todo-quick-hit.is-date-warning .is-date { font-weight: 700; }

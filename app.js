@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf82a0787a3';
+const TP_ASSET_V = 'tpb9925b31ec';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -2335,6 +2335,7 @@ async function _loadPrimaryDatabase() {
 }
 
 function _persistDatabaseSnapshot(key, data) {
+  if (typeof _invalidateQuickTodoSchedule === 'function') _invalidateQuickTodoSchedule();
   _queueIndexedDBSnapshot(key, data, String(key || '').startsWith('tp_impersonate_') ? 'impersonation-memory-shadow' : 'local-shadow');
   // Impersonation is an online administrative view. Keep its database only in
   // memory/server/IndexedDB; duplicating it in localStorage quickly exhausts
@@ -23563,11 +23564,13 @@ async function openStaffShifts(staff, before) {
 }
 
 function closeModal() {
+  if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   _resetSessionTimer();
   closeDatePicker();
   document.getElementById('qss-pick-sheet')?.remove();
   document.getElementById('modals').innerHTML = '';
   _unlockModalPageScroll(true);
+  _scheduleTodoUiRefreshAfterEditing();
 }
 
 function handleOverlayClick(e) {
@@ -28689,12 +28692,41 @@ async function _applyServerStatusPoll(status) {
   }
 }
 
+function _todoPageHasUnfinishedInput() {
+  if (currentPage !== 'todolist') return false;
+  const content = document.getElementById('content');
+  if (!content) return false;
+  const fieldSelector = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea';
+  if (document.activeElement?.matches(fieldSelector) && content.contains(document.activeElement)) return true;
+  return Array.from(content.querySelectorAll(fieldSelector)).some(el =>
+    el.value.trim() && el.value !== el.defaultValue &&
+    !(el.id === 'todo-calendar-search' && typeof _todoCalendarSearch !== 'undefined' && el.value === _todoCalendarSearch)
+  );
+}
+
+let _todoUiRefreshAfterEditingTimer;
+function _scheduleTodoUiRefreshAfterEditing() {
+  if (!window._todoListServerRefreshPending && !window._tpDeferredAssetReload) return;
+  clearTimeout(_todoUiRefreshAfterEditingTimer);
+  _todoUiRefreshAfterEditingTimer = setTimeout(() => {
+    if (document.hidden || document.querySelector('.modal-overlay.open') || _todoPageHasUnfinishedInput()) return;
+    if (window._tpDeferredAssetReload) {
+      _tpReloadForFreshClient(window._tpDeferredAssetReload);
+      return;
+    }
+    _refreshUiAfterServerLoad(false, { force: true });
+  }, 0);
+}
+
 function _refreshUiAfterServerLoad(updated, opts = {}) {
   const force = opts.force === true;
   // Fresh data arrived but the UI gate (modal/focus/scroll) is closed: remember
   // it and render on a later poll once the gate opens. Without this flag the
   // desktop could hold fresh _db with a stale screen until the next change.
-  if (updated) window._pendingServerUiRefresh = true;
+  if (updated) {
+    window._pendingServerUiRefresh = true;
+    if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
+  }
   if (updated && ['payments', 'transactions', 'dashboard', 'home'].includes(currentPage)) {
     if (!document.querySelector('.modal-overlay.open')) {
       window._pendingServerUiRefresh = false;
@@ -28705,7 +28737,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
   if (currentPage === 'todolist') {
     if (updated) window._todoListServerRefreshPending = true;
     const watchingStaff = _todoActiveTab === 'staff';
-    if (!window._todoListServerRefreshPending) return;
+    if (!window._todoListServerRefreshPending || _todoPageHasUnfinishedInput()) return;
     if (!_canAutoRefresh({
       allowTodoList: true,
       forceStaffLive: watchingStaff,
@@ -28717,6 +28749,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     if (watchingStaff && typeof _patchTodoStaffLive === 'function') _patchTodoStaffLive();
     else renderTodoList();
     window._todoListServerRefreshPending = false;
+    window._pendingServerUiRefresh = false;
     requestAnimationFrame(() => {
       if (content) content.scrollTop = scrollTop;
       window.scrollTo(0, winScroll);
@@ -28819,6 +28852,7 @@ async function _syncFromServerOnResume() {
     window._lastServerPollAt = Date.now();
     const updated = await _pollServerStatus({ fromResume: true });
     _refreshUiAfterServerLoad(updated, { force: true });
+    _scheduleTodoUiRefreshAfterEditing();
     _startServerPollLoop(_nextServerPollDelay());
     return updated;
   })();
@@ -28958,6 +28992,9 @@ function _flushPendingServerSyncKeepalive() {
 function _bindServerSyncLifecycleHandlers() {
   if (window._serverSyncLifecycleBound) return;
   window._serverSyncLifecycleBound = true;
+  document.addEventListener('focusout', _scheduleTodoUiRefreshAfterEditing);
+  document.addEventListener('input', _scheduleTodoUiRefreshAfterEditing);
+  document.addEventListener('change', _scheduleTodoUiRefreshAfterEditing);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       clearTimeout(window._serverSyncTimer);
@@ -31664,7 +31701,7 @@ function _updateTodoEndPreview() {
 function _canAutoRefresh({ allowTodoList = false, forceStaffLive = false, ignoreScroll = false } = {}) {
   // فهرست کارها یک صفحه خواندنی/اسکرولی است؛ poll سرور نباید هر چند ثانیه
   // کل صفحه را rebuild کند و حس «ریلـود کوچک» یا پریدن کارها بسازد.
-  if (currentPage === 'todolist' && !allowTodoList) return false;
+  if (currentPage === 'todolist' && (!allowTodoList || _todoPageHasUnfinishedInput())) return false;
   // اگه modal باز هست
   if (document.querySelector('.modal-overlay.open')) return false;
   // اگه روی input/textarea focus هست (کیبورد موبایل باز)
@@ -31769,6 +31806,10 @@ function _scheduleTodoListReconcile() {
     _todoListReconcileTimer = 0;
     if (currentPage !== 'todolist') return;
     if (_todoActiveTab === 'staff' || _todoActiveTab === 'report' || _todoActiveTab === 'my_report') return;
+    if (document.querySelector('.modal-overlay.open') || _todoPageHasUnfinishedInput()) {
+      window._todoListServerRefreshPending = true;
+      return;
+    }
     try { renderTodoList({ skipMaintenance: true }); } catch(e) {
       console.warn('[TeamPulse] todo list reconcile failed:', e?.message || e);
     }
@@ -35280,6 +35321,11 @@ async function _copyPWAInstallUrl(btn) {
 
 function _tpReloadForFreshClient(wantAsset) {
   const want = String(wantAsset || TP_ASSET_V);
+  if (document.querySelector('.modal-overlay.open') || _todoPageHasUnfinishedInput()) {
+    window._tpDeferredAssetReload = want;
+    return;
+  }
+  delete window._tpDeferredAssetReload;
   try {
     const at = Number(sessionStorage.getItem('tp_asset_reload_at') || 0);
     if (Date.now() - at < 15000) return;
@@ -36517,6 +36563,7 @@ function _voiceLiveInsert(el, state, text, isFinal) {
   const caret = (before + sep + text).length;
   el.selectionStart = el.selectionEnd = caret;
   el.dispatchEvent(new Event('input', { bubbles: true }));
+  if (el.id === 'todo-quick' && typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 
 function _voiceReplaceFromRecognition(el, state, text, commitFinalOnly) {
@@ -36533,6 +36580,7 @@ function _voiceReplaceFromRecognition(el, state, text, commitFinalOnly) {
     state.cursor = caret;
   }
   el.dispatchEvent(new Event('input', { bubbles: true }));
+  if (el.id === 'todo-quick' && typeof _updateQuickTodoPreview === 'function') _updateQuickTodoPreview();
 }
 
 function _startIOSKeyboardDictation(el, btn, statusEl) {
