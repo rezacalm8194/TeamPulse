@@ -11,6 +11,7 @@ const { BUSINESS_COLLECTIONS } = require('./businessStore');
 const { createHmac, timingSafeEqual } = require('node:crypto');
 const { restoreInvoiceRows, readWorkspaceInvoiceTemplate, restoreWorkspaceInvoiceTemplate } = require('./invoices');
 const { ensureWorkspaceTrashSchema } = require('./workspaceTrash');
+const { sanitizeFinancePolicy } = require('../../app-allocations');
 
 const DATA_ARRAY_KEYS = [
   'students',
@@ -69,6 +70,13 @@ function cleanImportedAppData(data) {
   delete clean._gdrive_token_expiry;
   delete clean._gcal_token;
   delete clean._gcal_token_expiry;
+  if (clean.meta && typeof clean.meta === 'object' && !Array.isArray(clean.meta) &&
+      Object.prototype.hasOwnProperty.call(clean.meta, 'finance_policy')) {
+    clean.meta = { ...clean.meta };
+    const policy = sanitizeFinancePolicy(clean.meta.finance_policy);
+    if (policy) clean.meta.finance_policy = policy;
+    else delete clean.meta.finance_policy;
+  }
   return clean;
 }
 

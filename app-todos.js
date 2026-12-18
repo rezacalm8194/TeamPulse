@@ -6050,9 +6050,9 @@ function _normalizeQuickTodoText(text) {
     const n = _faNumWordValue(w);
     return p + (n != null ? n : w);
   });
-  s = s.replace(new RegExp('(' + alt + ')(?![\\s‌]*شنبه)(\\s*(?:دقیقه|ساعت|ماه|سال|روز|صبح|ظهر|عصر|شب(?!نبه)|بعد[\\s]*از[\\s]*ظهر))', 'g'), (_, w, rest) => {
+  s = s.replace(new RegExp('(^|[^\\p{L}\\p{M}])(' + alt + ')(?![\\s‌]*شنبه)(\\s*(?:دقیقه|ساعت|ماه|سال|روز|صبح|ظهر|عصر|شب(?!نبه)|بعد[\\s]*از[\\s]*ظهر))', 'gu'), (_, prefix, w, rest) => {
     const n = _faNumWordValue(w);
-    return (n != null ? n : w) + rest;
+    return prefix + (n != null ? n : w) + rest;
   });
   s = _quickTodoDayWordsToDigits(s);
   return s;
@@ -6206,6 +6206,8 @@ function _extractQuickTodoTime(line) {
   const applyPeriod = (hRaw, mRaw, periodWord) => {
     return _quickTodoPadTime(_quickTodoGuessHour(hRaw, periodWord), parseInt(mRaw || '0', 10));
   };
+  const range = _extractQuickTodoRange(work);
+  if (range) return range;
   const clockPeriod = work.match(/ساعت\s*(\d{1,2})(?:[:\.](\d{2}))?\s*(صبح|ظهر|عصر|شب|بعد[\s]*از[\s]*ظهر)?/);
   const period = work.match(/(\d{1,2})(?:[:\.](\d{2}))?\s*(صبح|ظهر|عصر|شب|بعد[\s]*از[\s]*ظهر)/);
   const clock = work.match(/ساعت\s*(\d{1,2})(?:[:\.](\d{2}))?/);
@@ -6325,8 +6327,37 @@ function _quickTodoDateAnchorRe() {
   );
 }
 
+function _quickTodoRangeSrc() {
+  const hour = '(\\d{1,2}|نُه|' + _FA_NUM_WORDS.filter(([, n]) => n <= 24).map(([word]) => word).join('|') + ')';
+  const period = '(بعد\\s*از\\s*ظهر|صبح|ظهر|عصر|شب)(?![\\p{L}\\p{M}])';
+  const clock = hour + '(?::([0-5]\\d))?(?:\\s*' + period + ')?';
+  return '(?<![\\p{L}\\p{N}:./-])(?:(?:از\\s+(?:ساعت\\s*)?|ساعت\\s*))?'
+    + clock + '\\s*(?:تا|الی|[-–—])\\s*(?:ساعت\\s*)?' + clock
+    + '(?![\\p{L}\\p{N}:./-]|\\s*(?:تا|عدد|نفر|دقیقه)(?![\\p{L}]))';
+}
+
+function _extractQuickTodoRange(work) {
+  const match = work.match(new RegExp(_quickTodoRangeSrc(), 'u'));
+  if (!match) return null;
+  const hour = raw => /^\d+$/.test(raw) ? Number(raw) : (raw === 'نُه' ? 9 : _faNumWordValue(raw));
+  const first = hour(match[1]);
+  const last = hour(match[4]);
+  const firstMin = Number(match[2]) || 0;
+  const lastMin = Number(match[5]) || 0;
+  if (first == null || last == null || first > 23 || last > 24 || (last === 24 && lastMin)) return null;
+  const start = _quickTodoGuessHour(first, match[3] || match[6]) * 60 + firstMin;
+  const endPeriod = match[6] || '';
+  const endHour = endPeriod ? _quickTodoGuessHour(last, endPeriod) : last;
+  let end = endHour * 60 + lastMin;
+  const step = !endPeriod && last >= 1 && last <= 12 ? 720 : 1440;
+  while (end <= start) end += step;
+  return { time: _quickTodoPadTime(Math.floor(start / 60), start % 60),
+    endTime: _quickTodoPadTime(Math.floor(end / 60), end % 60),
+    durationMin: end - start, rest: work.replace(match[0], ' ') };
+}
+
 function _quickTodoTimeAnchorRe() {
-  return /ساعت\s*\d{1,2}(?:[:.]\d{2})?(?:\s*(?:صبح|ظهر|عصر|شب(?!نبه)|بعد[\s]*از[\s]*ظهر))?|\d{1,2}[:.]\d{2}|\d{1,2}\s*(?:صبح|ظهر|عصر|شب(?!نبه)|بعد[\s]*از[\s]*ظهر)/g;
+  return new RegExp(_quickTodoRangeSrc() + '|' + /ساعت\s*\d{1,2}(?:[:.]\d{2})?(?:\s*(?:صبح|ظهر|عصر|شب(?!نبه)|بعد[\s]*از[\s]*ظهر))?|\d{1,2}[:.]\d{2}|\d{1,2}\s*(?:صبح|ظهر|عصر|شب(?!نبه)|بعد[\s]*از[\s]*ظهر)/.source, 'gu');
 }
 
 function _quickTodoTokenSpecs() {
@@ -6340,6 +6371,7 @@ function _quickTodoTokenSpecs() {
     { type: 'date', re: new RegExp('^(?:این\\s+)?' + weekday + '(?:\\s+' + nextWeek + ')?') },
     { type: 'date', re: new RegExp('^' + nextWeek + '(?:\\s+' + weekday + ')?') },
     { type: 'date', re: /^(?:14\d{2}|13\d{2})[\/\-]\d{1,2}[\/\-]\d{1,2}/ },
+    { type: 'time', re: new RegExp('^' + _quickTodoRangeSrc(), 'u') },
     { type: 'time', re: new RegExp('^ساعت\\s*\\d{1,2}(?:[:.]\\d{2})?(?:\\s*' + period + ')?') },
     { type: 'time', re: /^\d{1,2}[:.]\d{2}/ },
     { type: 'time', re: new RegExp('^\\d{1,2}\\s*' + period) },
@@ -6396,7 +6428,7 @@ function _splitQuickTodoLine(line) {
   };
   for (const tok of tokens) {
     if (tok.type === 'title') {
-      const named = new RegExp('^(?:جلسه|تماس|زنگ|قرار)' + _QUICK_TODO_VERB_NEXT).test(tok.text);
+      const named = new RegExp('^(?:جلسه|تماس|زنگ|قرار)(?=\\s|$)' + _QUICK_TODO_VERB_NEXT).test(tok.text);
       if (title && named) {
         emit();
         parts = pending.concat([tok.text]);
@@ -6483,7 +6515,7 @@ function _parseQuickTodoChunk(chunk, defaults) {
   if (!title) return null;
   const dateJalali = dated.dateJalali || defaults?.dateJalali || _formatJalali(..._quickTodoTodayParts(defaults));
   const time = timed.time || '';
-  const durationMin = time ? (dur.durationMin || Number(defaults?.durationMin) || 30) : 0;
+  const durationMin = time ? (timed.durationMin || dur.durationMin || Number(defaults?.durationMin) || 30) : 0;
   return {
     title,
     dateJalali,
@@ -6492,8 +6524,9 @@ function _parseQuickTodoChunk(chunk, defaults) {
     category: tags.cat || _guessQuickTodoCategory(title, defaults?.category),
     catTag: tags.cat || '',
     priority: tags.priority || '',
-    dateWarning: _quickTodoLooksLikeDate(dated.rest),
+    dateWarning: _quickTodoLooksLikeDate(timed.durationMin ? timed.rest : dated.rest),
     dateExplicit: !!dated.dateJalali,
+    ...(timed.durationMin ? { endTime: timed.endTime } : {}),
   };
 }
 
@@ -6531,7 +6564,7 @@ function _quickTodoListSplit(text, mode) {
   }
   if (!head && mode === 'list' && lines.length > 1) { head = first; items = lines.slice(1).flatMap(splitItems); }
   // یک خط با فقط یک مورد («یادداشت: به علی بگو») لیست نیست
-  if (!head || !items.length || (lines.length === 1 && items.length < 2)) return null;
+  if (!head || _quickTodoNameField({ label: head }) || !items.length || (lines.length === 1 && items.length < 2)) return null;
   return { head, items: items.map(x => x.slice(0, 200)).slice(0, 40) };
 }
 
@@ -6655,9 +6688,36 @@ function _quickTodoConflicts(item, opts) {
   return hits;
 }
 
+function _quickTodoScheduleDefault(kind) {
+  const input = document.getElementById('todo-' + kind);
+  return input?.dataset?.quickTodoDefault ?? input?.value ?? '';
+}
+
+function _renderQuickTodoTextSchedule(items) {
+  const hint = document.getElementById('todo-quick-time-source');
+  if (!hint) return;
+  const first = items[0];
+  const mixed = new Set(items.filter(item => item.dateExplicit).map(item => _jalaliKey(item.dateJalali))).size > 1;
+  let fromText = false;
+  for (const [kind, value] of [['date', first?.dateExplicit ? first.dateJalali : ''], ['time', first?.time || '']]) {
+    const input = document.getElementById('todo-' + kind);
+    if (!input || input.dataset.quickTodoManual || document.activeElement === input) continue;
+    if (value && !mixed) {
+      input.dataset.quickTodoDefault ??= input.value;
+      input.value = value;
+      fromText = true;
+    } else if (input.dataset.quickTodoDefault != null) {
+      input.value = input.dataset.quickTodoDefault;
+      delete input.dataset.quickTodoDefault;
+    }
+  }
+  hint.hidden = !mixed && !fromText;
+  hint.textContent = mixed ? 'هر کار تاریخ خودش را دارد؛ در پیش‌نمایش ببین' : fromText ? 'از متن خوانده شد' : '';
+}
+
 function _quickTodoDefaultsFromForm() {
   return {
-    dateJalali: document.getElementById('todo-date')?.value.trim() || _todayJalaliStr(),
+    dateJalali: _quickTodoScheduleDefault('date').trim() || _todayJalaliStr(),
     durationMin: _todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30,
     category: ((document.getElementById('todo-repeat')?.value || 'none') !== 'none' && !window._tpQuickCat) ? 'routine' : (document.getElementById('todo-category')?.value || 'general'),
     assigneeId: document.getElementById('todo-assignee')?.value || '',
@@ -6754,8 +6814,14 @@ function _quickTodoRemindOptions(selected) {
 // هر خطِ متن سریع یک نفر است و فرم مالِ خطی است که مکان‌نما روی آن است (_quickTodoSyncForm).
 // فیلدی که کاربر خودش پر/ویرایش کرده هیچ‌وقت با حدس عوض نمی‌شود.
 const _QUICK_TODO_PHONE_RE = /(?:\+98|0098|0)?9\d{2}[\s-]?\d{3}[\s-]?\d{4}(?!\d)/g;
-const _QUICK_TODO_CUSTOMER_TYPES = ['عروس', 'داماد', 'ساقدوش', 'جدید', 'قدیمی', 'ویژه', 'دائمی', 'حضوری', 'آنلاین', 'همراه'];
-const _QUICK_TODO_LEAD_WORDS = ['مشتری', 'جلسه', 'تماس', 'قرار', 'زنگ', 'پیگیری', 'با', 'برای', 'کار', 'خانم', 'آقای', 'آقا', 'و'];
+const _QUICK_TODO_NAME_STOP = new Set( [
+  ..._QUICK_TODO_MONTHS, ..._QUICK_TODO_GREGORIAN_MONTHS.flatMap(month => month.split('|')),
+  'رزرو', 'تماس', 'جلسه', 'پیگیری', 'پیگیر', 'قرار', 'زنگ', 'کار', 'با', 'برای', 'از', 'به', 'در', 'را', 'رو',
+  'الی', 'تا', 'ساعت', 'صبح', 'ظهر', 'عصر', 'شب', 'تاریخ', 'امروز', 'فردا', 'پس', 'هفته',
+  'شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'ماه', 'سال',
+  'شماره', 'موبایل', 'شهر', 'آدرس', 'خیابان', 'کوچه', 'تالار', 'محل', 'تعداد', 'مشتری', 'اتاق',
+  'قرارداد', 'فاکتور', 'خرید', 'ارسال', 'ثبت', 'بفرست', 'بگیر', 'بزن', 'بذار', 'کن', 'کند', 'انجام', 'عروس', 'داماد', 'نفر', 'و',
+]);
 function _quickTodoNormPhone(raw) {
   const d = String(raw || '').replace(/\D/g, '');
   const m = d.match(/9\d{9}$/);
@@ -6775,8 +6841,8 @@ function _quickTodoWordRe(word) {
   return new RegExp('(^|[^\\u0600-\\u06FF])' + String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '(?![\\u0600-\\u06FF])');
 }
 // حدس مقدار فیلدها از متن. خروجی: { [fieldId]: value }
-function _quickTodoFormGuess(fields, rawText, title) {
-  return _quickTodoFormGuessFull(fields, rawText, title).values;
+function _quickTodoFormGuess(fields, rawText) {
+  return _quickTodoFormGuessFull(fields, rawText).values;
 }
 const _QUICK_TODO_ADDR_WORDS = ['خیابان', 'خ', 'کوچه', 'بلوار', 'میدان', 'ساختمان', 'برج', 'مجتمع', 'پلاک', 'شهرک', 'بزرگراه', 'اتوبان', 'جاده', 'محله', 'بلوک', 'طبقه', 'کوی'];
 const _QUICK_TODO_CITIES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'قم', 'اهواز', 'رشت', 'کرمان', 'یزد', 'ارومیه', 'همدان', 'قزوین', 'زنجان', 'اراک', 'ساری', 'گرگان', 'بابل', 'آمل', 'کیش', 'قشم', 'لواسان', 'شمال', 'دبی', 'استانبول', 'تفلیس', 'ایروان', 'آنتالیا', 'کرمانشاه', 'اردبیل', 'سنندج', 'بوشهر', 'بندرعباس', 'خرم‌آباد', 'سمنان', 'بیرجند', 'زاهدان', 'ایلام', 'یاسوج', 'شهرکرد', 'بجنورد', 'کاشان', 'شمیران', 'پردیس', 'دماوند', 'رامسر', 'نوشهر', 'چالوس', 'انزلی', 'لاهیجان', 'شارجه', 'ابوظبی', 'مسقط', 'دوحه'];
@@ -6796,7 +6862,24 @@ function _quickTodoFindAddress(text, stopRe) {
   const raw = text.slice(start, m.index + m[0].length) + (cut >= 0 ? after.slice(0, cut) : after);
   return raw.replace(_QUICK_TODO_PHONE_RE, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 12).join(' ');
 }
-function _quickTodoFormGuessFull(fields, rawText, title) {
+function _quickTodoNameField(field) {
+  return (!field.type || field.type === 'text') && /^\s*نام(?:\s+و\s+نام\s+خانوادگی|\s+مشتری|\s+کامل)?\s*$/.test(String(field.label || ''));
+}
+
+function _quickTodoCustomerNameFromText(text) {
+  const cue = text.match(/(?:^|[^\p{L}\p{M}])(?:(سرکار\s+خانم|آقای|خانم|آقا|جناب)(?=\s)|(?:نام(?:\s+و\s+نام\s+خانوادگی|\s+مشتری|\s+کامل)?\s*[:：]))\s*/u);
+  if (!cue) return '';
+  const tokens = (text.slice(cue.index + cue[0].length).match(/^[\p{Script=Arabic}\u200c]+(?:\s+[\p{Script=Arabic}\u200c]+){0,2}/u)?.[0] || '').split(/\s+/);
+  const name = [];
+  for (const token of tokens) {
+    if (!token || !/^\p{L}[\p{L}\p{M}\u200c]*$/u.test(token) || _QUICK_TODO_NAME_STOP.has(token)
+        || _QUICK_TODO_CITIES.includes(token) || _QUICK_TODO_ADDR_WORDS.includes(token) || _faNumWordValue(token) != null) break;
+    name.push(token);
+  }
+  return name.length ? [cue[1], ...name].filter(Boolean).join(' ') : '';
+}
+
+function _quickTodoFormGuessFull(fields, rawText) {
   const text = String(rawText || '');
   const out = {};
   const used = [];
@@ -6808,7 +6891,7 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
   if (phone) used.push(phone);
   // ۱) «برچسب + مقدار»
   list.forEach(f => {
-    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time' || _quickTodoIsCityField(f)) return;
+    if (f.type === 'phone' || f.type === 'select' || f.type === 'date' || f.type === 'time' || _quickTodoIsCityField(f) || _quickTodoNameField(f) || _quickTodoScheduleFieldKind(f)) return;
     for (const alias of _quickTodoFieldAliases(f)) {
       if (alias === 'شماره' || alias === 'شماره تماس' || alias === 'تلفن' || alias === 'موبایل') continue;
       const m = text.match(new RegExp('(^|[^\\u0600-\\u06FF])(' + alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + ')\\s*[:：]?\\s*'));
@@ -6867,24 +6950,15 @@ function _quickTodoFormGuessFull(fields, rawText, title) {
       }
     }
   });
-  // ۳) نام: باقی‌مانده‌ی عنوان بعد از حذف کلمه‌های کلیدی و مقدارهای پیدا شده
-  const nameField = list.find(f => !out[f.id] && (f.type === 'text' || !f.type) && /نام/.test(String(f.label || '')));
-  if (nameField) {
-    let rest = ' ' + String(title || '').replace(_QUICK_TODO_PHONE_RE, ' ') + ' ';
-    used.concat(Object.values(out)).filter(Boolean).sort((a, b) => b.length - a.length).forEach(u => { rest = rest.split(u).join(' '); });
-    rest = rest.replace(/\d+/g, ' ');
-    ['مادر عروس', 'مادر داماد', 'خواهر عروس', 'خواهر داماد', 'دوست عروس'].forEach(ph => { rest = rest.split(ph).join(' '); });
-    // «مشتری عروس علی محمدی»: نوع مشتری (عروس، داماد، جدید…) بخشی از نام نیست
-    let words = rest.split(/\s+/).filter(w => w && !_QUICK_TODO_LEAD_WORDS.includes(w) && /^[؀-ۿ]+$/.test(w));
-    words = words.filter(w => !_QUICK_TODO_CUSTOMER_TYPES.includes(w));
-    if (words.length >= 1 && words.length <= 4) out[nameField.id] = words.join(' ');
-  }
+  const nameField = list.find(_quickTodoNameField);
+  const name = nameField && _quickTodoCustomerNameFromText(text);
+  if (name) out[nameField.id] = name;
   return { values: out, used: used.concat(Object.values(out)).filter(Boolean) };
 }
 // عنوان کار بدون چیزهایی که به فرم رفت (آدرس، شماره اتاق، تعداد، تلفن…). اگر چیزی نماند، عنوان اصلی.
 function _quickTodoTitleWithoutForm(title, fields, rawText) {
-  const full = _quickTodoFormGuessFull(fields, _normalizeQuickTodoText(rawText), title);
-  const nameField = (fields || []).find(f => /نام/.test(String(f.label || '')) && (f.type === 'text' || !f.type));
+  const full = _quickTodoFormGuessFull(fields, _normalizeQuickTodoText(rawText));
+  const nameField = (fields || []).find(_quickTodoNameField);
   let rest = ' ' + String(title || '') + ' ';
   const labels = (fields || []).flatMap(_quickTodoFieldAliases);
   full.used
@@ -6914,13 +6988,31 @@ function _quickTodoPerson(i) {
   const list = _quickTodoPeople();
   return list[i] || (list[i] = { auto: {}, manual: {}, extra: [] });
 }
+function _quickTodoScheduleFieldKind(field) {
+  const label = String(field.label || '').replace(/‌/g, ' ').trim();
+  if (/^(?:ساعت|زمان)\s+(?:پایان|اتمام)$/.test(label)) return 'end';
+  if (/^مدت(?:\s+(?:انجام|زمان))?(?:\s*\(?دقیقه\)?)?$/.test(label)) return 'duration';
+  return '';
+}
+
 function _quickTodoAutoFor(item, fields) {
   if (!item) return {};
-  const guess = { ..._quickTodoFormGuess(fields, _normalizeQuickTodoText(item.raw || ''), item.title) };
+  const guess = _quickTodoFormGuess(fields, _normalizeQuickTodoText(item.raw || ''));
+  const pickedId = window._tpCustomerPick?.id;
+  const nameField = (fields || []).find(_quickTodoNameField);
+  if (pickedId != null && nameField) {
+    const pickedName = _tpCustomerPickName(pickedId);
+    if (pickedName) guess[nameField.id] = pickedName;
+  }
   (fields || []).forEach(f => {
     // تاریخ/ساعت فرم = تاریخ/ساعت همین کار (فقط وقتی در متن گفته شده؛ پیش‌فرض «امروز» فرم را پر نمی‌کند)
     if (f.type === 'date' && item.dateExplicit && item.dateJalali) guess[f.id] = item.dateJalali;
-    if (f.type === 'time' && item.time) guess[f.id] = item.time;
+    const scheduleKind = _quickTodoScheduleFieldKind(f);
+    if (scheduleKind === 'end') {
+      if (item.endTime) guess[f.id] = item.endTime;
+    } else if (scheduleKind === 'duration') {
+      if (item.endTime) guess[f.id] = String(item.durationMin);
+    } else if (f.type === 'time' && item.time) guess[f.id] = item.time;
   });
   return guess;
 }
@@ -7096,6 +7188,7 @@ function _updateQuickTodoPreview() {
     el._quickTodoHtml = html;
   };
   _tpQuickRefreshOpts(items);
+  _renderQuickTodoTextSchedule(items);
   _tpCustomerSuggestRefresh();
   if (!items.length) {
     if (!ta.value.trim()) { window._tpQuickPick = null; window._tpFreeDay = null; window._tpFreeTarget = null; }
@@ -7399,7 +7492,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
       <input class="form-input" id="todo-title" tabindex="-1">
     </div>
     <div class="todo-compact-form">
-      <div class="todo-compact-time"><div class="todo-compact-time-title"><span>زمان</span> <small id="todo-shared-time-label" hidden>(یک بار، برای کار و فرم)</small></div>
+      <div class="todo-compact-time"><div class="todo-compact-time-title"><span>زمان</span> <small id="todo-shared-time-label" hidden>(یک بار، برای کار و فرم)</small> <small id="todo-quick-time-source" aria-live="polite" hidden></small></div>
         <div id="todo-schedule-row" class="todo-compact-time-grid">
 
           <div class="todo-compact-shortcuts todo-date-quick-row">
@@ -7713,8 +7806,8 @@ function _todoCreateMetaFromForm() {
   const remindMin = parseInt(document.getElementById('todo-remind')?.value || '0');
   const isQuick = !!String(document.getElementById('todo-quick')?.value || '').trim();
   const formSched = isQuick ? { date: '', time: '' } : (() => { const c = _todoFormCollect(); return c && c.form ? _todoFormSchedule(c.form, c.form_values) : { date: '', time: '' }; })();
-  const dateJalali = formSched.date || document.getElementById('todo-date')?.value.trim() || _todayJalaliStr();
-  const time = formSched.time || document.getElementById('todo-time')?.value || '';
+  const dateJalali = formSched.date || _quickTodoScheduleDefault('date').trim() || _todayJalaliStr();
+  const time = formSched.time || _quickTodoScheduleDefault('time');
   const durationMin = time ? (_todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30) : 0;
   const priority = document.getElementById('todo-priority')?.value || 'medium';
   const category = document.getElementById('todo-category')?.value || 'general';
@@ -8246,6 +8339,10 @@ function _bindCompactTodoModal() {
       return;
     }
     const kind = field.id === 'todo-date' ? 'date' : field.id === 'todo-time' ? 'time' : '';
+    if (kind && document.getElementById('todo-quick')) {
+      field.dataset.quickTodoManual = '1';
+      delete field.dataset.quickTodoDefault;
+    }
     if (kind && _todoSharedScheduleActive()) {
       field.dataset.todoBaseSchedule = field.value;
       const linked = modal.querySelector('[data-todo-shared-schedule="' + kind + '"] .todo-ff');
@@ -8861,7 +8958,7 @@ function _todoFormRememberDraft() {
   if (!document.getElementById('todo-title')) { window._todoFormReturnDraft = null; return; }
   const read = _todoFormReadDom();
   window._todoFormReturnDraft = {
-    title: val('todo-title'), note: val('todo-note'), date: val('todo-date'), time: val('todo-time'),
+    title: val('todo-title'), note: val('todo-note'), date: _quickTodoScheduleDefault('date'), time: _quickTodoScheduleDefault('time'),
     // بدون لیست فرم (هنوز فرمی نبود) = null، تا بعد از ساخت فرم، فرم پیش‌فرض جدید انتخاب شود نه «بدون فرم»
     formId: document.getElementById('todo-form-select') ? val('todo-form-select') : null,
     values: read.values, extra: read.extra,
@@ -9165,7 +9262,7 @@ function _todoFormSharedScheduleFields(fields) {
   // The form schema has no schedule-role flag. Keep every control visible when
   // several fields can feed the same task date or time.
   return ['date', 'time'].flatMap(type => {
-    const matches = fields.filter(field => field.type === type);
+    const matches = fields.filter(field => field.type === type && _quickTodoScheduleFieldKind(field) !== 'end');
     return matches.length === 1 ? matches : [];
   });
 }
@@ -9273,7 +9370,7 @@ function _todoFormSchedule(form, values) {
     const v = values?.[f.id];
     if (!v) return;
     if (f.type === 'date' && !out.date) out.date = _todoFormNormDate(v);
-    if (f.type === 'time' && !out.time) out.time = _todoFormNormTime(v);
+    if (f.type === 'time' && !out.time && _quickTodoScheduleFieldKind(f) !== 'end') out.time = _todoFormNormTime(v);
   });
   return out;
 }
@@ -9282,6 +9379,8 @@ function _todoFormSchedule(form, values) {
 function _todoFormSyncSchedule(el) {
   if (!el) return;
   if (String(document.getElementById('todo-quick')?.value || '').trim()) return;
+  const field = window._todoFormDraft?.form?.fields.find(f => String(f.id) === el.getAttribute('data-ff'));
+  if (_quickTodoScheduleFieldKind(field || {}) === 'end') return;
   const isDate = el.getAttribute('data-ff-sched') === 'date';
   const v = isDate ? _todoFormNormDate(el.value) : _todoFormNormTime(el.value);
   if (!v) return;
@@ -9561,6 +9660,7 @@ function _tpCustomerPickSet(id) {
   }
   _tpCustomerPickRender();
   _tpCustomerSuggestRefresh();
+  if (document.getElementById('todo-quick')) _updateQuickTodoPreview();
   if (st.id == null && st.open) setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
 }
 // پیشنهاد خودکار: اگر متن کار اسم یک مشتری را دارد (حتی با یک حرف اختلاف در فامیل)
@@ -11138,7 +11238,8 @@ function _tpQuickFocusRankList() {
 function _tpQuickApplyOverrides(items, withFormSchedule) {
   const d = window._todoFormDraft;
   const hasForm = withFormSchedule && d && d.form && document.getElementById('todo-form-block');
-  const manualTime = (items || []).length === 1 ? (document.getElementById('todo-time')?.value || '') : '';
+  const timeField = document.getElementById('todo-time');
+  const manualTime = (items || []).length === 1 || timeField?.dataset?.quickTodoManual ? _quickTodoScheduleDefault('time') : '';
   return (items || []).map(it => {
     const out = window._tpQuickCat && !it.catTag ? { ...it, category: window._tpQuickCat } : { ...it };
     if (!out.time && manualTime) out.time = manualTime;
@@ -11425,7 +11526,7 @@ function _tpBindTodoModalKeys() {
 }
 async function _tpSaveTodoAndNext() {
   const before = (_db.todos || []).length;
-  const date = document.getElementById('todo-date')?.value || '';
+  const date = _quickTodoScheduleDefault('date');
   await saveTodo();
   if ((_db.todos || []).length > before) {
     setTimeout(() => {

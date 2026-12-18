@@ -7643,6 +7643,38 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-form-modal #invoice-total { flex: 1 0 100%; font-weight: 700; }
 .invoice-form-modal #invoice-error { color: var(--red); }
 .invoice-form-modal details > summary { cursor: pointer; margin-block: 8px; }
+.tp-fp-error { color: var(--red); font-size: 12px; margin-block: 8px 0; min-height: 0; }
+.tp-fp-error:empty { display: none; }
+.invoice-credit-calc { flex: 1 0 100%; margin-block: 4px 2px; border: 1px solid var(--border2); border-radius: 10px; background: var(--bg2); font-size: 12.5px; color: var(--text); text-align: start; }
+.invoice-credit-calc[hidden] { display: none; }
+.invoice-credit-calc > summary.invoice-credit-summary-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 7px; padding-inline: 10px; margin-block: 0; font-weight: 600; list-style: none; cursor: pointer; }
+.invoice-credit-calc > summary.invoice-credit-summary-bar::-webkit-details-marker { display: none; }
+.invoice-credit-calc > summary.invoice-credit-summary-bar::after { content: '▾'; color: var(--text3); font-size: 12px; transition: transform .15s; flex-shrink: 0; }
+.invoice-credit-calc[open] > summary.invoice-credit-summary-bar::after { transform: rotate(180deg); }
+.invoice-credit-badge { margin-inline-start: auto; font-size: 11px; font-weight: 700; color: var(--accent2); background: var(--bg3); border: 1px solid var(--border); border-radius: 999px; padding-block: 2px; padding-inline: 8px; white-space: nowrap; }
+.invoice-credit-body { padding-block: 8px 10px; padding-inline: 10px; border-top: 1px solid var(--border); max-height: min(44vh, 320px); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.invoice-credit-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.invoice-credit-tab { flex: 1 1 120px; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); border-radius: 8px; padding-block: 6px; padding-inline: 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.invoice-credit-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.invoice-credit-lines { display: flex; flex-direction: column; gap: 6px; line-height: 1.8; }
+.invoice-credit-main, .invoice-credit-cash, .invoice-credit-note, .invoice-credit-delay-note, .invoice-credit-warn { margin: 0; line-height: 1.75; overflow-wrap: anywhere; }
+.invoice-credit-cash { color: var(--text2); font-size: 12px; }
+.invoice-credit-note { color: var(--text3); font-size: 12px; }
+.invoice-credit-unset { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; line-height: 1.7; color: var(--text2); }
+.invoice-credit-link, .invoice-credit-copy { align-self: flex-start; border: 1px solid var(--border2); background: var(--bg3); color: var(--accent2); border-radius: 8px; padding-block: 6px; padding-inline: 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.invoice-credit-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.invoice-credit-ctrl { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text2); }
+.invoice-credit-ctrl .form-select { min-height: 34px; padding-block: 4px; padding-inline: 8px; font-size: 12.5px; }
+.invoice-credit-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.invoice-credit-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.invoice-credit-table th, .invoice-credit-table td { padding-block: 5px; padding-inline: 8px; border-bottom: 1px solid var(--border); text-align: start; white-space: nowrap; }
+.invoice-credit-table tr:last-child td { border-bottom: 0; }
+.invoice-credit-table th { background: var(--bg3); color: var(--text2); font-weight: 600; }
+.invoice-credit-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text2); }
+.invoice-credit-history { border-top: 1px dashed var(--border2); padding-block-start: 8px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.invoice-credit-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text2); }
+.invoice-credit-delay-note { color: var(--amber); }
+.invoice-credit-warn { color: var(--amber); padding-block: 6px; padding-inline: 8px; border-inline-start: 3px solid var(--amber); background: rgba(245,158,11,.10); border-radius: 6px; }
 
 .invoice-due-shortcuts { display: flex; flex-wrap: wrap; gap: 4px; }
 #invoice-preview-frame { display: block; width: 100%; min-height: 54vh; border: 1px solid var(--border2); background: white; }

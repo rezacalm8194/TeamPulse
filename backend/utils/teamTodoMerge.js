@@ -1,5 +1,6 @@
 const { scheduledKey } = require('./todoMerge');
 const { TODO_DEFAULT_STAFF_PERMISSIONS } = require('./teamPermissions');
+const { stripFinancePolicyForStaff } = require('../../app-allocations');
 
 const MAX_TODO_TOMBSTONES = 4000;
 
@@ -290,7 +291,14 @@ const TEAM_META_FULL_PERMISSIONS = ['payments', 'families', 'dashboard'];
 function teamMetaForRead(meta, permissions) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return meta;
   const list = Array.isArray(permissions) ? permissions : [];
-  if (TEAM_META_FULL_PERMISSIONS.some(p => list.includes(p))) return meta;
+  if (TEAM_META_FULL_PERMISSIONS.some(p => list.includes(p))) {
+    if (!Object.prototype.hasOwnProperty.call(meta, 'finance_policy')) return meta;
+    const out = { ...meta };
+    const staffPolicy = stripFinancePolicyForStaff(meta.finance_policy);
+    if (staffPolicy) out.finance_policy = staffPolicy;
+    else delete out.finance_policy;
+    return out;
+  }
   const out = {};
   TEAM_META_DISPLAY_KEYS.forEach(key => {
     if (Object.prototype.hasOwnProperty.call(meta, key)) out[key] = meta[key];
