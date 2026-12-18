@@ -286,6 +286,166 @@ function formatInstallmentPlanText({
   return lines.join('\n');
 }
 
+function calculateDiscountExtraSalesPct(prevMargin, nextMargin) {
+  if (!Number.isFinite(prevMargin) || !Number.isFinite(nextMargin)) return null;
+  if (prevMargin <= 0 || nextMargin <= 0 || nextMargin >= prevMargin - 1e-9) return null;
+  return ((prevMargin / nextMargin) - 1) * 100;
+}
+
+function calculateProductMargin({ unitCost, sellingPrice = 0, minMarginPct, currency = 'تومان' } = {}) {
+  const cost = Number(unitCost);
+  if (!Number.isFinite(cost) || cost <= 0) return null;
+  const price = Number(sellingPrice);
+  const validPrice = Number.isFinite(price) && price > 0 ? price : 0;
+  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
+  const margin = validPrice > 0 ? (validPrice - cost) / validPrice : null;
+  const marginPct = margin != null ? margin * 100 : null;
+  const rawSuggestedPrice = hasMinMargin ? cost / (1 - minMarginPct / 100) : null;
+  const step = creditRoundStep(currency);
+  const suggestedPrice = rawSuggestedPrice != null ? roundUpToStep(rawSuggestedPrice, step) : null;
+  const belowCost = validPrice > 0 && validPrice < cost;
+  const belowMin = validPrice > 0 && hasMinMargin && marginPct < minMarginPct - 1e-9;
+  const status = belowCost ? 'loss' : (belowMin ? 'low' : 'ok');
+  return {
+    unitCost: cost,
+    sellingPrice: validPrice,
+    margin,
+    marginPct,
+    hasMinMargin,
+    minMarginPct: hasMinMargin ? minMarginPct : undefined,
+    rawSuggestedPrice,
+    suggestedPrice,
+    belowCost,
+    belowMin,
+    status,
+    step,
+  };
+}
+
+function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct, currency = 'تومان' } = {}) {
+  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
+  const normalized = (Array.isArray(lines) ? lines : []).map((row) => {
+    const gross = Number.isFinite(Number(row?.gross)) && Number(row.gross) >= 0 ? Math.round(Number(row.gross)) : 0;
+    const lineDiscount = Number.isFinite(Number(row?.discount)) && Number(row.discount) >= 0 ? Math.min(gross, Math.round(Number(row.discount))) : 0;
+    const eligible = Math.max(0, gross - lineDiscount);
+    const qty = Number(row?.quantity);
+    const unitCost = Number(row?.unitCost);
+    return { gross, lineDiscount, eligible, qty, unitCost, invoiceDiscountShare: 0 };
+  });
+  const totalEligible = normalized.reduce((sum, r) => sum + r.eligible, 0);
+  const clampedDiscount = Math.max(0, Math.min(totalEligible, Math.round(Number(invoiceDiscount) || 0)));
+  if (clampedDiscount > 0 && totalEligible > 0) {
+    const denom = BigInt(totalEligible);
+    const discBig = BigInt(clampedDiscount);
+    const shares = normalized.map((row, index) => {
+      const weight = BigInt(row.eligible) * discBig;
+      row.invoiceDiscountShare = Number(weight / denom);
+      return { index, remainder: weight % denom };
+    });
+    const remaining = clampedDiscount - normalized.reduce((sum, r) => sum + r.invoiceDiscountShare, 0);
+    shares.sort((a, b) => (a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1));
+    shares.slice(0, remaining).forEach(({ index }) => { normalized[index].invoiceDiscountShare++; });
+  }
+
+  let pricedLineCount = 0;
+  let unpricedLineCount = 0;
+  let pricedGrossRevenue = 0;
+  let pricedRevenue = 0;
+  let pricedCost = 0;
+
+  const analyzedLines = normalized.map((row) => {
+    const netRevenue = Math.max(0, row.eligible - row.invoiceDiscountShare);
+    const hasCost = Number.isFinite(row.unitCost) && row.unitCost > 0 && Number.isFinite(row.qty) && row.qty > 0;
+    if (!hasCost) {
+      if (row.gross > 0) unpricedLineCount++;
+      return {
+        hasCost: false,
+        gross: row.gross,
+        lineDiscount: row.lineDiscount,
+        invoiceDiscountShare: row.invoiceDiscountShare,
+        netRevenue,
+        cost: null,
+        profit: null,
+        margin: null,
+        marginPct: null,
+        prevMargin: null,
+        prevMarginPct: null,
+        extraSalesPct: null,
+        status: 'none',
+      };
+    }
+    const cost = Math.round(row.qty * row.unitCost);
+    const profit = netRevenue - cost;
+    const margin = netRevenue > 0 ? profit / netRevenue : (cost > 0 ? -Infinity : null);
+    const marginPct = netRevenue > 0 ? margin * 100 : null;
+    const prevMargin = row.gross > 0 ? (row.gross - cost) / row.gross : null;
+    const prevMarginPct = prevMargin != null ? prevMargin * 100 : null;
+    const lineTotalDiscount = row.gross - netRevenue;
+    const extraSalesPct = lineTotalDiscount > 0 ? calculateDiscountExtraSalesPct(prevMargin, margin) : null;
+    const status = profit < 0
+      ? 'loss'
+      : (hasMinMargin && marginPct != null && marginPct < minMarginPct - 1e-9 ? 'low' : 'ok');
+
+    pricedLineCount++;
+    pricedGrossRevenue += row.gross;
+    pricedRevenue += netRevenue;
+    pricedCost += cost;
+
+    return {
+      hasCost: true,
+      gross: row.gross,
+      lineDiscount: row.lineDiscount,
+      invoiceDiscountShare: row.invoiceDiscountShare,
+      netRevenue,
+      cost,
+      profit,
+      margin,
+      marginPct,
+      prevMargin,
+      prevMarginPct,
+      extraSalesPct,
+      status,
+    };
+  });
+
+  const totalProfit = pricedLineCount > 0 ? pricedRevenue - pricedCost : null;
+  const totalMargin = pricedLineCount > 0
+    ? (pricedRevenue > 0 ? totalProfit / pricedRevenue : (pricedCost > 0 ? -Infinity : null))
+    : null;
+  const totalMarginPct = pricedLineCount > 0 && pricedRevenue > 0 ? totalMargin * 100 : null;
+  const totalPrevMargin = pricedLineCount > 0 && pricedGrossRevenue > 0
+    ? (pricedGrossRevenue - pricedCost) / pricedGrossRevenue
+    : null;
+  const totalDiscount = pricedLineCount > 0 ? pricedGrossRevenue - pricedRevenue : 0;
+  const totalExtraSalesPct = totalDiscount > 0
+    ? calculateDiscountExtraSalesPct(totalPrevMargin, totalMargin)
+    : null;
+  const status = pricedLineCount === 0
+    ? 'none'
+    : (totalProfit < 0
+      ? 'loss'
+      : (hasMinMargin && totalMarginPct != null && totalMarginPct < minMarginPct - 1e-9 ? 'low' : 'ok'));
+
+  return {
+    lines: analyzedLines,
+    hasMinMargin,
+    minMarginPct: hasMinMargin ? minMarginPct : undefined,
+    currency,
+    pricedLineCount,
+    unpricedLineCount,
+    pricedGrossRevenue,
+    pricedRevenue,
+    pricedCost,
+    totalProfit,
+    totalMargin,
+    totalMarginPct,
+    totalPrevMargin,
+    totalDiscount,
+    totalExtraSalesPct,
+    status,
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     paymentAllocationParts,
@@ -300,5 +460,8 @@ if (typeof module !== 'undefined' && module.exports) {
     calculateDeferredSale,
     calculateInstallmentPlan,
     formatInstallmentPlanText,
+    calculateDiscountExtraSalesPct,
+    calculateProductMargin,
+    calculateInvoiceProfit,
   };
 }

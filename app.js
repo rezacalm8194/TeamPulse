@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp4c64ba3a04';
+const TP_ASSET_V = 'tp745feab5a2';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -16566,6 +16566,23 @@ function _financePolicy() {
     return typeof stripFinancePolicyForStaff === 'function' ? stripFinancePolicyForStaff(raw) : undefined;
   }
   return typeof sanitizeFinancePolicy === 'function' ? sanitizeFinancePolicy(raw) : undefined;
+}
+
+function _canViewFinanceMargin() {
+  if (typeof _isTeamGuest !== 'function' || !_isTeamGuest()) return true;
+  if (typeof _teamPerm !== 'function') return false;
+  return _teamPerm('payments') || _teamPerm('families') || _teamPerm('dashboard');
+}
+
+function _fmtMarginPct(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return '0';
+  const sign = n < -0.005 ? '−' : '';
+  const abs = Math.abs(n);
+  const rounded = abs < 0.005 ? '0' : abs.toFixed(1).replace(/\.0$/, '');
+  return _getAppLanguage() === 'en'
+    ? (n < -0.005 ? '-' + rounded : rounded)
+    : sign + faDigits(rounded.replace('.', '٫'));
 }
 
 function _fmtFinancePolicyField(val, isMoney = false) {
@@ -38046,11 +38063,19 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   total.id = 'invoice-total';
   total.setAttribute('aria-live', 'polite');
   document.querySelector('.invoice-form-modal .modal-actions').prepend(total);
+  const marginSummary = document.createElement('div');
+  marginSummary.id = 'invoice-margin-summary';
+  marginSummary.className = 'invoice-margin-summary';
+  marginSummary.setAttribute('aria-live', 'polite');
+  marginSummary.hidden = true;
+  marginSummary.addEventListener('click', event => {
+    if (event.target.closest?.('[data-margin-action="open-policy"]')) void openFinancePolicySettings();
+  });
   const creditBox = document.createElement('details');
   creditBox.id = 'invoice-credit-calc';
   creditBox.className = 'invoice-credit-calc';
   creditBox.hidden = true;
-  total.after(creditBox);
+  total.after(marginSummary, creditBox);
   _initInvoiceCreditCalc(creditBox, document.querySelector('.invoice-form-modal .modal-body'));
   initDatePickers();
   _bindInvoiceDates();
@@ -38236,8 +38261,123 @@ function refreshInvoiceTotals() {
   target.textContent = valid
     ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(subtotal - lineDiscount - draft.discount)} ${draft.currency}`
     : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
+  if (typeof _renderInvoiceProfitSummary === 'function') _renderInvoiceProfitSummary(draft, valid);
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
   return valid ? { subtotal, line_discount: lineDiscount, total_amount: subtotal - lineDiscount - draft.discount } : null;
+}
+
+function _renderInvoiceProfitSummary(draft, valid) {
+  const summaryEl = document.getElementById('invoice-margin-summary');
+  const fieldsets = [...document.querySelectorAll('#invoice-lines fieldset')];
+  const hideAll = () => {
+    fieldsets.forEach(fs => {
+      const el = fs.querySelector('.invoice-line-margin');
+      if (el) { el.hidden = true; el.innerHTML = ''; el.className = 'invoice-line-margin'; }
+    });
+    if (summaryEl) { summaryEl.hidden = true; summaryEl.innerHTML = ''; summaryEl.className = 'invoice-margin-summary'; }
+  };
+  if (!valid || !draft || typeof calculateInvoiceProfit !== 'function' || !_canViewFinanceMargin()) return hideAll();
+  const mainCurrency = _mainCurrency();
+  const currency = draft.currency || mainCurrency;
+  if (currency !== mainCurrency) return hideAll();
+  const lastBuys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  if (!lastBuys || !lastBuys.size) return hideAll();
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const calcLines = (draft.lines || []).map(row => {
+    const qtyTh = invoiceQuantityThousandths(row.quantity, row.unit);
+    const qty = qtyTh !== null ? Number(qtyTh) / 1000 : 0;
+    const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
+    const buy = row.type_id ? lastBuys.get(String(row.type_id)) : null;
+    return {
+      gross: Number.isSafeInteger(gross) ? gross : 0,
+      discount: Number.isSafeInteger(row.discount) ? row.discount : 0,
+      quantity: qty,
+      unitCost: buy && buy.price > 0 ? buy.price : null,
+    };
+  });
+  const result = calculateInvoiceProfit({
+    lines: calcLines,
+    invoiceDiscount: Number.isSafeInteger(draft.discount) ? draft.discount : 0,
+    minMarginPct,
+    currency,
+  });
+  const t = _invoiceText;
+  const pctUnit = t('٪', '%');
+
+  result.lines.forEach((line, i) => {
+    const fs = fieldsets[i];
+    if (!fs) return;
+    let el = fs.querySelector('.invoice-line-margin');
+    if (!line.hasCost) {
+      if (el) { el.hidden = true; el.innerHTML = ''; el.className = 'invoice-line-margin'; }
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'invoice-line-margin';
+      el.setAttribute('aria-live', 'polite');
+      const out = fs.querySelector('output');
+      if (out) out.after(el); else fs.appendChild(el);
+    }
+    el.hidden = false;
+    el.className = 'invoice-line-margin is-' + line.status;
+    const pctText = line.marginPct != null ? `${_fmtMarginPct(line.marginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+    let warnHtml = '';
+    if (line.status === 'loss') {
+      warnHtml = ` · <span class="invoice-margin-warn">${t(`زیان ${fmt(Math.abs(line.profit))} ${currency}`, `Loss ${fmt(Math.abs(line.profit))} ${currency}`)}</span>`;
+    } else if (line.status === 'low') {
+      warnHtml = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+    }
+    const extraHtml = line.extraSalesPct != null
+      ? `<div class="invoice-margin-extra">${t(
+          `برای همان سود قبلی، با این تخفیف باید <strong>${_fmtMarginPct(line.extraSalesPct)}٪</strong> بیشتر بفروشی`,
+          `For the same profit with this discount, you need <strong>${_fmtMarginPct(line.extraSalesPct)}%</strong> more sales`
+        )}</div>`
+      : '';
+    el.innerHTML = `<span>${t('سود این ردیف:', 'Line margin:')} <strong>${escapeHtml(pctText)}</strong>${warnHtml}</span>${extraHtml}`;
+  });
+
+  if (!summaryEl) return;
+  if (result.pricedLineCount === 0) {
+    summaryEl.hidden = true;
+    summaryEl.innerHTML = '';
+    summaryEl.className = 'invoice-margin-summary';
+    return;
+  }
+  summaryEl.hidden = false;
+  summaryEl.className = 'invoice-margin-summary is-' + result.status;
+  const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+  const absProfit = fmt(Math.abs(result.totalProfit));
+  const profitText = result.totalProfit < 0
+    ? t(`−${absProfit} ${currency}`, `-${absProfit} ${currency}`)
+    : `${absProfit} ${currency}`;
+  const totalPctText = result.totalMarginPct != null ? `${_fmtMarginPct(result.totalMarginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+  const partialNote = result.unpricedLineCount > 0
+    ? ` <small class="invoice-margin-partial">(${t(
+        `برای ${fmt(result.pricedLineCount)} از ${fmt(result.pricedLineCount + result.unpricedLineCount)} قلم دارای قیمت خرید`,
+        `for ${fmt(result.pricedLineCount)} of ${fmt(result.pricedLineCount + result.unpricedLineCount)} items with purchase cost`
+      )})</small>`
+    : '';
+  let statusHint = '';
+  if (result.status === 'loss') {
+    statusHint = ` · <span class="invoice-margin-warn">${t('زیان کل فاکتور', 'Net loss on invoice')}</span>`;
+  } else if (result.status === 'low') {
+    statusHint = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+  }
+  const extraTotalHtml = result.totalExtraSalesPct != null
+    ? `<div class="invoice-margin-extra">${t(
+        `برای همان سود قبلی، با این تخفیف باید <strong>${_fmtMarginPct(result.totalExtraSalesPct)}٪</strong> بیشتر بفروشی.`,
+        `For the same profit with this discount, you need <strong>${_fmtMarginPct(result.totalExtraSalesPct)}%</strong> more sales.`
+      )}</div>`
+    : '';
+  const unsetHtml = !result.hasMinMargin
+    ? `<div class="invoice-margin-unset">${isStaff
+        ? t('حداقل سود در تنظیمات وارد نشده است.', 'Minimum margin is not set in Settings.')
+        : `${t('حداقل سود تنظیم نشده —', 'Minimum margin is not set —')} <button type="button" class="invoice-credit-link" data-margin-action="open-policy">${t('در تنظیمات وارد کن', 'Set in Settings')}</button>`
+      }</div>`
+    : '';
+  summaryEl.innerHTML = `<div class="invoice-margin-total">${t('سود کل فاکتور:', 'Total invoice profit:')} <strong>${escapeHtml(profitText)}</strong> (${escapeHtml(totalPctText)})${statusHint}${partialNote}</div>${extraTotalHtml}${unsetHtml}`;
 }
 
 let _invoiceCreditState = { mode: 'deferred', count: 3, intervalDays: 30, timer: null, historyPromise: null };
@@ -38289,8 +38429,16 @@ function _initInvoiceCreditCalc(box, formBody) {
 function _ensureInvoiceCreditHistoryData() {
   if (_invoiceCreditState.historyPromise) return;
   if (typeof _ensureCompleteBusinessParts !== 'function') return;
-  _invoiceCreditState.historyPromise = _ensureCompleteBusinessParts(['packages', 'payments'])
-    .then(() => { _renderInvoiceCreditCalc(); })
+  const parts = ['packages', 'payments'];
+  if (typeof _canViewFinanceMargin === 'function' && _canViewFinanceMargin() &&
+      typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers')) {
+    parts.push('purchases');
+  }
+  _invoiceCreditState.historyPromise = _ensureCompleteBusinessParts(parts)
+    .then(() => {
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+      _renderInvoiceCreditCalc();
+    })
     .catch(() => {});
 }
 
