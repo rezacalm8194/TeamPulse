@@ -286,17 +286,17 @@ test('quick todo text fills the task form fields', () => {
     return { title: item.title, form: { ...ctx._quickTodoFormGuess(fields, ctx._normalizeQuickTodoText(text), item.title) } };
   };
   // نمونه‌ی کاربر
-  assert.deepEqual(guess('26 دی مشتری عروس ساعت 19 علی محمدی').form, { n: 'علی محمدی' });
+  assert.deepEqual(guess('26 دی مشتری عروس ساعت 19 نام: علی محمدی').form, { n: 'علی محمدی' });
   // همه‌ی فیلدها؛ شماره تلفن از عنوان کار حذف می‌شود
-  let g = guess('فردا ساعت 10 سارا احمدی 09121234567 تالار گل اتاق 12 تعداد 3');
+  let g = guess('فردا ساعت 10 نام: سارا احمدی 09121234567 تالار گل اتاق 12 تعداد 3');
   assert.deepEqual(g.form, { r: '12', c: '3', p: '09121234567', l: 'تالار گل', n: 'سارا احمدی' });
   assert.ok(!/0912/.test(g.title), g.title);
   // ارقام فارسی با فاصله، «۵ نفر»، «لوکیشن ...»، و گزینه‌ی لیست
   const FS = F.concat([{ id: 'k', label: 'نوع مشتری', type: 'select', options: ['عروس', 'مادر عروس', 'ساقدوش'] }]);
-  g = guess('24 اسفند مادر عروس مریم بابایی ۰۹۱۲ ۳۴۵ ۶۷۸۹ 5 نفر لوکیشن خیابان ولیعصر کوچه ۵', FS);
+  g = guess('24 اسفند مادر عروس نام: مریم بابایی ۰۹۱۲ ۳۴۵ ۶۷۸۹ 5 نفر لوکیشن خیابان ولیعصر کوچه ۵', FS);
   assert.deepEqual(g.form, { l: 'خیابان ولیعصر کوچه 5', p: '09123456789', c: '5', k: 'مادر عروس', n: 'مریم بابایی' });
   // نام سه‌کلمه‌ای سالم می‌ماند؛ متن بدون نام چیزی پر نمی‌کند
-  assert.deepEqual(guess('مشتری محمد رضا شریفی').form, { n: 'محمد رضا شریفی' });
+  assert.deepEqual(guess('مشتری نام: محمد رضا شریفی').form, { n: 'محمد رضا شریفی' });
   assert.deepEqual(guess('تماس با مشتری').form, {});
 });
 
@@ -320,8 +320,8 @@ test('each quick line is its own person with its own form', () => {
   const ta = { value: '', selectionStart: 0 };
   const form = () => Object.fromEntries(els.map(e => [e.getAttribute(), e.value]));
   const type = (text, caret) => { ta.value = text; ta.selectionStart = caret == null ? text.length : caret; ctx._quickTodoSyncForm(ctx._parseQuickTodos(text, opts), ta, opts); };
-  const L1 = 'علی محمدی 09111234569 20 اسفند ساعت 19';
-  const L2 = 'سارا احمدی 09121112233 21 اسفند ساعت 10';
+  const L1 = 'نام: علی محمدی 09111234569 20 اسفند ساعت 19';
+  const L2 = 'نام: سارا احمدی 09121112233 21 اسفند ساعت 10';
   els[3].value = '3'; // قبل از نوشتن متن، کاربر شماره اتاق را زده
   type(L1);
   assert.deepEqual(form(), { n: 'علی محمدی', d: '۱۴۰۵/۱۲/۲۰', p: '09111234569', r: '3' });
@@ -362,7 +362,7 @@ test('quick todo finds a plain address and keeps only the name in the title', ()
     { id: 'c', label: 'تعداد', type: 'number' },
   ];
   // گزارش کاربر: آدرس بدون کلمه‌ی «لوکیشن» شناخته نمی‌شد، نام خالی می‌ماند و عنوان همه‌چیز را داشت
-  const text = 'علی محمدی 09111234569 دبی خیابان اول ساختمان بهاران  شماره اتاق 5 تعداد 4 20 اسفندساعت 19';
+  const text = 'نام: علی محمدی 09111234569 دبی خیابان اول ساختمان بهاران  شماره اتاق 5 تعداد 4 20 اسفندساعت 19';
   const [item] = ctx._parseQuickTodos(text, { todayJalali: '۱۴۰۵/۰۹/۰۸' });
   assert.equal(ctx._jalaliKey(item.dateJalali), ctx._jalaliKey('۱۴۰۵/۱۲/۲۰'));
   assert.equal(item.time, '19:00');
@@ -400,7 +400,7 @@ test('quick todo marks whether the date was said explicitly (form date fills onl
   assert.equal(ctx._parseQuickTodos('علی 20 اسفند ساعت 19', opts)[0].dateExplicit, true);
   assert.equal(ctx._parseQuickTodos('تماس با علی', opts)[0].dateExplicit, false);
   const F = [{ id: 'd', label: 'تاریخ', type: 'date' }, { id: 't', label: 'ساعت', type: 'time' }, { id: 'n', label: 'نام و نام خانوادگی', type: 'text' }];
-  const text = 'علی محمدی 20 اسفند ساعت 19';
+  const text = 'نام: علی محمدی 20 اسفند ساعت 19';
   const [item] = ctx._parseQuickTodos(text, opts);
   assert.deepEqual({ ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) }, { n: 'علی محمدی' });
 });
@@ -423,10 +423,10 @@ test('customer-info preset asks for the city before the location, and quick text
     return { ...ctx._quickTodoFormGuess(F, ctx._normalizeQuickTodoText(text), item.title) };
   };
   // شهر از لوکیشن جدا می‌شود
-  assert.deepEqual(guess('علی محمدی دبی خیابان اول ساختمان بهاران'), { c: 'دبی', l: 'خیابان اول ساختمان بهاران', n: 'علی محمدی' });
-  assert.deepEqual(guess('سارا احمدی شهر کرج تالار گل'), { c: 'کرج', l: 'تالار گل', n: 'سارا احمدی' });
+  assert.deepEqual(guess('نام: علی محمدی دبی خیابان اول ساختمان بهاران'), { c: 'دبی', l: 'خیابان اول ساختمان بهاران', n: 'علی محمدی' });
+  assert.deepEqual(guess('نام: سارا احمدی شهر کرج تالار گل'), { c: 'کرج', l: 'تالار گل', n: 'سارا احمدی' });
   // «شهرک» شهر نیست
-  assert.deepEqual(guess('رضا شهرک غرب خیابان ۲'), { l: 'شهرک غرب خیابان 2', n: 'رضا' });
+  assert.deepEqual(guess('نام: رضا شهرک غرب خیابان ۲'), { l: 'شهرک غرب خیابان 2', n: 'رضا' });
 });
 
 test('new-todo modal shows the Google Calendar toggle, remembers the choice and counts events', () => {
@@ -726,4 +726,110 @@ test('only an unambiguous date or time field shares the visible task control', (
   assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([date, time])), [date, time]);
   assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([date, delivery, time])), [time]);
   assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([{ id: 'note', type: 'text' }])), []);
+});
+
+test('quick todo range consumes both endpoints and keeps the start date', () => {
+  const ctx = load();
+  const opts = { todayJalali: '۱۴۰۵/۰۹/۲۷' };
+  const expected = [
+    ['رزرو آقای رضایی 28 دسامبر ساعت نه الی 12 شب', 'رزرو آقای رضایی', '21:00', '00:00', 180, '۱۴۰۵/۱۰/۰۷'],
+    ['جلسه فردا ساعت ۱۰ تا ۱۲', 'جلسه', '10:00', '12:00', 120, '۱۴۰۵/۰۹/۲۸'],
+    ['جلسه فردا از ۱۰ الی ۱۲', 'جلسه', '10:00', '12:00', 120, '۱۴۰۵/۰۹/۲۸'],
+    ['۱۱ شب تا ۲ صبح نگهبانی', 'نگهبانی', '23:00', '02:00', 180, opts.todayJalali],
+    ['ساعت ۹:۳۰ الی ۱۱ کلاس', 'کلاس', '09:30', '11:00', 90, opts.todayJalali],
+    ['پیگیری از ساعت نه تا ساعت دوازده ظهر', 'پیگیری', '09:00', '12:00', 180, opts.todayJalali],
+    ['کلاس 10-12', 'کلاس', '10:00', '12:00', 120, opts.todayJalali],
+    ['ساعت ۱۰ تا ۱۲ فاکتور بفرست', 'فاکتور بفرست', '10:00', '12:00', 120, opts.todayJalali],
+    ['جلسه ۹ تا ۱۲ شب', 'جلسه', '21:00', '00:00', 180, opts.todayJalali],
+  ];
+  for (const [text, title, time, end, duration, date] of expected) {
+    const items = ctx._parseQuickTodos(text, opts);
+    assert.equal(items.length, 1, text);
+    const [item] = items;
+    assert.deepEqual([item.title, item.time, item.endTime, item.durationMin, item.dateJalali, item.dateWarning], [title, time, end, duration, date, false], text);
+  }
+  for (const [text, title, time, duration] of [
+    ['جلسه ساعت ۵ عصر', 'جلسه', '17:00', 30],
+    ['۵ تا فاکتور بفرست', '5 تا فاکتور بفرست', '', 0],
+    ['تا فردا قرارداد بفرست', 'تا قرارداد بفرست', '', 0],
+  ]) {
+    const [item] = ctx._parseQuickTodos(text, opts);
+    assert.deepEqual([item.title, item.time, item.durationMin], [title, time, duration], text);
+  }
+});
+
+test('quick form uses clear customer names and fills optional range fields', () => {
+  const ctx = load();
+  const fields = [
+    { id: 'n', label: 'نام و نام خانوادگی', type: 'text' },
+    { id: 'start', label: 'ساعت', type: 'time' },
+    { id: 'end', label: 'ساعت پایان', type: 'time' },
+    { id: 'duration', label: 'مدت انجام', type: 'number' },
+  ];
+  ctx.window = {};
+  const [reservation] = ctx._parseQuickTodos('رزرو آقای رضایی 28 دسامبر ساعت نه الی 12 شب', { todayJalali: '۱۴۰۵/۰۹/۲۷' });
+  assert.deepEqual({ ...ctx._quickTodoAutoFor(reservation, fields) }, { n: 'آقای رضایی', start: '21:00', end: '00:00', duration: '180' });
+  assert.deepEqual({ ...ctx._quickTodoFormGuess(fields, 'پیگیری سرکار خانم مریم محمدی تا فردا') }, { n: 'سرکار خانم مریم محمدی' });
+  assert.deepEqual({ ...ctx._quickTodoFormGuess(fields, 'رزرو تماس با مشتری فردا') }, {});
+  assert.deepEqual({ ...ctx._quickTodoFormGuess(fields, 'آقای رضایی را فردا پیگیری کن') }, { n: 'آقای رضایی' });
+  assert.deepEqual({ ...ctx._quickTodoFormGuess(fields, 'رزرو آقای پیگیری ساعت ۱۰') }, {});
+  ctx._tpCustomerPickName = () => 'رضا اکبری';
+  ctx.window._tpCustomerPick = { id: 8 };
+  assert.equal(ctx._quickTodoAutoFor(reservation, fields).n, 'رضا اکبری');
+});
+
+test('read-only schedule display does not become a default for other quick tasks', () => {
+  const ctx = load();
+  const elements = {
+    'todo-date': { value: '۱۴۰۵/۰۹/۲۷', dataset: {} },
+    'todo-time': { value: '', dataset: {} },
+    'todo-quick-time-source': {},
+  };
+  ctx.document = { getElementById: id => elements[id] };
+  const opts = { todayJalali: elements['todo-date'].value };
+  const items = ctx._parseQuickTodos('فردا ساعت ۹ جلسه', opts);
+  ctx._renderQuickTodoTextSchedule(items);
+  assert.equal(elements['todo-date'].value, '۱۴۰۵/۰۹/۲۸');
+  assert.equal(elements['todo-time'].value, '09:00');
+  assert.equal(ctx._quickTodoScheduleDefault('date'), opts.todayJalali);
+  assert.equal(ctx._quickTodoScheduleDefault('time'), '');
+  ctx._renderQuickTodoTextSchedule(ctx._parseQuickTodos('فردا تماس\nامروز خرید', opts));
+  assert.equal(elements['todo-date'].value, opts.todayJalali);
+  assert.match(elements['todo-quick-time-source'].textContent, /هر کار/);
+  elements['todo-time'].value = '16:15';
+  elements['todo-time'].dataset.quickTodoManual = '1';
+  ctx._renderQuickTodoTextSchedule(items);
+  assert.equal(elements['todo-time'].value, '16:15');
+});
+
+test('saved quick todo dates and times stay separate from the display and ranges use duration_min', () => {
+  const ctx = load();
+  const elements = {
+    'todo-quick': { value: 'فردا ساعت ۹ جلسه\nامروز تماس' },
+    'todo-date': { value: '۱۴۰۵/۰۹/۲۷', dataset: {} },
+    'todo-time': { value: '', dataset: {} },
+    'todo-quick-time-source': {},
+  };
+  Object.assign(ctx, {
+    document: { getElementById: id => elements[id] },
+    window: {}, _todayJalaliStr: () => '۱۴۰۵/۰۹/۲۷', _todayJalali: () => [1405, 9, 27], _jalaliToday: () => 14050927,
+    _allocateTodoId: () => 1, _isTeamGuest: () => false, _todoActiveOwnerId: () => 'fixture',
+    _sbUser: { id: 'fixture' }, _normalizeTodoSubtasks: values => values || [],
+  });
+  for (const name of ['_tpQuickApplyOverrides', '_buildTodoRecord']) vm.runInContext(fn(todos, name), ctx);
+  const fields = () => ctx._tpQuickApplyOverrides(ctx._collectQuickTodosForSave(), false);
+  const saved = () => [...fields()].map(item => {
+    const row = ctx._buildTodoRecord({}, item);
+    delete row.created_at;
+    delete row.updated_at;
+    return row;
+  });
+  const before = saved();
+  ctx._renderQuickTodoTextSchedule(fields());
+  assert.deepEqual(saved(), before);
+  assert.equal(before[0].time, '09:00');
+  assert.equal(before[1].time, '');
+  elements['todo-quick'].value = 'جلسه فردا ساعت ۱۰ تا ۱۲';
+  const [range] = saved();
+  assert.deepEqual([range.title, range.date_jalali, range.time, range.duration_min], ['جلسه', '۱۴۰۵/۰۹/۲۸', '10:00', 120]);
 });
