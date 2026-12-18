@@ -7896,6 +7896,9 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 #invoice-photo summary { cursor:pointer; padding:8px 0; font-size:12.5px; }
 .invoice-photo-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 #invoice-lines fieldset.invoice-photo-check { border-color:var(--amber); }
+.invoice-photo-product { padding-block:8px; padding-inline:10px; border:1px solid var(--amber, #b45309); border-radius:8px; background:rgba(245,158,11,.12); }
+.invoice-photo-product > span { flex-basis:100%; overflow-wrap:anywhere; }
+.invoice-photo-product .btn { max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; }
 .invoice-photo-note, .invoice-photo-product { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; font-size:12px; line-height:1.8; color:var(--text2); }
 .invoice-photo-note { justify-content:space-between; color:var(--amber); }
 

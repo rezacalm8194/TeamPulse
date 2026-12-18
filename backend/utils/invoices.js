@@ -250,6 +250,8 @@ function restoreWorkspaceInvoiceTemplate(db, storageKey, template) {
 function saveInvoiceBranding(db, storageKey, input) {
   const details = {};
   const current = invoiceBranding(db, storageKey);
+  if (typeof input.voice_product_names === 'boolean') details.voice_product_names = input.voice_product_names;
+  else if (typeof current.voice_product_names === 'boolean') details.voice_product_names = current.voice_product_names;
   if (Object.hasOwn(input, 'template')) details.template = chosenInvoiceTemplate(input.template);
   else if (current.template) details.template = current.template;
   for (const key of ['name', 'phone', 'address', 'tax_id', 'account_name', 'footer']) {
@@ -379,10 +381,12 @@ function transactInvoice(db, storageKey, actorId, action, input) {
       INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, 1)
       ON CONFLICT(storage_key, kind) DO UPDATE SET number = number + 1 RETURNING number
     `).get(storageKey, action);
+    const branding = { ...invoiceBranding(db, storageKey) };
+    delete branding.voice_product_names;
     const invoice = {
       id: input.id, type: 'sale', status: action, number, student_id: customer.id,
       customer_name: [customer.name, customer.lname].filter(Boolean).join(' '),
-      branding: invoiceBranding(db, storageKey),
+      branding,
       date_jalali, due_date_jalali, currency, ...totals, package_ids: [],
       internal_note: String(input.internal_note || '').slice(0, 4000),
       description: String(input.description || '').slice(0, 4000),

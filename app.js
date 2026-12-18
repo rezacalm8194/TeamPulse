@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa7bec966ee';
+const TP_ASSET_V = 'tpf82a0787a3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -37709,12 +37709,12 @@ function _closeInvoiceLookup(input) {
   input.removeAttribute('aria-activedescendant');
 }
 
-function _openInvoiceLookup(input) {
+function _openInvoiceLookup(input, showAll = false) {
   const list = document.getElementById(input.id + '-options');
   const none = input.closest('#sp-items')
     ? _invoiceText('در فهرست کالا نیست؛ همین متن ثبت می‌شود', 'Not in the product list; this text will be saved as is')
     : _invoiceText('موردی پیدا نشد', 'No matches');
-  const rows = _invoiceLookupMatches(input.dataset.invoiceLookup, input.dataset.selected ? '' : input.value);
+  const rows = _invoiceLookupMatches(input.dataset.invoiceLookup, showAll || input.dataset.selected ? '' : input.value);
   list.innerHTML = rows.map((row, i) => `<div role="option" id="${input.id}-option-${i}" data-id="${escapeHtml(row.id)}" aria-selected="false">
     <span>${escapeHtml(row.label)}</span>${row.phone ? `<small dir="ltr">${escapeHtml(row.phone)}</small>` : ''}</div>`).join('') ||
     `<p>${none}</p>`;
@@ -38075,6 +38075,20 @@ function refreshInvoiceTotals() {
   return valid ? { subtotal, line_discount: lineDiscount, total_amount: subtotal - lineDiscount - draft.discount } : null;
 }
 
+async function _invoiceVoiceProductNames(text) {
+  if (_teamAccessSession()) return [];
+  let config;
+  try { config = await _requestInvoiceAction('branding', {}); } catch { return []; }
+  if (!config.branding || config.branding.voice_product_names === false || _teamAccessSession()) return [];
+  const words = value => (_serviceLabelKey(value).match(/[\p{L}\p{N}]+/gu) || []).map(_invoiceSearchKey);
+  const spoken = new Set(words(text));
+  const names = (_db.package_types || []).filter(type => !type.archived && type.is_active !== false && type.is_active !== 0)
+    .map(type => String(type.label || '').replace(/[\p{Cc}\p{Cf}]/gu, char => char === '\u200c' ? char : ' ').trim().slice(0, 120).trim())
+    .filter(Boolean);
+  return [...new Set(names)].map(name => ({ name, priority: words(name).some(word => spoken.has(word)) }))
+    .sort((a, b) => Number(b.priority) - Number(a.priority)).slice(0, 400).map(row => row.name);
+}
+
 async function _requestInvoiceAction(action, input) {
   const owner = _teamAccessSession()?.ownerUserId || _sbUser?.id;
   if (!owner || navigator.onLine === false) throw new Error('offline');
@@ -38433,6 +38447,8 @@ async function openInvoiceBranding() {
       ${_invoiceBrandFields.map(([key, faLabel, enLabel]) => `<div class="form-group">
         ${_invoiceField('brand-' + key, t(faLabel, enLabel), branding[key])}
       </div>`).join('')}
+      <label class="form-label"><input type="checkbox" id="invoice-voice-product-names" ${branding.voice_product_names !== false ? 'checked' : ''}>
+        ${t('برای ویس، فقط نام کالاهایم (بدون قیمت) به هوش مصنوعی فرستاده شود تا بهتر تشخیص دهد', 'Send only my product names (without prices) to AI to improve voice recognition')}</label>
       <label class="form-label"><input type="checkbox" id="invoice-show-card" ${branding.show_card ? 'checked' : ''}>
         ${t('چاپ شماره کارت', 'Print card number')}</label>
       <label class="form-label"><input type="checkbox" id="invoice-show-iban" ${branding.show_iban ? 'checked' : ''}>
@@ -38471,6 +38487,7 @@ async function saveInvoiceBranding() {
   Object.assign(input, { show_card: !!field('show-card')?.checked, show_iban: !!field('show-iban')?.checked,
     remove_logo: !!field('remove-logo')?.checked });
   input.template = _readInvoiceTemplate(field('template'));
+  input.voice_product_names = !!field('voice-product-names')?.checked;
   const image = field('brand-logo')?.files?.[0];
   const t = _invoiceText;
   try {

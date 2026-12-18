@@ -4,7 +4,65 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const { invoiceVoice, parseVoiceReply } = require('../utils/aiInvoiceVoice');
+const { invoiceVoice, parseVoiceReply, readProducts } = require('../utils/aiInvoiceVoice');
+test('catalog names must occur exactly in the supplied list and preserve spoken numbers', async () => {
+  const text = 'دو تا رول بولت ۸';
+  const products = ['رولبولت ۸', 'رولبولت ۱۰'];
+  const line = catalog_name => ({ name: 'رول بولت ۸', quantity: 'دو تا', catalog_name });
+  const ai = { run: async (_user, request) => {
+    assert.deepEqual(JSON.parse(request.messages[2].content), products);
+    assert.equal(request.messages[3].content, text);
+    return { text: JSON.stringify({ lines: [...products, 'ساختگی ۸'].map(line) }) };
+  } };
+  const { invoice } = await invoiceVoice(ai, {}, { text, currency: 'تومان', products });
+  assert.equal(invoice.lines[0].catalog_name, products[0]);
+  assert.ok(invoice.lines[0].issues.includes('catalog_guess'));
+  assert.equal(invoice.lines[1].catalog_name, undefined);
+  assert.equal(invoice.lines[2].catalog_name, undefined);
+  const names = readProducts(['کالا\u0000' + 'ب'.repeat(130), ...Array.from({ length: 500 }, (_, i) => 'نام ' + i)]);
+  assert.equal(names.length, 400);
+  assert.equal(names[0].length, 120);
+  assert.ok(!names[0].includes('\u0000'));
+});
+
+test('manual suggestions rank up to three products and respect stated digits', () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '../../app-ai.js'), 'utf8');
+  const source = script.slice(script.indexOf('function _suggestInvoiceProduct('), script.indexOf('function _markInvoicePhotoProduct('));
+  const labels = ['قمقمه فلزی ضدزنگ بلند', 'قمقمه استیل ۵۰۰', 'قمقمه', 'قمقمه استیل', 'رولبولت ۸', 'رولبولت ۱۰'];
+  const context = { _db: { package_types: labels.map(label => ({ label })) },
+    _invoiceSearchKey: value => value.replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).replace(/\s/g, '') };
+  const suggest = name => [...vm.runInNewContext(source + '\n_suggestInvoiceProduct(' + JSON.stringify(name) + ')', context)].map(row => row.label);
+  assert.deepEqual(suggest('قمقمه'), ['قمقمه', 'قمقمه استیل', 'قمقمه استیل ۵۰۰']);
+  assert.deepEqual(suggest('رول بولت ۸'), ['رولبولت ۸']);
+});
+
+test('entering a valid price clears only the missing spoken price marker', () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '../../app-ai.js'), 'utf8');
+  const source = script.slice(script.indexOf('function _clearInvoiceMissingPrice('), script.indexOf('function confirmInvoicePhotoLine('));
+  const price = { value: '' };
+  let check = true;
+  let other = true;
+  let missing;
+  const note = { querySelector: () => other, remove() {} };
+  const marker = () => ({ closest: () => note, remove() { missing = null; } });
+  missing = marker();
+  const item = { dataset: {}, classList: { remove() { check = false; } },
+    querySelector: key => key === '[data-price-not-said]' ? missing : price };
+  const clear = () => vm.runInNewContext(source + '\n_clearInvoiceMissingPrice(item)', {
+    item, _invoiceInteger: Number, _renderInvoicePhotoPanel() {},
+  });
+  clear();
+  assert.ok(missing);
+  price.value = '2500';
+  clear();
+  assert.equal(missing, null);
+  assert.equal(check, true);
+  other = false;
+  missing = marker();
+  clear();
+  assert.equal(check, false);
+});
+
 const parse = (text, lines, currency = 'تومان', extra = {}) => parseVoiceReply(JSON.stringify({ lines, ...extra }), text, currency);
 
 test('invoice voice uses a mocked model and verifies and scales spoken amounts', async () => {
@@ -45,7 +103,8 @@ test('voice leaves invented and missing numbers blank and calculates a divisible
 test('voice appends to existing and photo rows; undo preserves edited voice rows', async () => {
   const script = fs.readFileSync(path.resolve(__dirname, '../../app-ai.js'), 'utf8');
   const app = fs.readFileSync(path.resolve(__dirname, '../../app.js'), 'utf8');
-  const source = script.slice(script.indexOf('async function applyInvoiceVoice('), script.indexOf('let _invoicePhoto ='));
+  const source = app.slice(app.indexOf('async function _invoiceVoiceProductNames('), app.indexOf('async function _requestInvoiceAction(')) +
+    script.slice(script.indexOf('async function applyInvoiceVoice('), script.indexOf('let _invoicePhoto ='));
   const field = (value = '') => ({ value, dataset: {} });
   const container = { children: [], append(row) { row.parentElement = this; this.children.push(row); },
     get lastElementChild() { return this.children.at(-1); } };
@@ -82,19 +141,37 @@ test('voice appends to existing and photo rows; undo preserves edited voice rows
     _markInvoicePhotoLine: row => { row.className += ' invoice-photo-check'; },
     _markInvoicePhotoProduct: () => {}, refreshInvoiceTotals: () => {}, fmt: String, fa: String, AI_ERRORS: {}, _renderInvoicePhotoPanel: () => {}, _teamAccessSession: () => false, _invoiceInteger: Number,
   };
+  let request;
+  let setting = false;
+  let staff = false;
+  context._teamAccessSession = () => staff;
+  context._requestInvoiceAction = async () => ({ branding: { voice_product_names: setting } });
+  context._db = { package_types: Array.from({ length: 401 }, (_, id) => ({ id, label: 'محصول ' + id })).concat({ label: 'کیک نمونه' }) };
+  context._serviceLabelKey = String;
+  context._invoiceSearchKey = String;
+  context._apiFetch = async (_url, options) => {
+    request = JSON.parse(options.body);
+    return { ok: true, json: async () => response };
+  };
   const apply = () => vm.runInNewContext(source + '\napplyInvoiceVoice(button)', context);
   await apply();
+  assert.equal(Object.hasOwn(request, 'products'), false);
   const firstVoice = container.lastElementChild;
   assert.match(firstVoice.className, /invoice-photo-check/);
   assert.match(app, /action === 'draft' \? null : items\.find\(item => item\.classList\.contains\('invoice-photo-check'\)\)/);
   assert.equal(input.value, '');
   assert.equal(discount.value, '50');
-  input.value = 'ویس دوم';
+  input.value = 'کیک ویس دوم';
+  setting = true;
   await apply();
+  assert.equal(request.products.length, 400);
+  assert.equal(request.products[0], 'کیک نمونه');
   undo.onclick();
   assert.deepEqual(container.children, [manual, photo, firstVoice]);
   input.value = 'ویس سوم';
+  staff = true;
   await apply();
+  assert.equal(Object.hasOwn(request, 'products'), false);
   const edited = container.lastElementChild;
   edited.price.value = '123';
   edited.listeners.input();
@@ -139,4 +216,15 @@ test('a price the transcriber already wrote in thousands is not multiplied again
   const read = (text, price) => parseVoiceReply(JSON.stringify({ lines: [{ name: 'پیچ', quantity: 'ده', unit_price: price }] }), text, 'تومان').lines[0];
   assert.deepEqual([read('ده پیچ هر کدوم ۵۰۰۰ تومن', '۵۰۰۰ تومن').unit_price, read('ده پیچ هر کدوم ۵۰۰۰ تومن', '۵۰۰۰ تومن').issues], [5000, []]);
   assert.deepEqual([read('ده پیچ هر کدوم ۳۲۰ تومن', '۳۲۰ تومن').unit_price, read('ده پیچ هر کدوم ۳۲۰ تومن', '۳۲۰ تومن').issues], [320000, ['price_scaled']]);
+});
+
+test('a catalog name is accepted for an unnumbered word but never changes a spoken number', () => {
+  const { parseVoiceReply } = require('../utils/aiInvoiceVoice');
+  const products = ['قمقمه استیل ۵۰۰', 'رولبولت ۸', 'رولبولت ۱۰'];
+  const read = (text, name, catalog) => parseVoiceReply(JSON.stringify({ lines: [{ name, quantity: 'دو تا', catalog_name: catalog }] }), text, 'تومان', products).lines[0];
+  const flask = read('دو تا قمقمه', 'قمقمه', 'قمقمه استیل ۵۰۰');
+  assert.deepEqual([flask.catalog_name, flask.issues.includes('catalog_guess')], ['قمقمه استیل ۵۰۰', true]);
+  assert.equal(read('دو تا رولبولت ۸', 'رولبولت ۸', 'رولبولت ۱۰').catalog_name, undefined);
+  assert.equal(read('دو تا رولبولت ۸', 'رولبولت ۸', 'رولبولت ۸').catalog_name, 'رولبولت ۸');
+  assert.equal(read('دو تا قمقمه', 'قمقمه', 'قمقمه ساختگی').catalog_name, undefined);
 });

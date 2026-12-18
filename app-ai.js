@@ -1097,6 +1097,7 @@ const PHOTO_ISSUES = {
   name: 'نام کالا خوانده نشد',
   quantity: 'تعداد خوانده نشد',
   unit_price: 'قیمت خوانده نشد',
+  price_not_said: 'قیمت گفته نشد؛ وارد کن',
   discount: 'تخفیف ردیف با مبلغ نمی‌خواند',
   price_from_total: 'قیمت واحد نوشته نشده بود؛ از تقسیم جمع ردیف به‌دست آمد',
   name_changed: 'نام کالا دقیقاً مثل گفته‌ات نیست',
@@ -1123,7 +1124,10 @@ async function applyInvoiceVoice(button) {
     if (!await _aiConsent() || !box.isConnected) return;
     status.textContent = 'در حال آماده کردن… معمولاً چند ثانیه طول می‌کشد.';
     const currency = _invoicePhotoCurrency();
-    const response = await _apiFetch('/api/ai/invoice-voice', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text, currency }) })
+    const names = await _invoiceVoiceProductNames(text);
+    if (!box.isConnected) return;
+    const payload = names.length ? { text, currency, products: names } : { text, currency };
+    const response = await _apiFetch('/api/ai/invoice-voice', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload) })
       .catch(() => { throw new Error('ارتباط با سرور برقرار نشد. متنت سر جایش است؛ دوباره امتحان کن.'); });
     const body = await response.json().catch(() => null);
     if (!box.isConnected) return;
@@ -1138,15 +1142,17 @@ async function applyInvoiceVoice(button) {
     const products = _invoicePhotoProducts(true);
     if (count && blank) box.blankRow.remove();
     invoice.lines.slice(0, count).forEach(line => {
-      const product = products(line.name);
+      const catalog = names.includes(line.catalog_name) ? products(line.catalog_name) : null;
+      const product = catalog || products(line.name);
       const price = line.unit_price ?? (line.priceMissing && product && currency === _mainCurrency() ? _pkgTypePrice(product.price) : null);
       addInvoiceLine({ type_id: product?.id, name: line.name, quantity: line.quantity ?? '',
         unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
       const row = container.lastElementChild;
       row.dataset.invoiceVoice = '1';
       if (price === null) row.querySelector('[data-invoice-line="unit_price"]').value = '';
-      if (line.unit_price !== null) row.dataset.photoPrice = '1';
-      const issues = line.issues.filter(issue => issue !== 'unit_price' || price === null);
+      row.dataset.photoPrice = '1';
+      const issues = line.issues.filter(issue => (issue !== 'unit_price' || price === null) && (issue !== 'catalog_guess' || catalog))
+        .map(issue => issue === 'unit_price' && line.priceMissing ? 'price_not_said' : issue);
       if ((price !== null && !Number.isInteger(price)) || !Number.isInteger(line.discount)) issues.push('rounded');
       if (issues.length) _markInvoicePhotoLine(row, line, issues, 1);
       if (!product && line.name) _markInvoicePhotoProduct(row, line.name);
@@ -1452,15 +1458,37 @@ function _fillInvoicePhotoHead(invoice) {
 
 function _markInvoicePhotoLine(item, line, issues, divisor) {
   const voice = item.dataset.invoiceVoice;
-  const texts = issues.map(issue => voice && issue === 'total' ? 'جمع گفته‌شده را بررسی کن' : issue === 'total'
+  const texts = issues.map(issue => issue === 'catalog_guess'
+    ? `گفتی «${line.name}»، «${line.catalog_name}» از فهرستت گذاشته شد؛ درست است؟`
+    : voice && issue === 'total' ? 'جمع گفته‌شده را بررسی کن' : issue === 'total'
     ? `تعداد × قیمت می‌شود ${fmt(line.quantity * line.unit_price / divisor)}، ولی در عکس ${fmt(line.total / divisor)} نوشته شده`
     : PHOTO_ISSUES[issue]).filter(Boolean);
   item.classList.add('invoice-photo-check');
   const note = document.createElement('div');
   note.className = 'invoice-photo-note';
-  note.innerHTML = `<span>⚠ ${texts.map(escapeHtml).join('؛ ')}.</span>
+  note.innerHTML = `<span>⚠ ${texts.map(text => issues.includes('price_not_said') && text === PHOTO_ISSUES.price_not_said
+    ? '<span data-price-not-said>' + escapeHtml(text) + '</span>'
+    : '<span' + (!voice && text === PHOTO_ISSUES.unit_price ? ' data-photo-price-unread' : '') + '>' + escapeHtml(text) + '</span>').join(' ')}</span>
     <button type="button" class="btn btn-ghost btn-sm" onclick="confirmInvoicePhotoLine(this)">درست است</button>`;
   item.prepend(note);
+  if (issues.includes('price_not_said')) {
+    item.querySelector('[data-invoice-line="unit_price"]').addEventListener('input', () => _clearInvoiceMissingPrice(item));
+  }
+}
+
+function _clearInvoiceMissingPrice(item, catalog = false) {
+  const price = item.querySelector('[data-invoice-line="unit_price"]');
+  if (!price.value.trim() || !Number.isSafeInteger(_invoiceInteger(price.value)) || _invoiceInteger(price.value) < 0) return;
+  const missing = item.querySelector(catalog ? '[data-price-not-said], [data-photo-price-unread]' : '[data-price-not-said]');
+  if (!missing) return;
+  item.dataset.photoPrice = '1';
+  const note = missing.closest('.invoice-photo-note');
+  missing.remove();
+  if (!note.querySelector('span span')) {
+    note.remove();
+    item.classList.remove('invoice-photo-check');
+  }
+  _renderInvoicePhotoPanel();
 }
 
 function confirmInvoicePhotoLine(button) {
@@ -1476,26 +1504,39 @@ function _suggestInvoiceProduct(name) {
   const numbers = value => (text(value).match(/\d+/g) || []).sort().join(' ');
   const pairs = value => { const t = text(value); const out = new Set(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out; };
   const wanted = pairs(name);
-  let best = null;
-  let bestScore = .6;
-  (_db.package_types || []).forEach(type => {
-    if (numbers(type.label) !== numbers(name)) return;
+  const saidNumbers = numbers(name);
+  const word = text(name);
+  const scored = [];
+  for (const type of _db.package_types || []) {
+    if (type.archived || type.is_active === false || type.is_active === 0) continue;
+    if (saidNumbers && numbers(type.label) !== saidNumbers) continue;
+    const wholeWord = word && type.label.split(/[\s‌]+/).some(part => text(part) === word);
+    if (!wholeWord && numbers(type.label) !== saidNumbers) continue;
     const own = pairs(type.label);
-    const score = 2 * [...wanted].filter(p => own.has(p)).length / (wanted.size + own.size || 1);
-    if (score > bestScore) { best = type; bestScore = score; }
-  });
-  return best;
+    const score = wholeWord ? 1 + word.length / Math.max(1, text(type.label).length)
+      : 2 * [...wanted].filter(pair => own.has(pair)).length / (wanted.size + own.size || 1);
+    if (score >= .45) scored.push({ type, score });
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, 3).map(row => row.type);
 }
 
 function _markInvoicePhotoProduct(item, name) {
-  const suggestion = _suggestInvoiceProduct(name);
+  const suggestions = _suggestInvoiceProduct(name);
   const note = document.createElement('div');
   note.className = 'invoice-photo-product';
-  note.innerHTML = `<span>این کالا در فهرستت نیست.</span>${suggestion
-    ? ` <button type="button" class="btn btn-ghost btn-sm" onclick="useInvoicePhotoProduct(this,'${_tpOnclickStr(String(suggestion.id))}')">همان «${escapeHtml(suggestion.label)}» است</button>` : ''}`;
+  note.innerHTML = `<span>این کالا در فهرستت نیست.</span>
+    <button type="button" class="btn btn-ghost btn-sm invoice-product-lookup">انتخاب از فهرست</button>
+    ${!_teamAccessSession() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="addInvoicePhotoProducts(this)">افزودن به فهرست کالا</button>' : ''}
+    ${suggestions.map(type => `<button type="button" class="btn btn-ghost btn-sm" onclick="useInvoicePhotoProduct(this,'${_tpOnclickStr(String(type.id))}')">همان «${escapeHtml(type.label)}» است</button>`).join('')}`;
   const lookup = item.querySelector('.invoice-lookup');
   lookup.before(note);
-  lookup.querySelector('input').addEventListener('change', event => { if (event.target.dataset.selected) { note.remove(); _renderInvoicePhotoPanel(); } });
+  const input = lookup.querySelector('input');
+  note.querySelector('.invoice-product-lookup').onclick = () => { input.focus(); input.select(); _openInvoiceLookup(input, true); };
+  input.addEventListener('change', () => {
+    const type = (_db.package_types || []).find(row => String(row.id) === input.dataset.selected);
+    if (type) _setInvoicePhotoProduct(item, type);
+    _renderInvoicePhotoPanel();
+  });
 }
 
 function _setInvoicePhotoProduct(item, type) {
@@ -1503,6 +1544,12 @@ function _setInvoicePhotoProduct(item, type) {
   input.value = _invoiceLookupRows('product').find(row => row.id === String(type.id))?.label || type.label;
   input.dataset.selected = String(type.id);
   item.querySelector('.invoice-photo-product')?.remove();
+  const price = item.querySelector('[data-invoice-line="unit_price"]');
+  if (!price.value.trim() && _invoicePhotoCurrency() === _mainCurrency()) {
+    price.value = fmt(_pkgTypePrice(type.price));
+    _clearInvoiceMissingPrice(item, true);
+  }
+  refreshInvoiceTotals();
 }
 
 function useInvoicePhotoProduct(button, id) {
@@ -1514,7 +1561,9 @@ function useInvoicePhotoProduct(button, id) {
 
 async function addInvoicePhotoProducts(button) {
   if (_teamAccessSession()) return;
-  const rows = [...document.querySelectorAll('#invoice-lines fieldset')].filter(item => item.querySelector('.invoice-photo-product'))
+  const single = button.closest('#invoice-lines fieldset');
+  const candidates = single ? [single] : [...document.querySelectorAll('#invoice-lines fieldset')];
+  const rows = candidates.filter(item => item.querySelector('.invoice-photo-product'))
     .map(item => ({ item, name: item.querySelector('[data-invoice-line="type_id"]').value.trim() })).filter(row => row.name);
   if (!rows.length) return;
   const names = [...new Set(rows.map(row => row.name))];

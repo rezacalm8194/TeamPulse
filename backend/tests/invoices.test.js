@@ -191,11 +191,12 @@ test('HTTP invoice actions enforce team access, serialize concurrent requests an
     return { status: res.status, data: JSON.parse(bodyText) };
   };
   const submit = (id, fields = sale()) => request(id, '/invoice-actions', 'POST', { ...fields, action: 'final' });
-  assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'save-branding', name: 'Staff edit' })).status, 403);
+  assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'save-branding', name: 'Staff edit', voice_product_names: false })).status, 403);
   assert.equal((await request('can-sell', '/invoice-actions', 'POST', { action: 'set-next-number', kind: 'final', number: 40 })).status, 403);
-  const branding = await request(workspace, '/invoice-actions', 'POST', { action: 'save-branding', name: 'Test store' });
+  const branding = await request(workspace, '/invoice-actions', 'POST', { action: 'save-branding', name: 'Test store', voice_product_names: false });
   assert.equal(branding.status, 200);
   assert.equal(branding.data.branding.name, 'Test store');
+  assert.equal(branding.data.branding.voice_product_names, false);
   const origin = 'http://127.0.0.1:' + server.address().port;
   const share = await fetch(origin + '/api/share', { method: 'POST',
     headers: { authorization: 'Bearer ' + sign({ id: workspace }), 'content-type': 'application/json' },
