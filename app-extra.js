@@ -328,14 +328,17 @@ function _computeCustomerLevels() {
 
 const BULK_FOLLOWUP_MAX = 50;
 // One linked task per chosen customer, so the follow-up shows in the assignee's list and in the customer's file.
-async function openBulkFollowup() {
+async function openBulkFollowup(opts = null) {
   if (!_canCreateFollowups()) return;
   const t = _invoiceText;
   try {
     await _tpEnsureChunk('app-todos.js');
     await _ensureDocumentParts(['staff', 'todos']);
   } catch (e) { showToast(t('فهرست کارها بارگذاری نشد', 'The task list could not be loaded'), 'error'); return; }
-  const rows = filterAccountStudents(allStudents, currentStudentAccountSearch()).filter(s => !s.archived && _isClientStudent(s));
+  const targetIds = opts && Array.isArray(opts.studentIds) ? new Set(opts.studentIds.map(String)) : null;
+  const rows = targetIds
+    ? (_db.students || []).filter(s => !s.archived && _isClientStudent(s) && targetIds.has(String(s.id)))
+    : filterAccountStudents(allStudents, currentStudentAccountSearch()).filter(s => !s.archived && _isClientStudent(s));
   if (!rows.length) { showToast(t('با این فیلتر مشتری‌ای نیست', 'No customers match this filter'), 'error'); return; }
   const open = new Set((_db.todos || []).filter(row => row && row.student_id != null && !_studentTodoDone(row) && !row.archived &&
     row.status !== 'deleted' && !row.deleted_at && !row._deleted).map(row => String(row.student_id)));
@@ -344,16 +347,18 @@ async function openBulkFollowup() {
   const preselect = rows.length <= 20;
   const ownOnly = _teamAccessSession() && !_teamPerm('todo_create_others') && !_teamPerm('todo_manage_staff');
   const staff = ownOnly ? [] : (_db.staff || []).filter(s => staffIsPersonnel(s) && s.is_active !== false && s.is_active !== 0);
+  const initTitle = (opts && typeof opts.defaultTitle === 'string' && opts.defaultTitle.trim()) ? opts.defaultTitle.trim().slice(0, 80) : t('پیگیری', 'Follow up');
+  const initNote = (opts && typeof opts.defaultNote === 'string') ? opts.defaultNote.trim().slice(0, 500) : '';
   openModal(t('پیگیری گروهی', 'Group follow-up'), `
     <div class="form-grid">
       <div class="form-group"><label class="form-label" for="bf-title">${t('عنوان', 'Title')}</label>
-        <input class="form-input" id="bf-title" maxlength="80" value="${t('پیگیری', 'Follow up')}">
+        <input class="form-input" id="bf-title" maxlength="80" value="${escapeHtml(initTitle)}">
         <span class="tp-field-hint">${t('نام مشتری خودش به آخر عنوان اضافه می‌شود', 'The customer name is added at the end')}</span></div>
       <div class="form-group"><label class="form-label" for="bf-assignee">${t('مسئول', 'Assignee')}</label>
         <select class="form-select" id="bf-assignee"><option value="">${t('خودم', 'Me')}</option>${staff.map(s => `<option value="${Number(s.id)}">${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select></div>
       <div class="form-group">${calendarDateFieldHtml('bf-date', _todayJalaliStr(), t('تاریخ', 'Date'))}</div>
       <div class="form-group"><label class="form-label" for="bf-note">${t('توضیح برای مسئول', 'Note for the assignee')}</label>
-        <input class="form-input" id="bf-note" maxlength="500" placeholder="${t('اختیاری؛ مثلاً تخفیف آخر ماه را بگو', 'Optional')}"></div>
+        <input class="form-input" id="bf-note" maxlength="500" value="${escapeHtml(initNote)}" placeholder="${t('اختیاری؛ مثلاً تخفیف آخر ماه را بگو', 'Optional')}"></div>
       <label class="form-group full bf-check"><input type="checkbox" id="bf-report" checked> ${t('موقع تیک زدن، نتیجه نوشته شود', 'Ask for the result when it is ticked')}</label>
     </div>
     <div class="bf-head"><strong id="bf-count" aria-live="polite"></strong>

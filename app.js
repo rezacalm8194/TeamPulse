@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp745feab5a2';
+const TP_ASSET_V = 'tpf89aff8010';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -13780,6 +13780,7 @@ async function openStudentDetail(id) {
         <span class="detail-val">${balanceHtml(s.balance)}</span>
       </div>
     </div>
+    ${_studentCreditTermsSectionHtml(id)}
     ${familySection}
     <div class="detail-section">
       <h3>👛 کیف پول — موجودی: <span style="color:var(--green)">${fmt(s.wallet)} ${_curLabel()}</span></h3>
@@ -23736,7 +23737,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
@@ -38486,6 +38487,58 @@ function _invoiceCustomerHistory(studentId) {
   };
 }
 
+function _customerCreditAdviceHtml(hist, currency = _mainCurrency()) {
+  if (typeof evaluateCustomerCreditTerms !== 'function') return '';
+  const advice = evaluateCustomerCreditTerms(hist);
+  const t = _invoiceText;
+  if (advice.level === 'none') {
+    return `<div class="tp-credit-advice is-none">
+      <div class="tp-credit-advice-title">${t('پیشنهاد فروش مدت‌دار:', 'Deferred sale advice:')} <strong>${t('سابقه کافی نیست', 'Not enough history')}</strong></div>
+    </div>`;
+  }
+  const titleMap = {
+    free: t('فروش مدت‌دار آزاد', 'Deferred sale open'),
+    caution: t('حداکثر ۳۰ روز، پیش‌پرداخت ٪۳۰', 'Max 30 days, 30% upfront'),
+    strict: t('فقط نقد یا پیش‌پرداخت ٪۵۰', 'Cash only or 50% upfront'),
+  };
+  const reasonParts = advice.reasons.map(r => {
+    if (r.kind === 'bounced') {
+      return t(`${fmt(r.count)} چک برگشتی`, `${fmt(r.count)} bounced cheque(s)`);
+    }
+    if (r.kind === 'delay') {
+      return t(`میانگین دیرکرد ${fmt(r.days)} روز (بیش از ۱۵ روز)`, `Avg delay ${fmt(r.days)} days (over 15 days)`);
+    }
+    if (r.kind === 'balance') {
+      return t(`مانده باز ${escapeHtml(_moneyLabel(r.amount, currency))}`, `Open balance ${escapeHtml(_moneyLabel(r.amount, currency))}`);
+    }
+    if (r.kind === 'clean') {
+      const delayTxt = r.delayDays != null
+        ? t(`میانگین دیرکرد ${fmt(r.delayDays)} روز`, `Avg delay ${fmt(r.delayDays)} days`)
+        : t('بدون دیرکرد ثبت‌شده', 'No recorded delay');
+      return `${delayTxt} · ${t('چک برگشتی ۰ · مانده باز ۰', '0 bounced cheques · 0 open balance')}`;
+    }
+    return '';
+  }).filter(Boolean);
+  return `<div class="tp-credit-advice is-${advice.level}">
+    <div class="tp-credit-advice-title">${t('پیشنهاد فروش مدت‌دار:', 'Deferred sale advice:')} <strong>${escapeHtml(titleMap[advice.level] || '')}</strong></div>
+    ${reasonParts.length ? `<div class="tp-credit-advice-reason">${t('دلیل:', 'Reason:')} ${reasonParts.join(' · ')}</div>` : ''}
+  </div>`;
+}
+
+function _studentCreditTermsSectionHtml(studentId) {
+  if (typeof _canViewFinanceMargin === 'function' && !_canViewFinanceMargin()) return '';
+  const hist = _invoiceCustomerHistory(studentId);
+  if (!hist) return '';
+  const t = _invoiceText;
+  const adviceHtml = _customerCreditAdviceHtml(hist, _mainCurrency());
+  if (!adviceHtml) return '';
+  return `<div class="detail-section" id="student-credit-terms">
+    <h3>${t('شرایط پیشنهادی فروش مدت‌دار', 'Suggested deferred sale terms')}</h3>
+    ${adviceHtml}
+    <p class="tp-credit-advice-note">${t('فقط پیشنهاد بر اساس سابقه پرداخت مشتری است و مانع ثبت فروش یا فاکتور نمی‌شود.', 'Suggestion based on customer payment history only; does not block sales or invoices.')}</p>
+  </div>`;
+}
+
 function _invoiceCreditSnapshot() {
   const draft = _readInvoiceForm();
   let subtotal = 0;
@@ -38660,8 +38713,9 @@ function _renderInvoiceCreditCalc() {
 
   let historyHtml = '';
   if (hist) {
+    const adviceHtml = typeof _customerCreditAdviceHtml === 'function' ? _customerCreditAdviceHtml(hist, snap.mainCurrency) : '';
     if (!hist.hasHistory) {
-      historyHtml = `<div class="invoice-credit-history"><p class="invoice-credit-note">${t('سابقه مشتری: سابقه کافی نیست', 'Customer history: Not enough history')}</p></div>`;
+      historyHtml = `<div class="invoice-credit-history">${adviceHtml || `<p class="invoice-credit-note">${t('سابقه مشتری: سابقه کافی نیست', 'Customer history: Not enough history')}</p>`}</div>`;
     } else {
       const delayLabel = hist.delayDays != null
         ? `${fmt(hist.delayDays)} ${t('روز', 'days')}`
@@ -38689,6 +38743,7 @@ function _renderInvoiceCreditCalc() {
           )}</p>`
         : '';
       historyHtml = `<div class="invoice-credit-history">
+        ${adviceHtml}
         <div class="invoice-credit-stats">
           <span>${t('میانگین دیرکرد پرداخت:', 'Avg payment delay:')} <strong>${escapeHtml(delayLabel)}</strong></span>
           <span>${t('چک برگشتی:', 'Bounced cheques:')} <strong>${fmt(hist.bouncedCheques)}</strong></span>

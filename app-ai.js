@@ -1686,3 +1686,139 @@ async function _aiCopyBench() {
     showToast('نتیجه کپی شد ✓', 'success');
   } catch (_) { showToast('کپی نشد.', 'error'); }
 }
+
+// ── ۵ تصمیم مهم این هفته (ابزارهای مالی) ──
+// اول کل عددها روی دستگاه حساب می‌شوند و فقط خلاصه عددی بی‌نام (با «مشتری A») با اجازه کاربر به هوش مصنوعی می‌رود.
+
+let _weeklyBriefState = null;
+
+async function openWeeklyFinanceBrief() {
+  if (typeof _canViewFinanceMargin === 'function' && !_canViewFinanceMargin()) return;
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  try {
+    const parts = ['students', 'packages', 'payments'];
+    if (typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers')) parts.push('purchases');
+    await Promise.all([
+      _ensureCompleteBusinessParts(parts),
+      _ensureDocumentParts(['package_types']),
+    ]);
+  } catch (_) { /* با داده‌های موجود ادامه می‌دهیم */ }
+
+  const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const mainCur = _mainCurrency();
+  const clients = (_db.students || []).filter(s => !s.archived && _isClientStudent(s));
+  const suppliers = (_db.students || []).filter(s => !s.archived && typeof _isSupplierStudent === 'function' && _isSupplierStudent(s))
+    .map(s => ({ id: s.id, name: [s.name, s.lname].filter(Boolean).join(' ').trim() }));
+  const customerHistories = clients.map(s => _invoiceCustomerHistory(s.id)).filter(Boolean);
+  const todayDayNum = typeof _jalaliDayNum === 'function' && typeof _todayJalaliStr === 'function'
+    ? _jalaliDayNum(_todayJalaliStr())
+    : null;
+
+  const summary = buildWeeklyFinanceSummary({
+    policy,
+    includeFixedCost: !isStaff,
+    currency: mainCur,
+    products: _db.package_types || [],
+    purchases: _db.purchases || [],
+    packages: _db.packages || [],
+    customerHistories,
+    suppliers,
+    todayDayNum,
+    slowThresholdDays: 90,
+    jalaliDayNumFn: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null,
+    resolveProductIdFn: item => {
+      if (item?.type_id != null && item.type_id !== '' && typeof _resolvePackageType === 'function') {
+        const pt = _resolvePackageType(item.type_id);
+        if (pt) return String(pt.id);
+      }
+      return '';
+    },
+  });
+  _weeklyBriefState = summary;
+
+  const missingHtml = summary.missingPolicyFields.length
+    ? `<div class="weekly-brief-policy-warn">${isStaff
+        ? t('برخی عددهای سیاست مالی در تنظیمات وارد نشده‌اند.', 'Some financial policy numbers are not set in Settings.')
+        : `${t('برخی عددهای سیاست مالی هنوز تنظیم نشده‌اند؛ برای نتیجه دقیق‌تر،', 'Some financial policy numbers are unset; for better advice, set them')} <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">${t('در تنظیمات وارد کن', 'in Settings')}</button>.`
+      }</div>`
+    : '';
+
+  const statsHtml = `<div class="weekly-brief-stats">
+    <span>${t('مانده باز مشتریان:', 'Open balances:')} <strong>${escapeHtml(_moneyLabel(summary.customerStats.totalOpenBalance, mainCur))}</strong></span>
+    <span>${t('چک برگشتی:', 'Bounced cheques:')} <strong>${fmt(summary.customerStats.totalBouncedCheques)}</strong></span>
+    <span>${t('کالای کم‌سود/زیان‌ده:', 'Low/loss items:')} <strong>${fmt(summary.marginStats.lossCount + summary.marginStats.lowCount)}</strong></span>
+    <span>${t('کم‌فروش (تقریبی):', 'Slow-moving (approx.):')} <strong>${fmt(summary.slowStats.count)}</strong></span>
+  </div>`;
+
+  openModal(t('✨ ۵ تصمیم مهم این هفته', '✨ 5 key decisions this week'), `
+    <div class="weekly-brief-wrap">
+      ${missingHtml}
+      ${statsHtml}
+      <p class="weekly-brief-privacy">${t(
+        'فقط یک خلاصه عددی بی‌نام (بدون نام و شماره مشتری، با کدهایی مثل «مشتری A») بعد از تأیید شما به هوش مصنوعی فرستاده می‌شود. هیچ داده‌ای خودکار تغییر نمی‌کند.',
+        'Only an anonymized numeric summary (no customer names or phone numbers, using codes like "Customer A") is sent to AI after your confirmation. Nothing is changed automatically.'
+      )}</p>
+      <div id="weekly-brief-status" role="status" class="weekly-brief-status"></div>
+      <div id="weekly-brief-output" class="weekly-brief-output"></div>
+    </div>`, [
+    { label: t('✨ دریافت ۵ تصمیم این هفته', '✨ Get 5 weekly decisions'), cls: 'btn-primary', action: '_submitWeeklyFinanceBrief(this)' },
+    { label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function _submitWeeklyFinanceBrief(button) {
+  if (!button || button.disabled || !_weeklyBriefState) return;
+  const status = document.getElementById('weekly-brief-status');
+  const out = document.getElementById('weekly-brief-output');
+  if (!status || !out) return;
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  button.disabled = true;
+  say(t('در حال آماده کردن ۵ تصمیم مهم… معمولاً چند ثانیه طول می‌کشد.', 'Preparing 5 key decisions… usually takes a few seconds.'), 'var(--text2)');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/weekly-finance-brief', {
+      method: 'POST',
+      timeoutMs: 58000,
+      body: JSON.stringify({ summary_text: _weeklyBriefState.summaryText }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* خطا پایین */ }
+  if (!status.isConnected) return;
+  button.disabled = false;
+  if (!res?.ok || !body || !Array.isArray(body.decisions)) {
+    const msg = body?.error === 'pii_not_allowed'
+      ? t('در خلاصه اطلاعات تماس شناسایی شد و ارسال متوقف شد.', 'Contact details were detected and sending was blocked.')
+      : _goalAiErrorText(body, res ? res.status : 503, t('خلاصه بالا را دستی بررسی کن', 'review the summary above manually'));
+    return say(msg, 'var(--red)');
+  }
+  say('', '');
+  const warnHtml = body.new_numbers
+    ? `<div class="weekly-brief-num-warn">${t(
+        '⚠️ در متن پاسخ عددی دیده شد که در خلاصه ارسالی نبود؛ پیش از تصمیم عددها را بررسی کن.',
+        '⚠️ The reply contained a number not present in the sent summary; verify the numbers before acting.'
+      )}</div>`
+    : '';
+  const itemsHtml = `<ol class="weekly-brief-list">${body.decisions.map(d =>
+    `<li class="weekly-brief-item">
+      <div class="weekly-brief-title">${escapeHtml(d.title)}</div>
+      <div class="weekly-brief-reason">${escapeHtml(d.reason)}</div>
+    </li>`
+  ).join('')}</ol>`;
+  const legend = _weeklyBriefState.localLegend || {};
+  const legendRows = [
+    ...(legend.customers || []).map(x => `${x.code} = ${x.name}`),
+    ...(legend.suppliers || []).map(x => `${x.code} = ${x.name}`),
+    ...(legend.products || []).map(x => `${x.code} = ${x.name}`),
+  ];
+  const legendHtml = legendRows.length
+    ? `<details class="weekly-brief-legend">
+        <summary>${t('راهنمای کدها (فقط روی دستگاه خودت — به هوش مصنوعی فرستاده نشد)', 'Code legend (local only — never sent to AI)')}</summary>
+        <ul>${legendRows.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul>
+      </details>`
+    : '';
+  out.innerHTML = `${warnHtml}${itemsHtml}${legendHtml}`;
+}
