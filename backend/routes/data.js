@@ -201,6 +201,8 @@ db.prepare("CREATE INDEX IF NOT EXISTS idx_account_workspaces_owner ON account_w
 ensureWorkspaceTrashSchema(db);
 ensureTeamAccessSchema(db);
 
+const { sanitizeFinancePolicy } = require('../../app-allocations');
+
 function sanitizeUserDataForStorage(data) {
   if (!data || typeof data !== 'object') return data;
   const clean = Array.isArray(data) ? [...data] : { ...data };
@@ -209,6 +211,13 @@ function sanitizeUserDataForStorage(data) {
   delete clean._gcal_token;
   delete clean._gcal_token_expiry;
   delete clean._todoTombstones;
+  if (clean.meta && typeof clean.meta === 'object' && !Array.isArray(clean.meta) &&
+      Object.prototype.hasOwnProperty.call(clean.meta, 'finance_policy')) {
+    clean.meta = { ...clean.meta };
+    const policy = sanitizeFinancePolicy(clean.meta.finance_policy);
+    if (policy) clean.meta.finance_policy = policy;
+    else delete clean.meta.finance_policy;
+  }
   return clean;
 }
 
