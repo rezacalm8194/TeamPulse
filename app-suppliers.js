@@ -314,7 +314,7 @@ function _renderSuppliersTab(search) {
     for (const s of slice.rows) {
       const sum = _supplierListSummary(s.id);
       html += `<tr>
-        <td data-label="نام" style="font-weight:500">${escapeHtml(_supplierDisplayName(s))}</td>
+        <td data-label="نام" style="font-weight:500"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${Number(s.id)})">${escapeHtml(_supplierDisplayName(s))}</button></td>
         <td data-label="دسته">${escapeHtml(s.supplier_category || '—')}</td>
         <td data-label="تماس" style="font-size:12px;color:var(--text2)">${escapeHtml(s.phone || '—')}${s.contact_name ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(s.contact_name)}</div>` : ''}</td>
         <td data-label="شرایط پرداخت" style="font-size:12px;color:var(--text2)">${escapeHtml(s.payment_terms || '—')}</td>
@@ -1096,10 +1096,92 @@ async function deleteSupplierPayment(id) {
   }
 }
 
+function _supplierInsightsHtml(supplierId) {
+  if (!_suppliersSeeMoney() || typeof analyzeSupplierProfile !== 'function') return '';
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  const fmtPct = typeof _fmtMarginPct === 'function' ? _fmtMarginPct : n => String(Math.round(n * 10) / 10);
+  const pctUnit = t('٪', '%');
+  const mainCur = _mainCurrency();
+  const analysis = analyzeSupplierProfile({
+    supplierId,
+    purchases: _db.purchases || [],
+    products: _db.package_types || [],
+    mainCurrency: mainCur,
+    jalaliDayNumFn: typeof _jalaliDayNum === 'function' ? _jalaliDayNum : null,
+    resolveProductIdFn: item => {
+      if (item?.type_id != null && item.type_id !== '' && typeof _resolvePackageType === 'function') {
+        const pt = _resolvePackageType(item.type_id);
+        if (pt) return String(pt.id);
+      }
+      return '';
+    },
+  });
+  const hasAny = analysis.avgPaymentTermDays != null || analysis.comparisons.length > 0 || analysis.priceTrends.length > 0;
+  if (!hasAny) return '';
+
+  const highlightHtml = analysis.bestCheaperHighlight
+    ? `<p class="supplier-insight-highlight">${t(
+        `برای کالای <strong>${escapeHtml(analysis.bestCheaperHighlight.productName)}</strong> این تأمین‌کننده <strong>${fmtPct(analysis.bestCheaperHighlight.cheaperPct)}٪</strong> ارزان‌تر است.`,
+        `For <strong>${escapeHtml(analysis.bestCheaperHighlight.productName)}</strong>, this supplier is <strong>${fmtPct(analysis.bestCheaperHighlight.cheaperPct)}%</strong> cheaper.`
+      )}</p>`
+    : '';
+
+  const termHtml = analysis.avgPaymentTermDays != null
+    ? `<div class="supplier-insight-stat">${t('میانگین مهلت پرداخت:', 'Avg payment term:')} <strong>${fmt(analysis.avgPaymentTermDays)} ${t('روز', 'days')}</strong> <small>(${t(`بر اساس ${fmt(analysis.termSampleCount)} خرید`, `based on ${fmt(analysis.termSampleCount)} purchase(s)`)})</small></div>`
+    : `<div class="supplier-insight-stat">${t('میانگین مهلت پرداخت:', 'Avg payment term:')} <span class="supplier-insight-muted">${t('سررسید ثبت نشده', 'No due dates recorded')}</span></div>`;
+
+  const compHtml = analysis.comparisons.length
+    ? `<div class="supplier-insight-group">
+        <div class="supplier-insight-sub">${t('مقایسه قیمت با بقیه تأمین‌کنندگان', 'Price vs other suppliers')}</div>
+        ${analysis.comparisons.map(c => {
+          const badge = c.relation === 'cheaper'
+            ? `<span class="service-margin-badge is-ok">${t(`${fmtPct(c.cheaperPct)}٪ ارزان‌تر`, `${fmtPct(c.cheaperPct)}% cheaper`)}</span>`
+            : c.relation === 'pricier'
+              ? `<span class="service-margin-badge is-low">${t(`${fmtPct(Math.abs(c.diffPct))}٪ گران‌تر`, `${fmtPct(Math.abs(c.diffPct))}% pricier`)}</span>`
+              : `<span class="service-margin-badge">${t('هم‌قیمت', 'Same price')}</span>`;
+          return `<div class="supplier-insight-row">
+            <span><strong>${escapeHtml(c.productName)}</strong>: ${fmt(c.supplierPrice)} ${escapeHtml(mainCur)} <small>(${t('میانگین بقیه:', 'Others avg:')} ${fmt(c.otherAvgPrice)})</small></span>
+            ${badge}
+          </div>`;
+        }).join('')}
+      </div>`
+    : `<div class="supplier-insight-muted">${t('کالای مشترکی با سایر تأمین‌کنندگان برای مقایسه ثبت نشده است.', 'No shared products with other suppliers to compare yet.')}</div>`;
+
+  const trendHtml = analysis.priceTrends.length
+    ? `<div class="supplier-insight-group">
+        <div class="supplier-insight-sub">${t('روند قیمت (آخرین خرید نسبت به خرید قبلی)', 'Price trend (latest vs previous purchase)')}</div>
+        ${analysis.priceTrends.map(tr => {
+          const cls = tr.direction === 'up' ? 'is-loss' : tr.direction === 'down' ? 'is-ok' : '';
+          const txt = tr.direction === 'up'
+            ? t(`▲ ${fmtPct(tr.changePct)}٪ گران‌تر`, `▲ +${fmtPct(tr.changePct)}%`)
+            : tr.direction === 'down'
+              ? t(`▼ ${fmtPct(Math.abs(tr.changePct))}٪ ارزان‌تر`, `▼ -${fmtPct(Math.abs(tr.changePct))}%`)
+              : t('بدون تغییر', 'Unchanged');
+          return `<div class="supplier-insight-row">
+            <span><strong>${escapeHtml(tr.productName)}</strong>: ${fmt(tr.prevPrice)} ← ${fmt(tr.latestPrice)} ${escapeHtml(mainCur)}</span>
+            <span class="service-margin-badge ${cls}">${txt}</span>
+          </div>`;
+        }).join('')}
+      </div>`
+    : '';
+
+  return `<section class="detail-section supplier-insights" id="supplier-insights-box">
+    <h3>📊 ${t('تحلیل خرید از این تأمین‌کننده (داخلی)', 'Supplier buying analysis (internal)')}</h3>
+    ${highlightHtml}
+    ${termHtml}
+    ${compHtml}
+    ${trendHtml}
+  </section>`;
+}
+
 async function openSupplierTransactions(supplierId) {
   if (!allStudents.length && window.api?.students?.getAll) {
     allStudents = await window.api.students.getAll();
   }
+  await Promise.all([
+    _ensureCompleteBusinessParts(['purchases']),
+    _ensureDocumentParts(['package_types']),
+  ]);
   const s = allStudents.find(x => String(x.id) === String(supplierId));
   if (!s || !_isSupplierStudent(s)) {
     showToast('تامین‌کننده پیدا نشد', 'error');
@@ -1158,6 +1240,7 @@ async function openSupplierTransactions(supplierId) {
     totalPaid: sum.paidToman,
     wallet: 0,
     balance: sum.balance,
+    supplierInsightsHtml: _supplierInsightsHtml(supplierId),
   });
 }
 

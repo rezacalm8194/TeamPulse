@@ -667,6 +667,117 @@ function _refreshServiceCatalogRowMargin(id, price) {
   else rowEl.insertAdjacentHTML('beforeend', state.html);
 }
 
+function _serviceCatalogSlowState(canFinance, lastBuys, thresholdDays) {
+  if (!canFinance || !lastBuys || !lastBuys.size || typeof findSlowMovingProducts !== 'function') {
+    return { items: [], byId: new Map(), html: '' };
+  }
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  const daysThreshold = Math.max(1, Math.floor(Number(thresholdDays) || 90));
+  const todayDay = typeof _jalaliDayNum === 'function' && typeof _todayJalaliStr === 'function'
+    ? _jalaliDayNum(_todayJalaliStr())
+    : null;
+  if (todayDay == null) return { items: [], byId: new Map(), html: '' };
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const items = findSlowMovingProducts({
+    products: PKG_TYPES || [],
+    purchases: _db.purchases || [],
+    packages: _db.packages || [],
+    todayDayNum: todayDay,
+    thresholdDays: daysThreshold,
+    mainCurrency: mainCur,
+    jalaliDayNumFn: _jalaliDayNum,
+    resolveProductIdFn: item => {
+      if (item?.type_id != null && item.type_id !== '' && typeof _resolvePackageType === 'function') {
+        const pt = _resolvePackageType(item.type_id);
+        if (pt) return String(pt.id);
+      }
+      return '';
+    },
+  });
+  const byId = new Map(items.map(it => [String(it.productId), it]));
+  window._svcSlowCache = byId;
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const moneyRate = policy ? policy.money_cost_monthly_pct : undefined;
+  const fmtPct = typeof _fmtMarginPct === 'function' ? _fmtMarginPct : n => String(n);
+  const rateHint = typeof moneyRate === 'number' && Number.isFinite(moneyRate)
+    ? `<div class="svc-slow-policy">${t(`هزینه ماهانه خواب سرمایه (سیاست مالی): ${fmtPct(moneyRate)}٪`, `Monthly capital holding cost (policy): ${fmtPct(moneyRate)}%`)}</div>`
+    : `<div class="svc-slow-policy">${_isTeamGuest()
+        ? t('هزینه ماهانه پول در تنظیمات وارد نشده است.', 'Monthly cost of money is not set in Settings.')
+        : `${t('برای دیدن هزینه خواب سرمایه، هزینه ماهانه پول را', 'To see holding cost, set monthly cost of money')} <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">${t('در تنظیمات وارد کن', 'in Settings')}</button>.`
+      }</div>`;
+  const opts = [30, 60, 90, 180].map(d =>
+    `<option value="${d}"${d === daysThreshold ? ' selected' : ''}>${fmt(d)} ${t('روز', 'days')}</option>`
+  ).join('');
+  const canFollowup = typeof _canCreateFollowups === 'function' ? _canCreateFollowups() : true;
+  const activeBuyerCount = ids => {
+    const set = new Set((ids || []).map(String));
+    return (_db.students || []).filter(s => !s.archived && _isClientStudent(s) && set.has(String(s.id))).length;
+  };
+  const supplierNameOf = sid => {
+    if (!sid) return '';
+    const sup = (_db.students || []).find(s => String(s.id) === String(sid));
+    return sup ? [sup.name, sup.lname].filter(Boolean).join(' ').trim() : '';
+  };
+  const listHtml = items.length
+    ? items.map(it => {
+        const buyers = activeBuyerCount(it.buyerStudentIds);
+        const supName = supplierNameOf(it.lastSupplierId);
+        const ageText = it.neverSold
+          ? t(`از آخرین خرید (${fmt(it.daysSinceLastBuy)} روز پیش) فروشی ثبت نشده`, `No sales recorded since purchase (${fmt(it.daysSinceLastBuy)} days ago)`)
+          : t(`${fmt(it.daysSinceLastSale)} روز از آخرین فروش گذشته`, `${fmt(it.daysSinceLastSale)} days since last sale`);
+        return `<div class="svc-slow-item">
+          <div class="svc-slow-head">
+            <strong>${escapeHtml(it.productName)}</strong>
+            <span class="service-margin-badge is-slow">${t('کم‌فروش (تقریبی)', 'Slow-moving (approx.)')} · ${escapeHtml(ageText)}</span>
+          </div>
+          <ul class="svc-slow-tips">
+            <li>${buyers > 0
+              ? `${t(`مشتری‌هایی که قبلاً این را خریده‌اند: ${fmt(buyers)} نفر`, `Previous buyers: ${fmt(buyers)} customer(s)`)} ${canFollowup ? `<button type="button" class="invoice-credit-link" onclick="_openSlowProductFollowup('${_tpOnclickStr(it.productId)}')">${t('پیگیری گروهی', 'Group follow-up')}</button>` : ''}`
+              : t('مشتری قبلی فعالی برای این کالا ثبت نشده است.', 'No active past buyers recorded for this product.')
+            }</li>
+            <li>${t(`فروش تا قیمت خرید (حداقل ضرر): تا ${fmt(it.minLossPrice)} ${escapeHtml(mainCur)}`, `Sell down to purchase cost (min loss): down to ${fmt(it.minLossPrice)} ${escapeHtml(mainCur)}`)}</li>
+            <li>${supName
+              ? `${t(`تهاتر یا تعویض با تأمین‌کننده: ${escapeHtml(supName)}`, `Barter or exchange with supplier: ${escapeHtml(supName)}`)} <button type="button" class="invoice-credit-link" onclick="closeModal();openSupplierTransactions(${Number(it.lastSupplierId)})">${t('پرونده تأمین‌کننده', 'Supplier file')}</button>`
+              : t('تهاتر یا تعویض با تأمین‌کننده را بررسی کن.', 'Consider barter or return with the supplier.')
+            }</li>
+          </ul>
+        </div>`;
+      }).join('')
+    : `<p class="svc-slow-empty">${t(`در بازه ${fmt(daysThreshold)} روزه کالای کم‌فروشی پیدا نشد.`, `No slow-moving products found in the ${fmt(daysThreshold)}-day window.`)}</p>`;
+  const html = `<details class="svc-slow-box" id="svc-slow-box"${items.length ? ' open' : ''}>
+    <summary class="svc-slow-summary">
+      <span>${t('کالاهای کم‌فروش (تقریبی)', 'Slow-moving products (approx.)')}</span>
+      <span class="service-margin-badge ${items.length ? 'is-slow' : ''}">${fmt(items.length)}</span>
+    </summary>
+    <div class="svc-slow-body">
+      <div class="svc-slow-meta-row">
+        <span class="svc-slow-approx">${t('⚠️ تقریبی است — چون موجودی انبار ثبت نمی‌شود.', '⚠️ Approximate — inventory quantities are not tracked.')}</span>
+        <label class="svc-slow-days-pick"><span>${t('آستانه:', 'Window:')}</span><select class="form-select" onchange="_setServiceCatalogSlowDays(this.value)">${opts}</select></label>
+      </div>
+      ${rateHint}
+      ${listHtml}
+    </div>
+  </details>`;
+  return { items, byId, html };
+}
+
+function _setServiceCatalogSlowDays(days) {
+  window._svcSlowThresholdDays = Math.max(1, Math.floor(Number(days) || 90));
+  void openServiceProductsCatalog();
+}
+
+function _openSlowProductFollowup(productId) {
+  const item = window._svcSlowCache?.get(String(productId));
+  if (!item || !item.buyerStudentIds?.length) return;
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  closeModal();
+  void openBulkFollowup({
+    studentIds: item.buyerStudentIds,
+    defaultTitle: t(`پیشنهاد ${item.productName}`, `Offer for ${item.productName}`),
+    defaultNote: t(`مشتری قبلی کالای «${item.productName}» — پیگیری برای فروش یا تخفیف ویژه`, `Past buyer of "${item.productName}" — follow up for repeat order or discount`),
+  });
+}
+
 async function openServiceProductsCatalog() {
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const showBuys = _moduleEnabled('suppliers') && canFinance;
@@ -675,6 +786,7 @@ async function openServiceProductsCatalog() {
   const lastBuys = showBuys ? _lastPurchasePrices() : new Map();
   const policy = canFinance && typeof _financePolicy === 'function' ? _financePolicy() : undefined;
   const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const slowState = _serviceCatalogSlowState(canFinance, lastBuys, window._svcSlowThresholdDays || 90);
   const orphanGroups = typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [];
   const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
     <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
@@ -699,6 +811,10 @@ async function openServiceProductsCatalog() {
     const hint = _pkgTypeUnitHint(pt);
     const buyInfo = lastBuys.get(String(pt.id));
     const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct) : { rowClass: '', html: '' };
+    const slowInfo = slowState.byId.get(String(pt.id));
+    const slowChip = slowInfo
+      ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
+      : '';
     return `<div class="service-price-row${marginState.rowClass}" data-service-row="${pt.id}">
       <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
       <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
@@ -711,11 +827,13 @@ async function openServiceProductsCatalog() {
         ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
       ${marginState.html}
+      ${slowChip}
     </div>`;
   }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;
   openModal('خدمات و محصولات', `
     ${orphanSection}
     ${unsetMarginBanner}
+    ${slowState.html}
     <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
@@ -3841,6 +3959,7 @@ function _partyTxModalHtml(view) {
       </div>
       <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
     </div>
+    ${view.supplierInsightsHtml || ''}
     <div class="row-menu-panel" id="tx-more-menu">
       <div class="row-menu-item" role="menuitem" onclick="sharePartyTransactionsLink()">↗ اشتراک لینک</div>
       <div class="row-menu-item" role="menuitem" onclick="downloadPartyTransactions()">⬇ دانلود فایل</div>
