@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0021ccd418';
+const TP_ASSET_V = 'tp4c64ba3a04';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -16560,6 +16560,79 @@ function saveLocaleSettings() {
   renderSettings();
 }
 
+function _financePolicy() {
+  const raw = _db?.meta?.finance_policy ?? (typeof META === 'object' && META ? META.finance_policy : undefined);
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) {
+    return typeof stripFinancePolicyForStaff === 'function' ? stripFinancePolicyForStaff(raw) : undefined;
+  }
+  return typeof sanitizeFinancePolicy === 'function' ? sanitizeFinancePolicy(raw) : undefined;
+}
+
+function _fmtFinancePolicyField(val, isMoney = false) {
+  if (val === undefined || val === null || val === '') return '';
+  if (isMoney) return fmt(val);
+  const s = String(val);
+  return _getAppLanguage() === 'en' ? s : faDigits(s.replace('.', '٫'));
+}
+
+function _financePolicyErrorText(code) {
+  const t = _invoiceText;
+  return ({
+    invalid_money_cost: t('هزینه ماهانه پول باید بین ۰ تا ۲۰ و حداکثر با یک رقم اعشار باشد.', 'Monthly cost of money must be between 0 and 20 with at most one decimal place.'),
+    invalid_min_margin: t('حداقل سود قابل قبول باید بین ۰ تا ۹۰ درصد باشد.', 'Minimum acceptable margin must be between 0 and 90 percent.'),
+    invalid_fixed_cost: t('هزینه ثابت ماهانه باید عدد صحیح صفر یا بیشتر باشد.', 'Fixed monthly cost must be a whole number of 0 or more.'),
+  })[code] || t('مقدار واردشده نامعتبر است.', 'Entered value is invalid.');
+}
+
+function saveFinancePolicySettings() {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  const errEl = document.getElementById('set-fp-error');
+  if (errEl) errEl.textContent = '';
+  const fields = {
+    money_cost_monthly_pct: document.getElementById('set-fp-money-cost')?.value ?? '',
+    min_margin_pct: document.getElementById('set-fp-min-margin')?.value ?? '',
+    fixed_monthly_cost: document.getElementById('set-fp-fixed-cost')?.value ?? '',
+  };
+  const parsed = parseFinancePolicyInput(fields);
+  if (!parsed.ok) {
+    if (errEl) errEl.textContent = _financePolicyErrorText(parsed.error);
+    const idMap = {
+      money_cost_monthly_pct: 'set-fp-money-cost',
+      min_margin_pct: 'set-fp-min-margin',
+      fixed_monthly_cost: 'set-fp-fixed-cost',
+    };
+    document.getElementById(idMap[parsed.field])?.focus();
+    return;
+  }
+  const nextMeta = { ...(_db.meta || {}) };
+  if (parsed.value) {
+    nextMeta.finance_policy = parsed.value;
+    META.finance_policy = parsed.value;
+  } else {
+    delete nextMeta.finance_policy;
+    delete META.finance_policy;
+  }
+  _db.meta = nextMeta;
+  _save();
+  showToast(_invoiceText('سیاست مالی ذخیره شد ✓', 'Financial policy saved ✓'), 'success');
+  renderSettings();
+}
+
+async function openFinancePolicySettings() {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  closeModal();
+  _settingsActiveTab = 'business';
+  try { localStorage.setItem('tp_settings_tab', 'business'); } catch (e) {}
+  if (currentPage !== 'settings') {
+    currentPage = 'settings';
+    location.hash = 'settings';
+    await renderPage();
+  } else {
+    await renderSettings();
+  }
+  switchSettingsTab('business', 'settings-finance-policy');
+}
+
 const SAMPLE_PKG_TYPES = [
   { label:'کوچینگ', color:'#7c6af7' },
   { label:'دوره آموزشی', color:'#60a5fa' },
@@ -17739,6 +17812,35 @@ async function renderSettings() {
         <button class="btn btn-primary" onclick="saveLocaleSettings()">ذخیره تنظیمات منطقه</button>
       </div>
     </div>
+
+    ${!_isTeamGuest() ? (() => {
+      const fp = _financePolicy() || {};
+      const t = _invoiceText;
+      return `<div class="detail-section" id="settings-finance-policy">
+      <h3>💼 ${t('سیاست مالی', 'Financial policy')}</h3>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:12px;line-height:1.8">${t('این سه عدد برای سنجش فروش مدت‌دار و تحلیل مالی حساب به کار می‌روند. خالی گذاشتن هر فیلد یعنی «تنظیم نشده» (نه صفر).', 'These three numbers are used for deferred-sale pricing and financial analysis. Leaving a field blank means unset, not zero.')}</p>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label" for="set-fp-money-cost">${t('هزینه ماهانه پول (٪)', 'Monthly cost of money (%)')}</label>
+          <input class="form-input" id="set-fp-money-cost" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.money_cost_monthly_pct, false))}" placeholder="${t('۰ تا ۲۰ (مثلاً ۴)', '0 to 20 (e.g. 4)')}">
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('اگر این پول یک ماه دستت نباشد، چند درصد ضرر می‌کنی؟ (سود وام یا تورم)', 'If you wait one month for this money, what percent do you lose? (loan interest or inflation)')}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="set-fp-min-margin">${t('حداقل سود قابل قبول (٪)', 'Minimum acceptable margin (%)')}</label>
+          <input class="form-input" id="set-fp-min-margin" type="text" inputmode="decimal" value="${escapeHtml(_fmtFinancePolicyField(fp.min_margin_pct, false))}" placeholder="${t('۰ تا ۹۰', '0 to 90')}">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="set-fp-fixed-cost">${t('هزینه ثابت ماهانه', 'Fixed monthly cost')} (${escapeHtml(_curLabel())})</label>
+          <input class="form-input" id="set-fp-fixed-cost" type="text" inputmode="numeric" value="${escapeHtml(_fmtFinancePolicyField(fp.fixed_monthly_cost, true))}" placeholder="${t('عدد صحیح (مثلاً ۵۰٬۰۰۰٬۰۰۰)', 'Whole number (e.g. 50,000,000)')}">
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px;line-height:1.7">${t('فقط برای صاحب حساب نمایش داده می‌شود و پرسنل این عدد را نمی‌بینند.', 'Visible only to the account owner; staff cannot see this number.')}</div>
+        </div>
+      </div>
+      <p id="set-fp-error" class="tp-fp-error" role="alert"></p>
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+        <button type="button" class="btn btn-primary" onclick="saveFinancePolicySettings()">${t('ذخیره سیاست مالی', 'Save financial policy')}</button>
+      </div>
+    </div>`;
+    })() : ''}
 
     <div class="detail-section">
       <h3>📅 دسته‌های مناسبت‌های تقویم</h3>
@@ -27753,7 +27855,7 @@ function _mergeServerTodosIntoLocal(serverData) {
 // نادیده می‌گیرد)؛ بدون این، اگر نسخه‌ی گوشی «جدیدتر» به نظر می‌رسید، پیش‌فرض
 // گوشی (مثلاً شمسی) جای تقویم میلادیِ کارفرما می‌نشست.
 const TEAM_OWNER_DISPLAY_META_KEYS = [
-  'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang',
+  'calendarType', 'timezone', 'language', 'appLanguage', 'numberLang', 'mainCurrency', 'finance_policy',
   'appTitle', 'entitySingular', 'entityPlural', 'sessionSingular', 'sessionPlural',
   'jobId', 'modules', 'archive_stale_days', 'customer_level_by', 'earner_custom', 'customer_table_columns',
 ];
@@ -27762,7 +27864,13 @@ function _teamAdoptOwnerDisplayMeta(data, localBeforeLoad) {
   if (!incoming || typeof incoming !== 'object') return false;
   const pick = {};
   TEAM_OWNER_DISPLAY_META_KEYS.forEach(key => {
-    if (Object.prototype.hasOwnProperty.call(incoming, key)) pick[key] = incoming[key];
+    if (!Object.prototype.hasOwnProperty.call(incoming, key)) return;
+    if (key === 'finance_policy') {
+      const safe = typeof stripFinancePolicyForStaff === 'function' ? stripFinancePolicyForStaff(incoming[key]) : undefined;
+      if (safe) pick[key] = safe;
+      return;
+    }
+    pick[key] = incoming[key];
   });
   if (!Object.keys(pick).length) return false;
   const before = JSON.stringify(TEAM_OWNER_DISPLAY_META_KEYS.map(k => _db?.meta?.[k]));
@@ -37938,10 +38046,17 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   total.id = 'invoice-total';
   total.setAttribute('aria-live', 'polite');
   document.querySelector('.invoice-form-modal .modal-actions').prepend(total);
+  const creditBox = document.createElement('details');
+  creditBox.id = 'invoice-credit-calc';
+  creditBox.className = 'invoice-credit-calc';
+  creditBox.hidden = true;
+  total.after(creditBox);
+  _initInvoiceCreditCalc(creditBox, document.querySelector('.invoice-form-modal .modal-body'));
   initDatePickers();
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
   (row?.lines?.length ? row.lines : [{}]).forEach(addInvoiceLine);
+  _renderInvoiceCreditCalc();
   if (!convert) {
     const voice = document.getElementById('invoice-voice');
     voice.dateChosen = !!(!copy && row?.date_jalali);
@@ -37989,6 +38104,7 @@ function setInvoiceDue(days) {
   _invoiceWritingDue = true;
   try { writeCalendarDateField('invoice-due', days ? _invoiceDueFromDate(date, days) : ''); }
   finally { _invoiceWritingDue = false; }
+  if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
 }
 
 function _bindInvoiceDates() {
@@ -38120,7 +38236,331 @@ function refreshInvoiceTotals() {
   target.textContent = valid
     ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(subtotal - lineDiscount - draft.discount)} ${draft.currency}`
     : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
+  if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
   return valid ? { subtotal, line_discount: lineDiscount, total_amount: subtotal - lineDiscount - draft.discount } : null;
+}
+
+let _invoiceCreditState = { mode: 'deferred', count: 3, intervalDays: 30, timer: null, historyPromise: null };
+
+function _initInvoiceCreditCalc(box, formBody) {
+  if (_invoiceCreditState.timer) clearTimeout(_invoiceCreditState.timer);
+  _invoiceCreditState = { mode: 'deferred', count: 3, intervalDays: 30, timer: null, historyPromise: null };
+  if (formBody) {
+    const onFormChange = event => {
+      const id = event?.target?.id || '';
+      if (id === 'invoice-customer') _ensureInvoiceCreditHistoryData();
+      _scheduleInvoiceCreditCalc();
+    };
+    formBody.addEventListener('input', onFormChange);
+    formBody.addEventListener('change', onFormChange);
+  }
+  if (box) {
+    box.addEventListener('click', event => {
+      const btn = event.target.closest?.('[data-credit-action]');
+      if (!btn) return;
+      const action = btn.dataset.creditAction;
+      if (action === 'mode') {
+        const nextMode = btn.dataset.creditMode === 'installment' ? 'installment' : 'deferred';
+        _invoiceCreditState.mode = nextMode;
+        _renderInvoiceCreditCalc();
+      } else if (action === 'copy-plan') {
+        void _copyInvoiceInstallmentPlan();
+      } else if (action === 'open-policy') {
+        void openFinancePolicySettings();
+      }
+    });
+    box.addEventListener('change', event => {
+      const el = event.target;
+      if (!el) return;
+      if (el.id === 'invoice-credit-n') {
+        const n = Math.max(2, Math.min(36, Math.floor(Number(el.value) || 3)));
+        _invoiceCreditState.count = n;
+        _renderInvoiceCreditCalc();
+      } else if (el.id === 'invoice-credit-interval') {
+        const iv = Number(el.value);
+        if ([15, 30, 60].includes(iv)) _invoiceCreditState.intervalDays = iv;
+        _renderInvoiceCreditCalc();
+      }
+    });
+  }
+  _ensureInvoiceCreditHistoryData();
+}
+
+function _ensureInvoiceCreditHistoryData() {
+  if (_invoiceCreditState.historyPromise) return;
+  if (typeof _ensureCompleteBusinessParts !== 'function') return;
+  _invoiceCreditState.historyPromise = _ensureCompleteBusinessParts(['packages', 'payments'])
+    .then(() => { _renderInvoiceCreditCalc(); })
+    .catch(() => {});
+}
+
+function _scheduleInvoiceCreditCalc(immediate = false) {
+  if (_invoiceCreditState.timer) {
+    clearTimeout(_invoiceCreditState.timer);
+    _invoiceCreditState.timer = null;
+  }
+  if (immediate) return _renderInvoiceCreditCalc();
+  _invoiceCreditState.timer = setTimeout(() => {
+    _invoiceCreditState.timer = null;
+    _renderInvoiceCreditCalc();
+  }, 160);
+}
+
+function _fmtCreditPct(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return '0';
+  const rounded = Math.abs(n) < 0.005 ? '0' : n.toFixed(2);
+  return _getAppLanguage() === 'en' ? rounded : faDigits(rounded.replace('.', '٫'));
+}
+
+function _invoiceCustomerHistory(studentId) {
+  const sid = String(studentId || '').trim();
+  if (!sid) return null;
+  const student = (_db.students || []).find(s => String(s.id) === sid);
+  if (!student) return null;
+  const summary = _studentSummary(student);
+  const metric = _customerMetrics([summary])[0] || {};
+  const studentPayments = _rowsForStudent('payments', student.id);
+  const bouncedCheques = studentPayments.filter(p =>
+    p && p.cheque && (Number(p.cheque.status) === 2 || p.cheque.status === 'bounced')
+  ).length;
+  const openBalance = Math.max(0, Number(summary?.balance) || 0);
+  const delayDays = metric.delay != null && Number.isFinite(metric.delay) ? metric.delay : null;
+  const hasHistory = delayDays != null || bouncedCheques > 0 || openBalance > 0 ||
+    (summary?.packages?.length || 0) > 0 || studentPayments.length > 0;
+  return {
+    studentId: sid,
+    customerName: [student.name, student.lname].filter(Boolean).join(' '),
+    delayDays,
+    bouncedCheques,
+    openBalance,
+    hasHistory,
+  };
+}
+
+function _invoiceCreditSnapshot() {
+  const draft = _readInvoiceForm();
+  let subtotal = 0;
+  let lineDiscount = 0;
+  let valid = Number.isSafeInteger(draft.discount) && draft.discount >= 0;
+  draft.lines.forEach(row => {
+    const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
+    valid = valid && Number.isSafeInteger(gross) &&
+      Number.isSafeInteger(row.unit_price) && row.unit_price >= 0 && Number.isSafeInteger(row.discount) &&
+      row.discount >= 0 && row.discount <= gross;
+    subtotal += gross;
+    lineDiscount += row.discount;
+  });
+  valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
+  const invoiceTotal = valid ? subtotal - lineDiscount - draft.discount : 0;
+  const initialPayment = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
+  const principal = Math.max(0, invoiceTotal - initialPayment);
+  const mainCurrency = _mainCurrency();
+  const currency = draft.currency || mainCurrency;
+  const startDay = _jalaliDayNum(draft.date_jalali);
+  const dueDay = _jalaliDayNum(draft.due_date_jalali);
+  const days = startDay != null && dueDay != null ? (dueDay - startDay) : null;
+  return { draft, valid, invoiceTotal, initialPayment, principal, currency, mainCurrency, days };
+}
+
+async function _copyInvoiceInstallmentPlan() {
+  const snap = _invoiceCreditSnapshot();
+  const policy = _financePolicy();
+  if (!policy || policy.money_cost_monthly_pct === undefined || snap.principal <= 0) return;
+  const plan = calculateInstallmentPlan({
+    principal: snap.principal,
+    monthlyRatePct: policy.money_cost_monthly_pct,
+    count: _invoiceCreditState.count,
+    intervalDays: _invoiceCreditState.intervalDays,
+    currency: snap.currency,
+    initialPayment: snap.initialPayment,
+    startDateJalali: snap.draft.date_jalali || _todayJalaliStr(),
+    addDaysFn: _invoiceDueFromDate,
+  });
+  if (!plan) return;
+  const hist = _invoiceCustomerHistory(snap.draft.student_id);
+  const text = formatInstallmentPlanText({
+    plan,
+    currency: snap.currency,
+    initialPayment: snap.initialPayment,
+    customerName: hist?.customerName || '',
+    lang: _getAppLanguage() === 'en' ? 'en' : 'fa',
+    fmtNum: fmt,
+    fmtDate: d => (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(d) : d),
+  });
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(_invoiceText('برنامه اقساط کپی شد ✓', 'Installment schedule copied ✓'), 'success');
+  } catch (_) {
+    showToast(_invoiceText('کپی انجام نشد', 'Copy failed'), 'error');
+  }
+}
+
+function _renderInvoiceCreditCalc() {
+  const box = document.getElementById('invoice-credit-calc');
+  if (!box || !box.isConnected) return;
+  const snap = _invoiceCreditSnapshot();
+  const visible = shouldShowCreditCalc({
+    currency: snap.currency,
+    mainCurrency: snap.mainCurrency,
+    days: snap.days,
+    paymentMethod: snap.draft.payment_method,
+    mode: _invoiceCreditState.mode,
+  });
+  if (!visible) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const t = _invoiceText;
+  const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+  const policy = _financePolicy();
+  const rate = policy ? policy.money_cost_monthly_pct : undefined;
+  const hasRate = typeof rate === 'number' && Number.isFinite(rate);
+  const hist = _invoiceCustomerHistory(snap.draft.student_id);
+  const mode = _invoiceCreditState.mode;
+
+  let badgeText = '';
+  let bodyHtml = '';
+
+  if (!hasRate) {
+    badgeText = t('تنظیم نشده', 'Not set');
+    bodyHtml = isStaff
+      ? `<p class="invoice-credit-note">${t('مدیر هنوز تنظیم نکرده', 'The account owner has not configured this yet')}</p>`
+      : `<div class="invoice-credit-unset">
+          <span>${t('برای این حساب، هزینه ماهانه پول را در تنظیمات وارد کن', 'Set the monthly cost of money for this account in Settings')}</span>
+          <button type="button" class="invoice-credit-link" data-credit-action="open-policy">${t('رفتن به سیاست مالی', 'Open financial policy')}</button>
+        </div>`;
+  } else {
+    const modeTabsHtml = `<div class="invoice-credit-modes" role="tablist" aria-label="${t('نوع فروش مدت‌دار', 'Deferred sale mode')}">
+      <button type="button" role="tab" aria-selected="${mode === 'deferred'}" class="invoice-credit-tab${mode === 'deferred' ? ' active' : ''}" data-credit-action="mode" data-credit-mode="deferred">${t('چک یک‌جا / سررسید', 'Single due date / cheque')}</button>
+      <button type="button" role="tab" aria-selected="${mode === 'installment'}" class="invoice-credit-tab${mode === 'installment' ? ' active' : ''}" data-credit-action="mode" data-credit-mode="installment">${t('قسطی', 'Installments')}</button>
+    </div>`;
+
+    if (mode === 'deferred') {
+      if (!(snap.days > 0)) {
+        bodyHtml = modeTabsHtml + `<p class="invoice-credit-note">${t('برای محاسبه چک یک‌جا، سررسید را بعد از تاریخ فاکتور انتخاب کنید یا حالت «قسطی» را بزنید.', 'Pick a due date after the invoice date, or switch to Installments.')}</p>`;
+      } else if (snap.principal <= 0) {
+        bodyHtml = modeTabsHtml + `<p class="invoice-credit-note">${t('مبلغ مانده برای فروش مدت‌دار صفر است.', 'Remaining deferred amount is zero.')}</p>`;
+      } else {
+        const calc = calculateDeferredSale({
+          principal: snap.principal,
+          monthlyRatePct: rate,
+          days: snap.days,
+          currency: snap.currency,
+          initialPayment: snap.initialPayment,
+        });
+        badgeText = `+${_fmtCreditPct(calc.markupPct)}${t('٪', '%')}`;
+        bodyHtml = modeTabsHtml + `
+          <div class="invoice-credit-lines">
+            <p class="invoice-credit-main">${t(
+              `برای اینکه ضرر نکنی، حدود <strong>${escapeHtml(_moneyLabel(calc.extra, snap.currency))}</strong> (${_fmtCreditPct(calc.markupPct)}٪) به قیمت اضافه کن؛ قیمت پیشنهادی کل = <strong>${escapeHtml(_moneyLabel(calc.suggestedTotal, snap.currency))}</strong>.`,
+              `To avoid a loss, add about <strong>${escapeHtml(_moneyLabel(calc.extra, snap.currency))}</strong> (${_fmtCreditPct(calc.markupPct)}%); suggested total = <strong>${escapeHtml(_moneyLabel(calc.suggestedTotal, snap.currency))}</strong>.`
+            )}</p>
+            <p class="invoice-credit-cash">${t(
+              `اگر همین الان نقد بدهد، تا <strong>${escapeHtml(_moneyLabel(calc.maxCashDiscount, snap.currency))}</strong> (${_fmtCreditPct(calc.cashDiscountPct)}٪) تخفیف هنوز به‌صرفه است.`,
+              `If paid in cash now, a discount up to <strong>${escapeHtml(_moneyLabel(calc.maxCashDiscount, snap.currency))}</strong> (${_fmtCreditPct(calc.cashDiscountPct)}%) is still worthwhile.`
+            )}</p>
+          </div>`;
+      }
+    } else {
+      const nOpts = Array.from({ length: 35 }, (_, idx) => {
+        const val = idx + 2;
+        return `<option value="${val}"${val === _invoiceCreditState.count ? ' selected' : ''}>${fmt(val)}</option>`;
+      }).join('');
+      const ivOpts = [15, 30, 60].map(iv =>
+        `<option value="${iv}"${iv === _invoiceCreditState.intervalDays ? ' selected' : ''}>${fmt(iv)} ${t('روز', 'days')}</option>`
+      ).join('');
+      const controlsHtml = `<div class="invoice-credit-controls">
+        <label class="invoice-credit-ctrl"><span>${t('تعداد قسط', 'Installments')}</span><select class="form-select" id="invoice-credit-n">${nOpts}</select></label>
+        <label class="invoice-credit-ctrl"><span>${t('فاصله', 'Interval')}</span><select class="form-select" id="invoice-credit-interval">${ivOpts}</select></label>
+      </div>`;
+      if (snap.principal <= 0) {
+        bodyHtml = modeTabsHtml + controlsHtml + `<p class="invoice-credit-note">${t('مبلغ مانده برای قسط‌بندی صفر است.', 'Remaining amount for installments is zero.')}</p>`;
+      } else {
+        const plan = calculateInstallmentPlan({
+          principal: snap.principal,
+          monthlyRatePct: rate,
+          count: _invoiceCreditState.count,
+          intervalDays: _invoiceCreditState.intervalDays,
+          currency: snap.currency,
+          initialPayment: snap.initialPayment,
+          startDateJalali: snap.draft.date_jalali || _todayJalaliStr(),
+          addDaysFn: _invoiceDueFromDate,
+        });
+        badgeText = `${fmt(plan.count)}× ${escapeHtml(_moneyLabel(plan.regularAmount, snap.currency))}`;
+        const rowsHtml = plan.rows.map(r => `<tr>
+          <td>${fmt(r.index)}</td>
+          <td>${escapeHtml(r.dueDate ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(r.dueDate) : r.dueDate) : '—')}</td>
+          <td>${escapeHtml(_moneyLabel(r.amount, snap.currency))}</td>
+        </tr>`).join('');
+        bodyHtml = modeTabsHtml + controlsHtml + `
+          <div class="invoice-credit-table-wrap">
+            <table class="invoice-credit-table">
+              <thead><tr><th>${t('قسط', '#')}</th><th>${t('تاریخ', 'Date')}</th><th>${t('مبلغ', 'Amount')}</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="invoice-credit-summary">
+            <span>${t('جمع اقساط:', 'Installments total:')} <strong>${escapeHtml(_moneyLabel(plan.totalInstallments, snap.currency))}</strong></span>
+            <span>${t('اضافه نسبت به نقد:', 'Extra over cash:')} <strong>${escapeHtml(_moneyLabel(plan.extraOverCash, snap.currency))}</strong> (${_fmtCreditPct(plan.extraPct)}${t('٪', '%')})</span>
+          </div>
+          <button type="button" class="invoice-credit-copy" data-credit-action="copy-plan">📋 ${t('کپی برنامه اقساط', 'Copy installment schedule')}</button>`;
+      }
+    }
+  }
+
+  let historyHtml = '';
+  if (hist) {
+    if (!hist.hasHistory) {
+      historyHtml = `<div class="invoice-credit-history"><p class="invoice-credit-note">${t('سابقه مشتری: سابقه کافی نیست', 'Customer history: Not enough history')}</p></div>`;
+    } else {
+      const delayLabel = hist.delayDays != null
+        ? `${fmt(hist.delayDays)} ${t('روز', 'days')}`
+        : t('سابقه کافی نیست', 'Not enough history');
+      let delayImpactHtml = '';
+      if (hist.delayDays > 0 && hasRate && snap.days > 0) {
+        const delayedCalc = calculateDeferredSale({
+          principal: snap.principal || 1000000,
+          monthlyRatePct: rate,
+          days: snap.days + hist.delayDays,
+          currency: snap.currency,
+          initialPayment: snap.initialPayment,
+        });
+        if (delayedCalc) {
+          delayImpactHtml = `<p class="invoice-credit-delay-note">${t(
+            `با سابقه دیرکرد این مشتری، حدود <strong>${_fmtCreditPct(delayedCalc.markupPct)}٪</strong> اضافه لازم است.`,
+            `With this customer's payment delay history, about <strong>${_fmtCreditPct(delayedCalc.markupPct)}%</strong> markup is needed.`
+          )}</p>`;
+        }
+      }
+      const bouncedHtml = hist.bouncedCheques > 0
+        ? `<p class="invoice-credit-warn">${t(
+            `این مشتری ${fmt(hist.bouncedCheques)} چک برگشتی دارد؛ پیش‌پرداخت بیشتر یا مدت کوتاه‌تر را در نظر بگیر.`,
+            `This customer has ${fmt(hist.bouncedCheques)} bounced cheque(s); consider a larger upfront payment or shorter term.`
+          )}</p>`
+        : '';
+      historyHtml = `<div class="invoice-credit-history">
+        <div class="invoice-credit-stats">
+          <span>${t('میانگین دیرکرد پرداخت:', 'Avg payment delay:')} <strong>${escapeHtml(delayLabel)}</strong></span>
+          <span>${t('چک برگشتی:', 'Bounced cheques:')} <strong>${fmt(hist.bouncedCheques)}</strong></span>
+          <span>${t('مانده باز فعلی:', 'Current open balance:')} <strong>${escapeHtml(_moneyLabel(hist.openBalance, snap.mainCurrency))}</strong></span>
+        </div>
+        ${delayImpactHtml}
+        ${bouncedHtml}
+      </div>`;
+    }
+  }
+
+  const activeId = document.activeElement?.id;
+  box.innerHTML = `<summary class="invoice-credit-summary-bar">
+      <span>${t('فروش مدت‌دار به‌صرفه است؟', 'Is deferred sale worth it?')}</span>
+      ${badgeText ? `<span class="invoice-credit-badge">${badgeText}</span>` : ''}
+    </summary>
+    <div class="invoice-credit-body">${bodyHtml}${historyHtml}</div>`;
+  if (activeId === 'invoice-credit-n' || activeId === 'invoice-credit-interval') {
+    document.getElementById(activeId)?.focus();
+  }
 }
 
 async function _invoiceVoiceProductNames(text) {
