@@ -604,11 +604,77 @@ function confirmGeneralPurchaseStudent() {
   if (id) openNewPurchase(id);
 }
 
+function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
+  if (!buyInfo || !(buyInfo.price > 0) || typeof calculateProductMargin !== 'function') {
+    return { rowClass: '', html: '' };
+  }
+  const currency = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const calc = calculateProductMargin({
+    unitCost: buyInfo.price,
+    sellingPrice,
+    minMarginPct,
+    currency,
+  });
+  if (!calc) return { rowClass: '', html: '' };
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  const fmtPct = typeof _fmtMarginPct === 'function' ? _fmtMarginPct : n => String(Math.round(n * 10) / 10);
+  const pctUnit = t('٪', '%');
+  const parts = [];
+  if (calc.hasMinMargin && calc.suggestedPrice != null) {
+    parts.push(`<span>${t(
+      `پیشنهاد حداقل سود (${fmtPct(minMarginPct)}٪):`,
+      `Suggested (${fmtPct(minMarginPct)}% min):`
+    )} <strong>${fmt(calc.suggestedPrice)}</strong></span>`);
+  }
+  let rowClass = '';
+  if (calc.sellingPrice > 0) {
+    const mText = `${fmtPct(calc.marginPct)}${pctUnit}`;
+    if (calc.status === 'loss') {
+      rowClass = ' is-loss';
+      parts.push(`<span class="service-margin-badge is-loss">${t(`زیر قیمت خرید (${mText})`, `Below cost (${mText})`)}</span>`);
+    } else if (calc.belowMin) {
+      rowClass = ' is-low';
+      parts.push(`<span class="service-margin-badge is-low">${t(`کمتر از حداقل سود (${mText})`, `Below min margin (${mText})`)}</span>`);
+    } else {
+      parts.push(`<span class="service-margin-badge is-ok">${t(`سود ${mText}`, `Margin ${mText}`)}</span>`);
+    }
+  }
+  if (!parts.length) return { rowClass: '', html: '' };
+  return {
+    rowClass,
+    html: `<div class="service-price-margin-bar" data-service-margin-row="${ptId}">${parts.join('')}</div>`,
+  };
+}
+
+function _refreshServiceCatalogRowMargin(id, price) {
+  const rowEl = document.querySelector(`.service-price-row[data-service-row="${id}"]`);
+  if (!rowEl) return;
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  if (!canFinance) return;
+  const lastBuys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  const buyInfo = lastBuys.get(String(id));
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const state = _serviceCatalogMarginState(id, price, buyInfo, minMarginPct);
+  rowEl.classList.remove('is-low', 'is-loss');
+  if (state.rowClass) rowEl.classList.add(state.rowClass.trim());
+  const existing = rowEl.querySelector('.service-price-margin-bar');
+  if (!state.html) {
+    if (existing) existing.remove();
+    return;
+  }
+  if (existing) existing.outerHTML = state.html;
+  else rowEl.insertAdjacentHTML('beforeend', state.html);
+}
+
 async function openServiceProductsCatalog() {
-  const showBuys = _moduleEnabled('suppliers') && !_teamAccessSession();
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const showBuys = _moduleEnabled('suppliers') && canFinance;
   await _ensureCompleteBusinessParts(['packages', 'reminders', 'students', ...(showBuys ? ['purchases'] : [])]);
   PKG_TYPES = await window.api.packageTypes.getAll();
   const lastBuys = showBuys ? _lastPurchasePrices() : new Map();
+  const policy = canFinance && typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
   const orphanGroups = typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [];
   const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
     <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
@@ -622,10 +688,18 @@ async function openServiceProductsCatalog() {
         <div class="svc-orphan-meta" style="font-size:11px;color:var(--text3)">${escapeHtml((g.students || []).slice(0, 4).join('، ') || '—')}${g.students?.length > 4 ? ` و ${fa(g.students.length - 4)} نفر دیگر` : ''}${g.sampleNote ? ` · ${escapeHtml(g.sampleNote)}` : ''}</div>
       </div>`).join('')}
   </div>` : '';
+  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined
+    ? `<div class="service-price-margin-banner">${_isTeamGuest()
+        ? _invoiceText('حداقل سود قابل قبول در تنظیمات وارد نشده است.', 'Minimum acceptable margin is not set in Settings.')
+        : `${_invoiceText('برای دیدن قیمت پیشنهادی کالاها، حداقل سود را', 'To see suggested product prices, set minimum margin')} <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">${_invoiceText('در تنظیمات وارد کن', 'in Settings')}</button>.`
+      }</div>`
+    : '';
   const rows = PKG_TYPES.length ? PKG_TYPES.map(pt => {
     const price = _pkgTypePrice(pt.price);
     const hint = _pkgTypeUnitHint(pt);
-    return `<div class="service-price-row">
+    const buyInfo = lastBuys.get(String(pt.id));
+    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct) : { rowClass: '', html: '' };
+    return `<div class="service-price-row${marginState.rowClass}" data-service-row="${pt.id}">
       <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
       <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
       ${_pkgUnitSelectHtml(pt, {
@@ -634,12 +708,14 @@ async function openServiceProductsCatalog() {
       })}
       <div class="service-price-amount">
         <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
-        ${lastBuys.has(String(pt.id)) ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(lastBuys.get(String(pt.id)).price)}</small>` : ''}
+        ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
+      ${marginState.html}
     </div>`;
   }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;
   openModal('خدمات و محصولات', `
     ${orphanSection}
+    ${unsetMarginBanner}
     <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
@@ -665,6 +741,7 @@ async function saveServiceProductPrice(id, price) {
   await window.api.packageTypes.update({ id, price: next });
   const pt = PKG_TYPES.find(x => x.id === id);
   if (pt) pt.price = next;
+  _refreshServiceCatalogRowMargin(id, next);
   showToast('قیمت ذخیره شد ✓', 'success');
 }
 
