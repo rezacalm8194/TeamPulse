@@ -7936,3 +7936,73 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 
 .todo-quick-hit.is-date-warning { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, var(--bg2)); }
 .todo-quick-hit.is-date-warning .is-date { font-weight: 700; }
+
+/* Compact new and edit task forms share the same schedule and section layout. */
+.todo-edit-modal .todo-edit-form,
+.tp-new-todo .todo-compact-form {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.todo-compact-form > .todo-compact-section,
+.todo-edit-form > .todo-compact-section {
+  margin-block: 0;
+}
+.todo-compact-time {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  min-inline-size: 0;
+}
+.todo-compact-time-title {
+  color: var(--text);
+  font-weight: 800;
+  margin-block-end: 4px;
+}
+.todo-compact-time-title small,
+.todo-shared-time-note {
+  color: var(--text2);
+  font-size: 11px;
+}
+.todo-compact-time-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(90px, .55fr);
+  align-items: end;
+  gap: 8px;
+}
+.todo-compact-time-grid .todo-date-quick-row,
+.todo-compact-time-grid .todo-date-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-block-end: 4px;
+}
+.todo-compact-time-grid .form-group {
+  min-inline-size: 0;
+  margin-block-end: 4px;
+}
+.todo-compact-time-grid .form-input { inline-size: 100%; }
+.todo-compact-section > summary > span:first-child { flex: 0 0 auto; }
+.todo-compact-section > summary .todo-acc-hint {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.todo-shared-time-note { display: none; }
+.todo-shared-time .todo-shared-time-note { display: block; margin-block-end: 8px; }
+.todo-shared-time [data-todo-shared-schedule],
+.todo-shared-time .tp-ff-grid:not(:has(.tp-ff-cell:not([data-todo-shared-schedule]))),
+.tp-new-todo.tp-form-collapsed .todo-compact-work-form {
+  display: none;
+}
+.todo-compact-work-form #todo-form-block { margin: 0; }
+@media (max-width: 700px) {
+  .todo-compact-time-grid { grid-template-columns: minmax(0, 1fr) minmax(90px, .55fr); }
+  .todo-compact-shortcuts { grid-column: 1 / -1; }
+  .todo-compact-time-grid .form-input { min-block-size: 40px; }
+  .todo-compact-section > summary { padding-inline: 8px; gap: 5px; }
+  body.modal-keyboard-open .todo-edit-modal .modal-actions {
+    inset-block-end: var(--vv-bottom-gap, 0px) !important;
+  }
+}

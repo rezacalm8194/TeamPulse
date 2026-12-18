@@ -716,3 +716,14 @@ test('quick draft is restored only in its workspace and cleared on close', () =>
   ctx._clearOpenTodoDraft();
   assert.equal(entries.size, 0);
 });
+
+test('only an unambiguous date or time field shares the visible task control', () => {
+  const ctx = load();
+  vm.runInContext(fn(todos, '_todoFormSharedScheduleFields'), ctx);
+  const date = { id: 'appointment', type: 'date' };
+  const time = { id: 'hour', type: 'time' };
+  const delivery = { id: 'delivery', type: 'date' };
+  assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([date, time])), [date, time]);
+  assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([date, delivery, time])), [time]);
+  assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([{ id: 'note', type: 'text' }])), []);
+});

@@ -548,28 +548,6 @@ function _confirmQuickStaffPick() {
 }
 
 
-// «کار جدید» یک پنجره‌ی یکپارچه است (۱۴۰۵/۰۹/۱۳): تب‌های «سریع/جزئیات» حذف شد.
-// خط بالا عنوان کار است (هر خط یک کار) و بقیه‌ی تنظیمات در «＋ جزئیات بیشتر» جمع شده.
-function _tpExtraSummary() {
-  const sum = document.getElementById('todo-extra-sum');
-  if (!sum) return;
-  const v = id => document.getElementById(id);
-  const sel = id => { const el = v(id); return el && el.selectedIndex > 0 ? (el.options[el.selectedIndex]?.text || '') : ''; };
-  const bits = [];
-  const time = v('todo-time')?.value || '';
-  if (time) bits.push('⏰ <span dir="ltr">' + escapeHtml(time) + '</span>');
-  const rep = v('todo-repeat')?.value || 'none';
-  if (rep !== 'none') bits.push('🔁 ' + escapeHtml(sel('todo-repeat')));
-  if ((parseInt(v('todo-remind')?.value || '0') || 0) > 0) bits.push('🔔 ' + escapeHtml(sel('todo-remind')));
-  const who = v('todo-assignee');
-  if (who && who.value) bits.push('👤 ' + escapeHtml(who.options[who.selectedIndex]?.text || ''));
-  if (String(v('todo-note')?.value || '').trim()) bits.push('📝 توضیحات');
-  const subs = (window._todoSubtaskDraft || []).length;
-  if (subs) bits.push('☑ ' + fa(subs) + ' ریزکار');
-  if (_parseMainTodayRank(v('todo-main-today-rank')?.value) > 0) bits.push('⭐ ۱-۳-۵');
-  if (v('todo-goal')?.value) bits.push('🎯 ' + escapeHtml(sel('todo-goal')));
-  sum.innerHTML = bits.length ? bits.map(b => '<span class="todo-extra-pill">' + b + '</span>').join('') : '<span class="todo-extra-hint">توضیحات، ساعت و تکرار، یادآوری، اولویت، مسئول</span>';
-}
 // ── راهنمای پنجره‌ی کار جدید (۱۴۰۵/۰۹/۱۹) ──
 // دکمه‌ی «؟» گوشه‌ی کادر؛ تا اولین باز شدن یک نقطه‌ی کوچک دارد. هر مثال با کلیک در کادر نوشته می‌شود.
 function _tpQuickHelpKey() { return 'tp_quick_help_seen' + (typeof _sbUser !== 'undefined' && _sbUser?.id ? '_' + _sbUser.id : ''); }
@@ -852,7 +830,7 @@ function _tpMentionPick(i) {
     if (vis && vis.value === 'private') vis.value = 'assignee';
     showToast('مسئول: ' + it.name, 'success');
   }
-  try { _tpExtraSummary(); } catch (_) {}
+  _tpExtraSummary();
   _updateQuickTodoPreview();
   try { _tpQuickAutoGrow(); } catch (_) {}
   ta.focus();
@@ -898,12 +876,6 @@ function _tpInitUnifiedTodoModal() {
   const _sendSync = () => ta.closest('.todo-quick-input')?.classList.toggle('has-text', !!ta.value.trim());
   ta.addEventListener('input', _sendSync);
   _sendSync();
-  const extra = document.getElementById('todo-extra');
-  if (extra) {
-    extra.addEventListener('input', _tpExtraSummary);
-    extra.addEventListener('change', _tpExtraSummary);
-    extra.addEventListener('click', () => setTimeout(_tpExtraSummary, 0));
-  }
   _tpQuickAutoGrow();
   _tpExtraSummary();
   setTimeout(() => ta.focus(), 30);
@@ -5291,6 +5263,7 @@ function _refreshTodoSubtaskDraftList() {
   if (!el) return;
   const list = Array.isArray(window._todoSubtaskDraft) ? window._todoSubtaskDraft : [];
   el.innerHTML = list.map(_todoSubtaskDraftRowHtml).join('') || '<div class="todo-subtask-empty">هنوز ریزکاری تعریف نشده</div>';
+  _tpExtraSummary();
 }
 
 function _persistTodoSubtasks(t) {
@@ -7061,6 +7034,7 @@ function _quickTodoSyncForm(items, ta, defaults) {
       : '';
     head.style.display = count > 1 ? '' : 'none';
   }
+  if (document.getElementById('todo-form-summary')) _tpExtraSummary();
   return { filled, active, total };
 }
 let _quickTodoCaretFrame;
@@ -7424,39 +7398,30 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
     <div class="form-group full" style="display:none" aria-hidden="true">
       <input class="form-input" id="todo-title" tabindex="-1">
     </div>
-    ${_todoFormBlockHtml(null)}
-    <details class="todo-extra" id="todo-extra" ${selectedAssigneeId || presetRank ? 'open' : ''}>
-      <summary><span class="todo-extra-title">＋ جزئیات بیشتر</span><span class="todo-extra-sum" id="todo-extra-sum"></span></summary>
-      <div class="todo-extra-body">
-    <div class="form-group full">
-      <label class="form-label">توضیحات</label>
-      <textarea class="form-input" id="todo-note" rows="2" placeholder="جزئیات..."></textarea>
-    </div>
-    ${_todoSubtaskEditorHtml()}
-    <div class="todo-sec" id="todo-sec-when">
-      <div class="todo-sec-title">زمان‌بندی</div>
-      <div id="todo-schedule-row" class="todo-when-row" style="display:grid">
-        <div class="form-group todo-when-date">
-          <label class="form-label todo-label-row">
-            تاریخ
-            <span class="todo-date-shortcuts">
-              <button type="button" onclick="_setTodoDateShortcut('today')">امروز</button>
-              <button type="button" onclick="_setTodoDateShortcut('tomorrow')">فردا</button>
-              <button type="button" onclick="_setTodoDateShortcut('nextweek')">هفته دیگر</button>
-            </span>
-          </label>
-          <input class="form-input jdate" id="todo-date" value="${dateStr||_tpTodoDefaultAddDay()||today}" placeholder="۱۴۰۳/۰۳/۱۵">
+    <div class="todo-compact-form">
+      <div class="todo-compact-time"><div class="todo-compact-time-title"><span>زمان</span> <small id="todo-shared-time-label" hidden>(یک بار، برای کار و فرم)</small></div>
+        <div id="todo-schedule-row" class="todo-compact-time-grid">
+
+          <div class="todo-compact-shortcuts todo-date-quick-row">
+            <button type="button" onclick="_setTodoDateShortcut('today')">امروز</button>
+            <button type="button" onclick="_setTodoDateShortcut('tomorrow')">فردا</button>
+            <button type="button" onclick="_setTodoDateShortcut('nextweek')">هفته دیگر</button>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="todo-date">تاریخ</label>
+            <input class="form-input jdate" id="todo-date" value="${dateStr||_tpTodoDefaultAddDay()||today}" placeholder="۱۴۰۳/۰۳/۱۵">
         </div>
         <div class="form-group">
           <label class="form-label">ساعت</label>
           <input class="form-input" id="todo-time" type="time" placeholder="09:00" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr">
         </div>
-        <div class="form-group">
-          <label class="form-label">مدت (دقیقه)</label>
-          <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="30" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
         </div>
+        <div id="todo-end-preview" class="todo-end-preview"></div>
       </div>
-      <div id="todo-end-preview" class="todo-end-preview"></div>
+      ${_todoFormBlockHtml(null)}
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>یادآوری و تکرار</span><span class="todo-acc-hint" id="todo-reminder-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
       <div class="todo-grid2">
         <div class="form-group">
           <label class="form-label">تکرار</label>
@@ -7489,7 +7454,34 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         <input type="hidden" id="todo-weekdays" value="">
       </div>
       <div id="notif-status" class="todo-notif-status">${('Notification' in window && Notification.permission==='granted') ? '' : '⚠️ نوتیفیکیشن غیرفعال است؛ یادآوری‌ها نمی‌رسند. <button type="button" onclick="_requestNotifPermission()">فعال‌سازی</button>'}</div>
+        </div>
+      </details>
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>ریزکارها</span><span class="todo-acc-hint" id="todo-subtasks-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
+          ${_todoSubtaskEditorHtml()}
+        </div>
+      </details>
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>مسئول و دسترسی</span><span class="todo-acc-hint" id="todo-access-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
+          <div class="todo-grid2">
+          <select class="form-input" id="todo-assignee" onchange="_updateQuickTodoPreview()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
+          <select class="form-input" id="todo-visibility"><option value="private" ${selectedAssigneeId ? '' : 'selected'}>فقط من</option><option value="assignee" ${selectedAssigneeId ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected">افراد انتخاب‌شده</option><option value="team">اعضای مجاز تیم</option></select>
+          </div>
+        </div>
+      </details>
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>بیشتر</span><span class="todo-acc-hint" id="todo-org-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
+    <div class="form-group full">
+      <label class="form-label">توضیحات</label>
+      <textarea class="form-input" id="todo-note" rows="2" placeholder="جزئیات..."></textarea>
     </div>
+        <div class="form-group">
+          <label class="form-label">مدت (دقیقه)</label>
+          <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="30" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
+        </div>
     <div class="todo-sec" id="todo-sec-type">
       <div class="form-group full" style="display:none">
         <label class="form-label">دسته‌بندی</label>
@@ -7506,13 +7498,8 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         </div>
       </div>
     </div>
-    <div class="todo-sec" id="todo-sec-more">
-      <div class="todo-sec-title">مسئول، دسترسی و هدف</div>
       <div class="form-group full">
-        <label class="form-label">مسئول و دسترسی</label>
         <div class="todo-grid2">
-          <select class="form-input" id="todo-assignee" onchange="_updateQuickTodoPreview()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
-          <select class="form-input" id="todo-visibility"><option value="private" ${selectedAssigneeId ? '' : 'selected'}>فقط من</option><option value="assignee" ${selectedAssigneeId ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected">افراد انتخاب‌شده</option><option value="team">اعضای مجاز تیم</option></select>
           <select class="form-input" id="todo-requires-report"><option value="none">گزارش لازم نیست</option><option value="optional">گزارش اختیاری</option><option value="required">گزارش الزامی</option></select>
           <select class="form-input" id="todo-requires-attachment"><option value="none">فایل لازم نیست</option><option value="optional">فایل اختیاری</option><option value="required">فایل الزامی</option></select>
         </div>
@@ -7529,9 +7516,9 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         <label class="form-label">مرتبط با هدف</label>
         <select class="form-input" id="todo-goal">${_buildGoalSelectOptions('')}</select>
       </div>
+        </div>
+      </details>
     </div>
-      </div>
-    </details>
     ${_todoGcalCheckboxHtml(_todoGcalRemembered(), true)}
   `, [
     {label: '+ ذخیره', cls: 'btn-primary', action: 'saveTodo()'},
@@ -7539,6 +7526,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   ], { overlayClass: 'tp-new-todo' + (window._todoFormDraft && window._todoFormDraft.form ? '' : ' tp-form-collapsed') });
   _invalidateQuickTodoSchedule();
   _startTodoDraft();
+  _bindCompactTodoModal();
   const quickInput = document.getElementById('todo-quick');
   quickInput?.addEventListener('compositionstart', _scheduleQuickTodoPreview);
   quickInput?.addEventListener('compositionend', _scheduleQuickTodoPreview);
@@ -7870,6 +7858,7 @@ async function saveTodo() {
     if (anyRemind && !quickItems.some(item => item.time)) {
       window._todoSaveInProgress = false;
       showToast('برای ارسال نوتیفیکیشن، ساعت کار را مشخص کن', 'error');
+      _focusTodoInvalidField('todo-time');
       return;
     }
     if (anyRemind && !(await _ensureReminderPushEnabled('notif-status'))) {
@@ -7917,6 +7906,7 @@ async function saveTodo() {
   if (meta.remindMin > 0 && !meta.time) {
     window._todoSaveInProgress = false;
     showToast('برای ارسال نوتیفیکیشن، ساعت کار را مشخص کن', 'error');
+    _focusTodoInvalidField('todo-time');
     return;
   }
   if (meta.remindMin > 0 && !(await _ensureReminderPushEnabled('notif-status'))) {
@@ -7984,91 +7974,42 @@ function openEditTodo(id) {
   }).join('');
 
   const repeatVal = t.repeat || 'none';
-  const editCategoryLabels = {clients:'مشتریان', routine:'روتین‌ها', general:'کاری', personal:'شخصی'};
-  const editPriorityLabels = {low:'پایین', medium:'متوسط', high:'بالا', urgent:'فوری'};
-  const editAssignee = (_db.staff || []).find(s => String(s.id) === String(t.assignee_id || ''));
-  const editAssigneeLabel = editAssignee ? _todoStaffName(editAssignee) : 'کار شخصی';
-  const editGoal = (_db.goals || []).find(g => String(g.id) === String(t.goal_id || ''));
-  const editGoalLabel = editGoal ? (editGoal.icon || '🎯') + ' ' + editGoal.title : 'بدون هدف';
   const editNotePreview = t.note ? escapeHtml(String(t.note).replace(/\s+/g, ' ').slice(0, 110)) : 'افزودن توضیحات...';
-  const editReportLabels = {none:'گزارش لازم نیست', optional:'گزارش اختیاری', required:'گزارش الزامی'};
-  const editAttachLabels = {none:'بدون فایل', optional:'فایل اختیاری', required:'فایل الزامی'};
-  const editExtraSummary = [
-    editReportLabels[t.requires_report || 'none'] || 'گزارش لازم نیست',
-    t.requires_approval ? 'تأیید مدیر فعال' : 'بدون تأیید مدیر',
-    editAttachLabels[t.requires_attachment || 'none'] || 'بدون فایل'
-  ].join(' • ');
-
   openModal('✏️ ویرایش کار', `
     <div class="todo-edit-form">
-      <section class="todo-edit-section">
-        <div class="todo-edit-section-title"><span>اطلاعات اصلی</span><small>چه کاری؟ چه کسی؟</small></div>
         <div class="form-group full">
           <label class="form-label">عنوان کار *</label>
           <input class="form-input" id="todo-title" value="${escapeHtml(t.title)}" oninput="_tpCustomerSuggestRefresh()" autofocus>
         </div>
-        <details class="todo-note-disclosure">
-          <summary>
-            <span>جزئیات</span>
-            <span class="todo-note-preview">${editNotePreview}</span>
-            <span class="todo-acc-chevron">⌄</span>
-          </summary>
-          <div class="todo-note-body">
-            <textarea class="form-input" id="todo-note" rows="2" placeholder="جزئیات...">${escapeHtml(t.note||'')}</textarea>
-          </div>
-        </details>
-        ${_todoFormBlockHtml(t)}
-        ${_todoSubtaskEditorHtml()}
-        <div class="todo-edit-grid-2">
-          <div class="form-group">
-            <label class="form-label">مسئول انجام</label>
-            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()"><option value="">کار شخصی من</option>${(_db.staff||[]).filter(staffIsPersonnel).map(s=>`<option value="${s.id}" ${String(t.assignee_id||'')===String(s.id)?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">سطح دسترسی</label>
-            <select class="form-input" id="todo-visibility"><option value="private" ${(t.visibility||'private')==='private'?'selected':''}>فقط من</option><option value="assignee" ${t.visibility==='assignee'?'selected':''}>فقط مسئول انجام</option><option value="selected" ${t.visibility==='selected'?'selected':''}>افراد انتخاب‌شده</option><option value="team" ${t.visibility==='team'?'selected':''}>اعضای مجاز تیم</option></select>
-          </div>
-        </div>
-        <div class="form-group full">
-          <label class="form-label">مشتری مرتبط</label>
-          <div id="tp-cust-suggest"></div>
-          <div id="tp-cust-box" class="tp-cust-box" data-quick="0">${_tpCustomerPickerInner()}</div>
-          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">این کار روی ستون همین مشتری در «امور مشتریان» دیده می‌شود.</div>
-        </div>
-      </section>
+      <div class="todo-compact-time"><div class="todo-compact-time-title"><span>زمان</span> <small id="todo-shared-time-label" hidden>(یک بار، برای کار و فرم)</small></div>
+        <div class="todo-compact-time-grid">
 
-      <section class="todo-edit-section">
-        <div class="todo-edit-section-title"><span>زمان‌بندی</span><small>چه زمانی؟ چگونه تکرار شود؟</small></div>
-        <div class="todo-edit-grid-3">
-          <div class="form-group">
-            <label class="form-label">شماره اولویت امروز</label>
-            <select class="form-input" id="todo-main-today-rank">
-              ${_todo135RankSelectHtml(t.main_today_rank)}
-            </select>
-            <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:5px;line-height:1.6">اگر تاریخ کار امروز باشد، با همین شماره بالای لیست امروز می‌آید.</div>
+          <div class="todo-compact-shortcuts todo-date-quick-row">
+            <button type="button" onclick="_setTodoDateShortcut('today')">امروز</button>
+            <button type="button" onclick="_setTodoDateShortcut('tomorrow')">فردا</button>
+            <button type="button" onclick="_setTodoDateShortcut('nextweek')">هفته دیگر</button>
           </div>
           <div class="form-group">
-            <label class="form-label">تاریخ</label>
-            <div class="todo-date-quick-row">
-              <button type="button" onclick="_setTodoDateShortcut('today')">امروز</button>
-              <button type="button" onclick="_setTodoDateShortcut('tomorrow')">فردا</button>
-              <button type="button" onclick="_setTodoDateShortcut('nextweek')">هفته دیگر</button>
-            </div>
+            <label class="form-label" for="todo-date">تاریخ</label>
             <input class="form-input jdate" id="todo-date" value="${escapeHtml(t.date_jalali||'')}">
           </div>
           <div class="form-group">
             <label class="form-label">ساعت</label>
             <input class="form-input" id="todo-time" type="time" value="${t.time||''}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr">
           </div>
-          <div class="form-group">
-            <label class="form-label">مدت انجام</label>
-            <div style="display:flex;align-items:center;gap:6px">
-              <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="${_todoDurationMinutes(t)||30}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
-              <span style="font-size:11px;color:var(--text3);white-space:nowrap">دقیقه</span>
-            </div>
-          </div>
         </div>
         <div id="todo-end-preview" class="todo-edit-summary-line">با انتخاب ساعت، زمان پایان نمایش داده می‌شود</div>
+      </div>
+        <div class="form-group full">
+          <label class="form-label">مشتری مرتبط</label>
+          <div id="tp-cust-suggest"></div>
+          <div id="tp-cust-box" class="tp-cust-box" data-quick="0">${_tpCustomerPickerInner()}</div>
+          <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:5px">این کار روی ستون همین مشتری در «امور مشتریان» دیده می‌شود.</div>
+        </div>
+      ${_todoFormBlockHtml(t)}
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>یادآوری و تکرار</span><span class="todo-acc-hint" id="todo-reminder-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
         <div class="todo-edit-grid-2">
           <div class="form-group">
             <label class="form-label">تکرار</label>
@@ -8100,11 +8041,58 @@ function openEditTodo(id) {
           <div style="display:flex;gap:6px;flex-wrap:wrap">${weekBtns}</div>
           <input type="hidden" id="todo-weekdays" value="${t.weekdays||''}">
         </div>
-      </section>
-
-      <details class="todo-edit-accordion">
-        <summary><span>سازمان‌دهی</span><span class="todo-acc-hint" id="todo-org-summary">${editCategoryLabels[t.category || 'general'] || 'کاری'} • اولویت ${editPriorityLabels[t.priority || 'medium'] || 'متوسط'} • ${escapeHtml(editGoalLabel)}</span><span class="todo-acc-chevron">⌄</span></summary>
+        </div>
+      </details>
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>ریزکارها</span><span class="todo-acc-hint" id="todo-subtasks-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
         <div class="todo-edit-accordion-body">
+          ${_todoSubtaskEditorHtml()}
+        </div>
+      </details>
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>مسئول و دسترسی</span><span class="todo-acc-hint" id="todo-access-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
+        <div class="todo-edit-grid-2">
+          <div class="form-group">
+            <label class="form-label">مسئول انجام</label>
+            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()"><option value="">کار شخصی من</option>${(_db.staff||[]).filter(staffIsPersonnel).map(s=>`<option value="${s.id}" ${String(t.assignee_id||'')===String(s.id)?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">سطح دسترسی</label>
+            <select class="form-input" id="todo-visibility"><option value="private" ${(t.visibility||'private')==='private'?'selected':''}>فقط من</option><option value="assignee" ${t.visibility==='assignee'?'selected':''}>فقط مسئول انجام</option><option value="selected" ${t.visibility==='selected'?'selected':''}>افراد انتخاب‌شده</option><option value="team" ${t.visibility==='team'?'selected':''}>اعضای مجاز تیم</option></select>
+          </div>
+        </div>
+        </div>
+      </details>
+      <details class="todo-edit-accordion todo-compact-section">
+        <summary><span>بیشتر</span><span class="todo-acc-hint" id="todo-org-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="todo-edit-accordion-body">
+        <details class="todo-note-disclosure">
+          <summary>
+            <span>جزئیات</span>
+            <span class="todo-note-preview">${editNotePreview}</span>
+            <span class="todo-acc-chevron">⌄</span>
+          </summary>
+          <div class="todo-note-body">
+            <textarea class="form-input" id="todo-note" rows="2" placeholder="جزئیات...">${escapeHtml(t.note||'')}</textarea>
+          </div>
+        </details>
+          <div class="todo-edit-grid-2">
+          <div class="form-group">
+            <label class="form-label">مدت انجام</label>
+            <div style="display:flex;align-items:center;gap:6px">
+              <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="${_todoDurationMinutes(t)||30}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
+              <span style="font-size:11px;color:var(--text3);white-space:nowrap">دقیقه</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">شماره اولویت امروز</label>
+            <select class="form-input" id="todo-main-today-rank">
+              ${_todo135RankSelectHtml(t.main_today_rank)}
+            </select>
+            <div class="tp-desc" style="font-size:10px;color:var(--text3);margin-top:5px;line-height:1.6">اگر تاریخ کار امروز باشد، با همین شماره بالای لیست امروز می‌آید.</div>
+          </div>
+          </div>
           <div class="todo-edit-subgrid">
             <div class="form-group">
               <label class="form-label">دسته‌بندی</label>
@@ -8125,12 +8113,7 @@ function openEditTodo(id) {
             <label class="form-label">مرتبط با هدف (اختیاری)</label>
             <select class="form-input" id="todo-goal" onchange="_refreshTodoOrgSummary()">${_buildGoalSelectOptions(t.goal_id||'')}</select>
           </div>
-        </div>
-      </details>
-
-      <details class="todo-edit-accordion">
-        <summary><span>تنظیمات تکمیلی</span><span class="todo-acc-hint" id="todo-extra-summary">${escapeHtml(editExtraSummary)}</span><span class="todo-acc-chevron">⌄</span></summary>
-        <div class="todo-edit-accordion-body">
+          <div class="todo-acc-hint" id="todo-extra-summary"></div>
           <div class="todo-edit-grid-2">
             <div class="form-group">
               <label class="form-label">گزارش انجام کار</label>
@@ -8158,7 +8141,10 @@ function openEditTodo(id) {
     {label: '💾 ذخیره', cls: 'btn-primary', action: 'updateTodo(' + id + ')'},
     {label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()'},
   ], { overlayClass: 'todo-edit-modal' });
+  _bindCompactTodoModal();
+  _refreshTodoSharedTime(true);
   _startTodoDraft(id, t);
+  _tpExtraSummary();
   setTimeout(() => { initDatePickers(); _updateTodoEndPreview(); }, 50);
 }
 
@@ -8180,7 +8166,10 @@ function _setTodoDateShortcut(when) {
     targetJalali = _formatJalali(...j);
   }
   const inp = document.getElementById('todo-date');
-  if (inp && targetJalali) inp.value = targetJalali;
+  if (inp && targetJalali) {
+    inp.value = targetJalali;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
 }
 
 
@@ -8190,8 +8179,100 @@ function _suggestTodoVisibilityForAssignee() {
   if (!visibility) return;
   if (assignee && (!visibility.value || visibility.value === 'private')) visibility.value = 'assignee';
   if (!assignee && visibility.value === 'assignee') visibility.value = 'private';
+  _tpExtraSummary();
 }
 
+
+function _tpExtraSummary() {
+  if (!document.getElementById('todo-reminder-summary')) return;
+  const field = id => document.getElementById('todo-' + id);
+  const selected = id => {
+    const select = field(id);
+    const label = select?.options?.[select.selectedIndex]?.text || '';
+    return _tpIsEn() ? (window.TP_I18N_EN?.tr(label) || label) : label;
+  };
+  const set = (id, value) => {
+    const el = field(id);
+    if (el) el.textContent = value;
+  };
+  set('reminder-summary', [selected('remind'), selected('repeat')].filter(Boolean).join(' · '));
+  const subtasks = window._todoSubtaskDraft || [];
+  const done = subtasks.filter(t => t.done).length;
+  set('subtasks-summary', _tpIsEn() ? (subtasks.length ? done + ' of ' + subtasks.length + ' done' : 'None')
+    : (subtasks.length ? fa(done) + ' از ' + fa(subtasks.length) + ' انجام شده' : 'ندارد'));
+  set('access-summary', [field('assignee')?.value ? selected('assignee') : (_tpIsEn() ? 'Me' : 'خودم'), selected('visibility')].filter(Boolean).join(' · '));
+  const formSummary = field('form-summary');
+  if (formSummary) {
+    const form = window._todoFormDraft?.form;
+    const fields = form?.fields || [];
+    const filled = fields.filter(f => field('ff-' + f.id)?.value.trim()).length;
+    const count = _tpIsEn() ? filled + ' of ' + fields.length + ' filled' : fa(filled) + ' از ' + fa(fields.length) + ' پر شده';
+    formSummary.textContent = form ? form.name + ' — ' + count : 'بدون فرم';
+  }
+  _refreshTodoOrgSummary();
+  _refreshTodoExtraSummary();
+}
+
+function _todoSharedScheduleActive() {
+  return !document.getElementById('todo-quick')?.value.trim();
+}
+
+function _refreshTodoSharedTime(loadForm = false) {
+  const modal = document.getElementById('modal-overlay');
+  if (!modal) return;
+  const shared = _todoSharedScheduleActive();
+  modal.classList.toggle('todo-shared-time', shared);
+  const fields = modal.querySelectorAll('[data-todo-shared-schedule] .todo-ff');
+  const label = document.getElementById('todo-shared-time-label');
+  if (label) label.hidden = !shared || !fields.length;
+  if (!loadForm || !shared || !modal.classList.contains('todo-edit-modal')) return;
+  for (const kind of ['date', 'time']) {
+    const input = document.getElementById('todo-' + kind);
+    if (!input) continue;
+    const linked = modal.querySelector('[data-todo-shared-schedule="' + kind + '"] .todo-ff');
+    const normalize = kind === 'date' ? _todoFormNormDate : _todoFormNormTime;
+    input.dataset.todoBaseSchedule ??= input.value;
+    input.value = (linked && normalize(linked.value)) || input.dataset.todoBaseSchedule;
+  }
+}
+
+function _bindCompactTodoModal() {
+  const modal = document.getElementById('modal-overlay');
+  if (!modal) return;
+  const sync = event => {
+    const field = event.target;
+    if (field.id === 'todo-quick') {
+      if (_todoSharedScheduleActive() !== modal.classList.contains('todo-shared-time')) _refreshTodoSharedTime();
+      return;
+    }
+    const kind = field.id === 'todo-date' ? 'date' : field.id === 'todo-time' ? 'time' : '';
+    if (kind && _todoSharedScheduleActive()) {
+      field.dataset.todoBaseSchedule = field.value;
+      const linked = modal.querySelector('[data-todo-shared-schedule="' + kind + '"] .todo-ff');
+      if (linked && linked.value !== field.value) {
+        linked.value = field.value;
+        window._tpFormTouched = true;
+        _tpQuickFormMarkMissing();
+      }
+    }
+    _tpExtraSummary();
+  };
+  modal.addEventListener('input', sync, true);
+  modal.addEventListener('change', sync, true);
+  _refreshTodoSharedTime();
+  _tpExtraSummary();
+}
+
+function _focusTodoInvalidField(id) {
+  const field = document.getElementById(id);
+  if (!field) return;
+  for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+    if (parent.tagName === 'DETAILS') parent.open = true;
+    if (parent.id === 'modal-overlay') break;
+  }
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'nearest' });
+}
 
 function _refreshTodoOrgSummary() {
   const el = document.getElementById('todo-org-summary');
@@ -8202,7 +8283,25 @@ function _refreshTodoOrgSummary() {
   const priority = document.getElementById('todo-priority')?.value || 'medium';
   const goal = document.getElementById('todo-goal');
   const goalText = goal?.value ? (goal.options[goal.selectedIndex]?.text || 'هدف انتخاب‌شده') : 'بدون هدف';
-  el.textContent = (catLabels[cat] || 'کاری') + ' • اولویت ' + (priorityLabels[priority] || 'متوسط') + ' • ' + goalText;
+  const duration = document.getElementById('todo-duration')?.value;
+  const rank = document.getElementById('todo-main-today-rank')?.value;
+  const en = _tpIsEn();
+  const enCategories = { clients: 'Clients', routine: 'Routine', general: 'Work', personal: 'Personal' };
+  const enPriorities = { low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
+  const bits = en ? [enCategories[cat] || 'Work', (enPriorities[priority] || 'Medium') + ' priority']
+    : [catLabels[cat] || 'کاری', 'اولویت ' + (priorityLabels[priority] || 'متوسط')];
+  if (duration) bits.push(en ? duration + ' min' : fa(duration) + ' دقیقه');
+  if (goal?.value) bits.push(goalText);
+  if (Number(rank) > 0) bits.push(en ? 'Rank ' + rank : 'شماره ' + fa(rank));
+  if (document.getElementById('todo-note')?.value.trim()) bits.push(en ? 'Notes' : 'توضیحات');
+  for (const id of ['todo-requires-report', 'todo-requires-attachment']) {
+    const select = document.getElementById(id);
+    if (!select?.value || select.value === 'none') continue;
+    const label = select.options[select.selectedIndex]?.text || '';
+    bits.push(en ? (window.TP_I18N_EN?.tr(label) || label) : label);
+  }
+  if (document.getElementById('todo-requires-approval')?.checked) bits.push(en ? 'Approval' : 'تأیید مدیر');
+  el.textContent = bits.join(' · ');
 }
 
 
@@ -8295,7 +8394,7 @@ async function updateTodo(id) {
   if (!t) { _checkOpenTodoDraftConflict(); return; }
   if (!_todoCanEdit(t)) { showToast('برای ویرایش این کار دسترسی نداری', 'error'); return; }
   const title = document.getElementById('todo-title')?.value.trim();
-  if (!title) { showToast('عنوان را وارد کنید', 'error'); return; }
+  if (!title) { showToast('عنوان را وارد کنید', 'error'); _focusTodoInvalidField('todo-title'); return; }
   const repeat = document.getElementById('todo-repeat')?.value || 'none';
   const weekdays = repeat === 'custom_weekdays'
     ? (document.getElementById('todo-weekdays')?.value || '')
@@ -8309,6 +8408,7 @@ async function updateTodo(id) {
   const normalizedMainTodayRank = _jalaliKey(dateJalali) === _jalaliToday() ? mainTodayRank : 0;
   if (remindMin > 0 && !time) {
     showToast('برای ارسال نوتیفیکیشن، ساعت کار را مشخص کن', 'error');
+    _focusTodoInvalidField('todo-time');
     return;
   }
   if (remindMin > 0 && !(await _ensureReminderPushEnabled())) return;
@@ -9020,12 +9120,13 @@ function _todoFormBlockHtml(t) {
     ? `<button type="button" onclick="_openTodoFormsManager(true)" style="margin-right:auto;font-size:10px;padding:2px 8px;border-radius:5px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font)">مدیریت فرم‌ها</button>`
     : '';
   const closeBtn = !t ? `<button type="button" class="tp-form-close" onclick="_tpQuickCloseForm()" aria-label="برداشتن فرم" title="برداشتن فرم از این کار">×</button>` : '';
-  return `<div class="form-group full" id="todo-form-block" style="border:1px solid rgba(124,106,247,.28);border-radius:10px;padding:10px;background:rgba(124,106,247,.045)">
+  return `<details class="todo-edit-accordion todo-compact-section todo-compact-work-form"><summary><span>فرم</span><span class="todo-acc-hint" id="todo-form-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
+  <div class="form-group full" id="todo-form-block" style="border:1px solid rgba(124,106,247,.28);border-radius:10px;padding:10px;background:rgba(124,106,247,.045)">
     <label class="form-label" style="display:flex;align-items:center;gap:6px">📝 فرم کار${typeof tpHint === 'function' ? ' ' + tpHint('موارد غیر اختیاری اگر تا شب قبل از انجام کار پر نشوند، یادآوری «اطلاعات ناقص» می‌آید؛ ذخیره بدون آن‌ها هم ممکن است. اینکه کدام مورد زیر عنوان کار در فهرست دیده شود از «مدیریت فرم‌ها» تنظیم می‌شود.') : ''} ${manageBtn}${closeBtn}</label>
     <select class="form-input" id="todo-form-select" onchange="_onTodoFormSelect(this.value)">${options}</select>
     ${t ? '' : '<div id="todo-form-person" class="todo-form-person" style="display:none"></div>'}
     <div id="todo-form-fields" style="margin-top:8px" oninput="_tpQuickFormInput(event)" onchange="_tpQuickFormInput(event)">${_todoFormFieldsHtml()}</div>
-  </div>`;
+  </div></details>`;
 }
 
 function _todoFormInputHtml(f, value) {
@@ -9060,19 +9161,31 @@ function _todoFormExtraRowHtml(x) {
 function _tpFormIsWhenField(f) {
   return f.type === 'date' || f.type === 'time' || f.type === 'number' || /مبلغ|بیعانه|قیمت|هزینه|پرداخت/.test(String(f.label || ''));
 }
+function _todoFormSharedScheduleFields(fields) {
+  // The form schema has no schedule-role flag. Keep every control visible when
+  // several fields can feed the same task date or time.
+  return ['date', 'time'].flatMap(type => {
+    const matches = fields.filter(field => field.type === type);
+    return matches.length === 1 ? matches : [];
+  });
+}
+
 function _todoFormFieldsHtml() {
   const d = window._todoFormDraft;
   if (!d || !d.form) return '';
   const all = d.form.fields || [];
   const anyRequired = all.some(f => f.required);
-  const cell = f => `<div class="form-group tp-ff-cell${f.type === 'textarea' ? ' is-wide' : ''}">
+  const shared = _todoFormSharedScheduleFields(all);
+  const cell = f => `<div class="form-group tp-ff-cell${f.type === 'textarea' ? ' is-wide' : ''}"${shared.includes(f) ? ' data-todo-shared-schedule="' + f.type + '"' : ''}>
       <label class="form-label tp-ff-label" for="${escapeHtml('todo-ff-' + f.id)}"><span>${escapeHtml(f.label)}${anyRequired && !f.required ? ' <i class="tp-ff-opt">اختیاری</i>' : ''}</span></label>
       ${_todoFormInputHtml(f, d.values?.[f.id] || '')}
     </div>`;
   const who = all.filter(f => !_tpFormIsWhenField(f));
   const when = all.filter(f => _tpFormIsWhenField(f));
   const group = (title, list) => list.length ? `${who.length && when.length ? `<div class="tp-ff-group-title">${title}</div>` : ''}<div class="tp-ff-grid">${list.map(cell).join('')}</div>` : '';
-  return `${group('مشخصات', who)}${group('زمان و مبلغ', when)}
+  const sharedNote = shared.length === 2 ? 'تاریخ و ساعت، همان زمان کار (بالا)'
+    : shared[0]?.type === 'date' ? 'تاریخ، همان زمان کار (بالا)' : 'ساعت، همان زمان کار (بالا)';
+  return `${shared.length ? '<div class="todo-shared-time-note">' + sharedNote + '</div>' : ''}${group('مشخصات', who)}${group('زمان و مبلغ', when)}
     <div id="todo-ff-link"></div>
     <div id="todo-ff-extras">${(d.extra || []).map(_todoFormExtraRowHtml).join('')}</div>
     <button type="button" class="tp-ff-add-extra" onclick="_todoFormAddExtra()">+ آیتم دیگر</button>`;
@@ -9082,6 +9195,8 @@ function _todoFormRenderFields() {
   const box = document.getElementById('todo-form-fields');
   if (box) box.innerHTML = _todoFormFieldsHtml();
   if (box && typeof attachJalaliDatePicker === 'function') box.querySelectorAll('.jdate').forEach(el => attachJalaliDatePicker(el));
+  _refreshTodoSharedTime(true);
+  _tpExtraSummary();
   if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
   if (typeof _tpQuickFormMarkMissing === 'function') _tpQuickFormMarkMissing();
 }
@@ -10805,7 +10920,7 @@ function _tpQuickToggleForm() {
   _tpFormRowSync();
   setTimeout(() => {
     const sel = document.getElementById('todo-form-select');
-    if (sel) sel.focus();
+    if (sel) _focusTodoInvalidField('todo-form-select');
   }, 0);
 }
 
