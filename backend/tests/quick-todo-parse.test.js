@@ -12,7 +12,7 @@ function fn(source, name) {
   const match = new RegExp(`(?:async\\s+)?function ${name}\\(`).exec(source);
   assert.ok(match, name);
   let depth = 0;
-  for (let i = source.indexOf('{', match.index); i < source.length; i++) {
+  for (let i = source.indexOf(') {', match.index) + 2; i < source.length; i++) {
     if (source[i] === '{') depth++;
     if (source[i] === '}' && --depth === 0) return source.slice(match.index, i + 1);
   }
@@ -576,4 +576,154 @@ test('dash-separated shopping list and quantities are not hours (1405/09/19)', (
   assert.equal(ctx._parseQuickTodos('جلسه 17 با تیم', d)[0].time, '17:00');
   // «A-B» بدون فاصله یک مورد است
   assert.deepEqual([...ctx._parseQuickTodos('خرید: کابل USB-C، شارژر', d)[0].subtasks], ['کابل USB-C', 'شارژر']);
+});
+
+test('quick todo recognizes Gregorian month names with a fixed local today', () => {
+  const ctx = load();
+  const opts = { todayJalali: '۱۴۰۵/۰۹/۲۷' }; // 18 December 2026
+  const greg = (y, m, d) => ctx._formatJalali(...ctx.gregorianToJalali(y, m, d));
+  for (const date of ['۲۹ دسامبر', '۲۹ام دسامبر', 'بیست و نهم دسامبر', 'December 29', '29 Dec', '۲۹ دسامبر ۲۰۲۶']) {
+    const [item] = ctx._parseQuickTodos('پیگیری ' + date, opts);
+    assert.equal(item.dateJalali, greg(2026, 12, 29), date);
+    assert.equal(item.title, 'پیگیری', date);
+  }
+  for (const [date, expected] of [['29 Dec 2027', greg(2027, 12, 29)], ['۱۰ مه', greg(2027, 5, 10)], ['۱۰ دی', ctx._formatJalali(1405, 10, 10)]]) {
+    const [item] = ctx._parseQuickTodos('پیگیری ' + date, opts);
+    assert.equal(item.dateJalali, expected, date);
+  }
+  for (const phrase of ['۳۱ نوامبر پیگیری', '۳۰ فوریه پیگیری', 'تاریخ ۳۲ پیگیری']) {
+    const [item] = ctx._parseQuickTodos(phrase, opts);
+    assert.equal(item.dateWarning, true, phrase);
+    assert.equal(item.dateExplicit, false, phrase);
+  }
+  for (const phrase of ['می‌خواهم ۵ تا بخرم', 'پیگیری ۱۰ می‌خواهم']) {
+    const [item] = ctx._parseQuickTodos(phrase, opts);
+    assert.equal(item.dateWarning, false, phrase);
+    assert.equal(item.dateExplicit, false, phrase);
+  }
+  // عدد ساعت روز ماه نیست، و «می» پیش از فعل ماه نیست.
+  for (const phrase of ['ساعت ۱۰ می رم بانک', 'فردا ساعت ۱۰ می رم بانک', 'ساعت ۱۰ دی رو ببین']) {
+    const [item] = ctx._parseQuickTodos(phrase, opts);
+    assert.equal(item.time, '10:00', phrase);
+    assert.notEqual(item.dateJalali, greg(2027, 5, 10), phrase);
+  }
+  assert.equal(ctx._parseQuickTodos('۱۰ می جلسه', opts)[0].dateJalali, greg(2027, 5, 10));
+});
+
+test('typing queues one preview and saving flushes the latest text', () => {
+  const ctx = load();
+  const field = { value: '' };
+  let queued = null;
+  let parsed = 0;
+  Object.assign(ctx, {
+    document: { getElementById: id => id === 'todo-quick' ? field : null },
+    setTimeout(cb, delay) { assert.equal(delay, 250); queued = cb; return 1; },
+    clearTimeout() { queued = null; },
+    window: {},
+  });
+  const parse = ctx._parseQuickTodos;
+  ctx._parseQuickTodos = (...args) => { parsed++; return parse(...args); };
+  ctx._quickTodoDefaultsFromForm = () => ({ todayJalali: TODAY });
+  ctx._quickTodoApplyFormTitles = items => items;
+  ctx._updateQuickTodoPreview = () => {
+    vm.runInContext('clearTimeout(_quickTodoPreviewTimer); _quickTodoPreviewTimer = null;', ctx);
+    return ctx._parseQuickTodos(field.value, ctx._quickTodoDefaultsFromForm());
+  };
+  ctx._scheduleQuickTodoPreview({ target: field, isComposing: true });
+  assert.equal(queued, null);
+  for (const word of ['پی', 'پیگیری', 'پیگیری فردا']) {
+    field.value = word;
+    ctx._scheduleQuickTodoPreview({ target: field });
+  }
+  assert.equal(parsed, 0);
+  assert.equal(typeof queued, 'function');
+  assert.equal(ctx._collectQuickTodosForSave()[0].title, 'پیگیری');
+  assert.equal(parsed, 1);
+  assert.equal(queued, null);
+});
+
+test('server data arriving during todo editing waits to rebuild the list', () => {
+  const window = { scrollTo() {} };
+  let fields = [];
+  const host = { scrollTop: 16, querySelectorAll: () => fields, contains: () => true };
+  let open = true;
+  let refreshes = 0;
+  const document = {
+    querySelector: () => open ? {} : null,
+    getElementById: () => host,
+    documentElement: { scrollTop: 0 },
+    activeElement: { tagName: 'TEXTAREA', matches: () => true, value: 'پیش‌نویس', selectionStart: 2 },
+  };
+  const ctx = vm.createContext({
+    currentPage: 'todolist', _todoActiveTab: 'mine', document, window, Date,
+    renderTodoList: () => { refreshes++; },
+    requestAnimationFrame: cb => cb(),
+    setTimeout: cb => { cb(); return 1; }, clearTimeout() {},
+  });
+  for (const name of ['_todoPageHasUnfinishedInput', '_canAutoRefresh', '_refreshUiAfterServerLoad', '_scheduleTodoUiRefreshAfterEditing']) {
+    vm.runInContext(fn(app, name), ctx);
+  }
+  vm.runInContext('let _todoUiRefreshAfterEditingTimer;', ctx);
+  ctx._refreshUiAfterServerLoad(true, { force: true });
+  assert.equal(refreshes, 0);
+  assert.equal(document.activeElement.value, 'پیش‌نویس');
+  assert.equal(document.activeElement.selectionStart, 2);
+  assert.equal(window._todoListServerRefreshPending, true);
+  open = false;
+  fields = [{ value: 'پیش‌نویس', defaultValue: '' }];
+  document.activeElement = null;
+  ctx._scheduleTodoUiRefreshAfterEditing();
+  assert.equal(refreshes, 0);
+  fields[0].value = '';
+  ctx._scheduleTodoUiRefreshAfterEditing();
+  ctx._refreshUiAfterServerLoad(false, { force: true });
+  assert.equal(refreshes, 1);
+  assert.equal(host.scrollTop, 16);
+});
+
+test('quick draft is restored only in its workspace and cleared on close', () => {
+  const entries = new Map();
+  const localStorage = {
+    getItem: key => entries.get(key),
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+  let workspace = 'A';
+  let field = { id: 'todo-quick', value: '', selectionStart: 2, selectionEnd: 2 };
+  let overlay = { isConnected: true, querySelector: () => null, querySelectorAll: () => [field], contains: el => el === field, addEventListener() {} };
+  const ctx = load();
+  Object.assign(ctx, {
+    localStorage,
+    document: { getElementById: () => overlay, get activeElement() { return field; }, addEventListener() {} },
+    window: { addEventListener() {} },
+    _sbUser: { id: 'actor' }, _workspaceOwnerId: () => 'owner', _currentAccountId: () => workspace,
+    requestAnimationFrame() {}, setInterval() {}, clearInterval() {},
+  });
+  vm.runInContext(fn(app, '_dataFingerprint'), ctx);
+  ctx._startTodoDraft();
+  field.value = 'پیگیری فردا';
+  ctx._persistOpenTodoDraft();
+  assert.equal(entries.size, 1);
+  overlay.isConnected = false;
+  overlay = { ...overlay, isConnected: true };
+  field = { ...field, value: '' };
+  workspace = 'B';
+  ctx._startTodoDraft();
+  assert.equal(field.value, '');
+  workspace = 'A';
+  ctx._startTodoDraft();
+  assert.equal(field.value, 'پیگیری فردا');
+  ctx._clearOpenTodoDraft();
+  assert.equal(entries.size, 0);
+});
+
+test('only an unambiguous date or time field shares the visible task control', () => {
+  const ctx = load();
+  vm.runInContext(fn(todos, '_todoFormSharedScheduleFields'), ctx);
+  const date = { id: 'appointment', type: 'date' };
+  const time = { id: 'hour', type: 'time' };
+  const delivery = { id: 'delivery', type: 'date' };
+  assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([date, time])), [date, time]);
+  assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([date, delivery, time])), [time]);
+  assert.deepEqual(Array.from(ctx._todoFormSharedScheduleFields([{ id: 'note', type: 'text' }])), []);
 });
