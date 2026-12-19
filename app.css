@@ -8848,3 +8848,9 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .pls-name { flex: 1 1 auto; min-inline-size: 0; color: var(--text); }
 .pls-name small { color: var(--text3); }
 .pls-price { color: var(--accent2); white-space: nowrap; font-size: 12px; }
+.svc-ai-photo-btn, .sup-ai-advisor-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); }
+.svc-imp-ai-status { font-size: 12px; line-height: 1.7; margin-block-end: 6px; }
+.svc-imp-ai-status:empty { display: none; }
+.habit-coach-badge.is-danger { color: var(--red); background: rgba(239,68,68,.14); }
+.habit-coach-badge.is-ok { color: var(--green); background: rgba(62,207,142,.14); }
+.habit-coach-badge.is-warn { color: var(--amber); background: rgba(245,158,11,.14); }
