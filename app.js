@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc56cf415d6';
+const TP_ASSET_V = 'tpfd1cab6f16';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -191,6 +191,98 @@ function _syncReceiptAccountSelection(prefix) {
   }
   _syncReceiptAccountWarn(prefix);
 }
+const _RECEIPT_METHOD_PRESETS = ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی'];
+function _receiptMethodChipsHtml(prefix, { chequeOnly = false, includeCheque = true } = {}) {
+  const active = chequeOnly ? 'cheque' : 'کارت‌به‌کارت';
+  const chips = [
+    ...(!chequeOnly ? [
+      { key: 'کارت‌به‌کارت', label: 'کارت‌به‌کارت' },
+      { key: 'کارت‌خوان', label: 'کارت‌خوان' },
+      { key: 'نقدی', label: 'نقدی' },
+    ] : []),
+    ...(includeCheque ? [{ key: 'cheque', label: 'چک صیادی' }] : []),
+    ...(!chequeOnly ? [{ key: 'other', label: 'سایر' }] : []),
+  ];
+  return `<div class="tp-method-chips" id="${prefix}-method-chips" role="radiogroup" aria-label="روش دریافت">
+      ${chips.map(c => `<button type="button" class="tp-method-chip${c.key === active ? ' is-active' : ''}" data-method="${c.key}" ${chequeOnly ? 'disabled' : `onclick="selectReceiptMethodChip('${prefix}','${c.key}')"`}>${c.label}</button>`).join('')}
+    </div>
+    <select class="form-select" id="${prefix}-cheque-mode" onchange="toggleChequeFields('${prefix}')" hidden>
+      <option value="other" ${chequeOnly ? '' : 'selected'}>سایر روش‌ها</option>
+      <option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option>
+    </select>
+    <input class="form-input tp-method-custom" aria-label="شرح روش دریافت" id="${prefix}-method" value="${chequeOnly ? '' : 'کارت‌به‌کارت'}" placeholder="مثلاً: پایا، شبا، قسط دوم..." hidden oninput="_syncReceiptAccountSelection('${prefix}')">`;
+}
+function selectReceiptMethodChip(prefix, methodKey) {
+  const wrap = document.getElementById(prefix + '-method-chips');
+  if (wrap) {
+    wrap.querySelectorAll('.tp-method-chip').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.method === methodKey);
+    });
+  }
+  const modeSel = document.getElementById(prefix + '-cheque-mode');
+  const methodInput = document.getElementById(prefix + '-method');
+  const isCheque = methodKey === 'cheque';
+  if (modeSel) modeSel.value = isCheque ? 'cheque' : 'other';
+  if (document.getElementById(prefix + '-cheque-fields')) toggleChequeFields(prefix);
+  if (methodInput) {
+    if (isCheque) {
+      methodInput.hidden = true;
+    } else if (methodKey === 'other') {
+      methodInput.hidden = false;
+      if (_RECEIPT_METHOD_PRESETS.includes(methodInput.value.trim())) methodInput.value = '';
+      methodInput.focus();
+    } else {
+      methodInput.value = methodKey;
+      methodInput.hidden = true;
+    }
+  }
+  _syncReceiptAccountSelection(prefix);
+}
+function _updateReceiptAmountPreview(prefix, fixedStudentId = null) {
+  const amountEl = document.getElementById(prefix + '-amount');
+  const wordsEl = document.getElementById(prefix + '-amount-words');
+  const afterEl = document.getElementById(prefix + '-after-balance');
+  const amount = typeof _receiptAmountNumber === 'function' ? _receiptAmountNumber(amountEl?.value) : Number(amountEl?.value || 0);
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const cur = document.getElementById(prefix + '-currency')?.value || mainCur;
+  const validPositive = Number.isFinite(amount) && amount > 0;
+  if (wordsEl) {
+    const txt = validPositive && typeof _formatMoneyWordsText === 'function' ? _formatMoneyWordsText(amount, cur) : '';
+    wordsEl.hidden = !txt;
+    wordsEl.textContent = txt;
+  }
+  if (afterEl) {
+    const sid = fixedStudentId != null ? Number(fixedStudentId) : Number(document.getElementById('gp-student')?.value || 0);
+    const s = sid && typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(sid) : null;
+    if (validPositive && s && cur === mainCur) {
+      const nextBal = Math.round((Number(s.balance || 0) - amount) * 100) / 100;
+      afterEl.hidden = false;
+      afterEl.className = 'tp-after-balance' + (nextBal === 0 ? ' is-settled' : nextBal < 0 ? ' is-over' : '');
+      afterEl.textContent = nextBal === 0
+        ? 'مانده جدید پس از این دریافت: تسویه کامل ✓'
+        : nextBal > 0
+          ? `مانده جدید پس از این دریافت: ${fmt(nextBal)} ${cur} طلب`
+          : `⚠️ ${fmt(Math.abs(nextBal))} ${cur} بیشتر از طلب فعلی است (بستانکار می‌شود)`;
+    } else {
+      afterEl.hidden = true;
+      afterEl.textContent = '';
+    }
+  }
+  _syncReceiptAccountWarn(prefix);
+}
+function _onReceiptCurrencyChange(prefix, fixedStudentId = null) {
+  _syncReceiptAccountSelection(prefix);
+  _updateReceiptAmountPreview(prefix, fixedStudentId);
+}
+function fillReceiptFullBalance(prefix, fixedStudentId = null) {
+  const sid = fixedStudentId != null ? Number(fixedStudentId) : Number(document.getElementById('gp-student')?.value || 0);
+  const s = sid && typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(sid) : null;
+  const bal = Number(s?.balance || 0);
+  const input = document.getElementById(prefix + '-amount');
+  if (!input || !(bal > 0)) return;
+  input.value = fmt(bal);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
 function _syncStaffPaymentExpense(payment) {
   if (!payment) return null;
   _db.expenses = _db.expenses || [];
@@ -328,9 +420,11 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
 function toggleChequeFields(prefix) {
   const mode = document.getElementById(prefix + '-cheque-mode');
   const method = document.getElementById(prefix + '-method');
-  const show = mode ? mode.value === 'cheque' : method.value === 'cheque';
-  document.getElementById(prefix + '-cheque-fields').hidden = !show;
-  if (mode) method.hidden = show;
+  const fields = document.getElementById(prefix + '-cheque-fields');
+  const show = mode ? mode.value === 'cheque' : method?.value === 'cheque';
+  if (fields) fields.hidden = !show;
+  const hasChips = !!document.getElementById(prefix + '-method-chips');
+  if (mode && method && !hasChips) method.hidden = show;
   if (typeof _syncReceiptAccountSelection === 'function') _syncReceiptAccountSelection(prefix);
 }
 
@@ -15275,10 +15369,17 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
   const pkgLabels = uniquePaymentPackageOptions(s.packages || []).map(p=>p.type_label).join('، ') || '—';
   const archivedBanner = s.archived ? `<p style="font-size:12px;color:var(--amber);margin:0 0 8px;padding:8px 10px;border:1px solid var(--border2);border-radius:10px;background:rgba(255,255,255,.03)">این مشتری بایگانی شده است</p>` : '';
 
-  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId('', currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId('کارت‌به‌کارت', currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  const hasCheques = typeof _moduleEnabled === 'function' ? _moduleEnabled('invoices') : false;
+  const methodChipsHtml = typeof _receiptMethodChipsHtml === 'function'
+    ? _receiptMethodChipsHtml('f-pay', { includeCheque: hasCheques })
+    : `<input class="form-input" aria-label="بابت / شماره پیگیری" id="f-pay-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">`;
+  const fillBtn = Number(s.balance || 0) > 0
+    ? ` <button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn" onclick="fillReceiptFullBalance('f-pay', ${Number(studentId)})">تسویه کامل (${fmt(s.balance)})</button>`
+    : '';
   openModal(`دریافت — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     ${archivedBanner}
-    <p style="font-size:12px;color:var(--text2);margin-bottom:6px">مانده فعلی: ${balanceHtml(s.balance)}</p>
+    <div class="tp-receipt-bal-bar"><span>مانده فعلی: ${balanceHtml(s.balance)}</span>${fillBtn}</div>
     <p style="font-size:11px;color:var(--text3);margin-bottom:10px">خدمات فعال: ${pkgLabels}</p>
     <div class="form-grid">
       <div class="form-group full">
@@ -15289,28 +15390,23 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       </div>
       ${newPurchaseHintHtml(studentId)}
       ${quickNewPackageFieldsHtml('f')}
-      <div class="form-group">
-        <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="0" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_syncReceiptAccountWarn('f-pay')">
+      <div class="form-group full">
+        <label class="form-label" for="f-pay-amount">مبلغ دریافتی الان *</label>
+        <div class="tp-amount-currency">
+          <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="۰" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_updateReceiptAmountPreview('f-pay', ${Number(studentId)})">
+          <select class="form-select tp-currency-compact" id="f-pay-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('f-pay', ${Number(studentId)})">${currencyOptions(currency)}</select>
+        </div>
+        <span class="tp-money-words" id="f-pay-amount-words" hidden></span>
+        <span class="tp-after-balance" id="f-pay-after-balance" hidden></span>
       </div>
-      <div class="form-group">
-        <label class="form-label">واحد پول</label>
-        <select class="form-select" id="f-pay-currency" onchange="_syncReceiptAccountSelection('f-pay')">${currencyOptions(currency)}</select>
+      <div class="form-group full">
+        <label class="form-label">روش دریافت</label>
+        ${methodChipsHtml}
       </div>
+      ${hasCheques ? chequeFieldsHtml('f-pay', null, false) : ''}
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="f-pay-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
-      </div>
-      ${_moduleEnabled('invoices') ? `<div class="form-group">
-        <label class="form-label" for="f-pay-cheque-mode">روش دریافت</label>
-        <select class="form-select" id="f-pay-cheque-mode" onchange="toggleChequeFields('f-pay')">
-          <option value="other">سایر روش‌ها</option><option value="cheque">چک صیادی</option>
-        </select>
-      </div>
-      ${chequeFieldsHtml('f-pay', null, false)}` : ''}
-      <div class="form-group">
-        <label class="form-label">بابت / شماره پیگیری</label>
-        <input class="form-input" aria-label="بابت / شماره پیگیری" id="f-pay-method" placeholder="مثلاً: قسط دوم، شماره فاکتور..." oninput="_syncReceiptAccountSelection('f-pay')">
       </div>
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
@@ -15328,7 +15424,8 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _mountReceiptAllocation('f', studentId);
-  if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');
+  if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('f-pay', studentId);
+  else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');
   initDatePickers();
 }
 
@@ -37936,10 +38033,10 @@ function _invoiceLookupMatches(kind, query, limit = 20) {
 function _invoiceLookup(id, kind, current, addButton = '') {
   const label = kind === 'customer' ? _invoiceText('جست‌وجوی مشتری', 'Search customers') : _invoiceText('جست‌وجوی کالا', 'Search products');
   const selected = _invoiceLookupRows(kind).find(row => row.id === String(current));
-  return `<div class="invoice-lookup"><input class="form-input" type="text" autocomplete="off" id="${id}" data-invoice-lookup="${kind}"
+  return `<div class="invoice-lookup"><div class="invoice-lookup-row"><input class="form-input" type="text" autocomplete="off" id="${id}" data-invoice-lookup="${kind}"
       role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-options"
       aria-label="${label}" placeholder="${label}" value="${escapeHtml(selected?.label || '')}"
-      data-selected="${escapeHtml(selected?.id || '')}" ${kind === 'product' ? 'data-invoice-line="type_id"' : ''}>${addButton}
+      data-selected="${escapeHtml(selected?.id || '')}" ${kind === 'product' ? 'data-invoice-line="type_id"' : ''}>${addButton}</div>
     <div class="invoice-lookup-list" id="${id}-options" role="listbox" hidden></div></div>`;
 }
 
@@ -38084,20 +38181,23 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(row?.payment_method || 'نقدی', row?.currency || _mainCurrency()) : '')
     : (row?.account_id ?? '');
   openModal(t('فاکتور فروش', 'Sales invoice'), `
-    <div id="invoice-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ${t('ورود از عکس', 'Fill from photo')}</button></div>
-    <div id="invoice-voice" hidden>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
-      <div class="invoice-voice-panel" hidden>
-        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
-        <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
-        <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>
+    <div class="invoice-ai-bar">
+      <div id="invoice-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ${t('ورود از عکس', 'Fill from photo')}</button></div>
+      <div id="invoice-voice" hidden>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
+        <div class="invoice-voice-panel" hidden>
+          <div class="invoice-voice-box"><textarea class="form-textarea" data-voice maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
+          <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
+          <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>
+        </div>
       </div>
     </div>
     <div class="form-group">
     <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
-        _teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'customer')">+ ${t('مشتری جدید', 'New customer')}</button>` : '')}</div>
+        _teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'customer')">+ ${t('جدید', 'New')}</button>` : '')}
+    <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div></div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : row?.date_jalali, 'تاریخ', 'Date')}</div>
       <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : row?.due_date_jalali, 'سررسید', 'Due date', false)}
@@ -38106,14 +38206,21 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       </div>
     </div>
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
-    <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">${t('افزودن قلم', 'Add item')}</button>
-    <div class="form-grid">
-      <div class="form-group">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}</div>
-      <div class="form-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
+    <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
+    <div class="form-grid invoice-pay-grid">
+      <div class="form-group">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}
+        <div class="invoice-initial-chips">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0)">${t('۰', '0')}</button>
+        </div>
+        <span class="tp-money-words" id="invoice-initial-words" hidden></span>
+      </div>
+      <div class="form-group" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
         <select class="form-select" id="invoice-method">${_invoiceOptions(
           [{id:'نقدی',name:t('نقدی','Cash')},{id:'کارت',name:t('کارت','Card')},
            {id:'انتقال',name:t('انتقال','Transfer')},{id:'سایر',name:t('سایر','Other')}], row?.payment_method, item => item.name)}</select></div>
-      <div class="form-group full"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
+      <div class="form-group full" id="invoice-account-group"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
         <select class="form-select" id="invoice-account"><option value="">${t('بدون اتصال به حساب', 'No financial account')}</option>
           ${_invoiceOptions(_db.financial_accounts || [], initialAccountId, item => item.name)}
         </select>
@@ -38154,6 +38261,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
   (row?.lines?.length ? row.lines : [{}]).forEach(addInvoiceLine);
+  if (typeof _renderInvoiceCustomerMeta === 'function') _renderInvoiceCustomerMeta();
   _renderInvoiceCreditCalc();
   if (!convert) {
     const voice = document.getElementById('invoice-voice');
@@ -38205,17 +38313,93 @@ function setInvoiceDue(days) {
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
 }
 
+function _formatMoneyWordsText(amount, currency) {
+  const n = Math.floor(Math.abs(Number(amount)));
+  if (!Number.isFinite(n) || n <= 0 || typeof numberToPersianWords !== 'function') return '';
+  const cur = currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  return `${numberToPersianWords(n)} ${cur}`;
+}
+
+function _lastCustomerSaleInvoice(studentId) {
+  if (!studentId) return null;
+  const rows = (_db.invoices || []).filter(inv =>
+    inv && inv.type !== 'purchase' && inv.status !== 'void' &&
+    String(inv.student_id) === String(studentId) && Array.isArray(inv.lines) && inv.lines.length > 0 &&
+    inv.id !== _invoiceEditingId
+  );
+  if (!rows.length) return null;
+  rows.sort((a, b) => String(b.created_at || b.date_jalali || '').localeCompare(String(a.created_at || a.date_jalali || '')));
+  return rows[0];
+}
+
+function _renderInvoiceCustomerMeta() {
+  const box = document.getElementById('invoice-customer-meta');
+  if (!box) return;
+  const sid = document.getElementById('invoice-customer')?.dataset.selected || '';
+  if (!sid) { box.hidden = true; box.innerHTML = ''; return; }
+  const summary = typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(+sid) : null;
+  const lastInv = _lastCustomerSaleInvoice(sid);
+  const parts = [];
+  if (summary) {
+    parts.push(`<span class="invoice-cust-bal">${_invoiceText('مانده فعلی:', 'Current balance:')} ${balanceHtml(summary.balance || 0)}</span>`);
+  }
+  if (lastInv) {
+    parts.push(`<button type="button" class="btn btn-ghost btn-sm invoice-copy-last" onclick="copyLastCustomerInvoice()">📄 ${_invoiceText('کپی آخرین فاکتور', 'Copy last invoice')} (${fa(lastInv.lines.length)})</button>`);
+  }
+  box.hidden = !parts.length;
+  box.innerHTML = parts.join('');
+}
+
+async function copyLastCustomerInvoice() {
+  const sid = document.getElementById('invoice-customer')?.dataset.selected || '';
+  const lastInv = _lastCustomerSaleInvoice(sid);
+  if (!lastInv) return;
+  const container = document.getElementById('invoice-lines');
+  if (!container) return;
+  const hasFilled = [...container.querySelectorAll('[data-invoice-line="type_id"]')].some(el => el.dataset.selected || el.value.trim());
+  if (hasFilled && !await tpConfirm(_invoiceText('اقلام فعلی با آخرین فاکتور این مشتری جایگزین شود؟', 'Replace current items with this customer’s last invoice?'))) return;
+  container.replaceChildren();
+  lastInv.lines.forEach(line => addInvoiceLine({
+    type_id: line.type_id, name: line.name, quantity: line.quantity, unit_price: line.unit_price, discount: line.discount || 0,
+  }));
+  refreshInvoiceTotals();
+  showToast(_invoiceText('اقلام از آخرین فاکتور کپی شد ✓', 'Copied items from last invoice ✓'), 'success');
+}
+
+function setInvoiceInitialShare(ratio) {
+  const input = document.getElementById('invoice-initial');
+  if (!input) return;
+  const totals = refreshInvoiceTotals();
+  const totalAmount = totals?.total_amount || 0;
+  const val = ratio <= 0 ? 0 : Math.round(totalAmount * ratio);
+  input.value = fmt(val);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function _bindInvoiceAccountDefaults(isExistingDraft) {
   const accountEl = document.getElementById('invoice-account');
   const methodEl = document.getElementById('invoice-method');
   const currencyEl = document.getElementById('invoice-currency');
   const initialEl = document.getElementById('invoice-initial');
   const warnEl = document.getElementById('invoice-account-warn');
+  const wordsEl = document.getElementById('invoice-initial-words');
+  const methodGrp = document.getElementById('invoice-method-group');
+  const accountGrp = document.getElementById('invoice-account-group');
+  const customerEl = document.getElementById('invoice-customer');
   if (!accountEl) return;
   if (isExistingDraft) accountEl.dataset.userPicked = '1';
   const refreshWarn = () => {
     const initialVal = _invoiceInteger(initialEl?.value || 0);
-    _syncAccountUnlinkedWarn(accountEl, warnEl, { requirePositiveAmount: true, amount: Number.isSafeInteger(initialVal) ? initialVal : 0 });
+    const validPositive = Number.isSafeInteger(initialVal) && initialVal > 0;
+    const cur = currencyEl?.value || _mainCurrency();
+    _syncAccountUnlinkedWarn(accountEl, warnEl, { requirePositiveAmount: true, amount: validPositive ? initialVal : 0 });
+    if (wordsEl) {
+      const txt = validPositive ? _formatMoneyWordsText(initialVal, cur) : '';
+      wordsEl.hidden = !txt;
+      wordsEl.textContent = txt;
+    }
+    if (methodGrp) methodGrp.classList.toggle('is-dimmed', !validPositive);
+    if (accountGrp) accountGrp.classList.toggle('is-dimmed', !validPositive);
   };
   const syncAuto = (forceCurrencyCheck = false) => {
     const cur = currencyEl?.value || _mainCurrency();
@@ -38233,8 +38417,10 @@ function _bindInvoiceAccountDefaults(isExistingDraft) {
   accountEl.addEventListener('change', () => { accountEl.dataset.userPicked = '1'; refreshWarn(); });
   methodEl?.addEventListener('change', () => syncAuto(false));
   currencyEl?.addEventListener('change', () => syncAuto(true));
-  initialEl?.addEventListener('input', refreshWarn);
-  initialEl?.addEventListener('change', refreshWarn);
+  initialEl?.addEventListener('input', () => { refreshWarn(); refreshInvoiceTotals(); });
+  initialEl?.addEventListener('change', () => { refreshWarn(); refreshInvoiceTotals(); });
+  customerEl?.addEventListener('change', () => _renderInvoiceCustomerMeta());
+  customerEl?.addEventListener('input', () => _renderInvoiceCustomerMeta());
   refreshWarn();
 }
 
@@ -38265,12 +38451,57 @@ function _bindInvoiceDates() {
   form.addEventListener('change', update);
 }
 
+function toggleInvoiceDiscountMode(btn) {
+  const item = btn?.closest?.('fieldset');
+  if (!item) return;
+  const input = item.querySelector('[data-invoice-line="discount"]');
+  const next = btn.dataset.discountMode === 'percent' ? 'amount' : 'percent';
+  const typeId = item.querySelector('[data-invoice-line="type_id"]')?.dataset?.selected || '';
+  const unit = (_db.package_types || []).find(row => String(row.id) === typeId)?.unit || 'count';
+  const gross = invoiceLineGross(
+    String(item.querySelector('[data-invoice-line="quantity"]')?.value || '1'),
+    _invoiceInteger(item.querySelector('[data-invoice-line="unit_price"]')?.value || '0'),
+    unit
+  );
+  if (next === 'percent') {
+    const curAmt = _invoiceInteger(input?.value || '0');
+    const pct = Number.isSafeInteger(gross) && gross > 0 && Number.isSafeInteger(curAmt) && curAmt > 0
+      ? Math.min(100, Math.round((curAmt * 1000) / gross) / 10) : 0;
+    btn.dataset.discountMode = 'percent';
+    btn.textContent = '%';
+    if (input) { input.inputMode = 'decimal'; input.value = pct ? _invoiceQuantityInput(pct) : '0'; }
+  } else {
+    const curAmt = _invoiceLineDiscountAmount(item, gross);
+    btn.dataset.discountMode = 'amount';
+    btn.textContent = _invoiceText('مبلغ', 'Amt');
+    if (input) { input.inputMode = 'numeric'; input.value = fmt(Number.isSafeInteger(curAmt) && curAmt > 0 ? curAmt : 0); }
+  }
+  refreshInvoiceTotals();
+}
+
+function _invoiceLineDiscountAmount(item, gross) {
+  const input = item.querySelector('[data-invoice-line="discount"]');
+  const raw = input?.value ?? '0';
+  const mode = item.querySelector?.('[data-discount-mode]')?.dataset?.discountMode || 'amount';
+  if (mode !== 'percent') return _invoiceInteger(raw);
+  const cleaned = enDigits(String(raw)).trim().replace(/[٫،]/g, '.').replace(/,/g, '');
+  if (!cleaned) return 0;
+  const pct = Number(cleaned);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return NaN;
+  if (!Number.isSafeInteger(gross) || gross < 0) return NaN;
+  return Math.round((gross * pct) / 100);
+}
+
 function addInvoiceLine(line = {}) {
   const container = document.getElementById('invoice-lines');
   if (!container || container.children.length >= 200) return;
   const t = _invoiceText;
   const field = (name, label, value) => `<label class="form-label">${label}
     <input class="form-input" data-invoice-line="${name}" type="text" inputmode="${name === 'quantity' ? 'decimal' : 'numeric'}" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(value))}">
+  </label>`;
+  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف ردیف', 'Line discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}">${t('مبلغ', 'Amt')}</button></span>
+    <input class="form-input" data-invoice-line="discount" type="text" inputmode="numeric" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(line.discount ?? 0))}">
+    <span class="invoice-disc-hint" hidden></span>
   </label>`;
   const item = document.createElement('fieldset');
   item.className = 'detail-section';
@@ -38284,12 +38515,12 @@ function addInvoiceLine(line = {}) {
   item.innerHTML = `
     <div class="form-group">
       ${_invoiceLookup('invoice-product-' + crypto.randomUUID(), 'product', line.type_id,
-        !_teamAccessSession() ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'product')">+ ${t('کالای جدید', 'New product')}</button>` : '')}
+        !_teamAccessSession() ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'product')">+ ${t('جدید', 'New')}</button>` : '')}
     </div>
     <div class="invoice-line-values">
       ${field('quantity', t('تعداد', 'Quantity'), line.quantity ?? 1)}
       ${field('unit_price', t('قیمت واحد', 'Unit price'), line.unit_price ?? 0)}
-      ${field('discount', t('تخفیف ردیف', 'Line discount'), line.discount ?? 0)}
+      ${discountField}
     </div>
     <output></output>
     <button class="btn btn-ghost btn-sm" onclick="removeInvoiceLine(this)">${t('برداشتن قلم', 'Remove item')}</button>`;
@@ -38309,6 +38540,10 @@ function formatInvoiceInput(input) {
   if (input.dataset.invoiceLine === 'quantity') {
     const quantity = invoiceQuantityThousandths(input.value);
     if (quantity !== null) input.value = _invoiceQuantityInput(Number(quantity) / 1000);
+  } else if (input.dataset.invoiceLine === 'discount' && input.closest?.('fieldset')?.querySelector?.('[data-discount-mode]')?.dataset?.discountMode === 'percent') {
+    const cleaned = enDigits(String(input.value)).trim().replace(/[٫،]/g, '.').replace(/,/g, '');
+    const pct = Number(cleaned || 0);
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) input.value = _invoiceQuantityInput(pct);
   } else {
     const value = _invoiceInteger(input.value);
     if (Number.isSafeInteger(value)) input.value = fmt(value);
@@ -38336,8 +38571,13 @@ function _readInvoiceForm() {
     const value = key => item.querySelector(`[data-invoice-line="${key}"]`).value;
     const typeId = item.querySelector('[data-invoice-line="type_id"]').dataset.selected || '';
     const type = products.get(typeId);
-    return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit: type?.unit || 'count',
-      quantity: String(value('quantity')), unit_price: _invoiceInteger(value('unit_price')), discount: _invoiceInteger(value('discount')) };
+    const quantity = String(value('quantity'));
+    const unitPrice = _invoiceInteger(value('unit_price'));
+    const unit = type?.unit || 'count';
+    const gross = typeof invoiceLineGross === 'function' ? invoiceLineGross(quantity, unitPrice, unit) : NaN;
+    const discount = typeof _invoiceLineDiscountAmount === 'function' ? _invoiceLineDiscountAmount(item, gross) : _invoiceInteger(value('discount'));
+    return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit,
+      quantity, unit_price: unitPrice, discount };
   });
   return { id: _invoiceEditingId, type: 'sale', status: 'draft', student_id: document.getElementById('invoice-customer')?.dataset.selected || '',
     date_jalali: readCalendarDateField('invoice-date'), due_date_jalali: readCalendarDateField('invoice-due'),
@@ -38350,6 +38590,7 @@ function refreshInvoiceTotals() {
   const target = document.getElementById('invoice-total');
   if (!target) return;
   const draft = _readInvoiceForm();
+  const fieldsets = [...document.querySelectorAll('#invoice-lines fieldset')];
   const outputs = document.querySelectorAll('#invoice-lines fieldset output');
   let subtotal = 0;
   let lineDiscount = 0;
@@ -38362,14 +38603,28 @@ function refreshInvoiceTotals() {
     subtotal += gross;
     lineDiscount += row.discount;
     outputs[i].textContent = fmt(gross - row.discount) + ' ' + draft.currency;
+    const hint = fieldsets[i]?.querySelector?.('.invoice-disc-hint');
+    if (hint) {
+      const isPct = fieldsets[i]?.querySelector?.('[data-discount-mode]')?.dataset?.discountMode === 'percent';
+      const show = isPct && Number.isSafeInteger(row.discount) && row.discount > 0;
+      hint.hidden = !show;
+      hint.textContent = show ? `= ${fmt(row.discount)} ${draft.currency}` : '';
+    }
   });
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
+  const totalAmount = subtotal - lineDiscount - draft.discount;
+  const initPay = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
+  const remainSuffix = valid && initPay > 0
+    ? (initPay >= totalAmount
+      ? ` · ${_invoiceText('تسویه کامل ✓', 'Paid in full ✓')}`
+      : ` · ${_invoiceText('مانده', 'Remaining')} ${fmt(totalAmount - initPay)} ${draft.currency}`)
+    : '';
   target.textContent = valid
-    ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(subtotal - lineDiscount - draft.discount)} ${draft.currency}`
+    ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(totalAmount)} ${draft.currency}${remainSuffix}`
     : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
   if (typeof _renderInvoiceProfitSummary === 'function') _renderInvoiceProfitSummary(draft, valid);
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
-  return valid ? { subtotal, line_discount: lineDiscount, total_amount: subtotal - lineDiscount - draft.discount } : null;
+  return valid ? { subtotal, line_discount: lineDiscount, total_amount: totalAmount } : null;
 }
 
 function _renderInvoiceProfitSummary(draft, valid) {

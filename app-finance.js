@@ -1232,42 +1232,46 @@ async function openGeneralPaymentModal(chequeOnly = false) {
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
   const studentOptions = _financeStudentPickerOptionsHtml();
 
-  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : '', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
+  const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
+    ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
+  const methodChipsHtml = typeof _receiptMethodChipsHtml === 'function'
+    ? _receiptMethodChipsHtml('gp', { chequeOnly, includeCheque: true })
+    : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
       <div class="form-group full">
-        <label class="form-label">${_entityWord()} *</label>
-        <input class="form-input" id="gp-student-search" type="search" aria-label="جست‌وجوی مشتری" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه" oninput="filterReceiptCustomers()">
-        <select class="form-select" id="gp-student" onchange="updateGeneralPaymentPkgs()">${studentOptions}</select>
+        <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
+        <div class="tp-combo-box">
+          <input class="form-input" id="gp-student-search" type="search" aria-label="جست‌وجوی مشتری" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." oninput="filterReceiptCustomers()">
+          <select class="form-select" id="gp-student" onchange="updateGeneralPaymentPkgs()">${studentOptions}</select>
+        </div>
       </div>
-      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-6px"></div>
+      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px"></div>
       <div class="form-group full">
         <label class="form-label">پکیج / خدمت *</label>
         <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
       </div>
       ${newPurchaseHintHtml(`document.getElementById('gp-student')?.value`)}
       ${quickNewPackageFieldsHtml('gp')}
-      <div class="form-group">
-        <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="0" oninput="_syncReceiptAccountWarn('gp')">
+      <div class="form-group full">
+        <label class="form-label" for="gp-amount">مبلغ دریافتی الان *</label>
+        <div class="tp-amount-currency">
+          <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" oninput="_updateReceiptAmountPreview('gp')">
+          <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions()}</select>
+        </div>
+        <span class="tp-money-words" id="gp-amount-words" hidden></span>
+        <span class="tp-after-balance" id="gp-after-balance" hidden></span>
       </div>
-      <div class="form-group">
-        <label class="form-label">واحد پول</label>
-        <select class="form-select" id="gp-currency" onchange="_syncReceiptAccountSelection('gp')">${currencyOptions()}</select>
+      <div class="form-group full">
+        <label class="form-label">روش دریافت</label>
+        ${methodChipsHtml}
       </div>
+      ${chequeFieldsHtml('gp', null, false)}
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
       </div>
-      <div class="form-group">
-        <label class="form-label" for="gp-cheque-mode">روش دریافت</label>
-        <select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}>
-          <option value="other">سایر روش‌ها</option>
-          <option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option>
-        </select>
-        <input class="form-input" aria-label="شرح روش دریافت" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور..." oninput="_syncReceiptAccountSelection('gp')">
-      </div>
-      ${chequeFieldsHtml('gp', null, false)}
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
         <select class="form-select" id="gp-account" onchange="_onReceiptAccountManualChange('gp')">${financialAccountOptionsHtml(defaultAccountId)}</select>
@@ -1286,7 +1290,8 @@ async function openGeneralPaymentModal(chequeOnly = false) {
   toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
   _mountReceiptAllocation('gp');
-  if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
+  if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
+  else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
 }
 
@@ -1320,7 +1325,12 @@ function updateGeneralPaymentPkgs() {
   const info = document.getElementById('gp-pkg-info');
   document.getElementById('gp-allocation')?.resetAllocations();
   const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
-  if (info) info.innerHTML = `<p style="font-size:11px;color:var(--text3)">خدمات فعال: ${pkgLabels} — مانده فعلی: ${balanceHtml(s?.balance||0)}</p>`;
+  const bal = Number(s?.balance || 0);
+  const fillBtn = bal > 0
+    ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn" onclick="fillReceiptFullBalance('gp')">تسویه کامل (${fmt(bal)})</button>`
+    : '';
+  if (info) info.innerHTML = `<div class="tp-receipt-bal-bar"><span style="font-size:11.5px;color:var(--text3)">خدمات فعال: ${pkgLabels} — مانده فعلی: ${balanceHtml(bal)}</span>${fillBtn}</div>`;
+  if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
 }
 
 
