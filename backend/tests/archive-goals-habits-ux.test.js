@@ -218,12 +218,17 @@ test('goal card renders direct habit/todo execution strip, supports weekly repea
   assert.match(cssSource, /\.goal-wd-picker/);
 });
 
-test('habits fix broken $borderColor2 template literal, render daily progress bar, and CSS uses logical rules', () => {
+test('habits use unified clean toolbar, 7-day strip on grid cards, and logical CSS without broken $borderColor2', () => {
   assert.doesNotMatch(extraSource, /'\$borderColor2'/);
-  assert.match(extraSource, /onmouseleave="_tpStyle\(this,'borderColor','\$\{borderColor2\}'\)"/);
+  assert.match(extraSource, /class="habits-top-toolbar"/);
   assert.match(extraSource, /class="habits-today-bar/);
+  assert.match(extraSource, /class="habits-clean-grid"/);
+  assert.match(extraSource, /class="habit-week-strip"/);
+  assert.match(extraSource, /class="habit-goal-link"/);
   assert.match(extraSource, /class="goals-filter-bar"/);
   assert.match(cssSource, /\.archive-quick-bar/);
-  assert.match(cssSource, /\.habits-today-bar/);
+  assert.match(cssSource, /\.habits-top-toolbar/);
+  assert.match(cssSource, /\.habits-clean-grid/);
+  assert.match(cssSource, /\.habit-week-strip/);
   assert.match(cssSource, /\.goals-filter-bar/);
 });

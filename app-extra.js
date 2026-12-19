@@ -8145,7 +8145,7 @@ function _toggleHabitsView() {
   compact.style.display = _habitsViewMode === 'compact' ? 'block' : 'none';
   full.style.display = _habitsViewMode === 'compact' ? 'none' : 'block';
   if (icon) icon.textContent = _habitsViewMode === 'compact' ? '📋' : '🗂';
-  if (label) label.textContent = _habitsViewMode === 'compact' ? 'نمای کامل' : 'یک نگاه';
+  if (label) label.textContent = _habitsViewMode === 'compact' ? 'نمای جزئیات' : 'نمای شبکه‌ای';
 }
 
 function _toggleGoalsView() {
@@ -10234,7 +10234,7 @@ function _habitLastDone(habitId) {
 
 function renderHabits() {
   _habitsInit();
-  updateTopbarActions(`<button class="btn btn-primary" onclick="openNewItemSheet()">+ جدید</button>`);
+  updateTopbarActions(`<button class="btn btn-primary btn-sm" onclick="openAddHabit()">+ عادت جدید</button>`);
 
   const habits = _db.habits || [];
   const logs = _db.habit_logs || [];
@@ -10248,7 +10248,7 @@ function renderHabits() {
         <div style="font-size:56px;margin-bottom:16px">🔥</div>
         <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز عادتی تعریف نکرده‌ای</h2>
         <p style="color:var(--text2);font-size:13px;margin-bottom:24px;line-height:1.8">
-          عادت‌های مثبت روزانه‌ات را اینجا پیگیری کن. Streak بساز و ثابت‌قدم باش!
+          عادت‌های مثبت روزانه‌ات را اینجا پیگیری کن. استمرار بساز و ثابت‌قدم باش!
         </p>
         <button class="btn btn-primary" style="padding:12px 28px;font-size:14px" onclick="openAddHabit()">
           🔥 اولین عادتم را بسازم
@@ -10265,13 +10265,16 @@ function renderHabits() {
   // ── فیلتر و آرشیو ─────────────────────────────
   const activeHabits = habits.filter(h => !h.archived);
   const archivedHabits = habits.filter(h => h.archived);
-  let displayHabits;
   const isHabitDoneToday = h => logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done);
+  const doneTodayCount = activeHabits.filter(isHabitDoneToday).length;
+  const undoneTodayCount = activeHabits.length - doneTodayCount;
+
+  let displayHabits;
   if (_habitFilter === 'archived') displayHabits = archivedHabits;
   else if (_habitFilter === 'today_done') displayHabits = activeHabits.filter(isHabitDoneToday);
   else if (_habitFilter === 'today_undone') displayHabits = activeHabits.filter(h => !isHabitDoneToday(h));
   else displayHabits = activeHabits;
-  displayHabits = [...displayHabits].sort((a,b) => {
+  displayHabits = [...displayHabits].sort((a, b) => {
     const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
     if (pinDiff) return pinDiff;
     if (_habitFilter === 'active') {
@@ -10281,72 +10284,50 @@ function renderHabits() {
     return 0;
   });
 
-  const filterTabs = [
-    { key:'active', label:'همه', icon:'📋', count: activeHabits.length },
-    { key:'today_done', label:'انجام‌شده', icon:'✅', count: activeHabits.filter(h => logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done)).length },
-    { key:'today_undone', label:'انجام‌نشده', icon:'⭕', count: activeHabits.filter(h => !logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done)).length },
-    { key:'archived', label:'آرشیو', icon:'🗃', count: archivedHabits.length },
-  ];
-  const filterHTML = `
-    <div style="display:flex;gap:6px;overflow-x:auto;margin-bottom:14px;padding-bottom:2px">
-      ${filterTabs.map(t => `
-        <button onclick="_tpHabitFilter('${t.key}')" style="flex-shrink:0;padding:7px 14px;border-radius:20px;cursor:pointer;
-          border:1px solid ${_habitFilter===t.key ? 'var(--amber)' : 'var(--border)'};
-          background:${_habitFilter===t.key ? 'rgba(251,191,36,.12)' : 'var(--bg2)'};
-          color:${_habitFilter===t.key ? 'var(--amber)' : 'var(--text2)'};
-          font-size:12px;font-weight:600;white-space:nowrap;font-family:var(--font)">
-          ${escapeHtml(t.icon)} ${escapeHtml(t.label)} (${fa(t.count)})
-        </button>`).join('')}
-    </div>`;
-
-  // ── آمار بالای صفحه ─────────────────────────────
   const bestStreakOverall = Math.max(0, ...activeHabits.map(h => getStreak(h.id)));
-  const doneTodayCount = activeHabits.filter(h => logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done)).length;
-  const avgMonthSuccess = activeHabits.length ? Math.round(activeHabits.reduce((s,h)=>s+getMonthSuccess(h.id),0) / activeHabits.length) : 0;
-
-  const statItem = (icon, label, value, color) => `
-    <div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 4px">
-      <span style="font-size:13px;line-height:1;flex-shrink:0">${icon}</span>
-      <div style="display:flex;flex-direction:column;align-items:center;line-height:1.3;min-width:0">
-        <span style="font-size:13px;font-weight:800;color:${color||'var(--text)'};white-space:nowrap">${value}</span>
-        <span style="font-size:9px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${label}</span>
-      </div>
-    </div>`;
-  const statDivider = `<div style="width:1px;align-self:stretch;background:var(--border);margin:6px 0;flex-shrink:0"></div>`;
-
-  const statsHTML = `
-    <div style="display:flex;align-items:stretch;background:var(--bg2);border:1px solid var(--border);border-radius:12px;margin-bottom:16px;overflow:hidden">
-      ${statItem('🔥','عادت فعال', fa(activeHabits.length), '#fb923c')}
-      ${statDivider}
-      ${statItem('🏆','بهترین استمرار', fa(bestStreakOverall)+' روز', 'var(--amber)')}
-      ${statDivider}
-      ${statItem('📈','موفقیت این ماه', fa(avgMonthSuccess)+'٪', '#60a5fa')}
-      ${statDivider}
-      ${statItem('✅','امروز', fa(doneTodayCount)+'/'+fa(activeHabits.length), 'var(--green)')}
-    </div>`;
-
+  const avgMonthSuccess = activeHabits.length ? Math.round(activeHabits.reduce((s, h) => s + getMonthSuccess(h.id), 0) / activeHabits.length) : 0;
   const todayPct = activeHabits.length ? Math.round((doneTodayCount / activeHabits.length) * 100) : 0;
   const allDoneToday = activeHabits.length > 0 && doneTodayCount === activeHabits.length;
+
+  const filterTabs = [
+    { key: 'active', label: 'فعال', icon: '🔥', count: activeHabits.length },
+    { key: 'today_undone', label: 'باقی‌مانده', icon: '⭕', count: undoneTodayCount },
+    { key: 'today_done', label: 'انجام‌شده', icon: '✅', count: doneTodayCount },
+    ...(archivedHabits.length > 0 || _habitFilter === 'archived' ? [{ key: 'archived', label: 'آرشیو', icon: '🗃', count: archivedHabits.length }] : []),
+  ];
+
+  const topToolbarHTML = `
+    <div class="habits-top-toolbar">
+      <div class="habits-filter-bar" role="tablist" aria-label="فیلتر عادت‌ها">
+        ${filterTabs.map(t => `<button type="button" role="tab" class="habits-filter-chip${_habitFilter === t.key ? ' is-active' : ''}" aria-selected="${_habitFilter === t.key}" onclick="_tpHabitFilter('${t.key}')">${escapeHtml(t.icon)} ${escapeHtml(t.label)} <span>(${fa(t.count)})</span></button>`).join('')}
+      </div>
+      <div class="habits-top-meta">
+        ${bestStreakOverall > 0 ? `<span class="habits-stat-pill" title="بهترین استمرار فعال">🏆 ${fa(bestStreakOverall)} روز</span>` : ''}
+        <span class="habits-stat-pill is-blue" title="میانگین موفقیت این ماه">📈 ${fa(avgMonthSuccess)}٪</span>
+        <button id="habits-view-toggle" type="button" onclick="_toggleHabitsView()" title="تغییر نما" class="goals-view-btn">
+          <span id="habits-view-icon">${_habitsViewMode === 'compact' ? '📋' : '🗂'}</span><span id="habits-view-label">${_habitsViewMode === 'compact' ? 'نمای جزئیات' : 'نمای شبکه‌ای'}</span>
+        </button>
+      </div>
+    </div>`;
+
   const todayProgressBarHTML = `
     <div class="habits-today-bar${allDoneToday ? ' is-all-done' : ''}">
       <div class="habits-today-head">
         <div class="habits-today-title">
-          <strong>${allDoneToday ? '🎉 همه عادت‌های امروز تکمیل شد!' : `🔥 پیشرفت امروز: ${fa(doneTodayCount)} از ${fa(activeHabits.length)}`}</strong>
-          <span class="habits-today-pct">${fa(todayPct)}٪</span>
+          <strong>${allDoneToday ? '🎉 همه عادت‌های امروز تکمیل شد!' : `پیشرفت امروز: ${fa(doneTodayCount)} از ${fa(activeHabits.length)} عادت`}</strong>
         </div>
-        <button type="button" class="btn btn-primary btn-sm tp-cta" onclick="openAddHabit()">+ عادت جدید</button>
+        <span class="habits-today-pct">${fa(todayPct)}٪</span>
       </div>
       <div class="habits-today-track"><div class="habits-today-fill" style="width:${todayPct}%"></div></div>
     </div>`;
 
   if (displayHabits.length === 0) {
     setContent(`
-      <div style="max-width:920px;margin:0 auto">
+      <div class="habits-page-wrap">
+        ${topToolbarHTML}
         ${todayProgressBarHTML}
-        ${statsHTML}
-        ${filterHTML}
-        <div style="text-align:center;color:var(--text3);font-size:13px;padding:40px 20px">
-          موردی برای این فیلتر پیدا نشد.
+        <div style="text-align:center;color:var(--text3);font-size:13px;padding:36px 20px">
+          ${_habitFilter === 'today_undone' && activeHabits.length ? '🎉 همه عادت‌های امروز انجام شده‌اند!' : 'موردی برای این فیلتر پیدا نشد.'}
         </div>
       </div>`);
     return;
@@ -10354,26 +10335,17 @@ function renderHabits() {
 
   const justToggledId = _justToggledHabitId;
   _justToggledHabitId = null;
-
   const nowHHMM = _appTimeLabel();
 
-  const html = displayHabits.map(h => {
-    const doneToday = logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done);
-    const streak = getStreak(h.id);
-    const bestStreak = getBestStreak(h.id);
-    const monthSuccess = getMonthSuccess(h.id);
-    const lastDone = getLastDone(h.id);
-    const color = h.color || 'var(--amber)';
-    const justToggled = h.id === justToggledId;
-
+  const renderLast7 = (h) => {
     const startDate = _habitStartDate(h);
     const startKey = _jalaliKey(startDate);
-    const last7 = Array.from({length: 7}, (_, i) => {
+    return `<div class="habit-week-strip">${Array.from({ length: 7 }, (_, i) => {
       try {
-        const [jy,jm,jd] = parseJalali(todayStr);
-        const [gy,gm,gd] = jalaliToGregorian(jy,jm,jd);
-        const d = new Date(gy,gm-1,gd - (6-i));
-        const dj = gregorianToJalali(d.getFullYear(),d.getMonth()+1,d.getDate());
+        const [jy, jm, jd] = parseJalali(todayStr);
+        const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+        const d = new Date(gy, gm - 1, gd - (6 - i));
+        const dj = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
         const dateStr = formatJalali(...dj);
         const done = _habitLogDone(logs, h.id, dateStr);
         const isToday = _jalaliKey(dateStr) === _jalaliKey(todayStr);
@@ -10381,173 +10353,112 @@ function renderHabits() {
         const beforeStart = _jalaliKey(dateStr) < startKey;
         const wLabel = weekdayLabels[d.getDay() === 6 ? 0 : d.getDay() + 1] || '';
         const enDate = _habitEnDate(dateStr);
-        return `<div style="display:flex;flex-direction:column;align-items:center;gap:5px;flex:1">
-          <span style="font-size:9px;color:${isToday ? 'var(--amber)' : 'var(--text3)'};font-weight:${isToday?'800':'400'}">${wLabel}</span>
-          <button type="button" class="habit-day-dot" ${canTick ? `data-habit-check="1" data-habit-date="${enDate}"` : 'disabled'}
-            title="${DateService.disp(dateStr)}${isToday?' (امروز)':''}${canTick?' — برای ثبت یا لغو بزن':beforeStart?' — قبل از تاریخ شروع':''}"
-            style="width:22px;height:22px;border-radius:50%;padding:0;cursor:${canTick?'pointer':'default'};
-            background:${done ? 'var(--green)' : 'var(--bg4)'};color:white;font-size:11px;font-weight:800;
-            border:${isToday ? '2px solid var(--amber)' : '2px solid transparent'};
-            opacity:${beforeStart ? 0.28 : 1};font-family:var(--font)">${done ? '✓' : ''}</button>
+        return `<div class="habit-day-cell">
+          <span class="habit-day-lbl${isToday ? ' is-today' : ''}">${wLabel}</span>
+          <button type="button" class="habit-day-dot${done ? ' is-done' : ''}${isToday ? ' is-today' : ''}${beforeStart ? ' is-before' : ''}" ${canTick ? `data-habit-check="1" data-habit-date="${enDate}"` : 'disabled'}
+            title="${DateService.disp(dateStr)}${isToday ? ' (امروز)' : ''}${canTick ? ' — برای ثبت یا لغو بزن' : beforeStart ? ' — قبل از تاریخ شروع' : ''}">${done ? '✓' : ''}</button>
         </div>`;
-      } catch(e) { return '<div style="flex:1"></div>'; }
-    }).join('');
+      } catch (e) { return '<div class="habit-day-cell"></div>'; }
+    }).join('')}</div>`;
+  };
 
+  const fullCardsHtml = displayHabits.map(h => {
+    const doneToday = isHabitDoneToday(h);
+    const streak = getStreak(h.id);
+    const bestStreak = getBestStreak(h.id);
+    const monthSuccess = getMonthSuccess(h.id);
+    const lastDone = getLastDone(h.id);
+    const color = h.color || 'var(--amber)';
+    const justToggled = h.id === justToggledId;
+    const startDate = _habitStartDate(h);
     const wasBroken = !doneToday && bestStreak > 0 && streak === 0;
-
-    // ── وضعیت با سه حالت (نه فقط قرمز/سبز) ─────────────
     const timeNotYetDue = !!h.time && !doneToday && nowHHMM < h.time;
-    let status;
-    if (doneToday) status = { icon:'✅', text:'انجام شد', color:'var(--green)' };
-    else if (timeNotYetDue) status = { icon:'⏳', text:`هنوز زمانش نرسیده (${h.time})`, color:'var(--text3)' };
-    else status = { icon:'⭕', text:'انجام نشده', color:'var(--text3)' };
+    const status = doneToday
+      ? { icon: '✅', text: 'انجام شد', color: 'var(--green)' }
+      : timeNotYetDue
+        ? { icon: '⏳', text: `ساعت ${h.time}`, color: 'var(--text3)' }
+        : { icon: '⭕', text: 'انجام نشده', color: 'var(--text3)' };
 
-    // ── پیام انگیزشی هوشمند و پلکانی ─────────────
-    let motivation;
-    if (wasBroken) {
-      motivation = '💪 استمرارت قطع شد، ولی مهم نیست. از امروز دوباره شروع کن.';
-    } else if (streak === 0 && !doneToday) {
-      motivation = '🚀 امروز اولین قدم رو بردار.';
-    } else if (bestStreak > streak && bestStreak - streak <= 5) {
-      motivation = `🔥 فقط ${fa(bestStreak - streak)} روز دیگه تا رکورد جدیدت.`;
-    } else if (streak >= 50) {
-      motivation = '🏆 فوق‌العاده پیش می‌ری، همینطور ادامه بده.';
-    } else if (doneToday) {
-      motivation = '✅ آفرین! امروز رو ثبت کردی.';
-    } else {
-      motivation = '👏 داری خوب پیش می‌ری، ادامه بده.';
-    }
+    let motivation = '';
+    if (wasBroken) motivation = '💪 استمرارت قطع شد؛ از امروز دوباره شروع کن.';
+    else if (bestStreak > streak && bestStreak - streak <= 3) motivation = `🔥 فقط ${fa(bestStreak - streak)} روز دیگه تا رکورد جدیدت!`;
 
-    const linkedGoal = h.goal_id ? (_db.goals||[]).find(x=>x.id===h.goal_id) : null;
-    const borderColor = doneToday ? 'var(--green)' : (wasBroken ? 'rgba(248,113,113,.35)' : 'var(--border)');
-    const cardGlow = doneToday ? '0 0 0 1px var(--green), 0 4px 18px rgba(62,207,142,.18)' : 'none';
+    const linkedGoal = h.goal_id ? (_db.goals || []).find(x => x.id === h.goal_id) : null;
+    const nextR = _habitNextCustomReminder(h);
 
-    return `<div class="habit-card-clickable ${justToggled ? 'habit-card-flash' : ''}" onclick="_onHabitCardClick(event,${h.id})" style="background:var(--bg2);border:1px solid ${borderColor};box-shadow:${cardGlow};border-radius:14px;padding:16px;margin-bottom:12px;transition:border-color .15s;opacity:${h.archived?0.6:1}">
-
-      <!-- ردیف اول: چک‌باکس واقعی + عنوان (بزرگ‌ترین متن) + منوی سه‌نقطه -->
-      <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:8px">
+    return `<div class="habit-clean-card is-full${doneToday ? ' is-done' : ''}${wasBroken ? ' is-broken' : ''}${justToggled ? ' habit-card-flash' : ''}" onclick="_onHabitCardClick(event,${h.id})" style="opacity:${h.archived ? 0.6 : 1}">
+      <div class="habit-card-head">
         <button type="button" data-habit-check="1" title="${doneToday ? 'برای لغو ثبت امروز بزن' : 'برای ثبت انجام امروز بزن'}"
-          class="habit-check-btn ${justToggled ? 'habit-checkbox-pop' : ''}"
-          style="width:32px;height:32px;border-radius:50%;flex-shrink:0;cursor:pointer;margin-top:1px;
-          background:${doneToday?'var(--green)':'var(--bg3)'};
-          border:2px solid ${doneToday?'var(--green)':'var(--border2)'};
-          font-size:16px;font-weight:800;color:white;transition:all .2s;display:flex;align-items:center;justify-content:center">
-          ${doneToday ? '✓' : ''}
-        </button>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:15px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.4">
-            ${h.pinned ? '<span title="پین شده">📌</span>' : ''}<span>${escapeHtml(h.title)}</span><span>${escapeHtml(h.icon || '🔥')}</span>
-          </div>
-          <button type="button" data-habit-check="1" title="${doneToday ? 'برای لغو ثبت امروز بزن' : 'برای ثبت انجام امروز بزن'}"
-            style="display:block;margin-top:2px;padding:0;border:none;background:transparent;cursor:pointer;font-family:var(--font);font-size:11px;font-weight:700;color:${status.color};text-align:right">
-            ${escapeHtml(status.icon)} ${escapeHtml(status.text)}
-          </button>
-        </div>
-        <button type="button" data-habit-skip="1" onclick="openHabitMenu(${h.id})" title="گزینه‌ها" style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;width:30px;height:30px;cursor:pointer;color:var(--text2);font-size:15px;flex-shrink:0;display:flex;align-items:center;justify-content:center">⋮</button>
-      </div>
-
-      <!-- ردیف دوم: زمان، آخرین انجام، هدف مرتبط -->
-      <div style="font-size:11px;color:var(--text3);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px 38px">
-        ${h.time ? `<span>⏰ ${h.time}</span>` : ''}
-        ${startDate ? `<span>📅 شروع: ${DateService.disp(startDate)}</span>` : ''}
-        ${(() => { const nextR = _habitNextCustomReminder(h); return nextR ? `<span data-habit-skip="1" onclick="openHabitCustomReminders(${h.id})" style="cursor:pointer">🔔 ${DateService.disp(nextR.date)}${nextR.time ? ' ' + nextR.time : ''}${nextR.action ? ' — ' + escapeHtml(nextR.action) : ''}${(nextR.repeat||'once')==='weekly'?' · هفتگی':''}</span>` : ''; })()}
-        ${lastDone ? `<span>· آخرین انجام: ${lastDone}</span>` : ''}
-        ${linkedGoal ? `<span data-habit-skip="1" onclick="openGoalDetail(${linkedGoal.id})" style="cursor:pointer;padding:1px 7px;border-radius:4px;background:rgba(124,106,247,.13);color:var(--accent2);font-weight:600">🎯 ${escapeHtml(linkedGoal.title)}</span>` : ''}
-      </div>
-
-      <!-- ردیف سوم: استمرار (بزرگ‌تر و مهم‌تر)، رکورد (کوچک‌تر)، درصد موفقیت -->
-      <div style="display:flex;gap:8px;margin-bottom:12px">
-        <div style="flex:1;background:var(--bg3);border-radius:8px;padding:8px 10px;text-align:center">
-          <div class="${justToggled ? 'habit-streak-pop' : ''}" style="font-size:20px;font-weight:800;color:${color};line-height:1.1">${streak > 0 ? '🔥' : ''} ${fa(streak)}</div>
-          <div style="font-size:9px;color:var(--text3);margin-top:2px">روز استمرار</div>
-        </div>
-        <div style="flex:.7;background:var(--bg3);border-radius:8px;padding:8px 10px;text-align:center">
-          <div style="font-size:12px;font-weight:700;color:var(--text)">🏆 ${fa(bestStreak)}</div>
-          <div style="font-size:9px;color:var(--text3)">رکورد</div>
-        </div>
-        <div style="flex:1.6;background:var(--bg3);border-radius:8px;padding:8px 10px">
-          <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px">
-            <span style="font-size:9px;color:var(--text3)">موفقیت این ماه</span>
-            <span style="font-size:15px;font-weight:800;color:var(--green)">${fa(monthSuccess)}٪</span>
-          </div>
-          <div style="width:100%;height:10px;border-radius:5px;background:var(--bg4);overflow:hidden">
-            <div style="width:${monthSuccess}%;height:100%;background:var(--green);border-radius:5px;transition:width .3s"></div>
+          class="habit-check-btn${doneToday ? ' is-done' : ''}${justToggled ? ' habit-checkbox-pop' : ''}">${doneToday ? '✓' : ''}</button>
+        <div class="habit-card-main">
+          <div class="habit-card-title">${h.pinned ? '<span title="پین شده">📌</span>' : ''}<span>${escapeHtml(h.title)}</span><span>${escapeHtml(h.icon || '🔥')}</span></div>
+          <div class="habit-card-meta">
+            <span style="color:${status.color};font-weight:700">${status.icon} ${escapeHtml(status.text)}</span>
+            ${lastDone ? `<span>· ${lastDone}</span>` : ''}
+            ${startDate ? `<span>· شروع ${DateService.disp(startDate)}</span>` : ''}
+            ${nextR ? `<span data-habit-skip="1" onclick="openHabitCustomReminders(${h.id})" style="cursor:pointer">· 🔔 ${DateService.disp(nextR.date)}${nextR.time ? ' ' + nextR.time : ''}</span>` : ''}
           </div>
         </div>
+        <div class="habit-streak-box">
+          <span class="${justToggled ? 'habit-streak-pop' : ''}" style="color:${color}">${streak > 0 ? '🔥' : ''} ${fa(streak)}</span>
+          <small>رکورد ${fa(bestStreak)}</small>
+        </div>
+        <button type="button" data-habit-skip="1" class="habit-menu-btn" onclick="openHabitMenu(${h.id})" title="گزینه‌ها">⋮</button>
       </div>
+      ${linkedGoal ? `<button type="button" data-habit-skip="1" class="habit-goal-link" onclick="openGoalDetail(${linkedGoal.id})">🎯 ${escapeHtml(linkedGoal.title)}</button>` : ''}
+      ${renderLast7(h)}
+      <div class="habit-month-row">
+        <div class="habit-month-track"><div class="habit-month-fill" style="width:${monthSuccess}%"></div></div>
+        <span>ماهانه ${fa(monthSuccess)}٪</span>
+      </div>
+      ${motivation ? `<div class="habit-note-line">${motivation}</div>` : ''}
+    </div>`;
+  }).join('');
 
-      <div style="display:flex;gap:4px;margin-bottom:6px">${last7}</div>
-      <div class="tp-desc" style="font-size:10px;color:var(--text3);margin:0 0 10px 38px">از تاریخ شروع تا امروز را بزن تا انجام عادت ثبت شود</div>
+  const compactCardsHtml = displayHabits.map(h => {
+    const doneToday = isHabitDoneToday(h);
+    const streak = getStreak(h.id);
+    const monthSuccess = getMonthSuccess(h.id);
+    const color = h.color || 'var(--amber)';
+    const justToggled = h.id === justToggledId;
+    const timeNotYetDue = !!h.time && !doneToday && nowHHMM < h.time;
+    const linkedGoal = h.goal_id ? (_db.goals || []).find(x => x.id === h.goal_id) : null;
 
-      <div style="font-size:11px;color:var(--text2);background:rgba(251,191,36,.08);border-radius:8px;padding:7px 10px;text-align:left">
-        ${motivation}
+    return `<div class="habit-clean-card${doneToday ? ' is-done' : ''}${justToggled ? ' habit-card-flash' : ''}" onclick="_onHabitCardClick(event,${h.id})" style="opacity:${h.archived ? 0.6 : 1}">
+      <div class="habit-card-head">
+        <button type="button" data-habit-check="1" title="${doneToday ? 'برای لغو ثبت امروز بزن' : 'برای ثبت انجام امروز بزن'}"
+          class="habit-check-btn${doneToday ? ' is-done' : ''}${justToggled ? ' habit-checkbox-pop' : ''}">${doneToday ? '✓' : ''}</button>
+        <div class="habit-card-main">
+          <div class="habit-card-title">${h.pinned ? '<span title="پین شده">📌</span>' : ''}<span>${escapeHtml(h.title)}</span><span>${escapeHtml(h.icon || '🔥')}</span></div>
+          <div class="habit-card-meta">
+            <span style="color:${doneToday ? 'var(--green)' : 'var(--text3)'};font-weight:700">${doneToday ? '✅ انجام شد' : timeNotYetDue ? `⏳ ساعت ${h.time}` : '⭕ انجام نشده'}</span>
+            ${h.time && !timeNotYetDue ? `<span>· ⏰ ${h.time}</span>` : ''}
+          </div>
+        </div>
+        <div class="habit-streak-box">
+          <span style="color:${color}">${streak > 0 ? '🔥' : ''} ${fa(streak)}</span>
+          <small>استمرار</small>
+        </div>
+        <button type="button" data-habit-skip="1" class="habit-menu-btn" onclick="openHabitMenu(${h.id})" title="گزینه‌ها">⋮</button>
+      </div>
+      ${linkedGoal ? `<button type="button" data-habit-skip="1" class="habit-goal-link" onclick="openGoalDetail(${linkedGoal.id})">🎯 ${escapeHtml(linkedGoal.title)}</button>` : ''}
+      ${renderLast7(h)}
+      <div class="habit-month-row">
+        <div class="habit-month-track"><div class="habit-month-fill" style="width:${monthSuccess}%"></div></div>
+        <span>${fa(monthSuccess)}٪</span>
       </div>
     </div>`;
   }).join('');
 
   setContent(`
-    <div style="max-width:920px;margin:0 auto">
+    <div class="habits-page-wrap">
+      ${topToolbarHTML}
       ${todayProgressBarHTML}
-      ${statsHTML}
-      ${filterHTML}
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <h2 style="font-size:15px;font-weight:700">لیست عادت‌ها</h2>
-        <div style="display:flex;align-items:center;gap:8px">
-          <span style="font-size:12px;color:var(--text3)">${fa(displayHabits.length)} عادت</span>
-          <button id="habits-view-toggle" onclick="_toggleHabitsView()" title="تغییر نما"
-            style="padding:4px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font);font-size:11px;font-weight:600;display:flex;align-items:center;gap:5px">
-            <span id="habits-view-icon">${_habitsViewMode === 'compact' ? '📋' : '🗂'}</span><span id="habits-view-label">${_habitsViewMode === 'compact' ? 'نمای کامل' : 'یک نگاه'}</span>
-          </button>
-        </div>
-      </div>
       <div id="habits-compact-view" style="display:${_habitsViewMode === 'compact' ? 'block' : 'none'};margin-bottom:16px">
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
-          ${displayHabits.map(h => {
-            const doneToday = logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done);
-            const streak = getStreak(h.id);
-            const monthSuccess = getMonthSuccess(h.id);
-            const color = h.color || 'var(--amber)';
-            const nowHHMM2 = _appTimeLabel();
-            const timeNotYetDue = !!h.time && !doneToday && nowHHMM2 < h.time;
-            let statusIcon, statusColor;
-            if (doneToday) { statusIcon = '✅'; statusColor = 'var(--green)'; }
-            else if (timeNotYetDue) { statusIcon = '⏳'; statusColor = 'var(--text3)'; }
-            else { statusIcon = '⭕'; statusColor = 'var(--text3)'; }
-            const startDate2 = _habitStartDate(h);
-            const borderColor2 = doneToday ? 'var(--green)' : 'var(--border)';
-            const cardGlow2 = doneToday ? '0 0 0 1px var(--green),0 4px 18px rgba(62,207,142,.15)' : 'none';
-            return `<div onclick="_onHabitCardClick(event,${h.id})" style="background:var(--bg2);border:1px solid ${borderColor2};box-shadow:${cardGlow2};border-radius:14px;padding:14px;cursor:pointer;transition:border-color .15s;display:flex;flex-direction:column;gap:10px"
-              onmouseenter="_tpStyle(this,'borderColor','rgba(62,207,142,.5)')" onmouseleave="_tpStyle(this,'borderColor','${borderColor2}')">
-              <div style="display:flex;align-items:flex-start;gap:10px">
-                <button type="button" data-habit-check="1" class="habit-check-btn"
-                  style="width:32px;height:32px;border-radius:50%;flex-shrink:0;cursor:pointer;
-                  background:${doneToday?'var(--green)':'var(--bg3)'};
-                  border:2px solid ${doneToday?'var(--green)':'var(--border2)'};
-                  font-size:16px;color:white;display:flex;align-items:center;justify-content:center;transition:all .2s">
-                  ${doneToday ? '✓' : ''}
-                </button>
-                <div style="flex:1;min-width:0">
-                  <div style="font-size:13px;font-weight:700;color:var(--text);line-height:1.4">${escapeHtml(h.title)} ${escapeHtml(h.icon||'🔥')}</div>
-                  <button type="button" data-habit-check="1" style="display:block;margin-top:2px;padding:0;border:none;background:transparent;cursor:pointer;font-family:var(--font);font-size:11px;font-weight:600;color:${statusColor};text-align:right">${statusIcon} ${doneToday?'انجام شد':timeNotYetDue?`هنوز نرسیده (${h.time})`:'انجام نشده'}</button>
-                </div>
-                <div style="text-align:center;flex-shrink:0">
-                  <div style="font-size:18px;font-weight:800;color:${color}">${streak > 0 ? '🔥' : ''} ${fa(streak)}</div>
-                  <div style="font-size:9px;color:var(--text3)">استمرار</div>
-                </div>
-              </div>
-              <div style="height:6px;background:var(--bg4);border-radius:3px;overflow:hidden">
-                <div style="height:100%;width:${monthSuccess}%;background:var(--green);border-radius:3px;transition:width .3s"></div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <span style="font-size:10px;color:var(--text3)">موفقیت این ماه ${fa(monthSuccess)}٪</span>
-                ${startDate2 ? `<span style="font-size:10px;color:var(--text3);white-space:nowrap">شروع ${DateService.disp(startDate2)}</span>` : ''}
-              </div>
-            </div>`;
-          }).join('')}
-        </div>
+        <div class="habits-clean-grid">${compactCardsHtml}</div>
       </div>
       <div id="habits-full-view" style="display:${_habitsViewMode === 'compact' ? 'none' : 'block'}">
-      ${html}
+        ${fullCardsHtml}
       </div>
     </div>`);
   _scheduleAllHabitCustomReminders();
