@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe54bcf697b';
+const TP_ASSET_V = 'tp1aa24fbf97';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -38399,12 +38399,14 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       <div class="form-group" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
         <select class="form-select" id="invoice-method">${_invoiceOptions(
           [{id:'نقدی',name:t('نقدی','Cash')},{id:'کارت',name:t('کارت','Card')},
-           {id:'انتقال',name:t('انتقال','Transfer')},{id:'سایر',name:t('سایر','Other')}], row?.payment_method, item => item.name)}</select></div>
+           {id:'انتقال',name:t('انتقال','Transfer')},{id:'چک',name:t('چک / چک صیادی','Cheque / Sayadi')},
+           {id:'سایر',name:t('سایر','Other')}], copy ? undefined : row?.payment_method, item => item.name)}</select></div>
       <div class="form-group full" id="invoice-account-group"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
         <select class="form-select" id="invoice-account"><option value="">${t('بدون اتصال به حساب', 'No financial account')}</option>
           ${_invoiceOptions(_db.financial_accounts || [], initialAccountId, item => item.name)}
         </select>
         <span class="tp-field-warn" id="invoice-account-warn" hidden></span></div>
+      ${chequeFieldsHtml('invoice', !copy && row?.payment_method === 'چک' ? (row?.cheque || {}) : null, false)}
     </div>
     <details class="form-group"><summary>${t('ارز، تخفیف کل و یادداشت‌ها', 'Currency, invoice discount and notes')}</summary>
       <div class="form-group"><label class="form-label" for="invoice-currency">${t('ارز', 'Currency')}</label>
@@ -38566,20 +38568,30 @@ function _bindInvoiceAccountDefaults(isExistingDraft) {
   const methodGrp = document.getElementById('invoice-method-group');
   const accountGrp = document.getElementById('invoice-account-group');
   const customerEl = document.getElementById('invoice-customer');
+  const chequeBox = document.getElementById('invoice-cheque-fields');
+  const chequeStatusEl = document.getElementById('invoice-cheque-status');
   if (!accountEl) return;
   if (isExistingDraft) accountEl.dataset.userPicked = '1';
+  const isCheque = () => methodEl?.value === 'چک';
+  const isPendingCheque = () => isCheque() && Number(chequeStatusEl?.value || 0) !== 1;
   const refreshWarn = () => {
     const initialVal = _invoiceInteger(initialEl?.value || 0);
     const validPositive = Number.isSafeInteger(initialVal) && initialVal > 0;
     const cur = currencyEl?.value || _mainCurrency();
-    _syncAccountUnlinkedWarn(accountEl, warnEl, { requirePositiveAmount: true, amount: validPositive ? initialVal : 0 });
+    const chequeMode = isCheque();
+    const pendingCheque = isPendingCheque();
+    if (chequeBox) chequeBox.hidden = !chequeMode;
+    _syncAccountUnlinkedWarn(accountEl, warnEl, {
+      requirePositiveAmount: true,
+      amount: validPositive && !pendingCheque ? initialVal : 0,
+    });
     if (wordsEl) {
       const txt = validPositive ? _formatMoneyWordsText(initialVal, cur) : '';
       wordsEl.hidden = !txt;
       wordsEl.textContent = txt;
     }
-    if (methodGrp) methodGrp.classList.toggle('is-dimmed', !validPositive);
-    if (accountGrp) accountGrp.classList.toggle('is-dimmed', !validPositive);
+    if (methodGrp) methodGrp.classList.toggle('is-dimmed', !validPositive && !chequeMode);
+    if (accountGrp) accountGrp.classList.toggle('is-dimmed', !validPositive || pendingCheque);
   };
   const syncAuto = (forceCurrencyCheck = false) => {
     const cur = currencyEl?.value || _mainCurrency();
@@ -38588,14 +38600,23 @@ function _bindInvoiceAccountDefaults(isExistingDraft) {
       return acc && (acc.currency || _mainCurrency()) !== cur;
     })();
     if (accountEl.dataset.userPicked !== '1' || curMismatch) {
-      const picked = _pickDefaultFinancialAccountId(methodEl?.value || 'نقدی', cur);
-      accountEl.value = picked;
+      accountEl.value = isPendingCheque() ? '' : _pickDefaultFinancialAccountId(methodEl?.value || 'نقدی', cur);
       if (curMismatch) delete accountEl.dataset.userPicked;
     }
     refreshWarn();
   };
   accountEl.addEventListener('change', () => { accountEl.dataset.userPicked = '1'; refreshWarn(); });
-  methodEl?.addEventListener('change', () => syncAuto(false));
+  methodEl?.addEventListener('change', () => {
+    if (isCheque() && typeof readCalendarDateField === 'function' && typeof writeCalendarDateField === 'function') {
+      if (!readCalendarDateField('invoice-cheque-due')) {
+        const invDue = readCalendarDateField('invoice-due');
+        if (invDue) writeCalendarDateField('invoice-cheque-due', invDue);
+      }
+    }
+    syncAuto(false);
+    if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
+  });
+  chequeStatusEl?.addEventListener('change', () => syncAuto(false));
   currencyEl?.addEventListener('change', () => syncAuto(true));
   initialEl?.addEventListener('input', () => { refreshWarn(); refreshInvoiceTotals(); });
   initialEl?.addEventListener('change', () => { refreshWarn(); refreshInvoiceTotals(); });
@@ -38619,7 +38640,7 @@ function _bindInvoiceDates() {
   }
   form.addEventListener('click', event => {
     const input = event.target;
-    if (input.id !== 'invoice-date' && input.id !== 'invoice-due') return;
+    if (!['invoice-date', 'invoice-due', 'invoice-cheque-due', 'invoice-cheque-cleared'].includes(input.id)) return;
     if (input.dataset.cal === 'gregorian') {
       try { input.showPicker?.(); } catch {}
     } else {
@@ -38744,6 +38765,25 @@ function removeInvoiceLine(button) {
   refreshInvoiceTotals();
 }
 
+function _readInvoiceDraftCheque() {
+  if (document.getElementById('invoice-method')?.value !== 'چک') return undefined;
+  if (!document.getElementById('invoice-cheque-fields')) return undefined;
+  const id = 'invoice-cheque-';
+  const get = key => document.getElementById(id + key)?.value?.trim() || '';
+  const digits = value => enDigits(value).replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+  const out = Object.fromEntries(Object.keys(CHEQUE_FIELDS).map(key => [key, get(key)]));
+  out.sayad_id = digits(out.sayad_id).replace(/[\s-]/g, '');
+  out.due = typeof readCalendarDateField === 'function' ? readCalendarDateField(id + 'due') : get('due');
+  out.status = Number(get('status') || 0);
+  out.sayad = Number(get('sayad') || 0);
+  out.cleared = out.status === 1
+    ? (typeof readCalendarDateField === 'function' ? readCalendarDateField(id + 'cleared') : get('cleared'))
+    : '';
+  const reminder = get('reminder');
+  out.remind_days = reminder === '' ? null : Number(reminder);
+  return out;
+}
+
 function _readInvoiceForm() {
   const read = key => document.getElementById('invoice-' + key)?.value || '';
   const products = new Map((_db.package_types || []).map(row => [String(row.id), row]));
@@ -38759,10 +38799,11 @@ function _readInvoiceForm() {
     return { type_id: typeId, name: type?.label || item.querySelector('[data-invoice-line="type_id"]').value.trim().slice(0, 120), unit_label: type?.unit_label || '', unit,
       quantity, unit_price: unitPrice, discount };
   });
+  const cheque = typeof _readInvoiceDraftCheque === 'function' ? _readInvoiceDraftCheque() : undefined;
   return { id: _invoiceEditingId, type: 'sale', status: 'draft', student_id: document.getElementById('invoice-customer')?.dataset.selected || '',
     date_jalali: readCalendarDateField('invoice-date'), due_date_jalali: readCalendarDateField('invoice-due'),
     currency: read('currency'), discount: _invoiceInteger(read('discount')), initial_payment: _invoiceInteger(read('initial')),
-    payment_method: read('method'), ...(_invoiceSourceQuote ? { source_quote_id: _invoiceSourceQuote } : {}),
+    payment_method: read('method'), ...(cheque ? { cheque } : {}), ...(_invoiceSourceQuote ? { source_quote_id: _invoiceSourceQuote } : {}),
     account_id: read('account'), internal_note: read('internal'), description: read('description'), lines };
 }
 
@@ -39339,6 +39380,11 @@ function _invoiceError(error) {
     invalid_invoice_date: t('تاریخ فروش یا سررسید نامعتبر است.', 'Check the sale and due dates.'),
     invalid_invoice_account: t('حساب دریافت باید هم‌ارز فاکتور باشد.', 'Select a receipt account in the invoice currency.'),
     invalid_invoice_payment: t('مبلغ دریافت اولیه نامعتبر است.', 'Check the initial receipt amount.'),
+    invalid_invoice_cheque: t('اطلاعات چک معتبر نیست.', 'Check the cheque details.'),
+    invalid_invoice_cheque_sayad: t('شناسه صیادی باید ۱۶ رقم باشد.', 'Sayadi ID must be 16 digits.'),
+    duplicate_invoice_cheque_sayad: t('این شناسه صیادی قبلاً ثبت شده است.', 'This Sayadi ID is already recorded.'),
+    invalid_invoice_cheque_due: t('تاریخ سررسید چک معتبر نیست.', 'Enter a valid cheque due date.'),
+    invalid_invoice_cheque_cleared: t('تاریخ وصول چک معتبر نیست.', 'Enter a valid cheque clearing date.'),
     invoice_receipts_changed: t('دریافت‌ها تغییر کرده‌اند. ابطال را دوباره بررسی کنید.', 'Receipts changed. Review the void request again.'),
   })[error.message] || t('ثبت انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.', 'The invoice could not be saved. Check the fields and retry.');
 }
@@ -39421,14 +39467,35 @@ async function saveInvoiceForm(action) {
       (action === 'quote' && draft.initial_payment > 0)) {
     return _invoiceFormError(_invoiceError(new Error('invalid_invoice_payment')), field('initial'));
   }
+  if (action === 'final' && draft.payment_method === 'چک' && draft.initial_payment === 0 && (draft.cheque?.sayad_id || draft.cheque?.due)) {
+    return _invoiceFormError(_invoiceText('مبلغ چک را در «دریافت اولیه» وارد کنید (یا دکمه تسویه کامل را بزنید).', 'Enter the cheque amount in Initial receipt.'), field('initial'));
+  }
+  if (action === 'final' && draft.initial_payment > 0 && draft.payment_method === 'چک') {
+    try {
+      draft.cheque = readChequeFields('invoice', draft.initial_payment, draft.date_jalali || _todayJalaliStr(), _db.payments || []);
+    } catch (error) {
+      const msg = error?.message || _invoiceText('اطلاعات چک معتبر نیست.', 'Invalid cheque details.');
+      const targetKey = msg.includes('صیادی') ? 'cheque-sayad_id'
+        : msg.includes('سررسید') ? 'cheque-due'
+        : msg.includes('وصول') ? 'cheque-cleared' : 'cheque-sayad_id';
+      return _invoiceFormError(msg, field(targetKey));
+    }
+  } else if (action !== 'draft') {
+    delete draft.cheque;
+  }
   const customer = (_db.students || []).find(row => String(row.id) === draft.student_id);
   if (action === 'final') {
     _invoiceSubmitting = true;
     try {
-      const noAccNote = draft.initial_payment > 0 && !draft.account_id && (_db.financial_accounts || []).length > 0
+      const isPendingCheque = draft.payment_method === 'چک' && draft.initial_payment > 0 && Number(draft.cheque?.status || 0) !== 1;
+      const chequeNote = draft.payment_method === 'چک' && draft.initial_payment > 0 && draft.cheque
+        ? ' · ' + _invoiceText('چک صیادی', 'Sayadi cheque') + ' ' + _moneyLabel(draft.initial_payment, draft.currency)
+          + (draft.cheque.due ? ' (' + _invoiceText('سررسید', 'due') + ' ' + _invoiceDisplayDate(draft.cheque.due) + ')' : '')
+        : '';
+      const noAccNote = draft.initial_payment > 0 && !isPendingCheque && !draft.account_id && (_db.financial_accounts || []).length > 0
         ? ' · ' + _invoiceText('بدون اتصال به حساب مالی', 'No financial account linked') : '';
       const confirmed = await tpConfirm(_invoiceText('فاکتور قطعی برای', 'Finalize invoice for') + ' ' +
-        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency) + noAccNote,
+        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency) + chequeNote + noAccNote,
         { okText: _invoiceText('قطعی‌کردن', 'Finalize'), cancelText: _invoiceText('بازگشت', 'Back') });
       if (!confirmed || _invoiceEditingId !== draft.id || !field('customer')) return;
     } finally { _invoiceSubmitting = false; }
@@ -39456,7 +39523,9 @@ async function saveInvoiceForm(action) {
   } catch (error) {
     const byError = { invalid_invoice_account: 'account', invalid_invoice_date: 'date', invalid_invoice_payment: 'initial',
       invalid_invoice_payment_method: 'method', invalid_invoice_customer: 'customer', invalid_invoice_currency: 'currency',
-      invalid_invoice_discount: 'discount' };
+      invalid_invoice_discount: 'discount', invalid_invoice_cheque: 'cheque-sayad_id',
+      invalid_invoice_cheque_sayad: 'cheque-sayad_id', duplicate_invoice_cheque_sayad: 'cheque-sayad_id',
+      invalid_invoice_cheque_due: 'cheque-due', invalid_invoice_cheque_cleared: 'cheque-cleared' };
     _invoiceFormError(_invoiceError(error), byError[error.message] ? field(byError[error.message]) : null);
   } finally { _invoiceSubmitting = false; }
 }
