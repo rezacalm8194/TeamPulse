@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1d2c28b973';
+const TP_ASSET_V = 'tp8bf83ba6f3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -58,6 +58,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'saveServiceProductPrice', 'saveServiceProductLabel',
   'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku',
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
+  'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -1474,6 +1475,19 @@ function _pkgTypeSku(v) {
 function _pkgTypeSkuPatch(p) {
   if (!p || !Object.prototype.hasOwnProperty.call(p, 'sku')) return {};
   return { sku: _pkgTypeSku(p.sku) };
+}
+
+function _recordPkgPriceHistory(pt, oldPrice, newPrice, source) {
+  if (!pt) return;
+  const from = Math.max(0, Math.round(Number(oldPrice) || 0));
+  const to = Math.max(0, Math.round(Number(newPrice) || 0));
+  if (from === to || (from === 0 && to === 0)) return;
+  const date = typeof _todayJalaliStr === 'function'
+    ? _todayJalaliStr()
+    : (typeof _formatJalali === 'function' && typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '');
+  const list = Array.isArray(pt.price_history) ? pt.price_history.slice() : [];
+  list.unshift({ date, from, to, source: String(source || 'ویرایش تکی').slice(0, 30) });
+  pt.price_history = list.slice(0, 30);
 }
 
 function _pkgTypeItemKindLabel(v) {
@@ -4514,7 +4528,12 @@ window.api = {
         _db.package_types.push(next);
         return next;
       })();
-      if (existing && Object.prototype.hasOwnProperty.call(p, 'price')) existing.price = _pkgTypePrice(p.price);
+      if (existing && Object.prototype.hasOwnProperty.call(p, 'price')) {
+        const prevP = _pkgTypePrice(existing.price);
+        const nextP = _pkgTypePrice(p.price);
+        if (prevP !== nextP && typeof _recordPkgPriceHistory === 'function') _recordPkgPriceHistory(existing, prevP, nextP, p.price_source || 'ویرایش تکی');
+        existing.price = nextP;
+      }
       if (existing) Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}, typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});
       _save();
       return _P(item);
@@ -4524,36 +4543,66 @@ window.api = {
     addMany: (p)=>{
       const items=Array.isArray(p?.items)?p.items:[];
       const updateExisting=!!p?.updateExisting;
+      const addNew=p?.addNew!==false;
+      const fields=p?.updateFields&&typeof p.updateFields==='object'?p.updateFields:null;
+      const allowField=k=>!fields||fields[k]===true;
       const byKey=new Map((_db.package_types||[]).map(t=>[_serviceMergeKey(t.label),t]));
+      const bySku=new Map();
+      (_db.package_types||[]).forEach(t=>{
+        const sk=typeof _pkgTypeSku==='function'?_pkgTypeSku(t?.sku).toLowerCase():String(t?.sku||'').trim().toLowerCase();
+        if(sk&&!bySku.has(sk))bySku.set(sk,t);
+      });
       let added=0,updated=0,skipped=0;
       items.forEach(it=>{
         const label=String(it?.label||'').replace(/\s+/g,' ').trim().slice(0,120);
-        if(!label){skipped++;return;}
-        const key=_serviceMergeKey(label);
-        const existing=byKey.get(key);
+        const skuPatch=typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(it):{};
+        const skuKey=(skuPatch.sku||'').toLowerCase();
+        if(!label&&!skuKey){skipped++;return;}
+        const key=label?_serviceMergeKey(label):'';
+        const existing=(skuKey&&bySku.get(skuKey))||(key&&byKey.get(key))||null;
         const unitPatch=_pkgTypeUnitPatch(it);
         const kindPatch=typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(it):{};
-        const skuPatch=typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(it):{};
         if(existing){
           if(!updateExisting){skipped++;return;}
           let changed=false;
-          if(Object.prototype.hasOwnProperty.call(it,'price')&&(_pkgTypePrice(it.price)>0||it.allowZeroPrice)){existing.price=_pkgTypePrice(it.price);changed=true;}
-          if(unitPatch.unit){Object.assign(existing,unitPatch);changed=true;}
-          if(kindPatch.item_kind){Object.assign(existing,kindPatch);changed=true;}
-          if(Object.prototype.hasOwnProperty.call(skuPatch,'sku')&&skuPatch.sku){Object.assign(existing,skuPatch);changed=true;}
+          if(allowField('price')&&Object.prototype.hasOwnProperty.call(it,'price')&&(_pkgTypePrice(it.price)>0||it.allowZeroPrice)){
+            const prevP=_pkgTypePrice(existing.price);
+            const nextP=_pkgTypePrice(it.price);
+            if(prevP!==nextP){
+              if(typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(existing,prevP,nextP,p.price_source||'گروهی');
+              existing.price=nextP;changed=true;
+            }
+          }
+          if(allowField('unit')&&unitPatch.unit){
+            if(existing.unit!==unitPatch.unit||(existing.unit_label||'')!==(unitPatch.unit_label||'')){
+              Object.assign(existing,unitPatch);changed=true;
+            }
+          }
+          if(allowField('item_kind')&&kindPatch.item_kind){
+            if((existing.item_kind||'')!==kindPatch.item_kind){Object.assign(existing,kindPatch);changed=true;}
+          }
+          if(allowField('sku')&&Object.prototype.hasOwnProperty.call(skuPatch,'sku')&&skuPatch.sku){
+            if((existing.sku||'')!==skuPatch.sku){
+              Object.assign(existing,skuPatch);
+              bySku.set(skuPatch.sku.toLowerCase(),existing);
+              changed=true;
+            }
+          }
           if(changed)updated++;else skipped++;
           return;
         }
+        if(!addNew||!label){skipped++;return;}
         const id=_nextId('package_types');
         const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch,...skuPatch};
         _db.package_types.push(next);
-        byKey.set(key,next);
+        if(key)byKey.set(key,next);
+        if(skuKey)bySku.set(skuKey,next);
         added++;
       });
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price'))pt.price=_pkgTypePrice(p.price);Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save();}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); _save(); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },

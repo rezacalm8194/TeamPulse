@@ -596,6 +596,55 @@ function _renderSuppliersDebtsTab(search) {
   return html;
 }
 
+function _productSupplierSummaryMap(purchases, students) {
+  const byProd = new Map();
+  const nameOf = sid => {
+    const s = (students || []).find(x => String(x.id) === String(sid));
+    return s ? [s.name, s.lname].filter(Boolean).join(' ').trim() : '';
+  };
+  for (const pur of (purchases || [])) {
+    if (!pur || pur.deleted_at || !pur.supplier_id) continue;
+    const sid = String(pur.supplier_id);
+    const items = Array.isArray(pur.items) ? pur.items : [];
+    for (const it of items) {
+      if (!it || it.type_id == null || it.type_id === '') continue;
+      const pid = String(it.type_id);
+      const price = Math.max(0, Math.round(Number(it.unit_price) || 0));
+      let rec = byProd.get(pid);
+      if (!rec) { rec = { suppliers: new Map() }; byProd.set(pid, rec); }
+      let srec = rec.suppliers.get(sid);
+      if (!srec) {
+        srec = { supplierId: Number(pur.supplier_id) || pur.supplier_id, name: nameOf(sid), count: 0, minPrice: Infinity, lastPrice: 0, lastDate: '' };
+        rec.suppliers.set(sid, srec);
+      }
+      srec.count += 1;
+      if (price > 0 && price < srec.minPrice) srec.minPrice = price;
+      if (price > 0 && (!srec.lastDate || String(pur.date_jalali || '') >= srec.lastDate)) {
+        srec.lastDate = String(pur.date_jalali || '');
+        srec.lastPrice = price;
+      }
+    }
+  }
+  const out = new Map();
+  for (const [pid, rec] of byProd.entries()) {
+    const list = [...rec.suppliers.values()].filter(x => x.name);
+    if (!list.length) continue;
+    const mostFrequent = list.slice().sort((a, b) => (b.count - a.count) || (a.minPrice - b.minPrice))[0];
+    const withPrice = list.filter(x => Number.isFinite(x.minPrice) && x.minPrice > 0);
+    const cheapest = withPrice.length ? withPrice.slice().sort((a, b) => a.minPrice - b.minPrice)[0] : null;
+    out.set(pid, {
+      mostFrequent,
+      cheapest,
+      defaultSupplierId: mostFrequent.supplierId,
+    });
+  }
+  return out;
+}
+
+function _quickBuyForCatalogItem(typeId, supplierId) {
+  return openSupplierPurchaseModal(supplierId || null, null, { type_id: typeId });
+}
+
 async function _renderSuppliersCatalogTab(search) {
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const showBuys = _suppliersModuleOn() && canFinance;
@@ -625,6 +674,9 @@ async function _renderSuppliersCatalogTab(search) {
     const s = (_db.students || []).find(x => String(x.id) === String(id));
     return s ? [s.name, s.lname].filter(Boolean).join(' ').trim() : '';
   };
+  const prodSupMap = _suppliersModuleOn()
+    ? _productSupplierSummaryMap(_db.purchases || [], _db.students || [])
+    : new Map();
 
   let serviceCount = 0, productCount = 0, noPriceCount = 0, lowMarginCount = 0, totalSalesCount = 0;
   let topSeller = null;
@@ -759,6 +811,18 @@ async function _renderSuppliersCatalogTab(search) {
     const slowChip = slowInfo
       ? `<span class="service-margin-badge is-slow">کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)</span>`
       : '';
+    const phCount = Array.isArray(pt.price_history) ? pt.price_history.length : 0;
+    const phBtn = phCount > 0
+      ? `<button type="button" class="sup-cat-meta-btn" onclick="openServicePriceHistory(${pt.id})">🕒 تاریخچه قیمت (${fa(phCount)})</button>`
+      : '';
+    const supInfo = prodSupMap.get(String(pt.id));
+    const showSupplierMeta = _suppliersModuleOn() && (kind === 'product' || !!supInfo);
+    const supBadge = showSupplierMeta && supInfo
+      ? `<span class="sup-cat-stat">🏭 تأمین‌کننده: <strong>${escapeHtml(supInfo.mostFrequent.name)}</strong>${canFinance && supInfo.cheapest && String(supInfo.cheapest.supplierId) !== String(supInfo.mostFrequent.supplierId) ? ` · ارزان‌ترین: ${escapeHtml(supInfo.cheapest.name)} (${fmt(supInfo.cheapest.minPrice)})` : ''}</span>`
+      : '';
+    const quickBuyBtn = showSupplierMeta
+      ? `<button type="button" class="sup-cat-meta-btn is-buy" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})">+ ثبت خرید</button>`
+      : '';
     const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : (stat.count > 0);
     return `<div class="service-price-row sup-cat-row${marginState.rowClass}" data-service-row="${pt.id}">
       <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ" onchange="saveServiceProductColor(${pt.id}, this.value)">
@@ -775,7 +839,7 @@ async function _renderSuppliersCatalogTab(search) {
       <div class="sup-cat-meta-bar">
         ${kindBadge}
         <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
-        ${salesMeta}${buyMeta}${slowChip}
+        ${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${quickBuyBtn}
       </div>
       ${marginState.html}
     </div>`;
@@ -791,7 +855,19 @@ async function _renderSuppliersCatalogTab(search) {
     ['name_asc', '🔤 الفبایی'],
   ].map(([v, l]) => `<option value="${v}"${activeSort === v ? ' selected' : ''}>${l}</option>`).join('');
 
+  const undo = window._tpCatalogPriceUndo;
+  const undoBannerHtml = (undo && Array.isArray(undo.snapshot) && undo.snapshot.length && (Date.now() - Number(undo.at || 0)) < 10 * 60 * 1000)
+    ? `<div class="sup-undo-banner" id="sup-undo-banner" role="status">
+        <span>✅ ${escapeHtml(undo.source || 'آپدیت گروهی')} روی <strong>${fa(undo.snapshot.length)} مورد</strong> انجام شد.</span>
+        <div class="sup-undo-actions">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="undoLastCatalogBulkUpdate()">↩ برگرداندن قیمت‌های قبلی</button>
+          <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="dismissCatalogBulkUndo()">×</button>
+        </div>
+      </div>`
+    : '';
+
   return `${suppliersTabsHtml('catalog')}
+    ${undoBannerHtml}
     ${kpiHtml}
     ${orphanSection}
     ${unsetMarginBanner}
@@ -802,6 +878,7 @@ async function _renderSuppliersCatalogTab(search) {
         <div class="sup-cat-tools">
           <select class="form-select sup-cat-sort" aria-label="مرتب‌سازی کالاها و خدمات" onchange="_setSuppliersCatalogSort(this.value)">${sortOpts}</select>
           <button type="button" class="btn btn-primary btn-sm" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود اکسل</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
           ${canFinance && typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}
@@ -1060,7 +1137,7 @@ function onSupplierPaymentSupplierChange() {
   if (pur) pur.innerHTML = _supplierPurchaseOptionsForPayment(sid, pur.value);
 }
 
-async function openSupplierPurchaseModal(supplierId, purchaseId) {
+async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
       // Wait for the full lists: while the page is still loading them the supplier list is briefly empty,
@@ -1083,9 +1160,16 @@ async function openSupplierPurchaseModal(supplierId, purchaseId) {
   }
   const sid = supplierId || suppliers[0].id;
   const supplier = suppliers.find(s => String(s.id) === String(sid)) || suppliers[0];
+  let defaultItems = [{ name: '', qty: 1, unit_price: '' }];
+  if (!editing && preset?.type_id != null) {
+    const pt = (_db.package_types || []).find(t => String(t.id) === String(preset.type_id));
+    if (pt) {
+      defaultItems = [{ type_id: pt.id, name: pt.label || '', unit: pt.unit || 'count', unit_label: pt.unit_label || '', qty: 1, unit_price: '' }];
+    }
+  }
   const items = (purchase && Array.isArray(purchase.items) && purchase.items.length)
     ? purchase.items
-    : [{ name: '', qty: 1, unit_price: '' }];
+    : defaultItems;
   const today = _formatJalali(...todayJalali());
   const dateVal = purchase?.date_jalali || today;
   const dueDefault = purchase?.due_date_jalali || purchase?.due_date
