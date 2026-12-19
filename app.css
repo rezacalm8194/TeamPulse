@@ -3310,13 +3310,13 @@ body.light mark { background: rgba(251,191,36,.5); }
 }
 .finance-nav {
   position: sticky; top: 0; z-index: 24; display: flex; align-items: center;
-  padding: 8px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 14px;
+  padding: 6px; margin-block: 0 10px; border: 1px solid var(--border); border-radius: 13px;
   background: color-mix(in srgb, var(--bg2) 92%, transparent); backdrop-filter: blur(12px);
 }
-.finance-nav-main { display:flex; flex-wrap:wrap; gap:6px; width:100%; }
+.finance-nav-main { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:5px; width:100%; }
 .finance-nav-btn {
-  min-height:42px; flex:1 1 0; display:flex; justify-content:center; align-items:center; gap:7px;
-  padding:8px 12px; border:1px solid transparent; border-radius:11px; background:var(--bg3); color:var(--text2);
+  min-height:40px; min-width:0; display:flex; justify-content:center; align-items:center; gap:7px;
+  padding-block:7px; padding-inline:10px; border:1px solid transparent; border-radius:10px; background:var(--bg3); color:var(--text2);
   font:inherit; text-align:center; cursor:pointer;
 }
 .finance-nav-btn:hover,.finance-nav-btn.active { border-color:var(--accent); background:rgba(124,106,247,.16); color:var(--accent2); }
@@ -3420,8 +3420,12 @@ body.light mark { background: rgba(251,191,36,.5); }
 .finance-tool.is-caution:hover { border-color:var(--amber); }
 #sidebar .nav-item[data-page="payments"],#sidebar .nav-item[data-page="staff"],#sidebar .nav-item[data-page="transactions"] { display:none !important; }
 @media(max-width:768px){
-  .finance-nav { position:sticky;top:0;margin:0 0 10px;padding:6px; }
-  .finance-nav-btn { min-width:0;min-height:40px;padding:6px 8px; }
+  .finance-nav { position:sticky;top:0;margin-block:0 8px;padding:4px;border-radius:12px; }
+  .finance-nav-main { gap:3px; }
+  .finance-nav-btn { flex-direction:column;gap:2px;min-width:0;min-height:46px;padding-block:5px;padding-inline:2px;border-radius:9px; }
+  .finance-icon { width:20px;height:20px;border-radius:6px; }
+  .finance-icon svg { width:13px;height:13px; }
+  .finance-nav-title { font-size:10.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%; }
   .finance-dashboard-stats.stats-row{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .finance-dashboard-stats .stat-card{min-height:78px;padding:12px 10px}
   .finance-dashboard-stats .stat-value{font-size:16px}
