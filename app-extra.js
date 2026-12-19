@@ -7699,9 +7699,9 @@ function _goalMotivationToday(g) {
 }
 
 
-let _goalsStatusFilter = 'all';
+let _goalsStatusFilter = 'active';
 function setGoalsStatusFilter(status) {
-  _goalsStatusFilter = ['all', 'active', 'done', 'paused'].includes(status) ? status : 'all';
+  _goalsStatusFilter = ['active', 'done', 'paused', 'all'].includes(status) ? status : 'active';
   renderGoals();
 }
 function quickGoalStepToday(goalId, event) {
@@ -7714,18 +7714,184 @@ function quickGoalStepToday(goalId, event) {
   showToast(res.dup ? 'گام امروز این هدف قبلاً ثبت شده ✓' : 'آفرین! گام امروز ثبت شد ✓', 'success');
 }
 
+const _GOAL_WEEKDAYS = [
+  ['sat', 'ش'], ['sun', 'ی'], ['mon', 'د'], ['tue', 'س'], ['wed', 'چ'], ['thu', 'پ'], ['fri', 'ج'],
+];
+function _goalRepeatLabel(repeat, weekdays) {
+  if (repeat === 'weekly') return 'هفتگی';
+  if (repeat === 'custom_weekdays') {
+    const map = Object.fromEntries(_GOAL_WEEKDAYS);
+    const list = String(weekdays || '').split(',').map(s => s.trim().toLowerCase()).filter(k => map[k]);
+    return list.length ? list.map(k => map[k]).join('، ') : 'هفتگی';
+  }
+  return '';
+}
+function _toggleGoalCardHabit(goalId, habitId, event) {
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  toggleHabitToday(habitId);
+  if (currentPage === 'goals') renderGoals();
+}
+function _toggleGoalCardTodo(goalId, todoId, event) {
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  if (typeof _toggleTodo === 'function') _toggleTodo(todoId);
+  setTimeout(() => {
+    _syncGoalProgressFromLinkedWork(goalId);
+    if (currentPage === 'goals') renderGoals();
+  }, 40);
+}
+function _goalCardExecutionHtml(g, compact = false) {
+  if (!g || _isGoalAchieved(g)) return '';
+  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
+  const today = _todayJalaliStr ? _todayJalaliStr() : '';
+  const logs = _db.habit_logs || [];
+  const habits = (_db.habits || []).filter(h => !h.archived && String(h.goal_id) === String(g.id));
+  const openTasks = (_db.todos || []).filter(t => String(t.goal_id) === String(g.id) && !t.archived && !t.done);
+  const maxHabits = compact ? 3 : 5;
+  const maxTasks = compact ? 2 : 3;
+
+  const habitsHtml = habits.length ? `<div class="goal-exec-habits">${habits.slice(0, maxHabits).map(h => {
+    const done = logs.some(l => String(l.habit_id) === String(h.id) && l.date === today && l.done);
+    return `<button type="button" class="goal-exec-chip${done ? ' is-done' : ''}" onclick="_toggleGoalCardHabit(${g.id},${h.id},event)" title="${done ? 'لغو ثبت امروز' : 'ثبت انجام امروز'}">
+      <span class="goal-exec-dot">${done ? '✓' : '○'}</span>
+      <span>${escapeHtml(h.icon || '🔥')} ${escapeHtml(h.title)}</span>
+    </button>`;
+  }).join('')}${habits.length > maxHabits ? `<span class="goal-exec-more">+${fa(habits.length - maxHabits)}</span>` : ''}</div>` : '';
+
+  const tasksHtml = openTasks.length ? `<div class="goal-exec-todos">${openTasks.slice(0, maxTasks).map(t => {
+    const rep = _goalRepeatLabel(t.repeat, t.weekdays);
+    return `<button type="button" class="goal-exec-todo" onclick="_toggleGoalCardTodo(${g.id},${t.id},event)" title="تیک زدن انجام کار">
+      <span class="goal-exec-box"></span>
+      <span class="goal-exec-title">${escapeHtml(t.title)}</span>
+      ${rep ? `<span class="goal-exec-rep">🔁 ${escapeHtml(rep)}</span>` : ''}
+    </button>`;
+  }).join('')}${openTasks.length > maxTasks ? `<div class="goal-exec-more">+ ${fa(openTasks.length - maxTasks)} کار باز دیگر</div>` : ''}</div>` : '';
+
+  return `<div class="goal-exec-strip">
+    ${habitsHtml}
+    ${tasksHtml}
+    <div class="goal-exec-footer">
+      <button type="button" class="goal-exec-add" onclick="openQuickGoalTodo(${g.id},event)">+ کار</button>
+      <button type="button" class="goal-exec-add" onclick="openQuickGoalHabit(${g.id},event)">+ عادت</button>
+    </div>
+  </div>`;
+}
+
+function _goalWeekdaysPickerHtml(prefix, selectedStr = 'sat,mon,wed') {
+  const chosen = new Set(String(selectedStr || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
+  return `<div class="goal-wd-picker" id="${prefix}-wd-picker" role="group" aria-label="روزهای هفته">
+    ${_GOAL_WEEKDAYS.map(([key, lbl]) => `<button type="button" class="goal-wd-btn${chosen.has(key) ? ' is-on' : ''}" data-wd="${key}" aria-pressed="${chosen.has(key)}" onclick="_toggleGoalWdBtn(this)">${lbl}</button>`).join('')}
+  </div>`;
+}
+function _toggleGoalWdBtn(btn) {
+  if (!btn) return;
+  const on = btn.classList.toggle('is-on');
+  btn.setAttribute('aria-pressed', String(on));
+}
+function _readGoalWeekdays(prefix) {
+  const wrap = document.getElementById(prefix + '-wd-picker');
+  if (!wrap) return '';
+  return [...wrap.querySelectorAll('.goal-wd-btn.is-on')].map(b => b.dataset.wd).filter(Boolean).join(',');
+}
+function _onGoalRepeatChange(prefix) {
+  const sel = document.getElementById(prefix + '-repeat');
+  const wdWrap = document.getElementById(prefix + '-wd-wrap');
+  if (wdWrap) wdWrap.hidden = sel?.value !== 'custom_weekdays';
+}
+
+function openQuickGoalTodo(goalId, event) {
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  const g = (_db.goals || []).find(x => String(x.id) === String(goalId));
+  if (!g) return;
+  openModal('کار جدید برای هدف', `
+    <div class="goal-quick-sub">🎯 ${escapeHtml(g.title)}</div>
+    <div class="form-group">
+      <label class="form-label" for="gqt-title">عنوان کار *</label>
+      <input class="form-input" id="gqt-title" placeholder="مثلاً: جلسه تمرین قدرتی یا تماس با ۵ مشتری" autofocus>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="gqt-repeat">تکرار</label>
+      <select class="form-select" id="gqt-repeat" onchange="_onGoalRepeatChange('gqt')">
+        <option value="none">یک‌باره (امروز)</option>
+        <option value="custom_weekdays">چند روز در هفته</option>
+        <option value="weekly">هفتگی (یک روز در هفته)</option>
+      </select>
+    </div>
+    <div class="form-group" id="gqt-wd-wrap" hidden>
+      <label class="form-label">روزهای اجرا</label>
+      ${_goalWeekdaysPickerHtml('gqt', 'sat,mon,wed')}
+    </div>`, [
+    { label: 'ثبت کار', cls: 'btn-primary', action: `saveQuickGoalTodo(${g.id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+function saveQuickGoalTodo(goalId) {
+  const title = (document.getElementById('gqt-title')?.value || '').trim();
+  if (!title) { showToast('عنوان کار را بنویسید', 'error'); return; }
+  const repeat = document.getElementById('gqt-repeat')?.value || 'none';
+  const weekdays = repeat === 'custom_weekdays' ? _readGoalWeekdays('gqt') : '';
+  if (repeat === 'custom_weekdays' && !weekdays) { showToast('حداقل یک روز هفته انتخاب کنید', 'error'); return; }
+  const created = _createLinkedGoalTodo(goalId, title, 'action', { repeat, weekdays });
+  if (!created) { showToast('این کار از قبل برای این هدف ثبت شده است', 'warning'); return; }
+  if (typeof _syncTodoDelta === 'function') void _syncTodoDelta(created, 'create');
+  _save();
+  closeModal();
+  if (currentPage === 'goals') renderGoals();
+  showToast('کار به هدف و فهرست کارها اضافه شد ✓', 'success');
+}
+function openQuickGoalHabit(goalId, event) {
+  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+  const g = (_db.goals || []).find(x => String(x.id) === String(goalId));
+  if (!g) return;
+  openModal('عادت روزانه برای هدف', `
+    <div class="goal-quick-sub">🎯 ${escapeHtml(g.title)}</div>
+    <div class="form-group">
+      <label class="form-label" for="gqh-title">نام عادت روزانه *</label>
+      <input class="form-input" id="gqh-title" placeholder="مثلاً: ۲۰ دقیقه مطالعه یا ۱۵ دقیقه پیاده‌روی" autofocus>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="gqh-time">ساعت یادآوری (اختیاری)</label>
+      <input class="form-input" id="gqh-time" type="time" dir="ltr">
+    </div>`, [
+    { label: 'ثبت عادت', cls: 'btn-primary', action: `saveQuickGoalHabit(${g.id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+function saveQuickGoalHabit(goalId) {
+  const title = (document.getElementById('gqh-title')?.value || '').trim();
+  if (!title) { showToast('نام عادت را بنویسید', 'error'); return; }
+  _habitsInit();
+  const now = new Date().toISOString();
+  _db.habits.push({
+    id: _db._nextId.habits++,
+    title,
+    icon: '🔥',
+    color: '#3ecf8e',
+    time: document.getElementById('gqh-time')?.value || '',
+    remind_min: 0,
+    start_date: _todayJalaliStr ? _todayJalaliStr() : '',
+    goal_id: +goalId,
+    desc: '',
+    created_at: now,
+    updated_at: now,
+  });
+  _save();
+  closeModal();
+  if (currentPage === 'goals') renderGoals();
+  showToast('عادت به هدف و صفحه عادت‌ها اضافه شد ✓', 'success');
+}
+
 function renderGoals() {
   _goalsInit();
   _scheduleGoalVisionPersist();
   _syncGoalAchievements();
   updateTopbarActions(`
-    <button class="btn btn-ghost" onclick="openGoalsReportPicker()">📊 گزارش</button>
-    <button class="btn btn-primary" onclick="openNewItemSheet()">+ جدید</button>
+    <button class="btn btn-ghost btn-sm" onclick="openGoalsReportPicker()">📊 گزارش</button>
+    <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openGoalAi()">✨ هوش مصنوعی</button>
+    <button class="btn btn-primary btn-sm" onclick="openAddGoal()">+ هدف جدید</button>
   `);
 
   const goals = _db.goals || [];
   const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
-  const today = _todayJalaliStr ? _todayJalaliStr() : '';
 
   if (goals.length === 0) {
     setContent(`
@@ -7735,7 +7901,7 @@ function renderGoals() {
           <div style="font-size:56px;margin-bottom:16px">🎯</div>
           <h2 style="font-size:18px;font-weight:700;margin-bottom:8px;color:var(--text)">هنوز هدفی تعریف نکرده‌ای</h2>
           <p style="color:var(--text2);font-size:13px;margin-bottom:8px;line-height:1.8">
-            اهداف بزرگ‌ات را از دکمه بالای صفحه ثبت کن. هر هدف می‌تواند چند مرحله، گام روزانه، یادداشت و deadline داشته باشد.
+            اهداف بزرگ‌ات را از دکمه بالای صفحه ثبت کن. برای هر هدف می‌توانی مراحل، کارهای اجرایی و عادت روزانه بسازی.
           </p>
         </div>
       </div>`);
@@ -7750,95 +7916,87 @@ function renderGoals() {
   const diffColors = { easy: 'var(--green)', medium: 'var(--amber)', hard: 'var(--red)' };
   const diffLabels = { easy: 'آسان', medium: 'متوسط', hard: 'سخت' };
 
-  // ── آمار بالای صفحه ─────────────────────────────
-  const activeCount = goals.filter(g => (g.status||'active') === 'active').length;
-  const doneCount = goals.filter(g => g.status === 'done').length;
-  const pausedCount = goals.filter(g => g.status === 'paused').length;
-  const avgProgress = goals.length ? Math.round(goals.reduce((s,g)=>s+(g.progress||0),0) / goals.length) : 0;
+  const activeGoals = goals.filter(g => !_isGoalAchieved(g) && (g.status || 'active') === 'active');
+  const doneGoals = goals.filter(g => _isGoalAchieved(g));
+  const pausedGoals = goals.filter(g => !_isGoalAchieved(g) && g.status === 'paused');
+  const activeCount = activeGoals.length;
+  const doneCount = doneGoals.length;
+  const pausedCount = pausedGoals.length;
+  const avgActiveProgress = activeCount ? Math.round(activeGoals.reduce((s, g) => s + (g.progress || 0), 0) / activeCount) : (doneCount ? 100 : 0);
 
-  const statItem = (icon, label, value, color, filterKey = '') => {
-    const active = filterKey && _goalsStatusFilter === filterKey;
-    const tag = filterKey ? 'button' : 'div';
-    const attrs = filterKey
-      ? `type="button" class="goals-stat-btn${active ? ' is-active' : ''}" onclick="setGoalsStatusFilter('${filterKey}')"`
-      : 'class="goals-stat-cell"';
-    return `<${tag} ${attrs} style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 4px">
-      <span style="font-size:13px;line-height:1;flex-shrink:0">${icon}</span>
-      <div style="display:flex;flex-direction:column;align-items:center;line-height:1.3;min-width:0">
-        <span style="font-size:13px;font-weight:800;color:${color||'var(--text)'};white-space:nowrap">${value}</span>
-        <span style="font-size:9px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">${label}</span>
-      </div>
-    </${tag}>`;
-  };
-  const statDivider = `<div style="width:1px;align-self:stretch;background:var(--border);margin:6px 0;flex-shrink:0"></div>`;
-
-  const statsHTML = `
-    <div style="display:flex;align-items:stretch;background:var(--bg2);border:1px solid var(--border);border-radius:12px;margin-bottom:14px;overflow:hidden">
-      ${statItem('🎯','کل اهداف', fa(goals.length), '', 'all')}
-      ${statDivider}
-      ${statItem('🚀','در حال انجام', fa(activeCount), '#60a5fa', 'active')}
-      ${statDivider}
-      ${statItem('🏆','تکمیل‌شده', fa(doneCount), 'var(--green)', 'done')}
-      ${statDivider}
-      ${statItem('📈','میانگین پیشرفت', fa(avgProgress)+'٪', 'var(--accent2)')}
-    </div>`;
+  if (_goalsStatusFilter === 'active' && activeCount === 0 && doneCount > 0) {
+    _goalsStatusFilter = 'done';
+  }
 
   const goalFilterTabs = [
-    { key: 'all', label: 'همه', icon: '🎯', count: goals.length },
     { key: 'active', label: 'در جریان', icon: '🚀', count: activeCount },
-    { key: 'done', label: 'تکمیل‌شده', icon: '🏆', count: doneCount },
+    { key: 'done', label: 'تکمیل‌شده و دستاوردها', icon: '🏆', count: doneCount },
     ...(pausedCount > 0 || _goalsStatusFilter === 'paused' ? [{ key: 'paused', label: 'متوقف', icon: '⏸', count: pausedCount }] : []),
+    { key: 'all', label: 'همه', icon: '🎯', count: goals.length },
   ];
-  const goalFilterHTML = `
-    <div class="goals-filter-bar" role="group" aria-label="فیلتر وضعیت اهداف">
-      ${goalFilterTabs.map(tab => `<button type="button" class="goals-filter-chip${_goalsStatusFilter === tab.key ? ' is-active' : ''}" aria-pressed="${_goalsStatusFilter === tab.key}" onclick="setGoalsStatusFilter('${tab.key}')">${tab.icon} ${tab.label} <span>(${fa(tab.count)})</span></button>`).join('')}
-    </div>`;
-  const filteredGoals = _goalsStatusFilter === 'all'
-    ? goals
-    : goals.filter(g => (g.status || 'active') === _goalsStatusFilter);
-
-  const todayGoal = goals.filter(g => (g.status || 'active') === 'active' && (g.progress || 0) < 100)
-    .sort((a,b) => {
-      const stepDiff = (_goalHasStepToday(a) ? 1 : 0) - (_goalHasStepToday(b) ? 1 : 0);
-      if (stepDiff) return stepDiff;
-      return (a.progress || 0) - (b.progress || 0);
-    })[0];
-  const todayMotivation = todayGoal ? _goalMotivationToday(todayGoal) : '';
-  const todayStepped = todayGoal ? _goalHasStepToday(todayGoal) : false;
-  const todayWidgetHTML = todayGoal ? `
-    <div onclick="openGoalDetail(${todayGoal.id})" style="cursor:pointer;background:linear-gradient(135deg,rgba(124,106,247,.16),rgba(62,207,142,.10));border:1px solid rgba(124,106,247,.28);border-radius:14px;padding:14px 16px;margin-bottom:16px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-        <div style="min-width:0">
-          <div style="font-size:11px;color:var(--accent2);font-weight:800;margin-bottom:4px">${todayStepped ? 'گام امروز این هدف ثبت شد ✓' : 'امروز فقط برای این هدف یک قدم بردار'}</div>
-          <div style="font-size:14px;font-weight:800;color:var(--text);line-height:1.5">${escapeHtml(todayGoal.icon || '🎯')} ${escapeHtml(todayGoal.title)}</div>
-          ${todayMotivation ? `<div style="font-size:12px;color:var(--text2);line-height:1.8;margin-top:5px">چون: «${escapeHtml(todayMotivation)}»</div>` : ''}
-        </div>
-        ${todayStepped
-          ? `<span class="goal-today-step-done">✓ ثبت شد</span>`
-          : `<button type="button" class="btn btn-primary btn-sm goal-today-step-btn" onclick="quickGoalStepToday(${todayGoal.id},event)">✓ گام امروز</button>`}
+  const headerBarHTML = `
+    <div class="goals-top-toolbar">
+      <div class="goals-filter-bar" role="tablist" aria-label="فیلتر وضعیت اهداف">
+        ${goalFilterTabs.map(tab => `<button type="button" role="tab" class="goals-filter-chip${_goalsStatusFilter === tab.key ? ' is-active' : ''}" aria-selected="${_goalsStatusFilter === tab.key}" onclick="setGoalsStatusFilter('${tab.key}')">${tab.icon} ${tab.label} <span>(${fa(tab.count)})</span></button>`).join('')}
       </div>
+      <div class="goals-top-meta">
+        <span class="goals-avg-pill" title="میانگین پیشرفت اهداف در جریان">📈 ${fa(avgActiveProgress)}٪</span>
+        <button id="goals-view-toggle" type="button" onclick="_toggleGoalsView()" title="تغییر نما" class="goals-view-btn">
+          <span id="goals-view-icon">${_goalsViewMode === 'compact' ? '📋' : '🗂'}</span><span id="goals-view-label">${_goalsViewMode === 'compact' ? 'نمای بازه‌ای' : 'نمای شبکه‌ای'}</span>
+        </button>
+      </div>
+    </div>`;
+
+  const filteredGoals = _goalsStatusFilter === 'active' ? activeGoals
+    : _goalsStatusFilter === 'done' ? doneGoals
+    : _goalsStatusFilter === 'paused' ? pausedGoals
+    : goals;
+
+  const todayGoal = activeGoals.slice().sort((a, b) => {
+    const stepDiff = (_goalHasStepToday(a) ? 1 : 0) - (_goalHasStepToday(b) ? 1 : 0);
+    if (stepDiff) return stepDiff;
+    return (a.progress || 0) - (b.progress || 0);
+  })[0];
+  const todayStepped = todayGoal ? _goalHasStepToday(todayGoal) : false;
+  const todayWidgetHTML = todayGoal && (_goalsStatusFilter === 'active' || _goalsStatusFilter === 'all') ? `
+    <div class="goal-today-banner" onclick="openGoalDetail(${todayGoal.id})">
+      <div class="goal-today-info">
+        <span class="goal-today-kicker">${todayStepped ? 'گام امروز ثبت شد ✓' : 'پیشنهاد امروز'}</span>
+        <strong class="goal-today-title">${escapeHtml(todayGoal.icon || '🎯')} ${escapeHtml(todayGoal.title)}</strong>
+      </div>
+      ${todayStepped
+        ? `<span class="goal-today-step-done">✓ ثبت شد</span>`
+        : `<button type="button" class="btn btn-primary btn-sm goal-today-step-btn" onclick="quickGoalStepToday(${todayGoal.id},event)">✓ گام امروز</button>`}
     </div>` : '';
 
+  const goalDeadlineHtml = (g, daysLeft) => {
+    if (_isGoalAchieved(g)) {
+      const doneDate = g.completed_date_jalali ? ` · ${DateService.disp(g.completed_date_jalali)}` : '';
+      return `<span style="font-size:11px;font-weight:700;color:var(--green)">✓ تکمیل شد${doneDate}</span>`;
+    }
+    if (!g.deadline) return '';
+    const clr = daysLeft !== null && daysLeft < 0 ? 'var(--red)' : daysLeft !== null && daysLeft <= 7 ? 'var(--amber)' : 'var(--text3)';
+    return `<span style="font-size:11px;font-weight:600;color:${clr}">⏳ ${_formatDaysLeft(daysLeft, fa)}</span>`;
+  };
+
   const renderGoalCard = (g) => {
-    const sc = statusColors[g.status || 'active'] || statusColors.active;
-    const progress = g.progress || 0;
+    const achieved = _isGoalAchieved(g);
+    const sc = achieved ? statusColors.done : (statusColors[g.status || 'active'] || statusColors.active);
+    const progress = achieved ? 100 : (g.progress || 0);
     const progressColor = progress >= 100 ? 'var(--green)' : progress >= 60 ? 'var(--accent)' : '#60a5fa';
     const milestones = g.milestones || [];
     const doneMilestones = milestones.filter(m => m.done).length;
     const daysLeft = _goalDaysLeft(g.deadline);
-    const linkedTaskCount = (_db.todos||[]).filter(t => t.goal_id === g.id && !t.archived).length;
-    const linkedHabitCount = (_db.habits||[]).filter(h => h.goal_id === g.id).length;
     const pace = _goalPace(g);
 
-    // رنگ‌بندی کارت بر اساس فوریت ددلاین
     let urgencyColor = 'var(--border)';
-    if (g.status !== 'done' && daysLeft !== null) {
+    if (!achieved && daysLeft !== null) {
       if (daysLeft < 0) urgencyColor = 'rgba(239,68,68,.5)';
       else if (daysLeft <= 3) urgencyColor = 'rgba(239,68,68,.4)';
       else if (daysLeft <= 7) urgencyColor = 'rgba(251,191,36,.4)';
       else if (daysLeft <= 30) urgencyColor = 'rgba(96,165,250,.35)';
       else urgencyColor = 'rgba(62,207,142,.3)';
-    } else if (g.status === 'done') {
+    } else if (achieved) {
       urgencyColor = 'rgba(62,207,142,.35)';
     }
 
@@ -7851,11 +8009,11 @@ function renderGoals() {
         <span style="font-size:11.5px;${m.done?'text-decoration:line-through;color:var(--text3)':'color:var(--text2)'}">${escapeHtml(m.title)}</span>
       </div>`).join('');
 
-    return `<div style="background:var(--bg2);border:1px solid ${urgencyColor};border-radius:14px;padding:18px;margin-bottom:14px;cursor:pointer;transition:border-color .15s"
+    return `<div style="background:var(--bg2);border:1px solid ${urgencyColor};border-radius:14px;padding:16px;margin-bottom:12px;cursor:pointer;transition:border-color .15s"
       onclick="openGoalDetail(${g.id})"
       onmouseenter="_tpStyle(this,'borderColor','rgba(62,207,142,.6)')"
       onmouseleave="_tpStyle(this,'borderColor','${urgencyColor}')">
-      <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:12px">
+      <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:10px">
         ${_goalTickCheckboxHtml(g, 28)}
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
@@ -7866,38 +8024,32 @@ function renderGoals() {
           </div>
           ${g.category ? `<span style="font-size:11px;color:var(--text3)">${escapeHtml(g.category)}</span>` : ''}
         </div>
-        <div style="text-align:center;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:8px">
+        <div style="text-align:center;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:6px">
           ${_goalPinButtonHtml(g)}
-          <div style="font-size:22px;font-weight:800;color:${progressColor}">${fa(progress)}٪</div>
-          <div style="font-size:9px;color:var(--text3)">پیشرفت</div>
+          <div style="font-size:20px;font-weight:800;color:${progressColor}">${fa(progress)}٪</div>
         </div>
       </div>
 
-      <div style="margin-bottom:12px">
-        <div style="height:14px;background:var(--bg4);border-radius:7px;overflow:hidden">
-          <div style="height:100%;width:${progress}%;background:${progressColor};border-radius:7px;transition:width .5s"></div>
+      <div style="margin-bottom:10px">
+        <div style="height:10px;background:var(--bg4);border-radius:6px;overflow:hidden">
+          <div style="height:100%;width:${progress}%;background:${progressColor};border-radius:6px;transition:width .5s"></div>
         </div>
       </div>
 
-      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:${msPreview?'10px':'0'}">
-        ${g.deadline ? `<span style="font-size:11px;font-weight:600;color:${daysLeft !== null && daysLeft < 0 ? 'var(--red)' : daysLeft !== null && daysLeft <= 7 ? 'var(--amber)' : 'var(--text3)'}">
-          ⏳ ${_formatDaysLeft(daysLeft, fa)}
-        </span>` : ''}
-        ${_goalHasStepToday(g) && !_isGoalAchieved(g) ? `<span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(124,106,247,.12);color:var(--accent2);font-weight:700">گام امروز ✓</span>` : ''}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        ${goalDeadlineHtml(g, daysLeft)}
+        ${_goalHasStepToday(g) && !achieved ? `<span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(124,106,247,.12);color:var(--accent2);font-weight:700">گام امروز ✓</span>` : ''}
         ${milestones.length > 0 ? `<span style="font-size:11px;color:var(--text3)">🏁 ${fa(doneMilestones)}/${fa(milestones.length)} مرحله</span>` : ''}
-        <span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(255,255,255,.05);color:${pace.color};font-weight:700">${pace.label}</span>
-        ${linkedTaskCount > 0 ? `<span onclick="event.stopPropagation();openGoalLinkedItems(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(96,165,250,.12);color:#60a5fa;font-weight:600">✅ ${fa(linkedTaskCount)} کار مرتبط</span>` : ''}
-        ${linkedHabitCount > 0 ? `<span onclick="event.stopPropagation();openGoalLinkedItems(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(251,191,36,.12);color:var(--amber);font-weight:600">🔥 ${fa(linkedHabitCount)} عادت مرتبط</span>` : ''}
-        <span onclick="event.stopPropagation();openGoalJourneyReport(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(124,106,247,.12);color:var(--accent2);font-weight:600">📊 گزارش مسیر</span>
+        ${!achieved ? `<span style="font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(255,255,255,.05);color:${pace.color};font-weight:700">${pace.label}</span>` : ''}
+        <span onclick="event.stopPropagation();openGoalJourneyReport(${g.id})" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:20px;background:rgba(124,106,247,.12);color:var(--accent2);font-weight:600">📊 گزارش</span>
       </div>
 
-      ${msPreview ? `<div style="border-top:1px solid var(--border);padding-top:8px;margin-bottom:${g.why?'10px':'0'}">${msPreview}</div>` : ''}
-
-      ${g.why ? `<div style="background:rgba(62,207,142,.07);border-radius:8px;padding:8px 10px;font-size:11.5px;color:var(--text2);line-height:1.6">
-        💡 ${escapeHtml(g.why)}
-      </div>` : ''}
+      ${_goalCardExecutionHtml(g, false)}
+      ${msPreview ? `<div style="border-top:1px solid var(--border);padding-top:8px;margin-top:8px">${msPreview}</div>` : ''}
+      ${g.why ? `<div style="background:rgba(62,207,142,.07);border-radius:8px;padding:7px 10px;margin-top:8px;font-size:11.5px;color:var(--text2);line-height:1.6">💡 ${escapeHtml(g.why)}</div>` : ''}
     </div>`;
   };
+
   const firstOpenKey = GOAL_PERIODS.find(p => filteredGoals.some(g => _goalPeriod(g) === p.key))?.key;
   const html = filteredGoals.length ? GOAL_PERIODS.map(period => {
     const periodGoals = filteredGoals.filter(g => _goalPeriod(g) === period.key).slice().sort(_sortGoalsNewestFirst);
@@ -7920,111 +8072,64 @@ function renderGoals() {
       </section>`;
   }).join('') : `<div style="text-align:center;color:var(--text3);font-size:13px;padding:28px 16px">هدفی در این وضعیت ثبت نشده است.</div>`;
 
-  const pinnedGoals = filteredGoals.filter(g => g.pinned).slice().sort(_sortPinnedGoals);
-  const pinnedHTML = pinnedGoals.length ? `
-    <section style="margin-bottom:16px">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 10px">
-        <h3 style="font-size:14px;font-weight:900;color:var(--text);margin:0">📌 اهداف پین‌شده</h3>
-        <span style="font-size:11px;color:var(--text3)">${fa(pinnedGoals.length)} هدف</span>
-      </div>
-      ${pinnedGoals.map(renderGoalCard).join('')}
-    </section>` : '';
-
   const sortCompactGoals = (a, b) => {
     if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
     if (a.pinned && b.pinned) return _sortPinnedGoals(a, b);
     return _sortGoalsNewestFirst(a, b);
   };
   const renderCompactCard = (g) => {
-            const sc = statusColors[g.status || 'active'] || statusColors.active;
-            const progress = g.progress || 0;
-            const progressColor = progress >= 100 ? 'var(--green)' : progress >= 60 ? 'var(--accent)' : '#60a5fa';
-            const daysLeft = _goalDaysLeft(g.deadline);
-            const milestones = g.milestones || [];
-            const doneMilestones = milestones.filter(m => m.done).length;
-            const linkedTaskCount = (_db.todos||[]).filter(t => t.goal_id === g.id && !t.archived).length;
-            const linkedHabitCount = (_db.habits||[]).filter(h => h.goal_id === g.id).length;
-            return `<div onclick="openGoalDetail(${g.id})" style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:16px;cursor:pointer;transition:border-color .15s;display:flex;flex-direction:column;gap:10px"
-              onmouseenter="_tpStyle(this,'borderColor','rgba(62,207,142,.5)')" onmouseleave="_tpStyle(this,'borderColor','var(--border)')">
-              <div style="display:flex;align-items:flex-start;gap:10px">
-                ${_goalTickCheckboxHtml(g, 26)}
-                <div style="flex:1;min-width:0">
-                  <div style="font-size:13px;font-weight:700;color:var(--text);line-height:1.5">${escapeHtml(g.title)}</div>
-                  <div style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap">
-                    <span style="font-size:10px;padding:2px 9px;border-radius:20px;background:${sc.bg};color:${sc.color};font-weight:600">${escapeHtml(sc.label)}</span>
-                    ${g.category ? `<span style="font-size:10px;color:var(--text3)">${escapeHtml(g.category)}</span>` : ''}
-                    <span style="font-size:10px;color:var(--accent2)">${_goalPeriodMeta(_goalPeriod(g)).icon} ${_goalPeriodMeta(_goalPeriod(g)).label}</span>
-                  </div>
-                </div>
-                <div style="text-align:center;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:6px">
-                  ${_goalPinButtonHtml(g)}
-                  <div style="font-size:18px;font-weight:800;color:${progressColor}">${fa(progress)}٪</div>
-                  <div style="font-size:9px;color:var(--text3)">پیشرفت</div>
-                </div>
-              </div>
-              <div style="height:7px;background:var(--bg4);border-radius:4px;overflow:hidden">
-                <div style="height:100%;width:${progress}%;background:${progressColor};border-radius:4px;transition:width .4s"></div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                ${g.deadline ? `<span style="font-size:11px;color:${daysLeft!==null&&daysLeft<0?'var(--red)':daysLeft!==null&&daysLeft<=7?'var(--amber)':'var(--text3)'}">⏳ ${_formatDaysLeft(daysLeft, fa)}</span>` : ''}
-                ${_goalHasStepToday(g) && !_isGoalAchieved(g) ? `<span style="font-size:11px;color:var(--accent2)">گام امروز ✓</span>` : ''}
-                ${milestones.length > 0 ? `<span style="font-size:11px;color:var(--text3)">🏁 ${fa(doneMilestones)}/${fa(milestones.length)}</span>` : ''}
-                ${linkedTaskCount > 0 ? `<span style="font-size:11px;color:#60a5fa">✅ ${fa(linkedTaskCount)}</span>` : ''}
-                ${linkedHabitCount > 0 ? `<span style="font-size:11px;color:var(--amber)">🔥 ${fa(linkedHabitCount)}</span>` : ''}
-              </div>
-            </div>`;
+    const achieved = _isGoalAchieved(g);
+    const sc = achieved ? statusColors.done : (statusColors[g.status || 'active'] || statusColors.active);
+    const progress = achieved ? 100 : (g.progress || 0);
+    const progressColor = progress >= 100 ? 'var(--green)' : progress >= 60 ? 'var(--accent)' : '#60a5fa';
+    const daysLeft = _goalDaysLeft(g.deadline);
+    const milestones = g.milestones || [];
+    const doneMilestones = milestones.filter(m => m.done).length;
+    return `<div class="goal-clean-card" onclick="openGoalDetail(${g.id})">
+      <div style="display:flex;align-items:flex-start;gap:10px">
+        ${_goalTickCheckboxHtml(g, 26)}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:13.5px;font-weight:700;color:var(--text);line-height:1.5">${escapeHtml(g.title)}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
+            <span style="font-size:10px;padding:2px 8px;border-radius:20px;background:${sc.bg};color:${sc.color};font-weight:600">${escapeHtml(sc.label)}</span>
+            ${g.category ? `<span style="font-size:10px;color:var(--text3)">${escapeHtml(g.category)}</span>` : ''}
+            <span style="font-size:10px;color:var(--accent2)">${_goalPeriodMeta(_goalPeriod(g)).icon} ${_goalPeriodMeta(_goalPeriod(g)).label}</span>
+          </div>
+        </div>
+        <div style="text-align:center;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:4px">
+          ${_goalPinButtonHtml(g)}
+          <div style="font-size:17px;font-weight:800;color:${progressColor}">${fa(progress)}٪</div>
+        </div>
+      </div>
+      <div style="height:7px;background:var(--bg4);border-radius:4px;overflow:hidden">
+        <div style="height:100%;width:${progress}%;background:${progressColor};border-radius:4px;transition:width .4s"></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${goalDeadlineHtml(g, daysLeft)}
+        ${_goalHasStepToday(g) && !achieved ? `<span style="font-size:11px;color:var(--accent2);font-weight:700">گام امروز ✓</span>` : ''}
+        ${milestones.length > 0 ? `<span style="font-size:11px;color:var(--text3)">🏁 ${fa(doneMilestones)}/${fa(milestones.length)}</span>` : ''}
+      </div>
+      ${_goalCardExecutionHtml(g, true)}
+    </div>`;
   };
-  const renderCompactPeriod = (period, periodGoals, minCard) => `
-      <section class="goals-compact-period">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin:0 0 10px">
-          <h3 style="font-size:13px;font-weight:900;color:var(--text);margin:0">${escapeHtml(period.icon)} اهداف ${escapeHtml(period.label)}</h3>
-          <span style="font-size:11px;color:var(--text3)">${fa(periodGoals.length)} هدف</span>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${minCard},1fr));gap:12px">
-          ${periodGoals.map(renderCompactCard).join('')}
-        </div>
-      </section>`;
-  const compactPeriodLists = GOAL_PERIODS.map(period => {
-    const periodGoals = filteredGoals.filter(g => _goalPeriod(g) === period.key).slice().sort(sortCompactGoals);
-    return periodGoals.length ? { period, periodGoals } : null;
-  }).filter(Boolean);
-  const compactOtherHTML = compactPeriodLists
-    .filter(x => x.period.key !== 'yearly')
-    .map(x => renderCompactPeriod(x.period, x.periodGoals, '240px'))
-    .join('');
-  const compactYearly = compactPeriodLists.find(x => x.period.key === 'yearly');
-  const compactYearlyHTML = compactYearly
-    ? renderCompactPeriod(compactYearly.period, compactYearly.periodGoals, '280px')
-    : '';
-  const compactByPeriodHTML = filteredGoals.length ? `
-        <div class="goals-compact-layout${compactOtherHTML && compactYearlyHTML ? ' has-side' : ''}">
-          ${compactOtherHTML ? `<div class="goals-compact-other">${compactOtherHTML}</div>` : ''}
-          ${compactYearlyHTML ? `<div class="goals-compact-yearly">${compactYearlyHTML}</div>` : ''}
-        </div>` : `<div style="text-align:center;color:var(--text3);font-size:13px;padding:28px 16px">هدفی در این وضعیت ثبت نشده است.</div>`;
+
+  const sortedCompactGoals = filteredGoals.slice().sort(sortCompactGoals);
+  const compactGridHTML = sortedCompactGoals.length
+    ? `<div class="goals-clean-grid">${sortedCompactGoals.map(renderCompactCard).join('')}</div>`
+    : `<div style="text-align:center;color:var(--text3);font-size:13px;padding:28px 16px">هدفی در این وضعیت ثبت نشده است.</div>`;
+
+  const achievementsSection = _goalsStatusFilter === 'done' ? _goalAchievementsHtml() : '';
 
   setContent(`
     <div class="goals-page-wrap${_goalsViewMode === 'compact' ? ' is-compact' : ''}">
-      ${_goalsStickyAddHtml()}
-      ${statsHTML}
-      ${_goalAchievementsHtml()}
+      ${headerBarHTML}
       ${todayWidgetHTML}
-      ${pinnedHTML}
-      ${goalFilterHTML}
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <h2 style="font-size:15px;font-weight:700">لیست اهداف</h2>
-        <div style="display:flex;align-items:center;gap:8px">
-          <span style="font-size:12px;color:var(--text3)">${fa(filteredGoals.length)} هدف</span>
-          <button id="goals-view-toggle" onclick="_toggleGoalsView()" title="تغییر نما"
-            style="padding:4px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-family:var(--font);font-size:11px;font-weight:600;display:flex;align-items:center;gap:5px">
-            <span id="goals-view-icon">${_goalsViewMode === 'compact' ? '📋' : '🗂'}</span><span id="goals-view-label">${_goalsViewMode === 'compact' ? 'نمای کامل' : 'یک نگاه'}</span>
-          </button>
-        </div>
-      </div>
+      ${achievementsSection}
       <div id="goals-compact-view" style="display:${_goalsViewMode === 'compact' ? 'block' : 'none'};margin-bottom:16px">
-        ${compactByPeriodHTML}
+        ${compactGridHTML}
       </div>
       <div id="goals-full-view" style="display:${_goalsViewMode === 'compact' ? 'none' : 'block'}">
-      ${html}
+        ${html}
       </div>
     </div>`);
 }
@@ -8055,7 +8160,7 @@ function _toggleGoalsView() {
   full.style.display = _goalsViewMode === 'compact' ? 'none' : 'block';
   compact.closest('.goals-page-wrap')?.classList.toggle('is-compact', _goalsViewMode === 'compact');
   if (icon) icon.textContent = _goalsViewMode === 'compact' ? '📋' : '🗂';
-  if (label) label.textContent = _goalsViewMode === 'compact' ? 'نمای کامل' : 'یک نگاه';
+  if (label) label.textContent = _goalsViewMode === 'compact' ? 'نمای بازه‌ای' : 'نمای شبکه‌ای';
 }
 
 function _goalPathDraft(prefix) {
@@ -8098,13 +8203,22 @@ function _goalOpenAddRow(inputId, button) {
   const input = document.getElementById(inputId);
   if (!input) return;
   button.hidden = true;
-  input.parentElement.hidden = false;
+  const wrap = input.closest('.goal-path-compose') || input.parentElement;
+  if (wrap) wrap.hidden = false;
   input.focus();
 }
 
+function _goalPathItemObj(item) {
+  if (item && typeof item === 'object') {
+    return { title: String(item.title || ''), repeat: item.repeat || 'none', weekdays: item.weekdays || '' };
+  }
+  return { title: String(item || ''), repeat: 'none', weekdays: '' };
+}
 function _editGoalPathItem(prefix, listKey, idx, value) {
   const list = _goalPathDraft(prefix)[listKey];
-  if (list && idx < list.length) list[idx] = value;
+  if (!list || idx >= list.length) return;
+  const cur = _goalPathItemObj(list[idx]);
+  list[idx] = { ...cur, title: value };
 }
 
 function _editGoalPartItem(prefix, idx, value) {
@@ -8114,12 +8228,17 @@ function _editGoalPartItem(prefix, idx, value) {
 
 function _renderGoalPathDraft(prefix) {
   const draft = _goalPathDraft(prefix);
-  const rows = (listKey, label, tag) => draft[listKey].map((title, i) => _goalRowHtml(title, label + ' ' + (i + 1),
-    `_editGoalPathItem('${prefix}','${listKey}',${i},this.value)`, `_removeGoalPathItem('${prefix}','${listKey}',${i})`, tag)).join('');
+  const rows = (listKey, label, defaultTag) => draft[listKey].map((raw, i) => {
+    const item = _goalPathItemObj(raw);
+    const rep = _goalRepeatLabel(item.repeat, item.weekdays);
+    const tag = rep ? `🔁 ${rep}` : defaultTag;
+    return _goalRowHtml(item.title, label + ' ' + (i + 1),
+      `_editGoalPathItem('${prefix}','${listKey}',${i},this.value)`, `_removeGoalPathItem('${prefix}','${listKey}',${i})`, tag);
+  }).join('');
   const actionsEl = document.getElementById(prefix + '-path-actions-list');
   const microsEl = document.getElementById(prefix + '-path-micros-list');
-  if (actionsEl) actionsEl.innerHTML = rows('actions', 'اقدام', '');
-  if (microsEl) microsEl.innerHTML = rows('micros', 'اقدامک', 'اقدامک');
+  if (actionsEl) actionsEl.innerHTML = rows('actions', 'کار', '');
+  if (microsEl) microsEl.innerHTML = rows('micros', 'کار فوری', 'فوری');
   _refreshGoalFormCompletion(prefix);
 }
 
@@ -8127,20 +8246,27 @@ function _addGoalPathItem(prefix, kind) {
   const inputId = prefix + '-path-' + kind;
   const input = document.getElementById(inputId);
   const title = (input?.value || '').trim();
-  if (!title) { showToast(kind === 'micro' ? 'اقدامک را بنویس' : 'اقدام را بنویس', 'error'); return; }
+  if (!title) { showToast('عنوان کار را بنویس', 'error'); return; }
   const draft = _goalPathDraft(prefix);
   const listKey = kind === 'micro' ? 'micros' : 'actions';
-  const max = 3;
+  const max = 5;
   if (draft[listKey].length >= max) {
-    showToast(kind === 'micro' ? 'در ساخت هدف حداکثر ۳ اقدامک' : 'در ساخت هدف حداکثر ۳ اقدام', 'warning');
+    showToast('در ساخت هدف حداکثر ۵ کار می‌توان اضافه کرد', 'warning');
     return;
   }
   const key = _goalPathTitleKey(title);
-  if (draft[listKey].some(x => _goalPathTitleKey(x) === key)) {
-    showToast('این مورد را همین الان اضافه کردی', 'warning');
+  if (draft[listKey].some(x => _goalPathTitleKey(_goalPathItemObj(x).title) === key)) {
+    showToast('این کار را همین الان اضافه کردی', 'warning');
     return;
   }
-  draft[listKey].push(title);
+  const repEl = document.getElementById(prefix + '-path-repeat');
+  const repeat = kind === 'action' ? (repEl?.value || 'none') : 'none';
+  const weekdays = repeat === 'custom_weekdays' ? _readGoalWeekdays(prefix + '-path') : '';
+  if (repeat === 'custom_weekdays' && !weekdays) {
+    showToast('حداقل یک روز هفته انتخاب کن', 'error');
+    return;
+  }
+  draft[listKey].push({ title, repeat, weekdays });
   if (input) input.value = '';
   _renderGoalPathDraft(prefix);
 }
@@ -8159,10 +8285,13 @@ function _flushGoalPathInputs(prefix) {
     if (!title) return;
     const draft = _goalPathDraft(prefix);
     const listKey = kind === 'micro' ? 'micros' : 'actions';
-    if (draft[listKey].length >= 3) return;
+    if (draft[listKey].length >= 5) return;
     const key = _goalPathTitleKey(title);
-    if (draft[listKey].some(x => _goalPathTitleKey(x) === key)) return;
-    draft[listKey].push(title);
+    if (draft[listKey].some(x => _goalPathTitleKey(_goalPathItemObj(x).title) === key)) return;
+    const repEl = document.getElementById(prefix + '-path-repeat');
+    const repeat = kind === 'action' ? (repEl?.value || 'none') : 'none';
+    const weekdays = repeat === 'custom_weekdays' ? _readGoalWeekdays(prefix + '-path') : '';
+    draft[listKey].push({ title, repeat: repeat === 'custom_weekdays' && !weekdays ? 'none' : repeat, weekdays });
     input.value = '';
   });
 }
@@ -8179,7 +8308,7 @@ function _goalActionKind(t) {
   return 'action';
 }
 
-function _createLinkedGoalTodo(goalId, title, kind) {
+function _createLinkedGoalTodo(goalId, title, kind, schedule = {}) {
   if (typeof _todosInit === 'function') _todosInit();
   const trimmed = String(title || '').trim();
   if (!trimmed || !goalId) return null;
@@ -8188,6 +8317,8 @@ function _createLinkedGoalTodo(goalId, title, kind) {
   if (dup) return null;
   const today = (typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : '') || '';
   const isMicro = kind === 'micro';
+  const repeat = ['none', 'weekly', 'custom_weekdays'].includes(schedule?.repeat) ? schedule.repeat : 'none';
+  const weekdays = repeat === 'custom_weekdays' ? String(schedule?.weekdays || '') : '';
   const dateJalali = today;
   const now = new Date().toISOString();
   const todo = {
@@ -8211,8 +8342,8 @@ function _createLinkedGoalTodo(goalId, title, kind) {
     occurrence_date: dateJalali,
     time: '',
     duration_min: 0,
-    repeat: 'none',
-    weekdays: '',
+    repeat,
+    weekdays,
     priority: isMicro ? 'high' : 'medium',
     category: 'personal',
     goal_id: +goalId,
@@ -8238,20 +8369,28 @@ function _commitGoalPathTodos(goalId, prefix) {
   _flushGoalPathInputs(prefix);
   const draft = _goalPathDraft(prefix);
   const created = [];
-  (draft.actions || []).forEach(title => {
-    const todo = _createLinkedGoalTodo(goalId, title, 'action');
+  (draft.actions || []).forEach(raw => {
+    const item = _goalPathItemObj(raw);
+    const todo = _createLinkedGoalTodo(goalId, item.title, 'action', { repeat: item.repeat, weekdays: item.weekdays });
     if (todo) created.push(todo);
   });
-  (draft.micros || []).forEach(title => {
-    const todo = _createLinkedGoalTodo(goalId, title, 'micro');
+  (draft.micros || []).forEach(raw => {
+    const item = _goalPathItemObj(raw);
+    const todo = _createLinkedGoalTodo(goalId, item.title, 'micro');
     if (todo) created.push(todo);
   });
   _resetGoalPathDraft(prefix);
   return created;
 }
 
-function _syncGoalProgressFromLinkedWork(_goalId) {
-  // انجام اقدام یا اقدامک یعنی حرکت در مسیر، نه رسیدن به خود هدف.
+function _syncGoalProgressFromLinkedWork(goalId) {
+  const g = (_db.goals || []).find(x => String(x.id) === String(goalId));
+  if (!g || _isGoalAchieved(g) || _goalHasStepToday(g)) return;
+  const hasDone = _goalLinkedTasks(g.id).some(t => t.done);
+  if (hasDone) {
+    _recordGoalStep(g, null);
+    _save();
+  }
 }
 
 function _goalLinkedPathPreviewHtml(g) {
@@ -8267,16 +8406,60 @@ function _goalPathComposerHtml(prefix, g) {
   if (prefix === 'ach') return '';
   return `
     <section class="goal-sec">
-      <h3>${prefix === 'eg' ? 'کار تازه برای این هدف' : 'قدم اول'}</h3>
-      <p class="goal-hint">امروز به فهرست کارهایت اضافه می‌شود.</p>
+      <h3>${prefix === 'eg' ? 'کار تازه برای این هدف' : 'کارهای اجرایی این هدف'}</h3>
+      <p class="goal-hint">به فهرست کارهایت اضافه می‌شود (یک‌باره یا با تکرار هفتگی).</p>
       ${_goalLinkedPathPreviewHtml(g)}
       <div id="${prefix}-path-actions-list"></div>
       <div id="${prefix}-path-micros-list"></div>
-      <div class="goal-add-line">
-        ${_goalAddRowHtml(prefix + '-path-action', 'اقدام', 'مثلاً: رزومه را برای ۳ شرکت بفرست', `_addGoalPathItem('${prefix}','action')`)}
-        ${_goalAddRowHtml(prefix + '-path-micro', 'اقدامک (کوچک‌ترین حرکت امروز)', 'مثلاً: لیست ۱۰ شرکت را در نوت بنویس', `_addGoalPathItem('${prefix}','micro')`)}
+      <div class="goal-add-line goal-path-add-box">
+        <div class="goal-add">
+          <button type="button" class="goal-add-btn" onclick="_goalOpenAddRow('${prefix}-path-action',this)">+ افزودن کار</button>
+          <div class="goal-path-compose" hidden>
+            <div class="goal-row">
+              <input class="form-input" id="${prefix}-path-action" aria-label="عنوان کار" placeholder="مثلاً: جلسه تمرین قدرتی یا تماس با ۵ مشتری" onkeydown="if(event.key==='Enter'){event.preventDefault();_addGoalPathItem('${prefix}','action')}">
+              <select class="form-select goal-repeat-sel" id="${prefix}-path-repeat" aria-label="تکرار کار" onchange="_onGoalRepeatChange('${prefix}-path')">
+                <option value="none">یک‌باره</option>
+                <option value="custom_weekdays">چند روز هفته</option>
+                <option value="weekly">هفتگی</option>
+              </select>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="_addGoalPathItem('${prefix}','action')">افزودن</button>
+            </div>
+            <div class="goal-path-wd-wrap" id="${prefix}-path-wd-wrap" hidden>
+              ${_goalWeekdaysPickerHtml(prefix + '-path', 'sat,mon,wed')}
+            </div>
+          </div>
+        </div>
       </div>
     </section>`;
+}
+
+function addGoalFormHabitRow() {
+  const sec = document.getElementById('goal-ai-habits');
+  if (!sec) return;
+  const idx = sec.querySelectorAll('[data-ai-habit]').length + 1;
+  const row = document.createElement('div');
+  row.className = 'goal-row goal-habit-row';
+  row.dataset.aiHabit = '🔥';
+  row.innerHTML = `<label><input type="checkbox" data-ai-habit-on checked aria-label="ثبت عادت ${idx}"> 🔥</label>
+    <input class="form-input" data-ai-habit-title value="" maxlength="100" placeholder="مثلاً: ۲۰ دقیقه مطالعه روزانه" aria-label="نام عادت ${idx}">
+    <input class="form-input" data-ai-habit-time type="time" dir="ltr" aria-label="ساعت عادت ${idx}">`;
+  const btnWrap = sec.querySelector('.goal-habit-add-wrap');
+  if (btnWrap) sec.insertBefore(row, btnWrap);
+  else sec.appendChild(row);
+  row.querySelector('[data-ai-habit-title]')?.focus();
+}
+
+function _goalHabitsComposerHtml(prefix, g) {
+  if (prefix !== 'goal') return g.ai_habits_html || '';
+  const addBtn = `<div class="goal-habit-add-wrap"><button type="button" class="goal-add-btn" onclick="addGoalFormHabitRow()">+ افزودن عادت روزانه</button></div>`;
+  if (g.ai_habits_html) {
+    return g.ai_habits_html.replace(/<\/section>\s*$/, addBtn + '</section>');
+  }
+  return `<section class="goal-sec" id="goal-ai-habits">
+    <h3>عادت‌های روزانه این هدف</h3>
+    <p class="goal-hint">فقط تیک‌خورده‌ها در صفحه عادت‌ها ثبت می‌شوند و به این هدف وصل می‌شوند.</p>
+    ${addBtn}
+  </section>`;
 }
 
 function _goalPartsDraft(prefix) {
@@ -8497,7 +8680,7 @@ function _goalFormHtml(prefix, g) {
 
     ${_goalPartsComposerHtml(prefix, g)}
     ${_goalPathComposerHtml(prefix, g)}
-    ${g.ai_habits_html || ''}
+    ${_goalHabitsComposerHtml(prefix, g)}
 
     <details class="goal-sec goal-more">
       <summary><span>جزئیات بیشتر</span> <small>چرایی، تصویر ذهنی، تابلو آرزو و سختی · <b id="${prefix}-completion-label">۰٪</b> فرم پر شده</small></summary>
@@ -10413,6 +10596,12 @@ function toggleHabitDate(habitId, dateStr) {
   }
   else { _db.habit_logs.push({ id: logId, habit_id: habitId, date, done: true, logged_at: new Date().toISOString() }); nowDone = true; }
   _justToggledHabitId = nowDone ? habitId : null;
+  if (nowDone && habit.goal_id && typeof _todayJalaliStr === 'function' && date === _todayJalaliStr()) {
+    const linkedGoal = (_db.goals || []).find(g => String(g.id) === String(habit.goal_id));
+    if (linkedGoal && !_isGoalAchieved(linkedGoal) && !_goalHasStepToday(linkedGoal)) {
+      _recordGoalStep(linkedGoal, null);
+    }
+  }
   _save();
   // Called from the dashboard too — renderHabits() would replace the home
   // content, so only re-render the habits page when we are actually on it.

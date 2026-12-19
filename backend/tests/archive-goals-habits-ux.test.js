@@ -139,12 +139,12 @@ test('goals status filter, one-click quickGoalStepToday, and persisted view togg
     extractFn(extraSource, '_toggleHabitsView'),
   ].join('\n'), sb);
 
-  sb.setGoalsStatusFilter('active');
-  assert.equal(sb._goalsStatusFilter, 'active');
+  sb.setGoalsStatusFilter('done');
+  assert.equal(sb._goalsStatusFilter, 'done');
   assert.equal(rendered, 1);
 
   sb.setGoalsStatusFilter('invalid');
-  assert.equal(sb._goalsStatusFilter, 'all');
+  assert.equal(sb._goalsStatusFilter, 'active');
 
   sb.quickGoalStepToday(10, { stopPropagation: () => { stopped = true; } });
   assert.equal(stopped, true);
@@ -156,6 +156,66 @@ test('goals status filter, one-click quickGoalStepToday, and persisted view togg
   sb._toggleHabitsView();
   assert.equal(storage.tp_goals_view, 'full');
   assert.equal(storage.tp_habits_view, 'full');
+});
+
+test('goal card renders direct habit/todo execution strip, supports weekly repeat linked todos, and auto-records goal step on habit/todo completion', () => {
+  const todos = [];
+  const goals = [{ id: 5, title: 'بدن سالم', status: 'active', progress: 30, step_log: [] }];
+  const habits = [{ id: 12, title: '۲۰ دقیقه پیاده‌روی', icon: '🚶', goal_id: 5, archived: false }];
+  const habit_logs = [{ id: '12__1405/09/28', habit_id: 12, date: '1405/09/28', done: true }];
+  let nextTodoId = 100;
+  let saved = 0;
+
+  const sb = {
+    _db: { goals, habits, habit_logs, todos },
+    _GOAL_WEEKDAYS: [['sat', 'ش'], ['sun', 'ی'], ['mon', 'د'], ['tue', 'س'], ['wed', 'چ'], ['thu', 'پ'], ['fri', 'ج']],
+    _todayJalaliStr: () => '1405/09/28',
+    _allocateTodoId: () => nextTodoId++,
+    _todosInit: () => {},
+    _todoActiveOwnerId: () => 'owner-1',
+    _sbUser: { id: 'owner-1', name: 'رضا' },
+    _isGoalAchieved: g => g.status === 'done' || g.progress >= 100,
+    _goalHasStepToday: g => (g.step_log || []).some(s => s.date_jalali === '1405/09/28'),
+    _recordGoalStep: (g) => { g.step_log.push({ date_jalali: '1405/09/28' }); return { dup: false }; },
+    _save: () => { saved++; },
+    escapeHtml: s => String(s ?? ''),
+  };
+  vm.createContext(sb);
+  vm.runInContext([
+    extractFn(extraSource, '_goalPathTitleKey'),
+    extractFn(extraSource, '_goalLinkedTasks'),
+    extractFn(extraSource, '_goalRepeatLabel'),
+    extractFn(extraSource, '_createLinkedGoalTodo'),
+    extractFn(extraSource, '_goalCardExecutionHtml'),
+    extractFn(extraSource, '_syncGoalProgressFromLinkedWork'),
+  ].join('\n'), sb);
+
+  const created = sb._createLinkedGoalTodo(5, 'تمرین قدرتی', 'action', { repeat: 'custom_weekdays', weekdays: 'sat,mon,wed' });
+  assert.equal(created.repeat, 'custom_weekdays');
+  assert.equal(created.weekdays, 'sat,mon,wed');
+  assert.equal(created.goal_id, 5);
+
+  const html = sb._goalCardExecutionHtml(goals[0], true);
+  assert.match(html, /_toggleGoalCardHabit\(5,12,event\)/);
+  assert.match(html, /goal-exec-chip is-done/);
+  assert.match(html, /_toggleGoalCardTodo\(5,100,event\)/);
+  assert.match(html, /🔁 ش، د، چ/);
+  assert.match(html, /openQuickGoalTodo\(5,event\)/);
+  assert.match(html, /openQuickGoalHabit\(5,event\)/);
+
+  // Ticking a linked todo automatically records today's goal step
+  created.done = true;
+  sb._syncGoalProgressFromLinkedWork(5);
+  assert.equal(goals[0].step_log.length, 1);
+  assert.equal(saved, 1);
+
+  // Completed goal shows green completion badge instead of overdue warning, and form exposes manual habit add
+  assert.match(extraSource, /✓ تکمیل شد/);
+  assert.match(extraSource, /function _goalHabitsComposerHtml\(/);
+  assert.match(extraSource, /function addGoalFormHabitRow\(/);
+  assert.match(cssSource, /\.goals-clean-grid/);
+  assert.match(cssSource, /\.goal-exec-strip/);
+  assert.match(cssSource, /\.goal-wd-picker/);
 });
 
 test('habits fix broken $borderColor2 template literal, render daily progress bar, and CSS uses logical rules', () => {
