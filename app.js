@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf89aff8010';
+const TP_ASSET_V = 'tpc56cf415d6';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -133,6 +133,63 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
   const types = { cash:'نقد', bank:'حساب بانکی', pos:'کارت‌خوان', wallet:'کیف پول', other:'سایر' };
   const accounts=_db.financial_accounts||[];
   return '<option value="">'+emptyLabel+'</option>'+accounts.map(a=>'<option value="'+a.id+'" '+(String(a.id)===String(selectedId||'')?'selected':'')+'>'+escapeHtml(a.name)+' · '+(types[a.type]||'سایر')+'</option>').join('');
+}
+function _pickDefaultFinancialAccountId(method = '', currency = null) {
+  const all = (_db.financial_accounts || []).filter(a => a && a.id != null);
+  if (!all.length) return '';
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const targetCur = currency || mainCur;
+  const matching = all.filter(a => (a.currency || mainCur) === targetCur);
+  if (!matching.length) return '';
+  const m = String(method || '').trim().toLowerCase();
+  let order;
+  if (/نقد|cash/.test(m)) order = ['cash', 'wallet', 'bank', 'pos', 'other'];
+  else if (/کارت[\u200c\s]?خوان|پوز|\bpos\b|کارت|card/.test(m)) order = ['pos', 'bank', 'cash', 'wallet', 'other'];
+  else if (/انتقال|حواله|واریز|شبا|پایا|ساتنا|چک|بانک|cheque|transfer|bank/.test(m)) order = ['bank', 'pos', 'wallet', 'cash', 'other'];
+  else if (/کیف|wallet/.test(m)) order = ['wallet', 'bank', 'cash', 'pos', 'other'];
+  else order = ['bank', 'pos', 'cash', 'wallet', 'other'];
+  for (const type of order) {
+    const found = matching.find(a => (a.type || 'other') === type);
+    if (found) return String(found.id);
+  }
+  return String(matching[0].id);
+}
+function _syncAccountUnlinkedWarn(selectEl, warnEl, { requirePositiveAmount = false, amount = 1, skip = false } = {}) {
+  if (!warnEl) return;
+  const hasAccounts = (_db.financial_accounts || []).length > 0;
+  const unlinked = !selectEl || !String(selectEl.value || '').trim();
+  const amountOk = !requirePositiveAmount || (Number(amount) > 0);
+  const show = hasAccounts && unlinked && amountOk && !skip;
+  warnEl.hidden = !show;
+  warnEl.textContent = show ? '⚠️ حساب مالی انتخاب نشده؛ این مبلغ در موجودی بانک و صندوق حساب نمی‌شود.' : '';
+}
+function _isUnclearedReceiptCheque(prefix) {
+  const mode = document.getElementById(prefix + '-cheque-mode');
+  if (!mode || mode.value !== 'cheque') return false;
+  const status = document.getElementById(prefix + '-cheque-status');
+  return !status || Number(status.value) !== 1;
+}
+function _onReceiptAccountManualChange(prefix) {
+  const sel = document.getElementById(prefix + '-account');
+  if (sel) sel.dataset.userPicked = '1';
+  _syncReceiptAccountWarn(prefix);
+}
+function _syncReceiptAccountWarn(prefix) {
+  const sel = document.getElementById(prefix + '-account');
+  const warn = document.getElementById(prefix + '-account-warn');
+  _syncAccountUnlinkedWarn(sel, warn, { skip: _isUnclearedReceiptCheque(prefix) });
+}
+function _syncReceiptAccountSelection(prefix) {
+  const sel = document.getElementById(prefix + '-account');
+  if (!sel) return;
+  if (prefix !== 'ep' && sel.dataset.userPicked !== '1') {
+    const mode = document.getElementById(prefix + '-cheque-mode')?.value;
+    const method = mode === 'cheque' ? 'چک' : (document.getElementById(prefix + '-method')?.value || '');
+    const currency = document.getElementById(prefix + '-currency')?.value || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+    const picked = _pickDefaultFinancialAccountId(method, currency);
+    if (picked || sel.value) sel.value = picked;
+  }
+  _syncReceiptAccountWarn(prefix);
 }
 function _syncStaffPaymentExpense(payment) {
   if (!payment) return null;
@@ -274,6 +331,7 @@ function toggleChequeFields(prefix) {
   const show = mode ? mode.value === 'cheque' : method.value === 'cheque';
   document.getElementById(prefix + '-cheque-fields').hidden = !show;
   if (mode) method.hidden = show;
+  if (typeof _syncReceiptAccountSelection === 'function') _syncReceiptAccountSelection(prefix);
 }
 
 function readChequeFields(prefix, amount, recorded, rows, currentId) {
@@ -4061,13 +4119,17 @@ function _staffSummary(s) {
   const adjTotal=_db.staff_adjustments.filter(a=>a.staff_id===s.id).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
   const expectedMonthly=(s.salary||0)+roles.reduce((a,r)=>a+_staffRolePayTotal(r),0);
   const [tjy,tjm,tjd]=_todayJalali();
+  const thisMonth=DateService.currentMonth();
+  const isThisMonth=d=>DateService.inMonth(d,thisMonth);
+  const paidThisMonthAmount=_db.staff_payments.filter(p=>p.staff_id===s.id&&isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>a.staff_id===s.id&&isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
   const paidThisMonth=_staffMonthPaid(s.id,tjy,tjm,tjd);
+  const isActive=s.is_active!==false&&s.is_active!==0;
   const rem=_db.staff_reminders
     .filter(r=>r.staff_id===s.id&&!r.done)
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const daysUntil=rem?_daysUntil(rem.due_date_jalali):null;
-  const remainingThisMonth=_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth);
-  return{...s,roles,expectedMonthly,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil};
+  const remainingThisMonth=isActive?_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth):0;
+  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil};
 }
 
 function _packageReminderSuppressed(pkgId) {
@@ -5144,9 +5206,11 @@ window.api = {
       // Staff who ended their cooperation (is_active === false) are kept for
       // history but no longer count toward the monthly salary commitment.
       const totalMonthlySalary=_db.staff.filter(s=>s.is_active!==false&&s.is_active!==0).reduce((a,s)=>a+(s.salary||0),0);
+      const activeStaff=_db.staff.filter(s=>s.is_active!==false&&s.is_active!==0).length;
+      const endedStaff=_db.staff.length-activeStaff;
       const isThisMonth=d=>DateService.inMonth(d,thisMonth);
       const paidThisMonth=_db.staff_payments.filter(p=>isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
-      return _P({totalStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
+      return _P({totalStaff:activeStaff,activeStaff,endedStaff,allStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
     },
     add: (p)=>{
       const id=_nextId('staff');
@@ -15211,7 +15275,8 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
   const pkgLabels = uniquePaymentPackageOptions(s.packages || []).map(p=>p.type_label).join('، ') || '—';
   const archivedBanner = s.archived ? `<p style="font-size:12px;color:var(--amber);margin:0 0 8px;padding:8px 10px;border:1px solid var(--border2);border-radius:10px;background:rgba(255,255,255,.03)">این مشتری بایگانی شده است</p>` : '';
 
-  openModal(`ثبت پرداخت — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId('', currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  openModal(`دریافت — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     ${archivedBanner}
     <p style="font-size:12px;color:var(--text2);margin-bottom:6px">مانده فعلی: ${balanceHtml(s.balance)}</p>
     <p style="font-size:11px;color:var(--text3);margin-bottom:10px">خدمات فعال: ${pkgLabels}</p>
@@ -15226,11 +15291,11 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       ${quickNewPackageFieldsHtml('f')}
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="0" value="${Number(amount) > 0 ? Number(amount) : ''}">
+        <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="0" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_syncReceiptAccountWarn('f-pay')">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="f-pay-currency">${currencyOptions(currency)}</select>
+        <select class="form-select" id="f-pay-currency" onchange="_syncReceiptAccountSelection('f-pay')">${currencyOptions(currency)}</select>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
@@ -15245,11 +15310,12 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       ${chequeFieldsHtml('f-pay', null, false)}` : ''}
       <div class="form-group">
         <label class="form-label">بابت / شماره پیگیری</label>
-        <input class="form-input" aria-label="بابت / شماره پیگیری" id="f-pay-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
+        <input class="form-input" aria-label="بابت / شماره پیگیری" id="f-pay-method" placeholder="مثلاً: قسط دوم، شماره فاکتور..." oninput="_syncReceiptAccountSelection('f-pay')">
       </div>
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
-        <select class="form-select" id="f-pay-account">${financialAccountOptionsHtml()}</select>
+        <select class="form-select" id="f-pay-account" onchange="_onReceiptAccountManualChange('f-pay')">${financialAccountOptionsHtml(defaultAccountId)}</select>
+        <span class="tp-field-warn" id="f-pay-account-warn" hidden></span>
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -15258,10 +15324,11 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       </div>
     </div>
   `, [
-    { label: 'ثبت پرداخت', cls: 'btn-primary', action: `savePayment(${studentId})` },
+    { label: 'ثبت دریافت', cls: 'btn-primary', action: `savePayment(${studentId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _mountReceiptAllocation('f', studentId);
+  if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');
   initDatePickers();
 }
 
@@ -38013,6 +38080,9 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _invoiceEditingId = row && !copy ? row.id : crypto.randomUUID();
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
   const t = _invoiceText;
+  const initialAccountId = (copy || !row)
+    ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(row?.payment_method || 'نقدی', row?.currency || _mainCurrency()) : '')
+    : (row?.account_id ?? '');
   openModal(t('فاکتور فروش', 'Sales invoice'), `
     <div id="invoice-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ${t('ورود از عکس', 'Fill from photo')}</button></div>
     <div id="invoice-voice" hidden>
@@ -38043,10 +38113,11 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         <select class="form-select" id="invoice-method">${_invoiceOptions(
           [{id:'نقدی',name:t('نقدی','Cash')},{id:'کارت',name:t('کارت','Card')},
            {id:'انتقال',name:t('انتقال','Transfer')},{id:'سایر',name:t('سایر','Other')}], row?.payment_method, item => item.name)}</select></div>
-      <div class="form-group full"><label class="form-label" for="invoice-account">${t('حساب مالی (اختیاری)', 'Financial account (optional)')}</label>
-        <select class="form-select" id="invoice-account"><option value="">—</option>
-          ${_invoiceOptions(_db.financial_accounts || [], copy ? '' : row?.account_id, item => item.name)}
-        </select></div>
+      <div class="form-group full"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
+        <select class="form-select" id="invoice-account"><option value="">${t('بدون اتصال به حساب', 'No financial account')}</option>
+          ${_invoiceOptions(_db.financial_accounts || [], initialAccountId, item => item.name)}
+        </select>
+        <span class="tp-field-warn" id="invoice-account-warn" hidden></span></div>
     </div>
     <details class="form-group"><summary>${t('ارز، تخفیف کل و یادداشت‌ها', 'Currency, invoice discount and notes')}</summary>
       <div class="form-group"><label class="form-label" for="invoice-currency">${t('ارز', 'Currency')}</label>
@@ -38078,6 +38149,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   creditBox.hidden = true;
   total.after(marginSummary, creditBox);
   _initInvoiceCreditCalc(creditBox, document.querySelector('.invoice-form-modal .modal-body'));
+  if (typeof _bindInvoiceAccountDefaults === 'function') _bindInvoiceAccountDefaults(!!(row && !copy));
   initDatePickers();
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
@@ -38131,6 +38203,39 @@ function setInvoiceDue(days) {
   try { writeCalendarDateField('invoice-due', days ? _invoiceDueFromDate(date, days) : ''); }
   finally { _invoiceWritingDue = false; }
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
+}
+
+function _bindInvoiceAccountDefaults(isExistingDraft) {
+  const accountEl = document.getElementById('invoice-account');
+  const methodEl = document.getElementById('invoice-method');
+  const currencyEl = document.getElementById('invoice-currency');
+  const initialEl = document.getElementById('invoice-initial');
+  const warnEl = document.getElementById('invoice-account-warn');
+  if (!accountEl) return;
+  if (isExistingDraft) accountEl.dataset.userPicked = '1';
+  const refreshWarn = () => {
+    const initialVal = _invoiceInteger(initialEl?.value || 0);
+    _syncAccountUnlinkedWarn(accountEl, warnEl, { requirePositiveAmount: true, amount: Number.isSafeInteger(initialVal) ? initialVal : 0 });
+  };
+  const syncAuto = (forceCurrencyCheck = false) => {
+    const cur = currencyEl?.value || _mainCurrency();
+    const curMismatch = forceCurrencyCheck && accountEl.value && (() => {
+      const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(accountEl.value));
+      return acc && (acc.currency || _mainCurrency()) !== cur;
+    })();
+    if (accountEl.dataset.userPicked !== '1' || curMismatch) {
+      const picked = _pickDefaultFinancialAccountId(methodEl?.value || 'نقدی', cur);
+      accountEl.value = picked;
+      if (curMismatch) delete accountEl.dataset.userPicked;
+    }
+    refreshWarn();
+  };
+  accountEl.addEventListener('change', () => { accountEl.dataset.userPicked = '1'; refreshWarn(); });
+  methodEl?.addEventListener('change', () => syncAuto(false));
+  currencyEl?.addEventListener('change', () => syncAuto(true));
+  initialEl?.addEventListener('input', refreshWarn);
+  initialEl?.addEventListener('change', refreshWarn);
+  refreshWarn();
 }
 
 function _bindInvoiceDates() {
@@ -38885,8 +38990,10 @@ async function saveInvoiceForm(action) {
   if (action === 'final') {
     _invoiceSubmitting = true;
     try {
+      const noAccNote = draft.initial_payment > 0 && !draft.account_id && (_db.financial_accounts || []).length > 0
+        ? ' · ' + _invoiceText('بدون اتصال به حساب مالی', 'No financial account linked') : '';
       const confirmed = await tpConfirm(_invoiceText('فاکتور قطعی برای', 'Finalize invoice for') + ' ' +
-        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency),
+        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency) + noAccNote,
         { okText: _invoiceText('قطعی‌کردن', 'Finalize'), cancelText: _invoiceText('بازگشت', 'Back') });
       if (!confirmed || _invoiceEditingId !== draft.id || !field('customer')) return;
     } finally { _invoiceSubmitting = false; }

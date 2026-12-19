@@ -643,6 +643,8 @@ button { cursor: pointer; font-family: var(--font); }
 .tx-invoice-empty { text-align: center; color: var(--text3); padding: 28px 10px; }
 .tx-internal-note { margin-top: 4px; font-size: 11px; color: var(--text3); background: color-mix(in srgb, var(--text3) 10%, transparent); border-radius: 6px; padding: 2px 6px; display: inline-block; }
 .tp-field-hint { display: block; font-size: 10.5px; color: var(--text3); margin-top: 3px; }
+.tp-field-warn { display: block; font-size: 11px; color: var(--amber); margin-top: 4px; line-height: 1.5; }
+.tp-field-warn[hidden] { display: none; }
 .tx-tpl { margin: 0 0 12px; padding: 8px 10px; border: 1px dashed var(--border2); border-radius: 10px; }
 .tx-tpl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tx-tpl-label { font-size: 11px; color: var(--text3); font-weight: 700; }
@@ -6532,6 +6534,8 @@ body { top: 0 !important; }
 .staff-row-ended td{opacity:.62}
 .staff-row-ended td:last-child{opacity:1}
 .staff-ended-tag{font-size:11px;background:var(--bg3);color:var(--text2);margin-inline-start:6px;vertical-align:middle}
+.staff-status-tabs{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:var(--bg3);border:1px solid var(--border)}
+.staff-month-sub{font-size:10.5px;color:var(--text3);margin-top:2px}
 /* Renewal price increase modal (tp450) */
 .rpi-summary{font-size:12.5px;color:var(--text2);background:var(--bg3);border-radius:10px;padding:9px 12px;margin-top:6px;line-height:1.9}
 .rpi-table{max-height:46vh;overflow:auto}

@@ -1624,6 +1624,12 @@ function staffPersonTypeLabel(s) {
   return staffIsPersonnel(s) ? 'پرسنل' : 'عضو';
 }
 
+let _staffListFilter = 'active';
+function setStaffListFilter(mode) {
+  _staffListFilter = mode === 'ended' ? 'ended' : 'active';
+  renderStaff();
+}
+
 async function renderStaff() {
   updateTopbarActions(`<button class="btn btn-primary" onclick="openAddStaffChoice()">+ افزودن</button>`);
   STAFF_ROLES = await window.api.staffRoles.getAll();
@@ -1631,20 +1637,25 @@ async function renderStaff() {
     .map((s, i) => ({ s, i }))
     .sort((a, b) => (staffIsActive(a.s) === staffIsActive(b.s) ? a.i - b.i : (staffIsActive(a.s) ? -1 : 1)))
     .map(x => x.s);
-  const personnelCount = staffList.filter(staffIsPersonnel).length;
-  const memberCount = staffList.length - personnelCount;
+  const activeStaffList = staffList.filter(staffIsActive);
+  const endedStaffList = staffList.filter(s => !staffIsActive(s));
+  if (endedStaffList.length === 0) _staffListFilter = 'active';
+  const visibleStaff = _staffListFilter === 'ended' ? endedStaffList : activeStaffList;
+  const activePersonnelCount = activeStaffList.filter(staffIsPersonnel).length;
+  const activeMemberCount = activeStaffList.length - activePersonnelCount;
   const dash = await window.api.staff.getDashboard();
   const reminders = await window.api.staffReminders.getAll();
   const remByStaff = {};
   reminders.forEach(r => { if (!remByStaff[r.staff_id]) remByStaff[r.staff_id] = r; });
   const today = jalaliKey(formatJalali(...todayJalali()));
+  const curMonthName = DateService.monthName(DateService.currentMonth().m);
 
   let html = `
   <div class="stats-row stats-bento">
     <div class="stat-card s-accent">
-      <div class="stat-label">تعداد پرسنل و اعضا</div>
+      <div class="stat-label">پرسنل و اعضای فعال</div>
       <div class="stat-value">${fa(dash.totalStaff)}</div>
-      <div class="stat-sub">${fa(personnelCount)} پرسنل، ${fa(memberCount)} عضو</div>
+      <div class="stat-sub">${fa(activePersonnelCount)} پرسنل، ${fa(activeMemberCount)} عضو${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">جمع حقوق ثابت ماهانه</div>
@@ -1667,19 +1678,23 @@ async function renderStaff() {
     <div class="table-header">
       <div class="title-wrap">
         <span class="title">لیست پرسنل و اعضا</span>
-        <span class="subtitle">${fa(staffList.length)} نفر — مدیریت حقوق، اجاره، پرداخت‌ها و اعضای غیرپرسنل</span>
+        <span class="subtitle">${fa(activeStaffList.length)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''} — مدیریت حقوق، اجاره، پرداخت‌ها و اعضای غیرپرسنل</span>
       </div>
+      ${endedStaffList.length ? `<div class="staff-status-tabs" role="tablist" aria-label="فیلتر وضعیت همکاری">
+        <button type="button" class="btn btn-sm ${_staffListFilter==='active'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('active')">فعال (${fa(activeStaffList.length)})</button>
+        <button type="button" class="btn btn-sm ${_staffListFilter==='ended'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('ended')">پایان همکاری (${fa(endedStaffList.length)})</button>
+      </div>` : ''}
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openWorksite()">تعیین محل کار</button>':''}
-      <button class="btn btn-ghost btn-sm" style="margin-right:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
+      <button class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
     </div>
     <table>
-      <thead><tr><th>نام</th><th>نوع</th><th>نقش‌ها</th><th>شماره کارت</th><th>حقوق/پرداخت این ماه (${DateService.monthName(DateService.currentMonth().m)})</th><th>جمع پرداختی</th><th>سررسید این ماه</th><th>عملیات</th></tr></thead>
+      <thead><tr><th>نام</th><th>نوع</th><th>نقش‌ها</th><th>شماره کارت</th><th>پرداختی ${curMonthName}</th><th>مانده ${curMonthName}</th><th>جمع پرداختی</th><th>سررسید این ماه</th><th>عملیات</th></tr></thead>
       <tbody>`;
 
-  if (staffList.length === 0) {
-    html += `<tr><td colspan="8"><div class="empty"><span>🧑‍💼</span>هنوز پرسنل یا عضوی ثبت نشده</div></td></tr>`;
+  if (visibleStaff.length === 0) {
+    html += `<tr><td colspan="9"><div class="empty"><span>🧑‍💼</span>${_staffListFilter === 'ended' ? 'موردی با وضعیت پایان همکاری وجود ندارد' : 'هنوز پرسنل یا عضو فعالی ثبت نشده'}</div></td></tr>`;
   } else {
-    staffList.forEach((s,i) => {
+    visibleStaff.forEach((s,i) => {
       const roleTags = [
         s.salary > 0 ? `<span class="tag tag-coaching">حقوق ثابت: ${fmt(s.salary)}</span>` : '',
         ...(s.roles||[]).map(r => `<span class="tag" style="background:var(--accent2)22;color:var(--accent2)">${escapeHtml(r.role_label)}${staffRoleTagSuffix(r)}</span>`)
@@ -1714,7 +1729,14 @@ async function renderStaff() {
         <td data-label="نوع"><span class="tag" style="background:${staffIsPersonnel(s)?'rgba(124,106,247,.18)':'rgba(96,165,250,.16)'};color:${staffIsPersonnel(s)?'var(--accent2)':'#60a5fa'}">${staffPersonTypeLabel(s)}</span></td>
         <td data-label="نقش‌ها" class="staff-role-cell"><div class="staff-role-cell-inner">${staffIsPersonnel(s) ? roleTags : '<span style="color:var(--text3)">عضو پرداختی</span>'}</div></td>
         <td data-label="شماره کارت">${cardMasked}</td>
-        <td data-label="حقوق این ماه"><span class="amount ${(s.remainingThisMonth??s.expectedMonthly)<=0?'amount-paid':'amount-neutral'}">${fmt(s.remainingThisMonth??s.expectedMonthly)} ${_curShort()}</span></td>
+        <td data-label="پرداختی ${curMonthName}"><span class="amount ${(s.paidThisMonthAmount||0)>0?'amount-paid':'amount-neutral'}">${fmt(s.paidThisMonthAmount||0)} ${_curShort()}</span></td>
+        <td data-label="مانده ${curMonthName}">${ended
+          ? '<span style="color:var(--text3)">—</span>'
+          : ((s.remainingThisMonth??0)<=0
+            ? ((isPaid || (s.paidThisMonthAmount||0)>0)
+              ? '<span class="amount amount-paid">تسویه ✓</span>'
+              : `<span class="amount amount-neutral">۰ ${_curShort()}</span>`)
+            : `<span class="amount amount-neutral">${fmt(s.remainingThisMonth)} ${_curShort()}</span>${(s.expectedMonthly||0)>0 && s.expectedMonthly!==s.remainingThisMonth ? `<div class="staff-month-sub">مصوب: ${fmt(s.expectedMonthly)}</div>` : ''}`)}</td>
         <td data-label="جمع پرداختی"><span class="amount amount-paid">${fmt(totalPaidDisplay)} ${_curShort()}</span></td>
         <td data-label="سررسید این ماه" style="font-size:12px;color:var(--text2)">${dueDateCell}</td>
         <td data-label="عملیات" class="staff-actions-cell">
