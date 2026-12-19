@@ -1176,6 +1176,9 @@ function toggleExpenseRepeatOptions() {
 }
 function _expenseFormHtml(expense={}, isNew=false) {
   const today = _formatJalali(..._todayJalali());
+  const defaultAccountId = isNew && !expense.account_id && typeof _pickDefaultFinancialAccountId === 'function'
+    ? _pickDefaultFinancialAccountId(expense.payment_method || EXPENSE_PAYMENT_METHODS[0], typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')
+    : (expense.account_id || null);
   const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)"><label class="form-label">⚡ ثبت سریع چند هزینه (اختیاری)</label><textarea class="form-textarea" id="expense-quick" rows="3" oninput="_updateQuickExpensePreview()" placeholder="هر خط یک هزینه — مثلاً:&#10;500 هزار ${_curLabel()} گوشت&#10;300 هزار ${_curLabel()} اسنپ"></textarea><div id="expense-quick-preview" style="margin-top:8px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">هر خط یک هزینه. اگر در یک خط دو مبلغ بنویسی، دو هزینه جدا ثبت می‌شود.</div></div></div>` : '';
   return `<div class="form-grid">
     ${quickBox}
@@ -1183,22 +1186,35 @@ function _expenseFormHtml(expense={}, isNew=false) {
     <div class="form-group"><label class="form-label">تاریخ *</label><input class="form-input jdate" id="expense-date" value="${escapeHtml(expense.date_jalali||today)}" placeholder="۱۴۰۵/۰۵/۲۲"></div>
     <div class="form-group"><label class="form-label">دسته‌بندی *</label><select class="form-select" id="expense-category">${EXPENSE_CATEGORIES.map(c=>`<option ${expense.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">روش پرداخت</label><select class="form-select" id="expense-method">${EXPENSE_PAYMENT_METHODS.map(m=>`<option ${expense.payment_method===m?'selected':''}>${m}</option>`).join('')}</select></div>
-    <div class="form-group"><label class="form-label">پرداخت از حساب</label><select class="form-select" id="expense-account">${financialAccountOptionsHtml(expense.account_id)}</select></div>
+    <div class="form-group"><label class="form-label">پرداخت از حساب</label><select class="form-select" id="expense-account">${financialAccountOptionsHtml(defaultAccountId)}</select></div>
     <div class="form-group full" style="border:1px solid var(--border2);border-radius:12px;padding:12px;background:var(--bg3)"><label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="expense-recurring" ${Number(expense.repeat_months||0)>0?'checked':''} onchange="toggleExpenseRepeatOptions()"> 🔁 هزینه تکرارشونده است</label><div id="expense-repeat-options" style="display:${Number(expense.repeat_months||0)>0?'grid':'none'};grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px"><div><label class="form-label">تکرار</label><select class="form-select" id="expense-repeat-months"><option value="1" ${Number(expense.repeat_months||0)===1?'selected':''}>هر ماه</option><option value="2" ${Number(expense.repeat_months||0)===2?'selected':''}>هر ۲ ماه</option><option value="3" ${Number(expense.repeat_months||0)===3?'selected':''}>هر ۳ ماه</option><option value="6" ${Number(expense.repeat_months||0)===6?'selected':''}>هر ۶ ماه</option><option value="12" ${Number(expense.repeat_months||0)===12?'selected':''}>سالانه</option></select></div><div><label class="form-label">یادآوری پیش از سررسید</label><select class="form-select" id="expense-reminder-days"><option value="0" ${Number(expense.reminder_days||3)===0?'selected':''}>همان روز</option><option value="1" ${Number(expense.reminder_days||3)===1?'selected':''}>۱ روز قبل</option><option value="3" ${Number(expense.reminder_days||3)===3?'selected':''}>۳ روز قبل</option><option value="7" ${Number(expense.reminder_days||3)===7?'selected':''}>۷ روز قبل</option></select></div><div class="tp-desc" style="grid-column:1/-1;font-size:11px;color:var(--text3)">برای نوبت بعدی هزینه، در بخش پیگیری‌های مالی یادآوری دریافت می‌کنید.</div></div></div>
     <div class="form-group full"><label class="form-label">شرح</label><textarea class="form-textarea" id="expense-description" rows="3" placeholder="این هزینه بابت چه چیزی بوده است؟">${escapeHtml(expense.description||'')}</textarea></div>
     <div class="form-group full"><label class="form-label">تصویر رسید (اختیاری)</label><button type="button" class="btn btn-ghost" onclick="addExpenseReceipt()">📎 افزودن رسید</button><div id="expense-receipts">${renderAttachmentsGrid(window._pendingExpenseReceipts, `(fid)=>removePendingExpenseReceipt(fid)`)}</div></div>
   </div>`;
 }
 
-function openExpenseForm(id=null) {
-  const expense = id==null ? {} : (_db.expenses||[]).find(e=>String(e.id)===String(id)) || {};
+function openExpenseForm(id=null, preset=null) {
+  const expense = id==null ? (preset || {}) : (_db.expenses||[]).find(e=>String(e.id)===String(id)) || {};
   window._editingExpenseId = id;
-  window._pendingExpenseReceipts = _cloneData(expense.receipts||[]);
+  window._pendingExpenseReceipts = _cloneData(id==null ? [] : (expense.receipts||[]));
   openModal(id==null?'➕ ثبت هزینه جدید':'✏️ ویرایش هزینه',_expenseFormHtml(expense, id==null),[
     {label:'ذخیره هزینه',cls:'btn-primary',action:'saveExpense()'},
-    {label:'انصراف',cls:'btn-ghost',action:'openExpenseManager()'}
+    {label:'انصراف',cls:'btn-ghost',action:'closeModal()'}
   ]);
   initDatePickers();
+}
+
+function duplicateExpense(id) {
+  const e = (_db.expenses||[]).find(x=>String(x.id)===String(id));
+  if (!e) return;
+  openExpenseForm(null, {
+    amount: e.amount,
+    category: e.category,
+    payment_method: e.payment_method,
+    account_id: e.account_id,
+    description: e.description,
+    date_jalali: _formatJalali(..._todayJalali()),
+  });
 }
 
 async function addExpenseReceipt() {
@@ -1244,7 +1260,10 @@ function saveExpense() {
       });
       _save();
       showToast(`${fa(quickItems.length)} هزینه ثبت شد ✓`,'success');
-      openExpenseManager();
+      closeModal();
+      if (currentPage === 'expenses') renderExpenses();
+      else if (currentPage === 'dashboard') renderDashboard();
+      else if (currentPage === 'transactions') renderFinancialTransactions();
       return;
     }
   }
@@ -1265,7 +1284,10 @@ function saveExpense() {
   }else if(existingReminder){_db.expense_reminders=_db.expense_reminders.filter(r=>r!==existingReminder);}
   _save();
   showToast('هزینه ذخیره شد ✓','success');
-  openExpenseManager();
+  closeModal();
+  if (currentPage === 'expenses') renderExpenses();
+  else if (currentPage === 'dashboard') renderDashboard();
+  else if (currentPage === 'transactions') renderFinancialTransactions();
 }
 
 async function deleteExpense(id) {
@@ -1275,6 +1297,11 @@ async function deleteExpense(id) {
   // No confirm: undoable for a few seconds. Receipt files are deleted only
   // when the undo window ends, so «بازگردانی» brings them back too.
   const receiptIds=(expense.receipts||[]).map(a=>a.id);
+  const refreshAfter = () => {
+    if (currentPage === 'expenses') renderExpenses();
+    else if (currentPage === 'dashboard') renderDashboard();
+    else if (currentPage === 'transactions') renderFinancialTransactions();
+  };
   await _tpUndoableDelete({
     label:'هزینه حذف شد',
     collections:['expenses','expense_reminders'],
@@ -1284,18 +1311,266 @@ async function deleteExpense(id) {
       _db.expense_reminders=(_db.expense_reminders||[]).filter(r=>String(r.expense_id)!==String(id));
       _save();
     },
-    refresh:()=>openExpenseManager(),
+    refresh:refreshAfter,
     commit:async()=>{ try{await _IDB.deleteMany(receiptIds);}catch(e){} },
   });
-  openExpenseManager();
+  refreshAfter();
+}
+
+function _expensesFilters() {
+  return window._expensesPageFilter || (window._expensesPageFilter = {
+    period: 'all',
+    category: 'all',
+    account: 'all',
+    hidePayroll: false,
+    query: '',
+  });
+}
+
+function _expensePrevMonth(ym) {
+  return ym.m === 1 ? { y: ym.y - 1, m: 12 } : { y: ym.y, m: ym.m - 1 };
+}
+
+function _expenseInPeriod(dateStr, period, refMonth) {
+  if (!period || period === 'all') return true;
+  const cur = refMonth || DateService.currentMonth();
+  if (period === 'this_month') return DateService.inMonth(dateStr, cur);
+  if (period === 'prev_month') return DateService.inMonth(dateStr, _expensePrevMonth(cur));
+  if (period === 'last_3m') {
+    const m1 = _expensePrevMonth(cur);
+    const m2 = _expensePrevMonth(m1);
+    return DateService.inMonth(dateStr, cur) || DateService.inMonth(dateStr, m1) || DateService.inMonth(dateStr, m2);
+  }
+  if (period === 'this_year') return DateService.monthOf(dateStr)?.y === cur.y;
+  return true;
+}
+
+function _expenseStaffName(expense, staffPayById, staffById) {
+  if (!expense || expense.source !== 'staff_payment') return '';
+  const pay = staffPayById.get(String(expense.staff_payment_id ?? ''));
+  const st = pay ? staffById.get(String(pay.staff_id ?? '')) : null;
+  if (!st) return '';
+  return `${st.name || ''} ${st.lname || ''}`.trim();
+}
+
+function _expenseFilteredRows(filter = _expensesFilters()) {
+  const all = (_db.expenses || []).slice().sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || Number(b.id) - Number(a.id));
+  const accountsById = new Map((_db.financial_accounts || []).map(a => [String(a.id), a.name]));
+  const staffById = new Map((_db.staff || []).map(s => [String(s.id), s]));
+  const staffPayById = new Map((_db.staff_payments || []).map(p => [String(p.id), p]));
+  const refMonth = DateService.currentMonth();
+  const q = typeof _tpSearchNormalize === 'function' ? _tpSearchNormalize(filter.query || '').trim() : String(filter.query || '').trim().toLowerCase();
+
+  return all.map(e => {
+    const staffName = _expenseStaffName(e, staffPayById, staffById);
+    const accountName = e.account_id != null && e.account_id !== '' ? (accountsById.get(String(e.account_id)) || '') : '';
+    return { e, staffName, accountName };
+  }).filter(({ e, staffName, accountName }) => {
+    if (filter.hidePayroll && e.source === 'staff_payment') return false;
+    if (!_expenseInPeriod(e.date_jalali, filter.period, refMonth)) return false;
+    if (filter.category && filter.category !== 'all' && (e.category || 'سایر') !== filter.category) return false;
+    if (filter.account && filter.account !== 'all') {
+      if (filter.account === '__none__') {
+        if (e.account_id != null && e.account_id !== '') return false;
+      } else if (String(e.account_id ?? '') !== String(filter.account)) {
+        return false;
+      }
+    }
+    if (q) {
+      const hay = [e.category, e.description, e.payment_method, staffName, accountName, e.date_jalali].filter(Boolean).join(' ');
+      const norm = typeof _tpSearchNormalize === 'function' ? _tpSearchNormalize(hay) : hay.toLowerCase();
+      if (!norm.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function setExpensesPeriod(period) {
+  _expensesFilters().period = period;
+  renderExpenses();
+}
+
+function toggleExpensesHidePayroll() {
+  const f = _expensesFilters();
+  f.hidePayroll = !f.hidePayroll;
+  renderExpenses();
+}
+
+function updateExpensesFilterField(key, value) {
+  _expensesFilters()[key] = value;
+  renderExpenses();
+}
+
+function resetExpensesFilters() {
+  window._expensesPageFilter = { period: 'all', category: 'all', account: 'all', hidePayroll: false, query: '' };
+  renderExpenses();
+}
+
+function downloadExpensesCsv() {
+  const rows = _expenseFilteredRows();
+  const header = 'تاریخ,دسته‌بندی,پرسنل / منبع,شرح,حساب مالی,روش پرداخت,مبلغ';
+  const lines = rows.map(({ e, staffName, accountName }) => [
+    e.date_jalali || '',
+    e.category || 'سایر',
+    e.source === 'staff_payment' ? (staffName || 'حقوق خودکار') : 'دستی',
+    e.description || '',
+    accountName || 'بدون حساب',
+    e.payment_method || '',
+    Number(e.amount || 0),
+  ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+  const csv = [header, ...lines].join('\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'teampulse-expenses.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
 function openExpenseManager() {
-  const list=(_db.expenses||[]).slice().sort((a,b)=>_jalaliKey(b.date_jalali)-_jalaliKey(a.date_jalali)||Number(b.id)-Number(a.id));
-  const total=list.reduce((s,e)=>s+Number(e.amount||0),0);
-  const reminderByExpense=new Map((_db.expense_reminders||[]).filter(r=>!r.done).map(r=>[String(r.expense_id),r]));
-  openModal('🧾 مدیریت هزینه‌ها',`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap"><div><div style="font-size:11px;color:var(--text3)">جمع کل هزینه‌های ثبت‌شده</div><div style="font-size:20px;font-weight:800;color:var(--red)">${fmt(total)} <small style="font-size:10px">${_curLabel()}</small></div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div></div>
-    ${list.length?`<div style="display:flex;flex-direction:column;gap:8px">${list.map(e=>{const reminder=reminderByExpense.get(String(e.id));return `<div style="display:grid;grid-template-columns:minmax(120px,1fr) auto;gap:10px;padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div><div style="font-size:13px;font-weight:700">${escapeHtml(e.category||'سایر')} ${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--accent2);font-weight:400">خودکار از حقوق</span>':''} <span style="font-size:10px;color:var(--text3);font-weight:400">${DateService.disp(e.date_jalali||'')}</span></div><div style="font-size:11px;color:var(--text2);margin-top:4px">${escapeHtml(e.description||e.payment_method||'بدون شرح')}</div>${Number(e.repeat_months||0)>0?`<div style="font-size:10px;color:var(--accent2);margin-top:5px">🔁 ${_expenseRepeatLabel(e.repeat_months)} · یادآوری: ${DateService.disp(reminder?.due_date_jalali||'—')}</div>`:''}${(e.receipts||[]).length?`<button class="btn btn-ghost btn-sm" style="margin-top:7px" onclick="_openAttachment('${e.receipts[0].id}',${escapeAttr(e.receipts[0].name)},${escapeAttr(e.receipts[0].type)})">🖼 مشاهده رسید</button>`:''}</div><div style="text-align:left"><div style="font-weight:800;color:var(--red);white-space:nowrap">${fmt(e.amount)} ${_curLabel()}</div><div style="display:flex;gap:4px;margin-top:8px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>${e.source==='staff_payment'?'<span style="font-size:10px;color:var(--text3);align-self:center">از حساب پرسنل</span>':`<button class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}</div></div></div>`;}).join('')}</div>`:'<div style="text-align:center;padding:32px;color:var(--text3)">هنوز هزینه‌ای ثبت نشده است</div>'}`,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}],{fullPage:true});
+  closeModal();
+  currentPage = 'expenses';
+  location.hash = 'expenses';
+  renderPage();
+}
+
+async function renderExpenses() {
+  updateTopbarActions(`<div class="exp-topbar-actions"><button class="btn btn-ghost btn-sm" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>`);
+  const f = _expensesFilters();
+  const all = _db.expenses || [];
+  const curMonth = DateService.currentMonth();
+  const prevMonth = _expensePrevMonth(curMonth);
+  const thisMonthTotal = all.filter(e => DateService.inMonth(e.date_jalali, curMonth)).reduce((s, e) => s + Number(e.amount || 0), 0);
+  const prevMonthTotal = all.filter(e => DateService.inMonth(e.date_jalali, prevMonth)).reduce((s, e) => s + Number(e.amount || 0), 0);
+  let monthSub = `ماه قبل: ${fmt(prevMonthTotal)} ${_curShort()}`;
+  if (prevMonthTotal > 0) {
+    const pct = Math.round(((thisMonthTotal - prevMonthTotal) / prevMonthTotal) * 100);
+    monthSub = pct > 0 ? `▲ ${fa(pct)}٪ بیشتر از ماه قبل` : pct < 0 ? `▼ ${fa(Math.abs(pct))}٪ کمتر از ماه قبل` : 'برابر با ماه قبل';
+  }
+
+  const rows = _expenseFilteredRows(f);
+  const filteredTotal = rows.reduce((s, r) => s + Number(r.e.amount || 0), 0);
+  const payrollTotal = rows.filter(r => r.e.source === 'staff_payment').reduce((s, r) => s + Number(r.e.amount || 0), 0);
+  const opsTotal = filteredTotal - payrollTotal;
+  const byCat = {};
+  rows.forEach(({ e }) => { const c = e.category || 'سایر'; byCat[c] = (byCat[c] || 0) + Number(e.amount || 0); });
+  const topCat = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0] || null;
+  const topCatPct = topCat && filteredTotal > 0 ? Math.round((topCat[1] / filteredTotal) * 100) : 0;
+
+  const reminderByExpense = new Map((_db.expense_reminders || []).filter(r => !r.done).map(r => [String(r.expense_id), r]));
+  const categories = [...new Set([...(EXPENSE_CATEGORIES || []), ...all.map(e => e.category || 'سایر')])];
+  const accounts = _db.financial_accounts || [];
+  const hasFilter = f.period !== 'all' || f.category !== 'all' || f.account !== 'all' || f.hidePayroll || !!f.query;
+  const periods = [
+    ['all', 'همه'],
+    ['this_month', `این ماه (${DateService.monthName(curMonth.m)})`],
+    ['prev_month', 'ماه قبل'],
+    ['last_3m', '۳ ماه اخیر'],
+    ['this_year', `امسال (${fa(curMonth.y)})`],
+  ];
+
+  const tableRows = rows.map(({ e, staffName, accountName }) => {
+    const isPayroll = e.source === 'staff_payment';
+    const reminder = reminderByExpense.get(String(e.id));
+    const desc = e.description || e.payment_method || 'بدون شرح';
+    const showStaffBadge = isPayroll && staffName && !desc.includes(staffName);
+    const repeatTag = Number(e.repeat_months || 0) > 0
+      ? `<div class="exp-meta-line">🔁 ${_expenseRepeatLabel(e.repeat_months)} · یادآوری: ${DateService.disp(reminder?.due_date_jalali || '—')}</div>` : '';
+    const receiptBtn = (e.receipts || []).length
+      ? `<button type="button" class="btn btn-ghost btn-sm exp-receipt-btn" onclick="_openAttachment('${e.receipts[0].id}',${escapeAttr(e.receipts[0].name)},${escapeAttr(e.receipts[0].type)})">🖼 رسید</button>` : '';
+    const accountCell = accountName
+      ? `<span class="exp-acc-name">${escapeHtml(accountName)}</span>`
+      : `<span class="exp-acc-none">بدون حساب</span>`;
+    const methodSub = e.payment_method ? `<div class="exp-meta-sub">${escapeHtml(e.payment_method)}</div>` : '';
+    return `<tr>
+      <td data-label="تاریخ" class="exp-date-cell">${DateService.disp(e.date_jalali || '') || '—'}</td>
+      <td data-label="دسته‌بندی">
+        <span class="tag exp-cat-tag">${escapeHtml(e.category || 'سایر')}</span>
+        ${isPayroll ? '<span class="tag exp-payroll-tag">خودکار از حقوق</span>' : ''}
+      </td>
+      <td data-label="شرح">
+        <div class="exp-desc-main">${escapeHtml(desc)}${showStaffBadge ? ` <span class="tag exp-staff-tag">👤 ${escapeHtml(staffName)}</span>` : ''}</div>
+        ${repeatTag}${receiptBtn}
+      </td>
+      <td data-label="حساب / روش">${accountCell}${methodSub}</td>
+      <td data-label="مبلغ" class="exp-amt-cell"><span class="amount amount-debt">${fmt(e.amount)} <small>${_curShort()}</small></span></td>
+      <td data-label="عملیات" class="exp-actions-cell">
+        <div class="exp-row-actions">
+          ${!isPayroll ? `<button type="button" class="btn btn-ghost btn-sm" title="تکرار هزینه با تاریخ امروز" onclick="duplicateExpense(${Number(e.id)})">🔁 تکرار</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>
+          ${isPayroll
+            ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceDestination('staff')">حساب پرسنل</button>`
+            : `<button type="button" class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  const html = `
+  <div class="stats-row stats-bento">
+    <div class="stat-card s-red">
+      <div class="stat-label">هزینه این ماه (${DateService.monthName(curMonth.m)})</div>
+      <div class="stat-value">${fmt(thisMonthTotal)}</div>
+      <div class="stat-sub">${monthSub}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">${hasFilter ? 'جمع نتایج فیلترشده' : 'جمع کل هزینه‌ها'}</div>
+      <div class="stat-value" style="color:var(--red)">${fmt(filteredTotal)}</div>
+      <div class="stat-sub">${fa(rows.length)} هزینه · ${_curLabel()}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">بیشترین دسته</div>
+      <div class="stat-value exp-top-cat">${topCat ? escapeHtml(topCat[0]) : '—'}</div>
+      <div class="stat-sub">${topCat ? `${fmt(topCat[1])} ${_curShort()} (${fa(topCatPct)}٪)` : 'بدون داده'}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">هزینه عملیاتی (بدون حقوق)</div>
+      <div class="stat-value">${fmt(opsTotal)}</div>
+      <div class="stat-sub">حقوق خودکار: ${fmt(payrollTotal)} ${_curShort()}</div>
+    </div>
+  </div>
+
+  <div class="table-card exp-filter-card">
+    <div class="exp-filter-top">
+      <div class="chip-bar exp-period-chips" role="tablist" aria-label="بازه زمانی هزینه‌ها">
+        ${periods.map(([key, label]) => `<button type="button" class="chip ${f.period === key ? 'active' : ''}" onclick="setExpensesPeriod('${key}')">${label}</button>`).join('')}
+      </div>
+      <button type="button" class="btn btn-sm ${f.hidePayroll ? 'btn-primary' : 'btn-ghost'} exp-payroll-toggle" onclick="toggleExpensesHidePayroll()">${f.hidePayroll ? '✓ حقوق خودکار مخفی است' : 'مخفی‌کردن حقوق خودکار'}</button>
+    </div>
+    <div class="exp-filter-grid">
+      <div class="table-search exp-search-wrap">
+        <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="جست‌وجو در شرح، دسته، نام پرسنل یا حساب..." oninput="updateExpensesFilterField('query', this.value)">
+      </div>
+      <select class="form-select" id="exp-cat-filter" aria-label="فیلتر دسته‌بندی" onchange="updateExpensesFilterField('category', this.value)">
+        <option value="all">همه دسته‌ها</option>
+        ${categories.map(c => `<option value="${escapeHtml(c)}" ${f.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+      </select>
+      <select class="form-select" id="exp-acc-filter" aria-label="فیلتر حساب مالی" onchange="updateExpensesFilterField('account', this.value)">
+        <option value="all">همه حساب‌ها</option>
+        <option value="__none__" ${f.account === '__none__' ? 'selected' : ''}>بدون حساب</option>
+        ${accounts.map(a => `<option value="${a.id}" ${String(f.account) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
+      </select>
+      ${hasFilter ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button>` : ''}
+    </div>
+  </div>
+
+  <div class="table-card tbl-responsive exp-list-card">
+    <div class="table-header">
+      <div class="title-wrap">
+        <span class="title">🧾 فهرست هزینه‌ها</span>
+        <span class="subtitle">${fa(rows.length)} مورد · جمع ${fmt(filteredTotal)} ${_curLabel()}</span>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="downloadExpensesCsv()">↓ خروجی اکسل</button>
+    </div>
+    <table>
+      <thead><tr><th>تاریخ</th><th>دسته‌بندی</th><th>شرح / طرف حساب</th><th>حساب / روش</th><th>مبلغ</th><th>عملیات</th></tr></thead>
+      <tbody>
+        ${rows.length ? tableRows : `<tr><td colspan="6"><div class="empty"><span>🧾</span>${hasFilter ? 'هزینه‌ای با این فیلتر پیدا نشد' : 'هنوز هزینه‌ای ثبت نشده است'}${hasFilter ? '<div style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button></div>' : ''}</div></td></tr>`}
+      </tbody>
+    </table>
+  </div>`;
+
+  setContent(html);
 }
 
 var _DASHBOARD_PARTS = ['students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx', 'purchases'];
@@ -1631,7 +1906,7 @@ function setStaffListFilter(mode) {
 }
 
 async function renderStaff() {
-  updateTopbarActions(`<button class="btn btn-primary" onclick="openAddStaffChoice()">+ افزودن</button>`);
+  updateTopbarActions(`<button class="btn btn-primary" onclick="openAddStaffChoice()">+ پرسنل جدید</button>`);
   STAFF_ROLES = await window.api.staffRoles.getAll();
   const staffList = (await window.api.staff.getAll())
     .map((s, i) => ({ s, i }))
@@ -1740,6 +2015,8 @@ async function renderStaff() {
         <td data-label="جمع پرداختی"><span class="amount amount-paid">${fmt(totalPaidDisplay)} ${_curShort()}</span></td>
         <td data-label="سررسید این ماه" style="font-size:12px;color:var(--text2)">${dueDateCell}</td>
         <td data-label="عملیات" class="staff-actions-cell">
+          <div class="staff-row-action-wrap">
+          ${!ended && !isPaid ? `<button type="button" class="btn btn-primary btn-sm staff-pay-btn" onclick="openSalaryTransfer(${s.id})">پرداخت</button>` : ''}
           <div class="row-menu">
             <button class="row-menu-btn" onclick="toggleRowMenu(event,'${rowMenuId}')">⋮</button>
             <div class="row-menu-panel" id="${rowMenuId}">
@@ -1753,6 +2030,7 @@ async function renderStaff() {
               <div class="row-menu-item danger" onclick="deleteStaff(${s.id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">🗑 حذف</div>
             </div>
           </div>
+          </div>
         </td>
       </tr>`;
     });
@@ -1760,50 +2038,57 @@ async function renderStaff() {
   html += `</tbody></table></div>`;
 
   // ── Salary reminders ────────────────────────────────────────────────────
-  html += `<div class="table-card"><div class="table-header"><div class="title-wrap"><span class="title">⏰ یادآوری‌های پرداخت حقوق</span><span class="subtitle">سررسیدهای نزدیک و یادآوری‌های خودکار</span></div><button class="btn btn-primary btn-sm" style="margin-right:auto" onclick="openAddStaffReminder()">+ افزودن یادآوری پرداخت حقوق</button></div>`;
+  const isRemPaid = r => !!(r.settled_by_payments || r.paid_this_month || r.paid_for_due_month);
+  const openReminders = reminders.filter(r => !isRemPaid(r));
+  const paidReminders = reminders.filter(isRemPaid);
+  const renderRemRow = r => {
+    const du = r.days_until;
+    let statusBadge;
+    if (r.settled_by_payments) {
+      statusBadge = `<span class="status status-ok">تسویه کامل شد ✓</span>`;
+    } else if (r.paid_this_month || r.paid_for_due_month) {
+      statusBadge = `<span class="status status-ok">پرداخت شد ✓ — ${fa(Math.abs(du))} روز تا سررسید آینده</span>`;
+    } else if (du < 0) {
+      statusBadge = `<span class="status status-debt">${fa(Math.abs(du))} روز تاخیر در پرداخت</span>`;
+    } else if (du <= 3) {
+      statusBadge = `<span class="status" style="color:var(--amber);font-weight:600">به زمان واریز حقوق نزدیک می‌شویم (${fa(du)} روز مانده)</span>`;
+    } else {
+      const months = Math.floor(du/30), remDays = du%30;
+      const remainText = months>0 ? (remDays>0?`${fa(months)} ماه و ${fa(remDays)} روز مانده`:`${fa(months)} ماه مانده`) : `${fa(remDays)} روز مانده`;
+      statusBadge = `<span class="status" style="color:var(--green)">هنوز نرسیده (${remainText})</span>`;
+    }
+    const remMenuId = `rem-menu-${r.id}`;
+    return `<tr>
+      <td style="font-weight:500">${escapeHtml(r.name)} ${escapeHtml(r.lname)}</td>
+      <td style="font-size:12px">${DateService.disp(r.due_date_jalali)}</td>
+      <td><span class="amount" style="${du<0&&!isRemPaid(r)?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span></td>
+      <td style="font-size:11px;color:var(--text2)">${r.repeat_months>0?`هر ${fa(r.repeat_months)} ماه`:'یک‌بار'}</td>
+      <td>${statusBadge}</td>
+      <td>
+        <div class="row-menu">
+          <button class="row-menu-btn" onclick="toggleRowMenu(event,'${remMenuId}')">⋮</button>
+          <div class="row-menu-panel" id="${remMenuId}">
+            <div class="row-menu-item" onclick="openStaffDetail(${r.staff_id})">📊 جزئیات</div>
+            <div class="row-menu-item" onclick="openEditStaffReminder(${r.id})">✏️ ویرایش</div>
+            <div class="row-menu-divider"></div>
+            <div class="row-menu-item danger" onclick="deleteStaffReminder(${r.id})">🗑 حذف</div>
+          </div>
+        </div>
+      </td>
+    </tr>`;
+  };
+  html += `<div class="table-card"><div class="table-header"><div class="title-wrap"><span class="title">⏰ یادآوری‌های پرداخت حقوق</span><span class="subtitle">${openReminders.length ? `${fa(openReminders.length)} سررسید در انتظار` : 'همه سررسیدهای این دوره پرداخت شده‌اند'}${paidReminders.length ? ` · ${fa(paidReminders.length)} پرداخت‌شده` : ''}</span></div><button class="btn btn-primary btn-sm" style="margin-inline-start:auto" onclick="openAddStaffReminder()">+ یادآوری حقوق</button></div>`;
   if (reminders.length === 0) {
     html += `<div class="empty"><span>⏰</span>یادآوری‌ای ثبت نشده — با ثبت پرداخت برای یک نفر، یادآوری به‌صورت خودکار اینجا اضافه می‌شود</div>`;
   } else {
-    html += `<table><thead><tr><th>پرسنل/عضو</th><th>سررسید آینده</th><th>مانده قابل پرداخت</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>`;
-    reminders.forEach(r => {
-      const du = r.days_until;
-      let statusBadge;
-      if (r.settled_by_payments) {
-        statusBadge = `<span class="status status-ok">تسویه کامل شد ✓</span>`;
-      } else if (r.paid_this_month || r.paid_for_due_month) {
-        const months = Math.floor(Math.abs(du)/30), remDays = Math.abs(du)%30;
-        const remainText = months>0 ? `${fa(months)} ماه و ${fa(remDays)} روز` : `${fa(remDays)} روز`;
-        statusBadge = `<span class="status status-ok">پرداخت شد ✓ — ${fa(Math.abs(du))} روز تا سررسید آینده</span>`;
-      } else if (du < 0) {
-        statusBadge = `<span class="status status-debt">${fa(Math.abs(du))} روز تاخیر در پرداخت</span>`;
-      } else if (du <= 3) {
-        statusBadge = `<span class="status" style="color:var(--amber);font-weight:600">به زمان واریز حقوق نزدیک می‌شویم (${fa(du)} روز مانده)</span>`;
-      } else {
-        const months = Math.floor(du/30), remDays = du%30;
-        const remainText = months>0 ? (remDays>0?`${fa(months)} ماه و ${fa(remDays)} روز مانده`:`${fa(months)} ماه مانده`) : `${fa(remDays)} روز مانده`;
-        statusBadge = `<span class="status" style="color:var(--green)">هنوز نرسیده (${remainText})</span>`;
-      }
-      const remMenuId = `rem-menu-${r.id}`;
-      html += `<tr>
-        <td style="font-weight:500">${escapeHtml(r.name)} ${escapeHtml(r.lname)}</td>
-        <td style="font-size:12px">${DateService.disp(r.due_date_jalali)}</td>
-        <td><span class="amount" style="${du<0&&!r.paid_this_month&&!r.paid_for_due_month&&!r.settled_by_payments?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span></td>
-        <td style="font-size:11px;color:var(--text2)">${r.repeat_months>0?`هر ${fa(r.repeat_months)} ماه`:'یک‌بار'}</td>
-        <td>${statusBadge}</td>
-        <td>
-          <div class="row-menu">
-            <button class="row-menu-btn" onclick="toggleRowMenu(event,'${remMenuId}')">⋮</button>
-            <div class="row-menu-panel" id="${remMenuId}">
-              <div class="row-menu-item" onclick="openStaffDetail(${r.staff_id})">📊 جزئیات</div>
-              <div class="row-menu-item" onclick="openEditStaffReminder(${r.id})">✏️ ویرایش</div>
-              <div class="row-menu-divider"></div>
-              <div class="row-menu-item danger" onclick="deleteStaffReminder(${r.id})">🗑 حذف</div>
-            </div>
-          </div>
-        </td>
-      </tr>`;
-    });
-    html += `</tbody></table>`;
+    if (openReminders.length) {
+      html += `<table><thead><tr><th>پرسنل/عضو</th><th>سررسید آینده</th><th>مانده قابل پرداخت</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${openReminders.map(renderRemRow).join('')}</tbody></table>`;
+    } else {
+      html += `<div class="staff-rem-all-paid">✓ همه یادآوری‌های حقوق این دوره پرداخت شده‌اند.</div>`;
+    }
+    if (paidReminders.length) {
+      html += `<details class="staff-paid-rem-fold"><summary>پرداخت‌شده‌ها (${fa(paidReminders.length)})</summary><table><thead><tr><th>پرسنل/عضو</th><th>سررسید آینده</th><th>مانده قابل پرداخت</th><th>تکرار</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${paidReminders.map(renderRemRow).join('')}</tbody></table></details>`;
+    }
   }
   html += `</div>`;
 
@@ -1827,14 +2112,18 @@ async function renderStaff() {
           ${staffPayRolesHtml(m.roles, m.fixed_salary)}
         </td>
         <td data-label="عملیات">
+          <div class="staff-row-action-wrap">
+          <button type="button" class="btn btn-ghost btn-sm staff-payslip-btn" onclick="openStaffPayslip(${Number(m.id)})" title="مشاهده و چاپ فیش حقوقی">🖨 فیش</button>
           <div class="row-menu">
             <button class="row-menu-btn" type="button" aria-label="عملیات پرداخت ${staffFullName}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${historyMenuId}')">⋮</button>
             <div class="row-menu-panel" id="${historyMenuId}" role="menu">
+              <div class="row-menu-item" role="menuitem" onclick="openStaffPayslip(${Number(m.id)})">🖨 فیش حقوقی</div>
               <div class="row-menu-item" role="menuitem" onclick="openStaffDetail(${m.staff_id})">📊 جزئیات</div>
               <div class="row-menu-item" role="menuitem" onclick="openFixMonthlyMonth(${m.id}, ${m.staff_id}, ${escapeAttr(staffPlainName)}, ${m.jy}, ${m.jm}, true)">✏️ ویرایش</div>
               <div class="row-menu-divider"></div>
               <div class="row-menu-item danger" role="menuitem" onclick="deleteSalaryHistory(${m.id})">🗑 حذف</div>
             </div>
+          </div>
           </div>
         </td>
       </tr>`;
@@ -2219,7 +2508,7 @@ function staffRoleTagSuffix(r) {
   const label = r.role_label || r.label || '';
   const items = Array.isArray(r.bonus_items) ? r.bonus_items.filter(i => i.amount > 0 || String(i.note || '').trim() || +(i.count || 0) > 0) : [];
   const total = _staffRolePayTotal({ ...r, label });
-  if (!total && !items.length) return '';
+  if (!total) return '';
   if (isStaffBonusRoleLabel(label)) {
     if (items.length > 1) return `: ${fmt(total)} (${fa(items.length)} آیتم)`;
     return `: ${fmt(total)}`;
@@ -2229,6 +2518,76 @@ function staffRoleTagSuffix(r) {
   if (rates.length > 1) return `: ${fmt(total)} (${fa(count)} نفر، نرخ‌های مختلف)`;
   if (count > 1 && rates.length === 1) return `: ${fmt(rates[0])}×${fa(count)}`;
   return `: ${fmt(total)}`;
+}
+
+async function openStaffPayslip(monthlyId) {
+  const paidHistory = await window.api.staffMonthly.getAllPaid();
+  const m = paidHistory.find(x => String(x.id) === String(monthlyId));
+  if (!m) { showToast('فیش حقوقی پیدا نشد', 'error'); return; }
+  const staffName = `${m.name || ''} ${m.lname || ''}`.trim() || 'پرسنل';
+  const bizName = (META?.business_name || META?.app_title || 'TeamPulse').trim();
+  const cur = _curLabel();
+  const lines = [];
+  if (Number(m.fixed_salary || 0) > 0) lines.push({ label: 'حقوق ثابت', amount: Number(m.fixed_salary) });
+  (m.roles || []).forEach(r => {
+    const amt = Number(r.total ?? r.amount ?? 0);
+    if (amt > 0) lines.push({ label: r.role_label || r.label || 'نقش', amount: amt });
+  });
+  if (!lines.length && Number(m.total || 0) > 0) lines.push({ label: 'حقوق پایه', amount: Number(m.total) });
+  const adj = Number(m.adj_total || 0);
+  if (adj !== 0) lines.push({ label: adj > 0 ? 'پاداش / اضافه' : 'جریمه / کسور', amount: adj });
+  const grand = Number(m.grand_total ?? m.total ?? 0);
+  const words = grand > 0 && typeof numberToPersianWords === 'function' ? `${numberToPersianWords(Math.floor(grand))} ${cur}` : '';
+  const paidDate = m.paid_date ? DateService.disp(m.paid_date) : '—';
+  const textLines = [
+    `فیش حقوقی — ${bizName}`,
+    `پرسنل: ${staffName}`,
+    `دوره: ${m.label || '—'}`,
+    `تاریخ پرداخت: ${paidDate}`,
+    '──────────────',
+    ...lines.map(l => `${l.label}: ${l.amount < 0 ? '-' : ''}${fmt(Math.abs(l.amount))} ${cur}`),
+    '──────────────',
+    `جمع قابل پرداخت: ${fmt(grand)} ${cur}`,
+    ...(words ? [`به حروف: ${words}`] : []),
+  ].join('\n');
+  window._lastStaffPayslipText = textLines;
+  window._lastStaffPayslipHtml = `<div class="tp-payslip" id="tp-payslip-doc">
+    <div class="tp-payslip-head">
+      <div><strong>${escapeHtml(bizName)}</strong><span>فیش حقوقی</span></div>
+      <div class="tp-payslip-period">${escapeHtml(m.label || '—')}</div>
+    </div>
+    <div class="tp-payslip-meta">
+      <div><span>نام و نام‌خانوادگی:</span><b>${escapeHtml(staffName)}</b></div>
+      <div><span>تاریخ پرداخت:</span><b>${escapeHtml(paidDate)}</b></div>
+    </div>
+    <div class="tp-payslip-rows">
+      ${lines.map(l => `<div class="tp-payslip-row"><span>${escapeHtml(l.label)}</span><b class="${l.amount < 0 ? 'is-neg' : ''}">${l.amount < 0 ? '-' : ''}${fmt(Math.abs(l.amount))} ${cur}</b></div>`).join('')}
+    </div>
+    <div class="tp-payslip-total">
+      <div><span>جمع پرداخت‌شده</span><strong>${fmt(grand)} ${cur}</strong></div>
+      ${words ? `<div class="tp-payslip-words">${escapeHtml(words)}</div>` : ''}
+    </div>
+  </div>`;
+  openModal(`🖨 فیش حقوقی — ${escapeHtml(staffName)}`, window._lastStaffPayslipHtml, [
+    { label: '🖨 چاپ / PDF', cls: 'btn-primary', action: 'printStaffPayslip()' },
+    { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyStaffPayslip()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function copyStaffPayslip() {
+  if (!window._lastStaffPayslipText) return;
+  copyToClipboard(window._lastStaffPayslipText, 'متن فیش حقوقی کپی شد ✓');
+}
+
+function printStaffPayslip() {
+  const doc = document.getElementById('tp-payslip-doc');
+  if (!doc) return;
+  const w = window.open('', '_blank', 'width=640,height=720');
+  if (!w) { showToast('پنجره چاپ مسدود شد؛ اجازه باز شدن پاپ‌آپ بدهید', 'error'); return; }
+  w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>فیش حقوقی</title><style>body{font-family:Tahoma,Vazirmatn,sans-serif;padding:24px;color:#111;background:#fff}.tp-payslip{border:1px solid #ccc;border-radius:12px;padding:20px;max-width:520px;margin:0 auto}.tp-payslip-head{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #222;padding-bottom:10px;margin-bottom:14px}.tp-payslip-head span{display:block;font-size:12px;color:#555}.tp-payslip-meta{display:flex;justify-content:space-between;gap:12px;margin-bottom:14px;font-size:13px}.tp-payslip-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px dashed #ddd;font-size:13px}.tp-payslip-row b.is-neg{color:#c00}.tp-payslip-total{margin-top:14px;padding-top:10px;border-top:2px solid #222}.tp-payslip-total>div:first-child{display:flex;justify-content:space-between;font-size:15px}.tp-payslip-words{font-size:12px;color:#444;margin-top:4px}</style></head><body>${doc.outerHTML}</body></html>`);
+  w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 150);
 }
 
 function isStaffBonusRoleLabel(label) {

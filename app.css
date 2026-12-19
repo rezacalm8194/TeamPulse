@@ -1375,7 +1375,7 @@ button { cursor: pointer; font-family: var(--font); }
 /* ── Masked card number ─────────────────────────────────── */
 .card-masked {
   direction: ltr; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;
-  color: var(--text2); font-variant-numeric: tabular-nums;
+  color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .card-copy-btn {
   background: none; border: none; color: var(--text3); cursor: pointer;
@@ -3405,9 +3405,19 @@ body.light mark { background: rgba(251,191,36,.5); }
 .finance-advanced[open]>summary::after{transform:rotate(180deg)}
 .finance-advanced[open]>summary{border-bottom:1px solid var(--border2)}
 .finance-advanced-body{padding:0 14px 14px}
-.finance-tools-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; padding-bottom:4px; }
-.finance-tool { min-height:72px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border:1px solid var(--border2); border-radius:12px; background:var(--bg3); color:var(--text2); font:inherit; font-size:11px; font-weight:700; cursor:pointer; }
+.finance-tools-group { margin-block-end: 12px; }
+.finance-tools-group:last-child { margin-block-end: 0; }
+.finance-tools-group-title { font-size: 11px; font-weight: 700; color: var(--text3); margin-block-end: 6px; padding-inline-start: 2px; }
+.finance-tools-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding-bottom:2px; }
+.finance-tools-grid.is-single { grid-template-columns:minmax(0,1fr); }
+.finance-tool { min-height:58px; padding:10px 12px; display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px; border:1px solid var(--border2); border-radius:12px; background:var(--bg3); color:var(--text); font:inherit; font-size:12px; font-weight:700; text-align:start; cursor:pointer; transition:border-color .15s, background .15s; }
+.finance-tool-ic { font-size:18px; line-height:1; flex-shrink:0; }
+.finance-tool-text { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.finance-tool-text b { font-size:12.5px; color:var(--text); }
+.finance-tool-text small { font-size:10.5px; font-weight:500; color:var(--text2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .finance-tool:hover { border-color:var(--accent); color:var(--accent2); }
+.finance-tool.is-caution { border-color:rgba(251,191,36,.32); background:rgba(251,191,36,.06); }
+.finance-tool.is-caution:hover { border-color:var(--amber); }
 #sidebar .nav-item[data-page="payments"],#sidebar .nav-item[data-page="staff"],#sidebar .nav-item[data-page="transactions"] { display:none !important; }
 @media(max-width:768px){
   .finance-nav { position:sticky;top:0;margin:0 0 10px;padding:6px; }
@@ -6536,6 +6546,49 @@ body { top: 0 !important; }
 .staff-ended-tag{font-size:11px;background:var(--bg3);color:var(--text2);margin-inline-start:6px;vertical-align:middle}
 .staff-status-tabs{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:var(--bg3);border:1px solid var(--border)}
 .staff-month-sub{font-size:10.5px;color:var(--text3);margin-top:2px}
+.staff-row-action-wrap{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end}
+.staff-pay-btn,.staff-payslip-btn{padding-block:4px;padding-inline:10px;font-size:11.5px;min-height:28px;white-space:nowrap}
+.staff-rem-all-paid{padding:14px 16px;font-size:12.5px;color:var(--green);font-weight:600}
+.staff-paid-rem-fold{border-top:1px solid var(--border)}
+.staff-paid-rem-fold>summary{padding:10px 16px;font-size:12px;font-weight:600;color:var(--text2);cursor:pointer;user-select:none}
+.tp-payslip{border:1px solid var(--border2);border-radius:12px;padding:16px;background:var(--bg3)}
+.tp-payslip-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-block-end:10px;border-bottom:1px solid var(--border2);margin-block-end:12px}
+.tp-payslip-head strong{display:block;font-size:14px;color:var(--text)}
+.tp-payslip-head span{font-size:11.5px;color:var(--text2)}
+.tp-payslip-period{font-size:12.5px;font-weight:700;color:var(--accent2);padding:3px 10px;border-radius:999px;background:rgba(124,106,247,.14)}
+.tp-payslip-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--text2);margin-block-end:12px}
+.tp-payslip-meta b{color:var(--text);margin-inline-start:4px}
+.tp-payslip-rows{display:flex;flex-direction:column;gap:6px;padding-block:8px;border-top:1px dashed var(--border2);border-bottom:1px dashed var(--border2)}
+.tp-payslip-row{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--text2)}
+.tp-payslip-row b{color:var(--text);font-variant-numeric:tabular-nums}
+.tp-payslip-row b.is-neg{color:var(--red)}
+.tp-payslip-total{margin-block-start:12px}
+.tp-payslip-total>div:first-child{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--text)}
+.tp-payslip-total strong{color:var(--green);font-size:16px;font-variant-numeric:tabular-nums}
+.tp-payslip-words{font-size:11.5px;color:var(--text2);margin-block-start:4px}
+.amount{font-variant-numeric:tabular-nums}
+/* Full-page expenses view */
+.exp-topbar-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.exp-top-cat{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exp-filter-card{padding:12px 14px;margin-block-end:12px;display:flex;flex-direction:column;gap:10px}
+.exp-filter-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.exp-period-chips{margin:0;flex:1 1 auto}
+.exp-payroll-toggle{white-space:nowrap}
+.exp-filter-grid{display:grid;grid-template-columns:minmax(180px,1.5fr) repeat(2,minmax(130px,1fr)) auto;gap:8px;align-items:center}
+@media (max-width:760px){.exp-filter-grid{grid-template-columns:1fr 1fr}.exp-filter-grid .exp-search-wrap{grid-column:1/-1}}
+.exp-search-wrap{margin:0;width:100%}
+.exp-date-cell{white-space:nowrap;font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums}
+.exp-cat-tag{background:var(--bg3);color:var(--text)}
+.exp-payroll-tag{background:rgba(124,106,247,.16);color:var(--accent2);margin-inline-start:4px}
+.exp-staff-tag{background:rgba(52,211,153,.14);color:var(--green);margin-inline-start:5px}
+.exp-desc-main{font-size:12.5px;color:var(--text);line-height:1.6}
+.exp-meta-line{font-size:11px;color:var(--accent2);margin-block-start:3px}
+.exp-meta-sub{font-size:11px;color:var(--text3);margin-block-start:2px}
+.exp-receipt-btn{margin-block-start:5px;padding-block:2px;padding-inline:8px;font-size:11px}
+.exp-acc-name{font-size:12px;color:var(--accent2);font-weight:600}
+.exp-acc-none{font-size:11.5px;color:var(--text3)}
+.exp-amt-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
+.exp-row-actions{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
 /* Renewal price increase modal (tp450) */
 .rpi-summary{font-size:12.5px;color:var(--text2);background:var(--bg3);border-radius:10px;padding:9px 12px;margin-top:6px;line-height:1.9}
 .rpi-table{max-height:46vh;overflow:auto}
@@ -7526,21 +7579,35 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-routine-fold>summary{list-style:none;cursor:pointer;display:block;padding:8px 12px;user-select:none}
 .tp-rt-row{display:flex;align-items:center;justify-content:space-between}
 .tp-routine-fold>summary::-webkit-details-marker{display:none}
-.tp-rt-head{font-size:12.5px;font-weight:700;color:var(--text)}
-.tp-rt-head b{font-size:11px;font-weight:700;color:var(--text3);margin-inline-start:6px}
+.tp-rt-head{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--text)}
+.tp-rt-head b{font-size:11px;font-weight:700;color:var(--text2);margin-inline-start:2px}
+.tp-rt-bar{display:inline-block;width:54px;height:5px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;vertical-align:middle}
+.tp-rt-bar i{display:block;height:100%;background:var(--green);border-radius:999px;transition:width .2s ease}
 .tp-routine-fold[open] .tp-fold-chev{transform:rotate(180deg)}
 .tp-rt-chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 2px}
 .tp-routine-fold[open] .tp-rt-chips{display:none}
 .tp-rt-body{padding:0 8px 4px}
-.tp-rt-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px 3px 4px;border:1px solid var(--border);border-radius:999px;font-size:11.5px;color:var(--text2);background:var(--bg3);max-width:100%}
+.tp-rt-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 5px;border:1px solid var(--border2);border-radius:999px;font-size:12px;color:var(--text);background:var(--bg3);max-width:100%}
 .tp-rt-chip.is-done{opacity:.55}
 .tp-rt-chip.is-done .tp-rt-title{text-decoration:line-through}
-.tp-rt-tick{width:18px;height:18px;border-radius:50%;border:2px solid var(--text3);background:transparent;color:#fff;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;padding:0;line-height:1}
+.tp-rt-tick{width:18px;height:18px;border-radius:50%;border:2px solid var(--text2);background:transparent;color:#fff;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;padding:0;line-height:1}
 .tp-rt-chip.is-done .tp-rt-tick{background:var(--green);border-color:var(--green)}
-.tp-rt-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
-.tp-rt-time{font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums}
-.tp-cal-month:not(.is-detail) .tp-cal-cell{min-height:44px}
-.tp-cal-month:not(.is-detail) .tp-cal-cell.is-pastweek{min-height:26px;padding-top:3px;padding-bottom:2px;opacity:.5}
+.tp-rt-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:210px}
+.tp-rt-time{font-size:10.5px;color:var(--text2);font-variant-numeric:tabular-nums}
+.tp-cal-pastbar{display:block;width:100%;margin-block:2px 4px;padding:4px 10px;border:1px dashed var(--border2);border-radius:8px;background:var(--bg2);color:var(--text2);font-family:var(--font);font-size:11px;font-weight:600;cursor:pointer;text-align:center}
+.tp-cal-pastbar:hover{border-color:var(--accent);color:var(--accent2)}
+.tp-cal-fold-btn{border:1px solid var(--border2);background:var(--bg2);color:var(--text2);border-radius:8px;padding:4px 9px;font-family:var(--font);font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.tp-cal-fold-btn:hover{border-color:var(--accent);color:var(--accent2)}
+.tp-cal.is-collapsed{padding-block-end:6px}
+.tp-todo-timecol.is-overlap{border-color:rgba(251,191,36,.55)}
+.tp-tc-overlap{display:inline-block;font-style:normal;font-size:9.5px;font-weight:700;color:var(--amber);background:rgba(251,191,36,.14);border-radius:999px;padding:1px 6px;margin-top:2px}
+.tp-todo-quick-defer{opacity:0;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);border-radius:7px;padding:3px 8px;font-family:var(--font);font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;transition:opacity .15s,border-color .15s,color .15s}
+.todo-row:hover .tp-todo-quick-defer,.tp-todo-quick-defer:focus-visible{opacity:1}
+.tp-todo-quick-defer:hover{border-color:var(--accent);color:var(--accent2)}
+@media (hover:none){.tp-todo-quick-defer{display:none}}
+.tp-cal-month.is-past-hidden .tp-cal-cell.is-pastweek{display:none}
+.tp-cal-month:not(.is-detail) .tp-cal-cell{min-height:40px}
+.tp-cal-month:not(.is-detail) .tp-cal-cell.is-pastweek{min-height:24px;padding-top:2px;padding-bottom:2px;opacity:.6}
 .tp-note-toggle{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:3px;padding:0;background:none;border:0;font-family:var(--font);cursor:pointer;text-align:start;max-width:100%}
 .tp-note-ic{font-size:10.5px;color:var(--text3)}
 .tp-note-text{display:none;font-size:11px;color:var(--text3);line-height:1.6;white-space:pre-wrap}
@@ -8145,4 +8212,26 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
   body.modal-keyboard-open .todo-edit-modal .modal-actions {
     inset-block-end: var(--vv-bottom-gap, 0px) !important;
   }
+}
+
+/* نشانگر تعداد کارهای باز پرسنل روی زبانه «کارهای پرسنل» */
+.todo-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 18px;
+  block-size: 18px;
+  padding-inline: 5px;
+  margin-inline-start: 5px;
+  border-radius: 999px;
+  background: var(--amber, #f59e0b);
+  color: #181322;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
+}
+.todo-topbar-tabs button.active .todo-tab-badge {
+  background: rgba(255, 255, 255, .24);
+  color: #fff;
 }

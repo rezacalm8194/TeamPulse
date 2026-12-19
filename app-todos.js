@@ -18,9 +18,39 @@ function _todoTabsHtml() {
 }
 
 
+function _todoOwnerOptionLabel() {
+  const name = typeof _todoEmployerLabel === 'function' ? String(_todoEmployerLabel() || '').trim() : '';
+  return name ? `👑 ${name} (مدیر)` : '👑 مدیر (کارهای مدیر)';
+}
+
+function _todoStaffOpenCount() {
+  const todos = Array.isArray(_db && _db.todos) ? _db.todos : [];
+  const todayKey = typeof _jalaliToday === 'function' ? _jalaliToday() : '';
+  const isGuest = typeof _isTeamGuest === 'function' && _isTeamGuest();
+  let count = 0;
+  for (let i = 0; i < todos.length; i++) {
+    const t = todos[i];
+    if (!t || t.archived || t.done || t.status === 'skipped') continue;
+    if (typeof _todoBelongsToActiveAccount === 'function' && !_todoBelongsToActiveAccount(t)) continue;
+    if (typeof _todoIsStaffAssignedTask === 'function' && !_todoIsStaffAssignedTask(t)) continue;
+    if (isGuest && typeof _todoIsOwnAssigned === 'function' && _todoIsOwnAssigned(t)) continue;
+    if (typeof _todoCanView === 'function' && !_todoCanView(t)) continue;
+    const sched = typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || '');
+    const key = sched && typeof _jalaliKey === 'function' ? _jalaliKey(sched) : '';
+    if (!key || !todayKey || key <= todayKey) count++;
+  }
+  return count;
+}
+
 function _todoTopbarActionsHtml() {
   const tabs = [_todoTabButton('mine','کارهای من')];
-  if (_todoCanOpenStaffTasksTab()) tabs.push(_todoTabButton('staff','کارهای پرسنل'));
+  if (_todoCanOpenStaffTasksTab()) {
+    const staffOpenCnt = _todoStaffOpenCount();
+    const staffLabel = staffOpenCnt > 0
+      ? `کارهای پرسنل <span class="todo-tab-badge" aria-label="${fa(staffOpenCnt)} کار باز">${fa(staffOpenCnt)}</span>`
+      : 'کارهای پرسنل';
+    tabs.push(_todoTabButton('staff', staffLabel));
+  }
   // ۱۴۰۵/۰۹/۲۴: دکمه «+» افزودن کار به نوار بالا، کنار عنوان صفحه آمد (کادر جست‌وجوی تکراری داخل صفحه حذف شد).
   const add = _todoActiveTab !== 'staff' && _todoCanCreateForStaff('') ? `<button type="button" class="todo-topbar-add" onclick="openAddTodo()">+</button>` : '';
   setTimeout(_tpSyncTopbarAdd, 0);
@@ -746,6 +776,12 @@ function _tpMentionMatches(q) {
   const nq = norm(query);
   const asg = document.getElementById('todo-assignee');
   if (asg && !asg.disabled) {
+    if (typeof _isTeamGuest === 'function' && _isTeamGuest() && (_teamPerm('todo_create_others') || _teamPerm('todo_manage_staff'))) {
+      const ownerName = (typeof _todoEmployerLabel === 'function' && _todoEmployerLabel()) || 'مدیر';
+      if (!nq || norm(ownerName).includes(nq) || norm('مدیر').includes(nq)) {
+        out.push({ kind: 'owner', id: '__owner__', name: ownerName });
+      }
+    }
     (_db.staff || []).filter(s => typeof staffIsPersonnel === 'function' && staffIsPersonnel(s)).forEach(s => {
       const name = _todoStaffName(s);
       if (!nq || norm(name).includes(nq)) out.push({ kind: 'staff', id: String(s.id), name });
@@ -786,7 +822,7 @@ function _tpMentionRender(q) {
     return;
   }
   box.innerHTML = m.items.map((it, i) => `<button type="button" role="option" aria-selected="${i === m.idx}" class="tp-mention-row${i === m.idx ? ' is-on' : ''}" onmousedown="event.preventDefault()" onclick="_tpMentionPick(${i})">
-      <span class="tp-mention-ic">${it.kind === 'staff' ? '🧑‍💼' : '👤'}</span><span class="tp-mention-name">${escapeHtml(it.name)}</span><small>${it.kind === 'staff' ? 'مسئول' : (it.archived ? 'بایگانی' : 'مشتری')}</small>
+      <span class="tp-mention-ic">${it.kind === 'owner' ? '👑' : (it.kind === 'staff' ? '🧑‍💼' : '👤')}</span><span class="tp-mention-name">${escapeHtml(it.name)}</span><small>${it.kind === 'owner' ? 'مدیر' : (it.kind === 'staff' ? 'مسئول' : (it.archived ? 'بایگانی' : 'مشتری'))}</small>
     </button>`).join('');
 }
 function _tpMentionClose() {
@@ -827,8 +863,13 @@ function _tpMentionPick(i) {
     const asg = document.getElementById('todo-assignee');
     if (asg) { asg.value = it.id; asg.dispatchEvent(new Event('change', { bubbles: true })); }
     const vis = document.getElementById('todo-visibility');
-    if (vis && vis.value === 'private') vis.value = 'assignee';
-    showToast('مسئول: ' + it.name, 'success');
+    if (it.kind === 'owner') {
+      if (vis && (!vis.value || vis.value === 'private' || vis.value === 'assignee')) vis.value = 'team';
+      showToast('مسئول: 👑 ' + it.name + ' (مدیر)', 'success');
+    } else {
+      if (vis && vis.value === 'private') vis.value = 'assignee';
+      showToast('مسئول: ' + it.name, 'success');
+    }
   }
   _tpExtraSummary();
   _updateQuickTodoPreview();
@@ -3915,7 +3956,7 @@ function _todo135RankSelectHtml(selectedRank) {
 }
 
 function _todo135StaffIdArg(staffId) {
-  if (staffId == null || staffId === '' || staffId === 'all' || staffId === 'false') return '';
+  if (staffId == null || staffId === '' || staffId === 'all' || staffId === 'false' || staffId === '__owner__') return '';
   return String(staffId);
 }
 
@@ -4239,7 +4280,7 @@ async function _createTodoIn135Slot(rank, title, staffId, repeat) {
     durationMin: 0,
     mainTodayRank: slot,
   });
-  if (_isTeamGuest() && !newTodo.assignee_id && !newTodo.assignee_email) {
+  if (_isTeamGuest() && !meta.forOwner && !newTodo.assignee_id && !newTodo.assignee_email) {
     window._todoSaveInProgress = false;
     showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
     return;
@@ -4311,7 +4352,7 @@ async function _assignHabitTo135Slot(habitId, rank) {
   });
   newTodo.habit_id = habit.id;
   if (habit.goal_id) newTodo.goal_id = +habit.goal_id;
-  if (_isTeamGuest() && !newTodo.assignee_id && !newTodo.assignee_email) {
+  if (_isTeamGuest() && !meta.forOwner && !newTodo.assignee_id && !newTodo.assignee_email) {
     window._todoSaveInProgress = false;
     showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
     return;
@@ -4690,6 +4731,8 @@ function renderTodoList(options = {}) {
   const _tpViewDay = _tpTodoSelectedDay();
   const _tpViewKey = _jalaliKey(_tpViewDay);
   const _tpIsTodayView = _tpViewKey === todayKey;
+  const _tpDayItemsForOverlap = _tpIsTodayView ? todayTodos : _tpTodoItemsForDay(_tpViewDay);
+  const _tpOverlapIds = typeof _tpTodoOverlapIds === 'function' ? _tpTodoOverlapIds(_tpDayItemsForOverlap) : new Set();
 
   const renderTodo = (t) => {
     const isOverdue = _todoIsOverdue(t);
@@ -4717,7 +4760,8 @@ function renderTodoList(options = {}) {
         if (st >= 0 && en <= _tpNowMin) { tpTimeState = ' is-late'; tpTimeTag = 'گذشته'; }
       }
     }
-    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol${tpTimeState}"><span class="tp-tc-time" dir="ltr"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</span>${tpTimeTag ? `<i>${tpTimeTag}</i>` : ''}</div>` : '';
+    const tpHasOverlap = !t.done && !t._isRepeatPreview && _tpOverlapIds.has(t.id);
+    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol${tpTimeState}${tpHasOverlap ? ' is-overlap' : ''}"><span class="tp-tc-time" dir="ltr"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</span>${tpTimeTag ? `<i>${tpTimeTag}</i>` : ''}${tpHasOverlap ? '<em class="tp-tc-overlap" title="تداخل زمانی با کار دیگری در همین روز">تداخل</em>' : ''}</div>` : '';
     const tpDateBadge = tpHideDate ? '' : _todoDateBadge(t, todayKey, tomorrowKey, isOverdue);
 
     let borderColor = 'var(--border)';
@@ -4777,6 +4821,7 @@ function renderTodoList(options = {}) {
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
       ${tpTimeCol}
+      ${!t.done && !t._isRepeatPreview && _todoCanEdit(t) ? `<button type="button" class="tp-todo-quick-defer" onclick="_tpTodoQuickDefer(event,${t.id})" title="انتقال به فردا">فردا ↪</button>` : ''}
       <div class="row-menu" onclick="event.stopPropagation()">
         <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
         <div class="row-menu-panel" id="${todoMenuId}">
@@ -5378,21 +5423,29 @@ function _deleteTodoSubtask(todoId, subId) {
   _paintTodoSubtasks(t);
 }
 
-function _quickAddTodo(title) {
+function _quickAddTodo(title, extra = null) {
   _todosInit();
   const id = _allocateTodoId();
   const today = _todayJalaliStr();
+  const now = new Date().toISOString();
   const todo = {
-    id, title, note:'', date_jalali: today, time:'',
-    repeat:'none', weekdays:'', remind_min:0,
-    done:false, done_at:null, archived:false,
-    created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status:'pending',
+    id, title, note: extra?.note || '', date_jalali: extra?.date_jalali || today, time: extra?.time || '',
+    ...(extra?.duration_min ? { duration_min: extra.duration_min } : {}),
+    ...(extra?.category ? { category: extra.category } : {}),
+    repeat: extra?.repeat || 'none', weekdays: extra?.weekdays || '', remind_min: extra?.remind_min || 0,
+    done: false, done_at: null, archived: false,
+    created_at: now, updated_at: now, status: 'pending',
   };
   _db.todos.push(todo);
-  _save(true, { scheduleServerSync: false });
-  void _syncTodoDelta(todo, 'create');
-  showToast('✓ ' + title, 'success');
-  renderTodoList();
+  if (!extra?.silent) {
+    _save(true, { scheduleServerSync: false });
+    void _syncTodoDelta(todo, 'create');
+    showToast('✓ ' + title, 'success');
+    renderTodoList();
+  } else {
+    void _syncTodoDelta(todo, 'create');
+  }
+  return todo;
 }
 
 // ── Toggle done ───────────────────────────────────────────────────────────────
@@ -6615,10 +6668,11 @@ function _parseQuickTodosInner(text, defaults) {
 }
 
 function _todoSameAssigneeId(t, assigneeId) {
-  const id = String(assigneeId || '');
+  const raw = String(assigneeId || '');
+  const id = raw === '__owner__' ? '' : raw;
   const todoId = String(t?.assignee_id || t?.staff_id || '');
   if (id) return todoId === id;
-  return !todoId;
+  return !todoId && !String(t?.assignee_email || '').trim();
 }
 
 function _quickTodoRange(time, durationMin) {
@@ -7457,15 +7511,22 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   _tpCustomerPickEnsureLoaded().then(() => _tpCustomerSuggestRefresh());
   const today = _todayJalaliStr();
   const presetRank = _parseMainTodayRank(presetMainTodayRank);
-  const forcedSelfId = _isTeamGuest() && !_teamPerm('todo_create_others') && !_teamPerm('todo_manage_staff') && ownStaff ? String(ownStaff.id) : '';
-  const selectedAssigneeId = String(presetAssigneeId || forcedSelfId || '');
-  const isStaffTodo = !!selectedAssigneeId;
-  const defaultCategory = window._tpQuickCat || ((isStaffTodo || window._tpCustomerPick.id != null) ? 'clients' : 'personal');
+  const isGuest = _isTeamGuest();
+  const canChooseAssignee = !isGuest || _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
+  const selectedAssigneeId = isGuest
+    ? String(presetAssigneeId || (ownStaff && (_teamPerm('todo_create_self') || !canChooseAssignee) ? ownStaff.id : (canChooseAssignee ? '__owner__' : '')))
+    : String(presetAssigneeId || '');
+  const isStaffTodo = !!selectedAssigneeId && selectedAssigneeId !== '__owner__';
+  const isForOwnerGuest = isGuest && selectedAssigneeId === '__owner__';
+  const defaultVisibility = isForOwnerGuest ? 'team' : (isStaffTodo ? 'assignee' : 'private');
+  const defaultCategory = window._tpQuickCat || ((isStaffTodo || isForOwnerGuest || window._tpCustomerPick.id != null) ? 'clients' : 'personal');
   const defaultPriority = isStaffTodo ? 'urgent' : 'high';
-  const canChooseAssignee = !_isTeamGuest() || _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
-  const staffRows = (_db.staff || []).filter(s => staffIsPersonnel(s) && (!_isTeamGuest() || canChooseAssignee || String(s.id) === selectedAssigneeId));
-  const assigneeOptions = `<option value="" ${selectedAssigneeId ? '' : 'selected'}>کار شخصی من</option>` +
-    staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('');
+  const staffRows = (_db.staff || []).filter(s => staffIsPersonnel(s) && (!isGuest || canChooseAssignee || String(s.id) === selectedAssigneeId));
+  const assigneeOptions = isGuest
+    ? (canChooseAssignee ? `<option value="__owner__" ${selectedAssigneeId === '__owner__' ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : '') +
+      staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')
+    : `<option value="" ${selectedAssigneeId ? '' : 'selected'}>کار شخصی من</option>` +
+      staffRows.map(s=>`<option value="${s.id}" ${String(s.id)===selectedAssigneeId?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('');
   const weekDays = [
     {key:'sat', label:'ش'}, {key:'sun', label:'ی'}, {key:'mon', label:'د'},
     {key:'tue', label:'س'}, {key:'wed', label:'چ'}, {key:'thu', label:'پ'}, {key:'fri', label:'ج'}
@@ -7555,12 +7616,12 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
           ${_todoSubtaskEditorHtml()}
         </div>
       </details>
-      <details class="todo-edit-accordion todo-compact-section">
+      <details class="todo-edit-accordion todo-compact-section"${(isGuest && canChooseAssignee) ? ' open' : ''}>
         <summary><span>مسئول و دسترسی</span><span class="todo-acc-hint" id="todo-access-summary"></span><span class="todo-acc-chevron" aria-hidden="true">⌄</span></summary>
         <div class="todo-edit-accordion-body">
           <div class="todo-grid2">
-          <select class="form-input" id="todo-assignee" onchange="_updateQuickTodoPreview()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
-          <select class="form-input" id="todo-visibility"><option value="private" ${selectedAssigneeId ? '' : 'selected'}>فقط من</option><option value="assignee" ${selectedAssigneeId ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected">افراد انتخاب‌شده</option><option value="team">اعضای مجاز تیم</option></select>
+          <select class="form-input" id="todo-assignee" onchange="_onTodoAddAssigneeChange()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
+          <select class="form-input" id="todo-visibility"><option value="private" ${defaultVisibility === 'private' ? 'selected' : ''}>فقط من</option><option value="assignee" ${defaultVisibility === 'assignee' ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected" ${defaultVisibility === 'selected' ? 'selected' : ''}>افراد انتخاب‌شده</option><option value="team" ${defaultVisibility === 'team' ? 'selected' : ''}>اعضای مجاز تیم</option></select>
           </div>
         </div>
       </details>
@@ -7818,21 +7879,25 @@ function _todoCreateMetaFromForm() {
   const ownStaff = _todoSessionStaff();
   const note = document.getElementById('todo-note')?.value.trim() || '';
 
-  if (_isTeamGuest() && _teamPerm('todo_create_self') && !ownStaff) {
-    return { error: 'حساب پرسنلی شما شناسایی نشد' };
-  }
+  const isGuest = _isTeamGuest();
+  const canAssignOthers = _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
   let assigneeId = assigneeEl?.value || (assigneeEl?.disabled && ownStaff ? String(ownStaff.id) : '');
-  if (_isTeamGuest() && ownStaff && !_teamPerm('todo_create_others')) {
+  if (isGuest && ownStaff && !canAssignOthers) {
     assigneeId = String(ownStaff.id);
+  }
+  const forOwner = isGuest && assigneeId === '__owner__' && canAssignOthers;
+  if (isGuest && _teamPerm('todo_create_self') && !ownStaff && !forOwner && (!canAssignOthers || !assigneeId)) {
+    return { error: 'حساب پرسنلی شما شناسایی نشد' };
   }
   if (!_todoCanCreateForStaff(assigneeId)) {
     return { error: 'برای ساخت این چک‌لیست دسترسی نداری' };
   }
-  const assignee = (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
-  const visibility = document.getElementById('todo-visibility')?.value || (assignee ? 'assignee' : 'private');
+  const assignee = forOwner ? null : (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
+  let visibility = document.getElementById('todo-visibility')?.value || (forOwner ? 'team' : (assignee ? 'assignee' : 'private'));
+  if (forOwner && (visibility === 'private' || visibility === 'assignee')) visibility = 'team';
   return {
     repeat, weekdays, remindMin, dateJalali, time, durationMin, priority, category, goalId,
-    mainTodayRank, syncGcal, assignee, ownStaff, visibility, note,
+    mainTodayRank, syncGcal, assignee, ownStaff, forOwner, visibility, note,
     requires_report: document.getElementById('todo-requires-report')?.value || 'none',
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
@@ -7848,17 +7913,19 @@ function _buildTodoRecord(meta, fields) {
   const id = _allocateTodoId();
   const assignee = meta.assignee;
   const ownStaff = meta.ownStaff;
+  const forOwner = !!meta.forOwner;
   const mainTodayRank = fields.mainTodayRank != null ? fields.mainTodayRank : meta.mainTodayRank;
   return {
     id, title,
     note,
     manager_note: note,
-    assignee_id: assignee?.id || ownStaff?.id || null,
-    assignee_email:
-      assignee?.email ||
-      ownStaff?.email ||
-      (_isTeamGuest() ? _teamEmail() : '') ||
-      '',
+    assignee_id: forOwner ? null : (assignee?.id || ownStaff?.id || null),
+    assignee_email: forOwner
+      ? ''
+      : (assignee?.email ||
+        ownStaff?.email ||
+        (_isTeamGuest() ? _teamEmail() : '') ||
+        ''),
     visibility: meta.visibility,
     shared_with: [],
     requires_report: meta.requires_report,
@@ -7903,7 +7970,12 @@ async function _commitNewTodos(created, relatedRankChanged) {
   });
   closeModal();
   if ((window._tpQuickInvitees || []).length) setTimeout(() => { _tpQuickSendInvites(created); }, 600);
-  showToast(created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`, 'success');
+  const ownerCreated = typeof _isTeamGuest === 'function' && _isTeamGuest() && created.length && created.every(t => !t.assignee_id && !t.staff_id && !t.assignee_email);
+  const ownerName = ownerCreated && typeof _todoEmployerLabel === 'function' ? (_todoEmployerLabel() || 'مدیر') : 'مدیر';
+  const savedToast = ownerCreated
+    ? (created.length === 1 ? `کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓` : `${fa(created.length)} کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓`)
+    : (created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`);
+  showToast(savedToast, 'success');
   renderTodoList();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
   _save(true, { scheduleServerSync: false });
@@ -7975,7 +8047,7 @@ async function saveTodo() {
         ? _normalizeTodoSubtasks(item.subtasks.map(text => ({ text })).concat(single ? subtasks.map(x => ({ text: x.text, done: x.done, defer_to: x.defer_to })) : []))
         : (single ? subtasks : []),
     }));
-    if (_isTeamGuest() && created.some(t => !t.assignee_id && !t.assignee_email)) {
+    if (_isTeamGuest() && !meta.forOwner && created.some(t => !t.assignee_id && !t.assignee_email)) {
       window._todoSaveInProgress = false;
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
@@ -8009,7 +8081,7 @@ async function saveTodo() {
   const newTodo = _buildTodoRecord(meta, { title, subtasks: _takeTodoSubtaskDraftForSave() });
   _todoFormApply(newTodo, _todoFormCollect());
   _tpCustomerPickApply(newTodo);
-  if (_isTeamGuest() && !newTodo.assignee_id && !newTodo.assignee_email) {
+  if (_isTeamGuest() && !meta.forOwner && !newTodo.assignee_id && !newTodo.assignee_email) {
     window._todoSaveInProgress = false;
     showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
     return;
@@ -8148,7 +8220,7 @@ function openEditTodo(id) {
         <div class="todo-edit-grid-2">
           <div class="form-group">
             <label class="form-label">مسئول انجام</label>
-            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()"><option value="">کار شخصی من</option>${(_db.staff||[]).filter(staffIsPersonnel).map(s=>`<option value="${s.id}" ${String(t.assignee_id||'')===String(s.id)?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select>
+            <select class="form-input" id="todo-assignee" onchange="_suggestTodoVisibilityForAssignee()" ${(_isTeamGuest() && !_teamPerm('todo_edit_manager') && !_teamPerm('todo_manage_staff')) ? 'disabled' : ''}>${_isTeamGuest() ? `<option value="__owner__" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>${escapeHtml(_todoOwnerOptionLabel())}</option>` : `<option value="" ${(!t.assignee_id && !t.staff_id && !t.assignee_email) ? 'selected' : ''}>کار شخصی من</option>`}${(_db.staff||[]).filter(staffIsPersonnel).map(s=>`<option value="${s.id}" ${String(t.assignee_id||t.staff_id||'')===String(s.id)?'selected':''}>${escapeHtml(_todoStaffName(s))}</option>`).join('')}</select>
           </div>
           <div class="form-group">
             <label class="form-label">سطح دسترسی</label>
@@ -8270,9 +8342,19 @@ function _suggestTodoVisibilityForAssignee() {
   const assignee = document.getElementById('todo-assignee')?.value || '';
   const visibility = document.getElementById('todo-visibility');
   if (!visibility) return;
-  if (assignee && (!visibility.value || visibility.value === 'private')) visibility.value = 'assignee';
-  if (!assignee && visibility.value === 'assignee') visibility.value = 'private';
+  if (assignee === '__owner__') {
+    if (!visibility.value || visibility.value === 'private' || visibility.value === 'assignee') visibility.value = 'team';
+  } else if (assignee && (!visibility.value || visibility.value === 'private')) {
+    visibility.value = 'assignee';
+  } else if (!assignee && visibility.value === 'assignee') {
+    visibility.value = 'private';
+  }
   _tpExtraSummary();
+}
+
+function _onTodoAddAssigneeChange() {
+  _suggestTodoVisibilityForAssignee();
+  _updateQuickTodoPreview();
 }
 
 
@@ -8518,7 +8600,8 @@ async function updateTodo(id) {
   const goalId2 = document.getElementById('todo-goal')?.value || '';
   const syncGcalWanted = !!document.getElementById('todo-gcal')?.checked;
   const assigneeId = document.getElementById('todo-assignee')?.value || '';
-  const assignee = (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
+  const isOwnerAssign = !assigneeId || assigneeId === '__owner__';
+  const assignee = isOwnerAssign ? null : (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
   const wasSynced = !!t.sync_gcal;
   const prevEventId = t.gcal_event_id;
   const prevCalendarId = t.gcal_calendar_id || _gcal.calendarId();
@@ -8530,7 +8613,7 @@ async function updateTodo(id) {
     _clearConflictingTodo135Ranks(normalizedMainTodayRank, t.id, _todo135PersonKey({
       ...t,
       assignee_id: assignee ? assignee.id : null,
-      staff_id: assignee ? assignee.id : t.staff_id,
+      staff_id: assignee ? assignee.id : null,
       assignee_email: assignee?.email || '',
     }));
   }
@@ -8592,8 +8675,9 @@ async function updateTodo(id) {
     note: document.getElementById('todo-note')?.value.trim() || '',
     manager_note: document.getElementById('todo-note')?.value.trim() || '',
     assignee_id: assignee ? assignee.id : null,
+    staff_id: assignee ? assignee.id : null,
     assignee_email: assignee?.email || '',
-    visibility: document.getElementById('todo-visibility')?.value || (assignee ? 'assignee' : 'private'),
+    visibility: document.getElementById('todo-visibility')?.value || (assignee ? 'assignee' : (_isTeamGuest() ? 'team' : 'private')),
     requires_report: document.getElementById('todo-requires-report')?.value || 'none',
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
@@ -10510,11 +10594,25 @@ function _tpTodoCalMonthHtml(ym) {
   const _rowPast = [];
   if (_hasToday) days.forEach((day, i) => { const r = Math.floor((off + i) / 7); const k2 = _jalaliKey(day); _rowPast[r] = (_rowPast[r] !== false) && k2 < todayK && k2 !== selK; });
   const _pastCls = i => (_hasToday && !_tpTodoCalDetail && _rowPast[Math.floor(i / 7)]) ? ' is-pastweek' : '';
+  const _hidePastRows = _hasToday && !_tpTodoCalDetail && !_tpTodoCalShowPastWeeks && _rowPast.some(Boolean);
+  let pastDayMin = null, pastDayMax = null;
+  if (_hidePastRows) {
+    days.forEach((day, i) => {
+      if (_rowPast[Math.floor((off + i) / 7)]) {
+        const dn = _tpTodoCalDayNum(day);
+        if (pastDayMin === null) pastDayMin = dn;
+        pastDayMax = dn;
+      }
+    });
+  }
   let cells = '';
-  for (let i = 0; i < off; i++) cells += `<span class="tp-cal-cell is-blank${_pastCls(i)}"></span>`;
+  for (let i = 0; i < off; i++) {
+    cells += `<span class="tp-cal-cell is-blank${_pastCls(i)}"></span>`;
+  }
   let _ci = off;
   for (const day of days) {
-    const _pw = _pastCls(_ci++);
+    const _idxCell = _ci++;
+    const _pw = _pastCls(_idxCell);
     const d = _tpTodoCalDayNum(day);
     const k = _jalaliKey(day);
     const showDetails = k >= todayK || k === selK;
@@ -10539,9 +10637,15 @@ function _tpTodoCalMonthHtml(ym) {
       ${_tpTodoCalDetail ? _tpTodoCalChips(b) : _tpTodoCalDots(b)}
     </button>`;
   }
+  const pastBar = (_hasToday && !_tpTodoCalDetail && _rowPast.some(Boolean))
+    ? `<button type="button" class="tp-cal-pastbar" onclick="_tpTodoCalTogglePastWeeks()">${_hidePastRows
+      ? `روزهای گذشته ماه (${fa(pastDayMin)} تا ${fa(pastDayMax)}) · نمایش ▾`
+      : 'جمع‌کردن روزهای گذشته ▴'}</button>`
+    : '';
   const head = _TP_TODO_MONTH_WD.map((w, i) => `<span class="tp-cal-wd${i === 6 ? ' is-fri' : ''}">${w}</span>`).join('');
-  return `<div class="tp-cal-month${_tpTodoCalDetail ? ' is-detail' : ''}">
+  return `<div class="tp-cal-month${_tpTodoCalDetail ? ' is-detail' : ''}${_hidePastRows ? ' is-past-hidden' : ''}">
     <div class="tp-cal-grid tp-cal-wds">${head}</div>
+    ${pastBar}
     <div class="tp-cal-grid">${cells}</div>
   </div>`;
 }
@@ -10624,9 +10728,53 @@ function _tpTodoCalOptionsHtml(mode) {
   </details>`;
 }
 
+let _tpTodoCalShowPastWeeks = false;
+function _tpTodoCalTogglePastWeeks() {
+  _tpTodoCalShowPastWeeks = !_tpTodoCalShowPastWeeks;
+  renderTodoList();
+}
+function _tpTodoCalIsCollapsed() {
+  return _tpTodoLsGet('tp_todo_cal_collapsed') === '1';
+}
+function _tpTodoCalToggleCollapsed() {
+  _tpTodoLsSet('tp_todo_cal_collapsed', _tpTodoCalIsCollapsed() ? '0' : '1');
+  renderTodoList();
+}
+function _tpTodoOverlapIds(items) {
+  const parseHm = v => {
+    const clean = String(v || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    const m = /^(\d{1,2}):(\d{2})/.exec(clean.trim());
+    return m ? (+m[1]) * 60 + (+m[2]) : -1;
+  };
+  const timed = (items || [])
+    .filter(t => t && !t.done && !t._isRepeatPreview && t.time)
+    .map(t => {
+      const start = parseHm(t.time);
+      const dur = Math.max(Number(_todoDurationMinutes(t) || 30), 15);
+      return { id: t.id, start, end: start + dur };
+    })
+    .filter(x => x.start >= 0)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const bad = new Set();
+  for (let i = 0; i < timed.length; i++) {
+    for (let j = i + 1; j < timed.length; j++) {
+      if (timed[j].start < timed[i].end) {
+        bad.add(timed[i].id);
+        bad.add(timed[j].id);
+      } else break;
+    }
+  }
+  return bad;
+}
+function _tpTodoQuickDefer(event, id) {
+  if (event) event.stopPropagation();
+  _resolveTodoMenuAction(id, 'move_tomorrow');
+}
+
 function _tpTodoCalPanelHtml() {
   const ym = _tpTodoCalCurYM();
   const isYear = _tpTodoCalMode === 'year';
+  const collapsed = _tpTodoCalIsCollapsed();
   const label = isYear ? `سال ${fa(ym.y)}` : DateService.monthLabel(ym);
   const today = DateService.currentMonth();
   const onToday = _tpTodoIsTodayView() && (isYear ? ym.y === today.y : DateService.sameMonth(ym, today));
@@ -10641,7 +10789,7 @@ function _tpTodoCalPanelHtml() {
   _tpTodoCalAnimate = false;
   const slide = _tpTodoCalSlideIn; // جهت خروج ماه قبلی؛ ماه تازه از سمت مقابل می‌آید
   _tpTodoCalSlideIn = 0;
-  return `<div class="tp-cal${enter}" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
+  return `<div class="tp-cal${enter}${collapsed ? ' is-collapsed' : ''}" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
     <div class="tp-cal-head">
       <div class="tp-cal-nav">
         <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}" title="${isYear ? 'سال قبل' : 'ماه قبل'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -10650,16 +10798,17 @@ function _tpTodoCalPanelHtml() {
         ${onToday ? '' : '<button type="button" class="tp-wk-today tp-cal-today-mini" onclick="_tpTodoCalToday()" title="برگشت به امروز">امروز</button>'}
       </div>
       <div class="tp-cal-tools">
+        <button type="button" class="tp-cal-fold-btn" onclick="_tpTodoCalToggleCollapsed()" title="${collapsed ? 'باز کردن تقویم' : 'جمع کردن تقویم'}" aria-expanded="${!collapsed}">${collapsed ? 'تقویم ▾' : '▴'}</button>
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
         ${_tpTodoCalOptionsHtml(_tpTodoCalMode)}
       </div>
     </div>
-    <div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
+    ${collapsed ? '' : `<div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
       <div class="tp-cal-body${slide ? ' is-sliding' : ''}" id="tp-cal-body"${slide ? ` style="--tp-cal-from:${slide * -36}%"` : ''}>
         ${isYear ? _tpTodoCalYearHtml(ym.y) : _tpTodoCalMonthHtml(ym)}
       </div>
-    </div>
-    ${isYear ? `<div class="tp-cal-foot"><div class="tp-cal-legend">${extra}</div></div>` : ''}
+    </div>`}
+    ${!collapsed && isYear ? `<div class="tp-cal-foot"><div class="tp-cal-legend">${extra}</div></div>` : ''}
   </div>`;
 }
 
@@ -10803,8 +10952,9 @@ function _tpTodoRoutineGroupHtml(items, renderFn) {
       ${t._isRepeatPreview ? '<span class="tp-rt-tick" aria-hidden="true"></span>' : `<button type="button" class="tp-rt-tick" onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>`}
       <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
     </span>`).join('');
+  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpTodoLsSet('tp_todo_routine_open', this.open ? '1' : '0')">
-    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
+    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b><span class="tp-rt-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
       <span class="tp-rt-chips">${chips}</span></summary>
     <div class="tp-rt-body">${_todoRenderedListHtml(sorted, 'today-routine', renderFn)}</div>
   </details>`;
