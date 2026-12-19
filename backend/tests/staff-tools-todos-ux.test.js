@@ -90,12 +90,8 @@ test('finance nav elevates overview & accounts and finance tools computes live s
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
 });
 
-test('_tpTodoOverlapIds detects overlapping time blocks and ignores back-to-back or done items', () => {
+test('_tpTodoOverlapIds detects overlapping time blocks (including Persian digits) without relying on global _tpHm', () => {
   const sb = {
-    _tpHm: t => {
-      const [h, m] = String(t || '').split(':').map(Number);
-      return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : -1;
-    },
     _todoDurationMinutes: t => t.dur || 30,
   };
   vm.createContext(sb);
@@ -104,23 +100,21 @@ test('_tpTodoOverlapIds detects overlapping time blocks and ignores back-to-back
   sb.items = [
     { id: 1, time: '08:00', dur: 30, done: false },
     { id: 2, time: '08:30', dur: 25, done: false }, // touches 08:30, no overlap
-    { id: 3, time: '08:58', dur: 30, done: false }, // 08:58-09:28 overlaps #4
-    { id: 4, time: '09:00', dur: 30, done: false }, // 09:00-09:30 overlaps #3
-    { id: 5, time: '09:10', dur: 20, done: true },  // done -> ignored
+    { id: 3, time: '۱۲:۱۵', dur: 30, done: false }, // 12:15-12:45 overlaps #4
+    { id: 4, time: '12:20', dur: 10, done: false }, // 12:20-12:30 overlaps #3
+    { id: 5, time: '12:25', dur: 20, done: true },  // done -> ignored
   ];
   const ids = [...vm.runInContext('_tpTodoOverlapIds(items)', sb)].sort((a, b) => a - b);
   assert.deepEqual(ids, [3, 4]);
 });
 
-test('todo page keeps smart monthly calendar with past-week bar, collapse toggle, inline quick-add, and routine bar', () => {
+test('todo page keeps smart monthly calendar with past-week bar, collapse toggle, single add button, and routine bar', () => {
   assert.match(todosSource, /class="tp-cal-pastbar"/);
   assert.match(todosSource, /function _tpTodoCalTogglePastWeeks\(\)/);
   assert.match(todosSource, /class="tp-cal-fold-btn"/);
-  assert.match(todosSource, /function _tpTodoInlineQuickAddHtml\(/);
-  assert.match(todosSource, /function _tpTodoInlineQuickSubmit\(\)/);
+  assert.doesNotMatch(todosSource, /_tpTodoInlineQuickAddHtml/);
   assert.match(todosSource, /class="tp-tc-overlap"/);
   assert.match(todosSource, /class="tp-rt-bar"/);
   assert.match(todosSource, /class="tp-todo-quick-defer"/);
   assert.match(cssSource, /\.tp-cal-pastbar/);
-  assert.match(cssSource, /\.tp-inline-qa/);
 });
