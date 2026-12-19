@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpb48c66d254';
+const TP_ASSET_V = 'tp1d2c28b973';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -56,7 +56,8 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openGeneralPurchaseModal', 'openGeneralPaymentModal', 'openChequeHandoff',
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
   'saveServiceProductPrice', 'saveServiceProductLabel',
-  'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'addServiceProductFromCatalog', 'openServicesBulkImport',
+  'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku',
+  'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -1464,6 +1465,15 @@ function _pkgTypeItemKind(v) {
 function _pkgTypeItemKindPatch(p) {
   if (!p || !Object.prototype.hasOwnProperty.call(p, 'item_kind')) return {};
   return { item_kind: _pkgTypeItemKind(p.item_kind) };
+}
+
+function _pkgTypeSku(v) {
+  return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function _pkgTypeSkuPatch(p) {
+  if (!p || !Object.prototype.hasOwnProperty.call(p, 'sku')) return {};
+  return { sku: _pkgTypeSku(p.sku) };
 }
 
 function _pkgTypeItemKindLabel(v) {
@@ -4500,12 +4510,12 @@ window.api = {
       const existing = _db.package_types.find(x => _serviceMergeKey(x.label) === _serviceMergeKey(label));
       const item = existing || (() => {
         const id=_nextId('package_types');
-        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{})};
+        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{})};
         _db.package_types.push(next);
         return next;
       })();
       if (existing && Object.prototype.hasOwnProperty.call(p, 'price')) existing.price = _pkgTypePrice(p.price);
-      if (existing) Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{});
+      if (existing) Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}, typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});
       _save();
       return _P(item);
     },
@@ -4523,17 +4533,19 @@ window.api = {
         const existing=byKey.get(key);
         const unitPatch=_pkgTypeUnitPatch(it);
         const kindPatch=typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(it):{};
+        const skuPatch=typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(it):{};
         if(existing){
           if(!updateExisting){skipped++;return;}
           let changed=false;
-          if(_pkgTypePrice(it.price)>0){existing.price=_pkgTypePrice(it.price);changed=true;}
+          if(Object.prototype.hasOwnProperty.call(it,'price')&&(_pkgTypePrice(it.price)>0||it.allowZeroPrice)){existing.price=_pkgTypePrice(it.price);changed=true;}
           if(unitPatch.unit){Object.assign(existing,unitPatch);changed=true;}
           if(kindPatch.item_kind){Object.assign(existing,kindPatch);changed=true;}
+          if(Object.prototype.hasOwnProperty.call(skuPatch,'sku')&&skuPatch.sku){Object.assign(existing,skuPatch);changed=true;}
           if(changed)updated++;else skipped++;
           return;
         }
         const id=_nextId('package_types');
-        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch};
+        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch,...skuPatch};
         _db.package_types.push(next);
         byKey.set(key,next);
         added++;
@@ -4541,7 +4553,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price'))pt.price=_pkgTypePrice(p.price);Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{});merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price'))pt.price=_pkgTypePrice(p.price);Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save();}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); _save(); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },

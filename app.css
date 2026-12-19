@@ -8760,3 +8760,18 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   .sup-cat-kpi { padding-block: 9px; padding-inline: 10px; }
   .sup-cat-kpi > strong { font-size: 15px; }
 }
+
+/* تغییر گروهی قیمت‌ها، کد کالا و مرتب‌سازی کاتالوگ */
+.sup-cat-sort { inline-size: auto; min-inline-size: 145px; min-block-size: 32px; padding-block: 4px; font-size: 12px; }
+.sup-sku-input { max-inline-size: 120px; font-size: 12px; }
+.sup-sku-inline {
+  inline-size: 112px; min-block-size: 24px; block-size: 24px;
+  padding-block: 1px; padding-inline: 7px; font-size: 11px;
+  border-style: dashed; background: transparent; color: var(--text2);
+}
+.sup-sku-inline:focus { border-style: solid; background: var(--bg2); color: var(--text); }
+.bpu-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 8px 4px; font-size: 12px; color: var(--text2); }
+.bpu-old { color: var(--text3); text-decoration: line-through; font-size: 11.5px; }
+.bpu-pct { display: inline-block; padding-block: 1px; padding-inline: 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+.bpu-pct.is-up { background: rgba(62,207,142,.14); color: var(--green); }
+.bpu-pct.is-down { background: rgba(248,113,113,.14); color: var(--red); }
