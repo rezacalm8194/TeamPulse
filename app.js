@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp925fad3e44';
+const TP_ASSET_V = 'tp274d6de057';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -17072,11 +17072,21 @@ function switchSettingsTab(tab, sectionId) {
   if (target.section) {
     const run = () => {
       const sec = document.getElementById(target.section);
-      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (sec) {
+        if (sec.tagName === 'DETAILS') {
+          sec.open = true;
+          if (sec.id === 'settings-services') window._tpSettingsServicesOpen = true;
+        }
+        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
     else setTimeout(run, 0);
   }
+}
+
+function _onSettingsServicesToggle(el) {
+  window._tpSettingsServicesOpen = !!(el && el.open);
 }
 
 function dismissSetupChecklist() {
@@ -18015,8 +18025,12 @@ async function renderSettings() {
       </div>
     </div>
 
-    ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section">
-      <button class="btn btn-ghost" onclick="openInvoiceBranding()">${_invoiceText('اطلاعات فاکتور', 'Invoice information')}</button>
+    ${_moduleEnabled('invoices') && !_teamAccessSession() ? `<div class="detail-section settings-invoice-card">
+      <div class="settings-invoice-card-main">
+        <div class="settings-card-title">🧾 ${_invoiceText('اطلاعات و ظاهر فاکتور', 'Invoice information & layout')}</div>
+        <p class="tp-desc settings-invoice-card-desc">${_invoiceText('نام و لوگوی کسب‌وکار، مشخصات قانونی، اطلاعات بانکی (شماره حساب، کارت، شبا)، متن پایین فاکتور، قالب چاپ و شماره‌گذاری.', 'Business identity & logo, legal IDs, bank details, footer terms, print layout and numbering.')}</p>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" onclick="openInvoiceBranding()">${_invoiceText('تنظیم اطلاعات فاکتور', 'Configure invoice')}</button>
     </div>` : ''}
     <div class="detail-section" id="settings-modules">
       <h3>بخش‌های اختیاری</h3>
@@ -18035,16 +18049,28 @@ async function renderSettings() {
       </div>
     </div>
 
-    <div class="detail-section" id="settings-services">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px">
-        <h3 style="margin:0">خدمات قابل ارائه</h3>
-        <button class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
+    <details class="detail-section settings-collapsible" id="settings-services"${window._tpSettingsServicesOpen ? ' open' : ''} ontoggle="_onSettingsServicesToggle(this)">
+      <summary class="settings-collapsible-head">
+        <div class="settings-collapsible-title">
+          <h3 style="margin:0">خدمات قابل ارائه</h3>
+          <span class="settings-count-pill">${PKG_TYPES.length ? faDigits(PKG_TYPES.length) + ' مورد' : 'خالی'}</span>
+        </div>
+        <span class="settings-collapsible-hint">
+          <span class="settings-open-lbl">مشاهده و ویرایش</span>
+          <span class="settings-close-lbl">بستن</span>
+          <span class="settings-chevron" aria-hidden="true">⌄</span>
+        </span>
+      </summary>
+      <div class="settings-collapsible-body">
+        <div class="settings-services-bar">
+          <p class="tp-desc" style="font-size:11px;color:var(--text3);margin:0">
+            این لیست در فرم افزودن ${_entityWord()} و در داشبورد استفاده می‌شود. موارد هم‌نام و عنوان‌های معادل مانند «تجدید پکیج» با حفظ تمام سوابق ادغام می‌شوند.
+          </p>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
+        </div>
+        ${pkgSectionHtml}
       </div>
-      <p class="tp-desc" style="font-size:11px;color:var(--text3);margin-bottom:10px">
-        این لیست در فرم افزودن ${_entityWord()} و در داشبورد استفاده می‌شود. موارد هم‌نام و عنوان‌های معادل مانند «تجدید پکیج» با حفظ تمام سوابق ادغام می‌شوند.
-      </p>
-      ${pkgSectionHtml}
-    </div>
+    </details>
 
     <div class="detail-section">
       <h3>اتوماسیون ساده</h3>
@@ -39735,36 +39761,53 @@ function _invoiceQuantityLabel(row, escaped = true) {
 }
 
 const _invoiceBrandFields = [
-  ['name', 'نام فروشگاه', 'Store name'], ['phone', 'تلفن', 'Phone'], ['address', 'آدرس', 'Address'],
-  ['tax_id', 'شناسه ملی یا کد اقتصادی', 'Business identification'], ['card', 'شماره کارت', 'Card number'],
-  ['iban', 'شماره شبا', 'IBAN'], ['account_name', 'نام صاحب حساب', 'Account holder'],
+  ['name', 'نام فروشگاه / کسب‌وکار', 'Store / business name'],
+  ['tagline', 'زیرعنوان یا شعار (اختیاری)', 'Tagline / subtitle (optional)'],
+  ['phone', 'تلفن', 'Phone'],
+  ['website', 'وب‌سایت یا اینستاگرام', 'Website or social handle'],
+  ['postal_code', 'کد پستی (۱۰ رقم)', 'Postal code (10 digits)'],
+  ['address', 'آدرس', 'Address'],
+  ['tax_id', 'شناسه ملی یا کد اقتصادی', 'Business / tax ID'],
+  ['reg_no', 'شماره ثبت', 'Registration No.'],
+  ['bank_name', 'نام بانک', 'Bank name'],
+  ['account_name', 'نام صاحب حساب', 'Account holder'],
+  ['account_number', 'شماره حساب', 'Account number'],
+  ['card', 'شماره کارت (۱۶ رقم)', 'Card number (16 digits)'],
+  ['iban', 'شماره شبا (IR...)', 'IBAN (IR...)'],
   ['footer', 'متن پایین فاکتور', 'Invoice footer'],
 ];
 
+let _invoiceBrandLogoPreview = '';
 
 const _invoiceTemplateColors = ['#222222', '#1d4ed8', '#0f766e', '#166534', '#7e22ce', '#9f1239', '#b45309', '#475569'];
 
 function _invoiceTemplateFields(template) {
   const t = _invoiceText;
-  const select = (key, label, options) => '<label class="form-label">' + label +
+  const select = (key, label, options) => '<div class="form-group"><label class="form-label">' + label + '</label>' +
     '<select class="form-select" data-template="' + key + '">' + options.map(([value, name]) =>
-      '<option value="' + value + '"' + (template?.[key] === value ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>';
-  const checkbox = (key, label) => '<label class="form-label"><input type="checkbox" data-template="' + key + '"' +
-    (template?.[key] === true ? ' checked' : '') + '> ' + label + '</label>';
-  return `<fieldset class="detail-section" id="invoice-template"><legend>${t('ظاهر فاکتور', 'Invoice appearance')}</legend>
-    ${select('theme', t('قالب', 'Layout'), [['classic', t('کلاسیک', 'Classic')], ['modern', t('مدرن', 'Modern')], ['compact', t('فشرده', 'Compact')]])}
-    ${select('color', t('رنگ اصلی', 'Accent color'), _invoiceTemplateColors.map((color, i) => [color, [
-      t('زغالی', 'Charcoal'), t('آبی', 'Blue'), t('سبزآبی', 'Teal'), t('سبز', 'Green'), t('بنفش', 'Purple'),
-      t('زرشکی', 'Burgundy'), t('کهربایی', 'Amber'), t('خاکستری', 'Slate'),
-    ][i]]))}
-    <label class="form-label">${t('عنوان دلخواه', 'Custom title')}<input class="form-input" data-template="title" maxlength="40" value="${escapeHtml(template?.title || '')}"></label>
-    ${select('discount', t('ستون تخفیف', 'Discount column'), [['auto', t('خودکار', 'Automatic')], ['always', t('همیشه', 'Always')]])}
-    ${checkbox('row_number', t('شماره ردیف', 'Row number'))}
-    ${checkbox('amount_words', t('مبلغ به حروف', 'Amount in words'))}
-    ${checkbox('seller_signature', t('مهر و امضای فروشنده', 'Seller stamp and signature'))}
-    ${checkbox('buyer_signature', t('امضای خریدار', 'Buyer signature'))}
-    <button type="button" class="btn btn-ghost btn-sm" onclick="resetInvoiceTemplate()">${t('برگشت به شکل اول', 'Restore defaults')}</button>
-    <button type="button" class="btn btn-ghost btn-sm" id="invoice-template-photo" hidden onclick="pickInvoiceTemplatePhoto(this)">📷 ${t('از روی فاکتور قبلی‌ام', 'From my previous invoice')}</button>
+      '<option value="' + value + '"' + (template?.[key] === value ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></div>';
+  const checkbox = (key, label) => '<label class="invoice-brand-check"><input type="checkbox" data-template="' + key + '"' +
+    (template?.[key] === true ? ' checked' : '') + '><span>' + label + '</span></label>';
+  return `<fieldset class="detail-section invoice-brand-sec" id="invoice-template"><legend>🎨 ${t('ظاهر فاکتور و پیش‌نمایش زنده', 'Invoice appearance & live preview')}</legend>
+    <div class="form-grid">
+      ${select('theme', t('قالب', 'Layout'), [['classic', t('کلاسیک', 'Classic')], ['modern', t('مدرن', 'Modern')], ['compact', t('فشرده', 'Compact')]])}
+      ${select('color', t('رنگ اصلی', 'Accent color'), _invoiceTemplateColors.map((color, i) => [color, [
+        t('زغالی', 'Charcoal'), t('آبی', 'Blue'), t('سبزآبی', 'Teal'), t('سبز', 'Green'), t('بنفش', 'Purple'),
+        t('زرشکی', 'Burgundy'), t('کهربایی', 'Amber'), t('خاکستری', 'Slate'),
+      ][i]]))}
+      <div class="form-group"><label class="form-label">${t('عنوان دلخواه', 'Custom title')}</label><input class="form-input" data-template="title" maxlength="40" placeholder="${escapeHtml(t('مثلاً: صورت‌حساب خدمات', 'e.g. Service Invoice'))}" value="${escapeHtml(template?.title || '')}"></div>
+      ${select('discount', t('ستون تخفیف', 'Discount column'), [['auto', t('خودکار', 'Automatic')], ['always', t('همیشه', 'Always')]])}
+    </div>
+    <div class="invoice-brand-checks">
+      ${checkbox('row_number', t('شماره ردیف', 'Row number'))}
+      ${checkbox('amount_words', t('مبلغ به حروف', 'Amount in words'))}
+      ${checkbox('seller_signature', t('مهر و امضای فروشنده', 'Seller stamp and signature'))}
+      ${checkbox('buyer_signature', t('امضای خریدار', 'Buyer signature'))}
+    </div>
+    <div class="invoice-template-actions">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="resetInvoiceTemplate()">${t('برگشت به شکل اول', 'Restore defaults')}</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="invoice-template-photo" hidden onclick="pickInvoiceTemplatePhoto(this)">📷 ${t('از روی فاکتور قبلی‌ام', 'From my previous invoice')}</button>
+    </div>
     <p id="invoice-template-photo-status" role="status"></p>
     <div id="invoice-template-preview"></div>
   </fieldset>`;
@@ -39794,15 +39837,44 @@ function resetInvoiceTemplate() {
 
 function refreshInvoiceTemplate() {
   const panel = document.getElementById('invoice-template');
+  if (!panel) return;
   const frame = panel.querySelector('iframe');
+  if (!frame) return;
   const t = _invoiceText;
-  const brand = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, document.getElementById('invoice-brand-' + key)?.value || '']));
+  const brand = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, (document.getElementById('invoice-brand-' + key)?.value || '').trim()]));
   brand.name ||= t('فروشگاه نمونه', 'Sample shop');
+  brand.show_account = !!document.getElementById('invoice-show-account')?.checked;
+  brand.show_card = !!document.getElementById('invoice-show-card')?.checked;
+  brand.show_iban = !!document.getElementById('invoice-show-iban')?.checked;
   brand.template = _chosenInvoiceTemplate(_readInvoiceTemplate(panel));
+  const removeLogo = !!document.getElementById('invoice-remove-logo')?.checked;
+  const previewLogo = removeLogo ? '' : _invoiceBrandLogoPreview;
   const view = _invoicePublicView({ status: 'final', number: 12, currency: 'تومان', customer_name: t('خریدار نمونه', 'Sample buyer'),
     date_jalali: '1405/09/20', branding: brand, subtotal: 320000, total_amount: 320000,
-    lines: [{ name: t('کالای نمونه', 'Sample product'), quantity: 2, unit_price: 160000, gross: 320000 }] }, { settled: 0 });
+    lines: [{ name: t('کالای نمونه', 'Sample product'), quantity: 2, unit_price: 160000, gross: 320000 }] }, { settled: 0 }, previewLogo);
   frame.srcdoc = _invoiceDocumentHtml(view, 'A4');
+}
+
+function _onInvoiceBrandLogoPick(input) {
+  const file = input?.files?.[0];
+  const img = document.getElementById('invoice-brand-logo-img');
+  const removeBox = document.getElementById('invoice-remove-logo');
+  if (!file) return;
+  if (file.size > 145000 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    _invoiceFormError(_invoiceText('تصویر PNG، JPEG یا WebP تا ۱۴۵ کیلوبایت انتخاب کنید.', 'Choose a PNG, JPEG or WebP up to 145 KB.'), input);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    _invoiceBrandLogoPreview = typeof reader.result === 'string' ? reader.result : '';
+    if (removeBox) removeBox.checked = false;
+    if (img) {
+      img.src = _invoiceBrandLogoPreview;
+      img.hidden = !_invoiceBrandLogoPreview;
+    }
+    refreshInvoiceTemplate();
+  };
+  reader.readAsDataURL(file);
 }
 
 async function setInvoiceNextNumber(button, kind) {
@@ -39827,34 +39899,101 @@ async function setInvoiceNextNumber(button, kind) {
 async function openInvoiceBranding() {
   if (_teamAccessSession() || !_moduleEnabled('invoices')) return;
   const t = _invoiceText;
+  const inp = (key, label, value, opts = {}) => `<div class="form-group${opts.full ? ' invoice-brand-full' : ''}">
+    <label class="form-label" for="invoice-brand-${key}">${label}</label>
+    <input class="form-input" id="invoice-brand-${key}" type="text"${opts.ltr ? ' dir="ltr"' : ''}${opts.num ? ' inputmode="numeric"' : ''}${opts.ph ? ` placeholder="${escapeHtml(opts.ph)}"` : ''} value="${escapeHtml(String(value ?? ''))}">
+  </div>`;
   try {
-    const { branding, next } = await _requestInvoiceAction('branding', {});
-    openModal(t('اطلاعات فاکتور', 'Invoice information'), `
-      ${_invoiceBrandFields.map(([key, faLabel, enLabel]) => `<div class="form-group">
-        ${_invoiceField('brand-' + key, t(faLabel, enLabel), branding[key])}
-      </div>`).join('')}
-      <label class="form-label"><input type="checkbox" id="invoice-voice-product-names" ${branding.voice_product_names !== false ? 'checked' : ''}>
-        ${t('برای ویس، فقط نام کالاهایم (بدون قیمت) به هوش مصنوعی فرستاده شود تا بهتر تشخیص دهد', 'Send only my product names (without prices) to AI to improve voice recognition')}</label>
-      <label class="form-label"><input type="checkbox" id="invoice-show-card" ${branding.show_card ? 'checked' : ''}>
-        ${t('چاپ شماره کارت', 'Print card number')}</label>
-      <label class="form-label"><input type="checkbox" id="invoice-show-iban" ${branding.show_iban ? 'checked' : ''}>
-        ${t('چاپ شبا', 'Print IBAN')}</label>
-      <label class="form-label">${t('لوگو', 'Logo')} <input type="file" id="invoice-brand-logo" accept="image/png,image/jpeg,image/webp"></label>
-      ${branding.logo_hash ? `<label class="form-label"><input type="checkbox" id="invoice-remove-logo">
-        ${t('حذف لوگوی فعلی', 'Remove current logo')}</label>` : ''}
+    const { branding, logo, next } = await _requestInvoiceAction('branding', {});
+    _invoiceBrandLogoPreview = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo || '') ? logo : '';
+    openModal(t('اطلاعات و ظاهر فاکتور', 'Invoice information & layout'), `
+      <fieldset class="detail-section invoice-brand-sec">
+        <legend>🏪 ${t('هویت و تماس کسب‌وکار', 'Business identity & contact')}</legend>
+        <div class="form-grid">
+          ${inp('name', t('نام فروشگاه / کسب‌وکار', 'Store / business name'), branding.name, { ph: t('مثلاً: استودیو طراحی ...', 'e.g. Acme Studio') })}
+          ${inp('tagline', t('زیرعنوان یا شعار (اختیاری)', 'Tagline / subtitle (optional)'), branding.tagline, { ph: t('مثلاً: ارائه خدمات تخصصی و پشتیبانی', 'e.g. Professional services') })}
+          ${inp('phone', t('تلفن تماس', 'Phone'), branding.phone, { ltr: true, ph: '021-88000000 / 0912...' })}
+          ${inp('website', t('وب‌سایت یا اینستاگرام', 'Website or social handle'), branding.website, { ltr: true, ph: 'example.ir / @shop' })}
+          ${inp('postal_code', t('کد پستی (۱۰ رقم)', 'Postal code (10 digits)'), branding.postal_code, { ltr: true, num: true, ph: '1234567890' })}
+          ${inp('address', t('آدرس کامل', 'Full address'), branding.address, { full: true, ph: t('شهر، خیابان، پلاک، واحد...', 'Street, building, suite...') })}
+        </div>
+        <div class="invoice-brand-logo-row">
+          <img id="invoice-brand-logo-img" class="invoice-brand-logo-preview" alt=""${_invoiceBrandLogoPreview ? ` src="${_invoiceBrandLogoPreview}"` : ' hidden'}>
+          <div class="invoice-brand-logo-controls">
+            <label class="form-label" for="invoice-brand-logo">${t('لوگوی کسب‌وکار', 'Business logo')}</label>
+            <input type="file" id="invoice-brand-logo" accept="image/png,image/jpeg,image/webp" onchange="_onInvoiceBrandLogoPick(this)">
+            <small class="invoice-brand-hint">${t('فرمت PNG، JPEG یا WebP — حداکثر ۱۴۵ کیلوبایت', 'PNG, JPEG or WebP — up to 145 KB')}</small>
+            ${branding.logo_hash ? `<label class="invoice-brand-check"><input type="checkbox" id="invoice-remove-logo"><span>${t('حذف لوگوی فعلی', 'Remove current logo')}</span></label>` : ''}
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="detail-section invoice-brand-sec">
+        <legend>🏛 ${t('مشخصات قانونی و رسمی (اختیاری)', 'Legal & registration details (optional)')}</legend>
+        <div class="form-grid">
+          ${inp('tax_id', t('شناسه ملی / کد اقتصادی', 'Business / tax ID'), branding.tax_id, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
+          ${inp('reg_no', t('شماره ثبت', 'Registration No.'), branding.reg_no, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
+        </div>
+      </fieldset>
+
+      <fieldset class="detail-section invoice-brand-sec">
+        <legend>💳 ${t('اطلاعات بانکی و واریز', 'Bank & payment details')}</legend>
+        <div class="form-grid">
+          ${inp('bank_name', t('نام بانک', 'Bank name'), branding.bank_name, { ph: t('مثلاً: ملت، سامان، ملی', 'e.g. Mellat, Saman') })}
+          ${inp('account_name', t('نام صاحب حساب', 'Account holder'), branding.account_name, { ph: t('نام و نام خانوادگی یا نام شرکت', 'Account holder full name') })}
+          <div class="form-group">
+            <label class="form-label" for="invoice-brand-account_number">${t('شماره حساب', 'Account number')}</label>
+            <input class="form-input" id="invoice-brand-account_number" type="text" dir="ltr" inputmode="numeric" placeholder="${escapeHtml(t('اختیاری', 'Optional'))}" value="${escapeHtml(String(branding.account_number ?? ''))}">
+            <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-account" ${branding.show_account ? 'checked' : ''}><span>${t('چاپ شماره حساب روی فاکتور', 'Print account number')}</span></label>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="invoice-brand-card">${t('شماره کارت (۱۶ رقم)', 'Card number (16 digits)')}</label>
+            <input class="form-input" id="invoice-brand-card" type="text" dir="ltr" inputmode="numeric" placeholder="6104-3378-..." value="${escapeHtml(String(branding.card ?? ''))}">
+            <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-card" ${branding.show_card ? 'checked' : ''}><span>${t('چاپ شماره کارت روی فاکتور', 'Print card number')}</span></label>
+          </div>
+          <div class="form-group invoice-brand-full">
+            <label class="form-label" for="invoice-brand-iban">${t('شماره شبا (IR + ۲۴ رقم)', 'IBAN (IR + 24 digits)')}</label>
+            <input class="form-input" id="invoice-brand-iban" type="text" dir="ltr" placeholder="IR000000000000000000000000" value="${escapeHtml(String(branding.iban ?? ''))}">
+            <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-iban" ${branding.show_iban ? 'checked' : ''}><span>${t('چاپ شماره شبا روی فاکتور', 'Print IBAN')}</span></label>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="detail-section invoice-brand-sec">
+        <legend>📝 ${t('متن پایین فاکتور و هوشمندسازی', 'Invoice footer & smart options')}</legend>
+        <div class="form-group">
+          <label class="form-label" for="invoice-brand-footer">${t('متن پایین فاکتور (شرایط فروش، گارانتی، تشکر)', 'Footer text (terms, warranty, thank-you note)')}</label>
+          <textarea class="form-input" id="invoice-brand-footer" rows="2" placeholder="${escapeHtml(t('مثلاً: از خرید شما سپاسگزاریم. اعتبار پیش‌فاکتور ۷ روز است.', 'e.g. Thank you for your business. Quote valid for 7 days.'))}">${escapeHtml(String(branding.footer ?? ''))}</textarea>
+        </div>
+        <label class="invoice-brand-check"><input type="checkbox" id="invoice-voice-product-names" ${branding.voice_product_names !== false ? 'checked' : ''}>
+          <span>${t('برای ویس، فقط نام کالاهایم (بدون قیمت) به هوش مصنوعی فرستاده شود تا بهتر تشخیص دهد', 'Send only my product names (without prices) to AI to improve voice recognition')}</span></label>
+      </fieldset>
+
       ${_invoiceTemplateFields(branding.template)}
-      ${[['final', t('شماره فاکتور بعدی', 'Next invoice number')], ['quote', t('شماره پیش‌فاکتور بعدی', 'Next quote number')]].map(([kind, label]) => `
-        <label class="form-label">${label}<input class="form-input" id="invoice-next-${kind}" inputmode="numeric" value="${next[kind]}"></label>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceNextNumber(this,'${kind}')">${t('تغییر شماره', 'Change number')}</button>`).join('')}
+
+      <fieldset class="detail-section invoice-brand-sec">
+        <legend>🔢 ${t('شماره‌گذاری فاکتور و پیش‌فاکتور', 'Invoice & quote numbering')}</legend>
+        <div class="invoice-numbering-grid">
+          ${[['final', t('شماره فاکتور بعدی', 'Next invoice number')], ['quote', t('شماره پیش‌فاکتور بعدی', 'Next quote number')]].map(([kind, label]) => `
+            <div class="invoice-numbering-box">
+              <label class="form-label" for="invoice-next-${kind}">${label}</label>
+              <div class="invoice-numbering-row">
+                <input class="form-input" id="invoice-next-${kind}" dir="ltr" inputmode="numeric" value="${next[kind]}">
+                <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceNextNumber(this,'${kind}')">${t('تغییر شماره', 'Change number')}</button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </fieldset>
+
       <p id="invoice-error" role="alert"></p>`, [
-      { label: t('ذخیره', 'Save'), cls: 'btn-primary', action: 'saveInvoiceBranding()' },
-    ]);
+      { label: t('ذخیره اطلاعات فاکتور', 'Save invoice settings'), cls: 'btn-primary', action: 'saveInvoiceBranding()' },
+    ], { fullPage: true });
     const panel = document.getElementById('invoice-template');
     const frame = document.createElement('iframe');
     frame.title = t('پیش‌نمایش', 'Preview');
     frame.setAttribute('sandbox', '');
     frame.style.width = '100%';
-    frame.height = '340';
+    frame.height = '380';
     document.getElementById('invoice-template-preview').append(frame);
     panel.closest('.modal-body').addEventListener('input', refreshInvoiceTemplate);
     panel.closest('.modal-body').addEventListener('change', refreshInvoiceTemplate);
@@ -39870,8 +40009,12 @@ async function saveInvoiceBranding() {
   if (_teamAccessSession()) return;
   const field = key => document.getElementById('invoice-' + key);
   const input = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, field('brand-' + key)?.value || '']));
-  Object.assign(input, { show_card: !!field('show-card')?.checked, show_iban: !!field('show-iban')?.checked,
-    remove_logo: !!field('remove-logo')?.checked });
+  Object.assign(input, {
+    show_account: !!field('show-account')?.checked,
+    show_card: !!field('show-card')?.checked,
+    show_iban: !!field('show-iban')?.checked,
+    remove_logo: !!field('remove-logo')?.checked,
+  });
   input.template = _readInvoiceTemplate(field('template'));
   input.voice_product_names = !!field('voice-product-names')?.checked;
   const image = field('brand-logo')?.files?.[0];
@@ -39891,6 +40034,8 @@ async function saveInvoiceBranding() {
     showToast(t('اطلاعات فاکتور ذخیره شد', 'Invoice information saved'), 'success');
   } catch (error) {
     const messages = {
+      invalid_invoice_postal_code: ['postal_code', t('کد پستی باید دقیقاً ۱۰ رقم باشد.', 'Postal code must be exactly 10 digits.')],
+      invalid_invoice_account_number: ['account_number', t('شماره حساب معتبر وارد کنید (۴ تا ۴۰ رقم).', 'Enter a valid account number (4–40 digits).')],
       invalid_invoice_card: ['card', t('شماره کارت باید ۱۶ رقم باشد.', 'Enter a 16-digit card number.')],
       invalid_invoice_iban: ['iban', t('شبا باید با IR و ۲۴ رقم وارد شود.', 'Enter IR followed by 24 digits.')],
       invalid_invoice_logo: ['logo', t('تصویر PNG، JPEG یا WebP تا ۱۴۵ کیلوبایت انتخاب کنید.', 'Choose a PNG, JPEG or WebP up to 145 KB.')],
@@ -39917,10 +40062,21 @@ function _invoicePublicView(invoice, coverage, logo = '') {
     dateLabel: t('تاریخ', 'Date'), dueLabel: t('سررسید', 'Due date'),
     logo: /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo) ? logo : '',
     // [label, value, left-to-right]
-    merchant: [['', brand.name], [t('تلفن', 'Phone'), brand.phone, true], [t('آدرس', 'Address'), brand.address],
-      [t('شناسه/کد اقتصادی', 'Business ID'), brand.tax_id, true], [t('صاحب حساب', 'Account holder'), brand.account_name],
+    merchant: [
+      ['', brand.name],
+      ['', brand.tagline],
+      [t('تلفن', 'Phone'), brand.phone, true],
+      [t('وب‌سایت', 'Website'), brand.website, true],
+      [t('آدرس', 'Address'), brand.address],
+      [t('کد پستی', 'Postal code'), brand.postal_code, true],
+      [t('شناسه/کد اقتصادی', 'Business ID'), brand.tax_id, true],
+      [t('شماره ثبت', 'Registration No.'), brand.reg_no, true],
+      [t('بانک', 'Bank'), brand.bank_name],
+      [t('صاحب حساب', 'Account holder'), brand.account_name],
+      [t('شماره حساب', 'Account number'), brand.show_account && brand.account_number, true],
       [t('شماره کارت', 'Card number'), brand.show_card && String(brand.card || '').replace(/(.{4})(?=.)/g, '$1 '), true],
-      [t('شبا', 'IBAN'), brand.show_iban && brand.iban, true]].filter(row => row[1]),
+      [t('شبا', 'IBAN'), brand.show_iban && brand.iban, true],
+    ].filter(row => row[1]),
     currency: invoice.currency || '',
     labels: { name: t('قلم', 'Item'), quantity: t('تعداد', 'Quantity'), price: t('قیمت واحد', 'Unit price'),
       discount: t('تخفیف ردیف', 'Line discount'), net: t('خالص', 'Net') },
