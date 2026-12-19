@@ -1822,3 +1822,217 @@ async function _submitWeeklyFinanceBrief(button) {
     : '';
   out.innerHTML = `${warnHtml}${itemsHtml}${legendHtml}`;
 }
+
+// ── تحلیل و مربی عادت‌ها (AI) ──
+// آمار ۳۰ روز اخیر عادت‌های فعال روی دستگاه خلاصه می‌شود و فقط با تأیید کاربر به هوش مصنوعی می‌رود.
+// هر پیشنهاد دکمه اعمال اختیاری دارد و هیچ‌چیز خودکار تغییر نمی‌کند.
+
+let _habitCoachState = null;
+
+function _buildHabitCoachPayload() {
+  if (typeof _habitsInit === 'function') _habitsInit();
+  const activeHabits = (_db.habits || []).filter(h => !h.archived).slice(0, 25);
+  const logs = _db.habit_logs || [];
+  const todayStr = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : '';
+  const dayNames = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'];
+  const activeGoals = (_db.goals || []).filter(g => (g.status || 'active') === 'active' && +(g.progress || 0) < 100).slice(0, 20);
+
+  const codeToHabit = {};
+  const codeToGoal = {};
+  const habitCodes = [];
+  const goalCodes = [];
+
+  const goalLines = activeGoals.map((g, idx) => {
+    const code = 'G' + (idx + 1);
+    codeToGoal[code] = g;
+    goalCodes.push(code);
+    return `- ${code}: ${String(g.title || '').trim().slice(0, 80)}`;
+  });
+
+  const habitLines = activeHabits.map((h, idx) => {
+    const code = 'H' + (idx + 1);
+    codeToHabit[code] = h;
+    habitCodes.push(code);
+    const streak = typeof _habitStreak === 'function' ? _habitStreak(h.id) : 0;
+    const best = typeof _habitBestStreak === 'function' ? _habitBestStreak(h.id) : 0;
+    const monthPct = typeof _habitMonthSuccess === 'function' ? _habitMonthSuccess(h.id) : 0;
+    const doneToday = logs.some(l => String(l.habit_id) === String(h.id) && l.date === todayStr && l.done);
+
+    // شمارش روزهای انجام‌شده در ۳۰ روز اخیر و پیدا کردن روزهای ضعیف هفته
+    let done30 = 0;
+    const byWdDone = [0, 0, 0, 0, 0, 0, 0];
+    const byWdTotal = [0, 0, 0, 0, 0, 0, 0];
+    try {
+      const [jy, jm, jd] = parseJalali(todayStr);
+      const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+      const startKey = _jalaliKey(typeof _habitStartDate === 'function' ? _habitStartDate(h) : '');
+      for (let i = 0; i < 30; i++) {
+        const d = new Date(gy, gm - 1, gd - i);
+        const dj = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+        const dStr = formatJalali(...dj);
+        if (startKey && _jalaliKey(dStr) < startKey) continue;
+        const wd = d.getDay() === 6 ? 0 : d.getDay() + 1;
+        byWdTotal[wd]++;
+        if (typeof _habitLogDone === 'function' && _habitLogDone(logs, h.id, dStr)) {
+          done30++;
+          byWdDone[wd]++;
+        }
+      }
+    } catch (_) {}
+
+    const weakDays = byWdTotal
+      .map((tot, wd) => ({ wd, tot, rate: tot ? byWdDone[wd] / tot : 1 }))
+      .filter(x => x.tot >= 2 && x.rate <= 0.4)
+      .sort((a, b) => a.rate - b.rate)
+      .slice(0, 2)
+      .map(x => dayNames[x.wd]);
+
+    const linkedGoal = h.goal_id ? (_db.goals || []).find(g => String(g.id) === String(h.goal_id)) : null;
+    const parts = [
+      `${code}: «${String(h.title || '').trim().slice(0, 80)}»`,
+      `استمرار فعلی ${streak} روز`,
+      `رکورد ${best} روز`,
+      `موفقیت ماهانه ${monthPct}%`,
+      `۳۰ روز اخیر ${done30} بار`,
+      doneToday ? 'امروز انجام شده' : 'امروز انجام نشده',
+      h.time ? `ساعت ${h.time}` : 'بدون ساعت',
+      linkedGoal ? `متصل به هدف «${String(linkedGoal.title || '').trim().slice(0, 50)}»` : 'بدون هدف مرتبط',
+      weakDays.length ? `روزهای ضعیف: ${weakDays.join(' و ')}` : '',
+      (!doneToday && best >= 3 && streak === 0) ? 'استمرار قطع شده' : '',
+    ].filter(Boolean);
+    return '- ' + parts.join(' | ');
+  });
+
+  const summaryParts = [
+    `تعداد عادت‌های فعال: ${activeHabits.length}`,
+    'فهرست عادت‌ها:',
+    ...habitLines,
+  ];
+  if (goalLines.length) {
+    summaryParts.push('', 'اهداف فعال (برای پیشنهاد اتصال در صورت نیاز):', ...goalLines);
+  }
+
+  return {
+    activeCount: activeHabits.length,
+    summaryText: summaryParts.join('\n'),
+    habitCodes,
+    goalCodes,
+    codeToHabit,
+    codeToGoal,
+    tips: [],
+  };
+}
+
+function openHabitAiCoach() {
+  const payload = _buildHabitCoachPayload();
+  if (!payload.activeCount) {
+    showToast('اول حداقل یک عادت فعال ثبت کن تا تحلیل انجام شود.', 'warning');
+    return;
+  }
+  _habitCoachState = payload;
+  const fa = n => String(n).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[+d]);
+  openModal('✨ تحلیل و مربی عادت‌ها', `
+    <div class="habit-coach-wrap">
+      <div class="habit-coach-intro">
+        بر اساس الگوی ۳۰ روز اخیر <strong>${fa(payload.activeCount)} عادت فعال</strong>، نقاط ضعف و ۲ تا ۴ پیشنهاد عملی آماده می‌شود. هیچ تغییری بدون کلیک شما اعمال نمی‌شود.
+      </div>
+      <div id="habit-coach-status" role="status" class="weekly-brief-status"></div>
+      <div id="habit-coach-output" class="habit-coach-output"></div>
+    </div>`, [
+    { label: '✨ تحلیل عادت‌های من', cls: 'btn-primary', action: '_submitHabitAiCoach(this)' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function _submitHabitAiCoach(button) {
+  if (!button || button.disabled || !_habitCoachState) return;
+  const status = document.getElementById('habit-coach-status');
+  const out = document.getElementById('habit-coach-output');
+  if (!status || !out) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  button.disabled = true;
+  say('در حال تحلیل الگوی عادت‌ها… چند ثانیه صبر کن.', 'var(--text2)');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/habit-coach', {
+      method: 'POST',
+      timeoutMs: 58000,
+      body: JSON.stringify({
+        summary_text: _habitCoachState.summaryText,
+        habit_codes: _habitCoachState.habitCodes,
+        goal_codes: _habitCoachState.goalCodes,
+      }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  if (!status.isConnected) return;
+  button.disabled = false;
+  if (!res?.ok || !body || !Array.isArray(body.tips)) {
+    const msg = body?.error === 'pii_not_allowed'
+      ? 'در متن عادت‌ها شماره تماس شناسایی شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'عادت‌ها را دستی بررسی کن');
+    return say(msg, 'var(--red)');
+  }
+  say('', '');
+  _habitCoachState.tips = body.tips;
+  const summaryHtml = body.summary ? `<div class="habit-coach-summary">💡 ${escapeHtml(body.summary)}</div>` : '';
+  const warnHtml = body.new_numbers
+    ? `<div class="weekly-brief-num-warn">⚠️ در پاسخ عددی دیده شد که در آمار ارسالی نبود؛ پیش از اعمال بررسی کن.</div>`
+    : '';
+
+  const cardsHtml = body.tips.map((tip, idx) => {
+    const h = tip.habit_code ? _habitCoachState.codeToHabit[tip.habit_code] : null;
+    const g = tip.suggested_goal_code ? _habitCoachState.codeToGoal[tip.suggested_goal_code] : null;
+    let actionBtn = '';
+    if (h && tip.action_type === 'set_time' && tip.suggested_time) {
+      actionBtn = `<button type="button" class="btn btn-ghost btn-sm habit-coach-apply" onclick="_applyHabitCoachTip(${idx},this)">⏰ اعمال ساعت ${escapeHtml(tip.suggested_time)}</button>`;
+    } else if (h && tip.action_type === 'rename_smaller' && tip.suggested_title) {
+      actionBtn = `<button type="button" class="btn btn-ghost btn-sm habit-coach-apply" onclick="_applyHabitCoachTip(${idx},this)">✏️ تغییر به «${escapeHtml(tip.suggested_title)}»</button>`;
+    } else if (h && tip.action_type === 'link_goal' && g) {
+      actionBtn = `<button type="button" class="btn btn-ghost btn-sm habit-coach-apply" onclick="_applyHabitCoachTip(${idx},this)">🎯 اتصال به هدف «${escapeHtml(g.title)}»</button>`;
+    }
+    return `<article class="habit-coach-card">
+      ${h ? `<div class="habit-coach-badge">${escapeHtml(h.icon || '🔥')} ${escapeHtml(h.title)}</div>` : ''}
+      <div class="habit-coach-title">${escapeHtml(tip.title)}</div>
+      <div class="habit-coach-reason">${escapeHtml(tip.reason)}</div>
+      ${actionBtn ? `<div class="habit-coach-actions">${actionBtn}</div>` : ''}
+    </article>`;
+  }).join('');
+
+  out.innerHTML = `${summaryHtml}${warnHtml}<div class="habit-coach-list">${cardsHtml}</div>`;
+}
+
+function _applyHabitCoachTip(index, button) {
+  const tip = _habitCoachState?.tips?.[index];
+  if (!tip || !tip.habit_code) return;
+  const cached = _habitCoachState.codeToHabit?.[tip.habit_code];
+  const habit = cached && (_db.habits || []).find(h => String(h.id) === String(cached.id));
+  if (!habit) { showToast('عادت پیدا نشد', 'error'); return; }
+
+  let msg = '';
+  if (tip.action_type === 'set_time' && tip.suggested_time) {
+    habit.time = tip.suggested_time;
+    msg = `ساعت عادت روی ${tip.suggested_time} تنظیم شد ✓`;
+  } else if (tip.action_type === 'rename_smaller' && tip.suggested_title) {
+    habit.title = tip.suggested_title;
+    msg = 'عنوان عادت به‌روز شد ✓';
+  } else if (tip.action_type === 'link_goal' && tip.suggested_goal_code) {
+    const goal = _habitCoachState.codeToGoal?.[tip.suggested_goal_code];
+    if (!goal) { showToast('هدف پیدا نشد', 'error'); return; }
+    habit.goal_id = +goal.id;
+    msg = `عادت به هدف «${goal.title}» وصل شد ✓`;
+  } else {
+    return;
+  }
+
+  habit.updated_at = new Date().toISOString();
+  _save();
+  if (button) {
+    button.disabled = true;
+    button.textContent = '✓ اعمال شد';
+  }
+  if (currentPage === 'habits' && typeof renderHabits === 'function') renderHabits();
+  showToast(msg, 'success');
+}
