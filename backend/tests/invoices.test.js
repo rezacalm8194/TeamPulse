@@ -317,7 +317,8 @@ test('initial receipt uses optional same-currency account and allocates in packa
   const input = { ...sale(), initial_payment: 150, account_id: '', payment_method: 'کارت' };
   assert.throws(() => act('final', { ...input, account_id: 99 }), /invalid_invoice_account/);
   assert.throws(() => act('final', { ...input, account_id: 1, currency: 'USD' }), /invalid_invoice_account/);
-  assert.throws(() => act('final', { ...input, payment_method: 'چک' }), /invalid_invoice_payment_method/);
+  assert.throws(() => act('final', { ...input, payment_method: 'روش‌نامعتبر' }), /invalid_invoice_payment_method/);
+  assert.throws(() => act('final', { ...input, payment_method: 'چک' }), /invalid_invoice_cheque/);
   const { invoice } = act('final', input);
   const allocations = read().payments.filter(row => row.invoice_id === invoice.id);
   assert.deepEqual(allocations.map(row => [row.package_id, row.amount, row.account_id, row.method]),
