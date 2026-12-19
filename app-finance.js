@@ -765,6 +765,10 @@ function _serviceCatalogSlowState(canFinance, lastBuys, thresholdDays) {
 
 function _setServiceCatalogSlowDays(days) {
   window._svcSlowThresholdDays = Math.max(1, Math.floor(Number(days) || 90));
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    void renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+    return;
+  }
   void openServiceProductsCatalog();
 }
 
@@ -820,6 +824,7 @@ async function openServiceProductsCatalog() {
     return `<div class="service-price-row${marginState.rowClass}" data-service-row="${pt.id}">
       <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
       <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
+      ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml(pt, { onchange: `saveServiceProductKind(${pt.id}, this.value)` }) : ''}
       ${_pkgUnitSelectHtml(pt, {
         onchange: `onPkgUnitKindChange(this);saveServiceProductUnit(${pt.id}, this)`,
         customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
@@ -839,11 +844,15 @@ async function openServiceProductsCatalog() {
     <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();_tpSuppliersTab('catalog')">📦 مدیریت کامل در تأمین و خدمات ↗</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
+      </div>
     </div>
     <div class="service-price-list">${rows}<div id="svc-cat-filter-empty" class="empty" style="display:none;padding:14px">خدمتی با این نام نیست</div></div>
     <div class="service-price-add">
-      <input class="form-input" id="svc-cat-new-label" placeholder="نام خدمت جدید">
+      <input class="form-input" id="svc-cat-new-label" placeholder="نام کالا یا خدمت جدید">
+      ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
       ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       <div class="service-price-amount">
         <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" placeholder="قیمت">
@@ -889,6 +898,14 @@ async function saveServiceProductLabel(id, label) {
     return;
   }
   showToast('نام ذخیره شد ✓', 'success');
+}
+
+async function saveServiceProductKind(id, kind) {
+  const next = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(kind) : '';
+  await window.api.packageTypes.update({ id, item_kind: next });
+  const pt = PKG_TYPES.find(x => x.id === id);
+  if (pt) pt.item_kind = next;
+  showToast('نوع ذخیره شد ✓', 'success');
 }
 
 async function saveServiceProductUnit(id, el) {
@@ -962,6 +979,10 @@ async function confirmRelinkOrphanPackageType(fromTypeId) {
   closeModal();
   showToast('فروش‌ها وصل شدند ✓', 'success');
   if (currentPage === 'payments') await renderPayments(currentStudentAccountSearch());
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+    return;
+  }
   await openServiceProductsCatalog();
 }
 
@@ -971,11 +992,16 @@ async function addServiceProductFromCatalog() {
   const price = _pkgTypePrice(document.getElementById('svc-cat-new-price')?.value);
   const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
-  if (!label) { showToast('نام خدمت را وارد کنید', 'error'); return; }
+  const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
+  if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
-  await window.api.packageTypes.add({ label, color, price, unit, unit_label });
+  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('اضافه شد ✓', 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+    return;
+  }
   await openServiceProductsCatalog();
 }
 
@@ -1015,6 +1041,7 @@ function _svcImportHeaderMap(row) {
     name,
     price: find(/(قیمت|مبلغ|price|amount)/),
     unit: find(/(واحد|unit)/),
+    kind: find(/(نوع|دسته|kind|type)/),
   };
 }
 
@@ -1025,7 +1052,7 @@ function _svcImportFromRows(rows) {
   let map = _svcImportHeaderMap(clean[0]);
   let body = clean;
   if (map) body = clean.slice(1);
-  else map = { name: 0, price: 1, unit: 2 };
+  else map = { name: 0, price: 1, unit: 2, kind: 3 };
   const existing = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
   const seen = new Set();
   return body.map((r, i) => {
@@ -1033,6 +1060,7 @@ function _svcImportFromRows(rows) {
     const rawPrice = map.price >= 0 ? r[map.price] : '';
     const price = _svcImportNumber(rawPrice);
     const { unit, unit_label } = _svcImportUnit(map.unit >= 0 ? r[map.unit] : '');
+    const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(r[map.kind]) : '';
     const key = label ? _serviceMergeKey(label) : '';
     let status = 'new';
     if (!label) status = 'invalid';
@@ -1040,7 +1068,7 @@ function _svcImportFromRows(rows) {
     else if (existing.has(key)) status = 'exists';
     if (key) seen.add(key);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
-    return { row: i + 1, label, price, unit, unit_label, status, priceWarn, existingLabel: existing.get(key)?.label || '' };
+    return { row: i + 1, label, price, unit, unit_label, item_kind, status, priceWarn, existingLabel: existing.get(key)?.label || '' };
   });
 }
 
@@ -1196,16 +1224,22 @@ async function applyServicesImport() {
         label: r.label,
         price: r.price,
         ...(r.unit ? { unit: r.unit, unit_label: r.unit_label } : {}),
+        ...(r.item_kind ? { item_kind: r.item_kind } : {}),
         color: _SVC_IMPORT_COLORS[(i++) % _SVC_IMPORT_COLORS.length],
       })),
     });
     try { await _syncToServer(); } catch (e) {}
     PKG_TYPES = await window.api.packageTypes.getAll();
     const parts = [];
-    if (res?.added) parts.push(`${fa(res.added)} خدمت اضافه شد`);
-    if (res?.updated) parts.push(`${fa(res.updated)} خدمت به‌روز شد`);
+    if (res?.added) parts.push(`${fa(res.added)} مورد اضافه شد`);
+    if (res?.updated) parts.push(`${fa(res.updated)} مورد به‌روز شد`);
     showToast((parts.join(' · ') || 'تغییری لازم نبود') + ' ✓', 'success');
     _svcImportRows = [];
+    if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+      closeModal();
+      await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+      return;
+    }
     await openServiceProductsCatalog();
   } finally {
     window._svcImportSaving = false;
