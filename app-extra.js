@@ -2662,7 +2662,77 @@ function setStaffListFilter(mode) {
   renderStaff();
 }
 
+function _staffHubOpenTasksCount() {
+  if (typeof _todoStaffOpenCount === 'function') return _todoStaffOpenCount();
+  const todos = Array.isArray(_db && _db.todos) ? _db.todos : [];
+  const todayKey = typeof _jalaliToday === 'function' ? _jalaliToday() : '';
+  let cnt = 0;
+  for (let i = 0; i < todos.length; i++) {
+    const t = todos[i];
+    if (!t || t.archived || t.done || t.status === 'skipped') continue;
+    if (typeof _todoIsStaffAssignedTask === 'function' && !_todoIsStaffAssignedTask(t)) continue;
+    const d = (typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || ''));
+    const k = d && typeof _jalaliKey === 'function' ? _jalaliKey(d) : '';
+    if (!k || !todayKey || k <= todayKey) cnt++;
+  }
+  return cnt;
+}
+
+function _staffHubAvailableTabs() {
+  const tabs = ['members'];
+  if (typeof _todoCanOpenStaffTasksTab === 'function' && _todoCanOpenStaffTasksTab()) tabs.push('tasks');
+  if (!(typeof _isTeamGuest === 'function' && _isTeamGuest())) tabs.push('access');
+  return tabs;
+}
+
+function setStaffHubTab(tab) {
+  window._staffHubTab = tab;
+  renderStaff();
+}
+
+function _staffHubNavHtml(activeTab) {
+  const avail = _staffHubAvailableTabs();
+  const activeCount = (_db.staff || []).filter(staffIsActive).length;
+  const openTasks = avail.includes('tasks') ? _staffHubOpenTasksCount() : 0;
+  const teamCount = avail.includes('access') ? (_db.team_members || []).filter(m => m && m.status !== 'حذف‌شده').length : 0;
+  const defs = [
+    { key: 'members', icon: '🧑‍💼', label: 'اعضا و حقوق', badge: activeCount > 0 ? fa(activeCount) : '', badgeCls: 'is-muted' },
+    { key: 'tasks',   icon: '✅', label: 'کارهای تیم', badge: openTasks > 0 ? fa(openTasks) : '', badgeCls: 'is-warn' },
+    { key: 'access',  icon: '🔐', label: 'دسترسی هم‌تیمی‌ها', badge: teamCount > 0 ? fa(teamCount) : '', badgeCls: 'is-muted' },
+  ].filter(d => avail.includes(d.key));
+  return `<nav class="staff-hub-nav" role="tablist" aria-label="بخش‌های پرسنل و همکاران">${defs.map(d => {
+    const on = activeTab === d.key;
+    return `<button type="button" role="tab" aria-selected="${on ? 'true' : 'false'}" class="staff-hub-btn${on ? ' active' : ''}" onclick="setStaffHubTab('${d.key}')"><span class="staff-hub-ic">${d.icon}</span><span class="staff-hub-lbl">${d.label}</span>${d.badge ? `<span class="staff-hub-badge ${d.badgeCls}">${d.badge}</span>` : ''}</button>`;
+  }).join('')}</nav>`;
+}
+
 async function renderStaff() {
+  const availTabs = _staffHubAvailableTabs();
+  let hubTab = window._staffHubTab || 'members';
+  if (!availTabs.includes(hubTab)) hubTab = availTabs[0] || 'members';
+  window._staffHubTab = hubTab;
+  const hubNav = _staffHubNavHtml(hubTab);
+
+  if (hubTab === 'tasks') {
+    if (typeof _todoStaffDashboardHtml !== 'function' && typeof _tpEnsureChunk === 'function') {
+      try { await _tpEnsureChunk('app-todos.js'); } catch (e) {}
+    }
+    if (typeof _todosInit === 'function') _todosInit();
+    updateTopbarActions(`<button type="button" class="btn btn-primary btn-sm" onclick="_openQuickStaffChecklistFromFilter()">+ کار پرسنل</button><button type="button" class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`);
+    const body = typeof _todoStaffDashboardHtml === 'function'
+      ? `${typeof _todoCalendarResponsiveCss === 'function' ? _todoCalendarResponsiveCss() : ''}<div class="todo-calendar-shell">${_todoStaffDashboardHtml()}</div>`
+      : '<div class="empty"><span>✅</span>بارگذاری کارهای پرسنل ممکن نشد</div>';
+    setContent(hubNav + body);
+    return;
+  }
+
+  if (hubTab === 'access') {
+    updateTopbarActions('');
+    const body = typeof _teamSettingsHtml === 'function' ? _teamSettingsHtml() : '';
+    setContent(`${hubNav}<div class="staff-access-pane">${body}</div>`);
+    return;
+  }
+
   updateTopbarActions(`<button class="btn btn-primary" onclick="openAddStaffChoice()">+ پرسنل جدید</button>`);
   STAFF_ROLES = await window.api.staffRoles.getAll();
   const staffList = (await window.api.staff.getAll())
@@ -2682,7 +2752,7 @@ async function renderStaff() {
   const today = jalaliKey(formatJalali(...todayJalali()));
   const curMonthName = DateService.monthName(DateService.currentMonth().m);
 
-  let html = `
+  let html = `${hubNav}
   <div class="stats-row stats-bento">
     <div class="stat-card s-accent">
       <div class="stat-label">پرسنل و اعضای فعال</div>

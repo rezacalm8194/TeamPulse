@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1d39d9b6f2';
+const TP_ASSET_V = 'tpe43a1846ce';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -38,7 +38,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openExpenseManager', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
   'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
-  'renderStaff', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
+  'renderStaff', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
   'renderTutorial',
@@ -10277,7 +10277,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'habits', label:'عادت‌ها', icon:'🔥', desc:'مدیریت عادت‌ها و گزارش انجام'},
   {key:'todolist', label:'فهرست کارها', icon:'✅', desc:'کارها، یادآوری‌ها و پیگیری روزانه'},
   {key:'instructions', label:'مرکز دانش', icon:'💡', desc:'یادداشت‌ها، پوشه‌ها و فایل‌های دانشی'},
-  {key:'staff', label:'حساب پرسنل و اعضا', icon:'💼', desc:'پرسنل، اعضای پرداختی، نقش‌ها، حقوق و یادآوری‌ها'},
+  {key:'staff', label:'پرسنل و همکاران', icon:'💼', desc:'پرسنل، اعضای پرداختی، نقش‌ها، حقوق و یادآوری‌ها'},
   {key:'customerlist', label:'دانلود اکسل مشتریان', icon:'⬇', desc:'خروجی اکسل از فهرست مشتریان در بخش پرونده‌ها'},
   {key:'archive', label:'سرنخ‌ها و بایگانی', icon:'🗃️', desc:'سرنخ‌ها، ورود از اکسل و افراد بایگانی‌شده'},
   {key:'families', label:'حساب مشتری', icon:'👨‍👩‍👧', desc:'پرونده مالی مشتریان، مانده حساب و گروه‌های مشترک'},
@@ -12041,7 +12041,7 @@ function updatePageTitle() {
     reminders: `حساب ${_entityWordPlain(true)}`,
     customerlist: `لیست ${_entityWordPlain(true)}`,
     archive: 'سرنخ‌ها و بایگانی',
-    staff: 'حساب پرسنل و اعضا',
+    staff: 'پرسنل و همکاران',
     instructions: 'مرکز دانش',
     todolist: 'فهرست کارها',
     calendar: 'تقویم',
@@ -17540,7 +17540,7 @@ async function _createTeamInvite() {
   // Clipboard access must happen while the original click still has browser
   // user activation. Waiting for the network first makes Chrome reject copy.
   copyToClipboard(member.invite_link, 'لینک دعوت ساخته و کپی شد ✓');
-  renderSettings().then(() => switchSettingsTab('team'));
+  _refreshTeamAccessView();
   const grantRes = await _saveTeamGrant(member);
   const syncRes = await _syncToServer();
   // Legacy servers do not have the dedicated grant endpoint yet. A successful
@@ -17549,6 +17549,14 @@ async function _createTeamInvite() {
   if (!grantRes?.ok && !legacyStored) {
     showToast('لینک کپی شد اما مجوز هنوز روی سرور ذخیره نشده؛ اتصال یا نسخه بک‌اند را بررسی کنید', 'warning');
   }
+}
+
+function _refreshTeamAccessView() {
+  if (typeof currentPage === 'string' && currentPage === 'staff') {
+    window._staffHubTab = 'access';
+    if (typeof renderStaff === 'function') return renderStaff();
+  }
+  return renderSettings().then(() => switchSettingsTab('team'));
 }
 
 async function _copyTeamInvite(id) {
@@ -17573,7 +17581,7 @@ async function _deleteTeamMember(id) {
   _db.team_invites = (_db.team_invites || []).filter(m => m.id !== id);
   _save();
   const grantRes = await _deleteTeamGrant(member);
-  renderSettings().then(() => switchSettingsTab('team'));
+  _refreshTeamAccessView();
   showToast(grantRes?.ok ? 'دسترسی حذف شد' : 'دسترسی محلی حذف شد؛ لغو سرور دوباره تلاش شود', grantRes?.ok ? 'success' : 'warning');
 }
 
@@ -17618,7 +17626,7 @@ async function _saveTeamMemberEdit(id) {
   _save();
   const grantRes = await _saveTeamGrant(member);
   closeModal();
-  renderSettings().then(() => switchSettingsTab('team'));
+  _refreshTeamAccessView();
   showToast(grantRes?.ok ? 'دسترسی ذخیره شد ✓' : 'دسترسی محلی ذخیره شد؛ ارتباط سرور را بررسی کنید', grantRes?.ok ? 'success' : 'warning');
 }
 
@@ -24006,14 +24014,13 @@ function initAmountHints() {
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
-function _isFinancePage(page=currentPage) { return ['dashboard','payments','staff','transactions','expenses'].includes(page); }
+function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses'].includes(page); }
 function _financeNavHtml() {
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='staff'?'staff':currentPage==='transactions'?'tools':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='transactions'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
-  const staffIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.5-6 5.5-6s5 2 5.5 6M16 8h5m-2.5-2.5v5"/></svg>';
-  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرسنل</span></button><button class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
+  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
 }
 function openFinanceDestination(destination) {
   if(destination==='overview'){currentPage='dashboard';}
@@ -24037,6 +24044,7 @@ function _financeToolLiveMeta() {
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
     'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
     'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
+    'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
     'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
     'پیش‌بینی نقدینگی': 'برآورد موجودی ماه‌های آینده',
     '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند بر اساس ارقام شما',
@@ -24046,10 +24054,10 @@ function _financeToolLiveMeta() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
-    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'تراکنش‌ها'].includes(label)) return 'daily';
+    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
     if (label === 'بستن سال مالی') return 'period';
     return 'plan';
   };
@@ -24522,7 +24530,7 @@ const DEFAULT_NAV_ORDER = [
   { page: 'todolist',     icon: '✅', label: () => 'فهرست کارها' },
   { page: 'instructions', icon: '💡', label: () => 'مرکز دانش' },
   { page: 'payments',     icon: '🛒', label: () => `حساب ${_entityWordPlain(true)}` },
-  { page: 'staff',        icon: '🧑‍💼', label: () => 'حساب پرسنل و اعضا' },
+  { page: 'staff',        icon: '🧑‍💼', label: () => 'پرسنل و همکاران' },
   { page: 'dashboard',    icon: '📊', label: () => 'مدیریت مالی' },
   { page: 'transactions', icon: '📒', label: () => 'تراکنش‌های مالی' },
   { page: 'admin_panel',  icon: '👑', label: () => 'پنل مدیریت' },
@@ -37411,7 +37419,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'students', tab: 'sessions', label: 'جلسات', icon: '📅', keys: 'session جلسه' },
   { page: 'payments', tab: '', get label() { return `حساب ${_entityWordPlain(true)}`; }, icon: '🛒', keys: 'پرداخت حساب مشتری payments' },
   { page: 'payments', tab: 'reminders', label: 'یادآوری پرداخت', icon: '🔔', keys: 'reminders یادآوری' },
-  { page: 'staff', tab: '', label: 'حساب پرسنل و اعضا', icon: '🧑‍💼', keys: 'پرسنل staff' },
+  { page: 'staff', tab: '', label: 'پرسنل و همکاران', icon: '🧑‍💼', keys: 'پرسنل همکاران تیم دسترسی حقوق staff team' },
   { page: 'todolist', tab: '', label: 'فهرست کارها', icon: '✅', keys: 'کار todo' },
   { page: 'todolist', tab: '', label: 'تقویم (در فهرست کارها)', icon: '📅', keys: 'calendar تقویم' },
   { page: 'goals', tab: '', label: 'اهداف', icon: '🎯', keys: 'goals' },
