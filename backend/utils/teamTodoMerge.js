@@ -232,6 +232,7 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   expenses: ['dashboard', 'staff', 'suppliers'],
   expense_reminders: ['dashboard'],
   financial_accounts: ['dashboard'],
+  account_transfers: ['dashboard'],
   financial_budgets: ['dashboard'],
   fiscal_year_closings: ['dashboard'],
   suppliers: ['suppliers', 'dashboard'],

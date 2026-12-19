@@ -8319,3 +8319,45 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 @media (max-width: 768px) {
   .pl-summary-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* داشبورد خانه و نوار سبک امور مشتریان */
+.home-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.home-hero-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.home-qa-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 36px; padding-block: 6px; padding-inline: 11px;
+  border: 1px solid var(--border2); border-radius: 999px;
+  background: var(--bg3); color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+  transition: border-color .15s, background .15s, transform .1s;
+}
+.home-qa-pill:hover { border-color: var(--accent); background: rgba(124,106,247,.14); }
+.home-qa-pill:active { transform: scale(.98); }
+.home-qa-pill.is-todo { border-color: rgba(124,106,247,.38); background: rgba(124,106,247,.1); }
+.home-qa-pill.is-pay { border-color: rgba(62,207,142,.35); background: rgba(62,207,142,.08); }
+.home-qa-pill.is-exp { border-color: rgba(248,113,113,.3); background: rgba(248,113,113,.07); }
+.home-qa-pill b { font-weight: 700; white-space: nowrap; }
+.home-rem-pay { padding-block: 3px; padding-inline: 9px; font-size: 11px; flex-shrink: 0; }
+.stu-sub-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-block: 0 10px; }
+.stu-sub-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 34px; padding-block: 5px; padding-inline: 11px;
+  border: 1px solid var(--border2); border-radius: 999px;
+  background: var(--bg2); color: var(--text2); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.stu-sub-pill:hover { border-color: var(--accent); color: var(--text); background: rgba(124,106,247,.1); }
+.stu-sub-pill.is-alert { border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.08); color: var(--text); }
+.stu-sub-pill.pl-discover-entry { border-style: dashed; border-color: rgba(124,106,247,.45); color: var(--accent2); }
+a.stu-meta-phone { color: inherit; text-decoration: none; }
+a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
+@media (max-width: 768px) {
+  .home-hero-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .home-qa-pill { justify-content: center; font-size: 11.5px; padding-inline: 8px; }
+  .stu-sub-desktop-only { display: none; }
+}
+
+/* نوار فیلتر و جست‌وجوی دفترکل تراکنش‌ها */
+.ft-toolbar { display: flex; flex-direction: column; gap: 8px; padding-inline: 16px; margin-block-end: 10px; }
+.ft-periods { display: flex; flex-wrap: wrap; gap: 6px; }
+.ft-search-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ft-search-row .form-input { flex: 1 1 220px; min-width: 0; }

@@ -1382,7 +1382,8 @@ async function saveGeneralPayment() {
   try { await _syncToServer(); } catch (e) {}
   closeModal();
   showToast('دریافت ثبت شد ✓', 'success');
-  await renderPayments();
+  if (currentPage === 'dashboard') await renderDashboard();
+  else await renderPayments();
 }
 
 // ════════════════════════════════════════════════════════════════════════════

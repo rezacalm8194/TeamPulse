@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3789de9c0e';
+const TP_ASSET_V = 'tp1d39d9b6f2';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -35,7 +35,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners',
   'openDashboardStaffAccount', 'openDashboardCustomerAccount', 'openCashForecast', 'openBudgetForm',
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
-  'openExpenseManager', 'openExpenseForm',
+  'openExpenseManager', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
   'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
   'renderStaff', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
@@ -1687,7 +1687,7 @@ function _freshData() {
   return {
     meta: {...DEFAULT_META},
     package_types: [],
-    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], fiscal_year_closings:[], financial_budgets:[],
+    families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
     staff:[], staff_payments:[], staff_reminders:[], staff_adjustments:[], staff_monthly:[],
@@ -1703,7 +1703,7 @@ function _freshData() {
     archive_categories:['شخصی','فروشگاهی','تولیدی','خدماتی','تعمیراتی'],
     archive_relationship_statuses:['تماس نگرفته','تماس گرفته شد','جلسه','نیازمند پیگیری','مشتری شد','ناموفق'],
     _nextId:{students:1,packages:1,payments:1,purchases:1,sessions:1,families:1,package_types:7,guide_categories:1,guide_items:1,
-             wallet_tx:1,reminders:1,key_events:1,topics:1,expenses:1,expense_reminders:1,financial_accounts:1,fiscal_year_closings:1,financial_budgets:1,staff_roles:2,todo_calendar_events:1,
+             wallet_tx:1,reminders:1,key_events:1,topics:1,expenses:1,expense_reminders:1,financial_accounts:1,account_transfers:1,fiscal_year_closings:1,financial_budgets:1,staff_roles:2,todo_calendar_events:1,
              staff:1,staff_payments:1,staff_reminders:1,staff_adjustments:1,staff_monthly:1,instructions:1,instr_items:1},
   };
 }
@@ -1758,7 +1758,7 @@ function _migrate(d) {
   if (!d.meta.modules || typeof d.meta.modules !== 'object') d.meta.modules = {};
   d.package_types = d.package_types || [];
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
-  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
+  ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
@@ -1871,7 +1871,7 @@ function _migrate(d) {
   _mergeDuplicatePackageTypes(d);
   _mergeDuplicateStaffRoles(d);
   d._nextId = d._nextId||{};
-  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
+  ['students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','package_types','wallet_tx','reminders',
    'key_events','topics','staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
    'instructions','guide_categories','guide_items','todos'].forEach(k=>{
     const maxId=(d[k]||[]).reduce((m,x)=>Math.max(m, Number(x?.id)||0), 0);
@@ -2609,7 +2609,7 @@ const _SYNC_SKIP_KEYS = new Set([
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
   'families','students','packages','payments','sessions','expenses','expense_reminders','invoices',
-  'financial_accounts','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
+  'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles',
@@ -8627,7 +8627,7 @@ const _PAGE_DOCUMENT_PARTS = {
   // Finance and case forms are hydrated on demand after the list is visible.
   students: ['students'],
   sessions: ['students', 'sessions'],
-  payments: ['students', 'packages', 'payments', 'sessions', 'families', 'expenses', 'expense_reminders', 'financial_accounts', 'fiscal_year_closings', 'financial_budgets', 'wallet_tx', 'reminders'],
+  payments: ['students', 'packages', 'payments', 'sessions', 'families', 'expenses', 'expense_reminders', 'financial_accounts', 'account_transfers', 'fiscal_year_closings', 'financial_budgets', 'wallet_tx', 'reminders'],
   suppliers: ['students', 'purchases', 'expenses', 'financial_accounts'],
   families: ['students', 'packages', 'payments', 'sessions', 'families'],
   reminders: ['reminders', 'students', 'packages'],
@@ -8639,8 +8639,8 @@ const _PAGE_DOCUMENT_PARTS = {
   calendar: ['todos', 'todo_calendar_events', 'sessions', 'habits', 'habit_logs', 'reminders', 'staff_reminders', 'key_events', 'students'],
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
-  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
-  transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'students', 'packages'],
+  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
   expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
@@ -12201,6 +12201,24 @@ function _homeConfirmStaffPick() {
   if (!id) return;
   openStaffPayment(id, name);
 }
+function _homeQuickPayStudent(ev, studentId, amount) {
+  if (ev) ev.stopPropagation();
+  if (studentId) openAddPayment(Number(studentId), null, undefined, amount ? String(amount) : '');
+}
+
+function _homeHeroActionsHtml() {
+  const btns = [];
+  const canTodo = typeof _todoCanCreateForStaff !== 'function' || _todoCanCreateForStaff('');
+  const canSess = typeof _teamCan !== 'function' || _teamCan('sessions');
+  const canPay = typeof _teamPerm !== 'function' || _teamPerm('payments');
+  const canExp = typeof _teamCan !== 'function' || _teamCan('expenses');
+  if (canTodo) btns.push(`<button type="button" class="home-qa-pill is-todo" onclick="openAddTodo()"><span>✅</span><b>+ کار جدید</b></button>`);
+  if (canSess) btns.push(`<button type="button" class="home-qa-pill is-sess" onclick="_homeQuickSession()"><span>📅</span><b>+ جلسه</b></button>`);
+  if (canPay) btns.push(`<button type="button" class="home-qa-pill is-pay" onclick="openGeneralPaymentModal()"><span>💳</span><b>+ دریافت</b></button>`);
+  if (canExp) btns.push(`<button type="button" class="home-qa-pill is-exp" onclick="openExpenseForm()"><span>💸</span><b>+ هزینه</b></button>`);
+  return btns.length ? `<div class="home-hero-actions" aria-label="ثبت سریع">${btns.join('')}</div>` : '';
+}
+
 async function renderHome() {
   updateTopbarActions('');
   _todosInit();
@@ -12268,14 +12286,19 @@ async function renderHome() {
   const topGoals = ((_db.goals || []).filter(g => (g.status || 'active') === 'active' && (g.progress || 0) < 100)
     .sort((a, b) => (a.progress || 0) - (b.progress || 0))).slice(0, 3);
   // Finance mini-summary: memory only, no server fetch.
-  let todayIncome = 0, monthIncome = 0;
+  let todayIncome = 0, monthIncome = 0, monthExpenses = 0;
   try {
     const thisMonth = DateService.monthOf(today) || DateService.currentMonth(); // تقویم حساب
     ((_db.payments || [])).forEach(p => {
       if ((p.currency || _mainCurrency()) !== _mainCurrency()) return;
+      if (p.cheque && Number(p.cheque.status) !== 1) return;
       const amt = Number(p.amount || 0);
       if (String(p.date_jalali || '') === today) todayIncome += amt;
       if (DateService.inMonth(p.date_jalali, thisMonth)) monthIncome += amt;
+    });
+    ((_db.expenses || [])).forEach(e => {
+      if (!e || (e.currency && e.currency !== _mainCurrency())) return;
+      if (DateService.inMonth(e.date_jalali, thisMonth)) monthExpenses += Number(e.amount || 0);
     });
   } catch (e) {}
   const displayDate = typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(today) : today;
@@ -12397,17 +12420,22 @@ async function renderHome() {
     <span class="home-row-meta">${_homeFa(g.progress || 0)}٪</span>
   </div>
   <div style="height:5px;border-radius:99px;background:var(--bg3);margin:-4px 0 6px;overflow:hidden"><div style="height:100%;width:${Math.min(100, Math.max(0, Number(g.progress || 0)))}%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2))"></div></div>`).join('');
+  const canQuickPay = typeof _teamPerm !== 'function' || _teamPerm('payments');
   const reminderRows = pendingPayReminders.slice(0, 5).map(r => {
     const st = (allStudents || _db.students || []).find(s => String(s.id) === String(r.student_id));
     const who = st ? [st.name, st.lname].filter(Boolean).join(' ') : (r.title || 'یادآوری');
+    const payBtn = (canQuickPay && r.student_id)
+      ? `<button type="button" class="btn btn-primary btn-sm home-rem-pay" onclick="_homeQuickPayStudent(event,${Number(r.student_id)},${Number(r.amount || 0)})" title="ثبت دریافت">دریافت</button>`
+      : '';
     return `<div class="home-row" style="cursor:pointer" onclick="_homeNavigate('payments','reminders')">
     <span class="home-row-title">${escapeHtml(who)} <span style="color:var(--text3)">· ${escapeHtml(r.title || '')}</span></span>
     ${r.amount ? `<span class="home-row-meta">${fmt(r.amount)}</span>` : ''}
     ${r.due_date_jalali ? `<span class="home-row-meta">${escapeHtml(DateService.disp(r.due_date_jalali))}</span>` : ''}
+    ${payBtn}
   </div>`; }).join('');
   setContent(`<main class="home-dashboard">
     <header class="home-hero">
-      <div><h2>${greeting}</h2><p>امروز، ${escapeHtml(displayDate)}</p></div>
+      <div class="home-hero-top"><div><h2>${greeting}</h2><p>امروز، ${escapeHtml(displayDate)}</p></div>${_homeHeroActionsHtml()}</div>
       <div class="home-stats home-stats-4" aria-label="خلاصه امروز">
         <div style="cursor:pointer" onclick="_homeGotoSessions()" title="رفتن به جلسات امروز"><strong>${_homeFa(sessions.length)}</strong><span>جلسات برگزارشده امروز</span></div>
         <div style="cursor:pointer" onclick="_homeNavigate('todolist')" title="رفتن به فهرست کارها"><strong>${_homeFa(doneTodayTodos)} از ${_homeFa(totalTodayTodos)}</strong><span>کار انجام‌شده امروز</span></div>
@@ -12424,14 +12452,14 @@ async function renderHome() {
       <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(pendingPayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
       <section class="home-card home-finance"><div class="home-card-head"><h3>گزارش مالی و دسترسی سریع</h3><button class="home-link" onclick="_homeNavigate('dashboard')">مدیریت مالی کامل</button></div>
         <div class="home-stats" aria-label="خلاصه مالی" style="margin-bottom:10px">
-          <div><strong>${fmt(todayIncome)}</strong><span>دریافتی امروز (${_curLabel()})</span></div>
-          <div><strong>${fmt(monthIncome)}</strong><span>درآمد این ماه (${_curLabel()})</span></div>
-          <div><strong>${_homeFa(pendingPayReminders.length)}</strong><span>یادآوری پرداخت</span></div>
+          <div style="cursor:pointer" onclick="_homeNavigate('payments')"><strong style="color:var(--green)">${fmt(todayIncome)}</strong><span>دریافتی امروز (${_curLabel()})</span></div>
+          <div style="cursor:pointer" onclick="_homeNavigate('dashboard')"><strong style="color:var(--green)">${fmt(monthIncome)}</strong><span>درآمد این ماه (${_curLabel()})</span></div>
+          <div style="cursor:pointer" onclick="_homeNavigate('expenses')"><strong style="color:var(--red)">${fmt(monthExpenses)}</strong><span>هزینه این ماه (${_curLabel()})</span></div>
         </div>
         <div class="home-quick-actions">
           <button onclick="_homeQuickPurchase()">فروش جدید</button><button onclick="_homeQuickPayment()">دریافت جدید</button>
-          <button onclick="openAddReminder()">یادآوری جدید</button><button onclick="openFinancialAccounts()">خلاصه حساب‌ها</button>
-          <button onclick="openExpenseManager()">ثبت هزینه جدید</button><button onclick="_homeQuickSalary()">ثبت حقوق جدید</button>
+          <button onclick="openExpenseForm()">ثبت هزینه جدید</button><button onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
+          <button onclick="openFinancialAccounts()">حساب‌های مالی</button><button onclick="_homeQuickSalary()">ثبت حقوق جدید</button>
         </div>
       </section>
     </div>
@@ -13161,11 +13189,14 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false) {
           </div>`;
 }
 // زیر نام در فهرست پرونده‌ها (۱۴۰۵/۰۹/۲۰): شماره و دسته‌بندی، تا بدون باز کردن جزئیات معلوم باشد کیست.
+function _tpStopEvt(ev) { if (ev) ev.stopPropagation(); }
+
 function studentAccountMetaHtml(s) {
   const phone = typeof _tpPhoneCanonical === 'function' ? _tpPhoneCanonical(s.phone).split('، ')[0] : String(s.phone || '');
+  const telDigits = String(phone || '').replace(/[^\d+]/g, '');
   const cat = String(s.customer_category || '').trim();
   const parts = [];
-  if (phone) parts.push(`<span class="stu-meta-phone" dir="ltr">${escapeHtml(phone)}</span>`);
+  if (phone) parts.push(telDigits ? `<a class="stu-meta-phone" href="tel:${escapeAttr(telDigits)}" dir="ltr" onclick="_tpStopEvt(event)" title="تماس مستقیم">${escapeHtml(phone)}</a>` : `<span class="stu-meta-phone" dir="ltr">${escapeHtml(phone)}</span>`);
   if (cat && cat !== 'شخصی') parts.push(`<span class="stu-meta-cat">${escapeHtml(cat)}</span>`);
   return parts.length ? `<div class="stu-meta">${parts.join('<span class="stu-meta-sep">·</span>')}</div>` : '';
 }
@@ -13601,6 +13632,48 @@ async function deleteCaseForm(id) {
   _save(); showToast('فرم حذف شد','error'); renderStudents();
 }
 
+function _myOpenCustomerFollowupsCount(students = (_db && _db.students) || []) {
+  if (!Array.isArray(students) || typeof followupBucket !== 'function') return 0;
+  const email = typeof _teamEmail === 'function' ? _teamEmail() : '';
+  const today = typeof _jalaliToday === 'function' ? _jalaliToday() : '';
+  const isGuest = typeof _teamAccessSession === 'function' && !!_teamAccessSession();
+  let count = 0;
+  for (let i = 0; i < students.length; i++) {
+    const s = students[i];
+    if (!s || s.archived || !s.next_activity_date) continue;
+    if (typeof _isClientStudent === 'function' && !_isClientStudent(s)) continue;
+    const ownerOk = s.next_activity_owner ? s.next_activity_owner === email : !isGuest;
+    if (!ownerOk) continue;
+    const bucket = followupBucket(s.next_activity_date, today);
+    if (bucket === 'today' || bucket === 'overdue') count++;
+  }
+  return count;
+}
+
+function openStudentsToolsSheet() {
+  document.getElementById('students-tools-sheet')?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'students-tools-sheet';
+  overlay.className = 'bottom-sheet-overlay';
+  const items = [
+    ['📝', 'افزودن فرم پرونده', 'ساخت فرم پذیرش، قرارداد یا ارزیابی', () => openCaseFormBuilder()],
+    ...(_teamCan('archive') ? [['📥', _invoiceText('ورود از اکسل', 'Import Excel'), 'ورود گروهی مشتریان فعلی از فایل اکسل', () => openArchiveImport('customer')]] : []),
+    ...((typeof _teamCan !== 'function' || _teamCan('customerlist')) ? [['⬇', 'خروجی اکسل مشتریان', 'دانلود فهرست فعلی یا نتایج جست‌وجو', () => exportCustomerList()]] : []),
+    ...(_sbUser && !(typeof _teamAccessSession === 'function' && _teamAccessSession()) ? [['🔎', 'مشتریان عضو تیم‌پالس', 'پیدا کردن مشتریانی که حساب تیم‌پالس دارند', () => openPartyDiscover()]] : []),
+  ];
+  const grid = items.map((it, idx) =>
+    `<button type="button" class="finance-tool" data-stu-tool="${idx}"><span class="finance-tool-ic">${it[0]}</span><span class="finance-tool-text"><b>${escapeHtml(it[1])}</b><small>${escapeHtml(it[2])}</small></span></button>`
+  ).join('');
+  overlay.innerHTML = `<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای پرونده‌ها"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای ${_entityWord(true)}</div><div class="finance-tools-grid">${grid}</div></div>`;
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+  document.body.appendChild(overlay);
+  overlay.querySelectorAll('[data-stu-tool]').forEach(btn => {
+    const idx = Number(btn.dataset.stuTool);
+    btn.addEventListener('click', () => { overlay.remove(); items[idx][3](); });
+  });
+  requestAnimationFrame(() => overlay.classList.add('open'));
+}
+
 async function _paintStudentsUi(search = '') {
   const studentPaging = _businessPagingState('students');
   updateTopbarActions(`
@@ -13608,12 +13681,8 @@ async function _paintStudentsUi(search = '') {
       <span class="search-toggle-icon" style="color:var(--text3)">🔍</span>
       <input placeholder="جستجو با نام، شماره یا …" aria-label="جستجوی ${_entityWordPlain(true)} با نام، شماره، دسته‌بندی یا ستون‌های اختصاصی" title="نام، شماره، نام مجموعه، دسته‌بندی و ستون‌های اختصاصی (و فرم‌های پرونده)" oninput="queueRenderStudents(this.value)" value="${escapeHtml(search)}">
     </div>
-    <div style="display:flex;align-items:stretch;border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--bg2);flex-shrink:0">
-      <button class="btn btn-primary" onclick="openStudentModal()" style="border-radius:0;border:none;box-shadow:none"><span class="btn-icon">+</span><span> افزودن ${_entityWord()}</span></button>
-      <button class="btn btn-ghost" onclick="openCaseFormBuilder()" style="border-radius:0;border:0;border-right:1px solid var(--border2)"><span class="btn-icon">+</span><span> افزودن فرم</span></button>
-    </div>
-    ${_teamCan('archive') ? `<button class="btn btn-ghost stu-import-btn" onclick="openArchiveImport('customer')" title="${_invoiceText('ورود مشتری‌های فعلی از فایل اکسل', 'Import your current customers from Excel')}" style="flex-shrink:0"><span class="btn-icon">📥</span><span> ${_invoiceText('ورود از اکسل', 'Import Excel')}</span></button>` : ''}
-    ${(typeof _teamCan !== 'function' || _teamCan('customerlist')) ? `<button class="btn btn-ghost stu-export-btn" onclick="exportCustomerList()" title="دانلود فهرست ${_entityWordPlain(true)} (اگر جستجو کرده باشید، فقط نتیجه‌های جستجو)" style="flex-shrink:0"><span class="btn-icon">⬇</span><span> اکسل</span></button>` : ''}
+    <button type="button" class="btn btn-primary" onclick="openStudentModal()" style="flex-shrink:0"><span class="btn-icon">+</span><span> ${_entityWord()} جدید</span></button>
+    <button type="button" class="btn btn-ghost stu-tools-btn" onclick="openStudentsToolsSheet()" title="فرم پرونده، ورود و خروجی اکسل" aria-label="ابزارهای پرونده‌ها" style="flex-shrink:0">⋯ ابزارها</button>
   `);
 
   allStudents = await window.api.students.getAll();
@@ -13626,12 +13695,19 @@ async function _paintStudentsUi(search = '') {
     && _paginatedCollectionFullyLoaded('packages')
     && _paginatedCollectionFullyLoaded('payments');
   const extra = _customerExtraColumns(allStudents);
+  const openFollowups = _myOpenCustomerFollowupsCount(allStudents);
+  const showDiscover = !!(_sbUser && !(typeof _teamAccessSession === 'function' && _teamAccessSession()));
+  const subActionsHtml = `<div class="stu-sub-actions">
+    <button type="button" class="stu-sub-pill${openFollowups > 0 ? ' is-alert' : ''}" onclick="openMyCustomerFollowups()">📌 پیگیری‌های من${openFollowups > 0 ? ` <span class="todo-tab-badge">${fa(openFollowups)}</span>` : ''}</button>
+    ${showDiscover ? `<button type="button" class="stu-sub-pill pl-discover-entry" onclick="openPartyDiscover()">🔎 عضو تیم‌پالس</button>` : ''}
+    ${(typeof _teamCan !== 'function' || _teamCan('customerlist')) ? `<button type="button" class="stu-sub-pill stu-sub-desktop-only" onclick="exportCustomerList()">⬇ اکسل</button>` : ''}
+  </div>`;
   const caseFormsHtml = window._tpCaseFormsRevealed
     ? _tpRevealCaseForms(search)
     : '<div data-tp-lazy="case-forms" style="margin-top:12px;padding:6px;color:var(--text3);font-size:11px;text-align:center;opacity:.7">…</div>';
   const html = `
   ${studentSectionNav('students')}
-  <button type="button" class="btn btn-ghost" style="margin-bottom:12px" onclick="openMyCustomerFollowups()">پیگیری‌های من</button>
+  ${subActionsHtml}
   ${archiveLastImportBannerHtml('customer')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
   ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents), extraColumns: extra.shown, canPickColumns: extra.all.length > 0 && !_teamAccessSession() })}
@@ -26190,7 +26266,7 @@ function _mergeGoalList(localList, remoteList) {
 function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, options = {}) {
   if (!localBeforeLoad || !ownerData) return ownerData;
   const collections = [
-    'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
+    'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
     'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
     'instructions','guide_categories','guide_items','case_forms','todos',
     'goals','goal_achievements','habits','habit_logs'
