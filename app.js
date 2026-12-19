@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp40f589e824';
+const TP_ASSET_V = 'tp925fad3e44';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -14033,6 +14033,14 @@ async function openStudentDetail(id) {
   }
 
   openModal(`جزئیات: ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+    <div class="customer-brief-box" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
+      <div class="customer-brief-head">
+        <span class="customer-brief-hint">✨ مرور ۵ ثانیه‌ای پرونده قبل از تماس یا جلسه (بدون ارسال نام و شماره)</span>
+        <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">✨ خلاصه قبل از تماس</button>
+      </div>
+      <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
+      <div id="customer-brief-output" class="customer-brief-output"></div>
+    </div>
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
     <div class="detail-section">

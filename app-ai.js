@@ -2036,3 +2036,171 @@ function _applyHabitCoachTip(index, button) {
   if (currentPage === 'habits' && typeof renderHabits === 'function') renderHabits();
   showToast(msg, 'success');
 }
+
+// ── خلاصه فوری پرونده مشتری قبل از تماس / جلسه (AI) ──
+// نام، نام خانوادگی، نام مجموعه، شماره تلفن و ایمیل روی دستگاه حذف می‌شوند؛ فقط خلاصه بی‌نام با اجازه کاربر می‌رود.
+
+function _sanitizeCustomerBriefText(raw, student) {
+  let text = String(raw || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const secrets = [
+    [student?.name, student?.lname].filter(Boolean).join(' ').trim(),
+    String(student?.name || '').trim(),
+    String(student?.lname || '').trim(),
+    String(student?.organization_name || '').trim(),
+    String(student?.phone || '').trim(),
+    String(student?.email || '').trim(),
+  ].filter(v => v.length >= 2).sort((a, b) => b.length - a.length);
+  for (const token of secrets) {
+    text = text.replace(new RegExp(escapeRe(token), 'gi'), 'مشتری');
+  }
+  // حذف هر شماره موبایل/تلفن، ایمیل یا شماره کارت ۱۶ رقمی از متن یادداشت‌ها
+  text = text
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[ایمیل]')
+    .replace(/(?:\+98|0098|0)[\s-]*[9۹][\s-\d۰-۹٠-٩]{9,13}/g, '[شماره]')
+    .replace(/(?:\d[\s-]?){16}/g, '[شماره]');
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function _buildCustomerBriefPayload(studentId) {
+  const sid = Number(studentId);
+  const raw = (_db.students || []).find(x => Number(x.id) === sid);
+  if (!raw) return null;
+  const clean = (v, max = 180) => _sanitizeCustomerBriefText(v, raw).slice(0, max);
+  const canFinance = typeof _teamPerm !== 'function' || _teamPerm('payments');
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const lines = [];
+
+  const stateLabel = typeof customerState === 'function' ? customerState(raw) : (raw.customer_status || 'فعال');
+  lines.push(`وضعیت پرونده: ${stateLabel}${raw.customer_category ? ` | دسته‌بندی: ${clean(raw.customer_category, 40)}` : ''}`);
+  if (raw.date_jalali) lines.push(`تاریخ ثبت‌نام: ${raw.date_jalali}`);
+  if (raw.pinned_note) lines.push(`یادداشت پین‌شده: ${clean(raw.pinned_note, 260)}`);
+  if (raw.note) lines.push(`یادداشت پرونده: ${clean(raw.note, 260)}`);
+  if (raw.next_activity_date) {
+    const cTypes = { call: 'تماس', meeting: 'جلسه', message: 'پیام' };
+    lines.push(`پیگیری زمان‌بندی‌شده بعدی: ${cTypes[raw.next_activity_type] || 'تماس'} در تاریخ ${raw.next_activity_date}${raw.next_activity_note ? ' — ' + clean(raw.next_activity_note, 140) : ''}`);
+  }
+
+  const contacts = Array.isArray(raw.contact_history) ? raw.contact_history.slice(0, 5) : [];
+  if (contacts.length) {
+    lines.push('', 'آخرین سوابق ارتباط:');
+    contacts.forEach(c => {
+      const cTypes = { call: 'تماس', meeting: 'جلسه', message: 'پیام' };
+      const dateLbl = typeof studentIsoJalali === 'function' ? studentIsoJalali(c.at) : String(c.at || '').slice(0, 10);
+      lines.push(`- ${dateLbl} (${cTypes[c.type] || 'تماس'}): ${clean(c.result, 100)}${c.note ? ' — ' + clean(c.note, 140) : ''}`);
+    });
+  }
+
+  const sessions = (_db.sessions || [])
+    .filter(x => Number(x.student_id) === sid)
+    .slice()
+    .sort((a, b) => String(b.date_jalali || b.created_at || '').localeCompare(String(a.date_jalali || a.created_at || '')))
+    .slice(0, 5);
+  if (sessions.length) {
+    lines.push('', 'آخرین جلسات/مراجعه‌ها:');
+    sessions.forEach(ses => {
+      const rating = ses.rating === 'down' || ses.rating === -1 ? ' [نارضایتی 👎]'
+        : (ses.rating === 'up' || ses.rating === 1 ? ' [رضایت 👍]' : '');
+      const status = ses.done ? 'انجام شده' : 'برنامه‌ریزی‌شده';
+      const note = clean(ses.note || ses.summary || ses.result || '', 160);
+      lines.push(`- ${ses.date_jalali || '—'} (${status}${rating})${note ? ': ' + note : ''}`);
+    });
+  }
+
+  const openTodos = (_db.todos || [])
+    .filter(t => Number(t.student_id) === sid && !t.archived && !t.done)
+    .slice(0, 5);
+  if (openTodos.length) {
+    lines.push('', 'کارهای باز مرتبط با این مشتری:');
+    openTodos.forEach(t => {
+      lines.push(`- ${clean(t.title, 120)}${t.date_jalali ? ` (تاریخ ${t.date_jalali})` : ''}`);
+    });
+  }
+
+  if (canFinance) {
+    const summary = typeof _studentSummary === 'function' ? _studentSummary(raw) : null;
+    const pkgs = (_db.packages || []).filter(p => Number(p.student_id) === sid).slice(-6);
+    const payments = (_db.payments || []).filter(p => Number(p.student_id) === sid);
+    const pendingCheques = payments.filter(p => p.cheque && Number(p.cheque.status) === 0);
+    const bouncedCheques = payments.filter(p => p.cheque && Number(p.cheque.status) === 2);
+    const openPayReminders = (_db.reminders || []).filter(r => Number(r.student_id) === sid && !r.done && r.kind === 'payment');
+
+    lines.push('', 'خلاصه مالی:');
+    if (pkgs.length) {
+      lines.push(`خدمات/پکیج‌ها: ${pkgs.map(p => clean(p.type_label || p.label || 'خدمت', 40)).join('، ')}`);
+    } else {
+      lines.push('خریدی ثبت نشده است.');
+    }
+    if (summary) {
+      const bal = Number(summary.balance || 0);
+      const balText = bal > 0 ? `بدهکار به مبلغ ${bal} ${mainCur}` : bal < 0 ? `بستانکار به مبلغ ${Math.abs(bal)} ${mainCur}` : 'تسویه کامل (مانده 0)';
+      lines.push(`جمع پرداختی: ${Number(summary.totalPaid || 0)} ${mainCur} | وضعیت حساب: ${balText}`);
+    }
+    if (pendingCheques.length) lines.push(`چک در جریان: ${pendingCheques.length} فقره`);
+    if (bouncedCheques.length) lines.push(`هشدار چک برگشتی: ${bouncedCheques.length} فقره`);
+    if (openPayReminders.length) lines.push(`یادآور پرداخت باز: ${openPayReminders.length} مورد`);
+  }
+
+  return {
+    studentId: sid,
+    canFinance,
+    summaryText: lines.join('\n').trim(),
+  };
+}
+
+async function runCustomerPreCallBrief(studentId, button) {
+  if (!button || button.disabled) return;
+  const status = document.getElementById('customer-brief-status');
+  const out = document.getElementById('customer-brief-output');
+  if (!status || !out) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  button.disabled = true;
+  say('در حال آماده‌سازی خلاصه پرونده… چند ثانیه صبر کن.', 'var(--text2)');
+  try {
+    if (typeof _ensureCompleteBusinessParts === 'function') {
+      await _ensureCompleteBusinessParts(['sessions', 'todos', 'reminders']);
+    }
+  } catch (_) {}
+  const payload = _buildCustomerBriefPayload(studentId);
+  if (!payload || payload.summaryText.length < 20) {
+    button.disabled = false;
+    return say('اطلاعات کافی در پرونده برای خلاصه‌سازی ثبت نشده است.', 'var(--amber)');
+  }
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/customer-brief', {
+      method: 'POST',
+      timeoutMs: 58000,
+      body: JSON.stringify({ summary_text: payload.summaryText }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  if (!status.isConnected) return;
+  button.disabled = false;
+  if (!res?.ok || !body || !body.overview || !body.opener) {
+    const msg = body?.error === 'pii_not_allowed'
+      ? 'در متن پرونده شماره تماس یا ایمیل شناسایی شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'پرونده را دستی مرور کن');
+    return say(msg, 'var(--red)');
+  }
+  say('', '');
+  const warnHtml = body.new_numbers
+    ? `<div class="weekly-brief-num-warn">⚠️ در پاسخ عددی دیده شد که در خلاصه پرونده نبود؛ پیش از تماس بررسی کن.</div>`
+    : '';
+  const sid = Number(studentId);
+  out.innerHTML = `${warnHtml}
+    <div class="customer-brief-card">
+      <div class="customer-brief-row"><strong>📌 وضعیت کلی:</strong> <span>${escapeHtml(body.overview)}</span></div>
+      ${body.open_topic ? `<div class="customer-brief-row"><strong>🔁 موضوع باز:</strong> <span>${escapeHtml(body.open_topic)}</span></div>` : ''}
+      ${body.watch_out ? `<div class="customer-brief-row is-warn"><strong>⚠️ نکته حساس:</strong> <span>${escapeHtml(body.watch_out)}</span></div>` : ''}
+      <div class="customer-brief-opener"><strong>💬 پیشنهاد شروع تماس:</strong> <span>${escapeHtml(body.opener)}</span></div>
+      <div class="customer-brief-actions">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerMessage(${sid})">💬 پیام به مشتری</button>
+        ${typeof _teamCanWriteOwnerStudents === 'function' && _teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${sid})">📞 ثبت پیگیری</button>` : ''}
+      </div>
+    </div>`;
+  button.textContent = '🔄 خلاصه مجدد';
+}
