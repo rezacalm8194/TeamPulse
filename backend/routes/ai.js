@@ -14,6 +14,7 @@ const { invoiceVoice } = require('../utils/aiInvoiceVoice');
 
 const { invoiceTemplateFromPhoto } = require('../utils/aiInvoiceTemplate');
 const { weeklyFinanceBrief } = require('../utils/aiFinanceBrief');
+const { habitCoach } = require('../utils/aiHabitCoach');
 
 const ai = createAiService(db);
 const jobs = createAiJobs();
@@ -73,5 +74,6 @@ router.post('/visit-note', auth, handle(req => visitNote(ai, req.user, req.body)
 router.post('/customer-message', auth, handle(req => customerMessage(ai, req.user, req.body)));
 router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)));
 router.post('/weekly-finance-brief', auth, handle(req => weeklyFinanceBrief(ai, req.user, req.body)));
+router.post('/habit-coach', auth, handle(req => habitCoach(ai, req.user, req.body)));
 
 module.exports = router;
