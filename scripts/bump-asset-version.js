@@ -38,35 +38,57 @@ function readAssetV(source) {
   return m ? m[1] : '';
 }
 
+const RETRYABLE_WRITE_CODES = new Set(['UNKNOWN', 'EBUSY', 'EPERM', 'EACCES']);
+const RETRY_DELAYS_MS = [50, 100, 150, 250, 400];
+
+function sleepSync(ms) {
+  const buf = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(buf, 0, 0, ms);
+}
+
+function writeFileIfChanged(file, next, prev, deps = {}) {
+  if (next === prev) return false;
+  const write = deps.writeFileSync || fs.writeFileSync;
+  const sleep = deps.sleepSync || sleepSync;
+  const delays = deps.retryDelays || RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      write(file, next);
+      return true;
+    } catch (err) {
+      if (!RETRYABLE_WRITE_CODES.has(err?.code) || attempt >= delays.length) throw err;
+      sleep(delays[attempt]);
+    }
+  }
+}
+
 function updateAppJs(version) {
   const file = path.join(ROOT, 'app.js');
-  let text = fs.readFileSync(file, 'utf8');
-  text = text.replace(/^const TP_ASSET_V = 'tp[a-f0-9]+';/m, `const TP_ASSET_V = '${version}';`);
-  fs.writeFileSync(file, text);
+  const prev = fs.readFileSync(file, 'utf8');
+  const next = prev.replace(/^const TP_ASSET_V = 'tp[a-f0-9]+';/m, `const TP_ASSET_V = '${version}';`);
+  return writeFileIfChanged(file, next, prev);
 }
 
 function updateSw(version) {
   const file = path.join(ROOT, 'sw.js');
   const cache = `team-pulse-static-v${version.replace(/^tp/, '')}`;
-  let text = fs.readFileSync(file, 'utf8');
-  text = text.replace(/^const CACHE = 'team-pulse-static-v[a-f0-9]+';/m, `const CACHE = '${cache}';`);
-  fs.writeFileSync(file, text);
+  const prev = fs.readFileSync(file, 'utf8');
+  const next = prev.replace(/^const CACHE = 'team-pulse-static-v[a-f0-9]+';/m, `const CACHE = '${cache}';`);
+  return writeFileIfChanged(file, next, prev);
 }
 
 function updateAppHtml(version) {
   const file = path.join(ROOT, 'app.html');
-  let text = fs.readFileSync(file, 'utf8');
-  text = text.replace(/(\/(?:app\.css|app\.js|app-allocations\.js|tp-inline-bind\.js)\?v=)tp[a-f0-9]+/g, `$1${version}`);
-  fs.writeFileSync(file, text);
+  const prev = fs.readFileSync(file, 'utf8');
+  const next = prev.replace(/(\/(?:app\.css|app\.js|app-allocations\.js|tp-inline-bind\.js)\?v=)tp[a-f0-9]+/g, `$1${version}`);
+  return writeFileIfChanged(file, next, prev);
 }
 
 function main() {
   const version = contentVersion();
   const prev = readAssetV(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'));
-  updateAppJs(version);
-  updateSw(version);
-  updateAppHtml(version);
-  if (prev === version) {
+  const changed = [updateAppJs(version), updateSw(version), updateAppHtml(version)].some(Boolean);
+  if (prev === version && !changed) {
     console.log(`[bump-asset-version] unchanged ${version}`);
   } else {
     console.log(`[bump-asset-version] ${prev || '(none)'} -> ${version}`);
@@ -77,4 +99,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { contentVersion, listAssetFiles, ROOT };
+module.exports = { contentVersion, listAssetFiles, writeFileIfChanged, ROOT };
