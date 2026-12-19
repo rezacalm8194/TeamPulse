@@ -8394,3 +8394,59 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
   .staff-hub-btn { flex-direction: column; gap: 2px; min-height: 48px; padding-block: 5px; padding-inline: 4px; font-size: 10.5px; }
   .staff-hub-badge { min-inline-size: 16px; block-size: 16px; font-size: 9.5px; }
 }
+
+/* نوار فیلتر سریع و سوئیچ نمای سرنخ‌ها و بایگانی */
+.archive-quick-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block: 6px 4px; }
+.archive-quick-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.archive-quick-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding-block: 5px; padding-inline: 11px; border-radius: 999px;
+  border: 1px solid var(--border2); background: var(--bg3); color: var(--text2);
+  font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+}
+.archive-quick-chip:hover { border-color: var(--accent); color: var(--text); }
+.archive-quick-chip.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.archive-quick-chip.is-warn:not(.is-active) { border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.1); color: var(--amber); }
+.archive-chip-cnt { font-size: 10.5px; opacity: .85; }
+.archive-view-switch { display: inline-flex; gap: 3px; padding: 3px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg3); }
+.archive-view-btn {
+  padding-block: 4px; padding-inline: 10px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text2); font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.archive-view-btn.is-active { background: var(--accent); color: #fff; }
+.archive-tel-link { color: var(--accent2); text-decoration: none; font-weight: 600; }
+.archive-tel-link:hover { text-decoration: underline; }
+.archive-followup-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 4px 6px; }
+.archive-followup-chips .btn { padding-block: 2px; padding-inline: 8px; font-size: 11px; min-height: 26px; }
+
+/* فیلتر وضعیت و گام سریع در اهداف */
+.goals-stat-btn { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; transition: background .15s; }
+.goals-stat-btn:hover { background: rgba(124,106,247,.08); }
+.goals-stat-btn.is-active { background: rgba(124,106,247,.16); }
+.goals-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 12px; }
+.goals-filter-chip {
+  padding-block: 6px; padding-inline: 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg2); color: var(--text2);
+  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+}
+.goals-filter-chip.is-active { border-color: var(--accent); background: rgba(124,106,247,.15); color: var(--accent2); }
+.goal-today-step-btn { flex-shrink: 0; white-space: nowrap; }
+.goal-today-step-done { flex-shrink: 0; font-size: 11.5px; font-weight: 800; color: var(--green); padding-block: 4px; padding-inline: 10px; border-radius: 999px; background: rgba(62,207,142,.14); white-space: nowrap; }
+
+/* نوار پیشرفت روزانه عادت‌ها */
+.habits-today-bar {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 14px;
+  padding-block: 12px; padding-inline: 14px; margin-block-end: 14px;
+}
+.habits-today-bar.is-all-done { border-color: rgba(62,207,142,.5); background: rgba(62,207,142,.07); }
+.habits-today-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-block-end: 8px; }
+.habits-today-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 13.5px; color: var(--text); }
+.habits-today-pct { font-size: 12px; font-weight: 800; color: var(--amber); padding-block: 1px; padding-inline: 8px; border-radius: 999px; background: rgba(251,191,36,.12); }
+.habits-today-bar.is-all-done .habits-today-pct { color: var(--green); background: rgba(62,207,142,.15); }
+.habits-today-track { block-size: 8px; border-radius: 999px; background: var(--bg4); overflow: hidden; }
+.habits-today-fill { block-size: 100%; border-radius: 999px; background: linear-gradient(90deg, #f59e0b, var(--green)); transition: width .3s ease; }
+@media (max-width: 600px) {
+  .archive-quick-bar { gap: 6px; }
+  .archive-view-switch { inline-size: 100%; }
+  .archive-view-btn { flex: 1; text-align: center; }
+}
