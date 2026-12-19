@@ -339,10 +339,18 @@ function saveInvoiceBranding(db, storageKey, input) {
   else if (typeof current.voice_product_names === 'boolean') details.voice_product_names = current.voice_product_names;
   if (Object.hasOwn(input, 'template')) details.template = chosenInvoiceTemplate(input.template);
   else if (current.template) details.template = current.template;
-  for (const key of ['name', 'phone', 'address', 'tax_id', 'account_name', 'footer']) {
+  for (const key of ['name', 'tagline', 'phone', 'website', 'address', 'tax_id', 'reg_no', 'bank_name', 'account_name', 'footer']) {
     const value = typeof input[key] === 'string' ? input[key].trim().slice(0, 1000) : '';
     if (value) details[key] = value;
   }
+  const postalCode = String(input.postal_code || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/[\s-]/g, '');
+  if (postalCode && !/^\d{10}$/.test(postalCode)) invalid('invalid_invoice_postal_code');
+  if (postalCode) details.postal_code = postalCode;
+  const accountNumber = String(input.account_number || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/\s+/g, '');
+  if (accountNumber && !/^[\d./-]{4,40}$/.test(accountNumber)) invalid('invalid_invoice_account_number');
+  if (accountNumber) details.account_number = accountNumber;
   for (const key of ['card', 'iban']) {
     const value = String(input[key] || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
       .replace(/[\s-]/g, '').toUpperCase();
@@ -350,6 +358,7 @@ function saveInvoiceBranding(db, storageKey, input) {
     if (value && !pattern.test(value)) invalid('invalid_invoice_' + key);
     if (value) details[key] = value;
   }
+  details.show_account = input.show_account === true;
   details.show_card = input.show_card === true;
   details.show_iban = input.show_iban === true;
   if (!input.remove_logo) details.logo_hash = current.logo_hash;
@@ -369,8 +378,13 @@ function transactInvoice(db, storageKey, actorId, action, input) {
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
     if (!data?.meta?.modules?.invoices) invalid('invoice_module_disabled', 403);
-    if (action === 'branding') return { branding: invoiceBranding(db, storageKey),
-      next: invoiceNextNumbers(db, storageKey, data.invoices) };
+    if (action === 'branding') {
+      const branding = invoiceBranding(db, storageKey);
+      const logo = branding.logo_hash
+        ? db.prepare('SELECT image FROM workspace_invoice_logos WHERE storage_key=? AND hash=?').get(storageKey, branding.logo_hash)?.image || ''
+        : '';
+      return { branding, logo, next: invoiceNextNumbers(db, storageKey, data.invoices) };
+    }
     if (action === 'set-next-number') {
       const { kind, number } = input;
       if (!['final', 'quote'].includes(kind) || !Number.isSafeInteger(number) || number > 999999999 ||
