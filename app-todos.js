@@ -4506,6 +4506,10 @@ function renderTodoList(options = {}) {
     if (typeof _studentTodosRefresh === 'function') _studentTodosRefresh();
     return;
   }
+  if (typeof currentPage !== 'undefined' && currentPage === 'staff' && window._staffHubTab === 'tasks') {
+    if (typeof renderStaff === 'function') renderStaff();
+    return;
+  }
   const _renderT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   window._todoRenderRowCount = 0;
   _todosInit();
