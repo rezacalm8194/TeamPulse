@@ -4821,7 +4821,6 @@ function renderTodoList(options = {}) {
     window._tpTodayHeadInfo = { date: _tpViewDay, done: _dItems.filter(t => t.done).length + _dSh.done, total: _dItems.length + _dSh.total, title: _isTomorrow ? 'فردا' : jalaliWeekdayName(_tpViewDay) };
   }
   html += _tpTodoHeaderHtml(_tpViewDay);
-  if (!isGuestList && _todoCanCreateForStaff('')) html += _tpTodoInlineQuickAddHtml(_tpViewDay);
   html += _tpTodoDayExtrasHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
@@ -10670,10 +10669,15 @@ function _tpTodoCalToggleCollapsed() {
   renderTodoList();
 }
 function _tpTodoOverlapIds(items) {
+  const parseHm = v => {
+    const clean = String(v || '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    const m = /^(\d{1,2}):(\d{2})/.exec(clean.trim());
+    return m ? (+m[1]) * 60 + (+m[2]) : -1;
+  };
   const timed = (items || [])
     .filter(t => t && !t.done && !t._isRepeatPreview && t.time)
     .map(t => {
-      const start = _tpHm(t.time);
+      const start = parseHm(t.time);
       const dur = Math.max(Number(_todoDurationMinutes(t) || 30), 15);
       return { id: t.id, start, end: start + dur };
     })
@@ -10693,52 +10697,6 @@ function _tpTodoOverlapIds(items) {
 function _tpTodoQuickDefer(event, id) {
   if (event) event.stopPropagation();
   _resolveTodoMenuAction(id, 'move_tomorrow');
-}
-function _tpTodoInlineQuickAddHtml(selDay) {
-  const isToday = _jalaliKey(selDay) === _jalaliKey(_todayJalaliStr());
-  const dayLbl = isToday ? 'امروز' : DateService.disp(selDay);
-  return `<div class="tp-inline-qa">
-    <input type="text" class="form-input tp-inline-qa-input" id="tp-inline-qa-input" autocomplete="off"
-      placeholder="+ کار سریع برای ${escapeHtml(dayLbl)} بنویس (مثلاً: تماس با رضا ساعت ۱۶) و Enter بزن..."
-      aria-label="افزودن سریع کار" onkeydown="_tpTodoInlineQuickKey(event)">
-    <button type="button" class="btn btn-primary btn-sm tp-inline-qa-btn" onclick="_tpTodoInlineQuickSubmit()" title="ثبت سریع کار">+</button>
-  </div>`;
-}
-function _tpTodoInlineQuickKey(event) {
-  if (event && event.key === 'Enter') {
-    event.preventDefault();
-    _tpTodoInlineQuickSubmit();
-  }
-}
-function _tpTodoInlineQuickSubmit() {
-  const input = document.getElementById('tp-inline-qa-input');
-  const raw = String(input?.value || '').trim();
-  if (!raw) return;
-  _todosInit();
-  const selDay = _tpTodoSelectedDay() || _todayJalaliStr();
-  let parsed = [];
-  try {
-    if (typeof _parseQuickTodos === 'function') parsed = _parseQuickTodos(raw, { defaultDate: selDay }) || [];
-  } catch (e) {}
-  if (!parsed.length) parsed = [{ title: raw, date_jalali: selDay, time: '' }];
-  const activeCat = _tpTodoCat && _tpTodoCat !== 'all' ? _tpTodoCat : '';
-  parsed.forEach(item => {
-    _quickAddTodo(String(item.title || raw).trim(), {
-      note: item.note || '',
-      date_jalali: item.date_jalali || selDay,
-      time: item.time || '',
-      duration_min: item.duration_min || item.duration || undefined,
-      category: item.category || activeCat || undefined,
-      repeat: item.repeat || 'none',
-      weekdays: item.weekdays || '',
-      remind_min: item.remind_min || 0,
-      silent: true,
-    });
-  });
-  _save(true, { scheduleServerSync: false });
-  if (input) input.value = '';
-  showToast(parsed.length > 1 ? `✓ ${fa(parsed.length)} کار ثبت شد` : `✓ ${parsed[0].title || raw}`, 'success');
-  renderTodoList();
 }
 
 function _tpTodoCalPanelHtml() {
