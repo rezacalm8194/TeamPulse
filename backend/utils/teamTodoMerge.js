@@ -102,6 +102,19 @@ function todoAssignedToBusinessStaff(todo, data) {
   );
 }
 
+// An unassigned todo (no staff id and no assignee email) belongs to the
+// workspace owner's «کارهای من» list. Teammates with todo_create_others or
+// todo_manage_staff may create tasks directly for the owner.
+function todoAssignedToOwner(todo) {
+  if (!todo || typeof todo !== 'object') return false;
+  const hasId = [todo.assignee_id, todo.assigneeId, todo.staff_id, todo.staffId]
+    .some(v => v != null && String(v).trim() !== '');
+  if (hasId) return false;
+  const hasEmail = [todo.assignee_email, todo.assigneeEmail]
+    .some(v => v != null && String(v).trim() !== '');
+  return !hasEmail;
+}
+
 function todoRootId(todo) {
   return todo?.recurrence_parent_id ||
     todo?.recurring_parent_id ||
@@ -713,7 +726,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       const mine = todoAssignedToMember(todo, memberEmail, ownStaffIds);
       if (mine) {
         if (!permissions.includes('todo_create_self') && !isSnapshot) return;
-      } else if (!(canCreateOthers && !isCompletionSnapshot(todo) && todoAssignedToBusinessStaff(todo, previousData))) {
+      } else if (!(canCreateOthers && !isCompletionSnapshot(todo) && (todoAssignedToBusinessStaff(todo, previousData) || todoAssignedToOwner(todo)))) {
         return;
       }
       if (isCompletionSnapshot(todo) && existingSnapshotKeys.has(completionSnapshotKey(todo))) return;
@@ -791,6 +804,7 @@ module.exports = {
   ownStaffIdsForGrant,
   attachClaimedStaffId,
   todoAssignedToMember,
+  todoAssignedToOwner,
   todoRootId,
   todoSharedWith,
   todoVisibleToTeamMember,

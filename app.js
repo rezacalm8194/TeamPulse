@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp37fad7740b';
+const TP_ASSET_V = 'tpf3681ce715';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -10574,9 +10574,12 @@ function _todoSessionStaff() {
 }
 function _todoCanCreateForStaff(staffId) {
   if (!_isTeamGuest()) return true;
+  const sid = String(staffId || '');
+  if (sid === '__owner__') return _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
   const ownStaff = _todoSessionStaff();
   const ownId = ownStaff ? String(ownStaff.id) : '';
-  if (staffId && ownId && String(staffId) !== ownId) return _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
+  if (sid && (!ownId || sid !== ownId)) return _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
+  if (!sid) return _teamPerm('todo_create_self') || _teamPerm('todo_create_others') || _teamPerm('todo_manage_staff');
   return _teamPerm('todo_create_self') || _teamPerm('todo_manage_staff');
 }
 function _teamDefaultPage() {
