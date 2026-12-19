@@ -1,11 +1,13 @@
-// TeamPulse deferred UI — suppliers (تامین‌کنندگان), buys, payments, debts.
+// TeamPulse deferred UI — Supply & Services (تأمین و خدمات): catalog, suppliers, buys, payments & debts.
 // Loaded when the suppliers page opens.
 
-var _suppliersTab = 'suppliers';
+var _suppliersTab = 'catalog';
+var _suppliersCatalogFilter = 'all';
 window._suppliersBuysHistoryView = window._suppliersBuysHistoryView || { range: 'all' };
 var _suppliersCategoryFilter = '';
 var _suppliersListRenderKey = '';
 var _suppliersListShown = {
+  catalog: 40,
   buys: typeof PAYMENTS_LIST_CHUNK === 'number' ? PAYMENTS_LIST_CHUNK : 12,
   payments: typeof PAYMENTS_LIST_CHUNK === 'number' ? PAYMENTS_LIST_CHUNK : 12,
   suppliers: typeof STUDENT_LIST_CHUNK === 'number' ? STUDENT_LIST_CHUNK : 20,
@@ -67,33 +69,40 @@ function suppliersInlineSearchHtml(search, placeholder) {
 }
 
 function suppliersTabsHtml(tab) {
-  const tabs = [
-    ['suppliers', '🏭 تامین‌کنندگان'],
-    ['buys', '🛍 خریدها'],
-    ['payments', '💸 پرداخت‌ها'],
-    ['debts', 'حساب‌ها'],
-  ];
-  const active = tab === 'inbox' ? 'debts' : tab;
+  const tabs = [['catalog', '📦 کالا و خدمات']];
+  if (_suppliersModuleOn()) {
+    tabs.push(
+      ['suppliers', '🏭 تأمین‌کنندگان'],
+      ['buys', '🛍 خریدها'],
+      ['payments', '💳 پرداخت و مانده']
+    );
+  }
+  const active = (tab === 'debts' || tab === 'inbox') ? 'payments' : tab;
   const btns = tabs.map(([id, label]) =>
     `<button type="button" class="${active === id ? 'active' : ''}" role="tab" aria-selected="${active === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
   ).join('');
   return `<div class="payments-toolbar account-tabs-toolbar">
-    <div class="payments-segmented" role="tablist" aria-label="تامین‌کنندگان">
+    <div class="payments-segmented" role="tablist" aria-label="تأمین و خدمات">
       ${btns}
     </div>
   </div>`;
 }
 
 function supplierAccountTabsHtml(tab) {
-  return `<div class="payments-toolbar account-tabs-toolbar">
-    <div class="payments-segmented" role="tablist" aria-label="حساب‌های تأمین‌کنندگان">
-      <button type="button" class="${tab === 'debts' ? 'active' : ''}" role="tab" aria-selected="${tab === 'debts'}" onclick="_tpSuppliersTab('debts')">مانده حساب‌ها</button>
-      <button type="button" class="${tab === 'inbox' ? 'active' : ''}" role="tab" aria-selected="${tab === 'inbox'}" onclick="_tpSuppliersTab('inbox')">صورتحساب‌های دریافتی <span id="supplier-inbox-count" class="pl-badge" hidden></span></button>
+  return `<div class="payments-toolbar account-tabs-toolbar sup-sub-toolbar">
+    <div class="payments-segmented" role="tablist" aria-label="پرداخت و مانده تأمین‌کنندگان">
+      <button type="button" class="${tab === 'payments' ? 'active' : ''}" role="tab" aria-selected="${tab === 'payments'}" onclick="_tpSuppliersTab('payments')">💸 پرداخت‌ها</button>
+      <button type="button" class="${tab === 'debts' ? 'active' : ''}" role="tab" aria-selected="${tab === 'debts'}" onclick="_tpSuppliersTab('debts')">📋 مانده حساب‌ها</button>
+      <button type="button" class="${tab === 'inbox' ? 'active' : ''}" role="tab" aria-selected="${tab === 'inbox'}" onclick="_tpSuppliersTab('inbox')">📥 صورتحساب‌های دریافتی <span id="supplier-inbox-count" class="pl-badge" hidden></span></button>
     </div>
   </div>`;
 }
 
 function suppliersTopbarHtml(tab, search) {
+  if (tab === 'catalog') {
+    return `${suppliersInlineSearchHtml(search, 'جستجو در کالاها و خدمات…')}
+      <button class="btn btn-primary" type="button" onclick="_supFocusNewCatalogItem()"><span class="btn-icon">+</span><span> کالا / خدمت جدید</span></button>`;
+  }
   if (tab === 'suppliers') {
     return `${suppliersInlineSearchHtml(search, 'جستجو با نام تامین‌کننده…')}
       <button class="btn btn-primary" type="button" onclick="openAddSupplierStudent()"><span class="btn-icon">+</span><span> تامین‌کننده جدید</span></button>`;
@@ -105,10 +114,48 @@ function suppliersTopbarHtml(tab, search) {
   return '';
 }
 
+function _supFocusNewCatalogItem() {
+  const el = document.getElementById('svc-cat-new-label');
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.focus();
+  }
+}
+
+function _setSuppliersCatalogFilter(filter) {
+  const allowed = ['all', 'service', 'product', 'noprice', 'lowmargin'];
+  _suppliersCatalogFilter = allowed.includes(filter) ? filter : 'all';
+  _suppliersListRenderKey = '';
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+async function _deleteCatalogItem(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  const name = pt ? pt.label : 'این مورد';
+  if (!await tpConfirm(`«${name}» حذف شود؟`, { danger: true })) return;
+  const res = await window.api.packageTypes.delete(id);
+  if (!res?.ok) {
+    showToast(res?.error || 'این مورد در سوابق استفاده شده و قابل حذف نیست', 'error');
+    return;
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  showToast('حذف شد ✓', 'success');
+  await renderSuppliers(currentSuppliersSearch());
+}
+
+async function _mergeCatalogDuplicatesFromHub() {
+  if (typeof mergeDuplicatePkgTypes === 'function') {
+    await mergeDuplicatePkgTypes();
+    if (currentPage === 'suppliers' && _suppliersTab === 'catalog') {
+      await renderSuppliers(currentSuppliersSearch());
+    }
+  }
+}
+
 function _tpSuppliersTab(tab, keepSearch) {
-  const next = tab || 'suppliers';
-  if (!['suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
-  _suppliersTab = next;
+  const next = tab || 'catalog';
+  if (!['catalog', 'suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
+  _suppliersTab = (!_suppliersModuleOn() && next !== 'catalog') ? 'catalog' : next;
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
   if (currentPage === 'suppliers') renderSuppliers(search);
@@ -430,7 +477,7 @@ function _renderSuppliersPaymentsTab(search) {
   const buildLayout = typeof _buildIncomeMonthLayout === 'function' ? _buildIncomeMonthLayout : null;
   const colSpan = showMoney ? 7 : 5;
 
-  let html = `${suppliersTabsHtml('payments')}<div class="table-card tbl-responsive supplier-payments-table">
+  let html = `${suppliersTabsHtml('payments')}${supplierAccountTabsHtml('payments')}<div class="table-card tbl-responsive supplier-payments-table">
     <div class="table-header payments-history-header" style="flex-wrap:wrap;gap:8px">
       <span class="title">💸 پرداخت به تامین‌کنندگان (${fa(expenses.length)} مورد)</span>
       <button class="btn btn-primary btn-sm" type="button" title="پرداخت جدید" onclick="openSupplierPaymentModal()">+</button>
@@ -524,14 +571,207 @@ function _renderSuppliersDebtsTab(search) {
   return html;
 }
 
+async function _renderSuppliersCatalogTab(search) {
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const showBuys = _suppliersModuleOn() && canFinance;
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const lastBuys = showBuys && typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  const policy = canFinance && typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const slowState = typeof _serviceCatalogSlowState === 'function'
+    ? _serviceCatalogSlowState(canFinance, lastBuys, window._svcSlowThresholdDays || 90)
+    : { items: [], byId: new Map(), html: '' };
+  const orphanGroups = typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [];
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+
+  // آمار فروش واقعی هر قلم از روی پکیج‌های ثبت‌شده
+  const salesStats = new Map();
+  for (const pkg of (_db.packages || [])) {
+    if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void') continue;
+    const key = String(pkg.type_id ?? '');
+    if (!key) continue;
+    const prev = salesStats.get(key) || { count: 0, total: 0 };
+    prev.count += 1;
+    prev.total += Number(pkg.total_amount || 0);
+    salesStats.set(key, prev);
+  }
+  const supplierNameById = id => {
+    if (!id) return '';
+    const s = (_db.students || []).find(x => String(x.id) === String(id));
+    return s ? [s.name, s.lname].filter(Boolean).join(' ').trim() : '';
+  };
+
+  let serviceCount = 0, productCount = 0, noPriceCount = 0, lowMarginCount = 0, totalSalesCount = 0;
+  let topSeller = null;
+  const enriched = (PKG_TYPES || []).map(pt => {
+    const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
+    const price = _pkgTypePrice(pt.price);
+    const buyInfo = lastBuys.get(String(pt.id));
+    const marginState = canFinance && typeof _serviceCatalogMarginState === 'function'
+      ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct)
+      : { rowClass: '', html: '' };
+    const slowInfo = slowState.byId.get(String(pt.id));
+    const stat = salesStats.get(String(pt.id)) || { count: 0, total: 0 };
+    if (kind === 'service') serviceCount++;
+    else if (kind === 'product') productCount++;
+    if (!(price > 0)) noPriceCount++;
+    if (marginState.rowClass) lowMarginCount++;
+    totalSalesCount += stat.count;
+    if (stat.count > 0 && (!topSeller || stat.count > topSeller.count)) {
+      topSeller = { label: pt.label, count: stat.count, total: stat.total };
+    }
+    return { pt, kind, price, buyInfo, marginState, slowInfo, stat };
+  });
+
+  const q = String(search || '').trim().toLowerCase();
+  const activeFilter = _suppliersCatalogFilter || 'all';
+  const filtered = enriched.filter(row => {
+    if (q && !String(row.pt.label || '').toLowerCase().includes(q)) return false;
+    if (activeFilter === 'service') return row.kind === 'service';
+    if (activeFilter === 'product') return row.kind === 'product';
+    if (activeFilter === 'noprice') return !(row.price > 0);
+    if (activeFilter === 'lowmargin') return !!row.marginState.rowClass;
+    return true;
+  });
+
+  const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
+    <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
+    ${orphanGroups.map(g => `
+      <div class="svc-orphan-group">
+        <div class="svc-orphan-head">
+          <span>شناسه ${escapeHtml(g.type_id)} · ${fa(g.count)} فروش</span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openRelinkOrphanPackageType('${_tpOnclickStr(g.type_id)}')">وصل کردن به…</button>
+        </div>
+        ${g.aliasHint ? `<div class="svc-orphan-alias" style="font-size:11px;color:var(--amber);margin-top:4px">${escapeHtml(g.aliasHint)}</div>` : ''}
+        <div class="svc-orphan-meta" style="font-size:11px;color:var(--text3)">${escapeHtml((g.students || []).slice(0, 4).join('، ') || '—')}${g.students?.length > 4 ? ` و ${fa(g.students.length - 4)} نفر دیگر` : ''}${g.sampleNote ? ` · ${escapeHtml(g.sampleNote)}` : ''}</div>
+      </div>`).join('')}
+  </div>` : '';
+
+  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined
+    ? `<div class="service-price-margin-banner">${_isTeamGuest()
+        ? 'حداقل سود قابل قبول در تنظیمات وارد نشده است.'
+        : `برای دیدن قیمت پیشنهادی کالاها، حداقل سود را <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">در تنظیمات وارد کن</button>.`
+      }</div>`
+    : '';
+
+  const splitHint = (serviceCount || productCount)
+    ? `${fa(serviceCount)} خدمت · ${fa(productCount)} کالا`
+    : 'نوع خدمت/کالا اختیاری است';
+
+  const kpiHtml = `<div class="sup-cat-kpis">
+    <button type="button" class="sup-cat-kpi${activeFilter === 'all' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('all')">
+      <span>کل اقلام</span>
+      <strong>${fa(PKG_TYPES.length)}</strong>
+      <small>${escapeHtml(splitHint)}</small>
+    </button>
+    <button type="button" class="sup-cat-kpi${noPriceCount ? ' is-warn' : ''}${activeFilter === 'noprice' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('noprice')">
+      <span>بدون قیمت</span>
+      <strong>${fa(noPriceCount)}</strong>
+      <small>${noPriceCount ? 'کلیک برای تکمیل قیمت' : 'همه قیمت دارند ✓'}</small>
+    </button>
+    ${lastBuys.size > 0 && canFinance ? `
+    <button type="button" class="sup-cat-kpi${lowMarginCount ? ' is-danger' : ' is-ok'}${activeFilter === 'lowmargin' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('lowmargin')">
+      <span>هشدار سود</span>
+      <strong>${fa(lowMarginCount)}</strong>
+      <small>${lowMarginCount ? 'زیر قیمت خرید یا حداقل سود' : 'حاشیه سودها سالم است ✓'}</small>
+    </button>` : `
+    <div class="sup-cat-kpi">
+      <span>فروش ثبت‌شده</span>
+      <strong>${fa(totalSalesCount)}</strong>
+      <small>مجموع دفعات فروش اقلام</small>
+    </div>`}
+    <div class="sup-cat-kpi">
+      <span>پرفروش‌ترین</span>
+      <strong>${topSeller ? escapeHtml(topSeller.label) : '—'}</strong>
+      <small>${topSeller ? `${fa(topSeller.count)} بار فروش${canFinance && topSeller.total > 0 ? ' · ' + fmt(topSeller.total) + ' ' + escapeHtml(mainCur) : ''}` : 'هنوز فروشی ثبت نشده'}</small>
+    </div>
+  </div>`;
+
+  const filterChips = [
+    ['all', `همه (${fa(PKG_TYPES.length)})`],
+    ['service', `✨ خدمات (${fa(serviceCount)})`],
+    ['product', `📦 کالاها (${fa(productCount)})`],
+    ['noprice', `بدون قیمت (${fa(noPriceCount)})`],
+    ...(lastBuys.size > 0 && canFinance ? [['lowmargin', `⚠️ سود پایین (${fa(lowMarginCount)})`]] : []),
+  ].map(([k, lbl]) => `<button type="button" class="chip${activeFilter === k ? ' active' : ''}" onclick="_setSuppliersCatalogFilter('${k}')">${lbl}</button>`).join('');
+
+  const addBoxHtml = `<div class="sup-cat-add-card" id="sup-cat-add-box">
+    <div class="sup-cat-add-title">➕ افزودن کالا یا خدمت جدید</div>
+    <div class="service-price-add sup-cat-add-row">
+      <input class="form-input" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
+      ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
+      ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
+      <div class="service-price-amount">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" placeholder="قیمت (${escapeHtml(mainCur)})">
+      </div>
+      <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ">
+      <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
+    </div>
+  </div>`;
+
+  const rowsHtml = filtered.length ? filtered.map(({ pt, kind, price, buyInfo, marginState, slowInfo, stat }) => {
+    const hint = _pkgTypeUnitHint(pt);
+    const kindBadge = kind === 'service'
+      ? '<span class="sup-kind-pill is-service">✨ خدمت</span>'
+      : kind === 'product'
+        ? '<span class="sup-kind-pill is-product">📦 کالا</span>'
+        : '';
+    const buySup = buyInfo?.supplier_id ? supplierNameById(buyInfo.supplier_id) : '';
+    const salesMeta = stat.count > 0
+      ? `<span class="sup-cat-stat">🛒 ${fa(stat.count)} فروش${canFinance && stat.total > 0 ? ` · ${fmt(stat.total)} ${escapeHtml(mainCur)}` : ''}</span>`
+      : '<span class="sup-cat-stat is-muted">بدون فروش ثبت‌شده</span>';
+    const buyMeta = buyInfo
+      ? `<span class="sup-cat-stat">🏷 آخرین خرید: <strong>${fmt(buyInfo.price)}</strong>${buySup ? ` (${escapeHtml(buySup)})` : ''}</span>`
+      : '';
+    const slowChip = slowInfo
+      ? `<span class="service-margin-badge is-slow">کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)</span>`
+      : '';
+    const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : (stat.count > 0);
+    return `<div class="service-price-row sup-cat-row${marginState.rowClass}" data-service-row="${pt.id}">
+      <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ" onchange="saveServiceProductColor(${pt.id}, this.value)">
+      <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
+      ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml(pt, { onchange: `saveServiceProductKind(${pt.id}, this.value)` }) : ''}
+      ${_pkgUnitSelectHtml(pt, {
+        onchange: `onPkgUnitKindChange(this);saveServiceProductUnit(${pt.id}, this)`,
+        customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
+      })}
+      <div class="service-price-amount">
+        <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+      </div>
+      ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<span class="sup-cat-lock" title="در سوابق فروش استفاده شده">🔒</span>'}
+      <div class="sup-cat-meta-bar">
+        ${kindBadge}${salesMeta}${buyMeta}${slowChip}
+      </div>
+      ${marginState.html}
+    </div>`;
+  }).join('') : `<div class="empty" style="padding:28px 12px"><span>📦</span>${PKG_TYPES.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن'}</div>`;
+
+  return `${suppliersTabsHtml('catalog')}
+    ${kpiHtml}
+    ${orphanSection}
+    ${unsetMarginBanner}
+    ${slowState.html}
+    <div class="table-card sup-cat-card">
+      <div class="sup-cat-head">
+        <div class="chip-bar sup-cat-chips">${filterChips}</div>
+        <div class="sup-cat-tools">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود از اکسل</button>
+          ${canFinance && typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openRenewalPriceIncrease()">📈 افزایش قیمت تمدیدها</button>' : ''}
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
+        </div>
+      </div>
+      ${addBoxHtml}
+      <div class="service-price-list sup-cat-list">${rowsHtml}</div>
+    </div>`;
+}
+
 async function renderSuppliers(search) {
   if (currentPage !== 'suppliers') return;
-  if (!_suppliersModuleOn()) {
-    updateTopbarActions('');
-    setContent(`<div class="empty" style="padding:48px"><span>🏭</span>ماژول تامین‌کنندگان غیرفعال است</div>`);
-    return;
+  let tab = _suppliersTab || 'catalog';
+  if (!_suppliersModuleOn() && tab !== 'catalog') {
+    tab = 'catalog';
+    _suppliersTab = 'catalog';
   }
-  const tab = _suppliersTab || 'suppliers';
   updateTopbarActions(suppliersTopbarHtml(tab, search));
   if (tab === 'inbox') {
     setContent(`${suppliersTabsHtml('inbox')}${supplierAccountTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
@@ -548,7 +788,15 @@ async function renderSuppliers(search) {
   }
 
   try {
-    if (typeof _ensureCompleteBusinessParts === 'function') {
+    if (tab === 'catalog') {
+      await _tpEnsureChunk('app-finance.js');
+      if (typeof _ensureCompleteBusinessParts === 'function') {
+        await _ensureCompleteBusinessParts(['packages', 'reminders', 'students', ...(_suppliersModuleOn() ? ['purchases'] : [])]);
+      } else if (typeof _ensureBusinessPartLoaded === 'function') {
+        await _ensureBusinessPartLoaded('packages');
+        if (_suppliersModuleOn()) await _ensureBusinessPartLoaded('purchases');
+      }
+    } else if (typeof _ensureCompleteBusinessParts === 'function') {
       if (tab === 'buys') await _ensureCompleteBusinessParts(['students', 'purchases']);
       else if (tab === 'payments') await _ensureCompleteBusinessParts(['students', 'expenses', 'financial_accounts']);
       else await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
@@ -564,23 +812,26 @@ async function renderSuppliers(search) {
   }
 
   let html = '';
-  if (tab === 'suppliers') html = _renderSuppliersTab(search);
+  if (tab === 'catalog') html = await _renderSuppliersCatalogTab(search);
+  else if (tab === 'suppliers') html = _renderSuppliersTab(search);
   else if (tab === 'buys') html = await _renderSuppliersBuysTab(search);
   else if (tab === 'payments') html = _renderSuppliersPaymentsTab(search);
   else if (tab === 'debts') html = _renderSuppliersDebtsTab(search);
-  else html = _renderSuppliersTab(search);
+  else html = await _renderSuppliersCatalogTab(search);
 
   // صورتحساب‌هایی که کسب‌وکارهای متصل برای این حساب فرستاده‌اند (app-partylinks.js)
-  try {
-    if (typeof _partyInboxBannerHtml === 'function') {
-      const banner = await _partyInboxBannerHtml();
-      if (currentPage !== 'suppliers') return;
-      if (banner) html = banner + html;
-    }
-  } catch (e) { /* offline */ }
+  if (_suppliersModuleOn()) {
+    try {
+      if (typeof _partyInboxBannerHtml === 'function') {
+        const banner = await _partyInboxBannerHtml();
+        if (currentPage !== 'suppliers') return;
+        if (banner) html = banner + html;
+      }
+    } catch (e) { /* offline */ }
+  }
 
   setContent(html);
-  if (tab === 'debts') {
+  if (tab === 'debts' || tab === 'payments') {
     _tpEnsureChunk('app-partylinks.js').then(() => window._plUpdateSupplierInboxCount?.()).catch(() => {});
   }
   if (search) {
