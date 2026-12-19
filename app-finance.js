@@ -474,15 +474,15 @@ async function openEditPayment(id, split = false) {
   const packages = await window.api.packages.getByStudent(p.student_id);
   const pkgOptions = paymentPackageOptionsHtml(packages, { includeNew: false, selectedId: p.package_id || null });
 
-  openModal(`✏️ ویرایش پرداخت — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
+  openModal(`✏️ ویرایش دریافت — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
     <div class="form-grid">
       <div class="form-group full">
-        <label class="form-label">ثبت این پرداخت بابت</label>
+        <label class="form-label">بابت</label>
         <select class="form-select" id="ep-pkg">${pkgOptions}</select>
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="ep-amount" inputmode="decimal" value="${Number(p.cheque?.amount ?? p.amount)}">
+        <input class="form-input amount-input" id="ep-amount" inputmode="decimal" value="${Number(p.cheque?.amount ?? p.amount)}" oninput="_syncReceiptAccountWarn('ep')">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
@@ -503,7 +503,8 @@ async function openEditPayment(id, split = false) {
       ${chequeFieldsHtml('ep', p.cheque, false)}
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
-        <select class="form-select" id="ep-account">${financialAccountOptionsHtml(p.account_id)}</select>
+        <select class="form-select" id="ep-account" onchange="_syncReceiptAccountWarn('ep')">${financialAccountOptionsHtml(p.account_id)}</select>
+        <span class="tp-field-warn" id="ep-account-warn" hidden></span>
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -516,6 +517,7 @@ async function openEditPayment(id, split = false) {
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _mountReceiptAllocation('ep', p.student_id, p, split);
+  if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('ep');
   initDatePickers();
 }
 
@@ -604,11 +606,189 @@ function confirmGeneralPurchaseStudent() {
   if (id) openNewPurchase(id);
 }
 
+function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
+  if (!buyInfo || !(buyInfo.price > 0) || typeof calculateProductMargin !== 'function') {
+    return { rowClass: '', html: '' };
+  }
+  const currency = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const calc = calculateProductMargin({
+    unitCost: buyInfo.price,
+    sellingPrice,
+    minMarginPct,
+    currency,
+  });
+  if (!calc) return { rowClass: '', html: '' };
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  const fmtPct = typeof _fmtMarginPct === 'function' ? _fmtMarginPct : n => String(Math.round(n * 10) / 10);
+  const pctUnit = t('٪', '%');
+  const parts = [];
+  if (calc.hasMinMargin && calc.suggestedPrice != null) {
+    parts.push(`<span>${t(
+      `پیشنهاد حداقل سود (${fmtPct(minMarginPct)}٪):`,
+      `Suggested (${fmtPct(minMarginPct)}% min):`
+    )} <strong>${fmt(calc.suggestedPrice)}</strong></span>`);
+  }
+  let rowClass = '';
+  if (calc.sellingPrice > 0) {
+    const mText = `${fmtPct(calc.marginPct)}${pctUnit}`;
+    if (calc.status === 'loss') {
+      rowClass = ' is-loss';
+      parts.push(`<span class="service-margin-badge is-loss">${t(`زیر قیمت خرید (${mText})`, `Below cost (${mText})`)}</span>`);
+    } else if (calc.belowMin) {
+      rowClass = ' is-low';
+      parts.push(`<span class="service-margin-badge is-low">${t(`کمتر از حداقل سود (${mText})`, `Below min margin (${mText})`)}</span>`);
+    } else {
+      parts.push(`<span class="service-margin-badge is-ok">${t(`سود ${mText}`, `Margin ${mText}`)}</span>`);
+    }
+  }
+  if (!parts.length) return { rowClass: '', html: '' };
+  return {
+    rowClass,
+    html: `<div class="service-price-margin-bar" data-service-margin-row="${ptId}">${parts.join('')}</div>`,
+  };
+}
+
+function _refreshServiceCatalogRowMargin(id, price) {
+  const rowEl = document.querySelector(`.service-price-row[data-service-row="${id}"]`);
+  if (!rowEl) return;
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  if (!canFinance) return;
+  const lastBuys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  const buyInfo = lastBuys.get(String(id));
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const state = _serviceCatalogMarginState(id, price, buyInfo, minMarginPct);
+  rowEl.classList.remove('is-low', 'is-loss');
+  if (state.rowClass) rowEl.classList.add(state.rowClass.trim());
+  const existing = rowEl.querySelector('.service-price-margin-bar');
+  if (!state.html) {
+    if (existing) existing.remove();
+    return;
+  }
+  if (existing) existing.outerHTML = state.html;
+  else rowEl.insertAdjacentHTML('beforeend', state.html);
+}
+
+function _serviceCatalogSlowState(canFinance, lastBuys, thresholdDays) {
+  if (!canFinance || !lastBuys || !lastBuys.size || typeof findSlowMovingProducts !== 'function') {
+    return { items: [], byId: new Map(), html: '' };
+  }
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  const daysThreshold = Math.max(1, Math.floor(Number(thresholdDays) || 90));
+  const todayDay = typeof _jalaliDayNum === 'function' && typeof _todayJalaliStr === 'function'
+    ? _jalaliDayNum(_todayJalaliStr())
+    : null;
+  if (todayDay == null) return { items: [], byId: new Map(), html: '' };
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const items = findSlowMovingProducts({
+    products: PKG_TYPES || [],
+    purchases: _db.purchases || [],
+    packages: _db.packages || [],
+    todayDayNum: todayDay,
+    thresholdDays: daysThreshold,
+    mainCurrency: mainCur,
+    jalaliDayNumFn: _jalaliDayNum,
+    resolveProductIdFn: item => {
+      if (item?.type_id != null && item.type_id !== '' && typeof _resolvePackageType === 'function') {
+        const pt = _resolvePackageType(item.type_id);
+        if (pt) return String(pt.id);
+      }
+      return '';
+    },
+  });
+  const byId = new Map(items.map(it => [String(it.productId), it]));
+  window._svcSlowCache = byId;
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const moneyRate = policy ? policy.money_cost_monthly_pct : undefined;
+  const fmtPct = typeof _fmtMarginPct === 'function' ? _fmtMarginPct : n => String(n);
+  const rateHint = typeof moneyRate === 'number' && Number.isFinite(moneyRate)
+    ? `<div class="svc-slow-policy">${t(`هزینه ماهانه خواب سرمایه (سیاست مالی): ${fmtPct(moneyRate)}٪`, `Monthly capital holding cost (policy): ${fmtPct(moneyRate)}%`)}</div>`
+    : `<div class="svc-slow-policy">${_isTeamGuest()
+        ? t('هزینه ماهانه پول در تنظیمات وارد نشده است.', 'Monthly cost of money is not set in Settings.')
+        : `${t('برای دیدن هزینه خواب سرمایه، هزینه ماهانه پول را', 'To see holding cost, set monthly cost of money')} <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">${t('در تنظیمات وارد کن', 'in Settings')}</button>.`
+      }</div>`;
+  const opts = [30, 60, 90, 180].map(d =>
+    `<option value="${d}"${d === daysThreshold ? ' selected' : ''}>${fmt(d)} ${t('روز', 'days')}</option>`
+  ).join('');
+  const canFollowup = typeof _canCreateFollowups === 'function' ? _canCreateFollowups() : true;
+  const activeBuyerCount = ids => {
+    const set = new Set((ids || []).map(String));
+    return (_db.students || []).filter(s => !s.archived && _isClientStudent(s) && set.has(String(s.id))).length;
+  };
+  const supplierNameOf = sid => {
+    if (!sid) return '';
+    const sup = (_db.students || []).find(s => String(s.id) === String(sid));
+    return sup ? [sup.name, sup.lname].filter(Boolean).join(' ').trim() : '';
+  };
+  const listHtml = items.length
+    ? items.map(it => {
+        const buyers = activeBuyerCount(it.buyerStudentIds);
+        const supName = supplierNameOf(it.lastSupplierId);
+        const ageText = it.neverSold
+          ? t(`از آخرین خرید (${fmt(it.daysSinceLastBuy)} روز پیش) فروشی ثبت نشده`, `No sales recorded since purchase (${fmt(it.daysSinceLastBuy)} days ago)`)
+          : t(`${fmt(it.daysSinceLastSale)} روز از آخرین فروش گذشته`, `${fmt(it.daysSinceLastSale)} days since last sale`);
+        return `<div class="svc-slow-item">
+          <div class="svc-slow-head">
+            <strong>${escapeHtml(it.productName)}</strong>
+            <span class="service-margin-badge is-slow">${t('کم‌فروش (تقریبی)', 'Slow-moving (approx.)')} · ${escapeHtml(ageText)}</span>
+          </div>
+          <ul class="svc-slow-tips">
+            <li>${buyers > 0
+              ? `${t(`مشتری‌هایی که قبلاً این را خریده‌اند: ${fmt(buyers)} نفر`, `Previous buyers: ${fmt(buyers)} customer(s)`)} ${canFollowup ? `<button type="button" class="invoice-credit-link" onclick="_openSlowProductFollowup('${_tpOnclickStr(it.productId)}')">${t('پیگیری گروهی', 'Group follow-up')}</button>` : ''}`
+              : t('مشتری قبلی فعالی برای این کالا ثبت نشده است.', 'No active past buyers recorded for this product.')
+            }</li>
+            <li>${t(`فروش تا قیمت خرید (حداقل ضرر): تا ${fmt(it.minLossPrice)} ${escapeHtml(mainCur)}`, `Sell down to purchase cost (min loss): down to ${fmt(it.minLossPrice)} ${escapeHtml(mainCur)}`)}</li>
+            <li>${supName
+              ? `${t(`تهاتر یا تعویض با تأمین‌کننده: ${escapeHtml(supName)}`, `Barter or exchange with supplier: ${escapeHtml(supName)}`)} <button type="button" class="invoice-credit-link" onclick="closeModal();openSupplierTransactions(${Number(it.lastSupplierId)})">${t('پرونده تأمین‌کننده', 'Supplier file')}</button>`
+              : t('تهاتر یا تعویض با تأمین‌کننده را بررسی کن.', 'Consider barter or return with the supplier.')
+            }</li>
+          </ul>
+        </div>`;
+      }).join('')
+    : `<p class="svc-slow-empty">${t(`در بازه ${fmt(daysThreshold)} روزه کالای کم‌فروشی پیدا نشد.`, `No slow-moving products found in the ${fmt(daysThreshold)}-day window.`)}</p>`;
+  const html = `<details class="svc-slow-box" id="svc-slow-box"${items.length ? ' open' : ''}>
+    <summary class="svc-slow-summary">
+      <span>${t('کالاهای کم‌فروش (تقریبی)', 'Slow-moving products (approx.)')}</span>
+      <span class="service-margin-badge ${items.length ? 'is-slow' : ''}">${fmt(items.length)}</span>
+    </summary>
+    <div class="svc-slow-body">
+      <div class="svc-slow-meta-row">
+        <span class="svc-slow-approx">${t('⚠️ تقریبی است — چون موجودی انبار ثبت نمی‌شود.', '⚠️ Approximate — inventory quantities are not tracked.')}</span>
+        <label class="svc-slow-days-pick"><span>${t('آستانه:', 'Window:')}</span><select class="form-select" onchange="_setServiceCatalogSlowDays(this.value)">${opts}</select></label>
+      </div>
+      ${rateHint}
+      ${listHtml}
+    </div>
+  </details>`;
+  return { items, byId, html };
+}
+
+function _setServiceCatalogSlowDays(days) {
+  window._svcSlowThresholdDays = Math.max(1, Math.floor(Number(days) || 90));
+  void openServiceProductsCatalog();
+}
+
+function _openSlowProductFollowup(productId) {
+  const item = window._svcSlowCache?.get(String(productId));
+  if (!item || !item.buyerStudentIds?.length) return;
+  const t = typeof _invoiceText === 'function' ? _invoiceText : (fa) => fa;
+  closeModal();
+  void openBulkFollowup({
+    studentIds: item.buyerStudentIds,
+    defaultTitle: t(`پیشنهاد ${item.productName}`, `Offer for ${item.productName}`),
+    defaultNote: t(`مشتری قبلی کالای «${item.productName}» — پیگیری برای فروش یا تخفیف ویژه`, `Past buyer of "${item.productName}" — follow up for repeat order or discount`),
+  });
+}
+
 async function openServiceProductsCatalog() {
-  const showBuys = _moduleEnabled('suppliers') && !_teamAccessSession();
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const showBuys = _moduleEnabled('suppliers') && canFinance;
   await _ensureCompleteBusinessParts(['packages', 'reminders', 'students', ...(showBuys ? ['purchases'] : [])]);
   PKG_TYPES = await window.api.packageTypes.getAll();
   const lastBuys = showBuys ? _lastPurchasePrices() : new Map();
+  const policy = canFinance && typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const slowState = _serviceCatalogSlowState(canFinance, lastBuys, window._svcSlowThresholdDays || 90);
   const orphanGroups = typeof _orphanPackageTypeGroups === 'function' ? _orphanPackageTypeGroups() : [];
   const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
     <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
@@ -622,10 +802,22 @@ async function openServiceProductsCatalog() {
         <div class="svc-orphan-meta" style="font-size:11px;color:var(--text3)">${escapeHtml((g.students || []).slice(0, 4).join('، ') || '—')}${g.students?.length > 4 ? ` و ${fa(g.students.length - 4)} نفر دیگر` : ''}${g.sampleNote ? ` · ${escapeHtml(g.sampleNote)}` : ''}</div>
       </div>`).join('')}
   </div>` : '';
+  const unsetMarginBanner = canFinance && lastBuys.size > 0 && minMarginPct === undefined
+    ? `<div class="service-price-margin-banner">${_isTeamGuest()
+        ? _invoiceText('حداقل سود قابل قبول در تنظیمات وارد نشده است.', 'Minimum acceptable margin is not set in Settings.')
+        : `${_invoiceText('برای دیدن قیمت پیشنهادی کالاها، حداقل سود را', 'To see suggested product prices, set minimum margin')} <button type="button" class="invoice-credit-link" onclick="openFinancePolicySettings()">${_invoiceText('در تنظیمات وارد کن', 'in Settings')}</button>.`
+      }</div>`
+    : '';
   const rows = PKG_TYPES.length ? PKG_TYPES.map(pt => {
     const price = _pkgTypePrice(pt.price);
     const hint = _pkgTypeUnitHint(pt);
-    return `<div class="service-price-row">
+    const buyInfo = lastBuys.get(String(pt.id));
+    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct) : { rowClass: '', html: '' };
+    const slowInfo = slowState.byId.get(String(pt.id));
+    const slowChip = slowInfo
+      ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
+      : '';
+    return `<div class="service-price-row${marginState.rowClass}" data-service-row="${pt.id}">
       <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
       <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
       ${_pkgUnitSelectHtml(pt, {
@@ -634,12 +826,16 @@ async function openServiceProductsCatalog() {
       })}
       <div class="service-price-amount">
         <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
-        ${lastBuys.has(String(pt.id)) ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(lastBuys.get(String(pt.id)).price)}</small>` : ''}
+        ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
+      ${marginState.html}
+      ${slowChip}
     </div>`;
   }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;
   openModal('خدمات و محصولات', `
     ${orphanSection}
+    ${unsetMarginBanner}
+    ${slowState.html}
     <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
     <div class="svc-cat-toolbar">
       ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
@@ -665,6 +861,7 @@ async function saveServiceProductPrice(id, price) {
   await window.api.packageTypes.update({ id, price: next });
   const pt = PKG_TYPES.find(x => x.id === id);
   if (pt) pt.price = next;
+  _refreshServiceCatalogRowMargin(id, next);
   showToast('قیمت ذخیره شد ✓', 'success');
 }
 
@@ -1035,7 +1232,8 @@ async function openGeneralPaymentModal(chequeOnly = false) {
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
   const studentOptions = _financeStudentPickerOptionsHtml();
 
-  openModal(chequeOnly ? 'ثبت چک دریافتی' : 'افزودن پرداختی', `
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : '', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
+  openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
       <div class="form-group full">
         <label class="form-label">${_entityWord()} *</label>
@@ -1051,11 +1249,11 @@ async function openGeneralPaymentModal(chequeOnly = false) {
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="0">
+        <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="0" oninput="_syncReceiptAccountWarn('gp')">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="gp-currency">${currencyOptions()}</select>
+        <select class="form-select" id="gp-currency" onchange="_syncReceiptAccountSelection('gp')">${currencyOptions()}</select>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
@@ -1067,26 +1265,28 @@ async function openGeneralPaymentModal(chequeOnly = false) {
           <option value="other">سایر روش‌ها</option>
           <option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option>
         </select>
-        <input class="form-input" aria-label="شرح روش دریافت" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
+        <input class="form-input" aria-label="شرح روش دریافت" id="gp-method" placeholder="مثلاً: قسط دوم، شماره فاکتور..." oninput="_syncReceiptAccountSelection('gp')">
       </div>
       ${chequeFieldsHtml('gp', null, false)}
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
-        <select class="form-select" id="gp-account">${financialAccountOptionsHtml()}</select>
+        <select class="form-select" id="gp-account" onchange="_onReceiptAccountManualChange('gp')">${financialAccountOptionsHtml(defaultAccountId)}</select>
+        <span class="tp-field-warn" id="gp-account-warn" hidden></span>
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="gp-note" placeholder="مثلاً: پرداخت نقدی امروز">
+        <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
   `, [
-    { label: 'ثبت پرداخت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
+    { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
   _mountReceiptAllocation('gp');
+  if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
 }
 
@@ -1171,7 +1371,7 @@ async function saveGeneralPayment() {
   });
   try { await _syncToServer(); } catch (e) {}
   closeModal();
-  showToast('پرداخت ثبت شد ✓', 'success');
+  showToast('دریافت ثبت شد ✓', 'success');
   await renderPayments();
 }
 
@@ -3764,6 +3964,7 @@ function _partyTxModalHtml(view) {
       </div>
       <div class="tx-invoice-foot">${escapeHtml(_partyTxStatusTitle(view, status))}${Number(view.wallet || 0) ? ' (پس از کسر کیف پول)' : ''}: <strong>${escapeHtml(_partyTxBalanceText(view, status))}</strong></div>
     </div>
+    ${view.supplierInsightsHtml || ''}
     <div class="row-menu-panel" id="tx-more-menu">
       <div class="row-menu-item" role="menuitem" onclick="sharePartyTransactionsLink()">↗ اشتراک لینک</div>
       <div class="row-menu-item" role="menuitem" onclick="downloadPartyTransactions()">⬇ دانلود فایل</div>

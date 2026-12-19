@@ -286,6 +286,872 @@ function formatInstallmentPlanText({
   return lines.join('\n');
 }
 
+function calculateDiscountExtraSalesPct(prevMargin, nextMargin) {
+  if (!Number.isFinite(prevMargin) || !Number.isFinite(nextMargin)) return null;
+  if (prevMargin <= 0 || nextMargin <= 0 || nextMargin >= prevMargin - 1e-9) return null;
+  return ((prevMargin / nextMargin) - 1) * 100;
+}
+
+function calculateProductMargin({ unitCost, sellingPrice = 0, minMarginPct, currency = 'تومان' } = {}) {
+  const cost = Number(unitCost);
+  if (!Number.isFinite(cost) || cost <= 0) return null;
+  const price = Number(sellingPrice);
+  const validPrice = Number.isFinite(price) && price > 0 ? price : 0;
+  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
+  const margin = validPrice > 0 ? (validPrice - cost) / validPrice : null;
+  const marginPct = margin != null ? margin * 100 : null;
+  const rawSuggestedPrice = hasMinMargin ? cost / (1 - minMarginPct / 100) : null;
+  const step = creditRoundStep(currency);
+  const suggestedPrice = rawSuggestedPrice != null ? roundUpToStep(rawSuggestedPrice, step) : null;
+  const belowCost = validPrice > 0 && validPrice < cost;
+  const belowMin = validPrice > 0 && hasMinMargin && marginPct < minMarginPct - 1e-9;
+  const status = belowCost ? 'loss' : (belowMin ? 'low' : 'ok');
+  return {
+    unitCost: cost,
+    sellingPrice: validPrice,
+    margin,
+    marginPct,
+    hasMinMargin,
+    minMarginPct: hasMinMargin ? minMarginPct : undefined,
+    rawSuggestedPrice,
+    suggestedPrice,
+    belowCost,
+    belowMin,
+    status,
+    step,
+  };
+}
+
+function calculateInvoiceProfit({ lines = [], invoiceDiscount = 0, minMarginPct, currency = 'تومان' } = {}) {
+  const hasMinMargin = typeof minMarginPct === 'number' && Number.isFinite(minMarginPct) && minMarginPct >= 0 && minMarginPct < 100;
+  const normalized = (Array.isArray(lines) ? lines : []).map((row) => {
+    const gross = Number.isFinite(Number(row?.gross)) && Number(row.gross) >= 0 ? Math.round(Number(row.gross)) : 0;
+    const lineDiscount = Number.isFinite(Number(row?.discount)) && Number(row.discount) >= 0 ? Math.min(gross, Math.round(Number(row.discount))) : 0;
+    const eligible = Math.max(0, gross - lineDiscount);
+    const qty = Number(row?.quantity);
+    const unitCost = Number(row?.unitCost);
+    return { gross, lineDiscount, eligible, qty, unitCost, invoiceDiscountShare: 0 };
+  });
+  const totalEligible = normalized.reduce((sum, r) => sum + r.eligible, 0);
+  const clampedDiscount = Math.max(0, Math.min(totalEligible, Math.round(Number(invoiceDiscount) || 0)));
+  if (clampedDiscount > 0 && totalEligible > 0) {
+    const denom = BigInt(totalEligible);
+    const discBig = BigInt(clampedDiscount);
+    const shares = normalized.map((row, index) => {
+      const weight = BigInt(row.eligible) * discBig;
+      row.invoiceDiscountShare = Number(weight / denom);
+      return { index, remainder: weight % denom };
+    });
+    const remaining = clampedDiscount - normalized.reduce((sum, r) => sum + r.invoiceDiscountShare, 0);
+    shares.sort((a, b) => (a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1));
+    shares.slice(0, remaining).forEach(({ index }) => { normalized[index].invoiceDiscountShare++; });
+  }
+
+  let pricedLineCount = 0;
+  let unpricedLineCount = 0;
+  let pricedGrossRevenue = 0;
+  let pricedRevenue = 0;
+  let pricedCost = 0;
+
+  const analyzedLines = normalized.map((row) => {
+    const netRevenue = Math.max(0, row.eligible - row.invoiceDiscountShare);
+    const hasCost = Number.isFinite(row.unitCost) && row.unitCost > 0 && Number.isFinite(row.qty) && row.qty > 0;
+    if (!hasCost) {
+      if (row.gross > 0) unpricedLineCount++;
+      return {
+        hasCost: false,
+        gross: row.gross,
+        lineDiscount: row.lineDiscount,
+        invoiceDiscountShare: row.invoiceDiscountShare,
+        netRevenue,
+        cost: null,
+        profit: null,
+        margin: null,
+        marginPct: null,
+        prevMargin: null,
+        prevMarginPct: null,
+        extraSalesPct: null,
+        status: 'none',
+      };
+    }
+    const cost = Math.round(row.qty * row.unitCost);
+    const profit = netRevenue - cost;
+    const margin = netRevenue > 0 ? profit / netRevenue : (cost > 0 ? -Infinity : null);
+    const marginPct = netRevenue > 0 ? margin * 100 : null;
+    const prevMargin = row.gross > 0 ? (row.gross - cost) / row.gross : null;
+    const prevMarginPct = prevMargin != null ? prevMargin * 100 : null;
+    const lineTotalDiscount = row.gross - netRevenue;
+    const extraSalesPct = lineTotalDiscount > 0 ? calculateDiscountExtraSalesPct(prevMargin, margin) : null;
+    const status = profit < 0
+      ? 'loss'
+      : (hasMinMargin && marginPct != null && marginPct < minMarginPct - 1e-9 ? 'low' : 'ok');
+
+    pricedLineCount++;
+    pricedGrossRevenue += row.gross;
+    pricedRevenue += netRevenue;
+    pricedCost += cost;
+
+    return {
+      hasCost: true,
+      gross: row.gross,
+      lineDiscount: row.lineDiscount,
+      invoiceDiscountShare: row.invoiceDiscountShare,
+      netRevenue,
+      cost,
+      profit,
+      margin,
+      marginPct,
+      prevMargin,
+      prevMarginPct,
+      extraSalesPct,
+      status,
+    };
+  });
+
+  const totalProfit = pricedLineCount > 0 ? pricedRevenue - pricedCost : null;
+  const totalMargin = pricedLineCount > 0
+    ? (pricedRevenue > 0 ? totalProfit / pricedRevenue : (pricedCost > 0 ? -Infinity : null))
+    : null;
+  const totalMarginPct = pricedLineCount > 0 && pricedRevenue > 0 ? totalMargin * 100 : null;
+  const totalPrevMargin = pricedLineCount > 0 && pricedGrossRevenue > 0
+    ? (pricedGrossRevenue - pricedCost) / pricedGrossRevenue
+    : null;
+  const totalDiscount = pricedLineCount > 0 ? pricedGrossRevenue - pricedRevenue : 0;
+  const totalExtraSalesPct = totalDiscount > 0
+    ? calculateDiscountExtraSalesPct(totalPrevMargin, totalMargin)
+    : null;
+  const status = pricedLineCount === 0
+    ? 'none'
+    : (totalProfit < 0
+      ? 'loss'
+      : (hasMinMargin && totalMarginPct != null && totalMarginPct < minMarginPct - 1e-9 ? 'low' : 'ok'));
+
+  return {
+    lines: analyzedLines,
+    hasMinMargin,
+    minMarginPct: hasMinMargin ? minMarginPct : undefined,
+    currency,
+    pricedLineCount,
+    unpricedLineCount,
+    pricedGrossRevenue,
+    pricedRevenue,
+    pricedCost,
+    totalProfit,
+    totalMargin,
+    totalMarginPct,
+    totalPrevMargin,
+    totalDiscount,
+    totalExtraSalesPct,
+    status,
+  };
+}
+
+function evaluateCustomerCreditTerms(history) {
+  if (!history || typeof history !== 'object') {
+    return {
+      level: 'none',
+      maxDays: null,
+      minUpfrontPct: null,
+      reasons: [],
+      hasHistory: false,
+    };
+  }
+  const delayDays = history.delayDays != null && Number.isFinite(Number(history.delayDays))
+    ? Math.max(0, Number(history.delayDays))
+    : null;
+  const bouncedCheques = Number.isFinite(Number(history.bouncedCheques))
+    ? Math.max(0, Math.floor(Number(history.bouncedCheques)))
+    : 0;
+  const openBalance = Number.isFinite(Number(history.openBalance))
+    ? Math.max(0, Number(history.openBalance))
+    : 0;
+  const hasHistory = Boolean(history.hasHistory || delayDays != null || bouncedCheques > 0 || openBalance > 0);
+  if (!hasHistory) {
+    return {
+      level: 'none',
+      maxDays: null,
+      minUpfrontPct: null,
+      reasons: [],
+      hasHistory: false,
+    };
+  }
+  const reasons = [];
+  if (bouncedCheques > 0) reasons.push({ kind: 'bounced', count: bouncedCheques });
+  if (delayDays != null && delayDays > 15) reasons.push({ kind: 'delay', days: delayDays });
+  if (openBalance > 0) reasons.push({ kind: 'balance', amount: openBalance });
+
+  if (bouncedCheques > 0) {
+    return {
+      level: 'strict',
+      maxDays: 0,
+      minUpfrontPct: 50,
+      reasons,
+      hasHistory: true,
+    };
+  }
+  if ((delayDays != null && delayDays > 15) || openBalance > 0) {
+    return {
+      level: 'caution',
+      maxDays: 30,
+      minUpfrontPct: 30,
+      reasons,
+      hasHistory: true,
+    };
+  }
+  return {
+    level: 'free',
+    maxDays: null,
+    minUpfrontPct: 0,
+    reasons: [{ kind: 'clean', delayDays, bouncedCheques: 0, openBalance: 0 }],
+    hasHistory: true,
+  };
+}
+
+function analyzeSupplierProfile({
+  supplierId,
+  purchases = [],
+  products = [],
+  mainCurrency = 'تومان',
+  jalaliDayNumFn = null,
+  resolveProductIdFn = null,
+} = {}) {
+  const targetId = String(supplierId ?? '').trim();
+  if (!targetId) {
+    return { supplierId: '', avgPaymentTermDays: null, termSampleCount: 0, comparisons: [], bestCheaperHighlight: null, priceTrends: [] };
+  }
+  const dayOf = d => (typeof jalaliDayNumFn === 'function' ? jalaliDayNumFn(d) : null);
+  const nameById = new Map();
+  const idByKey = new Map();
+  const normKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  for (const pt of Array.isArray(products) ? products : []) {
+    if (!pt || pt.id == null) continue;
+    const pid = String(pt.id);
+    const label = String(pt.label || pt.name || '').trim();
+    nameById.set(pid, label || pid);
+    if (label) idByKey.set(normKey(label), pid);
+  }
+  const resolvePid = (item) => {
+    if (typeof resolveProductIdFn === 'function') {
+      const resolved = resolveProductIdFn(item);
+      if (resolved) return String(resolved);
+    }
+    if (item?.type_id != null && item.type_id !== '') return String(item.type_id);
+    const k = normKey(item?.name);
+    return k && idByKey.has(k) ? idByKey.get(k) : '';
+  };
+
+  const validPurchases = (Array.isArray(purchases) ? purchases : [])
+    .filter(p => p && p.status !== 'cancelled' && (String(p.currency || '').trim() || mainCurrency) === mainCurrency)
+    .map((p, idx) => ({ row: p, day: dayOf(p.date_jalali), idx }))
+    .sort((a, b) => {
+      const da = a.day != null ? a.day : -Infinity;
+      const db = b.day != null ? b.day : -Infinity;
+      if (da !== db) return db - da;
+      return (Number(b.row.id) || 0) - (Number(a.row.id) || 0) || (b.idx - a.idx);
+    });
+
+  const termSamples = [];
+  const productSupplierPrices = new Map();
+
+  for (const { row, day } of validPurchases) {
+    const sid = String(row.supplier_id ?? '').trim();
+    if (!sid) continue;
+    if (sid === targetId) {
+      const dueStr = row.due_date_jalali || row.due_date || '';
+      const dueDay = dueStr ? dayOf(dueStr) : null;
+      if (day != null && dueDay != null && dueDay >= day) {
+        termSamples.push(dueDay - day);
+      }
+    }
+    for (const item of Array.isArray(row.items) ? row.items : []) {
+      const price = Number(item?.unit_price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const pid = resolvePid(item);
+      if (!pid) continue;
+      if (!nameById.has(pid) && item?.name) nameById.set(pid, String(item.name).trim());
+      if (!productSupplierPrices.has(pid)) productSupplierPrices.set(pid, new Map());
+      const bySupplier = productSupplierPrices.get(pid);
+      if (!bySupplier.has(sid)) bySupplier.set(sid, []);
+      bySupplier.get(sid).push({ price, date: row.date_jalali || '', day });
+    }
+  }
+
+  const avgPaymentTermDays = termSamples.length
+    ? Math.round(termSamples.reduce((a, b) => a + b, 0) / termSamples.length)
+    : null;
+
+  const comparisons = [];
+  const priceTrends = [];
+
+  for (const [pid, bySupplier] of productSupplierPrices.entries()) {
+    const ownHistory = bySupplier.get(targetId);
+    if (!ownHistory || !ownHistory.length) continue;
+    const productName = nameById.get(pid) || pid;
+    const ownLatest = ownHistory[0];
+
+    const otherPrices = [];
+    for (const [sid, hist] of bySupplier.entries()) {
+      if (sid === targetId || !hist.length) continue;
+      otherPrices.push(hist[0].price);
+    }
+    if (otherPrices.length > 0) {
+      const otherAvgPrice = otherPrices.reduce((a, b) => a + b, 0) / otherPrices.length;
+      const diffPct = otherAvgPrice > 0 ? ((ownLatest.price - otherAvgPrice) / otherAvgPrice) * 100 : 0;
+      const relation = diffPct < -0.05 ? 'cheaper' : (diffPct > 0.05 ? 'pricier' : 'same');
+      comparisons.push({
+        productId: pid,
+        productName,
+        supplierPrice: ownLatest.price,
+        otherAvgPrice: Math.round(otherAvgPrice),
+        otherSupplierCount: otherPrices.length,
+        diffPct,
+        cheaperPct: diffPct < -0.05 ? Math.abs(diffPct) : 0,
+        relation,
+      });
+    }
+
+    if (ownHistory.length >= 2) {
+      const prev = ownHistory[1];
+      if (prev.price > 0) {
+        const changePct = ((ownLatest.price - prev.price) / prev.price) * 100;
+        const direction = changePct > 0.05 ? 'up' : (changePct < -0.05 ? 'down' : 'flat');
+        priceTrends.push({
+          productId: pid,
+          productName,
+          prevPrice: prev.price,
+          latestPrice: ownLatest.price,
+          prevDate: prev.date,
+          latestDate: ownLatest.date,
+          changePct,
+          direction,
+        });
+      }
+    }
+  }
+
+  comparisons.sort((a, b) => a.diffPct - b.diffPct);
+  const cheaperList = comparisons.filter(c => c.relation === 'cheaper');
+  const bestCheaperHighlight = cheaperList.length ? cheaperList[0] : null;
+  priceTrends.sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
+
+  return {
+    supplierId: targetId,
+    avgPaymentTermDays,
+    termSampleCount: termSamples.length,
+    comparisons,
+    bestCheaperHighlight,
+    priceTrends,
+  };
+}
+
+function findSlowMovingProducts({
+  products = [],
+  purchases = [],
+  packages = [],
+  todayDayNum,
+  thresholdDays = 90,
+  mainCurrency = 'تومان',
+  jalaliDayNumFn = null,
+  resolveProductIdFn = null,
+} = {}) {
+  const threshold = Math.max(1, Math.floor(Number(thresholdDays) || 90));
+  if (!Number.isFinite(Number(todayDayNum))) return [];
+  const today = Number(todayDayNum);
+  const dayOf = d => (typeof jalaliDayNumFn === 'function' ? jalaliDayNumFn(d) : null);
+  const normKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  const nameById = new Map();
+  const idByKey = new Map();
+  for (const pt of Array.isArray(products) ? products : []) {
+    if (!pt || pt.id == null) continue;
+    const pid = String(pt.id);
+    const label = String(pt.label || pt.name || '').trim();
+    nameById.set(pid, label || pid);
+    if (label) idByKey.set(normKey(label), pid);
+  }
+  const resolvePid = (item) => {
+    if (typeof resolveProductIdFn === 'function') {
+      const resolved = resolveProductIdFn(item);
+      if (resolved) return String(resolved);
+    }
+    if (item?.type_id != null && item.type_id !== '') return String(item.type_id);
+    const k = normKey(item?.name);
+    return k && idByKey.has(k) ? idByKey.get(k) : '';
+  };
+
+  const validPurchases = (Array.isArray(purchases) ? purchases : [])
+    .filter(p => p && p.status !== 'cancelled' && (String(p.currency || '').trim() || mainCurrency) === mainCurrency)
+    .map((p, idx) => ({ row: p, day: dayOf(p.date_jalali), idx }))
+    .sort((a, b) => {
+      const da = a.day != null ? a.day : -Infinity;
+      const db = b.day != null ? b.day : -Infinity;
+      if (da !== db) return db - da;
+      return (Number(b.row.id) || 0) - (Number(a.row.id) || 0) || (b.idx - a.idx);
+    });
+
+  const lastBuyByProduct = new Map();
+  for (const { row, day } of validPurchases) {
+    for (const item of Array.isArray(row.items) ? row.items : []) {
+      const price = Number(item?.unit_price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const pid = resolvePid(item);
+      if (!pid || lastBuyByProduct.has(pid)) continue;
+      lastBuyByProduct.set(pid, {
+        price,
+        date: row.date_jalali || '',
+        day,
+        supplierId: row.supplier_id != null ? String(row.supplier_id) : '',
+      });
+    }
+  }
+
+  const salesByProduct = new Map();
+  for (const pkg of Array.isArray(packages) ? packages : []) {
+    if (!pkg || pkg.type_id == null || pkg.type_id === '') continue;
+    const pid = resolvePid(pkg);
+    if (!pid || !lastBuyByProduct.has(pid)) continue;
+    const saleDay = dayOf(pkg.start_date);
+    if (!salesByProduct.has(pid)) {
+      salesByProduct.set(pid, { lastSaleDay: null, lastSaleDate: '', buyers: new Map() });
+    }
+    const entry = salesByProduct.get(pid);
+    if (saleDay != null && (entry.lastSaleDay == null || saleDay > entry.lastSaleDay)) {
+      entry.lastSaleDay = saleDay;
+      entry.lastSaleDate = pkg.start_date || '';
+    }
+    if (pkg.student_id != null && pkg.student_id !== '') {
+      const sid = String(pkg.student_id);
+      const prevDay = entry.buyers.get(sid);
+      if (prevDay == null || (saleDay != null && saleDay > prevDay)) {
+        entry.buyers.set(sid, saleDay != null ? saleDay : -Infinity);
+      }
+    }
+  }
+
+  const slow = [];
+  for (const [pid, buy] of lastBuyByProduct.entries()) {
+    if (!nameById.has(pid)) continue;
+    const sale = salesByProduct.get(pid);
+    const hasSale = !!(sale && sale.lastSaleDay != null);
+    const daysSinceLastSale = hasSale ? (today - sale.lastSaleDay) : null;
+    const daysSinceLastBuy = buy.day != null ? (today - buy.day) : null;
+    const isSlow = hasSale
+      ? daysSinceLastSale >= threshold
+      : (daysSinceLastBuy != null && daysSinceLastBuy >= threshold);
+    if (!isSlow) continue;
+    const buyerStudentIds = sale
+      ? [...sale.buyers.entries()].sort((a, b) => b[1] - a[1]).map(([sid]) => sid)
+      : [];
+    slow.push({
+      productId: pid,
+      productName: nameById.get(pid),
+      lastBuyPrice: buy.price,
+      lastBuyDate: buy.date,
+      lastSupplierId: buy.supplierId,
+      lastSaleDate: sale ? sale.lastSaleDate : '',
+      daysSinceLastSale,
+      neverSold: !hasSale,
+      daysSinceLastBuy,
+      inactiveDays: hasSale ? daysSinceLastSale : daysSinceLastBuy,
+      buyerStudentIds,
+      minLossPrice: buy.price,
+      isApproximate: true,
+    });
+  }
+
+  slow.sort((a, b) => (b.inactiveDays || 0) - (a.inactiveDays || 0));
+  return slow;
+}
+
+function _anonAlphaCode(index) {
+  let n = Math.max(0, Math.floor(Number(index) || 0));
+  let out = '';
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
+}
+
+function _formatSummaryNum(n) {
+  const v = Math.round(Number(n) || 0);
+  return v.toLocaleString('en-US');
+}
+
+function _formatSummaryPct(n) {
+  const v = Math.round((Number(n) || 0) * 10) / 10;
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+function buildWeeklyFinanceSummary({
+  policy,
+  includeFixedCost = true,
+  currency = 'تومان',
+  products = [],
+  purchases = [],
+  packages = [],
+  customerHistories = [],
+  suppliers = [],
+  todayDayNum = null,
+  slowThresholdDays = 90,
+  jalaliDayNumFn = null,
+  resolveProductIdFn = null,
+} = {}) {
+  const rawPolicy = sanitizeFinancePolicy(policy);
+  const cleanPolicy = (includeFixedCost ? rawPolicy : stripFinancePolicyForStaff(rawPolicy)) || {};
+  const missingPolicyFields = [];
+  if (cleanPolicy.money_cost_monthly_pct == null) missingPolicyFields.push('money_cost_monthly_pct');
+  if (cleanPolicy.min_margin_pct == null) missingPolicyFields.push('min_margin_pct');
+  if (includeFixedCost && cleanPolicy.fixed_monthly_cost == null) missingPolicyFields.push('fixed_monthly_cost');
+
+  const normKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const dayOf = d => (typeof jalaliDayNumFn === 'function' ? jalaliDayNumFn(d) : null);
+
+  const productNameById = new Map();
+  const productIdByKey = new Map();
+  for (const pt of Array.isArray(products) ? products : []) {
+    if (!pt || pt.id == null) continue;
+    const pid = String(pt.id);
+    const label = String(pt.label || pt.name || '').trim();
+    productNameById.set(pid, label || pid);
+    if (label) productIdByKey.set(normKey(label), pid);
+  }
+  const resolvePid = (item) => {
+    if (typeof resolveProductIdFn === 'function') {
+      const resolved = resolveProductIdFn(item);
+      if (resolved) return String(resolved);
+    }
+    if (item?.type_id != null && item.type_id !== '') return String(item.type_id);
+    const k = normKey(item?.name);
+    return k && productIdByKey.has(k) ? productIdByKey.get(k) : '';
+  };
+
+  // نقشه‌های بی‌نام‌سازی ثابت؛ نام واقعی فقط در localLegend می‌ماند و هرگز وارد summaryText نمی‌شود.
+  const customerCodeMap = new Map();
+  const supplierCodeMap = new Map();
+  const productCodeMap = new Map();
+  const localLegend = { customers: [], suppliers: [], products: [] };
+
+  const codeForCustomer = (id, realName) => {
+    const key = String(id ?? '').trim();
+    if (!customerCodeMap.has(key)) {
+      const code = `مشتری ${_anonAlphaCode(customerCodeMap.size)}`;
+      customerCodeMap.set(key, code);
+      localLegend.customers.push({ code, id: key, name: String(realName || '').trim() || code });
+    }
+    return customerCodeMap.get(key);
+  };
+  const codeForSupplier = (id, realName) => {
+    const key = String(id ?? '').trim();
+    if (!supplierCodeMap.has(key)) {
+      const code = `تأمین‌کننده ${_anonAlphaCode(supplierCodeMap.size)}`;
+      supplierCodeMap.set(key, code);
+      localLegend.suppliers.push({ code, id: key, name: String(realName || '').trim() || code });
+    }
+    return supplierCodeMap.get(key);
+  };
+  const codeForProduct = (id, realName) => {
+    const key = String(id ?? '').trim();
+    if (!productCodeMap.has(key)) {
+      const code = `کالا ${productCodeMap.size + 1}`;
+      productCodeMap.set(key, code);
+      localLegend.products.push({ code, id: key, name: String(realName || productNameById.get(key) || '').trim() || code });
+    }
+    return productCodeMap.get(key);
+  };
+
+  // قدم ۲: معیار فروش مدت‌دار (فقط اگر هزینه ماهانه پول در سیاست مالی وارد شده باشد)
+  const deferredBenchmarks = [];
+  if (cleanPolicy.money_cost_monthly_pct != null) {
+    for (const days of [30, 60]) {
+      const res = calculateDeferredSale({
+        principal: 1000000,
+        monthlyRatePct: cleanPolicy.money_cost_monthly_pct,
+        days,
+        currency,
+      });
+      if (res && Number.isFinite(res.markupPct)) {
+        deferredBenchmarks.push({ days, markupPct: res.markupPct, cashDiscountPct: res.cashDiscountPct });
+      }
+    }
+  }
+
+  // قدم ۳: آخرین قیمت خرید و بررسی حاشیه سود کالاهای فهرست
+  const validPurchases = (Array.isArray(purchases) ? purchases : [])
+    .filter(p => p && p.status !== 'cancelled' && (String(p.currency || '').trim() || currency) === currency)
+    .map((p, idx) => ({ row: p, day: dayOf(p.date_jalali), idx }))
+    .sort((a, b) => {
+      const da = a.day != null ? a.day : -Infinity;
+      const db = b.day != null ? b.day : -Infinity;
+      if (da !== db) return db - da;
+      return (Number(b.row.id) || 0) - (Number(a.row.id) || 0) || (b.idx - a.idx);
+    });
+
+  const lastBuyByProduct = new Map();
+  for (const { row } of validPurchases) {
+    for (const item of Array.isArray(row.items) ? row.items : []) {
+      const price = Number(item?.unit_price);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const pid = resolvePid(item);
+      if (!pid || lastBuyByProduct.has(pid)) continue;
+      lastBuyByProduct.set(pid, price);
+    }
+  }
+
+  const lossProducts = [];
+  const lowMarginProducts = [];
+  for (const pt of Array.isArray(products) ? products : []) {
+    if (!pt || pt.id == null) continue;
+    const pid = String(pt.id);
+    const cost = lastBuyByProduct.get(pid);
+    if (!cost) continue;
+    const rawPrice = Number(String(pt.price == null ? '' : pt.price).replace(/,/g, '').trim());
+    const sellingPrice = Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice) : 0;
+    if (sellingPrice <= 0) continue;
+    const info = calculateProductMargin({
+      unitCost: cost,
+      sellingPrice,
+      minMarginPct: cleanPolicy.min_margin_pct,
+      currency,
+    });
+    if (!info) continue;
+    const entry = {
+      productId: pid,
+      productName: productNameById.get(pid) || pid,
+      unitCost: cost,
+      sellingPrice,
+      marginPct: info.marginPct,
+      suggestedPrice: info.suggestedPrice,
+      status: info.status,
+    };
+    if (info.status === 'loss') lossProducts.push(entry);
+    else if (info.status === 'low') lowMarginProducts.push(entry);
+  }
+  lossProducts.sort((a, b) => (a.marginPct ?? 0) - (b.marginPct ?? 0));
+  lowMarginProducts.sort((a, b) => (a.marginPct ?? 0) - (b.marginPct ?? 0));
+
+  // قدم ۴: ارزیابی شرایط فروش مدت‌دار مشتریان
+  let totalOpenBalance = 0;
+  let totalBouncedCheques = 0;
+  let strictCount = 0;
+  let cautionCount = 0;
+  const riskyCustomers = [];
+  for (const hist of Array.isArray(customerHistories) ? customerHistories : []) {
+    if (!hist || typeof hist !== 'object') continue;
+    const openBal = Math.max(0, Math.round(Number(hist.openBalance) || 0));
+    const bounced = Math.max(0, Math.floor(Number(hist.bouncedCheques) || 0));
+    totalOpenBalance += openBal;
+    totalBouncedCheques += bounced;
+    const advice = evaluateCustomerCreditTerms(hist);
+    if (advice.level === 'strict') strictCount++;
+    else if (advice.level === 'caution') cautionCount++;
+    if (advice.level === 'strict' || advice.level === 'caution') {
+      riskyCustomers.push({
+        studentId: String(hist.studentId ?? hist.id ?? ''),
+        customerName: String(hist.customerName || hist.name || '').trim(),
+        level: advice.level,
+        maxDays: advice.maxDays,
+        minUpfrontPct: advice.minUpfrontPct,
+        openBalance: openBal,
+        bouncedCheques: bounced,
+        delayDays: hist.delayDays != null && Number.isFinite(Number(hist.delayDays)) ? Math.round(Number(hist.delayDays)) : null,
+      });
+    }
+  }
+  riskyCustomers.sort((a, b) => {
+    if (a.level !== b.level) return a.level === 'strict' ? -1 : 1;
+    if (a.bouncedCheques !== b.bouncedCheques) return b.bouncedCheques - a.bouncedCheques;
+    if (a.openBalance !== b.openBalance) return b.openBalance - a.openBalance;
+    return (b.delayDays || 0) - (a.delayDays || 0);
+  });
+
+  // قدم ۵ (الف): تحلیل تأمین‌کنندگان
+  const supplierNameById = new Map();
+  for (const sup of Array.isArray(suppliers) ? suppliers : []) {
+    if (!sup || sup.id == null) continue;
+    supplierNameById.set(String(sup.id), String(sup.name || '').trim());
+  }
+  for (const { row } of validPurchases) {
+    if (row.supplier_id != null && !supplierNameById.has(String(row.supplier_id))) {
+      supplierNameById.set(String(row.supplier_id), '');
+    }
+  }
+  const cheaperDeals = [];
+  const priceIncreases = [];
+  for (const [sid, sname] of supplierNameById.entries()) {
+    const profile = analyzeSupplierProfile({
+      supplierId: sid,
+      purchases,
+      products,
+      mainCurrency: currency,
+      jalaliDayNumFn,
+      resolveProductIdFn,
+    });
+    for (const cmp of profile.comparisons) {
+      if (cmp.relation === 'cheaper' && cmp.cheaperPct >= 1) {
+        cheaperDeals.push({
+          supplierId: sid,
+          supplierName: sname,
+          productId: cmp.productId,
+          productName: cmp.productName,
+          cheaperPct: cmp.cheaperPct,
+          supplierPrice: cmp.supplierPrice,
+          otherAvgPrice: cmp.otherAvgPrice,
+          avgPaymentTermDays: profile.avgPaymentTermDays,
+        });
+      }
+    }
+    for (const tr of profile.priceTrends) {
+      if (tr.direction === 'up' && tr.changePct >= 1) {
+        priceIncreases.push({
+          supplierId: sid,
+          supplierName: sname,
+          productId: tr.productId,
+          productName: tr.productName,
+          changePct: tr.changePct,
+          prevPrice: tr.prevPrice,
+          latestPrice: tr.latestPrice,
+        });
+      }
+    }
+  }
+  cheaperDeals.sort((a, b) => b.cheaperPct - a.cheaperPct);
+  priceIncreases.sort((a, b) => b.changePct - a.changePct);
+
+  // قدم ۵ (ب): کالاهای کم‌فروش (تقریبی)
+  const slowItems = findSlowMovingProducts({
+    products,
+    purchases,
+    packages,
+    todayDayNum,
+    thresholdDays: slowThresholdDays,
+    mainCurrency: currency,
+    jalaliDayNumFn,
+    resolveProductIdFn,
+  });
+
+  // ساخت متن خلاصه بی‌نام برای ارسال به هوش مصنوعی
+  const lines = [];
+  lines.push(`خلاصه عددی مالی (واحد پول: ${currency}؛ همه نام‌ها با کد بی‌نام جایگزین شده‌اند):`);
+
+  // بخش سیاست مالی و فروش مدت‌دار
+  const policyParts = [];
+  if (cleanPolicy.money_cost_monthly_pct != null) policyParts.push(`هزینه ماهانه پول ${_formatSummaryPct(cleanPolicy.money_cost_monthly_pct)} درصد`);
+  if (cleanPolicy.min_margin_pct != null) policyParts.push(`حداقل سود هدف ${_formatSummaryPct(cleanPolicy.min_margin_pct)} درصد`);
+  if (includeFixedCost && cleanPolicy.fixed_monthly_cost != null) policyParts.push(`هزینه ثابت ماهانه ${_formatSummaryNum(cleanPolicy.fixed_monthly_cost)} ${currency}`);
+  if (policyParts.length) {
+    lines.push(`۱. سیاست مالی: ${policyParts.join('، ')}.`);
+  } else {
+    lines.push('۱. سیاست مالی: هنوز در تنظیمات وارد نشده است.');
+  }
+  if (deferredBenchmarks.length) {
+    const benchText = deferredBenchmarks.map(b => `${b.days} روزه +${_formatSummaryPct(b.markupPct)} درصد`).join('، ');
+    lines.push(`- نرخ فروش مدت‌دار محاسبه‌شده: ${benchText}.`);
+  }
+
+  // بخش حاشیه سود کالاها
+  lines.push(`۲. حاشیه سود کالاها: ${lossProducts.length} کالای زیان‌ده (فروش زیر قیمت خرید)، ${lowMarginProducts.length} کالای زیر حداقل سود.`);
+  lossProducts.slice(0, 5).forEach(item => {
+    const pCode = codeForProduct(item.productId, item.productName);
+    const sug = item.suggestedPrice != null ? `، قیمت پیشنهادی ${_formatSummaryNum(item.suggestedPrice)} ${currency}` : '';
+    lines.push(`- ${pCode}: زیان‌ده، قیمت فروش ${_formatSummaryNum(item.sellingPrice)}، خرید ${_formatSummaryNum(item.unitCost)} ${currency} (حاشیه ${_formatSummaryPct(item.marginPct)} درصد${sug}).`);
+  });
+  lowMarginProducts.slice(0, 5).forEach(item => {
+    const pCode = codeForProduct(item.productId, item.productName);
+    const sug = item.suggestedPrice != null ? `، قیمت پیشنهادی ${_formatSummaryNum(item.suggestedPrice)} ${currency}` : '';
+    lines.push(`- ${pCode}: کم‌سود، حاشیه ${_formatSummaryPct(item.marginPct)} درصد (فروش ${_formatSummaryNum(item.sellingPrice)}، خرید ${_formatSummaryNum(item.unitCost)} ${currency}${sug}).`);
+  });
+
+  // بخش مشتریان و اعتبار
+  lines.push(`۳. وضعیت مشتریان: جمع مانده باز ${_formatSummaryNum(totalOpenBalance)} ${currency}، چک برگشتی ${totalBouncedCheques} فقره، ${strictCount} مشتری با شرایط سخت (فقط نقد یا پیش‌پرداخت 50 درصد)، ${cautionCount} مشتری با شرایط احتیاطی (حداکثر 30 روز و پیش‌پرداخت 30 درصد).`);
+  riskyCustomers.slice(0, 8).forEach(c => {
+    const cCode = codeForCustomer(c.studentId, c.customerName);
+    const parts = [];
+    if (c.bouncedCheques > 0) parts.push(`${c.bouncedCheques} چک برگشتی`);
+    if (c.delayDays != null && c.delayDays > 15) parts.push(`میانگین دیرکرد ${c.delayDays} روز`);
+    if (c.openBalance > 0) parts.push(`مانده باز ${_formatSummaryNum(c.openBalance)} ${currency}`);
+    const rule = c.level === 'strict' ? 'پیشنهاد: نقد یا پیش‌پرداخت 50 درصد' : 'پیشنهاد: حداکثر 30 روز، پیش‌پرداخت 30 درصد';
+    lines.push(`- ${cCode}: ${parts.join('، ')} (${rule}).`);
+  });
+
+  // بخش تأمین‌کنندگان
+  if (cheaperDeals.length || priceIncreases.length) {
+    lines.push(`۴. تأمین‌کنندگان: ${cheaperDeals.length} فرصت خرید ارزان‌تر، ${priceIncreases.length} مورد افزایش قیمت اخیر.`);
+    cheaperDeals.slice(0, 5).forEach(d => {
+      const sCode = codeForSupplier(d.supplierId, d.supplierName);
+      const pCode = codeForProduct(d.productId, d.productName);
+      const term = d.avgPaymentTermDays != null ? `، میانگین مهلت پرداخت ${d.avgPaymentTermDays} روز` : '';
+      lines.push(`- ${pCode} از ${sCode}: ${_formatSummaryPct(d.cheaperPct)} درصد ارزان‌تر از میانگین بقیه (${_formatSummaryNum(d.supplierPrice)} در برابر ${_formatSummaryNum(d.otherAvgPrice)} ${currency}${term}).`);
+    });
+    priceIncreases.slice(0, 5).forEach(tr => {
+      const sCode = codeForSupplier(tr.supplierId, tr.supplierName);
+      const pCode = codeForProduct(tr.productId, tr.productName);
+      lines.push(`- ${pCode} از ${sCode}: ${_formatSummaryPct(tr.changePct)} درصد گران‌تر شده (از ${_formatSummaryNum(tr.prevPrice)} به ${_formatSummaryNum(tr.latestPrice)} ${currency}).`);
+    });
+  } else {
+    lines.push('۴. تأمین‌کنندگان: داده مقایسه‌ای یا افزایش قیمت قابل توجهی ثبت نشده است.');
+  }
+
+  // بخش کالاهای کم‌فروش
+  const threshold = Math.max(1, Math.floor(Number(slowThresholdDays) || 90));
+  if (slowItems.length) {
+    lines.push(`۵. کالاهای کم‌فروش (تقریبی، چون موجودی ثبت نمی‌شود؛ بیش از ${threshold} روز بدون فروش): ${slowItems.length} کالا.`);
+    slowItems.slice(0, 5).forEach(item => {
+      const pCode = codeForProduct(item.productId, item.productName);
+      const dur = item.neverSold
+        ? `${item.inactiveDays} روز از آخرین خرید و بدون فروش ثبت‌شده`
+        : `${item.inactiveDays} روز از آخرین فروش گذشته`;
+      const buyers = item.buyerStudentIds.length > 0 ? `، ${item.buyerStudentIds.length} مشتری قبلی برای پیگیری` : '';
+      lines.push(`- ${pCode}: ${dur}، آخرین خرید ${_formatSummaryNum(item.lastBuyPrice)} ${currency}${buyers}.`);
+    });
+  } else {
+    lines.push(`۵. کالاهای کم‌فروش (تقریبی): کالایی با بیش از ${threshold} روز بدون فروش دیده نشد.`);
+  }
+
+  const hasAnyData =
+    lossProducts.length > 0 ||
+    lowMarginProducts.length > 0 ||
+    riskyCustomers.length > 0 ||
+    totalOpenBalance > 0 ||
+    totalBouncedCheques > 0 ||
+    cheaperDeals.length > 0 ||
+    priceIncreases.length > 0 ||
+    slowItems.length > 0 ||
+    deferredBenchmarks.length > 0;
+
+  return {
+    currency,
+    policy: cleanPolicy,
+    missingPolicyFields,
+    deferredBenchmarks,
+    marginStats: {
+      lossCount: lossProducts.length,
+      lowCount: lowMarginProducts.length,
+      lossProducts,
+      lowMarginProducts,
+    },
+    customerStats: {
+      totalOpenBalance,
+      totalBouncedCheques,
+      strictCount,
+      cautionCount,
+      riskyCustomers,
+    },
+    supplierStats: {
+      cheaperDeals,
+      priceIncreases,
+    },
+    slowStats: {
+      count: slowItems.length,
+      thresholdDays: threshold,
+      items: slowItems,
+    },
+    summaryText: lines.join('\n'),
+    localLegend,
+    hasAnyData,
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     paymentAllocationParts,
@@ -300,5 +1166,12 @@ if (typeof module !== 'undefined' && module.exports) {
     calculateDeferredSale,
     calculateInstallmentPlan,
     formatInstallmentPlanText,
+    calculateDiscountExtraSalesPct,
+    calculateProductMargin,
+    calculateInvoiceProfit,
+    evaluateCustomerCreditTerms,
+    analyzeSupplierProfile,
+    findSlowMovingProducts,
+    buildWeeklyFinanceSummary,
   };
 }

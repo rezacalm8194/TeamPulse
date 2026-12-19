@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3f0335c33a';
+const TP_ASSET_V = 'tpfe21c51184';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -74,7 +74,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -133,6 +133,63 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
   const types = { cash:'نقد', bank:'حساب بانکی', pos:'کارت‌خوان', wallet:'کیف پول', other:'سایر' };
   const accounts=_db.financial_accounts||[];
   return '<option value="">'+emptyLabel+'</option>'+accounts.map(a=>'<option value="'+a.id+'" '+(String(a.id)===String(selectedId||'')?'selected':'')+'>'+escapeHtml(a.name)+' · '+(types[a.type]||'سایر')+'</option>').join('');
+}
+function _pickDefaultFinancialAccountId(method = '', currency = null) {
+  const all = (_db.financial_accounts || []).filter(a => a && a.id != null);
+  if (!all.length) return '';
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const targetCur = currency || mainCur;
+  const matching = all.filter(a => (a.currency || mainCur) === targetCur);
+  if (!matching.length) return '';
+  const m = String(method || '').trim().toLowerCase();
+  let order;
+  if (/نقد|cash/.test(m)) order = ['cash', 'wallet', 'bank', 'pos', 'other'];
+  else if (/کارت[\u200c\s]?خوان|پوز|\bpos\b|کارت|card/.test(m)) order = ['pos', 'bank', 'cash', 'wallet', 'other'];
+  else if (/انتقال|حواله|واریز|شبا|پایا|ساتنا|چک|بانک|cheque|transfer|bank/.test(m)) order = ['bank', 'pos', 'wallet', 'cash', 'other'];
+  else if (/کیف|wallet/.test(m)) order = ['wallet', 'bank', 'cash', 'pos', 'other'];
+  else order = ['bank', 'pos', 'cash', 'wallet', 'other'];
+  for (const type of order) {
+    const found = matching.find(a => (a.type || 'other') === type);
+    if (found) return String(found.id);
+  }
+  return String(matching[0].id);
+}
+function _syncAccountUnlinkedWarn(selectEl, warnEl, { requirePositiveAmount = false, amount = 1, skip = false } = {}) {
+  if (!warnEl) return;
+  const hasAccounts = (_db.financial_accounts || []).length > 0;
+  const unlinked = !selectEl || !String(selectEl.value || '').trim();
+  const amountOk = !requirePositiveAmount || (Number(amount) > 0);
+  const show = hasAccounts && unlinked && amountOk && !skip;
+  warnEl.hidden = !show;
+  warnEl.textContent = show ? '⚠️ حساب مالی انتخاب نشده؛ این مبلغ در موجودی بانک و صندوق حساب نمی‌شود.' : '';
+}
+function _isUnclearedReceiptCheque(prefix) {
+  const mode = document.getElementById(prefix + '-cheque-mode');
+  if (!mode || mode.value !== 'cheque') return false;
+  const status = document.getElementById(prefix + '-cheque-status');
+  return !status || Number(status.value) !== 1;
+}
+function _onReceiptAccountManualChange(prefix) {
+  const sel = document.getElementById(prefix + '-account');
+  if (sel) sel.dataset.userPicked = '1';
+  _syncReceiptAccountWarn(prefix);
+}
+function _syncReceiptAccountWarn(prefix) {
+  const sel = document.getElementById(prefix + '-account');
+  const warn = document.getElementById(prefix + '-account-warn');
+  _syncAccountUnlinkedWarn(sel, warn, { skip: _isUnclearedReceiptCheque(prefix) });
+}
+function _syncReceiptAccountSelection(prefix) {
+  const sel = document.getElementById(prefix + '-account');
+  if (!sel) return;
+  if (prefix !== 'ep' && sel.dataset.userPicked !== '1') {
+    const mode = document.getElementById(prefix + '-cheque-mode')?.value;
+    const method = mode === 'cheque' ? 'چک' : (document.getElementById(prefix + '-method')?.value || '');
+    const currency = document.getElementById(prefix + '-currency')?.value || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+    const picked = _pickDefaultFinancialAccountId(method, currency);
+    if (picked || sel.value) sel.value = picked;
+  }
+  _syncReceiptAccountWarn(prefix);
 }
 function _syncStaffPaymentExpense(payment) {
   if (!payment) return null;
@@ -274,6 +331,7 @@ function toggleChequeFields(prefix) {
   const show = mode ? mode.value === 'cheque' : method.value === 'cheque';
   document.getElementById(prefix + '-cheque-fields').hidden = !show;
   if (mode) method.hidden = show;
+  if (typeof _syncReceiptAccountSelection === 'function') _syncReceiptAccountSelection(prefix);
 }
 
 function readChequeFields(prefix, amount, recorded, rows, currentId) {
@@ -4061,13 +4119,17 @@ function _staffSummary(s) {
   const adjTotal=_db.staff_adjustments.filter(a=>a.staff_id===s.id).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
   const expectedMonthly=(s.salary||0)+roles.reduce((a,r)=>a+_staffRolePayTotal(r),0);
   const [tjy,tjm,tjd]=_todayJalali();
+  const thisMonth=DateService.currentMonth();
+  const isThisMonth=d=>DateService.inMonth(d,thisMonth);
+  const paidThisMonthAmount=_db.staff_payments.filter(p=>p.staff_id===s.id&&isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>a.staff_id===s.id&&isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
   const paidThisMonth=_staffMonthPaid(s.id,tjy,tjm,tjd);
+  const isActive=s.is_active!==false&&s.is_active!==0;
   const rem=_db.staff_reminders
     .filter(r=>r.staff_id===s.id&&!r.done)
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const daysUntil=rem?_daysUntil(rem.due_date_jalali):null;
-  const remainingThisMonth=_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth);
-  return{...s,roles,expectedMonthly,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil};
+  const remainingThisMonth=isActive?_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth):0;
+  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil};
 }
 
 function _packageReminderSuppressed(pkgId) {
@@ -5144,9 +5206,11 @@ window.api = {
       // Staff who ended their cooperation (is_active === false) are kept for
       // history but no longer count toward the monthly salary commitment.
       const totalMonthlySalary=_db.staff.filter(s=>s.is_active!==false&&s.is_active!==0).reduce((a,s)=>a+(s.salary||0),0);
+      const activeStaff=_db.staff.filter(s=>s.is_active!==false&&s.is_active!==0).length;
+      const endedStaff=_db.staff.length-activeStaff;
       const isThisMonth=d=>DateService.inMonth(d,thisMonth);
       const paidThisMonth=_db.staff_payments.filter(p=>isThisMonth(p.date_jalali)).reduce((a,p)=>a+(p.amount||0),0)+_db.staff_adjustments.filter(a=>isThisMonth(a.date_jalali)).reduce((a,adj)=>a+(adj.type==='penalty'?-(adj.amount||0):(adj.amount||0)),0);
-      return _P({totalStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
+      return _P({totalStaff:activeStaff,activeStaff,endedStaff,allStaff:_db.staff.length,totalMonthlySalary,paidThisMonth,upcomingReminders:_db.staff_reminders.filter(r=>!r.done).length});
     },
     add: (p)=>{
       const id=_nextId('staff');
@@ -13780,6 +13844,7 @@ async function openStudentDetail(id) {
         <span class="detail-val">${balanceHtml(s.balance)}</span>
       </div>
     </div>
+    ${_studentCreditTermsSectionHtml(id)}
     ${familySection}
     <div class="detail-section">
       <h3>👛 کیف پول — موجودی: <span style="color:var(--green)">${fmt(s.wallet)} ${_curLabel()}</span></h3>
@@ -15210,7 +15275,8 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
   const pkgLabels = uniquePaymentPackageOptions(s.packages || []).map(p=>p.type_label).join('، ') || '—';
   const archivedBanner = s.archived ? `<p style="font-size:12px;color:var(--amber);margin:0 0 8px;padding:8px 10px;border:1px solid var(--border2);border-radius:10px;background:rgba(255,255,255,.03)">این مشتری بایگانی شده است</p>` : '';
 
-  openModal(`ثبت پرداخت — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId('', currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  openModal(`دریافت — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     ${archivedBanner}
     <p style="font-size:12px;color:var(--text2);margin-bottom:6px">مانده فعلی: ${balanceHtml(s.balance)}</p>
     <p style="font-size:11px;color:var(--text3);margin-bottom:10px">خدمات فعال: ${pkgLabels}</p>
@@ -15225,11 +15291,11 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       ${quickNewPackageFieldsHtml('f')}
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی الان *</label>
-        <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="0" value="${Number(amount) > 0 ? Number(amount) : ''}">
+        <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="0" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_syncReceiptAccountWarn('f-pay')">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
-        <select class="form-select" id="f-pay-currency">${currencyOptions(currency)}</select>
+        <select class="form-select" id="f-pay-currency" onchange="_syncReceiptAccountSelection('f-pay')">${currencyOptions(currency)}</select>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
@@ -15244,11 +15310,12 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       ${chequeFieldsHtml('f-pay', null, false)}` : ''}
       <div class="form-group">
         <label class="form-label">بابت / شماره پیگیری</label>
-        <input class="form-input" aria-label="بابت / شماره پیگیری" id="f-pay-method" placeholder="مثلاً: قسط دوم، شماره فاکتور...">
+        <input class="form-input" aria-label="بابت / شماره پیگیری" id="f-pay-method" placeholder="مثلاً: قسط دوم، شماره فاکتور..." oninput="_syncReceiptAccountSelection('f-pay')">
       </div>
       <div class="form-group">
         <label class="form-label">واریز به حساب</label>
-        <select class="form-select" id="f-pay-account">${financialAccountOptionsHtml()}</select>
+        <select class="form-select" id="f-pay-account" onchange="_onReceiptAccountManualChange('f-pay')">${financialAccountOptionsHtml(defaultAccountId)}</select>
+        <span class="tp-field-warn" id="f-pay-account-warn" hidden></span>
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -15257,10 +15324,11 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       </div>
     </div>
   `, [
-    { label: 'ثبت پرداخت', cls: 'btn-primary', action: `savePayment(${studentId})` },
+    { label: 'ثبت دریافت', cls: 'btn-primary', action: `savePayment(${studentId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _mountReceiptAllocation('f', studentId);
+  if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');
   initDatePickers();
 }
 
@@ -16566,6 +16634,23 @@ function _financePolicy() {
     return typeof stripFinancePolicyForStaff === 'function' ? stripFinancePolicyForStaff(raw) : undefined;
   }
   return typeof sanitizeFinancePolicy === 'function' ? sanitizeFinancePolicy(raw) : undefined;
+}
+
+function _canViewFinanceMargin() {
+  if (typeof _isTeamGuest !== 'function' || !_isTeamGuest()) return true;
+  if (typeof _teamPerm !== 'function') return false;
+  return _teamPerm('payments') || _teamPerm('families') || _teamPerm('dashboard');
+}
+
+function _fmtMarginPct(pct) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return '0';
+  const sign = n < -0.005 ? '−' : '';
+  const abs = Math.abs(n);
+  const rounded = abs < 0.005 ? '0' : abs.toFixed(1).replace(/\.0$/, '');
+  return _getAppLanguage() === 'en'
+    ? (n < -0.005 ? '-' + rounded : rounded)
+    : sign + faDigits(rounded.replace('.', '٫'));
 }
 
 function _fmtFinancePolicyField(val, isMoney = false) {
@@ -23719,7 +23804,7 @@ function openFinanceDestination(destination) {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   overlay.innerHTML=`<div class="bottom-sheet" role="dialog" aria-modal="true" aria-label="ابزارهای مالی"><div class="bottom-sheet-handle"></div><div class="bs-title">ابزارهای مالی</div><div class="finance-tools-grid">${tools.map(([icon,label])=>`<button class="finance-tool">${icon}<span>${label}</span></button>`).join('')}</div></div>`;
   overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});
   document.body.appendChild(overlay);overlay.querySelectorAll('.finance-tool').forEach((btn,index)=>btn.addEventListener('click',()=>{overlay.remove();tools[index][2]();}));requestAnimationFrame(()=>overlay.classList.add('open'));
@@ -37995,6 +38080,9 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _invoiceEditingId = row && !copy ? row.id : crypto.randomUUID();
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
   const t = _invoiceText;
+  const initialAccountId = (copy || !row)
+    ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(row?.payment_method || 'نقدی', row?.currency || _mainCurrency()) : '')
+    : (row?.account_id ?? '');
   openModal(t('فاکتور فروش', 'Sales invoice'), `
     <div id="invoice-photo" hidden><button type="button" class="btn btn-ghost btn-sm" onclick="pickInvoicePhoto()">📷 ${t('ورود از عکس', 'Fill from photo')}</button></div>
     <div id="invoice-voice" hidden>
@@ -38025,10 +38113,11 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         <select class="form-select" id="invoice-method">${_invoiceOptions(
           [{id:'نقدی',name:t('نقدی','Cash')},{id:'کارت',name:t('کارت','Card')},
            {id:'انتقال',name:t('انتقال','Transfer')},{id:'سایر',name:t('سایر','Other')}], row?.payment_method, item => item.name)}</select></div>
-      <div class="form-group full"><label class="form-label" for="invoice-account">${t('حساب مالی (اختیاری)', 'Financial account (optional)')}</label>
-        <select class="form-select" id="invoice-account"><option value="">—</option>
-          ${_invoiceOptions(_db.financial_accounts || [], copy ? '' : row?.account_id, item => item.name)}
-        </select></div>
+      <div class="form-group full"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
+        <select class="form-select" id="invoice-account"><option value="">${t('بدون اتصال به حساب', 'No financial account')}</option>
+          ${_invoiceOptions(_db.financial_accounts || [], initialAccountId, item => item.name)}
+        </select>
+        <span class="tp-field-warn" id="invoice-account-warn" hidden></span></div>
     </div>
     <details class="form-group"><summary>${t('ارز، تخفیف کل و یادداشت‌ها', 'Currency, invoice discount and notes')}</summary>
       <div class="form-group"><label class="form-label" for="invoice-currency">${t('ارز', 'Currency')}</label>
@@ -38046,12 +38135,21 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   total.id = 'invoice-total';
   total.setAttribute('aria-live', 'polite');
   document.querySelector('.invoice-form-modal .modal-actions').prepend(total);
+  const marginSummary = document.createElement('div');
+  marginSummary.id = 'invoice-margin-summary';
+  marginSummary.className = 'invoice-margin-summary';
+  marginSummary.setAttribute('aria-live', 'polite');
+  marginSummary.hidden = true;
+  marginSummary.addEventListener('click', event => {
+    if (event.target.closest?.('[data-margin-action="open-policy"]')) void openFinancePolicySettings();
+  });
   const creditBox = document.createElement('details');
   creditBox.id = 'invoice-credit-calc';
   creditBox.className = 'invoice-credit-calc';
   creditBox.hidden = true;
-  total.after(creditBox);
+  total.after(marginSummary, creditBox);
   _initInvoiceCreditCalc(creditBox, document.querySelector('.invoice-form-modal .modal-body'));
+  if (typeof _bindInvoiceAccountDefaults === 'function') _bindInvoiceAccountDefaults(!!(row && !copy));
   initDatePickers();
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
@@ -38105,6 +38203,39 @@ function setInvoiceDue(days) {
   try { writeCalendarDateField('invoice-due', days ? _invoiceDueFromDate(date, days) : ''); }
   finally { _invoiceWritingDue = false; }
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
+}
+
+function _bindInvoiceAccountDefaults(isExistingDraft) {
+  const accountEl = document.getElementById('invoice-account');
+  const methodEl = document.getElementById('invoice-method');
+  const currencyEl = document.getElementById('invoice-currency');
+  const initialEl = document.getElementById('invoice-initial');
+  const warnEl = document.getElementById('invoice-account-warn');
+  if (!accountEl) return;
+  if (isExistingDraft) accountEl.dataset.userPicked = '1';
+  const refreshWarn = () => {
+    const initialVal = _invoiceInteger(initialEl?.value || 0);
+    _syncAccountUnlinkedWarn(accountEl, warnEl, { requirePositiveAmount: true, amount: Number.isSafeInteger(initialVal) ? initialVal : 0 });
+  };
+  const syncAuto = (forceCurrencyCheck = false) => {
+    const cur = currencyEl?.value || _mainCurrency();
+    const curMismatch = forceCurrencyCheck && accountEl.value && (() => {
+      const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(accountEl.value));
+      return acc && (acc.currency || _mainCurrency()) !== cur;
+    })();
+    if (accountEl.dataset.userPicked !== '1' || curMismatch) {
+      const picked = _pickDefaultFinancialAccountId(methodEl?.value || 'نقدی', cur);
+      accountEl.value = picked;
+      if (curMismatch) delete accountEl.dataset.userPicked;
+    }
+    refreshWarn();
+  };
+  accountEl.addEventListener('change', () => { accountEl.dataset.userPicked = '1'; refreshWarn(); });
+  methodEl?.addEventListener('change', () => syncAuto(false));
+  currencyEl?.addEventListener('change', () => syncAuto(true));
+  initialEl?.addEventListener('input', refreshWarn);
+  initialEl?.addEventListener('change', refreshWarn);
+  refreshWarn();
 }
 
 function _bindInvoiceDates() {
@@ -38236,8 +38367,123 @@ function refreshInvoiceTotals() {
   target.textContent = valid
     ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(subtotal - lineDiscount - draft.discount)} ${draft.currency}`
     : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
+  if (typeof _renderInvoiceProfitSummary === 'function') _renderInvoiceProfitSummary(draft, valid);
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
   return valid ? { subtotal, line_discount: lineDiscount, total_amount: subtotal - lineDiscount - draft.discount } : null;
+}
+
+function _renderInvoiceProfitSummary(draft, valid) {
+  const summaryEl = document.getElementById('invoice-margin-summary');
+  const fieldsets = [...document.querySelectorAll('#invoice-lines fieldset')];
+  const hideAll = () => {
+    fieldsets.forEach(fs => {
+      const el = fs.querySelector('.invoice-line-margin');
+      if (el) { el.hidden = true; el.innerHTML = ''; el.className = 'invoice-line-margin'; }
+    });
+    if (summaryEl) { summaryEl.hidden = true; summaryEl.innerHTML = ''; summaryEl.className = 'invoice-margin-summary'; }
+  };
+  if (!valid || !draft || typeof calculateInvoiceProfit !== 'function' || !_canViewFinanceMargin()) return hideAll();
+  const mainCurrency = _mainCurrency();
+  const currency = draft.currency || mainCurrency;
+  if (currency !== mainCurrency) return hideAll();
+  const lastBuys = typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  if (!lastBuys || !lastBuys.size) return hideAll();
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMarginPct = policy ? policy.min_margin_pct : undefined;
+  const calcLines = (draft.lines || []).map(row => {
+    const qtyTh = invoiceQuantityThousandths(row.quantity, row.unit);
+    const qty = qtyTh !== null ? Number(qtyTh) / 1000 : 0;
+    const gross = invoiceLineGross(row.quantity, row.unit_price, row.unit);
+    const buy = row.type_id ? lastBuys.get(String(row.type_id)) : null;
+    return {
+      gross: Number.isSafeInteger(gross) ? gross : 0,
+      discount: Number.isSafeInteger(row.discount) ? row.discount : 0,
+      quantity: qty,
+      unitCost: buy && buy.price > 0 ? buy.price : null,
+    };
+  });
+  const result = calculateInvoiceProfit({
+    lines: calcLines,
+    invoiceDiscount: Number.isSafeInteger(draft.discount) ? draft.discount : 0,
+    minMarginPct,
+    currency,
+  });
+  const t = _invoiceText;
+  const pctUnit = t('٪', '%');
+
+  result.lines.forEach((line, i) => {
+    const fs = fieldsets[i];
+    if (!fs) return;
+    let el = fs.querySelector('.invoice-line-margin');
+    if (!line.hasCost) {
+      if (el) { el.hidden = true; el.innerHTML = ''; el.className = 'invoice-line-margin'; }
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'invoice-line-margin';
+      el.setAttribute('aria-live', 'polite');
+      const out = fs.querySelector('output');
+      if (out) out.after(el); else fs.appendChild(el);
+    }
+    el.hidden = false;
+    el.className = 'invoice-line-margin is-' + line.status;
+    const pctText = line.marginPct != null ? `${_fmtMarginPct(line.marginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+    let warnHtml = '';
+    if (line.status === 'loss') {
+      warnHtml = ` · <span class="invoice-margin-warn">${t(`زیان ${fmt(Math.abs(line.profit))} ${currency}`, `Loss ${fmt(Math.abs(line.profit))} ${currency}`)}</span>`;
+    } else if (line.status === 'low') {
+      warnHtml = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+    }
+    const extraHtml = line.extraSalesPct != null
+      ? `<div class="invoice-margin-extra">${t(
+          `برای همان سود قبلی، با این تخفیف باید <strong>${_fmtMarginPct(line.extraSalesPct)}٪</strong> بیشتر بفروشی`,
+          `For the same profit with this discount, you need <strong>${_fmtMarginPct(line.extraSalesPct)}%</strong> more sales`
+        )}</div>`
+      : '';
+    el.innerHTML = `<span>${t('سود این ردیف:', 'Line margin:')} <strong>${escapeHtml(pctText)}</strong>${warnHtml}</span>${extraHtml}`;
+  });
+
+  if (!summaryEl) return;
+  if (result.pricedLineCount === 0) {
+    summaryEl.hidden = true;
+    summaryEl.innerHTML = '';
+    summaryEl.className = 'invoice-margin-summary';
+    return;
+  }
+  summaryEl.hidden = false;
+  summaryEl.className = 'invoice-margin-summary is-' + result.status;
+  const isStaff = typeof _isTeamGuest === 'function' && _isTeamGuest();
+  const absProfit = fmt(Math.abs(result.totalProfit));
+  const profitText = result.totalProfit < 0
+    ? t(`−${absProfit} ${currency}`, `-${absProfit} ${currency}`)
+    : `${absProfit} ${currency}`;
+  const totalPctText = result.totalMarginPct != null ? `${_fmtMarginPct(result.totalMarginPct)}${pctUnit}` : t('زیان کامل', 'Full loss');
+  const partialNote = result.unpricedLineCount > 0
+    ? ` <small class="invoice-margin-partial">(${t(
+        `برای ${fmt(result.pricedLineCount)} از ${fmt(result.pricedLineCount + result.unpricedLineCount)} قلم دارای قیمت خرید`,
+        `for ${fmt(result.pricedLineCount)} of ${fmt(result.pricedLineCount + result.unpricedLineCount)} items with purchase cost`
+      )})</small>`
+    : '';
+  let statusHint = '';
+  if (result.status === 'loss') {
+    statusHint = ` · <span class="invoice-margin-warn">${t('زیان کل فاکتور', 'Net loss on invoice')}</span>`;
+  } else if (result.status === 'low') {
+    statusHint = ` · <span class="invoice-margin-warn">${t(`کمتر از حداقل سود (${_fmtMarginPct(minMarginPct)}٪)`, `Below min margin (${_fmtMarginPct(minMarginPct)}%)`)}</span>`;
+  }
+  const extraTotalHtml = result.totalExtraSalesPct != null
+    ? `<div class="invoice-margin-extra">${t(
+        `برای همان سود قبلی، با این تخفیف باید <strong>${_fmtMarginPct(result.totalExtraSalesPct)}٪</strong> بیشتر بفروشی.`,
+        `For the same profit with this discount, you need <strong>${_fmtMarginPct(result.totalExtraSalesPct)}%</strong> more sales.`
+      )}</div>`
+    : '';
+  const unsetHtml = !result.hasMinMargin
+    ? `<div class="invoice-margin-unset">${isStaff
+        ? t('حداقل سود در تنظیمات وارد نشده است.', 'Minimum margin is not set in Settings.')
+        : `${t('حداقل سود تنظیم نشده —', 'Minimum margin is not set —')} <button type="button" class="invoice-credit-link" data-margin-action="open-policy">${t('در تنظیمات وارد کن', 'Set in Settings')}</button>`
+      }</div>`
+    : '';
+  summaryEl.innerHTML = `<div class="invoice-margin-total">${t('سود کل فاکتور:', 'Total invoice profit:')} <strong>${escapeHtml(profitText)}</strong> (${escapeHtml(totalPctText)})${statusHint}${partialNote}</div>${extraTotalHtml}${unsetHtml}`;
 }
 
 let _invoiceCreditState = { mode: 'deferred', count: 3, intervalDays: 30, timer: null, historyPromise: null };
@@ -38289,8 +38535,16 @@ function _initInvoiceCreditCalc(box, formBody) {
 function _ensureInvoiceCreditHistoryData() {
   if (_invoiceCreditState.historyPromise) return;
   if (typeof _ensureCompleteBusinessParts !== 'function') return;
-  _invoiceCreditState.historyPromise = _ensureCompleteBusinessParts(['packages', 'payments'])
-    .then(() => { _renderInvoiceCreditCalc(); })
+  const parts = ['packages', 'payments'];
+  if (typeof _canViewFinanceMargin === 'function' && _canViewFinanceMargin() &&
+      typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers')) {
+    parts.push('purchases');
+  }
+  _invoiceCreditState.historyPromise = _ensureCompleteBusinessParts(parts)
+    .then(() => {
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+      _renderInvoiceCreditCalc();
+    })
     .catch(() => {});
 }
 
@@ -38336,6 +38590,58 @@ function _invoiceCustomerHistory(studentId) {
     openBalance,
     hasHistory,
   };
+}
+
+function _customerCreditAdviceHtml(hist, currency = _mainCurrency()) {
+  if (typeof evaluateCustomerCreditTerms !== 'function') return '';
+  const advice = evaluateCustomerCreditTerms(hist);
+  const t = _invoiceText;
+  if (advice.level === 'none') {
+    return `<div class="tp-credit-advice is-none">
+      <div class="tp-credit-advice-title">${t('پیشنهاد فروش مدت‌دار:', 'Deferred sale advice:')} <strong>${t('سابقه کافی نیست', 'Not enough history')}</strong></div>
+    </div>`;
+  }
+  const titleMap = {
+    free: t('فروش مدت‌دار آزاد', 'Deferred sale open'),
+    caution: t('حداکثر ۳۰ روز، پیش‌پرداخت ٪۳۰', 'Max 30 days, 30% upfront'),
+    strict: t('فقط نقد یا پیش‌پرداخت ٪۵۰', 'Cash only or 50% upfront'),
+  };
+  const reasonParts = advice.reasons.map(r => {
+    if (r.kind === 'bounced') {
+      return t(`${fmt(r.count)} چک برگشتی`, `${fmt(r.count)} bounced cheque(s)`);
+    }
+    if (r.kind === 'delay') {
+      return t(`میانگین دیرکرد ${fmt(r.days)} روز (بیش از ۱۵ روز)`, `Avg delay ${fmt(r.days)} days (over 15 days)`);
+    }
+    if (r.kind === 'balance') {
+      return t(`مانده باز ${escapeHtml(_moneyLabel(r.amount, currency))}`, `Open balance ${escapeHtml(_moneyLabel(r.amount, currency))}`);
+    }
+    if (r.kind === 'clean') {
+      const delayTxt = r.delayDays != null
+        ? t(`میانگین دیرکرد ${fmt(r.delayDays)} روز`, `Avg delay ${fmt(r.delayDays)} days`)
+        : t('بدون دیرکرد ثبت‌شده', 'No recorded delay');
+      return `${delayTxt} · ${t('چک برگشتی ۰ · مانده باز ۰', '0 bounced cheques · 0 open balance')}`;
+    }
+    return '';
+  }).filter(Boolean);
+  return `<div class="tp-credit-advice is-${advice.level}">
+    <div class="tp-credit-advice-title">${t('پیشنهاد فروش مدت‌دار:', 'Deferred sale advice:')} <strong>${escapeHtml(titleMap[advice.level] || '')}</strong></div>
+    ${reasonParts.length ? `<div class="tp-credit-advice-reason">${t('دلیل:', 'Reason:')} ${reasonParts.join(' · ')}</div>` : ''}
+  </div>`;
+}
+
+function _studentCreditTermsSectionHtml(studentId) {
+  if (typeof _canViewFinanceMargin === 'function' && !_canViewFinanceMargin()) return '';
+  const hist = _invoiceCustomerHistory(studentId);
+  if (!hist) return '';
+  const t = _invoiceText;
+  const adviceHtml = _customerCreditAdviceHtml(hist, _mainCurrency());
+  if (!adviceHtml) return '';
+  return `<div class="detail-section" id="student-credit-terms">
+    <h3>${t('شرایط پیشنهادی فروش مدت‌دار', 'Suggested deferred sale terms')}</h3>
+    ${adviceHtml}
+    <p class="tp-credit-advice-note">${t('فقط پیشنهاد بر اساس سابقه پرداخت مشتری است و مانع ثبت فروش یا فاکتور نمی‌شود.', 'Suggestion based on customer payment history only; does not block sales or invoices.')}</p>
+  </div>`;
 }
 
 function _invoiceCreditSnapshot() {
@@ -38512,8 +38818,9 @@ function _renderInvoiceCreditCalc() {
 
   let historyHtml = '';
   if (hist) {
+    const adviceHtml = typeof _customerCreditAdviceHtml === 'function' ? _customerCreditAdviceHtml(hist, snap.mainCurrency) : '';
     if (!hist.hasHistory) {
-      historyHtml = `<div class="invoice-credit-history"><p class="invoice-credit-note">${t('سابقه مشتری: سابقه کافی نیست', 'Customer history: Not enough history')}</p></div>`;
+      historyHtml = `<div class="invoice-credit-history">${adviceHtml || `<p class="invoice-credit-note">${t('سابقه مشتری: سابقه کافی نیست', 'Customer history: Not enough history')}</p>`}</div>`;
     } else {
       const delayLabel = hist.delayDays != null
         ? `${fmt(hist.delayDays)} ${t('روز', 'days')}`
@@ -38541,6 +38848,7 @@ function _renderInvoiceCreditCalc() {
           )}</p>`
         : '';
       historyHtml = `<div class="invoice-credit-history">
+        ${adviceHtml}
         <div class="invoice-credit-stats">
           <span>${t('میانگین دیرکرد پرداخت:', 'Avg payment delay:')} <strong>${escapeHtml(delayLabel)}</strong></span>
           <span>${t('چک برگشتی:', 'Bounced cheques:')} <strong>${fmt(hist.bouncedCheques)}</strong></span>
@@ -38682,8 +38990,10 @@ async function saveInvoiceForm(action) {
   if (action === 'final') {
     _invoiceSubmitting = true;
     try {
+      const noAccNote = draft.initial_payment > 0 && !draft.account_id && (_db.financial_accounts || []).length > 0
+        ? ' · ' + _invoiceText('بدون اتصال به حساب مالی', 'No financial account linked') : '';
       const confirmed = await tpConfirm(_invoiceText('فاکتور قطعی برای', 'Finalize invoice for') + ' ' +
-        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency),
+        [customer?.name, customer?.lname].filter(Boolean).join(' ') + ' · ' + _moneyLabel(totals.total_amount, draft.currency) + noAccNote,
         { okText: _invoiceText('قطعی‌کردن', 'Finalize'), cancelText: _invoiceText('بازگشت', 'Back') });
       if (!confirmed || _invoiceEditingId !== draft.id || !field('customer')) return;
     } finally { _invoiceSubmitting = false; }
