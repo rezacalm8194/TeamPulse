@@ -59,9 +59,15 @@ test('staff page has direct pay button, collapsible paid reminders, payslip moda
   assert.match(cssSource, /\.card-masked\s*\{[\s\S]*?white-space:\s*nowrap/);
 });
 
-test('finance nav elevates overview & accounts and finance tools computes live stats', () => {
-  assert.match(appSource, /openFinanceDestination\('overview'\)/);
-  assert.match(appSource, /openFinancialAccounts\(\)"><span class="finance-icon">.*حساب‌ها/);
+test('finance nav keeps 5 crisp single-row tabs and finance tools computes live stats', () => {
+  const navFn = extractFunction(appSource, '_financeNavHtml');
+  assert.match(navFn, /openFinanceDestination\('overview'\)/);
+  assert.match(navFn, /openFinanceDestination\('income'\)/);
+  assert.match(navFn, /openFinanceDestination\('expense'\)/);
+  assert.match(navFn, /openFinanceDestination\('staff'\)/);
+  assert.match(navFn, /openFinanceTools\(\)/);
+  assert.doesNotMatch(navFn, /openFinancialAccounts\(\)/);
+  assert.match(cssSource, /\.finance-nav-main\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(5,/);
   assert.match(appSource, /ورودی سریع و دفترکل/);
   assert.match(appSource, /تحلیل و برنامه‌ریزی/);
   assert.match(appSource, /عملیات پایان دوره/);
