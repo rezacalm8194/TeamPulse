@@ -1143,7 +1143,9 @@ function openServicesBulkImport(opts = {}) {
       <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
         <input type="file" id="svc-import-file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importServicesFile(this)">
       </label>
+      <button type="button" class="btn btn-ghost btn-sm svc-ai-photo-btn" onclick="pickCatalogImageForImport(this)">📷 خواندن از عکس لیست قیمت</button>
     </div>
+    <div id="svc-import-ai-status" class="svc-imp-ai-status" role="status"></div>
     <textarea class="form-input" id="svc-import-paste" rows="4" placeholder="یا اینجا بچسبان؛ هر خط یک قلم. مثلاً:&#10;کوچینگ	75000000	واحد	خدمت	SRV-01&#10;قهوه عربیکا	1200000	کیلو	کالا	PRD-02" style="width:100%;resize:vertical;font-size:13px"></textarea>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
       <button type="button" class="btn btn-ghost btn-sm" onclick="previewServicesPaste()">بررسی متن چسبانده‌شده</button>

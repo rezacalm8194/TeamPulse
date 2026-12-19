@@ -2204,3 +2204,229 @@ async function runCustomerPreCallBrief(studentId, button) {
     </div>`;
   button.textContent = '🔄 خلاصه مجدد';
 }
+
+// ── ۱) خواندن لیست قیمت از عکس (AI) برای پنجره ورود و آپدیت کاتالوگ ──────────
+async function pickCatalogImageForImport(button) {
+  if (!button || button.disabled) return;
+  const statusEl = document.getElementById('svc-import-ai-status');
+  const say = (text, color) => { if (statusEl) { statusEl.textContent = text; statusEl.style.color = color || ''; } };
+  const [file] = await _choosePhotos(false);
+  if (!file || !button.isConnected) return;
+  if (!(await _aiConsent()) || !button.isConnected) return;
+  button.disabled = true;
+  say('در حال آماده‌سازی عکس لیست قیمت…', 'var(--text2)');
+  let image = '';
+  try {
+    image = await _shrinkPhoto(file);
+  } catch (err) {
+    button.disabled = false;
+    return say(err?.message || 'عکس نامعتبر یا بیش از حد بزرگ است.', 'var(--red)');
+  }
+  if (!button.isConnected) return;
+  const started = Date.now();
+  say('📷 در حال خواندن عکس لیست قیمت… چند ثانیه صبر کن.', 'var(--text2)');
+  const clock = setInterval(() => {
+    if (statusEl && statusEl.isConnected) {
+      statusEl.textContent = `📷 در حال خواندن عکس لیست قیمت… ${fa(Math.round((Date.now() - started) / 1000))} ثانیه`;
+    }
+  }, 1000);
+  const result = await _aiJob('/catalog-from-image', { image }, () => button.isConnected);
+  clearInterval(clock);
+  if (!button.isConnected) return;
+  button.disabled = false;
+  if (!result.ok || !Array.isArray(result.body?.items) || !result.body.items.length) {
+    const code = result.body?.error;
+    const msg = code === 'not_a_price_list' ? 'این عکس شبیه لیست قیمت یا جدول کالا و خدمات نیست.'
+      : code === 'no_catalog_items' ? 'قلم خوانایی در این عکس پیدا نشد.'
+      : _goalAiErrorText(result.body, result.status, 'فایل اکسل را وارد کن یا دستی بنویس');
+    return say(msg, 'var(--red)');
+  }
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const rialToToman = result.body.currency === 'rial' && mainCur === 'تومان';
+  const rows = [['نام', 'قیمت', 'واحد', 'نوع', 'کد']];
+  for (const it of result.body.items) {
+    const rawP = Number(it.price || 0);
+    const price = rialToToman && rawP > 0 ? Math.round(rawP / 10) : rawP;
+    const kindFa = it.kind === 'service' ? 'خدمت' : (it.kind === 'product' ? 'کالا' : '');
+    rows.push([it.name || '', price || '', it.unit || '', kindFa, it.sku || '']);
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  _svcImportRows = _svcImportFromRows(rows);
+  renderServicesImportPreview('عکس لیست قیمت (AI)');
+  say(
+    `✓ ${fa(result.body.items.length)} قلم از عکس استخراج شد${rialToToman ? ' (مبالغ ریالی به تومان تبدیل شد)' : ''}. پیش‌نمایش پایین را بررسی کن و «اعمال تغییرات» را بزن.`,
+    'var(--green)'
+  );
+}
+
+// ── ۲) مشاور هوشمند قیمت‌گذاری و سودآوری کاتالوگ (AI — کاملاً بدون نام مشتری/تأمین‌کننده) ──
+let _catalogAdvisorState = { tips: [], codeMap: new Map() };
+
+function _sanitizeCatalogItemLabel(raw) {
+  return String(raw || '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '')
+    .replace(/(?:\+98|0098|0)[\s-]*[9۹][\s-\d۰-۹٠-٩]{9,13}/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+function _buildCatalogAdvisorPayload() {
+  const types = Array.isArray(PKG_TYPES) && PKG_TYPES.length ? PKG_TYPES : (_db.package_types || []);
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const lastBuys = _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
+    ? _lastPurchasePrices() : new Map();
+  const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
+  const minMargin = policy?.min_margin_pct;
+
+  const salesMap = new Map();
+  for (const pkg of (_db.packages || [])) {
+    if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void') continue;
+    const key = String(pkg.type_id ?? '');
+    if (!key) continue;
+    const prev = salesMap.get(key) || { count: 0, total: 0 };
+    prev.count += 1;
+    prev.total += Number(pkg.total_amount || 0);
+    salesMap.set(key, prev);
+  }
+
+  const enriched = types.map(pt => {
+    const price = _pkgTypePrice(pt.price);
+    const buy = lastBuys.get(String(pt.id))?.price || 0;
+    const marginPct = buy > 0 && price > 0 ? Math.round(((price - buy) / buy) * 100) : null;
+    const stat = salesMap.get(String(pt.id)) || { count: 0, total: 0 };
+    const priority = (marginPct != null && marginPct < (minMargin ?? 15) ? 1000 : 0) + stat.count * 10 + (buy > 0 ? 5 : 0) + (price > 0 ? 1 : 0);
+    return { pt, price, buy, marginPct, stat, priority };
+  }).sort((a, b) => b.priority - a.priority).slice(0, 40);
+
+  const codeMap = new Map();
+  const itemCodes = [];
+  const lines = [
+    `ارز اصلی: ${mainCur} | تعداد کل اقلام: ${types.length}${minMargin != null ? ` | حداقل سود هدف: ${minMargin}%` : ''}`,
+    'فهرست اقلام (بدون نام مشتری و تأمین‌کننده):',
+  ];
+  enriched.forEach((row, idx) => {
+    const code = 'P' + (idx + 1);
+    codeMap.set(code, row.pt);
+    itemCodes.push(code);
+    const kind = typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(row.pt.item_kind) : '';
+    const parts = [
+      `${code}: ${_sanitizeCatalogItemLabel(row.pt.label) || 'قلم'}`,
+      kind ? `(${kind})` : '',
+      `قیمت فروش: ${row.price}`,
+      row.buy > 0 ? `آخرین خرید: ${row.buy}` : '',
+      row.marginPct != null ? `سود: ${row.marginPct}%` : '',
+      `تعداد فروش: ${row.stat.count}`,
+    ].filter(Boolean);
+    lines.push('- ' + parts.join(' | '));
+  });
+
+  return { summaryText: lines.join('\n').trim(), itemCodes, codeMap, count: enriched.length };
+}
+
+async function openCatalogAiAdvisor() {
+  if (typeof _canViewFinanceMargin === 'function' && !_canViewFinanceMargin()) {
+    showToast('برای تحلیل قیمت‌گذاری نیاز به دسترسی مالی دارید', 'error');
+    return;
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (!PKG_TYPES.length) {
+    showToast('ابتدا چند کالا یا خدمت ثبت کنید', 'error');
+    return;
+  }
+  _catalogAdvisorState = { tips: [], codeMap: new Map() };
+  openModal('✨ مشاور هوشمند قیمت‌گذاری و سودآوری', `
+    <div class="habit-coach-wrap">
+      <div class="habit-coach-intro">
+        فقط نام اقلام، قیمت فروش، آخرین قیمت خرید و تعداد فروش (<strong>بدون هیچ نام مشتری یا تأمین‌کننده</strong>) بررسی می‌شود و ۳ تا ۵ پیشنهاد عملی با امکان اعمال یک‌کلیک ارائه می‌گردد.
+      </div>
+      <div id="catalog-advisor-status" class="weekly-brief-status" role="status"></div>
+      <div id="catalog-advisor-output"></div>
+    </div>
+  `, [
+    { label: '✨ شروع تحلیل کاتالوگ', cls: 'btn-primary', action: 'runCatalogAiAdvisor(this)' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ], { fullPage: true });
+}
+
+async function runCatalogAiAdvisor(button) {
+  if (!button || button.disabled) return;
+  const status = document.getElementById('catalog-advisor-status');
+  const out = document.getElementById('catalog-advisor-output');
+  if (!status || !out) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  button.disabled = true;
+  say('✨ در حال تحلیل قیمت‌گذاری و سودآوری کاتالوگ… چند ثانیه صبر کن.', 'var(--text2)');
+  const payload = _buildCatalogAdvisorPayload();
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/catalog-advisor', {
+      method: 'POST',
+      timeoutMs: 58000,
+      body: JSON.stringify({ summary_text: payload.summaryText, item_codes: payload.itemCodes }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  if (!status.isConnected) return;
+  button.disabled = false;
+  if (!res?.ok || !body || !Array.isArray(body.tips) || !body.tips.length) {
+    const msg = body?.error === 'pii_not_allowed'
+      ? 'در نام یکی از اقلام شماره تماس یا ایمیل وجود دارد؛ لطفاً آن را اصلاح کنید.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'قیمت‌ها را دستی مرور کن');
+    return say(msg, 'var(--red)');
+  }
+  say('', '');
+  _catalogAdvisorState = { tips: body.tips, codeMap: payload.codeMap };
+  const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const catMeta = {
+    margin: ['⚠️ اصلاح سود', 'is-danger'],
+    star: ['⭐ ستاره فروش', 'is-ok'],
+    slow: ['🐢 کم‌فروش / راکد', 'is-warn'],
+    bundle: ['🎁 پکیج و سیاست', ''],
+  };
+  const cards = body.tips.map((tip, idx) => {
+    const [catLbl, catCls] = catMeta[tip.category] || ['💡 پیشنهاد', ''];
+    const targetPt = tip.item_code ? payload.codeMap.get(tip.item_code) : null;
+    const canApply = targetPt && tip.suggested_price > 0 && tip.suggested_price !== _pkgTypePrice(targetPt.price);
+    return `<div class="habit-coach-card">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span class="habit-coach-badge ${catCls}">${catLbl}</span>
+        ${targetPt ? `<span style="font-size:11.5px;font-weight:700;color:var(--text)">${escapeHtml(targetPt.label)}</span>` : ''}
+      </div>
+      <div class="habit-coach-title">${escapeHtml(tip.title)}</div>
+      <div class="habit-coach-reason">${escapeHtml(tip.reason)}</div>
+      ${canApply ? `<div class="habit-coach-actions">
+        <button type="button" class="btn btn-ghost btn-sm habit-coach-apply" onclick="applyCatalogAdvisorPrice(${idx}, this)">
+          ✓ اعمال قیمت ${fmt(tip.suggested_price)} ${escapeHtml(cur)} (به‌جای ${fmt(_pkgTypePrice(targetPt.price))})
+        </button>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+
+  out.innerHTML = `
+    ${body.summary ? `<div class="habit-coach-summary">${escapeHtml(body.summary)}</div>` : ''}
+    <div class="habit-coach-list">${cards}</div>`;
+  button.textContent = '🔄 تحلیل مجدد';
+}
+
+async function applyCatalogAdvisorPrice(index, button) {
+  const tip = _catalogAdvisorState.tips?.[index];
+  const pt = tip?.item_code ? _catalogAdvisorState.codeMap?.get(tip.item_code) : null;
+  if (!tip || !pt || !(tip.suggested_price > 0)) return;
+  if (typeof _recordCatalogBulkUndo === 'function') {
+    _recordCatalogBulkUndo('پیشنهاد قیمت AI', [pt.id]);
+  }
+  await window.api.packageTypes.update({ id: pt.id, price: tip.suggested_price, price_source: 'پیشنهاد AI' });
+  pt.price = tip.suggested_price;
+  try { await _syncToServer(); } catch (_) {}
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (button) {
+    button.disabled = true;
+    button.textContent = '✓ قیمت جدید اعمال شد';
+  }
+  showToast(`قیمت «${pt.label}» به ${fmt(tip.suggested_price)} به‌روزرسانی شد ✓`, 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
+}

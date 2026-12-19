@@ -878,6 +878,7 @@ async function _renderSuppliersCatalogTab(search) {
         <div class="sup-cat-tools">
           <select class="form-select sup-cat-sort" aria-label="مرتب‌سازی کالاها و خدمات" onchange="_setSuppliersCatalogSort(this.value)">${sortOpts}</select>
           <button type="button" class="btn btn-primary btn-sm" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
+          ${canFinance ? '<button type="button" class="btn btn-ghost btn-sm sup-ai-advisor-btn" onclick="openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>' : ''}
           <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود اکسل</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
