@@ -195,7 +195,7 @@
 :where(html[dir="ltr"]) .tp-quick-send{right:8px;left:auto}
 :where(html[dir="ltr"]) .tp-gcal-lost{right:0;left:0}
 :where(html[dir="ltr"]) .tp-unified-search-icon::after{left:-5px;right:auto}
-:where(html[dir="ltr"]) .tp-rt-chip{padding:3px 4px 3px 9px}
+:where(html[dir="ltr"]) .tp-rt-chip{padding:4px 5px 4px 10px}
 
 /* hand-written LTR extras */
 html[dir="ltr"] body{direction:ltr}

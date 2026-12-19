@@ -4690,6 +4690,8 @@ function renderTodoList(options = {}) {
   const _tpViewDay = _tpTodoSelectedDay();
   const _tpViewKey = _jalaliKey(_tpViewDay);
   const _tpIsTodayView = _tpViewKey === todayKey;
+  const _tpDayItemsForOverlap = _tpIsTodayView ? todayTodos : _tpTodoItemsForDay(_tpViewDay);
+  const _tpOverlapIds = typeof _tpTodoOverlapIds === 'function' ? _tpTodoOverlapIds(_tpDayItemsForOverlap) : new Set();
 
   const renderTodo = (t) => {
     const isOverdue = _todoIsOverdue(t);
@@ -4717,7 +4719,8 @@ function renderTodoList(options = {}) {
         if (st >= 0 && en <= _tpNowMin) { tpTimeState = ' is-late'; tpTimeTag = 'گذشته'; }
       }
     }
-    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol${tpTimeState}"><span class="tp-tc-time" dir="ltr"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</span>${tpTimeTag ? `<i>${tpTimeTag}</i>` : ''}</div>` : '';
+    const tpHasOverlap = !t.done && !t._isRepeatPreview && _tpOverlapIds.has(t.id);
+    const tpTimeCol = (t.time && tpHideDate) ? `<div class="tp-todo-timecol${tpTimeState}${tpHasOverlap ? ' is-overlap' : ''}"><span class="tp-tc-time" dir="ltr"><b>${escapeHtml(t.time)}</b>${tpEnd ? ` <span>– ${escapeHtml(tpEnd)}</span>` : ''}</span>${tpTimeTag ? `<i>${tpTimeTag}</i>` : ''}${tpHasOverlap ? '<em class="tp-tc-overlap" title="تداخل زمانی با کار دیگری در همین روز">تداخل</em>' : ''}</div>` : '';
     const tpDateBadge = tpHideDate ? '' : _todoDateBadge(t, todayKey, tomorrowKey, isOverdue);
 
     let borderColor = 'var(--border)';
@@ -4777,6 +4780,7 @@ function renderTodoList(options = {}) {
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
       ${tpTimeCol}
+      ${!t.done && !t._isRepeatPreview && _todoCanEdit(t) ? `<button type="button" class="tp-todo-quick-defer" onclick="_tpTodoQuickDefer(event,${t.id})" title="انتقال به فردا">فردا ↪</button>` : ''}
       <div class="row-menu" onclick="event.stopPropagation()">
         <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
         <div class="row-menu-panel" id="${todoMenuId}">
@@ -4817,6 +4821,7 @@ function renderTodoList(options = {}) {
     window._tpTodayHeadInfo = { date: _tpViewDay, done: _dItems.filter(t => t.done).length + _dSh.done, total: _dItems.length + _dSh.total, title: _isTomorrow ? 'فردا' : jalaliWeekdayName(_tpViewDay) };
   }
   html += _tpTodoHeaderHtml(_tpViewDay);
+  if (!isGuestList && _todoCanCreateForStaff('')) html += _tpTodoInlineQuickAddHtml(_tpViewDay);
   html += _tpTodoDayExtrasHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
@@ -5378,21 +5383,29 @@ function _deleteTodoSubtask(todoId, subId) {
   _paintTodoSubtasks(t);
 }
 
-function _quickAddTodo(title) {
+function _quickAddTodo(title, extra = null) {
   _todosInit();
   const id = _allocateTodoId();
   const today = _todayJalaliStr();
+  const now = new Date().toISOString();
   const todo = {
-    id, title, note:'', date_jalali: today, time:'',
-    repeat:'none', weekdays:'', remind_min:0,
-    done:false, done_at:null, archived:false,
-    created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status:'pending',
+    id, title, note: extra?.note || '', date_jalali: extra?.date_jalali || today, time: extra?.time || '',
+    ...(extra?.duration_min ? { duration_min: extra.duration_min } : {}),
+    ...(extra?.category ? { category: extra.category } : {}),
+    repeat: extra?.repeat || 'none', weekdays: extra?.weekdays || '', remind_min: extra?.remind_min || 0,
+    done: false, done_at: null, archived: false,
+    created_at: now, updated_at: now, status: 'pending',
   };
   _db.todos.push(todo);
-  _save(true, { scheduleServerSync: false });
-  void _syncTodoDelta(todo, 'create');
-  showToast('✓ ' + title, 'success');
-  renderTodoList();
+  if (!extra?.silent) {
+    _save(true, { scheduleServerSync: false });
+    void _syncTodoDelta(todo, 'create');
+    showToast('✓ ' + title, 'success');
+    renderTodoList();
+  } else {
+    void _syncTodoDelta(todo, 'create');
+  }
+  return todo;
 }
 
 // ── Toggle done ───────────────────────────────────────────────────────────────
@@ -10510,11 +10523,25 @@ function _tpTodoCalMonthHtml(ym) {
   const _rowPast = [];
   if (_hasToday) days.forEach((day, i) => { const r = Math.floor((off + i) / 7); const k2 = _jalaliKey(day); _rowPast[r] = (_rowPast[r] !== false) && k2 < todayK && k2 !== selK; });
   const _pastCls = i => (_hasToday && !_tpTodoCalDetail && _rowPast[Math.floor(i / 7)]) ? ' is-pastweek' : '';
+  const _hidePastRows = _hasToday && !_tpTodoCalDetail && !_tpTodoCalShowPastWeeks && _rowPast.some(Boolean);
+  let pastDayMin = null, pastDayMax = null;
+  if (_hidePastRows) {
+    days.forEach((day, i) => {
+      if (_rowPast[Math.floor((off + i) / 7)]) {
+        const dn = _tpTodoCalDayNum(day);
+        if (pastDayMin === null) pastDayMin = dn;
+        pastDayMax = dn;
+      }
+    });
+  }
   let cells = '';
-  for (let i = 0; i < off; i++) cells += `<span class="tp-cal-cell is-blank${_pastCls(i)}"></span>`;
+  for (let i = 0; i < off; i++) {
+    cells += `<span class="tp-cal-cell is-blank${_pastCls(i)}"></span>`;
+  }
   let _ci = off;
   for (const day of days) {
-    const _pw = _pastCls(_ci++);
+    const _idxCell = _ci++;
+    const _pw = _pastCls(_idxCell);
     const d = _tpTodoCalDayNum(day);
     const k = _jalaliKey(day);
     const showDetails = k >= todayK || k === selK;
@@ -10539,9 +10566,15 @@ function _tpTodoCalMonthHtml(ym) {
       ${_tpTodoCalDetail ? _tpTodoCalChips(b) : _tpTodoCalDots(b)}
     </button>`;
   }
+  const pastBar = (_hasToday && !_tpTodoCalDetail && _rowPast.some(Boolean))
+    ? `<button type="button" class="tp-cal-pastbar" onclick="_tpTodoCalTogglePastWeeks()">${_hidePastRows
+      ? `روزهای گذشته ماه (${fa(pastDayMin)} تا ${fa(pastDayMax)}) · نمایش ▾`
+      : 'جمع‌کردن روزهای گذشته ▴'}</button>`
+    : '';
   const head = _TP_TODO_MONTH_WD.map((w, i) => `<span class="tp-cal-wd${i === 6 ? ' is-fri' : ''}">${w}</span>`).join('');
-  return `<div class="tp-cal-month${_tpTodoCalDetail ? ' is-detail' : ''}">
+  return `<div class="tp-cal-month${_tpTodoCalDetail ? ' is-detail' : ''}${_hidePastRows ? ' is-past-hidden' : ''}">
     <div class="tp-cal-grid tp-cal-wds">${head}</div>
+    ${pastBar}
     <div class="tp-cal-grid">${cells}</div>
   </div>`;
 }
@@ -10624,9 +10657,94 @@ function _tpTodoCalOptionsHtml(mode) {
   </details>`;
 }
 
+let _tpTodoCalShowPastWeeks = false;
+function _tpTodoCalTogglePastWeeks() {
+  _tpTodoCalShowPastWeeks = !_tpTodoCalShowPastWeeks;
+  renderTodoList();
+}
+function _tpTodoCalIsCollapsed() {
+  return _tpTodoLsGet('tp_todo_cal_collapsed') === '1';
+}
+function _tpTodoCalToggleCollapsed() {
+  _tpTodoLsSet('tp_todo_cal_collapsed', _tpTodoCalIsCollapsed() ? '0' : '1');
+  renderTodoList();
+}
+function _tpTodoOverlapIds(items) {
+  const timed = (items || [])
+    .filter(t => t && !t.done && !t._isRepeatPreview && t.time)
+    .map(t => {
+      const start = _tpHm(t.time);
+      const dur = Math.max(Number(_todoDurationMinutes(t) || 30), 15);
+      return { id: t.id, start, end: start + dur };
+    })
+    .filter(x => x.start >= 0)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const bad = new Set();
+  for (let i = 0; i < timed.length; i++) {
+    for (let j = i + 1; j < timed.length; j++) {
+      if (timed[j].start < timed[i].end) {
+        bad.add(timed[i].id);
+        bad.add(timed[j].id);
+      } else break;
+    }
+  }
+  return bad;
+}
+function _tpTodoQuickDefer(event, id) {
+  if (event) event.stopPropagation();
+  _resolveTodoMenuAction(id, 'move_tomorrow');
+}
+function _tpTodoInlineQuickAddHtml(selDay) {
+  const isToday = _jalaliKey(selDay) === _jalaliKey(_todayJalaliStr());
+  const dayLbl = isToday ? 'امروز' : DateService.disp(selDay);
+  return `<div class="tp-inline-qa">
+    <input type="text" class="form-input tp-inline-qa-input" id="tp-inline-qa-input" autocomplete="off"
+      placeholder="+ کار سریع برای ${escapeHtml(dayLbl)} بنویس (مثلاً: تماس با رضا ساعت ۱۶) و Enter بزن..."
+      aria-label="افزودن سریع کار" onkeydown="_tpTodoInlineQuickKey(event)">
+    <button type="button" class="btn btn-primary btn-sm tp-inline-qa-btn" onclick="_tpTodoInlineQuickSubmit()" title="ثبت سریع کار">+</button>
+  </div>`;
+}
+function _tpTodoInlineQuickKey(event) {
+  if (event && event.key === 'Enter') {
+    event.preventDefault();
+    _tpTodoInlineQuickSubmit();
+  }
+}
+function _tpTodoInlineQuickSubmit() {
+  const input = document.getElementById('tp-inline-qa-input');
+  const raw = String(input?.value || '').trim();
+  if (!raw) return;
+  _todosInit();
+  const selDay = _tpTodoSelectedDay() || _todayJalaliStr();
+  let parsed = [];
+  try {
+    if (typeof _parseQuickTodos === 'function') parsed = _parseQuickTodos(raw, { defaultDate: selDay }) || [];
+  } catch (e) {}
+  if (!parsed.length) parsed = [{ title: raw, date_jalali: selDay, time: '' }];
+  const activeCat = _tpTodoCat && _tpTodoCat !== 'all' ? _tpTodoCat : '';
+  parsed.forEach(item => {
+    _quickAddTodo(String(item.title || raw).trim(), {
+      note: item.note || '',
+      date_jalali: item.date_jalali || selDay,
+      time: item.time || '',
+      duration_min: item.duration_min || item.duration || undefined,
+      category: item.category || activeCat || undefined,
+      repeat: item.repeat || 'none',
+      weekdays: item.weekdays || '',
+      remind_min: item.remind_min || 0,
+      silent: true,
+    });
+  });
+  _save(true, { scheduleServerSync: false });
+  if (input) input.value = '';
+  showToast(parsed.length > 1 ? `✓ ${fa(parsed.length)} کار ثبت شد` : `✓ ${parsed[0].title || raw}`, 'success');
+  renderTodoList();
+}
+
 function _tpTodoCalPanelHtml() {
   const ym = _tpTodoCalCurYM();
   const isYear = _tpTodoCalMode === 'year';
+  const collapsed = _tpTodoCalIsCollapsed();
   const label = isYear ? `سال ${fa(ym.y)}` : DateService.monthLabel(ym);
   const today = DateService.currentMonth();
   const onToday = _tpTodoIsTodayView() && (isYear ? ym.y === today.y : DateService.sameMonth(ym, today));
@@ -10641,7 +10759,7 @@ function _tpTodoCalPanelHtml() {
   _tpTodoCalAnimate = false;
   const slide = _tpTodoCalSlideIn; // جهت خروج ماه قبلی؛ ماه تازه از سمت مقابل می‌آید
   _tpTodoCalSlideIn = 0;
-  return `<div class="tp-cal${enter}" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
+  return `<div class="tp-cal${enter}${collapsed ? ' is-collapsed' : ''}" tabindex="-1" onkeydown="_tpTodoCalEsc(event)">
     <div class="tp-cal-head">
       <div class="tp-cal-nav">
         <button type="button" class="tp-cal-arrow" onclick="_tpTodoCalGo(-1)" aria-label="${isYear ? 'سال قبل' : 'ماه قبل'}" title="${isYear ? 'سال قبل' : 'ماه قبل'}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -10650,16 +10768,17 @@ function _tpTodoCalPanelHtml() {
         ${onToday ? '' : '<button type="button" class="tp-wk-today tp-cal-today-mini" onclick="_tpTodoCalToday()" title="برگشت به امروز">امروز</button>'}
       </div>
       <div class="tp-cal-tools">
+        <button type="button" class="tp-cal-fold-btn" onclick="_tpTodoCalToggleCollapsed()" title="${collapsed ? 'باز کردن تقویم' : 'جمع کردن تقویم'}" aria-expanded="${!collapsed}">${collapsed ? 'تقویم ▾' : '▴'}</button>
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
         ${_tpTodoCalOptionsHtml(_tpTodoCalMode)}
       </div>
     </div>
-    <div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
+    ${collapsed ? '' : `<div class="tp-cal-viewport" ontouchstart="_tpTodoCalTouchStart(event)" ontouchmove="_tpTodoCalTouchMove(event)" ontouchend="_tpTodoCalTouchEnd(event)" ontouchcancel="_tpTodoCalTouchEnd(event)">
       <div class="tp-cal-body${slide ? ' is-sliding' : ''}" id="tp-cal-body"${slide ? ` style="--tp-cal-from:${slide * -36}%"` : ''}>
         ${isYear ? _tpTodoCalYearHtml(ym.y) : _tpTodoCalMonthHtml(ym)}
       </div>
-    </div>
-    ${isYear ? `<div class="tp-cal-foot"><div class="tp-cal-legend">${extra}</div></div>` : ''}
+    </div>`}
+    ${!collapsed && isYear ? `<div class="tp-cal-foot"><div class="tp-cal-legend">${extra}</div></div>` : ''}
   </div>`;
 }
 
@@ -10803,8 +10922,9 @@ function _tpTodoRoutineGroupHtml(items, renderFn) {
       ${t._isRepeatPreview ? '<span class="tp-rt-tick" aria-hidden="true"></span>' : `<button type="button" class="tp-rt-tick" onclick="event.preventDefault();event.stopPropagation();_completeTodoFromList(${t.id})" aria-pressed="${t.done ? 'true' : 'false'}" aria-label="${t.done ? 'برداشتن تیک' : 'انجام شد'}: ${escapeHtml(t.title || '')}">${t.done ? '✓' : ''}</button>`}
       <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
     </span>`).join('');
+  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpTodoLsSet('tp_todo_routine_open', this.open ? '1' : '0')">
-    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
+    <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b><span class="tp-rt-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
       <span class="tp-rt-chips">${chips}</span></summary>
     <div class="tp-rt-body">${_todoRenderedListHtml(sorted, 'today-routine', renderFn)}</div>
   </details>`;
