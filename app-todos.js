@@ -9649,6 +9649,7 @@ function _todoGotoCustomerColumn(ev, sid) {
   try { if (ev) { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); } } catch (_) {}
   const s = _todoCustomerById(sid);
   if (s && s.archived) { if (typeof _openLinkedCustomer === 'function') _openLinkedCustomer(Number(sid)); return; }
+  window._sessFocusKeep = null;
   window._sessFocusStudentId = Number(sid);
   if (typeof _homeNavigate === 'function') _homeNavigate('students', 'sessions');
 }
