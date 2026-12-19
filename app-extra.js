@@ -1603,6 +1603,41 @@ async function renderDashboard() {
     document.querySelectorAll('#content .finance-dash-syncing').forEach(el => el.remove());
   });
 }
+function _dashboardAccountsSummary() {
+  const accounts = Array.isArray(_db && _db.financial_accounts) ? _db.financial_accounts.filter(a => a && a.id != null) : [];
+  let totalBalance = 0;
+  for (let i = 0; i < accounts.length; i++) {
+    const a = accounts[i];
+    totalBalance += typeof _financialAccountBalance === 'function'
+      ? Number(_financialAccountBalance(a) || 0)
+      : Number(a.opening_balance || 0);
+  }
+  return { count: accounts.length, totalBalance };
+}
+
+function _dashboardMomDeltaHtml(current, previous, invertColor = false) {
+  const prev = Number(previous || 0);
+  const cur = Number(current || 0);
+  if (!(prev > 0)) return '';
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  const positiveGood = invertColor ? pct <= 0 : pct >= 0;
+  const cls = positiveGood ? 'is-good' : 'is-bad';
+  return `<span class="finance-mom ${cls}" title="نسبت به ماه قبل">${pct >= 0 ? '▲' : '▼'} ${fa(Math.abs(pct))}٪</span>`;
+}
+
+function _dashboardQuickActionsHtml() {
+  const canPay = typeof _teamPerm !== 'function' || _teamPerm('payments');
+  const canExp = typeof _teamCan !== 'function' || _teamCan('expenses');
+  const canSms = canPay || (typeof _teamCan !== 'function' || _teamCan('dashboard'));
+  const hasInv = typeof _moduleEnabled === 'function' && _moduleEnabled('invoices');
+  const btns = [];
+  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-income" onclick="openAddPayment()"><span>💳</span><b>+ دریافت</b></button>`);
+  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-sale" onclick="${hasInv ? 'openInvoiceForm()' : 'openGeneralPurchaseModal()'}"><span>🧾</span><b>${hasInv ? '+ فاکتور' : '+ فروش'}</b></button>`);
+  if (canExp) btns.push(`<button type="button" class="finance-qa-btn is-expense" onclick="openExpenseForm()"><span>💸</span><b>+ هزینه</b></button>`);
+  if (canSms) btns.push(`<button type="button" class="finance-qa-btn is-sms" onclick="openBankSms()"><span>📩</span><b>پیامک بانک</b></button>`);
+  return btns.length ? `<div class="finance-quick-actions" aria-label="ثبت سریع مالی">${btns.join('')}</div>` : '';
+}
+
 async function _paintDashboard(syncing) {
   updateTopbarActions('');
   const stats = await window.api.dashboard.stats();
@@ -1673,6 +1708,9 @@ async function _paintDashboard(syncing) {
   updateTopbarActions(openCommitments > 0
     ? `<button type="button" class="finance-commit-badge" onclick="openDashboardCommitments()">تعهدات ${fmt(openCommitments)}</button>`
     : '');
+  const prevMonthIdx = trendYear * 12 + (trendMonth - 1) - 1;
+  const previousMonthIncome = incomeTrendMap.get(`${Math.floor(prevMonthIdx / 12)}-${(prevMonthIdx % 12) + 1}`) || 0;
+  const acctSummary = _dashboardAccountsSummary();
 
   const html = `<div class="finance-dashboard">
   <section class="finance-panel">
@@ -1682,22 +1720,28 @@ async function _paintDashboard(syncing) {
       <div class="finance-dash-period">${escapeHtml(currentMonthLabel||'ماه جاری')}${syncing ? '<span class="finance-dash-syncing"> · در حال به‌روزرسانی…</span>' : ''}</div>
     </div>
   </div>
+  ${_dashboardQuickActionsHtml()}
   <div class="stats-row finance-dashboard-stats" aria-label="خلاصه مالی ماه جاری">
-    <div class="stat-card s-green">
-      <div class="stat-label">درآمد</div>
+    <button type="button" class="stat-card s-green finance-kpi-btn" onclick="openFinanceDestination('income')">
+      <div class="stat-label"><span>درآمد</span>${_dashboardMomDeltaHtml(currentMonthIncome, previousMonthIncome, false)}</div>
       <div class="stat-value">${fmt(currentMonthIncome||0)}</div>
       <div class="stat-sub">${escapeHtml(currentMonthLabel||'ماه جاری')} · دریافت مشتریان</div>
-    </div>
-    <div class="stat-card s-red">
-      <div class="stat-label">هزینه</div>
+    </button>
+    <button type="button" class="stat-card s-red finance-kpi-btn" onclick="openFinanceDestination('expense')">
+      <div class="stat-label"><span>هزینه</span>${_dashboardMomDeltaHtml(currentMonthExpenses, previousMonthExpenses, true)}</div>
       <div class="stat-value">${fmt(currentMonthExpenses||0)}</div>
       <div class="stat-sub">${topExpenseCategory?`بیشترین: ${escapeHtml(topExpenseCategory[0])}`:'بدون هزینه ثبت‌شده'}</div>
-    </div>
-    <div class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'}">
-      <div class="stat-label">مانده خالص</div>
+    </button>
+    <button type="button" class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'} finance-kpi-btn" onclick="${openCommitments > 0 ? 'openDashboardCommitments()' : "openFinanceDestination('income')"}">
+      <div class="stat-label"><span>مانده خالص</span></div>
       <div class="stat-value">${fmt(monthlyCashProfit)}</div>
-      <div class="stat-sub">درآمد دریافت‌شده − هزینه پرداخت‌شده</div>
-    </div>
+      <div class="stat-sub">${netDebt > 0 ? `طلب باز مشتریان: ${fmt(netDebt)}` : 'درآمد دریافت‌شده − هزینه پرداخت‌شده'}</div>
+    </button>
+    <button type="button" class="stat-card s-blue finance-kpi-btn" onclick="openFinancialAccounts()">
+      <div class="stat-label"><span>موجودی حساب‌ها</span></div>
+      <div class="stat-value">${acctSummary.count ? fmt(acctSummary.totalBalance) : '—'}</div>
+      <div class="stat-sub">${acctSummary.count ? `${fa(acctSummary.count)} حساب فعال · بانک و صندوق` : 'کلیک برای تعریف حساب مالی'}</div>
+    </button>
   </div>
   </section>
 
