@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp880dd0ddb1';
+const TP_ASSET_V = 'tpdcb297170a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -56,7 +56,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openGeneralPurchaseModal', 'openGeneralPaymentModal', 'openChequeHandoff',
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
   'saveServiceProductPrice', 'saveServiceProductLabel',
-  'saveServiceProductUnit', 'saveServiceProductColor', 'addServiceProductFromCatalog', 'openServicesBulkImport',
+  'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'addServiceProductFromCatalog', 'openServicesBulkImport',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -1451,6 +1451,34 @@ function _pkgTypeUnitPatch(p) {
   if (unit_label !== undefined) patch.unit_label = unit === 'custom' || unit === undefined ? unit_label : '';
   if (patch.unit && patch.unit !== 'custom') patch.unit_label = '';
   return patch;
+}
+
+function _pkgTypeItemKind(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'service' || s === 'خدمت' || s === 'خدمات') return 'service';
+  if (s === 'product' || s === 'کالا' || s === 'محصول' || s === 'کالاها' || s === 'فیزیکی') return 'product';
+  return '';
+}
+
+function _pkgTypeItemKindPatch(p) {
+  if (!p || !Object.prototype.hasOwnProperty.call(p, 'item_kind')) return {};
+  return { item_kind: _pkgTypeItemKind(p.item_kind) };
+}
+
+function _pkgTypeItemKindLabel(v) {
+  const k = _pkgTypeItemKind(v);
+  return k === 'service' ? 'خدمت' : k === 'product' ? 'کالا' : '';
+}
+
+function _pkgItemKindSelectHtml(pt, { id = '', onchange = '' } = {}) {
+  const cur = _pkgTypeItemKind(pt?.item_kind);
+  const opts = [
+    ['', 'نوع (اختیاری)'],
+    ['service', '✨ خدمت'],
+    ['product', '📦 کالا'],
+  ].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('');
+  return `<select class="form-select service-kind-select"${id ? ` id="${escapeHtml(id)}"` : ''}${onchange ? ` onchange="${onchange}"` : ''} aria-label="نوع قلم (خدمت یا کالا)">${opts}</select>`;
 }
 
 function _pkgUnitSelectHtml(pt, { id = '', customId = '', onchange = '', customOnchange = '' } = {}) {
@@ -4472,12 +4500,12 @@ window.api = {
       const existing = _db.package_types.find(x => _serviceMergeKey(x.label) === _serviceMergeKey(label));
       const item = existing || (() => {
         const id=_nextId('package_types');
-        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p)};
+        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{})};
         _db.package_types.push(next);
         return next;
       })();
       if (existing && Object.prototype.hasOwnProperty.call(p, 'price')) existing.price = _pkgTypePrice(p.price);
-      if (existing) Object.assign(existing, _pkgTypeUnitPatch(p));
+      if (existing) Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{});
       _save();
       return _P(item);
     },
@@ -4494,16 +4522,18 @@ window.api = {
         const key=_serviceMergeKey(label);
         const existing=byKey.get(key);
         const unitPatch=_pkgTypeUnitPatch(it);
+        const kindPatch=typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(it):{};
         if(existing){
           if(!updateExisting){skipped++;return;}
           let changed=false;
           if(_pkgTypePrice(it.price)>0){existing.price=_pkgTypePrice(it.price);changed=true;}
           if(unitPatch.unit){Object.assign(existing,unitPatch);changed=true;}
+          if(kindPatch.item_kind){Object.assign(existing,kindPatch);changed=true;}
           if(changed)updated++;else skipped++;
           return;
         }
         const id=_nextId('package_types');
-        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch};
+        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch};
         _db.package_types.push(next);
         byKey.set(key,next);
         added++;
@@ -4511,7 +4541,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price'))pt.price=_pkgTypePrice(p.price);Object.assign(pt,_pkgTypeUnitPatch(p));merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price'))pt.price=_pkgTypePrice(p.price);Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{});merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save();}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); _save(); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },
@@ -10284,7 +10314,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'payments', label:'حساب مشتریان', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
   {key:'reminders', label:'یادآوری', icon:'🔔', desc:'یادآوری‌های مالی و سررسیدها'},
   {key:'dashboard', label:'مدیریت مالی', icon:'📊', desc:'گزارش‌های مالی و خلاصه درآمد'},
-  {key:'suppliers', label:'تامین‌کنندگان', icon:'🏭', desc:'ثبت تامین‌کننده، خرید و بدهی'},
+  {key:'suppliers', label:'تأمین و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
 ];
 const WORKSPACE_MODULES = [
   { key: 'invoices', label: 'فاکتور', desc: 'ثبت فاکتور فروش چندقلمی', default: false },
@@ -10595,7 +10625,7 @@ function _applyTeamAccessToNav() {
       el.style.display = 'none';
       return;
     }
-    if (WORKSPACE_MODULES.some(m => m.key === page) && !_moduleEnabled(page)) {
+    if (page !== 'suppliers' && WORKSPACE_MODULES.some(m => m.key === page) && !_moduleEnabled(page)) {
       el.style.display = 'none';
       return;
     }
@@ -12053,7 +12083,7 @@ function updatePageTitle() {
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
     habits: '🔥 عادت‌ها',
-    suppliers: 'تامین‌کنندگان',
+    suppliers: 'تأمین و خدمات',
   };
   document.getElementById('page-title').textContent = titles[currentPage];
 }
@@ -18066,7 +18096,10 @@ async function renderSettings() {
           <p class="tp-desc" style="font-size:11px;color:var(--text3);margin:0">
             این لیست در فرم افزودن ${_entityWord()} و در داشبورد استفاده می‌شود. موارد هم‌نام و عنوان‌های معادل مانند «تجدید پکیج» با حفظ تمام سوابق ادغام می‌شوند.
           </p>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="_tpSuppliersTab('catalog')">مدیریت کامل در تأمین و خدمات ↗</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="mergeDuplicatePkgTypes()">بررسی و ادغام تکراری‌ها</button>
+          </div>
         </div>
         ${pkgSectionHtml}
       </div>
@@ -37492,7 +37525,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'transactions', tab: '', label: 'تراکنش‌های مالی', icon: '📒', keys: 'تراکنش' },
   { page: 'expenses', tab: '', label: 'مدیریت هزینه‌ها', icon: '🧾', keys: 'هزینه هزینه‌ها expense خرج' },
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
-  { page: 'suppliers', tab: '', label: 'تامین‌کنندگان', icon: '🏭', keys: 'supplier تامین‌کننده خرید' },
+  { page: 'suppliers', tab: '', label: 'تأمین و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },
   { page: 'students', tab: 'sessions', label: 'جلسات', icon: '📅', keys: 'session جلسه' },
   { page: 'payments', tab: '', get label() { return `حساب ${_entityWordPlain(true)}`; }, icon: '🛒', keys: 'پرداخت حساب مشتری payments' },
   { page: 'payments', tab: 'reminders', label: 'یادآوری پرداخت', icon: '🔔', keys: 'reminders یادآوری' },
