@@ -10234,7 +10234,10 @@ function _habitLastDone(habitId) {
 
 function renderHabits() {
   _habitsInit();
-  updateTopbarActions(`<button class="btn btn-primary btn-sm" onclick="openAddHabit()">+ عادت جدید</button>`);
+  updateTopbarActions(`
+    <button class="btn btn-ghost btn-sm" data-ai-text${_aiTextHidden()} onclick="openHabitAiCoach()">✨ تحلیل عادت‌ها</button>
+    <button class="btn btn-primary btn-sm" onclick="openAddHabit()">+ عادت جدید</button>
+  `);
 
   const habits = _db.habits || [];
   const logs = _db.habit_logs || [];

@@ -8571,6 +8571,19 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
 .habit-month-track { flex: 1; block-size: 5px; border-radius: 999px; background: var(--bg4); overflow: hidden; }
 .habit-month-fill { block-size: 100%; border-radius: 999px; background: var(--green); transition: width .3s; }
 .habit-note-line { font-size: 11px; color: var(--text2); background: rgba(251,191,36,.08); border-radius: 8px; padding-block: 5px; padding-inline: 9px; }
+
+/* مودال تحلیل و مربی عادت‌ها (AI) */
+.habit-coach-wrap { display: flex; flex-direction: column; gap: 10px; }
+.habit-coach-intro { font-size: 12.5px; color: var(--text2); line-height: 1.7; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding-block: 9px; padding-inline: 12px; }
+.habit-coach-summary { font-size: 12.5px; font-weight: 700; color: var(--text); background: rgba(124,106,247,.12); border: 1px solid rgba(124,106,247,.28); border-radius: 10px; padding-block: 9px; padding-inline: 12px; line-height: 1.65; margin-block-end: 8px; }
+.habit-coach-list { display: flex; flex-direction: column; gap: 8px; }
+.habit-coach-card { background: var(--bg3); border: 1px solid var(--border); border-radius: 11px; padding-block: 10px; padding-inline: 12px; display: flex; flex-direction: column; gap: 5px; }
+.habit-coach-badge { align-self: flex-start; font-size: 10.5px; font-weight: 700; color: var(--amber); background: rgba(251,191,36,.12); padding-block: 2px; padding-inline: 8px; border-radius: 999px; }
+.habit-coach-title { font-size: 13px; font-weight: 800; color: var(--text); line-height: 1.5; }
+.habit-coach-reason { font-size: 12px; color: var(--text2); line-height: 1.65; }
+.habit-coach-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 4px; }
+.habit-coach-apply { border-color: rgba(124,106,247,.45); color: var(--accent2); }
+.habit-coach-apply:disabled { color: var(--green); border-color: rgba(62,207,142,.45); opacity: .9; }
 @media (max-width: 600px) {
   .archive-quick-bar { gap: 6px; }
   .archive-view-switch { inline-size: 100%; }
