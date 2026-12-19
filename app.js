@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1aa24fbf97';
+const TP_ASSET_V = 'tp210d4407ff';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -38357,8 +38357,11 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _invoiceEditingId = row && !copy ? row.id : crypto.randomUUID();
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
   const t = _invoiceText;
+  const initialMethod = (!copy && row?.payment_method)
+    ? ({ 'انتقال': 'کارت‌به‌کارت', 'کارت': 'کارت‌خوان' }[row.payment_method] || row.payment_method)
+    : 'کارت‌به‌کارت';
   const initialAccountId = (copy || !row)
-    ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(row?.payment_method || 'نقدی', row?.currency || _mainCurrency()) : '')
+    ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(initialMethod, row?.currency || _mainCurrency()) : '')
     : (row?.account_id ?? '');
   openModal(t('فاکتور فروش', 'Sales invoice'), `
     <div class="invoice-ai-bar">
@@ -38388,7 +38391,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
     <div class="form-grid invoice-pay-grid">
-      <div class="form-group">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}
+      <div class="form-group full">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}
         <div class="invoice-initial-chips">
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
@@ -38396,17 +38399,14 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
         </div>
         <span class="tp-money-words" id="invoice-initial-words" hidden></span>
       </div>
-      <div class="form-group" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
-        <select class="form-select" id="invoice-method">${_invoiceOptions(
-          [{id:'نقدی',name:t('نقدی','Cash')},{id:'کارت',name:t('کارت','Card')},
-           {id:'انتقال',name:t('انتقال','Transfer')},{id:'چک',name:t('چک / چک صیادی','Cheque / Sayadi')},
-           {id:'سایر',name:t('سایر','Other')}], copy ? undefined : row?.payment_method, item => item.name)}</select></div>
+      <div class="form-group full" id="invoice-method-group"><label class="form-label" for="invoice-method">${t('روش دریافت', 'Receipt method')}</label>
+        ${_invoiceMethodChipsHtml(initialMethod)}</div>
       <div class="form-group full" id="invoice-account-group"><label class="form-label" for="invoice-account">${t('حساب مالی', 'Financial account')}</label>
         <select class="form-select" id="invoice-account"><option value="">${t('بدون اتصال به حساب', 'No financial account')}</option>
           ${_invoiceOptions(_db.financial_accounts || [], initialAccountId, item => item.name)}
         </select>
         <span class="tp-field-warn" id="invoice-account-warn" hidden></span></div>
-      ${chequeFieldsHtml('invoice', !copy && row?.payment_method === 'چک' ? (row?.cheque || {}) : null, false)}
+      ${chequeFieldsHtml('invoice', !copy && initialMethod === 'چک' ? (row?.cheque || {}) : null, false)}
     </div>
     <details class="form-group"><summary>${t('ارز، تخفیف کل و یادداشت‌ها', 'Currency, invoice discount and notes')}</summary>
       <div class="form-group"><label class="form-label" for="invoice-currency">${t('ارز', 'Currency')}</label>
@@ -38558,6 +38558,39 @@ function setInvoiceInitialShare(ratio) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+function _invoiceMethodChipsHtml(selected) {
+  const t = _invoiceText;
+  const normalized = ({ 'انتقال': 'کارت‌به‌کارت', 'کارت': 'کارت‌خوان' }[selected] || selected || 'کارت‌به‌کارت');
+  const methods = [
+    { id: 'کارت‌به‌کارت', name: t('کارت‌به‌کارت', 'Card-to-card') },
+    { id: 'کارت‌خوان', name: t('کارت‌خوان', 'POS / Card') },
+    { id: 'نقدی', name: t('نقدی', 'Cash') },
+    { id: 'چک', name: t('چک صیادی', 'Sayadi cheque') },
+    { id: 'سایر', name: t('سایر', 'Other') },
+  ];
+  const active = methods.some(m => m.id === normalized) ? normalized : 'کارت‌به‌کارت';
+  return `<div class="tp-method-chips" id="invoice-method-chips" role="radiogroup" aria-label="${t('روش دریافت', 'Receipt method')}">
+      ${methods.map(m => `<button type="button" class="tp-method-chip${m.id === active ? ' is-active' : ''}" role="radio" aria-checked="${m.id === active}" data-method="${m.id}" onclick="selectInvoiceMethodChip('${m.id}')">${m.name}</button>`).join('')}
+    </div>
+    <select class="form-select" id="invoice-method" hidden>${_invoiceOptions(methods, active, item => item.name)}</select>`;
+}
+
+function selectInvoiceMethodChip(methodKey) {
+  const wrap = document.getElementById('invoice-method-chips');
+  if (wrap) {
+    wrap.querySelectorAll('.tp-method-chip').forEach(btn => {
+      const active = btn.dataset.method === methodKey;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
+  const sel = document.getElementById('invoice-method');
+  if (sel) {
+    sel.value = methodKey;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
 function _bindInvoiceAccountDefaults(isExistingDraft) {
   const accountEl = document.getElementById('invoice-account');
   const methodEl = document.getElementById('invoice-method');
@@ -38590,7 +38623,7 @@ function _bindInvoiceAccountDefaults(isExistingDraft) {
       wordsEl.hidden = !txt;
       wordsEl.textContent = txt;
     }
-    if (methodGrp) methodGrp.classList.toggle('is-dimmed', !validPositive && !chequeMode);
+    if (methodGrp) methodGrp.classList.remove('is-dimmed');
     if (accountGrp) accountGrp.classList.toggle('is-dimmed', !validPositive || pendingCheque);
   };
   const syncAuto = (forceCurrencyCheck = false) => {
