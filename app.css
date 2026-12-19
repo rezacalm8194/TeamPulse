@@ -8213,3 +8213,25 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
     inset-block-end: var(--vv-bottom-gap, 0px) !important;
   }
 }
+
+/* نشانگر تعداد کارهای باز پرسنل روی زبانه «کارهای پرسنل» */
+.todo-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 18px;
+  block-size: 18px;
+  padding-inline: 5px;
+  margin-inline-start: 5px;
+  border-radius: 999px;
+  background: var(--amber, #f59e0b);
+  color: #181322;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
+}
+.todo-topbar-tabs button.active .todo-tab-badge {
+  background: rgba(255, 255, 255, .24);
+  color: #fff;
+}
