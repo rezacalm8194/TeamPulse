@@ -85,3 +85,36 @@ test('nav label, Excel import kind column, and CSS styles are wired cleanly', ()
   assert.match(css, /\.sup-cat-kpis/);
   assert.match(css, /\.sup-kind-pill/);
 });
+
+test('_calcBulkNewPrice computes percent/fixed updates with rounding and non-negative clamp', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(functionText(financeJs, '_calcBulkNewPrice'), ctx);
+  assert.equal(ctx._calcBulkNewPrice(1000000, 'percent', 15, 0), 1150000);
+  assert.equal(ctx._calcBulkNewPrice(1230000, 'percent', 10, 50000), 1350000);
+  assert.equal(ctx._calcBulkNewPrice(500000, 'fixed', 75000, 10000), 580000);
+  assert.equal(ctx._calcBulkNewPrice(100000, 'fixed', -200000, 0), 0);
+});
+
+test('_sortCatalogEntries sorts by sales, revenue, margin, price, and name; SKU helpers normalize cleanly', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(functionText(suppliersJs, '_sortCatalogEntries'), ctx);
+  vm.runInContext(functionText(appJs, '_pkgTypeSku'), ctx);
+  vm.runInContext(functionText(appJs, '_pkgTypeSkuPatch'), ctx);
+
+  const items = [
+    { pt: { id: 1, label: 'ب' }, price: 200, marginPct: 40, stat: { count: 2, total: 400 } },
+    { pt: { id: 2, label: 'الف' }, price: 500, marginPct: -5, stat: { count: 10, total: 5000 } },
+    { pt: { id: 3, label: 'ج' }, price: 100, marginPct: null, stat: { count: 5, total: 1000 } },
+  ];
+  assert.deepEqual(ctx._sortCatalogEntries(items, 'top_sales').map(x => x.pt.id), [2, 3, 1]);
+  assert.deepEqual(ctx._sortCatalogEntries(items, 'top_revenue').map(x => x.pt.id), [2, 3, 1]);
+  assert.deepEqual(ctx._sortCatalogEntries(items, 'lowest_margin').map(x => x.pt.id), [2, 1, 3]);
+  assert.deepEqual(ctx._sortCatalogEntries(items, 'price_desc').map(x => x.pt.id), [2, 1, 3]);
+  assert.deepEqual(ctx._sortCatalogEntries(items, 'price_asc').map(x => x.pt.id), [3, 1, 2]);
+  assert.equal(ctx._pkgTypeSku('  SKU-101  '), 'SKU-101');
+  assert.equal(ctx._pkgTypeSkuPatch({ sku: '  A-1 ' }).sku, 'A-1');
+  assert.match(financeJs, /async function exportServicesCatalogExcel/);
+  assert.match(financeJs, /async function openBulkPriceUpdateModal/);
+  assert.match(suppliersJs, /openBulkPriceUpdateModal\(\)/);
+  assert.match(suppliersJs, /exportServicesCatalogExcel\(\)/);
+});

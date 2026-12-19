@@ -3,6 +3,7 @@
 
 var _suppliersTab = 'catalog';
 var _suppliersCatalogFilter = 'all';
+var _suppliersCatalogSort = 'default';
 window._suppliersBuysHistoryView = window._suppliersBuysHistoryView || { range: 'all' };
 var _suppliersCategoryFilter = '';
 var _suppliersListRenderKey = '';
@@ -127,6 +128,30 @@ function _setSuppliersCatalogFilter(filter) {
   _suppliersCatalogFilter = allowed.includes(filter) ? filter : 'all';
   _suppliersListRenderKey = '';
   return renderSuppliers(currentSuppliersSearch());
+}
+
+function _setSuppliersCatalogSort(sort) {
+  const allowed = ['default', 'top_sales', 'top_revenue', 'lowest_margin', 'price_desc', 'price_asc', 'name_asc'];
+  _suppliersCatalogSort = allowed.includes(sort) ? sort : 'default';
+  _suppliersListRenderKey = '';
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function _sortCatalogEntries(list, sort) {
+  const arr = (list || []).slice();
+  if (sort === 'top_sales') return arr.sort((a, b) => (b.stat.count - a.stat.count) || (b.stat.total - a.stat.total));
+  if (sort === 'top_revenue') return arr.sort((a, b) => (b.stat.total - a.stat.total) || (b.stat.count - a.stat.count));
+  if (sort === 'lowest_margin') {
+    const rank = r => {
+      if (r.marginPct != null) return r.marginPct;
+      return Infinity;
+    };
+    return arr.sort((a, b) => rank(a) - rank(b));
+  }
+  if (sort === 'price_desc') return arr.sort((a, b) => b.price - a.price);
+  if (sort === 'price_asc') return arr.sort((a, b) => (a.price || Infinity) - (b.price || Infinity));
+  if (sort === 'name_asc') return arr.sort((a, b) => String(a.pt.label || '').localeCompare(String(b.pt.label || ''), 'fa'));
+  return arr;
 }
 
 async function _deleteCatalogItem(id) {
@@ -610,6 +635,9 @@ async function _renderSuppliersCatalogTab(search) {
     const marginState = canFinance && typeof _serviceCatalogMarginState === 'function'
       ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct)
       : { rowClass: '', html: '' };
+    const marginPct = (buyInfo && buyInfo.price > 0 && price > 0)
+      ? ((price - buyInfo.price) / buyInfo.price) * 100
+      : null;
     const slowInfo = slowState.byId.get(String(pt.id));
     const stat = salesStats.get(String(pt.id)) || { count: 0, total: 0 };
     if (kind === 'service') serviceCount++;
@@ -620,19 +648,23 @@ async function _renderSuppliersCatalogTab(search) {
     if (stat.count > 0 && (!topSeller || stat.count > topSeller.count)) {
       topSeller = { label: pt.label, count: stat.count, total: stat.total };
     }
-    return { pt, kind, price, buyInfo, marginState, slowInfo, stat };
+    return { pt, kind, price, buyInfo, marginState, marginPct, slowInfo, stat };
   });
 
   const q = String(search || '').trim().toLowerCase();
   const activeFilter = _suppliersCatalogFilter || 'all';
-  const filtered = enriched.filter(row => {
-    if (q && !String(row.pt.label || '').toLowerCase().includes(q)) return false;
+  const activeSort = _suppliersCatalogSort || 'default';
+  const filtered = _sortCatalogEntries(enriched.filter(row => {
+    if (q) {
+      const hay = `${row.pt.label || ''} ${row.pt.sku || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     if (activeFilter === 'service') return row.kind === 'service';
     if (activeFilter === 'product') return row.kind === 'product';
     if (activeFilter === 'noprice') return !(row.price > 0);
     if (activeFilter === 'lowmargin') return !!row.marginState.rowClass;
     return true;
-  });
+  }), activeSort);
 
   const orphanSection = orphanGroups.length ? `<div class="svc-orphan-panel">
     <div class="svc-orphan-title">${fa(orphanGroups.reduce((a, g) => a + g.count, 0))} فروش به خدمت حذف‌شده وصل‌اند</div>
@@ -699,6 +731,7 @@ async function _renderSuppliersCatalogTab(search) {
     <div class="sup-cat-add-title">➕ افزودن کالا یا خدمت جدید</div>
     <div class="service-price-add sup-cat-add-row">
       <input class="form-input" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
+      <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)">
       ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
       ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       <div class="service-price-amount">
@@ -740,11 +773,23 @@ async function _renderSuppliersCatalogTab(search) {
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<span class="sup-cat-lock" title="در سوابق فروش استفاده شده">🔒</span>'}
       <div class="sup-cat-meta-bar">
-        ${kindBadge}${salesMeta}${buyMeta}${slowChip}
+        ${kindBadge}
+        <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
+        ${salesMeta}${buyMeta}${slowChip}
       </div>
       ${marginState.html}
     </div>`;
   }).join('') : `<div class="empty" style="padding:28px 12px"><span>📦</span>${PKG_TYPES.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن'}</div>`;
+
+  const sortOpts = [
+    ['default', 'مرتب‌سازی: پیش‌فرض'],
+    ['top_sales', '🔥 پرفروش‌ترین'],
+    ...(canFinance ? [['top_revenue', '💰 بیشترین درآمد']] : []),
+    ...(lastBuys.size > 0 && canFinance ? [['lowest_margin', '⚠️ کمترین حاشیه سود']] : []),
+    ['price_desc', '⬆️ گران‌ترین'],
+    ['price_asc', '⬇️ ارزان‌ترین'],
+    ['name_asc', '🔤 الفبایی'],
+  ].map(([v, l]) => `<option value="${v}"${activeSort === v ? ' selected' : ''}>${l}</option>`).join('');
 
   return `${suppliersTabsHtml('catalog')}
     ${kpiHtml}
@@ -755,8 +800,11 @@ async function _renderSuppliersCatalogTab(search) {
       <div class="sup-cat-head">
         <div class="chip-bar sup-cat-chips">${filterChips}</div>
         <div class="sup-cat-tools">
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود از اکسل</button>
-          ${canFinance && typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openRenewalPriceIncrease()">📈 افزایش قیمت تمدیدها</button>' : ''}
+          <select class="form-select sup-cat-sort" aria-label="مرتب‌سازی کالاها و خدمات" onchange="_setSuppliersCatalogSort(this.value)">${sortOpts}</select>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود اکسل</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
+          ${canFinance && typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}
           <button type="button" class="btn btn-ghost btn-sm" onclick="_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
         </div>
       </div>

@@ -908,6 +908,14 @@ async function saveServiceProductKind(id, kind) {
   showToast('نوع ذخیره شد ✓', 'success');
 }
 
+async function saveServiceProductSku(id, sku) {
+  const next = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40);
+  await window.api.packageTypes.update({ id, sku: next });
+  const pt = PKG_TYPES.find(x => x.id === id);
+  if (pt) pt.sku = next;
+  showToast('کد ذخیره شد ✓', 'success');
+}
+
 async function saveServiceProductUnit(id, el) {
   const row = el?.closest('.service-price-row, .service-price-add, .settings-pkg-row, .modal-actions');
   const select = row?.querySelector('.service-unit-select');
@@ -993,9 +1001,10 @@ async function addServiceProductFromCatalog() {
   const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
+  const sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(document.getElementById('svc-cat-new-sku')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
-  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}) });
+  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
@@ -1039,9 +1048,10 @@ function _svcImportHeaderMap(row) {
   if (name < 0) return null;
   return {
     name,
-    price: find(/(قیمت|مبلغ|price|amount)/),
+    price: cells.findIndex(c => /(قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy)/.test(c)),
     unit: find(/(واحد|unit)/),
     kind: find(/(نوع|دسته|kind|type)/),
+    sku: find(/(کد|شناسه|sku|code)/),
   };
 }
 
@@ -1052,7 +1062,7 @@ function _svcImportFromRows(rows) {
   let map = _svcImportHeaderMap(clean[0]);
   let body = clean;
   if (map) body = clean.slice(1);
-  else map = { name: 0, price: 1, unit: 2, kind: 3 };
+  else map = { name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
   const existing = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
   const seen = new Set();
   return body.map((r, i) => {
@@ -1061,14 +1071,20 @@ function _svcImportFromRows(rows) {
     const price = _svcImportNumber(rawPrice);
     const { unit, unit_label } = _svcImportUnit(map.unit >= 0 ? r[map.unit] : '');
     const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(r[map.kind]) : '';
+    const sku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(r[map.sku]) : '';
     const key = label ? _serviceMergeKey(label) : '';
     let status = 'new';
     if (!label) status = 'invalid';
     else if (seen.has(key)) status = 'dup';
     else if (existing.has(key)) status = 'exists';
     if (key) seen.add(key);
+    const ex = existing.get(key);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
-    return { row: i + 1, label, price, unit, unit_label, item_kind, status, priceWarn, existingLabel: existing.get(key)?.label || '' };
+    return {
+      row: i + 1, label, price, unit, unit_label, item_kind, sku, status, priceWarn,
+      existingLabel: ex?.label || '',
+      existingPrice: ex ? (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(ex.price) : Math.max(0, Math.round(Number(ex.price) || 0))) : 0,
+    };
   });
 }
 
@@ -1081,33 +1097,84 @@ function _svcImportSplitPaste(text) {
   });
 }
 
-function openServicesBulkImport() {
+function openServicesBulkImport(opts = {}) {
   _svcImportRows = [];
-  openModal('ورود گروهی خدمات و محصولات', `
+  const updateMode = !!opts?.updateMode;
+  const fromHub = currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog';
+  openModal(updateMode ? 'آپدیت و ورود گروهی از اکسل' : 'ورود گروهی خدمات و محصولات', `
     <div class="svc-import-steps">
-      <div><b>۱.</b> فایل نمونه را بگیر یا از فایل اکسل خودت استفاده کن. ستون‌ها: <b>نام</b>، <b>قیمت</b> (اختیاری)، <b>واحد</b> (اختیاری: عدد، کیلو یا هر واحد دیگر).</div>
-      <div><b>۲.</b> فایل را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان.</div>
-      <div><b>۳.</b> پیش‌نمایش را ببین و «افزودن» را بزن. چیزی قبل از آن ذخیره نمی‌شود.</div>
+      <div><b>۱.</b> لیست فعلی خودت را دانلود کن (یا فایل نمونه بگیر) و قیمت‌ها، واحد، نوع یا کد را در اکسل ویرایش کن.</div>
+      <div><b>۲.</b> فایل ویرایش‌شده را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان.</div>
+      <div><b>۳.</b> در پیش‌نمایش تغییر قیمت‌ها (قدیم ← جدید) را ببین و «اعمال تغییرات» را بزن.</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
-      <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ دانلود فایل نمونه</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود لیست فعلی (اکسل)</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه خالی</button>
       <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
         <input type="file" id="svc-import-file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importServicesFile(this)">
       </label>
     </div>
-    <textarea class="form-input" id="svc-import-paste" rows="4" placeholder="یا اینجا بچسبان؛ هر خط یک خدمت. مثلاً:&#10;کوچینگ	75000000&#10;قهوه عربیکا	1200000	کیلو" style="width:100%;resize:vertical;font-size:13px"></textarea>
+    <textarea class="form-input" id="svc-import-paste" rows="4" placeholder="یا اینجا بچسبان؛ هر خط یک قلم. مثلاً:&#10;کوچینگ	75000000	واحد	خدمت	SRV-01&#10;قهوه عربیکا	1200000	کیلو	کالا	PRD-02" style="width:100%;resize:vertical;font-size:13px"></textarea>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
       <button type="button" class="btn btn-ghost btn-sm" onclick="previewServicesPaste()">بررسی متن چسبانده‌شده</button>
       <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer">
-        <input type="checkbox" id="svc-import-update" onchange="renderServicesImportPreview()">
-        قیمت و واحد خدمت‌های موجودِ هم‌نام را به‌روز کن
+        <input type="checkbox" id="svc-import-update"${updateMode ? ' checked' : ''} onchange="renderServicesImportPreview()">
+        قیمت، واحد، نوع و کد موارد هم‌نامِ موجود را به‌روز کن (جایگزینی)
       </label>
     </div>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
-    { label: 'افزودن', cls: 'btn-primary', action: 'applyServicesImport()' },
-    { label: 'بازگشت', cls: 'btn-ghost', action: 'openServiceProductsCatalog()' },
+    { label: updateMode ? 'اعمال تغییرات' : 'افزودن / به‌روزرسانی', cls: 'btn-primary', action: 'applyServicesImport()' },
+    { label: fromHub ? 'بستن' : 'بازگشت', cls: 'btn-ghost', action: fromHub ? 'closeModal()' : 'openServiceProductsCatalog()' },
   ]);
+}
+
+async function exportServicesCatalogExcel() {
+  try {
+    PKG_TYPES = await window.api.packageTypes.getAll();
+    if (!PKG_TYPES.length) {
+      showToast('هنوز کالا یا خدمتی برای دانلود ثبت نشده', 'error');
+      return;
+    }
+    const X = await loadXlsxLibrary();
+    const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+    const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
+      ? _lastPurchasePrices() : new Map();
+    const hasBuys = lastBuys.size > 0;
+    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'کد', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
+    const rows = [header];
+    for (const pt of PKG_TYPES) {
+      const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
+      const kindStr = typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(pt.item_kind) : '';
+      const buy = hasBuys ? lastBuys.get(String(pt.id)) : null;
+      rows.push([
+        pt.label || '',
+        _pkgTypePrice(pt.price) || '',
+        unitStr,
+        kindStr,
+        pt.sku || '',
+        ...(hasBuys ? [buy?.price || ''] : []),
+      ]);
+    }
+    const wb = X.utils.book_new();
+    const sheet = X.utils.aoa_to_sheet(rows);
+    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 14 }, ...(hasBuys ? [{ wch: 18 }] : [])];
+    X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
+    const help = X.utils.aoa_to_sheet([
+      ['راهنمای ویرایش و آپدیت یکجا'],
+      ['۱. قیمت‌های جدید را در ستون «قیمت» (به ' + _curLabel() + ' و بدون واحد) وارد کنید.'],
+      ['۲. نام اقلام موجود را عوض نکنید تا هنگام بارگذاری مجدد، دقیقاً روی همان قلم جایگزین (Overwrite) شود.'],
+      ['۳. می‌توانید در ردیف‌های جدید پایین جدول، کالا یا خدمت تازه هم اضافه کنید.'],
+      ['۴. ستون «نوع»: اختیاری — «خدمت» یا «کالا». ستون «کد»: اختیاری.'],
+      ...(hasBuys ? [['۵. ستون «آخرین خرید (مرجع)» فقط برای راهنمایی شماست و هنگام آپلود نادیده گرفته می‌شود.']] : []),
+    ]);
+    help['!cols'] = [{ wch: 80 }];
+    X.utils.book_append_sheet(wb, help, 'راهنما');
+    X.writeFile(wb, 'فهرست-کالا-و-خدمات.xlsx');
+    showToast('فایل اکسل لیست فعلی دانلود شد ✓', 'success');
+  } catch (e) {
+    showToast(e?.message || 'ساخت فایل اکسل ممکن نشد', 'error');
+  }
 }
 
 async function downloadServicesTemplate() {
@@ -1166,7 +1233,7 @@ async function previewServicesPaste() {
 }
 
 function _svcImportWillAdd(r, update) {
-  return r.status === 'new' || (update && r.status === 'exists' && (r.price > 0 || r.unit));
+  return r.status === 'new' || (update && r.status === 'exists' && (r.price > 0 || r.unit || r.item_kind || r.sku));
 }
 
 function renderServicesImportPreview(source) {
@@ -1178,14 +1245,24 @@ function renderServicesImportPreview(source) {
   const update = !!document.getElementById('svc-import-update')?.checked;
   const c = { new: 0, exists: 0, dup: 0, invalid: 0 };
   rows.forEach(r => { c[r.status]++; });
-  const updCount = update ? rows.filter(r => r.status === 'exists' && (r.price > 0 || r.unit)).length : 0;
+  const updCount = update ? rows.filter(r => r.status === 'exists' && (r.price > 0 || r.unit || r.item_kind || r.sku)).length : 0;
   const tag = r => {
     if (r.status === 'new') return `<span class="tag svc-imp-new">جدید</span>`;
-    if (r.status === 'exists') return update && (r.price > 0 || r.unit)
+    if (r.status === 'exists') return update && (r.price > 0 || r.unit || r.item_kind || r.sku)
       ? `<span class="tag svc-imp-upd">به‌روزرسانی</span>`
       : `<span class="tag svc-imp-skip" title="${escapeHtml(r.existingLabel)}">موجود است</span>`;
     if (r.status === 'dup') return `<span class="tag svc-imp-skip">تکراری در فایل</span>`;
     return `<span class="tag svc-imp-bad">بدون نام</span>`;
+  };
+  const priceCell = r => {
+    if (r.priceWarn) return '<span style="color:var(--amber)">نامعتبر</span>';
+    if (!r.price) return '—';
+    if (update && r.status === 'exists' && r.existingPrice > 0 && r.existingPrice !== r.price) {
+      const pct = Math.round(((r.price - r.existingPrice) / r.existingPrice) * 100);
+      const cls = pct > 0 ? 'is-up' : 'is-down';
+      return `<span class="bpu-old">${fmt(r.existingPrice)}</span> ← <b>${fmt(r.price)}</b> <span class="bpu-pct ${cls}">${pct > 0 ? '+' : ''}${fa(pct)}٪</span>`;
+    }
+    return fmt(r.price);
   };
   const LIMIT = 200;
   box.innerHTML = `
@@ -1198,12 +1275,12 @@ function renderServicesImportPreview(source) {
       ${c.invalid ? ` · ${fa(c.invalid)} بدون نام` : ''}
     </div>
     <div class="table-card rpi-table" style="margin-top:8px"><table>
-      <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد</th><th>وضعیت</th></tr></thead>
+      <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد / نوع</th><th>وضعیت</th></tr></thead>
       <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${_svcImportWillAdd(r, update) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
-        <td>${escapeHtml(r.label || '—')}</td>
-        <td style="white-space:nowrap">${r.price ? fmt(r.price) : (r.priceWarn ? '<span style="color:var(--amber)">نامعتبر</span>' : '—')}</td>
-        <td>${escapeHtml(r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || '—'))}</td>
+        <td>${escapeHtml(r.label || '—')}${r.sku ? ` <small style="color:var(--text3)">(${escapeHtml(r.sku)})</small>` : ''}</td>
+        <td style="white-space:nowrap">${priceCell(r)}</td>
+        <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(r.item_kind) : ''].filter(Boolean).join(' · ') || '—')}</td>
         <td>${tag(r)}</td>
       </tr>`).join('')}</tbody>
     </table></div>
@@ -1225,6 +1302,7 @@ async function applyServicesImport() {
         price: r.price,
         ...(r.unit ? { unit: r.unit, unit_label: r.unit_label } : {}),
         ...(r.item_kind ? { item_kind: r.item_kind } : {}),
+        ...(r.sku ? { sku: r.sku } : {}),
         color: _SVC_IMPORT_COLORS[(i++) % _SVC_IMPORT_COLORS.length],
       })),
     });
@@ -1243,6 +1321,177 @@ async function applyServicesImport() {
     await openServiceProductsCatalog();
   } finally {
     window._svcImportSaving = false;
+  }
+}
+
+// ── تغییر گروهی قیمت‌های کاتالوگ (درصدی یا مبلغی + رُند کردن) ─────────────────
+let _bulkPriceUnchecked = new Set();
+
+function _calcBulkNewPrice(oldPrice, mode, delta, roundStep) {
+  const base = Math.max(0, Math.round(Number(oldPrice) || 0));
+  const d = Number(delta);
+  if (!Number.isFinite(d)) return base;
+  let raw = mode === 'fixed' ? base + d : base * (1 + d / 100);
+  raw = Math.max(0, Math.round(raw));
+  const step = Math.max(0, Math.round(Number(roundStep) || 0));
+  if (step > 1 && raw > 0) {
+    raw = Math.round(raw / step) * step;
+  }
+  return Math.max(0, Math.round(raw));
+}
+
+function _setBulkPricePreset(pct) {
+  const modeEl = document.getElementById('bpu-mode');
+  const valEl = document.getElementById('bpu-value');
+  if (modeEl) modeEl.value = 'percent';
+  if (valEl) valEl.value = String(pct);
+  _renderBulkPricePreview();
+}
+
+function _toggleBulkPriceRow(id, checked) {
+  const key = String(id);
+  if (checked) _bulkPriceUnchecked.delete(key);
+  else _bulkPriceUnchecked.add(key);
+  _updateBulkPriceSummary();
+}
+
+function _bulkPriceMatchedItems() {
+  const scope = document.getElementById('bpu-scope')?.value || 'priced';
+  const mode = document.getElementById('bpu-mode')?.value || 'percent';
+  const rawVal = String(document.getElementById('bpu-value')?.value ?? '').trim()
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[,٬،\s]/g, '');
+  const delta = rawVal === '' ? NaN : Number(rawVal);
+  const step = Number(document.getElementById('bpu-round')?.value || 0);
+  return (PKG_TYPES || []).filter(pt => {
+    const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
+    const p = _pkgTypePrice(pt.price);
+    if (scope === 'service') return kind === 'service' && (mode === 'fixed' || p > 0);
+    if (scope === 'product') return kind === 'product' && (mode === 'fixed' || p > 0);
+    if (scope === 'all') return mode === 'fixed' || p > 0;
+    return p > 0;
+  }).map(pt => {
+    const oldPrice = _pkgTypePrice(pt.price);
+    const nextPrice = Number.isFinite(delta) ? _calcBulkNewPrice(oldPrice, mode, delta, step) : oldPrice;
+    return { pt, oldPrice, nextPrice, changed: Number.isFinite(delta) && nextPrice !== oldPrice };
+  });
+}
+
+function _updateBulkPriceSummary() {
+  const el = document.getElementById('bpu-summary');
+  if (!el) return;
+  const rows = _bulkPriceMatchedItems();
+  const active = rows.filter(r => r.changed && !_bulkPriceUnchecked.has(String(r.pt.id)));
+  el.textContent = active.length
+    ? `${fa(active.length)} مورد از ${fa(rows.length)} مورد تغییر قیمت خواهد داشت.`
+    : 'مقدار تغییر را وارد کنید تا پیش‌نمایش قیمت‌های جدید نمایش داده شود.';
+}
+
+function _renderBulkPricePreview() {
+  const box = document.getElementById('bpu-preview');
+  if (!box) return;
+  const rows = _bulkPriceMatchedItems();
+  _updateBulkPriceSummary();
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty" style="padding:16px">موردی در این دامنه پیدا نشد (در حالت درصدی فقط اقلام دارای قیمت محاسبه می‌شوند).</div>';
+    return;
+  }
+  const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  box.innerHTML = `<div class="table-card rpi-table"><table>
+    <thead><tr><th style="width:32px"></th><th>کالا / خدمت</th><th>قیمت فعلی</th><th>قیمت جدید (${escapeHtml(cur)})</th></tr></thead>
+    <tbody>${rows.map(({ pt, oldPrice, nextPrice, changed }) => {
+      const checked = !_bulkPriceUnchecked.has(String(pt.id));
+      const diff = nextPrice - oldPrice;
+      const pct = oldPrice > 0 ? Math.round((diff / oldPrice) * 100) : null;
+      const badge = changed
+        ? `<span class="bpu-pct ${diff > 0 ? 'is-up' : 'is-down'}">${diff > 0 ? '+' : ''}${pct != null ? fa(pct) + '٪' : fmt(diff)}</span>`
+        : '<span style="color:var(--text3);font-size:11px">بدون تغییر</span>';
+      return `<tr class="${changed && checked ? '' : 'rpi-row-off'}">
+        <td><input type="checkbox" ${checked ? 'checked' : ''} onchange="_toggleBulkPriceRow(${pt.id}, this.checked)"></td>
+        <td>${escapeHtml(pt.label)}${pt.sku ? ` <small style="color:var(--text3)">(${escapeHtml(pt.sku)})</small>` : ''}</td>
+        <td style="white-space:nowrap">${oldPrice ? fmt(oldPrice) : '۰'}</td>
+        <td style="white-space:nowrap"><b>${fmt(nextPrice)}</b> ${badge}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+}
+
+async function openBulkPriceUpdateModal() {
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  _bulkPriceUnchecked = new Set();
+  const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  openModal('⚡ تغییر گروهی قیمت‌های کاتالوگ', `
+    <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
+      قیمت پایه اقلام انتخاب‌شده یکجا به‌روز می‌شود. <strong>فروش‌ها و فاکتورهای ثبت‌شدهٔ گذشته هیچ تغییری نمی‌کنند.</strong>
+    </p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="bpu-scope">دامنه اقلام</label>
+        <select class="form-select" id="bpu-scope" onchange="_renderBulkPricePreview()">
+          <option value="priced">همه اقلام دارای قیمت</option>
+          <option value="service">فقط خدمات (✨)</option>
+          <option value="product">فقط کالاها (📦)</option>
+          <option value="all">همه اقلام (حتی بدون قیمت)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="bpu-mode">روش تغییر</label>
+        <select class="form-select" id="bpu-mode" onchange="_renderBulkPricePreview()">
+          <option value="percent">درصدی (٪ افزایش یا کاهش)</option>
+          <option value="fixed">مبلغ ثابت (${escapeHtml(cur)})</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="bpu-value">مقدار تغییر (منفی برای کاهش)</label>
+        <input class="form-input" id="bpu-value" type="number" step="any" placeholder="مثلاً 15 یا -10" oninput="_renderBulkPricePreview()">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="bpu-round">رُند کردن قیمت جدید</label>
+        <select class="form-select" id="bpu-round" onchange="_renderBulkPricePreview()">
+          <option value="0">بدون گرد کردن</option>
+          <option value="10000" selected>نزدیک‌ترین ۱۰,۰۰۰ ${escapeHtml(cur)}</option>
+          <option value="50000">نزدیک‌ترین ۵۰,۰۰۰ ${escapeHtml(cur)}</option>
+          <option value="100000">نزدیک‌ترین ۱۰۰,۰۰۰ ${escapeHtml(cur)}</option>
+          <option value="500000">نزدیک‌ترین ۵۰۰,۰۰۰ ${escapeHtml(cur)}</option>
+          <option value="1000000">نزدیک‌ترین ۱,۰۰۰,۰۰۰ ${escapeHtml(cur)}</option>
+        </select>
+      </div>
+    </div>
+    <div class="bpu-presets">
+      <span>میانبر سریع:</span>
+      ${[5, 10, 15, 20, 30, -10].map(p => `<button type="button" class="btn btn-ghost btn-sm" onclick="_setBulkPricePreset(${p})">${p > 0 ? '+' : ''}${fa(p)}٪</button>`).join('')}
+    </div>
+    <div id="bpu-summary" class="rpi-summary" style="margin:8px 0"></div>
+    <div id="bpu-preview"></div>
+  `, [
+    { label: 'اعمال قیمت‌های جدید', cls: 'btn-primary', action: 'applyBulkPriceUpdate()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ], { fullPage: true });
+  _renderBulkPricePreview();
+}
+
+async function applyBulkPriceUpdate() {
+  const rows = _bulkPriceMatchedItems().filter(r => r.changed && !_bulkPriceUnchecked.has(String(r.pt.id)));
+  if (!rows.length) {
+    showToast('موردی برای تغییر قیمت انتخاب نشده است', 'error');
+    return;
+  }
+  if (!await tpConfirm(`قیمت ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
+  const res = await window.api.packageTypes.addMany({
+    updateExisting: true,
+    items: rows.map(r => ({
+      label: r.pt.label,
+      price: r.nextPrice,
+      allowZeroPrice: true,
+    })),
+  });
+  try { await _syncToServer(); } catch (e) {}
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  closeModal();
+  showToast(`قیمت ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
 }
 
