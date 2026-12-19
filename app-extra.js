@@ -575,15 +575,101 @@ function openDashboardFinanceSection(page) {
 }
 
 function _financialTransactionsFilters() {
-  return window._financialTransactionsFilter || (window._financialTransactionsFilter={type:'all',account:'all',year:'all',from:'',to:''});
+  return window._financialTransactionsFilter || (window._financialTransactionsFilter={type:'all',account:'all',year:'all',period:'all',from:'',to:'',query:''});
 }
 function _financialTransactionRows() {
   const accounts=new Map((_db.financial_accounts||[]).map(a=>[String(a.id),a.name]));
   const staff=new Map((_db.staff||[]).map(s=>[String(s.id),`${s.name||''} ${s.lname||''}`.trim()||'پرسنل']));
-  const income=(_db.payments||[]).map(p=>{const customer=(_db.students||[]).find(s=>String(s.id)===String(p.student_id));return{id:`income-${p.id}`,kind:'income',kindLabel:'دریافت مشتری',date:p.date_jalali||'',amount:Number(p.amount||0),currency:p.currency||_mainCurrency(),accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:customer?`${customer.name||''} ${customer.lname||''}`.trim():'مشتری',description:p.note||p.method||'دریافت از مشتری'};});
-  const salary=(_db.staff_payments||[]).map(p=>({id:`salary-${p.id}`,kind:'salary',kindLabel:'حقوق و پرسنل',date:p.date_jalali||'',amount:Number(p.amount||0),currency:_mainCurrency(),accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:staff.get(String(p.staff_id))||'پرسنل',description:p.note||'پرداخت حقوق'}));
-  const expense=(_db.expenses||[]).filter(e=>e.source!=='staff_payment').map(e=>({id:`expense-${e.id}`,kind:'expense',kindLabel:'هزینه',date:e.date_jalali||'',amount:Number(e.amount||0),currency:_mainCurrency(),accountId:e.account_id||'',account:accounts.get(String(e.account_id||''))||'—',party:e.category||'سایر',description:e.description||e.payment_method||'هزینه'}));
-  return [...income,...salary,...expense].sort((a,b)=>_jalaliKey(b.date)-_jalaliKey(a.date));
+  const income=(_db.payments||[]).filter(p=>!(p.cheque && Number(p.cheque.status)!==1)).map(p=>{
+    const customer=(_db.students||[]).find(s=>String(s.id)===String(p.student_id));
+    return{id:`income-${p.id}`,rawId:Number(p.id)||0,kind:'income',kindLabel:'دریافت مشتری',date:p.date_jalali||'',amount:Number(p.amount||0),currency:p.currency||_mainCurrency(),accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:customer?`${customer.name||''} ${customer.lname||''}`.trim():'مشتری',description:p.note||p.method||'دریافت از مشتری'};
+  });
+  const salary=(_db.staff_payments||[]).map(p=>({id:`salary-${p.id}`,rawId:Number(p.id)||0,kind:'salary',kindLabel:'حقوق و پرسنل',date:p.date_jalali||'',amount:Number(p.amount||0),currency:_mainCurrency(),accountId:p.account_id||'',account:accounts.get(String(p.account_id||''))||'—',party:staff.get(String(p.staff_id))||'پرسنل',description:p.note||'پرداخت حقوق'}));
+  const expense=(_db.expenses||[]).filter(e=>e.source!=='staff_payment').map(e=>({id:`expense-${e.id}`,rawId:Number(e.id)||0,kind:'expense',kindLabel:e.source==='reconcile'?'تعدیل مغایرت':'هزینه',date:e.date_jalali||'',amount:Number(e.amount||0),currency:_mainCurrency(),accountId:e.account_id||'',account:accounts.get(String(e.account_id||''))||'—',party:e.category||'سایر',description:e.description||e.payment_method||'هزینه'}));
+  const transfers=(_db.account_transfers||[]).map(t=>{
+    const fromName=accounts.get(String(t.from_account_id||''))||'حساب مبدأ';
+    const toName=accounts.get(String(t.to_account_id||''))||'حساب مقصد';
+    return{id:`transfer-${t.id}`,rawId:Number(t.id)||0,kind:'transfer',kindLabel:'انتقال حساب',date:t.date_jalali||'',amount:Number(t.amount||0),currency:_mainCurrency(),accountId:'',transferFromId:String(t.from_account_id||''),transferToId:String(t.to_account_id||''),account:`${fromName} ← ${toName}`,party:`${fromName} ← ${toName}`,description:t.note||'انتقال بین حساب‌های مالی'};
+  });
+  return [...income,...salary,...expense,...transfers].sort((a,b)=>_jalaliKey(b.date)-_jalaliKey(a.date)||(b.rawId-a.rawId));
+}
+
+function _ftRowMatchesAccount(row, accountFilter) {
+  if (!accountFilter || accountFilter === 'all') return true;
+  if (accountFilter === '__none__') return row.kind !== 'transfer' && !String(row.accountId || '').trim();
+  const aid = String(accountFilter);
+  if (row.kind === 'transfer') return row.transferFromId === aid || row.transferToId === aid;
+  return String(row.accountId || '') === aid;
+}
+
+function _ftSignedAmountForAccount(row, accountId) {
+  const aid = String(accountId || '');
+  if (row.kind === 'income') return (row.currency === _mainCurrency()) ? Number(row.amount || 0) : 0;
+  if (row.kind === 'transfer') {
+    if (row.transferToId === aid) return Number(row.amount || 0);
+    if (row.transferFromId === aid) return -Number(row.amount || 0);
+    return 0;
+  }
+  return -Number(row.amount || 0);
+}
+
+function _computeAccountRunningBalances(allRows, account) {
+  const map = new Map();
+  if (!account || account.id == null) return map;
+  const aid = String(account.id);
+  const relevant = (allRows || []).filter(r => _ftRowMatchesAccount(r, aid)).slice().sort((a, b) =>
+    _jalaliKey(a.date) - _jalaliKey(b.date) || (Number(a.rawId || 0) - Number(b.rawId || 0))
+  );
+  let bal = Number(account.opening_balance || 0);
+  for (let i = 0; i < relevant.length; i++) {
+    const r = relevant[i];
+    bal += _ftSignedAmountForAccount(r, aid);
+    map.set(r.id, bal);
+  }
+  return map;
+}
+
+function _ftMatchesPeriod(dateStr, period, refMonth) {
+  if (!period || period === 'all') return true;
+  if (!dateStr) return false;
+  if (period === 'today') return _jalaliKey(dateStr) === _jalaliKey(_formatJalali(..._todayJalali()));
+  return _plInPeriod(dateStr, period, refMonth);
+}
+
+function _ftFilteredRows(allRows, f) {
+  const from = _jalaliKey(f.from), to = _jalaliKey(f.to);
+  const refMonth = DateService.currentMonth();
+  const rawQ = String(f.query || '').trim();
+  const q = typeof _tpSearchNormalize === 'function' ? _tpSearchNormalize(rawQ) : rawQ.toLowerCase();
+  return (allRows || []).filter(x => {
+    if (f.type !== 'all' && x.kind !== f.type) return false;
+    if (!_ftRowMatchesAccount(x, f.account)) return false;
+    if (f.year !== 'all' && DateService.monthOfForYear(x.date, f.year)?.y !== Number(f.year)) return false;
+    if (f.period && f.period !== 'all' && !_ftMatchesPeriod(x.date, f.period, refMonth)) return false;
+    if (from && _jalaliKey(x.date) < from) return false;
+    if (to && _jalaliKey(x.date) > to) return false;
+    if (q) {
+      const hay = [x.party, x.description, x.account, x.kindLabel, x.date, String(x.amount)].filter(Boolean).join(' ');
+      const norm = typeof _tpSearchNormalize === 'function' ? _tpSearchNormalize(hay) : hay.toLowerCase();
+      if (!norm.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function setFinancialTransactionsPeriod(period) {
+  const f = _financialTransactionsFilters();
+  f.period = period;
+  if (period !== 'all') { f.from = ''; f.to = ''; }
+  renderFinancialTransactions();
+}
+function setFinancialTransactionsQuery(val) {
+  _financialTransactionsFilters().query = String(val || '');
+  renderFinancialTransactions();
+}
+function resetFinancialTransactionsFilters() {
+  window._financialTransactionsFilter = { type:'all', account:'all', year:'all', period:'all', from:'', to:'', query:'' };
+  renderFinancialTransactions();
 }
 function updateFinancialTransactionsFilters() {
   const filter=_financialTransactionsFilters();
@@ -592,29 +678,93 @@ function updateFinancialTransactionsFilters() {
   filter.year=document.getElementById('ft-year')?.value||'all';
   filter.from=document.getElementById('ft-from')?.value||'';
   filter.to=document.getElementById('ft-to')?.value||'';
+  if (filter.from || filter.to) filter.period = 'all';
   renderFinancialTransactions();
 }
 function downloadFinancialTransactionsCsv() {
   const f=_financialTransactionsFilters();
-  const from=_jalaliKey(f.from),to=_jalaliKey(f.to);
-  const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||DateService.monthOfForYear(x.date,f.year)?.y===Number(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
-  const csv=['تاریخ,نوع,طرف حساب,شرح,حساب مالی,مبلغ,واحد پول',...rows.map(x=>[x.date,x.kindLabel,x.party,x.description,x.account,x.amount,x.currency].map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(','))].join('\n');
+  const allRows=_financialTransactionRows();
+  const rows=_ftFilteredRows(allRows, f);
+  const selAcc=(f.account && f.account!=='all' && f.account!=='__none__') ? (_db.financial_accounts||[]).find(a=>String(a.id)===String(f.account)) : null;
+  const runMap=selAcc ? _computeAccountRunningBalances(allRows, selAcc) : null;
+  const header=runMap ? 'تاریخ,نوع,طرف حساب,شرح,حساب مالی,مبلغ,واحد پول,مانده پس از تراکنش' : 'تاریخ,نوع,طرف حساب,شرح,حساب مالی,مبلغ,واحد پول';
+  const csv=[header,...rows.map(x=>{
+    const cols=[x.date,x.kindLabel,x.party,x.description,x.account,x.amount,x.currency];
+    if (runMap) cols.push(runMap.has(x.id) ? runMap.get(x.id) : '');
+    return cols.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',');
+  })].join('\n');
   const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='financial-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
 }
 async function renderFinancialTransactions() {
   updateTopbarActions('');
   const f=_financialTransactionsFilters();
-  const from=_jalaliKey(f.from),to=_jalaliKey(f.to);
-  const rows=_financialTransactionRows().filter(x=>(f.type==='all'||x.kind===f.type)&&(f.account==='all'||String(x.accountId)===String(f.account))&&(f.year==='all'||DateService.monthOfForYear(x.date,f.year)?.y===Number(f.year))&&(!from||_jalaliKey(x.date)>=from)&&(!to||_jalaliKey(x.date)<=to));
-  const income=rows.filter(x=>x.kind==='income'&&x.currency===_mainCurrency()).reduce((s,x)=>s+x.amount,0);
-  const outgoing=rows.filter(x=>x.kind!=='income').reduce((s,x)=>s+x.amount,0);
+  const allRows=_financialTransactionRows();
+  const rows=_ftFilteredRows(allRows, f);
+  const selAcc=(f.account && f.account!=='all' && f.account!=='__none__') ? (_db.financial_accounts||[]).find(a=>String(a.id)===String(f.account)) : null;
+  const runMap=selAcc ? _computeAccountRunningBalances(allRows, selAcc) : null;
+  const unlinkedCount=allRows.filter(r=>r.kind!=='transfer' && !String(r.accountId||'').trim()).length;
+  const income=selAcc
+    ? rows.reduce((s,x)=>{ const v=_ftSignedAmountForAccount(x, selAcc.id); return v>0 ? s+v : s; }, 0)
+    : rows.filter(x=>x.kind==='income'&&x.currency===_mainCurrency()).reduce((s,x)=>s+x.amount,0);
+  const outgoing=selAcc
+    ? rows.reduce((s,x)=>{ const v=_ftSignedAmountForAccount(x, selAcc.id); return v<0 ? s+Math.abs(v) : s; }, 0)
+    : rows.filter(x=>x.kind==='salary'||x.kind==='expense').reduce((s,x)=>s+x.amount,0);
   const accountOptions=(_db.financial_accounts||[]).map(a=>`<option value="${a.id}" ${String(f.account)===String(a.id)?'selected':''}>${escapeHtml(a.name)}</option>`).join('');
-  const years=[...new Set(_financialTransactionRows().map(x=>DateService.monthOf(x.date)?.y).filter(Boolean))].sort((a,b)=>b-a);
+  const years=[...new Set(allRows.map(x=>DateService.monthOf(x.date)?.y).filter(Boolean))].sort((a,b)=>b-a);
   const yearOptions=years.map(y=>`<option value="${y}" ${String(f.year)===String(y)?'selected':''}>${fa(y)}</option>`).join('');
-  const kindColor={income:'var(--green)',salary:'var(--amber)',expense:'var(--red)'};
-  const html=`<div class="table-card" style="margin-bottom:12px"><div class="table-header"><div><div class="title">📒 تراکنش‌های مالی</div><div class="subtitle">همهٔ دریافت‌ها و پرداخت‌ها در یک نمای واحد</div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openFiscalYearClosing()">🏁 بستن سال مالی</button><button class="btn btn-ghost btn-sm" onclick="downloadFinancialTransactionsCsv()">↓ خروجی اکسل</button></div></div><div class="form-grid" style="padding:0 16px 16px"><div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div><div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option></select></div><div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}</select></div><div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div><div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div></div></div><div class="stats-row" style="margin-bottom:12px"><div class="stat-card s-green"><div class="stat-label">ورود وجه</div><div class="stat-value">${fmt(income)}</div><div class="stat-sub">${_curLabel()} · نتایج فیلترشده</div></div><div class="stat-card s-red"><div class="stat-label">خروج وجه</div><div class="stat-value">${fmt(outgoing)}</div><div class="stat-sub">${_curLabel()} · هزینه و حقوق</div></div><div class="stat-card"><div class="stat-label">خالص جریان نقدی</div><div class="stat-value" style="color:${income-outgoing>=0?'var(--green)':'var(--red)'}">${fmt(income-outgoing)}</div><div class="stat-sub">${_curLabel()}</div></div></div><div class="table-card tbl-responsive"><div class="table-header"><span class="title">${fa(rows.length)} تراکنش</span></div><table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>شرح</th><th>حساب مالی</th><th>مبلغ</th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td data-label="تاریخ">${DateService.disp(x.date)||'—'}</td><td data-label="نوع"><span class="tag" style="color:${kindColor[x.kind]};background:color-mix(in srgb, ${kindColor[x.kind]} 15%, transparent)">${x.kindLabel}</span></td><td data-label="طرف حساب">${escapeHtml(x.party)}</td><td data-label="شرح" style="color:var(--text2);font-size:11px">${escapeHtml(x.description)}</td><td data-label="حساب مالی" style="color:${x.accountId?'var(--accent2)':'var(--text3)'}">${escapeHtml(x.account)}</td><td data-label="مبلغ" style="font-weight:800;color:${x.kind==='income'?'var(--green)':'var(--red)'}">${x.kind==='income'?'+':'-'}${fmt(x.amount)} <small>${escapeHtml(x.currency)}</small></td></tr>`).join(''):`<tr><td colspan="6"><div class="empty"><span>📒</span>تراکنشی با این فیلتر پیدا نشد</div></td></tr>`}</tbody></table></div>`;
+  const kindColor={income:'var(--green)',salary:'var(--amber)',expense:'var(--red)',transfer:'#60a5fa'};
+  const periodChips=[['all','همه'],['today','امروز'],['this_month','این ماه'],['last_month','ماه قبل'],['quarter','۳ ماه اخیر']].map(([k,l])=>
+    `<button type="button" class="exp-period-chip${(f.period||'all')===k?' active':''}" onclick="setFinancialTransactionsPeriod('${k}')">${l}</button>`
+  ).join('');
+  const hasFilters=f.type!=='all'||f.account!=='all'||f.year!=='all'||(f.period&&f.period!=='all')||f.from||f.to||f.query;
+  const canTransfer=(_db.financial_accounts||[]).length>=2;
+  const html=`<div class="table-card" style="margin-bottom:12px">
+    <div class="table-header">
+      <div><div class="title">📒 تراکنش‌های مالی (دفترکل)</div><div class="subtitle">${selAcc ? `گردش حساب «${escapeHtml(selAcc.name)}» با مانده لحظه‌ای` : 'همهٔ دریافت‌ها، پرداخت‌ها و انتقال‌های حساب در یک نما'}</div></div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        ${canTransfer ? `<button type="button" class="btn btn-primary btn-sm" onclick="openAccountTransfer(${selAcc ? Number(selAcc.id) : 'null'})">🔄 انتقال بین حساب‌ها</button>` : ''}
+        ${selAcc ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openAccountReconcile(${Number(selAcc.id)})">⚖️ مغایرت‌گیری</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openFiscalYearClosing()">🏁 بستن سال</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="downloadFinancialTransactionsCsv()">↓ اکسل</button>
+      </div>
+    </div>
+    <div class="ft-toolbar">
+      <div class="ft-periods">${periodChips}</div>
+      <div class="ft-search-row">
+        <input class="form-input" id="ft-query" placeholder="🔍 جست‌وجو در طرف حساب، شرح، دسته یا مبلغ..." value="${escapeHtml(f.query||'')}" oninput="setFinancialTransactionsQuery(this.value)">
+        ${hasFilters ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetFinancialTransactionsFilters()">✕ پاک‌کردن فیلترها</button>` : ''}
+      </div>
+    </div>
+    <div class="form-grid" style="padding:0 16px 14px">
+      <div class="form-group"><label class="form-label">حساب مالی</label><select class="form-select" id="ft-account" onchange="updateFinancialTransactionsFilters()"><option value="all">همه حساب‌ها</option>${accountOptions}<option value="__none__" ${f.account==='__none__'?'selected':''}>⚠️ بدون حساب مالی${unlinkedCount ? ` (${fa(unlinkedCount)})` : ''}</option></select></div>
+      <div class="form-group"><label class="form-label">نوع تراکنش</label><select class="form-select" id="ft-type" onchange="updateFinancialTransactionsFilters()"><option value="all">همه</option><option value="income" ${f.type==='income'?'selected':''}>دریافت مشتری</option><option value="salary" ${f.type==='salary'?'selected':''}>حقوق و پرسنل</option><option value="expense" ${f.type==='expense'?'selected':''}>هزینه</option><option value="transfer" ${f.type==='transfer'?'selected':''}>انتقال بین حساب‌ها</option></select></div>
+      <div class="form-group"><label class="form-label">سال مالی</label><select class="form-select" id="ft-year" onchange="updateFinancialTransactionsFilters()"><option value="all">همه سال‌ها</option>${yearOptions}</select></div>
+      <div class="form-group"><label class="form-label">از تاریخ</label><input class="form-input jdate" id="ft-from" value="${escapeHtml(f.from)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۰۱/۰۱"></div>
+      <div class="form-group"><label class="form-label">تا تاریخ</label><input class="form-input jdate" id="ft-to" value="${escapeHtml(f.to)}" onchange="updateFinancialTransactionsFilters()" placeholder="۱۴۰۵/۱۲/۲۹"></div>
+    </div>
+  </div>
+  <div class="stats-row" style="margin-bottom:12px">
+    <div class="stat-card s-green"><div class="stat-label">${selAcc ? 'کل واریز به حساب' : 'ورود وجه'}</div><div class="stat-value">${fmt(income)}</div><div class="stat-sub">${_curLabel()} · نتایج فیلترشده</div></div>
+    <div class="stat-card s-red"><div class="stat-label">${selAcc ? 'کل برداشت از حساب' : 'خروج وجه'}</div><div class="stat-value">${fmt(outgoing)}</div><div class="stat-sub">${_curLabel()} · ${selAcc ? 'هزینه، حقوق و انتقال خروجی' : 'هزینه و حقوق'}</div></div>
+    <div class="stat-card"><div class="stat-label">${selAcc ? 'موجودی فعلی حساب' : 'خالص جریان نقدی'}</div><div class="stat-value" style="color:${(selAcc ? _financialAccountBalance(selAcc) : income-outgoing)>=0?'var(--green)':'var(--red)'}">${fmt(selAcc ? _financialAccountBalance(selAcc) : income-outgoing)}</div><div class="stat-sub">${selAcc ? `موجودی اولیه: ${fmt(selAcc.opening_balance||0)}` : _curLabel()}</div></div>
+  </div>
+  <div class="table-card tbl-responsive">
+    <div class="table-header"><span class="title">${fa(rows.length)} تراکنش</span>${selAcc ? `<span class="subtitle">مانده لحظه‌ای از روی موجودی اولیه محاسبه شده است</span>` : ''}</div>
+    <table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>شرح</th><th>حساب مالی</th><th>مبلغ</th>${runMap ? '<th>مانده پس از تراکنش</th>' : ''}</tr></thead>
+    <tbody>${rows.length?rows.map(x=>{
+      const signed=selAcc ? _ftSignedAmountForAccount(x, selAcc.id) : (x.kind==='income' ? x.amount : x.kind==='transfer' ? 0 : -x.amount);
+      const amtColor=x.kind==='transfer' && !selAcc ? '#60a5fa' : (signed>=0 ? 'var(--green)' : 'var(--red)');
+      const amtSign=x.kind==='transfer' && !selAcc ? '⇄ ' : (signed>=0 ? '+' : '−');
+      const runBal=runMap && runMap.has(x.id) ? runMap.get(x.id) : null;
+      return `<tr><td data-label="تاریخ">${DateService.disp(x.date)||'—'}</td><td data-label="نوع"><span class="tag" style="color:${kindColor[x.kind]};background:color-mix(in srgb, ${kindColor[x.kind]} 15%, transparent)">${x.kindLabel}</span></td><td data-label="طرف حساب">${escapeHtml(x.party)}</td><td data-label="شرح" style="color:var(--text2);font-size:11px">${escapeHtml(x.description)}</td><td data-label="حساب مالی" style="color:${(x.accountId||x.kind==='transfer')?'var(--accent2)':'var(--text3)'}">${escapeHtml(x.account)}</td><td data-label="مبلغ" style="font-weight:800;color:${amtColor}">${amtSign}${fmt(x.amount)} <small>${escapeHtml(x.currency)}</small></td>${runMap ? `<td data-label="مانده" style="font-weight:700;color:${runBal>=0?'var(--text)':'var(--red)'}">${runBal!=null?fmt(runBal):'—'}</td>` : ''}</tr>`;
+    }).join(''):`<tr><td colspan="${runMap?7:6}"><div class="empty"><span>📒</span>تراکنشی با این فیلتر پیدا نشد</div></td></tr>`}</tbody></table>
+  </div>`;
   setContent(html);initDatePickers();
+  if (f.query) {
+    const qi = document.getElementById('ft-query');
+    if (qi) { qi.focus(); try { qi.setSelectionRange(f.query.length, f.query.length); } catch (e) {} }
+  }
 }
 
 function _fiscalYearReport(year) {
@@ -1100,9 +1250,12 @@ function financialAccountOptionsHtml(selectedId=null, emptyLabel='بدون ات�
 }
 function _financialAccountBalance(account, { mainCurrencyOnly = false } = {}) {
   const id=String(account.id);
-  const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()).reduce((sum,p)=>sum+Number(p.amount||0),0);
+  const received=(_db.payments||[]).filter(p=>String(p.account_id||'')===id&&(p.currency||_mainCurrency())===_mainCurrency()&&!(p.cheque&&Number(p.cheque.status)!==1)).reduce((sum,p)=>sum+Number(p.amount||0),0);
   const spent=(_db.expenses||[]).filter(e=>String(e.account_id||'')===id&&(!mainCurrencyOnly||(e.currency||_mainCurrency())===_mainCurrency())).reduce((sum,e)=>sum+Number(e.amount||0),0);
-  return Number(account.opening_balance||0)+received-spent;
+  const transfers=_db.account_transfers||[];
+  const transferIn=transfers.filter(t=>String(t.to_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
+  const transferOut=transfers.filter(t=>String(t.from_account_id||'')===id).reduce((sum,t)=>sum+Number(t.amount||0),0);
+  return Number(account.opening_balance||0)+received-spent+transferIn-transferOut;
 }
 function _syncStaffPaymentExpense(payment) {
   if (!payment) return null;
@@ -1150,8 +1303,129 @@ function openFinancialAccounts() {
   const list=accounts.length
     ? `<div class="fa-accounts-grid">${cards}</div>`
     : '<div style="text-align:center;padding:28px;color:var(--text3)">حسابی ثبت نشده است. با ثبت نقد، بانک یا کارت‌خوان شروع کنید.</div>';
-  const header='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">مانده از موجودی اولیه و تراکنش‌های متصل محاسبه می‌شود</div><button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccountForm()">+ حساب جدید</button></div>';
+  const header=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:14px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">مانده از موجودی اولیه، تراکنش‌ها و انتقال‌ها محاسبه می‌شود</div><div style="display:flex;gap:6px;flex-wrap:wrap">${accounts.length>=2?'<button type="button" class="btn btn-ghost btn-sm" onclick="openAccountTransfer()">🔄 انتقال بین حساب‌ها</button>':''}<button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccountForm()">+ حساب جدید</button></div></div>`;
   openModal('🏦 حساب‌های مالی',header+list,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}]);
+}
+
+function _updateAccountTransferPreview() {
+  const box = document.getElementById('tr-preview');
+  if (!box) return;
+  const fromId = document.getElementById('tr-from')?.value || '';
+  const toId = document.getElementById('tr-to')?.value || '';
+  const amt = _expenseAmountValue(document.getElementById('tr-amount')?.value || '');
+  if (!fromId || !toId || !(amt > 0)) { box.innerHTML = ''; return; }
+  if (fromId === toId) {
+    box.innerHTML = `<div class="fa-rec-preview is-deficit">⚠️ حساب مبدأ و مقصد نمی‌توانند یکی باشند.</div>`;
+    return;
+  }
+  const accounts = _db.financial_accounts || [];
+  const fromAcc = accounts.find(a => String(a.id) === String(fromId));
+  const toAcc = accounts.find(a => String(a.id) === String(toId));
+  if (!fromAcc || !toAcc) { box.innerHTML = ''; return; }
+  const fromAfter = _financialAccountBalance(fromAcc) - amt;
+  const toAfter = _financialAccountBalance(toAcc) + amt;
+  box.innerHTML = `<div class="fa-rec-preview is-surplus">
+    🔄 انتقال <b>${fmt(amt)} ${_curLabel()}</b> (بدون اثر روی سود و زیان)
+    <small>${escapeHtml(fromAcc.name)}: ${fmt(fromAfter)} ${_curShort()} · ${escapeHtml(toAcc.name)}: ${fmt(toAfter)} ${_curShort()}</small>
+  </div>`;
+}
+
+function openAccountTransfer(presetFromId = null) {
+  const accounts = (_db.financial_accounts || []).slice();
+  if (accounts.length < 2) {
+    showToast('برای انتقال وجه حداقل باید ۲ حساب مالی تعریف شده باشد', 'error');
+    return;
+  }
+  const fromId = presetFromId != null ? String(presetFromId) : String(accounts[0].id);
+  const toAcc = accounts.find(a => String(a.id) !== fromId) || accounts[1];
+  const toId = String(toAcc.id);
+  const opts = (selected) => accounts.map(a =>
+    `<option value="${a.id}" ${String(a.id) === selected ? 'selected' : ''}>${escapeHtml(a.name)} (موجودی: ${fmt(_financialAccountBalance(a))})</option>`
+  ).join('');
+  const today = _formatJalali(..._todayJalali());
+  const accMap = new Map(accounts.map(a => [String(a.id), a.name]));
+  const recent = (_db.account_transfers || []).slice().sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || Number(b.id) - Number(a.id)).slice(0, 6);
+  const recentHtml = recent.length ? `
+    <details class="fa-rec-history">
+      <summary>انتقال‌های اخیر (${fa(recent.length)})</summary>
+      <div class="fa-rec-history-list">${recent.map(t => `<div class="fa-rec-log-row">
+        <span>${escapeHtml(DateService.disp(t.date_jalali) || t.date_jalali)} · ${escapeHtml(accMap.get(String(t.from_account_id)) || '—')} ← ${escapeHtml(accMap.get(String(t.to_account_id)) || '—')}${t.note ? ` (${escapeHtml(t.note)})` : ''}</span>
+        <span style="display:inline-flex;align-items:center;gap:6px"><b>${fmt(t.amount)}</b><button type="button" class="btn btn-danger btn-sm" style="padding:2px 6px;font-size:10px" onclick="deleteAccountTransfer(${Number(t.id)})">حذف</button></span>
+      </div>`).join('')}</div>
+    </details>` : '';
+
+  openModal('🔄 انتقال وجه بین حساب‌ها', `
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label">از حساب (مبدأ) *</label>
+        <select class="form-select" id="tr-from" onchange="_updateAccountTransferPreview()">${opts(fromId)}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">به حساب (مقصد) *</label>
+        <select class="form-select" id="tr-to" onchange="_updateAccountTransferPreview()">${opts(toId)}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">مبلغ انتقال (${_curLabel()}) *</label>
+        <input class="form-input amount-input" id="tr-amount" inputmode="numeric" placeholder="مثلاً ۱۰,۰۰۰,۰۰۰" oninput="_updateAccountTransferPreview()">
+      </div>
+      <div class="form-group">
+        <label class="form-label">تاریخ *</label>
+        <input class="form-input jdate" id="tr-date" value="${escapeHtml(today)}">
+      </div>
+      <div class="form-group full" id="tr-preview"></div>
+      <div class="form-group full">
+        <label class="form-label">شرح (اختیاری)</label>
+        <input class="form-input" id="tr-note" placeholder="مثلاً: تسویه کارت‌خوان به حساب بانکی یا برداشت نقد برای صندوق">
+      </div>
+    </div>
+    ${recentHtml}
+  `, [
+    { label: 'ثبت انتقال', cls: 'btn-primary', action: 'saveAccountTransfer()' },
+    { label: 'بازگشت', cls: 'btn-ghost', action: 'openFinancialAccounts()' },
+  ]);
+  initDatePickers();
+  setTimeout(() => document.getElementById('tr-amount')?.focus(), 50);
+}
+
+function saveAccountTransfer() {
+  const fromId = document.getElementById('tr-from')?.value || '';
+  const toId = document.getElementById('tr-to')?.value || '';
+  const amount = _expenseAmountValue(document.getElementById('tr-amount')?.value || '');
+  const date = (document.getElementById('tr-date')?.value || '').trim();
+  const note = (document.getElementById('tr-note')?.value || '').trim();
+  if (!fromId || !toId) { showToast('حساب مبدأ و مقصد را انتخاب کنید', 'error'); return; }
+  if (fromId === toId) { showToast('حساب مبدأ و مقصد نمی‌توانند یکی باشند', 'error'); return; }
+  if (!(amount > 0)) { showToast('مبلغ انتقال باید بیشتر از صفر باشد', 'error'); return; }
+  if (!_jalaliKey(date)) { showToast('تاریخ معتبر نیست', 'error'); return; }
+  _db.account_transfers = _db.account_transfers || [];
+  const now = new Date().toISOString();
+  _db.account_transfers.push({
+    id: _nextId('account_transfers'),
+    from_account_id: Number(fromId) || fromId,
+    to_account_id: Number(toId) || toId,
+    amount,
+    date_jalali: date,
+    note,
+    created_at: now,
+    updated_at: now,
+  });
+  _save();
+  showToast('انتقال بین حساب‌ها ثبت شد ✓', 'success');
+  if (currentPage === 'transactions') { closeModal(); renderFinancialTransactions(); }
+  else {
+    openFinancialAccounts();
+    if (currentPage === 'dashboard') renderDashboard();
+  }
+}
+
+async function deleteAccountTransfer(id) {
+  if (!await tpConfirm('این انتقال حذف شود؟ موجودی هر دو حساب به حالت قبل برمی‌گردد.')) return;
+  if (typeof _recordDeletedItems === 'function') _recordDeletedItems('account_transfers', id);
+  _db.account_transfers = (_db.account_transfers || []).filter(t => String(t.id) !== String(id));
+  _save();
+  showToast('انتقال حذف شد', 'error');
+  if (currentPage === 'transactions') renderFinancialTransactions();
+  else openAccountTransfer();
 }
 
 function _computeAccountReconcilePlan(bookBalance, actualBalance, mode = 'expense') {
@@ -1595,8 +1869,10 @@ function saveFinancialAccount(id=null) {
   _save();showToast('حساب مالی ذخیره شد ✓','success');openFinancialAccounts();
 }
 async function deleteFinancialAccount(id) {
-  const used=(_db.payments||[]).some(p=>String(p.account_id||'')===String(id))||(_db.expenses||[]).some(e=>String(e.account_id||'')===String(id));
-  if(used){showToast('این حساب به تراکنش‌ها متصل است و قابل حذف نیست','error');return;}
+  const used=(_db.payments||[]).some(p=>String(p.account_id||'')===String(id))
+    ||(_db.expenses||[]).some(e=>String(e.account_id||'')===String(id))
+    ||(_db.account_transfers||[]).some(t=>String(t.from_account_id||'')===String(id)||String(t.to_account_id||'')===String(id));
+  if(used){showToast('این حساب به تراکنش‌ها یا انتقال‌ها متصل است و قابل حذف نیست','error');return;}
   if(!await tpConfirm('این حساب حذف شود؟'))return;
   _db.financial_accounts=_db.financial_accounts.filter(a=>String(a.id)!==String(id));_save();openFinancialAccounts();
 }

@@ -8355,3 +8355,9 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
   .home-qa-pill { justify-content: center; font-size: 11.5px; padding-inline: 8px; }
   .stu-sub-desktop-only { display: none; }
 }
+
+/* نوار فیلتر و جست‌وجوی دفترکل تراکنش‌ها */
+.ft-toolbar { display: flex; flex-direction: column; gap: 8px; padding-inline: 16px; margin-block-end: 10px; }
+.ft-periods { display: flex; flex-wrap: wrap; gap: 6px; }
+.ft-search-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ft-search-row .form-input { flex: 1 1 220px; min-width: 0; }
