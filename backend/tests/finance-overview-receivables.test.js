@@ -68,7 +68,7 @@ test('_dashboardQuickActionsHtml renders 4 quick actions respecting permissions'
   });
   vm.runInContext(extractFn(extraJs, '_dashboardQuickActionsHtml'), ctx);
   const html = ctx._dashboardQuickActionsHtml();
-  assert.match(html, /openAddPayment\(\)/);
+  assert.match(html, /openGeneralPaymentModal\(\)/);
   assert.match(html, /openInvoiceForm\(\)/);
   assert.match(html, /openExpenseForm\(\)/);
   assert.match(html, /openBankSms\(\)/);
