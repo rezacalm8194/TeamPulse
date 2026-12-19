@@ -8584,6 +8584,24 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
 .habit-coach-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 4px; }
 .habit-coach-apply { border-color: rgba(124,106,247,.45); color: var(--accent2); }
 .habit-coach-apply:disabled { color: var(--green); border-color: rgba(62,207,142,.45); opacity: .9; }
+
+/* خلاصه فوری پرونده مشتری قبل از تماس (AI) */
+.customer-brief-box {
+  background: linear-gradient(135deg, rgba(124,106,247,.10), rgba(62,207,142,.06));
+  border: 1px solid rgba(124,106,247,.28); border-radius: 12px;
+  padding-block: 9px; padding-inline: 12px; margin-block-end: 12px;
+}
+.customer-brief-box[hidden] { display: none; }
+.customer-brief-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.customer-brief-hint { font-size: 11.5px; color: var(--text2); line-height: 1.5; }
+.customer-brief-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); flex-shrink: 0; }
+.customer-brief-card { display: flex; flex-direction: column; gap: 7px; margin-block-start: 8px; padding-block-start: 8px; border-top: 1px solid var(--border); font-size: 12.5px; line-height: 1.65; color: var(--text); }
+.customer-brief-row strong { color: var(--text2); font-weight: 800; }
+.customer-brief-row.is-warn { background: rgba(245,158,11,.10); border: 1px solid rgba(245,158,11,.35); border-radius: 8px; padding-block: 5px; padding-inline: 9px; color: var(--amber); }
+.customer-brief-row.is-warn strong { color: var(--amber); }
+.customer-brief-opener { background: rgba(62,207,142,.10); border: 1px solid rgba(62,207,142,.32); border-radius: 9px; padding-block: 7px; padding-inline: 10px; }
+.customer-brief-opener strong { color: var(--green); font-weight: 800; }
+.customer-brief-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 2px; }
 @media (max-width: 600px) {
   .archive-quick-bar { gap: 6px; }
   .archive-view-switch { inline-size: 100%; }
