@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpfd1cab6f16';
+const TP_ASSET_V = 'tp51d99f66f4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -32,7 +32,7 @@ function _tpLazyFor(file, name) {
 }
 function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 [
-  'renderDashboard', 'renderFinancialTransactions', 'openBudgetManager', 'toggleTopEarners',
+  'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners',
   'openDashboardStaffAccount', 'openDashboardCustomerAccount', 'openCashForecast', 'openBudgetForm',
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
   'openExpenseManager', 'openExpenseForm',
@@ -8641,6 +8641,7 @@ const _PAGE_DOCUMENT_PARTS = {
   habits: ['habits', 'habit_logs', 'goals'],
   dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'students', 'packages'],
+  expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
@@ -9626,7 +9627,8 @@ async function _loadMoreBusiness(collection) {
   if (collection === 'reminders') return refreshReminderSurface(currentStudentAccountSearch());
   if (collection === 'expenses' || collection === 'wallet_tx') {
     return _tpEnsureExtra().then(() => {
-      if (typeof renderFinancialTransactions === 'function') renderFinancialTransactions();
+      if (currentPage === 'expenses' && typeof renderExpenses === 'function') renderExpenses();
+      else if (typeof renderFinancialTransactions === 'function') renderFinancialTransactions();
     });
   }
 }
@@ -10223,7 +10225,7 @@ let CURRENCIES = [_mainCurrency()];
 let allStudents = [];
 // safe pages list (don't restore admin panel from refresh unless admin)
 const _SAFE_RESTORE_PAGES = ['home','students','suppliers','payments','sessions','families','reminders',
-  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','admin_panel','goals','habits'];
+  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','admin_panel','goals','habits'];
 function _parseAppHash() {
   const raw = (location.hash || '').replace(/^#/, '').trim();
   const parts = raw ? raw.split('/').filter(Boolean) : [];
@@ -10405,6 +10407,7 @@ function _teamCan(page) {
   if (page === 'payments' && ['reminders','families'].some(p => permissions.includes(p))) return true;
   if (page === 'suppliers' && (permissions.includes('payments') || permissions.includes('students'))) return true;
   if (page === 'transactions' && permissions.includes('dashboard')) return true;
+  if (page === 'expenses' && (permissions.includes('dashboard') || permissions.includes('payments'))) return true;
   return permissions.includes(page);
 }
 function _teamCanWriteOwnerStudents() {
@@ -11045,7 +11048,7 @@ function _teamCanCreateInstruction(parentId) {
 function _menuPageFor(page) {
   if (page === 'sessions' || page === 'customerlist' || page === 'archive') return 'students';
   if (page === 'reminders' || page === 'families') return 'payments';
-  if (page === 'transactions') return 'dashboard';
+  if (page === 'transactions' || page === 'expenses') return 'dashboard';
   return page;
 }
 (function _syncInitialActiveMenuSync() {
@@ -12043,6 +12046,7 @@ function updatePageTitle() {
     admin_panel: '👑 پنل مدیریت',
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
+    expenses: 'مدیریت هزینه‌ها',
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
     habits: '🔥 عادت‌ها',
@@ -12641,6 +12645,7 @@ async function renderPage() {
     else if (currentPage === 'habits')    await renderHabits();
     else if (currentPage === 'dashboard') await renderDashboard();
     else if (currentPage === 'transactions') await renderFinancialTransactions();
+    else if (currentPage === 'expenses') await renderExpenses();
     else if (currentPage === 'suppliers') await renderSuppliers();
     else await renderStudents();
   } catch(e) {
@@ -23884,16 +23889,16 @@ function initAmountHints() {
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
-function _isFinancePage(page=currentPage) { return ['dashboard','payments','staff','transactions'].includes(page); }
+function _isFinancePage(page=currentPage) { return ['dashboard','payments','staff','transactions','expenses'].includes(page); }
 function _financeNavHtml() {
-  const active=currentPage==='payments'?'income':currentPage==='staff'?'staff':'';
+  const active=currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='staff'?'staff':'';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
   const staffIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.5-6 5.5-6s5 2 5.5 6M16 8h5m-2.5-2.5v5"/></svg>';
-  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرسنل</span></button><button class="finance-nav-btn" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارهای مالی</span></button></div></nav>`;
+  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرسنل</span></button><button class="finance-nav-btn" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارهای مالی</span></button></div></nav>`;
 }
 function openFinanceDestination(destination) {
-  if(destination==='expense'){openExpenseManager();return;}
+  if(destination==='expense'){currentPage='expenses';}
   if(destination==='income'){window._paymentsTab='payments';currentPage='payments';}
   if(destination==='staff')currentPage='staff';
   location.hash=currentPage;renderPage();
@@ -29017,7 +29022,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     window._pendingServerUiRefresh = true;
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
   }
-  if (updated && ['payments', 'transactions', 'dashboard', 'home'].includes(currentPage)) {
+  if (updated && (['payments', 'transactions', 'dashboard', 'home'].includes(currentPage) || currentPage === 'expenses')) {
     if (!document.querySelector('.modal-overlay.open')) {
       window._pendingServerUiRefresh = false;
       renderPage();
@@ -37234,6 +37239,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'home', tab: '', label: 'داشبورد', icon: '🏠', keys: 'خانه' },
   { page: 'dashboard', tab: '', label: 'مدیریت مالی', icon: '📊', keys: 'مدیریت مالی finance' },
   { page: 'transactions', tab: '', label: 'تراکنش‌های مالی', icon: '📒', keys: 'تراکنش' },
+  { page: 'expenses', tab: '', label: 'مدیریت هزینه‌ها', icon: '🧾', keys: 'هزینه هزینه‌ها expense خرج' },
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
   { page: 'suppliers', tab: '', label: 'تامین‌کنندگان', icon: '🏭', keys: 'supplier تامین‌کننده خرید' },
   { page: 'students', tab: 'sessions', label: 'جلسات', icon: '📅', keys: 'session جلسه' },

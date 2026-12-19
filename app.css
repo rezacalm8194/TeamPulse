@@ -6536,6 +6536,28 @@ body { top: 0 !important; }
 .staff-ended-tag{font-size:11px;background:var(--bg3);color:var(--text2);margin-inline-start:6px;vertical-align:middle}
 .staff-status-tabs{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:var(--bg3);border:1px solid var(--border)}
 .staff-month-sub{font-size:10.5px;color:var(--text3);margin-top:2px}
+/* Full-page expenses view */
+.exp-topbar-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.exp-top-cat{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exp-filter-card{padding:12px 14px;margin-block-end:12px;display:flex;flex-direction:column;gap:10px}
+.exp-filter-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.exp-period-chips{margin:0;flex:1 1 auto}
+.exp-payroll-toggle{white-space:nowrap}
+.exp-filter-grid{display:grid;grid-template-columns:minmax(180px,1.5fr) repeat(2,minmax(130px,1fr)) auto;gap:8px;align-items:center}
+@media (max-width:760px){.exp-filter-grid{grid-template-columns:1fr 1fr}.exp-filter-grid .exp-search-wrap{grid-column:1/-1}}
+.exp-search-wrap{margin:0;width:100%}
+.exp-date-cell{white-space:nowrap;font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums}
+.exp-cat-tag{background:var(--bg3);color:var(--text)}
+.exp-payroll-tag{background:rgba(124,106,247,.16);color:var(--accent2);margin-inline-start:4px}
+.exp-staff-tag{background:rgba(52,211,153,.14);color:var(--green);margin-inline-start:5px}
+.exp-desc-main{font-size:12.5px;color:var(--text);line-height:1.6}
+.exp-meta-line{font-size:11px;color:var(--accent2);margin-block-start:3px}
+.exp-meta-sub{font-size:11px;color:var(--text3);margin-block-start:2px}
+.exp-receipt-btn{margin-block-start:5px;padding-block:2px;padding-inline:8px;font-size:11px}
+.exp-acc-name{font-size:12px;color:var(--accent2);font-weight:600}
+.exp-acc-none{font-size:11.5px;color:var(--text3)}
+.exp-amt-cell{white-space:nowrap;font-variant-numeric:tabular-nums}
+.exp-row-actions{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
 /* Renewal price increase modal (tp450) */
 .rpi-summary{font-size:12.5px;color:var(--text2);background:var(--bg3);border-radius:10px;padding:9px 12px;margin-top:6px;line-height:1.9}
 .rpi-table{max-height:46vh;overflow:auto}
