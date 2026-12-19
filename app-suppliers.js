@@ -791,7 +791,19 @@ async function _renderSuppliersCatalogTab(search) {
     ['name_asc', '🔤 الفبایی'],
   ].map(([v, l]) => `<option value="${v}"${activeSort === v ? ' selected' : ''}>${l}</option>`).join('');
 
+  const undo = window._tpCatalogPriceUndo;
+  const undoBannerHtml = (undo && Array.isArray(undo.snapshot) && undo.snapshot.length && (Date.now() - Number(undo.at || 0)) < 10 * 60 * 1000)
+    ? `<div class="sup-undo-banner" id="sup-undo-banner" role="status">
+        <span>✅ ${escapeHtml(undo.source || 'آپدیت گروهی')} روی <strong>${fa(undo.snapshot.length)} مورد</strong> انجام شد.</span>
+        <div class="sup-undo-actions">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="undoLastCatalogBulkUpdate()">↩ برگرداندن قیمت‌های قبلی</button>
+          <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="dismissCatalogBulkUndo()">×</button>
+        </div>
+      </div>`
+    : '';
+
   return `${suppliersTabsHtml('catalog')}
+    ${undoBannerHtml}
     ${kpiHtml}
     ${orphanSection}
     ${unsetMarginBanner}

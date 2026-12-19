@@ -1063,8 +1063,14 @@ function _svcImportFromRows(rows) {
   let body = clean;
   if (map) body = clean.slice(1);
   else map = { name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
-  const existing = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
+  const existingByName = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
+  const existingBySku = new Map();
+  (PKG_TYPES || []).forEach(t => {
+    const sk = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(t?.sku).toLowerCase() : String(t?.sku || '').trim().toLowerCase();
+    if (sk && !existingBySku.has(sk)) existingBySku.set(sk, t);
+  });
   const seen = new Set();
+  const safePrice = v => (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(v) : Math.max(0, Math.round(Number(v) || 0)));
   return body.map((r, i) => {
     const label = String(r[map.name] == null ? '' : r[map.name]).replace(/\s+/g, ' ').trim().slice(0, 120);
     const rawPrice = map.price >= 0 ? r[map.price] : '';
@@ -1072,20 +1078,44 @@ function _svcImportFromRows(rows) {
     const { unit, unit_label } = _svcImportUnit(map.unit >= 0 ? r[map.unit] : '');
     const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(r[map.kind]) : '';
     const sku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(r[map.sku]) : '';
-    const key = label ? _serviceMergeKey(label) : '';
+    const skuKey = sku ? sku.toLowerCase() : '';
+    const nameKey = label ? _serviceMergeKey(label) : '';
+    const exBySku = skuKey ? existingBySku.get(skuKey) : null;
+    const exByName = nameKey ? existingByName.get(nameKey) : null;
+    const ex = exBySku || exByName || null;
+    const matchedBy = exBySku ? 'sku' : (exByName ? 'name' : '');
+    const dedupeKey = ex ? ('id:' + ex.id) : (skuKey ? ('sku:' + skuKey) : (nameKey ? ('name:' + nameKey) : ''));
     let status = 'new';
-    if (!label) status = 'invalid';
-    else if (seen.has(key)) status = 'dup';
-    else if (existing.has(key)) status = 'exists';
-    if (key) seen.add(key);
-    const ex = existing.get(key);
+    if (!label && !ex) status = 'invalid';
+    else if (dedupeKey && seen.has(dedupeKey)) status = 'dup';
+    else if (ex) status = 'exists';
+    if (dedupeKey) seen.add(dedupeKey);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
-      row: i + 1, label, price, unit, unit_label, item_kind, sku, status, priceWarn,
+      row: i + 1, label: label || ex?.label || '', price, unit, unit_label, item_kind, sku, status, priceWarn, matchedBy,
+      existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
-      existingPrice: ex ? (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(ex.price) : Math.max(0, Math.round(Number(ex.price) || 0))) : 0,
+      existingPrice: ex ? safePrice(ex.price) : 0,
+      existingUnit: ex?.unit || '',
+      existingUnitLabel: ex?.unit_label || '',
+      existingKind: ex?.item_kind || '',
+      existingSku: ex?.sku || '',
     };
   });
+}
+
+function _svcImportPriceWarning(oldPrice, newPrice, lastBuyPrice) {
+  const np = Math.max(0, Math.round(Number(newPrice) || 0));
+  if (!(np > 0)) return null;
+  const buy = Math.max(0, Math.round(Number(lastBuyPrice) || 0));
+  if (buy > 0 && np < buy) {
+    return { level: 'danger', text: '⚠️ زیر قیمت خرید' };
+  }
+  const op = Math.max(0, Math.round(Number(oldPrice) || 0));
+  if (op > 0 && (np <= op * 0.5 || np >= op * 3)) {
+    return { level: 'warn', text: '⚠️ تغییر شدید (بررسی صفرها)' };
+  }
+  return null;
 }
 
 function _svcImportSplitPaste(text) {
@@ -1118,9 +1148,22 @@ function openServicesBulkImport(opts = {}) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
       <button type="button" class="btn btn-ghost btn-sm" onclick="previewServicesPaste()">بررسی متن چسبانده‌شده</button>
       <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer">
-        <input type="checkbox" id="svc-import-update"${updateMode ? ' checked' : ''} onchange="renderServicesImportPreview()">
-        قیمت، واحد، نوع و کد موارد هم‌نامِ موجود را به‌روز کن (جایگزینی)
+        <input type="checkbox" id="svc-import-add-new" checked onchange="renderServicesImportPreview()">
+        افزودن ردیف‌های جدید به فهرست
       </label>
+    </div>
+    <div class="svc-upd-box">
+      <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;font-weight:700;cursor:pointer">
+        <input type="checkbox" id="svc-import-update"${updateMode ? ' checked' : ''} onchange="renderServicesImportPreview()">
+        به‌روزرسانی موارد موجود (تطبیق با کد کالا یا نام)
+      </label>
+      <div class="svc-upd-fields" id="svc-import-fields">
+        <span style="font-size:11.5px;color:var(--text3)">ستون‌های قابل جایگزینی:</span>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-price" checked onchange="renderServicesImportPreview()"><span>قیمت</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-unit"${updateMode ? '' : ' checked'} onchange="renderServicesImportPreview()"><span>واحد</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-kind" onchange="renderServicesImportPreview()"><span>نوع (خدمت/کالا)</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-sku" onchange="renderServicesImportPreview()"><span>کد کالا</span></label>
+      </div>
     </div>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
@@ -1232,8 +1275,41 @@ async function previewServicesPaste() {
   renderServicesImportPreview('متن چسبانده‌شده');
 }
 
-function _svcImportWillAdd(r, update) {
-  return r.status === 'new' || (update && r.status === 'exists' && (r.price > 0 || r.unit || r.item_kind || r.sku));
+function _readServicesImportOptions() {
+  const updateEl = document.getElementById('svc-import-update');
+  const addNewEl = document.getElementById('svc-import-add-new');
+  const priceEl = document.getElementById('svc-upd-price');
+  const unitEl = document.getElementById('svc-upd-unit');
+  const kindEl = document.getElementById('svc-upd-kind');
+  const skuEl = document.getElementById('svc-upd-sku');
+  return {
+    update: !!updateEl?.checked,
+    addNew: addNewEl ? !!addNewEl.checked : true,
+    fields: {
+      price: priceEl ? !!priceEl.checked : true,
+      unit: unitEl ? !!unitEl.checked : true,
+      item_kind: kindEl ? !!kindEl.checked : false,
+      sku: skuEl ? !!skuEl.checked : false,
+    },
+  };
+}
+
+function _svcImportRowHasSelectedChange(r, fields) {
+  if (!r || r.status !== 'exists') return false;
+  const f = fields || { price: true, unit: true, item_kind: true, sku: true };
+  if (f.price && r.price > 0 && r.price !== Number(r.existingPrice || 0)) return true;
+  if (f.unit && r.unit && (r.unit !== (r.existingUnit || '') || (r.unit_label || '') !== (r.existingUnitLabel || ''))) return true;
+  if (f.item_kind && r.item_kind && r.item_kind !== (r.existingKind || '')) return true;
+  if (f.sku && r.sku && r.sku !== (r.existingSku || '')) return true;
+  return false;
+}
+
+function _svcImportWillAdd(r, update, opts) {
+  const addNew = opts && typeof opts.addNew === 'boolean' ? opts.addNew : true;
+  if (r.status === 'new') return addNew;
+  if (!update || r.status !== 'exists') return false;
+  if (opts && opts.fields) return _svcImportRowHasSelectedChange(r, opts.fields);
+  return !!(r.price > 0 || r.unit || r.item_kind || r.sku);
 }
 
 function renderServicesImportPreview(source) {
@@ -1241,42 +1317,74 @@ function renderServicesImportPreview(source) {
   if (!box) return;
   if (source) box.dataset.source = source;
   const rows = _svcImportRows;
+  const opts = _readServicesImportOptions();
+  const fieldsBox = document.getElementById('svc-import-fields');
+  if (fieldsBox) fieldsBox.classList.toggle('is-disabled', !opts.update);
   if (!rows.length) { box.innerHTML = `<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
-  const update = !!document.getElementById('svc-import-update')?.checked;
+  const { update, addNew, fields } = opts;
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
+    ? _lastPurchasePrices() : new Map();
   const c = { new: 0, exists: 0, dup: 0, invalid: 0 };
   rows.forEach(r => { c[r.status]++; });
-  const updCount = update ? rows.filter(r => r.status === 'exists' && (r.price > 0 || r.unit || r.item_kind || r.sku)).length : 0;
+  const newCount = addNew ? c.new : 0;
+  const updCount = update ? rows.filter(r => _svcImportRowHasSelectedChange(r, fields)).length : 0;
+  const warnRows = [];
+  const rowWarnings = new Map();
+  rows.forEach(r => {
+    if (!_svcImportWillAdd(r, update, opts)) return;
+    if (r.status === 'exists' && !fields.price) return;
+    const buy = r.existingId != null ? lastBuys.get(String(r.existingId)) : null;
+    const w = _svcImportPriceWarning(r.existingPrice, r.price, buy?.price || 0);
+    if (w) {
+      rowWarnings.set(r.row, w);
+      warnRows.push(r);
+    }
+  });
   const tag = r => {
-    if (r.status === 'new') return `<span class="tag svc-imp-new">جدید</span>`;
-    if (r.status === 'exists') return update && (r.price > 0 || r.unit || r.item_kind || r.sku)
-      ? `<span class="tag svc-imp-upd">به‌روزرسانی</span>`
-      : `<span class="tag svc-imp-skip" title="${escapeHtml(r.existingLabel)}">موجود است</span>`;
+    if (r.status === 'new') return addNew
+      ? `<span class="tag svc-imp-new">جدید</span>`
+      : `<span class="tag svc-imp-skip">جدید (رد می‌شود)</span>`;
+    if (r.status === 'exists') {
+      if (!update) return `<span class="tag svc-imp-skip" title="${escapeHtml(r.existingLabel)}">موجود است</span>`;
+      if (_svcImportRowHasSelectedChange(r, fields)) {
+        return `<span class="tag svc-imp-upd">به‌روزرسانی${r.matchedBy === 'sku' ? ' (کد)' : ''}</span>`;
+      }
+      return `<span class="tag svc-imp-skip">بدون تغییر</span>`;
+    }
     if (r.status === 'dup') return `<span class="tag svc-imp-skip">تکراری در فایل</span>`;
     return `<span class="tag svc-imp-bad">بدون نام</span>`;
   };
   const priceCell = r => {
     if (r.priceWarn) return '<span style="color:var(--amber)">نامعتبر</span>';
     if (!r.price) return '—';
-    if (update && r.status === 'exists' && r.existingPrice > 0 && r.existingPrice !== r.price) {
+    const w = rowWarnings.get(r.row);
+    const wHtml = w ? ` <span class="bpu-warn is-${w.level}">${w.text}</span>` : '';
+    if (update && fields.price && r.status === 'exists' && r.existingPrice > 0 && r.existingPrice !== r.price) {
       const pct = Math.round(((r.price - r.existingPrice) / r.existingPrice) * 100);
       const cls = pct > 0 ? 'is-up' : 'is-down';
-      return `<span class="bpu-old">${fmt(r.existingPrice)}</span> ← <b>${fmt(r.price)}</b> <span class="bpu-pct ${cls}">${pct > 0 ? '+' : ''}${fa(pct)}٪</span>`;
+      return `<span class="bpu-old">${fmt(r.existingPrice)}</span> ← <b>${fmt(r.price)}</b> <span class="bpu-pct ${cls}">${pct > 0 ? '+' : ''}${fa(pct)}٪</span>${wHtml}`;
     }
-    return fmt(r.price);
+    return fmt(r.price) + wHtml;
   };
+  const warnBanner = warnRows.length
+    ? `<div class="svc-imp-warn-banner">⚠️ <strong>${fa(warnRows.length)} ردیف</strong> تغییر قیمت شدید یا زیر قیمت خرید دارد — پیش از اعمال، صفرها و ارقام را بررسی کنید.</div>`
+    : '';
   const LIMIT = 200;
   box.innerHTML = `
     <div class="rpi-summary">
       ${escapeHtml(box.dataset.source || '')}: ${fa(rows.length)} ردیف ·
-      <b style="color:var(--green)">${fa(c.new)} جدید</b>
+      <b style="color:var(--green)">${fa(newCount)} جدید</b>
       ${updCount ? ` · <b>${fa(updCount)} به‌روزرسانی</b>` : ''}
-      ${c.exists - updCount > 0 ? ` · ${fa(c.exists - updCount)} موجود (رد می‌شود)` : ''}
+      ${!addNew && c.new ? ` · ${fa(c.new)} جدید (رد می‌شود)` : ''}
+      ${c.exists - updCount > 0 ? ` · ${fa(c.exists - updCount)} موجود بدون تغییر` : ''}
       ${c.dup ? ` · ${fa(c.dup)} تکراری در فایل` : ''}
       ${c.invalid ? ` · ${fa(c.invalid)} بدون نام` : ''}
     </div>
+    ${warnBanner}
     <div class="table-card rpi-table" style="margin-top:8px"><table>
       <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد / نوع</th><th>وضعیت</th></tr></thead>
-      <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${_svcImportWillAdd(r, update) ? '' : 'rpi-row-off'}">
+      <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
         <td>${escapeHtml(r.label || '—')}${r.sku ? ` <small style="color:var(--text3)">(${escapeHtml(r.sku)})</small>` : ''}</td>
         <td style="white-space:nowrap">${priceCell(r)}</td>
@@ -1287,16 +1395,68 @@ function renderServicesImportPreview(source) {
     ${rows.length > LIMIT ? `<div style="font-size:12px;color:var(--text3);margin-top:6px">${fa(LIMIT)} ردیف اول نمایش داده شد؛ همه ${fa(rows.length)} ردیف بررسی و اعمال می‌شوند.</div>` : ''}`;
 }
 
+function _recordCatalogBulkUndo(source, idsToTrack) {
+  const idSet = new Set((idsToTrack || []).map(String));
+  if (!idSet.size) return;
+  const snapshot = (PKG_TYPES || [])
+    .filter(pt => idSet.has(String(pt.id)))
+    .map(pt => ({
+      id: pt.id,
+      label: pt.label,
+      price: _pkgTypePrice(pt.price),
+      unit: pt.unit || '',
+      unit_label: pt.unit_label || '',
+      item_kind: pt.item_kind || '',
+      sku: pt.sku || '',
+    }));
+  if (snapshot.length) {
+    window._tpCatalogPriceUndo = { at: Date.now(), source, snapshot };
+  }
+}
+
+async function undoLastCatalogBulkUpdate() {
+  const undo = window._tpCatalogPriceUndo;
+  if (!undo || !Array.isArray(undo.snapshot) || !undo.snapshot.length) return;
+  if (!await tpConfirm(`مقادیر قبلی ${fa(undo.snapshot.length)} مورد بازگردانی شود؟`)) return;
+  for (const prev of undo.snapshot) {
+    await window.api.packageTypes.update({
+      id: prev.id,
+      price: prev.price,
+      unit: prev.unit,
+      unit_label: prev.unit_label,
+      item_kind: prev.item_kind,
+      sku: prev.sku,
+    });
+  }
+  window._tpCatalogPriceUndo = null;
+  try { await _syncToServer(); } catch (e) {}
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  showToast(`مقادیر قبلی ${fa(undo.snapshot.length)} مورد بازگردانی شد ✓`, 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
+}
+
+function dismissCatalogBulkUndo() {
+  window._tpCatalogPriceUndo = null;
+  const el = document.getElementById('sup-undo-banner');
+  if (el) el.remove();
+}
+
 async function applyServicesImport() {
   if (window._svcImportSaving) return;
-  const update = !!document.getElementById('svc-import-update')?.checked;
-  const items = _svcImportRows.filter(r => _svcImportWillAdd(r, update));
-  if (!items.length) { showToast('ردیف جدیدی برای افزودن نیست', 'error'); return; }
+  const opts = _readServicesImportOptions();
+  const items = _svcImportRows.filter(r => _svcImportWillAdd(r, opts.update, opts));
+  if (!items.length) { showToast('ردیف جدید یا تغییری برای اعمال نیست', 'error'); return; }
   window._svcImportSaving = true;
   try {
+    const existingIds = items.filter(r => r.status === 'exists' && r.existingId != null).map(r => r.existingId);
+    _recordCatalogBulkUndo('آپدیت از اکسل', existingIds);
     let i = 0;
     const res = await window.api.packageTypes.addMany({
-      updateExisting: update,
+      updateExisting: opts.update,
+      addNew: opts.addNew,
+      updateFields: opts.fields,
       items: items.map(r => ({
         label: r.label,
         price: r.price,
@@ -1306,6 +1466,7 @@ async function applyServicesImport() {
         color: _SVC_IMPORT_COLORS[(i++) % _SVC_IMPORT_COLORS.length],
       })),
     });
+    if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
     try { await _syncToServer(); } catch (e) {}
     PKG_TYPES = await window.api.packageTypes.getAll();
     const parts = [];
@@ -1398,14 +1559,20 @@ function _renderBulkPricePreview() {
     return;
   }
   const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
+    ? _lastPurchasePrices() : new Map();
   box.innerHTML = `<div class="table-card rpi-table"><table>
     <thead><tr><th style="width:32px"></th><th>کالا / خدمت</th><th>قیمت فعلی</th><th>قیمت جدید (${escapeHtml(cur)})</th></tr></thead>
     <tbody>${rows.map(({ pt, oldPrice, nextPrice, changed }) => {
       const checked = !_bulkPriceUnchecked.has(String(pt.id));
       const diff = nextPrice - oldPrice;
       const pct = oldPrice > 0 ? Math.round((diff / oldPrice) * 100) : null;
+      const buy = lastBuys.get(String(pt.id));
+      const w = changed ? _svcImportPriceWarning(oldPrice, nextPrice, buy?.price || 0) : null;
+      const wHtml = w ? ` <span class="bpu-warn is-${w.level}">${w.text}</span>` : '';
       const badge = changed
-        ? `<span class="bpu-pct ${diff > 0 ? 'is-up' : 'is-down'}">${diff > 0 ? '+' : ''}${pct != null ? fa(pct) + '٪' : fmt(diff)}</span>`
+        ? `<span class="bpu-pct ${diff > 0 ? 'is-up' : 'is-down'}">${diff > 0 ? '+' : ''}${pct != null ? fa(pct) + '٪' : fmt(diff)}</span>${wHtml}`
         : '<span style="color:var(--text3);font-size:11px">بدون تغییر</span>';
       return `<tr class="${changed && checked ? '' : 'rpi-row-off'}">
         <td><input type="checkbox" ${checked ? 'checked' : ''} onchange="_toggleBulkPriceRow(${pt.id}, this.checked)"></td>
@@ -1478,14 +1645,18 @@ async function applyBulkPriceUpdate() {
     return;
   }
   if (!await tpConfirm(`قیمت ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
+  _recordCatalogBulkUndo('تغییر گروهی قیمت', rows.map(r => r.pt.id));
   const res = await window.api.packageTypes.addMany({
     updateExisting: true,
+    addNew: false,
+    updateFields: { price: true },
     items: rows.map(r => ({
       label: r.pt.label,
       price: r.nextPrice,
       allowZeroPrice: true,
     })),
   });
+  if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
   try { await _syncToServer(); } catch (e) {}
   PKG_TYPES = await window.api.packageTypes.getAll();
   closeModal();

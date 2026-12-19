@@ -118,3 +118,51 @@ test('_sortCatalogEntries sorts by sales, revenue, margin, price, and name; SKU 
   assert.match(suppliersJs, /openBulkPriceUpdateModal\(\)/);
   assert.match(suppliersJs, /exportServicesCatalogExcel\(\)/);
 });
+
+test('import price warnings, selective column updates, SKU matching, addNew=false, and Undo banner work cleanly', () => {
+  const ctx = vm.createContext({
+    PKG_TYPES: [
+      { id: 10, label: 'کوچینگ', price: 1000000, unit: 'count', unit_label: '', item_kind: 'service', sku: 'SRV-10' },
+    ],
+    _serviceMergeKey: (s) => String(s || '').trim().toLowerCase(),
+    _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
+  });
+  for (const fn of ['_pkgTypeItemKind', '_pkgTypeSku']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  for (const fn of [
+    '_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows',
+    '_svcImportPriceWarning', '_svcImportRowHasSelectedChange', '_svcImportWillAdd',
+  ]) {
+    vm.runInContext(functionText(financeJs, fn), ctx);
+  }
+
+  // Price warnings
+  assert.equal(ctx._svcImportPriceWarning(1000000, 800000, 900000).level, 'danger');
+  assert.equal(ctx._svcImportPriceWarning(1000000, 100000, 0).level, 'warn');
+  assert.equal(ctx._svcImportPriceWarning(1000000, 4000000, 0).level, 'warn');
+  assert.equal(ctx._svcImportPriceWarning(1000000, 1200000, 800000), null);
+
+  // SKU match even when label differs + selective column update + addNew=false
+  const parsed = ctx._svcImportFromRows([
+    ['نام', 'قیمت', 'واحد', 'نوع', 'کد'],
+    ['کوچینگ پیشرفته', 1250000, 'کیلو', 'کالا', 'SRV-10'],
+    ['کالای تازه', 500000, 'عدد', 'کالا', 'PRD-99'],
+  ]);
+  assert.equal(parsed[0].status, 'exists');
+  assert.equal(parsed[0].matchedBy, 'sku');
+  assert.equal(parsed[0].existingId, 10);
+  assert.equal(parsed[1].status, 'new');
+
+  // Only SKU selected -> no change on row 0 (SKU unchanged), so skipped
+  assert.equal(ctx._svcImportWillAdd(parsed[0], true, { addNew: false, fields: { price: false, unit: false, item_kind: false, sku: true } }), false);
+  // Price selected -> row 0 updates, row 1 skipped because addNew=false
+  assert.equal(ctx._svcImportWillAdd(parsed[0], true, { addNew: false, fields: { price: true, unit: false, item_kind: false, sku: false } }), true);
+  assert.equal(ctx._svcImportWillAdd(parsed[1], true, { addNew: false, fields: { price: true, unit: false, item_kind: false, sku: false } }), false);
+  assert.equal(ctx._svcImportWillAdd(parsed[1], true, { addNew: true, fields: { price: true, unit: false, item_kind: false, sku: false } }), true);
+
+  assert.match(financeJs, /undoLastCatalogBulkUpdate/);
+  assert.match(suppliersJs, /sup-undo-banner/);
+  assert.match(css, /\.sup-undo-banner/);
+  assert.match(css, /\.svc-upd-chip/);
+});
