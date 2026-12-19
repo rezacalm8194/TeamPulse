@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp9343db6062';
+const TP_ASSET_V = 'tp3789de9c0e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13020,6 +13020,20 @@ function _tpTaskTitleWithoutCustomer(title,sid){
   const out=t.replace(new RegExp('\\s*[—–\\-:،]\\s*'+esc+'\\s*$'),'').trim();
   return out||t;
 }
+function _accountOverdueStudentIds() {
+  const out = new Set();
+  const rems = Array.isArray(_db && _db.reminders) ? _db.reminders : [];
+  const todayKey = typeof _jalaliToday === 'function' ? _jalaliToday() : '';
+  if (!todayKey) return out;
+  for (let i = 0; i < rems.length; i++) {
+    const r = rems[i];
+    if (!r || r.done || !r.student_id || !r.due_date_jalali) continue;
+    const key = typeof _jalaliKey === 'function' ? _jalaliKey(r.due_date_jalali) : '';
+    if (key && key < todayKey) out.add(String(r.student_id));
+  }
+  return out;
+}
+
 function filterAccountStudents(students, search) {
   let filtered = search
     ? students.filter(s => _tpStudentSearchMatches(s, search))
@@ -13034,6 +13048,10 @@ function filterAccountStudents(students, search) {
     }
   }
   if (stuChip === 'debt') filtered = filtered.filter(s => s.balance > 0);
+  else if (stuChip === 'overdue') {
+    const overdueIds = _accountOverdueStudentIds();
+    filtered = filtered.filter(s => s.balance > 0 && overdueIds.has(String(s.id)));
+  }
   else if (stuChip === 'paid') filtered = filtered.filter(s => s.balance <= 0 && !s.archived);
   else if (stuChip && stuChip !== 'all') {
     const chipKey = _serviceMergeKey(stuChip);
@@ -13046,7 +13064,7 @@ function studentFilterSummaryHtml(students, filtered) {
   const t = _invoiceText;
   const data = window._customerLevelData;
   const active = [
-    stuChip === 'debt' ? t('بدهکار', 'In debt') : stuChip === 'paid' ? t('تسویه', 'Settled') : stuChip !== 'all' ? stuChip : '',
+    stuChip === 'debt' ? t('بدهکار', 'In debt') : stuChip === 'overdue' ? t('عقب‌افتاده', 'Overdue') : stuChip === 'paid' ? t('تسویه', 'Settled') : stuChip !== 'all' ? stuChip : '',
     stuCatFilter,
     data && stuLevelFilter ? _customerLevelLabel(stuLevelFilter) : '',
     data && stuQuietDays ? t(`${fa(stuQuietDays)} روز بی‌ارتباط`, `No contact ${stuQuietDays}+ days`) : '',
@@ -13061,7 +13079,7 @@ function studentFilterSummaryHtml(students, filtered) {
       ${followup}
     </div>`;
 }
-function studentAccountChipBarHtml(students, filtered = students, canPickColumns = false) {
+function studentAccountChipBarHtml(students, filtered = students, canPickColumns = false, accountBalanceView = false) {
   const unfiltered = stuChip === 'all' && !stuCatFilter && !(window._customerLevelData && (stuLevelFilter || stuQuietDays));
   const sort = `<label class="stu-sort"><span>مرتب‌سازی:</span><select class="form-select" aria-label="مرتب‌سازی فهرست" onchange="setStuSort(this.value)">
         ${[['', 'جدیدترین مشتری'], ['recent', 'آخرین خرید'], ['total', 'بیشترین خرید'], ['debt', 'بیشترین بدهی'], ['name', 'نام (الفبا)']].map(([v, l]) => `<option value="${v}"${stuSort === v ? ' selected' : ''}>${l}</option>`).join('')}
@@ -13069,10 +13087,14 @@ function studentAccountChipBarHtml(students, filtered = students, canPickColumns
   const typeCounts = {};
   students.forEach(s => uniqueDisplayPackages(s.packages || []).forEach(p => { typeCounts[p.type_label] = (typeCounts[p.type_label] || 0) + 1; }));
   const topTypes = Object.entries(typeCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0]);
+  const debtorCount = students.filter(s => s.balance > 0).length;
+  const overdueIds = accountBalanceView ? _accountOverdueStudentIds() : null;
+  const overdueCount = overdueIds ? students.filter(s => s.balance > 0 && overdueIds.has(String(s.id))).length : 0;
   return `<div class="stu-tools-row">
       <div class="chip-bar">
         <button class="chip ${unfiltered ? 'active' : ''}" onclick="clearStuFilters()">همه</button>
-        <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار</button>
+        <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار${debtorCount ? ` <span class="chip-count">${fa(debtorCount)}</span>` : ''}</button>
+        ${overdueCount > 0 ? `<button class="chip ${stuChip==='overdue'?'active':''}" onclick="setStuChip('overdue')">⏰ عقب‌افتاده <span class="chip-count">${fa(overdueCount)}</span></button>` : ''}
         <button class="chip ${stuChip==='paid'?'active':''}" onclick="setStuChip('paid')">🟢 تسویه</button>
         ${topTypes.length ? (stuChipsExpanded
           ? topTypes.map(t => `<button class="chip ${stuChip===t?'active':''}" onclick="setStuChip(${escapeAttr(t)})">${escapeHtml(t)}</button>`).join('')
@@ -13106,15 +13128,29 @@ function _customerInvoiceMenuItemHtml(customer) {
     ? `<div class="row-menu-item" onclick="openInvoiceForm('',false,false,${Number(customer.id)})">🧾 فاکتور جدید</div>` : '';
 }
 
-function studentAccountRowMenuHtml(s, menuId) {
+function _tpStuQuickBuy(ev, id) { if (ev) ev.stopPropagation(); openNewPurchase(id); }
+function _tpStuQuickReceipt(ev, id) { if (ev) ev.stopPropagation(); openAddPayment(id); }
+function _tpStuQuickStatement(ev, id) { if (ev) ev.stopPropagation(); openStudentTransactions(id); }
+function _tpFocusDebtorsFromCard() {
+  if (typeof setStuChip !== 'function') return;
+  if (stuChip !== 'debt') stuSort = 'debt';
+  setStuChip(stuChip === 'debt' ? 'all' : 'debt');
+}
+
+function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false) {
+  const fullName = escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim());
+  const primaryBtns = (accountBalanceView && Number(s.balance) > 0)
+    ? `<button type="button" class="btn btn-primary btn-sm stu-quick-receipt" onclick="_tpStuQuickReceipt(event,${s.id})" title="ثبت دریافت برای ${fullName}">💳 دریافت</button>
+       <button type="button" class="btn btn-ghost btn-sm stu-quick-stmt" onclick="_tpStuQuickStatement(event,${s.id})" title="صورتحساب و یادآوری ${fullName}" aria-label="صورتحساب">📑</button>`
+    : `<button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="_tpStuQuickBuy(event,${s.id})" title="ثبت خرید برای ${fullName}">🛍 خرید</button>`;
   return `<div class="stu-table-actions">
-            <button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="event.stopPropagation();openNewPurchase(${s.id})" title="ثبت خرید برای ${escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim())}">🛍 خرید</button>
+            ${primaryBtns}
             <div class="row-menu">
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
                 <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
-                <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
+                <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
                 <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
                 ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
@@ -13167,7 +13203,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
         ${walletTd}
         <td>${balanceTd}</td>
         ${statusTd}
-        <td>${studentAccountRowMenuHtml(s, tableMenuId)}</td>
+        <td>${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView)}</td>
       </tr>`;
   }).join('');
 }
@@ -13188,13 +13224,15 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
             ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
           </div>
-          <button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="event.stopPropagation();openNewPurchase(${s.id})" aria-label="ثبت خرید">🛍 خرید</button>
+          ${(accountBalanceView && Number(s.balance) > 0)
+            ? `<button type="button" class="btn btn-primary btn-sm stu-quick-receipt" onclick="_tpStuQuickReceipt(event,${s.id})" aria-label="ثبت دریافت">💳 دریافت</button><button type="button" class="btn btn-ghost btn-sm stu-quick-stmt" onclick="_tpStuQuickStatement(event,${s.id})" aria-label="صورتحساب" title="صورتحساب">📑</button>`
+            : `<button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="_tpStuQuickBuy(event,${s.id})" aria-label="ثبت خرید">🛍 خرید</button>`}
           <div class="row-menu">
             <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
             <div class="row-menu-panel" id="${menuId}">
               <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
               <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
-              <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 پرداخت</div>
+              <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
               <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
               ${_customerInvoiceMenuItemHtml(s)}
               <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
@@ -13302,16 +13340,16 @@ function studentAccountOverviewHtml(students, filtered, {
       <div class="stat-value">${financeReady ? fmt(totalPaid) : '—'}</div>
       <div class="stat-sub">${_curLabel()}</div>
     </div>
-    <div class="stat-card s-red">
+    <div class="stat-card s-red${accountBalanceView && debtorCount > 0 ? ' is-clickable' : ''}"${accountBalanceView && debtorCount > 0 ? ' onclick="_tpFocusDebtorsFromCard()" role="button" tabindex="0" title="کلیک برای نمایش فقط بدهکاران به ترتیب بیشترین بدهی"' : ''}>
       <div class="stat-label">کل مانده بدهی</div>
       <div class="stat-value">${financeReady ? fmt(totalDebt) : '—'}</div>
-      <div class="stat-sub">${_curLabel()}</div>
+      <div class="stat-sub">${accountBalanceView && financeReady && debtorCount > 0 ? `${fa(debtorCount)} نفر بدهکار · کلیک برای فیلتر` : _curLabel()}</div>
     </div>
     ${fourthStat}
   </div>
 
   <div class="table-card">
-    ${studentAccountChipBarHtml(students, filtered, canPickColumns)}
+    ${studentAccountChipBarHtml(students, filtered, canPickColumns, accountBalanceView)}
     <div class="stu-table-wrap">
     <table>
       <thead>
@@ -23894,13 +23932,12 @@ function initAmountHints() {
 // ── UI helpers ────────────────────────────────────────────────────────────────
 function _isFinancePage(page=currentPage) { return ['dashboard','payments','staff','transactions','expenses'].includes(page); }
 function _financeNavHtml() {
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='staff'?'staff':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='staff'?'staff':currentPage==='transactions'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
   const staffIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.5-4 2.5-6 5.5-6s5 2 5.5 6M16 8h5m-2.5-2.5v5"/></svg>';
-  const accountsIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18M5 10v8m4-8v8m6-8v8m4-8v8M2 18h20M12 3 3 8h18L12 3Z"/></svg>';
-  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرسنل</span></button><button class="finance-nav-btn" onclick="openFinancialAccounts()"><span class="finance-icon">${accountsIcon}</span><span class="finance-nav-title">حساب‌ها</span></button><button class="finance-nav-btn" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
+  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='staff'?'active':''}" onclick="openFinanceDestination('staff')"><span class="finance-icon">${staffIcon}</span><span class="finance-nav-title">پرسنل</span></button><button class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
 }
 function openFinanceDestination(destination) {
   if(destination==='overview'){currentPage='dashboard';}
@@ -23921,9 +23958,9 @@ function _financeToolLiveMeta() {
   const budgetCount = (_db.financial_budgets || []).length;
   return {
     'ثبت از پیامک بانک': 'ثبت سریع واریز و برداشت از پیامک',
-    'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()}` : 'تعریف بانک، کارت‌خوان و صندوق',
+    'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
     'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
-    'نمای کلی مالی': 'سود و زیان و نمودار روند ماهانه',
+    'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
     'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
     'پیش‌بینی نقدینگی': 'برآورد موجودی ماه‌های آینده',
     '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند بر اساس ارقام شما',
@@ -23933,7 +23970,7 @@ function _financeToolLiveMeta() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📊','نمای کلی مالی',()=>{currentPage='dashboard';location.hash='dashboard';renderPage();}],['🏦','حساب‌های مالی',()=>openFinancialAccounts()],['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'تراکنش‌ها'].includes(label)) return 'daily';

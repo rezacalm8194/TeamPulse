@@ -1140,12 +1140,448 @@ function _removeStaffPaymentExpense(payment) {
 }
 function openFinancialAccounts() {
   const accounts=(_db.financial_accounts||[]).slice();
-  const cards=accounts.map(a=>`<div style="padding:13px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3)"><div style="font-size:12px;color:var(--text2)">${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</div><div style="font-size:18px;font-weight:800;color:var(--green);margin:7px 0">${fmt(_financialAccountBalance(a))}</div><div style="font-size:10px;color:var(--text3)">موجودی فعلی (${_curLabel()})</div><div style="display:flex;gap:5px;margin-top:10px"><button class="btn btn-ghost btn-sm" onclick="openFinancialAccountForm(${a.id})">ویرایش</button><button class="btn btn-danger btn-sm" onclick="deleteFinancialAccount(${a.id})">حذف</button></div></div>`).join('');
+  const cards=accounts.map(a=>{
+    const bal=_financialAccountBalance(a);
+    const lastRec=a.last_reconciled_at
+      ? `<span class="fa-rec-badge is-ok">✓ تطبیق: ${escapeHtml(DateService.disp(a.last_reconciled_at)||a.last_reconciled_at)}</span>`
+      : `<span class="fa-rec-badge">تطبیق نشده</span>`;
+    return `<div class="fa-account-card"><div class="fa-account-head"><div class="fa-account-name">${escapeHtml(a.name)} · ${FINANCIAL_ACCOUNT_TYPES[a.type]||'سایر'}</div>${lastRec}</div><div class="fa-account-bal" style="color:${bal>=0?'var(--green)':'var(--red)'}">${fmt(bal)}</div><div class="fa-account-sub">موجودی فعلی (${_curLabel()})</div><div class="fa-account-actions"><button type="button" class="btn btn-primary btn-sm" onclick="openAccountReconcile(${a.id})">⚖️ مغایرت‌گیری</button><button type="button" class="btn btn-ghost btn-sm" onclick="openFinancialAccountForm(${a.id})">ویرایش</button><button type="button" class="btn btn-danger btn-sm" onclick="deleteFinancialAccount(${a.id})">حذف</button></div></div>`;
+  }).join('');
   const list=accounts.length
-    ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">${cards}</div>`
+    ? `<div class="fa-accounts-grid">${cards}</div>`
     : '<div style="text-align:center;padding:28px;color:var(--text3)">حسابی ثبت نشده است. با ثبت نقد، بانک یا کارت‌خوان شروع کنید.</div>';
-  const header='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">مانده فقط از تراکنش‌های متصل به حساب محاسبه می‌شود</div><button class="btn btn-primary btn-sm" onclick="openFinancialAccountForm()">+ حساب جدید</button></div>';
+  const header='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">مانده از موجودی اولیه و تراکنش‌های متصل محاسبه می‌شود</div><button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccountForm()">+ حساب جدید</button></div>';
   openModal('🏦 حساب‌های مالی',header+list,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}]);
+}
+
+function _computeAccountReconcilePlan(bookBalance, actualBalance, mode = 'expense') {
+  const book = Math.round(Number(bookBalance || 0));
+  const actual = Math.round(Number(actualBalance || 0));
+  const diff = actual - book;
+  if (diff === 0) return { book, actual, diff: 0, action: 'verify' };
+  if (diff < 0 && mode === 'expense') {
+    return { book, actual, diff, action: 'expense', expenseAmount: Math.abs(diff) };
+  }
+  return { book, actual, diff, action: 'opening', openingDelta: diff };
+}
+
+function _reconcilePreviewHtml(plan) {
+  if (!plan) return '';
+  if (plan.diff === 0) {
+    return `<div class="fa-rec-preview is-ok">✓ بدون اختلاف — موجودی برنامه دقیقاً با موجودی واقعی منطبق است.</div>`;
+  }
+  if (plan.diff < 0) {
+    return `<div class="fa-rec-preview is-deficit">⚠️ کسری نسبت به برنامه: <b>${fmt(Math.abs(plan.diff))} ${_curLabel()}</b><small>${plan.action === 'expense' ? 'به‌عنوان یک هزینه ثبت‌نشده در این حساب ثبت می‌شود تا موجودی دقیقاً برابر عدد واقعی شود.' : 'مستقیم از موجودی اولیه حساب کسر می‌شود (بدون تغییر در جمع هزینه‌ها).'}</small></div>`;
+  }
+  return `<div class="fa-rec-preview is-surplus">ℹ️ مازاد نسبت به برنامه: <b>+${fmt(plan.diff)} ${_curLabel()}</b><small>به‌عنوان تعدیل مستقیم روی موجودی حساب اعمال می‌شود (بدون ایجاد دریافت مشتری جعلی).</small></div>`;
+}
+
+function _updateAccountReconcilePreview(id) {
+  const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(id));
+  if (!acc) return;
+  const raw = document.getElementById('rec-actual')?.value || '';
+  const hasVal = String(raw).trim() !== '';
+  const box = document.getElementById('rec-preview');
+  const modeWrap = document.getElementById('rec-deficit-wrap');
+  const catWrap = document.getElementById('rec-cat-wrap');
+  if (!hasVal) {
+    if (box) box.innerHTML = '';
+    if (modeWrap) modeWrap.hidden = true;
+    if (catWrap) catWrap.hidden = true;
+    return;
+  }
+  const actual = _expenseAmountValue(raw);
+  const book = _financialAccountBalance(acc);
+  const mode = document.getElementById('rec-deficit-mode')?.value || 'expense';
+  const plan = _computeAccountReconcilePlan(book, actual, mode);
+  if (modeWrap) modeWrap.hidden = !(plan.diff < 0);
+  if (catWrap) catWrap.hidden = !(plan.diff < 0 && mode === 'expense');
+  if (box) box.innerHTML = _reconcilePreviewHtml(plan);
+}
+
+function openAccountReconcile(id) {
+  const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(id));
+  if (!acc) return;
+  const book = _financialAccountBalance(acc);
+  const logs = Array.isArray(acc.reconcile_log) ? acc.reconcile_log : [];
+  const logHtml = logs.length ? `
+    <details class="fa-rec-history">
+      <summary>سوابق مغایرت‌گیری (${fa(logs.length)})</summary>
+      <div class="fa-rec-history-list">${logs.slice(0, 8).map(l => {
+        const d = Number(l.diff || 0);
+        const diffTxt = d === 0 ? 'منطبق ✓' : (d > 0 ? `+${fmt(d)}` : `−${fmt(Math.abs(d))}`);
+        const modeTxt = l.action === 'expense' ? 'ثبت هزینه' : l.action === 'opening' ? 'تعدیل موجودی' : 'تأیید';
+        return `<div class="fa-rec-log-row"><span>${escapeHtml(DateService.disp(l.date) || l.date || '—')} · ${modeTxt}${l.note ? ` — ${escapeHtml(l.note)}` : ''}</span><b>${diffTxt}</b></div>`;
+      }).join('')}</div>
+    </details>` : '';
+  const catOptions = ['تعدیل مغایرت حساب', ...EXPENSE_CATEGORIES.filter(c => c !== 'تعدیل مغایرت حساب')]
+    .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  openModal(`⚖️ مغایرت‌گیری — ${escapeHtml(acc.name)}`, `
+    <div class="fa-rec-book-box">
+      <span>موجودی فعلی در برنامه</span>
+      <strong>${fmt(book)} ${_curLabel()}</strong>
+    </div>
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">موجودی واقعی حساب طبق بانک یا صندوق (${_curLabel()}) *</label>
+        <input class="form-input amount-input" id="rec-actual" inputmode="numeric" value="${fmt(book)}" oninput="_updateAccountReconcilePreview(${acc.id})" placeholder="عدد دقیق موجودی واقعی">
+      </div>
+      <div class="form-group full" id="rec-deficit-wrap" hidden>
+        <label class="form-label">روش ثبت کسری</label>
+        <select class="form-select" id="rec-deficit-mode" onchange="_updateAccountReconcilePreview(${acc.id})">
+          <option value="expense">ثبت به‌عنوان هزینه ثبت‌نشده (پیشنهادی برای کارمزد یا خرج روزمره)</option>
+          <option value="opening">اصلاح موجودی اولیه حساب (بدون اثر روی جمع هزینه‌ها)</option>
+        </select>
+      </div>
+      <div class="form-group full" id="rec-cat-wrap" hidden>
+        <label class="form-label">دسته‌بندی هزینه تعدیل</label>
+        <select class="form-select" id="rec-category">${catOptions}</select>
+      </div>
+      <div class="form-group full" id="rec-preview">${_reconcilePreviewHtml({ book, actual: book, diff: 0, action: 'verify' })}</div>
+      <div class="form-group full">
+        <label class="form-label">توضیح (اختیاری)</label>
+        <input class="form-input" id="rec-note" placeholder="مثلاً: کارمزد بانکی، خرید نقدی ثبت‌نشده یا تطبیق پایان ماه">
+      </div>
+    </div>
+    ${logHtml}
+  `, [
+    { label: 'ثبت مغایرت‌گیری', cls: 'btn-primary', action: `saveAccountReconcile(${acc.id})` },
+    { label: 'بازگشت', cls: 'btn-ghost', action: 'openFinancialAccounts()' },
+  ]);
+  setTimeout(() => document.getElementById('rec-actual')?.select(), 50);
+}
+
+function saveAccountReconcile(id) {
+  const acc = (_db.financial_accounts || []).find(a => String(a.id) === String(id));
+  if (!acc) return;
+  const raw = document.getElementById('rec-actual')?.value || '';
+  if (!String(raw).trim()) { showToast('موجودی واقعی حساب را وارد کنید', 'error'); return; }
+  const actual = _expenseAmountValue(raw);
+  const book = _financialAccountBalance(acc);
+  const mode = document.getElementById('rec-deficit-mode')?.value || 'expense';
+  const note = (document.getElementById('rec-note')?.value || '').trim();
+  const category = document.getElementById('rec-category')?.value || 'تعدیل مغایرت حساب';
+  const plan = _computeAccountReconcilePlan(book, actual, mode);
+  const today = _formatJalali(..._todayJalali());
+  const nowIso = new Date().toISOString();
+
+  if (plan.action === 'expense') {
+    _db.expenses = _db.expenses || [];
+    const exp = {
+      id: _nextId('expenses'),
+      amount: plan.expenseAmount,
+      date_jalali: today,
+      category,
+      payment_method: FINANCIAL_ACCOUNT_TYPES[acc.type] || 'سایر',
+      account_id: acc.id,
+      description: note ? `مغایرت‌گیری ${acc.name}: ${note}` : `تعدیل مغایرت‌گیری حساب ${acc.name}`,
+      source: 'reconcile',
+      repeat_months: 0,
+      reminder_days: 0,
+      receipts: [],
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    _db.expenses.push(exp);
+    if (typeof _enqueueDurableBusinessDelta === 'function') _enqueueDurableBusinessDelta('expenses', exp, 'upsert');
+  } else if (plan.action === 'opening') {
+    acc.opening_balance = Number(acc.opening_balance || 0) + plan.openingDelta;
+  }
+
+  acc.last_reconciled_at = today;
+  acc.last_reconciled_balance = actual;
+  acc.reconcile_log = Array.isArray(acc.reconcile_log) ? acc.reconcile_log : [];
+  acc.reconcile_log.unshift({
+    date: today,
+    at: nowIso,
+    book_before: plan.book,
+    actual: plan.actual,
+    diff: plan.diff,
+    action: plan.action,
+    note,
+  });
+  if (acc.reconcile_log.length > 20) acc.reconcile_log = acc.reconcile_log.slice(0, 20);
+  _save();
+  showToast(plan.diff === 0 ? 'موجودی حساب تطبیق و تأیید شد ✓' : 'مغایرت‌گیری با موفقیت ثبت شد ✓', 'success');
+  openFinancialAccounts();
+  if (currentPage === 'dashboard') renderDashboard();
+  else if (currentPage === 'expenses') renderExpenses();
+}
+
+// ── گزارش سود و زیان (Profit & Loss Statement) ────────────────────────────────
+const PL_PERIOD_OPTIONS = [
+  ['this_month', 'ماه جاری'],
+  ['last_month', 'ماه قبل'],
+  ['quarter', '۳ ماه اخیر'],
+  ['last6', '۶ ماه اخیر'],
+  ['this_year', 'امسال'],
+  ['all', 'همه زمان‌ها'],
+];
+
+function _plInPeriod(dateStr, period, refMonth) {
+  if (!period || period === 'all') return true;
+  if (!dateStr) return false;
+  if (period === 'this_month') return DateService.inMonth(dateStr, refMonth);
+  if (period === 'last_month') return DateService.inMonth(dateStr, _expensePrevMonth(refMonth));
+  const [y, m] = DateService.monthOf(dateStr);
+  if (!y || !m) return false;
+  if (period === 'this_year') return y === refMonth.y;
+  const diffMonths = (refMonth.y * 12 + refMonth.m) - (y * 12 + m);
+  if (period === 'quarter') return diffMonths >= 0 && diffMonths < 3;
+  if (period === 'last6') return diffMonths >= 0 && diffMonths < 6;
+  return true;
+}
+
+function _plPeriodLabel(period, refMonth) {
+  const names = DateService.monthNames();
+  if (period === 'this_month') return `${names[(refMonth.m || 1) - 1] || ''} ${fa(refMonth.y)}`;
+  if (period === 'last_month') {
+    const prev = _expensePrevMonth(refMonth);
+    return `${names[(prev.m || 1) - 1] || ''} ${fa(prev.y)}`;
+  }
+  if (period === 'this_year') return `سال ${fa(refMonth.y)}`;
+  const found = PL_PERIOD_OPTIONS.find(([k]) => k === period);
+  return found ? found[1] : 'همه زمان‌ها';
+}
+
+function _computeProfitLossReport(period = 'this_month', {
+  refMonth = DateService.currentMonth(),
+  payments = (_db && _db.payments) || [],
+  packages = (_db && _db.packages) || [],
+  expenses = (_db && _db.expenses) || [],
+  mainCurrency = (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان'),
+} = {}) {
+  const isMainCur = (cur) => !cur || cur === mainCurrency;
+
+  // ۱. درآمد فروش ثبت‌شده (تعهدی: پکیج‌ها و فاکتورها در بازه)
+  let bookedSales = 0;
+  let salesCount = 0;
+  for (let i = 0; i < packages.length; i++) {
+    const pkg = packages[i];
+    if (!pkg || !isMainCur(pkg.currency)) continue;
+    const d = pkg.start_date || pkg.date_jalali || '';
+    if (!_plInPeriod(d, period, refMonth)) continue;
+    const gross = Number(pkg.total_amount || 0) + Number(pkg.initial_cost || 0);
+    if (gross > 0) { bookedSales += gross; salesCount++; }
+  }
+
+  // ۲. درآمد نقدی دریافت‌شده (فقط دریافت‌های وصول‌شده؛ چک‌های در جریان/برگشتی حذف می‌شوند)
+  let cashReceived = 0;
+  let receiptsCount = 0;
+  for (let i = 0; i < payments.length; i++) {
+    const p = payments[i];
+    if (!p || !isMainCur(p.currency)) continue;
+    if (p.cheque && Number(p.cheque.status) !== 1) continue;
+    const d = p.date_jalali || p.date || '';
+    if (!_plInPeriod(d, period, refMonth)) continue;
+    const amt = Number(p.amount || 0);
+    if (amt > 0) { cashReceived += amt; receiptsCount++; }
+  }
+
+  // ۳. هزینه‌ها به تفکیک حقوق، عملیاتی (به تفکیک دسته) و تعدیل مغایرت
+  let payrollExpenses = 0;
+  let reconcileExpenses = 0;
+  let operatingExpenses = 0;
+  const opsByCat = new Map();
+  let expenseCount = 0;
+  for (let i = 0; i < expenses.length; i++) {
+    const e = expenses[i];
+    if (!e || !isMainCur(e.currency)) continue;
+    if (!_plInPeriod(e.date_jalali || '', period, refMonth)) continue;
+    const amt = Number(e.amount || 0);
+    if (!(amt > 0)) continue;
+    expenseCount++;
+    if (e.source === 'staff_payment' || e.category === 'حقوق و دستمزد') {
+      payrollExpenses += amt;
+    } else if (e.source === 'reconcile') {
+      reconcileExpenses += amt;
+    } else {
+      operatingExpenses += amt;
+      const cat = String(e.category || 'سایر').trim() || 'سایر';
+      opsByCat.set(cat, (opsByCat.get(cat) || 0) + amt);
+    }
+  }
+  const totalExpenses = payrollExpenses + operatingExpenses + reconcileExpenses;
+  const operatingBreakdown = [...opsByCat.entries()]
+    .map(([category, amount]) => ({
+      category,
+      amount,
+      share: totalExpenses > 0 ? Math.round((amount / totalExpenses) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const cashNetProfit = cashReceived - totalExpenses;
+  const accrualNetProfit = bookedSales - totalExpenses;
+  const cashMargin = cashReceived > 0 ? Math.round((cashNetProfit / cashReceived) * 100) : 0;
+  const accrualMargin = bookedSales > 0 ? Math.round((accrualNetProfit / bookedSales) * 100) : 0;
+  const collectionRate = bookedSales > 0 ? Math.round((cashReceived / bookedSales) * 100) : 0;
+
+  return {
+    period,
+    periodLabel: _plPeriodLabel(period, refMonth),
+    bookedSales,
+    salesCount,
+    cashReceived,
+    receiptsCount,
+    collectionRate,
+    payrollExpenses,
+    operatingExpenses,
+    reconcileExpenses,
+    totalExpenses,
+    expenseCount,
+    operatingBreakdown,
+    cashNetProfit,
+    accrualNetProfit,
+    cashMargin,
+    accrualMargin,
+  };
+}
+
+function openProfitLossReport(period = null) {
+  const p = period || window._plPeriod || 'this_month';
+  window._plPeriod = p;
+  const rep = _computeProfitLossReport(p);
+  window._lastProfitLossReport = rep;
+  const cur = _curLabel();
+  const periodBtns = PL_PERIOD_OPTIONS.map(([key, label]) =>
+    `<button type="button" class="exp-period-chip${p === key ? ' active' : ''}" onclick="openProfitLossReport('${key}')">${label}</button>`
+  ).join('');
+  const payrollShare = rep.totalExpenses > 0 ? Math.round((rep.payrollExpenses / rep.totalExpenses) * 100) : 0;
+  const opsRows = rep.operatingBreakdown.length
+    ? rep.operatingBreakdown.map(r => `<div class="pl-row"><span>${escapeHtml(r.category)} <small class="pl-share">${fa(r.share)}٪</small></span><b>${fmt(r.amount)} ${cur}</b></div>`).join('')
+    : '<div class="pl-empty">هزینه عملیاتی در این بازه ثبت نشده است</div>';
+  const recRow = rep.reconcileExpenses > 0
+    ? `<div class="pl-row"><span>تعدیل مغایرت حساب</span><b>${fmt(rep.reconcileExpenses)} ${cur}</b></div>`
+    : '';
+
+  const html = `
+    <div class="pl-wrap">
+      <div class="pl-periods" role="group" aria-label="بازه گزارش سود و زیان">${periodBtns}</div>
+      <div class="pl-summary-grid">
+        <div class="pl-kpi is-green">
+          <span>درآمد نقدی (${fa(rep.receiptsCount)} دریافت)</span>
+          <strong>${fmt(rep.cashReceived)} <small>${cur}</small></strong>
+          <small>فروش ثبت‌شده: ${fmt(rep.bookedSales)} ${cur}${rep.bookedSales > 0 ? ` · وصولی ${fa(rep.collectionRate)}٪` : ''}</small>
+        </div>
+        <div class="pl-kpi is-red">
+          <span>جمع کل هزینه‌ها (${fa(rep.expenseCount)} مورد)</span>
+          <strong>${fmt(rep.totalExpenses)} <small>${cur}</small></strong>
+          <small>حقوق: ${fmt(rep.payrollExpenses)} · عملیاتی: ${fmt(rep.operatingExpenses)}</small>
+        </div>
+        <div class="pl-kpi ${rep.cashNetProfit >= 0 ? 'is-accent' : 'is-red'}">
+          <span>سود / زیان خالص نقدی</span>
+          <strong>${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} <small>${cur}</small></strong>
+          <small>حاشیه سود نقدی: ${fa(rep.cashMargin)}٪${rep.bookedSales > 0 ? ` · سود فروش: ${rep.accrualNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.accrualNetProfit))}` : ''}</small>
+        </div>
+      </div>
+
+      <div class="pl-section">
+        <div class="pl-section-title">۱) درآمدها — ${escapeHtml(rep.periodLabel)}</div>
+        <div class="pl-row"><span>درآمد نقدی دریافت‌شده (وصولی واقعی)</span><b class="is-green">${fmt(rep.cashReceived)} ${cur}</b></div>
+        <div class="pl-row"><span>فروش ثبت‌شده (فاکتور و پکیج)</span><b>${fmt(rep.bookedSales)} ${cur}</b></div>
+      </div>
+
+      <div class="pl-section">
+        <div class="pl-section-title">۲) هزینه‌ها به تفکیک</div>
+        <div class="pl-row"><span>حقوق و دستمزد پرسنل ${rep.payrollExpenses > 0 ? `<small class="pl-share">${fa(payrollShare)}٪</small>` : ''}</span><b class="is-red">${fmt(rep.payrollExpenses)} ${cur}</b></div>
+        ${opsRows}
+        ${recRow}
+        <div class="pl-row is-total"><span>جمع کل هزینه‌ها</span><b class="is-red">${fmt(rep.totalExpenses)} ${cur}</b></div>
+      </div>
+
+      <div class="pl-section is-net">
+        <div class="pl-row is-total">
+          <span>سود / زیان خالص نقدی دوره</span>
+          <b class="${rep.cashNetProfit >= 0 ? 'is-green' : 'is-red'}">${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} ${cur} (${fa(rep.cashMargin)}٪)</b>
+        </div>
+      </div>
+    </div>`;
+
+  openModal(`📊 گزارش سود و زیان — ${escapeHtml(rep.periodLabel)}`, html, [
+    { label: '🖨 چاپ / PDF', cls: 'btn-primary', action: 'printProfitLossReport()' },
+    { label: '⬇ اکسل (CSV)', cls: 'btn-ghost', action: 'exportProfitLossCsv()' },
+    { label: '📋 کپی خلاصه', cls: 'btn-ghost', action: 'copyProfitLossSummary()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function printProfitLossReport() {
+  const rep = window._lastProfitLossReport || _computeProfitLossReport(window._plPeriod || 'this_month');
+  const cur = _curLabel();
+  const biz = escapeHtml((_db && _db.meta && _db.meta.appTitle) || 'تیم‌پالس');
+  const today = escapeHtml(DateService.disp(_formatJalali(..._todayJalali())) || '');
+  const opsRows = rep.operatingBreakdown.map(r =>
+    `<tr><td>هزینه عملیاتی — ${escapeHtml(r.category)}</td><td>${fa(r.share)}٪</td><td style="text-align:left">${fmt(r.amount)} ${cur}</td></tr>`
+  ).join('');
+  const win = window.open('', '_blank', 'width=820,height=900');
+  if (!win) { showToast('پنجره چاپ مسدود شد؛ اجازه باز شدن پاپ‌آپ را بده', 'error'); return; }
+  win.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>گزارش سود و زیان — ${escapeHtml(rep.periodLabel)}</title><style>
+    body{font-family:Vazirmatn,Tahoma,sans-serif;padding:28px;color:#111;line-height:1.8}
+    h1{margin:0 0 4px;font-size:20px} .sub{color:#555;font-size:12px;margin-bottom:20px}
+    table{width:100%;border-collapse:collapse;margin-bottom:18px}
+    th,td{border:1px solid #ddd;padding:8px 12px;font-size:13px}
+    th{background:#f5f5f7;text-align:right}
+    .total td{font-weight:800;background:#f9fafb}
+    .pos{color:#0f766e} .neg{color:#b91c1c}
+    @media print{button{display:none}}
+  </style></head><body>
+    <h1>صورت سود و زیان — ${biz}</h1>
+    <div class="sub">دوره: ${escapeHtml(rep.periodLabel)} · تاریخ صدور: ${today}</div>
+    <table>
+      <thead><tr><th>شرح ردیف</th><th>توضیح / سهم</th><th style="text-align:left">مبلغ</th></tr></thead>
+      <tbody>
+        <tr><td>درآمد نقدی دریافت‌شده (وصولی واقعی)</td><td>${fa(rep.receiptsCount)} دریافت</td><td style="text-align:left" class="pos">${fmt(rep.cashReceived)} ${cur}</td></tr>
+        <tr><td>فروش ثبت‌شده (فاکتور و پکیج)</td><td>${fa(rep.salesCount)} فروش · وصولی ${fa(rep.collectionRate)}٪</td><td style="text-align:left">${fmt(rep.bookedSales)} ${cur}</td></tr>
+        <tr><td>حقوق و دستمزد پرسنل</td><td>${rep.totalExpenses > 0 ? fa(Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)) + '٪' : '—'}</td><td style="text-align:left" class="neg">${fmt(rep.payrollExpenses)} ${cur}</td></tr>
+        ${opsRows}
+        ${rep.reconcileExpenses > 0 ? `<tr><td>تعدیل مغایرت حساب‌ها</td><td>—</td><td style="text-align:left" class="neg">${fmt(rep.reconcileExpenses)} ${cur}</td></tr>` : ''}
+        <tr class="total"><td>جمع کل هزینه‌ها</td><td>${fa(rep.expenseCount)} مورد</td><td style="text-align:left" class="neg">${fmt(rep.totalExpenses)} ${cur}</td></tr>
+        <tr class="total"><td>سود / زیان خالص نقدی دوره</td><td>حاشیه سود: ${fa(rep.cashMargin)}٪</td><td style="text-align:left" class="${rep.cashNetProfit >= 0 ? 'pos' : 'neg'}">${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} ${cur}</td></tr>
+      </tbody>
+    </table>
+    <button onclick="window.print()">🖨 چاپ / ذخیره PDF</button>
+  </body></html>`);
+  win.document.close();
+}
+
+function exportProfitLossCsv() {
+  const rep = window._lastProfitLossReport || _computeProfitLossReport(window._plPeriod || 'this_month');
+  const rows = [
+    ['بخش', 'شرح', 'تعداد / سهم', 'مبلغ'],
+    ['درآمد', 'درآمد نقدی دریافت‌شده', `${rep.receiptsCount} دریافت`, rep.cashReceived],
+    ['درآمد', 'فروش ثبت‌شده', `${rep.salesCount} فروش`, rep.bookedSales],
+    ['هزینه', 'حقوق و دستمزد پرسنل', rep.totalExpenses > 0 ? `${Math.round((rep.payrollExpenses / rep.totalExpenses) * 100)}%` : '0%', rep.payrollExpenses],
+    ...rep.operatingBreakdown.map(r => ['هزینه عملیاتی', r.category, `${r.share}%`, r.amount]),
+    ...(rep.reconcileExpenses > 0 ? [['تعدیل', 'تعدیل مغایرت حساب‌ها', '', rep.reconcileExpenses]] : []),
+    ['جمع', 'جمع کل هزینه‌ها', `${rep.expenseCount} مورد`, rep.totalExpenses],
+    ['نتیجه', 'سود / زیان خالص نقدی', `${rep.cashMargin}%`, rep.cashNetProfit],
+    ['نتیجه', 'سود / زیان فروش (تعهدی)', `${rep.accrualMargin}%`, rep.accrualNetProfit],
+  ];
+  const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `teampulse-profit-loss-${rep.period}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 500);
+}
+
+function copyProfitLossSummary() {
+  const rep = window._lastProfitLossReport || _computeProfitLossReport(window._plPeriod || 'this_month');
+  const cur = _curLabel();
+  const lines = [
+    `📊 گزارش سود و زیان (${rep.periodLabel})`,
+    `• درآمد نقدی: ${fmt(rep.cashReceived)} ${cur} (${fa(rep.receiptsCount)} دریافت)`,
+    `• فروش ثبت‌شده: ${fmt(rep.bookedSales)} ${cur}`,
+    `• جمع کل هزینه‌ها: ${fmt(rep.totalExpenses)} ${cur} (حقوق: ${fmt(rep.payrollExpenses)} · عملیاتی: ${fmt(rep.operatingExpenses)})`,
+    `• سود/زیان خالص نقدی: ${rep.cashNetProfit >= 0 ? '+' : '−'}${fmt(Math.abs(rep.cashNetProfit))} ${cur} (حاشیه سود: ${fa(rep.cashMargin)}٪)`,
+  ];
+  const txt = lines.join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => showToast('خلاصه سود و زیان کپی شد ✓', 'success')).catch(() => showToast('کپی انجام نشد', 'error'));
+  } else {
+    showToast('مرورگر امکان کپی مستقیم ندارد', 'error');
+  }
 }
 function openFinancialAccountForm(id=null) {
   const a=id==null?{}:(_db.financial_accounts||[]).find(a=>String(a.id)===String(id))||{};
@@ -1603,6 +2039,41 @@ async function renderDashboard() {
     document.querySelectorAll('#content .finance-dash-syncing').forEach(el => el.remove());
   });
 }
+function _dashboardAccountsSummary() {
+  const accounts = Array.isArray(_db && _db.financial_accounts) ? _db.financial_accounts.filter(a => a && a.id != null) : [];
+  let totalBalance = 0;
+  for (let i = 0; i < accounts.length; i++) {
+    const a = accounts[i];
+    totalBalance += typeof _financialAccountBalance === 'function'
+      ? Number(_financialAccountBalance(a) || 0)
+      : Number(a.opening_balance || 0);
+  }
+  return { count: accounts.length, totalBalance };
+}
+
+function _dashboardMomDeltaHtml(current, previous, invertColor = false) {
+  const prev = Number(previous || 0);
+  const cur = Number(current || 0);
+  if (!(prev > 0)) return '';
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  const positiveGood = invertColor ? pct <= 0 : pct >= 0;
+  const cls = positiveGood ? 'is-good' : 'is-bad';
+  return `<span class="finance-mom ${cls}" title="نسبت به ماه قبل">${pct >= 0 ? '▲' : '▼'} ${fa(Math.abs(pct))}٪</span>`;
+}
+
+function _dashboardQuickActionsHtml() {
+  const canPay = typeof _teamPerm !== 'function' || _teamPerm('payments');
+  const canExp = typeof _teamCan !== 'function' || _teamCan('expenses');
+  const canSms = canPay || (typeof _teamCan !== 'function' || _teamCan('dashboard'));
+  const hasInv = typeof _moduleEnabled === 'function' && _moduleEnabled('invoices');
+  const btns = [];
+  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-income" onclick="openAddPayment()"><span>💳</span><b>+ دریافت</b></button>`);
+  if (canPay) btns.push(`<button type="button" class="finance-qa-btn is-sale" onclick="${hasInv ? 'openInvoiceForm()' : 'openGeneralPurchaseModal()'}"><span>🧾</span><b>${hasInv ? '+ فاکتور' : '+ فروش'}</b></button>`);
+  if (canExp) btns.push(`<button type="button" class="finance-qa-btn is-expense" onclick="openExpenseForm()"><span>💸</span><b>+ هزینه</b></button>`);
+  if (canSms) btns.push(`<button type="button" class="finance-qa-btn is-sms" onclick="openBankSms()"><span>📩</span><b>پیامک بانک</b></button>`);
+  return btns.length ? `<div class="finance-quick-actions" aria-label="ثبت سریع مالی">${btns.join('')}</div>` : '';
+}
+
 async function _paintDashboard(syncing) {
   updateTopbarActions('');
   const stats = await window.api.dashboard.stats();
@@ -1673,6 +2144,9 @@ async function _paintDashboard(syncing) {
   updateTopbarActions(openCommitments > 0
     ? `<button type="button" class="finance-commit-badge" onclick="openDashboardCommitments()">تعهدات ${fmt(openCommitments)}</button>`
     : '');
+  const prevMonthIdx = trendYear * 12 + (trendMonth - 1) - 1;
+  const previousMonthIncome = incomeTrendMap.get(`${Math.floor(prevMonthIdx / 12)}-${(prevMonthIdx % 12) + 1}`) || 0;
+  const acctSummary = _dashboardAccountsSummary();
 
   const html = `<div class="finance-dashboard">
   <section class="finance-panel">
@@ -1681,23 +2155,30 @@ async function _paintDashboard(syncing) {
       <h3 class="finance-dash-title">وضعیت مالی</h3>
       <div class="finance-dash-period">${escapeHtml(currentMonthLabel||'ماه جاری')}${syncing ? '<span class="finance-dash-syncing"> · در حال به‌روزرسانی…</span>' : ''}</div>
     </div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
   </div>
+  ${_dashboardQuickActionsHtml()}
   <div class="stats-row finance-dashboard-stats" aria-label="خلاصه مالی ماه جاری">
-    <div class="stat-card s-green">
-      <div class="stat-label">درآمد</div>
+    <button type="button" class="stat-card s-green finance-kpi-btn" onclick="openFinanceDestination('income')">
+      <div class="stat-label"><span>درآمد</span>${_dashboardMomDeltaHtml(currentMonthIncome, previousMonthIncome, false)}</div>
       <div class="stat-value">${fmt(currentMonthIncome||0)}</div>
       <div class="stat-sub">${escapeHtml(currentMonthLabel||'ماه جاری')} · دریافت مشتریان</div>
-    </div>
-    <div class="stat-card s-red">
-      <div class="stat-label">هزینه</div>
+    </button>
+    <button type="button" class="stat-card s-red finance-kpi-btn" onclick="openFinanceDestination('expense')">
+      <div class="stat-label"><span>هزینه</span>${_dashboardMomDeltaHtml(currentMonthExpenses, previousMonthExpenses, true)}</div>
       <div class="stat-value">${fmt(currentMonthExpenses||0)}</div>
       <div class="stat-sub">${topExpenseCategory?`بیشترین: ${escapeHtml(topExpenseCategory[0])}`:'بدون هزینه ثبت‌شده'}</div>
-    </div>
-    <div class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'}">
-      <div class="stat-label">مانده خالص</div>
+    </button>
+    <button type="button" class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'} finance-kpi-btn" onclick="${openCommitments > 0 ? 'openDashboardCommitments()' : "openFinanceDestination('income')"}">
+      <div class="stat-label"><span>مانده خالص</span></div>
       <div class="stat-value">${fmt(monthlyCashProfit)}</div>
-      <div class="stat-sub">درآمد دریافت‌شده − هزینه پرداخت‌شده</div>
-    </div>
+      <div class="stat-sub">${netDebt > 0 ? `طلب باز مشتریان: ${fmt(netDebt)}` : 'درآمد دریافت‌شده − هزینه پرداخت‌شده'}</div>
+    </button>
+    <button type="button" class="stat-card s-blue finance-kpi-btn" onclick="openFinancialAccounts()">
+      <div class="stat-label"><span>موجودی حساب‌ها</span></div>
+      <div class="stat-value">${acctSummary.count ? fmt(acctSummary.totalBalance) : '—'}</div>
+      <div class="stat-sub">${acctSummary.count ? `${fa(acctSummary.count)} حساب فعال · بانک و صندوق` : 'کلیک برای تعریف حساب مالی'}</div>
+    </button>
   </div>
   </section>
 
