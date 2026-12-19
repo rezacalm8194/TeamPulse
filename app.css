@@ -8805,3 +8805,46 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   font-size: 12.5px; color: var(--text);
 }
 .sup-undo-actions { display: flex; align-items: center; gap: 6px; }
+.sup-cat-meta-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding-block: 2px; padding-inline: 8px; border-radius: 999px;
+  border: 1px solid var(--border2); background: var(--bg3); color: var(--text2);
+  font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.sup-cat-meta-btn:hover { border-color: var(--accent); color: var(--text); background: rgba(124,106,247,.12); }
+.sup-cat-meta-btn.is-buy { border-color: rgba(62,207,142,.42); color: var(--green); background: rgba(62,207,142,.08); }
+.sup-cat-meta-btn.is-buy:hover { background: rgba(62,207,142,.16); }
+.svc-ph-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-block: 9px; padding-inline: 12px; margin-block-end: 10px;
+  border-radius: 10px; background: var(--bg3); border: 1px solid var(--border);
+  font-size: 12.5px; color: var(--text2);
+}
+.svc-ph-head strong { font-size: 14px; color: var(--text); }
+.svc-ph-list { display: flex; flex-direction: column; gap: 7px; max-block-size: 55vh; overflow-y: auto; }
+.svc-ph-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding-block: 8px; padding-inline: 11px; border-radius: 9px;
+  background: var(--bg2); border: 1px solid var(--border); font-size: 12px;
+}
+.svc-ph-date { font-weight: 700; color: var(--text2); min-inline-size: 86px; }
+.svc-ph-prices { flex: 1 1 180px; }
+.svc-ph-src {
+  padding-block: 1px; padding-inline: 7px; border-radius: 999px;
+  background: var(--bg3); color: var(--text3); font-size: 10.5px;
+}
+.pls-list {
+  display: flex; flex-direction: column; gap: 4px;
+  max-block-size: 220px; overflow-y: auto; padding: 6px;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--bg3);
+}
+.pls-row {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  padding-block: 5px; padding-inline: 8px; border-radius: 7px; font-size: 12.5px;
+}
+.pls-row:hover { background: var(--bg2); }
+.pls-row input { accent-color: var(--accent); flex-shrink: 0; }
+.pls-name { flex: 1 1 auto; min-inline-size: 0; color: var(--text); }
+.pls-name small { color: var(--text3); }
+.pls-price { color: var(--accent2); white-space: nowrap; font-size: 12px; }

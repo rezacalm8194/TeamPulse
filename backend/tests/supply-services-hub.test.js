@@ -16,14 +16,15 @@ const css = fs.readFileSync(path.join(root, 'app.css'), 'utf8');
 function functionText(source, name) {
   const start = source.indexOf('function ' + name + '(');
   assert.ok(start >= 0, `function ${name} not found`);
+  const bodyStart = source.indexOf('{', source.indexOf(')', start));
+  assert.ok(bodyStart >= 0, `body of ${name} not found`);
   let depth = 0;
-  let started = false;
-  for (let i = start; i < source.length; i++) {
+  for (let i = bodyStart; i < source.length; i++) {
     const ch = source[i];
-    if (ch === '{') { depth++; started = true; }
+    if (ch === '{') depth++;
     else if (ch === '}') {
       depth--;
-      if (started && depth === 0) return source.slice(start, i + 1);
+      if (depth === 0) return source.slice(start, i + 1);
     }
   }
   throw new Error(`unterminated function ${name}`);
@@ -165,4 +166,71 @@ test('import price warnings, selective column updates, SKU matching, addNew=fals
   assert.match(suppliersJs, /sup-undo-banner/);
   assert.match(css, /\.sup-undo-banner/);
   assert.match(css, /\.svc-upd-chip/);
+});
+
+test('price_history records changes capped at 30, customer price list omits cost/margin, and default supplier picks frequent/cheapest', () => {
+  const ctx = vm.createContext({
+    _todayJalaliStr: () => '1405/09/28',
+    _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
+    fmt: (n) => String(n),
+    fa: (n) => String(n),
+    escapeHtml: (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+  });
+  for (const fn of ['_pkgTypeItemKind', '_pkgTypeItemKindLabel', '_recordPkgPriceHistory']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  for (const fn of ['_priceListUnitText', '_buildCustomerPriceListText', '_buildCustomerPriceListHtml']) {
+    vm.runInContext(functionText(financeJs, fn), ctx);
+  }
+  vm.runInContext(functionText(suppliersJs, '_productSupplierSummaryMap'), ctx);
+
+  // Price history recording & cap
+  const pt = { id: 1, label: 'کوچینگ', price: 1500000 };
+  ctx._recordPkgPriceHistory(pt, 1500000, 1500000, 'تکی');
+  assert.equal(pt.price_history, undefined);
+  ctx._recordPkgPriceHistory(pt, 1500000, 1800000, 'اکسل');
+  assert.equal(pt.price_history.length, 1);
+  assert.equal(pt.price_history[0].date, '1405/09/28');
+  assert.equal(pt.price_history[0].from, 1500000);
+  assert.equal(pt.price_history[0].to, 1800000);
+  assert.equal(pt.price_history[0].source, 'اکسل');
+  for (let i = 0; i < 35; i++) ctx._recordPkgPriceHistory(pt, 1000 + i, 2000 + i, 'گروهی');
+  assert.equal(pt.price_history.length, 30);
+
+  // Customer price list text & HTML never leak cost/margin
+  const items = [
+    { id: 1, label: 'کوچینگ', price: 1800000, unit: 'count', item_kind: 'service', sku: 'S1', secret_cost: 999999 },
+    { id: 2, label: 'قهوه', price: 1200000, unit: 'kg', item_kind: 'product', sku: 'P2' },
+  ];
+  const opts = { title: 'لیست قیمت استودیو', date: '۱۴۰۵/۰۹/۲۸', phone: '0218800', showKind: true, showSku: true, currency: 'تومان' };
+  const text = ctx._buildCustomerPriceListText(items, opts);
+  const html = ctx._buildCustomerPriceListHtml(items, opts);
+  assert.match(text, /لیست قیمت استودیو/);
+  assert.match(text, /کوچینگ \[S1\]: 1800000 تومان/);
+  assert.match(text, /قهوه \[P2\]: 1200000 تومان/);
+  assert.doesNotMatch(text, /999999|قیمت خرید|حاشیه سود/);
+  assert.match(html, /لیست قیمت استودیو/);
+  assert.match(html, /1800000/);
+  assert.doesNotMatch(html, /999999|قیمت خرید|حاشیه سود/);
+
+  // Product supplier summary map (most frequent & cheapest)
+  const map = ctx._productSupplierSummaryMap([
+    { supplier_id: 10, date_jalali: '1405/09/01', items: [{ type_id: 2, unit_price: 900000 }] },
+    { supplier_id: 10, date_jalali: '1405/09/15', items: [{ type_id: 2, unit_price: 920000 }] },
+    { supplier_id: 20, date_jalali: '1405/09/10', items: [{ type_id: 2, unit_price: 850000 }] },
+  ], [
+    { id: 10, name: 'پخش الف', lname: '' },
+    { id: 20, name: 'پخش ب', lname: '' },
+  ]);
+  const info = map.get('2');
+  assert.ok(info);
+  assert.equal(info.mostFrequent.supplierId, 10);
+  assert.equal(info.cheapest.supplierId, 20);
+  assert.equal(info.cheapest.minPrice, 850000);
+  assert.equal(info.defaultSupplierId, 10);
+
+  assert.match(financeJs, /async function openServicePriceHistory/);
+  assert.match(financeJs, /async function openPriceListShareModal/);
+  assert.match(suppliersJs, /openPriceListShareModal\(\)/);
+  assert.match(suppliersJs, /_quickBuyForCatalogItem/);
 });
