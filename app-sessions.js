@@ -228,12 +228,30 @@ function _sessDaySummaryAddSession(sid){
   const r=_sessDaySummaryRows().find(x=>Number(x.sid)===Number(sid));
   openAddSessionGeneral(Number(sid),r?_sessSessionTitleFromTask(r.title,sid):'');
 }
+function _sessScrollColumnIntoCenter(col, instant = false) {
+  if (!col) return;
+  const contentEl = document.getElementById('content');
+  if (contentEl && !_keySessionsExpanded) contentEl.scrollTop = 0;
+  const board = document.getElementById('sessions-board');
+  if (board && typeof board.getBoundingClientRect === 'function' && typeof col.getBoundingClientRect === 'function') {
+    const bRect = board.getBoundingClientRect();
+    const cRect = col.getBoundingClientRect();
+    const delta = (cRect.left + cRect.width / 2) - (bRect.left + bRect.width / 2);
+    if (Math.abs(delta) > 2) {
+      try { board.scrollBy({ left: delta, behavior: instant ? 'auto' : 'smooth' }); }
+      catch (_) { board.scrollLeft += delta; }
+    }
+    return;
+  }
+  try { col.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'nearest', inline: 'center' }); }
+  catch (_) { col.scrollIntoView(); }
+}
 function _sessFocusColumn(sid){
   const col=document.querySelector('.session-column[data-student-id="'+Number(sid)+'"]');
-  if(!col){window._sessFocusStudentId=Number(sid);renderSessions(currentStudentAccountSearch());return;}
-  try{col.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});}catch(_){col.scrollIntoView();}
+  if(!col){window._sessFocusKeep=null;window._sessFocusStudentId=Number(sid);renderSessions(currentStudentAccountSearch());return;}
+  _sessScrollColumnIntoCenter(col, false);
   col.classList.remove('scn-focus-flash');void col.offsetWidth;col.classList.add('scn-focus-flash');
-  setTimeout(()=>col.classList.remove('scn-focus-flash'),2200);
+  setTimeout(()=>col.classList.remove('scn-focus-flash'),3000);
 }
 // ── مالی مشتری روی بُرد جلسات (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────
 // فقط برای کسی که اجازه‌ی دیدن مبالغ مالی را دارد (_teamCanSeeFinanceAmounts). داده‌ی مالی
@@ -623,11 +641,27 @@ async function renderSessions(search = '') {
       <button class="btn btn-ghost" onclick="openStudentModal()" style="border-radius:0;border:0;border-right:1px solid var(--border2)">+ افزودن ${_entityWord()}</button>
     </div>
   `);
+  const _pendingFocusSid = window._sessFocusStudentId != null ? Number(window._sessFocusStudentId) : null;
+  const _keepFocus = window._sessFocusKeep && Date.now() < Number(window._sessFocusKeep.until || 0)
+    ? Number(window._sessFocusKeep.sid) : null;
+  const _activeFocusSid = _pendingFocusSid != null ? _pendingFocusSid : _keepFocus;
+  const _isFreshFocus = _pendingFocusSid != null;
   if (boardFilter === 'all') {
     await Promise.all(['students', 'sessions'].map(key => _ensureBusinessPartLoaded(key)));
+    if (_activeFocusSid != null && !(_db.students || []).some(s => Number(s.id) === _activeFocusSid)) {
+      await _ensureCompleteBusinessParts(['students']);
+    }
   } else {
     setContent('<div class="loading sessions-board-filter-loading">در حال تکمیل فیلتر بورد جلسات…</div>');
     await _ensureCompleteBusinessParts(['students', 'sessions']);
+  }
+  if (_activeFocusSid != null) {
+    const _focusStu = (_db.students || []).find(s => Number(s.id) === _activeFocusSid);
+    if (_focusStu && _focusStu.archived) {
+      window._sessFocusStudentId = null;
+      window._sessFocusKeep = null;
+      if (typeof _openLinkedCustomer === 'function') _openLinkedCustomer(_activeFocusSid);
+    }
   }
   const sessionPaging = _businessPagingState('sessions');
   allStudents = await window.api.students.getAll();
@@ -671,7 +705,7 @@ async function renderSessions(search = '') {
   const _hasToday = g => _sessEntryActive(todayIdx.get(Number(g.student_id)));
   groupsSorted = [...groupsSorted.filter(_hasToday), ...groupsSorted.filter(g => !_hasToday(g))];
   // آمدن از نشان «👥 مشتری» روی یک کار: ستون همان مشتری حتماً روی بُرد باشد (حتی اگر جستجو/فیلتر آن را نمی‌گرفت).
-  const _focusSid = window._sessFocusStudentId != null ? Number(window._sessFocusStudentId) : null;
+  const _focusSid = _activeFocusSid;
   if (_focusSid != null && !groupsSorted.some(g => Number(g.student_id) === _focusSid)) {
     const fg = groups.find(g => Number(g.student_id) === _focusSid);
     if (fg) groupsSorted.unshift(fg);
@@ -820,18 +854,28 @@ async function renderSessions(search = '') {
   _tpBindLazyLoaders();
 
   const board = document.getElementById('sessions-board');
-  if (board) board.scrollLeft = prevScroll;
+  if (board && _focusSid == null) board.scrollLeft = prevScroll;
   if (_focusSid != null) {
-    window._sessFocusStudentId = null;
-    requestAnimationFrame(() => {
-      const col = document.querySelector('.session-column[data-student-id="' + _focusSid + '"]');
-      if (!col) return;
-      try { col.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); } catch (_) { col.scrollIntoView(); }
-      col.classList.add('scn-focus-flash');
-      setTimeout(() => col.classList.remove('scn-focus-flash'), 2200);
-    });
-  }
-  if (!search && !_keySessionsExpanded) {
+    const _targetCol = document.querySelector('.session-column[data-student-id="' + _focusSid + '"]');
+    if (_targetCol) {
+      if (_isFreshFocus) {
+        window._sessFocusStudentId = null;
+        window._sessFocusKeep = { sid: _focusSid, until: Date.now() + 4000 };
+      }
+      requestAnimationFrame(() => {
+        const col = document.querySelector('.session-column[data-student-id="' + _focusSid + '"]');
+        if (!col) return;
+        _sessScrollColumnIntoCenter(col, !_isFreshFocus);
+        col.classList.remove('scn-focus-flash');
+        void col.offsetWidth;
+        col.classList.add('scn-focus-flash');
+        setTimeout(() => col.classList.remove('scn-focus-flash'), 3000);
+      });
+    } else if (_isFreshFocus) {
+      window._sessFocusStudentId = null;
+      window._sessFocusKeep = null;
+    }
+  } else if (!search && !_keySessionsExpanded) {
     requestAnimationFrame(() => {
       const contentEl = document.getElementById('content');
       if (contentEl) contentEl.scrollTop = 0;
