@@ -179,6 +179,91 @@ function restoreInvoiceRows(db, storageKey, current, restored, trusted = false) 
   }
 }
 
+const CHEQUE_TEXT_KEYS = [
+  'serial', 'bank', 'branch', 'account', 'issuer', 'issuer_id',
+  'beneficiary', 'beneficiary_id', 'amount_words', 'purpose', 'tracking',
+];
+
+function jalaliToGregorian(jy, jm, jd) {
+  const div = (a, b) => Math.floor(a / b);
+  const mod = (a, b) => a - div(a, b) * b;
+  let gy = (jy <= 979) ? 621 : 1600;
+  jy -= (jy <= 979) ? 0 : 979;
+  let days = (365 * jy) + (div(jy, 33) * 8) + div(mod(jy, 33) + 3, 4) + 78 + jd
+    + ((jm < 7) ? (jm - 1) * 31 : ((jm - 7) * 30 + 186));
+  gy += 400 * div(days, 146097);
+  days = mod(days, 146097);
+  if (days > 36524) { gy += 100 * div(--days, 36524); days = mod(days, 36524); if (days >= 365) days++; }
+  gy += 4 * div(days, 1461);
+  days = mod(days, 1461);
+  gy += div(days - 1, 365);
+  if (days > 365) days = mod(days - 1, 365);
+  let gd = days + 1;
+  const sal_a = [0, 31, ((gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 0;
+  for (gm = 1; gm <= 12 && gd > sal_a[gm]; gm++) gd -= sal_a[gm];
+  return [gy, gm, gd];
+}
+
+function gregorianToJalali(gy, gm, gd) {
+  const div = (a, b) => Math.floor(a / b);
+  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  const gy2 = (gm > 2) ? (gy + 1) : gy;
+  let days = 355666 + (365 * gy) + div(gy2 + 3, 4) - div(gy2 + 99, 100) + div(gy2 + 399, 400) + gd + gdm[gm - 1];
+  let jy = -1595 + (33 * div(days, 12053));
+  days %= 12053;
+  jy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) { jy += div(days - 1, 365); days = (days - 1) % 365; }
+  const jm = (days < 186) ? 1 + div(days, 31) : 7 + div(days - 186, 30);
+  const jd = 1 + ((days < 186) ? (days % 31) : ((days - 186) % 30));
+  return [jy, jm, jd];
+}
+
+function shiftJalaliDays(jalaliStr, deltaDays) {
+  const parts = String(jalaliStr || '').split('/').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return '';
+  const [gy, gm, gd] = jalaliToGregorian(parts[0], parts[1], parts[2]);
+  const d = new Date(Date.UTC(gy, gm - 1, gd, 12, 0, 0));
+  if (!Number.isFinite(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  const [jy, jm, jd] = gregorianToJalali(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  return [jy, String(jm).padStart(2, '0'), String(jd).padStart(2, '0')].join('/');
+}
+
+function sanitizeInvoiceCheque(raw, amount, recorded, existingPayments) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) invalid('invalid_invoice_cheque');
+  const normDigits = value => String(value ?? '')
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+  const sayad_id = normDigits(raw.sayad_id).replace(/[\s-]/g, '');
+  if (!/^\d{16}$/.test(sayad_id)) invalid('invalid_invoice_cheque_sayad');
+  if ((existingPayments || []).some(row => row?.cheque?.sayad_id === sayad_id)) {
+    invalid('duplicate_invoice_cheque_sayad');
+  }
+  let due;
+  try { due = invoiceDate(raw.due, true); } catch (_) { invalid('invalid_invoice_cheque_due'); }
+  const status = raw.status === undefined || raw.status === null || raw.status === '' ? 0 : Number(raw.status);
+  const sayad = raw.sayad === undefined || raw.sayad === null || raw.sayad === '' ? 0 : Number(raw.sayad);
+  if (!Number.isInteger(status) || status < 0 || status > 3) invalid('invalid_invoice_cheque');
+  if (!Number.isInteger(sayad) || sayad < 0 || sayad > 4) invalid('invalid_invoice_cheque');
+  let cleared = '';
+  if (status === 1) {
+    try { cleared = invoiceDate(raw.cleared, true); } catch (_) { invalid('invalid_invoice_cheque_cleared'); }
+  }
+  let remind_days = null;
+  if (raw.remind_days !== null && raw.remind_days !== undefined && raw.remind_days !== '') {
+    const num = Number(raw.remind_days);
+    if (![0, 1, 3, 7].includes(num)) invalid('invalid_invoice_cheque');
+    remind_days = num;
+  }
+  const fields = {};
+  for (const key of CHEQUE_TEXT_KEYS) {
+    fields[key] = typeof raw[key] === 'string' ? raw[key].trim().slice(0, 160) : '';
+  }
+  return { sayad_id, ...fields, amount, recorded, due, status, sayad, cleared, remind_days };
+}
+
 function invoiceDate(value, required) {
   if (!value && !required) return '';
   const date = String(value || '').trim().replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
@@ -375,7 +460,10 @@ function transactInvoice(db, storageKey, actorId, action, input) {
     if (input.account_id != null && input.account_id !== '' &&
         (!account || (account.currency || data.meta.mainCurrency || 'تومان') !== currency)) invalid('invalid_invoice_account');
     const method = input.payment_method || 'نقدی';
-    if (payment && !['نقدی', 'کارت', 'انتقال', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
+    if (payment && !['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی', 'کارت', 'انتقال', 'چک', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
+    const cheque = payment && method === 'چک'
+      ? sanitizeInvoiceCheque(input.cheque, payment, date_jalali, data.payments)
+      : null;
 
     const { number } = db.prepare(`
       INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, 1)
@@ -396,7 +484,7 @@ function transactInvoice(db, storageKey, actorId, action, input) {
       invoice.finalized_at = now;
       if (source) invoice.source_quote_id = source.id;
       data.packages ||= [];
-      let unallocated = payment;
+      let unallocated = cheque ? 0 : payment;
       for (const row of invoice.lines) {
         const id = nextRowId(data, 'packages');
         invoice.package_ids.push(id);
@@ -413,12 +501,59 @@ function transactInvoice(db, storageKey, actorId, action, input) {
           unallocated -= amount;
         }
       }
+      if (cheque) {
+        data.payments ||= [];
+        const isCleared = cheque.status === 1;
+        const singlePkgId = invoice.package_ids.length === 1 ? invoice.package_ids[0] : null;
+        const payRow = {
+          id: nextRowId(data, 'payments'),
+          invoice_id: invoice.id,
+          student_id: customer.id,
+          package_id: singlePkgId,
+          ...(singlePkgId == null ? { allocations: [{ invoice_id: invoice.id, amount: payment }] } : {}),
+          amount: isCleared ? payment : 0,
+          account_id: account?.id ?? null,
+          currency,
+          date_jalali: isCleared ? cheque.cleared : date_jalali,
+          method: 'چک',
+          cheque,
+          created_at: now,
+          updated_at: now,
+        };
+        data.payments.push(payRow);
+        if (cheque.status === 0 && [0, 1, 3, 7].includes(cheque.remind_days)) {
+          const reminderDate = shiftJalaliDays(cheque.due, -cheque.remind_days);
+          if (reminderDate) {
+            data.reminders ||= [];
+            data.reminders.push({
+              id: nextRowId(data, 'reminders'),
+              source: 'cheque_due',
+              cheque_collection: 'payments',
+              cheque_record_id: payRow.id,
+              package_id: null,
+              repeat_months: 0,
+              student_id: customer.id,
+              amount: cheque.amount,
+              currency,
+              title: 'سررسید چک مشتری',
+              note: 'سررسید چک: ' + cheque.due + ' · شناسه: ' + cheque.sayad_id,
+              due_date_jalali: reminderDate,
+              done: false,
+              cheque_closed: false,
+              notified_levels: [],
+              created_at: now,
+              updated_at: now,
+            });
+          }
+        }
+      }
       if (due_date_jalali) {
         data.reminders ||= [];
         invoice.reminder_id = nextRowId(data, 'reminders');
+        const settledPayment = cheque ? (cheque.status === 1 ? payment : 0) : payment;
         data.reminders.push({ id: invoice.reminder_id, invoice_id: invoice.id, student_id: customer.id,
           title: 'فاکتور ' + number, kind: 'payment', amount: totals.total_amount, currency,
-          due_date: due_date_jalali, due_date_jalali, done: payment === totals.total_amount, updated_at: now });
+          due_date: due_date_jalali, due_date_jalali, done: settledPayment === totals.total_amount, updated_at: now });
       }
     }
     data.invoices = data.invoices.filter(row => !sameId(row.id, invoice.id));

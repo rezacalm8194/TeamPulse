@@ -7872,6 +7872,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-initial-chips .btn { padding-block: 2px; padding-inline: 8px; font-size: 11px; min-height: 26px; }
 .invoice-pay-grid .is-dimmed { opacity: .55; transition: opacity .15s ease; }
 .invoice-pay-grid .is-dimmed:focus-within { opacity: 1; }
+.invoice-pay-grid .cheque-fields { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding-block: 10px; padding-inline: 12px; margin-block-start: 4px; }
 .invoice-disc-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; }
 .invoice-disc-mode { border: 1px solid var(--border2); background: var(--bg3); color: var(--accent2); border-radius: 6px; padding-block: 1px; padding-inline: 6px; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer; line-height: 1.4; }
 .invoice-disc-mode[data-discount-mode="percent"] { background: var(--accent); border-color: var(--accent); color: #fff; }
