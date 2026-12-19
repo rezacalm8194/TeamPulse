@@ -460,7 +460,7 @@ function transactInvoice(db, storageKey, actorId, action, input) {
     if (input.account_id != null && input.account_id !== '' &&
         (!account || (account.currency || data.meta.mainCurrency || 'تومان') !== currency)) invalid('invalid_invoice_account');
     const method = input.payment_method || 'نقدی';
-    if (payment && !['نقدی', 'کارت', 'انتقال', 'چک', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
+    if (payment && !['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی', 'کارت', 'انتقال', 'چک', 'سایر'].includes(method)) invalid('invalid_invoice_payment_method');
     const cheque = payment && method === 'چک'
       ? sanitizeInvoiceCheque(input.cheque, payment, date_jalali, data.payments)
       : null;

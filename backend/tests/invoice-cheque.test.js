@@ -224,9 +224,70 @@ test('cheque validation rejects missing/invalid Sayadi ID, duplicate Sayadi ID, 
   );
 });
 
-test('frontend invoice form includes Sayadi cheque option, toggles cheque panel, suppresses unlinked-account warning for pending cheques, and validates zero amount', async () => {
-  assert.match(appSource, /\{id:'چک',name:t\('چک \/ چک صیادی','Cheque \/ Sayadi'\)\}/);
+test('backend accepts new chip payment methods (کارت‌به‌کارت and کارت‌خوان) alongside legacy methods', t => {
+  const { act, read } = fixture(t);
+  for (const [idx, method] of ['کارت‌به‌کارت', 'کارت‌خوان'].entries()) {
+    const { invoice } = act('final', {
+      id: 'inv-method-chip-0' + (idx + 1),
+      student_id: 1,
+      currency: 'تومان',
+      date_jalali: '1405/09/20',
+      due_date_jalali: '',
+      lines: [{ type_id: 1, quantity: 1, unit_price: 200000 }],
+      discount: 0,
+      initial_payment: 200000,
+      payment_method: method,
+      account_id: 1,
+    });
+    const pay = read().payments.find(p => p.invoice_id === invoice.id);
+    assert.equal(pay.method, method);
+    assert.equal(pay.amount, 200000);
+  }
+});
+
+test('frontend invoice form renders one-click method chips matching receipt form, toggles cheque panel, and suppresses unlinked-account warning for pending cheques', async () => {
+  assert.match(appSource, /_invoiceMethodChipsHtml\(initialMethod\)/);
+  assert.match(appSource, /\{ id: 'چک', name: t\('چک صیادی', 'Sayadi cheque'\) \}/);
   assert.match(appSource, /chequeFieldsHtml\('invoice',/);
+
+  // Test _invoiceMethodChipsHtml & selectInvoiceMethodChip
+  const chipBtns = ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی', 'چک', 'سایر'].map(id => ({
+    dataset: { method: id },
+    attrs: {},
+    classList: {
+      set: new Set(id === 'کارت‌به‌کارت' ? ['is-active'] : []),
+      toggle(cls, on) { on ? this.set.add(cls) : this.set.delete(cls); },
+    },
+    setAttribute(k, v) { this.attrs[k] = v; },
+  }));
+  let dispatched = 0;
+  const hiddenSel = {
+    value: 'کارت‌به‌کارت',
+    dispatchEvent() { dispatched++; },
+  };
+  const chipSb = {
+    _invoiceText: (fa) => fa,
+    _invoiceOptions: (items, selected, label) => items.map(i => `<option value="${i.id}"${i.id === selected ? ' selected' : ''}>${label(i)}</option>`).join(''),
+    Event: class { constructor(type) { this.type = type; } },
+    document: {
+      getElementById(id) {
+        if (id === 'invoice-method-chips') return { querySelectorAll: () => chipBtns };
+        if (id === 'invoice-method') return hiddenSel;
+        return null;
+      },
+    },
+  };
+  vm.createContext(chipSb);
+  vm.runInContext(extractFn(appSource, '_invoiceMethodChipsHtml') + '\n' + extractFn(appSource, 'selectInvoiceMethodChip'), chipSb);
+  const chipsHtml = chipSb._invoiceMethodChipsHtml('انتقال');
+  assert.match(chipsHtml, /id="invoice-method-chips"/);
+  assert.match(chipsHtml, /class="tp-method-chip is-active"[^>]*data-method="کارت‌به‌کارت"/);
+  assert.match(chipsHtml, /data-method="چک"[^>]*>چک صیادی</);
+  chipSb.selectInvoiceMethodChip('چک');
+  assert.equal(hiddenSel.value, 'چک');
+  assert.equal(dispatched, 1);
+  assert.equal(chipBtns.find(b => b.dataset.method === 'چک').classList.set.has('is-active'), true);
+  assert.equal(chipBtns.find(b => b.dataset.method === 'کارت‌به‌کارت').classList.set.has('is-active'), false);
 
   // Test _bindInvoiceAccountDefaults behavior when switching to cheque
   const listeners = {};
@@ -238,6 +299,7 @@ test('frontend invoice form includes Sayadi cheque option, toggles cheque panel,
     classList: {
       set: new Set(),
       toggle(cls, on) { on ? this.set.add(cls) : this.set.delete(cls); },
+      remove(cls) { this.set.delete(cls); },
     },
     addEventListener(ev, fn) { (listeners[id + ':' + ev] ||= []).push(fn); },
     ...init,
