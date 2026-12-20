@@ -332,8 +332,47 @@ async function _deleteCatalogItem(id) {
     showToast(res?.error || 'این مورد در سوابق استفاده شده و قابل حذف نیست', 'error');
     return;
   }
+  _supCatSelectedIds.delete(String(id));
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('حذف شد ✓', 'success');
+  await renderSuppliers(currentSuppliersSearch());
+}
+
+async function _deleteSelectedCatalogItems() {
+  const ids = [..._supCatSelectedIds];
+  if (!ids.length) return;
+  const deletable = [];
+  const locked = [];
+  for (const idStr of ids) {
+    const pt = (PKG_TYPES || []).find(x => String(x.id) === idStr);
+    if (!pt) continue;
+    const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : false;
+    if (hasRefs) locked.push(pt);
+    else deletable.push(pt);
+  }
+  if (!deletable.length) {
+    showToast('موارد انتخاب‌شده در سوابق فروش یا خرید استفاده شده‌اند و برای حفظ آمار قابل حذف نیستند', 'error');
+    return;
+  }
+  const msg = locked.length
+    ? `${fa(deletable.length)} مورد بدون سابقه حذف شود؟ (${fa(locked.length)} مورد دارای سابقه فروش/خرید حفظ می‌شوند)`
+    : `${fa(deletable.length)} مورد انتخاب‌شده حذف شود؟`;
+  if (!await tpConfirm(msg, { danger: true })) return;
+  let removed = 0;
+  for (const pt of deletable) {
+    const res = await window.api.packageTypes.delete(pt.id);
+    if (res?.ok) {
+      removed++;
+      _supCatSelectedIds.delete(String(pt.id));
+    }
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  showToast(
+    locked.length
+      ? `${fa(removed)} مورد حذف شد ✓ (${fa(locked.length)} مورد دارای سابقه حفظ شد)`
+      : `${fa(removed)} مورد حذف شد ✓`,
+    'success'
+  );
   await renderSuppliers(currentSuppliersSearch());
 }
 
@@ -1045,7 +1084,7 @@ async function _renderSuppliersCatalogTab(search) {
       <div class="service-price-amount">
         <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
       </div>
-      ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<span class="sup-cat-lock" title="در سوابق فروش استفاده شده">🔒</span>'}
+      ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
         ${kindBadge}
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
@@ -1081,6 +1120,7 @@ async function _renderSuppliersCatalogTab(search) {
     : '';
 
   return `${suppliersTabsHtml('catalog')}
+    ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
     ${undoBannerHtml}
     ${kpiHtml}
     ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('catalog') : ''}
@@ -1105,6 +1145,7 @@ async function _renderSuppliersCatalogTab(search) {
               <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
               ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
               <div class="sup-tools-group-label">اکسل و اشتراک</div>
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از هلو و اکسل</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
@@ -1134,6 +1175,7 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkPriceUpdateModal([..._supCatSelectedIds])">⚡ تغییر قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkAutoSkuModal([..._supCatSelectedIds])">🏷 کدگذاری</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal([..._supCatSelectedIds])">📋 لیست قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm sup-cat-del" onclick="_deleteSelectedCatalogItems()">🗑 حذف</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
         </div>
       </div>
@@ -2198,7 +2240,10 @@ async function _renderSuppliersStockTab(search) {
   const lastBuys = canFinance && typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
   const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
   const tracked = (PKG_TYPES || []).filter(pt => pt && pt.track_stock === true);
-  const summary = _stockSummary(tracked, lastBuys);
+  // قیمت خرید واردشده از اکسل (هلو) تا وقتی خریدی ثبت نشده مبنای ارزش است.
+  const valuePrices = new Map(lastBuys);
+  if (canFinance) tracked.forEach(pt => { if (!valuePrices.has(String(pt.id)) && Number(pt.buy_price) > 0) valuePrices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const summary = _stockSummary(tracked, valuePrices);
   const filter = _suppliersStockFilter || 'all';
   const q = String(search || '').trim().toLowerCase();
   const rank = { out: 0, low: 1, ok: 2 };
@@ -2232,7 +2277,7 @@ async function _renderSuppliersStockTab(search) {
   const listHtml = rows.length ? rows.map(pt => {
     const st = _stockStatus(pt);
     const supInfo = prodSupMap.get(String(pt.id));
-    const buy = lastBuys.get(String(pt.id));
+    const buy = valuePrices.get(String(pt.id));
     const meta = [
       pt.min_stock ? `نقطه سفارش: ${fa(pt.min_stock)}` : 'نقطه سفارش تعیین نشده',
       pt.sku ? `کد: ${escapeHtml(pt.sku)}` : '',
@@ -2260,6 +2305,7 @@ async function _renderSuppliersStockTab(search) {
     </div>` : '';
 
   return `${suppliersTabsHtml('stock')}
+    ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
     ${kpi}
     <div class="table-card stock-card">
       <div class="sup-cat-head">
