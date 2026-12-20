@@ -234,3 +234,114 @@ test('price_history records changes capped at 30, customer price list omits cost
   assert.match(suppliersJs, /openPriceListShareModal\(\)/);
   assert.match(suppliersJs, /_quickBuyForCatalogItem/);
 });
+
+test('smart SKU generator produces sequential unique codes by kind or custom prefix and never overwrites existing SKUs', () => {
+  const ctx = vm.createContext({});
+  for (const fn of ['_pkgTypeItemKind', '_pkgTypeSku']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  for (const fn of ['_smartSkuPrefix', '_findDuplicateSkuItem', '_generateNextSmartSku', '_buildBulkSmartSkuPlan']) {
+    vm.runInContext(functionText(financeJs, fn), ctx);
+  }
+
+  assert.equal(ctx._smartSkuPrefix('service'), 'SRV');
+  assert.equal(ctx._smartSkuPrefix('product'), 'PRD');
+  assert.equal(ctx._smartSkuPrefix(''), 'ITM');
+  assert.equal(ctx._smartSkuPrefix('service', 'tp-1'), 'TP1');
+
+  const catalog = [
+    { id: 1, label: 'کوچینگ', item_kind: 'service', sku: 'SRV-002' },
+    { id: 2, label: 'طراحی سایت', item_kind: 'service', sku: '' },
+    { id: 3, label: 'موس', item_kind: 'product', sku: '' },
+    { id: 4, label: 'متفرقه', item_kind: '', sku: '' },
+    { id: 5, label: 'دستی', item_kind: 'product', sku: 'MY-CUSTOM' },
+  ];
+
+  assert.equal(ctx._generateNextSmartSku('service', catalog), 'SRV-003');
+  assert.equal(ctx._generateNextSmartSku('product', catalog), 'PRD-001');
+  assert.equal(ctx._generateNextSmartSku('', catalog), 'ITM-001');
+  assert.equal(ctx._findDuplicateSkuItem('srv-002', 2, catalog)?.id, 1);
+  assert.equal(ctx._findDuplicateSkuItem('SRV-002', 1, catalog), null);
+
+  const planByKind = ctx._buildBulkSmartSkuPlan(catalog, { mode: 'by_kind' });
+  assert.deepEqual(Array.from(planByKind, r => [r.id, r.sku]), [
+    [2, 'SRV-003'],
+    [3, 'PRD-001'],
+    [4, 'ITM-001'],
+  ]);
+
+  const planCustom = ctx._buildBulkSmartSkuPlan(catalog, { mode: 'custom', customPrefix: 'tp' });
+  assert.deepEqual(Array.from(planCustom, r => [r.id, r.sku]), [
+    [2, 'TP-001'],
+    [3, 'TP-002'],
+    [4, 'TP-003'],
+  ]);
+
+  assert.match(suppliersJs, /sup-tools-popover/);
+  assert.match(suppliersJs, /openBulkAutoSkuModal\(\)/);
+  assert.match(suppliersJs, /fillSmartSkuForNewItem\(\)/);
+  assert.match(css, /\.sup-main-tabs/);
+  assert.match(css, /\.sup-tools-popover/);
+  assert.match(css, /\.service-price-add\.sup-cat-add-row/);
+});
+
+test('optional catalog item image validator stays lightweight/safe and bulk kind multi-select is wired', () => {
+  const ctx = vm.createContext({});
+  for (const fn of ['_pkgTypeImage', '_pkgTypeImagePatch']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  const tinyWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  assert.equal(ctx._pkgTypeImage(tinyWebp), tinyWebp);
+  assert.equal(ctx._pkgTypeImage('javascript:alert(1)'), '');
+  assert.equal(ctx._pkgTypeImage('data:image/svg+xml;base64,PHN2Zz4='), '');
+  assert.equal(ctx._pkgTypeImage('data:image/jpeg;base64,' + 'A'.repeat(50000)), '');
+  assert.equal(Object.prototype.hasOwnProperty.call(ctx._pkgTypeImagePatch({}), 'image'), false);
+  assert.equal(ctx._pkgTypeImagePatch({ image: '' }).image, '');
+  assert.equal(ctx._pkgTypeImagePatch({ image: tinyWebp }).image, tinyWebp);
+
+  assert.match(financeJs, /function openCatalogItemMediaModal/);
+  assert.match(financeJs, /async function saveServiceProductImage/);
+  assert.match(suppliersJs, /async function _applySupCatBulkKind/);
+  assert.match(suppliersJs, /_toggleSupCatSelect\(/);
+  assert.match(suppliersJs, /openCatalogItemMediaModal\(/);
+  assert.match(css, /\.sup-cat-bulk-bar/);
+  assert.match(css, /\.sup-cat-thumb/);
+});
+
+test('optional category normalizes cleanly, groups customer price list by category, and multi-select scopes bulk actions', () => {
+  const ctx = vm.createContext({
+    _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
+    fmt: (n) => String(n),
+    fa: (n) => String(n),
+    escapeHtml: (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+  });
+  for (const fn of ['_pkgTypeItemKind', '_pkgTypeItemKindLabel', '_pkgTypeCategory', '_pkgTypeCategoryPatch']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  for (const fn of ['_priceListUnitText', '_buildCustomerPriceListText', '_buildCustomerPriceListHtml']) {
+    vm.runInContext(functionText(financeJs, fn), ctx);
+  }
+
+  assert.equal(ctx._pkgTypeCategory('  خدمات   وب  '), 'خدمات وب');
+  assert.equal(Object.prototype.hasOwnProperty.call(ctx._pkgTypeCategoryPatch({}), 'category'), false);
+  assert.equal(ctx._pkgTypeCategoryPatch({ category: '' }).category, '');
+
+  const items = [
+    { id: 1, label: 'طراحی سایت', price: 5000000, unit: 'count', category: 'خدمات وب' },
+    { id: 2, label: 'کوچینگ', price: 2000000, unit: 'count', category: 'آموزش' },
+    { id: 3, label: 'متفرقه', price: 100000, unit: 'count' },
+  ];
+  const text = ctx._buildCustomerPriceListText(items, { title: 'لیست قیمت', currency: 'تومان' });
+  const html = ctx._buildCustomerPriceListHtml(items, { title: 'لیست قیمت', currency: 'تومان' });
+  assert.match(text, /📁 خدمات وب:/);
+  assert.match(text, /📁 آموزش:/);
+  assert.match(text, /📁 سایر:/);
+  assert.match(html, /📁 خدمات وب/);
+  assert.match(html, /📁 آموزش/);
+
+  assert.match(suppliersJs, /openBulkPriceUpdateModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /openBulkAutoSkuModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /openPriceListShareModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /_openSupCatBulkCategoryModal\(\)/);
+  assert.match(suppliersJs, /sup-cat-catfilter/);
+});

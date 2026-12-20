@@ -877,9 +877,160 @@ async function saveServiceProductPrice(id, price) {
 async function saveServiceProductColor(id, color) {
   const next = color || '#7c6af7';
   await window.api.packageTypes.update({ id, color: next });
-  const pt = PKG_TYPES.find(x => x.id === id);
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
   if (pt) pt.color = next;
+  _refreshCatalogRowThumb(id);
   showToast('رنگ ذخیره شد ✓', 'success');
+}
+
+function _catalogItemThumbInnerHtml(pt) {
+  const img = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt?.image) : (pt?.image || '');
+  if (img) return `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">`;
+  const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : '';
+  const initial = String(pt?.label || '').trim().slice(0, 1) || (kind === 'product' ? '📦' : kind === 'service' ? '✨' : '•');
+  return `<span class="sup-cat-thumb-letter">${escapeHtml(initial)}</span>`;
+}
+
+function _refreshCatalogRowThumb(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  const btn = document.querySelector(`.sup-cat-row[data-service-row="${pt.id}"] .sup-cat-thumb`);
+  if (btn) {
+    const hasImg = !!(typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : pt.image);
+    btn.classList.toggle('has-img', hasImg);
+    btn.style.background = hasImg ? 'transparent' : (pt.color || '#7c6af7');
+    btn.innerHTML = _catalogItemThumbInnerHtml(pt);
+  }
+  const prev = document.getElementById('cat-media-preview');
+  if (prev && String(prev.dataset.itemId || '') === String(pt.id)) {
+    const hasImg = !!(typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : pt.image);
+    prev.classList.toggle('has-img', hasImg);
+    prev.style.background = hasImg ? 'transparent' : (pt.color || '#7c6af7');
+    prev.innerHTML = _catalogItemThumbInnerHtml(pt);
+    const delBtn = document.getElementById('cat-media-del-btn');
+    if (delBtn) delBtn.hidden = !hasImg;
+  }
+}
+
+function _compressCatalogItemImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      reject(new Error('لطفاً یک فایل تصویر انتخاب کنید'));
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      reject(new Error('حجم فایل تصویر بیش از حد مجاز است'));
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const render = (size, quality) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const sw = img.naturalWidth || img.width || size;
+          const sh = img.naturalHeight || img.height || size;
+          const side = Math.min(sw, sh);
+          const sx = Math.max(0, (sw - side) / 2);
+          const sy = Math.max(0, (sh - side) / 2);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          let out = canvas.toDataURL('image/webp', quality);
+          if (!out || !out.startsWith('data:image/webp')) {
+            out = canvas.toDataURL('image/jpeg', quality);
+          }
+          return out;
+        };
+        let dataUrl = render(160, 0.78);
+        if (dataUrl.length > 32000) dataUrl = render(128, 0.68);
+        if (dataUrl.length > 46000) dataUrl = render(96, 0.62);
+        URL.revokeObjectURL(url);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(new Error('پردازش تصویر ممکن نشد'));
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('خواندن تصویر ممکن نشد'));
+    };
+    img.src = url;
+  });
+}
+
+async function saveServiceProductImage(id, dataUrl) {
+  const clean = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(dataUrl) : String(dataUrl || '');
+  await window.api.packageTypes.update({ id, image: clean });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) {
+    if (clean) pt.image = clean;
+    else delete pt.image;
+  }
+  _refreshCatalogRowThumb(id);
+  showToast(clean ? 'عکس ذخیره شد ✓' : 'عکس حذف شد و به رنگ برگشت ✓', 'success');
+}
+
+function openCatalogItemMediaModal(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  const hasImg = !!(typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : pt.image);
+  const presets = ['#7c6af7', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#64748b'];
+  const presetHtml = presets.map(c =>
+    `<button type="button" class="cat-media-dot${(pt.color || '#7c6af7').toLowerCase() === c ? ' is-active' : ''}" style="background:${c}" title="${c}" onclick="_pickCatalogItemPresetColor(${pt.id}, '${c}')"></button>`
+  ).join('');
+  openModal(`🖼 عکس و رنگ «${escapeHtml(pt.label)}»`, `
+    <div class="cat-media-box">
+      <div id="cat-media-preview" data-item-id="${pt.id}" class="cat-media-preview${hasImg ? ' has-img' : ''}" style="background:${hasImg ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}">
+        ${_catalogItemThumbInnerHtml(pt)}
+      </div>
+      <div class="cat-media-actions">
+        <input type="file" id="cat-media-file" accept="image/*" hidden onchange="_onCatalogItemImageSelected(${pt.id}, this)">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_pickCatalogItemImageFile()">📷 انتخاب عکس</button>
+        <button type="button" id="cat-media-del-btn" class="btn btn-ghost btn-sm" ${hasImg ? '' : 'hidden'} onclick="_removeCatalogItemImage(${pt.id})">🗑 حذف عکس</button>
+        <small class="cat-media-hint">عکس خودکار کوچک و سبک ذخیره می‌شود (زیر ۱۵ کیلوبایت). پیش‌فرض همان رنگ سبک است.</small>
+      </div>
+    </div>
+    <div class="cat-media-color-row">
+      <span class="cat-media-color-label">رنگ پیش‌فرض:</span>
+      <div class="cat-media-presets">${presetHtml}</div>
+      <input type="color" id="cat-media-color-input" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ دلخواه" onchange="saveServiceProductColor(${pt.id}, this.value)">
+    </div>
+  `, [
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function _pickCatalogItemImageFile() {
+  document.getElementById('cat-media-file')?.click();
+}
+
+async function _onCatalogItemImageSelected(id, input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const dataUrl = await _compressCatalogItemImage(file);
+    await saveServiceProductImage(id, dataUrl);
+  } catch (err) {
+    showToast(err?.message || 'ذخیره عکس ممکن نشد', 'error');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+async function _removeCatalogItemImage(id) {
+  await saveServiceProductImage(id, '');
+}
+
+async function _pickCatalogItemPresetColor(id, color) {
+  const inp = document.getElementById('cat-media-color-input');
+  if (inp) inp.value = color;
+  document.querySelectorAll('.cat-media-dot').forEach(el => {
+    el.classList.toggle('is-active', el.getAttribute('title') === color);
+  });
+  await saveServiceProductColor(id, color);
 }
 
 async function saveServiceProductLabel(id, label) {
@@ -908,12 +1059,253 @@ async function saveServiceProductKind(id, kind) {
   showToast('نوع ذخیره شد ✓', 'success');
 }
 
+function _smartSkuPrefix(itemKind, customPrefix) {
+  const custom = String(customPrefix || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (custom) return custom;
+  const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(itemKind) : String(itemKind || '').trim().toLowerCase();
+  if (k === 'service') return 'SRV';
+  if (k === 'product') return 'PRD';
+  return 'ITM';
+}
+
+function _findDuplicateSkuItem(sku, excludeId, list) {
+  const norm = (typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40)).toUpperCase();
+  if (!norm) return null;
+  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
+  return arr.find(pt => {
+    if (!pt || (excludeId != null && String(pt.id) === String(excludeId))) return false;
+    const cur = (typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()).toUpperCase();
+    return cur === norm;
+  }) || null;
+}
+
+function _generateNextSmartSku(itemKind, list, customPrefix, reservedSet) {
+  const prefix = _smartSkuPrefix(itemKind, customPrefix);
+  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
+  const taken = new Set();
+  let maxNum = 0;
+  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+  const collect = (raw) => {
+    const s = String(raw || '').trim().toUpperCase();
+    if (!s) return;
+    taken.add(s);
+    const m = s.match(re);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  };
+  arr.forEach(pt => collect(pt && pt.sku));
+  if (reservedSet && typeof reservedSet.forEach === 'function') reservedSet.forEach(collect);
+  let next = maxNum + 1;
+  let candidate = `${prefix}-${String(next).padStart(3, '0')}`;
+  while (taken.has(candidate)) {
+    next++;
+    candidate = `${prefix}-${String(next).padStart(3, '0')}`;
+  }
+  return candidate;
+}
+
+function _buildBulkSmartSkuPlan(list, { mode = 'by_kind', customPrefix = '' } = {}) {
+  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
+  const reserved = new Set();
+  const plan = [];
+  const pfx = mode === 'custom' ? customPrefix : '';
+  for (const pt of arr) {
+    if (!pt) continue;
+    const existing = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+    if (existing) continue;
+    const sku = _generateNextSmartSku(pt.item_kind, arr, pfx, reserved);
+    reserved.add(sku);
+    plan.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+  }
+  return plan;
+}
+
+async function saveServiceProductCategory(id, category) {
+  const next = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(category) : String(category || '').trim().slice(0, 40);
+  await window.api.packageTypes.update({ id, category: next });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) {
+    if (next) pt.category = next;
+    else delete pt.category;
+  }
+  showToast(next ? 'دسته‌بندی ذخیره شد ✓' : 'دسته‌بندی حذف شد ✓', 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
+}
+
 async function saveServiceProductSku(id, sku) {
   const next = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40);
+  const dup = next ? _findDuplicateSkuItem(next, id) : null;
   await window.api.packageTypes.update({ id, sku: next });
   const pt = PKG_TYPES.find(x => x.id === id);
   if (pt) pt.sku = next;
-  showToast('کد ذخیره شد ✓', 'success');
+  if (dup) {
+    showToast(`کد ذخیره شد — توجه: قبلاً برای «${dup.label}» استفاده شده`, 'warning');
+  } else {
+    showToast('کد ذخیره شد ✓', 'success');
+  }
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog') {
+    const row = document.querySelector(`.sup-cat-row[data-service-row="${id}"]`);
+    const genBtn = row?.querySelector('.sup-sku-inline-gen');
+    if (genBtn) genBtn.hidden = !!next;
+  }
+}
+
+function fillSmartSkuForNewItem() {
+  const inp = document.getElementById('svc-cat-new-sku');
+  if (!inp) return;
+  const kind = document.getElementById('svc-cat-new-kind')?.value || '';
+  inp.value = _generateNextSmartSku(kind, PKG_TYPES);
+  inp.focus();
+  inp.select?.();
+}
+
+async function generateSmartSkuForCatalogItem(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  const existing = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+  if (existing) {
+    showToast('این مورد از قبل کد دارد', 'info');
+    return;
+  }
+  const next = _generateNextSmartSku(pt.item_kind, PKG_TYPES);
+  await window.api.packageTypes.update({ id: pt.id, sku: next });
+  pt.sku = next;
+  const row = document.querySelector(`.sup-cat-row[data-service-row="${pt.id}"]`);
+  const inp = row?.querySelector('.sup-sku-inline');
+  if (inp) inp.value = next;
+  const genBtn = row?.querySelector('.sup-sku-inline-gen');
+  if (genBtn) genBtn.remove();
+  showToast(`کد ${next} ثبت شد ✓`, 'success');
+}
+
+let _bulkSkuOnlyIds = null;
+
+function _bulkSkuTargetList() {
+  const all = Array.isArray(PKG_TYPES) ? PKG_TYPES : [];
+  if (!_bulkSkuOnlyIds || !_bulkSkuOnlyIds.size) return all;
+  return all.filter(pt => pt && _bulkSkuOnlyIds.has(String(pt.id)));
+}
+
+function _renderBulkAutoSkuPreview() {
+  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
+  const customWrap = document.getElementById('sku-gen-custom-wrap');
+  const customInput = document.getElementById('sku-gen-custom-prefix');
+  if (customWrap) customWrap.hidden = mode !== 'custom';
+  const customPrefix = mode === 'custom' ? (customInput?.value || '') : '';
+  const targets = _bulkSkuTargetList();
+  const existingPool = (PKG_TYPES || []).filter(pt => pt && !targets.includes(pt));
+  const reserved = new Set();
+  existingPool.forEach(pt => { const s = String(pt.sku || '').trim().toUpperCase(); if (s) reserved.add(s); });
+  const plan = _buildBulkSmartSkuPlan(targets, { mode, customPrefix }).map(r => r);
+  // Ensure global uniqueness against the full catalog when scoped to selected IDs
+  const scopedPlan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
+    ? (() => {
+        const res = new Set();
+        const pfx = mode === 'custom' ? customPrefix : '';
+        const out = [];
+        for (const pt of targets) {
+          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+          if (ex) continue;
+          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
+          res.add(sku);
+          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+        }
+        return out;
+      })()
+    : plan;
+  const box = document.getElementById('sku-gen-preview');
+  if (!box) return;
+  if (!scopedPlan.length) {
+    box.innerHTML = '<div class="empty" style="padding:14px">همه موارد این بخش از قبل کد دارند ✓</div>';
+    return;
+  }
+  const shown = scopedPlan.slice(0, 14);
+  const more = scopedPlan.length - shown.length;
+  box.innerHTML = `<div class="sku-preview-list">${shown.map(r => `
+    <div class="sku-preview-row">
+      <span class="sku-preview-name">${escapeHtml(r.label)}</span>
+      <code class="sku-preview-code" dir="ltr">${escapeHtml(r.sku)}</code>
+    </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر…</div>` : ''}</div>`;
+}
+
+async function openBulkAutoSkuModal(selectedIds) {
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
+  _bulkSkuOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
+  const targets = _bulkSkuTargetList();
+  const missing = targets.filter(pt => !(typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()));
+  if (!missing.length) {
+    showToast(_bulkSkuOnlyIds ? 'همه موارد انتخاب‌شده از قبل کد دارند ✓' : 'همه کالاها و خدمات از قبل کد دارند ✓', 'info');
+    return;
+  }
+  const scopeNote = _bulkSkuOnlyIds ? `از میان ${fa(targets.length)} مورد انتخاب‌شده، ` : '';
+  openModal('🏷 کدگذاری هوشمند موارد بدون کد', `
+    <p class="service-price-hint" style="margin-block-end:10px">
+      ${scopeNote}برای <strong>${fa(missing.length)} مورد بدون کد</strong>، کد یکتا و ترتیبی ساخته می‌شود. کدهایی که قبلاً دستی ثبت کرده‌اید دست‌نخورده می‌مانند.
+    </p>
+    <div class="sku-mode-group">
+      <label class="svc-upd-chip">
+        <input type="radio" name="sku-gen-mode" value="by_kind" checked onchange="_renderBulkAutoSkuPreview()">
+        <span>بر اساس نوع (<code dir="ltr">SRV-001</code> خدمت، <code dir="ltr">PRD-001</code> کالا، <code dir="ltr">ITM-001</code> عمومی)</span>
+      </label>
+      <label class="svc-upd-chip">
+        <input type="radio" name="sku-gen-mode" value="custom" onchange="_renderBulkAutoSkuPreview()">
+        <span>پیشوند دلخواه یکسان</span>
+      </label>
+    </div>
+    <div id="sku-gen-custom-wrap" hidden style="margin-block:8px">
+      <input class="form-input" id="sku-gen-custom-prefix" dir="ltr" maxlength="6" placeholder="مثلاً: TP یا KALA (فقط حروف انگلیسی و عدد)" oninput="_renderBulkAutoSkuPreview()">
+    </div>
+    <div id="sku-gen-preview" style="margin-block-start:10px"></div>
+  `, [
+    { label: `ثبت کد برای ${fa(missing.length)} مورد`, cls: 'btn-primary', action: 'applyBulkAutoSku()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  _renderBulkAutoSkuPreview();
+}
+
+async function applyBulkAutoSku() {
+  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
+  const rawCustom = mode === 'custom' ? (document.getElementById('sku-gen-custom-prefix')?.value || '') : '';
+  const customPrefix = String(rawCustom).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (mode === 'custom' && !customPrefix) {
+    showToast('یک پیشوند انگلیسی (مثلاً TP) وارد کنید', 'error');
+    return;
+  }
+  const targets = _bulkSkuTargetList();
+  const plan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
+    ? (() => {
+        const res = new Set();
+        const pfx = mode === 'custom' ? customPrefix : '';
+        const out = [];
+        for (const pt of targets) {
+          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+          if (ex) continue;
+          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
+          res.add(sku);
+          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+        }
+        return out;
+      })()
+    : _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
+  if (!plan.length) {
+    closeModal();
+    return;
+  }
+  for (const row of plan) {
+    await window.api.packageTypes.update({ id: row.id, sku: row.sku });
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  _bulkSkuOnlyIds = null;
+  closeModal();
+  showToast(`کد هوشمند برای ${fa(plan.length)} مورد ثبت شد ✓`, 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
 }
 
 async function saveServiceProductUnit(id, el) {
@@ -1002,9 +1394,10 @@ async function addServiceProductFromCatalog() {
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
   const sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(document.getElementById('svc-cat-new-sku')?.value) : '';
+  const category = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(document.getElementById('svc-cat-new-category')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
-  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}) });
+  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
@@ -1186,7 +1579,7 @@ async function exportServicesCatalogExcel() {
     const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
       ? _lastPurchasePrices() : new Map();
     const hasBuys = lastBuys.size > 0;
-    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'کد', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
+    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
     const rows = [header];
     for (const pt of PKG_TYPES) {
       const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
@@ -1197,13 +1590,14 @@ async function exportServicesCatalogExcel() {
         _pkgTypePrice(pt.price) || '',
         unitStr,
         kindStr,
+        pt.category || '',
         pt.sku || '',
         ...(hasBuys ? [buy?.price || ''] : []),
       ]);
     }
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet(rows);
-    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 14 }, ...(hasBuys ? [{ wch: 18 }] : [])];
+    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, ...(hasBuys ? [{ wch: 18 }] : [])];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنمای ویرایش و آپدیت یکجا'],
@@ -1520,6 +1914,8 @@ function _toggleBulkPriceRow(id, checked) {
   _updateBulkPriceSummary();
 }
 
+let _bulkPriceOnlyIds = null;
+
 function _bulkPriceMatchedItems() {
   const scope = document.getElementById('bpu-scope')?.value || 'priced';
   const mode = document.getElementById('bpu-mode')?.value || 'percent';
@@ -1532,6 +1928,7 @@ function _bulkPriceMatchedItems() {
   return (PKG_TYPES || []).filter(pt => {
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
     const p = _pkgTypePrice(pt.price);
+    if (scope === 'selected') return _bulkPriceOnlyIds && _bulkPriceOnlyIds.has(String(pt.id)) && (mode === 'fixed' || p > 0);
     if (scope === 'service') return kind === 'service' && (mode === 'fixed' || p > 0);
     if (scope === 'product') return kind === 'product' && (mode === 'fixed' || p > 0);
     if (scope === 'all') return mode === 'fixed' || p > 0;
@@ -1588,9 +1985,11 @@ function _renderBulkPricePreview() {
   </table></div>`;
 }
 
-async function openBulkPriceUpdateModal() {
+async function openBulkPriceUpdateModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
   _bulkPriceUnchecked = new Set();
+  const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
+  _bulkPriceOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
   const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
   openModal('⚡ تغییر گروهی قیمت‌های کاتالوگ', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
@@ -1600,6 +1999,7 @@ async function openBulkPriceUpdateModal() {
       <div class="form-group">
         <label class="form-label" for="bpu-scope">دامنه اقلام</label>
         <select class="form-select" id="bpu-scope" onchange="_renderBulkPricePreview()">
+          ${_bulkPriceOnlyIds ? `<option value="selected" selected>موارد انتخاب‌شده (${fa(_bulkPriceOnlyIds.size)} مورد)</option>` : ''}
           <option value="priced">همه اقلام دارای قیمت</option>
           <option value="service">فقط خدمات (✨)</option>
           <option value="product">فقط کالاها (📦)</option>
@@ -1734,25 +2134,40 @@ function _buildCustomerPriceListText(items, opts = {}) {
     return `• ${pt.label}${sku}: ${fmt(_pkgTypePrice(pt.price))} ${cur}${extra ? ` (${extra})` : ''}`;
   };
 
-  const services = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'service');
-  const products = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'product');
-  const others = items.filter(pt => !services.includes(pt) && !products.includes(pt));
+  const hasCats = items.some(pt => String(pt?.category || '').trim());
+  if (hasCats) {
+    const groups = new Map();
+    for (const pt of items) {
+      const cat = String(pt?.category || '').trim() || 'سایر';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(pt);
+    }
+    for (const [cat, list] of groups.entries()) {
+      lines.push(`📁 ${cat}:`);
+      list.forEach(pt => lines.push(fmtRow(pt)));
+      lines.push('');
+    }
+  } else {
+    const services = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'service');
+    const products = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'product');
+    const others = items.filter(pt => !services.includes(pt) && !products.includes(pt));
 
-  if (services.length && (products.length || others.length)) {
-    lines.push('✨ خدمات:');
-    services.forEach(pt => lines.push(fmtRow(pt)));
-    lines.push('');
-  } else {
-    services.forEach(pt => lines.push(fmtRow(pt)));
+    if (services.length && (products.length || others.length)) {
+      lines.push('✨ خدمات:');
+      services.forEach(pt => lines.push(fmtRow(pt)));
+      lines.push('');
+    } else {
+      services.forEach(pt => lines.push(fmtRow(pt)));
+    }
+    if (products.length && (services.length || others.length)) {
+      lines.push('📦 کالاها و محصولات:');
+      products.forEach(pt => lines.push(fmtRow(pt)));
+      lines.push('');
+    } else {
+      products.forEach(pt => lines.push(fmtRow(pt)));
+    }
+    others.forEach(pt => lines.push(fmtRow(pt)));
   }
-  if (products.length && (services.length || others.length)) {
-    lines.push('📦 کالاها و محصولات:');
-    products.forEach(pt => lines.push(fmtRow(pt)));
-    lines.push('');
-  } else {
-    products.forEach(pt => lines.push(fmtRow(pt)));
-  }
-  others.forEach(pt => lines.push(fmtRow(pt)));
 
   if (opts.footer) { lines.push(''); lines.push(opts.footer); }
   const contact = [opts.phone ? `📞 ${opts.phone}` : '', opts.website ? `🌐 ${opts.website}` : '', opts.address ? `📍 ${opts.address}` : ''].filter(Boolean);
@@ -1766,17 +2181,39 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
   const logo = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(opts.logo || '') ? opts.logo : '';
-  const rows = items.map((pt, idx) => {
+  const hasCats = items.some(pt => String(pt?.category || '').trim());
+  const colSpan = showKind ? 5 : 4;
+  let rowIdx = 0;
+  const renderRow = (pt) => {
+    rowIdx++;
     const unit = _priceListUnitText(pt) || '—';
     const kind = showKind && typeof _pkgTypeItemKindLabel === 'function' ? (_pkgTypeItemKindLabel(pt.item_kind) || '—') : '';
+    const thumb = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(pt?.image || '')
+      ? `<img src="${pt.image}" alt="" style="width:26px;height:26px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-inline-end:8px">`
+      : '';
     return `<tr>
-      <td class="num">${fa(idx + 1)}</td>
-      <td class="name">${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
+      <td class="num">${fa(rowIdx)}</td>
+      <td class="name">${thumb}${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
       ${showKind ? `<td class="kind">${e(kind)}</td>` : ''}
       <td class="unit">${e(unit)}</td>
       <td class="price"><strong>${e(fmt(_pkgTypePrice(pt.price)))}</strong> ${e(cur)}</td>
     </tr>`;
-  }).join('');
+  };
+  let rows = '';
+  if (hasCats) {
+    const groups = new Map();
+    for (const pt of items) {
+      const cat = String(pt?.category || '').trim() || 'سایر';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(pt);
+    }
+    for (const [cat, list] of groups.entries()) {
+      rows += `<tr style="background:#eef2ff"><td colspan="${colSpan}" style="font-weight:700;color:#312e81;padding:7px 10px">📁 ${e(cat)}</td></tr>`;
+      rows += list.map(renderRow).join('');
+    }
+  } else {
+    rows = items.map(renderRow).join('');
+  }
   const contact = [
     opts.phone ? `تلفن: <bdi dir="ltr">${e(opts.phone)}</bdi>` : '',
     opts.website ? `وب‌سایت: <bdi dir="ltr">${e(opts.website)}</bdi>` : '',
@@ -1827,6 +2264,9 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
   return (PKG_TYPES || []).filter(pt => {
+    if (scope === 'selected') {
+      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && _pkgTypePrice(pt.price) > 0;
+    }
     const p = _pkgTypePrice(pt.price);
     if (!(p > 0)) return false;
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
@@ -1884,8 +2324,10 @@ function _renderPriceListSharePreview() {
   }
 }
 
-async function openPriceListShareModal() {
+async function openPriceListShareModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
+  const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
+  const onlyIds = idArr.length ? new Set(idArr.map(String)) : null;
   let branding = {};
   let logo = '';
   if (_moduleEnabled('invoices') && !_teamAccessSession() && typeof _requestInvoiceAction === 'function') {
@@ -1895,7 +2337,7 @@ async function openPriceListShareModal() {
       logo = res?.logo || '';
     } catch (e) {}
   }
-  _priceListShareState = { branding, logo, unchecked: new Set() };
+  _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds };
   const bizName = branding.name || META?.appTitle || '';
   const defaultTitle = bizName ? `لیست قیمت ${bizName}` : 'لیست قیمت خدمات و محصولات';
   const defaultFooter = branding.footer || 'جهت سفارش و مشاوره با ما در تماس باشید.';
@@ -1908,6 +2350,7 @@ async function openPriceListShareModal() {
       <div class="form-group">
         <label class="form-label" for="pls-scope">اقلام داخل لیست</label>
         <select class="form-select" id="pls-scope" onchange="_renderPriceListSharePreview()">
+          ${onlyIds ? `<option value="selected" selected>موارد انتخاب‌شده (${fa(onlyIds.size)} مورد)</option>` : ''}
           <option value="priced">همه اقلام دارای قیمت</option>
           <option value="service">فقط خدمات (✨)</option>
           <option value="product">فقط کالاها (📦)</option>
