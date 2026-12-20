@@ -32,19 +32,31 @@ function readPrompt(value) {
   return clean;
 }
 
+const NOISE_TAG_RE = /(?:\[[^\]\n]{1,60}\]|\([^)\n]{1,60}\)|♪[^♪\n]{0,60}♪|♫[^♫\n]{0,60}♫)/g;
+const NOISE_WORD_RE = /(?:صدا(?:ی)?|موسیقی|آهنگ|خنده|سکوت|نفس|سرفه|مکث|نویز|تشویق|کف\s*زدن|زنگ|خش[\u200c\s]*خش|ناله|آه|عطسه|تلفن|در\s*زدن|پچ[\u200c\s]*پچ|زمزمه|نامفهوم|غیرقابل\s*تشخیص|music|noise|applause|laughter|silence|cough|sigh|inaudible|blank_audio|sound|clicking|typing|breathing|background)/i;
+
+function cleanTranscript(value) {
+  const s = String(value ?? '');
+  if (!s) return '';
+  return s
+    .replace(NOISE_TAG_RE, (m) => (NOISE_WORD_RE.test(m) || m.startsWith('♪') || m.startsWith('♫') ? ' ' : m))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // دکمه میکروفون برنامه
 async function transcribe(ai, user, body) {
   const audio = readAudio(body?.audio);
   const prompt = readPrompt(body?.prompt);
   const { text } = await ai.run(user, { kind: 'voice', feature: 'voice', audio, ...(prompt ? { prompt } : {}) });
-  return { text: text.slice(0, 8000) };
+  return { text: cleanTranscript(text).slice(0, 8000) };
 }
 
 // سنجش یک مدل مشخص (فقط مدیر سایت)
 async function voiceTest(ai, user, body) {
   const audio = readAudio(body?.audio);
   const { text, ms } = await ai.runWith(user, { provider: body.provider, model: body.model, kind: 'voice', feature: 'admin_voice_test', audio });
-  return { text: text.slice(0, 2000), ms };
+  return { text: cleanTranscript(text).slice(0, 2000), ms };
 }
 
-module.exports = { readAudio, readPrompt, transcribe, voiceTest };
+module.exports = { readAudio, readPrompt, cleanTranscript, transcribe, voiceTest };
