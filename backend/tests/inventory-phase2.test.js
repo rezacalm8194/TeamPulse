@@ -46,7 +46,7 @@ test('phase2: Holoo / Mahak / Sepidar headers are detected automatically', () =>
   const ctx = importContext([{ id: 5, label: 'ماگ', sku: 'M-1' }]);
   const header = ['ردیف', 'کد کالا', 'نام کالا', 'گروه اصلی', 'واحد سنجش', 'موجودی', 'فی خرید', 'فی فروش', 'حداقل موجودی', 'ارزش موجودی'];
   const map = ctx._svcImportHeaderMap(header);
-  assert.equal(json(map), json({ name: 2, price: 7, unit: 4, kind: -1, sku: 1, category: 3, stock: 5, min_stock: 8, buy_price: 6 }));
+  assert.equal(json(map), json({ name: 2, price: 7, unit: 4, kind: -1, sku: 1, barcode: -1, category: 3, stock: 5, min_stock: 8, buy_price: 6 }));
   const alt = ctx._svcImportHeaderMap(['شرح کالا', 'بارکد', 'قیمت مصرف‌کننده', 'بهای تمام شده', 'موجودی انبار', 'نقطه سفارش', 'دسته', 'قیمت فروش ۱']);
   assert.equal(json([alt.name, alt.sku, alt.price, alt.buy_price, alt.stock, alt.min_stock, alt.category]), json([0, 1, 2, 3, 4, 5, 6]));
   const rows = ctx._svcImportFromRows([header,
@@ -162,4 +162,19 @@ test('phase2: wiring — form hints, export/template columns, wizard entries, un
   assert.ok(block.length > 200);
   assert.doesNotMatch(block, /(?:padding|margin)-(?:left|right)\b|\b(?:left|right)\s*:/);
   assert.match(block, /@media \(max-width: 768px\)/);
+});
+
+test('phase2: Holoo export with both کد کالا and بارکد prefers barcode and falls back to کد کالا when barcode is empty', () => {
+  const ctx = importContext();
+  const rows = [
+    ['کد کالا', 'نام کالا', 'بارکد', 'قیمت فروش'],
+    ['1001', 'قهوه اسپرسو', '6260123456789', '450000'],
+    ['1002', 'فنجان سرامیکی', '', '120000'],
+  ];
+  const map = ctx._svcImportHeaderMap(rows[0]);
+  assert.equal(map.sku, 0);
+  assert.equal(map.barcode, 2);
+  const parsed = ctx._svcImportFromRows(rows);
+  assert.equal(parsed[0].sku, '6260123456789');
+  assert.equal(parsed[1].sku, '1002');
 });

@@ -1440,7 +1440,7 @@ function _svcImportUnit(v) {
 // ستون‌های رایج هلو، محک، سپیدار، پارمیس و اکسل آزاد. هر ستون فقط به یک فیلد وصل می‌شود
 // و ترتیب قانون‌ها مهم است (مثلاً «قیمت خرید» پیش از «قیمت»، «کد کالا» پیش از «کالا»).
 const SVC_IMPORT_FIELDS = [
-  ['name', 'نام کالا / خدمت'], ['sku', 'کد کالا'], ['category', 'دسته‌بندی'], ['price', 'قیمت فروش'],
+  ['name', 'نام کالا / خدمت'], ['barcode', 'بارکد'], ['sku', 'کد کالا'], ['category', 'دسته‌بندی'], ['price', 'قیمت فروش'],
   ['buy_price', 'قیمت خرید'], ['stock', 'موجودی'], ['min_stock', 'حداقل موجودی'], ['unit', 'واحد'], ['kind', 'نوع (کالا/خدمت)'],
 ];
 
@@ -1450,19 +1450,21 @@ function _svcImportHeaderMap(row) {
     ['min_stock', c => /(حداقل موجودی|نقطه سفارش|min_?stock|reorder)/.test(c)],
     ['stock', c => /(موجودی|^stock|^qty$|^quantity$|on ?hand)/.test(c) && !/(ارزش|مبلغ|ریال|قیمت|value)/.test(c)],
     ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c)],
-    ['sku', c => /(کد|بارکد|شناسه|sku|code|barcode)/.test(c) && !/(گروه|دسته)/.test(c)],
+    ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
+    ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode)/.test(c)],
     ['category', c => /(دسته|گروه|category|group)/.test(c) && !/^کد/.test(c)],
     ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy)/.test(c)],
     ['unit', c => /(واحد|unit)/.test(c)],
     ['kind', c => /(^نوع|kind|^type)/.test(c)],
     ['name', c => /^(نام|عنوان|شرح|خدمت|محصول|کالا|name|title|product|service|description)/.test(c)],
   ];
-  const map = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
+  const map = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
   cells.forEach((c, i) => {
     if (!c) return;
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
     if (hit) map[hit[0]] = i;
   });
+  if (map.barcode >= 0 && map.sku < 0) map.sku = map.barcode;
   return map.name >= 0 ? map : null;
 }
 
@@ -1471,7 +1473,7 @@ function _svcImportHeaderMap(row) {
 function _svcImportFromRows(rows, mapOverride) {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
-  const empty = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
+  const empty = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
   const detected = _svcImportHeaderMap(clean[0]);
   let map = mapOverride ? { ...empty, ...mapOverride } : detected;
   const body = detected ? clean.slice(1) : clean;
@@ -1498,7 +1500,9 @@ function _svcImportFromRows(rows, mapOverride) {
     const price = _svcImportNumber(rawPrice);
     const { unit, unit_label } = _svcImportUnit(at(r, map.unit));
     const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(at(r, map.kind)) : '';
-    const sku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(at(r, map.sku)) : '';
+    const rawBarcode = typeof _pkgTypeSku === 'function' && map.barcode >= 0 ? _pkgTypeSku(at(r, map.barcode)) : '';
+    const rawSku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(at(r, map.sku)) : '';
+    const sku = rawBarcode || rawSku;
     const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     const stock = map.stock >= 0 ? qtyOf(at(r, map.stock)) : null;
     const minRaw = map.min_stock >= 0 ? qtyOf(at(r, map.min_stock)) : null;
@@ -5828,7 +5832,7 @@ async function openMigrationWizardModal() {
       ${step(1, 'catalog', '📦 کالاها، قیمت‌ها و موجودی اول دوره', `
         <ol class="mig-guide">
           <li>در هلو: <b>گزارشات ← انبار ← موجودی کالا</b> را باز کن.</li>
-          <li>ستون‌های نام، کد، گروه، قیمت فروش، قیمت خرید و موجودی را نگه دار و <b>خروجی Excel</b> بگیر.</li>
+          <li>ستون‌های نام، بارکد (یا کد کالا)، گروه، قیمت فروش، قیمت خرید و موجودی را نگه دار و <b>خروجی Excel</b> بگیر.</li>
           <li>فایل را اینجا بده؛ ستون‌ها خودکار شناخته می‌شوند و تیک «ثبت موجودی اول دوره» را بزن.</li>
         </ol>
         <div class="mig-actions">
