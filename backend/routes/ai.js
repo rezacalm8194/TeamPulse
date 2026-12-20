@@ -11,6 +11,7 @@ const { createAiJobs } = require('../utils/aiJobs');
 const { invoicePhoto, invoicePhotoTest } = require('../utils/aiInvoicePhoto');
 
 const { invoiceVoice } = require('../utils/aiInvoiceVoice');
+const { expenseVoice } = require('../utils/aiExpenseVoice');
 
 const { invoiceTemplateFromPhoto } = require('../utils/aiInvoiceTemplate');
 const { weeklyFinanceBrief } = require('../utils/aiFinanceBrief');
@@ -69,6 +70,7 @@ router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoice
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));
 router.post('/invoice-photo', auth, handle(req => jobs.start(req.user.id, invoicePhoto(ai, req.user, req.body))));
 router.post('/invoice-voice', auth, handle(req => invoiceVoice(ai, req.user, req.body)));
+router.post('/expense-voice', auth, handle(req => expenseVoice(ai, req.user, req.body)));
 router.post('/invoice-template', auth, handle(req => jobs.start(req.user.id, invoiceTemplateFromPhoto(ai, req.user, req.body))));
 router.get('/jobs/:id', auth, handle(req => jobs.read(req.user.id, req.params.id)));
 router.post('/goal-plan', auth, handle(req => goalPlan(ai, req.user, req.body)));

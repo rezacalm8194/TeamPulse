@@ -632,10 +632,12 @@ async function _aiVoiceCopy() {
 // ── میکروفون برنامه ──
 
 // { text } یا { error }. خطا را میکروفون با تبدیل‌گر خود سایت جبران می‌کند.
-async function _aiTranscribe(blob) {
+async function _aiTranscribe(blob, prompt) {
   try {
     const type = blob.type.split(';')[0];
-    const res = await _apiFetch('/api/ai/transcribe', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ audio: await _aiAudioUrl(new Blob([blob], { type })) }) });
+    const audio = await _aiAudioUrl(new Blob([blob], { type }));
+    const payload = prompt ? { audio, prompt: String(prompt).slice(0, 450) } : { audio };
+    const res = await _apiFetch('/api/ai/transcribe', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload) });
     const body = await res.json().catch(() => null);
     if (res.ok && typeof body?.text === 'string') return { text: body.text.trim() };
     return { error: ['audio_required', 'audio_too_large', 'daily_limit'].includes(body?.error) ? AI_ERRORS[body.error] : 'تبدیل صدا الان در دسترس نیست. کمی بعد امتحان کن یا بنویس.' };
@@ -1144,12 +1146,19 @@ async function applyInvoiceVoice(button) {
     invoice.lines.slice(0, count).forEach(line => {
       const catalog = names.includes(line.catalog_name) ? products(line.catalog_name) : null;
       const product = catalog || products(line.name);
-      const price = line.unit_price ?? (line.priceMissing && product && currency === _mainCurrency() ? _pkgTypePrice(product.price) : null);
+      const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && _pkgTypePrice(product.price) > 0;
+      const price = line.unit_price ?? (priceFromCatalog ? _pkgTypePrice(product.price) : null);
       addInvoiceLine({ type_id: product?.id, name: line.name, quantity: line.quantity ?? '',
         unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
       const row = container.lastElementChild;
       row.dataset.invoiceVoice = '1';
       if (price === null) row.querySelector('[data-invoice-line="unit_price"]').value = '';
+      if (priceFromCatalog) {
+        const badge = document.createElement('div');
+        badge.className = 'tp-voice-catalog-note';
+        badge.textContent = '✓ قیمت از کاتالوگ پر شد';
+        row.querySelector('[data-invoice-line="unit_price"]')?.parentElement?.appendChild(badge);
+      }
       row.dataset.photoPrice = '1';
       const issues = line.issues.filter(issue => (issue !== 'unit_price' || price === null) && (issue !== 'catalog_guess' || catalog))
         .map(issue => issue === 'unit_price' && line.priceMissing ? 'price_not_said' : issue);
@@ -1189,6 +1198,16 @@ async function applyInvoiceVoice(button) {
     }
     if (invoice.issues.includes('price_scaled')) messages.push('تخفیف گفته‌شده به هزار تومان تبدیل شد؛ بررسی کن.');
     if (invoice.issues.includes('discount')) messages.push('تخفیف گفته‌شده قابل خواندن نبود.');
+    const addedTotal = invoice.lines.slice(0, count).reduce((sum, l) => {
+      const cat = names.includes(l.catalog_name) ? products(l.catalog_name) : null;
+      const prod = cat || products(l.name);
+      const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? _pkgTypePrice(prod.price) : 0);
+      return sum + Math.max(0, Math.round((Number(up) || 0) * (Number(l.quantity) || 1) - (Number(l.discount) || 0)));
+    }, 0);
+    if (addedTotal > 0 && typeof _numToPersianWords === 'function') {
+      const words = _numToPersianWords(addedTotal);
+      if (words) messages.push(`جمع تقریبی: ${words} ${currency}`);
+    }
     if (input.value.trim() === text) input.value = '';
     status.textContent = messages.join(' ');
     const undo = box.querySelector('.invoice-voice-undo');
@@ -1219,6 +1238,219 @@ async function applyInvoiceVoice(button) {
 function _refreshInvoiceVoiceProducts() {
   const button = document.querySelector('#invoice-voice .invoice-voice-products');
   if (button) button.hidden = !!_teamAccessSession() || !document.querySelector('#invoice-lines [data-invoice-voice] .invoice-photo-product');
+}
+
+// ── ثبت صوتی سریع هزینه ──
+async function applyExpenseVoice(button) {
+  const box = document.getElementById('expense-quick');
+  const status = document.getElementById('expense-voice-status');
+  const text = String(box?.value || '').trim();
+  if (!button || button.disabled) return;
+  if (!text) {
+    if (status) status.textContent = 'اول توضیح هزینه را بگو یا بنویس (مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی).';
+    return;
+  }
+  button.disabled = true;
+  try {
+    if (!await _aiConsent()) return;
+    if (status) status.textContent = 'در حال تشخیص مبلغ، دسته و حساب…';
+    const currency = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+    const categories = typeof EXPENSE_CATEGORIES !== 'undefined' && Array.isArray(EXPENSE_CATEGORIES) ? EXPENSE_CATEGORIES : [];
+    const accounts = (_db?.financial_accounts || []).map(a => a?.name).filter(Boolean);
+    const res = await _apiFetch('/api/ai/expense-voice', {
+      method: 'POST',
+      timeoutMs: 58000,
+      body: JSON.stringify({ text, currency, categories, accounts }),
+    }).catch(() => { throw new Error('ارتباط با سرور برقرار نشد.'); });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.expense) {
+      throw new Error(_auth.isAdmin() ? _aiErrorText(body, res.status) : 'تشخیص صوتی هزینه الان انجام نشد؛ دستی وارد کن.');
+    }
+    const exp = body.expense;
+    const amtEl = document.getElementById('expense-amount');
+    if (amtEl && exp.amount > 0) {
+      amtEl.value = fmt(exp.amount);
+      amtEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const dateEl = document.getElementById('expense-date');
+    if (dateEl && exp.date) {
+      const offsets = { 'پریروز': -2, 'دیروز': -1, 'امروز': 0, 'فردا': 1 };
+      const off = offsets[exp.date.replace(/‌/g, ' ')];
+      const val = Number.isInteger(off) ? _formatJalali(..._addDays(...todayJalali(), off)) : exp.date.trim();
+      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(val)) dateEl.value = val;
+    }
+    const catEl = document.getElementById('expense-category');
+    if (catEl && exp.category) catEl.value = exp.category;
+    const metEl = document.getElementById('expense-method');
+    if (metEl && exp.payment_method) metEl.value = exp.payment_method;
+    const accEl = document.getElementById('expense-account');
+    if (accEl && exp.account) {
+      const match = (_db?.financial_accounts || []).find(a => a?.name === exp.account);
+      if (match) accEl.value = String(match.id);
+    }
+    const descEl = document.getElementById('expense-description');
+    if (descEl && exp.description) descEl.value = exp.description;
+    if (box) { box.value = ''; if (typeof _updateQuickExpensePreview === 'function') _updateQuickExpensePreview(); }
+    const words = exp.amount > 0 && typeof _numToPersianWords === 'function' ? _numToPersianWords(exp.amount) : '';
+    const notes = ['✓ فرم هزینه پر شد.'];
+    if (words) notes.push(`مبلغ: ${words} ${currency}`);
+    if (exp.issues?.includes('price_scaled')) notes.push('(مبلغ محاوره‌ای به هزار تومان تبدیل شد؛ بررسی کن)');
+    if (status) status.textContent = notes.join(' · ');
+  } catch (err) {
+    if (status) status.textContent = err?.message || 'خطا در تحلیل هزینه.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ── ثبت صوتی سریع خرید از تأمین‌کننده ──
+async function applySupplierPurchaseVoice(button) {
+  const input = document.getElementById('sp-voice-text');
+  const status = document.getElementById('sp-voice-status');
+  const text = String(input?.value || '').trim();
+  if (!button || button.disabled) return;
+  if (!text) {
+    if (status) status.textContent = 'اول اقلام خرید را بگو یا بنویس (مثلاً: ۵ کارتن قهوه هر کدام ۸۰۰ هزار تومان).';
+    return;
+  }
+  button.disabled = true;
+  try {
+    if (!await _aiConsent()) return;
+    if (status) status.textContent = 'در حال استخراج اقلام خرید…';
+    const currency = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+    const names = (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : (_db?.package_types || []))
+      .map(pt => pt?.label).filter(Boolean).slice(0, 400);
+    const res = await _apiFetch('/api/ai/invoice-voice', {
+      method: 'POST',
+      timeoutMs: 58000,
+      body: JSON.stringify(names.length ? { text, currency, products: names } : { text, currency }),
+    }).catch(() => { throw new Error('ارتباط با سرور برقرار نشد.'); });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body?.invoice) {
+      throw new Error(_auth.isAdmin() ? _aiErrorText(body, res.status) : 'تشخیص صوتی خرید الان ممکن نشد؛ دستی وارد کن.');
+    }
+    const inv = body.invoice;
+    const box = document.getElementById('sp-items');
+    if (box && Array.isArray(inv.lines) && inv.lines.length) {
+      const existingRows = [...box.querySelectorAll('.sp-item-row')];
+      if (existingRows.length === 1) {
+        const firstName = existingRows[0].querySelector('[data-invoice-lookup]')?.value?.trim();
+        const firstPrice = existingRows[0].querySelector('.sp-item-price')?.value?.trim();
+        if (!firstName && !firstPrice) existingRows[0].remove();
+      }
+      const catalogList = _db?.package_types || [];
+      const findCatalog = (label) => {
+        if (!label) return null;
+        const k = typeof _serviceMergeKey === 'function' ? _serviceMergeKey(label) : String(label).trim().toLowerCase();
+        return catalogList.find(pt => (typeof _serviceMergeKey === 'function' ? _serviceMergeKey(pt.label) : String(pt.label || '').trim().toLowerCase()) === k) || null;
+      };
+      inv.lines.forEach(line => {
+        const pt = findCatalog(line.catalog_name) || findCatalog(line.name);
+        const idx = box.querySelectorAll('.sp-item-row').length;
+        const itemObj = {
+          ...(pt ? { type_id: pt.id, name: pt.label, unit: pt.unit || '' } : { name: line.name || '' }),
+          qty: Number(line.quantity) > 0 ? Number(line.quantity) : 1,
+          unit_price: line.unit_price != null ? Math.round(Number(line.unit_price)) : '',
+        };
+        if (typeof _supplierPurchaseItemRowHtml === 'function') {
+          box.insertAdjacentHTML('beforeend', _supplierPurchaseItemRowHtml(itemObj, idx));
+        }
+      });
+      if (typeof _refreshSupplierPurchaseItems === 'function') _refreshSupplierPurchaseItems();
+      if (typeof _recalcSupplierPurchaseTotal === 'function') _recalcSupplierPurchaseTotal();
+    }
+    if (inv.date) {
+      const offsets = { 'پریروز': -2, 'دیروز': -1, 'امروز': 0, 'فردا': 1 };
+      const off = offsets[inv.date.replace(/‌/g, ' ')];
+      const val = Number.isInteger(off) ? _formatJalali(..._addDays(...todayJalali(), off)) : inv.date.trim();
+      if (/^[0-9۰-۹]{4}[/.-][0-9۰-۹]{1,2}[/.-][0-9۰-۹]{1,2}$/.test(val) && typeof writeCalendarDateField === 'function') {
+        writeCalendarDateField('sp-date', val);
+      }
+    }
+    if (input) input.value = '';
+    const totalVal = Number(document.getElementById('sp-total')?.value || 0);
+    const words = totalVal > 0 && typeof _numToPersianWords === 'function' ? _numToPersianWords(totalVal) : '';
+    const msg = [`✓ ${fa(inv.lines?.length || 0)} قلم خرید اضافه شد.`];
+    if (words) msg.push(`جمع کل: ${words} ${currency}`);
+    if (status) status.textContent = msg.join(' · ');
+  } catch (err) {
+    if (status) status.textContent = err?.message || 'خطا در تحلیل خرید صوتی.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ── پنجره راهنمای ۱ دقیقه‌ای راه‌اندازی واژگان صوتی برای هر کاربر ──
+function openVoiceSetupGuideModal(context = 'catalog') {
+  const r = typeof _voiceReadinessSummary === 'function' ? _voiceReadinessSummary() : { itemsCount: 0, pricedCount: 0, accountsCount: 0, glossaryCount: 0, catalogOk: false, financeOk: false, glossaryOk: false, score: 0 };
+  const pct = Math.round((r.score / 3) * 100);
+  const currentGlossary = String(META?.voiceGlossary || '').trim();
+  const sampleItems = (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : (_db?.package_types || []))
+    .slice(0, 6).map(pt => pt?.label).filter(Boolean);
+  openModal('🎯 راهنمای ۱ دقیقه‌ای ثبت صوتی دقیق', `
+    <p class="service-price-hint" style="margin-block-end:10px">
+      برای اینکه تیم‌پالس هنگام <strong>فاکتور فروش، خرید از تأمین‌کننده و ثبت هزینه</strong> اسم کالاها، دسته‌ها و مبلغ‌ها را دقیق بشناسد، این ۳ مورد ساده را برای کسب‌وکارت آماده کن:
+    </p>
+    <div class="vg-progress">
+      <div class="vg-progress-head"><span>آمادگی ثبت صوتی کسب‌وکار شما</span><strong>${fa(pct)}٪</strong></div>
+      <div class="vg-progress-track"><div class="vg-progress-fill" style="inline-size:${pct}%"></div></div>
+    </div>
+
+    <div class="vg-step ${r.catalogOk ? 'is-done' : ''}">
+      <div class="vg-step-head">
+        <span class="vg-step-badge">${r.catalogOk ? '✓' : '۱'}</span>
+        <div>
+          <strong>کالاها، خدمات و قیمت پایه</strong>
+          <small>${r.itemsCount ? `${fa(r.itemsCount)} مورد ثبت شده (${fa(r.pricedCount)} مورد دارای قیمت پایه)` : 'هنوز کالا یا خدمتی ثبت نشده'}</small>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();_tpSuppliersTab('catalog')">رفتن به کاتالوگ</button>
+      </div>
+    </div>
+
+    <div class="vg-step ${r.financeOk ? 'is-done' : ''}">
+      <div class="vg-step-head">
+        <span class="vg-step-badge">${r.financeOk ? '✓' : '۲'}</span>
+        <div>
+          <strong>حساب‌های مالی و دسته‌های هزینه</strong>
+          <small>${r.accountsCount ? `${fa(r.accountsCount)} حساب مالی ثبت شده (مثل بانک/صندوق)` : 'هنوز حساب بانکی یا صندوقی تعریف نشده'}</small>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();if(typeof openFinancialAccounts==='function')openFinancialAccounts()">مدیریت حساب‌ها</button>
+      </div>
+    </div>
+
+    <div class="vg-step ${r.glossaryOk ? 'is-done' : ''}">
+      <div class="vg-step-head">
+        <span class="vg-step-badge">${r.glossaryOk ? '✓' : '۳'}</span>
+        <div>
+          <strong>واژگان و اصطلاحات خاص کسب‌وکار من</strong>
+          <small>کلماتی که زیاد در ویس می‌گویی (نام برندها، اصطلاحات تخصصی، نام تأمین‌کننده‌ها) — بدون شماره تلفن یا اطلاعات خصوصی مشتری.</small>
+        </div>
+      </div>
+      <textarea class="form-textarea" id="vg-glossary-input" rows="3" maxlength="400" placeholder="با ویرگول جدا کن — مثلاً: کوچینگ، هاست ابری، نوین‌هاب، پیک موتوری، اسنپ، کارتن قهوه">${escapeHtml(currentGlossary)}</textarea>
+      ${sampleItems.length ? `<div class="vg-sample-hint">کالاهای فعلی شما خودکار ارسال می‌شوند (${escapeHtml(sampleItems.join('، '))}${r.itemsCount > 6 ? '…' : ''}) — اینجا فقط کلمات خاصِ اضافی را بنویس.</div>` : ''}
+    </div>
+  `, [
+    { label: 'ذخیره راهنمای واژگان ✓', cls: 'btn-primary', action: `saveVoiceGlossaryFromGuide('${escapeHtml(context)}')` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function saveVoiceGlossaryFromGuide(context) {
+  const raw = String(document.getElementById('vg-glossary-input')?.value || '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 400);
+  if (typeof META === 'object' && META) {
+    META.voiceGlossary = raw;
+    if (_db && _db.meta) _db.meta.voiceGlossary = raw;
+    if (typeof _save === 'function') _save();
+  }
+  closeModal();
+  showToast('راهنمای واژگان صوتی ذخیره شد ✓', 'success');
+  if (context === 'catalog' && currentPage === 'suppliers' && typeof renderSuppliers === 'function') {
+    renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
 }
 
 function _invoiceVoiceRowState(row) {

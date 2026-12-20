@@ -1079,6 +1079,7 @@ async function _renderSuppliersCatalogTab(search) {
   return `${suppliersTabsHtml('catalog')}
     ${undoBannerHtml}
     ${kpiHtml}
+    ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('catalog') : ''}
     ${orphanSection}
     ${unsetMarginBanner}
     ${slowState.html}
@@ -1104,6 +1105,7 @@ async function _renderSuppliersCatalogTab(search) {
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
               <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🏷 کدگذاری هوشمند موارد بدون کد</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
             </div>
@@ -1331,6 +1333,11 @@ function _recalcSupplierPurchaseTotal() {
   const total = items.length ? _computePurchaseTotal(draft) : manual;
   const el = document.getElementById('sp-total-display');
   if (el) el.textContent = fmt(total);
+  const wordsEl = document.getElementById('sp-total-words');
+  if (wordsEl) {
+    const w = total > 0 && typeof _numToPersianWords === 'function' ? _numToPersianWords(total) : '';
+    wordsEl.textContent = w ? `${w} ${_curLabel()}` : '';
+  }
   const inp = document.getElementById('sp-total');
   if (inp && items.length) inp.value = String(total);
 }
@@ -1421,8 +1428,20 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
   const total = purchase ? _computePurchaseTotal(purchase) : 0;
   const itemsHtml = items.map((it, i) => _supplierPurchaseItemRowHtml(it, i)).join('');
 
+  const spVoiceHtml = !editing ? `<div class="form-group full sp-voice-card" id="sp-voice-box">
+      ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('purchase') : ''}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
+        <label class="form-label" style="margin:0">🎤 ثبت خرید با صدا یا متن (اختیاری)</label>
+        <button type="button" class="btn btn-primary btn-sm" onclick="applySupplierPurchaseVoice(this)">✨ استخراج اقلام خرید</button>
+      </div>
+      <textarea class="form-textarea" id="sp-voice-text" data-voice data-voice-hint="purchase" rows="2" placeholder="بگو یا بنویس: ۵ کارتن قهوه هر کدام ۸۰۰ هزار تومان، ۱۰ بسته لیوان ۲۰۰ هزار تومان"></textarea>
+      <div id="sp-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:5px"></div>
+    </div>` : '';
+  const totalWordsInit = total > 0 && typeof _numToPersianWords === 'function' ? `${_numToPersianWords(total)} ${_curLabel()}` : '';
+
   openModal(editing ? '✏️ ویرایش خرید از تامین‌کننده' : '🛍 خرید از تامین‌کننده', `
     <div class="form-grid purchase-compact">
+      ${spVoiceHtml}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
         <select class="form-select" id="sp-supplier" onchange="onSupplierPurchaseSupplierChange()">${_supplierPickerOptionsHtml(sid)}</select>
@@ -1445,6 +1464,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
         <label class="form-label">مبلغ کل</label>
         <input class="form-input amount-input" id="sp-total" type="number" value="${total || ''}" oninput="_recalcSupplierPurchaseTotal()">
         <p style="font-size:11px;color:var(--text3);margin:4px 0 0">جمع محاسبه‌شده: <strong id="sp-total-display">${fmt(total)}</strong></p>
+        <div id="sp-total-words" class="tp-amount-words">${escapeHtml(totalWordsInit)}</div>
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>

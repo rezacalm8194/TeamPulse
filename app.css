@@ -9054,3 +9054,68 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .habit-coach-badge.is-danger { color: var(--red); background: rgba(239,68,68,.14); }
 .habit-coach-badge.is-ok { color: var(--green); background: rgba(62,207,142,.14); }
 .habit-coach-badge.is-warn { color: var(--amber); background: rgba(245,158,11,.14); }
+
+/* راهنمای ۱ دقیقه‌ای واژگان صوتی + تأیید مبلغ حروفی + خرید/هزینه صوتی */
+.tp-voice-guide-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-block-end: 10px; padding-block: 10px; padding-inline: 12px; border-radius: 11px;
+  background: rgba(124,106,247,.10); border: 1px solid rgba(124,106,247,.38);
+  font-size: 12px; line-height: 1.65;
+}
+.tp-voice-guide-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; color: var(--text2); }
+.tp-voice-guide-text strong { color: var(--text); font-size: 12.5px; }
+.tp-voice-guide-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.tp-voice-guide-chip {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  margin-block-end: 8px; padding-block: 6px; padding-inline: 10px; border-radius: 9px;
+  font-size: 11.5px; line-height: 1.5;
+}
+.tp-voice-guide-chip.is-todo {
+  background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.38); color: var(--amber);
+}
+.tp-voice-guide-chip.is-ready {
+  background: rgba(62,207,142,.10); border: 1px solid rgba(62,207,142,.35); color: var(--green);
+}
+.tp-voice-guide-link {
+  border: 0; background: transparent; color: var(--accent2); font: inherit; font-weight: 700;
+  cursor: pointer; padding: 0; text-decoration: underline; white-space: nowrap;
+}
+.tp-voice-catalog-note {
+  font-size: 10.5px; color: var(--green); margin-block-start: 2px; font-weight: 600;
+}
+.tp-amount-words {
+  font-size: 11px; color: var(--accent2); margin-block-start: 3px; min-block-size: 15px; font-weight: 600;
+}
+.tp-amount-words:empty { display: none; }
+.sp-voice-card {
+  padding-block: 10px; padding-inline: 12px; border-radius: 12px;
+  border: 1px dashed var(--accent); background: rgba(124,106,247,.06);
+}
+.vg-progress { margin-block-end: 12px; }
+.vg-progress-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--text2); margin-block-end: 5px;
+}
+.vg-progress-track {
+  inline-size: 100%; block-size: 7px; border-radius: 999px; background: var(--bg3); overflow: hidden;
+}
+.vg-progress-fill {
+  block-size: 100%; background: var(--accent); border-radius: 999px; transition: inline-size .2s;
+}
+.vg-step {
+  padding-block: 9px; padding-inline: 11px; border-radius: 10px; margin-block-end: 8px;
+  border: 1px solid var(--border); background: var(--bg3);
+}
+.vg-step.is-done { border-color: rgba(62,207,142,.38); background: rgba(62,207,142,.06); }
+.vg-step-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vg-step-head > div { flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; }
+.vg-step-head strong { font-size: 12.5px; color: var(--text); }
+.vg-step-head small { font-size: 11px; color: var(--text3); line-height: 1.5; }
+.vg-step-badge {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  inline-size: 26px; block-size: 26px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: rgba(124,106,247,.16); color: var(--accent2);
+}
+.vg-step.is-done .vg-step-badge { background: rgba(62,207,142,.2); color: var(--green); }
+.vg-step textarea { margin-block-start: 8px; }
+.vg-sample-hint { font-size: 11px; color: var(--text3); margin-block-start: 6px; line-height: 1.6; }
