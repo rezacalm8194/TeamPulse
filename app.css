@@ -9481,3 +9481,14 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   .finance-import-overlay .modal { inline-size: 96vw; }
   .finance-import-scroll { max-block-size: 15rem; }
 }
+
+/* Supplier systemic ranking & character stars */
+.sup-name-cell { display: inline-flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.sup-tier-badge { display: inline-flex; align-items: center; gap: .2rem; font-size: .72rem; font-weight: 700; padding-block: .12rem; padding-inline: .45rem; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+.sup-tier-badge.is-gold { background: rgba(245, 197, 66, .16); color: #f5c542; border-color: rgba(245, 197, 66, .4); }
+.sup-tier-badge.is-silver { background: rgba(148, 163, 184, .16); color: #cbd5e1; border-color: rgba(148, 163, 184, .4); }
+.sup-tier-badge.is-bronze { background: rgba(217, 119, 6, .16); color: #f59e0b; border-color: rgba(217, 119, 6, .35); }
+.sup-char-stars { font-size: .72rem; color: #f5c542; letter-spacing: .04em; }
+.sup-rank-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding-block: .5rem; padding-inline: .75rem; margin-block-end: .6rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); }
+.sup-rank-score { font-size: .75rem; color: var(--text2); }
+.sup-rank-reasons { font-size: .78rem; color: var(--text2); }

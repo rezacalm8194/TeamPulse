@@ -560,11 +560,158 @@ function _moneyCell(amount, currency) {
   return `<span class="amount amount-paid">${_moneyLabel(amount, currency || _mainCurrency())}</span>`;
 }
 
+const SUPPLIER_TIER_META = {
+  gold: { icon: '🥇', fa: 'طلایی', cls: 'is-gold' },
+  silver: { icon: '🥈', fa: 'نقره‌ای', cls: 'is-silver' },
+  bronze: { icon: '🥉', fa: 'برنزی', cls: 'is-bronze' },
+};
+
+function _supplierTermsScore(terms) {
+  const t = String(terms || '').trim();
+  if (!t || t === 'نقدی') return 3;
+  if (/۶۰|60|۳۰|30|چکی|اعتباری/.test(t)) return 15;
+  if (/۱۵|15/.test(t)) return 11;
+  if (/۷|7/.test(t)) return 7;
+  return 6;
+}
+
+function _computeSupplierRankings(suppliers, purchases) {
+  const list = Array.isArray(suppliers) ? suppliers : [];
+  const buys = Array.isArray(purchases) ? purchases.filter(p => !p.opening_balance) : [];
+  const bySup = new Map();
+  const itemMinPrice = new Map();
+  const supItemLast = new Map();
+
+  for (const p of buys) {
+    const sid = String(p.supplier_id || '');
+    if (!sid) continue;
+    let st = bySup.get(sid);
+    if (!st) { st = { count: 0, total: 0, lastDate: '', itemIds: new Set() }; bySup.set(sid, st); }
+    st.count += 1;
+    st.total += Number(p.total_amount || 0);
+    const d = String(p.date_jalali || '');
+    if (d && (!st.lastDate || d > st.lastDate)) st.lastDate = d;
+    for (const it of (p.items || [])) {
+      const key = it.type_id ? ('t:' + it.type_id) : ('n:' + String(it.name || '').trim().toLowerCase());
+      const unit = Number(it.unit_price || 0);
+      if (key && key !== 'n:') st.itemIds.add(key);
+      if (unit > 0 && key && key !== 'n:') {
+        const supKey = sid + '|' + key;
+        const prev = supItemLast.get(supKey);
+        if (!prev || d >= prev.date) supItemLast.set(supKey, { price: unit, date: d, key });
+      }
+    }
+  }
+  const itemSupplierCount = new Map();
+  for (const entry of supItemLast.values()) {
+    itemSupplierCount.set(entry.key, (itemSupplierCount.get(entry.key) || 0) + 1);
+    const cur = itemMinPrice.get(entry.key);
+    if (cur == null || entry.price < cur) itemMinPrice.set(entry.key, entry.price);
+  }
+
+  let maxTotal = 0;
+  let maxCount = 0;
+  for (const st of bySup.values()) {
+    if (st.total > maxTotal) maxTotal = st.total;
+    if (st.count > maxCount) maxCount = st.count;
+  }
+
+  const out = new Map();
+  for (const s of list) {
+    const sid = String(s.id);
+    const st = bySup.get(sid) || { count: 0, total: 0, lastDate: '', itemIds: new Set() };
+    const rating = Math.max(0, Math.min(5, Math.round(Number(s.supplier_rating) || 0)));
+    if (st.count === 0 && rating === 0) {
+      out.set(sid, { tier: null, score: 0, rating: 0, reasons: [] });
+      continue;
+    }
+
+    // ۱) حجم و تداوم خرید (۰..۲۵)
+    const volRatio = maxTotal > 0 ? Math.min(1, st.total / maxTotal) : 0;
+    const cntRatio = maxCount > 0 ? Math.min(1, st.count / maxCount) : 0;
+    const volumeScore = st.count > 0 ? Math.round((volRatio * 15) + (cntRatio * 10)) : 0;
+
+    // ۲) قیمت رقابتی (۰..۲۰)
+    let compMatches = 0;
+    let compSum = 0;
+    for (const [supKey, entry] of supItemLast.entries()) {
+      if (!supKey.startsWith(sid + '|')) continue;
+      if ((itemSupplierCount.get(entry.key) || 0) < 2) continue;
+      const best = itemMinPrice.get(entry.key);
+      if (best > 0 && entry.price > 0) {
+        compMatches++;
+        compSum += Math.min(1, best / entry.price);
+      }
+    }
+    const priceScore = compMatches > 0 ? Math.round((compSum / compMatches) * 20) : 10;
+
+    // ۳) شرایط پرداخت (۳..۱۵)
+    const termsScore = _supplierTermsScore(s.payment_terms);
+
+    // ۴) تنوع اقلام و فعالیت (۰..۱۰)
+    const varietyScore = Math.min(10, (st.count > 0 ? 4 : 0) + Math.min(6, st.itemIds.size * 2));
+
+    // ۵) شخصیت و خوش‌قولی (۰..۳۰) — اگر ثبت نشده باشد، ۷۰ امتیاز دیگر به ۱۰۰ نرمال می‌شوند
+    const base70 = volumeScore + priceScore + termsScore + varietyScore;
+    let score = 0;
+    if (rating > 0) {
+      const charMap = [0, 0, 7, 16, 24, 30];
+      score = Math.min(100, base70 + charMap[rating]);
+    } else {
+      score = Math.min(100, Math.round((base70 / 70) * 100));
+    }
+
+    const reasons = [];
+    if (rating >= 4) reasons.push(rating === 5 ? 'شخصیت و خوش‌قولی عالی' : 'خوش‌قول و قابل اعتماد');
+    else if (rating === 1 || rating === 2) reasons.push('نیاز به احتیاط در خوش‌قولی');
+    if (termsScore >= 11) reasons.push('شرایط پرداخت ' + String(s.payment_terms || '').trim());
+    if (compMatches > 0 && priceScore >= 17) reasons.push('قیمت رقابتی');
+    if (st.count >= 3 || (maxTotal > 0 && st.total >= maxTotal * 0.5)) reasons.push('همکاری مستمر');
+
+    let tier = score >= 72 ? 'gold' : score >= 48 ? 'silver' : 'bronze';
+    // تأمین‌کننده با امتیاز شخصیت ۱ یا ۲ هیچ‌وقت طلایی یا نقره‌ای نمی‌شود
+    if (rating === 1 || rating === 2) tier = 'bronze';
+
+    out.set(sid, { tier, score, rating, reasons });
+  }
+  return out;
+}
+
+function _supplierTierBadgeHtml(rank) {
+  if (!rank) return '';
+  const meta = rank.tier ? SUPPLIER_TIER_META[rank.tier] : null;
+  const stars = rank.rating > 0 ? `<span class="sup-char-stars" title="شخصیت و خوش‌قولی: ${fa(rank.rating)} از ۵">${'★'.repeat(rank.rating)}</span>` : '';
+  if (!meta) return stars;
+  const tip = [
+    `رتبه ${meta.fa} (امتیاز ${fa(rank.score)} از ۱۰۰)`,
+    ...(rank.reasons || []),
+  ].join(' · ');
+  return `<span class="sup-tier-badge ${meta.cls}" title="${escapeHtml(tip)}">${meta.icon} ${meta.fa}</span>${stars}`;
+}
+
+let _suppliersTierFilter = '';
+let _suppliersSortBy = 'rank';
+
+function _setSuppliersTierFilter(val) {
+  _suppliersTierFilter = String(val || '');
+  renderSuppliers();
+}
+
+function _setSuppliersSortBy(val) {
+  _suppliersSortBy = val === 'name' ? 'name' : 'rank';
+  renderSuppliers();
+}
+
 function _renderSuppliersTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  let suppliers = _suppliersForFinance();
+  const allSuppliers = _suppliersForFinance();
+  const rankings = _computeSupplierRankings(allSuppliers, _db.purchases || []);
+  let suppliers = allSuppliers;
   if (_suppliersCategoryFilter) {
     suppliers = suppliers.filter(s => String(s.supplier_category || '') === _suppliersCategoryFilter);
+  }
+  if (_suppliersTierFilter) {
+    suppliers = suppliers.filter(s => (rankings.get(String(s.id))?.tier || '') === _suppliersTierFilter);
   }
   if (q) {
     suppliers = suppliers.filter(s => {
@@ -572,16 +719,32 @@ function _renderSuppliersTab(search) {
       return blob.includes(q);
     });
   }
-  suppliers = suppliers.slice().sort((a, b) => _supplierDisplayName(a).localeCompare(_supplierDisplayName(b), 'fa'));
+  suppliers = suppliers.slice().sort((a, b) => {
+    if (_suppliersSortBy === 'rank') {
+      const ra = rankings.get(String(a.id))?.score || 0;
+      const rb = rankings.get(String(b.id))?.score || 0;
+      if (rb !== ra) return rb - ra;
+    }
+    return _supplierDisplayName(a).localeCompare(_supplierDisplayName(b), 'fa');
+  });
   const slice = _visibleSuppliersSlice('suppliers', suppliers);
   const showMoney = _suppliersSeeMoney();
-  const colSpan = showMoney ? 8 : 5;
 
   let html = `${suppliersTabsHtml('suppliers')}<div class="table-card tbl-responsive supplier-list-table">
     <div class="table-header payments-history-header" style="flex-wrap:wrap;gap:8px">
       <span class="title">🏭 تامین‌کنندگان (${fa(suppliers.length)} نفر)</span>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <select class="form-select" style="min-width:140px" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter)}</select>
+        <select class="form-select" style="min-inline-size:120px" aria-label="فیلتر رتبه" onchange="_setSuppliersTierFilter(this.value)">
+          <option value="" ${_suppliersTierFilter === '' ? 'selected' : ''}>همه رتبه‌ها</option>
+          <option value="gold" ${_suppliersTierFilter === 'gold' ? 'selected' : ''}>🥇 طلایی</option>
+          <option value="silver" ${_suppliersTierFilter === 'silver' ? 'selected' : ''}>🥈 نقره‌ای</option>
+          <option value="bronze" ${_suppliersTierFilter === 'bronze' ? 'selected' : ''}>🥉 برنزی</option>
+        </select>
+        <select class="form-select" style="min-inline-size:120px" aria-label="مرتب‌سازی" onchange="_setSuppliersSortBy(this.value)">
+          <option value="rank" ${_suppliersSortBy === 'rank' ? 'selected' : ''}>بهترین رتبه</option>
+          <option value="name" ${_suppliersSortBy === 'name' ? 'selected' : ''}>حروف الفبا</option>
+        </select>
+        <select class="form-select" style="min-inline-size:130px" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter)}</select>
         <button class="btn btn-primary btn-sm" type="button" title="افزودن تامین‌کننده" onclick="openAddSupplierStudent()">+</button>
       </div>
     </div>`;
@@ -596,8 +759,9 @@ function _renderSuppliersTab(search) {
     </tr></thead><tbody>`;
     for (const s of slice.rows) {
       const sum = _supplierListSummary(s.id);
+      const rank = rankings.get(String(s.id));
       html += `<tr>
-        <td data-label="نام" style="font-weight:500"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${Number(s.id)})">${escapeHtml(_supplierDisplayName(s))}</button></td>
+        <td data-label="نام" style="font-weight:500"><div class="sup-name-cell"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${Number(s.id)})">${escapeHtml(_supplierDisplayName(s))}</button>${_supplierTierBadgeHtml(rank)}</div></td>
         <td data-label="دسته">${escapeHtml(s.supplier_category || '—')}</td>
         <td data-label="تماس" style="font-size:12px;color:var(--text2)">${escapeHtml(s.phone || '—')}${s.contact_name ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(s.contact_name)}</div>` : ''}</td>
         <td data-label="شرایط پرداخت" style="font-size:12px;color:var(--text2)">${escapeHtml(s.payment_terms || '—')}</td>
@@ -2094,8 +2258,23 @@ function _supplierInsightsHtml(supplierId) {
       </div>`
     : '';
 
+  const rankMap = typeof _computeSupplierRankings === 'function' && typeof _suppliersForFinance === 'function'
+    ? _computeSupplierRankings(_suppliersForFinance(), _db.purchases || []) : new Map();
+  const rank = rankMap.get(String(supplierId));
+  const rankBannerHtml = rank && (rank.tier || rank.rating > 0)
+    ? `<div class="sup-rank-banner">
+        <div class="sup-name-cell">${_supplierTierBadgeHtml(rank)}${rank.score ? `<span class="sup-rank-score">امتیاز ${fa(rank.score)} از ۱۰۰</span>` : ''}</div>
+        ${rank.reasons?.length ? `<div class="sup-rank-reasons">${rank.reasons.map(escapeHtml).join(' · ')}</div>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierForm(${Number(supplierId)})">★ ویرایش امتیاز شخصیت</button>
+      </div>`
+    : `<div class="sup-rank-banner">
+        <span class="sup-rank-reasons">هنوز امتیاز شخصیت و خوش‌قولی ثبت نشده است.</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierForm(${Number(supplierId)})">★ ثبت امتیاز شخصیت</button>
+      </div>`;
+
   return `<section class="detail-section supplier-insights" id="supplier-insights-box">
     <h3>📊 ${t('تحلیل خرید از این تأمین‌کننده (داخلی)', 'Supplier buying analysis (internal)')}</h3>
+    ${rankBannerHtml}
     ${highlightHtml}
     ${termHtml}
     ${compHtml}
@@ -2104,14 +2283,13 @@ function _supplierInsightsHtml(supplierId) {
 }
 
 async function openSupplierTransactions(supplierId) {
-  if (!allStudents.length && window.api?.students?.getAll) {
-    allStudents = await window.api.students.getAll();
-  }
   await Promise.all([
-    _ensureCompleteBusinessParts(['purchases']),
+    _ensureCompleteBusinessParts(['students', 'purchases']),
     _ensureDocumentParts(['package_types']),
   ]);
-  const s = allStudents.find(x => String(x.id) === String(supplierId));
+  const s = (_suppliersForFinance() || []).find(x => String(x.id) === String(supplierId))
+    || (_db.students || []).find(x => String(x.id) === String(supplierId))
+    || allStudents.find(x => String(x.id) === String(supplierId));
   if (!s || !_isSupplierStudent(s)) {
     showToast('تامین‌کننده پیدا نشد', 'error');
     return;
@@ -2197,8 +2375,9 @@ function openSupplierForm(id) {
   const cats = [...new Set((_db.students || []).map(x => String(x.supplier_category || '').trim()).filter(Boolean))];
   const terms = String(s?.payment_terms || 'نقدی');
   const rating = Number(s?.supplier_rating) || 0;
-  const ratingOpts = [0, 1, 2, 3, 4, 5].map(n =>
-    `<option value="${n}" ${rating === n ? 'selected' : ''}>${n ? '★'.repeat(n) : 'بدون امتیاز'}</option>`).join('');
+  const ratingLabels = ['بدون امتیاز', '★ خیلی ضعیف (پیشنهاد نمی‌شود)', '★★ ضعیف / بدقول', '★★★ معمولی', '★★★★ خوب و قابل اعتماد', '★★★★★ عالی (بسیار خوش‌قول و منصف)'];
+  const ratingOpts = [0, 5, 4, 3, 2, 1].map(n =>
+    `<option value="${n}" ${rating === n ? 'selected' : ''}>${ratingLabels[n]}</option>`).join('');
   openModal(editing ? 'ویرایش تامین‌کننده' : 'تامین‌کننده جدید', `
     <div class="form-grid">
       <div class="form-group full">
@@ -2227,7 +2406,7 @@ function openSupplierForm(id) {
         <textarea class="form-textarea" id="sf-desc" rows="2" placeholder="آدرس، کالاهای اصلی، شماره حساب یا هر نکته‌ای">${escapeHtml(s?.description || '')}</textarea>
       </div>
       <div class="form-group">
-        <label class="form-label">امتیاز همکاری</label>
+        <label class="form-label">شخصیت و خوش‌قولی</label>
         <select class="form-select" id="sf-rating">${ratingOpts}</select>
       </div>
       <div class="form-group" style="justify-content:flex-end">
