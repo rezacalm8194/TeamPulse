@@ -206,7 +206,7 @@ function hasExplicitKnowledgeDeletion(data, key, id) {
     && Object.prototype.hasOwnProperty.call(map, String(id));
 }
 
-const FINANCE_IMPORT_DELETE_COLLECTIONS = ['expenses', 'payments', 'reminders', 'students'];
+const FINANCE_IMPORT_DELETE_COLLECTIONS = ['expenses', 'payments', 'reminders', 'students', 'packages', 'purchases', 'wallet_tx'];
 
 function hasExplicitFinanceImportDeletion(data, key, row) {
   if (!FINANCE_IMPORT_DELETE_COLLECTIONS.includes(key)) return false;
