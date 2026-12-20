@@ -9134,3 +9134,44 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .vg-step .tp-voice-field { margin-block-start: 8px; }
 .vg-step textarea { margin-block-start: 0; padding-inline-end: 46px; }
 .vg-sample-hint { font-size: 11px; color: var(--text3); margin-block-start: 8px; line-height: 1.6; }
+
+/* ── انبار و موجودی (فاز ۱) ── */
+.stock-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding-block: 2px; padding-inline: 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent;
+}
+.stock-badge.is-ok { color: var(--green); background: rgba(62,207,142,.1); border-color: rgba(62,207,142,.3); }
+.stock-badge.is-low { color: var(--amber); background: rgba(245,166,35,.1); border-color: rgba(245,166,35,.35); }
+.stock-badge.is-out { color: var(--red); background: rgba(240,82,82,.1); border-color: rgba(240,82,82,.35); }
+.stock-list { display: flex; flex-direction: column; }
+.stock-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+  padding-block: 10px; padding-inline: 12px; border-block-end: 1px solid var(--border);
+}
+.stock-row:last-child { border-block-end: 0; }
+.stock-row.is-out { border-inline-start: 3px solid var(--red); }
+.stock-row.is-low { border-inline-start: 3px solid var(--amber); }
+.stock-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stock-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stock-row-meta { color: var(--text3); font-size: 11px; }
+.stock-row-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.stock-candidates { padding-block: 12px; padding-inline: 12px; border-block-start: 1px dashed var(--border); }
+.stock-candidates-title { font-size: 12px; color: var(--text3); margin-block-end: 8px; }
+.stock-candidates-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.stock-adjust-now, .stock-kardex-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block-end: 12px; }
+.stock-adjust-hint { font-size: 12px; color: var(--text3); margin: 0; }
+.stock-kardex-wrap { max-height: 60vh; overflow-y: auto; }
+.stock-kardex-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.stock-kardex-table th, .stock-kardex-table td { padding-block: 6px; padding-inline: 6px; border-block-end: 1px solid var(--border); text-align: start; vertical-align: top; }
+.stock-kardex-table td small { display: block; color: var(--text3); font-size: 11px; }
+.stock-kardex-table tr.is-in .stock-kardex-delta { color: var(--green); }
+.stock-kardex-table tr.is-out .stock-kardex-delta { color: var(--red); }
+.stock-kardex-delta, .stock-kardex-after { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 768px) {
+  .stock-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .stock-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-inline: 10px; }
+  .stock-row-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .stock-row-actions .btn { flex: 1 1 auto; }
+  .stock-kardex-table th, .stock-kardex-table td { padding-inline: 4px; }
+}

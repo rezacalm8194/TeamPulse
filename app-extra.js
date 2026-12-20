@@ -534,12 +534,34 @@ function openDashboardCommitments() {
 }
 
 function _dashboardAlertActionLabel(item) {
+  if (item?.kind === 'stock') return 'انبار';
   return item?.kind === 'expense' ? 'جزئیات' : 'پرداخت';
+}
+
+async function _openDashboardStockAlert() {
+  try { if (typeof _tpEnsureChunk === 'function') await _tpEnsureChunk('app-suppliers.js'); } catch (e) { /* offline */ }
+  if (typeof openStockTab === 'function') return openStockTab('alert');
+  currentPage = 'suppliers';
+  return renderPage();
+}
+
+// هشدار انبار: کالاهایی که به نقطه سفارش رسیده‌اند یا ناموجودند.
+function _dashboardStockAlert() {
+  if (typeof _stockStatus !== 'function') return null;
+  const tracked = (_db?.package_types || []).filter(pt => pt && pt.track_stock === true);
+  if (!tracked.length) return null;
+  const low = tracked.filter(pt => _stockStatus(pt) === 'low');
+  const out = tracked.filter(pt => _stockStatus(pt) === 'out');
+  if (!low.length && !out.length) return null;
+  const names = [...out, ...low].slice(0, 3).map(pt => pt.label).filter(Boolean).join('، ');
+  const parts = [out.length ? `${fa(out.length)} ناموجود` : '', low.length ? `${fa(low.length)} رو به اتمام` : ''].filter(Boolean).join(' · ');
+  return { kind: 'stock', title: '📦 موجودی انبار', detail: `${parts}${names ? ` · ${names}` : ''}`, urgent: out.length > 0 };
 }
 
 function runDashboardAlertAction(index) {
   const item = (window._dashboardFinanceAlerts || [])[index];
   if (!item) return;
+  if (item.kind === 'stock') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert(); }
   if (item.kind === 'customer') return openDashboardCustomerAccount(item.id);
   if (item.kind === 'staff') return openStaffPayment(item.id, item.name || '');
   return openExpenseManager();
@@ -2417,7 +2439,8 @@ async function _paintDashboard(syncing) {
     ...(customerDueAlerts||[]).map(item=>({kind:'customer',title:`پرداخت ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.studentId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
     ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
     ...(expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
-    ...(previousMonthExpenses>0&&expenseChangePercent>=20?[{kind:'expense',title:'افزایش هزینه ماهانه',detail:`هزینه‌ها ${fa(expenseChangePercent)}٪ بیشتر از ماه قبل شده‌اند`,urgent:true}]:[])
+    ...(previousMonthExpenses>0&&expenseChangePercent>=20?[{kind:'expense',title:'افزایش هزینه ماهانه',detail:`هزینه‌ها ${fa(expenseChangePercent)}٪ بیشتر از ماه قبل شده‌اند`,urgent:true}]:[]),
+    ...(()=>{const a=_dashboardStockAlert();return a?[a]:[];})()
   ];
   window._dashboardFinanceAlerts = financialAlerts;
   const urgentAlerts = financialAlerts.filter(item => item.urgent);
