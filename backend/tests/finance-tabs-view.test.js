@@ -42,7 +42,7 @@ test('کل دریافتی uses sum of all toman payments', () => {
 test('account balance table omits status column', () => {
   assert.match(app, /accountBalanceView/);
   assert.match(finance, /accountBalanceView: true/);
-  assert.match(app, /const statusTh = accountBalanceView \? '' : '<th>وضعیت<\/th>'/);
+  assert.match(app, /studentAccountBalanceHtml\(s\.balance\)/);
   assert.match(finance, /familyGroupsSectionHtml\(families, search = '', \{ showWalletColumn/);
   assert.match(finance, /accountBalanceView: true/);
 });

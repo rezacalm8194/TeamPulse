@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbbd9b67b38';
+const TP_ASSET_V = 'tp70dcf513ce';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13956,7 +13956,7 @@ function studentAccountNameCellHtml(s, i) {
           </div>`;
 }
 function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false, extraColumns = [] } = {}) {
-  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0) + (accountBalanceView ? 0 : 1);
+  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0);
   if (filtered.length === 0) {
     return `<tr><td colspan="${colSpan}"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></td></tr>`;
   }
@@ -13964,22 +13964,20 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
   return filtered.map((s, i) => {
     const tableMenuId = `${menuPrefix}-table-menu-${s.id}`;
     const balanceTd = financeReady
-      ? (accountBalanceView ? `${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}` : `${balanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`)
+      ? `${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`
       : '—';
     const walletTd = showWalletColumn
       ? `<td>${financeReady ? (s.wallet > 0 ? `<span class="wallet-badge">👛 ${fmt(s.wallet)}</span>` : '<span class="wallet-badge empty">—</span>') : '—'}</td>`
       : '';
-    const statusTd = accountBalanceView ? '' : `<td>${financeReady ? statusHtml(s.balance) : '—'}</td>`;
     return `<tr>
         <td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
         ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" title="${escapeHtml(v)}"><bdi>${escapeHtml(v || '—')}</bdi></td>`; }).join('')}
         <td class="stu-pkgs-cell">${financeReady ? pkgTagsHtml(s.packages) : '—'}</td>
-        <td>${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
-        <td>${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
+        <td class="stu-num-cell">${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
+        <td class="stu-num-cell">${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
         ${walletTd}
-        <td>${balanceTd}</td>
-        ${statusTd}
-        <td>${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView, canAddSession)}</td>
+        <td class="stu-num-cell">${balanceTd}</td>
+        <td class="stu-actions-cell">${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView, canAddSession)}</td>
       </tr>`;
   }).join('');
 }
@@ -14088,7 +14086,6 @@ function studentAccountOverviewHtml(students, filtered, {
     ? moreButtonHtml
     : (view.remaining > 0 ? `<button type="button" class="todo-show-more" onclick="_studentShowMoreList()">نمایش بیشتر · ${fa(view.remaining)} مورد باقی‌مانده</button>` : '');
   const walletTh = showWalletColumn ? '<th>کیف پول</th>' : '';
-  const statusTh = accountBalanceView ? '' : '<th>وضعیت</th>';
   const tableOpts = { showWalletColumn, accountBalanceView, extraColumns };
   return `
   <div class="stats-row stu-stats-row">
@@ -14123,7 +14120,6 @@ function studentAccountOverviewHtml(students, filtered, {
           <th>پرداخت‌شده</th>
           ${walletTh}
           <th>مانده حساب</th>
-          ${statusTh}
           <th>عملیات</th>
         </tr>
       </thead>
@@ -20562,8 +20558,14 @@ function customerContactHistory(s) {
 function customerFollowupSummary(s) {
   if (s.archived) return '';
   const latest = customerContactHistory(s)[0];
-  return `<div class="mstu-family">${escapeHtml(customerState(s))} · ${escapeHtml(customerNextFollowup(s))}</div>
-    ${latest ? `<div class="mstu-family">آخرین ارتباط · ${escapeHtml(studentIsoJalali(latest.at))} · ${escapeHtml(latest.result)}</div>` : ''}`;
+  const hasScheduled = !!followupBucket(s.next_activity_date);
+  const state = customerState(s);
+  const line1Parts = [];
+  if (state && state !== 'فعال') line1Parts.push(state);
+  if (hasScheduled) line1Parts.push(customerNextFollowup(s));
+  const line1 = line1Parts.length ? `<div class="mstu-family">${escapeHtml(line1Parts.join(' · '))}</div>` : '';
+  const line2 = latest ? `<div class="mstu-family">آخرین ارتباط · ${escapeHtml(studentIsoJalali(latest.at))} · ${escapeHtml(latest.result)}</div>` : '';
+  return line1 + line2;
 }
 function customerFollowupSection(s) {
   const id = Number(s.id);
