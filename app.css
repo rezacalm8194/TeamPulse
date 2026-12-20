@@ -9461,9 +9461,13 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 
 /* Finance history import */
 .finance-import-overlay .modal { inline-size: min(94vw, 880px); max-inline-size: 880px; }
-.finance-import, .finance-import [data-panel], .finance-import [data-expense-controls] { display: grid; gap: .75rem; }
+.finance-import, .finance-import [data-panel], .finance-import [data-expense-controls], .finance-import [data-controls] { display: grid; gap: .75rem; }
 .finance-import [hidden] { display: none; }
 .finance-import-actions, .finance-import-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.finance-import-tabs { overflow-x: auto; flex-wrap: nowrap; padding-block-end: .2rem; }
+.finance-import-tabs .btn { flex: 0 0 auto; white-space: nowrap; }
+.finance-import-check { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
+.finance-import-hint { margin-block: 0; font-size: .82rem; color: var(--text2); padding-inline: .25rem; }
 .finance-import-fields > label { flex: 1 1 9rem; min-inline-size: 0; }
 .finance-import input[type="file"] { display: block; max-inline-size: 100%; }
 .finance-import-scroll { overflow: auto; max-block-size: 19rem; min-inline-size: 0; }
