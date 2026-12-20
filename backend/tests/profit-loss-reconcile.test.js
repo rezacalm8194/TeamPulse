@@ -38,7 +38,7 @@ const makeDateService = () => ({
   monthNames: () => ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'],
   monthOf: (d) => {
     const m = String(d || '').match(/^(\d{4})\/(\d{1,2})/);
-    return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+    return m ? { y: Number(m[1]), m: Number(m[2]) } : null;
   },
   inMonth: (d, ref) => {
     const m = String(d || '').match(/^(\d{4})\/(\d{1,2})/);

@@ -102,8 +102,8 @@ test('studentAccountMetaHtml renders clickable tel: link and _paintStudentsUi us
 
   const paintFn = extractFn(appJs, '_paintStudentsUi');
   assert.match(paintFn, /openStudentsToolsSheet\(\)/);
-  assert.match(paintFn, /class="stu-sub-actions"/);
-  assert.match(paintFn, /_myOpenCustomerFollowupsCount/);
+  assert.doesNotMatch(paintFn, /class="stu-sub-actions"/);
+  assert.match(extractFn(appJs, 'studentAccountChipBarHtml'), /_myOpenCustomerFollowupsCount/);
 
   const idx = appCss.indexOf('.home-hero-top');
   assert.notEqual(idx, -1);

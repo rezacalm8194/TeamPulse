@@ -75,6 +75,7 @@ function suppliersInlineSearchHtml(search, placeholder) {
 
 function suppliersTabsHtml(tab) {
   const tabs = [['catalog', '📦 کالا و خدمات']];
+  if (typeof _stockTabVisible === 'function' && _stockTabVisible()) tabs.push(['stock', '🏬 انبار و موجودی']);
   if (_suppliersModuleOn()) {
     tabs.push(
       ['suppliers', '🏭 تأمین‌کنندگان'],
@@ -106,12 +107,15 @@ function supplierAccountTabsHtml(tab) {
 function suppliersTopbarHtml(tab, search) {
   if (tab === 'catalog') {
     return `${suppliersInlineSearchHtml(search, 'جستجو در کالاها و خدمات…')}
+      <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
       <button class="btn btn-primary" type="button" onclick="_supFocusNewCatalogItem()"><span class="btn-icon">+</span><span> کالا / خدمت جدید</span></button>`;
   }
   if (tab === 'suppliers') {
     return `${suppliersInlineSearchHtml(search, 'جستجو با نام تامین‌کننده…')}
       <button class="btn btn-primary" type="button" onclick="openAddSupplierStudent()"><span class="btn-icon">+</span><span> تامین‌کننده جدید</span></button>`;
   }
+  if (tab === 'stock') return `${suppliersInlineSearchHtml(search, 'جستجو در کالاهای انبار…')}
+      <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>`;
   if (tab === 'buys' || tab === 'payments' || tab === 'debts') {
     const ph = tab === 'payments' ? 'جستجو در پرداخت‌ها…' : tab === 'buys' ? 'جستجو در خریدها…' : 'جستجو در بدهی‌ها…';
     return suppliersInlineSearchHtml(search, ph);
@@ -285,7 +289,7 @@ function _toggleSupCatToolsMenu(ev) {
 }
 
 function _setSuppliersCatalogFilter(filter) {
-  const allowed = ['all', 'service', 'product', 'noprice', 'lowmargin'];
+  const allowed = ['all', 'service', 'product', 'noprice', 'lowmargin', 'stock_alert'];
   _suppliersCatalogFilter = allowed.includes(filter) ? filter : 'all';
   _suppliersListRenderKey = '';
   return renderSuppliers(currentSuppliersSearch());
@@ -330,8 +334,47 @@ async function _deleteCatalogItem(id) {
     showToast(res?.error || 'این مورد در سوابق استفاده شده و قابل حذف نیست', 'error');
     return;
   }
+  _supCatSelectedIds.delete(String(id));
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('حذف شد ✓', 'success');
+  await renderSuppliers(currentSuppliersSearch());
+}
+
+async function _deleteSelectedCatalogItems() {
+  const ids = [..._supCatSelectedIds];
+  if (!ids.length) return;
+  const deletable = [];
+  const locked = [];
+  for (const idStr of ids) {
+    const pt = (PKG_TYPES || []).find(x => String(x.id) === idStr);
+    if (!pt) continue;
+    const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : false;
+    if (hasRefs) locked.push(pt);
+    else deletable.push(pt);
+  }
+  if (!deletable.length) {
+    showToast('موارد انتخاب‌شده در سوابق فروش یا خرید استفاده شده‌اند و برای حفظ آمار قابل حذف نیستند', 'error');
+    return;
+  }
+  const msg = locked.length
+    ? `${fa(deletable.length)} مورد بدون سابقه حذف شود؟ (${fa(locked.length)} مورد دارای سابقه فروش/خرید حفظ می‌شوند)`
+    : `${fa(deletable.length)} مورد انتخاب‌شده حذف شود؟`;
+  if (!await tpConfirm(msg, { danger: true })) return;
+  let removed = 0;
+  for (const pt of deletable) {
+    const res = await window.api.packageTypes.delete(pt.id);
+    if (res?.ok) {
+      removed++;
+      _supCatSelectedIds.delete(String(pt.id));
+    }
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  showToast(
+    locked.length
+      ? `${fa(removed)} مورد حذف شد ✓ (${fa(locked.length)} مورد دارای سابقه حفظ شد)`
+      : `${fa(removed)} مورد حذف شد ✓`,
+    'success'
+  );
   await renderSuppliers(currentSuppliersSearch());
 }
 
@@ -346,8 +389,8 @@ async function _mergeCatalogDuplicatesFromHub() {
 
 function _tpSuppliersTab(tab, keepSearch) {
   const next = tab || 'catalog';
-  if (!['catalog', 'suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
-  _suppliersTab = (!_suppliersModuleOn() && next !== 'catalog') ? 'catalog' : next;
+  if (!['catalog', 'stock', 'suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
+  _suppliersTab = (!_suppliersModuleOn() && next !== 'catalog' && next !== 'stock') ? 'catalog' : next;
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
   if (currentPage === 'suppliers') renderSuppliers(search);
@@ -493,6 +536,7 @@ function _purchaseRowActionsHtml(p) {
     <button class="row-menu-btn" type="button" aria-label="عملیات خرید" aria-haspopup="menu" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
     <div class="row-menu-panel" id="${menuId}" role="menu">
       <div class="row-menu-item" role="menuitem" onclick="openSupplierPurchaseModal(${Number(p.supplier_id) || 'null'}, ${Number(p.id)})">✏️ ویرایش</div>
+      <div class="row-menu-item" role="menuitem" onclick="openSupplierOrderShareModal(${Number(p.id)})">📤 ارسال سفارش به تأمین‌کننده</div>
       <div class="row-menu-divider"></div>
       <div class="row-menu-item danger" role="menuitem" onclick="deleteSupplierPurchase(${Number(p.id)})">🗑 حذف</div>
     </div>
@@ -891,6 +935,7 @@ async function _renderSuppliersCatalogTab(search) {
     if (activeFilter === 'product') return row.kind === 'product';
     if (activeFilter === 'noprice') return !(row.price > 0);
     if (activeFilter === 'lowmargin') return !!row.marginState.rowClass;
+    if (activeFilter === 'stock_alert') return ['low', 'out'].includes(_stockStatus(row.pt));
     return true;
   }), activeSort);
 
@@ -953,6 +998,7 @@ async function _renderSuppliersCatalogTab(search) {
     ['product', `📦 کالاها (${fa(productCount)})`],
     ['noprice', `بدون قیمت (${fa(noPriceCount)})`],
     ...(lastBuys.size > 0 && canFinance ? [['lowmargin', `⚠️ سود پایین (${fa(lowMarginCount)})`]] : []),
+    ...((PKG_TYPES || []).some(pt => pt?.track_stock === true) ? [['stock_alert', `⚠️ رو به اتمام / ناموجود (${fa((PKG_TYPES || []).filter(pt => ['low', 'out'].includes(_stockStatus(pt))).length)})`]] : []),
   ].map(([k, lbl]) => `<button type="button" class="chip${activeFilter === k ? ' active' : ''}" onclick="_setSuppliersCatalogFilter('${k}')">${lbl}</button>`).join('');
 
   const categoriesDatalistHtml = `<datalist id="sup-cat-categories-list">${categories.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist>`;
@@ -1041,7 +1087,7 @@ async function _renderSuppliersCatalogTab(search) {
       <div class="service-price-amount">
         <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
       </div>
-      ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<span class="sup-cat-lock" title="در سوابق فروش استفاده شده">🔒</span>'}
+      ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
         ${kindBadge}
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
@@ -1049,7 +1095,7 @@ async function _renderSuppliersCatalogTab(search) {
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
         </span>
-        ${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${quickBuyBtn}
+        ${_stockBadgeHtml(pt)}${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${_stockToggleHtml(pt, kind)}${quickBuyBtn}
       </div>
       ${marginState.html}
     </div>`;
@@ -1077,6 +1123,7 @@ async function _renderSuppliersCatalogTab(search) {
     : '';
 
   return `${suppliersTabsHtml('catalog')}
+    ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
     ${undoBannerHtml}
     ${kpiHtml}
     ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('catalog') : ''}
@@ -1101,6 +1148,7 @@ async function _renderSuppliersCatalogTab(search) {
               <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
               ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
               <div class="sup-tools-group-label">اکسل و اشتراک</div>
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از هلو و اکسل</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
@@ -1126,9 +1174,11 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-primary btn-sm sup-bulk-service-btn" onclick="_applySupCatBulkKind('service')">✨ خدمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkKind('')">بدون نوع</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkCategoryModal()">📁 دسته‌بندی</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkTrackStock(true)">📦 پیگیری موجودی</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkPriceUpdateModal([..._supCatSelectedIds])">⚡ تغییر قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkAutoSkuModal([..._supCatSelectedIds])">🏷 کدگذاری</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal([..._supCatSelectedIds])">📋 لیست قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm sup-cat-del" onclick="_deleteSelectedCatalogItems()">🗑 حذف</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
         </div>
       </div>
@@ -1139,7 +1189,7 @@ async function _renderSuppliersCatalogTab(search) {
 async function renderSuppliers(search) {
   if (currentPage !== 'suppliers') return;
   let tab = _suppliersTab || 'catalog';
-  if (!_suppliersModuleOn() && tab !== 'catalog') {
+  if (!_suppliersModuleOn() && tab !== 'catalog' && tab !== 'stock') {
     tab = 'catalog';
     _suppliersTab = 'catalog';
   }
@@ -1159,7 +1209,10 @@ async function renderSuppliers(search) {
   }
 
   try {
-    if (tab === 'catalog') {
+    if (tab === 'stock') {
+      if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves']);
+      if (_suppliersModuleOn() && typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'purchases']);
+    } else if (tab === 'catalog') {
       await _tpEnsureChunk('app-finance.js');
       if (typeof _ensureCompleteBusinessParts === 'function') {
         await _ensureCompleteBusinessParts(['packages', 'reminders', 'students', ...(_suppliersModuleOn() ? ['purchases'] : [])]);
@@ -1184,6 +1237,7 @@ async function renderSuppliers(search) {
 
   let html = '';
   if (tab === 'catalog') html = await _renderSuppliersCatalogTab(search);
+  else if (tab === 'stock') html = await _renderSuppliersStockTab(search);
   else if (tab === 'suppliers') html = _renderSuppliersTab(search);
   else if (tab === 'buys') html = await _renderSuppliersBuysTab(search);
   else if (tab === 'payments') html = _renderSuppliersPaymentsTab(search);
@@ -1202,6 +1256,7 @@ async function renderSuppliers(search) {
   }
 
   setContent(html);
+  if (typeof _highlightScannedRow === 'function') _highlightScannedRow();
   if (tab === 'debts' || tab === 'payments') {
     _tpEnsureChunk('app-partylinks.js').then(() => window._plUpdateSupplierInboxCount?.()).catch(() => {});
   }
@@ -1412,7 +1467,13 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
   const sid = supplierId || suppliers[0].id;
   const supplier = suppliers.find(s => String(s.id) === String(sid)) || suppliers[0];
   let defaultItems = [{ name: '', qty: 1, unit_price: '' }];
-  if (!editing && preset?.type_id != null) {
+  if (!editing && Array.isArray(preset?.items) && preset.items.length) {
+    defaultItems = preset.items.map(it => {
+      const pt = it?.type_id != null ? (_db.package_types || []).find(t => String(t.id) === String(it.type_id)) : null;
+      return { ...(pt ? { type_id: pt.id } : {}), name: it?.name || pt?.label || '', unit: it?.unit || pt?.unit || 'count',
+        qty: Number(it?.qty) > 0 ? Number(it.qty) : 1, unit_price: Number(it?.unit_price) > 0 ? Number(it.unit_price) : '' };
+    });
+  } else if (!editing && preset?.type_id != null) {
     const pt = (_db.package_types || []).find(t => String(t.id) === String(preset.type_id));
     if (pt) {
       defaultItems = [{ type_id: pt.id, name: pt.label || '', unit: pt.unit || 'count', unit_label: pt.unit_label || '', qty: 1, unit_price: '' }];
@@ -1456,7 +1517,8 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       <div class="form-group full">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
           <label class="form-label" style="margin:0">اقلام خرید</label>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="_addSupplierPurchaseItemRow()">+ ردیف</button>
+          <span class="sp-items-actions"><button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanSupplierPurchaseBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷 بارکد</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_addSupplierPurchaseItemRow()">+ ردیف</button></span>
         </div>
         <div id="sp-items" data-purchase="${editing ? Number(purchaseId) : ''}">${itemsHtml}</div>
       </div>
@@ -1486,6 +1548,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
     </div>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveSupplierPurchase(${editing ? Number(purchaseId) : 'null'})` },
+    { label: '📤 ارسال سفارش', cls: 'btn-ghost btn-sm', action: 'openSupplierOrderShareModal()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -1497,6 +1560,225 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
   });
   _refreshSupplierPurchaseItems();
   _recalcSupplierPurchaseTotal();
+}
+
+function _supplierOrderDetails(purchase, supplier, branding, packageTypes) {
+  const products = new Map(packageTypes.map(type => [String(type.id), type]));
+  const items = (Array.isArray(purchase.items) ? purchase.items : []).map(item => {
+    const type = products.get(String(item.type_id));
+    const unit = _pkgTypeUnitLabel(item) || (item.unit !== 'custom' && item.unit) || _pkgTypeUnitLabel(type) || 'عدد';
+    return {
+      name: String(item.name || type?.label || '').trim(),
+      qty: Number(item.qty),
+      unit,
+      sku: String(type?.sku ?? '').trim(),
+    };
+  }).filter(item => item.name || item.qty > 0);
+  return {
+    store: branding.name,
+    phone: branding.phone,
+    date: purchase.date_jalali || '—',
+    supplier: supplier ? _supplierDisplayName(supplier) : purchase.supplier_name || '—',
+    items,
+  };
+}
+
+function _supplierOrderText(order, { codeTicks = false, compact = false } = {}) {
+  const header = [order.store, order.phone,
+    compact ? `${order.date} | ${order.supplier}` : `تاریخ سفارش: ${order.date}\nتأمین‌کننده: ${order.supplier}`];
+  const rows = order.items.map((item, index) => {
+    const code = item.sku && codeTicks ? `\`${item.sku}\`` : item.sku || '—';
+    return `${index + 1}. ${item.name} | ${item.qty} ${item.unit} | ${code}`;
+  });
+  return [...header.filter(Boolean), ...(compact ? [] : ['']), ...rows].join('\n');
+}
+
+function _supplierOrderDialNumber(value) {
+  const number = enDigits(value || '').replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
+    .replace(/[\s().\-]/g, '');
+  return /^\+?\d+$/.test(number) ? number : '';
+}
+
+function _supplierOrderLinks(order, supplierPhone) {
+  const number = _supplierOrderDialNumber(supplierPhone);
+  const international = number.replace(/^\+|^00/, '').replace(/^0(?=9\d{9}$)/, '98');
+  const whatsapp = /^989\d{9}$/.test(international) ||
+    (!international.startsWith('98') && (/^\+|^00/.test(number)) && /^[1-9]\d{6,14}$/.test(international))
+    ? international : '';
+  const message = encodeURIComponent(_supplierOrderText(order, { codeTicks: true }));
+  return {
+    telegram: `https://t.me/share/url?url=&text=${message}`,
+    whatsapp: `https://wa.me/${whatsapp}?text=${message}`,
+    sms: `sms:${number}?body=${encodeURIComponent(_supplierOrderText(order, { compact: true }))}`,
+  };
+}
+
+function _supplierOrderTable(order, copyCodes = false) {
+  const rows = order.items.map((item, index) => `<tr>
+    <td>${index + 1}</td><td>${escapeHtml(item.name)}</td>
+    <td>${escapeHtml(item.qty)} ${escapeHtml(item.unit)}</td>
+    <td><bdi class="supplier-order-code">${escapeHtml(item.sku || '—')}</bdi>${copyCodes && item.sku
+      ? ' <button type="button" data-copy-code>📋 کپی</button>' : ''}</td>
+  </tr>`).join('');
+  return `<table class="supplier-order-table"><thead><tr><th scope="col">ردیف</th><th scope="col">نام محصول</th><th scope="col">تعداد${copyCodes ? '' : ' / واحد'}</th><th scope="col">کد محصول</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// Also embedded in the offline HTML file. Keep this function self-contained.
+async function _copySupplierOrderText(text, container) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.readOnly = true;
+    field.style.cssText = 'position:fixed;inset-block-start:0;inset-inline-start:0;opacity:0';
+    const focused = document.activeElement;
+    container.append(field);
+    try {
+      field.select();
+      field.setSelectionRange(0, text.length);
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      focused?.focus();
+    }
+  }
+}
+
+function _supplierOrderHtml(order) {
+  const phones = String(order.phone || '').split(/\s*[/،,؛]\s*/).filter(Boolean).map(phone => {
+    const number = _supplierOrderDialNumber(phone);
+    return number ? `<a href="tel:${escapeHtml(number)}"><bdi>${escapeHtml(phone)}</bdi></a>` : escapeHtml(phone);
+  }).join(' / ');
+  return `<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سفارش خرید</title>
+<style>
+body{font:1rem/1.6 system-ui,sans-serif;color:#182035;background:#fff;max-inline-size:50rem;margin:1rem auto;padding-inline:0.75rem}
+h1{font-size:1.35rem;margin-block:0 0.25rem} p{margin-block:0.25rem}
+.actions{display:flex;flex-wrap:wrap;gap:0.5rem;margin-block:1rem 0.5rem}
+button{font:inherit;color:#143a69;background:#eef5ff;border:1px solid #bacbe1;border-radius:0.35rem;padding:0.25rem 0.5rem;min-block-size:2.5rem;cursor:pointer}
+table{border-collapse:collapse;inline-size:100%;text-align:start;font-size:0.9rem}
+th,td{text-align:start;border-block-end:1px solid #d5dfeb;padding:0.35rem;overflow-wrap:anywhere}
+th{background:#edf2f8} td button{margin-block:0.2rem} .supplier-order-code{font-variant-numeric:tabular-nums}
+@media print{button,#copy-status{display:none}}
+</style></head><body>
+<h1>${escapeHtml(order.store)}</h1>
+${phones ? `<p>${phones}</p>` : ''}
+<p>تاریخ سفارش: ${escapeHtml(order.date)}</p><p>تأمین‌کننده: ${escapeHtml(order.supplier)}</p>
+<div class="actions"><button type="button" id="copy-all"${order.items.some(item => item.sku) ? '' : ' disabled'}>📋 کپی همه کدها</button><button type="button" id="print-order">🖨 چاپ</button></div>
+<p id="copy-status" role="status"></p>
+${_supplierOrderTable(order, true)}
+<script>
+${_copySupplierOrderText.toString()}
+const messages = new WeakMap();
+async function copyCodes(button, text, label) {
+  const copied = await _copySupplierOrderText(text, document.body);
+  document.getElementById('copy-status').textContent = copied ? '' : 'کپی انجام نشد. کد را انتخاب و دستی کپی کنید.';
+  if (!copied) return;
+  clearTimeout(messages.get(button));
+  button.textContent = '✓ کپی شد';
+  messages.set(button, setTimeout(() => { button.textContent = label; }, 2000));
+}
+const codes = Array.from(document.querySelectorAll('[data-copy-code]'));
+const codeFor = button => button.previousElementSibling.textContent;
+codes.forEach(button => button.addEventListener('click', () => copyCodes(button, codeFor(button), '📋 کپی')));
+document.getElementById('copy-all').addEventListener('click', event => copyCodes(event.currentTarget, codes.map(codeFor).join('\\n'), '📋 کپی همه کدها'));
+document.getElementById('print-order').addEventListener('click', () => window.print());
+</script></body></html>`;
+}
+
+async function _shareSupplierOrderFile(order) {
+  const date = enDigits(order.date).replace(/[^\d]+/g, '-').replace(/^-|-$/g, '');
+  const file = new File([_supplierOrderHtml(order)], `order-${date || 'undated'}.html`, { type: 'text/html' });
+  if (navigator.share && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function openSupplierOrderShareModal(purchaseId) {
+  if (document.getElementById('supplier-order-share')) return;
+  const form = purchaseId == null ? document.getElementById('sp-items') : null;
+  if (purchaseId == null && !form) return;
+  let purchase;
+  let branding;
+  try {
+    [purchase, branding] = await Promise.all([
+      form ? {
+        supplier_id: document.getElementById('sp-supplier')?.value,
+        date_jalali: readCalendarDateField('sp-date'),
+        items: _readSupplierPurchaseItems().filter(item => item.name || item.type_id || item.qty !== 1 || item.unit_price),
+      } : window.api.purchases.getAll().then(rows => rows.find(row => String(row.id) === String(purchaseId))),
+      _requestInvoiceAction('branding', {}).then(result => result.branding).catch(() => null),
+      typeof _ensureDocumentParts === 'function' ? _ensureDocumentParts(['package_types']).catch(() => {}) : null,
+      typeof _ensureCompleteBusinessParts === 'function' ? _ensureCompleteBusinessParts(['students']).catch(() => {}) : null,
+    ]);
+  } catch {
+    showToast('خواندن سفارش ممکن نشد', 'error');
+    return;
+  }
+  if ((form && !form.isConnected) || document.getElementById('supplier-order-share')) return;
+  if (!purchase) { showToast('خرید پیدا نشد', 'error'); return; }
+  if (form && !purchase.date_jalali) { showToast('تاریخ خرید را وارد کنید', 'error'); return; }
+  const supplier = (_db.students || []).find(row => String(row.id) === String(purchase.supplier_id));
+  const order = _supplierOrderDetails(purchase, supplier, {
+    name: branding?.name?.trim() || (typeof META !== 'undefined' && META?.appTitle) || 'تیم‌پالس',
+    phone: branding?.phone?.trim() || '',
+  }, _db.package_types || []);
+  if (!order.items.length || order.items.some(item => !item.name || !Number.isFinite(item.qty) || item.qty <= 0)) {
+    showToast('نام و تعداد اقلام سفارش را کامل کنید', 'error');
+    return;
+  }
+
+  const links = _supplierOrderLinks(order, supplier?.phone);
+  const dialog = document.createElement('dialog');
+  dialog.id = 'supplier-order-share';
+  dialog.className = 'supplier-order-share';
+  dialog.setAttribute('dir', 'rtl');
+  dialog.setAttribute('aria-labelledby', 'supplier-order-share-title');
+  dialog.innerHTML = `
+    <div class="supplier-order-share-header">
+      <h2 id="supplier-order-share-title">📤 ارسال سفارش به تأمین‌کننده</h2>
+      <form method="dialog"><button type="submit" class="btn btn-ghost btn-sm" autofocus>بستن</button></form>
+    </div>
+    <div class="supplier-order-preview">
+      <strong>${escapeHtml(order.store)}</strong>${order.phone ? ` · <bdi>${escapeHtml(order.phone)}</bdi>` : ''}
+      <div>تاریخ سفارش: ${escapeHtml(order.date)}</div><div>تأمین‌کننده: ${escapeHtml(order.supplier)}</div>
+    </div>
+    ${_supplierOrderTable(order)}
+    <div class="supplier-order-actions">
+      <a class="btn btn-ghost btn-sm" href="${escapeHtml(links.telegram)}" target="_blank" rel="noopener noreferrer">✈️ تلگرام</a>
+      <a class="btn btn-ghost btn-sm" href="${escapeHtml(links.whatsapp)}" target="_blank" rel="noopener noreferrer">💬 واتساپ</a>
+      <a class="btn btn-ghost btn-sm" href="${escapeHtml(links.sms)}">📱 پیامک</a>
+      <button type="button" class="btn btn-ghost btn-sm" data-copy-order>📋 کپی متن سفارش</button>
+      <button type="button" class="btn btn-primary btn-sm" data-share-order>📥 دانلود / اشتراک فایل سفارش HTML</button>
+    </div>
+    <div role="status" data-order-status></div>`;
+  dialog.querySelector('[data-copy-order]').addEventListener('click', async () => {
+    const copied = await _copySupplierOrderText(_supplierOrderText(order), dialog);
+    dialog.querySelector('[data-order-status]').textContent = copied ? '✓ متن سفارش کپی شد' : 'کپی متن سفارش انجام نشد';
+  });
+  dialog.querySelector('[data-share-order]').addEventListener('click', () => _shareSupplierOrderFile(order));
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 async function saveSupplierPurchase(purchaseId) {
@@ -2008,4 +2290,494 @@ async function saveSupplierForm(id) {
   closeModal();
   if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
   else if (typeof renderPage === 'function') await renderPage();
+}
+// ── انبار و موجودی (فاز ۱) ─────────────────────────────────────────────
+var _suppliersStockFilter = 'all';
+
+function _stockTabVisible() {
+  return (PKG_TYPES || []).some(pt => pt && (pt.track_stock === true || pt.item_kind === 'product'));
+}
+
+function _stockUnitLabel(pt) {
+  return (typeof _pkgTypeUnitLabel === 'function' ? _pkgTypeUnitLabel(pt) : '') || 'عدد';
+}
+
+function _stockBadgeHtml(pt) {
+  const status = typeof _stockStatus === 'function' ? _stockStatus(pt) : '';
+  if (!status) return '';
+  const qty = _stockQty(pt.stock_qty);
+  const unit = escapeHtml(_stockUnitLabel(pt));
+  if (status === 'out') {
+    return `<span class="stock-badge is-out" title="موجودی">❌ ${qty < 0 ? `ناموجود (${fa(qty)})` : 'ناموجود'}</span>`;
+  }
+  if (status === 'low') return `<span class="stock-badge is-low" title="موجودی رو به اتمام">⚠️ رو به اتمام: ${fa(qty)} ${unit}</span>`;
+  return `<span class="stock-badge is-ok" title="موجودی">📦 ${fa(qty)} ${unit}</span>`;
+}
+
+function _stockToggleHtml(pt, kind) {
+  if (pt.track_stock === true) {
+    return `<button type="button" class="sup-cat-meta-btn" onclick="openStockAdjustModal(${pt.id})">± موجودی</button>`;
+  }
+  if (kind !== 'product') return '';
+  return `<button type="button" class="sup-cat-meta-btn" title="شمارش موجودی این کالا با هر خرید و فروش" onclick="toggleStockTracking(${pt.id}, true)">📦 پیگیری موجودی</button>`;
+}
+
+async function _stockAfterChange(message) {
+  try { if (typeof _save === 'function') _save(true, { urgent: true }); } catch (e) { /* */ }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (message) showToast(message, 'success');
+  if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+}
+
+async function toggleStockTracking(id, on) {
+  const pt = (_db.package_types || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  if (!on && !await tpConfirm(`پیگیری موجودی «${pt.label}» خاموش شود؟ خرید و فروش‌های بعدی دیگر شمرده نمی‌شوند.`)) return;
+  await window.api.packageTypes.update({ id: pt.id, track_stock: !!on });
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (on) {
+    showToast('پیگیری موجودی روشن شد — موجودی فعلی را وارد کن', 'success');
+    if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+    return openStockAdjustModal(pt.id, 'opening');
+  }
+  await _stockAfterChange('پیگیری موجودی خاموش شد');
+}
+
+async function _applySupCatBulkTrackStock(on = true) {
+  const ids = [..._supCatSelectedIds];
+  if (!ids.length) return;
+  let changed = 0;
+  for (const idStr of ids) {
+    const pt = (_db.package_types || []).find(x => String(x.id) === idStr);
+    if (!pt || (pt.track_stock === true) === !!on) continue;
+    await window.api.packageTypes.update({ id: pt.id, track_stock: !!on });
+    changed++;
+  }
+  _supCatSelectedIds.clear();
+  await _stockAfterChange(on
+    ? `پیگیری موجودی برای ${fa(changed)} کالا روشن شد — موجودی اول دوره را از تب «انبار و موجودی» وارد کن`
+    : `پیگیری موجودی ${fa(changed)} کالا خاموش شد`);
+}
+
+function openStockTab(filter) {
+  _suppliersStockFilter = ['all', 'low', 'out', 'alert'].includes(filter) ? filter : 'all';
+  _tpSuppliersTab('stock');
+}
+
+function _setSuppliersStockFilter(filter) {
+  _suppliersStockFilter = ['all', 'low', 'out', 'alert'].includes(filter) ? filter : 'all';
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function openStockAdjustModal(typeId, mode) {
+  const pt = (_db.package_types || []).find(x => String(x.id) === String(typeId));
+  if (!pt) return;
+  if (pt.track_stock !== true) return toggleStockTracking(pt.id, true);
+  const hasMoves = (_db.stock_moves || []).some(m => String(m.type_id) === String(pt.id));
+  const initial = mode || (hasMoves ? 'count' : 'opening');
+  const unit = escapeHtml(_stockUnitLabel(pt));
+  const opt = (v, l) => `<option value="${v}"${initial === v ? ' selected' : ''}>${l}</option>`;
+  const body = `<div class="stock-adjust-form">
+    <div class="stock-adjust-now">موجودی فعلی: <strong>${fa(_stockQty(pt.stock_qty))} ${unit}</strong> ${_stockBadgeHtml(pt)}</div>
+    <div class="form-group"><label class="form-label" for="stock-adj-mode">نوع ثبت</label>
+      <select class="form-select" id="stock-adj-mode" onchange="_onStockAdjustModeChange()">
+        ${opt('opening', 'موجودی اول دوره')}${opt('count', 'انبارگردانی (شمارش واقعی)')}${opt('in', 'افزایش دستی (+)')}${opt('out', 'کاهش / ضایعات (−)')}
+      </select></div>
+    <div class="form-group"><label class="form-label" for="stock-adj-qty" id="stock-adj-qty-label">تعداد (${unit})</label>
+      <input class="form-input" id="stock-adj-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="مثلاً ۱۲ یا ۱٫۵"></div>
+    <div class="form-group"><label class="form-label" for="stock-adj-min">هشدار رو به اتمام (نقطه سفارش، اختیاری)</label>
+      <input class="form-input" id="stock-adj-min" type="number" step="any" min="0" inputmode="decimal" value="${pt.min_stock ? escapeHtml(String(pt.min_stock)) : ''}" placeholder="مثلاً ۵"></div>
+    <div class="form-group"><label class="form-label" for="stock-adj-note">یادداشت (اختیاری)</label>
+      <input class="form-input" id="stock-adj-note" maxlength="200" placeholder="مثلاً: شکستگی هنگام حمل"></div>
+    <p class="stock-adjust-hint" id="stock-adj-hint"></p>
+  </div>`;
+  openModal(`موجودی «${escapeHtml(pt.label)}»`, body, [
+    { label: 'ثبت', cls: 'btn-primary', action: `saveStockAdjust(${pt.id})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  setTimeout(_onStockAdjustModeChange, 0);
+}
+
+function _onStockAdjustModeChange() {
+  const mode = document.getElementById('stock-adj-mode')?.value;
+  const hint = document.getElementById('stock-adj-hint');
+  if (!hint) return;
+  hint.textContent = ({
+    opening: 'تعداد موجود در انبار را بنویس؛ اختلاف با موجودی فعلی به‌عنوان اول دوره ثبت می‌شود.',
+    count: 'عددی که در شمارش واقعی دیدی را بنویس؛ اختلاف به‌عنوان تعدیل انبارگردانی ثبت می‌شود.',
+    in: 'این تعداد به موجودی اضافه می‌شود.',
+    out: 'این تعداد از موجودی کم می‌شود (ضایعات، مصرف داخلی، هدیه…).',
+  })[mode] || '';
+}
+
+async function saveStockAdjust(typeId) {
+  const pt = (_db.package_types || []).find(x => String(x.id) === String(typeId));
+  if (!pt) return;
+  const mode = document.getElementById('stock-adj-mode')?.value || 'count';
+  const rawQty = String(document.getElementById('stock-adj-qty')?.value ?? '').trim();
+  const minRaw = String(document.getElementById('stock-adj-min')?.value ?? '').trim();
+  const note = String(document.getElementById('stock-adj-note')?.value ?? '').trim();
+  const qty = _stockQty(typeof enDigits === 'function' ? enDigits(rawQty) : rawQty);
+  const minChanged = String(pt.min_stock || '') !== String(minRaw ? _stockQty(minRaw) : '');
+  if (!rawQty && !minChanged) { showToast('تعداد را وارد کنید', 'error'); return; }
+  if (rawQty && (qty < 0 || !Number.isFinite(qty))) { showToast('تعداد معتبر نیست', 'error'); return; }
+  let move = null;
+  if (rawQty) {
+    const current = _stockQty(pt.stock_qty);
+    const delta = mode === 'in' ? qty : mode === 'out' ? -qty : _stockQty(qty - current);
+    if (!delta && !minChanged) { showToast('موجودی همین عدد است؛ تغییری لازم نبود', 'info'); closeModal(); return; }
+    if (delta) {
+      move = _recordStockMove(pt.id, delta, {
+        reason: mode === 'opening' ? 'opening' : 'adjust',
+        note: note || (mode === 'count' ? 'انبارگردانی' : mode === 'out' ? 'کاهش / ضایعات' : ''),
+      });
+    }
+  }
+  if (minChanged) await window.api.packageTypes.update({ id: pt.id, min_stock: minRaw });
+  closeModal();
+  await _stockAfterChange(move ? `موجودی «${pt.label}»: ${fa(move.qty_after)} ${_stockUnitLabel(pt)} ✓` : 'ذخیره شد ✓');
+}
+
+function openStockKardexModal(typeId) {
+  const pt = (_db.package_types || []).find(x => String(x.id) === String(typeId));
+  if (!pt) return;
+  const moves = (_db.stock_moves || []).filter(m => m && String(m.type_id) === String(pt.id))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const refLabel = m => m.ref_type === 'purchase' ? `خرید #${fa(m.ref_id)}`
+    : m.ref_type === 'invoice' ? 'فاکتور فروش'
+      : m.ref_type === 'package' ? `فروش #${fa(m.ref_id)}` : '';
+  const rows = moves.map(m => `<tr class="${m.delta < 0 ? 'is-out' : 'is-in'}">
+      <td>${escapeHtml(typeof _invoiceDisplayDate === 'function' ? _invoiceDisplayDate(m.date_jalali) : (m.date_jalali || ''))}</td>
+      <td>${escapeHtml(STOCK_MOVE_REASON_LABELS[m.reason] || m.reason || '')}${refLabel(m) ? `<small>${escapeHtml(refLabel(m))}</small>` : ''}${m.note ? `<small>${escapeHtml(m.note)}</small>` : ''}</td>
+      <td class="stock-kardex-delta" dir="ltr">${m.delta > 0 ? '+' : ''}${fa(m.delta)}</td>
+      <td class="stock-kardex-after" dir="ltr">${fa(m.qty_after)}</td>
+    </tr>`).join('');
+  const body = moves.length
+    ? `<div class="stock-kardex-now">موجودی فعلی: <strong>${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</strong> ${_stockBadgeHtml(pt)}</div>
+      <div class="stock-kardex-wrap"><table class="stock-kardex-table">
+        <thead><tr><th>تاریخ</th><th>شرح</th><th>تغییر</th><th>مانده</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`
+    : '<div class="empty" style="padding:20px">هنوز گردشی برای این کالا ثبت نشده است.</div>';
+  openModal(`📜 کاردکس «${escapeHtml(pt.label)}»`, body, [
+    { label: '± تعدیل', cls: 'btn-primary', action: `closeModal();openStockAdjustModal(${pt.id})` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function _renderSuppliersStockTab(search) {
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  if (typeof _reconcileStockFromMoves === 'function' && _reconcileStockFromMoves(_db)) PKG_TYPES = await window.api.packageTypes.getAll();
+  const lastBuys = canFinance && typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices() : new Map();
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const tracked = (PKG_TYPES || []).filter(pt => pt && pt.track_stock === true);
+  // قیمت خرید واردشده از اکسل (هلو) تا وقتی خریدی ثبت نشده مبنای ارزش است.
+  const valuePrices = new Map(lastBuys);
+  if (canFinance) tracked.forEach(pt => { if (!valuePrices.has(String(pt.id)) && Number(pt.buy_price) > 0) valuePrices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const summary = _stockSummary(tracked, valuePrices);
+  const filter = _suppliersStockFilter || 'all';
+  const q = String(search || '').trim().toLowerCase();
+  const rank = { out: 0, low: 1, ok: 2 };
+  const rows = tracked.filter(pt => {
+    if (q && !`${pt.label || ''} ${pt.sku || ''} ${pt.category || ''}`.toLowerCase().includes(q)) return false;
+    const st = _stockStatus(pt);
+    if (filter === 'low') return st === 'low';
+    if (filter === 'out') return st === 'out';
+    if (filter === 'alert') return st === 'low' || st === 'out';
+    return true;
+  }).sort((a, b) => (rank[_stockStatus(a)] - rank[_stockStatus(b)]) || String(a.label || '').localeCompare(String(b.label || ''), 'fa'));
+
+  const kpi = `<div class="sup-cat-kpis stock-kpis">
+    <button type="button" class="sup-cat-kpi${filter === 'all' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('all')">
+      <span>کالاهای تحت پیگیری</span><strong>${fa(summary.tracked)}</strong><small>همه کالاهای انبار</small>
+    </button>
+    ${canFinance ? `<div class="sup-cat-kpi">
+      <span>ارزش موجودی</span><strong>${fmt(summary.value)}</strong>
+      <small>${summary.priced < summary.tracked ? `بر اساس آخرین خرید · ${fa(summary.tracked - summary.priced)} کالا بدون قیمت خرید` : `${escapeHtml(mainCur)} · بر اساس آخرین قیمت خرید`}</small>
+    </div>` : ''}
+    <button type="button" class="sup-cat-kpi${summary.low ? ' is-warn' : ''}${filter === 'low' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('low')">
+      <span>رو به اتمام</span><strong>${fa(summary.low)}</strong><small>${summary.low ? 'کلیک برای دیدن' : 'موردی نیست ✓'}</small>
+    </button>
+    <button type="button" class="sup-cat-kpi${summary.out ? ' is-danger' : ''}${filter === 'out' ? ' is-active' : ''}" onclick="_setSuppliersStockFilter('out')">
+      <span>ناموجود</span><strong>${fa(summary.out)}</strong><small>${summary.out ? 'کلیک برای دیدن' : 'موردی نیست ✓'}</small>
+    </button>
+  </div>`;
+
+  const showBuy = _suppliersModuleOn();
+  const prodSupMap = showBuy ? _productSupplierSummaryMap(_db.purchases || [], _db.students || []) : new Map();
+  const listHtml = rows.length ? rows.map(pt => {
+    const st = _stockStatus(pt);
+    const supInfo = prodSupMap.get(String(pt.id));
+    const buy = valuePrices.get(String(pt.id));
+    const meta = [
+      pt.min_stock ? `نقطه سفارش: ${fa(pt.min_stock)}` : 'نقطه سفارش تعیین نشده',
+      pt.sku ? `کد: ${escapeHtml(pt.sku)}` : '',
+      canFinance && buy ? `آخرین خرید: ${fmt(buy.price)}` : '',
+    ].filter(Boolean).join(' · ');
+    return `<div class="stock-row is-${st}" data-stock-row="${pt.id}">
+      <div class="stock-row-main">
+        <strong class="stock-row-name">${escapeHtml(pt.label)}</strong>
+        <small class="stock-row-meta">${meta}</small>
+      </div>
+      <div class="stock-row-qty">${_stockBadgeHtml(pt)}</div>
+      <div class="stock-row-actions">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openStockAdjustModal(${pt.id})">± تعدیل</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openStockKardexModal(${pt.id})">📜 کاردکس</button>
+        ${showBuy ? `<button type="button" class="btn btn-primary btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
+      </div>
+    </div>`;
+  }).join('') : `<div class="empty" style="padding:24px 12px"><span>🏬</span>${tracked.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز پیگیری موجودی برای هیچ کالایی روشن نشده است.'}</div>`;
+
+  const candidates = (PKG_TYPES || []).filter(pt => pt && pt.track_stock !== true && pt.item_kind === 'product');
+  const candidatesHtml = candidates.length && filter === 'all' && !q ? `<div class="stock-candidates">
+      <div class="stock-candidates-title">کالاهایی که هنوز موجودی‌شان شمرده نمی‌شود (${fa(candidates.length)})</div>
+      <div class="stock-candidates-list">${candidates.slice(0, 30).map(pt =>
+        `<button type="button" class="chip" onclick="toggleStockTracking(${pt.id}, true)">+ ${escapeHtml(pt.label)}</button>`).join('')}</div>
+    </div>` : '';
+
+  return `${suppliersTabsHtml('stock')}
+    ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
+    ${kpi}
+    <div class="table-card stock-card">
+      <div class="sup-cat-head">
+        <div class="chip-bar sup-cat-chips">
+          <button type="button" class="chip${filter === 'all' ? ' active' : ''}" onclick="_setSuppliersStockFilter('all')">همه (${fa(summary.tracked)})</button>
+          <button type="button" class="chip${filter === 'alert' ? ' active' : ''}" onclick="_setSuppliersStockFilter('alert')">⚠️ رو به اتمام / ناموجود (${fa(summary.low + summary.out)})</button>
+        </div>
+        <div class="stock-tools">
+          ${summary.low + summary.out > 0 && showBuy ? '<button type="button" class="btn btn-primary btn-sm" onclick="openLowStockReorderModal()">🛒 سفارش خرید کم‌موجودی‌ها</button>' : ''}
+          ${summary.tracked > 0 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkStocktakeModal()">📋 انبارگردانی سریع</button>' : ''}
+        </div>
+      </div>
+      <div class="stock-list">${listHtml}</div>
+      ${candidatesHtml}
+    </div>`;
+}
+
+// ── فاز ۳ انبار: سفارش خرید کم‌موجودی‌ها، انبارگردانی سریع، اسکن بارکد ──
+function _reorderSuggestQty(pt) {
+  const min = Number(pt?.min_stock) || 0;
+  const qty = Number(pt?.stock_qty) || 0;
+  return Math.max(1, Math.ceil((min > 0 ? min * 2 : 5) - Math.max(0, qty)));
+}
+
+// کالاهای رو به اتمام / ناموجود، گروه‌بندی‌شده بر اساس تأمین‌کننده پیش‌فرض.
+// supplierMap: خروجی _productSupplierSummaryMap؛ prices: Map شناسه کالا → { price }.
+function _lowStockReorderGroups(types, supplierMap, prices) {
+  const groups = new Map();
+  for (const pt of types || []) {
+    if (!pt || pt.track_stock !== true) continue;
+    const qty = Number(pt.stock_qty) || 0;
+    const min = Number(pt.min_stock) || 0;
+    if (!(qty <= 0 || (min > 0 && qty <= min))) continue;
+    const sup = supplierMap && typeof supplierMap.get === 'function' ? supplierMap.get(String(pt.id)) : null;
+    const supplierId = sup?.defaultSupplierId ?? null;
+    const key = supplierId == null ? '' : String(supplierId);
+    if (!groups.has(key)) groups.set(key, { supplierId, supplierName: supplierId == null ? 'بدون تأمین‌کننده مشخص' : (sup?.mostFrequent?.name || ''), items: [] });
+    const info = prices && typeof prices.get === 'function' ? prices.get(String(pt.id)) : null;
+    const price = Number(info?.price) || Number(pt.buy_price) || 0;
+    groups.get(key).items.push({ type_id: pt.id, name: pt.label || '', unit: pt.unit || 'count', stock: qty, min, qty: _reorderSuggestQty(pt), unit_price: price });
+  }
+  return [...groups.values()]
+    .map(g => ({ ...g, items: g.items.sort((a, b) => a.stock - b.stock || String(a.name).localeCompare(String(b.name), 'fa')) }))
+    .sort((a, b) => (a.supplierId == null) - (b.supplierId == null) || b.items.length - a.items.length);
+}
+
+// counts: Map/Object شناسه کالا → متن واردشده. خالی، نامعتبر و بدون اختلاف رد می‌شود.
+function _bulkStocktakePlan(types, counts) {
+  const get = id => (counts && typeof counts.get === 'function' ? counts.get(String(id)) : counts?.[String(id)]);
+  const plan = [];
+  for (const pt of types || []) {
+    if (!pt || pt.track_stock !== true) continue;
+    const raw = get(pt.id);
+    if (raw == null || String(raw).trim() === '') continue;
+    const counted = typeof _stockParseQty === 'function' ? _stockParseQty(raw) : Number(raw);
+    if (!Number.isFinite(counted) || counted < 0) continue;
+    const before = Math.round((Number(pt.stock_qty) || 0) * 1000) / 1000;
+    const diff = Math.round((counted - before) * 1000) / 1000;
+    if (!diff) continue;
+    plan.push({ type_id: pt.id, before, counted: Math.round(counted * 1000) / 1000, diff });
+  }
+  return plan;
+}
+
+function _applyBulkStocktake(plan, batchId, note) {
+  const moves = [];
+  for (const row of plan || []) {
+    const move = _recordStockMove(row.type_id, row.diff, { reason: 'adjust', ref_type: 'stocktake', ref_id: batchId, note: note || 'انبارگردانی سریع' });
+    if (move) moves.push(move);
+  }
+  return moves;
+}
+
+function _stockPricesForReorder() {
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  if (!canFinance) return { canFinance, prices: new Map() };
+  const prices = typeof _lastPurchasePrices === 'function' ? new Map(_lastPurchasePrices()) : new Map();
+  return { canFinance, prices };
+}
+
+async function openLowStockReorderModal() {
+  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'purchases']); } catch (e) { /* offline */ }
+  const { canFinance, prices } = _stockPricesForReorder();
+  const groups = _lowStockReorderGroups(_db.package_types || [], _productSupplierSummaryMap(_db.purchases || [], _db.students || []), prices);
+  window._tpReorderGroups = groups;
+  if (!groups.length) { showToast('کالای رو به اتمام یا ناموجودی نیست ✓', 'success'); return; }
+  const body = `<div class="reorder-wrap">
+    <p class="reorder-intro">تعداد پیشنهادی تا دو برابر نقطه سفارش است (بدون نقطه سفارش: ۵ عدد). عددها را عوض کن و برای هر تأمین‌کننده «ساخت خرید» را بزن؛ ذخیره نهایی در فرم خرید با خودت است.</p>
+    ${groups.map((g, gi) => `<section class="reorder-group">
+      <div class="reorder-group-head">
+        <strong>${g.supplierId == null ? '❔' : '🏭'} ${escapeHtml(g.supplierName || 'تأمین‌کننده')}</strong>
+        <small>${fa(g.items.length)} کالا</small>
+        ${_suppliersModuleOn() ? `<button type="button" class="btn btn-primary btn-sm" onclick="_createReorderPurchase(${gi})">+ ساخت خرید برای این تأمین‌کننده</button>` : ''}
+      </div>
+      <div class="reorder-items">${g.items.map((it, ii) => {
+        const pt = (_db.package_types || []).find(t => String(t.id) === String(it.type_id));
+        return `<div class="reorder-item">
+          <div class="reorder-item-main"><span class="reorder-item-name">${escapeHtml(it.name)}</span>
+            <small>${pt ? _stockBadgeHtml(pt) : ''}${it.min ? ` · نقطه سفارش ${fa(it.min)}` : ''}${canFinance && it.unit_price ? ` · آخرین خرید ${fmt(it.unit_price)}` : ''}</small></div>
+          <label class="reorder-qty"><span>سفارش</span>
+            <input class="form-input" type="number" min="0" step="any" inputmode="decimal" data-ro-group="${gi}" data-ro-item="${ii}" value="${it.qty}"></label>
+        </div>`;
+      }).join('')}</div>
+    </section>`).join('')}
+  </div>`;
+  openModal('🛒 سفارش خرید کم‌موجودی‌ها', body, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function _createReorderPurchase(groupIndex) {
+  const group = (window._tpReorderGroups || [])[groupIndex];
+  if (!group) return;
+  const items = group.items.map((it, ii) => {
+    const input = document.querySelector(`[data-ro-group="${groupIndex}"][data-ro-item="${ii}"]`);
+    const qty = typeof _stockParseQty === 'function' ? _stockParseQty(input?.value) : Number(input?.value);
+    return { type_id: it.type_id, name: it.name, unit: it.unit, qty: Number.isFinite(qty) ? qty : it.qty, unit_price: it.unit_price || '' };
+  }).filter(it => it.qty > 0);
+  if (!items.length) { showToast('تعداد سفارش همه اقلام صفر است', 'error'); return; }
+  return openSupplierPurchaseModal(group.supplierId, null, { items });
+}
+
+function openBulkStocktakeModal() {
+  const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true)
+    .sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'fa'));
+  if (!tracked.length) { showToast('هنوز کالایی تحت پیگیری موجودی نیست', 'error'); return; }
+  const body = `<div class="stocktake-wrap">
+    <p class="reorder-intro">عدد شمارش واقعی را فقط برای کالاهایی که شمردی وارد کن؛ ردیف‌های خالی دست نمی‌خورند.</p>
+    <input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام یا کد کالا…" oninput="_filterBulkStocktake(this.value)">
+    <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => `<div class="stocktake-row" data-st-row="${pt.id}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''}`.toLowerCase())}">
+        <div class="stocktake-name"><strong>${escapeHtml(pt.label)}</strong><small>سیستم: ${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</small></div>
+        <input class="form-input stocktake-input" type="number" step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
+        <span class="stocktake-diff" data-st-diff="${pt.id}"></span>
+      </div>`).join('')}</div>
+    <input class="form-input" id="stocktake-note" maxlength="200" placeholder="یادداشت (اختیاری) — مثلاً: انبارگردانی پایان ماه">
+    <p class="stocktake-summary" id="stocktake-summary" role="status">هنوز عددی وارد نشده</p>
+  </div>`;
+  openModal('📋 انبارگردانی سریع', body, [
+    { label: 'ثبت انبارگردانی', cls: 'btn-primary', action: 'saveBulkStocktake()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function _filterBulkStocktake(q) {
+  const key = String(q || '').trim().toLowerCase();
+  document.querySelectorAll('#stocktake-list .stocktake-row').forEach(row => {
+    row.hidden = !!key && !String(row.dataset.stKey || '').includes(key);
+  });
+}
+
+function _bulkStocktakeCounts() {
+  const counts = new Map();
+  document.querySelectorAll('#stocktake-list .stocktake-input').forEach(input => counts.set(String(input.dataset.stId), input.value));
+  return counts;
+}
+
+function _onBulkStocktakeInput(input) {
+  const diffEl = document.querySelector(`[data-st-diff="${input.dataset.stId}"]`);
+  const raw = String(input.value || '').trim();
+  const counted = raw === '' ? NaN : _stockParseQty(raw);
+  const diff = Number.isFinite(counted) ? Math.round((counted - Number(input.dataset.stBefore || 0)) * 1000) / 1000 : NaN;
+  if (diffEl) {
+    diffEl.className = 'stocktake-diff' + (Number.isFinite(diff) && diff ? (diff > 0 ? ' is-plus' : ' is-minus') : '');
+    diffEl.textContent = !Number.isFinite(diff) ? '' : diff ? `${diff > 0 ? '+' : ''}${fa(diff)}` : '✓';
+    diffEl.setAttribute('dir', 'ltr');
+  }
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts());
+  const summary = document.getElementById('stocktake-summary');
+  if (summary) summary.textContent = plan.length ? `${fa(plan.length)} کالا اختلاف دارد و اصلاح می‌شود.` : 'اختلافی برای ثبت نیست';
+}
+
+async function saveBulkStocktake() {
+  if (typeof _stockWritable === 'function' && !_stockWritable()) { showToast('ثبت موجودی فقط با حساب مدیر ممکن است', 'error'); return; }
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts());
+  if (!plan.length) { showToast('اختلافی برای ثبت نیست', 'info'); return; }
+  const note = String(document.getElementById('stocktake-note')?.value || '').trim() || 'انبارگردانی سریع';
+  const moves = _applyBulkStocktake(plan, 'st' + Date.now().toString(36), note);
+  _save(true, { urgent: true });
+  closeModal();
+  await _stockAfterChange(`انبارگردانی ثبت شد: ${fa(moves.length)} کالا اصلاح شد ✓`);
+}
+
+// اسکن بارکد در تب‌های «کالا و خدمات» و «انبار و موجودی»
+function _suppliersScanBarcode() {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد کالا', onDetect: _suppliersHandleScannedCode });
+}
+
+async function _suppliersHandleScannedCode(code) {
+  const pt = _findProductBySku(code);
+  if (pt) {
+    if (_suppliersTab !== 'stock' || pt.track_stock !== true) _suppliersTab = 'catalog';
+    window._tpScanHighlightId = pt.id;
+    _suppliersListRenderKey = '';
+    await renderSuppliers(pt.sku || pt.label);
+    return;
+  }
+  if (_teamAccessSession()) { showToast('کالا با این بارکد پیدا نشد: ' + code, 'error'); return; }
+  if (!await tpConfirm(`کالا با این بارکد پیدا نشد (${code}) — افزودن کالای جدید با این کد؟`)) return;
+  _suppliersTab = 'catalog';
+  _supCatAddOpen = true;
+  _suppliersListRenderKey = '';
+  await renderSuppliers('');
+  const sku = document.getElementById('svc-cat-new-sku');
+  if (sku) sku.value = String(code).trim().slice(0, 40);
+  const kind = document.getElementById('svc-cat-new-kind');
+  if (kind && !kind.value) kind.value = 'product';
+  document.getElementById('svc-cat-new-label')?.focus();
+}
+
+function _highlightScannedRow() {
+  const id = window._tpScanHighlightId;
+  if (id == null) return;
+  window._tpScanHighlightId = null;
+  const row = document.querySelector(`[data-service-row="${id}"], [data-stock-row="${id}"]`);
+  if (!row) return;
+  row.classList.add('is-scan-hit');
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  setTimeout(() => row.classList.remove('is-scan-hit'), 2600);
+}
+
+// فرم خرید از تأمین‌کننده: اسکن هر بارکد ردیف تازه با آخرین قیمت خرید یا +۱ روی ردیف موجود.
+async function addSupplierPurchaseItemByBarcode(code) {
+  const pt = _findProductBySku(code);
+  if (!pt) { showToast('کالایی با این بارکد پیدا نشد: ' + code, 'error'); return; }
+  const box = document.getElementById('sp-items');
+  if (!box) return;
+  const rows = [...box.querySelectorAll('.sp-item-row')];
+  const same = rows.find(row => row.querySelector('[data-invoice-lookup]')?.dataset.selected === String(pt.id));
+  if (same) {
+    const qty = same.querySelector('.sp-item-qty');
+    qty.value = String(Math.round(((Number(qty.value) || 0) + 1) * 1000) / 1000);
+    _recalcSupplierPurchaseTotal();
+    showToast(`${pt.label} × ${fa(qty.value)}`, 'success');
+    return;
+  }
+  let row = rows.find(r => { const i = r.querySelector('[data-invoice-lookup]'); return i && !i.dataset.selected && !i.value.trim(); });
+  if (!row) { _addSupplierPurchaseItemRow(); row = box.querySelector('.sp-item-row:last-child'); }
+  const input = row?.querySelector('[data-invoice-lookup]');
+  if (!input) return;
+  await selectInvoiceLookup(input, pt.id);
+  showToast(`${pt.label} اضافه شد ✓`, 'success');
+}
+
+function scanSupplierPurchaseBarcode() {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد کالای خرید', onDetect: addSupplierPurchaseItemByBarcode });
 }

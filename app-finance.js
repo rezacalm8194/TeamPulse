@@ -1054,9 +1054,12 @@ async function saveServiceProductLabel(id, label) {
 async function saveServiceProductKind(id, kind) {
   const next = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(kind) : '';
   await window.api.packageTypes.update({ id, item_kind: next });
-  const pt = PKG_TYPES.find(x => x.id === id);
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
   if (pt) pt.item_kind = next;
   showToast('نوع ذخیره شد ✓', 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
 }
 
 function _smartSkuPrefix(itemKind, customPrefix) {
@@ -1434,28 +1437,55 @@ function _svcImportUnit(v) {
   return { unit: 'custom', unit_label: s.slice(0, 24) };
 }
 
+// ستون‌های رایج هلو، محک، سپیدار، پارمیس و اکسل آزاد. هر ستون فقط به یک فیلد وصل می‌شود
+// و ترتیب قانون‌ها مهم است (مثلاً «قیمت خرید» پیش از «قیمت»، «کد کالا» پیش از «کالا»).
+const SVC_IMPORT_FIELDS = [
+  ['name', 'نام کالا / خدمت'], ['barcode', 'بارکد'], ['sku', 'کد کالا'], ['category', 'دسته‌بندی'], ['price', 'قیمت فروش'],
+  ['buy_price', 'قیمت خرید'], ['stock', 'موجودی'], ['min_stock', 'حداقل موجودی'], ['unit', 'واحد'], ['kind', 'نوع (کالا/خدمت)'],
+];
+
 function _svcImportHeaderMap(row) {
-  const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').trim().toLowerCase());
-  const find = re => cells.findIndex(c => re.test(c));
-  const name = find(/^(نام|عنوان|خدمت|محصول|کالا|name|title|product|service)/);
-  if (name < 0) return null;
-  return {
-    name,
-    price: cells.findIndex(c => /(قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy)/.test(c)),
-    unit: find(/(واحد|unit)/),
-    kind: find(/(نوع|دسته|kind|type)/),
-    sku: find(/(کد|شناسه|sku|code)/),
-  };
+  const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
+  const rules = [
+    ['min_stock', c => /(حداقل موجودی|نقطه سفارش|min_?stock|reorder)/.test(c)],
+    ['stock', c => /(موجودی|^stock|^qty$|^quantity$|on ?hand)/.test(c) && !/(ارزش|مبلغ|ریال|قیمت|value)/.test(c)],
+    ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c)],
+    ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
+    ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode)/.test(c)],
+    ['category', c => /(دسته|گروه|category|group)/.test(c) && !/^کد/.test(c)],
+    ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy)/.test(c)],
+    ['unit', c => /(واحد|unit)/.test(c)],
+    ['kind', c => /(^نوع|kind|^type)/.test(c)],
+    ['name', c => /^(نام|عنوان|شرح|خدمت|محصول|کالا|name|title|product|service|description)/.test(c)],
+  ];
+  const map = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
+  cells.forEach((c, i) => {
+    if (!c) return;
+    const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
+    if (hit) map[hit[0]] = i;
+  });
+  if (map.barcode >= 0 && map.sku < 0) map.sku = map.barcode;
+  return map.name >= 0 ? map : null;
 }
 
 // rows: array of arrays (first sheet, or pasted lines split into cells).
-function _svcImportFromRows(rows) {
+// mapOverride: نتیجه تطبیق دستی ستون‌ها (اندیس ستون برای هر فیلد، ‎-1 یعنی وصل نیست).
+function _svcImportFromRows(rows, mapOverride) {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
-  let map = _svcImportHeaderMap(clean[0]);
-  let body = clean;
-  if (map) body = clean.slice(1);
-  else map = { name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
+  const empty = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
+  const detected = _svcImportHeaderMap(clean[0]);
+  let map = mapOverride ? { ...empty, ...mapOverride } : detected;
+  const body = detected ? clean.slice(1) : clean;
+  if (!map) map = { ...empty, name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
+  const at = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
+  // عدد اعشاری (۱٫۵ کیلو) یا صفر؛ خانه خالی null یعنی «مقدار ندارد».
+  const qtyOf = v => {
+    const raw = String(v == null ? '' : v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+      .replace(/[٫]/g, '.').replace(/[,٬،\s]/g, '').replace(/[−–]/g, '-');
+    if (!raw || !/^-?\d*\.?\d+$/.test(raw)) return null;
+    return Math.round(Number(raw) * 1000) / 1000;
+  };
   const existingByName = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
   const existingBySku = new Map();
   (PKG_TYPES || []).forEach(t => {
@@ -1465,12 +1495,19 @@ function _svcImportFromRows(rows) {
   const seen = new Set();
   const safePrice = v => (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(v) : Math.max(0, Math.round(Number(v) || 0)));
   return body.map((r, i) => {
-    const label = String(r[map.name] == null ? '' : r[map.name]).replace(/\s+/g, ' ').trim().slice(0, 120);
-    const rawPrice = map.price >= 0 ? r[map.price] : '';
+    const label = String(at(r, map.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const rawPrice = at(r, map.price);
     const price = _svcImportNumber(rawPrice);
-    const { unit, unit_label } = _svcImportUnit(map.unit >= 0 ? r[map.unit] : '');
-    const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(r[map.kind]) : '';
-    const sku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(r[map.sku]) : '';
+    const { unit, unit_label } = _svcImportUnit(at(r, map.unit));
+    const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(at(r, map.kind)) : '';
+    const rawBarcode = typeof _pkgTypeSku === 'function' && map.barcode >= 0 ? _pkgTypeSku(at(r, map.barcode)) : '';
+    const rawSku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(at(r, map.sku)) : '';
+    const sku = rawBarcode || rawSku;
+    const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const stock = map.stock >= 0 ? qtyOf(at(r, map.stock)) : null;
+    const minRaw = map.min_stock >= 0 ? qtyOf(at(r, map.min_stock)) : null;
+    const min_stock = minRaw != null && minRaw > 0 ? minRaw : null;
+    const buy_price = map.buy_price >= 0 ? _svcImportNumber(at(r, map.buy_price)) : 0;
     const skuKey = sku ? sku.toLowerCase() : '';
     const nameKey = label ? _serviceMergeKey(label) : '';
     const exBySku = skuKey ? existingBySku.get(skuKey) : null;
@@ -1485,7 +1522,8 @@ function _svcImportFromRows(rows) {
     if (dedupeKey) seen.add(dedupeKey);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
-      row: i + 1, label: label || ex?.label || '', price, unit, unit_label, item_kind, sku, status, priceWarn, matchedBy,
+      row: i + 1, label: label || ex?.label || '', price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
+      status, priceWarn, matchedBy,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
@@ -1493,6 +1531,7 @@ function _svcImportFromRows(rows) {
       existingUnitLabel: ex?.unit_label || '',
       existingKind: ex?.item_kind || '',
       existingSku: ex?.sku || '',
+      existingCategory: ex?.category || '',
     };
   });
 }
@@ -1522,6 +1561,9 @@ function _svcImportSplitPaste(text) {
 
 function openServicesBulkImport(opts = {}) {
   _svcImportRows = [];
+  _svcImportRaw = [];
+  _svcImportMap = null;
+  if (!opts?.fromWizard) window._tpMigWizardOpen = false;
   const updateMode = !!opts?.updateMode;
   const fromHub = currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog';
   openModal(updateMode ? 'آپدیت و ورود گروهی از اکسل' : 'ورود گروهی خدمات و محصولات', `
@@ -1558,12 +1600,20 @@ function openServicesBulkImport(opts = {}) {
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-unit"${updateMode ? '' : ' checked'} onchange="renderServicesImportPreview()"><span>واحد</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-kind" onchange="renderServicesImportPreview()"><span>نوع (خدمت/کالا)</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-sku" onchange="renderServicesImportPreview()"><span>کد کالا</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-category" onchange="renderServicesImportPreview()"><span>دسته‌بندی</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-buy" onchange="renderServicesImportPreview()"><span>قیمت خرید</span></label>
       </div>
     </div>
+    <label class="svc-opening-box" id="svc-import-opening-box" hidden>
+      <input type="checkbox" id="svc-import-opening" onchange="renderServicesImportPreview()">
+      <span><b>ثبت موجودی اول دوره و روشن کردن پیگیری موجودی</b><small>برای ردیف‌هایی که ستون «موجودی» دارند؛ موجودی هر کالا به عدد فایل می‌رسد و تکرار همان فایل دو بار جمع نمی‌شود.</small></span>
+    </label>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
     { label: updateMode ? 'اعمال تغییرات' : 'افزودن / به‌روزرسانی', cls: 'btn-primary', action: 'applyServicesImport()' },
-    { label: fromHub ? 'بستن' : 'بازگشت', cls: 'btn-ghost', action: fromHub ? 'closeModal()' : 'openServiceProductsCatalog()' },
+    opts?.fromWizard
+      ? { label: 'بازگشت به راهنما', cls: 'btn-ghost', action: 'openMigrationWizardModal()' }
+      : { label: fromHub ? 'بستن' : 'بازگشت', cls: 'btn-ghost', action: fromHub ? 'closeModal()' : 'openServiceProductsCatalog()' },
   ]);
 }
 
@@ -1579,7 +1629,7 @@ async function exportServicesCatalogExcel() {
     const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
       ? _lastPurchasePrices() : new Map();
     const hasBuys = lastBuys.size > 0;
-    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
+    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
     const rows = [header];
     for (const pt of PKG_TYPES) {
       const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
@@ -1592,12 +1642,14 @@ async function exportServicesCatalogExcel() {
         kindStr,
         pt.category || '',
         pt.sku || '',
+        pt.track_stock === true ? _stockQty(pt.stock_qty) : '',
+        pt.track_stock === true && pt.min_stock ? pt.min_stock : '',
         ...(hasBuys ? [buy?.price || ''] : []),
       ]);
     }
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet(rows);
-    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, ...(hasBuys ? [{ wch: 18 }] : [])];
+    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, ...(hasBuys ? [{ wch: 18 }] : [])];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنمای ویرایش و آپدیت یکجا'],
@@ -1605,7 +1657,8 @@ async function exportServicesCatalogExcel() {
       ['۲. نام اقلام موجود را عوض نکنید تا هنگام بارگذاری مجدد، دقیقاً روی همان قلم جایگزین (Overwrite) شود.'],
       ['۳. می‌توانید در ردیف‌های جدید پایین جدول، کالا یا خدمت تازه هم اضافه کنید.'],
       ['۴. ستون «نوع»: اختیاری — «خدمت» یا «کالا». ستون «کد»: اختیاری.'],
-      ...(hasBuys ? [['۵. ستون «آخرین خرید (مرجع)» فقط برای راهنمایی شماست و هنگام آپلود نادیده گرفته می‌شود.']] : []),
+      ['۵. ستون «موجودی» و «حداقل موجودی» فقط برای کالاهای تحت پیگیری پر می‌شود؛ با تیک «ثبت موجودی اول دوره» موجودی هر کالا به همین عدد می‌رسد.'],
+      ...(hasBuys ? [['۶. ستون «آخرین خرید (مرجع)» فقط وقتی اعمال می‌شود که «قیمت خرید» را در ستون‌های قابل جایگزینی تیک بزنید.']] : []),
     ]);
     help['!cols'] = [{ wch: 80 }];
     X.utils.book_append_sheet(wb, help, 'راهنما');
@@ -1620,24 +1673,26 @@ async function downloadServicesTemplate() {
   try {
     const X = await loadXlsxLibrary();
     const wb = X.utils.book_new();
-    const sheet = X.utils.aoa_to_sheet([['نام', 'قیمت', 'واحد']]);
-    sheet['!cols'] = [{ wch: 36 }, { wch: 16 }, { wch: 12 }];
-    X.utils.book_append_sheet(wb, sheet, 'خدمات');
+    const sheet = X.utils.aoa_to_sheet([
+      ['نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت خرید', 'موجودی', 'حداقل موجودی'],
+      ['قهوه عربیکا', 'PRD-01', 'نوشیدنی', 'کیلو', 1200000, 950000, 12.5, 3],
+      ['ماگ سرامیکی', 'PRD-02', 'لوازم', 'عدد', 350000, 210000, 40, 10],
+      ['کوچینگ ۶ ماهه', '', 'خدمات', '', 75000000, '', '', ''],
+    ]);
+    sheet['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
+    X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنما'],
-      ['هر ردیف برگه «خدمات» یک خدمت یا محصول است. ردیف اول (عنوان ستون‌ها) را نگه دار.'],
-      ['نام: الزامی. خدمت هم‌نام با فهرست فعلی دوباره اضافه نمی‌شود.'],
-      [('قیمت: اختیاری، به '+_curLabel()+' و بدون واحد؛ مثل 75000000')],
-      ['واحد: اختیاری؛ «عدد»، «کیلو» یا هر واحد دیگر مثل «بسته»'],
-      [],
-      ['نمونه:', '', ''],
-      ['کوچینگ ۶ ماهه', 75000000, ''],
-      ['قهوه عربیکا', 1200000, 'کیلو'],
-      ['ماگ سرامیکی', 350000, 'عدد'],
+      ['هر ردیف یک کالا یا خدمت است. ردیف اول (عنوان ستون‌ها) را نگه دار؛ ردیف‌های نمونه را پاک یا جایگزین کن.'],
+      ['نام: الزامی. کالای هم‌نام یا هم‌کد با فهرست فعلی دوباره اضافه نمی‌شود.'],
+      [('قیمت‌ها: به ' + _curLabel() + ' و بدون واحد؛ مثل 1200000')],
+      ['واحد: «عدد»، «کیلو» یا هر واحد دیگر مثل «بسته». موجودی می‌تواند اعشاری باشد (۱۲٫۵ کیلو).'],
+      ['موجودی و حداقل موجودی: فقط برای کالاهایی که می‌خواهی موجودی‌شان شمرده شود؛ برای خدمات خالی بگذار.'],
+      ['ستون‌های هلو، محک و سپیدار (کد کالا، گروه اصلی، فی فروش، فی خرید، موجودی…) هم خودکار شناخته می‌شوند.'],
     ]);
-    help['!cols'] = [{ wch: 70 }, { wch: 14 }, { wch: 10 }];
+    help['!cols'] = [{ wch: 90 }];
     X.utils.book_append_sheet(wb, help, 'راهنما');
-    X.writeFile(wb, 'نمونه-خدمات-و-محصولات.xlsx');
+    X.writeFile(wb, 'نمونه-کالا-و-خدمات.xlsx');
   } catch (e) {
     showToast(e?.message || 'ساخت فایل نمونه ممکن نشد', 'error');
   }
@@ -1654,6 +1709,8 @@ async function importServicesFile(input) {
     const ws = wb.Sheets[wb.SheetNames[0]];
     const rows = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
     PKG_TYPES = await window.api.packageTypes.getAll();
+    _svcImportRaw = rows;
+    _svcImportMap = null;
     _svcImportRows = _svcImportFromRows(rows);
     renderServicesImportPreview(file.name);
   } catch (e) {
@@ -1667,7 +1724,9 @@ async function previewServicesPaste() {
   const text = document.getElementById('svc-import-paste')?.value || '';
   if (!text.trim()) { showToast('متنی چسبانده نشده', 'error'); return; }
   PKG_TYPES = await window.api.packageTypes.getAll();
-  _svcImportRows = _svcImportFromRows(_svcImportSplitPaste(text));
+  _svcImportRaw = _svcImportSplitPaste(text);
+  _svcImportMap = null;
+  _svcImportRows = _svcImportFromRows(_svcImportRaw);
   renderServicesImportPreview('متن چسبانده‌شده');
 }
 
@@ -1678,7 +1737,11 @@ function _readServicesImportOptions() {
   const unitEl = document.getElementById('svc-upd-unit');
   const kindEl = document.getElementById('svc-upd-kind');
   const skuEl = document.getElementById('svc-upd-sku');
+  const catEl = document.getElementById('svc-upd-category');
+  const buyEl = document.getElementById('svc-upd-buy');
+  const openingEl = document.getElementById('svc-import-opening');
   return {
+    opening: !!openingEl?.checked && !document.getElementById('svc-import-opening-box')?.hidden,
     update: !!updateEl?.checked,
     addNew: addNewEl ? !!addNewEl.checked : true,
     fields: {
@@ -1686,6 +1749,8 @@ function _readServicesImportOptions() {
       unit: unitEl ? !!unitEl.checked : true,
       item_kind: kindEl ? !!kindEl.checked : false,
       sku: skuEl ? !!skuEl.checked : false,
+      category: catEl ? !!catEl.checked : false,
+      buy_price: buyEl ? !!buyEl.checked : false,
     },
   };
 }
@@ -1697,6 +1762,8 @@ function _svcImportRowHasSelectedChange(r, fields) {
   if (f.unit && r.unit && (r.unit !== (r.existingUnit || '') || (r.unit_label || '') !== (r.existingUnitLabel || ''))) return true;
   if (f.item_kind && r.item_kind && r.item_kind !== (r.existingKind || '')) return true;
   if (f.sku && r.sku && r.sku !== (r.existingSku || '')) return true;
+  if (f.category && r.category && r.category !== (r.existingCategory || '')) return true;
+  if (f.buy_price && r.buy_price > 0) return true;
   return false;
 }
 
@@ -1716,8 +1783,16 @@ function renderServicesImportPreview(source) {
   const opts = _readServicesImportOptions();
   const fieldsBox = document.getElementById('svc-import-fields');
   if (fieldsBox) fieldsBox.classList.toggle('is-disabled', !opts.update);
-  if (!rows.length) { box.innerHTML = `<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
+  const openingBox = document.getElementById('svc-import-opening-box');
+  const hasStock = rows.some(r => r.stock != null);
+  if (openingBox) {
+    if (hasStock && openingBox.hidden && !openingBox.dataset.shown) { openingBox.dataset.shown = '1'; const cb = document.getElementById('svc-import-opening'); if (cb) cb.checked = true; }
+    openingBox.hidden = !hasStock;
+  }
+  if (!rows.length) { box.innerHTML = `${_svcImportMappingHtml()}<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
   const { update, addNew, fields } = opts;
+  const openingOn = !!_readServicesImportOptions().opening;
+  const stockCount = openingOn ? rows.filter(r => r.stock != null && (r.status === 'exists' || (r.status === 'new' && addNew))).length : 0;
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
     ? _lastPurchasePrices() : new Map();
@@ -1767,7 +1842,7 @@ function renderServicesImportPreview(source) {
     ? `<div class="svc-imp-warn-banner">⚠️ <strong>${fa(warnRows.length)} ردیف</strong> تغییر قیمت شدید یا زیر قیمت خرید دارد — پیش از اعمال، صفرها و ارقام را بررسی کنید.</div>`
     : '';
   const LIMIT = 200;
-  box.innerHTML = `
+  box.innerHTML = `${_svcImportMappingHtml()}
     <div class="rpi-summary">
       ${escapeHtml(box.dataset.source || '')}: ${fa(rows.length)} ردیف ·
       <b style="color:var(--green)">${fa(newCount)} جدید</b>
@@ -1776,15 +1851,17 @@ function renderServicesImportPreview(source) {
       ${c.exists - updCount > 0 ? ` · ${fa(c.exists - updCount)} موجود بدون تغییر` : ''}
       ${c.dup ? ` · ${fa(c.dup)} تکراری در فایل` : ''}
       ${c.invalid ? ` · ${fa(c.invalid)} بدون نام` : ''}
+      ${stockCount ? ` · <b>📦 ${fa(stockCount)} موجودی اول دوره</b>` : ''}
     </div>
     ${warnBanner}
     <div class="table-card rpi-table" style="margin-top:8px"><table>
-      <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد / نوع</th><th>وضعیت</th></tr></thead>
+      <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد / نوع</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr></thead>
       <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
         <td>${escapeHtml(r.label || '—')}${r.sku ? ` <small style="color:var(--text3)">(${escapeHtml(r.sku)})</small>` : ''}</td>
         <td style="white-space:nowrap">${priceCell(r)}</td>
-        <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(r.item_kind) : ''].filter(Boolean).join(' · ') || '—')}</td>
+        <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(r.item_kind) : '', r.category].filter(Boolean).join(' · ') || '—')}</td>
+        ${hasStock ? `<td>${r.stock != null ? fa(r.stock) + (r.min_stock ? ` <small style="color:var(--text3)">(حداقل ${fa(r.min_stock)})</small>` : '') : '—'}</td>` : ''}
         <td>${tag(r)}</td>
       </tr>`).join('')}</tbody>
     </table></div>
@@ -1844,35 +1921,53 @@ async function applyServicesImport() {
   if (window._svcImportSaving) return;
   const opts = _readServicesImportOptions();
   const items = _svcImportRows.filter(r => _svcImportWillAdd(r, opts.update, opts));
-  if (!items.length) { showToast('ردیف جدید یا تغییری برای اعمال نیست', 'error'); return; }
+  const openingRows = opts.opening ? _svcImportRows.filter(r => r.stock != null && (r.status === 'exists' || (r.status === 'new' && opts.addNew))) : [];
+  if (!items.length && !openingRows.length) { showToast('ردیف جدید یا تغییری برای اعمال نیست', 'error'); return; }
   window._svcImportSaving = true;
   try {
+    const batchId = 'imp' + Date.now().toString(36);
     const existingIds = items.filter(r => r.status === 'exists' && r.existingId != null).map(r => r.existingId);
     _recordCatalogBulkUndo('آپدیت از اکسل', existingIds);
+    const priceSnapshot = window._tpCatalogPriceUndo?.source === 'آپدیت از اکسل' ? window._tpCatalogPriceUndo.snapshot : [];
     let i = 0;
-    const res = await window.api.packageTypes.addMany({
+    const res = items.length ? await window.api.packageTypes.addMany({
       updateExisting: opts.update,
       addNew: opts.addNew,
       updateFields: opts.fields,
       price_source: 'اکسل',
+      batchId,
       items: items.map(r => ({
         label: r.label,
         price: r.price,
         ...(r.unit ? { unit: r.unit, unit_label: r.unit_label } : {}),
-        ...(r.item_kind ? { item_kind: r.item_kind } : {}),
+        ...(r.item_kind ? { item_kind: r.item_kind } : (r.stock != null && opts.opening ? { item_kind: 'product' } : {})),
         ...(r.sku ? { sku: r.sku } : {}),
+        ...(r.category ? { category: r.category } : {}),
+        ...(r.buy_price > 0 ? { buy_price: r.buy_price } : {}),
         color: _SVC_IMPORT_COLORS[(i++) % _SVC_IMPORT_COLORS.length],
       })),
-    });
+    }) : { added: 0, updated: 0, ids: [] };
     if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
+    const idByRow = new Map(items.map((r, idx) => [r, res?.ids?.[idx] ?? null]));
+    const opening = openingRows.length
+      ? _applyImportOpeningStock(openingRows.map(r => ({ row: r, id: idByRow.get(r) ?? r.existingId })), batchId)
+      : { moves: 0, trackEnabled: [], minPrev: [] };
+    if (res?.added || opening.moves || opening.trackEnabled.length) {
+      _setMigrationUndo({ id: batchId, kind: 'catalog', at: Date.now(), added: res?.added || 0, moves: opening.moves,
+        trackEnabled: opening.trackEnabled, minPrev: opening.minPrev, priceSnapshot });
+    }
+    if (opening.moves || opening.trackEnabled.length || opening.minPrev.length) _save(true, { urgent: true });
     try { await _syncToServer(); } catch (e) {}
     PKG_TYPES = await window.api.packageTypes.getAll();
     const parts = [];
     if (res?.added) parts.push(`${fa(res.added)} مورد اضافه شد`);
     if (res?.updated) parts.push(`${fa(res.updated)} مورد به‌روز شد`);
+    if (opening.moves) parts.push(`موجودی ${fa(opening.moves)} کالا ثبت شد`);
     showToast((parts.join(' · ') || 'تغییری لازم نبود') + ' ✓', 'success');
     _svcImportRows = [];
-    if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    _svcImportRaw = [];
+    if (window._tpMigWizardOpen) return openMigrationWizardModal();
+    if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && (_suppliersTab === 'catalog' || _suppliersTab === 'stock') && typeof renderSuppliers === 'function') {
       closeModal();
       await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
       return;
@@ -1990,6 +2085,9 @@ async function openBulkPriceUpdateModal(selectedIds) {
   _bulkPriceUnchecked = new Set();
   const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
   _bulkPriceOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
+  const selectedAllZero = !!_bulkPriceOnlyIds && (PKG_TYPES || [])
+    .filter(pt => _bulkPriceOnlyIds.has(String(pt.id)))
+    .every(pt => !(_pkgTypePrice(pt.price) > 0));
   const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
   openModal('⚡ تغییر گروهی قیمت‌های کاتالوگ', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
@@ -2009,8 +2107,8 @@ async function openBulkPriceUpdateModal(selectedIds) {
       <div class="form-group">
         <label class="form-label" for="bpu-mode">روش تغییر</label>
         <select class="form-select" id="bpu-mode" onchange="_renderBulkPricePreview()">
-          <option value="percent">درصدی (٪ افزایش یا کاهش)</option>
-          <option value="fixed">مبلغ ثابت (${escapeHtml(cur)})</option>
+          <option value="percent"${selectedAllZero ? '' : ' selected'}>درصدی (٪ افزایش یا کاهش)</option>
+          <option value="fixed"${selectedAllZero ? ' selected' : ''}>مبلغ ثابت (${escapeHtml(cur)})</option>
         </select>
       </div>
       <div class="form-group">
@@ -5505,3 +5603,494 @@ async function deleteReminder(id) {
   await refreshReminderSurface();
 }
 
+
+// ── تطبیق دستی ستون‌ها (ورود اکسل کالا و اشخاص) ───────────────────────────
+let _svcImportRaw = [];
+let _svcImportMap = null;
+
+function _importColumnHeaders(raw, detected) {
+  const first = (raw || []).find(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== '')) || [];
+  const width = Math.max(first.length, ...(raw || []).slice(0, 20).map(r => (Array.isArray(r) ? r.length : 0)));
+  return Array.from({ length: Math.min(width, 30) }, (_, i) => {
+    const h = detected ? String(first[i] ?? '').trim() : '';
+    return h || `ستون ${fa(i + 1)}`;
+  });
+}
+
+function _importMappingHtml(headers, map, fields, handler) {
+  if (!headers.length) return '';
+  const fieldOf = i => (Object.entries(map || {}).find(([, idx]) => idx === i) || [''])[0];
+  return `<div class="import-map" role="group" aria-label="تطبیق ستون‌ها">
+    <div class="import-map-title">🔗 هر ستون فایل به کدام فیلد تیم‌پالس وصل شود؟ <small>(اگر اشتباه تشخیص داده شد، دستی عوض کن)</small></div>
+    <div class="import-map-cols">${headers.map((h, i) => {
+      const cur = fieldOf(i);
+      return `<label class="import-map-col${cur ? ' is-mapped' : ''}"><span class="import-map-head" title="${escapeHtml(h)}">${escapeHtml(h)}</span>
+        <select class="form-select" onchange="${handler}(${i}, this.value)">
+          <option value="">— نادیده —</option>
+          ${fields.map(([key, label]) => `<option value="${key}"${cur === key ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+        </select></label>`;
+    }).join('')}</div>
+  </div>`;
+}
+
+function _importMapSet(map, col, field) {
+  const next = { ...(map || {}) };
+  Object.keys(next).forEach(key => { if (next[key] === col) next[key] = -1; });
+  if (field) next[field] = col;
+  return next;
+}
+
+function _svcImportSetMap(col, field) {
+  if (!_svcImportRaw.length) return;
+  const base = _svcImportMap || _svcImportHeaderMap(_svcImportRaw.find(r => Array.isArray(r) && r.some(c => String(c ?? '').trim())) || []) ||
+    { name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
+  _svcImportMap = _importMapSet(base, col, field);
+  _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap);
+  renderServicesImportPreview();
+}
+
+function _svcImportMappingHtml() {
+  if (!_svcImportRaw.length) return '';
+  const first = _svcImportRaw.find(r => Array.isArray(r) && r.some(c => String(c ?? '').trim())) || [];
+  const detected = _svcImportHeaderMap(first);
+  const map = _svcImportMap || detected || { name: 0, price: 1, unit: 2, kind: 3, sku: 4 };
+  return _importMappingHtml(_importColumnHeaders(_svcImportRaw, detected), map, SVC_IMPORT_FIELDS, '_svcImportSetMap');
+}
+
+// ── بازگشت‌پذیری ورود گروهی (تا پایان نشست) ─────────────────────────────
+function _migrationUndoKey() {
+  return 'tp_migration_undo_' + (typeof _currentAccountId === 'function' ? _currentAccountId() : 'default');
+}
+
+function _getMigrationUndo() {
+  if (window._tpMigrationUndo) return window._tpMigrationUndo;
+  try {
+    const raw = sessionStorage.getItem(_migrationUndoKey());
+    if (raw) window._tpMigrationUndo = JSON.parse(raw);
+  } catch (e) { /* storage blocked */ }
+  return window._tpMigrationUndo || null;
+}
+
+function _setMigrationUndo(batch) {
+  window._tpMigrationUndo = batch || null;
+  try {
+    if (batch) sessionStorage.setItem(_migrationUndoKey(), JSON.stringify(batch));
+    else sessionStorage.removeItem(_migrationUndoKey());
+  } catch (e) { /* storage blocked */ }
+}
+
+function _migrationUndoBannerHtml() {
+  const batch = _getMigrationUndo();
+  if (!batch) return '';
+  const what = batch.kind === 'parties' ? `ورود ${fa(batch.created?.length || 0)} شخص و مانده‌های اول دوره` : `ورود کالاها از اکسل (${fa(batch.moves || 0)} موجودی اول دوره)`;
+  return `<div class="sup-undo-banner mig-undo-banner" role="status">
+    <span>📥 ${escapeHtml(what)} انجام شد.</span>
+    <div class="sup-undo-actions">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="undoLastMigrationImport()">↩ برگرداندن آخرین ورود</button>
+      <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="_setMigrationUndo(null);this.closest('.mig-undo-banner')?.remove()">×</button>
+    </div>
+  </div>`;
+}
+
+async function undoLastMigrationImport() {
+  const batch = _getMigrationUndo();
+  if (!batch) { showToast('ورود تازه‌ای برای برگرداندن نیست', 'info'); return; }
+  if (!await tpConfirm(batch.kind === 'parties'
+    ? 'اشخاص و مانده‌های اول دوره همین ورود برگردانده شوند؟ کسانی که بعد از ورود فروش یا پرداخت داشته‌اند می‌مانند.'
+    : 'کالاها و موجودی‌های اول دوره همین ورود برگردانده شوند؟ کالاهایی که در فروش یا خرید استفاده شده‌اند می‌مانند.')) return;
+  let kept = 0;
+  let removed = 0;
+  if (batch.kind === 'parties') {
+    for (const id of batch.packages || []) {
+      if ((_db.packages || []).some(p => String(p.id) === String(id) && p.import_batch === batch.id)) { await window.api.packages.delete(Number(id)); removed++; }
+    }
+    for (const id of batch.purchases || []) {
+      if ((_db.purchases || []).some(p => String(p.id) === String(id) && p.import_batch === batch.id)) { await window.api.purchases.delete(id); removed++; }
+    }
+    for (const w of batch.wallet || []) {
+      const tx = (_db.wallet_tx || []).find(t => String(t.id) === String(w.txId) && t.import_batch === batch.id);
+      const s = (_db.students || []).find(x => String(x.id) === String(w.sid));
+      if (!tx) continue;
+      _db.wallet_tx = _db.wallet_tx.filter(t => t !== tx);
+      _recordDeletedItems('wallet_tx', tx.id);
+      _enqueueDurableBusinessDelta('wallet_tx', tx, 'delete');
+      if (s) { s.wallet = (Number(s.wallet) || 0) - (Number(tx.delta) || 0); s.updated_at = new Date().toISOString(); _queueStudentRow(s); }
+      removed++;
+    }
+    for (const sid of batch.created || []) {
+      const key = String(sid);
+      const used = ['packages', 'payments', 'sessions', 'wallet_tx', 'invoices'].some(c => (_db[c] || []).some(r => String(r.student_id) === key))
+        || (_db.purchases || []).some(r => String(r.supplier_id) === key)
+        || (_db.expenses || []).some(r => String(r.supplier_id) === key);
+      if (used) { kept++; continue; }
+      if ((_db.students || []).some(s => String(s.id) === key)) { await window.api.students.delete(Number(sid)); removed++; }
+    }
+  } else {
+    const plan = _catalogImportUndoPlan(_db, batch);
+    const moveIds = new Set(plan.moveIds);
+    if (moveIds.size) {
+      _db.stock_moves = (_db.stock_moves || []).filter(m => !moveIds.has(String(m.id)));
+      _recordDeletedItems('stock_moves', plan.moveIds);
+    }
+    for (const r of plan.revert) {
+      const pt = (_db.package_types || []).find(t => String(t.id) === String(r.type_id));
+      if (pt) pt.stock_qty = _stockQty(_stockQty(pt.stock_qty) + r.delta);
+    }
+    for (const id of plan.untrackIds) {
+      const pt = (_db.package_types || []).find(t => String(t.id) === String(id));
+      if (pt) { _applyPkgTypeStockPatch(pt, { track_stock: false }); delete pt.stock_qty; }
+    }
+    for (const prev of batch.minPrev || []) {
+      const pt = (_db.package_types || []).find(t => String(t.id) === String(prev.id));
+      if (!pt) continue;
+      if (prev.min) pt.min_stock = prev.min; else delete pt.min_stock;
+    }
+    if (plan.deleteTypeIds.length) {
+      const del = new Set(plan.deleteTypeIds.map(String));
+      _recordDeletedItems('package_types', plan.deleteTypeIds);
+      _db.package_types = (_db.package_types || []).filter(t => !del.has(String(t.id)));
+    }
+    for (const prev of batch.priceSnapshot || []) {
+      if ((_db.package_types || []).some(t => String(t.id) === String(prev.id))) {
+        await window.api.packageTypes.update({ ...prev, price_source: 'بازگشت' });
+      }
+    }
+    kept = plan.keptTypeIds.length;
+    removed = plan.deleteTypeIds.length + moveIds.size;
+    if (plan.deleteTypeIds.length && typeof _forceNextServerSync === 'function') _forceNextServerSync();
+  }
+  _setMigrationUndo(null);
+  _save(true, { urgent: true });
+  try { await _syncToServer(); } catch (e) { /* offline: queued */ }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  showToast(`آخرین ورود برگردانده شد ✓${kept ? ` · ${fa(kept)} مورد چون استفاده شده بود ماند` : ''}`, 'success');
+  if (window._tpMigWizardOpen) return openMigrationWizardModal();
+  closeModal();
+  if (typeof renderPage === 'function') await renderPage();
+}
+
+// ── ثبت موجودی اول دوره هنگام ورود اکسل کالاها ─────────────────────────
+function _applyImportOpeningStock(rowsWithIds, batchId) {
+  const out = { moves: 0, trackEnabled: [], minPrev: [] };
+  if (typeof _stockWritable === 'function' && !_stockWritable()) return out;
+  for (const { row, id } of rowsWithIds) {
+    if (id == null || row.stock == null) continue;
+    const pt = (_db.package_types || []).find(t => String(t.id) === String(id));
+    if (!pt) continue;
+    if (pt.track_stock !== true) { _applyPkgTypeStockPatch(pt, { track_stock: true }); out.trackEnabled.push(pt.id); }
+    if (row.min_stock != null && Number(pt.min_stock || 0) !== row.min_stock) {
+      out.minPrev.push({ id: pt.id, min: pt.min_stock || null });
+      pt.min_stock = row.min_stock;
+    }
+    if (_stockImportOpening(pt.id, row.stock, batchId)) out.moves++;
+  }
+  return out;
+}
+
+// ── ویزارد «انتقال از هلو و اکسل» ─────────────────────────────────────
+function _migrationSteps() {
+  const types = _db.package_types || [];
+  const opening = (_db.packages || []).some(p => p.opening_balance) || (_db.purchases || []).some(p => p.opening_balance)
+    || (_db.wallet_tx || []).some(t => t.opening_balance);
+  return {
+    catalog: types.some(pt => pt.track_stock === true),
+    parties: opening,
+    accounts: (_db.financial_accounts || []).some(a => Number(a.opening_balance || 0) !== 0),
+  };
+}
+
+function _migrationSummary() {
+  const types = _db.package_types || [];
+  const tracked = types.filter(pt => pt.track_stock === true);
+  const prices = typeof _lastPurchasePrices === 'function' ? new Map(_lastPurchasePrices()) : new Map();
+  tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const stock = _stockSummary(tracked, prices);
+  const people = (_db.students || []).filter(s => !s.archived);
+  return {
+    tracked: tracked.length, value: stock.value,
+    clients: people.filter(s => _partyRoles(s).is_client).length,
+    suppliers: people.filter(s => _partyRoles(s).is_supplier).length,
+    accounts: (_db.financial_accounts || []).length,
+  };
+}
+
+async function openMigrationWizardModal() {
+  window._tpMigWizardOpen = true;
+  try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts']); } catch (e) { /* offline */ }
+  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases']); } catch (e) { /* offline */ }
+  const done = _migrationSteps();
+  const sum = _migrationSummary();
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const step = (n, key, title, body) => `<li class="mig-step${done[key] ? ' is-done' : ''}">
+      <span class="mig-step-num" aria-hidden="true">${done[key] ? '✓' : fa(n)}</span>
+      <div class="mig-step-body"><div class="mig-step-title">${title}${done[key] ? ' <small class="mig-done">انجام شد</small>' : ''}</div>${body}</div>
+    </li>`;
+  const body = `<div class="mig-wizard">
+    <p class="mig-intro">در حدود ۵ دقیقه اطلاعات فعلی‌ات را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا پایان همین نشست با «↩ برگرداندن آخرین ورود» قابل بازگشت است.</p>
+    ${_migrationUndoBannerHtml()}
+    ${_canImportFinance() ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اختیاری سوابق ماهانه و هزینه‌های گذشته</button></p>' : ''}
+    <ol class="mig-steps">
+      ${step(1, 'catalog', '📦 کالاها، قیمت‌ها و موجودی اول دوره', `
+        <ol class="mig-guide">
+          <li>در هلو: <b>گزارشات ← انبار ← موجودی کالا</b> را باز کن.</li>
+          <li>ستون‌های نام، بارکد (یا کد کالا)، گروه، قیمت فروش، قیمت خرید و موجودی را نگه دار و <b>خروجی Excel</b> بگیر.</li>
+          <li>فایل را اینجا بده؛ ستون‌ها خودکار شناخته می‌شوند و تیک «ثبت موجودی اول دوره» را بزن.</li>
+        </ol>
+        <div class="mig-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openServicesBulkImport({updateMode:true,fromWizard:true})">📥 ورود اکسل کالاها</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه استاندارد</button>
+        </div>`)}
+      ${step(2, 'parties', '👥 مشتریان، تأمین‌کنندگان و مانده اول دوره', `
+        <p class="mig-text">از هلو گزارش <b>مانده حساب اشخاص</b> را خروجی Excel بگیر (طرف حساب، تلفن، مانده بدهکار، مانده بستانکار). پیش از ثبت، جمع بدهکاران و بستانکاران را با تراز هلو مقایسه کن.</p>
+        <div class="mig-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openPartyImportModal()">📥 ورود اکسل اشخاص</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه اشخاص</button>
+        </div>`)}
+      ${step(3, 'accounts', '🏦 موجودی اول دوره بانک‌ها و صندوق', `
+        <p class="mig-text">برای هر حساب بانکی، کارت‌خوان یا صندوق، موجودی امروزش را در فیلد «موجودی اولیه» وارد کن.</p>
+        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="window._tpMigWizardOpen=false;closeModal();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
+      <li class="mig-step is-summary">
+        <span class="mig-step-num" aria-hidden="true">${fa(4)}</span>
+        <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
+          <div class="mig-summary">
+            <div><strong>${fa(sum.tracked)}</strong><span>کالای انبار</span></div>
+            ${canFinance ? `<div><strong>${fmt(sum.value)}</strong><span>ارزش موجودی (${escapeHtml(_curLabel())})</span></div>` : ''}
+            <div><strong>${fa(sum.clients)}</strong><span>مشتری</span></div>
+            <div><strong>${fa(sum.suppliers)}</strong><span>تأمین‌کننده</span></div>
+            <div><strong>${fa(sum.accounts)}</strong><span>حساب مالی</span></div>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </div>`;
+  openModal('🚀 انتقال از هلو و اکسل', body, [
+    { label: 'شروع کار', cls: 'btn-primary', action: "window._tpMigWizardOpen=false;closeModal();if(typeof renderPage==='function')renderPage()" },
+    { label: 'بستن', cls: 'btn-ghost', action: 'window._tpMigWizardOpen=false;closeModal()' },
+  ]);
+}
+
+// ── ورود اکسل اشخاص با مانده اول دوره ────────────────────────────────
+const PARTY_IMPORT_FIELDS = [
+  ['name', 'نام / طرف حساب'], ['lname', 'نام خانوادگی'], ['phone', 'موبایل / تلفن'], ['role', 'نقش (مشتری/تأمین‌کننده)'],
+  ['debit', 'مانده بدهکار'], ['credit', 'مانده بستانکار'], ['balance', 'مانده (با علامت)'],
+];
+let _partyImportRaw = [];
+let _partyImportMap = null;
+let _partyImportRows = [];
+
+function openPartyImportModal() {
+  _partyImportRaw = []; _partyImportMap = null; _partyImportRows = [];
+  const today = _formatJalali(..._todayJalali());
+  openModal('👥 ورود اکسل مشتریان و تأمین‌کنندگان', `
+    <div class="svc-import-steps">
+      <div><b>۱.</b> فایل اکسل اشخاص (یا خروجی «مانده حساب اشخاص» هلو) را انتخاب کن یا ردیف‌ها را بچسبان.</div>
+      <div><b>۲.</b> ستون‌ها را بررسی کن؛ «بدهکار» یعنی او به ما بدهکار است، «بستانکار» یعنی ما به او بدهکاریم.</div>
+      <div><b>۳.</b> جمع بدهکاران و بستانکاران را با تراز هلو مقایسه کن و «ثبت» را بزن.</div>
+    </div>
+    <div class="mig-actions" style="margin:10px 0">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه</button>
+      <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
+        <input type="file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importPartyFile(this)">
+      </label>
+    </div>
+    <textarea class="form-input" id="party-import-paste" rows="3" placeholder="یا اینجا بچسبان (از اکسل کپی کن)؛ هر خط یک شخص: نام	موبایل	بدهکار	بستانکار" style="width:100%;resize:vertical;font-size:13px"></textarea>
+    <div class="party-import-opts">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="previewPartyPaste()">بررسی متن چسبانده‌شده</button>
+      <label>نقش پیش‌فرض
+        <select class="form-select" id="party-import-role" onchange="_partyImportRefresh()">
+          <option value="client">مشتری</option><option value="supplier">تأمین‌کننده</option>
+        </select></label>
+      <div class="party-import-date">${calendarDateFieldHtml('party-import-date', today, 'تاریخ مانده اول دوره')}</div>
+    </div>
+    <div id="party-import-preview" style="margin-top:10px"></div>
+  `, [
+    { label: 'ثبت اشخاص و مانده‌ها', cls: 'btn-primary', action: 'applyPartyImport()' },
+    { label: window._tpMigWizardOpen ? 'بازگشت به راهنما' : 'بستن', cls: 'btn-ghost', action: window._tpMigWizardOpen ? 'openMigrationWizardModal()' : 'closeModal()' },
+  ]);
+}
+
+async function _partyImportLoad(rows, source) {
+  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students']); } catch (e) { /* offline */ }
+  _partyImportRaw = rows || [];
+  _partyImportMap = null;
+  const box = document.getElementById('party-import-preview');
+  if (box) box.dataset.source = source || '';
+  _partyImportRefresh();
+}
+
+function _partyImportRefresh() {
+  const defaultRole = document.getElementById('party-import-role')?.value || 'client';
+  _partyImportRows = _partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, existing: _db.students || [] });
+  renderPartyImportPreview();
+}
+
+function _partyImportSetMap(col, field) {
+  const first = _partyImportRaw.find(r => Array.isArray(r) && r.some(c => String(c ?? '').trim())) || [];
+  const base = _partyImportMap || _partyImportHeaderMap(first) || { name: 0, lname: -1, phone: 1, role: -1, debit: 2, credit: 3, balance: -1 };
+  _partyImportMap = _importMapSet(base, col, field);
+  _partyImportRefresh();
+}
+
+async function importPartyFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { showToast('فایل بزرگ‌تر از ۱۰ مگابایت است', 'error'); input.value = ''; return; }
+  try {
+    const X = await loadXlsxLibrary();
+    const wb = X.read(await file.arrayBuffer(), { type: 'array' });
+    const rows = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    await _partyImportLoad(rows, file.name);
+  } catch (e) {
+    showToast('خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
+  } finally { input.value = ''; }
+}
+
+async function previewPartyPaste() {
+  const text = document.getElementById('party-import-paste')?.value || '';
+  if (!text.trim()) { showToast('متنی چسبانده نشده', 'error'); return; }
+  await _partyImportLoad(text.split(/\r?\n/).map(line => line.includes('\t') ? line.split('\t') : line.split(/[,،;؛]/)), 'متن چسبانده‌شده');
+}
+
+function renderPartyImportPreview() {
+  const box = document.getElementById('party-import-preview');
+  if (!box) return;
+  const rows = _partyImportRows;
+  if (!rows.length) { box.innerHTML = '<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>'; return; }
+  const first = _partyImportRaw.find(r => Array.isArray(r) && r.some(c => String(c ?? '').trim())) || [];
+  const detected = _partyImportHeaderMap(first);
+  const map = _partyImportMap || detected || { name: 0, lname: -1, phone: 1, role: -1, debit: 2, credit: 3, balance: -1 };
+  const t = _partyImportTotals(rows);
+  const roleLabel = r => r === 'supplier' ? '🏭 تأمین‌کننده' : r === 'both' ? 'هر دو' : '👤 مشتری';
+  const statusTag = r => r.status === 'new' ? '<span class="tag svc-imp-new">جدید</span>'
+    : r.status === 'exists' ? '<span class="tag svc-imp-upd" title="شخص ساخته نمی‌شود؛ فقط مانده اول دوره (اگر قبلاً ثبت نشده)">موجود</span>'
+      : r.status === 'dup' ? '<span class="tag svc-imp-skip">تکراری در فایل</span>' : '<span class="tag svc-imp-bad">بدون نام</span>';
+  const LIMIT = 200;
+  box.innerHTML = `${_importMappingHtml(_importColumnHeaders(_partyImportRaw, detected), map, PARTY_IMPORT_FIELDS, '_partyImportSetMap')}
+    <div class="pi-totals">
+      <div><span>اشخاص</span><strong>${fa(t.count)}</strong><small>${fa(t.newCount)} جدید · ${fa(t.existing)} موجود${t.skipped ? ` · ${fa(t.skipped)} رد` : ''}</small></div>
+      <div class="is-debit"><span>جمع بدهکاران</span><strong>${fmt(t.debit)}</strong><small>${fa(t.debtors)} نفر به ما بدهکارند</small></div>
+      <div class="is-credit"><span>جمع بستانکاران</span><strong>${fmt(t.credit)}</strong><small>${fa(t.creditors)} نفر طلبکارند</small></div>
+      <div><span>خالص</span><strong>${fmt(Math.abs(t.net))}</strong><small>${t.net >= 0 ? 'به نفع ما' : 'به نفع اشخاص'} · ${escapeHtml(_curLabel())}</small></div>
+    </div>
+    <div class="table-card rpi-table pi-table"><table>
+      <thead><tr><th>ردیف</th><th>نام</th><th>موبایل</th><th>نقش</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr></thead>
+      <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${r.status === 'new' || r.status === 'exists' ? '' : 'rpi-row-off'}">
+        <td style="color:var(--text3)">${fa(r.row)}</td>
+        <td>${escapeHtml([r.name, r.lname].filter(Boolean).join(' ') || '—')}</td>
+        <td dir="ltr">${escapeHtml(r.phone || '—')}</td>
+        <td>${roleLabel(r.role)}</td>
+        <td>${r.debit ? fmt(r.debit) : '—'}</td>
+        <td>${r.credit ? fmt(r.credit) : '—'}</td>
+        <td>${statusTag(r)}</td>
+      </tr>`).join('')}</tbody></table></div>
+    ${rows.length > LIMIT ? `<div style="font-size:12px;color:var(--text3);margin-top:6px">${fa(LIMIT)} ردیف اول نمایش داده شد؛ همه ${fa(rows.length)} ردیف ثبت می‌شوند.</div>` : ''}`;
+}
+
+function _partyHasOpening(sid, kind) {
+  const key = String(sid);
+  if (kind === 'client_debit') return (_db.packages || []).some(p => p.opening_balance && String(p.student_id) === key);
+  if (kind === 'client_credit') return (_db.wallet_tx || []).some(t => t.opening_balance && String(t.student_id) === key);
+  return (_db.purchases || []).some(p => p.opening_balance && String(p.supplier_id) === key);
+}
+
+async function applyPartyImport() {
+  if (window._partyImportSaving) return;
+  const rows = _partyImportRows.filter(r => r.status === 'new' || r.status === 'exists');
+  if (!rows.length) { showToast('ردیفی برای ثبت نیست', 'error'); return; }
+  const t = _partyImportTotals(rows);
+  if (!await tpConfirm(`${fa(t.newCount)} شخص جدید ثبت شود و مانده اول دوره (بدهکار ${fmt(t.debit)} · بستانکار ${fmt(t.credit)} ${_curLabel()}) وارد شود؟`)) return;
+  window._partyImportSaving = true;
+  const batch = { id: 'pimp' + Date.now().toString(36), kind: 'parties', at: Date.now(), created: [], packages: [], purchases: [], wallet: [] };
+  const date = (typeof readCalendarDateField === 'function' && readCalendarDateField('party-import-date')) || _formatJalali(..._todayJalali());
+  const note = 'مانده اول دوره (ورود از اکسل)';
+  let skippedOpening = 0;
+  try {
+    try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases', 'wallet_tx']); } catch (e) { /* offline */ }
+    for (const r of rows) {
+      let sid = r.existingId;
+      if (r.status === 'new') {
+        const res = await window.api.students.add({
+          name: r.name, lname: r.lname, phone: r.phone,
+          is_supplier: r.role !== 'client', is_client: r.role !== 'supplier',
+          ...(r.role === 'supplier' ? { relationship_status: '' } : {}),
+        });
+        sid = res?.id;
+        const s = (_db.students || []).find(x => String(x.id) === String(sid));
+        if (s) { s.import_batch = batch.id; _queueStudentRow(s); batch.created.push(sid); }
+      }
+      const s = (_db.students || []).find(x => String(x.id) === String(sid));
+      if (!s) continue;
+      const roles = _partyRoles(s);
+      const asSupplier = r.role === 'supplier' || (r.role === 'both' && r.credit > 0);
+      const now = new Date().toISOString();
+      if (r.debit > 0 && !asSupplier) {
+        if (!roles.is_client || _partyHasOpening(sid, 'client_debit')) { skippedOpening++; continue; }
+        const row = { id: _nextId('packages'), student_id: s.id, type_id: null, staff_id: null, total_amount: 0, initial_cost: r.debit,
+          quantity: 1, unit_price: 0, currency: _mainCurrency(), repeat_months: 0, start_date: date, payment_due_date: '',
+          note, public_note: '', type_label: 'مانده اول دوره', opening_balance: true, import_batch: batch.id, created_at: now, updated_at: now };
+        _db.packages.push(row);
+        _enqueueDurableBusinessDelta('packages', row, 'upsert');
+        batch.packages.push(row.id);
+      } else if (r.credit > 0 && !asSupplier) {
+        if (!roles.is_client || _partyHasOpening(sid, 'client_credit')) { skippedOpening++; continue; }
+        await window.api.wallet.adjust({ student_id: s.id, delta: r.credit, date, note });
+        const tx = (_db.wallet_tx || []).filter(x => String(x.student_id) === String(s.id)).at(-1);
+        if (tx) {
+          tx.opening_balance = true; tx.import_batch = batch.id;
+          _enqueueDurableBusinessDelta('wallet_tx', tx, 'upsert');
+          batch.wallet.push({ sid: s.id, txId: tx.id });
+        }
+      } else if (r.debit > 0 || r.credit > 0) {
+        if (!roles.is_supplier || _partyHasOpening(sid, 'supplier')) { skippedOpening++; continue; }
+        // بستانکار = ما به تأمین‌کننده بدهکاریم (+)، بدهکار = او به ما بدهکار است (−).
+        const amount = r.credit > 0 ? r.credit : -r.debit;
+        const res = await window.api.purchases.add({ supplier_id: s.id, date_jalali: date, items: [], total_amount: amount, note, status: 'registered' });
+        const row = (_db.purchases || []).find(x => String(x.id) === String(res?.id));
+        if (row) {
+          row.opening_balance = true; row.import_batch = batch.id;
+          _enqueueDurableBusinessDelta('purchases', row, 'upsert');
+          batch.purchases.push(row.id);
+        }
+      }
+    }
+    if (typeof _reconcileStudentPaymentReminders === 'function') batch.packages.forEach(id => {
+      const p = (_db.packages || []).find(x => x.id === id);
+      if (p) _reconcileStudentPaymentReminders(p.student_id);
+    });
+    _setMigrationUndo(batch);
+    _save(true, { urgent: true });
+    try { await _syncToServer(); } catch (e) { /* offline: queued */ }
+    allStudents = await window.api.students.getAll();
+    showToast(`${fa(batch.created.length)} شخص و ${fa(batch.packages.length + batch.purchases.length + batch.wallet.length)} مانده اول دوره ثبت شد ✓${skippedOpening ? ` · ${fa(skippedOpening)} مانده تکراری رد شد` : ''}`, 'success');
+    if (window._tpMigWizardOpen) return openMigrationWizardModal();
+    closeModal();
+    if (typeof renderPage === 'function') await renderPage();
+  } finally {
+    window._partyImportSaving = false;
+  }
+}
+
+async function downloadPartyTemplate() {
+  try {
+    const X = await loadXlsxLibrary();
+    const wb = X.utils.book_new();
+    const sheet = X.utils.aoa_to_sheet([
+      ['نام', 'نام خانوادگی', 'موبایل', 'نقش', 'مانده بدهکار', 'مانده بستانکار'],
+      ['علی', 'رضایی', '09120000000', 'مشتری', 2500000, ''],
+      ['پخش', 'نوین', '02100000000', 'تأمین‌کننده', '', 18000000],
+    ]);
+    sheet['!cols'] = [{ wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 14 }, { wch: 16 }, { wch: 16 }];
+    X.utils.book_append_sheet(wb, sheet, 'اشخاص');
+    const help = X.utils.aoa_to_sheet([
+      ['راهنما'],
+      ['نقش: «مشتری» یا «تأمین‌کننده». خالی = نقش پیش‌فرضی که در فرم انتخاب می‌کنی.'],
+      ['مانده بدهکار: مبلغی که شخص به شما بدهکار است. مانده بستانکار: مبلغی که شما به او بدهکارید.'],
+      ['مبلغ‌ها به ' + _curLabel() + ' و بدون واحد. شخص تکراری (هم‌شماره یا هم‌نام) دوباره ساخته نمی‌شود.'],
+    ]);
+    help['!cols'] = [{ wch: 80 }];
+    X.utils.book_append_sheet(wb, help, 'راهنما');
+    X.writeFile(wb, 'نمونه-اشخاص-و-مانده-اول-دوره.xlsx');
+  } catch (e) {
+    showToast(e?.message || 'ساخت فایل نمونه ممکن نشد', 'error');
+  }
+}

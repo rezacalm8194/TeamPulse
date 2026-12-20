@@ -555,7 +555,6 @@ function _plHasCustomerInbox() {
 
 async function _tpInjectCustomerInboxBanner() {
   if (_plIsTeamSession()) return;
-  _plInjectDiscoverEntry();
   if (!_plHasCustomerInbox()) return;
   const now = Date.now();
   const ws = _plWorkspace();
@@ -587,15 +586,6 @@ async function _tpInjectCustomerInboxBanner() {
 // ── «مشتریان عضو تیم‌پالس» (۱۴۰۵/۰۹/۱۱) ──
 // شماره (و ایمیل اگر ثبت شده) مشتری‌ها با حساب‌های تیم‌پالس تطبیق داده می‌شود؛ سرور فقط شماره‌ی تأییدشده و ایمیل
 // تأییدشده (گوگل) را، آن هم برای حساب‌هایی که «مرا پیدا نکنند» را نزده‌اند، می‌شمارد و نام یا شناسه‌ی حساب نمی‌دهد.
-function _plInjectDiscoverEntry() {
-  const content = document.getElementById('content');
-  if (!content || currentPage !== 'students' || content.querySelector('.pl-discover-entry')) return;
-  const html = `<button type="button" class="pl-discover-entry" onclick="openPartyDiscover()">🔎 کدام مشتری‌ها عضو تیم‌پالس‌اند؟</button>`;
-  const nav = content.firstElementChild;
-  if (nav) nav.insertAdjacentHTML('afterend', html);
-  else content.insertAdjacentHTML('afterbegin', html);
-}
-
 async function openPartyDiscover() {
   _plShowOverlay('👥 مشتریان عضو تیم‌پالس', '<div id="pl-discover"><div class="pl-loading">در حال بررسی مشتری‌ها…</div></div>');
   await _plRenderDiscover();
@@ -1395,8 +1385,6 @@ function downloadReceivedStatement() {
 .pl-claim-status.confirmed { color: var(--green); }
 .pl-claim-status.rejected { color: var(--red); }
 .pl-banner.claims { border-color: rgba(16,185,129,.45); background: rgba(16,185,129,.08); }
-.pl-discover-entry { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 7px 12px; border-radius: 999px; border: 1px dashed rgba(124,106,247,.5); background: transparent; color: var(--accent2); font-family: var(--font); font-size: 12px; font-weight: 700; cursor: pointer; }
-.pl-discover-entry:hover { background: rgba(124,106,247,.08); }
 /* بدنه‌ی پنجره flex ستونی با ارتفاع محدود است و در Safari آیفون قاب صورتحساب به صفر جمع می‌شد.
    قاب داخل یک جعبه با ارتفاع ثابت و بدون جمع‌شدن قرار می‌گیرد. */
 .pl-modal .pl-frame-wrap { flex: 0 0 auto; height: min(52vh, 560px); min-height: 320px; display: block; }

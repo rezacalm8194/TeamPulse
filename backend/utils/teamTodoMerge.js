@@ -237,6 +237,7 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   fiscal_year_closings: ['dashboard'],
   suppliers: ['suppliers', 'dashboard'],
   supplier_payments: ['suppliers', 'dashboard'],
+  stock_moves: ['suppliers', 'dashboard'],
   instructions: ['instructions'],
   goal_achievements: ['goals'],
   habit_logs: ['habits'],
@@ -513,6 +514,35 @@ function deletedIdsFromTombstones(tombstones, key) {
     : null;
   if (!map || typeof map !== 'object' || Array.isArray(map)) return [];
   return Object.keys(map);
+}
+
+// Expense imports use a narrow delta permission. Ordinary expense edits remain owner-managed.
+function allowedTeamExpenseImport(previousData, change, grant, actorId) {
+  const permissions = grant?.permissions || [];
+  if (!change || !actorId || !permissions.includes('payments') || !permissions.includes('dashboard')) return null;
+  const previous = new Map((previousData.expenses || []).map(row => [String(row.id), row]));
+  const accounts = new Set((previousData.financial_accounts || []).map(row => String(row.id)));
+  const existingTombs = previousData._deletedItems?.expenses || {};
+  const imported = row => row?.import_source === 'excel_finance' &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.import_batch_id || '');
+  const upsert = (Array.isArray(change.upsert) ? change.upsert : []).filter(row =>
+    imported(row) && Number.isSafeInteger(row.id) && row.id > 0 &&
+    !previous.has(String(row.id)) && !Object.hasOwn(existingTombs, String(row.id)) &&
+    Number.isFinite(row.amount) && row.amount > 0 &&
+    /^\d{4}\/\d{2}\/\d{2}$/.test(row.date_jalali || '') &&
+    (row.account_id === null || accounts.has(String(row.account_id)))
+  ).map(row => ({
+    id: row.id, amount: row.amount, date_jalali: row.date_jalali, account_id: row.account_id,
+    category: String(row.category || 'سایر'), description: String(row.description || ''),
+    currency: String(row.currency || 'تومان'), payment_method: String(row.payment_method || ''),
+    import_source: 'excel_finance', import_batch_id: row.import_batch_id, import_actor_id: actorId,
+    created_at: row.created_at, updated_at: row.updated_at,
+  }));
+  const deleteIds = (Array.isArray(change.delete) ? change.delete : []).filter(id => {
+    const row = previous.get(String(id));
+    return imported(row) && row.import_actor_id === actorId;
+  });
+  return { upsert, delete: deleteIds };
 }
 
 function allowedTeamDocumentPatch(patch, grant) {
@@ -818,6 +848,7 @@ module.exports = {
   mergeAllowedTeamTodos,
   mergeAllowedTeamDocument,
   allowedTeamDocumentPatch,
+  allowedTeamExpenseImport,
   canWriteTeamStudents,
   canWriteTeamInstructions,
   teamWritableCollections,
