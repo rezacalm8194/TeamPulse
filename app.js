@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp04fdf60497';
+const TP_ASSET_V = 'tp72770d4cb7';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -38855,7 +38855,7 @@ function _tpSearchInit() {
       _tpSearchToggle();
       return;
     }
-    if (e.key === '/' || e.code === 'Slash') {
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === '/' || e.code === 'Slash')) {
       if (_tpSearchEditableTarget(e.target)) return;
       if (document.getElementById('modals')?.children.length) return;
       if (document.getElementById('tp-dialog-root')?.children.length) return;
@@ -38868,6 +38868,301 @@ function _tpSearchInit() {
   const run = () => _tpSearchInit();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
   else run();
+})();
+
+// ── کلیدهای میانبر صفحه‌کلید (دسکتاپ، سازگار با کیبورد فارسی + شخصی‌سازی) ──
+const _TP_SHORTCUTS_KEY = 'tp_shortcuts_v1';
+const _TP_SHORTCUT_DEFS = [
+  { id: 'barcode', group: 'فروش و انبار', label: '📷 اسکن بارکد فروش / کالا', desc: 'در فاکتور و خرید به همان فرم اضافه می‌کند؛ جای دیگر فاکتور جدید + بارکد باز می‌کند', combo: { alt: true, code: 'KeyB' } },
+  { id: 'invoice', group: 'فروش و انبار', label: '🧾 فاکتور فروش جدید', desc: 'باز کردن مستقیم فرم فاکتور فروش جدید', combo: { alt: true, code: 'KeyF' } },
+  { id: 'purchase', group: 'فروش و انبار', label: '🛍 ثبت خرید از تأمین‌کننده', desc: 'باز کردن فرم ثبت خرید کالا', combo: { alt: true, code: 'KeyP' } },
+  { id: 'expense', group: 'فروش و انبار', label: '💸 ثبت هزینه جدید', desc: 'باز کردن فرم ثبت هزینه', combo: { alt: true, code: 'KeyE' } },
+  { id: 'inventory', group: 'فروش و انبار', label: '🏬 رفتن به کالاها و انبار', desc: 'باز کردن بخش تأمین و خدمات / انبار', combo: { alt: true, code: 'KeyS' } },
+  { id: 'todo', group: 'کارها و مشتریان', label: '✅ ثبت کار جدید', desc: 'باز کردن پنجره ثبت کار سریع', combo: { alt: true, code: 'KeyT' } },
+  { id: 'customer', group: 'کارها و مشتریان', label: '👤 ثبت مشتری جدید', desc: 'باز کردن فرم افزودن مشتری', combo: { alt: true, code: 'KeyC' } },
+  { id: 'search', group: 'عمومی', label: '🔍 جستجوی سراسری', desc: 'جستجو در مشتریان، کالاها، فاکتورها و کارها', combo: { ctrl: true, code: 'KeyK' }, fixed: true },
+  { id: 'help', group: 'عمومی', label: '⌨️ راهنمای کلیدهای میانبر', desc: 'نمایش و تغییر کلیدهای میانبر (یا کلید ? بیرون از کادر متن)', combo: { alt: true, code: 'Slash' }, fixed: true },
+];
+
+const _TP_SHORTCUT_MOD_CODES = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight']);
+const _TP_SHORTCUT_RESERVED_CTRL = new Set(['KeyT', 'KeyW', 'KeyN', 'KeyR', 'KeyL', 'KeyQ', 'Tab']);
+
+function _shortcutNormalizeCombo(c) {
+  if (!c || typeof c !== 'object' || !c.code) return null;
+  return {
+    ctrl: !!c.ctrl,
+    alt: !!c.alt,
+    shift: !!c.shift,
+    code: String(c.code),
+  };
+}
+
+function _shortcutComboFromEvent(e) {
+  if (!e || !e.code || _TP_SHORTCUT_MOD_CODES.has(e.code)) return null;
+  const ctrl = !!(e.ctrlKey || e.metaKey);
+  const alt = !!e.altKey;
+  const shift = !!e.shiftKey;
+  const isFn = /^F([1-9]|1[0-2])$/.test(e.code);
+  if (!ctrl && !alt && !isFn) return null;
+  return { ctrl, alt, shift, code: String(e.code) };
+}
+
+function _shortcutIsReservedBrowserCombo(combo) {
+  if (!combo) return true;
+  if (combo.ctrl && !combo.alt && !combo.shift && _TP_SHORTCUT_RESERVED_CTRL.has(combo.code)) return true;
+  if (combo.alt && !combo.ctrl && combo.code === 'F4') return true;
+  if (combo.ctrl && !combo.alt && !combo.shift && combo.code === 'KeyK') return true;
+  return false;
+}
+
+function _shortcutComboMatches(combo, e) {
+  if (!combo || !e || !e.code) return false;
+  if (String(e.code) !== String(combo.code)) return false;
+  return !!(e.ctrlKey || e.metaKey) === !!combo.ctrl
+    && !!e.altKey === !!combo.alt
+    && !!e.shiftKey === !!combo.shift;
+}
+
+function _shortcutCodeLabel(code) {
+  const s = String(code || '');
+  if (/^Key[A-Z]$/.test(s)) return s.slice(3);
+  if (/^Digit[0-9]$/.test(s)) return s.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(s)) return s;
+  const map = { Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Comma: ',', Period: '.', Minus: '-', Equal: '=' };
+  return map[s] || s;
+}
+
+function _shortcutFormatCombo(combo) {
+  if (!combo || !combo.code) return '—';
+  const parts = [];
+  if (combo.ctrl) parts.push('Ctrl');
+  if (combo.alt) parts.push('Alt');
+  if (combo.shift) parts.push('Shift');
+  parts.push(_shortcutCodeLabel(combo.code));
+  return parts.join(' + ');
+}
+
+function _loadShortcutPrefs() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(_TP_SHORTCUTS_KEY) || 'null'); } catch (_) {}
+  const enabled = raw && typeof raw.enabled === 'boolean' ? raw.enabled : true;
+  const custom = (raw && raw.custom && typeof raw.custom === 'object') ? raw.custom : {};
+  return { enabled, custom };
+}
+
+function _saveShortcutPrefs(prefs) {
+  try {
+    localStorage.setItem(_TP_SHORTCUTS_KEY, JSON.stringify({
+      enabled: prefs.enabled !== false,
+      custom: prefs.custom || {},
+    }));
+  } catch (_) {}
+}
+
+function _effectiveShortcutCombo(id) {
+  const def = _TP_SHORTCUT_DEFS.find(d => d.id === id);
+  if (!def) return null;
+  if (def.fixed) return def.combo;
+  const prefs = _loadShortcutPrefs();
+  return _shortcutNormalizeCombo(prefs.custom[id]) || def.combo;
+}
+
+async function _runShortcutAction(id) {
+  if (typeof _sbUser === 'undefined' || !_sbUser) return;
+  if (id === 'help') { openShortcutsModal(); return; }
+  if (id === 'barcode') {
+    if (document.getElementById('invoice-lines') && typeof scanInvoiceBarcode === 'function') {
+      scanInvoiceBarcode();
+      return;
+    }
+    if (document.getElementById('sp-items') && typeof scanSupplierPurchaseBarcode === 'function') {
+      scanSupplierPurchaseBarcode();
+      return;
+    }
+    if (currentPage === 'suppliers' && typeof scanSuppliersBarcode === 'function') {
+      scanSuppliersBarcode();
+      return;
+    }
+    if (typeof openInvoiceForm === 'function') {
+      await openInvoiceForm();
+      if (document.getElementById('invoice-lines') && typeof scanInvoiceBarcode === 'function') {
+        scanInvoiceBarcode();
+      }
+    }
+    return;
+  }
+  if (id === 'invoice') {
+    if (typeof openInvoiceForm === 'function') void openInvoiceForm();
+    return;
+  }
+  if (id === 'purchase') {
+    if (typeof openSupplierPurchaseModal === 'function') void openSupplierPurchaseModal();
+    return;
+  }
+  if (id === 'expense') {
+    if (typeof openExpenseForm === 'function') void openExpenseForm();
+    return;
+  }
+  if (id === 'inventory') {
+    if (typeof _tpSuppliersTab === 'function') {
+      const hasStock = typeof _stockTabVisible === 'function' && _stockTabVisible();
+      _tpSuppliersTab(hasStock ? 'stock' : 'catalog');
+    }
+    return;
+  }
+  if (id === 'todo') {
+    if (typeof openAddTodo === 'function') void openAddTodo();
+    return;
+  }
+  if (id === 'customer') {
+    if (typeof openStudentModal === 'function') void openStudentModal();
+    return;
+  }
+}
+
+let _tpShortcutCaptureId = null;
+let _tpShortcutCaptureHandler = null;
+
+function _stopShortcutCapture() {
+  if (_tpShortcutCaptureHandler) {
+    document.removeEventListener('keydown', _tpShortcutCaptureHandler, true);
+    _tpShortcutCaptureHandler = null;
+  }
+  _tpShortcutCaptureId = null;
+}
+
+function startShortcutCapture(id) {
+  _stopShortcutCapture();
+  _tpShortcutCaptureId = id;
+  const row = document.querySelector(`.tp-sc-row[data-sc-id="${id}"]`);
+  const btn = row?.querySelector('.tp-sc-edit');
+  if (btn) btn.textContent = 'کلید جدید را بزن… (Esc لغو)';
+  if (row) row.classList.add('is-capturing');
+
+  _tpShortcutCaptureHandler = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === 'Escape') {
+      _stopShortcutCapture();
+      openShortcutsModal();
+      return;
+    }
+    const combo = _shortcutComboFromEvent(e);
+    if (!combo) {
+      showToast('از ترکیب Alt / Ctrl یا کلیدهای F2 تا F12 استفاده کن', 'info');
+      return;
+    }
+    if (_shortcutIsReservedBrowserCombo(combo)) {
+      showToast('این کلید متعلق به مرورگر است؛ کلید دیگری انتخاب کن', 'error');
+      return;
+    }
+    const prefs = _loadShortcutPrefs();
+    const conflict = _TP_SHORTCUT_DEFS.find(d => d.id !== id && !d.fixed && _shortcutFormatCombo(_effectiveShortcutCombo(d.id)) === _shortcutFormatCombo(combo));
+    if (conflict) {
+      showToast(`این کلید قبلاً برای «${conflict.label}» تنظیم شده`, 'error');
+      return;
+    }
+    prefs.custom[id] = combo;
+    _saveShortcutPrefs(prefs);
+    _stopShortcutCapture();
+    showToast(`میانبر به ${_shortcutFormatCombo(combo)} تغییر کرد ✓`, 'success');
+    openShortcutsModal();
+  };
+  document.addEventListener('keydown', _tpShortcutCaptureHandler, true);
+}
+
+function toggleShortcutsEnabled(on) {
+  const prefs = _loadShortcutPrefs();
+  prefs.enabled = !!on;
+  _saveShortcutPrefs(prefs);
+  showToast(on ? 'کلیدهای میانبر فعال شدند ✓' : 'کلیدهای میانبر خاموش شدند', 'info');
+}
+
+function resetShortcutPrefs() {
+  _stopShortcutCapture();
+  _saveShortcutPrefs({ enabled: true, custom: {} });
+  showToast('میانبرها به حالت پیش‌فرض برگشتند ✓', 'success');
+  openShortcutsModal();
+}
+
+function openShortcutsModal() {
+  _stopShortcutCapture();
+  const prefs = _loadShortcutPrefs();
+  const groups = ['فروش و انبار', 'کارها و مشتریان', 'عمومی'];
+  const sectionsHtml = groups.map(g => {
+    const items = _TP_SHORTCUT_DEFS.filter(d => d.group === g);
+    return `<div class="tp-sc-group">
+      <div class="tp-sc-group-title">${escapeHtml(g)}</div>
+      ${items.map(d => {
+        const combo = _effectiveShortcutCombo(d.id);
+        return `<div class="tp-sc-row" data-sc-id="${d.id}">
+          <div class="tp-sc-info">
+            <strong>${escapeHtml(d.label)}</strong>
+            <small>${escapeHtml(d.desc)}</small>
+          </div>
+          <div class="tp-sc-keys">
+            <kbd class="tp-sc-kbd" dir="ltr">${escapeHtml(_shortcutFormatCombo(combo))}</kbd>
+            ${d.fixed ? '<span class="tp-sc-fixed">ثابت</span>' : `<button type="button" class="btn btn-ghost btn-sm tp-sc-edit" onclick="startShortcutCapture('${d.id}')">تغییر</button>`}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+
+  openModal('⌨️ کلیدهای میانبر تیم‌پالس', `
+    <div class="tp-sc-head">
+      <label class="tp-sc-toggle">
+        <input type="checkbox" ${prefs.enabled ? 'checked' : ''} onchange="toggleShortcutsEnabled(this.checked)">
+        <span>فعال بودن کلیدهای میانبر در این دستگاه</span>
+      </label>
+      <small>همه میانبرها با <strong>کیبورد فارسی</strong> هم بدون نیاز به تغییر زبان کار می‌کنند.</small>
+    </div>
+    ${sectionsHtml}
+  `, [
+    { label: 'بازگشت به پیش‌فرض', cls: 'btn-ghost', action: 'resetShortcutPrefs()' },
+    { label: 'بستن', cls: 'btn-primary', action: '_stopShortcutCapture();closeModal()' },
+  ]);
+}
+
+(function _tpShortcutsBoot() {
+  let bound = false;
+  const init = () => {
+    if (bound) return;
+    bound = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.repeat || _tpShortcutCaptureId) return;
+      if (document.getElementById('tp-dialog-root')?.children.length) return;
+      const prefs = _loadShortcutPrefs();
+      if (!prefs.enabled) return;
+
+      // کلید ? بیرون از کادر متن → باز کردن راهنمای میانبرها
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '?' || e.key === '؟' || (e.shiftKey && e.code === 'Slash'))) {
+        if (_tpSearchEditableTarget(e.target)) return;
+        if (document.getElementById('modals')?.children.length) return;
+        e.preventDefault();
+        openShortcutsModal();
+        return;
+      }
+
+      // بررسی میانبرهای ترکیبی (Alt / Ctrl / F2-F12)
+      const hasMod = !!(e.ctrlKey || e.metaKey || e.altKey);
+      const isFn = /^F([2-9]|1[0-2])$/.test(String(e.code || ''));
+      if (!hasMod && !isFn) return;
+      if (isFn && _tpSearchEditableTarget(e.target) && e.code !== 'F2') return;
+
+      for (const def of _TP_SHORTCUT_DEFS) {
+        if (def.id === 'search') continue;
+        const combo = _effectiveShortcutCombo(def.id);
+        if (_shortcutComboMatches(combo, e)) {
+          e.preventDefault();
+          void _runShortcutAction(def.id);
+          return;
+        }
+      }
+    });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
 })();
 
 if (document.readyState === 'loading') {
