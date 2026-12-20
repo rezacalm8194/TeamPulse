@@ -84,15 +84,16 @@ function suppliersTabsHtml(tab) {
   ).join('');
   let subHtml = '';
   if (isSupplierSection && _suppliersModuleOn()) {
-    const subActive = (tab === 'debts' || tab === 'inbox') ? 'payments' : tab;
     const subTabs = [
-      ['suppliers', '🏭 لیست تأمین‌کنندگان'],
+      ['suppliers', '🏭 لیست'],
       ['buys', '🛍 خریدها'],
-      ['payments', '💳 پرداخت و مانده'],
+      ['payments', '💸 پرداخت‌ها'],
+      ['debts', '📋 مانده حساب‌ها'],
+      ['inbox', '📥 صورتحساب‌ها <span id="supplier-inbox-count" class="pl-badge" hidden></span>'],
     ];
     subHtml = `<div class="sup-section-subtabs" role="tablist" aria-label="بخش‌های تأمین‌کنندگان">
       ${subTabs.map(([id, label]) =>
-        `<button type="button" class="sup-subtab-btn${subActive === id ? ' active' : ''}" role="tab" aria-selected="${subActive === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
+        `<button type="button" class="sup-subtab-btn${tab === id ? ' active' : ''}" role="tab" aria-selected="${tab === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
       ).join('')}
     </div>`;
   }
@@ -974,14 +975,53 @@ function _renderSuppliersPaymentsTab(search) {
   const buildLayout = typeof _buildIncomeMonthLayout === 'function' ? _buildIncomeMonthLayout : null;
   const colSpan = showMoney ? 7 : 5;
 
-  let html = `${suppliersTabsHtml('payments')}${supplierAccountTabsHtml('payments')}<div class="table-card tbl-responsive supplier-payments-table">
-    <div class="table-header payments-history-header" style="flex-wrap:wrap;gap:8px">
+  const allSupPayments = (_db.expenses || []).filter(e => e && e.source === 'supplier_payment');
+  let totalPaid = 0, pendingChqSum = 0, pendingChqCount = 0;
+  for (const e of allSupPayments) {
+    if (e.cheque && Number(e.cheque.status) === 0 && !e.cheque_handoff) {
+      pendingChqCount++;
+      pendingChqSum += Number(e.cheque.amount || 0);
+    } else if (!e.cheque || Number(e.cheque.status) === 1) {
+      totalPaid += Number(e.amount || 0);
+    }
+  }
+  let totalDebt = 0, debtCount = 0;
+  for (const s of (_suppliersForFinance() || [])) {
+    const bal = Number(_supplierListSummary(s.id)?.balance || 0);
+    if (bal > 0) { totalDebt += bal; debtCount++; }
+  }
+  const cur = _curLabel();
+  const kpiHtml = showMoney ? `<div class="sup-kpi-grid">
+    <div class="sup-kpi-card">
+      <span class="sup-kpi-label">جمع پرداخت‌شده</span>
+      <strong class="sup-kpi-val is-green">${fmt(totalPaid)}</strong>
+      <span class="sup-kpi-sub">${escapeHtml(cur)} · ${fa(allSupPayments.length)} پرداخت ثبت‌شده</span>
+    </div>
+    <button type="button" class="sup-kpi-card" onclick="_tpSuppliersTab('debts',1)">
+      <span class="sup-kpi-label">بدهی باز ما</span>
+      <strong class="sup-kpi-val ${totalDebt > 0 ? 'is-danger' : 'is-green'}">${totalDebt > 0 ? fmt(totalDebt) : 'تسویه ✓'}</strong>
+      <span class="sup-kpi-sub">${debtCount ? `${fa(debtCount)} تأمین‌کننده · مشاهده مانده‌ها` : 'بدهی بازی نداریم'}</span>
+    </button>
+    <button type="button" class="sup-kpi-card" onclick="openFinanceDestination('cheques')">
+      <span class="sup-kpi-label">چک پرداختی در جریان</span>
+      <strong class="sup-kpi-val">${pendingChqCount ? fmt(pendingChqSum) : '۰'}</strong>
+      <span class="sup-kpi-sub">${pendingChqCount ? `${fa(pendingChqCount)} فقره · مشاهده صف چک‌ها` : 'چک پرداختی بازی نداریم'}</span>
+    </button>
+  </div>` : '';
+
+  let html = `${suppliersTabsHtml('payments')}${kpiHtml}<div class="table-card tbl-responsive supplier-payments-table">
+    <div class="table-header payments-history-header sup-pay-header">
       <span class="title">💸 پرداخت به تامین‌کنندگان (${fa(expenses.length)} مورد)</span>
-      <button class="btn btn-primary btn-sm" type="button" title="پرداخت جدید" onclick="openSupplierPaymentModal()">+</button>
+      <button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal()">+ ثبت پرداخت</button>
     </div>`;
 
   if (!expenses.length) {
-    html += `<div class="empty"><span>💸</span>پرداختی به تامین‌کنندگان ثبت نشده</div>`;
+    html += `<div class="empty sup-empty-cta">
+      <span>💸</span>
+      <strong>هنوز پرداختی به تأمین‌کنندگان ثبت نشده</strong>
+      <p>پرداخت‌های نقدی، کارت‌به‌کارت و چکی به تأمین‌کنندگان اینجا ثبت و خودکار از مانده بدهی کم می‌شود.</p>
+      <button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal()">+ ثبت اولین پرداخت</button>
+    </div>`;
   } else if (buildLayout) {
     const layout = buildLayout(slice.rows, expenses, 'date_jalali', _supplierPaymentMonthHeaderStats);
     html += `<table><thead><tr>
@@ -1039,7 +1079,7 @@ function _renderSuppliersDebtsTab(search) {
   const slice = _visibleSuppliersSlice('debts', rows);
   const showMoney = _suppliersSeeMoney();
 
-  let html = `${suppliersTabsHtml('debts')}${supplierAccountTabsHtml('debts')}<div class="table-card tbl-responsive supplier-debts-table">
+  let html = `${suppliersTabsHtml('debts')}<div class="table-card tbl-responsive supplier-debts-table">
     <div class="table-header"><span class="title">📋 مانده حساب تأمین‌کنندگان (${fa(rows.length)} نفر)</span></div>`;
 
   if (!slice.rows.length) {
@@ -1456,7 +1496,7 @@ async function renderSuppliers(search) {
   }
   updateTopbarActions(suppliersTopbarHtml(tab, search));
   if (tab === 'inbox') {
-    setContent(`${suppliersTabsHtml('inbox')}${supplierAccountTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
+    setContent(`${suppliersTabsHtml('inbox')}<div id="pl-page-inbox"><div class="empty" style="padding:32px">در حال دریافت…</div></div>`);
     try {
       await _tpEnsureChunk('app-partylinks.js');
       if (currentPage === 'suppliers' && _suppliersTab === 'inbox' && typeof window._tpRenderPartyInboxPage === 'function') {

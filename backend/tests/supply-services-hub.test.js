@@ -62,10 +62,12 @@ test('suppliersTabsHtml renders clean main tabs and nests buys/payments under su
 
   const htmlDebts = ctx.suppliersTabsHtml('debts');
   assert.match(htmlDebts, /class="active"[^>]*aria-selected="true"[^>]*_tpSuppliersTab\('suppliers',1\)/);
-  assert.match(htmlDebts, /لیست تأمین‌کنندگان/);
+  assert.match(htmlDebts, /لیست/);
   assert.match(htmlDebts, /خریدها/);
-  assert.match(htmlDebts, /پرداخت و مانده/);
-  assert.match(htmlDebts, /sup-subtab-btn active"[^>]*aria-selected="true"[^>]*_tpSuppliersTab\('payments',1\)/);
+  assert.match(htmlDebts, /پرداخت‌ها/);
+  assert.match(htmlDebts, /مانده حساب‌ها/);
+  assert.match(htmlDebts, /صورتحساب‌ها/);
+  assert.match(htmlDebts, /sup-subtab-btn active"[^>]*aria-selected="true"[^>]*_tpSuppliersTab\('debts',1\)/);
 
   const subTabs = ctx.supplierAccountTabsHtml('debts');
   assert.match(subTabs, /پرداخت‌ها/);
