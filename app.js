@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe1f5620e52';
+const TP_ASSET_V = 'tpa34f74a1a3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -68,7 +68,8 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'renderSuppliers', '_tpSuppliersTab', 'openSupplierPurchaseModal', 'saveSupplierPurchase',
   'openSupplierPaymentModal', 'saveSupplierPayment', 'deleteSupplierPurchase', 'deleteSupplierPayment',
   'openAddSupplierStudent', 'openSupplierTransactions', '_suppliersShowMore',
-  'openSupplierForm', 'openSupplierEditForm', 'saveSupplierForm'
+  'openSupplierForm', 'openSupplierEditForm', 'saveSupplierForm',
+  'openStockTab', 'openStockAdjustModal', 'openStockKardexModal', 'toggleStockTracking'
 ].forEach(name => _tpLazyFor('app-suppliers.js', name));
 [
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
@@ -1479,6 +1480,222 @@ function _pkgTypeSkuPatch(p) {
   return { sku: _pkgTypeSku(p.sku) };
 }
 
+// ── انبارداری سبک (فاز ۱) ──────────────────────────────────────────────
+// فقط اقلامی که track_stock === true دارند موجودی دارند؛ برای خدمات و کاربران
+// فعلی هیچ فیلدی ذخیره نمی‌شود. هر تغییر موجودی یک ردیف در _db.stock_moves است.
+const STOCK_MOVE_REASONS = ['opening', 'purchase', 'sale', 'void_return', 'adjust'];
+const STOCK_MOVE_REASON_LABELS = { opening: 'موجودی اول دوره', purchase: 'خرید', sale: 'فروش', void_return: 'برگشت (ابطال/حذف)', adjust: 'تعدیل / انبارگردانی' };
+
+function _stockQty(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : 0;
+}
+
+function _pkgTypeStockPatch(p) {
+  if (!p || typeof p !== 'object') return {};
+  const out = {};
+  if (Object.prototype.hasOwnProperty.call(p, 'track_stock')) {
+    out.track_stock = p.track_stock === true || p.track_stock === 1 || p.track_stock === '1' || p.track_stock === 'true';
+  }
+  if (Object.prototype.hasOwnProperty.call(p, 'min_stock')) {
+    const min = p.min_stock === '' || p.min_stock == null ? 0 : Math.max(0, _stockQty(p.min_stock));
+    out.min_stock = min > 0 ? min : null;
+  }
+  return out;
+}
+
+// stock_qty فقط از راه _recordStockMove تغییر می‌کند تا کاردکس کامل بماند.
+function _applyPkgTypeStockPatch(pt, p) {
+  if (!pt) return pt;
+  const patch = _pkgTypeStockPatch(p);
+  if (Object.prototype.hasOwnProperty.call(patch, 'track_stock')) {
+    if (patch.track_stock) {
+      if (pt.track_stock !== true) pt.track_stock_since = new Date().toISOString();
+      pt.track_stock = true;
+      if (pt.stock_qty == null) pt.stock_qty = 0;
+    } else {
+      delete pt.track_stock;
+      delete pt.track_stock_since;
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'min_stock')) {
+    if (patch.min_stock) pt.min_stock = patch.min_stock;
+    else delete pt.min_stock;
+  }
+  return pt;
+}
+
+function _stockStatus(pt) {
+  if (!pt || pt.track_stock !== true) return '';
+  const qty = _stockQty(pt.stock_qty);
+  if (qty <= 0) return 'out';
+  const min = Number(pt.min_stock) || 0;
+  return min > 0 && qty <= min ? 'low' : 'ok';
+}
+
+function _stockSummary(types, lastPrices) {
+  const out = { tracked: 0, low: 0, out: 0, value: 0, priced: 0 };
+  for (const pt of types || []) {
+    const status = _stockStatus(pt);
+    if (!status) continue;
+    out.tracked++;
+    if (status === 'low') out.low++;
+    if (status === 'out') out.out++;
+    const info = lastPrices && typeof lastPrices.get === 'function' ? lastPrices.get(String(pt.id)) : null;
+    const price = Number(info?.price ?? info) || 0;
+    if (price > 0) {
+      out.priced++;
+      out.value += Math.max(0, _stockQty(pt.stock_qty)) * price;
+    }
+  }
+  out.value = Math.round(out.value);
+  return out;
+}
+
+function _stockMoveId() {
+  return 'sm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function _stockToday() {
+  try { return _formatJalali(..._todayJalali()); } catch (e) { return ''; }
+}
+
+function _recordStockMove(typeId, delta, opts = {}) {
+  const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
+  if (!d) return null;
+  const pt = (d.package_types || []).find(t => String(t.id) === String(typeId));
+  if (!pt || pt.track_stock !== true) return null;
+  const change = _stockQty(delta);
+  if (!change) return null;
+  const reason = STOCK_MOVE_REASONS.includes(opts.reason) ? opts.reason : 'adjust';
+  if (!Array.isArray(d.stock_moves)) d.stock_moves = [];
+  const hasRef = !!opts.ref_type && opts.ref_id != null && opts.ref_id !== '';
+  if (hasRef && !opts.allowRepeat && d.stock_moves.some(m => m && m.ref_type === String(opts.ref_type)
+      && String(m.ref_id) === String(opts.ref_id) && String(m.type_id) === String(pt.id) && m.reason === reason)) {
+    return null;
+  }
+  const qtyAfter = _stockQty(_stockQty(pt.stock_qty) + change);
+  pt.stock_qty = qtyAfter;
+  const move = {
+    id: _stockMoveId(),
+    type_id: pt.id,
+    delta: change,
+    qty_after: qtyAfter,
+    reason,
+    ref_type: hasRef ? String(opts.ref_type) : '',
+    ref_id: hasRef ? opts.ref_id : null,
+    date_jalali: opts.date_jalali || _stockToday(),
+    note: String(opts.note || '').trim().slice(0, 200),
+    created_at: new Date().toISOString(),
+  };
+  d.stock_moves.push(move);
+  return move;
+}
+
+// موجودی یک سند (خرید، فروش، فاکتور) را به مقدار خواسته‌شده می‌رساند.
+// lines: [{type_id, qty}] با علامت (+ خرید، − فروش). آرایه خالی یعنی حذف/ابطال.
+// دوباره صدا زدن با همان lines هیچ ردیف تازه‌ای نمی‌سازد.
+function _syncStockForRef(refType, refId, lines, opts = {}) {
+  const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
+  if (!d || refId == null || refId === '' || !Array.isArray(d.package_types)) return [];
+  if (!d.package_types.some(t => t && t.track_stock === true)) return [];
+  const wanted = new Map();
+  for (const line of lines || []) {
+    const id = String(line?.type_id ?? '');
+    if (!id) continue;
+    wanted.set(id, _stockQty((wanted.get(id) || 0) + (Number(line.qty) || 0)));
+  }
+  const existing = new Map();
+  for (const m of d.stock_moves || []) {
+    if (!m || m.ref_type !== String(refType) || String(m.ref_id) !== String(refId)) continue;
+    const key = String(m.type_id);
+    existing.set(key, _stockQty((existing.get(key) || 0) + (Number(m.delta) || 0)));
+  }
+  const refTime = opts.refCreatedAt ? Date.parse(opts.refCreatedAt) : NaN;
+  const moves = [];
+  for (const id of new Set([...wanted.keys(), ...existing.keys()])) {
+    const pt = d.package_types.find(t => String(t.id) === id);
+    if (!pt || pt.track_stock !== true) continue;
+    const had = existing.has(id);
+    const since = pt.track_stock_since ? Date.parse(pt.track_stock_since) : NaN;
+    // سندی که پیش از روشن شدن پیگیری ثبت شده، موجودی را عوض نمی‌کند.
+    if (!had && Number.isFinite(refTime) && Number.isFinite(since) && refTime < since) continue;
+    const target = wanted.get(id) || 0;
+    const diff = _stockQty(target - (existing.get(id) || 0));
+    if (!diff) continue;
+    const reason = had && !target ? 'void_return' : (opts.reason || 'adjust');
+    const move = _recordStockMove(id, diff, {
+      db: d, reason, ref_type: refType, ref_id: refId, date_jalali: opts.date_jalali,
+      note: opts.note || (had && target ? 'ویرایش سند' : ''), allowRepeat: had,
+    });
+    if (move) moves.push(move);
+  }
+  return moves;
+}
+
+// اگر stock_qty با جمع کاردکس نخواند (ویرایش هم‌زمان در دو دستگاه)، کاردکس ملاک است.
+function _reconcileStockFromMoves(d) {
+  if (!d || !Array.isArray(d.package_types) || !Array.isArray(d.stock_moves) || !d.stock_moves.length) return 0;
+  const sums = new Map();
+  for (const m of d.stock_moves) {
+    if (!m || m.type_id == null) continue;
+    const key = String(m.type_id);
+    sums.set(key, _stockQty((sums.get(key) || 0) + (Number(m.delta) || 0)));
+  }
+  let changed = 0;
+  for (const pt of d.package_types) {
+    if (!pt || pt.track_stock !== true || !sums.has(String(pt.id))) continue;
+    const qty = sums.get(String(pt.id));
+    if (_stockQty(pt.stock_qty) !== qty) { pt.stock_qty = qty; changed++; }
+  }
+  return changed;
+}
+
+function _stockLinesFromPurchase(row) {
+  if (!row || row.status === 'cancelled') return [];
+  return (row.items || []).filter(it => it && it.type_id).map(it => ({ type_id: it.type_id, qty: Number(it.qty) || 0 }));
+}
+
+function _stockLinesFromPackage(row) {
+  if (!row || row.invoice_id || row.type_id == null || row.type_id === '') return [];
+  const qty = Number(row.quantity);
+  return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1) }];
+}
+
+function _stockLinesFromInvoice(invoice) {
+  if (!invoice || invoice.status !== 'final') return [];
+  return (invoice.lines || []).filter(l => l && l.type_id != null && l.type_id !== '')
+    .map(l => ({ type_id: l.type_id, qty: -(Number(l.quantity) || 0) }));
+}
+
+// پیگیری موجودی در فاز ۱ فقط روی دستگاه صاحب حساب ثبت می‌شود.
+function _stockWritable() {
+  return typeof _teamAccessSession !== 'function' || !_teamAccessSession();
+}
+
+function _stockSyncRef(refType, refId, lines, opts = {}) {
+  if (!_stockWritable()) return [];
+  try {
+    const moves = _syncStockForRef(refType, refId, lines, opts);
+    if (moves.length && opts.warn !== false) _stockNegativeWarning(moves);
+    return moves;
+  } catch (e) {
+    console.warn('[TeamPulse] stock sync failed', e);
+    return [];
+  }
+}
+
+function _stockNegativeWarning(moves) {
+  const neg = (moves || []).filter(m => m && m.delta < 0 && m.qty_after < 0);
+  if (!neg.length || typeof showToast !== 'function') return;
+  const pt = (_db?.package_types || []).find(t => String(t.id) === String(neg[0].type_id));
+  const name = pt?.label ? `«${pt.label}» ` : '';
+  const qty = typeof fa === 'function' ? fa(neg[0].qty_after) : String(neg[0].qty_after);
+  // کمی بعد نشان داده می‌شود تا پیام «ذخیره شد» فرم رویش ننشیند.
+  const msg = `⚠️ موجودی ${name}منفی شد: ${qty}${neg.length > 1 ? ` (و ${typeof fa === 'function' ? fa(neg.length - 1) : neg.length - 1} کالای دیگر)` : ''}`;
+  setTimeout(() => showToast(msg, 'warning'), 1200);
+}
+
 function _pkgTypeCategory(v) {
   return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
 }
@@ -1761,6 +1978,7 @@ function _freshData() {
   return {
     meta: {...DEFAULT_META},
     package_types: [],
+    stock_moves:[],
     families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
@@ -1834,7 +2052,7 @@ function _migrate(d) {
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
   ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites'].forEach(k=>{if(!d[k])d[k]=[];});
+   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
   if (!d.meta.staff_personnel_role_renamed_v1) {
     let renamed = false;
@@ -1954,6 +2172,7 @@ function _migrate(d) {
   _syncTodoIdAllocator(d);
   _syncServiceCatalogs(d);
   _applyDeletedItemTombstones(d);
+  _reconcileStockFromMoves(d);
   return d;
 }
 
@@ -2687,7 +2906,7 @@ const _SYNC_ID_COLLECTION_KEYS = new Set([
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
   'staff_role_entries','team_members','team_invites','package_types','staff_roles',
-  'goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events'
+  'goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
 ]);
 
 function _isSyncIdCollection(key, value) {
@@ -4638,7 +4857,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save();}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); _save(); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },
@@ -4855,6 +5074,7 @@ window.api = {
       if(duplicate)return _P({ok:true,id:duplicate.id,deduplicated:true});
       _db.packages.push(newPackage);
       _enqueueDurableBusinessDelta('packages', newPackage, 'upsert');
+      _stockSyncRef('package', pkgId, _stockLinesFromPackage(newPackage), { reason: 'sale', date_jalali: startDate, refCreatedAt: newPackage.created_at });
       if(p.current_payment>0){
         const payRow={id:_nextId('payments'),package_id:pkgId,student_id:p.student_id,amount:p.current_payment,currency:qty.currency,date_jalali:p.date||'',method:'کارت',note:'پرداخت هنگام ثبت',created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
         _db.payments.push(payRow);
@@ -4864,7 +5084,7 @@ window.api = {
       if(p.current_payment>0)_reconcileStudentPaymentReminders(p.student_id);
       _save(true,{urgent:true}); return _P({ok:true,id:pkgId});
     },
-    update: (p)=>{ if(_packagesUpdateRow(p))_save(true,{urgent:true}); return _P({ok:true}); },
+    update: (p)=>{ const pkg=_packagesUpdateRow(p); if(pkg){_stockSyncRef('package', pkg.id, _stockLinesFromPackage(pkg), { reason: 'sale', date_jalali: pkg.start_date, refCreatedAt: pkg.created_at });_save(true,{urgent:true});} return _P({ok:true}); },
     delete: (id)=>{
       const row=(_db.packages||[]).find(x=>x.id===id);
       const reminderIds=_db.reminders.filter(x=>String(x.package_id)===String(id)).map(x=>x.id);
@@ -4873,6 +5093,7 @@ window.api = {
       _db.packages=_db.packages.filter(x=>String(x.id)!==String(id));
       _db.reminders=_db.reminders.filter(x=>String(x.package_id)!==String(id));
       if(row) _enqueueDurableBusinessDelta('packages', row, 'delete');
+      if(row && !row.invoice_id) _stockSyncRef('package', row.id, [], { reason: 'sale', note: 'حذف فروش' });
       _save(true,{urgent:true}); return _P({ok:true});
     },
   },
@@ -4900,6 +5121,7 @@ window.api = {
       };
       _db.purchases.push(row);
       _enqueueDurableBusinessDelta('purchases', row, 'upsert');
+      _stockSyncRef('purchase', row.id, _stockLinesFromPurchase(row), { reason: 'purchase', date_jalali: row.date_jalali, refCreatedAt: row.created_at });
       if (p.pay_now && Number(p.pay_amount || total) > 0) {
         const pay = {
           id: _nextId('expenses'),
@@ -4936,6 +5158,7 @@ window.api = {
         updated_at: new Date().toISOString(),
       });
       _enqueueDurableBusinessDelta('purchases', row, 'upsert');
+      _stockSyncRef('purchase', row.id, _stockLinesFromPurchase(row), { reason: 'purchase', date_jalali: row.date_jalali, refCreatedAt: row.created_at });
       _save(true, { urgent: true });
       return _P({ ok: true });
     },
@@ -4944,6 +5167,7 @@ window.api = {
       _recordDeletedItems('purchases', id);
       _db.purchases = (_db.purchases || []).filter(x => String(x.id) !== String(id));
       if (row) _enqueueDurableBusinessDelta('purchases', row, 'delete');
+      if (row) _stockSyncRef('purchase', row.id, [], { reason: 'purchase', note: 'حذف خرید' });
       _save(true, { urgent: true });
       return _P({ ok: true });
     },
@@ -8728,7 +8952,7 @@ function _workspaceQuery(separator='?') {
 }
 const _CORE_DOCUMENT_PARTS = [
   'habits', 'habit_logs', 'staff', 'team_members',
-  'session_order', 'package_types', 'staff_roles', 'staff_role_entries'
+  'session_order', 'package_types', 'staff_roles', 'staff_role_entries', 'stock_moves'
 ];
 const _KNOWLEDGE_SESSION_REFRESH_KEYS = new Set(['instructions', 'guide_categories', 'guide_items']);
 const BUSINESS_PAGINATED_KEYS = Object.freeze([
@@ -26484,7 +26708,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
     'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
     'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
     'instructions','guide_categories','guide_items','case_forms','todos',
-    'goals','goal_achievements','habits','habit_logs'
+    'goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
   const merged = ownerData;
   merged._nextId = merged._nextId || {};
@@ -39772,8 +39996,13 @@ async function _acceptInvoiceAction(result) {
     _db.packages = (_db.packages || []).filter(row => !ids.has(String(row.id)));
     for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
   }
+  // پیش‌فاکتور روی موجودی اثری ندارد؛ قطعی کم می‌کند و ابطال برمی‌گرداند.
+  const stockMoves = invoice.status === 'quote' ? [] : _stockSyncRef('invoice', invoice.id, _stockLinesFromInvoice(invoice), {
+    reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
+    note: invoice.status === 'void' ? 'ابطال فاکتور' : '' });
   await _reloadBusinessFirstPagesFromServer(invoice.status === 'quote' ? ['invoices'] : ['invoices', 'packages', 'payments', 'reminders']);
   _save(false, { scheduleServerSync: false });
+  if (stockMoves.length) _save(true, { urgent: true });
   await _refreshInvoiceList();
 }
 
