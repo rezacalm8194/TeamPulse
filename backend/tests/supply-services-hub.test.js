@@ -80,7 +80,7 @@ test('nav label, Excel import kind column, and CSS styles are wired cleanly', ()
   assert.match(appHtml, /data-page="suppliers"[^>]*title="تأمین و خدمات"[\s\S]*<span>تأمین و خدمات<\/span>/);
   assert.match(appJs, /suppliers:\s*'تأمین و خدمات'/);
   assert.match(appJs, /page !== 'suppliers' && WORKSPACE_MODULES\.some/);
-  assert.match(financeJs, /kind:\s*find\(/);
+  assert.match(financeJs, /kind:\s*find\(|\['kind', c => \/\(\^نوع/);
   assert.match(financeJs, /saveServiceProductKind/);
   assert.match(suppliersJs, /async function _renderSuppliersCatalogTab/);
   assert.match(css, /\.sup-cat-kpis/);

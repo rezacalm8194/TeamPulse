@@ -9175,3 +9175,80 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   .stock-row-actions .btn { flex: 1 1 auto; }
   .stock-kardex-table th, .stock-kardex-table td { padding-inline: 4px; }
 }
+
+/* ── انبار فاز ۲: نشانگر موجودی در فرم فروش، تطبیق ستون‌ها، ویزارد انتقال ── */
+.stock-hint {
+  display: inline-flex; align-items: center; gap: 4px; max-inline-size: 100%;
+  padding-block: 1px; padding-inline: 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap;
+}
+.stock-hint.is-ok { color: var(--green); background: rgba(62,207,142,.1); }
+.stock-hint.is-low { color: var(--amber); background: rgba(251,191,36,.12); }
+.stock-hint.is-out { color: var(--red); background: rgba(248,113,113,.12); }
+.invoice-line-stock { margin-block: 4px 2px; }
+.invoice-lookup-list [role="option"] .stock-hint { margin-inline-start: auto; }
+.np-svc-stock { display: inline-flex; margin-inline-start: 6px; }
+.svc-opening-box {
+  display: flex; align-items: flex-start; gap: 8px; margin-block-start: 10px;
+  padding-block: 8px; padding-inline: 10px; border-radius: 10px;
+  border: 1px solid rgba(62,207,142,.3); background: rgba(62,207,142,.06); cursor: pointer;
+}
+.svc-opening-box[hidden] { display: none; }
+.svc-opening-box span { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.svc-opening-box small { color: var(--text3); font-size: 11.5px; }
+.import-map { margin-block-end: 10px; }
+.import-map-title { font-size: 12.5px; font-weight: 700; margin-block-end: 6px; }
+.import-map-title small { font-weight: 400; color: var(--text3); }
+.import-map-cols { display: flex; flex-wrap: wrap; gap: 6px; }
+.import-map-col {
+  display: flex; flex-direction: column; gap: 3px; inline-size: 150px; max-inline-size: 100%;
+  padding-block: 6px; padding-inline: 8px; border-radius: 9px; border: 1px dashed var(--border);
+}
+.import-map-col.is-mapped { border-style: solid; border-color: rgba(124,106,247,.45); background: rgba(124,106,247,.06); }
+.import-map-head { font-size: 11.5px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-map-col .form-select { padding-block: 4px; font-size: 12px; }
+.party-import-opts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-block-start: 8px; }
+.party-import-opts label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.party-import-date { min-inline-size: 180px; }
+.pi-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-block: 8px; }
+.pi-totals > div {
+  display: flex; flex-direction: column; gap: 2px; padding-block: 8px; padding-inline: 10px;
+  border-radius: 10px; border: 1px solid var(--border); background: var(--bg2);
+}
+.pi-totals span { font-size: 11.5px; color: var(--text3); }
+.pi-totals small { font-size: 11px; color: var(--text3); }
+.pi-totals .is-debit strong { color: var(--green); }
+.pi-totals .is-credit strong { color: var(--red); }
+.mig-intro { font-size: 12.5px; color: var(--text2); margin-block: 0 10px; line-height: 1.8; }
+.mig-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.mig-step {
+  display: flex; gap: 10px; padding-block: 10px; padding-inline: 12px;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--bg2);
+}
+.mig-step.is-done { border-color: rgba(62,207,142,.4); }
+.mig-step-num {
+  flex: 0 0 auto; inline-size: 28px; block-size: 28px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 13px; background: rgba(124,106,247,.15); color: var(--accent);
+}
+.mig-step.is-done .mig-step-num { background: var(--green); color: #fff; }
+.mig-step-body { flex: 1 1 auto; min-inline-size: 0; }
+.mig-step-title { font-weight: 700; font-size: 13.5px; margin-block-end: 6px; }
+.mig-step-title small { font-weight: 400; color: var(--text3); }
+.mig-done { color: var(--green) !important; }
+.mig-guide { margin-block: 0 8px; padding-inline-start: 18px; font-size: 12.5px; line-height: 1.9; color: var(--text2); }
+.mig-text { font-size: 12.5px; color: var(--text2); margin-block: 0 8px; line-height: 1.8; }
+.mig-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mig-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.mig-summary > div { display: flex; flex-direction: column; gap: 2px; padding-block: 8px; padding-inline: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.mig-summary span { font-size: 11.5px; color: var(--text3); }
+.mig-undo-banner { margin-block-end: 10px; }
+@media (max-width: 768px) {
+  .pi-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .import-map-col { inline-size: calc(50% - 3px); }
+  .party-import-opts > * { flex: 1 1 100%; }
+  .mig-step { padding-inline: 10px; }
+  .mig-actions .btn { flex: 1 1 auto; }
+  .pi-table table { font-size: 12px; }
+  .invoice-lookup-list [role="option"] .stock-hint { white-space: normal; }
+}
