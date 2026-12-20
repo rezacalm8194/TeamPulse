@@ -31,6 +31,8 @@ const {
 const {
   todoShouldNotifyOwner,
   todoShouldNotifyTeamMember,
+  todoFormShouldNotifyOwner,
+  todoFormShouldNotifyTeamMember,
 } = require('../utils/todoPushRecipients');
 const { configureWebPush, readVapidKeys } = require('../utils/vapid');
 const { logger } = require('../utils/logger');
@@ -281,7 +283,9 @@ async function pushToOwner(accountId, workspaceId, title, body, options = {}) {
 }
 
 // ── ارسال push تسک به صاحب حساب و پرسنل مرتبط ─────────────────
-async function pushTodoToRecipients(accountId, workspaceId, userData, todo, title, body) {
+async function pushTodoToRecipients(accountId, workspaceId, userData, todo, title, body, opts = {}) {
+  const pushKind = opts.kind || 'todo';
+  const isFormWarning = pushKind === 'todo-form';
   const ownerEmail = accountEmail(accountId);
   const subs = db.prepare(`
     SELECT id, endpoint, subscription, subscriber_user_id, subscriber_email, member_email, scope
@@ -293,21 +297,25 @@ async function pushTodoToRecipients(accountId, workspaceId, userData, todo, titl
   const allowed = [];
   for (const sub of subs) {
     if (isOwnerSubscription(sub, accountId, ownerEmail)) {
-      if (todoShouldNotifyOwner(todo)) allowed.push(sub);
+      const ok = isFormWarning ? todoFormShouldNotifyOwner(todo) : todoShouldNotifyOwner(todo);
+      if (ok) allowed.push(sub);
       continue;
     }
 
     const memberEmail = String(sub.member_email || sub.subscriber_email || '').trim().toLowerCase();
     const grant = getActiveTeamGrant(accountId, workspaceId, memberEmail);
     if (!grant) continue;
-    if (todoShouldNotifyTeamMember(todo, userData, grant)) {
+    const ok = isFormWarning
+      ? todoFormShouldNotifyTeamMember(todo, userData, grant, sub)
+      : todoShouldNotifyTeamMember(todo, userData, grant);
+    if (ok) {
       allowed.push(sub);
     }
   }
   return sendPushSubscriptions(allowed, title, body, {
-    tag: todo?.id != null ? 'todo-' + todo.id : undefined,
+    tag: todo?.id != null ? `${pushKind}-${todo.id}` : undefined,
     todoId: todo?.id || null,
-    kind: 'todo',
+    kind: pushKind,
     url: '/app#todolist',
   });
 }
@@ -410,7 +418,7 @@ async function deliverIndexedItem(item) {
     console.log(`[Push] → todo-form "${payload.title || ''}" (account: ${accountId})`);
     const recipientData = await loadTodoRecipientData(ownerId, workspaceId);
     return deliverOnce(key, accountId, 'todo-form', () =>
-      pushTodoToRecipients(ownerId, workspaceId, recipientData, todo, title, missing ? `هنوز وارد نشده: ${missing}` : 'اطلاعات این کار را کامل کن')
+      pushTodoToRecipients(ownerId, workspaceId, recipientData, todo, title, missing ? `هنوز وارد نشده: ${missing}` : 'اطلاعات این کار را کامل کن', { kind: 'todo-form' })
     );
   }
 
