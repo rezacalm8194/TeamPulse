@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6188ca9412';
+const TP_ASSET_V = 'tpdccacc5686';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -35,7 +35,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners',
   'openDashboardStaffAccount', 'openDashboardCustomerAccount', 'openCashForecast', 'openBudgetForm',
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
-  'openExpenseManager', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
+  'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
   'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
   'renderStaff', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
@@ -3435,7 +3435,7 @@ function _buildServerSyncPatch(data) {
   let changedItems = 0;
   let baselineItems = 0;
   if (!hashes?.collections && !hashes?.scalars) {
-    _mergeDurableBusinessDeltasIntoCollections(collections);
+    _mergeDurableBusinessDeltasIntoCollections(collections, scalars);
     if (!Object.keys(collections).length) return null;
     return { collections, scalars, changedItems: 1, baselineItems: 0 };
   }
@@ -3501,7 +3501,7 @@ function _buildServerSyncPatch(data) {
   if (hasDeletes && data && typeof data._deletedItems === 'object' && !Array.isArray(data._deletedItems)) {
     scalars._deletedItems = data._deletedItems;
   }
-  _mergeDurableBusinessDeltasIntoCollections(collections);
+  _mergeDurableBusinessDeltasIntoCollections(collections, scalars);
   if (!Object.keys(collections).length && !Object.keys(scalars).length) return null;
   return { collections, scalars, changedItems, baselineItems };
 }
@@ -3523,6 +3523,15 @@ function _capDocumentPatch(patch, maxChars = 350000) {
     const upserts = [...allUpserts.filter(isQueued(key)), ...allUpserts.filter(row => !isQueued(key)(row))];
     const deletes = Array.isArray(change.delete) ? change.delete.slice(0, 250) : [];
     const out = { upsert: [], delete: deletes };
+    const financeTombs = patch.scalars?._deletedItems?.[key];
+    if ((key === 'expenses' || key === 'payments') && financeTombs && !capped.scalars._deletedItems?.[key]) {
+      const tombs = Object.fromEntries(deletes.filter(id => Object.hasOwn(financeTombs, id)).map(id => [id, financeTombs[id]]));
+      if (Object.keys(tombs).length) {
+        capped.scalars._deletedItems ||= {};
+        capped.scalars._deletedItems[key] = tombs;
+        size += JSON.stringify(tombs).length;
+      }
+    }
     for (const row of upserts) {
       const rowSize = JSON.stringify(row || {}).length + 8;
       if (out.upsert.length && size + rowSize > maxChars) break;
@@ -24901,13 +24910,18 @@ function _financeToolLiveMeta() {
     'بستن سال مالی': 'بایگانی و گزارش پایان سال مالی',
   };
 }
+function _canImportFinance() {
+  return _teamPerm('payments') && _teamPerm('dashboard');
+}
+
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
   const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
-    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
+    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
     if (label === 'بستن سال مالی') return 'period';
     return 'plan';
   };
@@ -27714,7 +27728,10 @@ function _enqueueDurableBusinessDelta(collection, item, operation = 'upsert') {
     collection: String(collection),
     id,
     operation: op,
-    item: op === 'delete' ? { id: item.id } : _cloneData(item),
+    item: op === 'delete' ? {
+      id: item.id,
+      ...(item.import_source === 'excel_finance' ? { import_source: item.import_source } : {}),
+    } : _cloneData(item),
     enqueuedAt: Date.now(),
   });
   _writeDurableBusinessDeltaQueue(list);
@@ -27756,7 +27773,7 @@ function _writePartialServerSyncBaseline(patch, etag = null) {
   try { localStorage.setItem(_serverSyncBaselineKey(), JSON.stringify(record)); } catch (e) {}
 }
 
-function _mergeDurableBusinessDeltasIntoCollections(collections) {
+function _mergeDurableBusinessDeltasIntoCollections(collections, scalars) {
   const queue = _readDurableBusinessDeltaQueue();
   if (!queue.length || !collections || typeof collections !== 'object') return;
   queue.forEach(entry => {
@@ -27768,6 +27785,12 @@ function _mergeDurableBusinessDeltasIntoCollections(collections) {
     if (entry.operation === 'delete') {
       const delId = String(entry.id);
       if (!change.delete.map(String).includes(delId)) change.delete.push(delId);
+      const deletedAt = _db?._deletedItems?.[key]?.[delId];
+      if ((key === 'expenses' || key === 'payments') && entry.item?.import_source === 'excel_finance' && deletedAt && scalars) {
+        scalars._deletedItems ||= {};
+        scalars._deletedItems[key] ||= {};
+        scalars._deletedItems[key][delId] = deletedAt;
+      }
       change.upsert = change.upsert.filter(row => String(row?.id) !== delId);
       return;
     }
@@ -28579,10 +28602,11 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
     };
     const manualRestore = !!window._manualRestoreSyncActive ||
       (typeof _isManualRestoreProtected === 'function' && _isManualRestoreProtected());
+    const queueAtSend = _readDurableBusinessDeltaQueue();
     const avoidFullDocument = !manualRestore && (!!window._avoidFullDocumentSync ||
+      queueAtSend.some(entry => entry.item?.import_source === 'excel_finance') ||
       String(_readServerSyncPending()?.reason || '') === 'payload-too-large');
     if (avoidFullDocument) window._forceNextSync = false;
-    const queueAtSend = _readDurableBusinessDeltaQueue();
     let cappedPatch = null;
     let documentPatch = (forceSync && !avoidFullDocument) ? null : _buildServerSyncPatch(syncPayload);
     if (documentPatch && JSON.stringify({

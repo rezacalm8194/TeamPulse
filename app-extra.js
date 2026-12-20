@@ -1619,8 +1619,9 @@ function _plInPeriod(dateStr, period, refMonth) {
   if (!dateStr) return false;
   if (period === 'this_month') return DateService.inMonth(dateStr, refMonth);
   if (period === 'last_month') return DateService.inMonth(dateStr, _expensePrevMonth(refMonth));
-  const [y, m] = DateService.monthOf(dateStr);
-  if (!y || !m) return false;
+  const month = DateService.monthOf(dateStr);
+  if (!month) return false;
+  const { y, m } = month;
   if (period === 'this_year') return y === refMonth.y;
   const diffMonths = (refMonth.y * 12 + refMonth.m) - (y * 12 + m);
   if (period === 'quarter') return diffMonths >= 0 && diffMonths < 3;
@@ -2186,7 +2187,7 @@ function openExpenseManager() {
 }
 
 async function renderExpenses() {
-  updateTopbarActions(`<div class="exp-topbar-actions"><button class="btn btn-ghost btn-sm" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>`);
+  updateTopbarActions(`<div class="exp-topbar-actions">${_canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اکسل هزینه‌ها</button>' : ''}<button class="btn btn-ghost btn-sm" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>`);
   const f = _expensesFilters();
   const all = _db.expenses || [];
   const curMonth = DateService.currentMonth();
@@ -2305,6 +2306,7 @@ async function renderExpenses() {
     </div>
   </div>
 
+  ${_financeImportUndoBanner()}
   <div class="table-card tbl-responsive exp-list-card">
     <div class="table-header">
       <div class="title-wrap">
@@ -2474,6 +2476,7 @@ async function _paintDashboard(syncing) {
     <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
   </div>
   ${_dashboardQuickActionsHtml()}
+  ${_financeImportUndoBanner()}
   <div class="stats-row finance-dashboard-stats" aria-label="خلاصه مالی ماه جاری">
     <button type="button" class="stat-card s-green finance-kpi-btn" onclick="openFinanceDestination('income')">
       <div class="stat-label"><span>درآمد</span>${_dashboardMomDeltaHtml(currentMonthIncome, previousMonthIncome, false)}</div>
@@ -11175,4 +11178,501 @@ function openHabitHistory(id) {
     <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
     <div class="tp-desc" style="font-size:11px;color:var(--text3);margin-top:10px">روزهای از تاریخ شروع تا امروز را بزن تا ثبت یا لغو شوند.</div>
   `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+const FINANCE_IMPORT_FIELDS = {
+  date: ['تاریخ', 'تاریخ سند', 'تاریخ هزینه', 'تاریخ تراکنش', 'تاریخ پرداخت', 'date'],
+  amount: ['مبلغ', 'بدهکار', 'برداشت', 'مبلغ هزینه', 'مبلغ بدهکار', 'مبلغ برداشت', 'مبلغ تراکنش', 'amount'],
+  category: ['دسته‌بندی', 'دسته', 'سرفصل', 'حساب معین', 'شرح حساب', 'category'],
+  description: ['شرح', 'توضیحات', 'بابت', 'شرح سند', 'شرح تراکنش', 'description'],
+  method: ['روش پرداخت', 'نحوه پرداخت', 'method'],
+};
+
+function _financeImportDigits(value) {
+  return enDigits(value ?? '').replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+}
+
+function _financeImportText(value) {
+  return _financeImportDigits(value).normalize('NFKC').toLowerCase()
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\u200d]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function _financeImportColumns(headers) {
+  const clean = value => _financeImportText(value).replace(/[\s()_-]/g, '');
+  const names = headers.map(clean);
+  return Object.fromEntries(Object.entries(FINANCE_IMPORT_FIELDS).map(([field, aliases]) => {
+    const keys = aliases.map(clean);
+    return [field, names.findIndex(name => keys.includes(field === 'amount' ? name.replace(/(?:ریال|تومان)$/, '') : name))];
+  }));
+}
+
+function _financeImportDate(value) {
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    value = [value.getFullYear(), value.getMonth() + 1, value.getDate()].join('/');
+  }
+  const match = _financeImportDigits(value).trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  if (!match) return '';
+  let [y, m, d] = match.slice(1).map(Number);
+  if (y >= 1700) {
+    const check = new Date(Date.UTC(y, m - 1, d));
+    if (check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) return '';
+    [y, m, d] = gregorianToJalali(y, m, d);
+  }
+  if (y < 1000 || m < 1 || m > 12 || d < 1 || d > (m <= 6 ? 31 : 30)) return '';
+  if (m === 12 && d === 30 && gregorianToJalali(...jalaliToGregorian(y, m, d))[0] !== y) return '';
+  return [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/');
+}
+
+function _financeImportAmount(value, rial) {
+  const text = _financeImportDigits(value).trim().replace(/(?:تومان|ریال)\s*$/, '').trim();
+  if (!/^(?:\d+|\d{1,3}(?:[,٬، \u00a0]\d{3})+)(?:[٫.]\d+)?$/.test(text)) return 0;
+  const amount = Number(text.replace(/[,٬،\s]/g, '').replace('٫', '.'));
+  return Number.isFinite(amount) && amount <= Number.MAX_SAFE_INTEGER ? amount / (rial ? 10 : 1) : 0;
+}
+
+function _financeImportExpenseRows(matrix, columns, rial, existing) {
+  const key = row => JSON.stringify([_financeImportDate(row.date_jalali), Number(row.amount), _financeImportText(row.description)]);
+  const seen = new Set(existing.map(key));
+  return matrix.map((cells, index) => {
+    const value = field => cells[columns[field]] ?? '';
+    const name = _financeImportText(value('category'));
+    const category = name && (EXPENSE_CATEGORIES.find(c => _financeImportText(c) === name)
+      || EXPENSE_CATEGORIES.find(c => name.includes(_financeImportText(c)) || (name.length >= 3 && _financeImportText(c).includes(name))));
+    const row = {
+      date_jalali: _financeImportDate(value('date')),
+      amount: _financeImportAmount(value('amount'), rial),
+      description: String(value('description')).trim(),
+      category: category || 'سایر',
+      payment_method: String(value('method')).trim(),
+    };
+    const valid = !!row.date_jalali && row.amount > 0;
+    const duplicate = valid && seen.has(key(row));
+    if (valid) seen.add(key(row));
+    return { index, row, valid, duplicate };
+  });
+}
+
+function _financeImportSelection(rows, selected, from, to) {
+  const visible = rows.filter(({row}) => !row.date_jalali ||
+    ((!from || row.date_jalali >= from) && (!to || row.date_jalali <= to)));
+  const chosen = visible.filter(item => item.valid && selected.has(item.index));
+  const months = new Map();
+  let total = 0;
+  for (const {row} of chosen) {
+    const month = row.date_jalali.slice(0, 7);
+    months.set(month, (months.get(month) || 0) + row.amount);
+    total += row.amount;
+  }
+  return { visible, chosen, months, total };
+}
+
+function _financeImportMonthlyRows(year, values, rial) {
+  const expenses = [], payments = [];
+  if (!Number.isInteger(year) || year < 1000 || year >= 1700) return { expenses, payments };
+  values.forEach(([incomeCell, expenseCell], index) => {
+    const date_jalali = _financeImportDate(year + '/' + (index + 1) + '/15');
+    const income = _financeImportAmount(incomeCell, rial);
+    const expense = _financeImportAmount(expenseCell, rial);
+    const suffix = JMONTHS[index] + ' (ورود از سیستم قبلی)';
+    if (income) payments.push({date_jalali, amount: income, student_id: null, package_id: null, note: 'خلاصه درآمد ' + suffix});
+    if (expense) expenses.push({date_jalali, amount: expense, category: 'سایر', description: 'خلاصه هزینه‌های ' + suffix});
+  });
+  return { expenses, payments };
+}
+
+function _financeImportCommit(db, records, accountId, batchId, currency, nextId, enqueue) {
+  const now = new Date().toISOString();
+  const ids = { expenses: [], payments: [] };
+  for (const collection of ['expenses', 'payments']) {
+    db[collection] ||= [];
+    for (const item of records[collection]) {
+      const row = { ...item, id: nextId(collection), account_id: accountId, currency,
+        import_batch_id: batchId, import_source: 'excel_finance', created_at: now, updated_at: now };
+      db[collection].push(row);
+      ids[collection].push(row.id);
+      enqueue(collection, row, 'upsert');
+    }
+  }
+  return ids;
+}
+
+function _financeImportUndo(db, batchId, remove, ids = {}) {
+  for (const collection of ['expenses', 'payments']) {
+    const rows = db[collection] || [];
+    const imported = rows.filter(row => row.import_batch_id === batchId && row.import_source === 'excel_finance');
+    const removed = new Set(imported);
+    for (const row of imported) remove(collection, row);
+    const loadedIds = new Set(rows.map(row => String(row.id)));
+    for (const id of ids[collection] || []) {
+      if (!loadedIds.has(String(id))) remove(collection, {id, import_source: 'excel_finance'});
+    }
+    db[collection] = rows.filter(row => !removed.has(row));
+  }
+}
+
+function _financeImportScope() {
+  return JSON.stringify([_workspaceOwnerId(), _localWorkspaceDBKey()]);
+}
+
+const _financeImportLastBatch = new Map();
+const _financeImportBusy = new Set();
+
+function _financeImportSessionBatch(scope, batch) {
+  const key = 'teampulse_finance_import:' + scope;
+  if (batch === undefined) {
+    if (_financeImportLastBatch.has(scope)) return _financeImportLastBatch.get(scope);
+    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+  }
+  _financeImportLastBatch.set(scope, batch);
+  try {
+    if (batch) sessionStorage.setItem(key, JSON.stringify(batch));
+    else sessionStorage.removeItem(key);
+  } catch { /* The in-memory batch covers storage-disabled tabs. */ }
+}
+
+function _financeImportUndoBanner() {
+  return _canImportFinance() && _financeImportSessionBatch(_financeImportScope())
+    ? '<div class="finance-import-status"><button type="button" class="btn btn-ghost btn-sm" onclick="undoLastFinanceImport()">↩ برگرداندن آخرین ورود مالی</button></div>' : '';
+}
+
+async function undoLastFinanceImport() {
+  if (!_canImportFinance()) return;
+  const scope = _financeImportScope();
+  const batch = _financeImportSessionBatch(scope);
+  if (!batch || _financeImportBusy.has(scope)) return;
+  const { batchId, ids } = batch;
+  if (!await tpConfirm('همه رکوردهای آخرین ورود مالی حذف شوند؟')) return;
+  if (!_canImportFinance() || scope !== _financeImportScope() || _financeImportSessionBatch(scope)?.batchId !== batchId) return;
+  _writeDurableBusinessDeltaQueue(_readDurableBusinessDeltaQueue().filter(entry =>
+    entry.operation !== 'upsert' || entry.item?.import_batch_id !== batchId ||
+    entry.item?.import_source !== 'excel_finance'));
+  _financeImportUndo(_db, batchId, (collection, row) => {
+    _recordDeletedItems(collection, row.id);
+    _enqueueDurableBusinessDelta(collection, row, 'delete');
+  }, ids);
+  _financeImportSessionBatch(scope, null);
+  window._avoidFullDocumentSync = true;
+  window._forceNextSync = false;
+  _save(true, { urgent: true });
+  closeModal();
+  showToast('آخرین ورود مالی برگردانده شد', 'success');
+  renderPage();
+}
+
+async function _financeImportWorkbook(file) {
+  const xlsx = await loadXlsxLibrary();
+  const workbook = /\.csv$/i.test(file.name)
+    ? xlsx.read(await file.text(), {type: 'string', raw: true})
+    : xlsx.read(await file.arrayBuffer(), {type: 'array', cellDates: true});
+  return workbook.SheetNames.map(name => ({
+    name, matrix: xlsx.utils.sheet_to_json(workbook.Sheets[name], {header: 1, defval: '', raw: true, blankrows: false}),
+  }));
+}
+
+async function _downloadFinanceExpenseTemplate() {
+  try {
+    const xlsx = await loadXlsxLibrary();
+    const book = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([
+      ['تاریخ', 'مبلغ', 'دسته‌بندی', 'شرح', 'روش پرداخت'],
+      ['1405/06/12', 120000, 'حمل‌ونقل', 'هزینه نمونه', 'انتقال بانکی'],
+    ]), 'هزینه‌ها');
+    xlsx.writeFile(book, 'نمونه-ورود-هزینه‌ها.xlsx');
+  } catch {
+    showToast('ساخت فایل نمونه انجام نشد', 'error');
+  }
+}
+
+async function openFinanceImportModal(tab = 'expenses') {
+  if (!_canImportFinance()) return;
+  const scope = _financeImportScope();
+  const fmtTotal = value => fmt(value) + ' ' + _curLabel();
+  const button = (label, action, cls = 'btn-ghost') => '<button type="button" class="btn btn-sm ' + cls + '" data-action="' + action + '">' + label + '</button>';
+  const labels = {date:'تاریخ', amount:'مبلغ', category:'دسته‌بندی', description:'شرح', method:'روش پرداخت'};
+  let sheets = [], matrix = [], headers = [], columns = {}, rows = [], selected = new Set();
+  const fileRequests = {expenses: 0, monthly: 0};
+  const loadingFiles = new Set();
+  let expenseDataReady = false;
+  const values = Array.from({length: 12}, () => ['', '']);
+  openModal('📥 ورود داده‌های مالی از اکسل',
+    '<div id="finance-import" class="finance-import">' + _financeImportUndoBanner() +
+    '<div class="finance-import-actions">' + button('هزینه‌ها', 'expenses') + button('خلاصه ماهانه', 'monthly') + '</div>' +
+    '<div data-panel="expenses"><div class="finance-import-actions"><label>فایل هزینه‌ها <input data-file="expenses" type="file" accept=".xlsx,.xls,.csv"></label>' +
+    button('⬇ فایل نمونه هزینه‌ها', 'template') + '</div><div data-expense-controls hidden>' +
+    '<label data-sheet-label hidden>برگه <select class="form-select" data-sheet></select></label>' +
+    '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header type="number" min="1" value="1"></label>' +
+    '<div class="finance-import-fields" data-mapping></div>' +
+    '<div class="finance-import-fields"><label>از تاریخ <input class="form-input" data-from placeholder="۱۴۰۵/۰۱/۰۱"></label>' +
+    '<label>تا تاریخ <input class="form-input" data-to placeholder="۱۴۰۵/۱۲/۲۹"></label></div>' +
+    '<div class="finance-import-actions">' + button('انتخاب همه', 'all') + button('هیچ‌کدام', 'none') + '</div>' +
+    '<div class="finance-import-scroll" tabindex="0" aria-label="پیش‌نمایش هزینه‌ها"><table><thead><tr><th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>دسته‌بندی</th><th>شرح</th><th>وضعیت</th></tr></thead><tbody data-preview></tbody></table></div></div></div>' +
+    '<div data-panel="monthly"><div class="finance-import-fields"><label>سال شمسی <input class="form-input" inputmode="numeric" data-year value="' + todayJalali()[0] + '"></label>' +
+    '<label>فایل خلاصه ماهانه <input data-file="monthly" type="file" accept=".xlsx,.xls,.csv"></label></div>' +
+    '<p>سه ستون به ترتیب ماه، جمع درآمد و جمع هزینه. می‌توانید این سه ستون را از اکسل در خانه‌های جدول بچسبانید. فایل خلاصه از برگه اول خوانده می‌شود.</p>' +
+    '<div class="finance-import-scroll" tabindex="0" aria-label="خلاصه ماهانه"><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead><tbody>' +
+    JMONTHS.map((name, month) => '<tr><th>' + name + '</th>' + [0, 1].map((col) => '<td><input class="form-input" inputmode="decimal" aria-label="جمع ' + (col ? 'هزینه ' : 'درآمد ') + name + '" data-month="' + month + '" data-col="' + col + '"></td>').join('') + '</tr>').join('') +
+    '</tbody></table></div></div>' +
+    '<label><input type="checkbox" data-rial> مبالغ فایل به ریال است ← تبدیل به تومان</label>' +
+    '<label><input type="checkbox" data-safe checked> فقط برای گزارش‌ها و نمودارها (موجودی فعلی بانک‌ها تغییر نکند)</label>' +
+    '<label data-account-label hidden>حساب مالی مقصد <select class="form-select" data-account></select></label>' +
+    '<p data-status role="status"></p><div data-total aria-live="polite"></div>' +
+    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', [], {overlayClass: 'finance-import-overlay'});
+
+  const root = document.getElementById('finance-import');
+  const get = selector => root.querySelector(selector);
+  const status = message => { get('[data-status]').textContent = message; };
+  const stillOpen = () => root.isConnected && scope === _financeImportScope() && _canImportFinance();
+  const currentYear = () => Number(_financeImportDigits(get('[data-year]').value).trim());
+  const accountSelect = get('[data-account]');
+  function refreshAccounts() {
+    const current = accountSelect.value;
+    accountSelect.replaceChildren(new Option('انتخاب حساب مالی', ''),
+      ...(_db.financial_accounts || []).map(account => new Option(account.name, String(account.id))));
+    accountSelect.value = current;
+  }
+  refreshAccounts();
+  const isRial = () => get('[data-rial]').checked;
+  function selection() {
+    const from = get('[data-from]').value.trim(), to = get('[data-to]').value.trim();
+    const start = _financeImportDate(from), end = _financeImportDate(to);
+    if ((from && !start) || (to && !end) || (start && end && start > end)) return null;
+    return _financeImportSelection(rows, selected, start, end);
+  }
+  function preview() {
+    const result = selection();
+    get('[data-preview]').innerHTML = (result?.visible || []).map(({index, row, valid, duplicate}) =>
+      '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '"' +
+      (selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
+      row.date_jalali + '</td><td>' + fmt(row.amount) + '</td><td>' + escapeHtml(row.category) + '</td><td>' +
+      escapeHtml(row.description) + '</td><td>' + (!valid ? 'تاریخ یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '') + '</td></tr>').join('');
+    totals();
+  }
+  function totals() {
+    let count = 0, text = '';
+    if (tab === 'expenses') {
+      const result = selection();
+      if (!result) text = 'بازه تاریخ را به شکل سال/ماه/روز وارد کنید.';
+      else {
+        count = result.chosen.length;
+        text = fa(count) + ' ردیف انتخاب شده · جمع ' + fmtTotal(result.total);
+        const breakdown = [...result.months].sort().map(([month, amount]) =>
+          JMONTHS[Number(month.slice(5)) - 1] + ' ' + fa(month.slice(0, 4)) + ' ' + fmtTotal(amount));
+        if (breakdown.length) text += ' | ' + breakdown.join(' · ');
+      }
+    } else {
+      const data = _financeImportMonthlyRows(currentYear(), values, isRial());
+      count = data.expenses.length + data.payments.length;
+      const sum = list => list.reduce((total, row) => total + row.amount, 0);
+      const revenue = sum(data.payments), costs = sum(data.expenses);
+      text = 'درآمد ' + fmtTotal(revenue) + ' · هزینه ' + fmtTotal(costs) + ' · سود خالص ' + fmtTotal(revenue - costs);
+    }
+    get('[data-total]').textContent = text;
+    get('[data-action="save"]').disabled = !count || loadingFiles.has(tab) || (tab === 'expenses' && !expenseDataReady)
+      || _financeImportBusy.has(scope) || (!get('[data-safe]').checked && !accountSelect.value);
+  }
+  function rebuildRows() {
+    rows = _financeImportExpenseRows(matrix, columns, isRial(), _db.expenses || []);
+    selected = new Set(rows.filter(row => row.valid && !row.duplicate).map(row => row.index));
+    preview();
+  }
+  function readExpenseSheet(detectHeader) {
+    const sheet = sheets[Number(get('[data-sheet]').value)];
+    if (!sheet) return;
+    if (detectHeader) {
+      const found = sheet.matrix.slice(0, 30).findIndex(row => {
+        const match = _financeImportColumns(row);
+        return match.date >= 0 && match.amount >= 0;
+      });
+      get('[data-header]').value = found < 0 ? 1 : found + 1;
+    }
+    const header = Math.max(0, Number(get('[data-header]').value) - 1);
+    headers = sheet.matrix[header] || [];
+    matrix = sheet.matrix.slice(header + 1);
+    columns = _financeImportColumns(headers);
+    get('[data-mapping]').replaceChildren(...Object.entries(labels).map(([field, label]) => {
+      const wrapper = document.createElement('label');
+      wrapper.textContent = label;
+      const select = document.createElement('select');
+      select.className = 'form-select';
+      select.dataset.field = field;
+      select.append(new Option('انتخاب نشده', '-1'),
+        ...headers.map((value, index) => new Option(String(value || 'ستون ' + (index + 1)), index)));
+      select.value = String(columns[field]);
+      wrapper.append(select);
+      return wrapper;
+    }));
+    rebuildRows();
+  }
+  function fillMonthly(matrixToRead) {
+    const year = currentYear();
+    const updates = new Map();
+    const invalid = new Set();
+    let skipped = 0;
+    for (const [month, income, cost] of matrixToRead) {
+      const date = _financeImportDate(month);
+      const text = _financeImportText(month);
+      const yearMonth = text.match(/^(\d{4})[/-](\d{1,2})$/);
+      if (['ماه', 'تاریخ', 'ماه/تاریخ', 'month', 'date'].includes(text)) continue;
+      const index = date ? Number(date.slice(5, 7)) - 1 : yearMonth ? Number(yearMonth[2]) - 1 :
+        /^\d{1,2}$/.test(text) ? Number(text) - 1 : JMONTHS.indexOf(text);
+      if (index < 0 || index >= 12 || (date && Number(date.slice(0, 4)) !== year) || (yearMonth && Number(yearMonth[1]) !== year)) {
+        skipped++;
+        continue;
+      }
+      if (updates.has(index) || invalid.has(index)) {
+        updates.delete(index);
+        invalid.add(index);
+        skipped++;
+        continue;
+      }
+      updates.set(index, [income, cost]);
+    }
+    for (const [index, amounts] of updates) {
+      values[index] = amounts.map(value => String(value ?? ''));
+      values[index].forEach((value, col) => {
+        get('[data-month="' + index + '"][data-col="' + col + '"]').value = value;
+      });
+    }
+    status('ماه‌های خوانده‌شده ' + fa(updates.size) + (skipped ? ' · ردیف‌های ردشده به دلیل ماه تکراری یا نامعتبر ' + fa(skipped) : ''));
+    totals();
+  }
+  function switchTab(next) {
+    tab = next;
+    for (const key of ['expenses', 'monthly']) {
+      get('[data-panel="' + key + '"]').hidden = key !== tab;
+      get('[data-action="' + key + '"]').setAttribute('aria-pressed', String(key === tab));
+    }
+    status('');
+    totals();
+  }
+  async function saveImport() {
+    if (!stillOpen() || loadingFiles.has(tab) || _financeImportBusy.has(scope)) return;
+    const accountId = get('[data-safe]').checked ? null : accountSelect.value;
+    if (accountId !== null && !(_db.financial_accounts || []).some(account => String(account.id) === accountId)) {
+      status('یک حساب مالی معتبر انتخاب کنید.');
+      return;
+    }
+    const expenseTab = tab === 'expenses';
+    const currentSelection = selection();
+    const records = expenseTab
+      ? {expenses: (currentSelection?.chosen || []).map(item => item.row), payments: []}
+      : _financeImportMonthlyRows(currentYear(), values, isRial());
+    if (!records.expenses.length && !records.payments.length) return;
+    if (!expenseTab && values.some(pair => pair.some(value =>
+      value.trim() && _financeImportAmount(value, isRial()) === 0 && !/^0+(?:[.٫]0+)?$/.test(_financeImportDigits(value).trim())))) {
+      status('مبلغ‌های نامعتبر جدول را اصلاح کنید.');
+      return;
+    }
+    _financeImportBusy.add(scope);
+    totals();
+    try {
+      if (expenseTab) {
+        if (!expenseDataReady) return;
+        const latest = _financeImportExpenseRows(matrix, columns, isRial(), _db.expenses || []);
+        if (currentSelection.chosen.some(item => !item.duplicate && latest[item.index].duplicate)) {
+          rebuildRows();
+          status('ردیف تکراری تازه پیدا شد. انتخاب‌ها را دوباره بررسی کنید.');
+          return;
+        }
+      }
+      const batchId = crypto.randomUUID();
+      window._avoidFullDocumentSync = true;
+      window._forceNextSync = false;
+      const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(), _nextId, _enqueueDurableBusinessDelta);
+      _financeImportSessionBatch(scope, {batchId, ids});
+      _save(true, { urgent: true });
+      closeModal();
+      showToast('ورود مالی ثبت شد', 'success');
+      renderPage();
+    } finally {
+      _financeImportBusy.delete(scope);
+      if (stillOpen()) totals();
+    }
+  }
+  root.addEventListener('click', event => {
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (action === 'expenses' || action === 'monthly') switchTab(action);
+    if (action === 'template') _downloadFinanceExpenseTemplate();
+    if (action === 'save') saveImport();
+    if (action === 'all' || action === 'none') {
+      for (const item of selection()?.visible || []) {
+        if (action === 'all' && item.valid) selected.add(item.index);
+        else selected.delete(item.index);
+      }
+      preview();
+    }
+  });
+  root.addEventListener('input', ({target}) => {
+    if (target.matches('[data-month]')) values[Number(target.dataset.month)][Number(target.dataset.col)] = target.value;
+    if (target.matches('[data-from],[data-to]')) preview();
+    else if (target.matches('[data-month],[data-year]')) totals();
+  });
+  root.addEventListener('paste', event => {
+    if (tab !== 'monthly' || !event.target.matches('[data-month]')) return;
+    const text = event.clipboardData.getData('text');
+    if (!text.includes('\t')) return;
+    event.preventDefault();
+    fillMonthly(text.trim().split(/\r?\n/).map(line => line.split('\t')));
+  });
+  root.addEventListener('change', async ({target}) => {
+    if (target.dataset.file) {
+      const file = target.files[0];
+      if (!file) return;
+      const mode = target.dataset.file;
+      const request = ++fileRequests[mode];
+      loadingFiles.add(mode);
+      totals();
+      try {
+        if (file.size > TP_MAX_ATTACHMENT_BYTES) throw new Error('حداکثر حجم فایل ۱۰ مگابایت است.');
+        const loaded = await _financeImportWorkbook(file);
+        if (!stillOpen() || request !== fileRequests[mode]) return;
+        if (!loaded[0]?.matrix.length) throw new Error('فایل ردیفی برای ورود ندارد.');
+        if (mode === 'monthly') fillMonthly(loaded[0].matrix);
+        else {
+          sheets = loaded;
+          get('[data-sheet]').replaceChildren(...sheets.map((sheet, i) => new Option(sheet.name, i)));
+          get('[data-sheet-label]').hidden = sheets.length < 2;
+          get('[data-expense-controls]').hidden = false;
+          status('');
+          readExpenseSheet(true);
+        }
+      } catch (error) {
+        if (stillOpen() && request === fileRequests[mode]) status('خواندن فایل انجام نشد. ' + error.message);
+      } finally {
+        if (stillOpen() && request === fileRequests[mode]) {
+          target.value = '';
+          loadingFiles.delete(mode);
+          totals();
+        }
+      }
+    } else if (target.matches('[data-field]')) {
+      columns[target.dataset.field] = Number(target.value);
+      rebuildRows();
+    } else if (target.matches('[data-sheet],[data-header]')) {
+      readExpenseSheet(target.matches('[data-sheet]'));
+    } else if (target.matches('[data-rial]')) rebuildRows();
+    else if (target.matches('[data-index]')) {
+      const index = Number(target.dataset.index);
+      if (target.checked) selected.add(index);
+      else selected.delete(index);
+      totals();
+    } else if (target.matches('[data-safe],[data-account]')) {
+      get('[data-account-label]').hidden = get('[data-safe]').checked;
+      totals();
+    }
+  });
+  switchTab(tab);
+  try {
+    await Promise.all([_ensureCompleteBusinessParts(['expenses', 'payments']), _ensureDocumentParts(['financial_accounts'])]);
+    if (stillOpen()) {
+      expenseDataReady = !_sbSession?.token || _paginatedCollectionFullyLoaded('expenses');
+      refreshAccounts();
+      if (matrix.length) rebuildRows();
+      if (!expenseDataReady) status('فهرست کامل هزینه‌ها در دسترس نیست. پس از همگام‌سازی دوباره تلاش کنید.');
+      totals();
+    }
+  } catch {
+    if (stillOpen()) status('دریافت داده مالی انجام نشد. پیش از ورود هزینه‌ها دوباره تلاش کنید.');
+  }
 }

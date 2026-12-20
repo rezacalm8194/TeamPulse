@@ -206,9 +206,16 @@ function hasExplicitKnowledgeDeletion(data, key, id) {
     && Object.prototype.hasOwnProperty.call(map, String(id));
 }
 
+function hasExplicitFinanceImportDeletion(data, key, row) {
+  const map = data?._deletedItems?.expenses;
+  return key === 'expenses' && row?.import_source === 'excel_finance' && !!row.import_batch_id &&
+    map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
+}
+
 function countWithoutExplicitStudentDeletes(previousData, nextData, key) {
   return (Array.isArray(previousData?.[key]) ? previousData[key] : [])
-    .filter(row => !hasExplicitStudentDeletion(nextData, key, row?.id) && !hasExplicitKnowledgeDeletion(nextData, key, row?.id)).length;
+    .filter(row => !hasExplicitStudentDeletion(nextData, key, row?.id) && !hasExplicitKnowledgeDeletion(nextData, key, row?.id)
+      && !hasExplicitFinanceImportDeletion(nextData, key, row)).length;
 }
 
 function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
@@ -264,8 +271,10 @@ function patchLooksDestructive(previousData, patch) {
   const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
   return Object.keys(collections).some(key => {
     const change = collections[key];
+    const expenses = key === 'expenses' ? new Map((previousData?.expenses || []).map(row => [String(row.id), row])) : null;
     const deletes = Array.isArray(change?.delete)
-      ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)).length : 0;
+      ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)
+        && !hasExplicitFinanceImportDeletion(patch?.scalars, key, expenses?.get(String(id)))).length : 0;
     const prev = collectionLength(previousData, key);
     if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
       if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;
