@@ -307,3 +307,41 @@ test('optional catalog item image validator stays lightweight/safe and bulk kind
   assert.match(css, /\.sup-cat-bulk-bar/);
   assert.match(css, /\.sup-cat-thumb/);
 });
+
+test('optional category normalizes cleanly, groups customer price list by category, and multi-select scopes bulk actions', () => {
+  const ctx = vm.createContext({
+    _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
+    fmt: (n) => String(n),
+    fa: (n) => String(n),
+    escapeHtml: (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+  });
+  for (const fn of ['_pkgTypeItemKind', '_pkgTypeItemKindLabel', '_pkgTypeCategory', '_pkgTypeCategoryPatch']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  for (const fn of ['_priceListUnitText', '_buildCustomerPriceListText', '_buildCustomerPriceListHtml']) {
+    vm.runInContext(functionText(financeJs, fn), ctx);
+  }
+
+  assert.equal(ctx._pkgTypeCategory('  خدمات   وب  '), 'خدمات وب');
+  assert.equal(Object.prototype.hasOwnProperty.call(ctx._pkgTypeCategoryPatch({}), 'category'), false);
+  assert.equal(ctx._pkgTypeCategoryPatch({ category: '' }).category, '');
+
+  const items = [
+    { id: 1, label: 'طراحی سایت', price: 5000000, unit: 'count', category: 'خدمات وب' },
+    { id: 2, label: 'کوچینگ', price: 2000000, unit: 'count', category: 'آموزش' },
+    { id: 3, label: 'متفرقه', price: 100000, unit: 'count' },
+  ];
+  const text = ctx._buildCustomerPriceListText(items, { title: 'لیست قیمت', currency: 'تومان' });
+  const html = ctx._buildCustomerPriceListHtml(items, { title: 'لیست قیمت', currency: 'تومان' });
+  assert.match(text, /📁 خدمات وب:/);
+  assert.match(text, /📁 آموزش:/);
+  assert.match(text, /📁 سایر:/);
+  assert.match(html, /📁 خدمات وب/);
+  assert.match(html, /📁 آموزش/);
+
+  assert.match(suppliersJs, /openBulkPriceUpdateModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /openBulkAutoSkuModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /openPriceListShareModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /_openSupCatBulkCategoryModal\(\)/);
+  assert.match(suppliersJs, /sup-cat-catfilter/);
+});
