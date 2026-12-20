@@ -206,9 +206,12 @@ function hasExplicitKnowledgeDeletion(data, key, id) {
     && Object.prototype.hasOwnProperty.call(map, String(id));
 }
 
+const FINANCE_IMPORT_DELETE_COLLECTIONS = ['expenses', 'payments', 'reminders', 'students'];
+
 function hasExplicitFinanceImportDeletion(data, key, row) {
-  const map = data?._deletedItems?.expenses;
-  return key === 'expenses' && row?.import_source === 'excel_finance' && !!row.import_batch_id &&
+  if (!FINANCE_IMPORT_DELETE_COLLECTIONS.includes(key)) return false;
+  const map = data?._deletedItems?.[key];
+  return row?.import_source === 'excel_finance' && !!row.import_batch_id &&
     map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
 }
 

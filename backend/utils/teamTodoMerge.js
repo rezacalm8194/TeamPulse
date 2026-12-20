@@ -525,16 +525,21 @@ function allowedTeamExpenseImport(previousData, change, grant, actorId) {
   const existingTombs = previousData._deletedItems?.expenses || {};
   const imported = row => row?.import_source === 'excel_finance' &&
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.import_batch_id || '');
+  const isOpenCheque = row => row?.cheque && typeof row.cheque === 'object' &&
+    row.source === 'supplier_payment' && Number(row.amount) === 0 &&
+    Number(row.cheque.status) === 0 && Number.isFinite(Number(row.cheque.amount)) && Number(row.cheque.amount) > 0 &&
+    /^\d{4}\/\d{2}\/\d{2}$/.test(row.cheque.due || '');
   const upsert = (Array.isArray(change.upsert) ? change.upsert : []).filter(row =>
     imported(row) && Number.isSafeInteger(row.id) && row.id > 0 &&
     !previous.has(String(row.id)) && !Object.hasOwn(existingTombs, String(row.id)) &&
-    Number.isFinite(row.amount) && row.amount > 0 &&
+    ((Number.isFinite(row.amount) && row.amount > 0) || isOpenCheque(row)) &&
     /^\d{4}\/\d{2}\/\d{2}$/.test(row.date_jalali || '') &&
-    (row.account_id === null || accounts.has(String(row.account_id)))
+    (row.account_id === null || (!isOpenCheque(row) && accounts.has(String(row.account_id))))
   ).map(row => ({
-    id: row.id, amount: row.amount, date_jalali: row.date_jalali, account_id: row.account_id,
+    id: row.id, amount: row.amount, date_jalali: row.date_jalali, account_id: isOpenCheque(row) ? null : row.account_id,
     category: String(row.category || 'سایر'), description: String(row.description || ''),
     currency: String(row.currency || 'تومان'), payment_method: String(row.payment_method || ''),
+    ...(isOpenCheque(row) ? { source: 'supplier_payment', supplier_id: row.supplier_id || null, cheque: row.cheque } : {}),
     import_source: 'excel_finance', import_batch_id: row.import_batch_id, import_actor_id: actorId,
     created_at: row.created_at, updated_at: row.updated_at,
   }));
