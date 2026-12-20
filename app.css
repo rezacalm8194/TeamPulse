@@ -6583,7 +6583,20 @@ body { top: 0 !important; }
 .staff-row-ended td{opacity:.62}
 .staff-row-ended td:last-child{opacity:1}
 .staff-ended-tag{font-size:11px;background:var(--bg3);color:var(--text2);margin-inline-start:6px;vertical-align:middle}
-.staff-status-tabs{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:var(--bg3);border:1px solid var(--border)}
+.staff-accounts-table .table-header { flex-wrap: wrap; gap: 8px 10px; }
+.staff-accounts-table .table-header .title-wrap { flex: 1 1 220px; min-inline-size: 0; }
+.staff-accounts-table .table-header > .btn { white-space: nowrap; flex-shrink: 0; }
+.staff-status-tabs {
+  display: inline-flex; align-items: center; flex-shrink: 0; gap: 4px;
+  padding: 3px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border);
+}
+.staff-status-tabs .btn { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 768px) {
+  .staff-accounts-table .table-header .title-wrap { flex: 1 0 100%; }
+  .staff-accounts-table .staff-status-tabs { display: flex; inline-size: 100%; order: 2; }
+  .staff-accounts-table .staff-status-tabs .btn { flex: 1 1 0; justify-content: center; min-block-size: 36px; }
+  .staff-accounts-table .table-header > .btn { order: 3; flex: 1 1 auto; justify-content: center; margin-inline-start: 0 !important; }
+}
 .staff-month-sub{font-size:10.5px;color:var(--text3);margin-top:2px}
 .staff-row-action-wrap{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end}
 .staff-pay-btn,.staff-payslip-btn{padding-block:4px;padding-inline:10px;font-size:11.5px;min-height:28px;white-space:nowrap}
