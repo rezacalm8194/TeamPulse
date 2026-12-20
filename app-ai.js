@@ -1381,7 +1381,24 @@ async function applySupplierPurchaseVoice(button) {
 }
 
 // ── پنجره راهنمای ۱ دقیقه‌ای راه‌اندازی واژگان صوتی برای هر کاربر ──
-function openVoiceSetupGuideModal(context = 'catalog') {
+async function _openVoiceGuideAccounts() {
+  try {
+    if (typeof _tpEnsureExtra === 'function') await _tpEnsureExtra();
+    if (typeof _ensureBusinessPartLoaded === 'function') await _ensureBusinessPartLoaded('financial_accounts');
+    if (typeof window.openFinancialAccounts === 'function') {
+      window.openFinancialAccounts();
+      return;
+    }
+    showToast('بخش حساب‌های مالی در دسترس نیست', 'error');
+  } catch (e) {
+    showToast('باز کردن مدیریت حساب‌ها ممکن نشد', 'error');
+  }
+}
+
+async function openVoiceSetupGuideModal(context = 'catalog') {
+  try {
+    if (typeof _ensureBusinessPartLoaded === 'function') await _ensureBusinessPartLoaded('financial_accounts');
+  } catch (e) { /* offline */ }
   const r = typeof _voiceReadinessSummary === 'function' ? _voiceReadinessSummary() : { itemsCount: 0, pricedCount: 0, accountsCount: 0, glossaryCount: 0, catalogOk: false, financeOk: false, glossaryOk: false, score: 0 };
   const pct = Math.round((r.score / 3) * 100);
   const currentGlossary = String(META?.voiceGlossary || '').trim();
@@ -1414,7 +1431,7 @@ function openVoiceSetupGuideModal(context = 'catalog') {
           <strong>حساب‌های مالی و دسته‌های هزینه</strong>
           <small>${r.accountsCount ? `${fa(r.accountsCount)} حساب مالی ثبت شده (مثل بانک/صندوق)` : 'هنوز حساب بانکی یا صندوقی تعریف نشده'}</small>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();if(typeof openFinancialAccounts==='function')openFinancialAccounts()">مدیریت حساب‌ها</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_openVoiceGuideAccounts()">مدیریت حساب‌ها</button>
       </div>
     </div>
 

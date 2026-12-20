@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { readPrompt } = require('../utils/aiVoice');
+const { readPrompt, cleanTranscript } = require('../utils/aiVoice');
 const { parseExpenseVoiceReply } = require('../utils/aiExpenseVoice');
 
 const root = path.resolve(__dirname, '../..');
@@ -92,6 +92,11 @@ test('_numToPersianWords formats Persian amounts and voice guide/finance wiring 
   assert.match(suppliersJs, /data-voice-hint="purchase"/);
   assert.match(suppliersJs, /applySupplierPurchaseVoice\(this\)/);
   assert.match(suppliersJs, /openVoiceSetupGuideModal\('catalog'\)/);
-  assert.match(aiJs, /function openVoiceSetupGuideModal/);
+  assert.match(aiJs, /async function openVoiceSetupGuideModal/);
+  assert.match(aiJs, /async function _openVoiceGuideAccounts/);
   assert.match(aiJs, /✓ قیمت از کاتالوگ پر شد/);
+
+  assert.equal(cleanTranscript('[صدای کشیدن صندلی] کوچینگ نوین‌ها (صدای محیط)'), 'کوچینگ نوین‌ها');
+  assert.equal(cleanTranscript('♪ موسیقی ♪ [BLANK_AUDIO] سلام [خنده]'), 'سلام');
+  assert.equal(cleanTranscript('کوچینگ (۳ جلسه)'), 'کوچینگ (۳ جلسه)');
 });

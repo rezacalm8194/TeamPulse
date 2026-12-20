@@ -9117,5 +9117,5 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   background: rgba(124,106,247,.16); color: var(--accent2);
 }
 .vg-step.is-done .vg-step-badge { background: rgba(62,207,142,.2); color: var(--green); }
-.vg-step textarea { margin-block-start: 8px; }
-.vg-sample-hint { font-size: 11px; color: var(--text3); margin-block-start: 6px; line-height: 1.6; }
+.vg-step textarea { margin-block-start: 8px; padding-inline-end: 46px; }
+.vg-sample-hint { font-size: 11px; color: var(--text3); margin-block-start: 12px; line-height: 1.6; }
