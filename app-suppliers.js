@@ -698,7 +698,7 @@ function _setSuppliersTierFilter(val) {
 }
 
 function _setSuppliersSortBy(val) {
-  _suppliersSortBy = val === 'name' ? 'name' : 'rank';
+  _suppliersSortBy = ['rank', 'debt', 'buy', 'name'].includes(val) ? val : 'rank';
   renderSuppliers();
 }
 
@@ -706,11 +706,37 @@ function _renderSuppliersTab(search) {
   const q = String(search || '').trim().toLowerCase();
   const allSuppliers = _suppliersForFinance();
   const rankings = _computeSupplierRankings(allSuppliers, _db.purchases || []);
+  const showMoney = _suppliersSeeMoney();
+  const canPay = typeof _teamCan !== 'function' || _teamCan('suppliers');
+  const summaries = new Map(allSuppliers.map(s => [String(s.id), _supplierListSummary(s.id)]));
+
+  // آمار ۴ کارت بالای صفحه
+  let totalBuy = 0, totalDebt = 0, debtCount = 0, goldCount = 0, silverCount = 0, bronzeCount = 0;
+  let topSup = null, topScore = -1;
+  const definedCats = new Set();
+  for (const s of allSuppliers) {
+    const sid = String(s.id);
+    const sum = summaries.get(sid) || { purchaseToman: 0, paidToman: 0, balance: 0 };
+    const rank = rankings.get(sid);
+    if (s.supplier_category) definedCats.add(String(s.supplier_category).trim());
+    totalBuy += Number(sum.purchaseToman || 0);
+    if (Number(sum.balance || 0) > 0) { totalDebt += Number(sum.balance || 0); debtCount++; }
+    if (rank?.tier === 'gold') goldCount++;
+    else if (rank?.tier === 'silver') silverCount++;
+    else if (rank?.tier === 'bronze') bronzeCount++;
+    if (rank?.score > topScore && (rank.tier || sum.purchaseToman > 0)) {
+      topScore = rank.score;
+      topSup = { s, rank };
+    }
+  }
+
   let suppliers = allSuppliers;
   if (_suppliersCategoryFilter) {
     suppliers = suppliers.filter(s => String(s.supplier_category || '') === _suppliersCategoryFilter);
   }
-  if (_suppliersTierFilter) {
+  if (_suppliersTierFilter === 'debt') {
+    suppliers = suppliers.filter(s => Number(summaries.get(String(s.id))?.balance || 0) > 0);
+  } else if (_suppliersTierFilter) {
     suppliers = suppliers.filter(s => (rankings.get(String(s.id))?.tier || '') === _suppliersTierFilter);
   }
   if (q) {
@@ -720,55 +746,117 @@ function _renderSuppliersTab(search) {
     });
   }
   suppliers = suppliers.slice().sort((a, b) => {
+    const sa = summaries.get(String(a.id)) || {};
+    const sb = summaries.get(String(b.id)) || {};
     if (_suppliersSortBy === 'rank') {
       const ra = rankings.get(String(a.id))?.score || 0;
       const rb = rankings.get(String(b.id))?.score || 0;
       if (rb !== ra) return rb - ra;
+    } else if (_suppliersSortBy === 'debt') {
+      const da = Number(sa.balance || 0), db = Number(sb.balance || 0);
+      if (db !== da) return db - da;
+    } else if (_suppliersSortBy === 'buy') {
+      const ba = Number(sa.purchaseToman || 0), bb = Number(sb.purchaseToman || 0);
+      if (bb !== ba) return bb - ba;
     }
     return _supplierDisplayName(a).localeCompare(_supplierDisplayName(b), 'fa');
   });
   const slice = _visibleSuppliersSlice('suppliers', suppliers);
-  const showMoney = _suppliersSeeMoney();
 
-  let html = `${suppliersTabsHtml('suppliers')}<div class="table-card tbl-responsive supplier-list-table">
-    <div class="table-header payments-history-header" style="flex-wrap:wrap;gap:8px">
-      <span class="title">🏭 تامین‌کنندگان (${fa(suppliers.length)} نفر)</span>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <select class="form-select" style="min-inline-size:120px" aria-label="فیلتر رتبه" onchange="_setSuppliersTierFilter(this.value)">
-          <option value="" ${_suppliersTierFilter === '' ? 'selected' : ''}>همه رتبه‌ها</option>
-          <option value="gold" ${_suppliersTierFilter === 'gold' ? 'selected' : ''}>🥇 طلایی</option>
-          <option value="silver" ${_suppliersTierFilter === 'silver' ? 'selected' : ''}>🥈 نقره‌ای</option>
-          <option value="bronze" ${_suppliersTierFilter === 'bronze' ? 'selected' : ''}>🥉 برنزی</option>
-        </select>
-        <select class="form-select" style="min-inline-size:120px" aria-label="مرتب‌سازی" onchange="_setSuppliersSortBy(this.value)">
-          <option value="rank" ${_suppliersSortBy === 'rank' ? 'selected' : ''}>بهترین رتبه</option>
-          <option value="name" ${_suppliersSortBy === 'name' ? 'selected' : ''}>حروف الفبا</option>
-        </select>
-        <select class="form-select" style="min-inline-size:130px" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter)}</select>
-        <button class="btn btn-primary btn-sm" type="button" title="افزودن تامین‌کننده" onclick="openAddSupplierStudent()">+</button>
-      </div>
-    </div>`;
+  const cur = _curLabel();
+  const kpiCards = [
+    `<button type="button" class="sup-kpi-card${_suppliersTierFilter === '' ? ' is-active' : ''}" onclick="_setSuppliersTierFilter('')">
+      <span class="sup-kpi-label">کل تأمین‌کنندگان</span>
+      <strong class="sup-kpi-val">${fa(allSuppliers.length)} <small>نفر</small></strong>
+      <span class="sup-kpi-sub">${goldCount ? `🥇 ${fa(goldCount)} طلایی` : 'همه تأمین‌کنندگان فعال'}</span>
+    </button>`,
+    ...(showMoney ? [
+      `<div class="sup-kpi-card">
+        <span class="sup-kpi-label">جمع کل خرید</span>
+        <strong class="sup-kpi-val is-green">${fmt(totalBuy)}</strong>
+        <span class="sup-kpi-sub">${escapeHtml(cur)} · کل خریدهای ثبت‌شده</span>
+      </div>`,
+      `<button type="button" class="sup-kpi-card${_suppliersTierFilter === 'debt' ? ' is-active' : ''}" onclick="_setSuppliersTierFilter('${_suppliersTierFilter === 'debt' ? '' : 'debt'}')">
+        <span class="sup-kpi-label">بدهی باز ما</span>
+        <strong class="sup-kpi-val ${totalDebt > 0 ? 'is-danger' : 'is-green'}">${totalDebt > 0 ? fmt(totalDebt) : 'تسویه ✓'}</strong>
+        <span class="sup-kpi-sub">${debtCount ? `${fa(debtCount)} نفر · کلیک برای فیلتر` : 'بدهی بازی نداریم'}</span>
+      </button>`,
+    ] : []),
+    topSup
+      ? `<button type="button" class="sup-kpi-card" onclick="openSupplierTransactions(${Number(topSup.s.id)})">
+          <span class="sup-kpi-label">برترین تأمین‌کننده</span>
+          <strong class="sup-kpi-val sup-kpi-name">${escapeHtml(_supplierDisplayName(topSup.s))}</strong>
+          <span class="sup-kpi-sub">${topSup.rank?.tier ? `${SUPPLIER_TIER_META[topSup.rank.tier].icon} ${SUPPLIER_TIER_META[topSup.rank.tier].fa} · امتیاز ${fa(topSup.rank.score)}` : 'کلیک برای جزئیات'}</span>
+        </button>`
+      : `<div class="sup-kpi-card">
+          <span class="sup-kpi-label">برترین تأمین‌کننده</span>
+          <strong class="sup-kpi-val">—</strong>
+          <span class="sup-kpi-sub">پس از ثبت خرید مشخص می‌شود</span>
+        </div>`,
+  ].join('');
+
+  const chip = (val, label, count) => `<button type="button" class="sup-filter-chip${_suppliersTierFilter === val ? ' active' : ''}" aria-pressed="${_suppliersTierFilter === val}" onclick="_setSuppliersTierFilter('${val}')">${label}${count != null ? ` <span>${fa(count)}</span>` : ''}</button>`;
+  const chipsHtml = [
+    chip('', 'همه', allSuppliers.length),
+    ...(goldCount || _suppliersTierFilter === 'gold' ? [chip('gold', '🥇 طلایی', goldCount)] : []),
+    ...(silverCount || _suppliersTierFilter === 'silver' ? [chip('silver', '🥈 نقره‌ای', silverCount)] : []),
+    ...(bronzeCount || _suppliersTierFilter === 'bronze' ? [chip('bronze', '🥉 برنزی', bronzeCount)] : []),
+    ...(showMoney && (debtCount || _suppliersTierFilter === 'debt') ? [chip('debt', '🔴 بدهی باز', debtCount)] : []),
+  ].join('');
+
+  let html = `${suppliersTabsHtml('suppliers')}
+    <div class="sup-kpi-grid">${kpiCards}</div>
+    <div class="table-card tbl-responsive supplier-list-table">
+      <div class="sup-toolbar">
+        <div class="sup-filter-chips" role="group" aria-label="فیلتر تأمین‌کنندگان">${chipsHtml}</div>
+        <div class="sup-toolbar-controls">
+          ${definedCats.size ? `<select class="form-select sup-compact-select" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter)}</select>` : ''}
+          <select class="form-select sup-compact-select" aria-label="مرتب‌سازی" onchange="_setSuppliersSortBy(this.value)">
+            <option value="rank" ${_suppliersSortBy === 'rank' ? 'selected' : ''}>مرتب‌سازی: بهترین رتبه</option>
+            ${showMoney ? `<option value="debt" ${_suppliersSortBy === 'debt' ? 'selected' : ''}>بیشترین بدهی ما</option>` : ''}
+            ${showMoney ? `<option value="buy" ${_suppliersSortBy === 'buy' ? 'selected' : ''}>بیشترین خرید</option>` : ''}
+            <option value="name" ${_suppliersSortBy === 'name' ? 'selected' : ''}>حروف الفبا</option>
+          </select>
+        </div>
+      </div>`;
 
   if (!slice.rows.length) {
-    html += `<div class="empty"><span>🏭</span>تامین‌کننده‌ای ثبت نشده</div>`;
+    html += `<div class="empty"><span>🏭</span>${allSuppliers.length ? 'تأمین‌کننده‌ای با این فیلتر پیدا نشد' : 'هنوز تأمین‌کننده‌ای ثبت نشده'}</div>`;
   } else {
     html += `<table><thead><tr>
-      <th>نام</th><th>دسته</th><th>تماس</th><th>شرایط پرداخت</th>
+      <th>تأمین‌کننده</th><th>شرایط پرداخت</th>
       ${showMoney ? '<th>جمع خرید</th><th>پرداخت‌شده</th><th>بدهی ما</th>' : ''}
       <th>عملیات</th>
     </tr></thead><tbody>`;
     for (const s of slice.rows) {
-      const sum = _supplierListSummary(s.id);
+      const sid = Number(s.id);
+      const sum = summaries.get(String(s.id)) || { purchaseToman: 0, paidToman: 0, balance: 0 };
       const rank = rankings.get(String(s.id));
+      const dName = _supplierDisplayName(s);
+      const initial = escapeHtml((dName || 'ت').trim().charAt(0));
+      const subParts = [s.supplier_category, s.contact_name, s.phone].filter(Boolean).map(escapeHtml);
+      const hasDebt = Number(sum.balance || 0) > 0;
       html += `<tr>
-        <td data-label="نام" style="font-weight:500"><div class="sup-name-cell"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${Number(s.id)})">${escapeHtml(_supplierDisplayName(s))}</button>${_supplierTierBadgeHtml(rank)}</div></td>
-        <td data-label="دسته">${escapeHtml(s.supplier_category || '—')}</td>
-        <td data-label="تماس" style="font-size:12px;color:var(--text2)">${escapeHtml(s.phone || '—')}${s.contact_name ? `<div style="font-size:11px;color:var(--text3)">${escapeHtml(s.contact_name)}</div>` : ''}</td>
-        <td data-label="شرایط پرداخت" style="font-size:12px;color:var(--text2)">${escapeHtml(s.payment_terms || '—')}</td>
+        <td data-label="تأمین‌کننده">
+          <div class="sup-identity">
+            <span class="sup-avatar" aria-hidden="true">${initial}</span>
+            <div class="sup-identity-body">
+              <div class="sup-name-cell"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${sid})">${escapeHtml(dName)}</button>${_supplierTierBadgeHtml(rank)}</div>
+              ${subParts.length ? `<div class="sup-identity-sub">${subParts.join(' · ')}</div>` : ''}
+            </div>
+          </div>
+        </td>
+        <td data-label="شرایط پرداخت"><span class="sup-terms-pill">${escapeHtml(s.payment_terms || 'نقدی')}</span></td>
         ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(sum.purchaseToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(sum.paidToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(sum.balance, true)}</td>` : ''}
-        <td data-label="عملیات">${_supplierRowActionsHtml(s)}</td>
+        <td data-label="عملیات">
+          <div class="sup-row-actions">
+            <button type="button" class="btn btn-ghost btn-sm sup-quick-btn" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>
+            ${canPay && hasDebt ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
+            ${_supplierRowActionsHtml(s)}
+          </div>
+        </td>
       </tr>`;
     }
     html += '</tbody></table>';
