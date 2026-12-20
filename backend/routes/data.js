@@ -38,6 +38,7 @@ const {
   mergeAllowedTeamTodos,
   mergeAllowedTeamDocument,
   allowedTeamDocumentPatch,
+  allowedTeamExpenseImport,
   canWriteTeamStudents,
   canWriteTeamInstructions,
   teamWritableCollections,
@@ -393,6 +394,9 @@ function keysNeededForPatch(patch, grant) {
   const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
   Object.keys(collections).forEach(key => keys.add(key));
   if (grant) {
+    if (collections.expenses && grant.permissions?.includes('payments') && grant.permissions.includes('dashboard')) {
+      keys.add('financial_accounts');
+    }
     keys.add('todos');
     keys.add('staff');
     teamWritableCollections(grant.permissions).forEach(key => keys.add(key));
@@ -678,6 +682,7 @@ async function persistWorkspaceDocument(req, res, {
   replaceTodoCollection = false,
   replaceBusinessCollections = [],
   patched = false,
+  teamExpenseImport = null,
 }) {
   return withPersistLock(storageKey, () => persistWorkspaceDocumentLocked(req, res, {
     storageKey,
@@ -694,6 +699,7 @@ async function persistWorkspaceDocument(req, res, {
     replaceTodoCollection,
     replaceBusinessCollections,
     patched,
+    teamExpenseImport,
   }));
 }
 
@@ -724,6 +730,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
   replaceTodoCollection = false,
   replaceBusinessCollections = [],
   patched = false,
+  teamExpenseImport = null,
 }) {
   const resurrectPresent = !!force || !!(data && data._restored_at);
   data = sanitizeUserDataForStorage(data);
@@ -790,6 +797,11 @@ async function persistWorkspaceDocumentLocked(req, res, {
     }
     if (grant) {
       data = mergeAllowedTeamDocument(previousData, data, grant);
+      if (teamExpenseImport) {
+        const expensePatch = { collections: { expenses: teamExpenseImport } };
+        data = applyDocumentPatch(data, expensePatch);
+        stampPatchDeletesAsTombstones(data, expensePatch);
+      }
     } else if (replaceAll || Array.isArray(previousData?.todos) || Array.isArray(data?.todos)) {
       data = mergeOwnerTodosWithPrevious(previousData, data);
       if (!replaceTodoCollection && previousLayout === 'parts') {
@@ -963,6 +975,9 @@ async function handleDocumentDelta(req, res) {
       stampPatchDeletesAsTombstones(data, patch);
     }
     data._workspaceId = workspace.workspaceId;
+    const teamExpenseImport = grant
+      ? allowedTeamExpenseImport(previousData, patch.collections.expenses, grant, req.user.id)
+      : null;
     if (patchLooksDestructive(previousData, patch)) {
       return res.status(409).json({
         error: 'destructive_overwrite_blocked',
@@ -984,6 +999,7 @@ async function handleDocumentDelta(req, res) {
       replaceTodoCollection: !!patch.collections?.todos,
       replaceBusinessCollections: BUSINESS_COLLECTIONS.filter(key => !!patch.collections?.[key]),
       patched: true,
+      teamExpenseImport,
     });
   } catch (e) {
     if (e && e.code === 'patch_too_large') return res.status(413).json({ error: 'patch_too_large' });

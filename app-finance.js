@@ -5828,6 +5828,7 @@ async function openMigrationWizardModal() {
   const body = `<div class="mig-wizard">
     <p class="mig-intro">در حدود ۵ دقیقه اطلاعات فعلی‌ات را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا پایان همین نشست با «↩ برگرداندن آخرین ورود» قابل بازگشت است.</p>
     ${_migrationUndoBannerHtml()}
+    ${_canImportFinance() ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اختیاری سوابق ماهانه و هزینه‌های گذشته</button></p>' : ''}
     <ol class="mig-steps">
       ${step(1, 'catalog', '📦 کالاها، قیمت‌ها و موجودی اول دوره', `
         <ol class="mig-guide">
