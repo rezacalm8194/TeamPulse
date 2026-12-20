@@ -1443,7 +1443,7 @@ async function openVoiceSetupGuideModal(context = 'catalog') {
           <small>کلماتی که زیاد در ویس می‌گویی (نام برندها، اصطلاحات تخصصی، نام تأمین‌کننده‌ها) — بدون شماره تلفن یا اطلاعات خصوصی مشتری.</small>
         </div>
       </div>
-      <textarea class="form-textarea" id="vg-glossary-input" rows="3" maxlength="400" placeholder="با ویرگول جدا کن — مثلاً: کوچینگ، هاست ابری، نوین‌هاب، پیک موتوری، اسنپ، کارتن قهوه">${escapeHtml(currentGlossary)}</textarea>
+      <div class="tp-voice-field"><textarea class="form-textarea" id="vg-glossary-input" rows="3" maxlength="400" placeholder="با ویرگول جدا کن — مثلاً: کوچینگ، هاست ابری، نوین‌هاب، پیک موتوری، اسنپ، کارتن قهوه">${escapeHtml(currentGlossary)}</textarea></div>
       ${sampleItems.length ? `<div class="vg-sample-hint">کالاهای فعلی شما خودکار ارسال می‌شوند (${escapeHtml(sampleItems.join('، '))}${r.itemsCount > 6 ? '…' : ''}) — اینجا فقط کلمات خاصِ اضافی را بنویس.</div>` : ''}
     </div>
   `, [
