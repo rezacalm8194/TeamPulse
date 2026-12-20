@@ -29,7 +29,7 @@ function fixture() {
     _nextId: () => seq++,
     _enqueueDurableBusinessDelta: (...args) => events.push(args),
     _daysUntil: () => 5,
-    _db: { expenses: [], payments: [], students: [], reminders: [], packages: [], invoices: [], sessions: [] },
+    _db: { expenses: [], payments: [], students: [], reminders: [], packages: [], purchases: [], wallet_tx: [], invoices: [], sessions: [] },
   });
   vm.runInContext([
     part(app, 'function gregorianToJalali(', 'function todayJalali('),
@@ -199,3 +199,66 @@ test('server guards allow batch undo for payments/reminders/students and open pa
   assert.equal(allowed.upsert[0].cheque.amount, 8500000);
   assert.equal(allowed.upsert[0].account_id, null);
 });
+
+test('imports debtors and creditors opening balances (client debit, client credit, supplier credit/debit) and cleanly undoes them', () => {
+  const f = fixture();
+  f._db.students.push({ id: 10, name: 'علی', lname: 'رضایی', phone: '09121234567', wallet: 100000, is_client: true });
+  f._db.students.push({ id: 11, name: 'تکراری', lname: 'قدیمی', phone: '09120000000', is_client: true });
+  f._db.packages.push({ id: 500, student_id: 11, opening_balance: true, initial_cost: 90000 });
+
+  const cols = f._financeImportBalanceColumns(['نام طرف حساب', 'موبایل', 'نقش', 'مانده بدهکار (ریال)', 'مانده بستانکار (ریال)', 'مانده', 'توضیحات']);
+  assert.deepEqual(plain(cols), { name: 0, lname: -1, phone: 1, role: 2, debit: 3, credit: 4, balance: 5, note: 6 });
+
+  const rows = f._financeImportBalanceRows([
+    ['علی رضایی', '09121234567', 'مشتری', '0', '5,000,000', '', 'طلب مشتری'],
+    ['مریم محمدی', '09129998877', 'مشتری', '30,000,000', '0', '', 'بدهی قبلی'],
+    ['پخش البرز', '09127654321', 'تأمین‌کننده', '0', '120,000,000', '', 'بدهی ما'],
+    ['شرکت پیش‌پرداخت', '', 'تأمین‌کننده', '', '', '20,000,000 بد', 'پیش پرداخت'],
+    ['تکراری قدیمی', '09120000000', 'مشتری', '1,000,000', '0', '', 'نباید دوباره ثبت شود'],
+  ], cols, true, 'client', f._db.students, f._db.packages, f._db.wallet_tx, f._db.purchases);
+
+  assert.equal(rows[0].row.matched_id, 10);
+  assert.equal(rows[0].row.credit, 500000);
+  assert.equal(rows[1].row.matched_id, null);
+  assert.equal(rows[1].row.debit, 3000000);
+  assert.equal(rows[2].row.asSupplier, true);
+  assert.equal(rows[2].row.credit, 12000000);
+  assert.equal(rows[3].row.asSupplier, true);
+  assert.equal(rows[3].row.debit, 2000000);
+  assert.equal(rows[4].duplicate, true);
+  assert.equal(rows[4].row.alreadyHasOpening, true);
+
+  const chosen = rows.filter(r => r.valid && !r.duplicate);
+  const records = f._financeImportBuildBalanceRecords(chosen, '1405/09/29');
+  let id = 800;
+  const ids = f._financeImportCommit(f._db, records, '44', 'batch-bal', 'تومان', () => id++, () => {});
+
+  // Existing student got wallet credit, new students created, packages & purchases created
+  assert.equal(f._db.students.length, 5);
+  assert.equal(f._db.students.find(s => s.id === 10).wallet, 600000);
+  assert.equal(f._db.wallet_tx.length, 1);
+  assert.equal(f._db.packages.length, 2);
+  assert.equal(f._db.packages[1].initial_cost, 3000000);
+  assert.equal(f._db.purchases.length, 2);
+  assert.equal(f._db.purchases[0].total_amount, 12000000);
+  assert.equal(f._db.purchases[1].total_amount, -2000000);
+  assert.equal(f._financialAccountBalance({ id: 44, opening_balance: 5000 }), 5000);
+
+  // Undo restores existing student's wallet, removes imported packages/purchases/wallet_tx and newly created students
+  const upserted = [];
+  f._financeImportUndo(f._db, 'batch-bal', () => {}, ids, (col, row) => upserted.push([col, row.id]));
+  assert.equal(f._db.students.length, 2);
+  assert.equal(f._db.students.find(s => s.id === 10).wallet, 100000);
+  assert.equal(f._db.wallet_tx.length, 0);
+  assert.equal(f._db.packages.length, 1);
+  assert.equal(f._db.purchases.length, 0);
+  assert.ok(upserted.some(([col, sid]) => col === 'students' && sid === 10));
+
+  // Server wipe-guard allows explicit batch undo on packages/purchases/wallet_tx
+  const { patchLooksDestructive } = require('../utils/deletedItems');
+  const bulkIds = Array.from({ length: 15 }, (_, i) => i + 1);
+  const prev = { packages: bulkIds.map(i => ({ id: i, import_source: 'excel_finance', import_batch_id: 'b' })) };
+  const tombs = { packages: Object.fromEntries(bulkIds.map(i => [i, '2026-12-20T12:00:00Z'])) };
+  assert.equal(patchLooksDestructive(prev, { collections: { packages: { delete: bulkIds } }, scalars: { _deletedItems: tombs } }), false);
+});
+
