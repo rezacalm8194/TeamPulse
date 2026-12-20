@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc6293b13d1';
+const TP_ASSET_V = 'tp1be87e5a66';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -78,7 +78,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -36815,7 +36815,7 @@ class MediaRecorderVoiceEngine {
           }
           onStatus && onStatus('در حال تبدیل صدا به متن...');
           if (this.useAi) {
-            const heard = await _aiTranscribe(blob);
+            const heard = await _aiTranscribe(blob, this.voicePrompt || '');
             if (heard.text) { onFinal && onFinal(heard.text); return; }
             if (!heard.error) { onError && onError('empty-transcription'); return; }
             // همان صدا به تبدیل‌گر خود سایت داده می‌شود؛ اگر آن هم نشد، علت اصلی گفته می‌شود.
@@ -36956,6 +36956,119 @@ class MediaRecorderVoiceEngine {
       this._stream = null;
     }
   }
+}
+
+// ── تبدیل عدد به حروف فارسی (برای تأیید سریع مبلغ‌های مالی) ──
+function _numToPersianWords(n) {
+  const num = Math.floor(Math.abs(Number(n) || 0));
+  if (!Number.isFinite(num) || num === 0) return '';
+  const ones = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه'];
+  const teens = ['ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'];
+  const tens = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
+  const hundreds = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
+  const scales = ['', 'هزار', 'میلیون', 'میلیارد', 'تریلیون'];
+  const chunk = (x) => {
+    const out = [];
+    const h = Math.floor(x / 100);
+    const r = x % 100;
+    if (h) out.push(hundreds[h]);
+    if (r >= 10 && r < 20) out.push(teens[r - 10]);
+    else {
+      const t = Math.floor(r / 10);
+      const o = r % 10;
+      if (t) out.push(tens[t]);
+      if (o) out.push(ones[o]);
+    }
+    return out.join(' و ');
+  };
+  const parts = [];
+  let rem = num;
+  let idx = 0;
+  while (rem > 0 && idx < scales.length) {
+    const c = rem % 1000;
+    if (c) {
+      const w = chunk(c);
+      parts.unshift(scales[idx] ? `${w} ${scales[idx]}` : w);
+    }
+    rem = Math.floor(rem / 1000);
+    idx++;
+  }
+  return parts.join(' و ');
+}
+
+// ── ساخت راهنمای واژگان شنیداری (بدون اطلاعات خصوصی مشتری) ──
+function _buildVoiceHint(scope) {
+  const s = String(scope || '').trim().toLowerCase();
+  const terms = [];
+  const add = (v) => {
+    const t = String(v || '').replace(/\s+/g, ' ').trim();
+    if (t && !terms.includes(t)) terms.push(t);
+  };
+  const glossary = String(META?.voiceGlossary || '').split(/[،,\n]+/);
+  glossary.forEach(add);
+
+  if (s === 'invoice' || s === 'purchase' || s === 'catalog') {
+    (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : (_db?.package_types || [])).slice(0, 35).forEach(pt => {
+      add(pt?.label);
+      add(pt?.category);
+    });
+    ['تومان', 'هزار', 'میلیون', 'عدد', 'کیلو', 'تخفیف'].forEach(add);
+  } else if (s === 'expense') {
+    (typeof EXPENSE_CATEGORIES !== 'undefined' && Array.isArray(EXPENSE_CATEGORIES) ? EXPENSE_CATEGORIES : []).slice(0, 20).forEach(add);
+    (_db?.financial_accounts || []).slice(0, 12).forEach(a => add(a?.name));
+    ['تومان', 'هزار', 'میلیون', 'نقدی', 'کارت‌خوان', 'انتقال بانکی', 'دیروز', 'امروز'].forEach(add);
+  }
+  return terms.join('، ').slice(0, 420);
+}
+
+// ── وضعیت آمادگی راهنمای واژگان کاربر ──
+function _voiceReadinessSummary() {
+  const items = typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) && PKG_TYPES.length
+    ? PKG_TYPES
+    : (_db?.package_types || []);
+  const pricedCount = items.filter(pt => _pkgTypePrice(pt?.price) > 0).length;
+  const accountsCount = (_db?.financial_accounts || []).length;
+  const glossaryCount = String(META?.voiceGlossary || '').split(/[،,\n]+/).map(x => x.trim()).filter(Boolean).length;
+  const catalogOk = items.length >= 3 && pricedCount >= 1;
+  const financeOk = accountsCount >= 1;
+  const glossaryOk = glossaryCount >= 1;
+  const score = (catalogOk ? 1 : 0) + (financeOk ? 1 : 0) + (glossaryOk ? 1 : 0);
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('tp_voice_guide_dismissed:' + (_sbUser?.id || '')) === '1'; } catch (_) {}
+  return { itemsCount: items.length, pricedCount, accountsCount, glossaryCount, catalogOk, financeOk, glossaryOk, score, ready: score >= 2, dismissed };
+}
+
+function _voiceGuideBannerHtml(context) {
+  const r = _voiceReadinessSummary();
+  const ctx = String(context || 'catalog');
+  if (ctx === 'catalog') {
+    if (r.ready || r.dismissed) return '';
+    return `<div class="tp-voice-guide-banner" id="tp-voice-guide-banner">
+      <div class="tp-voice-guide-text">
+        <strong>🎯 ثبت صوتی دقیق‌تر در ۱ دقیقه:</strong>
+        <span>قبل از ثبت صوتی فاکتور، خرید و هزینه، راهنمای واژگان کسب‌وکارت را سریع کامل کن تا اسم کالاها و مبلغ‌ها دقیق‌تر تشخیص داده شود.</span>
+      </div>
+      <div class="tp-voice-guide-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openVoiceSetupGuideModal('${ctx}')">تنظیم سریع (۱ دقیقه)</button>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="_dismissVoiceGuideBanner()">×</button>
+      </div>
+    </div>`;
+  }
+  if (r.ready) {
+    return `<div class="tp-voice-guide-chip is-ready">
+      <span>✓ راهنمای واژگان صوتی فعال است (${fa(r.itemsCount)} کالا/خدمت${r.glossaryCount ? ` · ${fa(r.glossaryCount)} واژه اختصاصی` : ''})</span>
+      <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">ویرایش راهنما</button>
+    </div>`;
+  }
+  return `<div class="tp-voice-guide-chip is-todo">
+    <span>💡 برای تشخیص دقیق‌تر اسم کالاها، دسته‌ها و مبلغ‌ها، اول راهنمای واژگان کسب‌وکارت را در ۱ دقیقه تنظیم کن</span>
+    <button type="button" class="tp-voice-guide-link" onclick="openVoiceSetupGuideModal('${ctx}')">تنظیم سریع ←</button>
+  </div>`;
+}
+
+function _dismissVoiceGuideBanner() {
+  try { localStorage.setItem('tp_voice_guide_dismissed:' + (_sbUser?.id || ''), '1'); } catch (_) {}
+  document.getElementById('tp-voice-guide-banner')?.remove();
 }
 
 // نقطه‌ی Feature Flag: هر موتور جدیدی اضافه شد، فقط همین‌جا سوییچ کن
@@ -37287,6 +37400,7 @@ function _toggleVoiceInput(el, btn, statusEl, debugEl, noAi = false) {
   }
 
   const engine = _createVoiceEngine(noAi);
+  engine.voicePrompt = _buildVoiceHint(el?.dataset?.voiceHint || '');
   if (engine.useAi && !engine.allowed) {
     let allowed = false;
     try { allowed = !!localStorage.getItem('tp_ai_consent_v1:' + _sbUser.id); } catch (_) {}
@@ -38576,7 +38690,8 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       <div id="invoice-voice" hidden>
         <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceVoice(this)">🎤 ${t('بگو تا پر شود', 'Fill by voice')}</button>
         <div class="invoice-voice-panel" hidden>
-          <div class="invoice-voice-box"><textarea class="form-textarea" data-voice maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
+          ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
+          <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="${t('قلم‌های فاکتور', 'Invoice items')}" placeholder="${t('مثلاً: سه تا چیزکیک هر کدام سیصد و بیست هزار تومان، دو تا تیرامیسو سیصد و نود هزار تومان', 'Say or type the items, quantities and prices')}"></textarea></div>
           <button type="button" class="btn btn-primary btn-sm" onclick="applyInvoiceVoice(this)">${t('اضافه کن به فاکتور', 'Add to invoice')}</button>
           <span role="status"></span> <button type="button" class="btn btn-ghost btn-sm invoice-voice-undo" hidden>↩ ${t('برگرداندن', 'Undo')}</button>
           <button type="button" class="btn btn-ghost btn-sm invoice-voice-products" hidden onclick="addInvoicePhotoProducts(this)">${t('افزودن کالاهای تازه به فهرست کالا', 'Add new products to the catalog')}</button>

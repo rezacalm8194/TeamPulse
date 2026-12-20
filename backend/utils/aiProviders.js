@@ -270,6 +270,9 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
       form.append('model', model);
       form.append('language', 'fa');
       form.append('response_format', 'json');
+      if (typeof input.prompt === 'string' && input.prompt.trim()) {
+        form.append('prompt', input.prompt.trim().slice(0, 600));
+      }
       form.append('file', new Blob([input.audio.buffer], { type: input.audio.type }), input.audio.name);
       const body = await request(provider, '/audio/transcriptions', { method: 'POST', body: form }, timeoutMs);
       if (typeof body.text !== 'string') throw new AiError('provider_bad_response');

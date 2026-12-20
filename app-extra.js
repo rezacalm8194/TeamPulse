@@ -1886,15 +1886,32 @@ function toggleExpenseRepeatOptions() {
   const options=document.getElementById('expense-repeat-options');
   if(options)options.style.display=enabled?'grid':'none';
 }
+function _updateExpenseAmountWords() {
+  const el = document.getElementById('expense-amount-words');
+  if (!el) return;
+  const val = _expenseAmountValue(document.getElementById('expense-amount')?.value);
+  const words = val > 0 && typeof _numToPersianWords === 'function' ? _numToPersianWords(val) : '';
+  el.textContent = words ? `${words} ${_curLabel()}` : '';
+}
 function _expenseFormHtml(expense={}, isNew=false) {
   const today = _formatJalali(..._todayJalali());
   const defaultAccountId = isNew && !expense.account_id && typeof _pickDefaultFinancialAccountId === 'function'
     ? _pickDefaultFinancialAccountId(expense.payment_method || EXPENSE_PAYMENT_METHODS[0], typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')
     : (expense.account_id || null);
-  const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)"><label class="form-label">⚡ ثبت سریع چند هزینه (اختیاری)</label><textarea class="form-textarea" id="expense-quick" rows="3" oninput="_updateQuickExpensePreview()" placeholder="هر خط یک هزینه — مثلاً:&#10;500 هزار ${_curLabel()} گوشت&#10;300 هزار ${_curLabel()} اسنپ"></textarea><div id="expense-quick-preview" style="margin-top:8px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">هر خط یک هزینه. اگر در یک خط دو مبلغ بنویسی، دو هزینه جدا ثبت می‌شود.</div></div></div>` : '';
+  const quickBox = isNew ? `<div class="form-group full" style="border:1px dashed var(--accent);border-radius:12px;padding:12px;background:rgba(124,106,247,.06)">
+    ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('expense') : ''}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-block-end:6px">
+      <label class="form-label" style="margin:0">⚡🎤 ثبت سریع یا صوتی هزینه (اختیاری)</label>
+      <button type="button" class="btn btn-primary btn-sm" onclick="applyExpenseVoice(this)">✨ پر کردن هوشمند فرم</button>
+    </div>
+    <textarea class="form-textarea" id="expense-quick" data-voice data-voice-hint="expense" rows="2" oninput="_updateQuickExpensePreview()" placeholder="بگو یا بنویس — مثلاً: پانصد تومن پیک موتوری دیروز از کارت بانکی&#10;یا چند خط برای ثبت گروهی"></textarea>
+    <div id="expense-voice-status" class="tp-desc" role="status" style="font-size:11.5px;color:var(--accent2);margin-block-start:6px"></div>
+    <div id="expense-quick-preview" style="margin-top:6px"><div class="tp-desc" style="font-size:11px;color:var(--text3)">با دکمه «پر کردن هوشمند» مبلغ، تاریخ، دسته و حساب خودکار پر می‌شود؛ یا هر خط یک هزینه بنویس.</div></div>
+  </div>` : '';
+  const initWords = expense.amount && typeof _numToPersianWords === 'function' ? `${_numToPersianWords(expense.amount)} ${_curLabel()}` : '';
   return `<div class="form-grid">
     ${quickBox}
-    <div class="form-group"><label class="form-label">مبلغ (${_curLabel()}) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"></div>
+    <div class="form-group"><label class="form-label">مبلغ (${_curLabel()}) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" oninput="_updateExpenseAmountWords()" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"><div id="expense-amount-words" class="tp-amount-words">${escapeHtml(initWords)}</div></div>
     <div class="form-group"><label class="form-label">تاریخ *</label><input class="form-input jdate" id="expense-date" value="${escapeHtml(expense.date_jalali||today)}" placeholder="۱۴۰۵/۰۵/۲۲"></div>
     <div class="form-group"><label class="form-label">دسته‌بندی *</label><select class="form-select" id="expense-category">${EXPENSE_CATEGORIES.map(c=>`<option ${expense.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">روش پرداخت</label><select class="form-select" id="expense-method">${EXPENSE_PAYMENT_METHODS.map(m=>`<option ${expense.payment_method===m?'selected':''}>${m}</option>`).join('')}</select></div>
