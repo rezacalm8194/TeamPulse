@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1be87e5a66';
+const TP_ASSET_V = 'tpc46a7a66a0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -78,7 +78,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -36816,7 +36816,8 @@ class MediaRecorderVoiceEngine {
           onStatus && onStatus('در حال تبدیل صدا به متن...');
           if (this.useAi) {
             const heard = await _aiTranscribe(blob, this.voicePrompt || '');
-            if (heard.text) { onFinal && onFinal(heard.text); return; }
+            const cleanHeard = heard.text ? _cleanVoiceTranscript(heard.text) : '';
+            if (cleanHeard) { onFinal && onFinal(cleanHeard); return; }
             if (!heard.error) { onError && onError('empty-transcription'); return; }
             // همان صدا به تبدیل‌گر خود سایت داده می‌شود؛ اگر آن هم نشد، علت اصلی گفته می‌شود.
             const report = onError;
@@ -36956,6 +36957,16 @@ class MediaRecorderVoiceEngine {
       this._stream = null;
     }
   }
+}
+
+function _cleanVoiceTranscript(text) {
+  const s = String(text ?? '');
+  if (!s) return '';
+  const noiseRe = /(?:صدا(?:ی)?|موسیقی|آهنگ|خنده|سکوت|نفس|سرفه|مکث|نویز|تشویق|کف\s*زدن|زنگ|خش[\u200c\s]*خش|ناله|آه|عطسه|تلفن|در\s*زدن|پچ[\u200c\s]*پچ|زمزمه|نامفهوم|غیرقابل\s*تشخیص|music|noise|applause|laughter|silence|cough|sigh|inaudible|blank_audio|sound|clicking|typing|breathing|background)/i;
+  return s
+    .replace(/(?:\[[^\]\n]{1,60}\]|\([^)\n]{1,60}\)|♪[^♪\n]{0,60}♪|♫[^♫\n]{0,60}♫)/g, m => (noiseRe.test(m) || m.startsWith('♪') || m.startsWith('♫') ? ' ' : m))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 // ── تبدیل عدد به حروف فارسی (برای تأیید سریع مبلغ‌های مالی) ──
