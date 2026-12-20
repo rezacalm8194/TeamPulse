@@ -18,10 +18,25 @@ function readAudio(value) {
   return { buffer, type: 'audio/' + match[1], name: 'voice.' + extension };
 }
 
+function readPrompt(value) {
+  if (typeof value !== 'string') return '';
+  // حذف شماره‌های طولانی (موبایل/کارت/کد ملی) و ایمیل برای حفظ حریم خصوصی
+  const clean = value
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\b(?:\+?98|0)?9\d{9}\b/g, '')
+    .replace(/\b\d{10,19}\b/g, '')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 450);
+  return clean;
+}
+
 // دکمه میکروفون برنامه
 async function transcribe(ai, user, body) {
   const audio = readAudio(body?.audio);
-  const { text } = await ai.run(user, { kind: 'voice', feature: 'voice', audio });
+  const prompt = readPrompt(body?.prompt);
+  const { text } = await ai.run(user, { kind: 'voice', feature: 'voice', audio, ...(prompt ? { prompt } : {}) });
   return { text: text.slice(0, 8000) };
 }
 
@@ -32,4 +47,4 @@ async function voiceTest(ai, user, body) {
   return { text: text.slice(0, 2000), ms };
 }
 
-module.exports = { readAudio, transcribe, voiceTest };
+module.exports = { readAudio, readPrompt, transcribe, voiceTest };
