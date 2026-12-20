@@ -536,6 +536,7 @@ function _purchaseRowActionsHtml(p) {
     <button class="row-menu-btn" type="button" aria-label="عملیات خرید" aria-haspopup="menu" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
     <div class="row-menu-panel" id="${menuId}" role="menu">
       <div class="row-menu-item" role="menuitem" onclick="openSupplierPurchaseModal(${Number(p.supplier_id) || 'null'}, ${Number(p.id)})">✏️ ویرایش</div>
+      <div class="row-menu-item" role="menuitem" onclick="openSupplierOrderShareModal(${Number(p.id)})">📤 ارسال سفارش به تأمین‌کننده</div>
       <div class="row-menu-divider"></div>
       <div class="row-menu-item danger" role="menuitem" onclick="deleteSupplierPurchase(${Number(p.id)})">🗑 حذف</div>
     </div>
@@ -1547,6 +1548,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
     </div>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveSupplierPurchase(${editing ? Number(purchaseId) : 'null'})` },
+    { label: '📤 ارسال سفارش', cls: 'btn-ghost btn-sm', action: 'openSupplierOrderShareModal()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -1558,6 +1560,225 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
   });
   _refreshSupplierPurchaseItems();
   _recalcSupplierPurchaseTotal();
+}
+
+function _supplierOrderDetails(purchase, supplier, branding, packageTypes) {
+  const products = new Map(packageTypes.map(type => [String(type.id), type]));
+  const items = (Array.isArray(purchase.items) ? purchase.items : []).map(item => {
+    const type = products.get(String(item.type_id));
+    const unit = _pkgTypeUnitLabel(item) || (item.unit !== 'custom' && item.unit) || _pkgTypeUnitLabel(type) || 'عدد';
+    return {
+      name: String(item.name || type?.label || '').trim(),
+      qty: Number(item.qty),
+      unit,
+      sku: String(type?.sku ?? '').trim(),
+    };
+  }).filter(item => item.name || item.qty > 0);
+  return {
+    store: branding.name,
+    phone: branding.phone,
+    date: purchase.date_jalali || '—',
+    supplier: supplier ? _supplierDisplayName(supplier) : purchase.supplier_name || '—',
+    items,
+  };
+}
+
+function _supplierOrderText(order, { codeTicks = false, compact = false } = {}) {
+  const header = [order.store, order.phone,
+    compact ? `${order.date} | ${order.supplier}` : `تاریخ سفارش: ${order.date}\nتأمین‌کننده: ${order.supplier}`];
+  const rows = order.items.map((item, index) => {
+    const code = item.sku && codeTicks ? `\`${item.sku}\`` : item.sku || '—';
+    return `${index + 1}. ${item.name} | ${item.qty} ${item.unit} | ${code}`;
+  });
+  return [...header.filter(Boolean), ...(compact ? [] : ['']), ...rows].join('\n');
+}
+
+function _supplierOrderDialNumber(value) {
+  const number = enDigits(value || '').replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
+    .replace(/[\s().\-]/g, '');
+  return /^\+?\d+$/.test(number) ? number : '';
+}
+
+function _supplierOrderLinks(order, supplierPhone) {
+  const number = _supplierOrderDialNumber(supplierPhone);
+  const international = number.replace(/^\+|^00/, '').replace(/^0(?=9\d{9}$)/, '98');
+  const whatsapp = /^989\d{9}$/.test(international) ||
+    (!international.startsWith('98') && (/^\+|^00/.test(number)) && /^[1-9]\d{6,14}$/.test(international))
+    ? international : '';
+  const message = encodeURIComponent(_supplierOrderText(order, { codeTicks: true }));
+  return {
+    telegram: `https://t.me/share/url?url=&text=${message}`,
+    whatsapp: `https://wa.me/${whatsapp}?text=${message}`,
+    sms: `sms:${number}?body=${encodeURIComponent(_supplierOrderText(order, { compact: true }))}`,
+  };
+}
+
+function _supplierOrderTable(order, copyCodes = false) {
+  const rows = order.items.map((item, index) => `<tr>
+    <td>${index + 1}</td><td>${escapeHtml(item.name)}</td>
+    <td>${escapeHtml(item.qty)} ${escapeHtml(item.unit)}</td>
+    <td><bdi class="supplier-order-code">${escapeHtml(item.sku || '—')}</bdi>${copyCodes && item.sku
+      ? ' <button type="button" data-copy-code>📋 کپی</button>' : ''}</td>
+  </tr>`).join('');
+  return `<table class="supplier-order-table"><thead><tr><th scope="col">ردیف</th><th scope="col">نام محصول</th><th scope="col">تعداد${copyCodes ? '' : ' / واحد'}</th><th scope="col">کد محصول</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// Also embedded in the offline HTML file. Keep this function self-contained.
+async function _copySupplierOrderText(text, container) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.readOnly = true;
+    field.style.cssText = 'position:fixed;inset-block-start:0;inset-inline-start:0;opacity:0';
+    const focused = document.activeElement;
+    container.append(field);
+    try {
+      field.select();
+      field.setSelectionRange(0, text.length);
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      focused?.focus();
+    }
+  }
+}
+
+function _supplierOrderHtml(order) {
+  const phones = String(order.phone || '').split(/\s*[/،,؛]\s*/).filter(Boolean).map(phone => {
+    const number = _supplierOrderDialNumber(phone);
+    return number ? `<a href="tel:${escapeHtml(number)}"><bdi>${escapeHtml(phone)}</bdi></a>` : escapeHtml(phone);
+  }).join(' / ');
+  return `<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سفارش خرید</title>
+<style>
+body{font:1rem/1.6 system-ui,sans-serif;color:#182035;background:#fff;max-inline-size:50rem;margin:1rem auto;padding-inline:0.75rem}
+h1{font-size:1.35rem;margin-block:0 0.25rem} p{margin-block:0.25rem}
+.actions{display:flex;flex-wrap:wrap;gap:0.5rem;margin-block:1rem 0.5rem}
+button{font:inherit;color:#143a69;background:#eef5ff;border:1px solid #bacbe1;border-radius:0.35rem;padding:0.25rem 0.5rem;min-block-size:2.5rem;cursor:pointer}
+table{border-collapse:collapse;inline-size:100%;text-align:start;font-size:0.9rem}
+th,td{text-align:start;border-block-end:1px solid #d5dfeb;padding:0.35rem;overflow-wrap:anywhere}
+th{background:#edf2f8} td button{margin-block:0.2rem} .supplier-order-code{font-variant-numeric:tabular-nums}
+@media print{button,#copy-status{display:none}}
+</style></head><body>
+<h1>${escapeHtml(order.store)}</h1>
+${phones ? `<p>${phones}</p>` : ''}
+<p>تاریخ سفارش: ${escapeHtml(order.date)}</p><p>تأمین‌کننده: ${escapeHtml(order.supplier)}</p>
+<div class="actions"><button type="button" id="copy-all"${order.items.some(item => item.sku) ? '' : ' disabled'}>📋 کپی همه کدها</button><button type="button" id="print-order">🖨 چاپ</button></div>
+<p id="copy-status" role="status"></p>
+${_supplierOrderTable(order, true)}
+<script>
+${_copySupplierOrderText.toString()}
+const messages = new WeakMap();
+async function copyCodes(button, text, label) {
+  const copied = await _copySupplierOrderText(text, document.body);
+  document.getElementById('copy-status').textContent = copied ? '' : 'کپی انجام نشد. کد را انتخاب و دستی کپی کنید.';
+  if (!copied) return;
+  clearTimeout(messages.get(button));
+  button.textContent = '✓ کپی شد';
+  messages.set(button, setTimeout(() => { button.textContent = label; }, 2000));
+}
+const codes = Array.from(document.querySelectorAll('[data-copy-code]'));
+const codeFor = button => button.previousElementSibling.textContent;
+codes.forEach(button => button.addEventListener('click', () => copyCodes(button, codeFor(button), '📋 کپی')));
+document.getElementById('copy-all').addEventListener('click', event => copyCodes(event.currentTarget, codes.map(codeFor).join('\\n'), '📋 کپی همه کدها'));
+document.getElementById('print-order').addEventListener('click', () => window.print());
+</script></body></html>`;
+}
+
+async function _shareSupplierOrderFile(order) {
+  const date = enDigits(order.date).replace(/[^\d]+/g, '-').replace(/^-|-$/g, '');
+  const file = new File([_supplierOrderHtml(order)], `order-${date || 'undated'}.html`, { type: 'text/html' });
+  if (navigator.share && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function openSupplierOrderShareModal(purchaseId) {
+  if (document.getElementById('supplier-order-share')) return;
+  const form = purchaseId == null ? document.getElementById('sp-items') : null;
+  if (purchaseId == null && !form) return;
+  let purchase;
+  let branding;
+  try {
+    [purchase, branding] = await Promise.all([
+      form ? {
+        supplier_id: document.getElementById('sp-supplier')?.value,
+        date_jalali: readCalendarDateField('sp-date'),
+        items: _readSupplierPurchaseItems().filter(item => item.name || item.type_id || item.qty !== 1 || item.unit_price),
+      } : window.api.purchases.getAll().then(rows => rows.find(row => String(row.id) === String(purchaseId))),
+      _requestInvoiceAction('branding', {}).then(result => result.branding).catch(() => null),
+      typeof _ensureDocumentParts === 'function' ? _ensureDocumentParts(['package_types']).catch(() => {}) : null,
+      typeof _ensureCompleteBusinessParts === 'function' ? _ensureCompleteBusinessParts(['students']).catch(() => {}) : null,
+    ]);
+  } catch {
+    showToast('خواندن سفارش ممکن نشد', 'error');
+    return;
+  }
+  if ((form && !form.isConnected) || document.getElementById('supplier-order-share')) return;
+  if (!purchase) { showToast('خرید پیدا نشد', 'error'); return; }
+  if (form && !purchase.date_jalali) { showToast('تاریخ خرید را وارد کنید', 'error'); return; }
+  const supplier = (_db.students || []).find(row => String(row.id) === String(purchase.supplier_id));
+  const order = _supplierOrderDetails(purchase, supplier, {
+    name: branding?.name?.trim() || (typeof META !== 'undefined' && META?.appTitle) || 'تیم‌پالس',
+    phone: branding?.phone?.trim() || '',
+  }, _db.package_types || []);
+  if (!order.items.length || order.items.some(item => !item.name || !Number.isFinite(item.qty) || item.qty <= 0)) {
+    showToast('نام و تعداد اقلام سفارش را کامل کنید', 'error');
+    return;
+  }
+
+  const links = _supplierOrderLinks(order, supplier?.phone);
+  const dialog = document.createElement('dialog');
+  dialog.id = 'supplier-order-share';
+  dialog.className = 'supplier-order-share';
+  dialog.setAttribute('dir', 'rtl');
+  dialog.setAttribute('aria-labelledby', 'supplier-order-share-title');
+  dialog.innerHTML = `
+    <div class="supplier-order-share-header">
+      <h2 id="supplier-order-share-title">📤 ارسال سفارش به تأمین‌کننده</h2>
+      <form method="dialog"><button type="submit" class="btn btn-ghost btn-sm" autofocus>بستن</button></form>
+    </div>
+    <div class="supplier-order-preview">
+      <strong>${escapeHtml(order.store)}</strong>${order.phone ? ` · <bdi>${escapeHtml(order.phone)}</bdi>` : ''}
+      <div>تاریخ سفارش: ${escapeHtml(order.date)}</div><div>تأمین‌کننده: ${escapeHtml(order.supplier)}</div>
+    </div>
+    ${_supplierOrderTable(order)}
+    <div class="supplier-order-actions">
+      <a class="btn btn-ghost btn-sm" href="${escapeHtml(links.telegram)}" target="_blank" rel="noopener noreferrer">✈️ تلگرام</a>
+      <a class="btn btn-ghost btn-sm" href="${escapeHtml(links.whatsapp)}" target="_blank" rel="noopener noreferrer">💬 واتساپ</a>
+      <a class="btn btn-ghost btn-sm" href="${escapeHtml(links.sms)}">📱 پیامک</a>
+      <button type="button" class="btn btn-ghost btn-sm" data-copy-order>📋 کپی متن سفارش</button>
+      <button type="button" class="btn btn-primary btn-sm" data-share-order>📥 دانلود / اشتراک فایل سفارش HTML</button>
+    </div>
+    <div role="status" data-order-status></div>`;
+  dialog.querySelector('[data-copy-order]').addEventListener('click', async () => {
+    const copied = await _copySupplierOrderText(_supplierOrderText(order), dialog);
+    dialog.querySelector('[data-order-status]').textContent = copied ? '✓ متن سفارش کپی شد' : 'کپی متن سفارش انجام نشد';
+  });
+  dialog.querySelector('[data-share-order]').addEventListener('click', () => _shareSupplierOrderFile(order));
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 async function saveSupplierPurchase(purchaseId) {
