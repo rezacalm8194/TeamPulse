@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp374a73e203';
+const TP_ASSET_V = 'tpde13fc647a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13921,6 +13921,7 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
                 <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
+                <div class="row-menu-item" onclick="openCustomerMessageModal(${s.id})">💬 ارسال پیام</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
                 <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
@@ -20584,8 +20585,11 @@ function customerFollowupSection(s) {
     ${s.archived ? '' : `<div class="detail-row"><span>وضعیت مشتری</span><strong>${escapeHtml(customerState(s))}${customerLevelBadgeHtml(id)}</strong></div>`}
     <div class="detail-row"><span>پیگیری بعدی</span><span>${escapeHtml(customerNextFollowup(s))}</span></div>
     ${s.relationship_status ? `<div class="detail-row"><span>وضعیت ارتباط سرنخ</span><span>${escapeHtml(s.relationship_status)}</span></div>` : ''}
-    ${_teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id})">ثبت ارتباط یا برنامه‌ریزی پیگیری</button>
-      ${s.next_activity_date ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id},true)">ثبت نتیجهٔ پیگیری باز</button>` : ''}` : ''}
+    ${_teamCanWriteOwnerStudents() ? `<div class="crm-followup-actions">
+      <button type="button" class="btn btn-primary btn-sm" onclick="openCustomerMessageModal(${id})">💬 ارسال پیام</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id})">ثبت ارتباط یا برنامه‌ریزی پیگیری</button>
+      ${s.next_activity_date ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id},true)">ثبت نتیجهٔ پیگیری باز</button>` : ''}
+    </div>` : ''}
     <details${history.length ? ' open' : ''}><summary>سوابق ارتباط (${fa(history.length)})</summary>
       ${history.map(entry => `<div class="detail-row"><span>${escapeHtml([studentIsoJalali(entry.at), CONTACT_TYPES[entry.type], entry.actor].filter(Boolean).join(' · '))}</span><span>${escapeHtml([entry.result, entry.note].filter(Boolean).join(' · '))}</span></div>`).join('') || '<p>هنوز ارتباطی ثبت نشده است.</p>'}
     </details>
@@ -20791,6 +20795,7 @@ function paintArchivePipeline(rows){
         ${metaParts.length||staleBadge?`<div class="ap-meta">${metaParts.map(m=>`<span class="ap-pill">${m}</span>`).join('')}${staleBadge}</div>`:''}
         ${archiveActivityHtml(s)}
         <div class="ap-card-foot">
+          <button type="button" class="btn btn-ghost btn-sm ap-btn" onclick="openCustomerMessageModal(${s.id},'lead_followup')">💬 پیام</button>
           <button type="button" class="btn btn-ghost btn-sm ap-btn" onclick="markArchiveFollowup(${s.id})">📞 پیگیری</button>
           ${nextBtn}
           <button type="button" class="btn btn-primary btn-sm ap-btn ap-convert" onclick="convertArchiveToCustomer(${s.id})">✓ مشتری شد</button>
@@ -20809,7 +20814,250 @@ function paintArchivePipeline(rows){
 function toggleArchiveMobileCard(id,button){const card=document.querySelector(`[data-archive-mobile-id="${id}"]`);if(!card)return;const expanded=card.classList.toggle('expanded');button?.setAttribute('aria-expanded',String(expanded));}
 function markArchiveFollowup(id){openCustomerFollowup(id);}
 
-function openArchiveMobileMore(id){const person=archiveStudents.find(x=>Number(x.id)===Number(id));if(!person)return;const fullName=[person.name,person.lname].filter(Boolean).join(' ').trim()||'این مخاطب';openModal('عملیات بیشتر',`<div style="font-size:12px;color:var(--text2)">${escapeHtml(fullName)}</div>`,[{label:'✏️ ویرایش اطلاعات',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف مخاطب',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);}
+function openArchiveMobileMore(id){const person=archiveStudents.find(x=>Number(x.id)===Number(id));if(!person)return;const fullName=[person.name,person.lname].filter(Boolean).join(' ').trim()||'این مخاطب';openModal('عملیات بیشتر',`<div style="font-size:12px;color:var(--text2)">${escapeHtml(fullName)}</div>`,[{label:'💬 ارسال پیام',cls:'btn-primary',action:`closeModal();openCustomerMessageModal(${id},'lead_followup')`},{label:'✏️ ویرایش اطلاعات',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف مخاطب',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);}
+
+// ── CRM Quick Messaging & Templates (Phase 1) ─────────────────────────────
+const CRM_DEFAULT_MESSAGE_TEMPLATES = [
+  { id: 'lead_followup', title: 'پیگیری سرنخ', body: 'سلام {نام} عزیز، وقتتون بخیر 🌿\nاز طرف {فروشگاه} مزاحمتون می‌شم؛ در مورد درخواستتون در خدمتتون هستیم. اگر سؤالی دارید با کمال میل پاسخگو هستیم.' },
+  { id: 'debt_reminder', title: 'یادآوری مانده حساب', body: 'سلام {نام} عزیز، وقتتون بخیر 🌿\nیادآوری محترمانه در مورد مانده حساب شما به مبلغ {مانده} در {فروشگاه}. ممنون می‌شیم پس از واریز اطلاع بدید.' },
+  { id: 'session_reminder', title: 'یادآوری جلسه / قرار', body: 'سلام {نام} عزیز 🌿\nیادآوری قرار/جلسه شما در تاریخ {تاریخ_جلسه} با {فروشگاه}. منتظر دیدارتون هستیم.' },
+  { id: 'thanks_buy', title: 'تشکر از خرید', body: 'سلام {نام} عزیز 🙏\nممنون از اعتماد و خرید شما از {فروشگاه}. هر زمان نیاز به راهنمایی یا پشتیبانی داشتید در کنارتون هستیم.' },
+  { id: 'welcome', title: 'خوش‌آمدگویی', body: 'سلام {نام} عزیز، به {فروشگاه} خوش اومدید 🌸\nخوشحالیم که در خدمتتون هستیم.' },
+];
+
+function _crmMessageTemplates() {
+  const custom = Array.isArray(_db?.meta?.message_templates) ? _db.meta.message_templates.filter(t => t && t.id && t.title && t.body) : [];
+  return [...CRM_DEFAULT_MESSAGE_TEMPLATES, ...custom.map(t => ({ ...t, custom: true }))];
+}
+
+function _crmNormalizePhoneForLinks(raw) {
+  const digits = enDigits(String(raw || '')).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d+]/g, '');
+  const first = digits.split(',')[0].replace(/\D/g, '');
+  if (!first) return { sms: '', wa: '' };
+  if (first.startsWith('0098') && first.length >= 14) {
+    const rest = first.slice(4);
+    return { sms: '0' + rest, wa: '98' + rest };
+  }
+  if (first.startsWith('98') && first.length >= 12) {
+    const rest = first.slice(2);
+    return { sms: '0' + rest, wa: '98' + rest };
+  }
+  if (first.startsWith('09') && first.length === 11) {
+    return { sms: first, wa: '98' + first.slice(1) };
+  }
+  if (first.startsWith('9') && first.length === 10) {
+    return { sms: '0' + first, wa: '98' + first };
+  }
+  return { sms: first, wa: first };
+}
+
+function _crmRenderMessageTemplate(body, vars) {
+  return String(body || '')
+    .replace(/\{نام\}/g, vars.name || 'مشتری')
+    .replace(/\{فروشگاه\}/g, vars.business || 'تیم ما')
+    .replace(/\{مانده\}/g, vars.balance || '۰ تومان')
+    .replace(/\{تاریخ_جلسه\}/g, vars.sessionDate || 'به‌زودی')
+    .replace(/\{موبایل\}/g, vars.phone || '');
+}
+
+function _crmMessageVarsForStudent(s) {
+  const fullName = [s?.name, s?.lname].filter(Boolean).join(' ').trim() || 'دوست';
+  const phone = typeof _tpPhoneCanonical === 'function' ? _tpPhoneCanonical(s?.phone).split('، ')[0] : String(s?.phone || '');
+  const business = String((typeof META === 'object' && META && (META.businessName || META.companyName)) || _db?.meta?.business_name || 'تیم ما').trim();
+  const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+  let balAmount = 0;
+  if (typeof _resolveStudentFinanceSummary === 'function' && s?.id != null) {
+    balAmount = Math.max(0, Number(_resolveStudentFinanceSummary(s.id)?.balance || 0));
+  } else if (Number(s?.balance) > 0) {
+    balAmount = Number(s.balance);
+  }
+  const balance = (typeof fmt === 'function' ? fmt(balAmount) : String(balAmount)) + ' ' + cur;
+  const todayKey = typeof _todayJalaliStr === 'function' && typeof _jalaliKey === 'function' ? _jalaliKey(_todayJalaliStr()) : 0;
+  const upcomingSession = (_db?.sessions || [])
+    .filter(row => String(row.student_id) === String(s?.id) && row.date_jalali && (!todayKey || _jalaliKey(row.date_jalali) >= todayKey))
+    .sort((a, b) => _jalaliKey(a.date_jalali) - _jalaliKey(b.date_jalali))[0];
+  const sessionDate = upcomingSession
+    ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(upcomingSession.date_jalali) : upcomingSession.date_jalali)
+    : (s?.next_activity_date ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(s.next_activity_date) : s.next_activity_date) : 'به‌زودی');
+  return { name: fullName, phone, business, balance, sessionDate };
+}
+
+function _crmLogSentMessage(studentId, channelLabel, text) {
+  const s = (_db?.students || []).find(row => Number(row.id) === Number(studentId));
+  if (!s) return null;
+  const now = new Date().toISOString();
+  const entry = {
+    type: 'message',
+    result: 'ارسال پیام (' + channelLabel + ')',
+    note: String(text || '').trim().slice(0, 300),
+    at: now,
+    actor: typeof _teamEmail === 'function' ? _teamEmail() : '',
+  };
+  s.contact_history = [entry, ...(Array.isArray(s.contact_history) ? s.contact_history : [])];
+  s.last_activity_at = now;
+  s.updated_at = now;
+  if (typeof _queueStudentRow === 'function') _queueStudentRow(s);
+  if (typeof _save === 'function') _save(true, { urgent: true });
+  return entry;
+}
+
+function _crmSaveCustomTemplate(title, body) {
+  const t = String(title || '').trim();
+  const b = String(body || '').trim();
+  if (!t || !b) return null;
+  _db.meta = _db.meta || {};
+  const list = Array.isArray(_db.meta.message_templates) ? _db.meta.message_templates : [];
+  const item = { id: 'tpl_' + Date.now().toString(36), title: t.slice(0, 60), body: b.slice(0, 1000) };
+  _db.meta.message_templates = [...list, item];
+  if (typeof _save === 'function') _save(true);
+  return item;
+}
+
+function _crmDeleteCustomTemplate(tplId) {
+  if (!_db?.meta || !Array.isArray(_db.meta.message_templates)) return;
+  _db.meta.message_templates = _db.meta.message_templates.filter(t => t.id !== tplId);
+  if (typeof _save === 'function') _save(true);
+}
+
+function openCustomerMessageModal(id, presetTemplateId = '') {
+  const s = (_db.students || []).find(row => Number(row.id) === Number(id))
+    || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
+  if (!s) { showToast('مخاطب پیدا نشد', 'error'); return; }
+  const vars = _crmMessageVarsForStudent(s);
+  const templates = _crmMessageTemplates();
+  const defaultId = presetTemplateId
+    || (s.archived ? 'lead_followup' : (Number(s.balance) > 0 ? 'debt_reminder' : 'thanks_buy'));
+  const initialTpl = templates.find(t => t.id === defaultId) || templates[0];
+  const initialText = _crmRenderMessageTemplate(initialTpl?.body || '', vars);
+
+  const tplChipsHtml = () => _crmMessageTemplates().map(t =>
+    `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeAttr(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeAttr(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
+  ).join('') + '<button type="button" class="crm-tpl-chip is-add" data-crm-add-tpl>+ قالب جدید</button>';
+
+  openModal(`💬 ارسال پیام به ${escapeHtml(vars.name)}`, `
+    <div class="crm-msg-modal" id="crm-msg-root">
+      <div class="form-group">
+        <label class="form-label" for="crm-msg-phone">شماره موبایل گیرنده</label>
+        <input class="form-input" id="crm-msg-phone" dir="ltr" inputmode="tel" placeholder="09xxxxxxxxx" value="${escapeHtml(vars.phone)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">قالب آماده</label>
+        <div class="crm-tpl-bar" id="crm-tpl-bar">${tplChipsHtml()}</div>
+      </div>
+      <div class="crm-new-tpl-box" id="crm-new-tpl-box" hidden>
+        <input class="form-input" id="crm-new-tpl-title" maxlength="60" placeholder="عنوان قالب جدید (مثلاً: ارسال شماره کارت)">
+        <div class="crm-new-tpl-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="crm-save-tpl-btn">ذخیره متن فعلی به عنوان قالب</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="crm-cancel-tpl-btn">انصراف</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="crm-msg-text">متن پیام</label>
+        <textarea class="form-textarea" id="crm-msg-text" rows="5">${escapeHtml(initialText)}</textarea>
+        <div class="crm-var-bar">
+          <span>درج متغیر:</span>
+          ${['{نام}', '{مانده}', '{تاریخ_جلسه}', '{فروشگاه}'].map(v => `<button type="button" class="crm-var-btn" data-crm-var="${v}">${v}</button>`).join('')}
+        </div>
+      </div>
+      <label class="crm-log-check"><input type="checkbox" id="crm-msg-log" checked> ثبت خودکار این پیام در «سوابق ارتباط» این شخص</label>
+      <div class="crm-send-grid">
+        <button type="button" class="btn btn-primary btn-sm crm-send-wa" data-crm-send="wa">🟢 ارسال در واتساپ</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="sms">💬 پیامک گوشی</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="tg">✈️ تلگرام</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="copy">📋 کپی متن</button>
+      </div>
+    </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+
+  const root = document.getElementById('crm-msg-root');
+  if (!root) return;
+  const textEl = document.getElementById('crm-msg-text');
+  const phoneEl = document.getElementById('crm-msg-phone');
+  const barEl = document.getElementById('crm-tpl-bar');
+  const newBox = document.getElementById('crm-new-tpl-box');
+  const titleEl = document.getElementById('crm-new-tpl-title');
+
+  const markActive = tplId => {
+    barEl.querySelectorAll('[data-crm-tpl]').forEach(b => b.classList.toggle('active', b.dataset.crmTpl === tplId));
+  };
+  markActive(initialTpl?.id || '');
+
+  root.addEventListener('click', ev => {
+    const tplBtn = ev.target.closest('[data-crm-tpl]');
+    if (tplBtn) {
+      const found = _crmMessageTemplates().find(t => t.id === tplBtn.dataset.crmTpl);
+      if (found) {
+        textEl.value = _crmRenderMessageTemplate(found.body, vars);
+        markActive(found.id);
+      }
+      return;
+    }
+    const delBtn = ev.target.closest('[data-crm-del]');
+    if (delBtn) {
+      _crmDeleteCustomTemplate(delBtn.dataset.crmDel);
+      barEl.innerHTML = tplChipsHtml();
+      showToast('قالب حذف شد', 'info');
+      return;
+    }
+    if (ev.target.closest('[data-crm-add-tpl]')) {
+      newBox.hidden = false;
+      titleEl.value = '';
+      titleEl.focus();
+      return;
+    }
+    if (ev.target.id === 'crm-cancel-tpl-btn') {
+      newBox.hidden = true;
+      return;
+    }
+    if (ev.target.id === 'crm-save-tpl-btn') {
+      const saved = _crmSaveCustomTemplate(titleEl.value, textEl.value);
+      if (!saved) { showToast('عنوان و متن قالب را وارد کنید', 'error'); return; }
+      newBox.hidden = true;
+      barEl.innerHTML = tplChipsHtml();
+      markActive(saved.id);
+      showToast('قالب جدید ذخیره شد ✓', 'success');
+      return;
+    }
+    const varBtn = ev.target.closest('[data-crm-var]');
+    if (varBtn) {
+      const token = varBtn.dataset.crmVar;
+      const start = textEl.selectionStart ?? textEl.value.length;
+      const end = textEl.selectionEnd ?? textEl.value.length;
+      textEl.value = textEl.value.slice(0, start) + token + textEl.value.slice(end);
+      textEl.focus();
+      return;
+    }
+    const sendBtn = ev.target.closest('[data-crm-send]');
+    if (sendBtn) {
+      const msg = (textEl.value || '').trim();
+      if (!msg) { showToast('متن پیام خالی است', 'error'); return; }
+      const ch = sendBtn.dataset.crmSend;
+      const phones = _crmNormalizePhoneForLinks(phoneEl.value);
+      const shouldLog = !!document.getElementById('crm-msg-log')?.checked;
+      let label = 'کپی متن';
+      if (ch === 'wa') {
+        label = 'واتساپ';
+        const url = phones.wa
+          ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
+          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else if (ch === 'sms') {
+        label = 'پیامک';
+        const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
+        location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
+      } else if (ch === 'tg') {
+        label = 'تلگرام';
+        window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+      } else {
+        copyToClipboard(msg, 'متن پیام کپی شد ✓');
+      }
+      if (shouldLog) {
+        _crmLogSentMessage(s.id, label, msg);
+        if (ch !== 'copy') showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
+        if (currentPage === 'archive') applyArchiveFilters();
+      }
+    }
+  });
+}
 
 function filterArchiveTable(value){
   const searchEl=document.getElementById('archive-search');
