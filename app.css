@@ -9493,6 +9493,12 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .sup-rank-score { font-size: .75rem; color: var(--text2); }
 .sup-rank-reasons { font-size: .78rem; color: var(--text2); }
 
+/* Suppliers section clean sub-tabs */
+.sup-section-subtabs { display: flex; align-items: center; justify-content: center; gap: .4rem; margin-block-start: -.25rem; margin-block-end: .85rem; overflow-x: auto; padding-block-end: .15rem; }
+.sup-subtab-btn { display: inline-flex; align-items: center; gap: .3rem; padding-block: .36rem; padding-inline: .85rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg2); color: var(--text2); font-size: .8rem; font-family: inherit; cursor: pointer; white-space: nowrap; flex: 0 0 auto; transition: border-color .15s, background .15s, color .15s; }
+.sup-subtab-btn:hover { border-color: var(--primary); color: var(--text); }
+.sup-subtab-btn.active { background: rgba(124, 92, 255, .18); border-color: var(--primary); color: var(--text); font-weight: 700; }
+
 /* Suppliers tab professional KPI & toolbar */
 .sup-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .65rem; margin-block-end: .85rem; }
 .sup-kpi-card { display: flex; flex-direction: column; align-items: flex-start; gap: .22rem; padding-block: .75rem; padding-inline: .9rem; border-radius: 14px; background: var(--bg2); border: 1px solid var(--border); color: var(--text); text-align: start; font-family: inherit; transition: border-color .15s, background .15s; }

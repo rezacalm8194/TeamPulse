@@ -76,22 +76,31 @@ function suppliersInlineSearchHtml(search, placeholder) {
 function suppliersTabsHtml(tab) {
   const tabs = [['catalog', '📦 کالا و خدمات']];
   if (typeof _stockTabVisible === 'function' && _stockTabVisible()) tabs.push(['stock', '🏬 انبار و موجودی']);
-  if (_suppliersModuleOn()) {
-    tabs.push(
-      ['suppliers', '🏭 تأمین‌کنندگان'],
-      ['buys', '🛍 خریدها'],
-      ['payments', '💳 پرداخت و مانده']
-    );
-  }
-  const active = (tab === 'debts' || tab === 'inbox') ? 'payments' : tab;
+  if (_suppliersModuleOn()) tabs.push(['suppliers', '🏭 تأمین‌کنندگان']);
+  const isSupplierSection = ['suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(tab);
+  const active = isSupplierSection ? 'suppliers' : tab;
   const btns = tabs.map(([id, label]) =>
     `<button type="button" class="${active === id ? 'active' : ''}" role="tab" aria-selected="${active === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
   ).join('');
+  let subHtml = '';
+  if (isSupplierSection && _suppliersModuleOn()) {
+    const subActive = (tab === 'debts' || tab === 'inbox') ? 'payments' : tab;
+    const subTabs = [
+      ['suppliers', '🏭 لیست تأمین‌کنندگان'],
+      ['buys', '🛍 خریدها'],
+      ['payments', '💳 پرداخت و مانده'],
+    ];
+    subHtml = `<div class="sup-section-subtabs" role="tablist" aria-label="بخش‌های تأمین‌کنندگان">
+      ${subTabs.map(([id, label]) =>
+        `<button type="button" class="sup-subtab-btn${subActive === id ? ' active' : ''}" role="tab" aria-selected="${subActive === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
+      ).join('')}
+    </div>`;
+  }
   return `<div class="payments-toolbar account-tabs-toolbar sup-main-tabs">
     <div class="payments-segmented" role="tablist" aria-label="تأمین و خدمات">
       ${btns}
     </div>
-  </div>`;
+  </div>${subHtml}`;
 }
 
 function supplierAccountTabsHtml(tab) {
