@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp71d86f65ef';
+const TP_ASSET_V = 'tp2cd4931f2c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -57,6 +57,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
   'saveServiceProductPrice', 'saveServiceProductLabel',
   'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku',
+  'fillSmartSkuForNewItem', 'generateSmartSkuForCatalogItem', 'openBulkAutoSkuModal', 'applyBulkAutoSku', '_renderBulkAutoSkuPreview',
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',

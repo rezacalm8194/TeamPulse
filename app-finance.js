@@ -908,12 +908,191 @@ async function saveServiceProductKind(id, kind) {
   showToast('نوع ذخیره شد ✓', 'success');
 }
 
+function _smartSkuPrefix(itemKind, customPrefix) {
+  const custom = String(customPrefix || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (custom) return custom;
+  const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(itemKind) : String(itemKind || '').trim().toLowerCase();
+  if (k === 'service') return 'SRV';
+  if (k === 'product') return 'PRD';
+  return 'ITM';
+}
+
+function _findDuplicateSkuItem(sku, excludeId, list) {
+  const norm = (typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40)).toUpperCase();
+  if (!norm) return null;
+  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
+  return arr.find(pt => {
+    if (!pt || (excludeId != null && String(pt.id) === String(excludeId))) return false;
+    const cur = (typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()).toUpperCase();
+    return cur === norm;
+  }) || null;
+}
+
+function _generateNextSmartSku(itemKind, list, customPrefix, reservedSet) {
+  const prefix = _smartSkuPrefix(itemKind, customPrefix);
+  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
+  const taken = new Set();
+  let maxNum = 0;
+  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+  const collect = (raw) => {
+    const s = String(raw || '').trim().toUpperCase();
+    if (!s) return;
+    taken.add(s);
+    const m = s.match(re);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  };
+  arr.forEach(pt => collect(pt && pt.sku));
+  if (reservedSet && typeof reservedSet.forEach === 'function') reservedSet.forEach(collect);
+  let next = maxNum + 1;
+  let candidate = `${prefix}-${String(next).padStart(3, '0')}`;
+  while (taken.has(candidate)) {
+    next++;
+    candidate = `${prefix}-${String(next).padStart(3, '0')}`;
+  }
+  return candidate;
+}
+
+function _buildBulkSmartSkuPlan(list, { mode = 'by_kind', customPrefix = '' } = {}) {
+  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
+  const reserved = new Set();
+  const plan = [];
+  const pfx = mode === 'custom' ? customPrefix : '';
+  for (const pt of arr) {
+    if (!pt) continue;
+    const existing = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+    if (existing) continue;
+    const sku = _generateNextSmartSku(pt.item_kind, arr, pfx, reserved);
+    reserved.add(sku);
+    plan.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+  }
+  return plan;
+}
+
 async function saveServiceProductSku(id, sku) {
   const next = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40);
+  const dup = next ? _findDuplicateSkuItem(next, id) : null;
   await window.api.packageTypes.update({ id, sku: next });
   const pt = PKG_TYPES.find(x => x.id === id);
   if (pt) pt.sku = next;
-  showToast('کد ذخیره شد ✓', 'success');
+  if (dup) {
+    showToast(`کد ذخیره شد — توجه: قبلاً برای «${dup.label}» استفاده شده`, 'warning');
+  } else {
+    showToast('کد ذخیره شد ✓', 'success');
+  }
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog') {
+    const row = document.querySelector(`.sup-cat-row[data-service-row="${id}"]`);
+    const genBtn = row?.querySelector('.sup-sku-inline-gen');
+    if (genBtn) genBtn.hidden = !!next;
+  }
+}
+
+function fillSmartSkuForNewItem() {
+  const inp = document.getElementById('svc-cat-new-sku');
+  if (!inp) return;
+  const kind = document.getElementById('svc-cat-new-kind')?.value || '';
+  inp.value = _generateNextSmartSku(kind, PKG_TYPES);
+  inp.focus();
+  inp.select?.();
+}
+
+async function generateSmartSkuForCatalogItem(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  const existing = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+  if (existing) {
+    showToast('این مورد از قبل کد دارد', 'info');
+    return;
+  }
+  const next = _generateNextSmartSku(pt.item_kind, PKG_TYPES);
+  await window.api.packageTypes.update({ id: pt.id, sku: next });
+  pt.sku = next;
+  const row = document.querySelector(`.sup-cat-row[data-service-row="${pt.id}"]`);
+  const inp = row?.querySelector('.sup-sku-inline');
+  if (inp) inp.value = next;
+  const genBtn = row?.querySelector('.sup-sku-inline-gen');
+  if (genBtn) genBtn.remove();
+  showToast(`کد ${next} ثبت شد ✓`, 'success');
+}
+
+function _renderBulkAutoSkuPreview() {
+  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
+  const customWrap = document.getElementById('sku-gen-custom-wrap');
+  const customInput = document.getElementById('sku-gen-custom-prefix');
+  if (customWrap) customWrap.hidden = mode !== 'custom';
+  const customPrefix = mode === 'custom' ? (customInput?.value || '') : '';
+  const plan = _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
+  const box = document.getElementById('sku-gen-preview');
+  if (!box) return;
+  if (!plan.length) {
+    box.innerHTML = '<div class="empty" style="padding:14px">همه کالاها و خدمات از قبل کد دارند ✓</div>';
+    return;
+  }
+  const shown = plan.slice(0, 14);
+  const more = plan.length - shown.length;
+  box.innerHTML = `<div class="sku-preview-list">${shown.map(r => `
+    <div class="sku-preview-row">
+      <span class="sku-preview-name">${escapeHtml(r.label)}</span>
+      <code class="sku-preview-code" dir="ltr">${escapeHtml(r.sku)}</code>
+    </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر…</div>` : ''}</div>`;
+}
+
+async function openBulkAutoSkuModal() {
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const missing = (PKG_TYPES || []).filter(pt => !(typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()));
+  if (!missing.length) {
+    showToast('همه کالاها و خدمات از قبل کد دارند ✓', 'info');
+    return;
+  }
+  openModal('🏷 کدگذاری هوشمند موارد بدون کد', `
+    <p class="service-price-hint" style="margin-block-end:10px">
+      برای <strong>${fa(missing.length)} مورد بدون کد</strong>، کد یکتا و ترتیبی ساخته می‌شود. کدهایی که قبلاً دستی ثبت کرده‌اید دست‌نخورده می‌مانند.
+    </p>
+    <div class="sku-mode-group">
+      <label class="svc-upd-chip">
+        <input type="radio" name="sku-gen-mode" value="by_kind" checked onchange="_renderBulkAutoSkuPreview()">
+        <span>بر اساس نوع (<code dir="ltr">SRV-001</code> خدمت، <code dir="ltr">PRD-001</code> کالا، <code dir="ltr">ITM-001</code> عمومی)</span>
+      </label>
+      <label class="svc-upd-chip">
+        <input type="radio" name="sku-gen-mode" value="custom" onchange="_renderBulkAutoSkuPreview()">
+        <span>پیشوند دلخواه یکسان</span>
+      </label>
+    </div>
+    <div id="sku-gen-custom-wrap" hidden style="margin-block:8px">
+      <input class="form-input" id="sku-gen-custom-prefix" dir="ltr" maxlength="6" placeholder="مثلاً: TP یا KALA (فقط حروف انگلیسی و عدد)" oninput="_renderBulkAutoSkuPreview()">
+    </div>
+    <div id="sku-gen-preview" style="margin-block-start:10px"></div>
+  `, [
+    { label: `ثبت کد برای ${fa(missing.length)} مورد`, cls: 'btn-primary', action: 'applyBulkAutoSku()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  _renderBulkAutoSkuPreview();
+}
+
+async function applyBulkAutoSku() {
+  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
+  const rawCustom = mode === 'custom' ? (document.getElementById('sku-gen-custom-prefix')?.value || '') : '';
+  const customPrefix = String(rawCustom).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (mode === 'custom' && !customPrefix) {
+    showToast('یک پیشوند انگلیسی (مثلاً TP) وارد کنید', 'error');
+    return;
+  }
+  const plan = _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
+  if (!plan.length) {
+    closeModal();
+    return;
+  }
+  for (const row of plan) {
+    await window.api.packageTypes.update({ id: row.id, sku: row.sku });
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  closeModal();
+  showToast(`کد هوشمند برای ${fa(plan.length)} مورد ثبت شد ✓`, 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
 }
 
 async function saveServiceProductUnit(id, el) {
