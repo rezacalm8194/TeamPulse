@@ -6,6 +6,8 @@ const {
   todoHasStaffAssignee,
   todoShouldNotifyOwner,
   todoShouldNotifyTeamMember,
+  todoFormShouldNotifyOwner,
+  todoFormShouldNotifyTeamMember,
 } = require('../utils/todoPushRecipients');
 
 const grant = {
@@ -41,4 +43,37 @@ test('reminder cron uses grant staffId matching instead of staff-row email only'
   assert.match(reminders, /todoShouldNotifyTeamMember\(todo, userData, grant\)/);
   assert.match(reminders, /staff_id/);
   assert.doesNotMatch(reminders, /function ownStaffIdsForEmail\(/);
+  assert.match(reminders, /todoFormShouldNotifyOwner\(todo\)/);
+  assert.match(reminders, /todoFormShouldNotifyTeamMember\(todo, userData, grant, sub\)/);
+  assert.match(reminders, /\{\s*kind:\s*'todo-form'\s*\}/);
+});
+
+test('incomplete form warning (todo-form) notifies both owner and manager/creator assistant on work tasks, but never on personal tasks', () => {
+  const assistantGrant = {
+    email: 'hasti@example.test',
+    staffId: '12',
+    permissions: ['todolist', 'todo_view_team', 'todo_manage_staff'],
+  };
+  const basicCreatorGrant = {
+    email: 'creator@example.test',
+    staffId: '15',
+    permissions: ['todolist'],
+  };
+  const workTodo = { id: 10, title: 'پروژه با آنجی ساعت ۱۲', category: 'general', created_by: 'u-creator' };
+  const personalTodo = { id: 11, title: 'ارسال ویدئو', category: 'personal', created_by: 'u-creator' };
+  const personalFaTodo = { id: 12, title: 'کار شخصی', category: 'شخصی', created_by: 'u-creator' };
+
+  // Both Fatemeh (owner) and Hasti (assistant/manager) get todo-form on work tasks
+  assert.equal(todoFormShouldNotifyOwner(workTodo), true);
+  assert.equal(todoFormShouldNotifyTeamMember(workTodo, {}, assistantGrant), true);
+  // Creator also gets todo-form on work tasks they created for the owner
+  assert.equal(todoFormShouldNotifyTeamMember(workTodo, {}, basicCreatorGrant, { subscriber_user_id: 'u-creator' }), true);
+  // Unrelated basic staff member does not get it
+  assert.equal(todoFormShouldNotifyTeamMember(workTodo, {}, grant, { subscriber_user_id: 'u-other' }), false);
+
+  // Personal tasks NEVER notify any team member, only the owner
+  assert.equal(todoFormShouldNotifyOwner(personalTodo), true);
+  assert.equal(todoFormShouldNotifyTeamMember(personalTodo, {}, assistantGrant), false);
+  assert.equal(todoFormShouldNotifyTeamMember(personalTodo, {}, basicCreatorGrant, { subscriber_user_id: 'u-creator' }), false);
+  assert.equal(todoFormShouldNotifyTeamMember(personalFaTodo, {}, assistantGrant), false);
 });

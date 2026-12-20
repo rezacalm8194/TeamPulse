@@ -28,9 +28,37 @@ function todoShouldNotifyTeamMember(todo, data, grant) {
   return todoAssignedToMember(todo, email, ownStaffIds);
 }
 
+function todoIsPersonal(todo) {
+  const cat = String(todo?.category || '').trim().toLowerCase();
+  return cat === 'personal' || cat === 'شخصی';
+}
+
+function todoFormShouldNotifyOwner() {
+  return true;
+}
+
+function todoFormShouldNotifyTeamMember(todo, data, grant, sub = null) {
+  if (!grant || !teamMemberCanReceiveTodoPush(grant.permissions)) return false;
+  if (todoIsPersonal(todo)) return false;
+  if (todoShouldNotifyTeamMember(todo, data, grant)) return true;
+  const perms = Array.isArray(grant.permissions) ? grant.permissions : [];
+  if (perms.includes('todo_manage_staff') || perms.includes('todo_view_team')) return true;
+  const createdBy = String(todo?.created_by || todo?.createdBy || '').trim();
+  const memberUserIds = [sub?.subscriber_user_id, grant.memberUserId, grant.userId]
+    .map(v => String(v || '').trim()).filter(Boolean);
+  if (createdBy && memberUserIds.includes(createdBy)) return true;
+  const createdEmail = String(todo?.created_by_email || todo?.createdByEmail || '').trim().toLowerCase();
+  const memberEmail = String(grant.email || grant.memberEmail || '').trim().toLowerCase();
+  if (createdEmail && memberEmail && createdEmail === memberEmail) return true;
+  return false;
+}
+
 module.exports = {
   todoHasStaffAssignee,
+  todoIsPersonal,
   todoShouldNotifyOwner,
   teamMemberCanReceiveTodoPush,
   todoShouldNotifyTeamMember,
+  todoFormShouldNotifyOwner,
+  todoFormShouldNotifyTeamMember,
 };
