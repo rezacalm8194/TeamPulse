@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp70dcf513ce';
+const TP_ASSET_V = 'tp374a73e203';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -20379,6 +20379,7 @@ function _archiveQuickChipsHtml(){
       ${chip('due','🔔 پیگیری امروز/عقب‌افتاده',dueCount,'is-warn')}
       ${chip('uncontacted','📞 تماس نگرفته',uncontactedCount)}
       ${chip('stale','⏳ راکد',staleCount,'is-muted')}
+      <button type="button" class="archive-quick-chip archive-filter-chip${typeof window!=='undefined'&&window._tpArchiveFiltersOpen?' is-active':''}" id="archive-filter-toggle" aria-expanded="${typeof window!=='undefined'&&window._tpArchiveFiltersOpen?'true':'false'}" aria-controls="archive-filter-panel" onclick="toggleArchiveFilters()">🎛 فیلترها<span class="archive-filter-badge" id="archive-filter-badge"></span></button>
     </div>
     <div class="archive-view-switch" role="group" aria-label="نمای فهرست">
       <button type="button" class="archive-view-btn${view==='table'?' is-active':''}" aria-pressed="${view==='table'}" onclick="setArchiveViewMode('table')">📋 جدول</button>
@@ -20437,18 +20438,26 @@ async function renderArchive() {
     <div class="archive-toolbar">
       <div class="archive-toolbar-head">
         <div><div class="title">🗃 سرنخ‌ها و بایگانی</div><div class="archive-sheet-count" id="archive-count">${fa(archiveStudents.length)} نفر</div></div>
-        <div class="archive-toolbar-actions"><button class="btn btn-primary btn-sm" onclick="openArchiveImport()">📥 <span class="ab-full">ورود از Excel</span><span class="ab-short">ورود اکسل</span></button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal()">＋ <span class="ab-full">افزودن دستی</span><span class="ab-short">افزودن</span></button><button class="btn btn-ghost btn-sm" onclick="exportArchiveExcel()">⬇ <span class="ab-full">دانلود Excel</span><span class="ab-short">دانلود</span></button></div>
+        <div class="archive-toolbar-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openArchivePersonModal()">＋ <span class="ab-full">افزودن سرنخ</span><span class="ab-short">افزودن</span></button>
+          <div class="row-menu">
+            <button type="button" class="btn btn-ghost btn-sm" aria-haspopup="menu" onclick="toggleRowMenu(event,'archive-tools-menu')">⋯ ابزارها</button>
+            <div class="row-menu-panel" id="archive-tools-menu" role="menu">
+              <div class="row-menu-item" role="menuitem" onclick="openArchiveImport()">📥 ورود از Excel</div>
+              <div class="row-menu-item" role="menuitem" onclick="exportArchiveExcel()">⬇ دانلود Excel</div>
+            </div>
+          </div>
+        </div>
       </div>
       ${archiveLastImportBannerHtml()}
       <div class="archive-quick-bar" id="archive-quick-bar">${_archiveQuickChipsHtml()}</div>
       <div class="archive-toolbar-filters">
         <div class="archive-filter-panel${window._tpArchiveFiltersOpen?' open':''}" id="archive-filter-panel">
-          ${archiveViewControlsHtml()}
           <label class="archive-control"><span class="archive-control-label">دسته‌بندی</span><select class="form-select archive-category-filter" id="archive-category-filter" aria-label="نمایش بر اساس دسته‌بندی" onchange="applyArchiveFilters()">${archiveCategoryFilterOptionsHtml()}</select></label>
+          ${archiveViewControlsHtml()}
         </div>
         <div class="archive-search-row">
           <label class="archive-control archive-control-search tp-list-search-source"><input class="form-input archive-search" id="archive-search" placeholder="جست‌وجو در سرنخ‌ها و بایگانی..." value="${escapeHtml(archiveSearchQuery)}" oninput="queueArchiveSearch()"></label>
-          <button type="button" class="btn btn-ghost archive-filter-toggle${window._tpArchiveFiltersOpen?' active':''}" id="archive-filter-toggle" aria-expanded="${window._tpArchiveFiltersOpen?'true':'false'}" aria-controls="archive-filter-panel" onclick="toggleArchiveFilters()">⚙ فیلتر<span class="archive-filter-badge" id="archive-filter-badge"></span></button>
         </div>
       </div>
     </div>
@@ -20503,7 +20512,7 @@ function toggleArchiveFilters(){
 }
 function updateArchiveFilterBadge(){
   const el=document.getElementById('archive-filter-badge');if(!el)return;
-  const n=(archiveViewMode()==='pipeline'?1:0)+(archiveStaleFilter?1:0)+(archiveCategoryFilter?1:0);
+  const n=(archiveStaleFilter?1:0)+(archiveCategoryFilter?1:0);
   el.textContent=n?fa(n):'';el.style.display=n?'':'none';
 }
 function setArchiveViewMode(value){try{localStorage.setItem('tp_archive_view',value);}catch{}applyArchiveFilters();}
@@ -20515,7 +20524,7 @@ function isArchiveStale(s,now=Date.now(),days=Number(_db.meta.archive_stale_days
   const last=Date.parse(s.last_activity_at||s.updated_at||s.created_at||'');
   return Number.isFinite(last)&&now-last>=days*86400000;
 }
-function archiveViewControlsHtml(){return `<label class="archive-control archive-view-mode"><span class="archive-control-label">روش نمایش</span><select class="form-select" onchange="setArchiveViewMode(this.value)"><option value="table" ${archiveViewMode()==='table'?'selected':''}>جدول</option><option value="pipeline" ${archiveViewMode()==='pipeline'?'selected':''}>فرایند فروش</option></select></label><label class="archive-control"><span class="archive-control-label">راکد پس از (روز)</span><input class="form-input archive-stale-days" type="number" min="1" step="1" value="${Number(_db.meta.archive_stale_days)||14}" onchange="setArchiveStaleDays(this.value)"></label><label class="archive-control"><span class="archive-control-label">فیلتر راکد</span><select class="form-select" aria-label="فیلتر راکد" onchange="setArchiveStaleFilter(this.value)"><option value="">همه</option><option value="stale" ${archiveStaleFilter==='stale'?'selected':''}>فقط راکد</option><option value="fresh" ${archiveStaleFilter==='fresh'?'selected':''}>بدون راکد</option></select></label>${archiveFailedSummaryHtml()}`;}
+function archiveViewControlsHtml(){return `<label class="archive-control"><span class="archive-control-label">فیلتر راکد</span><select class="form-select" aria-label="فیلتر راکد" onchange="setArchiveStaleFilter(this.value)"><option value="">همه</option><option value="stale" ${archiveStaleFilter==='stale'?'selected':''}>فقط راکد</option><option value="fresh" ${archiveStaleFilter==='fresh'?'selected':''}>بدون راکد</option></select></label><label class="archive-control"><span class="archive-control-label">راکد پس از (روز)</span><input class="form-input archive-stale-days" type="number" min="1" step="1" value="${Number(_db.meta.archive_stale_days)||14}" onchange="setArchiveStaleDays(this.value)"></label>${archiveFailedSummaryHtml()}`;}
 function archiveLossReasonHtml(s){const reason=String(s.loss_reason||'').trim();if(s.relationship_status!=='ناموفق'||!reason)return '';return '<div class="archive-loss-reason" title="'+escapeHtml(reason)+'">دلیل: '+escapeHtml(reason.length>60?reason.slice(0,60)+'…':reason)+'</div>';}
 function archiveFailedSummaryHtml(){
   const failed=archiveStudents.filter(s=>s.relationship_status==='ناموفق');
@@ -20744,11 +20753,58 @@ function archivePipelineStatuses(){
   terminal.forEach(s=>{if(present.has(s))ordered.push(s);});
   return ordered;
 }
+function _archiveStageColor(status){
+  const st=String(status||'').trim();
+  if(!st)return '#64748b';
+  if(st.includes('ناموفق'))return '#f87171';
+  if(st.includes('مشتری'))return '#34d399';
+  if(st.includes('پیشنهاد')||st.includes('مذاکره')||st.includes('پاسخ'))return '#f59e0b';
+  if(st.includes('تماس'))return '#38bdf8';
+  return '#a78bfa';
+}
 function paintArchivePipeline(rows){
   const board=document.getElementById('archive-pipeline');if(!board)return;
   const enabled=archiveViewMode()==='pipeline';board.closest('.table-card').classList.toggle('archive-show-pipeline',enabled);board.hidden=!enabled;if(!enabled)return;
   const statuses=archivePipelineStatuses();
-  board.innerHTML=statuses.map(status=>{const people=rows.filter(s=>(s.relationship_status||'')===status);return `<section class="archive-pipeline-column" data-status="${escapeHtml(status)}" ondragover="archiveDragOver(event)" ondrop="archiveDrop(event,this)"><h3>${escapeHtml(status||'بدون وضعیت')} <span>${fa(people.length)}</span></h3>${people.map(s=>{const phone=_tpPhoneCanonical(s.phone),tel=phone.split('، ')[0].replace(/[^\d+]/g,'');return `<article class="archive-pipeline-card" draggable="true" ondragstart="archiveDragStart(event,${s.id})"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<strong>${escapeHtml([s.name,s.lname].filter(Boolean).join(' ')||'بدون نام')}</strong></div><div dir="ltr">${tel?`<a class="archive-tel-link" href="tel:${escapeHtml(tel)}" onclick="event.stopPropagation()">☎ ${escapeHtml(phone)}</a>`:'—'}</div><div>${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><small>${escapeHtml(s.referral_source||'متفرقه')}</small>${archiveActivityHtml(s)}<select class="form-select" aria-label="وضعیت ارتباط" onchange="changeArchiveStage(${s.id},this.value)">${statuses.map(v=>`<option value="${escapeHtml(v)}" ${v===status?'selected':''}>${escapeHtml(v||'بدون وضعیت')}</option>`).join('')}</select><div class="archive-actions"><button class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">ویرایش</button><button class="btn btn-primary btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button></div></article>`;}).join('')||'<div class="archive-pipeline-empty">بدون مورد</div>'}</section>`;}).join('');
+  board.innerHTML=statuses.map((status,colIdx)=>{
+    const people=rows.filter(s=>(s.relationship_status||'')===status);
+    const accent=_archiveStageColor(status);
+    const nextStatus=statuses.slice(colIdx+1).find(st=>st&&st!=='ناموفق')||'';
+    const cardsHtml=people.map(s=>{
+      const fullName=[s.name,s.lname].filter(Boolean).join(' ').trim()||'بدون نام';
+      const initial=escapeHtml(fullName.charAt(0));
+      const phone=_tpPhoneCanonical(s.phone),tel=phone.split('، ')[0].replace(/[^\d+]/g,'');
+      const org=String(s.organization_name||'').trim();
+      const src=String(s.referral_source||'').trim();
+      const cat=String(s.customer_category||'').trim();
+      const metaParts=[org, cat&&cat!=='شخصی'?cat:'', src&&src!=='متفرقه'?src:''].filter(Boolean).map(escapeHtml);
+      const staleBadge=isArchiveStale(s)?'<span class="ap-pill is-stale">⏳ راکد</span>':'';
+      const nextBtn=nextStatus&&status!=='ناموفق'?`<button type="button" class="btn btn-ghost btn-sm ap-btn" title="انتقال به «${escapeHtml(nextStatus)}»" onclick="changeArchiveStage(${s.id},'${escapeAttr(nextStatus)}')">← ${escapeHtml(nextStatus)}</button>`:'';
+      return `<article class="archive-pipeline-card ap-card" draggable="true" ondragstart="archiveDragStart(event,${s.id})">
+        <div class="ap-card-head">
+          ${archiveRowCheckboxHtml(s.id)}
+          <span class="ap-avatar" aria-hidden="true">${initial}</span>
+          <button type="button" class="ap-name" onclick="openArchivePersonModal(${s.id})">${escapeHtml(fullName)}</button>
+          <button type="button" class="ap-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button>
+        </div>
+        ${tel?`<a class="archive-tel-link" href="tel:${escapeHtml(tel)}" dir="ltr" onclick="event.stopPropagation()">☎ ${escapeHtml(phone)}</a>`:''}
+        ${metaParts.length||staleBadge?`<div class="ap-meta">${metaParts.map(m=>`<span class="ap-pill">${m}</span>`).join('')}${staleBadge}</div>`:''}
+        ${archiveActivityHtml(s)}
+        <div class="ap-card-foot">
+          <button type="button" class="btn btn-ghost btn-sm ap-btn" onclick="markArchiveFollowup(${s.id})">📞 پیگیری</button>
+          ${nextBtn}
+          <button type="button" class="btn btn-primary btn-sm ap-btn ap-convert" onclick="convertArchiveToCustomer(${s.id})">✓ مشتری شد</button>
+        </div>
+      </article>`;
+    }).join('');
+    return `<section class="archive-pipeline-column ap-col" style="--col-accent:${accent}" data-status="${escapeHtml(status)}" ondragover="archiveDragOver(event)" ondrop="archiveDrop(event,this)">
+      <div class="ap-col-head">
+        <h3>${escapeHtml(status||'سرنخ جدید')}</h3>
+        <span class="ap-col-count">${fa(people.length)}</span>
+      </div>
+      <div class="ap-col-body">${cardsHtml||'<div class="archive-pipeline-empty">سرنخی در این مرحله نیست</div>'}</div>
+    </section>`;
+  }).join('');
 }
 function toggleArchiveMobileCard(id,button){const card=document.querySelector(`[data-archive-mobile-id="${id}"]`);if(!card)return;const expanded=card.classList.toggle('expanded');button?.setAttribute('aria-expanded',String(expanded));}
 function markArchiveFollowup(id){openCustomerFollowup(id);}
