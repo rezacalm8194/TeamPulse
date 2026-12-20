@@ -8774,8 +8774,9 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   align-items: center; gap: 8px; margin-block: 0; padding: 0;
   border: 0; background: transparent;
 }
-.sup-cat-add-name { grid-column: span 8; inline-size: 100%; }
-.sup-cat-add-price { grid-column: span 4; inline-size: 100%; }
+.sup-cat-add-name { grid-column: span 6; inline-size: 100%; }
+.sup-cat-add-cat { grid-column: span 3; inline-size: 100%; }
+.sup-cat-add-price { grid-column: span 3; inline-size: 100%; }
 .sup-cat-add-kind { grid-column: span 3; min-inline-size: 0; }
 .sup-cat-add-kind .service-kind-select { inline-size: 100%; min-inline-size: 0; }
 .sup-cat-add-unit { grid-column: span 3; min-inline-size: 0; }
@@ -8929,8 +8930,9 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   }
   .sup-cat-chips::-webkit-scrollbar { display: none; }
   .sup-cat-chips .chip { flex: 0 0 auto; }
-  .sup-cat-tools { display: flex; flex-wrap: nowrap; gap: 6px; }
-  .sup-cat-sort { flex: 1 1 auto; min-inline-size: 0; }
+  .sup-cat-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sup-cat-catfilter { flex: 1 1 120px; min-inline-size: 0; max-inline-size: none; }
+  .sup-cat-sort { flex: 1 1 130px; min-inline-size: 0; }
   .sup-cat-bulk-btn { white-space: nowrap; }
 }
 @media (max-width: 640px) {
@@ -8938,6 +8940,7 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
     grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
   }
   .sup-cat-add-name { grid-column: 1 / -1; }
+  .sup-cat-add-cat { grid-column: span 1; }
   .sup-cat-add-price { grid-column: span 1; }
   .sup-cat-add-kind { grid-column: span 1; }
   .sup-cat-add-unit { grid-column: span 1; }
@@ -8952,6 +8955,14 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 
 /* تغییر گروهی قیمت‌ها، کد کالا و مرتب‌سازی کاتالوگ */
 .sup-cat-sort { inline-size: auto; min-inline-size: 145px; min-block-size: 32px; padding-block: 4px; font-size: 12px; }
+.sup-cat-catfilter { inline-size: auto; min-inline-size: 125px; max-inline-size: 170px; min-block-size: 32px; padding-block: 4px; font-size: 12px; }
+.sup-cat-inline {
+  inline-size: 106px; min-block-size: 24px; block-size: 24px;
+  padding-block: 1px; padding-inline: 7px; font-size: 11px;
+  border-style: dashed; background: transparent; color: var(--text2);
+}
+.sup-cat-inline:focus { border-style: solid; background: var(--bg2); color: var(--text); }
+.sup-bulk-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 10px; }
 .sup-sku-input { max-inline-size: 120px; font-size: 12px; }
 .sup-sku-inline {
   inline-size: 112px; min-block-size: 24px; block-size: 24px;

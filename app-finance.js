@@ -1122,6 +1122,20 @@ function _buildBulkSmartSkuPlan(list, { mode = 'by_kind', customPrefix = '' } = 
   return plan;
 }
 
+async function saveServiceProductCategory(id, category) {
+  const next = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(category) : String(category || '').trim().slice(0, 40);
+  await window.api.packageTypes.update({ id, category: next });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) {
+    if (next) pt.category = next;
+    else delete pt.category;
+  }
+  showToast(next ? 'دسته‌بندی ذخیره شد ✓' : 'دسته‌بندی حذف شد ✓', 'success');
+  if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
+    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+  }
+}
+
 async function saveServiceProductSku(id, sku) {
   const next = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40);
   const dup = next ? _findDuplicateSkuItem(next, id) : null;
@@ -1168,21 +1182,49 @@ async function generateSmartSkuForCatalogItem(id) {
   showToast(`کد ${next} ثبت شد ✓`, 'success');
 }
 
+let _bulkSkuOnlyIds = null;
+
+function _bulkSkuTargetList() {
+  const all = Array.isArray(PKG_TYPES) ? PKG_TYPES : [];
+  if (!_bulkSkuOnlyIds || !_bulkSkuOnlyIds.size) return all;
+  return all.filter(pt => pt && _bulkSkuOnlyIds.has(String(pt.id)));
+}
+
 function _renderBulkAutoSkuPreview() {
   const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
   const customWrap = document.getElementById('sku-gen-custom-wrap');
   const customInput = document.getElementById('sku-gen-custom-prefix');
   if (customWrap) customWrap.hidden = mode !== 'custom';
   const customPrefix = mode === 'custom' ? (customInput?.value || '') : '';
-  const plan = _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
+  const targets = _bulkSkuTargetList();
+  const existingPool = (PKG_TYPES || []).filter(pt => pt && !targets.includes(pt));
+  const reserved = new Set();
+  existingPool.forEach(pt => { const s = String(pt.sku || '').trim().toUpperCase(); if (s) reserved.add(s); });
+  const plan = _buildBulkSmartSkuPlan(targets, { mode, customPrefix }).map(r => r);
+  // Ensure global uniqueness against the full catalog when scoped to selected IDs
+  const scopedPlan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
+    ? (() => {
+        const res = new Set();
+        const pfx = mode === 'custom' ? customPrefix : '';
+        const out = [];
+        for (const pt of targets) {
+          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+          if (ex) continue;
+          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
+          res.add(sku);
+          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+        }
+        return out;
+      })()
+    : plan;
   const box = document.getElementById('sku-gen-preview');
   if (!box) return;
-  if (!plan.length) {
-    box.innerHTML = '<div class="empty" style="padding:14px">همه کالاها و خدمات از قبل کد دارند ✓</div>';
+  if (!scopedPlan.length) {
+    box.innerHTML = '<div class="empty" style="padding:14px">همه موارد این بخش از قبل کد دارند ✓</div>';
     return;
   }
-  const shown = plan.slice(0, 14);
-  const more = plan.length - shown.length;
+  const shown = scopedPlan.slice(0, 14);
+  const more = scopedPlan.length - shown.length;
   box.innerHTML = `<div class="sku-preview-list">${shown.map(r => `
     <div class="sku-preview-row">
       <span class="sku-preview-name">${escapeHtml(r.label)}</span>
@@ -1190,16 +1232,20 @@ function _renderBulkAutoSkuPreview() {
     </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر…</div>` : ''}</div>`;
 }
 
-async function openBulkAutoSkuModal() {
+async function openBulkAutoSkuModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
-  const missing = (PKG_TYPES || []).filter(pt => !(typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()));
+  const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
+  _bulkSkuOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
+  const targets = _bulkSkuTargetList();
+  const missing = targets.filter(pt => !(typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()));
   if (!missing.length) {
-    showToast('همه کالاها و خدمات از قبل کد دارند ✓', 'info');
+    showToast(_bulkSkuOnlyIds ? 'همه موارد انتخاب‌شده از قبل کد دارند ✓' : 'همه کالاها و خدمات از قبل کد دارند ✓', 'info');
     return;
   }
+  const scopeNote = _bulkSkuOnlyIds ? `از میان ${fa(targets.length)} مورد انتخاب‌شده، ` : '';
   openModal('🏷 کدگذاری هوشمند موارد بدون کد', `
     <p class="service-price-hint" style="margin-block-end:10px">
-      برای <strong>${fa(missing.length)} مورد بدون کد</strong>، کد یکتا و ترتیبی ساخته می‌شود. کدهایی که قبلاً دستی ثبت کرده‌اید دست‌نخورده می‌مانند.
+      ${scopeNote}برای <strong>${fa(missing.length)} مورد بدون کد</strong>، کد یکتا و ترتیبی ساخته می‌شود. کدهایی که قبلاً دستی ثبت کرده‌اید دست‌نخورده می‌مانند.
     </p>
     <div class="sku-mode-group">
       <label class="svc-upd-chip">
@@ -1230,7 +1276,22 @@ async function applyBulkAutoSku() {
     showToast('یک پیشوند انگلیسی (مثلاً TP) وارد کنید', 'error');
     return;
   }
-  const plan = _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
+  const targets = _bulkSkuTargetList();
+  const plan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
+    ? (() => {
+        const res = new Set();
+        const pfx = mode === 'custom' ? customPrefix : '';
+        const out = [];
+        for (const pt of targets) {
+          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
+          if (ex) continue;
+          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
+          res.add(sku);
+          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+        }
+        return out;
+      })()
+    : _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
   if (!plan.length) {
     closeModal();
     return;
@@ -1239,6 +1300,7 @@ async function applyBulkAutoSku() {
     await window.api.packageTypes.update({ id: row.id, sku: row.sku });
   }
   PKG_TYPES = await window.api.packageTypes.getAll();
+  _bulkSkuOnlyIds = null;
   closeModal();
   showToast(`کد هوشمند برای ${fa(plan.length)} مورد ثبت شد ✓`, 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
@@ -1332,9 +1394,10 @@ async function addServiceProductFromCatalog() {
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
   const sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(document.getElementById('svc-cat-new-sku')?.value) : '';
+  const category = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(document.getElementById('svc-cat-new-category')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
-  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}) });
+  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
@@ -1516,7 +1579,7 @@ async function exportServicesCatalogExcel() {
     const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
       ? _lastPurchasePrices() : new Map();
     const hasBuys = lastBuys.size > 0;
-    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'کد', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
+    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
     const rows = [header];
     for (const pt of PKG_TYPES) {
       const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
@@ -1527,13 +1590,14 @@ async function exportServicesCatalogExcel() {
         _pkgTypePrice(pt.price) || '',
         unitStr,
         kindStr,
+        pt.category || '',
         pt.sku || '',
         ...(hasBuys ? [buy?.price || ''] : []),
       ]);
     }
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet(rows);
-    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 14 }, ...(hasBuys ? [{ wch: 18 }] : [])];
+    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, ...(hasBuys ? [{ wch: 18 }] : [])];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنمای ویرایش و آپدیت یکجا'],
@@ -1850,6 +1914,8 @@ function _toggleBulkPriceRow(id, checked) {
   _updateBulkPriceSummary();
 }
 
+let _bulkPriceOnlyIds = null;
+
 function _bulkPriceMatchedItems() {
   const scope = document.getElementById('bpu-scope')?.value || 'priced';
   const mode = document.getElementById('bpu-mode')?.value || 'percent';
@@ -1862,6 +1928,7 @@ function _bulkPriceMatchedItems() {
   return (PKG_TYPES || []).filter(pt => {
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
     const p = _pkgTypePrice(pt.price);
+    if (scope === 'selected') return _bulkPriceOnlyIds && _bulkPriceOnlyIds.has(String(pt.id)) && (mode === 'fixed' || p > 0);
     if (scope === 'service') return kind === 'service' && (mode === 'fixed' || p > 0);
     if (scope === 'product') return kind === 'product' && (mode === 'fixed' || p > 0);
     if (scope === 'all') return mode === 'fixed' || p > 0;
@@ -1918,9 +1985,11 @@ function _renderBulkPricePreview() {
   </table></div>`;
 }
 
-async function openBulkPriceUpdateModal() {
+async function openBulkPriceUpdateModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
   _bulkPriceUnchecked = new Set();
+  const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
+  _bulkPriceOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
   const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
   openModal('⚡ تغییر گروهی قیمت‌های کاتالوگ', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
@@ -1930,6 +1999,7 @@ async function openBulkPriceUpdateModal() {
       <div class="form-group">
         <label class="form-label" for="bpu-scope">دامنه اقلام</label>
         <select class="form-select" id="bpu-scope" onchange="_renderBulkPricePreview()">
+          ${_bulkPriceOnlyIds ? `<option value="selected" selected>موارد انتخاب‌شده (${fa(_bulkPriceOnlyIds.size)} مورد)</option>` : ''}
           <option value="priced">همه اقلام دارای قیمت</option>
           <option value="service">فقط خدمات (✨)</option>
           <option value="product">فقط کالاها (📦)</option>
@@ -2064,25 +2134,40 @@ function _buildCustomerPriceListText(items, opts = {}) {
     return `• ${pt.label}${sku}: ${fmt(_pkgTypePrice(pt.price))} ${cur}${extra ? ` (${extra})` : ''}`;
   };
 
-  const services = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'service');
-  const products = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'product');
-  const others = items.filter(pt => !services.includes(pt) && !products.includes(pt));
+  const hasCats = items.some(pt => String(pt?.category || '').trim());
+  if (hasCats) {
+    const groups = new Map();
+    for (const pt of items) {
+      const cat = String(pt?.category || '').trim() || 'سایر';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(pt);
+    }
+    for (const [cat, list] of groups.entries()) {
+      lines.push(`📁 ${cat}:`);
+      list.forEach(pt => lines.push(fmtRow(pt)));
+      lines.push('');
+    }
+  } else {
+    const services = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'service');
+    const products = items.filter(pt => (typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '') === 'product');
+    const others = items.filter(pt => !services.includes(pt) && !products.includes(pt));
 
-  if (services.length && (products.length || others.length)) {
-    lines.push('✨ خدمات:');
-    services.forEach(pt => lines.push(fmtRow(pt)));
-    lines.push('');
-  } else {
-    services.forEach(pt => lines.push(fmtRow(pt)));
+    if (services.length && (products.length || others.length)) {
+      lines.push('✨ خدمات:');
+      services.forEach(pt => lines.push(fmtRow(pt)));
+      lines.push('');
+    } else {
+      services.forEach(pt => lines.push(fmtRow(pt)));
+    }
+    if (products.length && (services.length || others.length)) {
+      lines.push('📦 کالاها و محصولات:');
+      products.forEach(pt => lines.push(fmtRow(pt)));
+      lines.push('');
+    } else {
+      products.forEach(pt => lines.push(fmtRow(pt)));
+    }
+    others.forEach(pt => lines.push(fmtRow(pt)));
   }
-  if (products.length && (services.length || others.length)) {
-    lines.push('📦 کالاها و محصولات:');
-    products.forEach(pt => lines.push(fmtRow(pt)));
-    lines.push('');
-  } else {
-    products.forEach(pt => lines.push(fmtRow(pt)));
-  }
-  others.forEach(pt => lines.push(fmtRow(pt)));
 
   if (opts.footer) { lines.push(''); lines.push(opts.footer); }
   const contact = [opts.phone ? `📞 ${opts.phone}` : '', opts.website ? `🌐 ${opts.website}` : '', opts.address ? `📍 ${opts.address}` : ''].filter(Boolean);
@@ -2096,20 +2181,39 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
   const logo = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(opts.logo || '') ? opts.logo : '';
-  const rows = items.map((pt, idx) => {
+  const hasCats = items.some(pt => String(pt?.category || '').trim());
+  const colSpan = showKind ? 5 : 4;
+  let rowIdx = 0;
+  const renderRow = (pt) => {
+    rowIdx++;
     const unit = _priceListUnitText(pt) || '—';
     const kind = showKind && typeof _pkgTypeItemKindLabel === 'function' ? (_pkgTypeItemKindLabel(pt.item_kind) || '—') : '';
     const thumb = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(pt?.image || '')
       ? `<img src="${pt.image}" alt="" style="width:26px;height:26px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-inline-end:8px">`
       : '';
     return `<tr>
-      <td class="num">${fa(idx + 1)}</td>
+      <td class="num">${fa(rowIdx)}</td>
       <td class="name">${thumb}${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
       ${showKind ? `<td class="kind">${e(kind)}</td>` : ''}
       <td class="unit">${e(unit)}</td>
       <td class="price"><strong>${e(fmt(_pkgTypePrice(pt.price)))}</strong> ${e(cur)}</td>
     </tr>`;
-  }).join('');
+  };
+  let rows = '';
+  if (hasCats) {
+    const groups = new Map();
+    for (const pt of items) {
+      const cat = String(pt?.category || '').trim() || 'سایر';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(pt);
+    }
+    for (const [cat, list] of groups.entries()) {
+      rows += `<tr style="background:#eef2ff"><td colspan="${colSpan}" style="font-weight:700;color:#312e81;padding:7px 10px">📁 ${e(cat)}</td></tr>`;
+      rows += list.map(renderRow).join('');
+    }
+  } else {
+    rows = items.map(renderRow).join('');
+  }
   const contact = [
     opts.phone ? `تلفن: <bdi dir="ltr">${e(opts.phone)}</bdi>` : '',
     opts.website ? `وب‌سایت: <bdi dir="ltr">${e(opts.website)}</bdi>` : '',
@@ -2160,6 +2264,9 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
   return (PKG_TYPES || []).filter(pt => {
+    if (scope === 'selected') {
+      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && _pkgTypePrice(pt.price) > 0;
+    }
     const p = _pkgTypePrice(pt.price);
     if (!(p > 0)) return false;
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
@@ -2217,8 +2324,10 @@ function _renderPriceListSharePreview() {
   }
 }
 
-async function openPriceListShareModal() {
+async function openPriceListShareModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
+  const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
+  const onlyIds = idArr.length ? new Set(idArr.map(String)) : null;
   let branding = {};
   let logo = '';
   if (_moduleEnabled('invoices') && !_teamAccessSession() && typeof _requestInvoiceAction === 'function') {
@@ -2228,7 +2337,7 @@ async function openPriceListShareModal() {
       logo = res?.logo || '';
     } catch (e) {}
   }
-  _priceListShareState = { branding, logo, unchecked: new Set() };
+  _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds };
   const bizName = branding.name || META?.appTitle || '';
   const defaultTitle = bizName ? `لیست قیمت ${bizName}` : 'لیست قیمت خدمات و محصولات';
   const defaultFooter = branding.footer || 'جهت سفارش و مشاوره با ما در تماس باشید.';
@@ -2241,6 +2350,7 @@ async function openPriceListShareModal() {
       <div class="form-group">
         <label class="form-label" for="pls-scope">اقلام داخل لیست</label>
         <select class="form-select" id="pls-scope" onchange="_renderPriceListSharePreview()">
+          ${onlyIds ? `<option value="selected" selected>موارد انتخاب‌شده (${fa(onlyIds.size)} مورد)</option>` : ''}
           <option value="priced">همه اقلام دارای قیمت</option>
           <option value="service">فقط خدمات (✨)</option>
           <option value="product">فقط کالاها (📦)</option>
