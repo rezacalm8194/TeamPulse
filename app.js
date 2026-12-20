@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc0c0bcfce6';
+const TP_ASSET_V = 'tp0c3d90c183';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -13876,6 +13876,7 @@ function _customerInvoiceMenuItemHtml(customer) {
 }
 
 function _tpStuQuickBuy(ev, id) { if (ev) ev.stopPropagation(); openNewPurchase(id); }
+function _tpStuQuickSession(ev, id) { if (ev) ev.stopPropagation(); return openAddSessionGeneral(id); }
 function _tpStuQuickReceipt(ev, id) { if (ev) ev.stopPropagation(); openAddPayment(id); }
 function _tpStuQuickStatement(ev, id) { if (ev) ev.stopPropagation(); openStudentTransactions(id); }
 function _tpFocusDebtorsFromCard() {
@@ -13884,14 +13885,15 @@ function _tpFocusDebtorsFromCard() {
   setStuChip(stuChip === 'debt' ? 'all' : 'debt');
 }
 
-function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false) {
+function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAddSession = false) {
   const fullName = escapeHtml(`${s.name || ''} ${s.lname || ''}`.trim());
   const primaryBtns = (accountBalanceView && Number(s.balance) > 0)
     ? `<button type="button" class="btn btn-primary btn-sm stu-quick-receipt" onclick="_tpStuQuickReceipt(event,${s.id})" title="ثبت دریافت برای ${fullName}">💳 دریافت</button>
        <button type="button" class="btn btn-ghost btn-sm stu-quick-stmt" onclick="_tpStuQuickStatement(event,${s.id})" title="صورتحساب و یادآوری ${fullName}" aria-label="صورتحساب">📑</button>`
     : `<button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="_tpStuQuickBuy(event,${s.id})" title="ثبت خرید برای ${fullName}">🛍 خرید</button>`;
-  return `<div class="stu-table-actions">
+  return `<div class="stu-table-actions${accountBalanceView ? '' : ' stu-table-actions-record'}">
             ${primaryBtns}
+            ${canAddSession ? `<button type="button" class="btn btn-ghost btn-sm stu-quick-session" onclick="_tpStuQuickSession(event,${Number(s.id)})" title="ثبت جلسه برای ${fullName}">📅 جلسه</button>` : ''}
             <div class="row-menu">
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
@@ -13935,6 +13937,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
   if (filtered.length === 0) {
     return `<tr><td colspan="${colSpan}"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></td></tr>`;
   }
+  const canAddSession = !accountBalanceView && _moduleEnabled('sessions') && _teamPerm('sessions');
   return filtered.map((s, i) => {
     const tableMenuId = `${menuPrefix}-table-menu-${s.id}`;
     const balanceTd = financeReady
@@ -13953,7 +13956,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
         ${walletTd}
         <td>${balanceTd}</td>
         ${statusTd}
-        <td>${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView)}</td>
+        <td>${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView, canAddSession)}</td>
       </tr>`;
   }).join('');
 }
@@ -13961,6 +13964,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
   if (filtered.length === 0) {
     return `<div class="mstu-list"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></div>`;
   }
+  const canAddSession = !accountBalanceView && _moduleEnabled('sessions') && _teamPerm('sessions');
   return `<div class="mstu-list">${filtered.map((s, i) => {
     const fam = FAMILIES.find(f => f.id === s.family_id);
     const menuId = `${menuPrefix}-menu-${s.id}`;
@@ -13974,22 +13978,7 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
             ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
           </div>
-          ${(accountBalanceView && Number(s.balance) > 0)
-            ? `<button type="button" class="btn btn-primary btn-sm stu-quick-receipt" onclick="_tpStuQuickReceipt(event,${s.id})" aria-label="ثبت دریافت">💳 دریافت</button><button type="button" class="btn btn-ghost btn-sm stu-quick-stmt" onclick="_tpStuQuickStatement(event,${s.id})" aria-label="صورتحساب" title="صورتحساب">📑</button>`
-            : `<button type="button" class="btn btn-ghost btn-sm stu-quick-buy" onclick="_tpStuQuickBuy(event,${s.id})" aria-label="ثبت خرید">🛍 خرید</button>`}
-          <div class="row-menu">
-            <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
-            <div class="row-menu-panel" id="${menuId}">
-              <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
-              <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
-              <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
-              <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
-              ${_customerInvoiceMenuItemHtml(s)}
-              <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
-              <div class="row-menu-divider"></div>
-              <div class="row-menu-item danger" onclick="deleteStudent(${s.id})">🗑 حذف</div>
-            </div>
-          </div>
+          ${studentAccountRowMenuHtml(s, menuId, accountBalanceView, canAddSession)}
         </div>
         ${financeReady ? (accountBalanceView ? `<div class="mstu-balance-wrap">${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}</div>` : `${mstuStatusLine(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`) : '<div class="mstu-status"><span>مانده حساب: —</span></div>'}
         <div class="mstu-pkgs">
@@ -14662,7 +14651,13 @@ async function _openLinkedCustomer(id) {
   openArchivePersonDetail(Number(id));
 }
 function studentPinnedNoteHtml(s) {
-  return `<section class="detail-section student-pinned-note" aria-label="یادداشت پین‌شده"><strong>یادداشت پین‌شده</strong><p>${escapeHtml(s.pinned_note||'یادداشت پین‌شده‌ای نیست')}</p><div><button class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${Number(s.id)})">${s.pinned_note?'ویرایش':'افزودن'}</button>${s.pinned_note?`<button class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${Number(s.id)},true)">برداشتن پین</button>`:''}</div></section>`;
+  const has = !!String(s.pinned_note || '').trim();
+  const id = Number(s.id);
+  if (!has) return `<section class="detail-section student-pinned-note is-empty" aria-label="یادداشت پین‌شده">
+    <span>📌 یادداشت پین‌شده‌ای نیست</span>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">+ افزودن</button>
+  </section>`;
+  return `<section class="detail-section student-pinned-note" aria-label="یادداشت پین‌شده"><strong>یادداشت پین‌شده</strong><p>${escapeHtml(s.pinned_note)}</p><div><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentPinnedNote(${id})">ویرایش</button><button type="button" class="btn btn-ghost btn-sm" onclick="saveStudentPinnedNote(${id},true)">برداشتن پین</button></div></section>`;
 }
 function openStudentPinnedNote(id) {
   const s=_db.students.find(s=>s.id===id);
@@ -14688,6 +14683,27 @@ async function openStudentDetail(id) {
   const walletHistory = await window.api.wallet.history(id);
   const fam = FAMILIES.find(f => f.id === s.family_id);
   const studentPackages = await window.api.packages.getByStudent(id);
+  const canAddSession = _moduleEnabled('sessions') && _teamPerm('sessions');
+  const sessionAction = `closeModal();openAddSessionGeneral(${id})`;
+  const paymentAction = `closeModal();openAddPayment(${id})`;
+  const statementAction = `closeModal();openStudentTransactions(${id})`;
+  const editAction = `closeModal();openStudentModal(${id})`;
+
+  const optionalInfo = [
+    ['تلفن', s.phone],
+    ['دسته‌بندی مشتری', s.customer_category],
+    ['نام مجموعه', s.organization_name],
+    ['آدرس', s.address],
+  ];
+  const infoRows = [
+    ['نام', `${s.name || ''} ${s.lname || ''}`],
+    ['تاریخ رزرو/ثبت‌نام', DateService.disp(s.date_jalali)],
+    ...optionalInfo,
+    ['یادداشت', s.note],
+  ].filter(([, value]) => String(value ?? '').trim()).map(([label, value]) =>
+    `<div class="detail-row"><span class="detail-key">${escapeHtml(label)}</span><span class="detail-val">${escapeHtml(value)}</span></div>`
+  ).join('');
+  const canCompleteInfo = optionalInfo.some(([, value]) => !String(value ?? '').trim());
 
   const purchaseRows = studentPackages.length
     ? _invoicePackageGroupsHtml(studentPackages) + studentPackages.filter(p => !p.invoice_id).map(p => `
@@ -14760,18 +14776,18 @@ async function openStudentDetail(id) {
       <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
       <div id="customer-brief-output" class="customer-brief-output"></div>
     </div>
+    <div class="stu-detail-quickbar" role="group" aria-label="اقدام‌های سریع پرونده">
+      ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">📅 ثبت جلسه</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">💳 ثبت پرداخت</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
+    </div>
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
-    <div class="detail-section">
+    <div class="detail-section stu-detail-info">
       <h3>اطلاعات ${_entityWord()}</h3>
-      <div class="detail-row"><span class="detail-key">نام</span><span class="detail-val">${escapeHtml(s.name)} ${escapeHtml(s.lname)}</span></div>
-      <div class="detail-row"><span class="detail-key">تاریخ رزرو/ثبت‌نام</span><span class="detail-val">${DateService.disp(s.date_jalali) || '—'}</span></div>
-      <div class="detail-row"><span class="detail-key">تلفن</span><span class="detail-val">${escapeHtml(s.phone || '—')}</span></div>
-      <div class="detail-row"><span class="detail-key">دسته‌بندی مشتری</span><span class="detail-val">${escapeHtml(s.customer_category || '—')}</span></div>
-      <div class="detail-row"><span class="detail-key">نام مجموعه</span><span class="detail-val">${escapeHtml(s.organization_name || '—')}</span></div>
-      <div class="detail-row"><span class="detail-key">آدرس</span><span class="detail-val">${escapeHtml(s.address || '—')}</span></div>
-      <div class="detail-row"><span class="detail-key">یادداشت</span><span class="detail-val">${escapeHtml(s.note || '—')}</span></div>
-      ${studentExtraInfoRowsHtml(s)}
+      <div class="stu-detail-info-grid">${infoRows}${studentExtraInfoRowsHtml(s)}</div>
+      ${canCompleteInfo ? `<button type="button" class="btn btn-ghost btn-sm stu-detail-complete" onclick="${editAction}">✏️ تکمیل مشخصات</button>` : ''}
     </div>
     ${_studentTodosSectionHtml(id)}
     <section class="detail-section" id="student-timeline">${studentTimelineHtml(id)}</section>
@@ -14806,14 +14822,22 @@ async function openStudentDetail(id) {
       ${payRows}
     </div>
   `, [
-    { label: '📑 صورتحساب', cls: 'btn-ghost', action: `closeModal();openStudentTransactions(${id})` },
-    ...(Number(s.balance) > 0 ? [{ label: 'بله‌پی', cls: 'btn-ghost', action: `closeModal();openBalePaymentRequest({student_id:${id},amount:${Math.round(Number(s.balance)||0)},title:'تسویه مانده'})` }] : []),
-    { label: '✏️ ویرایش', cls: 'btn-ghost', action: `closeModal();openStudentModal(${id})` },
-    { label: '💳 افزودن پرداخت', cls: 'btn-primary', action: `closeModal();openAddPayment(${id})` },
-    { label: `📅 ثبت ${META.sessionSingular || 'جلسه'}`, cls: 'btn-ghost', action: `closeModal();openAddSessionGeneral(${id})` },
-    { label: '⏰ یادآوری پرداخت', cls: 'btn-ghost', action: `closeModal();openAddReminder(${id})` },
-    { label: '🗑 حذف', cls: 'btn-danger', action: `closeModal();deleteStudent(${id})` },
-  ]);
+    { label: '💳 افزودن پرداخت', cls: 'btn-primary', action: paymentAction },
+    ...(canAddSession ? [{ label: '📅 ثبت جلسه', cls: 'btn-ghost', action: sessionAction }] : []),
+    { label: '✏️ ویرایش', cls: 'btn-ghost', action: editAction },
+  ], {
+    overlayClass: 'stu-detail-modal',
+    actionsSuffixHtml: `<details class="stu-detail-more">
+      <summary class="btn btn-ghost">⋯ بیشتر</summary>
+      <div class="stu-detail-more-panel">
+        <button type="button" class="row-menu-item" onclick="closeModal();openAddReminder(${id})">⏰ یادآوری پرداخت</button>
+        <button type="button" class="row-menu-item" onclick="${statementAction}">📑 صورتحساب</button>
+        ${Number(s.balance) > 0 ? `<button type="button" class="row-menu-item" onclick="closeModal();openBalePaymentRequest({student_id:${id},amount:${Math.round(Number(s.balance)||0)},title:'تسویه مانده'})">بله‌پی</button>` : ''}
+        <div class="stu-detail-more-divider" role="separator"></div>
+        <button type="button" class="row-menu-item danger" onclick="closeModal();deleteStudent(${id})">🗑 حذف</button>
+      </div>
+    </details>`,
+  });
 }
 
 
@@ -24378,7 +24402,7 @@ function openModal(title, body, actions = [], opts = {}) {
   _lockModalPageScroll();
   const btns = actions.map(a =>
     `<button class="btn ${escapeHtml(a.cls || '')}" onclick="${a.action}"${a.style ? ` style="${escapeHtml(a.style)}"` : ''}>${typeof a.label === 'string' ? a.label : ''}</button>`
-  ).join('');
+  ).join('') + (opts.actionsSuffixHtml || '');
 
   const fullPage = !!opts.fullPage;
   const closeBtn = fullPage
