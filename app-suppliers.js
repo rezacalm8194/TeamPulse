@@ -4,6 +4,8 @@
 var _suppliersTab = 'catalog';
 var _suppliersCatalogFilter = 'all';
 var _suppliersCatalogSort = 'default';
+var _supCatAddOpen = false;
+var _supCatToolsBound = false;
 window._suppliersBuysHistoryView = window._suppliersBuysHistoryView || { range: 'all' };
 var _suppliersCategoryFilter = '';
 var _suppliersListRenderKey = '';
@@ -82,7 +84,7 @@ function suppliersTabsHtml(tab) {
   const btns = tabs.map(([id, label]) =>
     `<button type="button" class="${active === id ? 'active' : ''}" role="tab" aria-selected="${active === id}" onclick="_tpSuppliersTab('${id}',1)">${label}</button>`
   ).join('');
-  return `<div class="payments-toolbar account-tabs-toolbar">
+  return `<div class="payments-toolbar account-tabs-toolbar sup-main-tabs">
     <div class="payments-segmented" role="tablist" aria-label="تأمین و خدمات">
       ${btns}
     </div>
@@ -116,10 +118,54 @@ function suppliersTopbarHtml(tab, search) {
 }
 
 function _supFocusNewCatalogItem() {
+  _supCatAddOpen = true;
+  const box = document.getElementById('sup-cat-add-box');
+  if (box) box.hidden = false;
   const el = document.getElementById('svc-cat-new-label');
   if (el) {
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.focus();
+  }
+}
+
+function _toggleSupCatAddBox(forceOpen) {
+  _supCatAddOpen = typeof forceOpen === 'boolean' ? forceOpen : !_supCatAddOpen;
+  const box = document.getElementById('sup-cat-add-box');
+  if (box) box.hidden = !_supCatAddOpen;
+  if (_supCatAddOpen) {
+    const el = document.getElementById('svc-cat-new-label');
+    if (el) el.focus();
+  }
+}
+
+function _closeSupCatToolsMenu() {
+  const menu = document.getElementById('sup-cat-tools-menu');
+  if (!menu) return;
+  const pop = menu.querySelector('.sup-tools-popover');
+  const btn = menu.querySelector('.sup-tools-trigger');
+  if (pop) pop.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function _toggleSupCatToolsMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById('sup-cat-tools-menu');
+  if (!menu) return;
+  const pop = menu.querySelector('.sup-tools-popover');
+  const btn = menu.querySelector('.sup-tools-trigger');
+  if (!pop) return;
+  const willOpen = pop.hidden;
+  pop.hidden = !willOpen;
+  if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (!_supCatToolsBound) {
+    _supCatToolsBound = true;
+    document.addEventListener('click', (e) => {
+      const m = document.getElementById('sup-cat-tools-menu');
+      if (m && !m.contains(e.target)) _closeSupCatToolsMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') _closeSupCatToolsMenu();
+    });
   }
 }
 
@@ -779,18 +825,31 @@ async function _renderSuppliersCatalogTab(search) {
     ...(lastBuys.size > 0 && canFinance ? [['lowmargin', `⚠️ سود پایین (${fa(lowMarginCount)})`]] : []),
   ].map(([k, lbl]) => `<button type="button" class="chip${activeFilter === k ? ' active' : ''}" onclick="_setSuppliersCatalogFilter('${k}')">${lbl}</button>`).join('');
 
-  const addBoxHtml = `<div class="sup-cat-add-card" id="sup-cat-add-box">
-    <div class="sup-cat-add-title">➕ افزودن کالا یا خدمت جدید</div>
+  const addBoxVisible = _supCatAddOpen || !PKG_TYPES.length;
+  const addBoxHtml = `<div class="sup-cat-add-card" id="sup-cat-add-box"${addBoxVisible ? '' : ' hidden'}>
+    <div class="sup-cat-add-head">
+      <div class="sup-cat-add-title">➕ افزودن کالا یا خدمت جدید</div>
+      ${PKG_TYPES.length ? '<button type="button" class="btn btn-ghost btn-sm sup-cat-add-close" aria-label="بستن کادر افزودن" title="بستن" onclick="_toggleSupCatAddBox(false)">×</button>' : ''}
+    </div>
     <div class="service-price-add sup-cat-add-row">
-      <input class="form-input" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
-      <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)">
-      ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
-      ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
-      <div class="service-price-amount">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" placeholder="قیمت (${escapeHtml(mainCur)})">
+      <input class="form-input sup-cat-add-name" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
+      <div class="service-price-amount sup-cat-add-price">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
       </div>
-      <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ">
-      <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
+      <div class="sup-cat-add-kind">
+        ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
+      </div>
+      <div class="sup-cat-add-unit">
+        ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
+      </div>
+      <div class="sup-sku-field-wrap">
+        <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)">
+        <button type="button" class="btn btn-ghost btn-sm sup-sku-gen-btn" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="fillSmartSkuForNewItem()">✨</button>
+      </div>
+      <div class="sup-cat-add-submit">
+        <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ">
+        <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
+      </div>
     </div>
   </div>`;
 
@@ -838,7 +897,10 @@ async function _renderSuppliersCatalogTab(search) {
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<span class="sup-cat-lock" title="در سوابق فروش استفاده شده">🔒</span>'}
       <div class="sup-cat-meta-bar">
         ${kindBadge}
-        <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
+        <span class="sup-sku-inline-wrap">
+          <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
+          ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
+        </span>
         ${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${quickBuyBtn}
       </div>
       ${marginState.html}
@@ -877,13 +939,22 @@ async function _renderSuppliersCatalogTab(search) {
         <div class="chip-bar sup-cat-chips">${filterChips}</div>
         <div class="sup-cat-tools">
           <select class="form-select sup-cat-sort" aria-label="مرتب‌سازی کالاها و خدمات" onchange="_setSuppliersCatalogSort(this.value)">${sortOpts}</select>
-          <button type="button" class="btn btn-primary btn-sm" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
-          ${canFinance ? '<button type="button" class="btn btn-ghost btn-sm sup-ai-advisor-btn" onclick="openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>' : ''}
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود اکسل</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
-          ${canFinance && typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}
-          <button type="button" class="btn btn-ghost btn-sm" onclick="_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
+          <button type="button" class="btn btn-primary btn-sm sup-cat-bulk-btn" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
+          <div class="sup-tools-menu" id="sup-cat-tools-menu">
+            <button type="button" class="btn btn-ghost btn-sm sup-tools-trigger" aria-haspopup="true" aria-expanded="false" onclick="_toggleSupCatToolsMenu(event)">⋯ ابزارها ▾</button>
+            <div class="sup-tools-popover" role="menu" hidden>
+              ${canFinance ? `<div class="sup-tools-group-label">قیمت‌گذاری</div>
+              <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
+              ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
+              <div class="sup-tools-group-label">اکسل و اشتراک</div>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
+              <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🏷 کدگذاری هوشمند موارد بدون کد</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
+            </div>
+          </div>
         </div>
       </div>
       ${addBoxHtml}
