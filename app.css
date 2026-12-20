@@ -6445,10 +6445,16 @@ body { top: 0 !important; }
 .scn-pin.has-pin { opacity:1; }
 .scn-pin:hover,.scn-pin:focus-visible { opacity:1; }
 .session-column-header .session-fu-badge { cursor:pointer; border-radius:20px; padding:1px 7px; font-size:11px; font-weight:700; }
-.student-pinned-note { position:sticky; top:0; z-index:2; background:var(--bg2); border:1px solid var(--amber); border-inline-start:4px solid var(--amber); padding:12px; border-radius:8px; }
-.student-pinned-note p { white-space:pre-wrap; overflow-wrap:anywhere; max-height:18vh; overflow:auto; margin:8px 0; }
-.student-pinned-note .btn { min-height:44px; }
-.modal-body:has(.student-pinned-note) { scroll-padding-top:calc(18vh + 110px); }
+.student-pinned-note { position:sticky; inset-block-start:0; z-index:2; background:var(--bg2); border:1px solid var(--amber); border-inline-start:4px solid var(--amber); padding-block:12px; padding-inline:12px; border-radius:8px; }
+.student-pinned-note p { white-space:pre-wrap; overflow-wrap:anywhere; max-block-size:18vh; overflow:auto; margin-block:8px; }
+.student-pinned-note .btn { min-block-size:44px; }
+.student-pinned-note.is-empty {
+  position:static; display:flex; align-items:center; justify-content:space-between;
+  gap:6px; min-block-size:40px; padding-block:3px; padding-inline:10px;
+  font-size:12px; white-space:nowrap; border-color:var(--border2); border-inline-start-color:var(--amber);
+}
+.student-pinned-note.is-empty .btn { min-block-size:30px; flex:none; }
+.modal-body:has(.student-pinned-note:not(.is-empty)) { scroll-padding-block-start:calc(18vh + 110px); }
 .student-timeline { list-style:none; margin:12px 6px; padding:0 16px 0 0; border-inline-start:2px solid var(--border2); }
 .student-timeline li { position:relative; padding:0 0 18px; overflow-wrap:anywhere; }
 .student-timeline li::before { content:''; position:absolute; inset-inline-start:-22px; top:6px; width:10px; height:10px; border-radius:50%; background:var(--accent); }
@@ -7540,8 +7546,59 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 
 /* پرونده‌ها (۱۴۰۵/۰۹/۲۰): دکمه سریع خرید و چیپ‌های دسته‌بندی */
 .stu-table-actions{display:flex;align-items:center;gap:6px;justify-content:center}
-.stu-quick-buy{white-space:nowrap;padding:4px 9px;font-size:11.5px;min-height:30px;flex-shrink:0}
-.mstu-top .stu-quick-buy{margin-inline-start:auto}
+.stu-quick-buy, .stu-quick-session { white-space:nowrap; padding-block:4px; padding-inline:9px; font-size:11.5px; min-block-size:30px; flex-shrink:0; }
+.stu-detail-quickbar {
+  display:flex; align-items:center; gap:6px; overflow-x:auto;
+  margin-block:8px 12px; padding-block:2px;
+}
+.stu-detail-quickbar .btn { flex:none; white-space:nowrap; min-block-size:36px; }
+.stu-detail-info { padding-block:12px; padding-inline:14px; }
+.stu-detail-info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; }
+.stu-detail-info-grid .detail-row {
+  gap:8px; align-items:baseline; min-inline-size:0; padding-block:5px;
+  padding-inline:0; border-block-end:1px solid var(--border);
+}
+.stu-detail-info-grid .detail-val { min-inline-size:0; overflow-wrap:anywhere; text-align:end; }
+.stu-detail-complete { margin-block-start:8px; }
+.stu-detail-modal .modal-actions { flex-direction:row; flex-wrap:nowrap; z-index:4; }
+.stu-detail-modal .modal-actions .btn {
+  flex:none; min-inline-size:0; min-block-size:38px; justify-content:center;
+  padding-block:8px; padding-inline:12px; white-space:nowrap;
+}
+.stu-detail-more { position:relative; margin-inline-start:auto; }
+.stu-detail-more summary { list-style:none; cursor:pointer; }
+.stu-detail-more summary::-webkit-details-marker { display:none; }
+.stu-detail-more[open] summary { background:var(--bg3); color:var(--text); }
+.stu-detail-more:not([open]) .stu-detail-more-panel { display:none; }
+.stu-detail-more-panel {
+  position:absolute; inset-inline-end:0; inset-block-end:calc(100% + 6px);
+  min-inline-size:10rem; padding-block:5px; padding-inline:5px;
+  background:var(--bg3); border:1px solid var(--border2); border-radius:9px;
+  box-shadow:0 8px 24px rgb(0 0 0 / 35%);
+}
+.stu-detail-more-panel .row-menu-item {
+  inline-size:100%; border:0; font-family:inherit; text-align:start;
+  min-block-size:36px; padding-block:7px; padding-inline:9px;
+}
+.stu-detail-more-panel .row-menu-item:not(:hover) { background:transparent; }
+.stu-detail-more-divider { border-block-start:1px solid var(--border2); margin-block:4px; }
+@media (max-width:768px) {
+  .mstu-top:has(.stu-table-actions-record) { flex-wrap:wrap; row-gap:6px; }
+  .mstu-top .stu-table-actions-record { flex:0 0 100%; justify-content:flex-end; }
+  .stu-table-actions-record .row-menu-btn { inline-size:32px; block-size:34px; }
+  .stu-table-actions-record :is(.stu-quick-buy,.stu-quick-session) { min-block-size:34px; }
+  .stu-detail-quickbar { gap:4px; }
+  .stu-detail-quickbar .btn { padding-inline:3px; min-block-size:40px; }
+  .stu-detail-info-grid { grid-template-columns:minmax(0,1fr); }
+  .student-pinned-note.is-empty { padding-inline:8px; font-size:11.5px; }
+  .stu-detail-modal .modal-actions { gap:4px; }
+  .stu-detail-modal .modal-actions .btn { min-block-size:42px; padding-inline:5px; font-size:11px; }
+}
+@media (max-width:380px) {
+  body:not(.modal-keyboard-open) .modal-overlay.open.stu-detail-modal .modal-actions { padding-inline:5px !important; }
+  .stu-detail-modal .modal-actions { gap:2px; flex-wrap:wrap; }
+  .stu-detail-modal .modal-actions .btn { padding-inline:3px; }
+}
 .stu-cat-chips{margin-top:8px;align-items:center;flex-wrap:wrap}
 .stu-cat-label{font-size:11px;color:var(--text3);margin-inline-end:2px}
 .stu-cat-chips .chip-count{opacity:.6;font-size:10px;margin-inline-start:3px}
