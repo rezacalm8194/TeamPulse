@@ -284,3 +284,26 @@ test('smart SKU generator produces sequential unique codes by kind or custom pre
   assert.match(css, /\.sup-tools-popover/);
   assert.match(css, /\.service-price-add\.sup-cat-add-row/);
 });
+
+test('optional catalog item image validator stays lightweight/safe and bulk kind multi-select is wired', () => {
+  const ctx = vm.createContext({});
+  for (const fn of ['_pkgTypeImage', '_pkgTypeImagePatch']) {
+    vm.runInContext(functionText(appJs, fn), ctx);
+  }
+  const tinyWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  assert.equal(ctx._pkgTypeImage(tinyWebp), tinyWebp);
+  assert.equal(ctx._pkgTypeImage('javascript:alert(1)'), '');
+  assert.equal(ctx._pkgTypeImage('data:image/svg+xml;base64,PHN2Zz4='), '');
+  assert.equal(ctx._pkgTypeImage('data:image/jpeg;base64,' + 'A'.repeat(50000)), '');
+  assert.equal(Object.prototype.hasOwnProperty.call(ctx._pkgTypeImagePatch({}), 'image'), false);
+  assert.equal(ctx._pkgTypeImagePatch({ image: '' }).image, '');
+  assert.equal(ctx._pkgTypeImagePatch({ image: tinyWebp }).image, tinyWebp);
+
+  assert.match(financeJs, /function openCatalogItemMediaModal/);
+  assert.match(financeJs, /async function saveServiceProductImage/);
+  assert.match(suppliersJs, /async function _applySupCatBulkKind/);
+  assert.match(suppliersJs, /_toggleSupCatSelect\(/);
+  assert.match(suppliersJs, /openCatalogItemMediaModal\(/);
+  assert.match(css, /\.sup-cat-bulk-bar/);
+  assert.match(css, /\.sup-cat-thumb/);
+});
