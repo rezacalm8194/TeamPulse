@@ -9494,10 +9494,15 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .sup-rank-reasons { font-size: .78rem; color: var(--text2); }
 
 /* Suppliers section clean sub-tabs */
-.sup-section-subtabs { display: flex; align-items: center; justify-content: center; gap: .4rem; margin-block-start: -.25rem; margin-block-end: .85rem; overflow-x: auto; padding-block-end: .15rem; }
+.sup-section-subtabs { display: flex; align-items: center; justify-content: flex-start; gap: .4rem; margin-block-start: -.25rem; margin-block-end: .85rem; overflow-x: auto; padding-block-end: .15rem; }
 .sup-subtab-btn { display: inline-flex; align-items: center; gap: .3rem; padding-block: .36rem; padding-inline: .85rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg2); color: var(--text2); font-size: .8rem; font-family: inherit; cursor: pointer; white-space: nowrap; flex: 0 0 auto; transition: border-color .15s, background .15s, color .15s; }
 .sup-subtab-btn:hover { border-color: var(--primary); color: var(--text); }
 .sup-subtab-btn.active { background: rgba(124, 92, 255, .18); border-color: var(--primary); color: var(--text); font-weight: 700; }
+.sup-subtab-btn .pl-badge:empty { display: none; }
+.sup-pay-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.sup-empty-cta { display: flex; flex-direction: column; align-items: center; gap: .55rem; padding-block: 2.2rem; padding-inline: 1rem; text-align: center; }
+.sup-empty-cta strong { font-size: .95rem; color: var(--text); }
+.sup-empty-cta p { margin-block: 0; max-inline-size: 28rem; font-size: .82rem; color: var(--text3); line-height: 1.6; }
 
 /* Suppliers tab professional KPI & toolbar */
 .sup-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .65rem; margin-block-end: .85rem; }
