@@ -2473,7 +2473,10 @@ async function _paintDashboard(syncing) {
       <h3 class="finance-dash-title">وضعیت مالی</h3>
       <div class="finance-dash-period">${escapeHtml(currentMonthLabel||'ماه جاری')}${syncing ? '<span class="finance-dash-syncing"> · در حال به‌روزرسانی…</span>' : ''}</div>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      ${(typeof _teamCan !== 'function' || _teamCan('payments')) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceDestination('cheques')">🧾 چک‌ها${typeof _pendingChequesCount === 'function' && _pendingChequesCount() ? ` <span class="badge">${fa(_pendingChequesCount())}</span>` : ''}</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
+    </div>
   </div>
   ${_dashboardQuickActionsHtml()}
   ${_financeImportUndoBanner()}
