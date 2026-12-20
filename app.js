@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd143c5f960';
+const TP_ASSET_V = 'tp04fdf60497';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1873,6 +1873,186 @@ function _partyImportTotals(rows) {
   }
   out.net = out.debit - out.credit;
   return out;
+}
+
+// ── فاز ۳ انبار: بارکد ─────────────────────────────────────────────────
+// بارکد با sku کالا مقایسه می‌شود؛ بدون حساسیت به حروف بزرگ/کوچک، فاصله و ارقام فارسی.
+function _skuKey(v) {
+  return String(v == null ? '' : v)
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[\s\u200c\u200e\u200f]+/g, '')
+    .toLowerCase();
+}
+
+function _findProductBySku(code, types) {
+  const key = _skuKey(code);
+  if (!key) return null;
+  const list = types || (typeof _db !== 'undefined' ? _db?.package_types : null) || [];
+  return list.find(pt => pt && !pt.archived && _skuKey(pt.sku) === key) || null;
+}
+
+// رفتار مشترک اسکن در فاکتور و خرید: اگر کالا در ردیف‌ها بود +۱، وگرنه ردیف تازه.
+function _addScannedLine(lines, pt, unitPrice) {
+  const list = Array.isArray(lines) ? lines : [];
+  const hit = list.find(line => line && String(line.type_id) === String(pt.id));
+  if (hit) {
+    hit.qty = Math.round(((Number(hit.qty) || 0) + 1) * 1000) / 1000;
+    return { lines: list, line: hit, increased: true };
+  }
+  const line = { type_id: pt.id, name: pt.label || '', qty: 1, unit_price: Number(unitPrice) || 0 };
+  list.push(line);
+  return { lines: list, line, increased: false };
+}
+
+// اسکنر: پنجره جدا (نه openModal) تا فرم فاکتور یا خریدی که باز است پاک نشود.
+const _TP_BARCODE_FORMATS = ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'qr_code'];
+let _tpScanStream = null;
+let _tpScanTimer = 0;
+let _tpScanOnDetect = null;
+
+function _stopBarcodeCamera() {
+  if (_tpScanTimer) { clearTimeout(_tpScanTimer); _tpScanTimer = 0; }
+  if (_tpScanStream) {
+    _tpScanStream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* already stopped */ } });
+    _tpScanStream = null;
+  }
+  const video = document.getElementById('tp-scan-video');
+  if (video) { try { video.pause(); } catch (e) { /* */ } video.srcObject = null; }
+}
+
+function closeBarcodeScanner() {
+  _stopBarcodeCamera();
+  _tpScanOnDetect = null;
+  document.getElementById('tp-scan-overlay')?.remove();
+  document.removeEventListener('keydown', _barcodeScannerEsc, true);
+}
+
+function _barcodeScannerEsc(event) {
+  if (event.key === 'Escape' && document.getElementById('tp-scan-overlay')) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeBarcodeScanner();
+  }
+}
+
+function _barcodeDetected(code) {
+  const value = String(code || '').trim();
+  if (!value) return;
+  const handler = _tpScanOnDetect;
+  closeBarcodeScanner();
+  if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* */ } }
+  if (typeof handler === 'function') handler(value);
+}
+
+function _submitBarcodeInput() {
+  const input = document.getElementById('tp-scan-input');
+  if (!input || !input.value.trim()) { input?.focus(); return; }
+  _barcodeDetected(input.value);
+}
+
+async function openBarcodeScannerModal({ onDetect, title } = {}) {
+  closeBarcodeScanner();
+  _tpScanOnDetect = onDetect || null;
+  const canCamera = typeof window.BarcodeDetector === 'function' && !!navigator.mediaDevices?.getUserMedia;
+  const wrap = document.createElement('div');
+  wrap.id = 'tp-scan-overlay';
+  wrap.className = 'tp-scan-overlay';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-label', title || 'اسکن بارکد');
+  wrap.innerHTML = `<div class="tp-scan-box">
+      <div class="tp-scan-head"><strong>${escapeHtml(title || '📷 اسکن بارکد')}</strong>
+        <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="closeBarcodeScanner()">✕</button></div>
+      ${canCamera ? '<div class="tp-scan-view"><video id="tp-scan-video" playsinline muted autoplay></video><span class="tp-scan-frame" aria-hidden="true"></span></div>' : ''}
+      <p class="tp-scan-status" id="tp-scan-status" role="status">${canCamera ? 'دوربین را روی بارکد نگه دار…' : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
+      <div class="tp-scan-manual">
+        <input class="form-input" id="tp-scan-input" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="بارکدخوان یا تایپ دستی + Enter" aria-label="بارکد">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_submitBarcodeInput()">تأیید</button>
+      </div>
+    </div>`;
+  wrap.addEventListener('click', event => { if (event.target === wrap) closeBarcodeScanner(); });
+  document.body.appendChild(wrap);
+  document.addEventListener('keydown', _barcodeScannerEsc, true);
+  const input = document.getElementById('tp-scan-input');
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); _submitBarcodeInput(); }
+  });
+  if (!canCamera) { input.focus(); return; }
+  const status = document.getElementById('tp-scan-status');
+  try {
+    let formats = _TP_BARCODE_FORMATS;
+    try {
+      const supported = await window.BarcodeDetector.getSupportedFormats?.();
+      if (Array.isArray(supported) && supported.length) formats = _TP_BARCODE_FORMATS.filter(f => supported.includes(f));
+    } catch (e) { /* use defaults */ }
+    const detector = new window.BarcodeDetector({ formats: formats.length ? formats : _TP_BARCODE_FORMATS });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    const video = document.getElementById('tp-scan-video');
+    if (!video || !document.getElementById('tp-scan-overlay')) { stream.getTracks().forEach(t => t.stop()); return; }
+    _tpScanStream = stream;
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+    const tick = async () => {
+      _tpScanTimer = 0;
+      if (!_tpScanStream || !document.getElementById('tp-scan-video')) return;
+      try {
+        if (video.readyState >= 2) {
+          const found = await detector.detect(video);
+          const code = found?.find(r => r?.rawValue)?.rawValue;
+          if (code) { _barcodeDetected(code); return; }
+        }
+      } catch (e) { /* next frame */ }
+      if (_tpScanStream) _tpScanTimer = setTimeout(tick, 250);
+    };
+    tick();
+  } catch (err) {
+    _stopBarcodeCamera();
+    document.querySelector('#tp-scan-overlay .tp-scan-view')?.remove();
+    if (status) status.textContent = err?.name === 'NotAllowedError'
+      ? 'اجازه دوربین داده نشد؛ بارکدخوان را بزن یا کد را تایپ کن.'
+      : 'دوربین در دسترس نیست؛ بارکدخوان را بزن یا کد را تایپ کن.';
+    input.focus();
+  }
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  // برنامه که پس‌زمینه رفت، دوربین روشن نماند.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && _tpScanStream) closeBarcodeScanner(); });
+  window.addEventListener('pagehide', () => { if (_tpScanStream) closeBarcodeScanner(); });
+}
+
+// فاکتور فروش: هر اسکن، کالای هم‌کد را اضافه می‌کند یا تعدادش را +۱ می‌کند.
+async function addInvoiceLineByBarcode(code) {
+  const t = _invoiceText;
+  const pt = _findProductBySku(code);
+  if (!pt) { showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error'); return; }
+  const container = document.getElementById('invoice-lines');
+  if (!container) return;
+  const same = [...container.querySelectorAll('[data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
+  if (same) {
+    const quantity = same.closest('fieldset')?.querySelector('[data-invoice-line="quantity"]');
+    const before = invoiceQuantityThousandths(quantity?.value);
+    if (quantity && before !== null) {
+      quantity.value = _invoiceQuantityInput(Number(before + 1000n) / 1000);
+      refreshInvoiceTotals();
+      showToast(`${pt.label} × ${fa(Number(before + 1000n) / 1000)}`, 'success');
+    }
+    return;
+  }
+  let fieldset = [...container.children].find(fs => {
+    const input = fs.querySelector('[data-invoice-line="type_id"]');
+    return input && !input.dataset.selected && !input.value.trim();
+  });
+  if (!fieldset) { addInvoiceLine(); fieldset = container.lastElementChild; }
+  const input = fieldset?.querySelector('[data-invoice-line="type_id"]');
+  if (!input) return;
+  await selectInvoiceLookup(input, pt.id);
+  showToast(`${pt.label} ${t('اضافه شد', 'added')} ✓`, 'success');
+}
+
+function scanInvoiceBarcode() {
+  openBarcodeScannerModal({ title: _invoiceText('📷 اسکن بارکد کالا', '📷 Scan product barcode'), onDetect: addInvoiceLineByBarcode });
 }
 
 function _pkgTypeCategory(v) {
@@ -24615,6 +24795,7 @@ async function openStaffShifts(staff, before) {
 }
 
 function closeModal() {
+  if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   _resetSessionTimer();
   closeDatePicker();
@@ -39049,6 +39230,11 @@ function _bindInvoiceLookups(form) {
     const input = lookup(event);
     if (!input) return;
     const list = document.getElementById(input.id + '-options');
+    // بارکدخوان سخت‌افزاری کد را تایپ می‌کند و Enter می‌زند؛ sku دقیق همان کالا را انتخاب می‌کند.
+    if (event.key === 'Enter' && input.dataset.invoiceLookup === 'product' && !input.dataset.selected && typeof _findProductBySku === 'function') {
+      const bySku = _findProductBySku(input.value);
+      if (bySku) { event.preventDefault(); selectInvoiceLookup(input, bySku.id, true); return; }
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       _moveInvoiceLookup(input, event.key === 'ArrowDown' ? 1 : -1);
@@ -39154,6 +39340,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     </div>
     <div id="invoice-lines" oninput="refreshInvoiceTotals()"></div>
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
+    <button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanInvoiceBarcode()" title="${t('اسکن بارکد', 'Scan barcode')}" aria-label="${t('اسکن بارکد', 'Scan barcode')}">📷 ${t('بارکد', 'Barcode')}</button>
     <div class="form-grid invoice-pay-grid">
       <div class="form-group full">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}
         <div class="invoice-initial-chips">

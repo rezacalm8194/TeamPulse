@@ -107,13 +107,15 @@ function supplierAccountTabsHtml(tab) {
 function suppliersTopbarHtml(tab, search) {
   if (tab === 'catalog') {
     return `${suppliersInlineSearchHtml(search, 'جستجو در کالاها و خدمات…')}
+      <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
       <button class="btn btn-primary" type="button" onclick="_supFocusNewCatalogItem()"><span class="btn-icon">+</span><span> کالا / خدمت جدید</span></button>`;
   }
   if (tab === 'suppliers') {
     return `${suppliersInlineSearchHtml(search, 'جستجو با نام تامین‌کننده…')}
       <button class="btn btn-primary" type="button" onclick="openAddSupplierStudent()"><span class="btn-icon">+</span><span> تامین‌کننده جدید</span></button>`;
   }
-  if (tab === 'stock') return suppliersInlineSearchHtml(search, 'جستجو در کالاهای انبار…');
+  if (tab === 'stock') return `${suppliersInlineSearchHtml(search, 'جستجو در کالاهای انبار…')}
+      <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>`;
   if (tab === 'buys' || tab === 'payments' || tab === 'debts') {
     const ph = tab === 'payments' ? 'جستجو در پرداخت‌ها…' : tab === 'buys' ? 'جستجو در خریدها…' : 'جستجو در بدهی‌ها…';
     return suppliersInlineSearchHtml(search, ph);
@@ -1253,6 +1255,7 @@ async function renderSuppliers(search) {
   }
 
   setContent(html);
+  if (typeof _highlightScannedRow === 'function') _highlightScannedRow();
   if (tab === 'debts' || tab === 'payments') {
     _tpEnsureChunk('app-partylinks.js').then(() => window._plUpdateSupplierInboxCount?.()).catch(() => {});
   }
@@ -1463,7 +1466,13 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
   const sid = supplierId || suppliers[0].id;
   const supplier = suppliers.find(s => String(s.id) === String(sid)) || suppliers[0];
   let defaultItems = [{ name: '', qty: 1, unit_price: '' }];
-  if (!editing && preset?.type_id != null) {
+  if (!editing && Array.isArray(preset?.items) && preset.items.length) {
+    defaultItems = preset.items.map(it => {
+      const pt = it?.type_id != null ? (_db.package_types || []).find(t => String(t.id) === String(it.type_id)) : null;
+      return { ...(pt ? { type_id: pt.id } : {}), name: it?.name || pt?.label || '', unit: it?.unit || pt?.unit || 'count',
+        qty: Number(it?.qty) > 0 ? Number(it.qty) : 1, unit_price: Number(it?.unit_price) > 0 ? Number(it.unit_price) : '' };
+    });
+  } else if (!editing && preset?.type_id != null) {
     const pt = (_db.package_types || []).find(t => String(t.id) === String(preset.type_id));
     if (pt) {
       defaultItems = [{ type_id: pt.id, name: pt.label || '', unit: pt.unit || 'count', unit_label: pt.unit_label || '', qty: 1, unit_price: '' }];
@@ -1507,7 +1516,8 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       <div class="form-group full">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
           <label class="form-label" style="margin:0">اقلام خرید</label>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="_addSupplierPurchaseItemRow()">+ ردیف</button>
+          <span class="sp-items-actions"><button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanSupplierPurchaseBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷 بارکد</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_addSupplierPurchaseItemRow()">+ ردیف</button></span>
         </div>
         <div id="sp-items" data-purchase="${editing ? Number(purchaseId) : ''}">${itemsHtml}</div>
       </div>
@@ -2313,8 +2323,240 @@ async function _renderSuppliersStockTab(search) {
           <button type="button" class="chip${filter === 'all' ? ' active' : ''}" onclick="_setSuppliersStockFilter('all')">همه (${fa(summary.tracked)})</button>
           <button type="button" class="chip${filter === 'alert' ? ' active' : ''}" onclick="_setSuppliersStockFilter('alert')">⚠️ رو به اتمام / ناموجود (${fa(summary.low + summary.out)})</button>
         </div>
+        <div class="stock-tools">
+          ${summary.low + summary.out > 0 && showBuy ? '<button type="button" class="btn btn-primary btn-sm" onclick="openLowStockReorderModal()">🛒 سفارش خرید کم‌موجودی‌ها</button>' : ''}
+          ${summary.tracked > 0 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkStocktakeModal()">📋 انبارگردانی سریع</button>' : ''}
+        </div>
       </div>
       <div class="stock-list">${listHtml}</div>
       ${candidatesHtml}
     </div>`;
+}
+
+// ── فاز ۳ انبار: سفارش خرید کم‌موجودی‌ها، انبارگردانی سریع، اسکن بارکد ──
+function _reorderSuggestQty(pt) {
+  const min = Number(pt?.min_stock) || 0;
+  const qty = Number(pt?.stock_qty) || 0;
+  return Math.max(1, Math.ceil((min > 0 ? min * 2 : 5) - Math.max(0, qty)));
+}
+
+// کالاهای رو به اتمام / ناموجود، گروه‌بندی‌شده بر اساس تأمین‌کننده پیش‌فرض.
+// supplierMap: خروجی _productSupplierSummaryMap؛ prices: Map شناسه کالا → { price }.
+function _lowStockReorderGroups(types, supplierMap, prices) {
+  const groups = new Map();
+  for (const pt of types || []) {
+    if (!pt || pt.track_stock !== true) continue;
+    const qty = Number(pt.stock_qty) || 0;
+    const min = Number(pt.min_stock) || 0;
+    if (!(qty <= 0 || (min > 0 && qty <= min))) continue;
+    const sup = supplierMap && typeof supplierMap.get === 'function' ? supplierMap.get(String(pt.id)) : null;
+    const supplierId = sup?.defaultSupplierId ?? null;
+    const key = supplierId == null ? '' : String(supplierId);
+    if (!groups.has(key)) groups.set(key, { supplierId, supplierName: supplierId == null ? 'بدون تأمین‌کننده مشخص' : (sup?.mostFrequent?.name || ''), items: [] });
+    const info = prices && typeof prices.get === 'function' ? prices.get(String(pt.id)) : null;
+    const price = Number(info?.price) || Number(pt.buy_price) || 0;
+    groups.get(key).items.push({ type_id: pt.id, name: pt.label || '', unit: pt.unit || 'count', stock: qty, min, qty: _reorderSuggestQty(pt), unit_price: price });
+  }
+  return [...groups.values()]
+    .map(g => ({ ...g, items: g.items.sort((a, b) => a.stock - b.stock || String(a.name).localeCompare(String(b.name), 'fa')) }))
+    .sort((a, b) => (a.supplierId == null) - (b.supplierId == null) || b.items.length - a.items.length);
+}
+
+// counts: Map/Object شناسه کالا → متن واردشده. خالی، نامعتبر و بدون اختلاف رد می‌شود.
+function _bulkStocktakePlan(types, counts) {
+  const get = id => (counts && typeof counts.get === 'function' ? counts.get(String(id)) : counts?.[String(id)]);
+  const plan = [];
+  for (const pt of types || []) {
+    if (!pt || pt.track_stock !== true) continue;
+    const raw = get(pt.id);
+    if (raw == null || String(raw).trim() === '') continue;
+    const counted = typeof _stockParseQty === 'function' ? _stockParseQty(raw) : Number(raw);
+    if (!Number.isFinite(counted) || counted < 0) continue;
+    const before = Math.round((Number(pt.stock_qty) || 0) * 1000) / 1000;
+    const diff = Math.round((counted - before) * 1000) / 1000;
+    if (!diff) continue;
+    plan.push({ type_id: pt.id, before, counted: Math.round(counted * 1000) / 1000, diff });
+  }
+  return plan;
+}
+
+function _applyBulkStocktake(plan, batchId, note) {
+  const moves = [];
+  for (const row of plan || []) {
+    const move = _recordStockMove(row.type_id, row.diff, { reason: 'adjust', ref_type: 'stocktake', ref_id: batchId, note: note || 'انبارگردانی سریع' });
+    if (move) moves.push(move);
+  }
+  return moves;
+}
+
+function _stockPricesForReorder() {
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  if (!canFinance) return { canFinance, prices: new Map() };
+  const prices = typeof _lastPurchasePrices === 'function' ? new Map(_lastPurchasePrices()) : new Map();
+  return { canFinance, prices };
+}
+
+async function openLowStockReorderModal() {
+  try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'purchases']); } catch (e) { /* offline */ }
+  const { canFinance, prices } = _stockPricesForReorder();
+  const groups = _lowStockReorderGroups(_db.package_types || [], _productSupplierSummaryMap(_db.purchases || [], _db.students || []), prices);
+  window._tpReorderGroups = groups;
+  if (!groups.length) { showToast('کالای رو به اتمام یا ناموجودی نیست ✓', 'success'); return; }
+  const body = `<div class="reorder-wrap">
+    <p class="reorder-intro">تعداد پیشنهادی تا دو برابر نقطه سفارش است (بدون نقطه سفارش: ۵ عدد). عددها را عوض کن و برای هر تأمین‌کننده «ساخت خرید» را بزن؛ ذخیره نهایی در فرم خرید با خودت است.</p>
+    ${groups.map((g, gi) => `<section class="reorder-group">
+      <div class="reorder-group-head">
+        <strong>${g.supplierId == null ? '❔' : '🏭'} ${escapeHtml(g.supplierName || 'تأمین‌کننده')}</strong>
+        <small>${fa(g.items.length)} کالا</small>
+        ${_suppliersModuleOn() ? `<button type="button" class="btn btn-primary btn-sm" onclick="_createReorderPurchase(${gi})">+ ساخت خرید برای این تأمین‌کننده</button>` : ''}
+      </div>
+      <div class="reorder-items">${g.items.map((it, ii) => {
+        const pt = (_db.package_types || []).find(t => String(t.id) === String(it.type_id));
+        return `<div class="reorder-item">
+          <div class="reorder-item-main"><span class="reorder-item-name">${escapeHtml(it.name)}</span>
+            <small>${pt ? _stockBadgeHtml(pt) : ''}${it.min ? ` · نقطه سفارش ${fa(it.min)}` : ''}${canFinance && it.unit_price ? ` · آخرین خرید ${fmt(it.unit_price)}` : ''}</small></div>
+          <label class="reorder-qty"><span>سفارش</span>
+            <input class="form-input" type="number" min="0" step="any" inputmode="decimal" data-ro-group="${gi}" data-ro-item="${ii}" value="${it.qty}"></label>
+        </div>`;
+      }).join('')}</div>
+    </section>`).join('')}
+  </div>`;
+  openModal('🛒 سفارش خرید کم‌موجودی‌ها', body, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function _createReorderPurchase(groupIndex) {
+  const group = (window._tpReorderGroups || [])[groupIndex];
+  if (!group) return;
+  const items = group.items.map((it, ii) => {
+    const input = document.querySelector(`[data-ro-group="${groupIndex}"][data-ro-item="${ii}"]`);
+    const qty = typeof _stockParseQty === 'function' ? _stockParseQty(input?.value) : Number(input?.value);
+    return { type_id: it.type_id, name: it.name, unit: it.unit, qty: Number.isFinite(qty) ? qty : it.qty, unit_price: it.unit_price || '' };
+  }).filter(it => it.qty > 0);
+  if (!items.length) { showToast('تعداد سفارش همه اقلام صفر است', 'error'); return; }
+  return openSupplierPurchaseModal(group.supplierId, null, { items });
+}
+
+function openBulkStocktakeModal() {
+  const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true)
+    .sort((a, b) => String(a.label || '').localeCompare(String(b.label || ''), 'fa'));
+  if (!tracked.length) { showToast('هنوز کالایی تحت پیگیری موجودی نیست', 'error'); return; }
+  const body = `<div class="stocktake-wrap">
+    <p class="reorder-intro">عدد شمارش واقعی را فقط برای کالاهایی که شمردی وارد کن؛ ردیف‌های خالی دست نمی‌خورند.</p>
+    <input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام یا کد کالا…" oninput="_filterBulkStocktake(this.value)">
+    <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => `<div class="stocktake-row" data-st-row="${pt.id}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''}`.toLowerCase())}">
+        <div class="stocktake-name"><strong>${escapeHtml(pt.label)}</strong><small>سیستم: ${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</small></div>
+        <input class="form-input stocktake-input" type="number" step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
+        <span class="stocktake-diff" data-st-diff="${pt.id}"></span>
+      </div>`).join('')}</div>
+    <input class="form-input" id="stocktake-note" maxlength="200" placeholder="یادداشت (اختیاری) — مثلاً: انبارگردانی پایان ماه">
+    <p class="stocktake-summary" id="stocktake-summary" role="status">هنوز عددی وارد نشده</p>
+  </div>`;
+  openModal('📋 انبارگردانی سریع', body, [
+    { label: 'ثبت انبارگردانی', cls: 'btn-primary', action: 'saveBulkStocktake()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function _filterBulkStocktake(q) {
+  const key = String(q || '').trim().toLowerCase();
+  document.querySelectorAll('#stocktake-list .stocktake-row').forEach(row => {
+    row.hidden = !!key && !String(row.dataset.stKey || '').includes(key);
+  });
+}
+
+function _bulkStocktakeCounts() {
+  const counts = new Map();
+  document.querySelectorAll('#stocktake-list .stocktake-input').forEach(input => counts.set(String(input.dataset.stId), input.value));
+  return counts;
+}
+
+function _onBulkStocktakeInput(input) {
+  const diffEl = document.querySelector(`[data-st-diff="${input.dataset.stId}"]`);
+  const raw = String(input.value || '').trim();
+  const counted = raw === '' ? NaN : _stockParseQty(raw);
+  const diff = Number.isFinite(counted) ? Math.round((counted - Number(input.dataset.stBefore || 0)) * 1000) / 1000 : NaN;
+  if (diffEl) {
+    diffEl.className = 'stocktake-diff' + (Number.isFinite(diff) && diff ? (diff > 0 ? ' is-plus' : ' is-minus') : '');
+    diffEl.textContent = !Number.isFinite(diff) ? '' : diff ? `${diff > 0 ? '+' : ''}${fa(diff)}` : '✓';
+    diffEl.setAttribute('dir', 'ltr');
+  }
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts());
+  const summary = document.getElementById('stocktake-summary');
+  if (summary) summary.textContent = plan.length ? `${fa(plan.length)} کالا اختلاف دارد و اصلاح می‌شود.` : 'اختلافی برای ثبت نیست';
+}
+
+async function saveBulkStocktake() {
+  if (typeof _stockWritable === 'function' && !_stockWritable()) { showToast('ثبت موجودی فقط با حساب مدیر ممکن است', 'error'); return; }
+  const plan = _bulkStocktakePlan(_db.package_types || [], _bulkStocktakeCounts());
+  if (!plan.length) { showToast('اختلافی برای ثبت نیست', 'info'); return; }
+  const note = String(document.getElementById('stocktake-note')?.value || '').trim() || 'انبارگردانی سریع';
+  const moves = _applyBulkStocktake(plan, 'st' + Date.now().toString(36), note);
+  _save(true, { urgent: true });
+  closeModal();
+  await _stockAfterChange(`انبارگردانی ثبت شد: ${fa(moves.length)} کالا اصلاح شد ✓`);
+}
+
+// اسکن بارکد در تب‌های «کالا و خدمات» و «انبار و موجودی»
+function _suppliersScanBarcode() {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد کالا', onDetect: _suppliersHandleScannedCode });
+}
+
+async function _suppliersHandleScannedCode(code) {
+  const pt = _findProductBySku(code);
+  if (pt) {
+    if (_suppliersTab !== 'stock' || pt.track_stock !== true) _suppliersTab = 'catalog';
+    window._tpScanHighlightId = pt.id;
+    _suppliersListRenderKey = '';
+    await renderSuppliers(pt.sku || pt.label);
+    return;
+  }
+  if (_teamAccessSession()) { showToast('کالا با این بارکد پیدا نشد: ' + code, 'error'); return; }
+  if (!await tpConfirm(`کالا با این بارکد پیدا نشد (${code}) — افزودن کالای جدید با این کد؟`)) return;
+  _suppliersTab = 'catalog';
+  _supCatAddOpen = true;
+  _suppliersListRenderKey = '';
+  await renderSuppliers('');
+  const sku = document.getElementById('svc-cat-new-sku');
+  if (sku) sku.value = String(code).trim().slice(0, 40);
+  const kind = document.getElementById('svc-cat-new-kind');
+  if (kind && !kind.value) kind.value = 'product';
+  document.getElementById('svc-cat-new-label')?.focus();
+}
+
+function _highlightScannedRow() {
+  const id = window._tpScanHighlightId;
+  if (id == null) return;
+  window._tpScanHighlightId = null;
+  const row = document.querySelector(`[data-service-row="${id}"], [data-stock-row="${id}"]`);
+  if (!row) return;
+  row.classList.add('is-scan-hit');
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  setTimeout(() => row.classList.remove('is-scan-hit'), 2600);
+}
+
+// فرم خرید از تأمین‌کننده: اسکن هر بارکد ردیف تازه با آخرین قیمت خرید یا +۱ روی ردیف موجود.
+async function addSupplierPurchaseItemByBarcode(code) {
+  const pt = _findProductBySku(code);
+  if (!pt) { showToast('کالایی با این بارکد پیدا نشد: ' + code, 'error'); return; }
+  const box = document.getElementById('sp-items');
+  if (!box) return;
+  const rows = [...box.querySelectorAll('.sp-item-row')];
+  const same = rows.find(row => row.querySelector('[data-invoice-lookup]')?.dataset.selected === String(pt.id));
+  if (same) {
+    const qty = same.querySelector('.sp-item-qty');
+    qty.value = String(Math.round(((Number(qty.value) || 0) + 1) * 1000) / 1000);
+    _recalcSupplierPurchaseTotal();
+    showToast(`${pt.label} × ${fa(qty.value)}`, 'success');
+    return;
+  }
+  let row = rows.find(r => { const i = r.querySelector('[data-invoice-lookup]'); return i && !i.dataset.selected && !i.value.trim(); });
+  if (!row) { _addSupplierPurchaseItemRow(); row = box.querySelector('.sp-item-row:last-child'); }
+  const input = row?.querySelector('[data-invoice-lookup]');
+  if (!input) return;
+  await selectInvoiceLookup(input, pt.id);
+  showToast(`${pt.label} اضافه شد ✓`, 'success');
+}
+
+function scanSupplierPurchaseBarcode() {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد کالای خرید', onDetect: addSupplierPurchaseItemByBarcode });
 }
