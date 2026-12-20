@@ -877,9 +877,160 @@ async function saveServiceProductPrice(id, price) {
 async function saveServiceProductColor(id, color) {
   const next = color || '#7c6af7';
   await window.api.packageTypes.update({ id, color: next });
-  const pt = PKG_TYPES.find(x => x.id === id);
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
   if (pt) pt.color = next;
+  _refreshCatalogRowThumb(id);
   showToast('رنگ ذخیره شد ✓', 'success');
+}
+
+function _catalogItemThumbInnerHtml(pt) {
+  const img = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt?.image) : (pt?.image || '');
+  if (img) return `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">`;
+  const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : '';
+  const initial = String(pt?.label || '').trim().slice(0, 1) || (kind === 'product' ? '📦' : kind === 'service' ? '✨' : '•');
+  return `<span class="sup-cat-thumb-letter">${escapeHtml(initial)}</span>`;
+}
+
+function _refreshCatalogRowThumb(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  const btn = document.querySelector(`.sup-cat-row[data-service-row="${pt.id}"] .sup-cat-thumb`);
+  if (btn) {
+    const hasImg = !!(typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : pt.image);
+    btn.classList.toggle('has-img', hasImg);
+    btn.style.background = hasImg ? 'transparent' : (pt.color || '#7c6af7');
+    btn.innerHTML = _catalogItemThumbInnerHtml(pt);
+  }
+  const prev = document.getElementById('cat-media-preview');
+  if (prev && String(prev.dataset.itemId || '') === String(pt.id)) {
+    const hasImg = !!(typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : pt.image);
+    prev.classList.toggle('has-img', hasImg);
+    prev.style.background = hasImg ? 'transparent' : (pt.color || '#7c6af7');
+    prev.innerHTML = _catalogItemThumbInnerHtml(pt);
+    const delBtn = document.getElementById('cat-media-del-btn');
+    if (delBtn) delBtn.hidden = !hasImg;
+  }
+}
+
+function _compressCatalogItemImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      reject(new Error('لطفاً یک فایل تصویر انتخاب کنید'));
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      reject(new Error('حجم فایل تصویر بیش از حد مجاز است'));
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const render = (size, quality) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          const sw = img.naturalWidth || img.width || size;
+          const sh = img.naturalHeight || img.height || size;
+          const side = Math.min(sw, sh);
+          const sx = Math.max(0, (sw - side) / 2);
+          const sy = Math.max(0, (sh - side) / 2);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          let out = canvas.toDataURL('image/webp', quality);
+          if (!out || !out.startsWith('data:image/webp')) {
+            out = canvas.toDataURL('image/jpeg', quality);
+          }
+          return out;
+        };
+        let dataUrl = render(160, 0.78);
+        if (dataUrl.length > 32000) dataUrl = render(128, 0.68);
+        if (dataUrl.length > 46000) dataUrl = render(96, 0.62);
+        URL.revokeObjectURL(url);
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(new Error('پردازش تصویر ممکن نشد'));
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('خواندن تصویر ممکن نشد'));
+    };
+    img.src = url;
+  });
+}
+
+async function saveServiceProductImage(id, dataUrl) {
+  const clean = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(dataUrl) : String(dataUrl || '');
+  await window.api.packageTypes.update({ id, image: clean });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) {
+    if (clean) pt.image = clean;
+    else delete pt.image;
+  }
+  _refreshCatalogRowThumb(id);
+  showToast(clean ? 'عکس ذخیره شد ✓' : 'عکس حذف شد و به رنگ برگشت ✓', 'success');
+}
+
+function openCatalogItemMediaModal(id) {
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  if (!pt) return;
+  const hasImg = !!(typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : pt.image);
+  const presets = ['#7c6af7', '#22c55e', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#64748b'];
+  const presetHtml = presets.map(c =>
+    `<button type="button" class="cat-media-dot${(pt.color || '#7c6af7').toLowerCase() === c ? ' is-active' : ''}" style="background:${c}" title="${c}" onclick="_pickCatalogItemPresetColor(${pt.id}, '${c}')"></button>`
+  ).join('');
+  openModal(`🖼 عکس و رنگ «${escapeHtml(pt.label)}»`, `
+    <div class="cat-media-box">
+      <div id="cat-media-preview" data-item-id="${pt.id}" class="cat-media-preview${hasImg ? ' has-img' : ''}" style="background:${hasImg ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}">
+        ${_catalogItemThumbInnerHtml(pt)}
+      </div>
+      <div class="cat-media-actions">
+        <input type="file" id="cat-media-file" accept="image/*" hidden onchange="_onCatalogItemImageSelected(${pt.id}, this)">
+        <button type="button" class="btn btn-primary btn-sm" onclick="_pickCatalogItemImageFile()">📷 انتخاب عکس</button>
+        <button type="button" id="cat-media-del-btn" class="btn btn-ghost btn-sm" ${hasImg ? '' : 'hidden'} onclick="_removeCatalogItemImage(${pt.id})">🗑 حذف عکس</button>
+        <small class="cat-media-hint">عکس خودکار کوچک و سبک ذخیره می‌شود (زیر ۱۵ کیلوبایت). پیش‌فرض همان رنگ سبک است.</small>
+      </div>
+    </div>
+    <div class="cat-media-color-row">
+      <span class="cat-media-color-label">رنگ پیش‌فرض:</span>
+      <div class="cat-media-presets">${presetHtml}</div>
+      <input type="color" id="cat-media-color-input" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ دلخواه" onchange="saveServiceProductColor(${pt.id}, this.value)">
+    </div>
+  `, [
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function _pickCatalogItemImageFile() {
+  document.getElementById('cat-media-file')?.click();
+}
+
+async function _onCatalogItemImageSelected(id, input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    const dataUrl = await _compressCatalogItemImage(file);
+    await saveServiceProductImage(id, dataUrl);
+  } catch (err) {
+    showToast(err?.message || 'ذخیره عکس ممکن نشد', 'error');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+async function _removeCatalogItemImage(id) {
+  await saveServiceProductImage(id, '');
+}
+
+async function _pickCatalogItemPresetColor(id, color) {
+  const inp = document.getElementById('cat-media-color-input');
+  if (inp) inp.value = color;
+  document.querySelectorAll('.cat-media-dot').forEach(el => {
+    el.classList.toggle('is-active', el.getAttribute('title') === color);
+  });
+  await saveServiceProductColor(id, color);
 }
 
 async function saveServiceProductLabel(id, label) {
@@ -1948,9 +2099,12 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   const rows = items.map((pt, idx) => {
     const unit = _priceListUnitText(pt) || '—';
     const kind = showKind && typeof _pkgTypeItemKindLabel === 'function' ? (_pkgTypeItemKindLabel(pt.item_kind) || '—') : '';
+    const thumb = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(pt?.image || '')
+      ? `<img src="${pt.image}" alt="" style="width:26px;height:26px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-inline-end:8px">`
+      : '';
     return `<tr>
       <td class="num">${fa(idx + 1)}</td>
-      <td class="name">${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
+      <td class="name">${thumb}${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
       ${showKind ? `<td class="kind">${e(kind)}</td>` : ''}
       <td class="unit">${e(unit)}</td>
       <td class="price"><strong>${e(fmt(_pkgTypePrice(pt.price)))}</strong> ${e(cur)}</td>

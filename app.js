@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp2cd4931f2c';
+const TP_ASSET_V = 'tp781ba0fc26';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -57,6 +57,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
   'saveServiceProductPrice', 'saveServiceProductLabel',
   'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku',
+  'saveServiceProductImage', 'openCatalogItemMediaModal', '_pickCatalogItemImageFile', '_onCatalogItemImageSelected', '_removeCatalogItemImage', '_pickCatalogItemPresetColor',
   'fillSmartSkuForNewItem', 'generateSmartSkuForCatalogItem', 'openBulkAutoSkuModal', 'applyBulkAutoSku', '_renderBulkAutoSkuPreview',
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
@@ -1476,6 +1477,17 @@ function _pkgTypeSku(v) {
 function _pkgTypeSkuPatch(p) {
   if (!p || !Object.prototype.hasOwnProperty.call(p, 'sku')) return {};
   return { sku: _pkgTypeSku(p.sku) };
+}
+
+function _pkgTypeImage(v) {
+  const s = String(v ?? '').trim();
+  if (!s || s.length > 48000) return '';
+  return /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s) ? s : '';
+}
+
+function _pkgTypeImagePatch(p) {
+  if (!p || !Object.prototype.hasOwnProperty.call(p, 'image')) return {};
+  return { image: _pkgTypeImage(p.image) };
 }
 
 function _recordPkgPriceHistory(pt, oldPrice, newPrice, source) {
@@ -4525,7 +4537,8 @@ window.api = {
       const existing = _db.package_types.find(x => _serviceMergeKey(x.label) === _serviceMergeKey(label));
       const item = existing || (() => {
         const id=_nextId('package_types');
-        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{})};
+        const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
+        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(imgPatch.image?{image:imgPatch.image}:{})};
         _db.package_types.push(next);
         return next;
       })();
@@ -4535,7 +4548,14 @@ window.api = {
         if (prevP !== nextP && typeof _recordPkgPriceHistory === 'function') _recordPkgPriceHistory(existing, prevP, nextP, p.price_source || 'ویرایش تکی');
         existing.price = nextP;
       }
-      if (existing) Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}, typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});
+      if (existing) {
+        const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
+        Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}, typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});
+        if (Object.prototype.hasOwnProperty.call(imgPatch, 'image')) {
+          if (imgPatch.image) existing.image = imgPatch.image;
+          else delete existing.image;
+        }
+      }
       _save();
       return _P(item);
     },
@@ -4603,7 +4623,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save();} return _P({ok:true,...merge}); },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save();}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); _save(); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },

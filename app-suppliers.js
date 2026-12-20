@@ -6,6 +6,7 @@ var _suppliersCatalogFilter = 'all';
 var _suppliersCatalogSort = 'default';
 var _supCatAddOpen = false;
 var _supCatToolsBound = false;
+var _supCatSelectedIds = new Set();
 window._suppliersBuysHistoryView = window._suppliersBuysHistoryView || { range: 'all' };
 var _suppliersCategoryFilter = '';
 var _suppliersListRenderKey = '';
@@ -145,6 +146,70 @@ function _closeSupCatToolsMenu() {
   const btn = menu.querySelector('.sup-tools-trigger');
   if (pop) pop.hidden = true;
   if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function _syncSupCatBulkBar() {
+  const bar = document.getElementById('sup-cat-bulk-bar');
+  const countEl = document.getElementById('sup-cat-sel-count');
+  const allChk = document.getElementById('sup-cat-sel-all');
+  const n = _supCatSelectedIds.size;
+  if (bar) bar.hidden = n === 0;
+  if (countEl) countEl.textContent = `${fa(n)} مورد انتخاب شده`;
+  if (allChk) {
+    const visibleChecks = [...document.querySelectorAll('.sup-cat-check[data-cat-sel]')];
+    const allChecked = visibleChecks.length > 0 && visibleChecks.every(c => c.checked);
+    allChk.checked = allChecked;
+    allChk.indeterminate = !allChecked && n > 0;
+  }
+}
+
+function _toggleSupCatSelect(id, checked) {
+  const key = String(id);
+  if (checked) _supCatSelectedIds.add(key);
+  else _supCatSelectedIds.delete(key);
+  const row = document.querySelector(`.sup-cat-row[data-service-row="${key}"]`);
+  if (row) row.classList.toggle('is-selected', !!checked);
+  _syncSupCatBulkBar();
+}
+
+function _toggleSupCatSelectAllVisible(checked) {
+  const visibleChecks = [...document.querySelectorAll('.sup-cat-check[data-cat-sel]')];
+  visibleChecks.forEach(c => {
+    const key = String(c.dataset.catSel || '');
+    if (!key) return;
+    c.checked = !!checked;
+    if (checked) _supCatSelectedIds.add(key);
+    else _supCatSelectedIds.delete(key);
+    const row = c.closest('.sup-cat-row');
+    if (row) row.classList.toggle('is-selected', !!checked);
+  });
+  _syncSupCatBulkBar();
+}
+
+function _clearSupCatSelection() {
+  _supCatSelectedIds.clear();
+  document.querySelectorAll('.sup-cat-check[data-cat-sel]').forEach(c => { c.checked = false; });
+  document.querySelectorAll('.sup-cat-row.is-selected').forEach(r => r.classList.remove('is-selected'));
+  _syncSupCatBulkBar();
+}
+
+async function _applySupCatBulkKind(kind) {
+  const ids = [..._supCatSelectedIds];
+  if (!ids.length) return;
+  const norm = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(kind) : '';
+  let changed = 0;
+  for (const idStr of ids) {
+    const pt = (PKG_TYPES || []).find(x => String(x.id) === idStr);
+    if (!pt) continue;
+    await window.api.packageTypes.update({ id: pt.id, item_kind: norm });
+    pt.item_kind = norm;
+    changed++;
+  }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  _supCatSelectedIds.clear();
+  const lbl = norm === 'product' ? 'کالا' : norm === 'service' ? 'خدمت' : 'بدون نوع';
+  showToast(`نوع ${fa(changed)} مورد به «${lbl}» تغییر کرد ✓`, 'success');
+  await renderSuppliers(currentSuppliersSearch());
 }
 
 function _toggleSupCatToolsMenu(ev) {
@@ -853,6 +918,11 @@ async function _renderSuppliersCatalogTab(search) {
     </div>
   </div>`;
 
+  const validIds = new Set((PKG_TYPES || []).map(pt => String(pt.id)));
+  for (const sid of [..._supCatSelectedIds]) {
+    if (!validIds.has(sid)) _supCatSelectedIds.delete(sid);
+  }
+
   const rowsHtml = filtered.length ? filtered.map(({ pt, kind, price, buyInfo, marginState, slowInfo, stat }) => {
     const hint = _pkgTypeUnitHint(pt);
     const kindBadge = kind === 'service'
@@ -883,8 +953,18 @@ async function _renderSuppliersCatalogTab(search) {
       ? `<button type="button" class="sup-cat-meta-btn is-buy" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})">+ ثبت خرید</button>`
       : '';
     const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : (stat.count > 0);
-    return `<div class="service-price-row sup-cat-row${marginState.rowClass}" data-service-row="${pt.id}">
-      <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ" onchange="saveServiceProductColor(${pt.id}, this.value)">
+    const isSelected = _supCatSelectedIds.has(String(pt.id));
+    const img = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : (pt.image || '');
+    const thumbInner = typeof _catalogItemThumbInnerHtml === 'function'
+      ? _catalogItemThumbInnerHtml(pt)
+      : (img ? `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">` : `<span class="sup-cat-thumb-letter">${escapeHtml(String(pt.label || '').trim().slice(0, 1) || '•')}</span>`);
+    return `<div class="service-price-row sup-cat-row${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
+      <div class="sup-cat-lead">
+        <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
+          <input type="checkbox" class="sup-cat-check" data-cat-sel="${pt.id}" ${isSelected ? 'checked' : ''} onchange="_toggleSupCatSelect(${pt.id}, this.checked)" aria-label="انتخاب ${escapeHtml(pt.label)}">
+        </label>
+        <button type="button" class="sup-cat-thumb${img ? ' has-img' : ''}" style="background:${img ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}" title="تغییر عکس یا رنگ" aria-label="تغییر عکس یا رنگ ${escapeHtml(pt.label)}" onclick="openCatalogItemMediaModal(${pt.id})">${thumbInner}</button>
+      </div>
       <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
       ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml(pt, { onchange: `saveServiceProductKind(${pt.id}, this.value)` }) : ''}
       ${_pkgUnitSelectHtml(pt, {
@@ -958,6 +1038,21 @@ async function _renderSuppliersCatalogTab(search) {
         </div>
       </div>
       ${addBoxHtml}
+      <div class="sup-cat-bulk-bar" id="sup-cat-bulk-bar"${_supCatSelectedIds.size ? '' : ' hidden'}>
+        <div class="sup-cat-bulk-info">
+          <label class="sup-cat-bulk-all">
+            <input type="checkbox" id="sup-cat-sel-all" ${filtered.length && filtered.every(x => _supCatSelectedIds.has(String(x.pt.id))) ? 'checked' : ''} onchange="_toggleSupCatSelectAllVisible(this.checked)">
+            <span>همه (${fa(filtered.length)})</span>
+          </label>
+          <strong id="sup-cat-sel-count">${fa(_supCatSelectedIds.size)} مورد انتخاب شده</strong>
+        </div>
+        <div class="sup-cat-bulk-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="_applySupCatBulkKind('product')">📦 تبدیل به کالا</button>
+          <button type="button" class="btn btn-primary btn-sm sup-bulk-service-btn" onclick="_applySupCatBulkKind('service')">✨ تبدیل به خدمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkKind('')">بدون نوع</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
+        </div>
+      </div>
       <div class="service-price-list sup-cat-list">${rowsHtml}</div>
     </div>`;
 }
