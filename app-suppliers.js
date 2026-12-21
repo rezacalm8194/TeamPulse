@@ -2177,6 +2177,43 @@ function _analyzeOutgoingChequeLiquidity({ amount, dueDay, todayDay, monthKey, e
   };
 }
 
+function _suggestSaferOutgoingChequeDates({ amount, dueDay, todayDay, expenseId, outgoingCheques, forecast }) {
+  const start = Math.max(Number.isFinite(dueDay) ? dueDay : todayDay, todayDay);
+  const changes = new Map();
+  const add = (dueIn, conservative, optimistic) => {
+    const key = todayDay + dueIn;
+    const delta = changes.get(key) || { conservative: 0, optimistic: 0 };
+    delta.conservative += conservative;
+    delta.optimistic += optimistic;
+    changes.set(key, delta);
+  };
+  for (const item of forecast.outgoing) add(item.dueIn, -item.amount, -item.amount + (item.handoffCoverage || 0));
+  for (const item of [...forecast.cheques, ...forecast.incoming]) add(item.dueIn, 0, item.amount);
+
+  // Start with the forecast on the final candidate day and unwind a day's movements after scoring it.
+  let { withoutUncertainReceipts, ifAllCollected } = forecast;
+  const candidates = [];
+  for (let candidate = start + 60; candidate >= start + 7; candidate--) {
+    const result = _analyzeOutgoingChequeLiquidity({
+      amount, dueDay: candidate, todayDay, expenseId, outgoingCheques,
+      forecast: { cash: forecast.cash, withoutUncertainReceipts, ifAllCollected },
+    });
+    if (!result.friday && result.level !== 'danger') {
+      candidates.push({
+        day: candidate, level: result.level, count: result.nearbySummary.count,
+        conservative: result.conservative, optimistic: result.optimistic,
+      });
+    }
+    const delta = changes.get(candidate);
+    if (delta) {
+      withoutUncertainReceipts -= delta.conservative;
+      ifAllCollected -= delta.optimistic;
+    }
+  }
+  return candidates.sort((a, b) => Number(a.level === 'warn') - Number(b.level === 'warn') ||
+    a.count - b.count || b.conservative - a.conservative || b.optimistic - a.optimistic || a.day - b.day).slice(0, 3);
+}
+
 function _bindOutgoingChequeLiquidity(expenseId) {
   const panel = document.getElementById('spay-cheque-liquidity');
   const field = name => document.getElementById('spay-' + name);
@@ -2274,8 +2311,9 @@ function _bindOutgoingChequeLiquidity(expenseId) {
       supplier_id: field('supplier').value, purchase_id: field('purchase').value,
       currency, cheque: { amount, due, status: 0 },
     };
+    const todayDay = dueDay - dueIn;
     const result = _analyzeOutgoingChequeLiquidity({
-      amount, dueDay, todayDay: dueDay - dueIn, monthKey: DateService.monthKey(month),
+      amount, dueDay, todayDay, monthKey: DateService.monthKey(month),
       expenseId, outgoingCheques, forecast: _cashForecast(Math.max(0, dueIn), { excludeExpenseId: expenseId, draftCheque }),
     });
     const title = result.level === 'danger' ? `کسری پیش‌بینی‌شده: ${money(result.shortfall)}`
@@ -2296,7 +2334,42 @@ function _bindOutgoingChequeLiquidity(expenseId) {
       <p>چک‌های ${escapeHtml(DateService.monthLabel(month))}: <b>${summary(result.sameMonth)}</b></p>
       <p>کل چک‌های آینده: <b>${summary(result.future)}</b></p>
       ${result.friday ? '<p class="cheque-liquidity-friday">سررسید جمعه است. روز کاری بعد (شنبه) برای تسویه در نظر گرفته می‌شود و ممکن است با چک‌های شنبه هم‌زمان شود.</p>' : ''}
+      ${result.level === 'ok' ? '' : `<div class="cheque-date-suggestions">
+        <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false"
+          aria-controls="spay-cheque-suggestions">📅 پیشنهاد تاریخ خلوت‌تر</button>
+        <div id="spay-cheque-suggestions" class="cheque-date-options" hidden></div>
+      </div>`}
       <small>این هشدار مشورتی است و جلوی ذخیره را نمی‌گیرد.</small>`;
+    if (result.level === 'ok') return;
+    const button = panel.querySelector('.cheque-date-suggestions > button');
+    const options = panel.querySelector('#spay-cheque-suggestions');
+    button.onclick = () => {
+      if (!_teamCanSeeFinanceAmounts()) return;
+      const open = options.hidden;
+      options.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      if (!open || options.hasChildNodes()) return;
+      const forecast = _cashForecast(Math.max(0, dueIn) + 60, { excludeExpenseId: expenseId, draftCheque });
+      const dates = _suggestSaferOutgoingChequeDates({ amount, dueDay, todayDay, expenseId, outgoingCheques, forecast });
+      if (!dates.length) {
+        options.textContent = 'در این بازه تاریخی بدون کسری پیش‌بینی‌شده پیدا نشد.';
+        return;
+      }
+      for (const date of dates) {
+        const value = isoToJalaliStr(new Date(date.day * 86400000).toISOString().slice(0, 10));
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.className = 'chip';
+        const traffic = date.count ? `${fa(date.count)} چک نزدیک` : 'بدون چک نزدیک';
+        choice.textContent = `${DateService.disp(value)} · ${date.level === 'ok' ? 'سبز' : 'زرد'} · ${traffic}`;
+        choice.onclick = () => {
+          if (!_teamCanSeeFinanceAmounts()) return;
+          writeCalendarDateField('spay-cheque-due', value);
+          field('cheque-due').focus();
+        };
+        options.append(choice);
+      }
+    };
   }
 
   ['amount', 'cheque-due'].forEach(name => field(name).addEventListener('input', render));
