@@ -2157,6 +2157,155 @@ async function deleteSupplierPurchase(id) {
   }
 }
 
+function _analyzeOutgoingChequeLiquidity({ amount, dueDay, todayDay, monthKey, expenseId, outgoingCheques, forecast }) {
+  const pending = outgoingCheques.filter(row => Number.isFinite(row.dueDay) &&
+    (expenseId == null || String(row.expenseId) !== String(expenseId)));
+  const nearby = pending.filter(row => Math.abs(row.dueDay - dueDay) <= 7)
+    .sort((a, b) => a.dueDay - b.dueDay);
+  const sameMonth = pending.filter(row => row.monthKey === monthKey);
+  const future = pending.filter(row => row.dueDay >= todayDay);
+  const summarize = rows => ({ count: rows.length, total: rows.reduce((sum, row) => sum + row.amount, 0) });
+  const conservative = forecast.withoutUncertainReceipts - amount;
+  const optimistic = forecast.ifAllCollected - amount;
+  const shortfall = Math.max(0, -optimistic);
+  const clustered = nearby.length >= 2;
+  return {
+    nearby, nearbySummary: summarize(nearby), sameMonth: summarize(sameMonth), future: summarize(future),
+    cash: forecast.cash, conservative, optimistic, shortfall, clustered,
+    level: shortfall > 0 ? 'danger' : conservative <= 0 || clustered ? 'warn' : 'ok',
+    friday: new Date(dueDay * 86400000).getUTCDay() === 5,
+  };
+}
+
+function _bindOutgoingChequeLiquidity(expenseId) {
+  const panel = document.getElementById('spay-cheque-liquidity');
+  const field = name => document.getElementById('spay-' + name);
+  const workspace = window._activeDBKey;
+  const businessParts = ['students', 'packages', 'payments', 'expenses', 'purchases', 'reminders'];
+  const documentParts = () => [..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers'];
+  const ready = () => typeof _cashForecast === 'function' && !window._initialServerLoadPending &&
+    documentParts().every(_tpPartLoaded) &&
+    businessParts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded);
+  const day = date => {
+    const iso = jalaliStrToISO(date);
+    return iso ? Date.parse(iso + 'T00:00:00Z') / 86400000 : NaN;
+  };
+  const money = value => `${value < 0 ? 'منفی ' : ''}${fmt(Math.abs(value))} ${escapeHtml(_curShort())}`;
+  const summary = ({ count, total }) => `${fa(count)} چک، ${money(total)}`;
+  let loading = false;
+  let failed = false;
+
+  async function load() {
+    loading = true;
+    try {
+      await _tpEnsureExtra();
+      for (let attempt = 0; attempt < 60 && window._initialServerLoadPending && panel.isConnected &&
+          workspace === window._activeDBKey; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+      if (!panel.isConnected || workspace !== window._activeDBKey || !_teamCanSeeFinanceAmounts()) return;
+      if (!window._initialServerLoadPending && !ready()) {
+        await Promise.all([_ensureDocumentParts(documentParts()), _ensureCompleteBusinessParts(businessParts)]);
+      }
+      failed = !ready();
+    } catch (error) {
+      failed = true;
+      console.warn('[TeamPulse] cheque liquidity forecast load failed', error);
+    } finally {
+      loading = false;
+      if (panel.isConnected && workspace === window._activeDBKey) render();
+    }
+  }
+
+  function render() {
+    if (!panel.isConnected || workspace !== window._activeDBKey) return;
+    panel.hidden = field('method').value !== 'cheque';
+    panel.className = 'form-group full cheque-liquidity-panel';
+    if (panel.hidden) {
+      panel.replaceChildren();
+      return;
+    }
+    if (!_teamCanSeeFinanceAmounts()) {
+      panel.textContent = 'نمایش هشدار نقدینگی به دسترسی مبالغ مالی نیاز دارد.';
+      return;
+    }
+    if (field('cheque-status').value !== '0') {
+      panel.textContent = 'هشدار نقدینگی برای چک‌های در انتظار وصول محاسبه می‌شود.';
+      return;
+    }
+    const due = readCalendarDateField('spay-cheque-due');
+    const dueDay = day(due);
+    const amount = Number(field('amount').value);
+    const dataReady = ready();
+    if (!dataReady && !loading && !failed) void load();
+    if (!Number.isFinite(dueDay) || !Number.isFinite(amount) || amount <= 0) {
+      panel.textContent = 'برای بررسی نقدینگی، مبلغ و تاریخ سررسید چک را وارد کنید.';
+      return;
+    }
+    if (!dataReady) {
+      panel.textContent = failed ? 'داده‌های پیش‌بینی هنوز کامل نیست.' : 'در حال بارگیری داده‌های پیش‌بینی…';
+      if (failed) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-ghost btn-sm';
+        retry.textContent = 'تلاش مجدد';
+        retry.onclick = () => { failed = false; render(); };
+        panel.append(retry);
+      }
+      return;
+    }
+    const currency = _mainCurrency();
+    const suppliers = new Map(_suppliersForFinance().map(row => [String(row.id), row]));
+    const outgoingCheques = (_db.expenses || []).filter(row => row.source === 'supplier_payment' &&
+      (row.currency || currency) === currency && !row.cheque_handoff &&
+      [0, '0'].includes(row.cheque?.status) && !row.cheque.handed_off &&
+      (!row.cheque.handoff_status || row.cheque.handoff_status === 'cancelled')).map(row => {
+      const date = _forecastDate(row.cheque.due);
+      const supplier = suppliers.get(String(row.supplier_id));
+      return {
+        expenseId: row.id, date, dueDay: day(date), monthKey: DateService.monthKey(DateService.monthOf(date)),
+        name: [supplier?.name, supplier?.lname].filter(Boolean).join(' ') || 'تأمین‌کننده',
+        amount: Number(row.cheque.amount) || 0,
+      };
+    });
+    const dueIn = _daysUntil(due);
+    const month = DateService.monthOf(due);
+    const draftCheque = {
+      supplier_id: field('supplier').value, purchase_id: field('purchase').value,
+      currency, cheque: { amount, due, status: 0 },
+    };
+    const result = _analyzeOutgoingChequeLiquidity({
+      amount, dueDay, todayDay: dueDay - dueIn, monthKey: DateService.monthKey(month),
+      expenseId, outgoingCheques, forecast: _cashForecast(Math.max(0, dueIn), { excludeExpenseId: expenseId, draftCheque }),
+    });
+    const title = result.level === 'danger' ? `کسری پیش‌بینی‌شده: ${money(result.shortfall)}`
+      : result.level === 'ok' ? 'مانده پیش‌بینی‌شده مثبت است'
+      : result.conservative < 0 ? 'پوشش پرداخت به وصول دریافتی‌ها وابسته است'
+      : result.clustered ? 'چند چک نزدیک این سررسید است' : 'با این چک مانده محافظه‌کارانه صفر می‌شود';
+    panel.classList.add('is-' + result.level);
+    panel.innerHTML = `<strong>${title}</strong>
+      <p>پیش‌بینی تا ${escapeHtml(DateService.disp(due))}</p>
+      <div class="cheque-liquidity-balances">
+        <span>موجودی فعلی <b>${money(result.cash)}</b></span>
+        <span>مانده بدون دریافتی‌های نامطمئن <b>${money(result.conservative)}</b></span>
+        <span>مانده در صورت وصول همه دریافتی‌ها <b>${money(result.optimistic)}</b></span>
+      </div>
+      <p>چک‌های نزدیک سررسید (±۷ روز): <b>${summary(result.nearbySummary)}</b></p>
+      ${result.nearby.length ? `<ul>${result.nearby.map(row =>
+        `<li>${escapeHtml(row.name)} · ${escapeHtml(DateService.disp(row.date))} · ${money(row.amount)}</li>`).join('')}</ul>` : ''}
+      <p>چک‌های ${escapeHtml(DateService.monthLabel(month))}: <b>${summary(result.sameMonth)}</b></p>
+      <p>کل چک‌های آینده: <b>${summary(result.future)}</b></p>
+      ${result.friday ? '<p class="cheque-liquidity-friday">سررسید جمعه است. روز کاری بعد (شنبه) برای تسویه در نظر گرفته می‌شود و ممکن است با چک‌های شنبه هم‌زمان شود.</p>' : ''}
+      <small>این هشدار مشورتی است و جلوی ذخیره را نمی‌گیرد.</small>`;
+  }
+
+  ['amount', 'cheque-due'].forEach(name => field(name).addEventListener('input', render));
+  ['amount', 'cheque-due', 'method', 'cheque-status', 'supplier', 'purchase'].forEach(name => {
+    field(name).addEventListener('change', render);
+  });
+  render();
+}
+
 async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = false) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
@@ -2214,6 +2363,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         <select class="form-select" id="spay-method" onchange="toggleChequeFields('spay')" ${(expense?.cheque || chequeOnly) ? 'disabled' : ''}>${methodOpts}</select>
       </div>
       ${chequeFieldsHtml('spay', expense?.cheque, true)}
+      <div class="form-group full cheque-liquidity-panel" id="spay-cheque-liquidity" hidden aria-live="polite"></div>
       <div class="form-group full">
         <label class="form-label">اتصال به خرید (اختیاری)</label>
         <select class="form-select" id="spay-purchase">${_supplierPurchaseOptionsForPayment(sid, expense?.purchase_id)}</select>
@@ -2229,6 +2379,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
   ]);
   toggleChequeFields('spay');
   initDatePickers();
+  _bindOutgoingChequeLiquidity(editing ? expenseId : null);
 }
 
 async function saveSupplierPayment(expenseId) {

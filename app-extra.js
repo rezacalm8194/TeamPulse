@@ -881,7 +881,7 @@ function _forecastDate(value) {
     ? _formatJalali(year, month, day) : '';
 }
 
-function _cashForecast(days = 30) {
+function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
   const currency = _mainCurrency();
   const isMain = row => (row.currency || currency) === currency;
   const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -906,7 +906,10 @@ function _cashForecast(days = 30) {
     return used;
   };
 
-  const supplierPayments = (_db.expenses || []).filter(row => row.source === 'supplier_payment');
+  const allSupplierPayments = (_db.expenses || []).filter(row => row.source === 'supplier_payment');
+  const editedPayment = excludeExpenseId == null ? null
+    : allSupplierPayments.find(row => String(row.id) === String(excludeExpenseId));
+  const supplierPayments = allSupplierPayments.filter(row => row !== editedPayment);
   const handoffs = new Map(supplierPayments.filter(row => row.cheque_handoff?.payment_id != null)
     .map(row => [String(row.cheque_handoff.payment_id), row.cheque_handoff.status]));
   const pending = row => [0, '0'].includes(row.cheque?.status);
@@ -962,7 +965,8 @@ function _cashForecast(days = 30) {
   const unlinked = new Map();
   const linkedHandoffCoverage = new Map();
   const unlinkedHandoffCoverage = new Map();
-  for (const payment of supplierPayments.filter(isMain)) {
+  const projectedPayments = draftCheque ? [...supplierPayments, draftCheque] : supplierPayments;
+  for (const payment of projectedPayments.filter(isMain)) {
     const sid = String(payment.supplier_id);
     const handoff = payment.cheque_handoff;
     if (activeHandoff(handoff?.status)) {
@@ -979,7 +983,7 @@ function _cashForecast(days = 30) {
     const date = _forecastDate(payment.cheque?.due);
     const bankCheque = pending(payment) && !payment.cheque_handoff &&
       !payment.cheque.handed_off && (!payment.cheque.handoff_status || payment.cheque.handoff_status === 'cancelled');
-    if (bankCheque) {
+    if (bankCheque && payment !== draftCheque) {
       append(outgoing, date, amountOf(payment.cheque.amount), students.get(sid), 'تأمین‌کننده', 'چک پرداختی');
     }
     const settled = !payment.cheque ? !payment.cheque_handoff
@@ -1041,12 +1045,16 @@ function _cashForecast(days = 30) {
 
   const sum = list => list.reduce((total, item) => total + item.amount, 0);
   [outgoing, cheques, incoming].forEach(list => list.sort((a, b) => a.dueIn - b.dueIn));
-  const cash = (_db.financial_accounts || []).filter(isMain)
+  const accounts = (_db.financial_accounts || []).filter(isMain);
+  const cash = accounts
     .reduce((total, account) => total + _financialAccountBalance(account, { mainCurrencyOnly: true }), 0);
   const totals = { outgoing: sum(outgoing), cheques: sum(cheques), incoming: sum(incoming) };
   const handoffCoverage = outgoing.reduce((total, item) => total + item.handoffCoverage, 0);
-  let withoutUncertainReceipts = cash;
-  let ifAllCollected = cash;
+  const reversedDebit = editedPayment && isMain(editedPayment) &&
+    accounts.some(account => String(account.id) === String(editedPayment.account_id || ''))
+    ? Number(editedPayment.amount || 0) : 0;
+  let withoutUncertainReceipts = cash + reversedDebit;
+  let ifAllCollected = cash + reversedDebit;
   const today = _formatJalali(..._todayJalali());
   const lowest = { withoutUncertainReceipts: { amount: cash, date: today }, ifAllCollected: { amount: cash, date: today } };
   // The stable sort keeps outflows ahead of receipts on the same effective day.

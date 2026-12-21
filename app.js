@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp75083f9fb3';
+const TP_ASSET_V = 'tp53819d46b5';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -385,7 +385,7 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
   const options = (key, label, values) => `<div class="form-group">
     <label class="form-label" for="${id + key}">${label}</label>
     <select class="form-select" id="${id + key}">
-      ${values.map((name, index) => `<option value="${index}" ${index === cheque?.[key] ? 'selected' : ''}>${name}</option>`).join('')}
+      ${values.map((name, index) => `<option value="${index}" ${String(index) === String(cheque?.[key]) ? 'selected' : ''}>${name}</option>`).join('')}
     </select></div>`;
   const field = (key, label) => `<div class="form-group">
         <label class="form-label" for="${id + key}">${label}</label>

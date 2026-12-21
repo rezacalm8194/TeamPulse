@@ -1751,6 +1751,32 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 .form-group { display: flex; flex-direction: column; gap: 5px; }
 .form-group.full { grid-column: 1 / -1; }
 .cheque-fields[hidden] { display: none; }
+.cheque-liquidity-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg2);
+  padding-block: 12px;
+  padding-inline: 14px;
+}
+.cheque-liquidity-panel[hidden] { display: none; }
+.cheque-liquidity-panel.is-ok { border-color: var(--green); }
+.cheque-liquidity-panel.is-warn { border-color: var(--amber); }
+.cheque-liquidity-panel.is-danger { border-color: var(--red); }
+.cheque-liquidity-panel p { margin-block: 3px; margin-inline: 0; }
+.cheque-liquidity-panel ul { margin-block: 4px; padding-inline-start: 20px; }
+.cheque-liquidity-balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 6px;
+}
+.cheque-liquidity-balances span {
+  background: var(--bg3);
+  border-radius: 8px;
+  padding-block: 8px;
+  padding-inline: 10px;
+}
+.cheque-liquidity-balances b { display: block; }
+.cheque-liquidity-friday { color: var(--amber); }
 .cheque-bank-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 4px; }
 .cheque-bank-actions a { text-decoration: none; }
 .form-label { font-size: 11px; font-weight: 600; color: var(--text2); }
