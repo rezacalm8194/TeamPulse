@@ -463,9 +463,17 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
   const search = document.getElementById('cheque-queue-search')?.closest('#tp-page-search, .tp-list-search-source');
   if (search) search.hidden = !rows.length;
   const t = _invoiceText;
+  const directions = { all: t('همه', 'All'), in: t('دریافتی', 'Incoming'), out: t('پرداختی', 'Outgoing'), handoff: t('واگذارشده', 'Handed over') };
+  const directionChips = `<div class="chip-bar cheque-queue-direction-row" role="group" aria-label="${t('جهت چک', 'Cheque direction')}">
+    ${Object.entries(directions).map(([key, label]) => {
+      const count = rows.filter(row => chequeQueueMatches(row, 'all', key)).length;
+      return `<button type="button" class="chip ${key === chequeQueueDirection ? 'active' : ''}"
+        id="cheque-direction-${key}" aria-pressed="${key === chequeQueueDirection}" onclick="filterChequeQueueDirection('${key}')">${label}${count ? ` <span class="cheque-queue-direction-count">${fmt(count)}</span>` : ''}</button>`;
+    }).join('')}
+  </div>`;
   if (!rows.length) {
     chequeQueueMonth = '';
-    target.innerHTML = `<div class="cheque-queue-empty">
+    target.innerHTML = `${directionChips}<div class="cheque-queue-empty">
       <strong>${t('ثبت اولین چک', 'Record your first cheque')}</strong>
       <p>${t('چک مشتری را با «چک دریافتی» و چک صادرشده برای تأمین‌کننده را با «چک پرداختی» ثبت کن.', 'Use Incoming cheque for a customer cheque and Outgoing cheque for one issued to a supplier.')}</p>
       <p>${t('واگذاری به تأمین‌کننده هنگام ثبت چک دریافتی یا از ردیف همان چک انجام می‌شود.', 'Hand over a cheque to a supplier when recording it or from its row.')}</p>
@@ -481,7 +489,6 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
   const labels = { pending: t('در جریان', 'Pending'), all: t('همه', 'All'), today: t('امروز', 'Today'),
     week: t('۷ روز آینده', 'Next 7 days'), overdue: t('عقب‌افتاده', 'Overdue'), sayad: t('در انتظار صیاد', 'Awaiting Sayad'),
     cleared: t('وصول‌شده', 'Cleared'), bounced: t('برگشتی', 'Bounced') };
-  const directions = { all: t('همه جهت‌ها', 'All directions'), in: t('دریافتی', 'Incoming'), out: t('پرداختی', 'Outgoing'), handoff: t('واگذارشده', 'Handed over') };
   const chips = Object.keys(CHEQUE_QUEUE_FILTERS).map(key => [key, searched.filter(row =>
     chequeQueueMatches(row, key, chequeQueueDirection, chequeQueueMonth)).length]);
   const sum = (label, matching, cls) => {
@@ -498,19 +505,16 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     sum(t('واگذارشده در جریان', 'Handed over'), pending.filter(row => row.handedOff), '') +
     sum(t('دریافتی برگشتی', 'Bounced incoming'), visible.filter(row => row.direction === 'in' && Number(row.record.cheque.status) === 2), 'receipt-bounced') +
     sum(t('پرداختی برگشتی', 'Bounced outgoing'), visible.filter(row => row.direction === 'out' && Number(row.record.cheque.status) === 2), 'receipt-bounced') : '';
-  target.innerHTML = `${chequeQueueTimelineHtml(months, money)}
-  <div class="table-header payments-history-header sales-header"><div class="sales-filters cheque-queue-chip-groups"><div class="chip-bar" aria-label="${t('فیلتر چک‌ها', 'Cheque filter')}">
+  target.innerHTML = `${directionChips}${chequeQueueTimelineHtml(months, money)}
+  <div class="table-header cheque-queue-filters"><div class="cheque-queue-chip-groups"><div class="chip-bar" role="group" aria-label="${t('وضعیت چک', 'Cheque status')}">
     ${chips.map(([key, count]) => `<button type="button" class="chip ${key === chequeQueueFilter ? 'active' : ''}"
         id="cheque-time-${key}" aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">${labels[key]} ${fmt(count)}</button>`).join('')}
-  </div><div class="cheque-queue-direction-row"><div class="chip-bar" aria-label="${t('جهت چک', 'Cheque direction')}">
-    ${Object.entries(directions).map(([key, label]) => `<button type="button" class="chip ${key === chequeQueueDirection ? 'active' : ''}"
-      id="cheque-direction-${key}" aria-pressed="${key === chequeQueueDirection}" onclick="filterChequeQueueDirection('${key}')">${label}</button>`).join('')}
   </div>
     <select class="form-select cheque-queue-sort" id="cheque-queue-sort" aria-label="${t('مرتب‌سازی چک‌ها', 'Sort cheques')}" onchange="sortChequeQueue(this.value)">
       <option value="due">${t('نزدیک‌ترین سررسید', 'Nearest due date')}</option>
       ${money ? `<option value="amount" ${chequeQueueSort === 'amount' ? 'selected' : ''}>${t('بیشترین مبلغ', 'Highest amount')}</option>` : ''}
     </select>
-  </div></div>${sums ? `<div class="sales-sums">${sums}</div>` : ''}</div>
+  </div>${sums ? `<div class="sales-sums">${sums}</div>` : ''}</div>
   ${visible.length ? visible.map(row => {
     const cheque = row.record.cheque;
     const party = [row.customer, row.supplier].filter(Boolean).map(escapeHtml).join(' ← ');
@@ -553,13 +557,20 @@ function filterChequeQueueMonth(month) {
 
 async function renderChequeQueue() {
   updateTopbarActions('');
+  const t = _invoiceText;
   setContent(`<section class="table-card cheque-queue">
-      <div class="table-header payments-history-header sales-header cheque-queue-top">
+      <header class="table-header cheque-queue-top">
+        <div class="title-wrap">
+          <h2 class="title">${t('چک‌ها', 'Cheques')}</h2>
+          <span class="subtitle">${t('مدیریت چک‌های دریافتی، پرداختی و واگذارشده', 'Manage incoming, outgoing and handed-over cheques')}</span>
+        </div>
         <div class="tp-list-search-source"><input class="form-input" type="search" id="cheque-queue-search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
           value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)"></div>
-        <button type="button" class="btn btn-primary btn-sm sales-add" onclick="openGeneralPaymentModal(true)">+ ${_invoiceText('چک دریافتی', 'Incoming cheque')}</button>
-        ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${_invoiceText('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
-      </div>
+        <div class="cheque-queue-add-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ ${t('چک دریافتی', 'Incoming cheque')}</button>
+          ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${t('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
+        </div>
+      </header>
       <div id="cheque-queue-results">در حال بارگیری چک‌ها…</div>
     </section>`);
   try {

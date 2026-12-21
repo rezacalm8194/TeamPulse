@@ -120,6 +120,9 @@ test('standalone Cheques drops income subtabs while keeping both existing shortc
   const queue = extractFunction(financeSource, 'renderChequeQueue');
   assert.match(queue, /cheque-queue-results/);
   assert.match(queue, /renderChequeQueueResults\(\)/);
+  assert.match(queue, /<h2 class="title">\$\{t\('چک‌ها'/);
+  assert.match(queue, /مدیریت چک‌های دریافتی، پرداختی و واگذارشده/);
+  assert.match(queue, /class="cheque-queue-add-actions">[\s\S]*openGeneralPaymentModal\(true\)[\s\S]*canSeeChequeSuppliers\(\)[\s\S]*openSupplierPaymentModal\(null,null,true\)/);
   assert.doesNotMatch(queue, /accountCustomerTabsHtml|reminderViewTabsHtml/);
   assert.match(extractFunction(financeSource, 'reminderViewTabsHtml'), /tab\('cheques',/);
   assert.match(extractFunction(appSource, 'openFinanceTools'), /openFinanceDestination\('cheques'\)/);
