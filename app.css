@@ -1785,6 +1785,18 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
   margin-block-start: 6px;
 }
 .cheque-date-options[hidden] { display: none; }
+.cheque-handoff-suggestions {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg3);
+  margin-block-start: 4px;
+  padding-block: 6px;
+  padding-inline: 8px;
+}
+.cheque-handoff-suggestions.is-emphasized { border-color: var(--amber); }
+.cheque-handoff-suggestions summary { cursor: pointer; font-weight: 700; }
+.cheque-handoff-options { display: grid; gap: 4px; margin-block-start: 6px; }
+.cheque-handoff-options .btn { justify-content: start; text-align: start; white-space: normal; }
 .cheque-bank-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 4px; }
 .cheque-bank-actions a { text-decoration: none; }
 .form-label { font-size: 11px; font-weight: 600; color: var(--text2); }
@@ -8112,6 +8124,29 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .cheque-month-card strong { color: var(--text); }
 .cheque-month-card[aria-pressed="true"] { border-color: var(--green); background: var(--bg3); }
 .cheque-queue-chip-groups { display: grid; gap: 6px; min-inline-size: 0; }
+.cheque-queue-sort { justify-self: start; max-inline-size: 100%; }
+.cheque-sayad-urgent {
+  display: inline-block;
+  margin-block-start: 4px;
+  padding-block: 2px;
+  padding-inline: 6px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  background: var(--bg3);
+  color: var(--amber);
+  font-size: 11px;
+  font-weight: 700;
+}
+.cheque-queue-empty {
+  margin-block: 8px 12px;
+  margin-inline: 16px;
+  padding-block: 12px;
+  padding-inline: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg2);
+}
+.cheque-queue-empty p { margin-block: 5px 0; color: var(--text2); }
 @media (max-width: 600px) {
   .sales-filters:not(:has(.form-select)) { flex-wrap: nowrap; }
   .sales-filters:not(:has(.form-select)) .chip-bar { flex: 1 1 0; order: 0; }
