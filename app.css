@@ -1751,6 +1751,16 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 .form-group { display: flex; flex-direction: column; gap: 5px; }
 .form-group.full { grid-column: 1 / -1; }
 .cheque-fields[hidden] { display: none; }
+.cheque-direct-handoff {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg2);
+  padding-block: 8px;
+  padding-inline: 10px;
+}
+.cheque-direct-handoff[hidden], .cheque-direct-handoff .form-grid[hidden] { display: none; }
+.cheque-direct-handoff-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.cheque-quick-clear { color: var(--green); }
 .cheque-liquidity-panel {
   border: 1px solid var(--border);
   border-radius: 12px;
