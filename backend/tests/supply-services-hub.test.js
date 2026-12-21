@@ -49,7 +49,7 @@ test('optional item_kind helpers normalize Persian and English service/product v
   assert.equal(ctx._pkgTypeItemKindPatch({ item_kind: 'کالا' }).item_kind, 'product');
 });
 
-test('suppliersTabsHtml renders 4 tabs when suppliers module is on, and keeps catalog tab when off', () => {
+test('suppliersTabsHtml renders clean main tabs and nests buys/payments under suppliers section', () => {
   let supOn = true;
   const ctx = vm.createContext({ _suppliersModuleOn: () => supOn });
   vm.runInContext(functionText(suppliersJs, 'suppliersTabsHtml'), ctx);
@@ -58,12 +58,16 @@ test('suppliersTabsHtml renders 4 tabs when suppliers module is on, and keeps ca
   const htmlOn = ctx.suppliersTabsHtml('catalog');
   assert.match(htmlOn, /کالا و خدمات/);
   assert.match(htmlOn, /تأمین‌کنندگان/);
-  assert.match(htmlOn, /خریدها/);
-  assert.match(htmlOn, /پرداخت و مانده/);
-  assert.equal((htmlOn.match(/role="tab"/g) || []).length, 4);
+  assert.equal((htmlOn.match(/role="tab"/g) || []).length, 2);
 
   const htmlDebts = ctx.suppliersTabsHtml('debts');
-  assert.match(htmlDebts, /class="active"[^>]*aria-selected="true"[^>]*_tpSuppliersTab\('payments',1\)/);
+  assert.match(htmlDebts, /class="active"[^>]*aria-selected="true"[^>]*_tpSuppliersTab\('suppliers',1\)/);
+  assert.match(htmlDebts, /لیست/);
+  assert.match(htmlDebts, /خریدها/);
+  assert.match(htmlDebts, /پرداخت‌ها/);
+  assert.match(htmlDebts, /مانده حساب‌ها/);
+  assert.match(htmlDebts, /صورتحساب‌ها/);
+  assert.match(htmlDebts, /sup-subtab-btn active"[^>]*aria-selected="true"[^>]*_tpSuppliersTab\('debts',1\)/);
 
   const subTabs = ctx.supplierAccountTabsHtml('debts');
   assert.match(subTabs, /پرداخت‌ها/);

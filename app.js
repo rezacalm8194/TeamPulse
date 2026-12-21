@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8dcdaeb2a7';
+const TP_ASSET_V = 'tp1163541660';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -8528,13 +8528,38 @@ const _gcal = {
     const note = _gcalNoteWithLink(ev.description || '', ev.htmlLink || '');
     const nowIso = new Date().toISOString();
     const matches = (_db.todos||[]).filter(t =>
-      t && (t.gcal_event_id === ev.id || t.gcal_import_id === ev.id) &&
+      t && (t.gcal_event_id === ev.id || t.gcal_import_id === ev.id || (t.gcal_insert_key && t.gcal_insert_key === ev.id)) &&
       (!t.gcal_calendar_id || this._calId(t.gcal_calendar_id) === this._calId(calendarId))
     );
     // a closed day that owns this event (or any copy) is history: leave it
     if(matches.length && matches.every(t => t._snapshot || t._occurrence || (t.done && t.archived)))return 'unchanged';
-    const existing = matches.find(t => !t._snapshot && !t._occurrence) || matches[0];
+    let existing = matches.find(t => !t._snapshot && !t._occurrence) || matches[0];
+    if (!existing) {
+      const evTime = String(fields.time || '').trim();
+      const pendingMatch = (_db.todos || []).find(t =>
+        t && !t._snapshot && !t._occurrence && !t.archived &&
+        t.sync_gcal && !t.gcal_event_id &&
+        (!t.gcal_calendar_id || this._calId(t.gcal_calendar_id) === this._calId(calendarId)) &&
+        String(t.title || '').trim() === title &&
+        (_todoScheduledDate(t) || t.date_jalali || '') === fields.date_jalali &&
+        String(t.time || '').trim() === evTime
+      );
+      if (pendingMatch) existing = pendingMatch;
+    }
     if(existing){
+      // TeamPulse-created task whose Google insert succeeded before gcal_event_id returned:
+      // attach the event id without clobbering local form/note fields or creating a duplicate.
+      if (!existing.gcal_event_id && existing.source !== 'google_calendar') {
+        Object.assign(existing, {
+          sync_gcal: true,
+          gcal_event_id: ev.id,
+          gcal_calendar_id: calendarId,
+          gcal_updated: ev.updated || '',
+          gcal_delivery: 'sent',
+          updated_at: nowIso,
+        });
+        return 'updated';
+      }
       // repeating Google event without a Jalali equivalent: reopen it for the next day
       if(isSeries && !mapped && next && existing.done && _jalaliKey(fields.date_jalali) > _jalaliKey(_todoScheduledDate(existing) || '')){
         Object.assign(existing,{
@@ -8562,6 +8587,7 @@ const _gcal = {
         gcal_import_id: existing.gcal_import_id || (existing.source==='google_calendar' ? ev.id : null),
         gcal_calendar_id:calendarId,
         gcal_updated:ev.updated || '',
+        ...(existing.gcal_delivery === 'pending' || existing.gcal_delivery === 'failed' ? { gcal_delivery: 'sent' } : {}),
         category:existing.category || 'general',
         priority:existing.priority || 'medium',
         updated_at:ev.updated || nowIso,
@@ -9852,6 +9878,36 @@ async function _loadTodoPage(archived = false, { reset = false } = {}) {
 async function _loadMoreTodos(archived = false) {
   const loaded = await _loadTodoPage(archived);
   if (loaded) renderTodoList({ skipMaintenance: true });
+}
+function _scheduleTodoBackgroundPaging(archived = false) {
+  if (!_sbUser || !_sbSession?.token) return;
+  const key = archived ? 'archived' : 'active';
+  window._tpTodoBgPaging = window._tpTodoBgPaging || {};
+  if (window._tpTodoBgPaging[key]) return;
+  const state = _todoPagingState(archived);
+  if (state.done || state.failed) return;
+  const startDb = _db;
+  window._tpTodoBgPaging[key] = setTimeout(async () => {
+    let loadedAny = false;
+    try {
+      for (let step = 0; step < 30; step++) {
+        if (_db !== startDb || !_sbUser || !_sbSession?.token) break;
+        const cur = _todoPagingState(archived);
+        if (cur.done || cur.failed) break;
+        const ok = await _loadTodoPage(archived);
+        if (!ok) break;
+        loadedAny = true;
+        if (_todoPagingState(archived).done) break;
+        await new Promise(r => setTimeout(r, 80));
+      }
+    } finally {
+      if (window._tpTodoBgPaging) delete window._tpTodoBgPaging[key];
+    }
+    if (loadedAny && _db === startDb && typeof currentPage !== 'undefined' && currentPage === 'todolist') {
+      if (typeof renderTodoList === 'function') renderTodoList({ skipMaintenance: true });
+      if (typeof updateSidebarGreeting === 'function') updateSidebarGreeting();
+    }
+  }, 120);
 }
 async function _loadTodoStats() {
   if (window._tpTodoStatsFetchedThisSession) return window._tpTodoPaging?.stats || null;
@@ -13921,6 +13977,7 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
                 <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
+                <div class="row-menu-item" onclick="openCustomerMessageModal(${s.id})">💬 ارسال پیام</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
                 <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
@@ -13956,7 +14013,7 @@ function studentAccountNameCellHtml(s, i) {
           </div>`;
 }
 function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false, extraColumns = [] } = {}) {
-  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0) + (accountBalanceView ? 0 : 1);
+  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0);
   if (filtered.length === 0) {
     return `<tr><td colspan="${colSpan}"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></td></tr>`;
   }
@@ -13964,22 +14021,20 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
   return filtered.map((s, i) => {
     const tableMenuId = `${menuPrefix}-table-menu-${s.id}`;
     const balanceTd = financeReady
-      ? (accountBalanceView ? `${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}` : `${balanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`)
+      ? `${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`
       : '—';
     const walletTd = showWalletColumn
       ? `<td>${financeReady ? (s.wallet > 0 ? `<span class="wallet-badge">👛 ${fmt(s.wallet)}</span>` : '<span class="wallet-badge empty">—</span>') : '—'}</td>`
       : '';
-    const statusTd = accountBalanceView ? '' : `<td>${financeReady ? statusHtml(s.balance) : '—'}</td>`;
     return `<tr>
         <td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
         ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" title="${escapeHtml(v)}"><bdi>${escapeHtml(v || '—')}</bdi></td>`; }).join('')}
         <td class="stu-pkgs-cell">${financeReady ? pkgTagsHtml(s.packages) : '—'}</td>
-        <td>${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
-        <td>${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
+        <td class="stu-num-cell">${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
+        <td class="stu-num-cell">${financeReady ? `<span class="amount amount-paid">${fmt(s.totalPaid)}</span>${fxBooksHtml(s.fxBooks, 'paid')}` : '—'}</td>
         ${walletTd}
-        <td>${balanceTd}</td>
-        ${statusTd}
-        <td>${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView, canAddSession)}</td>
+        <td class="stu-num-cell">${balanceTd}</td>
+        <td class="stu-actions-cell">${studentAccountRowMenuHtml(s, tableMenuId, accountBalanceView, canAddSession)}</td>
       </tr>`;
   }).join('');
 }
@@ -14088,7 +14143,6 @@ function studentAccountOverviewHtml(students, filtered, {
     ? moreButtonHtml
     : (view.remaining > 0 ? `<button type="button" class="todo-show-more" onclick="_studentShowMoreList()">نمایش بیشتر · ${fa(view.remaining)} مورد باقی‌مانده</button>` : '');
   const walletTh = showWalletColumn ? '<th>کیف پول</th>' : '';
-  const statusTh = accountBalanceView ? '' : '<th>وضعیت</th>';
   const tableOpts = { showWalletColumn, accountBalanceView, extraColumns };
   return `
   <div class="stats-row stu-stats-row">
@@ -14123,7 +14177,6 @@ function studentAccountOverviewHtml(students, filtered, {
           <th>پرداخت‌شده</th>
           ${walletTh}
           <th>مانده حساب</th>
-          ${statusTh}
           <th>عملیات</th>
         </tr>
       </thead>
@@ -20383,6 +20436,7 @@ function _archiveQuickChipsHtml(){
       ${chip('due','🔔 پیگیری امروز/عقب‌افتاده',dueCount,'is-warn')}
       ${chip('uncontacted','📞 تماس نگرفته',uncontactedCount)}
       ${chip('stale','⏳ راکد',staleCount,'is-muted')}
+      <button type="button" class="archive-quick-chip archive-filter-chip${typeof window!=='undefined'&&window._tpArchiveFiltersOpen?' is-active':''}" id="archive-filter-toggle" aria-expanded="${typeof window!=='undefined'&&window._tpArchiveFiltersOpen?'true':'false'}" aria-controls="archive-filter-panel" onclick="toggleArchiveFilters()">🎛 فیلترها<span class="archive-filter-badge" id="archive-filter-badge"></span></button>
     </div>
     <div class="archive-view-switch" role="group" aria-label="نمای فهرست">
       <button type="button" class="archive-view-btn${view==='table'?' is-active':''}" aria-pressed="${view==='table'}" onclick="setArchiveViewMode('table')">📋 جدول</button>
@@ -20441,18 +20495,26 @@ async function renderArchive() {
     <div class="archive-toolbar">
       <div class="archive-toolbar-head">
         <div><div class="title">🗃 سرنخ‌ها و بایگانی</div><div class="archive-sheet-count" id="archive-count">${fa(archiveStudents.length)} نفر</div></div>
-        <div class="archive-toolbar-actions"><button class="btn btn-primary btn-sm" onclick="openArchiveImport()">📥 <span class="ab-full">ورود از Excel</span><span class="ab-short">ورود اکسل</span></button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal()">＋ <span class="ab-full">افزودن دستی</span><span class="ab-short">افزودن</span></button><button class="btn btn-ghost btn-sm" onclick="exportArchiveExcel()">⬇ <span class="ab-full">دانلود Excel</span><span class="ab-short">دانلود</span></button></div>
+        <div class="archive-toolbar-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openArchivePersonModal()">＋ <span class="ab-full">افزودن سرنخ</span><span class="ab-short">افزودن</span></button>
+          <div class="row-menu">
+            <button type="button" class="btn btn-ghost btn-sm" aria-haspopup="menu" onclick="toggleRowMenu(event,'archive-tools-menu')">⋯ ابزارها</button>
+            <div class="row-menu-panel" id="archive-tools-menu" role="menu">
+              <div class="row-menu-item" role="menuitem" onclick="openArchiveImport()">📥 ورود از Excel</div>
+              <div class="row-menu-item" role="menuitem" onclick="exportArchiveExcel()">⬇ دانلود Excel</div>
+            </div>
+          </div>
+        </div>
       </div>
       ${archiveLastImportBannerHtml()}
       <div class="archive-quick-bar" id="archive-quick-bar">${_archiveQuickChipsHtml()}</div>
       <div class="archive-toolbar-filters">
         <div class="archive-filter-panel${window._tpArchiveFiltersOpen?' open':''}" id="archive-filter-panel">
-          ${archiveViewControlsHtml()}
           <label class="archive-control"><span class="archive-control-label">دسته‌بندی</span><select class="form-select archive-category-filter" id="archive-category-filter" aria-label="نمایش بر اساس دسته‌بندی" onchange="applyArchiveFilters()">${archiveCategoryFilterOptionsHtml()}</select></label>
+          ${archiveViewControlsHtml()}
         </div>
         <div class="archive-search-row">
           <label class="archive-control archive-control-search tp-list-search-source"><input class="form-input archive-search" id="archive-search" placeholder="جست‌وجو در سرنخ‌ها و بایگانی..." value="${escapeHtml(archiveSearchQuery)}" oninput="queueArchiveSearch()"></label>
-          <button type="button" class="btn btn-ghost archive-filter-toggle${window._tpArchiveFiltersOpen?' active':''}" id="archive-filter-toggle" aria-expanded="${window._tpArchiveFiltersOpen?'true':'false'}" aria-controls="archive-filter-panel" onclick="toggleArchiveFilters()">⚙ فیلتر<span class="archive-filter-badge" id="archive-filter-badge"></span></button>
         </div>
       </div>
     </div>
@@ -20507,7 +20569,7 @@ function toggleArchiveFilters(){
 }
 function updateArchiveFilterBadge(){
   const el=document.getElementById('archive-filter-badge');if(!el)return;
-  const n=(archiveViewMode()==='pipeline'?1:0)+(archiveStaleFilter?1:0)+(archiveCategoryFilter?1:0);
+  const n=(archiveStaleFilter?1:0)+(archiveCategoryFilter?1:0);
   el.textContent=n?fa(n):'';el.style.display=n?'':'none';
 }
 function setArchiveViewMode(value){try{localStorage.setItem('tp_archive_view',value);}catch{}applyArchiveFilters();}
@@ -20519,7 +20581,7 @@ function isArchiveStale(s,now=Date.now(),days=Number(_db.meta.archive_stale_days
   const last=Date.parse(s.last_activity_at||s.updated_at||s.created_at||'');
   return Number.isFinite(last)&&now-last>=days*86400000;
 }
-function archiveViewControlsHtml(){return `<label class="archive-control archive-view-mode"><span class="archive-control-label">روش نمایش</span><select class="form-select" onchange="setArchiveViewMode(this.value)"><option value="table" ${archiveViewMode()==='table'?'selected':''}>جدول</option><option value="pipeline" ${archiveViewMode()==='pipeline'?'selected':''}>فرایند فروش</option></select></label><label class="archive-control"><span class="archive-control-label">راکد پس از (روز)</span><input class="form-input archive-stale-days" type="number" min="1" step="1" value="${Number(_db.meta.archive_stale_days)||14}" onchange="setArchiveStaleDays(this.value)"></label><label class="archive-control"><span class="archive-control-label">فیلتر راکد</span><select class="form-select" aria-label="فیلتر راکد" onchange="setArchiveStaleFilter(this.value)"><option value="">همه</option><option value="stale" ${archiveStaleFilter==='stale'?'selected':''}>فقط راکد</option><option value="fresh" ${archiveStaleFilter==='fresh'?'selected':''}>بدون راکد</option></select></label>${archiveFailedSummaryHtml()}`;}
+function archiveViewControlsHtml(){return `<label class="archive-control"><span class="archive-control-label">فیلتر راکد</span><select class="form-select" aria-label="فیلتر راکد" onchange="setArchiveStaleFilter(this.value)"><option value="">همه</option><option value="stale" ${archiveStaleFilter==='stale'?'selected':''}>فقط راکد</option><option value="fresh" ${archiveStaleFilter==='fresh'?'selected':''}>بدون راکد</option></select></label><label class="archive-control"><span class="archive-control-label">راکد پس از (روز)</span><input class="form-input archive-stale-days" type="number" min="1" step="1" value="${Number(_db.meta.archive_stale_days)||14}" onchange="setArchiveStaleDays(this.value)"></label>${archiveFailedSummaryHtml()}`;}
 function archiveLossReasonHtml(s){const reason=String(s.loss_reason||'').trim();if(s.relationship_status!=='ناموفق'||!reason)return '';return '<div class="archive-loss-reason" title="'+escapeHtml(reason)+'">دلیل: '+escapeHtml(reason.length>60?reason.slice(0,60)+'…':reason)+'</div>';}
 function archiveFailedSummaryHtml(){
   const failed=archiveStudents.filter(s=>s.relationship_status==='ناموفق');
@@ -20562,8 +20624,14 @@ function customerContactHistory(s) {
 function customerFollowupSummary(s) {
   if (s.archived) return '';
   const latest = customerContactHistory(s)[0];
-  return `<div class="mstu-family">${escapeHtml(customerState(s))} · ${escapeHtml(customerNextFollowup(s))}</div>
-    ${latest ? `<div class="mstu-family">آخرین ارتباط · ${escapeHtml(studentIsoJalali(latest.at))} · ${escapeHtml(latest.result)}</div>` : ''}`;
+  const hasScheduled = !!followupBucket(s.next_activity_date);
+  const state = customerState(s);
+  const line1Parts = [];
+  if (state && state !== 'فعال') line1Parts.push(state);
+  if (hasScheduled) line1Parts.push(customerNextFollowup(s));
+  const line1 = line1Parts.length ? `<div class="mstu-family">${escapeHtml(line1Parts.join(' · '))}</div>` : '';
+  const line2 = latest ? `<div class="mstu-family">آخرین ارتباط · ${escapeHtml(studentIsoJalali(latest.at))} · ${escapeHtml(latest.result)}</div>` : '';
+  return line1 + line2;
 }
 function customerFollowupSection(s) {
   const id = Number(s.id);
@@ -20573,8 +20641,11 @@ function customerFollowupSection(s) {
     ${s.archived ? '' : `<div class="detail-row"><span>وضعیت مشتری</span><strong>${escapeHtml(customerState(s))}${customerLevelBadgeHtml(id)}</strong></div>`}
     <div class="detail-row"><span>پیگیری بعدی</span><span>${escapeHtml(customerNextFollowup(s))}</span></div>
     ${s.relationship_status ? `<div class="detail-row"><span>وضعیت ارتباط سرنخ</span><span>${escapeHtml(s.relationship_status)}</span></div>` : ''}
-    ${_teamCanWriteOwnerStudents() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id})">ثبت ارتباط یا برنامه‌ریزی پیگیری</button>
-      ${s.next_activity_date ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id},true)">ثبت نتیجهٔ پیگیری باز</button>` : ''}` : ''}
+    ${_teamCanWriteOwnerStudents() ? `<div class="crm-followup-actions">
+      <button type="button" class="btn btn-primary btn-sm" onclick="openCustomerMessageModal(${id})">💬 ارسال پیام</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id})">ثبت ارتباط یا برنامه‌ریزی پیگیری</button>
+      ${s.next_activity_date ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCustomerFollowup(${id},true)">ثبت نتیجهٔ پیگیری باز</button>` : ''}
+    </div>` : ''}
     <details${history.length ? ' open' : ''}><summary>سوابق ارتباط (${fa(history.length)})</summary>
       ${history.map(entry => `<div class="detail-row"><span>${escapeHtml([studentIsoJalali(entry.at), CONTACT_TYPES[entry.type], entry.actor].filter(Boolean).join(' · '))}</span><span>${escapeHtml([entry.result, entry.note].filter(Boolean).join(' · '))}</span></div>`).join('') || '<p>هنوز ارتباطی ثبت نشده است.</p>'}
     </details>
@@ -20742,16 +20813,307 @@ function archivePipelineStatuses(){
   terminal.forEach(s=>{if(present.has(s))ordered.push(s);});
   return ordered;
 }
+function _archiveStageColor(status){
+  const st=String(status||'').trim();
+  if(!st)return '#64748b';
+  if(st.includes('ناموفق'))return '#f87171';
+  if(st.includes('مشتری'))return '#34d399';
+  if(st.includes('پیشنهاد')||st.includes('مذاکره')||st.includes('پاسخ'))return '#f59e0b';
+  if(st.includes('تماس'))return '#38bdf8';
+  return '#a78bfa';
+}
 function paintArchivePipeline(rows){
   const board=document.getElementById('archive-pipeline');if(!board)return;
   const enabled=archiveViewMode()==='pipeline';board.closest('.table-card').classList.toggle('archive-show-pipeline',enabled);board.hidden=!enabled;if(!enabled)return;
   const statuses=archivePipelineStatuses();
-  board.innerHTML=statuses.map(status=>{const people=rows.filter(s=>(s.relationship_status||'')===status);return `<section class="archive-pipeline-column" data-status="${escapeHtml(status)}" ondragover="archiveDragOver(event)" ondrop="archiveDrop(event,this)"><h3>${escapeHtml(status||'بدون وضعیت')} <span>${fa(people.length)}</span></h3>${people.map(s=>{const phone=_tpPhoneCanonical(s.phone),tel=phone.split('، ')[0].replace(/[^\d+]/g,'');return `<article class="archive-pipeline-card" draggable="true" ondragstart="archiveDragStart(event,${s.id})"><div class="archive-mobile-head">${archiveRowCheckboxHtml(s.id)}<strong>${escapeHtml([s.name,s.lname].filter(Boolean).join(' ')||'بدون نام')}</strong></div><div dir="ltr">${tel?`<a class="archive-tel-link" href="tel:${escapeHtml(tel)}" onclick="event.stopPropagation()">☎ ${escapeHtml(phone)}</a>`:'—'}</div><div>${escapeHtml(s.organization_name||'بدون نام مجموعه')}</div><small>${escapeHtml(s.referral_source||'متفرقه')}</small>${archiveActivityHtml(s)}<select class="form-select" aria-label="وضعیت ارتباط" onchange="changeArchiveStage(${s.id},this.value)">${statuses.map(v=>`<option value="${escapeHtml(v)}" ${v===status?'selected':''}>${escapeHtml(v||'بدون وضعیت')}</option>`).join('')}</select><div class="archive-actions"><button class="btn btn-ghost btn-sm" onclick="markArchiveFollowup(${s.id})">پیگیری</button><button class="btn btn-ghost btn-sm" onclick="openArchivePersonModal(${s.id})">ویرایش</button><button class="btn btn-primary btn-sm" onclick="convertArchiveToCustomer(${s.id})">تبدیل به مشتری</button></div></article>`;}).join('')||'<div class="archive-pipeline-empty">بدون مورد</div>'}</section>`;}).join('');
+  board.innerHTML=statuses.map((status,colIdx)=>{
+    const people=rows.filter(s=>(s.relationship_status||'')===status);
+    const accent=_archiveStageColor(status);
+    const nextStatus=statuses.slice(colIdx+1).find(st=>st&&st!=='ناموفق')||'';
+    const cardsHtml=people.map(s=>{
+      const fullName=[s.name,s.lname].filter(Boolean).join(' ').trim()||'بدون نام';
+      const initial=escapeHtml(fullName.charAt(0));
+      const phone=_tpPhoneCanonical(s.phone),tel=phone.split('، ')[0].replace(/[^\d+]/g,'');
+      const org=String(s.organization_name||'').trim();
+      const src=String(s.referral_source||'').trim();
+      const cat=String(s.customer_category||'').trim();
+      const metaParts=[org, cat&&cat!=='شخصی'?cat:'', src&&src!=='متفرقه'?src:''].filter(Boolean).map(escapeHtml);
+      const staleBadge=isArchiveStale(s)?'<span class="ap-pill is-stale">⏳ راکد</span>':'';
+      const nextBtn=nextStatus&&status!=='ناموفق'?`<button type="button" class="btn btn-ghost btn-sm ap-btn" title="انتقال به «${escapeHtml(nextStatus)}»" onclick="changeArchiveStage(${s.id},'${escapeAttr(nextStatus)}')">← ${escapeHtml(nextStatus)}</button>`:'';
+      return `<article class="archive-pipeline-card ap-card" draggable="true" ondragstart="archiveDragStart(event,${s.id})">
+        <div class="ap-card-head">
+          ${archiveRowCheckboxHtml(s.id)}
+          <span class="ap-avatar" aria-hidden="true">${initial}</span>
+          <button type="button" class="ap-name" onclick="openArchivePersonModal(${s.id})">${escapeHtml(fullName)}</button>
+          <button type="button" class="ap-more-btn" aria-label="عملیات بیشتر" onclick="openArchiveMobileMore(${s.id})">⋮</button>
+        </div>
+        ${tel?`<a class="archive-tel-link" href="tel:${escapeHtml(tel)}" dir="ltr" onclick="event.stopPropagation()">☎ ${escapeHtml(phone)}</a>`:''}
+        ${metaParts.length||staleBadge?`<div class="ap-meta">${metaParts.map(m=>`<span class="ap-pill">${m}</span>`).join('')}${staleBadge}</div>`:''}
+        ${archiveActivityHtml(s)}
+        <div class="ap-card-foot">
+          <button type="button" class="btn btn-ghost btn-sm ap-btn" onclick="openCustomerMessageModal(${s.id},'lead_followup')">💬 پیام</button>
+          <button type="button" class="btn btn-ghost btn-sm ap-btn" onclick="markArchiveFollowup(${s.id})">📞 پیگیری</button>
+          ${nextBtn}
+          <button type="button" class="btn btn-primary btn-sm ap-btn ap-convert" onclick="convertArchiveToCustomer(${s.id})">✓ مشتری شد</button>
+        </div>
+      </article>`;
+    }).join('');
+    return `<section class="archive-pipeline-column ap-col" style="--col-accent:${accent}" data-status="${escapeHtml(status)}" ondragover="archiveDragOver(event)" ondrop="archiveDrop(event,this)">
+      <div class="ap-col-head">
+        <h3>${escapeHtml(status||'سرنخ جدید')}</h3>
+        <span class="ap-col-count">${fa(people.length)}</span>
+      </div>
+      <div class="ap-col-body">${cardsHtml||'<div class="archive-pipeline-empty">سرنخی در این مرحله نیست</div>'}</div>
+    </section>`;
+  }).join('');
 }
 function toggleArchiveMobileCard(id,button){const card=document.querySelector(`[data-archive-mobile-id="${id}"]`);if(!card)return;const expanded=card.classList.toggle('expanded');button?.setAttribute('aria-expanded',String(expanded));}
 function markArchiveFollowup(id){openCustomerFollowup(id);}
 
-function openArchiveMobileMore(id){const person=archiveStudents.find(x=>Number(x.id)===Number(id));if(!person)return;const fullName=[person.name,person.lname].filter(Boolean).join(' ').trim()||'این مخاطب';openModal('عملیات بیشتر',`<div style="font-size:12px;color:var(--text2)">${escapeHtml(fullName)}</div>`,[{label:'✏️ ویرایش اطلاعات',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف مخاطب',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);}
+function openArchiveMobileMore(id){const person=archiveStudents.find(x=>Number(x.id)===Number(id));if(!person)return;const fullName=[person.name,person.lname].filter(Boolean).join(' ').trim()||'این مخاطب';openModal('عملیات بیشتر',`<div style="font-size:12px;color:var(--text2)">${escapeHtml(fullName)}</div>`,[{label:'💬 ارسال پیام',cls:'btn-primary',action:`closeModal();openCustomerMessageModal(${id},'lead_followup')`},{label:'✏️ ویرایش اطلاعات',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف مخاطب',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);}
+
+// ── CRM Quick Messaging & Templates (Phase 1) ─────────────────────────────
+const CRM_DEFAULT_MESSAGE_TEMPLATES = [
+  { id: 'lead_followup', title: 'پیگیری سرنخ', body: 'سلام {نام} عزیز، وقتتون بخیر 🌿\nاز طرف {فروشگاه} مزاحمتون می‌شم؛ در مورد درخواستتون در خدمتتون هستیم. اگر سؤالی دارید با کمال میل پاسخگو هستیم.' },
+  { id: 'debt_reminder', title: 'یادآوری مانده حساب', body: 'سلام {نام} عزیز، وقتتون بخیر 🌿\nیادآوری محترمانه در مورد مانده حساب شما به مبلغ {مانده} در {فروشگاه}. ممنون می‌شیم پس از واریز اطلاع بدید.' },
+  { id: 'session_reminder', title: 'یادآوری جلسه / قرار', body: 'سلام {نام} عزیز 🌿\nیادآوری قرار/جلسه شما در تاریخ {تاریخ_جلسه} با {فروشگاه}. منتظر دیدارتون هستیم.' },
+  { id: 'thanks_buy', title: 'تشکر از خرید', body: 'سلام {نام} عزیز 🙏\nممنون از اعتماد و خرید شما از {فروشگاه}. هر زمان نیاز به راهنمایی یا پشتیبانی داشتید در کنارتون هستیم.' },
+  { id: 'welcome', title: 'خوش‌آمدگویی', body: 'سلام {نام} عزیز، به {فروشگاه} خوش اومدید 🌸\nخوشحالیم که در خدمتتون هستیم.' },
+];
+
+function _crmMessageTemplates() {
+  const custom = Array.isArray(_db?.meta?.message_templates) ? _db.meta.message_templates.filter(t => t && t.id && t.title && t.body) : [];
+  return [...CRM_DEFAULT_MESSAGE_TEMPLATES, ...custom.map(t => ({ ...t, custom: true }))];
+}
+
+function _crmNormalizePhoneForLinks(raw) {
+  const digits = enDigits(String(raw || '')).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d+]/g, '');
+  const first = digits.split(',')[0].replace(/\D/g, '');
+  if (!first) return { sms: '', wa: '' };
+  if (first.startsWith('0098') && first.length >= 14) {
+    const rest = first.slice(4);
+    return { sms: '0' + rest, wa: '98' + rest };
+  }
+  if (first.startsWith('98') && first.length >= 12) {
+    const rest = first.slice(2);
+    return { sms: '0' + rest, wa: '98' + rest };
+  }
+  if (first.startsWith('09') && first.length === 11) {
+    return { sms: first, wa: '98' + first.slice(1) };
+  }
+  if (first.startsWith('9') && first.length === 10) {
+    return { sms: '0' + first, wa: '98' + first };
+  }
+  return { sms: first, wa: first };
+}
+
+function _crmRenderMessageTemplate(body, vars) {
+  return String(body || '')
+    .replace(/\{نام\}/g, vars.name || 'مشتری')
+    .replace(/\{فروشگاه\}/g, vars.business || 'تیم ما')
+    .replace(/\{مانده\}/g, vars.balance || '۰ تومان')
+    .replace(/\{تاریخ_جلسه\}/g, vars.sessionDate || 'به‌زودی')
+    .replace(/\{موبایل\}/g, vars.phone || '');
+}
+
+function _crmMessageVarsForStudent(s) {
+  const fullName = [s?.name, s?.lname].filter(Boolean).join(' ').trim() || 'دوست';
+  const phone = typeof _tpPhoneCanonical === 'function' ? _tpPhoneCanonical(s?.phone).split('، ')[0] : String(s?.phone || '');
+  const business = String((typeof META === 'object' && META && (META.businessName || META.companyName)) || _db?.meta?.business_name || 'تیم ما').trim();
+  const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+  let balAmount = 0;
+  if (typeof _resolveStudentFinanceSummary === 'function' && s?.id != null) {
+    balAmount = Math.max(0, Number(_resolveStudentFinanceSummary(s.id)?.balance || 0));
+  } else if (Number(s?.balance) > 0) {
+    balAmount = Number(s.balance);
+  }
+  const balance = (typeof fmt === 'function' ? fmt(balAmount) : String(balAmount)) + ' ' + cur;
+  const todayKey = typeof _todayJalaliStr === 'function' && typeof _jalaliKey === 'function' ? _jalaliKey(_todayJalaliStr()) : 0;
+  const upcomingSession = (_db?.sessions || [])
+    .filter(row => String(row.student_id) === String(s?.id) && row.date_jalali && (!todayKey || _jalaliKey(row.date_jalali) >= todayKey))
+    .sort((a, b) => _jalaliKey(a.date_jalali) - _jalaliKey(b.date_jalali))[0];
+  const sessionDate = upcomingSession
+    ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(upcomingSession.date_jalali) : upcomingSession.date_jalali)
+    : (s?.next_activity_date ? (typeof DateService !== 'undefined' && DateService.disp ? DateService.disp(s.next_activity_date) : s.next_activity_date) : 'به‌زودی');
+  return { name: fullName, phone, business, balance, sessionDate };
+}
+
+function _crmLogSentMessage(studentId, channelLabel, text) {
+  const s = (_db?.students || []).find(row => Number(row.id) === Number(studentId));
+  if (!s) return null;
+  const now = new Date().toISOString();
+  const entry = {
+    type: 'message',
+    result: 'ارسال پیام (' + channelLabel + ')',
+    note: String(text || '').trim().slice(0, 300),
+    at: now,
+    actor: typeof _teamEmail === 'function' ? _teamEmail() : '',
+  };
+  s.contact_history = [entry, ...(Array.isArray(s.contact_history) ? s.contact_history : [])];
+  s.last_activity_at = now;
+  s.updated_at = now;
+  if (typeof _queueStudentRow === 'function') _queueStudentRow(s);
+  if (typeof _save === 'function') _save(true, { urgent: true });
+  return entry;
+}
+
+function _crmSaveCustomTemplate(title, body) {
+  const t = String(title || '').trim();
+  const b = String(body || '').trim();
+  if (!t || !b) return null;
+  _db.meta = _db.meta || {};
+  const list = Array.isArray(_db.meta.message_templates) ? _db.meta.message_templates : [];
+  const item = { id: 'tpl_' + Date.now().toString(36), title: t.slice(0, 60), body: b.slice(0, 1000) };
+  _db.meta.message_templates = [...list, item];
+  if (typeof _save === 'function') _save(true);
+  return item;
+}
+
+function _crmDeleteCustomTemplate(tplId) {
+  if (!_db?.meta || !Array.isArray(_db.meta.message_templates)) return;
+  _db.meta.message_templates = _db.meta.message_templates.filter(t => t.id !== tplId);
+  if (typeof _save === 'function') _save(true);
+}
+
+function openCustomerMessageModal(id, presetTemplateId = '') {
+  const s = (_db.students || []).find(row => Number(row.id) === Number(id))
+    || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
+  if (!s) { showToast('مخاطب پیدا نشد', 'error'); return; }
+  const vars = _crmMessageVarsForStudent(s);
+  const templates = _crmMessageTemplates();
+  const defaultId = presetTemplateId
+    || (s.archived ? 'lead_followup' : (Number(s.balance) > 0 ? 'debt_reminder' : 'thanks_buy'));
+  const initialTpl = templates.find(t => t.id === defaultId) || templates[0];
+  const initialText = _crmRenderMessageTemplate(initialTpl?.body || '', vars);
+
+  const tplChipsHtml = () => _crmMessageTemplates().map(t =>
+    `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeAttr(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeAttr(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
+  ).join('') + '<button type="button" class="crm-tpl-chip is-add" data-crm-add-tpl>+ قالب جدید</button>';
+
+  openModal(`💬 ارسال پیام به ${escapeHtml(vars.name)}`, `
+    <div class="crm-msg-modal" id="crm-msg-root">
+      <div class="form-group">
+        <label class="form-label" for="crm-msg-phone">شماره موبایل گیرنده</label>
+        <input class="form-input" id="crm-msg-phone" dir="ltr" inputmode="tel" placeholder="09xxxxxxxxx" value="${escapeHtml(vars.phone)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">قالب آماده</label>
+        <div class="crm-tpl-bar" id="crm-tpl-bar">${tplChipsHtml()}</div>
+      </div>
+      <div class="crm-new-tpl-box" id="crm-new-tpl-box" hidden>
+        <input class="form-input" id="crm-new-tpl-title" maxlength="60" placeholder="عنوان قالب جدید (مثلاً: ارسال شماره کارت)">
+        <div class="crm-new-tpl-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="crm-save-tpl-btn">ذخیره متن فعلی به عنوان قالب</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="crm-cancel-tpl-btn">انصراف</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="crm-msg-text">متن پیام</label>
+        <textarea class="form-textarea" id="crm-msg-text" rows="5">${escapeHtml(initialText)}</textarea>
+        <div class="crm-var-bar">
+          <span>درج متغیر:</span>
+          ${['{نام}', '{مانده}', '{تاریخ_جلسه}', '{فروشگاه}'].map(v => `<button type="button" class="crm-var-btn" data-crm-var="${v}">${v}</button>`).join('')}
+        </div>
+      </div>
+      <label class="crm-log-check"><input type="checkbox" id="crm-msg-log" checked> ثبت خودکار این پیام در «سوابق ارتباط» این شخص</label>
+      <div class="crm-send-grid">
+        <button type="button" class="btn btn-primary btn-sm crm-send-wa" data-crm-send="wa">🟢 ارسال در واتساپ</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="sms">💬 پیامک گوشی</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="tg">✈️ تلگرام</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="copy">📋 کپی متن</button>
+      </div>
+    </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+
+  const root = document.getElementById('crm-msg-root');
+  if (!root) return;
+  const textEl = document.getElementById('crm-msg-text');
+  const phoneEl = document.getElementById('crm-msg-phone');
+  const barEl = document.getElementById('crm-tpl-bar');
+  const newBox = document.getElementById('crm-new-tpl-box');
+  const titleEl = document.getElementById('crm-new-tpl-title');
+
+  const markActive = tplId => {
+    barEl.querySelectorAll('[data-crm-tpl]').forEach(b => b.classList.toggle('active', b.dataset.crmTpl === tplId));
+  };
+  markActive(initialTpl?.id || '');
+
+  root.addEventListener('click', ev => {
+    const tplBtn = ev.target.closest('[data-crm-tpl]');
+    if (tplBtn) {
+      const found = _crmMessageTemplates().find(t => t.id === tplBtn.dataset.crmTpl);
+      if (found) {
+        textEl.value = _crmRenderMessageTemplate(found.body, vars);
+        markActive(found.id);
+      }
+      return;
+    }
+    const delBtn = ev.target.closest('[data-crm-del]');
+    if (delBtn) {
+      _crmDeleteCustomTemplate(delBtn.dataset.crmDel);
+      barEl.innerHTML = tplChipsHtml();
+      showToast('قالب حذف شد', 'info');
+      return;
+    }
+    if (ev.target.closest('[data-crm-add-tpl]')) {
+      newBox.hidden = false;
+      titleEl.value = '';
+      titleEl.focus();
+      return;
+    }
+    if (ev.target.id === 'crm-cancel-tpl-btn') {
+      newBox.hidden = true;
+      return;
+    }
+    if (ev.target.id === 'crm-save-tpl-btn') {
+      const saved = _crmSaveCustomTemplate(titleEl.value, textEl.value);
+      if (!saved) { showToast('عنوان و متن قالب را وارد کنید', 'error'); return; }
+      newBox.hidden = true;
+      barEl.innerHTML = tplChipsHtml();
+      markActive(saved.id);
+      showToast('قالب جدید ذخیره شد ✓', 'success');
+      return;
+    }
+    const varBtn = ev.target.closest('[data-crm-var]');
+    if (varBtn) {
+      const token = varBtn.dataset.crmVar;
+      const start = textEl.selectionStart ?? textEl.value.length;
+      const end = textEl.selectionEnd ?? textEl.value.length;
+      textEl.value = textEl.value.slice(0, start) + token + textEl.value.slice(end);
+      textEl.focus();
+      return;
+    }
+    const sendBtn = ev.target.closest('[data-crm-send]');
+    if (sendBtn) {
+      const msg = (textEl.value || '').trim();
+      if (!msg) { showToast('متن پیام خالی است', 'error'); return; }
+      const ch = sendBtn.dataset.crmSend;
+      const phones = _crmNormalizePhoneForLinks(phoneEl.value);
+      const shouldLog = !!document.getElementById('crm-msg-log')?.checked;
+      let label = 'کپی متن';
+      if (ch === 'wa') {
+        label = 'واتساپ';
+        const url = phones.wa
+          ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
+          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else if (ch === 'sms') {
+        label = 'پیامک';
+        const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
+        location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
+      } else if (ch === 'tg') {
+        label = 'تلگرام';
+        window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+      } else {
+        copyToClipboard(msg, 'متن پیام کپی شد ✓');
+      }
+      if (shouldLog) {
+        _crmLogSentMessage(s.id, label, msg);
+        if (ch !== 'copy') showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
+        if (currentPage === 'archive') applyArchiveFilters();
+      }
+    }
+  });
+}
 
 function filterArchiveTable(value){
   const searchEl=document.getElementById('archive-search');
@@ -24881,10 +25243,17 @@ function _financeNavHtml() {
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
   return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
 }
+function _pendingChequesCount() {
+  const incoming = (_db.payments || []).filter(p => p?.cheque && Number(p.cheque.status) === 0).length;
+  const canSup = typeof _teamCan === 'function' && _teamCan('suppliers') && typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers');
+  const outgoing = canSup ? (_db.expenses || []).filter(e => e?.cheque && e.source === 'supplier_payment' && !e.cheque_handoff && Number(e.cheque.status) === 0).length : 0;
+  return incoming + outgoing;
+}
 function openFinanceDestination(destination) {
   if(destination==='overview'){currentPage='dashboard';}
   if(destination==='expense'){currentPage='expenses';}
-  if(destination==='income'){window._paymentsTab='payments';currentPage='payments';}
+  if(destination==='income'){_paymentsTab='payments';window._paymentsTab='payments';currentPage='payments';}
+  if(destination==='cheques'){_paymentsTab='cheques';window._paymentsTab='cheques';currentPage='payments';}
   if(destination==='staff')currentPage='staff';
   location.hash=currentPage;renderPage();
 }
@@ -24898,9 +25267,11 @@ function _financeToolLiveMeta() {
   }
   const txCount = (_db.payments || []).length + (_db.expenses || []).filter(e => e.source !== 'staff_payment').length + (_db.staff_payments || []).length;
   const budgetCount = (_db.financial_budgets || []).length;
+  const pendingCheques = typeof _pendingChequesCount === 'function' ? _pendingChequesCount() : 0;
   return {
     'ثبت از پیامک بانک': 'ثبت سریع واریز و برداشت از پیامک',
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
+    'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان (دریافتی و پرداختی)` : 'مدیریت چک‌های دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
     'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
     'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
@@ -24917,11 +25288,11 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
-    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
+    if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
     if (label === 'بستن سال مالی') return 'period';
     return 'plan';
   };

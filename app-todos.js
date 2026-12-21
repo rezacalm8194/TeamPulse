@@ -4998,8 +4998,8 @@ function renderTodoList(options = {}) {
   } // پایان نمای امروز
 
   const paging = _todoPagingState(false);
-  if (!paging.done) {
-    html += '<button type="button" class="todo-show-more" onclick="_loadMoreTodos(false)">دریافت کارهای بیشتر از سرور</button>';
+  if (!paging.done && !paging.failed && typeof _scheduleTodoBackgroundPaging === 'function') {
+    _scheduleTodoBackgroundPaging(false);
   }
   setContent(`${_todoCalendarResponsiveCss()}<div class="todo-calendar-shell tp-todo-v2">${_tpLinkCustomersBannerHtml()}${html}</div>`);
   if (!skipMaintenance) _checkTodoReminders();

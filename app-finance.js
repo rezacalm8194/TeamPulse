@@ -239,8 +239,8 @@ function chequeQueueRows(payments, expenses, students) {
     const transfer = expense?.cheque_handoff;
     const handoffStatus = transfer?.status || record.cheque.handoff_status;
     const handedOff = !!handoffStatus && handoffStatus !== 'cancelled';
-    const customer = direction === 'in' ? name(record.student_id) : '';
-    const supplier = direction === 'out' ? name(record.supplier_id) : name(expense?.supplier_id);
+    const customer = direction === 'in' ? (name(record.student_id) || record.cheque.issuer || '') : '';
+    const supplier = direction === 'out' ? (name(record.supplier_id) || record.cheque.beneficiary || '') : name(expense?.supplier_id);
     const pending = record.cheque.status === 0;
     return {
       record, direction, customer, supplier, pending, handoffStatus, handedOff,

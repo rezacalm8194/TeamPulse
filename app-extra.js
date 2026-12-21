@@ -2473,7 +2473,10 @@ async function _paintDashboard(syncing) {
       <h3 class="finance-dash-title">وضعیت مالی</h3>
       <div class="finance-dash-period">${escapeHtml(currentMonthLabel||'ماه جاری')}${syncing ? '<span class="finance-dash-syncing"> · در حال به‌روزرسانی…</span>' : ''}</div>
     </div>
-    <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      ${(typeof _teamCan !== 'function' || _teamCan('payments')) ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceDestination('cheques')">🧾 چک‌ها${typeof _pendingChequesCount === 'function' && _pendingChequesCount() ? ` <span class="badge">${fa(_pendingChequesCount())}</span>` : ''}</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openProfitLossReport('this_month')">📊 سود و زیان</button>
+    </div>
   </div>
   ${_dashboardQuickActionsHtml()}
   ${_financeImportUndoBanner()}
@@ -11188,6 +11191,35 @@ const FINANCE_IMPORT_FIELDS = {
   method: ['روش پرداخت', 'نحوه پرداخت', 'method'],
 };
 
+const FINANCE_INCOME_IMPORT_FIELDS = {
+  date: ['تاریخ', 'تاریخ سند', 'تاریخ واریز', 'تاریخ دریافت', 'تاریخ تراکنش', 'date'],
+  amount: ['مبلغ', 'بستانکار', 'واریز', 'مبلغ واریز', 'مبلغ دریافتی', 'مبلغ بستانکار', 'مبلغ تراکنش', 'amount'],
+  customer: ['مشتری', 'نام مشتری', 'طرف حساب', 'نام طرف حساب', 'واریزکننده', 'پرداخت کننده', 'پرداخت‌کننده', 'customer', 'party'],
+  method: ['روش پرداخت', 'نحوه پرداخت', 'نوع پرداخت', 'کانال', 'method'],
+  note: ['شرح', 'توضیحات', 'بابت', 'شرح سند', 'شرح تراکنش', 'note', 'description'],
+};
+
+const FINANCE_CHEQUE_IMPORT_FIELDS = {
+  due: ['تاریخ سررسید', 'سررسید', 'سررسید چک', 'تاریخ چک', 'تاریخ', 'due', 'due_date'],
+  amount: ['مبلغ', 'مبلغ چک', 'بهای چک', 'amount'],
+  direction: ['نوع چک', 'نوع', 'جهت', 'دریافتی/پرداختی', 'ماهیت', 'direction', 'type'],
+  party: ['طرف حساب', 'نام طرف حساب', 'مشتری', 'تأمین‌کننده', 'تامین‌کننده', 'تامین کننده', 'صادرکننده', 'ذی‌نفع', 'ذی نفع', 'party', 'customer', 'supplier'],
+  sayad: ['شناسه صیادی', 'صیادی', 'شماره چک', 'شماره', 'سریال', 'کد صیادی', 'sayad', 'sayad_id', 'cheque_number', 'serial'],
+  bank: ['بانک', 'نام بانک', 'بانک صادرکننده', 'bank'],
+  note: ['توضیحات', 'شرح', 'بابت', 'note', 'description'],
+};
+
+const FINANCE_BALANCE_IMPORT_FIELDS = {
+  name: ['نام', 'نام طرف حساب', 'طرف حساب', 'شخص', 'مشتری', 'نام مشتری', 'تأمین‌کننده', 'تامین‌کننده', 'تامین کننده', 'نام و نام خانوادگی', 'name', 'party'],
+  lname: ['نام خانوادگی', 'فامیلی', 'lname', 'lastname'],
+  phone: ['موبایل', 'تلفن', 'شماره تماس', 'شماره موبایل', 'همراه', 'phone', 'mobile'],
+  role: ['نقش', 'نوع', 'نوع شخص', 'گروه', 'مشتری/تأمین‌کننده', 'role', 'type'],
+  debit: ['مانده بدهکار', 'بدهکار', 'مبلغ بدهکار', 'طلب ما', 'بدهی', 'debit'],
+  credit: ['مانده بستانکار', 'بستانکار', 'مبلغ بستانکار', 'بدهی ما', 'بستانکاری', 'credit'],
+  balance: ['مانده', 'مانده حساب', 'مانده کل', 'تراز', 'مانده (با علامت)', 'balance'],
+  note: ['توضیحات', 'شرح', 'بابت', 'note', 'description'],
+};
+
 function _financeImportDigits(value) {
   return enDigits(value ?? '').replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
 }
@@ -11198,13 +11230,308 @@ function _financeImportText(value) {
     .replace(/\s+/g, ' ').trim();
 }
 
-function _financeImportColumns(headers) {
+function _financeImportMatchColumns(headers, fieldDefs) {
   const clean = value => _financeImportText(value).replace(/[\s()_-]/g, '');
   const names = headers.map(clean);
-  return Object.fromEntries(Object.entries(FINANCE_IMPORT_FIELDS).map(([field, aliases]) => {
+  return Object.fromEntries(Object.entries(fieldDefs).map(([field, aliases]) => {
     const keys = aliases.map(clean);
     return [field, names.findIndex(name => keys.includes(field === 'amount' ? name.replace(/(?:ریال|تومان)$/, '') : name))];
   }));
+}
+
+function _financeImportColumns(headers) {
+  return _financeImportMatchColumns(headers, FINANCE_IMPORT_FIELDS);
+}
+
+function _financeImportIncomeColumns(headers) {
+  return _financeImportMatchColumns(headers, FINANCE_INCOME_IMPORT_FIELDS);
+}
+
+function _financeImportChequeColumns(headers) {
+  return _financeImportMatchColumns(headers, FINANCE_CHEQUE_IMPORT_FIELDS);
+}
+
+function _financeImportBalanceColumns(headers) {
+  const clean = value => _financeImportText(value).replace(/[\s()_-]/g, '');
+  const names = headers.map(clean);
+  return Object.fromEntries(Object.entries(FINANCE_BALANCE_IMPORT_FIELDS).map(([field, aliases]) => {
+    const keys = aliases.map(clean);
+    const stripUnit = ['debit', 'credit', 'balance'].includes(field);
+    return [field, names.findIndex(name => keys.includes(stripUnit ? name.replace(/(?:ریال|تومان)$/, '') : name))];
+  }));
+}
+
+function _financeImportBalanceRole(value, fallback = 'client') {
+  const t = _financeImportText(value);
+  if (!t) return fallback === 'supplier' ? 'supplier' : 'client';
+  if (/(هر ?دو|both)/.test(t)) return 'both';
+  if (/(تامین|تأمین|فروشنده|پخش|supplier|vendor)/.test(t)) return 'supplier';
+  if (/(مشتری|خریدار|شاگرد|client|customer)/.test(t)) return 'client';
+  return fallback === 'supplier' ? 'supplier' : 'client';
+}
+
+function _financeImportSignedBalance(value, rial) {
+  const raw = _financeImportText(value);
+  if (!raw) return { debit: 0, credit: 0 };
+  const isCreditHint = /(بستانکار|(?:^|\s)بس(?:\s|$)|credit|\bcr\b)/.test(raw);
+  const isDebitHint = /(بدهکار|(?:^|\s)بد(?:\s|$)|debit|\bdr\b)/.test(raw);
+  const isNegative = /^\s*[-−(]/.test(raw) || /[-−]\s*$/.test(raw);
+  const cleaned = raw.replace(/(بدهکار|بستانکار|(?:^|\s)بد(?:\s|$)|(?:^|\s)بس(?:\s|$)|debit|credit|\bdr\b|\bcr\b|[()\-−])/g, ' ').trim();
+  const amount = _financeImportAmount(cleaned, rial);
+  if (!amount) return { debit: 0, credit: 0 };
+  if (isCreditHint && !isDebitHint) return { debit: 0, credit: amount };
+  if (isDebitHint && !isCreditHint) return { debit: amount, credit: 0 };
+  return isNegative ? { debit: 0, credit: amount } : { debit: amount, credit: 0 };
+}
+
+function _financeImportBalanceRows(matrix, columns, rial, defaultRole, existingStudents, existingPackages, existingWalletTx, existingPurchases) {
+  const byName = _financeImportStudentLookup(existingStudents);
+  const cleanPhone = v => _financeImportDigits(v).replace(/\D/g, '');
+  const byPhone = new Map();
+  for (const s of (existingStudents || [])) {
+    const p = cleanPhone(s.phone);
+    if (p.length >= 7 && !byPhone.has(p)) byPhone.set(p, s);
+  }
+  const hasOpening = (sid, kind) => {
+    const key = String(sid);
+    if (kind === 'client_debit') return (existingPackages || []).some(p => p.opening_balance && String(p.student_id) === key);
+    if (kind === 'client_credit') return (existingWalletTx || []).some(t => t.opening_balance && String(t.student_id) === key);
+    return (existingPurchases || []).some(p => p.opening_balance && String(p.supplier_id) === key);
+  };
+  const seenKeys = new Set();
+  return matrix.map((cells, index) => {
+    const value = field => (columns[field] >= 0 ? cells[columns[field]] : '') ?? '';
+    const name = String(value('name')).trim();
+    const lname = String(value('lname')).trim();
+    const fullName = [name, lname].filter(Boolean).join(' ').trim();
+    const phoneRaw = String(value('phone')).trim();
+    const phoneDigits = cleanPhone(phoneRaw);
+    const role = _financeImportBalanceRole(value('role'), defaultRole);
+    let debit = _financeImportAmount(value('debit'), rial);
+    let credit = _financeImportAmount(value('credit'), rial);
+    if (!debit && !credit && columns.balance >= 0) {
+      const signed = _financeImportSignedBalance(value('balance'), rial);
+      debit = signed.debit;
+      credit = signed.credit;
+    }
+    if (debit > 0 && credit > 0) {
+      if (debit >= credit) { debit = Math.round((debit - credit) * 100) / 100; credit = 0; }
+      else { credit = Math.round((credit - debit) * 100) / 100; debit = 0; }
+    }
+    const note = String(value('note')).trim();
+    const matched = (phoneDigits.length >= 7 ? byPhone.get(phoneDigits) : null) || (fullName ? byName.get(_financeImportText(fullName)) : null) || null;
+    const asSupplier = role === 'supplier' || (role === 'both' && credit > 0);
+    const openingKind = asSupplier ? 'supplier' : (debit > 0 ? 'client_debit' : 'client_credit');
+    const personKey = matched ? 'id:' + matched.id : (phoneDigits.length >= 7 ? 'p:' + phoneDigits : 'n:' + _financeImportText(fullName));
+    const valid = !!fullName && (debit > 0 || credit > 0);
+    const alreadyHasOpening = !!(matched && hasOpening(matched.id, openingKind));
+    const duplicate = valid && (alreadyHasOpening || seenKeys.has(personKey));
+    if (valid && personKey) seenKeys.add(personKey);
+    const row = {
+      name,
+      lname,
+      fullName,
+      phone: phoneRaw,
+      role,
+      asSupplier,
+      debit,
+      credit,
+      note,
+      matched_id: matched ? matched.id : null,
+      matched_name: matched ? [matched.name, matched.lname].filter(Boolean).join(' ') : '',
+      alreadyHasOpening,
+    };
+    return { index, row, valid, duplicate };
+  });
+}
+
+function _financeImportBuildBalanceRecords(chosenRows, dateJalali) {
+  const newCustomers = [];
+  const seenNew = new Map();
+  const openings = [];
+  for (const { row } of chosenRows) {
+    let customerKey = null;
+    if (!row.matched_id) {
+      const key = _financeImportText(row.fullName) + '|' + _financeImportDigits(row.phone).replace(/\D/g, '');
+      if (!seenNew.has(key)) {
+        seenNew.set(key, true);
+        newCustomers.push({
+          key,
+          name: row.name || row.fullName,
+          lname: row.lname || '',
+          phone: row.phone || '',
+          is_supplier: row.role !== 'client',
+          is_client: row.role !== 'supplier',
+        });
+      }
+      customerKey = key;
+    }
+    openings.push({
+      student_id: row.matched_id || null,
+      _new_customer_key: customerKey,
+      role: row.role,
+      asSupplier: row.asSupplier,
+      debit: row.debit,
+      credit: row.credit,
+      date_jalali: dateJalali,
+      note: row.note ? ('مانده اول دوره (ورود از اکسل) — ' + row.note) : 'مانده اول دوره (ورود از اکسل)',
+    });
+  }
+  return { expenses: [], payments: [], newCustomers, openings };
+}
+
+function _financeImportStudentLookup(students) {
+  const map = new Map();
+  for (const s of (students || [])) {
+    const full = _financeImportText([s.name, s.lname].filter(Boolean).join(' '));
+    if (full && !map.has(full)) map.set(full, s);
+  }
+  return map;
+}
+
+function _financeImportIncomeRows(matrix, columns, rial, existingPayments, students) {
+  const studentByName = _financeImportStudentLookup(students);
+  const key = row => JSON.stringify([_financeImportDate(row.date_jalali), Number(row.amount), _financeImportText(row.note)]);
+  const seen = new Set((existingPayments || [])
+    .filter(p => !(p.cheque && Number(p.cheque.status) !== 1))
+    .map(key));
+  return matrix.map((cells, index) => {
+    const value = field => (columns[field] >= 0 ? cells[columns[field]] : '') ?? '';
+    const customerName = String(value('customer')).trim();
+    const rawNote = String(value('note')).trim();
+    const matched = customerName ? studentByName.get(_financeImportText(customerName)) || null : null;
+    const combinedNote = matched
+      ? rawNote
+      : [customerName, rawNote].filter(Boolean).join(' — ');
+    const row = {
+      date_jalali: _financeImportDate(value('date')),
+      amount: _financeImportAmount(value('amount'), rial),
+      student_id: matched ? matched.id : null,
+      package_id: null,
+      method: String(value('method')).trim(),
+      note: combinedNote,
+      _customer_name: customerName,
+      _matched_student: matched ? [matched.name, matched.lname].filter(Boolean).join(' ') : '',
+      _raw_note: rawNote,
+    };
+    const valid = !!row.date_jalali && row.amount > 0;
+    const duplicate = valid && seen.has(key(row));
+    if (valid) seen.add(key(row));
+    return { index, row, valid, duplicate };
+  });
+}
+
+function _financeImportChequeDirection(value, fallback = 'in') {
+  const t = _financeImportText(value);
+  if (!t) return fallback === 'out' ? 'out' : 'in';
+  if (/(پرداختی|پرداخت|تامین|تأمین|اسناد پرداختنی|صادره|\bout\b|payable)/.test(t)) return 'out';
+  if (/(دریافتی|دریافت|مشتری|اسناد دریافتنی|وارده|\bin\b|receivable)/.test(t)) return 'in';
+  return fallback === 'out' ? 'out' : 'in';
+}
+
+function _financeImportChequeRows(matrix, columns, rial, defaultDirection, existingPayments, existingExpenses, students) {
+  const studentByName = _financeImportStudentLookup(students);
+  const cleanCode = v => _financeImportDigits(v).replace(/[\s-]/g, '').trim();
+  const seenCodes = new Set();
+  const seenFallback = new Set();
+  const addExisting = (list, dir) => {
+    for (const r of (list || [])) {
+      const ch = r?.cheque;
+      if (!ch) continue;
+      const sid = cleanCode(ch.sayad_id);
+      const ser = cleanCode(ch.serial);
+      if (sid) seenCodes.add(sid);
+      if (ser) seenCodes.add(ser);
+      const party = dir === 'in' ? (ch.issuer || r.note || '') : (ch.beneficiary || r.description || '');
+      seenFallback.add(JSON.stringify([dir, _financeImportDate(ch.due), Number(ch.amount || 0), _financeImportText(party)]));
+    }
+  };
+  addExisting(existingPayments, 'in');
+  addExisting(existingExpenses, 'out');
+  return matrix.map((cells, index) => {
+    const value = field => (columns[field] >= 0 ? cells[columns[field]] : '') ?? '';
+    const due = _financeImportDate(value('due'));
+    const amount = _financeImportAmount(value('amount'), rial);
+    const direction = _financeImportChequeDirection(value('direction'), defaultDirection);
+    const party = String(value('party')).trim();
+    const rawCode = cleanCode(value('sayad'));
+    const isSayad16 = /^\d{16}$/.test(rawCode);
+    const bank = String(value('bank')).trim();
+    const note = String(value('note')).trim();
+    const matched = party ? studentByName.get(_financeImportText(party)) || null : null;
+    const fallbackKey = JSON.stringify([direction, due, Number(amount), _financeImportText(party || note)]);
+    const valid = !!due && amount > 0;
+    const duplicate = valid && (rawCode ? seenCodes.has(rawCode) : seenFallback.has(fallbackKey));
+    if (valid) {
+      if (rawCode) seenCodes.add(rawCode);
+      seenFallback.add(fallbackKey);
+    }
+    const row = {
+      due,
+      date_jalali: due,
+      amount,
+      direction,
+      party,
+      sayad_id: rawCode,
+      serial: isSayad16 ? '' : rawCode,
+      bank,
+      note,
+      matched_id: matched ? matched.id : null,
+      matched_name: matched ? [matched.name, matched.lname].filter(Boolean).join(' ') : '',
+    };
+    return { index, row, valid, duplicate };
+  });
+}
+
+function _financeImportBuildChequeRecords(chosenRows, todayStr) {
+  const expenses = [], payments = [];
+  for (const { row } of chosenRows) {
+    const cheque = {
+      sayad_id: row.sayad_id || '',
+      serial: row.serial || '',
+      bank: row.bank || '',
+      branch: '',
+      account: '',
+      issuer: row.direction === 'in' ? row.party : '',
+      issuer_id: '',
+      beneficiary: row.direction === 'out' ? row.party : '',
+      beneficiary_id: '',
+      amount_words: '',
+      purpose: row.note || '',
+      tracking: '',
+      amount: row.amount,
+      recorded: todayStr,
+      due: row.due,
+      status: 0,
+      sayad: 0,
+      cleared: '',
+      remind_days: 3,
+    };
+    const desc = [row.party, row.note].filter(Boolean).join(' — ') || (row.direction === 'in' ? 'چک دریافتی (ورود از اکسل)' : 'چک پرداختی (ورود از اکسل)');
+    if (row.direction === 'in') {
+      payments.push({
+        date_jalali: todayStr,
+        amount: 0,
+        student_id: row.matched_id || null,
+        package_id: null,
+        method: 'چک',
+        note: desc,
+        cheque,
+      });
+    } else {
+      expenses.push({
+        date_jalali: todayStr,
+        amount: 0,
+        category: 'خرید از تامین‌کننده',
+        payment_method: 'چک',
+        source: 'supplier_payment',
+        supplier_id: row.matched_id || null,
+        description: desc,
+        cheque,
+      });
+    }
+  }
+  return { expenses, payments };
 }
 
 function _financeImportDate(value) {
@@ -11281,33 +11608,248 @@ function _financeImportMonthlyRows(year, values, rial) {
   return { expenses, payments };
 }
 
-function _financeImportCommit(db, records, accountId, batchId, currency, nextId, enqueue) {
+function _financeImportBuildIncomeRecords(chosenRows, createCustomers) {
+  const payments = [];
+  const newCustomers = [];
+  const seenNew = new Map();
+  for (const { row } of chosenRows) {
+    let customerKey = null;
+    if (!row.student_id && createCustomers && row._customer_name) {
+      const norm = _financeImportText(row._customer_name);
+      if (!seenNew.has(norm)) {
+        seenNew.set(norm, { key: norm, name: row._customer_name });
+        newCustomers.push({ key: norm, name: row._customer_name });
+      }
+      customerKey = norm;
+    }
+    payments.push({
+      date_jalali: row.date_jalali,
+      amount: row.amount,
+      student_id: row.student_id || null,
+      package_id: null,
+      method: row.method || '',
+      note: customerKey ? (row._raw_note || '') : row.note,
+      ...(customerKey ? { _new_customer_key: customerKey } : {}),
+    });
+  }
+  return { expenses: [], payments, newCustomers };
+}
+
+function _financeImportCommit(db, records, accountId, batchId, currency, nextId, enqueue, syncChequeFn) {
   const now = new Date().toISOString();
-  const ids = { expenses: [], payments: [] };
+  const ids = { expenses: [], payments: [], reminders: [], students: [], packages: [], purchases: [], wallet_tx: [] };
+  const createdStudents = new Map();
+  if (Array.isArray(records.newCustomers) && records.newCustomers.length) {
+    db.students ||= [];
+    for (const c of records.newCustomers) {
+      const isSupplier = c.is_supplier === true;
+      const isClient = c.is_client !== false;
+      const student = {
+        id: nextId('students'),
+        name: c.name,
+        lname: c.lname || '',
+        phone: c.phone || '',
+        status: 'active',
+        is_supplier: isSupplier,
+        is_client: isClient,
+        ...(isSupplier && !isClient ? { relationship_status: '' } : {}),
+        import_batch_id: batchId,
+        import_source: 'excel_finance',
+        created_at: now,
+        updated_at: now,
+      };
+      db.students.push(student);
+      ids.students.push(student.id);
+      createdStudents.set(c.key, student.id);
+      enqueue('students', student, 'upsert');
+    }
+  }
+  const syncRem = typeof syncChequeFn === 'function' ? syncChequeFn
+    : (typeof syncChequeReminder === 'function' ? syncChequeReminder : null);
   for (const collection of ['expenses', 'payments']) {
     db[collection] ||= [];
-    for (const item of records[collection]) {
-      const row = { ...item, id: nextId(collection), account_id: accountId, currency,
+    for (const item of (records[collection] || [])) {
+      const clean = { ...item };
+      if (clean._new_customer_key) {
+        clean.student_id = createdStudents.get(clean._new_customer_key) || null;
+        delete clean._new_customer_key;
+      }
+      const effectiveAccountId = clean.cheque && Number(clean.cheque.status) === 0 ? null : accountId;
+      const row = { ...clean, id: nextId(collection), account_id: effectiveAccountId, currency,
         import_batch_id: batchId, import_source: 'excel_finance', created_at: now, updated_at: now };
       db[collection].push(row);
       ids[collection].push(row.id);
       enqueue(collection, row, 'upsert');
+      if (row.cheque && syncRem) {
+        const beforeCount = (db.reminders || []).length;
+        syncRem(row, collection);
+        const addedRem = (db.reminders || []).slice(beforeCount).find(r =>
+          r.source === 'cheque_due' && r.cheque_collection === collection && String(r.cheque_record_id) === String(row.id));
+        if (addedRem) {
+          addedRem.import_batch_id = batchId;
+          addedRem.import_source = 'excel_finance';
+          ids.reminders.push(addedRem.id);
+          enqueue('reminders', addedRem, 'upsert');
+        }
+      }
+    }
+  }
+  if (Array.isArray(records.openings) && records.openings.length) {
+    db.packages ||= [];
+    db.purchases ||= [];
+    db.wallet_tx ||= [];
+    db.students ||= [];
+    for (const op of records.openings) {
+      const sid = op._new_customer_key ? createdStudents.get(op._new_customer_key) : op.student_id;
+      const student = db.students.find(s => String(s.id) === String(sid));
+      if (!student) continue;
+      if (op.asSupplier && !student.is_supplier) {
+        student.is_supplier = true;
+        student.updated_at = now;
+        enqueue('students', student, 'upsert');
+      }
+      if (!op.asSupplier && student.is_client === false) {
+        student.is_client = true;
+        student.updated_at = now;
+        enqueue('students', student, 'upsert');
+      }
+      if (op.debit > 0 && !op.asSupplier) {
+        const row = {
+          id: nextId('packages'),
+          student_id: student.id,
+          type_id: null,
+          staff_id: null,
+          total_amount: 0,
+          initial_cost: op.debit,
+          quantity: 1,
+          unit_price: 0,
+          currency,
+          repeat_months: 0,
+          start_date: op.date_jalali,
+          payment_due_date: '',
+          note: op.note,
+          public_note: '',
+          type_label: 'مانده اول دوره',
+          opening_balance: true,
+          import_batch_id: batchId,
+          import_source: 'excel_finance',
+          created_at: now,
+          updated_at: now,
+        };
+        db.packages.push(row);
+        ids.packages.push(row.id);
+        enqueue('packages', row, 'upsert');
+      } else if (op.credit > 0 && !op.asSupplier) {
+        student.wallet = Number(student.wallet || 0) + op.credit;
+        student.updated_at = now;
+        enqueue('students', student, 'upsert');
+        const tx = {
+          id: nextId('wallet_tx'),
+          student_id: student.id,
+          delta: op.credit,
+          date_jalali: op.date_jalali,
+          note: op.note,
+          opening_balance: true,
+          import_batch_id: batchId,
+          import_source: 'excel_finance',
+          created_at: now,
+          updated_at: now,
+        };
+        db.wallet_tx.push(tx);
+        ids.wallet_tx.push(tx.id);
+        enqueue('wallet_tx', tx, 'upsert');
+      } else if (op.debit > 0 || op.credit > 0) {
+        const amount = op.credit > 0 ? op.credit : -op.debit;
+        const row = {
+          id: nextId('purchases'),
+          supplier_id: student.id,
+          date_jalali: op.date_jalali,
+          items: [],
+          total_amount: amount,
+          note: op.note,
+          status: 'registered',
+          opening_balance: true,
+          import_batch_id: batchId,
+          import_source: 'excel_finance',
+          created_at: now,
+          updated_at: now,
+        };
+        db.purchases.push(row);
+        ids.purchases.push(row.id);
+        enqueue('purchases', row, 'upsert');
+      }
     }
   }
   return ids;
 }
 
-function _financeImportUndo(db, batchId, remove, ids = {}) {
-  for (const collection of ['expenses', 'payments']) {
+function _financeImportUndo(db, batchId, remove, ids = {}, upsertFn = null) {
+  const removedRecordKeys = new Set();
+  for (const collection of ['expenses', 'payments', 'packages', 'purchases']) {
     const rows = db[collection] || [];
     const imported = rows.filter(row => row.import_batch_id === batchId && row.import_source === 'excel_finance');
     const removed = new Set(imported);
-    for (const row of imported) remove(collection, row);
+    for (const row of imported) {
+      removedRecordKeys.add(collection + ':' + String(row.id));
+      remove(collection, row);
+    }
     const loadedIds = new Set(rows.map(row => String(row.id)));
     for (const id of ids[collection] || []) {
+      removedRecordKeys.add(collection + ':' + String(id));
       if (!loadedIds.has(String(id))) remove(collection, {id, import_source: 'excel_finance'});
     }
-    db[collection] = rows.filter(row => !removed.has(row));
+    if (db[collection]) db[collection] = rows.filter(row => !removed.has(row));
+  }
+  if (Array.isArray(db.wallet_tx) || (ids.wallet_tx && ids.wallet_tx.length)) {
+    const wRows = db.wallet_tx || [];
+    const importedW = wRows.filter(row => row.import_batch_id === batchId && row.import_source === 'excel_finance');
+    const removedW = new Set(importedW);
+    const now = new Date().toISOString();
+    for (const tx of importedW) {
+      const student = (db.students || []).find(s => String(s.id) === String(tx.student_id));
+      if (student) {
+        student.wallet = Number(student.wallet || 0) - Number(tx.delta || 0);
+        student.updated_at = now;
+        if (typeof upsertFn === 'function') upsertFn('students', student);
+      }
+      remove('wallet_tx', tx);
+    }
+    const loadedWIds = new Set(wRows.map(row => String(row.id)));
+    for (const id of ids.wallet_tx || []) {
+      if (!loadedWIds.has(String(id))) remove('wallet_tx', {id, import_source: 'excel_finance'});
+    }
+    if (db.wallet_tx) db.wallet_tx = wRows.filter(row => !removedW.has(row));
+  }
+  if (Array.isArray(db.reminders) || (ids.reminders && ids.reminders.length)) {
+    const remRows = db.reminders || [];
+    const importedRems = remRows.filter(row =>
+      (row.import_batch_id === batchId && row.import_source === 'excel_finance') ||
+      (row.source === 'cheque_due' && removedRecordKeys.has(row.cheque_collection + ':' + String(row.cheque_record_id))));
+    const removedRems = new Set(importedRems);
+    for (const row of importedRems) remove('reminders', row);
+    const loadedRemIds = new Set(remRows.map(row => String(row.id)));
+    for (const id of ids.reminders || []) {
+      if (!loadedRemIds.has(String(id))) remove('reminders', {id, import_source: 'excel_finance'});
+    }
+    db.reminders = remRows.filter(row => !removedRems.has(row));
+  }
+  if (Array.isArray(db.students) || (ids.students && ids.students.length)) {
+    const stRows = db.students || [];
+    const isReferenced = sid => {
+      const s = String(sid);
+      return (db.payments || []).some(r => String(r.student_id) === s) ||
+        (db.packages || []).some(r => String(r.student_id) === s) ||
+        (db.purchases || []).some(r => String(r.supplier_id) === s) ||
+        (db.wallet_tx || []).some(r => String(r.student_id) === s) ||
+        (db.invoices || []).some(r => String(r.student_id) === s) ||
+        (db.sessions || []).some(r => String(r.student_id) === s) ||
+        (db.reminders || []).some(r => String(r.student_id) === s);
+    };
+    const importedSt = stRows.filter(row =>
+      row.import_batch_id === batchId && row.import_source === 'excel_finance' && !isReferenced(row.id));
+    const removedSt = new Set(importedSt);
+    for (const row of importedSt) remove('students', row);
+    db.students = stRows.filter(row => !removedSt.has(row));
   }
 }
 
@@ -11350,7 +11892,9 @@ async function undoLastFinanceImport() {
   _financeImportUndo(_db, batchId, (collection, row) => {
     _recordDeletedItems(collection, row.id);
     _enqueueDurableBusinessDelta(collection, row, 'delete');
-  }, ids);
+  }, ids, (collection, row) => {
+    _enqueueDurableBusinessDelta(collection, row, 'upsert');
+  });
   _financeImportSessionBatch(scope, null);
   window._avoidFullDocumentSync = true;
   window._forceNextSync = false;
@@ -11384,40 +11928,121 @@ async function _downloadFinanceExpenseTemplate() {
   }
 }
 
+async function _downloadFinanceIncomeTemplate() {
+  try {
+    const xlsx = await loadXlsxLibrary();
+    const book = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([
+      ['تاریخ', 'مبلغ', 'مشتری', 'روش پرداخت', 'شرح'],
+      ['1405/06/15', 2500000, 'علی رضایی', 'کارتخوان', 'فروش نقدی نمونه'],
+      ['1405/06/18', 1800000, '', 'انتقال بانکی', 'درآمد متفرقه روزانه'],
+    ]), 'درآمدها');
+    xlsx.writeFile(book, 'نمونه-ورود-درآمدها.xlsx');
+  } catch {
+    showToast('ساخت فایل نمونه انجام نشد', 'error');
+  }
+}
+
+async function _downloadFinanceChequeTemplate() {
+  try {
+    const xlsx = await loadXlsxLibrary();
+    const book = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([
+      ['تاریخ سررسید', 'مبلغ', 'نوع چک', 'طرف حساب', 'شناسه صیادی', 'بانک', 'توضیحات'],
+      ['1405/10/25', 15000000, 'دریافتی', 'علی رضایی', '1234567890123456', 'ملت', 'بابت فاکتور فروش'],
+      ['1405/11/10', 8500000, 'پرداختی', 'پخش البرز', '6543210987654321', 'ملی', 'بابت خرید کالا'],
+    ]), 'چک‌های باز');
+    xlsx.writeFile(book, 'نمونه-ورود-چک‌ها.xlsx');
+  } catch {
+    showToast('ساخت فایل نمونه انجام نشد', 'error');
+  }
+}
+
+async function _downloadFinanceBalanceTemplate() {
+  try {
+    const xlsx = await loadXlsxLibrary();
+    const book = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([
+      ['نام', 'موبایل', 'نقش', 'مانده بدهکار', 'مانده بستانکار', 'توضیحات'],
+      ['علی رضایی', '09121234567', 'مشتری', 4500000, 0, 'مانده از حسابداری قبلی'],
+      ['پخش البرز', '09127654321', 'تأمین‌کننده', 0, 12000000, 'بدهی خرید کالا'],
+    ]), 'بدهکاران و بستانکاران');
+    xlsx.writeFile(book, 'نمونه-بدهکاران-و-بستانکاران.xlsx');
+  } catch {
+    showToast('ساخت فایل نمونه انجام نشد', 'error');
+  }
+}
+
 async function openFinanceImportModal(tab = 'expenses') {
   if (!_canImportFinance()) return;
   const scope = _financeImportScope();
   const fmtTotal = value => fmt(value) + ' ' + _curLabel();
   const button = (label, action, cls = 'btn-ghost') => '<button type="button" class="btn btn-sm ' + cls + '" data-action="' + action + '">' + label + '</button>';
-  const labels = {date:'تاریخ', amount:'مبلغ', category:'دسته‌بندی', description:'شرح', method:'روش پرداخت'};
-  let sheets = [], matrix = [], headers = [], columns = {}, rows = [], selected = new Set();
-  const fileRequests = {expenses: 0, monthly: 0};
+  const fieldLabels = {
+    expenses: { date: 'تاریخ', amount: 'مبلغ', category: 'دسته‌بندی', description: 'شرح', method: 'روش پرداخت' },
+    income: { date: 'تاریخ', amount: 'مبلغ', customer: 'مشتری / طرف حساب', method: 'روش پرداخت', note: 'شرح' },
+    cheques: { due: 'تاریخ سررسید', amount: 'مبلغ', direction: 'نوع چک', party: 'طرف حساب', sayad: 'شناسه صیادی / شماره', bank: 'بانک', note: 'توضیحات' },
+    balances: { name: 'نام / طرف حساب', lname: 'نام خانوادگی', phone: 'موبایل', role: 'نقش', debit: 'مانده بدهکار', credit: 'مانده بستانکار', balance: 'مانده (با علامت)', note: 'توضیحات' },
+  };
+  const fileTabs = ['expenses', 'income', 'cheques', 'balances'];
+  const tabState = Object.fromEntries(fileTabs.map(k => [k, { sheets: [], matrix: [], headers: [], columns: {}, rows: [], selected: new Set() }]));
+  const fileRequests = { expenses: 0, monthly: 0, income: 0, cheques: 0, balances: 0 };
   const loadingFiles = new Set();
-  let expenseDataReady = false;
-  const values = Array.from({length: 12}, () => ['', '']);
+  const dataReady = { expenses: false, payments: false, balances: false };
+  const values = Array.from({ length: 12 }, () => ['', '']);
+  const todayDefault = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : formatJalali(...todayJalali());
+
+  const filePanelHtml = (key, title, tplAction, tplLabel, headersHtml, extraControls = '', withDateRange = true) =>
+    '<div data-panel="' + key + '"><div class="finance-import-actions"><label>' + title + ' <input data-file="' + key + '" type="file" accept=".xlsx,.xls,.csv"></label>' +
+    button(tplLabel, tplAction) + '</div><div data-controls="' + key + '" hidden>' +
+    '<label data-sheet-label="' + key + '" hidden>برگه <select class="form-select" data-sheet="' + key + '"></select></label>' +
+    '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header="' + key + '" type="number" min="1" value="1"></label>' +
+    extraControls +
+    '<div class="finance-import-fields" data-mapping="' + key + '"></div>' +
+    (withDateRange
+      ? '<div class="finance-import-fields"><label>از تاریخ <input class="form-input" data-from="' + key + '" placeholder="۱۴۰۵/۰۱/۰۱"></label>' +
+        '<label>تا تاریخ <input class="form-input" data-to="' + key + '" placeholder="۱۴۰۵/۱۲/۲۹"></label></div>'
+      : '') +
+    '<div class="finance-import-actions">' + button('انتخاب همه', 'all') + button('هیچ‌کدام', 'none') + '</div>' +
+    '<div class="finance-import-scroll" tabindex="0" aria-label="پیش‌نمایش ' + title + '"><table><thead><tr>' + headersHtml + '</tr></thead><tbody data-preview="' + key + '"></tbody></table></div></div></div>';
+
   openModal('📥 ورود داده‌های مالی از اکسل',
     '<div id="finance-import" class="finance-import">' + _financeImportUndoBanner() +
-    '<div class="finance-import-actions">' + button('هزینه‌ها', 'expenses') + button('خلاصه ماهانه', 'monthly') + '</div>' +
-    '<div data-panel="expenses"><div class="finance-import-actions"><label>فایل هزینه‌ها <input data-file="expenses" type="file" accept=".xlsx,.xls,.csv"></label>' +
-    button('⬇ فایل نمونه هزینه‌ها', 'template') + '</div><div data-expense-controls hidden>' +
-    '<label data-sheet-label hidden>برگه <select class="form-select" data-sheet></select></label>' +
-    '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header type="number" min="1" value="1"></label>' +
-    '<div class="finance-import-fields" data-mapping></div>' +
-    '<div class="finance-import-fields"><label>از تاریخ <input class="form-input" data-from placeholder="۱۴۰۵/۰۱/۰۱"></label>' +
-    '<label>تا تاریخ <input class="form-input" data-to placeholder="۱۴۰۵/۱۲/۲۹"></label></div>' +
-    '<div class="finance-import-actions">' + button('انتخاب همه', 'all') + button('هیچ‌کدام', 'none') + '</div>' +
-    '<div class="finance-import-scroll" tabindex="0" aria-label="پیش‌نمایش هزینه‌ها"><table><thead><tr><th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>دسته‌بندی</th><th>شرح</th><th>وضعیت</th></tr></thead><tbody data-preview></tbody></table></div></div></div>' +
+    '<div class="finance-import-actions finance-import-tabs">' +
+      button('هزینه‌ها', 'expenses') +
+      button('خلاصه ماهانه', 'monthly') +
+      button('ریز درآمدها', 'income') +
+      button('چک‌های باز', 'cheques') +
+      button('بدهکاران و بستانکاران', 'balances') +
+    '</div>' +
+    filePanelHtml('expenses', 'فایل هزینه‌ها', 'template-expenses', '⬇ فایل نمونه هزینه‌ها',
+      '<th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>دسته‌بندی</th><th>شرح</th><th>وضعیت</th>') +
     '<div data-panel="monthly"><div class="finance-import-fields"><label>سال شمسی <input class="form-input" inputmode="numeric" data-year value="' + todayJalali()[0] + '"></label>' +
     '<label>فایل خلاصه ماهانه <input data-file="monthly" type="file" accept=".xlsx,.xls,.csv"></label></div>' +
     '<p>سه ستون به ترتیب ماه، جمع درآمد و جمع هزینه. می‌توانید این سه ستون را از اکسل در خانه‌های جدول بچسبانید. فایل خلاصه از برگه اول خوانده می‌شود.</p>' +
     '<div class="finance-import-scroll" tabindex="0" aria-label="خلاصه ماهانه"><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead><tbody>' +
     JMONTHS.map((name, month) => '<tr><th>' + name + '</th>' + [0, 1].map((col) => '<td><input class="form-input" inputmode="decimal" aria-label="جمع ' + (col ? 'هزینه ' : 'درآمد ') + name + '" data-month="' + month + '" data-col="' + col + '"></td>').join('') + '</tr>').join('') +
     '</tbody></table></div></div>' +
-    '<label><input type="checkbox" data-rial> مبالغ فایل به ریال است ← تبدیل به تومان</label>' +
-    '<label><input type="checkbox" data-safe checked> فقط برای گزارش‌ها و نمودارها (موجودی فعلی بانک‌ها تغییر نکند)</label>' +
+    filePanelHtml('income', 'فایل درآمدها / واریزی‌ها', 'template-income', '⬇ فایل نمونه درآمدها',
+      '<th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>مشتری</th><th>روش</th><th>شرح</th><th>وضعیت</th>',
+      '<label class="finance-import-check"><input type="checkbox" data-create-customers> ساخت مشتری جدید برای نام‌های ناشناخته (پیش‌فرض خاموش تا فهرست مشتریان شلوغ نشود)</label>') +
+    filePanelHtml('cheques', 'فایل چک‌های باز', 'template-cheques', '⬇ فایل نمونه چک‌ها',
+      '<th>انتخاب</th><th>سررسید</th><th>مبلغ</th><th>نوع</th><th>طرف حساب</th><th>شناسه/شماره</th><th>بانک</th><th>وضعیت</th>',
+      '<label>جهت پیش‌فرض چک‌ها (در صورت نبود ستون نوع) <select class="form-select" data-cheque-dir><option value="in">چک دریافتی (از مشتری)</option><option value="out">چک پرداختی (به تأمین‌کننده)</option></select></label>') +
+    filePanelHtml('balances', 'فایل بدهکاران و بستانکاران', 'template-balances', '⬇ فایل نمونه بدهکاران/بستانکاران',
+      '<th>انتخاب</th><th>نام</th><th>موبایل</th><th>نقش</th><th>بدهکار (طلب ما)</th><th>بستانکار (بدهی ما)</th><th>وضعیت</th>',
+      '<div class="finance-import-fields">' +
+        '<label>نقش پیش‌فرض (در صورت نبود ستون نقش) <select class="form-select" data-balance-role><option value="client">مشتری</option><option value="supplier">تأمین‌کننده</option></select></label>' +
+        '<label>فیلتر نمایش <select class="form-select" data-balance-filter><option value="all">همه مانده‌دارها</option><option value="debit">فقط بدهکاران (طلب ما)</option><option value="credit">فقط بستانکاران (بدهی ما)</option></select></label>' +
+        '<label>تاریخ ثبت مانده <input class="form-input" data-balance-date value="' + escapeHtml(todayDefault) + '" placeholder="۱۴۰۵/۰۹/۲۹"></label>' +
+      '</div>', false) +
+    '<label class="finance-import-check"><input type="checkbox" data-rial> مبالغ فایل به ریال است ← تبدیل به تومان</label>' +
+    '<label class="finance-import-check" data-safe-wrap><input type="checkbox" data-safe checked> فقط برای گزارش‌ها و نمودارها (موجودی فعلی بانک‌ها تغییر نکند)</label>' +
+    '<p class="finance-import-hint" data-cheque-hint hidden>چک‌های باز تا زمان وصول اثری روی موجودی بانک ندارند و برای هر چک یادآور ۳ روز قبل از سررسید ساخته می‌شود.</p>' +
+    '<p class="finance-import-hint" data-balance-hint hidden>مانده اول دوره روی موجودی فعلی بانک‌ها اثر نمی‌گذارد؛ «بدهکار» یعنی او به ما بدهکار است و «بستانکار» یعنی ما به او بدهکاریم.</p>' +
     '<label data-account-label hidden>حساب مالی مقصد <select class="form-select" data-account></select></label>' +
     '<p data-status role="status"></p><div data-total aria-live="polite"></div>' +
-    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', [], {overlayClass: 'finance-import-overlay'});
+    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', [], { overlayClass: 'finance-import-overlay' });
 
   const root = document.getElementById('finance-import');
   const get = selector => root.querySelector(selector);
@@ -11433,25 +12058,89 @@ async function openFinanceImportModal(tab = 'expenses') {
   }
   refreshAccounts();
   const isRial = () => get('[data-rial]').checked;
-  function selection() {
-    const from = get('[data-from]').value.trim(), to = get('[data-to]').value.trim();
+
+  function selectionFor(key) {
+    const st = tabState[key];
+    if (!st) return null;
+    if (key === 'balances') {
+      const mode = get('[data-balance-filter]')?.value || 'all';
+      const visible = st.rows.filter(item => {
+        if (!item.valid) return true;
+        if (mode === 'debit') return item.row.debit > 0;
+        if (mode === 'credit') return item.row.credit > 0;
+        return true;
+      });
+      const chosen = visible.filter(item => item.valid && st.selected.has(item.index));
+      return { visible, chosen, months: new Map(), total: 0 };
+    }
+    const from = get('[data-from="' + key + '"]').value.trim();
+    const to = get('[data-to="' + key + '"]').value.trim();
     const start = _financeImportDate(from), end = _financeImportDate(to);
     if ((from && !start) || (to && !end) || (start && end && start > end)) return null;
-    return _financeImportSelection(rows, selected, start, end);
+    return _financeImportSelection(st.rows, st.selected, start, end);
   }
-  function preview() {
-    const result = selection();
-    get('[data-preview]').innerHTML = (result?.visible || []).map(({index, row, valid, duplicate}) =>
-      '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '"' +
-      (selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
-      row.date_jalali + '</td><td>' + fmt(row.amount) + '</td><td>' + escapeHtml(row.category) + '</td><td>' +
-      escapeHtml(row.description) + '</td><td>' + (!valid ? 'تاریخ یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '') + '</td></tr>').join('');
+
+  function previewFor(key) {
+    const result = selectionFor(key);
+    const st = tabState[key];
+    const tbody = get('[data-preview="' + key + '"]');
+    if (!tbody || !st) return;
+    if (key === 'expenses') {
+      tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) =>
+        '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="expenses"' +
+        (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
+        row.date_jalali + '</td><td>' + fmt(row.amount) + '</td><td>' + escapeHtml(row.category) + '</td><td>' +
+        escapeHtml(row.description) + '</td><td>' + (!valid ? 'تاریخ یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '') + '</td></tr>').join('');
+    } else if (key === 'income') {
+      tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
+        const custLabel = row._matched_student
+          ? escapeHtml(row._matched_student) + ' ✓'
+          : (row._customer_name ? escapeHtml(row._customer_name) : '—');
+        const stText = !valid ? 'تاریخ یا مبلغ نامعتبر' : duplicate ? 'تکراری' : (row._matched_student ? 'وصل به مشتری' : '');
+        return '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="income"' +
+          (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
+          row.date_jalali + '</td><td>' + fmt(row.amount) + '</td><td>' + custLabel + '</td><td>' +
+          escapeHtml(row.method) + '</td><td>' + escapeHtml(row._raw_note || row.note) + '</td><td>' + stText + '</td></tr>';
+      }).join('');
+    } else if (key === 'cheques') {
+      tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
+        const dirBadge = row.direction === 'out' ? 'پرداختی' : 'دریافتی';
+        const stText = !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '';
+        return '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="cheques"' +
+          (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
+          row.due + '</td><td>' + fmt(row.amount) + '</td><td>' + dirBadge + '</td><td>' +
+          escapeHtml(row.matched_name || row.party || '—') + '</td><td><bdi>' + escapeHtml(row.sayad_id || '—') + '</bdi></td><td>' +
+          escapeHtml(row.bank || '—') + '</td><td>' + stText + '</td></tr>';
+      }).join('');
+    } else if (key === 'balances') {
+      const roleFa = r => r === 'supplier' ? 'تأمین‌کننده' : r === 'both' ? 'مشتری و تأمین‌کننده' : 'مشتری';
+      tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
+        const stText = !valid ? 'نام یا مبلغ نامعتبر'
+          : row.alreadyHasOpening ? 'مانده اول دوره دارد'
+            : duplicate ? 'تکراری در فایل'
+              : row.matched_id ? 'شخص موجود ✓' : 'شخص جدید';
+        return '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="balances"' +
+          (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
+          escapeHtml(row.matched_name || row.fullName || '—') + '</td><td><bdi>' + escapeHtml(row.phone || '—') + '</bdi></td><td>' +
+          roleFa(row.role) + '</td><td>' + (row.debit ? fmt(row.debit) : '—') + '</td><td>' +
+          (row.credit ? fmt(row.credit) : '—') + '</td><td>' + stText + '</td></tr>';
+      }).join('');
+    }
     totals();
   }
+
+  function isTabDataReady(key) {
+    if (key === 'expenses') return dataReady.expenses;
+    if (key === 'income') return dataReady.payments;
+    if (key === 'cheques') return dataReady.expenses && dataReady.payments;
+    if (key === 'balances') return dataReady.balances;
+    return true;
+  }
+
   function totals() {
     let count = 0, text = '';
-    if (tab === 'expenses') {
-      const result = selection();
+    if (tab === 'expenses' || tab === 'income') {
+      const result = selectionFor(tab);
       if (!result) text = 'بازه تاریخ را به شکل سال/ماه/روز وارد کنید.';
       else {
         count = result.chosen.length;
@@ -11460,6 +12149,29 @@ async function openFinanceImportModal(tab = 'expenses') {
           JMONTHS[Number(month.slice(5)) - 1] + ' ' + fa(month.slice(0, 4)) + ' ' + fmtTotal(amount));
         if (breakdown.length) text += ' | ' + breakdown.join(' · ');
       }
+    } else if (tab === 'cheques') {
+      const result = selectionFor('cheques');
+      if (!result) text = 'بازه تاریخ را به شکل سال/ماه/روز وارد کنید.';
+      else {
+        count = result.chosen.length;
+        let inCount = 0, inSum = 0, outCount = 0, outSum = 0;
+        for (const { row } of result.chosen) {
+          if (row.direction === 'out') { outCount++; outSum += row.amount; }
+          else { inCount++; inSum += row.amount; }
+        }
+        text = 'دریافتی: ' + fa(inCount) + ' فقره (' + fmtTotal(inSum) + ') · پرداختی: ' + fa(outCount) + ' فقره (' + fmtTotal(outSum) + ')';
+      }
+    } else if (tab === 'balances') {
+      const result = selectionFor('balances');
+      count = result?.chosen?.length || 0;
+      let dCount = 0, dSum = 0, cCount = 0, cSum = 0, newPeople = 0;
+      for (const { row } of (result?.chosen || [])) {
+        if (row.debit > 0) { dCount++; dSum += row.debit; }
+        if (row.credit > 0) { cCount++; cSum += row.credit; }
+        if (!row.matched_id) newPeople++;
+      }
+      text = 'بدهکاران (طلب ما): ' + fa(dCount) + ' نفر (' + fmtTotal(dSum) + ') · بستانکاران (بدهی ما): ' + fa(cCount) + ' نفر (' + fmtTotal(cSum) + ')' +
+        (newPeople ? ' · ' + fa(newPeople) + ' شخص جدید' : '');
     } else {
       const data = _financeImportMonthlyRows(currentYear(), values, isRial());
       count = data.expenses.length + data.payments.length;
@@ -11468,42 +12180,71 @@ async function openFinanceImportModal(tab = 'expenses') {
       text = 'درآمد ' + fmtTotal(revenue) + ' · هزینه ' + fmtTotal(costs) + ' · سود خالص ' + fmtTotal(revenue - costs);
     }
     get('[data-total]').textContent = text;
-    get('[data-action="save"]').disabled = !count || loadingFiles.has(tab) || (tab === 'expenses' && !expenseDataReady)
-      || _financeImportBusy.has(scope) || (!get('[data-safe]').checked && !accountSelect.value);
+    const noBankAccount = tab === 'cheques' || tab === 'balances';
+    const needsAccount = !noBankAccount && !get('[data-safe]').checked && !accountSelect.value;
+    get('[data-action="save"]').disabled = !count || loadingFiles.has(tab) || !isTabDataReady(tab)
+      || _financeImportBusy.has(scope) || needsAccount;
   }
-  function rebuildRows() {
-    rows = _financeImportExpenseRows(matrix, columns, isRial(), _db.expenses || []);
-    selected = new Set(rows.filter(row => row.valid && !row.duplicate).map(row => row.index));
-    preview();
+
+  function rebuildRows(key) {
+    const st = tabState[key];
+    if (!st) return;
+    if (key === 'expenses') {
+      st.rows = _financeImportExpenseRows(st.matrix, st.columns, isRial(), _db.expenses || []);
+    } else if (key === 'income') {
+      st.rows = _financeImportIncomeRows(st.matrix, st.columns, isRial(), _db.payments || [], _db.students || []);
+    } else if (key === 'cheques') {
+      const defDir = get('[data-cheque-dir]')?.value || 'in';
+      st.rows = _financeImportChequeRows(st.matrix, st.columns, isRial(), defDir, _db.payments || [], _db.expenses || [], _db.students || []);
+    } else if (key === 'balances') {
+      const defRole = get('[data-balance-role]')?.value || 'client';
+      st.rows = _financeImportBalanceRows(st.matrix, st.columns, isRial(), defRole,
+        _db.students || [], _db.packages || [], _db.wallet_tx || [], _db.purchases || []);
+    }
+    st.selected = new Set(st.rows.filter(row => row.valid && !row.duplicate).map(row => row.index));
+    previewFor(key);
   }
-  function readExpenseSheet(detectHeader) {
-    const sheet = sheets[Number(get('[data-sheet]').value)];
+
+  function detectColsFor(key, row) {
+    if (key === 'expenses') return _financeImportColumns(row);
+    if (key === 'income') return _financeImportIncomeColumns(row);
+    if (key === 'cheques') return _financeImportChequeColumns(row);
+    return _financeImportBalanceColumns(row);
+  }
+
+  function readSheet(key, detectHeader) {
+    const st = tabState[key];
+    const sheet = st.sheets[Number(get('[data-sheet="' + key + '"]').value)];
     if (!sheet) return;
     if (detectHeader) {
       const found = sheet.matrix.slice(0, 30).findIndex(row => {
-        const match = _financeImportColumns(row);
-        return match.date >= 0 && match.amount >= 0;
+        const match = detectColsFor(key, row);
+        if (key === 'balances') return match.name >= 0 && (match.debit >= 0 || match.credit >= 0 || match.balance >= 0);
+        const dateField = key === 'cheques' ? 'due' : 'date';
+        return match[dateField] >= 0 && match.amount >= 0;
       });
-      get('[data-header]').value = found < 0 ? 1 : found + 1;
+      get('[data-header="' + key + '"]').value = found < 0 ? 1 : found + 1;
     }
-    const header = Math.max(0, Number(get('[data-header]').value) - 1);
-    headers = sheet.matrix[header] || [];
-    matrix = sheet.matrix.slice(header + 1);
-    columns = _financeImportColumns(headers);
-    get('[data-mapping]').replaceChildren(...Object.entries(labels).map(([field, label]) => {
+    const header = Math.max(0, Number(get('[data-header="' + key + '"]').value) - 1);
+    st.headers = sheet.matrix[header] || [];
+    st.matrix = sheet.matrix.slice(header + 1);
+    st.columns = detectColsFor(key, st.headers);
+    get('[data-mapping="' + key + '"]').replaceChildren(...Object.entries(fieldLabels[key]).map(([field, label]) => {
       const wrapper = document.createElement('label');
       wrapper.textContent = label;
       const select = document.createElement('select');
       select.className = 'form-select';
       select.dataset.field = field;
+      select.dataset.mapTab = key;
       select.append(new Option('انتخاب نشده', '-1'),
-        ...headers.map((value, index) => new Option(String(value || 'ستون ' + (index + 1)), index)));
-      select.value = String(columns[field]);
+        ...st.headers.map((value, index) => new Option(String(value || 'ستون ' + (index + 1)), index)));
+      select.value = String(st.columns[field]);
       wrapper.append(select);
       return wrapper;
     }));
-    rebuildRows();
+    rebuildRows(key);
   }
+
   function fillMonthly(matrixToRead) {
     const year = currentYear();
     const updates = new Map();
@@ -11537,29 +12278,52 @@ async function openFinanceImportModal(tab = 'expenses') {
     status('ماه‌های خوانده‌شده ' + fa(updates.size) + (skipped ? ' · ردیف‌های ردشده به دلیل ماه تکراری یا نامعتبر ' + fa(skipped) : ''));
     totals();
   }
+
   function switchTab(next) {
-    tab = next;
-    for (const key of ['expenses', 'monthly']) {
+    tab = ['expenses', 'monthly', 'income', 'cheques', 'balances'].includes(next) ? next : 'expenses';
+    for (const key of ['expenses', 'monthly', 'income', 'cheques', 'balances']) {
       get('[data-panel="' + key + '"]').hidden = key !== tab;
       get('[data-action="' + key + '"]').setAttribute('aria-pressed', String(key === tab));
     }
+    const isChequeTab = tab === 'cheques';
+    const isBalanceTab = tab === 'balances';
+    get('[data-safe-wrap]').hidden = isChequeTab || isBalanceTab;
+    get('[data-cheque-hint]').hidden = !isChequeTab;
+    get('[data-balance-hint]').hidden = !isBalanceTab;
+    get('[data-account-label]').hidden = isChequeTab || isBalanceTab || get('[data-safe]').checked;
     status('');
     totals();
   }
+
   async function saveImport() {
     if (!stillOpen() || loadingFiles.has(tab) || _financeImportBusy.has(scope)) return;
-    const accountId = get('[data-safe]').checked ? null : accountSelect.value;
+    const noBankAccount = tab === 'cheques' || tab === 'balances';
+    const accountId = noBankAccount || get('[data-safe]').checked ? null : accountSelect.value;
     if (accountId !== null && !(_db.financial_accounts || []).some(account => String(account.id) === accountId)) {
       status('یک حساب مالی معتبر انتخاب کنید.');
       return;
     }
-    const expenseTab = tab === 'expenses';
-    const currentSelection = selection();
-    const records = expenseTab
-      ? {expenses: (currentSelection?.chosen || []).map(item => item.row), payments: []}
-      : _financeImportMonthlyRows(currentYear(), values, isRial());
-    if (!records.expenses.length && !records.payments.length) return;
-    if (!expenseTab && values.some(pair => pair.some(value =>
+    let records = { expenses: [], payments: [] };
+    let currentSelection = null;
+    if (tab === 'expenses') {
+      currentSelection = selectionFor('expenses');
+      records = { expenses: (currentSelection?.chosen || []).map(item => item.row), payments: [] };
+    } else if (tab === 'income') {
+      currentSelection = selectionFor('income');
+      const createCustomers = !!get('[data-create-customers]')?.checked;
+      records = _financeImportBuildIncomeRecords(currentSelection?.chosen || [], createCustomers);
+    } else if (tab === 'cheques') {
+      currentSelection = selectionFor('cheques');
+      records = _financeImportBuildChequeRecords(currentSelection?.chosen || [], todayDefault);
+    } else if (tab === 'balances') {
+      const balDate = _financeImportDate(get('[data-balance-date]')?.value.trim()) || todayDefault;
+      currentSelection = selectionFor('balances');
+      records = _financeImportBuildBalanceRecords(currentSelection?.chosen || [], balDate);
+    } else {
+      records = _financeImportMonthlyRows(currentYear(), values, isRial());
+    }
+    if (!records.expenses.length && !records.payments.length && !(records.openings && records.openings.length)) return;
+    if (tab === 'monthly' && values.some(pair => pair.some(value =>
       value.trim() && _financeImportAmount(value, isRial()) === 0 && !/^0+(?:[.٫]0+)?$/.test(_financeImportDigits(value).trim())))) {
       status('مبلغ‌های نامعتبر جدول را اصلاح کنید.');
       return;
@@ -11567,11 +12331,19 @@ async function openFinanceImportModal(tab = 'expenses') {
     _financeImportBusy.add(scope);
     totals();
     try {
-      if (expenseTab) {
-        if (!expenseDataReady) return;
-        const latest = _financeImportExpenseRows(matrix, columns, isRial(), _db.expenses || []);
-        if (currentSelection.chosen.some(item => !item.duplicate && latest[item.index].duplicate)) {
-          rebuildRows();
+      if (fileTabs.includes(tab)) {
+        if (!isTabDataReady(tab)) return;
+        const st = tabState[tab];
+        const latest = tab === 'expenses'
+          ? _financeImportExpenseRows(st.matrix, st.columns, isRial(), _db.expenses || [])
+          : tab === 'income'
+            ? _financeImportIncomeRows(st.matrix, st.columns, isRial(), _db.payments || [], _db.students || [])
+            : tab === 'cheques'
+              ? _financeImportChequeRows(st.matrix, st.columns, isRial(), get('[data-cheque-dir]')?.value || 'in', _db.payments || [], _db.expenses || [], _db.students || [])
+              : _financeImportBalanceRows(st.matrix, st.columns, isRial(), get('[data-balance-role]')?.value || 'client',
+                _db.students || [], _db.packages || [], _db.wallet_tx || [], _db.purchases || []);
+        if (currentSelection.chosen.some(item => !item.duplicate && latest[item.index]?.duplicate)) {
+          rebuildRows(tab);
           status('ردیف تکراری تازه پیدا شد. انتخاب‌ها را دوباره بررسی کنید.');
           return;
         }
@@ -11580,7 +12352,13 @@ async function openFinanceImportModal(tab = 'expenses') {
       window._avoidFullDocumentSync = true;
       window._forceNextSync = false;
       const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(), _nextId, _enqueueDurableBusinessDelta);
-      _financeImportSessionBatch(scope, {batchId, ids});
+      if (tab === 'balances' && typeof _reconcileStudentPaymentReminders === 'function') {
+        for (const pkgId of (ids.packages || [])) {
+          const p = (_db.packages || []).find(x => x.id === pkgId);
+          if (p) _reconcileStudentPaymentReminders(p.student_id);
+        }
+      }
+      _financeImportSessionBatch(scope, { batchId, ids });
       _save(true, { urgent: true });
       closeModal();
       showToast('ورود مالی ثبت شد', 'success');
@@ -11590,23 +12368,30 @@ async function openFinanceImportModal(tab = 'expenses') {
       if (stillOpen()) totals();
     }
   }
+
   root.addEventListener('click', event => {
     const action = event.target.closest('[data-action]')?.dataset.action;
-    if (action === 'expenses' || action === 'monthly') switchTab(action);
-    if (action === 'template') _downloadFinanceExpenseTemplate();
+    if (['expenses', 'monthly', 'income', 'cheques', 'balances'].includes(action)) switchTab(action);
+    if (action === 'template-expenses') _downloadFinanceExpenseTemplate();
+    if (action === 'template-income') _downloadFinanceIncomeTemplate();
+    if (action === 'template-cheques') _downloadFinanceChequeTemplate();
+    if (action === 'template-balances') _downloadFinanceBalanceTemplate();
     if (action === 'save') saveImport();
-    if (action === 'all' || action === 'none') {
-      for (const item of selection()?.visible || []) {
-        if (action === 'all' && item.valid) selected.add(item.index);
-        else selected.delete(item.index);
+    if ((action === 'all' || action === 'none') && fileTabs.includes(tab)) {
+      const st = tabState[tab];
+      for (const item of selectionFor(tab)?.visible || []) {
+        if (action === 'all' && item.valid) st.selected.add(item.index);
+        else st.selected.delete(item.index);
       }
-      preview();
+      previewFor(tab);
     }
   });
-  root.addEventListener('input', ({target}) => {
+  root.addEventListener('input', ({ target }) => {
     if (target.matches('[data-month]')) values[Number(target.dataset.month)][Number(target.dataset.col)] = target.value;
-    if (target.matches('[data-from],[data-to]')) preview();
-    else if (target.matches('[data-month],[data-year]')) totals();
+    if (target.matches('[data-from],[data-to]')) {
+      const key = target.dataset.from || target.dataset.to;
+      if (fileTabs.includes(key)) previewFor(key);
+    } else if (target.matches('[data-month],[data-year]')) totals();
   });
   root.addEventListener('paste', event => {
     if (tab !== 'monthly' || !event.target.matches('[data-month]')) return;
@@ -11615,7 +12400,7 @@ async function openFinanceImportModal(tab = 'expenses') {
     event.preventDefault();
     fillMonthly(text.trim().split(/\r?\n/).map(line => line.split('\t')));
   });
-  root.addEventListener('change', async ({target}) => {
+  root.addEventListener('change', async ({ target }) => {
     if (target.dataset.file) {
       const file = target.files[0];
       if (!file) return;
@@ -11630,12 +12415,13 @@ async function openFinanceImportModal(tab = 'expenses') {
         if (!loaded[0]?.matrix.length) throw new Error('فایل ردیفی برای ورود ندارد.');
         if (mode === 'monthly') fillMonthly(loaded[0].matrix);
         else {
-          sheets = loaded;
-          get('[data-sheet]').replaceChildren(...sheets.map((sheet, i) => new Option(sheet.name, i)));
-          get('[data-sheet-label]').hidden = sheets.length < 2;
-          get('[data-expense-controls]').hidden = false;
+          const st = tabState[mode];
+          st.sheets = loaded;
+          get('[data-sheet="' + mode + '"]').replaceChildren(...st.sheets.map((sheet, i) => new Option(sheet.name, i)));
+          get('[data-sheet-label="' + mode + '"]').hidden = st.sheets.length < 2;
+          get('[data-controls="' + mode + '"]').hidden = false;
           status('');
-          readExpenseSheet(true);
+          readSheet(mode, true);
         }
       } catch (error) {
         if (stillOpen() && request === fileRequests[mode]) status('خواندن فایل انجام نشد. ' + error.message);
@@ -11647,32 +12433,57 @@ async function openFinanceImportModal(tab = 'expenses') {
         }
       }
     } else if (target.matches('[data-field]')) {
-      columns[target.dataset.field] = Number(target.value);
-      rebuildRows();
+      const key = target.dataset.mapTab;
+      if (tabState[key]) {
+        tabState[key].columns[target.dataset.field] = Number(target.value);
+        rebuildRows(key);
+      }
     } else if (target.matches('[data-sheet],[data-header]')) {
-      readExpenseSheet(target.matches('[data-sheet]'));
-    } else if (target.matches('[data-rial]')) rebuildRows();
-    else if (target.matches('[data-index]')) {
-      const index = Number(target.dataset.index);
-      if (target.checked) selected.add(index);
-      else selected.delete(index);
+      const key = target.dataset.sheet || target.dataset.header;
+      if (tabState[key]) readSheet(key, !!target.dataset.sheet);
+    } else if (target.matches('[data-cheque-dir]')) {
+      if (tabState.cheques.matrix.length) rebuildRows('cheques');
+    } else if (target.matches('[data-balance-role]')) {
+      if (tabState.balances.matrix.length) rebuildRows('balances');
+    } else if (target.matches('[data-balance-filter]')) {
+      previewFor('balances');
+    } else if (target.matches('[data-rial]')) {
+      for (const key of fileTabs) {
+        if (tabState[key].matrix.length) rebuildRows(key);
+      }
       totals();
+    } else if (target.matches('[data-index]')) {
+      const key = target.dataset.tabIdx;
+      const st = tabState[key];
+      if (st) {
+        const index = Number(target.dataset.index);
+        if (target.checked) st.selected.add(index);
+        else st.selected.delete(index);
+        totals();
+      }
     } else if (target.matches('[data-safe],[data-account]')) {
-      get('[data-account-label]').hidden = get('[data-safe]').checked;
+      get('[data-account-label]').hidden = tab === 'cheques' || tab === 'balances' || get('[data-safe]').checked;
       totals();
     }
   });
   switchTab(tab);
   try {
-    await Promise.all([_ensureCompleteBusinessParts(['expenses', 'payments']), _ensureDocumentParts(['financial_accounts'])]);
+    await Promise.all([
+      _ensureCompleteBusinessParts(['expenses', 'payments', 'students', 'reminders', 'packages', 'purchases', 'wallet_tx']),
+      _ensureDocumentParts(['financial_accounts']),
+    ]);
     if (stillOpen()) {
-      expenseDataReady = !_sbSession?.token || _paginatedCollectionFullyLoaded('expenses');
+      dataReady.expenses = !_sbSession?.token || _paginatedCollectionFullyLoaded('expenses');
+      dataReady.payments = !_sbSession?.token || _paginatedCollectionFullyLoaded('payments');
+      dataReady.balances = !_sbSession?.token || (_paginatedCollectionFullyLoaded('students') && _paginatedCollectionFullyLoaded('packages'));
       refreshAccounts();
-      if (matrix.length) rebuildRows();
-      if (!expenseDataReady) status('فهرست کامل هزینه‌ها در دسترس نیست. پس از همگام‌سازی دوباره تلاش کنید.');
+      for (const key of fileTabs) {
+        if (tabState[key].matrix.length) rebuildRows(key);
+      }
+      if (!isTabDataReady(tab)) status('فهرست کامل داده‌های مالی در دسترس نیست. پس از همگام‌سازی دوباره تلاش کنید.');
       totals();
     }
   } catch {
-    if (stillOpen()) status('دریافت داده مالی انجام نشد. پیش از ورود هزینه‌ها دوباره تلاش کنید.');
+    if (stillOpen()) status('دریافت داده مالی انجام نشد. پیش از ورود داده‌ها دوباره تلاش کنید.');
   }
 }
