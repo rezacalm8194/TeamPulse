@@ -10,6 +10,7 @@ var _supCatToolsBound = false;
 var _supCatSelectedIds = new Set();
 window._suppliersBuysHistoryView = window._suppliersBuysHistoryView || { range: 'all' };
 var _suppliersCategoryFilter = '';
+var _suppliersArchiveView = false;
 var _suppliersListRenderKey = '';
 var _suppliersListShown = {
   catalog: 40,
@@ -504,8 +505,123 @@ function _supplierDisplayName(s) {
   return `${s.name || ''} ${s.lname || ''}`.trim() || s.organization_name || '—';
 }
 
-function _supplierCategoryOptionsHtml(selected) {
-  const suppliers = _suppliersForFinance();
+const _SUPPLIER_CLIENT_HISTORY = ['packages', 'payments', 'sessions', 'invoices', 'wallet_tx', 'reminders', 'topics', 'key_events'];
+
+function _supplierRemovalPlan(supplier, db) {
+  const id = String(supplier.id);
+  const hasSupplierHistory = ['purchases', 'expenses', 'stock_moves'].some(key =>
+    (db[key] || []).some(row => String(row?.supplier_id) === id));
+  const hasClientHistory = !!supplier.is_client || !!supplier.family_id || !!Number(supplier.wallet) ||
+    (Array.isArray(supplier.packages) && supplier.packages.length > 0) ||
+    _SUPPLIER_CLIENT_HISTORY.some(key => (db[key] || []).some(row => String(row?.student_id) === id));
+  return { mode: hasSupplierHistory ? 'archive_only' : hasClientHistory ? 'unlink_supplier' : 'delete' };
+}
+
+function _canManageSuppliers() {
+  return _teamCan('suppliers') && _teamCanWriteOwnerStudents();
+}
+
+async function _loadSupplierRemovalHistory() {
+  const paginated = ['students', 'purchases', 'expenses', ..._SUPPLIER_CLIENT_HISTORY.filter(key => BUSINESS_PAGINATED_KEYS.includes(key))];
+  const documents = ['stock_moves', ..._SUPPLIER_CLIENT_HISTORY.filter(key => !BUSINESS_PAGINATED_KEYS.includes(key))];
+  if (!_sbUser) return [...paginated, ...documents].every(_tpPartLoaded) &&
+    (!window._tpLoadedParts || paginated.every(_paginatedCollectionFullyLoaded));
+  if (window._initialServerLoadPending) return false;
+  try {
+    const [, loaded] = await Promise.all([
+      _ensureCompleteBusinessParts(paginated), _ensureDocumentParts(documents),
+    ]);
+    return !!loaded && documents.every(key =>
+      _tpPartLoaded(key) || window._tpAvailableParts?.has(key) === false
+    ) && paginated.every(_businessPartCompleteAndFresh);
+  } catch (error) {
+    return false;
+  }
+}
+
+async function _refreshAfterSupplierChange(workspace) {
+  if (workspace !== window._activeDBKey) return;
+  allStudents = await window.api.students.getAll();
+  if (workspace === window._activeDBKey && currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+}
+
+async function deleteOrArchiveSupplier(id) {
+  if (!_canManageSuppliers()) { showToast('دسترسی ویرایش تأمین‌کننده لازم است', 'error'); return; }
+  const workspace = window._activeDBKey;
+  const find = () => (_db.students || []).find(row => String(row.id) === String(id) && _isSupplierStudent(row));
+  const initial = find();
+  if (!initial || initial.supplier_archived === true) return;
+  if (!await _loadSupplierRemovalHistory()) {
+    if (workspace === window._activeDBKey) showToast('سوابق تأمین‌کننده کامل بارگذاری نشد؛ اتصال اینترنت را بررسی کن.', 'error');
+    return;
+  }
+  if (workspace !== window._activeDBKey || !_canManageSuppliers()) return;
+  const supplier = find();
+  if (!supplier || supplier.supplier_archived === true) return;
+  const { mode } = _supplierRemovalPlan(supplier, _db);
+  const name = _supplierDisplayName(supplier);
+  if (mode === 'archive_only') {
+    if (await tpConfirm(`«${name}» سابقهٔ تأمین‌کنندگی دارد و حذف کامل آن ممکن نیست. بایگانی شود؟`)) {
+      if (workspace === window._activeDBKey) await toggleSupplierArchive(id, true);
+    }
+    return;
+  }
+  if (mode === 'delete' && _isTeamGuest() && !_teamPerm('students') && !_teamPerm('archive')) {
+    showToast('دسترسی حذف پرونده لازم است', 'error');
+    return;
+  }
+  const prompt = mode === 'delete'
+    ? `تأمین‌کننده «${name}» به‌طور کامل حذف شود؟`
+    : `«${name}» همزمان مشتری است؛ فقط از فهرست تأمین‌کنندگان حذف شود (پرونده مشتری حفظ می‌شود)؟`;
+  if (!await tpConfirm(prompt, { danger: mode === 'delete' })) return;
+  if (workspace !== window._activeDBKey || !_canManageSuppliers()) return;
+  const fresh = await _loadSupplierRemovalHistory();
+  if (workspace !== window._activeDBKey || !_canManageSuppliers()) return;
+  const current = find();
+  if (!fresh || !current || current.supplier_archived === true || _supplierRemovalPlan(current, _db).mode !== mode) {
+    showToast('اطلاعات تأمین‌کننده تغییر کرده یا کامل نیست. دوباره بررسی کن.', 'error');
+    return;
+  }
+  if (mode === 'delete') {
+    if (_isTeamGuest() && !_teamPerm('students') && !_teamPerm('archive')) return;
+    await _tpUndoableDelete({
+      label: `«${name}» حذف شد`,
+      collections: ['students'],
+      run: () => window.api.students.delete(current.id),
+      refresh: () => _refreshAfterSupplierChange(workspace),
+      commit: () => workspace === window._activeDBKey ? _syncToServer() : undefined,
+    });
+  } else {
+    const result = await window.api.students.update({ id: current.id, is_supplier: false });
+    if (!result?.ok || workspace !== window._activeDBKey) return;
+    showToast('نقش تأمین‌کننده برداشته شد ✓', 'success');
+    try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
+  }
+  await _refreshAfterSupplierChange(workspace);
+}
+
+async function toggleSupplierArchive(id, archive) {
+  if (!_canManageSuppliers()) { showToast('دسترسی ویرایش تأمین‌کننده لازم است', 'error'); return; }
+  const workspace = window._activeDBKey;
+  const supplier = (_db.students || []).find(row => String(row.id) === String(id) && _isSupplierStudent(row));
+  const archived = archive === true;
+  if (!supplier || (supplier.supplier_archived === true) === archived) return;
+  const result = await window.api.students.update({ id: supplier.id, supplier_archived: archived });
+  if (!result?.ok || workspace !== window._activeDBKey) return;
+  showToast(archived ? 'تأمین‌کننده بایگانی شد ✓' : 'تأمین‌کننده بازگردانی شد ✓', 'success');
+  try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
+  await _refreshAfterSupplierChange(workspace);
+}
+
+function _setSuppliersArchiveView(archive) {
+  _suppliersArchiveView = archive === true;
+  _suppliersCategoryFilter = '';
+  _suppliersTierFilter = '';
+  _suppliersListRenderKey = '';
+  renderSuppliers(currentSuppliersSearch());
+}
+
+function _supplierCategoryOptionsHtml(selected, suppliers) {
   const cats = new Set();
   suppliers.forEach(s => {
     const c = String(s.supplier_category || '').trim();
@@ -528,14 +644,21 @@ function _supplierRowActionsHtml(s) {
   const sid = Number(s.id);
   const menuId = `supplier-menu-${sid}`;
   const canPay = typeof _teamCan !== 'function' || _teamCan('suppliers');
+  const archived = s.supplier_archived === true;
+  const management = !_canManageSuppliers() ? '' : archived
+    ? `<div class="row-menu-item" role="menuitem" onclick="toggleSupplierArchive(${sid},false)">↩ بازگردانی از بایگانی</div>`
+    : _supplierRemovalPlan(s, _db).mode === 'archive_only'
+      ? `<div class="row-menu-item" role="menuitem" onclick="toggleSupplierArchive(${sid},true)">📦 بایگانی</div>`
+      : `<div class="row-menu-item danger" role="menuitem" onclick="deleteOrArchiveSupplier(${sid})">🗑 حذف</div>`;
   return `<div class="row-menu">
     <button class="row-menu-btn" type="button" aria-label="عملیات" aria-haspopup="menu" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
     <div class="row-menu-panel" id="${menuId}" role="menu">
       <div class="row-menu-item" role="menuitem" onclick="openSupplierEditForm(${sid})">✏️ ویرایش</div>
-      <div class="row-menu-item" role="menuitem" onclick="openSupplierPurchaseModal(${sid})">🛍 خرید جدید</div>
-      ${canPay ? `<div class="row-menu-item" role="menuitem" onclick="openSupplierPaymentModal(${sid})">💸 ثبت پرداخت</div>` : ''}
+      ${archived ? '' : `<div class="row-menu-item" role="menuitem" onclick="openSupplierPurchaseModal(${sid})">🛍 خرید جدید</div>`}
+      ${canPay && !archived ? `<div class="row-menu-item" role="menuitem" onclick="openSupplierPaymentModal(${sid})">💸 ثبت پرداخت</div>` : ''}
       <div class="row-menu-divider"></div>
       <div class="row-menu-item" role="menuitem" onclick="openSupplierTransactions(${sid})">📑 صورتحساب</div>
+      ${management}
     </div>
   </div>`;
 }
@@ -714,23 +837,31 @@ function _setSuppliersSortBy(val) {
 
 function _renderSuppliersTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  const allSuppliers = _suppliersForFinance();
+  const allSuppliers = _suppliersForFinance({ includeArchived: true });
+  const archivedCount = allSuppliers.filter(s => s.supplier_archived === true).length;
+  if (!archivedCount) _suppliersArchiveView = false;
+  const viewSuppliers = allSuppliers.filter(s => (s.supplier_archived === true) === _suppliersArchiveView);
   const rankings = _computeSupplierRankings(allSuppliers, _db.purchases || []);
   const showMoney = _suppliersSeeMoney();
   const canPay = typeof _teamCan !== 'function' || _teamCan('suppliers');
   const summaries = new Map(allSuppliers.map(s => [String(s.id), _supplierListSummary(s.id)]));
 
   // آمار ۴ کارت بالای صفحه
-  let totalBuy = 0, totalDebt = 0, debtCount = 0, goldCount = 0, silverCount = 0, bronzeCount = 0;
+  let totalBuy = 0, totalDebt = 0, debtCount = 0, viewDebtCount = 0, goldCount = 0, silverCount = 0, bronzeCount = 0;
   let topSup = null, topScore = -1;
   const definedCats = new Set();
   for (const s of allSuppliers) {
     const sid = String(s.id);
     const sum = summaries.get(sid) || { purchaseToman: 0, paidToman: 0, balance: 0 };
-    const rank = rankings.get(sid);
-    if (s.supplier_category) definedCats.add(String(s.supplier_category).trim());
     totalBuy += Number(sum.purchaseToman || 0);
     if (Number(sum.balance || 0) > 0) { totalDebt += Number(sum.balance || 0); debtCount++; }
+  }
+  for (const s of viewSuppliers) {
+    const sid = String(s.id);
+    const sum = summaries.get(sid) || {};
+    const rank = rankings.get(sid);
+    if (s.supplier_category) definedCats.add(String(s.supplier_category).trim());
+    if (Number(sum.balance || 0) > 0) viewDebtCount++;
     if (rank?.tier === 'gold') goldCount++;
     else if (rank?.tier === 'silver') silverCount++;
     else if (rank?.tier === 'bronze') bronzeCount++;
@@ -740,7 +871,7 @@ function _renderSuppliersTab(search) {
     }
   }
 
-  let suppliers = allSuppliers;
+  let suppliers = viewSuppliers;
   if (_suppliersCategoryFilter) {
     suppliers = suppliers.filter(s => String(s.supplier_category || '') === _suppliersCategoryFilter);
   }
@@ -776,9 +907,9 @@ function _renderSuppliersTab(search) {
   const cur = _curLabel();
   const kpiCards = [
     `<button type="button" class="sup-kpi-card${_suppliersTierFilter === '' ? ' is-active' : ''}" onclick="_setSuppliersTierFilter('')">
-      <span class="sup-kpi-label">کل تأمین‌کنندگان</span>
-      <strong class="sup-kpi-val">${fa(allSuppliers.length)} <small>نفر</small></strong>
-      <span class="sup-kpi-sub">${goldCount ? `🥇 ${fa(goldCount)} طلایی` : 'همه تأمین‌کنندگان فعال'}</span>
+      <span class="sup-kpi-label">${_suppliersArchiveView ? 'تأمین‌کنندگان بایگانی‌شده' : 'تأمین‌کنندگان فعال'}</span>
+      <strong class="sup-kpi-val">${fa(viewSuppliers.length)} <small>نفر</small></strong>
+      ${goldCount ? `<span class="sup-kpi-sub">🥇 ${fa(goldCount)} طلایی</span>` : ''}
     </button>`,
     ...(showMoney ? [
       `<div class="sup-kpi-card">
@@ -807,11 +938,11 @@ function _renderSuppliersTab(search) {
 
   const chip = (val, label, count) => `<button type="button" class="sup-filter-chip${_suppliersTierFilter === val ? ' active' : ''}" aria-pressed="${_suppliersTierFilter === val}" onclick="_setSuppliersTierFilter('${val}')">${label}${count != null ? ` <span>${fa(count)}</span>` : ''}</button>`;
   const chipsHtml = [
-    chip('', 'همه', allSuppliers.length),
+    chip('', 'همه', viewSuppliers.length),
     ...(goldCount || _suppliersTierFilter === 'gold' ? [chip('gold', '🥇 طلایی', goldCount)] : []),
     ...(silverCount || _suppliersTierFilter === 'silver' ? [chip('silver', '🥈 نقره‌ای', silverCount)] : []),
     ...(bronzeCount || _suppliersTierFilter === 'bronze' ? [chip('bronze', '🥉 برنزی', bronzeCount)] : []),
-    ...(showMoney && (debtCount || _suppliersTierFilter === 'debt') ? [chip('debt', '🔴 بدهی باز', debtCount)] : []),
+    ...(showMoney && (viewDebtCount || _suppliersTierFilter === 'debt') ? [chip('debt', '🔴 بدهی باز', viewDebtCount)] : []),
   ].join('');
 
   let html = `${suppliersTabsHtml('suppliers')}
@@ -820,7 +951,9 @@ function _renderSuppliersTab(search) {
       <div class="sup-toolbar">
         <div class="sup-filter-chips" role="group" aria-label="فیلتر تأمین‌کنندگان">${chipsHtml}</div>
         <div class="sup-toolbar-controls">
-          ${definedCats.size ? `<select class="form-select sup-compact-select" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter)}</select>` : ''}
+          ${archivedCount ? `<button type="button" class="sup-filter-chip${_suppliersArchiveView ? ' active' : ''}" aria-pressed="${_suppliersArchiveView}"
+            onclick="_setSuppliersArchiveView(${!_suppliersArchiveView})">بایگانی‌شده‌ها (${fa(archivedCount)})</button>` : ''}
+          ${definedCats.size ? `<select class="form-select sup-compact-select" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter, viewSuppliers)}</select>` : ''}
           <select class="form-select sup-compact-select" aria-label="مرتب‌سازی" onchange="_setSuppliersSortBy(this.value)">
             <option value="rank" ${_suppliersSortBy === 'rank' ? 'selected' : ''}>مرتب‌سازی: بهترین رتبه</option>
             ${showMoney ? `<option value="debt" ${_suppliersSortBy === 'debt' ? 'selected' : ''}>بیشترین بدهی ما</option>` : ''}
@@ -831,7 +964,7 @@ function _renderSuppliersTab(search) {
       </div>`;
 
   if (!slice.rows.length) {
-    html += `<div class="empty"><span>🏭</span>${allSuppliers.length ? 'تأمین‌کننده‌ای با این فیلتر پیدا نشد' : 'هنوز تأمین‌کننده‌ای ثبت نشده'}</div>`;
+    html += `<div class="empty"><span>🏭</span>${viewSuppliers.length ? 'تأمین‌کننده‌ای با این فیلتر پیدا نشد' : 'تأمین‌کنندهٔ فعالی وجود ندارد'}</div>`;
   } else {
     html += `<table><thead><tr>
       <th>تأمین‌کننده</th><th>شرایط پرداخت</th>
@@ -862,8 +995,8 @@ function _renderSuppliersTab(search) {
         ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(sum.balance, true)}</td>` : ''}
         <td data-label="عملیات">
           <div class="sup-row-actions">
-            <button type="button" class="btn btn-ghost btn-sm sup-quick-btn" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>
-            ${canPay && hasDebt ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
+            ${s.supplier_archived === true ? '' : `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>`}
+            ${canPay && hasDebt && s.supplier_archived !== true ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
             ${_supplierRowActionsHtml(s)}
           </div>
         </td>
@@ -946,7 +1079,7 @@ async function _renderSuppliersBuysTab(search) {
 
 function _renderSuppliersPaymentsTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  const supplierById = new Map((_suppliersForFinance() || []).map(s => [String(s.id), s]));
+  const supplierById = new Map(_suppliersForFinance({ includeArchived: true }).map(s => [String(s.id), s]));
   let expenses = (_db.expenses || []).filter(e => e && e.source === 'supplier_payment');
   expenses = expenses.map(e => {
     const sup = supplierById.get(String(e.supplier_id));
@@ -986,7 +1119,7 @@ function _renderSuppliersPaymentsTab(search) {
     }
   }
   let totalDebt = 0, debtCount = 0;
-  for (const s of (_suppliersForFinance() || [])) {
+  for (const s of _suppliersForFinance({ includeArchived: true })) {
     const bal = Number(_supplierListSummary(s.id)?.balance || 0);
     if (bal > 0) { totalDebt += bal; debtCount++; }
   }
@@ -1067,7 +1200,7 @@ function _renderSuppliersPaymentsTab(search) {
 
 function _renderSuppliersDebtsTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  let rows = _suppliersForFinance().map(s => {
+  let rows = _suppliersForFinance({ includeArchived: true }).map(s => {
     const sum = _supplierListSummary(s.id);
     return { ...s, ...sum };
   });
@@ -1098,7 +1231,7 @@ function _renderSuppliersDebtsTab(search) {
         ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(s.paidToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(s.balance, true)}</td>` : ''}
         <td data-label="عملیات">
-          <button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal(${Number(s.id)})">💸 پرداخت</button>
+          ${s.supplier_archived === true ? 'بایگانی‌شده' : `<button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal(${Number(s.id)})">💸 پرداخت</button>`}
         </td>
       </tr>`;
     }
@@ -1524,6 +1657,10 @@ async function renderSuppliers(search) {
     } else if (typeof _ensureCompleteBusinessParts === 'function') {
       if (tab === 'buys') await _ensureCompleteBusinessParts(['students', 'purchases']);
       else if (tab === 'payments') await _ensureCompleteBusinessParts(['students', 'expenses', 'financial_accounts']);
+      else if (tab === 'suppliers') await Promise.all([
+        _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']),
+        _ensureDocumentParts(['stock_moves']),
+      ]);
       else await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
     } else if (typeof _ensureBusinessPartLoaded === 'function') {
       await _ensureBusinessPartLoaded('students');
@@ -1573,11 +1710,17 @@ async function renderSuppliers(search) {
   }
 }
 
-function _supplierPickerOptionsHtml(selectedId) {
-  const suppliers = _suppliersForFinance();
+function _supplierPickerOptionsHtml(selectedId, existingSupplierId = null) {
+  const suppliers = _suppliersForFinance({ existingSupplierId });
   return suppliers.map(s =>
   `<option value="${s.id}" ${String(selectedId) === String(s.id) ? 'selected' : ''}>${escapeHtml(_supplierDisplayName(s))}</option>`
   ).join('') || '<option value="">— تامین‌کننده‌ای نیست —</option>';
+}
+
+function _isSupplierAvailableForEntry(supplierId, existingSupplierId = null) {
+  const supplier = (_db.students || []).find(row => String(row.id) === String(supplierId));
+  return !!supplier && _isSupplierStudent(supplier) &&
+    ((!supplier.archived && supplier.supplier_archived !== true) || String(supplierId) === String(existingSupplierId));
 }
 
 var _supplierPurchaseItemSeq = 0;
@@ -1716,7 +1859,7 @@ function _removeSupplierPurchaseItemRow(idx) {
 
 function onSupplierPurchaseSupplierChange() {
   const sid = document.getElementById('sp-supplier')?.value;
-  const supplier = (_suppliersForFinance() || []).find(s => String(s.id) === String(sid));
+  const supplier = _supplierListSummary(sid);
   const dateVal = readCalendarDateField('sp-date') || _formatJalali(...todayJalali());
   const dueEl = document.getElementById('sp-due');
   if (dueEl && supplier && typeof _dueDateFromPaymentTerms === 'function') {
@@ -1752,11 +1895,6 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       await Promise.all([_ensureCompleteBusinessParts(['students', 'purchases']), _ensureDocumentParts(['package_types'])]);
     } catch (e) { /* */ }
   }
-  const suppliers = _suppliersForFinance();
-  if (!suppliers.length) {
-    showToast('ابتدا یک تامین‌کننده ثبت کنید', 'error');
-    return;
-  }
   const editing = purchaseId != null && purchaseId !== '';
   let purchase = null;
   if (editing) {
@@ -1765,8 +1903,10 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
     if (!purchase) { showToast('خرید پیدا نشد', 'error'); return; }
     supplierId = purchase.supplier_id;
   }
-  const sid = supplierId || suppliers[0].id;
-  const supplier = suppliers.find(s => String(s.id) === String(sid)) || suppliers[0];
+  const suppliers = _suppliersForFinance({ existingSupplierId: purchase?.supplier_id });
+  const supplier = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
+  if (!supplier) { showToast('تأمین‌کنندهٔ قابل انتخابی پیدا نشد', 'error'); return; }
+  const sid = supplier.id;
   let defaultItems = [{ name: '', qty: 1, unit_price: '' }];
   if (!editing && Array.isArray(preset?.items) && preset.items.length) {
     defaultItems = preset.items.map(it => {
@@ -1806,7 +1946,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       ${spVoiceHtml}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
-        <select class="form-select" id="sp-supplier" onchange="onSupplierPurchaseSupplierChange()">${_supplierPickerOptionsHtml(sid)}</select>
+        <select class="form-select" id="sp-supplier" onchange="onSupplierPurchaseSupplierChange()">${_supplierPickerOptionsHtml(sid, purchase?.supplier_id)}</select>
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('sp-date', dateVal, 'تاریخ خرید')}
@@ -2085,6 +2225,10 @@ async function openSupplierOrderShareModal(purchaseId) {
 async function saveSupplierPurchase(purchaseId) {
   const supplierId = +(document.getElementById('sp-supplier')?.value || 0);
   if (!supplierId) { showToast('تامین‌کننده را انتخاب کنید', 'error'); return; }
+  const previous = purchaseId == null ? null : (_db.purchases || []).find(row => String(row.id) === String(purchaseId));
+  if (!_isSupplierAvailableForEntry(supplierId, previous?.supplier_id)) {
+    showToast('برای ثبت جدید یک تأمین‌کنندهٔ فعال انتخاب کن', 'error'); return;
+  }
   const dateJalali = readCalendarDateField('sp-date');
   if (!dateJalali) { showToast('تاریخ خرید را وارد کنید', 'error'); return; }
   const items = _readSupplierPurchaseItems();
@@ -2358,7 +2502,7 @@ function _bindOutgoingChequeLiquidity(expenseId) {
       return;
     }
     const currency = _mainCurrency();
-    const suppliers = new Map(_suppliersForFinance().map(row => [String(row.id), row]));
+    const suppliers = new Map(_suppliersForFinance({ includeArchived: true }).map(row => [String(row.id), row]));
     const outgoingCheques = (_db.expenses || []).filter(row => row.source === 'supplier_payment' &&
       (row.currency || currency) === currency && !row.cheque_handoff &&
       [0, '0'].includes(row.cheque?.status) && !row.cheque.handed_off &&
@@ -2454,11 +2598,6 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
       await _ensureBusinessPartLoaded('purchases');
     } catch (e) { /* */ }
   }
-  const suppliers = _suppliersForFinance();
-  if (!suppliers.length) {
-    showToast('تامین‌کننده‌ای ثبت نشده', 'error');
-    return;
-  }
   const editing = expenseId != null && expenseId !== '';
   let expense = null;
   if (editing) {
@@ -2470,8 +2609,10 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
     if (expense.cheque_handoff) return openChequeHandoff(expense.cheque_handoff.payment_id);
     supplierId = expense.supplier_id;
   }
-  const sid = supplierId || suppliers[0].id;
-  const sum = _supplierListSummary(sid);
+  const suppliers = _suppliersForFinance({ existingSupplierId: expense?.supplier_id });
+  const sum = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
+  if (!sum) { showToast('تأمین‌کنندهٔ قابل انتخابی پیدا نشد', 'error'); return; }
+  const sid = sum.id;
   const today = _formatJalali(...todayJalali());
   const methods = typeof EXPENSE_PAYMENT_METHODS !== 'undefined'
     ? EXPENSE_PAYMENT_METHODS
@@ -2484,7 +2625,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
     <div class="form-grid">
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
-        <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${_supplierPickerOptionsHtml(sid)}</select>
+        <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${_supplierPickerOptionsHtml(sid, expense?.supplier_id)}</select>
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ *</label>
@@ -2525,6 +2666,10 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
 async function saveSupplierPayment(expenseId) {
   const supplierId = +(document.getElementById('spay-supplier')?.value || 0);
   if (!supplierId) { showToast('تامین‌کننده را انتخاب کنید', 'error'); return; }
+  const previous = expenseId == null ? null : (_db.expenses || []).find(row => String(row.id) === String(expenseId));
+  if (!_isSupplierAvailableForEntry(supplierId, previous?.supplier_id)) {
+    showToast('برای ثبت جدید یک تأمین‌کنندهٔ فعال انتخاب کن', 'error'); return;
+  }
   const amount = +(document.getElementById('spay-amount')?.value || 0);
   if (!(amount > 0)) { showToast('مبلغ پرداخت را وارد کنید', 'error'); return; }
   const dateJalali = readCalendarDateField('spay-date');
@@ -2876,20 +3021,12 @@ async function saveSupplierForm(id) {
   } else {
     const s = (_db.students || []).find(x => String(x.id) === String(id));
     if (!s) return;
-    // همه فیلدهای دیگر پرونده دست‌نخورده می‌مانند (update بعضی فیلدها را بازنویسی می‌کند)
+    const sameName = name === [s.name, s.lname].filter(Boolean).join(' ').trim();
     await window.api.students.update({
-      id: s.id, name, lname: '',
-      organization_name: s.organization_name || '',
-      date: s.date_jalali || '',
-      customer_category: s.customer_category || '',
-      referral_source: s.referral_source ?? '',
-      relationship_status: s.relationship_status ?? '',
-      archive_data: s.archive_data || {},
-      note: s.note || '',
-      family_id: s.family_id || null,
-      supplier_note: s.supplier_note || '',
-      packages: [],
+      id: s.id, supplierProfile: true,
+      ...(sameName ? {} : { name, lname: '' }),
       ...fields,
+      is_client: s.is_client === true || fields.is_client,
     });
     showToast('تامین‌کننده ذخیره شد ✓', 'success');
   }
