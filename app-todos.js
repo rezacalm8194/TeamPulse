@@ -4816,9 +4816,12 @@ function renderTodoList(options = {}) {
                   ? '<span class="tp-chip">اقدام</span>'
                   : '')
             : ''}
-          ${assigneeLabel?`<span class="tp-chip">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
+          ${assigneeLabel?`<span class="tp-chip" style="background:rgba(124,106,247,.14);color:var(--accent2)">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
+          ${!assigneeLabel && Array.isArray(t.invited_names) && t.invited_names.length ? `<span class="tp-chip" style="background:rgba(124,106,247,.14);color:var(--accent2)">👥 ${escapeHtml(t.invited_names.join('، '))}</span>` : ''}
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
-          ${t.requires_report && t.requires_report !== 'none'?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
+          ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? `<span class="tp-chip">${t.done && Array.isArray(t.completion_answers) ? `📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}` : '📋 سوالات پایان کار'}</span>` : ''}
+          ${t.status === 'pending_approval' ? `<span class="tp-chip" style="color:var(--amber)">⏳ در انتظار تایید</span>${!_isTeamGuest() ? `<button type="button" class="tp-chip" style="color:var(--green);cursor:pointer;border:1px solid rgba(62,207,142,.35)" onclick="event.stopPropagation();_approveTodoCompletion(${Number(t.id)})">✓ تایید</button>` : ''}` : ''}
+          ${t.requires_report && t.requires_report !== 'none' && !(Array.isArray(t.completion_checklist) && t.completion_checklist.length) ?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
         ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
         ${_tpTodoFormChipsHtml(t)}
@@ -5457,7 +5460,8 @@ function _quickAddTodo(title, extra = null) {
 function _todoCompletionRequiresForm(t) {
   return !t.done && (
     t.requires_report === 'required' || t.requires_report === 'optional' ||
-    t.requires_attachment === 'required' || t.requires_attachment === 'optional'
+    t.requires_attachment === 'required' || t.requires_attachment === 'optional' ||
+    (Array.isArray(t.completion_checklist) && t.completion_checklist.length > 0)
   );
 }
 
@@ -5607,14 +5611,108 @@ function _undoTodoTick(t) {
 }
 
 
+const _TODO_DEFAULT_COMPLETION_CHECKLIST = [
+  { id: 'c1', text: 'به‌موقع پیش مشتری حاضر شدم', required: true },
+  { id: 'c2', text: 'کار طبق توافق و با کیفیت انجام شد', required: true },
+  { id: 'c3', text: 'توضیحات یا نکات بعدی به مشتری داده شد', required: false },
+  { id: 'c4', text: 'مبلغ باقیمانده تسویه شد', required: false },
+];
+function _todoCompletionChecklistDefaults() {
+  const saved = Array.isArray(_db?.todo_completion_checklist) ? _db.todo_completion_checklist : null;
+  const list = saved && saved.length ? saved : _TODO_DEFAULT_COMPLETION_CHECKLIST;
+  return list.filter(x => x && String(x.text || '').trim()).map((x, i) => ({
+    id: String(x.id || ('c' + (i + 1))),
+    text: String(x.text || '').trim(),
+    required: !!x.required,
+  }));
+}
+function _todoCompletionSummaryHtml(t) {
+  const answers = Array.isArray(t?.completion_answers) ? t.completion_answers : [];
+  const report = String(t?.staff_report || '').trim();
+  const att = String(t?.report_attachment_name || '').trim();
+  if (!answers.length && !report && !att) return '';
+  const listHtml = answers.length ? `<div style="display:grid;gap:4px;margin-bottom:${report || att ? '8px' : '0'}">${answers.map(a =>
+    `<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${a.checked ? 'var(--green)' : 'var(--text3)'}"><span>${a.checked ? '✓' : '○'}</span><span>${escapeHtml(a.text || '')}</span></div>`
+  ).join('')}</div>` : '';
+  const reportHtml = report ? `<div style="font-size:12px;color:var(--text2);line-height:1.8">${escapeHtml(report)}</div>` : '';
+  const attHtml = att ? `<div style="font-size:11px;color:var(--text3);margin-top:4px">📎 پیوست: ${escapeHtml(att)}</div>` : '';
+  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}</div></details>`;
+}
+function _approveTodoCompletion(id) {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  const t = (_db?.todos || []).find(x => String(x.id) === String(id));
+  if (!t) return;
+  t.status = 'completed';
+  t.approved_at = new Date().toISOString();
+  t.approved_by = _sbUser?.id || 'owner';
+  t.updated_at = t.approved_at;
+  _todoAddHistory(t, 'approved', 'pending_approval', 'completed');
+  _save(true, { scheduleServerSync: false });
+  void _syncTodoDelta(t, 'edit');
+  showToast('انجام کار تأیید نهایی شد ✓', 'success');
+  renderTodoList({ skipMaintenance: true });
+}
+function _openCompletionChecklistEditor() {
+  const items = _todoCompletionChecklistDefaults();
+  const rowHtml = (x) => `<div class="tp-cc-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+    <input class="form-input tp-cc-text" value="${escapeHtml(x.text || '')}" placeholder="متن سوال یا مورد چک‌لیست…" style="flex:1;min-width:0">
+    <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer"><input type="checkbox" class="tp-cc-req" ${x.required ? 'checked' : ''}> الزامی</label>
+    <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px" onclick="this.closest('.tp-cc-row').remove()" title="حذف">✕</button>
+  </div>`;
+  openModal('⚙️ تنظیم سوالات پایان کار همکاران', `
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این سوالات هنگام تیک زدن کار توسط همکار نمایش داده می‌شود. موارد «الزامی» باید حتماً تیک بخورند.</div>
+    <div id="tp-cc-editor-list">${items.map(rowHtml).join('')}</div>
+    <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="_addCompletionChecklistRow()">+ افزودن سوال جدید</button>
+  `, [
+    { label: 'ذخیره سوالات', cls: 'btn-primary', action: '_saveCompletionChecklistEditor()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+function _addCompletionChecklistRow() {
+  const list = document.getElementById('tp-cc-editor-list');
+  if (!list) return;
+  list.insertAdjacentHTML('beforeend', `<div class="tp-cc-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+    <input class="form-input tp-cc-text" value="" placeholder="متن سوال یا مورد چک‌لیست…" style="flex:1;min-width:0">
+    <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer"><input type="checkbox" class="tp-cc-req"> الزامی</label>
+    <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px" onclick="this.closest('.tp-cc-row').remove()" title="حذف">✕</button>
+  </div>`);
+  const rows = list.querySelectorAll('.tp-cc-text');
+  rows[rows.length - 1]?.focus();
+}
+function _saveCompletionChecklistEditor() {
+  const rows = [...document.querySelectorAll('#tp-cc-editor-list .tp-cc-row')].map((row, idx) => ({
+    id: 'c' + (idx + 1),
+    text: String(row.querySelector('.tp-cc-text')?.value || '').trim(),
+    required: !!row.querySelector('.tp-cc-req')?.checked,
+  })).filter(x => x.text);
+  _db.todo_completion_checklist = rows;
+  _save(true, { urgent: true });
+  closeModal();
+  showToast('سوالات پایان کار ذخیره شد ✓', 'success');
+}
+
 function _openTodoCompletionReport(id) {
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
+  const checklist = Array.isArray(t.completion_checklist) ? t.completion_checklist : [];
+  const prevById = new Map((Array.isArray(t.completion_answers) ? t.completion_answers : []).map(a => [String(a.id), !!a.checked]));
+  const checklistHtml = checklist.length ? `<div style="margin-bottom:12px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg2)">
+    <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:8px">📋 چک‌لیست پایان کار</div>
+    <div style="display:grid;gap:8px" id="todo-completion-checklist">${checklist.map(item => `
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer">
+        <input type="checkbox" class="todo-cc-cb" data-cc-id="${escapeHtml(String(item.id))}" data-cc-req="${item.required ? '1' : '0'}" ${prevById.get(String(item.id)) ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--green)">
+        <span>${escapeHtml(item.text || '')}${item.required ? ' <b style="color:var(--red)">*</b>' : ''}</span>
+      </label>`).join('')}
+    </div>
+  </div>` : '';
+  const assignee = _todoAssigneeLabel(t) || (Array.isArray(t.invited_names) && t.invited_names.length ? t.invited_names.join('، ') : '');
   openModal('ثبت نتیجه کار', `
-    <div style="font-size:13px;color:var(--text2);line-height:1.8;margin-bottom:10px">${escapeHtml(t.title || '')}</div>
-    <label class="form-label">گزارش انجام کار ${t.requires_report === 'required' ? '*' : ''}</label>
-    <textarea class="form-input" id="todo-completion-report" rows="4" placeholder="نتیجه انجام کار را بنویس...">${escapeHtml(t.staff_report || '')}</textarea>
-    <label class="form-label" style="margin-top:10px">فایل یا تصویر</label>
+    <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:4px">${escapeHtml(t.title || '')}</div>
+    ${assignee ? `<div style="font-size:11.5px;color:var(--text3);margin-bottom:10px">👤 همکار: ${escapeHtml(assignee)}</div>` : '<div style="margin-bottom:8px"></div>'}
+    ${checklistHtml}
+    <label class="form-label">گزارش و توضیحات انجام کار ${t.requires_report === 'required' ? '*' : ''}</label>
+    <textarea class="form-input" id="todo-completion-report" rows="3" placeholder="نتیجه انجام کار، وضعیت مشتری یا نکات مهم را بنویس...">${escapeHtml(t.staff_report || '')}</textarea>
+    <label class="form-label" style="margin-top:10px">تصویر یا فایل پیوست ${t.requires_attachment === 'required' ? '*' : '(اختیاری)'}</label>
     <input class="form-input" id="todo-completion-file" type="file" ${t.requires_attachment === 'required' ? 'required' : ''}>
   `, [
     {label:'ثبت و تکمیل', cls:'btn-primary', action:`_submitTodoCompletionReport(${id})`},
@@ -5626,6 +5724,19 @@ function _openTodoCompletionReport(id) {
 function _submitTodoCompletionReport(id) {
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
+  const checklist = Array.isArray(t.completion_checklist) ? t.completion_checklist : [];
+  if (checklist.length) {
+    const cbs = [...document.querySelectorAll('#todo-completion-checklist .todo-cc-cb')];
+    const answers = checklist.map(item => {
+      const el = cbs.find(c => c.getAttribute('data-cc-id') === String(item.id));
+      return { id: String(item.id), text: item.text, required: !!item.required, checked: !!el?.checked };
+    });
+    const missingReq = answers.find(a => a.required && !a.checked);
+    if (missingReq) { showToast(`لطفاً مورد الزامی «${missingReq.text}» را تیک بزنید`, 'error'); return; }
+    t.completion_answers = answers;
+    t.completion_answered_at = new Date().toISOString();
+    t.completion_answered_by = _sbUser?.name || _teamEmail() || 'local';
+  }
   const report = document.getElementById('todo-completion-report')?.value.trim() || '';
   const fileInput = document.getElementById('todo-completion-file');
   if (t.requires_report === 'required' && !report) { showToast('ثبت گزارش برای این کار الزامی است', 'error'); return; }
@@ -7213,7 +7324,8 @@ function _quickTodoFormsForSave(items) {
     const values = {};
     Object.keys(all).forEach(k => { if (ids.has(k) && all[k]) values[k] = all[k]; });
     const customer_mode = typeof _todoCustMode === 'function' ? _todoCustMode(person, d.form, values) : (person.addCustomer ? 'lead' : 'off');
-    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: customer_mode !== 'off', customer_mode, linked_id: null };
+    const finance = typeof _todoFormFinanceState === 'function' ? _todoFormFinanceState(person, d.form, values) : null;
+    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: customer_mode !== 'off', customer_mode, linked_id: null, finance };
   });
 }
 
@@ -7899,12 +8011,17 @@ function _todoCreateMetaFromForm() {
   const assignee = forOwner ? null : (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
   let visibility = document.getElementById('todo-visibility')?.value || (forOwner ? 'team' : (assignee ? 'assignee' : 'private'));
   if (forOwner && (visibility === 'private' || visibility === 'assignee')) visibility = 'team';
+  const invitedNames = (window._tpQuickInvitees || []).map(x => String(x.name || x.phone || x.email || '').trim()).filter(Boolean);
+  const useChecklist = !!(window._tpQuickChecklistOn || document.getElementById('todo-use-completion-checklist')?.checked);
+  const rawReqReport = document.getElementById('todo-requires-report')?.value || 'none';
   return {
     repeat, weekdays, remindMin, dateJalali, time, durationMin, priority, category, goalId,
     mainTodayRank, syncGcal, assignee, ownStaff, forOwner, visibility, note,
-    requires_report: document.getElementById('todo-requires-report')?.value || 'none',
+    requires_report: useChecklist && rawReqReport === 'none' ? 'optional' : rawReqReport,
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
+    completion_checklist: useChecklist ? _todoCompletionChecklistDefaults() : [],
+    invited_names: invitedNames,
   };
 }
 
@@ -7935,6 +8052,8 @@ function _buildTodoRecord(meta, fields) {
     requires_report: meta.requires_report,
     requires_attachment: meta.requires_attachment,
     requires_approval: meta.requires_approval,
+    ...(Array.isArray(meta.completion_checklist) && meta.completion_checklist.length ? { completion_checklist: meta.completion_checklist } : {}),
+    ...(Array.isArray(meta.invited_names) && meta.invited_names.length ? { invited_names: meta.invited_names } : {}),
     owner_id: _todoActiveOwnerId() || 'local-owner',
     created_by: _sbUser?.id || 'local-owner',
     created_by_name: _sbUser?.name || '',
@@ -7973,6 +8092,7 @@ async function _commitNewTodos(created, relatedRankChanged) {
     if (newTodo.sync_gcal && newTodo.date_jalali) _gcal.upsertEvent(newTodo);
   });
   closeModal();
+  window._tpQuickChecklistOn = undefined;
   if ((window._tpQuickInvitees || []).length) setTimeout(() => { _tpQuickSendInvites(created); }, 600);
   const ownerCreated = typeof _isTeamGuest === 'function' && _isTeamGuest() && created.length && created.every(t => !t.assignee_id && !t.staff_id && !t.assignee_email);
   const ownerName = ownerCreated && typeof _todoEmployerLabel === 'function' ? (_todoEmployerLabel() || 'مدیر') : 'مدیر';
@@ -8056,7 +8176,7 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
-    created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); _tpCustomerPickApply(t); });
+    created.forEach((t, i) => { _tpCustomerPickApply(t); if (perForms[i]) _todoFormApply(t, perForms[i]); });
     const quickRankChanged = single && created[0].main_today_rank > 0 && !window._tpQuickFocus ? _applyTodoMainTodayRank(created[0]) : false;
     created.forEach(t => _db.todos.push(t));
     _todoRememberLastForm();
@@ -8083,8 +8203,8 @@ async function saveTodo() {
     return;
   }
   const newTodo = _buildTodoRecord(meta, { title, subtasks: _takeTodoSubtaskDraftForSave() });
-  _todoFormApply(newTodo, _todoFormCollect());
   _tpCustomerPickApply(newTodo);
+  _todoFormApply(newTodo, _todoFormCollect());
   if (_isTeamGuest() && !meta.forOwner && !newTodo.assignee_id && !newTodo.assignee_email) {
     window._todoSaveInProgress = false;
     showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
@@ -8111,7 +8231,8 @@ function _openTodoReadonly(id) {
       ${(typeof _isTeamGuest === 'function' && _isTeamGuest() && _todoEmployerLabel()) ? `<div><b style="color:var(--text)">کارفرما:</b> 🏢 ${escapeHtml(_todoEmployerLabel())}</div>` : ''}
       <div><b style="color:var(--text)">تاریخ:</b> ${DateService.disp(_todoScheduledDate(t) || '')} ${t.time ? ' · ' + escapeHtml(_todoTimeRangeLabel(t)) : ''}</div>
       <div><b style="color:var(--text)">وضعیت:</b> ${escapeHtml(t.status || (t.done ? 'completed' : 'pending'))}</div>
-      ${t.staff_report ? `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05)"><summary style="cursor:pointer;font-weight:800;color:var(--green)">گزارش انجام کار</summary><div style="margin-top:7px">${escapeHtml(t.staff_report)}</div></details>` : ''}
+      ${_todoCompletionSummaryHtml(t)}
+      ${t.status === 'pending_approval' && !_isTeamGuest() ? `<div><button type="button" class="btn btn-primary btn-sm" onclick="closeModal();_approveTodoCompletion(${Number(t.id)})">✓ تأیید نهایی انجام کار</button></div>` : ''}
       ${_todoSubtasks(t).length ? `<div><b style="color:var(--text)">ریزکارها:</b></div>${_todoSubtasksBlockHtml(t)}` : ''}
     </div>
   `, [{label:'بستن', cls:'btn-ghost', action:'closeModal()'}]);
@@ -8294,7 +8415,11 @@ function openEditTodo(id) {
             </div>
           </div>
           <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-requires-approval" onchange="_refreshTodoExtraSummary()" ${t.requires_approval?'checked':''} style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
-          ${t.staff_report ? `<div style="margin-top:10px;padding:9px;border-radius:9px;background:rgba(62,207,142,.07);border:1px solid rgba(62,207,142,.22);font-size:12px;color:var(--text2);line-height:1.8"><b style="color:var(--green)">گزارش انجام کار:</b><br>${escapeHtml(t.staff_report)}</div>` : ''}
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-use-completion-checklist" ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> سوالات پایان کار هنگام تیک زدن</label>
+            ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
+          </div>
+          ${_todoCompletionSummaryHtml(t)}
           <div style="margin-top:10px;font-size:11px;padding:7px 10px;border-radius:8px;
             background:${'Notification' in window && Notification.permission==='granted'?'rgba(62,207,142,.1)':'rgba(251,191,36,.1)'};
             color:${'Notification' in window && Notification.permission==='granted'?'var(--green)':'var(--amber)'}">
@@ -8685,14 +8810,17 @@ async function updateTodo(id) {
     requires_report: document.getElementById('todo-requires-report')?.value || 'none',
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
+    completion_checklist: document.getElementById('todo-use-completion-checklist')?.checked
+      ? (Array.isArray(t.completion_checklist) && t.completion_checklist.length ? t.completion_checklist : _todoCompletionChecklistDefaults())
+      : [],
     date_jalali: dateJalali, scheduled_date: dateJalali, scheduledDate: dateJalali, time, duration_min: durationMin, repeat, weekdays,
     priority, category: category2, main_today_rank: normalizedMainTodayRank, goal_id: goalId2 ? +goalId2 : null, remind_min: remindMin,
     subtasks,
     sync_gcal: syncGcalWanted,
     updated_at: new Date().toISOString(),
   });
-  _todoFormApply(t, _todoFormCollect());
   _tpCustomerPickApply(t);
+  _todoFormApply(t, _todoFormCollect());
   _save(true, { scheduleServerSync: false });
 
   if (remindMin > 0 && time && dateJalali) {
@@ -9278,6 +9406,8 @@ function _todoFormBlockHtml(t) {
     values: { ...(t?.form_values || {}) },
     extra: Array.isArray(t?.form_extra) ? t.form_extra.map(x => ({ label: x.label || '', value: x.value || '' })) : [],
     linkedId: t && t.student_id != null ? t.student_id : null,
+    financePackageId: t && t.form_package_id != null ? t.form_package_id : null,
+    financePaymentId: t && t.form_payment_id != null ? t.form_payment_id : null,
     addCustomer: false,
   };
   setTimeout(() => { try { _todoLinkRefresh(); } catch (e) {} }, 0);
@@ -9433,7 +9563,8 @@ function _todoFormCollect() {
   const values = {};
   Object.keys(read.values).forEach(k => { if (ids.has(k) && read.values[k]) values[k] = read.values[k]; });
   const customer_mode = _todoCustMode(d, d.form, values);
-  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: customer_mode !== 'off', customer_mode, linked_id: d.linkedId ?? null };
+  const finance = typeof _todoFormFinanceState === 'function' ? _todoFormFinanceState(d, d.form, values) : null;
+  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: customer_mode !== 'off', customer_mode, linked_id: d.linkedId ?? null, finance };
 }
 
 // تاریخ/ساعتِ فرم = زمانی که کار قرار است انجام شود.
@@ -9491,6 +9622,14 @@ function _todoFindCustomerByPhone(phone) {
   if (!k) return null;
   return (_db.students || []).find(s => s && !s.deleted_at && _todoPhoneKey(s.phone) === k) || null;
 }
+function _todoNormPersonName(v) {
+  return String(v || '').replace(/[يئ]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\s]+/g, ' ').trim().toLowerCase();
+}
+function _todoFindCustomerByName(fullName) {
+  const target = _todoNormPersonName(fullName);
+  if (target.length < 2) return null;
+  return (_db.students || []).find(s => s && !s.deleted_at && _todoNormPersonName(_todoCustomerName(s)) === target) || null;
+}
 function _todoCustomerById(id) {
   if (id == null || id === '') return null;
   return (_db.students || []).find(s => Number(s.id) === Number(id)) || null;
@@ -9518,11 +9657,198 @@ function _todoCustomerKindLabel(s) {
   return s.archived ? `بایگانی · ${s.relationship_status || '—'}` : 'مشتری';
 }
 // بیعانه ثبت شده = مشتری قطعی (پیش‌فرض انتخاب «مشتری قطعی»)
+function _todoFormMoneyNum(v) {
+  const s = _todoFormDigits(String(v ?? '')).replace(/[^\d]/g, '');
+  if (!s) return 0;
+  const n = parseInt(s, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function _todoFormFinanceAmounts(form, values) {
+  const fields = (form && Array.isArray(form.fields)) ? form.fields : [];
+  let paidAmount = 0, paidLabel = '', paidFieldId = null;
+  let totalAmount = 0, totalLabel = '', totalPriority = 0;
+  for (const f of fields) {
+    const label = String(f.label || '').trim();
+    if (!label || /مانده|باقی/.test(label)) continue;
+    const n = _todoFormMoneyNum(values?.[f.id]);
+    if (n <= 0) continue;
+    if (!paidAmount && /بیعانه|پیش[\s\u200c]*پرداخت|دریافتی|پرداخت[\s\u200c]*شده|پرداختی|واریزی/.test(label) && !/کل/.test(label)) {
+      paidAmount = n;
+      paidLabel = label;
+      paidFieldId = String(f.id);
+    }
+  }
+  for (const f of fields) {
+    if (String(f.id) === paidFieldId) continue;
+    const label = String(f.label || '').trim();
+    if (!label || /مانده|باقی/.test(label)) continue;
+    const n = _todoFormMoneyNum(values?.[f.id]);
+    if (n <= 0) continue;
+    const isStrongTotal = /مبلغ[\s\u200c]*کل|جمع[\s\u200c]*کل|قیمت[\s\u200c]*کل|هزینه[\s\u200c]*کل|کل[\s\u200c]*مبلغ|قرارداد/.test(label);
+    const isGenericMoney = /مبلغ|قیمت|هزینه/.test(label);
+    const prio = isStrongTotal ? 2 : isGenericMoney ? 1 : 0;
+    if (prio > totalPriority) {
+      totalPriority = prio;
+      totalAmount = n;
+      totalLabel = label;
+    }
+  }
+  return { totalAmount, paidAmount, totalLabel, paidLabel, hasAny: totalAmount > 0 || paidAmount > 0 };
+}
 function _todoFormDepositFilled(form, values) {
-  const f = (form?.fields || []).find(x => /بیعانه|پیش.?پرداخت/.test(String(x.label || '')));
-  if (!f) return false;
-  const n = parseInt(String(_todoFormDigits(values?.[f.id] || '')).replace(/\D/g, ''), 10);
-  return n > 0;
+  return _todoFormFinanceAmounts(form, values).paidAmount > 0;
+}
+function _todoCanRecordFinance() {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) {
+    return typeof _teamCan === 'function' && _teamCan('payments');
+  }
+  return true;
+}
+function _todoFormDefaultPackageTypeId(form, title) {
+  const types = (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) && PKG_TYPES.length)
+    ? PKG_TYPES
+    : ((_db && Array.isArray(_db.package_types)) ? _db.package_types : []);
+  if (!types.length) return null;
+  const hay = `${form?.name || ''} ${title || ''}`.trim().toLowerCase();
+  if (hay) {
+    const matched = types.find(pt => pt && pt.label && hay.includes(String(pt.label).trim().toLowerCase()));
+    if (matched) return matched.id;
+  }
+  return types[0].id;
+}
+function _todoFormFinanceState(st, form, values) {
+  const fin = _todoFormFinanceAmounts(form, values);
+  const method = (st && st.finMethod) || 'کارت به کارت';
+  const defaultAccountId = (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(method) : '') || '';
+  const accountId = (st && st.finAccountId !== undefined) ? st.finAccountId : defaultAccountId;
+  const typeId = (st && st.finTypeId !== undefined) ? st.finTypeId : _todoFormDefaultPackageTypeId(form, '');
+  const enabled = (st && st.finEnabled !== undefined) ? !!st.finEnabled : fin.hasAny;
+  return { enabled: fin.hasAny && enabled, method, accountId, typeId, totalAmount: fin.totalAmount, paidAmount: fin.paidAmount, totalLabel: fin.totalLabel, paidLabel: fin.paidLabel };
+}
+function _todoFinToggle(on) {
+  const st = _todoLinkState();
+  st.finEnabled = !!on;
+  _todoLinkRefresh();
+}
+function _todoFinSet(field, value) {
+  const st = _todoLinkState();
+  if (field === 'method') {
+    st.finMethod = value;
+    if (st.finAccountId === undefined && typeof _pickDefaultFinancialAccountId === 'function') {
+      st.finAccountId = _pickDefaultFinancialAccountId(value) || '';
+    }
+  } else if (field === 'accountId') {
+    st.finAccountId = value;
+  } else if (field === 'typeId') {
+    st.finTypeId = value;
+  }
+}
+function _todoFormFinanceBoxHtml(st, form, values, hasCustomerTarget) {
+  if (!_todoCanRecordFinance() || !hasCustomerTarget) return '';
+  const fin = _todoFormFinanceAmounts(form, values);
+  const d = window._todoFormDraft || {};
+  const existingPkg = d.financePackageId != null && (_db.packages || []).some(p => String(p.id) === String(d.financePackageId));
+  const existingPay = d.financePaymentId != null && (_db.payments || []).some(p => String(p.id) === String(d.financePaymentId));
+  if (existingPkg || existingPay) {
+    const what = existingPkg && existingPay ? 'قرارداد و دریافتی' : existingPay ? 'دریافتی' : 'قرارداد';
+    return `<div style="display:flex;align-items:center;gap:6px;margin-top:6px;padding:6px 10px;border-radius:9px;font-size:11.5px;border:1px solid rgba(62,207,142,.28);background:rgba(62,207,142,.06);color:var(--green)">💰 ${what} این فرم قبلاً در مدیریت مالی ثبت شده ✓</div>`;
+  }
+  if (!fin.hasAny) return '';
+  const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+  const fmt = n => (typeof fa === 'function' ? fa(Number(n).toLocaleString('en-US')) : String(n));
+  const fState = _todoFormFinanceState(st, form, values);
+  let title = '';
+  if (fin.totalAmount > 0 && fin.paidAmount > 0) {
+    title = `ثبت قرارداد ${fmt(fin.totalAmount)} ${cur} و دریافتی ${fmt(fin.paidAmount)} ${cur} در مدیریت مالی`;
+  } else if (fin.paidAmount > 0) {
+    title = `ثبت دریافتی ${fmt(fin.paidAmount)} ${cur} در مدیریت مالی`;
+  } else {
+    title = `ثبت قرارداد ${fmt(fin.totalAmount)} ${cur} در مدیریت مالی`;
+  }
+  const types = (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) && PKG_TYPES.length)
+    ? PKG_TYPES
+    : ((_db && Array.isArray(_db.package_types)) ? _db.package_types : []);
+  const methods = ['کارت به کارت', 'کارت‌خوان', 'نقدی', 'انتقال بانکی'];
+  const accounts = Array.isArray(_db?.financial_accounts) ? _db.financial_accounts : [];
+  const controls = fState.enabled ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+    ${fin.totalAmount > 0 && types.length ? `<select class="form-select" style="flex:1;min-width:110px;font-size:11.5px;padding:4px 8px;height:30px" aria-label="خدمت قرارداد" onchange="_todoFinSet('typeId', this.value)">${types.map(pt => `<option value="${escapeHtml(String(pt.id))}" ${String(pt.id) === String(fState.typeId) ? 'selected' : ''}>${escapeHtml(pt.label)}</option>`).join('')}</select>` : ''}
+    ${fin.paidAmount > 0 ? `<select class="form-select" style="flex:1;min-width:105px;font-size:11.5px;padding:4px 8px;height:30px" aria-label="روش پرداخت" onchange="_todoFinSet('method', this.value)">${methods.map(m => `<option value="${escapeHtml(m)}" ${m === fState.method ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : ''}
+    ${fin.paidAmount > 0 && accounts.length && typeof financialAccountOptionsHtml === 'function' ? `<select class="form-select" style="flex:1;min-width:120px;font-size:11.5px;padding:4px 8px;height:30px" aria-label="حساب مالی" onchange="_todoFinSet('accountId', this.value)">${financialAccountOptionsHtml(fState.accountId || null)}</select>` : ''}
+  </div>` : '';
+  return `<div style="margin-top:6px;padding:7px 10px;border-radius:9px;font-size:12px;border:1px solid rgba(124,106,247,.32);background:rgba(124,106,247,.07)">
+    <label style="display:flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+      <input type="checkbox" ${fState.enabled ? 'checked' : ''} onchange="_todoFinToggle(this.checked)">
+      <span>💰 ${escapeHtml(title)}</span>
+    </label>
+    ${controls}
+  </div>`;
+}
+function _todoApplyFormFinance(t, collected) {
+  if (!t || !collected || !collected.form || !collected.finance || !collected.finance.enabled) return;
+  if (!_todoCanRecordFinance()) return;
+  const sid = Number(t.student_id);
+  const s = _todoCustomerById(sid);
+  if (!s) return;
+  const fin = _todoFormFinanceAmounts(collected.form, collected.form_values);
+  if (!fin.hasAny) return;
+  const hasPkg = t.form_package_id != null && (_db.packages || []).some(p => String(p.id) === String(t.form_package_id));
+  const hasPay = t.form_payment_id != null && (_db.payments || []).some(p => String(p.id) === String(t.form_payment_id));
+  if (s.archived && fin.paidAmount > 0 && _todoCanCreateCustomer()) {
+    try { window.api.students.setArchived({ id: sid, archived: false }); } catch (e) {}
+  }
+  const today = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : (typeof _formatJalali === 'function' && typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '');
+  const refLabel = String(t.title || collected.form?.name || 'رزرو').trim();
+  let pkgId = hasPkg ? t.form_package_id : null;
+  let createdPkg = false;
+  let createdPay = false;
+  if (fin.totalAmount > 0 && !hasPkg && window.api?.packages?.add) {
+    const typeId = collected.finance.typeId || _todoFormDefaultPackageTypeId(collected.form, t.title);
+    try {
+      const prevLen = (_db.packages || []).length;
+      window.api.packages.add({
+        student_id: sid,
+        type_id: typeId,
+        total_amount: fin.totalAmount,
+        initial_cost: 0,
+        current_payment: 0,
+        date: today,
+        note: `${fin.totalLabel || 'قرارداد'} — ${refLabel}`,
+      });
+      if ((_db.packages || []).length > prevLen) {
+        pkgId = _db.packages[_db.packages.length - 1].id;
+        t.form_package_id = pkgId;
+        createdPkg = true;
+      }
+    } catch (e) { console.warn('[TeamPulse] form package record failed:', e); }
+  }
+  if (fin.paidAmount > 0 && !hasPay && window.api?.payments?.add) {
+    const method = collected.finance.method || 'کارت به کارت';
+    const rawAcc = collected.finance.accountId;
+    const account_id = (rawAcc !== undefined && rawAcc !== null && String(rawAcc).trim() !== '') ? rawAcc : null;
+    try {
+      const prevLen = (_db.payments || []).length;
+      window.api.payments.add({
+        student_id: sid,
+        package_id: pkgId || null,
+        amount: fin.paidAmount,
+        date: today,
+        method,
+        account_id,
+        note: `${fin.paidLabel || 'بیعانه'} — ${refLabel}`,
+      });
+      if ((_db.payments || []).length > prevLen) {
+        t.form_payment_id = _db.payments[_db.payments.length - 1].id;
+        createdPay = true;
+      }
+    } catch (e) { console.warn('[TeamPulse] form payment record failed:', e); }
+  }
+  if (createdPkg || createdPay) {
+    t.form_finance_synced_at = new Date().toISOString();
+    const msg = createdPkg && createdPay
+      ? 'قرارداد و دریافتی در مدیریت مالی ثبت شد ✓'
+      : createdPay ? 'دریافتی در مدیریت مالی ثبت شد ✓' : 'قرارداد در مدیریت مالی ثبت شد ✓';
+    if (typeof showToast === 'function') showToast(msg, 'success');
+  }
 }
 // حالت افزودن فرد جدید: off | lead (بایگانی · نیازمند پیگیری) | customer (مستقیم به مشتریان)
 function _todoCustMode(state, form, values) {
@@ -9535,14 +9861,17 @@ function _todoCreateLeadFromForm(idn, asCustomer) {
   const cityKey = typeof archiveHeaderKey === 'function' ? archiveHeaderKey('شهر') : 'شهر';
   const row = {
     name: parts.shift() || idn.phone, lname: parts.join(' '),
-    phone: idn.phone, description: idn.address,
+    phone: idn.phone || '', description: idn.address || '',
     relationship_status: asCustomer ? 'مشتری شد' : TODO_LEAD_STATUS,
     customer_category: 'شخصی', referral_source: 'متفرقه',
     date: typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : '',
     archive_data: idn.city ? { [cityKey]: idn.city } : {},
   };
+  const prevLen = Array.isArray(_db.students) ? _db.students.length : 0;
   try { window.api.students.addArchivedBulk([row]); } catch (e) { return null; }
-  const s = _todoFindCustomerByPhone(idn.phone);
+  const s = (Array.isArray(_db.students) && _db.students.length > prevLen ? _db.students[_db.students.length - 1] : null)
+    || (idn.phone ? _todoFindCustomerByPhone(idn.phone) : null)
+    || (idn.fullName ? _todoFindCustomerByName(idn.fullName) : null);
   if (s && asCustomer) {
     try { window.api.students.setArchived({ id: s.id, archived: false }); } catch (e) {}
     showToast(`«${_todoCustomerName(s)}» به مشتریان اضافه شد`, 'success');
@@ -9553,12 +9882,14 @@ function _todoApplyCustomerLink(t, collected) {
   if (!t || !collected || !collected.form) return;
   const idn = _todoFormIdentity(collected.form, collected.form_values);
   const hasPhone = !!_todoPhoneKey(idn.phone);
+  const hasName = _todoNormPersonName(idn.fullName).length >= 2;
   let s = hasPhone ? _todoFindCustomerByPhone(idn.phone) : null;
+  if (!s && hasName) s = _todoFindCustomerByName(idn.fullName);
   const mode = collected.customer_mode || (collected.add_customer ? 'lead' : 'off');
-  if (!s && hasPhone && mode !== 'off' && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn, mode === 'customer');
+  if (!s && (hasPhone || hasName) && mode !== 'off' && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn, mode === 'customer');
   if (s) t.student_id = Number(s.id);
   else if (hasPhone) delete t.student_id; // شماره عوض شد و به کسی نمی‌خورد
-  else if (_todoCustomerById(collected.linked_id)) t.student_id = Number(collected.linked_id);
+  else if (!t.student_id && _todoCustomerById(collected.linked_id)) t.student_id = Number(collected.linked_id);
 }
 // کار انجام شد → «آخرین فعالیت» فرد به‌روز شود
 function _todoTouchLinkedCustomer(t) {
@@ -9603,27 +9934,32 @@ function _todoLinkRefresh() {
   const d = window._todoFormDraft;
   if (!box) return;
   if (!d || !d.form) { _tpSetLinkHtml(box, ''); return; }
-  const phoneF = (d.form.fields || []).find(f => f.type === 'phone');
-  const phone = phoneF ? (document.getElementById('todo-ff-' + phoneF.id)?.value || '') : '';
-  const hasPhone = !!_todoPhoneKey(phone);
-  const s = hasPhone ? _todoFindCustomerByPhone(phone) : _todoCustomerById(d.linkedId);
+  const st = _todoLinkState();
+  const values = typeof _todoFormReadDom === 'function' ? _todoFormReadDom().values : {};
+  const idn = _todoFormIdentity(d.form, values);
+  const hasPhone = !!_todoPhoneKey(idn.phone);
+  const hasName = _todoNormPersonName(idn.fullName).length >= 2;
+  let s = hasPhone ? _todoFindCustomerByPhone(idn.phone) : null;
+  if (!s && hasName) s = _todoFindCustomerByName(idn.fullName);
+  if (!s && !hasPhone) s = _todoCustomerById(d.linkedId) || (window._tpCustomerPick?.id != null ? _todoCustomerById(window._tpCustomerPick.id) : null);
   const wrap = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px';
   if (s) {
     const convert = s.archived && _todoCanCreateCustomer()
       ? `<button type="button" class="tp-link-convert" onclick="_todoLinkConvert(${Number(s.id)})">✓ تبدیل به مشتری</button>`
       : `<span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span>`;
-    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span>${convert}</div>`);
+    const finHtml = _todoFormFinanceBoxHtml(st, d.form, values, true);
+    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span>${convert}</div>${finHtml}`);
     return;
   }
-  if (hasPhone && _todoCanCreateCustomer()) {
-    const st = _todoLinkState();
-    const values = typeof _todoFormReadDom === 'function' ? _todoFormReadDom().values : {};
+  if ((hasPhone || hasName) && _todoCanCreateCustomer()) {
     const mode = _todoCustMode(st, d.form, values);
     const auto = !st.custMode && mode === 'customer';
+    const who = idn.fullName ? `«${escapeHtml(idn.fullName)}» ` : '';
     const opt = (m, label) => `<button type="button" class="${mode === m ? 'is-on' : ''}" aria-pressed="${mode === m}" onclick="_todoLinkSetMode('${m}')">${label}</button>`;
-    _tpSetLinkHtml(box, `<div class="tp-link-pick"><span class="tp-link-q">👤 فرد جدید است. اضافه شود به:</span>
+    const finHtml = _todoFormFinanceBoxHtml(st, d.form, values, mode !== 'off');
+    _tpSetLinkHtml(box, `<div class="tp-link-pick"><span class="tp-link-q">👤 ${who}فرد جدید است. اضافه شود به:</span>
       <span class="tp-link-seg" role="group">${opt('off', 'اضافه نشود')}${opt('lead', 'سرنخ · بایگانی')}${opt('customer', 'مشتری قطعی')}</span>
-      ${auto ? '<span class="tp-link-auto">چون بیعانه ثبت شده</span>' : ''}</div>`);
+      ${auto ? '<span class="tp-link-auto">چون بیعانه ثبت شده</span>' : ''}</div>${finHtml}`);
     return;
   }
   _tpSetLinkHtml(box, '');
@@ -9681,8 +10017,28 @@ function _tpCustomerPickResultsHtml(q) {
     (typeof _tpPersonNameMatches === 'function' ? _tpPersonNameMatches(s, query) : _todoCustomerName(s).includes(query)) ||
     (digits.length >= 4 && String(s.phone || '').replace(/\D/g, '').includes(digits))
   )).slice(0, 6);
-  if (!rows.length) return '<div class="tp-cust-hint">مشتری‌ای با این اسم پیدا نشد</div>';
-  return rows.map(s => `<button type="button" class="tp-cust-row" onclick="_tpCustomerPickSet(${Number(s.id)})"><span>${escapeHtml(_todoCustomerName(s))}</span>${s.archived ? '<small>بایگانی</small>' : ''}</button>`).join('');
+  const exactExists = rows.some(s => _todoNormPersonName(_todoCustomerName(s)) === _todoNormPersonName(query) || (digits.length >= 8 && _todoPhoneKey(s.phone) === _todoPhoneKey(query)));
+  const addNewBtn = _todoCanCreateCustomer() && !exactExists && query.length >= 2
+    ? `<button type="button" class="tp-cust-row" style="color:var(--accent2);font-weight:600" onclick="_tpCustomerPickCreateNew()">➕ افزودن «${escapeHtml(query)}» به عنوان مشتری جدید</button>`
+    : '';
+  if (!rows.length) return addNewBtn || '<div class="tp-cust-hint">مشتری‌ای با این اسم پیدا نشد</div>';
+  return rows.map(s => `<button type="button" class="tp-cust-row" onclick="_tpCustomerPickSet(${Number(s.id)})"><span>${escapeHtml(_todoCustomerName(s))}</span>${s.archived ? '<small>بایگانی</small>' : ''}</button>`).join('') + addNewBtn;
+}
+function _tpCustomerPickCreateNew() {
+  if (!_todoCanCreateCustomer()) return;
+  const st = _tpCustomerPickState();
+  const raw = String(st.q || '').trim();
+  if (raw.length < 2) return;
+  const phoneMatch = raw.match(/(?:\+|00)?[0-9۰-۹٠-٩][\s\-0-9۰-۹٠-٩]{7,16}/);
+  const phone = phoneMatch ? phoneMatch[0].trim() : '';
+  const fullName = phone ? raw.replace(phoneMatch[0], ' ').replace(/\s+/g, ' ').trim() : raw;
+  const existing = (phone ? _todoFindCustomerByPhone(phone) : null) || (fullName ? _todoFindCustomerByName(fullName) : null);
+  if (existing) {
+    _tpCustomerPickSet(existing.id);
+    return;
+  }
+  const s = _todoCreateLeadFromForm({ fullName: fullName || phone, phone, city: '', address: '' }, true);
+  if (s) _tpCustomerPickSet(s.id);
 }
 function _tpCustomerPickerInner() {
   const st = _tpCustomerPickState();
@@ -9749,6 +10105,7 @@ function _tpCustomerPickSet(id) {
   }
   _tpCustomerPickRender();
   _tpCustomerSuggestRefresh();
+  if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
   if (document.getElementById('todo-quick')) _updateQuickTodoPreview();
   if (st.id == null && st.open) setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
 }
@@ -9897,6 +10254,7 @@ function _todoFormApply(t, collected) {
   t.form_values = collected.form_values;
   t.form_extra = collected.form_extra;
   if (typeof _todoApplyCustomerLink === 'function') _todoApplyCustomerLink(t, collected);
+  if (typeof _todoApplyFormFinance === 'function') _todoApplyFormFinance(t, collected);
 }
 
 
@@ -11045,7 +11403,24 @@ function _tpQuickInviteBoxHtml() {
   const picked = window._tpQuickInvitees || [];
   const pickedKeys = new Set(picked.map(x => x.account_id || x.phone || x.email));
   const contacts = (typeof _tpShared === 'object' ? _tpShared.contacts || [] : []).filter(c => !pickedKeys.has(c.account_id)).slice(0, 8);
+  const activeStaffId = String(document.getElementById('todo-assignee')?.value || '');
+  const teamStaff = (!_isTeamGuest() ? (_db?.staff || []).filter(s => s && staffIsPersonnel(s) && !s.ended_at && !s.archived) : []);
+  const staffHtml = teamStaff.length ? `<div style="margin-bottom:8px">
+    <div style="font-size:11px;color:var(--text3);margin-bottom:5px">واگذاری به همکار تیم:</div>
+    <div class="tp-share-contacts">${teamStaff.map(s => {
+      const on = activeStaffId === String(s.id);
+      const fullName = `${s.name || ''} ${s.lname || ''}`.trim() || s.email || 'همکار';
+      return `<button type="button" class="tp-share-contact${on ? ' is-picked' : ''}" onclick="_tpQuickAssignStaff('${escapeHtml(String(s.id))}')"><span class="tp-share-avatar">${escapeHtml(fullName.charAt(0))}</span><span>${escapeHtml(fullName)}</span><b>${on ? '✓' : '+'}</b></button>`;
+    }).join('')}</div>
+  </div>` : '';
+  const hasPartner = !!activeStaffId || picked.length > 0;
+  const checklistHtml = hasPartner ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px;padding:6px 8px;border-radius:8px;background:rgba(124,106,247,.08);border:1px solid rgba(124,106,247,.22);font-size:11.5px">
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" ${window._tpQuickChecklistOn ? 'checked' : ''} onchange="window._tpQuickChecklistOn=this.checked"><span>📋 سوالات پایان کار هنگام تیک زدن</span></label>
+    ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto;font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
+  </div>` : '';
   return `<div class="tp-qo-invite-box">
+    ${staffHtml}
+    ${checklistHtml}
     ${picked.length ? `<div class="tp-share-contacts">${picked.map((x, i) => `<button type="button" class="tp-share-contact is-picked" onclick="_tpQuickRemoveInvitee(${i})"><span>${escapeHtml(x.name || x.phone || x.email)}</span><b>×</b></button>`).join('')}</div>` : ''}
     ${contacts.length ? `<div class="tp-share-contacts">${contacts.map(c => `<button type="button" class="tp-share-contact" onclick="_tpQuickAddContact('${_tpSharedIdArg(c.account_id)}')"><span class="tp-share-avatar">${escapeHtml((c.name || '؟').trim().charAt(0))}</span><span>${escapeHtml(c.name)}</span><b>+</b></button>`).join('')}</div>` : ''}
     <div class="tp-qo-invite-row">
@@ -11055,12 +11430,33 @@ function _tpQuickInviteBoxHtml() {
     <div class="tp-share-hint">بعد از ذخیره، دعوت برای این‌ها می‌رود. فقط برای کار یک‌باره.</div>
   </div>`;
 }
+function _tpQuickAssignStaff(staffId) {
+  const sel = document.getElementById('todo-assignee');
+  if (!sel) return;
+  const next = String(sel.value) === String(staffId) ? '' : String(staffId);
+  sel.value = next;
+  if (next) {
+    const vis = document.getElementById('todo-visibility');
+    if (vis && vis.value === 'private') vis.value = 'assignee';
+    if (window._tpQuickChecklistOn === undefined) window._tpQuickChecklistOn = true;
+  }
+  if (typeof _onTodoAddAssigneeChange === 'function') _onTodoAddAssigneeChange();
+  _tpQuickRenderInvite();
+}
 function _tpQuickRenderInvite() {
   const box = document.getElementById('tp-qo-invite-box');
   if (box) box.innerHTML = window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : '';
   const chip = document.getElementById('tp-qo-invite');
   const n = (window._tpQuickInvitees || []).length;
-  if (chip) { chip.classList.toggle('is-on', !!n || !!window._tpQuickInviteOpen); chip.textContent = '👥 همکار' + (n ? ' (' + fa(n) + ')' : ''); }
+  const activeStaffId = String(document.getElementById('todo-assignee')?.value || '');
+  const staff = activeStaffId ? (_db?.staff || []).find(s => String(s.id) === activeStaffId) : null;
+  const staffName = staff ? (`${staff.name || ''} ${staff.lname || ''}`.trim() || staff.email || '') : '';
+  if (chip) {
+    chip.classList.toggle('is-on', !!n || !!staffName || !!window._tpQuickInviteOpen);
+    chip.textContent = staffName
+      ? ('👥 ' + staffName + (n ? ' +' + fa(n) : ''))
+      : ('👥 همکار' + (n ? ' (' + fa(n) + ')' : ''));
+  }
 }
 async function _tpQuickToggleInvite() {
   window._tpQuickInviteOpen = !window._tpQuickInviteOpen;
@@ -11074,6 +11470,7 @@ function _tpQuickAddContact(accountId) {
   const c = (_tpShared.contacts || []).find(x => x.account_id === accountId);
   if (!c) return;
   window._tpQuickInvitees = (window._tpQuickInvitees || []).concat([{ account_id: c.account_id, name: c.name }]);
+  if (window._tpQuickChecklistOn === undefined) window._tpQuickChecklistOn = true;
   _tpQuickRenderInvite();
 }
 function _tpQuickAddTyped() {
@@ -11085,6 +11482,7 @@ function _tpQuickAddTyped() {
   else { const ph = raw.replace(/\D/g, '').replace(/^98/, '0').replace(/^9/, '09'); if (/^09\d{9}$/.test(ph)) x = { phone: ph }; }
   if (!x) return showToast('شماره موبایل یا ایمیل درست نیست', 'error');
   window._tpQuickInvitees = (window._tpQuickInvitees || []).concat([x]);
+  if (window._tpQuickChecklistOn === undefined) window._tpQuickChecklistOn = true;
   _tpQuickRenderInvite();
   setTimeout(() => document.getElementById('tp-qo-invite-input')?.focus(), 0);
 }
@@ -11096,6 +11494,7 @@ function _tpQuickRemoveInvitee(i) {
 async function _tpQuickSendInvites(created) {
   const list = (window._tpQuickInvitees || []).slice();
   window._tpQuickInvitees = [];
+  window._tpQuickChecklistOn = undefined;
   if (!list.length || typeof _tpShareEnsureTask !== 'function') return;
   const todos = (created || []).filter(t => !t.repeat || t.repeat === 'none');
   if (!todos.length) return showToast('دعوت همکار فقط برای کار یک‌باره است', 'error');
