@@ -60,7 +60,7 @@ test('staff page has direct pay button, collapsible paid reminders, payslip moda
   assert.match(cssSource, /\.card-masked\s*\{[\s\S]*?white-space:\s*nowrap/);
 });
 
-test('finance nav fits the available tabs on one row and finance tools computes live stats', () => {
+test('finance nav fits four tabs on one row and finance tools computes live stats', () => {
   const navFn = extractFunction(appSource, '_financeNavHtml');
   assert.match(navFn, /openFinanceDestination\('overview'\)/);
   assert.match(navFn, /openFinanceDestination\('income'\)/);
@@ -68,8 +68,8 @@ test('finance nav fits the available tabs on one row and finance tools computes 
   assert.doesNotMatch(navFn, /openFinanceDestination\('staff'\)/);
   assert.match(navFn, /openFinanceTools\(\)/);
   assert.doesNotMatch(navFn, /openFinancialAccounts\(\)/);
-  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\)/);
-  const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn|cheque-count)\s*\{[^}]*\}/gm).join('\n');
+  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn)\s*\{[^}]*\}/gm).join('\n');
   assert.match(navRules, /padding-inline:/);
   assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
   assert.match(appSource, /ورودی سریع و دفترکل/);
@@ -100,45 +100,26 @@ test('finance nav fits the available tabs on one row and finance tools computes 
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
 });
 
-test('finance nav activates Cheques separately and shows the permitted pending count', () => {
+test('finance nav activates only Tools on the cheque page', () => {
   const sb = vm.createContext({
     currentPage: 'payments',
     _paymentsTab: 'cheques',
-    _teamCan: () => true,
-    _moduleEnabled: () => true,
-    _db: {
-      payments: [{ cheque: { status: 0 } }, { cheque: { status: 1 } }],
-      expenses: [
-        { cheque: { status: '0' }, source: 'supplier_payment' },
-        { cheque: { status: 0 }, source: 'supplier_payment', cheque_handoff: { payment_id: 1 } },
-      ],
-    },
-    fa: String,
   });
-  vm.runInContext(['_financeNavHtml', '_pendingChequesCount'].map(name => extractFunction(appSource, name)).join('\n'), sb);
+  vm.runInContext(extractFunction(appSource, '_financeNavHtml'), sb);
   const nav = () => sb._financeNavHtml();
-  assert.equal((nav().match(/<button/g) || []).length, 5);
-  assert.match(nav(), /class="finance-nav-btn active"[^>]+aria-current="page"[^>]+openFinanceDestination\('cheques'\)/);
+  assert.equal((nav().match(/<button/g) || []).length, 4);
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceTools\(\)/);
   assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceDestination\('income'\)/);
-  assert.match(nav(), /id="finance-nav-cheque-count"[^>]*>2<\/span>/);
+  assert.doesNotMatch(nav(), /openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
   sb._paymentsTab = 'reminders';
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('income'\)/);
-  sb._teamCan = permission => permission === 'payments';
-  assert.match(nav(), /id="finance-nav-cheque-count"[^>]*>1<\/span>/);
-  sb._db.payments = [];
-  assert.match(nav(), /id="finance-nav-cheque-count"[^>]* hidden><\/span>/);
-  sb._teamCan = () => false;
-  assert.equal((nav().match(/<button/g) || []).length, 4);
-  assert.doesNotMatch(nav(), /openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
-  delete sb._teamCan;
-  assert.match(nav(), /openFinanceDestination\('cheques'\)/);
+  assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceTools\(\)/);
 });
 
 test('standalone Cheques drops income subtabs while keeping both existing shortcuts', () => {
   const queue = extractFunction(financeSource, 'renderChequeQueue');
   assert.match(queue, /cheque-queue-results/);
-  assert.match(queue, /refreshChequeQueue\(\)/);
-  assert.match(extractFunction(financeSource, 'refreshChequeQueue'), /_pendingChequesCount\(\)/);
+  assert.match(queue, /renderChequeQueueResults\(\)/);
   assert.doesNotMatch(queue, /accountCustomerTabsHtml|reminderViewTabsHtml/);
   assert.match(extractFunction(financeSource, 'reminderViewTabsHtml'), /tab\('cheques',/);
   assert.match(extractFunction(appSource, 'openFinanceTools'), /openFinanceDestination\('cheques'\)/);
