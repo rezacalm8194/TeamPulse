@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpde13fc647a';
+const TP_ASSET_V = 'tp377759ae4b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -8528,13 +8528,38 @@ const _gcal = {
     const note = _gcalNoteWithLink(ev.description || '', ev.htmlLink || '');
     const nowIso = new Date().toISOString();
     const matches = (_db.todos||[]).filter(t =>
-      t && (t.gcal_event_id === ev.id || t.gcal_import_id === ev.id) &&
+      t && (t.gcal_event_id === ev.id || t.gcal_import_id === ev.id || (t.gcal_insert_key && t.gcal_insert_key === ev.id)) &&
       (!t.gcal_calendar_id || this._calId(t.gcal_calendar_id) === this._calId(calendarId))
     );
     // a closed day that owns this event (or any copy) is history: leave it
     if(matches.length && matches.every(t => t._snapshot || t._occurrence || (t.done && t.archived)))return 'unchanged';
-    const existing = matches.find(t => !t._snapshot && !t._occurrence) || matches[0];
+    let existing = matches.find(t => !t._snapshot && !t._occurrence) || matches[0];
+    if (!existing) {
+      const evTime = String(fields.time || '').trim();
+      const pendingMatch = (_db.todos || []).find(t =>
+        t && !t._snapshot && !t._occurrence && !t.archived &&
+        t.sync_gcal && !t.gcal_event_id &&
+        (!t.gcal_calendar_id || this._calId(t.gcal_calendar_id) === this._calId(calendarId)) &&
+        String(t.title || '').trim() === title &&
+        (_todoScheduledDate(t) || t.date_jalali || '') === fields.date_jalali &&
+        String(t.time || '').trim() === evTime
+      );
+      if (pendingMatch) existing = pendingMatch;
+    }
     if(existing){
+      // TeamPulse-created task whose Google insert succeeded before gcal_event_id returned:
+      // attach the event id without clobbering local form/note fields or creating a duplicate.
+      if (!existing.gcal_event_id && existing.source !== 'google_calendar') {
+        Object.assign(existing, {
+          sync_gcal: true,
+          gcal_event_id: ev.id,
+          gcal_calendar_id: calendarId,
+          gcal_updated: ev.updated || '',
+          gcal_delivery: 'sent',
+          updated_at: nowIso,
+        });
+        return 'updated';
+      }
       // repeating Google event without a Jalali equivalent: reopen it for the next day
       if(isSeries && !mapped && next && existing.done && _jalaliKey(fields.date_jalali) > _jalaliKey(_todoScheduledDate(existing) || '')){
         Object.assign(existing,{
@@ -8562,6 +8587,7 @@ const _gcal = {
         gcal_import_id: existing.gcal_import_id || (existing.source==='google_calendar' ? ev.id : null),
         gcal_calendar_id:calendarId,
         gcal_updated:ev.updated || '',
+        ...(existing.gcal_delivery === 'pending' || existing.gcal_delivery === 'failed' ? { gcal_delivery: 'sent' } : {}),
         category:existing.category || 'general',
         priority:existing.priority || 'medium',
         updated_at:ev.updated || nowIso,
@@ -9852,6 +9878,36 @@ async function _loadTodoPage(archived = false, { reset = false } = {}) {
 async function _loadMoreTodos(archived = false) {
   const loaded = await _loadTodoPage(archived);
   if (loaded) renderTodoList({ skipMaintenance: true });
+}
+function _scheduleTodoBackgroundPaging(archived = false) {
+  if (!_sbUser || !_sbSession?.token) return;
+  const key = archived ? 'archived' : 'active';
+  window._tpTodoBgPaging = window._tpTodoBgPaging || {};
+  if (window._tpTodoBgPaging[key]) return;
+  const state = _todoPagingState(archived);
+  if (state.done || state.failed) return;
+  const startDb = _db;
+  window._tpTodoBgPaging[key] = setTimeout(async () => {
+    let loadedAny = false;
+    try {
+      for (let step = 0; step < 30; step++) {
+        if (_db !== startDb || !_sbUser || !_sbSession?.token) break;
+        const cur = _todoPagingState(archived);
+        if (cur.done || cur.failed) break;
+        const ok = await _loadTodoPage(archived);
+        if (!ok) break;
+        loadedAny = true;
+        if (_todoPagingState(archived).done) break;
+        await new Promise(r => setTimeout(r, 80));
+      }
+    } finally {
+      if (window._tpTodoBgPaging) delete window._tpTodoBgPaging[key];
+    }
+    if (loadedAny && _db === startDb && typeof currentPage !== 'undefined' && currentPage === 'todolist') {
+      if (typeof renderTodoList === 'function') renderTodoList({ skipMaintenance: true });
+      if (typeof updateSidebarGreeting === 'function') updateSidebarGreeting();
+    }
+  }, 120);
 }
 async function _loadTodoStats() {
   if (window._tpTodoStatsFetchedThisSession) return window._tpTodoPaging?.stats || null;
