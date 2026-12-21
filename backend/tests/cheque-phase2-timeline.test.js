@@ -19,6 +19,7 @@ const iso = value => new Date(value * 86400000).toISOString().slice(0, 10);
 
 function queueFixture() {
   const target = { innerHTML: '', querySelector: () => null };
+  const search = { hidden: false };
   const state = { amounts: true };
   const issue = (id, due, amount, properties = {}) => ({
     id, currency: 'USD', cheque: { due, amount, status: 0, sayad: 0, sayad_id: 'sample-' + id, ...properties },
@@ -42,7 +43,10 @@ function queueFixture() {
   };
   const context = vm.createContext({
     _db: db, META: { calendarType: 'gregorian' },
-    document: { getElementById: id => id === 'cheque-queue-results' ? target : null },
+    document: { getElementById: id => ({
+      'cheque-queue-results': target,
+      'cheque-queue-search': { closest: () => search },
+    })[id] || null },
     _appTodayGregorianParts: () => ({ year: 2027, month: 1, day: 2 }),
     _invoiceText: fa => fa, _teamCanSeeFinanceAmounts: () => state.amounts,
     _teamCan: () => true, _teamPerm: () => true, _isTeamGuest: () => false,
@@ -59,8 +63,28 @@ function queueFixture() {
   const months = app.match(/^const GMONTHS = .+$/m)[0];
   const queue = finance.slice(finance.indexOf('const CHEQUE_QUEUE_FILTERS'), finance.indexOf('async function renderChequeQueue()'));
   vm.runInContext([calendar, digits, dates, service, months, queue].join('\n'), context);
-  return { context, db, state, target };
+  return { context, db, state, target, search };
 }
+
+test('hides search, filters and sorting only on a completely empty cheque page', () => {
+  const { context: c, db, target, search } = queueFixture();
+  const [payment] = db.payments;
+  db.payments = [];
+  db.expenses = [];
+  c.renderChequeQueueResults();
+  assert.equal(search.hidden, true);
+  assert.match(target.innerHTML, /ثبت اولین چک/);
+  assert.match(target.innerHTML, /هنگام ثبت چک دریافتی یا از ردیف همان چک/);
+  assert.doesNotMatch(target.innerHTML, /cheque-time-|cheque-direction-|cheque-queue-sort/);
+  db.payments = [payment];
+  c.renderChequeQueueResults('no matching cheque');
+  assert.equal(search.hidden, false);
+  assert.match(target.innerHTML, /چکی برای این فیلتر پیدا نشد/);
+  assert.match(target.innerHTML, /class="cheque-queue-direction-row"><div class="chip-bar"[^>]*>[\s\S]*?<\/div>\s*<select[^>]*id="cheque-queue-sort"/);
+  const rules = read('app.css').match(/^\.cheque-queue-direction-row[^{]*\{[^}]+\}/gm).join('\n');
+  assert.match(rules, /display:\s*flex;[^}]*flex-wrap:\s*wrap/);
+  assert.doesNotMatch(rules, /\b(?:left|right)\b/);
+});
 
 test('groups pending cheque directions by active month and nets each currency independently', () => {
   const { context: c, db } = queueFixture();

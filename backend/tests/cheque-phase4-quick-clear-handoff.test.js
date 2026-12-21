@@ -32,7 +32,6 @@ function fixture({ route = 'direct', supplierId = '8', sayad = 0, checked = true
   fields['gp-handoff-enabled'] = { checked, disabled: false };
   fields['gp-handoff'] = {};
   fields['gp-handoff-fields'] = {};
-  fields['finance-nav-cheque-count'] = {};
   let next = 30;
   const context = vm.createContext({
     _db: db, _sbUser: null, document: { getElementById: id => fields[id] },
@@ -57,8 +56,6 @@ function fixture({ route = 'direct', supplierId = '8', sayad = 0, checked = true
     currentPage: 'payments', _paymentsTab: 'cheques', fa: String, closeModal() {},
     renderPayments: async () => events.push(['render']),
     renderChequeQueueResults: () => events.push(['queue']),
-    _pendingChequesCount: () => [...db.payments, ...db.expenses.filter(row => !row.cheque_handoff)]
-      .filter(row => row.cheque?.status === 0).length,
     showToast: (message, kind) => events.push(['toast', message, kind]),
   });
   const paymentApi = app.split('  payments: {')[1];
@@ -67,7 +64,7 @@ function fixture({ route = 'direct', supplierId = '8', sayad = 0, checked = true
   vm.runInContext([
     extract(app, ['chequeHandoffExpense', '_validateChequeHandoff', 'saveChequeHandoffRecord', '_syncSupplierPaymentExpense']),
     extract(finance, ['chequeQueueRows', 'canSeeChequeSuppliers', 'canWriteChequeSuppliers', 'canQuickClearCheque',
-      'chequeQueueActionHtml', 'quickClearCheque', 'refreshChequeQueue', 'updateGeneralPaymentHandoffFields', 'saveGeneralPayment']),
+      'chequeQueueActionHtml', 'quickClearCheque', 'updateGeneralPaymentHandoffFields', 'saveGeneralPayment']),
     `window.api.payments = { ${add}\n${update} };`,
   ].join('\n'), context);
   const saveHandoff = context.saveChequeHandoffRecord;
@@ -133,7 +130,7 @@ test('hides the handoff controls and uses the ordinary receipt path when mode or
 });
 
 test('quick clears an incoming cheque with the existing payment update, preserving allocation and account', async () => {
-  const { context, db, events, fields } = fixture({ checked: false });
+  const { context, db, events } = fixture({ checked: false });
   await context.saveGeneralPayment();
   const [receipt] = db.payments;
   receipt.allocations = [{ invoice_id: 9, amount: 800 }];
@@ -148,7 +145,6 @@ test('quick clears an incoming cheque with the existing payment update, preservi
   assert.equal(receipt.allocations, allocation);
   assert.match(events[0][1], /مشتری نمونه.*800.*1405\/09\/30/);
   assert.ok(events.some(event => event[0] === 'reminder' && event[3] === 1));
-  assert.equal(fields['finance-nav-cheque-count'].hidden, true);
   assert.ok(events.findIndex(event => event[0] === 'queue') < events.findIndex(event => event[0] === 'sync'));
 });
 
