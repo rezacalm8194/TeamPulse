@@ -2798,7 +2798,10 @@ async function renderStaff() {
   const today = jalaliKey(formatJalali(...todayJalali()));
   const curMonthName = DateService.monthName(DateService.currentMonth().m);
 
+  _scheduleFeedbackRefresh();
+  const feedbackScope = escapeHtml(_feedbackScope());
   let html = `${hubNav}
+  <div data-feedback-alerts data-feedback-scope="${feedbackScope}"></div>
   <div class="stats-row stats-bento">
     <div class="stat-card s-accent">
       <div class="stat-label">پرسنل و اعضای فعال</div>
@@ -2871,6 +2874,7 @@ async function renderStaff() {
             <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
               ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml((s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش')}</div>
                 ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}` : ''}
+              <div data-feedback-staff="${Number(s.id)}" data-feedback-scope="${feedbackScope}"></div>
               <div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
           </div>
         </td>
@@ -4080,7 +4084,9 @@ async function openStaffDetail(id) {
   const adjLabel = { bonus: '🎁 پاداش', penalty: '⚠️ جریمه', project: '📁 پروژه' };
   const adjColor = { bonus: 'var(--green)', penalty: 'var(--red)', project: 'var(--accent2)' };
 
+  _scheduleFeedbackRefresh();
   openModal(`📊 جزئیات و عملکرد — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+    <div data-feedback-staff="${Number(id)}" data-feedback-detail data-feedback-scope="${escapeHtml(_feedbackScope())}"></div>
     <div class="detail-section">
       <h3>اطلاعات پایه</h3>
       <div class="detail-row"><span class="detail-key">نقش‌ها</span><span class="detail-val">${(s.roles||[]).map(r=>{

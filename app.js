@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbb2f2d8ee0';
+const TP_ASSET_V = 'tp75083f9fb3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -26821,6 +26821,79 @@ function _tpLocalEditTime(ms) {
   const n = Number(ms) || 0;
   return n ? n + (Number(window._tpServerClockOffset) || 0) : 0;
 }
+function _feedbackScope() {
+  return new URLSearchParams({
+    account_id: _teamAccessSession()?.ownerUserId || _sbUser?.id || '',
+    workspace: _currentAccountId(),
+  }).toString();
+}
+
+function _feedbackReviewHtml(review) {
+  if (!review?.rating) return '';
+  const color = review.rating <= 3 ? 'var(--red)' : 'var(--text2)';
+  return `<span style="color:${color};white-space:normal;overflow-wrap:anywhere">⭐ ${fa(review.rating)}/۵${review.comment ? ' · ' + escapeHtml(review.comment) : ''}</span>`;
+}
+
+function _feedbackStaffHtml(stats, detailed) {
+  if (!stats?.count) return '';
+  const score = `⭐ ${fa(stats.average.toFixed(1))} از ۵ (${fa(stats.count)} نظر)`;
+  if (!detailed) return score;
+  const recent = [...new Map([...stats.recentLow, ...stats.recent].map(r => [r.todo_id, r])).values()];
+  return `<section class="detail-section"><h3>رضایت مشتریان</h3><div>${score}
+    ${stats.lowCount ? ` · <span style="color:var(--red)">${fa(stats.lowCount)} امتیاز ۳ یا کمتر</span>` : ''}
+    </div><ul>${recent.map(r => `<li>${escapeHtml(r.task_title)} · ${_feedbackReviewHtml(r)}</li>`).join('')}</ul></section>`;
+}
+
+function _feedbackAlertsHtml(reviews) {
+  if (!reviews?.length) return '';
+  return `<details class="detail-section"><summary style="color:var(--red)">نظرهای اخیر با امتیاز ۳ یا کمتر</summary>
+    <ul>${reviews.map(r => `<li>${escapeHtml([r.staff_name, r.task_title].filter(Boolean).join(' · '))} · ${_feedbackReviewHtml(r)}</li>`).join('')}</ul></details>`;
+}
+
+let _feedbackPending;
+function _refreshFeedback() {
+  const selector = '[data-feedback-todo], [data-feedback-staff], [data-feedback-alerts]';
+  if (!document.querySelector(selector) || !_sbUser?.id) return;
+  const scope = _feedbackScope();
+  if (_feedbackPending?.scope === scope) return _feedbackPending.promise;
+  const pending = { scope };
+  _feedbackPending = pending;
+  pending.promise = (async () => {
+    try {
+      const response = await _apiFetch('/api/feedback/summary?' + scope);
+      if (!response.ok) return;
+      const data = await response.json();
+      if (_feedbackScope() !== scope) return;
+      document.querySelectorAll(selector).forEach(el => {
+        if (el.dataset.feedbackScope !== scope) return;
+        const { feedbackTodo, feedbackStaff, feedbackDetail, feedbackAlerts } = el.dataset;
+        const html = feedbackAlerts !== undefined ? _feedbackAlertsHtml(data.lowRatings)
+          : feedbackStaff !== undefined ? _feedbackStaffHtml(data.byStaff[feedbackStaff], feedbackDetail !== undefined)
+          : _feedbackReviewHtml(data.byTodo[feedbackTodo]);
+        if (el._feedbackHtml !== html) {
+          el.innerHTML = html;
+          el._feedbackHtml = html;
+        }
+      });
+    } catch (error) {
+      // The next refresh retries transient network failures.
+    } finally {
+      if (_feedbackPending === pending) _feedbackPending = null;
+    }
+  })();
+  return pending.promise;
+}
+
+let _feedbackRefreshTimer;
+function _scheduleFeedbackRefresh() {
+  clearTimeout(_feedbackRefreshTimer);
+  _feedbackRefreshTimer = setTimeout(async () => {
+    if (!document.querySelector('[data-feedback-scope]')) return;
+    if (!document.hidden) await _refreshFeedback();
+    _feedbackRefreshTimer = setTimeout(_scheduleFeedbackRefresh, 45000);
+  }, 0);
+}
+
 async function _apiFetch(path, opts = {}) {
   const staging = _tpIsStaging();
   const origin = staging ? window.location.origin : '';

@@ -23,6 +23,7 @@
     "multer": "^2.4.0",
     "node-cron": "^4.4.1",
     "nodemailer": "^10.0.14",
+    "qrcode": "1.5.4",
     "uuid": "^14.0.0",
     "web-push": "^3.6.7"
   },
