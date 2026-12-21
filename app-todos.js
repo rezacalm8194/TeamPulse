@@ -9495,6 +9495,14 @@ function _todoFindCustomerByPhone(phone) {
   if (!k) return null;
   return (_db.students || []).find(s => s && !s.deleted_at && _todoPhoneKey(s.phone) === k) || null;
 }
+function _todoNormPersonName(v) {
+  return String(v || '').replace(/[يئ]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\s]+/g, ' ').trim().toLowerCase();
+}
+function _todoFindCustomerByName(fullName) {
+  const target = _todoNormPersonName(fullName);
+  if (target.length < 2) return null;
+  return (_db.students || []).find(s => s && !s.deleted_at && _todoNormPersonName(_todoCustomerName(s)) === target) || null;
+}
 function _todoCustomerById(id) {
   if (id == null || id === '') return null;
   return (_db.students || []).find(s => Number(s.id) === Number(id)) || null;
@@ -9726,14 +9734,17 @@ function _todoCreateLeadFromForm(idn, asCustomer) {
   const cityKey = typeof archiveHeaderKey === 'function' ? archiveHeaderKey('شهر') : 'شهر';
   const row = {
     name: parts.shift() || idn.phone, lname: parts.join(' '),
-    phone: idn.phone, description: idn.address,
+    phone: idn.phone || '', description: idn.address || '',
     relationship_status: asCustomer ? 'مشتری شد' : TODO_LEAD_STATUS,
     customer_category: 'شخصی', referral_source: 'متفرقه',
     date: typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : '',
     archive_data: idn.city ? { [cityKey]: idn.city } : {},
   };
+  const prevLen = Array.isArray(_db.students) ? _db.students.length : 0;
   try { window.api.students.addArchivedBulk([row]); } catch (e) { return null; }
-  const s = _todoFindCustomerByPhone(idn.phone);
+  const s = (Array.isArray(_db.students) && _db.students.length > prevLen ? _db.students[_db.students.length - 1] : null)
+    || (idn.phone ? _todoFindCustomerByPhone(idn.phone) : null)
+    || (idn.fullName ? _todoFindCustomerByName(idn.fullName) : null);
   if (s && asCustomer) {
     try { window.api.students.setArchived({ id: s.id, archived: false }); } catch (e) {}
     showToast(`«${_todoCustomerName(s)}» به مشتریان اضافه شد`, 'success');
@@ -9744,12 +9755,14 @@ function _todoApplyCustomerLink(t, collected) {
   if (!t || !collected || !collected.form) return;
   const idn = _todoFormIdentity(collected.form, collected.form_values);
   const hasPhone = !!_todoPhoneKey(idn.phone);
+  const hasName = _todoNormPersonName(idn.fullName).length >= 2;
   let s = hasPhone ? _todoFindCustomerByPhone(idn.phone) : null;
+  if (!s && hasName) s = _todoFindCustomerByName(idn.fullName);
   const mode = collected.customer_mode || (collected.add_customer ? 'lead' : 'off');
-  if (!s && hasPhone && mode !== 'off' && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn, mode === 'customer');
+  if (!s && (hasPhone || hasName) && mode !== 'off' && _todoCanCreateCustomer()) s = _todoCreateLeadFromForm(idn, mode === 'customer');
   if (s) t.student_id = Number(s.id);
   else if (hasPhone) delete t.student_id; // شماره عوض شد و به کسی نمی‌خورد
-  else if (_todoCustomerById(collected.linked_id)) t.student_id = Number(collected.linked_id);
+  else if (!t.student_id && _todoCustomerById(collected.linked_id)) t.student_id = Number(collected.linked_id);
 }
 // کار انجام شد → «آخرین فعالیت» فرد به‌روز شود
 function _todoTouchLinkedCustomer(t) {
@@ -9794,12 +9807,14 @@ function _todoLinkRefresh() {
   const d = window._todoFormDraft;
   if (!box) return;
   if (!d || !d.form) { _tpSetLinkHtml(box, ''); return; }
-  const phoneF = (d.form.fields || []).find(f => f.type === 'phone');
-  const phone = phoneF ? (document.getElementById('todo-ff-' + phoneF.id)?.value || '') : '';
-  const hasPhone = !!_todoPhoneKey(phone);
-  const s = hasPhone ? _todoFindCustomerByPhone(phone) : (_todoCustomerById(d.linkedId) || (window._tpCustomerPick?.id != null ? _todoCustomerById(window._tpCustomerPick.id) : null));
   const st = _todoLinkState();
   const values = typeof _todoFormReadDom === 'function' ? _todoFormReadDom().values : {};
+  const idn = _todoFormIdentity(d.form, values);
+  const hasPhone = !!_todoPhoneKey(idn.phone);
+  const hasName = _todoNormPersonName(idn.fullName).length >= 2;
+  let s = hasPhone ? _todoFindCustomerByPhone(idn.phone) : null;
+  if (!s && hasName) s = _todoFindCustomerByName(idn.fullName);
+  if (!s && !hasPhone) s = _todoCustomerById(d.linkedId) || (window._tpCustomerPick?.id != null ? _todoCustomerById(window._tpCustomerPick.id) : null);
   const wrap = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px';
   if (s) {
     const convert = s.archived && _todoCanCreateCustomer()
@@ -9809,12 +9824,13 @@ function _todoLinkRefresh() {
     _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span>${convert}</div>${finHtml}`);
     return;
   }
-  if (hasPhone && _todoCanCreateCustomer()) {
+  if ((hasPhone || hasName) && _todoCanCreateCustomer()) {
     const mode = _todoCustMode(st, d.form, values);
     const auto = !st.custMode && mode === 'customer';
+    const who = idn.fullName ? `«${escapeHtml(idn.fullName)}» ` : '';
     const opt = (m, label) => `<button type="button" class="${mode === m ? 'is-on' : ''}" aria-pressed="${mode === m}" onclick="_todoLinkSetMode('${m}')">${label}</button>`;
     const finHtml = _todoFormFinanceBoxHtml(st, d.form, values, mode !== 'off');
-    _tpSetLinkHtml(box, `<div class="tp-link-pick"><span class="tp-link-q">👤 فرد جدید است. اضافه شود به:</span>
+    _tpSetLinkHtml(box, `<div class="tp-link-pick"><span class="tp-link-q">👤 ${who}فرد جدید است. اضافه شود به:</span>
       <span class="tp-link-seg" role="group">${opt('off', 'اضافه نشود')}${opt('lead', 'سرنخ · بایگانی')}${opt('customer', 'مشتری قطعی')}</span>
       ${auto ? '<span class="tp-link-auto">چون بیعانه ثبت شده</span>' : ''}</div>${finHtml}`);
     return;
@@ -9874,8 +9890,28 @@ function _tpCustomerPickResultsHtml(q) {
     (typeof _tpPersonNameMatches === 'function' ? _tpPersonNameMatches(s, query) : _todoCustomerName(s).includes(query)) ||
     (digits.length >= 4 && String(s.phone || '').replace(/\D/g, '').includes(digits))
   )).slice(0, 6);
-  if (!rows.length) return '<div class="tp-cust-hint">مشتری‌ای با این اسم پیدا نشد</div>';
-  return rows.map(s => `<button type="button" class="tp-cust-row" onclick="_tpCustomerPickSet(${Number(s.id)})"><span>${escapeHtml(_todoCustomerName(s))}</span>${s.archived ? '<small>بایگانی</small>' : ''}</button>`).join('');
+  const exactExists = rows.some(s => _todoNormPersonName(_todoCustomerName(s)) === _todoNormPersonName(query) || (digits.length >= 8 && _todoPhoneKey(s.phone) === _todoPhoneKey(query)));
+  const addNewBtn = _todoCanCreateCustomer() && !exactExists && query.length >= 2
+    ? `<button type="button" class="tp-cust-row" style="color:var(--accent2);font-weight:600" onclick="_tpCustomerPickCreateNew()">➕ افزودن «${escapeHtml(query)}» به عنوان مشتری جدید</button>`
+    : '';
+  if (!rows.length) return addNewBtn || '<div class="tp-cust-hint">مشتری‌ای با این اسم پیدا نشد</div>';
+  return rows.map(s => `<button type="button" class="tp-cust-row" onclick="_tpCustomerPickSet(${Number(s.id)})"><span>${escapeHtml(_todoCustomerName(s))}</span>${s.archived ? '<small>بایگانی</small>' : ''}</button>`).join('') + addNewBtn;
+}
+function _tpCustomerPickCreateNew() {
+  if (!_todoCanCreateCustomer()) return;
+  const st = _tpCustomerPickState();
+  const raw = String(st.q || '').trim();
+  if (raw.length < 2) return;
+  const phoneMatch = raw.match(/(?:\+|00)?[0-9۰-۹٠-٩][\s\-0-9۰-۹٠-٩]{7,16}/);
+  const phone = phoneMatch ? phoneMatch[0].trim() : '';
+  const fullName = phone ? raw.replace(phoneMatch[0], ' ').replace(/\s+/g, ' ').trim() : raw;
+  const existing = (phone ? _todoFindCustomerByPhone(phone) : null) || (fullName ? _todoFindCustomerByName(fullName) : null);
+  if (existing) {
+    _tpCustomerPickSet(existing.id);
+    return;
+  }
+  const s = _todoCreateLeadFromForm({ fullName: fullName || phone, phone, city: '', address: '' }, true);
+  if (s) _tpCustomerPickSet(s.id);
 }
 function _tpCustomerPickerInner() {
   const st = _tpCustomerPickState();
