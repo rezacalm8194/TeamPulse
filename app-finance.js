@@ -617,7 +617,7 @@ async function openChequeHandoff(id, presetSupplierId) {
     return [person?.name, person?.lname].filter(Boolean).join(' ');
   };
   const locked = previous && previous.status !== 'cancelled';
-  const suppliers = _suppliersForFinance();
+  const suppliers = _suppliersForFinance({ existingSupplierId: locked ? expense.supplier_id : null });
   if (!suppliers.length) { showToast('ابتدا تأمین‌کننده را ثبت کن', 'error'); return; }
   const preset = !locked && suppliers.find(supplier => String(supplier.id) === String(presetSupplierId));
   const selectedSupplierId = preset ? preset.id : expense?.supplier_id;

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpfcfc656521';
+const TP_ASSET_V = 'tp6b2c5bbe9b';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -489,7 +489,8 @@ function _validateChequeHandoff(payment, existing, supplierId, route, status, da
   if ((!previous || previous.status === 'cancelled') && (cheque.status !== 0 || payment.amount > 0)) {
     throw new Error('فقط چک در انتظار وصول را می‌توان واگذار کرد');
   }
-  const supplier = _suppliersForFinance().find(row => String(row.id) === String(supplierId));
+  const supplier = _suppliersForFinance({ existingSupplierId: previous && previous.status !== 'cancelled' ? existing.supplier_id : null })
+    .find(row => String(row.id) === String(supplierId));
   if (!supplier) {
     throw new Error('تأمین‌کننده را انتخاب کن');
   }
@@ -4310,9 +4311,11 @@ function _supplierListSummary(raw) {
     supplierHasDebt: balance > 0,
   };
 }
-function _suppliersForFinance() {
+function _suppliersForFinance({ includeArchived = false, existingSupplierId = null } = {}) {
   return (_db.students || [])
-    .filter(s => !s.archived && _isSupplierStudent(s))
+    .filter(s => _isSupplierStudent(s) && (!s.archived || String(s.id) === String(existingSupplierId) ||
+      (includeArchived && s.supplier_archived === true)))
+    .filter(s => includeArchived || s.supplier_archived !== true || String(s.id) === String(existingSupplierId))
     .map(s => _supplierListSummary(s))
     .filter(Boolean)
     .reverse();
@@ -5379,6 +5382,25 @@ window.api = {
     },
     update: (p)=>{
       const s=_db.students.find(x=>x.id===p.id); if(!s)return _P({ok:false});
+      if (p.supplierProfile === true || (Object.keys(p).length > 1 &&
+          Object.keys(p).every(key => ['id', 'is_supplier', 'supplier_archived'].includes(key)))) {
+        // Supplier-only edits never enter the customer form's package replacement path.
+        if (typeof p.is_supplier === 'boolean') s.is_supplier = p.is_supplier;
+        if (typeof p.supplier_archived === 'boolean') s.supplier_archived = p.supplier_archived;
+        if (p.supplierProfile === true) {
+          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating']) {
+            if (p[key] !== undefined) s[key] = p[key];
+          }
+          if (p.phone !== undefined) s.phone = _tpPhoneCanonical(p.phone);
+          if (p.contact_name !== undefined) s.contact_name = String(p.contact_name || '').trim().slice(0, 120);
+          if (p.description !== undefined) s.description = s.address = p.description;
+          if (typeof p.is_client === 'boolean') s.is_client = p.is_client;
+        }
+        s.updated_at = new Date().toISOString();
+        _queueStudentRow(s);
+        _save(true, { urgent: true });
+        return _P({ok:true});
+      }
       const noteAt=new Date().toISOString();
       if(Object.prototype.hasOwnProperty.call(p,'pinned_note')){
         const pin=String(p.pinned_note||'').trim().slice(0,500);
