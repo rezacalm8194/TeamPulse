@@ -1673,4 +1673,28 @@ router.get('/:accountId', auth, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+router.createFeedbackRouter = () => require('./feedback')({
+  db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant,
+  isActive(owner, workspace) {
+    return workspaceExists(owner, workspace) && !isAccountTrashed(db, owner) &&
+      !!db.prepare('SELECT 1 FROM accounts WHERE id=? AND is_active=1').get(owner);
+  },
+  async getTodo(key, id, grant) {
+    const meta = await loadWorkspaceMetaAsync(db, key);
+    if (!meta) return null;
+    const parts = meta.layout === 'parts';
+    const todos = parts ? loadTodosByIds(db, key, [id]) : null;
+    if (parts && !todos.length) return null;
+    const data = parts
+      ? (await loadDocumentPartsAsync(db, key, ['staff', 'team_members', 'students', 'meta'])).data
+      : JSON.parse(meta.serialized);
+    const todo = (todos || data.todos || []).find(item => String(item.id) === id);
+    if (!todo || (grant && !todoVisibleToTeamMember(todo, grant.email, grant.permissions || [],
+      ownStaffIdsForGrant(data, grant), teamTodoCategoriesForGrant(grant)))) return null;
+    const staff = data.staff?.find(item => String(item.id) === String(todo.assignee_id || todo.staff_id));
+    const customer = data.students?.find(item => String(item.id) === String(todo.student_id));
+    return { todo, staff, customer, businessName: data.meta?.business_name };
+  },
+});
+
 module.exports = router;

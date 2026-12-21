@@ -1212,6 +1212,7 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
     <div class="todo-row-body" onclick="${canEdit ? `openEditTodo(${t.id})` : `_openTodoReadonly(${t.id})`}">
       <span data-todo-title class="todo-row-title">${_seq ? `<span class="tp-prio-num" title="اولویت ${fa(_seq)} امروز">${fa(_seq)}</span> ` : ''}${escapeHtml(t.title || 'بدون عنوان')}</span>${subBadge}
       <span class="todo-row-sub">${meta}</span>
+      ${_todoFeedbackHtml(t)}
     </div>
     <div class="row-menu" onclick="event.stopPropagation()">
       <button class="row-menu-btn todo-overdue-menu-btn" onclick="toggleRowMenu(event,'${todoMenuId}')" aria-label="عملیات کار">⋮</button>
@@ -4827,6 +4828,7 @@ function renderTodoList(options = {}) {
         </div>
         ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
         ${_tpTodoFormChipsHtml(t)}
+        ${_todoFeedbackHtml(t)}
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
       ${tpTimeCol}
@@ -5721,13 +5723,66 @@ function _approveTodoSettlement(id) {
   showToast('تسویه در مدیریت مالی ثبت شد ✓', 'success');
   renderTodoList({ skipMaintenance: true });
 }
+function _todoFeedbackHtml(t) {
+  if (!t?.done || !(t.assignee_id || t.staff_id || t.student_id)) return '';
+  const id = Number(t.id);
+  if (!Number.isSafeInteger(id)) return '';
+  if (_isTeamGuest() && !_todoCanView(t)) return '';
+  _scheduleFeedbackRefresh();
+  return `<div><button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();_openTodoFeedback(${id}, this)">⭐ گرفتن نظر مشتری</button>
+    <span data-feedback-todo="${id}" data-feedback-scope="${escapeHtml(_feedbackScope())}"></span></div>`;
+}
+
+async function _openTodoFeedback(id, button) {
+  const todo = (_db.todos || []).find(item => Number(item.id) === id);
+  if (!todo?.done) return;
+  const scope = _feedbackScope();
+  button.disabled = true;
+  try {
+    const customer = _todoCustomerById(todo.student_id);
+    const response = await _apiFetch('/api/feedback/create?' + scope, {
+      method: 'POST',
+      body: JSON.stringify({
+        todo_id: id,
+        business_name: _teamAccessSession()?.businessName || _db.meta?.business_name ||
+          (typeof META !== 'undefined' && (META.businessName || META.companyName)) || '',
+      }),
+    });
+    if (_feedbackScope() !== scope) return;
+    if (!response.ok) {
+      showToast(response.status === 409
+        ? 'ابتدا منتظر همگام‌سازی کار انجام‌شده بمانید و دوباره تلاش کنید.'
+        : 'ساخت لینک نظرسنجی ممکن نشد. دسترسی و اتصال را بررسی کنید.', 'error');
+      return;
+    }
+    const survey = await response.json();
+    if (_feedbackScope() !== scope) return;
+    const { wa } = _crmNormalizePhoneForLinks(customer?.phone);
+    const message = encodeURIComponent('سلام، از همراهی شما سپاسگزاریم. لطفاً نظر خود را درباره خدمات ما در این لینک ثبت کنید: ' + survey.url);
+    const whatsapp = /^\d{8,15}$/.test(wa)
+      ? `<a class="btn btn-ghost btn-sm" href="https://wa.me/${wa}?text=${message}" target="_blank" rel="noopener noreferrer">ارسال در واتساپ</a>` : '';
+    openModal('نظر مشتری', `<div style="text-align:center">
+      <img src="${escapeHtml(survey.qr)}" width="240" height="240" style="max-width:100%;height:auto" alt="کد QR لینک نظرسنجی">
+      <input class="form-input" id="todo-feedback-url" dir="ltr" readonly aria-label="لینک نظرسنجی" value="${escapeHtml(survey.url)}">
+      <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button type="button" class="btn btn-primary btn-sm" onclick="copyToClipboard(document.getElementById('todo-feedback-url').value, 'لینک کپی شد')">کپی لینک</button>
+      ${whatsapp}</div><div>${_feedbackReviewHtml(survey)}</div></div>`);
+    _scheduleFeedbackRefresh();
+  } catch (error) {
+    showToast('ارتباط با سرور برقرار نشد.', 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function _todoCompletionSummaryHtml(t) {
   const answers = Array.isArray(t?.completion_answers) ? t.completion_answers : [];
   const report = String(t?.staff_report || '').trim();
   const att = String(t?.report_attachment_name || '').trim();
   const st = t?.completion_settlement;
   const hasSettlement = !!(st && Number(st.amount) > 0);
-  if (!answers.length && !report && !att && !hasSettlement) return '';
+  const feedback = typeof _todoFeedbackHtml === 'function' && typeof _feedbackScope === 'function' ? _todoFeedbackHtml(t) : '';
+  if (!answers.length && !report && !att && !hasSettlement) return feedback;
   const listHtml = answers.length ? `<div style="display:grid;gap:4px;margin-bottom:${report || att || hasSettlement ? '8px' : '0'}">${answers.map(a =>
     `<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${a.checked ? 'var(--green)' : 'var(--text3)'}"><span>${a.checked ? '✓' : '○'}</span><span>${escapeHtml(a.text || '')}</span></div>`
   ).join('')}</div>` : '';
@@ -5743,7 +5798,7 @@ function _todoCompletionSummaryHtml(t) {
       ${recorded ? '<span style="color:var(--green)">✓ ثبت‌شده در مدیریت مالی</span>' : `<span style="color:var(--amber)">در انتظار تأیید مالی</span>${typeof _todoCanRecordFinance === 'function' && _todoCanRecordFinance() ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:auto;padding:2px 8px;font-size:11px" onclick="closeModal();_approveTodoSettlement(${Number(t.id)})">✓ ثبت در مالی</button>` : ''}`}
     </div>`;
   }
-  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}${setHtml}</div></details>`;
+  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}${setHtml}</div></details>${feedback}`;
 }
 function _approveTodoCompletion(id) {
   if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
