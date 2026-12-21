@@ -347,11 +347,13 @@ function chequeQueueTimelineHtml(months, money) {
 
 function chequeQueueActionHtml(row, supplierAccess) {
   const id = Number(row.record.id);
+  const quickClear = row.pending && canQuickClearCheque(row, supplierAccess)
+    ? `<button type="button" class="btn btn-ghost btn-sm cheque-quick-clear" onclick="quickClearCheque('${row.direction}', ${id})">✓ پاس شد</button>` : '';
   if (row.handedOff) {
     if (!supplierAccess) return '';
     const action = row.handoffStatus === 'pending' ? 'پیگیری تأیید'
       : row.pending ? 'ثبت نتیجه وصول' : 'سابقه واگذاری';
-    return `<button class="btn btn-primary btn-sm" onclick="openChequeHandoff(${id})">${action}</button>`;
+    return `<button class="btn btn-primary btn-sm" onclick="openChequeHandoff(${id})">${action}</button>${quickClear}`;
   }
   const edit = row.direction === 'out'
     ? `openSupplierPaymentModal(${Number(row.record.supplier_id)}, ${id})` : `openEditPayment(${id})`;
@@ -359,16 +361,75 @@ function chequeQueueActionHtml(row, supplierAccess) {
     ? `<button class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">واگذاری</button>` : '';
   if (row.awaitingSayad) {
     return `<a class="btn btn-primary btn-sm" href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">استعلام ثبت ↗</a>
-      <button class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>${handoff}`;
+      <button class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>${quickClear}${handoff}`;
   }
   const action = row.pending ? 'ثبت نتیجه وصول' : 'جزئیات چک';
   const history = row.handoffStatus === 'cancelled' && supplierAccess
     ? `<button class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">سابقه واگذاری</button>` : '';
-  return `<button class="btn btn-primary btn-sm" onclick="${edit}">${action}</button>${history || handoff}`;
+  return `<button class="btn btn-primary btn-sm" onclick="${edit}">${action}</button>${quickClear}${history || handoff}`;
 }
 
 function canSeeChequeSuppliers() {
   return _teamCan('suppliers') && _moduleEnabled('suppliers');
+}
+
+function canWriteChequeSuppliers() {
+  return canSeeChequeSuppliers() && !_isTeamGuest();
+}
+
+function canQuickClearCheque(row, supplierAccess) {
+  if ((row.direction === 'out' || row.handedOff) && (!supplierAccess || _isTeamGuest())) return false;
+  return row.direction === 'out' || _teamPerm('payments');
+}
+
+async function quickClearCheque(direction, id) {
+  const find = () => chequeQueueRows(_db.payments || [], _db.expenses || [], _db.students || [])
+    .find(row => row.direction === direction && String(row.record.id) === String(id));
+  const workspace = window._activeDBKey;
+  const row = find();
+  if (!row?.pending || !canQuickClearCheque(row, canSeeChequeSuppliers())) return;
+  const { record } = row;
+  const amount = Number(record.cheque.amount);
+  if (!Number.isFinite(amount) || amount <= 0) { showToast('مبلغ چک معتبر نیست', 'error'); return; }
+  const today = formatJalali(...todayJalali());
+  const handoff = row.handedOff ? chequeHandoffExpense(record.id) : null;
+  const signature = (candidate, linked) => JSON.stringify([candidate.record, linked]);
+  const original = signature(row, handoff);
+  const party = [row.customer, row.supplier].filter(Boolean).join(' ← ') || 'طرف حساب چک';
+  const amountLabel = _teamCanSeeFinanceAmounts() ? ` به مبلغ ${_moneyLabel(amount, record.currency)}` : '';
+  if (!await tpConfirm(`وصول چک ${party}${amountLabel} در تاریخ ${DateService.disp(today)} ثبت شود؟`, {
+    title: 'تأیید وصول چک', okText: 'ثبت وصول',
+  })) return;
+
+  if (workspace !== window._activeDBKey) return;
+  const current = find();
+  const linked = current?.handedOff ? chequeHandoffExpense(current.record.id) : null;
+  if (!current?.pending || !canQuickClearCheque(current, canSeeChequeSuppliers()) ||
+      signature(current, linked) !== original) {
+    showToast('وضعیت چک تغییر کرده است. فهرست را دوباره بررسی کن.', 'error');
+    return;
+  }
+  const latest = current.record;
+  const cheque = { ...latest.cheque, status: 1, cleared: today };
+  try {
+    if (current.handedOff) {
+      if (!linked?.cheque_handoff) throw new Error('رکورد واگذاری این چک پیدا نشد');
+      saveChequeHandoffRecord(latest.id, linked.supplier_id, linked.cheque_handoff.route,
+        'cleared', today, linked.description || '', latest.cheque.remind_days);
+    } else if (direction === 'out') {
+      _syncSupplierPaymentExpense({ ...latest, id: latest.supplier_payment_id || latest.id, expense_id: latest.id,
+        amount, cheque, date_jalali: today, note: latest.description });
+      _save(true, { urgent: true });
+    } else {
+      await window.api.payments.update({ id: latest.id, amount, date: today, cheque });
+    }
+  } catch (error) {
+    showToast(error.message, 'error');
+    return;
+  }
+  showToast('چک وصول شد ✓', 'success');
+  if (currentPage === 'payments' && _paymentsTab === 'cheques') refreshChequeQueue();
+  try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
 }
 
 function eligibleChequeHandoffs(payments, expenses, amount, daysUntil) {
@@ -502,15 +563,17 @@ async function renderChequeQueue() {
     if (target) target.innerHTML = '<div class="empty">بارگیری کامل نشد. <button class="btn btn-ghost btn-sm" onclick="renderPayments()">تلاش دوباره</button></div>';
     return;
   }
-  if (currentPage === 'payments' && _paymentsTab === 'cheques') {
-    const badge = document.getElementById('finance-nav-cheque-count');
-    if (badge) {
-      const count = _pendingChequesCount();
-      badge.hidden = count === 0;
-      badge.textContent = count ? fa(count) : '';
-    }
-    renderChequeQueueResults();
+  if (currentPage === 'payments' && _paymentsTab === 'cheques') refreshChequeQueue();
+}
+
+function refreshChequeQueue() {
+  const badge = document.getElementById('finance-nav-cheque-count');
+  if (badge) {
+    const count = _pendingChequesCount();
+    badge.hidden = count === 0;
+    badge.textContent = count ? fa(count) : '';
   }
+  renderChequeQueueResults();
 }
 
 function chequeHandoffHistoryHtml(expense, customer, supplier) {
@@ -2712,6 +2775,28 @@ async function openGeneralPaymentModal(chequeOnly = false) {
         ${methodChipsHtml}
       </div>
       ${chequeFieldsHtml('gp', null, false)}
+      ${canWriteChequeSuppliers() ? `<div class="form-group full cheque-direct-handoff" id="gp-handoff" hidden>
+        <label class="cheque-direct-handoff-toggle">
+          <input type="checkbox" id="gp-handoff-enabled" onchange="updateGeneralPaymentHandoffFields()">
+          واگذاری مستقیم این چک به تأمین‌کننده
+        </label>
+        <div class="form-grid" id="gp-handoff-fields" hidden>
+          <div class="form-group">
+            <label class="form-label" for="gp-handoff-supplier">تأمین‌کننده *</label>
+            <select class="form-select" id="gp-handoff-supplier">
+              <option value="">انتخاب تأمین‌کننده</option>
+              ${_suppliersForFinance().map(row => `<option value="${Number(row.id)}">${escapeHtml([row.name, row.lname].filter(Boolean).join(' '))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gp-handoff-route">مسیر واگذاری</label>
+            <select class="form-select" id="gp-handoff-route">
+              <option value="direct">ثبت مستقیم مشتری به نام تأمین‌کننده</option>
+              <option value="transfer">انتقال چک ثبت‌شده به نام ما</option>
+            </select>
+          </div>
+        </div>
+      </div>` : ''}
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
@@ -2731,12 +2816,24 @@ async function openGeneralPaymentModal(chequeOnly = false) {
     { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
   toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
   _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
+}
+
+function updateGeneralPaymentHandoffFields() {
+  const section = document.getElementById('gp-handoff');
+  if (!section) return;
+  const enabled = document.getElementById('gp-handoff-enabled');
+  const fields = document.getElementById('gp-handoff-fields');
+  section.hidden = !canWriteChequeSuppliers() || document.getElementById('gp-cheque-mode')?.value !== 'cheque' ||
+    document.getElementById('gp-cheque-status')?.value !== '0';
+  fields.hidden = section.hidden || !enabled.checked;
+  document.getElementById('gp-handoff-supplier').required = !fields.hidden;
 }
 
 
@@ -2779,6 +2876,8 @@ function updateGeneralPaymentPkgs() {
 
 
 async function saveGeneralPayment() {
+  const handoffBox = document.getElementById('gp-handoff-enabled');
+  if (handoffBox?.disabled) return;
   const studentId = +document.getElementById('gp-student')?.value;
   const pkgId = document.getElementById('gp-pkg')?.value;
   const amount = _receiptAmountNumber(document.getElementById('gp-amount')?.value);
@@ -2795,24 +2894,12 @@ async function saveGeneralPayment() {
     try { cheque = readChequeFields('gp', amount, date, _db.payments || []); }
     catch (error) { showToast(error.message, 'error'); return; }
   }
-  let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
-  if (!allocations && pkgId === '__new__') {
-    const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
-    const res = await window.api.packages.add({
-      student_id: studentId,
-      type_id: +(document.getElementById('gp-new-type')?.value || 0),
-      total_amount: newTotal,
-      initial_cost: 0,
-      current_payment: 0,
-      repeat_months: 0,
-      note: document.getElementById('gp-note')?.value || '',
-      date,
-    });
-    packageId = +res?.id;
-  }
-
-  await window.api.payments.add({
-    package_id: packageId,
+  const handoff = cheque?.status === 0 && handoffBox?.checked ? {
+    supplierId: document.getElementById('gp-handoff-supplier')?.value,
+    route: document.getElementById('gp-handoff-route')?.value || 'direct',
+  } : null;
+  const payment = {
+    package_id: allocations || pkgId === '__general__' ? null : +pkgId,
     allocations,
     student_id: studentId,
     amount: cheque && !cheque.cleared ? 0 : amount,
@@ -2822,10 +2909,54 @@ async function saveGeneralPayment() {
     method: cheque ? 'چک' : document.getElementById('gp-method')?.value,
     account_id: document.getElementById('gp-account')?.value || null,
     note: document.getElementById('gp-note')?.value,
-  });
+  };
+  const workspace = window._activeDBKey;
+  let saved;
+  let handoffError;
+  if (handoff) handoffBox.disabled = true;
+  try {
+    if (handoff) {
+      if (!canWriteChequeSuppliers()) throw new Error('ثبت واگذاری به دسترسی ویرایش پرداخت تأمین‌کننده نیاز دارد');
+      if (!handoff.supplierId) throw new Error('تأمین‌کننده را انتخاب کن');
+      if (_sbUser) await _ensureCompleteBusinessParts(['payments', 'expenses']);
+      if (workspace !== window._activeDBKey || document.getElementById('gp-handoff-enabled') !== handoffBox ||
+          !handoffBox.checked || !canWriteChequeSuppliers() ||
+          document.getElementById('gp-cheque-mode')?.value !== 'cheque' ||
+          document.getElementById('gp-cheque-status')?.value !== '0') return;
+      if ((_db.payments || []).some(row => row.cheque?.sayad_id === cheque.sayad_id)) {
+        throw new Error('این شناسه صیادی قبلاً در همین بخش ثبت شده است');
+      }
+      _validateChequeHandoff(payment, null, handoff.supplierId, handoff.route, 'pending', '');
+    }
+    if (!allocations && pkgId === '__new__') {
+      const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
+      const res = await window.api.packages.add({
+        student_id: studentId,
+        type_id: +(document.getElementById('gp-new-type')?.value || 0),
+        total_amount: newTotal,
+        initial_cost: 0,
+        current_payment: 0,
+        repeat_months: 0,
+        note: payment.note || '',
+        date,
+      });
+      payment.package_id = +res?.id;
+    }
+    saved = await window.api.payments.add(payment);
+    if (handoff) {
+      saveChequeHandoffRecord(saved.id, handoff.supplierId, handoff.route, 'pending', '', payment.note || '', cheque.remind_days);
+    }
+  } catch (error) {
+    if (!saved?.id) { showToast(error.message, 'error'); return; }
+    handoffError = error;
+  } finally {
+    if (handoff && !saved?.id) handoffBox.disabled = false;
+  }
   try { await _syncToServer(); } catch (e) {}
   closeModal();
-  showToast('دریافت ثبت شد ✓', 'success');
+  if (handoffError) showToast(`دریافت ثبت شد ولی واگذاری انجام نشد. ${handoffError.message}`, 'error');
+  else if (handoff) showToast('دریافت و واگذاری چک ثبت شد ✓', 'success');
+  else showToast('دریافت ثبت شد ✓', 'success');
   if (currentPage === 'dashboard') await renderDashboard();
   else await renderPayments();
 }

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp87df5e1090';
+const TP_ASSET_V = 'tpc63209f4b8';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -432,6 +432,7 @@ function toggleChequeFields(prefix) {
   const hasChips = !!document.getElementById(prefix + '-method-chips');
   if (mode && method && !hasChips) method.hidden = show;
   if (typeof _syncReceiptAccountSelection === 'function') _syncReceiptAccountSelection(prefix);
+  if (prefix === 'gp' && typeof updateGeneralPaymentHandoffFields === 'function') updateGeneralPaymentHandoffFields();
 }
 
 function readChequeFields(prefix, amount, recorded, rows, currentId) {
@@ -481,11 +482,9 @@ function chequeHandoffExpense(paymentId) {
     expense.source === 'supplier_payment' && String(expense.cheque_handoff?.payment_id) === String(paymentId));
 }
 
-function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, note, remindDays = undefined) {
-  const payment = (_db.payments || []).find(row => String(row.id) === String(paymentId));
+function _validateChequeHandoff(payment, existing, supplierId, route, status, date) {
   const cheque = payment?.cheque;
   if (!cheque) throw new Error('چک دریافتی پیدا نشد');
-  const existing = chequeHandoffExpense(paymentId);
   const previous = existing?.cheque_handoff;
   if ((!previous || previous.status === 'cancelled') && (cheque.status !== 0 || payment.amount > 0)) {
     throw new Error('فقط چک در انتظار وصول را می‌توان واگذار کرد');
@@ -528,9 +527,18 @@ function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, not
       throw new Error('تاریخ وصول معتبر وارد کن');
     }
   }
-  const wasCleared = previous?.status === 'cleared';
   const faceAmount = Number(cheque.amount);
   if (!Number.isFinite(faceAmount) || faceAmount <= 0) throw new Error('مبلغ چک معتبر نیست');
+  return { supplier, cleared, faceAmount };
+}
+
+function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, note, remindDays = undefined) {
+  const payment = (_db.payments || []).find(row => String(row.id) === String(paymentId));
+  const existing = chequeHandoffExpense(paymentId);
+  const { supplier, cleared, faceAmount } = _validateChequeHandoff(payment, existing, supplierId, route, status, date);
+  const cheque = payment.cheque;
+  const previous = existing?.cheque_handoff;
+  const wasCleared = previous?.status === 'cleared';
   const amount = cleared ? faceAmount : 0;
   const supplierName = [supplier.name, supplier.lname].filter(Boolean).join(' ');
   const history = [...(previous?.history || [])];

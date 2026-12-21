@@ -137,7 +137,8 @@ test('finance nav activates Cheques separately and shows the permitted pending c
 test('standalone Cheques drops income subtabs while keeping both existing shortcuts', () => {
   const queue = extractFunction(financeSource, 'renderChequeQueue');
   assert.match(queue, /cheque-queue-results/);
-  assert.match(queue, /_pendingChequesCount\(\)/);
+  assert.match(queue, /refreshChequeQueue\(\)/);
+  assert.match(extractFunction(financeSource, 'refreshChequeQueue'), /_pendingChequesCount\(\)/);
   assert.doesNotMatch(queue, /accountCustomerTabsHtml|reminderViewTabsHtml/);
   assert.match(extractFunction(financeSource, 'reminderViewTabsHtml'), /tab\('cheques',/);
   assert.match(extractFunction(appSource, 'openFinanceTools'), /openFinanceDestination\('cheques'\)/);
