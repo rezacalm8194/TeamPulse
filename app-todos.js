@@ -4818,8 +4818,10 @@ function renderTodoList(options = {}) {
             : ''}
           ${assigneeLabel?`<span class="tp-chip" style="background:rgba(124,106,247,.14);color:var(--accent2)">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
           ${!assigneeLabel && Array.isArray(t.invited_names) && t.invited_names.length ? `<span class="tp-chip" style="background:rgba(124,106,247,.14);color:var(--accent2)">👥 ${escapeHtml(t.invited_names.join('، '))}</span>` : ''}
+          ${typeof _todoPartnerStageChipHtml === 'function' ? _todoPartnerStageChipHtml(t) : ''}
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? `<span class="tp-chip">${t.done && Array.isArray(t.completion_answers) ? `📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}` : '📋 سوالات پایان کار'}</span>` : ''}
+          ${typeof _todoSettlementBadgeHtml === 'function' ? _todoSettlementBadgeHtml(t) : ''}
           ${t.status === 'pending_approval' ? `<span class="tp-chip" style="color:var(--amber)">⏳ در انتظار تایید</span>${!_isTeamGuest() ? `<button type="button" class="tp-chip" style="color:var(--green);cursor:pointer;border:1px solid rgba(62,207,142,.35)" onclick="event.stopPropagation();_approveTodoCompletion(${Number(t.id)})">✓ تایید</button>` : ''}` : ''}
           ${t.requires_report && t.requires_report !== 'none' && !(Array.isArray(t.completion_checklist) && t.completion_checklist.length) ?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
@@ -5626,17 +5628,122 @@ function _todoCompletionChecklistDefaults() {
     required: !!x.required,
   }));
 }
+function _todoIsPartnerAssigned(t) {
+  return !!(t && (t.assignee_id || t.staff_id || t.assignee_email || (Array.isArray(t.invited_names) && t.invited_names.length > 0)));
+}
+function _setTodoPartnerStage(id, stage) {
+  const t = (_db?.todos || []).find(x => String(x.id) === String(id));
+  if (!t || t.done) return;
+  const prev = t.partner_stage || 'new';
+  if (stage !== 'accepted' && stage !== 'in_progress') return;
+  const now = new Date().toISOString();
+  t.partner_stage = stage;
+  if (stage === 'accepted' && !t.partner_accepted_at) t.partner_accepted_at = now;
+  if (stage === 'in_progress') {
+    if (!t.partner_accepted_at) t.partner_accepted_at = now;
+    if (!t.partner_started_at) t.partner_started_at = now;
+  }
+  t.partner_stage_by = _sbUser?.name || _teamEmail() || 'local';
+  t.updated_at = now;
+  _todoAddHistory(t, 'partner_' + stage, prev, stage);
+  _save(true, { scheduleServerSync: false });
+  void _syncTodoDelta(t, 'edit');
+  showToast(stage === 'accepted' ? 'نوبت پذیرفته شد ✓' : 'شروع کار ثبت شد ⚡', 'success');
+  renderTodoList({ skipMaintenance: true });
+}
+function _todoPartnerStageChipHtml(t) {
+  if (!_todoIsPartnerAssigned(t) || t.done || t._isRepeatPreview) return '';
+  const st = t.partner_stage || '';
+  if (st === 'in_progress') {
+    return `<span class="tp-chip" style="color:var(--amber);background:rgba(251,191,36,.12)">⚡ در حال انجام</span>`;
+  }
+  if (st === 'accepted') {
+    return `<span class="tp-chip" style="color:var(--green)">✓ پذیرفته‌شده</span><button type="button" class="tp-chip" style="color:var(--accent2);cursor:pointer;border:1px solid rgba(124,106,247,.35)" onclick="event.stopPropagation();_setTodoPartnerStage(${Number(t.id)},'in_progress')">▶ شروع کار</button>`;
+  }
+  return `<button type="button" class="tp-chip" style="color:var(--green);cursor:pointer;border:1px solid rgba(62,207,142,.35)" onclick="event.stopPropagation();_setTodoPartnerStage(${Number(t.id)},'accepted')">👍 قبول کردم</button>`;
+}
+function _todoSettlementBadgeHtml(t) {
+  const st = t && t.completion_settlement;
+  if (!st || !(Number(st.amount) > 0)) return '';
+  const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+  const amt = typeof fa === 'function' ? fa(Number(st.amount).toLocaleString('en-US')) : String(st.amount);
+  if (st.payment_id != null && (_db?.payments || []).some(p => String(p.id) === String(st.payment_id))) {
+    return `<span class="tp-chip" style="color:var(--green)">💰 تسویه ${amt} ${cur} ✓</span>`;
+  }
+  const approveBtn = typeof _todoCanRecordFinance === 'function' && _todoCanRecordFinance()
+    ? `<button type="button" class="tp-chip" style="color:var(--green);cursor:pointer;border:1px solid rgba(62,207,142,.35)" onclick="event.stopPropagation();_approveTodoSettlement(${Number(t.id)})">✓ ثبت در مالی</button>`
+    : '';
+  return `<span class="tp-chip" style="color:var(--amber)">💰 تسویه ${amt} ${cur} (منتظر تایید مالی)</span>${approveBtn}`;
+}
+function _recordTodoSettlementPayment(t) {
+  const st = t && t.completion_settlement;
+  if (!st || !(Number(st.amount) > 0)) return false;
+  if (st.payment_id != null && (_db?.payments || []).some(p => String(p.id) === String(st.payment_id))) return false;
+  if (typeof _todoCanRecordFinance === 'function' && !_todoCanRecordFinance()) return false;
+  const sid = Number(t.student_id);
+  const s = typeof _todoCustomerById === 'function' ? _todoCustomerById(sid) : null;
+  if (!s || !window.api?.payments?.add) return false;
+  if (s.archived && typeof _todoCanCreateCustomer === 'function' && _todoCanCreateCustomer()) {
+    try { window.api.students.setArchived({ id: sid, archived: false }); } catch (e) {}
+  }
+  const today = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : (typeof _formatJalali === 'function' && typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '');
+  const method = st.method || 'کارت به کارت';
+  const account_id = (st.account_id !== undefined && st.account_id !== null && String(st.account_id).trim() !== '')
+    ? st.account_id
+    : ((typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(method) : null) || null);
+  const prevLen = (_db.payments || []).length;
+  window.api.payments.add({
+    student_id: sid,
+    package_id: t.form_package_id || null,
+    amount: Number(st.amount),
+    date: today,
+    method,
+    account_id,
+    note: `تسویه پایان کار — ${t.title || 'نوبت'}`,
+  });
+  if ((_db.payments || []).length > prevLen) {
+    st.payment_id = _db.payments[_db.payments.length - 1].id;
+    st.status = 'recorded';
+    st.approved_at = new Date().toISOString();
+    return true;
+  }
+  return false;
+}
+function _approveTodoSettlement(id) {
+  const t = (_db?.todos || []).find(x => String(x.id) === String(id));
+  if (!t || !t.completion_settlement) return;
+  if (typeof _todoCanRecordFinance === 'function' && !_todoCanRecordFinance()) return;
+  const ok = _recordTodoSettlementPayment(t);
+  if (!ok) { showToast('ثبت دریافتی انجام نشد (مشتری یا مبلغ را بررسی کنید)', 'error'); return; }
+  t.updated_at = new Date().toISOString();
+  _save(true, { scheduleServerSync: false });
+  void _syncTodoDelta(t, 'edit');
+  showToast('تسویه در مدیریت مالی ثبت شد ✓', 'success');
+  renderTodoList({ skipMaintenance: true });
+}
 function _todoCompletionSummaryHtml(t) {
   const answers = Array.isArray(t?.completion_answers) ? t.completion_answers : [];
   const report = String(t?.staff_report || '').trim();
   const att = String(t?.report_attachment_name || '').trim();
-  if (!answers.length && !report && !att) return '';
-  const listHtml = answers.length ? `<div style="display:grid;gap:4px;margin-bottom:${report || att ? '8px' : '0'}">${answers.map(a =>
+  const st = t?.completion_settlement;
+  const hasSettlement = !!(st && Number(st.amount) > 0);
+  if (!answers.length && !report && !att && !hasSettlement) return '';
+  const listHtml = answers.length ? `<div style="display:grid;gap:4px;margin-bottom:${report || att || hasSettlement ? '8px' : '0'}">${answers.map(a =>
     `<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${a.checked ? 'var(--green)' : 'var(--text3)'}"><span>${a.checked ? '✓' : '○'}</span><span>${escapeHtml(a.text || '')}</span></div>`
   ).join('')}</div>` : '';
   const reportHtml = report ? `<div style="font-size:12px;color:var(--text2);line-height:1.8">${escapeHtml(report)}</div>` : '';
   const attHtml = att ? `<div style="font-size:11px;color:var(--text3);margin-top:4px">📎 پیوست: ${escapeHtml(att)}</div>` : '';
-  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}</div></details>`;
+  let setHtml = '';
+  if (hasSettlement) {
+    const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+    const amt = typeof fa === 'function' ? fa(Number(st.amount).toLocaleString('en-US')) : String(st.amount);
+    const recorded = st.payment_id != null && (_db?.payments || []).some(p => String(p.id) === String(st.payment_id));
+    setHtml = `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(124,106,247,.08);font-size:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span>💰 تسویه در محل: <b>${amt} ${cur}</b> (${escapeHtml(st.method || '—')})</span>
+      ${recorded ? '<span style="color:var(--green)">✓ ثبت‌شده در مدیریت مالی</span>' : `<span style="color:var(--amber)">در انتظار تأیید مالی</span>${typeof _todoCanRecordFinance === 'function' && _todoCanRecordFinance() ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:auto;padding:2px 8px;font-size:11px" onclick="closeModal();_approveTodoSettlement(${Number(t.id)})">✓ ثبت در مالی</button>` : ''}`}
+    </div>`;
+  }
+  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}${setHtml}</div></details>`;
 }
 function _approveTodoCompletion(id) {
   if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
@@ -5706,12 +5813,39 @@ function _openTodoCompletionReport(id) {
     </div>
   </div>` : '';
   const assignee = _todoAssigneeLabel(t) || (Array.isArray(t.invited_names) && t.invited_names.length ? t.invited_names.join('، ') : '');
+  const linkedCustomer = t.student_id != null && typeof _todoCustomerById === 'function' ? _todoCustomerById(t.student_id) : null;
+  const alreadySettled = !!(t.completion_settlement?.payment_id != null && (_db?.payments || []).some(p => String(p.id) === String(t.completion_settlement.payment_id)));
+  let settlementHtml = '';
+  if (linkedCustomer && !alreadySettled) {
+    const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+    const canSeeBal = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+    const bal = canSeeBal && typeof _studentSummary === 'function' ? Number(_studentSummary(linkedCustomer).balance || 0) : 0;
+    const prevAmt = Number(t.completion_settlement?.amount || 0);
+    const prevMethod = t.completion_settlement?.method || 'کارت به کارت';
+    const methods = ['کارت به کارت', 'کارت‌خوان', 'نقدی', 'انتقال بانکی'];
+    const canFin = typeof _todoCanRecordFinance === 'function' && _todoCanRecordFinance();
+    const accounts = canFin && Array.isArray(_db?.financial_accounts) ? _db.financial_accounts : [];
+    const defaultAcc = t.completion_settlement?.account_id || (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(prevMethod) : '');
+    settlementHtml = `<div style="margin-top:10px;padding:10px;border-radius:10px;border:1px solid rgba(124,106,247,.28);background:rgba(124,106,247,.06)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+        <span style="font-size:12px;font-weight:700;color:var(--text)">💰 دریافت مبلغ / تسویه در محل (اختیاری)</span>
+        ${bal > 0 ? `<span style="font-size:11px;color:var(--amber)">مانده فعلی: ${fa(bal.toLocaleString('en-US'))} ${cur}</span>` : ''}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <input class="form-input" id="todo-completion-paid-amount" type="text" inputmode="numeric" placeholder="مبلغ دریافتی (${cur})" value="${prevAmt > 0 ? prevAmt : ''}" style="flex:1.2;min-width:120px;direction:ltr;text-align:right">
+        <select class="form-select" id="todo-completion-paid-method" style="flex:1;min-width:110px">${methods.map(m => `<option value="${escapeHtml(m)}" ${m === prevMethod ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>
+        ${accounts.length && typeof financialAccountOptionsHtml === 'function' ? `<select class="form-select" id="todo-completion-paid-account" style="flex:1;min-width:120px">${financialAccountOptionsHtml(defaultAcc || null)}</select>` : ''}
+      </div>
+      ${!canFin ? '<div style="font-size:11px;color:var(--text3);margin-top:5px">پس از ثبت، برای تأیید و درج در مدیریت مالی به مدیر نمایش داده می‌شود.</div>' : ''}
+    </div>`;
+  }
   openModal('ثبت نتیجه کار', `
     <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:4px">${escapeHtml(t.title || '')}</div>
     ${assignee ? `<div style="font-size:11.5px;color:var(--text3);margin-bottom:10px">👤 همکار: ${escapeHtml(assignee)}</div>` : '<div style="margin-bottom:8px"></div>'}
     ${checklistHtml}
     <label class="form-label">گزارش و توضیحات انجام کار ${t.requires_report === 'required' ? '*' : ''}</label>
     <textarea class="form-input" id="todo-completion-report" rows="3" placeholder="نتیجه انجام کار، وضعیت مشتری یا نکات مهم را بنویس...">${escapeHtml(t.staff_report || '')}</textarea>
+    ${settlementHtml}
     <label class="form-label" style="margin-top:10px">تصویر یا فایل پیوست ${t.requires_attachment === 'required' ? '*' : '(اختیاری)'}</label>
     <input class="form-input" id="todo-completion-file" type="file" ${t.requires_attachment === 'required' ? 'required' : ''}>
   `, [
@@ -5744,6 +5878,24 @@ function _submitTodoCompletionReport(id) {
   if (fileInput?.files?.length) {
     t.report_attachment_name = fileInput.files[0].name;
     t.report_attachment_at = new Date().toISOString();
+  }
+  const paidRaw = document.getElementById('todo-completion-paid-amount')?.value || '';
+  const paidAmount = typeof _todoFormMoneyNum === 'function' ? _todoFormMoneyNum(paidRaw) : (parseInt(String(paidRaw).replace(/[^\d]/g, ''), 10) || 0);
+  if (paidAmount > 0 && t.student_id != null) {
+    const method = document.getElementById('todo-completion-paid-method')?.value || 'کارت به کارت';
+    const account_id = document.getElementById('todo-completion-paid-account')?.value || '';
+    t.completion_settlement = {
+      amount: paidAmount,
+      method,
+      account_id: account_id || null,
+      status: 'pending',
+      recorded_at: new Date().toISOString(),
+      recorded_by: _sbUser?.name || _teamEmail() || 'local',
+      payment_id: null,
+    };
+    const recordedNow = _recordTodoSettlementPayment(t);
+    if (recordedNow) showToast('تسویه در مدیریت مالی ثبت شد ✓', 'success');
+    else showToast('مبلغ تسویه ثبت شد و در انتظار تأیید مالی مدیر است', 'success');
   }
   closeModal();
   _completeTodoWithReport(t, report);
