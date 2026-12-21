@@ -180,3 +180,67 @@ test('_todoApplyFormFinance respects team guest payments permission', () => {
   assert.equal(ctx._db.payments.length, 0);
   assert.equal(ctx._db.packages.length, 0);
 });
+
+test('_todoApplyCustomerLink creates a new customer by name even without a phone number and links the task', () => {
+  const slice = extractSlice(todosSrc, 'const TODO_LEAD_STATUS =', '// کار انجام شد →');
+  let nextStuId = 20;
+  const _db = {
+    students: [{ id: 1, name: 'بهار', lname: 'رضایی', phone: '09121234567', archived: false }],
+  };
+  const ctx = {
+    _db,
+    window: {
+      api: {
+        students: {
+          addArchivedBulk: rows => {
+            rows.forEach(r => _db.students.push({ id: ++nextStuId, ...r, archived: true }));
+            return Promise.resolve({ ok: true, ids: [nextStuId] });
+          },
+          setArchived: ({ id, archived }) => {
+            const s = _db.students.find(x => x.id === id);
+            if (s) s.archived = !!archived;
+          },
+        },
+      },
+    },
+    _todoFormDigits: s => String(s ?? '').replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)),
+    _isTeamGuest: () => false,
+    _todayJalaliStr: () => '1405/09/30',
+    showToast: () => {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext(slice, ctx);
+
+  const form = {
+    name: 'فرم رزرو',
+    fields: [{ id: 'f_name', label: 'نام و نام خانوادگی', type: 'text' }],
+  };
+
+  // New person with name only (no phone) + customer mode -> creates customer and links task
+  const todoNew = { id: 201, title: 'نوبت مریم' };
+  ctx._todoApplyCustomerLink(todoNew, {
+    form,
+    form_values: { f_name: 'مریم کاظمی' },
+    customer_mode: 'customer',
+  });
+  assert.equal(_db.students.length, 2);
+  assert.equal(_db.students[1].name, 'مریم');
+  assert.equal(_db.students[1].lname, 'کاظمی');
+  assert.equal(_db.students[1].archived, false);
+  assert.equal(todoNew.student_id, _db.students[1].id);
+
+  // Existing customer name -> links existing customer without creating duplicate
+  const todoExisting = { id: 202, title: 'نوبت بهار' };
+  ctx._todoApplyCustomerLink(todoExisting, {
+    form,
+    form_values: { f_name: 'بهار رضایی' },
+    customer_mode: 'customer',
+  });
+  assert.equal(_db.students.length, 2);
+  assert.equal(todoExisting.student_id, 1);
+});
+
+test('customer picker exposes quick "+ add new customer" action when name is not in list', () => {
+  assert.match(todosSrc, /function _tpCustomerPickCreateNew\(/);
+  assert.match(todosSrc, /افزودن «\$\{escapeHtml\(query\)\}» به عنوان مشتری جدید/);
+});
