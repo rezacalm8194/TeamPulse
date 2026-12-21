@@ -2231,6 +2231,65 @@ function _bindOutgoingChequeLiquidity(expenseId) {
   const summary = ({ count, total }) => `${fa(count)} چک، ${money(total)}`;
   let loading = false;
   let failed = false;
+  let handoffRequested = false;
+
+  function canSuggestHandoff() {
+    return expenseId == null && typeof _teamCan === 'function' && _teamCan('suppliers') &&
+      _moduleEnabled('suppliers');
+  }
+
+  async function loadHandoffChoices() {
+    handoffRequested = true;
+    try {
+      await _tpEnsureChunk('app-finance.js');
+      if (!panel.isConnected || workspace !== window._activeDBKey || !canSuggestHandoff()) return;
+      if (_sbUser) await _ensureCompleteBusinessParts(['students', 'payments', 'expenses']);
+    } catch (error) {
+      console.warn('[TeamPulse] cheque handoff suggestions load failed', error);
+    } finally {
+      if (panel.isConnected && workspace === window._activeDBKey) render();
+    }
+  }
+
+  function renderHandoffChoices(level, expanded) {
+    if (!handoffRequested) void loadHandoffChoices();
+    if (typeof eligibleChequeHandoffs !== 'function') return;
+    const showAmounts = _teamCanSeeFinanceAmounts();
+    const candidates = eligibleChequeHandoffs(_db.payments || [], _db.expenses || [],
+      showAmounts ? field('amount').value : 0, date => {
+        const due = chequeQueueDueDate(date);
+        return due ? _daysUntil(due) : Infinity;
+      }).slice(0, 5);
+    if (!candidates.length) return;
+    const students = new Map((_db.students || []).map(row => [String(row.id), row]));
+    const details = document.createElement('details');
+    details.className = 'cheque-handoff-suggestions' + (level === 'warn' || level === 'danger' ? ' is-emphasized' : '');
+    details.open = expanded;
+    const heading = document.createElement('summary');
+    heading.textContent = '🔄 واگذاری چک مشتری به‌جای صدور چک جدید';
+    const list = document.createElement('div');
+    list.className = 'cheque-handoff-options';
+    for (const payment of candidates) {
+      const customer = students.get(String(payment.student_id));
+      const name = [customer?.name, customer?.lname].filter(Boolean).join(' ') || payment.cheque.issuer || 'مشتری';
+      const date = DateService.disp(chequeQueueDueDate(payment.cheque.due)) || 'سررسید ثبت نشده';
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'btn btn-ghost btn-sm';
+      const parts = [name];
+      if (showAmounts) parts.push(_moneyLabel(payment.cheque.amount, payment.currency));
+      parts.push(date);
+      choice.textContent = parts.join(' · ');
+      choice.onclick = () => {
+        if (panel.isConnected && workspace === window._activeDBKey && canSuggestHandoff()) {
+          void openChequeHandoff(payment.id, field('supplier').value);
+        }
+      };
+      list.append(choice);
+    }
+    details.append(heading, list);
+    panel.append(details);
+  }
 
   async function load() {
     loading = true;
@@ -2256,6 +2315,13 @@ function _bindOutgoingChequeLiquidity(expenseId) {
 
   function render() {
     if (!panel.isConnected || workspace !== window._activeDBKey) return;
+    const suggestHandoff = field('method').value === 'cheque' && canSuggestHandoff();
+    const expanded = suggestHandoff && !!panel.querySelector('.cheque-handoff-suggestions')?.open;
+    const level = renderForecast();
+    if (suggestHandoff) renderHandoffChoices(level, expanded);
+  }
+
+  function renderForecast() {
     panel.hidden = field('method').value !== 'cheque';
     panel.className = 'form-group full cheque-liquidity-panel';
     if (panel.hidden) {
@@ -2340,7 +2406,7 @@ function _bindOutgoingChequeLiquidity(expenseId) {
         <div id="spay-cheque-suggestions" class="cheque-date-options" hidden></div>
       </div>`}
       <small>این هشدار مشورتی است و جلوی ذخیره را نمی‌گیرد.</small>`;
-    if (result.level === 'ok') return;
+    if (result.level === 'ok') return result.level;
     const button = panel.querySelector('.cheque-date-suggestions > button');
     const options = panel.querySelector('#spay-cheque-suggestions');
     button.onclick = () => {
@@ -2370,6 +2436,7 @@ function _bindOutgoingChequeLiquidity(expenseId) {
         options.append(choice);
       }
     };
+    return result.level;
   }
 
   ['amount', 'cheque-due'].forEach(name => field(name).addEventListener('input', render));
