@@ -226,8 +226,10 @@ const CHEQUE_QUEUE_FILTERS = {
 };
 let chequeQueueFilter = 'all';
 let chequeQueueSearch = '';
+let chequeQueueDirection = 'all';
+let chequeQueueMonth = '';
 
-function chequeQueueRows(payments, expenses, students) {
+function chequeQueueRows(payments, expenses, students, normalizeDate = date => date) {
   const people = new Map(students.map(person => [String(person.id), person]));
   const handoffs = new Map(expenses.filter(expense => expense.cheque_handoff)
     .map(expense => [String(expense.cheque_handoff.payment_id), expense]));
@@ -238,14 +240,15 @@ function chequeQueueRows(payments, expenses, students) {
   const makeRow = (record, direction, expense) => {
     const transfer = expense?.cheque_handoff;
     const handoffStatus = transfer?.status || record.cheque.handoff_status;
-    const handedOff = !!handoffStatus && handoffStatus !== 'cancelled';
+    const handedOff = handoffStatus ? handoffStatus !== 'cancelled' : !!record.cheque.handed_off;
     const customer = direction === 'in' ? (name(record.student_id) || record.cheque.issuer || '') : '';
     const supplier = direction === 'out' ? (name(record.supplier_id) || record.cheque.beneficiary || '') : name(expense?.supplier_id);
-    const pending = record.cheque.status === 0;
+    const pending = [0, '0'].includes(record.cheque.status);
+    const due = normalizeDate(record.cheque.due);
     return {
-      record, direction, customer, supplier, pending, handoffStatus, handedOff,
-      days: _daysUntil(record.cheque.due),
-      awaitingSayad: pending && (handedOff ? handoffStatus === 'pending' : [0, 1, 2].includes(record.cheque.sayad)),
+      record, direction, customer, supplier, pending, handoffStatus, handedOff, due,
+      days: _daysUntil(due),
+      awaitingSayad: pending && (handedOff ? handoffStatus === 'pending' : [0, 1, 2, '0', '1', '2'].includes(record.cheque.sayad)),
     };
   };
   return [
@@ -256,12 +259,72 @@ function chequeQueueRows(payments, expenses, students) {
     (a.pending ? a.days - b.days : String(b.record.updated_at || '').localeCompare(String(a.record.updated_at || ''))));
 }
 
-function chequeQueueMatches(row, filter) {
+function chequeQueueMatches(row, filter, direction = 'all', month = '') {
+  const kind = row.handedOff ? 'handoff' : row.direction;
+  if ((direction !== 'all' && kind !== direction) || (month && row.monthKey !== month)) return false;
   if (filter === 'today') return row.pending && row.days === 0;
   if (filter === 'week') return row.pending && row.days > 0 && row.days <= 7;
   if (filter === 'overdue') return row.pending && row.days < 0;
   if (filter === 'sayad') return row.awaitingSayad;
   return true;
+}
+
+function chequeQueueMonthlyDensity(rows, currentMonth) {
+  const pending = rows.filter(row => row.pending);
+  if (!pending.length) return [];
+  const makeMonth = () => ({ incoming: 0, outgoing: 0, totals: new Map() });
+  const months = new Map([[currentMonth, makeMonth()]]);
+  for (const row of pending) {
+    if (!row.monthKey || row.monthKey < currentMonth) continue;
+    if (!months.has(row.monthKey)) months.set(row.monthKey, makeMonth());
+    if (row.handedOff) continue;
+    const month = months.get(row.monthKey);
+    const direction = row.direction === 'in' ? 'incoming' : 'outgoing';
+    month[direction]++;
+    if (!month.totals.has(row.currency)) month.totals.set(row.currency, { incoming: 0, outgoing: 0, net: 0 });
+    const total = month.totals.get(row.currency);
+    total[direction] += Number(row.record.cheque.amount) || 0;
+    total.net = total.incoming - total.outgoing;
+  }
+  return [...months.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function chequeQueueDueDate(due) {
+  const parts = parseJalali(String(due || ''));
+  if (!parts) return '';
+  const [year, month, day] = parts;
+  if (DateService.isGregorianYear(year)) {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+    return isoToJalaliStr(date.toISOString().slice(0, 10));
+  }
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > _jalaliDaysInMonth(year, month)) return '';
+  return _formatJalali(year, month, day);
+}
+
+function chequeQueueTimelineHtml(months, money) {
+  if (!months.length) return '';
+  const t = _invoiceText;
+  const totals = (month, kind) => [...month.totals].map(([currency, total]) =>
+    escapeHtml(_moneyLabel(total[kind], currency))).join(' · ');
+  const heading = t('تراکم ماهانه چک‌ها', 'Monthly cheque density');
+  return `<section class="cheque-month-timeline" aria-label="${heading}">
+    <div class="cheque-month-heading"><strong>${heading}</strong>
+      <button type="button" class="chip ${chequeQueueMonth ? '' : 'active'}" id="cheque-month-all"
+        aria-pressed="${!chequeQueueMonth}" onclick="filterChequeQueueMonth('')">${t('همه ماه‌ها', 'All months')}</button>
+    </div>
+    <div class="cheque-month-cards">${months.map(([key, month]) => {
+      const [y, m] = key.split('-').map(Number);
+      const active = key === chequeQueueMonth;
+      return `<button type="button" class="cheque-month-card" id="cheque-month-${key}" aria-pressed="${active}"
+        onclick="filterChequeQueueMonth('${key}')">
+        <strong>${escapeHtml(DateService.monthLabel({ y, m }))}</strong>
+        <span>${t('دریافتی', 'Incoming')} ${fmt(month.incoming)}${money ? ` · ${totals(month, 'incoming') || '۰'}` : ''}</span>
+        <span>${t('پرداختی', 'Outgoing')} ${fmt(month.outgoing)}${money ? ` · ${totals(month, 'outgoing') || '۰'}` : ''}</span>
+        ${money ? `<span>${t('تراز خالص', 'Net')} <b>${totals(month, 'net') || '۰'}</b></span>` : ''}
+      </button>`;
+    }).join('')}</div>
+  </section>`;
 }
 
 function chequeQueueActionHtml(row, supplierAccess) {
@@ -293,18 +356,24 @@ function canSeeChequeSuppliers() {
 function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueueFilter) {
   const target = document.getElementById('cheque-queue-results');
   if (!target) return;
+  const scroll = target.querySelector('.cheque-month-cards')?.scrollLeft || 0;
   chequeQueueSearch = value;
   chequeQueueFilter = Object.hasOwn(CHEQUE_QUEUE_FILTERS, filter) ? filter : 'all';
   const supplierAccess = canSeeChequeSuppliers();
   const money = _teamCanSeeFinanceAmounts();
   const query = _tpSearchNormalize(value).trim();
-  const rows = chequeQueueRows(_db.payments || [], supplierAccess ? _db.expenses || [] : [], _db.students || [])
-    .filter(row => [row.customer, row.supplier, row.record.cheque.sayad_id, row.record.cheque.serial]
-      .some(text => _tpSearchNormalize(text).includes(query)));
-  const visible = rows.filter(row => chequeQueueMatches(row, chequeQueueFilter));
+  const rows = chequeQueueRows(_db.payments || [], supplierAccess ? _db.expenses || [] : [], _db.students || [], chequeQueueDueDate)
+    .map(row => ({ ...row, monthKey: DateService.monthKey(DateService.monthOf(row.due)), currency: _moneyCurrency(row.record.currency) }));
+  const months = chequeQueueMonthlyDensity(rows, DateService.monthKey(DateService.currentMonth()));
+  if (!months.some(([key]) => key === chequeQueueMonth)) chequeQueueMonth = '';
+  const searched = rows.filter(row => [row.customer, row.supplier, row.record.cheque.sayad_id, row.record.cheque.serial]
+    .some(text => _tpSearchNormalize(text).includes(query)));
+  const visible = searched.filter(row => chequeQueueMatches(row, chequeQueueFilter, chequeQueueDirection, chequeQueueMonth));
   const t = _invoiceText;
   const labels = { all: t('همه', 'All'), today: t('امروز', 'Today'), week: t('۷ روز آینده', 'Next 7 days'), overdue: t('عقب‌افتاده', 'Overdue'), sayad: t('در انتظار صیاد', 'Awaiting Sayad') };
-  const chips = Object.keys(CHEQUE_QUEUE_FILTERS).map(key => [key, rows.filter(row => chequeQueueMatches(row, key)).length])
+  const directions = { all: t('همه جهت‌ها', 'All directions'), in: t('دریافتی', 'Incoming'), out: t('پرداختی', 'Outgoing'), handoff: t('واگذارشده', 'Handed over') };
+  const chips = Object.keys(CHEQUE_QUEUE_FILTERS).map(key => [key, searched.filter(row =>
+    chequeQueueMatches(row, key, chequeQueueDirection, chequeQueueMonth)).length])
     .filter(([key, count]) => key === 'all' || key === chequeQueueFilter || count);
   const sum = (label, matching, cls) => {
     const totals = new Map();
@@ -314,15 +383,19 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     }
     return totals.size ? `<span>${label} <strong class="${cls}">${[...totals].map(([currency, total]) => _moneyLabel(total, currency)).join(' + ')}</strong></span>` : '';
   };
-  const pending = rows.filter(row => row.pending);
+  const pending = visible.filter(row => row.pending);
   const sums = money ? sum(t('دریافتی در جریان', 'Incoming'), pending.filter(row => row.direction === 'in' && !row.handedOff), 'receipt-settled') +
-    sum(t('پرداختی در جریان', 'Outgoing'), pending.filter(row => row.direction === 'out'), 'receipt-pending') +
+    sum(t('پرداختی در جریان', 'Outgoing'), pending.filter(row => row.direction === 'out' && !row.handedOff), 'receipt-pending') +
     sum(t('واگذارشده در جریان', 'Handed over'), pending.filter(row => row.handedOff), '') +
-    sum(t('دریافتی برگشتی', 'Bounced incoming'), rows.filter(row => row.direction === 'in' && Number(row.record.cheque.status) === 2), 'receipt-bounced') +
-    sum(t('پرداختی برگشتی', 'Bounced outgoing'), rows.filter(row => row.direction === 'out' && Number(row.record.cheque.status) === 2), 'receipt-bounced') : '';
-  target.innerHTML = `<div class="table-header payments-history-header sales-header"><div class="sales-filters"><div class="chip-bar" aria-label="${t('فیلتر چک‌ها', 'Cheque filter')}">
+    sum(t('دریافتی برگشتی', 'Bounced incoming'), visible.filter(row => row.direction === 'in' && Number(row.record.cheque.status) === 2), 'receipt-bounced') +
+    sum(t('پرداختی برگشتی', 'Bounced outgoing'), visible.filter(row => row.direction === 'out' && Number(row.record.cheque.status) === 2), 'receipt-bounced') : '';
+  target.innerHTML = `${chequeQueueTimelineHtml(months, money)}
+  <div class="table-header payments-history-header sales-header"><div class="sales-filters cheque-queue-chip-groups"><div class="chip-bar" aria-label="${t('فیلتر چک‌ها', 'Cheque filter')}">
     ${chips.map(([key, count]) => `<button type="button" class="chip ${key === chequeQueueFilter ? 'active' : ''}"
-        aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">${labels[key]} ${fmt(count)}</button>`).join('')}
+        id="cheque-time-${key}" aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">${labels[key]} ${fmt(count)}</button>`).join('')}
+  </div><div class="chip-bar" aria-label="${t('جهت چک', 'Cheque direction')}">
+    ${Object.entries(directions).map(([key, label]) => `<button type="button" class="chip ${key === chequeQueueDirection ? 'active' : ''}"
+      id="cheque-direction-${key}" aria-pressed="${key === chequeQueueDirection}" onclick="filterChequeQueueDirection('${key}')">${label}</button>`).join('')}
   </div></div>${sums ? `<div class="sales-sums">${sums}</div>` : ''}</div>
   ${visible.length ? visible.map(row => {
     const cheque = row.record.cheque;
@@ -331,16 +404,30 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     return `<article class="cheque-queue-row">
       <div><strong>${party || 'طرف حساب'}</strong><span class="cheque-queue-meta">${kind} · <bdi>${escapeHtml(cheque.sayad_id)}</bdi></span></div>
       <div>${money ? `<span class="receipt-${_receiptState(row.record)}">${_moneyLabel(cheque.amount, row.record.currency)}</span>` : ''}
-        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(cheque.due) || '—')}${row.pending && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span></div>
-      <div>${chequeStatusHtml(cheque)}</div>
+        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(row.due) || '—')}${row.pending && row.due && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span></div>
+      <div>${chequeStatusHtml({ ...cheque, due: row.due })}</div>
       <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
     </article>`;
   }).join('') : '<div class="empty">چکی برای این فیلتر پیدا نشد.</div>'}`;
+  const cards = target.querySelector('.cheque-month-cards');
+  if (cards) cards.scrollLeft = scroll;
 }
 
 function filterChequeQueue(filter) {
   renderChequeQueueResults(chequeQueueSearch, filter);
-  document.querySelector('#cheque-queue-results button[aria-pressed="true"]')?.focus();
+  document.getElementById('cheque-time-' + chequeQueueFilter)?.focus();
+}
+
+function filterChequeQueueDirection(direction) {
+  chequeQueueDirection = ['in', 'out', 'handoff'].includes(direction) ? direction : 'all';
+  renderChequeQueueResults();
+  document.getElementById('cheque-direction-' + chequeQueueDirection)?.focus();
+}
+
+function filterChequeQueueMonth(month) {
+  chequeQueueMonth = chequeQueueMonth === month ? '' : month;
+  renderChequeQueueResults();
+  document.getElementById('cheque-month-' + (month || 'all'))?.focus({ preventScroll: true });
 }
 
 async function renderChequeQueue() {

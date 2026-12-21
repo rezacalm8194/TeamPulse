@@ -1777,6 +1777,14 @@ body.modal-keyboard-open .settings-pane .modal-actions { position: static !impor
 }
 .cheque-liquidity-balances b { display: block; }
 .cheque-liquidity-friday { color: var(--amber); }
+.cheque-date-suggestions { margin-block: 4px; }
+.cheque-date-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 6px;
+}
+.cheque-date-options[hidden] { display: none; }
 .cheque-bank-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 4px; }
 .cheque-bank-actions a { text-decoration: none; }
 .form-label { font-size: 11px; font-weight: 600; color: var(--text2); }
@@ -8054,6 +8062,50 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .cheque-queue:has(.cheque-queue-top) { padding: 0 0 14px; }
 .cheque-queue-top { border-bottom: 0; padding-bottom: 0; }
 .cheque-queue-row { padding-inline: 16px; }
+.cheque-month-timeline {
+  min-inline-size: 0;
+  padding-inline: 16px;
+  padding-block: 12px;
+  border-block-end: 1px solid var(--border);
+}
+.cheque-month-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+.cheque-month-cards {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline proximity;
+  padding-inline: 2px;
+  padding-block: 3px 7px;
+}
+.cheque-month-card {
+  flex: 0 0 auto;
+  min-inline-size: min(160px, 85%);
+  max-inline-size: 90%;
+  display: grid;
+  gap: 3px;
+  scroll-snap-align: start;
+  text-align: start;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text2);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding-inline: 10px;
+  padding-block: 8px;
+  cursor: pointer;
+}
+.cheque-month-card strong { color: var(--text); }
+.cheque-month-card[aria-pressed="true"] { border-color: var(--green); background: var(--bg3); }
+.cheque-queue-chip-groups { display: grid; gap: 6px; min-inline-size: 0; }
 @media (max-width: 600px) {
   .sales-filters:not(:has(.form-select)) { flex-wrap: nowrap; }
   .sales-filters:not(:has(.form-select)) .chip-bar { flex: 1 1 0; order: 0; }
