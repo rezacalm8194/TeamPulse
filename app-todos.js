@@ -7213,7 +7213,8 @@ function _quickTodoFormsForSave(items) {
     const values = {};
     Object.keys(all).forEach(k => { if (ids.has(k) && all[k]) values[k] = all[k]; });
     const customer_mode = typeof _todoCustMode === 'function' ? _todoCustMode(person, d.form, values) : (person.addCustomer ? 'lead' : 'off');
-    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: customer_mode !== 'off', customer_mode, linked_id: null };
+    const finance = typeof _todoFormFinanceState === 'function' ? _todoFormFinanceState(person, d.form, values) : null;
+    return { form: d.form, form_values: values, form_extra: (person.extra || []).filter(x => x.label || x.value), add_customer: customer_mode !== 'off', customer_mode, linked_id: null, finance };
   });
 }
 
@@ -8056,7 +8057,7 @@ async function saveTodo() {
       showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
       return;
     }
-    created.forEach((t, i) => { if (perForms[i]) _todoFormApply(t, perForms[i]); _tpCustomerPickApply(t); });
+    created.forEach((t, i) => { _tpCustomerPickApply(t); if (perForms[i]) _todoFormApply(t, perForms[i]); });
     const quickRankChanged = single && created[0].main_today_rank > 0 && !window._tpQuickFocus ? _applyTodoMainTodayRank(created[0]) : false;
     created.forEach(t => _db.todos.push(t));
     _todoRememberLastForm();
@@ -8083,8 +8084,8 @@ async function saveTodo() {
     return;
   }
   const newTodo = _buildTodoRecord(meta, { title, subtasks: _takeTodoSubtaskDraftForSave() });
-  _todoFormApply(newTodo, _todoFormCollect());
   _tpCustomerPickApply(newTodo);
+  _todoFormApply(newTodo, _todoFormCollect());
   if (_isTeamGuest() && !meta.forOwner && !newTodo.assignee_id && !newTodo.assignee_email) {
     window._todoSaveInProgress = false;
     showToast('کار بدون مسئول ذخیره نمی‌شود', 'error');
@@ -8691,8 +8692,8 @@ async function updateTodo(id) {
     sync_gcal: syncGcalWanted,
     updated_at: new Date().toISOString(),
   });
-  _todoFormApply(t, _todoFormCollect());
   _tpCustomerPickApply(t);
+  _todoFormApply(t, _todoFormCollect());
   _save(true, { scheduleServerSync: false });
 
   if (remindMin > 0 && time && dateJalali) {
@@ -9278,6 +9279,8 @@ function _todoFormBlockHtml(t) {
     values: { ...(t?.form_values || {}) },
     extra: Array.isArray(t?.form_extra) ? t.form_extra.map(x => ({ label: x.label || '', value: x.value || '' })) : [],
     linkedId: t && t.student_id != null ? t.student_id : null,
+    financePackageId: t && t.form_package_id != null ? t.form_package_id : null,
+    financePaymentId: t && t.form_payment_id != null ? t.form_payment_id : null,
     addCustomer: false,
   };
   setTimeout(() => { try { _todoLinkRefresh(); } catch (e) {} }, 0);
@@ -9433,7 +9436,8 @@ function _todoFormCollect() {
   const values = {};
   Object.keys(read.values).forEach(k => { if (ids.has(k) && read.values[k]) values[k] = read.values[k]; });
   const customer_mode = _todoCustMode(d, d.form, values);
-  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: customer_mode !== 'off', customer_mode, linked_id: d.linkedId ?? null };
+  const finance = typeof _todoFormFinanceState === 'function' ? _todoFormFinanceState(d, d.form, values) : null;
+  return { form: d.form, form_values: values, form_extra: read.extra, add_customer: customer_mode !== 'off', customer_mode, linked_id: d.linkedId ?? null, finance };
 }
 
 // تاریخ/ساعتِ فرم = زمانی که کار قرار است انجام شود.
@@ -9518,11 +9522,198 @@ function _todoCustomerKindLabel(s) {
   return s.archived ? `بایگانی · ${s.relationship_status || '—'}` : 'مشتری';
 }
 // بیعانه ثبت شده = مشتری قطعی (پیش‌فرض انتخاب «مشتری قطعی»)
+function _todoFormMoneyNum(v) {
+  const s = _todoFormDigits(String(v ?? '')).replace(/[^\d]/g, '');
+  if (!s) return 0;
+  const n = parseInt(s, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function _todoFormFinanceAmounts(form, values) {
+  const fields = (form && Array.isArray(form.fields)) ? form.fields : [];
+  let paidAmount = 0, paidLabel = '', paidFieldId = null;
+  let totalAmount = 0, totalLabel = '', totalPriority = 0;
+  for (const f of fields) {
+    const label = String(f.label || '').trim();
+    if (!label || /مانده|باقی/.test(label)) continue;
+    const n = _todoFormMoneyNum(values?.[f.id]);
+    if (n <= 0) continue;
+    if (!paidAmount && /بیعانه|پیش[\s\u200c]*پرداخت|دریافتی|پرداخت[\s\u200c]*شده|پرداختی|واریزی/.test(label) && !/کل/.test(label)) {
+      paidAmount = n;
+      paidLabel = label;
+      paidFieldId = String(f.id);
+    }
+  }
+  for (const f of fields) {
+    if (String(f.id) === paidFieldId) continue;
+    const label = String(f.label || '').trim();
+    if (!label || /مانده|باقی/.test(label)) continue;
+    const n = _todoFormMoneyNum(values?.[f.id]);
+    if (n <= 0) continue;
+    const isStrongTotal = /مبلغ[\s\u200c]*کل|جمع[\s\u200c]*کل|قیمت[\s\u200c]*کل|هزینه[\s\u200c]*کل|کل[\s\u200c]*مبلغ|قرارداد/.test(label);
+    const isGenericMoney = /مبلغ|قیمت|هزینه/.test(label);
+    const prio = isStrongTotal ? 2 : isGenericMoney ? 1 : 0;
+    if (prio > totalPriority) {
+      totalPriority = prio;
+      totalAmount = n;
+      totalLabel = label;
+    }
+  }
+  return { totalAmount, paidAmount, totalLabel, paidLabel, hasAny: totalAmount > 0 || paidAmount > 0 };
+}
 function _todoFormDepositFilled(form, values) {
-  const f = (form?.fields || []).find(x => /بیعانه|پیش.?پرداخت/.test(String(x.label || '')));
-  if (!f) return false;
-  const n = parseInt(String(_todoFormDigits(values?.[f.id] || '')).replace(/\D/g, ''), 10);
-  return n > 0;
+  return _todoFormFinanceAmounts(form, values).paidAmount > 0;
+}
+function _todoCanRecordFinance() {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) {
+    return typeof _teamCan === 'function' && _teamCan('payments');
+  }
+  return true;
+}
+function _todoFormDefaultPackageTypeId(form, title) {
+  const types = (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) && PKG_TYPES.length)
+    ? PKG_TYPES
+    : ((_db && Array.isArray(_db.package_types)) ? _db.package_types : []);
+  if (!types.length) return null;
+  const hay = `${form?.name || ''} ${title || ''}`.trim().toLowerCase();
+  if (hay) {
+    const matched = types.find(pt => pt && pt.label && hay.includes(String(pt.label).trim().toLowerCase()));
+    if (matched) return matched.id;
+  }
+  return types[0].id;
+}
+function _todoFormFinanceState(st, form, values) {
+  const fin = _todoFormFinanceAmounts(form, values);
+  const method = (st && st.finMethod) || 'کارت به کارت';
+  const defaultAccountId = (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(method) : '') || '';
+  const accountId = (st && st.finAccountId !== undefined) ? st.finAccountId : defaultAccountId;
+  const typeId = (st && st.finTypeId !== undefined) ? st.finTypeId : _todoFormDefaultPackageTypeId(form, '');
+  const enabled = (st && st.finEnabled !== undefined) ? !!st.finEnabled : fin.hasAny;
+  return { enabled: fin.hasAny && enabled, method, accountId, typeId, totalAmount: fin.totalAmount, paidAmount: fin.paidAmount, totalLabel: fin.totalLabel, paidLabel: fin.paidLabel };
+}
+function _todoFinToggle(on) {
+  const st = _todoLinkState();
+  st.finEnabled = !!on;
+  _todoLinkRefresh();
+}
+function _todoFinSet(field, value) {
+  const st = _todoLinkState();
+  if (field === 'method') {
+    st.finMethod = value;
+    if (st.finAccountId === undefined && typeof _pickDefaultFinancialAccountId === 'function') {
+      st.finAccountId = _pickDefaultFinancialAccountId(value) || '';
+    }
+  } else if (field === 'accountId') {
+    st.finAccountId = value;
+  } else if (field === 'typeId') {
+    st.finTypeId = value;
+  }
+}
+function _todoFormFinanceBoxHtml(st, form, values, hasCustomerTarget) {
+  if (!_todoCanRecordFinance() || !hasCustomerTarget) return '';
+  const fin = _todoFormFinanceAmounts(form, values);
+  const d = window._todoFormDraft || {};
+  const existingPkg = d.financePackageId != null && (_db.packages || []).some(p => String(p.id) === String(d.financePackageId));
+  const existingPay = d.financePaymentId != null && (_db.payments || []).some(p => String(p.id) === String(d.financePaymentId));
+  if (existingPkg || existingPay) {
+    const what = existingPkg && existingPay ? 'قرارداد و دریافتی' : existingPay ? 'دریافتی' : 'قرارداد';
+    return `<div style="display:flex;align-items:center;gap:6px;margin-top:6px;padding:6px 10px;border-radius:9px;font-size:11.5px;border:1px solid rgba(62,207,142,.28);background:rgba(62,207,142,.06);color:var(--green)">💰 ${what} این فرم قبلاً در مدیریت مالی ثبت شده ✓</div>`;
+  }
+  if (!fin.hasAny) return '';
+  const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
+  const fmt = n => (typeof fa === 'function' ? fa(Number(n).toLocaleString('en-US')) : String(n));
+  const fState = _todoFormFinanceState(st, form, values);
+  let title = '';
+  if (fin.totalAmount > 0 && fin.paidAmount > 0) {
+    title = `ثبت قرارداد ${fmt(fin.totalAmount)} ${cur} و دریافتی ${fmt(fin.paidAmount)} ${cur} در مدیریت مالی`;
+  } else if (fin.paidAmount > 0) {
+    title = `ثبت دریافتی ${fmt(fin.paidAmount)} ${cur} در مدیریت مالی`;
+  } else {
+    title = `ثبت قرارداد ${fmt(fin.totalAmount)} ${cur} در مدیریت مالی`;
+  }
+  const types = (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) && PKG_TYPES.length)
+    ? PKG_TYPES
+    : ((_db && Array.isArray(_db.package_types)) ? _db.package_types : []);
+  const methods = ['کارت به کارت', 'کارت‌خوان', 'نقدی', 'انتقال بانکی'];
+  const accounts = Array.isArray(_db?.financial_accounts) ? _db.financial_accounts : [];
+  const controls = fState.enabled ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+    ${fin.totalAmount > 0 && types.length ? `<select class="form-select" style="flex:1;min-width:110px;font-size:11.5px;padding:4px 8px;height:30px" aria-label="خدمت قرارداد" onchange="_todoFinSet('typeId', this.value)">${types.map(pt => `<option value="${escapeHtml(String(pt.id))}" ${String(pt.id) === String(fState.typeId) ? 'selected' : ''}>${escapeHtml(pt.label)}</option>`).join('')}</select>` : ''}
+    ${fin.paidAmount > 0 ? `<select class="form-select" style="flex:1;min-width:105px;font-size:11.5px;padding:4px 8px;height:30px" aria-label="روش پرداخت" onchange="_todoFinSet('method', this.value)">${methods.map(m => `<option value="${escapeHtml(m)}" ${m === fState.method ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}</select>` : ''}
+    ${fin.paidAmount > 0 && accounts.length && typeof financialAccountOptionsHtml === 'function' ? `<select class="form-select" style="flex:1;min-width:120px;font-size:11.5px;padding:4px 8px;height:30px" aria-label="حساب مالی" onchange="_todoFinSet('accountId', this.value)">${financialAccountOptionsHtml(fState.accountId || null)}</select>` : ''}
+  </div>` : '';
+  return `<div style="margin-top:6px;padding:7px 10px;border-radius:9px;font-size:12px;border:1px solid rgba(124,106,247,.32);background:rgba(124,106,247,.07)">
+    <label style="display:flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+      <input type="checkbox" ${fState.enabled ? 'checked' : ''} onchange="_todoFinToggle(this.checked)">
+      <span>💰 ${escapeHtml(title)}</span>
+    </label>
+    ${controls}
+  </div>`;
+}
+function _todoApplyFormFinance(t, collected) {
+  if (!t || !collected || !collected.form || !collected.finance || !collected.finance.enabled) return;
+  if (!_todoCanRecordFinance()) return;
+  const sid = Number(t.student_id);
+  const s = _todoCustomerById(sid);
+  if (!s) return;
+  const fin = _todoFormFinanceAmounts(collected.form, collected.form_values);
+  if (!fin.hasAny) return;
+  const hasPkg = t.form_package_id != null && (_db.packages || []).some(p => String(p.id) === String(t.form_package_id));
+  const hasPay = t.form_payment_id != null && (_db.payments || []).some(p => String(p.id) === String(t.form_payment_id));
+  if (s.archived && fin.paidAmount > 0 && _todoCanCreateCustomer()) {
+    try { window.api.students.setArchived({ id: sid, archived: false }); } catch (e) {}
+  }
+  const today = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : (typeof _formatJalali === 'function' && typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '');
+  const refLabel = String(t.title || collected.form?.name || 'رزرو').trim();
+  let pkgId = hasPkg ? t.form_package_id : null;
+  let createdPkg = false;
+  let createdPay = false;
+  if (fin.totalAmount > 0 && !hasPkg && window.api?.packages?.add) {
+    const typeId = collected.finance.typeId || _todoFormDefaultPackageTypeId(collected.form, t.title);
+    try {
+      const prevLen = (_db.packages || []).length;
+      window.api.packages.add({
+        student_id: sid,
+        type_id: typeId,
+        total_amount: fin.totalAmount,
+        initial_cost: 0,
+        current_payment: 0,
+        date: today,
+        note: `${fin.totalLabel || 'قرارداد'} — ${refLabel}`,
+      });
+      if ((_db.packages || []).length > prevLen) {
+        pkgId = _db.packages[_db.packages.length - 1].id;
+        t.form_package_id = pkgId;
+        createdPkg = true;
+      }
+    } catch (e) { console.warn('[TeamPulse] form package record failed:', e); }
+  }
+  if (fin.paidAmount > 0 && !hasPay && window.api?.payments?.add) {
+    const method = collected.finance.method || 'کارت به کارت';
+    const rawAcc = collected.finance.accountId;
+    const account_id = (rawAcc !== undefined && rawAcc !== null && String(rawAcc).trim() !== '') ? rawAcc : null;
+    try {
+      const prevLen = (_db.payments || []).length;
+      window.api.payments.add({
+        student_id: sid,
+        package_id: pkgId || null,
+        amount: fin.paidAmount,
+        date: today,
+        method,
+        account_id,
+        note: `${fin.paidLabel || 'بیعانه'} — ${refLabel}`,
+      });
+      if ((_db.payments || []).length > prevLen) {
+        t.form_payment_id = _db.payments[_db.payments.length - 1].id;
+        createdPay = true;
+      }
+    } catch (e) { console.warn('[TeamPulse] form payment record failed:', e); }
+  }
+  if (createdPkg || createdPay) {
+    t.form_finance_synced_at = new Date().toISOString();
+    const msg = createdPkg && createdPay
+      ? 'قرارداد و دریافتی در مدیریت مالی ثبت شد ✓'
+      : createdPay ? 'دریافتی در مدیریت مالی ثبت شد ✓' : 'قرارداد در مدیریت مالی ثبت شد ✓';
+    if (typeof showToast === 'function') showToast(msg, 'success');
+  }
 }
 // حالت افزودن فرد جدید: off | lead (بایگانی · نیازمند پیگیری) | customer (مستقیم به مشتریان)
 function _todoCustMode(state, form, values) {
@@ -9606,24 +9797,26 @@ function _todoLinkRefresh() {
   const phoneF = (d.form.fields || []).find(f => f.type === 'phone');
   const phone = phoneF ? (document.getElementById('todo-ff-' + phoneF.id)?.value || '') : '';
   const hasPhone = !!_todoPhoneKey(phone);
-  const s = hasPhone ? _todoFindCustomerByPhone(phone) : _todoCustomerById(d.linkedId);
+  const s = hasPhone ? _todoFindCustomerByPhone(phone) : (_todoCustomerById(d.linkedId) || (window._tpCustomerPick?.id != null ? _todoCustomerById(window._tpCustomerPick.id) : null));
+  const st = _todoLinkState();
+  const values = typeof _todoFormReadDom === 'function' ? _todoFormReadDom().values : {};
   const wrap = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:7px 10px;border-radius:9px;font-size:12px';
   if (s) {
     const convert = s.archived && _todoCanCreateCustomer()
       ? `<button type="button" class="tp-link-convert" onclick="_todoLinkConvert(${Number(s.id)})">✓ تبدیل به مشتری</button>`
       : `<span style="color:var(--text3);margin-right:auto">این کار به پرونده‌اش وصل می‌شود</span>`;
-    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span>${convert}</div>`);
+    const finHtml = _todoFormFinanceBoxHtml(st, d.form, values, true);
+    _tpSetLinkHtml(box, `<div style="${wrap};border:1px solid rgba(62,207,142,.3);background:rgba(62,207,142,.06)">👤 <b>${escapeHtml(_todoCustomerName(s))}</b><span style="color:var(--text3)">${escapeHtml(_todoCustomerKindLabel(s))}</span>${convert}</div>${finHtml}`);
     return;
   }
   if (hasPhone && _todoCanCreateCustomer()) {
-    const st = _todoLinkState();
-    const values = typeof _todoFormReadDom === 'function' ? _todoFormReadDom().values : {};
     const mode = _todoCustMode(st, d.form, values);
     const auto = !st.custMode && mode === 'customer';
     const opt = (m, label) => `<button type="button" class="${mode === m ? 'is-on' : ''}" aria-pressed="${mode === m}" onclick="_todoLinkSetMode('${m}')">${label}</button>`;
+    const finHtml = _todoFormFinanceBoxHtml(st, d.form, values, mode !== 'off');
     _tpSetLinkHtml(box, `<div class="tp-link-pick"><span class="tp-link-q">👤 فرد جدید است. اضافه شود به:</span>
       <span class="tp-link-seg" role="group">${opt('off', 'اضافه نشود')}${opt('lead', 'سرنخ · بایگانی')}${opt('customer', 'مشتری قطعی')}</span>
-      ${auto ? '<span class="tp-link-auto">چون بیعانه ثبت شده</span>' : ''}</div>`);
+      ${auto ? '<span class="tp-link-auto">چون بیعانه ثبت شده</span>' : ''}</div>${finHtml}`);
     return;
   }
   _tpSetLinkHtml(box, '');
@@ -9749,6 +9942,7 @@ function _tpCustomerPickSet(id) {
   }
   _tpCustomerPickRender();
   _tpCustomerSuggestRefresh();
+  if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
   if (document.getElementById('todo-quick')) _updateQuickTodoPreview();
   if (st.id == null && st.open) setTimeout(() => document.getElementById('tp-cust-q')?.focus(), 0);
 }
@@ -9897,6 +10091,7 @@ function _todoFormApply(t, collected) {
   t.form_values = collected.form_values;
   t.form_extra = collected.form_extra;
   if (typeof _todoApplyCustomerLink === 'function') _todoApplyCustomerLink(t, collected);
+  if (typeof _todoApplyFormFinance === 'function') _todoApplyFormFinance(t, collected);
 }
 
 
