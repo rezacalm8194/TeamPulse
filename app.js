@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe27fa30190';
+const TP_ASSET_V = 'tpbb2f2d8ee0';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -33141,7 +33141,16 @@ function _todoIsStaffAssignedTask(t) {
 function _todoIsMineScope(t) {
   if (!_todoBelongsToActiveAccount(t)) return false;
   if (_todoIsOwnAssigned(t)) return true;
-  if (_isTeamGuest() || _todoCurrentTeamMember()) return false;
+  if (_isTeamGuest()) {
+    if (!_todoIsStaffAssignedTask(t) && typeof _todoCanView === 'function' && _todoCanView(t)) return true;
+    const email = typeof _teamEmail === 'function' ? _teamEmail() : '';
+    if (email && typeof _teamPerm === 'function' && _teamPerm('todo_view_shared') &&
+        typeof _todoSharedWith === 'function' && _todoSharedWith(t).map(x => x.toLowerCase()).includes(email)) {
+      return true;
+    }
+    return false;
+  }
+  if (_todoCurrentTeamMember()) return false;
   return !_todoIsStaffAssignedTask(t);
 }
 
