@@ -4816,9 +4816,12 @@ function renderTodoList(options = {}) {
                   ? '<span class="tp-chip">اقدام</span>'
                   : '')
             : ''}
-          ${assigneeLabel?`<span class="tp-chip">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
+          ${assigneeLabel?`<span class="tp-chip" style="background:rgba(124,106,247,.14);color:var(--accent2)">👤 ${escapeHtml(assigneeLabel)}</span>`:''}
+          ${!assigneeLabel && Array.isArray(t.invited_names) && t.invited_names.length ? `<span class="tp-chip" style="background:rgba(124,106,247,.14);color:var(--accent2)">👥 ${escapeHtml(t.invited_names.join('، '))}</span>` : ''}
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
-          ${t.requires_report && t.requires_report !== 'none'?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
+          ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? `<span class="tp-chip">${t.done && Array.isArray(t.completion_answers) ? `📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}` : '📋 سوالات پایان کار'}</span>` : ''}
+          ${t.status === 'pending_approval' ? `<span class="tp-chip" style="color:var(--amber)">⏳ در انتظار تایید</span>${!_isTeamGuest() ? `<button type="button" class="tp-chip" style="color:var(--green);cursor:pointer;border:1px solid rgba(62,207,142,.35)" onclick="event.stopPropagation();_approveTodoCompletion(${Number(t.id)})">✓ تایید</button>` : ''}` : ''}
+          ${t.requires_report && t.requires_report !== 'none' && !(Array.isArray(t.completion_checklist) && t.completion_checklist.length) ?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
         ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
         ${_tpTodoFormChipsHtml(t)}
@@ -5457,7 +5460,8 @@ function _quickAddTodo(title, extra = null) {
 function _todoCompletionRequiresForm(t) {
   return !t.done && (
     t.requires_report === 'required' || t.requires_report === 'optional' ||
-    t.requires_attachment === 'required' || t.requires_attachment === 'optional'
+    t.requires_attachment === 'required' || t.requires_attachment === 'optional' ||
+    (Array.isArray(t.completion_checklist) && t.completion_checklist.length > 0)
   );
 }
 
@@ -5607,14 +5611,108 @@ function _undoTodoTick(t) {
 }
 
 
+const _TODO_DEFAULT_COMPLETION_CHECKLIST = [
+  { id: 'c1', text: 'به‌موقع پیش مشتری حاضر شدم', required: true },
+  { id: 'c2', text: 'کار طبق توافق و با کیفیت انجام شد', required: true },
+  { id: 'c3', text: 'توضیحات یا نکات بعدی به مشتری داده شد', required: false },
+  { id: 'c4', text: 'مبلغ باقیمانده تسویه شد', required: false },
+];
+function _todoCompletionChecklistDefaults() {
+  const saved = Array.isArray(_db?.todo_completion_checklist) ? _db.todo_completion_checklist : null;
+  const list = saved && saved.length ? saved : _TODO_DEFAULT_COMPLETION_CHECKLIST;
+  return list.filter(x => x && String(x.text || '').trim()).map((x, i) => ({
+    id: String(x.id || ('c' + (i + 1))),
+    text: String(x.text || '').trim(),
+    required: !!x.required,
+  }));
+}
+function _todoCompletionSummaryHtml(t) {
+  const answers = Array.isArray(t?.completion_answers) ? t.completion_answers : [];
+  const report = String(t?.staff_report || '').trim();
+  const att = String(t?.report_attachment_name || '').trim();
+  if (!answers.length && !report && !att) return '';
+  const listHtml = answers.length ? `<div style="display:grid;gap:4px;margin-bottom:${report || att ? '8px' : '0'}">${answers.map(a =>
+    `<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${a.checked ? 'var(--green)' : 'var(--text3)'}"><span>${a.checked ? '✓' : '○'}</span><span>${escapeHtml(a.text || '')}</span></div>`
+  ).join('')}</div>` : '';
+  const reportHtml = report ? `<div style="font-size:12px;color:var(--text2);line-height:1.8">${escapeHtml(report)}</div>` : '';
+  const attHtml = att ? `<div style="font-size:11px;color:var(--text3);margin-top:4px">📎 پیوست: ${escapeHtml(att)}</div>` : '';
+  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}</div></details>`;
+}
+function _approveTodoCompletion(id) {
+  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
+  const t = (_db?.todos || []).find(x => String(x.id) === String(id));
+  if (!t) return;
+  t.status = 'completed';
+  t.approved_at = new Date().toISOString();
+  t.approved_by = _sbUser?.id || 'owner';
+  t.updated_at = t.approved_at;
+  _todoAddHistory(t, 'approved', 'pending_approval', 'completed');
+  _save(true, { scheduleServerSync: false });
+  void _syncTodoDelta(t, 'edit');
+  showToast('انجام کار تأیید نهایی شد ✓', 'success');
+  renderTodoList({ skipMaintenance: true });
+}
+function _openCompletionChecklistEditor() {
+  const items = _todoCompletionChecklistDefaults();
+  const rowHtml = (x) => `<div class="tp-cc-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+    <input class="form-input tp-cc-text" value="${escapeHtml(x.text || '')}" placeholder="متن سوال یا مورد چک‌لیست…" style="flex:1;min-width:0">
+    <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer"><input type="checkbox" class="tp-cc-req" ${x.required ? 'checked' : ''}> الزامی</label>
+    <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px" onclick="this.closest('.tp-cc-row').remove()" title="حذف">✕</button>
+  </div>`;
+  openModal('⚙️ تنظیم سوالات پایان کار همکاران', `
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">این سوالات هنگام تیک زدن کار توسط همکار نمایش داده می‌شود. موارد «الزامی» باید حتماً تیک بخورند.</div>
+    <div id="tp-cc-editor-list">${items.map(rowHtml).join('')}</div>
+    <button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="_addCompletionChecklistRow()">+ افزودن سوال جدید</button>
+  `, [
+    { label: 'ذخیره سوالات', cls: 'btn-primary', action: '_saveCompletionChecklistEditor()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+function _addCompletionChecklistRow() {
+  const list = document.getElementById('tp-cc-editor-list');
+  if (!list) return;
+  list.insertAdjacentHTML('beforeend', `<div class="tp-cc-row" style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+    <input class="form-input tp-cc-text" value="" placeholder="متن سوال یا مورد چک‌لیست…" style="flex:1;min-width:0">
+    <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);white-space:nowrap;cursor:pointer"><input type="checkbox" class="tp-cc-req"> الزامی</label>
+    <button type="button" class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px" onclick="this.closest('.tp-cc-row').remove()" title="حذف">✕</button>
+  </div>`);
+  const rows = list.querySelectorAll('.tp-cc-text');
+  rows[rows.length - 1]?.focus();
+}
+function _saveCompletionChecklistEditor() {
+  const rows = [...document.querySelectorAll('#tp-cc-editor-list .tp-cc-row')].map((row, idx) => ({
+    id: 'c' + (idx + 1),
+    text: String(row.querySelector('.tp-cc-text')?.value || '').trim(),
+    required: !!row.querySelector('.tp-cc-req')?.checked,
+  })).filter(x => x.text);
+  _db.todo_completion_checklist = rows;
+  _save(true, { urgent: true });
+  closeModal();
+  showToast('سوالات پایان کار ذخیره شد ✓', 'success');
+}
+
 function _openTodoCompletionReport(id) {
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
+  const checklist = Array.isArray(t.completion_checklist) ? t.completion_checklist : [];
+  const prevById = new Map((Array.isArray(t.completion_answers) ? t.completion_answers : []).map(a => [String(a.id), !!a.checked]));
+  const checklistHtml = checklist.length ? `<div style="margin-bottom:12px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg2)">
+    <div style="font-size:12px;font-weight:700;color:var(--text);margin-bottom:8px">📋 چک‌لیست پایان کار</div>
+    <div style="display:grid;gap:8px" id="todo-completion-checklist">${checklist.map(item => `
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer">
+        <input type="checkbox" class="todo-cc-cb" data-cc-id="${escapeHtml(String(item.id))}" data-cc-req="${item.required ? '1' : '0'}" ${prevById.get(String(item.id)) ? 'checked' : ''} style="width:17px;height:17px;accent-color:var(--green)">
+        <span>${escapeHtml(item.text || '')}${item.required ? ' <b style="color:var(--red)">*</b>' : ''}</span>
+      </label>`).join('')}
+    </div>
+  </div>` : '';
+  const assignee = _todoAssigneeLabel(t) || (Array.isArray(t.invited_names) && t.invited_names.length ? t.invited_names.join('، ') : '');
   openModal('ثبت نتیجه کار', `
-    <div style="font-size:13px;color:var(--text2);line-height:1.8;margin-bottom:10px">${escapeHtml(t.title || '')}</div>
-    <label class="form-label">گزارش انجام کار ${t.requires_report === 'required' ? '*' : ''}</label>
-    <textarea class="form-input" id="todo-completion-report" rows="4" placeholder="نتیجه انجام کار را بنویس...">${escapeHtml(t.staff_report || '')}</textarea>
-    <label class="form-label" style="margin-top:10px">فایل یا تصویر</label>
+    <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:4px">${escapeHtml(t.title || '')}</div>
+    ${assignee ? `<div style="font-size:11.5px;color:var(--text3);margin-bottom:10px">👤 همکار: ${escapeHtml(assignee)}</div>` : '<div style="margin-bottom:8px"></div>'}
+    ${checklistHtml}
+    <label class="form-label">گزارش و توضیحات انجام کار ${t.requires_report === 'required' ? '*' : ''}</label>
+    <textarea class="form-input" id="todo-completion-report" rows="3" placeholder="نتیجه انجام کار، وضعیت مشتری یا نکات مهم را بنویس...">${escapeHtml(t.staff_report || '')}</textarea>
+    <label class="form-label" style="margin-top:10px">تصویر یا فایل پیوست ${t.requires_attachment === 'required' ? '*' : '(اختیاری)'}</label>
     <input class="form-input" id="todo-completion-file" type="file" ${t.requires_attachment === 'required' ? 'required' : ''}>
   `, [
     {label:'ثبت و تکمیل', cls:'btn-primary', action:`_submitTodoCompletionReport(${id})`},
@@ -5626,6 +5724,19 @@ function _openTodoCompletionReport(id) {
 function _submitTodoCompletionReport(id) {
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
+  const checklist = Array.isArray(t.completion_checklist) ? t.completion_checklist : [];
+  if (checklist.length) {
+    const cbs = [...document.querySelectorAll('#todo-completion-checklist .todo-cc-cb')];
+    const answers = checklist.map(item => {
+      const el = cbs.find(c => c.getAttribute('data-cc-id') === String(item.id));
+      return { id: String(item.id), text: item.text, required: !!item.required, checked: !!el?.checked };
+    });
+    const missingReq = answers.find(a => a.required && !a.checked);
+    if (missingReq) { showToast(`لطفاً مورد الزامی «${missingReq.text}» را تیک بزنید`, 'error'); return; }
+    t.completion_answers = answers;
+    t.completion_answered_at = new Date().toISOString();
+    t.completion_answered_by = _sbUser?.name || _teamEmail() || 'local';
+  }
   const report = document.getElementById('todo-completion-report')?.value.trim() || '';
   const fileInput = document.getElementById('todo-completion-file');
   if (t.requires_report === 'required' && !report) { showToast('ثبت گزارش برای این کار الزامی است', 'error'); return; }
@@ -7900,12 +8011,17 @@ function _todoCreateMetaFromForm() {
   const assignee = forOwner ? null : (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
   let visibility = document.getElementById('todo-visibility')?.value || (forOwner ? 'team' : (assignee ? 'assignee' : 'private'));
   if (forOwner && (visibility === 'private' || visibility === 'assignee')) visibility = 'team';
+  const invitedNames = (window._tpQuickInvitees || []).map(x => String(x.name || x.phone || x.email || '').trim()).filter(Boolean);
+  const useChecklist = !!(window._tpQuickChecklistOn || document.getElementById('todo-use-completion-checklist')?.checked);
+  const rawReqReport = document.getElementById('todo-requires-report')?.value || 'none';
   return {
     repeat, weekdays, remindMin, dateJalali, time, durationMin, priority, category, goalId,
     mainTodayRank, syncGcal, assignee, ownStaff, forOwner, visibility, note,
-    requires_report: document.getElementById('todo-requires-report')?.value || 'none',
+    requires_report: useChecklist && rawReqReport === 'none' ? 'optional' : rawReqReport,
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
+    completion_checklist: useChecklist ? _todoCompletionChecklistDefaults() : [],
+    invited_names: invitedNames,
   };
 }
 
@@ -7936,6 +8052,8 @@ function _buildTodoRecord(meta, fields) {
     requires_report: meta.requires_report,
     requires_attachment: meta.requires_attachment,
     requires_approval: meta.requires_approval,
+    ...(Array.isArray(meta.completion_checklist) && meta.completion_checklist.length ? { completion_checklist: meta.completion_checklist } : {}),
+    ...(Array.isArray(meta.invited_names) && meta.invited_names.length ? { invited_names: meta.invited_names } : {}),
     owner_id: _todoActiveOwnerId() || 'local-owner',
     created_by: _sbUser?.id || 'local-owner',
     created_by_name: _sbUser?.name || '',
@@ -7974,6 +8092,7 @@ async function _commitNewTodos(created, relatedRankChanged) {
     if (newTodo.sync_gcal && newTodo.date_jalali) _gcal.upsertEvent(newTodo);
   });
   closeModal();
+  window._tpQuickChecklistOn = undefined;
   if ((window._tpQuickInvitees || []).length) setTimeout(() => { _tpQuickSendInvites(created); }, 600);
   const ownerCreated = typeof _isTeamGuest === 'function' && _isTeamGuest() && created.length && created.every(t => !t.assignee_id && !t.staff_id && !t.assignee_email);
   const ownerName = ownerCreated && typeof _todoEmployerLabel === 'function' ? (_todoEmployerLabel() || 'مدیر') : 'مدیر';
@@ -8112,7 +8231,8 @@ function _openTodoReadonly(id) {
       ${(typeof _isTeamGuest === 'function' && _isTeamGuest() && _todoEmployerLabel()) ? `<div><b style="color:var(--text)">کارفرما:</b> 🏢 ${escapeHtml(_todoEmployerLabel())}</div>` : ''}
       <div><b style="color:var(--text)">تاریخ:</b> ${DateService.disp(_todoScheduledDate(t) || '')} ${t.time ? ' · ' + escapeHtml(_todoTimeRangeLabel(t)) : ''}</div>
       <div><b style="color:var(--text)">وضعیت:</b> ${escapeHtml(t.status || (t.done ? 'completed' : 'pending'))}</div>
-      ${t.staff_report ? `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05)"><summary style="cursor:pointer;font-weight:800;color:var(--green)">گزارش انجام کار</summary><div style="margin-top:7px">${escapeHtml(t.staff_report)}</div></details>` : ''}
+      ${_todoCompletionSummaryHtml(t)}
+      ${t.status === 'pending_approval' && !_isTeamGuest() ? `<div><button type="button" class="btn btn-primary btn-sm" onclick="closeModal();_approveTodoCompletion(${Number(t.id)})">✓ تأیید نهایی انجام کار</button></div>` : ''}
       ${_todoSubtasks(t).length ? `<div><b style="color:var(--text)">ریزکارها:</b></div>${_todoSubtasksBlockHtml(t)}` : ''}
     </div>
   `, [{label:'بستن', cls:'btn-ghost', action:'closeModal()'}]);
@@ -8295,7 +8415,11 @@ function openEditTodo(id) {
             </div>
           </div>
           <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-requires-approval" onchange="_refreshTodoExtraSummary()" ${t.requires_approval?'checked':''} style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
-          ${t.staff_report ? `<div style="margin-top:10px;padding:9px;border-radius:9px;background:rgba(62,207,142,.07);border:1px solid rgba(62,207,142,.22);font-size:12px;color:var(--text2);line-height:1.8"><b style="color:var(--green)">گزارش انجام کار:</b><br>${escapeHtml(t.staff_report)}</div>` : ''}
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-use-completion-checklist" ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> سوالات پایان کار هنگام تیک زدن</label>
+            ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
+          </div>
+          ${_todoCompletionSummaryHtml(t)}
           <div style="margin-top:10px;font-size:11px;padding:7px 10px;border-radius:8px;
             background:${'Notification' in window && Notification.permission==='granted'?'rgba(62,207,142,.1)':'rgba(251,191,36,.1)'};
             color:${'Notification' in window && Notification.permission==='granted'?'var(--green)':'var(--amber)'}">
@@ -8686,6 +8810,9 @@ async function updateTodo(id) {
     requires_report: document.getElementById('todo-requires-report')?.value || 'none',
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
+    completion_checklist: document.getElementById('todo-use-completion-checklist')?.checked
+      ? (Array.isArray(t.completion_checklist) && t.completion_checklist.length ? t.completion_checklist : _todoCompletionChecklistDefaults())
+      : [],
     date_jalali: dateJalali, scheduled_date: dateJalali, scheduledDate: dateJalali, time, duration_min: durationMin, repeat, weekdays,
     priority, category: category2, main_today_rank: normalizedMainTodayRank, goal_id: goalId2 ? +goalId2 : null, remind_min: remindMin,
     subtasks,
@@ -11276,7 +11403,24 @@ function _tpQuickInviteBoxHtml() {
   const picked = window._tpQuickInvitees || [];
   const pickedKeys = new Set(picked.map(x => x.account_id || x.phone || x.email));
   const contacts = (typeof _tpShared === 'object' ? _tpShared.contacts || [] : []).filter(c => !pickedKeys.has(c.account_id)).slice(0, 8);
+  const activeStaffId = String(document.getElementById('todo-assignee')?.value || '');
+  const teamStaff = (!_isTeamGuest() ? (_db?.staff || []).filter(s => s && staffIsPersonnel(s) && !s.ended_at && !s.archived) : []);
+  const staffHtml = teamStaff.length ? `<div style="margin-bottom:8px">
+    <div style="font-size:11px;color:var(--text3);margin-bottom:5px">واگذاری به همکار تیم:</div>
+    <div class="tp-share-contacts">${teamStaff.map(s => {
+      const on = activeStaffId === String(s.id);
+      const fullName = `${s.name || ''} ${s.lname || ''}`.trim() || s.email || 'همکار';
+      return `<button type="button" class="tp-share-contact${on ? ' is-picked' : ''}" onclick="_tpQuickAssignStaff('${escapeHtml(String(s.id))}')"><span class="tp-share-avatar">${escapeHtml(fullName.charAt(0))}</span><span>${escapeHtml(fullName)}</span><b>${on ? '✓' : '+'}</b></button>`;
+    }).join('')}</div>
+  </div>` : '';
+  const hasPartner = !!activeStaffId || picked.length > 0;
+  const checklistHtml = hasPartner ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px;padding:6px 8px;border-radius:8px;background:rgba(124,106,247,.08);border:1px solid rgba(124,106,247,.22);font-size:11.5px">
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" ${window._tpQuickChecklistOn ? 'checked' : ''} onchange="window._tpQuickChecklistOn=this.checked"><span>📋 سوالات پایان کار هنگام تیک زدن</span></label>
+    ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto;font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
+  </div>` : '';
   return `<div class="tp-qo-invite-box">
+    ${staffHtml}
+    ${checklistHtml}
     ${picked.length ? `<div class="tp-share-contacts">${picked.map((x, i) => `<button type="button" class="tp-share-contact is-picked" onclick="_tpQuickRemoveInvitee(${i})"><span>${escapeHtml(x.name || x.phone || x.email)}</span><b>×</b></button>`).join('')}</div>` : ''}
     ${contacts.length ? `<div class="tp-share-contacts">${contacts.map(c => `<button type="button" class="tp-share-contact" onclick="_tpQuickAddContact('${_tpSharedIdArg(c.account_id)}')"><span class="tp-share-avatar">${escapeHtml((c.name || '؟').trim().charAt(0))}</span><span>${escapeHtml(c.name)}</span><b>+</b></button>`).join('')}</div>` : ''}
     <div class="tp-qo-invite-row">
@@ -11286,12 +11430,33 @@ function _tpQuickInviteBoxHtml() {
     <div class="tp-share-hint">بعد از ذخیره، دعوت برای این‌ها می‌رود. فقط برای کار یک‌باره.</div>
   </div>`;
 }
+function _tpQuickAssignStaff(staffId) {
+  const sel = document.getElementById('todo-assignee');
+  if (!sel) return;
+  const next = String(sel.value) === String(staffId) ? '' : String(staffId);
+  sel.value = next;
+  if (next) {
+    const vis = document.getElementById('todo-visibility');
+    if (vis && vis.value === 'private') vis.value = 'assignee';
+    if (window._tpQuickChecklistOn === undefined) window._tpQuickChecklistOn = true;
+  }
+  if (typeof _onTodoAddAssigneeChange === 'function') _onTodoAddAssigneeChange();
+  _tpQuickRenderInvite();
+}
 function _tpQuickRenderInvite() {
   const box = document.getElementById('tp-qo-invite-box');
   if (box) box.innerHTML = window._tpQuickInviteOpen ? _tpQuickInviteBoxHtml() : '';
   const chip = document.getElementById('tp-qo-invite');
   const n = (window._tpQuickInvitees || []).length;
-  if (chip) { chip.classList.toggle('is-on', !!n || !!window._tpQuickInviteOpen); chip.textContent = '👥 همکار' + (n ? ' (' + fa(n) + ')' : ''); }
+  const activeStaffId = String(document.getElementById('todo-assignee')?.value || '');
+  const staff = activeStaffId ? (_db?.staff || []).find(s => String(s.id) === activeStaffId) : null;
+  const staffName = staff ? (`${staff.name || ''} ${staff.lname || ''}`.trim() || staff.email || '') : '';
+  if (chip) {
+    chip.classList.toggle('is-on', !!n || !!staffName || !!window._tpQuickInviteOpen);
+    chip.textContent = staffName
+      ? ('👥 ' + staffName + (n ? ' +' + fa(n) : ''))
+      : ('👥 همکار' + (n ? ' (' + fa(n) + ')' : ''));
+  }
 }
 async function _tpQuickToggleInvite() {
   window._tpQuickInviteOpen = !window._tpQuickInviteOpen;
@@ -11305,6 +11470,7 @@ function _tpQuickAddContact(accountId) {
   const c = (_tpShared.contacts || []).find(x => x.account_id === accountId);
   if (!c) return;
   window._tpQuickInvitees = (window._tpQuickInvitees || []).concat([{ account_id: c.account_id, name: c.name }]);
+  if (window._tpQuickChecklistOn === undefined) window._tpQuickChecklistOn = true;
   _tpQuickRenderInvite();
 }
 function _tpQuickAddTyped() {
@@ -11316,6 +11482,7 @@ function _tpQuickAddTyped() {
   else { const ph = raw.replace(/\D/g, '').replace(/^98/, '0').replace(/^9/, '09'); if (/^09\d{9}$/.test(ph)) x = { phone: ph }; }
   if (!x) return showToast('شماره موبایل یا ایمیل درست نیست', 'error');
   window._tpQuickInvitees = (window._tpQuickInvitees || []).concat([x]);
+  if (window._tpQuickChecklistOn === undefined) window._tpQuickChecklistOn = true;
   _tpQuickRenderInvite();
   setTimeout(() => document.getElementById('tp-qo-invite-input')?.focus(), 0);
 }
@@ -11327,6 +11494,7 @@ function _tpQuickRemoveInvitee(i) {
 async function _tpQuickSendInvites(created) {
   const list = (window._tpQuickInvitees || []).slice();
   window._tpQuickInvitees = [];
+  window._tpQuickChecklistOn = undefined;
   if (!list.length || typeof _tpShareEnsureTask !== 'function') return;
   const todos = (created || []).filter(t => !t.repeat || t.repeat === 'none');
   if (!todos.length) return showToast('دعوت همکار فقط برای کار یک‌باره است', 'error');
