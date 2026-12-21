@@ -181,6 +181,10 @@ function hardDeleteWorkspace(db, ownerAccountId, workspaceId, deps) {
     if (hasTable(db, 'user_data_versions')) {
       db.prepare('DELETE FROM user_data_versions WHERE account_id=?').run(storageKey);
     }
+    if (hasTable(db, 'todo_feedback_surveys')) {
+      db.prepare('DELETE FROM todo_feedback_surveys WHERE account_id=? AND workspace_id=?')
+        .run(ownerAccountId, workspaceId);
+    }
     deleteWorkspaceDocument(db, storageKey);
     deleteStoredFiles(db, storageDriver, { ownerAccountId, workspaceId });
     return true;
