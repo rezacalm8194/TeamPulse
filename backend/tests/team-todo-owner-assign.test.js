@@ -283,3 +283,51 @@ test('app.css styles .todo-tab-badge with logical CSS properties', () => {
   assert.match(snippet, /margin-inline-start:/);
   assert.doesNotMatch(snippet, /margin-left:|margin-right:|padding-left:|padding-right:/);
 });
+
+test('team guest sees permitted owner tasks and explicitly shared tasks in _todoIsMineScope', () => {
+  let perms = new Set(['todo_view_assigned', 'todo_manage_staff']);
+  let allowedCats = ['general', 'clients'];
+  const ctx = vm.createContext({
+    _isTeamGuest: () => true,
+    _teamPerm: (p) => perms.has(p),
+    _teamEmail: () => 'hasti@example.test',
+    _teamTodoCategories: () => allowedCats,
+    _todoBelongsToActiveAccount: () => true,
+    _todoIsOwnAssigned: (t) => String(t?.assignee_id || '') === '12',
+    _todoCurrentTeamMember: () => ({ email: 'hasti@example.test', staff_id: 12 }),
+  });
+
+  vm.runInContext(extractFn(appJs, '_todoSharedWith'), ctx);
+  vm.runInContext(extractFn(appJs, '_todoCanView'), ctx);
+  vm.runInContext(extractFn(appJs, '_todoIsStaffAssignedTask'), ctx);
+  vm.runInContext(extractFn(appJs, '_todoIsMineScope'), ctx);
+
+  const ownerWorkTask = { id: 1, title: 'بهار و دوستش', assignee_id: null, assignee_email: '', category: 'general' };
+  const ownerClientTask = { id: 2, title: 'مشتری با زارا', assignee_id: null, assignee_email: '', category: 'clients' };
+  const ownerPersonalTask = { id: 3, title: 'کار شخصی مدیر', assignee_id: null, assignee_email: '', category: 'personal' };
+  const ownTask = { id: 4, title: 'کار هستی', assignee_id: 12, category: 'personal' };
+  const otherStaffTask = { id: 5, title: 'کار همکار دیگر', assignee_id: 15, category: 'general' };
+  const sharedOtherStaffTask = { id: 6, title: 'کار مشترک', assignee_id: 15, shared_with: ['hasti@example.test'], category: 'general' };
+
+  // Teammate with todo_manage_staff sees owner's tasks in allowed categories, not personal or other staff's tasks.
+  assert.equal(ctx._todoIsMineScope(ownerWorkTask), true);
+  assert.equal(ctx._todoIsMineScope(ownerClientTask), true);
+  assert.equal(ctx._todoIsMineScope(ownerPersonalTask), false);
+  assert.equal(ctx._todoIsMineScope(ownTask), true);
+  assert.equal(ctx._todoIsMineScope(otherStaffTask), false);
+
+  // Assistant with todo_view_clients + todo_view_shared sees owner's client tasks & explicitly shared tasks.
+  perms = new Set(['todo_view_assigned', 'todo_view_clients', 'todo_view_shared']);
+  allowedCats = ['clients'];
+  assert.equal(ctx._todoIsMineScope(ownerClientTask), true);
+  assert.equal(ctx._todoIsMineScope(ownerWorkTask), false);
+  assert.equal(ctx._todoIsMineScope(sharedOtherStaffTask), true);
+
+  // Basic staff without team/client/shared view perms still only sees own assigned tasks.
+  perms = new Set(['todo_view_assigned', 'todo_create_self']);
+  allowedCats = ['clients', 'general'];
+  assert.equal(ctx._todoIsMineScope(ownerWorkTask), false);
+  assert.equal(ctx._todoIsMineScope(ownerClientTask), false);
+  assert.equal(ctx._todoIsMineScope(sharedOtherStaffTask), false);
+  assert.equal(ctx._todoIsMineScope(ownTask), true);
+});
