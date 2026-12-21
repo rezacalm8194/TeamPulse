@@ -66,7 +66,7 @@ function queueFixture() {
   return { context, db, state, target, search };
 }
 
-test('hides search, filters and sorting only on a completely empty cheque page', () => {
+test('keeps the four direction categories visible without counts on an empty cheque page', () => {
   const { context: c, db, target, search } = queueFixture();
   const [payment] = db.payments;
   db.payments = [];
@@ -75,12 +75,17 @@ test('hides search, filters and sorting only on a completely empty cheque page',
   assert.equal(search.hidden, true);
   assert.match(target.innerHTML, /ثبت اولین چک/);
   assert.match(target.innerHTML, /هنگام ثبت چک دریافتی یا از ردیف همان چک/);
-  assert.doesNotMatch(target.innerHTML, /cheque-time-|cheque-direction-|cheque-queue-sort/);
+  assert.equal((target.innerHTML.match(/id="cheque-direction-/g) || []).length, 4);
+  assert.ok(target.innerHTML.indexOf('cheque-direction-all') < target.innerHTML.indexOf('ثبت اولین چک'));
+  assert.doesNotMatch(target.innerHTML, /cheque-time-|cheque-queue-direction-count|cheque-queue-sort/);
   db.payments = [payment];
   c.renderChequeQueueResults('no matching cheque');
   assert.equal(search.hidden, false);
   assert.match(target.innerHTML, /چکی برای این فیلتر پیدا نشد/);
-  assert.match(target.innerHTML, /class="cheque-queue-direction-row"><div class="chip-bar"[^>]*>[\s\S]*?<\/div>\s*<select[^>]*id="cheque-queue-sort"/);
+  assert.ok(target.innerHTML.indexOf('cheque-direction-in') < target.innerHTML.indexOf('cheque-time-pending'));
+  assert.match(target.innerHTML, /id="cheque-direction-in"[^>]*>دریافتی <span[^>]*>1<\/span>/);
+  assert.doesNotMatch(target.innerHTML, /id="cheque-direction-out"[^>]*>پرداختی <span/);
+  assert.match(target.innerHTML, /class="cheque-queue-chip-groups">[\s\S]*?<\/div>\s*<select[^>]*id="cheque-queue-sort"/);
   const rules = read('app.css').match(/^\.cheque-queue-direction-row[^{]*\{[^}]+\}/gm).join('\n');
   assert.match(rules, /display:\s*flex;[^}]*flex-wrap:\s*wrap/);
   assert.doesNotMatch(rules, /\b(?:left|right)\b/);
@@ -118,6 +123,8 @@ test('renders combined time, direction, month and search filters and hides all a
   const list = () => target.innerHTML.split('<article class="cheque-queue-row">').slice(1).join('');
   c.renderChequeQueueResults();
   assert.match(target.innerHTML, /cheque-month-2027-09/);
+  assert.match(target.innerHTML, /id="cheque-direction-all"[^>]*>همه <span[^>]*>9<\/span>/);
+  assert.match(target.innerHTML, /id="cheque-direction-handoff"[^>]*>واگذارشده <span[^>]*>2<\/span>/);
   c.filterChequeQueueMonth('2027-01');
   c.filterChequeQueueDirection('out');
   c.filterChequeQueue('week');

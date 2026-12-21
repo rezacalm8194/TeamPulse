@@ -8081,8 +8081,15 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .receipt-later { color: var(--text2); }
 .reminder-note { display: block; margin-top: 2px; font-size: 11px; color: var(--text3); }
 .reminder-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.cheque-queue:has(.cheque-queue-top) { padding: 0 0 14px; }
-.cheque-queue-top { border-bottom: 0; padding-bottom: 0; }
+.cheque-queue:has(.cheque-queue-top) { padding-block: 0 14px; padding-inline: 0; }
+.cheque-queue-top {
+  flex-wrap: wrap;
+  border-block-end: 0;
+  padding-block: 14px 6px;
+}
+.cheque-queue-top .title-wrap { flex: 1 1 180px; min-inline-size: 0; }
+.cheque-queue-top .title { margin-block: 0; font-size: 15px; }
+.cheque-queue-add-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .cheque-queue-row { padding-inline: 16px; }
 .cheque-month-timeline {
   min-inline-size: 0;
@@ -8127,10 +8134,27 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 }
 .cheque-month-card strong { color: var(--text); }
 .cheque-month-card[aria-pressed="true"] { border-color: var(--green); background: var(--bg3); }
-.cheque-queue-chip-groups { display: grid; gap: 6px; min-inline-size: 0; }
-.cheque-queue-direction-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-inline-size: 0; }
-.cheque-queue-direction-row .chip-bar { flex: 0 1 auto; flex-wrap: wrap; order: 0; }
-.cheque-queue-direction-row .cheque-queue-sort { flex: 0 1 auto; max-inline-size: 100%; }
+.cheque-queue-direction-row {
+  display: flex;
+  flex-wrap: wrap;
+  margin-block: 0;
+  margin-inline: 0;
+  padding-block: 5px 8px;
+  padding-inline: 16px;
+}
+.cheque-queue-direction-count { margin-inline-start: 2px; opacity: .8; }
+.cheque-queue-filters { flex-wrap: wrap; gap: 6px; padding-block: 7px; }
+.cheque-queue-chip-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-inline-size: 0; }
+.cheque-queue-chip-groups .chip-bar { flex-wrap: wrap; margin-block: 0; margin-inline: 0; }
+.cheque-queue-sort {
+  inline-size: auto;
+  max-inline-size: 100%;
+  min-block-size: 32px;
+  padding-block: 3px;
+  padding-inline: 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
 .cheque-sayad-urgent {
   display: inline-block;
   margin-block-start: 4px;
