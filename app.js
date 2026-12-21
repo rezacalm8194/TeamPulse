@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpcb7bb3a6ab';
+const TP_ASSET_V = 'tpe5dcf2dc42';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -25237,11 +25237,23 @@ function initAmountHints() {
 // ── UI helpers ────────────────────────────────────────────────────────────────
 function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses'].includes(page); }
 function _financeNavHtml() {
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='transactions'?'tools':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'cheques':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'?'tools':'';
+  const canSeeCheques = typeof _teamCan !== 'function' || _teamCan('payments');
+  const pendingCheques = canSeeCheques ? _pendingChequesCount() : 0;
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
-  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
+  const chequeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 15h3m4 0 1.5 1.5L18 14"/></svg>';
+  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main">
+    <button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>
+    <button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button>
+    <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button>
+    ${canSeeCheques ? `<button type="button" class="finance-nav-btn ${active==='cheques'?'active':''}" ${active==='cheques'?'aria-current="page"':''} onclick="openFinanceDestination('cheques')">
+      <span class="finance-nav-cheque-icon"><span class="finance-icon">${chequeIcon}</span><span class="finance-nav-cheque-count" id="finance-nav-cheque-count" title="چک‌های در جریان" ${pendingCheques ? '' : 'hidden'}>${pendingCheques ? fa(pendingCheques) : ''}</span></span>
+      <span class="finance-nav-title">چک‌ها</span>
+    </button>` : ''}
+    <button type="button" class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button>
+  </div></nav>`;
 }
 function _pendingChequesCount() {
   const incoming = (_db.payments || []).filter(p => p?.cheque && Number(p.cheque.status) === 0).length;

@@ -7,6 +7,7 @@ const vm = require('vm');
 const root = path.resolve(__dirname, '..', '..');
 const appSource = fs.readFileSync(path.join(root, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
 const extraSource = fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8').replace(/\r\n/g, '\n');
+const financeSource = fs.readFileSync(path.join(root, 'app-finance.js'), 'utf8').replace(/\r\n/g, '\n');
 const todosSource = fs.readFileSync(path.join(root, 'app-todos.js'), 'utf8').replace(/\r\n/g, '\n');
 const cssSource = fs.readFileSync(path.join(root, 'app.css'), 'utf8').replace(/\r\n/g, '\n');
 
@@ -59,7 +60,7 @@ test('staff page has direct pay button, collapsible paid reminders, payslip moda
   assert.match(cssSource, /\.card-masked\s*\{[\s\S]*?white-space:\s*nowrap/);
 });
 
-test('finance nav keeps 4 crisp single-row tabs and finance tools computes live stats', () => {
+test('finance nav fits the available tabs on one row and finance tools computes live stats', () => {
   const navFn = extractFunction(appSource, '_financeNavHtml');
   assert.match(navFn, /openFinanceDestination\('overview'\)/);
   assert.match(navFn, /openFinanceDestination\('income'\)/);
@@ -67,7 +68,10 @@ test('finance nav keeps 4 crisp single-row tabs and finance tools computes live 
   assert.doesNotMatch(navFn, /openFinanceDestination\('staff'\)/);
   assert.match(navFn, /openFinanceTools\(\)/);
   assert.doesNotMatch(navFn, /openFinancialAccounts\(\)/);
-  assert.match(cssSource, /\.finance-nav-main\s*\{\s*display:\s*grid;\s*grid-template-columns:\s*repeat\(4,/);
+  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\)/);
+  const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn|cheque-count)\s*\{[^}]*\}/gm).join('\n');
+  assert.match(navRules, /padding-inline:/);
+  assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
   assert.match(appSource, /ورودی سریع و دفترکل/);
   assert.match(appSource, /تحلیل و برنامه‌ریزی/);
   assert.match(appSource, /عملیات پایان دوره/);
@@ -94,6 +98,49 @@ test('finance nav keeps 4 crisp single-row tabs and finance tools computes live 
   assert.match(meta['حساب‌های مالی'], /12,500,000/);
   assert.match(meta['تراکنش‌ها'], /4 مورد/);
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
+});
+
+test('finance nav activates Cheques separately and shows the permitted pending count', () => {
+  const sb = vm.createContext({
+    currentPage: 'payments',
+    _paymentsTab: 'cheques',
+    _teamCan: () => true,
+    _moduleEnabled: () => true,
+    _db: {
+      payments: [{ cheque: { status: 0 } }, { cheque: { status: 1 } }],
+      expenses: [
+        { cheque: { status: '0' }, source: 'supplier_payment' },
+        { cheque: { status: 0 }, source: 'supplier_payment', cheque_handoff: { payment_id: 1 } },
+      ],
+    },
+    fa: String,
+  });
+  vm.runInContext(['_financeNavHtml', '_pendingChequesCount'].map(name => extractFunction(appSource, name)).join('\n'), sb);
+  const nav = () => sb._financeNavHtml();
+  assert.equal((nav().match(/<button/g) || []).length, 5);
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+aria-current="page"[^>]+openFinanceDestination\('cheques'\)/);
+  assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceDestination\('income'\)/);
+  assert.match(nav(), /id="finance-nav-cheque-count"[^>]*>2<\/span>/);
+  sb._paymentsTab = 'reminders';
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('income'\)/);
+  sb._teamCan = permission => permission === 'payments';
+  assert.match(nav(), /id="finance-nav-cheque-count"[^>]*>1<\/span>/);
+  sb._db.payments = [];
+  assert.match(nav(), /id="finance-nav-cheque-count"[^>]* hidden><\/span>/);
+  sb._teamCan = () => false;
+  assert.equal((nav().match(/<button/g) || []).length, 4);
+  assert.doesNotMatch(nav(), /openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
+  delete sb._teamCan;
+  assert.match(nav(), /openFinanceDestination\('cheques'\)/);
+});
+
+test('standalone Cheques drops income subtabs while keeping both existing shortcuts', () => {
+  const queue = extractFunction(financeSource, 'renderChequeQueue');
+  assert.match(queue, /cheque-queue-results/);
+  assert.match(queue, /_pendingChequesCount\(\)/);
+  assert.doesNotMatch(queue, /accountCustomerTabsHtml|reminderViewTabsHtml/);
+  assert.match(extractFunction(financeSource, 'reminderViewTabsHtml'), /tab\('cheques',/);
+  assert.match(extractFunction(appSource, 'openFinanceTools'), /openFinanceDestination\('cheques'\)/);
 });
 
 test('_tpTodoOverlapIds detects overlapping time blocks (including Persian digits) without relying on global _tpHm', () => {

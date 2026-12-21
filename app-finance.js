@@ -432,12 +432,10 @@ function filterChequeQueueMonth(month) {
 
 async function renderChequeQueue() {
   updateTopbarActions('');
-  setContent(`${accountCustomerTabsHtml('cheques')}
-    <section class="table-card cheque-queue">
+  setContent(`<section class="table-card cheque-queue">
       <div class="table-header payments-history-header sales-header cheque-queue-top">
         <div class="tp-list-search-source"><input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
           value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)"></div>
-        ${reminderViewTabsHtml('cheques')}
         <button type="button" class="btn btn-primary btn-sm sales-add" onclick="openGeneralPaymentModal(true)">+ ${_invoiceText('چک دریافتی', 'Incoming cheque')}</button>
         ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${_invoiceText('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
       </div>
@@ -450,7 +448,15 @@ async function renderChequeQueue() {
     if (target) target.innerHTML = '<div class="empty">بارگیری کامل نشد. <button class="btn btn-ghost btn-sm" onclick="renderPayments()">تلاش دوباره</button></div>';
     return;
   }
-  if (currentPage === 'payments' && _paymentsTab === 'cheques') renderChequeQueueResults();
+  if (currentPage === 'payments' && _paymentsTab === 'cheques') {
+    const badge = document.getElementById('finance-nav-cheque-count');
+    if (badge) {
+      const count = _pendingChequesCount();
+      badge.hidden = count === 0;
+      badge.textContent = count ? fa(count) : '';
+    }
+    renderChequeQueueResults();
+  }
 }
 
 function chequeHandoffHistoryHtml(expense, customer, supplier) {
