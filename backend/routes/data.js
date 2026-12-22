@@ -1673,14 +1673,25 @@ router.get('/:accountId', auth, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+const staffPush = require('../utils/staffPush')({
+  db, canAccessWorkspace, getTeamGrant,
+  async loadStaff(owner, workspaceId) {
+    const key = workspaceStorageKey(owner, workspaceId);
+    const meta = await loadWorkspaceMetaAsync(db, key);
+    if (!meta) return [];
+    const data = meta.layout === 'parts' ? (await loadDocumentPartsAsync(db, key, ['staff'])).data : JSON.parse(meta.serialized);
+    return data.staff || [];
+  },
+});
+
 router.createStaffGuideRouter = () => {
   const guideRouter = express.Router();
-  require('./staffGuide')(guideRouter, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync });
+  require('./staffGuide')(guideRouter, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync, staffPush });
   return guideRouter;
 };
 
 router.createFeedbackRouter = () => require('./feedback')({
-  db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant,
+  db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, staffPush,
   isActive(owner, workspace) {
     return workspaceExists(owner, workspace) && !isAccountTrashed(db, owner) &&
       !!db.prepare('SELECT 1 FROM accounts WHERE id=? AND is_active=1').get(owner);

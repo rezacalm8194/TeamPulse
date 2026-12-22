@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1f09182249';
+const TP_ASSET_V = 'tpa44b7064d5';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -34387,6 +34387,10 @@ function _handlePushReceivedInApp(payload) {
   const title = String(payload?.title || 'یادآور TeamPulse').trim();
   const body = String(payload?.body || '').trim();
   const tag = String(payload?.tag || payload?.data?.tag || 'tp-push').trim() || 'tp-push';
+  // صفحه‌ای که از قبل باز است هم درخواست یا پاسخ تازه را نشان بدهد.
+  const kind = payload?.data?.kind;
+  if (kind === 'staff-request' && currentPage === 'staff' && typeof _refreshStaffRequests === 'function') void _refreshStaffRequests();
+  if (kind === 'staff-answer' && currentPage === 'my-page' && typeof _loadMyRequests === 'function' && _myPage) void _loadMyRequests(_myPage);
 
   if (!_appWindowIsForeground()) {
     _notify(title, {
@@ -34426,6 +34430,7 @@ function _showLaptopInAppPush(title, body, data) {
     }
     el.remove();
     if (data?.kind === 'todo') _openTodoListFromNotification(data.todoId);
+    else if (/^staff-(request|answer|feedback)$/.test(data?.kind)) _homeNavigate(data.kind === 'staff-answer' ? 'my-page' : 'staff');
   });
   document.body.appendChild(el);
   setTimeout(() => { if (el.isConnected) el.remove(); }, 14000);

@@ -26,7 +26,7 @@ function cleanRequest(body) {
   return { kind, date: `${y}/${m.padStart(2, '0')}/${d.padStart(2, '0')}`, from, to, reason };
 }
 
-module.exports = (router, { db, auth, scope, memberContext, nameOf }) => {
+module.exports = (router, { db, auth, scope, memberContext, nameOf, staffPush }) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS staff_requests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,7 +106,9 @@ module.exports = (router, { db, auth, scope, memberContext, nameOf }) => {
     if (pending.length >= MAX_PENDING) return res.status(409).json({ error: 'too_many_pending' });
     const { lastInsertRowid } = insert.run(owner, ws.workspaceId, String(person.id), nameOf(person), email,
       item.kind, item.date, item.from, item.to, item.reason, new Date().toISOString());
-    return res.status(201).json(view(ctx, find.get(owner, ws.workspaceId, Number(lastInsertRowid))));
+    const row = find.get(owner, ws.workspaceId, Number(lastInsertRowid));
+    void staffPush?.requestCreated(row);
+    return res.status(201).json(view(ctx, row));
   }));
 
   router.patch('/api/staff/requests/:id', auth, route((req, res, ctx) => {
@@ -120,7 +122,9 @@ module.exports = (router, { db, auth, scope, memberContext, nameOf }) => {
     if (!decide.run(status, text(manager_note, 300), new Date().toISOString(), String(req.user.id), row.id, String(from)).changes) {
       return res.status(409).json({ error: 'already_decided' });
     }
-    return res.json(view(ctx, byId(req, ctx)));
+    const decided = byId(req, ctx);
+    if (decided && decided.status !== row.status) void staffPush?.requestDecided(decided);
+    return res.json(view(ctx, decided || row));
   }));
 
   router.delete('/api/staff/requests/:id', auth, route((req, res, ctx) => {

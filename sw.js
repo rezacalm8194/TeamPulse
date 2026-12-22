@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v1f09182249';
+const CACHE = 'team-pulse-static-va44b7064d5';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
@@ -477,7 +477,10 @@ async function focusOrOpenApp(targetUrl = '/app', navigateExisting = true, newWi
   const clientList = await clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of clientList) {
     if (client.url.includes('/app') && 'focus' in client) {
-      if (navigateExisting && 'navigate' in client && client.url !== absoluteUrl) await client.navigate(absoluteUrl);
+      // پنجره‌ای که هنوز زیر کنترل این Service Worker نیست navigate را رد می‌کند؛ آن‌وقت پنجره تازه باز می‌شود.
+      if (navigateExisting && 'navigate' in client && client.url !== absoluteUrl) {
+        try { await client.navigate(absoluteUrl); } catch (_) { break; }
+      }
       await client.focus();
       return client;
     }
@@ -527,7 +530,8 @@ self.addEventListener('notificationclick', event => {
     : null;
   const newWindowUrl = doneUrl || (isTodoKind && viewIds.length
     ? '/app?notif_view=' + viewIds.map(encodeURIComponent).join(',') + '#todolist'
-    : null);
+    // بدون shortcut، اگر آخرین صفحه همان باشد برنامه آن را «باز شدن دوباره» می‌بیند و به فهرست کارها می‌رود.
+    : /^\/app#[\w-]+$/.test(targetUrl) ? targetUrl.replace('#', '?shortcut=1#') : null);
   event.waitUntil(
     // پنجره‌ی باز برنامه ری‌لود نمی‌شود (پیام از دست می‌رفت)؛ خود برنامه به کار می‌رود.
     focusOrOpenApp(targetUrl, !isTodoKind, newWindowUrl).then(client => {
