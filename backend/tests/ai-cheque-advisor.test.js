@@ -238,6 +238,68 @@ test('click flow: permission, consent, complete data, then only the anonymous su
   assert.match(partial.html, /تلاش دوباره/);
 });
 
+test('hand-over ids stay in the local map and never reach the summary', () => {
+  const payments = [{ ...receipt(987654, 1, 60000000, 5), student_id: 1 }];
+  const { summaryText, handoffs } = build({ payments, expenses: [{ ...payment(876543, 11, 62000000, 8) }] });
+  assert.deepEqual(plain(handoffs), [{ customer: 'C1', supplier: 'S1', amount: '60,000,000', due: dayText(5), paymentId: 987654, supplierId: '11' }]);
+  assert.doesNotMatch(summaryText, /987654|876543|paymentId|supplierId/);
+  assert.match(fn(ai, 'openChequeAdvisor'), /JSON\.stringify\(\{ summary_text: payload\.summaryText \}\)/);
+});
+
+const PAIRS = [
+  { customer: 'C1', supplier: 'S1', amount: '60,000,000', due: '1405/10/08', paymentId: 5, supplierId: '11' },
+  { customer: 'C1', supplier: 'S1', amount: '9,000,000', due: '1405/10/20', paymentId: 6, supplierId: '11' },
+  { customer: 'C1', supplier: 'S1', amount: '9,000,000', due: '1405/11/20', paymentId: 7, supplierId: '11' },
+  { customer: 'C2', supplier: 'S2', amount: '60,000,000', due: '1405/10/08', paymentId: 8, supplierId: '12' },
+];
+
+test('hand-over button appears only for one exact cheque and supplier, and only with permission', () => {
+  const ctx = vm.createContext({ escapeHtml: String });
+  load(ctx, app, ['enDigits', 'fa']);
+  load(ctx, ai, ['_chequeAdvisorText', '_chequeAdvisorHandoff', '_chequeAdvisorHtml']);
+  const find = (title, detail = '') => ctx._chequeAdvisorHandoff({ title, detail }, PAIRS)?.paymentId;
+  assert.equal(find('واگذاری چک C1 به S1', 'مبلغ ۶۰٬۰۰۰٬۰۰۰'), 5);
+  assert.equal(find('خرج چک C2', 'مبلغ 60,000,000 برای S2'), 8);
+  assert.equal(find('واگذاری چک C1 به S1', 'مبلغ 9,000,000 سررسید ۱۴۰۵/۱۱/۲۰'), 7);
+  for (const [title, detail] of [
+    ['واگذاری چک C1 به S1', 'بدون مبلغ'], ['واگذاری چک C1 به S1', 'مبلغ 9,000,000'], ['واگذاری چک C1 به S1', 'مبلغ 61,000,000'],
+    ['واگذاری چک C1 به S2', 'مبلغ 60,000,000'], ['واگذاری چک C1 و C2 به S1', 'مبلغ 60,000,000'], ['واگذاری چک C1', 'مبلغ 60,000,000'],
+    ['واگذاری چک C11 به S1', 'مبلغ 60,000,000'], ['پیگیری C1 و S1', 'مبلغ 60,000,000'],
+  ]) assert.equal(find(title, detail), undefined, title + detail);
+
+  const body = { risk_level: 'low', summary: 'x', bottlenecks: [],
+    actions: [{ title: 'واگذاری چک C1 به S1', detail: 'مبلغ 60,000,000', priority: 'high' }, { title: 'پیگیری صیاد', detail: 'y', priority: 'low' }] };
+  const html = allowed => { ctx.canWriteChequeSuppliers = () => allowed; return ctx._chequeAdvisorHtml(body, { codeToName: {}, handoffs: PAIRS, excluded: 0 }); };
+  assert.equal(html(true).match(/🔄 باز کردن فرم واگذاری/g).length, 1);
+  assert.match(html(true), /onclick="openChequeAdvisorHandoff\(5, 11\)"/);
+  assert.doesNotMatch(html(false), /openChequeAdvisorHandoff/);
+});
+
+test('hand-over button closes the analysis and opens the existing form without saving', async () => {
+  const run = async (cheque, allowed = true) => {
+    const calls = [];
+    const db = { payments: [{ id: 5, cheque }], expenses: [] };
+    const ctx = vm.createContext({ _db: db, canWriteChequeSuppliers: () => allowed, showToast: () => calls.push('toast'),
+      closeModal: () => calls.push('close'), openChequeHandoff: async (...args) => calls.push(args) });
+    load(ctx, finance, ['eligibleChequeHandoffs']);
+    load(ctx, ai, ['openChequeAdvisorHandoff']);
+    const before = JSON.stringify(db);
+    await ctx.openChequeAdvisorHandoff(5, 11);
+    assert.equal(JSON.stringify(db), before);
+    return plain(calls);
+  };
+  assert.deepEqual(await run({ status: 0 }), ['close', [5, 11]]);
+  assert.deepEqual(await run({ status: 1 }), ['toast']);
+  assert.deepEqual(await run({ status: 0, handoff_status: 'pending' }), ['toast']);
+  assert.deepEqual(await run({ status: 0 }, false), []);
+});
+
+test('privacy page explains the cheque analysis and cheque reading', () => {
+  const html = read('privacy.html');
+  assert.match(html, /«تحلیل هوشمند چک‌ها»[^<]*خلاصهٔ بی‌نام[^<]*بدون نام اشخاص، شماره تماس و شناسهٔ صیادی/);
+  assert.match(html, /خواندن چک از روی عکس یا پیامک[^<]*همان تصویر یا متن، با تأیید خودتان/);
+});
+
 test('route, button gates, privacy note and read-only flow are wired', () => {
   assert.match(read('backend/routes/ai.js'), /post\('\/cheque-advisor', auth, handle\(req => chequeAdvisor\(ai, req\.user, req\.body\)\)\)/);
   assert.match(app, /'openChequeAdvisor'[^\]]*\]\.forEach\(name => _tpLazyFor\('app-ai\.js', name\)\)/);
