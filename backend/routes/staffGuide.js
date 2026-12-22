@@ -164,6 +164,8 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
     } catch (error) { next(error); }
   });
 
+  require('./staffRequests')(router, { db, auth, scope, memberContext, nameOf });
+
   router.get('/api/staff/guide', auth, (req, res, next) => {
     try {
       const ctx = scope(req, res);

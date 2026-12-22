@@ -9851,6 +9851,12 @@ button.sup-kpi-card:hover, .sup-kpi-card.is-active { border-color: var(--primary
 .my-page-task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--text2)}
 .my-page .tp-chip{font:inherit;font-size:12px;border:1px solid transparent;border-radius:8px;background:none;padding-block:4px;padding-inline:9px}
 .my-page-late{color:var(--amber)}
+.staff-request-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.staff-request-title{overflow-wrap:anywhere;font-size:13.5px;line-height:1.9}
+.staff-request-title small{color:var(--text2);white-space:pre-line}
+.staff-requests-box .staff-guide-row{align-items:center}
+.staff-requests-box .staff-guide-row:last-child{border-block-end:0}
+.is-no{color:var(--red)}
 .my-page-ack{margin-block-start:14px}
 .my-page-ack .btn{inline-size:100%;justify-content:center;min-block-size:46px}
 .my-page-ack small{display:block;margin-block-start:8px;color:var(--text2);line-height:1.8}

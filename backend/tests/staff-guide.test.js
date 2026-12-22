@@ -19,7 +19,7 @@ function setup(t, layout = 'parts') {
   t.after(() => db.close());
   db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts VALUES('boss'),('other')");
   const routes = {};
-  const router = { get: (p, a, fn) => { routes['GET ' + p] = fn; }, post: (p, a, fn) => { routes['POST ' + p] = fn; } };
+  const router = { get: (p, a, fn) => { routes['GET ' + p] = fn; }, post: (p, a, fn) => { routes['POST ' + p] = fn; }, patch() {}, delete() {} };
   install(router, {
     db, auth: null,
     resolveWorkspace: req => ({ workspaceId: req.query.workspace || 'default', storageKey: 'k' }),

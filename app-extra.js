@@ -2858,6 +2858,7 @@ async function renderStaff() {
     </div>
   </div>
 
+  <div id="staff-requests">${_staffRequestsBoxHtml()}</div>
   <div class="table-card staff-accounts-table tbl-responsive">
     <div class="table-header">
       <div class="title-wrap">
@@ -3065,6 +3066,7 @@ async function renderStaff() {
 
   setContent(html);
   if (!_isTeamGuest()) { refreshStaffShifts(); void _refreshStaffGuideStates(); }
+  void _refreshStaffRequests();
 }
 
 // ── قوانین مجموعه و انتظارات (۱۴۰۵/۱۰/۰۱) ──────────────────────────────────────
@@ -3271,8 +3273,96 @@ async function saveStaffGuide() {
   }
 }
 
+// ── درخواست‌های مرخصی و هماهنگی، سمت مدیر (۱۴۰۵/۱۰/۰۱) ──────────────────────────
+let _staffRequests = null; // { scope, rows }
+
+async function _staffRequestCall(path, options, query = '') {
+  const response = await _apiFetch(`/api/staff/requests${path}?${_feedbackScope()}${query}`, options);
+  if (response.ok) return response.json();
+  const { error } = await response.json().catch(() => ({}));
+  throw new Error({
+    duplicate: 'همین درخواست قبلاً ثبت شده و منتظر بررسی است.',
+    too_many_pending: 'درخواست‌های بررسی‌نشده‌ات زیاد است؛ اول منتظر پاسخ مدیر بمان.',
+    already_decided: 'وضعیت این درخواست همین حالا عوض شده است.',
+    invalid_request: 'تاریخ، ساعت یا توضیح درست نیست.',
+  }[error] || (response.status === 404 ? 'این درخواست دیگر وجود ندارد.' : response.status === 403 ? 'برای این کار دسترسی نداری.' : 'انجام نشد. دوباره بزن.'));
+}
+function _staffRequestFail(error) {
+  showToast(error instanceof TypeError ? 'انجام نشد. اینترنت را بررسی کن و دوباره بزن.' : error.message, 'error');
+}
+
+function _staffRequestsBoxHtml() {
+  const rows = _staffRequests?.scope === _feedbackScope() ? _staffRequests.rows.filter(r => r.status === 'pending') : [];
+  if (!rows.length) return '';
+  const shown = rows.slice(0, 5);
+  return `<div class="detail-section staff-requests-box"><h3>📩 درخواست‌های در انتظار بررسی (${fa(rows.length)})</h3>
+    ${shown.map(r => `<div class="staff-guide-row"><div class="staff-request-title"><b>${escapeHtml(r.staff_name || 'پرسنل')}</b> · ${_staffRequestText(r)}</div>
+      ${r.own ? '<small>درخواست خودت؛ مدیر دیگری باید بررسی کند.</small>' : `<div class="staff-request-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="decideStaffRequest(${Number(r.id)},'approved')">✓ تأیید</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="decideStaffRequest(${Number(r.id)},'rejected')">✕ رد</button></div>`}</div>`).join('')}
+    ${rows.length > shown.length ? `<p class="staff-guide-hint" style="margin-block:8px 0">و ${fa(rows.length - shown.length)} درخواست دیگر</p>` : ''}</div>`;
+}
+
+function _paintStaffRequests() {
+  const box = document.getElementById('staff-requests');
+  if (box) box.innerHTML = _staffRequestsBoxHtml();
+}
+
+async function _refreshStaffRequests() {
+  try {
+    const scope = _feedbackScope();
+    const { rows } = await _staffRequestCall('');
+    if (scope !== _feedbackScope()) return;
+    _staffRequests = { scope, rows };
+    _paintStaffRequests();
+  } catch (e) { /* صفحه پرسنل بدون این بخش هم باید کار کند */ }
+}
+
+async function decideStaffRequest(id, status, from = 'pending') {
+  const approve = status === 'approved';
+  const note = await tpPrompt('پاسخ کوتاه برای پرسنل (اختیاری)', '', { title: approve ? 'تأیید درخواست' : 'رد درخواست', okText: approve ? '✓ تأیید شود' : '✕ رد شود' });
+  if (note === null) return;
+  const staffId = document.getElementById('staff-detail-requests')?.dataset.staff;
+  try {
+    await _staffRequestCall('/' + Number(id), { method: 'PATCH', body: JSON.stringify({ status, manager_note: note.slice(0, 300), from }) });
+    showToast(approve ? 'درخواست تأیید شد ✓' : 'درخواست رد شد', 'success');
+  } catch (e) { _staffRequestFail(e); }
+  await _refreshStaffRequests();
+  if (staffId) await _loadStaffRequestHistory(staffId);
+}
+
+async function removeStaffRequest(id) {
+  if (await tpConfirm('این درخواست برای همیشه حذف شود؟') !== true) return;
+  const staffId = document.getElementById('staff-detail-requests')?.dataset.staff;
+  try {
+    await _staffRequestCall('/' + Number(id), { method: 'DELETE' });
+    showToast('درخواست حذف شد', 'success');
+  } catch (e) { _staffRequestFail(e); }
+  await _refreshStaffRequests();
+  if (staffId) await _loadStaffRequestHistory(staffId);
+}
+
+// سابقه یک نفر در پنجره جزئیات؛ تا درخواستی نباشد چیزی نشان داده نمی‌شود.
+async function _loadStaffRequestHistory(staffId) {
+  const target = () => document.querySelector(`#staff-detail-requests[data-staff="${Number(staffId)}"]`);
+  if (!target()) return;
+  let rows;
+  try { ({ rows } = await _staffRequestCall('', {}, '&staff_id=' + encodeURIComponent(staffId))); } catch (e) { return; }
+  const el = target();
+  if (!el) return;
+  const approved = Object.entries(STAFF_REQUEST_KINDS)
+    .map(([kind, label]) => [label, rows.filter(r => r.kind === kind && r.status === 'approved').length]).filter(([, n]) => n);
+  el.innerHTML = !rows.length ? '' : `<div class="detail-section staff-requests-box"><h3>📩 مرخصی و هماهنگی</h3>
+    <p class="staff-guide-hint">تأییدشده: ${approved.length ? approved.map(([label, n]) => `${label} ${fa(n)}`).join(' · ') : 'هنوز هیچ'}</p>
+    ${rows.slice(0, 8).map(r => `<div class="staff-guide-row"><div class="staff-request-title">${_staffRequestText(r)}<br>${_staffRequestStatusHtml(r)}</div>
+      ${r.own ? '' : `<div class="staff-request-actions">
+        ${r.status !== 'approved' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="decideStaffRequest(${Number(r.id)},'approved','${r.status}')">تأیید</button>` : ''}
+        ${r.status !== 'rejected' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="decideStaffRequest(${Number(r.id)},'rejected','${r.status}')">رد</button>` : ''}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="removeStaffRequest(${Number(r.id)})" aria-label="حذف درخواست">🗑</button></div>`}</div>`).join('')}</div>`;
+}
+
 // ── «صفحهٔ من» برای پرسنل ─────────────────────────────────────────────────────
-let _myPage = null; // { scope, data, shift, feedback, html }
+let _myPage = null; // { scope, data, shift, feedback, requests, html }
 
 function _myPageExpectationsHtml(title, items, group) {
   if (!items.length) return '';
@@ -3281,6 +3371,91 @@ function _myPageExpectationsHtml(title, items, group) {
 }
 
 // ── «کار من» ──
+const STAFF_REQUEST_KINDS = { leave_day: 'مرخصی روزانه', leave_hour: 'مرخصی ساعتی', late: 'اعلام تأخیر', other: 'هماهنگی کاری' };
+
+function _staffRequestText(r) {
+  const time = r.kind === 'leave_hour' ? ` · از ${fa(r.from_time)} تا ${fa(r.to_time)}` : r.kind === 'late' && r.to_time ? ` · رسیدن ساعت ${fa(r.to_time)}` : '';
+  return `${STAFF_REQUEST_KINDS[r.kind] || ''} · ${escapeHtml(fa(DateService.disp(r.date_jalali)))}${escapeHtml(time)}${r.reason ? `<br><small>${escapeHtml(r.reason)}</small>` : ''}`;
+}
+
+function _staffRequestStatusHtml(r) {
+  const state = { approved: '<span class="staff-guide-state is-ok">✓ تأیید شد</span>', rejected: '<span class="staff-guide-state is-no">✕ رد شد</span>' }[r.status]
+    || '<span class="staff-guide-state is-wait">⏳ در انتظار بررسی</span>';
+  return `${state}${r.manager_note ? ` <small>پاسخ مدیر: ${escapeHtml(r.manager_note)}</small>` : ''}`;
+}
+
+function _myPageRequestsHtml(page) {
+  if (!page.data.person.id) return '';
+  const rows = (page.requests || []).slice(0, 5);
+  return `<section class="detail-section"><h3>📩 مرخصی و هماهنگی با مدیر</h3>
+    ${rows.length ? `<ul>${rows.map(r => `<li class="staff-request-title">${_staffRequestText(r)}<div class="staff-request-actions">${_staffRequestStatusHtml(r)}
+      ${r.status === 'pending' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelMyRequest(${Number(r.id)})">لغو</button>` : ''}</div></li>`).join('')}</ul>` : ''}
+    <button type="button" class="btn btn-ghost" onclick="openMyRequest()">+ ثبت درخواست</button></section>`;
+}
+
+function openMyRequest() {
+  openModal('📩 ثبت درخواست', `<div class="form-grid">
+    <div class="form-group full"><label class="form-label" for="sr-kind">نوع درخواست</label>
+      <select class="form-select" id="sr-kind" onchange="syncMyRequestForm()">${Object.entries(STAFF_REQUEST_KINDS).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></div>
+    <div class="form-group full">${calendarDateFieldHtml('sr-date', _todayJalaliStr(), 'تاریخ')}</div>
+    <div class="form-group" id="sr-from-box"><label class="form-label" for="sr-from">از ساعت</label><input class="form-input" id="sr-from" type="time" dir="ltr"></div>
+    <div class="form-group" id="sr-to-box"><label class="form-label" for="sr-to" id="sr-to-label">تا ساعت</label><input class="form-input" id="sr-to" type="time" dir="ltr"></div>
+    <div class="form-group full"><label class="form-label" for="sr-reason" id="sr-reason-label">توضیح کوتاه</label><textarea class="form-input" id="sr-reason" rows="3" maxlength="400"></textarea></div>
+  </div>`, [
+    { label: 'ارسال برای مدیر', cls: 'btn-primary', action: 'saveMyRequest()' },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+  syncMyRequestForm();
+}
+
+function syncMyRequestForm() {
+  const kind = document.getElementById('sr-kind').value;
+  document.getElementById('sr-from-box').style.display = kind === 'leave_hour' ? '' : 'none';
+  document.getElementById('sr-to-box').style.display = kind === 'leave_hour' || kind === 'late' ? '' : 'none';
+  document.getElementById('sr-to-label').textContent = kind === 'late' ? 'ساعت رسیدن (اختیاری)' : 'تا ساعت';
+  document.getElementById('sr-reason-label').textContent = kind === 'other' ? 'توضیح کوتاه' : 'توضیح کوتاه (اختیاری)';
+}
+
+async function saveMyRequest() {
+  const page = _myPage;
+  if (!page || page.sending) return;
+  const value = id => document.getElementById(id)?.value.trim() || '';
+  const body = { kind: value('sr-kind'), date_jalali: readCalendarDateField('sr-date'), from_time: value('sr-from'), to_time: value('sr-to'), reason: value('sr-reason') };
+  const problem = !body.date_jalali ? 'تاریخ را انتخاب کن'
+    : body.kind === 'leave_hour' && !(body.from_time && body.to_time) ? 'ساعت شروع و پایان مرخصی را وارد کن'
+    : body.kind === 'leave_hour' && body.from_time >= body.to_time ? 'ساعت پایان باید بعد از شروع باشد'
+    : body.kind === 'other' && !body.reason ? 'بنویس درباره چه چیزی هماهنگی لازم است' : '';
+  if (problem) { showToast(problem, 'error'); return; }
+  page.sending = true;
+  try {
+    await _staffRequestCall('', { method: 'POST', body: JSON.stringify(body) });
+    if (document.getElementById('sr-kind')) closeModal();
+    showToast('درخواست برای مدیر ثبت شد ✓', 'success');
+    await _loadMyRequests(page);
+  } catch (e) { _staffRequestFail(e); }
+  finally { page.sending = false; }
+}
+
+async function cancelMyRequest(id) {
+  const page = _myPage;
+  if (!page || await tpConfirm('این درخواست لغو شود؟', { okText: 'لغو درخواست', cancelText: 'نه' }) !== true) return;
+  try {
+    await _staffRequestCall('/' + Number(id), { method: 'DELETE' });
+    showToast('درخواست لغو شد', 'success');
+  } catch (e) { _staffRequestFail(e); }
+  await _loadMyRequests(page);
+}
+
+async function _loadMyRequests(page) {
+  try {
+    const response = await _apiFetch('/api/staff/requests?' + page.scope + '&mine=1');
+    if (!response.ok || _myPage !== page) return;
+    page.requests = (await response.json()).rows || [];
+    _paintMyPage();
+  } catch (e) {}
+}
+
 function _myPageClock(date) {
   const p = _timeZoneParts(new Date(date));
   return fa(`${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`);
@@ -3365,7 +3540,7 @@ function _myPageHtml(page) {
       ${roles ? `<div style="font-size:13.5px">نقش: ${escapeHtml(roles)}</div>` : ''}
       ${expectations || '<p class="staff-guide-hint">مدیر هنوز انتظاری برای تو ننوشته است.</p>'}
     </section>`;
-  const work = `<h2>کار من</h2>${_myPageShiftHtml(page)}${_myPageTasksHtml()}${_myPageFeedbackHtml(page.feedback)}`;
+  const work = `<h2>کار من</h2>${_myPageShiftHtml(page)}${_myPageTasksHtml()}${_myPageRequestsHtml(page)}${_myPageFeedbackHtml(page.feedback)}`;
   // تا قوانین تأیید نشده اول قوانین؛ بعد از آن «کار من» برای استفاده روزانه بالا می‌آید.
   return `<div class="my-page">${data.needs_ack ? guide + work : work + guide}</div>`;
 }
@@ -3408,7 +3583,7 @@ async function _loadMyPageWork(page) {
       if (response.ok) done('feedback', (await response.json()).byStaff?.[id] || null);
     } catch (e) {}
   })();
-  await Promise.all([shifts, feedback]);
+  await Promise.all([shifts, feedback, _loadMyRequests(page)]);
 }
 
 async function renderMyPage() {
@@ -4555,6 +4730,7 @@ async function openStaffDetail(id) {
   _scheduleFeedbackRefresh();
   openModal(`📊 جزئیات و عملکرد — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     <div data-feedback-staff="${Number(id)}" data-feedback-detail data-feedback-scope="${escapeHtml(_feedbackScope())}"></div>
+    <div id="staff-detail-requests" data-staff="${Number(id)}"></div>
     <div class="detail-section">
       <h3>اطلاعات پایه</h3>
       <div class="detail-row"><span class="detail-key">نقش‌ها</span><span class="detail-val">${(s.roles||[]).map(r=>{
@@ -4646,6 +4822,7 @@ async function openStaffDetail(id) {
   `, [
     { label: 'بستن', cls: 'btn-primary', action: 'closeModal()' },
   ]);
+  void _loadStaffRequestHistory(id);
 }
 
 async function openEditStaffPayment(id, staffId, name) {
