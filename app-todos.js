@@ -4859,7 +4859,7 @@ function renderTodoList(options = {}) {
     </div>`;
 
   const shiftStaff = _isTeamGuest() && _todoSessionStaff();
-  const shiftButton = shiftStaff ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
+  const shiftButton = shiftStaff && shiftStaff.work_mode !== 'project' ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
   let html = _todoTabsHtml() + shiftButton;
   // ۱۴۰۵/۰۹/۲۴: عنوان «امروز · تاریخ · انجام‌شده/کل» در همان ردیف ثابتِ دکمه‌های دسته می‌آید.
   if (_tpIsTodayView) {

@@ -23,7 +23,8 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
     finished TEXT, report TEXT, evidence TEXT)`).run();
   const columns = db.prepare('PRAGMA table_info(staff_shifts)').all().map(c => c.name);
   // corrected: when the manager last set the end; finished_original: what the staff member had recorded.
-  for (const name of ['corrected','finished_original']) {
+  // mode: 'remote' when it was started without a location and a selfie; empty for on-site.
+  for (const name of ['corrected','finished_original','mode']) {
     if (!columns.includes(name)) db.prepare(`ALTER TABLE staff_shifts ADD COLUMN ${name} TEXT`).run();
   }
   db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS one_active_shift ON staff_shifts(space,staff) WHERE finished IS NULL AND decision!='rejected'").run();
@@ -58,7 +59,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       if (!owner && (!grant?.staffId || String(grant.staffId) !== sid)) return deny();
       if (owner && action === 'overview') {
         const rows = db.prepare('SELECT staff,photo FROM staff_portraits WHERE space=?').all(space);
-        const latest = db.prepare('SELECT staff,started,finished,decision,corrected FROM staff_shifts WHERE id IN (SELECT MAX(id) FROM staff_shifts WHERE space=? GROUP BY staff)').all(space);
+        const latest = db.prepare('SELECT staff,started,finished,decision,corrected,mode FROM staff_shifts WHERE id IN (SELECT MAX(id) FROM staff_shifts WHERE space=? GROUP BY staff)').all(space);
         return res.json({ rows, latest });
       }
       if (!sid) return invalid();
@@ -67,6 +68,8 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       const data = meta.layout === 'parts' ? (await loadDocumentPartsAsync(db,space,['staff'])).data : JSON.parse(meta.serialized);
       const person = data.staff?.find(p => String(p.id) === sid && (p.person_type || 'personnel') === 'personnel');
       if (!person || (!owner && [false,0].includes(person.is_active))) return deny();
+      // Read from the owner's stored document: teammates cannot write staff rows, so nobody can exempt themselves.
+      const workMode = ['remote','project'].includes(person.work_mode) ? person.work_mode : 'onsite';
       const now = new Date().toISOString();
       const ok = result => result.changes ? res.json({ok:true}) : res.sendStatus(409);
       if (owner && action === 'portrait') {
@@ -74,11 +77,16 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
         return ok(db.prepare('INSERT OR REPLACE INTO staff_portraits(space,staff,photo) VALUES(?,?,?)').run(space,sid,photo));
       }
       if (action === 'list') {
-        const rows = db.prepare('SELECT id,started,decision,finished,reviewed,corrected FROM staff_shifts WHERE space=? AND staff=? AND (?=1 OR member=?) AND id<? ORDER BY id DESC LIMIT 21')
+        const rows = db.prepare('SELECT id,started,decision,finished,reviewed,corrected,mode FROM staff_shifts WHERE space=? AND staff=? AND (?=1 OR member=?) AND id<? ORDER BY id DESC LIMIT 21')
           .all(space,sid,Number(owner),member,Number(before)||Number.MAX_SAFE_INTEGER);
-        return res.json({rows:rows.slice(0,20),more:rows.length>20});
+        return res.json({rows:rows.slice(0,20),more:rows.length>20,workMode});
       }
       if (!owner && (action === 'checkLocation' || action === 'start')) {
+        if (workMode === 'project') return res.status(422).json({error:'noHours'});
+        if (workMode === 'remote') {
+          if (action === 'checkLocation') return res.json({ok:true});
+          return ok(db.prepare("INSERT OR IGNORE INTO staff_shifts(space,staff,member,started,mode) VALUES(?,?,?,?,'remote')").run(space,sid,member,now));
+        }
         const error = locationError(readSite(),req.body.point);
         if (error) return res.status(422).json({error});
         if (action === 'checkLocation') return res.json({ok:true});
@@ -87,10 +95,14 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       }
       if (!Number.isSafeInteger(id)) return invalid();
       if (action === 'detail') {
-        const row = db.prepare('SELECT id,started,selfie,decision,reviewed,finished,report,evidence,corrected,finished_original FROM staff_shifts WHERE space=? AND staff=? AND id=? AND (?=1 OR member=?)').get(space,sid,id,Number(owner),member);
+        const row = db.prepare('SELECT id,started,selfie,decision,reviewed,finished,report,evidence,corrected,finished_original,mode FROM staff_shifts WHERE space=? AND staff=? AND id=? AND (?=1 OR member=?)').get(space,sid,id,Number(owner),member);
         return row ? res.json(row) : deny();
       }
       if (owner && action === 'review' && ['approved','rejected'].includes(decision)) {
+        // A remote start proves nothing by itself: the manager approves the hours with the report in hand.
+        if (decision === 'approved' && db.prepare("SELECT 1 FROM staff_shifts WHERE space=? AND staff=? AND id=? AND mode='remote' AND finished IS NULL").get(space,sid,id)) {
+          return res.status(422).json({error:'remoteOpen'});
+        }
         return ok(db.prepare("UPDATE staff_shifts SET decision=?,reviewed=? WHERE space=? AND staff=? AND id=? AND decision='pending'").run(decision,now,space,sid,id));
       }
       if (owner && action === 'setFinish') {

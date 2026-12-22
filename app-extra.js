@@ -2706,6 +2706,19 @@ async function setStaffActive(id, active) {
   await renderStaff();
 }
 
+const STAFF_WORK_MODES = {
+  onsite: { label: 'حضوری', hint: 'برای شروع کار، موقعیت محل کار و سلفی لازم است.' },
+  remote: { label: 'دورکار ساعتی', hint: 'موقعیت و عکس لازم نیست. شروع و پایان را خودش می‌زند، گزارش کار می‌فرستد و شما ساعتش را تأیید می‌کنید.' },
+  project: { label: 'پروژه‌ای / فریلنسر', hint: 'ساعت ثبت نمی‌شود و دکمه شروع را نمی‌بیند. پرداخت از روی نقش‌ها و تعداد کار است.' },
+};
+function staffWorkMode(s) {
+  return STAFF_WORK_MODES[s?.work_mode] ? s.work_mode : 'onsite';
+}
+function _syncStaffWorkModeHint() {
+  const hint = document.getElementById('st-work-mode-hint');
+  if (hint) hint.textContent = STAFF_WORK_MODES[document.getElementById('st-work-mode')?.value]?.hint || '';
+}
+
 function staffPersonTypeLabel(s) {
   return staffIsPersonnel(s) ? 'پرسنل' : 'عضو';
 }
@@ -2886,7 +2899,7 @@ async function renderStaff() {
               <div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
           </div>
         </td>
-        <td data-label="نوع"><span class="tag" style="background:${staffIsPersonnel(s)?'rgba(124,106,247,.18)':'rgba(96,165,250,.16)'};color:${staffIsPersonnel(s)?'var(--accent2)':'#60a5fa'}">${staffPersonTypeLabel(s)}</span></td>
+        <td data-label="نوع"><span class="tag" style="background:${staffIsPersonnel(s)?'rgba(124,106,247,.18)':'rgba(96,165,250,.16)'};color:${staffIsPersonnel(s)?'var(--accent2)':'#60a5fa'}">${staffPersonTypeLabel(s)}</span>${staffIsPersonnel(s) && staffWorkMode(s) !== 'onsite' ? `<div style="font-size:11px;color:var(--text2);margin-top:4px">${STAFF_WORK_MODES[staffWorkMode(s)].label}</div>` : ''}</td>
         <td data-label="نقش‌ها" class="staff-role-cell"><div class="staff-role-cell-inner">${staffIsPersonnel(s) ? roleTags : '<span style="color:var(--text3)">عضو پرداختی</span>'}</div></td>
         <td data-label="شماره کارت">${cardMasked}</td>
         <td data-label="پرداختی ${curMonthName}"><span class="amount ${(s.paidThisMonthAmount||0)>0?'amount-paid':'amount-neutral'}">${fmt(s.paidThisMonthAmount||0)} ${_curShort()}</span></td>
@@ -3707,6 +3720,13 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
       <div class="form-group">
         ${calendarDateFieldHtml('st-start', s?.start_date || '', 'تاریخ شروع همکاری')}
       </div>
+      ${isPersonnel && !_isTeamGuest() ? `<div class="form-group full">
+        <label class="form-label" for="st-work-mode">نحوه کار</label>
+        <select class="form-select" id="st-work-mode" onchange="_syncStaffWorkModeHint()">
+          ${Object.entries(STAFF_WORK_MODES).map(([key, m]) => `<option value="${key}" ${staffWorkMode(s) === key ? 'selected' : ''}>${m.label}</option>`).join('')}
+        </select>
+        <div id="st-work-mode-hint" style="font-size:11px;color:var(--text2);line-height:1.8;margin-top:4px">${STAFF_WORK_MODES[staffWorkMode(s)].hint}</div>
+      </div>` : ''}
       <div class="form-group full">
         <label class="form-label">زمان پرداخت حقوق</label>
         <select class="form-select" id="st-payment-timing">
@@ -3932,6 +3952,7 @@ async function saveStaffNew() {
     salary: +(document.getElementById('st-salary')?.value||0),
     start_date: readCalendarDateField('st-start'),
     payment_timing: document.getElementById('st-payment-timing')?.value || 'end',
+    work_mode: document.getElementById('st-work-mode')?.value,
     repeat_months: +(document.getElementById('st-repeat')?.value||0),
     note: document.getElementById('st-note')?.value||'',
   });
@@ -3966,6 +3987,7 @@ async function saveStaffEdit(id) {
     salary: +(document.getElementById('st-salary')?.value||0),
     start_date: readCalendarDateField('st-start'),
     payment_timing: document.getElementById('st-payment-timing')?.value || 'end',
+    work_mode: document.getElementById('st-work-mode')?.value,
     note: document.getElementById('st-note')?.value||'',
     repeat_months: repeat, // pass to backend for reminder handling
   });

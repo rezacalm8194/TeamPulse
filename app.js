@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc3e5fc7618';
+const TP_ASSET_V = 'tp6bc1ff3881';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6117,7 +6117,7 @@ window.api = {
     add: (p)=>{
       const id=_nextId('staff');
       const paymentTiming=p.payment_timing==='start'?'start':'end';
-      _db.staff.push({id,name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||'',card_number:p.card_number||'',person_type:p.person_type||'personnel',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,start_date:p.start_date||'',payment_timing:paymentTiming,note:p.note||'',created_at:new Date().toISOString()});
+      _db.staff.push({id,name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||'',card_number:p.card_number||'',person_type:p.person_type||'personnel',work_mode:p.work_mode||'onsite',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,start_date:p.start_date||'',payment_timing:paymentTiming,note:p.note||'',created_at:new Date().toISOString()});
       const totalSalary=(p.salary||0)+(p.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const repeatMonths = p.repeat_months ?? 1;
       if(totalSalary>0&&p.start_date&&repeatMonths>0){const[jy,jm,jd]=_jalaliParse(p.start_date);const firstDue=paymentTiming==='start'?[jy,jm,jd]:_addMonths(jy,jm,jd,repeatMonths);_db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:id,title:'پرداخت حقوق',due_date_jalali:_formatJalali(...firstDue),repeat_months:repeatMonths,amount:totalSalary,done:false,notified_levels:[],created_at:new Date().toISOString()});}
@@ -6130,6 +6130,7 @@ window.api = {
       const paymentTiming=p.payment_timing==='start'?'start':'end';
       Object.assign(s,{name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||s.email||'',card_number:p.card_number||'',person_type:p.person_type||s.person_type||'personnel',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,payment_timing:paymentTiming,note:p.note||''});
       if(p.start_date)s.start_date=p.start_date;
+      if(p.work_mode)s.work_mode=p.work_mode;
       _stampStaffEdit(s);
       const totalSalary=(s.salary||0)+(s.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const er=_db.staff_reminders.find(r=>r.staff_id===s.id);
@@ -25036,7 +25037,7 @@ async function openWorksite() {
   try {
     const {site}=await shiftRequest('worksite');
     openModal('محدوده محل کار',`<form id="worksite-form" style="display:grid;gap:12px">
-      <p>این محدوده برای شروع فعالیت همه پرسنل این فضای کاری است. در محل کار موقعیت فعلی را بگیرید یا مختصات را وارد کنید.</p>
+      <p>این محدوده برای شروع فعالیت پرسنل حضوری این فضای کاری است. دورکارها و پروژه‌ای‌ها به آن نیاز ندارند. در محل کار موقعیت فعلی را بگیرید یا مختصات را وارد کنید.</p>
       <button type="button" class="btn btn-ghost">دریافت موقعیت فعلی</button>
       <label>عرض جغرافیایی<input class="form-input" dir="ltr" type="number" step="any" min="-90" max="90" required name="lat" value="${site?.lat??''}"></label>
       <label>طول جغرافیایی<input class="form-input" dir="ltr" type="number" step="any" min="-180" max="180" required name="lon" value="${site?.lon??''}"></label>
@@ -25082,7 +25083,7 @@ async function shiftRequest(action, staff, payload = {}) {
   if (url !== path()) throw Error('فضای کاری تغییر کرده است');
   if (res.status===422) {
     const {error}=await res.json();
-    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',finishBefore:'پایان باید بعد از شروع باشد',finishFuture:'ساعت پایان هنوز نرسیده است',finishLong:'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
+    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',noHours:'برای شما ثبت ساعت لازم نیست؛ همکاری شما پروژه‌ای است',remoteOpen:'ساعت دورکار را بعد از پایان و گزارش کار تأیید کنید',finishBefore:'پایان باید بعد از شروع باشد',finishFuture:'ساعت پایان هنوز نرسیده است',finishLong:'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
   }
   if (!res.ok) throw Error(({403:'دسترسی ندارید یا حساب به پرسنل متصل نیست',409:'وضعیت فعالیت تغییر کرده است. فهرست را دوباره باز کنید.',400:'نوع فایل یا مشخصات گزارش معتبر نیست',413:'حجم فایل زیاد است'})[res.status] || 'ارتباط با سرور برقرار نشد');
   return res.json();
@@ -25091,7 +25092,7 @@ async function shiftRequest(action, staff, payload = {}) {
 function shiftLabel(row) {
   const status = {pending:'در انتظار بررسی',approved:'تأیید شده',rejected:'رد شده'}[row.decision];
   const stamp = date => new Date(date).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'});
-  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) + (row.corrected ? ' (اصلاح مدیر)' : '') : '');
+  return (row.mode === 'remote' ? 'دورکار · ' : '') + 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) + (row.corrected ? ' (اصلاح مدیر)' : '') : '');
 }
 
 const SHIFT_LONG_MINUTES = 16 * 60;
@@ -25299,13 +25300,13 @@ async function openStaffShifts(staff, before) {
     if (!root.isConnected) return;
     const stat = (label, value) => `<div style="background:var(--bg3);border-radius:12px;padding:12px;text-align:center"><div style="font-size:12px;color:var(--text2)">${label}</div><strong>${value}</strong></div>`;
     root.innerHTML = `<strong>ساعت کار ${DateService.monthLabel(ym)}</strong>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${stat('روز حضور',fa(sum.days))}${stat('جمع ساعت تأییدشده',shiftDuration(sum.minutes))}</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${stat('روز کاری',fa(sum.days))}${stat('جمع ساعت تأییدشده',shiftDuration(sum.minutes))}</div>
       ${shiftMonthNotes(sum).map(note=>`<small style="color:var(--amber)">${note}</small>`).join('')}
       ${sum.rows.length?'':'<div style="color:var(--text2)">در این ماه فعالیتی ثبت نشده است.</div>'}`;
     for (const row of sum.rows) {
       const time = date => { const p=_timeZoneParts(new Date(date)); return fa(String(p.hour).padStart(2,'0'))+':'+fa(String(p.minute).padStart(2,'0')); };
       const state = {pending:' · در انتظار بررسی',rejected:' · رد شده'}[row.decision] || '';
-      button(`${DateService.dayMonth(shiftDay(row))} · ${row.finished?`از ${time(row.started)} تا ${time(row.finished)} · ${shiftDuration(shiftMinutes(row))}${row.corrected?' · اصلاح مدیر':''}`:`از ${time(row.started)} · بدون پایان`}${state}`,()=>detail(row.id,()=>report(ym)));
+      button(`${DateService.dayMonth(shiftDay(row))} · ${row.finished?`از ${time(row.started)} تا ${time(row.finished)} · ${shiftDuration(shiftMinutes(row))}${row.corrected?' · اصلاح مدیر':''}`:`از ${time(row.started)} · بدون پایان`}${row.mode==='remote'?' · دورکار':''}${state}`,()=>detail(row.id,()=>report(ym)));
     }
     button('ماه قبل',()=>report(DateService.shiftMonth(ym,-1),cache));
     if (!DateService.sameMonth(ym,DateService.currentMonth())) button('ماه بعد',()=>report(DateService.shiftMonth(ym,1),cache));
@@ -25343,12 +25344,15 @@ async function openStaffShifts(staff, before) {
       shiftRequest('detail',staff,{id}),
       guest ? null : shiftRequest('overview').then(({rows})=>rows.find(r=>String(r.staff)===String(staff))?.photo||'').catch(()=>null),
     ]);
+    const remote = row.mode==='remote';
     if (!root.isConnected) return;
     root.innerHTML='<strong>'+shiftLabel(row)+'</strong><div id="shift-faces"></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
-    find('shift-faces').innerHTML=shiftFacesHtml(!!portrait);
+    if (remote) find('shift-faces').innerHTML='<small style="color:var(--text2)">دورکار: بدون موقعیت و عکس شروع. ساعت را خود پرسنل اعلام کرده است.</small>';
+    else find('shift-faces').innerHTML=shiftFacesHtml(!!portrait);
     if (row.corrected) find('shift-faces').insertAdjacentHTML('beforebegin','<small style="color:var(--amber)">ساعت پایان را مدیر اصلاح کرده است. '+(row.finished_original?'پایان ثبت‌شده پرسنل: '+DateService.fromInstantTime(row.finished_original):'پرسنل پایان ثبت نکرده بود.')+'</small>');
-    find('shift-selfie').src=row.selfie;
-    if (portrait) find('shift-portrait').src=portrait;
+    if (!remote) find('shift-selfie').src=row.selfie;
+    if (remote) { /* no photos to compare */ }
+    else if (portrait) find('shift-portrait').src=portrait;
     else if (portrait==='') {
       find('shift-faces').insertAdjacentHTML('beforeend','<small style="color:var(--text2)">عکس پروفایل این پرسنل ثبت نشده است. با ثبت آن، اینجا کنار عکس شروع دیده می‌شود.</small>');
       button('ثبت عکس پروفایل',()=>openStaffModal(Number(staff)));
@@ -25368,8 +25372,9 @@ async function openStaffShifts(staff, before) {
       root.append(el);
     }
     if (!guest && row.decision==='pending') {
-      button('تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
-      button('رد شروع',async()=>{if(await tpConfirm('شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
+      if (remote && !row.finished) find('shift-faces').insertAdjacentHTML('beforeend','<div style="color:var(--amber)">هنوز تمام نشده است. بعد از پایان و گزارش کار می‌توانید تأییدش کنید.</div>');
+      else button(remote?'تأیید ساعت کار':'تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
+      button(remote?'رد ساعت کار':'رد شروع',async()=>{if(await tpConfirm(remote?'این ساعت کار رد شود؟':'شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
     }
     if (!guest && row.decision!=='rejected') button(row.finished?'اصلاح ساعت پایان':'ثبت پایان به‌جای پرسنل',()=>correctFinish(row,goBack));
     button(goBack===back?'بازگشت به فعالیت‌ها':'بازگشت به گزارش ماه',goBack);
@@ -25475,14 +25480,18 @@ async function openStaffShifts(staff, before) {
     button('بازگشت',back);
   }
   try {
-    const {rows,more}=await shiftRequest('list',staff,{before});
+    const {rows,more,workMode}=await shiftRequest('list',staff,{before});
     if(!root.isConnected) return;
     root.replaceChildren();
     if(before) button('آخرین فعالیت‌ها',back);
     else if(guest) {
       const active=rows.find(r=>!r.finished && r.decision!=='rejected');
       if(active) button('پایان فعالیت و گزارش کار',()=>finish(active.id),true);
-      else {
+      else if(workMode==='project') root.append('همکاری شما پروژه‌ای است و ثبت ساعت لازم ندارد.');
+      else if(workMode==='remote') {
+        root.append('شما دورکار هستید؛ موقعیت و عکس لازم نیست. در پایان، گزارش کارتان را بنویسید تا مدیر ساعت را تأیید کند.');
+        button('شروع کار',()=>save('start',{}),true);
+      } else {
         root.append('برای شروع، موقعیت فعلی شما با محدوده محل کار بررسی می‌شود. مختصات شما ذخیره نمی‌شود.');
         button('بررسی موقعیت و باز کردن دوربین',async()=>{
           await shiftRequest('checkLocation',staff,{point:await shiftPosition()});
@@ -25491,7 +25500,7 @@ async function openStaffShifts(staff, before) {
       }
     }
     if(!guest && rows.length) button('گزارش ساعت کار ماه',()=>report(DateService.currentMonth(),{rows:[],more:true}),true);
-    root.append(rows.length?'سوابق و گزارش‌ها':'هنوز فعالیتی ثبت نشده است');
+    root.append(rows.length?'سوابق و گزارش‌ها':(!guest && workMode==='project')?'همکاری این نفر پروژه‌ای است و ساعتش ثبت نمی‌شود.':'هنوز فعالیتی ثبت نشده است');
     rows.forEach(row=>button(shiftLabel(row),()=>detail(row.id)));
     if(more) button('فعالیت‌های قدیمی‌تر',()=>openStaffShifts(staff,rows.at(-1).id));
   } catch(e) {
