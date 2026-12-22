@@ -2785,7 +2785,7 @@ async function renderStaff() {
       try { await _tpEnsureChunk('app-todos.js'); } catch (e) {}
     }
     if (typeof _todosInit === 'function') _todosInit();
-    updateTopbarActions(`<button type="button" class="btn btn-primary btn-sm" onclick="_openQuickStaffChecklistFromFilter()">+ کار پرسنل</button><button type="button" class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`);
+    updateTopbarActions(`<button type="button" class="btn btn-ghost btn-sm todo-archive-btn" onclick="openTodoArchive()" title="بایگانی کارها" aria-label="بایگانی کارها">📦</button>`);
     const body = typeof _todoStaffDashboardHtml === 'function'
       ? `${typeof _todoCalendarResponsiveCss === 'function' ? _todoCalendarResponsiveCss() : ''}<div class="todo-calendar-shell">${_todoStaffDashboardHtml()}</div>`
       : '<div class="empty"><span>✅</span>بارگذاری کارهای پرسنل ممکن نشد</div>';
