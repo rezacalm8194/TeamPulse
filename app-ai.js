@@ -2711,10 +2711,11 @@ function _parseIranianChequeSms(text, accountCurrency = 'تومان') {
     end = match.index + match[0].length;
     const [y, m, d] = match.slice(1, 4).map(Number);
     if (m < 1 || m > 12 || d < 1 || d > jMonthLength(y, m)) continue;
-    // تاریخِ کنار ساعت یا برچسب «ثبت/صدور» زمان ارسال پیامک است، نه سررسید.
+    // تاریخِ کنار ساعت یا برچسب «ثبت/صدور» زمان ارسال پیامک است، نه سررسید؛
+    // «تا تاریخ …» هم در استعلام اعتبار صادرکننده، روز استعلام است.
     const due = /سر ?رسید/.test(label);
     if (!due && (/^[\s_،-]*(?:ساعت\s*)?\d{1,2}:\d{2}/.test(body.slice(end)) ||
-        /(?:ثبت|صدور|ارسال|استعلام|تایید|تأیید)[\s:]*$/.test(label))) continue;
+        /(?:ثبت|صدور|ارسال|استعلام|تایید|تأیید)[\s:]*$|(?<![آ-ی])تا\s+تاریخ[\s:]*$/.test(label))) continue;
     dates.push({
       value: [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/'),
       score: due ? 2 : /تاریخ|مورخ/.test(label) ? 1 : 0,
@@ -2751,12 +2752,24 @@ function _parseIranianChequeSms(text, accountCurrency = 'تومان') {
   const amount_raw = same ? best[0].value : 0;
   const rial = /ریال/.test(plain);
   const toman = /تومان/.test(plain);
-  const amount_unit = (same && best[0].unit) || (rial === toman ? 'unknown' : rial ? 'rial' : 'toman');
+  let amount_unit = (same && best[0].unit) || (rial === toman ? 'unknown' : rial ? 'rial' : 'toman');
+  // پیامک‌های ثبت، تأیید و انتقال 4040701701 واحد را نمی‌نویسند، ولی مبلغ صیاد به ریال است.
+  if (amount_raw && sayad_id && !rial && !toman &&
+      /شناسه چک\s*:|با موفقیت (?:ثبت|تایید|تأیید|منتقل)|جهت (?:ثبت|تایید|تأیید|انتقال) ارسال/.test(body.replace(/\s+/g, ' '))) {
+    amount_unit = 'rial';
+    notes.push('پیامک صیاد واحد مبلغ را ننوشته بود؛ طبق روال این سامانه ریال در نظر گرفته شد.');
+  }
+  if (!amount_raw && !due_date && /اطلاعات صادر ?کننده|در وضعیت (?:سفید|زرد|نارنجی|قهوه|قرمز)/.test(body)) {
+    notes.push('این پیامک استعلام اعتبار صادرکننده است و مبلغ و سررسید چک را ندارد.');
+  }
 
   const banks = BANK_SMS_NAMES.map(name => ({ name, at: body.search(new RegExp(
     (name === 'پست بانک' ? '' : 'بانک ?') + name + '(?![\\u0600-\\u06FF])')) }))
     .filter(row => row.at >= 0).sort((a, b) => a.at - b.at);
-  const party = (body.match(/(?:صادر ?کننده|صاحب حساب|ذی ?نفع|گیرنده|در وجه)\s*:\s*([^\n\d#،,.:]{3,60})/) || [])[1] || '';
+  const party = (body.match(/(?:صادر ?کننده|صاحب حساب|ذی ?نفع|گیرنده|در وجه)\s*:\s*([^\n\d#،,.:]{3,60})/) ||
+    body.match(/متعلق به\s+([^\n\d#،,.:]{3,60}?)\s+می ?باشد/) ||
+    // فهرست گیرندگان فقط وقتی یک نام کامل دارد؛ صیاد گاهی نام را کوتاه می‌کند (مثل «ا.نام»).
+    body.match(/(?:گیرندگان|دارندگان) چک\s*:\s*([^\n\d#،,.:]{3,60})(?=\n|$)/) || [])[1] || '';
   const incoming = /به نام شما|در وجه شما|به شما (?:انتقال|منتقل|واگذار)/.test(body);
   const outgoing = /توسط شما|از حساب شما|از سوی شما|چک شما/.test(body);
   const data = {

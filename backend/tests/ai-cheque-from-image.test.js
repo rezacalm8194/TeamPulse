@@ -140,6 +140,34 @@ test('reads common Sayad SMS shapes locally', () => {
   assert.deepEqual(words.warnings, []);
 });
 
+// شکل متن‌ها از پیامک‌های واقعی سرشماره 4040701701 است؛ شناسه‌ها و نام‌ها ساختگی‌اند.
+const ID = '6812345678936676';
+
+test('reads the real 4040701701 registration, confirmation, transfer and inquiry messages', () => {
+  const inquiry = sms(`چک ${ID} به مبلغ 2,500,000 ریال با تاریخ 1400/11/10 در وضعیت ثبت شده است.\nاین چک فاقد ضمانت می باشد\nچک مسدود نشده است\nلیست گیرندگان چک: داده نمونه آریا توسعه\nچک در حال نقد شدن نیست\nدر صورت تمایل به ثبت شماره موبایل برای دریافت پیامک های اطلاع رسانی کد\nok40018\nرا در پاسخ ارسال نمایید.`);
+  assert.deepEqual([inquiry.sayad_id, inquiry.amount, inquiry.due_date, inquiry.party_name], [ID, 250000, '1400/11/10', 'داده نمونه آریا توسعه']);
+  assert.equal(inquiry.confidence, 'high');
+  const holders = sms(`چک ${ID} به مبلغ 10,000 ریال با تاریخ 1401/01/18\nلیست دارندگان چک: ا.نمونه, م.نمونه`);
+  assert.deepEqual([holders.amount, holders.due_date, holders.party_name], [1000, '1401/01/18', '']);
+
+  const steps = ['ثبت', 'تایید', 'انتقال'].map(step =>
+    `شناسه چک: ${ID}\nتاریخ: 1401/01/18\nمبلغ: 10,000\nذینفعان:\nا.نمونه\nم.نمونه\nدر صورت اطمینان *4*1# را جهت ${step} ارسال فرمایید.`);
+  const results = ['ثبت', 'تایید', 'منتقل'].map(step => `چک ${ID} با مبلغ 10,000 و تاریخ 1401/01/18 با موفقیت ${step} شد.`);
+  for (const text of [...steps, steps[2].replace('شناسه چک: ', ''), ...results]) {
+    const out = sms(text);
+    assert.deepEqual([out.sayad_id, out.amount_raw, out.amount_unit, out.amount, out.due_date], [ID, 10000, 'rial', 1000, '1401/01/18'], text);
+    assert.match(out.warnings.join(), /واحد مبلغ را ننوشته بود/);
+  }
+});
+
+test('issuer credit inquiries never turn the inquiry day into a due date', () => {
+  const status = sms(`برگ چک با شناسه ${ID} در کارتابل مشتری وجود ندارد.\nبرگه چک به شناسه ${ID} متعلق به محمدرضا نمونه می باشد که نامبرده تا تاریخ 1401/01/17 در وضعیت سفید در پایگاه داده بانک مرکزی است.`);
+  assert.deepEqual([status.sayad_id, status.due_date, status.amount_raw, status.party_name], [ID, '', 0, 'محمدرضا نمونه']);
+  const history = sms(`اطلاعات صادرکننده چک به شماره ${ID} تا تاریخ 1400/11/25 مجموع مبالغ چک های برگشتی: 0\nرفع سوء اثر شده: 0\nدر راه: 123,000,000\nتوضیح بیشتر در www.cbi.ir`);
+  assert.deepEqual([history.sayad_id, history.due_date, history.amount_raw], [ID, '', 0]);
+  for (const out of [status, history]) assert.match(out.warnings.join(), /استعلام اعتبار صادرکننده/);
+});
+
 test('ambiguous SMS parts stay empty instead of being guessed', () => {
   assert.equal(sms('مبلغ ۵۰ میلیون و ۵۰۰ هزار تومان سررسید 1405/10/01').amount_raw, 0);
   const dates = sms('شناسه 1234567890123456 مبلغ 10,000,000 ریال تاریخ 1405/10/01 تاریخ 1405/11/01');
