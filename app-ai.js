@@ -1038,9 +1038,8 @@ async function _visitAiSave(button) {
 }
 
 // ── چند کار یک‌جا (فرم «کار جدید») ──
-// متن درهم به «هر خط یک کار» تبدیل می‌شود و همان پیش‌نمایش همیشگی فرم آن را نشان می‌دهد.
-
-let _todoAiOriginal = null;
+// پیشنهاد فقط برای متنی می‌آید که چند کار دارد (_tpAiSplitHtml در app-todos.js).
+// اول فهرست کارها نشان داده می‌شود؛ متن فقط با «جدا کن» به «هر خط یک کار» تبدیل می‌شود.
 
 function _todoAiLine(task) {
   const { date, time } = _visitWhen(task.when);
@@ -1049,46 +1048,65 @@ function _todoAiLine(task) {
   return [day, time ? 'ساعت ' + fa(time) : '', task.title].filter(Boolean).join(' ');
 }
 
-function _todoAiFill(text) {
+function _todoAiFill(text, listMode) {
   const input = document.getElementById('todo-quick');
-  window._tpQuickListMode = _todoAiOriginal == null ? '' : 'lines';
+  window._tpQuickListMode = listMode;
   window._quickTodoExtras = {};
   input.value = text;
   input.dispatchEvent(new Event('input', { bubbles: true }));
+  _updateQuickTodoPreview();
 }
 
-async function splitTodosWithAi(button) {
+async function splitTodosWithAi() {
   const input = document.getElementById('todo-quick');
-  if (!input || button.disabled) return;
-  const label = text => { button.textContent = text; };
-  if (button.dataset.done) {
-    delete button.dataset.done;
-    const original = _todoAiOriginal;
-    _todoAiOriginal = null;
-    _todoAiFill(original);
-    return label('✨ کارهای این متن را جدا کن');
-  }
+  if (!input || window._tpAiSplit?.step === 'busy') return;
   const text = input.value.trim();
   if (text.length < 5) return showToast('اول کارها را بنویس.', 'error');
-  if (!(await _aiConsent()) || button.disabled || !button.isConnected) return;
-  button.disabled = true;
-  label('در حال جدا کردن…');
+  if (!(await _aiConsent()) || !input.isConnected || window._tpAiSplit?.step === 'busy') return;
+  const mine = window._tpAiSplit = { step: 'busy', text };
+  _updateQuickTodoPreview();
   let res = null;
   let body = null;
   try {
     res = await _apiFetch('/api/ai/todo-split', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text }) });
     body = await res.json().catch(() => null);
   } catch (_) { /* پیام پایین */ }
-  if (!button.isConnected) return; // فرم بسته شده
-  button.disabled = false;
-  label('✨ کارهای این متن را جدا کن');
-  if (!res?.ok || !body) return showToast(_goalAiErrorText(body, res ? res.status : 503, 'هر کار را در یک خط بنویس'), 'error');
-  if (input.value.trim() !== text) return showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
-  _todoAiOriginal = text;
-  _todoAiFill(body.tasks.map(_todoAiLine).join('\n'));
-  button.dataset.done = '1';
-  label('↩ برگشت به متن خودم');
-  if (body.new_numbers) showToast('عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.', 'info');
+  if (!input.isConnected || window._tpAiSplit !== mine) return; // فرم بسته یا متن عوض شده
+  window._tpAiSplit = null;
+  if (!res?.ok || !body) {
+    showToast(_goalAiErrorText(body, res ? res.status : 503, 'هر کار را در یک خط بنویس'), 'error');
+  } else if (input.value.trim() !== text) {
+    showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
+  } else if (body.tasks.length < 2) {
+    _todoAiKeepOne();
+    return showToast('این یک کار است؛ همین را ذخیره کن.', 'info');
+  } else {
+    window._tpAiSplit = { step: 'found', text, lines: body.tasks.map(_todoAiLine), newNumbers: !!body.new_numbers };
+  }
+  _updateQuickTodoPreview();
+}
+
+function _todoAiApply() {
+  const state = window._tpAiSplit;
+  if (state?.step !== 'found') return;
+  window._tpAiSplit = { step: 'done', text: state.text };
+  _todoAiFill(state.lines.join('\n'), 'lines');
+}
+
+// یک خط در حالت «هر خط یک کار» همان یک کار می‌ماند؛ تا کار تازه‌ای به متن اضافه نشود دوباره پرسیده نمی‌شود.
+function _todoAiKeepOne() {
+  const text = document.getElementById('todo-quick')?.value || '';
+  window._tpAiSplit = { step: 'one', count: _tpActionCount(text) };
+  window._tpQuickListMode = 'lines';
+  window._quickTodoExtras = {};
+  _updateQuickTodoPreview();
+}
+
+function _todoAiUndo() {
+  const state = window._tpAiSplit;
+  if (state?.step !== 'done') return;
+  window._tpAiSplit = null;
+  _todoAiFill(state.text, '');
 }
 
 // ── عکس فاکتور ──
