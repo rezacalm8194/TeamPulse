@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpb49e688e32';
+const TP_ASSET_V = 'tp15cafe2c5e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -37,7 +37,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
-  'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
+  'renderReports', 'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
   'renderStaff', 'renderMyPage', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
@@ -9491,6 +9491,7 @@ const _PAGE_DOCUMENT_PARTS = {
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
   dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
   expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
@@ -11107,7 +11108,7 @@ let CURRENCIES = [_mainCurrency()];
 let allStudents = [];
 // safe pages list (don't restore admin panel from refresh unless admin)
 const _SAFE_RESTORE_PAGES = ['home','students','suppliers','payments','sessions','families','reminders',
-  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','admin_panel','goals','habits','my-page'];
+  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','reports','admin_panel','goals','habits','my-page'];
 function _parseAppHash() {
   const raw = (location.hash || '').replace(/^#/, '').trim();
   const parts = raw ? raw.split('/').filter(Boolean) : [];
@@ -11289,7 +11290,7 @@ function _teamCan(page) {
   if (page === 'students' && permissions.includes('sessions')) return true;
   if (page === 'payments' && ['reminders','families'].some(p => permissions.includes(p))) return true;
   if (page === 'suppliers' && (permissions.includes('payments') || permissions.includes('students'))) return true;
-  if (page === 'transactions' && permissions.includes('dashboard')) return true;
+  if (['transactions','reports'].includes(page) && permissions.includes('dashboard')) return true;
   if (page === 'expenses' && (permissions.includes('dashboard') || permissions.includes('payments'))) return true;
   return permissions.includes(page);
 }
@@ -11951,7 +11952,7 @@ function _teamCanCreateInstruction(parentId) {
 function _menuPageFor(page) {
   if (page === 'sessions' || page === 'customerlist' || page === 'archive') return 'students';
   if (page === 'reminders' || page === 'families') return 'payments';
-  if (page === 'transactions' || page === 'expenses') return 'dashboard';
+  if (page === 'transactions' || page === 'expenses' || page === 'reports') return 'dashboard';
   return page;
 }
 (function _syncInitialActiveMenuSync() {
@@ -12950,6 +12951,7 @@ function updatePageTitle() {
     admin_panel: '👑 پنل مدیریت',
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
+    reports: 'مرکز گزارش‌ها',
     expenses: 'مدیریت هزینه‌ها',
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
@@ -13579,6 +13581,7 @@ async function renderPage() {
     else if (currentPage === 'dashboard') await renderDashboard();
     else if (currentPage === 'transactions') await renderFinancialTransactions();
     else if (currentPage === 'expenses') await renderExpenses();
+    else if (currentPage === 'reports') await renderReports();
     else if (currentPage === 'suppliers') await renderSuppliers();
     else await renderStudents();
   } catch(e) {
@@ -25644,9 +25647,9 @@ function initAmountHints() {
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
-function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses'].includes(page); }
+function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses','reports'].includes(page); }
 function _financeNavHtml() {
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'?'tools':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
@@ -25687,6 +25690,7 @@ function _financeToolLiveMeta() {
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان (دریافتی و پرداختی)` : 'مدیریت چک‌های دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
+    'مرکز گزارش‌ها': 'بدهکاران، فروش، دریافت و پرداخت، بدهی ما',
     'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
     'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
     'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
@@ -25702,7 +25706,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
@@ -30933,7 +30937,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     window._pendingServerUiRefresh = true;
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
   }
-  if (updated && (['payments', 'transactions', 'dashboard', 'home'].includes(currentPage) || currentPage === 'expenses')) {
+  if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses')) {
     if (!document.querySelector('.modal-overlay.open')) {
       window._pendingServerUiRefresh = false;
       renderPage();
@@ -39338,6 +39342,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'home', tab: '', label: 'داشبورد', icon: '🏠', keys: 'خانه' },
   { page: 'dashboard', tab: '', label: 'مدیریت مالی', icon: '📊', keys: 'مدیریت مالی finance' },
   { page: 'transactions', tab: '', label: 'تراکنش‌های مالی', icon: '📒', keys: 'تراکنش' },
+  { page: 'reports', tab: '', label: 'مرکز گزارش‌ها', icon: '📑', keys: 'گزارش بدهکار فروش report' },
   { page: 'expenses', tab: '', label: 'مدیریت هزینه‌ها', icon: '🧾', keys: 'هزینه هزینه‌ها expense خرج' },
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
   { page: 'suppliers', tab: '', label: 'تأمین و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },
