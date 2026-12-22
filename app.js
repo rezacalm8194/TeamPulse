@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3c91d39926';
+const TP_ASSET_V = 'tp0b74e1a5c7';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -24451,8 +24451,33 @@ async function _renderSessionCurrentTopics(studentId) {
 }
 
 // ── Important Topics (per-student, title + full description) ─────────────────
+// «نکته‌های مهم»: موضوع‌ها (چک‌لیست و پین) و رویدادها (تاریخ و یادآوری) در یک پنجره با دو تب؛ داده‌ها جدا می‌مانند.
+function _customerNoteCounts(studentId) {
+  const count = key => (_db[key] || []).filter(x => x && !x.deleted_at && String(x.student_id) === String(studentId)).length;
+  return { topics: count('topics'), events: count('key_events') };
+}
+
+async function openCustomerNotes(studentId, displayName) {
+  try { await _ensureDocumentParts(['topics', 'key_events']); } catch (e) {}
+  const n = _customerNoteCounts(studentId);
+  if (!n.topics && n.events) return openKeyEvents(studentId, displayName);
+  return openTopics(studentId, displayName);
+}
+
+function _customerNotesTabsHtml(active, studentId, displayName) {
+  const n = _customerNoteCounts(studentId);
+  const tab = (key, label, count) => `<button type="button" role="tab" aria-selected="${active === key}" class="cust-notes-tab${active === key ? ' is-on' : ''}"${active === key ? '' : ` onclick="_customerNotesSwitch('${key}', ${studentId}, ${escapeAttr(displayName)})"`}>${label}${count ? ` <small>${fa(count)}</small>` : ''}</button>`;
+  return `<div class="cust-notes-tabs" role="tablist">${tab('topics', 'موضوعات', n.topics)}${tab('events', 'رویدادها و یادآوری', n.events)}</div>`;
+}
+
+async function _customerNotesSwitch(key, studentId, displayName) {
+  const typed = ['f-topic-title', 'f-topic-text', 'f-ke-text'].some(id => document.getElementById(id)?.value.trim());
+  if (typed && !await tpConfirm('متنی که نوشتی هنوز ثبت نشده. با عوض کردن تب پاک می‌شود.', { okText: 'تب را عوض کن', cancelText: 'برگرد', danger: false })) return;
+  return key === 'events' ? openKeyEvents(studentId, displayName) : openTopics(studentId, displayName);
+}
+
 async function openTopics(studentId, displayName) {
-  try { await _ensureDocumentParts(['topics']); } catch (e) {}
+  try { await _ensureDocumentParts(['topics', 'key_events']); } catch (e) {}
   const topics = await window.api.topics.getByStudent(studentId);
   const pinned = topics.filter(t => t.pinned);
   const rest = topics.filter(t => !t.pinned);
@@ -24464,7 +24489,8 @@ async function openTopics(studentId, displayName) {
   const composerOpen = !topics.length;
   const encodedName = encodeURIComponent(displayName);
 
-  openModal(`📌 موضوعات مهم — ${escapeHtml(displayName)}`, `
+  openModal(`📌 نکته‌های مهم — ${escapeHtml(displayName)}`, `
+    ${_customerNotesTabsHtml('topics', studentId, displayName)}
     <div class="topics-toolbar">
       ${topics.length ? `<input class="form-input topics-filter" id="topics-filter" placeholder="جستجو..." value="${escapeHtml(window._topicsListFilter || '')}" oninput="_filterTopicsList(this.value)">` : '<span class="topics-toolbar-spacer"></span>'}
       <button type="button" class="btn btn-primary btn-sm" id="topics-composer-toggle" aria-expanded="${composerOpen ? 'true' : 'false'}" onclick="_toggleTopicsComposer()">${composerOpen ? 'بستن فرم' : '+ موضوع جدید'}</button>
@@ -24812,7 +24838,7 @@ function _readKeyEventRepeatDays(prefix) {
 }
 
 async function openKeyEvents(studentId, displayName) {
-  try { await _ensureDocumentParts(['key_events']); } catch (e) {}
+  try { await _ensureDocumentParts(['topics', 'key_events']); } catch (e) {}
   const events = await window.api.keyEvents.getByStudent(studentId);
   const today = formatJalali(...todayJalali());
 
@@ -24839,7 +24865,8 @@ async function openKeyEvents(studentId, displayName) {
     }).join('');
   }
 
-  openModal('🌟 رویدادهای مهم — ' + displayName, `
+  openModal(`📌 نکته‌های مهم — ${escapeHtml(displayName)}`, `
+    ${_customerNotesTabsHtml('events', studentId, displayName)}
     <div class="form-group full">
       <label class="form-label">افزودن رویداد جدید</label>
       ${richToolbar('f-ke-text')}
