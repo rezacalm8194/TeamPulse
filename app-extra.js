@@ -2989,80 +2989,12 @@ async function renderStaff() {
   }
   html += `</div>`;
 
-  // ── Salary payment history ───────────────────────────────────────────────
+  // ── Salary payment history & trend hub (collapsible, 2 tabs) ─────────────
   const paidHistory = await window.api.staffMonthly.getAllPaid();
-  html += `<div class="table-card"><div class="table-header"><div class="title-wrap"><span class="title">📜 تاریخچه پرداخت‌های حقوق</span><span class="subtitle">${fa(paidHistory.length)} پرداخت ثبت‌شده</span></div></div>`;
-  if (paidHistory.length === 0) {
-    html += `<div class="empty"><span>📜</span>هنوز پرداختی ثبت نشده</div>`;
-  } else {
-    html += `<table><thead><tr><th>نام و نام‌خانوادگی</th><th>ماه و سال</th><th>حقوق آن ماه</th><th>عملیات</th></tr></thead><tbody>`;
-    paidHistory.forEach(m => {
-      const historyMenuId = `salary-history-menu-${m.id}`;
-      const staffPlainName = `${m.name || ''} ${m.lname || ''}`.trim();
-      const staffFullName = escapeHtml(staffPlainName);
-      html += `<tr>
-        <td style="font-weight:500">${escapeHtml(m.name)} ${escapeHtml(m.lname)}</td>
-        <td>${escapeHtml(m.label)}</td>
-        <td>
-          <span class="amount amount-paid">${fmt(m.grand_total)} ${_curLabel()}</span>
-          ${m.adj_total !== 0 ? `<div style="font-size:10px;color:${m.adj_total>0?'var(--green)':'var(--red)'};margin-top:2px">(حقوق: ${fmt(m.total)} ${m.adj_total>0?'+ پاداش':'- جریمه'}: ${fmt(Math.abs(m.adj_total))})</div>` : ''}
-          ${staffPayRolesHtml(m.roles, m.fixed_salary)}
-        </td>
-        <td data-label="عملیات">
-          <div class="staff-row-action-wrap">
-          <button type="button" class="btn btn-ghost btn-sm staff-payslip-btn" onclick="openStaffPayslip(${Number(m.id)})" title="مشاهده و چاپ فیش حقوقی">🖨 فیش</button>
-          <div class="row-menu">
-            <button class="row-menu-btn" type="button" aria-label="عملیات پرداخت ${staffFullName}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${historyMenuId}')">⋮</button>
-            <div class="row-menu-panel" id="${historyMenuId}" role="menu">
-              <div class="row-menu-item" role="menuitem" onclick="openStaffPayslip(${Number(m.id)})">🖨 فیش حقوقی</div>
-              <div class="row-menu-item" role="menuitem" onclick="openStaffDetail(${m.staff_id})">📊 جزئیات</div>
-              <div class="row-menu-item" role="menuitem" onclick="openFixMonthlyMonth(${m.id}, ${m.staff_id}, ${escapeAttr(staffPlainName)}, ${m.jy}, ${m.jm}, true)">✏️ ویرایش</div>
-              <div class="row-menu-divider"></div>
-              <div class="row-menu-item danger" role="menuitem" onclick="deleteSalaryHistory(${m.id})">🗑 حذف</div>
-            </div>
-          </div>
-          </div>
-        </td>
-      </tr>`;
-    });
-    html += `</tbody></table>`;
-  }
-  html += `</div>`;
-
-  // ── Income trend chart ───────────────────────────────────────────────────
   const allTrends = await window.api.staffMonthly.getTrends();
   const personnelIds = new Set(staffList.filter(staffIsPersonnel).map(s => +s.id));
   const trends = allTrends.filter(t => personnelIds.has(+t.staff_id));
-  if (!trends.some(t => +t.staff_id === +_staffTrendSelectedId)) {
-    _staffTrendSelectedId = trends.length ? trends[0].staff_id : null;
-  }
-  html += `<div class="table-card">
-    <div class="table-header">
-      <div class="title-wrap">
-        <span class="title">📈 روند پرداخت پرسنل</span>
-        <span class="tp-desc subtitle">برای مشاهده نمودار و جزئیات، نام پرسنل را انتخاب کنید</span>
-      </div>
-      ${trends.length ? `<label class="staff-trend-picker" style="margin-right:auto;display:flex;align-items:center;gap:8px;color:var(--text2);font-size:11px">
-        <span>انتخاب پرسنل</span>
-        <select id="staff-trend-select" onchange="_selectStaffTrend(this.value)" style="min-width:190px;height:36px;padding:0 10px;border:1px solid var(--border2);border-radius:9px;background:var(--bg3);color:var(--text);font-family:var(--font);font-size:12px;font-weight:600;outline:none">
-          ${trends.map(t => `<option value="${t.staff_id}" ${+t.staff_id===+_staffTrendSelectedId?'selected':''}>${escapeHtml(`${t.name} ${t.lname}`.trim())}</option>`).join('')}
-        </select>
-      </label>` : ''}
-    </div>`;
-  if (trends.length === 0) {
-    html += `<div class="empty"><span>📈</span>برای نمایش روند پرسنل، حداقل ۲ ماه حقوق برای یک پرسنل ثبت کنید</div>`;
-  } else {
-    const latestTotals = trends
-      .map(t => t.months && t.months.length ? t.months[t.months.length - 1].total : 0)
-      .filter(Boolean);
-    const teamAvg = latestTotals.length ? Math.round(latestTotals.reduce((a, b) => a + b, 0) / latestTotals.length) : 0;
-    html += `<div id="trends-container">`;
-    trends.forEach(t => {
-      html += `<div class="staff-trend-panel" data-staff-id="${t.staff_id}" style="display:${+t.staff_id===+_staffTrendSelectedId?'block':'none'}">${buildSalaryReportCard(t, teamAvg)}</div>`;
-    });
-    html += `</div>`;
-  }
-  html += `</div>`;
+  html += _buildStaffPayrollHubHtml(paidHistory, trends);
 
   setContent(html);
   if (!_isTeamGuest()) { refreshStaffShifts(); void _refreshStaffGuideStates(); }
@@ -3651,10 +3583,325 @@ function openMyPageGuide(group, index) {
   if (guide) openModal(`📖 ${escapeHtml(guide.title || 'راهنما')}`, `<div style="line-height:2;overflow-wrap:anywhere">${renderRich(guide.content) || 'متنی ندارد.'}</div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
 }
 
+let _staffPayrollHubTab = 'trend';
+let _staffHistoryFilterId = 'all';
+let _staffHistoryShowAll = false;
+
+function _setStaffPayrollHubTab(tab) {
+  _staffPayrollHubTab = tab === 'history' ? 'history' : 'trend';
+  document.querySelectorAll('[data-payroll-tab]').forEach(btn => {
+    const active = btn.dataset.payrollTab === _staffPayrollHubTab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-payroll-panel]').forEach(panel => {
+    panel.hidden = panel.dataset.payrollPanel !== _staffPayrollHubTab;
+  });
+}
+
+function _filterStaffPayHistory(staffId) {
+  _staffHistoryFilterId = String(staffId || 'all');
+  _staffHistoryShowAll = false;
+  _applyStaffPayHistoryFilter();
+}
+
+function _toggleStaffPayHistoryAll() {
+  _staffHistoryShowAll = !_staffHistoryShowAll;
+  _applyStaffPayHistoryFilter();
+}
+
+function _applyStaffPayHistoryFilter() {
+  const rows = [...document.querySelectorAll('#staff-pay-history-tbody tr[data-history-staff]')];
+  if (!rows.length) return;
+  const limit = _staffHistoryShowAll ? Infinity : 6;
+  let matched = 0;
+  let shown = 0;
+  rows.forEach(row => {
+    const ok = _staffHistoryFilterId === 'all' || row.dataset.historyStaff === _staffHistoryFilterId;
+    if (ok) {
+      matched++;
+      const vis = shown < limit;
+      row.hidden = !vis;
+      if (vis) shown++;
+    } else {
+      row.hidden = true;
+    }
+  });
+  const moreBtn = document.getElementById('staff-pay-history-more');
+  if (moreBtn) {
+    if (matched <= 6) {
+      moreBtn.hidden = true;
+    } else {
+      moreBtn.hidden = false;
+      moreBtn.textContent = _staffHistoryShowAll
+        ? 'نمایش کمتر'
+        : `نمایش همه (${fa(matched)} پرداخت)`;
+    }
+  }
+  const cnt = document.getElementById('staff-pay-history-count');
+  if (cnt) cnt.textContent = `${fa(matched)} پرداخت`;
+}
+
+function _staffTeamMonthlySeries(paidHistory, trends) {
+  const byMonth = new Map();
+  (paidHistory || []).forEach(m => {
+    const key = `${Number(m.jy) || 0}-${String(Number(m.jm) || 0).padStart(2, '0')}`;
+    if (!Number(m.jy) || !Number(m.jm)) return;
+    const prev = byMonth.get(key) || { key, jy: Number(m.jy), jm: Number(m.jm), label: m.label || key, total: 0, count: 0 };
+    prev.total += Number(m.grand_total || m.total || 0);
+    prev.count += 1;
+    byMonth.set(key, prev);
+  });
+  if (!byMonth.size && Array.isArray(trends)) {
+    trends.forEach(t => (t.months || []).forEach(m => {
+      const key = `${Number(m.jy) || 0}-${String(Number(m.jm) || 0).padStart(2, '0')}`;
+      if (!Number(m.jy) || !Number(m.jm)) return;
+      const prev = byMonth.get(key) || { key, jy: Number(m.jy), jm: Number(m.jm), label: m.label || key, total: 0, count: 0 };
+      prev.total += Number(m.total || 0);
+      prev.count += 1;
+      byMonth.set(key, prev);
+    }));
+  }
+  return [...byMonth.values()].sort((a, b) => (a.jy - b.jy) || (a.jm - b.jm));
+}
+
+function _buildMiniSparklineSvg(series) {
+  const pts = (series || []).slice(-8);
+  if (pts.length < 2) return '';
+  const W = 86, H = 26, PAD = 3;
+  const vals = pts.map(p => Number(p.total) || 0);
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = Math.max(maxV - minV, 1);
+  const step = (W - PAD * 2) / (pts.length - 1);
+  const coords = vals.map((v, i) => ({
+    x: PAD + i * step,
+    y: PAD + (H - PAD * 2) * (1 - (v - minV) / span),
+  }));
+  const dLine = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const dArea = `${dLine} L${coords[coords.length - 1].x.toFixed(1)},${H - PAD} L${coords[0].x.toFixed(1)},${H - PAD} Z`;
+  const up = vals[vals.length - 1] >= vals[vals.length - 2];
+  const stroke = up ? 'var(--green)' : 'var(--accent2)';
+  const last = coords[coords.length - 1];
+  return `<svg class="staff-pay-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <defs><linearGradient id="tpPaySparkGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stroke}" stop-opacity="0.34"/><stop offset="100%" stop-color="${stroke}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${dArea}" fill="url(#tpPaySparkGrad)"/>
+    <path d="${dLine}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="2.6" fill="${stroke}"/>
+  </svg>`;
+}
+
+function _buildTeamSalaryTrendCard(series) {
+  const months = (series || []).slice(-12);
+  if (!months.length) {
+    return `<div class="empty"><span>📈</span>هنوز پرداختی برای نمایش نمودار کل تیم ثبت نشده است</div>`;
+  }
+  const totals = months.map(m => Number(m.total) || 0);
+  const last = months[months.length - 1];
+  const prev = months.length > 1 ? months[months.length - 2] : null;
+  const avg = Math.round(totals.reduce((a, b) => a + b, 0) / totals.length);
+  const maxV = Math.max(...totals, 1);
+  const diff = prev ? (last.total - prev.total) : 0;
+  const pct = prev && prev.total ? Math.round((diff / prev.total) * 100) : 0;
+
+  const W = 640, H = 176, PAD_X = 22, PAD_TOP = 18, PAD_BOT = 28;
+  const chartH = H - PAD_TOP - PAD_BOT;
+  const slotW = (W - PAD_X * 2) / Math.max(months.length, 1);
+  const barW = Math.min(34, Math.max(12, slotW * 0.46));
+  const avgY = PAD_TOP + chartH * (1 - avg / maxV);
+
+  const pts = months.map((m, i) => {
+    const cx = PAD_X + slotW * i + slotW / 2;
+    const bh = Math.max(4, (m.total / maxV) * chartH);
+    const y = PAD_TOP + chartH - bh;
+    return { cx, y, bh, m, isLast: i === months.length - 1 };
+  });
+  const linePath = pts.length > 1 ? pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.cx.toFixed(1)},${p.y.toFixed(1)}`).join(' ') : '';
+  const barsSvg = pts.map(p => `
+    <g class="staff-team-bar">
+      <rect x="${(p.cx - barW / 2).toFixed(1)}" y="${p.y.toFixed(1)}" width="${barW.toFixed(1)}" height="${p.bh.toFixed(1)}" rx="6" fill="url(#${p.isLast ? 'tpTeamBarLast' : 'tpTeamBarGrad'})"/>
+      <circle cx="${p.cx.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.isLast ? '4.5' : '3'}" fill="${p.isLast ? 'var(--green)' : 'var(--accent2)'}" stroke="var(--bg2)" stroke-width="2"/>
+      <text x="${p.cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--text3)" font-size="10">${escapeHtml(String(p.m.label || '').split(' ')[0])}</text>
+      <title>${escapeHtml(p.m.label)} — جمع کل: ${fmt(p.m.total)} ${_curLabel()} (${fa(p.m.count)} نفر)</title>
+    </g>`).join('');
+
+  const cur = _curLabel();
+  const deltaTone = diff > 0 ? 'is-up' : diff < 0 ? 'is-down' : 'is-flat';
+  const deltaText = prev
+    ? `${diff > 0 ? '▲' : diff < 0 ? '▼' : '='} ${fa(Math.abs(pct))}٪ نسبت به ${escapeHtml(prev.label)}`
+    : 'اولین ماه ثبت‌شده';
+
+  return `<div class="staff-team-trend-card">
+    <div class="staff-team-kpis">
+      <div class="staff-team-kpi">
+        <span class="k-lbl">آخرین ماه (${escapeHtml(last.label)})</span>
+        <strong class="k-val">${fmt(last.total)} <small>${cur}</small></strong>
+        <span class="k-sub">${fa(last.count)} پرداخت</span>
+      </div>
+      <div class="staff-team-kpi">
+        <span class="k-lbl">میانگین ماهانه کل تیم</span>
+        <strong class="k-val">${fmt(avg)} <small>${cur}</small></strong>
+        <span class="k-sub">در ${fa(months.length)} ماه اخیر</span>
+      </div>
+      <div class="staff-team-kpi">
+        <span class="k-lbl">تغییر نسبت به ماه قبل</span>
+        <strong class="k-val ${deltaTone}">${deltaText}</strong>
+        <span class="k-sub">${prev && diff !== 0 ? `${diff > 0 ? '+' : '-'}${fmt(Math.abs(diff))} ${cur}` : 'پایدار'}</span>
+      </div>
+    </div>
+    <div class="staff-team-chart-wrap">
+      <svg class="staff-team-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="نمودار روند پرداخت کل تیم">
+        <defs>
+          <linearGradient id="tpTeamBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.72"/>
+            <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.14"/>
+          </linearGradient>
+          <linearGradient id="tpTeamBarLast" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--green)" stop-opacity="0.88"/>
+            <stop offset="100%" stop-color="var(--green)" stop-opacity="0.22"/>
+          </linearGradient>
+        </defs>
+        <line x1="${PAD_X}" y1="${avgY.toFixed(1)}" x2="${W - PAD_X}" y2="${avgY.toFixed(1)}" stroke="var(--border2)" stroke-width="1.2" stroke-dasharray="4 4"/>
+        ${linePath ? `<path d="${linePath}" fill="none" stroke="var(--accent2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>` : ''}
+        ${barsSvg}
+      </svg>
+      <div class="staff-team-chart-legend">
+        <span><i style="background:var(--green)"></i>آخرین ماه</span>
+        <span><i style="background:var(--accent)"></i>ماه‌های قبل</span>
+        <span><i class="is-dash"></i>خط‌چین میانگین (${fmt(avg)} ${cur})</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function _buildStaffPayrollHubHtml(paidHistory, trends) {
+  const series = _staffTeamMonthlySeries(paidHistory, trends);
+  const hasTrends = series.length > 0 || trends.length > 0;
+  if (_staffPayrollHubTab === 'trend' && !hasTrends && paidHistory.length > 0) _staffPayrollHubTab = 'history';
+
+  const selectedKey = _staffTrendSelectedId == null
+    ? 'team'
+    : (String(_staffTrendSelectedId) === 'team' || trends.some(t => String(t.staff_id) === String(_staffTrendSelectedId))
+      ? String(_staffTrendSelectedId)
+      : 'team');
+  _staffTrendSelectedId = selectedKey;
+
+  const latest = series.length ? series[series.length - 1] : null;
+  const prev = series.length > 1 ? series[series.length - 2] : null;
+  const pct = latest && prev && prev.total ? Math.round(((latest.total - prev.total) / prev.total) * 100) : null;
+  const pctChip = pct != null
+    ? `<span class="staff-pay-delta ${pct > 0 ? 'is-up' : pct < 0 ? 'is-down' : ''}">${pct > 0 ? '▲' : pct < 0 ? '▼' : '='} ${fa(Math.abs(pct))}٪</span>`
+    : '';
+  const summarySub = paidHistory.length
+    ? `${fa(paidHistory.length)} پرداخت ثبت‌شده${latest ? ` · آخرین: ${escapeHtml(latest.label)} (${fmt(latest.total)} ${_curLabel()})` : ''}`
+    : 'هنوز پرداختی ثبت نشده';
+
+  const latestTotals = trends
+    .map(t => t.months && t.months.length ? t.months[t.months.length - 1].total : 0)
+    .filter(Boolean);
+  const teamAvg = latestTotals.length ? Math.round(latestTotals.reduce((a, b) => a + b, 0) / latestTotals.length) : 0;
+
+  // Trend panel (Team + individual pills)
+  const trendPills = `<div class="staff-trend-pills" role="tablist" aria-label="انتخاب پرسنل برای نمودار">
+    <button type="button" class="staff-trend-pill${selectedKey === 'team' ? ' is-active' : ''}" data-trend-pick="team" onclick="_selectStaffTrend('team')">👥 کل تیم</button>
+    ${trends.map(t => `<button type="button" class="staff-trend-pill${selectedKey === String(t.staff_id) ? ' is-active' : ''}" data-trend-pick="${t.staff_id}" onclick="_selectStaffTrend('${t.staff_id}')">${escapeHtml(`${t.name} ${t.lname}`.trim())}</button>`).join('')}
+  </div>`;
+
+  const trendBody = !hasTrends
+    ? `<div class="empty"><span>📈</span>برای نمایش نمودار، حداقل یک پرداخت حقوق ثبت کنید</div>`
+    : `${trendPills}<div id="trends-container">
+        <div class="staff-trend-panel" data-staff-id="team" style="display:${selectedKey === 'team' ? 'block' : 'none'}">${_buildTeamSalaryTrendCard(series)}</div>
+        ${trends.map(t => `<div class="staff-trend-panel" data-staff-id="${t.staff_id}" style="display:${selectedKey === String(t.staff_id) ? 'block' : 'none'}">${buildSalaryReportCard(t, teamAvg)}</div>`).join('')}
+      </div>`;
+
+  // History panel (with quick staff filter + initial 6 rows)
+  let historyBody = '';
+  if (paidHistory.length === 0) {
+    historyBody = `<div class="empty"><span>📜</span>هنوز پرداختی ثبت نشده</div>`;
+  } else {
+    const uniqueStaff = [...new Map(paidHistory.map(m => [String(m.staff_id), `${m.name || ''} ${m.lname || ''}`.trim()])).entries()];
+    const filterValid = _staffHistoryFilterId === 'all' || uniqueStaff.some(([id]) => id === _staffHistoryFilterId);
+    if (!filterValid) _staffHistoryFilterId = 'all';
+    const limit = _staffHistoryShowAll ? Infinity : 6;
+    let matchedCount = 0;
+    let shownCount = 0;
+    const rowsHtml = paidHistory.map(m => {
+      const historyMenuId = `salary-history-menu-${m.id}`;
+      const staffPlainName = `${m.name || ''} ${m.lname || ''}`.trim();
+      const staffFullName = escapeHtml(staffPlainName);
+      const ok = _staffHistoryFilterId === 'all' || String(m.staff_id) === _staffHistoryFilterId;
+      let hideRow = true;
+      if (ok) {
+        matchedCount++;
+        if (shownCount < limit) { hideRow = false; shownCount++; }
+      }
+      return `<tr data-history-staff="${escapeHtml(String(m.staff_id))}"${hideRow ? ' hidden' : ''}>
+        <td style="font-weight:500">${escapeHtml(m.name)} ${escapeHtml(m.lname)}</td>
+        <td>${escapeHtml(m.label)}</td>
+        <td>
+          <span class="amount amount-paid">${fmt(m.grand_total)} ${_curLabel()}</span>
+          ${m.adj_total !== 0 ? `<div style="font-size:10px;color:${m.adj_total>0?'var(--green)':'var(--red)'};margin-top:2px">(حقوق: ${fmt(m.total)} ${m.adj_total>0?'+ پاداش':'- جریمه'}: ${fmt(Math.abs(m.adj_total))})</div>` : ''}
+          ${staffPayRolesHtml(m.roles, m.fixed_salary)}
+        </td>
+        <td data-label="عملیات">
+          <div class="staff-row-action-wrap">
+          <button type="button" class="btn btn-ghost btn-sm staff-payslip-btn" onclick="openStaffPayslip(${Number(m.id)})" title="مشاهده و چاپ فیش حقوقی">🖨 فیش</button>
+          <div class="row-menu">
+            <button class="row-menu-btn" type="button" aria-label="عملیات پرداخت ${staffFullName}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${historyMenuId}')">⋮</button>
+            <div class="row-menu-panel" id="${historyMenuId}" role="menu">
+              <div class="row-menu-item" role="menuitem" onclick="openStaffPayslip(${Number(m.id)})">🖨 فیش حقوقی</div>
+              <div class="row-menu-item" role="menuitem" onclick="openStaffDetail(${m.staff_id})">📊 جزئیات</div>
+              <div class="row-menu-item" role="menuitem" onclick="openFixMonthlyMonth(${m.id}, ${m.staff_id}, ${escapeAttr(staffPlainName)}, ${m.jy}, ${m.jm}, true)">✏️ ویرایش</div>
+              <div class="row-menu-divider"></div>
+              <div class="row-menu-item danger" role="menuitem" onclick="deleteSalaryHistory(${m.id})">🗑 حذف</div>
+            </div>
+          </div>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+    historyBody = `<div class="staff-pay-history-bar">
+      <select class="form-select staff-pay-history-filter" aria-label="فیلتر پرسنل در تاریخچه" onchange="_filterStaffPayHistory(this.value)">
+        <option value="all" ${_staffHistoryFilterId === 'all' ? 'selected' : ''}>همه پرسنل</option>
+        ${uniqueStaff.map(([id, name]) => `<option value="${escapeHtml(id)}" ${_staffHistoryFilterId === id ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+      </select>
+      <span id="staff-pay-history-count" class="staff-pay-history-count">${fa(matchedCount)} پرداخت</span>
+    </div>
+    <table><thead><tr><th>نام و نام‌خانوادگی</th><th>ماه و سال</th><th>حقوق آن ماه</th><th>عملیات</th></tr></thead>
+    <tbody id="staff-pay-history-tbody">${rowsHtml}</tbody></table>
+    <div class="staff-pay-history-foot"><button type="button" id="staff-pay-history-more" class="btn btn-ghost btn-sm" onclick="_toggleStaffPayHistoryAll()"${matchedCount <= 6 ? ' hidden' : ''}>${_staffHistoryShowAll ? 'نمایش کمتر' : `نمایش همه (${fa(matchedCount)} پرداخت)`}</button></div>`;
+  }
+
+  return `<details class="table-card staff-pay-hub" id="staff-pay-hub">
+    <summary class="staff-pay-hub-head">
+      <div class="title-wrap">
+        <span class="title">📊 تاریخچه و روند پرداخت حقوق</span>
+        <span class="subtitle">${summarySub}</span>
+      </div>
+      <div class="staff-pay-hub-preview">
+        ${_buildMiniSparklineSvg(series)}
+        ${pctChip}
+        <span class="staff-pay-hub-chev" aria-hidden="true">▾</span>
+      </div>
+    </summary>
+    <div class="staff-pay-hub-body">
+      <div class="staff-pay-hub-tabs" role="tablist">
+        <button type="button" role="tab" class="staff-pay-hub-tab${_staffPayrollHubTab === 'trend' ? ' is-active' : ''}" data-payroll-tab="trend" aria-selected="${_staffPayrollHubTab === 'trend' ? 'true' : 'false'}" onclick="_setStaffPayrollHubTab('trend')">📈 روند پرداخت و نمودار</button>
+        <button type="button" role="tab" class="staff-pay-hub-tab${_staffPayrollHubTab === 'history' ? ' is-active' : ''}" data-payroll-tab="history" aria-selected="${_staffPayrollHubTab === 'history' ? 'true' : 'false'}" onclick="_setStaffPayrollHubTab('history')">📜 تاریخچه پرداخت‌ها (${fa(paidHistory.length)})</button>
+      </div>
+      <div class="staff-pay-hub-panel" data-payroll-panel="trend"${_staffPayrollHubTab !== 'trend' ? ' hidden' : ''}>${trendBody}</div>
+      <div class="staff-pay-hub-panel" data-payroll-panel="history"${_staffPayrollHubTab !== 'history' ? ' hidden' : ''}>${historyBody}</div>
+    </div>
+  </details>`;
+}
+
 function _selectStaffTrend(staffId) {
-  _staffTrendSelectedId = staffId;
+  _staffTrendSelectedId = String(staffId);
   document.querySelectorAll('.staff-trend-panel').forEach(panel => {
-    panel.style.display = +panel.dataset.staffId === +staffId ? 'block' : 'none';
+    panel.style.display = String(panel.dataset.staffId) === _staffTrendSelectedId ? 'block' : 'none';
+  });
+  document.querySelectorAll('.staff-trend-pill[data-trend-pick]').forEach(btn => {
+    btn.classList.toggle('is-active', String(btn.dataset.trendPick) === _staffTrendSelectedId);
   });
 }
 
