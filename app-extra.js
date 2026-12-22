@@ -2229,7 +2229,7 @@ async function renderExpenses() {
     ['this_year', `امسال (${fa(curMonth.y)})`],
   ];
 
-  const tableRows = rows.map(({ e, staffName, accountName }) => {
+  const tableRows = rows.map(({ e, staffName, accountName }, idx) => {
     const isPayroll = e.source === 'staff_payment';
     const reminder = reminderByExpense.get(String(e.id));
     const desc = e.description || e.payment_method || 'بدون شرح';
@@ -2242,7 +2242,8 @@ async function renderExpenses() {
       ? `<span class="exp-acc-name">${escapeHtml(accountName)}</span>`
       : `<span class="exp-acc-none">بدون حساب</span>`;
     const methodSub = e.payment_method ? `<div class="exp-meta-sub">${escapeHtml(e.payment_method)}</div>` : '';
-    return `<tr>
+    const hideRow = !_expListShowAll && idx >= 8;
+    return `<tr data-exp-row="${idx}"${hideRow ? ' hidden' : ''}>
       <td data-label="تاریخ" class="exp-date-cell">${DateService.disp(e.date_jalali || '') || '—'}</td>
       <td data-label="دسته‌بندی">
         <span class="tag exp-cat-tag">${escapeHtml(e.category || 'سایر')}</span>
@@ -2315,23 +2316,146 @@ async function renderExpenses() {
   </div>
 
   ${_financeImportUndoBanner()}
-  <div class="table-card tbl-responsive exp-list-card">
-    <div class="table-header">
-      <div class="title-wrap">
-        <span class="title">🧾 فهرست هزینه‌ها</span>
-        <span class="subtitle">${fa(rows.length)} مورد · جمع ${fmt(filteredTotal)} ${_curLabel()}</span>
+  ${_buildExpensesCollapsibleHubHtml({ rows, tableRows, filteredTotal, payrollTotal, opsTotal, byCat, hasFilter })}`;
+
+  setContent(html);
+}
+
+const _EXP_CAT_PALETTE = ['#f87171', '#a78bfa', '#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#94a3b8'];
+let _expHubTab = 'list';
+let _expListOpen = false;
+let _expListShowAll = false;
+
+function _onExpHubToggle(isOpen) {
+  _expListOpen = !!isOpen;
+}
+
+function _setExpHubTab(tab) {
+  _expHubTab = tab === 'chart' ? 'chart' : 'list';
+  document.querySelectorAll('[data-exp-hub-tab]').forEach(btn => {
+    const active = btn.dataset.expHubTab === _expHubTab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-exp-hub-panel]').forEach(panel => {
+    panel.hidden = panel.dataset.expHubPanel !== _expHubTab;
+  });
+}
+
+function _toggleExpListShowAll() {
+  _expListShowAll = !_expListShowAll;
+  const rows = [...document.querySelectorAll('#exp-hub-tbody tr[data-exp-row]')];
+  rows.forEach((tr, idx) => { tr.hidden = !_expListShowAll && idx >= 8; });
+  const btn = document.getElementById('exp-hub-more-btn');
+  if (btn) btn.textContent = _expListShowAll ? 'نمایش کمتر' : `نمایش همه (${fa(rows.length)} هزینه)`;
+}
+
+function _buildExpenseCatMixBarHtml(sortedCats, total) {
+  if (!sortedCats.length || !(total > 0)) return '';
+  const top = sortedCats.slice(0, 4);
+  const rest = sortedCats.slice(4).reduce((s, [, v]) => s + v, 0);
+  const segs = top.map(([name, val], i) => ({ name, val, color: _EXP_CAT_PALETTE[i % _EXP_CAT_PALETTE.length] }));
+  if (rest > 0) segs.push({ name: 'سایر دسته‌ها', val: rest, color: '#64748b' });
+  return `<span class="exp-mix-bar" title="توزیع دسته‌بندی هزینه‌ها">${segs.map(seg => {
+    const pct = Math.max(4, Math.round((seg.val / total) * 100));
+    return `<i style="width:${pct}%;background:${seg.color}" title="${escapeHtml(seg.name)}: ${fa(pct)}٪"></i>`;
+  }).join('')}</span>`;
+}
+
+function _buildExpenseCategoryAnalyticsHtml(sortedCats, total, opsTotal, payrollTotal) {
+  if (!sortedCats.length || !(total > 0)) {
+    return `<div class="empty"><span>📊</span>برای نمایش تحلیل و نمودار، حداقل یک هزینه ثبت کنید</div>`;
+  }
+  const cur = _curLabel();
+  const R = 52, C = 2 * Math.PI * R;
+  const top = sortedCats.slice(0, 6);
+  const otherVal = sortedCats.slice(6).reduce((s, [, v]) => s + v, 0);
+  const items = top.map(([name, val], i) => ({ name, val, pct: Math.round((val / total) * 100), color: _EXP_CAT_PALETTE[i % _EXP_CAT_PALETTE.length] }));
+  if (otherVal > 0) items.push({ name: 'سایر دسته‌ها', val: otherVal, pct: Math.max(1, Math.round((otherVal / total) * 100)), color: '#64748b', isOther: true });
+
+  let offset = 0;
+  const arcs = items.map(it => {
+    const len = (it.val / total) * C;
+    const svg = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${it.color}" stroke-width="18" stroke-dasharray="${len.toFixed(1)} ${(C - len).toFixed(1)}" stroke-dashoffset="${(-offset).toFixed(1)}" transform="rotate(-90 70 70)"><title>${escapeHtml(it.name)}: ${fmt(it.val)} ${cur} (${fa(it.pct)}٪)</title></circle>`;
+    offset += len;
+    return svg;
+  }).join('');
+
+  const opsPct = Math.round((opsTotal / total) * 100);
+  const payPct = Math.max(0, 100 - opsPct);
+
+  const listHtml = items.map(it => `
+    <button type="button" class="exp-cat-bar-row" ${it.isOther ? 'disabled' : `onclick="updateExpensesFilterField('category', ${escapeAttr(it.name)})" title="فیلتر روی دسته ${escapeHtml(it.name)}"`}>
+      <div class="exp-cat-bar-top">
+        <span class="exp-cat-bar-name"><i style="background:${it.color}"></i>${escapeHtml(it.name)}</span>
+        <span class="exp-cat-bar-val"><b>${fmt(it.val)}</b> <small>${cur}</small> · <em>${fa(it.pct)}٪</em></span>
       </div>
-      <button type="button" class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="downloadExpensesCsv()">↓ خروجی اکسل</button>
+      <div class="exp-cat-bar-track"><span style="width:${Math.max(3, it.pct)}%;background:${it.color}"></span></div>
+    </button>`).join('');
+
+  return `<div class="exp-analytics-wrap">
+    <div class="exp-analytics-grid">
+      <div class="exp-donut-card">
+        <svg class="exp-donut-svg" viewBox="0 0 140 140" role="img" aria-label="نمودار سهم دسته‌های هزینه">
+          <circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--bg2)" stroke-width="18"/>
+          ${arcs}
+          <text x="70" y="66" text-anchor="middle" fill="var(--text3)" font-size="10">جمع کل</text>
+          <text x="70" y="83" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="800">${fmt(total)}</text>
+        </svg>
+        <div class="exp-donut-sub">${fa(sortedCats.length)} دسته‌بندی فعال · ${cur}</div>
+      </div>
+      <div class="exp-cat-bars">${listHtml}</div>
     </div>
-    <table>
+    <div class="exp-ops-split">
+      <div class="exp-ops-split-head">
+        <span>⚙️ عملیاتی: <b>${fmt(opsTotal)}</b> ${cur} (${fa(opsPct)}٪)</span>
+        <span>👥 حقوق خودکار: <b>${fmt(payrollTotal)}</b> ${cur} (${fa(payPct)}٪)</span>
+      </div>
+      <div class="exp-ops-split-track">
+        <span style="width:${opsPct}%;background:var(--accent)"></span>
+        <span style="width:${payPct}%;background:var(--green)"></span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function _buildExpensesCollapsibleHubHtml({ rows, tableRows, filteredTotal, payrollTotal, opsTotal, byCat, hasFilter }) {
+  const sortedCats = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
+  const topCat = sortedCats[0] || null;
+  const topPct = topCat && filteredTotal > 0 ? Math.round((topCat[1] / filteredTotal) * 100) : 0;
+  const isOpen = !!(_expListOpen || hasFilter);
+  const topChip = topCat ? `<span class="exp-hub-topchip">${escapeHtml(topCat[0])} · ${fa(topPct)}٪</span>` : '';
+  const listBody = `<table>
       <thead><tr><th>تاریخ</th><th>دسته‌بندی</th><th>شرح / طرف حساب</th><th>حساب / روش</th><th>مبلغ</th><th>عملیات</th></tr></thead>
-      <tbody>
+      <tbody id="exp-hub-tbody">
         ${rows.length ? tableRows : `<tr><td colspan="6"><div class="empty"><span>🧾</span>${hasFilter ? 'هزینه‌ای با این فیلتر پیدا نشد' : 'هنوز هزینه‌ای ثبت نشده است'}${hasFilter ? '<div style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button></div>' : ''}</div></td></tr>`}
       </tbody>
     </table>
-  </div>`;
+    ${rows.length > 8 ? `<div class="exp-hub-foot"><button type="button" id="exp-hub-more-btn" class="btn btn-ghost btn-sm" onclick="_toggleExpListShowAll()">${_expListShowAll ? 'نمایش کمتر' : `نمایش همه (${fa(rows.length)} هزینه)`}</button></div>` : ''}`;
+  const chartBody = _buildExpenseCategoryAnalyticsHtml(sortedCats, filteredTotal, opsTotal, payrollTotal);
 
-  setContent(html);
+  return `<details class="table-card tbl-responsive exp-list-card exp-hub" id="exp-list-hub"${isOpen ? ' open' : ''} ontoggle="_onExpHubToggle(this.open)">
+    <summary class="exp-hub-head">
+      <div class="title-wrap">
+        <span class="title">🧾 فهرست و تحلیل هزینه‌ها</span>
+        <span class="subtitle">${fa(rows.length)} مورد · جمع ${fmt(filteredTotal)} ${_curLabel()}</span>
+      </div>
+      <div class="exp-hub-preview">
+        ${_buildExpenseCatMixBarHtml(sortedCats, filteredTotal)}
+        ${topChip}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="event.preventDefault();event.stopPropagation();downloadExpensesCsv()" title="خروجی اکسل هزینه‌ها">↓ اکسل</button>
+        <span class="exp-hub-chev" aria-hidden="true">▾</span>
+      </div>
+    </summary>
+    <div class="exp-hub-body">
+      <div class="staff-pay-hub-tabs" role="tablist">
+        <button type="button" role="tab" class="staff-pay-hub-tab${_expHubTab === 'list' ? ' is-active' : ''}" data-exp-hub-tab="list" aria-selected="${_expHubTab === 'list' ? 'true' : 'false'}" onclick="_setExpHubTab('list')">🧾 فهرست هزینه‌ها (${fa(rows.length)})</button>
+        <button type="button" role="tab" class="staff-pay-hub-tab${_expHubTab === 'chart' ? ' is-active' : ''}" data-exp-hub-tab="chart" aria-selected="${_expHubTab === 'chart' ? 'true' : 'false'}" onclick="_setExpHubTab('chart')">📊 نمودار و سهم دسته‌ها</button>
+      </div>
+      <div class="exp-hub-panel" data-exp-hub-panel="list"${_expHubTab !== 'list' ? ' hidden' : ''}>${listBody}</div>
+      <div class="exp-hub-panel" data-exp-hub-panel="chart"${_expHubTab !== 'chart' ? ' hidden' : ''}>${chartBody}</div>
+    </div>
+  </details>`;
 }
 
 var _DASHBOARD_PARTS = ['students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx', 'purchases'];
