@@ -2328,8 +2328,8 @@ function _sanitizeCustomerBriefText(raw, student) {
   // حذف هر شماره موبایل/تلفن، ایمیل یا شماره کارت ۱۶ رقمی از متن یادداشت‌ها
   text = text
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[ایمیل]')
-    .replace(/(?:\+98|0098|0)[\s-]*[9۹][\s-\d۰-۹٠-٩]{9,13}/g, '[شماره]')
-    .replace(/(?:\d[\s-]?){16}/g, '[شماره]');
+    .replace(/(?:\+?[9۹٩][8۸٨]|[0۰٠]{2}[9۹٩][8۸٨]|[0۰٠])[\s-]*[9۹٩](?:[\s-]*[\d۰-۹٠-٩]){9}/g, '[شماره]')
+    .replace(/(?:[\d۰-۹٠-٩][\s-]?){16}/g, '[شماره]');
   return text.replace(/\s+/g, ' ').trim();
 }
 
@@ -2398,7 +2398,7 @@ function _buildCustomerBriefPayload(studentId) {
 
     lines.push('', 'خلاصه مالی:');
     if (pkgs.length) {
-      lines.push(`خدمات/پکیج‌ها: ${pkgs.map(p => clean(p.type_label || p.label || 'خدمت', 40)).join('، ')}`);
+      lines.push(`خدمات/پکیج‌ها: ${pkgs.map(p => clean(_customerPackageLabel(p) || 'خدمت', 40)).join('، ')}`);
     } else {
       lines.push('خریدی ثبت نشده است.');
     }
@@ -2473,6 +2473,152 @@ async function runCustomerPreCallBrief(studentId, button) {
       </div>
     </div>`;
   button.textContent = '🔄 خلاصه مجدد';
+}
+
+// ── مرور هوشمند پرونده: قول‌های جامانده، موضوع‌های تکراری، فرصت فروش (AI) ──
+// چیزی ذخیره نمی‌شود. نتیجه تا بسته شدن برنامه در حافظه می‌ماند تا بعد از ساختن کار دوباره درخواست نرود.
+const _customerReviews = new Map();
+const _customerReviewKey = sid => `${_sbUser?.id || ''}:${Number(sid)}`;
+
+async function _customerReviewLoad() {
+  let partial = false;
+  try {
+    await _ensureCompleteBusinessParts(['sessions', 'packages']);
+    if (_sbUser && _sbSession?.token) {
+      for (const archived of [false, true]) {
+        for (let page = 0; page < 10 && !_todoPagingState(archived).done; page++) if (!(await _loadTodoPage(archived))) break;
+        if (!_todoPagingState(archived).done) partial = true;
+      }
+      if (!_paginatedCollectionFullyLoaded('sessions')) partial = true;
+    }
+  } catch (_) { partial = true; }
+  return partial;
+}
+
+function _buildCustomerReviewPayload(studentId) {
+  const sid = Number(studentId);
+  const student = (_db.students || []).find(x => Number(x.id) === sid);
+  if (!student) return null;
+  const clean = (v, max) => _sanitizeCustomerBriefText(String(v || '').replace(/==|\*\*|__|`|^#+\s|^\s*[-*]\s(?:\[[ x]\]\s)?/gm, ' '), student).slice(0, max).trim();
+  const today = _jalaliToday();
+  const all = (_db.sessions || [])
+    .filter(x => Number(x.student_id) === sid && !x._deleted && _jalaliKey(x.date_jalali) && _jalaliKey(x.date_jalali) <= today)
+    .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || Number(b.id) - Number(a.id));
+  const picked = [];
+  const tracked = [];
+  let total = 0;
+  let withText = 0;
+  for (const ses of all) {
+    const text = clean([ses.title, ses.note, ses.extra_note, ses.achievements].filter(Boolean).join(' — '), 900);
+    if (!text) continue;
+    withText++;
+    if (picked.length >= 40 || total + text.length > 17500) continue;
+    total += text.length;
+    picked.push({ id: ses.id, date: ses.date_jalali, text });
+    (ses.followups || []).forEach(f => { const t = clean(f?.text, 160); if (t) tracked.push(`${t} (${f.done ? 'انجام شد' : 'باز'})`); });
+  }
+  picked.reverse(); // از قدیم به جدید؛ شماره جلسه همین ترتیب است
+  _studentTodoRows(sid).slice()
+    .sort((a, b) => _jalaliKey(_studentTodoDate(b)) - _jalaliKey(_studentTodoDate(a)))
+    .slice(0, 60)
+    .forEach(t => { const title = clean(t.title, 160); if (title) tracked.unshift(`${title} (${_studentTodoDone(t) ? 'انجام شد' : 'باز'})`); });
+  const bought = _teamPerm('payments')
+    ? [...new Set((_db.packages || []).filter(p => Number(p.student_id) === sid).map(p => clean(_customerPackageLabel(p), 60)).filter(Boolean))].slice(0, 40)
+    : null;
+  return {
+    sessionIds: picked.map(s => s.id),
+    dates: picked.map(s => s.date),
+    skipped: withText - picked.length,
+    chars: total,
+    body: {
+      sessions: picked.map((s, i) => ({ n: i + 1, date: s.date, text: s.text })),
+      tracked: tracked.slice(0, 80),
+      bought,
+      services: bought ? _packageTypesList().map(p => clean(p.label, 60)).filter(Boolean).slice(0, 60) : [],
+    },
+  };
+}
+
+function _customerPackageLabel(p) {
+  if (p.type_label && (p.invoice_id || p.opening_balance)) return p.type_label;
+  const type = _packageTypeDisplayFields(p.type_id);
+  return type.type_orphan || type.type_label === '—' ? (p.type_label || p.label || '') : type.type_label;
+}
+
+async function runCustomerReview(studentId, button) {
+  if (!button || button.disabled) return;
+  const sid = Number(studentId);
+  const status = document.getElementById('customer-review-status');
+  const out = document.getElementById('customer-review-output');
+  if (!status || !out) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  button.disabled = true;
+  say('در حال خواندن جلسه‌ها… ممکن است تا یک دقیقه طول بکشد.', 'var(--text2)');
+  const partial = await _customerReviewLoad();
+  if (!status.isConnected) return;
+  const payload = _buildCustomerReviewPayload(sid);
+  if (!payload || payload.body.sessions.length < 2 || payload.chars < 60) {
+    button.disabled = false;
+    return say('برای مرور، دست‌کم دو جلسه با یادداشت لازم است.', 'var(--amber)');
+  }
+  const key = _customerReviewKey(sid);
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/customer-review', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload.body) });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  const ok = res?.ok && Array.isArray(body?.promises) && Array.isArray(body?.repeats) && Array.isArray(body?.opportunities);
+  if (ok) _customerReviews.set(key, { ...body, partial, sessionIds: payload.sessionIds, dates: payload.dates, skipped: payload.skipped });
+  if (!status.isConnected) return; // پرونده بسته شده؛ نتیجه با باز شدن دوباره دیده می‌شود
+  button.disabled = false;
+  if (!ok) {
+    return say(body?.error === 'pii_not_allowed'
+      ? 'در یادداشت‌ها شماره تماس یا ایمیل پیدا شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'جلسه‌ها را دستی مرور کن'), 'var(--red)');
+  }
+  say('', '');
+  button.textContent = '🔄 مرور دوباره جلسه‌ها';
+  out.innerHTML = _customerReviewHtml(sid);
+}
+
+function _customerReviewHtml(studentId) {
+  const sid = Number(studentId);
+  const r = _customerReviews.get(_customerReviewKey(sid));
+  if (!r) return '';
+  const openTitles = new Set(_studentTodoRows(sid).map(t => _tpSearchNormalize(_tpTaskTitleWithoutCustomer(t.title, sid) || t.title)));
+  const source = item => {
+    const id = Number(r.sessionIds[item.session - 1]);
+    return `<button type="button" class="customer-review-quote" onclick="openSessionDetail(${id})" title="باز کردن جلسه"><b>${fa(DateService.disp(r.dates[item.session - 1]))}</b> «${escapeHtml(item.quote)}»</button>`;
+  };
+  const make = (kind, item, i) => openTitles.has(_tpSearchNormalize(item.task))
+    ? '<span class="customer-review-made">✓ کارش ساخته شده</span>'
+    : `<button type="button" class="btn btn-ghost btn-sm" onclick="customerReviewAddTodo(${sid},'${kind}',${i})">＋ کار بساز</button>`;
+  const row = (item, tag, sources, action) => `<div class="customer-review-item">
+      <div class="customer-review-text">${tag ? `<span class="customer-review-tag">${tag}</span> ` : ''}${escapeHtml(item.text)}</div>
+      ${sources}${action ? `<div class="customer-review-action">${action}</div>` : ''}</div>`;
+  const group = (title, rows) => rows.length ? `<div class="customer-review-group"><h4>${title}</h4>${rows.join('')}</div>` : '';
+  const body = group('🤝 قول‌هایی که شاید جا مانده', r.promises.map((x, i) => row(x, x.who === 'customer' ? 'قول مشتری' : 'قول تو', source(x), make('promises', x, i))))
+    + group('🔁 موضوع‌های تکراری', r.repeats.map(x => row(x, `در ${fa(x.evidence.length)} جلسه`, x.evidence.map(source).join(''), '')))
+    + group('💡 فرصت فروش', r.opportunities.map((x, i) => row(x, '', source(x), make('opportunities', x, i))));
+  const notes = [
+    `${fa(r.sessionIds.length)} جلسه خوانده شد${r.skipped > 0 ? `؛ ${fa(r.skipped)} جلسه قدیمی‌تر نه` : ''}.`,
+    r.partial || _isTeamGuest() ? 'همه کارها یا جلسه‌ها در دسترس نبود؛ شاید برای بعضی موردها قبلاً کار ثبت شده باشد.' : '',
+    r.new_numbers ? '⚠️ در متن عددی هست که در یادداشت‌ها نبود؛ با جمله اصلی مقایسه کن.' : '',
+  ].filter(Boolean).join(' ');
+  return `<div class="customer-review">${body || '<div class="customer-review-empty">مورد روشنی پیدا نشد که جا مانده باشد.</div>'}<div class="customer-review-note">${notes}</div></div>`;
+}
+
+// فقط فرم «کار جدید» را پر می‌کند؛ تاریخ و ذخیره با کاربر است.
+async function customerReviewAddTodo(studentId, kind, index) {
+  const item = _customerReviews.get(_customerReviewKey(studentId))?.[kind]?.[index];
+  if (!item) return;
+  await _studentAddTodo(Number(studentId));
+  const input = document.getElementById('todo-quick');
+  if (!input) return;
+  input.value = item.task;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 // ── ۱) خواندن لیست قیمت از عکس (AI) برای پنجره ورود و آپدیت کاتالوگ ──────────

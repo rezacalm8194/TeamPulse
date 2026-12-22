@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbcbe424de4';
+const TP_ASSET_V = 'tp49043f53c4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -80,7 +80,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -14806,6 +14806,8 @@ async function openStudentDetail(id) {
   const fam = FAMILIES.find(f => f.id === s.family_id);
   const studentPackages = await window.api.packages.getByStudent(id);
   const canAddSession = _moduleEnabled('sessions') && _teamPerm('sessions');
+  // یادداشت درمانی نباید به سرویس بیرونی برود (_aiConsent هم همین را می‌گوید).
+  const canReviewSessions = canAddSession && !['medical', 'therapy'].includes(META.jobId);
   const sessionAction = `closeModal();openAddSessionGeneral(${id})`;
   const paymentAction = `closeModal();openAddPayment(${id})`;
   const statementAction = `closeModal();openStudentTransactions(${id})`;
@@ -14892,11 +14894,16 @@ async function openStudentDetail(id) {
   openModal(`جزئیات: ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     <div class="customer-brief-box" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
       <div class="customer-brief-head">
-        <span class="customer-brief-hint">✨ مرور ۵ ثانیه‌ای پرونده قبل از تماس یا جلسه (بدون ارسال نام و شماره)</span>
+        <span class="customer-brief-hint">✨ با هوش مصنوعی؛ نام و شماره مشتری فرستاده نمی‌شود</span>
+        <span class="customer-brief-btns">
         <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">✨ خلاصه قبل از تماس</button>
+        ${canReviewSessions ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" title="یادداشت جلسه‌ها را می‌خواند و قول‌های جامانده، موضوع‌های تکراری و فرصت فروش را نشان می‌دهد" onclick="runCustomerReview(${Number(id)},this)">🔎 مرور جلسه‌ها</button>` : ''}
+        </span>
       </div>
       <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
       <div id="customer-brief-output" class="customer-brief-output"></div>
+      <div id="customer-review-status" role="status" class="weekly-brief-status"></div>
+      <div id="customer-review-output">${canReviewSessions && typeof _customerReviewHtml === 'function' ? _customerReviewHtml(id) : ''}</div>
     </div>
     <div class="stu-detail-quickbar" role="group" aria-label="اقدام‌های سریع پرونده">
       ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">📅 ثبت جلسه</button>` : ''}

@@ -8829,6 +8829,18 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
 .customer-brief-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .customer-brief-hint { font-size: 11.5px; color: var(--text2); line-height: 1.5; }
 .customer-brief-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); flex-shrink: 0; }
+.customer-brief-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.customer-review { margin-block-start: 8px; padding-block-start: 8px; border-top: 1px solid var(--border); font-size: 12.5px; line-height: 1.7; color: var(--text); }
+.customer-review-group + .customer-review-group { margin-block-start: 12px; }
+.customer-review-group h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--text2); }
+.customer-review-item { padding-block: 7px; border-bottom: 1px solid var(--border); }
+.customer-review-item:last-child { border-bottom: 0; }
+.customer-review-tag { display: inline-block; padding: 0 7px; border-radius: 8px; background: rgba(124,106,247,.14); color: var(--accent2); font-size: 11px; }
+.customer-review-quote { display: block; width: 100%; padding: 3px 0; border: 0; background: none; color: var(--text2); font: inherit; font-size: 11.5px; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.customer-review-quote:hover, .customer-review-quote:focus-visible { color: var(--accent2); text-decoration: underline; }
+.customer-review-action { margin-block-start: 4px; }
+.customer-review-made { color: var(--green); font-size: 11.5px; }
+.customer-review-note, .customer-review-empty { margin-block-start: 8px; color: var(--text2); font-size: 11.5px; }
 .customer-brief-card { display: flex; flex-direction: column; gap: 7px; margin-block-start: 8px; padding-block-start: 8px; border-top: 1px solid var(--border); font-size: 12.5px; line-height: 1.65; color: var(--text); }
 .customer-brief-row strong { color: var(--text2); font-weight: 800; }
 .customer-brief-row.is-warn { background: rgba(245,158,11,.10); border: 1px solid rgba(245,158,11,.35); border-radius: 8px; padding-block: 5px; padding-inline: 9px; color: var(--amber); }
