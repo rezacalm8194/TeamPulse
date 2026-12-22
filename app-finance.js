@@ -569,6 +569,7 @@ async function renderChequeQueue() {
         <div class="cheque-queue-add-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ ${t('چک دریافتی', 'Incoming cheque')}</button>
           ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${t('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm cheque-capture-btn" data-ai-cheque${_aiChequeHidden()} onclick="openChequeCapture()">📷 ${t('ثبت با عکس / پیامک', 'From photo / SMS')}</button>
         </div>
       </header>
       <div id="cheque-queue-results">در حال بارگیری چک‌ها…</div>
@@ -2740,11 +2741,11 @@ function _filterServiceCatalog(q) {
 }
 
 
-async function openGeneralPaymentModal(chequeOnly = false) {
+async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
   const financeStudents = _studentsForFinance();
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
-  const studentOptions = _financeStudentPickerOptionsHtml();
+  const studentOptions = (prefill ? '<option value="">انتخاب مشتری</option>' : '') + _financeStudentPickerOptionsHtml();
 
   const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
@@ -2754,6 +2755,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
     : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
+      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
       <div class="form-group full">
         <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
         <div class="tp-combo-box">
@@ -2771,7 +2773,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
       <div class="form-group full">
         <label class="form-label" for="gp-amount">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
-          <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" oninput="_updateReceiptAmountPreview('gp')">
+          <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" value="${prefill?.amount ? fmt(prefill.amount) : ''}" oninput="_updateReceiptAmountPreview('gp')">
           <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions()}</select>
         </div>
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
@@ -2781,7 +2783,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
         <label class="form-label">روش دریافت</label>
         ${methodChipsHtml}
       </div>
-      ${chequeFieldsHtml('gp', null, false)}
+      ${chequeFieldsHtml('gp', prefill?.cheque || null, false)}
       ${canWriteChequeSuppliers() ? `<div class="form-group full cheque-direct-handoff" id="gp-handoff" hidden>
         <label class="cheque-direct-handoff-toggle">
           <input type="checkbox" id="gp-handoff-enabled" onchange="updateGeneralPaymentHandoffFields()">
@@ -2815,7 +2817,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز">
+        <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
@@ -2824,6 +2826,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
+  if (prefill) document.getElementById('gp-student').value = String(chequePrefillParty(financeStudents, prefill.party_name)?.id ?? '');
   toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
   _mountReceiptAllocation('gp');

@@ -8042,6 +8042,8 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-receipt-bal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-block-end: 6px; font-size: 12px; color: var(--text2); }
 .tp-receipt-fill-btn { padding-block: 2px; padding-inline: 9px; font-size: 11px; min-height: 26px; border-color: var(--accent); color: var(--accent2); }
 .tp-amount-currency { display: flex; align-items: stretch; gap: 6px; }
+/* مبلغ به حروف زیر کادر نوشته می‌شود؛ راهنمای خودکار کنار کادر فرم را در گوشی پهن می‌کرد. */
+.tp-amount-currency > .amount-hint { display: none; }
 .tp-amount-currency > .amount-input { flex: 1 1 auto; min-width: 0; }
 .tp-amount-currency > .tp-currency-compact { flex: 0 0 auto; width: auto; min-width: 92px; }
 .tp-method-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -9275,6 +9277,23 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .pls-name small { color: var(--text3); }
 .pls-price { color: var(--accent2); white-space: nowrap; font-size: 12px; }
 .svc-ai-photo-btn, .sup-ai-advisor-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); }
+.cheque-capture-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); }
+.cheque-capture-btn[hidden], .cheque-capture-box[hidden] { display: none; }
+.cheque-capture, .cheque-capture-box { display: grid; gap: 10px; min-inline-size: 0; }
+.cheque-capture-box { padding-block: 12px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg2); font-size: 13px; }
+.cheque-capture-box p, .cheque-capture-status { margin-block: 0; margin-inline: 0; }
+.cheque-capture-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cheque-capture-status { font-size: 12.5px; line-height: 1.9; color: var(--text2); }
+.cheque-capture-status:empty { display: none; }
+.cheque-capture-status.is-error { color: var(--red); }
+.cheque-capture-fields { display: grid; gap: 8px; margin-block: 0; }
+.cheque-capture-fields > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.cheque-capture-fields dt { color: var(--text2); font-size: 12px; }
+.cheque-capture-fields dd { display: flex; align-items: center; gap: 6px; margin-inline: 0; overflow-wrap: anywhere; }
+.cheque-capture-unit { inline-size: auto; }
+.cheque-capture-missing { color: var(--amber); }
+.cheque-capture-warnings { margin-block: 0; padding-block: 8px; padding-inline: 26px 12px; border: 1px solid var(--amber); border-radius: 10px; font-size: 12px; line-height: 1.9; }
+@media (hover: hover) and (pointer: fine) { .cheque-capture-camera { display: none; } }
 .svc-imp-ai-status { font-size: 12px; line-height: 1.7; margin-block-end: 6px; }
 .svc-imp-ai-status:empty { display: none; }
 .habit-coach-badge.is-danger { color: var(--red); background: rgba(239,68,68,.14); }
