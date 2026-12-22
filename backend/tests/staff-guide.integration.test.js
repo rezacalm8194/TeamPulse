@@ -89,4 +89,16 @@ test('staff guide works end to end for an owner and a teammate without staff per
   assert.equal((await post('staff/ack-rules' + q, { version: 1, updated_at: mine.rules.updated_at }, as.worker)).status, 200);
   const report = await (await get('staff/guide', 'boss')).json();
   assert.deepEqual(report.acks.map(a => [a.staff_id, a.version]), [['7', 1]]);
+
+  // قدم ۳: درخواست پرسنل و پاسخ مدیر
+  const made = await post('staff/requests' + q, { kind: 'leave_day', date_jalali: '1405/10/05', reason: 'سفر' }, as.worker);
+  assert.equal(made.status, 201);
+  const { id } = await made.json();
+  const send = (method, who, body) => fetch(`${base}staff/requests/${id}${q}`, { method, headers: { 'content-type': 'application/json', ...as[who] }, body: JSON.stringify(body) });
+  assert.equal((await get('staff/requests', 'stranger')).status, 403);
+  assert.equal((await send('PATCH', 'worker', { status: 'approved' })).status, 403);
+  assert.equal((await send('PATCH', 'boss', { status: 'approved', manager_note: 'خوش بگذرد' })).status, 200);
+  const [own] = (await (await get('staff/requests', 'worker')).json()).rows;
+  assert.deepEqual([own.status, own.manager_note, own.staff_name], ['approved', 'خوش بگذرد', undefined]);
+  assert.equal((await send('DELETE', 'worker', {})).status, 409);
 });

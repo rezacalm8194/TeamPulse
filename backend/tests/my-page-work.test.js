@@ -20,7 +20,7 @@ const iso = ms => new Date(ms).toISOString();
 const dayOf = v => iso(Date.parse(v)).slice(0, 10).replace(/-/g, '/');
 const TODAY = dayOf(iso(NOW));
 
-function load({ acked = true, shifts = { rows: [], more: false, workMode: 'remote' }, feedback = { byStaff: {} }, todos = [], person = { id: '1', name: 'الف' } } = {}) {
+function load({ acked = true, shifts = { rows: [], more: false, workMode: 'remote' }, feedback = { byStaff: {} }, todos = [], person = { id: '1', name: 'الف' }, sentRequests = [] } = {}) {
   const requests = [];
   const content = { html: '' };
   const reply = body => ({ ok: true, status: 200, json: async () => structuredClone(body) });
@@ -40,7 +40,7 @@ function load({ acked = true, shifts = { rows: [], more: false, workMode: 'remot
     _jalaliFromInstant: v => dayOf(v).split('/').map(Number),
     _formatJalali: (y, m, d) => [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/'),
     DateService: {
-      currentMonth: () => ({ y: +TODAY.slice(0, 4), m: +TODAY.slice(5, 7) }), monthLabel: () => 'ماه',
+      currentMonth: () => ({ y: +TODAY.slice(0, 4), m: +TODAY.slice(5, 7) }), monthLabel: () => 'ماه', disp: String,
       monthOf: v => ({ y: +v.slice(0, 4), m: +v.slice(5, 7) }),
       inMonth(v, ym) { const a = this.monthOf(v); return a.y === ym.y && a.m === ym.m; },
       fromInstant: v => dayOf(iso(+v)),
@@ -53,6 +53,7 @@ function load({ acked = true, shifts = { rows: [], more: false, workMode: 'remot
         roles: [{ label: 'ادیتور', expectations: [] }], expectations: [],
       });
       if (url.includes('ack-rules')) return reply({ ack: { version: 2, acknowledged_at: iso(NOW) }, needs_ack: false });
+      if (url.includes('staff/requests')) return reply({ rows: sentRequests });
       return reply(feedback);
     },
   };
@@ -132,6 +133,21 @@ test('customer ratings show only for the person, at most three, and stay hidden 
   const none = load({ feedback: { byStaff: { 2: stats } } });
   await none.renderMyPage();
   assert.doesNotMatch(none.content.html, /رضایت مشتریان/);
+});
+
+test('own requests show their state, the answer of the manager, and cancel only while pending', async () => {
+  const base = { kind: 'leave_day', date_jalali: '1405/10/05', from_time: '', to_time: '', reason: '', manager_note: '' };
+  const sb = load({ sentRequests: [
+    { ...base, id: 9, status: 'pending', kind: 'late', to_time: '10:30' }, { ...base, id: 8, status: 'approved', manager_note: 'خوش بگذرد' },
+    { ...base, id: 7, status: 'rejected', kind: 'leave_hour', from_time: '09:00', to_time: '11:00' },
+    ...[6, 5, 4].map(id => ({ ...base, id, status: 'approved', reason: `دلیل ${id}` })),
+  ] });
+  await sb.renderMyPage();
+  const { html } = sb.content;
+  order(html, 'کارهای امروز من', 'مرخصی و هماهنگی با مدیر', 'رسیدن ساعت 10:30', 'در انتظار بررسی', 'cancelMyRequest(9)', '✓ تأیید شد', 'خوش بگذرد', 'از 09:00 تا 11:00', '✕ رد شد', 'دلیل 5', '+ ثبت درخواست');
+  assert.equal(html.split('cancelMyRequest(').length, 2);
+  assert.doesNotMatch(html, /دلیل 4/, 'at most five');
+  assert.ok(sb.requests.some(([url]) => /staff\/requests\?.*mine=1/.test(url)), 'a manager-teammate sees only their own here');
 });
 
 test('no salary or money on the page', () => {
