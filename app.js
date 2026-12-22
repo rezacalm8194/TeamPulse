@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp15cafe2c5e';
+const TP_ASSET_V = 'tp4fc305938e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -25690,7 +25690,7 @@ function _financeToolLiveMeta() {
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان (دریافتی و پرداختی)` : 'مدیریت چک‌های دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
-    'مرکز گزارش‌ها': 'بدهکاران، فروش، دریافت و پرداخت، بدهی ما',
+    'مرکز گزارش‌ها': 'فروش، سود کالا، بدهکاران، انبار، پرسنل',
     'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
     'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
     'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
