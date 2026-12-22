@@ -234,7 +234,7 @@ test('routes, lazy loading, visibility and prefilled forms are wired; the captur
   assert.match(routes, /post\('\/cheque-from-image', auth, handle\(req => jobs\.start\(req\.user\.id, chequeFromImage\(ai, req\.user, req\.body\)\)\)\)/);
   assert.match(routes, /post\('\/cheque-from-text', auth,/);
   assert.match(app, /'openChequeCapture'[^\]]*\]\.forEach\(name => _tpLazyFor\('app-ai\.js', name\)\)/);
-  assert.match(fn(finance, 'renderChequeQueue'), /data-ai-cheque\$\{_aiChequeHidden\(\)\} onclick="openChequeCapture\(\)"/);
+  assert.match(fn(finance, 'renderChequeQueue'), /data-ai-cheque onclick="openChequeCapture\(\)">\$\{_aiChequeLabel\(\)\}</);
   assert.match(fn(ai, 'completeChequeSmsWithAi'), /await _aiConsent\(\)[\s\S]*cheque-from-text/);
   assert.match(fn(finance, 'openGeneralPaymentModal'), /chequeFieldsHtml\('gp', prefill\?\.cheque \|\| null, false\)/);
   const outgoing = fn(suppliers, 'openSupplierPaymentModal');
@@ -246,9 +246,60 @@ test('routes, lazy loading, visibility and prefilled forms are wired; the captur
   assert.doesNotMatch(flow, /saveGeneralPayment|saveSupplierPayment|payments\.add|_syncToServer|_enqueueDurable|_save\(|_db\./);
 });
 
+// هوش مصنوعی خاموش یا کاربر بدون ورود: فقط پیامک محلی.
+async function openCapture({ user = { id: 1 }, on = false, image = false, text = '' } = {}) {
+  const fields = { 'cheque-capture-text': { value: text }, 'cheque-capture-status': { textContent: '', classList: { toggle() {} } },
+    'cheque-capture-result': { innerHTML: '' }, 'cheque-capture': { isConnected: true, querySelectorAll: () => [] } };
+  const calls = [];
+  const ctx = vm.createContext({
+    _sbUser: user, _aiTextHidden: () => '', _invoiceText: value => value, _tpEnsureChunk: async () => {},
+    document: { getElementById: id => fields[id] || null }, openModal: (title, html) => calls.push([title, html]),
+    _mainCurrency: () => 'تومان', canSeeChequeSuppliers: () => true, escapeHtml: String, _moneyLabel: String, fmt: String,
+    DateService: { disp: String }, _aiConsent: () => assert.fail('local reading needs no consent'),
+    _apiFetch: () => assert.fail('nothing may be sent'),
+  });
+  vm.runInContext(`let _aiTextStatus = ${JSON.stringify({ on, image })}; let _chequeCapture = null;`, ctx);
+  vm.runInContext(bankSms.match(/const BANK_SMS_NAMES = \[[\s\S]*?\];/)[0], ctx);
+  vm.runInContext(app.slice(app.indexOf('function div('), app.indexOf('const JMONTHS =')), ctx);
+  load(ctx, bankSms, ['_bankSmsNormalize']);
+  load(ctx, app, ['_aiChequeOn', '_aiChequeLabel', 'enDigits', 'faDigits', 'formatJalali', 'parseJalali']);
+  load(ctx, ai, ['openChequeCapture', '_chequeCaptureSay', '_chequeCaptureCanAskAi', '_renderChequeCapture', 'readChequeSms',
+    '_parseIranianChequeSms', '_chequeCaptureAmount', '_chequeCaptureWarnings', 'completeChequeSmsWithAi']);
+  await ctx.openChequeCapture();
+  if (text) { ctx.readChequeSms(); await ctx.completeChequeSmsWithAi.call(null); }
+  return { label: ctx._aiChequeLabel(), title: calls[0][0], html: calls[0][1], result: fields['cheque-capture-result'].innerHTML };
+}
+const photoHidden = html => /<section class="cheque-capture-box" hidden>\s*<strong>عکس چک/.test(html);
+
+test('with AI off the SMS button stays, photo and AI completion are hidden and nothing is sent', async () => {
+  const text = 'شناسه صیادی 1234567890123456 مبلغ 500,000,000 ریال';
+  for (const state of [{ text }, { user: null, on: true, image: true, text }]) {
+    const off = await openCapture(state);
+    assert.equal(off.label, '💬 ثبت با پیامک');
+    assert.equal(off.title, '💬 ثبت چک با پیامک');
+    assert.ok(photoHidden(off.html));
+    assert.match(off.html, /خواندن متن/);
+    assert.match(off.html, /جایی فرستاده نمی‌شود/);
+    assert.match(off.result, /1234567890123456/);
+    assert.match(off.result, /ادامه در فرم چک دریافتی/);
+    assert.doesNotMatch(off.result, /تکمیل با هوش مصنوعی/);
+  }
+});
+
+test('with AI on the photo and SMS button works as before', async () => {
+  const both = await openCapture({ on: true, image: true });
+  assert.equal(both.label, '📷 ثبت با عکس / پیامک');
+  assert.equal(both.title, '📷 ثبت چک با عکس یا پیامک');
+  assert.ok(!photoHidden(both.html));
+  assert.match(both.html, /تکمیل با هوش مصنوعی/);
+  assert.ok(photoHidden((await openCapture({ on: true })).html));
+  assert.match(fn(app, '_aiTextHidden'), /\[data-ai-cheque\]'\)\.forEach\(el => \{ el\.textContent = _aiChequeLabel\(\); \}\)/);
+  assert.match(fn(ai, '_chequeCaptureCanAskAi'), /_aiChequeOn\(\) && _aiTextStatus\.on/);
+});
+
 test('cheque capture styles use logical properties', () => {
   const rules = read('app.css').match(/^\.cheque-capture[^{]*\{[^}]+\}/gm).join('\n');
   assert.match(rules, /padding-inline:/);
-  assert.match(rules, /\.cheque-capture-btn\[hidden\]/);
+  assert.match(rules, /\.cheque-capture-box\[hidden\]/);
   assert.doesNotMatch(rules, /\b(?:left|right)\b/);
 });

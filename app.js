@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1fbe54fa19';
+const TP_ASSET_V = 'tp1bbbfa8565';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -14717,15 +14717,19 @@ function _aiTextHidden() {
       _aiTextStatus.voice = data.voice === true;
       _aiTextStatus.image = data.image === true;
       document.querySelectorAll('[data-ai-text]').forEach(el => { el.hidden = !_aiTextStatus.on; });
-      document.querySelectorAll('[data-ai-cheque]').forEach(el => { el.hidden = !(_aiTextStatus.on || _aiTextStatus.image); });
+      document.querySelectorAll('[data-ai-cheque]').forEach(el => { el.textContent = _aiChequeLabel(); });
     }).catch(() => {});
   }
   return _aiTextStatus.on ? '' : ' hidden';
 }
-// ثبت چک با عکس یا پیامک: روشن بودن «متن» یا «خواندن عکس» کافی است.
-function _aiChequeHidden() {
+// ثبت چک: پیامک بدون هوش مصنوعی هم خوانده می‌شود؛ با روشن بودن «متن» یا «خواندن عکس» عکس هم اضافه می‌شود.
+function _aiChequeOn() {
   _aiTextHidden();
-  return _sbUser?.id && (_aiTextStatus.on || _aiTextStatus.image) ? '' : ' hidden';
+  return !!_sbUser?.id && (_aiTextStatus.on || _aiTextStatus.image);
+}
+function _aiChequeLabel() {
+  return _aiChequeOn() ? '📷 ' + _invoiceText('ثبت با عکس / پیامک', 'From photo / SMS')
+    : '💬 ' + _invoiceText('ثبت با پیامک', 'From SMS');
 }
 function _studentTodosRefresh() {
   const el = document.getElementById('student-todos-section');

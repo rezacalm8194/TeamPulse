@@ -2807,8 +2807,9 @@ async function openChequeCapture() {
   try { await _tpEnsureChunk('app-banksms.js'); }
   catch (_) { showToast('این بخش بارگیری نشد؛ اتصال را بررسی کن', 'error'); return; }
   _chequeCapture = { data: null, text: '', busy: false };
-  const photo = _aiTextStatus.image ? '' : ' hidden';
-  openModal('📷 ثبت چک با عکس یا پیامک', `
+  const aiOn = _aiChequeOn();
+  const photo = aiOn && _aiTextStatus.image ? '' : ' hidden';
+  openModal(aiOn ? '📷 ثبت چک با عکس یا پیامک' : '💬 ثبت چک با پیامک', `
     <div class="cheque-capture" id="cheque-capture">
       <section class="cheque-capture-box"${photo}>
         <strong>عکس چک یا اسکرین‌شات صیاد</strong>
@@ -2822,7 +2823,9 @@ async function openChequeCapture() {
         <label class="form-label" for="cheque-capture-text">متن پیامک صیاد</label>
         <textarea class="form-textarea" id="cheque-capture-text" rows="3" maxlength="2000" data-no-voice dir="auto" placeholder="متن پیامک یک چک را اینجا بچسبان"></textarea>
         <div class="cheque-capture-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="readChequeSms()">خواندن متن</button></div>
-        <p class="tp-field-hint">متن در همین دستگاه خوانده می‌شود؛ فقط اگر «تکمیل با هوش مصنوعی» را بزنی فرستاده می‌شود.</p>
+        <p class="tp-field-hint">${aiOn && _aiTextStatus.on
+          ? 'متن در همین دستگاه خوانده می‌شود؛ فقط اگر «تکمیل با هوش مصنوعی» را بزنی فرستاده می‌شود.'
+          : 'متن در همین دستگاه خوانده می‌شود و جایی فرستاده نمی‌شود.'}</p>
       </section>
       <p id="cheque-capture-status" class="cheque-capture-status" role="status"></p>
       <div id="cheque-capture-result" aria-live="polite"></div>
@@ -2891,7 +2894,7 @@ function readChequeSms() {
 // متن رمز یا کد تأیید هیچ‌وقت برای هوش مصنوعی پیشنهاد نمی‌شود.
 function _chequeCaptureCanAskAi(state) {
   const data = state.data;
-  return _aiTextStatus.on && !!state.text && !/رمز|کد ?(?:تایید|تأیید|ورود|فعال)|OTP/i.test(state.text) &&
+  return _aiChequeOn() && _aiTextStatus.on && !!state.text && !/رمز|کد ?(?:تایید|تأیید|ورود|فعال)|OTP/i.test(state.text) &&
     !(data?.sayad_id && data.amount_raw && data.amount_unit !== 'unknown' && data.due_date);
 }
 
@@ -3117,12 +3120,17 @@ function _buildChequeAdvisorPayload({ rows, expenses = [], suppliers = [], forec
     if (!pairs.some(used => used.row === pair.row || used.target === pair.target)) pairs.push(pair);
   }
   if (pairs.length) lines.push('جفت‌های ممکن برای واگذاری چک دریافتی:');
+  // شناسه چک و تأمین‌کننده فقط همین‌جا روی دستگاه می‌ماند، برای دکمه «باز کردن فرم واگذاری».
+  const handoffs = [];
   for (const { row, target } of pairs) {
-    const id = row.record.student_id ?? 'نام:' + row.customer;
-    lines.push(`چک ${code('C', id, row.customer)} مبلغ ${money(amountOf(row))} سررسید ${date(row.due)} برای ${code('S', target.id, target.name)}، ${target.due
+    const customer = code('C', row.record.student_id ?? 'نام:' + row.customer, row.customer);
+    const supplier = code('S', target.id, target.name);
+    handoffs.push({ customer, supplier, amount: money(amountOf(row)), due: date(row.due),
+      paymentId: row.record.id, supplierId: target.id });
+    lines.push(`چک ${customer} مبلغ ${money(amountOf(row))} سررسید ${date(row.due)} برای ${supplier}، ${target.due
       ? `به‌جای چک پرداختی ${money(target.amount)} سررسید ${date(target.due)}` : `بابت مانده بدهی ${money(target.amount)}`}`);
   }
-  return { summaryText: lines.join('\n'), codeToName, excluded: relevant.length - main.length };
+  return { summaryText: lines.join('\n'), codeToName, handoffs, excluded: relevant.length - main.length };
 }
 
 function _chequeAdvisorText(text, codeToName) {
@@ -3135,11 +3143,45 @@ function _chequeAdvisorText(text, codeToName) {
     ? `<strong>${escapeHtml(codeToName[part])}</strong>` : escapeHtml(fa(part))).join('');
 }
 
-function _chequeAdvisorHtml(body, { codeToName, excluded }) {
+// دکمه فقط وقتی می‌آید که متن پیشنهاد دقیقاً به یک چک و یک تأمین‌کننده برسد:
+// همان دو کد، بدون شخص دیگر، با مبلغ همان چک. اگر باز هم چند چک ماند، سررسید باید یکی را مشخص کند.
+function _chequeAdvisorHandoff(item, handoffs) {
+  const text = enDigits(`${item.title} ${item.detail}`).replace(/(\d)[,٬،](?=\d{3})/g, '$1');
+  if (!/واگذار|خرج|انتقال/.test(text)) return null;
+  const only = (letter, code) => {
+    const found = new Set(text.match(new RegExp('(?<![A-Za-z])' + letter + '\\d+', 'g')) || []);
+    return found.size === 1 && found.has(code);
+  };
+  const numbers = new Set(text.match(/\d+/g) || []);
+  const matches = handoffs.filter(pair => only('C', pair.customer) && only('S', pair.supplier) &&
+    numbers.has(pair.amount.replace(/,/g, '')));
+  if (matches.length === 1) return matches[0];
+  const dated = matches.filter(pair => text.includes(pair.due));
+  return dated.length === 1 ? dated[0] : null;
+}
+
+// فقط فرم موجود واگذاری را باز می‌کند؛ ذخیره با کاربر است.
+async function openChequeAdvisorHandoff(paymentId, supplierId) {
+  if (!canWriteChequeSuppliers()) return;
+  // شاید بعد از تحلیل، چک روی دستگاه دیگری وصول یا واگذار شده باشد.
+  if (!eligibleChequeHandoffs(_db.payments || [], _db.expenses || [], 0, () => 0)
+    .some(payment => String(payment.id) === String(paymentId))) {
+    showToast('وضعیت این چک تغییر کرده است. تحلیل را دوباره بگیر.', 'error');
+    return;
+  }
+  closeModal();
+  await openChequeHandoff(paymentId, supplierId);
+}
+
+function _chequeAdvisorHtml(body, { codeToName, handoffs = [], excluded }) {
   const text = value => _chequeAdvisorText(value, codeToName);
   const risk = { low: ['is-ok', 'ریسک کم'], medium: ['is-warn', 'ریسک متوسط'], high: ['is-danger', 'ریسک زیاد'] }[body.risk_level];
   const priority = { high: ['is-danger', 'فوری'], medium: ['is-warn', 'مهم'], low: ['is-ok', 'عادی'] };
-  const card = (item, badge = '') => `<li class="cheque-advisor-item">${badge}<strong>${text(item.title)}</strong><p>${text(item.detail)}</p></li>`;
+  const card = (item, badge = '', button = '') => `<li class="cheque-advisor-item">${badge}<strong>${text(item.title)}</strong><p>${text(item.detail)}</p>${button}</li>`;
+  const handoffButton = item => {
+    const pair = canWriteChequeSuppliers() ? _chequeAdvisorHandoff(item, handoffs) : null;
+    return pair ? `<button type="button" class="btn btn-ghost btn-sm cheque-advisor-handoff" onclick="openChequeAdvisorHandoff(${Number(pair.paymentId)}, ${Number(pair.supplierId)})">🔄 باز کردن فرم واگذاری</button>` : '';
+  };
   const badge = ([cls, label]) => `<span class="habit-coach-badge ${cls}">${label}</span>`;
   return `${body.new_numbers ? '<div class="weekly-brief-num-warn">⚠️ در پاسخ عدد یا کدی دیده شد که در خلاصه ارسالی نبود؛ پیش از تصمیم با فهرست چک‌ها مقایسه کن.</div>' : ''}
     <div class="cheque-advisor-summary ${risk[0]}">${badge(risk)}<p>${text(body.summary)}</p></div>
@@ -3147,7 +3189,7 @@ function _chequeAdvisorHtml(body, { codeToName, excluded }) {
     ${body.bottlenecks.length ? `<ul class="cheque-advisor-list">${body.bottlenecks.map(item => card(item)).join('')}</ul>`
       : '<p class="tp-field-hint">در ۹۰ روز آینده گلوگاه مهمی گزارش نشد.</p>'}
     ${body.actions.length ? `<h3 class="cheque-advisor-heading">اقدام‌های پیشنهادی</h3>
-      <ul class="cheque-advisor-list">${body.actions.map(item => card(item, badge(priority[item.priority] || priority.medium))).join('')}</ul>` : ''}
+      <ul class="cheque-advisor-list">${body.actions.map(item => card(item, badge(priority[item.priority] || priority.medium), handoffButton(item))).join('')}</ul>` : ''}
     ${excluded ? `<p class="tp-field-hint">${fa(excluded)} چک با ارز دیگر در این تحلیل حساب نشده است.</p>` : ''}
     <p class="tp-field-hint">این تحلیل پیشنهادی است و هیچ داده‌ای را تغییر نمی‌دهد.</p>`;
 }
