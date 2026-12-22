@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpc3b8917607';
+const TP_ASSET_V = 'tpffb6df9c58';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -9496,7 +9496,7 @@ const _PAGE_DOCUMENT_PARTS = {
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
-  'my-page': [], // از مسیر امن خودش خوانده می‌شود، نه از سند میزکار
+  'my-page': ['todos', 'staff'], // فقط کارهای خود فرد؛ قوانین و ساعت از مسیر امن خودشان می‌آیند
 };
 function _partsForPage(page = currentPage) {
   const extra = _PAGE_DOCUMENT_PARTS[page] || _PAGE_DOCUMENT_PARTS.students;
@@ -25389,6 +25389,7 @@ async function openStaffShifts(staff, before) {
     await shiftRequest(action,staff,payload);
     showToast('ثبت شد ✓','success');
     if (!guest) refreshStaffShifts();
+    else if (currentPage === 'my-page') void renderMyPage();
     if (root.isConnected) back();
   }
   async function report(ym, cache) {

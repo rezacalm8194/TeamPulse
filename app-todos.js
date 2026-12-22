@@ -4507,6 +4507,12 @@ function renderTodoList(options = {}) {
     if (typeof _studentTodosRefresh === 'function') _studentTodosRefresh();
     return;
   }
+  // تیک و قبول کار از «صفحهٔ من»: همان صفحه تازه شود، نه اینکه فهرست کارها جایش بنشیند.
+  if (typeof currentPage !== 'undefined' && currentPage === 'my-page') {
+    _todosInit();
+    if (typeof _paintMyPage === 'function') _paintMyPage();
+    return;
+  }
   if (typeof currentPage !== 'undefined' && currentPage === 'staff' && window._staffHubTab === 'tasks') {
     if (typeof renderStaff === 'function') renderStaff();
     return;

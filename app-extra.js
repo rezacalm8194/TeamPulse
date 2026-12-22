@@ -3272,7 +3272,7 @@ async function saveStaffGuide() {
 }
 
 // ── «صفحهٔ من» برای پرسنل ─────────────────────────────────────────────────────
-let _myPage = null; // { scope, data }
+let _myPage = null; // { scope, data, shift, feedback, html }
 
 function _myPageExpectationsHtml(title, items, group) {
   if (!items.length) return '';
@@ -3280,25 +3280,135 @@ function _myPageExpectationsHtml(title, items, group) {
     ${item.guide ? `<div><button type="button" class="btn btn-ghost btn-sm" onclick="openMyPageGuide(${group},${i})">📖 مشاهده راهنما</button></div>` : ''}</li>`).join('')}</ul>`;
 }
 
-function _myPageHtml(data) {
+// ── «کار من» ──
+function _myPageClock(date) {
+  const p = _timeZoneParts(new Date(date));
+  return fa(`${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`);
+}
+
+function _myPageShiftHtml(page) {
+  const id = page.data.person.id;
+  const shift = page.shift;
+  if (!id) return '';
+  if (!shift) return '<section class="detail-section"><h3>شروع و پایان کار</h3><p class="staff-guide-hint">در حال بارگیری…</p></section>';
+  if (shift.error) return `<section class="detail-section"><h3>شروع و پایان کار</h3><p class="staff-guide-hint">${escapeHtml(shift.error)}</p>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="renderMyPage()">تلاش دوباره</button></section>`;
+  const { active, sum, today } = shift;
+  // همکاری پروژه‌ای ساعت ندارد؛ فقط شیفت بازمانده از قبل باید قابل بستن باشد.
+  if (shift.workMode === 'project' && !active) return '';
+  const kept = sum.rows.filter(row => row.decision !== 'rejected');
+  const days = new Set(kept.map(shiftDay)).size;
+  const old = active && shiftDay(active) !== today;
+  const state = active
+    ? `در حال کار از ساعت ${_myPageClock(active.started)}${old ? ` (${escapeHtml(DateService.fromInstant(new Date(active.started)))})` : ''}`
+    : kept.some(row => shiftDay(row) === today) ? 'کار امروز ثبت شد ✓' : 'هنوز شروع نشده';
+  return `<section class="detail-section"><h3>شروع و پایان کار</h3>
+    <div class="my-page-shift"><strong${active ? ' class="my-page-acked"' : ''}>${state}</strong>
+      <button type="button" class="btn btn-primary" onclick="openStaffShifts('${escapeHtml(id)}')">${active ? 'پایان کار' : 'شروع کار'}</button></div>
+    ${old ? '<p class="staff-guide-hint my-page-late" style="margin-block:8px 0">این کار از روز قبل باز مانده است. پایانش را ثبت کن.</p>' : ''}
+    <div class="my-page-month">${escapeHtml(DateService.monthLabel(shift.month))}: ${days ? `<b>${fa(days)} روز</b> حضور · <b>${shiftDuration(sum.minutes + sum.pendingMinutes)}</b> کار ثبت‌شده` : 'هنوز کاری ثبت نشده است.'}
+      ${active ? '<br>ساعت کار جاری بعد از ثبت پایان حساب می‌شود.' : ''}
+      ${sum.pendingMinutes ? `<br>${shiftDuration(sum.pendingMinutes)} از این مقدار منتظر تأیید مدیر است.` : ''}</div>
+  </section>`;
+}
+
+function _myPageTasks() {
+  const todayKey = _jalaliToday();
+  const mine = (_db.todos || []).filter(t => t && t.status !== 'deleted' && _todoIsOwnAssigned(t) && _todoCanView(t));
+  const isToday = t => { const day = _todoScheduledDate(t); return !day || _jalaliKey(day) === todayKey; };
+  return {
+    open: mine.filter(t => !t.done && !t.archived && isToday(t)).sort(_sortByTime),
+    done: mine.filter(t => _todoIsDoneToday(t, todayKey) && isToday(t)).length,
+    overdue: mine.filter(t => _todoIsOverdue(t, todayKey)).length,
+  };
+}
+
+function _myPageTasksHtml() {
+  if (!_teamCan('todolist')) return '';
+  if (!_tpPartLoaded('todos')) return '<section class="detail-section"><h3>کارهای امروز من</h3><p class="staff-guide-hint">در حال بارگیری…</p></section>';
+  const { open, done, overdue } = _myPageTasks();
+  const shown = open.slice(0, 6);
+  const row = t => `<li class="my-page-task">
+    ${_todoCanComplete(t) ? `<button type="button" class="my-page-tick" onclick="_toggleTodo(${Number(t.id)})" aria-label="انجام شد: ${escapeHtml(t.title || 'بدون عنوان')}"></button>` : ''}
+    <div class="my-page-task-main"><button type="button" class="my-page-task-title" onclick="openEditTodo(${Number(t.id)})">${escapeHtml(t.title || 'بدون عنوان')}</button>
+      <div class="my-page-task-meta">${t.time ? `<span>${escapeHtml(fa(t.time))}</span>` : ''}${typeof _todoPartnerStageChipHtml === 'function' ? _todoPartnerStageChipHtml(t) : ''}</div></div></li>`;
+  return `<section class="detail-section"><h3>کارهای امروز من${done ? ` · ${fa(done)} از ${fa(done + open.length)} انجام شد` : ''}</h3>
+    ${overdue ? `<button type="button" class="btn btn-ghost btn-sm my-page-late" onclick="_homeNavigate('todolist')">⏰ ${fa(overdue)} کار عقب‌افتاده</button>` : ''}
+    ${shown.length ? `<ul>${shown.map(row).join('')}</ul>${open.length > shown.length ? `<p class="staff-guide-hint">و ${fa(open.length - shown.length)} کار دیگر</p>` : ''}`
+      : `<p class="staff-guide-hint" style="margin-block:8px">${done ? 'کارهای امروز تمام شد ✓' : 'برای امروز کاری ثبت نشده ✓'}</p>`}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_homeNavigate('todolist')">مشاهده همه کارها ←</button></section>`;
+}
+
+function _myPageFeedbackHtml(stats) {
+  if (!stats?.count) return '';
+  return `<section class="detail-section"><h3>رضایت مشتریان از کارهای من</h3><strong>${_feedbackStaffHtml(stats)}</strong>
+    <ul>${stats.recent.slice(0, 3).map(r => `<li>${escapeHtml(r.task_title)}<br>${_feedbackReviewHtml(r)}</li>`).join('')}</ul></section>`;
+}
+
+function _myPageHtml(page) {
+  const { data } = page;
   const { rules, ack } = data;
   const acked = ack && !data.needs_ack;
   const roles = data.roles.map(r => r.label).join('، ');
   const expectations = data.roles.map((r, i) => _myPageExpectationsHtml(`نقش ${r.label}`, r.expectations, i)).join('')
     + _myPageExpectationsHtml('ویژه خودت', data.expectations, -1);
-  return `<div class="my-page">
-    <section class="detail-section"><h3>قوانین مجموعه</h3>
-      ${rules.items.length ? `<ol>${rules.items.map((item, i) => `<li><b>${fa(i + 1)}. ${escapeHtml(item.title || item.text)}</b>${item.title && item.text ? `<p>${escapeHtml(item.text)}</p>` : ''}</li>`).join('')}</ol>
-        <div class="my-page-ack">${acked
-          ? `<div class="my-page-acked">✓ قوانین نسخه ${fa(ack.version)} در تاریخ ${escapeHtml(DateService.fromInstant(new Date(ack.acknowledged_at)))} تأیید شد</div>`
-          : `${ack ? '<p class="staff-guide-hint">قوانین تغییر کرده است؛ لطفاً دوباره بخوان.</p>' : ''}<button type="button" class="btn btn-primary" onclick="ackMyRules()">✓ خواندم و قبول دارم</button>`}
-          <small>این تأیید صرفاً سابقه داخلی است و جایگزین قرارداد کاری نیست.</small></div>`
-        : '<p class="staff-guide-hint">مدیر هنوز قانونی ننوشته است.</p>'}
-    </section>
-    <section class="detail-section"><h3>نقش و انتظارات من</h3>
+  const list = `<ol>${rules.items.map((item, i) => `<li><b>${fa(i + 1)}. ${escapeHtml(item.title || item.text)}</b>${item.title && item.text ? `<p>${escapeHtml(item.text)}</p>` : ''}</li>`).join('')}</ol>`;
+  const note = '<small>این تأیید صرفاً سابقه داخلی است و جایگزین قرارداد کاری نیست.</small>';
+  const rulesHtml = !rules.items.length
+    ? '<section class="detail-section"><h3>قوانین مجموعه</h3><p class="staff-guide-hint">مدیر هنوز قانونی ننوشته است.</p></section>'
+    : acked
+      ? `<details class="detail-section"><summary>قوانین مجموعه</summary>${list}
+        <div class="my-page-ack"><div class="my-page-acked">✓ قوانین نسخه ${fa(ack.version)} در تاریخ ${escapeHtml(DateService.fromInstant(new Date(ack.acknowledged_at)))} تأیید شد</div>${note}</div></details>`
+      : `<section class="detail-section"><h3>قوانین مجموعه</h3>${list}
+        <div class="my-page-ack">${ack ? '<p class="staff-guide-hint">قوانین تغییر کرده است؛ لطفاً دوباره بخوان.</p>' : ''}<button type="button" class="btn btn-primary" onclick="ackMyRules()">✓ خواندم و قبول دارم</button>${note}</div></section>`;
+  const guide = `${rulesHtml}<section class="detail-section"><h3>نقش و انتظارات من</h3>
       ${roles ? `<div style="font-size:13.5px">نقش: ${escapeHtml(roles)}</div>` : ''}
       ${expectations || '<p class="staff-guide-hint">مدیر هنوز انتظاری برای تو ننوشته است.</p>'}
-    </section></div>`;
+    </section>`;
+  const work = `<h2>کار من</h2>${_myPageShiftHtml(page)}${_myPageTasksHtml()}${_myPageFeedbackHtml(page.feedback)}`;
+  // تا قوانین تأیید نشده اول قوانین؛ بعد از آن «کار من» برای استفاده روزانه بالا می‌آید.
+  return `<div class="my-page">${data.needs_ack ? guide + work : work + guide}</div>`;
+}
+
+function _paintMyPage() {
+  if (currentPage !== 'my-page' || !_myPage?.data) return;
+  const html = _myPageHtml(_myPage);
+  const node = document.querySelector('#content .my-page');
+  if (node && _myPage.html === html) return;
+  const open = !!node?.querySelector('details')?.open;
+  _myPage.html = html;
+  setContent(html);
+  if (open) document.querySelector('#content .my-page details')?.setAttribute('open', '');
+}
+
+// ساعت و نظرها هر کدام جدا می‌رسند؛ خطای یکی جلوی بقیه صفحه را نمی‌گیرد.
+async function _loadMyPageWork(page) {
+  const id = page.data.person.id;
+  if (!id) return;
+  const run = page.run = (page.run || 0) + 1;
+  const done = (key, value) => {
+    if (_myPage !== page || page.run !== run) return;
+    page[key] = value;
+    _paintMyPage();
+  };
+  const shifts = (async () => {
+    try {
+      const month = DateService.currentMonth();
+      const first = await shiftRequest('list', id);
+      const sum = await loadShiftMonth(id, month, { rows: [...first.rows], more: first.more });
+      const active = first.rows.find(row => !row.finished && row.decision !== 'rejected') || null;
+      done('shift', { month, sum, active, workMode: first.workMode, today: shiftDay({ started: new Date().toISOString() }) });
+    } catch (e) {
+      if (!page.shift || page.shift.error) done('shift', { error: 'وضعیت شروع و پایان کار بارگیری نشد.' });
+    }
+  })();
+  const feedback = (async () => {
+    try {
+      const response = await _apiFetch('/api/feedback/summary?' + page.scope);
+      if (response.ok) done('feedback', (await response.json()).byStaff?.[id] || null);
+    } catch (e) {}
+  })();
+  await Promise.all([shifts, feedback]);
 }
 
 async function renderMyPage() {
@@ -3306,18 +3416,24 @@ async function renderMyPage() {
   const scope = _feedbackScope();
   const visible = () => currentPage === 'my-page' && _feedbackScope() === scope;
   if (_myPage?.scope !== scope) _myPage = null;
-  setContent(_myPage ? _myPageHtml(_myPage.data) : '<div class="empty">در حال بارگیری…</div>');
+  if (_myPage) _paintMyPage();
+  else setContent('<div class="empty">در حال بارگیری…</div>');
   try {
-    const response = await _apiFetch('/api/staff/my-profile?' + scope);
+    const [response] = await Promise.all([
+      _apiFetch('/api/staff/my-profile?' + scope),
+      _tpEnsureChunk('app-todos.js').catch(() => {}),
+    ]);
     if (!response.ok) {
       if (response.status === 403) _myPage = null;
       throw new Error(response.status === 403 ? 'این صفحه برای حساب تو فعال نیست.' : '');
     }
     const data = await response.json();
     if (!visible()) return;
-    const changed = JSON.stringify(data) !== JSON.stringify(_myPage?.data);
-    _myPage = { scope, data };
-    if (changed) setContent(_myPageHtml(data));
+    if (!_myPage) _myPage = { scope, data };
+    else if (!_myPage.saving) _myPage.data = data;
+    _todosInit();
+    _paintMyPage();
+    await _loadMyPageWork(_myPage);
   } catch (e) {
     if (!visible() || _myPage) return;
     const message = e instanceof TypeError || !e.message ? 'بارگیری نشد. اینترنت را بررسی کن.' : e.message;
@@ -3340,7 +3456,11 @@ async function ackMyRules() {
     if (!response.ok) throw new Error();
     const { ack, needs_ack } = await response.json();
     page.data = { ...page.data, ack, needs_ack };
-    if (currentPage === 'my-page' && page.scope === _feedbackScope()) setContent(_myPageHtml(page.data));
+    if (page === _myPage) {
+      _paintMyPage();
+      // «کار من» حالا بالای صفحه است
+      requestAnimationFrame(() => { document.getElementById('content')?.scrollTo(0, 0); window.scrollTo(0, 0); });
+    }
     showToast('تأیید تو ثبت شد ✓', 'success');
   } catch (e) {
     showToast('ثبت نشد. اینترنت را بررسی کن و دوباره بزن.', 'error');
