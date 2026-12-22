@@ -137,7 +137,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       }
       const view = item => ({ id: item.id, text: item.text, guide: notes.get(item.instruction_id) || null });
       return res.json({
-        person: { name: nameOf(person) },
+        person: { id: person ? String(person.id) : '', name: nameOf(person) },
         rules: guide.rules,
         ...ackState(guide, selectAck.get(owner, ws.workspaceId, email)),
         roles: roles.map(role => ({ label: role.label, expectations: role.expectations.map(view) })),
