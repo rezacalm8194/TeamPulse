@@ -1099,7 +1099,6 @@ function _todoStaffDashboardHtml() {
   return `${_todoTabsHtml()}<div class="todo-staff-lite">
     <div class="todo-staff-lite-bar">
       <button type="button" class="btn btn-primary btn-sm" onclick="_openQuickStaffChecklistFromFilter()">+ کار پرسنل</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openAddPersonnelFromTodo()">پرسنل</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="_openStaffTodoReport('${String(_todoStaffFilter.staffId || 'all')}')">گزارش</button>
     </div>
     <div class="todo-staff-chips" id="todo-staff-chips">${_todoStaffChipsHtml()}</div>
@@ -1111,7 +1110,7 @@ function _todoStaffDashboardHtml() {
         <option value="year" ${range==='year'?'selected':''}>سال</option>
       </select>
       <select class="form-input" onchange="_tpTodoStaffField('status',this)">
-        <option value="all" ${status==='all'?'selected':''}>همه</option>
+        <option value="all" ${status==='all'?'selected':''}>همه وضعیت‌ها</option>
         <option value="open" ${status==='open'?'selected':''}>مانده</option>
         <option value="done" ${status==='done'?'selected':''}>انجام‌شده</option>
         <option value="overdue" ${status==='overdue'?'selected':''}>عقب‌افتاده</option>
@@ -1297,6 +1296,7 @@ function _todoStaffFilteredListHtml() {
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${oldDoneItems.length && _todoStaffFilter.status === 'done' ? fold('قدیمی‌تر', oldDoneItems.length, oldDoneItems.map(t => _todoStaffTaskRow(t, todayKey)).join('')) : ''}`;
   const todayLayout = `${staff135Html}${summary}
+    ${overdueItems.some(t => _todoCanEdit(t)) ? `<div style="display:flex;justify-content:flex-end;margin-block:4px"><button type="button" class="btn btn-ghost btn-sm" onclick="_openResolveAllOverdueTodos('staff')">تعیین تکلیف عقب‌افتاده‌ها</button></div>` : ''}
     ${block('عقب‌افتاده', overdueItems.length, overdueItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), 'is-overdue')}
     ${block('امروز', todayOpenItems.length, todayOpenItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), '', true)}
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
@@ -6260,57 +6260,80 @@ function _moveTodoOccurrenceToToday(t, scheduledDate, today) {
 }
 
 
-function _currentOverdueTodos() {
+// scope 'mine': the user's own list; 'staff': what the team tab shows for the picked person.
+function _currentOverdueTodos(scope = 'mine') {
   const todayKey = _jalaliToday();
-  return (_db.todos || []).filter(t => !t.archived && !t.done && _todoScheduledDate(t) && _jalaliKey(_todoScheduledDate(t)) < todayKey);
+  const staffId = String(_todoStaffFilter.staffId || 'all');
+  return (_db.todos || []).filter(t => {
+    if (!_todoIsOverdue(t, todayKey) || !_todoCanView(t)) return false;
+    if (scope !== 'staff') return _todoIsMineScope(t);
+    if (!(t.assignee_id || t.staff_id || t.assignee_email)) return false;
+    return staffId === 'all' || String(t.assignee_id || t.staff_id) === staffId;
+  });
 }
 
 
-function _openResolveAllOverdueTodos() {
+// Only the tasks listed in the window are touched, even if the list changes while it is open.
+let _tpOverdueBatch = [];
+function _openResolveAllOverdueTodos(scope = 'mine') {
   _todosInit();
-  const count = _currentOverdueTodos().length;
-  if (!count) { showToast('نوبت عقب‌افتاده‌ای وجود ندارد.', 'info'); return; }
-  openModal('تعیین تکلیف عقب‌افتاده‌ها', `
-    <p style="font-size:13px;color:var(--text2);line-height:1.9;margin:0 0 12px">
-      ${fa(count)} نوبت عقب‌افتاده پیدا شد. عملیات گروهی فقط روی همین نوبت‌های گذشته انجام می‌شود و برنامه امروز را تغییر نمی‌دهد.
-    </p>
+  const items = _currentOverdueTodos(scope);
+  if (!items.length) { showToast('نوبت عقب‌افتاده‌ای وجود ندارد.', 'info'); return; }
+  _tpOverdueBatch = items.map(t => String(t.id));
+  const staff = scope === 'staff';
+  const recurring = items.filter(_isTodoRecurring).length;
+  const many = staff && String(_todoStaffFilter.staffId || 'all') === 'all';
+  const rows = items.slice(0, 8).map(t => `<li>${escapeHtml(t.title || 'بدون عنوان')}<span style="color:var(--text3)"> · ${[many ? escapeHtml(_todoAssigneeLabel(t) || '') : '', DateService.disp(_todoScheduledDate(t)), _isTodoRecurring(t) ? 'تکراری' : ''].filter(Boolean).join(' · ')}</span></li>`).join('');
+  openModal(staff ? 'تعیین تکلیف عقب‌افتاده‌های پرسنل' : 'تعیین تکلیف عقب‌افتاده‌ها', `
+    <ul style="font-size:13px;color:var(--text);line-height:2;margin:0 0 10px;padding-inline-start:18px">${rows}${items.length > 8 ? `<li style="color:var(--text3)">و ${fa(items.length - 8)} کار دیگر</li>` : ''}</ul>
+    ${recurring ? `<p style="font-size:12px;color:var(--text2);line-height:1.9;margin:0 0 12px">کار تکراری حذف نمی‌شود: نوبت گذشته «انجام‌نشده» بسته می‌شود و کار از امروز یا نوبت بعدی‌اش ادامه پیدا می‌کند.</p>` : ''}
     <div style="display:grid;gap:8px">
-      <button class="btn btn-success" onclick="_resolveAllOverdueTodos('done')">همه انجام شد</button>
+      <button class="btn btn-primary" onclick="_resolveAllOverdueTodos('move_today')">همه را به امروز ببر</button>
       <button class="btn btn-ghost" style="color:var(--amber)" onclick="_resolveAllOverdueTodos('skip')">همه رد شوند</button>
-      <button class="btn btn-danger" onclick="_resolveAllOverdueTodos('delete_occurrence')">حذف همه نوبت‌های گذشته</button>
+      ${staff ? '' : `<button class="btn btn-success" onclick="_resolveAllOverdueTodos('done')">همه انجام شد</button>
+      <button class="btn btn-danger" onclick="_resolveAllOverdueTodos('delete_occurrence')">حذف همه نوبت‌های گذشته</button>`}
     </div>
   `, [{label:'انصراف', cls:'btn-ghost', action:'closeModal()'}]);
 }
 
 
+function _resolveOverdueInBatch(t, action, today) {
+  const scheduledDate = _todoScheduledDate(t);
+  const now = new Date().toISOString();
+  if (action === 'delete_occurrence') { _deleteTodoOccurrenceOnly(t, scheduledDate); return; }
+  if (_isTodoRecurring(t)) {
+    // Moving the series itself would shift its weekday or day of month; closing the missed turn keeps the rhythm.
+    _createTodoOccurrenceRecord(t, action === 'done' ? 'late_completed' : 'skipped', now);
+    _advanceRecurringTodoOccurrence(t, scheduledDate);
+  } else if (action === 'done') {
+    t.done = true; t.done_at = now; t.completedAt = now; t.completed_at = now; t.status = 'late_completed'; t.updated_at = now;
+    try { _gcal.onTodoStateChanged(t); } catch (e) {}
+  } else if (action === 'skip') {
+    t.status = 'skipped'; t.skipped_at = now; t.archived = true; t.done = false; t.done_at = null; t.updated_at = now;
+  } else if (action === 'move_today') {
+    t.date_jalali = today; t.scheduled_date = today; t.scheduledDate = today; t.status = 'pending'; t.updated_at = now;
+  }
+}
+
+
 async function _resolveAllOverdueTodos(action) {
-  const items = _currentOverdueTodos();
-  if (!items.length) { closeModal(); return; }
-  const labels = { done:'انجام‌شده', skip:'رد کردن', delete_occurrence:'حذف' };
-  if (!await tpConfirm(`برای ${fa(items.length)} نوبت عقب‌افتاده عملیات «${labels[action] || action}» انجام شود؟`)) return;
-  items.slice().forEach(t => {
-    const scheduledDate = _todoScheduledDate(t);
-    if (action === 'done') {
-      if (_isTodoRecurring(t)) {
-        _createTodoOccurrenceRecord(t, 'late_completed', new Date().toISOString());
-        _advanceRecurringTodoOccurrence(t, scheduledDate);
-      } else {
-        t.done = true; t.done_at = new Date().toISOString(); t.completedAt = t.done_at; t.completed_at = t.done_at; t.status = 'late_completed'; t.updated_at = t.done_at;
-        try { _gcal.onTodoStateChanged(t); } catch (e) {}
-      }
-    } else if (action === 'skip') {
-      if (_isTodoRecurring(t)) {
-        _createTodoOccurrenceRecord(t, 'skipped', new Date().toISOString());
-        _advanceRecurringTodoOccurrence(t, scheduledDate);
-      } else {
-        t.status = 'skipped'; t.skipped_at = new Date().toISOString(); t.archived = true; t.done = false; t.done_at = null; t.updated_at = t.skipped_at;
-      }
-    } else if (action === 'delete_occurrence') {
-      _deleteTodoOccurrenceOnly(t, scheduledDate);
-    }
-  });
-  _save(); closeModal(); renderTodoList();
-  showToast('تعیین تکلیف گروهی انجام شد.', 'success');
+  const todayKey = _jalaliToday();
+  const picked = new Set(_tpOverdueBatch);
+  const listed = (_db.todos || []).filter(t => picked.has(String(t.id)) && _todoIsOverdue(t, todayKey));
+  const items = listed.filter(t => _todoCanEdit(t) || (action === 'done' && _todoCanComplete(t)));
+  if (!items.length) {
+    closeModal();
+    if (listed.length) showToast('برای تعیین تکلیف این کارها دسترسی نداری', 'error');
+    return;
+  }
+  const labels = { move_today:'بردن به امروز', done:'انجام‌شده', skip:'رد کردن', delete_occurrence:'حذف' };
+  if (!await tpConfirm(`برای ${fa(items.length)} نوبت عقب‌افتاده عملیات «${labels[action] || action}» انجام شود؟`, { danger: action === 'delete_occurrence' })) return;
+  const today = _todayJalaliStr();
+  items.slice().forEach(t => _resolveOverdueInBatch(t, action, today));
+  _tpOverdueBatch = [];
+  _save(); _syncToServer(); closeModal(); renderTodoList();
+  const left = listed.length - items.length;
+  showToast(left ? `انجام شد؛ ${fa(left)} کار به خاطر دسترسی تغییر نکرد.` : 'تعیین تکلیف گروهی انجام شد.', left ? 'warning' : 'success');
 }
 
 
