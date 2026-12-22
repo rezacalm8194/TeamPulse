@@ -129,6 +129,7 @@ test('_staffSummary computes current-month paid amount and zeroes remaining for 
       inMonth: (d, cm) => String(d || '').startsWith(`${cm.y}/${String(cm.m).padStart(2, '0')}/`),
     },
     _staffRolePayTotal: () => 0,
+    _staffCountsMissing: () => false,
     _staffMonthPaid: (id) => id === 10,
     _staffRemainingThisMonth: (id, expected, paid) => (paid ? 0 : expected),
     _jalaliKey: () => 0,
