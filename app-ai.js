@@ -2480,12 +2480,12 @@ async function runCustomerPreCallBrief(studentId, button) {
 const _customerReviews = new Map();
 const _customerReviewKey = sid => `${_sbUser?.id || ''}:${Number(sid)}`;
 
-async function _customerReviewLoad() {
+async function _customerReviewLoad(parts = ['sessions', 'packages', 'todos']) {
   let partial = false;
   try {
-    await _ensureCompleteBusinessParts(['sessions', 'packages']);
+    await _ensureCompleteBusinessParts(parts.filter(p => p !== 'todos'));
     if (_sbUser && _sbSession?.token) {
-      for (const archived of [false, true]) {
+      for (const archived of parts.includes('todos') ? [false, true] : []) {
         for (let page = 0; page < 10 && !_todoPagingState(archived).done; page++) if (!(await _loadTodoPage(archived))) break;
         if (!_todoPagingState(archived).done) partial = true;
       }
@@ -2495,29 +2495,40 @@ async function _customerReviewLoad() {
   return partial;
 }
 
+// متن پاک‌شده جلسه‌های یک بازه (after < تاریخ <= until)، تازه‌ترها اول انتخاب و از قدیم به جدید شماره‌گذاری می‌شوند.
+const _aiNoteText = (v, student, max) => _sanitizeCustomerBriefText(String(v || '').replace(/==|\*\*|__|`|^#+\s|^\s*[-*]\s(?:\[[ x]\]\s)?/gm, ' '), student).slice(0, max).trim();
+function _aiSessionTexts(sid, student, after, until) {
+  const all = (_db.sessions || [])
+    .filter(x => { const k = _jalaliKey(x.date_jalali); return Number(x.student_id) === Number(sid) && !x._deleted && k > after && k <= until; })
+    .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || Number(b.id) - Number(a.id));
+  const picked = [];
+  let chars = 0;
+  let skipped = 0;
+  for (const ses of all) {
+    const text = _aiNoteText([ses.title, ses.note, ses.extra_note, ses.achievements && 'دستاورد: ' + ses.achievements].filter(Boolean).join(' — '), student, 900);
+    if (!text) continue;
+    if (picked.length >= 120 || chars + text.length > 29000) { skipped++; continue; }
+    chars += text.length;
+    picked.push({ ses, text });
+  }
+  picked.reverse();
+  return {
+    sessionIds: picked.map(p => p.ses.id), dates: picked.map(p => p.ses.date_jalali), skipped, chars, rows: picked.map(p => p.ses),
+    sessions: picked.map((p, i) => ({ n: i + 1, date: p.ses.date_jalali, text: p.text })),
+  };
+}
+
 function _buildCustomerReviewPayload(studentId) {
   const sid = Number(studentId);
   const student = (_db.students || []).find(x => Number(x.id) === sid);
   if (!student) return null;
-  const clean = (v, max) => _sanitizeCustomerBriefText(String(v || '').replace(/==|\*\*|__|`|^#+\s|^\s*[-*]\s(?:\[[ x]\]\s)?/gm, ' '), student).slice(0, max).trim();
-  const today = _jalaliToday();
-  const all = (_db.sessions || [])
-    .filter(x => Number(x.student_id) === sid && !x._deleted && _jalaliKey(x.date_jalali) && _jalaliKey(x.date_jalali) <= today)
-    .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || Number(b.id) - Number(a.id));
-  const picked = [];
+  const clean = (v, max) => _aiNoteText(v, student, max);
+  const picked = _aiSessionTexts(sid, student, 0, _jalaliToday());
   const tracked = [];
-  let total = 0;
-  let withText = 0;
-  for (const ses of all) {
-    const text = clean([ses.title, ses.note, ses.extra_note, ses.achievements].filter(Boolean).join(' — '), 900);
-    if (!text) continue;
-    withText++;
-    if (picked.length >= 40 || total + text.length > 17500) continue;
-    total += text.length;
-    picked.push({ id: ses.id, date: ses.date_jalali, text });
-    (ses.followups || []).forEach(f => { const t = clean(f?.text, 160); if (t) tracked.push(`${t} (${f.done ? 'انجام شد' : 'باز'})`); });
-  }
-  picked.reverse(); // از قدیم به جدید؛ شماره جلسه همین ترتیب است
+  picked.rows.slice().reverse().forEach(ses => (ses.followups || []).forEach(f => {
+    const t = clean(f?.text, 160);
+    if (t) tracked.push(`${t} (${f.done ? 'انجام شد' : 'باز'})`);
+  }));
   _studentTodoRows(sid).slice()
     .sort((a, b) => _jalaliKey(_studentTodoDate(b)) - _jalaliKey(_studentTodoDate(a)))
     .slice(0, 60)
@@ -2526,13 +2537,10 @@ function _buildCustomerReviewPayload(studentId) {
     ? [...new Set((_db.packages || []).filter(p => Number(p.student_id) === sid).map(p => clean(_customerPackageLabel(p), 60)).filter(Boolean))].slice(0, 40)
     : null;
   return {
-    sessionIds: picked.map(s => s.id),
-    dates: picked.map(s => s.date),
-    skipped: withText - picked.length,
-    chars: total,
+    ...picked,
     body: {
-      sessions: picked.map((s, i) => ({ n: i + 1, date: s.date, text: s.text })),
-      tracked: tracked.slice(0, 80),
+      sessions: picked.sessions,
+      tracked: tracked.slice(0, 120),
       bought,
       services: bought ? _packageTypesList().map(p => clean(p.label, 60)).filter(Boolean).slice(0, 60) : [],
     },
@@ -2543,6 +2551,20 @@ function _customerPackageLabel(p) {
   if (p.type_label && (p.invoice_id || p.opening_balance)) return p.type_label;
   const type = _packageTypeDisplayFields(p.type_id);
   return type.type_orphan || type.type_label === '—' ? (p.type_label || p.label || '') : type.type_label;
+}
+
+// پنجره جدا: از منوی ستون بُرد، منوی پرونده‌ها و جزئیات مشتری باز می‌شود.
+function openCustomerReview(studentId) {
+  const sid = Number(studentId);
+  const student = (_db.students || []).find(x => Number(x.id) === sid);
+  if (!student) return showToast('این فرد پیدا نشد', 'error');
+  const saved = _customerReviewHtml(sid);
+  const name = escapeHtml(`${student.name || ''} ${student.lname || ''}`.trim());
+  openModal(`🔎 مرور ${escapeHtml(META.sessionPlural || 'جلسات')} — ${name}`, `
+    <p class="customer-review-note" style="margin-top:0">یادداشت‌ها خوانده می‌شود تا قول‌های جامانده، موضوع‌های تکراری و فرصت‌های فروش پیدا شود. نام و شماره ${name} فرستاده نمی‌شود.</p>
+    <button type="button" class="btn btn-primary btn-sm" id="customer-review-run" onclick="runCustomerReview(${sid},this)">${saved ? '🔄 مرور دوباره' : '✨ شروع مرور'}</button>
+    <div id="customer-review-status" role="status" class="weekly-brief-status"></div>
+    <div id="customer-review-output">${saved}</div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
 }
 
 async function runCustomerReview(studentId, button) {
@@ -2579,7 +2601,7 @@ async function runCustomerReview(studentId, button) {
       : _goalAiErrorText(body, res ? res.status : 503, 'جلسه‌ها را دستی مرور کن'), 'var(--red)');
   }
   say('', '');
-  button.textContent = '🔄 مرور دوباره جلسه‌ها';
+  button.textContent = '🔄 مرور دوباره';
   out.innerHTML = _customerReviewHtml(sid);
 }
 
@@ -2619,6 +2641,131 @@ async function customerReviewAddTodo(studentId, kind, index) {
   if (!input) return;
   input.value = item.task;
   input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// ── مرور دوره ارزیابی (AI): دستاوردها، جمع‌بندی و قدم‌های بعدی ──
+// پیش‌نویس در حافظه می‌ماند؛ فقط «ثبت در این دوره» در جمع‌بندی و اقدام بعدی همان دوره می‌نویسد.
+function _evalReviewFind(formId, periodIdx) {
+  const sid = _studentIdForForm(formId);
+  if (sid == null) return null;
+  const forms = loadEvalForms(sid);
+  const form = forms.find(f => +f.id === +formId);
+  const period = form?.periods?.[periodIdx];
+  return period ? { sid, forms, form, period, key: _evalAiKey(formId, period.id) } : null;
+}
+
+function _buildEvalReviewPayload(formId, periodIdx, coachNote) {
+  const found = _evalReviewFind(formId, periodIdx);
+  const student = found && (_db.students || []).find(x => Number(x.id) === Number(found.sid));
+  if (!student) return null;
+  const { form, period } = found;
+  const clean = (v, max) => _aiNoteText(v, student, max);
+  // دوره بسته تا تاریخ خودش (با همان روز) و از روز بعد از پایان دوره قبلی است؛ مثل _matchPeriodForDate.
+  const end = period.date ? Math.min(_jalaliKey(period.date), _jalaliToday()) : _jalaliToday();
+  const earlier = _evalPreviousPeriod(form, period);
+  const picked = _aiSessionTexts(found.sid, student, earlier ? _jalaliKey(earlier.date) : 0, end);
+  const value = (p, field, row) => { const v = p?.[field]?.[row.id]; return v === undefined || v === '' ? null : v; };
+  const rows = _isImportedEvalForm(form) ? [] : (form.rows || []).map(row => {
+    const type = row.type || 'score';
+    const label = clean(row.label, 80);
+    const note = clean(value(period, 'notes', row), 160);
+    if (type === 'checklist') return `${label}: ${value(period, 'checks', row) ? 'انجام شد' : 'انجام نشده'}`;
+    if (type !== 'score') return note || value(period, 'targets', row) ? `${label}: ${[note, clean(value(period, 'targets', row), 120)].filter(Boolean).join(' — ')}` : '';
+    const now = value(period, 'scores', row);
+    const before = value(earlier, 'scores', row);
+    const target = value(period, 'targets', row);
+    if (now === null && before === null && target === null && !note) return '';
+    return `${label}: ${now === null ? 'امتیاز این دوره ثبت نشده' : `${now} از ${row.maxScore}`}${before === null ? '' : `؛ دوره قبل ${before}`}${target === null ? '' : `؛ هدف ${target}`}${note ? '؛ ' + note : ''}`;
+  }).filter(Boolean);
+  return {
+    ...picked,
+    body: {
+      sessions: picked.sessions,
+      coach_note: clean(coachNote, 2000),
+      rows,
+      form_text: _isImportedEvalForm(form) && period.form_content !== form.source_case_form_content ? clean(period.form_content, 3000) : '',
+      previous_actions: clean(earlier?.actions, 1200),
+    },
+  };
+}
+
+async function runEvalReview(formId, periodIdx, button) {
+  const found = _evalReviewFind(formId, periodIdx);
+  const status = document.getElementById('eval-ai-status');
+  const note = document.getElementById('eval-ai-note');
+  if (!found || !status || !note || button.disabled) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  const draft = _evalAiDraft(found.key);
+  draft.note = note.value.trim();
+  button.disabled = true;
+  say('در حال خواندن جلسه‌های این دوره… ممکن است تا یک دقیقه طول بکشد.', 'var(--text2)');
+  const partial = await _customerReviewLoad(['sessions']);
+  const payload = _buildEvalReviewPayload(formId, periodIdx, draft.note);
+  if (!payload || (payload.chars < 40 && payload.body.coach_note.length < 20)) {
+    button.disabled = false;
+    return say('جلسه‌ای با یادداشت در این دوره نیست. چند جمله درباره تغییرهایش بنویس یا بگو.', 'var(--amber)');
+  }
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/eval-review', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload.body) });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  const ok = res?.ok && body?.summary && Array.isArray(body.next_steps) && Array.isArray(body.achievements);
+  if (ok) draft.result = { ...body, partial, sessionIds: payload.sessionIds, dates: payload.dates, skipped: payload.skipped };
+  if (!status.isConnected) return; // با باز شدن دوباره همین دوره دیده می‌شود
+  button.disabled = false;
+  if (!ok) {
+    return say(body?.error === 'pii_not_allowed'
+      ? 'در متن‌ها شماره تماس یا ایمیل پیدا شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'جمع‌بندی را دستی بنویس'), 'var(--red)');
+  }
+  say('', '');
+  document.getElementById('eval-ai-output').innerHTML = _evalReviewHtml(formId, periodIdx, found.key);
+}
+
+function _evalReviewHtml(formId, periodIdx, key) {
+  const r = _evalAiDraft(key).result;
+  if (!r) return '';
+  const quote = a => a.session === 0
+    ? `<div class="customer-review-quote is-static"><b>گفته خودت</b> «${escapeHtml(a.quote)}»</div>`
+    : `<button type="button" class="customer-review-quote" onclick="openSessionDetail(${Number(r.sessionIds[a.session - 1])})" title="باز کردن جلسه"><b>${fa(DateService.disp(r.dates[a.session - 1]))}</b> «${escapeHtml(a.quote)}»</button>`;
+  const notes = [
+    `${fa(r.sessionIds.length)} جلسه خوانده شد${r.skipped > 0 ? `؛ ${fa(r.skipped)} جلسه قدیمی‌تر نه` : ''}.`,
+    r.partial ? 'همه جلسه‌ها در دسترس نبود.' : '',
+    r.new_numbers ? '⚠️ در متن عددی هست که در یادداشت‌ها نبود؛ پیش از ثبت بررسی کن.' : '',
+  ].filter(Boolean).join(' ');
+  return `<div class="customer-review">
+    ${r.achievements.length ? `<div class="customer-review-group"><h4>🌱 دستاوردها و تغییرها</h4>${r.achievements.map((a, i) => `<div class="customer-review-item">
+      <label class="eval-ai-check"><input type="checkbox" data-eval-ai-ach="${i}" checked> <span>${escapeHtml(a.text)}</span></label>${quote(a)}</div>`).join('')}</div>` : ''}
+    <div class="customer-review-group"><h4>📝 جمع‌بندی</h4><textarea class="form-textarea" id="eval-ai-summary" rows="4" data-no-voice>${escapeHtml(r.summary)}</textarea></div>
+    <div class="customer-review-group"><h4>🎯 قدم‌های بعدی</h4><textarea class="form-textarea" id="eval-ai-steps" rows="${Math.max(3, r.next_steps.length + 1)}" data-no-voice>${escapeHtml(r.next_steps.map(s => '• ' + s).join('\n'))}</textarea></div>
+    <div class="customer-review-note">${notes} پیش از ثبت می‌توانی متن‌ها را عوض کنی.</div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="applyEvalReview(${Number(formId)},${Number(periodIdx)})">✓ ثبت در این دوره</button></div>`;
+}
+
+function applyEvalReview(formId, periodIdx) {
+  const found = _evalReviewFind(formId, periodIdx);
+  const draft = found && _evalAiDraft(found.key);
+  const summary = document.getElementById('eval-ai-summary');
+  const steps = document.getElementById('eval-ai-steps');
+  if (!draft?.result || !summary || !steps) return;
+  const picked = [...document.querySelectorAll('[data-eval-ai-ach]:checked')].map(el => draft.result.achievements[Number(el.dataset.evalAiAch)]?.text).filter(Boolean);
+  const text = [summary.value.trim(), picked.length ? 'دستاوردها:\n' + picked.map(t => '• ' + t).join('\n') : ''].filter(Boolean).join('\n\n');
+  // نوشته قبلی مربی پاک نمی‌شود؛ متن تازه زیر آن می‌آید.
+  const join = (old, next) => [String(old || '').trim(), next].filter(Boolean).join('\n\n');
+  found.period.summary = join(found.period.summary, text);
+  found.period.actions = join(found.period.actions, steps.value.trim());
+  _evalSaveByKey(evalFindKey(formId), found.forms);
+  _evalAiDrafts.delete(found.key);
+  const box = document.getElementById('eval-table-container');
+  if (box) {
+    box.innerHTML = buildEvalTable(found.form, periodIdx, found.sid);
+    box.querySelectorAll('.jdate').forEach(el => attachJalaliDatePicker(el));
+    document.getElementById('eval-coach-section')?.scrollIntoView({ block: 'nearest' });
+  }
+  showToast('جمع‌بندی و قدم‌های بعدی در این دوره ثبت شد ✓', 'success');
 }
 
 // ── ۱) خواندن لیست قیمت از عکس (AI) برای پنجره ورود و آپدیت کاتالوگ ──────────

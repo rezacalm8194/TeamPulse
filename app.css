@@ -6453,6 +6453,8 @@ body { top: 0 !important; }
 .sess-prep .ses-presummary-toggle { display:none; }
 .sess-prep-sec { border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--bg2); font-size:12.5px; line-height:1.8; color:var(--text2); }
 .sess-prep-pin { border-color:rgba(251,191,36,.35); background:rgba(251,191,36,.06); }
+.sess-prep-steps { border-color:rgba(96,165,250,.35); background:rgba(96,165,250,.08); }
+.sess-prep-steps-text { margin-bottom:8px; white-space:pre-line; overflow-wrap:anywhere; }
 .sess-prep-h { font-size:12px; font-weight:700; color:var(--text); margin-bottom:4px; }
 .sess-prep-todo { font-size:12.5px; padding:2px 0; }
 .sess-prep-todo.is-done { color:var(--green); text-decoration:line-through; }
@@ -8838,6 +8840,16 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
 .customer-review-tag { display: inline-block; padding: 0 7px; border-radius: 8px; background: rgba(124,106,247,.14); color: var(--accent2); font-size: 11px; }
 .customer-review-quote { display: block; width: 100%; padding: 3px 0; border: 0; background: none; color: var(--text2); font: inherit; font-size: 11.5px; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 .customer-review-quote:hover, .customer-review-quote:focus-visible { color: var(--accent2); text-decoration: underline; }
+.customer-review-quote.is-static { cursor: default; text-decoration: none; color: var(--text2); }
+.scn-menu-panel button[hidden], .row-menu-item[hidden] { display: none; }
+.eval-prev-steps { margin-block-end: 10px; padding: 9px 12px; border: 1px solid rgba(96,165,250,.35); border-radius: 9px; background: rgba(96,165,250,.08); font-size: 12.5px; line-height: 1.8; color: var(--text); }
+.eval-prev-steps > span { margin-inline-start: 6px; color: var(--text2); font-size: 11px; }
+.eval-prev-steps > div { white-space: pre-line; overflow-wrap: anywhere; }
+.eval-ai-box { margin-block: 14px 0; }
+.eval-ai-box > .tp-voice-field { margin-block: 8px; }
+.eval-ai-title { display: block; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.eval-ai-check { display: flex; align-items: flex-start; gap: 7px; cursor: pointer; }
+.eval-ai-check input { margin-block-start: 5px; }
 .customer-review-action { margin-block-start: 4px; }
 .customer-review-made { color: var(--green); font-size: 11.5px; }
 .customer-review-note, .customer-review-empty { margin-block-start: 8px; color: var(--text2); font-size: 11.5px; }

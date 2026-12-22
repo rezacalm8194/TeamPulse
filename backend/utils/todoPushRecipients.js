@@ -1,4 +1,4 @@
-const { ownStaffIdsForGrant, todoAssignedToMember } = require('./teamTodoMerge');
+const { ownStaffIdsForGrant, todoAssignedToMember, teamCanReadCollection } = require('./teamTodoMerge');
 
 function todoHasStaffAssignee(todo) {
   const ids = [todo?.assignee_id, todo?.assigneeId, todo?.staff_id, todo?.staffId]
@@ -53,7 +53,37 @@ function todoFormShouldNotifyTeamMember(todo, data, grant, sub = null) {
   return false;
 }
 
+// نام مشتریِ وصل به کار، برای متن اعلان. مشتری حذف‌شده نامی ندارد.
+function todoCustomerName(todo, students) {
+  const id = todo?.student_id;
+  if (id == null || id === '') return '';
+  const row = (students || []).find(s => s && String(s.id) === String(id));
+  if (!row || row.deleted_at) return '';
+  return `${row.name || ''} ${row.lname || ''}`.replace(/\s+/g, ' ').trim();
+}
+
+const plainName = value => String(value || '')
+  .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\u200c\s]+/g, '');
+
+// «👤 نام مشتری — …» اول متن اعلان. اگر نام در عنوان کار هست، تکرار نمی‌شود.
+// «ساعت ۱۰:۰۰» باید اول بماند، چون sw.js از روی آن ساعت را به عنوان می‌برد.
+function withTodoCustomer(body, name, title = '') {
+  if (!name || plainName(title).includes(plainName(name))) return body;
+  const tag = `👤 ${name}`;
+  const time = String(body || '').match(/^(ساعت\s+[0-9۰-۹:]+)(?:\s+—\s+([\s\S]*))?$/);
+  if (time) return [time[1], tag, time[2]].filter(Boolean).join(' — ');
+  return [tag, body].filter(Boolean).join(' — ');
+}
+
+// همکاری که اجازه دیدن مشتری‌ها را ندارد، نام را در اعلان هم نمی‌بیند.
+function teamMemberCanSeeCustomerName(grant) {
+  return teamCanReadCollection(grant?.permissions, 'students');
+}
+
 module.exports = {
+  todoCustomerName,
+  withTodoCustomer,
+  teamMemberCanSeeCustomerName,
   todoHasStaffAssignee,
   todoIsPersonal,
   todoShouldNotifyOwner,

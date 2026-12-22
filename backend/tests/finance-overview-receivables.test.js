@@ -99,6 +99,7 @@ test('studentAccountRowMenuHtml shows quick receipt & statement for debtors in a
   const ctx = vm.createContext({
     escapeHtml: (s) => String(s || ''),
     _customerInvoiceMenuItemHtml: () => '',
+    _aiReviewAllowed: () => false,
   });
   vm.runInContext(extractFn(appJs, 'studentAccountRowMenuHtml'), ctx);
 

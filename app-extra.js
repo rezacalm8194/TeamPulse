@@ -4547,6 +4547,7 @@ async function openSalaryTransfer(staffId) {
       </div>
     </div>
 
+    <div id="salary-hours"></div>
     <button class="btn btn-primary" style="width:100%;font-size:14px;padding:12px;background:var(--green);border-color:var(--green)" onclick="openBankTransfer()">
       🏦 رفتن به اینترنت‌بانک ملت
     </button>
@@ -4554,6 +4555,7 @@ async function openSalaryTransfer(staffId) {
   `, [
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  if (staffIsPersonnel(s)) showSalaryHours(staffId, curMonth);
 }
 
 // ── Row kebab menus (staff / reminders tables) ────────────────────────────
@@ -4741,6 +4743,7 @@ async function payStaffSalary(staffId, name) {
   openModal(`✓ تأیید پرداخت حقوق — ${name}`, `
     <p style="font-size:12px;color:var(--text2);margin-bottom:4px">حقوق کل این ماه: <b>${fmt(s.expectedMonthly)} ${_curLabel()}</b> (حقوق ثابت + جمع ردیف‌های نقش‌ها)</p>
     <p style="font-size:13px;color:var(--amber);margin-bottom:8px">مانده قابل پرداخت: <b>${fmt(remainingAmount)} ${_curLabel()}</b></p>
+    <div id="salary-hours"></div>
 
     <div class="form-group full">
       <label class="form-label">تاریخ واقعی پرداخت (شمسی)</label>
@@ -4771,6 +4774,13 @@ async function payStaffSalary(staffId, name) {
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
+  if (staffIsPersonnel(s)) {
+    const monthEl = document.getElementById('psp-month');
+    const yearEl = document.getElementById('psp-year');
+    const refreshHours = () => showSalaryHours(staffId, { y: Number(yearEl.value), m: Number(monthEl.value) });
+    monthEl.onchange = yearEl.onchange = refreshHours;
+    refreshHours();
+  }
 }
 async function confirmPayStaffSalary(staffId) {
   const forMonth = parseInt(document.getElementById('psp-month')?.value);

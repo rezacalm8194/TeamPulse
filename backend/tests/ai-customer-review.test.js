@@ -92,7 +92,7 @@ test('client payload hides identity, skips future sessions and other customers, 
       _packageTypeDisplayFields: () => ({ type_label: 'سئو', type_orphan: false }),
     };
     vm.createContext(sb);
-    vm.runInContext(['_sanitizeCustomerBriefText', '_customerPackageLabel', '_buildCustomerReviewPayload'].map(fn).join('\n'), sb);
+    vm.runInContext(source.match(/^const _aiNoteText = .*$/m)[0] + '\n' + ['_sanitizeCustomerBriefText', '_customerPackageLabel', '_aiSessionTexts', '_buildCustomerReviewPayload'].map(fn).join('\n'), sb);
     return sb._buildCustomerReviewPayload(5);
   };
   const payload = build(true);
@@ -110,7 +110,10 @@ test('wiring: route, lazy entry, consent before sending, and no button for thera
   assert.match(read('backend/routes/ai.js'), /router\.post\('\/customer-review', auth/);
   const app = read('app.js');
   assert.match(app, /'runCustomerReview'/);
-  assert.match(app, /canReviewSessions = canAddSession && !\['medical', 'therapy'\]/);
+  assert.match(app, /function _aiReviewAllowed\(\) \{[\s\S]{0,120}!\['medical', 'therapy'\]\.includes\(META\.jobId\)/);
+  // جایی که مدیر واقعاً کار می‌کند: منوی ستون بُرد، منوی پرونده‌ها و جزئیات
+  assert.match(read('app-sessions.js'), /_aiReviewAllowed\(\) \? `<button type="button" data-ai-text\$\{_aiTextHidden\(\)\} onclick="openCustomerReview/);
+  assert.match(app, /class="row-menu-item" data-ai-text\$\{_aiTextHidden\(\)\} onclick="openCustomerReview/);
   const run = fn('runCustomerReview');
   assert.ok(run.indexOf('_aiConsent()') > 0 && run.indexOf('_aiConsent()') < run.indexOf('_apiFetch('));
   assert.match(read('privacy.html'), /مرور جلسه‌ها/);

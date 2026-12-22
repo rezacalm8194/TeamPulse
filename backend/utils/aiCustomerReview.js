@@ -6,10 +6,10 @@
 const { AiError } = require('./aiProviders');
 const { findUnknownNumbers } = require('./aiCustomerBrief');
 
-const MAX_SESSIONS = 40;
+const MAX_SESSIONS = 120;
 const MAX_SESSION_TEXT = 900;
-const MAX_TOTAL = 18000;
-const MAX_TRACKED = 80;
+const MAX_TOTAL = 30000;
+const MAX_TRACKED = 120;
 const LIMITS = { promises: 5, repeats: 3, opportunities: 3 };
 const PHONE_RE = /(?:\+98|0098|0)9\d{9}(?!\d)/;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -24,10 +24,10 @@ const latinDigits = value => String(value)
 const letters = value => latinDigits(value).toLowerCase()
   .replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, '');
 
-function readCustomerReviewRequest(body) {
+function readSessions(rows) {
   const sessions = [];
   let total = 0;
-  for (const row of (Array.isArray(body?.sessions) ? body.sessions : []).slice(0, MAX_SESSIONS)) {
+  for (const row of (Array.isArray(rows) ? rows : []).slice(0, MAX_SESSIONS)) {
     const text = line(row?.text, MAX_SESSION_TEXT);
     const n = Number(row?.n);
     if (!text || !Number.isInteger(n) || n < 1 || sessions.some(s => s.n === n)) continue;
@@ -35,7 +35,33 @@ function readCustomerReviewRequest(body) {
     if (total > MAX_TOTAL) break;
     sessions.push({ n, date: line(row?.date, 12), text });
   }
-  if (sessions.length < 2 || total < 60) throw new AiError('text_required', 400);
+  return sessions;
+}
+
+function refuseContactInfo(texts) {
+  if (texts.some(t => PHONE_RE.test(latinDigits(t).replace(/[\s-]+/g, '')) || EMAIL_RE.test(t))) throw new AiError('pii_not_allowed', 400);
+}
+
+function readJson(reply) {
+  try { return JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)); } catch { throw new AiError('ai_bad_answer'); }
+}
+
+// شماره جلسه را از خود جمله می‌گیریم؛ اگر مدل شماره را اشتباه گفته باشد، جلسه درست پیدا می‌شود.
+function quoteLocator(sessions) {
+  const haystack = sessions.map(s => ({ n: s.n, text: letters(s.text) }));
+  return item => {
+    const quote = line(item?.quote, 220);
+    const needle = letters(quote);
+    if (needle.length < 8) return null;
+    const hits = haystack.filter(s => s.text.includes(needle));
+    const hit = hits.find(s => s.n === Number(item?.session)) || hits[0];
+    return hit ? { session: hit.n, quote } : null;
+  };
+}
+
+function readCustomerReviewRequest(body) {
+  const sessions = readSessions(body?.sessions);
+  if (sessions.length < 2 || sessions.reduce((n, s) => n + s.text.length, 0) < 60) throw new AiError('text_required', 400);
   // bought=null یعنی این کاربر خریدها را نمی‌بیند؛ پس درباره «نخریده» حرفی زده نمی‌شود.
   const request = {
     sessions,
@@ -43,8 +69,7 @@ function readCustomerReviewRequest(body) {
     bought: Array.isArray(body?.bought) ? lines(body.bought, 40, 60) : null,
     services: lines(body?.services, 60, 60),
   };
-  const texts = [...sessions.map(s => s.text), ...request.tracked, ...(request.bought || []), ...request.services];
-  if (texts.some(t => PHONE_RE.test(latinDigits(t).replace(/[\s-]+/g, '')) || EMAIL_RE.test(t))) throw new AiError('pii_not_allowed', 400);
+  refuseContactInfo([...sessions.map(s => s.text), ...request.tracked, ...(request.bought || []), ...request.services]);
   return request;
 }
 
@@ -75,19 +100,9 @@ function customerReviewMessages({ sessions, tracked, bought, services }) {
 }
 
 function parseCustomerReviewReply(reply, request) {
-  let data;
-  try { data = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)); } catch { throw new AiError('ai_bad_answer'); }
+  const data = readJson(reply);
   if (!data || !['promises', 'repeats', 'opportunities'].some(key => Array.isArray(data[key]))) throw new AiError('ai_bad_answer');
-  const haystack = request.sessions.map(s => ({ n: s.n, text: letters(s.text) }));
-  // شماره جلسه را از خود جمله می‌گیریم؛ اگر مدل شماره را اشتباه گفته باشد، جلسه درست پیدا می‌شود.
-  const locate = item => {
-    const quote = line(item?.quote, 220);
-    const needle = letters(quote);
-    if (needle.length < 8) return null;
-    const hits = haystack.filter(s => s.text.includes(needle));
-    const hit = hits.find(s => s.n === Number(item?.session)) || hits[0];
-    return hit ? { session: hit.n, quote } : null;
-  };
+  const locate = quoteLocator(request.sessions);
   let dropped = 0;
   const pick = (rows, max, build) => {
     const out = [];
@@ -130,4 +145,4 @@ async function customerReview(ai, user, body) {
   return parseCustomerReviewReply(text, request);
 }
 
-module.exports = { readCustomerReviewRequest, customerReviewMessages, parseCustomerReviewReply, customerReview };
+module.exports = { readCustomerReviewRequest, customerReviewMessages, parseCustomerReviewReply, customerReview, line, lines, readSessions, refuseContactInfo, readJson, quoteLocator };
