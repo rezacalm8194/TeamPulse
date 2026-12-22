@@ -2993,3 +2993,220 @@ async function continueChequeCapture(direction) {
   if (direction === 'out') await openSupplierPaymentModal(null, null, true, prefill);
   else await openGeneralPaymentModal(true, prefill);
 }
+
+// ── تحلیل هوشمند چک‌ها ───────────────────────────────────────────────────────
+// همه عددها روی دستگاه حساب می‌شوند. فقط خلاصه بی‌نام با کدهای C1 و S1 فرستاده می‌شود
+// و نگاشت کد به نام در حافظه همین صفحه می‌ماند. هیچ داده‌ای تغییر نمی‌کند.
+let _chequeAdvisorRun = 0;
+
+// rows: خروجی chequeQueueRows. suppliers: خروجی _suppliersForFinance. dateText: تاریخ شمسی ← متن تقویم حساب.
+// dateAt: چند روز بعد از امروز ← تاریخ شمسی. بدون دسترسی مالی یا بدون چک باز/برگشتی null برمی‌گرداند.
+function _buildChequeAdvisorPayload({ rows, expenses = [], suppliers = [], forecast, currency, dateText, dateAt }) {
+  if (!_teamCanSeeFinanceAmounts()) return null;
+  const isMain = record => _moneyCurrency(record.currency) === currency;
+  const amountOf = row => Math.max(0, Number(row.record.cheque.amount) || 0);
+  const isBounced = row => [2, '2'].includes(row.record.cheque.status);
+  const relevant = rows.filter(row => row.pending || isBounced(row));
+  const main = relevant.filter(row => isMain(row.record));
+  if (!main.length) return null;
+
+  const latin = value => enDigits(String(value ?? '')).replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+  const date = value => latin(dateText(value));
+  const money = value => (value < 0 ? 'منفی ' : '') + Math.abs(Math.round(value)).toLocaleString('en-US');
+  const total = list => list.reduce((sum, row) => sum + amountOf(row), 0);
+  const brief = list => `${list.length} چک | جمع ${money(total(list))}`;
+  const hasDue = row => !!row.due && Number.isFinite(row.days);
+
+  // کدها فقط برای کسی ساخته می‌شوند که در خلاصه آمده باشد.
+  const codeToName = {};
+  const codes = new Map();
+  const counters = { C: 0, S: 0 };
+  const code = (letter, id, name) => {
+    const key = letter + ':' + id;
+    if (!codes.has(key)) {
+      const next = letter + (++counters[letter]);
+      codes.set(key, next);
+      codeToName[next] = String(name || '').trim() || (letter === 'C' ? 'مشتری بدون نام' : 'تأمین‌کننده بدون نام');
+    }
+    return codes.get(key);
+  };
+
+  const pending = main.filter(row => row.pending);
+  const incoming = pending.filter(row => row.direction === 'in' && !row.handedOff);
+  const outgoing = pending.filter(row => row.direction === 'out' && !row.handedOff);
+  const handed = pending.filter(row => row.handedOff);
+  const overdue = list => list.filter(row => hasDue(row) && row.days < 0);
+  const urgentSayad = pending.filter(row => row.awaitingSayad && hasDue(row) && row.days <= 7);
+  const bounced = main.filter(isBounced);
+
+  const lines = [
+    `ارز: ${latin(currency)} | تاریخ امروز: ${date(dateAt(0))}`,
+    `موجودی نقد فعلی: ${money(forecast.cash)}`,
+    'چک‌های باز:',
+    `دریافتی در جریان: ${brief(incoming)} | عقب‌افتاده: ${brief(overdue(incoming))}`,
+    `پرداختی در جریان: ${brief(outgoing)} | عقب‌افتاده: ${brief(overdue(outgoing))}`,
+    `واگذارشده در جریان: ${brief(handed)}`,
+    `در انتظار صیاد با سررسید تا 7 روز یا عقب‌افتاده: ${brief(urgentSayad)}`,
+    `چک برگشتی: ${bounced.length} مورد`,
+    'پیش‌بینی نقدینگی 90 روز آینده:',
+  ];
+  for (const [key, label] of [['withoutUncertainReceipts', 'پایین‌ترین مانده بدون دریافتی‌های نامطمئن'],
+    ['ifAllCollected', 'پایین‌ترین مانده با وصول همه دریافتی‌ها']]) {
+    const low = forecast.lowest[key];
+    lines.push(`${label}: ${money(low.amount)} | تاریخ: ${date(low.date)}`);
+  }
+
+  // هفته‌ها از امروز شمرده می‌شوند؛ عقب‌افتاده‌ها مثل موتور پیش‌بینی در هفته اول می‌آیند.
+  const week = row => (hasDue(row) && row.days <= 90 ? Math.floor(Math.max(0, row.days) / 7) : -1);
+  const windows = [...new Set(outgoing.map(week).filter(index => index >= 0))].map(index => {
+    const out = outgoing.filter(row => week(row) === index);
+    const into = incoming.filter(row => week(row) === index);
+    return { index, out, into, outTotal: total(out), inTotal: total(into) };
+  }).sort((a, b) => b.outTotal - a.outTotal || b.out.length - a.out.length).slice(0, 6)
+    .sort((a, b) => a.index - b.index);
+  if (windows.length) lines.push('هفته‌های پرتراکم چک پرداختی (عقب‌افتاده‌ها در هفته اول):');
+  for (const item of windows) {
+    const gap = item.outTotal - item.inTotal;
+    lines.push(`از ${date(dateAt(item.index * 7))} تا ${date(dateAt(Math.min(90, item.index * 7 + 6)))}: پرداختی ${brief(item.out)} | دریافتی ${brief(item.into)}${gap > 0 ? ` | کمبود نسبت به دریافتی ${money(gap)}` : ''}`);
+  }
+
+  // تمرکز: سهم هر مشتری از چک‌های دریافتی باز، با سابقه برگشتی همان مشتری.
+  const customers = new Map();
+  for (const row of main) {
+    if (row.direction !== 'in') continue;
+    const id = row.record.student_id ?? 'نام:' + row.customer;
+    if (!customers.has(id)) customers.set(id, { id, name: row.customer, open: 0, count: 0, bounced: 0 });
+    const person = customers.get(id);
+    if (row.pending && !row.handedOff) { person.open += amountOf(row); person.count += 1; }
+    if (isBounced(row)) person.bounced += 1;
+  }
+  const ranked = [...customers.values()].filter(person => person.count).sort((a, b) => b.open - a.open).slice(0, 5);
+  const risky = [...customers.values()].filter(person => person.bounced && !ranked.includes(person))
+    .sort((a, b) => b.bounced - a.bounced).slice(0, 3);
+  const incomingTotal = total(incoming);
+  if (ranked.length || risky.length) lines.push('تمرکز و سابقه مشتریان:');
+  for (const person of [...ranked, ...risky]) {
+    const share = incomingTotal ? Math.round(person.open / incomingTotal * 100) : 0;
+    lines.push(`${code('C', person.id, person.name)}: ${person.count} چک باز | جمع ${money(person.open)} | سهم ${share} درصد | برگشتی ${person.bounced}`);
+  }
+
+  // بدهی هر تأمین‌کننده منهای چک‌هایی که بابتش صادر یا واگذار شده‌اند، تا یک بدهی دو بار پوشش داده نشود.
+  const covered = new Map();
+  for (const expense of expenses) {
+    if (expense.source !== 'supplier_payment' || !isMain(expense) || ![0, '0'].includes(expense.cheque?.status)) continue;
+    const id = String(expense.supplier_id);
+    covered.set(id, (covered.get(id) || 0) + (Number(expense.cheque.amount) || 0));
+  }
+  const targets = [
+    ...outgoing.filter(row => hasDue(row) && row.days >= 0).map(row => ({
+      id: String(row.record.supplier_id), name: row.supplier, amount: amountOf(row), days: row.days, due: row.due })),
+    ...suppliers.map(row => ({ id: String(row.id), name: [row.name, row.lname].filter(Boolean).join(' '),
+      amount: (Number(row.balance) || 0) - (covered.get(String(row.id)) || 0) })),
+  ].filter(target => target.amount > 0);
+  // نزدیک = حداکثر ۱۰ درصد اختلاف مبلغ؛ برای جایگزینی چک پرداختی، سررسیدها هم حداکثر ۳۰ روز فاصله دارند.
+  const candidates = incoming.filter(row => hasDue(row) && row.days >= 0 && amountOf(row) > 0).flatMap(row =>
+    targets.filter(target => String(row.record.student_id) !== target.id).map(target => ({
+      row, target,
+      distance: Math.abs(amountOf(row) - target.amount) / target.amount,
+      gap: target.due ? Math.abs(row.days - target.days) : 0,
+    }))).filter(pair => pair.distance <= 0.1 && pair.gap <= 30)
+    .sort((a, b) => a.distance - b.distance || a.gap - b.gap || a.row.days - b.row.days);
+  const pairs = [];
+  for (const pair of candidates) {
+    if (pairs.length === 3) break;
+    if (!pairs.some(used => used.row === pair.row || used.target === pair.target)) pairs.push(pair);
+  }
+  if (pairs.length) lines.push('جفت‌های ممکن برای واگذاری چک دریافتی:');
+  for (const { row, target } of pairs) {
+    const id = row.record.student_id ?? 'نام:' + row.customer;
+    lines.push(`چک ${code('C', id, row.customer)} مبلغ ${money(amountOf(row))} سررسید ${date(row.due)} برای ${code('S', target.id, target.name)}، ${target.due
+      ? `به‌جای چک پرداختی ${money(target.amount)} سررسید ${date(target.due)}` : `بابت مانده بدهی ${money(target.amount)}`}`);
+  }
+  return { summaryText: lines.join('\n'), codeToName, excluded: relevant.length - main.length };
+}
+
+function _chequeAdvisorText(text, codeToName) {
+  const named = String(text || '').replace(/(?<![A-Za-z])[CS][0-9۰-۹]+/g, match => {
+    const key = enDigits(match);
+    return Object.hasOwn(codeToName, key) ? '\u0000' + key + '\u0000' : match;
+  });
+  // رقم‌ها فارسی می‌شوند، ولی نام همان‌طور که ثبت شده می‌ماند.
+  return named.split('\u0000').map((part, index) => index % 2
+    ? `<strong>${escapeHtml(codeToName[part])}</strong>` : escapeHtml(fa(part))).join('');
+}
+
+function _chequeAdvisorHtml(body, { codeToName, excluded }) {
+  const text = value => _chequeAdvisorText(value, codeToName);
+  const risk = { low: ['is-ok', 'ریسک کم'], medium: ['is-warn', 'ریسک متوسط'], high: ['is-danger', 'ریسک زیاد'] }[body.risk_level];
+  const priority = { high: ['is-danger', 'فوری'], medium: ['is-warn', 'مهم'], low: ['is-ok', 'عادی'] };
+  const card = (item, badge = '') => `<li class="cheque-advisor-item">${badge}<strong>${text(item.title)}</strong><p>${text(item.detail)}</p></li>`;
+  const badge = ([cls, label]) => `<span class="habit-coach-badge ${cls}">${label}</span>`;
+  return `${body.new_numbers ? '<div class="weekly-brief-num-warn">⚠️ در پاسخ عدد یا کدی دیده شد که در خلاصه ارسالی نبود؛ پیش از تصمیم با فهرست چک‌ها مقایسه کن.</div>' : ''}
+    <div class="cheque-advisor-summary ${risk[0]}">${badge(risk)}<p>${text(body.summary)}</p></div>
+    <h3 class="cheque-advisor-heading">گلوگاه‌های نقدینگی</h3>
+    ${body.bottlenecks.length ? `<ul class="cheque-advisor-list">${body.bottlenecks.map(item => card(item)).join('')}</ul>`
+      : '<p class="tp-field-hint">در ۹۰ روز آینده گلوگاه مهمی گزارش نشد.</p>'}
+    ${body.actions.length ? `<h3 class="cheque-advisor-heading">اقدام‌های پیشنهادی</h3>
+      <ul class="cheque-advisor-list">${body.actions.map(item => card(item, badge(priority[item.priority] || priority.medium))).join('')}</ul>` : ''}
+    ${excluded ? `<p class="tp-field-hint">${fa(excluded)} چک با ارز دیگر در این تحلیل حساب نشده است.</p>` : ''}
+    <p class="tp-field-hint">این تحلیل پیشنهادی است و هیچ داده‌ای را تغییر نمی‌دهد.</p>`;
+}
+
+async function openChequeAdvisor() {
+  if (!_teamCanSeeFinanceAmounts()) return;
+  const run = ++_chequeAdvisorRun;
+  if (!(await _aiConsent()) || run !== _chequeAdvisorRun) return;
+  const workspace = window._activeDBKey;
+  openModal('✨ تحلیل هوشمند چک‌ها', `<div class="cheque-advisor" id="cheque-advisor">
+      <div id="cheque-advisor-output" role="status"><p>در حال آماده کردن خلاصه چک‌ها…</p></div>
+      <p class="weekly-brief-privacy">🔒 نام اشخاص، شماره تماس و شناسه صیادی به هوش مصنوعی ارسال نشده است.</p>
+    </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }], { fullPage: true });
+  const out = document.getElementById('cheque-advisor-output');
+  const alive = () => out.isConnected && run === _chequeAdvisorRun && workspace === window._activeDBKey;
+  const say = (text, retry = false) => {
+    out.innerHTML = `<p>${escapeHtml(text)}</p>${retry
+      ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openChequeAdvisor()">تلاش دوباره</button>' : ''}`;
+  };
+  let payload = null;
+  try {
+    await _tpEnsureExtra();
+    // تحلیل روی داده نیمه‌کاره گمراه‌کننده است؛ تا همه بخش‌ها کامل نشوند چیزی فرستاده نمی‌شود.
+    const business = ['students', 'packages', 'payments', 'expenses', 'purchases', 'reminders'];
+    const documents = [..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers'];
+    await Promise.all([_ensureDocumentParts(documents), _ensureCompleteBusinessParts(business)]);
+    if (!alive()) return;
+    if (window._initialServerLoadPending || !documents.every(_tpPartLoaded) ||
+        !business.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) {
+      return say('داده‌های چک و نقدینگی هنوز کامل بارگیری نشده است.', true);
+    }
+    const supplierAccess = canSeeChequeSuppliers();
+    const expenses = supplierAccess ? _db.expenses || [] : [];
+    payload = _buildChequeAdvisorPayload({
+      rows: chequeQueueRows(_db.payments || [], expenses, _db.students || [], chequeQueueDueDate),
+      expenses, suppliers: supplierAccess ? _suppliersForFinance() : [],
+      forecast: _cashForecast(90), currency: _mainCurrency(),
+      dateText: value => DateService.disp(value),
+      dateAt: days => formatJalali(..._addDays(...todayJalali(), days)),
+    });
+  } catch (error) {
+    console.warn('[TeamPulse] cheque advisor data failed', error);
+    if (alive()) say('داده‌های چک و نقدینگی کامل بارگیری نشد. اتصال را بررسی کن.', true);
+    return;
+  }
+  if (!payload) return say('فعلاً چک باز یا برگشتی برای تحلیل نیست. بعد از ثبت چک، تحلیل اینجا آماده می‌شود.');
+  say('در حال تحلیل چک‌ها… معمولاً چند ثانیه طول می‌کشد.');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/cheque-advisor', {
+      method: 'POST', timeoutMs: 58000, body: JSON.stringify({ summary_text: payload.summaryText }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پایین‌تر پیام داده می‌شود */ }
+  if (!alive()) return;
+  if (!res?.ok || !body?.risk_level) {
+    return say(body?.error === 'pii_not_allowed' ? 'در خلاصه چیزی شبیه شماره تماس یا شناسه دیده شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'چک‌ها را دستی مرور کن'), true);
+  }
+  out.innerHTML = _chequeAdvisorHtml(body, payload);
+}

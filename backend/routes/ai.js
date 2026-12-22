@@ -18,7 +18,7 @@ const { weeklyFinanceBrief } = require('../utils/aiFinanceBrief');
 const { habitCoach } = require('../utils/aiHabitCoach');
 const { customerBrief } = require('../utils/aiCustomerBrief');
 const { catalogFromImage, catalogAdvisor } = require('../utils/aiCatalogTools');
-const { chequeFromImage, chequeFromText } = require('../utils/aiChequeTools');
+const { chequeFromImage, chequeFromText, chequeAdvisor } = require('../utils/aiChequeTools');
 
 const ai = createAiService(db);
 const jobs = createAiJobs();
@@ -84,6 +84,7 @@ router.post('/customer-brief', auth, handle(req => customerBrief(ai, req.user, r
 router.post('/catalog-from-image', auth, handle(req => jobs.start(req.user.id, catalogFromImage(ai, req.user, req.body))));
 router.post('/cheque-from-image', auth, handle(req => jobs.start(req.user.id, chequeFromImage(ai, req.user, req.body))));
 router.post('/cheque-from-text', auth, handle(req => chequeFromText(ai, req.user, req.body)));
+router.post('/cheque-advisor', auth, handle(req => chequeAdvisor(ai, req.user, req.body)));
 router.post('/catalog-advisor', auth, handle(req => catalogAdvisor(ai, req.user, req.body)));
 
 module.exports = router;
