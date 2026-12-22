@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp2efa33dbc9';
+const TP_ASSET_V = 'tp0558d08ce4';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -18362,7 +18362,40 @@ function _teamStaffInviteEmail(staff) {
   ).trim().toLowerCase();
 }
 
+function _teamMemberForStaff(staff) {
+  if (!staff) return null;
+  const email = _teamStaffInviteEmail(staff);
+  return (_db.team_members || []).find(m => m && m.status !== 'حذف‌شده' &&
+    (String(m.staff_id || m.staffId || '') === String(staff.id) || (email && String(m.email || '').trim().toLowerCase() === email))) || null;
+}
+
+function _teamUninvitedStaff() {
+  return (_db.staff || []).filter(s => staffIsPersonnel(s) && s.is_active !== false && s.is_active !== 0 && !_teamMemberForStaff(s));
+}
+
+// Opens the invite form for one person; the manager still picks the access and creates the link.
+async function openStaffInvite(staffId) {
+  if (_isTeamGuest()) return;
+  if (!document.getElementById('team-invite-form')) {
+    window._staffHubTab = 'access';
+    await renderStaff();
+  }
+  const form = document.getElementById('team-invite-form');
+  const select = document.getElementById('team-staff-id');
+  if (!form || !select) return;
+  form.open = true;
+  const typed = document.getElementById('team-email');
+  if (typed) typed.value = '';
+  select.value = String(staffId);
+  _teamOnStaffPicked(select.value);
+  form.scrollIntoView({ block: 'start' });
+  const email = document.getElementById('team-email');
+  if (email && !email.value) email.focus({ preventScroll: true });
+}
+
 function _teamOnStaffPicked(staffId) {
+  const newName = document.getElementById('team-staff-name-group');
+  if (newName) newName.hidden = !!staffId;
   const staff = (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(staffId));
   const emailEl = document.getElementById('team-email');
   if (!emailEl) return;
@@ -18375,6 +18408,8 @@ function _teamOnStaffPicked(staffId) {
     emailEl.value = staffEmail;
     emailEl.dataset.autoFilled = staffEmail;
   } else if (!staffEmail) {
+    // Never leave the previous person's address next to this person.
+    if (prevAuto && current === prevAuto) emailEl.value = '';
     emailEl.dataset.autoFilled = '';
     if (staffId) showToast('برای این پرسنل ایمیلی ثبت نشده است', 'warning');
   }
@@ -18484,6 +18519,8 @@ async function _createTeamInvite() {
   if (!staff) { showToast('رکورد پرسنل معتبر نیست', 'error'); return; }
   const staffId = String(staff.id);
   const existing = (_db.team_members || []).find(m => (m.email || '').toLowerCase() === email || String(m.staff_id || '') === String(staffId));
+  // The form never shows the current access of someone already invited, so replacing it needs a clear yes.
+  if (existing && !await tpConfirm(`${existing.email} قبلاً دعوت شده است. دسترسی‌اش با انتخاب‌های همین فرم جایگزین شود؟ برای تغییر جزئی، از دکمه «ویرایش» کنار نام او استفاده کن.`, { danger: true, okText: 'جایگزین شود' })) return;
   const member = existing || { id:'tm_' + Date.now(), created_at:new Date().toISOString(), status:'دعوت‌شده' };
   member.email = email;
   member.staff_id = String(staffId);
@@ -18657,7 +18694,8 @@ function _teamSettingsHtml() {
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3);flex-wrap:wrap">
         <div style="min-width:220px;flex:1">
-          <div style="font-size:13px;font-weight:800;color:var(--text);direction:ltr;text-align:right">${escapeHtml(m.email)}</div>
+          ${(() => { const st = (_db.staff || []).find(s => String(s.id) === String(m.staff_id || m.staffId || '')); return st ? `<div style="font-size:13px;font-weight:800;color:var(--text)">${escapeHtml(_todoStaffName(st))}</div>` : ''; })()}
+          <div style="font-size:12px;color:var(--text2);direction:ltr;text-align:right">${escapeHtml(m.email)}</div>
           <div style="font-size:11px;color:var(--text3);line-height:1.8">${escapeHtml(_teamRoleLabel(m.role_key || m.team_role || m.roleKey || 'custom'))} · ${fa(count)} بخش فعال${labels ? ` — ${escapeHtml(labels)}${count>4?' ...':''}` : ''}${folderText}</div>
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">
@@ -18668,27 +18706,33 @@ function _teamSettingsHtml() {
       </div>`;
   }).join('') : `<div style="padding:18px;border:1px dashed var(--border2);border-radius:10px;text-align:center;color:var(--text3);font-size:12px">هنوز هم‌تیمی دعوت نشده است.</div>`;
 
+  const uninvitedRows = _teamUninvitedStaff().map(s => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px dashed var(--border2);border-radius:10px;flex-wrap:wrap">
+        <div style="font-size:13px;color:var(--text)">${escapeHtml(_todoStaffName(s))} <span style="font-size:11px;color:var(--text3)">· دعوت نشده</span></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت</button>
+      </div>`).join('');
+
   return `
-    <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-        <div>
-          <h3 style="margin-bottom:4px">👥 دعوت هم‌تیمی با ایمیل</h3>
-          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">ایمیل فرد را وارد کن، بخش‌های مجاز را انتخاب کن و لینک دعوت را برایش بفرست.</p>
-        </div>
-        <button class="btn btn-ghost btn-sm" onclick="_teamSelectAll('new', true)">انتخاب همه بخش‌ها</button>
-      </div>
+    <div class="detail-section">
+      <h3>👥 اعضای دعوت‌شده${members.length ? ` (${fa(members.length)})` : ''}</h3>
+      <div style="display:flex;flex-direction:column;gap:8px">${memberRows}${uninvitedRows}</div>
+    </div>
+
+    <details class="detail-section" id="team-invite-form" style="border-color:rgba(124,106,247,.35)">
+      <summary style="cursor:pointer;font-size:14px;font-weight:800;color:var(--accent2);padding-block:4px">＋ دعوت هم‌تیمی تازه</summary>
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-block:8px 12px">ایمیل فرد را وارد کن، بخش‌های مجاز را انتخاب کن و لینک دعوت را برایش بفرست.</p>
       <div class="form-group">
         <label class="form-label">رکورد پرسنل</label>
         <select class="form-input" id="team-staff-id" onchange="_teamOnStaffPicked(this.value)">
           <option value="">— پرسنل جدید —</option>
-          ${(_db.staff || []).filter(staffIsPersonnel).map(s => {
+          ${_teamUninvitedStaff().map(s => {
             const email = _teamStaffInviteEmail(s);
             return `<option value="${s.id}">${escapeHtml(_todoStaffName(s))}${email ? ' — ' + escapeHtml(email) : ''}</option>`;
           }).join('')}
         </select>
         <small class="tp-desc" style="display:block;font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">اگر فرد در لیست نیست، خالی بگذار؛ با ایمیل یک پرسنل جدید ساخته می‌شود. اگر انتخاب شود، دعوت به همان رکورد وصل می‌گردد.</small>
       </div>
-      <div class="form-group">
+      <div class="form-group" id="team-staff-name-group">
         <label class="form-label">نام پرسنل جدید</label>
         <input class="form-input" id="team-staff-name" placeholder="اختیاری — اگر خالی باشد از ایمیل گرفته می‌شود">
       </div>
@@ -18706,12 +18750,7 @@ function _teamSettingsHtml() {
         <button class="btn btn-primary" onclick="_createTeamInvite()">ساخت و کپی لینک دعوت</button>
         <button class="btn btn-ghost" onclick="_teamSelectAll('new', false)">پاک کردن انتخاب‌ها</button>
       </div>
-    </div>
-
-    <div class="detail-section">
-      <h3>اعضای دعوت‌شده</h3>
-      <div style="display:flex;flex-direction:column;gap:8px">${memberRows}</div>
-    </div>`;
+    </details>`;
 }
 
 async function _changeOwnPassword() {

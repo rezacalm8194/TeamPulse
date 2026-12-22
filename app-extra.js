@@ -2894,7 +2894,10 @@ async function renderStaff() {
             <button type="button" class="staff-avatar-edit" onclick="openStaffModal(${Number(s.id)})" aria-label="ویرایش ${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}" title="ویرایش پرسنل"><span id="shift-avatar-${s.id}">${avatar(s.name, i)}</span><span class="staff-avatar-pencil" aria-hidden="true">✎</span></button>
             <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
               ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml((s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش')}</div>
-                ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}` : ''}
+                ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}
+                ${!_isTeamGuest() && !ended ? (_teamMemberForStaff(s)
+                  ? '<div style="font-size:11px;color:var(--text3)">دعوت شده</div>'
+                  : `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px;font-size:11px" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت نشده · دعوت کن</button>`) : ''}` : ''}
               <div data-feedback-staff="${Number(s.id)}" data-feedback-scope="${feedbackScope}"></div>
               <div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
           </div>
