@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6bc1ff3881';
+const TP_ASSET_V = 'tp2efa33dbc9';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -4929,6 +4929,15 @@ function _resetStaffRoleCountsForNewCycle(s) {
   });
 }
 
+// Payments reset every role count to 0 for the next cycle. Until the new counts are
+// typed in, a computed 0 means «not known yet», not «nothing to pay».
+function _staffCountsMissing(s) {
+  if (!s || s.is_active === false || s.is_active === 0) return false;
+  const labelOf = r => _db.staff_roles.find(x => x.id === r.role_id)?.label || '';
+  const counted = (s.roles || []).filter(r => !_isStaffBonusRoleLabel(labelOf(r)));
+  return counted.length > 0 && counted.every(r => !(+(r.count ?? 1) > 0) && !(r.bonus_items || []).some(i => +(i.count || 0) > 0));
+}
+
 function _staffSummary(s) {
   const roles=(s.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);return{...r,role_label:rr?rr.label:'—'};});
   const paymentsTotal=_db.staff_payments.filter(p=>p.staff_id===s.id).reduce((a,p)=>a+(p.amount||0),0);
@@ -4945,7 +4954,7 @@ function _staffSummary(s) {
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const daysUntil=rem?_daysUntil(rem.due_date_jalali):null;
   const remainingThisMonth=isActive?_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth):0;
-  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil};
+  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil,counts_missing:!paidThisMonth&&_staffCountsMissing(s)};
 }
 
 function _packageReminderSuppressed(pkgId) {
@@ -6244,7 +6253,7 @@ window.api = {
         const s=_db.staff.find(x=>x.id===r.staff_id);
         const settlement=_staffReminderSettlement(r);
         const paidAmount=_staffReminderPaidAmount(r);
-        return{...r,name:s?s.name:'',lname:s?s.lname:'',days_until:_daysUntil(r.due_date_jalali),live_amount:settlement.remaining,paid_amount:paidAmount,settled_by_payments:settlement.settledByPayments,paid_this_month:settlement.paidThisMonth,paid_for_due_month:settlement.paidForDueMonth};
+        return{...r,name:s?s.name:'',lname:s?s.lname:'',days_until:_daysUntil(r.due_date_jalali),live_amount:settlement.remaining,counts_missing:!settlement.settled&&_staffCountsMissing(s),paid_amount:paidAmount,settled_by_payments:settlement.settledByPayments,paid_this_month:settlement.paidThisMonth,paid_for_due_month:settlement.paidForDueMonth};
       }).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali)));
     },
     add: (p)=>{ _db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:p.staff_id,title:p.title||'پرداخت حقوق',due_date_jalali:p.due_date,repeat_months:p.repeat_months ?? 1,amount:p.amount||0,done:false,notified_levels:[],created_at:new Date().toISOString()}); _save(); return _P({ok:true}); },
@@ -18688,8 +18697,8 @@ function _teamSettingsHtml() {
         <input class="form-input" id="team-email" type="email" placeholder="name@example.com" style="direction:ltr;text-align:left">
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-top:12px">
-        ${_teamRoleSelectHtml('new', 'assistant_manager')}
-        ${_teamPermCards('new', TEAM_ROLE_PRESETS.assistant_manager.permissions)}
+        ${_teamRoleSelectHtml('new', 'staff_basic')}
+        ${_teamPermCards('new', TEAM_ROLE_PRESETS.staff_basic.permissions)}
       </div>
       ${_teamInstructionFolderPicker('new', [], false)}
       ${_teamTodoCategoryPicker('new', TEAM_TODO_DEFAULT_CATEGORIES)}

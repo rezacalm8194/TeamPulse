@@ -2905,6 +2905,8 @@ async function renderStaff() {
         <td data-label="پرداختی ${curMonthName}"><span class="amount ${(s.paidThisMonthAmount||0)>0?'amount-paid':'amount-neutral'}">${fmt(s.paidThisMonthAmount||0)} ${_curShort()}</span></td>
         <td data-label="مانده ${curMonthName}">${ended
           ? '<span style="color:var(--text3)">—</span>'
+          : s.counts_missing
+            ? `${(s.remainingThisMonth||0)>0 ? `<span class="amount amount-neutral">${fmt(s.remainingThisMonth)} ${_curShort()}</span>` : ''}<div style="font-size:12px;color:var(--amber);white-space:normal">تعداد این ماه وارد نشده</div>`
           : ((s.remainingThisMonth??0)<=0
             ? ((isPaid || (s.paidThisMonthAmount||0)>0)
               ? '<span class="amount amount-paid">تسویه ✓</span>'
@@ -2914,7 +2916,9 @@ async function renderStaff() {
         <td data-label="سررسید این ماه" style="font-size:12px;color:var(--text2)">${dueDateCell}</td>
         <td data-label="عملیات" class="staff-actions-cell">
           <div class="staff-row-action-wrap">
-          ${!ended && !isPaid ? `<button type="button" class="btn btn-primary btn-sm staff-pay-btn" onclick="openSalaryTransfer(${s.id})">پرداخت</button>` : ''}
+          ${!ended && !isPaid ? (s.counts_missing
+            ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openStaffCounts(${s.id})">وارد کردن تعداد</button>`
+            : `<button type="button" class="btn btn-primary btn-sm staff-pay-btn" onclick="openSalaryTransfer(${s.id})">پرداخت</button>`) : ''}
           <div class="row-menu">
             <button class="row-menu-btn" onclick="toggleRowMenu(event,'${rowMenuId}')">⋮</button>
             <div class="row-menu-panel" id="${rowMenuId}">
@@ -2959,7 +2963,7 @@ async function renderStaff() {
     return `<tr>
       <td style="font-weight:500">${escapeHtml(r.name)} ${escapeHtml(r.lname)}</td>
       <td style="font-size:12px">${DateService.disp(r.due_date_jalali)}</td>
-      <td><span class="amount" style="${du<0&&!isRemPaid(r)?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span></td>
+      <td>${r.counts_missing && !(r.live_amount > 0) ? '' : `<span class="amount" style="${du<0&&!isRemPaid(r)?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span>`}${r.counts_missing ? `<div style="font-size:12px;color:var(--amber);white-space:normal">تعداد این ماه وارد نشده</div>` : ''}</td>
       <td style="font-size:11px;color:var(--text2)">${r.repeat_months>0?`هر ${fa(r.repeat_months)} ماه`:'یک‌بار'}</td>
       <td>${statusBadge}</td>
       <td>
@@ -3342,7 +3346,38 @@ function openAddPersonnelFromTodo() {
 
 function openStaffModal(id = null, personType = 'personnel') {
   const editing = id !== null;
-  refreshRolesAndOpenStaffModal(editing, id, personType);
+  return refreshRolesAndOpenStaffModal(editing, id, personType);
+}
+
+// Opens the salary form at the role counts.
+async function openStaffCounts(id) {
+  await openStaffModal(id);
+  document.getElementById('staff-role-rows')?.previousElementSibling?.scrollIntoView({ block: 'start' });
+}
+
+// Paying while the counts are still 0 would record the month as paid with a wrong amount.
+async function _staffCountsConfirmed(s) {
+  if (!_staffCountsMissing(s)) return true;
+  const choice = await _tpDialog({
+    message: `تعداد نقش‌های «${`${s.name || ''} ${s.lname || ''}`.trim()}» برای این ماه وارد نشده است؛ مبلغ حقوق فعلاً کامل نیست.`,
+    buttons: [
+      { label: 'وارد کردن تعداد', value: 'counts', primary: true },
+      { label: 'با همین مبلغ ادامه بده', value: 'go' },
+      { label: 'انصراف', value: 'cancel' },
+    ],
+  });
+  if (choice === 'counts') await openStaffCounts(s.id);
+  return choice === 'go';
+}
+
+function _staffLastCountsHtml(staffId) {
+  const last = (_db.staff_monthly || []).filter(m => m.paid && String(m.staff_id) === String(staffId))
+    .sort((a, b) => (b.jy * 100 + b.jm) - (a.jy * 100 + a.jm))[0];
+  const parts = (last?.roles || []).filter(r => r.amount > 0).map(r => `${escapeHtml(r.role_label)} ${fa(r.count)} (${fmt(r.amount)})`);
+  return `<div style="border:1px solid var(--border2);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.9">
+    <div style="color:var(--amber)">تعداد این ماه وارد نشده است. تعداد هر نقش را بنویسید تا مبلغ حقوق حساب شود.</div>
+    ${parts.length ? `<div style="color:var(--text2)">آخرین پرداخت، ${DateService.recordMonthLabel(last.jy, last.jm)}: ${parts.join(' · ')}</div>` : ''}
+  </div>`;
 }
 
 async function openQuickStaffModal() {
@@ -3739,6 +3774,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
 
     ${isPersonnel ? `
       <div class="form-section">نقش‌ها (این فرد ممکن است چند نقش داشته باشد)</div>
+      ${editing && _staffCountsMissing(s) ? _staffLastCountsHtml(id) : ''}
       <div id="staff-role-rows">
         ${roleRows}
       </div>
@@ -4515,6 +4551,7 @@ async function openSalaryTransfer(staffId) {
   const list = await window.api.staff.getAll();
   const s = list.find(x => x.id === staffId);
   if (!s) return;
+  if (!await _staffCountsConfirmed(s)) return;
 
   if (!s.card_number) {
     showToast('شماره کارت این همکار ثبت نشده. ابتدا از بخش تنظیمات همکاری، شماره کارت را وارد کنید.', 'error');
@@ -4746,6 +4783,7 @@ function openBankTransfer() {
 async function payStaffSalary(staffId, name) {
   const list = await window.api.staff.getAll();
   const s = list.find(x => x.id === staffId);
+  if (!await _staffCountsConfirmed(s)) return;
   const reminders = await window.api.staffReminders.getAll();
   const rem = reminders.find(r => r.staff_id === staffId);
   const remainingAmount = rem ? rem.live_amount : s.expectedMonthly;
