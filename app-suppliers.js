@@ -172,8 +172,7 @@ function _syncSupCatBulkBar() {
   if (bar) bar.hidden = n === 0;
   if (countEl) countEl.textContent = `${fa(n)} مورد انتخاب شده`;
   if (allChk) {
-    const visibleChecks = [...document.querySelectorAll('.sup-cat-check[data-cat-sel]')];
-    const allChecked = visibleChecks.length > 0 && visibleChecks.every(c => c.checked);
+    const allChecked = _supCatFilteredIds.length > 0 && _supCatFilteredIds.every(id => _supCatSelectedIds.has(id));
     allChk.checked = allChecked;
     allChk.indeterminate = !allChecked && n > 0;
   }
@@ -189,13 +188,13 @@ function _toggleSupCatSelect(id, checked) {
 }
 
 function _toggleSupCatSelectAllVisible(checked) {
-  const visibleChecks = [...document.querySelectorAll('.sup-cat-check[data-cat-sel]')];
-  visibleChecks.forEach(c => {
-    const key = String(c.dataset.catSel || '');
-    if (!key) return;
-    c.checked = !!checked;
+  // «همه» یعنی همه موارد همین فیلتر، حتی آن‌هایی که هنوز در صفحه نیامده‌اند.
+  _supCatFilteredIds.forEach(key => {
     if (checked) _supCatSelectedIds.add(key);
     else _supCatSelectedIds.delete(key);
+  });
+  document.querySelectorAll('.sup-cat-check[data-cat-sel]').forEach(c => {
+    c.checked = !!checked;
     const row = c.closest('.sup-cat-row');
     if (row) row.classList.toggle('is-selected', !!checked);
   });
@@ -297,6 +296,73 @@ function _toggleSupCatToolsMenu(ev) {
       if (e.key === 'Escape') _closeSupCatToolsMenu();
     });
   }
+}
+
+const _SUP_CAT_PAGE_SIZE = 12;
+let _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
+let _supCatLastQuerySig = '';
+let _supCatListCollapsed = false;
+let _supCatFilteredIds = []; // شناسه همه موارد فیلتر فعلی، نه فقط ردیف‌های داخل صفحه
+let _supCatNewIds = []; // موارد تازه همین بازدید؛ بالای فهرست می‌آیند تا گم نشوند
+let _supCatRowHtml = null;
+const _supCatOpenIds = new Set();
+
+// هر قلم یک ردیف کوتاه است؛ فیلدهای ویرایش فقط وقتی بازش کنی ساخته می‌شوند.
+function _toggleSupCatRow(id, focusPrice = false) {
+  const key = String(id);
+  if (!_supCatOpenIds.delete(key)) _supCatOpenIds.add(key);
+  const row = document.querySelector(`.sup-cat-row[data-service-row="${key}"]`);
+  const html = _supCatRowHtml?.(key);
+  if (!row || !html) return;
+  row.insertAdjacentHTML('beforebegin', html);
+  const next = row.previousElementSibling;
+  row.remove();
+  next.querySelector(focusPrice ? '.amount-input' : '.sup-cat-toggle')?.focus();
+}
+
+function _supCatMiniRowHtml({ pt, kind, price, marginState }, isSelected, thumbInner, img, currency) {
+  const kindText = kind === 'service' ? '✨ خدمت' : kind === 'product' ? '📦 کالا' : '';
+  const warn = /is-loss/.test(marginState.rowClass) ? 'زیر قیمت خرید' : marginState.rowClass ? 'سود کم' : '';
+  const meta = [kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean).join(' · ');
+  return `<div class="sup-cat-row sup-cat-mini${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
+    <div class="sup-cat-lead">
+      <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
+        <input type="checkbox" class="sup-cat-check" data-cat-sel="${pt.id}" ${isSelected ? 'checked' : ''} onchange="_toggleSupCatSelect(${pt.id}, this.checked)" aria-label="انتخاب ${escapeHtml(pt.label)}">
+      </label>
+      <button type="button" class="sup-cat-thumb${img ? ' has-img' : ''}" style="background:${img ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}" title="تغییر عکس یا رنگ" aria-label="تغییر عکس یا رنگ ${escapeHtml(pt.label)}" onclick="openCatalogItemMediaModal(${pt.id})">${thumbInner}</button>
+    </div>
+    <button type="button" class="sup-cat-toggle" aria-expanded="false" title="باز کردن برای ویرایش" onclick="_toggleSupCatRow(${pt.id})">
+      <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>
+        <small>${_supCatNewIds.includes(String(pt.id)) ? '<span class="sup-cat-new">تازه</span>' : ''}${meta}${_stockBadgeHtml(pt)}${warn ? `<span class="service-margin-badge ${/is-loss/.test(marginState.rowClass) ? 'is-loss' : 'is-low'}">${warn}</span>` : ''}</small></span>
+      ${price > 0 ? `<span class="sup-cat-mini-price">${fmt(price)} <small>${escapeHtml(currency)}</small></span>` : ''}
+      <span class="sup-cat-mini-arrow" aria-hidden="true">▾</span>
+    </button>
+    ${price > 0 ? '' : `<button type="button" class="sup-cat-meta-btn sup-cat-noprice" onclick="_toggleSupCatRow(${pt.id}, true)">ثبت قیمت</button>`}
+  </div>`;
+}
+
+function _supCatLoadMore(step = 24) {
+  _supCatListCollapsed = false;
+  _supCatVisibleLimit = Math.max(_SUP_CAT_PAGE_SIZE, _supCatVisibleLimit + (Number(step) || 24));
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function _supCatShowAll(total) {
+  _supCatListCollapsed = false;
+  _supCatVisibleLimit = Math.max(_SUP_CAT_PAGE_SIZE, Number(total) || 9999);
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function _supCatCollapseToDefault() {
+  _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
+  return renderSuppliers(currentSuppliersSearch()).then(() => {
+    document.querySelector('.sup-cat-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function _toggleSupCatListCollapse() {
+  _supCatListCollapsed = !_supCatListCollapsed;
+  return renderSuppliers(currentSuppliersSearch());
 }
 
 function _setSuppliersCatalogFilter(filter) {
@@ -402,6 +468,8 @@ function _tpSuppliersTab(tab, keepSearch) {
   const next = tab || 'catalog';
   if (!['catalog', 'stock', 'suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
   _suppliersTab = (!_suppliersModuleOn() && next !== 'catalog' && next !== 'stock') ? 'catalog' : next;
+  _supCatNewIds = [];
+  _supCatOpenIds.clear();
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
   if (currentPage === 'suppliers') renderSuppliers(search);
@@ -1470,7 +1538,25 @@ async function _renderSuppliersCatalogTab(search) {
     if (!validIds.has(sid)) _supCatSelectedIds.delete(sid);
   }
 
-  const rowsHtml = filtered.length ? filtered.map(({ pt, kind, price, buyInfo, marginState, slowInfo, stat }) => {
+  const qSig = `${q || ''}|${activeFilter}|${activeCategory}|${activeSort}`;
+  if (qSig !== _supCatLastQuerySig) {
+    _supCatLastQuerySig = qSig;
+    _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
+    if (q || activeFilter !== 'all' || activeCategory) _supCatListCollapsed = false;
+    _supCatOpenIds.clear();
+    // جستجو یا اسکن به یک مورد رسید: همان را باز نشان بده
+    if (q && filtered.length === 1) _supCatOpenIds.add(String(filtered[0].pt.id));
+  }
+  _supCatFilteredIds = filtered.map(row => String(row.pt.id));
+  if (!q && activeFilter === 'all' && !activeCategory && _supCatNewIds.length) {
+    const rank = row => { const i = _supCatNewIds.indexOf(String(row.pt.id)); return i < 0 ? _supCatNewIds.length : i; };
+    filtered.sort((a, b) => rank(a) - rank(b));
+  }
+  const visibleItems = _supCatListCollapsed ? [] : filtered.slice(0, _supCatVisibleLimit);
+  const remainingCount = Math.max(0, filtered.length - visibleItems.length);
+
+  const rowHtml = entry => {
+    const { pt, kind, price, buyInfo, marginState, slowInfo, stat } = entry;
     const hint = _pkgTypeUnitHint(pt);
     const kindBadge = kind === 'service'
       ? '<span class="sup-kind-pill is-service">✨ خدمت</span>'
@@ -1502,9 +1588,11 @@ async function _renderSuppliersCatalogTab(search) {
     const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : (stat.count > 0);
     const isSelected = _supCatSelectedIds.has(String(pt.id));
     const img = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : (pt.image || '');
+    const isOpen = _supCatOpenIds.has(String(pt.id));
     const thumbInner = typeof _catalogItemThumbInnerHtml === 'function'
       ? _catalogItemThumbInnerHtml(pt)
       : (img ? `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">` : `<span class="sup-cat-thumb-letter">${escapeHtml(String(pt.label || '').trim().slice(0, 1) || '•')}</span>`);
+    if (!isOpen) return _supCatMiniRowHtml(entry, isSelected, thumbInner, img, mainCur);
     return `<div class="service-price-row sup-cat-row${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
       <div class="sup-cat-lead">
         <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
@@ -1530,10 +1618,45 @@ async function _renderSuppliersCatalogTab(search) {
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
         </span>
         ${_stockBadgeHtml(pt)}${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${_stockToggleHtml(pt, kind)}${quickBuyBtn}
+        <button type="button" class="sup-cat-meta-btn sup-cat-toggle-close sup-cat-toggle" aria-expanded="true" onclick="_toggleSupCatRow(${pt.id})">بستن ▴</button>
       </div>
       ${marginState.html}
     </div>`;
-  }).join('') : `<div class="empty" style="padding:28px 12px"><span>📦</span>${PKG_TYPES.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن'}</div>`;
+  };
+  // باز و بسته کردن یک ردیف کل صفحه را نمی‌سازد؛ قیمت و نوع از خود رکورد خوانده می‌شود تا ویرایش همان لحظه دیده شود.
+  _supCatRowHtml = id => {
+    const entry = enriched.find(row => String(row.pt.id) === String(id));
+    if (!entry) return '';
+    const price = _pkgTypePrice(entry.pt.price);
+    return rowHtml({
+      ...entry, price,
+      kind: typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(entry.pt.item_kind) : '',
+      marginState: canFinance && typeof _serviceCatalogMarginState === 'function'
+        ? _serviceCatalogMarginState(entry.pt.id, price, entry.buyInfo, minMarginPct) : entry.marginState,
+    });
+  };
+  const rowsHtml = _supCatListCollapsed
+    ? ''
+    : (visibleItems.length ? visibleItems.map(rowHtml).join('') : `<div class="empty" style="padding:28px 12px"><span>📦</span>${PKG_TYPES.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن'}</div>`);
+
+  const shownPct = filtered.length ? Math.min(100, Math.round((visibleItems.length / filtered.length) * 100)) : 0;
+  const foldBarHtml = filtered.length > _SUP_CAT_PAGE_SIZE ? `<div class="sup-cat-fold-bar">
+    <div class="sup-cat-fold-info">
+      <span class="sup-cat-fold-text">${_supCatListCollapsed
+        ? `📦 فهرست جمع شده · <b>${fa(filtered.length)}</b> کالا و خدمت`
+        : (filtered.length > visibleItems.length
+          ? `نمایش <b>${fa(visibleItems.length)}</b> از <b>${fa(filtered.length)}</b> مورد`
+          : `همه <b>${fa(filtered.length)}</b> مورد نمایش داده شده`)}</span>
+      ${!_supCatListCollapsed && filtered.length > _SUP_CAT_PAGE_SIZE ? `<span class="sup-cat-fold-prog" aria-hidden="true"><i style="width:${shownPct}%"></i></span>` : ''}
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm sup-cat-fold-btn" onclick="_toggleSupCatListCollapse()">${_supCatListCollapsed ? 'باز کردن فهرست ▾' : 'جمع‌کردن فهرست ▴'}</button>
+  </div>` : '';
+
+  const pagerHtml = !_supCatListCollapsed && filtered.length > _SUP_CAT_PAGE_SIZE ? `<div class="sup-cat-pager">
+    ${remainingCount > 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="_supCatLoadMore(24)">+ نمایش ${fa(Math.min(24, remainingCount))} مورد بیشتر (${fa(remainingCount)} مورد مانده)</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_supCatShowAll(${filtered.length})">نمایش همه (${fa(filtered.length)})</button>` : ''}
+    ${visibleItems.length > _SUP_CAT_PAGE_SIZE ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_supCatCollapseToDefault()">جمع‌کردن به ${fa(_SUP_CAT_PAGE_SIZE)} مورد ▴</button>` : ''}
+  </div>` : '';
 
   const sortOpts = [
     ['default', 'مرتب‌سازی: پیش‌فرض'],
@@ -1616,7 +1739,9 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
         </div>
       </div>
-      <div class="service-price-list sup-cat-list">${rowsHtml}</div>
+      ${foldBarHtml}
+      <div class="service-price-list sup-cat-list"${_supCatListCollapsed ? ' hidden' : ''}>${rowsHtml}</div>
+      ${pagerHtml}
     </div>`;
 }
 
