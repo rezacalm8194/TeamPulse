@@ -1621,11 +1621,16 @@ async function addServiceProductFromCatalog() {
   const category = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(document.getElementById('svc-cat-new-category')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
-  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
+  const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
-    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+    // فیلتر و جستجوی قبلی نباید مورد تازه را پنهان کند
+    _suppliersCatalogFilter = 'all';
+    _suppliersCatalogCategory = '';
+    _supCatListCollapsed = false;
+    if (added?.id != null) _supCatNewIds = [String(added.id), ..._supCatNewIds.filter(id => id !== String(added.id))];
+    await renderSuppliers('');
     return;
   }
   await openServiceProductsCatalog();
