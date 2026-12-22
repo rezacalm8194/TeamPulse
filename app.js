@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6b2c5bbe9b';
+const TP_ASSET_V = 'tpc6d4cff26d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -80,7 +80,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -421,6 +421,17 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
       </details>
     </div>
   </section>`;
+}
+
+// نام روی چک فقط وقتی طرف حساب را پیشنهاد می‌دهد که نام کامل یک نفر، و فقط یک نفر، در آن باشد.
+function chequePrefillParty(rows, partyName) {
+  const pad = value => ' ' + _tpSearchNormalize(value) + ' ';
+  const party = pad(partyName);
+  const matches = rows.filter(row => {
+    const name = pad([row.name, row.lname].filter(Boolean).join(' '));
+    return name.trim().length > 3 && party.includes(name);
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function toggleChequeFields(prefix) {
@@ -14693,21 +14704,28 @@ function _studentTodosSectionHtml(studentId) {
   return `<section class="detail-section student-todos" id="student-todos-section" data-student-id="${sid}"><h3>🗓 کارها ${addBtn}</h3>${body}</section>`;
 }
 // دکمه‌های متنی هوش مصنوعی (data-ai-text) فقط وقتی دیده می‌شوند که سرور بگوید برای این کاربر روشن است.
-let _aiTextStatus = { user: '', at: 0, on: false, voice: false };
+let _aiTextStatus = { user: '', at: 0, on: false, voice: false, image: false };
 function _aiTextHidden() {
   const user = String(_sbUser?.id || '');
   if (!user) return ' hidden';
-  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false, voice: false };
+  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false, voice: false, image: false };
   if (Date.now() - _aiTextStatus.at > 5 * 60 * 1000) {
     _aiTextStatus.at = Date.now();
     _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
       if (!data || _aiTextStatus.user !== user) return;
       _aiTextStatus.on = data.text === true;
       _aiTextStatus.voice = data.voice === true;
+      _aiTextStatus.image = data.image === true;
       document.querySelectorAll('[data-ai-text]').forEach(el => { el.hidden = !_aiTextStatus.on; });
+      document.querySelectorAll('[data-ai-cheque]').forEach(el => { el.hidden = !(_aiTextStatus.on || _aiTextStatus.image); });
     }).catch(() => {});
   }
   return _aiTextStatus.on ? '' : ' hidden';
+}
+// ثبت چک با عکس یا پیامک: روشن بودن «متن» یا «خواندن عکس» کافی است.
+function _aiChequeHidden() {
+  _aiTextHidden();
+  return _sbUser?.id && (_aiTextStatus.on || _aiTextStatus.image) ? '' : ' hidden';
 }
 function _studentTodosRefresh() {
   const el = document.getElementById('student-todos-section');

@@ -2590,7 +2590,7 @@ function _bindOutgoingChequeLiquidity(expenseId) {
   render();
 }
 
-async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = false) {
+async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = false, prefill = null) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
       await _ensureBusinessPartLoaded('students');
@@ -2610,8 +2610,12 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
     supplierId = expense.supplier_id;
   }
   const suppliers = _suppliersForFinance({ existingSupplierId: expense?.supplier_id });
-  const sum = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
+  let sum = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
   if (!sum) { showToast('تأمین‌کنندهٔ قابل انتخابی پیدا نشد', 'error'); return; }
+  // چک خوانده‌شده از عکس یا پیامک نباید بی‌صدا به نام اولین تأمین‌کننده فهرست ثبت شود.
+  if (prefill && !supplierId) sum = chequePrefillParty(suppliers, prefill.party_name) || { id: '', balance: 0 };
+  const amountValue = expense ? Number(expense.cheque?.amount ?? expense.amount)
+    : prefill ? prefill.amount || '' : sum.balance > 0 ? sum.balance : '';
   const sid = sum.id;
   const today = _formatJalali(...todayJalali());
   const methods = typeof EXPENSE_PAYMENT_METHODS !== 'undefined'
@@ -2623,13 +2627,14 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
 
   openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : chequeOnly ? 'ثبت چک پرداختی' : '💸 پرداخت به تامین‌کننده', `
     <div class="form-grid">
+      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
-        <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${_supplierPickerOptionsHtml(sid, expense?.supplier_id)}</select>
+        <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${prefill ? '<option value="">انتخاب تأمین‌کننده</option>' : ''}${_supplierPickerOptionsHtml(sid, expense?.supplier_id)}</select>
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ *</label>
-        <input class="form-input amount-input" id="spay-amount" type="number" value="${expense ? Number(expense.cheque?.amount ?? expense.amount) : (sum.balance > 0 ? sum.balance : '')}">
+        <input class="form-input amount-input" id="spay-amount" type="number" ${prefill ? 'data-user-edited="1"' : ''} value="${amountValue}">
         ${sum.balance > 0 ? `<p style="font-size:11px;color:var(--text3);margin:4px 0 0">بدهی فعلی: ${balanceHtml(sum.balance, true)}</p>` : ''}
       </div>
       <div class="form-group">
@@ -2643,7 +2648,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         <label class="form-label">روش پرداخت</label>
         <select class="form-select" id="spay-method" onchange="toggleChequeFields('spay')" ${(expense?.cheque || chequeOnly) ? 'disabled' : ''}>${methodOpts}</select>
       </div>
-      ${chequeFieldsHtml('spay', expense?.cheque, true)}
+      ${chequeFieldsHtml('spay', expense?.cheque || prefill?.cheque, true)}
       <div class="form-group full cheque-liquidity-panel" id="spay-cheque-liquidity" hidden aria-live="polite"></div>
       <div class="form-group full">
         <label class="form-label">اتصال به خرید (اختیاری)</label>
@@ -2651,7 +2656,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
       </div>
       <div class="form-group full">
         <label class="form-label">یادداشت</label>
-        <input class="form-input" id="spay-note" value="${escapeHtml(expense?.note || expense?.description || '')}">
+        <input class="form-input" id="spay-note" value="${escapeHtml(expense?.note || expense?.description || prefill?.note || '')}">
       </div>
     </div>
   `, [

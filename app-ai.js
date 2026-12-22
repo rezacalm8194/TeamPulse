@@ -49,6 +49,8 @@ const AI_ERRORS = {
   no_voice_lines: 'کالایی در این متن پیدا نشد. مثلاً بگو: سه تا چیزکیک، هر کدام سیصد و بیست هزار تومان.',
   text_required: 'اول بگو یا بنویس که فاکتور چه قلم‌هایی دارد.',
   no_invoice_lines: 'هیچ ردیف کالایی خوانده نشد. عکس را نزدیک‌تر و روشن‌تر بگیر.',
+  not_a_cheque: 'در این عکس یا متن، چک یا رسید صیاد دیده نشد.',
+  no_cheque_data: 'مشخصات چک خوانده نشد. عکس روشن‌تر یا متن کامل‌تر بفرست.',
   too_many_jobs: 'چند عکس هم‌زمان در حال خواندن است. تا تمام شدنشان صبر کن.',
   job_not_found: 'نتیجه پیدا نشد؛ شاید سرور تازه راه‌اندازی شده. دوباره امتحان کن.',
   image_wait: 'خواندن عکس خیلی طول کشید. دوباره امتحان کن یا عکس کوچک‌تری بگیر.',
@@ -1477,12 +1479,13 @@ function _invoiceVoiceRowState(row) {
 
 let _invoicePhoto = null; // { url, invoice, unit }
 
-function _choosePhotos(multiple) {
+function _choosePhotos(multiple, camera = false) {
   return new Promise(resolve => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
     input.multiple = multiple;
+    if (camera) input.setAttribute('capture', 'environment');
     input.addEventListener('change', () => resolve([...input.files]));
     input.addEventListener('cancel', () => resolve([]));
     input.click();
@@ -2678,4 +2681,315 @@ async function applyCatalogAdvisorPrice(index, button) {
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
+}
+
+// ── ثبت چک با عکس یا متن پیامک صیاد ─────────────────────────────────────────
+// خروجی فقط همان فرم چک دریافتی/پرداختی را پیش‌پر می‌کند؛ ذخیره همیشه با کاربر است.
+let _chequeCapture = null; // { data, text, busy }
+
+// پیامک در همین دستگاه خوانده می‌شود. هر چه مبهم باشد خالی می‌ماند تا کاربر وارد کند.
+// نرمال‌سازی و نام بانک‌ها از app-banksms.js می‌آید.
+function _parseIranianChequeSms(text, accountCurrency = 'تومان') {
+  let body = _bankSmsNormalize(text).replace(/تومن/g, 'تومان');
+  const notes = [];
+
+  // شماره کارت هم ۱۶ رقم است؛ با برچسب «کارت» کنار گذاشته می‌شود.
+  const ids = [...body.matchAll(/(?<!\d)(?:\d{16}|\d{4}([ -])\d{4}\1\d{4}\1\d{4})(?!\d)/g)].filter(match =>
+    !/کارت[^\d\n]{0,12}$/.test(body.slice(Math.max(0, match.index - 25), match.index)));
+  const labelled = ids.filter(match => /صیاد|شناسه/.test(body.slice(Math.max(0, match.index - 25), match.index)));
+  const found = [...new Set((labelled.length ? labelled : ids).map(match => match[0].replace(/\D/g, '')))];
+  const sayad_id = found[0] || '';
+  if (found.length > 1) notes.push('در متن بیش از یک شناسه صیادی بود؛ هر بار متن یک چک را بچسبان.');
+  body = body.replace(/(?<!\d)(?:\d{16}|\d{4}([ -])\d{4}\1\d{4}\1\d{4})(?!\d)/g, ' # ');
+
+  const serial = (body.match(/سریال(?: ?چک)?\s*:?\s*(\d[\d/-]{2,20})/) || [])[1] || '';
+
+  const dates = [];
+  let end = 0;
+  for (const match of body.matchAll(/(?<!\d)(1[34]\d{2})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/g)) {
+    const label = body.slice(Math.max(end, match.index - 30), match.index);
+    end = match.index + match[0].length;
+    const [y, m, d] = match.slice(1, 4).map(Number);
+    if (m < 1 || m > 12 || d < 1 || d > jMonthLength(y, m)) continue;
+    // تاریخِ کنار ساعت یا برچسب «ثبت/صدور» زمان ارسال پیامک است، نه سررسید.
+    const due = /سر ?رسید/.test(label);
+    if (!due && (/^[\s_،-]*(?:ساعت\s*)?\d{1,2}:\d{2}/.test(body.slice(end)) ||
+        /(?:ثبت|صدور|ارسال|استعلام|تایید|تأیید)[\s:]*$/.test(label))) continue;
+    dates.push({
+      value: [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/'),
+      score: due ? 2 : /تاریخ|مورخ/.test(label) ? 1 : 0,
+    });
+  }
+  const topDate = Math.max(...dates.map(row => row.score));
+  const dueDates = [...new Set(dates.filter(row => row.score === topDate).map(row => row.value))];
+  const due_date = dueDates.length === 1 ? dueDates[0] : '';
+  if (dueDates.length > 1) notes.push('چند تاریخ در متن بود و سررسید معلوم نشد.');
+  const plain = body.replace(/(?<!\d)1[34]\d{2}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)/g, ' # ');
+
+  const amounts = [];
+  end = 0;
+  for (const match of plain.matchAll(/(?<![\d*,./])(\d{1,3}(?:[,./]\d{3})+|\d+(?:\.\d+)?)(?![\d*])\s*(هزار|میلیون|میلیارد)?\s*(ریال|تومان)?/g)) {
+    const label = plain.slice(Math.max(end, match.index - 25), match.index);
+    end = match.index + match[0].length;
+    if (/مانده|موجودی|کارمزد/.test(label)) continue;
+    const scale = { 'هزار': 1e3, 'میلیون': 1e6, 'میلیارد': 1e9 }[match[2]] || 1;
+    const score = (/مبلغ[^\d]*$/.test(label) ? 2 : 0) + (match[3] ? 1 : 0);
+    if (!score) continue;
+    // «۵۰ میلیون و ۵۰۰ هزار» نصفه خوانده نشود.
+    const compound = scale > 1 && /^\s*و\s*\d/.test(plain.slice(end));
+    const value = compound ? 0 : Math.round(scale > 1
+      ? Number(match[1].replace(/,/g, '').replace('/', '.')) * scale
+      : Number(/^\d+\.\d{1,2}$/.test(match[1]) ? match[1] : match[1].replace(/\D/g, '')));
+    amounts.push({ value: value >= 1000 && value <= 1e15 ? value : 0, score,
+      unit: match[3] === 'ریال' ? 'rial' : match[3] ? 'toman' : '' });
+    if (compound) break;
+  }
+  const topAmount = Math.max(...amounts.map(row => row.score));
+  const best = amounts.filter(row => row.score === topAmount);
+  const same = best.length > 0 && best.every(row => row.value === best[0].value && row.unit === best[0].unit);
+  if (best.length > 1 && !same) notes.push('چند مبلغ در متن بود و مبلغ چک معلوم نشد.');
+  const amount_raw = same ? best[0].value : 0;
+  const rial = /ریال/.test(plain);
+  const toman = /تومان/.test(plain);
+  const amount_unit = (same && best[0].unit) || (rial === toman ? 'unknown' : rial ? 'rial' : 'toman');
+
+  const banks = BANK_SMS_NAMES.map(name => ({ name, at: body.search(new RegExp(
+    (name === 'پست بانک' ? '' : 'بانک ?') + name + '(?![\\u0600-\\u06FF])')) }))
+    .filter(row => row.at >= 0).sort((a, b) => a.at - b.at);
+  const party = (body.match(/(?:صادر ?کننده|صاحب حساب|ذی ?نفع|گیرنده|در وجه)\s*:\s*([^\n\d#،,.:]{3,60})/) || [])[1] || '';
+  const incoming = /به نام شما|در وجه شما|به شما (?:انتقال|منتقل|واگذار)/.test(body);
+  const outgoing = /توسط شما|از حساب شما|از سوی شما|چک شما/.test(body);
+  const data = {
+    sayad_id, serial, amount_raw, amount_unit, due_date, bank: banks[0]?.name || '',
+    party_name: /شما/.test(party) ? '' : party.trim(),
+    direction_hint: incoming === outgoing ? 'unknown' : incoming ? 'in' : 'out',
+    confidence: sayad_id && amount_raw && due_date && amount_unit !== 'unknown' && !notes.length ? 'high' : 'medium',
+    notes,
+  };
+  return { ...data, amount: _chequeCaptureAmount(data, accountCurrency).amount,
+    warnings: _chequeCaptureWarnings(data, accountCurrency) };
+}
+
+// همان قاعده سرور (aiChequeTools)، تا با عوض کردن واحد در پیش‌نمایش مبلغ دوباره حساب شود.
+function _chequeCaptureAmount({ amount_raw: raw, amount_unit: unit }, currency) {
+  if (!raw) return { amount: 0, warning: 'مبلغ خوانده نشد؛ دستی وارد کن.' };
+  if (currency !== 'تومان') return { amount: 0, warning: `ارز اصلی حساب «${currency}» است؛ مبلغ چک را دستی وارد کن.` };
+  if (unit === 'rial') {
+    return { amount: Math.round(raw / 10), warning: 'مبلغ روی چک به ریال بود و به تومان تبدیل شد' + (raw % 10 ? ' (گرد شد).' : '.') };
+  }
+  if (unit === 'toman') return { amount: raw, warning: '' };
+  return { amount: raw, warning: 'واحد مبلغ معلوم نبود؛ ریال یا تومان بودن آن را بررسی کن.' };
+}
+
+function _chequeCaptureWarnings(data, currency) {
+  return [...new Set([
+    ...(data.notes || []),
+    _chequeCaptureAmount(data, currency).warning,
+    data.sayad_id ? '' : 'شناسه صیادی ۱۶ رقمی خوانده نشد؛ دستی وارد کن.',
+    data.due_date ? '' : 'تاریخ سررسید خوانده نشد؛ دستی وارد کن.',
+  ])].filter(Boolean);
+}
+
+// داده‌ای که به فرم موجود داده می‌شود.
+function _chequeCapturePrefill(data, currency) {
+  return {
+    amount: _chequeCaptureAmount(data, currency).amount,
+    party_name: data.party_name,
+    note: data.party_name ? 'نام خوانده‌شده از چک: ' + data.party_name : '',
+    cheque: {
+      sayad_id: data.sayad_id, serial: data.serial, bank: data.bank,
+      due: data.due_date ? formatJalali(...parseJalali(data.due_date)) : '',
+    },
+  };
+}
+
+async function openChequeCapture() {
+  try { await _tpEnsureChunk('app-banksms.js'); }
+  catch (_) { showToast('این بخش بارگیری نشد؛ اتصال را بررسی کن', 'error'); return; }
+  _chequeCapture = { data: null, text: '', busy: false };
+  const photo = _aiTextStatus.image ? '' : ' hidden';
+  openModal('📷 ثبت چک با عکس یا پیامک', `
+    <div class="cheque-capture" id="cheque-capture">
+      <section class="cheque-capture-box"${photo}>
+        <strong>عکس چک یا اسکرین‌شات صیاد</strong>
+        <div class="cheque-capture-actions">
+          <button type="button" class="btn btn-primary btn-sm cheque-capture-camera" onclick="readChequePhoto(true)">📷 گرفتن عکس</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="readChequePhoto(false)">🖼 انتخاب عکس</button>
+        </div>
+        <p class="tp-field-hint">عکس برای خواندن به سرویس هوش مصنوعی فرستاده می‌شود و در تیم‌پالس ذخیره نمی‌شود. اگر کد ملی در آن دیده می‌شود، اول عکس را ببُر.</p>
+      </section>
+      <section class="cheque-capture-box">
+        <label class="form-label" for="cheque-capture-text">متن پیامک صیاد</label>
+        <textarea class="form-textarea" id="cheque-capture-text" rows="3" maxlength="2000" data-no-voice dir="auto" placeholder="متن پیامک یک چک را اینجا بچسبان"></textarea>
+        <div class="cheque-capture-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="readChequeSms()">خواندن متن</button></div>
+        <p class="tp-field-hint">متن در همین دستگاه خوانده می‌شود؛ فقط اگر «تکمیل با هوش مصنوعی» را بزنی فرستاده می‌شود.</p>
+      </section>
+      <p id="cheque-capture-status" class="cheque-capture-status" role="status"></p>
+      <div id="cheque-capture-result" aria-live="polite"></div>
+    </div>`, [{ label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function _chequeCaptureSay(text, error = false) {
+  const status = document.getElementById('cheque-capture-status');
+  if (!status) return;
+  status.textContent = text;
+  status.classList.toggle('is-error', error);
+}
+
+function _chequeCaptureError(body, status) {
+  if (_auth.isAdmin()) return status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status);
+  const own = ['not_a_cheque', 'no_cheque_data', 'image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large',
+    'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  return own.includes(body?.error) ? AI_ERRORS[body.error] : status === 413 ? AI_ERRORS.image_too_large
+    : status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'خوانده نشد. کمی بعد امتحان کن یا چک را دستی ثبت کن.';
+}
+
+// دکمه‌ها تا پایان خواندن قفل می‌مانند تا جواب قدیمی روی جواب تازه ننشیند.
+function _chequeCaptureBusy(state, busy) {
+  state.busy = busy;
+  document.getElementById('cheque-capture')?.querySelectorAll('button, textarea, select').forEach(el => { el.disabled = busy; });
+}
+
+async function readChequePhoto(camera) {
+  const state = _chequeCapture;
+  const box = document.getElementById('cheque-capture');
+  const alive = () => !!box?.isConnected && _chequeCapture === state;
+  if (!state || state.busy || !alive()) return;
+  const [file] = await _choosePhotos(false, camera);
+  if (!file || state.busy || !alive() || !(await _aiConsent()) || state.busy || !alive()) return;
+  _chequeCaptureBusy(state, true);
+  _chequeCaptureSay('در حال خواندن عکس چک… چند ثانیه صبر کن.');
+  try {
+    const image = await _shrinkPhoto(file);
+    if (!alive()) return;
+    const result = await _aiJob('/cheque-from-image', { image, currency: _mainCurrency() }, alive);
+    if (!alive()) return;
+    if (!result.ok) throw new Error(_chequeCaptureError(result.body, result.status));
+    state.data = result.body;
+    state.text = '';
+    _chequeCaptureSay('');
+  } catch (error) {
+    if (alive()) _chequeCaptureSay(error.message, true);
+  } finally {
+    if (alive()) { _chequeCaptureBusy(state, false); _renderChequeCapture(); }
+  }
+}
+
+function readChequeSms() {
+  const state = _chequeCapture;
+  const text = document.getElementById('cheque-capture-text')?.value.trim();
+  if (!state || state.busy) return;
+  if (!text) { _chequeCaptureSay('متن پیامک را بچسبان.', true); return; }
+  const data = _parseIranianChequeSms(text, _mainCurrency());
+  const empty = !data.sayad_id && !data.amount_raw && !data.due_date;
+  state.text = text;
+  state.data = empty ? null : data;
+  _chequeCaptureSay(empty ? 'مشخصات چک در این متن پیدا نشد.' : '', empty);
+  _renderChequeCapture();
+}
+
+// متن رمز یا کد تأیید هیچ‌وقت برای هوش مصنوعی پیشنهاد نمی‌شود.
+function _chequeCaptureCanAskAi(state) {
+  const data = state.data;
+  return _aiTextStatus.on && !!state.text && !/رمز|کد ?(?:تایید|تأیید|ورود|فعال)|OTP/i.test(state.text) &&
+    !(data?.sayad_id && data.amount_raw && data.amount_unit !== 'unknown' && data.due_date);
+}
+
+// خوانده‌های محلی می‌مانند؛ هوش مصنوعی فقط جاهای خالی را پر می‌کند.
+function _mergeChequeCapture(local, ai) {
+  if (!local) return ai;
+  const merged = { ...local, notes: [...(local.notes || []), ...(ai.notes || [])] };
+  for (const key of ['sayad_id', 'serial', 'due_date', 'bank', 'party_name']) merged[key] ||= ai[key];
+  if (!local.amount_raw) Object.assign(merged, { amount_raw: ai.amount_raw, amount_unit: ai.amount_unit });
+  else if (local.amount_unit === 'unknown' && ai.amount_raw === local.amount_raw) merged.amount_unit = ai.amount_unit;
+  if (local.direction_hint === 'unknown') merged.direction_hint = ai.direction_hint;
+  merged.confidence = ai.confidence;
+  return merged;
+}
+
+async function completeChequeSmsWithAi() {
+  const state = _chequeCapture;
+  const box = document.getElementById('cheque-capture');
+  const alive = () => !!box?.isConnected && _chequeCapture === state;
+  if (!state || state.busy || !alive() || !_chequeCaptureCanAskAi(state)) return;
+  if (!(await _aiConsent()) || state.busy || !alive()) return;
+  _chequeCaptureBusy(state, true);
+  _chequeCaptureSay('در حال خواندن متن با هوش مصنوعی…');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/cheque-from-text', {
+      method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text: state.text, currency: _mainCurrency() }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پایین‌تر پیام داده می‌شود */ }
+  if (!alive()) return;
+  _chequeCaptureBusy(state, false);
+  if (!res?.ok || !body) return _chequeCaptureSay(_chequeCaptureError(body, res ? res.status : 503), true);
+  state.data = _mergeChequeCapture(state.data, body);
+  state.text = '';
+  _chequeCaptureSay('');
+  _renderChequeCapture();
+}
+
+function setChequeCaptureUnit(unit) {
+  if (!_chequeCapture?.data) return;
+  _chequeCapture.data.amount_unit = ['rial', 'toman'].includes(unit) ? unit : 'unknown';
+  _renderChequeCapture();
+}
+
+function _renderChequeCapture() {
+  const target = document.getElementById('cheque-capture-result');
+  const state = _chequeCapture;
+  if (!target || !state) return;
+  const askAi = _chequeCaptureCanAskAi(state)
+    ? '<button type="button" class="btn btn-ghost btn-sm" onclick="completeChequeSmsWithAi()">✨ تکمیل با هوش مصنوعی</button>' : '';
+  const data = state.data;
+  if (!data) { target.innerHTML = askAi; return; }
+  const currency = _mainCurrency();
+  const { amount } = _chequeCaptureAmount(data, currency);
+  const missing = '<span class="cheque-capture-missing">خوانده نشد</span>';
+  const units = { unknown: 'واحد؟', rial: 'ریال', toman: 'تومان' };
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const unitKnown = data.amount_unit !== 'unknown';
+  const warnings = _chequeCaptureWarnings(data, currency);
+  if (data.confidence === 'low') warnings.unshift('خوانایی کم بود؛ همه فیلدها را با برگه چک مقایسه کن.');
+  const outgoing = canSeeChequeSuppliers();
+  target.innerHTML = `<div class="cheque-capture-box">
+    <dl class="cheque-capture-fields">
+      ${row('شناسه صیادی', data.sayad_id ? `<bdi dir="ltr">${escapeHtml(data.sayad_id)}</bdi>` : missing)}
+      ${row('مبلغ خوانده‌شده', data.amount_raw ? `${fmt(data.amount_raw)}
+        <select class="form-select cheque-capture-unit" aria-label="واحد مبلغ" onchange="setChequeCaptureUnit(this.value)">${Object.entries(units).map(([key, label]) =>
+          `<option value="${key}" ${key === data.amount_unit ? 'selected' : ''}>${label}</option>`).join('')}</select>` : missing)}
+      ${amount && unitKnown ? row('مبلغ در فرم', `<strong>${_moneyLabel(amount, currency)}</strong>`) : ''}
+      ${row('سررسید', data.due_date ? escapeHtml(DateService.disp(formatJalali(...parseJalali(data.due_date)))) : missing)}
+      ${data.bank ? row('بانک', escapeHtml(data.bank)) : ''}
+      ${data.serial ? row('سری و سریال', `<bdi dir="ltr">${escapeHtml(data.serial)}</bdi>`) : ''}
+      ${data.party_name ? row('نام روی چک', escapeHtml(data.party_name)) : ''}
+    </dl>
+    ${warnings.length ? `<ul class="cheque-capture-warnings">${warnings.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
+    ${askAi}
+    <div class="cheque-capture-actions">
+      <button type="button" class="btn ${data.direction_hint === 'out' && outgoing ? 'btn-ghost' : 'btn-primary'}" onclick="continueChequeCapture('in')">ادامه در فرم چک دریافتی</button>
+      ${outgoing ? `<button type="button" class="btn ${data.direction_hint === 'out' ? 'btn-primary' : 'btn-ghost'}" onclick="continueChequeCapture('out')">ادامه در فرم چک پرداختی</button>` : ''}
+    </div>
+    <p class="tp-field-hint">هنوز چیزی ثبت نشده است. فرم باز می‌شود تا بررسی کنی و خودت ذخیره بزنی.</p>
+  </div>`;
+  target.scrollIntoView?.({ block: 'nearest' });
+}
+
+async function continueChequeCapture(direction) {
+  const state = _chequeCapture;
+  if (!state?.data || state.busy) return;
+  const currency = _mainCurrency();
+  // اشتباه گرفتن ریال و تومان مبلغ را ده برابر می‌کند؛ بدون انتخاب واحد فرم باز نمی‌شود.
+  if (state.data.amount_raw && state.data.amount_unit === 'unknown' && currency === 'تومان') {
+    showToast('اول واحد مبلغ (ریال یا تومان) را انتخاب کن', 'error');
+    document.querySelector('.cheque-capture-unit')?.focus();
+    return;
+  }
+  if (direction === 'out' && !canSeeChequeSuppliers()) return;
+  const prefill = _chequeCapturePrefill(state.data, currency);
+  if (direction === 'out') await openSupplierPaymentModal(null, null, true, prefill);
+  else await openGeneralPaymentModal(true, prefill);
 }
