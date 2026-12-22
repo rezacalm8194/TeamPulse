@@ -8390,8 +8390,14 @@ th.stu-col-extra small { display:block; font-size:9.5px; font-weight:400; opacit
 .invoice-photo-note { justify-content:space-between; color:var(--amber); }
 
 /* یادداشت بعد از تماس با هوش مصنوعی */
-#todo-ai-split { display:none; margin-top:6px; }
-.todo-quick-input.has-text ~ #todo-ai-split:not([hidden]) { display:block; }
+.tp-ai-split { margin-block:8px 4px; font-size:12px; line-height:1.8; color:var(--text3); }
+.tp-ai-split[hidden] { display:none; }
+.tp-ai-split-link { min-height:32px; padding:4px; border:0; background:none; color:var(--text2); font:inherit; text-decoration:underline; text-underline-offset:4px; cursor:pointer; }
+.tp-ai-split-box { padding:10px 12px; border:1px solid var(--border2); border-radius:10px; color:var(--text2); }
+.tp-ai-split-box ol { margin-block:6px; margin-inline:0; padding-inline-start:20px; }
+.tp-ai-split-box li { overflow-wrap:anywhere; }
+.tp-ai-split-box p { margin:0 0 6px; color:var(--amber); }
+.tp-ai-split-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .scn-quick-note-box { position:relative; }
 .scn-quick-note-box .scn-quick-note { min-height:96px; padding-bottom:52px; }
 #message-text, #visit-ai-text { padding-bottom:52px; }

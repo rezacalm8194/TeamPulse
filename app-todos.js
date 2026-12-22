@@ -7568,7 +7568,7 @@ function _updateQuickTodoPreview() {
   _renderQuickTodoTextSchedule(items);
   _tpCustomerSuggestRefresh();
   if (!items.length) {
-    if (!ta.value.trim()) { window._tpQuickPick = null; window._tpFreeDay = null; window._tpFreeTarget = null; }
+    if (!ta.value.trim()) { window._tpAiSplit = null; window._tpQuickPick = null; window._tpFreeDay = null; window._tpFreeTarget = null; }
     _quickTodoSyncForm([], ta, defaults);
     _updateQuickTodoGcalCount(0);
     render(ta.value.trim()
@@ -7631,7 +7631,7 @@ function _updateQuickTodoPreview() {
         ${(item.subtasks || []).length ? `<div class="tq-subs">☑ ${fa(item.subtasks.length)} ریزکار: ${item.subtasks.slice(0, 6).map(escapeHtml).join('، ')}${item.subtasks.length > 6 ? '، …' : ''}</div>` : ''}
         ${dateWarn}${warn}${slotHtml}${extra}
       </div>`;
-    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpQuickFreePickerHtml(live, defaults.assigneeId));
+    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpAiSplitHtml(ta.value) + _tpQuickFreePickerHtml(live, defaults.assigneeId));
   return items;
 }
 
@@ -7822,6 +7822,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   window._tpQuickPick = null;
   window._tpQuickRankOpen = false;
   window._tpQuickListMode = '';
+  window._tpAiSplit = null;
   window._tpFormOpen = false;
   window._tpCatTouched = null; // پیش‌فرض دسته تا _tpCatTouchInit اعمال نشود
   window._tpQuickInvitees = [];
@@ -7867,7 +7868,6 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         <textarea class="form-textarea" id="todo-quick" rows="2" oninput="_scheduleQuickTodoPreview(event)" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="${escapeHtml(_tpQuickPlaceholder())}"></textarea>
         <button type="button" class="tp-quick-send" id="tp-quick-send" onmousedown="event.preventDefault()" onclick="saveTodo()" aria-label="ذخیره">✓ ذخیره</button>
       </div>
-      <div id="todo-ai-split" data-ai-text${_aiTextHidden()}><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" onclick="splitTodosWithAi(this)">✨ کارهای این متن را جدا کن</button></div>
       <div id="tp-qhelp" class="tp-qhelp" hidden></div>
       <div id="todo-quick-preview"></div>
       ${_tpQuickOptsHtml()}
@@ -11902,6 +11902,46 @@ function _tpQuickListToggleHtml(raw, live) {
   if (lines < 2 && !isList) return '';
   const opt = (mode, label, on) => `<button type="button" class="tp-ql-opt${on ? ' is-on' : ''}" onclick="_tpQuickSetListMode('${mode}')">${label}</button>`;
   return `<div class="tp-ql-toggle" role="group" aria-label="نحوه‌ی ثبت چند خط">${opt('list', '☑ یک کار با ریزکار', isList)}${opt('lines', '☰ هر خط یک کار', !isList)}</div>`;
+}
+// متن یک‌تکه چند کار دارد؟ فقط اقدام‌های خود کاربر شمرده می‌شود («زنگ بزنم»، «بفرستم»، یا بند تازه‌ای که با «ارسال …» شروع شود).
+// توضیح کار («جلسه درباره قیمت و قرارداد») و متن چندخطی شمرده نمی‌شود.
+function _tpActionCount(raw) {
+  const text = String(raw || '').trim();
+  if (!text || /[\n؛;]/.test(text)) return 0;
+  const edge = '(?![\\p{L}\\p{M}])';
+  const day = '(?:امروز|پس[\\s-]*فردا|فردا|جمعه|(?:پنج|چهار|سه|دو|یک)?\\s*شنبه|هفته\\s*(?:ی\\s*)?(?:آینده|بعد|دیگر|دیگه))';
+  const time = '(?:ساعت\\s*)?\\d{1,2}(?:[:.]\\d{2})?(?:\\s*(?:صبح|ظهر|عصر|شب))?|صبح|ظهر|عصر|شب';
+  const lead = new RegExp('^(?:\\s|(?:' + day + '|' + time + '|هم|یک|یه|باید)' + edge + ')+', 'u');
+  const noun = new RegExp('^(?:جلسه|تماس|زنگ|قرار|ارسال|پیگیری|خرید|پرداخت|واریز|تحویل|تهیه|تنظیم|بررسی|هماهنگی|ثبت|رفتن|گرفتن|فرستادن|نوشتن)' + edge, 'u');
+  const verb = /(?<![\p{L}\p{M}])(?:(?:بزن|بفرست|بخر|بگیر|ببر|بیار|بیاور|بساز|بنویس|بذار|بگذار|بپرداز|بکن|بر|بد|بده|کن)(?:م|یم)|(?:بزن|بفرست|بخر|بگیر|ببر|بیار|بساز|بنویس|بذار|بگذار|برو|بده|کن))(?![\p{L}\p{M}])/gu;
+  return _normalizeQuickTodoText(text)
+    .split(/[،,.!؟?]\s+|\s+(?:و|بعد|بعدش|بعدشم|سپس|همچنین)(?=\s)/u)
+    .reduce((sum, part) => {
+      const clause = String(part || '').replace(lead, '');
+      const verbs = clause.match(verb) || [];
+      // «برم نان بخرم» یک کار است.
+      const own = verbs.length > 1 ? verbs.filter(v => !/^(?:برم|بریم|برو)$/.test(v)) : verbs;
+      return sum + Math.max(own.length, noun.test(clause) ? 1 : 0);
+    }, 0);
+}
+function _tpAiSplitHtml(raw) {
+  let state = window._tpAiSplit;
+  const text = String(raw || '').trim();
+  if ((state?.step === 'busy' || state?.step === 'found') && state.text !== text) state = window._tpAiSplit = null;
+  const wrap = html => `<div class="tp-ai-split" data-ai-text${_aiTextHidden()}>${html}</div>`;
+  const link = (action, label) => `<button type="button" class="tp-ai-split-link" onclick="${action}">${label}</button>`;
+  if (state?.step === 'busy') return wrap('<span role="status">در حال جدا کردن…</span>');
+  if (state?.step === 'done') return wrap(link('_todoAiUndo()', '↩ برگشت به متن خودم'));
+  if (state?.step === 'found') {
+    return wrap(`<div class="tp-ai-split-box"><b>${fa(state.lines.length)} کار پیدا شد</b>
+      <ol>${state.lines.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>
+      ${state.newNumbers ? '<p>عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.</p>' : ''}
+      <div class="tp-ai-split-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="_todoAiApply()">جدا کن</button><button type="button" class="btn btn-ghost btn-sm" onclick="_todoAiKeepOne()">همان یک کار بماند</button></div></div>`);
+  }
+  if (window._tpQuickListMode === 'list') return '';
+  const count = _tpActionCount(text);
+  if (count < 2 || (state?.step === 'one' && count <= state.count)) return '';
+  return wrap(`<span>چند کار نوشتی؟</span> ${link('splitTodosWithAi()', 'جداشان کن')}`);
 }
 function _tpQuickSetListMode(mode) {
   window._tpQuickListMode = mode === 'list' || mode === 'lines' ? mode : '';
