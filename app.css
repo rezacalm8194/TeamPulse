@@ -9942,6 +9942,31 @@ button.sup-kpi-card:hover, .sup-kpi-card.is-active { border-color: var(--primary
 .sup-cat-mini{display:flex;align-items:center;gap:8px;padding-block:6px;padding-inline:9px;border-radius:10px;background:var(--bg3)}
 .sup-cat-mini.is-low{border-inline-start:3px solid var(--amber)}
 .sup-cat-mini.is-loss{border-inline-start:3px solid var(--red)}
+.rp-page{display:grid;gap:10px;max-inline-size:900px;margin-inline:auto}
+.rp-page .chip-bar{margin:0}
+.rp-page .chip{min-block-size:36px;font-size:12.5px}
+.rp-custom{align-items:end}
+.rp-card{border:1px solid var(--border2);border-radius:14px;background:var(--bg2);padding-block:6px;padding-inline:14px}
+.rp-head{inline-size:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:2px 12px;min-block-size:64px;background:none;border:0;padding:0;font:inherit;color:var(--text);text-align:start;cursor:pointer}
+.rp-title{font-weight:700;font-size:14px}
+.rp-title small{margin-inline-start:8px;font-weight:400;font-size:11.5px;color:var(--text2)}
+.rp-value{font-size:17px;font-weight:800;white-space:nowrap}
+.rp-value small{font-size:11px;font-weight:400;color:var(--text2)}
+.rp-value.is-red,.rp-down{color:var(--red)}
+.rp-value.is-green,.rp-up{color:var(--green)}
+.rp-value.is-accent{color:var(--accent2)}
+.rp-sub{grid-column:1/3;grid-row:2;display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--text2)}
+.rp-chips{display:flex;flex-wrap:wrap;gap:6px;padding-block:4px 8px}
+.rp-chips span{font-size:11.5px;color:var(--text2);background:var(--bg3);border-radius:8px;padding-block:3px;padding-inline:9px}
+.rp-chips .is-warn b{color:var(--red)}
+.rp-body{border-block-start:1px solid var(--border);padding-block:12px 6px}
+.rp-section{display:grid;gap:6px;margin-block-end:16px}
+.rp-section h4{margin:0;font-size:13px;color:var(--text2)}
+.rp-flat{display:flex;cursor:default}
+.rp-line{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;line-height:1.8}
+.rp-line span{min-inline-size:0;overflow-wrap:anywhere;color:var(--text2)}
+.rp-line b{white-space:nowrap}
+@media (max-width:480px){.rp-head{grid-template-columns:minmax(0,1fr) auto}.rp-value{grid-column:1;grid-row:2}.rp-sub{grid-column:1/3;grid-row:3}}
 .sup-mini-list{display:flex;flex-direction:column;gap:6px;padding-block:8px}
 .sup-mini-row{padding-block:6px;padding-inline:11px;border-radius:10px;background:var(--bg3)}
 .sup-mini-row.is-out{border-inline-start:3px solid var(--red)}

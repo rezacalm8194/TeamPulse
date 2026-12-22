@@ -38,9 +38,9 @@ test('expenses is wired as a first-class full finance page in app.js', () => {
   assert.match(appSource, /expenses:\s*\['expenses',\s*'expense_reminders'/);
   assert.match(appSource, /const _SAFE_RESTORE_PAGES = \[[^\]]*'expenses'/);
   assert.match(appSource, /if \(page === 'expenses' && \(permissions\.includes\('dashboard'\) \|\| permissions\.includes\('payments'\)\)\) return true;/);
-  assert.match(appSource, /if \(page === 'transactions' \|\| page === 'expenses'\) return 'dashboard';/);
+  assert.match(appSource, /if \(page === 'transactions' \|\| page === 'expenses' \|\| page === 'reports'\) return 'dashboard';/);
   assert.match(appSource, /else if \(currentPage === 'expenses'\) await renderExpenses\(\);/);
-  assert.match(appSource, /return \['dashboard','payments','transactions','expenses'\]\.includes\(page\);/);
+  assert.match(appSource, /return \['dashboard','payments','transactions','expenses','reports'\]\.includes\(page\);/);
   assert.match(appSource, /if\(destination==='expense'\)\{currentPage='expenses';\}/);
 });
 

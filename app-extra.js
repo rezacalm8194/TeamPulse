@@ -1871,6 +1871,350 @@ function exportProfitLossCsv() {
   setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
+// ── مرکز گزارش‌ها (۱۴۰۵/۱۰/۰۲) ────────────────────────────────────────────────
+// فقط می‌خواند. هر عدد از همان قاعده‌ای می‌آید که صفحه خودش دارد: سود و زیان (_plInPeriod)،
+// مانده مشتری (_studentsForFinance)، موجودی حساب و پیش‌بینی نقدینگی (_cashForecast).
+const RP_PERIODS = [['this_month', 'این ماه'], ['last_month', 'ماه قبل'], ['quarter', '۳ ماه اخیر'], ['this_year', 'امسال'], ['all', 'همه'], ['custom', 'دلخواه']];
+const RP_PRIOR = 'بدهی قبلی و مانده اول دوره';
+const _rp = { period: 'this_month', from: '', to: '', salesBy: 'item', open: new Set(), all: new Set(), rows: new Set(), models: null };
+
+function _rpDay(date) {
+  const clean = _forecastDate(date);
+  return clean ? _daysUntil(clean) : null;
+}
+const _rpName = person => [person?.name, person?.lname].filter(Boolean).join(' ').trim();
+const _rpMain = row => !row.currency || row.currency === _mainCurrency();
+
+// has: آیا تاریخ در بازه است؛ before: همان مدت در دوره قبل (ماه ناتمام با همان چند روزِ ماه قبل سنجیده می‌شود)
+function _rpRange({ period, from, to }) {
+  const ref = DateService.currentMonth();
+  const between = (a, b) => date => { const day = _rpDay(date); return day !== null && day >= a && day <= b; };
+  if (period === 'custom') {
+    const a = _rpDay(from), b = _rpDay(to);
+    if (a === null || b === null || a > b) return null;
+    return { has: between(a, b), before: between(a - (b - a + 1), a - 1), label: `${DateService.disp(from)} تا ${DateService.disp(to)}` };
+  }
+  const has = date => _plInPeriod(date, period, ref);
+  const label = _plPeriodLabel(period, ref);
+  if (period === 'all') return { has, before: null, label };
+  const start = period === 'this_year' ? { y: ref.y, m: 1 } : DateService.shiftMonth(ref, period === 'last_month' ? -1 : period === 'quarter' ? -2 : 0);
+  const previous = period === 'this_year' ? { y: ref.y - 1, m: 1 } : DateService.shiftMonth(start, period === 'quarter' ? -3 : -1);
+  const first = _rpDay(DateService.monthRange(start)[0]);
+  const a = _rpDay(DateService.monthRange(previous)[0]);
+  return { has, before: between(a, period === 'last_month' ? first - 1 : Math.min(first - 1, a - first)), label };
+}
+
+function _rpGroups(lines) {
+  const map = new Map();
+  for (const line of lines) {
+    const group = map.get(line.key) || { key: line.key, label: line.group, amount: 0, qty: 0, lines: [], studentId: line.studentId };
+    group.amount += line.amount;
+    group.qty += line.qty || 0;
+    group.lines.push(line);
+    map.set(line.key, group);
+  }
+  return [...map.values()].sort((x, y) => y.amount - x.amount);
+}
+
+// ماندهٔ هر مشتری بین فروش‌های پرداخت‌نشده‌اش پخش می‌شود: اول پرداخت‌هایی که به همان فروش وصل‌اند،
+// بعد بقیه پرداخت‌ها و اعتبار از قدیمی‌ترین. پس جمع ردیف‌ها همیشه برابر مانده مشتری است.
+function _rpDebtLines(summary) {
+  const credit = new Map();
+  let pool = Number(summary.wallet) || 0;
+  const packages = _rowsForStudent('packages', summary.id).filter(p => _isPackageChargeable(p) && _isTomanCurrency(p.currency))
+    .map(p => ({ p, left: Number(p.total_amount || 0) + Number(p.initial_cost || 0) }));
+  const byId = new Map(packages.map(row => [String(row.p.id), row.p]));
+  const add = (key, amount) => credit.set(key, (credit.get(key) || 0) + amount);
+  for (const payment of _rowsForStudent('payments', summary.id)) {
+    if (!_isTomanCurrency(payment.currency)) continue;
+    const amount = Number(payment.amount) || 0;
+    const linked = byId.get(String(payment.package_id ?? ''));
+    if (linked) { add(linked.invoice_id ? `i${linked.invoice_id}` : `p${linked.id}`, amount); continue; }
+    let rest = amount;
+    if (amount > 0) for (const share of paymentAllocationParts(payment).shares) {
+      const used = Math.min(rest, share.amount);
+      add(`i${share.invoice_id}`, used);
+      rest -= used;
+    }
+    pool += rest;
+  }
+  const due = p => _packageDefersUntilDue(p) ? _packageChargeDate(p) : _packagePaymentDueDate(p);
+  const rows = packages.map(row => ({ ...row, date: _forecastDate(due(row.p) || row.p.start_date || row.p.date_jalali) }))
+    .sort((x, y) => _jalaliKey(x.date) - _jalaliKey(y.date) || Number(x.p.id) - Number(y.p.id));
+  const take = (row, amount) => { const used = Math.max(0, Math.min(row.left, amount)); row.left -= used; return used; };
+  for (const row of rows) {
+    const key = row.p.invoice_id ? `i${row.p.invoice_id}` : `p${row.p.id}`;
+    const left = credit.get(key) || 0;
+    credit.set(key, left - take(row, left));
+  }
+  credit.forEach(left => { pool += left; });
+  for (const row of rows) pool -= take(row, pool);
+  return rows.filter(row => row.left > 0).map(({ p, left, date }) => {
+    const day = date ? _daysUntil(date) : null;
+    return { date, days: day === null ? null : -day, amount: left,
+      text: p.opening_balance ? RP_PRIOR : (p.invoice_id && p.type_label) || _packageTypeDisplayFields(p.type_id).type_label };
+  });
+}
+const RP_AGES = [['سررسید نشده', d => d !== null && d < 0], ['تا ۳۰ روز', d => d !== null && d >= 0 && d <= 30], ['۳۱ تا ۶۰ روز', d => d > 30 && d <= 60],
+  ['۶۱ تا ۹۰ روز', d => d > 60 && d <= 90], ['بیشتر از ۹۰ روز', d => d > 90], ['بدون تاریخ', d => d === null]];
+
+function _rpAging() {
+  const people = _studentsForFinance();
+  const groups = people.filter(s => s.balance > 0).map(s => {
+    const lines = _rpDebtLines(s);
+    const oldest = Math.max(...lines.map(l => l.days ?? -Infinity));
+    return { key: String(s.id), label: _rpName(s) || 'بدون نام', studentId: s.id, amount: s.balance, lines,
+      meta: [Number.isFinite(oldest) && oldest > 0 ? `قدیمی‌ترین: ${fa(oldest)} روز` : '', s.phone ? `📞 ${s.phone}` : '', s.archived ? 'بایگانی' : ''].filter(Boolean).join(' · ') };
+  }).sort((x, y) => y.amount - x.amount);
+  const all = groups.flatMap(g => g.lines);
+  const chips = RP_AGES.map(([label, test]) => [label, all.filter(l => test(l.days)).reduce((sum, l) => sum + l.amount, 0)]).filter(([, n]) => n > 0);
+  const total = groups.reduce((sum, g) => sum + g.amount, 0);
+  const fx = people.filter(s => (s.fxBooks || []).some(b => Number(b.balance) > 0)).length;
+  return { id: 'aging', icon: '⏳', title: 'بدهکاران بر اساس عمر بدهی', scope: 'تا امروز', value: total, tone: total ? 'is-red' : 'is-green',
+    sub: groups.length ? `${fa(groups.length)} نفر بدهکار` : 'کسی بدهکار نیست ✓', chips, warnChip: 'بیشتر از ۹۰ روز',
+    notes: ['عمر بدهی از سررسید فروش حساب می‌شود؛ اگر سررسید ندارد، از تاریخ فروش.', fx ? `${fa(fx)} مشتری مانده ارزی هم دارد که در این جمع نیست.` : ''],
+    sections: [{ title: 'مشتری‌ها', groups }] };
+}
+
+function _rpSalesLines(has) {
+  const people = new Map((_db.students || []).map(s => [String(s.id), s]));
+  const lines = [];
+  for (const p of _db.packages || []) {
+    if (!p || !_rpMain(p)) continue;
+    const date = p.start_date || p.date_jalali || '';
+    const gross = Number(p.total_amount || 0) + Number(p.initial_cost || 0);
+    if (!(gross > 0) || !has(date)) continue;
+    const prior = p.opening_balance ? gross : Math.max(0, Number(p.initial_cost || 0));
+    const pt = _resolvePackageType(p.type_id);
+    const item = pt?.label || (p.invoice_id && p.type_label) || 'بدون نام کالا';
+    const customer = _rpName(people.get(String(p.student_id))) || 'بدون مشتری';
+    const base = { date, item, customer, customerId: p.student_id };
+    if (gross - prior > 0) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
+    if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
+  }
+  return lines;
+}
+
+function _rpSales(range) {
+  const every = _rpSalesLines(range.has);
+  const lines = every.filter(l => !l.prior);
+  const sum = list => list.reduce((total, l) => total + l.amount, 0);
+  const byItem = _rp.salesBy !== 'customer';
+  const total = sum(lines), prior = sum(every) - total;
+  const groups = _rpGroups(lines.map(l => byItem
+    ? { ...l, key: l.itemKey, group: l.item, text: l.customer }
+    : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.item }))
+    .map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
+  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: `${fa(lines.length)} فروش`,
+    previous: range.before ? sum(_rpSalesLines(range.before).filter(l => !l.prior)) : null,
+    notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : ''],
+    switcher: true, sections: [{ title: byItem ? 'بر اساس کالا و خدمت' : 'بر اساس مشتری', groups }] };
+}
+
+function _rpCashLines(has) {
+  const people = new Map((_db.students || []).map(s => [String(s.id), s]));
+  const inside = (_db.payments || []).filter(p => p && _rpMain(p) && !(p.cheque && Number(p.cheque.status) !== 1) && Number(p.amount) > 0 && has(p.date_jalali || p.date || ''))
+    .map(p => ({ key: String(p.student_id ?? ''), group: _rpName(people.get(String(p.student_id))) || 'بدون مشتری', studentId: p.student_id,
+      date: p.date_jalali || p.date || '', amount: Number(p.amount), text: p.note || 'دریافت', accountId: String(p.account_id || '') }));
+  const outside = (_db.expenses || []).filter(e => e && _rpMain(e) && Number(e.amount) > 0 && has(e.date_jalali || '')).map(e => {
+    const group = e.source === 'staff_payment' || e.category === 'حقوق و دستمزد' ? 'حقوق و دستمزد' : e.source === 'reconcile' ? 'تعدیل مغایرت حساب' : String(e.category || '').trim() || 'سایر';
+    return { key: group, group, date: e.date_jalali || '', amount: Number(e.amount), text: e.title || e.note || group, accountId: String(e.account_id || '') };
+  });
+  return { inside, outside };
+}
+
+function _rpCash(range) {
+  const { inside, outside } = _rpCashLines(range.has);
+  const sum = list => list.reduce((total, l) => total + l.amount, 0);
+  const count = g => ({ ...g, meta: `${fa(g.lines.length)} مورد` });
+  let previous = null;
+  if (range.before) { const old = _rpCashLines(range.before); previous = sum(old.inside) - sum(old.outside); }
+  const transfers = (_db.account_transfers || []).filter(t => range.has(t.date_jalali || ''));
+  const accounts = (_db.financial_accounts || []).filter(_rpMain).map(account => {
+    const id = String(account.id);
+    const move = side => sum(transfers.filter(t => String(t[side] || '') === id).map(t => ({ amount: Number(t.amount) || 0 })));
+    const got = sum(inside.filter(l => l.accountId === id)) + move('to_account_id');
+    const gave = sum(outside.filter(l => l.accountId === id)) + move('from_account_id');
+    return { key: id, label: account.name || 'حساب', amount: _financialAccountBalance(account), meta: `ورود ${fmt(got)} · خروج ${fmt(gave)}`, lines: [] };
+  });
+  const loose = [...inside, ...outside].filter(l => !l.accountId).length;
+  const net = sum(inside) - sum(outside);
+  return { id: 'cash', icon: '💵', title: 'دریافت و پرداخت', scope: range.label, value: net, signed: true, tone: net < 0 ? 'is-red' : 'is-green',
+    sub: `ورود ${fmt(sum(inside))} · خروج ${fmt(sum(outside))}`, previous,
+    notes: ['چک تا وصول نشود حساب نمی‌شود.', loose && accounts.length ? `${fa(loose)} دریافت یا پرداخت به هیچ حسابی وصل نیست و در گردش حساب‌ها نیامده.` : ''],
+    sections: [{ title: 'پول از کجا آمد', groups: _rpGroups(inside).map(count), total: sum(inside) }, { title: 'پول کجا رفت', groups: _rpGroups(outside).map(count), total: sum(outside) },
+      ...(accounts.length ? [{ title: 'مانده امروز حساب‌ها', groups: accounts, flat: true }] : [])] };
+}
+
+function _rpPayables() {
+  const forecast = _cashForecast(36500);
+  const when = [['late', 'عقب‌افتاده', d => d < 0], ['week', 'امروز تا ۷ روز', d => d >= 0 && d <= 7], ['month', '۸ تا ۳۰ روز', d => d > 7 && d <= 30], ['later', 'بعد از ۳۰ روز', d => d > 30]];
+  const group = list => when.map(([key, label, test]) => {
+    const lines = list.filter(x => test(x.dueIn)).map(x => ({ date: x.date, amount: x.amount, text: `${x.name} · ${x.title}` }));
+    return { key, label, amount: lines.reduce((total, l) => total + l.amount, 0), meta: `${fa(lines.length)} مورد`, lines };
+  }).filter(g => g.lines.length);
+  const soon = forecast.outgoing.filter(x => x.dueIn <= 30).reduce((total, x) => total + x.amount, 0);
+  const late = forecast.outgoing.filter(x => x.dueIn < 0).length;
+  const owed = _suppliersForFinance({ includeArchived: true }).filter(s => s.balance > 0);
+  const owing = new Set(owed.map(s => String(s.id)));
+  const undated = (_db.purchases || []).filter(p => owing.has(String(p.supplier_id)) && !_forecastDate(p.due_date_jalali || p.due_date)).length;
+  return { id: 'payables', icon: '📤', title: 'بدهی ما و چک‌ها', scope: 'از امروز', value: soon, tone: soon ? 'is-red' : 'is-green',
+    sub: `باید تا ۳۰ روز آینده بپردازیم${late ? ` · ${fa(late)} مورد عقب‌افتاده` : ''}`,
+    notes: [owed.length ? `کل مانده بدهی به تأمین‌کنندگان: ${fmt(owed.reduce((total, s) => total + s.balance, 0))}` : '',
+      undated ? `${fa(undated)} خرید سررسید ندارد و در این جدول نیامده است.` : ''],
+    sections: [{ title: 'باید بپردازیم', groups: group(forecast.outgoing) }, { title: 'چک‌های دریافتی در انتظار وصول', groups: group(forecast.cheques) }] };
+}
+
+function _rpBuild() {
+  const range = _rpRange(_rp);
+  if (!range) return null;
+  return { range, list: [_rpAging(), _rpSales(range), _rpCash(range), _rpPayables()] };
+}
+
+const _rpMoney = (n, signed) => `${n < 0 ? '−' : signed && n > 0 ? '+' : ''}${fmt(Math.abs(n))}`;
+function _rpDelta(report) {
+  if (report.previous == null) return '';
+  if (!report.previous || report.signed) return `<small>همین مدت در دوره قبل: ${_rpMoney(report.previous, report.signed)}</small>`;
+  const pct = Math.round((report.value - report.previous) / Math.abs(report.previous) * 100);
+  return `<small class="${pct < 0 ? 'rp-down' : 'rp-up'}">${pct < 0 ? '▼' : '▲'} ${fa(Math.abs(pct))}٪ نسبت به همین مدت در دوره قبل</small>`;
+}
+
+function _rpSectionHtml(report, section, index) {
+  const id = `${report.id}-${index}`;
+  const all = _rp.all.has(id);
+  const rows = all ? section.groups : section.groups.slice(0, 10);
+  return `<div class="rp-section"><h4>${escapeHtml(section.title)}${section.total != null ? ` · ${fmt(section.total)}` : ''}</h4>
+    ${rows.length ? rows.map((g, i) => {
+      const key = `${id}-${i}`;
+      const open = _rp.rows.has(key);
+      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}</span><span class="sup-cat-mini-price">${_rpMoney(g.amount)}</span>`;
+      if (section.flat) return `<div class="sup-mini-row"><div class="sup-cat-toggle rp-flat">${head}</div></div>`;
+      return `<div class="sup-mini-row"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+        ${open ? `<div class="sup-mini-body">${g.lines.slice(0, 30).map(l => `<div class="rp-line"><span>${escapeHtml([l.date ? fa(DateService.disp(l.date)) : 'بدون تاریخ', l.text, l.days > 0 ? `${fa(l.days)} روز گذشته` : ''].filter(Boolean).join(' · '))}</span><b>${_rpMoney(l.amount)}</b></div>`).join('')}
+          ${g.lines.length > 30 ? `<small>و ${fa(g.lines.length - 30)} مورد دیگر؛ همه در فایل اکسل هست.</small>` : ''}
+          ${g.studentId != null ? `<div><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentTransactions(${Number(g.studentId)})">📑 حساب مشتری</button></div>` : ''}</div>` : ''}</div>`;
+    }).join('') : '<p class="staff-guide-hint">موردی نیست.</p>'}
+    ${section.groups.length > 10 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_rpToggle('all','${id}')">${all ? 'کوتاه کردن ▴' : `نمایش همه (${fa(section.groups.length)}) ▾`}</button>` : ''}</div>`;
+}
+
+function _rpCardHtml(report) {
+  const open = _rp.open.has(report.id);
+  return `<section class="rp-card"><button type="button" class="rp-head" aria-expanded="${open}" onclick="_rpToggle('open','${report.id}')">
+      <span class="rp-title">${report.icon} ${escapeHtml(report.title)}<small>${escapeHtml(report.scope)}</small></span>
+      <span class="rp-value ${report.tone}">${_rpMoney(report.value, report.signed)} <small>${escapeHtml(_curLabel())}</small></span>
+      <span class="rp-sub">${escapeHtml(report.sub)}${_rpDelta(report)}</span><span class="sup-cat-mini-arrow" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+    ${report.chips?.length ? `<div class="rp-chips">${report.chips.map(([label, n]) => `<span class="${label === report.warnChip ? 'is-warn' : ''}">${label}: <b>${fmt(n)}</b></span>`).join('')}</div>` : ''}
+    ${open ? `<div class="rp-body">
+      <div class="staff-guide-tabs">${report.switcher ? [['item', 'کالا و خدمت'], ['customer', 'مشتری']].map(([key, label]) => `<button type="button" class="btn btn-sm ${_rp.salesBy === key ? 'btn-primary' : 'btn-ghost'}" onclick="_rpSalesBy('${key}')">${label}</button>`).join('') : ''}
+        <button type="button" class="btn btn-ghost btn-sm" onclick="exportReport('${report.id}')">⬇ اکسل</button><button type="button" class="btn btn-ghost btn-sm" onclick="printReport('${report.id}')">🖨 چاپ / PDF</button></div>
+      ${report.sections.map((section, i) => _rpSectionHtml(report, section, i)).join('')}
+      ${report.notes.filter(Boolean).map(note => `<p class="staff-guide-hint">${escapeHtml(note)}</p>`).join('')}</div>` : ''}</section>`;
+}
+
+function _paintReports() {
+  if (currentPage !== 'reports') return;
+  const built = _rp.models;
+  setContent(`<div class="rp-page"><div class="chip-bar" role="group" aria-label="بازه گزارش‌ها">${RP_PERIODS.map(([key, label]) =>
+      `<button type="button" class="chip${_rp.period === key ? ' active' : ''}" onclick="setReportPeriod('${key}')">${label}</button>`).join('')}</div>
+    ${_rp.period === 'custom' ? `<div class="form-grid rp-custom"><div class="form-group">${calendarDateFieldHtml('rp-from', _rp.from, 'از تاریخ', false)}</div>
+      <div class="form-group">${calendarDateFieldHtml('rp-to', _rp.to, 'تا تاریخ')}</div>
+      <button type="button" class="btn btn-primary btn-sm" onclick="applyReportRange()">نمایش</button></div>` : ''}
+    ${built ? built.list.map(_rpCardHtml).join('') + '<button type="button" class="btn btn-ghost" onclick="exportReport()">⬇ همه گزارش‌ها در یک فایل اکسل</button>'
+      : '<div class="empty">تاریخ شروع و پایان را انتخاب کن.</div>'}</div>`);
+  if (_rp.period === 'custom') initDatePickers();
+}
+
+async function renderReports() {
+  updatePageTitle();
+  updateTopbarActions('');
+  const workspace = window._activeDBKey;
+  if (!_cashForecastReady()) {
+    // جمع ناقص نشان داده نمی‌شود: تا همه داده مالی نرسیده، گزارشی نیست.
+    setContent('<div class="empty">در حال بارگیری داده‌های مالی…</div>');
+    try {
+      await _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers']);
+      await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
+    } catch (e) {}
+    if (currentPage !== 'reports' || workspace !== window._activeDBKey) return;
+    if (!_cashForecastReady()) {
+      setContent('<div class="empty">همه داده‌های مالی هنوز نرسیده است. اینترنت را بررسی کن.<div style="margin-block-start:12px"><button type="button" class="btn btn-ghost" onclick="renderReports()">تلاش دوباره</button></div></div>');
+      return;
+    }
+  }
+  _rp.models = _rpBuild();
+  _paintReports();
+}
+
+function _rpToggle(kind, key) {
+  if (!_rp[kind].delete(key)) _rp[kind].add(key);
+  _paintReports();
+}
+function setReportPeriod(period) {
+  _rp.period = period;
+  _rp.rows.clear();
+  _rp.models = _rpBuild();
+  _paintReports();
+}
+function applyReportRange() {
+  _rp.from = readCalendarDateField('rp-from');
+  _rp.to = readCalendarDateField('rp-to');
+  if (!_rpRange(_rp)) { showToast('تاریخ پایان باید بعد از تاریخ شروع باشد', 'error'); return; }
+  setReportPeriod('custom');
+}
+function _rpSalesBy(by) {
+  _rp.salesBy = by;
+  _rp.rows.clear();
+  _rp.models = _rpBuild();
+  _paintReports();
+}
+
+function _rpSheetRows(report) {
+  const summary = [[report.title, report.scope], ['جمع', report.value, _curLabel()], [], ['بخش', 'عنوان', 'مبلغ', 'توضیح']];
+  const lines = [['بخش', 'عنوان', 'تاریخ', 'شرح', 'مبلغ', ...(report.id === 'aging' ? ['روز گذشته'] : [])]];
+  for (const section of report.sections) for (const g of section.groups) {
+    summary.push([section.title, g.label, g.amount, g.meta || '']);
+    for (const l of g.lines) lines.push([section.title, g.label, l.date ? DateService.disp(l.date) : '', l.text || '', l.amount, ...(report.id === 'aging' ? [l.days ?? ''] : [])]);
+  }
+  return { summary, lines };
+}
+async function exportReport(id) {
+  const reports = (_rp.models?.list || []).filter(r => !id || r.id === id);
+  if (!reports.length) return;
+  try {
+    const X = await loadXlsxLibrary();
+    const book = X.utils.book_new();
+    const names = { aging: 'بدهکاران', sales: 'فروش', cash: 'دریافت و پرداخت', payables: 'بدهی ما و چک‌ها' };
+    for (const report of reports) {
+      const { summary, lines } = _rpSheetRows(report);
+      for (const [suffix, rows] of [['', summary], [' - ریز', lines]]) {
+        const sheet = X.utils.aoa_to_sheet(rows);
+        sheet['!cols'] = [{ wch: 24 }, { wch: 28 }, { wch: 18 }, { wch: 30 }, { wch: 18 }];
+        X.utils.book_append_sheet(book, sheet, names[report.id] + suffix);
+      }
+    }
+    book.Workbook = { Views: [{ RTL: true }] };
+    X.writeFile(book, `گزارش-${id ? names[id].replace(/\s/g, '-') : 'مالی'}.xlsx`, { compression: true });
+  } catch (e) { showToast('فایل اکسل ساخته نشد. اینترنت را بررسی کن و دوباره بزن.', 'error'); }
+}
+function printReport(id) {
+  const report = _rp.models?.list.find(r => r.id === id);
+  if (!report) return;
+  const win = window.open('', '_blank', 'width=860,height=900');
+  if (!win) { showToast('پنجره چاپ باز نشد؛ اجازه باز شدن پنجره را بده', 'error'); return; }
+  const sections = report.sections.map(section => `<h2>${escapeHtml(section.title)}</h2><table><tr><th>عنوان</th><th>توضیح</th><th>مبلغ</th></tr>${section.groups.map(g =>
+    `<tr><td>${escapeHtml(g.label)}</td><td>${escapeHtml(g.meta || '')}</td><td>${_rpMoney(g.amount)}</td></tr>`).join('') || '<tr><td colspan="3">موردی نیست</td></tr>'}</table>`).join('');
+  win.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title><style>
+    body{font-family:Vazirmatn,Tahoma,sans-serif;padding:24px;color:#111;line-height:1.8;font-size:13px}h1{font-size:19px;margin:0}h2{font-size:14px;margin:18px 0 6px}
+    table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px 10px;text-align:right}th{background:#f5f5f7}@page{size:A4;margin:14mm}
+  </style></head><body><h1>${escapeHtml(report.title)} — ${escapeHtml(_db?.meta?.appTitle || 'تیم‌پالس')}</h1>
+    <div>${escapeHtml(report.scope)} · تاریخ صدور: ${escapeHtml(DateService.disp(_formatJalali(..._todayJalali())))}</div>
+    <p><b>${_rpMoney(report.value, report.signed)} ${escapeHtml(_curLabel())}</b> · ${escapeHtml(report.sub)}</p>${sections}
+    ${report.notes.filter(Boolean).map(note => `<p>${escapeHtml(note)}</p>`).join('')}</body></html>`);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { try { win.print(); } catch (e) {} }, 400);
+}
+
 function copyProfitLossSummary() {
   const rep = window._lastProfitLossReport || _computeProfitLossReport(window._plPeriod || 'this_month');
   const cur = _curLabel();

@@ -249,7 +249,7 @@ test('hydration scopes visible collections and keeps full backfill explicit', ()
   assert.doesNotMatch(appSource, /return _loadFromServer\(\{ lightweightRebase: true \}\)/);
   assert.match(appSource, /!window\._tpHydratingFromServer && !paging\.loading && _tpBusinessPageStale\(collection, paging, currentEtag\)/);
   assert.match(appSource, /state\.fetchedEtag = payload\.etag/);
-  assert.match(appSource, /\['payments', 'transactions', 'dashboard', 'home'\]\.includes\(currentPage\)/);
+  assert.match(appSource, /\['payments', 'transactions', 'dashboard', 'home', 'reports'\]\.includes\(currentPage\)/);
   assert.match(appSource, /async function _tpEnsureFreshClient\(/);
   assert.match(appSource, /await _tpEnsureFreshClient\(\)/);
   assert.match(appSource, /health\?\.client_asset/);
