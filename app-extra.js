@@ -3432,6 +3432,7 @@ async function saveMyRequest() {
     await _staffRequestCall('', { method: 'POST', body: JSON.stringify(body) });
     if (document.getElementById('sr-kind')) closeModal();
     showToast('درخواست برای مدیر ثبت شد ✓', 'success');
+    _requestNotificationPermission(); // تا پاسخ مدیر روی گوشی هم برسد
     await _loadMyRequests(page);
   } catch (e) { _staffRequestFail(e); }
   finally { page.sending = false; }

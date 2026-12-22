@@ -243,7 +243,7 @@ async function sendPushSubscriptions(subs, title, body, options = {}) {
   const cleanTitle = String(title || 'یادآوری').replace(/^[⏰📋🔥💳💼🌟🔔]\s*/u, '');
 
   const payload = JSON.stringify({
-    title: `${prefixByKind[kind] || '🔔'} ${cleanTitle}`,
+    title: options.exactTitle ? String(title) : `${prefixByKind[kind] || '🔔'} ${cleanTitle}`,
     body,
     icon: '/app-icon-192-v3.png',
     badge: '/notification-badge.png',
@@ -841,3 +841,6 @@ router.post('/notify-todo-created', auth, async (req, res) => {
 module.exports = router;
 // برای اعلان‌های اتصال صورتحساب (routes/partyLinksRoute.js)
 module.exports.pushToOwner = pushToOwner;
+// برای اعلان درخواست‌های پرسنل و امتیاز پایین (utils/staffPush.js)
+module.exports.isOwnerSubscription = isOwnerSubscription;
+module.exports.sendPushSubscriptions = sendPushSubscriptions;

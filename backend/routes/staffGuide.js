@@ -39,7 +39,7 @@ function cleanExpectations(map) {
   return out;
 }
 
-module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync }) => {
+module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync, staffPush }) => {
   db.exec(`
     CREATE TABLE IF NOT EXISTS staff_guides (
       account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -164,7 +164,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
     } catch (error) { next(error); }
   });
 
-  require('./staffRequests')(router, { db, auth, scope, memberContext, nameOf });
+  require('./staffRequests')(router, { db, auth, scope, memberContext, nameOf, staffPush });
 
   router.get('/api/staff/guide', auth, (req, res, next) => {
     try {

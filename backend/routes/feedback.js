@@ -26,7 +26,7 @@ button{margin-top:16px;width:100%;background:#4338a3;color:white;border:0;border
 }
 
 module.exports = function createFeedbackRouter({
-  db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, getTodo, isActive,
+  db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, getTodo, isActive, staffPush,
   origin = process.env.TP_ENV === 'staging' ? 'https://staging.teampulse.ir' : 'https://teampulse.ir',
 }) {
   const router = express.Router();
@@ -180,6 +180,7 @@ module.exports = function createFeedbackRouter({
         : res.status(400).json({ error: 'invalid_feedback' });
     }
     const saved = submit.run(rating, comment.trim(), row.token).changes;
+    if (saved && rating <= 3) void staffPush?.lowRating(row, rating, comment);
     if (form) return res.redirect(303, `/rate/${row.token}`);
     return saved ? res.json({ ok: true }) : res.status(409).json({ error: 'already_submitted', message: savedMessage });
   });
