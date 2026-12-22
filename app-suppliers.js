@@ -299,6 +299,74 @@ function _toggleSupCatToolsMenu(ev) {
 }
 
 const _SUP_CAT_PAGE_SIZE = 12;
+
+// فهرست‌های کوتاه «انبار و موجودی» و «تأمین‌کنندگان»: چند ردیف اول، هر ردیف یک خط، جزئیات با باز کردن.
+const _supList = () => ({ limit: _SUP_CAT_PAGE_SIZE, sig: null, folded: false, open: new Set(), newIds: [], body: null });
+const _supLists = { stock: _supList(), suppliers: _supList() };
+
+function _supListView(tab, ids, sig, openSingle = false, pinNew = false) {
+  const list = _supLists[tab];
+  if (list.sig !== sig) {
+    if (list.sig !== null) list.folded = false;
+    list.sig = sig;
+    list.limit = _SUP_CAT_PAGE_SIZE;
+    list.open.clear();
+    // جستجو یا اسکن به یک مورد رسید: همان را باز نشان بده
+    if (openSingle && ids.length === 1) list.open.add(ids[0]);
+  }
+  // کالای اسکن‌شده، حتی اگر کدش بخشی از کد کالاهای دیگر باشد، اول و باز نشان داده می‌شود.
+  const scanned = tab === 'stock' ? String(window._tpScanHighlightId ?? '') : '';
+  const pinned = ids.includes(scanned) ? [scanned] : pinNew ? list.newIds.filter(id => ids.includes(id)) : [];
+  if (pinned[0] === scanned) list.open.add(scanned);
+  const ordered = pinned.length ? [...pinned, ...ids.filter(id => !pinned.includes(id))] : ids;
+  return { ids: list.folded ? [] : ordered.slice(0, list.limit), total: ids.length, folded: list.folded, tab };
+}
+
+function _supListRowHtml(tab, id, cls, attrs, headHtml) {
+  const open = _supLists[tab].open.has(id);
+  return `<div class="sup-mini-row ${cls}" data-mini-row="${tab}-${escapeHtml(id)}" ${attrs}>
+    <button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_supListToggleRow('${tab}','${_tpOnclickStr(id)}')">${headHtml}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+    <div class="sup-mini-body"${open ? '' : ' hidden'}>${open ? _supLists[tab].body(id) : ''}</div>
+  </div>`;
+}
+
+function _supListToggleRow(tab, id) {
+  const list = _supLists[tab];
+  const row = document.querySelector(`[data-mini-row="${tab}-${id}"]`);
+  if (!row || !list?.body) return;
+  const open = !list.open.delete(id);
+  if (open) list.open.add(id);
+  const body = row.querySelector('.sup-mini-body');
+  body.innerHTML = open ? list.body(id) : '';
+  body.hidden = !open;
+  row.querySelector('.sup-cat-toggle').setAttribute('aria-expanded', String(open));
+}
+
+function _supListFoldHtml(view, noun) {
+  if (view.total <= _SUP_CAT_PAGE_SIZE) return '';
+  const text = view.folded ? `فهرست جمع شده · <b>${fa(view.total)}</b> ${noun}`
+    : view.ids.length < view.total ? `نمایش <b>${fa(view.ids.length)}</b> از <b>${fa(view.total)}</b> ${noun}` : `همه <b>${fa(view.total)}</b> ${noun} نمایش داده شده`;
+  return `<div class="sup-cat-fold-bar"><div class="sup-cat-fold-info"><span class="sup-cat-fold-text">${text}</span></div>
+    <button type="button" class="btn btn-ghost btn-sm sup-cat-fold-btn" onclick="_supListSet('${view.tab}','fold')">${view.folded ? 'باز کردن فهرست ▾' : 'جمع‌کردن فهرست ▴'}</button></div>`;
+}
+
+function _supListPagerHtml(tab, view) {
+  if (view.folded || view.total <= _SUP_CAT_PAGE_SIZE) return '';
+  const left = view.total - view.ids.length;
+  return `<div class="sup-cat-pager">
+    ${left > 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="_supListSet('${tab}','more')">+ نمایش ${fa(Math.min(24, left))} مورد بیشتر (${fa(left)} مورد مانده)</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_supListSet('${tab}','all')">نمایش همه (${fa(view.total)})</button>` : ''}
+    ${view.ids.length > _SUP_CAT_PAGE_SIZE ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_supListSet('${tab}','reset')">جمع‌کردن به ${fa(_SUP_CAT_PAGE_SIZE)} مورد ▴</button>` : ''}
+  </div>`;
+}
+
+async function _supListSet(tab, action) {
+  const list = _supLists[tab];
+  if (action === 'fold') list.folded = !list.folded;
+  else list.limit = action === 'more' ? list.limit + 24 : action === 'all' ? Infinity : _SUP_CAT_PAGE_SIZE;
+  await renderSuppliers(currentSuppliersSearch());
+  if (action === 'reset') document.querySelector('.sup-mini-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 let _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
 let _supCatLastQuerySig = '';
 let _supCatListCollapsed = false;
@@ -470,6 +538,7 @@ function _tpSuppliersTab(tab, keepSearch) {
   _suppliersTab = (!_suppliersModuleOn() && next !== 'catalog' && next !== 'stock') ? 'catalog' : next;
   _supCatNewIds = [];
   _supCatOpenIds.clear();
+  Object.values(_supLists).forEach(list => { list.open.clear(); list.newIds = []; });
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
   if (currentPage === 'suppliers') renderSuppliers(search);
@@ -970,7 +1039,9 @@ function _renderSuppliersTab(search) {
     }
     return _supplierDisplayName(a).localeCompare(_supplierDisplayName(b), 'fa');
   });
-  const slice = _visibleSuppliersSlice('suppliers', suppliers);
+  const view = _supListView('suppliers', suppliers.map(s => String(s.id)),
+    [q, _suppliersTierFilter, _suppliersCategoryFilter, _suppliersSortBy, _suppliersArchiveView].join('|'),
+    !!q, !q && !_suppliersTierFilter && !_suppliersCategoryFilter);
 
   const cur = _curLabel();
   const kpiCards = [
@@ -1015,7 +1086,7 @@ function _renderSuppliersTab(search) {
 
   let html = `${suppliersTabsHtml('suppliers')}
     <div class="sup-kpi-grid">${kpiCards}</div>
-    <div class="table-card tbl-responsive supplier-list-table">
+    <div class="table-card supplier-list-table">
       <div class="sup-toolbar">
         <div class="sup-filter-chips" role="group" aria-label="فیلتر تأمین‌کنندگان">${chipsHtml}</div>
         <div class="sup-toolbar-controls">
@@ -1031,48 +1102,42 @@ function _renderSuppliersTab(search) {
         </div>
       </div>`;
 
-  if (!slice.rows.length) {
+  const byId = new Map(suppliers.map(s => [String(s.id), s]));
+  const emptySum = { purchaseToman: 0, paidToman: 0, balance: 0 };
+  _supLists.suppliers.body = id => {
+    const s = byId.get(id);
+    if (!s) return '';
+    const sid = Number(s.id);
+    const sum = summaries.get(id) || emptySum;
+    const active = s.supplier_archived !== true;
+    const fact = (label, value) => `<span>${label}: ${value}</span>`;
+    return `<div class="sup-mini-facts">
+        ${s.contact_name ? fact('رابط', escapeHtml(s.contact_name)) : ''}${s.phone ? fact('تلفن', `<bdi>${escapeHtml(s.phone)}</bdi>`) : ''}
+        ${fact('شرایط پرداخت', escapeHtml(s.payment_terms || 'نقدی'))}
+        ${showMoney ? fact('جمع خرید', _moneyCell(sum.purchaseToman, _mainCurrency())) + fact('پرداخت‌شده', _moneyCell(sum.paidToman, _mainCurrency())) : ''}
+      </div>
+      <div class="sup-row-actions sup-mini-actions">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierTransactions(${sid})">📑 صورتحساب</button>
+        ${active ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>` : ''}
+        ${canPay && active && Number(sum.balance || 0) > 0 ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
+        ${_supplierRowActionsHtml(s)}
+      </div>`;
+  };
+  html += _supListFoldHtml(view, 'تأمین‌کننده');
+  if (!suppliers.length) {
     html += `<div class="empty"><span>🏭</span>${viewSuppliers.length ? 'تأمین‌کننده‌ای با این فیلتر پیدا نشد' : 'تأمین‌کنندهٔ فعالی وجود ندارد'}</div>`;
   } else {
-    html += `<table><thead><tr>
-      <th>تأمین‌کننده</th><th>شرایط پرداخت</th>
-      ${showMoney ? '<th>جمع خرید</th><th>پرداخت‌شده</th><th>بدهی ما</th>' : ''}
-      <th>عملیات</th>
-    </tr></thead><tbody>`;
-    for (const s of slice.rows) {
-      const sid = Number(s.id);
-      const sum = summaries.get(String(s.id)) || { purchaseToman: 0, paidToman: 0, balance: 0 };
-      const rank = rankings.get(String(s.id));
+    html += `<div class="sup-mini-list">${view.ids.map(id => {
+      const s = byId.get(id);
       const dName = _supplierDisplayName(s);
-      const initial = escapeHtml((dName || 'ت').trim().charAt(0));
-      const subParts = [s.supplier_category, s.contact_name, s.phone].filter(Boolean).map(escapeHtml);
-      const hasDebt = Number(sum.balance || 0) > 0;
-      html += `<tr>
-        <td data-label="تأمین‌کننده">
-          <div class="sup-identity">
-            <span class="sup-avatar" aria-hidden="true">${initial}</span>
-            <div class="sup-identity-body">
-              <div class="sup-name-cell"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${sid})">${escapeHtml(dName)}</button>${_supplierTierBadgeHtml(rank)}</div>
-              ${subParts.length ? `<div class="sup-identity-sub">${subParts.join(' · ')}</div>` : ''}
-            </div>
-          </div>
-        </td>
-        <td data-label="شرایط پرداخت"><span class="sup-terms-pill">${escapeHtml(s.payment_terms || 'نقدی')}</span></td>
-        ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(sum.purchaseToman, _mainCurrency())}</td>` : ''}
-        ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(sum.paidToman, _mainCurrency())}</td>` : ''}
-        ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(sum.balance, true)}</td>` : ''}
-        <td data-label="عملیات">
-          <div class="sup-row-actions">
-            ${s.supplier_archived === true ? '' : `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>`}
-            ${canPay && hasDebt && s.supplier_archived !== true ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
-            ${_supplierRowActionsHtml(s)}
-          </div>
-        </td>
-      </tr>`;
-    }
-    html += '</tbody></table>';
+      return _supListRowHtml('suppliers', id, '', '', `
+        <span class="sup-avatar" aria-hidden="true">${escapeHtml((dName || 'ت').trim().charAt(0))}</span>
+        <span class="sup-cat-mini-text"><b>${escapeHtml(dName)}</b>
+          <small>${_supLists.suppliers.newIds.includes(id) ? '<span class="sup-cat-new">تازه</span>' : ''}${_supplierTierBadgeHtml(rankings.get(id))}${s.supplier_category ? `<span>${escapeHtml(s.supplier_category)}</span>` : ''}</small></span>
+        ${showMoney ? `<span class="sup-mini-balance">${balanceHtml((summaries.get(id) || emptySum).balance, true)}</span>` : ''}`);
+    }).join('')}</div>`;
   }
-  html += `${_suppliersMoreButtonHtml('suppliers', slice.remaining)}</div>`;
+  html += `${_supListPagerHtml('suppliers', view)}</div>`;
   return html;
 }
 
@@ -1548,7 +1613,11 @@ async function _renderSuppliersCatalogTab(search) {
     if (q && filtered.length === 1) _supCatOpenIds.add(String(filtered[0].pt.id));
   }
   _supCatFilteredIds = filtered.map(row => String(row.pt.id));
-  if (!q && activeFilter === 'all' && !activeCategory && _supCatNewIds.length) {
+  const scanned = filtered.findIndex(row => String(row.pt.id) === String(window._tpScanHighlightId ?? ''));
+  if (scanned >= 0) {
+    _supCatOpenIds.add(String(filtered[scanned].pt.id));
+    filtered.unshift(...filtered.splice(scanned, 1));
+  } else if (!q && activeFilter === 'all' && !activeCategory && _supCatNewIds.length) {
     const rank = row => { const i = _supCatNewIds.indexOf(String(row.pt.id)); return i < 0 ? _supCatNewIds.length : i; };
     filtered.sort((a, b) => rank(a) - rank(b));
   }
@@ -3139,8 +3208,9 @@ async function saveSupplierForm(id) {
     is_supplier: true,
     is_client: !!document.getElementById('sf-is-client')?.checked,
   };
+  let added = null;
   if (id == null) {
-    await window.api.students.add({
+    added = await window.api.students.add({
       name, lname: '', organization_name: '',
       date: typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '',
       customer_category: '', referral_source: '', relationship_status: '',
@@ -3162,7 +3232,16 @@ async function saveSupplierForm(id) {
   }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
-  if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+  if (currentPage === 'suppliers' && _suppliersTab === 'suppliers' && added?.id != null) {
+    // تأمین‌کننده تازه بالای فهرست بیاید و فیلتر قبلی پنهانش نکند
+    _suppliersTierFilter = '';
+    _suppliersCategoryFilter = '';
+    _suppliersArchiveView = false;
+    const list = _supLists.suppliers;
+    list.folded = false;
+    list.newIds = [String(added.id), ...list.newIds.filter(x => x !== String(added.id))];
+    await renderSuppliers('');
+  } else if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
   else if (typeof renderPage === 'function') await renderPage();
 }
 // ── انبار و موجودی (فاز ۱) ─────────────────────────────────────────────
@@ -3379,35 +3458,37 @@ async function _renderSuppliersStockTab(search) {
 
   const showBuy = _suppliersModuleOn();
   const prodSupMap = showBuy ? _productSupplierSummaryMap(_db.purchases || [], _db.students || []) : new Map();
-  const listHtml = rows.length ? rows.map(pt => {
-    const st = _stockStatus(pt);
-    const supInfo = prodSupMap.get(String(pt.id));
-    const buy = valuePrices.get(String(pt.id));
+  const view = _supListView('stock', rows.map(pt => String(pt.id)), `${q}|${filter}`, !!q);
+  const byId = new Map(rows.map(pt => [String(pt.id), pt]));
+  _supLists.stock.body = id => {
+    const pt = byId.get(id);
+    if (!pt) return '';
+    const buy = valuePrices.get(id);
     const meta = [
       pt.min_stock ? `نقطه سفارش: ${fa(pt.min_stock)}` : 'نقطه سفارش تعیین نشده',
       pt.sku ? `کد: ${escapeHtml(pt.sku)}` : '',
       canFinance && buy ? `آخرین خرید: ${fmt(buy.price)}` : '',
     ].filter(Boolean).join(' · ');
-    return `<div class="stock-row is-${st}" data-stock-row="${pt.id}">
-      <div class="stock-row-main">
-        <strong class="stock-row-name">${escapeHtml(pt.label)}</strong>
-        <small class="stock-row-meta">${meta}</small>
-      </div>
-      <div class="stock-row-qty">${_stockBadgeHtml(pt)}</div>
+    return `<small class="stock-row-meta">${meta}</small>
       <div class="stock-row-actions">
         <button type="button" class="btn btn-ghost btn-sm" onclick="openStockAdjustModal(${pt.id})">± تعدیل</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="openStockKardexModal(${pt.id})">📜 کاردکس</button>
-        ${showBuy ? `<button type="button" class="btn btn-primary btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
-      </div>
-    </div>`;
+        ${showBuy ? `<button type="button" class="btn btn-primary btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(prodSupMap.get(id)?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
+      </div>`;
+  };
+  const listHtml = rows.length ? view.ids.map(id => {
+    const pt = byId.get(id);
+    return _supListRowHtml('stock', id, `is-${_stockStatus(pt)}`, `data-stock-row="${pt.id}"`, `
+      <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>${String(pt.category || '').trim() ? `<small>📁 ${escapeHtml(pt.category)}</small>` : ''}</span>
+      ${_stockBadgeHtml(pt)}`);
   }).join('') : `<div class="empty" style="padding:24px 12px"><span>🏬</span>${tracked.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز پیگیری موجودی برای هیچ کالایی روشن نشده است.'}</div>`;
 
   const candidates = (PKG_TYPES || []).filter(pt => pt && pt.track_stock !== true && pt.item_kind === 'product');
-  const candidatesHtml = candidates.length && filter === 'all' && !q ? `<div class="stock-candidates">
-      <div class="stock-candidates-title">کالاهایی که هنوز موجودی‌شان شمرده نمی‌شود (${fa(candidates.length)})</div>
+  const candidatesHtml = candidates.length && filter === 'all' && !q ? `<details class="stock-candidates">
+      <summary class="stock-candidates-title">کالاهایی که هنوز موجودی‌شان شمرده نمی‌شود (${fa(candidates.length)})</summary>
       <div class="stock-candidates-list">${candidates.slice(0, 30).map(pt =>
         `<button type="button" class="chip" onclick="toggleStockTracking(${pt.id}, true)">+ ${escapeHtml(pt.label)}</button>`).join('')}</div>
-    </div>` : '';
+    </details>` : '';
 
   return `${suppliersTabsHtml('stock')}
     ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
@@ -3423,7 +3504,9 @@ async function _renderSuppliersStockTab(search) {
           ${summary.tracked > 0 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkStocktakeModal()">📋 انبارگردانی سریع</button>' : ''}
         </div>
       </div>
-      <div class="stock-list">${listHtml}</div>
+      ${_supListFoldHtml(view, 'کالا')}
+      <div class="sup-mini-list">${listHtml}</div>
+      ${_supListPagerHtml('stock', view)}
       ${candidatesHtml}
     </div>`;
 }
