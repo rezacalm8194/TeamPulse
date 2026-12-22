@@ -2370,9 +2370,9 @@ function _buildCustomerBriefPayload(studentId) {
   if (sessions.length) {
     lines.push('', 'آخرین جلسات/مراجعه‌ها:');
     sessions.forEach(ses => {
-      const rating = ses.rating === 'down' || ses.rating === -1 ? ' [نارضایتی 👎]'
-        : (ses.rating === 'up' || ses.rating === 1 ? ' [رضایت 👍]' : '');
-      const status = ses.done ? 'انجام شده' : 'برنامه‌ریزی‌شده';
+      // مقدارهای ذخیره‌شده: like / dislike (_sessionRatingValue). جلسه فیلد done ندارد؛ فقط تاریخ آینده یعنی هنوز برگزار نشده.
+      const rating = ses.rating === 'dislike' ? ' [نارضایتی 👎]' : (ses.rating === 'like' ? ' [رضایت 👍]' : '');
+      const status = _jalaliKey(ses.date_jalali) > _jalaliToday() ? 'برنامه‌ریزی‌شده' : 'انجام شده';
       const note = clean(ses.note || ses.summary || ses.result || '', 160);
       lines.push(`- ${ses.date_jalali || '—'} (${status}${rating})${note ? ': ' + note : ''}`);
     });
