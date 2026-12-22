@@ -233,7 +233,7 @@ test('routes, lazy loading, visibility and prefilled forms are wired; the captur
   const routes = read('backend/routes/ai.js');
   assert.match(routes, /post\('\/cheque-from-image', auth, handle\(req => jobs\.start\(req\.user\.id, chequeFromImage\(ai, req\.user, req\.body\)\)\)\)/);
   assert.match(routes, /post\('\/cheque-from-text', auth,/);
-  assert.match(app, /'openChequeCapture'\n\]\.forEach\(name => _tpLazyFor\('app-ai\.js', name\)\)/);
+  assert.match(app, /'openChequeCapture'[^\]]*\]\.forEach\(name => _tpLazyFor\('app-ai\.js', name\)\)/);
   assert.match(fn(finance, 'renderChequeQueue'), /data-ai-cheque\$\{_aiChequeHidden\(\)\} onclick="openChequeCapture\(\)"/);
   assert.match(fn(ai, 'completeChequeSmsWithAi'), /await _aiConsent\(\)[\s\S]*cheque-from-text/);
   assert.match(fn(finance, 'openGeneralPaymentModal'), /chequeFieldsHtml\('gp', prefill\?\.cheque \|\| null, false\)/);
@@ -242,7 +242,7 @@ test('routes, lazy loading, visibility and prefilled forms are wired; the captur
   // عوض کردن تأمین‌کننده نباید مبلغ چک را با بدهی او جایگزین کند.
   assert.match(outgoing, /data-user-edited="1"/);
   assert.ok(outgoing.indexOf('_bindOutgoingChequeLiquidity(') > outgoing.indexOf("chequeFieldsHtml('spay'"));
-  const flow = ai.slice(ai.indexOf('let _chequeCapture = null'));
+  const flow = ai.slice(ai.indexOf('let _chequeCapture = null'), ai.indexOf('let _chequeAdvisorRun'));
   assert.doesNotMatch(flow, /saveGeneralPayment|saveSupplierPayment|payments\.add|_syncToServer|_enqueueDurable|_save\(|_db\./);
 });
 

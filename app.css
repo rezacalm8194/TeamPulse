@@ -9277,6 +9277,18 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .pls-name small { color: var(--text3); }
 .pls-price { color: var(--accent2); white-space: nowrap; font-size: 12px; }
 .svc-ai-photo-btn, .sup-ai-advisor-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); }
+.cheque-advisor-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); }
+.cheque-advisor-btn[hidden] { display: none; }
+.cheque-advisor, #cheque-advisor-output { display: grid; gap: 12px; min-inline-size: 0; font-size: 13px; line-height: 1.8; }
+.cheque-advisor p { margin-block: 0; margin-inline: 0; overflow-wrap: anywhere; }
+.cheque-advisor-summary, .cheque-advisor-item { display: grid; gap: 5px; padding-block: 10px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg3); }
+.cheque-advisor-summary.is-ok { border-color: var(--green); }
+.cheque-advisor-summary.is-warn { border-color: var(--amber); }
+.cheque-advisor-summary.is-danger { border-color: var(--red); }
+.cheque-advisor .habit-coach-badge { justify-self: start; }
+.cheque-advisor-heading { margin-block: 4px 0; margin-inline: 0; font-size: 13.5px; }
+.cheque-advisor-list { display: grid; gap: 8px; margin-block: 0; margin-inline: 0; padding-inline: 0; list-style: none; }
+.cheque-advisor-item p { color: var(--text2); font-size: 12.5px; }
 .cheque-capture-btn { border-color: rgba(124,106,247,.45); color: var(--accent2); }
 .cheque-capture-btn[hidden], .cheque-capture-box[hidden] { display: none; }
 .cheque-capture, .cheque-capture-box { display: grid; gap: 10px; min-inline-size: 0; }
