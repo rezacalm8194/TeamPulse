@@ -9805,3 +9805,5 @@ button.sup-kpi-card:hover, .sup-kpi-card.is-active { border-color: var(--primary
   .sup-toolbar-controls { inline-size: 100%; }
   .sup-compact-select { flex: 1 1 0; max-inline-size: none; }
 }
+/* پرسنل: دعوت به‌شکل پیوند کوچک زیر نقش‌ها (۱۴۰۵/۱۰/۰۱) */
+.staff-invite-link{background:none;border:0;padding-block:4px;padding-inline:0;font:inherit;font-size:12px;color:var(--accent2);cursor:pointer;text-align:start}
