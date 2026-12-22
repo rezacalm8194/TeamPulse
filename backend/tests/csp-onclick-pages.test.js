@@ -143,6 +143,7 @@ test('binder click-dispatches representative controls from every nav page', () =
   assert.ok(uniqPages.includes('home') && uniqPages.includes('payments') && uniqPages.includes('tutorial'));
 
   const byPage = {
+    'my-page': ['ackMyRules()', 'openMyPageGuide(-1,0)', "setStaffGuideTab('roles')", 'setStaffGuideField(this)'],
     home: ['bnNav(this)', '_homeToggleHabit(3)', '_homeToggleTodo(4)'],
     goals: ['_tpGo("goals")', 'openAddGoal()'],
     habits: ['_onHabitCardClick(event, 12)', 'event.stopPropagation();toggleHabitToday(12)', '_tpHabitFilter("all")', "toggleHabitDate(12,'1404/07/20')", '_habitHistShift(12,-1)', 'openHabitCustomReminders(12)', 'openHabitCustomReminderForm(12,null)'],

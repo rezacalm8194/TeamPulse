@@ -242,6 +242,7 @@ app.use('/api/backup', backupLimiter, require('./routes/backup'));
 const dataRoutes = require('./routes/data');
 app.use('/api/data', dataRoutes);
 app.use(dataRoutes.createFeedbackRouter());
+app.use(dataRoutes.createStaffGuideRouter());
 app.use('/api/admin', adminLimiter, require('./routes/admin'));
 app.use('/api/sync', require('./routes/sync'));
 app.use('/api/share', require('./routes/share'));

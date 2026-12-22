@@ -185,6 +185,9 @@ function hardDeleteWorkspace(db, ownerAccountId, workspaceId, deps) {
       db.prepare('DELETE FROM todo_feedback_surveys WHERE account_id=? AND workspace_id=?')
         .run(ownerAccountId, workspaceId);
     }
+    for (const table of ['staff_guides', 'staff_rule_acks']) {
+      if (hasTable(db, table)) db.prepare(`DELETE FROM ${table} WHERE account_id=? AND workspace_id=?`).run(ownerAccountId, workspaceId);
+    }
     deleteWorkspaceDocument(db, storageKey);
     deleteStoredFiles(db, storageDriver, { ownerAccountId, workspaceId });
     return true;

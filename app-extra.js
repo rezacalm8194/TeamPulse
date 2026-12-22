@@ -2870,6 +2870,7 @@ async function renderStaff() {
       </div>` : ''}
       ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openWorksite()">تعیین محل کار</button>':''}
       <button class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
+      ${!_isTeamGuest()?'<button class="btn btn-ghost btn-sm" onclick="openStaffGuide()">📜 قوانین و انتظارات</button>':''}
     </div>
     <table>
       <thead><tr><th>نام</th><th>حقوق ${curMonthName}</th><th>سررسید</th><th>عملیات</th></tr></thead>
@@ -2896,7 +2897,8 @@ async function renderStaff() {
               ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml([(s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش', staffWorkMode(s) !== 'onsite' ? STAFF_WORK_MODES[staffWorkMode(s)].label : ''].filter(Boolean).join(' · '))}</div>
                 ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}
                 ${!_isTeamGuest() && !ended && !_teamMemberForStaff(s)
-                  ? `<button type="button" class="staff-invite-link" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت به برنامه</button>` : ''}` : '<div style="font-size:12px;color:var(--text2)">عضو پرداختی</div>'}
+                  ? `<button type="button" class="staff-invite-link" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت به برنامه</button>` : ''}
+                ${!_isTeamGuest() && !ended && _teamMemberForStaff(s) ? `<div class="staff-guide-state" data-guide-staff="${escapeHtml(String(s.id))}"></div>` : ''}` : '<div style="font-size:12px;color:var(--text2)">عضو پرداختی</div>'}
               <div data-feedback-staff="${Number(s.id)}" data-feedback-scope="${feedbackScope}"></div>
               ${ended && s.ended_at ? `<div class="name-cell-sub">از ${escapeHtml(s.ended_at)}</div>` : ''}</div>
           </div>
@@ -3062,7 +3064,295 @@ async function renderStaff() {
   html += `</div>`;
 
   setContent(html);
-  if (!_isTeamGuest()) refreshStaffShifts();
+  if (!_isTeamGuest()) { refreshStaffShifts(); void _refreshStaffGuideStates(); }
+}
+
+// ── قوانین مجموعه و انتظارات (۱۴۰۵/۱۰/۰۱) ──────────────────────────────────────
+// در جدول جدا روی سرور است، نه در سند میزکار؛ تا پرسنل فقط بخش خودشان را بگیرند.
+const STAFF_GUIDE_SAMPLES = [
+  { title: 'ساعت پاسخ‌گویی', text: 'در ساعت کاری، پیام‌های کاری حداکثر تا ۲ ساعت جواب داده می‌شود.' },
+  { title: 'خبر دادن تأخیر یا غیبت', text: 'تأخیر را همان لحظه و غیبت را حداقل از روز قبل به مدیر خبر بده.' },
+  { title: 'حفظ اطلاعات مشتری', text: 'شماره، قرارداد و اطلاعات مشتری بیرون از مجموعه فرستاده یا نگه داشته نمی‌شود.' },
+  { title: 'گزارش به‌موقع کار', text: 'نتیجه هر کار همان روز ثبت می‌شود و اگر کاری عقب می‌افتد، قبل از موعد خبر بده.' },
+];
+let _staffGuide = null;
+
+async function _loadStaffGuide() {
+  const response = await _apiFetch('/api/staff/guide?' + _feedbackScope());
+  if (!response.ok) throw new Error('بارگیری قوانین انجام نشد. اینترنت را بررسی کن و دوباره بزن.');
+  return response.json();
+}
+
+function _staffGuideAck(guide, staff) {
+  const member = _teamMemberForStaff(staff);
+  const email = String(member?.email || '').trim().toLowerCase();
+  const own = guide.acks.filter(a => a.staff_id === String(staff.id) || (email && a.member_email === email));
+  return own.find(a => a.version === guide.rules.version) || own[0] || null;
+}
+
+function _paintStaffGuideStates(guide) {
+  document.querySelectorAll('[data-guide-staff]').forEach(el => {
+    const staff = (_db.staff || []).find(s => String(s.id) === el.dataset.guideStaff);
+    if (!staff || !guide.rules.items.length) { el.textContent = ''; return; }
+    const ok = _staffGuideAck(guide, staff)?.version === guide.rules.version;
+    el.classList.toggle('is-ok', ok);
+    el.classList.toggle('is-wait', !ok);
+    el.textContent = ok ? '✓ قوانین تأیید شد' : '⏳ منتظر مطالعه قوانین';
+  });
+}
+
+async function _refreshStaffGuideStates() {
+  if (!document.querySelector('[data-guide-staff]')) return;
+  try {
+    const scope = _feedbackScope();
+    const guide = await _loadStaffGuide();
+    if (scope === _feedbackScope()) _paintStaffGuideStates(guide);
+  } catch (e) {}
+}
+
+async function openStaffGuide() {
+  try {
+    const scope = _feedbackScope();
+    const [guide, roles] = await Promise.all([
+      _loadStaffGuide(), window.api.staffRoles.getAll(), _ensureDocumentParts(['instructions']),
+    ]);
+    if (scope !== _feedbackScope()) return;
+    STAFF_ROLES = roles;
+    const people = (_db.staff || []).filter(s => staffIsActive(s) && staffIsPersonnel(s));
+    _staffGuide = { ...guide, scope, tab: 'rules', people, role: String(roles[0]?.id ?? ''), person: String(people[0]?.id ?? ''), requestAck: false };
+    openModal('📜 قوانین و انتظارات', '<div id="staff-guide-body"></div>', [
+      { label: 'ذخیره', cls: 'btn-primary', action: 'saveStaffGuide()' },
+      { label: 'بستن', cls: 'btn-ghost', action: 'confirmFullpageClose()' },
+    ], { fullPage: true });
+    _renderStaffGuide();
+  } catch (e) {
+    showToast(e.message || 'بارگیری قوانین انجام نشد', 'error');
+  }
+}
+
+function _staffGuideList() {
+  const g = _staffGuide;
+  if (g.tab === 'rules') return g.rules.items;
+  const [map, key] = g.tab === 'roles' ? [g.roles, g.role] : [g.staff, g.person];
+  return map[key] || (map[key] = []);
+}
+
+function _staffGuideLinkHtml(item, index) {
+  const nodes = (_db.instructions || []).filter(n => n && !['category', 'kcategory'].includes(n.type));
+  const selected = String(item.instruction_id || '');
+  if (!nodes.length && !selected) return '';
+  const missing = selected && !nodes.some(n => String(n.id) === selected);
+  return `<select class="form-input" data-i="${index}" data-k="instruction_id" onchange="setStaffGuideField(this)" aria-label="راهنمای مرکز دانش">
+    <option value="">بدون راهنما</option>
+    ${missing ? `<option value="${escapeHtml(selected)}" selected>راهنمای حذف‌شده</option>` : ''}
+    ${nodes.map(n => `<option value="${escapeHtml(String(n.id))}"${String(n.id) === selected ? ' selected' : ''}>📖 ${escapeHtml(n.title || 'بدون عنوان')}</option>`).join('')}
+  </select>`;
+}
+
+function _staffGuidePickerHtml(kind, rows) {
+  return `<select class="form-input" style="margin-block-end:12px" data-pick="${kind}" onchange="pickStaffGuideTarget(this)" aria-label="${kind === 'role' ? 'انتخاب نقش' : 'انتخاب فرد'}">
+    ${rows.map(r => `<option value="${escapeHtml(r.id)}"${r.id === _staffGuide[kind] ? ' selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}</select>`;
+}
+
+function _staffGuideExpectationsHtml() {
+  const list = _staffGuideList();
+  return `${list.map((item, i) => `<div class="staff-guide-item">
+      <div class="staff-guide-line">
+        <input class="form-input" maxlength="300" data-i="${i}" data-k="text" value="${escapeHtml(item.text)}" placeholder="مثلاً هفته‌ای ۳ مقاله منتشر شود" oninput="setStaffGuideField(this)" aria-label="انتظار ${fa(i + 1)}">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="removeStaffGuideItem(${i})" aria-label="حذف انتظار ${fa(i + 1)}">🗑</button>
+      </div>${_staffGuideLinkHtml(item, i)}</div>`).join('')}
+    <button type="button" class="btn btn-ghost btn-sm" onclick="addStaffGuideItem()">+ افزودن انتظار</button>`;
+}
+
+function _staffGuideReportHtml() {
+  const g = _staffGuide;
+  if (!g.rules.items.length) return '<p class="staff-guide-hint">هنوز قانونی نوشته نشده است.</p>';
+  return g.people.map(s => {
+    const ack = _staffGuideAck(g, s);
+    const state = !_teamMemberForStaff(s) ? '<span style="color:var(--text3)">دعوت نشده</span>'
+      : ack?.version === g.rules.version ? `<span class="staff-guide-state is-ok">✓ ${escapeHtml(DateService.fromInstantTime(new Date(ack.acknowledged_at)))}</span>`
+      : `<span class="staff-guide-state is-wait">⏳ نخوانده${ack ? ` (نسخه ${fa(ack.version)} را تأیید کرده)` : ''}</span>`;
+    return `<div class="staff-guide-row"><span>${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}</span>${state}</div>`;
+  }).join('');
+}
+
+function _renderStaffGuide() {
+  const body = document.getElementById('staff-guide-body');
+  const g = _staffGuide;
+  if (!body || !g) return;
+  const tabs = [['rules', 'قوانین مجموعه'], ['roles', 'انتظارات هر نقش'], ['staff', 'هر فرد و وضعیت مطالعه']];
+  const linkHint = 'اگر راهنمایی وصل کنی، همان نفر متن آن راهنما را می‌بیند.';
+  let html = `<div class="staff-guide-tabs" role="tablist">${tabs.map(([key, label]) =>
+    `<button type="button" role="tab" aria-selected="${g.tab === key}" class="btn btn-sm ${g.tab === key ? 'btn-primary' : 'btn-ghost'}" onclick="setStaffGuideTab('${key}')">${label}</button>`).join('')}</div>`;
+  if (g.tab === 'rules') {
+    html += `<p class="staff-guide-hint">قانون‌های کوتاه برای همه پرسنل. نسخه فعلی: ${fa(g.rules.version)}</p>
+      ${g.rules.items.map((item, i) => `<div class="staff-guide-item">
+        <div class="staff-guide-line">
+          <input class="form-input" maxlength="120" data-i="${i}" data-k="title" value="${escapeHtml(item.title)}" placeholder="عنوان قانون" oninput="setStaffGuideField(this)" aria-label="عنوان قانون ${fa(i + 1)}">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="removeStaffGuideItem(${i})" aria-label="حذف قانون ${fa(i + 1)}">🗑</button>
+        </div>
+        <textarea class="form-input" rows="2" maxlength="1000" data-i="${i}" data-k="text" placeholder="توضیح کوتاه" oninput="setStaffGuideField(this)" aria-label="توضیح قانون ${fa(i + 1)}">${escapeHtml(item.text)}</textarea>
+      </div>`).join('')}
+      <div class="staff-guide-tabs">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="addStaffGuideItem()">+ افزودن قانون</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="addStaffGuideSamples()">✨ افزودن نمونه آماده قوانین</button>
+      </div>
+      <label class="staff-guide-hint" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+        <input type="checkbox" ${g.requestAck ? 'checked' : ''} onchange="setStaffGuideRequest(this)" style="margin-block-start:6px">
+        <span>درخواست تأیید مجدد از همه پرسنل<br><small>برای تغییر مهم روشن کن تا همه دوباره بخوانند. برای اصلاح غلط املایی لازم نیست.</small></span></label>`;
+  } else if (g.tab === 'roles') {
+    html += STAFF_ROLES.length
+      ? `<p class="staff-guide-hint">برای هر نقش ۳ تا ۷ انتظار کوتاه و قابل اندازه‌گیری بنویس. ${linkHint}</p>
+        ${_staffGuidePickerHtml('role', STAFF_ROLES.map(r => ({ id: String(r.id), label: r.label })))}${_staffGuideExpectationsHtml()}`
+      : '<p class="staff-guide-hint">هنوز نقشی نداری. اول از «مدیریت نقش‌ها» یک نقش بساز.</p>';
+  } else {
+    html += g.people.length
+      ? `<p class="staff-guide-hint">چیزهایی که فقط از همین فرد انتظار داری. ${linkHint}</p>
+        ${_staffGuidePickerHtml('person', g.people.map(s => ({ id: String(s.id), label: [s.name, s.lname].filter(Boolean).join(' ') })))}${_staffGuideExpectationsHtml()}
+        <h3 style="margin-block:22px 4px;font-size:14px">وضعیت مطالعه قوانین (نسخه ${fa(g.rules.version)})</h3>${_staffGuideReportHtml()}`
+      : '<p class="staff-guide-hint">هنوز پرسنل فعالی ثبت نشده است.</p>';
+  }
+  body.innerHTML = html;
+}
+
+function setStaffGuideTab(tab) { _staffGuide.tab = tab; _renderStaffGuide(); }
+function pickStaffGuideTarget(el) { _staffGuide[el.dataset.pick] = el.value; _renderStaffGuide(); }
+function setStaffGuideRequest(el) { _staffGuide.requestAck = el.checked; }
+function setStaffGuideField(el) {
+  const item = _staffGuideList()[Number(el.dataset.i)];
+  if (item) item[el.dataset.k] = el.value;
+}
+function addStaffGuideItem() {
+  const list = _staffGuideList();
+  const limit = _staffGuide.tab === 'rules' ? 40 : 20;
+  if (list.length >= limit) { showToast(`حداکثر ${fa(limit)} مورد می‌شود ثبت کرد`, 'error'); return; }
+  list.push({ title: '', text: '' });
+  window._fullpageModalDirty = true;
+  _renderStaffGuide();
+  document.querySelector(`#staff-guide-body input[data-i="${list.length - 1}"]`)?.focus();
+}
+function removeStaffGuideItem(index) {
+  _staffGuideList().splice(index, 1);
+  window._fullpageModalDirty = true;
+  _renderStaffGuide();
+}
+function addStaffGuideSamples() {
+  const items = _staffGuide.rules.items;
+  const fresh = STAFF_GUIDE_SAMPLES.filter(sample => !items.some(item => item.title === sample.title)).slice(0, 40 - items.length);
+  if (!fresh.length) { showToast('نمونه‌ها قبلاً اضافه شده‌اند', 'info'); return; }
+  items.push(...fresh.map(sample => ({ ...sample })));
+  window._fullpageModalDirty = true;
+  _renderStaffGuide();
+}
+
+async function saveStaffGuide() {
+  const g = _staffGuide;
+  if (!g || g.saving) return;
+  if (g.scope !== _feedbackScope()) { showToast('حساب عوض شده است؛ پنجره را ببند و دوباره باز کن', 'error'); return; }
+  g.saving = true;
+  try {
+    const response = await _apiFetch('/api/staff/guide?' + g.scope, {
+      method: 'POST',
+      body: JSON.stringify({ revision: g.revision, rules: g.rules.items, roles: g.roles, staff: g.staff, request_ack: g.requestAck }),
+    });
+    if (response.status === 409) throw new Error('قوانین در دستگاه دیگری تغییر کرده است. پنجره را ببند و دوباره باز کن.');
+    if (!response.ok) throw new Error('ذخیره نشد. نوشته‌هایت همین‌جا مانده؛ دوباره بزن.');
+    const saved = await response.json();
+    if (_staffGuide === g && document.getElementById('staff-guide-body')) {
+      window._fullpageModalDirty = false;
+      closeModal();
+    }
+    if (g.scope === _feedbackScope()) _paintStaffGuideStates(saved);
+    showToast(g.requestAck && saved.rules.version > g.rules.version ? `ذخیره شد؛ همه باید نسخه ${fa(saved.rules.version)} را تأیید کنند` : 'ذخیره شد ✓', 'success');
+  } catch (e) {
+    showToast(e instanceof TypeError ? 'ذخیره نشد. اینترنت را بررسی کن و دوباره بزن.' : e.message, 'error');
+  } finally {
+    g.saving = false;
+  }
+}
+
+// ── «صفحهٔ من» برای پرسنل ─────────────────────────────────────────────────────
+let _myPage = null; // { scope, data }
+
+function _myPageExpectationsHtml(title, items, group) {
+  if (!items.length) return '';
+  return `<h4>${escapeHtml(title)}</h4><ul>${items.map((item, i) => `<li>${escapeHtml(item.text)}
+    ${item.guide ? `<div><button type="button" class="btn btn-ghost btn-sm" onclick="openMyPageGuide(${group},${i})">📖 مشاهده راهنما</button></div>` : ''}</li>`).join('')}</ul>`;
+}
+
+function _myPageHtml(data) {
+  const { rules, ack } = data;
+  const acked = ack && !data.needs_ack;
+  const roles = data.roles.map(r => r.label).join('، ');
+  const expectations = data.roles.map((r, i) => _myPageExpectationsHtml(`نقش ${r.label}`, r.expectations, i)).join('')
+    + _myPageExpectationsHtml('ویژه خودت', data.expectations, -1);
+  return `<div class="my-page">
+    <section class="detail-section"><h3>قوانین مجموعه</h3>
+      ${rules.items.length ? `<ol>${rules.items.map((item, i) => `<li><b>${fa(i + 1)}. ${escapeHtml(item.title || item.text)}</b>${item.title && item.text ? `<p>${escapeHtml(item.text)}</p>` : ''}</li>`).join('')}</ol>
+        <div class="my-page-ack">${acked
+          ? `<div class="my-page-acked">✓ قوانین نسخه ${fa(ack.version)} در تاریخ ${escapeHtml(DateService.fromInstant(new Date(ack.acknowledged_at)))} تأیید شد</div>`
+          : `${ack ? '<p class="staff-guide-hint">قوانین تغییر کرده است؛ لطفاً دوباره بخوان.</p>' : ''}<button type="button" class="btn btn-primary" onclick="ackMyRules()">✓ خواندم و قبول دارم</button>`}
+          <small>این تأیید صرفاً سابقه داخلی است و جایگزین قرارداد کاری نیست.</small></div>`
+        : '<p class="staff-guide-hint">مدیر هنوز قانونی ننوشته است.</p>'}
+    </section>
+    <section class="detail-section"><h3>نقش و انتظارات من</h3>
+      ${roles ? `<div style="font-size:13.5px">نقش: ${escapeHtml(roles)}</div>` : ''}
+      ${expectations || '<p class="staff-guide-hint">مدیر هنوز انتظاری برای تو ننوشته است.</p>'}
+    </section></div>`;
+}
+
+async function renderMyPage() {
+  updateTopbarActions('');
+  const scope = _feedbackScope();
+  const visible = () => currentPage === 'my-page' && _feedbackScope() === scope;
+  if (_myPage?.scope !== scope) _myPage = null;
+  setContent(_myPage ? _myPageHtml(_myPage.data) : '<div class="empty">در حال بارگیری…</div>');
+  try {
+    const response = await _apiFetch('/api/staff/my-profile?' + scope);
+    if (!response.ok) {
+      if (response.status === 403) _myPage = null;
+      throw new Error(response.status === 403 ? 'این صفحه برای حساب تو فعال نیست.' : '');
+    }
+    const data = await response.json();
+    if (!visible()) return;
+    const changed = JSON.stringify(data) !== JSON.stringify(_myPage?.data);
+    _myPage = { scope, data };
+    if (changed) setContent(_myPageHtml(data));
+  } catch (e) {
+    if (!visible() || _myPage) return;
+    const message = e instanceof TypeError || !e.message ? 'بارگیری نشد. اینترنت را بررسی کن.' : e.message;
+    setContent(`<div class="empty">${escapeHtml(message)}<div style="margin-block-start:12px"><button type="button" class="btn btn-ghost" onclick="renderMyPage()">تلاش دوباره</button></div></div>`);
+  }
+}
+
+async function ackMyRules() {
+  const page = _myPage;
+  if (!page || page.saving) return;
+  page.saving = true;
+  try {
+    const { version, updated_at } = page.data.rules;
+    const response = await _apiFetch('/api/staff/ack-rules?' + page.scope, { method: 'POST', body: JSON.stringify({ version, updated_at }) });
+    if (response.status === 409) {
+      showToast('قوانین همین حالا تغییر کرد؛ لطفاً متن تازه را بخوان', 'info');
+      if (currentPage === 'my-page') await renderMyPage();
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const { ack, needs_ack } = await response.json();
+    page.data = { ...page.data, ack, needs_ack };
+    if (currentPage === 'my-page' && page.scope === _feedbackScope()) setContent(_myPageHtml(page.data));
+    showToast('تأیید تو ثبت شد ✓', 'success');
+  } catch (e) {
+    showToast('ثبت نشد. اینترنت را بررسی کن و دوباره بزن.', 'error');
+  } finally {
+    page.saving = false;
+  }
+}
+
+function openMyPageGuide(group, index) {
+  const list = group < 0 ? _myPage?.data.expectations : _myPage?.data.roles[group]?.expectations;
+  const guide = list?.[index]?.guide;
+  if (guide) openModal(`📖 ${escapeHtml(guide.title || 'راهنما')}`, `<div style="line-height:2;overflow-wrap:anywhere">${renderRich(guide.content) || 'متنی ندارد.'}</div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
 }
 
 function _selectStaffTrend(staffId) {

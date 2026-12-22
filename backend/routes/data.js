@@ -1673,6 +1673,12 @@ router.get('/:accountId', auth, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+router.createStaffGuideRouter = () => {
+  const guideRouter = express.Router();
+  require('./staffGuide')(guideRouter, { db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant, loadWorkspaceMetaAsync, loadDocumentPartsAsync });
+  return guideRouter;
+};
+
 router.createFeedbackRouter = () => require('./feedback')({
   db, auth, resolveWorkspace, canAccessWorkspace, getTeamGrant,
   isActive(owner, workspace) {

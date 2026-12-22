@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0b74e1a5c7';
+const TP_ASSET_V = 'tpc3b8917607';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -38,7 +38,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
   'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
-  'renderStaff', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
+  'renderStaff', 'renderMyPage', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
   'renderTutorial',
@@ -9496,6 +9496,7 @@ const _PAGE_DOCUMENT_PARTS = {
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
+  'my-page': [], // از مسیر امن خودش خوانده می‌شود، نه از سند میزکار
 };
 function _partsForPage(page = currentPage) {
   const extra = _PAGE_DOCUMENT_PARTS[page] || _PAGE_DOCUMENT_PARTS.students;
@@ -11106,7 +11107,7 @@ let CURRENCIES = [_mainCurrency()];
 let allStudents = [];
 // safe pages list (don't restore admin panel from refresh unless admin)
 const _SAFE_RESTORE_PAGES = ['home','students','suppliers','payments','sessions','families','reminders',
-  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','admin_panel','goals','habits'];
+  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','admin_panel','goals','habits','my-page'];
 function _parseAppHash() {
   const raw = (location.hash || '').replace(/^#/, '').trim();
   const parts = raw ? raw.split('/').filter(Boolean) : [];
@@ -11281,6 +11282,7 @@ function _teamSessionStorageKey(session) {
 function _isTeamGuest() { return !!_teamAccessSession(); }
 function _teamCan(page) {
   const s = _teamAccessSession();
+  if (page === 'my-page') return !!s; // فقط برای پرسنل دعوت‌شده
   if (!s) return true;
   const permissions = _normalizeTeamPermissions(s.permissions);
   if (['settings','tutorial'].includes(page)) return true;
@@ -11465,8 +11467,9 @@ function _todoCanCreateForStaff(staffId) {
 }
 function _teamDefaultPage() {
   const s = _teamAccessSession();
+  if (!s) return 'home';
   const first = _normalizeTeamPermissions(s?.permissions).find(p => _SAFE_RESTORE_PAGES.includes(p));
-  return first || 'settings';
+  return first || 'my-page';
 }
 function _applyTeamAccessToNav() {
   const s = _teamAccessSession();
@@ -11480,7 +11483,7 @@ function _applyTeamAccessToNav() {
       el.style.display = 'none';
       return;
     }
-    el.style.display = (!s || _teamCan(page)) ? '' : 'none';
+    el.style.display = _teamCan(page) ? '' : 'none';
   });
   if (typeof _renderBottomNav === 'function') _renderBottomNav();
   // نشانگر حساب فعلی: نام مجموعه + نقش، با رنگ ثابت آن حساب
@@ -11587,8 +11590,24 @@ function _acceptTeamInviteToken(token) {
   if (payload.ownerDbKey) window._activeDBKey = payload.ownerDbKey;
   _teamDropStaleLocalCache(_teamAccessSession());
   localStorage.removeItem(TEAM_PENDING_INVITE_KEY);
-  currentPage = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
+  currentPage = 'my-page'; // اولین چیزی که پرسنل تازه می‌بیند: قوانین و انتظارات
   location.hash = currentPage;
+}
+// تا وقتی نسخه فعلی قوانین تأیید نشده، هر بار باز شدن برنامه یک‌بار «صفحهٔ من» را جلو می‌آورد.
+async function _tpOpenMyPageIfNeeded() {
+  if (!_isTeamGuest() || currentPage === 'my-page') return;
+  try {
+    const scope = _feedbackScope();
+    const page = currentPage;
+    const response = await _apiFetch('/api/staff/my-profile?' + scope);
+    if (!response.ok || !(await response.json()).needs_ack) return;
+    if (scope !== _feedbackScope() || currentPage !== page) return;
+    // وسط نوشتن یا پنجره باز، کاربر را جابه‌جا نکن
+    if (document.querySelector('.modal-overlay.open') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    currentPage = 'my-page';
+    updatePageTitle();
+    await renderPage();
+  } catch (e) {}
 }
 async function _ensureTeamAccessOwner() {
   const session = _teamAccessSession();
@@ -12923,6 +12942,7 @@ function updatePageTitle() {
     customerlist: `لیست ${_entityWordPlain(true)}`,
     archive: 'سرنخ‌ها و بایگانی',
     staff: 'پرسنل و همکاران',
+    'my-page': 'صفحهٔ من',
     instructions: 'مرکز دانش',
     todolist: 'فهرست کارها',
     calendar: 'تقویم',
@@ -13547,6 +13567,7 @@ async function renderPage() {
     else if (currentPage === 'customerlist')  await renderCustomerList();
     else if (currentPage === 'archive')  await renderArchive();
     else if (currentPage === 'staff')  await renderStaff();
+    else if (currentPage === 'my-page')  await renderMyPage();
     else if (currentPage === 'instructions')  await renderInstructions();
     else if (currentPage === 'todolist')      await renderTodoList();
     else if (currentPage === 'calendar')       await renderCalendar();
@@ -25905,9 +25926,10 @@ async function init() {
 
 const BN_STORAGE_KEY = 'teampulse_bn_pages';
 const DEFAULT_BN_PAGES = ['home', 'students', 'todolist', 'dashboard'];
-const BN_FILL_POOL = ['home', 'students', 'todolist', 'dashboard', 'goals', 'habits', 'instructions'];
+const BN_FILL_POOL = ['my-page', 'home', 'students', 'todolist', 'dashboard', 'goals', 'habits', 'instructions'];
 
 const BN_PAGE_DEFS = {
+  'my-page': { label: () => 'صفحهٔ من' },
   home: { label: () => 'داشبورد' },
   students: { label: () => (document.getElementById('nav-label-students')?.textContent || ('امور ' + _entityWordPlain(true))) },
   todolist: { label: () => 'کارها' },
@@ -25967,6 +25989,7 @@ function _bootstrapBottomNavEarly() {
 
 function _bnPageAllowed(page) {
   if (!BN_FILL_POOL.includes(page)) return false;
+  if (page === 'my-page') return _isTeamGuest();
   if (!_isTeamGuest()) return true;
   if (page === 'home') return _teamCan('home');
   return _teamCan(page);
@@ -26321,6 +26344,9 @@ function applyNavOrder() {
     }
     if (typeof _syncPlanGroupActive === 'function') _syncPlanGroupActive();
   })();
+
+  // «صفحهٔ من» همیشه اولین آیتم منوی پرسنل است
+  if (navItems['my-page']) sidebar.insertBefore(navItems['my-page'], firstSection ? firstSection.nextSibling : sidebar.firstChild);
 
   // rebind nav click listeners after DOM rebuild
   sidebar.querySelectorAll('a.nav-item[data-page]').forEach(el => {
@@ -32326,6 +32352,7 @@ async function _authOnSuccess() {
   await init();
   updateAccountDisplay();
   void _tpOpenPendingBankSms();
+  void _tpOpenMyPageIfNeeded();
 
   // داده محلی را فوری نشان می‌دهیم؛ رجیستری میزکار و sync سرور بعد از اولین
   // paint انجام می‌شود تا رفرش صفحه روی درخواست شبکه مکث نکند.
