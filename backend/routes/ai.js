@@ -17,6 +17,7 @@ const { invoiceTemplateFromPhoto } = require('../utils/aiInvoiceTemplate');
 const { weeklyFinanceBrief } = require('../utils/aiFinanceBrief');
 const { habitCoach } = require('../utils/aiHabitCoach');
 const { customerBrief } = require('../utils/aiCustomerBrief');
+const { customerReview } = require('../utils/aiCustomerReview');
 const { catalogFromImage, catalogAdvisor } = require('../utils/aiCatalogTools');
 const { chequeFromImage, chequeFromText, chequeAdvisor } = require('../utils/aiChequeTools');
 
@@ -81,6 +82,7 @@ router.post('/todo-split', auth, handle(req => todoSplit(ai, req.user, req.body)
 router.post('/weekly-finance-brief', auth, handle(req => weeklyFinanceBrief(ai, req.user, req.body)));
 router.post('/habit-coach', auth, handle(req => habitCoach(ai, req.user, req.body)));
 router.post('/customer-brief', auth, handle(req => customerBrief(ai, req.user, req.body)));
+router.post('/customer-review', auth, handle(req => customerReview(ai, req.user, req.body)));
 router.post('/catalog-from-image', auth, handle(req => jobs.start(req.user.id, catalogFromImage(ai, req.user, req.body))));
 router.post('/cheque-from-image', auth, handle(req => jobs.start(req.user.id, chequeFromImage(ai, req.user, req.body))));
 router.post('/cheque-from-text', auth, handle(req => chequeFromText(ai, req.user, req.body)));
