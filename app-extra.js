@@ -2719,6 +2719,18 @@ function _syncStaffWorkModeHint() {
   if (hint) hint.textContent = STAFF_WORK_MODES[document.getElementById('st-work-mode')?.value]?.hint || '';
 }
 
+// The one salary cell of the staff list: what is left this month, or why it is not known yet.
+function staffMonthPayHtml(s, isPaid) {
+  const paid = s.paidThisMonthAmount || 0;
+  const left = s.remainingThisMonth || 0;
+  const money = n => `<span class="amount amount-neutral">${fmt(n)} ${_curShort()}</span>`;
+  const sub = text => `<div class="staff-month-sub">${text}</div>`;
+  if (s.counts_missing) return `${left > 0 ? money(left) : ''}<div style="font-size:12px;color:var(--amber);white-space:normal">کارکرد این ماه ثبت نشده</div>`;
+  if (left > 0) return money(left) + (paid > 0 ? sub(`پرداخت‌شده: ${fmt(paid)}`) : '');
+  if (isPaid || paid > 0) return `<span class="amount amount-paid">تسویه ✓</span>${paid > 0 ? sub(`${fmt(paid)} ${_curShort()}`) : ''}`;
+  return money(0);
+}
+
 function staffPersonTypeLabel(s) {
   return staffIsPersonnel(s) ? 'پرسنل' : 'عضو';
 }
@@ -2850,7 +2862,7 @@ async function renderStaff() {
     <div class="table-header">
       <div class="title-wrap">
         <span class="title">لیست پرسنل و اعضا</span>
-        <span class="subtitle">${fa(activeStaffList.length)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''} — مدیریت حقوق، اجاره، پرداخت‌ها و اعضای غیرپرسنل</span>
+        <span class="subtitle">${fa(activeStaffList.length)} نفر فعال${endedStaffList.length ? ` · ${fa(endedStaffList.length)} پایان همکاری` : ''}</span>
       </div>
       ${endedStaffList.length ? `<div class="staff-status-tabs" role="tablist" aria-label="فیلتر وضعیت همکاری">
         <button type="button" class="btn btn-sm ${_staffListFilter==='active'?'btn-primary':'btn-ghost'}" onclick="setStaffListFilter('active')">فعال (${fa(activeStaffList.length)})</button>
@@ -2860,31 +2872,19 @@ async function renderStaff() {
       <button class="btn btn-ghost btn-sm" style="margin-inline-start:auto" onclick="openManageRoles()">🏷 مدیریت نقش‌ها</button>
     </div>
     <table>
-      <thead><tr><th>نام</th><th>نوع</th><th>نقش‌ها</th><th>شماره کارت</th><th>پرداختی ${curMonthName}</th><th>مانده ${curMonthName}</th><th>جمع پرداختی</th><th>سررسید این ماه</th><th>عملیات</th></tr></thead>
+      <thead><tr><th>نام</th><th>حقوق ${curMonthName}</th><th>سررسید</th><th>عملیات</th></tr></thead>
       <tbody>`;
 
   if (visibleStaff.length === 0) {
-    html += `<tr><td colspan="9"><div class="empty"><span>🧑‍💼</span>${_staffListFilter === 'ended' ? 'موردی با وضعیت پایان همکاری وجود ندارد' : 'هنوز پرسنل یا عضو فعالی ثبت نشده'}</div></td></tr>`;
+    html += `<tr><td colspan="4"><div class="empty"><span>🧑‍💼</span>${_staffListFilter === 'ended' ? 'موردی با وضعیت پایان همکاری وجود ندارد' : 'هنوز پرسنل یا عضو فعالی ثبت نشده'}</div></td></tr>`;
   } else {
     visibleStaff.forEach((s,i) => {
-      const roleTags = [
-        s.salary > 0 ? `<span class="tag tag-coaching">حقوق ثابت: ${fmt(s.salary)}</span>` : '',
-        ...(s.roles||[]).map(r => `<span class="tag" style="background:var(--accent2)22;color:var(--accent2)">${escapeHtml(r.role_label)}${staffRoleTagSuffix(r)}</span>`)
-      ].filter(Boolean).join(' ') || '<span style="color:var(--text3)">—</span>';
-
       // سررسید این ماه = تاریخ سررسید یادآوری
       const rem = remByStaff[s.id];
-      const dueDateCell = rem ? rem.due_date_jalali : '—';
-
-      // جمع پرداختی واقعی = پرداخت‌ها + پاداش - جریمه
-      const totalPaidDisplay = s.totalPaid;
+      const dueDateCell = rem ? DateService.disp(rem.due_date_jalali) : '';
 
       // Status: is this staff member already paid for the current cycle?
       const isPaid = !!s.paid_this_month;
-
-      const cardMasked = s.card_number
-        ? `<span class="card-masked">${maskCardNumber(s.card_number)}<button class="card-copy-btn" title="کپی شماره کارت کامل" onclick="copyToClipboard('${(s.card_number||'').replace(/\D/g,'')}', 'شماره کارت کپی شد ✓')">📋</button></span>`
-        : `<span style="color:var(--text3)">—</span>`;
 
       const rowMenuId = `staff-menu-${s.id}`;
       const ended = !staffIsActive(s);
@@ -2893,40 +2893,29 @@ async function renderStaff() {
           <div class="name-cell">
             <button type="button" class="staff-avatar-edit" onclick="openStaffModal(${Number(s.id)})" aria-label="ویرایش ${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}" title="ویرایش پرسنل"><span id="shift-avatar-${s.id}">${avatar(s.name, i)}</span><span class="staff-avatar-pencil" aria-hidden="true">✎</span></button>
             <div><div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${ended ? ' <span class="tag staff-ended-tag">پایان همکاری</span>' : ''}</div>
-              ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml((s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش')}</div>
+              ${staffIsPersonnel(s) ? `<div style="font-size:12px;color:var(--text2)">${escapeHtml([(s.roles||[]).map(r=>r.role_label).filter(Boolean).join('، ') || 'بدون نقش', staffWorkMode(s) !== 'onsite' ? STAFF_WORK_MODES[staffWorkMode(s)].label : ''].filter(Boolean).join(' · '))}</div>
                 ${!_isTeamGuest() ? `<div id="shift-info-${s.id}" style="font-size:11px;white-space:normal"></div>` : ''}
-                ${!_isTeamGuest() && !ended ? (_teamMemberForStaff(s)
-                  ? '<div style="font-size:11px;color:var(--text3)">دعوت شده</div>'
-                  : `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:4px;font-size:11px" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت نشده · دعوت کن</button>`) : ''}` : ''}
+                ${!_isTeamGuest() && !ended && !_teamMemberForStaff(s)
+                  ? `<button type="button" class="staff-invite-link" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت به برنامه</button>` : ''}` : '<div style="font-size:12px;color:var(--text2)">عضو پرداختی</div>'}
               <div data-feedback-staff="${Number(s.id)}" data-feedback-scope="${feedbackScope}"></div>
-              <div class="name-cell-sub">${ended && s.ended_at ? `از ${escapeHtml(s.ended_at)}` : escapeHtml(s.phone||'—')}</div></div>
+              ${ended && s.ended_at ? `<div class="name-cell-sub">از ${escapeHtml(s.ended_at)}</div>` : ''}</div>
           </div>
         </td>
-        <td data-label="نوع"><span class="tag" style="background:${staffIsPersonnel(s)?'rgba(124,106,247,.18)':'rgba(96,165,250,.16)'};color:${staffIsPersonnel(s)?'var(--accent2)':'#60a5fa'}">${staffPersonTypeLabel(s)}</span>${staffIsPersonnel(s) && staffWorkMode(s) !== 'onsite' ? `<div style="font-size:11px;color:var(--text2);margin-top:4px">${STAFF_WORK_MODES[staffWorkMode(s)].label}</div>` : ''}</td>
-        <td data-label="نقش‌ها" class="staff-role-cell"><div class="staff-role-cell-inner">${staffIsPersonnel(s) ? roleTags : '<span style="color:var(--text3)">عضو پرداختی</span>'}</div></td>
-        <td data-label="شماره کارت">${cardMasked}</td>
-        <td data-label="پرداختی ${curMonthName}"><span class="amount ${(s.paidThisMonthAmount||0)>0?'amount-paid':'amount-neutral'}">${fmt(s.paidThisMonthAmount||0)} ${_curShort()}</span></td>
-        <td data-label="مانده ${curMonthName}">${ended
+        <td data-label="حقوق ${curMonthName}">${ended
           ? '<span style="color:var(--text3)">—</span>'
-          : s.counts_missing
-            ? `${(s.remainingThisMonth||0)>0 ? `<span class="amount amount-neutral">${fmt(s.remainingThisMonth)} ${_curShort()}</span>` : ''}<div style="font-size:12px;color:var(--amber);white-space:normal">تعداد این ماه وارد نشده</div>`
-          : ((s.remainingThisMonth??0)<=0
-            ? ((isPaid || (s.paidThisMonthAmount||0)>0)
-              ? '<span class="amount amount-paid">تسویه ✓</span>'
-              : `<span class="amount amount-neutral">۰ ${_curShort()}</span>`)
-            : `<span class="amount amount-neutral">${fmt(s.remainingThisMonth)} ${_curShort()}</span>${(s.expectedMonthly||0)>0 && s.expectedMonthly!==s.remainingThisMonth ? `<div class="staff-month-sub">مصوب: ${fmt(s.expectedMonthly)}</div>` : ''}`)}</td>
-        <td data-label="جمع پرداختی"><span class="amount amount-paid">${fmt(totalPaidDisplay)} ${_curShort()}</span></td>
-        <td data-label="سررسید این ماه" style="font-size:12px;color:var(--text2)">${dueDateCell}</td>
+          : `<div>${staffMonthPayHtml(s, isPaid)}</div>`}</td>
+        <td data-label="سررسید" style="font-size:12px;color:var(--text2)">${dueDateCell}</td>
         <td data-label="عملیات" class="staff-actions-cell">
           <div class="staff-row-action-wrap">
           ${!ended && !isPaid ? (s.counts_missing
-            ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openStaffCounts(${s.id})">وارد کردن تعداد</button>`
+            ? `<button type="button" class="btn btn-ghost btn-sm" style="white-space:nowrap" onclick="openStaffCounts(${s.id})">ثبت کارکرد</button>`
             : `<button type="button" class="btn btn-primary btn-sm staff-pay-btn" onclick="openSalaryTransfer(${s.id})">پرداخت</button>`) : ''}
           <div class="row-menu">
             <button class="row-menu-btn" onclick="toggleRowMenu(event,'${rowMenuId}')">⋮</button>
             <div class="row-menu-panel" id="${rowMenuId}">
               ${!isPaid ? `<div class="row-menu-item" onclick="openSalaryTransfer(${s.id})">💳 واریز حقوق</div><div class="row-menu-item" onclick="payStaffSalary(${s.id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✓ ثبت دستی پرداخت</div>` : `<div class="row-menu-item" onclick="payStaffSalary(${s.id}, ${escapeAttr((s.name) + ' ' + (s.lname))})">✓ ثبت پرداخت اصلاحی</div>`}
               <div class="row-menu-item" onclick="openStaffDetail(${s.id})">📊 جزئیات و آمار</div>
+              ${s.card_number ? `<div class="row-menu-item" onclick="copyToClipboard('${(s.card_number||'').replace(/\D/g,'')}', 'شماره کارت کپی شد ✓')">📋 کپی شماره کارت</div>` : ''}
               ${staffIsPersonnel(s) && !_isTeamGuest() ? `<div class="row-menu-item" onclick="openStaffShifts(${Number(s.id)})">فعالیت‌ها</div>` : ''}
               <div class="row-menu-item" onclick="openStaffModal(${s.id})">✏️ حساب و کتاب</div>
               <div class="row-menu-item" onclick="openSetStaffPassword(${s.id})">🔐 تغییر رمز</div>
@@ -2966,7 +2955,7 @@ async function renderStaff() {
     return `<tr>
       <td style="font-weight:500">${escapeHtml(r.name)} ${escapeHtml(r.lname)}</td>
       <td style="font-size:12px">${DateService.disp(r.due_date_jalali)}</td>
-      <td>${r.counts_missing && !(r.live_amount > 0) ? '' : `<span class="amount" style="${du<0&&!isRemPaid(r)?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span>`}${r.counts_missing ? `<div style="font-size:12px;color:var(--amber);white-space:normal">تعداد این ماه وارد نشده</div>` : ''}</td>
+      <td>${r.counts_missing && !(r.live_amount > 0) ? '' : `<span class="amount" style="${du<0&&!isRemPaid(r)?'color:var(--red);font-weight:700':''}">${fmt(r.live_amount)} ${_curShort()}</span>`}${r.counts_missing ? `<div style="font-size:12px;color:var(--amber);white-space:normal">کارکرد این ماه ثبت نشده</div>` : ''}</td>
       <td style="font-size:11px;color:var(--text2)">${r.repeat_months>0?`هر ${fa(r.repeat_months)} ماه`:'یک‌بار'}</td>
       <td>${statusBadge}</td>
       <td>
@@ -3362,9 +3351,9 @@ async function openStaffCounts(id) {
 async function _staffCountsConfirmed(s) {
   if (!_staffCountsMissing(s)) return true;
   const choice = await _tpDialog({
-    message: `تعداد نقش‌های «${`${s.name || ''} ${s.lname || ''}`.trim()}» برای این ماه وارد نشده است؛ مبلغ حقوق فعلاً کامل نیست.`,
+    message: `کارکرد این ماه «${`${s.name || ''} ${s.lname || ''}`.trim()}» ثبت نشده است؛ مبلغ حقوق فعلاً کامل نیست.`,
     buttons: [
-      { label: 'وارد کردن تعداد', value: 'counts', primary: true },
+      { label: 'ثبت کارکرد', value: 'counts', primary: true },
       { label: 'با همین مبلغ ادامه بده', value: 'go' },
       { label: 'انصراف', value: 'cancel' },
     ],
@@ -3378,7 +3367,7 @@ function _staffLastCountsHtml(staffId) {
     .sort((a, b) => (b.jy * 100 + b.jm) - (a.jy * 100 + a.jm))[0];
   const parts = (last?.roles || []).filter(r => r.amount > 0).map(r => `${escapeHtml(r.role_label)} ${fa(r.count)} (${fmt(r.amount)})`);
   return `<div style="border:1px solid var(--border2);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.9">
-    <div style="color:var(--amber)">تعداد این ماه وارد نشده است. تعداد هر نقش را بنویسید تا مبلغ حقوق حساب شود.</div>
+    <div style="color:var(--amber)">کارکرد این ماه ثبت نشده است. جلوی هر نقش، تعداد کار این ماه را بنویسید؛ برای کار ماهانه عدد ۱ بگذارید. مبلغ حقوق خودش حساب می‌شود.</div>
     ${parts.length ? `<div style="color:var(--text2)">آخرین پرداخت، ${DateService.recordMonthLabel(last.jy, last.jm)}: ${parts.join(' · ')}</div>` : ''}
   </div>`;
 }
@@ -4178,6 +4167,7 @@ async function openStaffDetail(id) {
       <div class="detail-row"><span class="detail-key">شماره کارت</span><span class="detail-val" style="direction:ltr">${s.card_number||'—'}</span></div>
       <div class="detail-row"><span class="detail-key">حقوق ثابت ماهانه</span><span class="detail-val">${fmt(s.salary)} ${_curLabel()}</span></div>
       <div class="detail-row"><span class="detail-key">حقوق کل تخمینی این ماه</span><span class="detail-val" style="font-weight:700">${fmt(s.expectedMonthly)} ${_curLabel()}</span></div>
+      <div class="detail-row"><span class="detail-key">جمع پرداختی تا امروز</span><span class="detail-val">${fmt(s.totalPaid)} ${_curLabel()}</span></div>
       <div class="detail-row"><span class="detail-key">یادداشت</span><span class="detail-val">${escapeHtml(s.note||'')||'—'}</span></div>
     </div>
 
