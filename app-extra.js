@@ -1874,9 +1874,9 @@ function exportProfitLossCsv() {
 // ── مرکز گزارش‌ها (۱۴۰۵/۱۰/۰۲) ────────────────────────────────────────────────
 // فقط می‌خواند. هر عدد از همان قاعده‌ای می‌آید که صفحه خودش دارد: سود و زیان (_plInPeriod)،
 // مانده مشتری (_studentsForFinance)، موجودی حساب و پیش‌بینی نقدینگی (_cashForecast).
-const RP_PERIODS = [['this_month', 'این ماه'], ['last_month', 'ماه قبل'], ['quarter', '۳ ماه اخیر'], ['this_year', 'امسال'], ['all', 'همه'], ['custom', 'دلخواه']];
+const RP_PERIODS = [['days30', '۳۰ روز اخیر'], ['this_month', 'این ماه'], ['last_month', 'ماه قبل'], ['quarter', '۳ ماه اخیر'], ['this_year', 'امسال'], ['all', 'همه'], ['custom', 'دلخواه']];
 const RP_PRIOR = 'بدهی قبلی و مانده اول دوره';
-const _rp = { period: 'this_month', from: '', to: '', salesBy: 'item', open: new Set(), all: new Set(), rows: new Set(), models: null };
+const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', open: new Set(), all: new Set(), rows: new Set(), models: null };
 
 function _rpDay(date) {
   const clean = _forecastDate(date);
@@ -1894,6 +1894,7 @@ function _rpRange({ period, from, to }) {
     if (a === null || b === null || a > b) return null;
     return { has: between(a, b), before: between(a - (b - a + 1), a - 1), label: `${DateService.disp(from)} تا ${DateService.disp(to)}` };
   }
+  if (period === 'days30') return { has: between(-29, 0), before: between(-59, -30), label: '۳۰ روز اخیر' };
   const has = date => _plInPeriod(date, period, ref);
   const label = _plPeriodLabel(period, ref);
   if (period === 'all') return { has, before: null, label };
@@ -1988,7 +1989,7 @@ function _rpSalesLines(has) {
     const pt = _resolvePackageType(p.type_id);
     const item = pt?.label || (p.invoice_id && p.type_label) || 'بدون نام کالا';
     const customer = _rpName(people.get(String(p.student_id))) || 'بدون مشتری';
-    const base = { date, item, customer, customerId: p.student_id };
+    const base = { date, item, pt, customer, customerId: p.student_id };
     if (gross - prior > 0) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
     if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
   }
@@ -2005,7 +2006,7 @@ function _rpSales(range) {
     ? { ...l, key: l.itemKey, group: l.item, text: l.customer }
     : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.item }))
     .map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
-  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: `${fa(lines.length)} فروش`,
+  return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.length)} فروش` : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(_rpSalesLines(range.before).filter(l => !l.prior)) : null,
     notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : ''],
     switcher: true, sections: [{ title: byItem ? 'بر اساس کالا و خدمت' : 'بر اساس مشتری', groups }] };
@@ -2018,7 +2019,7 @@ function _rpCashLines(has) {
       date: p.date_jalali || p.date || '', amount: Number(p.amount), text: p.note || 'دریافت', accountId: String(p.account_id || '') }));
   const outside = (_db.expenses || []).filter(e => e && _rpMain(e) && Number(e.amount) > 0 && has(e.date_jalali || '')).map(e => {
     const group = e.source === 'staff_payment' || e.category === 'حقوق و دستمزد' ? 'حقوق و دستمزد' : e.source === 'reconcile' ? 'تعدیل مغایرت حساب' : String(e.category || '').trim() || 'سایر';
-    return { key: group, group, date: e.date_jalali || '', amount: Number(e.amount), text: e.title || e.note || group, accountId: String(e.account_id || '') };
+    return { key: group, group, date: e.date_jalali || '', amount: Number(e.amount), text: e.title || e.description || e.note || group, accountId: String(e.account_id || '') };
   });
   return { inside, outside };
 }
@@ -2059,22 +2060,172 @@ function _rpPayables() {
   const owing = new Set(owed.map(s => String(s.id)));
   const undated = (_db.purchases || []).filter(p => owing.has(String(p.supplier_id)) && !_forecastDate(p.due_date_jalali || p.due_date)).length;
   return { id: 'payables', icon: '📤', title: 'بدهی ما و چک‌ها', scope: 'از امروز', value: soon, tone: soon ? 'is-red' : 'is-green',
-    sub: `باید تا ۳۰ روز آینده بپردازیم${late ? ` · ${fa(late)} مورد عقب‌افتاده` : ''}`,
+    sub: `${soon ? 'باید تا ۳۰ روز آینده بپردازیم' : 'تا ۳۰ روز آینده پرداختی نداریم ✓'}${late ? ` · ${fa(late)} مورد عقب‌افتاده` : ''}`,
     notes: [owed.length ? `کل مانده بدهی به تأمین‌کنندگان: ${fmt(owed.reduce((total, s) => total + s.balance, 0))}` : '',
       undated ? `${fa(undated)} خرید سررسید ندارد و در این جدول نیامده است.` : ''],
     sections: [{ title: 'باید بپردازیم', groups: group(forecast.outgoing) }, { title: 'چک‌های دریافتی در انتظار وصول', groups: group(forecast.cheques) }] };
 }
 
+// هزینه هر فروش = قیمت خرید همان روز (آخرین خرید تا روز فروش)، نه قیمت امروز؛ وگرنه با گران شدن خرید، سود گذشته عوض می‌شد.
+function _rpCosts() {
+  const byName = new Map((_db.package_types || []).map(row => [_serviceMergeKey(row.label), row]));
+  const history = new Map();
+  for (const row of _sortPurchasesNewestFirst(_db.purchases || [])) {
+    if (row.status === 'cancelled' || !_rpMain(row)) continue;
+    for (const item of row.items || []) {
+      const price = Number(item?.unit_price) || 0;
+      const type = item?.type_id ? _resolvePackageType(item.type_id) : byName.get(_serviceMergeKey(item?.name));
+      if (!type || price <= 0) continue;
+      const key = String(type.id);
+      if (!history.has(key)) history.set(key, []);
+      history.get(key).push({ day: _rpDay(row.date_jalali), price });
+    }
+  }
+  return (pt, date) => {
+    if (!pt) return null;
+    const list = history.get(String(pt.id)) || [];
+    const day = _rpDay(date);
+    const before = day === null ? list[0] : list.find(x => x.day !== null && x.day <= day);
+    if (before) return { price: before.price };
+    if (Number(pt.buy_price) > 0) return { price: Number(pt.buy_price) };
+    return list.length ? { price: list[list.length - 1].price, later: true } : null;
+  };
+}
+
+function _rpProfit(range) {
+  const costOf = _rpCosts();
+  const build = has => {
+    const priced = [], unpriced = [];
+    let later = 0;
+    for (const l of _rpSalesLines(has).filter(x => !x.prior)) {
+      const unit = costOf(l.pt, l.date);
+      const base = { ...l, key: l.itemKey, group: l.item, sale: l.amount };
+      if (!unit) { unpriced.push({ ...base, text: l.customer }); continue; }
+      if (unit.later) later++;
+      const cost = Math.round(unit.price * l.qty);
+      priced.push({ ...base, cost, amount: l.amount - cost, text: `${l.customer} · فروش ${fmt(l.amount)} · خرید ${fmt(cost)}` });
+    }
+    return { priced, unpriced, later };
+  };
+  const sum = (list, key = 'amount') => list.reduce((total, l) => total + l[key], 0);
+  const now = build(range.has);
+  const sale = sum(now.priced, 'sale'), profit = sum(now.priced), missing = sum(now.unpriced);
+  const pct = (part, whole) => fa(whole ? Math.round(part / whole * 100) : 0);
+  const groups = _rpGroups(now.priced).map(g => { const sold = sum(g.lines, 'sale'); return { ...g, meta: `فروش ${fmt(sold)} · ${g.amount < 0 ? 'ضرر' : 'سود'} ${pct(Math.abs(g.amount), sold)}٪` }; });
+  const losing = groups.filter(g => g.amount < 0).length;
+  return { id: 'profit', icon: '📈', title: 'سود هر کالا', scope: range.label, value: profit, signed: true, tone: profit < 0 ? 'is-red' : 'is-green',
+    sub: now.priced.length ? `${profit < 0 ? 'ضرر، ' : ''}${pct(Math.abs(profit), sale)}٪ از ${fmt(sale)} فروشی که قیمت خرید دارد${losing ? ` · ${fa(losing)} کالا با ضرر` : ''}`
+      : missing ? 'برای کالاهای فروخته‌شده قیمت خرید ثبت نشده' : 'در این بازه فروشی ثبت نشده',
+    previous: range.before ? sum(build(range.before).priced) : null,
+    notes: ['سود = مبلغ فروش منهای قیمت خرید همان زمان. اجاره، حقوق و هزینه‌های دیگر از آن کم نشده؛ برای سود نهایی «سود و زیان» را ببین.',
+      now.later ? `${fa(now.later)} فروش پیش از اولین خرید ثبت‌شده بوده و با قیمت همان اولین خرید حساب شده است.` : ''],
+    sections: [{ title: 'سود هر کالا', groups },
+      ...(now.unpriced.length ? [{ title: 'قیمت خرید ندارند (مبلغ فروش، نه سود)', total: missing, groups: _rpGroups(now.unpriced).map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش` })) }] : [])] };
+}
+
+function _rpStock() {
+  const tracked = (_db.package_types || []).filter(pt => pt && pt.track_stock === true);
+  if (!tracked.length) return null;
+  const prices = new Map(_lastPurchasePrices());
+  tracked.forEach(pt => { if (!prices.has(String(pt.id)) && Number(pt.buy_price) > 0) prices.set(String(pt.id), { price: Number(pt.buy_price) }); });
+  const summary = _stockSummary(tracked, prices);
+  const lastSale = new Map();
+  for (const p of _db.packages || []) {
+    const pt = p.opening_balance ? null : _resolvePackageType(p.type_id);
+    const day = pt ? _rpDay(p.start_date || p.date_jalali) : null;
+    if (day !== null && day <= 0 && day > (lastSale.get(String(pt.id)) ?? -Infinity)) lastSale.set(String(pt.id), day);
+  }
+  const firstMove = new Map();
+  for (const m of _db.stock_moves || []) {
+    const day = _rpDay(m?.date_jalali);
+    if (day !== null && day < (firstMove.get(String(m.type_id)) ?? Infinity)) firstMove.set(String(m.type_id), day);
+  }
+  const rows = tracked.map(pt => {
+    const id = String(pt.id), qty = _stockQty(pt.stock_qty), price = Number(prices.get(id)?.price) || 0;
+    const sold = lastSale.get(id);
+    const idle = -(sold ?? firstMove.get(id) ?? 0);
+    const unit = pt.unit_label || pt.unit || 'عدد';
+    return { key: id, label: pt.label || 'بدون نام', amount: Math.max(0, qty) * price, qty, idle, lines: [], status: _stockStatus(pt),
+      meta: `موجودی ${fa(qty)} ${unit} · ${price ? `قیمت خرید ${fmt(price)}` : 'قیمت خرید ندارد'}`,
+      idleText: sold === undefined ? `${fa(idle)} روز در انبار، بدون فروش` : `آخرین فروش ${fa(idle)} روز پیش` };
+  }).sort((a, b) => b.amount - a.amount);
+  const slow = rows.filter(r => r.qty > 0 && r.idle >= 90).map(r => ({ ...r, meta: `${r.idleText} · موجودی ${fa(r.qty)}` }));
+  const short = rows.filter(r => r.status === 'out' || r.status === 'low').map(r => ({ ...r, display: r.status === 'out' ? 'ناموجود' : `مانده ${fa(r.qty)}` }));
+  const asleep = slow.reduce((total, r) => total + r.amount, 0);
+  return { id: 'stock', icon: '📦', title: 'ارزش انبار و کالای کم‌فروش', scope: 'تا امروز', value: summary.value, tone: 'is-accent',
+    sub: `${fa(summary.tracked)} کالا${summary.low + summary.out ? ` · ${fa(summary.low + summary.out)} رو به اتمام یا ناموجود` : ''}`,
+    chips: asleep ? [['خوابیده در کالای کم‌فروش', asleep]] : [], warnChip: 'خوابیده در کالای کم‌فروش',
+    notes: ['ارزش با آخرین قیمت خرید حساب می‌شود، مثل صفحه انبار.', summary.priced < summary.tracked ? `${fa(summary.tracked - summary.priced)} کالا قیمت خرید ندارد و در ارزش انبار نیامده.` : ''],
+    sections: [{ title: 'کم‌فروش: ۹۰ روز یا بیشتر بدون فروش', groups: slow, flat: true }, { title: 'رو به اتمام و ناموجود', groups: short, flat: true }, { title: 'ارزش هر کالا', groups: rows, flat: true }] };
+}
+
+function _rpStaff(range) {
+  if (!_teamCan('staff')) return null;
+  const people = new Map((_db.staff || []).map(s => [String(s.id), s]));
+  const paid = new Map((_db.staff_payments || []).map(p => [String(p.id), p]));
+  const payroll = has => (_db.expenses || []).filter(e => e && _rpMain(e) && Number(e.amount) > 0 && (e.source === 'staff_payment' || e.category === 'حقوق و دستمزد') && has(e.date_jalali || ''));
+  if (!people.size && !payroll(() => true).length) return null;
+  const sum = list => list.reduce((total, e) => total + Number(e.amount), 0);
+  const lines = payroll(range.has).map(e => {
+    const id = String(paid.get(String(e.staff_payment_id))?.staff_id ?? '');
+    const name = _rpName(people.get(id));
+    return { key: name ? id : '', group: name || 'بدون نام پرسنل', date: e.date_jalali || '', amount: Number(e.amount), text: e.title || e.description || e.note || 'پرداخت پرسنل' };
+  });
+  const total = sum(lines);
+  const sales = _rpSalesLines(range.has).filter(l => !l.prior).reduce((n, l) => n + l.amount, 0);
+  const unpaid = (_db.staff_reminders || []).filter(r => r && !r.done && _rpMain(r)).map(r => {
+    const left = _staffReminderSettlement(r).remaining;
+    return { key: String(r.staff_id), group: _rpName(people.get(String(r.staff_id))) || 'بدون نام پرسنل', date: r.due_date_jalali || '', amount: left, text: r.title || 'پرداخت پرسنل' };
+  }).filter(l => l.amount > 0);
+  const count = g => ({ ...g, meta: `${fa(g.lines.length)} پرداخت${total ? ` · ${fa(Math.round(g.amount / total * 100))}٪` : ''}` });
+  return { id: 'staff', icon: '👥', title: 'هزینه پرسنل', scope: range.label, value: total, tone: 'is-accent',
+    sub: total ? `${sales ? `${fa(Math.round(total / sales * 100))}٪ فروش همین بازه` : `${fa(lines.length)} پرداخت`}` : 'در این بازه پرداختی به پرسنل ثبت نشده',
+    previous: range.before ? sum(payroll(range.before)) : null,
+    notes: ['پولی است که در این بازه پرداخت شده، نه حقوقی که هنوز بدهکاریم.'],
+    sections: [{ title: 'پرداخت‌شده به هر نفر', groups: _rpGroups(lines).map(count) },
+      ...(unpaid.length ? [{ title: 'هنوز پرداخت نشده (از یادآورهای حقوق)', groups: _rpGroups(unpaid).map(g => ({ ...g, meta: `سررسید ${fa(DateService.disp(g.lines[0].date))}` })) }] : [])] };
+}
+
+// ورود و خروج پول در شش ماه اخیر؛ مستقل از بازه انتخابی
+function _rpTrend() {
+  const now = DateService.currentMonth();
+  const months = [-5, -4, -3, -2, -1, 0].map(step => { const ym = DateService.shiftMonth(now, step); return { ym, label: DateService.monthLabel(ym), name: DateService.monthNames()[ym.m - 1], inn: 0, out: 0 }; });
+  const { inside, outside } = _rpCashLines(() => true);
+  const put = (list, key) => list.forEach(l => {
+    const at = l.date ? DateService.monthOf(l.date) : null;
+    const month = at && months.find(m => m.ym.y === at.y && m.ym.m === at.m);
+    if (month) month[key] += l.amount;
+  });
+  put(inside, 'inn'); put(outside, 'out');
+  return months;
+}
+
 function _rpBuild() {
   const range = _rpRange(_rp);
-  if (!range) return null;
-  return { range, list: [_rpAging(), _rpSales(range), _rpCash(range), _rpPayables()] };
+  _rp.trend = _rpTrend();
+  const margin = _canViewFinanceMargin();
+  const timed = range ? [_rpSales(range), margin && _rpProfit(range), _rpCash(range), _rpStaff(range)].filter(Boolean) : [];
+  const today = [_rpAging(), _rpPayables(), margin && _rpStock()].filter(Boolean);
+  return { range, timed, today, list: [...timed, ...today] };
 }
+
+function _rpTrendHtml() {
+  const months = _rp.trend || [];
+  const top = Math.max(...months.map(m => Math.max(m.inn, m.out)), 0);
+  if (!top) return '';
+  const picked = months[_rp.month] || months[months.length - 1];
+  const bar = (kind, n) => `<i class="rp-bar is-${kind}" style="block-size:${n ? Math.max(2, Math.round(n / top * 100)) : 0}%"></i>`;
+  const text = m => `${m.label}: ورود ${fmt(m.inn)} · خروج ${fmt(m.out)} · خالص ${_rpMoney(m.inn - m.out, true)}`;
+  return `<section class="rp-card rp-trend"><div class="rp-trend-head"><b>ورود و خروج پول، ۶ ماه اخیر</b><span><i class="rp-key is-in"></i> ورود</span><span><i class="rp-key is-out"></i> خروج</span></div>
+    <div class="rp-bars">${months.map((m, i) => `<button type="button" class="rp-month${m === picked ? ' is-picked' : ''}" title="${escapeHtml(text(m))}" aria-label="${escapeHtml(text(m))}" aria-pressed="${m === picked}" onclick="_rpPickMonth(${i})"><span class="rp-pair">${bar('in', m.inn)}${bar('out', m.out)}</span><small>${escapeHtml(m.name)}</small></button>`).join('')}</div>
+    <p class="rp-trend-read">${escapeHtml(text(picked))} ${escapeHtml(_curLabel())}</p></section>`;
+}
+function _rpPickMonth(index) { _rp.month = index; _paintReports(); }
 
 const _rpMoney = (n, signed) => `${n < 0 ? '−' : signed && n > 0 ? '+' : ''}${fmt(Math.abs(n))}`;
 function _rpDelta(report) {
   if (report.previous == null) return '';
-  if (!report.previous || report.signed) return `<small>همین مدت در دوره قبل: ${_rpMoney(report.previous, report.signed)}</small>`;
+  if (!report.previous || !report.value || report.signed) return `<small>همین مدت در دوره قبل: ${_rpMoney(report.previous, report.signed)}</small>`;
   const pct = Math.round((report.value - report.previous) / Math.abs(report.previous) * 100);
   return `<small class="${pct < 0 ? 'rp-down' : 'rp-up'}">${pct < 0 ? '▼' : '▲'} ${fa(Math.abs(pct))}٪ نسبت به همین مدت در دوره قبل</small>`;
 }
@@ -2087,7 +2238,7 @@ function _rpSectionHtml(report, section, index) {
     ${rows.length ? rows.map((g, i) => {
       const key = `${id}-${i}`;
       const open = _rp.rows.has(key);
-      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}</span><span class="sup-cat-mini-price">${_rpMoney(g.amount)}</span>`;
+      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}</span><span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`;
       if (section.flat) return `<div class="sup-mini-row"><div class="sup-cat-toggle rp-flat">${head}</div></div>`;
       return `<div class="sup-mini-row"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
         ${open ? `<div class="sup-mini-body">${g.lines.slice(0, 30).map(l => `<div class="rp-line"><span>${escapeHtml([l.date ? fa(DateService.disp(l.date)) : 'بدون تاریخ', l.text, l.days > 0 ? `${fa(l.days)} روز گذشته` : ''].filter(Boolean).join(' · '))}</span><b>${_rpMoney(l.amount)}</b></div>`).join('')}
@@ -2099,8 +2250,8 @@ function _rpSectionHtml(report, section, index) {
 
 function _rpCardHtml(report) {
   const open = _rp.open.has(report.id);
-  return `<section class="rp-card"><button type="button" class="rp-head" aria-expanded="${open}" onclick="_rpToggle('open','${report.id}')">
-      <span class="rp-title">${report.icon} ${escapeHtml(report.title)}<small>${escapeHtml(report.scope)}</small></span>
+  return `<section class="rp-card${open ? ' is-open' : ''}"><button type="button" class="rp-head" aria-expanded="${open}" onclick="_rpToggle('open','${report.id}')">
+      <span class="rp-title"><b>${report.icon} ${escapeHtml(report.title)}</b> <small>${escapeHtml(report.scope)}</small></span>
       <span class="rp-value ${report.tone}">${_rpMoney(report.value, report.signed)} <small>${escapeHtml(_curLabel())}</small></span>
       <span class="rp-sub">${escapeHtml(report.sub)}${_rpDelta(report)}</span><span class="sup-cat-mini-arrow" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
     ${report.chips?.length ? `<div class="rp-chips">${report.chips.map(([label, n]) => `<span class="${label === report.warnChip ? 'is-warn' : ''}">${label}: <b>${fmt(n)}</b></span>`).join('')}</div>` : ''}
@@ -2114,13 +2265,20 @@ function _rpCardHtml(report) {
 function _paintReports() {
   if (currentPage !== 'reports') return;
   const built = _rp.models;
-  setContent(`<div class="rp-page"><div class="chip-bar" role="group" aria-label="بازه گزارش‌ها">${RP_PERIODS.map(([key, label]) =>
-      `<button type="button" class="chip${_rp.period === key ? ' active' : ''}" onclick="setReportPeriod('${key}')">${label}</button>`).join('')}</div>
+  const cards = list => `<div class="rp-grid">${list.map(_rpCardHtml).join('')}</div>`;
+  setContent(`<div class="rp-page">${_rp.note ? `<div class="rp-note" role="status">${escapeHtml(_rp.note)}${_rp.stale ? ' <button type="button" class="btn btn-ghost btn-sm" onclick="renderReports()">تلاش دوباره</button>' : ''}</div>` : ''}
+    ${_rpTrendHtml()}
+    <h3 class="rp-group">در بازه انتخابی${built.range ? ` <small>${escapeHtml(built.range.label)}</small>` : ''}</h3>
+    <div class="chip-bar" role="group" aria-label="بازه گزارش‌ها">${RP_PERIODS.map(([key, label]) =>
+      `<button type="button" class="chip${_rp.period === key ? ' active' : ''}" aria-pressed="${_rp.period === key}" onclick="setReportPeriod('${key}')">${label}</button>`).join('')}</div>
     ${_rp.period === 'custom' ? `<div class="form-grid rp-custom"><div class="form-group">${calendarDateFieldHtml('rp-from', _rp.from, 'از تاریخ', false)}</div>
       <div class="form-group">${calendarDateFieldHtml('rp-to', _rp.to, 'تا تاریخ')}</div>
       <button type="button" class="btn btn-primary btn-sm" onclick="applyReportRange()">نمایش</button></div>` : ''}
-    ${built ? built.list.map(_rpCardHtml).join('') + '<button type="button" class="btn btn-ghost" onclick="exportReport()">⬇ همه گزارش‌ها در یک فایل اکسل</button>'
-      : '<div class="empty">تاریخ شروع و پایان را انتخاب کن.</div>'}</div>`);
+    ${built.range ? cards(built.timed) : '<div class="empty">تاریخ شروع و پایان را انتخاب کن.</div>'}
+    <h3 class="rp-group">وضعیت امروز</h3>${cards(built.today)}
+    <div class="rp-exports">${built.range ? '<button type="button" class="btn btn-primary btn-sm" onclick="exportAccountantPackage()">📦 بسته اکسل حسابدار</button>' : ''}
+      <button type="button" class="btn btn-ghost btn-sm" onclick="exportReport()">⬇ همه گزارش‌ها در یک اکسل</button></div>
+    <p class="staff-guide-hint">بسته حسابدار ریز فروش، دریافت، هزینه، خرید، چک و مانده‌ها را برای بازه انتخابی دارد.</p></div>`);
   if (_rp.period === 'custom') initDatePickers();
 }
 
@@ -2128,19 +2286,28 @@ async function renderReports() {
   updatePageTitle();
   updateTopbarActions('');
   const workspace = window._activeDBKey;
+  // با هر تغییر تازه روی سرور، داده دوباره گرفته می‌شود؛ گزارش قبلی همان حساب تا آن موقع روی صفحه می‌ماند.
+  const kept = _rp.models && _rp.workspace === workspace && _teamCan('dashboard');
   if (!_cashForecastReady()) {
+    if (kept) { _rp.note = 'در حال به‌روزرسانی عددها…'; _rp.stale = false; _paintReports(); }
     // جمع ناقص نشان داده نمی‌شود: تا همه داده مالی نرسیده، گزارشی نیست.
-    setContent('<div class="empty">در حال بارگیری داده‌های مالی…</div>');
+    else setContent(`<div class="rp-page" role="status" aria-label="در حال بارگیری"><p class="staff-guide-hint">در حال جمع‌کردن داده‌های مالی… بار اول کمی طول می‌کشد.</p><div class="rp-grid">${'<div class="rp-card rp-wait"></div>'.repeat(4)}</div></div>`);
     try {
-      await _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers']);
+      await _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers', 'package_types', 'stock_moves']);
       await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
+      // اگر وسط بارگیری چیزی روی سرور عوض شد، یک بار دیگر کامل می‌شود.
+      if (!_cashForecastReady()) await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
     } catch (e) {}
     if (currentPage !== 'reports' || workspace !== window._activeDBKey) return;
     if (!_cashForecastReady()) {
+      if (kept) { _rp.note = 'داده تازه نرسید؛ این عددها از به‌روزرسانی قبلی است.'; _rp.stale = true; _paintReports(); return; }
       setContent('<div class="empty">همه داده‌های مالی هنوز نرسیده است. اینترنت را بررسی کن.<div style="margin-block-start:12px"><button type="button" class="btn btn-ghost" onclick="renderReports()">تلاش دوباره</button></div></div>');
       return;
     }
   }
+  _rp.note = '';
+  _rp.stale = false;
+  _rp.workspace = workspace;
   _rp.models = _rpBuild();
   _paintReports();
 }
@@ -2172,29 +2339,82 @@ function _rpSheetRows(report) {
   const summary = [[report.title, report.scope], ['جمع', report.value, _curLabel()], [], ['بخش', 'عنوان', 'مبلغ', 'توضیح']];
   const lines = [['بخش', 'عنوان', 'تاریخ', 'شرح', 'مبلغ', ...(report.id === 'aging' ? ['روز گذشته'] : [])]];
   for (const section of report.sections) for (const g of section.groups) {
-    summary.push([section.title, g.label, g.amount, g.meta || '']);
+    summary.push([section.title, g.label, g.amount, [g.display, g.meta].filter(Boolean).join(' · ')]);
     for (const l of g.lines) lines.push([section.title, g.label, l.date ? DateService.disp(l.date) : '', l.text || '', l.amount, ...(report.id === 'aging' ? [l.days ?? ''] : [])]);
   }
   return { summary, lines };
 }
 async function exportReport(id) {
+  const names = { aging: 'بدهکاران', sales: 'فروش', cash: 'دریافت و پرداخت', payables: 'بدهی ما و چک‌ها', profit: 'سود کالا', stock: 'انبار', staff: 'پرسنل' };
   const reports = (_rp.models?.list || []).filter(r => !id || r.id === id);
   if (!reports.length) return;
+  await _rpWriteBook(reports.flatMap(report => {
+    const { summary, lines } = _rpSheetRows(report);
+    return [[names[report.id], summary], ...(lines.length > 1 ? [[`${names[report.id]} - ریز`, lines]] : [])];
+  }), `گزارش-${id ? names[id].replace(/\s/g, '-') : 'مالی'}.xlsx`);
+}
+// ریز داده برای حسابدار، با همه ارزها و ستون ارز جدا. جمع‌های برگه «خلاصه» فقط ارز اصلی است.
+function _rpAccountantSheets({ range, list }) {
+  const main = _mainCurrency();
+  const people = new Map((_db.students || []).map(s => [String(s.id), _rpName(s)]));
+  const accounts = new Map((_db.financial_accounts || []).map(a => [String(a.id), a.name || 'حساب']));
+  const who = id => people.get(String(id ?? '')) || '';
+  const account = id => accounts.get(String(id ?? '')) || '';
+  const date = value => (value ? DateService.disp(value) : '');
+  const inRange = (rows, field) => (rows || []).filter(r => r && range.has(field(r) || '')).sort((a, b) => _jalaliKey(field(a)) - _jalaliKey(field(b)));
+  const saleDate = p => p.start_date || p.date_jalali, paidDate = p => p.date_jalali || p.date, day = r => r.date_jalali;
+  const chequeText = c => (c ? CHEQUE_STATUS[Number(c.status) || 0] || '' : '');
+  const sales = inRange(_db.packages, saleDate).filter(p => Number(p.total_amount || 0) + Number(p.initial_cost || 0) > 0);
+  const purchases = inRange(_db.purchases, day).filter(p => p.status !== 'cancelled');
+  const cheques = [...(_db.payments || []).filter(p => p?.cheque).map(p => ['دریافتی', who(p.student_id), p]),
+    ...(_db.expenses || []).filter(e => e?.cheque).map(e => ['پرداختی', who(e.supplier_id), e])]
+    .filter(([, , r]) => Number(r.cheque.status) === 0 || range.has(r.cheque.due || '') || range.has(paidDate(r) || ''));
+  const report = id => list.find(r => r.id === id);
+  const cash = _rpCashLines(range.has), total = rows => rows.reduce((n, r) => n + Number(r.amount || 0), 0);
+  const prior = _rpSalesLines(range.has).filter(l => l.prior);
+  return [
+    ['خلاصه', [['بازه', range.label], ['تاریخ تهیه', DateService.disp(_formatJalali(..._todayJalali()))], ['ارز جمع‌ها', main], [],
+      ['شرح', 'مبلغ'], ['فروش', report('sales').value], [RP_PRIOR, total(prior)], ['دریافت‌شده (بدون چک وصول‌نشده)', total(cash.inside)], ['هزینه و پرداخت', total(cash.outside)],
+      ..._rpGroups(cash.outside).map(g => [`— ${g.label}`, g.amount]), ['خالص دریافت و پرداخت', report('cash').value],
+      ['بدهی مشتری‌ها تا امروز', report('aging').value], ['بدهی ما به تأمین‌کنندگان تا امروز', _suppliersForFinance({ includeArchived: true }).reduce((n, s) => n + Math.max(0, s.balance), 0)],
+      [], ['این فایل ریز ثبت‌های تیم‌پالس است و جای دفتر رسمی یا اظهارنامه را نمی‌گیرد.']]],
+    ['فروش', [['تاریخ', 'شماره فاکتور', 'مشتری', 'کالا یا خدمت', 'تعداد', 'مبلغ فروش', 'بدهی قبلی', 'ارز', 'سررسید'],
+      ...sales.map(p => { const opening = Number(p.initial_cost || 0) + (p.opening_balance ? Number(p.total_amount || 0) : 0);
+        return [date(saleDate(p)), p.invoice_number ?? '', who(p.student_id), p.opening_balance ? RP_PRIOR : _resolvePackageType(p.type_id)?.label || p.type_label || '', _packageQuantity(p), p.opening_balance ? 0 : Number(p.total_amount || 0), opening, p.currency || main, date(p.payment_due_date)]; })]],
+    ['دریافت', [['تاریخ', 'مشتری', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک', 'یادداشت'],
+      ...inRange(_db.payments, paidDate).map(p => [date(paidDate(p)), who(p.student_id), Number(p.amount || 0), p.currency || main, p.method || p.payment_method || '', account(p.account_id), chequeText(p.cheque), p.note || ''])]],
+    ['هزینه و پرداخت', [['تاریخ', 'دسته', 'شرح', 'طرف حساب', 'مبلغ', 'ارز', 'روش', 'حساب', 'وضعیت چک'],
+      ...inRange(_db.expenses, day).map(e => [date(day(e)), e.category || 'سایر', e.title || e.description || e.note || '', who(e.supplier_id), Number(e.amount || 0), e.currency || main, e.payment_method || '', account(e.account_id), chequeText(e.cheque)])]],
+    ['خرید', [['تاریخ', 'تأمین‌کننده', 'کالا', 'تعداد', 'واحد', 'قیمت واحد', 'مبلغ', 'ارز', 'سررسید'],
+      ...purchases.flatMap(p => { const items = (p.items || []).filter(i => Number(i?.qty) * Number(i?.unit_price) > 0);
+        const row = (name, qty, unit, price, amount) => [date(day(p)), who(p.supplier_id), name, qty, unit, price, amount, p.currency || main, date(p.due_date_jalali || p.due_date)];
+        return items.length ? items.map(i => row(i.name || '', Number(i.qty), i.unit || '', Number(i.unit_price), Number(i.qty) * Number(i.unit_price)))
+          : [row(p.opening_balance ? 'مانده اول دوره' : p.title || p.note || 'خرید', '', '', '', _supplierPurchaseTotal(p))]; })]],
+    ['چک‌ها', [['نوع', 'طرف حساب', 'مبلغ', 'ارز', 'سررسید', 'وضعیت'],
+      ...cheques.map(([kind, name, r]) => [kind, name, Number(r.cheque.amount ?? r.amount ?? 0), r.currency || main, date(r.cheque.due), chequeText(r.cheque)])]],
+    ['مانده مشتری‌ها', [['مشتری', 'تلفن', 'مانده تا امروز (منفی = بستانکار)', 'ارز'],
+      ..._studentsForFinance().flatMap(s => [...(s.balance ? [[_rpName(s), s.phone || '', s.balance, main]] : []), ...(s.fxBooks || []).filter(b => Number(b.balance)).map(b => [_rpName(s), s.phone || '', Number(b.balance), b.currency || ''])])]],
+    ['مانده تأمین‌کنندگان', [['تأمین‌کننده', 'مانده تا امروز (مثبت = بدهی ما)', 'ارز'], ..._suppliersForFinance({ includeArchived: true }).filter(s => s.balance).map(s => [_rpName(s), s.balance, main])]],
+    ['حساب‌ها', [['حساب', 'مانده امروز', 'ارز'], ...(_db.financial_accounts || []).map(a => [a.name || 'حساب', _financialAccountBalance(a), a.currency || main])]],
+    ['انتقال بین حساب‌ها', [['تاریخ', 'از', 'به', 'مبلغ', 'شرح'], ...inRange(_db.account_transfers, day).map(t => [date(day(t)), account(t.from_account_id), account(t.to_account_id), Number(t.amount || 0), t.note || ''])]],
+  ];
+}
+async function _rpWriteBook(sheets, name) {
   try {
     const X = await loadXlsxLibrary();
     const book = X.utils.book_new();
-    const names = { aging: 'بدهکاران', sales: 'فروش', cash: 'دریافت و پرداخت', payables: 'بدهی ما و چک‌ها' };
-    for (const report of reports) {
-      const { summary, lines } = _rpSheetRows(report);
-      for (const [suffix, rows] of [['', summary], [' - ریز', lines]]) {
-        const sheet = X.utils.aoa_to_sheet(rows);
-        sheet['!cols'] = [{ wch: 24 }, { wch: 28 }, { wch: 18 }, { wch: 30 }, { wch: 18 }];
-        X.utils.book_append_sheet(book, sheet, names[report.id] + suffix);
-      }
+    for (const [title, rows] of sheets) {
+      const sheet = X.utils.aoa_to_sheet(rows);
+      sheet['!cols'] = [{ wch: 24 }, { wch: 26 }, { wch: 22 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 16 }];
+      X.utils.book_append_sheet(book, sheet, title);
     }
     book.Workbook = { Views: [{ RTL: true }] };
-    X.writeFile(book, `گزارش-${id ? names[id].replace(/\s/g, '-') : 'مالی'}.xlsx`, { compression: true });
+    X.writeFile(book, name, { compression: true });
   } catch (e) { showToast('فایل اکسل ساخته نشد. اینترنت را بررسی کن و دوباره بزن.', 'error'); }
+}
+async function exportAccountantPackage() {
+  if (!_rp.models?.range) return;
+  await _rpWriteBook(_rpAccountantSheets(_rp.models), `بسته-حسابدار-${_rp.models.range.label.replace(/[\s/]+/g, '-')}.xlsx`);
 }
 function printReport(id) {
   const report = _rp.models?.list.find(r => r.id === id);
@@ -2202,7 +2422,7 @@ function printReport(id) {
   const win = window.open('', '_blank', 'width=860,height=900');
   if (!win) { showToast('پنجره چاپ باز نشد؛ اجازه باز شدن پنجره را بده', 'error'); return; }
   const sections = report.sections.map(section => `<h2>${escapeHtml(section.title)}</h2><table><tr><th>عنوان</th><th>توضیح</th><th>مبلغ</th></tr>${section.groups.map(g =>
-    `<tr><td>${escapeHtml(g.label)}</td><td>${escapeHtml(g.meta || '')}</td><td>${_rpMoney(g.amount)}</td></tr>`).join('') || '<tr><td colspan="3">موردی نیست</td></tr>'}</table>`).join('');
+    `<tr><td>${escapeHtml(g.label)}</td><td>${escapeHtml(g.meta || '')}</td><td>${g.display || _rpMoney(g.amount)}</td></tr>`).join('') || '<tr><td colspan="3">موردی نیست</td></tr>'}</table>`).join('');
   win.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title><style>
     body{font-family:Vazirmatn,Tahoma,sans-serif;padding:24px;color:#111;line-height:1.8;font-size:13px}h1{font-size:19px;margin:0}h2{font-size:14px;margin:18px 0 6px}
     table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px 10px;text-align:right}th{background:#f5f5f7}@page{size:A4;margin:14mm}

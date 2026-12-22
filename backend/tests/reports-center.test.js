@@ -15,7 +15,7 @@ const TODAY = 1405 * 360 + 9 * 30 + 9;
 const day = s => { const m = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(s || ''); return m ? m[1] * 360 + (m[2] - 1) * 30 + (m[3] - 1) : NaN; };
 function load(db) {
   const sb = {
-    _db: { students: [], packages: [], payments: [], expenses: [], purchases: [], financial_accounts: [], account_transfers: [], ...db },
+    _db: { students: [], packages: [], payments: [], expenses: [], purchases: [], financial_accounts: [], account_transfers: [], package_types: [], staff: [], staff_payments: [], staff_reminders: [], stock_moves: [], ...structuredClone(db) },
     window: {}, console, fa: String, fmt: String, escapeHtml: String, _mainCurrency: () => 'تومان', _curLabel: () => 'تومان',
     _isTomanCurrency: c => !c || c === 'تومان', _forecastDate: s => (Number.isNaN(day(s)) ? '' : s), _daysUntil: s => day(s) - TODAY, _jalaliKey: s => day(s) || 0,
     _formatJalali: (...p) => p.join('/'), _todayJalali: () => [1405, 10, 10],
@@ -28,6 +28,9 @@ function load(db) {
       monthRange: ym => [1, 30].map(d => `${ym.y}/${String(ym.m).padStart(2, '0')}/${String(d).padStart(2, '0')}`),
     },
   };
+  Object.assign(sb, { _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
+  sb.DateService.monthLabel = ym => `${ym.y}/${ym.m}`;
+  sb.DateService.monthNames = () => Array.from({ length: 12 }, (_, i) => `ماه ${i + 1}`);
   sb._rowsForStudent = (key, id) => sb._db[key].filter(r => String(r.student_id) === String(id));
   sb._studentsForFinance = () => sb._db.students.map(s => {
     const due = sb._rowsForStudent('packages', s.id).filter(sb._isPackageChargeable).reduce((n, p) => n + (p.total_amount || 0) + (p.initial_cost || 0), 0);
@@ -35,7 +38,7 @@ function load(db) {
     return { ...s, wallet: s.wallet || 0, balance: due - paid - (s.wallet || 0) };
   });
   vm.createContext(sb);
-  vm.runInContext(['_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable'].map(n => fn(app, n)).join('\n')
+  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable'].map(n => fn(app, n)).join('\n')
     + read('app-allocations.js') + ['_plInPeriod', '_plPeriodLabel', '_computeProfitLossReport', '_expensePrevMonth'].map(n => fn(extra, n)).join('\n').replace(/^/, "\nconst PL_PERIOD_OPTIONS = [];\n") + block, sb);
   sb.get = code => vm.runInContext(code, sb);
   return sb;
@@ -99,6 +102,7 @@ const MONEY = {
 
 test('sales: grouped by item or customer, old debts kept apart, total agrees with profit and loss', () => {
   const sb = load(MONEY);
+  sb.get("_rp.period = 'this_month'");
   const sales = plain(sb.get('_rpSales(_rpRange(_rp))'));
   assert.equal(sales.value, 1700);
   assert.deepEqual(sales.sections[0].groups.map(g => [g.label, g.amount]), [['کالا 1', 1500], ['کالا 2', 200]]);
@@ -112,6 +116,7 @@ test('sales: grouped by item or customer, old debts kept apart, total agrees wit
 
 test('cash: agrees with profit and loss, skips uncleared cheques, and shows account movement with transfers', () => {
   const sb = load(MONEY);
+  sb.get("_rp.period = 'this_month'");
   const cash = plain(sb.get('_rpCash(_rpRange(_rp))'));
   const pl = plain(sb.get("_computeProfitLossReport('this_month')"));
   assert.equal(cash.value, pl.cashNetProfit);
@@ -139,6 +144,71 @@ test('periods: custom compares with the same length before; a wrong range is ref
   const last = sb.get("_rpRange({ period: 'last_month' })");
   assert.deepEqual([last.before('1405/08/30'), last.before('1405/09/01')], [true, false]);
   assert.equal(sb.get("_rpRange({ period: 'all' })").before, null);
+  const recent = sb.get("_rpRange({ period: 'days30' })");
+  assert.deepEqual([recent.has('1405/09/11'), recent.has('1405/09/10'), recent.before('1405/09/10'), recent.before('1405/08/11'), recent.before('1405/08/10')], [true, false, true, true, false]);
+});
+
+const SHOP = {
+  ...MONEY,
+  package_types: [{ id: 1, label: 'کالا 1', track_stock: true, stock_qty: 4 }, { id: 2, label: 'کالا 2', track_stock: true, stock_qty: 3, buy_price: 90 }, { id: 3, label: 'کالا 3', track_stock: true, stock_qty: 0 }, { id: 4, label: 'خدمت' }],
+  purchases: [{ id: 1, supplier_id: 5, date_jalali: '1405/01/01', items: [{ type_id: 1, name: 'کالا 1', qty: 10, unit_price: 100 }] },
+    { id: 2, supplier_id: 5, date_jalali: '1405/10/03', items: [{ name: 'کالا 1', qty: 1, unit_price: 300 }] },
+    { id: 3, supplier_id: 5, status: 'cancelled', date_jalali: '1405/10/01', items: [{ type_id: 1, qty: 1, unit_price: 5000 }] }],
+  stock_moves: [{ type_id: 2, date_jalali: '1405/01/01' }],
+  staff: [{ id: 7, name: 'هستی' }], staff_payments: [{ id: 70, staff_id: 7 }], staff_reminders: [{ id: 1, staff_id: 7, left: 60, due_date_jalali: '1405/10/20' }],
+};
+
+test('profit uses the purchase price of the sale day and keeps items without a cost apart', () => {
+  const sb = load(SHOP);
+  sb.get("_rp.period = 'this_month'; _resolvePackageType = id => _db.package_types.find(t => String(t.id) === String(id)) || null");
+  const profit = plain(sb.get('_rpProfit(_rpRange(_rp))'));
+  // کالا ۱: (۱۰۰۰ − ۲×۱۰۰) + (۵۰۰ − ۳۰۰)؛ کالا ۲: ۲۰۰ − ۹۰
+  assert.deepEqual(profit.sections[0].groups.map(g => [g.label, g.amount]), [['کالا 1', 1000], ['کالا 2', 110]]);
+  assert.equal(profit.value, 1110);
+  assert.equal(profit.sections.length, 1);
+  sb.get("_db.packages.push({ id: 9, student_id: 1, type_id: 4, total_amount: 400, start_date: '1405/10/02' })");
+  const next = plain(sb.get('_rpProfit(_rpRange(_rp))'));
+  assert.equal(next.value, 1110, 'a sale without a cost is never counted as pure profit');
+  assert.equal(next.sections[1].total, 400);
+  const sales = plain(sb.get('_rpSales(_rpRange(_rp))'));
+  assert.equal(next.sections[0].groups.flatMap(g => g.lines).reduce((n, l) => n + l.sale, 0) + next.sections[1].total, sales.value);
+});
+
+test('stock value agrees with the stock page and finds goods that do not sell', () => {
+  const sb = load(SHOP);
+  sb.get("_resolvePackageType = id => _db.package_types.find(t => String(t.id) === String(id)) || null; _db.packages = _db.packages.filter(p => p.type_id !== 2)");
+  const stock = plain(sb.get('_rpStock()'));
+  assert.equal(stock.value, 4 * 300 + 3 * 90);
+  assert.deepEqual(stock.sections[0].groups.map(g => [g.label, g.idle]), [['کالا 2', 279]]);
+  assert.deepEqual(stock.sections[1].groups.map(g => [g.label, g.display]), [['کالا 3', 'ناموجود']]);
+  assert.equal(load({ package_types: [{ id: 1 }] }).get('_rpStock()'), null, 'no card when nothing is tracked');
+});
+
+test('staff cost equals payroll in profit and loss and is hidden without the staff permission', () => {
+  const sb = load({ ...SHOP, expenses: [...MONEY.expenses, { amount: 80, source: 'staff_payment', staff_payment_id: 70, date_jalali: '1405/10/07' }] });
+  sb.get("_rp.period = 'this_month'");
+  const staff = plain(sb.get('_rpStaff(_rpRange(_rp))'));
+  assert.equal(staff.value, plain(sb.get("_computeProfitLossReport('this_month')")).payrollExpenses);
+  assert.deepEqual(staff.sections[0].groups.map(g => [g.label, g.amount]), [['بدون نام پرسنل', 150], ['هستی', 80]]);
+  assert.deepEqual(staff.sections[1].groups.map(g => [g.label, g.amount]), [['هستی', 60]]);
+  sb._teamCan = page => page !== 'staff';
+  assert.equal(sb.get('_rpStaff(_rpRange(_rp))'), null);
+});
+
+test('trend and accountant package reconcile with the reports and keep other currencies visible', () => {
+  const sb = load(SHOP);
+  sb.get("_rp.period = 'this_month'");
+  const trend = plain(sb.get('_rpTrend()'));
+  assert.deepEqual([trend.length, trend[5].inn, trend[5].out, trend[4].inn], [6, 800, 400, 40]);
+  const sheets = Object.fromEntries(plain(sb.get('_rpAccountantSheets(_rpBuild())')));
+  const column = (name, i, currency, at) => sheets[name].slice(1).filter(r => r[at] === currency).reduce((n, r) => n + r[i], 0);
+  assert.equal(column('فروش', 5, 'تومان', 7), 1700);
+  assert.equal(column('فروش', 6, 'تومان', 7), 970);
+  assert.equal(column('فروش', 5, 'دلار', 7), 50);
+  assert.equal(column('هزینه و پرداخت', 4, 'تومان', 5), 400);
+  assert.equal(sheets['خرید'].length, 2, 'a cancelled purchase is left out');
+  assert.equal(sheets['چک‌ها'].length, 2);
+  for (const name of Object.keys(sheets)) assert.ok(name.length <= 31 && !/[\\/?*[\]:]/.test(name));
 });
 
 test('the page needs the finance permission and waits for complete data', () => {
