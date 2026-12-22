@@ -429,6 +429,15 @@ function _sessFinPrepHtml(sid){
 // ── آمادگی قبل از جلسه (۱۴۰۵/۰۹/۱۹) ─────────────────────────────────────────
 // کلیک روی عنوان کار در نوار «امروز» (یا «📋 آمادگی جلسه» در منوی ⋯ ستون):
 // یادداشت پین‌شده + خلاصه‌ی جلسه‌ی قبل، اقدام‌های باز و دستاوردها (همان خلاصه‌ی فرم ثبت جلسه).
+// قدم‌هایی که در پایان دوره ارزیابی قبل برای دوره باز فعلی تعیین شده؛ فقط نمایش.
+function _sessPrepStepsHtml(sid,name){
+  const formId=_primaryEvalFormId(sid);
+  const form=formId==null?null:loadEvalForms(sid).find(f=>f.id===formId);
+  const idx=form?(form.periods||[]).findIndex(p=>!p.date):-1;
+  const steps=idx<0?'':String(_evalPreviousPeriod(form,form.periods[idx])?.actions||'').trim();
+  if(!steps)return '';
+  return `<div class="sess-prep-sec sess-prep-steps"><div class="sess-prep-h">🎯 قدم‌های این دوره</div><div class="sess-prep-steps-text">${escapeHtml(steps)}</div><button type="button" class="btn btn-ghost btn-sm" onclick="openEvalFormDetail(${sid},${escapeAttr(name)},${Number(form.id)},${idx})">📊 باز کردن ارزیابی</button></div>`;
+}
 async function _sessOpenPrep(ev,sid,todoId){
   try{ev&&ev.stopPropagation();ev&&ev.preventDefault&&ev.preventDefault();}catch(_){}
   sid=Number(sid);
@@ -445,7 +454,7 @@ async function _sessOpenPrep(ev,sid,todoId){
   const todayItems=((_sessionsTodayTodoIndex().get(sid)||{}).items||[]);
   const todayHtml=todayItems.length?`<div class="sess-prep-sec"><div class="sess-prep-h">🗓 کارهای امروز با ${escapeHtml(name)}</div>${todayItems.map(({t:x,state})=>`<div class="sess-prep-todo is-${state}">${state==='done'?'✓':state==='overdue'?'⏳':'○'} ${escapeHtml(_tpTaskTitleWithoutCustomer(x.title,sid)||sw)}${x.time?` <small>${fa(escapeHtml(String(x.time).slice(0,5)))}</small>`:''}</div>`).join('')}</div>`:'';
   const pinnedHtml=pinned?`<div class="sess-prep-sec sess-prep-pin"><div class="sess-prep-h">📌 یادداشت پین‌شده</div><div>${escapeHtml(pinned)}</div></div>`:'';
-  const body=pinnedHtml+todayHtml+_sessFinPrepHtml(sid)+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
+  const body=pinnedHtml+todayHtml+_sessPrepStepsHtml(sid,name)+_sessFinPrepHtml(sid)+(summary||`<div class="sess-prep-empty">هنوز ${escapeHtml(sw)}‌ای برای ${escapeHtml(name)} ثبت نشده؛ این اولین ${escapeHtml(sw)} است.</div>`);
   openModal(`📋 آمادگی ${escapeHtml(sw)} با ${escapeHtml(name)}`,`<div class="sess-prep">${body}</div>`,[
     {label:`ثبت ${sw}`,cls:'btn-primary',action:'_sessPrepAddSession()'},
     {label:'بستن',cls:'btn-ghost',action:'closeModal()'},
@@ -756,6 +765,7 @@ async function renderSessions(search = '') {
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
               <button type="button" onclick="_sessOpenPrep(event,${g.student_id},null)">📋 آمادگی ${META.sessionSingular||'جلسه'}</button>
+              ${_aiReviewAllowed() ? `<button type="button" data-ai-text${_aiTextHidden()} onclick="openCustomerReview(${g.student_id})">✨ مرور ${META.sessionPlural||'جلسات'}</button>` : ''}
               ${_sessFinCanRecord() ? `<button type="button" onclick="_sessNewPayment(${g.student_id})">💳 دریافت جدید</button>
               <button type="button" onclick="_sessNewSale(${g.student_id})">🛒 فروش جدید</button>` : ''}
               <button type="button" onclick="openCustomerMessage(${g.student_id})">💬 پیام به این ${_entityWord()}</button>

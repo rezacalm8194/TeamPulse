@@ -3,6 +3,7 @@ const { ensureAccountTrashSchema } = require('./accountTrash');
 // The cron must not load every active account's JSON every minute.
 
 const { isPaymentReminder, reminderPausedByArchive } = require('./reminderKind');
+const { todoCustomerName } = require('./todoPushRecipients');
 
 const IRAN_OFFSET_MS = (3 * 60 + 30) * 60 * 1000;
 const PUSH_CATCH_UP_MS = 6 * 60 * 60 * 1000;
@@ -325,8 +326,9 @@ function todoReminderDates(todo, today) {
   return dates;
 }
 
-function compactTodo(todo) {
+function compactTodo(todo, students) {
   return {
+    customer_name: todoCustomerName(todo, students),
     id: todo?.id,
     title: todo?.title,
     time: todo?.time,
@@ -414,7 +416,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
         title: t.title,
         time: t.time,
         note: t.note || '',
-        todo: { ...compactTodo(t), scheduled_date: occurrenceDate },
+        todo: { ...compactTodo(t, userData?.students), scheduled_date: occurrenceDate },
       });
     }
   }
@@ -443,7 +445,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
       title: t.title,
       missing,
       sameDay,
-      todo: { ...compactTodo(t), scheduled_date: scheduledDate },
+      todo: { ...compactTodo(t, userData?.students), scheduled_date: scheduledDate },
     });
   }
 

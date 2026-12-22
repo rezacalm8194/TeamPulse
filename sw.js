@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v49043f53c4';
+const CACHE = 'team-pulse-static-vc3e5fc7618';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
@@ -173,7 +173,10 @@ function compactTodoNotification(title, body, data) {
   if (!m) return { title, body };
   const time = faDigits(m[1].replace(/\s+/g, ' ').trim());
   const startTime = (time.match(/[۰-۹]{1,2}:[۰-۹]{2}/) || [time])[0];
-  return { title: `${title} — ${time}`, body: (m[2] || '').trim(), startTime, itemTitle: title };
+  const text = (m[2] || '').trim();
+  // نام مشتری («👤 نام — …») در اعلان گروهی کنار عنوان همان کار می‌ماند.
+  const customer = (text.match(/^👤 (.+?)(?: — |$)/u) || [])[1];
+  return { title: `${title} — ${time}`, body: text, startTime, itemTitle: customer ? `${title} — ${customer}` : title };
 }
 
 const GROUP_WINDOW_MS = 30 * 60 * 1000;
@@ -208,18 +211,61 @@ async function mergeWithSameTimeTodos(compact, data, tag) {
   peers.forEach(n => {
     const d = n.data || {};
     if (d.kind === 'todo-group') (d.items || []).forEach(add);
-    else add({ title: d.itemTitle || n.title, todoId: d.todoId || null });
+    else add({ title: d.itemTitle || n.title, todoId: d.todoId || null, date: d.date || '', scope: d.scope || '' });
   });
-  add({ title: compact.itemTitle, todoId: data.todoId || null });
+  add({ title: compact.itemTitle, todoId: data.todoId || null, date: data.date || '', scope: data.scope || '' });
   if (items.length < 2) return null;
   peers.forEach(n => { try { n.close(); } catch (_) {} });
+  return todoGroupNotification(items, compact.startTime, now);
+}
+
+function todoGroupNotification(items, startTime, now) {
   const clean = t => String(t || '').replace(/^[⏰📋🔥💳💼🌟🔔]\s*/u, '');
   return {
-    title: `📋 ${faDigits(items.length)} کار — ${compact.startTime}`,
+    title: `📋 ${faDigits(items.length)} کار — ${startTime}`,
     body: items.slice(0, 5).map(i => '• ' + clean(i.title)).join('\n') + (items.length > 5 ? `\n+${faDigits(items.length - 5)} کار دیگر` : ''),
-    tag: 'todo-group-' + compact.startTime,
-    data: { kind: 'todo-group', startTime: compact.startTime, items, shownAt: now, url: '/app#todolist' },
+    tag: 'todo-group-' + startTime,
+    data: { kind: 'todo-group', startTime, items, shownAt: now, url: '/app#todolist' },
   };
+}
+
+// کار یا عادت انجام شد (روی هر دستگاهی): اعلانش بسته می‌شود. در اعلان گروهی فقط همان کار کم می‌شود.
+async function dismissNotifications(tags, scope) {
+  const wanted = new Set((Array.isArray(tags) ? tags : []).map(String));
+  if (!wanted.size) return;
+  const sameScope = value => !scope || !value || value === scope;
+  for (const n of await self.registration.getNotifications()) {
+    const d = n.data || {};
+    if (d.kind !== 'todo-group') {
+      if (wanted.has(n.tag) && sameScope(d.scope)) n.close();
+      continue;
+    }
+    const items = d.items || [];
+    const left = items.filter(i => !(wanted.has('todo-' + i.todoId) && sameScope(i.scope)));
+    if (left.length === items.length) continue;
+    if (!left.length) { n.close(); continue; }
+    const group = todoGroupNotification(left, d.startTime, d.shownAt);
+    await self.registration.showNotification(group.title, {
+      body: group.body, tag: n.tag, data: group.data, badge: NOTIFICATION_BADGE,
+      ...(IS_MOBILE_DEVICE ? { icon: NOTIFICATION_ICON } : {}),
+      requireInteraction: IS_MOBILE_DEVICE, silent: true, dir: 'rtl', lang: 'fa', actions: notificationActionsForGroup(),
+    });
+  }
+}
+
+const DISMISS_RECEIPT_TAG = 'tp-dismiss-receipt';
+
+// کروم اگر بعد از یک پیام سرور هیچ اعلانی نبیند، ممکن است خودش اعلان نامربوط «سایت به‌روز شد» بگذارد.
+// پس روی گوشی، وقتی اعلان دیگری نمانده، «انجام شد» بی‌صدا می‌آید و خودش جمع می‌شود.
+async function dismissFromPush(data) {
+  await dismissNotifications(data.tags, data.scope);
+  if (!IS_MOBILE_DEVICE) return;
+  if ((await self.registration.getNotifications()).length) return;
+  if ((await listWindowClients()).some(client => client.visibilityState === 'visible')) return;
+  await self.registration.showNotification('✅ انجام شد', { tag: DISMISS_RECEIPT_TAG, badge: NOTIFICATION_BADGE, silent: true, dir: 'rtl', lang: 'fa' });
+  setTimeout(() => {
+    self.registration.getNotifications({ tag: DISMISS_RECEIPT_TAG }).then(list => list.forEach(n => n.close())).catch(() => {});
+  }, 1500);
 }
 
 function assetUrl(value, fallback) {
@@ -312,6 +358,10 @@ self.addEventListener('message', event => {
     self.skipWaiting();
     return;
   }
+  if (event.data.type === 'DISMISS_NOTIFICATIONS') {
+    event.waitUntil(dismissNotifications([...(event.data.tags || []), DISMISS_RECEIPT_TAG], event.data.scope).catch(() => {}));
+    return;
+  }
   if (event.data.type === 'SHOW_NOTIFICATION') {
     const data = event.data.data || {};
     event.waitUntil(displayAppNotification(event.data.title, {
@@ -350,7 +400,13 @@ self.addEventListener('push', event => {
     } catch {
       data = { title: 'یادآور TeamPulse', body: event.data ? event.data.text() : '' };
     }
+    if (data.kind === 'dismiss') {
+      await dismissFromPush(data);
+      return;
+    }
     const notificationData = {
+      date: data.date || '',
+      scope: data.scope || '',
       todoId: data.todoId || null,
       kind: data.kind || '',
       url: data.url || '/app#todolist',

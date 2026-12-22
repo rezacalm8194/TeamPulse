@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp49043f53c4';
+const TP_ASSET_V = 'tpc3e5fc7618';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -80,7 +80,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -1256,17 +1256,25 @@ function _appTimeZone() {
   }
 }
 
+// ۱۴۰۵/۱۰/۰۱: ساختن Intl.DateTimeFormat گران است و این تابع در هر رندر فهرست کارها هزاران بار صدا زده می‌شد؛
+// یک نمونه برای هر منطقه‌ی زمانی روی خود تابع نگه داشته می‌شود (خروجی دقیقاً همان است؛ حافظه داخل تابع تا تست‌ها هم آن را داشته باشند).
 function _timeZoneParts(date = new Date(), timeZone = _appTimeZone()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year:'numeric',
-    month:'2-digit',
-    day:'2-digit',
-    hour:'2-digit',
-    minute:'2-digit',
-    second:'2-digit',
-    hourCycle:'h23'
-  }).formatToParts(date);
+  const cache = _timeZoneParts._f || (_timeZoneParts._f = new Map());
+  let fmt = cache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year:'numeric',
+      month:'2-digit',
+      day:'2-digit',
+      hour:'2-digit',
+      minute:'2-digit',
+      second:'2-digit',
+      hourCycle:'h23'
+    });
+    cache.set(timeZone, fmt);
+  }
+  const parts = fmt.formatToParts(date);
   const out = {};
   parts.forEach(p => {
     if (p.type !== 'literal') out[p.type] = Number(p.value);
@@ -1296,11 +1304,24 @@ function _appTimeLabel() {
   return `${String(p.hour).padStart(2,'0')}:${String(p.minute).padStart(2,'0')}`;
 }
 
+// ۱۴۰۵/۱۰/۰۱: نتیجه برای هر لحظه‌ی ثابت (مثل done_at کارها) در حافظه می‌ماند؛ «الان» (بدون مقدار) هر بار حساب می‌شود.
 function _jalaliFromInstant(value) {
-  const instant = value ? new Date(value) : new Date();
-  if (!Number.isFinite(instant.getTime())) return null;
+  const _tpJalaliInstantCache = _jalaliFromInstant._c || (_jalaliFromInstant._c = new Map());
+  if (!value) {
+    const p0 = _timeZoneParts(new Date());
+    return gregorianToJalali(p0.year, p0.month, p0.day);
+  }
+  const ck = (typeof value === 'string' || typeof value === 'number') ? (typeof _appTimeZone === 'function' ? _appTimeZone() : '') + '|' + value : '';
+  if (ck && _tpJalaliInstantCache.has(ck)) { const c = _tpJalaliInstantCache.get(ck); return c ? c.slice() : null; }
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) { if (ck) _tpJalaliInstantCache.set(ck, null); return null; }
   const p = _timeZoneParts(instant);
-  return gregorianToJalali(p.year, p.month, p.day);
+  const out = gregorianToJalali(p.year, p.month, p.day);
+  if (ck) {
+    if (_tpJalaliInstantCache.size > 20000) _tpJalaliInstantCache.clear();
+    _tpJalaliInstantCache.set(ck, Array.isArray(out) ? out.slice() : out);
+  }
+  return out;
 }
 
 function _zonedWallTimeToLocalDate(gy, gm, gd, hh = 0, mm = 0, ss = 0, timeZone = _appTimeZone()) {
@@ -3159,6 +3180,7 @@ async function _loadPrimaryDatabase() {
 }
 
 function _persistDatabaseSnapshot(key, data) {
+  _tpCloseDoneNotificationsSoon();
   if (typeof _invalidateQuickTodoSchedule === 'function') _invalidateQuickTodoSchedule();
   _queueIndexedDBSnapshot(key, data, String(key || '').startsWith('tp_impersonate_') ? 'impersonation-memory-shadow' : 'local-shadow');
   // Impersonation is an online administrative view. Keep its database only in
@@ -3747,11 +3769,21 @@ function _jalaliParse(str) {
   const norm=String(str).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[^\d]/g,'/').replace(/\/+/g,'/');
   return norm.split('/').map(x=>parseInt(x,10));
 }
+// ۱۴۰۵/۱۰/۰۱: کلید عددی هر تاریخ متنی در حافظه می‌ماند (در رندر فهرست کارها ده‌ها هزار بار صدا زده می‌شد).
 function _jalaliKey(str) {
   if(!str)return 0;
+  const _tpJalaliKeyCache = _jalaliKey._c || (_jalaliKey._c = new Map());
+  if (typeof str === 'string') {
+    const hit = _tpJalaliKeyCache.get(str);
+    if (hit !== undefined) return hit;
+  }
   const p=_jalaliParse(str);
-  if(p.length!==3||p.some(isNaN))return 0;
-  return p[0]*10000+p[1]*100+p[2];
+  const k = (p.length!==3||p.some(isNaN)) ? 0 : p[0]*10000+p[1]*100+p[2];
+  if (typeof str === 'string') {
+    if (_tpJalaliKeyCache.size > 50000) _tpJalaliKeyCache.clear();
+    _tpJalaliKeyCache.set(str, k);
+  }
+  return k;
 }
 function _sortPackagesNewestFirst(rows) {
   return (rows || []).slice().sort((a, b) => {
@@ -4881,6 +4913,13 @@ function _staffRemainingThisMonth(staffId, expectedMonthly, paidThisMonth) {
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const paid=rem?_staffReminderPaidAmount(rem):0;
   return Math.max(0,(expectedMonthly||0)-paid);
+}
+
+// The server drops an upsert whose updated_at is not newer than the stored row,
+// so every edit of an existing staff/payroll row has to be stamped.
+function _stampStaffEdit(row) {
+  if (row) row.updated_at = new Date().toISOString();
+  return row;
 }
 
 function _resetStaffRoleCountsForNewCycle(s) {
@@ -6091,9 +6130,11 @@ window.api = {
       const paymentTiming=p.payment_timing==='start'?'start':'end';
       Object.assign(s,{name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||s.email||'',card_number:p.card_number||'',person_type:p.person_type||s.person_type||'personnel',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,payment_timing:paymentTiming,note:p.note||''});
       if(p.start_date)s.start_date=p.start_date;
+      _stampStaffEdit(s);
       const totalSalary=(s.salary||0)+(s.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const er=_db.staff_reminders.find(r=>r.staff_id===s.id);
       const rm=p.repeat_months!==undefined?p.repeat_months:(er?.repeat_months??1);
+      if(er)_stampStaffEdit(er);
       if(rm>0&&s.is_active!==false&&s.is_active!==0){if(er){er.repeat_months=rm;er.amount=totalSalary;if(s.start_date&&s.start_date!==oldStart){const[jy,jm,jd]=_jalaliParse(s.start_date);const due=paymentTiming==='start'?[jy,jm,jd]:_addMonths(jy,jm,jd,rm);er.due_date_jalali=_formatJalali(...due);er.notified_levels=[];}else if(paymentTiming!==oldTiming&&er.due_date_jalali){const[jy,jm,jd]=_jalaliParse(er.due_date_jalali);const shifted=_addMonths(jy,jm,jd,paymentTiming==='start'?-rm:rm);er.due_date_jalali=_formatJalali(...shifted);er.notified_levels=[];}}else if(s.start_date){const[jy,jm,jd]=_jalaliParse(s.start_date);const due=paymentTiming==='start'?[jy,jm,jd]:_addMonths(jy,jm,jd,rm);_db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:s.id,title:'پرداخت حقوق',due_date_jalali:_formatJalali(...due),repeat_months:rm,amount:totalSalary,done:false,notified_levels:[],created_at:new Date().toISOString()});}}
       else if(rm===0&&er)_db.staff_reminders=_db.staff_reminders.filter(r=>r.staff_id!==s.id);
       _save(); return _P({ok:true});
@@ -6107,6 +6148,7 @@ window.api = {
       const active=!!p.active;
       s.is_active=active;
       s.ended_at=active?'':(p.date||_formatJalali(..._todayJalali()));
+      _stampStaffEdit(s);
       if(!active){
         const open=(_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(s.id)&&!r.done);
         if(open.length){
@@ -6144,6 +6186,7 @@ window.api = {
       if(!m){m={id:_nextId('staff_monthly'),staff_id:s.id,jy:tjy,jm:tjm,fixed_salary:s.salary||0,roles,total,paid:false,paid_date:null,note:'',created_at:new Date().toISOString()};_db.staff_monthly.push(m);}
       else{m.fixed_salary=s.salary||0;m.roles=roles;m.total=total;}
       m.paid=true;m.paid_date=p.date;
+      _stampStaffEdit(m);
       if(amount>0){
         const payment={id:_nextId('staff_payments'),staff_id:s.id,monthly_id:m.id,amount,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(tjy,tjm)}`,created_at:new Date().toISOString()};
         _db.staff_payments.push(payment);
@@ -6161,8 +6204,10 @@ window.api = {
           }
           rem.notified_levels=[];
         }
+        _stampStaffEdit(rem);
       }
       _resetStaffRoleCountsForNewCycle(s);
+      _stampStaffEdit(s);
       _save(); return _P({ok:true,amount});
     },
   },
@@ -6174,7 +6219,7 @@ window.api = {
       const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,amount:p.amount,date_jalali:p.date,account_id:p.account_id||null,note:p.note||'',reminder_due_date:reminder?.due_date_jalali||null,created_at:new Date().toISOString()};
       _db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_save(); return _P({ok:true});
     },
-    update: (p)=>{ const pay=_db.staff_payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,date_jalali:p.date??pay.date_jalali,note:p.note??pay.note});if(Object.prototype.hasOwnProperty.call(p,'account_id'))pay.account_id=p.account_id||null;_syncStaffPaymentExpense(pay);_save();} return _P({ok:true}); },
+    update: (p)=>{ const pay=_db.staff_payments.find(x=>x.id===p.id); if(pay){Object.assign(pay,{amount:p.amount??pay.amount,date_jalali:p.date??pay.date_jalali,note:p.note??pay.note});if(Object.prototype.hasOwnProperty.call(p,'account_id'))pay.account_id=p.account_id||null;_syncStaffPaymentExpense(pay);_stampStaffEdit(pay);_save();} return _P({ok:true}); },
     delete: (id)=>{
       const pay=_db.staff_payments.find(x=>x.id===id);
       if(!pay)return _P({ok:true});
@@ -6182,7 +6227,7 @@ window.api = {
       // خارج کند؛ در غیر این صورت نمودار همچنان مبلغ حذف‌شده را نمایش می‌دهد.
       let monthly=pay.monthly_id!=null?_db.staff_monthly.find(m=>String(m.id)===String(pay.monthly_id)):null;
       if(!monthly&&String(pay.note||'').startsWith('حقوق ')) monthly=_db.staff_monthly.find(m=>m.staff_id===pay.staff_id&&m.paid&&m.paid_date===pay.date_jalali);
-      if(monthly){monthly.paid=false;monthly.paid_date=null;}
+      if(monthly){monthly.paid=false;monthly.paid_date=null;_stampStaffEdit(monthly);}
       _recordDeletedItems('staff_payments', id);
       _removeStaffPaymentExpense(pay);
       _db.staff_payments=_db.staff_payments.filter(x=>x.id!==id);
@@ -6202,15 +6247,15 @@ window.api = {
       }).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali)));
     },
     add: (p)=>{ _db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:p.staff_id,title:p.title||'پرداخت حقوق',due_date_jalali:p.due_date,repeat_months:p.repeat_months ?? 1,amount:p.amount||0,done:false,notified_levels:[],created_at:new Date().toISOString()}); _save(); return _P({ok:true}); },
-    update: (p)=>{ const r=_db.staff_reminders.find(x=>x.id===p.id); if(r){Object.assign(r,p.patch||{});_save();} return _P({ok:true}); },
+    update: (p)=>{ const r=_db.staff_reminders.find(x=>x.id===p.id); if(r){Object.assign(r,p.patch||{});_stampStaffEdit(r);_save();} return _P({ok:true}); },
     delete: (id)=>{ _recordDeletedItems('staff_reminders', id); _db.staff_reminders=_db.staff_reminders.filter(x=>x.id!==id); _forceNextServerSync(); _save(true,{urgent:true}); return _P({ok:true}); },
-    markPaid: (p)=>{ const r=_db.staff_reminders.find(x=>x.id===p.id); if(r){if(r.repeat_months>0){const[jy,jm,jd]=_jalaliParse(r.due_date_jalali);const next=_addMonths(jy,jm,jd,r.repeat_months);r.due_date_jalali=_formatJalali(...next);r.done=false;r.notified_levels=[];}else r.done=true;_save();} return _P({ok:true}); },
+    markPaid: (p)=>{ const r=_db.staff_reminders.find(x=>x.id===p.id); if(r){if(r.repeat_months>0){const[jy,jm,jd]=_jalaliParse(r.due_date_jalali);const next=_addMonths(jy,jm,jd,r.repeat_months);r.due_date_jalali=_formatJalali(...next);r.done=false;r.notified_levels=[];}else r.done=true;_stampStaffEdit(r);_save();} return _P({ok:true}); },
   },
 
   staffAdjustments: {
     getByStaff: (id)=>_P(_db.staff_adjustments.filter(a=>a.staff_id===id).reverse()),
     add: (p)=>{ _db.staff_adjustments.push({id:_nextId('staff_adjustments'),staff_id:p.staff_id,type:p.type,title:p.title||'',amount:p.amount||0,date_jalali:p.date,note:p.note||'',created_at:new Date().toISOString()}); _save(); return _P({ok:true}); },
-    update: (p)=>{ const a=_db.staff_adjustments.find(x=>x.id===p.id); if(a){Object.assign(a,{type:p.type??a.type,title:p.title??a.title,amount:p.amount??a.amount,date_jalali:p.date??a.date_jalali,note:p.note??a.note});_save();} return _P({ok:true}); },
+    update: (p)=>{ const a=_db.staff_adjustments.find(x=>x.id===p.id); if(a){Object.assign(a,{type:p.type??a.type,title:p.title??a.title,amount:p.amount??a.amount,date_jalali:p.date??a.date_jalali,note:p.note??a.note});_stampStaffEdit(a);_save();} return _P({ok:true}); },
     delete: (id)=>{ _recordDeletedItems('staff_adjustments', id); _db.staff_adjustments=_db.staff_adjustments.filter(x=>x.id!==id); _forceNextServerSync(); _save(true,{urgent:true}); return _P({ok:true}); },
   },
 
@@ -6248,7 +6293,7 @@ window.api = {
       if(p.mark_paid){item.paid=true;item.paid_date=p.paid_date||null;const payment={id:_nextId('staff_payments'),staff_id:p.staff_id,monthly_id:item.id,amount:total,date_jalali:p.paid_date||(DateService.isGregorianYear(p.jy)?_formatJalali(...gregorianToJalali(p.jy,p.jm,1)):_formatJalali(p.jy,p.jm,1)),account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(p.jy,p.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);}
       _db.staff_monthly.push(item); if(item.paid)_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(item.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]); _save(); return _P({ok:true,id:item.id});
     },
-    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){m.paid=true;m.paid_date=p.date;const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
+    markPaid: (p)=>{ const m=_db.staff_monthly.find(x=>x.id===p.id); if(m){m.paid=true;m.paid_date=p.date;_stampStaffEdit(m);const payment={id:_nextId('staff_payments'),staff_id:m.staff_id,monthly_id:m.id,amount:m.total,date_jalali:p.date,account_id:p.account_id||null,note:`حقوق ${DateService.recordMonthLabel(m.jy,m.jm)}`,created_at:new Date().toISOString()};_db.staff_payments.push(payment);_syncStaffPaymentExpense(payment);_advanceStaffReminderPastPaidMonths((_db.staff_reminders||[]).filter(r=>String(r.staff_id)===String(m.staff_id)&&!r.done).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0]);_save();} return _P({ok:true}); },
     delete: (id)=>{
       const m=_db.staff_monthly.find(x=>x.id===id);
       if(!m)return _P({ok:true});
@@ -6267,6 +6312,7 @@ window.api = {
       const dup=_db.staff_monthly.find(x=>x.id!==p.id&&x.staff_id===m.staff_id&&x.jy===p.jy&&x.jm===p.jm);
       if(dup) return _P({ok:false,error:'برای این ماه قبلاً رکورد دیگری ثبت شده'});
       m.jy=p.jy; m.jm=p.jm;
+      _stampStaffEdit(m);
       _save(); return _P({ok:true});
     },
   },
@@ -14018,6 +14064,7 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
                 <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
+                ${_aiReviewAllowed() ? `<div class="row-menu-item" data-ai-text${_aiTextHidden()} onclick="openCustomerReview(${s.id})">✨ مرور ${escapeHtml(META.sessionPlural||'جلسات')}</div>` : ''}
                 <div class="row-menu-item" onclick="openCustomerMessageModal(${s.id})">💬 ارسال پیام</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
@@ -14723,6 +14770,10 @@ function _aiTextHidden() {
   return _aiTextStatus.on ? '' : ' hidden';
 }
 // ثبت چک: پیامک بدون هوش مصنوعی هم خوانده می‌شود؛ با روشن بودن «متن» یا «خواندن عکس» عکس هم اضافه می‌شود.
+// یادداشت درمانی نباید به سرویس بیرونی برود (_aiConsent هم همین را می‌گوید).
+function _aiReviewAllowed() {
+  return _moduleEnabled('sessions') && _teamPerm('sessions') && !['medical', 'therapy'].includes(META.jobId);
+}
 function _aiChequeOn() {
   _aiTextHidden();
   return !!_sbUser?.id && (_aiTextStatus.on || _aiTextStatus.image);
@@ -14806,8 +14857,6 @@ async function openStudentDetail(id) {
   const fam = FAMILIES.find(f => f.id === s.family_id);
   const studentPackages = await window.api.packages.getByStudent(id);
   const canAddSession = _moduleEnabled('sessions') && _teamPerm('sessions');
-  // یادداشت درمانی نباید به سرویس بیرونی برود (_aiConsent هم همین را می‌گوید).
-  const canReviewSessions = canAddSession && !['medical', 'therapy'].includes(META.jobId);
   const sessionAction = `closeModal();openAddSessionGeneral(${id})`;
   const paymentAction = `closeModal();openAddPayment(${id})`;
   const statementAction = `closeModal();openStudentTransactions(${id})`;
@@ -14897,13 +14946,11 @@ async function openStudentDetail(id) {
         <span class="customer-brief-hint">✨ با هوش مصنوعی؛ نام و شماره مشتری فرستاده نمی‌شود</span>
         <span class="customer-brief-btns">
         <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">✨ خلاصه قبل از تماس</button>
-        ${canReviewSessions ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" title="یادداشت جلسه‌ها را می‌خواند و قول‌های جامانده، موضوع‌های تکراری و فرصت فروش را نشان می‌دهد" onclick="runCustomerReview(${Number(id)},this)">🔎 مرور جلسه‌ها</button>` : ''}
+        ${_aiReviewAllowed() ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="openCustomerReview(${Number(id)})">🔎 مرور جلسه‌ها</button>` : ''}
         </span>
       </div>
       <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
       <div id="customer-brief-output" class="customer-brief-output"></div>
-      <div id="customer-review-status" role="status" class="weekly-brief-status"></div>
-      <div id="customer-review-output">${canReviewSessions && typeof _customerReviewHtml === 'function' ? _customerReviewHtml(id) : ''}</div>
     </div>
     <div class="stu-detail-quickbar" role="group" aria-label="اقدام‌های سریع پرونده">
       ${canAddSession ? `<button type="button" class="btn btn-primary btn-sm" onclick="${sessionAction}">📅 ثبت جلسه</button>` : ''}
@@ -22858,6 +22905,40 @@ function _saveImportedEvalContent(formId, periodIdx, value) {
 }
 
 // ── BUILD the scoring table ──
+// آخرین دوره بسته پیش از این دوره؛ «اقدام بعدی» آن، قدم‌های همین دوره است.
+function _evalPreviousPeriod(form, period) {
+  return (form.periods || []).filter(p => p.id !== period.id && p.date && (!period.date || _jalaliKey(p.date) < _jalaliKey(period.date)))
+    .sort((a, b) => _jalaliKey(b.date) - _jalaliKey(a.date))[0] || null;
+}
+function _evalPreviousStepsHtml(form, period) {
+  const steps = period ? String(_evalPreviousPeriod(form, period)?.actions || '').trim() : '';
+  return steps ? `<div class="eval-prev-steps"><b>🎯 قدم‌های این دوره</b><span>از دوره قبل</span><div>${escapeHtml(steps)}</div></div>` : '';
+}
+// از پنجره «پایان دوره» به کادر مرور همان دوره؛ دوره بسته نمی‌شود.
+function reviewBeforeEndingPeriod(studentId, displayName, formId, periodIdx) {
+  openEvalFormDetail(studentId, displayName, formId, periodIdx);
+  setTimeout(() => document.querySelector('.eval-ai-box')?.scrollIntoView({ block: 'start' }), 50);
+}
+const _evalAiDrafts = new Map();
+const _evalAiKey = (formId, periodId) => `${_sbUser?.id || ''}:${formId}:${periodId}`;
+function _evalAiDraft(key) {
+  if (!_evalAiDrafts.has(key)) _evalAiDrafts.set(key, { note: '', result: null });
+  return _evalAiDrafts.get(key);
+}
+function _evalAiNote(formId, periodId, value) { _evalAiDraft(_evalAiKey(formId, periodId)).note = value; }
+const _evalTextRows = text => Math.min(14, Math.max(2, String(text || '').split('\n').reduce((n, l) => n + 1 + Math.floor(l.length / 70), 0)));
+function _evalAiPanelHtml(form, period, periodIdx) {
+  if (!period || !_aiReviewAllowed()) return '';
+  const key = _evalAiKey(form.id, period.id);
+  return `<div class="customer-brief-box eval-ai-box" data-ai-text${_aiTextHidden()}>
+    <label class="eval-ai-title" for="eval-ai-note">✨ مرور این دوره با هوش مصنوعی</label>
+    <div class="customer-brief-hint">یادداشت ${escapeHtml(META.sessionPlural||'جلسات')} همین دوره خودش خوانده می‌شود. اگر تغییر یا دستاوردی یادت هست که ننوشته‌ای، اینجا بگو.</div>
+    <div class="tp-voice-field"><textarea class="form-textarea" id="eval-ai-note" data-voice rows="2" maxlength="2000" placeholder="مثلاً: اعتمادبه‌نفسش در فروش بهتر شده، ولی هنوز کارها را عقب می‌اندازد" oninput="_evalAiNote(${form.id},${period.id},this.value)">${escapeHtml(_evalAiDrafts.get(key)?.note || '')}</textarea></div>
+    <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runEvalReview(${form.id},${periodIdx},this)">✨ دستاوردها و قدم‌های بعدی را پیدا کن</button>
+    <div id="eval-ai-status" role="status" class="weekly-brief-status"></div>
+    <div id="eval-ai-output">${typeof _evalReviewHtml === 'function' ? _evalReviewHtml(form.id, periodIdx, key) : ''}</div>
+  </div>`;
+}
 function buildEvalTable(form, periodIdx, studentId) {
   const period = form.periods[periodIdx];
   const scores = period ? period.scores : {};
@@ -22891,8 +22972,6 @@ function buildEvalTable(form, periodIdx, studentId) {
         🗑 حذف این دوره
       </button>
     </div>`) : '';
-
-  if (_isImportedEvalForm(form)) return `${dateRow}${_buildImportedEvalForm(form,period,periodIdx)}`;
 
   const rows = form.rows.map(row => {
     const rowType = row.type || 'score';
@@ -22928,20 +23007,22 @@ function buildEvalTable(form, periodIdx, studentId) {
 
   // summary + actions section
   const coachSection = period ? `
-    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+    <div id="eval-coach-section" style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
       <div>
         <div style="font-size:10px;font-weight:600;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.05em">📝 جمع‌بندی مربی</div>
-        <textarea rows="2" placeholder="نظر کلی، مهم‌ترین نکات این دوره..."
+        <textarea rows="${_evalTextRows(period.summary)}" placeholder="نظر کلی، مهم‌ترین نکات این دوره..."
           style="width:100%;padding:7px 10px;font-size:12px;border:1px solid var(--border);border-radius:7px;background:var(--bg3);color:var(--text);resize:vertical;font-family:inherit;line-height:1.7"
           onchange="updateEvalSummary(${form.id},${periodIdx},this.value)">${escapeHtml(period.summary || '')}</textarea>
       </div>
       <div>
         <div style="font-size:10px;font-weight:600;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.05em">🎯 اقدام بعدی</div>
-        <textarea rows="2" placeholder="تکالیف و اقدامات مشخص برای دوره بعد..."
+        <textarea rows="${_evalTextRows(period.actions)}" placeholder="تکالیف و اقدامات مشخص برای دوره بعد..."
           style="width:100%;padding:7px 10px;font-size:12px;border:1px solid rgba(96,165,250,.3);border-radius:7px;background:rgba(96,165,250,.04);color:var(--text);resize:vertical;font-family:inherit;line-height:1.7"
           onchange="updateEvalActions(${form.id},${periodIdx},this.value)">${escapeHtml(period.actions || '')}</textarea>
       </div>
     </div>` : '';
+
+  if (_isImportedEvalForm(form)) return `${dateRow}${_evalPreviousStepsHtml(form, period)}${_buildImportedEvalForm(form,period,periodIdx)}${_evalAiPanelHtml(form, period, periodIdx)}${coachSection}`;
 
   const dlBtn = period ? `
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
@@ -22959,6 +23040,7 @@ function buildEvalTable(form, periodIdx, studentId) {
 
   return `
     ${dateRow}
+    ${_evalPreviousStepsHtml(form, period)}
     <table style="width:100%;border-collapse:collapse">
       <thead>
         <tr style="background:var(--bg2)">
@@ -22976,6 +23058,7 @@ function buildEvalTable(form, periodIdx, studentId) {
         <span style="font-size:18px;font-weight:700;color:var(--green)">${fa(totalScore)}٪</span>
       </div>` : ''}
     ${achievementsSection}
+    ${_evalAiPanelHtml(form, period, periodIdx)}
     ${coachSection}
     ${dlBtn}`;
 }
@@ -23045,7 +23128,14 @@ function endEvalPeriod(studentId, displayName, formId, periodIdx) {
   const form = forms.find(f => f.id === formId);
   if (!form || !form.periods[periodIdx] || form.periods[periodIdx].date) return;
   const today = formatJalali(...todayJalali());
+  const ending = form.periods[periodIdx];
+  const missing = [String(ending.summary || '').trim() ? '' : 'جمع‌بندی', String(ending.actions || '').trim() ? '' : 'قدم‌های بعدی'].filter(Boolean).join(' و ');
+  const reviewHint = missing && _aiReviewAllowed() ? `<div class="customer-brief-box" data-ai-text${_aiTextHidden()}>
+      <div class="customer-brief-hint" style="margin-bottom:8px">${missing} این دوره هنوز نوشته نشده. می‌توانی پیش از بستن، با هوش مصنوعی آماده‌اش کنی.</div>
+      <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="reviewBeforeEndingPeriod(${studentId},${escapeAttr(displayName)},${formId},${periodIdx})">✨ اول این دوره را مرور کن</button>
+    </div>` : '';
   openModal(`📅 پایان دوره ${fa(periodIdx + 1)}`, `
+    ${reviewHint}
     <div class="form-group full">
       <label class="form-label">تاریخ پایان این دوره</label>
       <input class="form-input jdate" id="enp-date" value="${today}" placeholder="۱۴۰۵/۰۱/۰۱"
@@ -24992,7 +25082,7 @@ async function shiftRequest(action, staff, payload = {}) {
   if (url !== path()) throw Error('فضای کاری تغییر کرده است');
   if (res.status===422) {
     const {error}=await res.json();
-    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
+    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',finishBefore:'پایان باید بعد از شروع باشد',finishFuture:'ساعت پایان هنوز نرسیده است',finishLong:'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
   }
   if (!res.ok) throw Error(({403:'دسترسی ندارید یا حساب به پرسنل متصل نیست',409:'وضعیت فعالیت تغییر کرده است. فهرست را دوباره باز کنید.',400:'نوع فایل یا مشخصات گزارش معتبر نیست',413:'حجم فایل زیاد است'})[res.status] || 'ارتباط با سرور برقرار نشد');
   return res.json();
@@ -25001,7 +25091,100 @@ async function shiftRequest(action, staff, payload = {}) {
 function shiftLabel(row) {
   const status = {pending:'در انتظار بررسی',approved:'تأیید شده',rejected:'رد شده'}[row.decision];
   const stamp = date => new Date(date).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'});
-  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) : '');
+  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) + (row.corrected ? ' (اصلاح مدیر)' : '') : '');
+}
+
+const SHIFT_LONG_MINUTES = 16 * 60;
+
+function shiftDay(row) {
+  const day = _jalaliFromInstant(row.started);
+  return day ? _formatJalali(...day) : '';
+}
+
+function shiftMinutes(row) {
+  return row.finished ? Math.max(0, Math.floor((Date.parse(row.finished) - Date.parse(row.started)) / 60000)) : 0;
+}
+
+function shiftDuration(minutes) {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h ? fa(h) + ' ساعت' : '', m || !h ? fa(m) + ' دقیقه' : ''].filter(Boolean).join(' و ');
+}
+
+// The instant of a wall-clock time (HH:MM in the account's time zone), `days` after the start day.
+function shiftFinishAt(started, time, days) {
+  const [, h, m] = /^(\d{2}):(\d{2})/.exec(time || '') || [];
+  if (h == null) return null;
+  const start = Date.parse(started);
+  const from = _timeZoneParts(new Date(start));
+  const wanted = Date.UTC(from.year, from.month - 1, from.day + days, +h, +m);
+  let at = start;
+  // Second pass covers a clock change between start and finish.
+  for (let i = 0; i < 2; i++) {
+    const p = _timeZoneParts(new Date(at));
+    at += wanted - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  }
+  return new Date(Math.floor(at / 60000) * 60000).toISOString();
+}
+
+function shiftFinishError(started, finished) {
+  if (!finished) return 'ساعت پایان را وارد کنید';
+  const length = Date.parse(finished) - Date.parse(started);
+  if (length <= 0) return 'پایان باید بعد از شروع باشد. اگر کار بعد از نیمه‌شب تمام شده، «روز بعد» را انتخاب کنید';
+  if (Date.parse(finished) > Date.now()) return 'ساعت پایان هنوز نرسیده است';
+  if (length > 24 * 3600000) return 'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد';
+  return '';
+}
+
+// A shift belongs to the day and month it started in, even when it ends after midnight.
+// Only approved and finished shifts count toward the total the manager pays by.
+function shiftMonthSummary(rows, ym) {
+  const month = rows.filter(row => DateService.inMonth(shiftDay(row), ym));
+  const approved = month.filter(row => row.decision === 'approved');
+  const pending = month.filter(row => row.decision === 'pending');
+  const sum = list => list.reduce((total, row) => total + shiftMinutes(row), 0);
+  return {
+    rows: month,
+    days: new Set(approved.map(shiftDay)).size,
+    minutes: sum(approved),
+    pending: pending.length,
+    pendingMinutes: sum(pending),
+    open: month.filter(row => row.decision !== 'rejected' && !row.finished).length,
+    long: approved.filter(row => shiftMinutes(row) > SHIFT_LONG_MINUTES).length,
+  };
+}
+
+function shiftMonthNotes(sum) {
+  return [
+    sum.pending ? fa(sum.pending) + ' شروع در انتظار بررسی شماست' + (sum.pendingMinutes ? ' (' + shiftDuration(sum.pendingMinutes) + ')' : '') + ' و در جمع نیامده' : '',
+    sum.open ? fa(sum.open) + ' فعالیت پایان ندارد و ساعتش حساب نشده' : '',
+    sum.long ? fa(sum.long) + ' فعالیت بیش از ۱۶ ساعت است؛ شاید پایان دیر ثبت شده باشد' : '',
+  ].filter(Boolean);
+}
+
+// The list comes newest first in pages of 20: read on only until the month is covered.
+async function loadShiftMonth(staff, ym, cache = { rows: [], more: true }) {
+  const key = month => month ? month.y * 12 + month.m : 0;
+  while (cache.more) {
+    const last = cache.rows.at(-1);
+    if (last && key(DateService.monthOf(shiftDay(last))) < key(ym)) break;
+    const page = await shiftRequest('list', staff, { before: last?.id });
+    cache.rows.push(...page.rows);
+    cache.more = page.more && page.rows.length > 0;
+  }
+  return shiftMonthSummary(cache.rows, ym);
+}
+
+// One line of worked hours in the salary windows; silent when nothing is recorded.
+async function showSalaryHours(staffId, ym) {
+  const box = document.getElementById('salary-hours');
+  if (!box || _isTeamGuest()) return;
+  const wanted = box.dataset.month = DateService.monthKey(ym);
+  box.textContent = '';
+  try {
+    const sum = await loadShiftMonth(staffId, ym);
+    if (!box.isConnected || box.dataset.month !== wanted || !sum.rows.length) return;
+    box.innerHTML = `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;line-height:1.9"><div>🕒 کارکرد تأییدشده ${DateService.monthLabel(ym)}: <b>${fa(sum.days)} روز · ${shiftDuration(sum.minutes)}</b></div>${shiftMonthNotes(sum).map(note => `<div style="color:var(--amber)">${note}</div>`).join('')}</div>`;
+  } catch { /* The payment window must work without the attendance report. */ }
 }
 
 async function refreshStaffShifts() {
@@ -25045,6 +25228,11 @@ function shiftPicture(source) {
   canvas.height = Math.round(h*scale);
   canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
   return canvas.toDataURL('image/jpeg',0.78);
+}
+
+function shiftFacesHtml(compare) {
+  const figure = (id, label) => `<figure style="margin:0;min-width:0;text-align:center"><img id="${id}" alt="${label}" style="display:block;width:100%;height:${compare?'240px':'auto'};max-height:300px;object-fit:contain;border-radius:12px;background:var(--bg3)"><figcaption style="font-size:12px;color:var(--text2)">${label}</figcaption></figure>`;
+  return `<div style="display:grid;grid-template-columns:repeat(${compare?2:1},minmax(0,1fr));gap:10px">${compare?figure('shift-portrait','عکس پروفایل'):''}${figure('shift-selfie','عکس شروع فعالیت')}</div>`;
 }
 
 async function saveStaffProfilePhoto(staffId, input) {
@@ -25106,11 +25294,65 @@ async function openStaffShifts(staff, before) {
     if (!guest) refreshStaffShifts();
     if (root.isConnected) back();
   }
-  async function detail(id) {
-    const row = await shiftRequest('detail',staff,{id});
+  async function report(ym, cache) {
+    const sum = await loadShiftMonth(staff, ym, cache);
     if (!root.isConnected) return;
-    root.innerHTML='<strong>'+shiftLabel(row)+'</strong><img alt="تصویر شروع فعالیت" style="width:100%;max-height:300px;object-fit:contain;border-radius:12px"><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
-    root.querySelector('img').src=row.selfie;
+    const stat = (label, value) => `<div style="background:var(--bg3);border-radius:12px;padding:12px;text-align:center"><div style="font-size:12px;color:var(--text2)">${label}</div><strong>${value}</strong></div>`;
+    root.innerHTML = `<strong>ساعت کار ${DateService.monthLabel(ym)}</strong>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${stat('روز حضور',fa(sum.days))}${stat('جمع ساعت تأییدشده',shiftDuration(sum.minutes))}</div>
+      ${shiftMonthNotes(sum).map(note=>`<small style="color:var(--amber)">${note}</small>`).join('')}
+      ${sum.rows.length?'':'<div style="color:var(--text2)">در این ماه فعالیتی ثبت نشده است.</div>'}`;
+    for (const row of sum.rows) {
+      const time = date => { const p=_timeZoneParts(new Date(date)); return fa(String(p.hour).padStart(2,'0'))+':'+fa(String(p.minute).padStart(2,'0')); };
+      const state = {pending:' · در انتظار بررسی',rejected:' · رد شده'}[row.decision] || '';
+      button(`${DateService.dayMonth(shiftDay(row))} · ${row.finished?`از ${time(row.started)} تا ${time(row.finished)} · ${shiftDuration(shiftMinutes(row))}${row.corrected?' · اصلاح مدیر':''}`:`از ${time(row.started)} · بدون پایان`}${state}`,()=>detail(row.id,()=>report(ym)));
+    }
+    button('ماه قبل',()=>report(DateService.shiftMonth(ym,-1),cache));
+    if (!DateService.sameMonth(ym,DateService.currentMonth())) button('ماه بعد',()=>report(DateService.shiftMonth(ym,1),cache));
+    button('بازگشت به فعالیت‌ها',back);
+  }
+  function correctFinish(row, goBack) {
+    const clock = date => { const p=_timeZoneParts(new Date(date)); return String(p.hour).padStart(2,'0')+':'+String(p.minute).padStart(2,'0'); };
+    const nextDay = !!row.finished && shiftDay(row)!==shiftDay({started:row.finished});
+    root.innerHTML=`<strong>${shiftLabel(row)}</strong>
+      <label>ساعت پایان<input class="form-input" id="shift-end-time" type="time" dir="ltr" value="${row.finished?clock(row.finished):''}"></label>
+      <label>روز پایان<select class="form-input" id="shift-end-day"><option value="0">همان روز شروع</option><option value="1"${nextDay?' selected':''}>روز بعد</option></select></label>
+      <div id="shift-end-info" role="status" style="color:var(--text2)"></div>
+      <small style="color:var(--text2)">ساعتی که پرسنل ثبت کرده نگه داشته می‌شود و خودش هم می‌بیند که مدیر آن را اصلاح کرده است.</small>`;
+    const at = () => shiftFinishAt(row.started,find('shift-end-time').value,Number(find('shift-end-day').value));
+    const preview = () => {
+      const finished=at();
+      find('shift-end-info').textContent=finished?(shiftFinishError(row.started,finished)||'مدت کار: '+shiftDuration(shiftMinutes({started:row.started,finished}))):'';
+    };
+    find('shift-end-time').oninput=find('shift-end-day').onchange=preview;
+    preview();
+    button('ذخیره ساعت پایان',async()=>{
+      const finished=at();
+      const error=shiftFinishError(row.started,finished);
+      if(error) throw Error(error);
+      await shiftRequest('setFinish',staff,{id:row.id,finished});
+      showToast('ساعت پایان ذخیره شد ✓','success');
+      refreshStaffShifts();
+      if(root.isConnected) await detail(row.id,goBack);
+    },true);
+    button('انصراف',()=>detail(row.id,goBack));
+  }
+  async function detail(id, goBack=back) {
+    // The comparison is only a help for the manager; without it the review still opens.
+    const [row, portrait] = await Promise.all([
+      shiftRequest('detail',staff,{id}),
+      guest ? null : shiftRequest('overview').then(({rows})=>rows.find(r=>String(r.staff)===String(staff))?.photo||'').catch(()=>null),
+    ]);
+    if (!root.isConnected) return;
+    root.innerHTML='<strong>'+shiftLabel(row)+'</strong><div id="shift-faces"></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
+    find('shift-faces').innerHTML=shiftFacesHtml(!!portrait);
+    if (row.corrected) find('shift-faces').insertAdjacentHTML('beforebegin','<small style="color:var(--amber)">ساعت پایان را مدیر اصلاح کرده است. '+(row.finished_original?'پایان ثبت‌شده پرسنل: '+DateService.fromInstantTime(row.finished_original):'پرسنل پایان ثبت نکرده بود.')+'</small>');
+    find('shift-selfie').src=row.selfie;
+    if (portrait) find('shift-portrait').src=portrait;
+    else if (portrait==='') {
+      find('shift-faces').insertAdjacentHTML('beforeend','<small style="color:var(--text2)">عکس پروفایل این پرسنل ثبت نشده است. با ثبت آن، اینجا کنار عکس شروع دیده می‌شود.</small>');
+      button('ثبت عکس پروفایل',()=>openStaffModal(Number(staff)));
+    }
     for (const file of JSON.parse(row.evidence||'[]')) {
       const el = document.createElement(file.data.startsWith('data:image/')?'img':file.data.startsWith('data:audio/')?'audio':'a');
       el.style.cssText='max-width:100%;border-radius:8px';
@@ -25129,7 +25371,8 @@ async function openStaffShifts(staff, before) {
       button('تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
       button('رد شروع',async()=>{if(await tpConfirm('شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
     }
-    button('بازگشت به فعالیت‌ها',back);
+    if (!guest && row.decision!=='rejected') button(row.finished?'اصلاح ساعت پایان':'ثبت پایان به‌جای پرسنل',()=>correctFinish(row,goBack));
+    button(goBack===back?'بازگشت به فعالیت‌ها':'بازگشت به گزارش ماه',goBack);
   }
   async function camera() {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('دوربین در این مرورگر در دسترس نیست');
@@ -25247,6 +25490,7 @@ async function openStaffShifts(staff, before) {
         },true);
       }
     }
+    if(!guest && rows.length) button('گزارش ساعت کار ماه',()=>report(DateService.currentMonth(),{rows:[],more:true}),true);
     root.append(rows.length?'سوابق و گزارش‌ها':'هنوز فعالیتی ثبت نشده است');
     rows.forEach(row=>button(shiftLabel(row),()=>detail(row.id)));
     if(more) button('فعالیت‌های قدیمی‌تر',()=>openStaffShifts(staff,rows.at(-1).id));
@@ -30852,6 +31096,7 @@ function _bindServerSyncLifecycleHandlers() {
       _flushPendingServerSyncKeepalive();
     } else {
       _refreshReminderPushRegistration();
+      _tpCloseDoneNotificationsSoon();
       void _flushPendingLocalWritesOnResume();
       _scheduleServerResumeSync();
     }
@@ -33839,6 +34084,49 @@ function _notify(title, options = {}) {
   }
 }
 
+// اعلان کار یا عادتی که انجام شده (روی این دستگاه یا دستگاه دیگر) از بالای گوشی جمع می‌شود.
+// بعد از هر ذخیره یا دریافت داده و با برگشتن به برنامه اجرا می‌شود؛ وقتی برنامه بسته است، سرور خبر می‌دهد (sw.js: dismiss).
+let _tpCloseDoneTimer = 0;
+function _tpCloseDoneNotificationsSoon() {
+  clearTimeout(_tpCloseDoneTimer);
+  _tpCloseDoneTimer = setTimeout(() => { _tpCloseDoneNotifications().catch(() => {}); }, 700);
+}
+
+function _tpNotificationScope() {
+  const ctx = _pushSubscriptionContext();
+  return `${ctx.ownerAccountId || _sbUser?.id || ''}|${ctx.workspaceId}`;
+}
+
+function _tpNotificationItemDone(kind, id, date) {
+  const shown = _jalaliKey(date || '');
+  if (kind === 'habit') {
+    return !!shown && (_db.habit_logs || []).some(log => log && log.done && String(log.habit_id) === String(id) && _jalaliKey(log.date) === shown);
+  }
+  const t = (_db.todos || []).find(x => String(x?.id) === String(id));
+  if (!t) return false; // شاید هنوز بار نشده؛ حذف‌شده را سرور می‌بندد
+  // کار تکراری بعد از تیک به نوبت بعد می‌رود.
+  return !!(t.done || t.archived || (shown && _jalaliKey(t.scheduled_date || t.scheduledDate || t.date_jalali) > shown));
+}
+
+async function _tpCloseDoneNotifications() {
+  if (!('serviceWorker' in navigator) || !('Notification' in window) || Notification.permission !== 'granted' || !_sbSession?.token) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg?.active) return;
+  const scope = _tpNotificationScope();
+  const tags = new Set();
+  (await reg.getNotifications()).forEach(n => {
+    const d = n.data || {};
+    if (d.kind === 'todo-group') {
+      (d.items || []).forEach(i => { if (i.scope === scope && _tpNotificationItemDone('todo', i.todoId, i.date)) tags.add('todo-' + i.todoId); });
+      return;
+    }
+    if (d.scope !== scope) return;
+    const habitId = d.kind === 'habit' ? (String(n.tag).match(/^habit-(?:custom-)?(.+)$/) || [])[1] : null;
+    if (habitId ? _tpNotificationItemDone('habit', habitId, d.date) : d.todoId && _tpNotificationItemDone('todo', d.todoId, d.date)) tags.add(n.tag);
+  });
+  if (tags.size) reg.active.postMessage({ type: 'DISMISS_NOTIFICATIONS', tags: [...tags], scope });
+}
+
 function _showTodoReminder(t) {
   // نوتیفیکیشن از طریق Service Worker (برای موبایل و دسکتاپ)
   _notify('⏰ ' + t.title, {
@@ -34182,15 +34470,18 @@ function _isMobilePushDevice() {
 }
 
 function _pushSubscriptionContext() {
+  // بستن بی‌صدا از سرور فقط در کروم و هم‌خانواده‌هایش؛ آیفون بعد از چند پیام بدون اعلان، اجازه را می‌گیرد.
+  const canDismiss = /Chrome\//.test(navigator.userAgent || '') && !_isIOSDeviceForPush();
   const teamSession = _teamAccessSession?.();
   if (teamSession?.ownerUserId) {
     return {
+      canDismiss,
       ownerAccountId: teamSession.ownerUserId,
       workspaceId: _normalizePushWorkspaceId(teamSession.accountId || teamSession.workspaceId),
       scope: 'team',
     };
   }
-  return { workspaceId: _normalizePushWorkspaceId(_currentAccountId()), scope: 'owner' };
+  return { workspaceId: _normalizePushWorkspaceId(_currentAccountId()), scope: 'owner', canDismiss };
 }
 
 function _isIOSDeviceForPush() {
@@ -34763,6 +35054,7 @@ function _saveStaffPass(staffId) {
   const pass = document.getElementById('new-staff-pass')?.value;
   if (!s || !pass || pass.length < 3) { showToast('رمز خیلی کوتاهه (حداقل ۳ کاراکتر)', 'error'); return; }
   s.role_password = pass;
+  _stampStaffEdit(s);
   _save();
   closeModal();
   showToast('رمز ذخیره شد ✓', 'success');

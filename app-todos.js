@@ -10374,7 +10374,17 @@ function _tpCustomerPickApply(t) {
 // یک‌جا نشان داده می‌شوند تا با یک دکمه student_id بگیرند.
 function _tpLinkCustomerCandidates() {
   if (typeof _sessCustomerNameMatcher !== 'function') return [];
-  const match = _sessCustomerNameMatcher();
+  // ۱۴۰۵/۱۰/۰۱: تطبیق اسم با همه‌ی مشتری‌ها برای هر عنوان کار گران است (هر رندر فهرست کارها ~۷۰ms)؛
+  // نتیجه‌ی هر عنوان تا وقتی فهرست مشتری‌ها عوض نشده (حداکثر ۶۰ ثانیه) روی خود تابع می‌ماند.
+  const st = _db.students || [];
+  const sig = st.length + '|' + (st.length ? String(st[st.length - 1]?.id) + String(st[0]?.id) : '');
+  let mc = _tpLinkCustomerCandidates._c;
+  if (!mc || mc.sig !== sig || Date.now() - mc.at > 60000) mc = _tpLinkCustomerCandidates._c = { sig, at: Date.now(), m: _sessCustomerNameMatcher(), map: new Map() };
+  const match = title => {
+    const k = String(title || '');
+    if (!mc.map.has(k)) mc.map.set(k, mc.m(k));
+    return mc.map.get(k);
+  };
   const out = [];
   (_db.todos || []).forEach(t => {
     if (!t || t.status === 'deleted' || t.deleted_at || t._deleted) return;
