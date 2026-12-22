@@ -226,8 +226,8 @@ test('nested knowledge hashes restore the same folder on phone and laptop', () =
   assert.match(appSource, /reset \|\| !_tpPartLoaded\(collection\)/);
   assert.match(appSource, /students: \['students'\]/);
   assert.match(appSource, /sessions: \['students', 'sessions'\]/);
-  assert.match(appSource, /await _ensureDocumentParts\(\['topics'\]\)/);
-  assert.match(appSource, /await _ensureDocumentParts\(\['key_events'\]\)/);
+  assert.match(appSource, /async function openTopics\([^)]*\) \{\s*try \{ await _ensureDocumentParts\(\['topics', 'key_events'\]\)/);
+  assert.match(appSource, /async function openKeyEvents\([^)]*\) \{\s*try \{ await _ensureDocumentParts\(\['topics', 'key_events'\]\)/);
 });
 
 test('knowledge items created on another device are merged even when local data looks newer', () => {

@@ -102,10 +102,18 @@ test('board drag starts only from the handle and respects RTL', () => {
 
 test('column header keeps every action, with archive last inside the ⋯ menu', () => {
   const render = slice(sessions, 'async function renderSessions(', 'function toggleKeySessionsPanel(');
-  for (const fn of ['openTopics', 'openKeyEvents', 'openSessionsSummary', 'openEvaluation', 'archiveStudent', 'openAddSessionGeneral', 'openStudentFollowups']) {
+  for (const fn of ['_sessOpenPrep', '_sessAddTodoForCustomer', 'openCustomerMessage', '_sessFinMenu', 'openCustomerNotes', 'openCustomerReviewMenu', 'archiveStudent', 'openAddSessionGeneral', 'openStudentFollowups']) {
     assert.match(render, new RegExp(fn + '\\('), fn);
   }
   const panel = slice(render, '<div class="scn-menu-panel">', '</details>');
+  assert.equal(panel.split('<button').length - 1, 7);
+  // گزینه‌های ادغام‌شده هنوز در دسترس‌اند.
+  const review = slice(sessions, 'function openCustomerReviewMenu(', 'function _sessFinAddPayment(');
+  for (const fn of ['openCustomerReview', 'openSessionsSummary', 'openEvaluation']) assert.ok(review.includes(fn + '('), fn);
+  const finance = slice(sessions, 'function _sessFinPopup(', 'async function _sessFinMenu(');
+  for (const fn of ['_sessFinAddPayment', '_sessFinNewSale', '_sessFinStatement']) assert.ok(finance.includes(fn + '('), fn);
+  assert.match(slice(app, 'async function openTopics(', 'function _topicPlainText('), /_customerNotesTabsHtml\('topics'/);
+  assert.match(slice(app, 'async function openKeyEvents(', 'async function saveKeyEvent('), /_customerNotesTabsHtml\('events'/);
   const lastButton = panel.lastIndexOf('<button');
   assert.match(panel.slice(lastButton), /archiveStudent\(/);
   // ۱۴۰۵/۰۹/۱۹: برچسب جمع‌وجور «N اقدام» در ردیف اطلاعات؛ «+ ثبت جلسه» دکمه‌ی اصلی ردیف دکمه‌ها.

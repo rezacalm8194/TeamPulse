@@ -398,6 +398,35 @@ function _sessFinPopup(ev,sid){
     <div class="sess-fin-note">${last}</div>
   </div>`,btns);
 }
+// «💰 مالی» در منوی ⋯ ستون: اول داده‌ی مالی کامل بار می‌شود، بعد همان پنجره‌ی مالی باز می‌شود.
+async function _sessFinMenu(ev,sid){
+  if(!_sessFinLoaded()){showToast('در حال آوردن اطلاعات مالی…','info');await _sessFinEnsureLoaded();}
+  if(_sessFinanceInfo(sid))return _sessFinPopup(ev,sid);
+  // بدون اینترنت مانده معلوم نیست، ولی ثبت دریافت و فروش باید ممکن بماند.
+  const id=Number(sid), st=((_db&&_db.students)||[]).find(x=>Number(x.id)===id)||{};
+  openModal(`💰 ${escapeHtml(`${st.name||''} ${st.lname||''}`.trim())}`,'<div class="sess-fin-note">مانده حساب الان بار نشد؛ اینترنت را بررسی کن.</div>',[
+    ...(_sessFinCanRecord()?[{label:'💳 ثبت دریافت',cls:'btn-primary',action:`_sessNewPayment(${id})`},{label:'🛒 فروش',cls:'btn-ghost',action:`_sessNewSale(${id})`}]:[]),
+    {label:'📑 صورتحساب',cls:'btn-ghost',action:`openStudentTransactions(${id})`}]);
+}
+// با باز شدن منو، وضعیت همان مشتری کنار «مالی» و «نکته‌های مهم» نوشته می‌شود.
+async function _sessMenuHints(menu){
+  const sid=Number(menu.closest('.session-column')?.dataset.studentId); if(!sid)return;
+  const set=(key,text)=>{const el=menu.querySelector(`[data-menu-hint="${key}"]`);if(el)el.textContent=text;};
+  const chip=document.createElement('div'); chip.innerHTML=_sessFinChipInner(sid);
+  set('fin',chip.textContent.trim());
+  try{await _ensureDocumentParts(['topics','key_events']);}catch(_){}
+  const n=_customerNoteCounts(sid); set('notes',n.topics+n.events?fa(n.topics+n.events):'');
+}
+// همه‌ی راه‌های نگاه به گذشته‌ی مشتری در یک پنجره
+function openCustomerReviewMenu(sid,displayName){
+  const nameArg=escapeAttr(displayName), plural=META.sessionPlural||'جلسات';
+  const row=(attrs,action,icon,title,note)=>`<button type="button" class="cust-review-row"${attrs} onclick="${action}"><span aria-hidden="true">${icon}</span><span><b>${title}</b><small>${note}</small></span></button>`;
+  openModal(`📊 مرور و ارزیابی — ${escapeHtml(displayName)}`,`<div class="cust-review-list">
+    ${_aiReviewAllowed()?row(` data-ai-text${_aiTextHidden()}`,`openCustomerReview(${Number(sid)})`,'✨',`مرور هوشمند ${plural}`,'قول‌های جامانده، موضوع‌های تکراری و فرصت فروش'):''}
+    ${row('',`openSessionsSummary(${Number(sid)}, ${nameArg})`,'📋',`خلاصه کل ${plural}`,'همه یادداشت‌ها پشت سر هم، با کپی متن')}
+    ${row('',`openEvaluation(${Number(sid)}, ${nameArg})`,'📊','ارزیابی عملکرد','امتیاز دوره‌ها و قدم‌های بعدی')}
+  </div>`,[{label:'بستن',cls:'btn-ghost',action:'closeModal()'}]);
+}
 function _sessFinAddPayment(){
   const c=window._sessFinCtx||{};closeModal();if(c.sid==null)return;
   // ثبت دریافت برای همین سررسید: بعد از ذخیره، همان یادآوری بسته می‌شود (_tpConsumeTargetReminderAfterPayment در app.js).
@@ -765,15 +794,11 @@ async function renderSessions(search = '') {
             <summary class="scn-menu-btn" title="گزینه‌های بیشتر" aria-label="گزینه‌های بیشتر برای ${escapeHtml(g.name)} ${escapeHtml(g.lname)}">⋯</summary>
             <div class="scn-menu-panel">
               <button type="button" onclick="_sessOpenPrep(event,${g.student_id},null)">📋 آمادگی ${META.sessionSingular||'جلسه'}</button>
-              ${_aiReviewAllowed() ? `<button type="button" data-ai-text${_aiTextHidden()} onclick="openCustomerReview(${g.student_id})">✨ مرور ${META.sessionPlural||'جلسات'}</button>` : ''}
-              ${_sessFinCanRecord() ? `<button type="button" onclick="_sessNewPayment(${g.student_id})">💳 دریافت جدید</button>
-              <button type="button" onclick="_sessNewSale(${g.student_id})">🛒 فروش جدید</button>` : ''}
-              <button type="button" onclick="openCustomerMessage(${g.student_id})">💬 پیام به این ${_entityWord()}</button>
-              <button type="button" onclick="_sessAddTodoForCustomer(${g.student_id})">✅ کار برای این ${_entityWord()}</button>
-              <button type="button" onclick="openTopics(${g.student_id}, ${_nameArg})">📌 موضوعات مهم</button>
-              <button type="button" onclick="openKeyEvents(${g.student_id}, ${_nameArg})">🌟 رویدادهای مهم</button>
-              <button type="button" onclick="openSessionsSummary(${g.student_id}, ${_nameArg})">📋 خلاصه کل ${META.sessionPlural||'جلسات'}</button>
-              <button type="button" onclick="openEvaluation(${g.student_id}, ${_nameArg})">📊 ارزیابی عملکرد</button>
+              <button type="button" onclick="_sessAddTodoForCustomer(${g.student_id})">✅ کار جدید</button>
+              <button type="button" onclick="openCustomerMessage(${g.student_id})">💬 پیام</button>
+              ${_sessFinCanSee() ? `<button type="button" onclick="_sessFinMenu(event,${g.student_id})">💰 مالی<small data-menu-hint="fin"></small></button>` : ''}
+              <button type="button" onclick="openCustomerNotes(${g.student_id}, ${_nameArg})">📌 نکته‌های مهم<small data-menu-hint="notes"></small></button>
+              <button type="button" onclick="openCustomerReviewMenu(${g.student_id}, ${_nameArg})">📊 مرور و ارزیابی</button>
               <button type="button" class="scn-menu-danger" onclick="archiveStudent(${g.student_id}, ${_nameArg})">📦 بایگانی این ${_entityWord()}</button>
             </div>
           </details>
@@ -1005,6 +1030,10 @@ if (!window._tpSessionsMenuCloserBound) {
     closeMenus(menu);
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
+  // toggle حباب نمی‌شود؛ باید در مرحله‌ی capture گرفته شود.
+  document.addEventListener('toggle', (e) => {
+    if (e.target.open && e.target.matches?.('details.scn-menu')) _sessMenuHints(e.target).catch(() => {});
+  }, true);
 }
 
 

@@ -524,6 +524,7 @@
     'اقدام‌باز': 'Open action', 'موعدگذشته': 'Past due', 'بی‌جلسهٔ‌ماه': 'No session this month', 'نوبت ها': 'Appointments',
     'ثبت نوبت': 'New appointment', '+ ثبت نوبت': '+ New appointment', '+ نوبت': '+ Appointment', 'افزودن مشتری': 'Add client',
     '+ افزودن مشتری': '+ Add client', 'هنوز نوبتی ثبت نشده': 'No appointments yet', 'جستجوی مشتری...': 'Search clients…',
+    'نکته‌های مهم': 'Key notes', 'مرور و ارزیابی': 'Review', 'مالی': 'Finance', 'پیام': 'Message', 'موضوعات': 'Topics', 'رویدادها و یادآوری': 'Events & reminders',
     'موضوعات مهم': 'Key topics', 'رویدادهای مهم': 'Key events', 'خلاصه کل جلسات': 'All sessions summary',
     'ارزیابی عملکرد': 'Performance review', 'نکات مهم و کلیدی': 'Key notes', 'همه ستون‌ها': 'All columns',
     'فیلتر بورد جلسات': 'Session board filter', 'تعداد جلسات': 'Session count', 'مشاهده اقدامات باز': 'View open actions',
