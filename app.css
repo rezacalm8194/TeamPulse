@@ -9861,3 +9861,49 @@ button.sup-kpi-card:hover, .sup-kpi-card.is-active { border-color: var(--primary
 .my-page-ack .btn{inline-size:100%;justify-content:center;min-block-size:46px}
 .my-page-ack small{display:block;margin-block-start:8px;color:var(--text2);line-height:1.8}
 .staff-invite-link{background:none;border:0;padding-block:4px;padding-inline:0;font:inherit;font-size:12px;color:var(--accent2);cursor:pointer;text-align:start}
+
+/* ── Collapsible Staff Payroll Hub (History + Trend) ── */
+.staff-pay-hub{overflow:hidden}
+.staff-pay-hub-head{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px;padding-inline:18px;cursor:pointer;user-select:none;transition:background .18s ease}
+.staff-pay-hub-head::-webkit-details-marker{display:none}
+.staff-pay-hub-head:hover{background:rgba(124,106,247,.06)}
+.staff-pay-hub[open] .staff-pay-hub-head{border-bottom:1px solid var(--border)}
+.staff-pay-hub-preview{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.staff-pay-spark{width:86px;height:26px;display:block;overflow:visible}
+.staff-pay-delta{font-size:11px;font-weight:700;padding-block:3px;padding-inline:8px;border-radius:999px;background:var(--bg3);color:var(--text2);white-space:nowrap}
+.staff-pay-delta.is-up{background:rgba(62,207,142,.14);color:var(--green)}
+.staff-pay-delta.is-down{background:rgba(248,113,113,.14);color:var(--red)}
+.staff-pay-hub-chev{font-size:14px;color:var(--text3);transition:transform .2s ease;display:inline-block}
+.staff-pay-hub[open] .staff-pay-hub-chev{transform:rotate(180deg);color:var(--accent2)}
+.staff-pay-hub-body{padding-block:14px;padding-inline:16px}
+.staff-pay-hub-tabs{display:inline-flex;gap:6px;padding:4px;border-radius:11px;background:var(--bg3);border:1px solid var(--border);margin-bottom:14px;flex-wrap:wrap}
+.staff-pay-hub-tab{border:0;background:transparent;color:var(--text2);font-family:var(--font);font-size:12px;font-weight:600;padding-block:7px;padding-inline:14px;border-radius:8px;cursor:pointer;transition:all .16s ease}
+.staff-pay-hub-tab.is-active{background:var(--accent);color:#fff;box-shadow:0 2px 10px rgba(124,106,247,.28)}
+.staff-trend-pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.staff-trend-pill{border:1px solid var(--border2);background:var(--bg3);color:var(--text2);font-family:var(--font);font-size:11.5px;font-weight:600;padding-block:5px;padding-inline:12px;border-radius:999px;cursor:pointer;transition:all .15s ease}
+.staff-trend-pill:hover{border-color:var(--accent2);color:var(--text)}
+.staff-trend-pill.is-active{background:rgba(124,106,247,.16);border-color:var(--accent);color:var(--accent2)}
+.staff-team-trend-card{display:grid;gap:12px}
+.staff-team-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.staff-team-kpi{background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding-block:11px;padding-inline:13px;display:grid;gap:4px}
+.staff-team-kpi .k-lbl{font-size:11px;color:var(--text3)}
+.staff-team-kpi .k-val{font-size:15px;font-weight:800;color:var(--text)}
+.staff-team-kpi .k-val small{font-size:11px;font-weight:500;color:var(--text2)}
+.staff-team-kpi .k-val.is-up{color:var(--green)}
+.staff-team-kpi .k-val.is-down{color:var(--red)}
+.staff-team-kpi .k-sub{font-size:11px;color:var(--text2)}
+.staff-team-chart-wrap{background:var(--bg3);border:1px solid var(--border);border-radius:14px;padding-block:12px;padding-inline:14px}
+.staff-team-chart{width:100%;height:auto;max-height:200px;display:block}
+.staff-team-chart-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--text3)}
+.staff-team-chart-legend span{display:inline-flex;align-items:center;gap:6px}
+.staff-team-chart-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.staff-team-chart-legend i.is-dash{width:16px;height:0;border-top:2px dashed var(--border2);border-radius:0}
+.staff-pay-history-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.staff-pay-history-filter{max-width:220px;height:34px;font-size:12px}
+.staff-pay-history-count{font-size:11.5px;color:var(--text3);margin-inline-start:auto}
+.staff-pay-history-foot{display:flex;justify-content:center;padding-block:10px}
+@media (max-width:640px){
+  .staff-pay-hub-head{padding-block:12px;padding-inline:12px;flex-wrap:wrap}
+  .staff-team-kpis{grid-template-columns:1fr}
+  .staff-pay-spark{width:68px;height:22px}
+}
