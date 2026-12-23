@@ -3739,6 +3739,34 @@ function accountCustomerTopbarHtml(tab, search = '') {
 }
 
 
+// داده‌ی کامل روی دستگاه هست: همان لحظه نشان بده، پشت صحنه از سرور بگیر و فقط اگر
+// چیزی عوض شده بود دوباره بکش. در غیر این صورت مثل قبل تا رسیدن همه‌ی داده صبر کن.
+// true یعنی صفحه فعلاً از روی دستگاه است.
+async function _ensurePaymentsTabParts(tab, keys) {
+  const token = (window._paymentsPaintToken = (window._paymentsPaintToken || 0) + 1);
+  if (keys.every(key => _businessPartCompleteAndFresh(key))) return false;
+  if (!_tpLocalPartsWhole(keys)) { await _ensureCompleteBusinessParts(keys); return false; }
+  const view = _currentSalesView();
+  const seq = window._tpBusinessChangeSeq || 0;
+  const mine = () => token === window._paymentsPaintToken && currentPage === 'payments' && _paymentsTab === tab && _currentSalesView() === view;
+  let waits = 0;
+  const settle = () => {
+    if (!mine()) return;
+    document.querySelectorAll('.payments-syncing').forEach(el => el.remove());
+    if ((window._tpBusinessChangeSeq || 0) === seq) return;
+    // فرم یا منوی باز بسته نشود؛ با بسته شدنش صفحه خودش تازه می‌شود.
+    if ((document.body.classList.contains('modal-open') || document.querySelector('#content .open')) && waits++ < 40) { setTimeout(settle, 1500); return; }
+    return renderPayments(currentStudentAccountSearch());
+  };
+  // بعد از کشیده شدن صفحه شروع شود تا دریافت، نمایش اول را کند نکند.
+  setTimeout(() => _ensureCompleteBusinessParts(keys).then(settle, () => {
+    if (mine()) document.querySelectorAll('.payments-syncing').forEach(el => el.remove());
+  }), 60);
+  return true;
+}
+function _paymentsSyncingHtml(syncing) {
+  return syncing ? '<div class="payments-syncing" role="status">در حال به‌روزرسانی…</div>' : '';
+}
 async function renderPayments(search = '') {
   if (_paymentsTab === 'cheques') {
     if (_teamPerm('payments')) return renderChequeQueue();
@@ -3751,13 +3779,13 @@ async function renderPayments(search = '') {
 
   updateTopbarActions(accountCustomerTopbarHtml(tab, search));
 
+  let syncing = false;
   if (tab === 'payments') {
-    await _ensureCompleteBusinessParts(['students', 'payments', 'financial_accounts']);
-    if (_moduleEnabled('invoices')) await _ensureCompleteBusinessParts(['packages', 'invoices']);
+    syncing = await _ensurePaymentsTabParts(tab, ['students', 'payments', 'financial_accounts', ...(_moduleEnabled('invoices') ? ['packages', 'invoices'] : [])]);
   } else if (tab === 'purchases' && _currentSalesView() === 'invoices') {
-    await _ensureCompleteBusinessParts(['students', 'packages', 'payments', 'invoices']);
+    syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages', 'payments', 'invoices']);
   } else if (tab === 'purchases') {
-    await _ensureCompleteBusinessParts(['students', 'packages']);
+    syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages']);
   } else if (tab === 'reminders') {
     await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
     _reconcileOverdueRemindersForSettledCustomers();
@@ -3778,7 +3806,7 @@ async function renderPayments(search = '') {
   }
 
   if (tab === 'purchases' && _currentSalesView() === 'invoices') {
-    setContent(accountCustomerTabsHtml(tab, search) + invoiceListHtml(search, await window.api.packages.getAll()));
+    setContent(accountCustomerTabsHtml(tab, search) + invoiceListHtml(search, await window.api.packages.getAll()) + _paymentsSyncingHtml(syncing));
   } else if (tab === 'purchases') {
     let packages = await window.api.packages.getAll();
     // With the invoice module on, invoices have their own view and are left out here.
@@ -3846,6 +3874,7 @@ async function renderPayments(search = '') {
     const packagePaging = _businessPagingState('packages');
     const morePackages = (purchaseSlice.remaining > 0 || packagePaging.done) ? '' :
       '<button class="todo-show-more" onclick="_loadMoreBusiness(\'packages\')">دریافت فروش‌های بیشتر</button>';
+    html += _paymentsSyncingHtml(syncing);
     setContent(html + morePackages);
 
   } else if (tab === 'payments') {
@@ -3915,6 +3944,7 @@ async function renderPayments(search = '') {
     const paymentPaging = _businessPagingState('payments');
     const morePayments = (paymentSlice.remaining > 0 || paymentPaging.done) ? '' :
       '<button class="todo-show-more" onclick="_loadMoreBusiness(\'payments\')">دریافت دریافت‌های بیشتر</button>';
+    html += _paymentsSyncingHtml(syncing);
     setContent(html + morePayments);
     // پرداخت‌هایی که مشتری‌ها در تیم‌پالس اعلام کرده‌اند (app-partylinks.js)
     try {

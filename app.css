@@ -10069,3 +10069,9 @@ summary.stock-candidates-title{cursor:pointer;margin-block-end:0;padding-block:6
   .tp-cal-head { gap: 3px; }
   .tp-cal-nav .tp-cal-title { min-width: 0; padding-inline: 2px; font-size: 14px; }
 }
+.payments-syncing {
+  position: fixed; z-index: 40; pointer-events: none;
+  inset-block-start: calc(64px + env(safe-area-inset-top, 0px)); inset-inline: 0;
+  width: max-content; margin-inline: auto; padding: 4px 12px; border-radius: 999px;
+  background: var(--bg3); border: 1px solid var(--border); color: var(--text2); font-size: 11px;
+}
