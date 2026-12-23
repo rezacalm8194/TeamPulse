@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp343f0034cc';
+const TP_ASSET_V = 'tp57761827f6';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1235,6 +1235,17 @@ const DEFAULT_AUTOMATION = { stale_lead:true, session_followup:false, package_du
 // ۱۴۰۵/۰۹/۱۹: پیش‌فرض قدیمی شغل «فروشگاه» برای بخش جلسات «خرید / خریدها» بود و با «ثبت خرید / تاریخچه خریدها»ی
 // واقعی (مالی) قاطی می‌شد. حساب‌هایی که هنوز دقیقاً همان پیش‌فرض را دارند «مراجعه / مراجعه‌ها» نمایش داده می‌شوند.
 // فقط نمایش است؛ داده‌ی حساب دست نمی‌خورد تا صاحب حساب در تنظیمات ذخیره کند.
+// Accounts made before the name was used show the first part of the email as the business title.
+function _emailTitle(user = _sbUser) {
+  return String(user?.email || '').split('@')[0];
+}
+function _defaultBusinessTitle(user = _sbUser) {
+  return String(user?.name || '').trim() || _emailTitle(user);
+}
+function _metaWithRealTitle(meta) {
+  const email = _emailTitle();
+  return email && meta?.appTitle === email && !_teamAccessSession() ? { ...meta, appTitle: _defaultBusinessTitle() } : meta;
+}
 function _metaLegacyTerms(m) {
   if (!m || typeof m !== 'object') return m;
   if (String(m.sessionSingular || '').trim() === 'خرید' && String(m.sessionPlural || '').trim() === 'خریدها') {
@@ -5192,8 +5203,8 @@ window.api = {
   openExternal: (url)=>{ window.open(url,'_blank','noopener,noreferrer'); return _P(true); },
 
   meta: {
-    get: ()=>_P(_metaLegacyTerms({..._db.meta})),
-    update: (p)=>{ _db.meta={..._db.meta,...p}; _save(); return _P({..._db.meta}); },
+    get: ()=>_P(_metaWithRealTitle(_metaLegacyTerms({..._db.meta}))),
+    update: (p)=>{ _db.meta={..._db.meta,...p}; _save(); return _P(_metaWithRealTitle({..._db.meta})); },
     currencies: ()=>_P([..._ALL_CURRENCIES]),
   },
 
@@ -14225,10 +14236,20 @@ function studentAccountNameCellHtml(s, i) {
             </div>
           </div>`;
 }
+// A new account has no customer to «find»: show how to add the first one instead.
+function _noCustomersYet() {
+  return !(_db.students || []).some(s => s && !s.archived) && _teamCanWriteOwnerStudents();
+}
+function _firstCustomerHtml() {
+  return `<div class="empty"><span>👥</span><div class="first-customer"><strong>اولین ${_entityWord()} را اضافه کن</strong>
+    جلسه‌ها، خریدها و پرداخت‌های هر نفر در پرونده خودش جمع می‌شود. اگر فهرستت در اکسل است، همه را یک‌باره وارد کن.
+    <div class="first-customer-actions"><button type="button" class="btn btn-primary" onclick="openStudentModal()">+ افزودن اولین ${_entityWord()}</button>${_teamCan('archive')
+      ? '<button type="button" class="btn btn-ghost" onclick="openArchiveImport(\'customer\')">📥 ورود از اکسل</button>' : ''}</div></div></div>`;
+}
 function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false, extraColumns = [] } = {}) {
   const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0);
   if (filtered.length === 0) {
-    return `<tr><td colspan="${colSpan}"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></td></tr>`;
+    return `<tr><td colspan="${colSpan}">${_noCustomersYet() ? _firstCustomerHtml() : `<div class="empty"><span>👤</span>${_entityWord()} پیدا نشد</div>`}</td></tr>`;
   }
   const canAddSession = !accountBalanceView && _moduleEnabled('sessions') && _teamPerm('sessions');
   return filtered.map((s, i) => {
@@ -14253,7 +14274,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
 }
 function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { accountBalanceView = false, extraColumns = [] } = {}) {
   if (filtered.length === 0) {
-    return `<div class="mstu-list"><div class="empty"><span>👤</span>${_entityWord()}‌ای یافت نشد</div></div>`;
+    return `<div class="mstu-list">${_noCustomersYet() ? _firstCustomerHtml() : `<div class="empty"><span>👤</span>${_entityWord()} پیدا نشد</div>`}</div>`;
   }
   const canAddSession = !accountBalanceView && _moduleEnabled('sessions') && _teamPerm('sessions');
   return `<div class="mstu-list">${filtered.map((s, i) => {
@@ -26266,7 +26287,7 @@ function _bnNavSvgMarkup(page) {
 }
 
 function _applyHydratedWorkspaceMeta() {
-  META = _metaLegacyTerms({ ...DEFAULT_META, ..._db.meta });
+  META = _metaWithRealTitle(_metaLegacyTerms({ ...DEFAULT_META, ..._db.meta }));
   applyMetaToUI();
   _applyTeamAccessToNav();
   updateAccountDisplay();
@@ -26276,7 +26297,7 @@ function _applyHydratedWorkspaceMeta() {
 function _readLocalMetaForBoot() {
   try {
     if (typeof _db !== 'undefined' && _db && _db.meta) {
-      META = _metaLegacyTerms({ ...DEFAULT_META, ...(typeof META === 'object' ? META : {}), ..._db.meta });
+      META = _metaWithRealTitle(_metaLegacyTerms({ ...DEFAULT_META, ...(typeof META === 'object' ? META : {}), ..._db.meta }));
       return;
     }
     const key = window._activeDBKey || (typeof DB_KEY !== 'undefined' ? DB_KEY : '');
@@ -26284,7 +26305,7 @@ function _readLocalMetaForBoot() {
     const raw = localStorage.getItem(key);
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.meta) META = _metaLegacyTerms({ ...DEFAULT_META, ...parsed.meta });
+    if (parsed && parsed.meta) META = _metaWithRealTitle(_metaLegacyTerms({ ...DEFAULT_META, ...parsed.meta }));
   } catch (e) {}
 }
 
@@ -32644,7 +32665,7 @@ async function _authOnSuccess() {
 
   if (isNewUser) {
     // واقعاً اولین بار — setup wizard نشون بده
-    const emailName = _sbUser.email.split('@')[0];
+    const emailName = _defaultBusinessTitle();
     const loc = typeof _detectUserLocale === 'function' ? _detectUserLocale() : {};
     _db.meta = {
       ..._db.meta,
@@ -32662,8 +32683,7 @@ async function _authOnSuccess() {
     // از سرور، بالای صفحه چند لحظه اسم/ایمیل پرسنل به‌جای نام کسب‌وکار کارفرما نشان داده
     // می‌شود. پس برای دسترسی هم‌تیمی صبر می‌کنیم تا دادهٔ واقعی از سرور برسد.
     if (!_teamAccessSession() && (!_db.meta?.appTitle || _db.meta.appTitle === 'TeamPulse')) {
-      const emailName = _sbUser.email.split('@')[0];
-      _db.meta = { ..._db.meta, appTitle: emailName };
+      _db.meta = { ..._db.meta, appTitle: _defaultBusinessTitle() };
       _save(false);
     }
   }

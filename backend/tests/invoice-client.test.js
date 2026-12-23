@@ -129,7 +129,7 @@ test('first server hydration replaces job names and modules for both owner and s
       META: { entitySingular: 'Old', modules: { invoices: false } },
       DEFAULT_META: { entitySingular: 'Default', appLanguage: 'fa' },
       _db: { meta: { jobId: 'shop', entitySingular: 'مشتری', sessionSingular: 'مراجعه', modules: { invoices: true } } },
-      _metaLegacyTerms: value => value, _canAutoRefresh: opts => opts.allowTodoList,
+      _metaLegacyTerms: value => value, _metaWithRealTitle: value => value, _canAutoRefresh: opts => opts.allowTodoList,
       applyMetaToUI: () => { calls.push('meta'); assert.equal(context.META.entitySingular, 'مشتری'); },
       _applyTeamAccessToNav: () => calls.push(role),
       updateAccountDisplay: () => calls.push('account'),
