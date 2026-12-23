@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpb134b0369e';
+const TP_ASSET_V = 'tp117c8cf896';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -5335,9 +5335,9 @@ window.api = {
     bulkArchiveAction: (p)=>{
       const ids=new Set((p?.ids||[]).map(Number));
       const touchedAt=new Date().toISOString();
-      if(p?.action==='convert')_db.students.forEach(s=>{if(ids.has(Number(s.id))){const wasArchived=!!s.archived;if(s.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=touchedAt;s.archived=false;s.last_activity_at=touchedAt;s.updated_at=touchedAt;if(wasArchived)_automationOnConvertToCustomer(s);}});
-      if(p?.action==='category')_db.students.forEach(s=>{if(ids.has(Number(s.id))){s.customer_category=String(p.value||'شخصی');s.updated_at=touchedAt;}});
-      if(p?.action==='status')_db.students.forEach(s=>{if(ids.has(Number(s.id))){const next=String(p.value||'');s.relationship_status=next;if(next==='ناموفق'){if(p.loss_reason!==undefined)s.loss_reason=String(p.loss_reason||'').trim().slice(0,200);}else s.loss_reason='';s.last_activity_at=touchedAt;s.updated_at=touchedAt;}});
+      if(p?.action==='convert')_db.students.forEach(s=>{if(ids.has(Number(s.id))){const before=_studentBeforeEdit(s);const wasArchived=!!s.archived;if(s.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=touchedAt;s.archived=false;s.last_activity_at=touchedAt;s.updated_at=touchedAt;_stampStudentEdit(s,before);if(wasArchived)_automationOnConvertToCustomer(s);}});
+      if(p?.action==='category')_db.students.forEach(s=>{if(ids.has(Number(s.id))){const before=_studentBeforeEdit(s);s.customer_category=String(p.value||'شخصی');s.updated_at=touchedAt;_stampStudentEdit(s,before);}});
+      if(p?.action==='status')_db.students.forEach(s=>{if(ids.has(Number(s.id))){const before=_studentBeforeEdit(s);const next=String(p.value||'');s.relationship_status=next;if(next==='ناموفق'){if(p.loss_reason!==undefined)s.loss_reason=String(p.loss_reason||'').trim().slice(0,200);}else s.loss_reason='';s.last_activity_at=touchedAt;s.updated_at=touchedAt;_stampStudentEdit(s,before);}});
       if(p?.action==='delete'){
         const deleteIds=[...ids];
         _recordStudentAndRelatedDeletions(deleteIds);
@@ -5352,7 +5352,7 @@ window.api = {
       }
       _save(true,{urgent:true});return _P({ok:true,count:ids.size});
     },
-    setArchived: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const wasArchived=!!s.archived;if(s.archived&&!p.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=new Date().toISOString();s.archived=!!p.archived;s.last_activity_at=new Date().toISOString();s.updated_at=s.last_activity_at;if(wasArchived&&!p.archived)_automationOnConvertToCustomer(s);_queueStudentRow(s);_save(true,{urgent:true});} return _P({ok:true}); },
+    setArchived: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const before=_studentBeforeEdit(s);const wasArchived=!!s.archived;if(s.archived&&!p.archived&&!s.converted_from_archive_at)s.converted_from_archive_at=new Date().toISOString();s.archived=!!p.archived;s.last_activity_at=new Date().toISOString();s.updated_at=s.last_activity_at;_stampStudentEdit(s,before);if(wasArchived&&!p.archived)_automationOnConvertToCustomer(s);_queueStudentRow(s);_save(true,{urgent:true});} return _P({ok:true}); },
     // ورود اکسل با «به‌روز کن» (۱۴۰۵/۰۹/۱۹): فقط افراد بایگانی‌شده؛ فقط مقدارهای پُر جایگزین می‌شوند.
     updateArchivedFromImport: (payload)=>{
       const items=Array.isArray(payload?.items)?payload.items:[];
@@ -5362,6 +5362,7 @@ window.api = {
       items.forEach(({id,row})=>{
         const s=_db.students.find(x=>Number(x.id)===Number(id));
         if(!s||!s.archived||!row)return;
+        const before=_studentBeforeEdit(s);
         const set=(field,value)=>{value=String(value??'').trim();if(value)s[field]=value;};
         ['name','lname','organization_name','customer_category','relationship_status'].forEach(f=>set(f,row[f]));
         if(_tpPhoneCanonical(row.phone))s.phone=_tpPhoneCanonical(row.phone);
@@ -5370,7 +5371,7 @@ window.api = {
         if(String(row.description||'').trim()){s.description=String(row.description).trim();s.address=s.description;}
         const data={...(s.archive_data||{})};
         Object.entries(row.archive_data||{}).forEach(([k,v])=>{if(String(v??'').trim())data[k]=String(v).trim();});
-        s.archive_data=data;s.updated_at=touchedAt;
+        s.archive_data=data;s.updated_at=touchedAt;_stampStudentEdit(s,before);
         if(s.customer_category&&!_db.archive_categories.includes(s.customer_category))_db.archive_categories.push(s.customer_category);
         if(s.relationship_status&&!_db.archive_relationship_statuses.includes(s.relationship_status))_db.archive_relationship_statuses.push(s.relationship_status);
         count++;
@@ -5402,7 +5403,8 @@ window.api = {
         const before={},after={};
         Object.keys(next).forEach(f=>{if(JSON.stringify(s[f]??'')!==JSON.stringify(next[f])){before[f]=JSON.parse(JSON.stringify(s[f]??''));after[f]=JSON.parse(JSON.stringify(next[f]));}});
         if(!Object.keys(after).length)return;
-        Object.assign(s,next,{updated_at:touchedAt});
+        const rowBefore=_studentBeforeEdit(s);
+        Object.assign(s,next,{updated_at:touchedAt});_stampStudentEdit(s,rowBefore);
         if(s.customer_category&&!_db.archive_categories.includes(s.customer_category))_db.archive_categories.push(s.customer_category);
         changes.push({id:s.id,before,after});
       });
@@ -5428,7 +5430,7 @@ window.api = {
       });
       _save(true,{urgent:true}); return _P({ok:true,count:added.length,ids:added.map(s=>s.id)});
     },
-    setFamily: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){s.family_id=p.family_id;s.updated_at=new Date().toISOString();_queueStudentRow(s);_save();} return _P({ok:true}); },
+    setFamily: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const before=_studentBeforeEdit(s);s.family_id=p.family_id;s.updated_at=new Date().toISOString();_stampStudentEdit(s,before);_queueStudentRow(s);_save();} return _P({ok:true}); },
     add: (p)=>{
       const id=_nextId('students');
       const description=p.description||p.address||p.main_need||'';
@@ -5451,6 +5453,7 @@ window.api = {
     },
     update: (p)=>{
       const s=_db.students.find(x=>x.id===p.id); if(!s)return _P({ok:false});
+      const before = _studentBeforeEdit(s);
       if (p.supplierProfile === true || (Object.keys(p).length > 1 &&
           Object.keys(p).every(key => ['id', 'is_supplier', 'supplier_archived'].includes(key)))) {
         // Supplier-only edits never enter the customer form's package replacement path.
@@ -5466,6 +5469,7 @@ window.api = {
           if (typeof p.is_client === 'boolean') s.is_client = p.is_client;
         }
         s.updated_at = new Date().toISOString();
+        _stampStudentEdit(s, before);
         _queueStudentRow(s);
         _save(true, { urgent: true });
         return _P({ok:true});
@@ -5475,7 +5479,7 @@ window.api = {
         const pin=String(p.pinned_note||'').trim().slice(0,500);
         if(pin!==(s.pinned_note||'')){s.pinned_note=pin;s.pinned_note_updated_at=noteAt;s.updated_at=noteAt;}
         // A pin-only patch must never enter the full form/package replacement path.
-        if(Object.keys(p).every(k=>['id','pinned_note'].includes(k))){_queueStudentRow(s);_save(true,{urgent:true});return _P({ok:true});}
+        if(Object.keys(p).every(k=>['id','pinned_note'].includes(k))){_stampStudentEdit(s,before);_queueStudentRow(s);_save(true,{urgent:true});return _P({ok:true});}
       }
       if(p.note!==undefined&&p.note!==(s.note||''))s.note_updated_at=noteAt;
       const description=p.description??p.address??p.main_need??s.description??s.address??s.main_need??'';
@@ -5486,9 +5490,11 @@ window.api = {
       else if(p.relationship_status!==undefined&&nextStatus!=='ناموفق')s.loss_reason='';
       const roles = _partyRoles({ is_supplier: p.is_supplier ?? s.is_supplier, is_client: p.is_client ?? s.is_client });
       Object.assign(s,{name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:p.email!==undefined?String(p.email||'').trim().toLowerCase():(s.email||''),date_jalali:p.date||s.date_jalali,customer_category:p.customer_category||'',referral_source:p.referral_source??s.referral_source??'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:nextStatus,archive_data:p.archive_data??s.archive_data??{},note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:p.supplier_category??s.supplier_category??'',payment_terms:p.payment_terms??s.payment_terms??'',supplier_rating:p.supplier_rating??s.supplier_rating??0,supplier_note:p.supplier_note??s.supplier_note??'',contact_name:String(p.contact_name??s.contact_name??'').trim().slice(0,120),updated_at:new Date().toISOString()});
+      _stampStudentEdit(s,before);
       _queueStudentRow(s);
       const selectedPackages = p.packages || [];
-      const selectedIds = new Set(selectedPackages.filter(pkg=>pkg.id).map(pkg=>String(pkg.id)));
+      // keep_package_ids: purchases the form did not touch; they stay exactly as they are.
+      const selectedIds = new Set([...selectedPackages.filter(pkg=>pkg.id).map(pkg=>pkg.id),...(p.keep_package_ids||[])].map(String));
       const removedPackageIds = _db.packages
         .filter(pkg=>pkg.student_id===s.id&&!pkg.invoice_id&&!selectedIds.has(String(pkg.id)))
         .map(pkg=>pkg.id);
@@ -10043,7 +10049,73 @@ function _businessPagingState(collection) {
 function _businessRowTimestamp(row) {
   return Date.parse(row?.updated_at || row?.created_at || '') || 0;
 }
-function _mergeIdList(localList, remoteList, idKey = 'id') {
+// Two people can edit different fields of one customer at once. Each edit records when a field
+// changed (field_times, server clock); copies are then merged field by field, not as a whole row.
+// Same function as backend/utils/studentMerge.js; student-field-merge.test.js keeps them equal.
+function _mergeStudentRows(first, second) {
+  if (!first || !second) return first || second;
+  const time = row => Date.parse(row.updated_at || row.created_at || '') || 0;
+  const newer = time(second) >= time(first) ? second : first;
+  const older = newer === second ? first : second;
+  const newTimes = newer.field_times || {};
+  const oldTimes = older.field_times || {};
+  const out = { ...newer };
+  const times = { ...oldTimes, ...newTimes };
+  const extra = { ...(newer.archive_data || {}) };
+  let extraChanged = false;
+  for (const key of Object.keys(oldTimes)) {
+    if (!((Number(oldTimes[key]) || 0) > (Number(newTimes[key]) || 0))) continue;
+    times[key] = oldTimes[key];
+    if (key.startsWith('archive_data.')) {
+      const name = key.slice(13);
+      extra[name] = older.archive_data?.[name] ?? '';
+      extraChanged = true;
+    } else if (older[key] === undefined) delete out[key];
+    else out[key] = older[key];
+  }
+  if (extraChanged) out.archive_data = extra;
+  if (Object.keys(times).length) out.field_times = times;
+  // Contact history is only ever added to: keep the entries of both copies.
+  const history = [newer.contact_history, older.contact_history].map(list => Array.isArray(list) ? list : []);
+  const entryKey = entry => [entry?.at, entry?.type, entry?.result, entry?.note].join('|');
+  const known = new Set(history[0].map(entryKey));
+  const missing = history[1].filter(entry => !known.has(entryKey(entry)));
+  if (missing.length) {
+    out.contact_history = [...history[0], ...missing]
+      .sort((a, b) => String(b?.at || '').localeCompare(String(a?.at || '')));
+  }
+  const plain = row => JSON.stringify(Object.keys(row).sort().map(key =>
+    [key, key === 'field_times' || key === 'archive_data' ? Object.entries(row[key] || {}).sort() : row[key]]));
+  if (plain(out) === plain(newer)) return newer;
+  // Newer than both copies, so every device takes the merged row.
+  out.updated_at = new Date(Math.max(time(newer), time(older)) + 1).toISOString();
+  return out;
+}
+const _STUDENT_UNSTAMPED_FIELDS = new Set(['id', 'updated_at', 'created_at', 'field_times', 'contact_history', 'wallet', 'wallet_base']);
+function _studentBeforeEdit(s) {
+  return s ? _cloneData(s) : null;
+}
+// Call after changing a customer row and before queueing or saving it.
+function _stampStudentEdit(s, before) {
+  if (!s || !before) return;
+  const text = value => value == null || value === false ? '""' : JSON.stringify(value);
+  const now = _tpLocalEditTime(Date.now());
+  const times = { ...(s.field_times || {}) };
+  let changed = false;
+  const mark = (key, a, b) => {
+    if (text(a) === text(b)) return;
+    times[key] = Math.max(now, (Number(times[key]) || 0) + 1);
+    changed = true;
+  };
+  new Set([...Object.keys(before), ...Object.keys(s)]).forEach(key => {
+    if (_STUDENT_UNSTAMPED_FIELDS.has(key)) return;
+    if (key !== 'archive_data') { mark(key, before[key], s[key]); return; }
+    const a = before.archive_data || {}, b = s.archive_data || {};
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(name => mark('archive_data.' + name, a[name], b[name]));
+  });
+  if (changed) s.field_times = times;
+}
+function _mergeIdList(localList, remoteList, idKey = 'id', mergeRows = null) {
   const byId = new Map();
   (Array.isArray(remoteList) ? remoteList : []).forEach(item => {
     if (item && item[idKey] != null) byId.set(String(item[idKey]), item);
@@ -10053,6 +10125,7 @@ function _mergeIdList(localList, remoteList, idKey = 'id') {
     const key = String(item[idKey]);
     const remote = byId.get(key);
     if (!remote) { byId.set(key, item); return; }
+    if (mergeRows) { byId.set(key, mergeRows(remote, item)); return; }
     const localTs = _businessRowTimestamp(item);
     const remoteTs = _businessRowTimestamp(remote);
     byId.set(key, localTs >= remoteTs ? item : remote);
@@ -10091,22 +10164,30 @@ function _dropStaleDurableBusinessDeltas(collection, incoming) {
   });
   const finance = typeof FINANCE_NEWEST_FIRST_KEYS !== 'undefined'
     && FINANCE_NEWEST_FIRST_KEYS.includes(collection);
+  let rewritten = false;
   const next = queue.filter(entry => {
     if (String(entry?.collection) !== String(collection)) return true;
     if (String(entry?.operation || 'upsert') === 'delete') return true;
     const remote = incomingById.get(String(entry.id));
     if (!remote) return true;
+    if (collection === 'students') {
+      const merged = _mergeStudentRows(remote, entry.item);
+      if (merged === remote) return false;
+      if (merged !== entry.item) { entry.item = merged; rewritten = true; }
+      return true;
+    }
     const queuedTs = _tpLocalEditTime(_businessRowTimestamp(entry.item));
     const remoteUpdated = Date.parse(remote.updated_at || '') || 0;
     if (finance && !remoteUpdated) return false;
     const remoteTs = finance ? remoteUpdated : _businessRowTimestamp(remote);
     return queuedTs > remoteTs;
   });
-  if (next.length !== queue.length) _writeDurableBusinessDeltaQueue(next);
+  if (rewritten || next.length !== queue.length) _writeDurableBusinessDeltaQueue(next);
 }
 function _mergeBusinessRow(collection, local, remote) {
   if (!local) return remote;
   if (!remote) return local;
+  if (collection === 'students') return _mergeStudentRows(remote, local);
   const localTs = _businessRowTimestamp(local);
   const remoteTs = _businessRowTimestamp(remote);
   const finance = typeof FINANCE_NEWEST_FIRST_KEYS !== 'undefined' && FINANCE_NEWEST_FIRST_KEYS.includes(collection);
@@ -16021,6 +16102,14 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
       }
     });
   }
+  window._tpStudentForm = editing && s ? {
+    id,
+    fields: _readStudentEditForm(),
+    extra: collectArchiveExtraData('student'),
+    packages: collectPackagesFromForm(),
+    packageIds: (s.packages || []).map(pkg => String(pkg.id)),
+    shown: Object.fromEntries(PKG_TYPES.map(pt => [pt.id, s.packages?.find(pkg => pkg.type_id === pt.id)?.id])),
+  } : null;
   setTimeout(() => document.getElementById('f-name')?.focus(), 50);
 }
 
@@ -16129,6 +16218,55 @@ async function saveStudentNew() {
   await refreshOpenStudentSurface();
 }
 
+function _readStudentEditForm() {
+  const value = key => document.getElementById(key)?.value || '';
+  return {
+    name: value('f-name').trim(), lname: value('f-lname').trim(),
+    phone: value('f-phone'),
+    email: _studentEmailFromForm() || '',
+    date: readCalendarDateField('f-date'),
+    customer_category: value('f-customer-category').trim() || 'شخصی',
+    referral_source: value('f-referral-source').trim() || 'متفرقه',
+    organization_name: value('f-organization-name').trim(),
+    description: value('f-description').trim(),
+    relationship_status: value('f-relationship-status').trim() || 'مشتری شد',
+    note: value('f-note'),
+    pinned_note: value('f-pinned-note'),
+    family_id: value('f-family'),
+    ..._readStudentRolesFromForm(),
+    supplier_category: value('f-supplier-category').trim(),
+    payment_terms: value('f-payment-terms'),
+    supplier_rating: Number(value('f-supplier-rating')) || 0,
+    supplier_note: value('f-supplier-note').trim(),
+  };
+}
+// The fields of a form whose value differs from when it was opened; all of them without a start.
+function _tpChangedFields(start, now) {
+  return Object.fromEntries(Object.entries(now)
+    .filter(([key, value]) => !start || JSON.stringify(start[key]) !== JSON.stringify(value)));
+}
+// The form shows one row per service, so purchases it does not show (a second purchase of the same
+// service, or one a colleague just added) must stay. Only an unticked service removes its purchases.
+function _studentFormPackages(live, start) {
+  const mine = (_db.packages || []).filter(pkg => pkg.student_id === live.id);
+  const now = collectPackagesFromForm();
+  const before = start?.packages || [];
+  const ticked = new Set(now.map(p => String(p.type_id)));
+  const unticked = new Set(before.map(p => String(p.type_id)).filter(type => !ticked.has(type)));
+  const seen = new Set(start ? start.packageIds : mine.map(pkg => String(pkg.id)));
+  const packages = now.filter(p => {
+    const old = before.find(x => x.type_id === p.type_id);
+    return !old || JSON.stringify(old) !== JSON.stringify(p);
+  }).map(p => {
+    const existing = mine.find(pkg => String(pkg.id) === String(start?.shown[p.type_id])) || (start ? null : mine.find(pkg => pkg.type_id === p.type_id));
+    return { ...p, id: existing?.id, start_date: existing?.start_date };
+  });
+  return {
+    packages,
+    keep_package_ids: mine.filter(pkg => !(unticked.has(String(pkg.type_id)) && seen.has(String(pkg.id)))).map(pkg => pkg.id),
+  };
+}
+
 async function saveStudentEdit(id) {
   const name  = document.getElementById('f-name')?.value.trim();
   const lname = document.getElementById('f-lname')?.value.trim() || '';
@@ -16136,39 +16274,29 @@ async function saveStudentEdit(id) {
   const _lnameOptional = _moduleEnabled('suppliers') && !!document.getElementById('f-is-supplier')?.checked;
   if (!name || (!lname && !_lnameOptional)) { showToast('نام و نام خانوادگی الزامی است', 'error'); return; }
 
-  const family_id = await resolveFamilyId();
-  const s = allStudents.find(x => x.id === id);
-
   const roles = _readStudentRolesFromForm();
   if (_moduleEnabled('suppliers') && !roles.is_client && !roles.is_supplier) {
     showToast('حداقل یک نقش (مشتری یا تامین‌کننده) را انتخاب کنید', 'error');
     return;
   }
   if (_studentEmailFromForm() === null) { showToast('ایمیل مشتری درست نیست', 'error'); return; }
+  const start = window._tpStudentForm && window._tpStudentForm.id === id ? window._tpStudentForm : null;
+  const form = _readStudentEditForm();
+  const edited = _tpChangedFields(start?.fields, form);
+  if ('family_id' in edited) edited.family_id = await resolveFamilyId();
+  // Only what this form changed is written; the rest comes from the row as it is now, which may
+  // hold a colleague's edit that arrived while the form was open.
+  const live = _db.students.find(x => x.id === id);
+  if (!live) { closeModal(); showToast('این پرونده دیگر وجود ندارد', 'error'); return; }
+  if ('relationship_status' in edited && _moduleEnabled('suppliers') && !roles.is_client) delete edited.relationship_status;
   await window.api.students.update({
-    id, name, lname,
-    phone: document.getElementById('f-phone')?.value || '',
-    email: _studentEmailFromForm(),
-    date: readCalendarDateField('f-date'),
-    customer_category: document.getElementById('f-customer-category')?.value.trim() || 'شخصی',
-    referral_source: document.getElementById('f-referral-source')?.value.trim() || 'متفرقه',
-    organization_name: document.getElementById('f-organization-name')?.value.trim() || '',
-    description: document.getElementById('f-description')?.value.trim() || '',
-    relationship_status: (_moduleEnabled('suppliers') && !roles.is_client) ? (s?.relationship_status || '') : (document.getElementById('f-relationship-status')?.value.trim() || 'مشتری شد'),
-    archive_data: collectArchiveExtraData('student',s?.archive_data||{}),
-    note: document.getElementById('f-note')?.value || '',
-    pinned_note: document.getElementById('f-pinned-note')?.value || '',
-    family_id,
-    is_supplier: roles.is_supplier,
-    is_client: roles.is_client,
-    supplier_category: document.getElementById('f-supplier-category')?.value.trim() || '',
-    payment_terms: document.getElementById('f-payment-terms')?.value || '',
-    supplier_rating: Number(document.getElementById('f-supplier-rating')?.value) || 0,
-    supplier_note: document.getElementById('f-supplier-note')?.value.trim() || '',
-    packages: collectPackagesFromForm().map(p => {
-      const existing = s.packages.find(ep => ep.type_id === p.type_id);
-      return { ...p, id: existing?.id, start_date: existing?.start_date };
-    }),
+    id,
+    name: live.name, lname: live.lname, phone: live.phone, date: live.date_jalali,
+    customer_category: live.customer_category, organization_name: live.organization_name,
+    note: live.note, family_id: live.family_id,
+    ...edited,
+    archive_data: { ...(live.archive_data || {}), ..._tpChangedFields(start?.extra, collectArchiveExtraData('student')) },
+    ..._studentFormPackages(live, start),
   });
 
   closeModal();
@@ -16206,6 +16334,7 @@ const _TP_ARCHIVE_UNDO_MS = 8000;
 async function _undoArchiveStudent(id, name, before) {
   const s = (_db.students || []).find(x => Number(x.id) === Number(id));
   if (!s || !s.archived) return false;
+  const rowBefore = _studentBeforeEdit(s);
   s.archived = false;
   if (before) {
     if (before.had_converted_at) s.converted_from_archive_at = before.converted_from_archive_at;
@@ -16213,6 +16342,7 @@ async function _undoArchiveStudent(id, name, before) {
     if (before.last_activity_at) s.last_activity_at = before.last_activity_at;
   }
   s.updated_at = new Date().toISOString();
+  _stampStudentEdit(s, rowBefore);
   _save(true, { urgent: true });
   showToast(`«${name}» به لیست فعال برگشت ✓`, 'success');
   try { allStudents = await window.api.students.getAll(); } catch (e) {}
@@ -20945,12 +21075,14 @@ async function persistArchiveActivity(id,activity,options){
   const now=new Date().toISOString();
   const activityChanged = ['next_activity_type','next_activity_date','next_activity_note','next_activity_owner'].some(key =>
     Object.hasOwn(activity,key) && (activity[key] || '') !== (s[key] || ''));
+  const rowBefore=_studentBeforeEdit(s);
   Object.assign(s,activity,{updated_at:now});
   if (activityChanged || contact) s.last_activity_at = now;
   if (!activity.next_activity_date) s.next_activity_owner = '';
   if (CUSTOMER_STATES.includes(customerStatus)) s.customer_status = customerStatus;
   if (contact) s.contact_history = [{...contact, at:now, actor:_teamEmail()}, ...customerContactHistory(s)];
   if (s.archived&&activity.next_activity_date&&(!s.relationship_status||s.relationship_status==='تماس نگرفته'))s.relationship_status='نیازمند پیگیری';
+  _stampStudentEdit(s,rowBefore);
   const reminders=_db.reminders.filter(r=>Number(r.student_id)===Number(id)&&r.source==='archive_followup');
   if(activity.next_activity_date && (activityChanged || !reminders.some(r => !r.done))){
     const patch={source:'archive_followup',student_id:s.id,title:`پیگیری: ${CONTACT_TYPES[activity.next_activity_type] || 'تماس'} — ${[s.name,s.lname].filter(Boolean).join(' ')}`,due_date_jalali:activity.next_activity_date,note:activity.next_activity_note,done:false,notified_levels:[],updated_at:now};
@@ -21399,8 +21531,44 @@ function archiveFormHtml(s={}){const description=s.description||[s.address,s.mai
 
 async function addArchiveComboOption(kind,inputId){const label=kind==='status'?'وضعیت ارتباط جدید':'دسته‌بندی جدید';const value=await tpPrompt(`${label} را وارد کنید:`)?.trim();if(!value)return;await window.api.students.addArchiveOption({kind,value});const input=document.getElementById(inputId);if(input&&!Array.from(input.options).some(x=>x.value===value)){const option=document.createElement('option');option.value=value;option.textContent=value;input.appendChild(option);}if(input)input.value=value;if(kind==='status'){if(!archiveStatusOptions.includes(value))archiveStatusOptions.push(value);}else if(!archiveCategoryOptions.includes(value))archiveCategoryOptions.push(value);}
 
-function openArchivePersonModal(id=null){const s=id?archiveStudents.find(x=>x.id===id):{};openModal(id?'ویرایش فرد بایگانی‌شده':'افزودن فرد به بایگانی',archiveFormHtml(s),[{label:'ذخیره',cls:'btn-primary',action:`saveArchivePerson(${id||'null'})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);initDatePickers();}
-async function saveArchivePerson(id){const activity=readArchiveActivity(false);if(!activity)return;const relationship_status=document.getElementById('ar-relationship-status').value.trim();const loss_reason=readArchiveLossReason(relationship_status==='ناموفق');if(loss_reason===null)return;const old=id?archiveStudents.find(x=>x.id===id):null,fullName=document.getElementById('ar-full-name').value.trim().replace(/\s+/g,' '),oldFullName=[old?.name,old?.lname].filter(Boolean).join(' ').trim();let name='',lname='';if(old&&fullName===oldFullName){name=old.name||'';lname=old.lname||'';}else{const parts=fullName.split(' ').filter(Boolean);name=parts.shift()||'';lname=parts.join(' ');}const data={...activity,name,lname,phone:document.getElementById('ar-phone').value.trim(),organization_name:document.getElementById('ar-org').value.trim(),customer_category:document.getElementById('ar-category').value.trim()||'شخصی',referral_source:document.getElementById('ar-referral-source').value.trim()||'متفرقه',description:document.getElementById('ar-description').value.trim(),relationship_status,loss_reason:relationship_status==='ناموفق'?loss_reason:'',date:old?.date_jalali||'',archive_data:collectArchiveExtraData('archive',old?.archive_data||{}),packages:[]};if(id){await window.api.students.update({...data,id,packages:old?.packages||[]});}else {const result=await window.api.students.addArchivedBulk([data]);id=result.ids[0];}if(activity.next_activity_date||old?.next_activity_date)await persistArchiveActivity(id,activity);closeModal();showToast('در بایگانی ذخیره شد ✓','success');await renderArchive();}
+function _readArchivePersonForm() {
+  const value = key => String(document.getElementById(key)?.value || '').trim();
+  return {
+    full_name: value('ar-full-name').replace(/\s+/g, ' '), phone: value('ar-phone'), organization_name: value('ar-org'),
+    customer_category: value('ar-category') || 'شخصی', referral_source: value('ar-referral-source') || 'متفرقه',
+    description: value('ar-description'), relationship_status: value('ar-relationship-status'),
+    loss_reason: value('ar-loss-reason'),
+    activity: [value('ar-activity-type'), readCalendarDateField('ar-activity-date').trim(), value('ar-activity-note')].join('|'),
+  };
+}
+// Writes only what this form changed, on top of the row as it is now (see saveStudentEdit).
+async function _updateArchivePersonFromForm(id, data, activity) {
+  const start = window._tpArchiveForm?.id === id ? window._tpArchiveForm : null;
+  const changed = _tpChangedFields(start?.fields, _readArchivePersonForm());
+  const live = _db.students.find(x => x.id === id);
+  if (!live) return;
+  if (start) start.activityChanged = 'activity' in changed;
+  const edited = {};
+  for (const key of ['phone', 'organization_name', 'customer_category', 'referral_source', 'description', 'relationship_status']) {
+    if (key in changed) edited[key] = data[key];
+  }
+  if ('full_name' in changed) { edited.name = data.name; edited.lname = data.lname; }
+  // With a date, persistArchiveActivity writes it together with its reminder.
+  if ('activity' in changed && !activity.next_activity_date && !live.next_activity_date) Object.assign(edited, activity);
+  edited.loss_reason = 'loss_reason' in changed || 'relationship_status' in changed ? data.loss_reason : (live.loss_reason || '');
+  await window.api.students.update({
+    id,
+    name: live.name, lname: live.lname, phone: live.phone, date: live.date_jalali,
+    customer_category: live.customer_category, organization_name: live.organization_name,
+    note: live.note, family_id: live.family_id,
+    ...edited,
+    archive_data: { ...(live.archive_data || {}), ..._tpChangedFields(start?.extra, collectArchiveExtraData('archive')) },
+    packages: [],
+    keep_package_ids: (_db.packages || []).filter(pkg => pkg.student_id === id).map(pkg => pkg.id),
+  });
+}
+function openArchivePersonModal(id=null){const s=id?archiveStudents.find(x=>x.id===id):{};openModal(id?'ویرایش فرد بایگانی‌شده':'افزودن فرد به بایگانی',archiveFormHtml(s),[{label:'ذخیره',cls:'btn-primary',action:`saveArchivePerson(${id||'null'})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);initDatePickers();window._tpArchiveForm=id?{id,fields:_readArchivePersonForm(),extra:collectArchiveExtraData('archive')}:null;}
+async function saveArchivePerson(id){const activity=readArchiveActivity(false);if(!activity)return;const relationship_status=document.getElementById('ar-relationship-status').value.trim();const loss_reason=readArchiveLossReason(relationship_status==='ناموفق');if(loss_reason===null)return;const old=id?archiveStudents.find(x=>x.id===id):null,fullName=document.getElementById('ar-full-name').value.trim().replace(/\s+/g,' '),oldFullName=[old?.name,old?.lname].filter(Boolean).join(' ').trim();let name='',lname='';if(old&&fullName===oldFullName){name=old.name||'';lname=old.lname||'';}else{const parts=fullName.split(' ').filter(Boolean);name=parts.shift()||'';lname=parts.join(' ');}const data={...activity,name,lname,phone:document.getElementById('ar-phone').value.trim(),organization_name:document.getElementById('ar-org').value.trim(),customer_category:document.getElementById('ar-category').value.trim()||'شخصی',referral_source:document.getElementById('ar-referral-source').value.trim()||'متفرقه',description:document.getElementById('ar-description').value.trim(),relationship_status,loss_reason:relationship_status==='ناموفق'?loss_reason:'',date:old?.date_jalali||'',archive_data:collectArchiveExtraData('archive',old?.archive_data||{}),packages:[]};if(id){await _updateArchivePersonFromForm(id,data,activity);}else {const result=await window.api.students.addArchivedBulk([data]);id=result.ids[0];}if(!id||!window._tpArchiveForm||window._tpArchiveForm.id!==id||window._tpArchiveForm.activityChanged){if(activity.next_activity_date||old?.next_activity_date)await persistArchiveActivity(id,activity);}closeModal();showToast('در بایگانی ذخیره شد ✓','success');await renderArchive();}
 function openArchivePersonDetail(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;openModal(`${escapeHtml(s.name)} ${escapeHtml(s.lname)}`,`<div class="detail-section">${archiveColumns.map(c=>`<div class="detail-row"><span class="detail-key">${escapeHtml(c)}</span><span class="detail-val">${escapeHtml(archiveColumnValue(s,c)||'—')}</span></div>`).join('')}</div>${customerFollowupSection(s)}${_studentTodosSectionHtml(id)}`,[{label:'✓ تبدیل به مشتری',cls:'btn-primary',action:`closeModal();convertArchiveToCustomer(${id})`},{label:'✏️ ویرایش',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف کامل',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`}]);}
 async function convertArchiveToCustomer(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;if(!await tpConfirm(`«${s.name} ${s.lname}» به پرونده‌های مشتریان منتقل شود؟`))return;await unarchiveStudent(id,`${s.name} ${s.lname}`);if(!s.next_activity_date)openCustomerFollowup(id);}
 async function deleteArchivePerson(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;if(!await _ensureFinancePartsFreshForDecision())return;const fullName=`${s.name||''} ${s.lname||''}`.trim()||'مخاطب';const counts=_studentFinanceRecordCounts(id);if(_studentHasFinanceRecords(id)){await _tpDialog({message:_studentFinanceBlockMessage(counts),buttons:[{label:'انصراف',value:'cancel'}]});return;}if(!await tpConfirm(`«${fullName}» و تمام اطلاعات مرتبط برای همیشه حذف شود؟`))return;await window.api.students.delete(id);showToast('فرد از بایگانی حذف شد','error');await renderArchive();}
@@ -28162,7 +28330,10 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
       const localRawTime = Date.parse(localItem.updated_at || localItem.created_at || '') || 0;
       const localTime = serverLooksPartial ? localRawTime : _tpLocalEditTime(localRawTime);
       const serverTime = Date.parse(serverItem.updated_at || serverItem.created_at || '') || 0;
-      if (key === 'todos') {
+      if (key === 'students') {
+        const mergedRow = keepUnsynced ? _mergeStudentRows(serverItem, localItem) : serverItem;
+        if (mergedRow !== serverItem) { Object.assign(serverItem, _cloneData(mergedRow)); injectedLocal = true; }
+      } else if (key === 'todos') {
         Object.assign(serverItem, _resolveIncomingTodo(localItem, serverItem, {
           authoritative: !!options.keepUnsyncedOnly,
         }));
@@ -29877,7 +30048,7 @@ function _mergeServerLoadedCollectionsIntoLocal(serverData) {
     };
     const remote = remoteList.filter(keep);
     const localKept = (Array.isArray(_db[key]) ? _db[key] : []).filter(keep);
-    const merged = key === 'goals' ? _mergeGoalList(localKept, remote) : _mergeIdList(localKept, remote);
+    const merged = key === 'goals' ? _mergeGoalList(localKept, remote) : _mergeIdList(localKept, remote, 'id', key === 'students' ? _mergeStudentRows : null);
     const localList = Array.isArray(_db[key]) ? _db[key] : [];
     if (merged.length !== localList.length) {
       _db[key] = merged;

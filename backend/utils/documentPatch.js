@@ -1,3 +1,5 @@
+const { mergeIncomingStudent, clampFieldTimes } = require('./studentMerge');
+
 const SERVER_OWNED_KEYS = new Set([
   '_gdrive_token',
   '_gdrive_token_expiry',
@@ -37,7 +39,7 @@ function incomingIsNotNewer(existing, incoming) {
   return nextTs <= prevTs;
 }
 
-function applyCollectionChange(previousItems, change = {}) {
+function applyCollectionChange(previousItems, change = {}, collection = '') {
   const deleted = new Set(normalizeIdList(change.delete));
   const upserts = Array.isArray(change.upsert) ? change.upsert : [];
   if (deleted.size > MAX_PATCH_ITEMS_PER_COLLECTION || upserts.length > MAX_PATCH_ITEMS_PER_COLLECTION) {
@@ -53,7 +55,10 @@ function applyCollectionChange(previousItems, change = {}) {
     if (!item || typeof item !== 'object' || item.id == null) return;
     const id = String(item.id);
     const index = next.findIndex(row => String(row?.id) === id);
-    if (index >= 0) {
+    if (collection === 'students') {
+      if (index >= 0) next[index] = mergeIncomingStudent(next[index], item);
+      else next.push(clampFieldTimes(item));
+    } else if (index >= 0) {
       if (incomingIsNotNewer(next[index], item)) return;
       next[index] = item;
     } else next.push(item);
@@ -77,7 +82,7 @@ function applyDocumentPatch(previousData, patch = {}) {
     if (!change || typeof change !== 'object') return;
     const current = next[key];
     if (current != null && !Array.isArray(current) && current !== undefined) return;
-    next[key] = applyCollectionChange(Array.isArray(current) ? current : [], change);
+    next[key] = applyCollectionChange(Array.isArray(current) ? current : [], change, key);
     // habit_logs gained stable ids (`habitId__date`) after shipping id-less.
     // A delta upsert would otherwise leave the legacy id-less row next to the
     // new one. Collapse by habit+date so the toggle stays single.

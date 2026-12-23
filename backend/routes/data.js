@@ -27,6 +27,7 @@ const {
   patchLooksDestructive,
 } = require('../utils/deletedItems');
 const { settleWallets } = require('../utils/walletLedger');
+const { mergeIncomingStudent } = require('../utils/studentMerge');
 const { mergeOwnerTodosWithPrevious, pickMergedTodo, applyTodoDeltaMerge, deletedTodoIdSet } = require('../utils/todoMerge');
 const { pickResolvedTeamPermissions } = require('../utils/teamPermissions');
 const {
@@ -802,6 +803,12 @@ async function persistWorkspaceDocumentLocked(req, res, {
       revokeGrantsForRemovedMembers(req.user.id, workspace.workspaceId, previousData?.team_members, data?.team_members);
     }
     if (grant) {
+      // A teammate's whole-document save is not checked against the current version.
+      if (!patched && Array.isArray(data?.students)) {
+        const stored = new Map((previousData?.students || []).map(row => [String(row?.id), row]));
+        data.students = data.students.map(row => stored.has(String(row?.id))
+          ? mergeIncomingStudent(stored.get(String(row.id)), row) : row);
+      }
       data = mergeAllowedTeamDocument(previousData, data, grant);
       if (teamExpenseImport) {
         const expensePatch = { collections: { expenses: teamExpenseImport } };
