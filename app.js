@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp3600b92e8e';
+const TP_ASSET_V = 'tpcad69a7bcf';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -16173,6 +16173,54 @@ async function resolveFamilyId() {
   return +val;
 }
 
+// Two files with one phone number: ask before making the second one. A family may share a number,
+// so it can still be saved.
+function _tpPhoneList(value) {
+  return _tpPhoneCanonical(value).split('، ').filter(phone => /^\+?\d{8,}$/.test(phone));
+}
+async function _tpPeopleWithPhone(value, exceptId = null) {
+  const phones = _tpPhoneList(value);
+  if (!phones.length) return [];
+  const match = rows => (rows || []).filter(s => s && !s.deleted_at && String(s.id) !== String(exceptId)
+    && _tpPhoneList(s.phone).some(phone => phones.includes(phone)));
+  const local = match(_db.students);
+  if (local.length || !_sbUser || !_sbSession?.token || _businessPartCompleteAndFresh('students')) return local;
+  // A large account keeps only part of its customers on the phone: ask the server, but never hold up the save.
+  const accId = _teamAccessSession()?.ownerUserId || _sbUser.id;
+  const gone = _blockedBusinessIds('students');
+  const search = Promise.all(phones.map(async phone => {
+    const res = await _apiFetch('/api/data/' + accId + '/students' + _workspaceQuery() + '&limit=20&search=' + encodeURIComponent(phone));
+    return res.ok ? (await res.json()).items : [];
+  })).then(pages => match(pages.flat()).filter(s => !gone.has(String(s.id)))).catch(() => []);
+  return Promise.race([search, new Promise(resolve => setTimeout(resolve, 2500, []))]);
+}
+// true: go on and save. false: the user went back to the form or opened the existing file.
+async function _tpConfirmDuplicatePhone(value, exceptId = null) {
+  const people = await _tpPeopleWithPhone(value, exceptId);
+  if (!people.length) return true;
+  const place = s => s.archived ? 'سرنخ‌ها و بایگانی' : _isClientStudent(s) ? 'پرونده‌ها' : 'تأمین‌کنندگان';
+  const names = people.slice(0, 3).map(s => `«${[s.name, s.lname].filter(Boolean).join(' ').trim() || 'بدون نام'}» در ${place(s)}`).join('، ');
+  const first = people[0];
+  const known = (_db.students || []).some(s => String(s.id) === String(first.id));
+  const choice = await _tpDialog({
+    title: 'این شماره قبلاً ثبت شده',
+    message: `این شماره برای ${names}${people.length > 3 ? ` و ${fa(people.length - 3)} نفر دیگر` : ''} ثبت شده است.`,
+    buttons: [
+      ...(known ? [{ label: 'دیدن همان پرونده', value: 'open', primary: true }] : []),
+      { label: 'با این حال ثبت کن', value: 'save' },
+      { label: 'برگشت به فرم', value: 'cancel' },
+    ],
+  });
+  if (choice === 'open') {
+    closeModal();
+    if (first.archived) {
+      archiveStudents = await window.api.students.getArchived();
+      openArchivePersonDetail(first.id);
+    } else await openStudentDetail(first.id);
+  }
+  return choice === 'save';
+}
+
 async function saveStudentNew() {
   const name  = document.getElementById('f-name')?.value.trim();
   const lname = document.getElementById('f-lname')?.value.trim() || '';
@@ -16180,14 +16228,14 @@ async function saveStudentNew() {
   const _lnameOptional = _moduleEnabled('suppliers') && !!document.getElementById('f-is-supplier')?.checked;
   if (!name || (!lname && !_lnameOptional)) { showToast('نام و نام خانوادگی الزامی است', 'error'); return; }
 
-  const family_id = await resolveFamilyId();
-
   const roles = _readStudentRolesFromForm();
   if (_moduleEnabled('suppliers') && !roles.is_client && !roles.is_supplier) {
     showToast('حداقل یک نقش (مشتری یا تامین‌کننده) را انتخاب کنید', 'error');
     return;
   }
   if (_studentEmailFromForm() === null) { showToast('ایمیل مشتری درست نیست', 'error'); return; }
+  if (!await _tpConfirmDuplicatePhone(document.getElementById('f-phone')?.value)) return;
+  const family_id = await resolveFamilyId();
   await window.api.students.add({
     name, lname,
     phone: document.getElementById('f-phone')?.value || '',
@@ -16216,6 +16264,7 @@ async function saveStudentNew() {
   showToast(`${`${name} ${lname}`.trim()} اضافه شد ✓`, 'success');
   await refreshOpenStudentSurface();
 }
+saveStudentNew = _tpOncePerForm(saveStudentNew);
 
 function _readStudentEditForm() {
   const value = key => document.getElementById(key)?.value || '';
@@ -16282,6 +16331,7 @@ async function saveStudentEdit(id) {
   const start = window._tpStudentForm && window._tpStudentForm.id === id ? window._tpStudentForm : null;
   const form = _readStudentEditForm();
   const edited = _tpChangedFields(start?.fields, form);
+  if ('phone' in edited && !await _tpConfirmDuplicatePhone(edited.phone, id)) return;
   if ('family_id' in edited) edited.family_id = await resolveFamilyId();
   // Only what this form changed is written; the rest comes from the row as it is now, which may
   // hold a colleague's edit that arrived while the form was open.
@@ -16302,6 +16352,7 @@ async function saveStudentEdit(id) {
   showToast('تغییرات ذخیره شد ✓', 'success');
   await refreshOpenStudentSurface();
 }
+saveStudentEdit = _tpOncePerForm(saveStudentEdit);
 
 async function _archiveStudentWithBalanceConfirm(id, name) {
   const summary = _resolveStudentFinanceSummary(id) || (() => {
@@ -21567,7 +21618,8 @@ async function _updateArchivePersonFromForm(id, data, activity) {
   });
 }
 function openArchivePersonModal(id=null){const s=id?archiveStudents.find(x=>x.id===id):{};openModal(id?'ویرایش فرد بایگانی‌شده':'افزودن فرد به بایگانی',archiveFormHtml(s),[{label:'ذخیره',cls:'btn-primary',action:`saveArchivePerson(${id||'null'})`},{label:'انصراف',cls:'btn-ghost',action:'closeModal()'}]);initDatePickers();window._tpArchiveForm=id?{id,fields:_readArchivePersonForm(),extra:collectArchiveExtraData('archive')}:null;}
-async function saveArchivePerson(id){const activity=readArchiveActivity(false);if(!activity)return;const relationship_status=document.getElementById('ar-relationship-status').value.trim();const loss_reason=readArchiveLossReason(relationship_status==='ناموفق');if(loss_reason===null)return;const old=id?archiveStudents.find(x=>x.id===id):null,fullName=document.getElementById('ar-full-name').value.trim().replace(/\s+/g,' '),oldFullName=[old?.name,old?.lname].filter(Boolean).join(' ').trim();let name='',lname='';if(old&&fullName===oldFullName){name=old.name||'';lname=old.lname||'';}else{const parts=fullName.split(' ').filter(Boolean);name=parts.shift()||'';lname=parts.join(' ');}const data={...activity,name,lname,phone:document.getElementById('ar-phone').value.trim(),organization_name:document.getElementById('ar-org').value.trim(),customer_category:document.getElementById('ar-category').value.trim()||'شخصی',referral_source:document.getElementById('ar-referral-source').value.trim()||'متفرقه',description:document.getElementById('ar-description').value.trim(),relationship_status,loss_reason:relationship_status==='ناموفق'?loss_reason:'',date:old?.date_jalali||'',archive_data:collectArchiveExtraData('archive',old?.archive_data||{}),packages:[]};if(id){await _updateArchivePersonFromForm(id,data,activity);}else {const result=await window.api.students.addArchivedBulk([data]);id=result.ids[0];}if(!id||!window._tpArchiveForm||window._tpArchiveForm.id!==id||window._tpArchiveForm.activityChanged){if(activity.next_activity_date||old?.next_activity_date)await persistArchiveActivity(id,activity);}closeModal();showToast('در بایگانی ذخیره شد ✓','success');await renderArchive();}
+async function saveArchivePerson(id){const activity=readArchiveActivity(false);if(!activity)return;const relationship_status=document.getElementById('ar-relationship-status').value.trim();const loss_reason=readArchiveLossReason(relationship_status==='ناموفق');if(loss_reason===null)return;const old=id?archiveStudents.find(x=>x.id===id):null,fullName=document.getElementById('ar-full-name').value.trim().replace(/\s+/g,' '),oldFullName=[old?.name,old?.lname].filter(Boolean).join(' ').trim();let name='',lname='';if(old&&fullName===oldFullName){name=old.name||'';lname=old.lname||'';}else{const parts=fullName.split(' ').filter(Boolean);name=parts.shift()||'';lname=parts.join(' ');}const data={...activity,name,lname,phone:document.getElementById('ar-phone').value.trim(),organization_name:document.getElementById('ar-org').value.trim(),customer_category:document.getElementById('ar-category').value.trim()||'شخصی',referral_source:document.getElementById('ar-referral-source').value.trim()||'متفرقه',description:document.getElementById('ar-description').value.trim(),relationship_status,loss_reason:relationship_status==='ناموفق'?loss_reason:'',date:old?.date_jalali||'',archive_data:collectArchiveExtraData('archive',old?.archive_data||{}),packages:[]};if((!id||!window._tpArchiveForm||window._tpArchiveForm.id!==id||window._tpArchiveForm.fields.phone!==data.phone)&&!await _tpConfirmDuplicatePhone(data.phone,id))return;if(id){await _updateArchivePersonFromForm(id,data,activity);}else {const result=await window.api.students.addArchivedBulk([data]);id=result.ids[0];}if(!id||!window._tpArchiveForm||window._tpArchiveForm.id!==id||window._tpArchiveForm.activityChanged){if(activity.next_activity_date||old?.next_activity_date)await persistArchiveActivity(id,activity);}closeModal();showToast('در بایگانی ذخیره شد ✓','success');await renderArchive();}
+saveArchivePerson=_tpOncePerForm(saveArchivePerson);
 function openArchivePersonDetail(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;openModal(`${escapeHtml(s.name)} ${escapeHtml(s.lname)}`,`<div class="detail-section">${archiveColumns.map(c=>`<div class="detail-row"><span class="detail-key">${escapeHtml(c)}</span><span class="detail-val">${escapeHtml(archiveColumnValue(s,c)||'—')}</span></div>`).join('')}</div>${customerFollowupSection(s)}${_studentTodosSectionHtml(id)}`,[{label:'✓ تبدیل به مشتری',cls:'btn-primary',action:`closeModal();convertArchiveToCustomer(${id})`},{label:'✏️ ویرایش',cls:'btn-ghost',action:`closeModal();openArchivePersonModal(${id})`},{label:'🗑 حذف کامل',cls:'btn-danger',action:`closeModal();deleteArchivePerson(${id})`}]);}
 async function convertArchiveToCustomer(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;if(!await tpConfirm(`«${s.name} ${s.lname}» به پرونده‌های مشتریان منتقل شود؟`))return;await unarchiveStudent(id,`${s.name} ${s.lname}`);if(!s.next_activity_date)openCustomerFollowup(id);}
 async function deleteArchivePerson(id){const s=archiveStudents.find(x=>x.id===id);if(!s)return;if(!await _ensureFinancePartsFreshForDecision())return;const fullName=`${s.name||''} ${s.lname||''}`.trim()||'مخاطب';const counts=_studentFinanceRecordCounts(id);if(_studentHasFinanceRecords(id)){await _tpDialog({message:_studentFinanceBlockMessage(counts),buttons:[{label:'انصراف',value:'cancel'}]});return;}if(!await tpConfirm(`«${fullName}» و تمام اطلاعات مرتبط برای همیشه حذف شود؟`))return;await window.api.students.delete(id);showToast('فرد از بایگانی حذف شد','error');await renderArchive();}
@@ -27838,7 +27890,9 @@ const _auth = {
     const remember = opts.remember !== undefined ? !!opts.remember : (rememberEl ? rememberEl.checked : true);
     const payload = { method: 'POST', body: JSON.stringify({ email, password, remember }) };
     let res = await _apiFetch('/api/auth/login', payload);
-    if (res.status === 503) {
+    // Clearing the caches is for an old service worker that answers 503 by itself. Without internet it
+    // would only remove the saved app, so it could not even open offline.
+    if (res.status === 503 && (await _readApiJson(res.clone()).catch(() => null))?.error !== 'network_unavailable') {
       await _tpNukeClientCaches();
       res = await _apiFetch('/api/auth/login', payload);
     }
@@ -31549,7 +31603,7 @@ function _authHTML(mode) {
   const savedEmail = isLogin || isReset ? escapeHtml(savedCreds.email || '') : '';
   const savedPass = isLogin ? escapeHtml(savedCreds.password || '') : '';
 
-const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radius:18px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.4)" onerror="_tpHideBrokenImg(this)">';
+const logo = '<img src="/app-icon-192-v3.png" alt="" style="width:70px;height:70px;border-radius:18px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.4)" onerror="_tpHideBrokenImg(this)">';
   const features = [
     { icon: '👥', text: `مدیریت ${_entityWord(true)}` },
     { icon: '📅', text: 'ثبت جلسات' },
@@ -31826,9 +31880,9 @@ async function _doAuth(mode) {
       _authMsg(mode === 'login' ? 'ایمیل/شماره یا رمز عبور اشتباه است' : 'ایمیل یا رمز عبور اشتباه است');
     } else if (msg.includes('Email not confirmed')) {
       _authMsg('ایمیل تأیید نشده — صندوق ورودیت رو چک کن');
-    } else if (msg.includes('network_unavailable') || msg.includes('ارتباط با سرور')) {
-      _authMsg('صفحه از کش قدیمی است و به سرور وصل نیست. در DevTools برو Application → Storage → Clear site data، بعد صفحه را رفرش کن');
-    } else if (msg.includes('rate limit') || msg.includes('too many')) {
+    } else if (_authNetworkText(e)) {
+      _authMsg(_authNetworkText(e));
+    } else if (/rate limit|too many|too_many/.test(msg)) {
       _authMsg('خیلی زیاد تلاش کردی — چند دقیقه صبر کن');
     } else {
       _authMsg('خطا: ' + msg);
@@ -31877,7 +31931,17 @@ function _authResendCountdown(seconds) {
   window._authResendTimer = setInterval(tick, 1000);
 }
 
+// Plain words for «no connection»; '' for every other error.
+function _authNetworkText(e) {
+  if (!/network_unavailable|ارتباط با سرور|Failed to fetch|NetworkError|Load failed/i.test(String(e?.message || ''))) return '';
+  return navigator.onLine === false
+    ? 'اینترنت وصل نیست. وصلش کن و دوباره بزن.'
+    : 'به سرور وصل نشد. اینترنت یا فیلترشکن را بررسی کن و چند لحظه بعد دوباره بزن.';
+}
+
 function _authOtpErrorText(e) {
+  const offline = _authNetworkText(e);
+  if (offline) return offline;
   const msg = String(e?.message || '');
   if (/invalid_code|کد درست نیست/.test(msg)) return 'کد درست نیست یا منقضی شده است';
   if (/too many|too_many/.test(msg)) return 'خیلی زیاد تلاش کردی — چند دقیقه صبر کن';
@@ -32006,7 +32070,7 @@ async function _doGoogleLogin() {
     if (data.link_required) { _showGoogleLinkForm(data); return; }
     await _googleLoginFinish(data);
   } catch (e) {
-    _authMsg(e.message || 'ورود با گوگل انجام نشد');
+    _authMsg(_authNetworkText(e) || e.message || 'ورود با گوگل انجام نشد');
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -32041,7 +32105,7 @@ async function _doGoogleLink() {
     window._googleLinkToken = null;
     await _googleLoginFinish(data);
   } catch (e) {
-    _authMsg(e.message || 'اتصال انجام نشد');
+    _authMsg(_authNetworkText(e) || e.message || 'اتصال انجام نشد');
     if (btn) { btn.disabled = false; btn.textContent = '🔗 اتصال گوگل و ورود'; }
   }
 }

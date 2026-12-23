@@ -3219,6 +3219,7 @@ async function saveSupplierForm(id) {
   if (!name) { showToast('نام تامین‌کننده را وارد کنید', 'error'); return; }
   const fields = _readSupplierForm();
   const start = id != null && window._tpSupplierForm?.id === String(id) ? window._tpSupplierForm.fields : null;
+  if ((!start || start.phone !== fields.phone) && !await _tpConfirmDuplicatePhone(fields.phone, id)) return;
   let added = null;
   if (id == null) {
     added = await window.api.students.add({
