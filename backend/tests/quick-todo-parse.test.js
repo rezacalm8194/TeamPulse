@@ -816,7 +816,7 @@ test('saved quick todo dates and times stay separate from the display and ranges
     _allocateTodoId: () => 1, _isTeamGuest: () => false, _todoActiveOwnerId: () => 'fixture',
     _sbUser: { id: 'fixture' }, _normalizeTodoSubtasks: values => values || [],
   });
-  for (const name of ['_tpQuickApplyOverrides', '_buildTodoRecord']) vm.runInContext(fn(todos, name), ctx);
+  for (const name of ['_tpQuickApplyOverrides', '_todoReviewerFields', '_buildTodoRecord']) vm.runInContext(fn(todos, name), ctx);
   const fields = () => ctx._tpQuickApplyOverrides(ctx._collectQuickTodosForSave(), false);
   const saved = () => [...fields()].map(item => {
     const row = ctx._buildTodoRecord({}, item);
