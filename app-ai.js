@@ -822,6 +822,19 @@ function _visitAiForm() {
     <p class="goal-hint" style="margin-top:8px">یادداشت ${escapeHtml(_visitWord())} و کارهای پیگیری آماده می‌شود و قبل از ثبت می‌بینی. این متن برای سرویس هوش مصنوعی فرستاده می‌شود.</p>
     <div id="visit-ai-status" role="status" style="font-size:12.5px;line-height:1.9"></div>`,
   [{ label: 'آماده کن', cls: 'btn-primary', action: '_visitAiSubmit(this)' }, { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+  const input = document.getElementById('visit-ai-text');
+  // متن نیمه‌تمام قبلی فقط در کادر می‌نشیند؛ بدون زدن دکمه فرستاده نمی‌شود
+  if (!input.value) input.value = _sessNoteDraftRead(_visitAi.sid);
+  input.addEventListener('input', () => {
+    _sessNoteDraftSave(_visitAi.sid, input.value);
+    if (window._sessTodoAsk && Number(window._sessTodoAsk.sid) === _visitAi.sid) window._sessTodoAsk.draft = input.value;
+  });
+}
+
+// بستن پنجره یعنی متن لازم نیست؛ مگر از کادر سریع بُرد آمده باشد که متن هنوز همان‌جاست
+function _visitAiDraftClosed() {
+  if (!_visitAi || !document.querySelector('#visit-ai-text, #visit-note')) return;
+  if (Number(window._sessTodoAsk?.sid) !== _visitAi.sid) _sessNoteDraftSave(_visitAi.sid, '');
 }
 
 async function _visitRequest(text) {
