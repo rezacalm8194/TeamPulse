@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpd5e5c5d15e';
+const TP_ASSET_V = 'tp1f6bd9eb20';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -26128,6 +26128,7 @@ function closeModal() {
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
+  if (typeof _clearOpenPurDraft === 'function') _clearOpenPurDraft();
   if (typeof _visitAiDraftClosed === 'function') _visitAiDraftClosed();
   _resetSessionTimer();
   closeDatePicker();
