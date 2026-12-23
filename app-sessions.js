@@ -750,7 +750,7 @@ async function renderSessions(search = '') {
   }
 
   if (groupsSorted.length === 0) {
-    setContent(html + `<div class="empty"><span>🔍</span>چیزی پیدا نشد</div>`);
+    setContent(html + (_noCustomersYet() ? _firstCustomerHtml() : `<div class="empty"><span>🔍</span>چیزی پیدا نشد</div>`));
     return;
   }
   const _focusIdx = _focusSid != null ? groupsSorted.findIndex(g => Number(g.student_id) === _focusSid) : -1;
