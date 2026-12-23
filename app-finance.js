@@ -69,7 +69,7 @@ async function openEditPackage(id) {
       </div>
       <div class="form-group">
         <label class="form-label">تعداد</label>
-        <input class="form-input" id="ep-qty" type="number" min="1" step="1" value="${p.quantity || 1}">
+        <input class="form-input" id="ep-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="${p.quantity || 1}">
       </div>
       <div class="form-group">
         <label class="form-label">واحد پول</label>
@@ -77,11 +77,11 @@ async function openEditPackage(id) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ کل</label>
-        <input class="form-input amount-input" id="ep-total" type="number" value="${p.total_amount}">
+        <input class="form-input amount-input" id="ep-total" type="text" inputmode="decimal" data-num value="${p.total_amount ?? ''}">
       </div>
       <div class="form-group">
         <label class="form-label">بدهی قبلی</label>
-        <input class="form-input amount-input" id="ep-initial" type="number" value="${p.initial_cost||0}">
+        <input class="form-input amount-input" id="ep-initial" type="text" inputmode="decimal" data-num value="${p.initial_cost||0}">
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ شروع')}
@@ -1051,7 +1051,7 @@ async function openServiceProductsCatalog() {
         customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
       })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
         ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
       ${marginState.html}
@@ -1076,7 +1076,7 @@ async function openServiceProductsCatalog() {
       ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
       ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" placeholder="قیمت">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت">
       </div>
       <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ خدمت">
       <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
@@ -2339,7 +2339,7 @@ async function openBulkPriceUpdateModal(selectedIds) {
       </div>
       <div class="form-group">
         <label class="form-label" for="bpu-value">مقدار تغییر (منفی برای کاهش)</label>
-        <input class="form-input" id="bpu-value" type="number" step="any" placeholder="مثلاً 15 یا -10" oninput="_renderBulkPricePreview()">
+        <input class="form-input" id="bpu-value" type="text" inputmode="text" data-num step="any" placeholder="مثلاً 15 یا -10" oninput="_renderBulkPricePreview()">
       </div>
       <div class="form-group">
         <label class="form-label" for="bpu-round">رُند کردن قیمت جدید</label>
@@ -4422,7 +4422,7 @@ function openAddReminder(presetStudentId = null) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ مورد انتظار (${_curLabel()})</label>
-        <input class="form-input amount-input" id="r-amount" type="number" placeholder="0">
+        <input class="form-input amount-input" id="r-amount" type="text" inputmode="decimal" data-num placeholder="0">
       </div>
       <div class="form-group full">
         <label class="form-label">تکرار</label>
@@ -4475,7 +4475,7 @@ async function markReminderPaid(id) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ دریافتی (${_curLabel()})</label>
-        <input class="form-input amount-input" id="rp-amount" type="number" value="${reminderBalances(reminders, _db.packages || [], _db.payments || []).get(String(r.id)).remaining}">
+        <input class="form-input amount-input" id="rp-amount" type="text" inputmode="decimal" data-num value="${reminderBalances(reminders, _db.packages || [], _db.payments || []).get(String(r.id)).remaining}">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ دریافت (شمسی)</label>
@@ -4600,7 +4600,7 @@ function _openCyclePurchaseConfirm(spec, ctx) {
       </div>
       <div class="form-group full">
         <label class="form-label">مبلغ این دوره (${_curLabel()}) *</label>
-        <input class="form-input amount-input" id="cyc-amount" type="number" min="0" value="${prev || ''}">
+        <input class="form-input amount-input" id="cyc-amount" type="text" inputmode="decimal" data-num min="0" value="${prev || ''}">
       </div>
       ${recurring ? `<div class="form-group full">
         <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer">
@@ -5847,7 +5847,7 @@ async function openEditReminder(id) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ مورد انتظار (${_curLabel()})</label>
-        <input class="form-input amount-input" id="er-amount" type="number" value="${r.amount || 0}">
+        <input class="form-input amount-input" id="er-amount" type="text" inputmode="decimal" data-num value="${r.amount || 0}">
       </div>
       <div class="form-group full">
         <label class="form-label">تکرار</label>

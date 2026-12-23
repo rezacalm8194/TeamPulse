@@ -142,9 +142,9 @@ function _aiRenderPanel() {
             <option value="admin"${s.audience === 'admin' ? ' selected' : ''}>فقط مدیر سایت</option>
             <option value="all"${s.audience === 'all' ? ' selected' : ''}>همه کاربران</option></select></div>
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-daily">سقف روزانه هر کاربر (درخواست)</label>
-          <input class="form-input" id="ai-daily" type="number" min="1" max="1000" value="${Number(s.daily_per_user)}"></div>
+          <input class="form-input" id="ai-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.daily_per_user)}"></div>
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-monthly">سقف ماهانه کل (درخواست)</label>
-          <input class="form-input" id="ai-monthly" type="number" min="1" max="1000000" value="${Number(s.monthly_total)}"></div>
+          <input class="form-input" id="ai-monthly" type="text" inputmode="decimal" data-num min="1" max="1000000" value="${Number(s.monthly_total)}"></div>
       </div>
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:10px 0 0">این ماه: ${fa(u.requests)} از ${fa(s.monthly_total)} درخواست · امروز ${fa(u.today)} · ناموفق ${fa(u.failed)} · توکن ورودی ${fa(u.input_tokens)} و خروجی ${fa(u.output_tokens)}</p>
     </div>

@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpda75bc0be5';
+const TP_ASSET_V = 'tpd9ee839dd3';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -15356,9 +15356,9 @@ function newPurchaseServicePickerHtml(preset = {}) {
           ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
           ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
         </label>
-        <input class="form-input np-svc-qty" type="number" min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+        <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
         <div class="np-svc-amount-wrap">
-          <input class="form-input amount-input np-svc-amount" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${on ? (price || '') : (catalogPrice || '')}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${on ? (price || '') : (catalogPrice || '')}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
         </div>
         <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       </div>`;
@@ -15384,8 +15384,8 @@ function newPurchaseServicePickerHtml(preset = {}) {
           <input class="form-input" id="np-new-service-label" placeholder="نام خدمت جدید">
           ${_pkgUnitSelectHtml({}, { id: 'np-new-service-unit', customId: 'np-new-service-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
           <input type="color" class="color-input" id="np-new-service-color" value="#7c6af7">
-          <input class="form-input np-svc-qty" id="np-new-service-qty" type="number" min="1" step="1" value="1" title="تعداد" aria-label="تعداد" oninput="updateNewPurchaseSummary()">
-          <input class="form-input amount-input" id="np-new-service-amount" type="number" min="0" inputmode="numeric" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
+          <input class="form-input np-svc-qty" id="np-new-service-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="1" title="تعداد" aria-label="تعداد" oninput="updateNewPurchaseSummary()">
+          <input class="form-input amount-input" id="np-new-service-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
           <select class="form-select np-svc-currency" id="np-new-service-currency" title="واحد پول" onchange="updateNewPurchaseSummary()">${currencyOptions()}</select>
         </div>
       </div>
@@ -15649,12 +15649,12 @@ async function openNewPurchase(studentId, preset = {}) {
       </div>
       <div class="form-group">
         <label class="form-label" title="فقط روی اولین خدمت تومانی می‌نشیند.">بدهی قبلی (${_curLabel()})</label>
-        <input class="form-input amount-input" id="np-initial" type="number" placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
+        <input class="form-input amount-input" id="np-initial" type="text" inputmode="decimal" data-num placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
       </div>
       <div class="form-group np-pay-now">
         <label class="form-label" title="بین خدمت‌های همان واحد پول تقسیم می‌شود.">پرداخت الآن</label>
         <div class="np-pay-now-row">
-          <input class="form-input amount-input" id="np-current" type="number" placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
+          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
           <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
         </div>
       </div>
@@ -15794,7 +15794,7 @@ function openWalletAdjust(studentId, sign) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ (${_curLabel()}) *</label>
-        <input class="form-input amount-input" id="f-wallet-amount" type="number" placeholder="0">
+        <input class="form-input amount-input" id="f-wallet-amount" type="text" inputmode="decimal" data-num placeholder="0">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی)</label>
@@ -15875,7 +15875,7 @@ function _studentRolesFieldsHtml(s) {
       </div>
       <div class="form-group">
         <label class="form-label">امتیاز (۱ تا ۵)</label>
-        <input class="form-input" id="f-supplier-rating" type="number" min="1" max="5" value="${Number(s?.supplier_rating) || ''}" placeholder="—">
+        <input class="form-input" id="f-supplier-rating" type="text" inputmode="decimal" data-num min="1" max="5" value="${Number(s?.supplier_rating) || ''}" placeholder="—">
       </div>
       <div class="form-group full">
         <label class="form-label">یادداشت تامین‌کننده</label>
@@ -15943,15 +15943,15 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
       <div class="pkg-amount-fields" style="display:${checked?'grid':'none'}">
         <div class="form-group">
           <label class="form-label">مبلغ کل / دوره‌ای (${_curLabel()})</label>
-          <input class="form-input pkg-amount amount-input" data-type-id="${pt.id}" type="number" placeholder="0" value="${existing?.total_amount || (pt.price ? pt.price : '')}">
+          <input class="form-input pkg-amount amount-input" data-type-id="${pt.id}" type="text" inputmode="decimal" data-num placeholder="0" value="${existing?.total_amount || (pt.price ? pt.price : '')}">
         </div>
         <div class="form-group">
           <label class="form-label">بدهی قبلی (${_curLabel()})</label>
-          <input class="form-input pkg-initial amount-input" data-type-id="${pt.id}" type="number" placeholder="0" value="${existing?.initial_cost || ''}">
+          <input class="form-input pkg-initial amount-input" data-type-id="${pt.id}" type="text" inputmode="decimal" data-num placeholder="0" value="${existing?.initial_cost || ''}">
         </div>
         <div class="form-group">
           <label class="form-label">پرداختی حال حاضر (${_curLabel()})</label>
-          <input class="form-input pkg-current-payment amount-input" data-type-id="${pt.id}" type="number" placeholder="0">
+          <input class="form-input pkg-current-payment amount-input" data-type-id="${pt.id}" type="text" inputmode="decimal" data-num placeholder="0">
         </div>
         <div class="form-group">
           <label class="form-label">🔁 تکرار / یادآوری تجدید</label>
@@ -16057,7 +16057,7 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">موجودی اولیه کیف پول (${_curLabel()})</label>
-        <input class="form-input amount-input" id="f-wallet" type="number" placeholder="0">
+        <input class="form-input amount-input" id="f-wallet" type="text" inputmode="decimal" data-num placeholder="0">
       </div>
     </div>` : ''}
     </div>
@@ -16436,7 +16436,7 @@ function quickNewPackageFieldsHtml(prefix) {
         </div>
         <div>
           <label class="form-label">قیمت کل خدمت</label>
-          <input class="form-input amount-input" id="${prefix}-new-total" type="number" placeholder="اگر خالی باشد، مبلغ دریافتی الان">
+          <input class="form-input amount-input" id="${prefix}-new-total" type="text" inputmode="decimal" data-num placeholder="اگر خالی باشد، مبلغ دریافتی الان">
         </div>
       </div>
     </div>`;
@@ -19063,7 +19063,7 @@ async function renderSettings() {
       <div class="modal-actions" style="justify-content:center;margin-top:14px">
         <input class="form-input" id="new-pkg-label" placeholder="نام خدمت جدید" style="max-width:220px">
         ${_pkgUnitSelectHtml({}, { id: 'new-pkg-unit', customId: 'new-pkg-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
-        <input class="form-input amount-input" id="new-pkg-price" type="number" min="0" placeholder="قیمت (${_curLabel()})" style="width:140px">
+        <input class="form-input amount-input" id="new-pkg-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت (${_curLabel()})" style="width:140px">
         <input type="color" class="color-input" id="new-pkg-color" value="#7c6af7">
         <button class="btn btn-primary btn-sm" onclick="addPkgType()">+ افزودن</button>
       </div>
@@ -19079,7 +19079,7 @@ async function renderSettings() {
             onchange: `onPkgUnitKindChange(this);updatePkgTypeUnit(${pt.id}, this)`,
             customOnchange: `updatePkgTypeUnit(${pt.id}, this)`,
           })}
-          <input class="form-input amount-input" type="number" min="0" placeholder="${escapeHtml(_pkgTypeUnitHint(pt))}" title="${escapeHtml(_pkgTypeUnitHint(pt))}" style="width:120px" value="${pt.price || ''}" onchange="updatePkgTypePrice(${pt.id}, this.value)">
+          <input class="form-input amount-input" type="text" inputmode="decimal" data-num min="0" placeholder="${escapeHtml(_pkgTypeUnitHint(pt))}" title="${escapeHtml(_pkgTypeUnitHint(pt))}" style="width:120px" value="${pt.price || ''}" onchange="updatePkgTypePrice(${pt.id}, this.value)">
           <button class="btn btn-danger btn-sm" onclick="deletePkgType(${pt.id})">🗑</button>
         </div>`).join('')}
     </div>
@@ -19087,7 +19087,7 @@ async function renderSettings() {
     <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
       <input class="form-input" id="new-pkg-label" placeholder="نام خدمت جدید" style="max-width:220px">
       ${_pkgUnitSelectHtml({}, { id: 'new-pkg-unit', customId: 'new-pkg-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
-      <input class="form-input amount-input" id="new-pkg-price" type="number" min="0" placeholder="قیمت (${_curLabel()})" style="width:140px">
+      <input class="form-input amount-input" id="new-pkg-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت (${_curLabel()})" style="width:140px">
       <input type="color" class="color-input" id="new-pkg-color" value="#7c6af7">
       <button class="btn btn-primary" onclick="addPkgType()">+ افزودن</button>
     </div>
@@ -19234,8 +19234,8 @@ async function renderSettings() {
         <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-session-fu',a.session_followup===true)}<span>اقدام جلسه بدون موعد → پر کردن موعد</span></label>
         <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-package-due',a.package_due!==false)}<span>سررسید پکیج نزدیک → کار در فهرست کارها</span></label>
         <label class="form-group" style="flex-direction:row;align-items:center;gap:8px;cursor:pointer">${chk('auto-onboarding',a.convert_onboarding!==false)}<span>تبدیل به مشتری → چک‌لیست شروع همکاری</span></label>
-        <div class="form-group"><label class="form-label" for="auto-session-days">موعد اقدام جلسه (روز بعد از جلسه)</label><input class="form-input" id="auto-session-days" type="number" min="1" step="1" value="${Number(a.session_followup_days)||3}"></div>
-        <div class="form-group"><label class="form-label" for="auto-package-days">پنجره سررسید پکیج (روز مانده)</label><input class="form-input" id="auto-package-days" type="number" min="1" step="1" value="${Number(a.package_due_days)||3}"></div>
+        <div class="form-group"><label class="form-label" for="auto-session-days">موعد اقدام جلسه (روز بعد از جلسه)</label><input class="form-input" id="auto-session-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(a.session_followup_days)||3}"></div>
+        <div class="form-group"><label class="form-label" for="auto-package-days">پنجره سررسید پکیج (روز مانده)</label><input class="form-input" id="auto-package-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(a.package_due_days)||3}"></div>
       </div>`;
       })()}
       <div class="modal-actions" style="justify-content:flex-start;margin-top:14px">
@@ -19853,7 +19853,7 @@ function openBalePaymentRequest(opts = {}) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label" for="bale-pay-amount">مبلغ (تومان) *</label>
-        <input class="form-input" id="bale-pay-amount" type="number" min="1" step="1" value="${amount || ''}" dir="ltr">
+        <input class="form-input" id="bale-pay-amount" type="text" inputmode="decimal" data-num min="1" step="1" value="${amount || ''}" dir="ltr">
       </div>
       <div class="form-group">
         <label class="form-label" for="bale-pay-title">عنوان</label>
@@ -20903,7 +20903,7 @@ function isArchiveStale(s,now=Date.now(),days=Number(_db.meta.archive_stale_days
   const last=Date.parse(s.last_activity_at||s.updated_at||s.created_at||'');
   return Number.isFinite(last)&&now-last>=days*86400000;
 }
-function archiveViewControlsHtml(){return `<label class="archive-control"><span class="archive-control-label">فیلتر راکد</span><select class="form-select" aria-label="فیلتر راکد" onchange="setArchiveStaleFilter(this.value)"><option value="">همه</option><option value="stale" ${archiveStaleFilter==='stale'?'selected':''}>فقط راکد</option><option value="fresh" ${archiveStaleFilter==='fresh'?'selected':''}>بدون راکد</option></select></label><label class="archive-control"><span class="archive-control-label">راکد پس از (روز)</span><input class="form-input archive-stale-days" type="number" min="1" step="1" value="${Number(_db.meta.archive_stale_days)||14}" onchange="setArchiveStaleDays(this.value)"></label>${archiveFailedSummaryHtml()}`;}
+function archiveViewControlsHtml(){return `<label class="archive-control"><span class="archive-control-label">فیلتر راکد</span><select class="form-select" aria-label="فیلتر راکد" onchange="setArchiveStaleFilter(this.value)"><option value="">همه</option><option value="stale" ${archiveStaleFilter==='stale'?'selected':''}>فقط راکد</option><option value="fresh" ${archiveStaleFilter==='fresh'?'selected':''}>بدون راکد</option></select></label><label class="archive-control"><span class="archive-control-label">راکد پس از (روز)</span><input class="form-input archive-stale-days" type="text" inputmode="decimal" data-num min="1" step="1" value="${Number(_db.meta.archive_stale_days)||14}" onchange="setArchiveStaleDays(this.value)"></label>${archiveFailedSummaryHtml()}`;}
 function archiveLossReasonHtml(s){const reason=String(s.loss_reason||'').trim();if(s.relationship_status!=='ناموفق'||!reason)return '';return '<div class="archive-loss-reason" title="'+escapeHtml(reason)+'">دلیل: '+escapeHtml(reason.length>60?reason.slice(0,60)+'…':reason)+'</div>';}
 function archiveFailedSummaryHtml(){
   const failed=archiveStudents.filter(s=>s.relationship_status==='ناموفق');
@@ -22699,7 +22699,7 @@ function _evalBuilderRowHtml(row = {}, existingId = '') {
       <option value="checklist" ${type==='checklist'?'selected':''}>چک‌لیست</option>
     </select>
     <input class="form-input eval-builder-label" value="${escapeHtml(row.label || '')}" placeholder="عنوان المان، مثلاً کیفیت اجرا" aria-label="عنوان المان">
-    <input class="form-input eval-builder-max" type="number" min="1" max="100" value="${row.maxScore || 10}" aria-label="حداکثر امتیاز" style="${type==='score'?'':'visibility:hidden'}" title="حداکثر امتیاز">
+    <input class="form-input eval-builder-max" type="text" inputmode="decimal" data-num min="1" max="100" value="${row.maxScore || 10}" aria-label="حداکثر امتیاز" style="${type==='score'?'':'visibility:hidden'}" title="حداکثر امتیاز">
     <button type="button" class="btn btn-ghost" onclick="this.closest('.eval-builder-row').remove()" aria-label="حذف المان" title="حذف" style="min-width:42px;padding:8px;color:var(--red)">×</button>
     <label style="grid-column:1/-1;display:flex;align-items:center;gap:7px;font-size:11px;color:var(--text2);cursor:pointer"><input type="checkbox" class="eval-builder-progress" ${row.progress_indicator?'checked':''} style="width:17px;height:17px;accent-color:var(--green)"><span>این المان به‌عنوان «شاخص پیشرفت» در ثبت جلسه نمایش داده شود</span></label>
   </div>`;
@@ -22790,7 +22790,7 @@ function openNewEvalForm(studentId, displayName) {
     <div id="ef-default-panel">
       <div class="form-group full"><label class="form-label">شاخص‌های ارزیابی؛ هر خط یک شاخص</label><textarea class="form-textarea" id="ef-default-rows" rows="9" placeholder="آرامش&#10;نظم و استمرار&#10;کیفیت باورها&#10;عزت نفس&#10;اعتماد به نفس&#10;سلامتی&#10;انرژی"></textarea><div class="tp-desc" style="font-size:10px;color:var(--text3);line-height:1.8;margin-top:5px">برای هر شاخص چهار ستون «شاخص، امتیاز، توضیحات و هدف» ساخته می‌شود.</div></div>
       <div class="form-group full" style="margin-top:10px"><label class="form-label">شاخص‌های پیشرفت برای نمایش در ثبت جلسه (اختیاری)</label><textarea class="form-textarea" id="ef-default-progress" rows="3" placeholder="فقط نام شاخص‌هایی را بنویسید که می‌خواهید هنگام ثبت دستاورد قابل انتخاب باشند؛ هر خط یک مورد"></textarea></div>
-      <div class="form-group" style="margin-top:10px"><label class="form-label">حداکثر امتیاز هر شاخص</label><input class="form-input" id="ef-default-maxscore" type="number" value="10" min="1" max="100"></div>
+      <div class="form-group" style="margin-top:10px"><label class="form-label">حداکثر امتیاز هر شاخص</label><input class="form-input" id="ef-default-maxscore" type="text" inputmode="decimal" data-num value="10" min="1" max="100"></div>
     </div>
     <div id="ef-custom-panel" style="display:none">
       <div class="form-group full"><label class="form-label">المان‌های فرم ارزیابی</label><div id="eval-builder-rows">${_evalBuilderRowHtml({type:'score',label:''})}</div></div>
@@ -22997,7 +22997,7 @@ function openEvalFormDetail(studentId, displayName, formId, activePeriodIdx) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <span style="font-size:11px;color:var(--text3)">هر</span>
-        <input type="number" id="er-interval" value="${reminder.interval || 30}" min="1" max="365"
+        <input type="text" inputmode="decimal" data-num id="er-interval" value="${reminder.interval || 30}" min="1" max="365"
           style="width:60px;padding:4px 8px;font-size:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg3);color:var(--text);text-align:center"
           onchange="saveEvalReminder(${formId},${studentId})">
         <select id="er-unit" style="padding:4px 8px;font-size:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg3);color:var(--text)"
@@ -23006,7 +23006,7 @@ function openEvalFormDetail(studentId, displayName, formId, activePeriodIdx) {
           <option value="week" ${(reminder.unit||'')==='week'?'selected':''}>هفته</option>
         </select>
         <span style="font-size:11px;color:var(--text3)">یک‌بار · یادآوری</span>
-        <input type="number" id="er-before" value="${reminder.beforeHours || 24}" min="1" max="720"
+        <input type="text" inputmode="decimal" data-num id="er-before" value="${reminder.beforeHours || 24}" min="1" max="720"
           style="width:60px;padding:4px 8px;font-size:12px;border:1px solid var(--border);border-radius:6px;background:var(--bg3);color:var(--text);text-align:center"
           onchange="saveEvalReminder(${formId},${studentId})">
         <span style="font-size:11px;color:var(--text3)">ساعت قبل</span>
@@ -23244,7 +23244,7 @@ function buildEvalTable(form, periodIdx, studentId) {
         <td style="padding:8px 6px;border-bottom:1px solid var(--border)">
           ${period ? `
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <input type="number" min="0" max="${row.maxScore}" value="${score}"
+              <input type="text" inputmode="decimal" data-num min="0" max="${row.maxScore}" value="${score}"
                 style="width:50px;padding:3px 6px;font-size:12px;border:1px solid var(--border);border-radius:5px;background:var(--bg3);color:var(--text);text-align:center"
                 onchange="updateEvalScore(${form.id},${row.id},this.value,${periodIdx})">
               <span style="font-size:10px;color:var(--text3)">/${fa(row.maxScore)}</span>
@@ -23254,7 +23254,7 @@ function buildEvalTable(form, periodIdx, studentId) {
             </div>` : `<span style="font-size:11px;color:var(--text3)">— ابتدا دوره شروع کن</span>`}
         </td>
         <td style="padding:8px 6px;border-bottom:1px solid var(--border)">${period ? `<input type="text" value="${escapeHtml(note)}" placeholder="توضیحات..." style="width:100%;padding:5px 7px;font-size:11px;border:1px solid var(--border);border-radius:6px;background:var(--bg3);color:var(--text)" onchange="updateEvalNote(${form.id},${row.id},this.value,${periodIdx})">` : ''}</td>
-        <td style="padding:8px 6px;border-bottom:1px solid var(--border)">${period ? `<input type="number" min="0" max="${row.maxScore}" value="${target}" placeholder="هدف" style="width:58px;padding:5px 6px;font-size:11px;border:1px solid rgba(96,165,250,.35);border-radius:6px;background:rgba(96,165,250,.05);color:var(--blue);text-align:center" onchange="updateEvalTarget(${form.id},${row.id},this.value,${periodIdx})">` : ''}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid var(--border)">${period ? `<input type="text" inputmode="decimal" data-num min="0" max="${row.maxScore}" value="${target ?? ''}" placeholder="هدف" style="width:58px;padding:5px 6px;font-size:11px;border:1px solid rgba(96,165,250,.35);border-radius:6px;background:rgba(96,165,250,.05);color:var(--blue);text-align:center" onchange="updateEvalTarget(${form.id},${row.id},this.value,${periodIdx})">` : ''}</td>
       </tr>`;
   }).join('');
 
@@ -25103,7 +25103,7 @@ async function openKeyEvents(studentId, displayName) {
       </div>
       <div class="form-group" id="f-ke-repeat-days-wrap" style="display:none">
         <label class="form-label">هر چند روز؟</label>
-        <input class="form-input" id="f-ke-repeat-days" type="number" min="1" step="1" value="2" inputmode="numeric">
+        <input class="form-input" id="f-ke-repeat-days" type="text" data-num min="1" step="1" value="2" inputmode="numeric">
       </div>
     </div>
     <div style="margin-top:8px">
@@ -25165,7 +25165,7 @@ async function openEditKeyEvent(id, studentId, displayName) {
       </div>
       <div class="form-group" id="f-ke-edit-repeat-days-wrap" style="display:${e.repeat_type==='every_days'?'block':'none'}">
         <label class="form-label">هر چند روز؟</label>
-        <input class="form-input" id="f-ke-edit-repeat-days" type="number" min="1" step="1" value="${Math.max(1, Number(e.repeat_days) || 2)}" inputmode="numeric">
+        <input class="form-input" id="f-ke-edit-repeat-days" type="text" data-num min="1" step="1" value="${Math.max(1, Number(e.repeat_days) || 2)}" inputmode="numeric">
       </div>
     </div>
     ${e.remind_date && !e.remind_done ? '<div style="margin-top:8px"><label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="f-ke-edit-done" style="width:16px;height:16px"> یادآوری انجام شده (دوره بعدی شروع می‌شود)</label></div>' : ''}
@@ -25830,6 +25830,57 @@ function handleOverlayClick(e) {
 function initDatePickers() {
   document.querySelectorAll('.jdate').forEach(el => attachJalaliDatePicker(el));
 }
+
+// A type="number" box silently drops Persian digits. Number boxes are text boxes marked data-num:
+// whatever is typed, dictated or pasted becomes plain digits before any other code reads the value.
+function _tpPlainNumber(raw, allowNegative = true) {
+  const text = enDigits(String(raw ?? ''))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[٫/]/g, '.').replace(/[−–]/g, '-');
+  const negative = allowNegative && /^[^\d.]*-/.test(text);
+  const [whole, ...rest] = text.replace(/[^\d.]/g, '').split('.');
+  return (negative ? '-' : '') + (rest.length ? (whole || '0') + '.' + rest.join('') : whole);
+}
+const _tpInputValue = typeof HTMLInputElement === 'undefined' ? null
+  : Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function _tpAllowsNegative(el) {
+  return !(el.hasAttribute('min') && Number(el.getAttribute('min')) >= 0);
+}
+// Code that reads el.value always gets plain digits, even while a phone keyboard is still composing.
+function _tpWatchNumberBox(el) {
+  if (el._tpNumberBox) return;
+  el._tpNumberBox = true;
+  Object.defineProperty(el, 'value', {
+    configurable: true,
+    get() { return _tpPlainNumber(_tpInputValue.get.call(el), _tpAllowsNegative(el)); },
+    set(next) { _tpInputValue.set.call(el, next); },
+  });
+}
+function _tpCleanNumberBox(el, final = false) {
+  const raw = _tpInputValue.get.call(el);
+  let clean = _tpPlainNumber(raw, _tpAllowsNegative(el));
+  if (final) clean = clean === '-' ? '' : clean.replace(/\.$/, '');
+  // In a right-to-left box the minus sign would show on the wrong side.
+  const negative = clean.startsWith('-');
+  if (negative || el.dataset.num === 'negative') {
+    el.dataset.num = negative ? 'negative' : '';
+    el.style.direction = negative ? 'ltr' : '';
+    el.style.textAlign = negative ? 'right' : '';
+  }
+  if (clean === raw) return;
+  const caret = document.activeElement === el && el.selectionStart != null
+    ? _tpPlainNumber(raw.slice(0, el.selectionStart), _tpAllowsNegative(el)).length : null;
+  _tpInputValue.set.call(el, clean);
+  if (caret != null) { try { el.setSelectionRange(caret, caret); } catch (e) {} }
+}
+// On window and in the capture phase: before the box's own handlers. Rewriting the text while a
+// keyboard is composing would repeat digits, so that waits for compositionend.
+['focusin', 'input', 'change', 'compositionend'].forEach(type => window.addEventListener(type, event => {
+  const el = event.target;
+  if (!el || !el.matches || !el.matches('input[data-num]')) return;
+  _tpWatchNumberBox(el);
+  if (type !== 'focusin' && !event.isComposing) _tpCleanNumberBox(el, type === 'change');
+}, true));
 
 function initAmountHints() {
   document.querySelectorAll('.amount-input').forEach(input => {
@@ -31568,7 +31619,7 @@ const logo = '<img src="icon-192.png" style="width:70px;height:70px;border-radiu
     '<div style="display:flex;align-items:center;gap:10px">' +
     '<div id="captcha-question" style="font-size:22px;font-weight:700;color:var(--accent2);background:var(--bg2);padding:8px 14px;border-radius:8px;letter-spacing:2px;flex-shrink:0;direction:ltr;font-family:monospace"></div>' +
     '<span style="font-size:18px;color:var(--text3)">=</span>' +
-    '<input class="form-input" id="captcha-answer" type="number" placeholder="؟" style="width:80px;text-align:center;font-size:16px">' +
+    '<input class="form-input" id="captcha-answer" type="text" inputmode="decimal" data-num placeholder="؟" style="width:80px;text-align:center;font-size:16px">' +
     '<button type="button" onclick="_refreshCaptcha()" style="background:none;border:none;cursor:pointer;font-size:16px;color:var(--text3)" title="سؤال جدید">🔄</button>' +
     '</div></div>'
   ) : '';
@@ -35297,7 +35348,7 @@ function renderStaffRolesPanel(staffId) {
           </div>
           <div class="form-group">
             <label class="form-label">تعداد/دفعه</label>
-            <input class="form-input" id="sre-count" type="number" value="1" min="1">
+            <input class="form-input" id="sre-count" type="text" inputmode="decimal" data-num value="1" min="1">
           </div>
         </div>
         <div class="form-group" style="margin-top:8px">
@@ -35521,7 +35572,7 @@ function openWalletPanel() {
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(500000)">۵۰۰ هزار</button>
       </div>
       <div style="display:flex;gap:8px">
-        <input class="form-input" id="wallet-bale-amount" type="number" min="10000" max="10000000" step="1000" placeholder="مبلغ (تومان) — حداقل ۱۰٬۰۰۰" style="flex:1" dir="ltr">
+        <input class="form-input" id="wallet-bale-amount" type="text" inputmode="decimal" data-num min="10000" max="10000000" step="1000" placeholder="مبلغ (تومان) — حداقل ۱۰٬۰۰۰" style="flex:1" dir="ltr">
         <button class="btn btn-primary btn-sm" style="white-space:nowrap" onclick="_walletBaleTopup()">💳 پرداخت با بله‌پی</button>
       </div>
       <div id="wallet-bale-status" style="font-size:11.5px;color:var(--text2);line-height:1.8;margin-top:8px"></div>
@@ -36128,7 +36179,7 @@ function _adminOpenFinance(){
       <h3 style="margin-bottom:14px">⚙️ تنظیمات مالی سیستم</h3>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
         <div class="form-group"><label class="form-label">هزینه روزانه (تومان)</label>
-          <input class="form-input" id="admin-daily-cost" type="number" value="${Number(settings.daily_cost)||1000}">
+          <input class="form-input" id="admin-daily-cost" type="text" inputmode="decimal" data-num value="${Number(settings.daily_cost)||1000}">
         </div>
         <div class="form-group"><label class="form-label">شماره کارت</label>
           <input class="form-input" id="admin-card" value="${escapeHtml(settings.card_number||'')}" placeholder="6037-xxxx-xxxx-xxxx" style="direction:ltr">
@@ -36155,7 +36206,7 @@ function _adminOpenFinance(){
           <div id="email-suggestions" style="position:absolute;top:100%;right:0;left:0;z-index:100;background:var(--bg2);border:1px solid var(--border2);border-radius:8px;max-height:160px;overflow-y:auto;display:none;box-shadow:0 4px 16px rgba(0,0,0,.3)"></div>
         </div>
         <div class="form-group"><label class="form-label">مبلغ (تومان)</label>
-          <input class="form-input amount-input" id="charge-amount" type="number" placeholder="50000">
+          <input class="form-input amount-input" id="charge-amount" type="text" inputmode="decimal" data-num placeholder="50000">
         </div>
       </div>
       <div id="charge-user-info" style="font-size:11px;color:var(--text3);margin-top:6px;display:none"></div>
@@ -37054,7 +37105,7 @@ function _openChargeRequest() {
     </p>
     <div class="form-group full">
       <label class="form-label">مبلغ (تومان)</label>
-      <input class="form-input" id="cr-amount" type="number" placeholder="50000" min="10000" max="10000000">
+      <input class="form-input" id="cr-amount" type="text" inputmode="decimal" data-num placeholder="50000" min="10000" max="10000000">
     </div>
     <div class="form-group full">
       <label class="form-label">توضیح یا شماره پیگیری فیش</label>
