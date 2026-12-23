@@ -3,17 +3,16 @@
 // ════════════════════════════════════════════════════════════════════════════
 // DASHBOARD
 // ════════════════════════════════════════════════════════════════════════════
+// فهرست‌های بلند صفحه‌های مالی تکه‌تکه ساخته می‌شوند: ساختن هزاران ردیف پنهان،
+// باز شدن صفحه را روی گوشی چند ثانیه عقب می‌انداخت. جمع‌ها و جست‌وجو از همه‌ی داده‌اند.
+const _TP_LONG_LIST_STEP = 50;
 function toggleTopEarners(button) {
-  const section = button?.closest('.detail-section');
-  if (!section) return;
-  const shouldExpand = button.getAttribute('aria-expanded') !== 'true';
-  section.querySelectorAll('[data-top-earner-extra]').forEach(row => {
-    row.style.display = shouldExpand ? '' : 'none';
-    const bd = row.nextElementSibling;
-    if (!shouldExpand && bd && bd.classList.contains('tp-earner-breakdown')) { bd.style.display = 'none'; row.classList.remove('is-open'); }
-  });
-  button.setAttribute('aria-expanded', String(shouldExpand));
-  button.textContent = shouldExpand ? 'نمایش کمتر' : 'مشاهده ادامه';
+  const list = button?.closest('#tp-earner-list');
+  if (!list) return;
+  const total = Number(button.dataset.total) || 0;
+  const shown = Number(window._earnerShown) || 10;
+  window._earnerShown = shown >= total ? 10 : shown + _TP_LONG_LIST_STEP;
+  list.innerHTML = _earnerListHtml();
 }
 
 // ── رتبه‌بندی مشتریان با قالب‌های قابل انتخاب ──────────────────────────────
@@ -426,8 +425,9 @@ function _earnerListHtml() {
     return `<div style="color:var(--text3);font-size:12px;padding:10px 0">حداقل یک معیار را بیشتر از صفر بگذارید تا رتبه‌بندی نمایش داده شود.</div>`;
   }
   const ranked = _rankEarners(_earnerSource().source, key);
-  const rows = ranked.map((e, i) => `
-      <div class="detail-row tp-earner-row" ${i >= 10 ? 'data-top-earner-extra style="display:none"' : ''} onclick="toggleEarnerBreakdown(this)" title="نمایش جزئیات امتیاز">
+  const shown = Math.max(10, Number(window._earnerShown) || 10);
+  const rows = ranked.slice(0, shown).map((e, i) => `
+      <div class="detail-row tp-earner-row" onclick="toggleEarnerBreakdown(this)" title="نمایش جزئیات امتیاز">
         <span class="detail-key">${fa(i + 1)}. ${e.isFamily ? '👨‍👩‍👧 ' : ''}${escapeHtml(e.name)} ${escapeHtml(e.lname)}${e.isFamily ? ` <span class="tp-earner-fam">${fa(e.memberNames.length)} نفر</span>` : ''}</span>
         <span class="detail-val"><span class="${key === 'money' ? 'amount-paid' : 'tp-earner-meta'}">${preset.show(e)}</span><span class="tp-earner-score">${fa(Math.round(e.rankScore))}</span></span>
       </div>
@@ -439,7 +439,7 @@ function _earnerListHtml() {
     ${rows || `<div style="color:var(--text3);font-size:12px;padding:10px 0">${preset.empty ? escapeHtml(preset.empty) : `${_entityWord(true)}ی با این معیار پیدا نشد.`}</div>`}
     ${ranked.length > 10 ? `
       <div style="display:flex;justify-content:center;padding-top:12px">
-        <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false" onclick="toggleTopEarners(this)">مشاهده ادامه</button>
+        <button type="button" class="btn btn-ghost btn-sm" aria-expanded="${shown > 10}" data-total="${ranked.length}" onclick="toggleTopEarners(this)">${shown >= ranked.length ? 'نمایش کمتر' : 'مشاهده ادامه'}</button>
       </div>` : ''}`;
 }
 function _topEarnersSectionHtml(list, families) {
@@ -718,6 +718,10 @@ function downloadFinancialTransactionsCsv() {
   const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='financial-transactions.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
 }
+function showMoreFinancialTransactions() {
+  window._ftShown = Math.max(_TP_LONG_LIST_STEP, Number(window._ftShown) || 0) + _TP_LONG_LIST_STEP;
+  return renderFinancialTransactions();
+}
 async function renderFinancialTransactions() {
   updateTopbarActions('');
   const f=_financialTransactionsFilters();
@@ -741,6 +745,10 @@ async function renderFinancialTransactions() {
   ).join('');
   const hasFilters=f.type!=='all'||f.account!=='all'||f.year!=='all'||(f.period&&f.period!=='all')||f.from||f.to||f.query;
   const canTransfer=(_db.financial_accounts||[]).length>=2;
+  // با عوض شدن فیلتر یا جست‌وجو، فهرست دوباره از سر کوتاه می‌شود.
+  const listKey=JSON.stringify(f);
+  if (window._ftListKey!==listKey) { window._ftListKey=listKey; window._ftShown=0; }
+  const shown=Math.max(_TP_LONG_LIST_STEP, Number(window._ftShown)||0);
   const html=`<div class="table-card" style="margin-bottom:12px">
     <div class="table-header">
       <div><div class="title">📒 تراکنش‌های مالی (دفترکل)</div><div class="subtitle">${selAcc ? `گردش حساب «${escapeHtml(selAcc.name)}» با مانده لحظه‌ای` : 'همهٔ دریافت‌ها، پرداخت‌ها و انتقال‌های حساب در یک نما'}</div></div>
@@ -774,13 +782,14 @@ async function renderFinancialTransactions() {
   <div class="table-card tbl-responsive">
     <div class="table-header"><span class="title">${fa(rows.length)} تراکنش</span>${selAcc ? `<span class="subtitle">مانده لحظه‌ای از روی موجودی اولیه محاسبه شده است</span>` : ''}</div>
     <table><thead><tr><th>تاریخ</th><th>نوع</th><th>طرف حساب</th><th>شرح</th><th>حساب مالی</th><th>مبلغ</th>${runMap ? '<th>مانده پس از تراکنش</th>' : ''}</tr></thead>
-    <tbody>${rows.length?rows.map(x=>{
+    <tbody>${rows.length?rows.slice(0, shown).map(x=>{
       const signed=selAcc ? _ftSignedAmountForAccount(x, selAcc.id) : (x.kind==='income' ? x.amount : x.kind==='transfer' ? 0 : -x.amount);
       const amtColor=x.kind==='transfer' && !selAcc ? '#60a5fa' : (signed>=0 ? 'var(--green)' : 'var(--red)');
       const amtSign=x.kind==='transfer' && !selAcc ? '⇄ ' : (signed>=0 ? '+' : '−');
       const runBal=runMap && runMap.has(x.id) ? runMap.get(x.id) : null;
       return `<tr><td data-label="تاریخ">${DateService.disp(x.date)||'—'}</td><td data-label="نوع"><span class="tag" style="color:${kindColor[x.kind]};background:color-mix(in srgb, ${kindColor[x.kind]} 15%, transparent)">${x.kindLabel}</span></td><td data-label="طرف حساب">${escapeHtml(x.party)}</td><td data-label="شرح" style="color:var(--text2);font-size:11px">${escapeHtml(x.description)}</td><td data-label="حساب مالی" style="color:${(x.accountId||x.kind==='transfer')?'var(--accent2)':'var(--text3)'}">${escapeHtml(x.account)}</td><td data-label="مبلغ" style="font-weight:800;color:${amtColor}">${amtSign}${fmt(x.amount)} <small>${escapeHtml(x.currency)}</small></td>${runMap ? `<td data-label="مانده" style="font-weight:700;color:${runBal>=0?'var(--text)':'var(--red)'}">${runBal!=null?fmt(runBal):'—'}</td>` : ''}</tr>`;
     }).join(''):`<tr><td colspan="${runMap?7:6}"><div class="empty"><span>📒</span>تراکنشی با این فیلتر پیدا نشد</div></td></tr>`}</tbody></table>
+    ${rows.length > shown ? `<button type="button" class="todo-show-more" onclick="showMoreFinancialTransactions()">نمایش بیشتر (${fa(rows.length - shown)} تراکنش دیگر)</button>` : ''}
   </div>`;
   setContent(html);initDatePickers();
   if (f.query) {
@@ -3213,10 +3222,42 @@ function _dashboardQuickActionsHtml() {
   return btns.length ? `<div class="finance-quick-actions" aria-label="ثبت سریع مالی">${btns.join('')}</div>` : '';
 }
 
+function _dashboardDebtorRowHtml(d) {
+  return `
+                  <tr>
+                    <td>
+                      <div class="name-cell">
+                        ${avatar(d.name, d.id)}
+                        <div>
+                          <div style="font-weight:500">${escapeHtml(d.name)} ${escapeHtml(d.lname)}${d.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="stu-pkgs-cell">${pkgTagsHtml(d.packages)}</td>
+                    <td><span class="amount amount-neutral">${fmt(d.totalAmount)}</span></td>
+                    <td>${balanceHtml(d.debt)}</td>
+                  </tr>`;
+}
+function _debtorsShown() { return Math.max(_TP_LONG_LIST_STEP, Number(window._dashboardDebtorsShown) || 0); }
+function _dashboardDebtorsMoreHtml() {
+  const left = (window._dashboardDebtors || []).length - _debtorsShown();
+  return left > 0 ? `<button type="button" class="todo-show-more" onclick="showMoreDashboardDebtors(this)">نمایش بیشتر (${fa(left)} نفر دیگر)</button>` : '';
+}
+function showMoreDashboardDebtors(button) {
+  const wrap = button?.closest('.detail-section')?.querySelector('.dashboard-debtors-wrap');
+  if (!wrap) return;
+  const from = _debtorsShown();
+  window._dashboardDebtorsShown = from + _TP_LONG_LIST_STEP;
+  wrap.querySelector('tbody').insertAdjacentHTML('beforeend', (window._dashboardDebtors || []).slice(from, _debtorsShown()).map(_dashboardDebtorRowHtml).join(''));
+  button.outerHTML = _dashboardDebtorsMoreHtml();
+  if (typeof _applyResponsiveTableLabels === 'function') { try { _applyResponsiveTableLabels(); } catch (e) {} }
+}
+
 async function _paintDashboard(syncing) {
   updateTopbarActions('');
   const stats = await window.api.dashboard.stats();
   const { totalStudents, totalPaid, totalAmount, totalWallet, totalSessions, debtors, topEarners, familyGroups, pkgDistribution, upcomingReminders, monthlyIncome, monthlyExpenses, currentMonthIncome, currentMonthLabel, currentYearTotal, currentJalaliYear, currentMonthExpenses, previousMonthExpenses, expenseChangePercent, topExpenseCategory, unpaidStaffSalary, staffPaymentAlerts, customerDueAlerts, expenseDueAlerts } = stats;
+  window._dashboardDebtors = debtors;
   const netDebt = Math.max(0, totalAmount - totalPaid - totalWallet);
   const openCommitments = netDebt + Number(unpaidStaffSalary || 0);
   const monthlyCashProfit = Number(currentMonthIncome || 0) - Number(currentMonthExpenses || 0);
@@ -3409,23 +3450,10 @@ async function _paintDashboard(syncing) {
                 </tr>
               </thead>
               <tbody>
-                ${debtors.map(d => `
-                  <tr>
-                    <td>
-                      <div class="name-cell">
-                        ${avatar(d.name, d.id)}
-                        <div>
-                          <div style="font-weight:500">${escapeHtml(d.name)} ${escapeHtml(d.lname)}${d.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td class="stu-pkgs-cell">${pkgTagsHtml(d.packages)}</td>
-                    <td><span class="amount amount-neutral">${fmt(d.totalAmount)}</span></td>
-                    <td>${balanceHtml(d.debt)}</td>
-                  </tr>`).join('')}
+                ${debtors.slice(0, _debtorsShown()).map(_dashboardDebtorRowHtml).join('')}
               </tbody>
             </table>
-          </div>`}
+          </div>${_dashboardDebtorsMoreHtml()}`}
     </div>
   </div>
 
