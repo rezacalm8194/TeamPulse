@@ -1065,11 +1065,200 @@ function _openTodoStaffPersonMenu(staffId) {
 }
 
 
+// ── «مرور تیم» ────────────────────────────────────────────────────────────────
+// یک صفحه برای مدیر: چه چیزی منتظر اوست، چه چیزی دست همکار است، چه برگشته، عقب مانده یا تمام شده.
+let _teamReview = {
+  view: (() => { try { return localStorage.getItem('tp_todo_staff_view') === 'review' ? 'review' : 'list'; } catch (e) { return 'list'; } })(),
+  range: 'week', open: { peer: true, returned: true, overdue: true, done: false }, more: {}, loading: false,
+};
+
+function _teamReviewSince() {
+  if (_teamReview.range === 'today') { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  return Date.now() - (_teamReview.range === 'month' ? 30 : 7) * 86400000;
+}
+
+function _teamReviewStaffId(t) {
+  return String(t.assignee_id || t.staff_id || '');
+}
+
+// هر کار فقط در یک دسته می‌آید تا جمع عددها درست بماند.
+function _teamReviewGroups(staffId = 'all') {
+  const todayKey = _jalaliToday();
+  const since = _teamReviewSince();
+  const groups = { action: [], peer: [], returned: [], overdue: [], done: [] };
+  const doneRows = [];
+  _todoStaffReportSource(staffId).forEach(t => {
+    if (_todoAwaitingReview(t)) {
+      const mine = _todoCanDecideReview(t) && (_isTeamGuest() || t.status === 'pending_approval' || _todoReviewLate(t));
+      groups[mine ? 'action' : 'peer'].push(t);
+    } else if (t.done) {
+      if ((Date.parse(t.done_at || t.completed_at || '') || 0) >= since) doneRows.push(t);
+    } else if (!t.archived) {
+      if (t.return_reason) groups.returned.push(t);
+      else if (_todoIsOverdue(t, todayKey)) groups.overdue.push(t);
+    }
+  });
+  groups.done = _uniqueTodoStaffDoneItems(doneRows);
+  const time = key => (a, b) => String(a[key] || '').localeCompare(String(b[key] || ''));
+  groups.action.sort(time('done_at'));
+  groups.peer.sort(time('done_at'));
+  groups.returned.sort(time('returned_at'));
+  groups.overdue.sort((a, b) => _jalaliKey(_todoScheduledDate(a)) - _jalaliKey(_todoScheduledDate(b)));
+  groups.done.sort((a, b) => time('done_at')(b, a));
+  return groups;
+}
+
+// «به‌موقع»: تیک در همان روز موعد یا زودتر. «بار اول»: از کارهای بررسی‌شده، چند درصد بدون برگشت تأیید شد.
+function _teamReviewQuality(done) {
+  const dated = done.filter(t => _todoScheduledDate(t) && _todoDoneDayKey(t));
+  const onTime = dated.filter(t => _todoDoneDayKey(t) <= _jalaliKey(_todoScheduledDate(t))).length;
+  const checked = done.filter(t => t.reviewed_at || t.approved_at);
+  const first = checked.filter(t => !(Number(t.return_count) > 0)).length;
+  return {
+    onTime: dated.length ? Math.round(onTime / dated.length * 100) : null,
+    first: checked.length ? Math.round(first / checked.length * 100) : null,
+  };
+}
+
+function _teamReviewRowHtml(t, kind) {
+  const scheduled = _todoScheduledDate(t);
+  const open = !t.done && _todoCanEdit(t) ? `openEditTodo(${Number(t.id)})` : `_openTodoReadonly(${Number(t.id)})`;
+  const answers = Array.isArray(t.completion_answers) ? t.completion_answers : [];
+  const note = kind === 'peer' ? `<span style="color:var(--amber)">⏳ ${_todoStatusLabel(t)}</span>`
+    : kind === 'action' && t.status === 'pending_review' ? `<span style="color:var(--amber)">بیش از یک روز منتظر ${escapeHtml(_todoReviewerName(t))} مانده</span>`
+    : kind === 'overdue' ? `<span style="color:var(--red)">${_tpTodoDaysAgoLabel(scheduled)}</span>`
+    : t.reviewed_at ? `<span style="color:var(--green)">✓ تأیید ${escapeHtml(t.reviewed_by_name || _todoReviewerName(t))}</span>`
+    : t.approved_at ? '<span style="color:var(--green)">✓ تأیید مدیر</span>' : '';
+  const meta = [scheduled ? `<span>${DateService.disp(scheduled)}</span>` : '', note,
+    Number(t.return_count) > 0 ? `<span>${fa(t.return_count)} بار برگشت</span>` : ''].filter(Boolean).join(' · ');
+  return `<div class="tp-review-item" data-team-review="${Number(t.id)}">
+    <button type="button" class="tp-review-title" onclick="${open}">${escapeHtml(t.title || 'بدون عنوان')}</button>
+    <div class="tp-review-meta">${meta}</div>
+    ${t.done && t.staff_report ? `<div class="tp-review-report" data-no-i18n>${escapeHtml(t.staff_report)}</div>` : ''}
+    ${t.done && answers.length ? `<div class="tp-review-meta">📋 ${fa(answers.filter(a => a.checked).length)}/${fa(answers.length)}</div>` : ''}
+    ${t.done ? _todoAttachmentsHtml(t) : ''}
+    ${_todoReturnNoteHtml(t)}
+    ${_todoReviewButtonsHtml(t)}
+  </div>`;
+}
+
+function _teamReviewSectionHtml(kind, title, items, emptyText = '') {
+  if (!items.length && !emptyText) return '';
+  const limit = _teamReview.more[kind] || 20;
+  const shown = items.slice(0, limit);
+  const byPerson = new Map();
+  shown.forEach(t => {
+    const name = _todoAssigneeLabel(t) || 'پرسنل';
+    if (!byPerson.has(name)) byPerson.set(name, []);
+    byPerson.get(name).push(t);
+  });
+  const all = String(_todoStaffFilter.staffId || 'all') === 'all';
+  const rows = [...byPerson].map(([name, list]) =>
+    `${all ? `<div class="tp-team-person">👤 <span>${escapeHtml(name)}</span></div>` : ''}${list.map(t => _teamReviewRowHtml(t, kind)).join('')}`).join('');
+  const more = items.length > limit
+    ? `<button type="button" class="btn btn-ghost btn-sm" style="width:100%;margin-top:8px" onclick="_teamReviewMore('${kind}')">نمایش ${fa(items.length - limit)} کار دیگر</button>` : '';
+  const head = `<b>${title}</b><span class="tp-team-count">${fa(items.length)}</span>`;
+  const body = rows ? rows + more : `<div class="tp-review-meta" style="padding-block:8px">${emptyText}</div>`;
+  if (kind === 'action') return `<section class="tp-team-sec is-action"><div class="tp-team-head">${head}</div>${body}</section>`;
+  return `<details class="tp-team-sec is-${kind}" ${_teamReview.open[kind] ? 'open' : ''} ontoggle="_teamReviewToggle('${kind}',this.open)"><summary class="tp-team-head">${head}</summary>${body}</details>`;
+}
+
+function _teamReviewPeopleHtml() {
+  const all = _teamReviewGroups('all');
+  const people = _todoStaffPeople();
+  if (!people.length) return '';
+  const count = (key, id) => all[key].filter(t => _teamReviewStaffId(t) === id).length;
+  const cell = (label, value, color) => `<span class="tp-team-num"><b style="${value === '—' || value === fa(0) ? '' : `color:var(--${color})`}">${value}</b><i>${label}</i></span>`;
+  return `<div class="tp-team-people">${people.map(s => {
+    const id = String(s.id);
+    const q = _teamReviewQuality(all.done.filter(t => _teamReviewStaffId(t) === id));
+    return `<button type="button" class="tp-team-card" onclick="_selectTodoStaffChip('${escapeHtml(id)}')">
+      <strong>${escapeHtml(_todoStaffName(s))}</strong>
+      <span class="tp-team-nums">${cell('منتظر تأیید', fa(count('action', id) + count('peer', id)), 'amber')}${cell('برگشت‌خورده', fa(count('returned', id)), 'amber')}${cell('عقب‌افتاده', fa(count('overdue', id)), 'red')}${cell('تمام‌شده', fa(count('done', id)), 'green')}${cell('به‌موقع', q.onTime == null ? '—' : fa(q.onTime) + '٪', 'text')}${cell('تأیید بار اول', q.first == null ? '—' : fa(q.first) + '٪', 'text')}</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function _teamReviewHtml() {
+  const staffId = String(_todoStaffFilter.staffId || 'all');
+  const g = _teamReviewGroups(staffId);
+  const range = (key, label) => `<button type="button" class="${_teamReview.range === key ? 'on' : ''}" aria-pressed="${_teamReview.range === key}" onclick="_setTeamReviewRange('${key}')">${label}</button>`;
+  const q = staffId === 'all' ? null : _teamReviewQuality(g.done);
+  return `${_teamReviewSectionHtml('action', 'نیاز به اقدام شما', g.action, 'فعلاً چیزی منتظر شما نیست ✓')}
+    <div class="tp-team-range">${range('today', 'امروز')}${range('week', '۷ روز اخیر')}${range('month', '۳۰ روز اخیر')}</div>
+    ${_teamReview.loading ? '<div class="tp-review-meta" role="status">در حال آوردن کارهای قبلی…</div>' : ''}
+    ${staffId === 'all' ? _teamReviewPeopleHtml() : `<div class="tp-review-meta" style="margin-block-end:8px">${[
+      `<span>${fa(g.done.length)} کار تمام‌شده</span>`, q.onTime == null ? '' : `<span>${fa(q.onTime)}٪ به‌موقع</span>`, q.first == null ? '' : `<span>${fa(q.first)}٪ تأیید بار اول</span>`].filter(Boolean).join(' · ')}</div>`}
+    ${_teamReviewSectionHtml('peer', _isTeamGuest() ? 'منتظر تأیید دیگران' : 'منتظر بررسی همکار', g.peer)}
+    ${_teamReviewSectionHtml('returned', 'برگشت‌خورده', g.returned)}
+    ${_teamReviewSectionHtml('overdue', 'عقب‌افتاده', g.overdue)}
+    ${_teamReviewSectionHtml('done', 'تمام‌شده', g.done)}`;
+}
+
+function _teamReviewToggle(kind, open) {
+  _teamReview.open[kind] = !!open;
+}
+
+function _teamReviewMore(kind) {
+  _teamReview.more[kind] = (_teamReview.more[kind] || 20) + 50;
+  _teamReviewPaint();
+}
+
+function _teamReviewPaint() {
+  const box = document.getElementById('todo-staff-filtered-list');
+  if (!box || _teamReview.view !== 'review') return;
+  delete box.dataset.sig;
+  _renderTodoStaffFilteredList();
+}
+
+function _setTeamReviewRange(range) {
+  _teamReview.range = ['today', 'week', 'month'].includes(range) ? range : 'week';
+  _teamReview.more = {};
+  _teamReviewPaint();
+  void _teamReviewLoadHistory();
+}
+
+function _setTodoStaffView(view) {
+  _teamReview.view = view === 'review' ? 'review' : 'list';
+  try { localStorage.setItem('tp_todo_staff_view', _teamReview.view); } catch (e) {}
+  renderTodoList({ skipMaintenance: true });
+}
+
+// کارهای تمام‌شدهٔ روزهای قبل بایگانی شده‌اند و صفحه‌به‌صفحه (تازه‌ترین اول) از سرور می‌آیند.
+async function _teamReviewLoadHistory() {
+  if (_teamReview.loading || !_sbSession?.token || !navigator.onLine) return;
+  const since = _teamReviewSince();
+  const covered = () => {
+    const state = _todoPagingState(true);
+    if (state.done) return true;
+    if (!state.cursor) return false;
+    try {
+      const at = JSON.parse(atob(String(state.cursor).replace(/-/g, '+').replace(/_/g, '/'))).u;
+      return (Date.parse(at) || 0) < since;
+    } catch (e) { return false; }
+  };
+  if (covered()) return;
+  _teamReview.loading = true;
+  _teamReviewPaint();
+  try {
+    for (let page = 0; page < 15 && !covered(); page++) if (!await _loadTodoPage(true)) break;
+  } finally {
+    _teamReview.loading = false;
+    _teamReviewPaint();
+  }
+}
+
+function _todoStaffBodyHtml() {
+  return _teamReview.view === 'review' ? _teamReviewHtml() : _todoStaffFilteredListHtml();
+}
+
+
 function _todoStaffLiveSig() {
   return JSON.stringify({
     staff: _todoStaffFilter.staffId,
     range: _todoStaffFilter.range,
     status: _todoStaffFilter.status,
+    view: _teamReview.view === 'review' ? [_teamReview.range, _teamReview.loading, _teamReview.more] : '',
     todos: (_db.todos || []).map(t => [
       t.id, t.done ? 1 : 0, t.archived ? 1 : 0, t.title || '', t.date_jalali || '',
       t.assignee_id || t.staff_id || '', t.main_today_rank || 0, t.updated_at || '', t.done_at || '', t.status || ''
@@ -1088,7 +1277,7 @@ function _patchTodoStaffLive() {
   const sig = _todoStaffLiveSig();
   if (list.dataset.sig === sig) return;
   list.dataset.sig = sig;
-  list.innerHTML = _todoStaffFilteredListHtml();
+  list.innerHTML = _todoStaffBodyHtml();
   const reviewBox = document.getElementById('todo-review-box');
   if (reviewBox) reviewBox.innerHTML = _todoReviewBoxHtml();
   if (chips) chips.innerHTML = _todoStaffChipsHtml();
@@ -1098,15 +1287,22 @@ function _patchTodoStaffLive() {
 function _todoStaffDashboardHtml() {
   const range = _todoStaffFilter.range || 'today';
   const status = _todoStaffFilter.status || 'all';
-  const listHtml = _todoStaffFilteredListHtml();
+  const listHtml = _todoStaffBodyHtml();
+  const review = _teamReview.view === 'review';
+  const waiting = _teamReviewGroups('all').action.length;
+  if (review) setTimeout(_teamReviewLoadHistory, 0);
   return `${_todoTabsHtml()}<div class="todo-staff-lite">
+    <div class="tp-team-switch">
+      <button type="button" class="${review ? 'on' : ''}" aria-pressed="${review}" onclick="_setTodoStaffView('review')">مرور تیم${waiting ? ` <span class="tp-team-count">${fa(waiting)}</span>` : ''}</button>
+      <button type="button" class="${review ? '' : 'on'}" aria-pressed="${!review}" onclick="_setTodoStaffView('list')">فهرست کارها</button>
+    </div>
     <div class="todo-staff-lite-bar">
       <button type="button" class="btn btn-primary btn-sm" onclick="_openQuickStaffChecklistFromFilter()">+ کار پرسنل</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="_openStaffTodoReport('${String(_todoStaffFilter.staffId || 'all')}')">گزارش</button>
     </div>
-    <div id="todo-review-box">${_todoReviewBoxHtml()}</div>
+    ${review ? '' : `<div id="todo-review-box">${_todoReviewBoxHtml()}</div>`}
     <div class="todo-staff-chips" id="todo-staff-chips">${_todoStaffChipsHtml()}</div>
-    <div class="todo-staff-filters">
+    ${review ? '' : `<div class="todo-staff-filters">
       <select class="form-input" onchange="_tpTodoStaffField('range',this)">
         <option value="today" ${range==='today'?'selected':''}>امروز</option>
         <option value="week" ${range==='week'?'selected':''}>هفته</option>
@@ -1119,7 +1315,7 @@ function _todoStaffDashboardHtml() {
         <option value="done" ${status==='done'?'selected':''}>انجام‌شده</option>
         <option value="overdue" ${status==='overdue'?'selected':''}>عقب‌افتاده</option>
       </select>
-    </div>
+    </div>`}
     <div id="todo-staff-filtered-list">${listHtml}</div>
   </div>`;
 }
@@ -1315,7 +1511,7 @@ function _todoStaffFilteredListHtml() {
 function _renderTodoStaffFilteredList() {
   const box = document.getElementById('todo-staff-filtered-list');
   if (!box) return;
-  const html = _todoStaffFilteredListHtml();
+  const html = _todoStaffBodyHtml();
   const sig = _todoStaffLiveSig();
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
