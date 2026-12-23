@@ -26,6 +26,7 @@ const {
   looksLikeDestructiveCollectionOverwrite,
   patchLooksDestructive,
 } = require('../utils/deletedItems');
+const { settleWallets } = require('../utils/walletLedger');
 const { mergeOwnerTodosWithPrevious, pickMergedTodo, applyTodoDeltaMerge, deletedTodoIdSet } = require('../utils/todoMerge');
 const { pickResolvedTeamPermissions } = require('../utils/teamPermissions');
 const {
@@ -393,6 +394,10 @@ function keysNeededForPatch(patch, grant) {
   const keys = new Set();
   const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
   Object.keys(collections).forEach(key => keys.add(key));
+  if (collections.students || collections.wallet_tx) {
+    keys.add('students');
+    keys.add('wallet_tx');
+  }
   if (grant) {
     if (collections.expenses && grant.permissions?.includes('payments') && grant.permissions.includes('dashboard')) {
       keys.add('financial_accounts');
@@ -732,7 +737,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
   patched = false,
   teamExpenseImport = null,
 }) {
-  const resurrectPresent = !!force || !!(data && data._restored_at);
+  const isRestore = !!(data && data._restored_at);
+  const resurrectPresent = !!force || isRestore;
   data = sanitizeUserDataForStorage(data);
   if (data) {
     delete data._restored_at;
@@ -862,6 +868,10 @@ async function persistWorkspaceDocumentLocked(req, res, {
     if (isVersionSnapshotDue(db, storageKey)) {
       if (previousLayout === 'parts') saveVersionSnapshotParts(db, storageKey);
       else persistVersionSnapshot(db, storageKey, previousSerialized || JSON.stringify(previousData || {}));
+    }
+    // A restored backup carries its own balances; every other save goes through the ledger.
+    if (!isRestore && settleWallets(previousData, data) && !replaceBusinessCollections.includes('wallet_tx')) {
+      replaceBusinessCollections = [...replaceBusinessCollections, 'wallet_tx'];
     }
     if (grant) calendarQueue?.reconcile(storageKey, data.todos);
     savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, data, {
