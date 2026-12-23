@@ -1759,6 +1759,18 @@ function _markInvoicePhotoLine(item, line, issues, divisor) {
   }
 }
 
+// هشدار ردیف از پیش‌نویس محلی: همان متن‌ها و همان دکمه تأیید
+function _restoreInvoicePhotoNote(item, texts) {
+  const note = document.createElement('div');
+  note.className = 'invoice-photo-note';
+  note.innerHTML = `<span>⚠ ${texts.map(row => `<span${row.notSaid ? ' data-price-not-said' : row.unread ? ' data-photo-price-unread' : ''}>${escapeHtml(row.text)}</span>`).join(' ')}</span>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="confirmInvoicePhotoLine(this)">درست است</button>`;
+  item.prepend(note);
+  if (texts.some(row => row.notSaid)) {
+    item.querySelector('[data-invoice-line="unit_price"]').addEventListener('input', () => _clearInvoiceMissingPrice(item));
+  }
+}
+
 function _clearInvoiceMissingPrice(item, catalog = false) {
   const price = item.querySelector('[data-invoice-line="unit_price"]');
   if (!price.value.trim() || !Number.isSafeInteger(_invoiceInteger(price.value)) || _invoiceInteger(price.value) < 0) return;
