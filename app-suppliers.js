@@ -236,12 +236,16 @@ function _catalogCategoriesList() {
   return [...set].sort((a, b) => a.localeCompare(b, 'fa'));
 }
 
+function _openSupCatBulkPrice() { return openBulkPriceUpdateModal([..._supCatSelectedIds]); }
+function _openSupCatBulkSku() { return openBulkAutoSkuModal([..._supCatSelectedIds]); }
+function _openSupCatPriceList() { return openPriceListShareModal([..._supCatSelectedIds]); }
+
 function _openSupCatBulkCategoryModal() {
   const ids = [..._supCatSelectedIds];
   if (!ids.length) return;
   const cats = _catalogCategoriesList();
   const chipsHtml = cats.length
-    ? `<div class="sup-bulk-cat-chips">${cats.map(c => `<button type="button" class="chip" onclick="document.getElementById('sup-bulk-cat-input').value='${_tpOnclickStr(c)}'">📁 ${escapeHtml(c)}</button>`).join('')}</div>`
+    ? `<div class="sup-bulk-cat-chips">${cats.map(c => `<button type="button" class="chip" onclick="_tpSetInputValue('sup-bulk-cat-input','${_tpOnclickStr(c)}')">📁 ${escapeHtml(c)}</button>`).join('')}</div>`
     : '';
   openModal(`📁 دسته‌بندی برای ${fa(ids.length)} مورد انتخاب‌شده`, `
     <p class="service-price-hint" style="margin-block-end:8px">نام دسته‌بندی را بنویسید یا یکی از دسته‌های موجود را انتخاب کنید (برای حذف دسته‌بندی، خالی بگذارید):</p>
@@ -1801,9 +1805,9 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkKind('')">بدون نوع</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkCategoryModal()">📁 دسته‌بندی</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkTrackStock(true)">📦 پیگیری موجودی</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkPriceUpdateModal([..._supCatSelectedIds])">⚡ تغییر قیمت</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkAutoSkuModal([..._supCatSelectedIds])">🏷 کدگذاری</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal([..._supCatSelectedIds])">📋 لیست قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkPrice()">⚡ تغییر قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkSku()">🏷 کدگذاری</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatPriceList()">📋 لیست قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm sup-cat-del" onclick="_deleteSelectedCatalogItems()">🗑 حذف</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
         </div>

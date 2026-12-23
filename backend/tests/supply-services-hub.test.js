@@ -343,9 +343,9 @@ test('optional category normalizes cleanly, groups customer price list by catego
   assert.match(html, /📁 خدمات وب/);
   assert.match(html, /📁 آموزش/);
 
-  assert.match(suppliersJs, /openBulkPriceUpdateModal\(\[\.\.\._supCatSelectedIds\]\)/);
-  assert.match(suppliersJs, /openBulkAutoSkuModal\(\[\.\.\._supCatSelectedIds\]\)/);
-  assert.match(suppliersJs, /openPriceListShareModal\(\[\.\.\._supCatSelectedIds\]\)/);
+  assert.match(suppliersJs, /openBulkPriceUpdateModal\(\[\.\.\._supCatSelectedIds\]\)[\s\S]*onclick=\"_openSupCatBulkPrice\(\)\"/);
+  assert.match(suppliersJs, /openBulkAutoSkuModal\(\[\.\.\._supCatSelectedIds\]\)[\s\S]*onclick=\"_openSupCatBulkSku\(\)\"/);
+  assert.match(suppliersJs, /openPriceListShareModal\(\[\.\.\._supCatSelectedIds\]\)[\s\S]*onclick=\"_openSupCatPriceList\(\)\"/);
   assert.match(suppliersJs, /_openSupCatBulkCategoryModal\(\)/);
   assert.match(suppliersJs, /sup-cat-catfilter/);
 });

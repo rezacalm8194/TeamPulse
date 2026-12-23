@@ -100,10 +100,11 @@ function extractHandlers(src) {
 
 function looksLikeRuntimeJs(code) {
   if (!/[A-Za-z_$]\w*\s*\(/.test(code) && !/^this\.|^event\.|^window\.print|^if\(/.test(code)) return true;
-  if (/\$\{/.test(code)) return true;
+  // Leftovers of a nested template literal, not a handler the browser ever sees.
+  if (/\$\{|`/.test(code)) return true;
   if (/\+\s*['"`]|['"`]\s*\+|===\s*'staff'|item\.kind/.test(code)) return true;
   if (/\w+\(\s*$/.test(code)) return true;
-  if (/;\s*(?:1|true|false|null)\s*$/.test(code)) return true;
+  if (/;\s*(?:1|true|false|null)\s*\}?\s*$/.test(code)) return true;
   const opens = (code.match(/\(/g) || []).length;
   const closes = (code.match(/\)/g) || []).length;
   if (opens !== closes) return true;
@@ -133,6 +134,21 @@ test('generated page handlers that survive ${} substitution still parse', () => 
     }
   }
   assert.deepEqual(fails, [], fails.join('\n'));
+});
+
+test('names with quotes and backslashes keep their button working', () => {
+  const ctx = loadBinder();
+  const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const runtime = vm.createContext({});
+  for (const name of ['escapeHtml', '_tpOnclickStr']) {
+    vm.runInContext(app.match(new RegExp(`^function ${name}\\([\\s\\S]*?\\n\\}`, 'm'))[0], runtime);
+  }
+  const decode = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  for (const name of ["O'Neil", 'a\\', 'x"y', "');evil('", '<b>&']) {
+    const program = ctx._tpParseInline(decode(`openIt('${runtime._tpOnclickStr(name)}')`));
+    assert.equal(program?.length, 1, name);
+    assert.equal(program[0].args[0].value, name);
+  }
 });
 
 test('binder click-dispatches representative controls from every nav page', () => {
