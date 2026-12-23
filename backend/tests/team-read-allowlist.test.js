@@ -141,7 +141,7 @@ test('teammate app adopts the owner calendar even when its cached copy looks new
   let applied = 0;
   const ctx = { _db: { meta: { calendarType: 'jalali', earner_custom: ['mine'] } }, META: { calendarType: 'jalali' }, applyMetaToUI: () => { applied++; } };
   vm.createContext(ctx);
-  vm.runInContext(keys.replace('const ', 'var ') + '\n' + grab('_teamAdoptOwnerDisplayMeta'), ctx);
+  vm.runInContext(keys.replace('const ', 'var ') + '\n' + grab('_metaLegacyTerms') + '\n' + grab('_teamAdoptOwnerDisplayMeta'), ctx);
   const local = { meta: { calendarType: 'jalali' } };
   const changed = ctx._teamAdoptOwnerDisplayMeta({ meta: { calendarType: 'gregorian', timezone: 'Asia/Tehran' } }, local);
   assert.equal(changed, true);

@@ -1,5 +1,6 @@
 // Google Calendar two-way sync: runs the shipped _gcal object against an
 // in-memory fake of the Calendar API. Run with TZ=Asia/Tehran.
+process.env.TZ = 'Asia/Tehran';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -149,7 +150,8 @@ function setup() {
     _db: { todos: [], _gcal_calendars: [{ id: 'me@x.com', primary: true, summary: 'me@x.com', accessRole: 'owner' }], _gcal_calendar_id: 'me@x.com', _gcal_enabled: true },
   };
   vm.createContext(ctx);
-  const names = ['div', 'mod', 'gregorianToJalali', 'jalaliToGregorian', '_jalaliParse', '_jalaliKey', '_formatJalali',
+  Object.assign(ctx, { _googleOauthAccountId: () => 'acc', _sbUser: null, _tpForgetGoogleState: () => {}, _refreshTodoCalendarDelivery: () => {} });
+  const names = ['_tpGoogleAccountChanged', 'div', 'mod', 'gregorianToJalali', 'jalaliToGregorian', '_jalaliParse', '_jalaliKey', '_formatJalali',
     '_appTimeZone', '_timeZoneParts', '_zonedWallTimeToLocalDate', '_jalaliFromInstant', '_jalaliToday',
     '_todoScheduledDate', '_isTodoRecurring', '_todoDurationMinutes'];
   const code = names.map(fn).join('\n') + '\n' +

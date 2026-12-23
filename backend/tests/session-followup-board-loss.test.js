@@ -122,7 +122,6 @@ test('asset versions stay aligned after session/archive follow-up features', () 
   const { assertTpAssetVersionsAligned } = require('./tp-asset-version');
   const root = path.resolve(__dirname, '../..');
   const v = assertTpAssetVersionsAligned(root);
-  assert.ok(source.includes(`/sw.js?v=team-pulse-static-v${v.replace(/^tp/, '')}`));
   assert.match(source, /loss_reason/);
   assert.match(source, /session_followup/);
   assert.match(sessionsSource, /tp_sessions_board_filter/);

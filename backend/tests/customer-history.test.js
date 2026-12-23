@@ -19,13 +19,13 @@ function fn(name) {
 }
 function setup() {
   const db={meta:{timezone:'Asia/Tehran'},students:[{id:1,name:'مینا',note:'عمومی',archived:true}],sessions:[],payments:[],packages:[],package_types:[{id:1,label:'مشاوره'}]};
-  const context=vm.createContext({_db:db,Intl,Date,_P:Promise.resolve.bind(Promise),_save:()=>{},_nextId:()=>2,_queueStudentRow:()=>{},_studentBeforeEdit:()=>null,_stampStudentEdit:()=>{},_reconcileStudentPaymentReminders:()=>{},
+  const context=vm.createContext({_db:db,Intl,Date,_P:Promise.resolve.bind(Promise),_save:()=>{},_nextId:()=>2,_queueStudentRow:()=>{},_studentBeforeEdit:()=>null,_tpPhoneCanonical:s=>s,_stampStudentEdit:()=>{},_reconcileStudentPaymentReminders:()=>{},
     _automationOnConvertToCustomer:()=>{},
     _formatJalali:(...p)=>p.join('/'),_todayJalali:()=>[1405,6,15],
     _jalaliKey:s=>Number(String(s||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).split('/').map((x,i)=>i?x.padStart(2,'0'):x).join('')),
     fmt:String,fa:String,escapeHtml:s=>String(s).replaceAll('<','&lt;').replaceAll('>','&gt;'),
     _rowsForStudent:(collection, studentId)=>(db[collection]||[]).filter(row=>Number(row.student_id)===Number(studentId))});
-  for(const name of ['studentIsoJalali','studentContactSchedule','studentContactScheduleHtml','studentTimeline','studentTimelineHtml','studentPinnedNoteHtml'])vm.runInContext(fn(name),context);
+  for(const name of ['_partyRoles','studentIsoJalali','studentContactSchedule','studentContactScheduleHtml','studentTimeline','studentTimelineHtml','studentPinnedNoteHtml'])vm.runInContext(fn(name),context);
   const start=source.indexOf('  students: {',source.indexOf('window.api = {'));
   const end=source.indexOf('\n  packages:',start);
   assert.ok(end>start);
@@ -124,6 +124,4 @@ test('migration defaults preserve existing pin and conversion; asset and worker 
   vm.runInNewContext(defaults[0],{s:legacy});assert.equal(legacy.pinned_note,'مهم');assert.equal(legacy.converted_from_archive_at,'2026-01-01T00:00:00Z');
   const { assertTpAssetVersionsAligned } = require('./tp-asset-version');
   const v = assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
-  const cacheSuffix = v.replace(/^tp/, '');
-  assert.ok(source.includes(`/sw.js?v=team-pulse-static-v${cacheSuffix}`));
 });

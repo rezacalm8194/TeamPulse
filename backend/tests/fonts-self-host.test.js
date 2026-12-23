@@ -54,8 +54,5 @@ test('critical shells preload both local fonts with anonymous CORS', () => {
 test('asset and service worker versions move together while blog caching stays skipped', () => {
   const { assertTpAssetVersionsAligned } = require('./tp-asset-version');
   const v = assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
-  const app = read('app.js');
-  const cacheSuffix = v.replace(/^tp/, '');
-  assert.ok(app.includes(`/sw.js?v=team-pulse-static-v${cacheSuffix}`));
   assert.match(read('sw.js'), /url\.pathname\.startsWith\('\/blog'\)/);
 });

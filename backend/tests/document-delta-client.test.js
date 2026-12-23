@@ -68,7 +68,10 @@ test('todo tick keeps complete operation after advancing a recurring task', () =
   assert.match(appSource, /function _rewindRecurringTemplateFromSnapshot\(/);
   assert.match(appSource, /function _revertLocalTeamComplete\(/);
   assert.match(appSource, /_scheduleTodoDeltaRetry\(todoSnapshot, operation, extraSnapshots, 3000\)/);
-  assert.match(appSource, /if \(t\?\.done\) return true;/);
+  // انجام‌شده بودن کار دیگر جای اجازه را نمی‌گیرد؛ پرسنل بدون «انجام کار» نمی‌تواند آن را برگرداند
+  const canComplete = appSource.slice(appSource.indexOf('function _todoCanComplete('), appSource.indexOf('function _todoSnapshotAssignedToSelf('));
+  assert.doesNotMatch(canComplete, /\.done\) return true/);
+  assert.match(canComplete, /_teamPerm\('todo_complete_own'\)/);
   assert.match(todosSource, /_syncTodoDelta\(t, intendedOp, extraTodos\)/);
   assert.match(todosSource, /_queueTodoTickPersist\(t, intendedOp, extraTodos\)/);
   assert.match(appSource, /تاریخچهٔ قدیمی سرور نباید تیک تازه‌تر همین دستگاه را برگرداند/);

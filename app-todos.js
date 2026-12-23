@@ -11815,9 +11815,9 @@ function _tpFormRowSync() {
   }
 }
 // تراشه‌ی «📝 فرم» باز و بسته می‌کند؛ بستن یعنی «بدون فرم» (اگر چیزی در فرم نوشته شده، اول می‌پرسد)
-function _tpQuickCloseForm() {
+async function _tpQuickCloseForm() {
   const d = window._todoFormDraft;
-  if (d && d.form && window._tpFormTouched && !confirm('فرم و چیزهایی که در آن نوشته‌ای از این کار برداشته شود؟')) return;
+  if (d && d.form && window._tpFormTouched && !await tpConfirm('فرم و چیزهایی که در آن نوشته‌ای از این کار برداشته شود؟')) return;
   window._tpFormOpen = false;
   if (window._tpCatTouched) window._tpCatTouched.form = true; // پیش‌فرض دسته دوباره بازش نکند
   const sel = document.getElementById('todo-form-select');
@@ -12172,7 +12172,7 @@ function _tpFreeDayLabel(day, short) {
   if (k === t0) return 'امروز';
   if (k === t1) return 'فردا';
   const wd = jalaliWeekdayName(day);
-  return short ? `${wd} ${fa(_jalaliParse(day)[2])}` : `${wd} ${DateService.disp(_formatJalali(..._jalaliParse(day)))}`;
+  return short ? `${wd} ${fa(_tpTodoCalDayNum(day))}` : `${wd} ${DateService.disp(_formatJalali(..._jalaliParse(day)))}`;
 }
 // زیر فیلدهای ساعت (جزئیات بیشتر، فرم): یک روز، ساعت‌های رُند
 function _tpQuickFreeHtml(dates, batch, assigneeId) {
@@ -12482,7 +12482,7 @@ async function _tpPasteMapLink(inputId) {
   if (!el) return;
   let clip = '';
   try { clip = await navigator.clipboard.readText(); } catch (e) {}
-  if (!clip) clip = (typeof prompt === 'function' ? prompt('لینک لوکیشن (از نشان، بلد یا گوگل‌مپ) را اینجا بچسبان:') : '') || '';
+  if (!clip) clip = await tpPrompt('لینک لوکیشن (از نشان، بلد یا گوگل‌مپ) را اینجا بچسبان:') || '';
   const m = String(clip).match(/https?:\/\/\S+/i);
   if (!m) { showToast('لینکی پیدا نشد؛ اول در نشان یا گوگل‌مپ «اشتراک‌گذاری ← کپی لینک» را بزن', 'error'); return; }
   const cur = _tpSplitLoc(el.value);

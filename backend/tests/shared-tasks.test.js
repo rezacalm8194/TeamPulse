@@ -167,9 +167,11 @@ test('client: accepted shared tasks count in week strip, month dots, progress an
   const fn = name => { const i = src.indexOf('function ' + name + '('); assert.ok(i >= 0, name); return src.slice(i, src.indexOf('\nfunction ', i + 10)); };
   assert.match(fn('_tpTodoDayIndex'), /_tpSharedAccepted\(\)/);
   assert.match(fn('_tpTodoCalIndex'), /bump\(_jalaliKey\(x\.date_jalali\), 'shared'/);
-  assert.match(fn('_tpTodoCalDots'), /'shared'/);
+  assert.match(src, /_TP_CAL_DOT_ORDER = \[[^\]]*'shared'/);
   assert.match(fn('_tpTodoDayViewHtml'), /_tpSharedDayStats\(day\)/);
-  assert.match(fn('_tpQuickFreeHtml'), /_tpSharedAccepted\(\)/);
+  assert.match(fn('_tpFreeBusy'), /_tpSharedAccepted\(\)/);
+  assert.match(fn('_tpFreeSlots'), /_tpFreeBusy\(day, batch, assigneeId\)/);
+  assert.match(fn('_tpQuickFreeHtml'), /_tpFreeSlots\(/);
   assert.match(src, /_tpSharedDayStats\(today\)/);
 });
 

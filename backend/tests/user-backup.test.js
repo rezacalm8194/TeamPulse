@@ -28,6 +28,7 @@ function makeDb() {
       amount INTEGER
     );
   `);
+  db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts(id) VALUES ('acc-1'),('acc_otherbiz')");
   ensureDocumentStoreSchema(db);
   return db;
 }

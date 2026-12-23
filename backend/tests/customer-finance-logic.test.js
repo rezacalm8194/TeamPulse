@@ -33,6 +33,7 @@ function financeVm(db, extra = {}) {
     Math,
     allStudents: [],
     _studentListSummaryCache: null,
+    _isClientStudent: () => true,
     console,
     ...extra,
   };
@@ -339,7 +340,6 @@ test('archive confirm mentions paused renewal reminders', () => {
   assert.match(fn(app, '_archiveStudentWithBalanceConfirm'), /یادآوری‌های تمدید تا وقتی در بایگانی است متوقف می‌شوند/);
 });
 
-test('asset version tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(read('sw.js'), /team-pulse-static-v451/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });

@@ -78,11 +78,12 @@ test('todo list virtualization passes the row renderer explicitly', () => {
   assert.doesNotMatch(todos, /document\.querySelectorAll\('\[data-todo-id\]'\)\.forEach/);
 });
 
-test('1-3-5 focus board sits before today and uses ranks 1-9', () => {
+test('ranked tasks come before the rest of today and use ranks 1-9', () => {
   const todos = fs.readFileSync(path.join(root, 'app-todos.js'), 'utf8');
-  const boardIdx = todos.indexOf('_todo135BoardHtml(boardTodos');
-  const todayIdx = todos.indexOf("sectionHeader('☀️', 'امروز'");
-  assert.ok(boardIdx > 0 && todayIdx > boardIdx);
+  // کارهای شماره‌دار امروز پیش از بقیه‌ی کارهای امروز می‌آیند (به‌جای جدول جدا)
+  const rankedIdx = todos.indexOf("_todoRenderedListHtml(_tpRanked, 'today-ranked'");
+  const todayIdx = todos.indexOf("_tpTodoTimedSplitHtml(_tpOpenToday, 'today'");
+  assert.ok(rankedIdx > 0 && todayIdx > rankedIdx);
   assert.match(todos, /function _parseMainTodayRank\(/);
   assert.match(todos, /Math\.max\(0, Math\.min\(9, n\)\)/);
   assert.match(todos, /function _openTodo135Picker\(/);
@@ -116,7 +117,8 @@ test('completed today todos stay inline in the today list', () => {
   const todos = fs.readFileSync(path.join(root, 'app-todos.js'), 'utf8');
   assert.doesNotMatch(todos, /todo-done-details/);
   assert.doesNotMatch(todos, /کار انجام‌شده امروز/);
-  assert.match(todos, /todayTodos\.filter\(t => !mainTodayIds\.has\(t\.id\)\)\.sort\(_sortByTime\)/);
+  assert.match(todos, /const _tpDoneToday = _tpMain\.filter\(t => t\.done\)/);
+  assert.match(todos, /_tpTodoDoneFoldHtml\(_tpDoneToday, 'today-done', renderTodo\)/);
   assert.match(todos, /if \(t\.done && !_todoIsDoneToday\(t, todayKey\)\) continue;/);
 });
 

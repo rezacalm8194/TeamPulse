@@ -40,6 +40,7 @@ const sandbox = {};
 vm.createContext(sandbox);
 sandbox.fa = n => String(n);
 sandbox.escapeHtml = s => String(s == null ? '' : s);
+sandbox.PACKAGE_TYPE_ORPHAN_LABEL = 'خدمت حذف‌شده';
 for (const name of ['_serviceLabelKey', '_serviceMergeKey', '_isPlaceholderPackageLabel', '_packageQuantity', 'uniqueDisplayPackages', 'pkgTag', '_pkgTitleLabel', '_pkgDisplayCompact', 'pkgTagsHtml']) {
   vm.runInContext(extractFunction(appSource, name), sandbox);
 }
