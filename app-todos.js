@@ -920,7 +920,11 @@ function _tpInitUnifiedTodoModal() {
   _sendSync();
   _tpQuickAutoGrow();
   _tpExtraSummary();
-  setTimeout(() => ta.focus(), 30);
+  setTimeout(() => {
+    // اگر پیش‌نویس، مکان‌نما را به کادر دیگری از همین پنجره برگردانده، همان‌جا بماند
+    const active = document.activeElement;
+    if (!active?.matches?.('input, textarea') || !ta.closest('.modal-overlay')?.contains(active)) ta.focus();
+  }, 30);
 }
 
 
@@ -8282,10 +8286,81 @@ function _todoDraftFields(overlay) {
     .filter(el => el.type !== 'file' && !el.disabled);
 }
 
+// پیش‌نویس «کار جدید»: فقط چیزی که خود کاربر نوشته یا عوض کرده، تا پیش‌فرض‌های خودکار پیش‌نویس بی‌جا نسازد.
+const _TODO_NEW_DRAFT_FIELDS = ['todo-note', 'todo-duration', 'todo-repeat', 'todo-remind', 'todo-weekdays'];
+function _captureNewTodoDraft(fields) {
+  const data = { fields: { 'todo-quick': fields['todo-quick'] || '' } };
+  const subtasks = window._todoSubtaskDraft || [];
+  const formTouched = !!window._tpFormTouched;
+  if (!data.fields['todo-quick'].trim() && !String(fields['todo-note'] || '').trim() && !subtasks.length && !formTouched) return data;
+  const initial = _openTodoDraft?.initialFields || {};
+  _TODO_NEW_DRAFT_FIELDS.forEach(key => { if (key in fields && fields[key] !== initial[key]) data.fields[key] = fields[key]; });
+  // تاریخ/ساعتی که از متن خوانده شده ذخیره نمی‌شود؛ با برگشتن متن دوباره خوانده می‌شود
+  const manual = [];
+  ['todo-date', 'todo-time'].forEach(key => {
+    const el = document.getElementById(key);
+    const value = el?.dataset?.quickTodoDefault ?? fields[key];
+    if (value !== undefined && value !== initial[key]) data.fields[key] = value;
+    if (el?.dataset?.quickTodoManual) manual.push(key);
+  });
+  if (manual.length) data.manual = manual;
+  if (subtasks.length) data.subtasks = subtasks;
+  if (window._tpQuickCat) data.cat = window._tpQuickCat;
+  if (window._tpQuickListMode) data.listMode = window._tpQuickListMode;
+  const customer = window._tpCustomerPick;
+  if (customer?.touched && customer.id != null) data.customer = customer.id;
+  const d = window._todoFormDraft;
+  if (d && (formTouched || window._tpCatTouched?.form)) {
+    const active = window._quickTodoActive;
+    if (d.form && active != null) _quickTodoStoreDom(active);
+    const read = d.form ? _todoFormReadDom() : { values: {}, extra: [] };
+    data.form = { id: d.form ? String(d.form.id) : '', touched: formTouched, ...read, active, people: window._quickTodoPeopleState || [], addCustomer: d.addCustomer, custMode: d.custMode };
+  }
+  return data;
+}
+
+function _restoreNewTodoDraft(overlay, data, draft) {
+  const preset = window._tpCustomerPick?.id;
+  if (preset != null && preset !== data.customer) return; // کار برای مشتری دیگری باز شده؛ فرم مشتری قبلی نیاید
+  draft.touched = {};
+  if ('todo-duration' in data.fields) draft.touched.dur = true;
+  if ('todo-remind' in data.fields) draft.touched.remind = true;
+  (data.manual || []).forEach(key => { const el = document.getElementById(key); if (el) el.dataset.quickTodoManual = '1'; });
+  if (Array.isArray(data.subtasks)) {
+    window._todoSubtaskDraft = _normalizeTodoSubtasks(data.subtasks);
+    _refreshTodoSubtaskDraftList();
+  }
+  if (data.fields['todo-weekdays']) {
+    const days = data.fields['todo-weekdays'].split(',');
+    days.forEach(day => { const btn = document.getElementById('wd-' + day); if (btn) _toggleWeekDay(btn, day); });
+  }
+  if (data.customer != null && _todoCustomerById(data.customer)) {
+    _tpCustomerPickReset(data.customer, true);
+    _tpCustomerPickRender();
+  }
+  if (data.listMode) window._tpQuickListMode = data.listMode;
+  const saved = data.form;
+  const select = document.getElementById('todo-form-select');
+  if (saved && select && (!saved.id || _todoFormById(saved.id))) {
+    draft.touched.form = true;
+    select.value = saved.id;
+    _onTodoFormSelect(saved.id);
+    Object.assign(window._todoFormDraft, { values: saved.values || {}, extra: saved.extra || [], addCustomer: !!saved.addCustomer, custMode: saved.custMode });
+    window._quickTodoPeopleState = Array.isArray(saved.people) ? saved.people : [];
+    window._quickTodoActive = saved.active ?? null;
+    window._tpFormTouched = !!saved.touched;
+    _todoFormRenderFields();
+    const section = document.getElementById('todo-form-block')?.closest('details');
+    if (section && saved.id && saved.touched) section.open = true;
+  }
+  if (data.cat) _tpQuickSetCat(data.cat);
+  showToast('نوشته‌های نیمه‌تمام قبلی برگشت', 'info');
+}
+
 function _captureTodoDraft(overlay, id) {
   const fields = Object.fromEntries(_todoDraftFields(overlay).map(el =>
     [el.id, el.type === 'checkbox' ? el.checked : el.value]));
-  if (id == null) return { fields: { 'todo-quick': fields['todo-quick'] || '' } };
+  if (id == null) return _captureNewTodoDraft(fields);
   const customer = _tpCustomerPickState();
   return { fields, ..._todoFormReadDom(), subtasks: window._todoSubtaskDraft, customer: { id: customer.id, touched: customer.touched } };
 }
@@ -8350,17 +8425,21 @@ function _startTodoDraft(id = null, todo = null) {
   const key = _todoDraftKey(id);
   const initial = JSON.stringify(_captureTodoDraft(overlay, id));
   const signature = _todoDraftSignature(todo);
-  const draft = _openTodoDraft = { id, key, initial, last: null, signature, overlay };
+  const initialFields = id == null ? Object.fromEntries(_todoDraftFields(overlay).map(el => [el.id, el.value])) : null;
+  const draft = _openTodoDraft = { id, key, initial, initialFields, last: null, signature, overlay };
   try {
     const raw = localStorage.getItem(key);
     const saved = raw && raw.length <= _TODO_DRAFT_LIMIT ? JSON.parse(raw) : null;
     if (saved?.data?.fields) {
+      const foreign = id == null && window._tpCustomerPick?.id != null && window._tpCustomerPick.id !== saved.data.customer;
       _todoDraftFields(overlay).forEach(el => {
+        if (foreign && el.id !== 'todo-quick') return;
         if (!Object.hasOwn(saved.data.fields, el.id)) return;
         const value = saved.data.fields[el.id];
         if (el.type === 'checkbox') el.checked = value === true;
         else if (typeof value === 'string') el.value = value;
       });
+      if (id == null && Object.keys(saved.data).length + Object.keys(saved.data.fields).length > 2) _restoreNewTodoDraft(overlay, saved.data, draft);
       if (id != null && saved.data.customer) {
         _tpCustomerPickReset(saved.data.customer.id, saved.data.customer.touched);
         _tpCustomerPickRender();
@@ -8409,6 +8488,7 @@ function _startTodoDraft(id = null, todo = null) {
         if (Array.isArray(saved.selection)) {
           const [fieldId, start, end] = saved.selection;
           const field = document.getElementById(fieldId);
+          for (let box = field?.closest?.('details'); box; box = box.parentElement.closest('details')) box.open = true;
           if (!overlay.isConnected || !overlay.contains(field) || typeof field.setSelectionRange !== 'function') return;
           field.focus({ preventScroll: true });
           try { field.setSelectionRange(start, end); } catch (_) {}
@@ -12523,7 +12603,7 @@ function _tpCatDefaultsRemember(cat, items) {
   try { localStorage.setItem(_tpCatDefaultsKey(), JSON.stringify(all)); } catch (_) {}
 }
 function _tpCatTouchInit() {
-  window._tpCatTouched = {};
+  window._tpCatTouched = { ..._openTodoDraft?.touched }; // چیزی که از پیش‌نویس برگشته با پیش‌فرض دسته عوض نشود
   window._tpCatApplied = null;
   window._tpCatRemindAuto = false;
   // حالت اول پنجره: دسته‌ای که چیزی یادش نیست به همین برمی‌گردد
