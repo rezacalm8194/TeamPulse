@@ -4,6 +4,7 @@ const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice } = re
 const { createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
+const { recordTeamInvoice } = require('./stockLedger');
 
 function invalid(code, status = 400) {
   throw Object.assign(new Error(code), { status });
@@ -372,7 +373,7 @@ function saveInvoiceBranding(db, storageKey, input) {
   return details;
 }
 
-function transactInvoice(db, storageKey, actorId, action, input) {
+function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false } = {}) {
   ensureInvoiceSchema(db);
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
@@ -573,6 +574,7 @@ function transactInvoice(db, storageKey, actorId, action, input) {
     data.invoices.push(invoice);
     if (source) Object.assign(source, { converted_invoice_id: invoice.id, converted_at: now, updated_at: now });
     upsertRows(db, storageKey, 'invoices', source ? [invoice, source] : [invoice], { authoritative: true });
+    if (recordStock) recordTeamInvoice(data, invoice);
     const { etag } = writeWorkspaceDocument(db, storageKey, data);
     return { invoice, ...(source ? { source_quote: source } : {}), etag, nextIds: data._nextId };
   }).immediate();

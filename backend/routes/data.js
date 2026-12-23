@@ -28,6 +28,7 @@ const {
   patchLooksDestructive,
 } = require('../utils/deletedItems');
 const { settleWallets } = require('../utils/walletLedger');
+const { recordTeamSales } = require('../utils/stockLedger');
 const { mergeIncomingStudent } = require('../utils/studentMerge');
 const { mergeOwnerTodosWithPrevious, pickMergedTodo, applyTodoDeltaMerge, deletedTodoIdSet } = require('../utils/todoMerge');
 const { pickResolvedTeamPermissions } = require('../utils/teamPermissions');
@@ -849,6 +850,12 @@ async function persistWorkspaceDocumentLocked(req, res, {
     if (!isRestore && settleWallets(previousData, data) && !replaceBusinessCollections.includes('wallet_tx')) {
       replaceBusinessCollections = [...replaceBusinessCollections, 'wallet_tx'];
     }
+    // The owner's app records its own stock moves; a teammate's sale is recorded here,
+    // in the same write as the sale itself.
+    if (grant) {
+      recordTeamSales(previousData, data, () => (previousLayout === 'parts' && !Array.isArray(previousData?.package_types)
+        ? loadDocumentParts(db, storageKey, ['package_types', 'stock_moves']).data : previousData));
+    }
     if (grant) calendarQueue?.reconcile(storageKey, data.todos);
     savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, data, {
       replaceAll,
@@ -1010,7 +1017,8 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   if (!workspace) return;
   if (!canAccessWorkspace(req, targetId, workspace.workspaceId)) return res.status(403).json({ error: 'forbidden' });
   const action = req.body?.action;
-  if (req.user.id !== targetId) {
+  const isOwner = req.user.id === targetId;
+  if (!isOwner) {
     const grant = getTeamGrant(req, targetId, workspace.workspaceId);
     if (!['quote', 'final', 'logo'].includes(action) || !grant || !teamWritableCollections(grant.permissions).includes('invoices')) {
       return res.status(403).json({ error: 'forbidden' });
@@ -1018,7 +1026,13 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
   }
   try {
     const result = await withPersistLock(workspace.storageKey, () =>
-      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body));
+      transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner }));
+    // A teammate may have finalized this invoice: the owner's app needs those stock moves
+    // before it records or reverses anything for it.
+    if (isOwner && ['final', 'void'].includes(result.invoice?.status)) {
+      const { stock_moves: moves } = loadDocumentParts(db, workspace.storageKey, ['stock_moves']).data;
+      result.stock_moves = (moves || []).filter(row => row?.ref_type === 'invoice' && String(row.ref_id) === String(result.invoice.id));
+    }
     return res.json(result);
   } catch (error) {
     if (!error.status) logger.error('invoice_action_failed', { error });

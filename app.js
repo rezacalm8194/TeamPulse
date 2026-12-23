@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1f6bd9eb20';
+const TP_ASSET_V = 'tpcc1aca2481';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1720,7 +1720,7 @@ function _stockLinesFromInvoice(invoice) {
     .map(l => ({ type_id: l.type_id, qty: -(Number(l.quantity) || 0) }));
 }
 
-// پیگیری موجودی در فاز ۱ فقط روی دستگاه صاحب حساب ثبت می‌شود.
+// برنامه فقط روی دستگاه صاحب حساب موجودی ثبت می‌کند؛ فروش همکار را سرور ثبت می‌کند (stockLedger.js).
 function _stockWritable() {
   return typeof _teamAccessSession !== 'function' || !_teamAccessSession();
 }
@@ -31309,7 +31309,11 @@ async function _tpCatchUpServerChanges(status) {
           if (!Object.prototype.hasOwnProperty.call(data, key)) return;
           const serverVal = data[key];
           const before = JSON.stringify(_db[key] ?? null);
-          if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
+          if (key === 'package_types' && Array.isArray(serverVal)) {
+            // کالاها زمان ویرایش ندارند و در تساوی نسخه محلی می‌ماند؛ اینجا تغییر نفرستاده‌ای هم نیست
+            // (dirty کنار گذاشته شده)، پس موجودی و قیمت سرور ملاک است.
+            _db[key] = _mergeIdList(serverVal, _db[key]);
+          } else if (_SYNC_ID_COLLECTION_KEYS.has(key) || _isSyncIdCollection(key, serverVal)) {
             _db[key] = _mergeIdList(_db[key], serverVal);
           } else {
             _db[key] = serverVal;
@@ -42511,6 +42515,11 @@ async function _acceptInvoiceAction(result) {
     for (const id of ids) _db._deletedItems.packages[id] = invoice.voided_at;
     _db.packages = (_db.packages || []).filter(row => !ids.has(String(row.id)));
     for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
+  }
+  // اگر همکار این فاکتور را قطعی کرده، حرکت‌هایش را سرور ثبت کرده و شاید هنوز به این دستگاه نرسیده باشد.
+  if (_stockWritable() && result.stock_moves?.length) {
+    _db.stock_moves = _mergeIdList(_db.stock_moves, result.stock_moves);
+    _reconcileStockFromMoves(_db);
   }
   // پیش‌فاکتور روی موجودی اثری ندارد؛ قطعی کم می‌کند و ابطال برمی‌گرداند.
   const stockMoves = invoice.status === 'quote' ? [] : _stockSyncRef('invoice', invoice.id, _stockLinesFromInvoice(invoice), {
