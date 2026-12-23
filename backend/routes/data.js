@@ -673,42 +673,6 @@ router.post('/:accountId/todos/:todoId/calendar-retry', auth, async (req, res) =
 });
 
 
-async function persistWorkspaceDocument(req, res, {
-  storageKey,
-  workspace,
-  grant,
-  data,
-  force,
-  baseEtag,
-  existing,
-  previousData,
-  previousSerialized = null,
-  previousLayout = 'blob',
-  replaceAll = true,
-  replaceTodoCollection = false,
-  replaceBusinessCollections = [],
-  patched = false,
-  teamExpenseImport = null,
-}) {
-  return withPersistLock(storageKey, () => persistWorkspaceDocumentLocked(req, res, {
-    storageKey,
-    workspace,
-    grant,
-    data,
-    force,
-    baseEtag,
-    existing,
-    previousData,
-    previousSerialized,
-    previousLayout,
-    replaceAll,
-    replaceTodoCollection,
-    replaceBusinessCollections,
-    patched,
-    teamExpenseImport,
-  }));
-}
-
 function foreignDocumentForEtag(storageKey, baseEtag) {
   const etag = String(baseEtag || '').trim();
   if (!etag) return null;
@@ -721,6 +685,8 @@ function foreignDocumentForEtag(storageKey, baseEtag) {
   }
 }
 
+// Call inside withPersistLock, with previousData read under the same lock. Reading it before the
+// lock let another save slip in between, and simultaneous staff saves were refused and resent.
 async function persistWorkspaceDocumentLocked(req, res, {
   storageKey,
   workspace,
@@ -934,19 +900,21 @@ async function handleSaveData(req, res) {
     // Workspace identity is server-owned routing metadata. Never trust a client
     // to provide it and never store an unlabelled secondary document.
     data._workspaceId = workspace.workspaceId;
-    const loaded = await loadWorkspaceDocumentAsync(db, storageKey);
-    return persistWorkspaceDocument(req, res, {
-      storageKey,
-      workspace,
-      grant,
-      data,
-      force,
-      baseEtag,
-      existing: loaded ? { etag: loaded.etag } : null,
-      previousData: loaded?.data || null,
-      previousSerialized: loaded?.serialized || null,
-      previousLayout: loaded?.layout || 'blob',
-      replaceAll: true,
+    return await withPersistLock(storageKey, async () => {
+      const loaded = await loadWorkspaceDocumentAsync(db, storageKey);
+      return persistWorkspaceDocumentLocked(req, res, {
+        storageKey,
+        workspace,
+        grant,
+        data,
+        force,
+        baseEtag,
+        existing: loaded ? { etag: loaded.etag } : null,
+        previousData: loaded?.data || null,
+        previousSerialized: loaded?.serialized || null,
+        previousLayout: loaded?.layout || 'blob',
+        replaceAll: true,
+      });
     });
   } catch(e) { res.status(500).json({ error: e.message }); }
 }
@@ -963,8 +931,6 @@ async function handleDocumentDelta(req, res) {
     const hasCollections = collections && typeof collections === 'object' && Object.keys(collections).length;
     const hasScalars = scalars && typeof scalars === 'object' && Object.keys(scalars).length;
     if (!hasCollections && !hasScalars) return res.status(400).json({ error: 'empty_patch' });
-    const meta = await loadWorkspaceMetaAsync(db, storageKey);
-    if (!meta) return res.status(409).json({ error: 'delta_requires_full_sync' });
     const patch = { collections: hasCollections ? collections : {}, scalars: hasScalars ? scalars : {} };
     // A device with a wrong clock would otherwise lose (or wrongly win) every
     // edit conflict; put its row timestamps on the server clock first.
@@ -973,50 +939,54 @@ async function handleDocumentDelta(req, res) {
       correctPatchClock(patch, clockSkew);
       logger.info('client_clock_skew_corrected', { route: 'delta', skew_ms: clockSkew, user: req.user.id });
     }
-    const useParts = meta.layout === 'parts';
-    let previousData;
-    if (useParts) {
-      previousData = (await loadDocumentPartsAsync(db, storageKey, keysNeededForPatch(patch, grant))).data;
-    } else {
-      try { previousData = JSON.parse(meta.serialized || 'null'); }
-      catch { return res.status(500).json({ error: 'invalid_server_data' }); }
-    }
-    let data;
-    if (grant) {
-      data = applyDocumentPatch(previousData, allowedTeamDocumentPatch(patch, grant));
-      data.todos = candidateTodosFromPatch(previousData, patch);
-      data._deletedTodoIds = Array.isArray(patch.collections?.todos?.delete) ? patch.collections.todos.delete : [];
-      data._lastSaved = patch.scalars?._lastSaved || previousData?._lastSaved;
-    } else {
-      data = applyDocumentPatch(previousData, patch);
-      stampPatchDeletesAsTombstones(data, patch);
-    }
-    data._workspaceId = workspace.workspaceId;
-    const teamExpenseImport = grant
-      ? allowedTeamExpenseImport(previousData, patch.collections.expenses, grant, req.user.id)
-      : null;
-    if (patchLooksDestructive(previousData, patch)) {
-      return res.status(409).json({
-        error: 'destructive_overwrite_blocked',
-        message: 'Refusing to overwrite existing account data with an almost empty payload.'
+    return await withPersistLock(storageKey, async () => {
+      const meta = await loadWorkspaceMetaAsync(db, storageKey);
+      if (!meta) return res.status(409).json({ error: 'delta_requires_full_sync' });
+      const useParts = meta.layout === 'parts';
+      let previousData;
+      if (useParts) {
+        previousData = (await loadDocumentPartsAsync(db, storageKey, keysNeededForPatch(patch, grant))).data;
+      } else {
+        try { previousData = JSON.parse(meta.serialized || 'null'); }
+        catch { return res.status(500).json({ error: 'invalid_server_data' }); }
+      }
+      let data;
+      if (grant) {
+        data = applyDocumentPatch(previousData, allowedTeamDocumentPatch(patch, grant));
+        data.todos = candidateTodosFromPatch(previousData, patch);
+        data._deletedTodoIds = Array.isArray(patch.collections?.todos?.delete) ? patch.collections.todos.delete : [];
+        data._lastSaved = patch.scalars?._lastSaved || previousData?._lastSaved;
+      } else {
+        data = applyDocumentPatch(previousData, patch);
+        stampPatchDeletesAsTombstones(data, patch);
+      }
+      data._workspaceId = workspace.workspaceId;
+      const teamExpenseImport = grant
+        ? allowedTeamExpenseImport(previousData, patch.collections.expenses, grant, req.user.id)
+        : null;
+      if (patchLooksDestructive(previousData, patch)) {
+        return res.status(409).json({
+          error: 'destructive_overwrite_blocked',
+          message: 'Refusing to overwrite existing account data with an almost empty payload.'
+        });
+      }
+      return persistWorkspaceDocumentLocked(req, res, {
+        storageKey,
+        workspace,
+        grant,
+        data,
+        force,
+        baseEtag,
+        existing: { etag: meta.etag },
+        previousData,
+        previousSerialized: meta.serialized,
+        previousLayout: meta.layout,
+        replaceAll: !useParts,
+        replaceTodoCollection: !!patch.collections?.todos,
+        replaceBusinessCollections: BUSINESS_COLLECTIONS.filter(key => !!patch.collections?.[key]),
+        patched: true,
+        teamExpenseImport,
       });
-    }
-    return persistWorkspaceDocument(req, res, {
-      storageKey,
-      workspace,
-      grant,
-      data,
-      force,
-      baseEtag,
-      existing: { etag: meta.etag },
-      previousData,
-      previousSerialized: meta.serialized,
-      previousLayout: meta.layout,
-      replaceAll: !useParts,
-      replaceTodoCollection: !!patch.collections?.todos,
-      replaceBusinessCollections: BUSINESS_COLLECTIONS.filter(key => !!patch.collections?.[key]),
-      patched: true,
-      teamExpenseImport,
     });
   } catch (e) {
     if (e && e.code === 'patch_too_large') return res.status(413).json({ error: 'patch_too_large' });
