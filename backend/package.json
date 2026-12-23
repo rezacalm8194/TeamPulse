@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test tests/**/*.test.js"
+    "test": "node --require ./tests/_normalize-eol.js --test tests/**/*.test.js"
   },
   "keywords": [],
   "author": "",

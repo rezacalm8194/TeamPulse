@@ -134,7 +134,8 @@ test('customer name search ignores spaces between first and last name and Arabic
   assert.equal(ctx.f({ name: 'علی', lname: 'اسرافیلیان' }, 'علي'), true);
   assert.equal(ctx.f({ name: 'نفیسه', lname: 'اسرافیلیان' }, 'علی'), false);
   assert.match(sessions, /_tpPersonNameMatches\(g, search\)/);
-  assert.match(slice(app, 'function filterAccountStudents(', 'function studentAccountChipBarHtml('), /_tpPersonNameMatches\(s, search\)/);
+  assert.match(slice(app, 'function filterAccountStudents(', 'function studentAccountChipBarHtml('), /_tpStudentSearchMatches\(s, search\)/);
+  assert.match(slice(app, 'function _tpStudentSearchMatches(', 'function filterAccountStudents('), /if \(_tpPersonNameMatches\(person, search\)\) return true;/);
 });
 
 test('business page responses carry the collection hash read before the page', () => {

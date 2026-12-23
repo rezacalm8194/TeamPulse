@@ -40,6 +40,7 @@ test('storage report sums file sizes and snapshot metadata without reading blobs
       PRIMARY KEY (account_id, part_key)
     );
   `);
+  db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts(id) VALUES ('acc-1')");
   ensureVersionSnapshotSchema(db);
   db.prepare('INSERT INTO shared_files(id,owner_account_id,workspace_id,name,size,data) VALUES (?,?,?,?,?,?)')
     .run('f1', 'acc-1', 'default', 'photo.jpg', 2048, Buffer.alloc(2048));

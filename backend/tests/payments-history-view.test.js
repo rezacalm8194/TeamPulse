@@ -77,13 +77,11 @@ test('orphan-free payment without package shows پرداخت به حساب', () 
 test('mobile uses inline income search and hides topbar duplicate', () => {
   assert.match(finance, /income-inline-search/);
   assert.match(finance, /income-topbar-search/);
-  assert.match(finance, /جست‌وجو در همین فهرست…/);
+  assert.match(finance, /جست‌وجو در همین فهرست/);
+  assert.match(finance, /<input placeholder="\$\{label\}…" oninput="renderPayments\(this\.value\)"/);
   assert.match(fs.readFileSync(path.join(root, 'app.css'), 'utf8'), /\.topbar-actions \.income-topbar-search \{ display: none !important; \}/);
 });
 
-test('asset version tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /team-pulse-static-v451/);
-  assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /app\.js\?v=tp451/);
-  assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /tp402/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });

@@ -20,7 +20,8 @@ test('Calendar refresh token is encrypted, separate from Drive, and reports the 
   const raw = mem.prepare('SELECT refresh_token FROM google_calendar_oauth WHERE account_id=?').get('a');
   assert.equal(isEncryptedSecret(raw.refresh_token), true);
   assert.equal(gcal.readRefresh('a', mem), 'cal-refresh');
-  assert.deepEqual(gcal.readStatus('a', mem), { connected: true, email: 'coach@gmail.com', undecryptable: false });
+  const status = gcal.readStatus('a', mem);
+  assert.deepEqual(status, { connected: true, email: 'coach@gmail.com', undecryptable: false, scope: 'calendar.events', canWrite: false });
   gcal.deleteRefresh('a', mem);
   assert.equal(gcal.readStatus('a', mem).connected, false);
 });

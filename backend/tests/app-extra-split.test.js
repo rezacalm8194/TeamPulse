@@ -106,7 +106,7 @@ test('customer account tab hosts the case financial table', () => {
   assert.match(financeSource, /_tpPaymentsTab\('families'\)">[^<]*مانده حساب‌ها/);
   assert.doesNotMatch(financeSource, /_tpPaymentsTab\('families'\)">[^<]*حساب مشترک/);
   assert.match(appSource, /function studentAccountOverviewHtml\(/);
-  assert.match(financeSource, /studentAccountOverviewHtml\(allStudents, filtered, \{/);
+  assert.match(financeSource, /studentAccountOverviewHtml\(financeStudents, filtered, \{/);
   assert.match(financeSource, /menuPrefix: 'acct'/);
   assert.match(appSource, /<th>پکیج‌ها<\/th>/);
   assert.match(appSource, /<th>مانده حساب<\/th>/);

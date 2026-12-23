@@ -3660,7 +3660,7 @@ function incomeInlineSearchHtml(search = '', reminderView = false, placeholder =
 function _paymentsHistoryStudentOptionsHtml() {
   const view = window._paymentsHistoryView || {};
   const students = _studentsForFinance();
-  return `<option value="">همه ${escapeHtml(_entityWordPlain(true))}</option>${students.map(s =>
+  return `<option value="">همه ${_entityWord(true)}</option>${students.map(s =>
     `<option value="${s.id}" ${String(view.studentId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`
   ).join('')}`;
 }

@@ -14,6 +14,8 @@ function assertTpAssetVersionsAligned(root) {
   assert.match(html, new RegExp(`/app\\.js\\?v=${v}`));
   assert.match(html, new RegExp(`/app\\.css\\?v=${v}`));
   assert.match(html, /Vazirmatn-Regular\.woff2\?v=tp402/);
+  // نشانی ثبت service worker عمداً ثابت است: مرورگر خود فایل را مقایسه می‌کند و با عوض شدن CACHE به‌روز می‌شود.
+  assert.match(app, /const TP_SERVICE_WORKER_URL = '\/sw\.js\?v=team-pulse-static-v\d+'/);
   return v;
 }
 

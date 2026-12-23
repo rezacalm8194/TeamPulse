@@ -21,7 +21,7 @@ test('refresh pagination cannot restore archive rows deleted while the request w
   const c = vm.createContext({
     window: {}, _db: { students: rows.slice(), _deletedItems: {} },
     _sbUser: { id: 'owner' }, _sbSession: { token: 'test' },
-    BUSINESS_PAGINATED_KEYS: ['students'], BUSINESS_SERVER_PAGE_SIZE: 200, DB_KEY: 'test',
+    BUSINESS_PAGINATED_KEYS: ['students'], BUSINESS_SERVER_PAGE_SIZE: 200, BUSINESS_SERVER_NEXT_PAGE_SIZE: 500, _tpSearchForServer: s => s, _tpBusinessPartHash: () => null, _tpRowsDiffer: () => true, _applyServerPartHashes: () => {}, DB_KEY: 'test',
     _businessPagingState: () => state, _teamAccessSession: () => null,
     _workspaceQuery: () => '?workspace=default', _apiFetch: () => pending,
     _mergeBusinessRow: (key, local, remote) => remote,

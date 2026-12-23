@@ -33,11 +33,16 @@ test('user content is left alone', () => {
 });
 
 test('every dictionary entry is a real UI string from the app source', () => {
-  const code = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js', 'app-banksms.js']
+  const code = ['app.html', 'app.js', 'app-todos.js', 'app-extra.js', 'app-finance.js', 'app-sessions.js', 'app-suppliers.js', 'app-partylinks.js', 'app-banksms.js', 'app-ai.js']
     .map(f => fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f), 'utf8') : '').join('\n');
   const strip = s => s.replace(/^[^\p{L}\p{N}+—]+|[^\p{L}\p{N})…:.]+$/gu, '');
   // ۱۴۰۵/۰۹/۲۰: «تومان» در کد با _curLabel() ساخته می‌شود (ارز اصلی حساب)
-  const missing = Object.keys(dict).filter(k => k && !/تومان/.test(k) && !code.includes(k) && !code.includes(strip(k)));
+  // نام مشتری و جلسه، عدد، ارز و «(شمسی)» با ${} ساخته می‌شوند؛ تکه‌های بین آن‌ها باید در کد باشند
+  const squeeze = s => s.replace(/[\s\\]+/g, '');
+  const source = squeeze(code);
+  const BUILT = /شاگردان|شاگرد|مشتریان|مشتری|جلسات|جلسه|نوبت‌ها|نوبت ها|نوبت|مراجعه‌ها|مراجعه|شمسی|پرسنل|[0-9۰-۹]+|^View: |^Level by: |^Date |^Fixed monthly cost |[:—\/()«»]/;
+  const missing = Object.keys(dict).filter(k => k && !/تومان/.test(k) && !source.includes(squeeze(k)) && !source.includes(squeeze(strip(k))) &&
+    !k.split(BUILT).map(squeeze).filter(x => x.length > 1).every(x => source.includes(x)));
   // چند ورودی از قالب‌های ${} ساخته می‌شوند؛ تعدادشان باید کم بماند
   assert.ok(missing.length <= 25, 'entries not found in source:\n' + missing.join('\n'));
 });
@@ -54,6 +59,17 @@ test('the server actually serves i18n-en.js (static allowlist)', () => {
 });
 
 // ۱۴۰۵/۱۰/۰۲ — باقی متن‌های رابط، الگوهای عدد/ماه و گزینه‌های بدون value
+test('accounts that renamed student/session still get the translation', () => {
+  const c2 = { window: {}, console, META: { entitySingular: 'مشتری', entityPlural: 'مشتریان', sessionSingular: 'مراجعه', sessionPlural: 'مراجعه‌ها' } };
+  vm.createContext(c2);
+  vm.runInContext(src, c2);
+  const t2 = c2.window.TP_I18N_EN.tr;
+  assert.equal(t2('همه مشتریان'), 'All clients');
+  assert.equal(t2('مشتری جدید'), 'New client');
+  assert.equal(t2('ذخیره مراجعه'), 'Save visit');
+  assert.equal(t2('خرید نان مشتری'), null);
+});
+
 test('templates with numbers, months and marks', () => {
   assert.equal(tr('آذر ۱۴۰۵ — ۳ دریافت — وصول‌شده ۱۲٬۰۰۰ تومان (تا اینجا)'), 'Azar 1405 — 3 payments — received 12,000 Toman (so far)');
   assert.equal(tr('گزارش سود و زیان — دی ۱۴۰۵'), 'Profit & loss report — Dey 1405');
