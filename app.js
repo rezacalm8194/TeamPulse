@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpbc27996287';
+const TP_ASSET_V = 'tp0ba8c7bb22';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -11004,7 +11004,7 @@ async function renderAccountSwitcher() {
     const isCurrent = a.id === current;
     return '<div id="acc-row-' + a.id + '" style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:' + (isCurrent ? 'rgba(124,106,247,.15)' : 'var(--bg3)') + ';border:1px solid ' + (isCurrent ? 'var(--accent2)' : 'var(--border2)') + ';margin-bottom:6px">' +
       '<span style="font-size:18px">' + (a.isDefault ? '🏠' : '👤') + '</span>' +
-      '<div style="flex:1;min-width:0"><div id="acc-name-display-' + a.id + '" style="font-weight:600;font-size:13px">' + escapeHtml(a.name) + '</div>' +
+      '<div style="flex:1;min-width:0"><div data-no-i18n id="acc-name-display-' + a.id + '" style="font-weight:600;font-size:13px">' + escapeHtml(a.name) + '</div>' +
       _workspaceMetaLine([
         a.isDefault ? 'میزکار اصلی' : (_workspaceDateFa(a.created) ? 'ساخت ' + _workspaceDateFa(a.created) : ''),
         _workspaceCustomersLabel(a.isDefault ? window._workspaceDefaultCustomers : a.customers),
@@ -11055,7 +11055,7 @@ async function _doCreateAccount() {
     list.insertAdjacentHTML('beforeend',
       '<div id="acc-row-' + id + '" style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--bg3);border:1px solid var(--border2);margin-bottom:6px">' +
       '<span style="font-size:18px">👤</span>' +
-      '<div style="flex:1"><div id="acc-name-display-' + id + '" style="font-weight:600;font-size:13px">' + escapeHtml(n) + '</div></div>' +
+      '<div style="flex:1"><div data-no-i18n id="acc-name-display-' + id + '" style="font-weight:600;font-size:13px">' + escapeHtml(n) + '</div></div>' +
       '<button class="btn btn-ghost btn-sm" onclick="_startRenameAccount(\'' + id + '\',this)">✏️</button>' +
       '<button class="btn btn-primary btn-sm" onclick="closeModal();_switchAccount(\'' + id + '\')">انتخاب</button>' +
       '<button class="btn btn-danger btn-sm" onclick="_confirmDeleteAccount(\'' + id + '\',\'' + escapeHtml(n) + '\')">🗑</button>' +
@@ -20754,7 +20754,7 @@ function archiveTableCellHtml(s,c){
   if(field==='relationship_status')return archiveInlineSelectHtml(s.id,'relationship_status',s.relationship_status,archiveStatusOptions);
   if(field==='customer_category')return archiveInlineSelectHtml(s.id,'customer_category',s.customer_category||'شخصی',archiveCategoryOptions);
   const v=archiveColumnValue(s,c);
-  return `<button type="button" class="archive-inline-text" data-archive-id="${s.id}" data-archive-col="${escapeHtml(c)}" title="${escapeHtml(v)}" onclick="beginArchiveCellEdit(event)">${escapeHtml(v||'—')}</button>`;
+  return `<button type="button" class="archive-inline-text" data-no-i18n data-archive-id="${s.id}" data-archive-col="${escapeHtml(c)}" title="${escapeHtml(v)}" onclick="beginArchiveCellEdit(event)">${escapeHtml(v||'—')}</button>`;
 }
 function beginArchiveCellEdit(event){
   event.stopPropagation();
