@@ -1,0 +1,123 @@
+'use strict';
+
+// موجودی انبار برای فروشی که همکار ثبت می‌کند. فروش خود مدیر را برنامه‌ی او ثبت می‌کند
+// (_syncStockForRef در app.js)، پس اینجا فقط برای ذخیره‌های همکار صدا زده می‌شود؛ وگرنه
+// یک فروش دوبار کم می‌شود. قاعده‌ها باید با app.js یکی بمانند (staff-sale-stock.test.js).
+const { randomBytes } = require('node:crypto');
+
+const quantity = value => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : 0;
+};
+const same = (a, b) => String(a) === String(b);
+
+function todayJalali() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {
+    timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  return `${parts.year}/${parts.month}/${parts.day}`;
+}
+
+function linesFromPackage(row) {
+  if (!row || row.invoice_id || row.type_id == null || row.type_id === '') return [];
+  const qty = Number(row.quantity);
+  return [{ type_id: row.type_id, qty: -(qty > 0 ? qty : 1) }];
+}
+
+function linesFromInvoice(invoice) {
+  if (invoice?.status !== 'final') return [];
+  return (invoice.lines || []).filter(line => line && line.type_id != null && line.type_id !== '')
+    .map(line => ({ type_id: line.type_id, qty: -(Number(line.quantity) || 0) }));
+}
+
+// موجودی یک سند را به مقدار خواسته‌شده می‌رساند؛ تکرار همان سند ردیف تازه نمی‌سازد.
+// stock = { package_types, stock_moves } و همان‌جا تغییر می‌کند. خروجی: ردیف‌های تازه.
+function syncStockForRef(stock, refType, refId, lines, opts = {}) {
+  const types = Array.isArray(stock?.package_types) ? stock.package_types : [];
+  if (refId == null || refId === '' || !types.some(type => type?.track_stock === true)) return [];
+  if (!Array.isArray(stock.stock_moves)) stock.stock_moves = [];
+  const wanted = new Map();
+  for (const line of lines || []) {
+    const id = String(line.type_id);
+    wanted.set(id, quantity((wanted.get(id) || 0) + line.qty));
+  }
+  const existing = new Map();
+  const onHand = new Map();
+  for (const move of stock.stock_moves) {
+    if (!move || move.type_id == null) continue;
+    const id = String(move.type_id);
+    const delta = Number(move.delta) || 0;
+    onHand.set(id, quantity((onHand.get(id) || 0) + delta));
+    if (move.ref_type === refType && same(move.ref_id, refId)) existing.set(id, quantity((existing.get(id) || 0) + delta));
+  }
+  const refTime = Date.parse(opts.refCreatedAt || '');
+  const moves = [];
+  for (const id of new Set([...wanted.keys(), ...existing.keys()])) {
+    const index = types.findIndex(type => same(type?.id, id));
+    const type = types[index];
+    if (type?.track_stock !== true) continue;
+    const had = existing.has(id);
+    // فروشی که پیش از روشن شدن پیگیری ثبت شده، موجودی را عوض نمی‌کند.
+    if (!had && refTime < Date.parse(type.track_stock_since || '')) continue;
+    const target = wanted.get(id) || 0;
+    const delta = quantity(target - (existing.get(id) || 0));
+    if (!delta) continue;
+    // کاردکس ملاک است، نه stock_qty که شاید از دستگاه عقب‌مانده‌ای آمده باشد.
+    const qtyAfter = quantity((onHand.has(id) ? onHand.get(id) : quantity(type.stock_qty)) + delta);
+    const now = new Date();
+    const move = {
+      id: 'sm' + now.getTime().toString(36) + randomBytes(4).toString('hex'),
+      type_id: type.id, delta, qty_after: qtyAfter,
+      reason: had && !target ? 'void_return' : 'sale',
+      ref_type: refType, ref_id: refId,
+      date_jalali: opts.date_jalali || todayJalali(),
+      note: !target ? 'حذف فروش توسط همکار' : had ? 'ویرایش فروش توسط همکار' : 'فروش ثبت‌شده توسط همکار',
+      created_at: now.toISOString(),
+    };
+    // عمداً updated_at نمی‌گیرد: برنامه روی کالا updated_at نمی‌نویسد و سرور ویرایش بعدی مدیر
+    // (مثلاً قیمت) را «قدیمی» حساب و رد می‌کرد.
+    types[index] = { ...type, stock_qty: qtyAfter };
+    stock.stock_moves.push(move);
+    moves.push(move);
+  }
+  return moves;
+}
+
+// فروش‌هایی که این ذخیره واقعاً عوض کرده: تازه، حذف‌شده، یا با کالا/تعداد متفاوت.
+function changedSales(previousPackages, nextPackages, deletedStudents = {}) {
+  const before = new Map((previousPackages || []).filter(row => row?.id != null).map(row => [String(row.id), row]));
+  const after = new Map((nextPackages || []).filter(row => row?.id != null).map(row => [String(row.id), row]));
+  const changes = [];
+  for (const [id, row] of after) {
+    const lines = linesFromPackage(row);
+    if (JSON.stringify(lines) !== JSON.stringify(linesFromPackage(before.get(id)))) changes.push({ row, lines });
+  }
+  for (const [id, row] of before) {
+    // حذف پرونده‌ی مشتری یعنی کالا برنگشته؛ برنامه‌ی مدیر هم در این حالت موجودی را برنمی‌گرداند.
+    if (after.has(id) || row.invoice_id || Object.hasOwn(deletedStudents || {}, String(row.student_id))) continue;
+    changes.push({ row, lines: [] });
+  }
+  return changes;
+}
+
+// data را برای ذخیره کامل می‌کند. loadStock فقط وقتی صدا زده می‌شود که فروشی عوض شده باشد.
+function recordTeamSales(previousData, data, loadStock) {
+  if (!Array.isArray(data?.packages)) return [];
+  const changes = changedSales(previousData?.packages, data.packages, data._deletedItems?.students);
+  if (!changes.length) return [];
+  const loaded = loadStock();
+  const stock = { package_types: [...(loaded?.package_types || [])], stock_moves: [...(loaded?.stock_moves || [])] };
+  const moves = changes.flatMap(({ row, lines }) => syncStockForRef(stock, 'package', row.id, lines, {
+    date_jalali: lines.length ? row.start_date : '', refCreatedAt: row.created_at,
+  }));
+  if (moves.length) Object.assign(data, stock);
+  return moves;
+}
+
+function recordTeamInvoice(data, invoice) {
+  return syncStockForRef(data, 'invoice', invoice.id, linesFromInvoice(invoice), {
+    date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
+  });
+}
+
+module.exports = { syncStockForRef, recordTeamSales, recordTeamInvoice, linesFromPackage, linesFromInvoice };
