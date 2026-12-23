@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp73d75ad64d';
+const TP_ASSET_V = 'tp73d47d9224';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -26979,7 +26979,7 @@ async function attachFiles(entityType, entityId, existingAttachments, opts) {
 
 async function _uploadSharedAttachment(id,fileOrBlob,name=''){if(!_sbSession?.token||!fileOrBlob)return false;if(fileOrBlob.size>TP_MAX_ATTACHMENT_BYTES){showToast('حداکثر حجم هر فایل ۱۰ مگابایت است','error');return false;}try{const fd=new FormData();fd.append('id',id);fd.append('owner_account_id',_teamAccessSession()?.ownerUserId||_sbUser?.id||'');fd.append('workspace_id',_currentAccountId());fd.append('file',fileOrBlob,name||fileOrBlob.name||'file');const res=await _apiFetch('/api/files',{method:'POST',body:fd});if(res.status===413){let payload={};try{payload=await res.clone().json();}catch(_){}showToast(payload.error==='file_too_large'?'حداکثر حجم هر فایل ۱۰ مگابایت است':'فضای ذخیره فایل این حساب پر است','error');return false;}return res.ok;}catch(_){return false;}}
 async function _attachmentDataURL(id){let data=await _IDB.get(id);if(data){const header=String(data).slice(0,80);if(_ACTIVE_FILE_MIME.test(header))data=_rewriteDataUrlMime(data,'application/octet-stream');return data;}if(!_sbSession?.token)return null;try{const res=await _apiFetch('/api/files/'+encodeURIComponent(id));if(!res.ok)return null;const blob=await res.blob();data=await _readFileAsDataURL(new Blob([blob],{type:_safeAttachmentMime(blob.type)}));await _IDB.save(id,data);return data;}catch(_){return null;}}
-async function _ensureEvalFormAttachmentsShared(studentId,formId){const forms=loadEvalForms(studentId),form=forms.find(x=>+x.id===+formId);if(!form?.attachments?.length)return;let changed=false;for(const a of form.attachments){if(a.server_stored)continue;const data=await _IDB.get(a.id);if(!data)continue;const blob=await(await fetch(data)).blob();if(await _uploadSharedAttachment(a.id,blob,a.name)){a.server_stored=true;changed=true;}}if(changed)saveEvalForms(studentId,forms);}
+async function _ensureEvalFormAttachmentsShared(studentId,formId){const forms=loadEvalForms(studentId),form=forms.find(x=>+x.id===+formId);if(!form?.attachments?.length)return;let changed=false;for(const a of form.attachments){if(a.server_stored)continue;const data=await _IDB.get(a.id);if(!data)continue;const blob=_dataUrlToBlob(data);if(await _uploadSharedAttachment(a.id,blob,a.name)){a.server_stored=true;changed=true;}}if(changed)saveEvalForms(studentId,forms);}
 
 // ── Render attachments grid ───────────────────────────────────────────────────
 function renderAttachmentsGrid(attachments, onDelete) {
@@ -27095,6 +27095,12 @@ async function _openAttachment(id, name, type) {
   } catch(e) {
     showToast('خطا در بارگذاری فایل', 'error');
   }
+}
+
+// fetch روی نشانی data: را قانون امنیتی صفحه (CSP) می‌بندد؛ تبدیل همین‌جا انجام می‌شود.
+function _dataUrlToBlob(dataURL) {
+  const type = /^data:([^;,]*)/.exec(String(dataURL || ''))?.[1] || 'application/octet-stream';
+  return new Blob([_dataUrlToOctetBlob(dataURL)], { type });
 }
 
 function _dataUrlToOctetBlob(dataURL) {
@@ -29618,7 +29624,8 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
             const rebasedTodo = { ...responseData.todo };
             ['done', 'status', 'done_at', 'completedAt', 'completed_at', 'completed_by',
              'completed_by_email', 'archived', 'skipped_at', 'staff_report',
-             'report_updated_at', 'report_attachment_name', 'report_attachment_at',
+             'report_updated_at', 'report_attachment_name', 'report_attachment_at', 'report_attachments',
+             'completion_answers', 'completion_answered_at', 'completion_answered_by',
              'date_jalali', 'scheduled_date', 'scheduledDate', 'occurrence_date'].forEach(field => {
               if (Object.prototype.hasOwnProperty.call(intendedState, field)) {
                 rebasedTodo[field] = _cloneData(intendedState[field]);
@@ -33887,6 +33894,9 @@ function _pruneRevivedOneShotSubtasks(t) {
 function _advanceRecurringTodoOccurrence(t, scheduledDate) {
   if (!_isTodoRecurring(t)) return;
   t.recurrence_parent_id = _todoRootId(t);
+  // مدرک و دریافتی این نوبت نباید به نوبت بعد برسد.
+  ['report_attachments', 'report_attachment_name', 'report_attachment_at', 'completion_settlement', 'completion_answers', 'completion_answered_at', 'completion_answered_by']
+    .forEach(key => { if (key in t) t[key] = null; });
   t.archived = false;
   t.done = false;
   t.done_at = null;
