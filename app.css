@@ -8046,8 +8046,9 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-amount-currency { display: flex; align-items: stretch; gap: 6px; }
 /* مبلغ به حروف زیر کادر نوشته می‌شود؛ راهنمای خودکار کنار کادر فرم را در گوشی پهن می‌کرد. */
 .tp-amount-currency > .amount-hint { display: none; }
-.tp-amount-currency > .amount-input { flex: 1 1 auto; min-width: 0; }
-.tp-amount-currency > .tp-currency-compact { flex: 0 0 auto; width: auto; min-width: 92px; }
+/* نام بلند ارزها عرض لیست را زیاد می‌کرد و در گوشی جایی برای مبلغ نمی‌ماند. */
+.tp-amount-currency > .amount-input { flex: 1 1 0; min-width: 0; }
+.tp-amount-currency > .tp-currency-compact { flex: 0 0 auto; width: 112px; max-width: 38%; text-overflow: ellipsis; }
 .tp-method-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tp-method-chip { border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); border-radius: 999px; padding-block: 5px; padding-inline: 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: all .15s; }
 .tp-method-chip.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -9987,6 +9988,9 @@ body.light .rp-trend{--rp-in:#2a78d6;--rp-out:#eb6834}
 .rp-body{border-block-start:1px solid var(--border);padding-block:12px 6px}
 .rp-section{display:grid;gap:6px;margin-block-end:16px}
 .rp-section h4{margin:0;font-size:13px;color:var(--text2)}
+.crm-new-tpl-box[hidden]{display:none}
+.rp-promise{margin-block-start:12px}
+.rp-actions{display:flex;flex-wrap:wrap;gap:6px;margin-block-start:6px}
 .rp-flat{display:flex;cursor:default}
 .rp-line{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;line-height:1.8}
 .rp-line span{min-inline-size:0;overflow-wrap:anywhere;color:var(--text2)}

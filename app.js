@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp4fc305938e';
+const TP_ASSET_V = 'tp1fc8ee5c3f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -37,7 +37,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
-  'renderReports', 'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
+  'renderReports', '_rpRepaint', 'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
   'renderStaff', 'renderMyPage', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
@@ -4733,6 +4733,15 @@ function _reconcileStudentPaymentReminders(studentId, payment = null) {
   const student = (_db.students || []).find(item => String(item.id) === sid);
   if (!student) return false;
   let invoiceChanged = false;
+  // قرار پرداخت با رسیدن همان مبلغ (یا تسویه کامل) بسته می‌شود، حتی اگر زودتر از روز قرار پرداخت شود.
+  for (const promise of (_db.reminders || []).filter(r => r.source === 'payment_promise' && !r.done && String(r.student_id) === sid)) {
+    const since = String(promise.promised_at || promise.created_at || '');
+    const received = (_db.payments || []).filter(p => String(p.student_id) === sid && _moneyCurrency(p.currency) === _moneyCurrency(promise.currency) &&
+      (p === payment || String(p.created_at || '') >= since)).reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    if ((Number(promise.amount) > 0 && received >= Number(promise.amount)) || Number(_studentSummary(student).balance || 0) <= 0) {
+      invoiceChanged = _consumePaymentReminder(promise) || invoiceChanged;
+    }
+  }
   const invoicePackages = (_db.packages || []).filter(row => row.invoice_id && String(row.student_id) === sid);
   if (invoicePackages.length || payment?.allocations?.length) {
     for (const reminder of _db.reminders || []) {
@@ -21154,7 +21163,7 @@ function _crmDeleteCustomTemplate(tplId) {
   if (typeof _save === 'function') _save(true);
 }
 
-function openCustomerMessageModal(id, presetTemplateId = '') {
+function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
   if (!s) { showToast('مخاطب پیدا نشد', 'error'); return; }
@@ -21163,7 +21172,7 @@ function openCustomerMessageModal(id, presetTemplateId = '') {
   const defaultId = presetTemplateId
     || (s.archived ? 'lead_followup' : (Number(s.balance) > 0 ? 'debt_reminder' : 'thanks_buy'));
   const initialTpl = templates.find(t => t.id === defaultId) || templates[0];
-  const initialText = _crmRenderMessageTemplate(initialTpl?.body || '', vars);
+  const initialText = presetText || _crmRenderMessageTemplate(initialTpl?.body || '', vars);
 
   const tplChipsHtml = () => _crmMessageTemplates().map(t =>
     `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeAttr(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeAttr(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
@@ -21214,7 +21223,7 @@ function openCustomerMessageModal(id, presetTemplateId = '') {
   const markActive = tplId => {
     barEl.querySelectorAll('[data-crm-tpl]').forEach(b => b.classList.toggle('active', b.dataset.crmTpl === tplId));
   };
-  markActive(initialTpl?.id || '');
+  markActive(presetText ? '' : initialTpl?.id || '');
 
   root.addEventListener('click', ev => {
     const tplBtn = ev.target.closest('[data-crm-tpl]');
@@ -21289,6 +21298,7 @@ function openCustomerMessageModal(id, presetTemplateId = '') {
         _crmLogSentMessage(s.id, label, msg);
         if (ch !== 'copy') showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
         if (currentPage === 'archive') applyArchiveFilters();
+        else if (currentPage === 'reports') _rpRepaint();
       }
     }
   });
