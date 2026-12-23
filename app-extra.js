@@ -4247,7 +4247,9 @@ function _myPageTasks() {
 
 function _myPageTasksHtml() {
   if (!_teamCan('todolist')) return '';
-  if (!_tpPartLoaded('todos')) return '<section class="detail-section"><h3>کارهای امروز من</h3><p class="staff-guide-hint">در حال بارگیری…</p></section>';
+  if (!_tpPartLoaded('todos')) return `<section class="detail-section"><h3>کارهای امروز من</h3>${_myPage?.todosFailed
+    ? '<p class="staff-guide-hint">کارها بارگیری نشد. اینترنت را بررسی کن.</p><button type="button" class="btn btn-ghost btn-sm" onclick="renderMyPage()">تلاش دوباره</button>'
+    : '<p class="staff-guide-hint">در حال بارگیری…</p>'}</section>`;
   const { open, done, overdue } = _myPageTasks();
   const shown = open.slice(0, 6);
   const row = t => `<li class="my-page-task">
@@ -4333,6 +4335,25 @@ async function _loadMyPageWork(page) {
   await Promise.all([shifts, feedback, _loadMyRequests(page)]);
 }
 
+// Nothing repainted this page when the task list arrived, so it kept saying «loading» until the
+// next background sync. Ask for the list here and paint as soon as it is in.
+async function _loadMyPageTodos(page) {
+  if (!_teamCan('todolist') || _tpPartLoaded('todos') || page.todosLoading) return;
+  page.todosLoading = true;
+  page.todosFailed = false;
+  try {
+    // The first load of the account may still be running; it brings the list itself.
+    for (let i = 0; i < 20 && _myPage === page && currentPage === 'my-page' && !_tpPartLoaded('todos'); i++) {
+      if (i) await new Promise(resolve => setTimeout(resolve, 500));
+      // reset: after joining a team the paging state can still say «done» for the previous account.
+      await _loadTodoPage(false, { reset: true });
+    }
+  } catch (e) {} finally { page.todosLoading = false; }
+  if (_myPage !== page) return;
+  page.todosFailed = !_tpPartLoaded('todos');
+  _paintMyPage();
+}
+
 async function renderMyPage() {
   updateTopbarActions('');
   const scope = _feedbackScope();
@@ -4355,6 +4376,7 @@ async function renderMyPage() {
     else if (!_myPage.saving) _myPage.data = data;
     _todosInit();
     _paintMyPage();
+    void _loadMyPageTodos(_myPage);
     await _loadMyPageWork(_myPage);
   } catch (e) {
     if (!visible() || _myPage) return;

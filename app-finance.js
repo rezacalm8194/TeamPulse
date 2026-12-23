@@ -2207,6 +2207,19 @@ async function applyServicesImport() {
 // ── تغییر گروهی قیمت‌های کاتالوگ (درصدی یا مبلغی + رُند کردن) ─────────────────
 let _bulkPriceUnchecked = new Set();
 
+// Rounds a new price without spoiling cheap items: rounded to the nearest 10,000, a price of 1,000
+// became 0, 5,500 became 10,000, and 12,000 raised by 10% became 10,000. When the chosen step moves
+// the price by more than a fifth or the wrong way, a step that suits the price is used instead.
+function _roundNewPrice(base, raw, step) {
+  const at = s => Math.round(raw / s) * s;
+  const chosen = at(step);
+  if (chosen > 0 && Math.abs(chosen - raw) <= raw / 5 && (chosen - base) * (raw - base) >= 0) return chosen;
+  for (let s = Math.floor(step / 10); s > 1; s = Math.floor(s / 10)) {
+    if (s <= raw / 10 && (at(s) - base) * (raw - base) > 0) return at(s);
+  }
+  return Math.round(raw);
+}
+
 function _calcBulkNewPrice(oldPrice, mode, delta, roundStep) {
   const base = Math.max(0, Math.round(Number(oldPrice) || 0));
   const d = Number(delta);
@@ -2215,7 +2228,7 @@ function _calcBulkNewPrice(oldPrice, mode, delta, roundStep) {
   raw = Math.max(0, Math.round(raw));
   const step = Math.max(0, Math.round(Number(roundStep) || 0));
   if (step > 1 && raw > 0) {
-    raw = Math.round(raw / step) * step;
+    raw = _roundNewPrice(base, raw, step);
   }
   return Math.max(0, Math.round(raw));
 }
@@ -2257,7 +2270,10 @@ function _bulkPriceMatchedItems() {
   }).map(pt => {
     const oldPrice = _pkgTypePrice(pt.price);
     const nextPrice = Number.isFinite(delta) ? _calcBulkNewPrice(oldPrice, mode, delta, step) : oldPrice;
-    return { pt, oldPrice, nextPrice, changed: Number.isFinite(delta) && nextPrice !== oldPrice };
+    // A decrease of 100% or more would leave the item without a price: keep the old one.
+    const wouldBeZero = oldPrice > 0 && nextPrice <= 0;
+    return { pt, oldPrice, nextPrice: wouldBeZero ? oldPrice : nextPrice, wouldBeZero,
+      changed: !wouldBeZero && Number.isFinite(delta) && nextPrice !== oldPrice };
   });
 }
 
@@ -2286,7 +2302,7 @@ function _renderBulkPricePreview() {
     ? _lastPurchasePrices() : new Map();
   box.innerHTML = `<div class="table-card rpi-table"><table>
     <thead><tr><th style="width:32px"></th><th>کالا / خدمت</th><th>قیمت فعلی</th><th>قیمت جدید (${escapeHtml(cur)})</th></tr></thead>
-    <tbody>${rows.map(({ pt, oldPrice, nextPrice, changed }) => {
+    <tbody>${rows.map(({ pt, oldPrice, nextPrice, changed, wouldBeZero }) => {
       const checked = !_bulkPriceUnchecked.has(String(pt.id));
       const diff = nextPrice - oldPrice;
       const pct = oldPrice > 0 ? Math.round((diff / oldPrice) * 100) : null;
@@ -2295,6 +2311,7 @@ function _renderBulkPricePreview() {
       const wHtml = w ? ` <span class="bpu-warn is-${w.level}">${w.text}</span>` : '';
       const badge = changed
         ? `<span class="bpu-pct ${diff > 0 ? 'is-up' : 'is-down'}">${diff > 0 ? '+' : ''}${pct != null ? fa(pct) + '٪' : fmt(diff)}</span>${wHtml}`
+        : wouldBeZero ? '<span class="bpu-warn is-danger">صفر می‌شد؛ تغییر نمی‌کند</span>'
         : '<span style="color:var(--text3);font-size:11px">بدون تغییر</span>';
       return `<tr class="${changed && checked ? '' : 'rpi-row-off'}">
         <td><input type="checkbox" ${checked ? 'checked' : ''} onchange="_toggleBulkPriceRow(${pt.id}, this.checked)"></td>
@@ -4832,7 +4849,7 @@ function _renewalNewAmount(old, mode, value, round) {
   if (mode === 'percent') next = old * (1 + value / 100);
   else if (mode === 'add') next = old + value;
   else if (mode === 'set') next = value;
-  if (round > 0 && mode !== 'set') next = Math.round(next / round) * round;
+  if (round > 0 && mode !== 'set' && next > 0) next = _roundNewPrice(old, next, round);
   return Math.max(0, Math.round(next));
 }
 
