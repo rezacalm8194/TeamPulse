@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v0da6b9fa72';
+const CACHE = 'team-pulse-static-v2c46f56013';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
