@@ -10092,3 +10092,24 @@ summary.stock-candidates-title{cursor:pointer;margin-block-end:0;padding-block:6
 .tp-todo-file img { width:100%; height:100%; object-fit:cover; display:block; }
 .tp-todo-file:has(.tp-todo-file-name) { width:auto; max-width:200px; height:44px; padding-inline:10px; }
 .tp-todo-file-name { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* مرور تیم */
+.tp-team-switch, .tp-team-range { display:flex; gap:4px; padding:4px; border:1px solid var(--border); border-radius:12px; background:var(--bg3); margin-block-end:10px; }
+.tp-team-switch button, .tp-team-range button { flex:1; min-height:38px; border:0; border-radius:9px; background:none; color:var(--text2); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.tp-team-switch button.on, .tp-team-range button.on { background:var(--accent); color:#fff; }
+.tp-team-count { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding-inline:6px; border-radius:999px; background:rgba(251,191,36,.2); color:var(--text); font-size:11px; font-weight:700; }
+.tp-team-switch button.on .tp-team-count { background:rgba(255,255,255,.25); color:#fff; }
+.tp-team-people { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); gap:8px; margin-block-end:12px; }
+.tp-team-card { border:1px solid var(--border); border-radius:12px; background:var(--bg2); color:var(--text); font:inherit; padding:10px 12px; text-align:start; cursor:pointer; min-width:0; }
+.tp-team-card strong { display:block; font-size:13px; margin-block-end:8px; overflow-wrap:anywhere; }
+.tp-team-nums { display:grid; grid-template-columns:repeat(3,1fr); gap:8px 4px; }
+.tp-team-num b { display:block; font-size:15px; }
+.tp-team-num i { font-style:normal; font-size:11px; color:var(--text2); }
+.tp-team-sec { border:1px solid var(--border); border-radius:12px; background:var(--bg2); padding:10px 12px; margin-block-end:10px; }
+.tp-team-sec.is-action { border-color:rgba(251,191,36,.45); background:rgba(251,191,36,.06); }
+.tp-team-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:28px; font-size:13px; color:var(--text); }
+summary.tp-team-head { cursor:pointer; list-style:none; }
+summary.tp-team-head::-webkit-details-marker { display:none; }
+.tp-team-sec.is-overdue > .tp-team-head b { color:var(--red); }
+.tp-team-sec.is-done > .tp-team-head b { color:var(--green); }
+.tp-team-person { font-size:12px; font-weight:700; color:var(--text2); padding-block:10px 4px; }
