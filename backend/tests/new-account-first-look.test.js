@@ -24,3 +24,11 @@ test('reminders stay out of the way of an open form and never stack', () => {
   for (const rule of ['body.modal-open #tp-phone-nudge', 'body.modal-open #laptop-push-banner',
     '#laptop-push-banner ~ #tp-phone-nudge', '#tp-phone-nudge ~ #laptop-push-banner']) assert.ok(css.includes(rule), rule);
 });
+
+test('small round buttons keep a wide touch area on phones', () => {
+  const css = read('app.css');
+  const block = css.slice(css.indexOf('@media (max-width: 768px), (pointer: coarse) {\n  .students-section-nav'));
+  for (const name of ['.todo-row [data-todo-complete]::after', '.scn-today-tick::after', '.scn-pin::after', '.home-check::after']) {
+    assert.ok(block.includes(name), name);
+  }
+});
