@@ -2085,6 +2085,137 @@ function onSupplierPaymentSupplierChange() {
   if (pur) pur.innerHTML = _supplierPurchaseOptionsForPayment(sid, pur.value);
 }
 
+// ── پیش‌نویس محلی فرم خرید (۱۴۰۵/۱۰/۰۲) ───────────────────────────────────
+// اگر گوشی برنامه را وسط پر کردن ببندد، فرم در همین دستگاه می‌ماند و با باز کردن دوباره برمی‌گردد.
+// پیش‌نویس همان لحظه‌ی ثبت خرید پاک می‌شود (نه بعد از همگام‌سازی)، تا خرید و موجودی دوبار ثبت نشود.
+let _openPurDraft = null;
+
+function _purDraftScope() {
+  const account = _sbUser?.id || 'local';
+  return 'tp_purchase_draft:' + JSON.stringify([account, _workspaceOwnerId() || account, _currentAccountId()]) + ':';
+}
+function _findPurDraft(purchaseId, supplierId) {
+  const scope = _purDraftScope();
+  if (purchaseId != null) return _readSesDraft(scope + 'edit:' + purchaseId);
+  let latest = null;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      const saved = key.startsWith(scope + 'new:') ? _readSesDraft(key) : null;
+      if (!saved || (supplierId && saved.data.supplier !== String(supplierId))) continue;
+      if (!latest || saved.at > latest.at) latest = saved;
+    }
+  } catch (_) {}
+  return latest;
+}
+function _capturePurDraft() {
+  const val = id => document.getElementById(id)?.value || '';
+  return {
+    supplier: val('sp-supplier'), date: readCalendarDateField('sp-date'), due: val('sp-due'), total: val('sp-total'),
+    invoice: val('sp-invoice'), note: val('sp-note'), voiceText: val('sp-voice-text'), payNow: !!document.getElementById('sp-pay-now')?.checked,
+    items: [...document.querySelectorAll('#sp-items .sp-item-row')].map(row => {
+      const input = row.querySelector('[data-invoice-lookup]');
+      const price = row.querySelector('.sp-item-price');
+      return { type_id: input.dataset.selected || '', text: input.value, qty: row.querySelector('.sp-item-qty').value, price: price.value,
+        auto: price.dataset.autoPrice ?? null, savedType: row.dataset.type, savedName: row.dataset.name, savedUnit: row.dataset.unit };
+    }),
+  };
+}
+function _persistOpenPurDraft() {
+  const draft = _openPurDraft;
+  if (!draft?.overlay.isConnected || !document.getElementById('sp-items')) return;
+  try {
+    if (draft.scope !== _purDraftScope()) return; // حساب یا فضای کاری عوض شده
+    const data = _capturePurDraft();
+    // برای خرید نو، تأمین‌کننده و تاریخ به‌تنهایی پیش‌نویس نمی‌سازد
+    const pick = d => JSON.stringify(draft.editing ? d : [d.items, d.total, d.invoice, d.note, d.voiceText]);
+    if (pick(data) === pick(draft.initial)) {
+      if (draft.last) localStorage.removeItem(draft.key);
+      draft.last = null;
+      return;
+    }
+    const field = draft.overlay.contains(document.activeElement) ? document.activeElement : draft.field;
+    let focus = null;
+    if (field?.isConnected && typeof field.selectionStart === 'number') {
+      const row = [...document.querySelectorAll('#sp-items .sp-item-row')].indexOf(field.closest('.sp-item-row'));
+      focus = [row, row < 0 ? field.id : ['.sp-item-qty', '.sp-item-price'].find(name => field.matches(name)) || '[data-invoice-lookup]', field.selectionStart, field.selectionEnd];
+    }
+    const payload = JSON.stringify({ key: draft.key, base: draft.base, focus, scroll: draft.overlay.querySelector('.modal-body')?.scrollTop || 0, data });
+    if (payload === draft.last) return;
+    localStorage.setItem(draft.key, payload.slice(0, -1) + ',"at":' + Date.now() + '}');
+    draft.last = payload;
+  } catch (_) {}
+}
+function _clearOpenPurDraft() {
+  const draft = _openPurDraft;
+  if (!draft?.overlay.isConnected) return;
+  _openPurDraft = null;
+  clearInterval(draft.timer);
+  try { localStorage.removeItem(draft.key); } catch (_) {}
+}
+function _startPurDraft(purchase, saved, prefilled) {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay || !document.getElementById('sp-items')) return;
+  clearInterval(_openPurDraft?.timer);
+  const scope = _purDraftScope();
+  const initial = _capturePurDraft();
+  // اقلامی که از «سفارش خرید کم‌موجودی‌ها» آمده هم ارزش نگه داشتن دارد
+  if (prefilled) initial.items = [];
+  const draft = _openPurDraft = { overlay, scope, editing: !!purchase, base: purchase?.updated_at || '', initial, last: null,
+    key: purchase ? scope + 'edit:' + purchase.id : saved?.key || scope + 'new:' + crypto.randomUUID() };
+  if (saved) {
+    draft.last = 'saved';
+    _applyPurDraft(overlay, saved);
+    if (saved.base !== draft.base) showToast('این خرید در این فاصله تغییر کرده؛ نوشته نیمه‌تمام تو در فرم است. پیش از ذخیره نگاه کن.', 'warning');
+    else showToast('خرید نیمه‌تمام قبلی برگشت', 'info');
+  }
+  overlay.addEventListener('focusin', event => { draft.field = event.target; });
+  draft.timer = setInterval(() => {
+    if (overlay.isConnected) _persistOpenPurDraft();
+    else clearInterval(draft.timer);
+  }, 2500);
+  if (!window._purDraftLifecycleBound) {
+    window._purDraftLifecycleBound = true;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) _persistOpenPurDraft(); });
+    window.addEventListener('pagehide', _persistOpenPurDraft);
+  }
+}
+function _applyPurDraft(overlay, saved) {
+  const data = saved.data;
+  const set = (id, value) => { const field = document.getElementById(id); if (field && value != null) field.value = value; };
+  const supplier = document.getElementById('sp-supplier');
+  if ([...supplier.options].some(option => option.value === data.supplier)) supplier.value = data.supplier;
+  writeCalendarDateField('sp-date', data.date);
+  for (const [id, key] of [['sp-due', 'due'], ['sp-invoice', 'invoice'], ['sp-note', 'note'], ['sp-voice-text', 'voiceText']]) set(id, data[key]);
+  const pay = document.getElementById('sp-pay-now');
+  if (pay) pay.checked = !!data.payNow;
+  const box = document.getElementById('sp-items');
+  // کالایی که در این فاصله حذف شده، با نامش به شکل متن آزاد برمی‌گردد
+  box.innerHTML = data.items.map((item, i) => _supplierPurchaseItemRowHtml({ type_id: item.type_id && _resolvePackageType(item.type_id) ? item.type_id : null }, i)).join('');
+  const rows = [...box.querySelectorAll('.sp-item-row')];
+  data.items.forEach((item, i) => {
+    Object.assign(rows[i].dataset, { type: item.savedType || '', name: item.savedName || '', unit: item.savedUnit || '' });
+    rows[i].querySelector('[data-invoice-lookup]').value = item.text;
+    rows[i].querySelector('.sp-item-qty').value = item.qty;
+    rows[i].querySelector('.sp-item-price').value = item.price;
+  });
+  _refreshSupplierPurchaseItems();
+  // قیمت همان عددی می‌ماند که کاربر دیده؛ ولی قیمت خودکار با عوض کردن کالا دوباره به‌روز می‌شود
+  data.items.forEach((item, i) => { if (item.price && item.auto != null) rows[i].querySelector('.sp-item-price').dataset.autoPrice = item.auto; });
+  set('sp-total', data.total);
+  _recalcSupplierPurchaseTotal();
+  const [row, target, start, end] = saved.focus || [];
+  setTimeout(() => {
+    if (!overlay.isConnected) return;
+    overlay.querySelector('.modal-body').scrollTop = Number(saved.scroll) || 0;
+    const field = row >= 0 ? rows[row]?.querySelector(target) : target && document.getElementById(target);
+    if (!field || !overlay.contains(field) || typeof field.setSelectionRange !== 'function') return;
+    field.focus({ preventScroll: true });
+    try { field.setSelectionRange(start, end); } catch (_) {}
+    const rect = field.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > (window.visualViewport?.height || window.innerHeight)) field.scrollIntoView({ block: 'center' });
+  }, 80);
+}
+
 async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
@@ -2101,6 +2232,8 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
     if (!purchase) { showToast('خرید پیدا نشد', 'error'); return; }
     supplierId = purchase.supplier_id;
   }
+  // خریدی که با کالای مشخص باز شده (خرید سریع یا کم‌موجودی‌ها) پیش‌نویس قبلی را نمی‌آورد؛ آن پیش‌نویس می‌ماند
+  const savedDraft = preset ? null : _findPurDraft(editing ? purchase.id : null, supplierId);
   const suppliers = _suppliersForFinance({ existingSupplierId: purchase?.supplier_id });
   const supplier = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
   if (!supplier) { showToast('تأمین‌کنندهٔ قابل انتخابی پیدا نشد', 'error'); return; }
@@ -2199,6 +2332,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
   });
   _refreshSupplierPurchaseItems();
   _recalcSupplierPurchaseTotal();
+  _startPurDraft(purchase, savedDraft, !!preset?.items?.length);
 }
 
 function _supplierOrderDetails(purchase, supplier, branding, packageTypes) {
@@ -2448,8 +2582,10 @@ async function saveSupplierPurchase(purchaseId) {
   let savedId = editing ? Number(purchaseId) : null;
   if (editing) {
     await window.api.purchases.update({ id: savedId, ...payload });
+    _clearOpenPurDraft();
   } else {
     const res = await window.api.purchases.add(payload);
+    _clearOpenPurDraft();
     savedId = res?.id != null ? Number(res.id) : savedId;
     const payNow = !!document.getElementById('sp-pay-now')?.checked;
     if (payNow && savedId != null && typeof _syncSupplierPaymentExpense === 'function') {
