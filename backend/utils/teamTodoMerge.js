@@ -2,6 +2,7 @@ const { scheduledKey } = require('./todoMerge');
 const { TODO_DEFAULT_STAFF_PERMISSIONS } = require('./teamPermissions');
 const { stripFinancePolicyForStaff } = require('../../app-allocations');
 const { isReviewer, keepReviewRules, reviewSnapshot, reviewerDecision, reviewerView } = require('./todoReview');
+const { completionEvidence } = require('./todoEvidence');
 
 const MAX_TODO_TOMBSTONES = 4000;
 
@@ -87,6 +88,7 @@ const TEAM_ASSIGNEE_EDITABLE_FIELDS = [
   'date_jalali', 'scheduled_date', 'scheduledDate', 'time', 'duration_min',
   'priority', 'remind_min', 'main_today_rank', 'subtasks',
   'form', 'form_values', 'form_extra',
+  'partner_stage', 'partner_accepted_at', 'partner_started_at', 'partner_stage_by',
 ];
 
 function todoCreatedByMember(todo, grant) {
@@ -751,6 +753,9 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       completed_by: canCompleteOwn ? (incoming.completed_by || memberEmail) : oldTodo.completed_by,
       completed_by_email: canCompleteOwn ? (incoming.completed_by_email || memberEmail) : oldTodo.completed_by_email,
       status: nextStatus,
+      // Answers, files and collected money arrive with the tick that finishes the task.
+      ...(canCompleteOwn && nextDone && !oldTodo.done
+        ? completionEvidence(incoming, oldTodo, { canRecordMoney: permissions.includes('payments') }) : {}),
       staff_report: canReportOwn ? (incoming.staff_report || oldTodo.staff_report || '') : oldTodo.staff_report,
       report_updated_at: canReportOwn ? (incoming.report_updated_at || oldTodo.report_updated_at || null) : oldTodo.report_updated_at,
       history: canCompleteOwn || canReportOwn ? (incoming.history || oldTodo.history) : oldTodo.history,
@@ -788,7 +793,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       // The server records who made a teammate's task (delete rights depend on it).
       // A new row never arrives already approved.
       const root = previousTodos.find(old => String(old?.id) === String(todoRootId(todo)));
-      nextTodos.push(isCompletionSnapshot(todo) ? reviewSnapshot(todo, root) : {
+      nextTodos.push(isCompletionSnapshot(todo) ? reviewSnapshot({ ...todo, ...completionEvidence(todo, null, { canRecordMoney: permissions.includes('payments') }) }, root) : {
         ...(todo.done ? reviewSnapshot(todo, todo) : todo),
         created_by: grant.userId || todo.created_by,
         created_by_email: memberEmail,

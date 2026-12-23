@@ -93,3 +93,26 @@ test('each change tells the right person once', () => {
   assert.deepEqual(kinds(waiting, { ...open, returned_at: 'now' }), ['returned']);
   assert.deepEqual(kinds(waiting, { ...waiting, status: 'completed' }), []);
 });
+
+test('a staff tick keeps the answers, files and collected money, cleaned', () => {
+  const id = 'todo-att-' + 'a1'.repeat(12);
+  const thumb = 'data:image/jpeg;base64,AAAA';
+  const sent = {
+    ...tick, status: 'pending_review',
+    completion_answers: [{ id: 'c1', text: 'رسیدم', required: true, checked: true, extra: 1 }],
+    report_attachment_name: 'a.jpg',
+    report_attachments: [{ id, name: 'a.jpg', type: 'image/jpeg', size: 9, thumb, evil: 1 }, { id: "x');alert(1)", name: 'b' }, { id, name: 'dup' }],
+    completion_settlement: { amount: 700, method: 'نقدی', status: 'recorded', payment_id: 55 },
+  };
+  const out = save(open, sent, raha, 'complete');
+  assert.deepEqual(out.report_attachments, [{ id, name: 'a.jpg', type: 'image/jpeg', size: 9, at: '', thumb }]);
+  assert.deepEqual(out.completion_answers, [{ id: 'c1', text: 'رسیدم', required: true, checked: true }]);
+  assert.equal(out.completion_settlement.amount, 700);
+  assert.deepEqual([out.completion_settlement.status, out.completion_settlement.payment_id], ['pending', null]);
+  const bad = save(open, { ...sent, report_attachments: [{ id, name: 'x', thumb: 'data:image/svg+xml;base64,AAAA' }] }, raha, 'complete');
+  assert.equal(bad.report_attachments[0].thumb, undefined);
+  // After the tick the proof can no longer be swapped.
+  const later = save(out, { ...out, report_attachments: [], updated_at: '2026-12-23T11:00:00.000Z', staff_report: 'x' }, raha, 'edit');
+  assert.equal(later.report_attachments.length, 1);
+  assert.equal(save(open, { ...open, partner_stage: 'accepted', updated_at: tick.updated_at }, raha, 'edit').partner_stage, 'accepted');
+});
