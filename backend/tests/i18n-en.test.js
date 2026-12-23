@@ -52,3 +52,21 @@ test('the server actually serves i18n-en.js (static allowlist)', () => {
   const { isAllowedStaticPath } = require('../utils/staticServing');
   assert.equal(isAllowedStaticPath('/i18n-en.js'), true);
 });
+
+// ۱۴۰۵/۱۰/۰۲ — باقی متن‌های رابط، الگوهای عدد/ماه و گزینه‌های بدون value
+test('templates with numbers, months and marks', () => {
+  assert.equal(tr('آذر ۱۴۰۵ — ۳ دریافت — وصول‌شده ۱۲٬۰۰۰ تومان (تا اینجا)'), 'Azar 1405 — 3 payments — received 12,000 Toman (so far)');
+  assert.equal(tr('گزارش سود و زیان — دی ۱۴۰۵'), 'Profit & loss report — Dey 1405');
+  assert.equal(tr('سایر: ۳۵٪'), 'Other: 35%');
+  assert.equal(tr('چرا این هدف برای من مهم است؟'), 'Why is this goal important to me?');
+  assert.equal(tr('پنج میلیون و دویست هزار تومان'), '5,200,000 Toman');
+  assert.equal(tr('دریافت ثبت شد ✓'), 'Payment saved ✓');
+});
+
+test('titles the user wrote are not half-translated', () => {
+  ['پرداخت قبض برق', 'خرید نان', 'ویرایش عکس‌های عروسی', 'حقوق بهاره', 'انتخاب لباس'].forEach(x => assert.equal(tr(x), null, x));
+});
+
+test('an option without value keeps its Persian value for saving', () => {
+  assert.match(src, /p\.tagName === 'OPTION' && !p\.hasAttribute\('value'\)\) p\.setAttribute\('value'/);
+});
