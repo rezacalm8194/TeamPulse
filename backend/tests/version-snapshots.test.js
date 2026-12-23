@@ -18,6 +18,7 @@ const { ensureDocumentStoreSchema, writeWorkspaceDocument } = require('../utils/
 function makeDb() {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
+  db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts(id) VALUES ('acc-1'),('acc-2'),('acc-3'),('acc-4'),('acc-5'),('acc-biz-restore'),('acc-legacy'),('acc-parts'),('acc-prune-parts'),('acc-roundtrip')");
   ensureVersionSnapshotSchema(db);
   return db;
 }
@@ -64,6 +65,7 @@ test('listing versions reads summaries even after snapshot blobs are discarded',
 test('existing version rows are backfilled into the summary table once', () => {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
+  db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts(id) VALUES ('acc-1'),('acc-2'),('acc-3'),('acc-4'),('acc-5'),('acc-biz-restore'),('acc-legacy'),('acc-parts'),('acc-prune-parts'),('acc-roundtrip')");
   db.exec(`
     CREATE TABLE user_data_versions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

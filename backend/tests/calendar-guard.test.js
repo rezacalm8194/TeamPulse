@@ -21,6 +21,8 @@ const ALLOWED = {
   openDatePicker: 'انتخابگر تاریخ شمسی (حساب میلادی ورودی میلادی دارد)',
   _calendarPeriodLabel: 'شاخه‌ی شمسی بعد از return شاخه‌ی میلادی',
   _renderTodoCalendarView: 'شاخه‌ی شمسی؛ حساب میلادی به _renderGregorianTodoCalendarView می‌رود',
+  _financeImportMonthlyRows: 'ورود خلاصه‌ی ماهانه از نرم‌افزار قبلی: خود فایل ماه شمسی دارد',
+  openFinanceImportModal: 'همان ورود؛ جدول ۱۲ ماه شمسی و خواندن نام ماه از اکسل',
   _todoStaffReportOccursOn: 'منطق تکرار ماهانه‌ی شمسی، نه نمایش',
 };
 
@@ -64,4 +66,18 @@ test('party statement month/year ranges follow the account calendar', () => {
   assert.match(body, /DateService\.currentMonth\(\)/);
   assert.match(body, /DateService\.monthRange/);
   assert.doesNotMatch(body, /formatJalali\(jt\[0\], 1, 1\)/);
+});
+
+test('free-time day tabs number the day in the account calendar', () => {
+  const vm = require('node:vm');
+  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  const todos = fs.readFileSync(path.join(ROOT, 'app-todos.js'), 'utf8');
+  const grab = (s, n) => { const i = s.indexOf(`function ${n}(`); return s.slice(i, s.indexOf('\n}', i) + 2); };
+  const label = gregorian => {
+    const ctx = vm.createContext({ fa: String, jalaliWeekdayName: () => 'wd', _todayJalaliStr: () => '1405/10/02', _addDays: (y, m, d, n) => [y, m, d + n], DateService: { isGregorian: () => gregorian, disp: s => s } });
+    vm.runInContext(['div', 'mod', 'gregorianToJalali', 'jalaliToGregorian', '_jalaliParse', '_jalaliKey', '_formatJalali'].map(n => grab(app, n)).join('\n') + '\n' + grab(todos, '_tpTodoCalDayNum') + '\n' + grab(todos, '_tpFreeDayLabel'), ctx);
+    return ctx._tpFreeDayLabel('1405/10/05', true);
+  };
+  assert.equal(label(false), 'wd 5');
+  assert.equal(label(true), 'wd 26'); // 2026-12-26
 });

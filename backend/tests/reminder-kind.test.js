@@ -79,6 +79,8 @@ function appFinanceVm(db, nowGregorian) {
     fn(appSource, '_isPackageChargeable'),
     fn(appSource, '_packageQuantity'),
     fn(appSource, '_fxBooksFrom'),
+    "const PACKAGE_TYPE_ORPHAN_LABEL='خدمت حذف‌شده',PACKAGE_TYPE_ORPHAN_COLOR='#888';",
+    fn(appSource, '_packageTypeDisplayFields'),
     fn(appSource, '_studentListSummary'),
     'function _appTodayGregorianParts() { return ' + JSON.stringify(nowGregorian) + '; }',
     'this._rowsForStudent=_rowsForStudent;',

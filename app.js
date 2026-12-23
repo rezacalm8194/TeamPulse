@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0ba8c7bb22';
+const TP_ASSET_V = 'tpe9fe12ba5a';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -18064,7 +18064,7 @@ async function _clearAllAccountData() {
   }
 }
 
-function saveLocaleSettings() {
+async function saveLocaleSettings() {
   META.timezone = document.getElementById('set-timezone')?.value || META.timezone;
   META.calendarType = document.getElementById('set-calendar-type')?.value || 'jalali';
   META.appLanguage = document.getElementById('set-app-language')?.value || 'fa';
@@ -18076,7 +18076,7 @@ function saveLocaleSettings() {
   const _oldCur = _mainCurrency();
   if (_newCur && _isKnownCurrency(_newCur) && _newCur !== _oldCur) {
     const _hasMoney = (_db.payments || []).length || (_db.packages || []).length || (_db.staff_payments || []).length || (_db.expenses || []).length;
-    if (!_hasMoney || confirm(`ارز اصلی از «${_oldCur}» به «${_newCur}» عوض شود؟\n\nمبلغ‌های ثبت‌شده تبدیل نمی‌شوند: مبلغ‌هایی که با «${_oldCur}» ثبت شده‌اند از این به بعد جدا (مثل ارز دوم) نشان داده می‌شوند و در جمع‌های «${_newCur}» نمی‌آیند.`)) {
+    if (!_hasMoney || await tpConfirm(`ارز اصلی از «${_oldCur}» به «${_newCur}» عوض شود؟\n\nمبلغ‌های ثبت‌شده تبدیل نمی‌شوند: مبلغ‌هایی که با «${_oldCur}» ثبت شده‌اند از این به بعد جدا (مثل ارز دوم) نشان داده می‌شوند و در جمع‌های «${_newCur}» نمی‌آیند.`)) {
       META.mainCurrency = _newCur;
     }
   }

@@ -48,11 +48,8 @@ function bootSettingsTabVm() {
   return ctx;
 }
 
-test('asset version is tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(appHtml, /\?v=tp451/);
-  assert.match(sw, /team-pulse-static-v451/);
-  assert.match(appHtml, /fonts\/Vazirmatn-Regular\.woff2\?v=tp402/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });
 
 test('settings tabs exclude advanced; danger zone lives in data pane', () => {
@@ -71,18 +68,20 @@ test('each settings section sits in the correct tab pane', () => {
     account: ['🔐 امنیت حساب و رمز عبور'],
     business: [
       'برچسب‌های برنامه',
+      'بخش‌های اختیاری',
       'خدمات قابل ارائه',
       'اتوماسیون ساده',
       '🌍 منطقه زمانی و تقویم',
+      'سیاست مالی',
       '📅 دسته‌های مناسبت‌های تقویم',
+      '📝 فرم‌های کار',
     ],
     connections: [
-      'بله‌پی — لینک پرداخت',
       '🗓️ اتصال به Google Calendar',
       '☁️ اتصال به Google Drive',
     ],
     personal: ['🎨 ظاهر', 'نوار پایین گوشی', '🎙️ ورودی صوتی (Voice to Text)'],
-    data: ['درباره و پشتیبان‌گیری', '↩️ بازگشت به نسخه‌های قبلی', '⚠️ منطقه خطرناک'],
+    data: ['درون‌ریزی / انتقال داده', 'درباره و پشتیبان‌گیری', '↩️ بازگشت به نسخه‌های قبلی', '⚠️ منطقه خطرناک'],
   };
   for (const [pane, titles] of Object.entries(expect)) {
     const block = paneBlock(pane);
@@ -94,6 +93,7 @@ test('each settings section sits in the correct tab pane', () => {
     assert.equal(found.length, titles.length, `pane ${pane} section count`);
   }
   assert.match(paneBlock('account'), /\$\{_recoveryPhoneSectionHtml\(\)\}/);
+  assert.match(paneBlock('connections'), /\$\{_balePaySectionHtml\(\)\}/);
   const personal = paneBlock('personal');
   assert.match(personal, /\$\{_pushSettingsSectionHtml\(\)\}/);
   assert.match(personal, /settings-voice/);

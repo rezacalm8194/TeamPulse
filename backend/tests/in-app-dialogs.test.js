@@ -44,9 +44,10 @@ test('two-choice dialogs treat dismiss (null) as "do nothing"', () => {
   assert.match(todos, /const makeBoth = await tpChoose\([\s\S]*?\);\s*if \(makeBoth === null\) return;/);
   assert.match(todos, /const editOnlyThis = await tpChoose\([\s\S]*?\);\s*if \(editOnlyThis === null\) return;/);
   const app = sources['app.js'];
-  assert.match(app, /const dismiss = \(\) => finish\(input \? null : \(alertOnly \? true : \(_choose \? null : false\)\)\);/);
+  assert.match(app, /const dismiss = \(\) => finish\(input \? null : \(buttonDefs \? \(buttonDefs\.find\(b => b\.value === 'cancel'\)\?\.value \?\? null\) : \(alertOnly \? true : \(_choose \? null : false\)\)\)\);/);
 });
 
 test('destructive confirms focus the cancel button', () => {
-  assert.match(sources['app.js'], /\(field \|\| \(danger && cancel\) \|\| ok\)\.focus\(\)/);
+  assert.match(sources['app.js'], /focusEl = field \|\| \(danger && cancel\) \|\| ok;/);
+  assert.match(sources['app.js'], /setTimeout\(\(\) => \{ \(focusEl\)\?\.focus\(\);/);
 });

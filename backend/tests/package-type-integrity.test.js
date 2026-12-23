@@ -164,9 +164,6 @@ test('orphan groups list alias-only missing catalog types', () => {
   assert.match(groups[0].aliasHint, /نمایش فعلی: کاننیکال از روی ادغام قدیمی/);
 });
 
-test('asset version tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /team-pulse-static-v451/);
-  assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /app\.js\?v=tp451/);
-  assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /tp402/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });

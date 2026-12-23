@@ -82,7 +82,6 @@ test('own delta can bump walk marker when part_hashes confirm no external drift'
   assert.equal(ctx.window._tpCompleteWalkEtag.payments, 'pay-after');
 });
 
-test('asset version tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /team-pulse-static-v451/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });

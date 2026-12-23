@@ -152,9 +152,6 @@ test('purchase mobile mpay meta omits empty fields', () => {
   assert.match(fnBody, /if \(dueDisp\)/);
 });
 
-test('asset version tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), /team-pulse-static-v451/);
-  assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /app\.js\?v=tp451/);
-  assert.match(fs.readFileSync(path.join(root, 'app.html'), 'utf8'), /tp402/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });

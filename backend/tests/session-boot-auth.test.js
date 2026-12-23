@@ -27,7 +27,7 @@ test('status polling does not fetch while the browser reports offline', () => {
   assert.match(app, /function _tpBrowserOffline\(/);
   assert.match(app, /navigator\.onLine === false/);
   assert.match(app, /window\.addEventListener\('offline'/);
-  const poll = app.slice(app.indexOf('async function _pollServerStatus()'), app.indexOf('function _refreshUiAfterServerLoad'));
+  const poll = app.slice(app.indexOf('async function _pollServerStatus('), app.indexOf('function _refreshUiAfterServerLoad'));
   assert.match(poll, /if \(_tpBrowserOffline\(\)\)/);
   const fetchFn = app.slice(app.indexOf('async function _apiFetch('), app.indexOf('async function _compressedJsonRequestBody'));
   assert.match(fetchFn, /if \(_tpBrowserOffline\(\)\)/);

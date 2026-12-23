@@ -20,10 +20,8 @@ function extractFn(source, name) {
   return match[0];
 }
 
-test('asset version is tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(appHtml, /\?v=tp451/);
-  assert.match(sw, /team-pulse-static-v451/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });
 
 test('Google Drive FOLDERS and FILES keep legacy lookup names', () => {
@@ -104,6 +102,7 @@ test('display templates avoid hardcoded شاگرد (excluding defaults and searc
     if (t.includes('02 — جلسات هر شاگرد') || t.includes('لیست شاگردان.csv')) return false;
     if (t.includes("n.title === 'شاگردان'")) return false;
     if (t.includes('کلید پیدا کردن پوشه در Drive')) return false;
+    if (t.includes('(مشتری|خریدار|شاگرد|client|customer)')) return false; // تشخیص نقش در ورود اکسل
     return true;
   });
   assert.deepEqual(lines, [], 'unexpected شاگرد in display templates:\n' + lines.join('\n'));

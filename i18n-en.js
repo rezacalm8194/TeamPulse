@@ -70,7 +70,7 @@
     'در حال ثبت روی سرور...': 'Saving to the server…',
     // ۱۴۰۵/۰۹/۲۰ (۳): امور مشتریان، پرونده‌ها، سرنخ‌ها، تنظیمات، مناسبت‌های تقویم
     'همه دسته‌بندی‌ها': 'All categories', 'بدون دسته‌بندی': 'Uncategorized',
-    'با دکمه «افزودن فرم» یک فرم بسازید یا متن فرم آماده را وارد کنید': 'Use “Add form” to build a form or paste a ready-made form text',
+    
     'سرنخ‌ها و بایگانی': 'Leads & archive',
     '🗃 سرنخ‌ها و بایگانی': '🗃 Leads & archive',
     '📋 خلاصه‌ی امروز': '📋 Today\'s summary',
@@ -81,10 +81,10 @@
     'برای تغییر ترتیب، بکش و رها کن': 'Drag and drop to reorder',
     'ورود از Excel': 'Import from Excel',
     'ورود اکسل': 'Excel import',
-    'افزودن دستی': 'Add manually',
+    
     'دانلود Excel': 'Download Excel',
     'دانلود': 'Download',
-    'روش نمایش': 'View',
+    
     'جدول': 'Table',
     'فرایند فروش': 'Sales pipeline',
     'راکد پس از (روز)': 'Stale after (days)',
@@ -126,7 +126,7 @@
     'عملیات بیشتر': 'More actions',
     'افزودن فرم': 'Add form',
     'اکسل': 'Excel',
-    '🔎 کدام مشتری‌ها عضو تیم‌پالس‌اند؟': '🔎 Which clients use TeamPulse?',
+    
     'نفر ثبت‌شده': 'registered',
     'کل دریافتی': 'Total received',
     'کل مانده بدهی': 'Total outstanding',
@@ -141,12 +141,12 @@
     'طلبکار': 'In credit',
     'تسویه': 'Settled',
     'فرم‌های پرونده': 'File forms',
-    'فرم آماده‌ای ساخته نشده است': 'No forms created yet',
+    
     'نتیجه‌ای برای جستجو پیدا نشد': 'No results found',
-    'فرم‌های پرونده با اسکرول بارگذاری می‌شوند…': 'File forms load as you scroll…',
-    'جستجوی مشتری یا فرم...': 'Search client or form…',
-    'جستجوی مشتری یا فرم پرونده': 'Search client or file form',
-    'فیلترهای بیشتر': 'More filters',
+    
+    
+    
+    
     'پیش‌بینی جریان نقدی ۳۰ روز آینده': '30-day cash-flow forecast',
     'پیش‌بینی جریان نقدی': 'Cash-flow forecast',
     'بازه پیش‌بینی': 'Forecast period',
@@ -169,7 +169,7 @@
     'در این بازه موردی ثبت نشده است.': 'No items in this period.',
     '(ماه جاری)': '(this month)',
     '۳ ماه اخیر': 'Last 3 months',
-    'چرخه فروش، دریافت و یادآوری': 'Sales, payment and reminder cycle',
+    
     '↗ افزایش قیمت': '↗ Raise price',
     'عنوان': 'Title',
     'سررسید': 'Due',
@@ -201,10 +201,10 @@
     '📋 بدهی‌ها': '📋 Debts',
     '📥 صورتحساب‌های دریافتی': '📥 Received invoices',
     'همه دسته‌ها': 'All categories',
-    'تامین‌کننده‌ای ثبت نشده': 'No suppliers yet',
+    
     'جستجو با نام تامین‌کننده…': 'Search by supplier name…',
     'فیلتر دسته': 'Category filter',
-    'افزودن تامین‌کننده': 'Add supplier',
+    
     '⏳ امروز آخرین مهلته!': '⏳ Today is the deadline!',
     'پوشه': 'Folder',
     '📁 پوشه': '📁 Folder',
@@ -322,7 +322,7 @@
     'این برنامه قابل استفاده برای هر نوع کسب‌وکاره — می‌تونی اسم‌ها رو متناسب با شغل خودت تغییر بدی، مثلاً به‌جای «شاگرد» بنویس «مشتری»': 'This app works for any business — rename things to fit yours, e.g. “client” instead of “student”',
     'هر دستگاهی که وارد حساب بشه باید جداگانه فعال بشه': 'Each device that signs in must be enabled separately',
     'با کلیک روی آیکون میکروفون کنار هر کادر متنی، می‌توانی به‌جای تایپ، صحبت کنی و متن به‌طور خودکار نوشته شود.': 'Tap the microphone next to any text box to speak instead of typing.',
-    'فروش دوره‌ای را در بخش فروش ثبت کن؛ TeamPulse بر اساس سررسید اولین پرداخت و دوره تکرار، یادآوری پرداخت را خودش می‌سازد. وقتی از همین صفحه پرداخت را تأیید کنی، دریافت ثبت می‌شود و سررسید بعدی هم خودکار جلو می‌رود.': 'Record recurring sales under Sales; TeamPulse creates payment reminders from the first due date and repeat period. When you confirm a payment here, it is recorded and the next due date moves forward automatically.',
+    
     'با "وارد کردن فایل پشتیبان" فایل JSON انتخاب‌شده منبع اصلی داده می‌شود؛ داده‌های فعلی با آن جایگزین و همان نسخه روی سرور ثبت می‌شود.': 'With “Import backup file” the chosen JSON becomes the main data source; current data is replaced and that version is saved to the server.',
     'نسخه‌های ساعتی یک روز اخیر، روزانه هفته اخیر، و نسخه‌های هفتگی و ماهانه سرور به‌همراه نسخه‌های همین دستگاه نمایش داده می‌شود. تاریخ و خلاصه هر نسخه را ببین، سپس آگاهانه نسخه موردنظر را انتخاب کن؛ هیچ نسخه‌ای خودکار بازیابی نمی‌شود.': 'Hourly versions from the last day, daily versions from the last week, and weekly/monthly server versions are shown along with this device\'s versions. Check each version\'s date and summary, then choose deliberately; nothing is restored automatically.',
     'بوده و میانگین دریافتی': 'and the average received',
@@ -488,13 +488,13 @@
     'اهداف مهم': 'Key goals', 'همه اهداف': 'All goals', 'همه یادآوری‌ها': 'All reminders',
     'گزارش مالی و دسترسی سریع': 'Finance & shortcuts', 'مدیریت مالی کامل': 'Full finance', 'دریافتی امروز (تومان)': 'Received today (Toman)',
     'درآمد این ماه (تومان)': 'Income this month (Toman)', 'فروش جدید': 'New sale', 'دریافت جدید': 'New payment',
-    'یادآوری جدید': 'New reminder', 'خلاصه حساب‌ها': 'Accounts summary', 'ثبت هزینه جدید': 'New expense', 'ثبت حقوق جدید': 'New salary',
+    'یادآوری جدید': 'New reminder', 'ثبت هزینه جدید': 'New expense', 'ثبت حقوق جدید': 'New salary',
     'ایجاد مورد جدید': 'Create new', 'کار': 'Task', 'یک کار با تاریخ، اولویت و یادآوری': 'A task with date, priority and reminder',
     'هدف': 'Goal', 'هدف بلندمدت با مراحل و پیشرفت': 'Long-term goal with steps and progress', 'عادت': 'Habit',
     'عادت روزانه با streak و آمار': 'Daily habit with streak and stats', 'خلاصه امروز': "Today's summary",
     'رفتن به جلسات امروز': "Go to today's sessions", 'رفتن به عادت‌ها': 'Go to habits', 'رفتن به یادآوری‌ها': 'Go to reminders',
     'رفتن به امور مشتریان / جلسات': 'Go to clients / sessions', 'ویرایش جلسه': 'Edit session', 'انتخاب نمای کارها': 'Choose task view',
-    'خلاصه مالی': 'Finance summary', '+ ثبت جلسه جدید': '+ New session', 'در مدار درست بمون': 'Stay on track',
+    'خلاصه مالی': 'Finance summary', '+ ثبت جلسه جدید': '+ New session', 
     // task list
     'کار جدید اضافه کن': 'Add a new task', 'همه': 'All', 'کاری': 'Work', 'مشتریان': 'Clients', 'روتین': 'Routine',
     'شخصی': 'Personal', 'عقب‌افتاده': 'Overdue', 'من': 'Me', 'تعیین تکلیف': 'Assign', 'امروز': 'Today', 'دیروز': 'Yesterday',
@@ -502,7 +502,7 @@
     'ریزکار جدید': 'New subtask', 'ریزکار جدید...': 'New subtask…', 'دعوت همکار': 'Invite a colleague',
     'حذف شماره اولویت': 'Remove priority number', 'ببر به فردا': 'Move to tomorrow', 'ببر به امروز': 'Move to today',
     'رد کردن این نوبت': 'Skip this occurrence', 'حذف': 'Delete', 'شماره اولویت بده': 'Set priority number',
-    'دریافت کارهای بیشتر از سرور': 'Load more tasks from server', 'بایگانی کارها': 'Task archive',
+    'بایگانی کارها': 'Task archive',
     'باز کردن تقویم ماه و سال': 'Open month & year calendar', 'هفته قبل': 'Previous week', 'هفته بعد': 'Next week',
     'فیلتر دسته‌بندی': 'Category filter', 'عملیات کار': 'Task actions', 'افزودن': 'Add',
     'اتوماسیون: سررسید نزدیک پکیج': 'Automation: package due soon', 'بدون تاریخ': 'No date',
@@ -512,7 +512,7 @@
     'کار جدید': 'New task', 'ویرایش کار': 'Edit task', 'عنوان کار': 'Task title', 'تاریخ': 'Date', 'ساعت': 'Time',
     'مدت': 'Duration', 'اولویت': 'Priority', 'دسته‌بندی': 'Category', 'یادآوری': 'Reminder', 'تکرار': 'Repeat',
     'بدون تکرار': 'No repeat', 'روزانه': 'Daily', 'هفتگی': 'Weekly', 'ماهانه': 'Monthly', 'سالانه': 'Yearly',
-    'هر دو روز': 'Every 2 days', 'روزهای خاص هفته': 'Specific weekdays', 'یادداشت': 'Note', 'مسئول': 'Assignee',
+    'روزهای خاص هفته': 'Specific weekdays', 'یادداشت': 'Note', 'مسئول': 'Assignee',
     'فوری': 'Urgent', 'بالا': 'High', 'متوسط': 'Medium', 'پایین': 'Low', 'گوگل کلندر': 'Google Calendar',
     'ثبت در Google Calendar صاحب حساب': "Add to the account owner's Google Calendar",
     // common buttons
@@ -527,7 +527,7 @@
     'نکته‌های مهم': 'Key notes', 'مرور و ارزیابی': 'Review', 'مالی': 'Finance', 'پیام': 'Message', 'موضوعات': 'Topics', 'رویدادها و یادآوری': 'Events & reminders',
     'موضوعات مهم': 'Key topics', 'رویدادهای مهم': 'Key events', 'خلاصه کل جلسات': 'All sessions summary',
     'ارزیابی عملکرد': 'Performance review', 'نکات مهم و کلیدی': 'Key notes', 'همه ستون‌ها': 'All columns',
-    'فیلتر بورد جلسات': 'Session board filter', 'تعداد جلسات': 'Session count', 'مشاهده اقدامات باز': 'View open actions',
+    'فیلتر بورد جلسات': 'Session board filter', 'تعداد جلسات': 'Session count', 
     'افزودن یادداشت پین': 'Add pinned note', 'افزودن پین': 'Add pin', 'عنوان ندارد؛ خط اول یادداشت': 'Untitled; first line of the note',
     'انجام شد — در فهرست کارها هم تیک می‌خورد': 'Done — also ticked in the task list',
     'حداقل یک اقدام باز تا جلسه بعد': 'At least one open action until the next session',
@@ -535,24 +535,24 @@
     'امروز با این مشتری کار داری؛ برای همین اول بُرد آمده': 'You have a task with this client today, so it is first on the board',
     'مشتری‌هایی که امروز (یا عقب‌افتاده) کاری در فهرست کارها دارند': 'Clients with a task today (or overdue) in the task list',
     // goals & habits
-    'هدف جدید اضافه کن': 'Add a new goal', 'گزارش': 'Report', '+ جدید': '+ New', 'کل اهداف': 'All goals',
+    'هدف جدید اضافه کن': 'Add a new goal', 'گزارش': 'Report', '+ جدید': '+ New', 
     'در حال انجام': 'In progress', 'تکمیل‌شده': 'Completed', 'تکمیل شده': 'Completed', 'میانگین پیشرفت': 'Average progress',
     'دستاوردها': 'Achievements', '+ افزودن دستاورد': '+ Add achievement', 'لیست اهداف': 'Goal list', 'نمای کامل': 'Full view',
-    'اهداف فصلی': 'Quarterly goals', 'اهداف ماهانه': 'Monthly goals', 'اهداف هفتگی': 'Weekly goals', 'اهداف سالانه': 'Yearly goals',
+    
     'فصلی': 'Quarterly', 'در جریان': 'Ongoing', 'پیشرفت': 'Progress', 'گزارش مسیر': 'Path report', 'آسان': 'Easy', 'سخت': 'Hard',
-    'سلامت عالی': 'Great health', 'سلامت متوسط': 'Fair health', 'سلامت در خطر': 'At risk',
-    'امروز فقط برای این هدف یک قدم بردار': 'Take one step toward this goal today', 'برای دیدن بقیه، افقی بکشید': 'Swipe sideways to see more',
+    
+    'برای دیدن بقیه، افقی بکشید': 'Swipe sideways to see more',
     'درآمد و کسب‌وکار': 'Income & business', 'یادگیری': 'Learning', 'سبک زندگی': 'Lifestyle', 'مالی': 'Finance', 'سلامتی': 'Health',
     'تغییر نما': 'Change view', 'برگرداندن به اهداف فعال': 'Back to active goals', 'پین کردن در بالای صفحه': 'Pin to top',
     'پین کردن': 'Pin', 'ثبت گام امروز یا دستاورد': "Log today's step or an achievement",
-    'عادت جدید اضافه کن': 'Add a new habit', 'عادت فعال': 'Active habits', 'بهترین استمرار': 'Best streak',
-    'موفقیت این ماه': 'Success this month', 'لیست عادت‌ها': 'Habit list', 'استمرار': 'Streak', 'انجام نشده': 'Not done',
+    'عادت فعال': 'Active habits', 'بهترین استمرار': 'Best streak',
+    'موفقیت این ماه': 'Success this month', 'استمرار': 'Streak', 'انجام نشده': 'Not done',
     'روز استمرار': 'day streak', 'رکورد': 'Record', 'برای ثبت انجام امروز بزن': "Tap to log today",
-    'از تاریخ شروع تا امروز را بزن تا انجام عادت ثبت شود': 'Tap any day from the start date to today to log the habit',
-    'داری خوب پیش می‌ری، ادامه بده.': 'You are doing well, keep going.',
-    'استمرارت قطع شد، ولی مهم نیست. از امروز دوباره شروع کن.': 'Your streak broke, that is fine. Start again today.',
+    
+    
+    
     // settings
-    'راه‌اندازی اولیه': 'Getting started', 'نام برنامه را تنظیم کن': 'Set the app name', 'اولین خدمت را بساز': 'Create your first service',
+    'راه‌اندازی اولیه': 'Getting started', 'نام برنامه را تنظیم کن': 'Set the app name', 
     'نوع تقویم را انتخاب کن': 'Choose the calendar type', 'نوتیفیکیشن را فعال کن': 'Turn on notifications', 'اولین پشتیبان را بگیر': 'Make your first backup',
     'حساب': 'Account', 'کسب‌وکار': 'Business', 'اتصال‌ها': 'Connections', 'شخصی‌سازی': 'Personalize', 'هم‌تیمی‌ها': 'Teammates',
     'داده و پشتیبان': 'Data & backup', 'امنیت حساب و رمز عبور': 'Account security & password', 'حساب واردشده:': 'Signed in as:',
@@ -575,7 +575,7 @@
     'سالگردها': 'Anniversaries', 'فرم‌های کار': 'Task forms', 'مدیریت فرم‌ها': 'Manage forms', 'اتصال به Google Calendar': 'Google Calendar',
     'اتصال با گوگل': 'Connect Google', 'اتصال به Google Drive': 'Google Drive', 'قطع Drive': 'Disconnect Drive', 'ارسال الان': 'Upload now',
     'قطع Google Calendar': 'Disconnect Google Calendar', 'قطع اتصال': 'Disconnect', 'باز کردن پوشه در Google Drive': 'Open folder in Google Drive',
-    'دعوت هم‌تیمی با ایمیل': 'Invite a teammate by email', 'اعضای دعوت‌شده': 'Invited members', 'ساخت و کپی لینک دعوت': 'Create and copy invite link',
+    'اعضای دعوت‌شده': 'Invited members', 'ساخت و کپی لینک دعوت': 'Create and copy invite link',
     'درباره و پشتیبان‌گیری': 'About & backup', 'آخرین بکاپ دستی': 'Last manual backup', 'آخرین بازیابی': 'Last restore', 'هنوز گرفته نشده': 'Not yet',
     'حجم فایل داده': 'Data file size', 'فضای فایل‌ها': 'File storage', 'گرفتن پشتیبان دستی (ذخیره فایل)': 'Manual backup (save file)',
     'وارد کردن فایل پشتیبان': 'Import backup file', 'بازگشت به نسخه‌های قبلی': 'Restore an earlier version', 'بازگشت به نسخه انتخاب‌شده': 'Restore selected version',
@@ -586,7 +586,7 @@
     'ورودی صوتی (Voice to Text)': 'Voice input (Voice to Text)', 'زبان تشخیص گفتار': 'Speech recognition language', 'تشخیص خودکار': 'Automatic',
     'نمایش رمز عبور': 'Show password', 'حداقل ۸ کاراکتر': 'At least 8 characters', 'کد ۵ رقمی': '5-digit code', 'توضیح': 'Info',
     'بکش تا جابجا کنی': 'Drag to reorder', 'نقش دسترسی': 'Access role', 'بخش‌های اصلی': 'Main sections', 'فعال کردن همه': 'Enable all',
-    'غیرفعال کردن همه': 'Disable all', 'انتخاب همه بخش‌ها': 'Select all sections', 'پاک کردن انتخاب‌ها': 'Clear selection',
+    'غیرفعال کردن همه': 'Disable all', 'پاک کردن انتخاب‌ها': 'Clear selection',
     'رکورد پرسنل': 'Staff record', '— پرسنل جدید —': '— New staff member —', 'نام پرسنل جدید': 'New staff name', 'ایمیل هم‌تیمی': 'Teammate email',
     'سفارشی — انتخاب دستی': 'Custom — choose manually', 'مجوزهای دقیق فهرست کارها': 'Detailed task permissions',
 
@@ -603,7 +603,7 @@
     'ساعت آزاد نزدیک:': 'Nearby free times:', 'یک کار با ریزکار': 'One task with subtasks', 'هر خط یک کار': 'One task per line',
     'از کارهای قبلی · Tab': 'From earlier tasks · Tab', 'کسی با این اسم پیدا نشد': 'No one with that name', 'اسم مشتری یا همکار را بنویس': 'Type a client or colleague name',
     'وقت آزادی نمانده': 'No free time left', 'کاری ›': 'Work ›', 'کاری ثبت نشده': 'No tasks', 'قرارهای کاری': 'Work meetings', 'امروز ↩': 'Today ↩', 'برگشت به امروز': 'Back to today', 'خلاصه': 'Summary',
-    'نمای خلاصه (نقطه‌ها)': 'Summary view (dots)', 'جزئیات بیشتر: عنوان و ساعت کارها در هر روز': 'More details: task titles and times in each day', 'جزئیات یا حذف برای هر مورد': 'details or delete for each one', 'بدون ساعت': 'No time',
+    'نمای خلاصه (نقطه‌ها)': 'Summary view (dots)', 'جزئیات یا حذف برای هر مورد': 'details or delete for each one', 'بدون ساعت': 'No time',
     'برداشتن فرم': 'Remove form', 'بستن راهنما': 'Close help', 'افزودن به کار': 'Add to task',
     'آزاد': 'Free', 'دسته: خودکار': 'Category: auto', 'مشتری': 'Client', 'شماره اولویت امروز': "Today's priority number",
     'زمان': 'Time',
@@ -627,7 +627,7 @@
     'نیاز به تأیید مدیر دارد': 'Needs manager approval', 'بدون شماره اولویت': 'No priority number',
     'اگر تاریخ کار امروز باشد، با همین شماره بالای لیست امروز می‌آید.': "If the task is for today, it appears at the top of today's list with this number.",
     'مرتبط با هدف': 'Linked goal', 'هیچ‌کدام': 'None', '+ ذخیره': '+ Save', 'ذخیره و بعدی': 'Save & next',
-    'ورودی صوتی (تبدیل گفتار به متن)': 'Voice input (speech to text)', 'آدرس یا نام تالار': 'Address or venue name',
+    'آدرس یا نام تالار': 'Address or venue name',
     'لینک لوکیشن را از نشان یا گوگل‌مپ کپی کن و این را بزن': 'Copy the location link from Neshan or Google Maps and tap this',
     'از تقویم انتخاب کن': 'Pick from calendar', 'انتخاب از تقویم': 'Pick from calendar', 'جزئیات...': 'Details…',
     'مثلاً: پیام بده، فایل را بفرست...': 'e.g. send a message, send the file…', 'جزئیات': 'Details',
@@ -640,11 +640,11 @@
     'سررسید پرداخت:': 'Payment due:', 'یک‌بار': 'One-time', 'پاداش': 'Bonus', 'از یادآوری': 'From reminder', 'موارد بیشتر': 'More items',
     'جستجو با نام...': 'Search by name…', 'میانبرهای مالی': 'Finance shortcuts', 'جست‌وجو در همین فهرست…': 'Search this list…',
     'جست‌وجو در همین فهرست': 'Search this list', 'فیلتر مشتری': 'Client filter', 'افزودن خرید': 'Add purchase',
-    'همهٔ دریافت‌ها و پرداخت‌ها در یک نمای واحد': 'All money in and out in one view', 'بستن سال مالی': 'Close fiscal year',
+    'بستن سال مالی': 'Close fiscal year',
     'خروجی اکسل': 'Export to Excel', 'سال مالی': 'Fiscal year', 'همه سال‌ها': 'All years', 'نوع تراکنش': 'Transaction type',
     'دریافت مشتری': 'Client payment', 'حقوق و پرسنل': 'Salary & staff', 'حساب مالی': 'Account', 'همه حساب‌ها': 'All accounts',
     'از تاریخ': 'From', 'تا تاریخ': 'To', 'ورود وجه': 'Money in', 'تومان · نتایج فیلترشده': 'Toman · filtered results',
-    'خروج وجه': 'Money out', 'تومان · هزینه و حقوق': 'Toman · expenses & salary', 'خالص جریان نقدی': 'Net cash flow', 'تومان': 'Toman',
+    'خروج وجه': 'Money out', 'خالص جریان نقدی': 'Net cash flow', 'تومان': 'Toman',
     'نوع': 'Type', 'طرف حساب': 'Party', 'شرح': 'Description', 'مبلغ': 'Amount', 'دریافت از مشتری': 'Payment from client',
     'پرداخت حقوق': 'Salary payment', 'پرداخت ثبت‌شده هنگام ویرایش': 'Payment recorded while editing',
     'تعداد پرسنل و اعضا': 'Staff & members', 'جمع حقوق ثابت ماهانه': 'Total fixed monthly salary', 'پرداختی این ماه': 'Paid this month',
@@ -653,18 +653,18 @@
     'سررسید این ماه': 'Due this month', 'پرسنل': 'Staff', 'ثبت پرداخت اصلاحی': 'Record correction payment', 'جزئیات و آمار': 'Details & stats',
     'حساب و کتاب': 'Ledger', 'تغییر رمز': 'Change password', 'پایان همکاری': 'End employment', 'واریز حقوق': 'Pay salary',
     'ثبت دستی پرداخت': 'Record payment manually', 'ازسرگیری همکاری': 'Resume employment', 'یادآوری‌های پرداخت حقوق': 'Salary payment reminders',
-    'سررسیدهای نزدیک و یادآوری‌های خودکار': 'Upcoming due dates and automatic reminders', '+ افزودن یادآوری پرداخت حقوق': '+ Add salary reminder',
+    '+ افزودن یادآوری پرداخت حقوق': '+ Add salary reminder',
     'پرسنل/عضو': 'Staff/member', 'سررسید آینده': 'Next due', 'مانده قابل پرداخت': 'Balance due', 'وضعیت': 'Status',
     'تاریخچه پرداخت‌های حقوق': 'Salary payment history', 'نام و نام‌خانوادگی': 'Full name', 'ماه و سال': 'Month & year',
     'حقوق آن ماه': 'Salary for that month', 'حقوق ثابت': 'Fixed salary', 'روند پرداخت پرسنل': 'Staff payment trend',
-    'برای مشاهده نمودار و جزئیات، نام پرسنل را انتخاب کنید': 'Choose a staff member to see the chart and details', 'انتخاب پرسنل': 'Choose staff',
+    'انتخاب پرسنل': 'Choose staff',
     'دانلود PDF': 'Download PDF', 'اشتراک‌گذاری': 'Share', 'ارسال ایمیل': 'Send email', 'چاپ': 'Print', 'حقوق این ماه': "This month's salary",
     'بیشترین حقوق': 'Highest salary', 'میانگین': 'Average', 'مجموع پرداخت': 'Total paid', 'تعداد پرداخت': 'Payments', 'حقوق پایه': 'Base salary',
     'کسورات': 'Deductions', 'هدف حقوق': 'Salary target', 'مقایسه با تیم': 'Compared with team', 'تحلیل هوشمند': 'Smart analysis',
     'حقوق این ماه نسبت به ماه قبل': "This month's salary vs last month", 'منظم': 'Regular', 'پرداخت شد': 'Paid', 'مشاهده فیش': 'View payslip',
     'مشاهده تاریخچه کامل': 'View full history', 'ماه': 'Month', 'حقوق کل': 'Total salary', 'تغییر': 'Change', 'فیش': 'Payslip',
     'بدون تغییر نسبت به ماه قبل': 'No change from last month', 'بدون تغییر مبلغ': 'Amount unchanged', 'میانگین حقوق': 'Average salary',
-    'بدون تغییر': 'No change', 'کپی شماره کارت کامل': 'Copy full card number', 'بازه زمانی': 'Period', 'وضعیت مالی': 'Financial status',
+    'بدون تغییر': 'No change', 'بازه زمانی': 'Period', 'وضعیت مالی': 'Financial status',
     'مانده خالص': 'Net balance', 'درآمد دریافت‌شده − هزینه پرداخت‌شده': 'Income received − expenses paid', 'پیگیری‌های مالی': 'Finance follow-ups',
     'پرداخت': 'Payment', 'روند مالی': 'Financial trend', 'مانده': 'Balance', 'خلاصه هزینه‌ها': 'Expense summary',
     'تغییر نسبت به ماه قبل': 'Change from last month', 'حقوق و دستمزد': 'Payroll', 'مدیریت هزینه‌ها': 'Manage expenses', 'گزارش‌ها': 'Reports',
@@ -680,7 +680,7 @@
     'نمایش جزئیات امتیاز': 'Show score details', 'انتخاب سال گزارش درآمد': 'Choose income report year', 'بعدا': 'Later',
     // ── month/year calendar ──
     'ماه بعد': 'Next month', 'سال قبل': 'Previous year', 'سال بعد': 'Next year', 'نمای ماه': 'Month view', 'نمای سال': 'Year view',
-    'نمای تقویم': 'Calendar view', 'بستن تقویم': 'Close calendar', 'هفته': 'Week', 'سال': 'Year',
+    'نمای تقویم': 'Calendar view', 'هفته': 'Week', 'سال': 'Year',
     'نمایش کارهای تکراری': 'Show repeating tasks', '+ مناسبت': '+ Occasion', 'مناسبت': 'Occasion', 'یادآور': 'Reminder',
     'کم': 'Less', 'زیاد': 'More', 'در این دسته برای این روز کاری نیست.': 'No tasks in this category for this day.',
     'در Google Calendar صاحب حساب ثبت شد ✓': "Added to the account owner's Google Calendar ✓",
@@ -700,7 +700,7 @@
     'تکمیل حساب کاربری': 'Complete your profile', 'ثبت نشده': 'Not set', 'اتصال حساب گوگل': 'Connect Google account', 'وصل نیست': 'Not connected',
     'هنوز تأیید نشده': 'Not verified yet', 'تأیید شده': 'Verified',
     // toasts / misc
-    'ترجمه خودکار در دسترس نیست؛ اتصال یا دسترسی به Google Translate را بررسی کن': 'Automatic translation is unavailable',
+    
     'تنظیمات منطقه ذخیره شد ✓': 'Region settings saved ✓', 'کار روی دستگاه ذخیره شد ✓': 'Task saved on this device ✓',
     'مدیریت مشتریان': 'Client management', 'مدیریت شاگردان': 'Student management',
   };
@@ -708,6 +708,111 @@
   // ── ۱۴۰۵/۱۰/۰۲: باقی متن‌های رابط ─────────────────────────────────────────
   // کلید بدون نشانه‌ی پایانی («.»، «:»، «؟»، ایموجی) نوشته می‌شود؛ tr خودش آن را جدا و دوباره اضافه می‌کند.
   const TP_EN_MORE = {
+    "در این متن کاری پیدا نشد": "No tasks found in this text",
+    "این قابلیت هنوز برای حساب تو باز نشده است": "This feature is not open for your account yet",
+    "نتیجه پیدا نشد؛ شاید سرور تازه راه‌اندازی شده. دوباره امتحان کن": "Result not found; the server may have just restarted. Try again",
+    "برای این فرد شماره درستی ثبت نشده؛ گیرنده را خودت در واتساپ انتخاب می‌کنی": "This person has no valid number; choose the recipient yourself in WhatsApp",
+    "هنوز کالا یا خدمتی ثبت نشده": "No products or services yet",
+    "هنوز حساب بانکی یا صندوقی تعریف نشده": "No bank account or cash box defined yet",
+    "خریدی ثبت نشده است": "No purchases recorded",
+    "خریدی ثبت نشده": "No purchases recorded",
+    "اطلاعات کافی در پرونده برای خلاصه‌سازی ثبت نشده است": "There is not enough information in the file to summarize",
+    "امتیاز این دوره ثبت نشده": "This period has no score yet",
+    "قلم خوانایی در این عکس پیدا نشد": "No readable items found in this photo",
+    "مشخصات چک در این متن پیدا نشد": "No cheque details found in this text",
+    "داده‌های چک و نقدینگی هنوز کامل بارگیری نشده است": "Cheque and cash data have not fully loaded yet",
+    "تراکنشی با این فیلتر پیدا نشد": "No transactions match this filter",
+    "هزینه عملیاتی در این بازه ثبت نشده است": "No operating expenses in this period",
+    "همه داده‌های مالی هنوز نرسیده است. اینترنت را بررسی کن": "Not all financial data has arrived yet. Check your internet",
+    "برای نمایش تحلیل و نمودار، حداقل یک هزینه ثبت کنید": "Record at least one expense to see the analysis and chart",
+    "مورد مالی فوری برای پیگیری نیست": "Nothing urgent to follow up",
+    "بارگذاری کارهای پرسنل ممکن نشد": "Could not load staff tasks",
+    "یادآوری‌ای ثبت نشده — با ثبت پرداخت برای یک نفر، یادآوری به‌صورت خودکار اینجا اضافه می‌شود": "No reminders yet — when you record a payment for someone, a reminder is added here automatically",
+    "در حال بارگیری…": "Loading…",
+    "در حال دریافت…": "Loading…",
+    "هنوز پرداختی برای نمایش نمودار کل تیم ثبت نشده است": "No payments yet to show the team chart",
+    "مشتری‌ای با جلسه یا پرداخت پیدا نشد": "No clients with sessions or payments found",
+    "ارتباطی ثبت نشده": "No contact logged",
+    "در این بازه فروشی ثبت نشده": "No sales in this period",
+    "پولی است که در این بازه پرداخت شده، نه حقوقی که هنوز بدهکاریم": "This is money paid in this period, not salaries still owed",
+    "هنوز پرداخت نشده (از یادآورهای حقوق)": "Not paid yet (from salary reminders)",
+    "هزینه‌ای با این فیلتر پیدا نشد": "No expenses match this filter",
+    "هنوز هزینه‌ای ثبت نشده است": "No expenses recorded yet",
+    "هنوز هزینه‌ای ثبت نشده": "No expenses recorded yet",
+    "موردی با وضعیت پایان همکاری وجود ندارد": "No one with ended cooperation",
+    "هنوز پرسنل یا عضو فعالی ثبت نشده": "No active staff or members yet",
+    "این درخواست دیگر وجود ندارد": "This request no longer exists",
+    "هنوز شروع نشده": "Not started yet",
+    "هنوز کاری ثبت نشده است": "No tasks yet",
+    "برای امروز کاری ثبت نشده": "No tasks for today",
+    "مورد تکراری یا اضافی پیدا نشد": "No duplicates or extras found",
+    "چیزی پیدا نشد": "Nothing found",
+    "موردی برای خروجی وجود ندارد": "Nothing to export",
+    "چکی برای این فیلتر پیدا نشد": "No cheques match this filter",
+    "بارگیری کامل نشد": "Loading was not completed",
+    "هنوز خدمتی تعریف نشده": "No services defined yet",
+    "همه موارد این بخش از قبل کد دارند": "All items in this section already have codes",
+    "ردیفی پیدا نشد": "No rows found",
+    "موردی در این دامنه پیدا نشد (در حالت درصدی فقط اقلام دارای قیمت محاسبه می‌شوند)": "No items in this scope (percentage mode only covers items with a price)",
+    "قلم دارای قیمتی در این دسته نیست": "No priced items in this category",
+    "رکورد واگذاری این چک پیدا نشد": "This cheque’s handover record was not found",
+    "مشتری قبلی فعالی برای این کالا ثبت نشده است": "No active past clients for this product",
+    "فاکتوری با این شرایط پیدا نشد": "No invoices match",
+    "هنوز فاکتوری ثبت نشده است. فروش‌های قبلی در «فروش تکی» هستند": "No invoices yet. Earlier sales are under “Single sales”",
+    "فروش تکی پیدا نشد": "No single sales found",
+    "فروشی پیدا نشد": "No sales found",
+    "دریافتی ثبت نشده": "No payments recorded",
+    "هنوز دریافتی ثبت نشده": "No payments recorded yet",
+    "یادآوری مطابق جست‌وجو پیدا نشد": "No reminders match your search",
+    "یادآوری برای نمایش وجود ندارد": "No reminders to show",
+    "هنوز دیده نشده": "Not seen yet",
+    "صورتحساب پیدا نشد": "Statement not found",
+    "خریدی از تامین‌کنندگان ثبت نشده": "No supplier purchases recorded",
+    "حسابی برای نمایش وجود ندارد": "No accounts to show",
+    "بارگذاری صورتحساب‌ها ممکن نشد؛ اتصال اینترنت را بررسی کنید": "Could not load statements; check your internet connection",
+    "هنوز گردشی برای این کالا ثبت نشده است": "No stock movements for this product yet",
+    "تأمین‌کننده‌ای با این فیلتر پیدا نشد": "No suppliers match this filter",
+    "تأمین‌کنندهٔ فعالی وجود ندارد": "No active suppliers",
+    "هنوز فروشی ثبت نشده": "No sales yet",
+    "هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن": "No products or services yet — add the first one in the box above",
+    "سررسید ثبت نشده": "No due date",
+    "در این بازه تاریخی بدون کسری پیش‌بینی‌شده پیدا نشد": "No date without an expected shortfall in this period",
+    "هنوز پیگیری موجودی برای هیچ کالایی روشن نشده است": "Stock tracking is not on for any product yet",
+    "پرسنلی ثبت نشده است": "No staff yet",
+    "کار بازی برای امروز، عقب‌افتاده یا عادت انجام‌نشده نیست. یک کار جدید اضافه کن": "No open or overdue tasks or undone habits for today. Add a new task",
+    "هنوز پیامی نیست. هماهنگی‌های کوچک را همین‌جا بنویس؛ بقیه نوتیفیکیشن می‌گیرند": "No messages yet. Write small arrangements here; the others get a notification",
+    "هنوز کسی دعوت نشده": "No one invited yet",
+    "هنوز دریافت نشده": "Not received yet",
+    "هنوز نرسیده": "Not arrived yet",
+    "برای این نوبت گزارشی ثبت نشده است": "No report for this occurrence",
+    "موردی ثبت نشده است": "Nothing recorded",
+    "موعد نزدیکی وجود ندارد": "No upcoming due dates",
+    "کار دیگری برای این روز ثبت نشده": "No other tasks for this day",
+    "هنوز چیده نشده": "Not arranged yet",
+    "هنوز خالی": "Still empty",
+    "لینک فرستاده شده؛ هنوز باز نشده": "Link sent; not opened yet",
+    "اگر همکار هنوز عضو تیم‌پالس نیست، از «ساخت لینک دعوت» پایین استفاده کن و لینک را برایش بفرست": "If your teammate is not on TeamPulse yet, use “Create invitation link” below and send it to them",
+    "مجموعهٔ دیگری پیدا نشد": "No other business found",
+    "هنوز خدمتی در کاتالوگ نیست": "No services in the catalog yet",
+    "سوابق فروش، خرید و یادآوری هنوز کامل بارگذاری نشده؛ اتصال را بررسی کن و دوباره امتحان کن": "Sales, purchase and reminder records have not fully loaded; check your connection and try again",
+    "کار ذخیره شد. ثبت در Google Calendar هنوز تأیید نشده است": "Task saved. Google Calendar has not confirmed it yet",
+    "عادت فعالی ثبت نشده است": "No active habits",
+    "هنوز از سرور نیامده؛ لینک دعوت را دوباره باز کن": "Not received from the server yet; open the invitation link again",
+    "هنوز فردی در بایگانی ثبت نشده؛ دستی اضافه کنید یا فایل Excel وارد کنید": "No one in the archive yet; add manually or import an Excel file",
+    "هنوز مشتری نشده‌اند": "Not clients yet",
+    "هیچ ردیف قابل ثبتی پیدا نشد؛ ردیف عنوان، ستون‌ها یا تکراری‌ها را بررسی کنید": "No rows can be saved; check the header row, columns or duplicates",
+    "فایل خالی است یا هیچ داده‌ای در آن پیدا نشد": "The file is empty or has no data",
+    "ردیف عنوان ستون‌ها پیدا نشد": "The header row was not found",
+    "باز (هنوز پایان نیافته)": "Open (not finished yet)",
+    "مدیر هنوز محل کار را مشخص نکرده است": "The manager has not set the workplace yet",
+    "ساعت پایان هنوز نرسیده است": "The end time has not come yet",
+    "تصویر هنوز آماده نیست": "The image is not ready yet",
+    "هنوز فعالیتی ثبت نشده است": "No activity yet",
+    "اطلاعات حساب هنوز نرسیده است. اتصال اینترنت را بررسی کنید؛ دوباره تلاش می‌کنیم…": "Account data has not arrived yet. Check your internet connection; we will try again…",
+    "این دستگاه هنوز روی سرور ثبت نشده؛ «ثبت مجدد این دستگاه» را بزن": "This device is not registered on the server yet; tap “Register this device again”",
+    "هنوز وارد نشده": "Not imported yet",
+    "نتیجه‌ای پیدا نشد": "No results found",
+    "موردی پیدا نشد": "Nothing found",
     "صفحهٔ من": "My page",
     "امور شاگردان": "Student affairs",
     "تأمین و خدمات": "Suppliers & services",
@@ -3723,7 +3828,34 @@
     if (out == null) out = trAny(s);
     if (out == null) out = trAmountWords(s);
     if (out == null) out = trDayCell(s);
-    return out == null ? trCurrency(s) : out;
+    if (out == null) out = trCurrency(s);
+    return out == null ? trRenamed(s) : out;
+  }
+  // حسابی که به‌جای «شاگرد» و «جلسه» نام خودش را گذاشته («همه مشتریان»، «ثبت مراجعه»): همان ترجمه‌ی نام پیش‌فرض
+  let renaming = false;
+  function trRenamed(s) {
+    if (renaming) return null;
+    let m = null;
+    try { m = META; } catch (e) { return null; }
+    if (!m) return null;
+    const pairs = [[m.entityPlural, 'شاگردان', 'students'], [m.entitySingular, 'شاگرد', 'student'], [m.sessionPlural, 'جلسات', 'sessions'], [m.sessionSingular, 'جلسه', 'session']]
+      .map(([own, base, en]) => [String(own || '').trim(), base, en]).filter(([own, base]) => own && own !== base);
+    let text = s;
+    const used = [];
+    for (const [own, base, en] of pairs) {
+      const next = text.replace(new RegExp('(^|[^\\p{L}\u200c])' + own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\u200c])', 'gu'), (x, before) => before + base);
+      if (next !== text) { used.push([own, en]); text = next; }
+    }
+    if (!used.length) return null;
+    let out = null;
+    renaming = true;
+    try { out = trCore(text); } finally { renaming = false; }
+    if (out == null) return null;
+    for (const [own, en] of used) {
+      const word = ent(own) || own;
+      out = out.replace(new RegExp('\\b' + en + '\\b', 'gi'), x => (x[0] === en[0] ? word : cap(word)));
+    }
+    return out;
   }
   // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب — «۷۰۰ درهم»، «مبلغ (GBP) *»: همان ترجمه‌ی نسخه‌ی تومانی، با کد ارز
   const FA_CUR = { 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };

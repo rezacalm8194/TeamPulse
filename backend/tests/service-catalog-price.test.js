@@ -51,6 +51,8 @@ test('package type price and unit are stored and reused', () => {
   vm.runInContext(fn(app, '_pkgTypeUnitLabel'), context);
   vm.runInContext(fn(app, '_pkgTypeUnitHint'), context);
   vm.runInContext(fn(app, '_pkgTypeUnitPatch'), context);
+  vm.runInContext(fn(app, '_pkgTypeStockPatch'), context);
+  vm.runInContext(fn(app, '_applyPkgTypeStockPatch'), context);
   context._mergeDuplicatePackageTypes = () => ({ merged: 0, reassigned: 0 });
   const start = app.indexOf('  packageTypes: {');
   const end = app.indexOf('\n  families:', start);
@@ -61,7 +63,7 @@ test('package type price and unit are stored and reused', () => {
     assert.equal(db.package_types[0].label, 'پخت پیک گوسفندی');
     assert.equal(context.packageTypeDefaultPrice(1), 2500000);
     assert.equal(context._pkgTypeUnitLabel(db.package_types[0]), 'کیلو');
-    assert.equal(context._pkgTypeUnitHint(db.package_types[0]), 'تومان / کیلو');
+    assert.equal(context._pkgTypeUnitHint(db.package_types[0]), 'قیمت واحد / کیلو');
     assert.equal(context.packageTypeDefaultPrice(99), 0);
   }).then(() => context.api.update({ id: 1, unit: 'custom', unit_label: 'بسته' })).then(() => {
     assert.equal(db.package_types[0].unit, 'custom');

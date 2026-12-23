@@ -36,6 +36,8 @@ const sandbox = {
   _moneyCurrency(v) { return v || 'تومان'; },
   _packageQuantity(p) { return Number(p?.quantity) || 1; },
   _fxBooksFrom() { return []; },
+  PACKAGE_TYPE_ORPHAN_LABEL: 'خدمت حذف‌شده',
+  PACKAGE_TYPE_ORPHAN_COLOR: '#888',
 };
 vm.createContext(sandbox);
 for (const name of [
@@ -54,6 +56,8 @@ for (const name of [
   '_packageDeferPersist',
   '_isPackageChargeable',
   '_resolvePackageType',
+  '_packageTypeDisplayFields',
+  '_paymentReminderTitle',
   '_serviceLabelKey',
   '_serviceMergeKey',
   '_groupRowsByStudentId',
@@ -118,7 +122,7 @@ function shabnamWorkspace() {
 
 test('receipt save and reminder list keep settled customers off overdue reminders', () => {
   const financeSource = fs.readFileSync(path.join(root, 'app-finance.js'), 'utf8');
-  assert.match(appSource, /_enqueueDurableBusinessDelta\('payments', row, 'upsert'\); _reconcileStudentPaymentReminders\(p\.student_id, row\)/);
+  assert.match(appSource, /_enqueueDurableBusinessDelta\('payments', row, 'upsert'\);[^\n]*if\(!row\.cheque \|\| row\.amount > 0\) _reconcileStudentPaymentReminders\(p\.student_id, row\)/);
   assert.match(appSource, /_reconcileStudentPaymentReminders\(pay\.student_id, pay\)/);
   assert.match(appSource, /_reconcileOverdueRemindersForSettledCustomers\(\);/);
   assert.match(financeSource, /Number\(r\.repeat_months \|\| 0\) > 0\) return true/);

@@ -1,5 +1,6 @@
 // GET /api/auth/team-memberships — منطق مسیر با پایگاه‌دادهٔ ساختگی (بدون ماژول بومی sqlite)،
 // تا روی هر سیستمی اجرا شود. نسخهٔ کامل با سرور واقعی: team-memberships.integration.test.js
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'team-memberships-test-secret-0123456789abcdef';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');

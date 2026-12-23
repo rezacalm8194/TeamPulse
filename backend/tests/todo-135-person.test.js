@@ -44,11 +44,11 @@ test('1-3-5 ranks are scoped per assignee, not globally', () => {
   assert.equal(personKey(staffA), 'staff:10');
 });
 
-test('staff 1-3-5 board is rendered on the personnel tab', () => {
+test('staff 1-3-5 ranks stay available; the 9-cell board is no longer on the personnel tab', () => {
   assert.match(todos, /function _todoStaff135SectionHtml\(/);
-  assert.match(todos, /const staff135Html = _todoStaff135SectionHtml\(\)/);
-  assert.match(todos, /titleSuffix: isGuestList \? 'شما' : ''/);
-  assert.match(todos, /_todo135TodosForPerson\(_todo135PersonKeyFromStaffId\(guestStaff\.id\)\)/);
+  // ۱۴۰۵/۰۹/۲۰: جدول ۹ خانه‌ای از تب پرسنل برداشته شد؛ شماره‌ی اولویت کنار خود کار است
+  assert.match(todos, /const staff135Html = '';/);
+  assert.match(todos, /_todo135TodosForPerson\(_todo135PersonKeyFromStaffId\(staffId\)\)/);
   assert.match(todos, /onclick="_openTodo135Picker\(\$\{rank\}\$\{pickerArg\}\)"/);
   assert.match(todos, /id="todo-135-new-repeat"/);
   assert.match(todos, /_todo135NormalizeRepeat\(document\.getElementById\('todo-135-new-repeat'\)\?\.value\)/);

@@ -44,11 +44,8 @@ function bootBnVm(extra = {}) {
   return ctx;
 }
 
-test('asset version is tp451', () => {
-  assert.match(app, /const TP_ASSET_V = 'tp451'/);
-  assert.match(appHtml, /\?v=tp451/);
-  assert.match(sw, /team-pulse-static-v451/);
-  assert.match(appHtml, /fonts\/Vazirmatn-Regular\.woff2\?v=tp402/);
+test('asset versions are aligned across app.js, app.html and sw.js', () => {
+  require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });
 
 test('default bottom nav pages are home, students, todolist, dashboard', () => {

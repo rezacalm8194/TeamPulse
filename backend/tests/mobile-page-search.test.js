@@ -11,6 +11,9 @@ const body = app.slice(start, app.indexOf('let isDark', start));
 class Element {
   constructor(tag = '', name = '') {
     Object.assign(this, { tag, name, children: [], dataset: {}, attrs: {}, events: {}, value: '', hidden: false });
+    const classes = new Set();
+    this.classList = { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
+      toggle: (c, on = !classes.has(c)) => { if (on) classes.add(c); else classes.delete(c); return on; } };
   }
   remove() {
     if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(child => child !== this);
