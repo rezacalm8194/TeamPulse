@@ -1123,6 +1123,7 @@ function _renderSuppliersTab(search) {
       <div class="sup-row-actions sup-mini-actions">
         <button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierTransactions(${sid})">📑 صورتحساب</button>
         ${active ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>` : ''}
+        ${active && _canBudgetPurchase() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openBudgetPurchaseModal(${sid})">🎯 خرید با بودجه</button>` : ''}
         ${canPay && active && Number(sum.balance || 0) > 0 ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
         ${_supplierRowActionsHtml(s)}
       </div>`;
@@ -3762,6 +3763,145 @@ function _createReorderPurchase(groupIndex) {
   }).filter(it => it.qty > 0);
   if (!items.length) { showToast('تعداد سفارش همه اقلام صفر است', 'error'); return; }
   return openSupplierPurchaseModal(group.supplierId, null, { items });
+}
+
+// ── خرید با بودجه: پیشنهاد کالا و تعداد از یک تأمین‌کننده تا سقف مبلغ ──
+// فقط پیشنهاد است و چیزی ذخیره نمی‌کند؛ عددها از planBudgetPurchase (app-allocations.js).
+function _canBudgetPurchase() {
+  return _suppliersModuleOn() && _suppliersSeeMoney() && (typeof _canViewFinanceMargin !== 'function' || _canViewFinanceMargin())
+    && typeof planBudgetPurchase === 'function';
+}
+
+const _BUDGET_PURCHASE_PARTS = ['students', 'purchases', 'packages'];
+function _budgetPurchaseReady() {
+  return _BUDGET_PURCHASE_PARTS.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded) && _tpPartLoaded('package_types');
+}
+
+function openBudgetPurchaseModal(supplierId) {
+  if (!_canBudgetPurchase()) return;
+  const supplier = (_db.students || []).find(s => String(s.id) === String(supplierId));
+  if (!supplier) return;
+  window._tpBudgetPlan = null;
+  openModal('🎯 خرید با بودجه', `<div class="budget-buy">
+    <p class="reorder-intro">بگو تا چه مبلغی می‌خواهی از «${escapeHtml(_supplierDisplayName(supplier))}» بخری. از کالاهایی که قبلاً از او خریده‌ای، بر اساس فروش ۹۰ روز اخیر، موجودی و سود پیشنهاد می‌دهم.</p>
+    <div class="budget-buy-form">
+      <label class="form-group"><span class="form-label">حداکثر مبلغ خرید (${escapeHtml(_mainCurrency())})</span>
+        <input class="form-input amount-input" id="bb-budget" type="text" inputmode="numeric" data-num placeholder="مثلاً ۵۰٬۰۰۰٬۰۰۰" onkeydown="if(event.key==='Enter'){event.preventDefault();runBudgetPurchase(${Number(supplier.id)})}"></label>
+      <label class="form-group"><span class="form-label">برای فروش چند روز؟</span>
+        <select class="form-select" id="bb-days">${[15, 30, 45, 60, 90].map(d => `<option value="${d}"${d === 30 ? ' selected' : ''}>${fa(d)} روز</option>`).join('')}</select></label>
+      <button type="button" class="btn btn-primary" id="bb-run" onclick="runBudgetPurchase(${Number(supplier.id)})">پیشنهاد بده</button>
+    </div>
+    <div id="bb-result" role="status"></div>
+  </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+async function runBudgetPurchase(supplierId) {
+  const box = document.getElementById('bb-result');
+  const button = document.getElementById('bb-run');
+  if (!box || button?.disabled) return;
+  const budget = _stockParseQty(document.getElementById('bb-budget')?.value);
+  if (!(budget > 0)) { showToast('مبلغ خرید را وارد کن', 'error'); document.getElementById('bb-budget')?.focus(); return; }
+  const coverDays = Number(document.getElementById('bb-days')?.value) || 30;
+  const workspace = window._activeDBKey;
+  if (!_budgetPurchaseReady()) {
+    button.disabled = true;
+    box.innerHTML = '<p class="reorder-intro">در حال جمع‌کردن خریدها و فروش‌ها…</p>';
+    try {
+      await _ensureDocumentParts(['package_types', 'stock_moves']);
+      await _ensureCompleteBusinessParts(_BUDGET_PURCHASE_PARTS);
+    } catch (e) { /* پیام پایین */ }
+    button.disabled = false;
+    if (!box.isConnected || workspace !== window._activeDBKey) return;
+    // با فروش ناقص، پیشنهاد کمتر از نیاز واقعی می‌شود؛ پس عددی نشان داده نمی‌شود.
+    if (!_budgetPurchaseReady()) { box.innerHTML = '<div class="empty">همه خریدها و فروش‌ها هنوز نرسیده است. اینترنت را بررسی کن و دوباره بزن.</div>'; return; }
+  }
+  const plan = planBudgetPurchase({
+    supplierId, budget, coverDays,
+    products: _db.package_types || [], purchases: _db.purchases || [], packages: _db.packages || [],
+    todayDayNum: _jalaliDayNum(_formatJalali(..._todayJalali())), mainCurrency: _mainCurrency(), jalaliDayNumFn: _jalaliDayNum,
+    resolveProductIdFn: row => { const pt = _resolvePackageType(row?.type_id); return pt ? String(pt.id) : ''; },
+  });
+  window._tpBudgetPlan = { ...plan, supplierId };
+  box.innerHTML = _budgetPlanHtml(plan);
+  _recalcBudgetPlan();
+}
+
+function _budgetPlanHtml(plan) {
+  const typeOf = id => (_db.package_types || []).find(t => String(t.id) === String(id));
+  const unitOf = it => escapeHtml(_stockUnitLabel(typeOf(it.type_id)));
+  const num = n => fa(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
+  if (!plan.supplierProducts) {
+    return '<div class="empty">هنوز خریدی با کالای مشخص از این تأمین‌کننده ثبت نشده. بعد از اولین خرید، پیشنهاد می‌دهم.</div>';
+  }
+  const confidence = { high: ['is-ok', 'اطمینان زیاد'], medium: ['is-low', 'اطمینان متوسط'], low: ['is-out', 'اطمینان کم'] };
+  const why = it => [
+    it.monthly > 0 ? `ماهی ${num(it.monthly)} ${unitOf(it)} فروش` : `فروش اخیر ندارد؛ فقط تا نقطه سفارش (${fa(it.minStock)})`,
+    it.stock == null ? 'موجودی نامعلوم (پیگیری خاموش است)' : `موجودی ${fa(it.stock)}`,
+    it.marginPct == null ? '' : `سود ${fa(Math.round(it.marginPct))}٪`,
+    it.qty < it.need ? `لازم ${fa(it.need)}؛ بودجه به همه‌اش نرسید` : '',
+  ].filter(Boolean).join(' · ');
+  const rows = plan.items.map((it, i) => `<div class="reorder-item">
+      <div class="reorder-item-main"><span class="reorder-item-name">${escapeHtml(it.name)}</span>
+        <small>${why(it)}</small>
+        <small><span class="stock-badge ${confidence[it.confidence][0]}">${confidence[it.confidence][1]}</span> هر ${unitOf(it)} ${fmt(it.price)} · <b data-bb-amount="${i}"></b></small></div>
+      <label class="reorder-qty"><span>تعداد</span>
+        <input class="form-input" type="text" data-num min="0" step="any" inputmode="decimal" data-bb-item="${i}" value="${it.qty}" oninput="_recalcBudgetPlan()" aria-label="تعداد ${escapeHtml(it.name)}"></label>
+    </div>`).join('');
+  const reasons = {
+    over_budget: ['بودجه نرسید', it => `لازم ${fa(it.need)} · هر ${unitOf(it)} ${fmt(it.price)}`],
+    no_price: ['قیمت خرید ندارد', it => `لازم ${fa(it.need)}؛ دستی در فرم خرید اضافه کن`],
+    no_recent_sale: ['فعلاً نخر', it => (it.neverSold ? `هنوز فروش نرفته · ${fa(it.idleDays)} روز از خرید گذشته` : `${fa(it.idleDays)} روز فروش نداشته`)],
+    no_profit: ['فعلاً نخر', () => 'قیمت فروش از قیمت خرید بیشتر نیست'],
+    too_new: ['هنوز معلوم نیست', () => 'تازه خریده شده و هنوز فروشی ندارد'],
+    enough: ['موجودی کافی', it => `برای حدود ${fa(it.daysLeft)} روز`],
+  };
+  const order = Object.keys(reasons);
+  const skipped = plan.skipped.slice().sort((a, b) => order.indexOf(a.reason) - order.indexOf(b.reason));
+  const skippedHtml = skipped.length ? `<details class="budget-buy-skip"${plan.items.length ? '' : ' open'}><summary>چه چیزهایی پیشنهاد نشد (${fa(skipped.length)})</summary>
+      ${skipped.map(it => `<div class="budget-buy-skip-row"><span>${escapeHtml(it.name)}</span><small><b>${reasons[it.reason][0]}:</b> ${reasons[it.reason][1](it)}</small></div>`).join('')}</details>` : '';
+  if (!plan.items.length) {
+    const short = plan.skipped.some(it => it.reason === 'over_budget');
+    return `<div class="empty">${short ? 'این مبلغ به خرید حتی یک عدد از کالاهای لازم نمی‌رسد.' : `برای ${fa(plan.coverDays)} روز آینده خریدی از این تأمین‌کننده لازم نیست.`}</div>${skippedHtml}`;
+  }
+  return `<section class="reorder-group"><div class="reorder-items">${rows}</div></section>
+    <p class="budget-buy-total" id="bb-total"></p>
+    ${plan.needTotal > plan.budget ? `<p class="reorder-intro">برای ${fa(plan.coverDays)} روز کامل، حدود ${fmt(plan.needTotal)} لازم است. اول نیاز روزهای نزدیک‌تر همه کالاها پر شد.</p>`
+      : plan.left > 0 ? `<p class="reorder-intro">با این مقدار، ${fa(plan.coverDays)} روز پوشش داده می‌شود. لازم نیست بقیه بودجه خرج شود؛ برای خرید بیشتر، روزها را زیاد کن.</p>` : ''}
+    <button type="button" class="btn btn-primary budget-buy-create" onclick="createBudgetPurchase()">+ ساخت خرید با این اقلام</button>
+    ${skippedHtml}
+    <p class="reorder-intro">این یک پیشنهاد از روی فروش ثبت‌شده است؛ فصل، مناسبت و مشتری‌هایی که کالا را خواستند و نبود، هنوز در آن حساب نشده. قیمت‌ها آخرین قیمت خرید است.</p>`;
+}
+
+function _budgetPlanItems() {
+  return (window._tpBudgetPlan?.items || []).map((it, i) => {
+    const qty = _stockParseQty(document.querySelector(`[data-bb-item="${i}"]`)?.value);
+    return { ...it, qty: qty > 0 ? qty : 0 };
+  });
+}
+
+function _recalcBudgetPlan() {
+  const plan = window._tpBudgetPlan;
+  const totalEl = document.getElementById('bb-total');
+  if (!plan || !totalEl) return;
+  let total = 0;
+  _budgetPlanItems().forEach((it, i) => {
+    const amount = Math.round(it.qty * it.price);
+    total += amount;
+    const el = document.querySelector(`[data-bb-amount="${i}"]`);
+    if (el) el.textContent = `جمع ${fmt(amount)}`;
+  });
+  const diff = plan.budget - total;
+  totalEl.classList.toggle('is-over', diff < 0);
+  totalEl.textContent = `جمع: ${fmt(total)} از ${fmt(plan.budget)} ${_mainCurrency()}${diff > 0 ? ` · ${fmt(diff)} می‌ماند` : diff < 0 ? ` · ${fmt(-diff)} بیشتر از بودجه` : ''}`;
+}
+
+function createBudgetPurchase() {
+  const plan = window._tpBudgetPlan;
+  if (!plan) return;
+  const items = _budgetPlanItems().filter(it => it.qty > 0)
+    .map(it => ({ type_id: it.type_id, name: it.name, unit: it.unit, qty: it.qty, unit_price: it.price }));
+  if (!items.length) { showToast('تعداد همه اقلام صفر است', 'error'); return; }
+  return openSupplierPurchaseModal(plan.supplierId, null, { items });
 }
 
 function openBulkStocktakeModal() {
