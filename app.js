@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8f8630150c';
+const TP_ASSET_V = 'tpb134b0369e';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -5421,7 +5421,7 @@ window.api = {
         const id=_nextId('students');
         const description=String(p.description||p.address||p.main_need||'');
         const createdAt=new Date().toISOString();
-        const item={id,name,lname,next_activity_type:p.next_activity_type||'',next_activity_date:p.next_activity_date||'',next_activity_note:p.next_activity_note||'',last_activity_at:p.last_activity_at||'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),phone:_tpPhoneCanonical(p.phone),date_jalali:String(p.date||''),customer_category:String(p.customer_category||'شخصی'),referral_source:String(p.referral_source||'متفرقه'),organization_name:String(p.organization_name||''),description,address:description,main_need:'',relationship_status:String(p.relationship_status||(asCustomer?'مشتری شد':'')),archive_data:{...(p.archive_data||{})},note:String(p.note||''),family_id:null,is_supplier:false,...(asCustomer?{is_client:true}:{}),wallet:0,archived:!asCustomer,created_at:createdAt,updated_at:createdAt};
+        const item={id,name,lname,next_activity_type:p.next_activity_type||'',next_activity_date:p.next_activity_date||'',next_activity_note:p.next_activity_note||'',last_activity_at:p.last_activity_at||'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),phone:_tpPhoneCanonical(p.phone),date_jalali:String(p.date||''),customer_category:String(p.customer_category||'شخصی'),referral_source:String(p.referral_source||'متفرقه'),organization_name:String(p.organization_name||''),description,address:description,main_need:'',relationship_status:String(p.relationship_status||(asCustomer?'مشتری شد':'')),archive_data:{...(p.archive_data||{})},note:String(p.note||''),family_id:null,is_supplier:false,...(asCustomer?{is_client:true}:{}),wallet:0,wallet_base:0,archived:!asCustomer,created_at:createdAt,updated_at:createdAt};
         if(item.customer_category&&!_db.archive_categories.includes(item.customer_category))_db.archive_categories.push(item.customer_category);
         if(item.relationship_status&&!_db.archive_relationship_statuses.includes(item.relationship_status))_db.archive_relationship_statuses.push(item.relationship_status);
         _db.students.push(item); added.push(item);
@@ -5434,7 +5434,7 @@ window.api = {
       const description=p.description||p.address||p.main_need||'';
       const createdAt=new Date().toISOString();
       const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-      _db.students.push({id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,created_at:createdAt,updated_at:createdAt});
+      _db.students.push({id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt});
       _queueStudentRow(_db.students[_db.students.length-1]);
       (p.packages||[]).forEach(pkg=>{
         const pkgId=_nextId('packages');
@@ -5445,6 +5445,7 @@ window.api = {
         if(pkg.current_payment>0){_db.payments.push({id:_nextId('payments'),package_id:pkgId,student_id:id,amount:pkg.current_payment,currency:_mainCurrency(),date_jalali:p.date||'',method:'کارت',note:'پرداخت اولیه',created_at:new Date().toISOString()});}
         _createRepeatReminder(id,pkgId,pkg,p.date);
       });
+      if (Number(p.wallet)) window.api.wallet.adjust({ student_id: id, delta: Number(p.wallet), date: p.date || '', note: 'موجودی اولیه' });
       _reconcileStudentPaymentReminders(id);
       _save(true,{urgent:true}); return _P({id});
     },
