@@ -35,7 +35,9 @@ test('renewal from reminder or sale asks for the amount instead of saving at the
 test('bulk price change math: percent/add rounded, set exact', () => {
   const sb = {};
   vm.createContext(sb);
-  vm.runInContext(extractFunction(financeSource, '_renewalNewAmount'), sb);
+  vm.runInContext(extractFunction(financeSource, '_roundNewPrice') + '\n' + extractFunction(financeSource, '_renewalNewAmount'), sb);
+  assert.equal(vm.runInContext('_renewalNewAmount(30000, "percent", 10, 100000)', sb), 33000);
+  assert.equal(vm.runInContext('_renewalNewAmount(120000, "percent", 10, 100000)', sb), 130000);
   assert.equal(vm.runInContext('_renewalNewAmount(75000000, "percent", 20, 100000)', sb), 90000000);
   assert.equal(vm.runInContext('_renewalNewAmount(1700000, "percent", 15, 100000)', sb), 2000000);
   assert.equal(vm.runInContext('_renewalNewAmount(6000000, "add", 1500000, 100000)', sb), 7500000);

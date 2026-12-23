@@ -93,11 +93,18 @@ test('nav label, Excel import kind column, and CSS styles are wired cleanly', ()
 
 test('_calcBulkNewPrice computes percent/fixed updates with rounding and non-negative clamp', () => {
   const ctx = vm.createContext({});
-  vm.runInContext(functionText(financeJs, '_calcBulkNewPrice'), ctx);
+  vm.runInContext(functionText(financeJs, '_roundNewPrice') + '\n' + functionText(financeJs, '_calcBulkNewPrice'), ctx);
   assert.equal(ctx._calcBulkNewPrice(1000000, 'percent', 15, 0), 1150000);
   assert.equal(ctx._calcBulkNewPrice(1230000, 'percent', 10, 50000), 1350000);
   assert.equal(ctx._calcBulkNewPrice(500000, 'fixed', 75000, 10000), 580000);
   assert.equal(ctx._calcBulkNewPrice(100000, 'fixed', -200000, 0), 0);
+  // Rounding never makes a cheap item free or moves its price the wrong way.
+  assert.equal(ctx._calcBulkNewPrice(1000, 'percent', -10, 10000), 900);
+  assert.equal(ctx._calcBulkNewPrice(500, 'percent', 10, 1000000), 550);
+  assert.equal(ctx._calcBulkNewPrice(5000, 'percent', 10, 10000), 5500);
+  assert.equal(ctx._calcBulkNewPrice(14000, 'percent', 10, 10000), 15000);
+  assert.equal(ctx._calcBulkNewPrice(12000, 'percent', 10, 10000), 13000);
+  assert.equal(ctx._calcBulkNewPrice(18000, 'percent', -10, 10000), 16000);
 });
 
 test('_sortCatalogEntries sorts by sales, revenue, margin, price, and name; SKU helpers normalize cleanly', () => {

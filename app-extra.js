@@ -853,7 +853,7 @@ function openBudgetManager() {
 function openBudgetForm(id=null) {
   const b=id==null?{}:(_db.financial_budgets||[]).find(x=>Number(x.id)===Number(id))||{};
   const{y:year,m:month}=DateService.currentMonth();const months=DateService.isGregorianYear(b.year||year)?GMONTHS:JMONTHS;
-  const html=`<div class="form-grid"><div class="form-group"><label class="form-label">سال</label><input class="form-input" id="budget-year" type="number" value="${b.year||year}"></div><div class="form-group"><label class="form-label">دوره</label><select class="form-select" id="budget-month"><option value="0" ${!b.month?'selected':''}>بودجه سالانه</option>${months.map((n,i)=>`<option value="${i+1}" ${Number(b.month)===i+1?'selected':''}>${n}</option>`).join('')}</select></div><div class="form-group"><label class="form-label">هدف درآمد (${_curLabel()})</label><input class="form-input amount-input" id="budget-income" inputmode="numeric" value="${b.income_target?fmt(b.income_target):''}"></div><div class="form-group"><label class="form-label">سقف هزینه کل (${_curLabel()})</label><input class="form-input amount-input" id="budget-expense" inputmode="numeric" value="${b.expense_limit?fmt(b.expense_limit):''}"></div><div class="form-group full"><label class="form-label">هدف سود نقدی (${_curLabel()})</label><input class="form-input amount-input" id="budget-profit" inputmode="numeric" value="${b.profit_target?fmt(b.profit_target):''}"></div><div class="form-group full"><label class="form-label">سقف هزینه بر اساس دسته (اختیاری)</label><div class="form-grid" style="margin-top:8px">${_budgetCategoryFields(b.category_limits||{})}</div></div></div>`;
+  const html=`<div class="form-grid"><div class="form-group"><label class="form-label">سال</label><input class="form-input" id="budget-year" type="text" inputmode="decimal" data-num value="${b.year||year}"></div><div class="form-group"><label class="form-label">دوره</label><select class="form-select" id="budget-month"><option value="0" ${!b.month?'selected':''}>بودجه سالانه</option>${months.map((n,i)=>`<option value="${i+1}" ${Number(b.month)===i+1?'selected':''}>${n}</option>`).join('')}</select></div><div class="form-group"><label class="form-label">هدف درآمد (${_curLabel()})</label><input class="form-input amount-input" id="budget-income" inputmode="numeric" value="${b.income_target?fmt(b.income_target):''}"></div><div class="form-group"><label class="form-label">سقف هزینه کل (${_curLabel()})</label><input class="form-input amount-input" id="budget-expense" inputmode="numeric" value="${b.expense_limit?fmt(b.expense_limit):''}"></div><div class="form-group full"><label class="form-label">هدف سود نقدی (${_curLabel()})</label><input class="form-input amount-input" id="budget-profit" inputmode="numeric" value="${b.profit_target?fmt(b.profit_target):''}"></div><div class="form-group full"><label class="form-label">سقف هزینه بر اساس دسته (اختیاری)</label><div class="form-grid" style="margin-top:8px">${_budgetCategoryFields(b.category_limits||{})}</div></div></div>`;
   openModal(id==null?'🎯 بودجه جدید':'✏️ ویرایش بودجه',html,[{label:'ذخیره',cls:'btn-primary',action:`saveFinancialBudget(${id==null?'null':Number(id)})`},{label:'انصراف',cls:'btn-ghost',action:'openBudgetManager()'}],{fullPage:true});
 }
 function saveFinancialBudget(id=null) {
@@ -2379,7 +2379,7 @@ function openDebtFollowup(id) {
       <div class="archive-followup-chips">${['قول پرداخت داد', 'پاسخ نداد', 'گفت پرداخت کرده', 'مهلت خواست'].map(text => `<button type="button" class="btn btn-ghost btn-sm" onclick="_tpSetInputValue('rp-result','${text}')">${text}</button>`).join('')}</div>
       <input class="form-input" id="rp-result" maxlength="120" placeholder="مثلاً: گفت آخر هفته واریز می‌کند"></div>` : ''}
     ${_rpCanPromise() ? `<div class="form-grid rp-promise"><div class="form-group">${calendarDateFieldHtml('rp-promise-date', promise?.due_date_jalali || '', 'روز قرار پرداخت، اختیاری', false)}</div>
-      <div class="form-group"><label class="form-label" for="rp-promise-amount">مبلغ قرار (${escapeHtml(_curLabel())})</label><input class="form-input amount-input" id="rp-promise-amount" type="number" min="0" value="${Number(promise?.amount) || g.amount}"></div></div>
+      <div class="form-group"><label class="form-label" for="rp-promise-amount">مبلغ قرار (${escapeHtml(_curLabel())})</label><input class="form-input amount-input" id="rp-promise-amount" type="text" inputmode="decimal" data-num min="0" value="${Number(promise?.amount) || g.amount}"></div></div>
       <p class="staff-guide-hint">روز قرار، یادآوری می‌آید. با ثبت دریافت همین مبلغ، قرار خودکار بسته می‌شود.</p>` : ''}`, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveDebtFollowup(${Number(id)})` },
     ...(promise && _rpCanPromise() ? [{ label: 'لغو قرار', cls: 'btn-ghost', action: `cancelDebtPromise(${Number(id)})` }] : []),
@@ -4247,7 +4247,9 @@ function _myPageTasks() {
 
 function _myPageTasksHtml() {
   if (!_teamCan('todolist')) return '';
-  if (!_tpPartLoaded('todos')) return '<section class="detail-section"><h3>کارهای امروز من</h3><p class="staff-guide-hint">در حال بارگیری…</p></section>';
+  if (!_tpPartLoaded('todos')) return `<section class="detail-section"><h3>کارهای امروز من</h3>${_myPage?.todosFailed
+    ? '<p class="staff-guide-hint">کارها بارگیری نشد. اینترنت را بررسی کن.</p><button type="button" class="btn btn-ghost btn-sm" onclick="renderMyPage()">تلاش دوباره</button>'
+    : '<p class="staff-guide-hint">در حال بارگیری…</p>'}</section>`;
   const { open, done, overdue } = _myPageTasks();
   const shown = open.slice(0, 6);
   const row = t => `<li class="my-page-task">
@@ -4333,6 +4335,25 @@ async function _loadMyPageWork(page) {
   await Promise.all([shifts, feedback, _loadMyRequests(page)]);
 }
 
+// Nothing repainted this page when the task list arrived, so it kept saying «loading» until the
+// next background sync. Ask for the list here and paint as soon as it is in.
+async function _loadMyPageTodos(page) {
+  if (!_teamCan('todolist') || _tpPartLoaded('todos') || page.todosLoading) return;
+  page.todosLoading = true;
+  page.todosFailed = false;
+  try {
+    // The first load of the account may still be running; it brings the list itself.
+    for (let i = 0; i < 20 && _myPage === page && currentPage === 'my-page' && !_tpPartLoaded('todos'); i++) {
+      if (i) await new Promise(resolve => setTimeout(resolve, 500));
+      // reset: after joining a team the paging state can still say «done» for the previous account.
+      await _loadTodoPage(false, { reset: true });
+    }
+  } catch (e) {} finally { page.todosLoading = false; }
+  if (_myPage !== page) return;
+  page.todosFailed = !_tpPartLoaded('todos');
+  _paintMyPage();
+}
+
 async function renderMyPage() {
   updateTopbarActions('');
   const scope = _feedbackScope();
@@ -4355,6 +4376,7 @@ async function renderMyPage() {
     else if (!_myPage.saving) _myPage.data = data;
     _todosInit();
     _paintMyPage();
+    void _loadMyPageTodos(_myPage);
     await _loadMyPageWork(_myPage);
   } catch (e) {
     if (!visible() || _myPage) return;
@@ -5041,7 +5063,7 @@ async function openQuickStaffModal() {
       </div>
       <div class="form-group">
         <label class="form-label">حقوق ثابت ماهانه</label>
-        <input class="form-input amount-input" id="qst-salary" type="number" placeholder="اختیاری">
+        <input class="form-input amount-input" id="qst-salary" type="text" inputmode="decimal" data-num placeholder="اختیاری">
       </div>
       <div class="form-group full">
         <label class="form-label">شماره کارت</label>
@@ -5257,11 +5279,11 @@ function staffBonusItemHtml(item = {}, disabled = false, roleLabel = '') {
       </div>
       <div class="role-field role-field-sm">
         <label class="form-label">نرخ</label>
-        <input class="form-input work-rate" type="number" min="0" inputmode="numeric" value="${Math.max(0, +(item.amount || 0))}" ${disabled ? 'disabled' : ''} oninput="updateStaffBonusTotal(this)">
+        <input class="form-input work-rate" type="text" data-num min="0" inputmode="numeric" value="${Math.max(0, +(item.amount || 0))}" ${disabled ? 'disabled' : ''} oninput="updateStaffBonusTotal(this)">
       </div>
       <div class="role-field role-field-sm">
         <label class="form-label">تعداد</label>
-        <input class="form-input bonus-count" type="number" min="0" step="1" inputmode="numeric" value="${Math.max(0, +(item.count || 0))}" ${disabled ? 'disabled' : ''} oninput="updateStaffBonusTotal(this)">
+        <input class="form-input bonus-count" type="text" data-num min="0" step="1" inputmode="numeric" value="${Math.max(0, +(item.count || 0))}" ${disabled ? 'disabled' : ''} oninput="updateStaffBonusTotal(this)">
       </div>
       <button type="button" class="bonus-remove" onclick="removeStaffBonusItem(this)" title="حذف شرح">×</button>
     </div>`;
@@ -5270,7 +5292,7 @@ function staffBonusItemHtml(item = {}, disabled = false, roleLabel = '') {
     <div class="bonus-item">
       <div class="role-field">
         <label class="form-label">مبلغ پاداش</label>
-        <input class="form-input bonus-amount amount-input" type="number" min="0" value="${item.amount || 0}" ${disabled ? 'disabled' : ''} oninput="updateStaffBonusTotal(this)">
+        <input class="form-input bonus-amount amount-input" type="text" inputmode="decimal" data-num min="0" value="${item.amount || 0}" ${disabled ? 'disabled' : ''} oninput="updateStaffBonusTotal(this)">
       </div>
       <div class="role-field">
         <label class="form-label">دلیل / توضیحات</label>
@@ -5306,7 +5328,7 @@ function staffRoleRowHtml(role, existing) {
       <div class="role-rate-row">
         <div class="role-field">
           <label class="form-label">نرخ پیش‌فرض (${_curLabel()})</label>
-          <input class="form-input role-amount amount-input" type="number" min="0" placeholder="0" value="${rate}" ${checked ? '' : 'disabled'} oninput="updateRoleRowTotal(this)">
+          <input class="form-input role-amount amount-input" type="text" inputmode="decimal" data-num min="0" placeholder="0" value="${rate ?? ''}" ${checked ? '' : 'disabled'} oninput="updateRoleRowTotal(this)">
         </div>
       </div>
       <p class="tp-desc role-rate-hint">این نرخ روی ردیف جدید می‌نشیند. برای یک مشتری خاص، نرخ همان ردیف را عوض کن؛ جمع پایین از ردیف‌ها حساب می‌شود.</p>
@@ -5325,11 +5347,11 @@ function staffRoleRowHtml(role, existing) {
         ${isBonus ? `
         <div class="role-field">
           <label class="form-label">جمع آیتم‌ها (${_curLabel()})</label>
-          <input class="form-input role-amount" type="number" placeholder="0" value="${rate}" ${checked ? '' : 'disabled'} readonly oninput="updateRoleRowTotal(this)">
+          <input class="form-input role-amount" type="text" inputmode="decimal" data-num placeholder="0" value="${rate ?? ''}" ${checked ? '' : 'disabled'} readonly oninput="updateRoleRowTotal(this)">
         </div>` : ''}
         <div class="role-field role-field-sm">
           <label class="form-label">${isBonus ? 'تعداد' : 'جمع تعداد'}</label>
-          <input class="form-input role-count" type="number" min="0" step="1" inputmode="numeric" placeholder="1" value="${count}" ${checked ? '' : 'disabled'} ${isBonus ? 'oninput="updateRoleRowTotal(this)"' : 'readonly'}>
+          <input class="form-input role-count" type="text" data-num min="0" step="1" inputmode="numeric" placeholder="1" value="${count ?? ''}" ${checked ? '' : 'disabled'} ${isBonus ? 'oninput="updateRoleRowTotal(this)"' : 'readonly'}>
         </div>
         <div class="role-field role-total-wrap">
           <label class="form-label">${isBonus ? 'جمع کل این نقش' : 'جمع ردیف‌ها'}</label>
@@ -5389,7 +5411,7 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
       </div>
       <div class="form-group">
         <label class="form-label">حقوق ثابت ماهانه (${_curLabel()})</label>
-        <input class="form-input amount-input" id="st-salary" type="number" value="${s?.salary||0}" oninput="updateStaffModalGrandTotal()">
+        <input class="form-input amount-input" id="st-salary" type="text" inputmode="decimal" data-num value="${s?.salary||0}" oninput="updateStaffModalGrandTotal()">
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('st-start', s?.start_date || '', 'تاریخ شروع همکاری')}
@@ -5745,7 +5767,7 @@ function openFixMonthlyMonth(monthlyId, staffId, name, curJy, curJm, returnToSta
       <label class="form-label">ماه صحیح</label>
       <div style="display:flex;gap:8px">
         <select class="form-input" id="fmm-month" style="flex:1.4">${monthOptions}</select>
-        <input class="form-input" id="fmm-year" type="number" value="${curJy}" style="flex:1" placeholder="سال">
+        <input class="form-input" id="fmm-year" type="text" inputmode="decimal" data-num value="${curJy}" style="flex:1" placeholder="سال">
       </div>
     </div>
   `, [
@@ -5895,7 +5917,7 @@ async function openEditStaffPayment(id, staffId, name) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ (${_curLabel()})</label>
-        <input class="form-input amount-input" id="esp-amount" type="number" value="${p.amount}">
+        <input class="form-input amount-input" id="esp-amount" type="text" inputmode="decimal" data-num value="${p.amount ?? ''}">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی)</label>
@@ -5949,7 +5971,7 @@ async function openEditStaffAdjustment(id, staffId, name) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ (${_curLabel()})</label>
-        <input class="form-input amount-input" id="esa-amount" type="number" value="${a.amount}">
+        <input class="form-input amount-input" id="esa-amount" type="text" inputmode="decimal" data-num value="${a.amount ?? ''}">
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی)</label>
@@ -5991,7 +6013,7 @@ function openStaffPayment(staffId, name) {
     <div class="form-grid">
       <div class="form-group">
         <label class="form-label">مبلغ (${_curLabel()}) *</label>
-        <input class="form-input amount-input" id="sp-amount" type="number">
+        <input class="form-input amount-input" id="sp-amount" type="text" inputmode="decimal" data-num>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی)</label>
@@ -6039,7 +6061,7 @@ function openStaffAdjustment(staffId, name) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ (${_curLabel()}) *</label>
-        <input class="form-input amount-input" id="sa-amount" type="number">
+        <input class="form-input amount-input" id="sa-amount" type="text" inputmode="decimal" data-num>
       </div>
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی)</label>
@@ -6081,11 +6103,11 @@ async function openStaffMonthly(staffId, name) {
       <span style="min-width:100px;font-size:13px">${escapeHtml(r.role_label)}</span>
       <div style="flex:1">
         <label class="form-label">دستمزد هر بار (${_curLabel()})</label>
-        <input class="form-input amount-input sm-role-rate" data-role-id="${r.role_id}" data-role-label="${escapeHtml(r.role_label)}" type="number" value="${r.amount||0}">
+        <input class="form-input amount-input sm-role-rate" data-role-id="${r.role_id}" data-role-label="${escapeHtml(r.role_label)}" type="text" inputmode="decimal" data-num value="${r.amount||0}">
       </div>
       <div style="flex:1">
         <label class="form-label">تعداد دفعات در این ماه</label>
-        <input class="form-input sm-role-count" type="number" min="0" value="${r.count ?? 1}">
+        <input class="form-input sm-role-count" type="text" inputmode="decimal" data-num min="0" value="${r.count ?? 1}">
       </div>
       <div style="flex:1;font-size:11px;color:var(--text2)">
         جمع: <span class="sm-role-total">${fmt((r.amount||0)*(r.count??1))}</span> ${_curLabel()}
@@ -6102,11 +6124,11 @@ async function openStaffMonthly(staffId, name) {
       </div>
       <div class="form-group">
         <label class="form-label">سال (شمسی)</label>
-        <input class="form-input" id="sm-year" type="number" value="${fa(tjy).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d))}" dir="ltr">
+        <input class="form-input" id="sm-year" type="text" inputmode="decimal" data-num value="${fa(tjy).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d))}" dir="ltr">
       </div>
       <div class="form-group full">
         <label class="form-label">حقوق ثابت این ماه (${_curLabel()})</label>
-        <input class="form-input amount-input" id="sm-fixed" type="number" value="${s.salary||0}">
+        <input class="form-input amount-input" id="sm-fixed" type="text" inputmode="decimal" data-num value="${s.salary||0}">
       </div>
     </div>
     ${roleRows ? `<div class="form-section">دستمزد نقش‌ها در این ماه</div>${roleRows}` : ''}
@@ -6457,7 +6479,7 @@ async function payStaffSalary(staffId, name) {
       <label class="form-label">این پرداخت برای حقوق کدوم ماه است؟ ⚠️</label>
       <div style="display:flex;gap:8px">
         <select class="form-input" id="psp-month" style="flex:1.4">${monthOptions}</select>
-        <input class="form-input" id="psp-year" type="number" value="${defJy}" style="flex:1" placeholder="سال">
+        <input class="form-input" id="psp-year" type="text" inputmode="decimal" data-num value="${defJy}" style="flex:1" placeholder="سال">
       </div>
       <div style="font-size:10px;color:var(--amber);margin-top:3px">
         💡 اگه زودتر از موعد پرداخت می‌کنی (مثلاً حقوق تیر رو در خرداد می‌دی)، اینجا «تیر» رو انتخاب کن — نه ماهی که الان توشی.
@@ -6605,7 +6627,7 @@ async function openAddStaffReminder() {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ مرجع (${_curLabel()})</label>
-        <input class="form-input amount-input" id="sr-amount" type="number" value="${defaultAmount}">
+        <input class="form-input amount-input" id="sr-amount" type="text" inputmode="decimal" data-num value="${defaultAmount ?? ''}">
       </div>
       <div class="form-group">
         <label class="form-label">دوره تکرار</label>
@@ -6613,7 +6635,7 @@ async function openAddStaffReminder() {
       </div>
       <div class="form-group" id="sr-repeat-custom-wrap" style="display:none">
         <label class="form-label">تکرار هر چند ماه؟</label>
-        <input class="form-input" id="sr-repeat-custom" type="number" min="0" value="1">
+        <input class="form-input" id="sr-repeat-custom" type="text" inputmode="decimal" data-num min="0" value="1">
       </div>
     </div>
     <div class="form-section">📅 تاریخ‌های یادآوری</div>
@@ -6700,7 +6722,7 @@ async function openEditStaffReminder(id) {
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ (${_curLabel()})</label>
-        <input class="form-input amount-input" id="esr-amount" type="number" value="${r.amount||0}">
+        <input class="form-input amount-input" id="esr-amount" type="text" inputmode="decimal" data-num value="${r.amount||0}">
       </div>
       <div class="form-group full">
         <label class="form-label">تکرار</label>
@@ -6708,7 +6730,7 @@ async function openEditStaffReminder(id) {
       </div>
       <div class="form-group full" id="esr-repeat-custom-wrap" style="display:${[0,1,2,3,6,12].includes(+(r.repeat_months ?? 1)) ? 'none' : 'block'}">
         <label class="form-label">تکرار هر چند ماه؟</label>
-        <input class="form-input" id="esr-repeat-custom" type="number" min="0" value="${[0,1,2,3,6,12].includes(+(r.repeat_months ?? 1)) ? 1 : +(r.repeat_months ?? 1)}">
+        <input class="form-input" id="esr-repeat-custom" type="text" inputmode="decimal" data-num min="0" value="${[0,1,2,3,6,12].includes(+(r.repeat_months ?? 1)) ? 1 : +(r.repeat_months ?? 1)}">
       </div>
     </div>
   `, [
@@ -13724,7 +13746,7 @@ async function openFinanceImportModal(tab = 'expenses') {
     '<div data-panel="' + key + '"><div class="finance-import-actions"><label>' + title + ' <input data-file="' + key + '" type="file" accept=".xlsx,.xls,.csv"></label>' +
     button(tplLabel, tplAction) + '</div><div data-controls="' + key + '" hidden>' +
     '<label data-sheet-label="' + key + '" hidden>برگه <select class="form-select" data-sheet="' + key + '"></select></label>' +
-    '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header="' + key + '" type="number" min="1" value="1"></label>' +
+    '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header="' + key + '" type="text" inputmode="decimal" data-num min="1" value="1"></label>' +
     extraControls +
     '<div class="finance-import-fields" data-mapping="' + key + '"></div>' +
     (withDateRange

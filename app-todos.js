@@ -3070,7 +3070,7 @@ function openAddTodoCalendarEvent(date = _todoCalendarSelectedDate || _todayJala
       </div>
       <div class="form-group" id="cal-event-repeat-days-wrap" style="display:none">
         <label class="form-label">تکرار هر چند روز؟</label>
-        <input class="form-input" id="cal-event-repeat-days" type="number" min="1" step="1" value="2" inputmode="numeric">
+        <input class="form-input" id="cal-event-repeat-days" type="text" data-num min="1" step="1" value="2" inputmode="numeric">
       </div>
       <div class="form-group">
         <label class="form-label">یادآوری</label>
@@ -7642,7 +7642,7 @@ function _updateQuickTodoPreview() {
         <textarea class="form-textarea" rows="2" data-field="note" data-no-voice placeholder="توضیح همین کار" oninput="_patchQuickTodoExtra(this)">${escapeHtml(item.note || '')}</textarea>
         <div class="todo-quick-extra-row">
           <input class="form-input" type="time" data-field="time" value="${escapeHtml(item.time || '')}" oninput="_patchQuickTodoExtra(this)" style="direction:ltr">
-          <input class="form-input" type="number" min="5" step="5" data-field="durationMin" value="${item.durationMin || 30}" oninput="_patchQuickTodoExtra(this)" placeholder="دقیقه" style="direction:ltr;text-align:center">
+          <input class="form-input" type="text" inputmode="decimal" data-num min="5" step="5" data-field="durationMin" value="${item.durationMin || 30}" oninput="_patchQuickTodoExtra(this)" placeholder="دقیقه" style="direction:ltr;text-align:center">
           <select class="form-input" data-field="remindMin" onchange="_patchQuickTodoExtra(this)">${_quickTodoRemindOptions(item.remindMin)}</select>
         </div>
       </div>` : '';
@@ -7992,7 +7992,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
     </div>
         <div class="form-group">
           <label class="form-label">مدت (دقیقه)</label>
-          <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="30" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
+          <input class="form-input" id="todo-duration" type="text" inputmode="decimal" data-num min="5" step="5" value="30" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
         </div>
     <div class="todo-sec" id="todo-sec-type">
       <div class="form-group full" style="display:none">
@@ -8613,7 +8613,7 @@ function openEditTodo(id) {
           <div class="form-group">
             <label class="form-label">مدت انجام</label>
             <div style="display:flex;align-items:center;gap:6px">
-              <input class="form-input" id="todo-duration" type="number" min="5" step="5" value="${_todoDurationMinutes(t)||30}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
+              <input class="form-input" id="todo-duration" type="text" inputmode="decimal" data-num min="5" step="5" value="${_todoDurationMinutes(t)||30}" onchange="_updateTodoEndPreview()" oninput="_updateTodoEndPreview()" style="direction:ltr;text-align:center">
               <span style="font-size:11px;color:var(--text3);white-space:nowrap">دقیقه</span>
             </div>
           </div>
