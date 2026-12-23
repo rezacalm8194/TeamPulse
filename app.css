@@ -9662,6 +9662,17 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .reorder-item-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reorder-item-main small { color: var(--text3); font-size: 11.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .reorder-qty { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text3); inline-size: 90px; }
+.budget-buy-form { display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 10px; align-items: start; margin-block-end: 12px; }
+.budget-buy-form .form-group { margin: 0; }
+.budget-buy-form .btn { margin-block-start: 26px; justify-content: center; }
+.budget-buy .reorder-item-main small { display: block; line-height: 1.9; }
+.budget-buy-total { margin-block: 0 8px; font-weight: 700; font-size: 13.5px; }
+.budget-buy-total.is-over { color: var(--red); }
+.budget-buy-create { inline-size: 100%; justify-content: center; margin-block-end: 10px; }
+.budget-buy-skip { border: 1px solid var(--border); border-radius: 12px; padding-block: 8px; padding-inline: 12px; margin-block-end: 10px; font-size: 12.5px; }
+.budget-buy-skip summary { cursor: pointer; color: var(--text2); }
+.budget-buy-skip-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; padding-block: 6px; border-block-start: 1px solid var(--border); margin-block-start: 6px; }
+.budget-buy-skip-row small { color: var(--text3); }
 .stocktake-search { margin-block-end: 8px; }
 .stocktake-list { display: flex; flex-direction: column; max-block-size: 55vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; margin-block-end: 8px; }
 .stocktake-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 64px; align-items: center; gap: 8px; padding-block: 7px; padding-inline: 10px; border-block-end: 1px solid var(--border); }
@@ -9679,6 +9690,8 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   .tp-scan-box { inline-size: 100%; border-end-start-radius: 0; border-end-end-radius: 0; padding-block-end: calc(14px + env(safe-area-inset-bottom, 0px)); }
   .reorder-group-head .btn { inline-size: 100%; margin-inline-start: 0; }
   .reorder-qty { inline-size: 76px; }
+  .budget-buy-form { grid-template-columns: minmax(0, 1fr) 110px; }
+  .budget-buy-form .btn { grid-column: 1 / -1; margin-block-start: 0; }
   .stocktake-row { grid-template-columns: minmax(0, 1fr) 84px 52px; gap: 6px; padding-inline: 8px; }
   .stock-tools { inline-size: 100%; }
   .stock-tools .btn { flex: 1 1 auto; }
