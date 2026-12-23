@@ -15,7 +15,7 @@ const TODAY = 1405 * 360 + 9 * 30 + 9;
 const day = s => { const m = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(s || ''); return m ? m[1] * 360 + (m[2] - 1) * 30 + (m[3] - 1) : NaN; };
 function load(db) {
   const sb = {
-    _db: { students: [], packages: [], payments: [], expenses: [], purchases: [], financial_accounts: [], account_transfers: [], package_types: [], staff: [], staff_payments: [], staff_reminders: [], stock_moves: [], ...structuredClone(db) },
+    _db: { students: [], packages: [], payments: [], expenses: [], purchases: [], financial_accounts: [], account_transfers: [], package_types: [], staff: [], staff_payments: [], staff_reminders: [], stock_moves: [], reminders: [], ...structuredClone(db) },
     window: {}, console, fa: String, fmt: String, escapeHtml: String, _mainCurrency: () => 'تومان', _curLabel: () => 'تومان',
     _isTomanCurrency: c => !c || c === 'تومان', _forecastDate: s => (Number.isNaN(day(s)) ? '' : s), _daysUntil: s => day(s) - TODAY, _jalaliKey: s => day(s) || 0,
     _formatJalali: (...p) => p.join('/'), _todayJalali: () => [1405, 10, 10],
@@ -28,7 +28,7 @@ function load(db) {
       monthRange: ym => [1, 30].map(d => `${ym.y}/${String(ym.m).padStart(2, '0')}/${String(d).padStart(2, '0')}`),
     },
   };
-  Object.assign(sb, { _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
+  Object.assign(sb, { studentIsoJalali: s => s, META: {}, currentPage: 'reports', _serviceMergeKey: s => String(s || '').trim(), _moneyCurrency: c => c || 'تومان', _canViewFinanceMargin: () => true, _teamCan: () => true, CHEQUE_STATUS: ['در انتظار', 'وصول', 'برگشتی'], _staffReminderSettlement: r => ({ remaining: r.left || 0 }) });
   sb.DateService.monthLabel = ym => `${ym.y}/${ym.m}`;
   sb.DateService.monthNames = () => Array.from({ length: 12 }, (_, i) => `ماه ${i + 1}`);
   sb._rowsForStudent = (key, id) => sb._db[key].filter(r => String(r.student_id) === String(id));
@@ -211,8 +211,84 @@ test('trend and accountant package reconcile with the reports and keep other cur
   for (const name of Object.keys(sheets)) assert.ok(name.length <= 31 && !/[\\/?*[\]:]/.test(name));
 });
 
+function followSetup(extraDb = {}) {
+  const sb = load({
+    students: [{ id: 1, name: 'الف', contact_history: [{ at: '1405/10/08', result: 'پاسخ نداد' }] }, { id: 2, name: 'ب' }, { id: 3, name: 'پ' }],
+    packages: [{ id: 1, student_id: 1, type_id: 1, total_amount: 900, start_date: '1405/06/10' }, { id: 2, student_id: 2, type_id: 1, total_amount: 500, start_date: '1405/06/10' },
+      { id: 3, student_id: 3, type_id: 1, total_amount: 200, start_date: '1405/10/01', payment_due_date: '1405/11/01' }],
+    reminders: [], ...extraDb,
+  });
+  const calls = [], fields = {}, toasts = [];
+  Object.assign(sb, { calls, fields, toasts, document: { getElementById: id => (id in fields ? { value: fields[id] } : null) }, showToast: m => toasts.push(m), closeModal: () => calls.push(['close']),
+    _teamAccessSession: () => null, _teamCanWriteOwnerStudents: () => true, _teamEmail: () => 'me@x', _queueStudentRow: s => calls.push(['student', s.id]), _save: () => calls.push(['save']),
+    readCalendarDateField: id => fields[id] || '', _expenseAmountValue: value => Number(value) || 0, setContent() {}, _rpRepaintSpy: 0 });
+  sb.window.api = { reminders: { add: async p => { sb._db.reminders.push({ id: 50, student_id: p.student_id, source: p.source, title: p.title, due_date_jalali: p.due_date, amount: p.amount, done: false }); },
+    update: async p => { Object.assign(sb._db.reminders.find(r => r.id === p.id), p.patch); } } };
+  sb.get("_rpRepaint = () => { _rp.models = { list: [_rpAging()] }; }; _rpRepaint()");
+  return sb;
+}
+
+test('follow-up list: overdue debts without a recent contact, and promises that are due', () => {
+  const due = db => plain(followSetup(db).get('_rpAging()')).sections[0].due.map(g => g.label);
+  assert.deepEqual(due(), ['ب'], 'recently contacted and not-yet-due customers are left out');
+  assert.deepEqual(due({ reminders: [{ id: 1, student_id: 2, source: 'payment_promise', amount: 100, due_date_jalali: '1405/10/15' }] }), [], 'a promise in the future waits');
+  assert.deepEqual(due({ reminders: [{ id: 1, student_id: 1, source: 'payment_promise', amount: 100, due_date_jalali: '1405/10/10' }] }), ['الف', 'ب']);
+  assert.deepEqual(due({ reminders: [{ id: 1, student_id: 1, source: 'payment_promise', done: true, amount: 100, due_date_jalali: '1405/10/09' }] }), ['ب']);
+});
+
+test('saving a follow-up writes one promise per customer and a contact line, and refuses wrong values', async () => {
+  const sb = followSetup();
+  const save = () => sb.get('saveDebtFollowup(2)');
+  await save();
+  assert.equal(sb.calls.length, 0);
+  sb.fields['rp-promise-date'] = '1405/10/09'; sb.fields['rp-promise-amount'] = '300';
+  await save();
+  sb.fields['rp-promise-date'] = '1405/10/20'; sb.fields['rp-promise-amount'] = '501';
+  await save();
+  assert.equal(sb._db.reminders.length, 0);
+  assert.equal(sb.toasts.length, 3);
+  sb.fields['rp-promise-amount'] = '300';
+  await save();
+  assert.deepEqual(plain(sb._db.reminders).map(r => [r.source, r.due_date_jalali, r.amount]), [['payment_promise', '1405/10/20', 300]]);
+  const history = plain(sb._db.students[1].contact_history);
+  assert.equal(history[0].result, 'قول پرداخت داد');
+  assert.match(history[0].note, /300 تومان برای 1405\/10\/20/);
+  sb.fields['rp-promise-date'] = '1405/10/25'; sb.fields['rp-result'] = 'مهلت خواست';
+  await save();
+  assert.deepEqual(plain(sb._db.reminders).map(r => r.due_date_jalali), ['1405/10/25'], 'the same promise moves; no second one');
+  assert.equal(sb._db.students[1].contact_history.length, 2);
+  sb.get("_studentsForFinance = () => [{ id: 2, name: 'ب', balance: 500 }]; _rowsForStudent = () => []");
+  assert.match(sb.get('_rpAging()').sections[0].groups[0].follow.last, /مهلت خواست/, 'a cached customer summary must not hide the new contact');
+});
+
+test('the reminder text carries the real balance, or the promise when there is one', () => {
+  const sb = followSetup();
+  assert.match(sb.get('_rpDebtText(_rpDebtor(2))'), /سلام ب عزیز[\s\S]*500 تومان است و قدیمی‌ترین بخش آن مربوط به 120 روز پیش/);
+  sb.get("_db.reminders.push({ id: 1, student_id: 2, source: 'payment_promise', amount: 300, due_date_jalali: '1405/10/08' }); _rpRepaint()");
+  assert.match(sb.get('_rpDebtText(_rpDebtor(2))'), /طبق قرارمان، پرداخت 300 تومان برای 1405\/10\/08/);
+});
+
+test('a promise closes when its amount arrives, even early, and stays open after a partial payment', () => {
+  const run = (payments, balance) => {
+    const promise = { id: 1, student_id: 1, source: 'payment_promise', amount: 300, due_date_jalali: '1405/10/20', created_at: '2026-12-20T00:00:00Z' };
+    const sb = vm.createContext({ _db: { students: [{ id: 1 }], packages: [], reminders: [promise], payments: payments.map((p, i) => ({ id: i, student_id: 1, ...p })) },
+      _moneyCurrency: c => c || 'تومان', _studentSummary: () => ({ balance }), _isPaymentReminder: () => true, _consumePaymentReminder: r => (r.done = true),
+      _jalaliKey: s => day(s) || 0, _reminderDueKey: r => day(r.due_date_jalali), _formatJalali: () => '1405/10/10', _todayJalali: () => [] });
+    vm.runInContext(fn(app, '_reconcileStudentPaymentReminders') + '\n_reconcileStudentPaymentReminders(1, _db.payments[_db.payments.length - 1])', sb);
+    return !!promise.done;
+  };
+  const at = '2026-12-22T00:00:00Z';
+  assert.equal(run([{ amount: 100, created_at: at }, { amount: 200, created_at: at }], 500), true);
+  assert.equal(run([{ amount: 100, created_at: at }], 700), false);
+  assert.equal(run([{ amount: 5000, created_at: '2026-12-01T00:00:00Z' }, { amount: 100, created_at: at }], 700), false, 'money received before the promise does not count');
+  assert.equal(run([{ amount: 300, currency: 'دلار', created_at: at }], 700), false);
+  assert.equal(run([{ amount: 100, created_at: at }], 0), true, 'a settled account needs no promise');
+});
+
 test('the page needs the finance permission and waits for complete data', () => {
   assert.match(fn(app, '_teamCan'), /\['transactions','reports'\]\.includes\(page\) && permissions\.includes\('dashboard'\)/);
   assert.match(block, /if \(!_cashForecastReady\(\)\)[\s\S]*_ensureCompleteBusinessParts\(_DASHBOARD_PARTS\)/);
-  assert.doesNotMatch(block, /_save\(|_db\.\w+\s*=[^=]|\.push\(\{ \.\.\._db/, 'reports never write data');
+  const readOnly = block.replace(/\/\/ ── پیگیری بدهی[\s\S]*?function _rpToggle/, '');
+  assert.notEqual(readOnly, block);
+  assert.doesNotMatch(readOnly, /_save\(|_db\.\w+\s*=[^=]|\.push\(\{ \.\.\._db/, 'reports never write data');
 });

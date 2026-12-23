@@ -1020,12 +1020,21 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
     .map(row => ({ row, date: _forecastDate(row.due_date_jalali) }))
     .filter(r => r.date)
     .sort((a, b) => _jalaliKey(a.date) - _jalaliKey(b.date));
+  // قرار پرداخت، همان بدهیِ سررسیدگذشته را به روز تازه می‌برد؛ نباید دو بار دریافت حساب شود.
+  const promises = new Map(reminders.filter(r => r.row.source === 'payment_promise')
+    .map(r => [String(r.row.student_id), { key: _jalaliKey(r.date), left: amountOf(r.row.amount) }]));
   for (const { row, date } of reminders) {
     const pid = String(row.package_id ?? '');
     const pkg = packages.get(pid);
     if ((row.currency || pkg?.currency || currency) !== currency) continue;
     const sid = String(row.student_id ?? pkg?.student_id ?? receiptCustomerByPackage.get(pid) ?? '');
     let remaining = amountOf(row.amount);
+    const promise = row.source === 'payment_promise' ? null : promises.get(sid);
+    if (promise && _jalaliKey(date) <= promise.key && !_isPackageRenewalReminder(row)) {
+      const moved = Math.min(promise.left, remaining);
+      promise.left -= moved;
+      remaining -= moved;
+    }
     if (row.invoice_id) {
       remaining -= useCredit(settledByInvoice, String(row.invoice_id), remaining);
       remaining -= useCredit(reservedByInvoice, String(row.invoice_id), remaining);
@@ -1876,7 +1885,7 @@ function exportProfitLossCsv() {
 // مانده مشتری (_studentsForFinance)، موجودی حساب و پیش‌بینی نقدینگی (_cashForecast).
 const RP_PERIODS = [['days30', '۳۰ روز اخیر'], ['this_month', 'این ماه'], ['last_month', 'ماه قبل'], ['quarter', '۳ ماه اخیر'], ['this_year', 'امسال'], ['all', 'همه'], ['custom', 'دلخواه']];
 const RP_PRIOR = 'بدهی قبلی و مانده اول دوره';
-const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', open: new Set(), all: new Set(), rows: new Set(), models: null };
+const _rp = { period: 'days30', from: '', to: '', salesBy: 'item', due: false, open: new Set(), all: new Set(), rows: new Set(), models: null };
 
 function _rpDay(date) {
   const clean = _forecastDate(date);
@@ -1959,12 +1968,30 @@ function _rpDebtLines(summary) {
 const RP_AGES = [['سررسید نشده', d => d !== null && d < 0], ['تا ۳۰ روز', d => d !== null && d >= 0 && d <= 30], ['۳۱ تا ۶۰ روز', d => d > 30 && d <= 60],
   ['۶۱ تا ۹۰ روز', d => d > 60 && d <= 90], ['بیشتر از ۹۰ روز', d => d > 90], ['بدون تاریخ', d => d === null]];
 
+// قرار باز و آخرین ارتباط هر بدهکار؛ هر دو از داده موجود (یادآوری پرداخت و سوابق ارتباط) خوانده می‌شوند.
+function _rpPromiseOf(studentId) {
+  return (_db.reminders || []).find(r => r && r.source === 'payment_promise' && !r.done && String(r.student_id) === String(studentId)) || null;
+}
+function _rpFollow({ id }, oldest) {
+  // خلاصه مالی مشتری کش می‌شود؛ سوابق ارتباط باید از خود پرونده خوانده شود.
+  const student = (_db.students || []).find(s => String(s.id) === String(id)) || {};
+  const promise = _rpPromiseOf(id);
+  const contact = (Array.isArray(student.contact_history) ? student.contact_history : [])[0];
+  const contactDay = contact ? _rpDay(studentIsoJalali(contact.at)) : null;
+  const ago = contactDay === null ? null : Math.max(0, -contactDay);
+  const day = promise ? _rpDay(promise.due_date_jalali) : null;
+  const when = day === null ? '' : day < 0 ? `${fa(-day)} روز از قرار گذشته` : day === 0 ? 'قرار امروز است' : `قرار ${fa(DateService.disp(promise.due_date_jalali))}`;
+  return { promise, due: promise ? day === null || day <= 0 : oldest >= 0 && (ago === null || ago > 7), late: !!promise && day !== null && day <= 0,
+    text: [promise ? `🤝 ${when} · ${fmt(promise.amount)}` : '', ago === null ? 'هنوز پیگیری نشده' : `آخرین ارتباط: ${ago ? `${fa(ago)} روز پیش` : 'امروز'}`].filter(Boolean).join(' · '),
+    last: contact ? [contact.result, contact.note].filter(Boolean).join(' · ') : '' };
+}
+
 function _rpAging() {
   const people = _studentsForFinance();
   const groups = people.filter(s => s.balance > 0).map(s => {
     const lines = _rpDebtLines(s);
     const oldest = Math.max(...lines.map(l => l.days ?? -Infinity));
-    return { key: String(s.id), label: _rpName(s) || 'بدون نام', studentId: s.id, amount: s.balance, lines,
+    return { key: String(s.id), label: _rpName(s) || 'بدون نام', studentId: s.id, amount: s.balance, lines, oldest, follow: _rpFollow(s, oldest),
       meta: [Number.isFinite(oldest) && oldest > 0 ? `قدیمی‌ترین: ${fa(oldest)} روز` : '', s.phone ? `📞 ${s.phone}` : '', s.archived ? 'بایگانی' : ''].filter(Boolean).join(' · ') };
   }).sort((x, y) => y.amount - x.amount);
   const all = groups.flatMap(g => g.lines);
@@ -1974,7 +2001,7 @@ function _rpAging() {
   return { id: 'aging', icon: '⏳', title: 'بدهکاران بر اساس عمر بدهی', scope: 'تا امروز', value: total, tone: total ? 'is-red' : 'is-green',
     sub: groups.length ? `${fa(groups.length)} نفر بدهکار` : 'کسی بدهکار نیست ✓', chips, warnChip: 'بیشتر از ۹۰ روز',
     notes: ['عمر بدهی از سررسید فروش حساب می‌شود؛ اگر سررسید ندارد، از تاریخ فروش.', fx ? `${fa(fx)} مشتری مانده ارزی هم دارد که در این جمع نیست.` : ''],
-    sections: [{ title: 'مشتری‌ها', groups }] };
+    sections: [{ title: 'مشتری‌ها', groups, due: groups.filter(g => g.follow.due) }] };
 }
 
 function _rpSalesLines(has) {
@@ -2233,19 +2260,24 @@ function _rpDelta(report) {
 function _rpSectionHtml(report, section, index) {
   const id = `${report.id}-${index}`;
   const all = _rp.all.has(id);
-  const rows = all ? section.groups : section.groups.slice(0, 10);
+  const listed = section.due && _rp.due ? section.due : section.groups;
+  const rows = all ? listed : listed.slice(0, 10);
   return `<div class="rp-section"><h4>${escapeHtml(section.title)}${section.total != null ? ` · ${fmt(section.total)}` : ''}</h4>
+    ${section.due ? `<div class="staff-guide-tabs">${[[false, 'همه', section.groups], [true, '📌 نیاز به پیگیری', section.due]].map(([on, label, list]) =>
+      `<button type="button" class="btn btn-sm ${_rp.due === on ? 'btn-primary' : 'btn-ghost'}" aria-pressed="${_rp.due === on}" onclick="_rpDueOnly(${on})">${label} (${fa(list.length)})</button>`).join('')}</div>` : ''}
     ${rows.length ? rows.map((g, i) => {
-      const key = `${id}-${i}`;
+      const key = `${id}-${section.due ? Number(g.studentId) : i}`;
       const open = _rp.rows.has(key);
-      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}</span><span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`;
+      const head = `<span class="sup-cat-mini-text"><b>${escapeHtml(g.label)}</b>${g.meta ? `<small>${escapeHtml(g.meta)}</small>` : ''}${g.follow ? `<small class="${g.follow.late ? 'rp-down' : ''}">${escapeHtml(g.follow.text)}</small>` : ''}</span><span class="sup-cat-mini-price${g.amount < 0 ? ' rp-down' : ''}">${g.display || _rpMoney(g.amount)}</span>`;
       if (section.flat) return `<div class="sup-mini-row"><div class="sup-cat-toggle rp-flat">${head}</div></div>`;
       return `<div class="sup-mini-row"><button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_rpToggle('rows','${key}')">${head}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
         ${open ? `<div class="sup-mini-body">${g.lines.slice(0, 30).map(l => `<div class="rp-line"><span>${escapeHtml([l.date ? fa(DateService.disp(l.date)) : 'بدون تاریخ', l.text, l.days > 0 ? `${fa(l.days)} روز گذشته` : ''].filter(Boolean).join(' · '))}</span><b>${_rpMoney(l.amount)}</b></div>`).join('')}
           ${g.lines.length > 30 ? `<small>و ${fa(g.lines.length - 30)} مورد دیگر؛ همه در فایل اکسل هست.</small>` : ''}
-          ${g.studentId != null ? `<div><button type="button" class="btn btn-ghost btn-sm" onclick="openStudentTransactions(${Number(g.studentId)})">📑 حساب مشتری</button></div>` : ''}</div>` : ''}</div>`;
-    }).join('') : '<p class="staff-guide-hint">موردی نیست.</p>'}
-    ${section.groups.length > 10 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_rpToggle('all','${id}')">${all ? 'کوتاه کردن ▴' : `نمایش همه (${fa(section.groups.length)}) ▾`}</button>` : ''}</div>`;
+          ${g.follow?.last ? `<small>آخرین ارتباط: ${escapeHtml(g.follow.last)}</small>` : ''}
+          ${g.studentId != null ? `<div class="rp-actions">${g.follow ? _rpActionsHtml(Number(g.studentId)) : ''}<button type="button" class="btn btn-ghost btn-sm" onclick="openStudentTransactions(${Number(g.studentId)})">📑 حساب مشتری</button></div>` : ''}</div>` : ''}</div>`;
+    }).join('') : `<p class="staff-guide-hint">${section.due && _rp.due ? 'کسی نیاز به پیگیری ندارد ✓' : 'موردی نیست.'}</p>`}
+    ${section.due && _rp.due ? '<p class="staff-guide-hint">کسی که قرارش رسیده یا گذشته، یا بدهی سررسیدشده دارد و بیش از ۷ روز است پیگیری نشده.</p>' : ''}
+    ${listed.length > 10 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_rpToggle('all','${id}')">${all ? 'کوتاه کردن ▴' : `نمایش همه (${fa(listed.length)}) ▾`}</button>` : ''}</div>`;
 }
 
 function _rpCardHtml(report) {
@@ -2312,6 +2344,100 @@ async function renderReports() {
   _paintReports();
 }
 
+// ── پیگیری بدهی از داخل گزارش ──
+const _rpCanContact = () => _teamCanWriteOwnerStudents();
+const _rpCanPromise = () => !_teamAccessSession() || ['payments', 'families', 'reminders'].some(key => _teamPerm(key));
+function _rpActionsHtml(id) {
+  return (_rpCanContact() ? `<button type="button" class="btn btn-primary btn-sm" onclick="openDebtMessage(${id})">💬 پیام یادآوری</button>` : '') +
+    (_rpCanContact() || _rpCanPromise() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openDebtFollowup(${id})">🤝 تماس و قرار پرداخت</button>` : '');
+}
+const _rpDebtor = id => _rp.models?.list.find(r => r.id === 'aging')?.sections[0].groups.find(g => String(g.studentId) === String(id)) || null;
+
+function _rpDebtText(g) {
+  const promise = g.follow.promise;
+  const day = promise ? _rpDay(promise.due_date_jalali) : null;
+  const money = n => `${fmt(n)} ${_curLabel()}`;
+  const body = promise && day !== null
+    ? day < 0 ? `طبق قرارمان، پرداخت ${money(promise.amount)} برای ${fa(DateService.disp(promise.due_date_jalali))} بود و هنوز ثبت نشده است.`
+      : `یادآوری دوستانه: قرار پرداخت ${money(promise.amount)}، ${day === 0 ? 'امروز' : fa(DateService.disp(promise.due_date_jalali))} است.`
+    : `یادآوری دوستانه: مانده حساب شما ${money(g.amount)} است${g.oldest > 30 && Number.isFinite(g.oldest) ? ` و قدیمی‌ترین بخش آن مربوط به ${fa(g.oldest)} روز پیش است` : ''}.`;
+  const sign = String(META.appTitle || '').trim();
+  return `سلام ${g.label} عزیز، وقتتان بخیر.\n${body}\nاگر پرداخت کرده‌اید، لطفاً رسیدش را بفرستید؛ وگرنه بفرمایید چه روزی برایتان ممکن است.` +
+    (sign && !['TeamPulse', 'میزکار جدید', 'تیم‌پالس'].includes(sign) ? `\n${sign}` : '');
+}
+function openDebtMessage(id) {
+  const g = _rpDebtor(id);
+  if (g && _rpCanContact()) openCustomerMessageModal(id, 'debt_reminder', _rpDebtText(g));
+}
+
+function openDebtFollowup(id) {
+  const g = _rpDebtor(id);
+  if (!g) return;
+  const promise = _rpPromiseOf(id);
+  openModal(`🤝 پیگیری ${escapeHtml(g.label)}`, `<p class="staff-guide-hint">مانده بدهی: ${fmt(g.amount)} ${escapeHtml(_curLabel())}</p>
+    ${_rpCanContact() ? `<div class="form-group"><label class="form-label" for="rp-result">نتیجه تماس</label>
+      <div class="archive-followup-chips">${['قول پرداخت داد', 'پاسخ نداد', 'گفت پرداخت کرده', 'مهلت خواست'].map(text => `<button type="button" class="btn btn-ghost btn-sm" onclick="_tpSetInputValue('rp-result','${text}')">${text}</button>`).join('')}</div>
+      <input class="form-input" id="rp-result" maxlength="120" placeholder="مثلاً: گفت آخر هفته واریز می‌کند"></div>` : ''}
+    ${_rpCanPromise() ? `<div class="form-grid rp-promise"><div class="form-group">${calendarDateFieldHtml('rp-promise-date', promise?.due_date_jalali || '', 'روز قرار پرداخت، اختیاری', false)}</div>
+      <div class="form-group"><label class="form-label" for="rp-promise-amount">مبلغ قرار (${escapeHtml(_curLabel())})</label><input class="form-input amount-input" id="rp-promise-amount" type="number" min="0" value="${Number(promise?.amount) || g.amount}"></div></div>
+      <p class="staff-guide-hint">روز قرار، یادآوری می‌آید. با ثبت دریافت همین مبلغ، قرار خودکار بسته می‌شود.</p>` : ''}`, [
+    { label: 'ذخیره', cls: 'btn-primary', action: `saveDebtFollowup(${Number(id)})` },
+    ...(promise && _rpCanPromise() ? [{ label: 'لغو قرار', cls: 'btn-ghost', action: `cancelDebtPromise(${Number(id)})` }] : []),
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  initDatePickers();
+}
+function _rpAddContact(id, result, note) {
+  const student = (_db.students || []).find(s => String(s.id) === String(id));
+  if (!student || !_rpCanContact()) return;
+  const at = new Date().toISOString();
+  student.contact_history = [{ type: 'call', result, note, at, actor: _teamEmail() }, ...(Array.isArray(student.contact_history) ? student.contact_history : [])];
+  student.last_activity_at = at;
+  student.updated_at = at;
+  _queueStudentRow(student);
+  _save(true, { urgent: true });
+}
+async function saveDebtFollowup(id) {
+  const g = _rpDebtor(id);
+  if (!g) return;
+  const existing = _rpPromiseOf(id);
+  const typed = String(document.getElementById('rp-result')?.value || '').trim();
+  const date = _rpCanPromise() ? _forecastDate(readCalendarDateField('rp-promise-date')) : '';
+  const amount = date ? _expenseAmountValue(document.getElementById('rp-promise-amount')?.value) : 0;
+  const changed = !!date && (!existing || existing.due_date_jalali !== date || Number(existing.amount) !== amount);
+  if (!typed && !changed) { showToast('نتیجه تماس یا روز قرار را وارد کن', 'error'); return; }
+  if (changed) {
+    if (_daysUntil(date) < 0) { showToast('روز قرار نباید گذشته باشد', 'error'); return; }
+    if (!(amount > 0) || amount > g.amount) { showToast(`مبلغ قرار باید بین ۱ و ${fmt(g.amount)} باشد`, 'error'); return; }
+    if (existing) await window.api.reminders.update({ id: existing.id, patch: { due_date_jalali: date, amount, notified_levels: [], promised_at: new Date().toISOString() } });
+    else await window.api.reminders.add({ student_id: Number(id), source: 'payment_promise', title: 'قرار پرداخت', due_date: date, amount });
+  }
+  _rpAddContact(id, typed || 'قول پرداخت داد', changed ? `قرار پرداخت ${fmt(amount)} ${_curLabel()} برای ${DateService.disp(date)}` : '');
+  closeModal();
+  showToast(changed ? 'پیگیری و قرار پرداخت ثبت شد ✓' : 'پیگیری ثبت شد ✓', 'success');
+  _rpRepaint();
+}
+async function cancelDebtPromise(id) {
+  const promise = _rpPromiseOf(id);
+  if (!promise || !await tpConfirm('این قرار پرداخت لغو شود؟')) return;
+  void window.api.reminders.delete(promise.id); // همین‌جا حذف می‌شود؛ منتظر رسیدن به سرور نمی‌مانیم
+  _rpAddContact(id, 'قرار پرداخت لغو شد', '');
+  closeModal();
+  showToast('قرار لغو شد', 'success');
+  _rpRepaint();
+}
+// بعد از ثبت روی همین دستگاه، بدون بارگیری دوباره
+function _rpRepaint() {
+  if (currentPage !== 'reports' || !_rp.models) return;
+  _rp.models = _rpBuild();
+  _paintReports();
+}
+function _rpDueOnly(on) {
+  _rp.due = on;
+  _rp.all.delete('aging-0');
+  _paintReports();
+}
+
 function _rpToggle(kind, key) {
   if (!_rp[kind].delete(key)) _rp[kind].add(key);
   _paintReports();
@@ -2339,7 +2465,7 @@ function _rpSheetRows(report) {
   const summary = [[report.title, report.scope], ['جمع', report.value, _curLabel()], [], ['بخش', 'عنوان', 'مبلغ', 'توضیح']];
   const lines = [['بخش', 'عنوان', 'تاریخ', 'شرح', 'مبلغ', ...(report.id === 'aging' ? ['روز گذشته'] : [])]];
   for (const section of report.sections) for (const g of section.groups) {
-    summary.push([section.title, g.label, g.amount, [g.display, g.meta].filter(Boolean).join(' · ')]);
+    summary.push([section.title, g.label, g.amount, [g.display, g.meta, g.follow?.text].filter(Boolean).join(' · ')]);
     for (const l of g.lines) lines.push([section.title, g.label, l.date ? DateService.disp(l.date) : '', l.text || '', l.amount, ...(report.id === 'aging' ? [l.days ?? ''] : [])]);
   }
   return { summary, lines };
@@ -2422,7 +2548,7 @@ function printReport(id) {
   const win = window.open('', '_blank', 'width=860,height=900');
   if (!win) { showToast('پنجره چاپ باز نشد؛ اجازه باز شدن پنجره را بده', 'error'); return; }
   const sections = report.sections.map(section => `<h2>${escapeHtml(section.title)}</h2><table><tr><th>عنوان</th><th>توضیح</th><th>مبلغ</th></tr>${section.groups.map(g =>
-    `<tr><td>${escapeHtml(g.label)}</td><td>${escapeHtml(g.meta || '')}</td><td>${g.display || _rpMoney(g.amount)}</td></tr>`).join('') || '<tr><td colspan="3">موردی نیست</td></tr>'}</table>`).join('');
+    `<tr><td>${escapeHtml(g.label)}</td><td>${escapeHtml([g.meta, g.follow?.text].filter(Boolean).join(' · '))}</td><td>${g.display || _rpMoney(g.amount)}</td></tr>`).join('') || '<tr><td colspan="3">موردی نیست</td></tr>'}</table>`).join('');
   win.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(report.title)}</title><style>
     body{font-family:Vazirmatn,Tahoma,sans-serif;padding:24px;color:#111;line-height:1.8;font-size:13px}h1{font-size:19px;margin:0}h2{font-size:14px;margin:18px 0 6px}
     table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:6px 10px;text-align:right}th{background:#f5f5f7}@page{size:A4;margin:14mm}
