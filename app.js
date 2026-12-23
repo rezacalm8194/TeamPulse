@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp03dbdf0f38';
+const TP_ASSET_V = 'tpf17f9203b1';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -32,7 +32,7 @@ function _tpLazyFor(file, name) {
 }
 function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
 [
-  'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners',
+  'renderDashboard', 'renderFinancialTransactions', 'renderExpenses', 'openBudgetManager', 'toggleTopEarners', 'showMoreDashboardDebtors', 'showMoreFinancialTransactions',
   'openDashboardStaffAccount', 'openDashboardCustomerAccount', 'openCashForecast', 'openBudgetForm',
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
@@ -2953,7 +2953,7 @@ async function _idbPutDatabaseSnapshot(key, data, source = 'shadow-write') {
   const db = await _openTeamPulseIndexedDB();
   const record = {
     key: String(key),
-    data: _cloneData(data),
+    data: data || {},
     savedAt: Number(data?._lastSaved || 0) || Date.now(),
     updatedAt: Date.now(),
     source,
@@ -2961,7 +2961,9 @@ async function _idbPutDatabaseSnapshot(key, data, source = 'shadow-write') {
   };
   return new Promise((resolve, reject) => {
     const tx = db.transaction(TP_IDB_DATABASE_STORE, 'readwrite');
-    tx.objectStore(TP_IDB_DATABASE_STORE).put(record);
+    // put() خودش همان لحظه از کل داده رونوشت می‌گیرد؛ رونوشت دوم گوشی ضعیف را نیم‌ثانیه قفل می‌کرد.
+    try { tx.objectStore(TP_IDB_DATABASE_STORE).put(record); }
+    catch (e) { tx.objectStore(TP_IDB_DATABASE_STORE).put({ ...record, data: _cloneData(data) }); }
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
     tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
@@ -10051,6 +10053,8 @@ async function _loadTodoStats() {
 }
 
 const BUSINESS_SERVER_PAGE_SIZE = 200;
+// صفحه‌ی اول کوچک می‌ماند تا زود برسد؛ ادامه‌ی دریافتِ حساب‌های بزرگ با رفت‌وبرگشت کمتر (سقف سرور ۵۰۰).
+const BUSINESS_SERVER_NEXT_PAGE_SIZE = 500;
 window._tpBusinessPaging = window._tpBusinessPaging || {};
 function _businessPagingState(collection) {
   return window._tpBusinessPaging[collection] ||
@@ -10358,6 +10362,26 @@ function _businessPartCompleteAndFresh(key) {
   const target = _tpWalkFreshnessTarget(key);
   return !!target && String(marker) === String(target);
 }
+// «این بخش یک بار کامل روی این دستگاه رسیده» — تا بار بعد صفحه‌ی مالی اول از روی
+// همین داده نشان داده شود و دریافت از سرور پشت صحنه ادامه پیدا کند.
+function _tpLocalWholeKey() { return 'tp_whole_parts_' + (window._activeDBKey || DB_KEY); }
+function _tpMarkLocalPartWhole(key) {
+  try {
+    const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
+    const count = Array.isArray(_db?.[key]) ? _db[key].length : 0;
+    if (map[key] === count) return;
+    map[key] = count;
+    localStorage.setItem(_tpLocalWholeKey(), JSON.stringify(map));
+  } catch (e) {}
+}
+function _tpLocalPartsWhole(keys) {
+  try {
+    const map = JSON.parse(localStorage.getItem(_tpLocalWholeKey()) || '{}') || {};
+    const parts = keys.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+    return parts.some(key => _db?.[key]?.length) && parts.every(key =>
+      Number.isInteger(map[key]) && (_db?.[key]?.length || 0) >= map[key] * 0.95);
+  } catch (e) { return false; }
+}
 async function _ensureCompleteBusinessParts(collections = []) {
   const keys = [...new Set(collections)]
     .filter(key => BUSINESS_PAGINATED_KEYS.includes(key))
@@ -10370,6 +10394,7 @@ async function _ensureCompleteBusinessParts(collections = []) {
   const todo = keys.filter(key => !inflight[key]);
   if (!todo.length) { await Promise.all(joined); return; }
   window._tpDeferDatabasePersist = true;
+  const walkDb = _db;
   try {
     for (let start = 0; start < todo.length; start += 3) {
       await Promise.all(todo.slice(start, start + 3).map(key => (inflight[key] = (async () => {
@@ -10401,6 +10426,7 @@ async function _ensureCompleteBusinessParts(collections = []) {
         // The walk's first-page hash: if the collection changed mid-walk the
         // marker stays behind and the next check re-walks.
         window._tpCompleteWalkEtag[key] = finalPaging.fetchedPartHash || _tpWalkFreshnessTarget(key);
+        if (_db === walkDb) _tpMarkLocalPartWhole(key);
       } else {
         delete window._tpCompleteWalkEtag[key];
       }
@@ -10410,7 +10436,7 @@ async function _ensureCompleteBusinessParts(collections = []) {
   } finally {
     window._tpDeferDatabasePersist = false;
     if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
-    try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
+    if (window._tpBusinessPersistOwed) try { window._tpBusinessPersistOwed = false; _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch (e) {}
   }
 }
 async function _reloadCompleteBusinessPartsFromServer(collections = BUSINESS_PAGINATED_KEYS, { reset = true } = {}) {
@@ -10514,6 +10540,18 @@ async function _reloadCompleteTodosFromServer({ reset = true } = {}) {
   }
   return _todoPagingState(false).done && _todoPagingState(true).done;
 }
+// برنامه هنگام خواندن، خانه‌های خالی را با مقدار پیش‌فرض پر می‌کند؛ نبودن همان خانه در
+// ردیف سرور تغییر واقعی نیست.
+function _tpRowsDiffer(a, b) {
+  const blank = v => v == null || v === '' || v === false || v === 'تومان' || v === 'normal' || (Array.isArray(v) && !v.length);
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = a[key], y = b[key];
+    if (x === y) continue;
+    if (!(key in a) || !(key in b)) { if (blank(x) && blank(y)) continue; return true; }
+    if (JSON.stringify(x) !== JSON.stringify(y)) return true;
+  }
+  return false;
+}
 async function _loadBusinessPage(collection, { reset = false, search = '' } = {}) {
   if (!BUSINESS_PAGINATED_KEYS.includes(collection)) return false;
   if (!_sbUser || !_sbSession?.token) return false;
@@ -10538,7 +10576,7 @@ async function _loadBusinessPage(collection, { reset = false, search = '' } = {}
   const hashAtStart = _tpBusinessPartHash(collection);
   const startsWalk = reset || !state.cursor;
   state.loading = (async () => {
-    let query = _workspaceQuery() + '&limit=' + BUSINESS_SERVER_PAGE_SIZE;
+    let query = _workspaceQuery() + '&limit=' + (state.cursor ? BUSINESS_SERVER_NEXT_PAGE_SIZE : BUSINESS_SERVER_PAGE_SIZE);
     if (state.cursor) query += '&cursor=' + encodeURIComponent(state.cursor);
     if (normalizedSearch) query += '&search=' + encodeURIComponent(normalizedSearch);
     if (order === 'desc') query += '&order=desc';
@@ -10552,6 +10590,9 @@ async function _loadBusinessPage(collection, { reset = false, search = '' } = {}
       if (!row || row.id == null) return;
       existing.set(String(row.id), row);
     });
+    const countBefore = Array.isArray(_db?.[collection]) ? _db[collection].length : -1;
+    const nextIdBefore = _db?._nextId?.[collection];
+    let changed = false;
     _dropStaleDurableBusinessDeltas(collection, incoming);
     const blocked = typeof _blockedBusinessIds === 'function' ? _blockedBusinessIds(collection) : new Set();
     incoming.forEach(row => {
@@ -10560,7 +10601,10 @@ async function _loadBusinessPage(collection, { reset = false, search = '' } = {}
       const finance = typeof FINANCE_NEWEST_FIRST_KEYS !== 'undefined'
         && FINANCE_NEWEST_FIRST_KEYS.includes(collection);
 		if (finance && _pendingBusinessDeltaIds(collection).has(id)) return;
-      existing.set(id, finance ? row : _mergeBusinessRow(collection, existing.get(id), row));
+      const prev = existing.get(id);
+      existing.set(id, finance ? row : _mergeBusinessRow(collection, prev, row));
+      const next = existing.get(id);
+      if (!changed && prev !== next) changed = !prev || _tpRowsDiffer(prev, next);
     });
     // A refresh response may predate an archive deletion made on this device.
     // Read current tombstones after the request, before persisting stale rows.
@@ -10571,6 +10615,12 @@ async function _loadBusinessPage(collection, { reset = false, search = '' } = {}
       return !deleted || !Object.prototype.hasOwnProperty.call(deleted, id);
     });
     _bumpCollectionNextId(collection);
+    // صفحه‌ای که همان داده‌ی روی دستگاه است، نه ذخیره‌ی دوباره می‌خواهد نه نمایش دوباره.
+    if (_db[collection].length !== countBefore || _db?._nextId?.[collection] !== nextIdBefore) changed = true;
+    if (changed) {
+      window._tpBusinessChangeSeq = (window._tpBusinessChangeSeq || 0) + 1;
+      window._tpBusinessPersistOwed = true;
+    }
     if (reset) state.seenIds = new Set();
     state.seenIds = state.seenIds || new Set();
     incoming.forEach(row => {
@@ -10594,7 +10644,8 @@ async function _loadBusinessPage(collection, { reset = false, search = '' } = {}
     window._tpSessionFetchedParts.add(collection);
     _persistPartLoadState();
     if (typeof _invalidateStudentRelIndex === 'function') _invalidateStudentRelIndex();
-    if (!window._tpDeferDatabasePersist && !window._tpHydratingFromServer) {
+    if (window._tpBusinessPersistOwed && !window._tpDeferDatabasePersist && !window._tpHydratingFromServer) {
+      window._tpBusinessPersistOwed = false;
       try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}
     }
     return true;
@@ -13603,7 +13654,12 @@ async function renderPage() {
     updatePageTitle();
   }
   if (_sbSession?.token && requestedPage !== 'home') {
-    try { await _ensureDocumentParts(_partsForPage(requestedPage)); } catch (e) {}
+    const parts = _partsForPage(requestedPage);
+    const rows = parts.filter(key => BUSINESS_PAGINATED_KEYS.includes(key));
+    // صفحه‌های مالی خودشان تازه‌سازی پشت صحنه دارند؛ وقتی داده کامل روی دستگاه است منتظر سرور نمی‌مانند.
+    const localFirst = ['payments', 'dashboard'].includes(requestedPage) && _tpLocalPartsWhole(rows);
+    try { await _ensureDocumentParts(localFirst ? parts.filter(key => !rows.includes(key)) : parts); } catch (e) {}
+    if (localFirst) setTimeout(() => _ensureDocumentParts(rows).catch(() => {}), 0);
   }
   // صفحه‌ی تقویم با فهرست کارها ادغام شد (۱۴۰۵/۰۹/۱۲): تقویم ماه داخل فهرست کارها باز می‌شود
   if (currentPage === 'calendar') {
@@ -31023,6 +31079,11 @@ async function _tpCatchUpServerChanges(status) {
       stateDirty = true;
     }
   }
+  const totals = status.collections || {};
+  BUSINESS_PAGINATED_KEYS.forEach(key => {
+    if (hashes[key] && state.business[key]?.hash === hashes[key] && Number.isFinite(Number(totals[key])) &&
+        (_db[key]?.length || 0) >= Number(totals[key])) _tpMarkLocalPartWhole(key);
+  });
 
   // 2) Document parts already cached on this device (staff, habits, goals,
   //    instructions, …) plus scalar tombstones (deletes made elsewhere).
@@ -33415,6 +33476,8 @@ function _applyTodoIdHighWater(value) {
   const highWater = _todoSafeNumericId(value);
   if (!highWater || (!_db || typeof _db !== 'object')) return 0;
   _db._nextId = _db._nextId || {};
+  // چیزی عوض نمی‌شود؟ پس کل داده دوباره روی دستگاه ذخیره نشود.
+  if (_todoSafeNumericId(_db._todoIdHighWater) >= highWater && _todoSafeNumericId(_db._nextId.todos) > highWater) return highWater;
   _db._todoIdHighWater = Math.max(_todoSafeNumericId(_db._todoIdHighWater), highWater);
   _db._nextId.todos = Math.max(_todoSafeNumericId(_db._nextId.todos), highWater + 1);
   try { _persistDatabaseSnapshot(window._activeDBKey || DB_KEY, _db); } catch(e) {}

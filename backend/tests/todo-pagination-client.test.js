@@ -44,7 +44,9 @@ test('financial surfaces fully hydrate paginated data before rendering totals an
   const extra = fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8');
   const finance = fs.readFileSync(path.join(root, 'app-finance.js'), 'utf8');
   assert.match(app, /async function _ensureCompleteBusinessParts\(/);
-  assert.match(finance, /_ensureCompleteBusinessParts\(\['students', 'payments'(?:, 'financial_accounts')?\]\)/);
+  // فروش و دریافت: داده‌ی کاملِ روی دستگاه اول نشان داده می‌شود، وگرنه تا رسیدن همه صبر می‌کند
+  assert.match(finance, /_ensurePaymentsTabParts\(tab, \['students', 'payments', 'financial_accounts'/);
+  assert.match(finance, /if \(!_tpLocalPartsWhole\(keys\)\) \{ await _ensureCompleteBusinessParts\(keys\); return false; \}/);
   assert.match(finance, /_ensureCompleteBusinessParts\(\['students', 'reminders', 'payments', 'packages'\]\)/);
   // داشبورد فهرستش را در _DASHBOARD_PARTS نگه می‌دارد
   assert.match(extra, /_DASHBOARD_PARTS = \[\s*'students', 'packages', 'payments', 'sessions', 'reminders', 'expenses', 'wallet_tx'/);
