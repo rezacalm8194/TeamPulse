@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0da6b9fa72';
+const TP_ASSET_V = 'tp2c46f56013';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -38124,31 +38124,10 @@ function _setRealAppHeight() {
   document.documentElement.style.setProperty('--vv-bottom-gap', vvBottomGap + 'px');
 
   // تشخیص کیبورد مجازی: اگه ارتفاع بیش از ۱۵۰px نسبت به مقدار پایه کم شده باشه یعنی کیبورد بازه
-  const keyboardWasOpen = window._mobileKeyboardOpen;
   window._mobileKeyboardOpen = (h < _vvBaseHeight - 150) || vvBottomGap > 150;
   if (!window._mobileKeyboardOpen && h > _vvBaseHeight) _vvBaseHeight = h;
   const hasOpenModal = !!document.querySelector('.modal-overlay.open');
   document.body.classList.toggle('modal-keyboard-open', !!(window._mobileKeyboardOpen && hasOpenModal));
-
-  // ── حفظ موقعیت اسکرول modal-body هنگام باز/بسته‌شدن کیبورد ──
-  // وقتی کیبورد باز می‌شود یا بسته می‌شود، scrollTop modal-body را ذخیره و بازیابی می‌کنیم
-  // تا هیچ پرشی در محتوا اتفاق نیفتد.
-  if (hasOpenModal && keyboardWasOpen !== window._mobileKeyboardOpen) {
-    const modalBody = document.querySelector('.modal-overlay.open .modal-body');
-    if (modalBody) {
-      if (window._mobileKeyboardOpen) {
-        // کیبورد باز شد — scrollTop فعلی را ذخیره کن
-        modalBody._savedScrollTop = modalBody.scrollTop;
-      } else {
-        // کیبورد بسته شد — scrollTop ذخیره‌شده را بازگردان
-        requestAnimationFrame(() => {
-          if (modalBody._savedScrollTop != null) {
-            modalBody.scrollTop = modalBody._savedScrollTop;
-          }
-        });
-      }
-    }
-  }
 }
 _setRealAppHeight();
 
@@ -39706,20 +39685,43 @@ function _autoGrowScanAndAttach(root) {
     });
   }, true); // capture phase
 
-  // وقتی کاربر blur می‌کند (کیبورد بسته می‌شود)، scrollTop را بازمی‌گردانیم
+  // با blur (بسته‌شدن کیبورد یا خروج از برنامه) فرم همان‌جا که بود می‌ماند.
+  // جای فرم باید در لحظه‌ی blur خوانده شود، نه از زمان باز شدن کیبورد؛ مقدار قدیمی فرم را به بالا می‌پراند.
   document.addEventListener('blur', function(e) {
     const target = e.target;
     if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA')) return;
     const modalBody = target.closest('.modal-body');
     if (!modalBody) return;
-
-    // کمی صبر می‌کنیم تا کیبورد واقعاً بسته شود و --modal-vh آپدیت شود
+    const top = modalBody.scrollTop;
     setTimeout(() => {
-      if (modalBody._savedScrollTop != null) {
-        modalBody.scrollTop = modalBody._savedScrollTop;
-      }
+      const active = document.activeElement;
+      if (active !== target && modalBody.contains(active)) return; // کاربر به فیلد دیگری رفته
+      if (Math.abs(modalBody.scrollTop - top) > 5) modalBody.scrollTop = top;
     }, 100);
   }, true);
+
+  // خروج از برنامه و برگشت: همان جای فرم، و کادری که در حال پر شدن بود بالای کیبورد دیده شود.
+  let left = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      const body = document.querySelector('.modal-overlay.open .modal-body');
+      left = body && { body, top: body.scrollTop, field: body.contains(document.activeElement) ? document.activeElement : null };
+      return;
+    }
+    const place = left;
+    left = null;
+    if (!place) return;
+    const cancel = () => { place.body = null; };
+    ['touchstart', 'wheel', 'keydown'].forEach(type => document.addEventListener(type, cancel, { once: true, passive: true, capture: true }));
+    requestAnimationFrame(() => { if (place.body) place.body.scrollTop = place.top; });
+    setTimeout(() => { // بعد از باز شدن دوباره‌ی کیبورد
+      ['touchstart', 'wheel', 'keydown'].forEach(type => document.removeEventListener(type, cancel, true));
+      const { body, field } = place;
+      if (!body?.isConnected || !field || document.activeElement !== field) return;
+      const f = field.getBoundingClientRect(), b = body.getBoundingClientRect();
+      if (f.bottom <= b.top || f.top >= b.bottom) field.scrollIntoView({ block: 'center' });
+    }, 600);
+  });
 })();
 
 (function _initVoiceInput() {
