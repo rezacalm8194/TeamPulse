@@ -70,6 +70,7 @@ test('archive follow-up opens the activity form and persists one reusable source
 
   const persistArchiveActivity = loadFunction('persistArchiveActivity', {
     _db: { students: [student], reminders },
+    _studentBeforeEdit: () => null, _stampStudentEdit() {},
     CUSTOMER_STATES: ['فعال'],
     CONTACT_TYPES: { call: 'تماس', meeting: 'جلسه' },
     customerContactHistory: row => row.contact_history || [],
@@ -88,7 +89,7 @@ test('archive follow-up opens the activity form and persists one reusable source
   assert.equal(student.relationship_status, 'نیازمند پیگیری');
   const conversion = source.match(/    setArchived: (.+),$/m);
   assert.ok(conversion);
-  const setArchived = vm.runInNewContext(conversion[1], { _queueStudentRow: () => {},
+  const setArchived = vm.runInNewContext(conversion[1], { _queueStudentRow: () => {}, _studentBeforeEdit: () => null, _stampStudentEdit() {},
     _db: { students: [student] }, _save() {}, _automationOnConvertToCustomer() {}, _P: Promise.resolve.bind(Promise),
   });
   await setArchived({ id: 9, archived: false });

@@ -3198,13 +3198,12 @@ function openSupplierForm(id) {
     { label: 'ذخیره', cls: 'btn-primary', action: `saveSupplierForm(${editing ? Number(s.id) : 'null'})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  window._tpSupplierForm = editing ? { id: String(s.id), name: displayName, fields: _readSupplierForm() } : null;
   setTimeout(() => document.getElementById('sf-name')?.focus(), 50);
 }
 
-async function saveSupplierForm(id) {
-  const name = (document.getElementById('sf-name')?.value || '').trim();
-  if (!name) { showToast('نام تامین‌کننده را وارد کنید', 'error'); return; }
-  const fields = {
+function _readSupplierForm() {
+  return {
     phone: (document.getElementById('sf-phone')?.value || '').trim(),
     contact_name: (document.getElementById('sf-contact')?.value || '').trim(),
     supplier_category: (document.getElementById('sf-category')?.value || '').trim(),
@@ -3214,6 +3213,12 @@ async function saveSupplierForm(id) {
     is_supplier: true,
     is_client: !!document.getElementById('sf-is-client')?.checked,
   };
+}
+async function saveSupplierForm(id) {
+  const name = (document.getElementById('sf-name')?.value || '').trim();
+  if (!name) { showToast('نام تامین‌کننده را وارد کنید', 'error'); return; }
+  const fields = _readSupplierForm();
+  const start = id != null && window._tpSupplierForm?.id === String(id) ? window._tpSupplierForm.fields : null;
   let added = null;
   if (id == null) {
     added = await window.api.students.add({
@@ -3230,8 +3235,9 @@ async function saveSupplierForm(id) {
     const sameName = name === [s.name, s.lname].filter(Boolean).join(' ').trim();
     await window.api.students.update({
       id: s.id, supplierProfile: true,
-      ...(sameName ? {} : { name, lname: '' }),
-      ...fields,
+      ...(sameName || (start && window._tpSupplierForm.name === name) ? {} : { name, lname: '' }),
+      ..._tpChangedFields(start, fields),
+      is_supplier: true,
       is_client: s.is_client === true || fields.is_client,
     });
     showToast('تامین‌کننده ذخیره شد ✓', 'success');
