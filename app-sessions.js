@@ -148,6 +148,7 @@ function _sessionTodayStripInner(sid,e){
     if(items.length>3)html+=`<button type="button" class="scn-today-more" onclick="_sessToggleTodayExpand(event,${Number(sid)})">${open?'بستن':'+'+fa(items.length-3)+' کار دیگر'}</button>`;
   }
   if(ask){
+    if(ask.draft===undefined)ask.draft=_sessNoteDraftRead(sid);
     html+=`<div class="scn-today-ask" role="status"><span>${ask.manual?`یادداشت ${escapeHtml(sw)} امروز:`:`کار انجام شد. یادداشت ${escapeHtml(sw)} رو همین‌جا بنویس:`}</span>
       <div class="scn-quick-note-box"><textarea class="form-input scn-quick-note" data-voice id="scn-quick-note-${Number(sid)}" rows="2" placeholder="چند خط از ${escapeHtml(sw)}… (اینتر = ذخیره)" oninput="_sessQuickNoteInput(this)" onkeydown="_sessQuickNoteKey(event,${Number(sid)})">${escapeHtml(ask.draft||'')}</textarea></div>
       <div class="scn-today-ask-btns"><button type="button" class="btn btn-primary btn-sm" onclick="_sessQuickSaveSession(event,${Number(sid)})">ذخیره ${escapeHtml(sw)}</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskSession(event,${Number(sid)})">فرم کامل</button><button type="button" class="btn btn-ghost btn-sm" onclick="_sessTodoAskDismiss(event)">نه</button></div>
@@ -604,7 +605,7 @@ function _sessAiVisit(ev,sid){
 }
 function _sessQuickNoteInput(el){
   const a=window._sessTodoAsk;if(!a||el.id!=='scn-quick-note-'+Number(a.sid))return;
-  a.draft=el.value;
+  a.draft=el.value; _sessNoteDraftSave(a.sid,el.value);
   // اگر بُرد وسط حرف زدن از نو رسم شده باشد، متن صدا در کادر تازه هم بیاید.
   if(!el.isConnected){const now=document.getElementById(el.id);if(now)now.value=el.value;}
 }
@@ -625,7 +626,7 @@ async function _sessQuickSaveSession(ev,sid){
     const date=formatJalali(...todayJalali());
     const per=typeof _matchPeriodForDate==='function'?(_matchPeriodForDate(sid,date)||{}):{};
     await window.api.sessions.add({student_id:sid,date,title:Number(a.sid)===sid?_sessSessionTitleFromTask(a.title,sid):'',importance:'normal',note,followups:[],achievements:'',eval_form_id:per.formId||null,eval_period_id:per.pid||null});
-    window._sessTodoAsk=null;
+    window._sessTodoAsk=null; _sessNoteDraftSave(sid,'');
     let ticked=false;
     if(a.manual&&a.autoTickId&&Number(a.sid)===sid)ticked=await _sessAutoTickTodo(a.autoTickId);
     showToast(sw+' ثبت شد ✓'+(ticked?' — کار امروز هم تیک خورد':''),'success');
@@ -657,11 +658,15 @@ async function _sessPlanNextMeeting(ev,sid){
     if(q&&!q.value&&s){q.value=`${s.name||''} ${s.lname||''}`.trim();try{q.dispatchEvent(new Event('input',{bubbles:true}));}catch(_){} if(typeof _updateQuickTodoPreview==='function')_updateQuickTodoPreview();q.focus();}
   },0);
 }
-function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}window._sessTodoAsk=null;_sessionsRefreshTodayStrips();}
+function _sessTodoAskDismiss(ev){try{ev&&ev.stopPropagation();}catch(_){}if(window._sessTodoAsk)_sessNoteDraftSave(window._sessTodoAsk.sid,'');window._sessTodoAsk=null;_sessionsRefreshTodayStrips();}
 function _sessTodoAskSession(ev,sid){
   try{ev&&ev.stopPropagation();}catch(_){}
-  const a=window._sessTodoAsk; window._sessTodoAsk=null; _sessionsRefreshTodayStrips();
-  openAddSessionGeneral(Number(sid),a&&Number(a.sid)===Number(sid)?_sessSessionTitleFromTask(a.title,sid):'');
+  const a=window._sessTodoAsk; const own=a&&Number(a.sid)===Number(sid);
+  // چیزی که در کادر سریع نوشته شده با «فرم کامل» از دست نرود
+  const note=own?String(a.draft||'').trim():'';
+  window._sessTodoAsk=null; _sessionsRefreshTodayStrips();
+  Promise.resolve(openAddSessionGeneral(Number(sid),own?_sessSessionTitleFromTask(a.title,sid):'',note))
+    .then(()=>setTimeout(()=>{if(note&&document.getElementById('f-ses-note'))_sessNoteDraftSave(sid,'');},50));
 }
 
 

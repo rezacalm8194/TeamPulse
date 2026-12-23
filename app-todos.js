@@ -920,7 +920,11 @@ function _tpInitUnifiedTodoModal() {
   _sendSync();
   _tpQuickAutoGrow();
   _tpExtraSummary();
-  setTimeout(() => ta.focus(), 30);
+  setTimeout(() => {
+    // اگر پیش‌نویس، مکان‌نما را به کادر دیگری از همین پنجره برگردانده، همان‌جا بماند
+    const active = document.activeElement;
+    if (!active?.matches?.('input, textarea') || !ta.closest('.modal-overlay')?.contains(active)) ta.focus();
+  }, 30);
 }
 
 
@@ -7750,6 +7754,7 @@ function _mergeQuickTodoExtras(item) {
     dateJalali: extra.dateJalali || (pick && pick.date) || item.dateJalali,
     time,
     durationMin: time ? (durationMin || 30) : 0,
+    ...(extra.durationMin ? { durationManual: true } : {}),
     note: extra.note || '',
     remindMin,
     extraOpen: !!extra.open,
@@ -7959,10 +7964,49 @@ function _quickTodoPerson(i) {
   return list[i] || (list[i] = { auto: {}, manual: {}, extra: [] });
 }
 function _quickTodoScheduleFieldKind(field) {
-  const label = String(field.label || '').replace(/‌/g, ' ').trim();
-  if (/^(?:ساعت|زمان)\s+(?:پایان|اتمام)$/.test(label)) return 'end';
-  if (/^مدت(?:\s+(?:انجام|زمان))?(?:\s*\(?دقیقه\)?)?$/.test(label)) return 'duration';
+  const label = String(field.label || '').replace(/‌/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(?:ساعت|زمان) (?:پایان|اتمام)(?: (?:کار|جلسه|نوبت|مراسم|برنامه))?$/.test(label)) return 'end';
+  if (/^(?:طول )?مدت(?: (?:انجام|زمان|کار|جلسه|نوبت|مراسم|برنامه|سرویس|خدمت|خدمات|لازم|مورد نیاز))*(?: ?\(?(?:به )?(?:دقیقه|ساعت)\)?)?$/.test(label)) return 'duration';
   return '';
+}
+// متن فیلد «مدت» فرم → دقیقه: «یک ساعت»، «۱ ساعت و نیم»، «90»، «1:30». عدد تنهای کمتر از ۵ یعنی ساعت. نامفهوم = 0
+function _todoFormDurationValue(value, label) {
+  const s = _normalizeQuickTodoText(String(value || '').replace(/٫/g, '.')).replace(/(\d)\/(\d)/g, '$1.$2');
+  if (!s) return 0;
+  let min = 0;
+  const clock = s.match(/^(\d{1,2}):([0-5]\d)$/);
+  const word = _faNumWordValue(s);
+  const bare = /^\d+(?:\.\d+)?$/.test(s) ? Number(s) : word;
+  if (clock) min = Number(clock[1]) * 60 + Number(clock[2]);
+  else if (bare != null) {
+    const hours = /ساعت/.test(label || '') || (!/دقیقه/.test(label || '') && bare < 5);
+    min = hours ? bare * 60 : bare;
+  } else {
+    const h = s.match(/(\d+(?:\.\d+)?)\s*ساعت/);
+    const m = s.match(/(\d+)\s*دقیقه/) || (h && s.match(/ساعت\s*و\s*(\d+)$/));
+    if (h) min += Number(h[1]) * 60;
+    if (m) min += Number(m[1]);
+    if (/ساعت\s*و\s*نیم/.test(s)) min += 30;
+    else if (/ساعت\s*و\s*ربع/.test(s)) min += 15;
+  }
+  min = Math.round(min);
+  return min >= 5 && min <= 1440 ? min : 0;
+}
+// مدتی که فرم می‌گوید: اول فیلد «مدت»، بعد «ساعت پایان» منهای شروع. 0 = فرم چیزی نگفته
+function _todoFormDuration(form, values, startTime) {
+  const fields = form?.fields || [];
+  for (const f of fields) {
+    if (_quickTodoScheduleFieldKind(f) !== 'duration') continue;
+    const min = _todoFormDurationValue(values?.[f.id], f.label);
+    if (min) return min;
+  }
+  const start = _quickTodoMinutes(startTime);
+  const endField = fields.find(f => _quickTodoScheduleFieldKind(f) === 'end' && values?.[f.id]);
+  const end = endField ? _quickTodoMinutes(_todoFormNormTime(values[endField.id])) : null;
+  if (start == null || end == null || start === end) return 0;
+  if (end > start) return end - start;
+  const overnight = end + 1440 - start;
+  return overnight <= 720 ? overnight : 0; // بیشتر از ۱۲ ساعت یعنی پایان قدیمی مانده، نه کار شبانه
 }
 
 function _quickTodoAutoFor(item, fields) {
@@ -7981,7 +8025,7 @@ function _quickTodoAutoFor(item, fields) {
     if (scheduleKind === 'end') {
       if (item.endTime) guess[f.id] = item.endTime;
     } else if (scheduleKind === 'duration') {
-      if (item.endTime) guess[f.id] = String(item.durationMin);
+      if (item.endTime) guess[f.id] = String(/ساعت/.test(f.label || '') ? item.durationMin / 60 : item.durationMin);
     } else if (f.type === 'time' && item.time) guess[f.id] = item.time;
   });
   return guess;
@@ -8054,7 +8098,7 @@ function _quickTodoSyncForm(items, ta, defaults) {
   // (برای فیلدهای متنی نه؛ حدس نام وسط تایپ عوض می‌شود و نباید نوشته‌ی کاربر را پاک کند.)
   if (person.manualBase) {
     const typeOf = {};
-    fields.forEach(f => { typeOf[String(f.id)] = f.type; });
+    fields.forEach(f => { typeOf[String(f.id)] = _quickTodoScheduleFieldKind(f) ? 'time' : f.type; });
     Object.keys(person.manualBase).forEach(id => {
       const base = person.manualBase[id];
       const next = person.auto[id] || '';
@@ -8242,10 +8286,81 @@ function _todoDraftFields(overlay) {
     .filter(el => el.type !== 'file' && !el.disabled);
 }
 
+// پیش‌نویس «کار جدید»: فقط چیزی که خود کاربر نوشته یا عوض کرده، تا پیش‌فرض‌های خودکار پیش‌نویس بی‌جا نسازد.
+const _TODO_NEW_DRAFT_FIELDS = ['todo-note', 'todo-duration', 'todo-repeat', 'todo-remind', 'todo-weekdays'];
+function _captureNewTodoDraft(fields) {
+  const data = { fields: { 'todo-quick': fields['todo-quick'] || '' } };
+  const subtasks = window._todoSubtaskDraft || [];
+  const formTouched = !!window._tpFormTouched;
+  if (!data.fields['todo-quick'].trim() && !String(fields['todo-note'] || '').trim() && !subtasks.length && !formTouched) return data;
+  const initial = _openTodoDraft?.initialFields || {};
+  _TODO_NEW_DRAFT_FIELDS.forEach(key => { if (key in fields && fields[key] !== initial[key]) data.fields[key] = fields[key]; });
+  // تاریخ/ساعتی که از متن خوانده شده ذخیره نمی‌شود؛ با برگشتن متن دوباره خوانده می‌شود
+  const manual = [];
+  ['todo-date', 'todo-time'].forEach(key => {
+    const el = document.getElementById(key);
+    const value = el?.dataset?.quickTodoDefault ?? fields[key];
+    if (value !== undefined && value !== initial[key]) data.fields[key] = value;
+    if (el?.dataset?.quickTodoManual) manual.push(key);
+  });
+  if (manual.length) data.manual = manual;
+  if (subtasks.length) data.subtasks = subtasks;
+  if (window._tpQuickCat) data.cat = window._tpQuickCat;
+  if (window._tpQuickListMode) data.listMode = window._tpQuickListMode;
+  const customer = window._tpCustomerPick;
+  if (customer?.touched && customer.id != null) data.customer = customer.id;
+  const d = window._todoFormDraft;
+  if (d && (formTouched || window._tpCatTouched?.form)) {
+    const active = window._quickTodoActive;
+    if (d.form && active != null) _quickTodoStoreDom(active);
+    const read = d.form ? _todoFormReadDom() : { values: {}, extra: [] };
+    data.form = { id: d.form ? String(d.form.id) : '', touched: formTouched, ...read, active, people: window._quickTodoPeopleState || [], addCustomer: d.addCustomer, custMode: d.custMode };
+  }
+  return data;
+}
+
+function _restoreNewTodoDraft(overlay, data, draft) {
+  const preset = window._tpCustomerPick?.id;
+  if (preset != null && preset !== data.customer) return; // کار برای مشتری دیگری باز شده؛ فرم مشتری قبلی نیاید
+  draft.touched = {};
+  if ('todo-duration' in data.fields) draft.touched.dur = true;
+  if ('todo-remind' in data.fields) draft.touched.remind = true;
+  (data.manual || []).forEach(key => { const el = document.getElementById(key); if (el) el.dataset.quickTodoManual = '1'; });
+  if (Array.isArray(data.subtasks)) {
+    window._todoSubtaskDraft = _normalizeTodoSubtasks(data.subtasks);
+    _refreshTodoSubtaskDraftList();
+  }
+  if (data.fields['todo-weekdays']) {
+    const days = data.fields['todo-weekdays'].split(',');
+    days.forEach(day => { const btn = document.getElementById('wd-' + day); if (btn) _toggleWeekDay(btn, day); });
+  }
+  if (data.customer != null && _todoCustomerById(data.customer)) {
+    _tpCustomerPickReset(data.customer, true);
+    _tpCustomerPickRender();
+  }
+  if (data.listMode) window._tpQuickListMode = data.listMode;
+  const saved = data.form;
+  const select = document.getElementById('todo-form-select');
+  if (saved && select && (!saved.id || _todoFormById(saved.id))) {
+    draft.touched.form = true;
+    select.value = saved.id;
+    _onTodoFormSelect(saved.id);
+    Object.assign(window._todoFormDraft, { values: saved.values || {}, extra: saved.extra || [], addCustomer: !!saved.addCustomer, custMode: saved.custMode });
+    window._quickTodoPeopleState = Array.isArray(saved.people) ? saved.people : [];
+    window._quickTodoActive = saved.active ?? null;
+    window._tpFormTouched = !!saved.touched;
+    _todoFormRenderFields();
+    const section = document.getElementById('todo-form-block')?.closest('details');
+    if (section && saved.id && saved.touched) section.open = true;
+  }
+  if (data.cat) _tpQuickSetCat(data.cat);
+  showToast('نوشته‌های نیمه‌تمام قبلی برگشت', 'info');
+}
+
 function _captureTodoDraft(overlay, id) {
   const fields = Object.fromEntries(_todoDraftFields(overlay).map(el =>
     [el.id, el.type === 'checkbox' ? el.checked : el.value]));
-  if (id == null) return { fields: { 'todo-quick': fields['todo-quick'] || '' } };
+  if (id == null) return _captureNewTodoDraft(fields);
   const customer = _tpCustomerPickState();
   return { fields, ..._todoFormReadDom(), subtasks: window._todoSubtaskDraft, customer: { id: customer.id, touched: customer.touched } };
 }
@@ -8310,17 +8425,21 @@ function _startTodoDraft(id = null, todo = null) {
   const key = _todoDraftKey(id);
   const initial = JSON.stringify(_captureTodoDraft(overlay, id));
   const signature = _todoDraftSignature(todo);
-  const draft = _openTodoDraft = { id, key, initial, last: null, signature, overlay };
+  const initialFields = id == null ? Object.fromEntries(_todoDraftFields(overlay).map(el => [el.id, el.value])) : null;
+  const draft = _openTodoDraft = { id, key, initial, initialFields, last: null, signature, overlay };
   try {
     const raw = localStorage.getItem(key);
     const saved = raw && raw.length <= _TODO_DRAFT_LIMIT ? JSON.parse(raw) : null;
     if (saved?.data?.fields) {
+      const foreign = id == null && window._tpCustomerPick?.id != null && window._tpCustomerPick.id !== saved.data.customer;
       _todoDraftFields(overlay).forEach(el => {
+        if (foreign && el.id !== 'todo-quick') return;
         if (!Object.hasOwn(saved.data.fields, el.id)) return;
         const value = saved.data.fields[el.id];
         if (el.type === 'checkbox') el.checked = value === true;
         else if (typeof value === 'string') el.value = value;
       });
+      if (id == null && Object.keys(saved.data).length + Object.keys(saved.data.fields).length > 2) _restoreNewTodoDraft(overlay, saved.data, draft);
       if (id != null && saved.data.customer) {
         _tpCustomerPickReset(saved.data.customer.id, saved.data.customer.touched);
         _tpCustomerPickRender();
@@ -8369,6 +8488,7 @@ function _startTodoDraft(id = null, todo = null) {
         if (Array.isArray(saved.selection)) {
           const [fieldId, start, end] = saved.selection;
           const field = document.getElementById(fieldId);
+          for (let box = field?.closest?.('details'); box; box = box.parentElement.closest('details')) box.open = true;
           if (!overlay.isConnected || !overlay.contains(field) || typeof field.setSelectionRange !== 'function') return;
           field.focus({ preventScroll: true });
           try { field.setSelectionRange(start, end); } catch (_) {}
@@ -8946,6 +9066,9 @@ async function saveTodo() {
       const sc = _todoFormSchedule(pf.form, pf.form_values);
       if (sc.date) item.dateJalali = sc.date;
       if (sc.time) item.time = sc.time;
+      // مدت فرم = مدت کار (وگرنه در گوگل کلندر همان ۳۰ دقیقه می‌نشیند)
+      const formDur = item.durationManual ? 0 : _todoFormDuration(pf.form, pf.form_values, item.time);
+      if (formDur) item.durationMin = formDur;
     });
     const anyRemind = quickItems.some(item => (item.remindMin != null ? item.remindMin : meta.remindMin) > 0);
     if (anyRemind && !quickItems.some(item => item.time)) {
@@ -9245,6 +9368,7 @@ function openEditTodo(id) {
   ], { overlayClass: 'todo-edit-modal' });
   _bindCompactTodoModal();
   _refreshTodoSharedTime(true);
+  _todoFormRepairDuration(t);
   _startTodoDraft(id, t);
   _tpExtraSummary();
   setTimeout(() => { initDatePickers(); _updateTodoEndPreview(); }, 50);
@@ -9372,6 +9496,8 @@ function _bindCompactTodoModal() {
         _tpQuickFormMarkMissing();
       }
     }
+    if (kind === 'time') _todoFormSyncDuration('start');
+    if (field.id === 'todo-duration') _todoFormWriteDuration();
     _tpExtraSummary();
   };
   modal.addEventListener('input', sync, true);
@@ -10300,7 +10426,7 @@ function _todoFormSharedScheduleFields(fields) {
   // The form schema has no schedule-role flag. Keep every control visible when
   // several fields can feed the same task date or time.
   return ['date', 'time'].flatMap(type => {
-    const matches = fields.filter(field => field.type === type && _quickTodoScheduleFieldKind(field) !== 'end');
+    const matches = fields.filter(field => field.type === type && !_quickTodoScheduleFieldKind(field));
     return matches.length === 1 ? matches : [];
   });
 }
@@ -10409,7 +10535,7 @@ function _todoFormSchedule(form, values) {
     const v = values?.[f.id];
     if (!v) return;
     if (f.type === 'date' && !out.date) out.date = _todoFormNormDate(v);
-    if (f.type === 'time' && !out.time && _quickTodoScheduleFieldKind(f) !== 'end') out.time = _todoFormNormTime(v);
+    if (f.type === 'time' && !out.time && !_quickTodoScheduleFieldKind(f)) out.time = _todoFormNormTime(v);
   });
   return out;
 }
@@ -10419,7 +10545,7 @@ function _todoFormSyncSchedule(el) {
   if (!el) return;
   if (String(document.getElementById('todo-quick')?.value || '').trim()) return;
   const field = window._todoFormDraft?.form?.fields.find(f => String(f.id) === el.getAttribute('data-ff'));
-  if (_quickTodoScheduleFieldKind(field || {}) === 'end') return;
+  if (_quickTodoScheduleFieldKind(field || {})) return;
   const isDate = el.getAttribute('data-ff-sched') === 'date';
   const v = isDate ? _todoFormNormDate(el.value) : _todoFormNormTime(el.value);
   if (!v) return;
@@ -10427,6 +10553,41 @@ function _todoFormSyncSchedule(el) {
   if (!target || target.value === v) return;
   target.value = v;
   if (!isDate && typeof _updateTodoEndPreview === 'function') _updateTodoEndPreview();
+}
+// مدت/پایان فرم ← کادر «مدت» کار (فقط یک کار؛ در متن سریع هنگام ذخیره‌ی هر خط اعمال می‌شود).
+// kind: فیلدی که عوض شده. با عوض شدن ساعت شروع فقط «ساعت پایان» مدت را عوض می‌کند، نه فیلد «مدت».
+function _todoFormSyncDuration(kind) {
+  const form = window._todoFormDraft?.form;
+  const target = document.getElementById('todo-duration');
+  if (!form || !target || String(document.getElementById('todo-quick')?.value || '').trim()) return;
+  const values = _todoFormReadDom().values;
+  if (kind === 'start' && form.fields.some(f => _quickTodoScheduleFieldKind(f) === 'duration' && values[f.id])) return;
+  const min = _todoFormDuration(form, values, document.getElementById('todo-time')?.value || '');
+  if (!min || _todoDurationMinutes(target.value) === min) return;
+  target.value = String(min);
+  if (window._tpCatTouched) window._tpCatTouched.dur = true;
+  _updateTodoEndPreview();
+}
+// برعکس: کادر «مدت» کار با دست عوض شد ← فیلدهای مدت/پایان فرم هم همان را نشان دهند
+function _todoFormWriteDuration() {
+  const form = window._todoFormDraft?.form;
+  const min = _todoDurationMinutes(document.getElementById('todo-duration')?.value);
+  if (!form || min < 5 || String(document.getElementById('todo-quick')?.value || '').trim()) return;
+  const time = document.getElementById('todo-time')?.value || '';
+  document.querySelectorAll('#todo-form-fields .todo-ff').forEach(el => {
+    const f = form.fields.find(x => String(x.id) === el.getAttribute('data-ff'));
+    const kind = f ? _quickTodoScheduleFieldKind(f) : '';
+    if (!kind || !el.value || f.type === 'select') return;
+    if (kind === 'end') { if (time) el.value = _todoEndTime(time, min); return; }
+    if (f.type === 'time') el.value = _tpHm(min);
+    else if (f.type === 'number') el.value = String(/ساعت/.test(f.label) ? min / 60 : min);
+    else el.value = _todoDurationLabel(min);
+  });
+}
+// کارهای قبلی: فرم «یک ساعت» دارد ولی خود کار روی پیش‌فرض ۳۰ مانده ← در ویرایش مدت فرم بنشیند
+function _todoFormRepairDuration(t) {
+  const stored = _todoDurationMinutes(t);
+  if (!stored || stored === 30) _todoFormSyncDuration('open');
 }
 
 // ── Todo ↔ customer link ────────────────────────────────────────────────────
@@ -12442,7 +12603,7 @@ function _tpCatDefaultsRemember(cat, items) {
   try { localStorage.setItem(_tpCatDefaultsKey(), JSON.stringify(all)); } catch (_) {}
 }
 function _tpCatTouchInit() {
-  window._tpCatTouched = {};
+  window._tpCatTouched = { ..._openTodoDraft?.touched }; // چیزی که از پیش‌نویس برگشته با پیش‌فرض دسته عوض نشود
   window._tpCatApplied = null;
   window._tpCatRemindAuto = false;
   // حالت اول پنجره: دسته‌ای که چیزی یادش نیست به همین برمی‌گردد
@@ -12677,9 +12838,12 @@ function _tpQuickApplyOverrides(items, withFormSchedule) {
     if (!out.time && manualTime) out.time = manualTime;
     if (hasForm) {
       const person = _quickTodoPerson(it.qIndex != null ? it.qIndex : 0);
-      const sc = _todoFormSchedule(d.form, _quickTodoEffective(person, d.form.fields || []));
+      const formValues = _quickTodoEffective(person, d.form.fields || []);
+      const sc = _todoFormSchedule(d.form, formValues);
       if (sc.date) out.dateJalali = sc.date;
       if (sc.time) { out.time = sc.time; if (!out.durationMin) out.durationMin = 30; }
+      const formDur = out.time && !out.durationManual ? _todoFormDuration(d.form, formValues, out.time) : 0;
+      if (formDur) out.durationMin = formDur;
     }
     return out;
   });
@@ -12891,8 +13055,12 @@ function _tpQuickFormInput(ev) {
   if (typeof _todoLinkRefresh === 'function') _todoLinkRefresh();
   _tpQuickFormMarkMissing();
   const el = ev && ev.target;
-  // فقط تاریخ/ساعت فرم روی زمان کار اثر دارد؛ وقتی فیلد خالی است صبر کن تا کاربر دوباره بنویسد
-  if (!el || !el.getAttribute || !el.getAttribute('data-ff-sched') || !String(el.value || '').trim()) return;
+  const ffId = el && el.getAttribute ? el.getAttribute('data-ff') : null;
+  const ffField = ffId != null ? window._todoFormDraft?.form?.fields.find(f => String(f.id) === ffId) : null;
+  const ffKind = ffField ? _quickTodoScheduleFieldKind(ffField) : '';
+  if (ffKind || (ffField && ffField.type === 'time')) _todoFormSyncDuration(ffKind || 'start');
+  // فقط تاریخ/ساعت/مدت فرم روی زمان کار اثر دارد؛ وقتی فیلد خالی است صبر کن تا کاربر دوباره بنویسد
+  if (!el || !el.getAttribute || !(ffKind || el.getAttribute('data-ff-sched')) || !String(el.value || '').trim()) return;
   clearTimeout(_tpQuickFormTimer);
   _tpQuickFormTimer = setTimeout(() => _updateQuickTodoPreview(), 250);
 }

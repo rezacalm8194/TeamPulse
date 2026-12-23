@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpb3cc690557';
+const TP_ASSET_V = 'tp1f6bd9eb20';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -17429,12 +17429,191 @@ function _initSessionEditorUI({ followupCount = 0, hasAchievements = false } = {
   _bindSessionTextareaVisibilityGuard();
 }
 
-async function openAddSessionGeneral(presetStudentId = null, presetTitle = '') {
+// ── پیش‌نویس جلسه (۱۴۰۵/۱۰/۰۲) ─────────────────────────────────────────────
+// اگر گوشی برنامه را وسط نوشتن ببندد، نوشته‌ها در همین دستگاه می‌مانند و با باز کردن دوباره‌ی فرم برمی‌گردند.
+// ذخیره یا بستن فرم پیش‌نویس را پاک می‌کند. برای هر مشتری (جلسه‌ی جدید) و هر جلسه (ویرایش) جداست.
+const _SES_DRAFT_PREFIX = 'tp_session_draft:';
+const _SES_DRAFT_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const _SES_DRAFT_TEXTS = ['title', 'note', 'extra', 'achievements'];
+let _openSesDraft = null;
+
+function _sesDraftKey(kind, id) {
+  const account = _sbUser?.id || 'local';
+  return _SES_DRAFT_PREFIX + JSON.stringify([account, _workspaceOwnerId() || account, _currentAccountId(), kind, String(id)]);
+}
+function _readSesDraft(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!saved) return null;
+    if (Date.now() - Number(saved.at || 0) > _SES_DRAFT_MAX_AGE) { localStorage.removeItem(key); return null; }
+    return saved;
+  } catch (_) { return null; }
+}
+// بدون مشتری مشخص: تازه‌ترین پیش‌نویس جلسه‌ی جدید در همین فضای کاری
+function _findNewSesDraft(studentId) {
+  if (studentId) return _readSesDraft(_sesDraftKey('new', studentId));
+  const start = _sesDraftKey('new', '').slice(0, -2); // …,"new","
+  let latest = null;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      const saved = key.startsWith(start) ? _readSesDraft(key) : null;
+      if (saved && (!latest || saved.at > latest.at) && allStudents.some(s => s.id === saved.student)) latest = saved;
+    }
+  } catch (_) {}
+  return latest;
+}
+// بعد از باز شدن سرد برنامه شاید فرم‌های پرونده هنوز بار نشده باشند
+async function _ensureSesDraftForms(saved) {
+  const id = +saved?.data?.caseForm?.case_form_id;
+  if (!id || (_db.case_forms || []).some(f => +f.id === id)) return;
+  try { await _ensureDocumentParts(['case_forms']); } catch (_) {}
+}
+function _captureSesDraft() {
+  const val = id => document.getElementById(id)?.value || '';
+  return {
+    fields: Object.fromEntries([..._SES_DRAFT_TEXTS, 'date', 'importance', 'rating'].map(name => [name, val('f-ses-' + name)])),
+    topic: !!document.getElementById('f-ses-add-topic')?.checked,
+    caseForm: _collectSessionCaseForm(),
+    tags: _getCheckedAchievementTags(),
+    followups: document.getElementById('ses-followup-list') ? (window._pendingFollowups || []) : [],
+    followupText: val('f-ses-followup-input') || val('f-edit-followup-input'),
+    followupDue: val('f-ses-followup-due') || val('f-edit-followup-due'),
+    timer: _sessionTimerTotalSeconds(),
+  };
+}
+function _persistOpenSesDraft() {
+  const draft = _openSesDraft;
+  if (!draft?.overlay.isConnected) return;
+  try {
+    const student = +document.getElementById('f-ses-student')?.value || null;
+    const key = draft.id == null ? _sesDraftKey('new', student) : _sesDraftKey('edit', draft.id);
+    if (draft.scope !== _sesDraftKey('', '')) return; // حساب یا فضای کاری عوض شده
+    if (key !== draft.key) { // مشتری داخل فرم عوض شد
+      if (draft.last) localStorage.removeItem(draft.key);
+      draft.key = key;
+      draft.last = null;
+    }
+    const data = _captureSesDraft();
+    // تاریخ یا مشتری به‌تنهایی پیش‌نویس جلسه‌ی جدید نمی‌سازد
+    const pick = d => JSON.stringify(draft.id == null
+      ? [_SES_DRAFT_TEXTS.map(name => d.fields[name].trim()), d.topic, d.caseForm.case_form_responses, d.followups, d.followupText, d.timer, d.fields.rating] : d);
+    if (pick(data) === pick(draft.initial)) {
+      if (draft.last) localStorage.removeItem(key);
+      draft.last = null;
+      return;
+    }
+    if (draft.id != null) for (const name of Object.keys(data.fields)) if (data.fields[name] === draft.initial.fields[name]) delete data.fields[name];
+    const field = draft.overlay.contains(document.activeElement) ? document.activeElement : draft.field;
+    const selection = field?.id && typeof field.selectionStart === 'number' ? [field.id, field.selectionStart, field.selectionEnd] : null;
+    const payload = JSON.stringify({ student, data, selection, sig: draft.sig, scroll: draft.overlay.querySelector('.modal-body')?.scrollTop || 0 });
+    if (payload === draft.last) return;
+    localStorage.setItem(key, payload.slice(0, -1) + ',"at":' + Date.now() + '}');
+    draft.last = payload;
+  } catch (_) {}
+}
+function _clearOpenSesDraft() {
+  const draft = _openSesDraft;
+  if (!draft?.overlay.isConnected) return;
+  _openSesDraft = null;
+  clearInterval(draft.timer);
+  try { localStorage.removeItem(draft.key); } catch (_) {}
+}
+function _startSesDraft(id, student, saved, presetNote = '') {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay || !document.getElementById('f-ses-note')) return;
+  clearInterval(_openSesDraft?.timer);
+  const initial = _captureSesDraft();
+  const sig = _dataFingerprint(JSON.stringify(initial));
+  const draft = _openSesDraft = { id, overlay, initial, sig, last: null, scope: _sesDraftKey('', ''),
+    key: id == null ? _sesDraftKey('new', student) : _sesDraftKey('edit', id) };
+  if (saved?.data?.fields) {
+    draft.last = 'saved'; // اگر کاربر همه را پاک کند، پیش‌نویس هم پاک شود
+    _applySesDraft(overlay, saved, id);
+    if (id != null && saved.sig !== sig) showToast('این جلسه در این فاصله تغییر کرده؛ نوشته نیمه‌تمام تو در فرم است. پیش از ذخیره نگاه کن.', 'warning');
+    else showToast('نوشته‌های نیمه‌تمام قبلی برگشت', 'info');
+  }
+  const note = document.getElementById('f-ses-note');
+  if (presetNote && !note.value.includes(presetNote)) note.value = note.value.trim() ? note.value.trimEnd() + '\n' + presetNote : presetNote;
+  if (saved || presetNote) window._fullpageModalDirty = true;
+  overlay.addEventListener('focusin', event => { draft.field = event.target; });
+  draft.timer = setInterval(() => {
+    if (overlay.isConnected) _persistOpenSesDraft();
+    else clearInterval(draft.timer);
+  }, 2500);
+  if (presetNote) _persistOpenSesDraft();
+  if (!window._sesDraftLifecycleBound) {
+    window._sesDraftLifecycleBound = true;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) _persistOpenSesDraft(); });
+    window.addEventListener('pagehide', _persistOpenSesDraft);
+  }
+}
+function _applySesDraft(overlay, saved, id) {
+  const data = saved.data;
+  const el = name => document.getElementById(name);
+  const set = (name, value) => { const field = el(name); if (field && value != null) field.value = value; };
+  Object.entries(data.fields).forEach(([name, value]) => {
+    if (name === 'importance') _setImportanceSeg(value);
+    else if (name === 'rating') { if ((el('f-ses-rating')?.value || '') !== value) _setSessionRatingSeg(value || el('f-ses-rating').value); }
+    else set('f-ses-' + name, value);
+  });
+  if (el('f-ses-add-topic')) el('f-ses-add-topic').checked = !!data.topic;
+  const form = data.caseForm || {};
+  if (el('f-ses-case-form') && (!form.case_form_id || (_db.case_forms || []).some(f => +f.id === +form.case_form_id))) {
+    set('f-ses-case-form', form.case_form_id || '');
+    el('session-case-form-fields').innerHTML = form.case_form_id ? _sessionCaseFormFieldsHtml(+form.case_form_id, form.case_form_responses || []) : '';
+  }
+  document.querySelectorAll('.ses-ach-tag-cb').forEach(box => { box.checked = (data.tags || []).includes(+box.value); });
+  if (id == null) {
+    window._pendingFollowups = Array.isArray(data.followups) ? data.followups : [];
+    _renderSesFollowupList();
+  }
+  const fu = id == null ? 'f-ses-followup' : 'f-edit-followup';
+  set(fu + '-input', data.followupText);
+  set(fu + '-due', data.followupDue);
+  if (data.timer > 0) { _sessionTimerElapsed = data.timer; _renderSessionTimer(); }
+  // بخش‌هایی که چیزی در آن‌ها برگشته باز باشند
+  const focusId = saved.selection?.[0] || '';
+  const tab = focusId === 'f-ses-achievements' || (data.fields.achievements && !data.followups?.length && !data.followupText) ? 'ach'
+    : data.followups?.length || data.followupText ? 'fu' : '';
+  if (tab && document.querySelector('.ses-sec-tab.active')?.dataset.tab !== tab) _setSesSecTab(tab);
+  if ((data.fields.extra || data.fields.rating || data.topic || (id == null && form.case_form_id) || focusId === 'f-ses-extra') && el('f-ses-adv-body')?.style.display === 'none') _toggleAdvSes();
+  if ((data.fields.extra || focusId === 'f-ses-extra') && el('f-ses-extra-body')?.style.display === 'none') {
+    el('f-ses-extra-body').style.display = 'block';
+    if (el('f-ses-extra-arrow')) el('f-ses-extra-arrow').style.transform = 'rotate(90deg)';
+  }
+  _updateSesPeriodBadge();
+  _updateSesMetaSummary();
+  _updateSesSecCounts();
+  setTimeout(() => { // بعد از فوکوس پیش‌فرض عنوان
+    if (!overlay.isConnected) return;
+    const body = overlay.querySelector('.modal-body');
+    if (body) body.scrollTop = Number(saved.scroll) || 0;
+    const field = focusId && el(focusId);
+    if (!field || !overlay.contains(field) || typeof field.setSelectionRange !== 'function') return;
+    field.focus({ preventScroll: true });
+    try { field.setSelectionRange(saved.selection[1], saved.selection[2]); } catch (_) {}
+    const rect = field.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > (window.visualViewport?.height || window.innerHeight)) field.scrollIntoView({ block: 'center' });
+  }, 80);
+}
+// یادداشت سریع بُرد و متن «چه شد؟»: یک متن برای هر مشتری
+function _sessNoteDraftRead(sid) { return String(_readSesDraft(_sesDraftKey('quick', Number(sid)))?.text || ''); }
+function _sessNoteDraftSave(sid, text) {
+  const key = _sesDraftKey('quick', Number(sid));
+  try {
+    if (String(text || '').trim()) localStorage.setItem(key, JSON.stringify({ text: String(text), at: Date.now() }));
+    else localStorage.removeItem(key);
+  } catch (_) {}
+}
+
+async function openAddSessionGeneral(presetStudentId = null, presetTitle = '', presetNote = '') {
   // Same lazy fill as the students page: ensure only fills _db, so re-read allStudents via the api.
   if (!allStudents.length) { try { await _ensureBusinessPartLoaded('students'); allStudents = await window.api.students.getAll(); } catch (e) {} }
   if (!allStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
   _resetSessionTimer();
-  const initStudentId = presetStudentId || allStudents[0]?.id || null;
+  const savedDraft = _findNewSesDraft(presetStudentId);
+  await _ensureSesDraftForms(savedDraft);
+  const initStudentId = presetStudentId || savedDraft?.student || allStudents[0]?.id || null;
   const opts = allStudents.map(s => `<option value="${s.id}" ${s.id===initStudentId?'selected':''}>${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`).join('');
   const initStudent = allStudents.find(s => s.id === initStudentId);
   const preSummary = initStudentId ? await _buildPreSessionSummary(initStudentId) : '';
@@ -17495,6 +17674,7 @@ async function openAddSessionGeneral(presetStudentId = null, presetTitle = '') {
     }
     _updateSesPeriodBadge();
     _initSessionEditorUI();
+    _startSesDraft(null, sid, savedDraft, presetNote);
   }, 0);
 }
 
@@ -17779,6 +17959,8 @@ async function openEditSession(sessionId) {
     if (found) { session = found; student = g; break; }
   }
   if (!session) return;
+  const savedDraft = _readSesDraft(_sesDraftKey('edit', sessionId));
+  await _ensureSesDraftForms(savedDraft);
 
   // ویرایش جلسه‌ای که برگزار شده: «خلاصه قبل از جلسه» لازم نیست (۱۴۰۵/۰۹/۱۹)؛ فرم مستقیم با عنوان و یادداشت شروع می‌شود.
   const preSummary = '';
@@ -17834,6 +18016,7 @@ async function openEditSession(sessionId) {
       followupCount: followups.length,
       hasAchievements: !!(session.achievements || '').trim(),
     });
+    _startSesDraft(sessionId, session.student_id, savedDraft);
   }, 0);
 }
 
@@ -25943,6 +26126,10 @@ async function openStaffShifts(staff, before) {
 function closeModal() {
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
+  if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
+  if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
+  if (typeof _clearOpenPurDraft === 'function') _clearOpenPurDraft();
+  if (typeof _visitAiDraftClosed === 'function') _visitAiDraftClosed();
   _resetSessionTimer();
   closeDatePicker();
   document.getElementById('qss-pick-sheet')?.remove();
@@ -38124,31 +38311,10 @@ function _setRealAppHeight() {
   document.documentElement.style.setProperty('--vv-bottom-gap', vvBottomGap + 'px');
 
   // تشخیص کیبورد مجازی: اگه ارتفاع بیش از ۱۵۰px نسبت به مقدار پایه کم شده باشه یعنی کیبورد بازه
-  const keyboardWasOpen = window._mobileKeyboardOpen;
   window._mobileKeyboardOpen = (h < _vvBaseHeight - 150) || vvBottomGap > 150;
   if (!window._mobileKeyboardOpen && h > _vvBaseHeight) _vvBaseHeight = h;
   const hasOpenModal = !!document.querySelector('.modal-overlay.open');
   document.body.classList.toggle('modal-keyboard-open', !!(window._mobileKeyboardOpen && hasOpenModal));
-
-  // ── حفظ موقعیت اسکرول modal-body هنگام باز/بسته‌شدن کیبورد ──
-  // وقتی کیبورد باز می‌شود یا بسته می‌شود، scrollTop modal-body را ذخیره و بازیابی می‌کنیم
-  // تا هیچ پرشی در محتوا اتفاق نیفتد.
-  if (hasOpenModal && keyboardWasOpen !== window._mobileKeyboardOpen) {
-    const modalBody = document.querySelector('.modal-overlay.open .modal-body');
-    if (modalBody) {
-      if (window._mobileKeyboardOpen) {
-        // کیبورد باز شد — scrollTop فعلی را ذخیره کن
-        modalBody._savedScrollTop = modalBody.scrollTop;
-      } else {
-        // کیبورد بسته شد — scrollTop ذخیره‌شده را بازگردان
-        requestAnimationFrame(() => {
-          if (modalBody._savedScrollTop != null) {
-            modalBody.scrollTop = modalBody._savedScrollTop;
-          }
-        });
-      }
-    }
-  }
 }
 _setRealAppHeight();
 
@@ -39706,20 +39872,43 @@ function _autoGrowScanAndAttach(root) {
     });
   }, true); // capture phase
 
-  // وقتی کاربر blur می‌کند (کیبورد بسته می‌شود)، scrollTop را بازمی‌گردانیم
+  // با blur (بسته‌شدن کیبورد یا خروج از برنامه) فرم همان‌جا که بود می‌ماند.
+  // جای فرم باید در لحظه‌ی blur خوانده شود، نه از زمان باز شدن کیبورد؛ مقدار قدیمی فرم را به بالا می‌پراند.
   document.addEventListener('blur', function(e) {
     const target = e.target;
     if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA')) return;
     const modalBody = target.closest('.modal-body');
     if (!modalBody) return;
-
-    // کمی صبر می‌کنیم تا کیبورد واقعاً بسته شود و --modal-vh آپدیت شود
+    const top = modalBody.scrollTop;
     setTimeout(() => {
-      if (modalBody._savedScrollTop != null) {
-        modalBody.scrollTop = modalBody._savedScrollTop;
-      }
+      const active = document.activeElement;
+      if (active !== target && modalBody.contains(active)) return; // کاربر به فیلد دیگری رفته
+      if (Math.abs(modalBody.scrollTop - top) > 5) modalBody.scrollTop = top;
     }, 100);
   }, true);
+
+  // خروج از برنامه و برگشت: همان جای فرم، و کادری که در حال پر شدن بود بالای کیبورد دیده شود.
+  let left = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      const body = document.querySelector('.modal-overlay.open .modal-body');
+      left = body && { body, top: body.scrollTop, field: body.contains(document.activeElement) ? document.activeElement : null };
+      return;
+    }
+    const place = left;
+    left = null;
+    if (!place) return;
+    const cancel = () => { place.body = null; };
+    ['touchstart', 'wheel', 'keydown'].forEach(type => document.addEventListener(type, cancel, { once: true, passive: true, capture: true }));
+    requestAnimationFrame(() => { if (place.body) place.body.scrollTop = place.top; });
+    setTimeout(() => { // بعد از باز شدن دوباره‌ی کیبورد
+      ['touchstart', 'wheel', 'keydown'].forEach(type => document.removeEventListener(type, cancel, true));
+      const { body, field } = place;
+      if (!body?.isConnected || !field || document.activeElement !== field) return;
+      const f = field.getBoundingClientRect(), b = body.getBoundingClientRect();
+      if (f.bottom <= b.top || f.top >= b.bottom) field.scrollIntoView({ block: 'center' });
+    }, 600);
+  });
 })();
 
 (function _initVoiceInput() {
@@ -41012,13 +41201,216 @@ let _invoiceSourceQuote = null;
 let _invoiceSubmitting = false;
 let _invoiceVoidRevision = '';
 
+// ── پیش‌نویس محلی فرم فاکتور (۱۴۰۵/۱۰/۰۲) ─────────────────────────────────
+// اگر گوشی برنامه را وسط پر کردن ببندد، فرم در همین دستگاه می‌ماند. این با «ذخیره پیش‌نویس» فرق دارد: در فهرست فاکتورها نمی‌آید.
+// شناسه‌ی فاکتور هم برمی‌گردد؛ سرور برای یک شناسه دو فاکتور نمی‌سازد، پس قطعی‌کردن دوباره فاکتور تکراری نمی‌دهد.
+let _openInvDraft = null;
+
+function _invDraftScope() {
+  const account = _sbUser?.id || 'local';
+  return 'tp_invoice_draft:' + JSON.stringify([account, _workspaceOwnerId() || account, _currentAccountId()]) + ':';
+}
+function _findInvDraft(kind, sourceId, customerId) {
+  const scope = _invDraftScope();
+  let latest = null;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      const saved = key.startsWith(scope) ? _readSesDraft(key) : null;
+      if (!saved || saved.kind !== kind || saved.source !== String(sourceId || '')) continue;
+      // شماره گرفته یا باطل شده: دیگر پیش‌نویس نیست
+      if ((_db.invoices || []).some(row => row.id === saved.id && row.status !== 'draft')) { localStorage.removeItem(key); continue; }
+      if (kind === 'new' && customerId && saved.data.customer.id !== String(customerId)) continue;
+      if (!latest || saved.at > latest.at) latest = saved;
+    }
+  } catch (_) {}
+  return latest;
+}
+function _invChequeInputs() {
+  return [...document.querySelectorAll('#invoice-cheque-fields input[id^="invoice-cheque-"], #invoice-cheque-fields select[id^="invoice-cheque-"]')];
+}
+function _captureInvDraft() {
+  const val = key => document.getElementById('invoice-' + key)?.value || '';
+  const customer = document.getElementById('invoice-customer');
+  const voice = document.getElementById('invoice-voice');
+  return {
+    customer: { id: customer?.dataset.selected || '', text: customer?.value || '' },
+    date: readCalendarDateField('invoice-date'), due: readCalendarDateField('invoice-due'), dueOffset: _invoiceDueOffset,
+    lines: [...document.querySelectorAll('#invoice-lines fieldset')].map(item => {
+      const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
+      const note = item.querySelector('.invoice-photo-note');
+      return { type_id: input('type_id').dataset.selected || '', name: input('type_id').value, quantity: input('quantity').value,
+        unit_price: input('unit_price').value, discount: input('discount').value,
+        mode: item.querySelector('[data-discount-mode]')?.dataset.discountMode || 'amount',
+        photoPrice: !!item.dataset.photoPrice, voice: !!item.dataset.invoiceVoice, unlisted: !!item.querySelector('.invoice-photo-product'),
+        // ردیف خوانده‌شده از عکس یا صدا که هنوز «درست است» نخورده، بعد از برگشت هم باید تأیید بخواهد
+        check: item.classList.contains('invoice-photo-check') ? [...(note?.querySelectorAll('span span') || [])].map(span =>
+          ({ text: span.textContent, notSaid: 'priceNotSaid' in span.dataset, unread: 'photoPriceUnread' in span.dataset })) : null };
+    }),
+    initial: val('initial'), method: val('method'), account: val('account'), picked: document.getElementById('invoice-account')?.dataset.userPicked === '1',
+    currency: val('currency'), discount: val('discount'), internal: val('internal'), description: val('description'),
+    cheque: Object.fromEntries(_invChequeInputs().map(el => [el.id, /-(due|cleared)$/.test(el.id) ? readCalendarDateField(el.id) : el.value])),
+    voiceText: voice?.querySelector('textarea')?.value || '', dateChosen: !!voice?.dateChosen,
+  };
+}
+function _persistOpenInvDraft() {
+  const draft = _openInvDraft;
+  if (!draft?.overlay.isConnected || !document.getElementById('invoice-lines')) return;
+  try {
+    if (draft.scope !== _invDraftScope()) return; // حساب یا فضای کاری عوض شده
+    const data = _captureInvDraft();
+    // برای فاکتور نو، تاریخ و حساب و روش دریافت به‌تنهایی پیش‌نویس نمی‌سازد
+    const pick = d => JSON.stringify(draft.kind === 'new'
+      ? [d.customer, d.lines, d.initial, d.discount, d.internal, d.description, d.cheque, d.voiceText] : { ...d, dateChosen: 0 });
+    if (pick(data) === pick(draft.initial)) {
+      if (draft.last) localStorage.removeItem(draft.key);
+      draft.last = null;
+      return;
+    }
+    const field = draft.overlay.contains(document.activeElement) ? document.activeElement : draft.field;
+    let focus = null;
+    if (field?.isConnected && typeof field.selectionStart === 'number') {
+      const line = [...document.querySelectorAll('#invoice-lines fieldset')].indexOf(field.closest('fieldset'));
+      focus = [line, line >= 0 ? field.dataset.invoiceLine : field.id, field.selectionStart, field.selectionEnd];
+    }
+    const payload = JSON.stringify({ id: draft.id, kind: draft.kind, source: draft.source, base: draft.base, sent: draft.sent, focus,
+      scroll: draft.overlay.querySelector('.modal-body')?.scrollTop || 0, data });
+    if (payload === draft.last) return;
+    localStorage.setItem(draft.key, payload.slice(0, -1) + ',"at":' + Date.now() + '}');
+    draft.last = payload;
+  } catch (_) {}
+}
+function _clearOpenInvDraft() {
+  const draft = _openInvDraft;
+  if (!draft?.overlay.isConnected) return;
+  _openInvDraft = null;
+  clearInterval(draft.timer);
+  try { localStorage.removeItem(draft.key); } catch (_) {}
+}
+// هنگام فرستادن به سرور: اگر برنامه همان لحظه بسته شود، بعداً هشدار می‌دهیم که شاید ثبت شده باشد
+function _markInvDraftSent(sent) {
+  if (!_openInvDraft) return;
+  _openInvDraft.sent = sent;
+  _persistOpenInvDraft();
+}
+function _startInvDraft(kind, sourceId, base, saved) {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay || !document.getElementById('invoice-lines')) return;
+  clearInterval(_openInvDraft?.timer);
+  const scope = _invDraftScope();
+  const draft = _openInvDraft = { id: _invoiceEditingId, kind, source: String(sourceId || ''), base: base || '', sent: false,
+    overlay, scope, key: scope + _invoiceEditingId, initial: _captureInvDraft(), last: null };
+  if (saved) {
+    draft.last = 'saved';
+    _applyInvDraft(overlay, saved);
+    window._fullpageModalDirty = true;
+    if (saved.sent) showToast(_invoiceText('این فاکتور هنگام ثبت قطع شده بود و شاید ثبت شده باشد. اول فهرست فاکتورها را نگاه کن.', 'This invoice was interrupted while being submitted and may already exist. Check the invoice list first.'), 'warning');
+    else if (saved.base !== draft.base) showToast(_invoiceText('این فاکتور در این فاصله تغییر کرده؛ نوشته نیمه‌تمام تو در فرم است. پیش از ذخیره نگاه کن.', 'This invoice changed in the meantime. Review your unsaved entries before saving.'), 'warning');
+    else showToast(_invoiceText('فاکتور نیمه‌تمام قبلی برگشت', 'Your unfinished invoice was restored'), 'info');
+  }
+  overlay.addEventListener('focusin', event => { draft.field = event.target; });
+  draft.timer = setInterval(() => {
+    if (overlay.isConnected) _persistOpenInvDraft();
+    else clearInterval(draft.timer);
+  }, 2500);
+  if (!window._invDraftLifecycleBound) {
+    window._invDraftLifecycleBound = true;
+    document.addEventListener('visibilitychange', () => { if (document.hidden) _persistOpenInvDraft(); });
+    window.addEventListener('pagehide', _persistOpenInvDraft);
+  }
+}
+function _applyInvDraft(overlay, saved) {
+  const data = saved.data;
+  const el = key => document.getElementById('invoice-' + key);
+  const set = (key, value) => { const field = el(key); if (field && value != null) field.value = value; };
+  set('customer', data.customer.text);
+  if (data.customer.id && _invoiceLookupRows('customer').some(row => row.id === data.customer.id)) el('customer').dataset.selected = data.customer.id;
+  else el('customer').dataset.selected = '';
+  const container = el('lines');
+  container.replaceChildren();
+  const known = new Set((_db.package_types || []).map(row => String(row.id)));
+  for (const line of data.lines) {
+    const typeId = known.has(line.type_id) ? line.type_id : '';
+    addInvoiceLine({ type_id: typeId, name: line.name });
+    const item = container.lastElementChild;
+    const input = key => item.querySelector(`[data-invoice-line="${key}"]`);
+    input('type_id').value = line.name;
+    input('type_id').dataset.selected = typeId;
+    const mode = item.querySelector('[data-discount-mode]');
+    if (mode && line.mode === 'percent') {
+      mode.dataset.discountMode = 'percent';
+      mode.textContent = '%';
+      input('discount').inputMode = 'decimal';
+    }
+    // همان عددهایی که کاربر دیده بود؛ قیمت از فهرست کالا دوباره خوانده نمی‌شود
+    for (const key of ['quantity', 'unit_price', 'discount']) input(key).value = line[key];
+    if (line.photoPrice) item.dataset.photoPrice = '1';
+    if (line.voice) item.dataset.invoiceVoice = '1';
+    if (line.check) {
+      item.classList.add('invoice-photo-check');
+      _restoreInvoicePhotoNote(item, line.check);
+    }
+    if (line.unlisted && !typeId && line.name.trim()) _markInvoicePhotoProduct(item, line.name.trim());
+  }
+  writeCalendarDateField('invoice-date', data.date);
+  writeCalendarDateField('invoice-due', data.due);
+  _invoiceDueOffset = data.dueOffset || null;
+  for (const key of ['currency', 'discount', 'internal', 'description', 'initial']) set(key, data[key]);
+  if (data.method && el('method')?.value !== data.method) selectInvoiceMethodChip(data.method);
+  for (const field of _invChequeInputs()) {
+    if (!(field.id in data.cheque)) continue;
+    if (/-(due|cleared)$/.test(field.id)) writeCalendarDateField(field.id, data.cheque[field.id]);
+    else field.value = data.cheque[field.id];
+  }
+  set('account', data.account);
+  if (data.picked) el('account').dataset.userPicked = '1';
+  const voice = el('voice');
+  if (voice) {
+    voice.touchedRow = true;
+    voice.dateChosen = data.dateChosen;
+    if (data.voiceText) {
+      voice.querySelector('textarea').value = data.voiceText;
+      voice.querySelector('.invoice-voice-panel').hidden = false;
+    }
+  }
+  if (_invoiceInteger(data.discount) || data.internal || data.description) el('internal')?.closest('details')?.setAttribute('open', '');
+  _renderInvoiceCustomerMeta();
+  el('initial').dispatchEvent(new Event('input', { bubbles: true })); // هشدار حساب، مبلغ به حروف و جمع‌ها
+  const [line, key, start, end] = saved.focus || [];
+  setTimeout(() => {
+    if (!overlay.isConnected) return;
+    overlay.querySelector('.modal-body').scrollTop = Number(saved.scroll) || 0;
+    const field = line >= 0 ? container.children[line]?.querySelector(`[data-invoice-line="${key}"]`) : key && document.getElementById(key);
+    if (!field || !overlay.contains(field) || typeof field.setSelectionRange !== 'function') return;
+    field.focus({ preventScroll: true });
+    try { field.setSelectionRange(start, end); } catch (_) {}
+    const rect = field.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > (window.visualViewport?.height || window.innerHeight)) field.scrollIntoView({ block: 'center' });
+  }, 80);
+}
+
 async function openInvoiceForm(id = '', copy = false, convert = false, customerId = '') {
   if (!_moduleEnabled('invoices') || !_teamPerm('payments') || _invoiceSubmitting) return;
   await Promise.all([_ensureCompleteBusinessParts(['students']), _ensureDocumentParts(['financial_accounts', 'package_types'])]);
   const row = (_db.invoices || []).find(item => item.id === id);
   if (row && row.status !== 'draft' && !copy) return openInvoiceDetail(id);
   if (convert && (row?.status !== 'quote' || row.converted_invoice_id)) return;
-  _invoiceEditingId = row && !copy ? row.id : crypto.randomUUID();
+  const draftKind = convert ? 'convert' : copy ? 'copy' : row ? 'edit' : 'new';
+  let savedDraft = _findInvDraft(draftKind, row?.id, customerId);
+  if (savedDraft?.sent) {
+    // برنامه وسط ثبت بسته شده؛ اگر سرور فاکتور را ثبت کرده، پیش‌نویسش برنگردد
+    const sentId = savedDraft.id;
+    try { await _syncToServer(); await _reloadBusinessFirstPagesFromServer(['invoices']); } catch (_) {}
+    savedDraft = _findInvDraft(draftKind, row?.id, customerId);
+    if ((_db.invoices || []).some(item => item.id === sentId && item.status !== 'draft')) {
+      showToast(_invoiceText('فاکتور قبلی که وسط ثبت قطع شد، درست ثبت شده است ✓', 'The interrupted invoice was saved successfully ✓'), 'success');
+      if (draftKind !== 'new') return openInvoiceDetail(sentId);
+    }
+  }
+  if (savedDraft?.data.lines.some(line => line.check || line.unlisted)) {
+    // دکمه «درست است» در app-ai.js است؛ بدون آن ردیف علامت‌دار نیمه‌کاره برنگردد
+    try { await _tpEnsureChunk('app-ai.js'); } catch (_) { showToast(_invoiceText('فاکتور نیمه‌تمام قبلی الان باز نشد. دوباره امتحان کن.', 'Your unfinished invoice could not be loaded. Try again.'), 'error'); return; }
+  }
+  _invoiceEditingId = savedDraft?.id || (row && !copy ? row.id : crypto.randomUUID());
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
   const t = _invoiceText;
   const initialMethod = (!copy && row?.payment_method)
@@ -41128,6 +41520,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     form.addEventListener('change', track);
     void _showInvoicePhotoButton();
   }
+  _startInvDraft(draftKind, row?.id, row?.updated_at, savedDraft);
 }
 
 // دکمه فقط وقتی دیده می‌شود که مدیر سایت برای «خواندن عکس» مدلی روشن کرده باشد.
@@ -42229,16 +42622,20 @@ async function saveInvoiceForm(action) {
   _db.invoices = _db.invoices.filter(row => row.id !== draft.id).concat(draft);
   _save(true, { urgent: action === 'draft' });
   if (action === 'draft') {
+    _clearOpenInvDraft();
     await _refreshInvoiceList();
     return openInvoiceDetail(draft.id);
   }
   _invoiceSubmitting = true;
   try {
+    _markInvDraftSent(true);
     await _syncToServer();
     const result = await _requestInvoiceAction(action, draft);
+    _clearOpenInvDraft();
     await _acceptInvoiceAction(result);
     await openInvoiceDetail(result.invoice.id);
   } catch (error) {
+    _markInvDraftSent(false);
     const byError = { invalid_invoice_account: 'account', invalid_invoice_date: 'date', invalid_invoice_payment: 'initial',
       invalid_invoice_payment_method: 'method', invalid_invoice_customer: 'customer', invalid_invoice_currency: 'currency',
       invalid_invoice_discount: 'discount', invalid_invoice_cheque: 'cheque-sayad_id',
