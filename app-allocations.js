@@ -767,6 +767,8 @@ function findSlowMovingProducts({
 // تقاضا = میانگین فروش روزانه ۹۰ روز اخیر (برای کالای تازه، از اولین خرید یا فروشش).
 // بودجه پله‌پله خرج می‌شود: اول نیاز روزهای نزدیک همه کالاها، بعد روزهای دورتر؛ در هر پله
 // کالای پرسودتر جلوتر است. پس یک کالای پرفروش همه بودجه را نمی‌برد.
+// salesHistory: فروش ماهانه واردشده از نرم‌افزار قبلی، [{ type_id, months: {'1404/07': تعداد}, from, to }].
+// فصل = فروش همین روزها در سال گذشته نسبت به ۹۰ روز پیش از آن؛ فقط وقتی هر دو بازه داده دارند.
 function planBudgetPurchase({
   supplierId,
   budget,
@@ -774,6 +776,7 @@ function planBudgetPurchase({
   products = [],
   purchases = [],
   packages = [],
+  salesHistory = [],
   todayDayNum,
   mainCurrency = 'تومان',
   jalaliDayNumFn = null,
@@ -783,7 +786,7 @@ function planBudgetPurchase({
   const cap = Math.max(0, Math.floor(Number(budget) || 0));
   const cover = Math.min(365, Math.max(1, Math.round(Number(coverDays) || 30)));
   const today = Number(todayDayNum);
-  const result = { budget: cap, coverDays: cover, total: 0, left: cap, needTotal: 0, items: [], skipped: [], supplierProducts: 0 };
+  const result = { budget: cap, coverDays: cover, total: 0, left: cap, needTotal: 0, items: [], skipped: [], supplierProducts: 0, seasonReady: false };
   if (!Number.isFinite(today)) return result;
   const dayOf = value => {
     const day = typeof jalaliDayNumFn === 'function' && value ? jalaliDayNumFn(value) : null;
@@ -824,13 +827,47 @@ function planBudgetPurchase({
     }
   }
 
+  // ── فروش واردشده: هر ماه بین روزهای همان ماه (تا مرز فایل) یکنواخت پخش می‌شود ──
+  const history = new Map();
+  let historyFrom = Infinity;
+  let historyTo = -Infinity;
+  for (const row of salesHistory || []) {
+    const id = resolve({ type_id: row?.type_id });
+    if (!byId.has(id) || !row.months) continue;
+    const rowFrom = dayOf(row.from) ?? -Infinity;
+    const rowTo = dayOf(row.to) ?? Infinity;
+    for (const [month, value] of Object.entries(row.months)) {
+      const [year, m] = month.split('/').map(Number);
+      const first = dayOf(`${month}/01`);
+      const next = dayOf(m === 12 ? `${year + 1}/01/01` : `${year}/${String(m + 1).padStart(2, '0')}/01`);
+      if (first == null || next == null) continue;
+      const start = Math.max(first, rowFrom);
+      const end = Math.min(next - 1, rowTo, today);
+      if (end < start) continue;
+      historyFrom = Math.min(historyFrom, start);
+      historyTo = Math.max(historyTo, end);
+      if (!(Number(value) > 0)) continue;
+      if (!history.has(id)) history.set(id, []);
+      history.get(id).push({ start, end, qty: Number(value) });
+    }
+    if (Object.keys(row.months).length) {
+      if (Number.isFinite(rowFrom)) historyFrom = Math.min(historyFrom, rowFrom);
+      if (Number.isFinite(rowTo)) historyTo = Math.max(historyTo, Math.min(rowTo, today));
+    }
+  }
+
   const sales = new Map();
+  const daily = new Map();
+  let appFrom = Infinity;
   for (const sale of packages || []) {
     if (!sale || sale.type_id == null || sale.type_id === '') continue;
     const id = resolve(sale);
-    if (!buys.get(id)?.mine) continue;
     const day = dayOf(sale.start_date);
-    if (day == null || day > today) continue;
+    if (day == null || day > today || !byId.has(id)) continue;
+    appFrom = Math.min(appFrom, day);
+    if (!daily.has(id)) daily.set(id, []);
+    daily.get(id).push({ day, qty: qtyOf(sale) });
+    if (!buys.get(id)?.mine) continue;
     const entry = sales.get(id) || { firstDay: day, lastDay: day, qty: 0, count: 0, amount: 0, pricedQty: 0 };
     entry.firstDay = Math.min(entry.firstDay, day);
     entry.lastDay = Math.max(entry.lastDay, day);
@@ -845,6 +882,44 @@ function planBudgetPurchase({
     sales.set(id, entry);
   }
 
+  const recorded = (id, from, to) => (daily.get(id) || []).reduce((sum, row) => sum + (row.day >= from && row.day <= to ? row.qty : 0), 0);
+  const imported = (id, from, to) => (history.get(id) || []).reduce((sum, row) => {
+    const days = Math.min(to, row.end) - Math.max(from, row.start) + 1;
+    return days > 0 ? sum + (row.qty * days) / (row.end - row.start + 1) : sum;
+  }, 0);
+  // روزهایی که هم در فایل هست و هم در برنامه، یک فروش است نه دو فروش؛ پس بیشینه گرفته می‌شود.
+  const soldBetween = (id, from, to) => {
+    const split = Math.min(to, historyTo);
+    if (!(split >= from)) return recorded(id, from, to);
+    return Math.max(imported(id, from, split), recorded(id, from, split)) + (split < to ? recorded(id, split + 1, to) : 0);
+  };
+  const covered = (from, to) => to <= today && (from >= appFrom || (from >= historyFrom && (to <= historyTo || appFrom <= historyTo + 31)));
+
+  const yearAgo = today - 365;
+  const nextFrom = yearAgo + 1;
+  const nextTo = yearAgo + cover;
+  const baseFrom = yearAgo - windowDays + 1;
+  result.seasonReady = covered(baseFrom, yearAgo) && covered(nextFrom, nextTo);
+  const lastYear = id => ({ next: soldBetween(id, nextFrom, nextTo), usual: (soldBetween(id, baseFrom, yearAgo) / windowDays) * cover });
+  const byCategory = new Map();
+  if (result.seasonReady) {
+    for (const [id, product] of byId) {
+      if (!product.category) continue;
+      const sum = byCategory.get(product.category) || { next: 0, usual: 0 };
+      const own = lastYear(id);
+      byCategory.set(product.category, { next: sum.next + own.next, usual: sum.usual + own.usual });
+    }
+  }
+  // با فروش کم، نسبت دو عدد کوچک معنی ندارد: اول خود کالا، بعد دسته‌اش، وگرنه بدون اثر فصل.
+  const seasonOf = (id, product) => {
+    if (!result.seasonReady) return { factor: 1, from: '' };
+    const own = lastYear(id);
+    const group = byCategory.get(product.category);
+    const pick = own.next + own.usual >= 10 ? [own, 'product'] : group && group.next + group.usual >= 20 ? [group, 'category'] : null;
+    if (!pick) return { factor: 1, from: '', own };
+    return { factor: Math.min(3, Math.max(0.4, (pick[0].next + 3) / (pick[0].usual + 3))), from: pick[1], own };
+  };
+
   const candidates = [];
   for (const [id, buy] of buys) {
     if (!buy.mine) continue;
@@ -858,25 +933,37 @@ function planBudgetPurchase({
     const minStock = tracked ? Math.max(0, Number(product.min_stock) || 0) : 0;
     const sellPrice = sold?.pricedQty > 0 ? sold.amount / sold.pricedQty : Number(product.price) || 0;
     const marginPct = price > 0 && sellPrice > 0 ? ((sellPrice - price) / sellPrice) * 100 : null;
-    const first = Math.min(buy.firstDay ?? today, sold?.firstDay ?? today);
+    const past = history.get(id) || [];
+    const lastSale = Math.max(sold?.lastDay ?? -Infinity, ...past.map(row => row.end));
+    const first = Math.min(buy.firstDay ?? today, sold?.firstDay ?? today, ...past.map(row => row.start));
     const historyDays = Math.min(windowDays, Math.max(1, today - first + 1));
     // کمتر از دو هفته سابقه، فروش یک روز شلوغ را چند برابر نشان می‌دهد.
-    const rate = (sold?.qty || 0) / Math.max(14, historyDays);
+    const recentQty = soldBetween(id, today - windowDays + 1, today);
+    const recentRate = recentQty / Math.max(14, historyDays);
+    const season = seasonOf(id, product);
+    // کالای فصلی: این روزها فروشی ندارد، ولی پارسال فروشش از همین روزها شروع شده بود.
+    const seasonStarts = !(recentRate > 0) && season.own?.next >= 3 && season.own.usual < season.own.next * 0.2;
+    const rate = seasonStarts ? season.own.next / cover : recentRate * season.factor;
     const base = { type_id: product.id, name: product.label || '', unit: product.unit || 'count', price, stock, minStock,
-      monthly: rate * 30, marginPct, saleCount: sold?.count || 0, historyDays };
+      monthly: recentRate * 30, marginPct, historyDays, seasonStarts,
+      season: seasonStarts ? 1 : season.factor, seasonFrom: seasonStarts ? 'product' : season.from,
+      lastYearQty: season.own ? Math.round(season.own.next) : null,
+      // فروش واردشده فقط جمع ماهانه است؛ تعداد دفعه‌اش معلوم نیست و «زیاد» حساب نمی‌شود.
+      saleCount: (sold?.count || 0) + (recentQty > (sold?.qty || 0) ? 3 : 0) };
     const skip = (reason, extra = {}) => result.skipped.push({ ...base, reason, ...extra });
     const onHand = Math.max(0, stock || 0);
     const target = days => Math.max(rate * days, days >= cover ? minStock : 0);
     const needFor = days => Math.max(0, Math.ceil(Math.round((target(days) - onHand) * 1e6) / 1e6));
     const need = needFor(cover);
     if (!(rate > 0) && !(need > 0)) {
-      const idleDays = today - (sold ? sold.lastDay : buy.firstDay ?? today);
-      skip(sold || idleDays >= windowDays ? 'no_recent_sale' : 'too_new', { idleDays, neverSold: !sold });
+      const everSold = Number.isFinite(lastSale);
+      const idleDays = today - (everSold ? lastSale : buy.firstDay ?? today);
+      skip(everSold || idleDays >= windowDays ? 'no_recent_sale' : 'too_new', { idleDays, neverSold: !everSold });
     } else if (marginPct != null && marginPct <= 0) skip('no_profit');
     else if (!need) skip('enough', { daysLeft: Math.floor(onHand / rate) });
     else if (!(price > 0)) skip('no_price', { need });
     else {
-      const confidence = !tracked || base.saleCount < 3 || historyDays < 21 ? 'low'
+      const confidence = seasonStarts ? (tracked ? 'medium' : 'low') : !tracked || base.saleCount < 3 || historyDays < 21 ? 'low'
         : base.saleCount >= 8 && historyDays >= 60 ? 'high' : 'medium';
       candidates.push({ ...base, need, needFor, confidence, qty: 0 });
     }

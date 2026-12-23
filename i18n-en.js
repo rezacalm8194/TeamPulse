@@ -1491,6 +1491,8 @@
     "ناموجود": "Out of stock",
     "انبارگردانی سریع": "Quick stocktake",
     "🎯 خرید با بودجه": "🎯 Buy within a budget",
+    "📅 ورود فروش سال گذشته": "📅 Import last year's sales",
+    "📥 ورود فروش سال گذشته از اکسل": "📥 Import last year's sales from Excel",
     "پیشنهاد بده": "Suggest",
     "برای فروش چند روز؟": "How many days of sales?",
     "+ ساخت خرید با این اقلام": "+ Create purchase with these items",

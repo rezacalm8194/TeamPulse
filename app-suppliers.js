@@ -1783,6 +1783,7 @@ async function _renderSuppliersCatalogTab(search) {
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openSalesHistoryFromBudget()">📅 ورود فروش سال گذشته</button>' : ''}
               <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🏷 کدگذاری هوشمند موارد بدون کد</button>
@@ -3815,9 +3816,14 @@ async function runBudgetPurchase(supplierId) {
     // با فروش ناقص، پیشنهاد کمتر از نیاز واقعی می‌شود؛ پس عددی نشان داده نمی‌شود.
     if (!_budgetPurchaseReady()) { box.innerHTML = '<div class="empty">همه خریدها و فروش‌ها هنوز نرسیده است. اینترنت را بررسی کن و دوباره بزن.</div>'; return; }
   }
+  button.disabled = true;
+  const historyReady = await _ensureSalesHistory();
+  button.disabled = false;
+  if (!box.isConnected || workspace !== window._activeDBKey) return;
+  if (!historyReady) { box.innerHTML = '<div class="empty">فروش سال گذشته هنوز نرسیده است. اینترنت را بررسی کن و دوباره بزن.</div>'; return; }
   const plan = planBudgetPurchase({
     supplierId, budget, coverDays,
-    products: _db.package_types || [], purchases: _db.purchases || [], packages: _db.packages || [],
+    products: _db.package_types || [], purchases: _db.purchases || [], packages: _db.packages || [], salesHistory: _db.sales_history || [],
     todayDayNum: _jalaliDayNum(_formatJalali(..._todayJalali())), mainCurrency: _mainCurrency(), jalaliDayNumFn: _jalaliDayNum,
     resolveProductIdFn: row => { const pt = _resolvePackageType(row?.type_id); return pt ? String(pt.id) : ''; },
   });
@@ -3834,10 +3840,14 @@ function _budgetPlanHtml(plan) {
     return '<div class="empty">هنوز خریدی با کالای مشخص از این تأمین‌کننده ثبت نشده. بعد از اولین خرید، پیشنهاد می‌دهم.</div>';
   }
   const confidence = { high: ['is-ok', 'اطمینان زیاد'], medium: ['is-low', 'اطمینان متوسط'], low: ['is-out', 'اطمینان کم'] };
+  const times = n => fa(Math.round(n * 10) / 10);
   const why = it => [
-    it.monthly > 0 ? `ماهی ${num(it.monthly)} ${unitOf(it)} فروش` : `فروش اخیر ندارد؛ فقط تا نقطه سفارش (${fa(it.minStock)})`,
+    it.seasonStarts ? `این روزها فروش ندارد، ولی پارسال در همین ${fa(plan.coverDays)} روز ${fa(it.lastYearQty)} ${unitOf(it)} فروش رفت`
+      : it.monthly > 0 ? `ماهی ${num(it.monthly)} ${unitOf(it)} فروش` : `فروش اخیر ندارد؛ فقط تا نقطه سفارش (${fa(it.minStock)})`,
     it.stock == null ? 'موجودی نامعلوم (پیگیری خاموش است)' : `موجودی ${fa(it.stock)}`,
     it.marginPct == null ? '' : `سود ${fa(Math.round(it.marginPct))}٪`,
+    !it.seasonStarts && it.monthly > 0 && it.seasonFrom && Math.abs(it.season - 1) >= 0.1
+      ? `پارسال این موقع فروش ${it.seasonFrom === 'category' ? 'این دسته ' : ''}${times(it.season)} برابر شد` : '',
     it.qty < it.need ? `لازم ${fa(it.need)}؛ بودجه به همه‌اش نرسید` : '',
   ].filter(Boolean).join(' · ');
   const rows = plan.items.map((it, i) => `<div class="reorder-item">
@@ -3869,7 +3879,18 @@ function _budgetPlanHtml(plan) {
       : plan.left > 0 ? `<p class="reorder-intro">با این مقدار، ${fa(plan.coverDays)} روز پوشش داده می‌شود. لازم نیست بقیه بودجه خرج شود؛ برای خرید بیشتر، روزها را زیاد کن.</p>` : ''}
     <button type="button" class="btn btn-primary budget-buy-create" onclick="createBudgetPurchase()">+ ساخت خرید با این اقلام</button>
     ${skippedHtml}
-    <p class="reorder-intro">این یک پیشنهاد از روی فروش ثبت‌شده است؛ فصل، مناسبت و مشتری‌هایی که کالا را خواستند و نبود، هنوز در آن حساب نشده. قیمت‌ها آخرین قیمت خرید است.</p>`;
+    ${_budgetSeasonNoteHtml(plan)}`;
+}
+
+function _budgetSeasonNoteHtml(plan) {
+  const importButton = _teamAccessSession() ? '' : ' <button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryFromBudget()">📥 ورود فروش سال گذشته از اکسل</button>';
+  return `<p class="reorder-intro">${plan.seasonReady ? 'اثر فصل از فروش سال گذشته حساب شده است.' : `اثر فصل حساب نشده، چون فروش همین روزها در سال گذشته ثبت نیست.${importButton}`}
+    مناسبت‌هایی که هر سال جابه‌جا می‌شوند (رمضان، محرم) و مشتری‌هایی که کالا را خواستند و نبود، در آن نیست. قیمت‌ها آخرین قیمت خرید است.</p>`;
+}
+
+async function openSalesHistoryFromBudget() {
+  try { await _tpEnsureChunk('app-finance.js'); } catch (e) { showToast('این بخش بارگذاری نشد. اینترنت را بررسی کن.', 'error'); return; }
+  return openSalesHistoryImport();
 }
 
 function _budgetPlanItems() {
