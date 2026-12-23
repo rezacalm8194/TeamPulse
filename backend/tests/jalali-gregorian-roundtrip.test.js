@@ -49,3 +49,20 @@ test('every gregorian day 2015-2035 round-trips jalali', () => {
     }
   }
 });
+test('every copy of the conversion agrees with the official calendar for 1390-1430', () => {
+  const format = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', { timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric' });
+  const days = [];
+  for (let t = Date.UTC(2011, 2, 21); t < Date.UTC(2051, 2, 21); t += 86400000) {
+    const part = Object.fromEntries(format.formatToParts(new Date(t)).map(item => [item.type, Number(item.value)]));
+    const date = new Date(t);
+    days.push([[part.year, part.month, part.day], [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()].join('/')]);
+  }
+  for (const file of ['app.js', 'jalali.js', 'reminders.js', 'backend/routes/sharedTasks.js',
+    'backend/utils/invoices.js', 'backend/utils/pushDueIndex.js', 'backend/utils/teamGcalSync.js']) {
+    const context = vm.createContext({});
+    vm.runInContext('function div(a, b) { return Math.floor(a / b); } function mod(a, b) { return a - div(a, b) * b; }\n'
+      + extractFunction(fs.readFileSync(path.join(root, file), 'utf8'), 'jalaliToGregorian'), context);
+    const wrong = days.filter(([jalali, want]) => context.jalaliToGregorian(...jalali).join('/') !== want).map(([jalali]) => jalali.join('/'));
+    assert.deepEqual(wrong, [], file);
+  }
+});
