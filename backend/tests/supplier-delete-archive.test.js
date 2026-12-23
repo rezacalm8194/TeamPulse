@@ -38,6 +38,7 @@ function setup({ hasClient = false, guest = false } = {}) {
     _tpPartLoaded: () => true,
     _P: value => Promise.resolve(value), _tpPhoneCanonical: String, escapeHtml: String,
     window: { _activeDBKey: 'fixture', api: { students: { getAll: async () => db.students.filter(row => row.is_client && !row.archived) } } },
+    _studentBeforeEdit: () => null, _stampStudentEdit: () => {},
     _queueStudentRow: row => events.push(['upsert', row.id]),
     _save: () => events.push(['save']),
     _recordDeletedItems: (key, ids) => {

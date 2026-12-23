@@ -22,6 +22,7 @@ function setup(students = [], { audience = 'customer', dup = 'update', seeMoney 
   let next = 100;
   const ctx = {
     _db: { students, archive_columns: [], archive_categories: [], archive_relationship_statuses: [], meta: {} },
+    _studentBeforeEdit: () => null, _stampStudentEdit() {},
     _nextId: () => ++next, _save() {}, _P: v => v, enDigits: v => String(v || ''), fa: String,
     _tpPhoneCanonical: v => String(v || '').trim(), _isClientStudent: s => s.is_client !== false,
     _teamCanSeeFinanceAmounts: () => seeMoney, DateService: { disp: v => v }, ARCHIVE_UNDO_DAYS: 3,

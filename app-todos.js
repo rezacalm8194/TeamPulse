@@ -3026,8 +3026,10 @@ async function _clearStudentBirthday(studentId) {
   const s = (_db.students || []).find(x => x.id == studentId);
   if (!s) return;
   if (!await tpConfirm(`تاریخ تولد این ${_entityWordPlain()} از تقویم حذف شود؟`)) return;
+  const before = _studentBeforeEdit(s);
   ['birth_jalali','birthday_jalali','birth_date','birthday'].forEach(k => { if (s[k] !== undefined) s[k] = ''; });
   s.updated_at = new Date().toISOString();
+  _stampStudentEdit(s, before);
   _todoBirthdayIndexCache = { sig: '', map: new Map() };
   _save();
   closeModal();

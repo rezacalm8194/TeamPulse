@@ -173,6 +173,7 @@ test('archive asks once and offers undo; undo does not run convert-to-customer a
   const calls = [];
   const ctx = {
     _db: { students: [{ id: 4, name: 'A', archived: true, last_activity_at: 'NEW', converted_from_archive_at: 'X' }] },
+    _studentBeforeEdit: () => null, _stampStudentEdit() {},
     _save: (...a) => calls.push(['save', ...a]),
     showToast: () => {},
     window: { api: { students: { getAll: async () => [] } } },

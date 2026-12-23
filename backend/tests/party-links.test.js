@@ -528,7 +528,8 @@ test('customer file has an optional email used for discovery and to prefill the 
   const path = require('path');
   const app = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
   assert.match(app, /id="f-email"/);
-  assert.equal((app.match(/email: _studentEmailFromForm\(\),/g) || []).length, 2, 'add and update both save it');
+  assert.match(app, /email: _studentEmailFromForm\(\),/, 'add saves it');
+  assert.match(app, /email: _studentEmailFromForm\(\) \|\| '',/, 'update saves it');
   assert.match(app, /email:p\.email!==undefined\?String\(p\.email\|\|''\)\.trim\(\)\.toLowerCase\(\):\(s\.email\|\|''\)/, 'other updates keep the stored email');
   const pl = fs.readFileSync(path.join(__dirname, '..', '..', 'app-partylinks.js'), 'utf8');
   assert.match(pl, /_plRememberedEmail\(view\) \|\| _plPartyContactGuess\(view\)/);
