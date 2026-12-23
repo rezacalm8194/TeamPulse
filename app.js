@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp8c0179896d';
+const TP_ASSET_V = 'tp8f8630150c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12548,7 +12548,8 @@ function escapeAttr(str) {
   return escapeHtml(JSON.stringify(str == null ? '' : String(str)));
 }
 function _tpOnclickStr(value) {
-  return escapeHtml(String(value ?? '')).replace(/'/g, '&#39;');
+  // مرورگر &#39; را پیش از خواندن دستور به ' برمی‌گرداند؛ بدون \ نام‌هایی مثل O'Neil دکمه را از کار می‌انداخت.
+  return escapeHtml(String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")).replace(/'/g, '&#39;');
 }
 function _tpOnclickArrLiteral(arr) {
   return '[' + (arr || []).map(v => `'${_tpOnclickStr(v)}'`).join(',') + ']';
@@ -16279,13 +16280,14 @@ function paymentPackageOptionsHtml(packages = [], opts = {}) {
     (includeNew ? '<option value="__new__">+ فروش خدمت جدید با همین پرداخت</option>' : '');
 }
 
-function newPurchaseHintHtml(studentIdExpr) {
-  return `<p class="form-group full new-purchase-hint" onclick="redirectToNewPurchase(${studentIdExpr})">
+// بدون شناسه: فرم دریافت عمومی، که مشتری در همان فرم انتخاب می‌شود.
+function newPurchaseHintHtml(studentId = null) {
+  return `<p class="form-group full new-purchase-hint" onclick="redirectToNewPurchase(${studentId == null ? '' : Number(studentId)})">
     فقط می‌خوای خدمت جدید اضافه کنی بدون ثبت پرداخت؟ <span class="link">اینجا کلیک کن</span>
   </p>`;
 }
 
-function redirectToNewPurchase(studentId) {
+function redirectToNewPurchase(studentId = document.getElementById('gp-student')?.value) {
   const id = +studentId;
   if (!id) { showToast('ابتدا مشتری را انتخاب کنید', 'error'); return; }
   closeModal();

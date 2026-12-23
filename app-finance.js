@@ -2774,7 +2774,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <label class="form-label">پکیج / خدمت *</label>
         <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
       </div>
-      ${newPurchaseHintHtml(`document.getElementById('gp-student')?.value`)}
+      ${newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
         <label class="form-label" for="gp-amount">مبلغ دریافتی الان *</label>
@@ -5984,7 +5984,7 @@ function _migrationUndoBannerHtml() {
     <span>📥 ${escapeHtml(what)} انجام شد.</span>
     <div class="sup-undo-actions">
       <button type="button" class="btn btn-ghost btn-sm" onclick="undoLastMigrationImport()">↩ برگرداندن آخرین ورود</button>
-      <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="_setMigrationUndo(null);this.closest('.mig-undo-banner')?.remove()">×</button>
+      <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="_setMigrationUndo(null);this.closest('.mig-undo-banner').remove()">×</button>
     </div>
   </div>`;
 }
@@ -6111,6 +6111,11 @@ function _migrationSummary() {
   };
 }
 
+function _leaveMigrationWizard() {
+  window._tpMigWizardOpen = false;
+  closeModal();
+}
+
 async function openMigrationWizardModal() {
   window._tpMigWizardOpen = true;
   try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts']); } catch (e) { /* offline */ }
@@ -6145,7 +6150,7 @@ async function openMigrationWizardModal() {
         </div>`)}
       ${step(3, 'accounts', '🏦 موجودی اول دوره بانک‌ها و صندوق', `
         <p class="mig-text">برای هر حساب بانکی، کارت‌خوان یا صندوق، موجودی امروزش را در فیلد «موجودی اولیه» وارد کن.</p>
-        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="window._tpMigWizardOpen=false;closeModal();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
+        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_leaveMigrationWizard();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
       <li class="mig-step is-summary">
         <span class="mig-step-num" aria-hidden="true">${fa(4)}</span>
         <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
@@ -6161,8 +6166,8 @@ async function openMigrationWizardModal() {
     </ol>
   </div>`;
   openModal('🚀 انتقال از هلو و اکسل', body, [
-    { label: 'شروع کار', cls: 'btn-primary', action: "window._tpMigWizardOpen=false;closeModal();if(typeof renderPage==='function')renderPage()" },
-    { label: 'بستن', cls: 'btn-ghost', action: 'window._tpMigWizardOpen=false;closeModal()' },
+    { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
+    { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
   ]);
 }
 

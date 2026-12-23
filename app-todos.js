@@ -5739,6 +5739,10 @@ function _todoFeedbackHtml(t) {
     <span data-feedback-todo="${id}" data-feedback-scope="${escapeHtml(_feedbackScope())}"></span></div>`;
 }
 
+function _copyTodoFeedbackUrl() {
+  copyToClipboard(document.getElementById('todo-feedback-url')?.value || '', 'لینک کپی شد');
+}
+
 async function _openTodoFeedback(id, button) {
   const todo = (_db.todos || []).find(item => Number(item.id) === id);
   if (!todo?.done) return;
@@ -5771,7 +5775,7 @@ async function _openTodoFeedback(id, button) {
       <img src="${escapeHtml(survey.qr)}" width="240" height="240" style="max-width:100%;height:auto" alt="کد QR لینک نظرسنجی">
       <input class="form-input" id="todo-feedback-url" dir="ltr" readonly aria-label="لینک نظرسنجی" value="${escapeHtml(survey.url)}">
       <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <button type="button" class="btn btn-primary btn-sm" onclick="copyToClipboard(document.getElementById('todo-feedback-url').value, 'لینک کپی شد')">کپی لینک</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="_copyTodoFeedbackUrl()">کپی لینک</button>
       ${whatsapp}</div><div>${_feedbackReviewHtml(survey)}</div></div>`);
     _scheduleFeedbackRefresh();
   } catch (error) {
@@ -11312,7 +11316,7 @@ function _tpTodoCalYearHtml(y) {
         : '';
       sum = `<div class="tp-yr-sum">${cats || '<span class="tp-yr-none">کاری ثبت نشده</span>'}</div>${occHtml}`;
     }
-    months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter')_tpTodoCalPickMonth(${y},${m})">
+    months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter'){_tpTodoCalPickMonth(${y},${m})}">
       <div class="tp-yr-mh"><b>${DateService.monthName(m)}</b>${total ? `<span>${fa(total)} کار</span>` : ''}</div>
       <div class="tp-yr-g">${cells}</div>
       ${sum}
@@ -11321,15 +11325,19 @@ function _tpTodoCalYearHtml(y) {
   return `<div class="tp-cal-year${_tpTodoCalDetail ? ' is-detail' : ''}">${months}</div>`;
 }
 
+function _tpTodoCalOptionsClick(event, menu) {
+  if (event.target.closest('button.tp-cal-option')) menu.open = false;
+}
+
 function _tpTodoCalOptionsHtml(mode) {
-  return `<details class="tp-cal-options" onclick="if(event.target.closest('button.tp-cal-option'))this.open=false">
+  return `<details class="tp-cal-options" onclick="_tpTodoCalOptionsClick(event,this)">
     <summary aria-label="گزینه‌های فهرست کارها" title="گزینه‌های فهرست کارها">⋯</summary>
     <div class="tp-cal-options-panel">
       <button type="button" class="tp-cal-option" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
       <button type="button" class="tp-cal-option" onclick="openTodoArchive()">بایگانی کارها</button>
       <button type="button" class="tp-cal-option" onclick="_tpTodoCalAddOccasion()">افزودن مناسبت</button>
       <div class="tp-cal-option-divider"></div>
-      <button type="button" class="tp-cal-option" onclick="_tpSetTodaySort(_tpTodaySortMode() === 'time' ? 'rank' : 'time')" title="ترتیب لیست امروز">${_tpTodaySortMode() === 'time' ? 'مرتب‌سازی امروز بر اساس اولویت' : 'مرتب‌سازی امروز بر اساس ساعت'}</button>
+      <button type="button" class="tp-cal-option" onclick="_tpToggleTodaySort()" title="ترتیب لیست امروز">${_tpTodaySortMode() === 'time' ? 'مرتب‌سازی امروز بر اساس اولویت' : 'مرتب‌سازی امروز بر اساس ساعت'}</button>
       ${mode === 'week' ? '' : `<div class="tp-cal-option-divider"></div>
         ${mode === 'month' || mode === 'year' ? `<button type="button" class="tp-cal-option" onclick="_tpTodoCalToggleDetail()">${_tpTodoCalDetail ? 'نمای خلاصه' : 'نمای جزئیات'}</button>` : ''}
         <label class="tp-cal-option tp-cal-rep">نمایش کارهای تکراری<input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"></label>`}
@@ -11551,8 +11559,10 @@ function _tpTodoDoneToggle(open) { _tpTodoLsSet('tp_todo_done_open', open ? '1' 
 
 // ۱۴۰۵/۰۹/۲۴: ترتیب لیست امروز — «اولویت» (شماره‌دارها اول) یا «ساعت» (همه به ترتیب زمان).
 function _tpTodaySortMode() { return _tpTodoLsGet('tp_todo_today_sort') === 'rank' ? 'rank' : 'time'; }
+function _tpToggleTodaySort() { _tpSetTodaySort(_tpTodaySortMode() === 'time' ? 'rank' : 'time'); }
 function _tpSetTodaySort(mode) { _tpTodoLsSet('tp_todo_today_sort', mode === 'time' ? 'time' : 'rank'); renderTodoList(); }
 // ردیف جمع‌شونده‌ی روتین‌های امروز: بسته که باشد، هر روتین یک تراشه با تیک سریع است؛ باز که باشد کارت‌های کامل.
+function _tpSaveRoutineOpen(open) { _tpTodoLsSet('tp_todo_routine_open', open ? '1' : '0'); }
 function _tpTodoRoutineGroupHtml(items, renderFn) {
   const open = _tpTodoLsGet('tp_todo_routine_open') === '1';
   const done = items.filter(t => t.done).length;
@@ -11562,7 +11572,7 @@ function _tpTodoRoutineGroupHtml(items, renderFn) {
       <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
     </span>`).join('');
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
-  return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpTodoLsSet('tp_todo_routine_open', this.open ? '1' : '0')">
+  return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpSaveRoutineOpen(this.open)">
     <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b><span class="tp-rt-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
       <span class="tp-rt-chips">${chips}</span></summary>
     <div class="tp-rt-body">${_todoRenderedListHtml(sorted, 'today-routine', renderFn)}</div>
@@ -11645,6 +11655,8 @@ function _tpQuickOptsHtml() {
   </div>`;
 }
 // دعوت همکار از همان پنجره‌ی «کار جدید» (۱۴۰۵/۰۹/۱۲): همکاران انتخاب‌شده بعد از ذخیره دعوت می‌شوند.
+function _tpSetQuickChecklist(on) { window._tpQuickChecklistOn = !!on; }
+
 function _tpQuickInviteBoxHtml() {
   const picked = window._tpQuickInvitees || [];
   const pickedKeys = new Set(picked.map(x => x.account_id || x.phone || x.email));
@@ -11661,7 +11673,7 @@ function _tpQuickInviteBoxHtml() {
   </div>` : '';
   const hasPartner = !!activeStaffId || picked.length > 0;
   const checklistHtml = hasPartner ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px;padding:6px 8px;border-radius:8px;background:rgba(124,106,247,.08);border:1px solid rgba(124,106,247,.22);font-size:11.5px">
-    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" ${window._tpQuickChecklistOn ? 'checked' : ''} onchange="window._tpQuickChecklistOn=this.checked"><span>📋 سوالات پایان کار هنگام تیک زدن</span></label>
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" ${window._tpQuickChecklistOn ? 'checked' : ''} onchange="_tpSetQuickChecklist(this.checked)"><span>📋 سوالات پایان کار هنگام تیک زدن</span></label>
     ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto;font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
   </div>` : '';
   return `<div class="tp-qo-invite-box">
