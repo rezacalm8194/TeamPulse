@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1d519e7ec3';
+const TP_ASSET_V = 'tp73d75ad64d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -6154,7 +6154,7 @@ window.api = {
     add: (p)=>{
       const id=_nextId('staff');
       const paymentTiming=p.payment_timing==='start'?'start':'end';
-      _db.staff.push({id,name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||'',card_number:p.card_number||'',person_type:p.person_type||'personnel',work_mode:p.work_mode||'onsite',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,start_date:p.start_date||'',payment_timing:paymentTiming,note:p.note||'',created_at:new Date().toISOString()});
+      _db.staff.push({id,name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||'',card_number:p.card_number||'',person_type:p.person_type||'personnel',work_mode:p.work_mode||'onsite',...(p.todo_reviewer_id?{todo_reviewer_id:p.todo_reviewer_id}:{}),role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,start_date:p.start_date||'',payment_timing:paymentTiming,note:p.note||'',created_at:new Date().toISOString()});
       const totalSalary=(p.salary||0)+(p.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const repeatMonths = p.repeat_months ?? 1;
       if(totalSalary>0&&p.start_date&&repeatMonths>0){const[jy,jm,jd]=_jalaliParse(p.start_date);const firstDue=paymentTiming==='start'?[jy,jm,jd]:_addMonths(jy,jm,jd,repeatMonths);_db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:id,title:'پرداخت حقوق',due_date_jalali:_formatJalali(...firstDue),repeat_months:repeatMonths,amount:totalSalary,done:false,notified_levels:[],created_at:new Date().toISOString()});}
@@ -6168,6 +6168,7 @@ window.api = {
       Object.assign(s,{name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||s.email||'',card_number:p.card_number||'',person_type:p.person_type||s.person_type||'personnel',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,payment_timing:paymentTiming,note:p.note||''});
       if(p.start_date)s.start_date=p.start_date;
       if(p.work_mode)s.work_mode=p.work_mode;
+      if(p.todo_reviewer_id!==undefined)s.todo_reviewer_id=p.todo_reviewer_id||null;
       _stampStaffEdit(s);
       const totalSalary=(s.salary||0)+(s.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const er=_db.staff_reminders.find(r=>r.staff_id===s.id);
@@ -29482,8 +29483,9 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
             todo_id_high_water: _db?._todoIdHighWater || 0,
             staff_id: teamSession
               ? String(
-                  todoSnapshot?.assignee_id ||
-                  todoSnapshot?.staff_id ||
+                  // بررسی‌کننده کار همکار را می‌فرستد؛ شناسهٔ خودش باید برود، نه مسئول کار.
+                  (!_todoIsReviewer(todoSnapshot) && todoSnapshot?.assignee_id) ||
+                  (!_todoIsReviewer(todoSnapshot) && todoSnapshot?.staff_id) ||
                   (typeof _todoSessionStaff === 'function' && _todoSessionStaff()?.id) ||
                   teamSession.staffId ||
                   teamSession.staff_id ||
@@ -33745,9 +33747,27 @@ function _dedupeOpenTodos() {
   return removed;
 }
 
+// «بررسی همکار»: کاری که بررسی‌کننده یا تأیید مدیر دارد با تیک تمام نمی‌شود و منتظر می‌ماند.
+function _todoAwaitingReview(t) {
+  return !!t?.done && (t.status === 'pending_review' || t.status === 'pending_approval');
+}
+function _todoTickStatus(t, late) {
+  return t?.reviewer_id ? 'pending_review' : t?.requires_approval ? 'pending_approval' : (late ? 'late_completed' : 'completed');
+}
+function _todoClearReviewResult(t) {
+  // null و نه حذف: سرور هنگام بازکردن کار فیلدهای قبلی را نگه می‌دارد.
+  ['reviewed_at', 'reviewed_by', 'reviewed_by_name', 'approved_at', 'approved_by', 'returned_at', 'returned_by_name', 'return_reason']
+    .forEach(key => { if (key in t) t[key] = null; });
+}
+function _todoIsReviewer(t) {
+  if (!t?.reviewer_id || !_isTeamGuest() || _todoIsOwnAssigned(t)) return false;
+  const email = String(t.reviewer_email || '').trim().toLowerCase();
+  return _todoOwnStaffIds().has(String(t.reviewer_id)) || (!!email && email === _teamEmail());
+}
+
 function _createTodoOccurrenceRecord(t, status, completedAt = null) {
   const scheduledDate = _todoScheduledDate(t);
-  const isCompleted = status === 'completed' || status === 'late_completed';
+  const isCompleted = ['completed', 'late_completed', 'pending_review', 'pending_approval'].includes(status);
   const nowIso = completedAt || new Date().toISOString();
   const record = {
     ...t,
@@ -34057,6 +34077,7 @@ function _todoIsMineScope(t) {
 function _todoAssigneeLabel(t) {
   const staff = _todoTaskStaff(t);
   if (staff) return _todoStaffName(staff);
+  if (t.assignee_name && _todoIsReviewer(t)) return t.assignee_name;
   if (t.assignee_email) return t.assignee_email;
   return '';
 }

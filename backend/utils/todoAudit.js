@@ -18,6 +18,8 @@ const UPDATED_FIELD_READERS = {
   requires_report: todo => todo?.requires_report,
   requires_attachment: todo => todo?.requires_attachment,
   requires_approval: todo => todo?.requires_approval,
+  reviewer_id: todo => todo?.reviewer_id,
+  return_reason: todo => todo?.return_reason,
   staff_report: todo => todo?.staff_report,
   archived: todo => todo?.archived,
 };
