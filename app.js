@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe21d3da387';
+const TP_ASSET_V = 'tpa375bbb011';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1748,6 +1748,64 @@ function _stockNegativeWarning(moves) {
   setTimeout(() => showToast(msg, 'warning'), 1200);
 }
 
+// ── «مشتری خواست، نداشتیم» ─────────────────────────────────────────────
+// ردیف‌ها: { id, type_id | null, name, qty, date_jalali, note, removed?, created_at, updated_at }.
+// فقط «خرید با بودجه» از آن استفاده می‌کند؛ روی فروش، موجودی و گزارش‌ها اثری ندارد.
+// حذف = removed، نه پاک شدن ردیف؛ تا دستگاهی که نسخه قبلی را دارد آن را برنگرداند.
+function _canLogLostDemand() {
+  return !_teamAccessSession() || ['payments', 'families', 'students', 'suppliers'].some(key => _teamPerm(key));
+}
+
+function _saveLostDemand({ id = '', type_id = null, name = '', qty = 1, note = '' }) {
+  const now = new Date().toISOString();
+  const amount = _stockQty(qty);
+  if (!(amount > 0)) return null;
+  if (!Array.isArray(_db.lost_demand)) _db.lost_demand = [];
+  const old = id ? _db.lost_demand.find(row => row.id === id) : null;
+  const row = old || { id: 'ld' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), type_id,
+    name: String(name || '').trim().slice(0, 80), date_jalali: _stockToday(), note: String(note || '').trim().slice(0, 200), created_at: now };
+  Object.assign(row, { qty: amount, updated_at: now });
+  if (!old) _db.lost_demand.push(row);
+  _save(true, { urgent: true });
+  return row;
+}
+
+// دکمه کنار «موجودی کافی نیست» در فرم فاکتور و فروش. هر فرم باز، برای هر کالا یک ثبت دارد؛ با عوض شدن
+// تعداد همان ثبت اصلاح می‌شود، و فرم بعدی (مشتری بعدی) ثبت جدا می‌گیرد.
+const _shortageForms = new WeakMap();
+function _shortageLog() {
+  const form = document.getElementById('invoice-lines') || document.getElementById('np-svc-list');
+  if (!form) return null;
+  if (!_shortageForms.has(form)) _shortageForms.set(form, new Map());
+  return _shortageForms.get(form);
+}
+
+function _stockShortageHtml(pt, requestedQty) {
+  const hint = _stockHintHtml(pt, requestedQty);
+  const wanted = _stockParseQty(requestedQty);
+  if (!hint || !(wanted > 0) || !_canLogLostDemand()) return hint;
+  const missing = _stockQty(wanted - Math.max(0, _stockQty(pt.stock_qty)));
+  if (!(missing > 0)) return hint;
+  const logged = _shortageLog()?.get(String(pt.id));
+  return hint + (logged?.qty === missing
+    ? `<span class="stock-shortage is-done">✓ ${fa(missing)} عدد «نداشتیم» ثبت شد</span>`
+    : `<button type="button" class="stock-shortage" onclick="logShortage(${Number(pt.id)}, ${missing})">🙋 نداشتیم؛ ${fa(missing)} عدد ثبت شود</button>`);
+}
+
+async function logShortage(typeId, qty) {
+  const log = _shortageLog();
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (!log || !pt || log.busy) return;
+  log.busy = true;
+  try {
+    if (!await _ensureOptionalPart('lost_demand')) { showToast('ثبت نشد. اینترنت را بررسی کن و دوباره بزن.', 'error'); return; }
+    const row = _saveLostDemand({ id: log.get(String(typeId))?.id, type_id: pt.id, name: pt.label, qty });
+    if (row) log.set(String(typeId), { id: row.id, qty: row.qty });
+  } finally { log.busy = false; }
+  if (document.getElementById('invoice-lines')) refreshInvoiceTotals();
+  else _refreshNewPurchaseStockHints();
+}
+
 // ── فاز ۲ انبار: نشانگر موجودی در فرم فروش + ورود اکسل و انتقال از هلو ──
 function _stockParseQty(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
@@ -2390,6 +2448,7 @@ function _freshData() {
     package_types: [],
     stock_moves:[],
     sales_history:[],
+    lost_demand:[],
     families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
@@ -2463,7 +2522,7 @@ function _migrate(d) {
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
   ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','sales_history','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
+   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','lost_demand','sales_history','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
   if (!d.meta.staff_personnel_role_renamed_v1) {
     let renamed = false;
@@ -3319,7 +3378,7 @@ const _SYNC_ID_COLLECTION_KEYS = new Set([
   'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
-  'staff_role_entries','team_members','team_invites','package_types','staff_roles','sales_history',
+  'staff_role_entries','team_members','team_invites','package_types','staff_roles','lost_demand','sales_history',
   'goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
 ]);
 
@@ -9907,16 +9966,17 @@ async function _ensureDocumentParts(keys) {
   }
 }
 
-// فروش ماهانه واردشده از نرم‌افزار قبلی. حسابی که هنوز چنین بخشی روی سرور ندارد، آن را در پاسخ
-// نمی‌گیرد؛ اگر «بارشده» علامت نخورد، اولین ورود هیچ‌وقت همگام نمی‌شود.
-async function _ensureSalesHistory() {
-  await _ensureDocumentParts(['sales_history']);
-  if (!_tpPartLoaded('sales_history') && window._tpAvailableParts?.has('sales_history') === false) {
-    window._tpLoadedParts.add('sales_history');
+// بخش‌های اختیاری (فروش واردشده، درخواست‌های بی‌جواب). حسابی که هنوز چنین بخشی روی سرور ندارد، آن را
+// در پاسخ نمی‌گیرد؛ اگر «بارشده» علامت نخورد، اولین ثبت هیچ‌وقت همگام نمی‌شود.
+async function _ensureOptionalPart(key) {
+  await _ensureDocumentParts([key]);
+  if (!_tpPartLoaded(key) && window._tpAvailableParts?.has(key) === false) {
+    window._tpLoadedParts.add(key);
     _persistPartLoadState();
   }
-  return _tpPartLoaded('sales_history');
+  return _tpPartLoaded(key);
 }
+function _ensureSalesHistory() { return _ensureOptionalPart('sales_history'); }
 
 const TODO_SERVER_PAGE_SIZE = 200;
 window._tpTodoPaging = window._tpTodoPaging || {
@@ -15614,7 +15674,7 @@ function _refreshNewPurchaseStockHints() {
     if (!slot) return;
     const pt = (_db?.package_types || []).find(t => String(t.id) === String(row.dataset.typeId));
     const checked = !!row.querySelector('.np-svc-cb')?.checked;
-    const html = _stockHintHtml(pt, checked ? row.querySelector('.np-svc-qty')?.value : null);
+    const html = _stockShortageHtml(pt, checked ? row.querySelector('.np-svc-qty')?.value : null);
     if (slot.innerHTML !== html) slot.innerHTML = html;
   });
 }
@@ -28596,7 +28656,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
   const collections = [
     'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
     'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-    'instructions','guide_categories','guide_items','case_forms','todos','sales_history',
+    'instructions','guide_categories','guide_items','case_forms','todos','lost_demand','sales_history',
     'goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
   const merged = ownerData;
@@ -28662,7 +28722,8 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
       });
     const allowLocal = !options.teamSafe || key === 'todos' ||
       (_teamCanWriteOwnerStudents() && _TEAM_STUDENT_PENDING_KEYS.includes(key)) ||
-      (key === 'instructions' && typeof _teamCan === 'function' && _teamCan('instructions'));
+      (key === 'instructions' && typeof _teamCan === 'function' && _teamCan('instructions')) ||
+      (key === 'lost_demand' && typeof _canLogLostDemand === 'function' && _canLogLostDemand());
     if (!allowLocal || !localArr.length) {
       merged[key] = serverArr;
       return;
@@ -41964,7 +42025,7 @@ function _renderInvoiceStockHints(draft, fieldsets) {
   (draft?.lines || []).forEach((row, i) => {
     const slot = fieldsets?.[i]?.querySelector?.('.invoice-line-stock');
     if (!slot) return;
-    const html = _stockHintHtml(types.get(String(row.type_id || '')), row.quantity);
+    const html = _stockShortageHtml(types.get(String(row.type_id || '')), row.quantity);
     if (slot.innerHTML !== html) slot.innerHTML = html;
     slot.hidden = !html;
   });
