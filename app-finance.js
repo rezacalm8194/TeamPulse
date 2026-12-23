@@ -2680,6 +2680,7 @@ async function saveGeneralPayment() {
   if (currentPage === 'dashboard') await renderDashboard();
   else await renderPayments();
 }
+saveGeneralPayment = _tpOncePerForm(saveGeneralPayment);
 
 // ════════════════════════════════════════════════════════════════════════════
 // PAYMENTS PAGE

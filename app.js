@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp5356ae778f';
+const TP_ASSET_V = 'tp82a39798fe';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -16461,6 +16461,7 @@ async function savePayment(studentId) {
   else if (currentPage === 'students') await renderStudents();
   else await renderPage();
 }
+savePayment = _tpOncePerForm(savePayment);
 
 // ════════════════════════════════════════════════════════════════════════════
 // PAYMENTS LIST HELPERS (page UI lives in app-finance.js)
@@ -24786,6 +24787,26 @@ async function deleteKeyEvent(id, studentId, displayName) {
 }
 
 // ── Modal helpers ─────────────────────────────────────────────────────────────
+// با اینترنت کند، پنجره تا پایان همگام‌سازی باز می‌ماند و ضربه دوم روی «ثبت» یک رکورد تکراری می‌ساخت.
+// قفل روی خود همان پنجره است، پس فرم تازه‌ای که بعد باز شود قفل نیست.
+function _tpOncePerForm(save) {
+  return async function (...args) {
+    const form = document.getElementById('modal-overlay');
+    if (!form) return save.apply(this, args);
+    if (form._tpSaving) return;
+    form._tpSaving = true;
+    const buttons = [...form.querySelectorAll('.modal-actions .btn-primary')].filter(btn => !btn.disabled);
+    const labels = buttons.map(btn => btn.innerHTML);
+    buttons.forEach(btn => { btn.disabled = true; btn.textContent = 'در حال ثبت…'; });
+    try {
+      return await save.apply(this, args);
+    } finally {
+      form._tpSaving = false;
+      buttons.forEach((btn, i) => { btn.disabled = false; btn.innerHTML = labels[i]; });
+    }
+  };
+}
+
 function openModal(title, body, actions = [], opts = {}) {
   closeDatePicker();
   // بستن کیبورد iOS اگه از قبل یه input/textarea دیگه فوکوس داشت
@@ -24947,7 +24968,7 @@ async function shiftRequest(action, staff, payload = {}) {
   if (url !== path()) throw Error('فضای کاری تغییر کرده است');
   if (res.status===422) {
     const {error}=await res.json();
-    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
+    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',finishBefore:'پایان باید بعد از شروع باشد',finishFuture:'ساعت پایان هنوز نرسیده است',finishLong:'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
   }
   if (!res.ok) throw Error(({403:'دسترسی ندارید یا حساب به پرسنل متصل نیست',409:'وضعیت فعالیت تغییر کرده است. فهرست را دوباره باز کنید.',400:'نوع فایل یا مشخصات گزارش معتبر نیست',413:'حجم فایل زیاد است'})[res.status] || 'ارتباط با سرور برقرار نشد');
   return res.json();
@@ -24956,7 +24977,100 @@ async function shiftRequest(action, staff, payload = {}) {
 function shiftLabel(row) {
   const status = {pending:'در انتظار بررسی',approved:'تأیید شده',rejected:'رد شده'}[row.decision];
   const stamp = date => new Date(date).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'});
-  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) : '');
+  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) + (row.corrected ? ' (اصلاح مدیر)' : '') : '');
+}
+
+const SHIFT_LONG_MINUTES = 16 * 60;
+
+function shiftDay(row) {
+  const day = _jalaliFromInstant(row.started);
+  return day ? _formatJalali(...day) : '';
+}
+
+function shiftMinutes(row) {
+  return row.finished ? Math.max(0, Math.floor((Date.parse(row.finished) - Date.parse(row.started)) / 60000)) : 0;
+}
+
+function shiftDuration(minutes) {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h ? fa(h) + ' ساعت' : '', m || !h ? fa(m) + ' دقیقه' : ''].filter(Boolean).join(' و ');
+}
+
+// The instant of a wall-clock time (HH:MM in the account's time zone), `days` after the start day.
+function shiftFinishAt(started, time, days) {
+  const [, h, m] = /^(\d{2}):(\d{2})/.exec(time || '') || [];
+  if (h == null) return null;
+  const start = Date.parse(started);
+  const from = _timeZoneParts(new Date(start));
+  const wanted = Date.UTC(from.year, from.month - 1, from.day + days, +h, +m);
+  let at = start;
+  // Second pass covers a clock change between start and finish.
+  for (let i = 0; i < 2; i++) {
+    const p = _timeZoneParts(new Date(at));
+    at += wanted - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  }
+  return new Date(Math.floor(at / 60000) * 60000).toISOString();
+}
+
+function shiftFinishError(started, finished) {
+  if (!finished) return 'ساعت پایان را وارد کنید';
+  const length = Date.parse(finished) - Date.parse(started);
+  if (length <= 0) return 'پایان باید بعد از شروع باشد. اگر کار بعد از نیمه‌شب تمام شده، «روز بعد» را انتخاب کنید';
+  if (Date.parse(finished) > Date.now()) return 'ساعت پایان هنوز نرسیده است';
+  if (length > 24 * 3600000) return 'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد';
+  return '';
+}
+
+// A shift belongs to the day and month it started in, even when it ends after midnight.
+// Only approved and finished shifts count toward the total the manager pays by.
+function shiftMonthSummary(rows, ym) {
+  const month = rows.filter(row => DateService.inMonth(shiftDay(row), ym));
+  const approved = month.filter(row => row.decision === 'approved');
+  const pending = month.filter(row => row.decision === 'pending');
+  const sum = list => list.reduce((total, row) => total + shiftMinutes(row), 0);
+  return {
+    rows: month,
+    days: new Set(approved.map(shiftDay)).size,
+    minutes: sum(approved),
+    pending: pending.length,
+    pendingMinutes: sum(pending),
+    open: month.filter(row => row.decision !== 'rejected' && !row.finished).length,
+    long: approved.filter(row => shiftMinutes(row) > SHIFT_LONG_MINUTES).length,
+  };
+}
+
+function shiftMonthNotes(sum) {
+  return [
+    sum.pending ? fa(sum.pending) + ' شروع در انتظار بررسی شماست' + (sum.pendingMinutes ? ' (' + shiftDuration(sum.pendingMinutes) + ')' : '') + ' و در جمع نیامده' : '',
+    sum.open ? fa(sum.open) + ' فعالیت پایان ندارد و ساعتش حساب نشده' : '',
+    sum.long ? fa(sum.long) + ' فعالیت بیش از ۱۶ ساعت است؛ شاید پایان دیر ثبت شده باشد' : '',
+  ].filter(Boolean);
+}
+
+// The list comes newest first in pages of 20: read on only until the month is covered.
+async function loadShiftMonth(staff, ym, cache = { rows: [], more: true }) {
+  const key = month => month ? month.y * 12 + month.m : 0;
+  while (cache.more) {
+    const last = cache.rows.at(-1);
+    if (last && key(DateService.monthOf(shiftDay(last))) < key(ym)) break;
+    const page = await shiftRequest('list', staff, { before: last?.id });
+    cache.rows.push(...page.rows);
+    cache.more = page.more && page.rows.length > 0;
+  }
+  return shiftMonthSummary(cache.rows, ym);
+}
+
+// One line of worked hours in the salary windows; silent when nothing is recorded.
+async function showSalaryHours(staffId, ym) {
+  const box = document.getElementById('salary-hours');
+  if (!box || _isTeamGuest()) return;
+  const wanted = box.dataset.month = DateService.monthKey(ym);
+  box.textContent = '';
+  try {
+    const sum = await loadShiftMonth(staffId, ym);
+    if (!box.isConnected || box.dataset.month !== wanted || !sum.rows.length) return;
+    box.innerHTML = `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;line-height:1.9"><div>🕒 کارکرد تأییدشده ${DateService.monthLabel(ym)}: <b>${fa(sum.days)} روز · ${shiftDuration(sum.minutes)}</b></div>${shiftMonthNotes(sum).map(note => `<div style="color:var(--amber)">${note}</div>`).join('')}</div>`;
+  } catch { /* The payment window must work without the attendance report. */ }
 }
 
 async function refreshStaffShifts() {
@@ -25000,6 +25114,11 @@ function shiftPicture(source) {
   canvas.height = Math.round(h*scale);
   canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
   return canvas.toDataURL('image/jpeg',0.78);
+}
+
+function shiftFacesHtml(compare) {
+  const figure = (id, label) => `<figure style="margin:0;min-width:0;text-align:center"><img id="${id}" alt="${label}" style="display:block;width:100%;height:${compare?'240px':'auto'};max-height:300px;object-fit:contain;border-radius:12px;background:var(--bg3)"><figcaption style="font-size:12px;color:var(--text2)">${label}</figcaption></figure>`;
+  return `<div style="display:grid;grid-template-columns:repeat(${compare?2:1},minmax(0,1fr));gap:10px">${compare?figure('shift-portrait','عکس پروفایل'):''}${figure('shift-selfie','عکس شروع فعالیت')}</div>`;
 }
 
 async function saveStaffProfilePhoto(staffId, input) {
@@ -25061,11 +25180,65 @@ async function openStaffShifts(staff, before) {
     if (!guest) refreshStaffShifts();
     if (root.isConnected) back();
   }
-  async function detail(id) {
-    const row = await shiftRequest('detail',staff,{id});
+  async function report(ym, cache) {
+    const sum = await loadShiftMonth(staff, ym, cache);
     if (!root.isConnected) return;
-    root.innerHTML='<strong>'+shiftLabel(row)+'</strong><img alt="تصویر شروع فعالیت" style="width:100%;max-height:300px;object-fit:contain;border-radius:12px"><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
-    root.querySelector('img').src=row.selfie;
+    const stat = (label, value) => `<div style="background:var(--bg3);border-radius:12px;padding:12px;text-align:center"><div style="font-size:12px;color:var(--text2)">${label}</div><strong>${value}</strong></div>`;
+    root.innerHTML = `<strong>ساعت کار ${DateService.monthLabel(ym)}</strong>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${stat('روز حضور',fa(sum.days))}${stat('جمع ساعت تأییدشده',shiftDuration(sum.minutes))}</div>
+      ${shiftMonthNotes(sum).map(note=>`<small style="color:var(--amber)">${note}</small>`).join('')}
+      ${sum.rows.length?'':'<div style="color:var(--text2)">در این ماه فعالیتی ثبت نشده است.</div>'}`;
+    for (const row of sum.rows) {
+      const time = date => { const p=_timeZoneParts(new Date(date)); return fa(String(p.hour).padStart(2,'0'))+':'+fa(String(p.minute).padStart(2,'0')); };
+      const state = {pending:' · در انتظار بررسی',rejected:' · رد شده'}[row.decision] || '';
+      button(`${DateService.dayMonth(shiftDay(row))} · ${row.finished?`از ${time(row.started)} تا ${time(row.finished)} · ${shiftDuration(shiftMinutes(row))}${row.corrected?' · اصلاح مدیر':''}`:`از ${time(row.started)} · بدون پایان`}${state}`,()=>detail(row.id,()=>report(ym)));
+    }
+    button('ماه قبل',()=>report(DateService.shiftMonth(ym,-1),cache));
+    if (!DateService.sameMonth(ym,DateService.currentMonth())) button('ماه بعد',()=>report(DateService.shiftMonth(ym,1),cache));
+    button('بازگشت به فعالیت‌ها',back);
+  }
+  function correctFinish(row, goBack) {
+    const clock = date => { const p=_timeZoneParts(new Date(date)); return String(p.hour).padStart(2,'0')+':'+String(p.minute).padStart(2,'0'); };
+    const nextDay = !!row.finished && shiftDay(row)!==shiftDay({started:row.finished});
+    root.innerHTML=`<strong>${shiftLabel(row)}</strong>
+      <label>ساعت پایان<input class="form-input" id="shift-end-time" type="time" dir="ltr" value="${row.finished?clock(row.finished):''}"></label>
+      <label>روز پایان<select class="form-input" id="shift-end-day"><option value="0">همان روز شروع</option><option value="1"${nextDay?' selected':''}>روز بعد</option></select></label>
+      <div id="shift-end-info" role="status" style="color:var(--text2)"></div>
+      <small style="color:var(--text2)">ساعتی که پرسنل ثبت کرده نگه داشته می‌شود و خودش هم می‌بیند که مدیر آن را اصلاح کرده است.</small>`;
+    const at = () => shiftFinishAt(row.started,find('shift-end-time').value,Number(find('shift-end-day').value));
+    const preview = () => {
+      const finished=at();
+      find('shift-end-info').textContent=finished?(shiftFinishError(row.started,finished)||'مدت کار: '+shiftDuration(shiftMinutes({started:row.started,finished}))):'';
+    };
+    find('shift-end-time').oninput=find('shift-end-day').onchange=preview;
+    preview();
+    button('ذخیره ساعت پایان',async()=>{
+      const finished=at();
+      const error=shiftFinishError(row.started,finished);
+      if(error) throw Error(error);
+      await shiftRequest('setFinish',staff,{id:row.id,finished});
+      showToast('ساعت پایان ذخیره شد ✓','success');
+      refreshStaffShifts();
+      if(root.isConnected) await detail(row.id,goBack);
+    },true);
+    button('انصراف',()=>detail(row.id,goBack));
+  }
+  async function detail(id, goBack=back) {
+    // The comparison is only a help for the manager; without it the review still opens.
+    const [row, portrait] = await Promise.all([
+      shiftRequest('detail',staff,{id}),
+      guest ? null : shiftRequest('overview').then(({rows})=>rows.find(r=>String(r.staff)===String(staff))?.photo||'').catch(()=>null),
+    ]);
+    if (!root.isConnected) return;
+    root.innerHTML='<strong>'+shiftLabel(row)+'</strong><div id="shift-faces"></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
+    find('shift-faces').innerHTML=shiftFacesHtml(!!portrait);
+    if (row.corrected) find('shift-faces').insertAdjacentHTML('beforebegin','<small style="color:var(--amber)">ساعت پایان را مدیر اصلاح کرده است. '+(row.finished_original?'پایان ثبت‌شده پرسنل: '+DateService.fromInstantTime(row.finished_original):'پرسنل پایان ثبت نکرده بود.')+'</small>');
+    find('shift-selfie').src=row.selfie;
+    if (portrait) find('shift-portrait').src=portrait;
+    else if (portrait==='') {
+      find('shift-faces').insertAdjacentHTML('beforeend','<small style="color:var(--text2)">عکس پروفایل این پرسنل ثبت نشده است. با ثبت آن، اینجا کنار عکس شروع دیده می‌شود.</small>');
+      button('ثبت عکس پروفایل',()=>openStaffModal(Number(staff)));
+    }
     for (const file of JSON.parse(row.evidence||'[]')) {
       const el = document.createElement(file.data.startsWith('data:image/')?'img':file.data.startsWith('data:audio/')?'audio':'a');
       el.style.cssText='max-width:100%;border-radius:8px';
@@ -25084,7 +25257,8 @@ async function openStaffShifts(staff, before) {
       button('تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
       button('رد شروع',async()=>{if(await tpConfirm('شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
     }
-    button('بازگشت به فعالیت‌ها',back);
+    if (!guest && row.decision!=='rejected') button(row.finished?'اصلاح ساعت پایان':'ثبت پایان به‌جای پرسنل',()=>correctFinish(row,goBack));
+    button(goBack===back?'بازگشت به فعالیت‌ها':'بازگشت به گزارش ماه',goBack);
   }
   async function camera() {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('دوربین در این مرورگر در دسترس نیست');
@@ -25202,6 +25376,7 @@ async function openStaffShifts(staff, before) {
         },true);
       }
     }
+    if(!guest && rows.length) button('گزارش ساعت کار ماه',()=>report(DateService.currentMonth(),{rows:[],more:true}),true);
     root.append(rows.length?'سوابق و گزارش‌ها':'هنوز فعالیتی ثبت نشده است');
     rows.forEach(row=>button(shiftLabel(row),()=>detail(row.id)));
     if(more) button('فعالیت‌های قدیمی‌تر',()=>openStaffShifts(staff,rows.at(-1).id));

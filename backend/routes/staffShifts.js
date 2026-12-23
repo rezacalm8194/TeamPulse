@@ -21,6 +21,11 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
     id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT, staff TEXT, member TEXT,
     started TEXT, selfie TEXT, decision TEXT DEFAULT 'pending', reviewed TEXT,
     finished TEXT, report TEXT, evidence TEXT)`).run();
+  const columns = db.prepare('PRAGMA table_info(staff_shifts)').all().map(c => c.name);
+  // corrected: when the manager last set the end; finished_original: what the staff member had recorded.
+  for (const name of ['corrected','finished_original']) {
+    if (!columns.includes(name)) db.prepare(`ALTER TABLE staff_shifts ADD COLUMN ${name} TEXT`).run();
+  }
   db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS one_active_shift ON staff_shifts(space,staff) WHERE finished IS NULL AND decision!='rejected'").run();
   db.prepare('CREATE INDEX IF NOT EXISTS staff_shift_history ON staff_shifts(space,staff,id)').run();
 
@@ -53,7 +58,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       if (!owner && (!grant?.staffId || String(grant.staffId) !== sid)) return deny();
       if (owner && action === 'overview') {
         const rows = db.prepare('SELECT staff,photo FROM staff_portraits WHERE space=?').all(space);
-        const latest = db.prepare('SELECT staff,started,finished,decision FROM staff_shifts WHERE id IN (SELECT MAX(id) FROM staff_shifts WHERE space=? GROUP BY staff)').all(space);
+        const latest = db.prepare('SELECT staff,started,finished,decision,corrected FROM staff_shifts WHERE id IN (SELECT MAX(id) FROM staff_shifts WHERE space=? GROUP BY staff)').all(space);
         return res.json({ rows, latest });
       }
       if (!sid) return invalid();
@@ -69,7 +74,7 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
         return ok(db.prepare('INSERT OR REPLACE INTO staff_portraits(space,staff,photo) VALUES(?,?,?)').run(space,sid,photo));
       }
       if (action === 'list') {
-        const rows = db.prepare('SELECT id,started,decision,finished,reviewed FROM staff_shifts WHERE space=? AND staff=? AND (?=1 OR member=?) AND id<? ORDER BY id DESC LIMIT 21')
+        const rows = db.prepare('SELECT id,started,decision,finished,reviewed,corrected FROM staff_shifts WHERE space=? AND staff=? AND (?=1 OR member=?) AND id<? ORDER BY id DESC LIMIT 21')
           .all(space,sid,Number(owner),member,Number(before)||Number.MAX_SAFE_INTEGER);
         return res.json({rows:rows.slice(0,20),more:rows.length>20});
       }
@@ -82,11 +87,23 @@ module.exports = (router, { db, auth, resolveWorkspace, canAccessWorkspace, getT
       }
       if (!Number.isSafeInteger(id)) return invalid();
       if (action === 'detail') {
-        const row = db.prepare('SELECT id,started,selfie,decision,reviewed,finished,report,evidence FROM staff_shifts WHERE space=? AND staff=? AND id=? AND (?=1 OR member=?)').get(space,sid,id,Number(owner),member);
+        const row = db.prepare('SELECT id,started,selfie,decision,reviewed,finished,report,evidence,corrected,finished_original FROM staff_shifts WHERE space=? AND staff=? AND id=? AND (?=1 OR member=?)').get(space,sid,id,Number(owner),member);
         return row ? res.json(row) : deny();
       }
       if (owner && action === 'review' && ['approved','rejected'].includes(decision)) {
         return ok(db.prepare("UPDATE staff_shifts SET decision=?,reviewed=? WHERE space=? AND staff=? AND id=? AND decision='pending'").run(decision,now,space,sid,id));
+      }
+      if (owner && action === 'setFinish') {
+        const end = typeof req.body.finished === 'string' ? Date.parse(req.body.finished) : NaN;
+        if (!Number.isFinite(end)) return invalid();
+        const row = db.prepare("SELECT started,finished FROM staff_shifts WHERE space=? AND staff=? AND id=? AND decision!='rejected'").get(space,sid,id);
+        if (!row) return res.sendStatus(409);
+        const length = end-Date.parse(row.started);
+        const error = length<=0 ? 'finishBefore' : end>Date.now() ? 'finishFuture' : length>24*3600000 ? 'finishLong' : '';
+        if (error) return res.status(422).json({error});
+        // The first correction keeps the staff member's own time; later ones must not replace it.
+        return ok(db.prepare("UPDATE staff_shifts SET finished_original=CASE WHEN corrected IS NULL THEN finished ELSE finished_original END, finished=?, corrected=? WHERE space=? AND staff=? AND id=? AND decision!='rejected'")
+          .run(new Date(end).toISOString(),now,space,sid,id));
       }
       if (!owner && action === 'finish') {
         if (typeof report !== 'string' || report.length>4000 || !Array.isArray(evidence) || evidence.length>3 || (!report.trim() && !evidence.length)) return invalid();

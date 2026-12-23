@@ -2129,6 +2129,7 @@ async function saveSupplierPurchase(purchaseId) {
   else if (currentPage === 'payments' && _paymentsTab === 'cheques') await renderPayments();
   else if (typeof renderPage === 'function') await renderPage();
 }
+saveSupplierPurchase = _tpOncePerForm(saveSupplierPurchase);
 
 async function deleteSupplierPurchase(id) {
   if (!id) return;
@@ -2287,6 +2288,7 @@ async function saveSupplierPayment(expenseId) {
   else if (currentPage === 'payments' && _paymentsTab === 'cheques') await renderPayments();
   else if (typeof renderPage === 'function') await renderPage();
 }
+saveSupplierPayment = _tpOncePerForm(saveSupplierPayment);
 
 async function deleteSupplierPayment(id) {
   if (!id) return;
@@ -2607,6 +2609,7 @@ async function saveSupplierForm(id) {
   if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
   else if (typeof renderPage === 'function') await renderPage();
 }
+saveSupplierForm = _tpOncePerForm(saveSupplierForm);
 // ── انبار و موجودی (فاز ۱) ─────────────────────────────────────────────
 var _suppliersStockFilter = 'all';
 
