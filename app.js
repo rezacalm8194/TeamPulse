@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpdf1031b5e1';
+const TP_ASSET_V = 'tpe21d3da387';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -2389,6 +2389,7 @@ function _freshData() {
     meta: {...DEFAULT_META},
     package_types: [],
     stock_moves:[],
+    sales_history:[],
     families:[], students:[], packages:[], payments:[], purchases:[], invoices:[], sessions:[], expenses:[], expense_reminders:[], financial_accounts:[], account_transfers:[], fiscal_year_closings:[], financial_budgets:[],
     wallet_tx:[], reminders:[], key_events:[], topics:[],
     staff_roles:[{id:1,label:'طراحی کاور'}],
@@ -2462,7 +2463,7 @@ function _migrate(d) {
   d._deletedItems = d._deletedItems && typeof d._deletedItems === 'object' ? d._deletedItems : {};
   ['families','students','packages','payments','purchases','invoices','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders','key_events','topics',
    'staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
+   'instructions','guide_categories','guide_items','case_forms','todos','staff_role_entries','team_members','team_invites','sales_history','stock_moves'].forEach(k=>{if(!d[k])d[k]=[];});
   d.staff_roles = d.staff_roles?.length ? d.staff_roles : [{id:1,label:'طراحی کاور'}];
   if (!d.meta.staff_personnel_role_renamed_v1) {
     let renamed = false;
@@ -3318,7 +3319,7 @@ const _SYNC_ID_COLLECTION_KEYS = new Set([
   'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
-  'staff_role_entries','team_members','team_invites','package_types','staff_roles',
+  'staff_role_entries','team_members','team_invites','package_types','staff_roles','sales_history',
   'goals','goal_achievements','habits','habit_logs','todo_history','todo_calendar_events','stock_moves'
 ]);
 
@@ -9904,6 +9905,17 @@ async function _ensureDocumentParts(keys) {
     console.warn('[TeamPulse] part load failed:', e.message);
     return false;
   }
+}
+
+// فروش ماهانه واردشده از نرم‌افزار قبلی. حسابی که هنوز چنین بخشی روی سرور ندارد، آن را در پاسخ
+// نمی‌گیرد؛ اگر «بارشده» علامت نخورد، اولین ورود هیچ‌وقت همگام نمی‌شود.
+async function _ensureSalesHistory() {
+  await _ensureDocumentParts(['sales_history']);
+  if (!_tpPartLoaded('sales_history') && window._tpAvailableParts?.has('sales_history') === false) {
+    window._tpLoadedParts.add('sales_history');
+    _persistPartLoadState();
+  }
+  return _tpPartLoaded('sales_history');
 }
 
 const TODO_SERVER_PAGE_SIZE = 200;
@@ -28584,7 +28596,7 @@ function _mergeLocalPendingChangesIntoOwnerData(localBeforeLoad, ownerData, opti
   const collections = [
     'students','packages','payments','sessions','expenses','expense_reminders','financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','families','wallet_tx','reminders','key_events','topics',
     'staff_roles','staff','staff_payments','staff_reminders','staff_adjustments','staff_monthly',
-    'instructions','guide_categories','guide_items','case_forms','todos',
+    'instructions','guide_categories','guide_items','case_forms','todos','sales_history',
     'goals','goal_achievements','habits','habit_logs','stock_moves'
   ];
   const merged = ownerData;

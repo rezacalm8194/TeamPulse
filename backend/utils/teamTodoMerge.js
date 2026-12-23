@@ -254,6 +254,8 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   suppliers: ['suppliers', 'dashboard'],
   supplier_payments: ['suppliers', 'dashboard'],
   stock_moves: ['suppliers', 'dashboard'],
+  // Imported monthly quantities per product; used only by «خرید با بودجه».
+  sales_history: CUSTOMER_FINANCE_READ,
   instructions: ['instructions'],
   goal_achievements: ['goals'],
   habit_logs: ['habits'],
