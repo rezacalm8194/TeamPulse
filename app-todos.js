@@ -493,6 +493,7 @@ async function _saveQuickStaffChecklist(staffId) {
       requires_report: requiresReport,
       requires_attachment:'none',
       requires_approval:false,
+      ..._todoReviewerFields(staff.id),
       owner_id: _todoActiveOwnerId() || 'local-owner',
       created_by: _sbUser?.id || 'local-owner',
       created_by_name: _sbUser?.name || '',
@@ -951,9 +952,9 @@ function _todoInRange(t, range, from, to) {
 function _todoPerf(tasks) {
   const todayKey = _jalaliToday();
   const planned = tasks.length;
-  const done = tasks.filter(t => t.done).length;
+  const done = tasks.filter(t => t.done && !_todoAwaitingReview(t)).length;
   const overdue = tasks.filter(t => !t.done && _todoScheduledDate(t) && _jalaliKey(_todoScheduledDate(t)) < todayKey).length;
-  const late = tasks.filter(t => t.done && _todoScheduledDate(t) && _todoDoneDayKey(t) > _jalaliKey(_todoScheduledDate(t))).length;
+  const late = tasks.filter(t => t.done && !_todoAwaitingReview(t) && _todoScheduledDate(t) && _todoDoneDayKey(t) > _jalaliKey(_todoScheduledDate(t))).length;
   const onTime = done - late;
   const activeDays = new Set(tasks
     .filter(t => t.done_at || t.completed_at)
@@ -1071,7 +1072,7 @@ function _todoStaffLiveSig() {
     status: _todoStaffFilter.status,
     todos: (_db.todos || []).map(t => [
       t.id, t.done ? 1 : 0, t.archived ? 1 : 0, t.title || '', t.date_jalali || '',
-      t.assignee_id || t.staff_id || '', t.main_today_rank || 0, t.updated_at || '', t.done_at || ''
+      t.assignee_id || t.staff_id || '', t.main_today_rank || 0, t.updated_at || '', t.done_at || '', t.status || ''
     ])
   });
 }
@@ -1088,6 +1089,8 @@ function _patchTodoStaffLive() {
   if (list.dataset.sig === sig) return;
   list.dataset.sig = sig;
   list.innerHTML = _todoStaffFilteredListHtml();
+  const reviewBox = document.getElementById('todo-review-box');
+  if (reviewBox) reviewBox.innerHTML = _todoReviewBoxHtml();
   if (chips) chips.innerHTML = _todoStaffChipsHtml();
 }
 
@@ -1101,6 +1104,7 @@ function _todoStaffDashboardHtml() {
       <button type="button" class="btn btn-primary btn-sm" onclick="_openQuickStaffChecklistFromFilter()">+ کار پرسنل</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="_openStaffTodoReport('${String(_todoStaffFilter.staffId || 'all')}')">گزارش</button>
     </div>
+    <div id="todo-review-box">${_todoReviewBoxHtml()}</div>
     <div class="todo-staff-chips" id="todo-staff-chips">${_todoStaffChipsHtml()}</div>
     <div class="todo-staff-filters">
       <select class="form-input" onchange="_tpTodoStaffField('range',this)">
@@ -1211,6 +1215,7 @@ function _todoStaffTaskRow(t, todayKey = _jalaliToday()) {
     <div class="todo-row-body" onclick="${canEdit ? `openEditTodo(${t.id})` : `_openTodoReadonly(${t.id})`}">
       <span data-todo-title class="todo-row-title">${_seq ? `<span class="tp-prio-num" title="اولویت ${fa(_seq)} امروز">${fa(_seq)}</span> ` : ''}${escapeHtml(t.title || 'بدون عنوان')}</span>${subBadge}
       <span class="todo-row-sub">${meta}</span>
+      ${_todoReviewChipHtml(t)}${_todoReturnNoteHtml(t)}
       ${_todoFeedbackHtml(t)}
     </div>
     <div class="row-menu" onclick="event.stopPropagation()">
@@ -1568,7 +1573,9 @@ function _todoStaffReportGroups(staffId, bounds) {
   source.forEach(t => {
     if (!t._snapshot && !t._occurrence && !t.archived) _todoStaffReportEnsureGroup(groups, t);
   });
-  _uniqueTodoStaffDoneItems(source.filter(t => t.done && _todoStaffReportInRange(t, bounds))).forEach(t => {
+  // کار منتظر تأیید هنوز «انجام‌شده» حساب نمی‌شود.
+  const waiting = source.filter(t => _todoAwaitingReview(t) && _todoStaffReportInRange(t, bounds));
+  _uniqueTodoStaffDoneItems(source.filter(t => t.done && !_todoAwaitingReview(t) && _todoStaffReportInRange(t, bounds))).forEach(t => {
     _todoStaffReportEnsureGroup(groups, t).ticks.push(t);
   });
   _uniqueTodoStaffDoneItems(source.filter(t => t.done && String(t.staff_report || '').trim() && _todoStaffReportInRange(t, bounds))).forEach(t => {
@@ -1580,10 +1587,11 @@ function _todoStaffReportGroups(staffId, bounds) {
   groups.forEach(g => {
     g.ticks.sort(sortByWhen);
     g.reports.sort(sortByWhen);
+    g.waitingDates = new Set(waiting.filter(t => _todoStaffReportGroupKey(t) === g.key).map(_todoStaffReportTickDate).filter(Boolean));
     const sample = g.template || g.ticks[0] || g.reports[0];
     const expected = sample && (sample.repeat && sample.repeat !== 'none')
       ? _todoStaffReportExpectedDates(sample, bounds, g.ticks)
-      : [...new Set(g.ticks.map(_todoStaffReportTickDate).filter(Boolean))].sort((a, b) => _jalaliKey(a) - _jalaliKey(b));
+      : [...new Set([...g.ticks.map(_todoStaffReportTickDate).filter(Boolean), ...g.waitingDates])].sort((a, b) => _jalaliKey(a) - _jalaliKey(b));
     const expectedPast = expected.filter(d => _jalaliKey(d) <= todayK);
     const byDate = new Map();
     g.ticks.forEach(t => {
@@ -1636,6 +1644,7 @@ function _todoStaffReportTickKind(g, dateStr) {
     const late = _todoScheduledDate(t) && _todoDoneDayKey(t) > _jalaliKey(_todoScheduledDate(t));
     return late ? 'late' : 'done';
   }
+  if (g.waitingDates?.has(dateStr)) return 'review';
   if (k > todayK) return 'future';
   return 'missed';
 }
@@ -1654,7 +1663,7 @@ function _todoStaffReportTickPanelHtml(g, dateStr) {
   const t = g.byDate.get(dateStr);
   const kind = _todoStaffReportTickKind(g, dateStr);
   const when = DateService.disp(dateStr);
-  const status = kind === 'done' ? 'انجام شده' : kind === 'late' ? 'انجام‌شده با تأخیر' : kind === 'future' ? 'هنوز نرسیده' : 'انجام نشده';
+  const status = kind === 'done' ? 'انجام شده' : kind === 'late' ? 'انجام‌شده با تأخیر' : kind === 'review' ? 'منتظر تأیید' : kind === 'future' ? 'هنوز نرسیده' : 'انجام نشده';
   const report = t && String(t.staff_report || '').trim();
   const file = t?.report_attachment_name ? `<div class="todo-staff-report-file">پیوست: ${escapeHtml(t.report_attachment_name)}</div>` : '';
   return `<div class="todo-staff-report-tick-panel" id="staff-report-tick-panel">
@@ -3219,7 +3228,7 @@ function _todoCalendarStats(tasks, weekCells) {
   const weekKeys = new Set((weekCells || []).map(d => _jalaliKey(_formatJalali(d[0],d[1],d[2]))));
   const active = tasks.filter(t => !t.done).length;
   const todayTasks = tasks.filter(t => t.date_jalali === today);
-  const done = tasks.filter(t => t.done).length;
+  const done = tasks.filter(t => t.done && !_todoAwaitingReview(t)).length;
   const overdue = tasks.filter(t => !t.done && t._key < todayKey);
   const weekTasks = weekCells ? tasks.filter(t => weekKeys.has(t._key)) : [];
   const weekDone = weekTasks.filter(t => t.done).length;
@@ -4831,11 +4840,12 @@ function renderTodoList(options = {}) {
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? `<span class="tp-chip">${t.done && Array.isArray(t.completion_answers) ? `📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}` : '📋 سوالات پایان کار'}</span>` : ''}
           ${typeof _todoSettlementBadgeHtml === 'function' ? _todoSettlementBadgeHtml(t) : ''}
-          ${t.status === 'pending_approval' ? `<span class="tp-chip" style="color:var(--amber)">⏳ در انتظار تایید</span>${!_isTeamGuest() ? `<button type="button" class="tp-chip" style="color:var(--green);cursor:pointer;border:1px solid rgba(62,207,142,.35)" onclick="event.stopPropagation();_approveTodoCompletion(${Number(t.id)})">✓ تایید</button>` : ''}` : ''}
+          ${_todoReviewChipHtml(t)}
           ${t.requires_report && t.requires_report !== 'none' && !(Array.isArray(t.completion_checklist) && t.completion_checklist.length) ?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
         </div>
         ${t.note?`<button type="button" class="tp-note-toggle" onclick="event.stopPropagation();this.classList.toggle('is-open')" title="${escapeHtml(t.note.slice(0,300))}" aria-label="نمایش توضیحات"><span class="tp-note-ic">توضیحات</span><span class="tp-note-text">${escapeHtml(t.note.slice(0,300))}${t.note.length>300?'…':''}</span></button>`:''}
         ${_tpTodoFormChipsHtml(t)}
+        ${_todoReturnNoteHtml(t)}
         ${_todoFeedbackHtml(t)}
         ${tpDateBadge ? `<div style="font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${tpDateBadge}</div>` : ''}
       </div>
@@ -4881,6 +4891,7 @@ function renderTodoList(options = {}) {
     window._tpTodayHeadInfo = { date: _tpViewDay, done: _dItems.filter(t => t.done).length + _dSh.done, total: _dItems.length + _dSh.total, title: _isTomorrow ? 'فردا' : jalaliWeekdayName(_tpViewDay) };
   }
   html += _tpTodoHeaderHtml(_tpViewDay);
+  html += _todoReviewBoxHtml();
   html += _tpTodoDayExtrasHtml(_tpViewDay);
   if (!isGuestList && typeof _tpSharedTasksHtml === 'function') html += _tpSharedTasksHtml(_tpViewDay);
 
@@ -5812,19 +5823,190 @@ function _todoCompletionSummaryHtml(t) {
   }
   return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}${setHtml}</div></details>${feedback}`;
 }
-function _approveTodoCompletion(id) {
-  if (typeof _isTeamGuest === 'function' && _isTeamGuest()) return;
-  const t = (_db?.todos || []).find(x => String(x.id) === String(id));
-  if (!t) return;
-  t.status = 'completed';
-  t.approved_at = new Date().toISOString();
-  t.approved_by = _sbUser?.id || 'owner';
-  t.updated_at = t.approved_at;
-  _todoAddHistory(t, 'approved', 'pending_approval', 'completed');
+// ── «بررسی همکار» ─────────────────────────────────────────────────────────────
+// پرسنل تیک می‌زند، بررسی‌کننده تأیید یا با دلیل برمی‌گرداند، و اگر لازم باشد مدیر تأیید نهایی می‌کند.
+function _todoCanSetReview() {
+  return !_isTeamGuest() || _teamPerm('todo_edit_manager') || _teamPerm('todo_manage_staff') || _teamPerm('todo_create_others');
+}
+
+// chosen تعریف‌نشده یعنی فرم این بخش را ندارد: بررسی‌کنندهٔ پیش‌فرض همان پرسنل.
+function _todoReviewerFields(assigneeId, chosen) {
+  if (!assigneeId) return {};
+  const staff = _db.staff || [];
+  const id = chosen === undefined
+    ? staff.find(s => String(s.id) === String(assigneeId))?.todo_reviewer_id
+    : chosen;
+  const reviewer = id && String(id) !== String(assigneeId)
+    ? staff.find(s => staffIsPersonnel(s) && s.is_active !== false && s.is_active !== 0 && String(s.id) === String(id)) : null;
+  const doer = staff.find(s => String(s.id) === String(assigneeId));
+  // بررسی‌کننده فهرست پرسنل را ندارد؛ نام انجام‌دهنده همراه خود کار می‌رود.
+  return reviewer ? { assignee_name: doer ? _todoStaffName(doer) : '', reviewer_id: reviewer.id, reviewer_name: _todoStaffName(reviewer), reviewer_email: reviewer.email || '' } : {};
+}
+
+function _todoReviewerOptionsHtml(assigneeId, value) {
+  const people = (_db.staff || []).filter(s => staffIsPersonnel(s) && String(s.id) !== String(assigneeId) &&
+    ((s.is_active !== false && s.is_active !== 0) || String(s.id) === String(value)));
+  return `<option value="">بدون بررسی همکار</option>` + people.map(s =>
+    `<option value="${escapeHtml(String(s.id))}" ${String(value || '') === String(s.id) ? 'selected' : ''}>${escapeHtml(_todoStaffName(s))}</option>`).join('');
+}
+
+function _todoReviewerFieldHtml(t, assigneeId) {
+  const who = assigneeId === '__owner__' ? '' : (assigneeId || '');
+  if (!_todoCanSetReview()) return '';
+  const value = t ? t.reviewer_id : _todoReviewerFields(who).reviewer_id;
+  return `<div id="todo-reviewer-wrap" style="margin-top:10px" ${who ? '' : 'hidden'}>
+    <label class="form-label" for="todo-reviewer">چه کسی انجام کار را بررسی کند؟</label>
+    <select class="form-input" id="todo-reviewer" onchange="_tpExtraSummary()">${_todoReviewerOptionsHtml(who, value)}</select>
+    <div style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:4px">بعد از تیک، کار منتظر تأیید این همکار می‌ماند.</div>
+  </div>`;
+}
+
+function _todoReviewerSync(assigneeId) {
+  const wrap = document.getElementById('todo-reviewer-wrap');
+  const select = document.getElementById('todo-reviewer');
+  if (!wrap || !select) return;
+  const who = assigneeId === '__owner__' ? '' : (assigneeId || '');
+  wrap.hidden = !who;
+  select.innerHTML = _todoReviewerOptionsHtml(who, _todoReviewerFields(who).reviewer_id);
+}
+
+function _todoReviewerName(t) {
+  const staff = (_db.staff || []).find(s => String(s.id) === String(t?.reviewer_id));
+  return (staff && _todoStaffName(staff)) || t?.reviewer_name || 'همکار';
+}
+
+function _todoStatusLabel(t) {
+  if (t.status === 'pending_review') return `منتظر بررسی ${escapeHtml(_todoReviewerName(t))}`;
+  if (t.status === 'pending_approval') return 'منتظر تأیید مدیر';
+  if (t.status === 'skipped') return 'رد شده';
+  return t.done ? 'انجام‌شده' : 'انجام‌نشده';
+}
+
+// مدیر همیشه می‌تواند نظر بدهد؛ همکار فقط روی کاری که بررسی‌اش به او سپرده شده.
+function _todoCanDecideReview(t) {
+  if (!_todoAwaitingReview(t)) return false;
+  return !_isTeamGuest() || (t.status === 'pending_review' && _todoIsReviewer(t));
+}
+
+function _todoReviewButtonsHtml(t, inModal = false) {
+  if (!_todoCanDecideReview(t)) return '';
+  return `<div class="tp-review-actions">
+    <button type="button" class="btn btn-primary btn-sm" onclick="event.stopPropagation();_approveTodoCompletion(${Number(t.id)},${!!inModal})">✓ درست انجام شده</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();_returnTodoForFix(${Number(t.id)},${!!inModal})">↩ برگشت برای اصلاح</button>
+  </div>`;
+}
+
+function _todoReviewChipHtml(t) {
+  if (_todoAwaitingReview(t)) return `<span class="tp-chip" style="color:var(--amber)">⏳ ${_todoStatusLabel(t)}</span>${_todoReviewButtonsHtml(t)}`;
+  if (t.done && t.reviewed_at) return `<span class="tp-chip" style="color:var(--green)">✓ تأیید ${escapeHtml(t.reviewed_by_name || _todoReviewerName(t))}</span>`;
+  return '';
+}
+
+function _todoReturnNoteHtml(t) {
+  if (t.done || !t.return_reason) return '';
+  return `<div class="tp-review-return">↩ <b>برگشت برای اصلاح</b>${t.returned_by_name ? ` · ${escapeHtml(t.returned_by_name)}` : ''}<div data-no-i18n>${escapeHtml(t.return_reason)}</div></div>`;
+}
+
+function _todoReviewLate(t) {
+  const at = Date.parse(t?.done_at || '') || 0;
+  return !!at && Date.now() - at > 86400000;
+}
+
+// همکار: کارهای سپرده‌شده به او. مدیر: تأییدهای نهایی و بررسی‌هایی که بیش از یک روز مانده‌اند.
+function _todoReviewQueue() {
+  const guest = _isTeamGuest();
+  return (_db.todos || []).filter(t => _todoBelongsToActiveAccount(t) && _todoCanDecideReview(t) &&
+    (guest || t.status === 'pending_approval' || _todoReviewLate(t)))
+    .sort((a, b) => String(a.done_at || '').localeCompare(String(b.done_at || '')));
+}
+
+function _todoReviewBoxHtml() {
+  const items = _todoReviewQueue();
+  if (!items.length) return '';
+  const guest = _isTeamGuest();
+  return `<section class="tp-review-box">
+    <div class="tp-review-head"><b>${guest ? 'منتظر بررسی تو' : 'منتظر نظر شما'}</b><span>${fa(items.length)}</span></div>
+    ${items.slice(0, 30).map(t => `<div class="tp-review-item">
+      <button type="button" class="tp-review-title" onclick="_openTodoReadonly(${Number(t.id)})">${escapeHtml(t.title || 'بدون عنوان')}</button>
+      <div class="tp-review-meta"><span>${escapeHtml(_todoAssigneeLabel(t) || t.completed_by_email || '')}</span>${_todoScheduledDate(t) ? ` · <span>${DateService.disp(_todoScheduledDate(t))}</span>` : ''}</div>
+      ${!guest && t.status === 'pending_review' ? `<div class="tp-review-meta" style="color:var(--amber)">بیش از یک روز منتظر ${escapeHtml(_todoReviewerName(t))} مانده</div>` : ''}
+      ${t.reviewed_at ? `<div class="tp-review-meta" style="color:var(--green)">✓ تأیید ${escapeHtml(t.reviewed_by_name || _todoReviewerName(t))}</div>` : ''}
+      ${t.staff_report ? `<div class="tp-review-report" data-no-i18n>${escapeHtml(t.staff_report)}</div>` : ''}
+      ${_todoReviewButtonsHtml(t)}
+    </div>`).join('')}
+    ${items.length > 30 ? `<div class="tp-review-meta">و ${fa(items.length - 30)} کار دیگر</div>` : ''}
+  </section>`;
+}
+
+function _todoReviewMyName() {
+  const staff = _isTeamGuest() ? _todoSessionStaff() : null;
+  return (staff && _todoStaffName(staff)) || _sbUser?.name || _teamEmail() || (_isTeamGuest() ? 'همکار' : 'مدیر');
+}
+
+// همکار دیگری زودتر نظر داده باشد، سرور کار را همان‌طور که هست برمی‌گرداند.
+async function _todoReviewSync(t, operation) {
   _save(true, { scheduleServerSync: false });
-  void _syncTodoDelta(t, 'edit');
-  showToast('انجام کار تأیید نهایی شد ✓', 'success');
   renderTodoList({ skipMaintenance: true });
+  const res = await _syncTodoDelta(t, operation);
+  const answer = res?.ok ? await res.clone().json().catch(() => null) : null;
+  if (!answer?.review_conflict) return;
+  const live = (_db.todos || []).find(x => String(x.id) === String(t.id));
+  if (live && answer.todo) {
+    Object.keys(live).forEach(key => { delete live[key]; });
+    Object.assign(live, answer.todo);
+  }
+  _save(true, { scheduleServerSync: false });
+  renderTodoList({ skipMaintenance: true });
+  showToast('درباره این کار قبلاً تصمیم گرفته شده بود', 'info');
+}
+
+function _approveTodoCompletion(id, inModal = false) {
+  const t = (_db?.todos || []).find(x => String(x.id) === String(id));
+  if (!t || !_todoCanDecideReview(t)) return;
+  if (inModal) closeModal();
+  const from = t.status;
+  const now = new Date().toISOString();
+  if (_isTeamGuest()) {
+    t.status = t.requires_approval ? 'pending_approval' : 'completed';
+    t.reviewed_at = now;
+    t.reviewed_by = _sbUser?.id || _teamEmail();
+    t.reviewed_by_name = _todoReviewMyName();
+  } else {
+    t.status = 'completed';
+    t.approved_at = now;
+    t.approved_by = _sbUser?.id || 'owner';
+  }
+  t.updated_at = now;
+  _todoAddHistory(t, _isTeamGuest() ? 'reviewed' : 'approved', from, t.status);
+  showToast(t.status === 'pending_approval' ? 'تأیید شد و برای تأیید نهایی به مدیر رفت ✓' : 'انجام کار تأیید شد ✓', 'success');
+  void _todoReviewSync(t, 'edit');
+}
+
+async function _returnTodoForFix(id, inModal = false) {
+  const find = () => (_db?.todos || []).find(x => String(x.id) === String(id));
+  if (!_todoCanDecideReview(find())) return;
+  const answer = await tpPrompt('چه چیزی باید اصلاح شود؟ این متن برای انجام‌دهنده نمایش داده می‌شود.');
+  if (answer === null) return;
+  const reason = String(answer || '').trim().slice(0, 500);
+  if (!reason) { showToast('برای برگشت کار، دلیل را بنویس', 'error'); return; }
+  const t = find();
+  if (!_todoCanDecideReview(t)) { showToast('درباره این کار قبلاً تصمیم گرفته شده بود', 'info'); return; }
+  if (inModal) closeModal();
+  const from = t.status;
+  // از زمان تیک جلوتر باشد، وگرنه دستگاه‌های دیگر تیک را تازه‌تر می‌بینند.
+  const now = new Date(Math.max(Date.now(), (Date.parse(t.done_at || '') || 0) + 1)).toISOString();
+  _todoClearReviewResult(t);
+  Object.assign(t, {
+    done: false, done_at: null, completedAt: null, completed_at: null, completed_by: '', completed_by_email: '',
+    status: 'pending', archived: false, _snapshot: false,
+    returned_at: now, returned_by_name: _todoReviewMyName(), return_reason: reason, return_count: (Number(t.return_count) || 0) + 1,
+    updated_at: now,
+  });
+  _todoAddHistory(t, 'returned', from, reason);
+  _todoAddHistory(t, 'unchecked', true, false);
+  t.history[t.history.length - 1].created_at = now;
+  showToast('کار برای اصلاح برگشت ✓', 'success');
+  void _todoReviewSync(t, _isTeamGuest() ? 'edit' : 'reopen');
 }
 function _openCompletionChecklistEditor() {
   const items = _todoCompletionChecklistDefaults();
@@ -6015,8 +6197,9 @@ function _completeTodoWithReport(t, report) {
     t.report_updated_at = new Date().toISOString();
   }
   t.status = t.done
-    ? (t.requires_approval ? 'pending_approval' : (scheduledKey && scheduledKey < todayKey ? 'late_completed' : 'completed'))
+    ? _todoTickStatus(t, scheduledKey && scheduledKey < todayKey)
     : 'pending';
+  _todoClearReviewResult(t);
   if (oldDone && !t.done) {
     t.archived = false;
     t._snapshot = false;
@@ -6087,7 +6270,7 @@ async function _resolveOverdueTodo(id, action) {
     }
     if (_isTodoRecurring(t)) {
       const completedAt = new Date().toISOString();
-      const snapshot = _createTodoOccurrenceRecord(t, 'late_completed', completedAt);
+      const snapshot = _createTodoOccurrenceRecord(t, _todoTickStatus(t, true), completedAt);
       _advanceRecurringTodoOccurrence(t, scheduledDate);
       _todoAddHistory(t, 'completed', false, true);
       t.updated_at = completedAt;
@@ -6104,7 +6287,8 @@ async function _resolveOverdueTodo(id, action) {
     t.done_at = new Date().toISOString();
     t.completedAt = t.done_at;
     t.completed_at = t.done_at;
-    t.status = 'late_completed';
+    t.status = _todoTickStatus(t, true);
+    _todoClearReviewResult(t);
     t.updated_at = t.done_at;
     _todoAddHistory(t, 'completed', false, true);
     if (!_paintTodoCheckedFast(t.id)) renderTodoList();
@@ -6315,10 +6499,10 @@ function _resolveOverdueInBatch(t, action, today) {
   if (action === 'delete_occurrence') { _deleteTodoOccurrenceOnly(t, scheduledDate); return; }
   if (_isTodoRecurring(t)) {
     // Moving the series itself would shift its weekday or day of month; closing the missed turn keeps the rhythm.
-    _createTodoOccurrenceRecord(t, action === 'done' ? 'late_completed' : 'skipped', now);
+    _createTodoOccurrenceRecord(t, action === 'done' ? _todoTickStatus(t, true) : 'skipped', now);
     _advanceRecurringTodoOccurrence(t, scheduledDate);
   } else if (action === 'done') {
-    t.done = true; t.done_at = now; t.completedAt = now; t.completed_at = now; t.status = 'late_completed'; t.updated_at = now;
+    t.done = true; t.done_at = now; t.completedAt = now; t.completed_at = now; t.status = _todoTickStatus(t, true); t.updated_at = now;
     try { _gcal.onTodoStateChanged(t); } catch (e) {}
   } else if (action === 'skip') {
     t.status = 'skipped'; t.skipped_at = now; t.archived = true; t.done = false; t.done_at = null; t.updated_at = now;
@@ -7981,6 +8165,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
           <select class="form-input" id="todo-assignee" onchange="_onTodoAddAssigneeChange()" ${canChooseAssignee ? '' : 'disabled'}>${assigneeOptions}</select>
           <select class="form-input" id="todo-visibility"><option value="private" ${defaultVisibility === 'private' ? 'selected' : ''}>فقط من</option><option value="assignee" ${defaultVisibility === 'assignee' ? 'selected' : ''}>فقط مسئول انجام</option><option value="selected" ${defaultVisibility === 'selected' ? 'selected' : ''}>افراد انتخاب‌شده</option><option value="team" ${defaultVisibility === 'team' ? 'selected' : ''}>اعضای مجاز تیم</option></select>
           </div>
+          ${_todoReviewerFieldHtml(null, selectedAssigneeId)}
         </div>
       </details>
       <details class="todo-edit-accordion todo-compact-section">
@@ -8262,6 +8447,7 @@ function _todoCreateMetaFromForm() {
     requires_report: useChecklist && rawReqReport === 'none' ? 'optional' : rawReqReport,
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
+    reviewer_id: document.getElementById('todo-reviewer')?.value,
     completion_checklist: useChecklist ? _todoCompletionChecklistDefaults() : [],
     invited_names: invitedNames,
   };
@@ -8294,6 +8480,7 @@ function _buildTodoRecord(meta, fields) {
     requires_report: meta.requires_report,
     requires_attachment: meta.requires_attachment,
     requires_approval: meta.requires_approval,
+    ..._todoReviewerFields(forOwner ? null : (assignee?.id || ownStaff?.id), meta.reviewer_id),
     ...(Array.isArray(meta.completion_checklist) && meta.completion_checklist.length ? { completion_checklist: meta.completion_checklist } : {}),
     ...(Array.isArray(meta.invited_names) && meta.invited_names.length ? { invited_names: meta.invited_names } : {}),
     owner_id: _todoActiveOwnerId() || 'local-owner',
@@ -8472,9 +8659,10 @@ function _openTodoReadonly(id) {
       <div><b style="color:var(--text)">مسئول:</b> ${escapeHtml(_todoAssigneeLabel(t) || '—')}</div>
       ${(typeof _isTeamGuest === 'function' && _isTeamGuest() && _todoEmployerLabel()) ? `<div><b style="color:var(--text)">کارفرما:</b> 🏢 ${escapeHtml(_todoEmployerLabel())}</div>` : ''}
       <div><b style="color:var(--text)">تاریخ:</b> ${DateService.disp(_todoScheduledDate(t) || '')} ${t.time ? ' · ' + escapeHtml(_todoTimeRangeLabel(t)) : ''}</div>
-      <div><b style="color:var(--text)">وضعیت:</b> ${escapeHtml(t.status || (t.done ? 'completed' : 'pending'))}</div>
+      <div><b style="color:var(--text)">وضعیت:</b> ${_todoStatusLabel(t)}</div>
       ${_todoCompletionSummaryHtml(t)}
-      ${t.status === 'pending_approval' && !_isTeamGuest() ? `<div><button type="button" class="btn btn-primary btn-sm" onclick="closeModal();_approveTodoCompletion(${Number(t.id)})">✓ تأیید نهایی انجام کار</button></div>` : ''}
+      ${_todoReturnNoteHtml(t)}
+      ${_todoReviewButtonsHtml(t, true)}
       ${_todoSubtasks(t).length ? `<div><b style="color:var(--text)">ریزکارها:</b></div>${_todoSubtasksBlockHtml(t)}` : ''}
     </div>
   `, [{label:'بستن', cls:'btn-ghost', action:'closeModal()'}]);
@@ -8594,6 +8782,7 @@ function openEditTodo(id) {
             <select class="form-input" id="todo-visibility"><option value="private" ${(t.visibility||'private')==='private'?'selected':''}>فقط من</option><option value="assignee" ${t.visibility==='assignee'?'selected':''}>فقط مسئول انجام</option><option value="selected" ${t.visibility==='selected'?'selected':''}>افراد انتخاب‌شده</option><option value="team" ${t.visibility==='team'?'selected':''}>اعضای مجاز تیم</option></select>
           </div>
         </div>
+        ${_todoReviewerFieldHtml(t, t.assignee_id || t.staff_id)}
         </div>
       </details>
       <details class="todo-edit-accordion todo-compact-section">
@@ -8656,12 +8845,14 @@ function openEditTodo(id) {
               <select class="form-input" id="todo-requires-attachment" onchange="_refreshTodoExtraSummary()"><option value="none" ${(t.requires_attachment||'none')==='none'?'selected':''}>فایل لازم نیست</option><option value="optional" ${t.requires_attachment==='optional'?'selected':''}>فایل اختیاری</option><option value="required" ${t.requires_attachment==='required'?'selected':''}>فایل الزامی</option></select>
             </div>
           </div>
-          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-requires-approval" onchange="_refreshTodoExtraSummary()" ${t.requires_approval?'checked':''} style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-requires-approval" onchange="_refreshTodoExtraSummary()" ${t.requires_approval?'checked':''} ${_todoCanSetReview() ? '' : 'disabled'} style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-use-completion-checklist" ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--accent)"> سوالات پایان کار هنگام تیک زدن</label>
             ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
           </div>
           ${_todoCompletionSummaryHtml(t)}
+          ${_todoReturnNoteHtml(t)}
+          ${_todoReviewButtonsHtml(t, true)}
           <div style="margin-top:10px;font-size:11px;padding:7px 10px;border-radius:8px;
             background:${'Notification' in window && Notification.permission==='granted'?'rgba(62,207,142,.1)':'rgba(251,191,36,.1)'};
             color:${'Notification' in window && Notification.permission==='granted'?'var(--green)':'var(--amber)'}">
@@ -8720,6 +8911,7 @@ function _suggestTodoVisibilityForAssignee() {
   } else if (!assignee && visibility.value === 'assignee') {
     visibility.value = 'private';
   }
+  _todoReviewerSync(assignee);
   _tpExtraSummary();
 }
 
@@ -8746,7 +8938,7 @@ function _tpExtraSummary() {
   const done = subtasks.filter(t => t.done).length;
   set('subtasks-summary', _tpIsEn() ? (subtasks.length ? done + ' of ' + subtasks.length + ' done' : 'None')
     : (subtasks.length ? fa(done) + ' از ' + fa(subtasks.length) + ' انجام شده' : 'ندارد'));
-  set('access-summary', [field('assignee')?.value ? selected('assignee') : (_tpIsEn() ? 'Me' : 'خودم'), selected('visibility')].filter(Boolean).join(' · '));
+  set('access-summary', [field('assignee')?.value ? selected('assignee') : (_tpIsEn() ? 'Me' : 'خودم'), selected('visibility'), field('reviewer')?.value ? (_tpIsEn() ? 'Review: ' : 'بررسی: ') + field('reviewer').options[field('reviewer').selectedIndex].text : ''].filter(Boolean).join(' · '));
   const formSummary = field('form-summary');
   if (formSummary) {
     const form = window._todoFormDraft?.form;
@@ -8973,6 +9165,15 @@ async function updateTodo(id) {
   const assigneeId = document.getElementById('todo-assignee')?.value || '';
   const isOwnerAssign = !assigneeId || assigneeId === '__owner__';
   const assignee = isOwnerAssign ? null : (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(assigneeId));
+  const reviewerEl = document.getElementById('todo-reviewer');
+  const reviewChoice = reviewerEl && _todoCanSetReview()
+    ? { fields: _todoReviewerFields(assignee?.id, reviewerEl.value), approval: !!document.getElementById('todo-requires-approval')?.checked } : null;
+  const applyReviewChoice = row => {
+    if (!reviewChoice) return;
+    ['reviewer_id', 'reviewer_name', 'reviewer_email', 'assignee_name'].forEach(key => { delete row[key]; });
+    Object.assign(row, reviewChoice.fields, { requires_approval: reviewChoice.approval });
+    if (_todoAwaitingReview(row)) row.status = _todoTickStatus(row, false);
+  };
   const wasSynced = !!t.sync_gcal;
   const prevEventId = t.gcal_event_id;
   const prevCalendarId = t.gcal_calendar_id || _gcal.calendarId();
@@ -9028,6 +9229,7 @@ async function updateTodo(id) {
         subtasks,
         updated_at: new Date().toISOString(),
       };
+      applyReviewChoice(occurrence);
       _todoFormApply(occurrence, _todoFormCollect());
       _tpCustomerPickApply(occurrence);
       _db.todos.push(occurrence);
@@ -9042,6 +9244,7 @@ async function updateTodo(id) {
       return;
     }
   }
+  applyReviewChoice(t);
   Object.assign(t, { title,
     note: document.getElementById('todo-note')?.value.trim() || '',
     manager_note: document.getElementById('todo-note')?.value.trim() || '',

@@ -188,6 +188,7 @@ test('frontend _todoCanCreateForStaff and _buildTodoRecord support __owner__ ass
   vm.runInContext(extractFn(appJs, '_todoCanCreateForStaff'), ctx);
   vm.runInContext(extractFn(appJs, '_todoIsStaffAssignedTask'), ctx);
   vm.runInContext(extractFn(appJs, '_todoIsMineScope'), ctx);
+  vm.runInContext(extractFn(appTodosJs, '_todoReviewerFields'), ctx);
   vm.runInContext(extractFn(appTodosJs, '_buildTodoRecord'), ctx);
 
   assert.equal(ctx._todoCanCreateForStaff('__owner__'), true);

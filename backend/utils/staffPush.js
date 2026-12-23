@@ -65,7 +65,31 @@ module.exports = function createStaffPush({ db, canAccessWorkspace, getTeamGrant
     return out;
   }
 
+  const staffEmails = (owner, workspaceId, staffId, email) => new Set([lower(email), ...(staffId
+    ? db.prepare("SELECT member_email FROM team_access_grants WHERE owner_account_id=? AND workspace_id=? AND staff_id=? AND status='active'")
+      .all(owner, workspaceId, String(staffId)).map(row => lower(row.member_email)) : [])].filter(Boolean));
+
   return {
+    // «بررسی همکار»: the reviewer hears about finished work, the doer about returned work, the owner about final approvals.
+    taskReview: (owner, workspaceId, { kind, todo }, actorId) => background(async push => {
+      const subs = subscriptions(owner, workspaceId);
+      const title = clip(todo.title, 80) || 'کار';
+      let to, head, body = title;
+      if (kind === 'approval') {
+        if (actorId === String(owner)) return;
+        const ownerEmail = lower(db.prepare('SELECT email FROM accounts WHERE id=?').get(owner)?.email);
+        to = subs.filter(sub => push.isOwnerSubscription(sub, owner, ownerEmail));
+        head = '⏳ یک کار منتظر تأیید نهایی شماست';
+      } else {
+        const emails = kind === 'review'
+          ? staffEmails(owner, workspaceId, todo.reviewer_id, todo.reviewer_email)
+          : staffEmails(owner, workspaceId, todo.assignee_id || todo.staff_id, todo.assignee_email);
+        to = subs.filter(sub => sub.scope === 'team' && emails.has(emailOf(sub)));
+        head = kind === 'review' ? '⏳ یک کار منتظر بررسی توست' : '↩ یک کار برای اصلاح برگشت';
+        if (kind === 'returned') body += ` — ${clip(todo.return_reason, 120)}`;
+      }
+      await push.send(to, head, body, { kind: 'task-review', tag: `task-review-${kind}-${workspaceId}-${todo.id}`, url: '/app#todolist', exactTitle: true });
+    }),
     requestCreated: row => background(async push => {
       const subs = await managers(push, row.account_id, row.workspace_id, row);
       const reason = clip(row.reason, 100);

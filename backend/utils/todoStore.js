@@ -212,6 +212,7 @@ function loadTodosPage(db, storageKey, { limit = 200, cursor = null, archived = 
   ensureTodoStoreSchema(db);
   const safeLimit = Math.min(500, Math.max(1, Number(limit) || 200));
   const visible = [];
+  const review = [];
   let decoded = decodeCursor(cursor);
   let exhausted = false;
   while (visible.length <= safeLimit && !exhausted) {
@@ -240,9 +241,26 @@ function loadTodosPage(db, storageKey, { limit = 200, cursor = null, archived = 
     decoded = { u: lastScanned.updated_at || '', id: String(lastScanned.todo_id) };
   }
   const pageRows = visible.slice(0, safeLimit);
+  // Finished work still waiting for a check may already be archived (repeating tasks archive each turn at
+  // once). The first page brings those rows, and recently decided ones so other devices stop showing them.
+  if (!archived && !cursor) {
+    const recent = new Date(Date.now() - 14 * 86400000).toISOString();
+    db.prepare(`
+      SELECT payload FROM workspace_todos
+      WHERE storage_key=? AND archived=1 AND (
+        payload LIKE '%"status":"pending_review"%' OR payload LIKE '%"status":"pending_approval"%' OR
+        (COALESCE(updated_at,'') > ? AND (payload LIKE '%"reviewed_at":"%' OR payload LIKE '%"approved_at":"%')))
+      ORDER BY COALESCE(updated_at,'') DESC LIMIT 300
+    `).all(storageKey, recent).forEach(row => {
+      try {
+        const todo = JSON.parse(row.payload);
+        if (!filter || filter(todo)) review.push(todo);
+      } catch (_) {}
+    });
+  }
   const last = pageRows[pageRows.length - 1];
   return {
-    items: pageRows.map(row => row.todo),
+    items: pageRows.map(row => row.todo).concat(review),
     next_cursor: visible.length > safeLimit && last ? encodeCursor(last) : null,
   };
 }

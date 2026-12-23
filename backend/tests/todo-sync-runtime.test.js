@@ -121,6 +121,7 @@ for (const direction of ['desktop to Android', 'Android to desktop']) {
         _paintTodoCheckedFast: () => false,
         _queueTodoTickPersist: () => {},
       });
+      vm.runInContext(extract('_todoClearReviewResult'), sender);
       vm.runInContext(['_todoAddHistory', '_completeTodoWithReport'].map(name => extract(name, todosSource)).join('\n'), sender);
       sender._completeTodoWithReport(sender._db.todos[0], '');
       assert.equal(sentOperation, 'reopen');

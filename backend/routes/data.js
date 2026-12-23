@@ -9,6 +9,7 @@ const { createHash } = require('crypto');
 const { ensureTeamAccessSchema, normalizeWorkspaceId, workspaceStorageKey } = require('../utils/teamAccessSchema');
 const { logger } = require('../utils/logger');
 const { diffTodos } = require('../utils/todoAudit');
+const { reviewEvents } = require('../utils/todoReview');
 const { syncTeamTodosToOwnerCalendar, restoreServerGcalFields } = require('../utils/teamGcalSync');
 const {
   enqueueTodoAuditEvents,
@@ -36,6 +37,8 @@ const {
   ownStaffIdsForGrant,
   attachClaimedStaffId,
   todoVisibleToTeamMember,
+  todoReviewedByMember,
+  todoForTeamMember,
   mergeTodoTombstones,
   mergeAllowedTeamTodos,
   mergeAllowedTeamDocument,
@@ -529,7 +532,7 @@ function sanitizeDataForTeamMember(data, grant) {
   const ownStaff = ownStaffRowsForGrant(clean, grant);
   const ownStaffIds = ownStaffIdsForGrant(clean, grant);
   clean.todos = Array.isArray(clean.todos)
-    ? clean.todos.filter(todo => todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant)))
+    ? clean.todos.map(todo => todoForTeamMember(todo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant))).filter(Boolean)
     : [];
   if (!permissions.includes('goals')) clean.goals = [];
   if (!permissions.includes('habits')) clean.habits = [];
@@ -1060,10 +1063,12 @@ router.get('/:accountId/todos', auth, async (req, res) => {
     const archived = String(req.query.archived || '0') === '1' ? 1 : 0;
     const grant = getTeamGrant(req, targetId, workspace.workspaceId);
     let filter = null;
+    let view = todo => todo;
     if (grant) {
       const staffData = (await loadDocumentPartsAsync(db, workspace.storageKey, ['staff'])).data;
       const ownStaffIds = ownStaffIdsForGrant(staffData, grant);
-      filter = todo => todoVisibleToTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds, teamTodoCategoriesForGrant(grant));
+      view = todo => todoForTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds, teamTodoCategoriesForGrant(grant));
+      filter = todo => !!view(todo);
     }
     const page = loadTodosPage(db, workspace.storageKey, {
       limit: req.query.limit,
@@ -1074,7 +1079,7 @@ router.get('/:accountId/todos', auth, async (req, res) => {
     const scalarParts = await loadDocumentPartsAsync(db, workspace.storageKey, []);
     res.json({
       ...page,
-      items: trimTodosForClient(page.items),
+      items: trimTodosForClient(page.items.map(view)),
       // Tells the client this server unions todo history on write, so it may
       // keep only recent history locally too.
       todo_history_days: TODO_HISTORY_SEND_DAYS,
@@ -1219,7 +1224,9 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       const previousTodos = Array.isArray(previousData.todos) ? previousData.todos : [];
       const primaryIncoming = incomingTodos[incomingTodos.length - 1];
       const oldTodo = previousTodos.find(todo => String(todo?.id) === String(primaryIncoming.id));
-      if (grant) {
+      // The reviewer sends the assignee's task; that must never tie the reviewer's login to the assignee.
+      const asReviewer = !!grant && todoReviewedByMember(oldTodo, grant.email, ownStaffIdsForGrant(previousData, grant));
+      if (grant && !asReviewer) {
         const bodyStaffId = String(req.body?.staff_id || req.body?.staffId || '').trim();
         const assigneeId = String(oldTodo?.assignee_id || oldTodo?.assigneeId || oldTodo?.staff_id || primaryIncoming?.assignee_id || '').trim();
         grant = attachClaimedStaffId(grant, previousData, bodyStaffId);
@@ -1273,7 +1280,7 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
         // Team complete/reopen must merge the request payload, not the
         // applyTodoDeltaMerge candidate. That helper can keep a newer open
         // template (owner catch-up) and then writeApplied 403s the tick.
-        if (operation === 'complete' || operation === 'reopen') {
+        if (operation === 'complete' || operation === 'reopen' || asReviewer) {
           nextData.todos = incomingTodos;
         }
         nextData = mergeAllowedTeamTodos(previousData, nextData, grant, operation);
@@ -1294,6 +1301,9 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
           incomingTodos.some(item => String(item?.id) === String(todo.id)) &&
           !previousTodos.some(item => String(item?.id) === String(todo.id))
         );
+        // Someone else decided first: answer with the task as it is now instead of an error.
+        const reviewDecided = asReviewer && savedTodo === oldTodo;
+        if (reviewDecided) return res.json({ success: true, review_conflict: true, etag: currentEtag, todo: trimTodoHistoryForClient(todoForTeamMember(oldTodo, grant.email, grant.permissions || [], ownStaffIdsForGrant(previousData, grant), teamTodoCategoriesForGrant(grant)) || oldTodo) });
         if (grant && oldTodo && JSON.stringify(primaryIncoming) !== JSON.stringify(oldTodo) &&
             !teamTodoWriteApplied(oldTodo, savedTodo, primaryIncoming, operation) &&
             !snapshotApplied) {
@@ -1356,6 +1366,9 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       }
       const saved = db.prepare("SELECT updated_at FROM user_data WHERE account_id=?").get(storageKey);
       void flushPendingTodoAudits(db, logger);
+      reviewEvents(previousTodos, nextData.todos, touchedIds).forEach(event => {
+        void staffPush.taskReview(targetId, workspace.workspaceId, event, String(req.user?.id || ''));
+      });
       res.json({
         success: true,
         etag: savedEtag,
@@ -1638,7 +1651,7 @@ router.get('/:accountId', auth, async (req, res) => {
       if (!includeKeys) {
         const activePage = loadTodosPage(db, workspace.storageKey, { limit: 200, archived: 0 });
         const archivedPage = loadTodosPage(db, workspace.storageKey, { limit: 200, archived: 1 });
-        loaded.data.todos = [...activePage.items, ...archivedPage.items];
+        loaded.data.todos = [...new Map([...archivedPage.items, ...activePage.items].map(todo => [String(todo.id), todo])).values()];
         loaded.data._todosPartial = !!(activePage.next_cursor || archivedPage.next_cursor);
       }
       loadedParts = [SCALARS_PART, ...selectedKeys];

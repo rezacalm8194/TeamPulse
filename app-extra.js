@@ -5450,6 +5450,14 @@ async function refreshRolesAndOpenStaffModal(editing, id, personType = 'personne
           ${Object.entries(STAFF_WORK_MODES).map(([key, m]) => `<option value="${key}" ${staffWorkMode(s) === key ? 'selected' : ''}>${m.label}</option>`).join('')}
         </select>
         <div id="st-work-mode-hint" style="font-size:11px;color:var(--text2);line-height:1.8;margin-top:4px">${STAFF_WORK_MODES[staffWorkMode(s)].hint}</div>
+      </div>
+      <div class="form-group full">
+        <label class="form-label" for="st-todo-reviewer">کارهایش را چه کسی بررسی کند؟</label>
+        <select class="form-select" id="st-todo-reviewer">
+          <option value="">بدون بررسی همکار</option>
+          ${(_db.staff || []).filter(x => staffIsPersonnel(x) && staffIsActive(x) && String(x.id) !== String(s?.id)).map(x => `<option value="${escapeHtml(String(x.id))}" ${String(s?.todo_reviewer_id || '') === String(x.id) ? 'selected' : ''}>${escapeHtml(_todoStaffName(x))}</option>`).join('')}
+        </select>
+        <div style="font-size:11px;color:var(--text2);line-height:1.8;margin-top:4px">برای کارهای جدید این پرسنل خودکار انتخاب می‌شود و در هر کار قابل تغییر است.</div>
       </div>` : ''}
       <div class="form-group full">
         <label class="form-label">زمان پرداخت حقوق</label>
@@ -5678,6 +5686,7 @@ async function saveStaffNew() {
     start_date: readCalendarDateField('st-start'),
     payment_timing: document.getElementById('st-payment-timing')?.value || 'end',
     work_mode: document.getElementById('st-work-mode')?.value,
+    todo_reviewer_id: document.getElementById('st-todo-reviewer')?.value,
     repeat_months: +(document.getElementById('st-repeat')?.value||0),
     note: document.getElementById('st-note')?.value||'',
   });
@@ -5713,6 +5722,7 @@ async function saveStaffEdit(id) {
     start_date: readCalendarDateField('st-start'),
     payment_timing: document.getElementById('st-payment-timing')?.value || 'end',
     work_mode: document.getElementById('st-work-mode')?.value,
+    todo_reviewer_id: document.getElementById('st-todo-reviewer')?.value,
     note: document.getElementById('st-note')?.value||'',
     repeat_months: repeat, // pass to backend for reminder handling
   });

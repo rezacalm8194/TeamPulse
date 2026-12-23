@@ -3163,6 +3163,26 @@
     "متن، عکس یا صدایی که در این بخش می‌فرستی، برای آماده شدن جواب به یک سرویس هوش مصنوعی بیرون از تیم‌پالس می‌رود": "The text, photo or voice you send here goes to an AI service outside TeamPulse to prepare the answer",
     "آرشیو کردن": "Archive",
     "سایر دسته‌ها": "Other categories",
+    "بدون بررسی همکار": "No colleague review",
+    "چه کسی انجام کار را بررسی کند؟": "Who checks this work?",
+    "بعد از تیک، کار منتظر تأیید این همکار می‌ماند": "After it is ticked, the task waits for this colleague's approval",
+    "کارهایش را چه کسی بررسی کند؟": "Who checks their tasks?",
+    "برای کارهای جدید این پرسنل خودکار انتخاب می‌شود و در هر کار قابل تغییر است": "Chosen automatically for this person's new tasks; you can change it on any task",
+    "منتظر تأیید مدیر": "Waiting for manager approval",
+    "⏳ منتظر تأیید مدیر": "⏳ Waiting for manager approval",
+    "منتظر تأیید": "Waiting for approval",
+    "رد شده": "Skipped",
+    "✓ درست انجام شده": "✓ Done correctly",
+    "↩ برگشت برای اصلاح": "↩ Return for correction",
+    "برگشت برای اصلاح": "Returned for correction",
+    "منتظر بررسی تو": "Waiting for your review",
+    "منتظر نظر شما": "Waiting for your decision",
+    "درباره این کار قبلاً تصمیم گرفته شده بود": "This task was already decided",
+    "تأیید شد و برای تأیید نهایی به مدیر رفت ✓": "Approved and sent to the manager for final approval ✓",
+    "انجام کار تأیید شد ✓": "Work approved ✓",
+    "کار برای اصلاح برگشت ✓": "Task returned for correction ✓",
+    "چه چیزی باید اصلاح شود؟ این متن برای انجام‌دهنده نمایش داده می‌شود": "What needs to be corrected? The person doing the task will see this text",
+    "برای برگشت کار، دلیل را بنویس": "Write a reason to return the task",
   };
   Object.keys(TP_EN_MORE).forEach(k => { if (!Object.prototype.hasOwnProperty.call(TP_EN, k)) TP_EN[k] = TP_EN_MORE[k]; });
   // الگوها: # عدد، @ نام ماه شمسی (به همان ترتیب متن فارسی)
@@ -3464,6 +3484,10 @@
   // ~ نام یا متن دلخواه. ۱ یعنی فقط اگر آن نام در داده‌های حساب باشد، تا عنوانی مثل «پرداخت قبض» که
   // خود کاربر نوشته ترجمه نشود.
   const TP_EN_ANY = {
+    "⏳ منتظر بررسی ~": ["⏳ Waiting for review by ~", 0],
+    "منتظر بررسی ~": ["Waiting for review by ~", 0],
+    "✓ تأیید ~": ["✓ Approved by ~", 0],
+    "بیش از یک روز منتظر ~ مانده": ["Waiting for ~ for more than a day", 0],
     "شاگرد: ~": ["Student: ~", 1],
     "خدمات فعال: ~ — مانده فعلی": ["Active services: ~ — current balance", 0],
     "ثبت خرید جدید — ~": ["Record new purchase — ~", 0],

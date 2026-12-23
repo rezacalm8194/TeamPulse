@@ -45,6 +45,7 @@ test('completion checklist defaults, form requirement, submission validation, an
     _db: { todos: [todo], todo_completion_checklist: null },
     _sbUser: { id: 'owner1', name: 'مدیر' },
     _isTeamGuest: () => false,
+    _todoAwaitingReview: t => !!t.done && t.status === 'pending_approval',
     _teamEmail: () => '',
     _todoAssigneeLabel: () => 'سپیده بازچی',
     _todoAddHistory: () => {},

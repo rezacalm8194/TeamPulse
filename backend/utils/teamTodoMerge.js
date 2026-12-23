@@ -1,6 +1,7 @@
 const { scheduledKey } = require('./todoMerge');
 const { TODO_DEFAULT_STAFF_PERMISSIONS } = require('./teamPermissions');
 const { stripFinancePolicyForStaff } = require('../../app-allocations');
+const { isReviewer, keepReviewRules, reviewSnapshot, reviewerDecision, reviewerView } = require('./todoReview');
 
 const MAX_TODO_TOMBSTONES = 4000;
 
@@ -70,6 +71,11 @@ function todoAssignedToMember(todo, memberEmail, ownStaffIds = new Set()) {
     .filter(v => v != null)
     .map(v => String(v));
   return ids.some(id => ownStaffIds.has(id));
+}
+
+// Nobody reviews their own work, so the assignee is never the reviewer.
+function todoReviewedByMember(todo, memberEmail, ownStaffIds = new Set()) {
+  return isReviewer(todo, memberEmail, ownStaffIds) && !todoAssignedToMember(todo, memberEmail, ownStaffIds);
 }
 
 // Fields the assigned staff member may change on a task the manager gave
@@ -142,9 +148,17 @@ function todoCategoryKey(todo) {
   return cat || 'general';
 }
 
+// The rows this teammate may read, as they may read them.
+function todoForTeamMember(todo, memberEmail, permissions, ownStaffIds, allowedCategories) {
+  if (todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds, allowedCategories, false)) return todo;
+  return todoReviewedByMember(todo, memberEmail, ownStaffIds) ? reviewerView(todo) : null;
+}
+
 // allowedCategories: array from teamTodoCategoriesForGrant(grant); null means
 // no category limit (legacy callers/tests).
-function todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds = new Set(), allowedCategories = null) {
+function todoVisibleToTeamMember(todo, memberEmail, permissions, ownStaffIds = new Set(), allowedCategories = null, asReviewer = true) {
+  // The manager named this teammate to check this one task.
+  if (asReviewer && todoReviewedByMember(todo, memberEmail, ownStaffIds)) return true;
   const visibility = todo?.visibility || (todo?.assignee_id ? 'assignee' : 'private');
   // A task given to the teammate, or explicitly shared with their email, is
   // always theirs to see whatever its category.
@@ -663,16 +677,20 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     if (
       requestedDelete &&
       canDeleteThisTodo &&
-      todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant))
+      todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant), false)
     ) {
       return null;
     }
     const incoming = incomingById.get(String(oldTodo.id));
     if (!incoming) return oldTodo;
+    if (todoReviewedByMember(oldTodo, memberEmail, ownStaffIds) && oldTodo.done &&
+        (oldTodo.status === 'pending_review' || !permissions.includes('todo_edit_manager'))) {
+      return reviewerDecision(oldTodo, incoming, { userId: grant.userId, memberEmail });
+    }
     const assignedToMember = todoAssignedToMember(oldTodo, memberEmail, ownStaffIds) ||
       todoAssignedToMember(incoming, memberEmail, ownStaffIds);
     // Whoever may tick their own tasks may also see them for that tick.
-    const visible = todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant)) ||
+    const visible = todoVisibleToTeamMember(oldTodo, memberEmail, permissions, ownStaffIds, teamTodoCategoriesForGrant(grant), false) ||
       (assignedToMember && canCompleteAssigned);
     if (!visible) return oldTodo;
     const canCompleteOwn = assignedToMember && (
@@ -690,7 +708,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       permissions.includes('todo_manage_staff')
     );
     const canEditManager = permissions.includes('todo_edit_manager');
-    if (canEditManager) return { ...oldTodo, ...incoming };
+    if (canEditManager) return keepReviewRules({ ...oldTodo, ...incoming }, oldTodo, { mayChangeSetup: !assignedToMember });
     // A date moved forward in an edit is a reschedule, not a recurring tick.
     const isOwnEdit = canEditOwn && op === 'edit';
     const dateAdvanced = !isOwnEdit && scheduledKey(incoming) > scheduledKey(oldTodo);
@@ -723,7 +741,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
     }
     const edited = Object.keys(ownEdits).some(field =>
       JSON.stringify(ownEdits[field]) !== JSON.stringify(oldTodo[field]));
-    return {
+    return keepReviewRules({
       ...oldTodo,
       ...ownEdits,
       done: nextDone,
@@ -745,7 +763,7 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
         recurrence_parent_id: incoming.recurrence_parent_id || todoRootId(oldTodo),
         archived: false,
       } : {}),
-    };
+    }, oldTodo);
   }).filter(Boolean);
   const canCreateOthers = permissions.includes('todo_create_others') ||
     permissions.includes('todo_manage_staff');
@@ -768,8 +786,10 @@ function mergeAllowedTeamTodos(previousData, nextData, grant, operation = 'upser
       if (isCompletionSnapshot(todo) && existingSnapshotKeys.has(completionSnapshotKey(todo))) return;
       if (isCompletionSnapshot(todo)) existingSnapshotKeys.add(completionSnapshotKey(todo));
       // The server records who made a teammate's task (delete rights depend on it).
-      nextTodos.push(isCompletionSnapshot(todo) ? todo : {
-        ...todo,
+      // A new row never arrives already approved.
+      const root = previousTodos.find(old => String(old?.id) === String(todoRootId(todo)));
+      nextTodos.push(isCompletionSnapshot(todo) ? reviewSnapshot(todo, root) : {
+        ...(todo.done ? reviewSnapshot(todo, todo) : todo),
         created_by: grant.userId || todo.created_by,
         created_by_email: memberEmail,
       });
@@ -840,6 +860,8 @@ module.exports = {
   ownStaffIdsForGrant,
   attachClaimedStaffId,
   todoAssignedToMember,
+  todoReviewedByMember,
+  todoForTeamMember,
   todoAssignedToOwner,
   todoRootId,
   todoSharedWith,
