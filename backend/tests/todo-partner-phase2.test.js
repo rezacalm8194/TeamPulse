@@ -131,7 +131,6 @@ test('on-site settlement by owner/finance-permitted user records linked payment 
   assert.equal(t.completion_settlement.status, 'recorded');
   assert.equal(t.completion_settlement.payment_id, ctx._db.payments[0].id);
 
-  // Calling record again must not create a duplicate payment
   assert.equal(ctx._recordTodoSettlementPayment(t), false);
   assert.equal(ctx._db.payments.length, 1);
 });
@@ -157,7 +156,6 @@ test('on-site settlement by staff without finance permission stays pending until
   assert.equal(t.completion_settlement.status, 'pending');
   assert.equal(t.completion_settlement.amount, 450);
 
-  // Manager switches in and approves settlement -> payment recorded in finance
   ctx.setCanFinance(true);
   assert.match(ctx._todoSettlementBadgeHtml(t), /ثبت در مالی/);
   ctx._approveTodoSettlement(601);

@@ -422,3 +422,16 @@ test('one split cheque reserves each invoice share and only its remainder on the
   assert.deepEqual(forecast().cheques, []);
   assert.deepEqual(forecast().incoming.map(row => row.amount), [40, 25, 15]);
 });
+
+test('a payment promise moves the overdue debt to its new day instead of counting it twice', () => {
+  const reminders = [
+    { id: 1, student_id: 1, title: 'سررسید پرداخت', due_date_jalali: '2026-12-10', amount: 100 },
+    { id: 2, student_id: 1, title: 'تجدید پکیج: الف', due_date_jalali: '2026-12-16', amount: 70 },
+    { id: 3, student_id: 1, source: 'payment_promise', title: 'قرار پرداخت', due_date_jalali: '2026-12-20', amount: 60 },
+    { id: 4, student_id: 2, title: 'سررسید پرداخت', due_date_jalali: '2026-12-10', amount: 30 },
+  ];
+  const { ctx, forecast } = setup({ students: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }], reminders });
+  vm.runInContext(functions(app, ['_isPackageRenewalReminder']), ctx);
+  assert.deepEqual(forecast(30).incoming.map(x => [x.name, x.amount, x.dueIn]).sort((a, b) => a[2] - b[2] || b[1] - a[1]),
+    [['A', 40, -5], ['B', 30, -5], ['A', 70, 1], ['A', 60, 5]]);
+});

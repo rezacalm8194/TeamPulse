@@ -10,6 +10,7 @@ var _supCatToolsBound = false;
 var _supCatSelectedIds = new Set();
 window._suppliersBuysHistoryView = window._suppliersBuysHistoryView || { range: 'all' };
 var _suppliersCategoryFilter = '';
+var _suppliersArchiveView = false;
 var _suppliersListRenderKey = '';
 var _suppliersListShown = {
   catalog: 40,
@@ -171,8 +172,7 @@ function _syncSupCatBulkBar() {
   if (bar) bar.hidden = n === 0;
   if (countEl) countEl.textContent = `${fa(n)} مورد انتخاب شده`;
   if (allChk) {
-    const visibleChecks = [...document.querySelectorAll('.sup-cat-check[data-cat-sel]')];
-    const allChecked = visibleChecks.length > 0 && visibleChecks.every(c => c.checked);
+    const allChecked = _supCatFilteredIds.length > 0 && _supCatFilteredIds.every(id => _supCatSelectedIds.has(id));
     allChk.checked = allChecked;
     allChk.indeterminate = !allChecked && n > 0;
   }
@@ -188,13 +188,13 @@ function _toggleSupCatSelect(id, checked) {
 }
 
 function _toggleSupCatSelectAllVisible(checked) {
-  const visibleChecks = [...document.querySelectorAll('.sup-cat-check[data-cat-sel]')];
-  visibleChecks.forEach(c => {
-    const key = String(c.dataset.catSel || '');
-    if (!key) return;
-    c.checked = !!checked;
+  // «همه» یعنی همه موارد همین فیلتر، حتی آن‌هایی که هنوز در صفحه نیامده‌اند.
+  _supCatFilteredIds.forEach(key => {
     if (checked) _supCatSelectedIds.add(key);
     else _supCatSelectedIds.delete(key);
+  });
+  document.querySelectorAll('.sup-cat-check[data-cat-sel]').forEach(c => {
+    c.checked = !!checked;
     const row = c.closest('.sup-cat-row');
     if (row) row.classList.toggle('is-selected', !!checked);
   });
@@ -236,12 +236,16 @@ function _catalogCategoriesList() {
   return [...set].sort((a, b) => a.localeCompare(b, 'fa'));
 }
 
+function _openSupCatBulkPrice() { return openBulkPriceUpdateModal([..._supCatSelectedIds]); }
+function _openSupCatBulkSku() { return openBulkAutoSkuModal([..._supCatSelectedIds]); }
+function _openSupCatPriceList() { return openPriceListShareModal([..._supCatSelectedIds]); }
+
 function _openSupCatBulkCategoryModal() {
   const ids = [..._supCatSelectedIds];
   if (!ids.length) return;
   const cats = _catalogCategoriesList();
   const chipsHtml = cats.length
-    ? `<div class="sup-bulk-cat-chips">${cats.map(c => `<button type="button" class="chip" onclick="document.getElementById('sup-bulk-cat-input').value='${_tpOnclickStr(c)}'">📁 ${escapeHtml(c)}</button>`).join('')}</div>`
+    ? `<div class="sup-bulk-cat-chips">${cats.map(c => `<button type="button" class="chip" onclick="_tpSetInputValue('sup-bulk-cat-input','${_tpOnclickStr(c)}')">📁 ${escapeHtml(c)}</button>`).join('')}</div>`
     : '';
   openModal(`📁 دسته‌بندی برای ${fa(ids.length)} مورد انتخاب‌شده`, `
     <p class="service-price-hint" style="margin-block-end:8px">نام دسته‌بندی را بنویسید یا یکی از دسته‌های موجود را انتخاب کنید (برای حذف دسته‌بندی، خالی بگذارید):</p>
@@ -296,6 +300,141 @@ function _toggleSupCatToolsMenu(ev) {
       if (e.key === 'Escape') _closeSupCatToolsMenu();
     });
   }
+}
+
+const _SUP_CAT_PAGE_SIZE = 12;
+
+// فهرست‌های کوتاه «انبار و موجودی» و «تأمین‌کنندگان»: چند ردیف اول، هر ردیف یک خط، جزئیات با باز کردن.
+const _supList = () => ({ limit: _SUP_CAT_PAGE_SIZE, sig: null, folded: false, open: new Set(), newIds: [], body: null });
+const _supLists = { stock: _supList(), suppliers: _supList() };
+
+function _supListView(tab, ids, sig, openSingle = false, pinNew = false) {
+  const list = _supLists[tab];
+  if (list.sig !== sig) {
+    if (list.sig !== null) list.folded = false;
+    list.sig = sig;
+    list.limit = _SUP_CAT_PAGE_SIZE;
+    list.open.clear();
+    // جستجو یا اسکن به یک مورد رسید: همان را باز نشان بده
+    if (openSingle && ids.length === 1) list.open.add(ids[0]);
+  }
+  // کالای اسکن‌شده، حتی اگر کدش بخشی از کد کالاهای دیگر باشد، اول و باز نشان داده می‌شود.
+  const scanned = tab === 'stock' ? String(window._tpScanHighlightId ?? '') : '';
+  const pinned = ids.includes(scanned) ? [scanned] : pinNew ? list.newIds.filter(id => ids.includes(id)) : [];
+  if (pinned[0] === scanned) list.open.add(scanned);
+  const ordered = pinned.length ? [...pinned, ...ids.filter(id => !pinned.includes(id))] : ids;
+  return { ids: list.folded ? [] : ordered.slice(0, list.limit), total: ids.length, folded: list.folded, tab };
+}
+
+function _supListRowHtml(tab, id, cls, attrs, headHtml) {
+  const open = _supLists[tab].open.has(id);
+  return `<div class="sup-mini-row ${cls}" data-mini-row="${tab}-${escapeHtml(id)}" ${attrs}>
+    <button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_supListToggleRow('${tab}','${_tpOnclickStr(id)}')">${headHtml}<span class="sup-cat-mini-arrow" aria-hidden="true">▾</span></button>
+    <div class="sup-mini-body"${open ? '' : ' hidden'}>${open ? _supLists[tab].body(id) : ''}</div>
+  </div>`;
+}
+
+function _supListToggleRow(tab, id) {
+  const list = _supLists[tab];
+  const row = document.querySelector(`[data-mini-row="${tab}-${id}"]`);
+  if (!row || !list?.body) return;
+  const open = !list.open.delete(id);
+  if (open) list.open.add(id);
+  const body = row.querySelector('.sup-mini-body');
+  body.innerHTML = open ? list.body(id) : '';
+  body.hidden = !open;
+  row.querySelector('.sup-cat-toggle').setAttribute('aria-expanded', String(open));
+}
+
+function _supListFoldHtml(view, noun) {
+  if (view.total <= _SUP_CAT_PAGE_SIZE) return '';
+  const text = view.folded ? `فهرست جمع شده · <b>${fa(view.total)}</b> ${noun}`
+    : view.ids.length < view.total ? `نمایش <b>${fa(view.ids.length)}</b> از <b>${fa(view.total)}</b> ${noun}` : `همه <b>${fa(view.total)}</b> ${noun} نمایش داده شده`;
+  return `<div class="sup-cat-fold-bar"><div class="sup-cat-fold-info"><span class="sup-cat-fold-text">${text}</span></div>
+    <button type="button" class="btn btn-ghost btn-sm sup-cat-fold-btn" onclick="_supListSet('${view.tab}','fold')">${view.folded ? 'باز کردن فهرست ▾' : 'جمع‌کردن فهرست ▴'}</button></div>`;
+}
+
+function _supListPagerHtml(tab, view) {
+  if (view.folded || view.total <= _SUP_CAT_PAGE_SIZE) return '';
+  const left = view.total - view.ids.length;
+  return `<div class="sup-cat-pager">
+    ${left > 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="_supListSet('${tab}','more')">+ نمایش ${fa(Math.min(24, left))} مورد بیشتر (${fa(left)} مورد مانده)</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_supListSet('${tab}','all')">نمایش همه (${fa(view.total)})</button>` : ''}
+    ${view.ids.length > _SUP_CAT_PAGE_SIZE ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_supListSet('${tab}','reset')">جمع‌کردن به ${fa(_SUP_CAT_PAGE_SIZE)} مورد ▴</button>` : ''}
+  </div>`;
+}
+
+async function _supListSet(tab, action) {
+  const list = _supLists[tab];
+  if (action === 'fold') list.folded = !list.folded;
+  else list.limit = action === 'more' ? list.limit + 24 : action === 'all' ? Infinity : _SUP_CAT_PAGE_SIZE;
+  await renderSuppliers(currentSuppliersSearch());
+  if (action === 'reset') document.querySelector('.sup-mini-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+let _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
+let _supCatLastQuerySig = '';
+let _supCatListCollapsed = false;
+let _supCatFilteredIds = []; // شناسه همه موارد فیلتر فعلی، نه فقط ردیف‌های داخل صفحه
+let _supCatNewIds = []; // موارد تازه همین بازدید؛ بالای فهرست می‌آیند تا گم نشوند
+let _supCatRowHtml = null;
+const _supCatOpenIds = new Set();
+
+// هر قلم یک ردیف کوتاه است؛ فیلدهای ویرایش فقط وقتی بازش کنی ساخته می‌شوند.
+function _toggleSupCatRow(id, focusPrice = false) {
+  const key = String(id);
+  if (!_supCatOpenIds.delete(key)) _supCatOpenIds.add(key);
+  const row = document.querySelector(`.sup-cat-row[data-service-row="${key}"]`);
+  const html = _supCatRowHtml?.(key);
+  if (!row || !html) return;
+  row.insertAdjacentHTML('beforebegin', html);
+  const next = row.previousElementSibling;
+  row.remove();
+  next.querySelector(focusPrice ? '.amount-input' : '.sup-cat-toggle')?.focus();
+}
+
+function _supCatMiniRowHtml({ pt, kind, price, marginState }, isSelected, thumbInner, img, currency) {
+  const kindText = kind === 'service' ? '✨ خدمت' : kind === 'product' ? '📦 کالا' : '';
+  const warn = /is-loss/.test(marginState.rowClass) ? 'زیر قیمت خرید' : marginState.rowClass ? 'سود کم' : '';
+  const meta = [kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean).join(' · ');
+  return `<div class="sup-cat-row sup-cat-mini${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
+    <div class="sup-cat-lead">
+      <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
+        <input type="checkbox" class="sup-cat-check" data-cat-sel="${pt.id}" ${isSelected ? 'checked' : ''} onchange="_toggleSupCatSelect(${pt.id}, this.checked)" aria-label="انتخاب ${escapeHtml(pt.label)}">
+      </label>
+      <button type="button" class="sup-cat-thumb${img ? ' has-img' : ''}" style="background:${img ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}" title="تغییر عکس یا رنگ" aria-label="تغییر عکس یا رنگ ${escapeHtml(pt.label)}" onclick="openCatalogItemMediaModal(${pt.id})">${thumbInner}</button>
+    </div>
+    <button type="button" class="sup-cat-toggle" aria-expanded="false" title="باز کردن برای ویرایش" onclick="_toggleSupCatRow(${pt.id})">
+      <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>
+        <small>${_supCatNewIds.includes(String(pt.id)) ? '<span class="sup-cat-new">تازه</span>' : ''}${meta}${_stockBadgeHtml(pt)}${warn ? `<span class="service-margin-badge ${/is-loss/.test(marginState.rowClass) ? 'is-loss' : 'is-low'}">${warn}</span>` : ''}</small></span>
+      ${price > 0 ? `<span class="sup-cat-mini-price">${fmt(price)} <small>${escapeHtml(currency)}</small></span>` : ''}
+      <span class="sup-cat-mini-arrow" aria-hidden="true">▾</span>
+    </button>
+    ${price > 0 ? '' : `<button type="button" class="sup-cat-meta-btn sup-cat-noprice" onclick="_toggleSupCatRow(${pt.id}, true)">ثبت قیمت</button>`}
+  </div>`;
+}
+
+function _supCatLoadMore(step = 24) {
+  _supCatListCollapsed = false;
+  _supCatVisibleLimit = Math.max(_SUP_CAT_PAGE_SIZE, _supCatVisibleLimit + (Number(step) || 24));
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function _supCatShowAll(total) {
+  _supCatListCollapsed = false;
+  _supCatVisibleLimit = Math.max(_SUP_CAT_PAGE_SIZE, Number(total) || 9999);
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function _supCatCollapseToDefault() {
+  _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
+  return renderSuppliers(currentSuppliersSearch()).then(() => {
+    document.querySelector('.sup-cat-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function _toggleSupCatListCollapse() {
+  _supCatListCollapsed = !_supCatListCollapsed;
+  return renderSuppliers(currentSuppliersSearch());
 }
 
 function _setSuppliersCatalogFilter(filter) {
@@ -401,6 +540,9 @@ function _tpSuppliersTab(tab, keepSearch) {
   const next = tab || 'catalog';
   if (!['catalog', 'stock', 'suppliers', 'buys', 'payments', 'debts', 'inbox'].includes(next)) return;
   _suppliersTab = (!_suppliersModuleOn() && next !== 'catalog' && next !== 'stock') ? 'catalog' : next;
+  _supCatNewIds = [];
+  _supCatOpenIds.clear();
+  Object.values(_supLists).forEach(list => { list.open.clear(); list.newIds = []; });
   _suppliersListRenderKey = '';
   const search = keepSearch ? currentSuppliersSearch() : '';
   if (currentPage === 'suppliers') renderSuppliers(search);
@@ -504,8 +646,123 @@ function _supplierDisplayName(s) {
   return `${s.name || ''} ${s.lname || ''}`.trim() || s.organization_name || '—';
 }
 
-function _supplierCategoryOptionsHtml(selected) {
-  const suppliers = _suppliersForFinance();
+const _SUPPLIER_CLIENT_HISTORY = ['packages', 'payments', 'sessions', 'invoices', 'wallet_tx', 'reminders', 'topics', 'key_events'];
+
+function _supplierRemovalPlan(supplier, db) {
+  const id = String(supplier.id);
+  const hasSupplierHistory = ['purchases', 'expenses', 'stock_moves'].some(key =>
+    (db[key] || []).some(row => String(row?.supplier_id) === id));
+  const hasClientHistory = !!supplier.is_client || !!supplier.family_id || !!Number(supplier.wallet) ||
+    (Array.isArray(supplier.packages) && supplier.packages.length > 0) ||
+    _SUPPLIER_CLIENT_HISTORY.some(key => (db[key] || []).some(row => String(row?.student_id) === id));
+  return { mode: hasSupplierHistory ? 'archive_only' : hasClientHistory ? 'unlink_supplier' : 'delete' };
+}
+
+function _canManageSuppliers() {
+  return _teamCan('suppliers') && _teamCanWriteOwnerStudents();
+}
+
+async function _loadSupplierRemovalHistory() {
+  const paginated = ['students', 'purchases', 'expenses', ..._SUPPLIER_CLIENT_HISTORY.filter(key => BUSINESS_PAGINATED_KEYS.includes(key))];
+  const documents = ['stock_moves', ..._SUPPLIER_CLIENT_HISTORY.filter(key => !BUSINESS_PAGINATED_KEYS.includes(key))];
+  if (!_sbUser) return [...paginated, ...documents].every(_tpPartLoaded) &&
+    (!window._tpLoadedParts || paginated.every(_paginatedCollectionFullyLoaded));
+  if (window._initialServerLoadPending) return false;
+  try {
+    const [, loaded] = await Promise.all([
+      _ensureCompleteBusinessParts(paginated), _ensureDocumentParts(documents),
+    ]);
+    return !!loaded && documents.every(key =>
+      _tpPartLoaded(key) || window._tpAvailableParts?.has(key) === false
+    ) && paginated.every(_businessPartCompleteAndFresh);
+  } catch (error) {
+    return false;
+  }
+}
+
+async function _refreshAfterSupplierChange(workspace) {
+  if (workspace !== window._activeDBKey) return;
+  allStudents = await window.api.students.getAll();
+  if (workspace === window._activeDBKey && currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+}
+
+async function deleteOrArchiveSupplier(id) {
+  if (!_canManageSuppliers()) { showToast('دسترسی ویرایش تأمین‌کننده لازم است', 'error'); return; }
+  const workspace = window._activeDBKey;
+  const find = () => (_db.students || []).find(row => String(row.id) === String(id) && _isSupplierStudent(row));
+  const initial = find();
+  if (!initial || initial.supplier_archived === true) return;
+  if (!await _loadSupplierRemovalHistory()) {
+    if (workspace === window._activeDBKey) showToast('سوابق تأمین‌کننده کامل بارگذاری نشد؛ اتصال اینترنت را بررسی کن.', 'error');
+    return;
+  }
+  if (workspace !== window._activeDBKey || !_canManageSuppliers()) return;
+  const supplier = find();
+  if (!supplier || supplier.supplier_archived === true) return;
+  const { mode } = _supplierRemovalPlan(supplier, _db);
+  const name = _supplierDisplayName(supplier);
+  if (mode === 'archive_only') {
+    if (await tpConfirm(`«${name}» سابقهٔ تأمین‌کنندگی دارد و حذف کامل آن ممکن نیست. بایگانی شود؟`)) {
+      if (workspace === window._activeDBKey) await toggleSupplierArchive(id, true);
+    }
+    return;
+  }
+  if (mode === 'delete' && _isTeamGuest() && !_teamPerm('students') && !_teamPerm('archive')) {
+    showToast('دسترسی حذف پرونده لازم است', 'error');
+    return;
+  }
+  const prompt = mode === 'delete'
+    ? `تأمین‌کننده «${name}» به‌طور کامل حذف شود؟`
+    : `«${name}» همزمان مشتری است؛ فقط از فهرست تأمین‌کنندگان حذف شود (پرونده مشتری حفظ می‌شود)؟`;
+  if (!await tpConfirm(prompt, { danger: mode === 'delete' })) return;
+  if (workspace !== window._activeDBKey || !_canManageSuppliers()) return;
+  const fresh = await _loadSupplierRemovalHistory();
+  if (workspace !== window._activeDBKey || !_canManageSuppliers()) return;
+  const current = find();
+  if (!fresh || !current || current.supplier_archived === true || _supplierRemovalPlan(current, _db).mode !== mode) {
+    showToast('اطلاعات تأمین‌کننده تغییر کرده یا کامل نیست. دوباره بررسی کن.', 'error');
+    return;
+  }
+  if (mode === 'delete') {
+    if (_isTeamGuest() && !_teamPerm('students') && !_teamPerm('archive')) return;
+    await _tpUndoableDelete({
+      label: `«${name}» حذف شد`,
+      collections: ['students'],
+      run: () => window.api.students.delete(current.id),
+      refresh: () => _refreshAfterSupplierChange(workspace),
+      commit: () => workspace === window._activeDBKey ? _syncToServer() : undefined,
+    });
+  } else {
+    const result = await window.api.students.update({ id: current.id, is_supplier: false });
+    if (!result?.ok || workspace !== window._activeDBKey) return;
+    showToast('نقش تأمین‌کننده برداشته شد ✓', 'success');
+    try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
+  }
+  await _refreshAfterSupplierChange(workspace);
+}
+
+async function toggleSupplierArchive(id, archive) {
+  if (!_canManageSuppliers()) { showToast('دسترسی ویرایش تأمین‌کننده لازم است', 'error'); return; }
+  const workspace = window._activeDBKey;
+  const supplier = (_db.students || []).find(row => String(row.id) === String(id) && _isSupplierStudent(row));
+  const archived = archive === true;
+  if (!supplier || (supplier.supplier_archived === true) === archived) return;
+  const result = await window.api.students.update({ id: supplier.id, supplier_archived: archived });
+  if (!result?.ok || workspace !== window._activeDBKey) return;
+  showToast(archived ? 'تأمین‌کننده بایگانی شد ✓' : 'تأمین‌کننده بازگردانی شد ✓', 'success');
+  try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
+  await _refreshAfterSupplierChange(workspace);
+}
+
+function _setSuppliersArchiveView(archive) {
+  _suppliersArchiveView = archive === true;
+  _suppliersCategoryFilter = '';
+  _suppliersTierFilter = '';
+  _suppliersListRenderKey = '';
+  renderSuppliers(currentSuppliersSearch());
+}
+
+function _supplierCategoryOptionsHtml(selected, suppliers) {
   const cats = new Set();
   suppliers.forEach(s => {
     const c = String(s.supplier_category || '').trim();
@@ -528,14 +785,21 @@ function _supplierRowActionsHtml(s) {
   const sid = Number(s.id);
   const menuId = `supplier-menu-${sid}`;
   const canPay = typeof _teamCan !== 'function' || _teamCan('suppliers');
+  const archived = s.supplier_archived === true;
+  const management = !_canManageSuppliers() ? '' : archived
+    ? `<div class="row-menu-item" role="menuitem" onclick="toggleSupplierArchive(${sid},false)">↩ بازگردانی از بایگانی</div>`
+    : _supplierRemovalPlan(s, _db).mode === 'archive_only'
+      ? `<div class="row-menu-item" role="menuitem" onclick="toggleSupplierArchive(${sid},true)">📦 بایگانی</div>`
+      : `<div class="row-menu-item danger" role="menuitem" onclick="deleteOrArchiveSupplier(${sid})">🗑 حذف</div>`;
   return `<div class="row-menu">
     <button class="row-menu-btn" type="button" aria-label="عملیات" aria-haspopup="menu" onclick="toggleRowMenu(event,'${menuId}')">⋮</button>
     <div class="row-menu-panel" id="${menuId}" role="menu">
       <div class="row-menu-item" role="menuitem" onclick="openSupplierEditForm(${sid})">✏️ ویرایش</div>
-      <div class="row-menu-item" role="menuitem" onclick="openSupplierPurchaseModal(${sid})">🛍 خرید جدید</div>
-      ${canPay ? `<div class="row-menu-item" role="menuitem" onclick="openSupplierPaymentModal(${sid})">💸 ثبت پرداخت</div>` : ''}
+      ${archived ? '' : `<div class="row-menu-item" role="menuitem" onclick="openSupplierPurchaseModal(${sid})">🛍 خرید جدید</div>`}
+      ${canPay && !archived ? `<div class="row-menu-item" role="menuitem" onclick="openSupplierPaymentModal(${sid})">💸 ثبت پرداخت</div>` : ''}
       <div class="row-menu-divider"></div>
       <div class="row-menu-item" role="menuitem" onclick="openSupplierTransactions(${sid})">📑 صورتحساب</div>
+      ${management}
     </div>
   </div>`;
 }
@@ -714,23 +978,31 @@ function _setSuppliersSortBy(val) {
 
 function _renderSuppliersTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  const allSuppliers = _suppliersForFinance();
+  const allSuppliers = _suppliersForFinance({ includeArchived: true });
+  const archivedCount = allSuppliers.filter(s => s.supplier_archived === true).length;
+  if (!archivedCount) _suppliersArchiveView = false;
+  const viewSuppliers = allSuppliers.filter(s => (s.supplier_archived === true) === _suppliersArchiveView);
   const rankings = _computeSupplierRankings(allSuppliers, _db.purchases || []);
   const showMoney = _suppliersSeeMoney();
   const canPay = typeof _teamCan !== 'function' || _teamCan('suppliers');
   const summaries = new Map(allSuppliers.map(s => [String(s.id), _supplierListSummary(s.id)]));
 
   // آمار ۴ کارت بالای صفحه
-  let totalBuy = 0, totalDebt = 0, debtCount = 0, goldCount = 0, silverCount = 0, bronzeCount = 0;
+  let totalBuy = 0, totalDebt = 0, debtCount = 0, viewDebtCount = 0, goldCount = 0, silverCount = 0, bronzeCount = 0;
   let topSup = null, topScore = -1;
   const definedCats = new Set();
   for (const s of allSuppliers) {
     const sid = String(s.id);
     const sum = summaries.get(sid) || { purchaseToman: 0, paidToman: 0, balance: 0 };
-    const rank = rankings.get(sid);
-    if (s.supplier_category) definedCats.add(String(s.supplier_category).trim());
     totalBuy += Number(sum.purchaseToman || 0);
     if (Number(sum.balance || 0) > 0) { totalDebt += Number(sum.balance || 0); debtCount++; }
+  }
+  for (const s of viewSuppliers) {
+    const sid = String(s.id);
+    const sum = summaries.get(sid) || {};
+    const rank = rankings.get(sid);
+    if (s.supplier_category) definedCats.add(String(s.supplier_category).trim());
+    if (Number(sum.balance || 0) > 0) viewDebtCount++;
     if (rank?.tier === 'gold') goldCount++;
     else if (rank?.tier === 'silver') silverCount++;
     else if (rank?.tier === 'bronze') bronzeCount++;
@@ -740,7 +1012,7 @@ function _renderSuppliersTab(search) {
     }
   }
 
-  let suppliers = allSuppliers;
+  let suppliers = viewSuppliers;
   if (_suppliersCategoryFilter) {
     suppliers = suppliers.filter(s => String(s.supplier_category || '') === _suppliersCategoryFilter);
   }
@@ -771,14 +1043,16 @@ function _renderSuppliersTab(search) {
     }
     return _supplierDisplayName(a).localeCompare(_supplierDisplayName(b), 'fa');
   });
-  const slice = _visibleSuppliersSlice('suppliers', suppliers);
+  const view = _supListView('suppliers', suppliers.map(s => String(s.id)),
+    [q, _suppliersTierFilter, _suppliersCategoryFilter, _suppliersSortBy, _suppliersArchiveView].join('|'),
+    !!q, !q && !_suppliersTierFilter && !_suppliersCategoryFilter);
 
   const cur = _curLabel();
   const kpiCards = [
     `<button type="button" class="sup-kpi-card${_suppliersTierFilter === '' ? ' is-active' : ''}" onclick="_setSuppliersTierFilter('')">
-      <span class="sup-kpi-label">کل تأمین‌کنندگان</span>
-      <strong class="sup-kpi-val">${fa(allSuppliers.length)} <small>نفر</small></strong>
-      <span class="sup-kpi-sub">${goldCount ? `🥇 ${fa(goldCount)} طلایی` : 'همه تأمین‌کنندگان فعال'}</span>
+      <span class="sup-kpi-label">${_suppliersArchiveView ? 'تأمین‌کنندگان بایگانی‌شده' : 'تأمین‌کنندگان فعال'}</span>
+      <strong class="sup-kpi-val">${fa(viewSuppliers.length)} <small>نفر</small></strong>
+      ${goldCount ? `<span class="sup-kpi-sub">🥇 ${fa(goldCount)} طلایی</span>` : ''}
     </button>`,
     ...(showMoney ? [
       `<div class="sup-kpi-card">
@@ -807,20 +1081,22 @@ function _renderSuppliersTab(search) {
 
   const chip = (val, label, count) => `<button type="button" class="sup-filter-chip${_suppliersTierFilter === val ? ' active' : ''}" aria-pressed="${_suppliersTierFilter === val}" onclick="_setSuppliersTierFilter('${val}')">${label}${count != null ? ` <span>${fa(count)}</span>` : ''}</button>`;
   const chipsHtml = [
-    chip('', 'همه', allSuppliers.length),
+    chip('', 'همه', viewSuppliers.length),
     ...(goldCount || _suppliersTierFilter === 'gold' ? [chip('gold', '🥇 طلایی', goldCount)] : []),
     ...(silverCount || _suppliersTierFilter === 'silver' ? [chip('silver', '🥈 نقره‌ای', silverCount)] : []),
     ...(bronzeCount || _suppliersTierFilter === 'bronze' ? [chip('bronze', '🥉 برنزی', bronzeCount)] : []),
-    ...(showMoney && (debtCount || _suppliersTierFilter === 'debt') ? [chip('debt', '🔴 بدهی باز', debtCount)] : []),
+    ...(showMoney && (viewDebtCount || _suppliersTierFilter === 'debt') ? [chip('debt', '🔴 بدهی باز', viewDebtCount)] : []),
   ].join('');
 
   let html = `${suppliersTabsHtml('suppliers')}
     <div class="sup-kpi-grid">${kpiCards}</div>
-    <div class="table-card tbl-responsive supplier-list-table">
+    <div class="table-card supplier-list-table">
       <div class="sup-toolbar">
         <div class="sup-filter-chips" role="group" aria-label="فیلتر تأمین‌کنندگان">${chipsHtml}</div>
         <div class="sup-toolbar-controls">
-          ${definedCats.size ? `<select class="form-select sup-compact-select" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter)}</select>` : ''}
+          ${archivedCount ? `<button type="button" class="sup-filter-chip${_suppliersArchiveView ? ' active' : ''}" aria-pressed="${_suppliersArchiveView}"
+            onclick="_setSuppliersArchiveView(${!_suppliersArchiveView})">بایگانی‌شده‌ها (${fa(archivedCount)})</button>` : ''}
+          ${definedCats.size ? `<select class="form-select sup-compact-select" aria-label="فیلتر دسته" onchange="_setSuppliersCategoryFilter(this.value)">${_supplierCategoryOptionsHtml(_suppliersCategoryFilter, viewSuppliers)}</select>` : ''}
           <select class="form-select sup-compact-select" aria-label="مرتب‌سازی" onchange="_setSuppliersSortBy(this.value)">
             <option value="rank" ${_suppliersSortBy === 'rank' ? 'selected' : ''}>مرتب‌سازی: بهترین رتبه</option>
             ${showMoney ? `<option value="debt" ${_suppliersSortBy === 'debt' ? 'selected' : ''}>بیشترین بدهی ما</option>` : ''}
@@ -830,48 +1106,42 @@ function _renderSuppliersTab(search) {
         </div>
       </div>`;
 
-  if (!slice.rows.length) {
-    html += `<div class="empty"><span>🏭</span>${allSuppliers.length ? 'تأمین‌کننده‌ای با این فیلتر پیدا نشد' : 'هنوز تأمین‌کننده‌ای ثبت نشده'}</div>`;
+  const byId = new Map(suppliers.map(s => [String(s.id), s]));
+  const emptySum = { purchaseToman: 0, paidToman: 0, balance: 0 };
+  _supLists.suppliers.body = id => {
+    const s = byId.get(id);
+    if (!s) return '';
+    const sid = Number(s.id);
+    const sum = summaries.get(id) || emptySum;
+    const active = s.supplier_archived !== true;
+    const fact = (label, value) => `<span>${label}: ${value}</span>`;
+    return `<div class="sup-mini-facts">
+        ${s.contact_name ? fact('رابط', escapeHtml(s.contact_name)) : ''}${s.phone ? fact('تلفن', `<bdi>${escapeHtml(s.phone)}</bdi>`) : ''}
+        ${fact('شرایط پرداخت', escapeHtml(s.payment_terms || 'نقدی'))}
+        ${showMoney ? fact('جمع خرید', _moneyCell(sum.purchaseToman, _mainCurrency())) + fact('پرداخت‌شده', _moneyCell(sum.paidToman, _mainCurrency())) : ''}
+      </div>
+      <div class="sup-row-actions sup-mini-actions">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierTransactions(${sid})">📑 صورتحساب</button>
+        ${active ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>` : ''}
+        ${canPay && active && Number(sum.balance || 0) > 0 ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
+        ${_supplierRowActionsHtml(s)}
+      </div>`;
+  };
+  html += _supListFoldHtml(view, 'تأمین‌کننده');
+  if (!suppliers.length) {
+    html += `<div class="empty"><span>🏭</span>${viewSuppliers.length ? 'تأمین‌کننده‌ای با این فیلتر پیدا نشد' : 'تأمین‌کنندهٔ فعالی وجود ندارد'}</div>`;
   } else {
-    html += `<table><thead><tr>
-      <th>تأمین‌کننده</th><th>شرایط پرداخت</th>
-      ${showMoney ? '<th>جمع خرید</th><th>پرداخت‌شده</th><th>بدهی ما</th>' : ''}
-      <th>عملیات</th>
-    </tr></thead><tbody>`;
-    for (const s of slice.rows) {
-      const sid = Number(s.id);
-      const sum = summaries.get(String(s.id)) || { purchaseToman: 0, paidToman: 0, balance: 0 };
-      const rank = rankings.get(String(s.id));
+    html += `<div class="sup-mini-list">${view.ids.map(id => {
+      const s = byId.get(id);
       const dName = _supplierDisplayName(s);
-      const initial = escapeHtml((dName || 'ت').trim().charAt(0));
-      const subParts = [s.supplier_category, s.contact_name, s.phone].filter(Boolean).map(escapeHtml);
-      const hasDebt = Number(sum.balance || 0) > 0;
-      html += `<tr>
-        <td data-label="تأمین‌کننده">
-          <div class="sup-identity">
-            <span class="sup-avatar" aria-hidden="true">${initial}</span>
-            <div class="sup-identity-body">
-              <div class="sup-name-cell"><button type="button" class="invoice-open" onclick="openSupplierTransactions(${sid})">${escapeHtml(dName)}</button>${_supplierTierBadgeHtml(rank)}</div>
-              ${subParts.length ? `<div class="sup-identity-sub">${subParts.join(' · ')}</div>` : ''}
-            </div>
-          </div>
-        </td>
-        <td data-label="شرایط پرداخت"><span class="sup-terms-pill">${escapeHtml(s.payment_terms || 'نقدی')}</span></td>
-        ${showMoney ? `<td data-label="جمع خرید">${_moneyCell(sum.purchaseToman, _mainCurrency())}</td>` : ''}
-        ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(sum.paidToman, _mainCurrency())}</td>` : ''}
-        ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(sum.balance, true)}</td>` : ''}
-        <td data-label="عملیات">
-          <div class="sup-row-actions">
-            <button type="button" class="btn btn-ghost btn-sm sup-quick-btn" onclick="openSupplierPurchaseModal(${sid})">+ خرید</button>
-            ${canPay && hasDebt ? `<button type="button" class="btn btn-ghost btn-sm sup-quick-btn is-pay" onclick="openSupplierPaymentModal(${sid})">💳 پرداخت</button>` : ''}
-            ${_supplierRowActionsHtml(s)}
-          </div>
-        </td>
-      </tr>`;
-    }
-    html += '</tbody></table>';
+      return _supListRowHtml('suppliers', id, '', '', `
+        <span class="sup-avatar" aria-hidden="true">${escapeHtml((dName || 'ت').trim().charAt(0))}</span>
+        <span class="sup-cat-mini-text"><b>${escapeHtml(dName)}</b>
+          <small>${_supLists.suppliers.newIds.includes(id) ? '<span class="sup-cat-new">تازه</span>' : ''}${_supplierTierBadgeHtml(rankings.get(id))}${s.supplier_category ? `<span>${escapeHtml(s.supplier_category)}</span>` : ''}</small></span>
+        ${showMoney ? `<span class="sup-mini-balance">${balanceHtml((summaries.get(id) || emptySum).balance, true)}</span>` : ''}`);
+    }).join('')}</div>`;
   }
-  html += `${_suppliersMoreButtonHtml('suppliers', slice.remaining)}</div>`;
+  html += `${_supListPagerHtml('suppliers', view)}</div>`;
   return html;
 }
 
@@ -946,7 +1216,7 @@ async function _renderSuppliersBuysTab(search) {
 
 function _renderSuppliersPaymentsTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  const supplierById = new Map((_suppliersForFinance() || []).map(s => [String(s.id), s]));
+  const supplierById = new Map(_suppliersForFinance({ includeArchived: true }).map(s => [String(s.id), s]));
   let expenses = (_db.expenses || []).filter(e => e && e.source === 'supplier_payment');
   expenses = expenses.map(e => {
     const sup = supplierById.get(String(e.supplier_id));
@@ -986,7 +1256,7 @@ function _renderSuppliersPaymentsTab(search) {
     }
   }
   let totalDebt = 0, debtCount = 0;
-  for (const s of (_suppliersForFinance() || [])) {
+  for (const s of _suppliersForFinance({ includeArchived: true })) {
     const bal = Number(_supplierListSummary(s.id)?.balance || 0);
     if (bal > 0) { totalDebt += bal; debtCount++; }
   }
@@ -1067,7 +1337,7 @@ function _renderSuppliersPaymentsTab(search) {
 
 function _renderSuppliersDebtsTab(search) {
   const q = String(search || '').trim().toLowerCase();
-  let rows = _suppliersForFinance().map(s => {
+  let rows = _suppliersForFinance({ includeArchived: true }).map(s => {
     const sum = _supplierListSummary(s.id);
     return { ...s, ...sum };
   });
@@ -1098,7 +1368,7 @@ function _renderSuppliersDebtsTab(search) {
         ${showMoney ? `<td data-label="پرداخت‌شده">${_moneyCell(s.paidToman, _mainCurrency())}</td>` : ''}
         ${showMoney ? `<td data-label="بدهی ما">${balanceHtml(s.balance, true)}</td>` : ''}
         <td data-label="عملیات">
-          <button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal(${Number(s.id)})">💸 پرداخت</button>
+          ${s.supplier_archived === true ? 'بایگانی‌شده' : `<button class="btn btn-primary btn-sm" type="button" onclick="openSupplierPaymentModal(${Number(s.id)})">💸 پرداخت</button>`}
         </td>
       </tr>`;
     }
@@ -1337,7 +1607,29 @@ async function _renderSuppliersCatalogTab(search) {
     if (!validIds.has(sid)) _supCatSelectedIds.delete(sid);
   }
 
-  const rowsHtml = filtered.length ? filtered.map(({ pt, kind, price, buyInfo, marginState, slowInfo, stat }) => {
+  const qSig = `${q || ''}|${activeFilter}|${activeCategory}|${activeSort}`;
+  if (qSig !== _supCatLastQuerySig) {
+    _supCatLastQuerySig = qSig;
+    _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
+    if (q || activeFilter !== 'all' || activeCategory) _supCatListCollapsed = false;
+    _supCatOpenIds.clear();
+    // جستجو یا اسکن به یک مورد رسید: همان را باز نشان بده
+    if (q && filtered.length === 1) _supCatOpenIds.add(String(filtered[0].pt.id));
+  }
+  _supCatFilteredIds = filtered.map(row => String(row.pt.id));
+  const scanned = filtered.findIndex(row => String(row.pt.id) === String(window._tpScanHighlightId ?? ''));
+  if (scanned >= 0) {
+    _supCatOpenIds.add(String(filtered[scanned].pt.id));
+    filtered.unshift(...filtered.splice(scanned, 1));
+  } else if (!q && activeFilter === 'all' && !activeCategory && _supCatNewIds.length) {
+    const rank = row => { const i = _supCatNewIds.indexOf(String(row.pt.id)); return i < 0 ? _supCatNewIds.length : i; };
+    filtered.sort((a, b) => rank(a) - rank(b));
+  }
+  const visibleItems = _supCatListCollapsed ? [] : filtered.slice(0, _supCatVisibleLimit);
+  const remainingCount = Math.max(0, filtered.length - visibleItems.length);
+
+  const rowHtml = entry => {
+    const { pt, kind, price, buyInfo, marginState, slowInfo, stat } = entry;
     const hint = _pkgTypeUnitHint(pt);
     const kindBadge = kind === 'service'
       ? '<span class="sup-kind-pill is-service">✨ خدمت</span>'
@@ -1369,9 +1661,11 @@ async function _renderSuppliersCatalogTab(search) {
     const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : (stat.count > 0);
     const isSelected = _supCatSelectedIds.has(String(pt.id));
     const img = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : (pt.image || '');
+    const isOpen = _supCatOpenIds.has(String(pt.id));
     const thumbInner = typeof _catalogItemThumbInnerHtml === 'function'
       ? _catalogItemThumbInnerHtml(pt)
       : (img ? `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">` : `<span class="sup-cat-thumb-letter">${escapeHtml(String(pt.label || '').trim().slice(0, 1) || '•')}</span>`);
+    if (!isOpen) return _supCatMiniRowHtml(entry, isSelected, thumbInner, img, mainCur);
     return `<div class="service-price-row sup-cat-row${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
       <div class="sup-cat-lead">
         <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
@@ -1397,10 +1691,45 @@ async function _renderSuppliersCatalogTab(search) {
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
         </span>
         ${_stockBadgeHtml(pt)}${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${_stockToggleHtml(pt, kind)}${quickBuyBtn}
+        <button type="button" class="sup-cat-meta-btn sup-cat-toggle-close sup-cat-toggle" aria-expanded="true" onclick="_toggleSupCatRow(${pt.id})">بستن ▴</button>
       </div>
       ${marginState.html}
     </div>`;
-  }).join('') : `<div class="empty" style="padding:28px 12px"><span>📦</span>${PKG_TYPES.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن'}</div>`;
+  };
+  // باز و بسته کردن یک ردیف کل صفحه را نمی‌سازد؛ قیمت و نوع از خود رکورد خوانده می‌شود تا ویرایش همان لحظه دیده شود.
+  _supCatRowHtml = id => {
+    const entry = enriched.find(row => String(row.pt.id) === String(id));
+    if (!entry) return '';
+    const price = _pkgTypePrice(entry.pt.price);
+    return rowHtml({
+      ...entry, price,
+      kind: typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(entry.pt.item_kind) : '',
+      marginState: canFinance && typeof _serviceCatalogMarginState === 'function'
+        ? _serviceCatalogMarginState(entry.pt.id, price, entry.buyInfo, minMarginPct) : entry.marginState,
+    });
+  };
+  const rowsHtml = _supCatListCollapsed
+    ? ''
+    : (visibleItems.length ? visibleItems.map(rowHtml).join('') : `<div class="empty" style="padding:28px 12px"><span>📦</span>${PKG_TYPES.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز کالا یا خدمتی تعریف نشده — از کادر بالا اولین مورد را اضافه کن'}</div>`);
+
+  const shownPct = filtered.length ? Math.min(100, Math.round((visibleItems.length / filtered.length) * 100)) : 0;
+  const foldBarHtml = filtered.length > _SUP_CAT_PAGE_SIZE ? `<div class="sup-cat-fold-bar">
+    <div class="sup-cat-fold-info">
+      <span class="sup-cat-fold-text">${_supCatListCollapsed
+        ? `📦 فهرست جمع شده · <b>${fa(filtered.length)}</b> کالا و خدمت`
+        : (filtered.length > visibleItems.length
+          ? `نمایش <b>${fa(visibleItems.length)}</b> از <b>${fa(filtered.length)}</b> مورد`
+          : `همه <b>${fa(filtered.length)}</b> مورد نمایش داده شده`)}</span>
+      ${!_supCatListCollapsed && filtered.length > _SUP_CAT_PAGE_SIZE ? `<span class="sup-cat-fold-prog" aria-hidden="true"><i style="width:${shownPct}%"></i></span>` : ''}
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm sup-cat-fold-btn" onclick="_toggleSupCatListCollapse()">${_supCatListCollapsed ? 'باز کردن فهرست ▾' : 'جمع‌کردن فهرست ▴'}</button>
+  </div>` : '';
+
+  const pagerHtml = !_supCatListCollapsed && filtered.length > _SUP_CAT_PAGE_SIZE ? `<div class="sup-cat-pager">
+    ${remainingCount > 0 ? `<button type="button" class="btn btn-primary btn-sm" onclick="_supCatLoadMore(24)">+ نمایش ${fa(Math.min(24, remainingCount))} مورد بیشتر (${fa(remainingCount)} مورد مانده)</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_supCatShowAll(${filtered.length})">نمایش همه (${fa(filtered.length)})</button>` : ''}
+    ${visibleItems.length > _SUP_CAT_PAGE_SIZE ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_supCatCollapseToDefault()">جمع‌کردن به ${fa(_SUP_CAT_PAGE_SIZE)} مورد ▴</button>` : ''}
+  </div>` : '';
 
   const sortOpts = [
     ['default', 'مرتب‌سازی: پیش‌فرض'],
@@ -1476,14 +1805,16 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkKind('')">بدون نوع</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkCategoryModal()">📁 دسته‌بندی</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_applySupCatBulkTrackStock(true)">📦 پیگیری موجودی</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkPriceUpdateModal([..._supCatSelectedIds])">⚡ تغییر قیمت</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openBulkAutoSkuModal([..._supCatSelectedIds])">🏷 کدگذاری</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openPriceListShareModal([..._supCatSelectedIds])">📋 لیست قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkPrice()">⚡ تغییر قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkSku()">🏷 کدگذاری</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatPriceList()">📋 لیست قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm sup-cat-del" onclick="_deleteSelectedCatalogItems()">🗑 حذف</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
         </div>
       </div>
-      <div class="service-price-list sup-cat-list">${rowsHtml}</div>
+      ${foldBarHtml}
+      <div class="service-price-list sup-cat-list"${_supCatListCollapsed ? ' hidden' : ''}>${rowsHtml}</div>
+      ${pagerHtml}
     </div>`;
 }
 
@@ -1524,6 +1855,10 @@ async function renderSuppliers(search) {
     } else if (typeof _ensureCompleteBusinessParts === 'function') {
       if (tab === 'buys') await _ensureCompleteBusinessParts(['students', 'purchases']);
       else if (tab === 'payments') await _ensureCompleteBusinessParts(['students', 'expenses', 'financial_accounts']);
+      else if (tab === 'suppliers') await Promise.all([
+        _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']),
+        _ensureDocumentParts(['stock_moves']),
+      ]);
       else await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
     } else if (typeof _ensureBusinessPartLoaded === 'function') {
       await _ensureBusinessPartLoaded('students');
@@ -1573,11 +1908,17 @@ async function renderSuppliers(search) {
   }
 }
 
-function _supplierPickerOptionsHtml(selectedId) {
-  const suppliers = _suppliersForFinance();
+function _supplierPickerOptionsHtml(selectedId, existingSupplierId = null) {
+  const suppliers = _suppliersForFinance({ existingSupplierId });
   return suppliers.map(s =>
   `<option value="${s.id}" ${String(selectedId) === String(s.id) ? 'selected' : ''}>${escapeHtml(_supplierDisplayName(s))}</option>`
   ).join('') || '<option value="">— تامین‌کننده‌ای نیست —</option>';
+}
+
+function _isSupplierAvailableForEntry(supplierId, existingSupplierId = null) {
+  const supplier = (_db.students || []).find(row => String(row.id) === String(supplierId));
+  return !!supplier && _isSupplierStudent(supplier) &&
+    ((!supplier.archived && supplier.supplier_archived !== true) || String(supplierId) === String(existingSupplierId));
 }
 
 var _supplierPurchaseItemSeq = 0;
@@ -1716,7 +2057,7 @@ function _removeSupplierPurchaseItemRow(idx) {
 
 function onSupplierPurchaseSupplierChange() {
   const sid = document.getElementById('sp-supplier')?.value;
-  const supplier = (_suppliersForFinance() || []).find(s => String(s.id) === String(sid));
+  const supplier = _supplierListSummary(sid);
   const dateVal = readCalendarDateField('sp-date') || _formatJalali(...todayJalali());
   const dueEl = document.getElementById('sp-due');
   if (dueEl && supplier && typeof _dueDateFromPaymentTerms === 'function') {
@@ -1752,11 +2093,6 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       await Promise.all([_ensureCompleteBusinessParts(['students', 'purchases']), _ensureDocumentParts(['package_types'])]);
     } catch (e) { /* */ }
   }
-  const suppliers = _suppliersForFinance();
-  if (!suppliers.length) {
-    showToast('ابتدا یک تامین‌کننده ثبت کنید', 'error');
-    return;
-  }
   const editing = purchaseId != null && purchaseId !== '';
   let purchase = null;
   if (editing) {
@@ -1765,8 +2101,10 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
     if (!purchase) { showToast('خرید پیدا نشد', 'error'); return; }
     supplierId = purchase.supplier_id;
   }
-  const sid = supplierId || suppliers[0].id;
-  const supplier = suppliers.find(s => String(s.id) === String(sid)) || suppliers[0];
+  const suppliers = _suppliersForFinance({ existingSupplierId: purchase?.supplier_id });
+  const supplier = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
+  if (!supplier) { showToast('تأمین‌کنندهٔ قابل انتخابی پیدا نشد', 'error'); return; }
+  const sid = supplier.id;
   let defaultItems = [{ name: '', qty: 1, unit_price: '' }];
   if (!editing && Array.isArray(preset?.items) && preset.items.length) {
     defaultItems = preset.items.map(it => {
@@ -1806,7 +2144,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       ${spVoiceHtml}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
-        <select class="form-select" id="sp-supplier" onchange="onSupplierPurchaseSupplierChange()">${_supplierPickerOptionsHtml(sid)}</select>
+        <select class="form-select" id="sp-supplier" onchange="onSupplierPurchaseSupplierChange()">${_supplierPickerOptionsHtml(sid, purchase?.supplier_id)}</select>
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('sp-date', dateVal, 'تاریخ خرید')}
@@ -2085,6 +2423,10 @@ async function openSupplierOrderShareModal(purchaseId) {
 async function saveSupplierPurchase(purchaseId) {
   const supplierId = +(document.getElementById('sp-supplier')?.value || 0);
   if (!supplierId) { showToast('تامین‌کننده را انتخاب کنید', 'error'); return; }
+  const previous = purchaseId == null ? null : (_db.purchases || []).find(row => String(row.id) === String(purchaseId));
+  if (!_isSupplierAvailableForEntry(supplierId, previous?.supplier_id)) {
+    showToast('برای ثبت جدید یک تأمین‌کنندهٔ فعال انتخاب کن', 'error'); return;
+  }
   const dateJalali = readCalendarDateField('sp-date');
   if (!dateJalali) { showToast('تاریخ خرید را وارد کنید', 'error'); return; }
   const items = _readSupplierPurchaseItems();
@@ -2158,18 +2500,302 @@ async function deleteSupplierPurchase(id) {
   }
 }
 
-async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = false) {
+function _analyzeOutgoingChequeLiquidity({ amount, dueDay, todayDay, monthKey, expenseId, outgoingCheques, forecast }) {
+  const pending = outgoingCheques.filter(row => Number.isFinite(row.dueDay) &&
+    (expenseId == null || String(row.expenseId) !== String(expenseId)));
+  const nearby = pending.filter(row => Math.abs(row.dueDay - dueDay) <= 7)
+    .sort((a, b) => a.dueDay - b.dueDay);
+  const sameMonth = pending.filter(row => row.monthKey === monthKey);
+  const future = pending.filter(row => row.dueDay >= todayDay);
+  const summarize = rows => ({ count: rows.length, total: rows.reduce((sum, row) => sum + row.amount, 0) });
+  const conservative = forecast.withoutUncertainReceipts - amount;
+  const optimistic = forecast.ifAllCollected - amount;
+  const shortfall = Math.max(0, -optimistic);
+  const clustered = nearby.length >= 2;
+  return {
+    nearby, nearbySummary: summarize(nearby), sameMonth: summarize(sameMonth), future: summarize(future),
+    cash: forecast.cash, conservative, optimistic, shortfall, clustered,
+    level: shortfall > 0 ? 'danger' : conservative <= 0 || clustered ? 'warn' : 'ok',
+    friday: new Date(dueDay * 86400000).getUTCDay() === 5,
+  };
+}
+
+function _suggestSaferOutgoingChequeDates({ amount, dueDay, todayDay, expenseId, outgoingCheques, forecast }) {
+  const start = Math.max(Number.isFinite(dueDay) ? dueDay : todayDay, todayDay);
+  const changes = new Map();
+  const add = (dueIn, conservative, optimistic) => {
+    const key = todayDay + dueIn;
+    const delta = changes.get(key) || { conservative: 0, optimistic: 0 };
+    delta.conservative += conservative;
+    delta.optimistic += optimistic;
+    changes.set(key, delta);
+  };
+  for (const item of forecast.outgoing) add(item.dueIn, -item.amount, -item.amount + (item.handoffCoverage || 0));
+  for (const item of [...forecast.cheques, ...forecast.incoming]) add(item.dueIn, 0, item.amount);
+
+  // Start with the forecast on the final candidate day and unwind a day's movements after scoring it.
+  let { withoutUncertainReceipts, ifAllCollected } = forecast;
+  const candidates = [];
+  for (let candidate = start + 60; candidate >= start + 7; candidate--) {
+    const result = _analyzeOutgoingChequeLiquidity({
+      amount, dueDay: candidate, todayDay, expenseId, outgoingCheques,
+      forecast: { cash: forecast.cash, withoutUncertainReceipts, ifAllCollected },
+    });
+    if (!result.friday && result.level !== 'danger') {
+      candidates.push({
+        day: candidate, level: result.level, count: result.nearbySummary.count,
+        conservative: result.conservative, optimistic: result.optimistic,
+      });
+    }
+    const delta = changes.get(candidate);
+    if (delta) {
+      withoutUncertainReceipts -= delta.conservative;
+      ifAllCollected -= delta.optimistic;
+    }
+  }
+  return candidates.sort((a, b) => Number(a.level === 'warn') - Number(b.level === 'warn') ||
+    a.count - b.count || b.conservative - a.conservative || b.optimistic - a.optimistic || a.day - b.day).slice(0, 3);
+}
+
+function _bindOutgoingChequeLiquidity(expenseId) {
+  const panel = document.getElementById('spay-cheque-liquidity');
+  const field = name => document.getElementById('spay-' + name);
+  const workspace = window._activeDBKey;
+  const businessParts = ['students', 'packages', 'payments', 'expenses', 'purchases', 'reminders'];
+  const documentParts = () => [..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers'];
+  const ready = () => typeof _cashForecast === 'function' && !window._initialServerLoadPending &&
+    documentParts().every(_tpPartLoaded) &&
+    businessParts.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded);
+  const day = date => {
+    const iso = jalaliStrToISO(date);
+    return iso ? Date.parse(iso + 'T00:00:00Z') / 86400000 : NaN;
+  };
+  const money = value => `${value < 0 ? 'منفی ' : ''}${fmt(Math.abs(value))} ${escapeHtml(_curShort())}`;
+  const summary = ({ count, total }) => `${fa(count)} چک، ${money(total)}`;
+  let loading = false;
+  let failed = false;
+  let handoffRequested = false;
+
+  function canSuggestHandoff() {
+    return expenseId == null && typeof _teamCan === 'function' && _teamCan('suppliers') &&
+      _moduleEnabled('suppliers');
+  }
+
+  async function loadHandoffChoices() {
+    handoffRequested = true;
+    try {
+      await _tpEnsureChunk('app-finance.js');
+      if (!panel.isConnected || workspace !== window._activeDBKey || !canSuggestHandoff()) return;
+      if (_sbUser) await _ensureCompleteBusinessParts(['students', 'payments', 'expenses']);
+    } catch (error) {
+      console.warn('[TeamPulse] cheque handoff suggestions load failed', error);
+    } finally {
+      if (panel.isConnected && workspace === window._activeDBKey) render();
+    }
+  }
+
+  function renderHandoffChoices(level, expanded) {
+    if (!handoffRequested) void loadHandoffChoices();
+    if (typeof eligibleChequeHandoffs !== 'function') return;
+    const showAmounts = _teamCanSeeFinanceAmounts();
+    const candidates = eligibleChequeHandoffs(_db.payments || [], _db.expenses || [],
+      showAmounts ? field('amount').value : 0, date => {
+        const due = chequeQueueDueDate(date);
+        return due ? _daysUntil(due) : Infinity;
+      }).slice(0, 5);
+    if (!candidates.length) return;
+    const students = new Map((_db.students || []).map(row => [String(row.id), row]));
+    const details = document.createElement('details');
+    details.className = 'cheque-handoff-suggestions' + (level === 'warn' || level === 'danger' ? ' is-emphasized' : '');
+    details.open = expanded;
+    const heading = document.createElement('summary');
+    heading.textContent = '🔄 واگذاری چک مشتری به‌جای صدور چک جدید';
+    const list = document.createElement('div');
+    list.className = 'cheque-handoff-options';
+    for (const payment of candidates) {
+      const customer = students.get(String(payment.student_id));
+      const name = [customer?.name, customer?.lname].filter(Boolean).join(' ') || payment.cheque.issuer || 'مشتری';
+      const date = DateService.disp(chequeQueueDueDate(payment.cheque.due)) || 'سررسید ثبت نشده';
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'btn btn-ghost btn-sm';
+      const parts = [name];
+      if (showAmounts) parts.push(_moneyLabel(payment.cheque.amount, payment.currency));
+      parts.push(date);
+      choice.textContent = parts.join(' · ');
+      choice.onclick = () => {
+        if (panel.isConnected && workspace === window._activeDBKey && canSuggestHandoff()) {
+          void openChequeHandoff(payment.id, field('supplier').value);
+        }
+      };
+      list.append(choice);
+    }
+    details.append(heading, list);
+    panel.append(details);
+  }
+
+  async function load() {
+    loading = true;
+    try {
+      await _tpEnsureExtra();
+      for (let attempt = 0; attempt < 60 && window._initialServerLoadPending && panel.isConnected &&
+          workspace === window._activeDBKey; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+      if (!panel.isConnected || workspace !== window._activeDBKey || !_teamCanSeeFinanceAmounts()) return;
+      if (!window._initialServerLoadPending && !ready()) {
+        await Promise.all([_ensureDocumentParts(documentParts()), _ensureCompleteBusinessParts(businessParts)]);
+      }
+      failed = !ready();
+    } catch (error) {
+      failed = true;
+      console.warn('[TeamPulse] cheque liquidity forecast load failed', error);
+    } finally {
+      loading = false;
+      if (panel.isConnected && workspace === window._activeDBKey) render();
+    }
+  }
+
+  function render() {
+    if (!panel.isConnected || workspace !== window._activeDBKey) return;
+    const suggestHandoff = field('method').value === 'cheque' && canSuggestHandoff();
+    const expanded = suggestHandoff && !!panel.querySelector('.cheque-handoff-suggestions')?.open;
+    const level = renderForecast();
+    if (suggestHandoff) renderHandoffChoices(level, expanded);
+  }
+
+  function renderForecast() {
+    panel.hidden = field('method').value !== 'cheque';
+    panel.className = 'form-group full cheque-liquidity-panel';
+    if (panel.hidden) {
+      panel.replaceChildren();
+      return;
+    }
+    if (!_teamCanSeeFinanceAmounts()) {
+      panel.textContent = 'نمایش هشدار نقدینگی به دسترسی مبالغ مالی نیاز دارد.';
+      return;
+    }
+    if (field('cheque-status').value !== '0') {
+      panel.textContent = 'هشدار نقدینگی برای چک‌های در انتظار وصول محاسبه می‌شود.';
+      return;
+    }
+    const due = readCalendarDateField('spay-cheque-due');
+    const dueDay = day(due);
+    const amount = Number(field('amount').value);
+    const dataReady = ready();
+    if (!dataReady && !loading && !failed) void load();
+    if (!Number.isFinite(dueDay) || !Number.isFinite(amount) || amount <= 0) {
+      panel.textContent = 'برای بررسی نقدینگی، مبلغ و تاریخ سررسید چک را وارد کنید.';
+      return;
+    }
+    if (!dataReady) {
+      panel.textContent = failed ? 'داده‌های پیش‌بینی هنوز کامل نیست.' : 'در حال بارگیری داده‌های پیش‌بینی…';
+      if (failed) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-ghost btn-sm';
+        retry.textContent = 'تلاش مجدد';
+        retry.onclick = () => { failed = false; render(); };
+        panel.append(retry);
+      }
+      return;
+    }
+    const currency = _mainCurrency();
+    const suppliers = new Map(_suppliersForFinance({ includeArchived: true }).map(row => [String(row.id), row]));
+    const outgoingCheques = (_db.expenses || []).filter(row => row.source === 'supplier_payment' &&
+      (row.currency || currency) === currency && !row.cheque_handoff &&
+      [0, '0'].includes(row.cheque?.status) && !row.cheque.handed_off &&
+      (!row.cheque.handoff_status || row.cheque.handoff_status === 'cancelled')).map(row => {
+      const date = _forecastDate(row.cheque.due);
+      const supplier = suppliers.get(String(row.supplier_id));
+      return {
+        expenseId: row.id, date, dueDay: day(date), monthKey: DateService.monthKey(DateService.monthOf(date)),
+        name: [supplier?.name, supplier?.lname].filter(Boolean).join(' ') || 'تأمین‌کننده',
+        amount: Number(row.cheque.amount) || 0,
+      };
+    });
+    const dueIn = _daysUntil(due);
+    const month = DateService.monthOf(due);
+    const draftCheque = {
+      supplier_id: field('supplier').value, purchase_id: field('purchase').value,
+      currency, cheque: { amount, due, status: 0 },
+    };
+    const todayDay = dueDay - dueIn;
+    const result = _analyzeOutgoingChequeLiquidity({
+      amount, dueDay, todayDay, monthKey: DateService.monthKey(month),
+      expenseId, outgoingCheques, forecast: _cashForecast(Math.max(0, dueIn), { excludeExpenseId: expenseId, draftCheque }),
+    });
+    const title = result.level === 'danger' ? `کسری پیش‌بینی‌شده: ${money(result.shortfall)}`
+      : result.level === 'ok' ? 'مانده پیش‌بینی‌شده مثبت است'
+      : result.conservative < 0 ? 'پوشش پرداخت به وصول دریافتی‌ها وابسته است'
+      : result.clustered ? 'چند چک نزدیک این سررسید است' : 'با این چک مانده محافظه‌کارانه صفر می‌شود';
+    panel.classList.add('is-' + result.level);
+    panel.innerHTML = `<strong>${title}</strong>
+      <p>پیش‌بینی تا ${escapeHtml(DateService.disp(due))}</p>
+      <div class="cheque-liquidity-balances">
+        <span>موجودی فعلی <b>${money(result.cash)}</b></span>
+        <span>مانده بدون دریافتی‌های نامطمئن <b>${money(result.conservative)}</b></span>
+        <span>مانده در صورت وصول همه دریافتی‌ها <b>${money(result.optimistic)}</b></span>
+      </div>
+      <p>چک‌های نزدیک سررسید (±۷ روز): <b>${summary(result.nearbySummary)}</b></p>
+      ${result.nearby.length ? `<ul>${result.nearby.map(row =>
+        `<li>${escapeHtml(row.name)} · ${escapeHtml(DateService.disp(row.date))} · ${money(row.amount)}</li>`).join('')}</ul>` : ''}
+      <p>چک‌های ${escapeHtml(DateService.monthLabel(month))}: <b>${summary(result.sameMonth)}</b></p>
+      <p>کل چک‌های آینده: <b>${summary(result.future)}</b></p>
+      ${result.friday ? '<p class="cheque-liquidity-friday">سررسید جمعه است. روز کاری بعد (شنبه) برای تسویه در نظر گرفته می‌شود و ممکن است با چک‌های شنبه هم‌زمان شود.</p>' : ''}
+      ${result.level === 'ok' ? '' : `<div class="cheque-date-suggestions">
+        <button type="button" class="btn btn-ghost btn-sm" aria-expanded="false"
+          aria-controls="spay-cheque-suggestions">📅 پیشنهاد تاریخ خلوت‌تر</button>
+        <div id="spay-cheque-suggestions" class="cheque-date-options" hidden></div>
+      </div>`}
+      <small>این هشدار مشورتی است و جلوی ذخیره را نمی‌گیرد.</small>`;
+    if (result.level === 'ok') return result.level;
+    const button = panel.querySelector('.cheque-date-suggestions > button');
+    const options = panel.querySelector('#spay-cheque-suggestions');
+    button.onclick = () => {
+      if (!_teamCanSeeFinanceAmounts()) return;
+      const open = options.hidden;
+      options.hidden = !open;
+      button.setAttribute('aria-expanded', String(open));
+      if (!open || options.hasChildNodes()) return;
+      const forecast = _cashForecast(Math.max(0, dueIn) + 60, { excludeExpenseId: expenseId, draftCheque });
+      const dates = _suggestSaferOutgoingChequeDates({ amount, dueDay, todayDay, expenseId, outgoingCheques, forecast });
+      if (!dates.length) {
+        options.textContent = 'در این بازه تاریخی بدون کسری پیش‌بینی‌شده پیدا نشد.';
+        return;
+      }
+      for (const date of dates) {
+        const value = isoToJalaliStr(new Date(date.day * 86400000).toISOString().slice(0, 10));
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.className = 'chip';
+        const traffic = date.count ? `${fa(date.count)} چک نزدیک` : 'بدون چک نزدیک';
+        choice.textContent = `${DateService.disp(value)} · ${date.level === 'ok' ? 'سبز' : 'زرد'} · ${traffic}`;
+        choice.onclick = () => {
+          if (!_teamCanSeeFinanceAmounts()) return;
+          writeCalendarDateField('spay-cheque-due', value);
+          field('cheque-due').focus();
+        };
+        options.append(choice);
+      }
+    };
+    return result.level;
+  }
+
+  ['amount', 'cheque-due'].forEach(name => field(name).addEventListener('input', render));
+  ['amount', 'cheque-due', 'method', 'cheque-status', 'supplier', 'purchase'].forEach(name => {
+    field(name).addEventListener('change', render);
+  });
+  render();
+}
+
+async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = false, prefill = null) {
   if (typeof _ensureBusinessPartLoaded === 'function') {
     try {
       await _ensureBusinessPartLoaded('students');
       await _ensureBusinessPartLoaded('expenses');
       await _ensureBusinessPartLoaded('purchases');
     } catch (e) { /* */ }
-  }
-  const suppliers = _suppliersForFinance();
-  if (!suppliers.length) {
-    showToast('تامین‌کننده‌ای ثبت نشده', 'error');
-    return;
   }
   const editing = expenseId != null && expenseId !== '';
   let expense = null;
@@ -2182,8 +2808,14 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
     if (expense.cheque_handoff) return openChequeHandoff(expense.cheque_handoff.payment_id);
     supplierId = expense.supplier_id;
   }
-  const sid = supplierId || suppliers[0].id;
-  const sum = _supplierListSummary(sid);
+  const suppliers = _suppliersForFinance({ existingSupplierId: expense?.supplier_id });
+  let sum = supplierId ? suppliers.find(s => String(s.id) === String(supplierId)) : suppliers[0];
+  if (!sum) { showToast('تأمین‌کنندهٔ قابل انتخابی پیدا نشد', 'error'); return; }
+  // چک خوانده‌شده از عکس یا پیامک نباید بی‌صدا به نام اولین تأمین‌کننده فهرست ثبت شود.
+  if (prefill && !supplierId) sum = chequePrefillParty(suppliers, prefill.party_name) || { id: '', balance: 0 };
+  const amountValue = expense ? Number(expense.cheque?.amount ?? expense.amount)
+    : prefill ? prefill.amount || '' : sum.balance > 0 ? sum.balance : '';
+  const sid = sum.id;
   const today = _formatJalali(...todayJalali());
   const methods = typeof EXPENSE_PAYMENT_METHODS !== 'undefined'
     ? EXPENSE_PAYMENT_METHODS
@@ -2194,13 +2826,14 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
 
   openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : chequeOnly ? 'ثبت چک پرداختی' : '💸 پرداخت به تامین‌کننده', `
     <div class="form-grid">
+      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
-        <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${_supplierPickerOptionsHtml(sid)}</select>
+        <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${prefill ? '<option value="">انتخاب تأمین‌کننده</option>' : ''}${_supplierPickerOptionsHtml(sid, expense?.supplier_id)}</select>
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ *</label>
-        <input class="form-input amount-input" id="spay-amount" type="number" value="${expense ? Number(expense.cheque?.amount ?? expense.amount) : (sum.balance > 0 ? sum.balance : '')}">
+        <input class="form-input amount-input" id="spay-amount" type="number" ${prefill ? 'data-user-edited="1"' : ''} value="${amountValue}">
         ${sum.balance > 0 ? `<p style="font-size:11px;color:var(--text3);margin:4px 0 0">بدهی فعلی: ${balanceHtml(sum.balance, true)}</p>` : ''}
       </div>
       <div class="form-group">
@@ -2214,14 +2847,15 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         <label class="form-label">روش پرداخت</label>
         <select class="form-select" id="spay-method" onchange="toggleChequeFields('spay')" ${(expense?.cheque || chequeOnly) ? 'disabled' : ''}>${methodOpts}</select>
       </div>
-      ${chequeFieldsHtml('spay', expense?.cheque, true)}
+      ${chequeFieldsHtml('spay', expense?.cheque || prefill?.cheque, true)}
+      <div class="form-group full cheque-liquidity-panel" id="spay-cheque-liquidity" hidden aria-live="polite"></div>
       <div class="form-group full">
         <label class="form-label">اتصال به خرید (اختیاری)</label>
         <select class="form-select" id="spay-purchase">${_supplierPurchaseOptionsForPayment(sid, expense?.purchase_id)}</select>
       </div>
       <div class="form-group full">
         <label class="form-label">یادداشت</label>
-        <input class="form-input" id="spay-note" value="${escapeHtml(expense?.note || expense?.description || '')}">
+        <input class="form-input" id="spay-note" value="${escapeHtml(expense?.note || expense?.description || prefill?.note || '')}">
       </div>
     </div>
   `, [
@@ -2230,11 +2864,16 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
   ]);
   toggleChequeFields('spay');
   initDatePickers();
+  _bindOutgoingChequeLiquidity(editing ? expenseId : null);
 }
 
 async function saveSupplierPayment(expenseId) {
   const supplierId = +(document.getElementById('spay-supplier')?.value || 0);
   if (!supplierId) { showToast('تامین‌کننده را انتخاب کنید', 'error'); return; }
+  const previous = expenseId == null ? null : (_db.expenses || []).find(row => String(row.id) === String(expenseId));
+  if (!_isSupplierAvailableForEntry(supplierId, previous?.supplier_id)) {
+    showToast('برای ثبت جدید یک تأمین‌کنندهٔ فعال انتخاب کن', 'error'); return;
+  }
   const amount = +(document.getElementById('spay-amount')?.value || 0);
   if (!(amount > 0)) { showToast('مبلغ پرداخت را وارد کنید', 'error'); return; }
   const dateJalali = readCalendarDateField('spay-date');
@@ -2575,8 +3214,9 @@ async function saveSupplierForm(id) {
     is_supplier: true,
     is_client: !!document.getElementById('sf-is-client')?.checked,
   };
+  let added = null;
   if (id == null) {
-    await window.api.students.add({
+    added = await window.api.students.add({
       name, lname: '', organization_name: '',
       date: typeof _todayJalali === 'function' ? _formatJalali(..._todayJalali()) : '',
       customer_category: '', referral_source: '', relationship_status: '',
@@ -2587,26 +3227,27 @@ async function saveSupplierForm(id) {
   } else {
     const s = (_db.students || []).find(x => String(x.id) === String(id));
     if (!s) return;
-    // همه فیلدهای دیگر پرونده دست‌نخورده می‌مانند (update بعضی فیلدها را بازنویسی می‌کند)
+    const sameName = name === [s.name, s.lname].filter(Boolean).join(' ').trim();
     await window.api.students.update({
-      id: s.id, name, lname: '',
-      organization_name: s.organization_name || '',
-      date: s.date_jalali || '',
-      customer_category: s.customer_category || '',
-      referral_source: s.referral_source ?? '',
-      relationship_status: s.relationship_status ?? '',
-      archive_data: s.archive_data || {},
-      note: s.note || '',
-      family_id: s.family_id || null,
-      supplier_note: s.supplier_note || '',
-      packages: [],
+      id: s.id, supplierProfile: true,
+      ...(sameName ? {} : { name, lname: '' }),
       ...fields,
+      is_client: s.is_client === true || fields.is_client,
     });
     showToast('تامین‌کننده ذخیره شد ✓', 'success');
   }
   try { if (typeof _syncToServer === 'function') await _syncToServer(); } catch (e) { /* */ }
   closeModal();
-  if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
+  if (currentPage === 'suppliers' && _suppliersTab === 'suppliers' && added?.id != null) {
+    // تأمین‌کننده تازه بالای فهرست بیاید و فیلتر قبلی پنهانش نکند
+    _suppliersTierFilter = '';
+    _suppliersCategoryFilter = '';
+    _suppliersArchiveView = false;
+    const list = _supLists.suppliers;
+    list.folded = false;
+    list.newIds = [String(added.id), ...list.newIds.filter(x => x !== String(added.id))];
+    await renderSuppliers('');
+  } else if (currentPage === 'suppliers') await renderSuppliers(currentSuppliersSearch());
   else if (typeof renderPage === 'function') await renderPage();
 }
 saveSupplierForm = _tpOncePerForm(saveSupplierForm);
@@ -2824,35 +3465,37 @@ async function _renderSuppliersStockTab(search) {
 
   const showBuy = _suppliersModuleOn();
   const prodSupMap = showBuy ? _productSupplierSummaryMap(_db.purchases || [], _db.students || []) : new Map();
-  const listHtml = rows.length ? rows.map(pt => {
-    const st = _stockStatus(pt);
-    const supInfo = prodSupMap.get(String(pt.id));
-    const buy = valuePrices.get(String(pt.id));
+  const view = _supListView('stock', rows.map(pt => String(pt.id)), `${q}|${filter}`, !!q);
+  const byId = new Map(rows.map(pt => [String(pt.id), pt]));
+  _supLists.stock.body = id => {
+    const pt = byId.get(id);
+    if (!pt) return '';
+    const buy = valuePrices.get(id);
     const meta = [
       pt.min_stock ? `نقطه سفارش: ${fa(pt.min_stock)}` : 'نقطه سفارش تعیین نشده',
       pt.sku ? `کد: ${escapeHtml(pt.sku)}` : '',
       canFinance && buy ? `آخرین خرید: ${fmt(buy.price)}` : '',
     ].filter(Boolean).join(' · ');
-    return `<div class="stock-row is-${st}" data-stock-row="${pt.id}">
-      <div class="stock-row-main">
-        <strong class="stock-row-name">${escapeHtml(pt.label)}</strong>
-        <small class="stock-row-meta">${meta}</small>
-      </div>
-      <div class="stock-row-qty">${_stockBadgeHtml(pt)}</div>
+    return `<small class="stock-row-meta">${meta}</small>
       <div class="stock-row-actions">
         <button type="button" class="btn btn-ghost btn-sm" onclick="openStockAdjustModal(${pt.id})">± تعدیل</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="openStockKardexModal(${pt.id})">📜 کاردکس</button>
-        ${showBuy ? `<button type="button" class="btn btn-primary btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
-      </div>
-    </div>`;
+        ${showBuy ? `<button type="button" class="btn btn-primary btn-sm" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(prodSupMap.get(id)?.defaultSupplierId || 0)})">+ ثبت خرید</button>` : ''}
+      </div>`;
+  };
+  const listHtml = rows.length ? view.ids.map(id => {
+    const pt = byId.get(id);
+    return _supListRowHtml('stock', id, `is-${_stockStatus(pt)}`, `data-stock-row="${pt.id}"`, `
+      <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>${String(pt.category || '').trim() ? `<small>📁 ${escapeHtml(pt.category)}</small>` : ''}</span>
+      ${_stockBadgeHtml(pt)}`);
   }).join('') : `<div class="empty" style="padding:24px 12px"><span>🏬</span>${tracked.length ? 'موردی با این فیلتر پیدا نشد' : 'هنوز پیگیری موجودی برای هیچ کالایی روشن نشده است.'}</div>`;
 
   const candidates = (PKG_TYPES || []).filter(pt => pt && pt.track_stock !== true && pt.item_kind === 'product');
-  const candidatesHtml = candidates.length && filter === 'all' && !q ? `<div class="stock-candidates">
-      <div class="stock-candidates-title">کالاهایی که هنوز موجودی‌شان شمرده نمی‌شود (${fa(candidates.length)})</div>
+  const candidatesHtml = candidates.length && filter === 'all' && !q ? `<details class="stock-candidates">
+      <summary class="stock-candidates-title">کالاهایی که هنوز موجودی‌شان شمرده نمی‌شود (${fa(candidates.length)})</summary>
       <div class="stock-candidates-list">${candidates.slice(0, 30).map(pt =>
         `<button type="button" class="chip" onclick="toggleStockTracking(${pt.id}, true)">+ ${escapeHtml(pt.label)}</button>`).join('')}</div>
-    </div>` : '';
+    </details>` : '';
 
   return `${suppliersTabsHtml('stock')}
     ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
@@ -2868,7 +3511,9 @@ async function _renderSuppliersStockTab(search) {
           ${summary.tracked > 0 ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openBulkStocktakeModal()">📋 انبارگردانی سریع</button>' : ''}
         </div>
       </div>
-      <div class="stock-list">${listHtml}</div>
+      ${_supListFoldHtml(view, 'کالا')}
+      <div class="sup-mini-list">${listHtml}</div>
+      ${_supListPagerHtml('stock', view)}
       ${candidatesHtml}
     </div>`;
 }

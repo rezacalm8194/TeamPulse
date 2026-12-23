@@ -111,9 +111,13 @@ test('client payload strips all customer PII and omits financial details when st
     const sb = {
       _db: {
         students: [student],
-        sessions: [{ student_id: 42, date_jalali: '1405/09/15', done: true, rating: 'down', note: 'نارضایتی از تأخیر' }],
+        sessions: [
+          { student_id: 42, date_jalali: '1405/09/15', rating: 'dislike', note: 'گله از تأخیر' },
+          { student_id: 42, date_jalali: '1405/08/10', rating: 'like', note: 'تحویل طرح' },
+          { student_id: 42, date_jalali: '1405/10/20', rating: '', note: 'جلسه بعدی' },
+        ],
         todos: [{ student_id: 42, title: 'ارسال فایل به سهراب', date_jalali: '1405/09/25', done: false, archived: false }],
-        packages: [{ student_id: 42, type_label: 'پکیج سئو' }],
+        packages: [{ student_id: 42, type_id: 3 }],
         payments: [{ student_id: 42, amount: 0, cheque: { status: 2, amount: 4000000 } }],
         reminders: [],
       },
@@ -122,10 +126,13 @@ test('client payload strips all customer PII and omits financial details when st
       _studentSummary: () => ({ balance: 4000000, totalPaid: 1000000 }),
       customerState: () => 'فعال',
       studentIsoJalali: () => '1405/09/19',
+      _jalaliKey: d => Number(String(d || '').replace(/\D/g, '')) || 0,
+      _jalaliToday: () => 14051001,
+      _packageTypeDisplayFields: () => ({ type_label: 'پکیج سئو', type_orphan: false }),
     };
     vm.createContext(sb);
     vm.runInContext(
-      extractFn(appAiSource, '_sanitizeCustomerBriefText') + '\n' + extractFn(appAiSource, '_buildCustomerBriefPayload'),
+      extractFn(appAiSource, '_sanitizeCustomerBriefText') + '\n' + extractFn(appAiSource, '_customerPackageLabel') + '\n' + extractFn(appAiSource, '_buildCustomerBriefPayload'),
       sb
     );
     return sb._buildCustomerBriefPayload(42);
@@ -135,7 +142,10 @@ test('client payload strips all customer PII and omits financial details when st
   assert.doesNotMatch(withFin.summaryText, /سهراب|سپهری|آفتاب|09121112233|09129998877|sohrab@example\.com/);
   assert.match(withFin.summaryText, /4000000/);
   assert.match(withFin.summaryText, /چک برگشتی: 1/);
-  assert.match(withFin.summaryText, /نارضایتی 👎/);
+  assert.match(withFin.summaryText, /خدمات\/پکیج‌ها: پکیج سئو/);
+  assert.match(withFin.summaryText, /1405\/09\/15 \(انجام شده \[نارضایتی 👎\]\)/);
+  assert.match(withFin.summaryText, /1405\/08\/10 \(انجام شده \[رضایت 👍\]\)/);
+  assert.match(withFin.summaryText, /1405\/10\/20 \(برنامه‌ریزی‌شده\)/);
 
   const noFin = buildContext(false);
   assert.doesNotMatch(noFin.summaryText, /4000000|خلاصه مالی|چک برگشتی/);

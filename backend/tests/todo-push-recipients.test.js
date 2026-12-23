@@ -16,6 +16,32 @@ const grant = {
   permissions: ['todolist', 'todo_view_assigned', 'todo_complete_own'],
 };
 
+test('reminder names the customer linked to the task', () => {
+  const { withTodoCustomer, teamMemberCanSeeCustomerName } = require('../utils/todoPushRecipients');
+  const { computePushDueIndex } = require('../utils/pushDueIndex');
+  const students = [{ id: 7, name: 'رضا', lname: 'احمدی' }, { id: 8, name: 'مینا', lname: 'کریمی', deleted_at: '2026-01-01' }];
+  const todo = (id, student_id) => ({ id, student_id, title: 'پیگیری', scheduled_date: '1405/06/01', time: '16:00', remind_min: 30 });
+  const { items } = computePushDueIndex('acc', { students, todos: [todo(1, '7'), todo(2, 8), todo(3)] }, new Date('2026-08-23T12:00:00.000Z'), new Set());
+  assert.deepEqual(items.filter(i => i.kind === 'todo').map(i => i.payload.todo.customer_name), ['رضا احمدی', '', '']);
+
+  assert.equal(withTodoCustomer('ساعت 16:00 — نمونه را ببر', 'رضا احمدی', 'پیگیری'), 'ساعت 16:00 — 👤 رضا احمدی — نمونه را ببر');
+  assert.equal(withTodoCustomer('ساعت 16:00', 'رضا احمدی', 'پیگیری'), 'ساعت 16:00 — 👤 رضا احمدی');
+  assert.equal(withTodoCustomer('1405/10/01 ساعت 16:00 — یک کار جدید ثبت شد', 'رضا احمدی', 'پیگیری'), '👤 رضا احمدی — 1405/10/01 ساعت 16:00 — یک کار جدید ثبت شد');
+  assert.equal(withTodoCustomer('ساعت 16:00', 'رضا احمدی', 'تماس — رضا احمدی'), 'ساعت 16:00');
+  assert.equal(withTodoCustomer('ساعت 16:00', '', 'پیگیری'), 'ساعت 16:00');
+
+  assert.equal(teamMemberCanSeeCustomerName({ permissions: ['todolist', 'todo_view_assigned'] }), false);
+  assert.equal(teamMemberCanSeeCustomerName({ permissions: ['todolist', 'students'] }), true);
+
+  const sw = fs.readFileSync(path.join(__dirname, '../../sw.js'), 'utf8').replace(/\r\n/g, '\n');
+  const at = sw.indexOf('function compactTodoNotification(');
+  const compact = new Function('faDigits', sw.slice(at, sw.indexOf('\n}', at) + 2) + '; return compactTodoNotification;')(v => String(v).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]));
+  const shown = compact('📋 پیگیری', 'ساعت 16:00 — 👤 رضا احمدی — نمونه را ببر', { kind: 'todo' });
+  assert.equal(shown.title, '📋 پیگیری — ۱۶:۰۰');
+  assert.equal(shown.body, '👤 رضا احمدی — نمونه را ببر');
+  assert.equal(shown.itemTitle, '📋 پیگیری — رضا احمدی');
+});
+
 test('assigned staff todos notify the linked member even if staff email differs', () => {
   const data = { staff: [{ id: 12, email: 'old-hasti@example.test' }] };
   const todo = { id: 1, title: 'چک‌لیست امروز', assignee_id: 12 };

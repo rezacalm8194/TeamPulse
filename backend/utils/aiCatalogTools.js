@@ -190,4 +190,8 @@ module.exports = {
   parseCatalogImageReply,
   readCatalogAdvisorRequest,
   parseCatalogAdvisorReply,
+  readImage,
+  readJson,
+  clean,
+  latin,
 };

@@ -129,6 +129,7 @@ test('_staffSummary computes current-month paid amount and zeroes remaining for 
       inMonth: (d, cm) => String(d || '').startsWith(`${cm.y}/${String(cm.m).padStart(2, '0')}/`),
     },
     _staffRolePayTotal: () => 0,
+    _staffCountsMissing: () => false,
     _staffMonthPaid: (id) => id === 10,
     _staffRemainingThisMonth: (id, expected, paid) => (paid ? 0 : expected),
     _jalaliKey: () => 0,
@@ -151,11 +152,12 @@ test('_staffSummary computes current-month paid amount and zeroes remaining for 
   assert.equal(endedStaff.totalPaid, 20000000);
 });
 
-test('staff dashboard counts active staff only and renderStaff separates active and ended tabs with split columns', () => {
+test('staff dashboard counts active staff only and renderStaff separates active and ended tabs with one salary column', () => {
   assert.match(appSource, /const activeStaff=_db\.staff\.filter\(s=>s\.is_active!==false&&s\.is_active!==0\)\.length;/);
   assert.match(appSource, /return _P\(\{totalStaff:activeStaff,activeStaff,endedStaff/);
   assert.match(extraSource, /function setStaffListFilter\(mode\)/);
   assert.match(extraSource, /class="staff-status-tabs"/);
-  assert.match(extraSource, /<th>پرداختی \$\{curMonthName\}<\/th><th>مانده \$\{curMonthName\}<\/th>/);
+  // ۱۴۰۵/۱۰/۰۱: به خواست مدیر فهرست خلوت شد؛ پرداختی و مانده در یک ستون‌اند
+  assert.match(extraSource, /<th>نام<\/th><th>حقوق \$\{curMonthName\}<\/th><th>سررسید<\/th><th>عملیات<\/th>/);
   assert.match(extraSource, /پرسنل و اعضای فعال/);
 });

@@ -27,12 +27,18 @@ const {
   loadIndexedKeys,
   parseStorageKey,
   storageKeyFor,
+  iranTodayParts,
+  gregorianToJalali,
 } = require('../utils/pushDueIndex');
+const { ensurePushShownSchema, recordPushShown, listFinishedPushes, forgetPushShown, prunePushShown } = require('../utils/pushShown');
 const {
   todoShouldNotifyOwner,
   todoShouldNotifyTeamMember,
   todoFormShouldNotifyOwner,
   todoFormShouldNotifyTeamMember,
+  todoCustomerName,
+  withTodoCustomer,
+  teamMemberCanSeeCustomerName,
 } = require('../utils/todoPushRecipients');
 const { configureWebPush, readVapidKeys } = require('../utils/vapid');
 const { logger } = require('../utils/logger');
@@ -77,6 +83,7 @@ try {
     )
   `).run();
   db.prepare('CREATE INDEX IF NOT EXISTS idx_push_snoozes_due ON push_snoozes(due_ms)').run();
+  ensurePushShownSchema(db);
 } catch(e) {}
 
 function ensurePushSubscriptionColumn(name, ddl) {
@@ -91,6 +98,8 @@ ensurePushSubscriptionColumn('subscriber_email', 'subscriber_email TEXT');
 ensurePushSubscriptionColumn('member_email', 'member_email TEXT');
 ensurePushSubscriptionColumn('workspace_id', "workspace_id TEXT DEFAULT 'default'");
 ensurePushSubscriptionColumn('scope', "scope TEXT DEFAULT 'owner'");
+// دستگاهی که sw.js آن دستور بستن اعلان را می‌فهمد؛ بقیه این دستور را اعلان تازه نشان می‌دادند.
+ensurePushSubscriptionColumn('can_dismiss', 'can_dismiss INTEGER DEFAULT 0');
 
 try {
   db.prepare(`
@@ -211,6 +220,12 @@ function pushTtlSeconds(kind) {
   return 12 * 60 * 60;
 }
 
+// همان شکلی که برنامه از فضای کاری فعلی می‌سازد؛ شناسه کار در دو فضای کاری می‌تواند یکی باشد.
+function shownScope(storageKey) {
+  const { ownerId, workspaceId } = parseStorageKey(storageKey);
+  return `${ownerId}|${workspaceId}`;
+}
+
 async function sendPushSubscriptions(subs, title, body, options = {}) {
   if (!subs.length) return { sent: 0, failed: 0 };
   if (!vapidReady) return { sent: 0, failed: subs.length };
@@ -228,7 +243,7 @@ async function sendPushSubscriptions(subs, title, body, options = {}) {
   const cleanTitle = String(title || 'یادآوری').replace(/^[⏰📋🔥💳💼🌟🔔]\s*/u, '');
 
   const payload = JSON.stringify({
-    title: `${prefixByKind[kind] || '🔔'} ${cleanTitle}`,
+    title: options.exactTitle ? String(title) : `${prefixByKind[kind] || '🔔'} ${cleanTitle}`,
     body,
     icon: '/app-icon-192-v3.png',
     badge: '/notification-badge.png',
@@ -236,6 +251,8 @@ async function sendPushSubscriptions(subs, title, body, options = {}) {
     todoId: options.todoId || null,
     kind,
     url: options.url || '/app',
+    date: options.shown?.occurrence || '',
+    scope: options.shown ? shownScope(options.shown.storageKey) : '',
   });
   const sentEndpoints = new Set();
   let sent = 0;
@@ -250,6 +267,9 @@ async function sendPushSubscriptions(subs, title, body, options = {}) {
         urgency: 'high',
       });
       sent++;
+      if (options.shown) {
+        try { recordPushShown(db, s.endpoint, options.tag, options.shown, Date.now()); } catch (e) { console.error('[Push] shown log failed:', e.message); }
+      }
     } catch (e) {
       failed++;
       // subscription منقضی شده → پاکش کن
@@ -295,6 +315,7 @@ async function pushTodoToRecipients(accountId, workspaceId, userData, todo, titl
   if (!subs.length) return { sent: 0, failed: 0 };
 
   const allowed = [];
+  const withoutCustomer = [];
   for (const sub of subs) {
     if (isOwnerSubscription(sub, accountId, ownerEmail)) {
       const ok = isFormWarning ? todoFormShouldNotifyOwner(todo) : todoShouldNotifyOwner(todo);
@@ -309,15 +330,23 @@ async function pushTodoToRecipients(accountId, workspaceId, userData, todo, titl
       ? todoFormShouldNotifyTeamMember(todo, userData, grant, sub)
       : todoShouldNotifyTeamMember(todo, userData, grant);
     if (ok) {
-      allowed.push(sub);
+      (teamMemberCanSeeCustomerName(grant) ? allowed : withoutCustomer).push(sub);
     }
   }
-  return sendPushSubscriptions(allowed, title, body, {
+  const options = {
     tag: todo?.id != null ? `${pushKind}-${todo.id}` : undefined,
     todoId: todo?.id || null,
     kind: pushKind,
     url: '/app#todolist',
-  });
+    shown: todo?.id != null
+      ? { storageKey: storageKeyFor(accountId, workspaceId), kind: pushKind, itemId: todo.id, occurrence: todoScheduledDate(todo) }
+      : null,
+  };
+  // یادآوری زمان‌دار نام را از نمایه اعلان دارد؛ «کار جدید» از خود داده حساب.
+  const customer = todo?.customer_name || todoCustomerName(todo, userData?.students);
+  const full = await sendPushSubscriptions(allowed, title, withTodoCustomer(body, customer, todo?.title), options);
+  const plain = await sendPushSubscriptions(withoutCustomer, title, body, options);
+  return { sent: full.sent + plain.sent, failed: full.failed + plain.failed };
 }
 
 // ── Cron: هر دقیقه ─────────────────────────────────────────────
@@ -362,14 +391,12 @@ let lastDeliveryPruneMs = 0;
 
 // accountId here is the document storage key (owner id, or
 // `${owner}::workspace::${id}` for a non-default workspace).
-function refreshPushDueIndex(accountId, userData, now) {
+function refreshPushDueIndex(accountId, userData, now, etag) {
   const delivered = loadDeliveredKeys(db, accountId);
   const schedule = computePushDueIndex(accountId, userData || {}, now, delivered, {
     ownerId: parseStorageKey(accountId).ownerId,
     knownKeys: loadIndexedKeys(db, accountId),
   });
-  let etag = '';
-  try { etag = loadWorkspaceMeta(db, accountId)?.etag || ''; } catch (_) {}
   upsertPushDueIndex(db, accountId, etag, schedule);
   replacePushDueItems(db, accountId, schedule.items || []);
 }
@@ -387,6 +414,48 @@ async function loadTodoRecipientData(ownerId, workspaceId) {
     return (await loadAccountCollections(storageKeyFor(ownerId, workspaceId), ['team_members', 'staff'])) || {};
   } catch {
     return {};
+  }
+}
+
+function iranTodayJalali() {
+  const { gy, gm, gd } = iranTodayParts(new Date());
+  return gregorianToJalali(gy, gm, gd).map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('/');
+}
+
+// کار یا عادتی که انجام، حذف یا به روز بعد منتقل شده: اعلانش روی دستگاه‌هایی که آن را گرفته‌اند بسته می‌شود.
+async function dismissFinishedPushes(storageKey, userData) {
+  const rows = listFinishedPushes(db, storageKey, userData);
+  if (!rows.length) return;
+  const { ownerId, workspaceId } = parseStorageKey(storageKey);
+  const byEndpoint = new Map();
+  rows.forEach(row => byEndpoint.set(row.endpoint, [...(byEndpoint.get(row.endpoint) || []), row]));
+  for (const [endpoint, list] of byEndpoint) {
+    // «۱۰ دقیقه بعد» برای کار انجام‌شده دیگر نباید برگردد.
+    const tags = list.map(row => row.tag);
+    for (const snooze of db.prepare('SELECT id, payload FROM push_snoozes WHERE endpoint=?').all(endpoint)) {
+      let tag = '';
+      try { tag = JSON.parse(snooze.payload || '{}').tag; } catch (_) {}
+      if (tags.includes(tag)) db.prepare('DELETE FROM push_snoozes WHERE id=?').run(snooze.id);
+    }
+    const sub = db.prepare(`
+      SELECT id, subscription FROM push_subscriptions
+      WHERE endpoint=? AND account_id=? AND COALESCE(workspace_id,'default')=? AND can_dismiss=1
+    `).get(endpoint, ownerId, workspaceId);
+    if (sub && vapidReady) {
+      try {
+        await webpush.sendNotification(JSON.parse(sub.subscription),
+          JSON.stringify({ kind: 'dismiss', tags: tags.slice(0, 100), scope: shownScope(storageKey) }),
+          { TTL: 24 * 60 * 60, urgency: 'normal' });
+      } catch (e) {
+        if ([401, 403, 404, 410].includes(e.statusCode)) {
+          db.prepare('DELETE FROM push_subscriptions WHERE id=?').run(sub.id);
+        } else {
+          console.error(`[Push] dismiss failed (${e.statusCode || 'unknown'}):`, e.message);
+          continue; // ردیف می‌ماند و با تغییر بعدی داده دوباره امتحان می‌شود
+        }
+      }
+    }
+    list.forEach(row => forgetPushShown(db, row));
   }
 }
 
@@ -432,6 +501,7 @@ async function deliverIndexedItem(item) {
     return deliverOnce(key, accountId, 'habit', () =>
       pushToOwner(ownerId, workspaceId, '🔥 ' + title, body, {
         kind: 'habit', tag: payload.custom ? `habit-custom-${payload.habitId}` : `habit-${payload.habitId}`, url: '/app#habits',
+        shown: { storageKey: accountId, kind: 'habit', itemId: payload.habitId, occurrence: iranTodayJalali() },
       })
     );
   }
@@ -496,14 +566,19 @@ cron.schedule('* * * * *', async () => {
     if (now.getTime() - lastDeliveryPruneMs > 60 * 60 * 1000) {
       lastDeliveryPruneMs = now.getTime();
       prunePushDeliveries(db, now);
+      prunePushShown(db, now);
     }
     const reindexIds = listPushReindexAccountIds(db, now);
 
     for (const accountId of reindexIds) {
       await new Promise(resolve => setImmediate(resolve));
       try {
+        // نسخه پیش از خواندن داده: تغییری که وسط خواندن برسد، دور بعد دیده می‌شود و جا نمی‌ماند.
+        let etag = '';
+        try { etag = loadWorkspaceMeta(db, accountId)?.etag || ''; } catch (_) {}
         const userData = await loadAccountCollections(accountId, reminderCollectionKeys);
-        refreshPushDueIndex(accountId, userData || {}, now);
+        refreshPushDueIndex(accountId, userData || {}, now, etag);
+        if (userData) await dismissFinishedPushes(accountId, userData);
       } catch (e) {
         // One broken account must not stop everyone else's reindex.
         console.error('[Push Cron] reindex failed:', accountId, e.message);
@@ -569,18 +644,19 @@ router.post('/subscribe', auth, (req, res) => {
     const exists = db.prepare("SELECT id FROM push_subscriptions WHERE account_id=? AND COALESCE(workspace_id,'default')=? AND endpoint=?")
       .get(accountId, workspaceId, subscription.endpoint);
 
+    const canDismiss = req.body?.canDismiss === true ? 1 : 0;
     if (exists) {
       db.prepare(`
         UPDATE push_subscriptions
-        SET subscription=?, subscriber_user_id=?, subscriber_email=?, member_email=?, workspace_id=?, scope=?, created_at=datetime('now')
+        SET subscription=?, subscriber_user_id=?, subscriber_email=?, member_email=?, workspace_id=?, scope=?, can_dismiss=?, created_at=datetime('now')
         WHERE id=?
-      `).run(JSON.stringify(subscription), req.user.id, requesterEmail, memberEmail, workspaceId, scope, exists.id);
+      `).run(JSON.stringify(subscription), req.user.id, requesterEmail, memberEmail, workspaceId, scope, canDismiss, exists.id);
     } else {
       db.prepare(`
         INSERT INTO push_subscriptions
-          (id, account_id, endpoint, subscription, subscriber_user_id, subscriber_email, member_email, workspace_id, scope)
-        VALUES (?,?,?,?,?,?,?,?,?)
-      `).run(randomUUID(), accountId, subscription.endpoint, JSON.stringify(subscription), req.user.id, requesterEmail, memberEmail, workspaceId, scope);
+          (id, account_id, endpoint, subscription, subscriber_user_id, subscriber_email, member_email, workspace_id, scope, can_dismiss)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
+      `).run(randomUUID(), accountId, subscription.endpoint, JSON.stringify(subscription), req.user.id, requesterEmail, memberEmail, workspaceId, scope, canDismiss);
     }
     try {
       const storageKey = storageKeyFor(accountId, workspaceId);
@@ -765,3 +841,6 @@ router.post('/notify-todo-created', auth, async (req, res) => {
 module.exports = router;
 // برای اعلان‌های اتصال صورتحساب (routes/partyLinksRoute.js)
 module.exports.pushToOwner = pushToOwner;
+// برای اعلان درخواست‌های پرسنل و امتیاز پایین (utils/staffPush.js)
+module.exports.isOwnerSubscription = isOwnerSubscription;
+module.exports.sendPushSubscriptions = sendPushSubscriptions;

@@ -218,16 +218,22 @@ async function deletePackage(id) {
 // ── Edit / Delete payment ──────────────────────────────────────────────────────
 
 const CHEQUE_QUEUE_FILTERS = {
-  all: 'همه چک‌ها',
+  pending: 'در جریان',
   today: 'سررسید امروز',
   week: '۷ روز آینده',
   overdue: 'عقب‌افتاده',
   sayad: 'در انتظار صیاد',
+  cleared: 'وصول‌شده',
+  bounced: 'برگشتی',
+  all: 'همه',
 };
-let chequeQueueFilter = 'all';
+let chequeQueueFilter = 'pending';
 let chequeQueueSearch = '';
+let chequeQueueDirection = 'all';
+let chequeQueueMonth = '';
+let chequeQueueSort = 'due';
 
-function chequeQueueRows(payments, expenses, students) {
+function chequeQueueRows(payments, expenses, students, normalizeDate = date => date) {
   const people = new Map(students.map(person => [String(person.id), person]));
   const handoffs = new Map(expenses.filter(expense => expense.cheque_handoff)
     .map(expense => [String(expense.cheque_handoff.payment_id), expense]));
@@ -238,14 +244,15 @@ function chequeQueueRows(payments, expenses, students) {
   const makeRow = (record, direction, expense) => {
     const transfer = expense?.cheque_handoff;
     const handoffStatus = transfer?.status || record.cheque.handoff_status;
-    const handedOff = !!handoffStatus && handoffStatus !== 'cancelled';
+    const handedOff = handoffStatus ? handoffStatus !== 'cancelled' : !!record.cheque.handed_off;
     const customer = direction === 'in' ? (name(record.student_id) || record.cheque.issuer || '') : '';
     const supplier = direction === 'out' ? (name(record.supplier_id) || record.cheque.beneficiary || '') : name(expense?.supplier_id);
-    const pending = record.cheque.status === 0;
+    const pending = [0, '0'].includes(record.cheque.status);
+    const due = normalizeDate(record.cheque.due);
     return {
-      record, direction, customer, supplier, pending, handoffStatus, handedOff,
-      days: _daysUntil(record.cheque.due),
-      awaitingSayad: pending && (handedOff ? handoffStatus === 'pending' : [0, 1, 2].includes(record.cheque.sayad)),
+      record, direction, customer, supplier, pending, handoffStatus, handedOff, due,
+      days: _daysUntil(due),
+      awaitingSayad: pending && (handedOff ? handoffStatus === 'pending' : [0, 1, 2, '0', '1', '2'].includes(record.cheque.sayad)),
     };
   };
   return [
@@ -256,21 +263,97 @@ function chequeQueueRows(payments, expenses, students) {
     (a.pending ? a.days - b.days : String(b.record.updated_at || '').localeCompare(String(a.record.updated_at || ''))));
 }
 
-function chequeQueueMatches(row, filter) {
+function chequeQueueMatches(row, filter, direction = 'all', month = '') {
+  const kind = row.handedOff ? 'handoff' : row.direction;
+  if ((direction !== 'all' && kind !== direction) || (month && row.monthKey !== month)) return false;
+  if (filter === 'pending') return row.pending;
   if (filter === 'today') return row.pending && row.days === 0;
   if (filter === 'week') return row.pending && row.days > 0 && row.days <= 7;
   if (filter === 'overdue') return row.pending && row.days < 0;
   if (filter === 'sayad') return row.awaitingSayad;
+  if (filter === 'cleared') return [1, '1'].includes(row.record.cheque.status);
+  if (filter === 'bounced') return [2, '2'].includes(row.record.cheque.status);
   return true;
+}
+
+function chequeQueueUrgentSayad(row) {
+  return row.pending && row.awaitingSayad && Number.isFinite(row.days) && row.days <= 3;
+}
+
+function sortChequeQueueRows(rows, sort = 'due') {
+  const amount = row => Number(row.record.cheque.amount) || 0;
+  const due = row => row.due && Number.isFinite(row.days) ? row.days : Infinity;
+  return [...rows].sort((a, b) => (sort === 'amount' ? amount(b) - amount(a) : 0) ||
+    due(a) - due(b) || String(b.record.updated_at || '').localeCompare(String(a.record.updated_at || '')));
+}
+
+function chequeQueueMonthlyDensity(rows, currentMonth) {
+  const pending = rows.filter(row => row.pending);
+  if (!pending.length) return [];
+  const makeMonth = () => ({ incoming: 0, outgoing: 0, totals: new Map() });
+  const months = new Map([[currentMonth, makeMonth()]]);
+  for (const row of pending) {
+    if (!row.monthKey || row.monthKey < currentMonth) continue;
+    if (!months.has(row.monthKey)) months.set(row.monthKey, makeMonth());
+    if (row.handedOff) continue;
+    const month = months.get(row.monthKey);
+    const direction = row.direction === 'in' ? 'incoming' : 'outgoing';
+    month[direction]++;
+    if (!month.totals.has(row.currency)) month.totals.set(row.currency, { incoming: 0, outgoing: 0, net: 0 });
+    const total = month.totals.get(row.currency);
+    total[direction] += Number(row.record.cheque.amount) || 0;
+    total.net = total.incoming - total.outgoing;
+  }
+  return [...months.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function chequeQueueDueDate(due) {
+  const parts = parseJalali(String(due || ''));
+  if (!parts) return '';
+  const [year, month, day] = parts;
+  if (DateService.isGregorianYear(year)) {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+    return isoToJalaliStr(date.toISOString().slice(0, 10));
+  }
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > _jalaliDaysInMonth(year, month)) return '';
+  return _formatJalali(year, month, day);
+}
+
+function chequeQueueTimelineHtml(months, money) {
+  if (!months.length) return '';
+  const t = _invoiceText;
+  const totals = (month, kind) => [...month.totals].map(([currency, total]) =>
+    escapeHtml(_moneyLabel(total[kind], currency))).join(' · ');
+  const heading = t('تراکم ماهانه چک‌ها', 'Monthly cheque density');
+  return `<section class="cheque-month-timeline" aria-label="${heading}">
+    <div class="cheque-month-heading"><strong>${heading}</strong>
+      <button type="button" class="chip ${chequeQueueMonth ? '' : 'active'}" id="cheque-month-all"
+        aria-pressed="${!chequeQueueMonth}" onclick="filterChequeQueueMonth('')">${t('همه ماه‌ها', 'All months')}</button>
+    </div>
+    <div class="cheque-month-cards">${months.map(([key, month]) => {
+      const [y, m] = key.split('-').map(Number);
+      const active = key === chequeQueueMonth;
+      return `<button type="button" class="cheque-month-card" id="cheque-month-${key}" aria-pressed="${active}"
+        onclick="filterChequeQueueMonth('${key}')">
+        <strong>${escapeHtml(DateService.monthLabel({ y, m }))}</strong>
+        <span>${t('دریافتی', 'Incoming')} ${fmt(month.incoming)}${money ? ` · ${totals(month, 'incoming') || '۰'}` : ''}</span>
+        <span>${t('پرداختی', 'Outgoing')} ${fmt(month.outgoing)}${money ? ` · ${totals(month, 'outgoing') || '۰'}` : ''}</span>
+        ${money ? `<span>${t('تراز خالص', 'Net')} <b>${totals(month, 'net') || '۰'}</b></span>` : ''}
+      </button>`;
+    }).join('')}</div>
+  </section>`;
 }
 
 function chequeQueueActionHtml(row, supplierAccess) {
   const id = Number(row.record.id);
+  const quickClear = row.pending && canQuickClearCheque(row, supplierAccess)
+    ? `<button type="button" class="btn btn-ghost btn-sm cheque-quick-clear" onclick="quickClearCheque('${row.direction}', ${id})">✓ پاس شد</button>` : '';
   if (row.handedOff) {
     if (!supplierAccess) return '';
     const action = row.handoffStatus === 'pending' ? 'پیگیری تأیید'
       : row.pending ? 'ثبت نتیجه وصول' : 'سابقه واگذاری';
-    return `<button class="btn btn-primary btn-sm" onclick="openChequeHandoff(${id})">${action}</button>`;
+    return `<button class="btn btn-primary btn-sm" onclick="openChequeHandoff(${id})">${action}</button>${quickClear}`;
   }
   const edit = row.direction === 'out'
     ? `openSupplierPaymentModal(${Number(row.record.supplier_id)}, ${id})` : `openEditPayment(${id})`;
@@ -278,34 +361,136 @@ function chequeQueueActionHtml(row, supplierAccess) {
     ? `<button class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">واگذاری</button>` : '';
   if (row.awaitingSayad) {
     return `<a class="btn btn-primary btn-sm" href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">استعلام ثبت ↗</a>
-      <button class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>${handoff}`;
+      <button class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>${quickClear}${handoff}`;
   }
   const action = row.pending ? 'ثبت نتیجه وصول' : 'جزئیات چک';
   const history = row.handoffStatus === 'cancelled' && supplierAccess
     ? `<button class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">سابقه واگذاری</button>` : '';
-  return `<button class="btn btn-primary btn-sm" onclick="${edit}">${action}</button>${history || handoff}`;
+  return `<button class="btn btn-primary btn-sm" onclick="${edit}">${action}</button>${quickClear}${history || handoff}`;
 }
 
 function canSeeChequeSuppliers() {
   return _teamCan('suppliers') && _moduleEnabled('suppliers');
 }
 
+function canWriteChequeSuppliers() {
+  return canSeeChequeSuppliers() && !_isTeamGuest();
+}
+
+function canQuickClearCheque(row, supplierAccess) {
+  if ((row.direction === 'out' || row.handedOff) && (!supplierAccess || _isTeamGuest())) return false;
+  return row.direction === 'out' || _teamPerm('payments');
+}
+
+async function quickClearCheque(direction, id) {
+  const find = () => chequeQueueRows(_db.payments || [], _db.expenses || [], _db.students || [])
+    .find(row => row.direction === direction && String(row.record.id) === String(id));
+  const workspace = window._activeDBKey;
+  const row = find();
+  if (!row?.pending || !canQuickClearCheque(row, canSeeChequeSuppliers())) return;
+  const { record } = row;
+  const amount = Number(record.cheque.amount);
+  if (!Number.isFinite(amount) || amount <= 0) { showToast('مبلغ چک معتبر نیست', 'error'); return; }
+  const today = formatJalali(...todayJalali());
+  const handoff = row.handedOff ? chequeHandoffExpense(record.id) : null;
+  const signature = (candidate, linked) => JSON.stringify([candidate.record, linked]);
+  const original = signature(row, handoff);
+  const party = [row.customer, row.supplier].filter(Boolean).join(' ← ') || 'طرف حساب چک';
+  const amountLabel = _teamCanSeeFinanceAmounts() ? ` به مبلغ ${_moneyLabel(amount, record.currency)}` : '';
+  if (!await tpConfirm(`وصول چک ${party}${amountLabel} در تاریخ ${DateService.disp(today)} ثبت شود؟`, {
+    title: 'تأیید وصول چک', okText: 'ثبت وصول',
+  })) return;
+
+  if (workspace !== window._activeDBKey) return;
+  const current = find();
+  const linked = current?.handedOff ? chequeHandoffExpense(current.record.id) : null;
+  if (!current?.pending || !canQuickClearCheque(current, canSeeChequeSuppliers()) ||
+      signature(current, linked) !== original) {
+    showToast('وضعیت چک تغییر کرده است. فهرست را دوباره بررسی کن.', 'error');
+    return;
+  }
+  const latest = current.record;
+  const cheque = { ...latest.cheque, status: 1, cleared: today };
+  try {
+    if (current.handedOff) {
+      if (!linked?.cheque_handoff) throw new Error('رکورد واگذاری این چک پیدا نشد');
+      saveChequeHandoffRecord(latest.id, linked.supplier_id, linked.cheque_handoff.route,
+        'cleared', today, linked.description || '', latest.cheque.remind_days);
+    } else if (direction === 'out') {
+      _syncSupplierPaymentExpense({ ...latest, id: latest.supplier_payment_id || latest.id, expense_id: latest.id,
+        amount, cheque, date_jalali: today, note: latest.description });
+      _save(true, { urgent: true });
+    } else {
+      await window.api.payments.update({ id: latest.id, amount, date: today, cheque });
+    }
+  } catch (error) {
+    showToast(error.message, 'error');
+    return;
+  }
+  showToast('چک وصول شد ✓', 'success');
+  if (currentPage === 'payments' && _paymentsTab === 'cheques') renderChequeQueueResults();
+  try { await _syncToServer(); } catch (error) { /* durable local changes retry on sync */ }
+}
+
+function eligibleChequeHandoffs(payments, expenses, amount, daysUntil) {
+  const held = new Set(expenses.filter(row => row.cheque_handoff && row.cheque_handoff.status !== 'cancelled')
+    .map(row => String(row.cheque_handoff.payment_id)));
+  const target = Number(amount);
+  const compareAmount = Number.isFinite(target) && target > 0;
+  return payments.filter(({ id, cheque }) => [0, '0'].includes(cheque?.status) &&
+    !cheque.handed_off && (!cheque.handoff_status || cheque.handoff_status === 'cancelled') && !held.has(String(id)))
+    .map(payment => ({
+      payment, days: daysUntil(payment.cheque.due),
+      distance: compareAmount && Number.isFinite(Number(payment.cheque.amount))
+        ? Math.abs(Number(payment.cheque.amount) - target) : compareAmount ? Infinity : 0,
+    }))
+    .sort((a, b) => a.distance - b.distance || a.days - b.days)
+    .map(({ payment }) => payment);
+}
+
 function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueueFilter) {
   const target = document.getElementById('cheque-queue-results');
   if (!target) return;
+  const scroll = target.querySelector('.cheque-month-cards')?.scrollLeft || 0;
   chequeQueueSearch = value;
-  chequeQueueFilter = Object.hasOwn(CHEQUE_QUEUE_FILTERS, filter) ? filter : 'all';
+  chequeQueueFilter = Object.hasOwn(CHEQUE_QUEUE_FILTERS, filter) ? filter : 'pending';
   const supplierAccess = canSeeChequeSuppliers();
   const money = _teamCanSeeFinanceAmounts();
+  if (!money) chequeQueueSort = 'due';
   const query = _tpSearchNormalize(value).trim();
-  const rows = chequeQueueRows(_db.payments || [], supplierAccess ? _db.expenses || [] : [], _db.students || [])
-    .filter(row => [row.customer, row.supplier, row.record.cheque.sayad_id, row.record.cheque.serial]
-      .some(text => _tpSearchNormalize(text).includes(query)));
-  const visible = rows.filter(row => chequeQueueMatches(row, chequeQueueFilter));
+  const rows = chequeQueueRows(_db.payments || [], supplierAccess ? _db.expenses || [] : [], _db.students || [], chequeQueueDueDate)
+    .map(row => ({ ...row, monthKey: DateService.monthKey(DateService.monthOf(row.due)), currency: _moneyCurrency(row.record.currency) }));
+  const search = document.getElementById('cheque-queue-search')?.closest('#tp-page-search, .tp-list-search-source');
+  if (search) search.hidden = !rows.length;
   const t = _invoiceText;
-  const labels = { all: t('همه', 'All'), today: t('امروز', 'Today'), week: t('۷ روز آینده', 'Next 7 days'), overdue: t('عقب‌افتاده', 'Overdue'), sayad: t('در انتظار صیاد', 'Awaiting Sayad') };
-  const chips = Object.keys(CHEQUE_QUEUE_FILTERS).map(key => [key, rows.filter(row => chequeQueueMatches(row, key)).length])
-    .filter(([key, count]) => key === 'all' || key === chequeQueueFilter || count);
+  const directions = { all: t('همه', 'All'), in: t('دریافتی', 'Incoming'), out: t('پرداختی', 'Outgoing'), handoff: t('واگذارشده', 'Handed over') };
+  const directionChips = `<div class="chip-bar cheque-queue-direction-row" role="group" aria-label="${t('جهت چک', 'Cheque direction')}">
+    ${Object.entries(directions).map(([key, label]) => {
+      const count = rows.filter(row => chequeQueueMatches(row, 'all', key)).length;
+      return `<button type="button" class="chip ${key === chequeQueueDirection ? 'active' : ''}"
+        id="cheque-direction-${key}" aria-pressed="${key === chequeQueueDirection}" onclick="filterChequeQueueDirection('${key}')">${label}${count ? ` <span class="cheque-queue-direction-count">${fmt(count)}</span>` : ''}</button>`;
+    }).join('')}
+  </div>`;
+  if (!rows.length) {
+    chequeQueueMonth = '';
+    target.innerHTML = `${directionChips}<div class="cheque-queue-empty">
+      <strong>${t('ثبت اولین چک', 'Record your first cheque')}</strong>
+      <p>${t('چک مشتری را با «چک دریافتی» و چک صادرشده برای تأمین‌کننده را با «چک پرداختی» ثبت کن.', 'Use Incoming cheque for a customer cheque and Outgoing cheque for one issued to a supplier.')}</p>
+      <p>${t('واگذاری به تأمین‌کننده هنگام ثبت چک دریافتی یا از ردیف همان چک انجام می‌شود.', 'Hand over a cheque to a supplier when recording it or from its row.')}</p>
+    </div>`;
+    return;
+  }
+  const months = chequeQueueMonthlyDensity(rows, DateService.monthKey(DateService.currentMonth()));
+  if (!months.some(([key]) => key === chequeQueueMonth)) chequeQueueMonth = '';
+  const searched = rows.filter(row => [row.customer, row.supplier, row.record.cheque.sayad_id, row.record.cheque.serial]
+    .some(text => _tpSearchNormalize(text).includes(query)));
+  const visible = sortChequeQueueRows(searched.filter(row =>
+    chequeQueueMatches(row, chequeQueueFilter, chequeQueueDirection, chequeQueueMonth)), chequeQueueSort);
+  const labels = { pending: t('در جریان', 'Pending'), all: t('همه', 'All'), today: t('امروز', 'Today'),
+    week: t('۷ روز آینده', 'Next 7 days'), overdue: t('عقب‌افتاده', 'Overdue'), sayad: t('در انتظار صیاد', 'Awaiting Sayad'),
+    cleared: t('وصول‌شده', 'Cleared'), bounced: t('برگشتی', 'Bounced') };
+  const chips = Object.keys(CHEQUE_QUEUE_FILTERS).map(key => [key, searched.filter(row =>
+    chequeQueueMatches(row, key, chequeQueueDirection, chequeQueueMonth)).length]);
   const sum = (label, matching, cls) => {
     const totals = new Map();
     for (const { record } of matching) {
@@ -314,16 +499,22 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     }
     return totals.size ? `<span>${label} <strong class="${cls}">${[...totals].map(([currency, total]) => _moneyLabel(total, currency)).join(' + ')}</strong></span>` : '';
   };
-  const pending = rows.filter(row => row.pending);
+  const pending = visible.filter(row => row.pending);
   const sums = money ? sum(t('دریافتی در جریان', 'Incoming'), pending.filter(row => row.direction === 'in' && !row.handedOff), 'receipt-settled') +
-    sum(t('پرداختی در جریان', 'Outgoing'), pending.filter(row => row.direction === 'out'), 'receipt-pending') +
+    sum(t('پرداختی در جریان', 'Outgoing'), pending.filter(row => row.direction === 'out' && !row.handedOff), 'receipt-pending') +
     sum(t('واگذارشده در جریان', 'Handed over'), pending.filter(row => row.handedOff), '') +
-    sum(t('دریافتی برگشتی', 'Bounced incoming'), rows.filter(row => row.direction === 'in' && Number(row.record.cheque.status) === 2), 'receipt-bounced') +
-    sum(t('پرداختی برگشتی', 'Bounced outgoing'), rows.filter(row => row.direction === 'out' && Number(row.record.cheque.status) === 2), 'receipt-bounced') : '';
-  target.innerHTML = `<div class="table-header payments-history-header sales-header"><div class="sales-filters"><div class="chip-bar" aria-label="${t('فیلتر چک‌ها', 'Cheque filter')}">
+    sum(t('دریافتی برگشتی', 'Bounced incoming'), visible.filter(row => row.direction === 'in' && Number(row.record.cheque.status) === 2), 'receipt-bounced') +
+    sum(t('پرداختی برگشتی', 'Bounced outgoing'), visible.filter(row => row.direction === 'out' && Number(row.record.cheque.status) === 2), 'receipt-bounced') : '';
+  target.innerHTML = `${directionChips}${chequeQueueTimelineHtml(months, money)}
+  <div class="table-header cheque-queue-filters"><div class="cheque-queue-chip-groups"><div class="chip-bar" role="group" aria-label="${t('وضعیت چک', 'Cheque status')}">
     ${chips.map(([key, count]) => `<button type="button" class="chip ${key === chequeQueueFilter ? 'active' : ''}"
-        aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">${labels[key]} ${fmt(count)}</button>`).join('')}
-  </div></div>${sums ? `<div class="sales-sums">${sums}</div>` : ''}</div>
+        id="cheque-time-${key}" aria-pressed="${key === chequeQueueFilter}" onclick="filterChequeQueue('${key}')">${labels[key]} ${fmt(count)}</button>`).join('')}
+  </div>
+    <select class="form-select cheque-queue-sort" id="cheque-queue-sort" aria-label="${t('مرتب‌سازی چک‌ها', 'Sort cheques')}" onchange="sortChequeQueue(this.value)">
+      <option value="due">${t('نزدیک‌ترین سررسید', 'Nearest due date')}</option>
+      ${money ? `<option value="amount" ${chequeQueueSort === 'amount' ? 'selected' : ''}>${t('بیشترین مبلغ', 'Highest amount')}</option>` : ''}
+    </select>
+  </div>${sums ? `<div class="sales-sums">${sums}</div>` : ''}</div>
   ${visible.length ? visible.map(row => {
     const cheque = row.record.cheque;
     const party = [row.customer, row.supplier].filter(Boolean).map(escapeHtml).join(' ← ');
@@ -331,29 +522,57 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     return `<article class="cheque-queue-row">
       <div><strong>${party || 'طرف حساب'}</strong><span class="cheque-queue-meta">${kind} · <bdi>${escapeHtml(cheque.sayad_id)}</bdi></span></div>
       <div>${money ? `<span class="receipt-${_receiptState(row.record)}">${_moneyLabel(cheque.amount, row.record.currency)}</span>` : ''}
-        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(cheque.due) || '—')}${row.pending && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span></div>
-      <div>${chequeStatusHtml(cheque)}</div>
+        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(row.due) || '—')}${row.pending && row.due && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span></div>
+      <div>${chequeStatusHtml({ ...cheque, due: row.due })}${chequeQueueUrgentSayad(row)
+        ? `<span class="cheque-sayad-urgent">${t('⚠️ صیاد نزدیک سررسید', '⚠️ Sayad action due soon')}</span>` : ''}</div>
       <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
     </article>`;
   }).join('') : '<div class="empty">چکی برای این فیلتر پیدا نشد.</div>'}`;
+  const cards = target.querySelector('.cheque-month-cards');
+  if (cards) cards.scrollLeft = scroll;
+}
+
+function sortChequeQueue(sort) {
+  chequeQueueSort = sort === 'amount' && _teamCanSeeFinanceAmounts() ? 'amount' : 'due';
+  renderChequeQueueResults();
+  document.getElementById('cheque-queue-sort')?.focus();
 }
 
 function filterChequeQueue(filter) {
   renderChequeQueueResults(chequeQueueSearch, filter);
-  document.querySelector('#cheque-queue-results button[aria-pressed="true"]')?.focus();
+  document.getElementById('cheque-time-' + chequeQueueFilter)?.focus();
+}
+
+function filterChequeQueueDirection(direction) {
+  chequeQueueDirection = ['in', 'out', 'handoff'].includes(direction) ? direction : 'all';
+  renderChequeQueueResults();
+  document.getElementById('cheque-direction-' + chequeQueueDirection)?.focus();
+}
+
+function filterChequeQueueMonth(month) {
+  chequeQueueMonth = chequeQueueMonth === month ? '' : month;
+  renderChequeQueueResults();
+  document.getElementById('cheque-month-' + (month || 'all'))?.focus({ preventScroll: true });
 }
 
 async function renderChequeQueue() {
   updateTopbarActions('');
-  setContent(`${accountCustomerTabsHtml('cheques')}
-    <section class="table-card cheque-queue">
-      <div class="table-header payments-history-header sales-header cheque-queue-top">
-        <div class="tp-list-search-source"><input class="form-input" type="search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
+  const t = _invoiceText;
+  setContent(`<section class="table-card cheque-queue">
+      <header class="table-header cheque-queue-top">
+        <div class="title-wrap">
+          <h2 class="title">${t('چک‌ها', 'Cheques')}</h2>
+          <span class="subtitle">${t('مدیریت چک‌های دریافتی، پرداختی و واگذارشده', 'Manage incoming, outgoing and handed-over cheques')}</span>
+        </div>
+        <div class="tp-list-search-source"><input class="form-input" type="search" id="cheque-queue-search" aria-label="جست‌وجوی چک‌ها" placeholder="نام طرف حساب یا شناسه صیادی"
           value="${escapeHtml(chequeQueueSearch)}" oninput="renderChequeQueueResults(this.value)"></div>
-        ${reminderViewTabsHtml('cheques')}
-        <button type="button" class="btn btn-primary btn-sm sales-add" onclick="openGeneralPaymentModal(true)">+ ${_invoiceText('چک دریافتی', 'Incoming cheque')}</button>
-        ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${_invoiceText('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
-      </div>
+        <div class="cheque-queue-add-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ ${t('چک دریافتی', 'Incoming cheque')}</button>
+          ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${t('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm cheque-capture-btn" data-ai-cheque onclick="openChequeCapture()">${_aiChequeLabel()}</button>
+          ${_teamCanSeeFinanceAmounts() ? `<button type="button" class="btn btn-ghost btn-sm cheque-advisor-btn" data-ai-text${_aiTextHidden()} onclick="openChequeAdvisor()">✨ ${t('تحلیل هوشمند', 'Smart analysis')}</button>` : ''}
+        </div>
+      </header>
       <div id="cheque-queue-results">در حال بارگیری چک‌ها…</div>
     </section>`);
   try {
@@ -386,7 +605,7 @@ function chequeHandoffHistoryHtml(expense, customer, supplier) {
   </details>`;
 }
 
-async function openChequeHandoff(id) {
+async function openChequeHandoff(id, presetSupplierId) {
   if (!canSeeChequeSuppliers()) { showToast('دسترسی به تأمین‌کنندگان لازم است', 'error'); return; }
   await _ensureBusinessPartLoaded('expenses');
   await _ensureBusinessPartLoaded('payments');
@@ -400,22 +619,24 @@ async function openChequeHandoff(id) {
     return [person?.name, person?.lname].filter(Boolean).join(' ');
   };
   const locked = previous && previous.status !== 'cancelled';
-  const suppliers = _suppliersForFinance();
+  const suppliers = _suppliersForFinance({ existingSupplierId: locked ? expense.supplier_id : null });
   if (!suppliers.length) { showToast('ابتدا تأمین‌کننده را ثبت کن', 'error'); return; }
+  const preset = !locked && suppliers.find(supplier => String(supplier.id) === String(presetSupplierId));
+  const selectedSupplierId = preset ? preset.id : expense?.supplier_id;
   const route = previous?.route || (p.cheque.sayad === 3 ? 'transfer' : 'direct');
   const currentStatus = previous?.status || 'pending';
   const disable = locked ? 'disabled' : '';
   openModal('واگذاری چک مشتری به تأمین‌کننده', `
     <div class="form-grid">
       <div class="form-group full">
-        <strong>${_moneyLabel(p.cheque.amount, p.currency)} · سررسید ${escapeHtml(DateService.disp(p.cheque.due) || '')}</strong>
+        <strong>${_teamCanSeeFinanceAmounts() ? `${_moneyLabel(p.cheque.amount, p.currency)} · ` : ''}سررسید ${escapeHtml(DateService.disp(p.cheque.due) || '')}</strong>
         <span dir="ltr">${escapeHtml(p.cheque.sayad_id)}</span>
       </div>
       <div class="form-group">
         <label class="form-label" for="ch-supplier">تأمین‌کننده</label>
         <select class="form-select" id="ch-supplier" ${disable}>
           <option value="">انتخاب تأمین‌کننده</option>
-          ${suppliers.map(s => `<option value="${Number(s.id)}" ${String(s.id) === String(expense?.supplier_id) ? 'selected' : ''}>${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}</option>`).join('')}
+          ${suppliers.map(s => `<option value="${Number(s.id)}" ${String(s.id) === String(selectedSupplierId) ? 'selected' : ''}>${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -1400,11 +1621,16 @@ async function addServiceProductFromCatalog() {
   const category = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(document.getElementById('svc-cat-new-category')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
-  await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
+  const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
-    await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
+    // فیلتر و جستجوی قبلی نباید مورد تازه را پنهان کند
+    _suppliersCatalogFilter = 'all';
+    _suppliersCatalogCategory = '';
+    _supCatListCollapsed = false;
+    if (added?.id != null) _supCatNewIds = [String(added.id), ..._supCatNewIds.filter(id => id !== String(added.id))];
+    await renderSuppliers('');
     return;
   }
   await openServiceProductsCatalog();
@@ -2521,11 +2747,11 @@ function _filterServiceCatalog(q) {
 }
 
 
-async function openGeneralPaymentModal(chequeOnly = false) {
+async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
   const financeStudents = _studentsForFinance();
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
-  const studentOptions = _financeStudentPickerOptionsHtml();
+  const studentOptions = (prefill ? '<option value="">انتخاب مشتری</option>' : '') + _financeStudentPickerOptionsHtml();
 
   const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
@@ -2535,6 +2761,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
     : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
+      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
       <div class="form-group full">
         <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
         <div class="tp-combo-box">
@@ -2547,12 +2774,12 @@ async function openGeneralPaymentModal(chequeOnly = false) {
         <label class="form-label">پکیج / خدمت *</label>
         <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
       </div>
-      ${newPurchaseHintHtml(`document.getElementById('gp-student')?.value`)}
+      ${newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
         <label class="form-label" for="gp-amount">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
-          <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" oninput="_updateReceiptAmountPreview('gp')">
+          <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" value="${prefill?.amount ? fmt(prefill.amount) : ''}" oninput="_updateReceiptAmountPreview('gp')">
           <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions()}</select>
         </div>
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
@@ -2562,7 +2789,29 @@ async function openGeneralPaymentModal(chequeOnly = false) {
         <label class="form-label">روش دریافت</label>
         ${methodChipsHtml}
       </div>
-      ${chequeFieldsHtml('gp', null, false)}
+      ${chequeFieldsHtml('gp', prefill?.cheque || null, false)}
+      ${canWriteChequeSuppliers() ? `<div class="form-group full cheque-direct-handoff" id="gp-handoff" hidden>
+        <label class="cheque-direct-handoff-toggle">
+          <input type="checkbox" id="gp-handoff-enabled" onchange="updateGeneralPaymentHandoffFields()">
+          واگذاری مستقیم این چک به تأمین‌کننده
+        </label>
+        <div class="form-grid" id="gp-handoff-fields" hidden>
+          <div class="form-group">
+            <label class="form-label" for="gp-handoff-supplier">تأمین‌کننده *</label>
+            <select class="form-select" id="gp-handoff-supplier">
+              <option value="">انتخاب تأمین‌کننده</option>
+              ${_suppliersForFinance().map(row => `<option value="${Number(row.id)}">${escapeHtml([row.name, row.lname].filter(Boolean).join(' '))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="gp-handoff-route">مسیر واگذاری</label>
+            <select class="form-select" id="gp-handoff-route">
+              <option value="direct">ثبت مستقیم مشتری به نام تأمین‌کننده</option>
+              <option value="transfer">انتقال چک ثبت‌شده به نام ما</option>
+            </select>
+          </div>
+        </div>
+      </div>` : ''}
       <div class="form-group">
         <label class="form-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
@@ -2574,7 +2823,7 @@ async function openGeneralPaymentModal(chequeOnly = false) {
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز">
+        <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
     </div>
@@ -2582,12 +2831,25 @@ async function openGeneralPaymentModal(chequeOnly = false) {
     { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
+  if (prefill) document.getElementById('gp-student').value = String(chequePrefillParty(financeStudents, prefill.party_name)?.id ?? '');
   toggleChequeFields('gp');
   updateGeneralPaymentPkgs();
   _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
+}
+
+function updateGeneralPaymentHandoffFields() {
+  const section = document.getElementById('gp-handoff');
+  if (!section) return;
+  const enabled = document.getElementById('gp-handoff-enabled');
+  const fields = document.getElementById('gp-handoff-fields');
+  section.hidden = !canWriteChequeSuppliers() || document.getElementById('gp-cheque-mode')?.value !== 'cheque' ||
+    document.getElementById('gp-cheque-status')?.value !== '0';
+  fields.hidden = section.hidden || !enabled.checked;
+  document.getElementById('gp-handoff-supplier').required = !fields.hidden;
 }
 
 
@@ -2630,6 +2892,8 @@ function updateGeneralPaymentPkgs() {
 
 
 async function saveGeneralPayment() {
+  const handoffBox = document.getElementById('gp-handoff-enabled');
+  if (handoffBox?.disabled) return;
   const studentId = +document.getElementById('gp-student')?.value;
   const pkgId = document.getElementById('gp-pkg')?.value;
   const amount = _receiptAmountNumber(document.getElementById('gp-amount')?.value);
@@ -2646,24 +2910,12 @@ async function saveGeneralPayment() {
     try { cheque = readChequeFields('gp', amount, date, _db.payments || []); }
     catch (error) { showToast(error.message, 'error'); return; }
   }
-  let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
-  if (!allocations && pkgId === '__new__') {
-    const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
-    const res = await window.api.packages.add({
-      student_id: studentId,
-      type_id: +(document.getElementById('gp-new-type')?.value || 0),
-      total_amount: newTotal,
-      initial_cost: 0,
-      current_payment: 0,
-      repeat_months: 0,
-      note: document.getElementById('gp-note')?.value || '',
-      date,
-    });
-    packageId = +res?.id;
-  }
-
-  await window.api.payments.add({
-    package_id: packageId,
+  const handoff = cheque?.status === 0 && handoffBox?.checked ? {
+    supplierId: document.getElementById('gp-handoff-supplier')?.value,
+    route: document.getElementById('gp-handoff-route')?.value || 'direct',
+  } : null;
+  const payment = {
+    package_id: allocations || pkgId === '__general__' ? null : +pkgId,
     allocations,
     student_id: studentId,
     amount: cheque && !cheque.cleared ? 0 : amount,
@@ -2673,10 +2925,54 @@ async function saveGeneralPayment() {
     method: cheque ? 'چک' : document.getElementById('gp-method')?.value,
     account_id: document.getElementById('gp-account')?.value || null,
     note: document.getElementById('gp-note')?.value,
-  });
+  };
+  const workspace = window._activeDBKey;
+  let saved;
+  let handoffError;
+  if (handoff) handoffBox.disabled = true;
+  try {
+    if (handoff) {
+      if (!canWriteChequeSuppliers()) throw new Error('ثبت واگذاری به دسترسی ویرایش پرداخت تأمین‌کننده نیاز دارد');
+      if (!handoff.supplierId) throw new Error('تأمین‌کننده را انتخاب کن');
+      if (_sbUser) await _ensureCompleteBusinessParts(['payments', 'expenses']);
+      if (workspace !== window._activeDBKey || document.getElementById('gp-handoff-enabled') !== handoffBox ||
+          !handoffBox.checked || !canWriteChequeSuppliers() ||
+          document.getElementById('gp-cheque-mode')?.value !== 'cheque' ||
+          document.getElementById('gp-cheque-status')?.value !== '0') return;
+      if ((_db.payments || []).some(row => row.cheque?.sayad_id === cheque.sayad_id)) {
+        throw new Error('این شناسه صیادی قبلاً در همین بخش ثبت شده است');
+      }
+      _validateChequeHandoff(payment, null, handoff.supplierId, handoff.route, 'pending', '');
+    }
+    if (!allocations && pkgId === '__new__') {
+      const newTotal = +(document.getElementById('gp-new-total')?.value || 0) || amount;
+      const res = await window.api.packages.add({
+        student_id: studentId,
+        type_id: +(document.getElementById('gp-new-type')?.value || 0),
+        total_amount: newTotal,
+        initial_cost: 0,
+        current_payment: 0,
+        repeat_months: 0,
+        note: payment.note || '',
+        date,
+      });
+      payment.package_id = +res?.id;
+    }
+    saved = await window.api.payments.add(payment);
+    if (handoff) {
+      saveChequeHandoffRecord(saved.id, handoff.supplierId, handoff.route, 'pending', '', payment.note || '', cheque.remind_days);
+    }
+  } catch (error) {
+    if (!saved?.id) { showToast(error.message, 'error'); return; }
+    handoffError = error;
+  } finally {
+    if (handoff && !saved?.id) handoffBox.disabled = false;
+  }
   try { await _syncToServer(); } catch (e) {}
   closeModal();
-  showToast('دریافت ثبت شد ✓', 'success');
+  if (handoffError) showToast(`دریافت ثبت شد ولی واگذاری انجام نشد. ${handoffError.message}`, 'error');
+  else if (handoff) showToast('دریافت و واگذاری چک ثبت شد ✓', 'success');
+  else showToast('دریافت ثبت شد ✓', 'success');
   if (currentPage === 'dashboard') await renderDashboard();
   else await renderPayments();
 }
@@ -5688,7 +5984,7 @@ function _migrationUndoBannerHtml() {
     <span>📥 ${escapeHtml(what)} انجام شد.</span>
     <div class="sup-undo-actions">
       <button type="button" class="btn btn-ghost btn-sm" onclick="undoLastMigrationImport()">↩ برگرداندن آخرین ورود</button>
-      <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="_setMigrationUndo(null);this.closest('.mig-undo-banner')?.remove()">×</button>
+      <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="_setMigrationUndo(null);this.closest('.mig-undo-banner').remove()">×</button>
     </div>
   </div>`;
 }
@@ -5815,6 +6111,11 @@ function _migrationSummary() {
   };
 }
 
+function _leaveMigrationWizard() {
+  window._tpMigWizardOpen = false;
+  closeModal();
+}
+
 async function openMigrationWizardModal() {
   window._tpMigWizardOpen = true;
   try { if (typeof _ensureDocumentParts === 'function') await _ensureDocumentParts(['package_types', 'stock_moves', 'financial_accounts']); } catch (e) { /* offline */ }
@@ -5849,7 +6150,7 @@ async function openMigrationWizardModal() {
         </div>`)}
       ${step(3, 'accounts', '🏦 موجودی اول دوره بانک‌ها و صندوق', `
         <p class="mig-text">برای هر حساب بانکی، کارت‌خوان یا صندوق، موجودی امروزش را در فیلد «موجودی اولیه» وارد کن.</p>
-        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="window._tpMigWizardOpen=false;closeModal();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
+        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_leaveMigrationWizard();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
       <li class="mig-step is-summary">
         <span class="mig-step-num" aria-hidden="true">${fa(4)}</span>
         <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
@@ -5865,8 +6166,8 @@ async function openMigrationWizardModal() {
     </ol>
   </div>`;
   openModal('🚀 انتقال از هلو و اکسل', body, [
-    { label: 'شروع کار', cls: 'btn-primary', action: "window._tpMigWizardOpen=false;closeModal();if(typeof renderPage==='function')renderPage()" },
-    { label: 'بستن', cls: 'btn-ghost', action: 'window._tpMigWizardOpen=false;closeModal()' },
+    { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
+    { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
   ]);
 }
 

@@ -76,21 +76,17 @@ test('completion checklist defaults, form requirement, submission validation, an
   vm.createContext(ctx);
   vm.runInContext(reqFn + '\n' + ccSlice, ctx);
 
-  // 1. Default checklist has required items
   const defs = ctx._todoCompletionChecklistDefaults();
   assert.ok(defs.length >= 3);
   assert.ok(defs.some(d => d.required));
 
-  // 2. Task with completion_checklist requires opening completion modal
   assert.equal(ctx._todoCompletionRequiresForm(todo), true);
 
-  // 3. Missing required checklist item blocks submission
   ctx._submitTodoCompletionReport(501);
   assert.equal(todo.done, false);
   assert.equal(toasts.length, 1);
   assert.equal(toasts[0].type, 'error');
 
-  // 4. Checking required item completes task and records structured answers
   cbChecked.c1 = true;
   ctx._submitTodoCompletionReport(501);
   assert.equal(closed, true);
@@ -100,12 +96,10 @@ test('completion checklist defaults, form requirement, submission validation, an
   assert.equal(todo.completion_answers.length, 2);
   assert.equal(todo.completion_answers[0].checked, true);
 
-  // 5. Summary HTML includes answers and report
   const summary = ctx._todoCompletionSummaryHtml(todo);
   assert.match(summary, /به‌موقع پیش مشتری حاضر شدم/);
   assert.match(summary, /همه چیز عالی بود/);
 
-  // 6. Manager approval marks task completed
   ctx._approveTodoCompletion(501);
   assert.equal(todo.status, 'completed');
   assert.ok(todo.approved_at);

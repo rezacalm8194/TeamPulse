@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp82a39798fe';
+const TP_ASSET_V = 'tp8f8630150c';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -37,8 +37,8 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'saveFinancialBudget', 'deleteFinancialBudget', 'openFinancialAccounts', 'openFiscalYearClosing',
   'openExpenseManager', 'openFinanceImportModal', 'openExpenseForm', 'openProfitLossReport', 'openAccountReconcile', 'openAccountTransfer',
   'changeDashboardTrendRange', 'selectDashboardTrendMonth', 'openDashboardCommitments',
-  'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
-  'renderStaff', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
+  'renderReports', '_rpRepaint', 'runDashboardAlertAction', 'openDashboardAllAlerts', 'openBulkFollowup',
+  'renderStaff', 'renderMyPage', 'setStaffHubTab', 'openStaffDetail', 'openStaffModal', 'openAddStaffChoice', 'openAddStaffReminder',
   'openStaffPayment', 'openStaffAdjustment', 'openStaffMonthly', 'openAddPersonnelFromTodo',
   'renderInstructions', 'openNoteDetail', 'openAddInstruction', 'openEditInstruction',
   'renderTutorial',
@@ -80,7 +80,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts'
+  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -385,7 +385,7 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
   const options = (key, label, values) => `<div class="form-group">
     <label class="form-label" for="${id + key}">${label}</label>
     <select class="form-select" id="${id + key}">
-      ${values.map((name, index) => `<option value="${index}" ${index === cheque?.[key] ? 'selected' : ''}>${name}</option>`).join('')}
+      ${values.map((name, index) => `<option value="${index}" ${String(index) === String(cheque?.[key]) ? 'selected' : ''}>${name}</option>`).join('')}
     </select></div>`;
   const field = (key, label) => `<div class="form-group">
         <label class="form-label" for="${id + key}">${label}</label>
@@ -423,6 +423,17 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
   </section>`;
 }
 
+// نام روی چک فقط وقتی طرف حساب را پیشنهاد می‌دهد که نام کامل یک نفر، و فقط یک نفر، در آن باشد.
+function chequePrefillParty(rows, partyName) {
+  const pad = value => ' ' + _tpSearchNormalize(value) + ' ';
+  const party = pad(partyName);
+  const matches = rows.filter(row => {
+    const name = pad([row.name, row.lname].filter(Boolean).join(' '));
+    return name.trim().length > 3 && party.includes(name);
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 function toggleChequeFields(prefix) {
   const mode = document.getElementById(prefix + '-cheque-mode');
   const method = document.getElementById(prefix + '-method');
@@ -432,6 +443,7 @@ function toggleChequeFields(prefix) {
   const hasChips = !!document.getElementById(prefix + '-method-chips');
   if (mode && method && !hasChips) method.hidden = show;
   if (typeof _syncReceiptAccountSelection === 'function') _syncReceiptAccountSelection(prefix);
+  if (prefix === 'gp' && typeof updateGeneralPaymentHandoffFields === 'function') updateGeneralPaymentHandoffFields();
 }
 
 function readChequeFields(prefix, amount, recorded, rows, currentId) {
@@ -481,16 +493,15 @@ function chequeHandoffExpense(paymentId) {
     expense.source === 'supplier_payment' && String(expense.cheque_handoff?.payment_id) === String(paymentId));
 }
 
-function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, note, remindDays = undefined) {
-  const payment = (_db.payments || []).find(row => String(row.id) === String(paymentId));
+function _validateChequeHandoff(payment, existing, supplierId, route, status, date) {
   const cheque = payment?.cheque;
   if (!cheque) throw new Error('چک دریافتی پیدا نشد');
-  const existing = chequeHandoffExpense(paymentId);
   const previous = existing?.cheque_handoff;
   if ((!previous || previous.status === 'cancelled') && (cheque.status !== 0 || payment.amount > 0)) {
     throw new Error('فقط چک در انتظار وصول را می‌توان واگذار کرد');
   }
-  const supplier = _suppliersForFinance().find(row => String(row.id) === String(supplierId));
+  const supplier = _suppliersForFinance({ existingSupplierId: previous && previous.status !== 'cancelled' ? existing.supplier_id : null })
+    .find(row => String(row.id) === String(supplierId));
   if (!supplier) {
     throw new Error('تأمین‌کننده را انتخاب کن');
   }
@@ -528,9 +539,18 @@ function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, not
       throw new Error('تاریخ وصول معتبر وارد کن');
     }
   }
-  const wasCleared = previous?.status === 'cleared';
   const faceAmount = Number(cheque.amount);
   if (!Number.isFinite(faceAmount) || faceAmount <= 0) throw new Error('مبلغ چک معتبر نیست');
+  return { supplier, cleared, faceAmount };
+}
+
+function saveChequeHandoffRecord(paymentId, supplierId, route, status, date, note, remindDays = undefined) {
+  const payment = (_db.payments || []).find(row => String(row.id) === String(paymentId));
+  const existing = chequeHandoffExpense(paymentId);
+  const { supplier, cleared, faceAmount } = _validateChequeHandoff(payment, existing, supplierId, route, status, date);
+  const cheque = payment.cheque;
+  const previous = existing?.cheque_handoff;
+  const wasCleared = previous?.status === 'cleared';
   const amount = cleared ? faceAmount : 0;
   const supplierName = [supplier.name, supplier.lname].filter(Boolean).join(' ');
   const history = [...(previous?.history || [])];
@@ -1236,17 +1256,25 @@ function _appTimeZone() {
   }
 }
 
+// ۱۴۰۵/۱۰/۰۱: ساختن Intl.DateTimeFormat گران است و این تابع در هر رندر فهرست کارها هزاران بار صدا زده می‌شد؛
+// یک نمونه برای هر منطقه‌ی زمانی روی خود تابع نگه داشته می‌شود (خروجی دقیقاً همان است؛ حافظه داخل تابع تا تست‌ها هم آن را داشته باشند).
 function _timeZoneParts(date = new Date(), timeZone = _appTimeZone()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year:'numeric',
-    month:'2-digit',
-    day:'2-digit',
-    hour:'2-digit',
-    minute:'2-digit',
-    second:'2-digit',
-    hourCycle:'h23'
-  }).formatToParts(date);
+  const cache = _timeZoneParts._f || (_timeZoneParts._f = new Map());
+  let fmt = cache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year:'numeric',
+      month:'2-digit',
+      day:'2-digit',
+      hour:'2-digit',
+      minute:'2-digit',
+      second:'2-digit',
+      hourCycle:'h23'
+    });
+    cache.set(timeZone, fmt);
+  }
+  const parts = fmt.formatToParts(date);
   const out = {};
   parts.forEach(p => {
     if (p.type !== 'literal') out[p.type] = Number(p.value);
@@ -1276,11 +1304,24 @@ function _appTimeLabel() {
   return `${String(p.hour).padStart(2,'0')}:${String(p.minute).padStart(2,'0')}`;
 }
 
+// ۱۴۰۵/۱۰/۰۱: نتیجه برای هر لحظه‌ی ثابت (مثل done_at کارها) در حافظه می‌ماند؛ «الان» (بدون مقدار) هر بار حساب می‌شود.
 function _jalaliFromInstant(value) {
-  const instant = value ? new Date(value) : new Date();
-  if (!Number.isFinite(instant.getTime())) return null;
+  const _tpJalaliInstantCache = _jalaliFromInstant._c || (_jalaliFromInstant._c = new Map());
+  if (!value) {
+    const p0 = _timeZoneParts(new Date());
+    return gregorianToJalali(p0.year, p0.month, p0.day);
+  }
+  const ck = (typeof value === 'string' || typeof value === 'number') ? (typeof _appTimeZone === 'function' ? _appTimeZone() : '') + '|' + value : '';
+  if (ck && _tpJalaliInstantCache.has(ck)) { const c = _tpJalaliInstantCache.get(ck); return c ? c.slice() : null; }
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) { if (ck) _tpJalaliInstantCache.set(ck, null); return null; }
   const p = _timeZoneParts(instant);
-  return gregorianToJalali(p.year, p.month, p.day);
+  const out = gregorianToJalali(p.year, p.month, p.day);
+  if (ck) {
+    if (_tpJalaliInstantCache.size > 20000) _tpJalaliInstantCache.clear();
+    _tpJalaliInstantCache.set(ck, Array.isArray(out) ? out.slice() : out);
+  }
+  return out;
 }
 
 function _zonedWallTimeToLocalDate(gy, gm, gd, hh = 0, mm = 0, ss = 0, timeZone = _appTimeZone()) {
@@ -3139,6 +3180,7 @@ async function _loadPrimaryDatabase() {
 }
 
 function _persistDatabaseSnapshot(key, data) {
+  _tpCloseDoneNotificationsSoon();
   if (typeof _invalidateQuickTodoSchedule === 'function') _invalidateQuickTodoSchedule();
   _queueIndexedDBSnapshot(key, data, String(key || '').startsWith('tp_impersonate_') ? 'impersonation-memory-shadow' : 'local-shadow');
   // Impersonation is an online administrative view. Keep its database only in
@@ -3727,11 +3769,21 @@ function _jalaliParse(str) {
   const norm=String(str).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[^\d]/g,'/').replace(/\/+/g,'/');
   return norm.split('/').map(x=>parseInt(x,10));
 }
+// ۱۴۰۵/۱۰/۰۱: کلید عددی هر تاریخ متنی در حافظه می‌ماند (در رندر فهرست کارها ده‌ها هزار بار صدا زده می‌شد).
 function _jalaliKey(str) {
   if(!str)return 0;
+  const _tpJalaliKeyCache = _jalaliKey._c || (_jalaliKey._c = new Map());
+  if (typeof str === 'string') {
+    const hit = _tpJalaliKeyCache.get(str);
+    if (hit !== undefined) return hit;
+  }
   const p=_jalaliParse(str);
-  if(p.length!==3||p.some(isNaN))return 0;
-  return p[0]*10000+p[1]*100+p[2];
+  const k = (p.length!==3||p.some(isNaN)) ? 0 : p[0]*10000+p[1]*100+p[2];
+  if (typeof str === 'string') {
+    if (_tpJalaliKeyCache.size > 50000) _tpJalaliKeyCache.clear();
+    _tpJalaliKeyCache.set(str, k);
+  }
+  return k;
 }
 function _sortPackagesNewestFirst(rows) {
   return (rows || []).slice().sort((a, b) => {
@@ -4302,9 +4354,11 @@ function _supplierListSummary(raw) {
     supplierHasDebt: balance > 0,
   };
 }
-function _suppliersForFinance() {
+function _suppliersForFinance({ includeArchived = false, existingSupplierId = null } = {}) {
   return (_db.students || [])
-    .filter(s => !s.archived && _isSupplierStudent(s))
+    .filter(s => _isSupplierStudent(s) && (!s.archived || String(s.id) === String(existingSupplierId) ||
+      (includeArchived && s.supplier_archived === true)))
+    .filter(s => includeArchived || s.supplier_archived !== true || String(s.id) === String(existingSupplierId))
     .map(s => _supplierListSummary(s))
     .filter(Boolean)
     .reverse();
@@ -4679,6 +4733,15 @@ function _reconcileStudentPaymentReminders(studentId, payment = null) {
   const student = (_db.students || []).find(item => String(item.id) === sid);
   if (!student) return false;
   let invoiceChanged = false;
+  // قرار پرداخت با رسیدن همان مبلغ (یا تسویه کامل) بسته می‌شود، حتی اگر زودتر از روز قرار پرداخت شود.
+  for (const promise of (_db.reminders || []).filter(r => r.source === 'payment_promise' && !r.done && String(r.student_id) === sid)) {
+    const since = String(promise.promised_at || promise.created_at || '');
+    const received = (_db.payments || []).filter(p => String(p.student_id) === sid && _moneyCurrency(p.currency) === _moneyCurrency(promise.currency) &&
+      (p === payment || String(p.created_at || '') >= since)).reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    if ((Number(promise.amount) > 0 && received >= Number(promise.amount)) || Number(_studentSummary(student).balance || 0) <= 0) {
+      invoiceChanged = _consumePaymentReminder(promise) || invoiceChanged;
+    }
+  }
   const invoicePackages = (_db.packages || []).filter(row => row.invoice_id && String(row.student_id) === sid);
   if (invoicePackages.length || payment?.allocations?.length) {
     for (const reminder of _db.reminders || []) {
@@ -4875,6 +4938,15 @@ function _resetStaffRoleCountsForNewCycle(s) {
   });
 }
 
+// Payments reset every role count to 0 for the next cycle. Until the new counts are
+// typed in, a computed 0 means «not known yet», not «nothing to pay».
+function _staffCountsMissing(s) {
+  if (!s || s.is_active === false || s.is_active === 0) return false;
+  const labelOf = r => _db.staff_roles.find(x => x.id === r.role_id)?.label || '';
+  const counted = (s.roles || []).filter(r => !_isStaffBonusRoleLabel(labelOf(r)));
+  return counted.length > 0 && counted.every(r => !(+(r.count ?? 1) > 0) && !(r.bonus_items || []).some(i => +(i.count || 0) > 0));
+}
+
 function _staffSummary(s) {
   const roles=(s.roles||[]).map(r=>{const rr=_db.staff_roles.find(x=>x.id===r.role_id);return{...r,role_label:rr?rr.label:'—'};});
   const paymentsTotal=_db.staff_payments.filter(p=>p.staff_id===s.id).reduce((a,p)=>a+(p.amount||0),0);
@@ -4891,7 +4963,7 @@ function _staffSummary(s) {
     .sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali))[0];
   const daysUntil=rem?_daysUntil(rem.due_date_jalali):null;
   const remainingThisMonth=isActive?_staffRemainingThisMonth(s.id,expectedMonthly,paidThisMonth):0;
-  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil};
+  return{...s,roles,expectedMonthly,paidThisMonthAmount,remainingThisMonth,totalPaid:paymentsTotal+adjTotal,paid_this_month:paidThisMonth,days_until:daysUntil,counts_missing:!paidThisMonth&&_staffCountsMissing(s)};
 }
 
 function _packageReminderSuppressed(pkgId) {
@@ -5378,6 +5450,25 @@ window.api = {
     },
     update: (p)=>{
       const s=_db.students.find(x=>x.id===p.id); if(!s)return _P({ok:false});
+      if (p.supplierProfile === true || (Object.keys(p).length > 1 &&
+          Object.keys(p).every(key => ['id', 'is_supplier', 'supplier_archived'].includes(key)))) {
+        // Supplier-only edits never enter the customer form's package replacement path.
+        if (typeof p.is_supplier === 'boolean') s.is_supplier = p.is_supplier;
+        if (typeof p.supplier_archived === 'boolean') s.supplier_archived = p.supplier_archived;
+        if (p.supplierProfile === true) {
+          for (const key of ['name', 'lname', 'supplier_category', 'payment_terms', 'supplier_rating']) {
+            if (p[key] !== undefined) s[key] = p[key];
+          }
+          if (p.phone !== undefined) s.phone = _tpPhoneCanonical(p.phone);
+          if (p.contact_name !== undefined) s.contact_name = String(p.contact_name || '').trim().slice(0, 120);
+          if (p.description !== undefined) s.description = s.address = p.description;
+          if (typeof p.is_client === 'boolean') s.is_client = p.is_client;
+        }
+        s.updated_at = new Date().toISOString();
+        _queueStudentRow(s);
+        _save(true, { urgent: true });
+        return _P({ok:true});
+      }
       const noteAt=new Date().toISOString();
       if(Object.prototype.hasOwnProperty.call(p,'pinned_note')){
         const pin=String(p.pinned_note||'').trim().slice(0,500);
@@ -6044,7 +6135,7 @@ window.api = {
     add: (p)=>{
       const id=_nextId('staff');
       const paymentTiming=p.payment_timing==='start'?'start':'end';
-      _db.staff.push({id,name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||'',card_number:p.card_number||'',person_type:p.person_type||'personnel',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,start_date:p.start_date||'',payment_timing:paymentTiming,note:p.note||'',created_at:new Date().toISOString()});
+      _db.staff.push({id,name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||'',card_number:p.card_number||'',person_type:p.person_type||'personnel',work_mode:p.work_mode||'onsite',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,start_date:p.start_date||'',payment_timing:paymentTiming,note:p.note||'',created_at:new Date().toISOString()});
       const totalSalary=(p.salary||0)+(p.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const repeatMonths = p.repeat_months ?? 1;
       if(totalSalary>0&&p.start_date&&repeatMonths>0){const[jy,jm,jd]=_jalaliParse(p.start_date);const firstDue=paymentTiming==='start'?[jy,jm,jd]:_addMonths(jy,jm,jd,repeatMonths);_db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:id,title:'پرداخت حقوق',due_date_jalali:_formatJalali(...firstDue),repeat_months:repeatMonths,amount:totalSalary,done:false,notified_levels:[],created_at:new Date().toISOString()});}
@@ -6057,6 +6148,7 @@ window.api = {
       const paymentTiming=p.payment_timing==='start'?'start':'end';
       Object.assign(s,{name:p.name,lname:p.lname||'',phone:_tpPhoneCanonical(p.phone),email:p.email||s.email||'',card_number:p.card_number||'',person_type:p.person_type||s.person_type||'personnel',role_id:p.role_id,roles:p.roles||[],salary:p.salary||0,payment_timing:paymentTiming,note:p.note||''});
       if(p.start_date)s.start_date=p.start_date;
+      if(p.work_mode)s.work_mode=p.work_mode;
       _stampStaffEdit(s);
       const totalSalary=(s.salary||0)+(s.roles||[]).reduce((a,r)=>a+_staffRolePayTotal(r),0);
       const er=_db.staff_reminders.find(r=>r.staff_id===s.id);
@@ -6170,7 +6262,7 @@ window.api = {
         const s=_db.staff.find(x=>x.id===r.staff_id);
         const settlement=_staffReminderSettlement(r);
         const paidAmount=_staffReminderPaidAmount(r);
-        return{...r,name:s?s.name:'',lname:s?s.lname:'',days_until:_daysUntil(r.due_date_jalali),live_amount:settlement.remaining,paid_amount:paidAmount,settled_by_payments:settlement.settledByPayments,paid_this_month:settlement.paidThisMonth,paid_for_due_month:settlement.paidForDueMonth};
+        return{...r,name:s?s.name:'',lname:s?s.lname:'',days_until:_daysUntil(r.due_date_jalali),live_amount:settlement.remaining,counts_missing:!settlement.settled&&_staffCountsMissing(s),paid_amount:paidAmount,settled_by_payments:settlement.settledByPayments,paid_this_month:settlement.paidThisMonth,paid_for_due_month:settlement.paidForDueMonth};
       }).sort((a,b)=>_jalaliKey(a.due_date_jalali)-_jalaliKey(b.due_date_jalali)));
     },
     add: (p)=>{ _db.staff_reminders.push({id:_nextId('staff_reminders'),staff_id:p.staff_id,title:p.title||'پرداخت حقوق',due_date_jalali:p.due_date,repeat_months:p.repeat_months ?? 1,amount:p.amount||0,done:false,notified_levels:[],created_at:new Date().toISOString()}); _save(); return _P({ok:true}); },
@@ -9408,11 +9500,13 @@ const _PAGE_DOCUMENT_PARTS = {
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
   dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
   expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
   settings: ['team_members', 'team_invites', 'staff'],
   tutorial: [],
   admin_panel: [],
+  'my-page': ['todos', 'staff'], // فقط کارهای خود فرد؛ قوانین و ساعت از مسیر امن خودشان می‌آیند
 };
 function _partsForPage(page = currentPage) {
   const extra = _PAGE_DOCUMENT_PARTS[page] || _PAGE_DOCUMENT_PARTS.students;
@@ -11023,7 +11117,7 @@ let CURRENCIES = [_mainCurrency()];
 let allStudents = [];
 // safe pages list (don't restore admin panel from refresh unless admin)
 const _SAFE_RESTORE_PAGES = ['home','students','suppliers','payments','sessions','families','reminders',
-  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','admin_panel','goals','habits'];
+  'customerlist','archive','staff','instructions','todolist','calendar','tutorial','settings','dashboard','transactions','expenses','reports','admin_panel','goals','habits','my-page'];
 function _parseAppHash() {
   const raw = (location.hash || '').replace(/^#/, '').trim();
   const parts = raw ? raw.split('/').filter(Boolean) : [];
@@ -11198,13 +11292,14 @@ function _teamSessionStorageKey(session) {
 function _isTeamGuest() { return !!_teamAccessSession(); }
 function _teamCan(page) {
   const s = _teamAccessSession();
+  if (page === 'my-page') return !!s; // فقط برای پرسنل دعوت‌شده
   if (!s) return true;
   const permissions = _normalizeTeamPermissions(s.permissions);
   if (['settings','tutorial'].includes(page)) return true;
   if (page === 'students' && permissions.includes('sessions')) return true;
   if (page === 'payments' && ['reminders','families'].some(p => permissions.includes(p))) return true;
   if (page === 'suppliers' && (permissions.includes('payments') || permissions.includes('students'))) return true;
-  if (page === 'transactions' && permissions.includes('dashboard')) return true;
+  if (['transactions','reports'].includes(page) && permissions.includes('dashboard')) return true;
   if (page === 'expenses' && (permissions.includes('dashboard') || permissions.includes('payments'))) return true;
   return permissions.includes(page);
 }
@@ -11382,8 +11477,9 @@ function _todoCanCreateForStaff(staffId) {
 }
 function _teamDefaultPage() {
   const s = _teamAccessSession();
+  if (!s) return 'home';
   const first = _normalizeTeamPermissions(s?.permissions).find(p => _SAFE_RESTORE_PAGES.includes(p));
-  return first || 'settings';
+  return first || 'my-page';
 }
 function _applyTeamAccessToNav() {
   const s = _teamAccessSession();
@@ -11397,7 +11493,7 @@ function _applyTeamAccessToNav() {
       el.style.display = 'none';
       return;
     }
-    el.style.display = (!s || _teamCan(page)) ? '' : 'none';
+    el.style.display = _teamCan(page) ? '' : 'none';
   });
   if (typeof _renderBottomNav === 'function') _renderBottomNav();
   // نشانگر حساب فعلی: نام مجموعه + نقش، با رنگ ثابت آن حساب
@@ -11504,8 +11600,24 @@ function _acceptTeamInviteToken(token) {
   if (payload.ownerDbKey) window._activeDBKey = payload.ownerDbKey;
   _teamDropStaleLocalCache(_teamAccessSession());
   localStorage.removeItem(TEAM_PENDING_INVITE_KEY);
-  currentPage = permissions.find(p => _SAFE_RESTORE_PAGES.includes(p)) || 'todolist';
+  currentPage = 'my-page'; // اولین چیزی که پرسنل تازه می‌بیند: قوانین و انتظارات
   location.hash = currentPage;
+}
+// تا وقتی نسخه فعلی قوانین تأیید نشده، هر بار باز شدن برنامه یک‌بار «صفحهٔ من» را جلو می‌آورد.
+async function _tpOpenMyPageIfNeeded() {
+  if (!_isTeamGuest() || currentPage === 'my-page') return;
+  try {
+    const scope = _feedbackScope();
+    const page = currentPage;
+    const response = await _apiFetch('/api/staff/my-profile?' + scope);
+    if (!response.ok || !(await response.json()).needs_ack) return;
+    if (scope !== _feedbackScope() || currentPage !== page) return;
+    // وسط نوشتن یا پنجره باز، کاربر را جابه‌جا نکن
+    if (document.querySelector('.modal-overlay.open') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    currentPage = 'my-page';
+    updatePageTitle();
+    await renderPage();
+  } catch (e) {}
 }
 async function _ensureTeamAccessOwner() {
   const session = _teamAccessSession();
@@ -11849,7 +11961,7 @@ function _teamCanCreateInstruction(parentId) {
 function _menuPageFor(page) {
   if (page === 'sessions' || page === 'customerlist' || page === 'archive') return 'students';
   if (page === 'reminders' || page === 'families') return 'payments';
-  if (page === 'transactions' || page === 'expenses') return 'dashboard';
+  if (page === 'transactions' || page === 'expenses' || page === 'reports') return 'dashboard';
   return page;
 }
 (function _syncInitialActiveMenuSync() {
@@ -12436,7 +12548,8 @@ function escapeAttr(str) {
   return escapeHtml(JSON.stringify(str == null ? '' : String(str)));
 }
 function _tpOnclickStr(value) {
-  return escapeHtml(String(value ?? '')).replace(/'/g, '&#39;');
+  // مرورگر &#39; را پیش از خواندن دستور به ' برمی‌گرداند؛ بدون \ نام‌هایی مثل O'Neil دکمه را از کار می‌انداخت.
+  return escapeHtml(String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")).replace(/'/g, '&#39;');
 }
 function _tpOnclickArrLiteral(arr) {
   return '[' + (arr || []).map(v => `'${_tpOnclickStr(v)}'`).join(',') + ']';
@@ -12840,6 +12953,7 @@ function updatePageTitle() {
     customerlist: `لیست ${_entityWordPlain(true)}`,
     archive: 'سرنخ‌ها و بایگانی',
     staff: 'پرسنل و همکاران',
+    'my-page': 'صفحهٔ من',
     instructions: 'مرکز دانش',
     todolist: 'فهرست کارها',
     calendar: 'تقویم',
@@ -12847,6 +12961,7 @@ function updatePageTitle() {
     admin_panel: '👑 پنل مدیریت',
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
+    reports: 'مرکز گزارش‌ها',
     expenses: 'مدیریت هزینه‌ها',
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
@@ -13464,6 +13579,7 @@ async function renderPage() {
     else if (currentPage === 'customerlist')  await renderCustomerList();
     else if (currentPage === 'archive')  await renderArchive();
     else if (currentPage === 'staff')  await renderStaff();
+    else if (currentPage === 'my-page')  await renderMyPage();
     else if (currentPage === 'instructions')  await renderInstructions();
     else if (currentPage === 'todolist')      await renderTodoList();
     else if (currentPage === 'calendar')       await renderCalendar();
@@ -13475,6 +13591,7 @@ async function renderPage() {
     else if (currentPage === 'dashboard') await renderDashboard();
     else if (currentPage === 'transactions') await renderFinancialTransactions();
     else if (currentPage === 'expenses') await renderExpenses();
+    else if (currentPage === 'reports') await renderReports();
     else if (currentPage === 'suppliers') await renderSuppliers();
     else await renderStudents();
   } catch(e) {
@@ -13991,6 +14108,7 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
               <button class="row-menu-btn" onclick="toggleRowMenu(event,'${menuId}')" aria-label="عملیات">⋮</button>
               <div class="row-menu-panel" id="${menuId}">
                 <div class="row-menu-item" onclick="openStudentDetail(${s.id})">📋 جزئیات</div>
+                ${_aiReviewAllowed() ? `<div class="row-menu-item" data-ai-text${_aiTextHidden()} onclick="openCustomerReview(${s.id})">✨ مرور ${escapeHtml(META.sessionPlural||'جلسات')}</div>` : ''}
                 <div class="row-menu-item" onclick="openCustomerMessageModal(${s.id})">💬 ارسال پیام</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
@@ -14677,21 +14795,36 @@ function _studentTodosSectionHtml(studentId) {
   return `<section class="detail-section student-todos" id="student-todos-section" data-student-id="${sid}"><h3>🗓 کارها ${addBtn}</h3>${body}</section>`;
 }
 // دکمه‌های متنی هوش مصنوعی (data-ai-text) فقط وقتی دیده می‌شوند که سرور بگوید برای این کاربر روشن است.
-let _aiTextStatus = { user: '', at: 0, on: false, voice: false };
+let _aiTextStatus = { user: '', at: 0, on: false, voice: false, image: false };
 function _aiTextHidden() {
   const user = String(_sbUser?.id || '');
   if (!user) return ' hidden';
-  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false, voice: false };
+  if (_aiTextStatus.user !== user) _aiTextStatus = { user, at: 0, on: false, voice: false, image: false };
   if (Date.now() - _aiTextStatus.at > 5 * 60 * 1000) {
     _aiTextStatus.at = Date.now();
     _apiFetch('/api/ai/status').then(res => (res.ok ? res.json() : null)).then(data => {
       if (!data || _aiTextStatus.user !== user) return;
       _aiTextStatus.on = data.text === true;
       _aiTextStatus.voice = data.voice === true;
+      _aiTextStatus.image = data.image === true;
       document.querySelectorAll('[data-ai-text]').forEach(el => { el.hidden = !_aiTextStatus.on; });
+      document.querySelectorAll('[data-ai-cheque]').forEach(el => { el.textContent = _aiChequeLabel(); });
     }).catch(() => {});
   }
   return _aiTextStatus.on ? '' : ' hidden';
+}
+// ثبت چک: پیامک بدون هوش مصنوعی هم خوانده می‌شود؛ با روشن بودن «متن» یا «خواندن عکس» عکس هم اضافه می‌شود.
+// یادداشت درمانی نباید به سرویس بیرونی برود (_aiConsent هم همین را می‌گوید).
+function _aiReviewAllowed() {
+  return _moduleEnabled('sessions') && _teamPerm('sessions') && !['medical', 'therapy'].includes(META.jobId);
+}
+function _aiChequeOn() {
+  _aiTextHidden();
+  return !!_sbUser?.id && (_aiTextStatus.on || _aiTextStatus.image);
+}
+function _aiChequeLabel() {
+  return _aiChequeOn() ? '📷 ' + _invoiceText('ثبت با عکس / پیامک', 'From photo / SMS')
+    : '💬 ' + _invoiceText('ثبت با پیامک', 'From SMS');
 }
 function _studentTodosRefresh() {
   const el = document.getElementById('student-todos-section');
@@ -14854,8 +14987,11 @@ async function openStudentDetail(id) {
   openModal(`جزئیات: ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
     <div class="customer-brief-box" id="customer-brief-box" data-ai-text${_aiTextHidden()}>
       <div class="customer-brief-head">
-        <span class="customer-brief-hint">✨ مرور ۵ ثانیه‌ای پرونده قبل از تماس یا جلسه (بدون ارسال نام و شماره)</span>
+        <span class="customer-brief-hint">✨ با هوش مصنوعی؛ نام و شماره مشتری فرستاده نمی‌شود</span>
+        <span class="customer-brief-btns">
         <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runCustomerPreCallBrief(${Number(id)},this)">✨ خلاصه قبل از تماس</button>
+        ${_aiReviewAllowed() ? `<button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="openCustomerReview(${Number(id)})">🔎 مرور جلسه‌ها</button>` : ''}
+        </span>
       </div>
       <div id="customer-brief-status" role="status" class="weekly-brief-status"></div>
       <div id="customer-brief-output" class="customer-brief-output"></div>
@@ -16144,13 +16280,14 @@ function paymentPackageOptionsHtml(packages = [], opts = {}) {
     (includeNew ? '<option value="__new__">+ فروش خدمت جدید با همین پرداخت</option>' : '');
 }
 
-function newPurchaseHintHtml(studentIdExpr) {
-  return `<p class="form-group full new-purchase-hint" onclick="redirectToNewPurchase(${studentIdExpr})">
+// بدون شناسه: فرم دریافت عمومی، که مشتری در همان فرم انتخاب می‌شود.
+function newPurchaseHintHtml(studentId = null) {
+  return `<p class="form-group full new-purchase-hint" onclick="redirectToNewPurchase(${studentId == null ? '' : Number(studentId)})">
     فقط می‌خوای خدمت جدید اضافه کنی بدون ثبت پرداخت؟ <span class="link">اینجا کلیک کن</span>
   </p>`;
 }
 
-function redirectToNewPurchase(studentId) {
+function redirectToNewPurchase(studentId = document.getElementById('gp-student')?.value) {
   const id = +studentId;
   if (!id) { showToast('ابتدا مشتری را انتخاب کنید', 'error'); return; }
   closeModal();
@@ -18261,7 +18398,40 @@ function _teamStaffInviteEmail(staff) {
   ).trim().toLowerCase();
 }
 
+function _teamMemberForStaff(staff) {
+  if (!staff) return null;
+  const email = _teamStaffInviteEmail(staff);
+  return (_db.team_members || []).find(m => m && m.status !== 'حذف‌شده' &&
+    (String(m.staff_id || m.staffId || '') === String(staff.id) || (email && String(m.email || '').trim().toLowerCase() === email))) || null;
+}
+
+function _teamUninvitedStaff() {
+  return (_db.staff || []).filter(s => staffIsPersonnel(s) && s.is_active !== false && s.is_active !== 0 && !_teamMemberForStaff(s));
+}
+
+// Opens the invite form for one person; the manager still picks the access and creates the link.
+async function openStaffInvite(staffId) {
+  if (_isTeamGuest()) return;
+  if (!document.getElementById('team-invite-form')) {
+    window._staffHubTab = 'access';
+    await renderStaff();
+  }
+  const form = document.getElementById('team-invite-form');
+  const select = document.getElementById('team-staff-id');
+  if (!form || !select) return;
+  form.open = true;
+  const typed = document.getElementById('team-email');
+  if (typed) typed.value = '';
+  select.value = String(staffId);
+  _teamOnStaffPicked(select.value);
+  form.scrollIntoView({ block: 'start' });
+  const email = document.getElementById('team-email');
+  if (email && !email.value) email.focus({ preventScroll: true });
+}
+
 function _teamOnStaffPicked(staffId) {
+  const newName = document.getElementById('team-staff-name-group');
+  if (newName) newName.hidden = !!staffId;
   const staff = (_db.staff || []).find(s => staffIsPersonnel(s) && String(s.id) === String(staffId));
   const emailEl = document.getElementById('team-email');
   if (!emailEl) return;
@@ -18274,6 +18444,8 @@ function _teamOnStaffPicked(staffId) {
     emailEl.value = staffEmail;
     emailEl.dataset.autoFilled = staffEmail;
   } else if (!staffEmail) {
+    // Never leave the previous person's address next to this person.
+    if (prevAuto && current === prevAuto) emailEl.value = '';
     emailEl.dataset.autoFilled = '';
     if (staffId) showToast('برای این پرسنل ایمیلی ثبت نشده است', 'warning');
   }
@@ -18383,6 +18555,8 @@ async function _createTeamInvite() {
   if (!staff) { showToast('رکورد پرسنل معتبر نیست', 'error'); return; }
   const staffId = String(staff.id);
   const existing = (_db.team_members || []).find(m => (m.email || '').toLowerCase() === email || String(m.staff_id || '') === String(staffId));
+  // The form never shows the current access of someone already invited, so replacing it needs a clear yes.
+  if (existing && !await tpConfirm(`${existing.email} قبلاً دعوت شده است. دسترسی‌اش با انتخاب‌های همین فرم جایگزین شود؟ برای تغییر جزئی، از دکمه «ویرایش» کنار نام او استفاده کن.`, { danger: true, okText: 'جایگزین شود' })) return;
   const member = existing || { id:'tm_' + Date.now(), created_at:new Date().toISOString(), status:'دعوت‌شده' };
   member.email = email;
   member.staff_id = String(staffId);
@@ -18556,7 +18730,8 @@ function _teamSettingsHtml() {
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--border2);border-radius:10px;background:var(--bg3);flex-wrap:wrap">
         <div style="min-width:220px;flex:1">
-          <div style="font-size:13px;font-weight:800;color:var(--text);direction:ltr;text-align:right">${escapeHtml(m.email)}</div>
+          ${(() => { const st = (_db.staff || []).find(s => String(s.id) === String(m.staff_id || m.staffId || '')); return st ? `<div style="font-size:13px;font-weight:800;color:var(--text)">${escapeHtml(_todoStaffName(st))}</div>` : ''; })()}
+          <div style="font-size:12px;color:var(--text2);direction:ltr;text-align:right">${escapeHtml(m.email)}</div>
           <div style="font-size:11px;color:var(--text3);line-height:1.8">${escapeHtml(_teamRoleLabel(m.role_key || m.team_role || m.roleKey || 'custom'))} · ${fa(count)} بخش فعال${labels ? ` — ${escapeHtml(labels)}${count>4?' ...':''}` : ''}${folderText}</div>
         </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">
@@ -18567,27 +18742,33 @@ function _teamSettingsHtml() {
       </div>`;
   }).join('') : `<div style="padding:18px;border:1px dashed var(--border2);border-radius:10px;text-align:center;color:var(--text3);font-size:12px">هنوز هم‌تیمی دعوت نشده است.</div>`;
 
+  const uninvitedRows = _teamUninvitedStaff().map(s => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px dashed var(--border2);border-radius:10px;flex-wrap:wrap">
+        <div style="font-size:13px;color:var(--text)">${escapeHtml(_todoStaffName(s))} <span style="font-size:11px;color:var(--text3)">· دعوت نشده</span></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="openStaffInvite('${escapeHtml(String(s.id))}')">دعوت</button>
+      </div>`).join('');
+
   return `
-    <div class="detail-section" style="border-color:rgba(124,106,247,.35)">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap">
-        <div>
-          <h3 style="margin-bottom:4px">👥 دعوت هم‌تیمی با ایمیل</h3>
-          <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin:0">ایمیل فرد را وارد کن، بخش‌های مجاز را انتخاب کن و لینک دعوت را برایش بفرست.</p>
-        </div>
-        <button class="btn btn-ghost btn-sm" onclick="_teamSelectAll('new', true)">انتخاب همه بخش‌ها</button>
-      </div>
+    <div class="detail-section">
+      <h3>👥 اعضای دعوت‌شده${members.length ? ` (${fa(members.length)})` : ''}</h3>
+      <div style="display:flex;flex-direction:column;gap:8px">${memberRows}${uninvitedRows}</div>
+    </div>
+
+    <details class="detail-section" id="team-invite-form" style="border-color:rgba(124,106,247,.35)">
+      <summary style="cursor:pointer;font-size:14px;font-weight:800;color:var(--accent2);padding-block:4px">＋ دعوت هم‌تیمی تازه</summary>
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.8;margin-block:8px 12px">ایمیل فرد را وارد کن، بخش‌های مجاز را انتخاب کن و لینک دعوت را برایش بفرست.</p>
       <div class="form-group">
         <label class="form-label">رکورد پرسنل</label>
         <select class="form-input" id="team-staff-id" onchange="_teamOnStaffPicked(this.value)">
           <option value="">— پرسنل جدید —</option>
-          ${(_db.staff || []).filter(staffIsPersonnel).map(s => {
+          ${_teamUninvitedStaff().map(s => {
             const email = _teamStaffInviteEmail(s);
             return `<option value="${s.id}">${escapeHtml(_todoStaffName(s))}${email ? ' — ' + escapeHtml(email) : ''}</option>`;
           }).join('')}
         </select>
         <small class="tp-desc" style="display:block;font-size:11px;color:var(--text3);margin-top:6px;line-height:1.7">اگر فرد در لیست نیست، خالی بگذار؛ با ایمیل یک پرسنل جدید ساخته می‌شود. اگر انتخاب شود، دعوت به همان رکورد وصل می‌گردد.</small>
       </div>
-      <div class="form-group">
+      <div class="form-group" id="team-staff-name-group">
         <label class="form-label">نام پرسنل جدید</label>
         <input class="form-input" id="team-staff-name" placeholder="اختیاری — اگر خالی باشد از ایمیل گرفته می‌شود">
       </div>
@@ -18596,8 +18777,8 @@ function _teamSettingsHtml() {
         <input class="form-input" id="team-email" type="email" placeholder="name@example.com" style="direction:ltr;text-align:left">
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-top:12px">
-        ${_teamRoleSelectHtml('new', 'assistant_manager')}
-        ${_teamPermCards('new', TEAM_ROLE_PRESETS.assistant_manager.permissions)}
+        ${_teamRoleSelectHtml('new', 'staff_basic')}
+        ${_teamPermCards('new', TEAM_ROLE_PRESETS.staff_basic.permissions)}
       </div>
       ${_teamInstructionFolderPicker('new', [], false)}
       ${_teamTodoCategoryPicker('new', TEAM_TODO_DEFAULT_CATEGORIES)}
@@ -18605,12 +18786,7 @@ function _teamSettingsHtml() {
         <button class="btn btn-primary" onclick="_createTeamInvite()">ساخت و کپی لینک دعوت</button>
         <button class="btn btn-ghost" onclick="_teamSelectAll('new', false)">پاک کردن انتخاب‌ها</button>
       </div>
-    </div>
-
-    <div class="detail-section">
-      <h3>اعضای دعوت‌شده</h3>
-      <div style="display:flex;flex-direction:column;gap:8px">${memberRows}</div>
-    </div>`;
+    </details>`;
 }
 
 async function _changeOwnPassword() {
@@ -20990,7 +21166,7 @@ function _crmDeleteCustomTemplate(tplId) {
   if (typeof _save === 'function') _save(true);
 }
 
-function openCustomerMessageModal(id, presetTemplateId = '') {
+function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
   if (!s) { showToast('مخاطب پیدا نشد', 'error'); return; }
@@ -20999,7 +21175,7 @@ function openCustomerMessageModal(id, presetTemplateId = '') {
   const defaultId = presetTemplateId
     || (s.archived ? 'lead_followup' : (Number(s.balance) > 0 ? 'debt_reminder' : 'thanks_buy'));
   const initialTpl = templates.find(t => t.id === defaultId) || templates[0];
-  const initialText = _crmRenderMessageTemplate(initialTpl?.body || '', vars);
+  const initialText = presetText || _crmRenderMessageTemplate(initialTpl?.body || '', vars);
 
   const tplChipsHtml = () => _crmMessageTemplates().map(t =>
     `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeAttr(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeAttr(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
@@ -21050,7 +21226,7 @@ function openCustomerMessageModal(id, presetTemplateId = '') {
   const markActive = tplId => {
     barEl.querySelectorAll('[data-crm-tpl]').forEach(b => b.classList.toggle('active', b.dataset.crmTpl === tplId));
   };
-  markActive(initialTpl?.id || '');
+  markActive(presetText ? '' : initialTpl?.id || '');
 
   root.addEventListener('click', ev => {
     const tplBtn = ev.target.closest('[data-crm-tpl]');
@@ -21125,6 +21301,7 @@ function openCustomerMessageModal(id, presetTemplateId = '') {
         _crmLogSentMessage(s.id, label, msg);
         if (ch !== 'copy') showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
         if (currentPage === 'archive') applyArchiveFilters();
+        else if (currentPage === 'reports') _rpRepaint();
       }
     }
   });
@@ -22814,6 +22991,40 @@ function _saveImportedEvalContent(formId, periodIdx, value) {
 }
 
 // ── BUILD the scoring table ──
+// آخرین دوره بسته پیش از این دوره؛ «اقدام بعدی» آن، قدم‌های همین دوره است.
+function _evalPreviousPeriod(form, period) {
+  return (form.periods || []).filter(p => p.id !== period.id && p.date && (!period.date || _jalaliKey(p.date) < _jalaliKey(period.date)))
+    .sort((a, b) => _jalaliKey(b.date) - _jalaliKey(a.date))[0] || null;
+}
+function _evalPreviousStepsHtml(form, period) {
+  const steps = period ? String(_evalPreviousPeriod(form, period)?.actions || '').trim() : '';
+  return steps ? `<div class="eval-prev-steps"><b>🎯 قدم‌های این دوره</b><span>از دوره قبل</span><div>${escapeHtml(steps)}</div></div>` : '';
+}
+// از پنجره «پایان دوره» به کادر مرور همان دوره؛ دوره بسته نمی‌شود.
+function reviewBeforeEndingPeriod(studentId, displayName, formId, periodIdx) {
+  openEvalFormDetail(studentId, displayName, formId, periodIdx);
+  setTimeout(() => document.querySelector('.eval-ai-box')?.scrollIntoView({ block: 'start' }), 50);
+}
+const _evalAiDrafts = new Map();
+const _evalAiKey = (formId, periodId) => `${_sbUser?.id || ''}:${formId}:${periodId}`;
+function _evalAiDraft(key) {
+  if (!_evalAiDrafts.has(key)) _evalAiDrafts.set(key, { note: '', result: null });
+  return _evalAiDrafts.get(key);
+}
+function _evalAiNote(formId, periodId, value) { _evalAiDraft(_evalAiKey(formId, periodId)).note = value; }
+const _evalTextRows = text => Math.min(14, Math.max(2, String(text || '').split('\n').reduce((n, l) => n + 1 + Math.floor(l.length / 70), 0)));
+function _evalAiPanelHtml(form, period, periodIdx) {
+  if (!period || !_aiReviewAllowed()) return '';
+  const key = _evalAiKey(form.id, period.id);
+  return `<div class="customer-brief-box eval-ai-box" data-ai-text${_aiTextHidden()}>
+    <label class="eval-ai-title" for="eval-ai-note">✨ مرور این دوره با هوش مصنوعی</label>
+    <div class="customer-brief-hint">یادداشت ${escapeHtml(META.sessionPlural||'جلسات')} همین دوره خودش خوانده می‌شود. اگر تغییر یا دستاوردی یادت هست که ننوشته‌ای، اینجا بگو.</div>
+    <div class="tp-voice-field"><textarea class="form-textarea" id="eval-ai-note" data-voice rows="2" maxlength="2000" placeholder="مثلاً: اعتمادبه‌نفسش در فروش بهتر شده، ولی هنوز کارها را عقب می‌اندازد" oninput="_evalAiNote(${form.id},${period.id},this.value)">${escapeHtml(_evalAiDrafts.get(key)?.note || '')}</textarea></div>
+    <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="runEvalReview(${form.id},${periodIdx},this)">✨ دستاوردها و قدم‌های بعدی را پیدا کن</button>
+    <div id="eval-ai-status" role="status" class="weekly-brief-status"></div>
+    <div id="eval-ai-output">${typeof _evalReviewHtml === 'function' ? _evalReviewHtml(form.id, periodIdx, key) : ''}</div>
+  </div>`;
+}
 function buildEvalTable(form, periodIdx, studentId) {
   const period = form.periods[periodIdx];
   const scores = period ? period.scores : {};
@@ -22847,8 +23058,6 @@ function buildEvalTable(form, periodIdx, studentId) {
         🗑 حذف این دوره
       </button>
     </div>`) : '';
-
-  if (_isImportedEvalForm(form)) return `${dateRow}${_buildImportedEvalForm(form,period,periodIdx)}`;
 
   const rows = form.rows.map(row => {
     const rowType = row.type || 'score';
@@ -22884,20 +23093,22 @@ function buildEvalTable(form, periodIdx, studentId) {
 
   // summary + actions section
   const coachSection = period ? `
-    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+    <div id="eval-coach-section" style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
       <div>
         <div style="font-size:10px;font-weight:600;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.05em">📝 جمع‌بندی مربی</div>
-        <textarea rows="2" placeholder="نظر کلی، مهم‌ترین نکات این دوره..."
+        <textarea rows="${_evalTextRows(period.summary)}" placeholder="نظر کلی، مهم‌ترین نکات این دوره..."
           style="width:100%;padding:7px 10px;font-size:12px;border:1px solid var(--border);border-radius:7px;background:var(--bg3);color:var(--text);resize:vertical;font-family:inherit;line-height:1.7"
           onchange="updateEvalSummary(${form.id},${periodIdx},this.value)">${escapeHtml(period.summary || '')}</textarea>
       </div>
       <div>
         <div style="font-size:10px;font-weight:600;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.05em">🎯 اقدام بعدی</div>
-        <textarea rows="2" placeholder="تکالیف و اقدامات مشخص برای دوره بعد..."
+        <textarea rows="${_evalTextRows(period.actions)}" placeholder="تکالیف و اقدامات مشخص برای دوره بعد..."
           style="width:100%;padding:7px 10px;font-size:12px;border:1px solid rgba(96,165,250,.3);border-radius:7px;background:rgba(96,165,250,.04);color:var(--text);resize:vertical;font-family:inherit;line-height:1.7"
           onchange="updateEvalActions(${form.id},${periodIdx},this.value)">${escapeHtml(period.actions || '')}</textarea>
       </div>
     </div>` : '';
+
+  if (_isImportedEvalForm(form)) return `${dateRow}${_evalPreviousStepsHtml(form, period)}${_buildImportedEvalForm(form,period,periodIdx)}${_evalAiPanelHtml(form, period, periodIdx)}${coachSection}`;
 
   const dlBtn = period ? `
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
@@ -22915,6 +23126,7 @@ function buildEvalTable(form, periodIdx, studentId) {
 
   return `
     ${dateRow}
+    ${_evalPreviousStepsHtml(form, period)}
     <table style="width:100%;border-collapse:collapse">
       <thead>
         <tr style="background:var(--bg2)">
@@ -22932,6 +23144,7 @@ function buildEvalTable(form, periodIdx, studentId) {
         <span style="font-size:18px;font-weight:700;color:var(--green)">${fa(totalScore)}٪</span>
       </div>` : ''}
     ${achievementsSection}
+    ${_evalAiPanelHtml(form, period, periodIdx)}
     ${coachSection}
     ${dlBtn}`;
 }
@@ -23001,7 +23214,14 @@ function endEvalPeriod(studentId, displayName, formId, periodIdx) {
   const form = forms.find(f => f.id === formId);
   if (!form || !form.periods[periodIdx] || form.periods[periodIdx].date) return;
   const today = formatJalali(...todayJalali());
+  const ending = form.periods[periodIdx];
+  const missing = [String(ending.summary || '').trim() ? '' : 'جمع‌بندی', String(ending.actions || '').trim() ? '' : 'قدم‌های بعدی'].filter(Boolean).join(' و ');
+  const reviewHint = missing && _aiReviewAllowed() ? `<div class="customer-brief-box" data-ai-text${_aiTextHidden()}>
+      <div class="customer-brief-hint" style="margin-bottom:8px">${missing} این دوره هنوز نوشته نشده. می‌توانی پیش از بستن، با هوش مصنوعی آماده‌اش کنی.</div>
+      <button type="button" class="btn btn-ghost btn-sm customer-brief-btn" onclick="reviewBeforeEndingPeriod(${studentId},${escapeAttr(displayName)},${formId},${periodIdx})">✨ اول این دوره را مرور کن</button>
+    </div>` : '';
   openModal(`📅 پایان دوره ${fa(periodIdx + 1)}`, `
+    ${reviewHint}
     <div class="form-group full">
       <label class="form-label">تاریخ پایان این دوره</label>
       <input class="form-input jdate" id="enp-date" value="${today}" placeholder="۱۴۰۵/۰۱/۰۱"
@@ -24268,8 +24488,33 @@ async function _renderSessionCurrentTopics(studentId) {
 }
 
 // ── Important Topics (per-student, title + full description) ─────────────────
+// «نکته‌های مهم»: موضوع‌ها (چک‌لیست و پین) و رویدادها (تاریخ و یادآوری) در یک پنجره با دو تب؛ داده‌ها جدا می‌مانند.
+function _customerNoteCounts(studentId) {
+  const count = key => (_db[key] || []).filter(x => x && !x.deleted_at && String(x.student_id) === String(studentId)).length;
+  return { topics: count('topics'), events: count('key_events') };
+}
+
+async function openCustomerNotes(studentId, displayName) {
+  try { await _ensureDocumentParts(['topics', 'key_events']); } catch (e) {}
+  const n = _customerNoteCounts(studentId);
+  if (!n.topics && n.events) return openKeyEvents(studentId, displayName);
+  return openTopics(studentId, displayName);
+}
+
+function _customerNotesTabsHtml(active, studentId, displayName) {
+  const n = _customerNoteCounts(studentId);
+  const tab = (key, label, count) => `<button type="button" role="tab" aria-selected="${active === key}" class="cust-notes-tab${active === key ? ' is-on' : ''}"${active === key ? '' : ` onclick="_customerNotesSwitch('${key}', ${studentId}, ${escapeAttr(displayName)})"`}>${label}${count ? ` <small>${fa(count)}</small>` : ''}</button>`;
+  return `<div class="cust-notes-tabs" role="tablist">${tab('topics', 'موضوعات', n.topics)}${tab('events', 'رویدادها و یادآوری', n.events)}</div>`;
+}
+
+async function _customerNotesSwitch(key, studentId, displayName) {
+  const typed = ['f-topic-title', 'f-topic-text', 'f-ke-text'].some(id => document.getElementById(id)?.value.trim());
+  if (typed && !await tpConfirm('متنی که نوشتی هنوز ثبت نشده. با عوض کردن تب پاک می‌شود.', { okText: 'تب را عوض کن', cancelText: 'برگرد', danger: false })) return;
+  return key === 'events' ? openKeyEvents(studentId, displayName) : openTopics(studentId, displayName);
+}
+
 async function openTopics(studentId, displayName) {
-  try { await _ensureDocumentParts(['topics']); } catch (e) {}
+  try { await _ensureDocumentParts(['topics', 'key_events']); } catch (e) {}
   const topics = await window.api.topics.getByStudent(studentId);
   const pinned = topics.filter(t => t.pinned);
   const rest = topics.filter(t => !t.pinned);
@@ -24281,7 +24526,8 @@ async function openTopics(studentId, displayName) {
   const composerOpen = !topics.length;
   const encodedName = encodeURIComponent(displayName);
 
-  openModal(`📌 موضوعات مهم — ${escapeHtml(displayName)}`, `
+  openModal(`📌 نکته‌های مهم — ${escapeHtml(displayName)}`, `
+    ${_customerNotesTabsHtml('topics', studentId, displayName)}
     <div class="topics-toolbar">
       ${topics.length ? `<input class="form-input topics-filter" id="topics-filter" placeholder="جستجو..." value="${escapeHtml(window._topicsListFilter || '')}" oninput="_filterTopicsList(this.value)">` : '<span class="topics-toolbar-spacer"></span>'}
       <button type="button" class="btn btn-primary btn-sm" id="topics-composer-toggle" aria-expanded="${composerOpen ? 'true' : 'false'}" onclick="_toggleTopicsComposer()">${composerOpen ? 'بستن فرم' : '+ موضوع جدید'}</button>
@@ -24629,7 +24875,7 @@ function _readKeyEventRepeatDays(prefix) {
 }
 
 async function openKeyEvents(studentId, displayName) {
-  try { await _ensureDocumentParts(['key_events']); } catch (e) {}
+  try { await _ensureDocumentParts(['topics', 'key_events']); } catch (e) {}
   const events = await window.api.keyEvents.getByStudent(studentId);
   const today = formatJalali(...todayJalali());
 
@@ -24656,7 +24902,8 @@ async function openKeyEvents(studentId, displayName) {
     }).join('');
   }
 
-  openModal('🌟 رویدادهای مهم — ' + displayName, `
+  openModal(`📌 نکته‌های مهم — ${escapeHtml(displayName)}`, `
+    ${_customerNotesTabsHtml('events', studentId, displayName)}
     <div class="form-group full">
       <label class="form-label">افزودن رویداد جدید</label>
       ${richToolbar('f-ke-text')}
@@ -24922,7 +25169,7 @@ async function openWorksite() {
   try {
     const {site}=await shiftRequest('worksite');
     openModal('محدوده محل کار',`<form id="worksite-form" style="display:grid;gap:12px">
-      <p>این محدوده برای شروع فعالیت همه پرسنل این فضای کاری است. در محل کار موقعیت فعلی را بگیرید یا مختصات را وارد کنید.</p>
+      <p>این محدوده برای شروع فعالیت پرسنل حضوری این فضای کاری است. دورکارها و پروژه‌ای‌ها به آن نیاز ندارند. در محل کار موقعیت فعلی را بگیرید یا مختصات را وارد کنید.</p>
       <button type="button" class="btn btn-ghost">دریافت موقعیت فعلی</button>
       <label>عرض جغرافیایی<input class="form-input" dir="ltr" type="number" step="any" min="-90" max="90" required name="lat" value="${site?.lat??''}"></label>
       <label>طول جغرافیایی<input class="form-input" dir="ltr" type="number" step="any" min="-180" max="180" required name="lon" value="${site?.lon??''}"></label>
@@ -24968,7 +25215,7 @@ async function shiftRequest(action, staff, payload = {}) {
   if (url !== path()) throw Error('فضای کاری تغییر کرده است');
   if (res.status===422) {
     const {error}=await res.json();
-    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',finishBefore:'پایان باید بعد از شروع باشد',finishFuture:'ساعت پایان هنوز نرسیده است',finishLong:'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
+    throw Error(({unconfigured:'مدیر هنوز محل کار را مشخص نکرده است',outside:'خارج از محدوده محل کار هستید',accuracy:'دقت مکان کافی نیست. به مرکز محدوده نزدیک‌تر شوید و مکان‌یابی دقیق را فعال کنید',noHours:'برای شما ثبت ساعت لازم نیست؛ همکاری شما پروژه‌ای است',remoteOpen:'ساعت دورکار را بعد از پایان و گزارش کار تأیید کنید',finishBefore:'پایان باید بعد از شروع باشد',finishFuture:'ساعت پایان هنوز نرسیده است',finishLong:'فاصله شروع تا پایان نمی‌تواند بیشتر از ۲۴ ساعت باشد',stale:'زمان موقعیت معتبر نیست. ساعت دستگاه را بررسی کنید و دوباره تلاش کنید'})[error] || 'موقعیت تأیید نشد');
   }
   if (!res.ok) throw Error(({403:'دسترسی ندارید یا حساب به پرسنل متصل نیست',409:'وضعیت فعالیت تغییر کرده است. فهرست را دوباره باز کنید.',400:'نوع فایل یا مشخصات گزارش معتبر نیست',413:'حجم فایل زیاد است'})[res.status] || 'ارتباط با سرور برقرار نشد');
   return res.json();
@@ -24977,7 +25224,7 @@ async function shiftRequest(action, staff, payload = {}) {
 function shiftLabel(row) {
   const status = {pending:'در انتظار بررسی',approved:'تأیید شده',rejected:'رد شده'}[row.decision];
   const stamp = date => new Date(date).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'});
-  return 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) + (row.corrected ? ' (اصلاح مدیر)' : '') : '');
+  return (row.mode === 'remote' ? 'دورکار · ' : '') + 'شروع ' + stamp(row.started) + ' · ' + status + (row.finished ? ' · پایان ' + stamp(row.finished) + (row.corrected ? ' (اصلاح مدیر)' : '') : '');
 }
 
 const SHIFT_LONG_MINUTES = 16 * 60;
@@ -25178,6 +25425,7 @@ async function openStaffShifts(staff, before) {
     await shiftRequest(action,staff,payload);
     showToast('ثبت شد ✓','success');
     if (!guest) refreshStaffShifts();
+    else if (currentPage === 'my-page') void renderMyPage();
     if (root.isConnected) back();
   }
   async function report(ym, cache) {
@@ -25185,13 +25433,13 @@ async function openStaffShifts(staff, before) {
     if (!root.isConnected) return;
     const stat = (label, value) => `<div style="background:var(--bg3);border-radius:12px;padding:12px;text-align:center"><div style="font-size:12px;color:var(--text2)">${label}</div><strong>${value}</strong></div>`;
     root.innerHTML = `<strong>ساعت کار ${DateService.monthLabel(ym)}</strong>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${stat('روز حضور',fa(sum.days))}${stat('جمع ساعت تأییدشده',shiftDuration(sum.minutes))}</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">${stat('روز کاری',fa(sum.days))}${stat('جمع ساعت تأییدشده',shiftDuration(sum.minutes))}</div>
       ${shiftMonthNotes(sum).map(note=>`<small style="color:var(--amber)">${note}</small>`).join('')}
       ${sum.rows.length?'':'<div style="color:var(--text2)">در این ماه فعالیتی ثبت نشده است.</div>'}`;
     for (const row of sum.rows) {
       const time = date => { const p=_timeZoneParts(new Date(date)); return fa(String(p.hour).padStart(2,'0'))+':'+fa(String(p.minute).padStart(2,'0')); };
       const state = {pending:' · در انتظار بررسی',rejected:' · رد شده'}[row.decision] || '';
-      button(`${DateService.dayMonth(shiftDay(row))} · ${row.finished?`از ${time(row.started)} تا ${time(row.finished)} · ${shiftDuration(shiftMinutes(row))}${row.corrected?' · اصلاح مدیر':''}`:`از ${time(row.started)} · بدون پایان`}${state}`,()=>detail(row.id,()=>report(ym)));
+      button(`${DateService.dayMonth(shiftDay(row))} · ${row.finished?`از ${time(row.started)} تا ${time(row.finished)} · ${shiftDuration(shiftMinutes(row))}${row.corrected?' · اصلاح مدیر':''}`:`از ${time(row.started)} · بدون پایان`}${row.mode==='remote'?' · دورکار':''}${state}`,()=>detail(row.id,()=>report(ym)));
     }
     button('ماه قبل',()=>report(DateService.shiftMonth(ym,-1),cache));
     if (!DateService.sameMonth(ym,DateService.currentMonth())) button('ماه بعد',()=>report(DateService.shiftMonth(ym,1),cache));
@@ -25229,12 +25477,15 @@ async function openStaffShifts(staff, before) {
       shiftRequest('detail',staff,{id}),
       guest ? null : shiftRequest('overview').then(({rows})=>rows.find(r=>String(r.staff)===String(staff))?.photo||'').catch(()=>null),
     ]);
+    const remote = row.mode==='remote';
     if (!root.isConnected) return;
     root.innerHTML='<strong>'+shiftLabel(row)+'</strong><div id="shift-faces"></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(row.report||'')+'</div>';
-    find('shift-faces').innerHTML=shiftFacesHtml(!!portrait);
+    if (remote) find('shift-faces').innerHTML='<small style="color:var(--text2)">دورکار: بدون موقعیت و عکس شروع. ساعت را خود پرسنل اعلام کرده است.</small>';
+    else find('shift-faces').innerHTML=shiftFacesHtml(!!portrait);
     if (row.corrected) find('shift-faces').insertAdjacentHTML('beforebegin','<small style="color:var(--amber)">ساعت پایان را مدیر اصلاح کرده است. '+(row.finished_original?'پایان ثبت‌شده پرسنل: '+DateService.fromInstantTime(row.finished_original):'پرسنل پایان ثبت نکرده بود.')+'</small>');
-    find('shift-selfie').src=row.selfie;
-    if (portrait) find('shift-portrait').src=portrait;
+    if (!remote) find('shift-selfie').src=row.selfie;
+    if (remote) { /* no photos to compare */ }
+    else if (portrait) find('shift-portrait').src=portrait;
     else if (portrait==='') {
       find('shift-faces').insertAdjacentHTML('beforeend','<small style="color:var(--text2)">عکس پروفایل این پرسنل ثبت نشده است. با ثبت آن، اینجا کنار عکس شروع دیده می‌شود.</small>');
       button('ثبت عکس پروفایل',()=>openStaffModal(Number(staff)));
@@ -25254,8 +25505,9 @@ async function openStaffShifts(staff, before) {
       root.append(el);
     }
     if (!guest && row.decision==='pending') {
-      button('تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
-      button('رد شروع',async()=>{if(await tpConfirm('شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
+      if (remote && !row.finished) find('shift-faces').insertAdjacentHTML('beforeend','<div style="color:var(--amber)">هنوز تمام نشده است. بعد از پایان و گزارش کار می‌توانید تأییدش کنید.</div>');
+      else button(remote?'تأیید ساعت کار':'تأیید شروع',()=>save('review',{id,decision:'approved'}),true);
+      button(remote?'رد ساعت کار':'رد شروع',async()=>{if(await tpConfirm(remote?'این ساعت کار رد شود؟':'شروع فعالیت رد شود؟')) await save('review',{id,decision:'rejected'});});
     }
     if (!guest && row.decision!=='rejected') button(row.finished?'اصلاح ساعت پایان':'ثبت پایان به‌جای پرسنل',()=>correctFinish(row,goBack));
     button(goBack===back?'بازگشت به فعالیت‌ها':'بازگشت به گزارش ماه',goBack);
@@ -25361,14 +25613,18 @@ async function openStaffShifts(staff, before) {
     button('بازگشت',back);
   }
   try {
-    const {rows,more}=await shiftRequest('list',staff,{before});
+    const {rows,more,workMode}=await shiftRequest('list',staff,{before});
     if(!root.isConnected) return;
     root.replaceChildren();
     if(before) button('آخرین فعالیت‌ها',back);
     else if(guest) {
       const active=rows.find(r=>!r.finished && r.decision!=='rejected');
       if(active) button('پایان فعالیت و گزارش کار',()=>finish(active.id),true);
-      else {
+      else if(workMode==='project') root.append('همکاری شما پروژه‌ای است و ثبت ساعت لازم ندارد.');
+      else if(workMode==='remote') {
+        root.append('شما دورکار هستید؛ موقعیت و عکس لازم نیست. در پایان، گزارش کارتان را بنویسید تا مدیر ساعت را تأیید کند.');
+        button('شروع کار',()=>save('start',{}),true);
+      } else {
         root.append('برای شروع، موقعیت فعلی شما با محدوده محل کار بررسی می‌شود. مختصات شما ذخیره نمی‌شود.');
         button('بررسی موقعیت و باز کردن دوربین',async()=>{
           await shiftRequest('checkLocation',staff,{point:await shiftPosition()});
@@ -25377,7 +25633,7 @@ async function openStaffShifts(staff, before) {
       }
     }
     if(!guest && rows.length) button('گزارش ساعت کار ماه',()=>report(DateService.currentMonth(),{rows:[],more:true}),true);
-    root.append(rows.length?'سوابق و گزارش‌ها':'هنوز فعالیتی ثبت نشده است');
+    root.append(rows.length?'سوابق و گزارش‌ها':(!guest && workMode==='project')?'همکاری این نفر پروژه‌ای است و ساعتش ثبت نمی‌شود.':'هنوز فعالیتی ثبت نشده است');
     rows.forEach(row=>button(shiftLabel(row),()=>detail(row.id)));
     if(more) button('فعالیت‌های قدیمی‌تر',()=>openStaffShifts(staff,rows.at(-1).id));
   } catch(e) {
@@ -25424,13 +25680,18 @@ function initAmountHints() {
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
-function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses'].includes(page); }
+function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses','reports'].includes(page); }
 function _financeNavHtml() {
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?'income':currentPage==='expenses'?'expense':currentPage==='transactions'?'tools':'';
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
-  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main"><button class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button><button class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button><button class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button><button class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button></div></nav>`;
+  return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main">
+    <button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>
+    <button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button>
+    <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button>
+    <button type="button" class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button>
+  </div></nav>`;
 }
 function _pendingChequesCount() {
   const incoming = (_db.payments || []).filter(p => p?.cheque && Number(p.cheque.status) === 0).length;
@@ -25462,6 +25723,7 @@ function _financeToolLiveMeta() {
     'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
     'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان (دریافتی و پرداختی)` : 'مدیریت چک‌های دریافتی و پرداختی',
     'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
+    'مرکز گزارش‌ها': 'فروش، سود کالا، بدهکاران، انبار، پرسنل',
     'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
     'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
     'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
@@ -25477,7 +25739,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
@@ -25702,9 +25964,10 @@ async function init() {
 
 const BN_STORAGE_KEY = 'teampulse_bn_pages';
 const DEFAULT_BN_PAGES = ['home', 'students', 'todolist', 'dashboard'];
-const BN_FILL_POOL = ['home', 'students', 'todolist', 'dashboard', 'goals', 'habits', 'instructions'];
+const BN_FILL_POOL = ['my-page', 'home', 'students', 'todolist', 'dashboard', 'goals', 'habits', 'instructions'];
 
 const BN_PAGE_DEFS = {
+  'my-page': { label: () => 'صفحهٔ من' },
   home: { label: () => 'داشبورد' },
   students: { label: () => (document.getElementById('nav-label-students')?.textContent || ('امور ' + _entityWordPlain(true))) },
   todolist: { label: () => 'کارها' },
@@ -25764,6 +26027,7 @@ function _bootstrapBottomNavEarly() {
 
 function _bnPageAllowed(page) {
   if (!BN_FILL_POOL.includes(page)) return false;
+  if (page === 'my-page') return _isTeamGuest();
   if (!_isTeamGuest()) return true;
   if (page === 'home') return _teamCan('home');
   return _teamCan(page);
@@ -26118,6 +26382,9 @@ function applyNavOrder() {
     }
     if (typeof _syncPlanGroupActive === 'function') _syncPlanGroupActive();
   })();
+
+  // «صفحهٔ من» همیشه اولین آیتم منوی پرسنل است
+  if (navItems['my-page']) sidebar.insertBefore(navItems['my-page'], firstSection ? firstSection.nextSibling : sidebar.firstChild);
 
   // rebind nav click listeners after DOM rebuild
   sidebar.querySelectorAll('a.nav-item[data-page]').forEach(el => {
@@ -30703,7 +30970,7 @@ function _refreshUiAfterServerLoad(updated, opts = {}) {
     window._pendingServerUiRefresh = true;
     if (typeof _checkOpenTodoDraftConflict === 'function') _checkOpenTodoDraftConflict();
   }
-  if (updated && (['payments', 'transactions', 'dashboard', 'home'].includes(currentPage) || currentPage === 'expenses')) {
+  if (updated && (['payments', 'transactions', 'dashboard', 'home', 'reports'].includes(currentPage) || currentPage === 'expenses')) {
     if (!document.querySelector('.modal-overlay.open')) {
       window._pendingServerUiRefresh = false;
       renderPage();
@@ -30977,6 +31244,7 @@ function _bindServerSyncLifecycleHandlers() {
       _flushPendingServerSyncKeepalive();
     } else {
       _refreshReminderPushRegistration();
+      _tpCloseDoneNotificationsSoon();
       void _flushPendingLocalWritesOnResume();
       _scheduleServerResumeSync();
     }
@@ -32122,6 +32390,7 @@ async function _authOnSuccess() {
   await init();
   updateAccountDisplay();
   void _tpOpenPendingBankSms();
+  void _tpOpenMyPageIfNeeded();
 
   // داده محلی را فوری نشان می‌دهیم؛ رجیستری میزکار و sync سرور بعد از اولین
   // paint انجام می‌شود تا رفرش صفحه روی درخواست شبکه مکث نکند.
@@ -33964,6 +34233,49 @@ function _notify(title, options = {}) {
   }
 }
 
+// اعلان کار یا عادتی که انجام شده (روی این دستگاه یا دستگاه دیگر) از بالای گوشی جمع می‌شود.
+// بعد از هر ذخیره یا دریافت داده و با برگشتن به برنامه اجرا می‌شود؛ وقتی برنامه بسته است، سرور خبر می‌دهد (sw.js: dismiss).
+let _tpCloseDoneTimer = 0;
+function _tpCloseDoneNotificationsSoon() {
+  clearTimeout(_tpCloseDoneTimer);
+  _tpCloseDoneTimer = setTimeout(() => { _tpCloseDoneNotifications().catch(() => {}); }, 700);
+}
+
+function _tpNotificationScope() {
+  const ctx = _pushSubscriptionContext();
+  return `${ctx.ownerAccountId || _sbUser?.id || ''}|${ctx.workspaceId}`;
+}
+
+function _tpNotificationItemDone(kind, id, date) {
+  const shown = _jalaliKey(date || '');
+  if (kind === 'habit') {
+    return !!shown && (_db.habit_logs || []).some(log => log && log.done && String(log.habit_id) === String(id) && _jalaliKey(log.date) === shown);
+  }
+  const t = (_db.todos || []).find(x => String(x?.id) === String(id));
+  if (!t) return false; // شاید هنوز بار نشده؛ حذف‌شده را سرور می‌بندد
+  // کار تکراری بعد از تیک به نوبت بعد می‌رود.
+  return !!(t.done || t.archived || (shown && _jalaliKey(t.scheduled_date || t.scheduledDate || t.date_jalali) > shown));
+}
+
+async function _tpCloseDoneNotifications() {
+  if (!('serviceWorker' in navigator) || !('Notification' in window) || Notification.permission !== 'granted' || !_sbSession?.token) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg?.active) return;
+  const scope = _tpNotificationScope();
+  const tags = new Set();
+  (await reg.getNotifications()).forEach(n => {
+    const d = n.data || {};
+    if (d.kind === 'todo-group') {
+      (d.items || []).forEach(i => { if (i.scope === scope && _tpNotificationItemDone('todo', i.todoId, i.date)) tags.add('todo-' + i.todoId); });
+      return;
+    }
+    if (d.scope !== scope) return;
+    const habitId = d.kind === 'habit' ? (String(n.tag).match(/^habit-(?:custom-)?(.+)$/) || [])[1] : null;
+    if (habitId ? _tpNotificationItemDone('habit', habitId, d.date) : d.todoId && _tpNotificationItemDone('todo', d.todoId, d.date)) tags.add(n.tag);
+  });
+  if (tags.size) reg.active.postMessage({ type: 'DISMISS_NOTIFICATIONS', tags: [...tags], scope });
+}
+
 function _showTodoReminder(t) {
   // نوتیفیکیشن از طریق Service Worker (برای موبایل و دسکتاپ)
   _notify('⏰ ' + t.title, {
@@ -34112,6 +34424,10 @@ function _handlePushReceivedInApp(payload) {
   const title = String(payload?.title || 'یادآور TeamPulse').trim();
   const body = String(payload?.body || '').trim();
   const tag = String(payload?.tag || payload?.data?.tag || 'tp-push').trim() || 'tp-push';
+  // صفحه‌ای که از قبل باز است هم درخواست یا پاسخ تازه را نشان بدهد.
+  const kind = payload?.data?.kind;
+  if (kind === 'staff-request' && currentPage === 'staff' && typeof _refreshStaffRequests === 'function') void _refreshStaffRequests();
+  if (kind === 'staff-answer' && currentPage === 'my-page' && typeof _loadMyRequests === 'function' && _myPage) void _loadMyRequests(_myPage);
 
   if (!_appWindowIsForeground()) {
     _notify(title, {
@@ -34151,6 +34467,7 @@ function _showLaptopInAppPush(title, body, data) {
     }
     el.remove();
     if (data?.kind === 'todo') _openTodoListFromNotification(data.todoId);
+    else if (/^staff-(request|answer|feedback)$/.test(data?.kind)) _homeNavigate(data.kind === 'staff-answer' ? 'my-page' : 'staff');
   });
   document.body.appendChild(el);
   setTimeout(() => { if (el.isConnected) el.remove(); }, 14000);
@@ -34307,15 +34624,18 @@ function _isMobilePushDevice() {
 }
 
 function _pushSubscriptionContext() {
+  // بستن بی‌صدا از سرور فقط در کروم و هم‌خانواده‌هایش؛ آیفون بعد از چند پیام بدون اعلان، اجازه را می‌گیرد.
+  const canDismiss = /Chrome\//.test(navigator.userAgent || '') && !_isIOSDeviceForPush();
   const teamSession = _teamAccessSession?.();
   if (teamSession?.ownerUserId) {
     return {
+      canDismiss,
       ownerAccountId: teamSession.ownerUserId,
       workspaceId: _normalizePushWorkspaceId(teamSession.accountId || teamSession.workspaceId),
       scope: 'team',
     };
   }
-  return { workspaceId: _normalizePushWorkspaceId(_currentAccountId()), scope: 'owner' };
+  return { workspaceId: _normalizePushWorkspaceId(_currentAccountId()), scope: 'owner', canDismiss };
 }
 
 function _isIOSDeviceForPush() {
@@ -39055,6 +39375,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'home', tab: '', label: 'داشبورد', icon: '🏠', keys: 'خانه' },
   { page: 'dashboard', tab: '', label: 'مدیریت مالی', icon: '📊', keys: 'مدیریت مالی finance' },
   { page: 'transactions', tab: '', label: 'تراکنش‌های مالی', icon: '📒', keys: 'تراکنش' },
+  { page: 'reports', tab: '', label: 'مرکز گزارش‌ها', icon: '📑', keys: 'گزارش بدهکار فروش report' },
   { page: 'expenses', tab: '', label: 'مدیریت هزینه‌ها', icon: '🧾', keys: 'هزینه هزینه‌ها expense خرج' },
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
   { page: 'suppliers', tab: '', label: 'تأمین و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },

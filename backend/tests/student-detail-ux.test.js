@@ -21,10 +21,11 @@ function client(overrides = {}) {
     _customerExtraMobileHtml: () => '',
     avatar: () => '',
     FAMILIES: [],
+    _aiTextHidden: () => '',
     ...overrides,
   });
   for (const name of [
-    'escapeHtml', '_moduleEnabled', '_tpStuQuickSession', 'studentAccountRowMenuHtml',
+    'escapeHtml', '_moduleEnabled', '_aiReviewAllowed', '_tpStuQuickSession', 'studentAccountRowMenuHtml',
     'studentAccountTableRowsHtml', 'studentAccountMobileHtml', 'studentPinnedNoteHtml', 'openStudentDetail',
   ]) {
     const source = app.match(new RegExp(`^(?:async )?function ${name}\\([^\\r\\n]*(?:\\}\\r?$|[\\s\\S]*?^\\}\\r?$)`, 'm'))?.[0];

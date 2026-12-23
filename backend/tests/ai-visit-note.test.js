@@ -49,6 +49,21 @@ function fn(source, name) {
   return source.slice(at, source.indexOf('\n}', at) + 2);
 }
 
+test('splitting is suggested only for a one-line text with several actions', () => {
+  const todos = read('app-todos.js');
+  const context = vm.createContext({});
+  for (const name of ['enDigits']) vm.runInContext(fn(read('app.js'), name), context);
+  vm.runInContext(todos.slice(todos.indexOf('const _QUICK_TODO_NEAR_MIN'), todos.indexOf('function openAddTodo(')), context);
+  vm.runInContext(fn(todos, '_tpActionCount'), context);
+  const many = ['فردا به علی زنگ بزنم بعد فاکتور مینا رو بفرستم و شنبه برم بانک', 'به علی زنگ بزنم فاکتور مینا را بفرستم',
+    'تماس با علی، ارسال فاکتور مینا', 'فردا ساعت ۱۰ جلسه با رضا و شنبه پیگیری واریز مینا', 'به رضا زنگ بزن و قرارداد را بفرست'];
+  const one = ['', 'جلسه با مشتری جدید', 'فردا ساعت ۱۰ جلسه با مشتری جدید درباره قیمت و قرارداد در دفتر', 'خرید: شیر، نان، تخم‌مرغ',
+    'فردا برم نان بخرم', 'به علی و مینا زنگ بزنم', 'پیگیری ارسال نمونه برای مشتری جدید', 'به علی زنگ بزنم ببینم فاکتور رسیده یا نه',
+    'تماس با علی\nارسال فاکتور مینا', 'جلسه با آقای رضایی از ۱۰ تا ۱۱ صبح شنبه و مرور گزارش'];
+  for (const text of many) assert.ok(context._tpActionCount(text) >= 2, text);
+  for (const text of one) assert.ok(context._tpActionCount(text) < 2, text);
+});
+
 test('the app turns spoken times into exact dates', () => {
   const app = read('app.js');
   const todos = read('app-todos.js');

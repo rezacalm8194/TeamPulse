@@ -49,6 +49,8 @@ const AI_ERRORS = {
   no_voice_lines: 'کالایی در این متن پیدا نشد. مثلاً بگو: سه تا چیزکیک، هر کدام سیصد و بیست هزار تومان.',
   text_required: 'اول بگو یا بنویس که فاکتور چه قلم‌هایی دارد.',
   no_invoice_lines: 'هیچ ردیف کالایی خوانده نشد. عکس را نزدیک‌تر و روشن‌تر بگیر.',
+  not_a_cheque: 'در این عکس یا متن، چک یا رسید صیاد دیده نشد.',
+  no_cheque_data: 'مشخصات چک خوانده نشد. عکس روشن‌تر یا متن کامل‌تر بفرست.',
   too_many_jobs: 'چند عکس هم‌زمان در حال خواندن است. تا تمام شدنشان صبر کن.',
   job_not_found: 'نتیجه پیدا نشد؛ شاید سرور تازه راه‌اندازی شده. دوباره امتحان کن.',
   image_wait: 'خواندن عکس خیلی طول کشید. دوباره امتحان کن یا عکس کوچک‌تری بگیر.',
@@ -1036,9 +1038,8 @@ async function _visitAiSave(button) {
 }
 
 // ── چند کار یک‌جا (فرم «کار جدید») ──
-// متن درهم به «هر خط یک کار» تبدیل می‌شود و همان پیش‌نمایش همیشگی فرم آن را نشان می‌دهد.
-
-let _todoAiOriginal = null;
+// پیشنهاد فقط برای متنی می‌آید که چند کار دارد (_tpAiSplitHtml در app-todos.js).
+// اول فهرست کارها نشان داده می‌شود؛ متن فقط با «جدا کن» به «هر خط یک کار» تبدیل می‌شود.
 
 function _todoAiLine(task) {
   const { date, time } = _visitWhen(task.when);
@@ -1047,46 +1048,65 @@ function _todoAiLine(task) {
   return [day, time ? 'ساعت ' + fa(time) : '', task.title].filter(Boolean).join(' ');
 }
 
-function _todoAiFill(text) {
+function _todoAiFill(text, listMode) {
   const input = document.getElementById('todo-quick');
-  window._tpQuickListMode = _todoAiOriginal == null ? '' : 'lines';
+  window._tpQuickListMode = listMode;
   window._quickTodoExtras = {};
   input.value = text;
   input.dispatchEvent(new Event('input', { bubbles: true }));
+  _updateQuickTodoPreview();
 }
 
-async function splitTodosWithAi(button) {
+async function splitTodosWithAi() {
   const input = document.getElementById('todo-quick');
-  if (!input || button.disabled) return;
-  const label = text => { button.textContent = text; };
-  if (button.dataset.done) {
-    delete button.dataset.done;
-    const original = _todoAiOriginal;
-    _todoAiOriginal = null;
-    _todoAiFill(original);
-    return label('✨ کارهای این متن را جدا کن');
-  }
+  if (!input || window._tpAiSplit?.step === 'busy') return;
   const text = input.value.trim();
   if (text.length < 5) return showToast('اول کارها را بنویس.', 'error');
-  if (!(await _aiConsent()) || button.disabled || !button.isConnected) return;
-  button.disabled = true;
-  label('در حال جدا کردن…');
+  if (!(await _aiConsent()) || !input.isConnected || window._tpAiSplit?.step === 'busy') return;
+  const mine = window._tpAiSplit = { step: 'busy', text };
+  _updateQuickTodoPreview();
   let res = null;
   let body = null;
   try {
     res = await _apiFetch('/api/ai/todo-split', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text }) });
     body = await res.json().catch(() => null);
   } catch (_) { /* پیام پایین */ }
-  if (!button.isConnected) return; // فرم بسته شده
-  button.disabled = false;
-  label('✨ کارهای این متن را جدا کن');
-  if (!res?.ok || !body) return showToast(_goalAiErrorText(body, res ? res.status : 503, 'هر کار را در یک خط بنویس'), 'error');
-  if (input.value.trim() !== text) return showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
-  _todoAiOriginal = text;
-  _todoAiFill(body.tasks.map(_todoAiLine).join('\n'));
-  button.dataset.done = '1';
-  label('↩ برگشت به متن خودم');
-  if (body.new_numbers) showToast('عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.', 'info');
+  if (!input.isConnected || window._tpAiSplit !== mine) return; // فرم بسته یا متن عوض شده
+  window._tpAiSplit = null;
+  if (!res?.ok || !body) {
+    showToast(_goalAiErrorText(body, res ? res.status : 503, 'هر کار را در یک خط بنویس'), 'error');
+  } else if (input.value.trim() !== text) {
+    showToast('متن در این فاصله عوض شد؛ دوباره بزن.', 'info');
+  } else if (body.tasks.length < 2) {
+    _todoAiKeepOne();
+    return showToast('این یک کار است؛ همین را ذخیره کن.', 'info');
+  } else {
+    window._tpAiSplit = { step: 'found', text, lines: body.tasks.map(_todoAiLine), newNumbers: !!body.new_numbers };
+  }
+  _updateQuickTodoPreview();
+}
+
+function _todoAiApply() {
+  const state = window._tpAiSplit;
+  if (state?.step !== 'found') return;
+  window._tpAiSplit = { step: 'done', text: state.text };
+  _todoAiFill(state.lines.join('\n'), 'lines');
+}
+
+// یک خط در حالت «هر خط یک کار» همان یک کار می‌ماند؛ تا کار تازه‌ای به متن اضافه نشود دوباره پرسیده نمی‌شود.
+function _todoAiKeepOne() {
+  const text = document.getElementById('todo-quick')?.value || '';
+  window._tpAiSplit = { step: 'one', count: _tpActionCount(text) };
+  window._tpQuickListMode = 'lines';
+  window._quickTodoExtras = {};
+  _updateQuickTodoPreview();
+}
+
+function _todoAiUndo() {
+  const state = window._tpAiSplit;
+  if (state?.step !== 'done') return;
+  window._tpAiSplit = null;
+  _todoAiFill(state.text, '');
 }
 
 // ── عکس فاکتور ──
@@ -1477,12 +1497,13 @@ function _invoiceVoiceRowState(row) {
 
 let _invoicePhoto = null; // { url, invoice, unit }
 
-function _choosePhotos(multiple) {
+function _choosePhotos(multiple, camera = false) {
   return new Promise(resolve => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
     input.multiple = multiple;
+    if (camera) input.setAttribute('capture', 'environment');
     input.addEventListener('change', () => resolve([...input.files]));
     input.addEventListener('cancel', () => resolve([]));
     input.click();
@@ -2307,8 +2328,8 @@ function _sanitizeCustomerBriefText(raw, student) {
   // حذف هر شماره موبایل/تلفن، ایمیل یا شماره کارت ۱۶ رقمی از متن یادداشت‌ها
   text = text
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[ایمیل]')
-    .replace(/(?:\+98|0098|0)[\s-]*[9۹][\s-\d۰-۹٠-٩]{9,13}/g, '[شماره]')
-    .replace(/(?:\d[\s-]?){16}/g, '[شماره]');
+    .replace(/(?:\+?[9۹٩][8۸٨]|[0۰٠]{2}[9۹٩][8۸٨]|[0۰٠])[\s-]*[9۹٩](?:[\s-]*[\d۰-۹٠-٩]){9}/g, '[شماره]')
+    .replace(/(?:[\d۰-۹٠-٩][\s-]?){16}/g, '[شماره]');
   return text.replace(/\s+/g, ' ').trim();
 }
 
@@ -2349,9 +2370,9 @@ function _buildCustomerBriefPayload(studentId) {
   if (sessions.length) {
     lines.push('', 'آخرین جلسات/مراجعه‌ها:');
     sessions.forEach(ses => {
-      const rating = ses.rating === 'down' || ses.rating === -1 ? ' [نارضایتی 👎]'
-        : (ses.rating === 'up' || ses.rating === 1 ? ' [رضایت 👍]' : '');
-      const status = ses.done ? 'انجام شده' : 'برنامه‌ریزی‌شده';
+      // مقدارهای ذخیره‌شده: like / dislike (_sessionRatingValue). جلسه فیلد done ندارد؛ فقط تاریخ آینده یعنی هنوز برگزار نشده.
+      const rating = ses.rating === 'dislike' ? ' [نارضایتی 👎]' : (ses.rating === 'like' ? ' [رضایت 👍]' : '');
+      const status = _jalaliKey(ses.date_jalali) > _jalaliToday() ? 'برنامه‌ریزی‌شده' : 'انجام شده';
       const note = clean(ses.note || ses.summary || ses.result || '', 160);
       lines.push(`- ${ses.date_jalali || '—'} (${status}${rating})${note ? ': ' + note : ''}`);
     });
@@ -2377,7 +2398,7 @@ function _buildCustomerBriefPayload(studentId) {
 
     lines.push('', 'خلاصه مالی:');
     if (pkgs.length) {
-      lines.push(`خدمات/پکیج‌ها: ${pkgs.map(p => clean(p.type_label || p.label || 'خدمت', 40)).join('، ')}`);
+      lines.push(`خدمات/پکیج‌ها: ${pkgs.map(p => clean(_customerPackageLabel(p) || 'خدمت', 40)).join('، ')}`);
     } else {
       lines.push('خریدی ثبت نشده است.');
     }
@@ -2452,6 +2473,299 @@ async function runCustomerPreCallBrief(studentId, button) {
       </div>
     </div>`;
   button.textContent = '🔄 خلاصه مجدد';
+}
+
+// ── مرور هوشمند پرونده: قول‌های جامانده، موضوع‌های تکراری، فرصت فروش (AI) ──
+// چیزی ذخیره نمی‌شود. نتیجه تا بسته شدن برنامه در حافظه می‌ماند تا بعد از ساختن کار دوباره درخواست نرود.
+const _customerReviews = new Map();
+const _customerReviewKey = sid => `${_sbUser?.id || ''}:${Number(sid)}`;
+
+async function _customerReviewLoad(parts = ['sessions', 'packages', 'todos']) {
+  let partial = false;
+  try {
+    await _ensureCompleteBusinessParts(parts.filter(p => p !== 'todos'));
+    if (_sbUser && _sbSession?.token) {
+      for (const archived of parts.includes('todos') ? [false, true] : []) {
+        for (let page = 0; page < 10 && !_todoPagingState(archived).done; page++) if (!(await _loadTodoPage(archived))) break;
+        if (!_todoPagingState(archived).done) partial = true;
+      }
+      if (!_paginatedCollectionFullyLoaded('sessions')) partial = true;
+    }
+  } catch (_) { partial = true; }
+  return partial;
+}
+
+// متن پاک‌شده جلسه‌های یک بازه (after < تاریخ <= until)، تازه‌ترها اول انتخاب و از قدیم به جدید شماره‌گذاری می‌شوند.
+const _aiNoteText = (v, student, max) => _sanitizeCustomerBriefText(String(v || '').replace(/==|\*\*|__|`|^#+\s|^\s*[-*]\s(?:\[[ x]\]\s)?/gm, ' '), student).slice(0, max).trim();
+function _aiSessionTexts(sid, student, after, until) {
+  const all = (_db.sessions || [])
+    .filter(x => { const k = _jalaliKey(x.date_jalali); return Number(x.student_id) === Number(sid) && !x._deleted && k > after && k <= until; })
+    .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali) || Number(b.id) - Number(a.id));
+  const picked = [];
+  let chars = 0;
+  let skipped = 0;
+  for (const ses of all) {
+    const text = _aiNoteText([ses.title, ses.note, ses.extra_note, ses.achievements && 'دستاورد: ' + ses.achievements].filter(Boolean).join(' — '), student, 900);
+    if (!text) continue;
+    if (picked.length >= 120 || chars + text.length > 29000) { skipped++; continue; }
+    chars += text.length;
+    picked.push({ ses, text });
+  }
+  picked.reverse();
+  return {
+    sessionIds: picked.map(p => p.ses.id), dates: picked.map(p => p.ses.date_jalali), skipped, chars, rows: picked.map(p => p.ses),
+    sessions: picked.map((p, i) => ({ n: i + 1, date: p.ses.date_jalali, text: p.text })),
+  };
+}
+
+function _buildCustomerReviewPayload(studentId) {
+  const sid = Number(studentId);
+  const student = (_db.students || []).find(x => Number(x.id) === sid);
+  if (!student) return null;
+  const clean = (v, max) => _aiNoteText(v, student, max);
+  const picked = _aiSessionTexts(sid, student, 0, _jalaliToday());
+  const tracked = [];
+  picked.rows.slice().reverse().forEach(ses => (ses.followups || []).forEach(f => {
+    const t = clean(f?.text, 160);
+    if (t) tracked.push(`${t} (${f.done ? 'انجام شد' : 'باز'})`);
+  }));
+  _studentTodoRows(sid).slice()
+    .sort((a, b) => _jalaliKey(_studentTodoDate(b)) - _jalaliKey(_studentTodoDate(a)))
+    .slice(0, 60)
+    .forEach(t => { const title = clean(t.title, 160); if (title) tracked.unshift(`${title} (${_studentTodoDone(t) ? 'انجام شد' : 'باز'})`); });
+  const bought = _teamPerm('payments')
+    ? [...new Set((_db.packages || []).filter(p => Number(p.student_id) === sid).map(p => clean(_customerPackageLabel(p), 60)).filter(Boolean))].slice(0, 40)
+    : null;
+  return {
+    ...picked,
+    body: {
+      sessions: picked.sessions,
+      tracked: tracked.slice(0, 120),
+      bought,
+      services: bought ? _packageTypesList().map(p => clean(p.label, 60)).filter(Boolean).slice(0, 60) : [],
+    },
+  };
+}
+
+function _customerPackageLabel(p) {
+  if (p.type_label && (p.invoice_id || p.opening_balance)) return p.type_label;
+  const type = _packageTypeDisplayFields(p.type_id);
+  return type.type_orphan || type.type_label === '—' ? (p.type_label || p.label || '') : type.type_label;
+}
+
+// پنجره جدا: از منوی ستون بُرد، منوی پرونده‌ها و جزئیات مشتری باز می‌شود.
+function openCustomerReview(studentId) {
+  const sid = Number(studentId);
+  const student = (_db.students || []).find(x => Number(x.id) === sid);
+  if (!student) return showToast('این فرد پیدا نشد', 'error');
+  const saved = _customerReviewHtml(sid);
+  const name = escapeHtml(`${student.name || ''} ${student.lname || ''}`.trim());
+  openModal(`🔎 مرور ${escapeHtml(META.sessionPlural || 'جلسات')} — ${name}`, `
+    <p class="customer-review-note" style="margin-top:0">یادداشت‌ها خوانده می‌شود تا قول‌های جامانده، موضوع‌های تکراری و فرصت‌های فروش پیدا شود. نام و شماره ${name} فرستاده نمی‌شود.</p>
+    <button type="button" class="btn btn-primary btn-sm" id="customer-review-run" onclick="runCustomerReview(${sid},this)">${saved ? '🔄 مرور دوباره' : '✨ شروع مرور'}</button>
+    <div id="customer-review-status" role="status" class="weekly-brief-status"></div>
+    <div id="customer-review-output">${saved}</div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+async function runCustomerReview(studentId, button) {
+  if (!button || button.disabled) return;
+  const sid = Number(studentId);
+  const status = document.getElementById('customer-review-status');
+  const out = document.getElementById('customer-review-output');
+  if (!status || !out) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  button.disabled = true;
+  say('در حال خواندن جلسه‌ها… ممکن است تا یک دقیقه طول بکشد.', 'var(--text2)');
+  const partial = await _customerReviewLoad();
+  if (!status.isConnected) return;
+  const payload = _buildCustomerReviewPayload(sid);
+  if (!payload || payload.body.sessions.length < 2 || payload.chars < 60) {
+    button.disabled = false;
+    return say('برای مرور، دست‌کم دو جلسه با یادداشت لازم است.', 'var(--amber)');
+  }
+  const key = _customerReviewKey(sid);
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/customer-review', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload.body) });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  const ok = res?.ok && Array.isArray(body?.promises) && Array.isArray(body?.repeats) && Array.isArray(body?.opportunities);
+  if (ok) _customerReviews.set(key, { ...body, partial, sessionIds: payload.sessionIds, dates: payload.dates, skipped: payload.skipped });
+  if (!status.isConnected) return; // پرونده بسته شده؛ نتیجه با باز شدن دوباره دیده می‌شود
+  button.disabled = false;
+  if (!ok) {
+    return say(body?.error === 'pii_not_allowed'
+      ? 'در یادداشت‌ها شماره تماس یا ایمیل پیدا شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'جلسه‌ها را دستی مرور کن'), 'var(--red)');
+  }
+  say('', '');
+  button.textContent = '🔄 مرور دوباره';
+  out.innerHTML = _customerReviewHtml(sid);
+}
+
+function _customerReviewHtml(studentId) {
+  const sid = Number(studentId);
+  const r = _customerReviews.get(_customerReviewKey(sid));
+  if (!r) return '';
+  const openTitles = new Set(_studentTodoRows(sid).map(t => _tpSearchNormalize(_tpTaskTitleWithoutCustomer(t.title, sid) || t.title)));
+  const source = item => {
+    const id = Number(r.sessionIds[item.session - 1]);
+    return `<button type="button" class="customer-review-quote" onclick="openSessionDetail(${id})" title="باز کردن جلسه"><b>${fa(DateService.disp(r.dates[item.session - 1]))}</b> «${escapeHtml(item.quote)}»</button>`;
+  };
+  const make = (kind, item, i) => openTitles.has(_tpSearchNormalize(item.task))
+    ? '<span class="customer-review-made">✓ کارش ساخته شده</span>'
+    : `<button type="button" class="btn btn-ghost btn-sm" onclick="customerReviewAddTodo(${sid},'${kind}',${i})">＋ کار بساز</button>`;
+  const row = (item, tag, sources, action) => `<div class="customer-review-item">
+      <div class="customer-review-text">${tag ? `<span class="customer-review-tag">${tag}</span> ` : ''}${escapeHtml(item.text)}</div>
+      ${sources}${action ? `<div class="customer-review-action">${action}</div>` : ''}</div>`;
+  const group = (title, rows) => rows.length ? `<div class="customer-review-group"><h4>${title}</h4>${rows.join('')}</div>` : '';
+  const body = group('🤝 قول‌هایی که شاید جا مانده', r.promises.map((x, i) => row(x, x.who === 'customer' ? 'قول مشتری' : 'قول تو', source(x), make('promises', x, i))))
+    + group('🔁 موضوع‌های تکراری', r.repeats.map(x => row(x, `در ${fa(x.evidence.length)} جلسه`, x.evidence.map(source).join(''), '')))
+    + group('💡 فرصت فروش', r.opportunities.map((x, i) => row(x, '', source(x), make('opportunities', x, i))));
+  const notes = [
+    `${fa(r.sessionIds.length)} جلسه خوانده شد${r.skipped > 0 ? `؛ ${fa(r.skipped)} جلسه قدیمی‌تر نه` : ''}.`,
+    r.partial || _isTeamGuest() ? 'همه کارها یا جلسه‌ها در دسترس نبود؛ شاید برای بعضی موردها قبلاً کار ثبت شده باشد.' : '',
+    r.new_numbers ? '⚠️ در متن عددی هست که در یادداشت‌ها نبود؛ با جمله اصلی مقایسه کن.' : '',
+  ].filter(Boolean).join(' ');
+  return `<div class="customer-review">${body || '<div class="customer-review-empty">مورد روشنی پیدا نشد که جا مانده باشد.</div>'}<div class="customer-review-note">${notes}</div></div>`;
+}
+
+// فقط فرم «کار جدید» را پر می‌کند؛ تاریخ و ذخیره با کاربر است.
+async function customerReviewAddTodo(studentId, kind, index) {
+  const item = _customerReviews.get(_customerReviewKey(studentId))?.[kind]?.[index];
+  if (!item) return;
+  await _studentAddTodo(Number(studentId));
+  const input = document.getElementById('todo-quick');
+  if (!input) return;
+  input.value = item.task;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// ── مرور دوره ارزیابی (AI): دستاوردها، جمع‌بندی و قدم‌های بعدی ──
+// پیش‌نویس در حافظه می‌ماند؛ فقط «ثبت در این دوره» در جمع‌بندی و اقدام بعدی همان دوره می‌نویسد.
+function _evalReviewFind(formId, periodIdx) {
+  const sid = _studentIdForForm(formId);
+  if (sid == null) return null;
+  const forms = loadEvalForms(sid);
+  const form = forms.find(f => +f.id === +formId);
+  const period = form?.periods?.[periodIdx];
+  return period ? { sid, forms, form, period, key: _evalAiKey(formId, period.id) } : null;
+}
+
+function _buildEvalReviewPayload(formId, periodIdx, coachNote) {
+  const found = _evalReviewFind(formId, periodIdx);
+  const student = found && (_db.students || []).find(x => Number(x.id) === Number(found.sid));
+  if (!student) return null;
+  const { form, period } = found;
+  const clean = (v, max) => _aiNoteText(v, student, max);
+  // دوره بسته تا تاریخ خودش (با همان روز) و از روز بعد از پایان دوره قبلی است؛ مثل _matchPeriodForDate.
+  const end = period.date ? Math.min(_jalaliKey(period.date), _jalaliToday()) : _jalaliToday();
+  const earlier = _evalPreviousPeriod(form, period);
+  const picked = _aiSessionTexts(found.sid, student, earlier ? _jalaliKey(earlier.date) : 0, end);
+  const value = (p, field, row) => { const v = p?.[field]?.[row.id]; return v === undefined || v === '' ? null : v; };
+  const rows = _isImportedEvalForm(form) ? [] : (form.rows || []).map(row => {
+    const type = row.type || 'score';
+    const label = clean(row.label, 80);
+    const note = clean(value(period, 'notes', row), 160);
+    if (type === 'checklist') return `${label}: ${value(period, 'checks', row) ? 'انجام شد' : 'انجام نشده'}`;
+    if (type !== 'score') return note || value(period, 'targets', row) ? `${label}: ${[note, clean(value(period, 'targets', row), 120)].filter(Boolean).join(' — ')}` : '';
+    const now = value(period, 'scores', row);
+    const before = value(earlier, 'scores', row);
+    const target = value(period, 'targets', row);
+    if (now === null && before === null && target === null && !note) return '';
+    return `${label}: ${now === null ? 'امتیاز این دوره ثبت نشده' : `${now} از ${row.maxScore}`}${before === null ? '' : `؛ دوره قبل ${before}`}${target === null ? '' : `؛ هدف ${target}`}${note ? '؛ ' + note : ''}`;
+  }).filter(Boolean);
+  return {
+    ...picked,
+    body: {
+      sessions: picked.sessions,
+      coach_note: clean(coachNote, 2000),
+      rows,
+      form_text: _isImportedEvalForm(form) && period.form_content !== form.source_case_form_content ? clean(period.form_content, 3000) : '',
+      previous_actions: clean(earlier?.actions, 1200),
+    },
+  };
+}
+
+async function runEvalReview(formId, periodIdx, button) {
+  const found = _evalReviewFind(formId, periodIdx);
+  const status = document.getElementById('eval-ai-status');
+  const note = document.getElementById('eval-ai-note');
+  if (!found || !status || !note || button.disabled) return;
+  const say = (text, color) => { status.textContent = text; status.style.color = color || ''; };
+  if (!(await _aiConsent()) || button.disabled || !status.isConnected) return;
+  const draft = _evalAiDraft(found.key);
+  draft.note = note.value.trim();
+  button.disabled = true;
+  say('در حال خواندن جلسه‌های این دوره… ممکن است تا یک دقیقه طول بکشد.', 'var(--text2)');
+  const partial = await _customerReviewLoad(['sessions']);
+  const payload = _buildEvalReviewPayload(formId, periodIdx, draft.note);
+  if (!payload || (payload.chars < 40 && payload.body.coach_note.length < 20)) {
+    button.disabled = false;
+    return say('جلسه‌ای با یادداشت در این دوره نیست. چند جمله درباره تغییرهایش بنویس یا بگو.', 'var(--amber)');
+  }
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/eval-review', { method: 'POST', timeoutMs: 58000, body: JSON.stringify(payload.body) });
+    body = await res.json().catch(() => null);
+  } catch (_) {}
+  const ok = res?.ok && body?.summary && Array.isArray(body.next_steps) && Array.isArray(body.achievements);
+  if (ok) draft.result = { ...body, partial, sessionIds: payload.sessionIds, dates: payload.dates, skipped: payload.skipped };
+  if (!status.isConnected) return; // با باز شدن دوباره همین دوره دیده می‌شود
+  button.disabled = false;
+  if (!ok) {
+    return say(body?.error === 'pii_not_allowed'
+      ? 'در متن‌ها شماره تماس یا ایمیل پیدا شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'جمع‌بندی را دستی بنویس'), 'var(--red)');
+  }
+  say('', '');
+  document.getElementById('eval-ai-output').innerHTML = _evalReviewHtml(formId, periodIdx, found.key);
+}
+
+function _evalReviewHtml(formId, periodIdx, key) {
+  const r = _evalAiDraft(key).result;
+  if (!r) return '';
+  const quote = a => a.session === 0
+    ? `<div class="customer-review-quote is-static"><b>گفته خودت</b> «${escapeHtml(a.quote)}»</div>`
+    : `<button type="button" class="customer-review-quote" onclick="openSessionDetail(${Number(r.sessionIds[a.session - 1])})" title="باز کردن جلسه"><b>${fa(DateService.disp(r.dates[a.session - 1]))}</b> «${escapeHtml(a.quote)}»</button>`;
+  const notes = [
+    `${fa(r.sessionIds.length)} جلسه خوانده شد${r.skipped > 0 ? `؛ ${fa(r.skipped)} جلسه قدیمی‌تر نه` : ''}.`,
+    r.partial ? 'همه جلسه‌ها در دسترس نبود.' : '',
+    r.new_numbers ? '⚠️ در متن عددی هست که در یادداشت‌ها نبود؛ پیش از ثبت بررسی کن.' : '',
+  ].filter(Boolean).join(' ');
+  return `<div class="customer-review">
+    ${r.achievements.length ? `<div class="customer-review-group"><h4>🌱 دستاوردها و تغییرها</h4>${r.achievements.map((a, i) => `<div class="customer-review-item">
+      <label class="eval-ai-check"><input type="checkbox" data-eval-ai-ach="${i}" checked> <span>${escapeHtml(a.text)}</span></label>${quote(a)}</div>`).join('')}</div>` : ''}
+    <div class="customer-review-group"><h4>📝 جمع‌بندی</h4><textarea class="form-textarea" id="eval-ai-summary" rows="4" data-no-voice>${escapeHtml(r.summary)}</textarea></div>
+    <div class="customer-review-group"><h4>🎯 قدم‌های بعدی</h4><textarea class="form-textarea" id="eval-ai-steps" rows="${Math.max(3, r.next_steps.length + 1)}" data-no-voice>${escapeHtml(r.next_steps.map(s => '• ' + s).join('\n'))}</textarea></div>
+    <div class="customer-review-note">${notes} پیش از ثبت می‌توانی متن‌ها را عوض کنی.</div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="applyEvalReview(${Number(formId)},${Number(periodIdx)})">✓ ثبت در این دوره</button></div>`;
+}
+
+function applyEvalReview(formId, periodIdx) {
+  const found = _evalReviewFind(formId, periodIdx);
+  const draft = found && _evalAiDraft(found.key);
+  const summary = document.getElementById('eval-ai-summary');
+  const steps = document.getElementById('eval-ai-steps');
+  if (!draft?.result || !summary || !steps) return;
+  const picked = [...document.querySelectorAll('[data-eval-ai-ach]:checked')].map(el => draft.result.achievements[Number(el.dataset.evalAiAch)]?.text).filter(Boolean);
+  const text = [summary.value.trim(), picked.length ? 'دستاوردها:\n' + picked.map(t => '• ' + t).join('\n') : ''].filter(Boolean).join('\n\n');
+  // نوشته قبلی مربی پاک نمی‌شود؛ متن تازه زیر آن می‌آید.
+  const join = (old, next) => [String(old || '').trim(), next].filter(Boolean).join('\n\n');
+  found.period.summary = join(found.period.summary, text);
+  found.period.actions = join(found.period.actions, steps.value.trim());
+  _evalSaveByKey(evalFindKey(formId), found.forms);
+  _evalAiDrafts.delete(found.key);
+  const box = document.getElementById('eval-table-container');
+  if (box) {
+    box.innerHTML = buildEvalTable(found.form, periodIdx, found.sid);
+    box.querySelectorAll('.jdate').forEach(el => attachJalaliDatePicker(el));
+    document.getElementById('eval-coach-section')?.scrollIntoView({ block: 'nearest' });
+  }
+  showToast('جمع‌بندی و قدم‌های بعدی در این دوره ثبت شد ✓', 'success');
 }
 
 // ── ۱) خواندن لیست قیمت از عکس (AI) برای پنجره ورود و آپدیت کاتالوگ ──────────
@@ -2678,4 +2992,587 @@ async function applyCatalogAdvisorPrice(index, button) {
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
+}
+
+// ── ثبت چک با عکس یا متن پیامک صیاد ─────────────────────────────────────────
+// خروجی فقط همان فرم چک دریافتی/پرداختی را پیش‌پر می‌کند؛ ذخیره همیشه با کاربر است.
+let _chequeCapture = null; // { data, text, busy }
+
+// پیامک در همین دستگاه خوانده می‌شود. هر چه مبهم باشد خالی می‌ماند تا کاربر وارد کند.
+// نرمال‌سازی و نام بانک‌ها از app-banksms.js می‌آید.
+function _parseIranianChequeSms(text, accountCurrency = 'تومان') {
+  let body = _bankSmsNormalize(text).replace(/تومن/g, 'تومان');
+  const notes = [];
+
+  // شماره کارت هم ۱۶ رقم است؛ با برچسب «کارت» کنار گذاشته می‌شود.
+  const ids = [...body.matchAll(/(?<!\d)(?:\d{16}|\d{4}([ -])\d{4}\1\d{4}\1\d{4})(?!\d)/g)].filter(match =>
+    !/کارت[^\d\n]{0,12}$/.test(body.slice(Math.max(0, match.index - 25), match.index)));
+  const labelled = ids.filter(match => /صیاد|شناسه/.test(body.slice(Math.max(0, match.index - 25), match.index)));
+  const found = [...new Set((labelled.length ? labelled : ids).map(match => match[0].replace(/\D/g, '')))];
+  const sayad_id = found[0] || '';
+  if (found.length > 1) notes.push('در متن بیش از یک شناسه صیادی بود؛ هر بار متن یک چک را بچسبان.');
+  body = body.replace(/(?<!\d)(?:\d{16}|\d{4}([ -])\d{4}\1\d{4}\1\d{4})(?!\d)/g, ' # ');
+
+  const serial = (body.match(/سریال(?: ?چک)?\s*:?\s*(\d[\d/-]{2,20})/) || [])[1] || '';
+
+  const dates = [];
+  let end = 0;
+  for (const match of body.matchAll(/(?<!\d)(1[34]\d{2})[/.-](\d{1,2})[/.-](\d{1,2})(?!\d)/g)) {
+    const label = body.slice(Math.max(end, match.index - 30), match.index);
+    end = match.index + match[0].length;
+    const [y, m, d] = match.slice(1, 4).map(Number);
+    if (m < 1 || m > 12 || d < 1 || d > jMonthLength(y, m)) continue;
+    // تاریخِ کنار ساعت یا برچسب «ثبت/صدور» زمان ارسال پیامک است، نه سررسید؛
+    // «تا تاریخ …» هم در استعلام اعتبار صادرکننده، روز استعلام است.
+    const due = /سر ?رسید/.test(label);
+    if (!due && (/^[\s_،-]*(?:ساعت\s*)?\d{1,2}:\d{2}/.test(body.slice(end)) ||
+        /(?:ثبت|صدور|ارسال|استعلام|تایید|تأیید)[\s:]*$|(?<![آ-ی])تا\s+تاریخ[\s:]*$/.test(label))) continue;
+    dates.push({
+      value: [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/'),
+      score: due ? 2 : /تاریخ|مورخ/.test(label) ? 1 : 0,
+    });
+  }
+  const topDate = Math.max(...dates.map(row => row.score));
+  const dueDates = [...new Set(dates.filter(row => row.score === topDate).map(row => row.value))];
+  const due_date = dueDates.length === 1 ? dueDates[0] : '';
+  if (dueDates.length > 1) notes.push('چند تاریخ در متن بود و سررسید معلوم نشد.');
+  const plain = body.replace(/(?<!\d)1[34]\d{2}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)/g, ' # ');
+
+  const amounts = [];
+  end = 0;
+  for (const match of plain.matchAll(/(?<![\d*,./])(\d{1,3}(?:[,./]\d{3})+|\d+(?:\.\d+)?)(?![\d*])\s*(هزار|میلیون|میلیارد)?\s*(ریال|تومان)?/g)) {
+    const label = plain.slice(Math.max(end, match.index - 25), match.index);
+    end = match.index + match[0].length;
+    if (/مانده|موجودی|کارمزد/.test(label)) continue;
+    const scale = { 'هزار': 1e3, 'میلیون': 1e6, 'میلیارد': 1e9 }[match[2]] || 1;
+    const score = (/مبلغ[^\d]*$/.test(label) ? 2 : 0) + (match[3] ? 1 : 0);
+    if (!score) continue;
+    // «۵۰ میلیون و ۵۰۰ هزار» نصفه خوانده نشود.
+    const compound = scale > 1 && /^\s*و\s*\d/.test(plain.slice(end));
+    const value = compound ? 0 : Math.round(scale > 1
+      ? Number(match[1].replace(/,/g, '').replace('/', '.')) * scale
+      : Number(/^\d+\.\d{1,2}$/.test(match[1]) ? match[1] : match[1].replace(/\D/g, '')));
+    amounts.push({ value: value >= 1000 && value <= 1e15 ? value : 0, score,
+      unit: match[3] === 'ریال' ? 'rial' : match[3] ? 'toman' : '' });
+    if (compound) break;
+  }
+  const topAmount = Math.max(...amounts.map(row => row.score));
+  const best = amounts.filter(row => row.score === topAmount);
+  const same = best.length > 0 && best.every(row => row.value === best[0].value && row.unit === best[0].unit);
+  if (best.length > 1 && !same) notes.push('چند مبلغ در متن بود و مبلغ چک معلوم نشد.');
+  const amount_raw = same ? best[0].value : 0;
+  const rial = /ریال/.test(plain);
+  const toman = /تومان/.test(plain);
+  let amount_unit = (same && best[0].unit) || (rial === toman ? 'unknown' : rial ? 'rial' : 'toman');
+  // پیامک‌های ثبت، تأیید و انتقال 4040701701 واحد را نمی‌نویسند، ولی مبلغ صیاد به ریال است.
+  if (amount_raw && sayad_id && !rial && !toman &&
+      /شناسه چک\s*:|با موفقیت (?:ثبت|تایید|تأیید|منتقل)|جهت (?:ثبت|تایید|تأیید|انتقال) ارسال/.test(body.replace(/\s+/g, ' '))) {
+    amount_unit = 'rial';
+    notes.push('پیامک صیاد واحد مبلغ را ننوشته بود؛ طبق روال این سامانه ریال در نظر گرفته شد.');
+  }
+  if (!amount_raw && !due_date && /اطلاعات صادر ?کننده|در وضعیت (?:سفید|زرد|نارنجی|قهوه|قرمز)/.test(body)) {
+    notes.push('این پیامک استعلام اعتبار صادرکننده است و مبلغ و سررسید چک را ندارد.');
+  }
+
+  const banks = BANK_SMS_NAMES.map(name => ({ name, at: body.search(new RegExp(
+    (name === 'پست بانک' ? '' : 'بانک ?') + name + '(?![\\u0600-\\u06FF])')) }))
+    .filter(row => row.at >= 0).sort((a, b) => a.at - b.at);
+  const party = (body.match(/(?:صادر ?کننده|صاحب حساب|ذی ?نفع|گیرنده|در وجه)\s*:\s*([^\n\d#،,.:]{3,60})/) ||
+    body.match(/متعلق به\s+([^\n\d#،,.:]{3,60}?)\s+می ?باشد/) ||
+    // فهرست گیرندگان فقط وقتی یک نام کامل دارد؛ صیاد گاهی نام را کوتاه می‌کند (مثل «ا.نام»).
+    body.match(/(?:گیرندگان|دارندگان) چک\s*:\s*([^\n\d#،,.:]{3,60})(?=\n|$)/) || [])[1] || '';
+  const incoming = /به نام شما|در وجه شما|به شما (?:انتقال|منتقل|واگذار)/.test(body);
+  const outgoing = /توسط شما|از حساب شما|از سوی شما|چک شما/.test(body);
+  const data = {
+    sayad_id, serial, amount_raw, amount_unit, due_date, bank: banks[0]?.name || '',
+    party_name: /شما/.test(party) ? '' : party.trim(),
+    direction_hint: incoming === outgoing ? 'unknown' : incoming ? 'in' : 'out',
+    confidence: sayad_id && amount_raw && due_date && amount_unit !== 'unknown' && !notes.length ? 'high' : 'medium',
+    notes,
+  };
+  return { ...data, amount: _chequeCaptureAmount(data, accountCurrency).amount,
+    warnings: _chequeCaptureWarnings(data, accountCurrency) };
+}
+
+// همان قاعده سرور (aiChequeTools)، تا با عوض کردن واحد در پیش‌نمایش مبلغ دوباره حساب شود.
+function _chequeCaptureAmount({ amount_raw: raw, amount_unit: unit }, currency) {
+  if (!raw) return { amount: 0, warning: 'مبلغ خوانده نشد؛ دستی وارد کن.' };
+  if (currency !== 'تومان') return { amount: 0, warning: `ارز اصلی حساب «${currency}» است؛ مبلغ چک را دستی وارد کن.` };
+  if (unit === 'rial') {
+    return { amount: Math.round(raw / 10), warning: 'مبلغ روی چک به ریال بود و به تومان تبدیل شد' + (raw % 10 ? ' (گرد شد).' : '.') };
+  }
+  if (unit === 'toman') return { amount: raw, warning: '' };
+  return { amount: raw, warning: 'واحد مبلغ معلوم نبود؛ ریال یا تومان بودن آن را بررسی کن.' };
+}
+
+function _chequeCaptureWarnings(data, currency) {
+  return [...new Set([
+    ...(data.notes || []),
+    _chequeCaptureAmount(data, currency).warning,
+    data.sayad_id ? '' : 'شناسه صیادی ۱۶ رقمی خوانده نشد؛ دستی وارد کن.',
+    data.due_date ? '' : 'تاریخ سررسید خوانده نشد؛ دستی وارد کن.',
+  ])].filter(Boolean);
+}
+
+// داده‌ای که به فرم موجود داده می‌شود.
+function _chequeCapturePrefill(data, currency) {
+  return {
+    amount: _chequeCaptureAmount(data, currency).amount,
+    party_name: data.party_name,
+    note: data.party_name ? 'نام خوانده‌شده از چک: ' + data.party_name : '',
+    cheque: {
+      sayad_id: data.sayad_id, serial: data.serial, bank: data.bank,
+      due: data.due_date ? formatJalali(...parseJalali(data.due_date)) : '',
+    },
+  };
+}
+
+async function openChequeCapture() {
+  try { await _tpEnsureChunk('app-banksms.js'); }
+  catch (_) { showToast('این بخش بارگیری نشد؛ اتصال را بررسی کن', 'error'); return; }
+  _chequeCapture = { data: null, text: '', busy: false };
+  const aiOn = _aiChequeOn();
+  const photo = aiOn && _aiTextStatus.image ? '' : ' hidden';
+  openModal(aiOn ? '📷 ثبت چک با عکس یا پیامک' : '💬 ثبت چک با پیامک', `
+    <div class="cheque-capture" id="cheque-capture">
+      <section class="cheque-capture-box"${photo}>
+        <strong>عکس چک یا اسکرین‌شات صیاد</strong>
+        <div class="cheque-capture-actions">
+          <button type="button" class="btn btn-primary btn-sm cheque-capture-camera" onclick="readChequePhoto(true)">📷 گرفتن عکس</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="readChequePhoto(false)">🖼 انتخاب عکس</button>
+        </div>
+        <p class="tp-field-hint">عکس برای خواندن به سرویس هوش مصنوعی فرستاده می‌شود و در تیم‌پالس ذخیره نمی‌شود. اگر کد ملی در آن دیده می‌شود، اول عکس را ببُر.</p>
+      </section>
+      <section class="cheque-capture-box">
+        <label class="form-label" for="cheque-capture-text">متن پیامک صیاد</label>
+        <textarea class="form-textarea" id="cheque-capture-text" rows="3" maxlength="2000" data-no-voice dir="auto" placeholder="متن پیامک یک چک را اینجا بچسبان"></textarea>
+        <div class="cheque-capture-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="readChequeSms()">خواندن متن</button></div>
+        <p class="tp-field-hint">${aiOn && _aiTextStatus.on
+          ? 'متن در همین دستگاه خوانده می‌شود؛ فقط اگر «تکمیل با هوش مصنوعی» را بزنی فرستاده می‌شود.'
+          : 'متن در همین دستگاه خوانده می‌شود و جایی فرستاده نمی‌شود.'}</p>
+      </section>
+      <p id="cheque-capture-status" class="cheque-capture-status" role="status"></p>
+      <div id="cheque-capture-result" aria-live="polite"></div>
+    </div>`, [{ label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+function _chequeCaptureSay(text, error = false) {
+  const status = document.getElementById('cheque-capture-status');
+  if (!status) return;
+  status.textContent = text;
+  status.classList.toggle('is-error', error);
+}
+
+function _chequeCaptureError(body, status) {
+  if (_auth.isAdmin()) return status === 413 ? AI_ERRORS.image_too_large : _aiErrorText(body, status);
+  const own = ['not_a_cheque', 'no_cheque_data', 'image_wait', 'too_many_jobs', 'job_not_found', 'invalid_image', 'image_too_large',
+    'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  return own.includes(body?.error) ? AI_ERRORS[body.error] : status === 413 ? AI_ERRORS.image_too_large
+    : status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'خوانده نشد. کمی بعد امتحان کن یا چک را دستی ثبت کن.';
+}
+
+// دکمه‌ها تا پایان خواندن قفل می‌مانند تا جواب قدیمی روی جواب تازه ننشیند.
+function _chequeCaptureBusy(state, busy) {
+  state.busy = busy;
+  document.getElementById('cheque-capture')?.querySelectorAll('button, textarea, select').forEach(el => { el.disabled = busy; });
+}
+
+async function readChequePhoto(camera) {
+  const state = _chequeCapture;
+  const box = document.getElementById('cheque-capture');
+  const alive = () => !!box?.isConnected && _chequeCapture === state;
+  if (!state || state.busy || !alive()) return;
+  const [file] = await _choosePhotos(false, camera);
+  if (!file || state.busy || !alive() || !(await _aiConsent()) || state.busy || !alive()) return;
+  _chequeCaptureBusy(state, true);
+  _chequeCaptureSay('در حال خواندن عکس چک… چند ثانیه صبر کن.');
+  try {
+    const image = await _shrinkPhoto(file);
+    if (!alive()) return;
+    const result = await _aiJob('/cheque-from-image', { image, currency: _mainCurrency() }, alive);
+    if (!alive()) return;
+    if (!result.ok) throw new Error(_chequeCaptureError(result.body, result.status));
+    state.data = result.body;
+    state.text = '';
+    _chequeCaptureSay('');
+  } catch (error) {
+    if (alive()) _chequeCaptureSay(error.message, true);
+  } finally {
+    if (alive()) { _chequeCaptureBusy(state, false); _renderChequeCapture(); }
+  }
+}
+
+function readChequeSms() {
+  const state = _chequeCapture;
+  const text = document.getElementById('cheque-capture-text')?.value.trim();
+  if (!state || state.busy) return;
+  if (!text) { _chequeCaptureSay('متن پیامک را بچسبان.', true); return; }
+  const data = _parseIranianChequeSms(text, _mainCurrency());
+  const empty = !data.sayad_id && !data.amount_raw && !data.due_date;
+  state.text = text;
+  state.data = empty ? null : data;
+  _chequeCaptureSay(empty ? 'مشخصات چک در این متن پیدا نشد.' : '', empty);
+  _renderChequeCapture();
+}
+
+// متن رمز یا کد تأیید هیچ‌وقت برای هوش مصنوعی پیشنهاد نمی‌شود.
+function _chequeCaptureCanAskAi(state) {
+  const data = state.data;
+  return _aiChequeOn() && _aiTextStatus.on && !!state.text && !/رمز|کد ?(?:تایید|تأیید|ورود|فعال)|OTP/i.test(state.text) &&
+    !(data?.sayad_id && data.amount_raw && data.amount_unit !== 'unknown' && data.due_date);
+}
+
+// خوانده‌های محلی می‌مانند؛ هوش مصنوعی فقط جاهای خالی را پر می‌کند.
+function _mergeChequeCapture(local, ai) {
+  if (!local) return ai;
+  const merged = { ...local, notes: [...(local.notes || []), ...(ai.notes || [])] };
+  for (const key of ['sayad_id', 'serial', 'due_date', 'bank', 'party_name']) merged[key] ||= ai[key];
+  if (!local.amount_raw) Object.assign(merged, { amount_raw: ai.amount_raw, amount_unit: ai.amount_unit });
+  else if (local.amount_unit === 'unknown' && ai.amount_raw === local.amount_raw) merged.amount_unit = ai.amount_unit;
+  if (local.direction_hint === 'unknown') merged.direction_hint = ai.direction_hint;
+  merged.confidence = ai.confidence;
+  return merged;
+}
+
+async function completeChequeSmsWithAi() {
+  const state = _chequeCapture;
+  const box = document.getElementById('cheque-capture');
+  const alive = () => !!box?.isConnected && _chequeCapture === state;
+  if (!state || state.busy || !alive() || !_chequeCaptureCanAskAi(state)) return;
+  if (!(await _aiConsent()) || state.busy || !alive()) return;
+  _chequeCaptureBusy(state, true);
+  _chequeCaptureSay('در حال خواندن متن با هوش مصنوعی…');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/cheque-from-text', {
+      method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text: state.text, currency: _mainCurrency() }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پایین‌تر پیام داده می‌شود */ }
+  if (!alive()) return;
+  _chequeCaptureBusy(state, false);
+  if (!res?.ok || !body) return _chequeCaptureSay(_chequeCaptureError(body, res ? res.status : 503), true);
+  state.data = _mergeChequeCapture(state.data, body);
+  state.text = '';
+  _chequeCaptureSay('');
+  _renderChequeCapture();
+}
+
+function setChequeCaptureUnit(unit) {
+  if (!_chequeCapture?.data) return;
+  _chequeCapture.data.amount_unit = ['rial', 'toman'].includes(unit) ? unit : 'unknown';
+  _renderChequeCapture();
+}
+
+function _renderChequeCapture() {
+  const target = document.getElementById('cheque-capture-result');
+  const state = _chequeCapture;
+  if (!target || !state) return;
+  const askAi = _chequeCaptureCanAskAi(state)
+    ? '<button type="button" class="btn btn-ghost btn-sm" onclick="completeChequeSmsWithAi()">✨ تکمیل با هوش مصنوعی</button>' : '';
+  const data = state.data;
+  if (!data) { target.innerHTML = askAi; return; }
+  const currency = _mainCurrency();
+  const { amount } = _chequeCaptureAmount(data, currency);
+  const missing = '<span class="cheque-capture-missing">خوانده نشد</span>';
+  const units = { unknown: 'واحد؟', rial: 'ریال', toman: 'تومان' };
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const unitKnown = data.amount_unit !== 'unknown';
+  const warnings = _chequeCaptureWarnings(data, currency);
+  if (data.confidence === 'low') warnings.unshift('خوانایی کم بود؛ همه فیلدها را با برگه چک مقایسه کن.');
+  const outgoing = canSeeChequeSuppliers();
+  target.innerHTML = `<div class="cheque-capture-box">
+    <dl class="cheque-capture-fields">
+      ${row('شناسه صیادی', data.sayad_id ? `<bdi dir="ltr">${escapeHtml(data.sayad_id)}</bdi>` : missing)}
+      ${row('مبلغ خوانده‌شده', data.amount_raw ? `${fmt(data.amount_raw)}
+        <select class="form-select cheque-capture-unit" aria-label="واحد مبلغ" onchange="setChequeCaptureUnit(this.value)">${Object.entries(units).map(([key, label]) =>
+          `<option value="${key}" ${key === data.amount_unit ? 'selected' : ''}>${label}</option>`).join('')}</select>` : missing)}
+      ${amount && unitKnown ? row('مبلغ در فرم', `<strong>${_moneyLabel(amount, currency)}</strong>`) : ''}
+      ${row('سررسید', data.due_date ? escapeHtml(DateService.disp(formatJalali(...parseJalali(data.due_date)))) : missing)}
+      ${data.bank ? row('بانک', escapeHtml(data.bank)) : ''}
+      ${data.serial ? row('سری و سریال', `<bdi dir="ltr">${escapeHtml(data.serial)}</bdi>`) : ''}
+      ${data.party_name ? row('نام روی چک', escapeHtml(data.party_name)) : ''}
+    </dl>
+    ${warnings.length ? `<ul class="cheque-capture-warnings">${warnings.map(text => `<li>${escapeHtml(text)}</li>`).join('')}</ul>` : ''}
+    ${askAi}
+    <div class="cheque-capture-actions">
+      <button type="button" class="btn ${data.direction_hint === 'out' && outgoing ? 'btn-ghost' : 'btn-primary'}" onclick="continueChequeCapture('in')">ادامه در فرم چک دریافتی</button>
+      ${outgoing ? `<button type="button" class="btn ${data.direction_hint === 'out' ? 'btn-primary' : 'btn-ghost'}" onclick="continueChequeCapture('out')">ادامه در فرم چک پرداختی</button>` : ''}
+    </div>
+    <p class="tp-field-hint">هنوز چیزی ثبت نشده است. فرم باز می‌شود تا بررسی کنی و خودت ذخیره بزنی.</p>
+  </div>`;
+  target.scrollIntoView?.({ block: 'nearest' });
+}
+
+async function continueChequeCapture(direction) {
+  const state = _chequeCapture;
+  if (!state?.data || state.busy) return;
+  const currency = _mainCurrency();
+  // اشتباه گرفتن ریال و تومان مبلغ را ده برابر می‌کند؛ بدون انتخاب واحد فرم باز نمی‌شود.
+  if (state.data.amount_raw && state.data.amount_unit === 'unknown' && currency === 'تومان') {
+    showToast('اول واحد مبلغ (ریال یا تومان) را انتخاب کن', 'error');
+    document.querySelector('.cheque-capture-unit')?.focus();
+    return;
+  }
+  if (direction === 'out' && !canSeeChequeSuppliers()) return;
+  const prefill = _chequeCapturePrefill(state.data, currency);
+  if (direction === 'out') await openSupplierPaymentModal(null, null, true, prefill);
+  else await openGeneralPaymentModal(true, prefill);
+}
+
+// ── تحلیل هوشمند چک‌ها ───────────────────────────────────────────────────────
+// همه عددها روی دستگاه حساب می‌شوند. فقط خلاصه بی‌نام با کدهای C1 و S1 فرستاده می‌شود
+// و نگاشت کد به نام در حافظه همین صفحه می‌ماند. هیچ داده‌ای تغییر نمی‌کند.
+let _chequeAdvisorRun = 0;
+
+// rows: خروجی chequeQueueRows. suppliers: خروجی _suppliersForFinance. dateText: تاریخ شمسی ← متن تقویم حساب.
+// dateAt: چند روز بعد از امروز ← تاریخ شمسی. بدون دسترسی مالی یا بدون چک باز/برگشتی null برمی‌گرداند.
+function _buildChequeAdvisorPayload({ rows, expenses = [], suppliers = [], forecast, currency, dateText, dateAt }) {
+  if (!_teamCanSeeFinanceAmounts()) return null;
+  const isMain = record => _moneyCurrency(record.currency) === currency;
+  const amountOf = row => Math.max(0, Number(row.record.cheque.amount) || 0);
+  const isBounced = row => [2, '2'].includes(row.record.cheque.status);
+  const relevant = rows.filter(row => row.pending || isBounced(row));
+  const main = relevant.filter(row => isMain(row.record));
+  if (!main.length) return null;
+
+  const latin = value => enDigits(String(value ?? '')).replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+  const date = value => latin(dateText(value));
+  const money = value => (value < 0 ? 'منفی ' : '') + Math.abs(Math.round(value)).toLocaleString('en-US');
+  const total = list => list.reduce((sum, row) => sum + amountOf(row), 0);
+  const brief = list => `${list.length} چک | جمع ${money(total(list))}`;
+  const hasDue = row => !!row.due && Number.isFinite(row.days);
+
+  // کدها فقط برای کسی ساخته می‌شوند که در خلاصه آمده باشد.
+  const codeToName = {};
+  const codes = new Map();
+  const counters = { C: 0, S: 0 };
+  const code = (letter, id, name) => {
+    const key = letter + ':' + id;
+    if (!codes.has(key)) {
+      const next = letter + (++counters[letter]);
+      codes.set(key, next);
+      codeToName[next] = String(name || '').trim() || (letter === 'C' ? 'مشتری بدون نام' : 'تأمین‌کننده بدون نام');
+    }
+    return codes.get(key);
+  };
+
+  const pending = main.filter(row => row.pending);
+  const incoming = pending.filter(row => row.direction === 'in' && !row.handedOff);
+  const outgoing = pending.filter(row => row.direction === 'out' && !row.handedOff);
+  const handed = pending.filter(row => row.handedOff);
+  const overdue = list => list.filter(row => hasDue(row) && row.days < 0);
+  const urgentSayad = pending.filter(row => row.awaitingSayad && hasDue(row) && row.days <= 7);
+  const bounced = main.filter(isBounced);
+
+  const lines = [
+    `ارز: ${latin(currency)} | تاریخ امروز: ${date(dateAt(0))}`,
+    `موجودی نقد فعلی: ${money(forecast.cash)}`,
+    'چک‌های باز:',
+    `دریافتی در جریان: ${brief(incoming)} | عقب‌افتاده: ${brief(overdue(incoming))}`,
+    `پرداختی در جریان: ${brief(outgoing)} | عقب‌افتاده: ${brief(overdue(outgoing))}`,
+    `واگذارشده در جریان: ${brief(handed)}`,
+    `در انتظار صیاد با سررسید تا 7 روز یا عقب‌افتاده: ${brief(urgentSayad)}`,
+    `چک برگشتی: ${bounced.length} مورد`,
+    'پیش‌بینی نقدینگی 90 روز آینده:',
+  ];
+  for (const [key, label] of [['withoutUncertainReceipts', 'پایین‌ترین مانده بدون دریافتی‌های نامطمئن'],
+    ['ifAllCollected', 'پایین‌ترین مانده با وصول همه دریافتی‌ها']]) {
+    const low = forecast.lowest[key];
+    lines.push(`${label}: ${money(low.amount)} | تاریخ: ${date(low.date)}`);
+  }
+
+  // هفته‌ها از امروز شمرده می‌شوند؛ عقب‌افتاده‌ها مثل موتور پیش‌بینی در هفته اول می‌آیند.
+  const week = row => (hasDue(row) && row.days <= 90 ? Math.floor(Math.max(0, row.days) / 7) : -1);
+  const windows = [...new Set(outgoing.map(week).filter(index => index >= 0))].map(index => {
+    const out = outgoing.filter(row => week(row) === index);
+    const into = incoming.filter(row => week(row) === index);
+    return { index, out, into, outTotal: total(out), inTotal: total(into) };
+  }).sort((a, b) => b.outTotal - a.outTotal || b.out.length - a.out.length).slice(0, 6)
+    .sort((a, b) => a.index - b.index);
+  if (windows.length) lines.push('هفته‌های پرتراکم چک پرداختی (عقب‌افتاده‌ها در هفته اول):');
+  for (const item of windows) {
+    const gap = item.outTotal - item.inTotal;
+    lines.push(`از ${date(dateAt(item.index * 7))} تا ${date(dateAt(Math.min(90, item.index * 7 + 6)))}: پرداختی ${brief(item.out)} | دریافتی ${brief(item.into)}${gap > 0 ? ` | کمبود نسبت به دریافتی ${money(gap)}` : ''}`);
+  }
+
+  // تمرکز: سهم هر مشتری از چک‌های دریافتی باز، با سابقه برگشتی همان مشتری.
+  const customers = new Map();
+  for (const row of main) {
+    if (row.direction !== 'in') continue;
+    const id = row.record.student_id ?? 'نام:' + row.customer;
+    if (!customers.has(id)) customers.set(id, { id, name: row.customer, open: 0, count: 0, bounced: 0 });
+    const person = customers.get(id);
+    if (row.pending && !row.handedOff) { person.open += amountOf(row); person.count += 1; }
+    if (isBounced(row)) person.bounced += 1;
+  }
+  const ranked = [...customers.values()].filter(person => person.count).sort((a, b) => b.open - a.open).slice(0, 5);
+  const risky = [...customers.values()].filter(person => person.bounced && !ranked.includes(person))
+    .sort((a, b) => b.bounced - a.bounced).slice(0, 3);
+  const incomingTotal = total(incoming);
+  if (ranked.length || risky.length) lines.push('تمرکز و سابقه مشتریان:');
+  for (const person of [...ranked, ...risky]) {
+    const share = incomingTotal ? Math.round(person.open / incomingTotal * 100) : 0;
+    lines.push(`${code('C', person.id, person.name)}: ${person.count} چک باز | جمع ${money(person.open)} | سهم ${share} درصد | برگشتی ${person.bounced}`);
+  }
+
+  // بدهی هر تأمین‌کننده منهای چک‌هایی که بابتش صادر یا واگذار شده‌اند، تا یک بدهی دو بار پوشش داده نشود.
+  const covered = new Map();
+  for (const expense of expenses) {
+    if (expense.source !== 'supplier_payment' || !isMain(expense) || ![0, '0'].includes(expense.cheque?.status)) continue;
+    const id = String(expense.supplier_id);
+    covered.set(id, (covered.get(id) || 0) + (Number(expense.cheque.amount) || 0));
+  }
+  const targets = [
+    ...outgoing.filter(row => hasDue(row) && row.days >= 0).map(row => ({
+      id: String(row.record.supplier_id), name: row.supplier, amount: amountOf(row), days: row.days, due: row.due })),
+    ...suppliers.map(row => ({ id: String(row.id), name: [row.name, row.lname].filter(Boolean).join(' '),
+      amount: (Number(row.balance) || 0) - (covered.get(String(row.id)) || 0) })),
+  ].filter(target => target.amount > 0);
+  // نزدیک = حداکثر ۱۰ درصد اختلاف مبلغ؛ برای جایگزینی چک پرداختی، سررسیدها هم حداکثر ۳۰ روز فاصله دارند.
+  const candidates = incoming.filter(row => hasDue(row) && row.days >= 0 && amountOf(row) > 0).flatMap(row =>
+    targets.filter(target => String(row.record.student_id) !== target.id).map(target => ({
+      row, target,
+      distance: Math.abs(amountOf(row) - target.amount) / target.amount,
+      gap: target.due ? Math.abs(row.days - target.days) : 0,
+    }))).filter(pair => pair.distance <= 0.1 && pair.gap <= 30)
+    .sort((a, b) => a.distance - b.distance || a.gap - b.gap || a.row.days - b.row.days);
+  const pairs = [];
+  for (const pair of candidates) {
+    if (pairs.length === 3) break;
+    if (!pairs.some(used => used.row === pair.row || used.target === pair.target)) pairs.push(pair);
+  }
+  if (pairs.length) lines.push('جفت‌های ممکن برای واگذاری چک دریافتی:');
+  // شناسه چک و تأمین‌کننده فقط همین‌جا روی دستگاه می‌ماند، برای دکمه «باز کردن فرم واگذاری».
+  const handoffs = [];
+  for (const { row, target } of pairs) {
+    const customer = code('C', row.record.student_id ?? 'نام:' + row.customer, row.customer);
+    const supplier = code('S', target.id, target.name);
+    handoffs.push({ customer, supplier, amount: money(amountOf(row)), due: date(row.due),
+      paymentId: row.record.id, supplierId: target.id });
+    lines.push(`چک ${customer} مبلغ ${money(amountOf(row))} سررسید ${date(row.due)} برای ${supplier}، ${target.due
+      ? `به‌جای چک پرداختی ${money(target.amount)} سررسید ${date(target.due)}` : `بابت مانده بدهی ${money(target.amount)}`}`);
+  }
+  return { summaryText: lines.join('\n'), codeToName, handoffs, excluded: relevant.length - main.length };
+}
+
+function _chequeAdvisorText(text, codeToName) {
+  const named = String(text || '').replace(/(?<![A-Za-z])[CS][0-9۰-۹]+/g, match => {
+    const key = enDigits(match);
+    return Object.hasOwn(codeToName, key) ? '\u0000' + key + '\u0000' : match;
+  });
+  // رقم‌ها فارسی می‌شوند، ولی نام همان‌طور که ثبت شده می‌ماند.
+  return named.split('\u0000').map((part, index) => index % 2
+    ? `<strong>${escapeHtml(codeToName[part])}</strong>` : escapeHtml(fa(part))).join('');
+}
+
+// دکمه فقط وقتی می‌آید که متن پیشنهاد دقیقاً به یک چک و یک تأمین‌کننده برسد:
+// همان دو کد، بدون شخص دیگر، با مبلغ همان چک. اگر باز هم چند چک ماند، سررسید باید یکی را مشخص کند.
+function _chequeAdvisorHandoff(item, handoffs) {
+  const text = enDigits(`${item.title} ${item.detail}`).replace(/(\d)[,٬،](?=\d{3})/g, '$1');
+  if (!/واگذار|خرج|انتقال/.test(text)) return null;
+  const only = (letter, code) => {
+    const found = new Set(text.match(new RegExp('(?<![A-Za-z])' + letter + '\\d+', 'g')) || []);
+    return found.size === 1 && found.has(code);
+  };
+  const numbers = new Set(text.match(/\d+/g) || []);
+  const matches = handoffs.filter(pair => only('C', pair.customer) && only('S', pair.supplier) &&
+    numbers.has(pair.amount.replace(/,/g, '')));
+  if (matches.length === 1) return matches[0];
+  const dated = matches.filter(pair => text.includes(pair.due));
+  return dated.length === 1 ? dated[0] : null;
+}
+
+// فقط فرم موجود واگذاری را باز می‌کند؛ ذخیره با کاربر است.
+async function openChequeAdvisorHandoff(paymentId, supplierId) {
+  if (!canWriteChequeSuppliers()) return;
+  // شاید بعد از تحلیل، چک روی دستگاه دیگری وصول یا واگذار شده باشد.
+  if (!eligibleChequeHandoffs(_db.payments || [], _db.expenses || [], 0, () => 0)
+    .some(payment => String(payment.id) === String(paymentId))) {
+    showToast('وضعیت این چک تغییر کرده است. تحلیل را دوباره بگیر.', 'error');
+    return;
+  }
+  closeModal();
+  await openChequeHandoff(paymentId, supplierId);
+}
+
+function _chequeAdvisorHtml(body, { codeToName, handoffs = [], excluded }) {
+  const text = value => _chequeAdvisorText(value, codeToName);
+  const risk = { low: ['is-ok', 'ریسک کم'], medium: ['is-warn', 'ریسک متوسط'], high: ['is-danger', 'ریسک زیاد'] }[body.risk_level];
+  const priority = { high: ['is-danger', 'فوری'], medium: ['is-warn', 'مهم'], low: ['is-ok', 'عادی'] };
+  const card = (item, badge = '', button = '') => `<li class="cheque-advisor-item">${badge}<strong>${text(item.title)}</strong><p>${text(item.detail)}</p>${button}</li>`;
+  const handoffButton = item => {
+    const pair = canWriteChequeSuppliers() ? _chequeAdvisorHandoff(item, handoffs) : null;
+    return pair ? `<button type="button" class="btn btn-ghost btn-sm cheque-advisor-handoff" onclick="openChequeAdvisorHandoff(${Number(pair.paymentId)}, ${Number(pair.supplierId)})">🔄 باز کردن فرم واگذاری</button>` : '';
+  };
+  const badge = ([cls, label]) => `<span class="habit-coach-badge ${cls}">${label}</span>`;
+  return `${body.new_numbers ? '<div class="weekly-brief-num-warn">⚠️ در پاسخ عدد یا کدی دیده شد که در خلاصه ارسالی نبود؛ پیش از تصمیم با فهرست چک‌ها مقایسه کن.</div>' : ''}
+    <div class="cheque-advisor-summary ${risk[0]}">${badge(risk)}<p>${text(body.summary)}</p></div>
+    <h3 class="cheque-advisor-heading">گلوگاه‌های نقدینگی</h3>
+    ${body.bottlenecks.length ? `<ul class="cheque-advisor-list">${body.bottlenecks.map(item => card(item)).join('')}</ul>`
+      : '<p class="tp-field-hint">در ۹۰ روز آینده گلوگاه مهمی گزارش نشد.</p>'}
+    ${body.actions.length ? `<h3 class="cheque-advisor-heading">اقدام‌های پیشنهادی</h3>
+      <ul class="cheque-advisor-list">${body.actions.map(item => card(item, badge(priority[item.priority] || priority.medium), handoffButton(item))).join('')}</ul>` : ''}
+    ${excluded ? `<p class="tp-field-hint">${fa(excluded)} چک با ارز دیگر در این تحلیل حساب نشده است.</p>` : ''}
+    <p class="tp-field-hint">این تحلیل پیشنهادی است و هیچ داده‌ای را تغییر نمی‌دهد.</p>`;
+}
+
+async function openChequeAdvisor() {
+  if (!_teamCanSeeFinanceAmounts()) return;
+  const run = ++_chequeAdvisorRun;
+  if (!(await _aiConsent()) || run !== _chequeAdvisorRun) return;
+  const workspace = window._activeDBKey;
+  openModal('✨ تحلیل هوشمند چک‌ها', `<div class="cheque-advisor" id="cheque-advisor">
+      <div id="cheque-advisor-output" role="status"><p>در حال آماده کردن خلاصه چک‌ها…</p></div>
+      <p class="weekly-brief-privacy">🔒 نام اشخاص، شماره تماس و شناسه صیادی به هوش مصنوعی ارسال نشده است.</p>
+    </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }], { fullPage: true });
+  const out = document.getElementById('cheque-advisor-output');
+  const alive = () => out.isConnected && run === _chequeAdvisorRun && workspace === window._activeDBKey;
+  const say = (text, retry = false) => {
+    out.innerHTML = `<p>${escapeHtml(text)}</p>${retry
+      ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openChequeAdvisor()">تلاش دوباره</button>' : ''}`;
+  };
+  let payload = null;
+  try {
+    await _tpEnsureExtra();
+    // تحلیل روی داده نیمه‌کاره گمراه‌کننده است؛ تا همه بخش‌ها کامل نشوند چیزی فرستاده نمی‌شود.
+    const business = ['students', 'packages', 'payments', 'expenses', 'purchases', 'reminders'];
+    const documents = [..._CASH_FORECAST_DOCUMENT_PARTS, 'account_transfers'];
+    await Promise.all([_ensureDocumentParts(documents), _ensureCompleteBusinessParts(business)]);
+    if (!alive()) return;
+    if (window._initialServerLoadPending || !documents.every(_tpPartLoaded) ||
+        !business.every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)) {
+      return say('داده‌های چک و نقدینگی هنوز کامل بارگیری نشده است.', true);
+    }
+    const supplierAccess = canSeeChequeSuppliers();
+    const expenses = supplierAccess ? _db.expenses || [] : [];
+    payload = _buildChequeAdvisorPayload({
+      rows: chequeQueueRows(_db.payments || [], expenses, _db.students || [], chequeQueueDueDate),
+      expenses, suppliers: supplierAccess ? _suppliersForFinance() : [],
+      forecast: _cashForecast(90), currency: _mainCurrency(),
+      dateText: value => DateService.disp(value),
+      dateAt: days => formatJalali(..._addDays(...todayJalali(), days)),
+    });
+  } catch (error) {
+    console.warn('[TeamPulse] cheque advisor data failed', error);
+    if (alive()) say('داده‌های چک و نقدینگی کامل بارگیری نشد. اتصال را بررسی کن.', true);
+    return;
+  }
+  if (!payload) return say('فعلاً چک باز یا برگشتی برای تحلیل نیست. بعد از ثبت چک، تحلیل اینجا آماده می‌شود.');
+  say('در حال تحلیل چک‌ها… معمولاً چند ثانیه طول می‌کشد.');
+  let res = null;
+  let body = null;
+  try {
+    res = await _apiFetch('/api/ai/cheque-advisor', {
+      method: 'POST', timeoutMs: 58000, body: JSON.stringify({ summary_text: payload.summaryText }),
+    });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پایین‌تر پیام داده می‌شود */ }
+  if (!alive()) return;
+  if (!res?.ok || !body?.risk_level) {
+    return say(body?.error === 'pii_not_allowed' ? 'در خلاصه چیزی شبیه شماره تماس یا شناسه دیده شد و ارسال متوقف شد.'
+      : _goalAiErrorText(body, res ? res.status : 503, 'چک‌ها را دستی مرور کن'), true);
+  }
+  out.innerHTML = _chequeAdvisorHtml(body, payload);
 }

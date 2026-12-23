@@ -1099,7 +1099,6 @@ function _todoStaffDashboardHtml() {
   return `${_todoTabsHtml()}<div class="todo-staff-lite">
     <div class="todo-staff-lite-bar">
       <button type="button" class="btn btn-primary btn-sm" onclick="_openQuickStaffChecklistFromFilter()">+ کار پرسنل</button>
-      <button type="button" class="btn btn-ghost btn-sm" onclick="openAddPersonnelFromTodo()">پرسنل</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="_openStaffTodoReport('${String(_todoStaffFilter.staffId || 'all')}')">گزارش</button>
     </div>
     <div class="todo-staff-chips" id="todo-staff-chips">${_todoStaffChipsHtml()}</div>
@@ -1111,7 +1110,7 @@ function _todoStaffDashboardHtml() {
         <option value="year" ${range==='year'?'selected':''}>سال</option>
       </select>
       <select class="form-input" onchange="_tpTodoStaffField('status',this)">
-        <option value="all" ${status==='all'?'selected':''}>همه</option>
+        <option value="all" ${status==='all'?'selected':''}>همه وضعیت‌ها</option>
         <option value="open" ${status==='open'?'selected':''}>مانده</option>
         <option value="done" ${status==='done'?'selected':''}>انجام‌شده</option>
         <option value="overdue" ${status==='overdue'?'selected':''}>عقب‌افتاده</option>
@@ -1297,6 +1296,7 @@ function _todoStaffFilteredListHtml() {
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
     ${oldDoneItems.length && _todoStaffFilter.status === 'done' ? fold('قدیمی‌تر', oldDoneItems.length, oldDoneItems.map(t => _todoStaffTaskRow(t, todayKey)).join('')) : ''}`;
   const todayLayout = `${staff135Html}${summary}
+    ${overdueItems.some(t => _todoCanEdit(t)) ? `<div style="display:flex;justify-content:flex-end;margin-block:4px"><button type="button" class="btn btn-ghost btn-sm" onclick="_openResolveAllOverdueTodos('staff')">تعیین تکلیف عقب‌افتاده‌ها</button></div>` : ''}
     ${block('عقب‌افتاده', overdueItems.length, overdueItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), 'is-overdue')}
     ${block('امروز', todayOpenItems.length, todayOpenItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''), '', true)}
     ${fold('انجام‌شده امروز', doneTodayItems.length, doneTodayItems.map(t => _todoStaffTaskRow(t, todayKey)).join(''))}
@@ -4507,6 +4507,12 @@ function renderTodoList(options = {}) {
     if (typeof _studentTodosRefresh === 'function') _studentTodosRefresh();
     return;
   }
+  // تیک و قبول کار از «صفحهٔ من»: همان صفحه تازه شود، نه اینکه فهرست کارها جایش بنشیند.
+  if (typeof currentPage !== 'undefined' && currentPage === 'my-page') {
+    _todosInit();
+    if (typeof _paintMyPage === 'function') _paintMyPage();
+    return;
+  }
   if (typeof currentPage !== 'undefined' && currentPage === 'staff' && window._staffHubTab === 'tasks') {
     if (typeof renderStaff === 'function') renderStaff();
     return;
@@ -4859,7 +4865,7 @@ function renderTodoList(options = {}) {
     </div>`;
 
   const shiftStaff = _isTeamGuest() && _todoSessionStaff();
-  const shiftButton = shiftStaff ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
+  const shiftButton = shiftStaff && shiftStaff.work_mode !== 'project' ? `<button class="btn btn-ghost" style="width:100%;margin-bottom:10px" onclick="openStaffShifts(${Number(shiftStaff.id)})">شروع و پایان فعالیت · گزارش کار</button>` : '';
   let html = _todoTabsHtml() + shiftButton;
   // ۱۴۰۵/۰۹/۲۴: عنوان «امروز · تاریخ · انجام‌شده/کل» در همان ردیف ثابتِ دکمه‌های دسته می‌آید.
   if (_tpIsTodayView) {
@@ -5733,6 +5739,10 @@ function _todoFeedbackHtml(t) {
     <span data-feedback-todo="${id}" data-feedback-scope="${escapeHtml(_feedbackScope())}"></span></div>`;
 }
 
+function _copyTodoFeedbackUrl() {
+  copyToClipboard(document.getElementById('todo-feedback-url')?.value || '', 'لینک کپی شد');
+}
+
 async function _openTodoFeedback(id, button) {
   const todo = (_db.todos || []).find(item => Number(item.id) === id);
   if (!todo?.done) return;
@@ -5765,7 +5775,7 @@ async function _openTodoFeedback(id, button) {
       <img src="${escapeHtml(survey.qr)}" width="240" height="240" style="max-width:100%;height:auto" alt="کد QR لینک نظرسنجی">
       <input class="form-input" id="todo-feedback-url" dir="ltr" readonly aria-label="لینک نظرسنجی" value="${escapeHtml(survey.url)}">
       <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-      <button type="button" class="btn btn-primary btn-sm" onclick="copyToClipboard(document.getElementById('todo-feedback-url').value, 'لینک کپی شد')">کپی لینک</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="_copyTodoFeedbackUrl()">کپی لینک</button>
       ${whatsapp}</div><div>${_feedbackReviewHtml(survey)}</div></div>`);
     _scheduleFeedbackRefresh();
   } catch (error) {
@@ -6260,57 +6270,80 @@ function _moveTodoOccurrenceToToday(t, scheduledDate, today) {
 }
 
 
-function _currentOverdueTodos() {
+// scope 'mine': the user's own list; 'staff': what the team tab shows for the picked person.
+function _currentOverdueTodos(scope = 'mine') {
   const todayKey = _jalaliToday();
-  return (_db.todos || []).filter(t => !t.archived && !t.done && _todoScheduledDate(t) && _jalaliKey(_todoScheduledDate(t)) < todayKey);
+  const staffId = String(_todoStaffFilter.staffId || 'all');
+  return (_db.todos || []).filter(t => {
+    if (!_todoIsOverdue(t, todayKey) || !_todoCanView(t)) return false;
+    if (scope !== 'staff') return _todoIsMineScope(t);
+    if (!(t.assignee_id || t.staff_id || t.assignee_email)) return false;
+    return staffId === 'all' || String(t.assignee_id || t.staff_id) === staffId;
+  });
 }
 
 
-function _openResolveAllOverdueTodos() {
+// Only the tasks listed in the window are touched, even if the list changes while it is open.
+let _tpOverdueBatch = [];
+function _openResolveAllOverdueTodos(scope = 'mine') {
   _todosInit();
-  const count = _currentOverdueTodos().length;
-  if (!count) { showToast('نوبت عقب‌افتاده‌ای وجود ندارد.', 'info'); return; }
-  openModal('تعیین تکلیف عقب‌افتاده‌ها', `
-    <p style="font-size:13px;color:var(--text2);line-height:1.9;margin:0 0 12px">
-      ${fa(count)} نوبت عقب‌افتاده پیدا شد. عملیات گروهی فقط روی همین نوبت‌های گذشته انجام می‌شود و برنامه امروز را تغییر نمی‌دهد.
-    </p>
+  const items = _currentOverdueTodos(scope);
+  if (!items.length) { showToast('نوبت عقب‌افتاده‌ای وجود ندارد.', 'info'); return; }
+  _tpOverdueBatch = items.map(t => String(t.id));
+  const staff = scope === 'staff';
+  const recurring = items.filter(_isTodoRecurring).length;
+  const many = staff && String(_todoStaffFilter.staffId || 'all') === 'all';
+  const rows = items.slice(0, 8).map(t => `<li>${escapeHtml(t.title || 'بدون عنوان')}<span style="color:var(--text3)"> · ${[many ? escapeHtml(_todoAssigneeLabel(t) || '') : '', DateService.disp(_todoScheduledDate(t)), _isTodoRecurring(t) ? 'تکراری' : ''].filter(Boolean).join(' · ')}</span></li>`).join('');
+  openModal(staff ? 'تعیین تکلیف عقب‌افتاده‌های پرسنل' : 'تعیین تکلیف عقب‌افتاده‌ها', `
+    <ul style="font-size:13px;color:var(--text);line-height:2;margin:0 0 10px;padding-inline-start:18px">${rows}${items.length > 8 ? `<li style="color:var(--text3)">و ${fa(items.length - 8)} کار دیگر</li>` : ''}</ul>
+    ${recurring ? `<p style="font-size:12px;color:var(--text2);line-height:1.9;margin:0 0 12px">کار تکراری حذف نمی‌شود: نوبت گذشته «انجام‌نشده» بسته می‌شود و کار از امروز یا نوبت بعدی‌اش ادامه پیدا می‌کند.</p>` : ''}
     <div style="display:grid;gap:8px">
-      <button class="btn btn-success" onclick="_resolveAllOverdueTodos('done')">همه انجام شد</button>
+      <button class="btn btn-primary" onclick="_resolveAllOverdueTodos('move_today')">همه را به امروز ببر</button>
       <button class="btn btn-ghost" style="color:var(--amber)" onclick="_resolveAllOverdueTodos('skip')">همه رد شوند</button>
-      <button class="btn btn-danger" onclick="_resolveAllOverdueTodos('delete_occurrence')">حذف همه نوبت‌های گذشته</button>
+      ${staff ? '' : `<button class="btn btn-success" onclick="_resolveAllOverdueTodos('done')">همه انجام شد</button>
+      <button class="btn btn-danger" onclick="_resolveAllOverdueTodos('delete_occurrence')">حذف همه نوبت‌های گذشته</button>`}
     </div>
   `, [{label:'انصراف', cls:'btn-ghost', action:'closeModal()'}]);
 }
 
 
+function _resolveOverdueInBatch(t, action, today) {
+  const scheduledDate = _todoScheduledDate(t);
+  const now = new Date().toISOString();
+  if (action === 'delete_occurrence') { _deleteTodoOccurrenceOnly(t, scheduledDate); return; }
+  if (_isTodoRecurring(t)) {
+    // Moving the series itself would shift its weekday or day of month; closing the missed turn keeps the rhythm.
+    _createTodoOccurrenceRecord(t, action === 'done' ? 'late_completed' : 'skipped', now);
+    _advanceRecurringTodoOccurrence(t, scheduledDate);
+  } else if (action === 'done') {
+    t.done = true; t.done_at = now; t.completedAt = now; t.completed_at = now; t.status = 'late_completed'; t.updated_at = now;
+    try { _gcal.onTodoStateChanged(t); } catch (e) {}
+  } else if (action === 'skip') {
+    t.status = 'skipped'; t.skipped_at = now; t.archived = true; t.done = false; t.done_at = null; t.updated_at = now;
+  } else if (action === 'move_today') {
+    t.date_jalali = today; t.scheduled_date = today; t.scheduledDate = today; t.status = 'pending'; t.updated_at = now;
+  }
+}
+
+
 async function _resolveAllOverdueTodos(action) {
-  const items = _currentOverdueTodos();
-  if (!items.length) { closeModal(); return; }
-  const labels = { done:'انجام‌شده', skip:'رد کردن', delete_occurrence:'حذف' };
-  if (!await tpConfirm(`برای ${fa(items.length)} نوبت عقب‌افتاده عملیات «${labels[action] || action}» انجام شود؟`)) return;
-  items.slice().forEach(t => {
-    const scheduledDate = _todoScheduledDate(t);
-    if (action === 'done') {
-      if (_isTodoRecurring(t)) {
-        _createTodoOccurrenceRecord(t, 'late_completed', new Date().toISOString());
-        _advanceRecurringTodoOccurrence(t, scheduledDate);
-      } else {
-        t.done = true; t.done_at = new Date().toISOString(); t.completedAt = t.done_at; t.completed_at = t.done_at; t.status = 'late_completed'; t.updated_at = t.done_at;
-        try { _gcal.onTodoStateChanged(t); } catch (e) {}
-      }
-    } else if (action === 'skip') {
-      if (_isTodoRecurring(t)) {
-        _createTodoOccurrenceRecord(t, 'skipped', new Date().toISOString());
-        _advanceRecurringTodoOccurrence(t, scheduledDate);
-      } else {
-        t.status = 'skipped'; t.skipped_at = new Date().toISOString(); t.archived = true; t.done = false; t.done_at = null; t.updated_at = t.skipped_at;
-      }
-    } else if (action === 'delete_occurrence') {
-      _deleteTodoOccurrenceOnly(t, scheduledDate);
-    }
-  });
-  _save(); closeModal(); renderTodoList();
-  showToast('تعیین تکلیف گروهی انجام شد.', 'success');
+  const todayKey = _jalaliToday();
+  const picked = new Set(_tpOverdueBatch);
+  const listed = (_db.todos || []).filter(t => picked.has(String(t.id)) && _todoIsOverdue(t, todayKey));
+  const items = listed.filter(t => _todoCanEdit(t) || (action === 'done' && _todoCanComplete(t)));
+  if (!items.length) {
+    closeModal();
+    if (listed.length) showToast('برای تعیین تکلیف این کارها دسترسی نداری', 'error');
+    return;
+  }
+  const labels = { move_today:'بردن به امروز', done:'انجام‌شده', skip:'رد کردن', delete_occurrence:'حذف' };
+  if (!await tpConfirm(`برای ${fa(items.length)} نوبت عقب‌افتاده عملیات «${labels[action] || action}» انجام شود؟`, { danger: action === 'delete_occurrence' })) return;
+  const today = _todayJalaliStr();
+  items.slice().forEach(t => _resolveOverdueInBatch(t, action, today));
+  _tpOverdueBatch = [];
+  _save(); _syncToServer(); closeModal(); renderTodoList();
+  const left = listed.length - items.length;
+  showToast(left ? `انجام شد؛ ${fa(left)} کار به خاطر دسترسی تغییر نکرد.` : 'تعیین تکلیف گروهی انجام شد.', left ? 'warning' : 'success');
 }
 
 
@@ -7568,7 +7601,7 @@ function _updateQuickTodoPreview() {
   _renderQuickTodoTextSchedule(items);
   _tpCustomerSuggestRefresh();
   if (!items.length) {
-    if (!ta.value.trim()) { window._tpQuickPick = null; window._tpFreeDay = null; window._tpFreeTarget = null; }
+    if (!ta.value.trim()) { window._tpAiSplit = null; window._tpQuickPick = null; window._tpFreeDay = null; window._tpFreeTarget = null; }
     _quickTodoSyncForm([], ta, defaults);
     _updateQuickTodoGcalCount(0);
     render(ta.value.trim()
@@ -7631,7 +7664,7 @@ function _updateQuickTodoPreview() {
         ${(item.subtasks || []).length ? `<div class="tq-subs">☑ ${fa(item.subtasks.length)} ریزکار: ${item.subtasks.slice(0, 6).map(escapeHtml).join('، ')}${item.subtasks.length > 6 ? '، …' : ''}</div>` : ''}
         ${dateWarn}${warn}${slotHtml}${extra}
       </div>`;
-    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpQuickFreePickerHtml(live, defaults.assigneeId));
+    }).join('') + _tpQuickListToggleHtml(ta.value, live) + _tpAiSplitHtml(ta.value) + _tpQuickFreePickerHtml(live, defaults.assigneeId));
   return items;
 }
 
@@ -7822,6 +7855,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
   window._tpQuickPick = null;
   window._tpQuickRankOpen = false;
   window._tpQuickListMode = '';
+  window._tpAiSplit = null;
   window._tpFormOpen = false;
   window._tpCatTouched = null; // پیش‌فرض دسته تا _tpCatTouchInit اعمال نشود
   window._tpQuickInvitees = [];
@@ -7867,7 +7901,6 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         <textarea class="form-textarea" id="todo-quick" rows="2" oninput="_scheduleQuickTodoPreview(event)" onkeyup="_quickTodoCaretMoved()" onclick="_quickTodoCaretMoved()" autofocus aria-label="عنوان کار" placeholder="${escapeHtml(_tpQuickPlaceholder())}"></textarea>
         <button type="button" class="tp-quick-send" id="tp-quick-send" onmousedown="event.preventDefault()" onclick="saveTodo()" aria-label="ذخیره">✓ ذخیره</button>
       </div>
-      <div id="todo-ai-split" data-ai-text${_aiTextHidden()}><button type="button" class="btn btn-ghost btn-sm ai-visit-btn" onclick="splitTodosWithAi(this)">✨ کارهای این متن را جدا کن</button></div>
       <div id="tp-qhelp" class="tp-qhelp" hidden></div>
       <div id="todo-quick-preview"></div>
       ${_tpQuickOptsHtml()}
@@ -10374,7 +10407,17 @@ function _tpCustomerPickApply(t) {
 // یک‌جا نشان داده می‌شوند تا با یک دکمه student_id بگیرند.
 function _tpLinkCustomerCandidates() {
   if (typeof _sessCustomerNameMatcher !== 'function') return [];
-  const match = _sessCustomerNameMatcher();
+  // ۱۴۰۵/۱۰/۰۱: تطبیق اسم با همه‌ی مشتری‌ها برای هر عنوان کار گران است (هر رندر فهرست کارها ~۷۰ms)؛
+  // نتیجه‌ی هر عنوان تا وقتی فهرست مشتری‌ها عوض نشده (حداکثر ۶۰ ثانیه) روی خود تابع می‌ماند.
+  const st = _db.students || [];
+  const sig = st.length + '|' + (st.length ? String(st[st.length - 1]?.id) + String(st[0]?.id) : '');
+  let mc = _tpLinkCustomerCandidates._c;
+  if (!mc || mc.sig !== sig || Date.now() - mc.at > 60000) mc = _tpLinkCustomerCandidates._c = { sig, at: Date.now(), m: _sessCustomerNameMatcher(), map: new Map() };
+  const match = title => {
+    const k = String(title || '');
+    if (!mc.map.has(k)) mc.map.set(k, mc.m(k));
+    return mc.map.get(k);
+  };
   const out = [];
   (_db.todos || []).forEach(t => {
     if (!t || t.status === 'deleted' || t.deleted_at || t._deleted) return;
@@ -11273,7 +11316,7 @@ function _tpTodoCalYearHtml(y) {
         : '';
       sum = `<div class="tp-yr-sum">${cats || '<span class="tp-yr-none">کاری ثبت نشده</span>'}</div>${occHtml}`;
     }
-    months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter')_tpTodoCalPickMonth(${y},${m})">
+    months += `<div class="tp-yr-m${isCur ? ' is-cur' : ''}" role="button" tabindex="0" onclick="_tpTodoCalPickMonth(${y},${m})" onkeydown="if(event.key==='Enter'){_tpTodoCalPickMonth(${y},${m})}">
       <div class="tp-yr-mh"><b>${DateService.monthName(m)}</b>${total ? `<span>${fa(total)} کار</span>` : ''}</div>
       <div class="tp-yr-g">${cells}</div>
       ${sum}
@@ -11282,15 +11325,19 @@ function _tpTodoCalYearHtml(y) {
   return `<div class="tp-cal-year${_tpTodoCalDetail ? ' is-detail' : ''}">${months}</div>`;
 }
 
+function _tpTodoCalOptionsClick(event, menu) {
+  if (event.target.closest('button.tp-cal-option')) menu.open = false;
+}
+
 function _tpTodoCalOptionsHtml(mode) {
-  return `<details class="tp-cal-options" onclick="if(event.target.closest('button.tp-cal-option'))this.open=false">
+  return `<details class="tp-cal-options" onclick="_tpTodoCalOptionsClick(event,this)">
     <summary aria-label="گزینه‌های فهرست کارها" title="گزینه‌های فهرست کارها">⋯</summary>
     <div class="tp-cal-options-panel">
       <button type="button" class="tp-cal-option" onclick="_openTodoBulkForm(this)">ویرایش گروهی</button>
       <button type="button" class="tp-cal-option" onclick="openTodoArchive()">بایگانی کارها</button>
       <button type="button" class="tp-cal-option" onclick="_tpTodoCalAddOccasion()">افزودن مناسبت</button>
       <div class="tp-cal-option-divider"></div>
-      <button type="button" class="tp-cal-option" onclick="_tpSetTodaySort(_tpTodaySortMode() === 'time' ? 'rank' : 'time')" title="ترتیب لیست امروز">${_tpTodaySortMode() === 'time' ? 'مرتب‌سازی امروز بر اساس اولویت' : 'مرتب‌سازی امروز بر اساس ساعت'}</button>
+      <button type="button" class="tp-cal-option" onclick="_tpToggleTodaySort()" title="ترتیب لیست امروز">${_tpTodaySortMode() === 'time' ? 'مرتب‌سازی امروز بر اساس اولویت' : 'مرتب‌سازی امروز بر اساس ساعت'}</button>
       ${mode === 'week' ? '' : `<div class="tp-cal-option-divider"></div>
         ${mode === 'month' || mode === 'year' ? `<button type="button" class="tp-cal-option" onclick="_tpTodoCalToggleDetail()">${_tpTodoCalDetail ? 'نمای خلاصه' : 'نمای جزئیات'}</button>` : ''}
         <label class="tp-cal-option tp-cal-rep">نمایش کارهای تکراری<input type="checkbox" ${_tpTodoCalRepeats ? 'checked' : ''} onchange="_tpTodoCalToggleRepeats()"></label>`}
@@ -11512,8 +11559,10 @@ function _tpTodoDoneToggle(open) { _tpTodoLsSet('tp_todo_done_open', open ? '1' 
 
 // ۱۴۰۵/۰۹/۲۴: ترتیب لیست امروز — «اولویت» (شماره‌دارها اول) یا «ساعت» (همه به ترتیب زمان).
 function _tpTodaySortMode() { return _tpTodoLsGet('tp_todo_today_sort') === 'rank' ? 'rank' : 'time'; }
+function _tpToggleTodaySort() { _tpSetTodaySort(_tpTodaySortMode() === 'time' ? 'rank' : 'time'); }
 function _tpSetTodaySort(mode) { _tpTodoLsSet('tp_todo_today_sort', mode === 'time' ? 'time' : 'rank'); renderTodoList(); }
 // ردیف جمع‌شونده‌ی روتین‌های امروز: بسته که باشد، هر روتین یک تراشه با تیک سریع است؛ باز که باشد کارت‌های کامل.
+function _tpSaveRoutineOpen(open) { _tpTodoLsSet('tp_todo_routine_open', open ? '1' : '0'); }
 function _tpTodoRoutineGroupHtml(items, renderFn) {
   const open = _tpTodoLsGet('tp_todo_routine_open') === '1';
   const done = items.filter(t => t.done).length;
@@ -11523,7 +11572,7 @@ function _tpTodoRoutineGroupHtml(items, renderFn) {
       <span class="tp-rt-title">${escapeHtml(t.title || '')}</span>${t.time ? `<span class="tp-rt-time" dir="ltr">${escapeHtml(t.time)}</span>` : ''}
     </span>`).join('');
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
-  return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpTodoLsSet('tp_todo_routine_open', this.open ? '1' : '0')">
+  return `<details class="tp-routine-fold" ${open ? 'open' : ''} ontoggle="_tpSaveRoutineOpen(this.open)">
     <summary><span class="tp-rt-row"><span class="tp-rt-head">🔁 روتین‌ها <b>${fa(done)} از ${fa(items.length)}</b><span class="tp-rt-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></span><span class="tp-fold-chev" aria-hidden="true">▾</span></span>
       <span class="tp-rt-chips">${chips}</span></summary>
     <div class="tp-rt-body">${_todoRenderedListHtml(sorted, 'today-routine', renderFn)}</div>
@@ -11606,6 +11655,8 @@ function _tpQuickOptsHtml() {
   </div>`;
 }
 // دعوت همکار از همان پنجره‌ی «کار جدید» (۱۴۰۵/۰۹/۱۲): همکاران انتخاب‌شده بعد از ذخیره دعوت می‌شوند.
+function _tpSetQuickChecklist(on) { window._tpQuickChecklistOn = !!on; }
+
 function _tpQuickInviteBoxHtml() {
   const picked = window._tpQuickInvitees || [];
   const pickedKeys = new Set(picked.map(x => x.account_id || x.phone || x.email));
@@ -11622,7 +11673,7 @@ function _tpQuickInviteBoxHtml() {
   </div>` : '';
   const hasPartner = !!activeStaffId || picked.length > 0;
   const checklistHtml = hasPartner ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px;padding:6px 8px;border-radius:8px;background:rgba(124,106,247,.08);border:1px solid rgba(124,106,247,.22);font-size:11.5px">
-    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" ${window._tpQuickChecklistOn ? 'checked' : ''} onchange="window._tpQuickChecklistOn=this.checked"><span>📋 سوالات پایان کار هنگام تیک زدن</span></label>
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="checkbox" ${window._tpQuickChecklistOn ? 'checked' : ''} onchange="_tpSetQuickChecklist(this.checked)"><span>📋 سوالات پایان کار هنگام تیک زدن</span></label>
     ${!_isTeamGuest() ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-right:auto;font-size:11px;padding:2px 8px" onclick="_openCompletionChecklistEditor()">⚙️ تنظیم سوالات</button>` : ''}
   </div>` : '';
   return `<div class="tp-qo-invite-box">
@@ -11902,6 +11953,46 @@ function _tpQuickListToggleHtml(raw, live) {
   if (lines < 2 && !isList) return '';
   const opt = (mode, label, on) => `<button type="button" class="tp-ql-opt${on ? ' is-on' : ''}" onclick="_tpQuickSetListMode('${mode}')">${label}</button>`;
   return `<div class="tp-ql-toggle" role="group" aria-label="نحوه‌ی ثبت چند خط">${opt('list', '☑ یک کار با ریزکار', isList)}${opt('lines', '☰ هر خط یک کار', !isList)}</div>`;
+}
+// متن یک‌تکه چند کار دارد؟ فقط اقدام‌های خود کاربر شمرده می‌شود («زنگ بزنم»، «بفرستم»، یا بند تازه‌ای که با «ارسال …» شروع شود).
+// توضیح کار («جلسه درباره قیمت و قرارداد») و متن چندخطی شمرده نمی‌شود.
+function _tpActionCount(raw) {
+  const text = String(raw || '').trim();
+  if (!text || /[\n؛;]/.test(text)) return 0;
+  const edge = '(?![\\p{L}\\p{M}])';
+  const day = '(?:امروز|پس[\\s-]*فردا|فردا|جمعه|(?:پنج|چهار|سه|دو|یک)?\\s*شنبه|هفته\\s*(?:ی\\s*)?(?:آینده|بعد|دیگر|دیگه))';
+  const time = '(?:ساعت\\s*)?\\d{1,2}(?:[:.]\\d{2})?(?:\\s*(?:صبح|ظهر|عصر|شب))?|صبح|ظهر|عصر|شب';
+  const lead = new RegExp('^(?:\\s|(?:' + day + '|' + time + '|هم|یک|یه|باید)' + edge + ')+', 'u');
+  const noun = new RegExp('^(?:جلسه|تماس|زنگ|قرار|ارسال|پیگیری|خرید|پرداخت|واریز|تحویل|تهیه|تنظیم|بررسی|هماهنگی|ثبت|رفتن|گرفتن|فرستادن|نوشتن)' + edge, 'u');
+  const verb = /(?<![\p{L}\p{M}])(?:(?:بزن|بفرست|بخر|بگیر|ببر|بیار|بیاور|بساز|بنویس|بذار|بگذار|بپرداز|بکن|بر|بد|بده|کن)(?:م|یم)|(?:بزن|بفرست|بخر|بگیر|ببر|بیار|بساز|بنویس|بذار|بگذار|برو|بده|کن))(?![\p{L}\p{M}])/gu;
+  return _normalizeQuickTodoText(text)
+    .split(/[،,.!؟?]\s+|\s+(?:و|بعد|بعدش|بعدشم|سپس|همچنین)(?=\s)/u)
+    .reduce((sum, part) => {
+      const clause = String(part || '').replace(lead, '');
+      const verbs = clause.match(verb) || [];
+      // «برم نان بخرم» یک کار است.
+      const own = verbs.length > 1 ? verbs.filter(v => !/^(?:برم|بریم|برو)$/.test(v)) : verbs;
+      return sum + Math.max(own.length, noun.test(clause) ? 1 : 0);
+    }, 0);
+}
+function _tpAiSplitHtml(raw) {
+  let state = window._tpAiSplit;
+  const text = String(raw || '').trim();
+  if ((state?.step === 'busy' || state?.step === 'found') && state.text !== text) state = window._tpAiSplit = null;
+  const wrap = html => `<div class="tp-ai-split" data-ai-text${_aiTextHidden()}>${html}</div>`;
+  const link = (action, label) => `<button type="button" class="tp-ai-split-link" onclick="${action}">${label}</button>`;
+  if (state?.step === 'busy') return wrap('<span role="status">در حال جدا کردن…</span>');
+  if (state?.step === 'done') return wrap(link('_todoAiUndo()', '↩ برگشت به متن خودم'));
+  if (state?.step === 'found') {
+    return wrap(`<div class="tp-ai-split-box"><b>${fa(state.lines.length)} کار پیدا شد</b>
+      <ol>${state.lines.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>
+      ${state.newNumbers ? '<p>عددها را نگاه کن؛ یکی از آن‌ها دقیقاً مثل متن تو نیست.</p>' : ''}
+      <div class="tp-ai-split-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="_todoAiApply()">جدا کن</button><button type="button" class="btn btn-ghost btn-sm" onclick="_todoAiKeepOne()">همان یک کار بماند</button></div></div>`);
+  }
+  if (window._tpQuickListMode === 'list') return '';
+  const count = _tpActionCount(text);
+  if (count < 2 || (state?.step === 'one' && count <= state.count)) return '';
+  return wrap(`<span>چند کار نوشتی؟</span> ${link('splitTodosWithAi()', 'جداشان کن')}`);
 }
 function _tpQuickSetListMode(mode) {
   window._tpQuickListMode = mode === 'list' || mode === 'lines' ? mode : '';
