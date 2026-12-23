@@ -6178,6 +6178,7 @@ async function openMigrationWizardModal() {
     <p class="mig-intro">در حدود ۵ دقیقه اطلاعات فعلی‌ات را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا پایان همین نشست با «↩ برگرداندن آخرین ورود» قابل بازگشت است.</p>
     ${_migrationUndoBannerHtml()}
     ${_canImportFinance() ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اختیاری سوابق ماهانه و هزینه‌های گذشته</button></p>' : ''}
+    ${!_teamAccessSession() && done.catalog ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryImport()">📅 ورود اختیاری فروش سال گذشته، برای پیشنهاد خرید فصلی</button></p>' : ''}
     <ol class="mig-steps">
       ${step(1, 'catalog', '📦 کالاها، قیمت‌ها و موجودی اول دوره', `
         <ol class="mig-guide">
@@ -6216,6 +6217,270 @@ async function openMigrationWizardModal() {
     { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
     { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
   ]);
+}
+
+// ── ورود فروش سال گذشته (جمع ماهانه هر کالا) برای اثر فصل در «خرید با بودجه» ──
+// فقط تعداد ماهانه ذخیره می‌شود؛ در فروش، درآمد، موجودی و گزارش‌ها هیچ اثری ندارد.
+const SALES_HISTORY_FIELDS = [
+  ['date', 'تاریخ فروش'], ['name', 'نام کالا'], ['sku', 'کد کالا'], ['barcode', 'بارکد'], ['qty', 'تعداد / مقدار'], ['kind', 'نوع سند (فروش/برگشت)'],
+];
+const SALES_HISTORY_MONTHS = 36;
+let _salesHistoryRaw = [];
+let _salesHistoryHeader = -1;
+let _salesHistoryMap = null;
+let _salesHistoryResult = null;
+
+function _salesHistoryHeaderMap(row) {
+  const cells = (row || []).map(c => String(c == null ? '' : c).replace(/[\u200c\u200d]/g, ' ').replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
+  const rules = [
+    ['date', c => /(تاریخ|date)/.test(c) && !/(سررسید|انقضا|تولید|تحویل|due|expir)/.test(c)],
+    ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
+    ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|مشتری|طرف|شخص|خریدار|فاکتور|سند|انبار|ملی|customer|invoice)/.test(c)],
+    ['qty', c => /(^تعداد|^مقدار|^qty|quantity)/.test(c) && !/(ردیف|قلم|اقلام|فاکتور|برگشت|موجودی)/.test(c)],
+    ['kind', c => /(^نوع|عملیات|^type|kind)/.test(c)],
+    ['name', c => (/(کالا|محصول|خدمت|product|item|goods)/.test(c) || /^(نام|عنوان|شرح|name|title)$/.test(c)) && !/(گروه|دسته|قیمت|مبلغ|واحد|group|price|unit)/.test(c)],
+  ];
+  const map = { date: -1, name: -1, sku: -1, barcode: -1, qty: -1, kind: -1 };
+  cells.forEach((c, i) => {
+    if (!c) return;
+    const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
+    if (hit) map[hit[0]] = i;
+  });
+  return _salesHistoryMapReady(map) ? map : null;
+}
+
+function _salesHistoryMapReady(map) {
+  return !!map && map.date >= 0 && map.qty >= 0 && (map.name >= 0 || map.sku >= 0 || map.barcode >= 0);
+}
+
+// تاریخ شمسی یا میلادی، با سال دو یا چهار رقمی، ۸ رقم پشت هم، یا تاریخ خود اکسل. خروجی: 1404/07/12 یا ''.
+function _salesHistoryDate(value) {
+  if (typeof value === 'number' && value > 30000 && value < 60000) value = new Date(Date.UTC(1899, 11, 30) + Math.floor(value) * 86400000 + 43200000);
+  let y, m, d;
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return '';
+    // کتابخانه اکسل گاهی چند ثانیه کمتر از نیمه‌شب می‌دهد؛ یک ساعت جلو می‌رود تا روز عوض نشود.
+    const local = new Date(value.getTime() + 3600000);
+    [y, m, d] = [local.getFullYear(), local.getMonth() + 1, local.getDate()];
+  } else {
+    const text = _skuKey(String(value ?? '').trim().split(/[\sT]+/)[0]);
+    const compact = text.match(/^(1[34]\d{2}|20\d{2})(\d{2})(\d{2})$/);
+    const parts = compact || text.match(/^(\d{1,4})[/\-.](\d{1,2})[/\-.](\d{1,4})$/);
+    if (!parts) return '';
+    [y, m, d] = parts.slice(1).map(Number);
+    if (parts[3].length === 4) [y, d] = [d, y];
+    else if (parts[1].length <= 2) y += y >= 90 ? 1300 : 1400;
+  }
+  if (y >= 1900) [y, m, d] = gregorianToJalali(y, m, d);
+  if (y < 1300 || y > 1500 || m < 1 || m > 12 || d < 1 || d > (m <= 6 ? 31 : 30)) return '';
+  return [y, String(m).padStart(2, '0'), String(d).padStart(2, '0')].join('/');
+}
+
+function _salesHistoryFindHeader(matrix) {
+  for (let i = 0; i < Math.min(20, matrix.length); i++) {
+    if (Array.isArray(matrix[i]) && _salesHistoryHeaderMap(matrix[i])) return i;
+  }
+  return -1;
+}
+
+// matrix: ردیف‌های برگه؛ header: شماره ردیف عنوان‌ها (‎-1 یعنی ندارد).
+function _salesHistoryParse(matrix, { map, header = -1, types = [], today = '' } = {}) {
+  const out = { products: new Map(), unknown: new Map(), rows: 0, used: 0, badDate: 0, badQty: 0, otherDocs: 0, outOfRange: 0, from: '', to: '' };
+  if (!_salesHistoryMapReady(map)) return out;
+  const byCode = new Map();
+  const byName = new Map();
+  for (const pt of types) {
+    if (!pt) continue;
+    const code = _skuKey(pt.sku);
+    if (code) byCode.set(code, pt);
+    const name = _serviceMergeKey(pt.label);
+    if (name && !byName.has(name)) byName.set(name, pt);
+  }
+  const [ty, tm, td] = String(today).split('/').map(Number);
+  const oldest = ty ? [ty - SALES_HISTORY_MONTHS / 12, String(tm).padStart(2, '0'), String(td).padStart(2, '0')].join('/') : '';
+  const cell = (row, key) => (map[key] >= 0 ? row[map[key]] : '');
+  matrix.slice(header + 1).forEach(row => {
+    if (!Array.isArray(row) || !row.some(c => String(c ?? '').trim())) return;
+    const name = String(cell(row, 'name') ?? '').replace(/\s+/g, ' ').trim();
+    const codes = [_skuKey(cell(row, 'barcode')), _skuKey(cell(row, 'sku'))].filter(Boolean);
+    // ردیف «جمع» و زیرعنوان‌ها کالا ندارند
+    if (!name && !codes.length) return;
+    out.rows++;
+    const date = _salesHistoryDate(cell(row, 'date'));
+    if (!date) { out.badDate++; return; }
+    const kind = String(cell(row, 'kind') ?? '');
+    const isReturn = /(برگشت|مرجوع|return)/i.test(kind);
+    if (/(خرید|رسید|ورود|purchase|buy)/i.test(kind) && !(isReturn && /فروش/.test(kind))) { out.otherDocs++; return; }
+    let qty = _stockParseQty(cell(row, 'qty'));
+    if (!Number.isFinite(qty) || !qty) { out.badQty++; return; }
+    if (isReturn) qty = -Math.abs(qty);
+    if ((today && date > today) || (oldest && date < oldest)) { out.outOfRange++; return; }
+    if (!out.from || date < out.from) out.from = date;
+    if (!out.to || date > out.to) out.to = date;
+    const pt = codes.map(code => byCode.get(code)).find(Boolean) || byName.get(_serviceMergeKey(name));
+    if (!pt) {
+      const label = name || codes[0];
+      out.unknown.set(label, (out.unknown.get(label) || 0) + 1);
+      return;
+    }
+    out.used++;
+    const id = String(pt.id);
+    if (!out.products.has(id)) out.products.set(id, { type_id: pt.id, label: pt.label || '', months: {} });
+    const months = out.products.get(id).months;
+    const month = date.slice(0, 7);
+    months[month] = _stockQty((months[month] || 0) + qty);
+  });
+  for (const product of out.products.values()) {
+    for (const month of Object.keys(product.months)) if (!(product.months[month] > 0)) delete product.months[month];
+  }
+  return out;
+}
+
+// ورود دوباره همان فایل چیزی را دوبرابر نمی‌کند: ماه‌های فایل جایگزین می‌شوند، نه جمع.
+// ماه ناقص اول یا آخر فایل، عدد کامل‌تر قبلی را کم نمی‌کند.
+function _salesHistoryMerge(existing, parsed, now) {
+  const rows = new Map((existing || []).filter(row => row?.id != null).map(row => [String(row.id), row]));
+  const edges = [parsed.from.slice(0, 7), parsed.to.slice(0, 7)];
+  const changed = [];
+  for (const product of parsed.products.values()) {
+    const id = 'sh' + product.type_id;
+    const old = rows.get(id);
+    const months = { ...(old?.months || {}) };
+    for (const [month, qty] of Object.entries(product.months)) {
+      months[month] = edges.includes(month) ? Math.max(qty, Number(months[month]) || 0) : qty;
+    }
+    changed.push({ id, type_id: product.type_id, months,
+      from: old?.from && old.from < parsed.from ? old.from : parsed.from,
+      to: old?.to && old.to > parsed.to ? old.to : parsed.to, updated_at: now });
+  }
+  changed.forEach(row => rows.set(row.id, row));
+  return { rows: [...rows.values()], changed: changed.length };
+}
+
+function _salesHistorySummary() {
+  const rows = (_db.sales_history || []).filter(row => Object.keys(row?.months || {}).length);
+  return { count: rows.length, from: rows.map(r => r.from).filter(Boolean).sort()[0] || '', to: rows.map(r => r.to).filter(Boolean).sort().at(-1) || '' };
+}
+
+async function openSalesHistoryImport() {
+  if (_teamAccessSession()) { showToast('ورود فروش گذشته فقط با حساب مدیر ممکن است', 'error'); return; }
+  let ready = false;
+  try { await _ensureDocumentParts(['package_types']); ready = await _ensureSalesHistory(); } catch (e) { /* پیام پایین */ }
+  if (!ready) { showToast('داده‌ها کامل نرسیده است. اینترنت را بررسی کن و دوباره بزن.', 'error'); return; }
+  _salesHistoryRaw = []; _salesHistoryHeader = -1; _salesHistoryMap = null; _salesHistoryResult = null;
+  const now = _salesHistorySummary();
+  openModal('📅 ورود فروش سال گذشته', `
+    <p class="reorder-intro">با این فایل، «🎯 خرید با بودجه» می‌فهمد هر کالا پارسال در همین روزها چقدر فروش رفته. فقط جمع ماهانه هر کالا نگه داشته می‌شود و در فروش، درآمد، موجودی و گزارش‌ها اثری ندارد.</p>
+    <div class="svc-import-steps">
+      <div><b>۱.</b> در نرم‌افزار قبلی گزارش <b>ریز فروش کالا</b> را برای یک سال یا بیشتر بگیر و خروجی اکسل بده.</div>
+      <div><b>۲.</b> فایل باید برای هر فروش یک ردیف با <b>تاریخ، نام یا کد کالا و تعداد</b> داشته باشد. ستون‌های دیگر نادیده گرفته می‌شوند.</div>
+      <div><b>۳.</b> کالاها باید از قبل در «کالا و خدمات» باشند تا شناخته شوند.</div>
+    </div>
+    ${now.count ? `<div class="sup-undo-banner"><span>الان فروش ${fa(now.count)} کالا از ${fa(now.from)} تا ${fa(now.to)} ثبت است. ورود تازه، همان ماه‌ها را جایگزین می‌کند.</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="clearSalesHistory()">🗑 پاک کردن</button></div>` : ''}
+    <div class="mig-actions" style="margin:10px 0">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="downloadSalesHistoryTemplate()">⬇ فایل نمونه</button>
+      <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
+        <input type="file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importSalesHistoryFile(this)">
+      </label>
+    </div>
+    <div id="sales-history-preview" role="status"></div>
+  `, [
+    { label: 'ذخیره', cls: 'btn-primary', action: 'applySalesHistoryImport()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function downloadSalesHistoryTemplate() {
+  try {
+    const X = await loadXlsxLibrary();
+    const wb = X.utils.book_new();
+    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([
+      ['تاریخ', 'کد کالا', 'نام کالا', 'تعداد', 'نوع'],
+      ['1404/07/12', 'A-101', 'شامپو تقویتی', 3, 'فروش'],
+      ['1404/07/15', 'A-101', 'شامپو تقویتی', 1, 'برگشت از فروش'],
+    ]), 'ریز فروش');
+    X.writeFile(wb, 'نمونه-فروش-سال-گذشته.xlsx');
+  } catch (e) { showToast('ساخت فایل نمونه ممکن نشد', 'error'); }
+}
+
+async function importSalesHistoryFile(input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const box = document.getElementById('sales-history-preview');
+  if (file.size > 25 * 1024 * 1024) { showToast('فایل بزرگ‌تر از ۲۵ مگابایت است؛ گزارش را در چند بازه بگیر', 'error'); input.value = ''; return; }
+  if (box) box.innerHTML = '<p class="reorder-intro">در حال خواندن فایل…</p>';
+  try {
+    const X = await loadXlsxLibrary();
+    const wb = /\.csv$/i.test(file.name)
+      ? X.read(await file.text(), { type: 'string', raw: true })
+      : X.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    const sheets = wb.SheetNames.map(name => X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '', blankrows: false }));
+    _salesHistoryRaw = sheets.find(rows => _salesHistoryFindHeader(rows) >= 0) || sheets.sort((a, b) => b.length - a.length)[0] || [];
+    _salesHistoryHeader = _salesHistoryFindHeader(_salesHistoryRaw);
+    _salesHistoryMap = _salesHistoryHeader >= 0 ? _salesHistoryHeaderMap(_salesHistoryRaw[_salesHistoryHeader]) : null;
+    _refreshSalesHistoryPreview();
+  } catch (e) {
+    if (box) box.innerHTML = '';
+    showToast('خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
+  } finally { input.value = ''; }
+}
+
+function _salesHistorySetMap(col, field) {
+  _salesHistoryMap = _importMapSet(_salesHistoryMap || { date: -1, name: -1, sku: -1, barcode: -1, qty: -1, kind: -1 }, col, field);
+  _refreshSalesHistoryPreview();
+}
+
+function _refreshSalesHistoryPreview() {
+  const box = document.getElementById('sales-history-preview');
+  if (!box) return;
+  if (!_salesHistoryRaw.length) { box.innerHTML = '<div class="empty">فایل خالی است</div>'; return; }
+  const r = _salesHistoryResult = _salesHistoryParse(_salesHistoryRaw, {
+    map: _salesHistoryMap, header: _salesHistoryHeader, types: _db.package_types || [], today: _formatJalali(..._todayJalali()),
+  });
+  const detected = _salesHistoryHeader >= 0;
+  const mapping = _importMappingHtml(_importColumnHeaders(_salesHistoryRaw.slice(Math.max(0, _salesHistoryHeader)), detected), _salesHistoryMap || {}, SALES_HISTORY_FIELDS, '_salesHistorySetMap');
+  if (!_salesHistoryMapReady(_salesHistoryMap)) {
+    box.innerHTML = `${mapping}<div class="empty">ستون تاریخ، تعداد و نام یا کد کالا را مشخص کن.</div>`;
+    return;
+  }
+  const dropped = [[r.badDate, 'تاریخ خوانده نشد'], [r.badQty, 'تعداد ندارد'], [r.otherDocs, 'سند خرید بود'], [r.outOfRange, `آینده یا قدیمی‌تر از ${fa(SALES_HISTORY_MONTHS / 12)} سال`]].filter(([n]) => n);
+  const unknown = [...r.unknown].sort((a, b) => b[1] - a[1]);
+  const top = [...r.products.values()].map(p => ({ ...p, total: _stockQty(Object.values(p.months).reduce((a, b) => a + b, 0)) })).sort((a, b) => b.total - a.total);
+  box.innerHTML = `${mapping}
+    <div class="pi-totals">
+      <div><span>کالای شناخته‌شده</span><strong>${fa(top.length)}</strong><small>${fa(r.used)} ردیف از ${fa(r.rows)}</small></div>
+      <div><span>بازه فایل</span><strong>${r.from ? fa(r.from) : '—'}</strong><small>${r.to ? `تا ${fa(r.to)}` : ''}</small></div>
+      <div><span>کالای ناشناس</span><strong>${fa(unknown.length)}</strong><small>وارد نمی‌شود</small></div>
+    </div>
+    ${dropped.length ? `<p class="reorder-intro">⚠️ وارد نمی‌شود: ${dropped.map(([n, text]) => `${fa(n)} ردیف (${text})`).join('، ')}</p>` : ''}
+    ${top.length ? `<details class="budget-buy-skip" open><summary>پرفروش‌ها در فایل؛ یک نگاه کن که درست خوانده شده باشد</summary>${top.slice(0, 8).map(p =>
+      `<div class="budget-buy-skip-row"><span>${escapeHtml(p.label)}</span><small>${fa(p.total)} در ${fa(Object.keys(p.months).length)} ماه</small></div>`).join('')}</details>` : ''}
+    ${unknown.length ? `<details class="budget-buy-skip"><summary>کالاهایی که در «کالا و خدمات» پیدا نشد (${fa(unknown.length)})</summary>${unknown.slice(0, 50).map(([label, n]) =>
+      `<div class="budget-buy-skip-row"><span>${escapeHtml(label)}</span><small>${fa(n)} ردیف</small></div>`).join('')}${unknown.length > 50 ? `<p class="reorder-intro">و ${fa(unknown.length - 50)} کالای دیگر</p>` : ''}</details>` : ''}`;
+}
+
+async function applySalesHistoryImport() {
+  if (_teamAccessSession()) return;
+  const parsed = _salesHistoryResult;
+  if (!parsed?.products.size) { showToast(_salesHistoryRaw.length ? 'هیچ کالایی از فایل شناخته نشد' : 'اول فایل را انتخاب کن', 'error'); return; }
+  const { rows, changed } = _salesHistoryMerge(_db.sales_history, parsed, new Date().toISOString());
+  _db.sales_history = rows;
+  _salesHistoryResult = null;
+  _save(true, { urgent: true });
+  closeModal();
+  showToast(`فروش گذشته ${fa(changed)} کالا ثبت شد ✓`, 'success');
+}
+
+async function clearSalesHistory() {
+  if (_teamAccessSession()) return;
+  if (!await tpConfirm('فروش‌های واردشده سال گذشته پاک شود؟ فروش‌ها و موجودی خود تیم‌پالس دست نمی‌خورد.')) return;
+  // ردیف خالی می‌ماند (نه حذف) تا دستگاهی که نسخه قبلی را دارد، آن را برنگرداند.
+  const now = new Date().toISOString();
+  _db.sales_history = (_db.sales_history || []).map(row => ({ id: row.id, type_id: row.type_id, months: {}, from: '', to: '', updated_at: now }));
+  _save(true, { urgent: true });
+  closeModal();
+  showToast('فروش‌های واردشده پاک شد', 'success');
 }
 
 // ── ورود اکسل اشخاص با مانده اول دوره ────────────────────────────────
