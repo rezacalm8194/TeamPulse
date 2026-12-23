@@ -9,7 +9,7 @@ const suppliers = readFileSync(resolve(root, 'app-suppliers.js'), 'utf8');
 const app = readFileSync(resolve(root, 'app.js'), 'utf8');
 const css = readFileSync(resolve(root, 'app.css'), 'utf8');
 function client(overrides = {}) {
-  const runtime = vm.createContext({ window: {}, ...overrides });
+  const runtime = vm.createContext({ window: {}, _tpOncePerForm: save => save, ...overrides });
   for (const name of ['enDigits', 'escapeHtml', '_pkgTypeUnitKind', '_pkgTypeUnitLabel']) {
     const source = app.match(new RegExp(`^function ${name}\\(.*?(?:\\n\\}|\\}\\r?$)`, 'ms'))[0];
     vm.runInContext(source, runtime);
