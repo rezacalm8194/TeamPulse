@@ -34,8 +34,7 @@ function jalaliToGregorian(jy, jm, jd) {
   }
   gy += 4 * div(days, 1461);
   days = mod(days, 1461);
-  gy += div(days - 1, 365);
-  if (days > 365) days = mod(days - 1, 365);
+  if (days > 365) { gy += div(days - 1, 365); days = mod(days - 1, 365); }
   let gd = days + 1;
   const sal_a = [0,31, ((gy%4===0 && gy%100!==0)||gy%400===0) ? 29 : 28, 31,30,31,30,31,31,30,31,30,31];
   let gm = 0;
