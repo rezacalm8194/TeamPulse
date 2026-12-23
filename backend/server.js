@@ -13,7 +13,7 @@ require('./utils/jwt');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { limiter, failedTriesLimiter } = require('./utils/rateLimits');
 const { randomUUID } = require('crypto');
 const db = require('./config/database');
 const { logger, classifySyncOutcome } = require('./utils/logger');
@@ -164,73 +164,35 @@ app.use((err, req, res, next) => {
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(sanitizeServerErrors);
-const authLoginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+const authLoginLimiter = failedTriesLimiter({
   max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_login_attempts' },
+  error: 'too_many_login_attempts',
+  skip: req => req.path === '/phone/request',
 });
-const authRegisterLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_register_attempts' },
-});
-const adminLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_admin_requests' },
-});
-const backupLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_backup_requests' },
-});
-const speechLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 60,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_speech_requests' },
-});
-const aiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+// Asking for a code sends an SMS, so every request counts, not only failed ones.
+const loginCodeLimiter = limiter({ max: 20, error: 'too_many_login_attempts' });
+const authRegisterLimiter = limiter({ max: 20, error: 'too_many_register_attempts' });
+const adminLimiter = limiter({ max: 300, error: 'too_many_admin_requests' });
+const backupLimiter = limiter({ minutes: 60, max: 30, error: 'too_many_backup_requests' });
+const speechLimiter = limiter({ max: 60, error: 'too_many_speech_requests' });
+const aiLimiter = limiter({
   max: 120,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_ai_requests' },
+  error: 'too_many_ai_requests',
   // پرسیدن نتیجه کار پس‌زمینه، درخواست تازه به هوش مصنوعی نیست.
   skip: req => req.method === 'GET' && req.path.startsWith('/jobs/'),
 });
-const baleInvoiceLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_invoice_requests' },
-});
-const authForgotLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 8,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'too_many_reset_attempts' },
-});
+const baleInvoiceLimiter = limiter({ max: 20, error: 'too_many_invoice_requests' });
+const authForgotLimiter = limiter({ max: 8, error: 'too_many_reset_attempts' });
+app.use('/api/auth/login/phone/request', loginCodeLimiter);
 app.use('/api/auth/login', authLoginLimiter);
 app.use('/api/auth/register', authRegisterLimiter);
 app.use('/api/auth/forgot-password', authForgotLimiter);
-app.use('/api/auth/google', rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'too_many_login_attempts' } }));
-app.use('/api/auth/refresh', rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: { error: 'too_many_refresh' } }));
+app.use('/api/auth/google', failedTriesLimiter({ max: 30, error: 'too_many_login_attempts' }));
+app.use('/api/auth/refresh', failedTriesLimiter({ max: 60, error: 'too_many_refresh' }));
 app.post('/api/bale/payment-requests', baleInvoiceLimiter);
 app.post('/api/wallet/bale-topup', baleInvoiceLimiter);
 app.use('/api/', noStoreApi);
-app.use('/api/', rateLimit({ windowMs: 15 * 60 * 1000, max: 2000 }));
+app.use('/api/', limiter({ max: 2000, standardHeaders: false, legacyHeaders: true }));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/clients', require('./routes/clients'));
 app.use('/api/staff', require('./routes/staff'));
@@ -272,7 +234,8 @@ app.get('/api/health', (req, res) => res.json({
   version: '1.0.0',
   client_asset: _clientAssetFromAppJs(),
   capabilities: { workspaces: true },
-  ...(staging ? { environment: 'staging' } : {}),
+  // seen_ip: the address the limits use; it should be the visitor's own, not a proxy's.
+  ...(staging ? { environment: 'staging', seen_ip: req.ip } : {}),
 }));
 app.get('/share/:token', require('./routes/share').serveShare);
 if (!staging) app.get('/pay/bale/:id', require('./routes/bale').servePayPage);
