@@ -6821,6 +6821,14 @@ body { top: 0 !important; }
    می‌شود و safe-area پایین دارد؛ ارتفاع مودال منهای safe-area بالا.
    حالت «کیبورد باز» (body.modal-keyboard-open) دست نخورده است. */
 body.modal-open #pwa-install-banner { display: none !important; }
+/* Reminders wait while a form is open, and only one of them shows at a time. */
+body.modal-open #tp-phone-nudge,
+body.modal-open #laptop-push-banner,
+#laptop-push-banner ~ #tp-phone-nudge,
+#tp-phone-nudge ~ #laptop-push-banner { display: none !important; }
+.first-customer { max-width: 380px; margin-inline: auto; line-height: 1.9; }
+.first-customer strong { display: block; font-size: 15px; color: var(--text); margin-block-end: 4px; }
+.first-customer-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-block-start: 14px; }
 
 @media (max-width: 768px) {
   /* وقتی کیبورد بسته است overlay را با inset:0 به خود صفحه می‌چسبانیم، نه به --modal-vh
