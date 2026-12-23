@@ -161,3 +161,20 @@ test('customer follow-ups split by Jalali due date', () => {
   assert.equal(followupBucket('1405/09/24'), 'future');
   assert.equal(followupBucket(''), '');
 });
+
+test('a new category or status typed in the form is trimmed, saved and selected', async () => {
+  const saved = [];
+  const select = { options: [{ value: 'شخصی' }], value: 'شخصی', appendChild(option) { this.options.push(option); } };
+  const lists = { archiveCategoryOptions: ['شخصی'], archiveStatusOptions: [] };
+  const run = typed => loadFunction('addArchiveComboOption', {
+    ...lists, tpPrompt: async () => typed, showToast() {},
+    document: { getElementById: () => select, createElement: () => ({}) },
+    window: { api: { students: { addArchiveOption: async payload => saved.push(payload.value) } } },
+  })('category', 'ar-category');
+  await run('  شرکتی ');
+  assert.deepEqual(saved, ['شرکتی']);
+  assert.equal(select.value, 'شرکتی');
+  assert.deepEqual(lists.archiveCategoryOptions, ['شخصی', 'شرکتی']);
+  await run(null);
+  assert.equal(saved.length, 1);
+});
