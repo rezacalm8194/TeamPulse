@@ -180,3 +180,23 @@ test('the server refuses a teammate who asks for the shifts of somebody else', a
   assert.equal(await send('overview', '1'), 400);
   assert.deepEqual((await send('list', '1')).rows, []);
 });
+
+test('my page asks for the task list itself and repaints when it arrives', async () => {
+  const file = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../app-extra.js'), 'utf8').replace(/\r\n/g, '\n');
+  const start = file.indexOf('async function _loadMyPageTodos(');
+  const source = file.slice(start, file.indexOf('\n}', start) + 2);
+  const run = async arrives => {
+    const log = [];
+    let loaded = false;
+    const page = {};
+    await new Function('_teamCan', '_tpPartLoaded', '_loadTodoPage', '_paintMyPage', '_myPage', 'currentPage', 'setTimeout',
+      source + '\nreturn _loadMyPageTodos(_myPage);')(
+      () => true, () => loaded, async (archived, options) => { log.push(options.reset); loaded = arrives; },
+      () => log.push('paint'), page, 'my-page', resolve => resolve());
+    return { log, page };
+  };
+  assert.deepEqual((await run(true)).log, [true, 'paint']);
+  const failed = await run(false);
+  assert.equal(failed.page.todosFailed, true);
+  assert.equal(failed.log.at(-1), 'paint');
+});

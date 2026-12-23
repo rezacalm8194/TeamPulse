@@ -1583,7 +1583,7 @@ async function _renderSuppliersCatalogTab(search) {
       <input class="form-input sup-cat-add-name" id="svc-cat-new-label" placeholder="نام کالا یا خدمت (مثلاً: طراحی سایت، کوچینگ، قطعه…)">
       <input class="form-input sup-cat-add-cat" id="svc-cat-new-category" list="sup-cat-categories-list" maxlength="40" placeholder="دسته‌بندی (اختیاری)">
       <div class="service-price-amount sup-cat-add-price">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="number" min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
       </div>
       <div class="sup-cat-add-kind">
         ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
@@ -1680,7 +1680,7 @@ async function _renderSuppliersCatalogTab(search) {
         customOnchange: `saveServiceProductUnit(${pt.id}, this)`,
       })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" type="number" min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
@@ -1936,11 +1936,11 @@ function _supplierPurchaseItemRowHtml(item, idx) {
     </div>
     <div class="form-group">
       <label class="form-label">تعداد <span class="sp-item-unit">${unit ? `(${escapeHtml(unit)})` : ''}</span></label>
-      <input class="form-input sp-item-qty" type="number" min="0" step="any" value="${it.qty != null ? Number(it.qty) : 1}" oninput="_recalcSupplierPurchaseTotal()">
+      <input class="form-input sp-item-qty" type="text" inputmode="decimal" data-num min="0" step="any" value="${it.qty != null ? Number(it.qty) : 1}" oninput="_recalcSupplierPurchaseTotal()">
     </div>
     <div class="form-group">
       <label class="form-label">قیمت واحد</label>
-      <input class="form-input sp-item-price amount-input" type="number" min="0" value="${Number(it.unit_price) || ''}" oninput="_recalcSupplierPurchaseTotal()">
+      <input class="form-input sp-item-price amount-input" type="text" inputmode="decimal" data-num min="0" value="${Number(it.unit_price) || ''}" oninput="_recalcSupplierPurchaseTotal()">
     </div>
     <div class="form-group" style="display:flex;align-items:flex-end">
       <button type="button" class="btn btn-danger btn-sm" onclick="_removeSupplierPurchaseItemRow(${idx})">حذف ردیف</button>
@@ -2163,7 +2163,7 @@ async function openSupplierPurchaseModal(supplierId, purchaseId, preset = null) 
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ کل</label>
-        <input class="form-input amount-input" id="sp-total" type="number" value="${total || ''}" oninput="_recalcSupplierPurchaseTotal()">
+        <input class="form-input amount-input" id="sp-total" type="text" inputmode="decimal" data-num value="${total || ''}" oninput="_recalcSupplierPurchaseTotal()">
         <p style="font-size:11px;color:var(--text3);margin:4px 0 0">جمع محاسبه‌شده: <strong id="sp-total-display">${fmt(total)}</strong></p>
         <div id="sp-total-words" class="tp-amount-words">${escapeHtml(totalWordsInit)}</div>
       </div>
@@ -2833,7 +2833,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
       </div>
       <div class="form-group">
         <label class="form-label">مبلغ *</label>
-        <input class="form-input amount-input" id="spay-amount" type="number" ${prefill ? 'data-user-edited="1"' : ''} value="${amountValue}">
+        <input class="form-input amount-input" id="spay-amount" type="text" inputmode="decimal" data-num ${prefill ? 'data-user-edited="1"' : ''} value="${amountValue ?? ''}">
         ${sum.balance > 0 ? `<p style="font-size:11px;color:var(--text3);margin:4px 0 0">بدهی فعلی: ${balanceHtml(sum.balance, true)}</p>` : ''}
       </div>
       <div class="form-group">
@@ -3350,9 +3350,9 @@ function openStockAdjustModal(typeId, mode) {
         ${opt('opening', 'موجودی اول دوره')}${opt('count', 'انبارگردانی (شمارش واقعی)')}${opt('in', 'افزایش دستی (+)')}${opt('out', 'کاهش / ضایعات (−)')}
       </select></div>
     <div class="form-group"><label class="form-label" for="stock-adj-qty" id="stock-adj-qty-label">تعداد (${unit})</label>
-      <input class="form-input" id="stock-adj-qty" type="number" step="any" min="0" inputmode="decimal" placeholder="مثلاً ۱۲ یا ۱٫۵"></div>
+      <input class="form-input" id="stock-adj-qty" type="text" data-num step="any" min="0" inputmode="decimal" placeholder="مثلاً ۱۲ یا ۱٫۵"></div>
     <div class="form-group"><label class="form-label" for="stock-adj-min">هشدار رو به اتمام (نقطه سفارش، اختیاری)</label>
-      <input class="form-input" id="stock-adj-min" type="number" step="any" min="0" inputmode="decimal" value="${pt.min_stock ? escapeHtml(String(pt.min_stock)) : ''}" placeholder="مثلاً ۵"></div>
+      <input class="form-input" id="stock-adj-min" type="text" data-num step="any" min="0" inputmode="decimal" value="${pt.min_stock ? escapeHtml(String(pt.min_stock)) : ''}" placeholder="مثلاً ۵"></div>
     <div class="form-group"><label class="form-label" for="stock-adj-note">یادداشت (اختیاری)</label>
       <input class="form-input" id="stock-adj-note" maxlength="200" placeholder="مثلاً: شکستگی هنگام حمل"></div>
     <p class="stock-adjust-hint" id="stock-adj-hint"></p>
@@ -3607,7 +3607,7 @@ async function openLowStockReorderModal() {
           <div class="reorder-item-main"><span class="reorder-item-name">${escapeHtml(it.name)}</span>
             <small>${pt ? _stockBadgeHtml(pt) : ''}${it.min ? ` · نقطه سفارش ${fa(it.min)}` : ''}${canFinance && it.unit_price ? ` · آخرین خرید ${fmt(it.unit_price)}` : ''}</small></div>
           <label class="reorder-qty"><span>سفارش</span>
-            <input class="form-input" type="number" min="0" step="any" inputmode="decimal" data-ro-group="${gi}" data-ro-item="${ii}" value="${it.qty}"></label>
+            <input class="form-input" type="text" data-num min="0" step="any" inputmode="decimal" data-ro-group="${gi}" data-ro-item="${ii}" value="${it.qty ?? ''}"></label>
         </div>`;
       }).join('')}</div>
     </section>`).join('')}
@@ -3636,7 +3636,7 @@ function openBulkStocktakeModal() {
     <input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام یا کد کالا…" oninput="_filterBulkStocktake(this.value)">
     <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => `<div class="stocktake-row" data-st-row="${pt.id}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''}`.toLowerCase())}">
         <div class="stocktake-name"><strong>${escapeHtml(pt.label)}</strong><small>سیستم: ${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</small></div>
-        <input class="form-input stocktake-input" type="number" step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
+        <input class="form-input stocktake-input" type="text" data-num step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
         <span class="stocktake-diff" data-st-diff="${pt.id}"></span>
       </div>`).join('')}</div>
     <input class="form-input" id="stocktake-note" maxlength="200" placeholder="یادداشت (اختیاری) — مثلاً: انبارگردانی پایان ماه">

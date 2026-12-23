@@ -1014,7 +1014,7 @@ function _plRenderRespond(mode) {
       <div class="pl-section-title" style="margin-top:0">💳 اعلام پرداخت به «${escapeHtml(s.sender_name || 'فرستنده')}»</div>
       <div class="pl-sub">بعد از اینکه فرستنده دریافت را تأیید کند، در حساب او ثبت می‌شود.</div>
       <div class="form-grid">
-        <div class="form-group"><label class="form-label">مبلغ (تومان) *</label><input class="form-input amount-input" id="pl-pay-amount" type="number" min="1" value="${bal > 0 ? bal : ''}"></div>
+        <div class="form-group"><label class="form-label">مبلغ (تومان) *</label><input class="form-input amount-input" id="pl-pay-amount" type="text" inputmode="decimal" data-num min="1" value="${bal > 0 ? bal : ''}"></div>
         <div class="form-group">${calendarDateFieldHtml('pl-pay-date', today, 'تاریخ پرداخت', false)}</div>
         <div class="form-group"><label class="form-label">روش</label><select class="form-select" id="pl-pay-method">
           <option>کارت به کارت</option><option>انتقال بانکی</option><option>نقدی</option><option>درگاه</option><option>سایر</option></select></div>
