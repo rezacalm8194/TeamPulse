@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp1fc8ee5c3f';
+const TP_ASSET_V = 'tp8c0179896d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -16596,6 +16596,7 @@ async function savePayment(studentId) {
   else if (currentPage === 'students') await renderStudents();
   else await renderPage();
 }
+savePayment = _tpOncePerForm(savePayment);
 
 // ════════════════════════════════════════════════════════════════════════════
 // PAYMENTS LIST HELPERS (page UI lives in app-finance.js)
@@ -25031,6 +25032,26 @@ async function deleteKeyEvent(id, studentId, displayName) {
 }
 
 // ── Modal helpers ─────────────────────────────────────────────────────────────
+// با اینترنت کند، پنجره تا پایان همگام‌سازی باز می‌ماند و ضربه دوم روی «ثبت» یک رکورد تکراری می‌ساخت.
+// قفل روی خود همان پنجره است، پس فرم تازه‌ای که بعد باز شود قفل نیست.
+function _tpOncePerForm(save) {
+  return async function (...args) {
+    const form = document.getElementById('modal-overlay');
+    if (!form) return save.apply(this, args);
+    if (form._tpSaving) return;
+    form._tpSaving = true;
+    const buttons = [...form.querySelectorAll('.modal-actions .btn-primary')].filter(btn => !btn.disabled);
+    const labels = buttons.map(btn => btn.innerHTML);
+    buttons.forEach(btn => { btn.disabled = true; btn.textContent = 'در حال ثبت…'; });
+    try {
+      return await save.apply(this, args);
+    } finally {
+      form._tpSaving = false;
+      buttons.forEach((btn, i) => { btn.disabled = false; btn.innerHTML = labels[i]; });
+    }
+  };
+}
+
 function openModal(title, body, actions = [], opts = {}) {
   closeDatePicker();
   // بستن کیبورد iOS اگه از قبل یه input/textarea دیگه فوکوس داشت
