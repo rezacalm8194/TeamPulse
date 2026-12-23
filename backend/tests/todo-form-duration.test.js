@@ -1,0 +1,113 @@
+// ۱۴۰۵/۱۰/۰۲: مدت نوشته‌شده در فرم کار باید مدت خود کار (duration_min) و رویداد گوگل شود، نه پیش‌فرض ۳۰ دقیقه.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { buildEventBody } = require('../utils/teamGcalSync');
+
+const root = path.resolve(__dirname, '../..');
+const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const todos = fs.readFileSync(path.join(root, 'app-todos.js'), 'utf8');
+function fn(source, name) {
+  const at = source.search(new RegExp(`(?:async\\s+)?function ${name}\\(`));
+  assert.ok(at >= 0, name);
+  let depth = 0;
+  for (let i = source.indexOf(') {', at) + 2; i < source.length; i++) {
+    if (source[i] === '{') depth++;
+    if (source[i] === '}' && --depth === 0) return source.slice(at, i + 1);
+  }
+  throw Error(name);
+}
+
+const FORM = { id: 1, name: 'نوبت', fields: [
+  { id: 'd', label: 'تاریخ', type: 'date' },
+  { id: 's', label: 'ساعت شروع', type: 'time' },
+  { id: 'e', label: 'ساعت پایان', type: 'time' },
+  { id: 'm', label: 'مدت زمان انجام کار', type: 'text' },
+] };
+
+function load(form = FORM, values = {}) {
+  const el = {};
+  const input = (id, value) => (el[id] = { value, dataset: {} });
+  const ff = form.fields.map(f => ({ value: values[f.id] || '', getAttribute: k => (k === 'data-ff' ? f.id : null) }));
+  input('todo-duration', '30'); input('todo-time', values.s || ''); input('todo-quick', '');
+  const c = vm.createContext({
+    Date, window: { _todoFormDraft: { form }, _tpCatTouched: {} }, fa: v => String(v),
+    document: { getElementById: id => el[id] || null, querySelectorAll: q => (/extra/.test(q) ? [] : ff) },
+    _db: { todos: [] }, _updateTodoEndPreview() {},
+  });
+  for (const n of ['div', 'mod', 'enDigits', 'jalaliToGregorian', 'gregorianToJalali', '_jalaliParse', '_jalaliKey', '_formatJalali',
+    '_addDays', '_jalaliDaysInMonth', '_addMonths', '_todoDurationMinutes', '_todoDurationLabel']) vm.runInContext(fn(app, n), c);
+  vm.runInContext(todos.slice(todos.indexOf('const _QUICK_TODO_NEAR_MIN'), todos.indexOf('function openAddTodo(')), c);
+  for (const n of ['_todoEndTime', '_todoFormReadDom', '_todoFormNormDate', '_todoFormNormTime', '_todoFormSchedule', '_tpHm',
+    '_todoFormSyncDuration', '_todoFormWriteDuration', '_todoFormRepairDuration', '_tpQuickApplyOverrides']) vm.runInContext(fn(todos, n), c);
+  c._todoFormDigits = c.enDigits;
+  return { c, el, ff: Object.fromEntries(form.fields.map((f, i) => [f.id, ff[i]])) };
+}
+
+test('duration text is understood in the ways people write it', () => {
+  const { c } = load();
+  const cases = { 'یک ساعت': 60, '۱ ساعت': 60, '1': 60, 'یک': 60, 'دو': 120, '۶۰': 60, '۹۰ دقیقه': 90, 'نیم ساعت': 30, 'یک ساعت و نیم': 90,
+    '۱ ساعت و نیم': 90, '۲ ساعت و ربع': 135, '۱٫۵ ساعت': 90, '1/5 ساعت': 90, '۱ ساعت و ۲۰ دقیقه': 80, '1:30': 90, '01:00': 60, '': 0, 'نامشخص': 0, '۳ ماه': 0 };
+  for (const [text, min] of Object.entries(cases)) assert.equal(c._todoFormDurationValue(text, 'مدت'), min, text);
+  assert.equal(c._todoFormDurationValue('6', 'مدت (ساعت)'), 360);
+  assert.equal(c._todoFormDurationValue('5', 'مدت (دقیقه)'), 5);
+});
+
+test('only real duration and end labels count', () => {
+  const { c } = load();
+  for (const l of ['مدت', 'مدت زمان', 'مدت انجام', 'مدت زمان انجام کار', 'مدت (دقیقه)', 'مدت زمان (ساعت)', 'مدت به دقیقه', 'مدت‌زمان']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), 'duration', l);
+  for (const l of ['ساعت پایان', 'زمان اتمام', 'ساعت پایان کار']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), 'end', l);
+  for (const l of ['ساعت', 'ساعت شروع', 'مدت قرارداد', 'مدت گارانتی', 'زمان']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), '', l);
+});
+
+test('the form gives the duration directly or from its end time', () => {
+  const { c } = load();
+  assert.equal(c._todoFormDuration(FORM, { m: 'یک ساعت', e: '17:00' }, '14:00'), 60);
+  assert.equal(c._todoFormDuration(FORM, { e: '15:30' }, '14:00'), 90);
+  assert.equal(c._todoFormDuration(FORM, { e: '02:00' }, '23:00'), 180);
+  assert.equal(c._todoFormDuration(FORM, { e: '12:00' }, '16:00'), 0);
+  assert.equal(c._todoFormDuration(FORM, {}, '14:00'), 0);
+  const timeForm = { fields: [{ id: 'm', label: 'مدت', type: 'time' }, { id: 's', label: 'ساعت', type: 'time' }] };
+  assert.equal(c._todoFormSchedule(timeForm, { m: '01:00', s: '14:00' }).time, '14:00');
+});
+
+test('single task: the form and the duration box follow each other', () => {
+  const { c, el, ff } = load(FORM, { s: '14:00', m: 'یک ساعت' });
+  c._todoFormSyncDuration('duration');
+  assert.equal(el['todo-duration'].value, '60');
+  el['todo-duration'].value = '45';
+  c._todoFormSyncDuration('start');
+  assert.equal(el['todo-duration'].value, '45');
+  c._todoFormWriteDuration();
+  assert.equal(c._todoFormDurationValue(ff.m.value, 'مدت'), 45);
+});
+
+test('an older task left at 30 minutes is repaired on edit; a chosen duration is kept', () => {
+  let x = load(FORM, { s: '14:00', m: 'یک ساعت' });
+  x.c._todoFormRepairDuration({ duration_min: 30 });
+  assert.equal(x.el['todo-duration'].value, '60');
+  x = load(FORM, { s: '14:00', m: 'یک ساعت' });
+  x.el['todo-duration'].value = '45';
+  x.c._todoFormRepairDuration({ duration_min: 45 });
+  assert.equal(x.el['todo-duration'].value, '45');
+});
+
+test('quick text with a form: the saved task and the Google event last one hour', () => {
+  const save = todos.slice(todos.indexOf('    const perForms = _quickTodoFormsForSave(quickItems);'), todos.indexOf('    const anyRemind = quickItems.some'));
+  const { c } = load();
+  c.forms = [{ form: FORM, form_values: { d: '1405/10/27', s: '14:00', m: 'یک ساعت' } }];
+  const run = item => {
+    c.quickItems = [item];
+    vm.runInContext(`{ const _quickTodoFormsForSave = () => forms; ${save} }`, c);
+    return c.quickItems[0];
+  };
+  const item = run({ title: 'مشتری', time: '', durationMin: 0 });
+  assert.equal(item.durationMin, 60);
+  const body = buildEventBody({ title: item.title, date_jalali: item.dateJalali, time: item.time, duration_min: item.durationMin }, 'Asia/Dubai');
+  assert.equal(body.start.dateTime, '2027-01-17T14:00:00');
+  assert.equal(body.end.dateTime, '2027-01-17T15:00:00');
+  // مدتی که کاربر در «جزئیات» همان خط گذاشته مقدم است
+  assert.equal(run({ title: 'مشتری', time: '14:00', durationMin: 45, durationManual: true }).durationMin, 45);
+});
