@@ -1665,10 +1665,10 @@ function _todoStaffReportTickPanelHtml(g, dateStr) {
   const when = DateService.disp(dateStr);
   const status = kind === 'done' ? 'انجام شده' : kind === 'late' ? 'انجام‌شده با تأخیر' : kind === 'review' ? 'منتظر تأیید' : kind === 'future' ? 'هنوز نرسیده' : 'انجام نشده';
   const report = t && String(t.staff_report || '').trim();
-  const file = t?.report_attachment_name ? `<div class="todo-staff-report-file">پیوست: ${escapeHtml(t.report_attachment_name)}</div>` : '';
+  const file = t ? _todoAttachmentsHtml(t) : '';
   return `<div class="todo-staff-report-tick-panel" id="staff-report-tick-panel">
     <div class="todo-staff-report-tick-panel-head">${escapeHtml(when)} · ${status}</div>
-    ${report ? `<div class="todo-staff-report-note">${escapeHtml(report)}${file}</div>` : `<div class="todo-staff-report-empty">${t ? 'برای این نوبت گزارشی ثبت نشده است.' : 'برای این نوبت تیک یا گزارشی نیست.'}</div>`}
+    ${report || file ? `<div class="todo-staff-report-note">${escapeHtml(report || '')}${file}</div>` : `<div class="todo-staff-report-empty">${t ? 'برای این نوبت گزارشی ثبت نشده است.' : 'برای این نوبت تیک یا گزارشی نیست.'}</div>`}
   </div>`;
 }
 
@@ -1838,7 +1838,7 @@ function _todoReportForStaffHtml(staffId) {
     const reportHtml = g.reports.map(t => {
       const when = _todoStaffReportTickDate(t);
       const whenLabel = when ? DateService.disp(when) : '';
-      const file = t.report_attachment_name ? `<div class="todo-staff-report-file">پیوست: ${escapeHtml(t.report_attachment_name)}</div>` : '';
+      const file = _todoAttachmentsHtml(t);
       return `<div class="todo-staff-report-note"><b>${whenLabel ? escapeHtml(whenLabel) + ' · ' : ''}گزارش انجام کار</b>${escapeHtml(String(t.staff_report || '').trim())}${file}</div>`;
     }).join('');
     return `<article class="todo-staff-report-task" id="staff-report-task-${encodeURIComponent(g.key)}">
@@ -5801,7 +5801,8 @@ async function _openTodoFeedback(id, button) {
 function _todoCompletionSummaryHtml(t) {
   const answers = Array.isArray(t?.completion_answers) ? t.completion_answers : [];
   const report = String(t?.staff_report || '').trim();
-  const att = String(t?.report_attachment_name || '').trim();
+  const attHtml = _todoAttachmentsHtml(t);
+  const att = !!attHtml;
   const st = t?.completion_settlement;
   const hasSettlement = !!(st && Number(st.amount) > 0);
   const feedback = typeof _todoFeedbackHtml === 'function' && typeof _feedbackScope === 'function' ? _todoFeedbackHtml(t) : '';
@@ -5810,7 +5811,6 @@ function _todoCompletionSummaryHtml(t) {
     `<div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${a.checked ? 'var(--green)' : 'var(--text3)'}"><span>${a.checked ? '✓' : '○'}</span><span>${escapeHtml(a.text || '')}</span></div>`
   ).join('')}</div>` : '';
   const reportHtml = report ? `<div style="font-size:12px;color:var(--text2);line-height:1.8">${escapeHtml(report)}</div>` : '';
-  const attHtml = att ? `<div style="font-size:11px;color:var(--text3);margin-top:4px">📎 پیوست: ${escapeHtml(att)}</div>` : '';
   let setHtml = '';
   if (hasSettlement) {
     const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
@@ -5921,6 +5921,7 @@ function _todoReviewQueue() {
 }
 
 function _todoReviewBoxHtml() {
+  void _todoFlushUploads();
   const items = _todoReviewQueue();
   if (!items.length) return '';
   const guest = _isTeamGuest();
@@ -5932,6 +5933,8 @@ function _todoReviewBoxHtml() {
       ${!guest && t.status === 'pending_review' ? `<div class="tp-review-meta" style="color:var(--amber)">بیش از یک روز منتظر ${escapeHtml(_todoReviewerName(t))} مانده</div>` : ''}
       ${t.reviewed_at ? `<div class="tp-review-meta" style="color:var(--green)">✓ تأیید ${escapeHtml(t.reviewed_by_name || _todoReviewerName(t))}</div>` : ''}
       ${t.staff_report ? `<div class="tp-review-report" data-no-i18n>${escapeHtml(t.staff_report)}</div>` : ''}
+      ${Array.isArray(t.completion_answers) && t.completion_answers.length ? `<div class="tp-review-meta">📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}</div>` : ''}
+      ${_todoAttachmentsHtml(t)}
       ${_todoReviewButtonsHtml(t)}
     </div>`).join('')}
     ${items.length > 30 ? `<div class="tp-review-meta">و ${fa(items.length - 30)} کار دیگر</div>` : ''}
@@ -6096,7 +6099,9 @@ function _openTodoCompletionReport(id) {
     <textarea class="form-input" id="todo-completion-report" rows="3" placeholder="نتیجه انجام کار، وضعیت مشتری یا نکات مهم را بنویس...">${escapeHtml(t.staff_report || '')}</textarea>
     ${settlementHtml}
     <label class="form-label" style="margin-top:10px">تصویر یا فایل پیوست ${t.requires_attachment === 'required' ? '*' : '(اختیاری)'}</label>
-    <input class="form-input" id="todo-completion-file" type="file" ${t.requires_attachment === 'required' ? 'required' : ''}>
+    <input class="form-input" id="todo-completion-file" type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,audio/*">
+    <div style="font-size:11px;color:var(--text3);margin-top:4px">تا ۵ فایل. عکس خودکار سبک می‌شود.</div>
+    ${_todoAttachments(t).length ? `<div style="font-size:11px;color:var(--text2);margin-top:8px">فایل‌های قبلی همین کار:</div>${_todoAttachmentsHtml(t)}` : ''}
   `, [
     {label:'ثبت و تکمیل', cls:'btn-primary', action:`_submitTodoCompletionReport(${id})`},
     {label:'انصراف', cls:'btn-ghost', action:'closeModal()'},
@@ -6104,7 +6109,178 @@ function _openTodoCompletionReport(id) {
 }
 
 
-function _submitTodoCompletionReport(id) {
+// ── عکس و فایل پایان کار ──────────────────────────────────────────────────────
+// فایل روی سرور می‌ماند و خود کار فقط شناسه، نام و یک تصویر خیلی کوچک را نگه می‌دارد.
+const _TODO_ATT_ID = /^todo-att-[a-z0-9]{20,40}$/;
+const _TODO_ATT_THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,8000}$/;
+const _TODO_ATT_QUEUE_KEY = 'tp_todo_upload_queue';
+
+function _todoAttachments(t) {
+  return (Array.isArray(t?.report_attachments) ? t.report_attachments : []).filter(a => a && _TODO_ATT_ID.test(String(a.id || '')));
+}
+
+function _todoAttachmentsHtml(t) {
+  const files = _todoAttachments(t);
+  if (!files.length) {
+    // کارهای قدیمی فقط نام فایل را دارند.
+    const name = String(t?.report_attachment_name || '').trim();
+    return name ? `<div class="todo-staff-report-file">📎 پیوست: ${escapeHtml(name)} <span style="color:var(--text3)">(خود فایل ذخیره نشده)</span></div>` : '';
+  }
+  return `<div class="tp-todo-files">${files.map((a, i) => {
+    const image = _TODO_ATT_THUMB.test(String(a.thumb || ''));
+    return `<button type="button" class="tp-todo-file" onclick="event.stopPropagation();_openTodoAttachment('${a.id}')" aria-label="${escapeHtml(a.name || 'فایل')}" title="${escapeHtml(a.name || 'فایل')}">${image
+      ? `<img src="${a.thumb}" alt="">` : `<span class="tp-todo-file-name" data-no-i18n>📄 ${escapeHtml(a.name || 'فایل ' + (i + 1))}</span>`}</button>`;
+  }).join('')}</div>`;
+}
+
+async function _openTodoAttachment(fileId) {
+  const id = String(fileId);
+  if (!_TODO_ATT_ID.test(id)) return;
+  const file = (_db.todos || []).flatMap(_todoAttachments).find(a => a.id === id) || { name: 'file', type: '' };
+  const data = await _attachmentDataURL(id);
+  if (!data) { showToast('این فایل هنوز از گوشی انجام‌دهنده نرسیده یا اینترنت قطع است', 'error'); return; }
+  await _openAttachment(id, file.name || 'file', file.type || '');
+}
+
+function _todoAttachmentNewId() {
+  return 'todo-att-' + [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function _todoShrinkImage(file) {
+  return new Promise(resolve => {
+    if (!/^image\/(jpeg|png|webp|heic|heif|avif|bmp)$/i.test(file.type || '')) { resolve({ blob: file, thumb: '' }); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    const finish = value => { URL.revokeObjectURL(url); resolve(value); };
+    img.onerror = () => finish({ blob: file, thumb: '' });
+    img.onload = () => {
+      try {
+        const draw = max => {
+          const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          const g = canvas.getContext('2d');
+          g.fillStyle = '#fff';
+          g.fillRect(0, 0, canvas.width, canvas.height);
+          g.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas;
+        };
+        const thumb = draw(96).toDataURL('image/jpeg', 0.6);
+        draw(1600).toBlob(blob => finish({
+          blob: blob && (blob.size < file.size || !/jpeg|png|webp/i.test(file.type)) ? blob : file,
+          thumb: _TODO_ATT_THUMB.test(thumb) ? thumb : '',
+        }), 'image/jpeg', 0.82);
+      } catch (e) { finish({ blob: file, thumb: '' }); }
+    };
+    img.src = url;
+  });
+}
+
+// 'ok' رسید، 'refused' سرور نپذیرفت (حجم یا فضای پر)، 'later' اینترنت نبود و باید دوباره فرستاده شود.
+async function _todoUploadFile(id, blob, name, owner, workspace) {
+  if (!_sbSession?.token || !owner) return 'later';
+  const form = new FormData();
+  form.append('id', id);
+  form.append('owner_account_id', owner);
+  form.append('workspace_id', workspace);
+  form.append('file', blob, name || 'file');
+  try {
+    const res = await Promise.race([
+      _apiFetch('/api/files', { method: 'POST', body: form }),
+      new Promise(resolve => setTimeout(resolve, 30000, null)),
+    ]);
+    if (!res) return 'later';
+    if (res.ok) return 'ok';
+    if (res.status === 413) {
+      const body = await res.json().catch(() => ({}));
+      showToast(body.error === 'storage_quota' ? 'فضای ذخیره فایل این حساب پر است' : 'حداکثر حجم هر فایل ۱۰ مگابایت است', 'error');
+      return 'refused';
+    }
+    return [400, 403, 409].includes(res.status) ? 'refused' : 'later';
+  } catch (e) { return 'later'; }
+}
+
+function _todoUploadQueue() {
+  try {
+    const list = JSON.parse(localStorage.getItem(_TODO_ATT_QUEUE_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+
+function _todoUploadScope() {
+  return { user: String(_sbUser?.id || ''), owner: String(_teamAccessSession()?.ownerUserId || _sbUser?.id || ''), workspace: _currentAccountId() };
+}
+
+// فایل‌هایی که بدون اینترنت ثبت شده‌اند، بعد از وصل شدن با همان شناسه فرستاده می‌شوند.
+async function _todoFlushUploads() {
+  if (window._todoUploadsBusy || !navigator.onLine || !_sbSession?.token) return;
+  const user = String(_sbUser?.id || '');
+  const mine = _todoUploadQueue().filter(item => item.user === user);
+  if (!mine.length || Date.now() < (window._todoUploadsNext || 0)) return;
+  window._todoUploadsBusy = true;
+  let sent = 0;
+  try {
+    for (const item of mine) {
+      const data = await _IDB.get(item.id).catch(() => null);
+      const result = data
+        ? await _todoUploadFile(item.id, _dataUrlToBlob(data), item.name, item.owner, item.workspace) : 'refused';
+      if (result === 'later') { window._todoUploadsNext = Date.now() + 60000; break; }
+      if (result === 'ok') sent++;
+      localStorage.setItem(_TODO_ATT_QUEUE_KEY, JSON.stringify(_todoUploadQueue().filter(row => row.id !== item.id)));
+    }
+  } catch (e) { window._todoUploadsNext = Date.now() + 60000; } finally { window._todoUploadsBusy = false; }
+  if (sent) showToast('فایل‌های پایان کار فرستاده شد ✓', 'success');
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('online', () => { window._todoUploadsNext = 0; setTimeout(_todoFlushUploads, 1500); });
+}
+
+// null یعنی فایلی پذیرفته نشد و کار نباید تیک بخورد.
+async function _todoPrepareFiles(files) {
+  const scope = _todoUploadScope();
+  const out = [];
+  for (const file of files) {
+    const { blob, thumb } = await _todoShrinkImage(file);
+    if (blob.size > TP_MAX_ATTACHMENT_BYTES) { showToast('حداکثر حجم هر فایل ۱۰ مگابایت است', 'error'); return null; }
+    const id = _todoAttachmentNewId();
+    const type = blob.type || file.type || '';
+    const name = String(file.name || 'file').slice(0, 120);
+    const result = await _todoUploadFile(id, blob, name, scope.owner, scope.workspace);
+    if (result === 'refused') return null;
+    if (result === 'later') {
+      try {
+        await _IDB.save(id, await _readFileAsDataURL(blob));
+        localStorage.setItem(_TODO_ATT_QUEUE_KEY, JSON.stringify([..._todoUploadQueue(), { id, name, ...scope }]));
+      } catch (e) { showToast('فایل روی این دستگاه ذخیره نشد؛ دوباره امتحان کن', 'error'); return null; }
+    }
+    out.push({ id, name, type, size: blob.size, at: new Date().toISOString(), ...(thumb ? { thumb } : {}), _later: result === 'later' });
+  }
+  return out;
+}
+
+async function _submitTodoFiles(id, input) {
+  if (window._todoFilesBusy) return;
+  const files = [...input.files];
+  if (files.length > 5) { showToast('هر بار حداکثر ۵ فایل را انتخاب کن', 'error'); return; }
+  window._todoFilesBusy = true;
+  const button = [...document.querySelectorAll('.modal-actions .btn-primary')].find(el => /_submitTodoCompletionReport/.test(el.getAttribute('onclick') || ''));
+  const label = button?.textContent;
+  if (button) { button.disabled = true; button.textContent = 'در حال فرستادن فایل…'; }
+  let ready = null;
+  try { ready = await _todoPrepareFiles(files); } catch (e) { showToast('فرستادن فایل انجام نشد؛ دوباره امتحان کن', 'error'); }
+  finally {
+    window._todoFilesBusy = false;
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
+  // فرم وسط کار بسته شده: چیزی ثبت نمی‌شود.
+  if (!ready || !input.isConnected) return;
+  if (ready.some(a => a._later)) showToast('اینترنت نیست؛ فایل بعد از وصل شدن فرستاده می‌شود', 'info');
+  _submitTodoCompletionReport(id, ready.map(({ _later, ...a }) => a));
+}
+
+
+function _submitTodoCompletionReport(id, uploaded = null) {
   const t = _db.todos.find(x => x.id == id);
   if (!t) return;
   const checklist = Array.isArray(t.completion_checklist) ? t.completion_checklist : [];
@@ -6123,9 +6299,12 @@ function _submitTodoCompletionReport(id) {
   const report = document.getElementById('todo-completion-report')?.value.trim() || '';
   const fileInput = document.getElementById('todo-completion-file');
   if (t.requires_report === 'required' && !report) { showToast('ثبت گزارش برای این کار الزامی است', 'error'); return; }
-  if (t.requires_attachment === 'required' && !fileInput?.files?.length) { showToast('افزودن فایل یا تصویر برای این کار الزامی است', 'error'); return; }
-  if (fileInput?.files?.length) {
-    t.report_attachment_name = fileInput.files[0].name;
+  const kept = _todoAttachments(t);
+  if (t.requires_attachment === 'required' && !uploaded && !fileInput?.files?.length && !kept.length) { showToast('افزودن فایل یا تصویر برای این کار الزامی است', 'error'); return; }
+  if (!uploaded && fileInput?.files?.length) { void _submitTodoFiles(id, fileInput); return; }
+  if (uploaded?.length) {
+    t.report_attachments = [...kept, ...uploaded].slice(-10);
+    t.report_attachment_name = uploaded[0].name;
     t.report_attachment_at = new Date().toISOString();
   }
   const paidRaw = document.getElementById('todo-completion-paid-amount')?.value || '';
