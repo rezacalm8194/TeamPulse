@@ -27,7 +27,7 @@ function load() {
   vm.runInContext([
     ...['_stockParseQty', '_importCellText', '_importIsTotalRow', '_importCleanName', '_importIsFooterRow', '_partyImportReportRole', '_partyImportMergeDups', '_importMoneyHint', '_importPickTable', '_partyImportHeaderMap', '_partyImportRole',
       '_partyRoles', '_newStudentRow', '_idAllocator', '_partyImportGuess', '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
-    ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportMergeDups', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
+    ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_applyImportOpeningStock', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
     ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
       '_financeImportDigits', '_financeImportText', '_financeImportNameKey', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
     extra.slice(extra.indexOf('const FINANCE_CHEQUE_IMPORT_FIELDS'), extra.indexOf('const FINANCE_BALANCE_IMPORT_FIELDS')),
@@ -137,7 +137,7 @@ test('cheque offsets never block the real opening balance, and undo removes both
   const cleared = chequeCase(true);
   cleared.clear();
   assert.equal(cleared.c._financeImportTouched(cleared.db, 'B'), 2, 'a cleared cheque stops a bulk undo');
-  assert.match(finance, /const own = r => r\?\.opening_balance && !r\.opening_cheques;/);
+  assert.match(finance, /const own = r => r\?\.opening_balance && !r\.opening_cheques && /);
 });
 
 test('undo days later keeps what the user did meanwhile', () => {
@@ -247,4 +247,62 @@ test('a person listed in both reports is added up; an identical line is not', ()
   const run = rows => plain(c._partyImportMergeDups(c._partyImportFromRows([['نام', 'مانده', 'تشخیص'], ...rows], { guess: true }))).filter(r => r.status === 'new').map(r => [r.debit, r.credit]);
   assert.deepEqual(run([['علی', 500, 'بد'], ['علي .', 200, 'بس']]), [[300, 0]]);
   assert.deepEqual(run([['علی', 500, 'بد'], ['علی', 500, 'بد']]), [[500, 0]]);
+});
+
+// ── انتقال از دو نرم‌افزار ──
+const party = (c, db, rows, batch, second) => {
+  const parsed = c._partyImportMergeDups(c._partyImportFromRows([['نام', 'مانده', 'تشخیص'], ...rows], { guess: true, existing: db.students, second }));
+  return c._partyImportCommit(parsed.filter(r => r.status !== 'dup'), { date: '1405/10/03', note: '', batchId: batch, currency: 'تومان', enqueue() {} });
+};
+const sums = db => [db.packages.reduce((s, p) => s + p.initial_cost, 0), db.purchases.reduce((s, p) => s + p.total_amount, 0)];
+
+test('two programs: balances of shared people add up, the same file twice does not, and each undoes alone', () => {
+  const c = load();
+  const db = c._db = { _nextId: {}, students: [], packages: [], purchases: [], wallet_tx: [] };
+  const first = [['علی', 500, 'بد'], ['پخش مهر', 900, 'بس']], second = [['علي .', 200, 'بد'], ['پخش مهر', 100, 'بس'], ['سارا', 50, 'بد']];
+  party(c, db, first, 'pimp1');
+  party(c, db, second, 'pimp2-1', { apart: new Map() });
+  assert.deepEqual([db.students.length, ...sums(db)], [3, 750, 1000]);
+  assert.equal(party(c, db, second, 'pimp2-2', { apart: new Map() }).openings, 0, 'second program again');
+  assert.equal(party(c, db, first, 'pimp3').openings, 0, 'first program again');
+  const undo = structuredClone(db);
+  c._partyImportUndo(undo, { id: 'pimp1', at: Date.now() - 1000 }, () => {});
+  assert.deepEqual([undo.students.length, ...sums(undo)], [3, 250, 100], 'only the first program is taken back');
+  c._partyImportUndo(db, { id: 'pimp2-1', at: Date.now() - 1000 }, () => {});
+  assert.deepEqual([db.students.length, ...sums(db)], [2, 500, 900]);
+});
+
+test('two programs: a namesake can be kept as a separate person, also when the file comes again', () => {
+  const c = load();
+  const db = c._db = { _nextId: {}, students: [], packages: [], purchases: [], wallet_tx: [] };
+  party(c, db, [['علی', 500, 'بد']], 'pimp1');
+  party(c, db, [['علی', 200, 'بد']], 'pimp2-1', { apart: new Map([[1, true]]) });
+  assert.deepEqual([db.students.length, db.packages.map(p => p.student_id)[0] !== db.packages.map(p => p.student_id)[1]], [2, true]);
+  assert.equal(party(c, db, [['علی', 200, 'بد']], 'pimp2-2', { apart: new Map() }).openings, 0);
+});
+
+test('two programs: the same code with another name is another product; stock adds up once per program', () => {
+  const c = load();
+  const head = ['نام کالا', 'کد کالا', 'موجودی', 'قیمت فروش'];
+  c.PKG_TYPES = [{ id: 1, label: 'شامپو بچه', sku: '101', price: 10 }, { id: 2, label: 'پیچ', sku: '7', price: 5 }];
+  const run = (rows, apart) => plain(c._svcImportMergeDups(c._svcImportSecondSource(c._svcImportFromRows([head, ...rows]), c.PKG_TYPES, apart))).map(r => [r.status, r.existingId, r.sku, r.label]);
+  const file = [['شامپو بچه گلرنگ', '101', 5, 11], ['دریل', '7', 3, 90], ['پیچ', '55', 4, 5]];
+  assert.deepEqual(run(file), [['exists', 1, '101', 'شامپو بچه گلرنگ'], ['new', null, '2-7', 'دریل'], ['exists', 2, '55', 'پیچ']]);
+  assert.deepEqual(run([file[0]], new Map([[1, true]])), [['new', null, '2-101', 'شامپو بچه گلرنگ']]);
+  assert.deepEqual(run([['پیچ', '7', 1, 5]], new Map([[1, true]]))[0].slice(2), ['2-7', 'پیچ (۲)']);
+  c.PKG_TYPES.push({ id: 3, label: 'دریل', sku: '2-7', price: 90 });
+  assert.deepEqual(run([file[1]]), [['exists', 3, '7', 'دریل']], 'the second time it finds its own product');
+
+  const db = c._db = { package_types: [{ id: 1, track_stock: true, stock_qty: 0 }], stock_moves: [] };
+  c._stockImportOpening = (id, target, batch, { pt }) => { const delta = target - pt.stock_qty; if (!delta) return null; pt.stock_qty = target; db.stock_moves.push({ type_id: id, delta, ref_type: 'excel_import', ref_id: batch }); return {}; };
+  const stock = (qty, batch) => { c._applyImportOpeningStock([{ row: { stock: qty }, id: 1 }], batch); return db.package_types[0].stock_qty; };
+  assert.deepEqual([stock(10, 'imp1'), stock(5, 'imp2-1'), stock(5, 'imp2-2'), stock(6, 'imp2-3'), stock(10, 'imp3'), stock(12, 'imp4')], [10, 15, 15, 16, 16, 18]);
+});
+
+test('short cheque numbers repeat between banks; only the same number, amount and date is a repeat', () => {
+  const c = load();
+  c._financeImportDate = String;
+  const cols = c._financeImportChequeColumns(['تاریخ سررسید', 'مبلغ', 'طرف حساب', 'شماره چک']);
+  const rows = c._financeImportChequeRows([['1405/10/09', 100, 'علی', '450'], ['1405/11/09', 300, 'رضا', '450'], ['1405/10/09', 100, 'علی', '450']], cols, false, 'in', [], [], []);
+  assert.deepEqual(plain(rows.map(r => r.duplicate)), [false, false, true]);
 });
