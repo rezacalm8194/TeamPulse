@@ -100,17 +100,20 @@ test('finance nav fits four tabs on one row and finance tools computes live stat
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
 });
 
-test('finance nav activates only Tools on the cheque page', () => {
+test('finance nav: cheques sit under Tools and sales have left the bar', () => {
   const sb = vm.createContext({
     currentPage: 'payments',
     _paymentsTab: 'cheques',
+    canFinance: true,
+    _teamCan: page => page !== 'dashboard' || sb.canFinance,
   });
   vm.runInContext(extractFunction(appSource, '_financeNavHtml'), sb);
   const nav = () => sb._financeNavHtml();
-  assert.equal((nav().match(/<button/g) || []).length, 4);
+  assert.equal((nav().match(/<button/g) || []).length, 3);
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceTools\(\)/);
-  assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceDestination\('income'\)/);
-  assert.doesNotMatch(nav(), /openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
+  assert.doesNotMatch(nav(), /openFinanceDestination\('income'\)|openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
+  // Staff without the finance overview get a way back to sales in its place.
+  sb.canFinance = false;
   sb._paymentsTab = 'reminders';
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('income'\)/);
   assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceTools\(\)/);

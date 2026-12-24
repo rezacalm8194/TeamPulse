@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4237d980d1';
+const TP_ASSET_V = 'tpc28c7ce689';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpf388086f07','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpb0b7f3fa36','app-guide.js':'tp7fcc7f89eb','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp1beb619b6d','app.css':'tp7a0165ee36','i18n-en.js':'tp99a7df03d7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpa5191d35a0','app-guide.js':'tp799ffd6f60','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc52329a9c0','i18n-en.js':'tp26701bc91e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -84,7 +84,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
+  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -9196,6 +9196,8 @@ const _gcal = {
     const title = String(t.title || '');
     const summary = t.done ? _gcalDoneTitle(title) : title;
     const formLines = typeof _todoFormLines === 'function' ? _todoFormLines(t) : [];
+    const travelLine = typeof _todoTravelLine === 'function' ? _todoTravelLine(t) : '';
+    if (travelLine) formLines.push(travelLine);
     const description = [_gcalCleanNote(t.note || ''), formLines.length ? _GCAL_FORM_MARK + '\n' + formLines.join('\n') : '']
       .filter(Boolean).join('\n\n');
     const body = { summary, description, start, end };
@@ -11680,7 +11682,7 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'customerlist', label:'دانلود اکسل مشتریان', icon:'⬇', desc:'خروجی اکسل از فهرست مشتریان در بخش پرونده‌ها'},
   {key:'archive', label:'سرنخ‌ها و بایگانی', icon:'🗃️', desc:'سرنخ‌ها، ورود از اکسل و افراد بایگانی‌شده'},
   {key:'families', label:'حساب مشتری', icon:'👨‍👩‍👧', desc:'پرونده مالی مشتریان، مانده حساب و گروه‌های مشترک'},
-  {key:'payments', label:'حساب مشتریان', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
+  {key:'payments', label:'فروش و دریافت', icon:'🛒', desc:'فروش، دریافت، یادآوری و حساب مشتری'},
   {key:'reminders', label:'یادآوری', icon:'🔔', desc:'یادآوری‌های مالی و سررسیدها'},
   {key:'dashboard', label:'مدیریت مالی', icon:'📊', desc:'گزارش‌های مالی و خلاصه درآمد'},
   {key:'suppliers', label:'تأمین و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
@@ -12002,6 +12004,11 @@ function _applyTeamAccessToNav() {
       return;
     }
     if (page !== 'suppliers' && WORKSPACE_MODULES.some(m => m.key === page) && !_moduleEnabled(page)) {
+      el.style.display = 'none';
+      return;
+    }
+    // Turning the finance module off hides sales and receipts with it, as before.
+    if (page === 'payments' && !_moduleEnabled('dashboard')) {
       el.style.display = 'none';
       return;
     }
@@ -12508,9 +12515,19 @@ function _teamCanCreateInstruction(parentId) {
 // right as the script parses — before any auth/network/init() work runs.
 // This is what prevents the "flash of wrong menu item" on refresh: we never
 // let the browser paint the default HTML state before correcting it.
+// The cheque list holds both incoming and outgoing cheques, so it belongs to «مدیریت مالی».
+// Staff who cannot open that page reach it from «فروش و دریافت».
+function _chequesUnderFinance() {
+  return typeof _paymentsTab !== 'undefined' && _paymentsTab === 'cheques' && _teamCan('dashboard');
+}
+// A menu tap on «فروش و دریافت» must not reopen the cheque list left open earlier.
+function _leaveChequesForSales(page) {
+  if (page === 'payments' && _paymentsTab === 'cheques') _paymentsTab = 'purchases';
+}
 function _menuPageFor(page) {
   if (page === 'sessions' || page === 'customerlist' || page === 'archive') return 'students';
   if (page === 'reminders' || page === 'families') return 'payments';
+  if (page === 'payments' && _chequesUnderFinance()) return 'dashboard';
   if (page === 'transactions' || page === 'expenses' || page === 'reports') return 'dashboard';
   return page;
 }
@@ -13495,11 +13512,11 @@ function updatePageTitle() {
   const titles = {
     home: 'داشبورد',
     students: `امور ${_entityWordPlain(true)}`,
-    payments: `حساب ${_entityWordPlain(true)}`,
+    payments: _chequesUnderFinance() ? 'مدیریت مالی' : 'فروش و دریافت',
     purchases: 'تاریخچه کل فروش ها',
     sessions: `امور ${_entityWordPlain(true)}`,
-    families: `حساب ${_entityWordPlain(true)}`,
-    reminders: `حساب ${_entityWordPlain(true)}`,
+    families: 'فروش و دریافت',
+    reminders: 'فروش و دریافت',
     customerlist: `لیست ${_entityWordPlain(true)}`,
     archive: 'سرنخ‌ها و بایگانی',
     staff: 'پرسنل و همکاران',
@@ -26669,15 +26686,20 @@ function initAmountHints() {
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
-function _isFinancePage(page=currentPage) { return ['dashboard','payments','transactions','expenses','reports'].includes(page); }
+// «فروش و دریافت» has its own menu item, so the finance bar stays off it. Two exceptions: the
+// cheque list, and staff without «مدیریت مالی», whose only way to expenses and tools is this bar.
+function _isFinancePage(page=currentPage) {
+  if (page === 'payments') return _chequesUnderFinance() || (!_teamCan('dashboard') && _teamPerm('payments'));
+  return ['dashboard','transactions','expenses','reports'].includes(page);
+}
 function _financeNavHtml() {
+  const canOverview=_teamCan('dashboard');
   const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
   return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main">
-    <button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>
-    <button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">درآمد</span></button>
+    ${canOverview?`<button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>`:`<button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">فروش و دریافت</span></button>`}
     <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button>
     <button type="button" class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button>
   </div></nav>`;
@@ -26953,7 +26975,7 @@ async function init() {
 
 const BN_STORAGE_KEY = 'teampulse_bn_pages';
 const DEFAULT_BN_PAGES = ['home', 'students', 'todolist', 'dashboard'];
-const BN_FILL_POOL = ['my-page', 'home', 'students', 'todolist', 'dashboard', 'goals', 'habits', 'instructions'];
+const BN_FILL_POOL = ['my-page', 'home', 'students', 'todolist', 'dashboard', 'payments', 'goals', 'habits', 'instructions'];
 
 const BN_PAGE_DEFS = {
   'my-page': { label: () => 'صفحهٔ من' },
@@ -26961,6 +26983,7 @@ const BN_PAGE_DEFS = {
   students: { label: () => (document.getElementById('nav-label-students')?.textContent || ('امور ' + _entityWordPlain(true))) },
   todolist: { label: () => 'کارها' },
   dashboard: { label: () => 'مدیریت مالی' },
+  payments: { label: () => 'فروش و دریافت' },
   calendar: { label: () => 'تقویم' },
   goals: { label: () => 'اهداف' },
   habits: { label: () => 'عادت‌ها' },
@@ -27058,8 +27081,9 @@ function _persistBnPages(pages) {
   } catch (e) {}
 }
 
-function _bnBadgeHtml(page) {
-  if (page === 'dashboard') {
+function _bnBadgeHtml(page, slots = []) {
+  // Payment reminders open under «فروش و دریافت»; the finance button carries them only without it.
+  if (page === (slots.includes('payments') ? 'payments' : 'dashboard')) {
     return '<span class="bn-badge" id="bn-reminder-badge" style="display:none" aria-hidden="true">۰</span>';
   }
   if (page === 'todolist') {
@@ -27085,7 +27109,7 @@ function _renderBottomNav() {
     const active = menuPage === page;
     return `<button type="button" class="bn-item${active ? ' active' : ''}" data-page="${escapeHtml(page)}"
       data-tp-onclick="bnNav(this)" aria-label="${escapeHtml(_bnAriaLabel(page))}"${active ? ' aria-current="page"' : ''}>
-      <span class="bn-icon-wrap"><span class="bn-icon" aria-hidden="true">${_bnNavSvgMarkup(page)}</span>${_bnBadgeHtml(page)}</span>
+      <span class="bn-icon-wrap"><span class="bn-icon" aria-hidden="true">${_bnNavSvgMarkup(page)}</span>${_bnBadgeHtml(page, slots)}</span>
       <span class="bn-label">${escapeHtml(def.label())}</span>
     </button>`;
   }).join('') + `<button type="button" class="bn-item bn-more" data-tp-onclick="openSidebar()" aria-label="بیشتر — منوی کناری">
@@ -27206,7 +27230,7 @@ const DEFAULT_NAV_ORDER = [
   { page: 'habits',       icon: '🔥', label: () => 'عادت‌ها' },
   { page: 'todolist',     icon: '✅', label: () => 'فهرست کارها' },
   { page: 'instructions', icon: '💡', label: () => 'مرکز دانش' },
-  { page: 'payments',     icon: '🛒', label: () => `حساب ${_entityWordPlain(true)}` },
+  { page: 'payments',     icon: '🛒', label: () => 'فروش و دریافت' },
   { page: 'staff',        icon: '🧑‍💼', label: () => 'پرسنل و همکاران' },
   { page: 'dashboard',    icon: '📊', label: () => 'مدیریت مالی' },
   { page: 'transactions', icon: '📒', label: () => 'تراکنش‌های مالی' },
@@ -34981,6 +35005,15 @@ function _todoFormDateForAccount(v) {
     return `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`;
   } catch (e) { return v; }
 }
+// همان متن travelLine در backend/utils/teamGcalSync.js
+function _todoTravelLine(t) {
+  const min = Number(t?.travel?.min);
+  const m = String(t?.time || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!(min > 0) || !m) return '';
+  const at = ((Number(m[1]) * 60 + Number(m[2]) - min) % 1440 + 1440) % 1440;
+  const leave = String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0');
+  return `🚗 حرکت ${leave} · ${min} دقیقه راه از ${String(t.travel.from_label || 'مبدا').slice(0, 60)}`;
+}
 function _todoFormLines(t) {
   const lines = [];
   if (t && t.form && Array.isArray(t.form.fields)) {
@@ -36849,6 +36882,7 @@ async function renderAdminPanel() {
         <button class="btn btn-primary" onclick="_adminOpenCreateUser()">＋ افزودن کاربر</button>
         <button class="btn btn-ghost" onclick="_adminOpenFinance()">💰 مالی</button>
         <button class="btn btn-ghost" onclick="openAiAdmin()">🤖 هوش مصنوعی</button>
+        <button class="btn btn-ghost" onclick="openTravelAdmin()">🚗 نقشه و ترافیک</button>
         <button class="btn btn-ghost" onclick="_adminExportAll()">📊 خروجی Excel</button>
         <button class="btn btn-ghost" onclick="_adminNotifyAll()">🔔 ارسال اعلان</button>
         <button class="btn btn-ghost" onclick="renderAdminPanel()">↻ بروزرسانی اطلاعات</button>
@@ -38291,6 +38325,7 @@ function bnNav(el){
   if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
   }
+  _leaveChequesForSales(page);
   currentPage=page;if(currentPage==='students'){_studentsTab='sessions';_keySessionsExpanded=false;}if(currentPage==='todolist')_todoActiveTab='mine';updatePageTitle();renderPage();
   setActiveMenu(currentPage);
   closeSidebar();
@@ -38316,6 +38351,7 @@ document.addEventListener('click', function(e) {
   }
   document.querySelectorAll('.nav-item').forEach(x => x.classList.remove('active'));
   navEl.classList.add('active');
+  _leaveChequesForSales(page);
   currentPage = page;
   if (currentPage === 'students') { _studentsTab = 'sessions'; _keySessionsExpanded = false; }
   updatePageTitle();
@@ -40561,7 +40597,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'students', tab: '', get label() { return `امور ${_entityWordPlain(true)}`; }, icon: '👥', keys: 'مشتری شاگرد امور students' },
   { page: 'suppliers', tab: '', label: 'تأمین و خدمات', icon: '📦', keys: 'supplier تامین‌کننده خرید کالا خدمات محصول کاتالوگ' },
   { page: 'students', tab: 'sessions', label: 'جلسات', icon: '📅', keys: 'session جلسه' },
-  { page: 'payments', tab: '', get label() { return `حساب ${_entityWordPlain(true)}`; }, icon: '🛒', keys: 'پرداخت حساب مشتری payments' },
+  { page: 'payments', tab: '', label: 'فروش و دریافت', icon: '🛒', keys: 'فروش دریافت درآمد پرداخت حساب مشتری مانده payments sales' },
   { page: 'payments', tab: 'reminders', label: 'یادآوری پرداخت', icon: '🔔', keys: 'reminders یادآوری' },
   { page: 'staff', tab: '', label: 'پرسنل و همکاران', icon: '🧑‍💼', keys: 'پرسنل همکاران تیم دسترسی حقوق staff team' },
   { page: 'todolist', tab: '', label: 'فهرست کارها', icon: '✅', keys: 'کار todo' },
@@ -41558,7 +41594,7 @@ function _invoicePackageGroupsHtml(packages) {
   }).join('');
 }
 
-// Opens the invoice list: «مدیریت مالی» › «فروش‌ها» › «فاکتورها».
+// Opens the invoice list: «فروش و دریافت» › «فروش‌ها» › «فاکتورها».
 async function openInvoices() {
   if (!_moduleEnabled('invoices')) return;
   closeModal();

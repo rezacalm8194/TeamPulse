@@ -3097,16 +3097,29 @@ saveGeneralPayment = _tpOncePerForm(saveGeneralPayment);
 // PAYMENTS PAGE
 // ════════════════════════════════════════════════════════════════════════════
 
+// Recording is the daily job of this page, so these stay in the same place on every tab.
+function salesRecordButtonsHtml() {
+  if (!_teamPerm('payments')) return '';
+  const t = _invoiceText;
+  const button = (cls, action, label) => `<button type="button" class="btn ${cls}" onclick="${action}">+ ${label}</button>`;
+  return `<div class="sales-record" role="group" aria-label="${t('ثبت سریع', 'Quick record')}">
+    ${button('btn-primary sales-add', 'openGeneralPurchaseModal()', t('فروش', 'Sale'))}
+    ${_moduleEnabled('invoices') ? button('btn-ghost invoice-add', 'openInvoiceForm()', t('فاکتور', 'Invoice')) : ''}
+    ${button('receipt-add', 'openGeneralPaymentModal()', t('دریافت', 'Receipt'))}
+  </div>`;
+}
+
 function accountCustomerTabsHtml(tab, search = '') {
   const remindersActive = tab === 'reminders' || tab === 'cheques';
   return `
     <div class="payments-toolbar account-tabs-toolbar">
-      <div class="payments-segmented" role="tablist" aria-label="حساب مشتریان">
+      <div class="payments-segmented" role="tablist" aria-label="فروش و دریافت">
         <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
         <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
         <button class="${remindersActive?'active':''}" role="tab" aria-selected="${remindersActive}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
         <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
       </div>
+      ${salesRecordButtonsHtml()}
     </div>`;
 }
 
@@ -3120,7 +3133,7 @@ function financeListHeaderHtml({ lead, add, search = '', placeholder = '', filte
   return `<div class="table-header payments-history-header sales-header">
     ${searchHtml}
     ${lead}
-    ${canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
+    ${add && canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
     <div class="sales-filters">
       ${dateRange ? `<select class="form-select" aria-label="${_invoiceText('بازه تاریخ', 'Date range')}" onchange="_setSalesRange(this.value)">
         ${_salesRanges().map(([key, label]) => `<option value="${key}"${key === range ? ' selected' : ''}>${label}</option>`).join('')}</select>` : ''}
@@ -3143,7 +3156,6 @@ function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
     lead: split ? `<div class="payments-segmented" role="tablist" aria-label="${t('نمای فروش', 'Sales view')}">
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
     </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
-    add: view === 'invoices' ? ['openInvoiceForm()', t('فاکتور جدید', 'New invoice')] : ['openGeneralPurchaseModal()', split ? t('فروش تکی', 'Single sale') : t('فروش جدید', 'New sale')],
     placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری', 'Customer name'),
     tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('خدمات و محصولات', 'Products and services')}</button>` });
 }
@@ -3185,7 +3197,6 @@ function receiptsHeaderHtml(payments, filter, search) {
   const chips = ['all', 'settled', 'pending', 'bounced', 'returned'].filter(key => key === 'all' || key === filter || counts[key]);
   return financeListHeaderHtml({ search, placeholder: t('نام مشتری یا شناسه چک', 'Customer or cheque ID'),
     lead: `<span class="title">${t('دریافتی‌ها', 'Receipts')}</span>`,
-    add: ['openGeneralPaymentModal()', t('دریافت جدید', 'New receipt')],
     filters: `${_financeCustomerFilterHtml()}<div class="chip-bar">${chips.map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setReceiptFilter('${key}')">${key === 'all' ? t('همه', 'All') : _receiptStateLabel(key)} ${fmt(counts[key] || 0)}</button>`).join('')}</div>`,
     sums: receiptSumsHtml(payments) });
@@ -3866,6 +3877,8 @@ function _paymentsSyncingHtml(syncing) {
   return syncing ? '<div class="payments-syncing" role="status">در حال به‌روزرسانی…</div>' : '';
 }
 async function renderPayments(search = '') {
+  // Moving between reminders and cheques crosses from one menu item to the other.
+  if (typeof setActiveMenu === 'function' && currentPage === 'payments') { updatePageTitle(); setActiveMenu(currentPage); }
   if (_paymentsTab === 'cheques') {
     if (_teamPerm('payments')) return renderChequeQueue();
     _paymentsTab = _teamPerm('reminders') ? 'reminders' : 'families';
