@@ -13125,7 +13125,7 @@ function _tpFreeBusy(day, batch, assigneeId) {
   if (!schedule.busy.has(k)) {
     const src = assigneeId ? schedule.byDate.get(k) || [] : _tpTodoItemsForDay(day, true).filter(t => !t.done && t.time);
     const busy = [];
-    src.forEach(t => { const st = _quickTodoMinutes(t.time); if (st != null) busy.push([st, st + Math.max(_todoDurationMinutes(t) || 30, 15)]); });
+    src.forEach(t => { const st = _quickTodoMinutes(t.time); if (st != null) busy.push([st, st + Math.max(_todoDurationMinutes(t) || 30, 15), typeof _todoFormLocation === 'function' ? _todoFormLocation(t) : '']); });
     if (!assigneeId && typeof _tpSharedAccepted === 'function') {
       _tpSharedAccepted().forEach(x => {
         if (x.done || !x.time || _jalaliKey(x.date_jalali) !== k) return;
@@ -13136,11 +13136,11 @@ function _tpFreeBusy(day, batch, assigneeId) {
     schedule.busy.set(k, busy);
   }
   const busy = schedule.busy.get(k).slice();
-  (batch || []).forEach(it => { if (it && it.time && _jalaliKey(it.dateJalali) === k) { const st = _quickTodoMinutes(it.time); if (st != null) busy.push([st, st + (it.durationMin || 30)]); } });
+  (batch || []).forEach(it => { if (it && it.time && _jalaliKey(it.dateJalali) === k) { const st = _quickTodoMinutes(it.time); if (st != null) busy.push([st, st + (it.durationMin || 30), it.place || '']); } });
   return busy.sort((x, y) => x[0] - y[0]);
 }
 // شروع‌های ممکن در یک روز (۸ تا ۲۲) برای کاری به مدت dur: اول هر بازه‌ی آزاد + ساعت‌های رُند داخلش
-function _tpFreeSlots(day, batch, assigneeId, dur, max) {
+function _tpFreeSlots(day, batch, assigneeId, dur, max, place) {
   const k = _jalaliKey(day);
   const todayK = _jalaliKey(_todayJalaliStr());
   if (k < todayK) return [];
@@ -13151,7 +13151,11 @@ function _tpFreeSlots(day, batch, assigneeId, dur, max) {
   if (start + need > end) return [];
   const gaps = [];
   let cur = start;
-  _tpFreeBusy(day, batch, assigneeId).forEach(([a, b2]) => {
+  // آدرس متفاوت: وقت رفت‌وآمد قبل و بعد نوبت دیگر هم پر است (نوبت بیرون از ۸ تا ۲۲ هم حساب می‌شود)
+  _tpFreeBusy(day, batch, assigneeId).map(([a, b2, where]) => {
+    const travel = _tpTravelNeed(place, where);
+    return travel ? [a - travel.need, b2 + travel.need] : [a, b2];
+  }).sort((x, y) => x[0] - y[0]).forEach(([a, b2]) => {
     if (b2 <= cur) return;
     if (a - cur >= need) gaps.push([cur, Math.min(a, end)]);
     cur = Math.max(cur, b2);
@@ -13159,7 +13163,7 @@ function _tpFreeSlots(day, batch, assigneeId, dur, max) {
   if (end - cur >= need) gaps.push([cur, end]);
   const out = [];
   gaps.forEach(([a, b2]) => {
-    if (a % 60) out.push(a); // شروع بازه اگر رُند نیست (مثلاً ۱۱:۳۰ بعد از یک جلسه)
+    if (a % 60 && a + need <= b2) out.push(a); // شروع بازه اگر رُند نیست (مثلاً ۱۱:۳۰ بعد از یک جلسه)
     for (let t = Math.ceil(a / 60) * 60; t + need <= b2; t += 60) out.push(t);
   });
   return out.slice(0, max || 12);
@@ -13199,7 +13203,7 @@ function _tpQuickFreePickerHtml(live, assigneeId) {
   const ownKey = _jalaliKey(target.dateJalali);
   if (ownKey > _jalaliKey(days[6])) days.unshift(target.dateJalali);
   const keys = days.map(d => _jalaliKey(d));
-  const slotsOf = days.map(d => _tpFreeSlots(d, others, assigneeId, dur, 12));
+  const slotsOf = days.map(d => _tpFreeSlots(d, others, assigneeId, dur, 12, target.place));
   let sel = keys.indexOf(window._tpFreeDay);
   if (sel < 0) sel = keys.indexOf(_jalaliKey(target.dateJalali));
   if (sel < 0) sel = Math.max(0, slotsOf.findIndex(x => x.length));

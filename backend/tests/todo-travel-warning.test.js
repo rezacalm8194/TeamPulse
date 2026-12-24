@@ -71,3 +71,15 @@ test('editing: the task never conflicts with its own saved row, but does with ot
   assert.equal(kinds(c, { time: '16:00', place: 'شارجه' })[0][0], 'overlap'); // کار تازه با همان ساعت
   assert.match(todos, /id="todo-edit-conflicts"/);
 });
+
+test('free hours leave room for the drive only when the addresses differ', () => {
+  const c = load([first]); // آیشه ۱۴ تا ۱۵
+  c._tpTodoItemsForDay = () => [first];
+  const slots = p => [...c._tpFreeSlots(D, [], '', 60, 20, p)];
+  for (const n of ['_tpHm', '_tpFreeBusy', '_tpFreeSlots']) vm.runInContext(fn(todos, n), c);
+  assert.ok(slots('').includes(15 * 60) && slots('').includes(13 * 60));
+  assert.ok(slots('دبی مارینا').includes(15 * 60)); // همان آدرس
+  const far = slots('ام القوین');
+  assert.ok(!far.includes(13 * 60) && !far.includes(15 * 60));
+  assert.ok(far.includes(12 * 60) && far.includes(15 * 60 + 45) && far.includes(16 * 60));
+});
