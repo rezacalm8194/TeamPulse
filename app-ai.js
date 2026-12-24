@@ -87,6 +87,55 @@ async function _aiBusy(button, work) {
   try { await work(); } catch (error) { showToast(error.message, 'error'); } finally { if (button) button.disabled = false; }
 }
 
+// ── پنل مدیر سایت: کلید گوگل‌مپ برای زمان رفت‌وآمد با ترافیک (۱۴۰۵/۱۰/۰۴) ──
+const TRAVEL_ADMIN_ERRORS = {
+  invalid_key: 'کلید درست نیست؛ آن را کامل و بدون فاصله وارد کن.',
+  invalid_cap: 'سقف ماهانه باید عددی بین ۰ و ۱٬۰۰۰٬۰۰۰ باشد.',
+  encryption_unavailable: 'رمزنگاری روی سرور تنظیم نیست؛ کلید ذخیره نشد.',
+  travel_daily_limit: 'سقف آزمایش امروز پر شده است.',
+};
+async function _travelAdminCall(path, opts) {
+  try {
+    const res = await _apiFetch('/api/travel/config' + path, opts);
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) return json;
+    showToast(TRAVEL_ADMIN_ERRORS[json.error] || 'انجام نشد؛ دوباره امتحان کن.', 'error');
+  } catch (_) { showToast('ارتباط با سرور برقرار نشد.', 'error'); }
+  return null;
+}
+async function openTravelAdmin() {
+  const c = await _travelAdminCall('', {});
+  if (!c) return;
+  openModal('🚗 نقشه و ترافیک', `
+    <p style="font-size:12px;color:var(--text2);line-height:2;margin:0 0 10px">با کلید Google Routes، زمان رفت‌وآمد نوبت‌ها با ترافیک همان ساعت حساب می‌شود. بدون کلید فقط تخمین از فاصله است. ایران در فهرست مناطق ممنوع این سرویس گوگل است؛ پیش از گرفتن کلید شرایط گوگل را ببین.</p>
+    <p style="font-size:12px;margin:0 0 10px">کلید: <b style="color:${c.key_ok ? 'var(--green)' : 'var(--amber)'}">${c.key_ok ? 'ثبت شده' : 'ثبت نشده'}</b> · این ماه ${fa(c.calls)} از ${fa(c.monthly_cap)} درخواست</p>
+    <div class="form-group"><label class="form-label" for="travel-key">کلید تازه</label>
+      <input class="form-input" id="travel-key" type="password" dir="ltr" autocomplete="new-password" placeholder="${c.key_ok ? 'خالی = همان کلید قبلی' : 'کلید Google Routes API'}"></div>
+    <div class="form-group"><label class="form-label" for="travel-cap">سقف درخواست در ماه (سهمیه رایگان گوگل ۵۰۰۰ است)</label>
+      <input class="form-input" id="travel-cap" type="text" inputmode="numeric" data-num value="${Number(c.monthly_cap)}"></div>
+    <button class="btn btn-ghost btn-sm" onclick="testTravelAdmin()">آزمایش اتصال</button>
+    <div id="travel-note" role="status" style="font-size:12px;line-height:1.9;margin-top:8px"></div>
+  `, [{ label: 'ذخیره', cls: 'btn-primary', action: 'saveTravelAdmin()' }, { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+async function saveTravelAdmin() {
+  const key = document.getElementById('travel-key')?.value.trim() || '';
+  const cap = enDigits(document.getElementById('travel-cap')?.value || '').replace(/[^\d]/g, '');
+  const c = await _travelAdminCall('', { method: 'PUT', body: JSON.stringify({ key, monthly_cap: cap === '' ? null : Number(cap) }) });
+  if (!c) return;
+  showToast('تنظیمات نقشه ذخیره شد ✓', 'success');
+  openTravelAdmin();
+}
+async function testTravelAdmin() {
+  const note = document.getElementById('travel-note');
+  if (note) note.textContent = 'در حال آزمایش…';
+  const c = await _travelAdminCall('/test', { method: 'POST' });
+  if (!note) return;
+  if (!c) { note.textContent = ''; return; }
+  const why = c.detail ? ` (${c.detail.status || 'network'} ${c.detail.reason || ''})` : '';
+  note.textContent = c.source === 'google' ? `✓ گوگل جواب داد: مسیر آزمایشی ${fa(c.min)} دقیقه با ترافیک الان`
+    : c.key_ok ? `گوگل جواب نداد${why}؛ فعلاً تخمین به کار می‌رود. فعال بودن Routes API و حساب پرداخت (Billing) را ببین.` : 'کلیدی ثبت نشده؛ فقط تخمین کار می‌کند.';
+}
+
 async function openAiAdmin() {
   if (!_auth.isAdmin()) return;
   try {

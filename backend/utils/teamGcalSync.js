@@ -115,6 +115,14 @@ function formDateForAccount(value, gregorian) {
   const [gy, gm, gd] = g;
   return `${gy}-${pad(gm)}-${pad(gd)}`;
 }
+// همان متن _todoTravelLine در app.js
+function travelLine(t) {
+  const min = Number(t?.travel?.min);
+  const m = String(t?.time || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!(min > 0) || !m) return '';
+  const at = ((Number(m[1]) * 60 + Number(m[2]) - min) % 1440 + 1440) % 1440;
+  return `🚗 حرکت ${pad(Math.floor(at / 60))}:${pad(at % 60)} · ${min} دقیقه راه از ${String(t.travel.from_label || 'مبدا').slice(0, 60)}`;
+}
 function eventDetails(t, opts = {}) {
   const lines = [];
   let location = '';
@@ -132,6 +140,8 @@ function eventDetails(t, opts = {}) {
     const value = String(extra?.value ?? '').trim();
     if (label || value) lines.push(label ? label + ': ' + value : value);
   }
+  const drive = travelLine(t);
+  if (drive) lines.push(drive);
   const description = [cleanNote(t.note), lines.length ? FORM_MARK + '\n' + lines.join('\n') : '']
     .filter(Boolean).join('\n\n');
   return location ? { description, location } : { description };
