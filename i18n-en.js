@@ -1496,6 +1496,8 @@
     "✏️ ویرایش": "✏️ Edit",
     "+ فروش جدید": "+ New sale",
     "میانگین هر فروش": "Average sale",
+    "قیمت ثبت‌شده": "Listed price",
+    "تعداد فروخته‌شده": "Units sold",
     "هنوز فروشی ندارد": "No sales yet",
     "💡 تجربه فروش": "💡 Sales experience",
     "📅 ورود فروش سال گذشته": "📅 Import last year's sales",

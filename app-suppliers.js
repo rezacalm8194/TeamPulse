@@ -442,7 +442,9 @@ function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
   const kindText = !showKind ? '' : kind === 'service' ? '✨ خدمت' : kind === 'product' ? '📦 کالا' : '';
   const warn = /is-loss/.test(marginState.rowClass) ? 'زیر قیمت خرید' : marginState.rowClass ? 'سود کم' : '';
   const parts = [..._supCatSummaryParts(entry), kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean);
-  const value = price > 0 ? `${fmt(price)} <small>${escapeHtml(currency)}</small>`
+  // ستون عدد باید در همه خدمت‌ها یک معنی داشته باشد: جمع فروش. قیمت ثبت‌شده فقط برای کالا یا قلم بی‌فروش، با برچسب.
+  const priceFirst = pt.track_stock === true || kind === 'product' || !canFinance || !(stat.total > 0);
+  const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>`
     : canFinance && stat.total > 0 ? `${_supMoneyShort(stat.total)} <small>جمع فروش</small>`
       : '<small class="sup-cat-noprice">بدون قیمت</small>';
   return `<div class="sup-cat-lead">
@@ -1605,12 +1607,13 @@ async function _renderSuppliersCatalogTab(search) {
     if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void') continue;
     const key = String(pkg.type_id ?? '');
     if (!key) continue;
-    const prev = salesStats.get(key) || { count: 0, total: 0, paid: 0, qty90: 0, month: 0, lastDay: null, lastPrice: 0, buyers: new Set() };
+    const prev = salesStats.get(key) || { count: 0, total: 0, paid: 0, qty: 0, qty90: 0, month: 0, lastDay: null, lastPrice: 0, buyers: new Set() };
     const inMain = _moneyCurrency(pkg.currency) === mainCur;
     const amount = inMain ? Number(pkg.total_amount || 0) : 0;
     const day = _jalaliDayNum(pkg.start_date);
     const quantity = Number(pkg.quantity) > 0 ? Number(pkg.quantity) : 1;
     prev.count += 1;
+    prev.qty += quantity;
     prev.total += amount;
     if (amount > 0) prev.paid += 1;
     if (pkg.student_id != null) prev.buyers.add(String(pkg.student_id));
@@ -1834,8 +1837,10 @@ async function _renderSuppliersCatalogTab(search) {
           canFinance && buyInfo ? fact('آخرین خرید', fmt(buyInfo.price)) : null,
           entry.saleMarginPct != null ? fact('سود هر فروش', `${fa(Math.round(entry.saleMarginPct))}٪`) : null,
         ] : []),
-        canFinance && price > 0 && stat.total > 0 ? fact('جمع فروش', _supMoneyShort(stat.total)) : null,
-        canFinance && stat.paid ? fact('میانگین هر فروش', _supMoneyShort(stat.total / stat.paid)) : null,
+        price > 0 && stat.total > 0 && canFinance ? (kind === 'product' || isStock
+          ? fact('جمع فروش', _supMoneyShort(stat.total)) : fact('قیمت ثبت‌شده', fmt(price))) : null,
+        stat.qty > stat.count ? fact('تعداد فروخته‌شده', fa(_stockQty(stat.qty))) : null,
+        canFinance && stat.paid > 1 ? fact('میانگین هر فروش', _supMoneyShort(stat.total / stat.paid)) : null,
         stat.count ? fact('این ماه', stat.month ? `${fa(stat.month)} فروش` : 'فروشی نبوده') : null,
         stat.buyers?.size ? fact(escapeHtml(_entityWordPlain(true)), `${fa(stat.buyers.size)} نفر`) : null,
       ].filter(Boolean).slice(0, 4) : [];
