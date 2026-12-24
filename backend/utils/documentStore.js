@@ -119,6 +119,45 @@ function assembleDocument(scalars, collections) {
   return { ...(scalars && typeof scalars === 'object' ? scalars : {}), ...(collections || {}) };
 }
 
+// سند میزکار دوم با کلید «حساب::workspace::شناسه» ذخیره می‌شود که در accounts نیست. پایگاه‌هایی که از schema.sql
+// ساخته شده‌اند روی user_data کلید خارجی داشتند و هر ذخیره میزکار دوم خطای ۵۰۰ می‌گرفت (۱۴۰۵/۱۰/۰۳).
+// همه‌چیز در یک تراکنش است؛ اگر حتی یک ردیف یا نویسه کم شود، جدول قبلی دست‌نخورده می‌ماند.
+function dropUserDataForeignKey(db) {
+  const linked = db.prepare("SELECT 1 FROM pragma_foreign_key_list('user_data') WHERE \"table\"='accounts'").get();
+  if (!linked || db.inTransaction) return false;
+  const extra = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name='user_data' AND type IN ('index','trigger') AND sql IS NOT NULL").all();
+  const sum = table => db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(LENGTH(data)),0) size FROM ${table}`).get();
+  const enforced = Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys) === 1;
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(`
+        CREATE TABLE user_data_rebuilt (
+          account_id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          data_etag TEXT,
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+        INSERT INTO user_data_rebuilt (account_id,data,data_etag,updated_at)
+          SELECT account_id,data,data_etag,updated_at FROM user_data;
+      `);
+      const before = sum('user_data');
+      const after = sum('user_data_rebuilt');
+      if (before.n !== after.n || before.size !== after.size) throw new Error('user_data copy mismatch');
+      db.exec('DROP TABLE user_data; ALTER TABLE user_data_rebuilt RENAME TO user_data;');
+      extra.forEach(row => db.exec(row.sql));
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    if (enforced) db.exec('PRAGMA foreign_keys = ON');
+  }
+  return true;
+}
+
 function ensureDocumentStoreSchema(db) {
   if (readyDbs.has(db)) return;
   db.exec(`
@@ -145,6 +184,8 @@ function ensureDocumentStoreSchema(db) {
       db.exec('ALTER TABLE user_data ADD COLUMN data_etag TEXT');
     }
   } catch (_) { /* user_data may not exist in isolated unit tests */ }
+  try { dropUserDataForeignKey(db); }
+  catch (error) { console.error('[documentStore] user_data foreign key kept:', error.message); }
   ensureTodoStoreSchema(db);
   migrateTodosFromDocumentPart(db);
   ensureBusinessStoreSchema(db);
