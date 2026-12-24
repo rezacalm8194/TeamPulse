@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpe09f5ad142';
+const TP_ASSET_V = 'tpf8912b0d9f';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1941,7 +1941,7 @@ function _partyImportHeaderMap(row) {
     ['balance', c => /^(مانده|بالانس|balance)/.test(c)],
     ['phone', c => /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c)],
     ['role', c => /(نقش|نوع شخص|نوع طرف|^نوع$|^گروه|role|type)/.test(c)],
-    ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c)],
+    ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c) && !/^نام و /.test(c)], // «نام و نام خانوادگی» نام کامل است
     ['name', c => /^(نام|طرف حساب|شخص|عنوان|شرح حساب|تفصیلی|حساب تفصیلی|name|full ?name|party|customer|مشتری)/.test(c)],
   ];
   const map = { name: -1, lname: -1, phone: -1, role: -1, debit: -1, credit: -1, balance: -1, side: -1 };
@@ -1950,6 +1950,9 @@ function _partyImportHeaderMap(row) {
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
     if (hit) map[hit[0]] = i;
   });
+  // در سپیدار «نوع» یعنی حقیقی/حقوقی و مشتری یا تأمین‌کننده در «جزئیات» است.
+  const detail = cells.findIndex(c => /^جزئیات/.test(c));
+  if (detail >= 0 && (map.role < 0 || cells[map.role] === 'نوع')) map.role = detail;
   // اگر گزارش هم «گردش بدهکار» و هم «مانده بدهکار» دارد، مانده درست است.
   [['debit', /بدهکار/], ['credit', /بستانکار/]].forEach(([key, test]) => {
     const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c));
@@ -1959,7 +1962,7 @@ function _partyImportHeaderMap(row) {
 }
 
 function _partyImportRole(v, fallback) {
-  const s = String(v == null ? '' : v).trim().toLowerCase();
+  const s = _importCellText(v).toLowerCase();
   const sup = /(تامین|تأمین|فروشنده|supplier|vendor)/.test(s);
   const cli = /(مشتری|خریدار|customer|client)/.test(s);
   if (sup && cli) return 'both';

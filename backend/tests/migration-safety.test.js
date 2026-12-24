@@ -21,7 +21,7 @@ function load() {
   const ctx = vm.createContext({
     fa: String, fmt: String, PKG_TYPES: [], console, Date, IMPORT_UNDO_MS: 3 * 86400000,
     enDigits: v => String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)),
-    _nextId: () => seq++, _serviceMergeKey: v => String(v).trim(), _pkgTypeSku: v => String(v ?? '').trim(),
+    _financeImportDate: v => String(v), _nextId: () => seq++, _serviceMergeKey: v => String(v).trim(), _pkgTypeSku: v => String(v ?? '').trim(),
     _pkgTypePrice: v => Number(v) || 0, _svcImportUnit: () => ({ unit: '', unit_label: '' }),
   });
   vm.runInContext([
@@ -29,7 +29,8 @@ function load() {
       '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
     ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportUsedAfter'].map(n => fn(finance, n)),
     ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
-      '_financeImportDigits', '_financeImportText', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
+      '_financeImportDigits', '_financeImportText', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
+    extra.slice(extra.indexOf('const FINANCE_CHEQUE_IMPORT_FIELDS'), extra.indexOf('const FINANCE_BALANCE_IMPORT_FIELDS')),
   ].join('\n'), ctx);
   return ctx;
 }
@@ -77,6 +78,23 @@ test('goods: rials are divided for both prices, and the unit is guessed from pri
   const guess = k => c._svcImportGuessMoney([1, 2, 3].map(n => ({ status: 'exists', price: n * 1000 * k, existingPrice: n * 1000 })));
   assert.deepEqual([guess(1), guess(1.3), guess(10), guess(4)], ['toman', 'toman', 'rial', '']);
   assert.equal(c._svcImportGuessMoney([{ status: 'exists', price: 10, existingPrice: 1 }]), '', 'too little evidence');
+});
+
+test('Sepidar column names are recognised, and only open cheques are taken from a full cheque report', () => {
+  const c = load();
+  const map = c._partyImportHeaderMap(['كد', 'نوع', 'نام و نام خانوادگي', 'جزئيات', 'مانده اول دوره', 'نوع مانده', 'وضعيت']);
+  assert.deepEqual([map.name, map.lname, map.balance, map.side, map.role], [2, -1, 4, 5, 3]);
+  assert.equal(c._partyImportRole('تامين كننده', 'client'), 'supplier', 'Arabic ي and ك');
+  assert.equal(c._partyImportHeaderMap(['نام', 'نقش', 'جزئیات']).role, 1);
+  const [split] = [c._partyImportHeaderMap(['نام', 'نام خانوادگی'])];
+  assert.deepEqual([split.name, split.lname], [0, 1]);
+  const cols = c._financeImportChequeColumns(['شخص', 'حساب بانكي', 'شماره چك', 'تاريخ سررسيد چک', 'مبلغ', 'وضعيت']);
+  assert.deepEqual([cols.party, cols.sayad, cols.due, cols.amount, cols.state], [0, 2, 3, 4, 5]);
+  const closed = s => c._financeImportChequeClosed(s);
+  assert.deepEqual(['وصول شده', 'خرج شده', 'برگشتي', 'واخواست', 'پرداخت شده', 'بازگشت خورده / برگشتی'].map(closed), [true, true, true, true, true, true]);
+  assert.deepEqual(['', 'نزد صندوق', 'در جریان وصول', 'وصول نشده', 'وصول‌نشده'].map(closed), [false, false, false, false, false]);
+  const rows = c._financeImportChequeRows([['علی', '', '1', '1405/11/01', 5000, 'نزد صندوق'], ['علی', '', '2', '1405/11/02', 6000, 'خرج شده']], cols, false, 'in', [], [], []);
+  assert.deepEqual(plain(rows.map(r => r.valid)), [true, false]);
 });
 
 function chequeCase(offset) {

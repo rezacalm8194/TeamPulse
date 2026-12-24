@@ -110,7 +110,7 @@ test('optional createCustomers deduplicates new customer names and undo removes 
 test('imports open receivable and payable cheques with reminders, split totals, queue fallback names, and clean undo', () => {
   const f = fixture();
   const cols = f._financeImportChequeColumns(['تاریخ سررسید', 'مبلغ', 'نوع چک', 'طرف حساب', 'شناسه صیادی', 'بانک', 'توضیحات']);
-  assert.deepEqual(plain(cols), { due: 0, amount: 1, direction: 2, party: 3, sayad: 4, bank: 5, note: 6 });
+  assert.deepEqual(plain(cols), { due: 0, amount: 1, direction: 2, party: 3, sayad: 4, bank: 5, state: -1, note: 6 });
 
   const rows = f._financeImportChequeRows([
     ['1405/10/25', '15,000,000', 'دریافتی', 'علی رضایی', '1234567890123456', 'ملت', 'فاکتور ۱'],

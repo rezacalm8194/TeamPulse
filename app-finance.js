@@ -6295,7 +6295,7 @@ async function openMigrationWizardModal() {
       <div class="mig-step-body"><div class="mig-step-title">${title}${done[key] ? ' <small class="mig-done">انجام شد</small>' : ''}</div>${body}</div>
     </li>`;
   const body = `<div class="mig-wizard">
-    <p class="mig-intro">وضعیت امروز کسب‌وکارت را از هلو، محک، سپیدار یا اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار.</p>
+    <p class="mig-intro">وضعیت امروز کسب‌وکارت را از هلو، محک، سپیدار یا اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار. اگر نسخه هلوی تو دکمه خروجی Excel ندارد، احتمالاً «کیت خروجی اکسل» لازم است.</p>
     ${_migrationUndoBannerHtml(true)}
     ${_canImportFinance() ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal(\'expenses\', true)">📥 ورود اختیاری سوابق ماهانه و هزینه‌های گذشته</button></p>' : ''}
     ${!_teamAccessSession() && done.catalog ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryImport()">📅 ورود اختیاری فروش سال گذشته، برای پیشنهاد خرید فصلی</button></p>' : ''}
@@ -6311,13 +6311,13 @@ async function openMigrationWizardModal() {
           <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه استاندارد</button>
         </div>`)}
       ${step(2, 'parties', '👥 مشتریان، تأمین‌کنندگان و مانده اول دوره', `
-        <p class="mig-text">از هلو گزارش <b>مانده حساب اشخاص</b> را خروجی Excel بگیر (طرف حساب، تلفن، مانده بدهکار، مانده بستانکار). پیش از ثبت، جمع بدهکاران و بستانکاران را با تراز هلو مقایسه کن.</p>
+        <p class="mig-text">در هلو: <b>گزارشات ← طرف حساب ← بدهکاران / بستانکاران ← تهیه گزارش</b>. ستون «همراه» را هم انتخاب کن و خروجی Excel بگیر. در سپیدار از هر گزارش «مرور» با «ارسال به اکسل» خروجی بگیر. پیش از ثبت، جمع بدهکاران و بستانکاران را با نرم‌افزار قبلی مقایسه کن.</p>
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openPartyImportModal()">📥 ورود اکسل اشخاص</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه اشخاص</button>
         </div>`)}
       ${_canImportFinance() ? step(3, 'cheques', '🧾 چک‌های وصول‌نشده', `
-        <p class="mig-text">گزارش چک‌های دریافتی و پرداختیِ <b>وصول‌نشده</b> را خروجی Excel بگیر. این قدم را بعد از ورود اشخاص انجام بده تا هر چک به صاحبش وصل شود.</p>
+        <p class="mig-text">در هلو: <b>گزارشات ← گزارش چک‌ها ← چک‌های دریافتی و خرج‌شده</b>، و بعد چک‌های پرداختی. ستون «وضعیت» را نگه دار تا چک‌های وصول‌شده و خرج‌شده کنار گذاشته شوند. این قدم را بعد از ورود اشخاص انجام بده تا هر چک به صاحبش وصل شود.</p>
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openFinanceImportModal('cheques', true)">📥 ورود اکسل چک‌ها</button>
         </div>`) : ''}
