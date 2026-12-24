@@ -1721,7 +1721,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
   const seen = new Set();
   const safePrice = v => (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(v) : Math.max(0, Math.round(Number(v) || 0)));
   return body.map((r, i) => {
-    const label = String(at(r, map.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const label = String(at(r, map.name) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 120);
     const rawPrice = at(r, map.price);
     const money = v => { const n = _svcImportNumber(v); return rial ? Math.round(n / 10) : n; };
     const price = money(rawPrice);
@@ -1730,11 +1730,12 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const rawBarcode = typeof _pkgTypeSku === 'function' && map.barcode >= 0 ? _pkgTypeSku(at(r, map.barcode)) : '';
     const rawSku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(at(r, map.sku)) : '';
     const sku = rawBarcode || rawSku;
-    const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     const stock = map.stock >= 0 ? qtyOf(at(r, map.stock)) : null;
     const minRaw = map.min_stock >= 0 ? qtyOf(at(r, map.min_stock)) : null;
     const min_stock = minRaw != null && minRaw > 0 ? minRaw : null;
-    const buy_price = map.buy_price >= 0 ? money(at(r, map.buy_price)) : 0;
+    // در هلو «۱» جای قیمت خریدِ نامعلوم نوشته می‌شود؛ قیمت واقعی نیست.
+    const buy_price = map.buy_price >= 0 && _svcImportNumber(at(r, map.buy_price)) > 1 ? money(at(r, map.buy_price)) : 0;
     const skuKey = sku ? sku.toLowerCase() : '';
     const nameKey = label ? _serviceMergeKey(label) : '';
     const exBySku = skuKey ? existingBySku.get(skuKey) : null;
@@ -1750,7 +1751,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
       row: i + 1, label: label || ex?.label || '', price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
-      status, priceWarn, matchedBy, barcode: !!rawBarcode,
+      status, priceWarn, matchedBy, barcode: !!rawBarcode, key: dedupeKey, nameKey,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
@@ -1761,6 +1762,40 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
       existingCategory: ex?.category || '',
     };
   });
+}
+
+// در هلو یک کالا می‌تواند در چند گروه یا انبار بیاید و موجودی‌اش پخش باشد. یک کالا می‌شود با جمع موجودی‌ها؛
+// قیمت از ردیفی که موجودی دارد. دو کد با یک نام فقط وقتی یکی می‌شود که یکی از آن‌ها خالی باشد.
+function _svcImportMergeDups(rows) {
+  const groups = new Map();
+  const put = (key, r) => { const g = groups.get(key); if (g) g.push(r); else groups.set(key, [r]); };
+  (rows || []).forEach(r => { if (r.status !== 'invalid' && r.key) put(r.key, r); });
+  const live = r => !!r.stock || r.buy_price > 0;
+  const merge = list => {
+    const best = list.reduce((a, b) => (Math.abs(b.stock || 0) > Math.abs(a.stock || 0) || (!live(a) && live(b)) ? b : a));
+    const head = list.find(r => r.status !== 'dup');
+    if (!head) return null;
+    if (best !== head) { best.status = head.status; head.status = 'dup'; }
+    const stocks = list.map(r => r.stock).filter(n => n);
+    if (list.some(r => r.stock != null)) {
+      const same = stocks.length > 1 && stocks.every(n => n === stocks[0]);
+      best.stock = Math.round((same ? stocks[0] : stocks.reduce((a, b) => a + b, 0)) * 1000) / 1000;
+    }
+    best.merged = stocks.length > 1 ? stocks.length : 0;
+    list.forEach(r => { if (r !== best) { r.status = 'dup'; r.mergedInto = best.row; } });
+    return best;
+  };
+  const byName = new Map();
+  for (const list of groups.values()) {
+    const best = list.length > 1 ? merge(list) : list[0];
+    if (best?.status === 'new' && best.nameKey) byName.set(best.nameKey, [...(byName.get(best.nameKey) || []), best]);
+  }
+  for (const list of byName.values()) {
+    if (list.length < 2) continue;
+    if (list.filter(live).length <= 1) merge(list);
+    else list.forEach(r => { if (r.sku) r.label = (r.label + ' (' + r.sku + ')').slice(0, 120); });
+  }
+  return rows;
 }
 
 function _svcImportPriceWarning(oldPrice, newPrice, lastBuyPrice) {
@@ -1798,7 +1833,7 @@ function openServicesBulkImport(opts = {}) {
   const wizard = !!opts?.fromWizard;
   openModal(wizard ? '📦 ورود کالاها، قیمت‌ها و موجودی' : updateMode ? 'آپدیت و ورود گروهی از اکسل' : 'ورود گروهی خدمات و محصولات', `
     <div class="svc-import-steps">${wizard ? `
-      <div><b>۱.</b> فایل خروجی نرم‌افزار قبلی را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان.</div>
+      <div><b>۱.</b> فایل خروجی نرم‌افزار قبلی را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان. اگر هر انبار یک فایل دارد، <b>همه را با هم انتخاب کن</b>.</div>
       <div><b>۲.</b> در پیش‌نمایش بگو مبلغ‌ها ریال است یا تومان، و ستون‌ها را بررسی کن.</div>
       <div><b>۳.</b> تیک «ثبت موجودی اول دوره» را نگه دار و «ثبت کالاها» را بزن.</div>` : `
       <div><b>۱.</b> لیست فعلی خودت را دانلود کن (یا فایل نمونه بگیر) و قیمت‌ها، واحد، نوع یا کد را در اکسل ویرایش کن.</div>
@@ -1809,7 +1844,7 @@ function openServicesBulkImport(opts = {}) {
       ${wizard ? '' : '<button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود لیست فعلی (اکسل)</button>'}
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه خالی</button>
       <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
-        <input type="file" id="svc-import-file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importServicesFile(this)">
+        <input type="file" id="svc-import-file" multiple accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importServicesFile(this)">
       </label>
       <button type="button" class="btn btn-ghost btn-sm svc-ai-photo-btn" onclick="pickCatalogImageForImport(this)">📷 خواندن از عکس لیست قیمت</button>
     </div>
@@ -1932,17 +1967,13 @@ async function downloadServicesTemplate() {
 }
 
 async function importServicesFile(input) {
-  const file = input?.files?.[0];
-  if (!file) return;
-  if (file.size > 10 * 1024 * 1024) { showToast('فایل بزرگ‌تر از ۱۰ مگابایت است', 'error'); input.value = ''; return; }
+  if (!input?.files?.length) return;
   try {
-    const X = await loadXlsxLibrary();
-    const buf = await file.arrayBuffer();
-    const wb = X.read(buf, { type: 'array' });
+    const read = await _importReadFiles(input.files, _svcImportHeaderMap);
     PKG_TYPES = await window.api.packageTypes.getAll();
-    _svcImportLoad(_importSheets(X, wb), file.name);
+    _svcImportLoad(read.sheets, read.source);
   } catch (e) {
-    showToast('خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
+    showToast(e?.importText || 'خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
   } finally {
     input.value = '';
   }
@@ -2049,7 +2080,7 @@ function renderServicesImportPreview(source) {
       }
       return `<span class="tag svc-imp-skip">بدون تغییر</span>`;
     }
-    if (r.status === 'dup') return `<span class="tag svc-imp-skip">تکراری در فایل</span>`;
+    if (r.status === 'dup') return `<span class="tag svc-imp-skip">${r.mergedInto ? `با ردیف ${fa(r.mergedInto)} یکی شد` : 'تکراری در فایل'}</span>`;
     return `<span class="tag svc-imp-bad">بدون نام</span>`;
   };
   const priceCell = r => {
@@ -2067,7 +2098,14 @@ function renderServicesImportPreview(source) {
   const warnBanner = warnRows.length
     ? `<div class="svc-imp-warn-banner">⚠️ <strong>${fa(warnRows.length)} ردیف</strong> تغییر قیمت شدید یا زیر قیمت خرید دارد — پیش از اعمال، صفرها و ارقام را بررسی کنید.</div>`
     : '';
-  box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}
+  const used = rows.filter(r => r.status === 'new' || r.status === 'exists');
+  const summed = used.filter(r => r.merged).length;
+  const negative = used.filter(r => r.stock < 0).length;
+  const stockCol = (_svcImportMap || _svcImportHeaderMap(_svcImportRaw[0] || []) || {}).stock ?? -1;
+  const stockNotes = !openingOn ? '' : `${_importFooterCheck(_svcImportFile, stockCol, used.reduce((n, r) => n + (r.stock || 0), 0))}
+    ${summed ? `<div class="import-check">🔗 موجودی ${fa(summed)} کالا که در چند گروه یا انبار آمده بود، با هم جمع شد.</div>` : ''}
+    ${negative ? `<div class="import-check is-bad">⚠️ موجودی ${fa(negative)} کالا در فایل منفی است و همان عدد ثبت می‌شود. بعد از انتقال، با انبارگردانی درستش کن.</div>` : ''}`;
+  box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}${stockNotes}
     <div class="rpi-summary">
       ${escapeHtml(box.dataset.source || '')}: ${fa(rows.length)} ردیف ·
       <b style="color:var(--green)">${fa(newCount)} جدید</b>
@@ -2151,6 +2189,7 @@ async function applyServicesImport() {
   if (_svcImportNeedsMoney()) { showToast('اول مشخص کن مبلغ‌های فایل ریال است یا تومان', 'error'); document.querySelector('#svc-import-preview .import-money')?.scrollIntoView({ block: 'center' }); return; }
   if (window._tpMigWizardOpen && opts.addNew && _importBlockedByUnknown('catalog')) return;
   window._svcImportSaving = true;
+  if (_svcImportFile?.money) window._tpMigMoney = _svcImportFile.money;
   try {
     if (items.length + openingRows.length > 500) await _importProgress(`در حال ثبت ${fa(Math.max(items.length, openingRows.length))} کالا…`);
     const batchId = 'imp' + Date.now().toString(36);
@@ -5960,6 +5999,35 @@ let _svcImportRaw = [];
 let _svcImportMap = null;
 let _svcImportFile = null; // { sheets, sheet, skipped, money: '' | 'toman' | 'rial' }
 
+// چند فایل هم‌شکل (مثلاً هر انبار یک فایل) با هم یک فهرست می‌شوند تا کالای مشترک انبارها جمع بخورد.
+async function _importReadFiles(fileList, detect) {
+  const files = [...fileList].filter((f, i, all) => all.findIndex(x => x.name === f.name && x.size === f.size) === i);
+  const fail = text => { throw Object.assign(new Error(text), { importText: text }); };
+  if (files.reduce((n, f) => n + f.size, 0) > 10 * 1024 * 1024) fail('فایل بزرگ‌تر از ۱۰ مگابایت است');
+  const X = await loadXlsxLibrary();
+  const read = [];
+  for (const f of files) read.push({ name: f.name.replace(/\.\w+$/, ''), sheets: _importSheets(X, X.read(await f.arrayBuffer(), { type: 'array' })) });
+  if (read.length === 1) return { sheets: read[0].sheets, source: files[0].name };
+  const tables = read.map(r => _importPickTable(r.sheets, detect));
+  const head = t => JSON.stringify((t.rows[0] || []).map(_importCellText));
+  const odd = read.filter((r, i) => !detect(tables[i].rows[0] || []) || head(tables[i]) !== head(tables[0]));
+  if (odd.length) fail(`ستون‌های «${odd[0].name}» با «${read[0].name}» یکی نیست؛ آن را جدا وارد کن.`);
+  const rows = [tables[0].rows[0]];
+  tables.forEach((t, i) => t.rows.slice(1).forEach(r => { r._src = read[i].name; rows.push(r); }));
+  return { source: `${fa(read.length)} فایل با هم`, sheets: [{ name: read.map(r => r.name).join('، '), rows, footers: tables.flatMap(t => t.footers),
+    skipped: tables.reduce((n, t) => n + t.skipped, 0), hint: tables.map(t => t.hint).find(Boolean) || '' }] };
+}
+
+// سطر جمع خود گزارش با چیزی که خواندیم مقایسه می‌شود؛ یکی نبودن یعنی ردیفی جا افتاده.
+function _importFooterCheck(file, col, total, unit = 1) {
+  const cells = col >= 0 ? (file?.footers || []).map(r => r[col]).filter(v => typeof v === 'number') : [];
+  if (!cells.length || cells.length !== file.footers.length) return '';
+  const expected = cells.reduce((a, b) => a + b, 0) / unit;
+  return Math.abs(expected - total) <= Math.max(1, Math.abs(expected) * 1e-7)
+    ? '<div class="import-check is-ok">✓ جمع خوانده‌شده با سطر جمع خود فایل یکی است.</div>'
+    : `<div class="import-check is-bad">⚠️ سطر جمع فایل ${fmt(Math.round(expected))} است ولی جمع خوانده‌شده ${fmt(Math.round(total))}. شاید ردیفی خوانده نشده؛ پیش از ثبت بررسی کن.</div>`;
+}
+
 function _importSheets(X, wb) {
   return wb.SheetNames.map(name => ({ name, rows: X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' }) }));
 }
@@ -5972,28 +6040,34 @@ function _svcImportGuessMoney(rows) {
   return mid > 0.4 && mid < 2.5 ? 'toman' : mid > 5 && mid < 20 ? 'rial' : '';
 }
 
+// واحد پولی که در همین راهنما برای فایل قبلی انتخاب شد؛ هر بار با یک نمونه هم نشان داده می‌شود.
+function _importLastMoney() { return window._tpMigWizardOpen ? window._tpMigMoney || '' : ''; }
+
 function _svcImportLoad(sheets, source, only = null) {
   const table = _importPickTable(sheets, _svcImportHeaderMap, only);
   _svcImportRaw = table.rows;
   _svcImportMap = null;
-  _svcImportFile = { sheets, sheet: table.index, skipped: table.skipped, money: '' };
+  _svcImportFile = { sheets, sheet: table.index, skipped: table.skipped, footers: table.footers, money: '' };
   _importListReset('catalog');
-  _svcImportFile.money = table.hint || _svcImportGuessMoney(_svcImportFromRows(_svcImportRaw));
+  _svcImportFile.money = table.hint || _svcImportGuessMoney(_svcImportFromRows(_svcImportRaw)) || _importLastMoney();
   _svcImportReparse(source);
 }
 
 // کالا یا خدمت، فقط برای ردیف تازه. موجودی، بارکد یا قیمت خرید یعنی کالا؛ نام و واحد فقط حدس است.
 function _svcImportClassify(rows) {
+  // گزارش موجودی انبار: ردیف با موجودی صفر هم کالاست، نه حدس.
+  const fresh = (rows || []).filter(r => r.status === 'new');
+  const stockList = fresh.length >= 10 && fresh.filter(r => r.stock || r.barcode || r.buy_price > 0).length >= fresh.length * 0.2;
   for (const r of rows || []) {
     if (r.kindFrom !== undefined) continue;
     r.kindFrom = '';
     if (r.item_kind) { r.kindFrom = 'file'; continue; }
     if (r.status !== 'new') continue;
     const name = _importCellText(r.label);
-    if (r.stock > 0 || r.barcode || r.buy_price > 0) { r.item_kind = 'product'; r.kindFrom = 'stock'; }
+    if (r.stock || r.barcode || r.buy_price > 0) { r.item_kind = 'product'; r.kindFrom = 'stock'; }
     else if (/(^|\s)(خدمات|خدمت|اجرت|دستمزد|تعمیر|تعمیرات|نصب|کرایه|مشاوره|آموزش|پشتیبانی|طراحی|ویزیت|کوچینگ)(\s|$)/.test(name)
       || /^(ساعت|جلسه|ماه|ماهانه|نفر|نوبت|دوره)/.test(_importCellText(r.unit_label))) { r.item_kind = 'service'; r.kindFrom = 'name'; }
-    else if (r.stock != null) { r.item_kind = 'product'; r.kindFrom = 'zero'; }
+    else if (r.stock != null) { r.item_kind = 'product'; r.kindFrom = stockList ? 'stock' : 'zero'; }
   }
 }
 
@@ -6001,7 +6075,7 @@ function _svcImportClassify(rows) {
 const IMPORT_LIST_PAGE = 200;
 const IMPORT_TYPES = {
   catalog: [['product', '📦 کالا'], ['service', '✨ خدمت']],
-  party: [['client', '👤 مشتری'], ['supplier', '🏭 تأمین‌کننده'], ['both', 'هر دو']],
+  party: [['client', '👤 مشتری'], ['supplier', '🏭 تأمین‌کننده'], ['both', 'هر دو'], ['skip', '🚫 وارد نشود']],
 };
 const _importList = {};
 function _importListReset(kind) {
@@ -6014,7 +6088,7 @@ const _importTypeKey = kind => (kind === 'party' ? ['role', 'roleFrom'] : ['item
 // کالای موجود نوع خودش را دارد؛ برای اشخاص، نقش شخص موجود هم می‌تواند کامل‌تر شود.
 const _importCanType = (kind, r) => r.status === 'new' || (kind === 'party' && r.status === 'exists');
 const _importIsUnknown = (kind, r) => _importCanType(kind, r) && !r[_importTypeKey(kind)[0]];
-const _importIsGuess = (kind, r) => _importCanType(kind, r) && ['name', 'credit', 'zero'].includes(r[_importTypeKey(kind)[1]]);
+const _importIsGuess = (kind, r) => _importCanType(kind, r) && ['name', 'credit', 'zero', 'report'].includes(r[_importTypeKey(kind)[1]]);
 
 // انتخاب‌های دستی بعد از عوض شدن ستون یا واحد پول هم می‌ماند.
 function _importApplyPicked(kind) {
@@ -6035,7 +6109,7 @@ function _importVisibleRows(kind) {
 function _importTypeCellHtml(kind, r) {
   const [key, from] = _importTypeKey(kind);
   if (!_importCanType(kind, r)) return escapeHtml((IMPORT_TYPES[kind].find(([v]) => v === (r[key] || r.existingKind)) || ['', '—'])[1]);
-  const why = { name: 'از روی نام یا واحد حدس زده شد', credit: 'چون بستانکار است؛ شاید مشتریِ پیش‌پرداخت‌داده باشد', zero: 'موجودی صفر دارد؛ شاید خدمت باشد' }[r[from]] || '';
+  const why = { name: 'از روی نام یا واحد حدس زده شد', credit: 'چون بستانکار است؛ شاید مشتریِ پیش‌پرداخت‌داده باشد', zero: 'موجودی صفر دارد؛ شاید خدمت باشد', report: 'مانده‌اش صفر است؛ از روی نام فایل حدس زده شد' }[r[from]] || '';
   return `<select class="form-select import-type${r[key] ? why ? ' is-guess' : '' : ' is-unknown'}" aria-label="نوع ${escapeHtml(r.label || r.name)}"${why ? ` title="${why}"` : ''} onchange="_importSetType('${kind}',${r.row},this.value)">
     ${r[key] ? '' : '<option value="" selected>؟ انتخاب کن</option>'}${IMPORT_TYPES[kind].map(([v, label]) => `<option value="${v}"${r[key] === v ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
 }
@@ -6148,6 +6222,7 @@ function _importDoneToast(text, sent) {
 
 function _svcImportReparse(source) {
   _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, _svcImportFile?.money === 'rial' && _mainCurrency() === 'تومان');
+  _svcImportMergeDups(_svcImportRows);
   _svcImportClassify(_svcImportRows);
   _importApplyPicked('catalog');
   renderServicesImportPreview(source);
@@ -6834,14 +6909,14 @@ function openPartyImportModal() {
   const today = _formatJalali(..._todayJalali());
   openModal('👥 ورود اکسل مشتریان و تأمین‌کنندگان', `
     <div class="svc-import-steps">
-      <div><b>۱.</b> فایل اکسل اشخاص (خروجی نرم‌افزار قبلی) را انتخاب کن یا ردیف‌ها را بچسبان.</div>
+      <div><b>۱.</b> فایل اکسل اشخاص (خروجی نرم‌افزار قبلی) را انتخاب کن یا ردیف‌ها را بچسبان. فایل بدهکاران و بستانکاران را می‌توانی با هم انتخاب کنی.</div>
       <div><b>۲.</b> ستون‌ها را بررسی کن؛ «بدهکار» یعنی او به ما بدهکار است، «بستانکار» یعنی ما به او بدهکاریم.</div>
       <div><b>۳.</b> جمع بدهکاران و بستانکاران را با نرم‌افزار قبلی مقایسه کن و «ثبت» را بزن.</div>
     </div>
     <div class="mig-actions" style="margin:10px 0">
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه</button>
       <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
-        <input type="file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importPartyFile(this)">
+        <input type="file" multiple accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importPartyFile(this)">
       </label>
     </div>
     <textarea class="form-input" id="party-import-paste" rows="3" placeholder="یا اینجا بچسبان (از اکسل کپی کن)؛ هر خط یک شخص: نام	موبایل	بدهکار	بستانکار" style="width:100%;resize:vertical;font-size:13px"></textarea>
@@ -6865,7 +6940,7 @@ async function _partyImportLoad(sheets, source, only = null) {
   const table = _importPickTable(sheets, _partyImportHeaderMap, only);
   _partyImportRaw = table.rows;
   _partyImportMap = null;
-  _partyImportFile = { sheets, sheet: table.index, skipped: table.skipped, money: table.hint };
+  _partyImportFile = { sheets, sheet: table.index, skipped: table.skipped, footers: table.footers, money: table.hint || _importLastMoney(), source: source || _partyImportFile?.source || '' };
   _importListReset('party');
   const box = document.getElementById('party-import-preview');
   if (box && source) box.dataset.source = source;
@@ -6889,8 +6964,8 @@ function _partyImportFileOptionsHtml() {
 
 function _partyImportRefresh() {
   const defaultRole = document.getElementById('party-import-role')?.value || '';
-  _partyImportRows = _partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, guess: true, existing: _db.students || [],
-    rial: _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' });
+  _partyImportRows = _partyImportMergeDups(_partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, guess: true, existing: _db.students || [],
+    source: _partyImportFile?.source, rial: _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' }));
   _importApplyPicked('party');
   renderPartyImportPreview();
 }
@@ -6903,15 +6978,12 @@ function _partyImportSetMap(col, field) {
 }
 
 async function importPartyFile(input) {
-  const file = input?.files?.[0];
-  if (!file) return;
-  if (file.size > 10 * 1024 * 1024) { showToast('فایل بزرگ‌تر از ۱۰ مگابایت است', 'error'); input.value = ''; return; }
+  if (!input?.files?.length) return;
   try {
-    const X = await loadXlsxLibrary();
-    const wb = X.read(await file.arrayBuffer(), { type: 'array' });
-    await _partyImportLoad(_importSheets(X, wb), file.name);
+    const read = await _importReadFiles(input.files, _partyImportHeaderMap);
+    await _partyImportLoad(read.sheets, read.source);
   } catch (e) {
-    showToast('خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
+    showToast(e?.importText || 'خواندن فایل ممکن نشد؛ فرمت xlsx یا csv باشد', 'error');
   } finally { input.value = ''; }
 }
 
@@ -6932,7 +7004,7 @@ function renderPartyImportPreview() {
   const t = _partyImportTotals(rows);
   const statusTag = r => r.status === 'new' ? '<span class="tag svc-imp-new">جدید</span>'
     : r.status === 'exists' ? '<span class="tag svc-imp-upd" title="شخص ساخته نمی‌شود؛ فقط مانده اول دوره (اگر قبلاً ثبت نشده)">موجود</span>'
-      : r.status === 'dup' ? '<span class="tag svc-imp-skip">تکراری در فایل</span>' : '<span class="tag svc-imp-bad">بدون نام</span>';
+      : r.status === 'dup' ? `<span class="tag svc-imp-skip">${r.mergedInto ? `با ردیف ${fa(r.mergedInto)} جمع شد` : 'تکراری در فایل'}</span>` : '<span class="tag svc-imp-bad">بدون نام</span>';
   box.innerHTML = `${_partyImportFileOptionsHtml()}${_importMappingHtml(_importColumnHeaders(_partyImportRaw, detected), map, PARTY_IMPORT_FIELDS, '_partyImportSetMap')}
     <div class="pi-totals">
       <div><span>اشخاص</span><strong>${fa(t.count)}</strong><small id="party-import-people">${_partyImportPeopleText(t)}</small><small>${fa(t.newCount)} جدید · ${fa(t.existing)} موجود${t.skipped ? ` · ${fa(t.skipped)} رد` : ''}</small></div>
@@ -6940,6 +7012,7 @@ function renderPartyImportPreview() {
       <div class="is-credit"><span>جمع بستانکاران</span><strong>${fmt(t.credit)}</strong><small>${fa(t.creditors)} نفر طلبکارند</small></div>
       <div><span>خالص</span><strong>${fmt(Math.abs(t.net))}</strong><small>${t.net >= 0 ? 'به نفع ما' : 'به نفع اشخاص'} · ${escapeHtml(_curLabel())}</small></div>
     </div>
+    ${_importFooterCheck(_partyImportFile, map.balance, rows.reduce((n, r) => (r.status === 'new' || r.status === 'exists' ? n + r.debit - r.credit : n), 0), _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' ? 10 : 1)}
     ${t.unread ? `<div class="svc-imp-warn-banner">⚠️ <strong>مبلغ ${fa(t.unread)} ردیف</strong> خوانده نشد و مانده‌شان ثبت نمی‌شود. عدد را در فایل درست کن یا ستون دیگری انتخاب کن.</div>` : ''}
     ${_importListHtml('party')}`;
   _importList.party.head = '<tr><th>ردیف</th><th>نام</th><th>نقش</th><th>موبایل</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr>';
@@ -7023,7 +7096,7 @@ function _partyImportCommit(rows, { date, note, batchId, currency, enqueue }) {
 
 async function applyPartyImport() {
   if (window._partyImportSaving) return;
-  const rows = _partyImportRows.filter(r => r.status === 'new' || r.status === 'exists');
+  const rows = _partyImportRows.filter(r => (r.status === 'new' || r.status === 'exists') && r.role !== 'skip');
   if (!rows.length) { showToast('ردیفی برای ثبت نیست', 'error'); return; }
   const t = _partyImportTotals(rows);
   if (_mainCurrency() === 'تومان' && !_partyImportFile?.money && (t.debit || t.credit)) {
@@ -7034,6 +7107,7 @@ async function applyPartyImport() {
   if (_importBlockedByUnknown('party')) return;
   if (!await tpConfirm(`${t.unread ? `⚠️ مانده ${fa(t.unread)} نفر خوانده نشد و ثبت نمی‌شود. ` : ''}${fa(t.newCount)} شخص جدید (${_partyImportPeopleText(t)}) ثبت شود و مانده اول دوره (بدهکار ${fmt(t.debit)} · بستانکار ${fmt(t.credit)} ${_curLabel()}) وارد شود؟`)) return;
   window._partyImportSaving = true;
+  if (_partyImportFile?.money) window._tpMigMoney = _partyImportFile.money;
   const at = Date.now();
   const batchId = 'pimp' + at.toString(36);
   const date = (typeof readCalendarDateField === 'function' && readCalendarDateField('party-import-date')) || _formatJalali(..._todayJalali());

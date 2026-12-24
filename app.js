@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa6e0a53402';
+const TP_ASSET_V = 'tpf9aa3e1067';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1910,6 +1910,17 @@ function _importCellText(v) {
   return String(v == null ? '' : v).replace(/[\u200c\u200d]/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
 }
 
+// هلو نام‌ها را با ي و ك عربی و گاهی با نقطه یا خط تیره در آخر نگه می‌دارد («شرکت DANLEX -»).
+function _importCleanName(v) {
+  return String(v == null ? '' : v).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').replace(/^[\s.\-_،,]+|[\s.\-_،,]+$/g, '').trim();
+}
+
+// سطر آخر گزارش هلو جمع است بدون هیچ نوشته‌ای؛ فقط عدد.
+function _importIsFooterRow(row) {
+  const cells = (row || []).map(_importCellText).filter(Boolean);
+  return cells.length > 0 && !cells.some(c => /[a-z\u0600-\u06ff]/i.test(c.replace(/[٠-٩۰-۹٫٬]/g, '')));
+}
+
 // «جمع کل» و «نقل از صفحه قبل» شخص یا کالا نیست.
 function _importIsTotalRow(row) {
   return (row || []).some(c => /^(جمع|مجموع|جمع کل|مجموع کل|جمع صفحه|جمع این صفحه|نقل از صفحه (قبل|قبلی)|نقل به صفحه (بعد|بعدی)|total|grand total)\s*:?$/i.test(_importCellText(c)));
@@ -1938,11 +1949,14 @@ function _importPickTable(sheets, detect, only = null) {
   });
   const index = best ? best.index : only ?? 0;
   const all = sheets?.[index]?.rows || [];
-  if (!best) return { index, rows: all, skipped: 0, hint: _importMoneyHint(all.slice(0, 1)) };
+  if (!best) return { index, rows: all, skipped: 0, footers: [], hint: _importMoneyHint(all.slice(0, 1)) };
   const head = JSON.stringify(all[best.header].map(_importCellText));
   const body = all.slice(best.header + 1).filter(filled);
   const kept = body.filter(r => !_importIsTotalRow(r) && JSON.stringify(r.map(_importCellText)) !== head);
-  return { index, rows: [all[best.header], ...kept], skipped: body.length - kept.length, hint: _importMoneyHint(all.slice(0, best.header + 1)) };
+  const footers = [...(sheets[index].footers || [])];
+  if (kept.length > 1 && _importIsFooterRow(kept.at(-1)) && !_importIsFooterRow(kept.at(-2))) footers.push(kept.pop());
+  return { index, rows: [all[best.header], ...kept], skipped: body.length - kept.length + (sheets[index].skipped || 0), footers,
+    hint: _importMoneyHint(all.slice(0, best.header + 1)) || sheets[index].hint || '' };
 }
 
 // ورود اشخاص (مشتری / تأمین‌کننده) با مانده اول دوره
@@ -1986,7 +2000,7 @@ function _partyImportRole(v, fallback) {
 }
 
 // نقش هر شخص و اینکه از کجا فهمیده شد: file، existing، user، name، credit، debit. خالی یعنی باید از کاربر پرسید.
-function _partyImportGuess(cell, full, net, existing, rest = '') {
+function _partyImportGuess(cell, full, net, existing, rest = '', report = '') {
   const told = _partyImportRole(cell, '?');
   if (told !== '?') return { role: told, from: 'file' };
   if (existing) {
@@ -1995,10 +2009,13 @@ function _partyImportGuess(cell, full, net, existing, rest = '') {
   }
   if (rest) return { role: rest, from: 'user' };
   const name = _importCellText(full);
+  // حساب حقوق، شرکا یا صندوق در گزارش هلو کنار اشخاص می‌آید ولی مشتری یا تأمین‌کننده نیست.
+  if (/(^|[\s(_\-])(حقوق|جاری شرکاء?|صندوق|تنخواه)([\s)_\-]|$)/.test(name)) return { role: '', from: '' };
   if (/(^|\s)(پخش|بازرگانی|تولیدی|کارخانه|توزیع|واردات|عمده فروشی)(\s|$)/.test(name)
     || (net <= 0 && /(^|\s)(شرکت|صنایع|تعاونی)(\s|$)/.test(name))) return { role: 'supplier', from: 'name' };
   // بستانکار می‌تواند مشتریِ پیش‌پرداخت‌داده هم باشد؛ برای همین جدا علامت می‌خورد.
-  return net > 0 ? { role: 'client', from: 'debit' } : net < 0 ? { role: 'supplier', from: 'credit' } : { role: '', from: '' };
+  return net > 0 ? { role: 'client', from: 'debit' } : net < 0 ? { role: 'supplier', from: 'credit' }
+    : report ? { role: report, from: 'report' } : { role: '', from: '' };
 }
 
 // مبلغ با واحد، پرانتز (منفی) یا «بد/بس» کنارش. bad یعنی خانه پر است ولی عدد نیست؛ نباید بی‌صدا صفر شود.
@@ -2024,6 +2041,33 @@ function _partyImportAmount(v) {
 }
 
 // rows: آرایه‌ای از آرایه‌ها. existing: اشخاص فعلی برای تشخیص تکراری.
+// نام فایل «بدهکاران» یا «بستانکاران» برای کسی که مانده‌اش صفر است تنها نشانه است.
+function _partyImportReportRole(source) {
+  const t = _importCellText(source);
+  const debt = t.includes('بدهکار'), cred = t.includes('بستانکار');
+  return debt === cred ? '' : debt ? 'client' : 'supplier';
+}
+
+// یک نام دو بار آمده: اگر مانده‌ها یکی نیست دو حساب همان شخص است و جمع می‌شود؛ اگر عیناً یکی است یک بار.
+function _partyImportMergeDups(rows) {
+  const first = new Map();
+  for (const r of rows || []) {
+    if (r.status === 'invalid') continue;
+    if (r.status !== 'dup') { first.set(r.key, r); continue; }
+    const main = first.get(r.key);
+    const net = r.debit - r.credit, seen = main ? main.nets || (main.nets = [main.debit - main.credit]) : [];
+    if (!main || !net || seen.includes(net)) continue;
+    seen.push(net);
+    const sum = main.debit - main.credit + net;
+    main.debit = Math.max(0, sum);
+    main.credit = Math.max(0, -sum);
+    r.mergedInto = main.row;
+    main.merged = (main.merged || 1) + 1;
+    if (['debit', 'credit', 'report', ''].includes(main.roleFrom) && sum) { main.role = sum > 0 ? 'client' : 'supplier'; main.roleFrom = sum > 0 ? 'debit' : 'credit'; }
+  }
+  return rows;
+}
+
 function _partyImportFromRows(rows, opts = {}) {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
@@ -2031,7 +2075,7 @@ function _partyImportFromRows(rows, opts = {}) {
   const map = opts.map || detected || { name: 0, lname: -1, phone: 1, role: -1, debit: 2, credit: 3, balance: -1 };
   const body = detected ? clean.slice(1) : clean;
   const phoneKey = v => String(v == null ? '' : v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '').replace(/^(?:0098|98|0)/, '');
-  const nameKey = v => String(v || '').replace(/[\s\u200c]+/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLowerCase();
+  const nameKey = v => String(v || '').replace(/[\s\u200c]+/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[.\-_،,]+/g, '').toLowerCase();
   const byPhone = new Map();
   const byName = new Map();
   for (const s of opts.existing || []) {
@@ -2045,8 +2089,8 @@ function _partyImportFromRows(rows, opts = {}) {
   const seen = new Set();
   const unit = opts.rial ? 10 : 1;
   return body.map((r, idx) => {
-    const name = String(cell(r, map.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    const lname = String(cell(r, map.lname) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const name = _importCleanName(cell(r, map.name)).slice(0, 80);
+    const lname = _importCleanName(cell(r, map.lname)).slice(0, 80);
     const phone = String(cell(r, map.phone) ?? '').trim().slice(0, 30);
     const money = key => _partyImportMoney(cell(r, map[key] ?? -1));
     const parsed = [money('debit'), money('credit'), money('balance')];
@@ -2065,7 +2109,7 @@ function _partyImportFromRows(rows, opts = {}) {
     const full = [name, lname].filter(Boolean).join(' ');
     const pk = phoneKey(phone);
     const ex = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
-    const { role, from } = opts.guess ? _partyImportGuess(cell(r, map.role), full, net, ex, opts.defaultRole)
+    const { role, from } = opts.guess ? _partyImportGuess(cell(r, map.role), full, net, ex, opts.defaultRole, _partyImportReportRole(r._src || opts.source))
       : { role: _partyImportRole(cell(r, map.role), opts.defaultRole), from: '' };
     const key = ex ? 'id:' + ex.id : (pk.length >= 7 ? 'p:' + pk : 'n:' + nameKey(full));
     let status = 'new';
@@ -2073,14 +2117,14 @@ function _partyImportFromRows(rows, opts = {}) {
     else if (seen.has(key)) status = 'dup';
     else if (ex) status = 'exists';
     if (name) seen.add(key);
-    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, existingId: ex ? ex.id : null };
+    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, key, existingId: ex ? ex.id : null };
   });
 }
 
 function _partyImportTotals(rows) {
   const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, unknown: 0, unread: 0 };
   for (const r of rows || []) {
-    if (!r || r.status === 'invalid' || r.status === 'dup') { out.skipped++; continue; }
+    if (!r || r.status === 'invalid' || r.status === 'dup' || r.role === 'skip') { out.skipped++; continue; }
     out.count++;
     if (r.amountWarn) out.unread++;
     if (r.status === 'new') out.newCount++; else out.existing++;

@@ -13106,7 +13106,7 @@ function _financeImportBalanceRows(matrix, columns, rial, defaultRole, existingS
       else { credit = Math.round((credit - debit) * 100) / 100; debit = 0; }
     }
     const note = String(value('note')).trim();
-    const matched = (phoneDigits.length >= 7 ? byPhone.get(phoneDigits) : null) || (fullName ? byName.get(_financeImportText(fullName)) : null) || null;
+    const matched = (phoneDigits.length >= 7 ? byPhone.get(phoneDigits) : null) || (fullName ? byName.get(_financeImportNameKey(fullName)) : null) || null;
     const asSupplier = role === 'supplier' || (role === 'both' && credit > 0);
     const openingKind = asSupplier ? 'supplier' : (debit > 0 ? 'client_debit' : 'client_credit');
     const personKey = matched ? 'id:' + matched.id : (phoneDigits.length >= 7 ? 'p:' + phoneDigits : 'n:' + _financeImportText(fullName));
@@ -13167,10 +13167,15 @@ function _financeImportBuildBalanceRecords(chosenRows, dateJalali) {
   return { expenses: [], payments: [], newCustomers, openings };
 }
 
+// «میرزایی(ابزار فیدار) .» و «میرزایی (ابزار فیدار)» یک نفرند.
+function _financeImportNameKey(value) {
+  return _financeImportText(value).replace(/[\s.\-_،,]+/g, '');
+}
+
 function _financeImportStudentLookup(students) {
   const map = new Map();
   for (const s of (students || [])) {
-    const full = _financeImportText([s.name, s.lname].filter(Boolean).join(' '));
+    const full = _financeImportNameKey([s.name, s.lname].filter(Boolean).join(' '));
     if (full && !map.has(full)) map.set(full, s);
   }
   return map;
@@ -13186,7 +13191,7 @@ function _financeImportIncomeRows(matrix, columns, rial, existingPayments, stude
     const value = field => (columns[field] >= 0 ? cells[columns[field]] : '') ?? '';
     const customerName = String(value('customer')).trim();
     const rawNote = String(value('note')).trim();
-    const matched = customerName ? studentByName.get(_financeImportText(customerName)) || null : null;
+    const matched = customerName ? studentByName.get(_financeImportNameKey(customerName)) || null : null;
     const combinedNote = matched
       ? rawNote
       : [customerName, rawNote].filter(Boolean).join(' — ');
@@ -13247,12 +13252,12 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
     const due = _financeImportDate(value('due'));
     const amount = _financeImportAmount(value('amount'), rial);
     const direction = _financeImportChequeDirection(value('direction'), defaultDirection);
-    const party = String(value('party')).trim();
+    const party = _importCleanName(value('party'));
     const rawCode = cleanCode(value('sayad'));
     const isSayad16 = /^\d{16}$/.test(rawCode);
-    const bank = String(value('bank')).trim();
+    const bank = _importCleanName(value('bank'));
     const note = String(value('note')).trim();
-    const matched = party ? studentByName.get(_financeImportText(party)) || null : null;
+    const matched = party ? studentByName.get(_financeImportNameKey(party)) || null : null;
     const fallbackKey = JSON.stringify([direction, due, Number(amount), _financeImportText(party || note)]);
     const closed = _financeImportChequeClosed(value('state'));
     const valid = !!due && amount > 0 && !closed;
@@ -13354,7 +13359,7 @@ function _financeImportDate(value) {
   if (value instanceof Date && Number.isFinite(value.getTime())) {
     value = [value.getFullYear(), value.getMonth() + 1, value.getDate()].join('/');
   }
-  const match = _financeImportDigits(value).trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  const match = _financeImportDigits(value).trim().match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
   if (!match) return '';
   let [y, m, d] = match.slice(1).map(Number);
   if (y >= 1700) {
@@ -14100,6 +14105,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     const header = Math.max(0, Number(get('[data-header="' + key + '"]').value) - 1);
     st.headers = sheet.matrix[header] || [];
     st.matrix = sheet.matrix.slice(header + 1).filter(row => !_importIsTotalRow(row));
+    if (key === 'cheques' && st.matrix.length > 1 && _importIsFooterRow(st.matrix.at(-1))) st.matrix.pop();
     st.money = _importMoneyHint(sheet.matrix.slice(0, header + 1));
     if (detectHeader && st.money && _mainCurrency() === 'تومان' && isRial() !== (st.money === 'rial')) {
       get('[data-rial]').checked = st.money === 'rial';
@@ -14312,6 +14318,13 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
           get('[data-sheet="' + mode + '"]').value = String(bestSheet);
           get('[data-controls="' + mode + '"]').hidden = false;
           status('');
+          if (mode === 'cheques') {
+            // گزارش هلو ستون نوع ندارد؛ دریافتی یا پرداختی فقط در نام فایل یا برگه است.
+            const title = _importCellText(file.name + ' ' + loaded[bestSheet].name);
+            const pays = /پرداخت/.test(title), gets = /دریافت/.test(title);
+            if (pays !== gets) get('[data-cheque-dir]').value = pays ? 'out' : 'in';
+          }
+          if (fromWizard && window._tpMigMoney && _mainCurrency() === 'تومان') get('[data-rial]').checked = window._tpMigMoney === 'rial';
           readSheet(mode, true);
         }
       } catch (error) {
