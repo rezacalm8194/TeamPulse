@@ -523,18 +523,16 @@ function selectDashboardTrendMonth(index) {
   if (panel) panel.innerHTML = _dashboardTrendDetailHtml(month);
 }
 
+// «تعهد» یعنی پولی که ما باید بدهیم؛ طلب از مشتری تعهد ما نیست.
 function openDashboardCommitments() {
-  const data = window._dashboardCommitments || { netDebt: 0, unpaidStaffSalary: 0, openCommitments: 0 };
-  const content = `<div class="finance-commit-modal"><div class="detail-row"><span class="detail-key">مطالبات مشتریان</span><span class="detail-val" style="color:var(--amber)">${fmt(data.netDebt)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">حقوق پرداخت‌نشده</span><span class="detail-val" style="color:var(--amber)">${fmt(data.unpaidStaffSalary)} ${_curLabel()}</span></div><div class="detail-row"><span class="detail-key">جمع تعهدات باز</span><span class="detail-val">${fmt(data.openCommitments)} ${_curLabel()}</span></div></div>`;
-  openModal('تعهدات باز', content, [
-    { label: 'حساب مشتریان', cls: 'btn-ghost', action: "closeModal();openFinanceDestination('income')" },
-    { label: 'حساب پرسنل', cls: 'btn-ghost', action: "closeModal();openFinanceDestination('staff')" },
-    { label: 'بستن', cls: 'btn-primary', action: 'closeModal()' }
-  ]);
+  return openCashForecast(30);
 }
 
 function _dashboardAlertActionLabel(item) {
   if (item?.kind === 'stock') return 'انبار';
+  if (item?.kind === 'cheque') return 'چک‌ها';
+  if (item?.kind === 'budget') return 'بودجه';
+  if (item?.kind === 'commitment') return 'جزئیات';
   return item?.kind === 'expense' ? 'جزئیات' : 'پرداخت';
 }
 
@@ -562,6 +560,20 @@ function runDashboardAlertAction(index) {
   const item = (window._dashboardFinanceAlerts || [])[index];
   if (!item) return;
   if (item.kind === 'stock') { if (typeof closeModal === 'function') closeModal(); return _openDashboardStockAlert(); }
+  if (item.kind === 'cheque') {
+    if (!_teamCan('payments')) return openCashForecast(30);
+    closeModal();
+    return openFinanceDestination('cheques');
+  }
+  if (item.kind === 'purchase') return _moduleEnabled('suppliers') && _teamCan('suppliers') ? openSupplierPaymentModal(item.id) : openCashForecast(30);
+  if (item.kind === 'commitment') return openCashForecast(30);
+  if (item.kind === 'budget') return openBudgetManager();
+  if (item.kind === 'recurring') {
+    const source = (_db.expenses || []).find(e => String(e.id) === String(item.id));
+    // بدون تکرار باز می‌شود: خود یادآور اصلی نوبت بعد را نگه می‌دارد.
+    return openExpenseForm(null, { amount: item.amount, category: source?.category, payment_method: source?.payment_method,
+      account_id: source?.account_id, description: source?.description });
+  }
   if (item.kind === 'customer') return openDashboardCustomerAccount(item.id);
   if (item.kind === 'staff') return openStaffPayment(item.id, item.name || '');
   return openExpenseManager();
@@ -844,8 +856,9 @@ function _budgetActual(year, month=0) {
   // سال/ماه بودجه در تقویم خودش (سال بالای ۱۷۰۰ = میلادی)
   const match=date=>{const mo=DateService.monthOfForYear(date,year);return !!mo&&Number(mo.y)===Number(year)&&(!month||Number(mo.m)===Number(month));};
   const income=(_db.payments||[]).filter(p=>(p.currency||_mainCurrency())===_mainCurrency()&&match(p.date_jalali)).reduce((s,p)=>s+Number(p.amount||0),0);
-  const expenses=(_db.expenses||[]).filter(e=>match(e.date_jalali)).reduce((s,e)=>s+Number(e.amount||0),0);
-  const categories={};(_db.expenses||[]).filter(e=>match(e.date_jalali)).forEach(e=>{const k=e.category||'سایر';categories[k]=(categories[k]||0)+Number(e.amount||0);});
+  const rows=(_db.expenses||[]).filter(e=>(e.currency||_mainCurrency())===_mainCurrency()&&match(e.date_jalali));
+  const expenses=rows.reduce((s,e)=>s+Number(e.amount||0),0);
+  const categories={};rows.forEach(e=>{const k=e.category||'سایر';categories[k]=(categories[k]||0)+Number(e.amount||0);});
   return {income,expenses,profit:income-expenses,categories};
 }
 function _budgetProgress(value,target) { return target>0?Math.round(value/target*100):0; }
@@ -875,7 +888,40 @@ function saveFinancialBudget(id=null) {
   _save();openBudgetManager();if(currentPage==='dashboard')renderDashboard();
 }
 async function deleteFinancialBudget(id) { if(!await tpConfirm('این بودجه حذف شود؟'))return;_db.financial_budgets=(_db.financial_budgets||[]).filter(b=>Number(b.id)!==Number(id));_save();openBudgetManager(); }
-function budgetDashboardHtml(year,month) { const b=_budgetFor(year,month);if(!b)return `<div class="detail-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h3 style="margin:0">🎯 بودجه ماه</h3><p style="font-size:11px;color:var(--text3);margin:5px 0 0">برای این ماه هنوز بودجه‌ای ثبت نشده است.</p></div><button class="btn btn-ghost btn-sm" onclick="openBudgetForm()">تعریف بودجه</button></div></div>`;const a=_budgetActual(year,month);const alerts=[];if(b.expense_limit&&a.expenses>=b.expense_limit)alerts.push('سقف هزینه کل رد شده');else if(b.expense_limit&&a.expenses/b.expense_limit>=.8)alerts.push('هزینه به ۸۰٪ سقف رسیده');Object.entries(b.category_limits||{}).forEach(([c,l])=>{if((a.categories[c]||0)>=l)alerts.push(`سقف ${c} رد شده`);});return `<div class="detail-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">🎯 بودجه ${fa(year)}/${fa(month)}</h3><button class="btn btn-ghost btn-sm" onclick="openBudgetManager()">مدیریت</button></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;font-size:11px"><div>درآمد ${fmt(a.income)} / ${fmt(b.income_target)}${_budgetBar(a.income,b.income_target,'var(--green)')}</div><div>هزینه ${fmt(a.expenses)} / ${fmt(b.expense_limit)}${_budgetBar(a.expenses,b.expense_limit,'var(--red)')}</div><div>سود ${fmt(a.profit)} / ${fmt(b.profit_target)}${_budgetBar(a.profit,b.profit_target,'var(--accent)')}</div></div>${alerts.length?`<div style="font-size:11px;color:var(--amber);margin-top:10px">⚠️ ${alerts.join(' · ')}</div>`:''}</div>`; }
+function budgetDashboardHtml(year,month) { const b=_budgetFor(year,month);if(!b)return `<div class="detail-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h3 style="margin:0">🎯 بودجه ماه</h3><p style="font-size:11px;color:var(--text3);margin:5px 0 0">برای این ماه هنوز بودجه‌ای ثبت نشده است.</p></div><button class="btn btn-ghost btn-sm" onclick="openBudgetForm()">تعریف بودجه</button></div></div>`;const a=_budgetActual(year,month);const alerts=_budgetAlerts([b]).map(x=>`${x.title}: ${x.detail}`);return `<div class="detail-section"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0">🎯 بودجه ${fa(year)}/${fa(month)}</h3><button class="btn btn-ghost btn-sm" onclick="openBudgetManager()">مدیریت</button></div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:12px;font-size:11px"><div>درآمد ${fmt(a.income)} / ${fmt(b.income_target)}${_budgetBar(a.income,b.income_target,'var(--green)')}</div><div>هزینه ${fmt(a.expenses)} / ${fmt(b.expense_limit)}${_budgetBar(a.expenses,b.expense_limit,'var(--red)')}</div><div>سود ${fmt(a.profit)} / ${fmt(b.profit_target)}${_budgetBar(a.profit,b.profit_target,'var(--accent)')}</div></div>${alerts.length?`<div style="font-size:11px;color:var(--amber);margin-top:10px">⚠️ ${alerts.map(escapeHtml).join('<br>⚠️ ')}</div>`:''}</div>`; }
+
+// بودجه‌های ماه و سال جاری. «تعهد» = چیزی که هنوز هزینه نشده ولی تا پایان همان دوره (حداکثر ۳۰ روز) باید پرداخت شود.
+function _currentBudgets() {
+  const { y, m } = DateService.currentMonth();
+  return [_budgetFor(y, m), _budgetFor(y, 0)].filter(Boolean);
+}
+function _budgetCoversItem(b, item) {
+  if (item.dueIn < 0) return true; // عقب‌افتاده همین حالا پرداخت می‌شود
+  const mo = DateService.monthOfForYear(item.date, b.year);
+  return !!mo && Number(mo.y) === Number(b.year) && (!Number(b.month) || Number(mo.m) === Number(b.month));
+}
+function _budgetAlerts(budgets = _currentBudgets(), forecast = _cashForecastReady() ? _cashForecast(30) : null) {
+  const alerts = [];
+  for (const b of budgets) {
+    const actual = _budgetActual(b.year, b.month);
+    const pending = (forecast?.outgoing || []).filter(item => _budgetCoversItem(b, item));
+    const period = Number(b.month) ? DateService.recordMonthLabel(b.year, b.month) : `سال ${fa(b.year)}`;
+    const check = (name, limit, spent, items) => {
+      limit = Number(limit) || 0;
+      if (!(limit > 0)) return;
+      const committed = items.reduce((sum, item) => sum + item.amount, 0);
+      const money = value => `${fmt(value)} ${_curLabel()}`;
+      const title = `بودجه ${name} ${period}`;
+      if (spent > limit) alerts.push({ kind: 'budget', title, detail: `${money(spent - limit)} بیشتر از سقف خرج شده`, urgent: true });
+      else if (spent + committed > limit) alerts.push({ kind: 'budget', title, detail: `با ${money(committed)} تعهد پیش رو، ${money(spent + committed - limit)} از سقف رد می‌شود`, urgent: true });
+      else if (spent >= limit * .8) alerts.push({ kind: 'budget', title, detail: `${fa(Math.round(spent / limit * 100))}٪ سقف خرج شده؛ ${money(limit - spent - committed)} آزاد مانده`, urgent: false });
+    };
+    check('کل هزینه', b.expense_limit, actual.expenses, pending);
+    Object.entries(b.category_limits || {}).forEach(([category, limit]) =>
+      check(category, limit, actual.categories[category] || 0, pending.filter(item => item.category === category)));
+  }
+  return alerts;
+}
 
 function _forecastDate(value) {
   const parts = parseJalali(String(value || ''));
@@ -890,7 +936,46 @@ function _forecastDate(value) {
     ? _formatJalali(year, month, day) : '';
 }
 
-function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
+// نوبت‌های پیش روی هزینه‌های تکرارشونده (اجاره، اشتراک…). فقط‌خواندنی است: یادآور ذخیره‌شده بعد از پرداخت جلو نمی‌رود،
+// پس هزینه‌ای هم‌دسته با همان شرح (یا اگر شرح ندارد، مبلغ نزدیک تا ۲۵٪) یعنی آن نوبت پرداخت شده است.
+function _recurringExpenseDues(days = 30) {
+  const main = _mainCurrency();
+  // «اجاره آذر» و «اجاره دی ۱۴۰۵» یک هزینه‌اند.
+  const months = new Set([...JMONTHS, ...GMONTHS, 'ماه']);
+  const text = value => enDigits(String(value || '')).replace(/[\d/]+/g, ' ').split(/\s+/).filter(word => word && !months.has(word)).join(' ');
+  const expenses = (_db.expenses || []).filter(e => Number(e.amount) > 0 && e.source !== 'staff_payment');
+  const byId = new Map(expenses.map(e => [String(e.id), e]));
+  const series = new Map();
+  for (const row of _db.expense_reminders || []) {
+    const amount = Number(row.amount) || 0, repeat = Number(row.repeat_months) || 0;
+    if (row.done || !(amount > 0) || !(repeat > 0) || !_forecastDate(row.due_date_jalali)) continue;
+    if ((byId.get(String(row.expense_id))?.currency || main) !== main) continue;
+    const label = text(row.description);
+    const key = JSON.stringify([row.category || 'سایر', repeat, label || amount]);
+    const known = series.get(key);
+    if (!known || _jalaliKey(row.due_date_jalali) > _jalaliKey(known.due_date_jalali)) series.set(key, row);
+  }
+  const dues = [];
+  for (const row of series.values()) {
+    const amount = Number(row.amount), repeat = Number(row.repeat_months), label = text(row.description);
+    const base = _jalaliParse(_forecastDate(row.due_date_jalali));
+    const paidIn = Math.max(-Infinity, ...expenses.filter(e => (e.currency || main) === main &&
+      (e.category || 'سایر') === (row.category || 'سایر') &&
+      (label && text(e.description) ? text(e.description) === label : Math.abs(Number(e.amount) - amount) <= amount * .25) &&
+      _forecastDate(e.date_jalali)).map(e => _daysUntil(_forecastDate(e.date_jalali))));
+    const at = step => _formatJalali(..._addMonths(...base, step * repeat));
+    let step = 0;
+    // پرداختِ تا ۱۰ روز زودتر هم همان نوبت است؛ از نوبت‌های قدیمیِ ثبت‌نشده فقط آخری می‌ماند.
+    while (step < 600 && (_daysUntil(at(step)) < paidIn + 10 || _daysUntil(at(step + 1)) <= 0)) step++;
+    for (let count = 0; count < 12 && _daysUntil(at(step)) <= days; count++, step++) {
+      dues.push({ date: at(step), amount, category: row.category || 'سایر', label: String(row.description || '').trim(), expenseId: row.expense_id,
+        reminderDays: Math.max(0, Number(row.reminder_days) || 0) });
+    }
+  }
+  return dues;
+}
+
+function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true } = {}) {
   const currency = _mainCurrency();
   const isMain = row => (row.currency || currency) === currency;
   const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -899,12 +984,16 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
   const staff = byId(_db.staff);
   const packages = byId(_db.packages);
   const receipts = byId(_db.payments);
-  const outgoing = [], cheques = [], incoming = [];
-  const append = (list, date, amount, party, fallback, title, handoffCoverage = 0) => {
-    if (!date || !(amount > 0)) return;
+  const outgoing = [], cheques = [], incoming = [], undated = [];
+  const append = (list, date, amount, party, fallback, title, handoffCoverage = 0, extra = {}) => {
+    if (!(amount > 0)) return;
+    if (!date) {
+      if (list === outgoing && extra.kind !== 'cheque' && amount > handoffCoverage) undated.push({ amount: amount - handoffCoverage, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, ...extra });
+      return;
+    }
     const dueIn = _daysUntil(date);
     if (dueIn <= days) {
-      list.push({ date, dueIn, amount, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, handoffCoverage });
+      list.push({ date, dueIn, amount, name: [party?.name, party?.lname].filter(Boolean).join(' ') || fallback, title, handoffCoverage, ...extra });
     }
   };
   const addCredit = (credits, key, amount) => credits.set(key, (credits.get(key) || 0) + amount);
@@ -965,7 +1054,9 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
     }
   }
 
-  const purchases = (_db.purchases || []).filter(isMain).map(row => ({
+  // خرید داخل فرم (ذخیره‌نشده) جای نسخه ذخیره‌شده همان خرید می‌نشیند.
+  const purchaseRows = draftPurchase ? [...(_db.purchases || []).filter(row => String(row.id) !== String(draftPurchase.id)), draftPurchase] : _db.purchases || [];
+  const purchases = purchaseRows.filter(isMain).map(row => ({
     row,
     date: _forecastDate(row.date_jalali),
     remaining: amountOf(_supplierPurchaseTotal(row)),
@@ -993,7 +1084,8 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
     const bankCheque = pending(payment) && !payment.cheque_handoff &&
       !payment.cheque.handed_off && (!payment.cheque.handoff_status || payment.cheque.handoff_status === 'cancelled');
     if (bankCheque && payment !== draftCheque) {
-      append(outgoing, date, amountOf(payment.cheque.amount), students.get(sid), 'تأمین‌کننده', 'چک پرداختی');
+      append(outgoing, date, amountOf(payment.cheque.amount), students.get(sid), 'تأمین‌کننده', 'چک پرداختی', 0,
+        { kind: 'cheque', category: payment.category || 'پرداخت تامین‌کننده' });
     }
     const settled = !payment.cheque ? !payment.cheque_handoff
       : [1, '1'].includes(payment.cheque.status) &&
@@ -1022,7 +1114,8 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
     const sid = String(row.supplier_id);
     const coverage = handoffCoverage + useCredit(unlinkedHandoffCoverage, sid, remaining - handoffCoverage);
     append(outgoing, _forecastDate(row.due_date_jalali || row.due_date), remaining,
-      students.get(sid), 'تأمین‌کننده', 'مانده خرید', coverage);
+      students.get(sid), 'تأمین‌کننده', 'مانده خرید', coverage,
+      { kind: 'purchase', purchaseId: row.id, supplierId: row.supplier_id, category: 'پرداخت تامین‌کننده' });
   }
 
   const reminders = (_db.reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r))
@@ -1054,11 +1147,20 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
     remaining -= useCredit(reservedByCustomer, sid, remaining);
     append(incoming, date, remaining, students.get(sid), 'مشتری', row.title || 'دریافت مشتری');
   }
+  let staffDue = 0;
   for (const row of _db.staff_reminders || []) {
     if (row.done || !isMain(row)) continue;
     const settlement = _staffReminderSettlement(row);
+    staffDue += amountOf(settlement.remaining);
     append(outgoing, _forecastDate(row.due_date_jalali), settlement.remaining,
-      staff.get(String(row.staff_id)), 'پرسنل', row.title || 'پرداخت پرسنل');
+      staff.get(String(row.staff_id)), 'پرسنل', row.title || 'پرداخت پرسنل', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
+  }
+  // حقوق ثبت‌شده و پرداخت‌نشده‌ای که یادآور تاریخ‌دار آن را پوشش نمی‌دهد.
+  const unpaidSalary = (_db.staff_monthly || []).filter(row => !row.paid && isMain(row)).reduce((sum, row) => sum + amountOf(row.total), 0);
+  append(outgoing, '', unpaidSalary - staffDue, null, 'پرسنل', 'حقوق پرداخت‌نشده', 0, { kind: 'staff', category: 'حقوق و دستمزد' });
+  if (recurring) for (const due of _recurringExpenseDues(days)) {
+    append(outgoing, due.date, due.amount, null, due.category, due.label || 'هزینه تکرارشونده', 0,
+      { kind: 'recurring', category: due.category, expenseId: due.expenseId, reminderDays: due.reminderDays });
   }
 
   const sum = list => list.reduce((total, item) => total + item.amount, 0);
@@ -1091,11 +1193,133 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque } = {}) {
     }
     if (ifAllCollected < lowest.ifAllCollected.amount) lowest.ifAllCollected = { amount: ifAllCollected, date };
   }
-  return { cash, outgoing, cheques, incoming, totals, handoffCoverage, withoutUncertainReceipts, ifAllCollected, lowest };
+  return { cash, hasAccounts: accounts.length > 0, outgoing, cheques, incoming, undated, totals, handoffCoverage, withoutUncertainReceipts, ifAllCollected, lowest };
 }
 
 const _CASH_FORECAST_DOCUMENT_PARTS = ['financial_accounts', 'staff', 'staff_payments', 'staff_reminders',
   'staff_adjustments', 'staff_monthly', 'staff_roles', 'staff_role_entries'];
+
+// بخش‌هایی که پیش‌بینی را کامل‌تر می‌کنند ولی نبودنشان (حساب قدیمی، دسترسی محدود) نباید آن را متوقف کند.
+const _COMMITMENT_EXTRA_PARTS = ['expense_reminders', 'financial_budgets', 'account_transfers'];
+
+// آمادگی هر تعهد: پول امروز به ترتیب سررسید خرج می‌شود و روی دریافتی‌های نامطمئن حساب نمی‌شود.
+// state: ready = پولش هست، depends = فقط اگر دریافتی‌های قبل از آن روز برسد، short = با همه دریافتی‌ها هم کم است.
+function _commitmentPlan(f) {
+  const day = item => Math.max(0, item.dueIn);
+  const receipts = [...f.cheques, ...f.incoming];
+  let left = f.cash, paid = 0, dailySave = 0;
+  const items = [...f.outgoing].sort((a, b) => day(a) - day(b)).map(item => {
+    const before = left;
+    left -= item.amount;
+    paid += item.amount - (item.handoffCoverage || 0);
+    // هم‌روز حساب نمی‌شود: شاید دریافتی بعد از برداشت چک برسد.
+    const expected = f.cash + receipts.filter(r => day(r) < day(item)).reduce((sum, r) => sum + r.amount, 0) - paid;
+    const missing = Math.max(0, -left);
+    if (missing && day(item) > 0) dailySave = Math.max(dailySave, Math.ceil(missing / day(item)));
+    // deficit: کمبودی که حتی با رسیدن همه دریافتی‌ها هم می‌ماند.
+    return { ...item, missing, expected, deficit: Math.min(item.amount, Math.max(0, -expected)), gap: Math.min(item.amount, Math.max(0, item.amount - Math.max(0, before))),
+      state: !missing ? 'ready' : expected >= 0 ? 'depends' : 'short' };
+  });
+  const first = f.hasAccounts ? items.find(item => item.missing > 0) || null : null;
+  const sources = first ? receipts.filter(r => day(r) < Math.max(1, day(first))).sort((a, b) => b.amount - a.amount) : [];
+  return { items, first, sources, dailySave, missing: f.hasAccounts ? Math.max(0, -left) : 0 };
+}
+
+// با تعهدهای پیش رو، امروز تا چه مبلغی می‌شود خرید کرد؟
+// safe = بدون حساب کردن روی دریافتی‌ها؛ hopeful = اگر دریافتی‌ها سر وقت برسند (هیچ‌وقت بیشتر از موجودی امروز نیست).
+const _SAFE_PURCHASE_DAYS = 30;
+function _safePurchaseBudget() {
+  const f = _cashForecast(_SAFE_PURCHASE_DAYS);
+  const committed = f.totals.outgoing;
+  const lowest = Math.min(f.cash, ..._commitmentPlan(f).items.map(item => item.expected));
+  // خرید هم وقتی پرداخت شود جزو «سقف هزینه کل» ماه و سال است.
+  let budgetLeft = Infinity, budgetLabel = '';
+  for (const b of _currentBudgets().filter(row => Number(row.expense_limit) > 0)) {
+    const pending = f.outgoing.filter(item => _budgetCoversItem(b, item)).reduce((sum, item) => sum + item.amount, 0);
+    const left = Math.max(0, Number(b.expense_limit) - _budgetActual(b.year, b.month).expenses - pending);
+    if (left < budgetLeft) { budgetLeft = left; budgetLabel = Number(b.month) ? DateService.recordMonthLabel(b.year, b.month) : `سال ${fa(b.year)}`; }
+  }
+  const round = value => { const n = Math.max(0, Math.min(value, budgetLeft)); return n >= 1e6 ? Math.floor(n / 1000) * 1000 : Math.floor(n); };
+  const free = f.cash - committed;
+  return { hasAccounts: f.hasAccounts, cash: f.cash, committed, missing: Math.max(0, -free), safe: round(free), hopeful: round(lowest),
+    limitedBy: budgetLeft < Math.max(0, free, lowest) ? budgetLabel : '' };
+}
+
+// پول یک خرید نسیه تا سررسیدش جور می‌شود؟ هم خود خرید سنجیده می‌شود، هم تعهدی که به خاطر آن بی‌پول می‌ماند.
+// خرید یک بار حساب می‌شود و برای هر تاریخ فقط روزش جابه‌جا می‌شود.
+const _PURCHASE_COVER_DAYS = 90;
+function _purchaseCoverage(purchase) {
+  const today = _todayJalali();
+  const f = _cashForecast(_PURCHASE_COVER_DAYS, { draftPurchase: { ...purchase, due_date_jalali: _formatJalali(...today), due_date: '' } });
+  const mine = item => item.kind === 'purchase' && String(item.purchaseId) === String(purchase.id);
+  const target = f.outgoing.find(mine);
+  if (!target) return null; // با پرداخت‌ها یا اعتبار نزد تأمین‌کننده تسویه است
+  const others = f.outgoing.filter(item => item !== target);
+  const base = _commitmentPlan({ ...f, outgoing: others }).items;
+  const rank = { ready: 0, depends: 1, short: 2 };
+  const at = dueIn => {
+    const item = { ...target, dueIn, date: _formatJalali(..._jalaliParse(isoToJalaliStr(new Date(Date.parse(jalaliStrToISO(_formatJalali(...today)) + 'T12:00:00Z') + dueIn * 86400000).toISOString().slice(0, 10)))) };
+    const items = _commitmentPlan({ ...f, outgoing: [...others, item] }).items;
+    const own = items.find(mine);
+    // ترتیب بقیه تعهدها در هر دو برنامه یکی است.
+    const harmed = items.filter(x => !mine(x)).filter((x, i) => rank[x.state] > rank[base[i].state] && x.dueIn <= Math.max(30, dueIn))[0] || null;
+    const state = [own, harmed].some(x => x?.state === 'short') ? 'short' : own.state === 'depends' || harmed ? 'depends' : 'ready';
+    return { dueIn, date: item.date, own, harmed, state };
+  };
+  return { hasAccounts: f.hasAccounts, amount: target.amount, at };
+}
+
+// تاریخ‌های بعد از هر دریافتی ثبت‌شده و چند فاصله معمول؛ جمعه‌ها به شنبه می‌روند. فقط تاریخی که کمبود نمی‌سازد.
+function _purchaseDueSuggestions(cover, receipts, fromDay) {
+  const todayDow = new Date(jalaliStrToISO(_formatJalali(..._todayJalali())) + 'T12:00:00Z').getUTCDay();
+  const days = [...receipts.map(r => Math.max(0, r.dueIn) + 1), 7, 14, 30, 45, 60, 90]
+    .map(day => (todayDow + day) % 7 === 5 ? day + 1 : day)
+    .filter(day => day > fromDay && day <= _PURCHASE_COVER_DAYS);
+  const options = [...new Set(days)].sort((a, b) => a - b).map(cover.at).filter(option => option.state !== 'short');
+  return [...options.filter(o => o.state === 'ready'), ...options.filter(o => o.state === 'depends')].slice(0, 3)
+    .sort((a, b) => a.dueIn - b.dueIn);
+}
+
+function _commitmentStateText(item) {
+  return item.state === 'ready' ? '✓ پولش آماده است'
+    : `${fmt(item.gap)} ${_curLabel()} کم است${item.state === 'depends' ? '؛ به رسیدن دریافتی‌ها وابسته است' : ''}`;
+}
+
+function _commitmentAlerts(f) {
+  const plan = _commitmentPlan(f);
+  const seen = item => item === plan.first || item.dueIn <= (item.kind === 'recurring' ? Math.max(3, item.reminderDays || 0) : 7);
+  const alerts = plan.items.filter(item => seen(item) && (item.kind !== 'staff' || item === plan.first)).map(item => ({
+    kind: item.kind === 'staff' ? 'commitment' : item.kind,
+    title: `${item.title} · ${item.name}`,
+    detail: `${_forecastDueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${f.hasAccounts ? ` · ${_commitmentStateText(item)}` : ''}`,
+    urgent: item.dueIn <= 0 || (f.hasAccounts && item.state !== 'ready') || (item.kind === 'cheque' && item.dueIn <= 3),
+    id: item.kind === 'purchase' ? item.supplierId : item.expenseId,
+    amount: item.amount,
+  }));
+  if (f.undated.length) alerts.push({ kind: 'commitment', title: `${fa(f.undated.length)} تعهد بدون سررسید`,
+    detail: `جمع ${fmt(f.undated.reduce((sum, item) => sum + item.amount, 0))} ${_curLabel()}؛ تا تاریخ نداشته باشد هشدار نمی‌گیرد`, urgent: false });
+  return alerts;
+}
+
+function _commitmentPlanHtml(f, plan) {
+  if (!f.outgoing.length) return '';
+  const money = value => `${fmt(value)} ${escapeHtml(_curShort())}`;
+  const box = (cls, body) => `<div class="commit-plan ${cls}">${body}</div>`;
+  if (!f.hasAccounts) return box('is-warn', `<b>موجودی حساب‌ها ثبت نشده است</b>
+    <p>برای اینکه بگوییم پول کدام تعهد آماده است، اول موجودی بانک و صندوق را ثبت کن.</p>
+    <button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccounts()">ثبت حساب‌ها</button>`);
+  const { first } = plan;
+  if (!first) return box('is-ok', '<b>✓ پول همه تعهدهای این بازه آماده است</b><p>بدون حساب کردن روی دریافتی‌های نامطمئن.</p>');
+  const late = first.dueIn <= 0;
+  return box(first.state === 'depends' ? 'is-warn' : 'is-danger', `
+    <b>اولین کمبود: ${escapeHtml(first.title)} · ${escapeHtml(first.name)}</b>
+    <p>${_forecastDueLabel(first.dueIn)} · ${money(first.gap)} کم است${plan.missing > first.gap ? ` · تا آخر این بازه جمعاً ${money(plan.missing)}` : ''}</p>
+    ${!late && plan.dailySave ? `<p>برای رسیدن به همه سررسیدها، از امروز روزی حدود <b>${money(plan.dailySave)}</b> کنار بگذار.</p>` : ''}
+    ${plan.sources.length ? `<p>دریافتی‌هایی که تا آن روز باید برسد؛ این‌ها را پیگیری کن:</p>
+      <ul>${plan.sources.slice(0, 5).map(r => `<li>${escapeHtml(r.name)} · ${money(r.amount)} · ${_forecastDueLabel(r.dueIn)}</li>`).join('')}</ul>`
+      : '<p>تا آن روز دریافتی تاریخ‌داری ثبت نشده است.</p>'}
+    ${_teamCan('reports') ? '<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openDashboardFinanceSection(\'reports\')">پیگیری بدهکاران</button>' : ''}`);
+}
 
 function _cashForecastReady() {
   if (!_teamCan('dashboard') || window._initialServerLoadPending) return false;
@@ -1143,7 +1367,7 @@ async function openCashForecast(days = 30) {
     show('<p role="status">در حال بارگیری داده‌های پیش‌بینی…</p>');
     const view = document.getElementById('cash-forecast-view');
     try {
-      await _ensureDocumentParts(_CASH_FORECAST_DOCUMENT_PARTS);
+      await _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS]);
       await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
     } catch (e) {
       console.warn('[TeamPulse] cash forecast load failed', e);
@@ -1156,6 +1380,7 @@ async function openCashForecast(days = 30) {
     }
   }
   const f = _cashForecast(days);
+  const plan = _commitmentPlan(f);
   const money = amount => `${fmt(amount)} ${escapeHtml(_curShort())}`;
   const sections = [
     ['outgoing', 'تعهد پرداخت', 'var(--red)'],
@@ -1167,17 +1392,21 @@ async function openCashForecast(days = 30) {
       aria-pressed="${n === days}" onclick="openCashForecast(${n})">${fa(n)} روز</button>`).join('')}
     </div>
     <p><span>مانده فعلی حساب‌ها</span> <b>${money(f.cash)}</b></p>
+    ${_commitmentPlanHtml(f, plan)}
     ${_cashForecastBalancesHtml(f)}
     ${sections.map(([key, title, color]) => {
-      const list = f[key];
+      const list = key === 'outgoing' ? plan.items : f[key];
       return `<div class="detail-section"><h3>${title}</h3>
       <div><span>جمع</span> <b style="color:${color}">${money(f.totals[key])}</b></div>
       ${key === 'outgoing' && f.handoffCoverage > 0 ? `<div style="font-size:11px;color:var(--text2)">
         <span>پوشش با چک واگذارشده</span> <b>${money(f.handoffCoverage)}</b> · <span>اگر همه وصول شوند</span></div>` : ''}
       ${list.length ? list.map(x => `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;padding:9px 0;border-bottom:1px solid var(--border)">
         <div><b>${escapeHtml(x.name)}</b><div style="font-size:11px;color:var(--text3)">
-          <span>${escapeHtml(x.title)}</span> · <span>${escapeHtml(DateService.disp(x.date))}</span> · <span>${_forecastDueLabel(x.dueIn)}</span></div></div>
+          <span>${escapeHtml(x.title)}</span> · <span>${escapeHtml(DateService.disp(x.date))}</span> · <span>${_forecastDueLabel(x.dueIn)}</span></div>
+          ${x.state && f.hasAccounts ? `<div class="commit-state is-${x.state}">${escapeHtml(_commitmentStateText(x))}</div>` : ''}</div>
         <b style="color:${color}">${money(x.amount)}</b></div>`).join('') : '<p>در این بازه موردی ثبت نشده است.</p>'}
+      ${key === 'outgoing' && f.undated.length ? `<div class="commit-undated"><b>بدون سررسید (در محاسبه نیامده)</b>${f.undated.map(x =>
+        `<div>${escapeHtml(x.name)} · ${escapeHtml(x.title)} · ${money(x.amount)}</div>`).join('')}</div>` : ''}
     </div>`;
     }).join('')}`);
 }
@@ -1985,7 +2214,7 @@ function _rpFollow({ id }, oldest) {
   // خلاصه مالی مشتری کش می‌شود؛ سوابق ارتباط باید از خود پرونده خوانده شود.
   const student = (_db.students || []).find(s => String(s.id) === String(id)) || {};
   const promise = _rpPromiseOf(id);
-  const contact = (Array.isArray(student.contact_history) ? student.contact_history : [])[0];
+  const contact = (Array.isArray(student.contact_history) ? student.contact_history : []).find(row => row?.type !== 'sale'); // یادداشت فروش پیگیری بدهی نیست
   const contactDay = contact ? _rpDay(studentIsoJalali(contact.at)) : null;
   const ago = contactDay === null ? null : Math.max(0, -contactDay);
   const day = promise ? _rpDay(promise.due_date_jalali) : null;
@@ -2084,7 +2313,7 @@ function _rpCash(range) {
 }
 
 function _rpPayables() {
-  const forecast = _cashForecast(36500);
+  const forecast = _cashForecast(36500, { recurring: false }); // هزینه‌های تکرارشونده آینده بدهی امروز نیستند
   const when = [['late', 'عقب‌افتاده', d => d < 0], ['week', 'امروز تا ۷ روز', d => d >= 0 && d <= 7], ['month', '۸ تا ۳۰ روز', d => d > 7 && d <= 30], ['later', 'بعد از ۳۰ روز', d => d > 30]];
   const group = list => when.map(([key, label, test]) => {
     const lines = list.filter(x => test(x.dueIn)).map(x => ({ date: x.date, amount: x.amount, text: `${x.name} · ${x.title}` }));
@@ -2641,7 +2870,7 @@ function _expenseFormHtml(expense={}, isNew=false) {
   const initWords = expense.amount && typeof _numToPersianWords === 'function' ? `${_numToPersianWords(expense.amount)} ${_curLabel()}` : '';
   return `<div class="form-grid">
     ${quickBox}
-    <div class="form-group"><label class="form-label">مبلغ (${_curLabel()}) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" oninput="_updateExpenseAmountWords()" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"><div id="expense-amount-words" class="tp-amount-words">${escapeHtml(initWords)}</div></div>
+    <div class="form-group"><label class="form-label">مبلغ (${_curLabel()}) *</label><input class="form-input amount-input" id="expense-amount" inputmode="numeric" value="${expense.amount?fmt(expense.amount):''}" oninput="_updateExpenseAmountWords()" placeholder="مثلاً ۷۲,۰۰۰,۰۰۰"><div id="expense-amount-words" class="tp-amount-words">${escapeHtml(initWords)}</div><div id="expense-budget-note" class="expense-budget-note" role="status"></div></div>
     <div class="form-group"><label class="form-label">تاریخ *</label><input class="form-input jdate" id="expense-date" value="${escapeHtml(expense.date_jalali||today)}" placeholder="۱۴۰۵/۰۵/۲۲"></div>
     <div class="form-group"><label class="form-label">دسته‌بندی *</label><select class="form-select" id="expense-category">${EXPENSE_CATEGORIES.map(c=>`<option ${expense.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="form-group"><label class="form-label">روش پرداخت</label><select class="form-select" id="expense-method">${EXPENSE_PAYMENT_METHODS.map(m=>`<option ${expense.payment_method===m?'selected':''}>${m}</option>`).join('')}</select></div>
@@ -2661,6 +2890,48 @@ function openExpenseForm(id=null, preset=null) {
     {label:'انصراف',cls:'btn-ghost',action:'closeModal()'}
   ]);
   initDatePickers();
+  _bindExpenseBudgetNote(id);
+}
+
+// پیش از ذخیره گفته شود که این هزینه از سقف بودجه همان ماه یا سال رد می‌شود. جلوی ذخیره را نمی‌گیرد.
+function _expenseBudgetWarnings({ amount, category, date, excludeId = null }) {
+  const mo = DateService.monthOf(_forecastDate(date));
+  if (!mo || !(amount > 0)) return [];
+  const old = excludeId == null ? null : (_db.expenses || []).find(e => String(e.id) === String(excludeId));
+  const warnings = [];
+  for (const b of [_budgetFor(mo.y, mo.m), _budgetFor(mo.y, 0)].filter(Boolean)) {
+    const actual = _budgetActual(b.year, b.month);
+    const oldMonth = old && (old.currency || _mainCurrency()) === _mainCurrency() ? DateService.monthOfForYear(old.date_jalali, b.year) : null;
+    const oldAmount = oldMonth && Number(oldMonth.y) === Number(b.year) && (!Number(b.month) || Number(oldMonth.m) === Number(b.month)) ? Number(old.amount) || 0 : 0;
+    const period = Number(b.month) ? DateService.recordMonthLabel(b.year, b.month) : `سال ${fa(b.year)}`;
+    const check = (name, limit, spent) => {
+      const over = spent + amount - (Number(limit) || 0);
+      if (Number(limit) > 0 && over > 0) warnings.push(`با این هزینه، بودجه ${name} ${period} ${fmt(over)} ${_curLabel()} از سقف رد می‌شود.`);
+    };
+    check(category, b.category_limits?.[category], (actual.categories[category] || 0) - (old && (old.category || 'سایر') === category ? oldAmount : 0));
+    check('کل هزینه', b.expense_limit, actual.expenses - oldAmount);
+  }
+  return warnings;
+}
+
+async function _bindExpenseBudgetNote(id) {
+  const note = document.getElementById('expense-budget-note');
+  if (!note || !_teamCan('dashboard')) return;
+  const workspace = window._activeDBKey;
+  try {
+    await _ensureDocumentParts(['financial_budgets']);
+    if (!(_db.financial_budgets || []).length) return;
+    await _ensureCompleteBusinessParts(['expenses']);
+  } catch (e) { return; }
+  if (!note.isConnected || workspace !== window._activeDBKey) return;
+  const value = key => document.getElementById('expense-' + key)?.value || '';
+  const update = () => {
+    note.innerHTML = _expenseBudgetWarnings({ amount: _expenseAmountValue(value('amount')), category: value('category') || 'سایر',
+      date: value('date'), excludeId: id }).map(text => `<div>⚠️ ${escapeHtml(text)}</div>`).join('');
+  };
+  ['amount', 'category', 'date'].forEach(key => ['input', 'change'].forEach(type =>
+    document.getElementById('expense-' + key)?.addEventListener(type, update)));
+  update();
 }
 
 function duplicateExpense(id) {
@@ -3259,7 +3530,6 @@ async function _paintDashboard(syncing) {
   const { totalStudents, totalPaid, totalAmount, totalWallet, totalSessions, debtors, topEarners, familyGroups, pkgDistribution, upcomingReminders, monthlyIncome, monthlyExpenses, currentMonthIncome, currentMonthLabel, currentYearTotal, currentJalaliYear, currentMonthExpenses, previousMonthExpenses, expenseChangePercent, topExpenseCategory, unpaidStaffSalary, staffPaymentAlerts, customerDueAlerts, expenseDueAlerts } = stats;
   window._dashboardDebtors = debtors;
   const netDebt = Math.max(0, totalAmount - totalPaid - totalWallet);
-  const openCommitments = netDebt + Number(unpaidStaffSalary || 0);
   const monthlyCashProfit = Number(currentMonthIncome || 0) - Number(currentMonthExpenses || 0);
   const collected = totalAmount > 0 ? Math.round(totalPaid / totalAmount * 100) : 0;
   const incomeMonthNames = DateService.monthNames(); // تقویم حساب (شمسی/میلادی)
@@ -3300,10 +3570,12 @@ async function _paintDashboard(syncing) {
     return `<button type="button" class="finance-trend-col ${index===selectedTrendIndex?'is-active':''}" onclick="selectDashboardTrendMonth(${index})" aria-pressed="${index===selectedTrendIndex?'true':'false'}" aria-label="${escapeHtml(m.label)}"><span class="finance-trend-bars"><span class="finance-trend-bar is-income" style="height:${incomeHeight}px"></span><span class="finance-trend-bar is-expense" style="height:${expenseHeight}px"></span></span><span class="finance-trend-label">${escapeHtml(incomeMonthNames[m.jm-1])}</span><span class="finance-trend-profit" style="color:${profitColor}">${m.profit>=0?'+':''}${fmt(m.profit)}</span></button>`;
   }).join('');
   const dueLabel = days => days < 0 ? `${fa(Math.abs(days))} روز تأخیر` : days === 0 ? 'سررسید امروز' : `${fa(days)} روز مانده`;
+  const forecast = _cashForecastReady() ? _cashForecast(30) : null;
   const financialAlerts = [
+    ...(forecast ? [..._commitmentAlerts(forecast), ..._budgetAlerts(_currentBudgets(), forecast)] : []),
     ...(customerDueAlerts||[]).map(item=>({kind:'customer',title:`پرداخت ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.studentId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
     ...(staffPaymentAlerts||[]).map(item=>({kind:'staff',title:`حقوق ${item.name} ${item.lname}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}`,id:item.staffId,name:`${item.name||''} ${item.lname||''}`.trim(),urgent:item.dueIn<=0})),
-    ...(expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
+    ...(forecast ? [] : expenseDueAlerts||[]).map(item=>({kind:'expense-reminder',title:`هزینه ${item.category}`,detail:`${dueLabel(item.dueIn)} · ${fmt(item.amount)} ${_curLabel()}${item.description?` · ${item.description}`:''}`,id:item.expenseId,urgent:item.dueIn<=0})),
     ...(previousMonthExpenses>0&&expenseChangePercent>=20?[{kind:'expense',title:'افزایش هزینه ماهانه',detail:`هزینه‌ها ${fa(expenseChangePercent)}٪ بیشتر از ماه قبل شده‌اند`,urgent:true}]:[]),
     ...(()=>{const a=_dashboardStockAlert();return a?[a]:[];})()
   ];
@@ -3321,9 +3593,8 @@ async function _paintDashboard(syncing) {
     });
     return totals;
   })()).sort((a, b) => b[1] - a[1]);
-  window._dashboardCommitments = { netDebt, unpaidStaffSalary, openCommitments };
-  updateTopbarActions(openCommitments > 0
-    ? `<button type="button" class="finance-commit-badge" onclick="openDashboardCommitments()">تعهدات ${fmt(openCommitments)}</button>`
+  updateTopbarActions(forecast?.totals.outgoing > 0
+    ? `<button type="button" class="finance-commit-badge" onclick="openDashboardCommitments()">تعهدات ۳۰ روز ${fmt(forecast.totals.outgoing)}</button>`
     : '');
   const prevMonthIdx = trendYear * 12 + (trendMonth - 1) - 1;
   const previousMonthIncome = incomeTrendMap.get(`${Math.floor(prevMonthIdx / 12)}-${(prevMonthIdx % 12) + 1}`) || 0;
@@ -3354,7 +3625,7 @@ async function _paintDashboard(syncing) {
       <div class="stat-value">${fmt(currentMonthExpenses||0)}</div>
       <div class="stat-sub">${topExpenseCategory?`بیشترین: ${escapeHtml(topExpenseCategory[0])}`:'بدون هزینه ثبت‌شده'}</div>
     </button>
-    <button type="button" class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'} finance-kpi-btn" onclick="${openCommitments > 0 ? 'openDashboardCommitments()' : "openFinanceDestination('income')"}">
+    <button type="button" class="stat-card ${monthlyCashProfit>=0?'s-accent':'s-red'} finance-kpi-btn" onclick="openFinanceDestination('income')">
       <div class="stat-label"><span>مانده خالص</span></div>
       <div class="stat-value">${fmt(monthlyCashProfit)}</div>
       <div class="stat-sub">${netDebt > 0 ? `طلب باز مشتریان: ${fmt(netDebt)}` : 'درآمد دریافت‌شده − هزینه پرداخت‌شده'}</div>
@@ -8879,140 +9150,9 @@ async function _confirmDeleteInstruction(id) {
 // TUTORIAL PAGE — آموزش‌ها
 // ════════════════════════════════════════════════════════════════════════════
 async function renderTutorial() {
-  updateTopbarActions('');
-  const sections = [
-    { icon:'👥', title:_entityWordPlain(true), color:'#7c6af7',
-      desc:`مرکز اصلی برنامه. هر ${_entityWord()} پروفایل کاملی داره شامل اطلاعات تماس، پکیج‌های خریداری‌شده، تاریخچه پرداخت و جلسات.`,
-      tips:[`برای افزودن ${_entityWord()} جدید دکمه + رو بزن`,`می‌تونی چند پکیج مختلف برای یه ${_entityWord()} تعریف کنی`,'کیف پول برای مدیریت اعتبار استفاده میشه'] },
-    { icon:'📅', title:'جلسات', color:'#3ecf8e',
-      desc:'تمام جلسات کوچینگ رو ثبت کن. می‌تونی یادداشت، فایل پیوست و علامت‌گذاری مهم داشته باشی.',
-      tips:['جلسات مهم رو ستاره‌دار کن','می‌تونی فایل و عکس به هر جلسه ضمیمه کنی','توضیح اضافه برای یادداشت‌های خصوصی'] },
-    { icon:'🛒', title:'پرداخت‌ها', color:'#60a5fa',
-      desc:'تاریخچه کامل خریدها و پرداخت‌ها. بدهی‌ها رو دنبال کن و گزارش مالی بگیر.',
-      tips:['ارزهای مختلف پشتیبانی میشه','از مدیریت مالی گزارش کامل ببین'] },
-    { icon:'⏰', title:'یادآوری‌ها', color:'#fbbf24',
-      desc:`سیستم یادآوری هوشمند برای تمدید پکیج‌ها. وقتی پکیج یه ${_entityWord()} تموم میشه بهت یادآوری می‌کنه.`,
-      tips:['یادآوری‌های تکرارشونده ماهانه داری','می‌تونی مستقیم از یادآوری پرداخت ثبت کنی'] },
-    { icon:'✅', title:'فهرست کارها', color:'#34d399',
-      desc:'Todo list حرفه‌ای با امکان تکرار روزانه، هفتگی، ماهانه و یادآوری. کارهای انجام‌شده با صدا تأیید میشن.',
-      tips:['کارهای تکراری رو یه بار تنظیم کن','یادآوری قبل از وقت کار رو فعال کن','کارهای انجام‌شده بعد از چند ساعت به بایگانی میرن'] },
-    { icon:'💡', title:'مرکز دانش', color:'#fbbf24',
-      desc:'یه پایگاه دانش شخصی. پوشه‌بندی تودرتو، یادداشت با محتوای کامل، آیکون و رنگ سفارشی.',
-      tips:['می‌تونی پوشه داخل پوشه بسازی','فایل و عکس به یادداشت‌ها ضمیمه کن'] },
-    { icon:'🧑‍💼', title:'مدیریت', color:'#fb923c',
-      desc:'حقوق، نقش‌ها، پرداخت‌های ماهانه و یادآوری پرداخت پرسنل و اعضا رو مدیریت کن.',
-      tips:['هر پرسنل می‌تونه چند نقش با دستمزد مجزا داشته باشه','اعضا برای پرداخت‌های غیرپرسنلی مثل اجاره مناسب‌اند'] },
-    { icon:'📊', title:'مدیریت مالی', color:'#f472b6',
-      desc:'نمای کلی از وضعیت مالی: درآمد ماهانه، بدهکاران، بهترین مشتریان و نمودار درآمد.',
-      tips:['نمودار درآمد رو با فیلتر سال ببین','لیست بدهکاران رو برای پیگیری استفاده کن'] },
-    { icon:'⚙️', title:'تنظیمات', color:'#9399ab',
-      desc:'برچسب‌ها، نوع پکیج‌ها، بازیابی نسخه‌های قبلی و پشتیبان‌گیری.',
-      tips:['اول برو تنظیمات و برچسب‌ها رو سفارشی کن','پشتیبان‌گیری منظم انجام بده'] },
-  ];
-
-  const adminSettings = JSON.parse(localStorage.getItem('tp_admin_settings') || '{}');
-  const videoUrl = adminSettings.tutorial_video_url || '';
-  // تبدیل لینک یوتیوب به embed
-  function _getYoutubeEmbedUrl(url) {
-    if (!url) return '';
-    const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/))([\w-]+)/);
-    return m ? 'https://www.youtube.com/embed/' + m[1] : '';
-  }
-  const embedUrl = _getYoutubeEmbedUrl(videoUrl);
-
-  const videoSection = videoUrl ? `
-    <div style="margin-bottom:20px;background:var(--bg2);border:1px solid var(--border2);border-radius:16px;overflow:hidden">
-      <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px">
-        🎬 <span>ویدیو آموزشی</span>
-      </div>
-      <div style="padding:16px">
-        ${embedUrl ? `
-        <div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden;background:#000">
-          <iframe src="${embedUrl}" frameborder="0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen
-            style="position:absolute;top:0;left:0;width:100%;height:100%;border-radius:12px"></iframe>
-        </div>` : `
-        <a href="${videoUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none">
-          ▶️ مشاهده ویدیو آموزشی
-        </a>`}
-      </div>
-    </div>` : '';
-
-  const html = `
-    ${videoSection}
-    <div style="margin-bottom:20px;padding:16px;background:linear-gradient(135deg,rgba(124,106,247,.1),rgba(62,207,142,.1));border:1px solid var(--border2);border-radius:14px">
-      <h2 style="font-size:16px;font-weight:700;margin:0 0 6px">🎓 راهنمای کامل TeamPulse</h2>
-      <p class="tp-desc" style="font-size:13px;color:var(--text2);margin:0">در این بخش همه قابلیت‌های برنامه توضیح داده شده.</p>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:12px">
-      ${sections.map(s => `
-      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;overflow:hidden">
-        <div style="display:flex;align-items:center;gap:12px;padding:14px;cursor:pointer;user-select:none"
-          onclick="_tpToggleTut(this)">
-          <div style="width:38px;height:38px;border-radius:10px;background:${s.color}22;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">${escapeHtml(s.icon)}</div>
-          <div style="flex:1">
-            <div style="font-weight:700;font-size:14px;color:var(--text)">${escapeHtml(s.title)}</div>
-            <div style="font-size:12px;color:var(--text3)">${s.desc.slice(0,60)}...</div>
-          </div>
-          <span style="color:var(--text3);font-size:12px">▾</span>
-        </div>
-        <div class="tut-body" style="display:none;padding:0 14px 14px;border-top:1px solid var(--border)">
-          <p style="font-size:13px;color:var(--text2);margin:12px 0 8px;line-height:1.7">${s.desc}</p>
-          <div style="display:flex;flex-direction:column;gap:4px">
-            ${s.tips.map(tip => `
-            <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text3)">
-              <span style="color:${s.color}">●</span> ${tip}
-            </div>`).join('')}
-          </div>
-        </div>
-      </div>`).join('')}
-    </div>`;
-
-  // فقط ادمین واقعی (نه impersonating) بخش مدیریت ویدیو رو می‌بینه
-  const isAdmin = _auth.isAdmin() && !window._impersonating;
-
-  const adminVideoSection = isAdmin ? `
-    <div style="margin-top:16px;background:var(--bg2);border:1px solid var(--amber);border-radius:14px;padding:16px">
-      <h3 style="font-size:13px;font-weight:700;margin-bottom:10px">👑 تنظیمات مدیر — ویدیو آموزشی</h3>
-      <p style="font-size:12px;color:var(--text3);margin-bottom:10px">لینک ویدیو آموزشی رو وارد کن تا برای همه کاربران نمایش داده بشه:</p>
-      <div style="display:flex;gap:8px">
-        <input class="form-input" id="admin-video-url" placeholder="https://youtube.com/..." value="${videoUrl}" style="flex:1">
-        <button class="btn btn-primary" onclick="_saveAdminVideoUrl()">💾 ذخیره</button>
-      </div>
-    </div>` : '';
-
-  const stepByStep = `
-    <div style="margin-top:16px;background:var(--bg2);border:1px solid var(--border);border-radius:14px;overflow:hidden">
-      <div style="padding:14px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700">📖 دستورالعمل گام‌به‌گام استفاده از برنامه</div>
-      <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
-        ${[
-          {n:'۱', title:'ثبت‌نام و ورود', desc:'ابتدا با ایمیل خود ثبت‌نام کنید. بعد از ورود، اطلاعات اولیه کسب‌وکار خود را وارد کنید.'},
-          {n:'۲', title:'تعریف نوع پکیج', desc:'از منوی تنظیمات، انواع پکیج‌هایی که ارائه می‌دهید را تعریف کنید (مثلاً: کوچینگ، مشاوره).'},
-          {n:'۳', title:`افزودن اولین ${_entityWordPlain()}`, desc:`از بخش ${_entityWord(true)}، روی دکمه + کلیک کنید. نام، شماره تماس و پکیج را وارد کنید.`},
-          {n:'۴', title:'ثبت جلسات', desc:`بعد از هر جلسه، از بخش جلسات روی نام ${_entityWord()} کلیک کنید و جلسه جدید ثبت کنید.`},
-          {n:'۵', title:'پیگیری پرداخت‌ها', desc:'از بخش یادآوری‌ها، سررسید پرداخت‌ها را دنبال کنید و بعد از پرداخت تأیید کنید.'},
-          {n:'۶', title:'فهرست کارها', desc:'کارهای روزانه و هفتگی خود را در فهرست کارها ثبت کنید و تکرار زمان‌بندی‌شده تنظیم کنید.'},
-          {n:'۷', title:'پشتیبان‌گیری', desc:'هفتگی از تنظیمات > پشتیبان‌گیری فایل پشتیبان تهیه کنید.'},
-        ].map(s => `
-          <div style="display:flex;gap:12px;align-items:flex-start">
-            <div style="width:32px;height:32px;border-radius:50%;background:var(--accent2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0">${s.n}</div>
-            <div>
-              <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escapeHtml(s.title)}</div>
-              <div style="font-size:12px;color:var(--text2);line-height:1.7">${s.desc}</div>
-            </div>
-          </div>`).join('')}
-      </div>
-    </div>`;
-
-  setContent(html + stepByStep + adminVideoSection);
-}
-
-function _saveAdminVideoUrl() {
-  const url = document.getElementById('admin-video-url')?.value.trim();
-  const settings = JSON.parse(localStorage.getItem('tp_admin_settings') || '{}');
-  settings.tutorial_video_url = url;
-  localStorage.setItem('tp_admin_settings', JSON.stringify(settings));
-  showToast('لینک ویدیو ذخیره شد ✓', 'success');
-  renderTutorial();
+  // متن و صفحه راهنما در app-guide.js است.
+  await _tpEnsureChunk('app-guide.js');
+  if (currentPage === 'tutorial') await renderGuidePage();
 }
 
 // ============================================================================
@@ -12986,12 +13126,13 @@ const FINANCE_INCOME_IMPORT_FIELDS = {
 };
 
 const FINANCE_CHEQUE_IMPORT_FIELDS = {
-  due: ['تاریخ سررسید', 'سررسید', 'سررسید چک', 'تاریخ چک', 'تاریخ', 'due', 'due_date'],
+  due: ['تاریخ سررسید', 'تاریخ سررسید چک', 'سررسید', 'سررسید چک', 'تاریخ چک', 'تاریخ', 'due', 'due_date'],
   amount: ['مبلغ', 'مبلغ چک', 'بهای چک', 'amount'],
   direction: ['نوع چک', 'نوع', 'جهت', 'دریافتی/پرداختی', 'ماهیت', 'direction', 'type'],
-  party: ['طرف حساب', 'نام طرف حساب', 'مشتری', 'تأمین‌کننده', 'تامین‌کننده', 'تامین کننده', 'صادرکننده', 'ذی‌نفع', 'ذی نفع', 'party', 'customer', 'supplier'],
+  party: ['طرف حساب', 'نام طرف حساب', 'شخص', 'نام شخص', 'پرداخت کننده', 'پرداخت‌کننده', 'دریافت کننده', 'دریافت‌کننده', 'مشتری', 'تأمین‌کننده', 'تامین‌کننده', 'تامین کننده', 'صادرکننده', 'ذی‌نفع', 'ذی نفع', 'party', 'customer', 'supplier'],
   sayad: ['شناسه صیادی', 'صیادی', 'شماره چک', 'شماره', 'سریال', 'کد صیادی', 'sayad', 'sayad_id', 'cheque_number', 'serial'],
   bank: ['بانک', 'نام بانک', 'بانک صادرکننده', 'bank'],
+  state: ['وضعیت', 'وضعیت چک', 'آخرین وضعیت', 'آخرین وضعیت چک', 'status'],
   note: ['توضیحات', 'شرح', 'بابت', 'note', 'description'],
 };
 
@@ -13080,9 +13221,9 @@ function _financeImportBalanceRows(matrix, columns, rial, defaultRole, existingS
   }
   const hasOpening = (sid, kind) => {
     const key = String(sid);
-    if (kind === 'client_debit') return (existingPackages || []).some(p => p.opening_balance && String(p.student_id) === key);
+    if (kind === 'client_debit') return (existingPackages || []).some(p => p.opening_balance && !p.opening_cheques && String(p.student_id) === key);
     if (kind === 'client_credit') return (existingWalletTx || []).some(t => t.opening_balance && String(t.student_id) === key);
-    return (existingPurchases || []).some(p => p.opening_balance && String(p.supplier_id) === key);
+    return (existingPurchases || []).some(p => p.opening_balance && !p.opening_cheques && String(p.supplier_id) === key);
   };
   const seenKeys = new Set();
   return matrix.map((cells, index) => {
@@ -13105,7 +13246,7 @@ function _financeImportBalanceRows(matrix, columns, rial, defaultRole, existingS
       else { credit = Math.round((credit - debit) * 100) / 100; debit = 0; }
     }
     const note = String(value('note')).trim();
-    const matched = (phoneDigits.length >= 7 ? byPhone.get(phoneDigits) : null) || (fullName ? byName.get(_financeImportText(fullName)) : null) || null;
+    const matched = (phoneDigits.length >= 7 ? byPhone.get(phoneDigits) : null) || (fullName ? byName.get(_financeImportNameKey(fullName)) : null) || null;
     const asSupplier = role === 'supplier' || (role === 'both' && credit > 0);
     const openingKind = asSupplier ? 'supplier' : (debit > 0 ? 'client_debit' : 'client_credit');
     const personKey = matched ? 'id:' + matched.id : (phoneDigits.length >= 7 ? 'p:' + phoneDigits : 'n:' + _financeImportText(fullName));
@@ -13166,10 +13307,15 @@ function _financeImportBuildBalanceRecords(chosenRows, dateJalali) {
   return { expenses: [], payments: [], newCustomers, openings };
 }
 
+// «میرزایی(ابزار فیدار) .» و «میرزایی (ابزار فیدار)» یک نفرند.
+function _financeImportNameKey(value) {
+  return _financeImportText(value).replace(/[\s.\-_،,]+/g, '');
+}
+
 function _financeImportStudentLookup(students) {
   const map = new Map();
   for (const s of (students || [])) {
-    const full = _financeImportText([s.name, s.lname].filter(Boolean).join(' '));
+    const full = _financeImportNameKey([s.name, s.lname].filter(Boolean).join(' '));
     if (full && !map.has(full)) map.set(full, s);
   }
   return map;
@@ -13185,7 +13331,7 @@ function _financeImportIncomeRows(matrix, columns, rial, existingPayments, stude
     const value = field => (columns[field] >= 0 ? cells[columns[field]] : '') ?? '';
     const customerName = String(value('customer')).trim();
     const rawNote = String(value('note')).trim();
-    const matched = customerName ? studentByName.get(_financeImportText(customerName)) || null : null;
+    const matched = customerName ? studentByName.get(_financeImportNameKey(customerName)) || null : null;
     const combinedNote = matched
       ? rawNote
       : [customerName, rawNote].filter(Boolean).join(' — ');
@@ -13215,19 +13361,27 @@ function _financeImportChequeDirection(value, fallback = 'in') {
   return fallback === 'out' ? 'out' : 'in';
 }
 
+// گزارش چک نرم‌افزارها چک‌های وصول‌شده، خرج‌شده و برگشتی را هم دارد؛ آن‌ها دیگر چک باز نیستند.
+function _financeImportChequeClosed(value) {
+  const text = _financeImportText(value);
+  if (!text || /(نشده|در جریان|نزد|عدم|(^|\s)باز(\s|$))/.test(text)) return false;
+  return /(وصول|پاس|نقد شد|خرج|واگذار|برگشت|واخواست|استرداد|مسترد|عودت|ابطال|باطل|پرداخت شد|تسویه)/.test(text);
+}
+
 function _financeImportChequeRows(matrix, columns, rial, defaultDirection, existingPayments, existingExpenses, students) {
   const studentByName = _financeImportStudentLookup(students);
   const cleanCode = v => _financeImportDigits(v).replace(/[\s-]/g, '').trim();
   const seenCodes = new Set();
   const seenFallback = new Set();
+  // شناسه صیادی ۱۶ رقمی یکتاست؛ شماره کوتاه چک در دو بانک یا دو نرم‌افزار می‌تواند تکراری باشد.
+  const codeKey = (code, amount, due) => (/^\d{16}$/.test(code) ? code : [code, Number(amount), due].join('|'));
   const addExisting = (list, dir) => {
     for (const r of (list || [])) {
       const ch = r?.cheque;
       if (!ch) continue;
       const sid = cleanCode(ch.sayad_id);
       const ser = cleanCode(ch.serial);
-      if (sid) seenCodes.add(sid);
-      if (ser) seenCodes.add(ser);
+      for (const code of [sid, ser]) if (code) seenCodes.add(codeKey(code, ch.amount || 0, _financeImportDate(ch.due)));
       const party = dir === 'in' ? (ch.issuer || r.note || '') : (ch.beneficiary || r.description || '');
       seenFallback.add(JSON.stringify([dir, _financeImportDate(ch.due), Number(ch.amount || 0), _financeImportText(party)]));
     }
@@ -13239,20 +13393,22 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
     const due = _financeImportDate(value('due'));
     const amount = _financeImportAmount(value('amount'), rial);
     const direction = _financeImportChequeDirection(value('direction'), defaultDirection);
-    const party = String(value('party')).trim();
+    const party = _importCleanName(value('party'));
     const rawCode = cleanCode(value('sayad'));
     const isSayad16 = /^\d{16}$/.test(rawCode);
-    const bank = String(value('bank')).trim();
+    const bank = _importCleanName(value('bank'));
     const note = String(value('note')).trim();
-    const matched = party ? studentByName.get(_financeImportText(party)) || null : null;
+    const matched = party ? studentByName.get(_financeImportNameKey(party)) || null : null;
     const fallbackKey = JSON.stringify([direction, due, Number(amount), _financeImportText(party || note)]);
-    const valid = !!due && amount > 0;
-    const duplicate = valid && (rawCode ? seenCodes.has(rawCode) : seenFallback.has(fallbackKey));
+    const closed = _financeImportChequeClosed(value('state'));
+    const valid = !!due && amount > 0 && !closed;
+    const duplicate = valid && (rawCode ? seenCodes.has(codeKey(rawCode, amount, due)) : seenFallback.has(fallbackKey));
     if (valid) {
-      if (rawCode) seenCodes.add(rawCode);
+      if (rawCode) seenCodes.add(codeKey(rawCode, amount, due));
       seenFallback.add(fallbackKey);
     }
     const row = {
+      closed,
       due,
       date_jalali: due,
       amount,
@@ -13269,7 +13425,26 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
   });
 }
 
-function _financeImportBuildChequeRecords(chosenRows, todayStr) {
+// نرم‌افزارهای حسابداری با گرفتن چک، مانده شخص را همان روز کم می‌کنند؛ تیم‌پالس بعد از وصول.
+// پس مبلغ چک باید به مانده برگردد تا با وصول، دو بار کم نشود.
+function _financeImportChequeOffsets(chosenRows, todayStr) {
+  const sums = new Map();
+  for (const { row } of chosenRows) {
+    if (!row.matched_id) continue;
+    const key = row.direction + ':' + row.matched_id;
+    const entry = sums.get(key) || { student_id: row.matched_id, out: row.direction === 'out', count: 0, amount: 0 };
+    entry.count++;
+    entry.amount += row.amount;
+    sums.set(key, entry);
+  }
+  return [...sums.values()].map(({ student_id, out, count, amount }) => ({
+    student_id, asSupplier: out, debit: out ? 0 : amount, credit: out ? amount : 0, date_jalali: todayStr,
+    opening_cheques: true, type_label: 'چک‌های وصول‌نشده (مانده اول دوره)',
+    note: 'مبلغ ' + fa(count) + ' چک وصول‌نشده که در نرم‌افزار قبلی از مانده کم شده بود؛ با وصول هر چک تسویه می‌شود',
+  }));
+}
+
+function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false) {
   const expenses = [], payments = [];
   for (const { row } of chosenRows) {
     const cheque = {
@@ -13317,14 +13492,15 @@ function _financeImportBuildChequeRecords(chosenRows, todayStr) {
       });
     }
   }
-  return { expenses, payments };
+  const openings = offset ? _financeImportChequeOffsets(chosenRows, todayStr) : [];
+  return openings.length ? { expenses, payments, openings } : { expenses, payments };
 }
 
 function _financeImportDate(value) {
   if (value instanceof Date && Number.isFinite(value.getTime())) {
     value = [value.getFullYear(), value.getMonth() + 1, value.getDate()].join('/');
   }
-  const match = _financeImportDigits(value).trim().match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
+  const match = _financeImportDigits(value).trim().match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
   if (!match) return '';
   let [y, m, d] = match.slice(1).map(Number);
   if (y >= 1700) {
@@ -13517,8 +13693,9 @@ function _financeImportCommit(db, records, accountId, batchId, currency, nextId,
           payment_due_date: '',
           note: op.note,
           public_note: '',
-          type_label: 'مانده اول دوره',
+          type_label: op.type_label || 'مانده اول دوره',
           opening_balance: true,
+          ...(op.opening_cheques ? { opening_cheques: true } : {}),
           import_batch_id: batchId,
           import_source: 'excel_finance',
           created_at: now,
@@ -13557,6 +13734,7 @@ function _financeImportCommit(db, records, accountId, batchId, currency, nextId,
           note: op.note,
           status: 'registered',
           opening_balance: true,
+          ...(op.opening_cheques ? { opening_cheques: true } : {}),
           import_batch_id: batchId,
           import_source: 'excel_finance',
           created_at: now,
@@ -13650,15 +13828,31 @@ const _financeImportBusy = new Set();
 
 function _financeImportSessionBatch(scope, batch) {
   const key = 'teampulse_finance_import:' + scope;
-  if (batch === undefined) {
-    if (_financeImportLastBatch.has(scope)) return _financeImportLastBatch.get(scope);
-    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+  if (!_financeImportLastBatch.has(scope)) {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* storage-disabled tab */ }
+    _financeImportLastBatch.set(scope, Array.isArray(saved) ? saved : []);
   }
-  _financeImportLastBatch.set(scope, batch);
+  // تا ۳ روز و چند ورود پشت هم؛ «برگرداندن» هر بار آخری را برمی‌گرداند.
+  const list = _financeImportLastBatch.get(scope).filter(item => item?.batchId && Date.now() - Number(item.at) < IMPORT_UNDO_MS);
+  if (batch === undefined) return list.at(-1) || null;
+  if (batch) list.push({ at: Date.now(), ...batch });
+  else list.pop();
+  const kept = list.slice(-10);
+  _financeImportLastBatch.set(scope, kept);
   try {
-    if (batch) sessionStorage.setItem(key, JSON.stringify(batch));
-    else sessionStorage.removeItem(key);
-  } catch { /* The in-memory batch covers storage-disabled tabs. */ }
+    if (kept.length) localStorage.setItem(key, JSON.stringify(kept));
+    else localStorage.removeItem(key);
+  } catch { /* The in-memory list covers storage-disabled tabs. */ }
+}
+
+// چیزی که بعد از ورود عوض شده (چک وصول یا واگذار شده، پرداخت روی مانده) نباید با برگرداندن گم شود.
+function _financeImportTouched(db, batchId) {
+  const mine = row => row?.import_batch_id === batchId && row.import_source === 'excel_finance';
+  const cheques = [...(db.payments || []), ...(db.expenses || [])].filter(row => mine(row) && row.cheque
+    && (Number(row.cheque.status) !== 0 || row.cheque.handed_off)).length;
+  const openings = new Set((db.packages || []).filter(mine).map(row => String(row.id)));
+  return cheques + (db.payments || []).filter(row => row && !mine(row) && row.package_id != null && openings.has(String(row.package_id))).length;
 }
 
 function _financeImportUndoBanner() {
@@ -13674,6 +13868,17 @@ async function undoLastFinanceImport() {
   const { batchId, ids } = batch;
   if (!await tpConfirm('همه رکوردهای آخرین ورود مالی حذف شوند؟')) return;
   if (!_canImportFinance() || scope !== _financeImportScope() || _financeImportSessionBatch(scope)?.batchId !== batchId) return;
+  const needed = ['students', 'packages', 'purchases', 'payments', 'expenses', 'wallet_tx', 'invoices', 'sessions', 'reminders'];
+  try { await _ensureCompleteBusinessParts(needed); } catch { /* checked below */ }
+  if (_sbUser && !needed.every(_businessPartCompleteAndFresh)) {
+    showToast('برای برگرداندن باید به اینترنت وصل باشی تا همه سابقه بررسی شود', 'error');
+    return;
+  }
+  const touched = _financeImportTouched(_db, batchId);
+  if (touched) {
+    showToast(fa(touched) + ' مورد از این ورود بعداً وصول، واگذار یا پرداخت شده؛ برای حفظ حساب‌ها یکجا برنمی‌گردد. همان موارد را جداگانه اصلاح کن.', 'error');
+    return;
+  }
   _writeDurableBusinessDeltaQueue(_readDurableBusinessDeltaQueue().filter(entry =>
     entry.operation !== 'upsert' || entry.item?.import_batch_id !== batchId ||
     entry.item?.import_source !== 'excel_finance'));
@@ -13687,8 +13892,10 @@ async function undoLastFinanceImport() {
   window._avoidFullDocumentSync = true;
   window._forceNextSync = false;
   _save(true, { urgent: true });
+  const wizard = window._tpMigWizardOpen;
   closeModal();
   showToast('آخرین ورود مالی برگردانده شد', 'success');
+  if (wizard) return openMigrationWizardModal();
   renderPage();
 }
 
@@ -13761,19 +13968,20 @@ async function _downloadFinanceBalanceTemplate() {
   }
 }
 
-async function openFinanceImportModal(tab = 'expenses') {
+async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   if (!_canImportFinance()) return;
+  window._tpMigWizardOpen = !!fromWizard;
   const scope = _financeImportScope();
   const fmtTotal = value => fmt(value) + ' ' + _curLabel();
   const button = (label, action, cls = 'btn-ghost') => '<button type="button" class="btn btn-sm ' + cls + '" data-action="' + action + '">' + label + '</button>';
   const fieldLabels = {
     expenses: { date: 'تاریخ', amount: 'مبلغ', category: 'دسته‌بندی', description: 'شرح', method: 'روش پرداخت' },
     income: { date: 'تاریخ', amount: 'مبلغ', customer: 'مشتری / طرف حساب', method: 'روش پرداخت', note: 'شرح' },
-    cheques: { due: 'تاریخ سررسید', amount: 'مبلغ', direction: 'نوع چک', party: 'طرف حساب', sayad: 'شناسه صیادی / شماره', bank: 'بانک', note: 'توضیحات' },
+    cheques: { due: 'تاریخ سررسید', amount: 'مبلغ', direction: 'نوع چک', party: 'طرف حساب', sayad: 'شناسه صیادی / شماره', bank: 'بانک', state: 'وضعیت چک', note: 'توضیحات' },
     balances: { name: 'نام / طرف حساب', lname: 'نام خانوادگی', phone: 'موبایل', role: 'نقش', debit: 'مانده بدهکار', credit: 'مانده بستانکار', balance: 'مانده (با علامت)', note: 'توضیحات' },
   };
   const fileTabs = ['expenses', 'income', 'cheques', 'balances'];
-  const tabState = Object.fromEntries(fileTabs.map(k => [k, { sheets: [], matrix: [], headers: [], columns: {}, rows: [], selected: new Set() }]));
+  const tabState = Object.fromEntries(fileTabs.map(k => [k, { sheets: [], matrix: [], headers: [], columns: {}, rows: [], selected: new Set(), money: '' }]));
   const fileRequests = { expenses: 0, monthly: 0, income: 0, cheques: 0, balances: 0 };
   const loadingFiles = new Set();
   const dataReady = { expenses: false, payments: false, balances: false };
@@ -13781,7 +13989,7 @@ async function openFinanceImportModal(tab = 'expenses') {
   const todayDefault = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : formatJalali(...todayJalali());
 
   const filePanelHtml = (key, title, tplAction, tplLabel, headersHtml, extraControls = '', withDateRange = true) =>
-    '<div data-panel="' + key + '"><div class="finance-import-actions"><label>' + title + ' <input data-file="' + key + '" type="file" accept=".xlsx,.xls,.csv"></label>' +
+    '<div data-panel="' + key + '"><div class="finance-import-actions"><div class="finance-import-pick"><span>' + title + '</span><label class="btn btn-primary btn-sm">📄 انتخاب فایل اکسل یا CSV<input data-file="' + key + '" type="file" accept=".xlsx,.xls,.csv" style="display:none"></label><small data-file-name="' + key + '"></small></div>' +
     button(tplLabel, tplAction) + '</div><div data-controls="' + key + '" hidden>' +
     '<label data-sheet-label="' + key + '" hidden>برگه <select class="form-select" data-sheet="' + key + '"></select></label>' +
     '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header="' + key + '" type="text" inputmode="decimal" data-num min="1" value="1"></label>' +
@@ -13794,7 +14002,9 @@ async function openFinanceImportModal(tab = 'expenses') {
     '<div class="finance-import-actions">' + button('انتخاب همه', 'all') + button('هیچ‌کدام', 'none') + '</div>' +
     '<div class="finance-import-scroll" tabindex="0" aria-label="پیش‌نمایش ' + title + '"><table><thead><tr>' + headersHtml + '</tr></thead><tbody data-preview="' + key + '"></tbody></table></div></div></div>';
 
-  openModal('📥 ورود داده‌های مالی از اکسل',
+  // از راهنمای انتقال، فقط کار همان قدم دیده می‌شود تا کاربر بین بخش‌ها گم نشود.
+  const shownTabs = !fromWizard ? null : tab === 'cheques' ? [] : ['expenses', 'monthly', 'income'];
+  openModal(!fromWizard ? '📥 ورود داده‌های مالی از اکسل' : tab === 'cheques' ? '🧾 ورود چک‌های وصول‌نشده' : '📥 ورود درآمد و هزینه‌های گذشته',
     '<div id="finance-import" class="finance-import">' + _financeImportUndoBanner() +
     '<div class="finance-import-actions finance-import-tabs">' +
       button('هزینه‌ها', 'expenses') +
@@ -13806,7 +14016,7 @@ async function openFinanceImportModal(tab = 'expenses') {
     filePanelHtml('expenses', 'فایل هزینه‌ها', 'template-expenses', '⬇ فایل نمونه هزینه‌ها',
       '<th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>دسته‌بندی</th><th>شرح</th><th>وضعیت</th>') +
     '<div data-panel="monthly"><div class="finance-import-fields"><label>سال شمسی <input class="form-input" inputmode="numeric" data-year value="' + todayJalali()[0] + '"></label>' +
-    '<label>فایل خلاصه ماهانه <input data-file="monthly" type="file" accept=".xlsx,.xls,.csv"></label></div>' +
+    '<div class="finance-import-pick"><span>فایل خلاصه ماهانه</span><label class="btn btn-primary btn-sm">📄 انتخاب فایل اکسل یا CSV<input data-file="monthly" type="file" accept=".xlsx,.xls,.csv" style="display:none"></label><small data-file-name="monthly"></small></div></div>' +
     '<p>سه ستون به ترتیب ماه، جمع درآمد و جمع هزینه. می‌توانید این سه ستون را از اکسل در خانه‌های جدول بچسبانید. فایل خلاصه از برگه اول خوانده می‌شود.</p>' +
     '<div class="finance-import-scroll" tabindex="0" aria-label="خلاصه ماهانه"><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead><tbody>' +
     JMONTHS.map((name, month) => '<tr><th>' + name + '</th>' + [0, 1].map((col) => '<td><input class="form-input" inputmode="decimal" aria-label="جمع ' + (col ? 'هزینه ' : 'درآمد ') + name + '" data-month="' + month + '" data-col="' + col + '"></td>').join('') + '</tr>').join('') +
@@ -13816,7 +14026,11 @@ async function openFinanceImportModal(tab = 'expenses') {
       '<label class="finance-import-check"><input type="checkbox" data-create-customers> ساخت مشتری جدید برای نام‌های ناشناخته (پیش‌فرض خاموش تا فهرست مشتریان شلوغ نشود)</label>') +
     filePanelHtml('cheques', 'فایل چک‌های باز', 'template-cheques', '⬇ فایل نمونه چک‌ها',
       '<th>انتخاب</th><th>سررسید</th><th>مبلغ</th><th>نوع</th><th>طرف حساب</th><th>شناسه/شماره</th><th>بانک</th><th>وضعیت</th>',
-      '<label>جهت پیش‌فرض چک‌ها (در صورت نبود ستون نوع) <select class="form-select" data-cheque-dir><option value="in">چک دریافتی (از مشتری)</option><option value="out">چک پرداختی (به تأمین‌کننده)</option></select></label>') +
+      '<label>جهت پیش‌فرض چک‌ها (در صورت نبود ستون نوع) <select class="form-select" data-cheque-dir><option value="in">چک دریافتی (از مشتری)</option><option value="out">چک پرداختی (به تأمین‌کننده)</option></select></label>' +
+      '<label class="finance-import-offset">این چک‌ها از کجا آمده‌اند؟ <select class="form-select" data-cheque-offset>' +
+      (fromWizard ? '' : '<option value="">انتخاب کن…</option>') +
+      '<option value="yes">از نرم‌افزار قبلی؛ آنجا از مانده اشخاص کم شده‌اند</option>' +
+      '<option value="no">فروش یا خرید همین چک‌ها در تیم‌پالس ثبت شده</option></select></label>') +
     filePanelHtml('balances', 'فایل بدهکاران و بستانکاران', 'template-balances', '⬇ فایل نمونه بدهکاران/بستانکاران',
       '<th>انتخاب</th><th>نام</th><th>موبایل</th><th>نقش</th><th>بدهکار (طلب ما)</th><th>بستانکار (بدهی ما)</th><th>وضعیت</th>',
       '<div class="finance-import-fields">' +
@@ -13830,10 +14044,14 @@ async function openFinanceImportModal(tab = 'expenses') {
     '<p class="finance-import-hint" data-balance-hint hidden>مانده اول دوره روی موجودی فعلی بانک‌ها اثر نمی‌گذارد؛ «بدهکار» یعنی او به ما بدهکار است و «بستانکار» یعنی ما به او بدهکاریم.</p>' +
     '<label data-account-label hidden>حساب مالی مقصد <select class="form-select" data-account></select></label>' +
     '<p data-status role="status"></p><div data-total aria-live="polite"></div>' +
-    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', [], { overlayClass: 'finance-import-overlay' });
+    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', fromWizard ? [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }] : [], { overlayClass: 'finance-import-overlay' });
 
   const root = document.getElementById('finance-import');
   const get = selector => root.querySelector(selector);
+  if (shownTabs) {
+    root.querySelectorAll('.finance-import-tabs [data-action]').forEach(el => { el.hidden = !shownTabs.includes(el.dataset.action); });
+    get('.finance-import-tabs').hidden = !shownTabs.length;
+  }
   const status = message => { get('[data-status]').textContent = message; };
   const stillOpen = () => root.isConnected && scope === _financeImportScope() && _canImportFinance();
   const currentYear = () => Number(_financeImportDigits(get('[data-year]').value).trim());
@@ -13846,6 +14064,7 @@ async function openFinanceImportModal(tab = 'expenses') {
   }
   refreshAccounts();
   const isRial = () => get('[data-rial]').checked;
+  const chequeOffset = () => get('[data-cheque-offset]').value;
 
   function selectionFor(key) {
     const st = tabState[key];
@@ -13893,7 +14112,7 @@ async function openFinanceImportModal(tab = 'expenses') {
     } else if (key === 'cheques') {
       tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
         const dirBadge = row.direction === 'out' ? 'پرداختی' : 'دریافتی';
-        const stText = !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '';
+        const stText = row.closed ? 'چک باز نیست' : !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '';
         return '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="cheques"' +
           (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
           row.due + '</td><td>' + fmt(row.amount) + '</td><td>' + dirBadge + '</td><td>' +
@@ -13920,7 +14139,7 @@ async function openFinanceImportModal(tab = 'expenses') {
   function isTabDataReady(key) {
     if (key === 'expenses') return dataReady.expenses;
     if (key === 'income') return dataReady.payments;
-    if (key === 'cheques') return dataReady.expenses && dataReady.payments;
+    if (key === 'cheques') return dataReady.expenses && dataReady.payments && dataReady.balances;
     if (key === 'balances') return dataReady.balances;
     return true;
   }
@@ -13948,6 +14167,12 @@ async function openFinanceImportModal(tab = 'expenses') {
           else { inCount++; inSum += row.amount; }
         }
         text = 'دریافتی: ' + fa(inCount) + ' فقره (' + fmtTotal(inSum) + ') · پرداختی: ' + fa(outCount) + ' فقره (' + fmtTotal(outSum) + ')';
+        const loose = result.chosen.filter(({ row }) => !row.matched_id).length;
+        if (loose) text += ' · ⚠️ ' + fa(loose) + ' چک به شخصی وصل نشد؛ اول اشخاص را وارد کن یا نام‌ها را یکی کن';
+        if (chequeOffset() === 'yes') {
+          const offsets = _financeImportChequeOffsets(result.chosen, todayDefault);
+          if (offsets.length) text += ' · مبلغ چک‌ها به مانده ' + fa(offsets.length) + ' نفر برمی‌گردد و با وصول هر چک کم می‌شود';
+        }
       }
     } else if (tab === 'balances') {
       const result = selectionFor('balances');
@@ -13967,11 +14192,13 @@ async function openFinanceImportModal(tab = 'expenses') {
       const revenue = sum(data.payments), costs = sum(data.expenses);
       text = 'درآمد ' + fmtTotal(revenue) + ' · هزینه ' + fmtTotal(costs) + ' · سود خالص ' + fmtTotal(revenue - costs);
     }
+    if (fileTabs.includes(tab) && !tabState[tab].matrix.length) text = '';
     get('[data-total]').textContent = text;
     const noBankAccount = tab === 'cheques' || tab === 'balances';
     const needsAccount = !noBankAccount && !get('[data-safe]').checked && !accountSelect.value;
+    const needsOffset = tab === 'cheques' && count > 0 && !chequeOffset();
     get('[data-action="save"]').disabled = !count || loadingFiles.has(tab) || !isTabDataReady(tab)
-      || _financeImportBusy.has(scope) || needsAccount;
+      || _financeImportBusy.has(scope) || needsAccount || needsOffset;
   }
 
   function rebuildRows(key) {
@@ -14000,22 +14227,32 @@ async function openFinanceImportModal(tab = 'expenses') {
     return _financeImportBalanceColumns(row);
   }
 
+  function headerRowOf(key, matrix) {
+    return matrix.slice(0, 30).findIndex(row => {
+      const match = detectColsFor(key, row);
+      if (key === 'balances') return match.name >= 0 && (match.debit >= 0 || match.credit >= 0 || match.balance >= 0);
+      return match[key === 'cheques' ? 'due' : 'date'] >= 0 && match.amount >= 0;
+    });
+  }
+
   function readSheet(key, detectHeader) {
     const st = tabState[key];
     const sheet = st.sheets[Number(get('[data-sheet="' + key + '"]').value)];
     if (!sheet) return;
     if (detectHeader) {
-      const found = sheet.matrix.slice(0, 30).findIndex(row => {
-        const match = detectColsFor(key, row);
-        if (key === 'balances') return match.name >= 0 && (match.debit >= 0 || match.credit >= 0 || match.balance >= 0);
-        const dateField = key === 'cheques' ? 'due' : 'date';
-        return match[dateField] >= 0 && match.amount >= 0;
-      });
+      const found = headerRowOf(key, sheet.matrix);
       get('[data-header="' + key + '"]').value = found < 0 ? 1 : found + 1;
     }
     const header = Math.max(0, Number(get('[data-header="' + key + '"]').value) - 1);
     st.headers = sheet.matrix[header] || [];
-    st.matrix = sheet.matrix.slice(header + 1);
+    st.matrix = sheet.matrix.slice(header + 1).filter(row => !_importIsTotalRow(row));
+    if (key === 'cheques' && st.matrix.length > 1 && _importIsFooterRow(st.matrix.at(-1))) st.matrix.pop();
+    st.money = _importMoneyHint(sheet.matrix.slice(0, header + 1));
+    if (detectHeader && st.money && _mainCurrency() === 'تومان' && isRial() !== (st.money === 'rial')) {
+      get('[data-rial]').checked = st.money === 'rial';
+      for (const other of fileTabs) if (other !== key && tabState[other].matrix.length) rebuildRows(other);
+      status('از روی نوشته فایل، مبلغ‌ها ' + (st.money === 'rial' ? 'ریال است و به تومان تبدیل شد.' : 'تومان است.'));
+    }
     st.columns = detectColsFor(key, st.headers);
     get('[data-mapping="' + key + '"]').replaceChildren(...Object.entries(fieldLabels[key]).map(([field, label]) => {
       const wrapper = document.createElement('label');
@@ -14102,7 +14339,7 @@ async function openFinanceImportModal(tab = 'expenses') {
       records = _financeImportBuildIncomeRecords(currentSelection?.chosen || [], createCustomers);
     } else if (tab === 'cheques') {
       currentSelection = selectionFor('cheques');
-      records = _financeImportBuildChequeRecords(currentSelection?.chosen || [], todayDefault);
+      records = _financeImportBuildChequeRecords(currentSelection?.chosen || [], todayDefault, chequeOffset() === 'yes');
     } else if (tab === 'balances') {
       const balDate = _financeImportDate(get('[data-balance-date]')?.value.trim()) || todayDefault;
       currentSelection = selectionFor('balances');
@@ -14115,6 +14352,12 @@ async function openFinanceImportModal(tab = 'expenses') {
       value.trim() && _financeImportAmount(value, isRial()) === 0 && !/^0+(?:[.٫]0+)?$/.test(_financeImportDigits(value).trim())))) {
       status('مبلغ‌های نامعتبر جدول را اصلاح کنید.');
       return;
+    }
+    if (fileTabs.includes(tab) && _mainCurrency() === 'تومان' && !tabState[tab].money) {
+      const first = currentSelection.chosen[0].row;
+      const sample = first.amount || first.debit || first.credit;
+      if (!await tpConfirm('در فایل واحد پول نوشته نشده. مبلغ اولین ردیف ' + fmt(sample) + ' تومان ثبت می‌شود. درست است؟ اگر نه، «انصراف» را بزن و تیک «مبالغ فایل به ریال است» را عوض کن.')) return;
+      if (!stillOpen() || _financeImportBusy.has(scope)) return;
     }
     _financeImportBusy.add(scope);
     totals();
@@ -14139,8 +14382,12 @@ async function openFinanceImportModal(tab = 'expenses') {
       const batchId = crypto.randomUUID();
       window._avoidFullDocumentSync = true;
       window._forceNextSync = false;
-      const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(), _nextId, _enqueueDurableBusinessDelta);
-      if (tab === 'balances' && typeof _reconcileStudentPaymentReminders === 'function') {
+      // شماره و صف یکجا ساخته می‌شود تا ورود هزاران ردیف صفحه را قفل نکند.
+      const allocators = {}, pending = {};
+      const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(),
+        c => (allocators[c] ||= _idAllocator(c))(), (c, row) => { (pending[c] ||= new Set()).add(row); });
+      Object.entries(pending).forEach(([c, rows]) => _enqueueDurableBusinessDeltas(c, [...rows]));
+      if ((tab === 'balances' || tab === 'cheques') && typeof _reconcileStudentPaymentReminders === 'function') {
         for (const pkgId of (ids.packages || [])) {
           const p = (_db.packages || []).find(x => x.id === pkgId);
           if (p) _reconcileStudentPaymentReminders(p.student_id);
@@ -14150,6 +14397,7 @@ async function openFinanceImportModal(tab = 'expenses') {
       _save(true, { urgent: true });
       closeModal();
       showToast('ورود مالی ثبت شد', 'success');
+      if (fromWizard) return openMigrationWizardModal();
       renderPage();
     } finally {
       _financeImportBusy.delete(scope);
@@ -14205,10 +14453,19 @@ async function openFinanceImportModal(tab = 'expenses') {
         else {
           const st = tabState[mode];
           st.sheets = loaded;
+          const bestSheet = Math.max(0, loaded.findIndex(sheet => headerRowOf(mode, sheet.matrix) >= 0));
           get('[data-sheet="' + mode + '"]').replaceChildren(...st.sheets.map((sheet, i) => new Option(sheet.name, i)));
           get('[data-sheet-label="' + mode + '"]').hidden = st.sheets.length < 2;
+          get('[data-sheet="' + mode + '"]').value = String(bestSheet);
           get('[data-controls="' + mode + '"]').hidden = false;
           status('');
+          if (mode === 'cheques') {
+            // گزارش هلو ستون نوع ندارد؛ دریافتی یا پرداختی فقط در نام فایل یا برگه است.
+            const title = _importCellText(file.name + ' ' + loaded[bestSheet].name);
+            const pays = /پرداخت/.test(title), gets = /دریافت/.test(title);
+            if (pays !== gets) get('[data-cheque-dir]').value = pays ? 'out' : 'in';
+          }
+          if (fromWizard && window._tpMigMoney && _mainCurrency() === 'تومان') get('[data-rial]').checked = window._tpMigMoney === 'rial';
           readSheet(mode, true);
         }
       } catch (error) {
@@ -14216,6 +14473,8 @@ async function openFinanceImportModal(tab = 'expenses') {
       } finally {
         if (stillOpen() && request === fileRequests[mode]) {
           target.value = '';
+          const label = get('[data-file-name="' + mode + '"]');
+          if (label) label.textContent = file.name;
           loadingFiles.delete(mode);
           totals();
         }
@@ -14231,6 +14490,8 @@ async function openFinanceImportModal(tab = 'expenses') {
       if (tabState[key]) readSheet(key, !!target.dataset.sheet);
     } else if (target.matches('[data-cheque-dir]')) {
       if (tabState.cheques.matrix.length) rebuildRows('cheques');
+    } else if (target.matches('[data-cheque-offset]')) {
+      totals();
     } else if (target.matches('[data-balance-role]')) {
       if (tabState.balances.matrix.length) rebuildRows('balances');
     } else if (target.matches('[data-balance-filter]')) {

@@ -215,10 +215,18 @@ function hasExplicitFinanceImportDeletion(data, key, row) {
     map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
 }
 
+// برگرداندن ورود اکسل کالا (فقط ردیف‌هایی که خود ورود ساخته و کلاینت صریحاً حذفشان را ثبت کرده).
+function hasExplicitCatalogImportDeletion(data, key, row) {
+  const imported = key === 'package_types' ? !!row?.import_batch
+    : key === 'stock_moves' && row?.ref_type === 'excel_import';
+  const map = data?._deletedItems?.[key];
+  return imported && map && !Array.isArray(map) && Object.hasOwn(map, String(row.id));
+}
+
 function countWithoutExplicitStudentDeletes(previousData, nextData, key) {
   return (Array.isArray(previousData?.[key]) ? previousData[key] : [])
     .filter(row => !hasExplicitStudentDeletion(nextData, key, row?.id) && !hasExplicitKnowledgeDeletion(nextData, key, row?.id)
-      && !hasExplicitFinanceImportDeletion(nextData, key, row)).length;
+      && !hasExplicitFinanceImportDeletion(nextData, key, row) && !hasExplicitCatalogImportDeletion(nextData, key, row)).length;
 }
 
 function looksLikeDestructiveCollectionOverwrite(previousData, nextData) {
@@ -274,10 +282,12 @@ function patchLooksDestructive(previousData, patch) {
   const collections = patch?.collections && typeof patch.collections === 'object' ? patch.collections : {};
   return Object.keys(collections).some(key => {
     const change = collections[key];
-    const expenses = key === 'expenses' ? new Map((previousData?.expenses || []).map(row => [String(row.id), row])) : null;
+    const rows = ['expenses', 'package_types', 'stock_moves'].includes(key) && change?.delete?.length
+      ? new Map((previousData?.[key] || []).map(row => [String(row.id), row])) : null;
     const deletes = Array.isArray(change?.delete)
       ? change.delete.filter(id => !hasExplicitStudentDeletion(patch?.scalars, key, id) && !hasExplicitKnowledgeDeletion(patch?.scalars, key, id)
-        && !hasExplicitFinanceImportDeletion(patch?.scalars, key, expenses?.get(String(id)))).length : 0;
+        && !hasExplicitFinanceImportDeletion(patch?.scalars, key, rows?.get(String(id)))
+        && !hasExplicitCatalogImportDeletion(patch?.scalars, key, rows?.get(String(id)))).length : 0;
     const prev = collectionLength(previousData, key);
     if (KNOWLEDGE_DELETE_COLLECTIONS.includes(key) || SMALL_WIPE_GUARD_COLLECTIONS.includes(key)) {
       if (prev >= 3 && deletes >= prev && !(Array.isArray(change?.upsert) && change.upsert.length)) return true;

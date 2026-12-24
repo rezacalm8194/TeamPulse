@@ -64,7 +64,7 @@ function setup({ hasClient = false, guest = false } = {}) {
     suppliers.match(/^const _SUPPLIER_CLIENT_HISTORY = .+$/m)[0],
     extract(suppliers, ['_supplierDisplayName', '_supplierRemovalPlan', '_canManageSuppliers',
       '_loadSupplierRemovalHistory', '_refreshAfterSupplierChange', 'deleteOrArchiveSupplier',
-      'toggleSupplierArchive', '_supplierPickerOptionsHtml', '_isSupplierAvailableForEntry', '_supplierRowActionsHtml']),
+      'toggleSupplierArchive', '_supplierPickerOptionsHtml', '_isSupplierAvailableForEntry', '_supplierRowActionsHtml', '_supMoreMenuHtml']),
     `Object.assign(window.api.students, { ${updateDelete} });`,
   ].join('\n'), ctx);
   return { ctx, supplier, db, events };

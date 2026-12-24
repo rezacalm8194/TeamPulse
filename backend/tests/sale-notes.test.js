@@ -104,8 +104,8 @@ test('no sales to multiply: says so instead of inventing a number', () => {
 });
 
 test('owner only, stored on the product with a new edit time', () => {
-  const flow = suppliers.slice(suppliers.indexOf('function _saleNoteButtonHtml'), suppliers.indexOf('// ── خرید با بودجه: پیشنهاد'));
-  assert.equal((flow.match(/_teamAccessSession\(\)/g) || []).length, 4);
+  const flow = suppliers.slice(suppliers.indexOf('async function openSaleNotes'), suppliers.indexOf('// ── خرید با بودجه: پیشنهاد'));
+  assert.equal((flow.match(/_teamAccessSession\(\)/g) || []).length, 3);
   assert.match(flow, /pt\.updated_at = new Date\(\)\.toISOString\(\)/);
   assert.match(suppliers, /hasNotes[\s\S]{0,300}_tpEnsureChunk\('app-todos\.js'\)/);
 });

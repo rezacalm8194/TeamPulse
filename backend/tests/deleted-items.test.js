@@ -211,3 +211,14 @@ test('an explicit knowledge delete-all is allowed through the guard', () => {
   assert.equal(next.instructions.length, 2);
   assert.ok(next._deletedItems.instructions['1']);
 });
+
+test('undoing a goods import may empty the catalog, a stale wipe still may not', () => {
+  const { patchLooksDestructive } = require('../utils/deletedItems');
+  const make = extra => ({ package_types: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, ...extra })) });
+  const ids = make({}).package_types.map(t => String(t.id));
+  const tombs = { _deletedItems: { package_types: Object.fromEntries(ids.map(id => [id, 'x'])) } };
+  const patch = scalars => ({ collections: { package_types: { upsert: [], delete: ids } }, scalars });
+  assert.equal(patchLooksDestructive(make({ import_batch: 'b' }), patch(tombs)), false);
+  assert.equal(patchLooksDestructive(make({ import_batch: 'b' }), patch({})), true, 'no explicit delete');
+  assert.equal(patchLooksDestructive(make({}), patch(tombs)), true, 'rows the user typed are still protected');
+});

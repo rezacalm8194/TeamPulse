@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpcac4f8f787';
+const TP_ASSET_V = 'tpef79938964';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp828ac6c50b','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp0e54332f14','app-finance.js':'tpa234fc8abe','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tpa3d6739807','app-todos.js':'tp31683fb1ee','app.css':'tpb017b0bdc1','i18n-en.js':'tpf0d73a5ec2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpf388086f07','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpb0b7f3fa36','app-guide.js':'tp7fcc7f89eb','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tpd053af013f','app.css':'tpb1607ae8b8','i18n-en.js':'tp223198f7b8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -67,7 +67,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
-  'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport'
+  'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
 [
   'renderSuppliers', '_tpSuppliersTab', 'openSupplierPurchaseModal', 'saveSupplierPurchase',
@@ -129,7 +129,7 @@ function _tpPrefetchExtra() {
 
 // بخش‌هایی که هنوز باز نشده‌اند هم روی دستگاه بمانند تا بدون اینترنت باز شوند (فقط دریافت و نگه داشتن، نه اجرا).
 // بعد از هر نسخه یک بار؛ با «صرفه‌جویی داده» مرورگر انجام نمی‌شود.
-const TP_OFFLINE_CHUNKS = ['app-todos.js', 'app-finance.js', 'app-suppliers.js', 'app-sessions.js', 'app-allocations.js', 'app-ai.js', 'app-partylinks.js', 'app-banksms.js'];
+const TP_OFFLINE_CHUNKS = ['app-todos.js', 'app-finance.js', 'app-suppliers.js', 'app-sessions.js', 'app-allocations.js', 'app-ai.js', 'app-partylinks.js', 'app-banksms.js', 'app-guide.js'];
 async function _tpKeepChunksForOffline() {
   if (!navigator.serviceWorker?.controller || navigator.connection?.saveData || _tpBrowserOffline()) return;
   for (const file of TP_OFFLINE_CHUNKS) {
@@ -410,7 +410,8 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
   return `<section class="form-group full cheque-fields" id="${id}fields" ${cheque ? '' : 'hidden'}>
     <div class="form-grid">
       <div class="form-group">${date('due', 'سررسید چک *')}</div>
-      ${chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days)}
+      ${/* چک پرداختی تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
+        chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && outgoing ? 3 : cheque?.remind_days)}
       ${field('sayad_id', CHEQUE_FIELDS.sayad_id)}
       <div class="form-group full">
         <p class="tp-field-hint">${outgoing
@@ -1630,7 +1631,7 @@ function _stockToday() {
 function _recordStockMove(typeId, delta, opts = {}) {
   const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
   if (!d) return null;
-  const pt = (d.package_types || []).find(t => String(t.id) === String(typeId));
+  const pt = opts.pt || (d.package_types || []).find(t => String(t.id) === String(typeId));
   if (!pt || pt.track_stock !== true) return null;
   const change = _stockQty(delta);
   if (!change) return null;
@@ -1859,26 +1860,27 @@ function _stockHintHtml(pt, requestedQty) {
 function _stockImportOpening(typeId, qty, batchId, opts = {}) {
   const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
   if (!d) return null;
-  const pt = (d.package_types || []).find(t => String(t.id) === String(typeId));
+  const pt = opts.pt || (d.package_types || []).find(t => String(t.id) === String(typeId));
   if (!pt || pt.track_stock !== true) return null;
   const target = _stockQty(qty);
   const delta = _stockQty(target - _stockQty(pt.stock_qty));
   if (!delta) return null;
-  const hadMoves = (d.stock_moves || []).some(m => m && String(m.type_id) === String(pt.id));
+  const hadMoves = opts.movedIds ? opts.movedIds.has(String(pt.id)) : (d.stock_moves || []).some(m => m && String(m.type_id) === String(pt.id));
   return _recordStockMove(pt.id, delta, {
-    db: d, reason: hadMoves ? 'adjust' : 'opening', ref_type: 'excel_import', ref_id: batchId,
+    db: d, pt, allowRepeat: !!opts.movedIds, reason: hadMoves ? 'adjust' : 'opening', ref_type: 'excel_import', ref_id: batchId,
     note: hadMoves ? 'تطبیق موجودی با اکسل' : 'موجودی اول دوره (ورود از اکسل)',
   });
 }
 
 // آیا این کالا بیرون از همین ورود (در فروش، فاکتور، خرید یا گردش دیگر) استفاده شده؟
-function _importTypeUsedOutside(d, typeId, batchId) {
-  const id = String(typeId);
-  if ((d.packages || []).some(p => String(p.type_id) === id)) return true;
-  if ((d.purchases || []).some(row => (row.items || []).some(it => it && String(it.type_id) === id))) return true;
-  if ((d.invoices || []).some(inv => (inv.lines || []).some(l => l && String(l.type_id) === id))) return true;
-  return (d.stock_moves || []).some(m => m && String(m.type_id) === id
-    && !(m.ref_type === 'excel_import' && String(m.ref_id) === String(batchId)));
+function _importUsedTypeIds(d, batchId) {
+  const used = new Set();
+  const add = id => { if (id != null) used.add(String(id)); };
+  (d.packages || []).forEach(p => add(p?.type_id));
+  (d.purchases || []).forEach(row => (row?.items || []).forEach(it => add(it?.type_id)));
+  (d.invoices || []).forEach(inv => (inv?.lines || []).forEach(l => add(l?.type_id)));
+  (d.stock_moves || []).forEach(m => { if (m && !(m.ref_type === 'excel_import' && String(m.ref_id) === String(batchId))) add(m.type_id); });
+  return used;
 }
 
 // برنامه برگرداندن یک ورود کالا: فقط حرکت‌ها و اقلام همان batch، و فقط اگر هنوز استفاده نشده‌اند.
@@ -1886,6 +1888,7 @@ function _catalogImportUndoPlan(d, batch) {
   const batchId = String(batch?.id || '');
   const plan = { moveIds: [], revert: [], deleteTypeIds: [], keptTypeIds: [], untrackIds: [] };
   if (!d || !batchId) return plan;
+  const used = _importUsedTypeIds(d, batchId);
   for (const m of d.stock_moves || []) {
     if (!m || m.ref_type !== 'excel_import' || String(m.ref_id) !== batchId) continue;
     plan.moveIds.push(String(m.id));
@@ -1893,41 +1896,106 @@ function _catalogImportUndoPlan(d, batch) {
   }
   for (const pt of d.package_types || []) {
     if (!pt || String(pt.import_batch || '') !== batchId) continue;
-    if (_importTypeUsedOutside(d, pt.id, batchId)) plan.keptTypeIds.push(pt.id);
+    if (used.has(String(pt.id))) plan.keptTypeIds.push(pt.id);
     else plan.deleteTypeIds.push(pt.id);
   }
   const deleting = new Set(plan.deleteTypeIds.map(String));
   for (const id of batch.trackEnabled || []) {
     if (deleting.has(String(id))) continue;
-    if (!_importTypeUsedOutside(d, id, batchId)) plan.untrackIds.push(id);
+    if (!used.has(String(id))) plan.untrackIds.push(id);
   }
   return plan;
+}
+
+// ── خواندن گزارش اکسل نرم‌افزارهای دیگر (مشترک بین کالا، اشخاص و ورود مالی) ──
+const IMPORT_UNDO_MS = 3 * 86400000;
+
+function _importCellText(v) {
+  return String(v == null ? '' : v).replace(/[\u200c\u200d]/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+}
+
+// هلو نام‌ها را با ي و ك عربی و گاهی با نقطه یا خط تیره در آخر نگه می‌دارد («شرکت DANLEX -»).
+function _importCleanName(v) {
+  return String(v == null ? '' : v).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').replace(/^[\s.\-_،,]+|[\s.\-_،,]+$/g, '').trim();
+}
+
+// سطر آخر گزارش هلو جمع است بدون هیچ نوشته‌ای؛ فقط عدد.
+function _importIsFooterRow(row) {
+  const cells = (row || []).map(_importCellText).filter(Boolean);
+  return cells.length > 0 && !cells.some(c => /[a-z\u0600-\u06ff]/i.test(c.replace(/[٠-٩۰-۹٫٬]/g, '')));
+}
+
+// «جمع کل» و «نقل از صفحه قبل» شخص یا کالا نیست.
+function _importIsTotalRow(row) {
+  return (row || []).some(c => /^(جمع|مجموع|جمع کل|مجموع کل|جمع صفحه|جمع این صفحه|نقل از صفحه (قبل|قبلی)|نقل به صفحه (بعد|بعدی)|total|grand total)\s*:?$/i.test(_importCellText(c)));
+}
+
+// واحد پول از روی نوشته‌های بالای جدول و عنوان ستون‌ها؛ اگر معلوم نباشد خالی.
+function _importMoneyHint(rows) {
+  const text = (rows || []).flat().filter(c => typeof c === 'string').map(_importCellText).join(' ');
+  const rial = /ریال|rial|\birr\b/i.test(text);
+  const toman = /تومان|toman/i.test(text);
+  return rial === toman ? '' : rial ? 'rial' : 'toman';
+}
+
+// بهترین برگه و ردیف عنوان. بالای گزارش‌ها معمولاً نام فروشگاه، تاریخ یا ردیف خالی هست.
+function _importPickTable(sheets, detect, only = null) {
+  const filled = r => Array.isArray(r) && r.some(c => _importCellText(c) !== '');
+  let best = null;
+  (sheets || []).forEach((sheet, index) => {
+    if (only != null && index !== only) return;
+    (sheet.rows || []).slice(0, 30).forEach((row, header) => {
+      if (!filled(row)) return;
+      const map = detect(row);
+      const score = map ? Object.values(map).filter(i => i >= 0).length : 0;
+      if (score >= 2 && (!best || score > best.score)) best = { index, header, score };
+    });
+  });
+  const index = best ? best.index : only ?? 0;
+  const all = sheets?.[index]?.rows || [];
+  if (!best) return { index, rows: all, skipped: 0, footers: [], hint: _importMoneyHint(all.slice(0, 1)) };
+  const head = JSON.stringify(all[best.header].map(_importCellText));
+  const body = all.slice(best.header + 1).filter(filled);
+  const kept = body.filter(r => !_importIsTotalRow(r) && JSON.stringify(r.map(_importCellText)) !== head);
+  const footers = [...(sheets[index].footers || [])];
+  if (kept.length > 1 && _importIsFooterRow(kept.at(-1)) && !_importIsFooterRow(kept.at(-2))) footers.push(kept.pop());
+  return { index, rows: [all[best.header], ...kept], skipped: body.length - kept.length + (sheets[index].skipped || 0), footers,
+    hint: _importMoneyHint(all.slice(0, best.header + 1)) || sheets[index].hint || '' };
 }
 
 // ورود اشخاص (مشتری / تأمین‌کننده) با مانده اول دوره
 function _partyImportHeaderMap(row) {
   const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
   const rules = [
+    ['side', c => /^(تشخیص|ماهیت|بد ?[/\\و-] ?بس|وضعیت مانده|وضعیت حساب|نوع مانده)/.test(c)],
     ['debit', c => /(بدهکار|debit|debtor)/.test(c)],
     ['credit', c => /(بستانکار|credit|creditor)/.test(c)],
-    ['balance', c => /^(مانده|مانده حساب|بالانس|balance)$/.test(c)],
+    ['balance', c => /^(مانده|بالانس|balance)/.test(c)],
     ['phone', c => /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c)],
     ['role', c => /(نقش|نوع شخص|نوع طرف|^نوع$|^گروه|role|type)/.test(c)],
-    ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c)],
-    ['name', c => /^(نام|طرف حساب|شخص|عنوان|name|full ?name|party|customer|مشتری)/.test(c)],
+    ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c) && !/^نام و /.test(c)], // «نام و نام خانوادگی» نام کامل است
+    ['name', c => /^(نام|طرف حساب|شخص|عنوان|شرح حساب|تفصیلی|حساب تفصیلی|name|full ?name|party|customer|مشتری)/.test(c)],
   ];
-  const map = { name: -1, lname: -1, phone: -1, role: -1, debit: -1, credit: -1, balance: -1 };
+  const map = { name: -1, lname: -1, phone: -1, role: -1, debit: -1, credit: -1, balance: -1, side: -1 };
   cells.forEach((c, i) => {
     if (!c) return;
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
     if (hit) map[hit[0]] = i;
   });
+  // در سپیدار «نوع» یعنی حقیقی/حقوقی و مشتری یا تأمین‌کننده در «جزئیات» است.
+  const detail = cells.findIndex(c => /^جزئیات/.test(c));
+  if (detail >= 0 && (map.role < 0 || cells[map.role] === 'نوع')) map.role = detail;
+  // اگر گزارش هم «گردش بدهکار» و هم «مانده بدهکار» دارد، مانده درست است.
+  [['debit', /بدهکار/], ['credit', /بستانکار/]].forEach(([key, test]) => {
+    const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c));
+    if (i >= 0) map[key] = i;
+  });
   return map.name >= 0 ? map : null;
 }
 
 function _partyImportRole(v, fallback) {
-  const s = String(v == null ? '' : v).trim().toLowerCase();
-  const sup = /(تامین|تأمین|فروشنده|supplier|vendor)/.test(s);
+  const s = _importCellText(v).toLowerCase();
+  const sup = /(تامین|تأمین|فروشند|supplier|vendor)/.test(s);
   const cli = /(مشتری|خریدار|customer|client)/.test(s);
   if (sup && cli) return 'both';
   if (sup) return 'supplier';
@@ -1935,12 +2003,75 @@ function _partyImportRole(v, fallback) {
   return fallback || 'client';
 }
 
+// نقش هر شخص و اینکه از کجا فهمیده شد: file، existing، user، name، credit، debit. خالی یعنی باید از کاربر پرسید.
+function _partyImportGuess(cell, full, net, existing, rest = '', report = '') {
+  const told = _partyImportRole(cell, '?');
+  if (told !== '?') return { role: told, from: 'file' };
+  if (existing) {
+    const now = _partyRoles(existing);
+    return { role: now.is_supplier && now.is_client ? 'both' : now.is_supplier ? 'supplier' : 'client', from: 'existing' };
+  }
+  if (rest) return { role: rest, from: 'user' };
+  const name = _importCellText(full);
+  // حساب حقوق، شرکا یا صندوق در گزارش هلو کنار اشخاص می‌آید ولی مشتری یا تأمین‌کننده نیست.
+  if (/(^|[\s(_\-])(حقوق|جاری شرکاء?|صندوق|تنخواه)([\s)_\-]|$)/.test(name)) return { role: '', from: '' };
+  if (/(^|\s)(پخش|بازرگانی|تولیدی|کارخانه|توزیع|واردات|عمده فروشی)(\s|$)/.test(name)
+    || (net <= 0 && /(^|\s)(شرکت|صنایع|تعاونی)(\s|$)/.test(name))) return { role: 'supplier', from: 'name' };
+  // بستانکار می‌تواند مشتریِ پیش‌پرداخت‌داده هم باشد؛ برای همین جدا علامت می‌خورد.
+  return net > 0 ? { role: 'client', from: 'debit' } : net < 0 ? { role: 'supplier', from: 'credit' }
+    : report ? { role: report, from: 'report' } : { role: '', from: '' };
+}
+
+// مبلغ با واحد، پرانتز (منفی) یا «بد/بس» کنارش. bad یعنی خانه پر است ولی عدد نیست؛ نباید بی‌صدا صفر شود.
+function _partyImportMoney(v) {
+  if (typeof v === 'number') return { n: Number.isFinite(v) ? v : 0, side: '', bad: false };
+  let s = _importCellText(v);
+  const side = _partyImportSide((s.match(/(بستانکار|بدهکار|بس|بد)\.?$/) || [''])[0]);
+  s = s.replace(/(بستانکار|بدهکار|بس|بد)\.?$/, '').replace(/(ریال|تومان)/g, '').trim();
+  if (/^\(.*\)$/.test(s)) s = '-' + s.slice(1, -1).trim();
+  else if (/^[^-−–].*[-−–]$/.test(s)) s = '-' + s.slice(0, -1).trim();
+  if (!s || /^[-−–—_.]+$/.test(s)) return { n: 0, side, bad: false };
+  const n = _stockParseQty(s);
+  return { n: Number.isFinite(n) ? n : 0, side, bad: !Number.isFinite(n) };
+}
+
+function _partyImportSide(v) {
+  const s = _importCellText(v).toLowerCase();
+  return /^(بس|cr)/.test(s) ? 'credit' : /^(بد|dr|deb)/.test(s) ? 'debit' : '';
+}
+
 function _partyImportAmount(v) {
-  const n = _stockParseQty(v);
-  return Number.isFinite(n) ? Math.round(n) : 0;
+  return Math.round(_partyImportMoney(v).n);
 }
 
 // rows: آرایه‌ای از آرایه‌ها. existing: اشخاص فعلی برای تشخیص تکراری.
+// نام فایل «بدهکاران» یا «بستانکاران» برای کسی که مانده‌اش صفر است تنها نشانه است.
+function _partyImportReportRole(source) {
+  const t = _importCellText(source);
+  const debt = t.includes('بدهکار'), cred = t.includes('بستانکار');
+  return debt === cred ? '' : debt ? 'client' : 'supplier';
+}
+
+// یک نام دو بار آمده: اگر مانده‌ها یکی نیست دو حساب همان شخص است و جمع می‌شود؛ اگر عیناً یکی است یک بار.
+function _partyImportMergeDups(rows) {
+  const first = new Map();
+  for (const r of rows || []) {
+    if (r.status === 'invalid') continue;
+    if (r.status !== 'dup') { first.set(r.key, r); continue; }
+    const main = first.get(r.key);
+    const net = r.debit - r.credit, seen = main ? main.nets || (main.nets = [main.debit - main.credit]) : [];
+    if (!main || !net || seen.includes(net)) continue;
+    seen.push(net);
+    const sum = main.debit - main.credit + net;
+    main.debit = Math.max(0, sum);
+    main.credit = Math.max(0, -sum);
+    r.mergedInto = main.row;
+    main.merged = (main.merged || 1) + 1;
+    if (['debit', 'credit', 'report', ''].includes(main.roleFrom) && sum) { main.role = sum > 0 ? 'client' : 'supplier'; main.roleFrom = sum > 0 ? 'debit' : 'credit'; }
+  }
+  return rows;
+}
+
 function _partyImportFromRows(rows, opts = {}) {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
@@ -1948,7 +2079,7 @@ function _partyImportFromRows(rows, opts = {}) {
   const map = opts.map || detected || { name: 0, lname: -1, phone: 1, role: -1, debit: 2, credit: 3, balance: -1 };
   const body = detected ? clean.slice(1) : clean;
   const phoneKey = v => String(v == null ? '' : v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '').replace(/^(?:0098|98|0)/, '');
-  const nameKey = v => String(v || '').replace(/[\s\u200c]+/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLowerCase();
+  const nameKey = v => String(v || '').replace(/[\s\u200c]+/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[.\-_،,]+/g, '').toLowerCase();
   const byPhone = new Map();
   const byName = new Map();
   for (const s of opts.existing || []) {
@@ -1958,40 +2089,56 @@ function _partyImportFromRows(rows, opts = {}) {
     const nk = nameKey([s.name, s.lname].filter(Boolean).join(' '));
     if (nk && !byName.has(nk)) byName.set(nk, s);
   }
+  const secondByName = new Map();
+  if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || '')) === (opts.second.slot !== '1')) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
   const seen = new Set();
+  const unit = opts.rial ? 10 : 1;
   return body.map((r, idx) => {
-    const name = String(cell(r, map.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    const lname = String(cell(r, map.lname) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const name = _importCleanName(cell(r, map.name)).slice(0, 80);
+    const lname = _importCleanName(cell(r, map.lname)).slice(0, 80);
     const phone = String(cell(r, map.phone) ?? '').trim().slice(0, 30);
-    const role = _partyImportRole(cell(r, map.role), opts.defaultRole);
-    let debit = Math.max(0, _partyImportAmount(cell(r, map.debit)));
-    let credit = Math.max(0, _partyImportAmount(cell(r, map.credit)));
-    if (map.balance >= 0 && !debit && !credit) {
-      const bal = _partyImportAmount(cell(r, map.balance));
-      if (bal > 0) debit = bal; else if (bal < 0) credit = -bal;
+    const money = key => _partyImportMoney(cell(r, map[key] ?? -1));
+    const parsed = [money('debit'), money('credit'), money('balance')];
+    let debit = Math.max(0, Math.round(parsed[0].n / unit));
+    let credit = Math.max(0, Math.round(parsed[1].n / unit));
+    const bal = Math.round(parsed[2].n / unit);
+    const side = _partyImportSide(cell(r, map.side ?? -1)) || parsed[2].side;
+    if (bal && side) {
+      debit = side === 'debit' ? Math.abs(bal) : 0;
+      credit = side === 'credit' ? Math.abs(bal) : 0;
+    } else if (bal && !debit && !credit) {
+      if (bal > 0) debit = bal; else credit = -bal;
     }
+    const amountWarn = parsed.some(x => x.bad);
     const net = debit - credit;
     const full = [name, lname].filter(Boolean).join(' ');
     const pk = phoneKey(phone);
-    const ex = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
-    const key = ex ? 'id:' + ex.id : (pk.length >= 7 ? 'p:' + pk : 'n:' + nameKey(full));
+    const found = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
+    // دو نرم‌افزار: کسی که قبلاً از همین نرم‌افزار ساخته شده اول است؛ وگرنه کاربر می‌تواند هم‌نام را جدا کند.
+    const mine = opts.second && found ? secondByName.get(nameKey(full)) || null : null;
+    const apart = !!(opts.second && found && !mine && opts.second.apart?.get(idx + 1));
+    const ex = mine || (apart ? null : found);
+    const { role, from } = opts.guess ? _partyImportGuess(cell(r, map.role), full, net, ex, opts.defaultRole, _partyImportReportRole(r._src || opts.source))
+      : { role: _partyImportRole(cell(r, map.role), opts.defaultRole), from: '' };
+    const key = apart ? 'apart:' + nameKey(full) : ex ? 'id:' + ex.id : (pk.length >= 7 ? 'p:' + pk : 'n:' + nameKey(full));
     let status = 'new';
     if (!name) status = 'invalid';
     else if (seen.has(key)) status = 'dup';
     else if (ex) status = 'exists';
     if (name) seen.add(key);
-    return { row: idx + 1, name, lname, phone, role, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, status, existingId: ex ? ex.id : null };
+    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, key, existingId: ex ? ex.id : null, ...(opts.second && found && !mine ? { linked: true, apart } : {}) };
   });
 }
 
 function _partyImportTotals(rows) {
-  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0 };
+  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, unknown: 0, unread: 0 };
   for (const r of rows || []) {
-    if (!r || r.status === 'invalid' || r.status === 'dup') { out.skipped++; continue; }
+    if (!r || r.status === 'invalid' || r.status === 'dup' || r.role === 'skip') { out.skipped++; continue; }
     out.count++;
+    if (r.amountWarn) out.unread++;
     if (r.status === 'new') out.newCount++; else out.existing++;
-    if (r.role === 'supplier') out.suppliers++; else out.clients++;
+    if (!r.role) out.unknown++; else if (r.role === 'supplier') out.suppliers++; else out.clients++;
     if (r.debit > 0) { out.debit += r.debit; out.debtors++; }
     if (r.credit > 0) { out.credit += r.credit; out.creditors++; }
   }
@@ -2151,6 +2298,12 @@ async function addInvoiceLineByBarcode(code) {
   const t = _invoiceText;
   const pt = _findProductBySku(code);
   if (!pt) { showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error'); return; }
+  return addInvoiceLineByProduct(pt);
+}
+
+// کالا را در ردیف خالی می‌گذارد؛ اگر از قبل در فاکتور هست، فقط تعدادش یکی بیشتر می‌شود.
+async function addInvoiceLineByProduct(pt) {
+  const t = _invoiceText;
   const container = document.getElementById('invoice-lines');
   if (!container) return;
   const same = [...container.querySelectorAll('[data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
@@ -3441,7 +3594,7 @@ const _SYNC_SKIP_KEYS = new Set([
   '_loadedParts', '_availableParts'
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
-  'families','students','packages','payments','sessions','expenses','expense_reminders','invoices',
+  'families','students','packages','purchases','payments','sessions','expenses','expense_reminders','invoices',
   'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
@@ -3703,10 +3856,11 @@ function _capDocumentPatch(patch, maxChars = 350000) {
     const change = patch.collections[key] || {};
     const allUpserts = Array.isArray(change.upsert) ? change.upsert : [];
     const upserts = [...allUpserts.filter(isQueued(key)), ...allUpserts.filter(row => !isQueued(key)(row))];
-    const deletes = Array.isArray(change.delete) ? change.delete.slice(0, 250) : [];
+    const deletes = Array.isArray(change.delete) ? change.delete.slice(0, 1500) : [];
     const out = { upsert: [], delete: deletes };
-    const financeTombs = patch.scalars?._deletedItems?.[key];
-    if ((key === 'expenses' || key === 'payments') && financeTombs && !capped.scalars._deletedItems?.[key]) {
+    // سرور حذف گروهی را فقط با نشانه حذف صریح همان ردیف‌ها می‌پذیرد.
+    const financeTombs = deletes.length ? patch.scalars?._deletedItems?.[key] : null;
+    if (financeTombs && !capped.scalars._deletedItems?.[key]) {
       const tombs = Object.fromEntries(deletes.filter(id => Object.hasOwn(financeTombs, id)).map(id => [id, financeTombs[id]]));
       if (Object.keys(tombs).length) {
         capped.scalars._deletedItems ||= {};
@@ -3900,6 +4054,18 @@ function _nextId(t) {
   while (used.has(String(id)) || (tombs && Object.prototype.hasOwnProperty.call(tombs, String(id)))) id += 1;
   _db._nextId[t] = id + 1;
   return id;
+}
+
+// شماره برای ورود گروهی: _nextId برای هر ردیف کل فهرست را از نو می‌خواند و با ده‌ها هزار ردیف صفحه را قفل می‌کند.
+function _idAllocator(t) {
+  let id = _nextId(t) - 1;
+  const used = new Set((_db[t] || []).map(x => String(x?.id)));
+  const tombs = _db._deletedItems?.[t] || {};
+  return () => {
+    do id += 1; while (used.has(String(id)) || Object.prototype.hasOwnProperty.call(tombs, String(id)));
+    _db._nextId[t] = id + 1;
+    return id;
+  };
 }
 
 function _P(v) { return Promise.resolve(v); }
@@ -5397,6 +5563,7 @@ window.api = {
       let added=0,updated=0,skipped=0;
       const ids=[];
       const batchId=p?.batchId?String(p.batchId).slice(0,40):'';
+      const newId=typeof _idAllocator==='function'?_idAllocator('package_types'):()=>_nextId('package_types');
       items.forEach((it,itemIndex)=>{
         ids[itemIndex]=null;
         const label=String(it?.label||'').replace(/\s+/g,' ').trim().slice(0,120);
@@ -5442,7 +5609,7 @@ window.api = {
           return;
         }
         if(!addNew||!label){skipped++;return;}
-        const id=_nextId('package_types');
+        const id=newId();
         const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch,...skuPatch,...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
         _db.package_types.push(next);
         ids[itemIndex]=id;
@@ -5573,10 +5740,8 @@ window.api = {
     setFamily: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const before=_studentBeforeEdit(s);s.family_id=p.family_id;s.updated_at=new Date().toISOString();_stampStudentEdit(s,before);_queueStudentRow(s);_save();} return _P({ok:true}); },
     add: (p)=>{
       const id=_nextId('students');
-      const description=p.description||p.address||p.main_need||'';
       const createdAt=new Date().toISOString();
-      const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-      _db.students.push({id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt});
+      _db.students.push(_newStudentRow(p,id,createdAt));
       _queueStudentRow(_db.students[_db.students.length-1]);
       (p.packages||[]).forEach(pkg=>{
         const pkgId=_nextId('packages');
@@ -9647,7 +9812,7 @@ const _PAGE_DOCUMENT_PARTS = {
   calendar: ['todos', 'todo_calendar_events', 'sessions', 'habits', 'habit_logs', 'reminders', 'staff_reminders', 'key_events', 'students'],
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
-  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
   expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
@@ -11543,6 +11708,11 @@ function _partyRoles(s) {
     return { is_supplier: isSupplier, is_client: !isSupplier };
   }
   return { is_supplier: isSupplier, is_client: !!isClient };
+}
+function _newStudentRow(p, id, createdAt) {
+  const description = p.description || p.address || p.main_need || '';
+  const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
+  return {id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
@@ -13744,6 +13914,7 @@ async function renderHome() {
       <section class="home-card"><div class="home-card-head"><h3>اهداف مهم</h3><button class="home-link" onclick="_homeNavigate('goals')">همه اهداف</button></div>${goalRows || empty('هدف فعالی برای نمایش نیست.')}</section>
       <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(pendingPayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
       <section class="home-card home-finance"><div class="home-card-head"><h3>گزارش مالی و دسترسی سریع</h3><button class="home-link" onclick="_homeNavigate('dashboard')">مدیریت مالی کامل</button></div>
+        <div id="home-commit-slot">${window._homeCommit?.workspace === window._activeDBKey ? window._homeCommit.html : ''}</div>
         <div class="home-stats" aria-label="خلاصه مالی" style="margin-bottom:10px">
           <div style="cursor:pointer" onclick="_homeNavigate('payments')"><strong style="color:var(--green)">${fmt(todayIncome)}</strong><span>دریافتی امروز (${_curLabel()})</span></div>
           <div style="cursor:pointer" onclick="_homeNavigate('dashboard')"><strong style="color:var(--green)">${fmt(monthIncome)}</strong><span>درآمد این ماه (${_curLabel()})</span></div>
@@ -13757,6 +13928,36 @@ async function renderHome() {
       </section>
     </div>
   </main>`);
+  _homeRefreshCommitments();
+}
+
+// هشدار تعهد و بودجه در کارت مالی خانه. داده کامل فقط یک بار در هر بار باز شدن برنامه، بعد از نمایش صفحه، گرفته می‌شود.
+function _homeRefreshCommitments() {
+  clearTimeout(window._homeCommitTimer);
+  if (!_teamCan('dashboard')) { window._homeCommit = null; return; }
+  window._homeCommitTimer = setTimeout(async () => {
+    const workspace = window._activeDBKey;
+    const alive = () => currentPage === 'home' && workspace === window._activeDBKey && _teamCan('dashboard');
+    if (!alive() || window._initialServerLoadPending) return;
+    try {
+      await _tpEnsureExtra();
+      if (window._homeCommitLoaded !== workspace && !_cashForecastReady()) {
+        await _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS]);
+        await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
+        if (!_cashForecastReady()) return; // با داده ناقص هشداری ساخته نمی‌شود
+      }
+      if (!alive()) return;
+      window._homeCommitLoaded = workspace;
+      const forecast = _cashForecast(30);
+      const alerts = [..._commitmentAlerts(forecast), ..._budgetAlerts(_currentBudgets(), forecast)].filter(item => item.urgent);
+      const html = alerts.slice(0, 3).map(item => `<button type="button" class="home-commit-row" onclick="${item.kind === 'budget' ? 'openBudgetManager()' : 'openCashForecast(30)'}">
+        <b>⚠️ ${escapeHtml(item.title)}</b><small>${escapeHtml(item.detail)}</small></button>`).join('') +
+        (alerts.length > 3 ? `<button type="button" class="home-more-link" onclick="_homeNavigate('dashboard')">${_homeFa(alerts.length - 3)} هشدار مالی دیگر ←</button>` : '');
+      window._homeCommit = { workspace, html };
+      const slot = document.getElementById('home-commit-slot');
+      if (slot && slot.innerHTML !== html) slot.innerHTML = html;
+    } catch (e) { console.warn('[TeamPulse] home commitments failed', e); }
+  }, 1500);
 }
 
 // Keeps sidebar / bottom-nav highlight in sync with currentPage, no matter
@@ -15397,6 +15598,7 @@ async function openStudentDetail(id) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
     </div>
+    <div id="student-glance"></div>
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
     <div class="detail-section stu-detail-info">
@@ -15453,6 +15655,7 @@ async function openStudentDetail(id) {
       </div>
     </details>`,
   });
+  void _fillCustomerGlance(document.getElementById('student-glance'), id, 'detail');
 }
 
 
@@ -15943,6 +16146,7 @@ async function openNewPurchase(studentId, preset = {}) {
   window._npQuickAppliedIds = [];
 
   openModal(`🛍 ثبت خرید جدید — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+    <div id="np-customer-glance"></div>
     <div class="form-grid purchase-compact">
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
@@ -15990,6 +16194,7 @@ async function openNewPurchase(studentId, preset = {}) {
         <input class="form-input" id="np-note" placeholder="یادداشت این خرید..." value="${escapeHtml(note)}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${_purchaseSaleNoteFieldHtml()}
     </div>
   `, [
     { label: 'ثبت خرید', cls: 'btn-primary', action: `saveNewPurchase(${studentId}, ${reminderId})` },
@@ -15997,6 +16202,7 @@ async function openNewPurchase(studentId, preset = {}) {
   ]);
   initDatePickers();
   updateNewPurchaseSummary();
+  void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
 }
 
 async function saveNewPurchase(studentId, reminderId = 0) {
@@ -16043,7 +16249,8 @@ async function saveNewPurchase(studentId, reminderId = 0) {
   }
   const tomanIdx = services.findIndex(x => _isTomanCurrency(x.currency));
   const initialIdx = tomanIdx >= 0 ? tomanIdx : 0;
-  let reminderPkgId = 0;
+  const saleNote = document.getElementById('np-sale-note')?.value || '';
+  let reminderPkgId = 0, firstPkgId = null;
   for (let i = 0; i < services.length; i++) {
     const svc = services[i];
     const skipReminder = !!reminderId && i === reminderIndex;
@@ -16066,7 +16273,9 @@ async function saveNewPurchase(studentId, reminderId = 0) {
       skip_reminder: skipReminder,
     });
     if (skipReminder) reminderPkgId = res?.id;
+    firstPkgId ??= res?.id ?? null;
   }
+  _addCustomerSaleNote(studentId, saleNote, firstPkgId == null ? {} : { package_id: firstPkgId });
   if (reminderId) {
     const completed = await window.api.reminders.completePurchase({ id: reminderId, package_id: reminderPkgId, repeat_months, payment_due_date: paymentDueDate });
     if (!completed?.ok) {
@@ -19984,8 +20193,8 @@ async function renderSettings() {
   <div class="settings-pane ${_settingsActiveTab==='data'?'active':''}" id="pane-data">
     ${!_teamAccessSession() ? `<div class="detail-section">
       <h3>درون‌ریزی / انتقال داده</h3>
-      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و قابل برگرداندن است.</p>
-      <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از هلو و اکسل</button></div>
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
+      <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button></div>
     </div>` : ''}
     <div class="detail-section">
       <h3>درباره و پشتیبان‌گیری</h3>
@@ -25781,6 +25990,9 @@ function openModal(title, body, actions = [], opts = {}) {
     document.activeElement.blur();
   }
   _lockModalPageScroll();
+  // پنجره‌ای که از راهنمای انتقال باز شده: بستن یا انصراف، به خود راهنما برمی‌گردد.
+  const backToWizard = window._tpMigWizardOpen === true && !opts.isWizard;
+  if (backToWizard) actions = actions.map(a => (a.action === 'closeModal()' ? { ...a, label: 'بازگشت به راهنما', action: 'openMigrationWizardModal()' } : a));
   const btns = actions.map(a =>
     `<button class="btn ${escapeHtml(a.cls || '')}" onclick="${a.action}"${a.style ? ` style="${escapeHtml(a.style)}"` : ''}>${typeof a.label === 'string' ? a.label : ''}</button>`
   ).join('') + (opts.actionsSuffixHtml || '');
@@ -25788,6 +26000,7 @@ function openModal(title, body, actions = [], opts = {}) {
   const fullPage = !!opts.fullPage;
   const closeBtn = fullPage
     ? `<button class="modal-fullpage-close" onclick="confirmFullpageClose()" aria-label="بستن" title="بستن">✕</button>`
+    : backToWizard ? '<button class="modal-close" onclick="openMigrationWizardModal()" aria-label="بازگشت به راهنمای انتقال" title="بازگشت به راهنما">×</button>'
     : `<button class="modal-close" onclick="closeModal()">×</button>`;
 
   const overlayClass = opts.overlayClass ? (' ' + opts.overlayClass) : '';
@@ -26364,6 +26577,7 @@ async function openStaffShifts(staff, before) {
 
 function closeModal() {
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
+  window._tpMigWizardOpen = false;
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
@@ -29528,6 +29742,18 @@ function _enqueueDurableBusinessDelta(collection, item, operation = 'upsert') {
     enqueuedAt: Date.now(),
   });
   _writeDurableBusinessDeltaQueue(list);
+}
+
+// ورود گروهی: یک بار خواندن و نوشتن صف. ردیف‌های گروهی اول می‌آیند تا اگر صف پر شد، ثبت‌های خود کاربر بماند؛
+// بقیه با مقایسه سند با سرور فرستاده می‌شوند (_buildServerSyncPatch).
+function _enqueueDurableBusinessDeltas(collection, items, operation = 'upsert') {
+  const rows = (items || []).filter(item => item?.id != null).slice(0, _DURABLE_DELTA_FINANCE_LIMIT);
+  if (!rows.length) return;
+  const ids = new Set(rows.map(item => String(item.id)));
+  const at = Date.now();
+  const rest = _readDurableBusinessDeltaQueue().filter(row => !(String(row?.collection) === collection && ids.has(String(row?.id))));
+  _writeDurableBusinessDeltaQueue([...rows.map(item => ({ collection, id: String(item.id), operation,
+    item: operation === 'delete' ? { id: item.id } : _cloneData(item), enqueuedAt: at })), ...rest]);
 }
 
 function _clearDurableBusinessDeltaQueue() {
@@ -34706,6 +34932,7 @@ function _todoFormSnapshot(form) {
       required: !!f.required,
       options: Array.isArray(f.options) ? f.options.map(o => String(o).trim()).filter(Boolean) : [],
       ...(typeof f.in_list === 'boolean' ? { in_list: f.in_list } : {}),
+      ...(typeof f.is_duration === 'boolean' ? { is_duration: f.is_duration } : {}),
     })),
   };
 }
@@ -41801,7 +42028,8 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
         _teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'customer')">+ ${t('جدید', 'New')}</button>` : '')}
-    <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div></div>
+    <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div>
+    <div id="invoice-customer-glance"></div></div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : row?.date_jalali, 'تاریخ', 'Date')}</div>
       <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : row?.due_date_jalali, 'سررسید', 'Due date', false)}
@@ -41937,10 +42165,176 @@ function _lastCustomerSaleInvoice(studentId) {
   return rows[0];
 }
 
+// ── نگاه سریع به مشتری (۱۴۰۵/۱۰/۰۳) ─────────────────────────────────────────
+// خریدها، صحبت‌ها و قول‌های قبلی همان‌جا که با مشتری حرف می‌زنیم. فقط نمایش است و چیزی ذخیره نمی‌کند.
+// خط بسته متن یادداشت، مبلغ و نارضایتی را نشان نمی‌دهد، چون شاید خود مشتری صفحه را ببیند.
+function _glanceAgo(date) {
+  const days = -_daysUntil(date);
+  if (days < 0) return fa(DateService.disp(date) || '');
+  const t = _invoiceText;
+  if (days === 0) return t('امروز', 'today');
+  if (days === 1) return t('دیروز', 'yesterday');
+  if (days < 45) return `${fmt(days)} ${t('روز پیش', 'days ago')}`;
+  if (days < 365) return `${fmt(Math.round(days / 30))} ${t('ماه پیش', 'months ago')}`;
+  const years = Math.floor(days / 365);
+  return `${fmt(years)} ${years === 1 ? t('سال پیش', 'year ago') : t('سال پیش', 'years ago')}`;
+}
+
+function _customerGlanceData(studentId) {
+  const sid = Number(studentId);
+  const student = (_db.students || []).find(row => Number(row.id) === sid);
+  if (!student) return null;
+  const canNotes = _teamCanWriteOwnerStudents();
+  const canSessions = _moduleEnabled('sessions') && _teamPerm('sessions');
+  const today = _jalaliToday();
+  const plain = (text, max = 140) => excerpt(String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), max);
+  const newest = (a, b) => _jalaliKey(b.date) - _jalaliKey(a.date) || String(b.at || '').localeCompare(String(a.at || ''));
+
+  // همه قلم‌های یک فاکتور یک خرید است؛ بدهی اول دوره خرید نیست.
+  const buys = new Map();
+  (_studentListSummary(student).packages || []).forEach(line => {
+    const row = _rowsForStudent('packages', student.id).find(item => item.id === line.id) || line;
+    if (row.opening_balance) return;
+    const key = row.invoice_id || 'p' + row.id;
+    if (!buys.has(key)) buys.set(key, { date: row.start_date || studentIsoJalali(row.created_at), at: row.created_at || '', items: [] });
+    buys.get(key).items.push({
+      type_id: row.type_id, label: line.type_label || _invoiceText('کالا یا خدمت', 'Item'), quantity: line.quantity || 1,
+      amount: Number(row.total_amount) || 0, currency: row.currency,
+    });
+  });
+
+  const sessions = canSessions ? _rowsForStudent('sessions', student.id).filter(row => {
+    const key = _jalaliKey(row.date_jalali);
+    return key > 0 && key <= today;
+  }) : [];
+  const talks = sessions.map(row => ({
+    kind: 'session', label: META.sessionSingular || 'جلسه', date: row.date_jalali, at: row.created_at || '',
+    text: plain(row.note) || plain(row.title),
+  }));
+  if (canNotes) customerContactHistory(student).forEach(row => talks.push({
+    kind: row.type === 'sale' ? 'sale' : 'contact', label: row.type === 'sale' ? _invoiceText('یادداشت فروش', 'Sale note') : CONTACT_TYPES[row.type] || 'تماس',
+    date: studentIsoJalali(row.at), at: row.at || '',
+    text: row.type === 'sale' ? plain(row.note, 300) : plain([row.result, row.note].filter(Boolean).join(' — ')),
+  }));
+  const rated = sessions.filter(row => _sessionRatingValue(row.rating))
+    .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali))[0];
+
+  const promises = [];
+  if (canSessions) _rowsForStudent('sessions', student.id).forEach(row => (row.followups || []).forEach(item => {
+    if (!item.done && String(item.text || '').trim()) promises.push({ text: plain(item.text, 100), due: item.due_date_jalali || '' });
+  }));
+  _studentTodoRows(sid).forEach(todo => {
+    if (_studentTodoDone(todo) || todo.archived || String(todo.source || '').startsWith('auto_')) return;
+    const text = plain(todo.title, 100);
+    if (text && !promises.some(item => item.text === text)) promises.push({ text, due: _studentTodoDate(todo) });
+  });
+  if (canNotes && !student.archived && _jalaliKey(student.next_activity_date)) promises.push({
+    text: [CONTACT_TYPES[student.next_activity_type] || 'تماس', plain(student.next_activity_note, 90)].filter(Boolean).join(' — '),
+    due: student.next_activity_date,
+  });
+  // اول عقب‌افتاده و نزدیک‌ترین؛ بدون موعد آخر.
+  promises.sort((a, b) => (_jalaliKey(a.due) || 99999999) - (_jalaliKey(b.due) || 99999999));
+
+  return {
+    pinned: canNotes ? String(student.pinned_note || '').trim() : '',
+    buys: [...buys.values()].sort(newest),
+    talks: talks.sort(newest),
+    promises,
+    rating: rated ? { value: rated.rating, date: rated.date_jalali } : null,
+  };
+}
+
+// place: 'invoice' و 'purchase' (فرم‌های فروش، با دکمه ＋)، 'detail'، 'prep' (باز؛ بقیه بخش‌ها را خود پنجره آمادگی دارد)
+function customerGlanceHtml(studentId, place = 'detail', { loading = false, open = false, partial = false } = {}) {
+  const data = _customerGlanceData(studentId);
+  if (!data) return '';
+  const t = _invoiceText;
+  const prep = place === 'prep';
+  const selling = place === 'invoice' || place === 'purchase';
+  const money = _teamCanSeeFinanceAmounts();
+  const talks = prep ? data.talks.filter(row => row.kind !== 'session') : data.talks;
+  const shownTalks = talks.slice(0, 2);
+  const saleNote = talks.find(row => row.kind === 'sale');
+  if (saleNote && !shownTalks.includes(saleNote)) shownTalks.push(saleNote);
+  const section = (title, body) => `<div class="cust-glance-sec"><b>${title}</b>${body}</div>`;
+  const parts = [];
+  if (selling && data.pinned) parts.push(section(`📌 ${t('نکته مهم', 'Pinned note')}`, `<p>${escapeHtml(data.pinned)}</p>`));
+  if (data.buys.length) parts.push(section(`🛍 ${t('خریدهای آخر', 'Recent purchases')}`, data.buys.slice(0, 3).map(buy => {
+    const total = buy.items.every(item => _moneyCurrency(item.currency) === _moneyCurrency(buy.items[0].currency))
+      ? buy.items.reduce((sum, item) => sum + item.amount, 0) : 0;
+    const more = buy.items.length - 4;
+    return `<div class="cust-glance-row"><small>${escapeHtml(_glanceAgo(buy.date))}${buy.date ? ` · ${escapeHtml(fa(DateService.disp(buy.date) || ''))}` : ''}${money && total ? ` · ${_moneyLabel(total, buy.items[0].currency)}` : ''}</small>
+      <div class="cust-glance-items">${buy.items.slice(0, 4).map(item => {
+        const label = escapeHtml(item.label) + (Number(item.quantity) !== 1 ? ` × ${_invoiceQuantityInput(item.quantity)}` : '');
+        const sellable = selling && (_db.package_types || []).some(type => String(type.id) === String(item.type_id));
+        return sellable
+          ? `<button type="button" class="btn btn-ghost btn-sm" onclick="${place === 'purchase' ? 'addPurchaseGlanceItem' : 'addInvoiceGlanceItem'}(${escapeAttr(String(item.type_id))})" aria-label="${escapeHtml(`${place === 'purchase' ? t('افزودن به این خرید', 'Add to this purchase') : t('افزودن به فاکتور', 'Add to invoice')}: ${item.label}`)}">＋ ${label}</button>`
+          : `<span>${label}</span>`;
+      }).join('')}${more > 0 ? `<span>${t(`و ${fmt(more)} قلم دیگر`, `and ${fmt(more)} more`)}</span>` : ''}</div></div>`;
+  }).join('')));
+  if (talks.length) parts.push(section(`💬 ${prep ? t('آخرین تماس و پیام', 'Recent contacts') : t('صحبت‌های آخر', 'Recent conversations')}`, shownTalks.map(row =>
+    `<div class="cust-glance-row"><small>${escapeHtml(row.label)} · ${escapeHtml(_glanceAgo(row.date))}</small>${row.text ? `<p>${escapeHtml(row.text)}</p>` : ''}</div>`).join('')));
+  if (!prep && data.promises.length) parts.push(section(`⏳ ${t('قول‌های باز', 'Open promises')}`, data.promises.slice(0, 3).map(row => {
+    const late = _jalaliKey(row.due) > 0 && _jalaliKey(row.due) < _jalaliToday();
+    return `<div class="cust-glance-row${late ? ' is-late' : ''}"><p>${escapeHtml(row.text)}${row.due ? ` <small>${late ? t('موعد گذشته · ', 'Overdue · ') : ''}${escapeHtml(fa(DateService.disp(row.due) || ''))}</small>` : ''}</p></div>`;
+  }).join('') + (data.promises.length > 3 ? `<small>${t(`و ${fmt(data.promises.length - 3)} مورد دیگر`, `and ${fmt(data.promises.length - 3)} more`)}</small>` : '')));
+  if (data.rating) parts.push(`<div class="cust-glance-sec"><p>${data.rating.value === 'like' ? `👍 ${t('دفعه قبل راضی بود', 'Was satisfied last time')}` : `👎 ${t('دفعه قبل ناراضی بود', 'Was unhappy last time')}`} <small>${escapeHtml(_glanceAgo(data.rating.date))}</small></p></div>`);
+  const partialNote = t('سابقه کامل بار نشد؛ شاید چیزی کم باشد.', 'History did not load fully; something may be missing.');
+  const hasParts = parts.length > 0;
+  if (partial && hasParts) parts.push(`<small>${partialNote}</small>`);
+
+  if (prep) return parts.length ? `<div class="sess-prep-sec cust-glance-body">${parts.join('')}</div>` : '';
+  const line = [];
+  if (data.buys.length) line.push(`${t('آخرین خرید', 'Last purchase')}: ${[_glanceAgo(data.buys[0].date), excerpt(data.buys[0].items[0].label, 40)].filter(Boolean).join(t('، ', ', '))}`);
+  if (talks.length) line.push(`${t('آخرین صحبت', 'Last conversation')}: ${_glanceAgo(talks[0].date)}`);
+  if (!line.length && !hasParts) {
+    if (!loading && !selling) return '';
+    return `<div class="cust-glance is-empty">${partial ? partialNote : loading ? t('🕘 در حال آوردن سابقه…', '🕘 Loading history…') : t('🕘 هنوز خرید یا صحبتی با این مشتری ثبت نشده', '🕘 No purchase or conversation recorded yet')}</div>`;
+  }
+  return `<details class="cust-glance"${open ? ' open' : ''}><summary>🕘 ${escapeHtml(line.join(' · ') || t('سابقه این مشتری', 'Customer history'))}</summary><div class="cust-glance-body">${parts.join('')}</div></details>`;
+}
+
+// اول با داده همین دستگاه نشان داده می‌شود، بعد که سابقه کامل رسید یک بار تازه می‌شود.
+async function _fillCustomerGlance(box, studentId, place) {
+  if (!box) return;
+  const sid = String(studentId || '');
+  if (box.dataset.sid === sid) return;
+  box.dataset.sid = sid;
+  if (!sid) { box.innerHTML = ''; return; }
+  box.innerHTML = customerGlanceHtml(sid, place, { loading: true });
+  const keys = ['packages'];
+  if (_moduleEnabled('sessions') && _teamPerm('sessions')) keys.push('sessions');
+  try { await Promise.all([_ensureCompleteBusinessParts(keys), _ensureDocumentParts(['package_types', 'todos'])]); } catch (_) {}
+  if (!box.isConnected || box.dataset.sid !== sid) return;
+  const partial = keys.some(key => !_businessPartCompleteAndFresh(key));
+  const focused = box.contains(document.activeElement);
+  const html = customerGlanceHtml(sid, place, { partial, open: !!box.querySelector('details')?.open });
+  box.innerHTML = html;
+  if (focused) box.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+// در فرم «خرید جدید» همان کالا را تیک می‌زند؛ اگر تیک دارد، تعدادش یکی بیشتر می‌شود. قیمت، قیمت امروز فهرست است.
+function addPurchaseGlanceItem(typeId) {
+  const row = [...document.querySelectorAll('#np-svc-list .np-svc-row')].find(el => el.dataset.typeId === String(typeId));
+  if (!row) return;
+  const quantity = row.querySelector('.np-svc-qty');
+  if (row.querySelector('.np-svc-cb').checked) quantity.value = String((Number(enDigits(quantity.value)) || 0) + 1);
+  else setNewPurchaseServiceChecked(typeId, true);
+  row.style.display = '';
+  updateNewPurchaseSummary();
+  showToast(`${row.dataset.label} × ${fa(enDigits(quantity.value))} ✓`, 'success');
+}
+
+function addInvoiceGlanceItem(typeId) {
+  const type = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (type) return addInvoiceLineByProduct(type);
+}
+
 function _renderInvoiceCustomerMeta() {
   const box = document.getElementById('invoice-customer-meta');
   if (!box) return;
   const sid = document.getElementById('invoice-customer')?.dataset.selected || '';
+  void _fillCustomerGlance(document.getElementById('invoice-customer-glance'), sid, 'invoice');
   if (!sid) { box.hidden = true; box.innerHTML = ''; return; }
   const summary = typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(+sid) : null;
   const lastInv = _lastCustomerSaleInvoice(sid);
@@ -43002,6 +43396,7 @@ async function saveInvoiceForm(action) {
     const result = await _requestInvoiceAction(action, draft);
     _clearOpenInvDraft();
     await _acceptInvoiceAction(result);
+    window._invoiceJustFinal = result.invoice.status === 'final' ? result.invoice.id : null;
     await openInvoiceDetail(result.invoice.id);
   } catch (error) {
     _markInvDraftSent(false);
@@ -43039,6 +43434,68 @@ function openInvoiceReceipt(id) {
   }
 }
 
+// ── یادداشت بعد از فروش (۱۴۰۵/۱۰/۰۳) ─────────────────────────────────────────
+// «برای دفعه بعد چه یادمان بماند؟» یک ردیف معمولی سابقه ارتباط مشتری است (type: 'sale')، نه بخشی از فاکتور؛
+// پس در چاپ و اشتراک فاکتور نمی‌آید و فاکتور قطعی هم عوض نمی‌شود.
+function _invoiceSaleNote(invoice) {
+  const student = (_db.students || []).find(row => String(row.id) === String(invoice?.student_id));
+  return student ? customerContactHistory(student).find(row => row.type === 'sale' && row.invoice_id === invoice.id) || null : null;
+}
+
+// یک ردیف به سابقه ارتباط مشتری اضافه می‌کند؛ ref می‌گوید یادداشت برای کدام فاکتور یا خرید است.
+function _addCustomerSaleNote(studentId, text, ref = {}) {
+  const note = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const student = (_db.students || []).find(row => String(row.id) === String(studentId));
+  if (!note || !student || !_teamCanWriteOwnerStudents()) return false;
+  const now = new Date().toISOString();
+  student.contact_history = [{ type: 'sale', result: 'یادداشت فروش', note, at: now, actor: _teamEmail(), ...ref }, ...customerContactHistory(student)];
+  student.last_activity_at = now;
+  student.updated_at = now;
+  _queueStudentRow(student);
+  _save(true, { urgent: true });
+  return true;
+}
+
+// فرم «خرید جدید» بعد از ثبت بسته می‌شود؛ پس همین سؤال یک خط بسته داخل خود فرم است.
+function _purchaseSaleNoteFieldHtml() {
+  if (!_teamCanWriteOwnerStudents()) return '';
+  const t = _invoiceText;
+  return `<details class="form-group full np-sale-note"><summary>📝 ${t('برای دفعه بعد چه یادمان بماند؟ (اختیاری)', 'Anything to remember for next time? (optional)')}</summary>
+    <div class="tp-voice-field"><textarea class="form-textarea" id="np-sale-note" data-voice rows="2" maxlength="300" aria-label="${t('برای دفعه بعد', 'For next time')}" placeholder="${t('مثلاً: رنگ روشن دوست دارد؛ برای تولد دخترش دنبال هدیه بود', 'e.g. prefers light colours; was looking for a birthday gift')}"></textarea></div>
+    <span class="tp-field-hint">${t('در سابقه مشتری می‌ماند و دفعه بعد در فاکتورش می‌آید؛ مشتری آن را نمی‌بیند', 'Kept in the customer history and shown on the next invoice; the customer never sees it')}</span>
+  </details>`;
+}
+
+function _invoiceSaleNoteHtml(invoice) {
+  if (invoice?.status !== 'final' || !_teamCanWriteOwnerStudents()) return '';
+  if (!(_db.students || []).some(row => String(row.id) === String(invoice.student_id))) return '';
+  const t = _invoiceText;
+  const saved = _invoiceSaleNote(invoice);
+  if (saved) return `<div class="invoice-sale-note is-saved">📝 ${t('برای دفعه بعد', 'For next time')}: ${escapeHtml(saved.note)}</div>`;
+  if (window._invoiceJustFinal !== invoice.id) return '';
+  return `<div class="invoice-sale-note" id="invoice-sale-note">
+    <label class="form-label" for="invoice-sale-note-text">📝 ${t('برای دفعه بعد چه یادمان بماند؟ (اختیاری)', 'Anything to remember for next time? (optional)')}</label>
+    <div class="tp-voice-field"><textarea class="form-textarea" id="invoice-sale-note-text" data-voice rows="2" maxlength="300" placeholder="${t('مثلاً: رنگ روشن دوست دارد؛ برای تولد دخترش دنبال هدیه بود', 'e.g. prefers light colours; was looking for a birthday gift')}"></textarea></div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="saveInvoiceSaleNote('${invoice.id}')">${t('ثبت یادداشت', 'Save note')}</button>
+    <small>${t('فقط شما و همکارانتان می‌بینید؛ روی فاکتور چاپ نمی‌شود.', 'Only your team sees this; it is not printed on the invoice.')}</small>
+  </div>`;
+}
+
+function saveInvoiceSaleNote(id) {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  const input = document.getElementById('invoice-sale-note-text');
+  if (!input || invoice?.status !== 'final' || !_teamCanWriteOwnerStudents()) return;
+  const note = input.value.replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!note) { input.focus(); return; }
+  const student = (_db.students || []).find(row => String(row.id) === String(invoice.student_id));
+  if (!student) return showToast(_invoiceText('این مشتری پیدا نشد', 'Customer not found'), 'error');
+  if (!_invoiceSaleNote(invoice)) _addCustomerSaleNote(student.id, note, { invoice_id: id });
+  window._invoiceJustFinal = null;
+  const box = document.getElementById('invoice-sale-note');
+  if (box) box.outerHTML = _invoiceSaleNoteHtml(invoice);
+  showToast(_invoiceText('یادداشت ثبت شد ✓ دفعه بعد در فاکتور همین مشتری می‌آید', 'Note saved ✓ It will show on this customer’s next invoice'), 'success');
+}
+
 async function openInvoiceDetail(id) {
   if (!_moduleEnabled('invoices') || !/^[\w-]+$/.test(id)) return;
   let invoice = (_db.invoices || []).find(row => row.id === id);
@@ -43071,6 +43528,7 @@ async function openInvoiceDetail(id) {
   openModal(_invoiceDocumentLabel(invoice), `
     <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'} · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali) || '—'}</p>
+    ${_invoiceSaleNoteHtml(invoice)}
     ${(invoice.lines || []).map(row => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
       <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}

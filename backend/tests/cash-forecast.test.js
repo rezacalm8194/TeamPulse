@@ -48,11 +48,11 @@ function setup(rows = {}, options = {}) {
   const calendar = app.slice(app.indexOf('function div('), app.indexOf('function jMonthLength('));
   const digits = app.match(/^function (?:enDigits|faDigits|_faDigits)\(.+$/gm).join('\n');
   const displayDates = app.match(/^const DateService = \{[\s\S]*?^\};/m)[0];
-  const gregorianMonths = app.match(/^const GMONTHS = .+$/m)[0];
+  const gregorianMonths = app.match(/^const [JG]MONTHS = .+$/gm).join('\n');
   const format = functions(app, ['_formatJalali', '_todayJalali']);
   const supplier = functions(app, ['_supplierPurchaseTotal', '_rowsForSupplier', '_supplierListSummary']);
   const customer = functions(app, ['_studentListSummary', '_isPaymentReminder', '_reminderPausedByArchive']);
-  const dates = functions(app, ['parseJalali', 'isoToJalaliStr', 'formatJalali', '_jalaliKey', '_jalaliParse', '_daysUntil', '_jalaliDaysInMonth']);
+  const dates = functions(app, ['parseJalali', 'isoToJalaliStr', 'formatJalali', '_jalaliKey', '_jalaliParse', '_daysUntil', '_jalaliDaysInMonth', '_addMonths']);
   const forecast = extra.slice(extra.indexOf('function _forecastDate('), extra.indexOf('async function openDashboardCustomerAccount('));
   vm.runInContext([read('app-allocations.js'), calendar, digits, format, supplier, customer, dates, displayDates, gregorianMonths, forecast,
     functions(extra, ['_financialAccountBalance']),

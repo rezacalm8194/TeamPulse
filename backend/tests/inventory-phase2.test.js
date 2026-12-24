@@ -25,8 +25,8 @@ function extract(source, name) {
 }
 
 const STOCK = ['_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_stockStatus', '_stockSummary', '_stockMoveId', '_stockToday',
-  '_recordStockMove', '_stockParseQty', '_stockHint', '_stockHintHtml', '_stockImportOpening', '_importTypeUsedOutside',
-  '_catalogImportUndoPlan', '_partyImportHeaderMap', '_partyImportRole', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'];
+  '_recordStockMove', '_stockParseQty', '_stockHint', '_stockHintHtml', '_stockImportOpening', '_importUsedTypeIds',
+  '_catalogImportUndoPlan', '_partyImportHeaderMap', '_partyImportRole', '_importCellText', '_importCleanName', '_partyImportReportRole', '_partyImportSide', '_partyImportMoney', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'];
 
 function stockContext(db) {
   const ctx = vm.createContext({ _db: db, fa: String, escapeHtml: String, _formatJalali: (...a) => a.join('/'), _todayJalali: () => [1405, 9, 29],
@@ -149,7 +149,7 @@ test('phase2: wiring — form hints, export/template columns, wizard entries, un
   assert.match(app, /_renderInvoiceStockHints\(draft, fieldsets\);/);
   assert.match(app, /class="np-svc-stock"/);
   assert.match(app, /return _P\(\{ok:true,added,updated,skipped,ids\}\);/);
-  assert.match(app, /openMigrationWizardModal\(\)">🚀 انتقال از هلو و اکسل/);
+  assert.match(app, /openMigrationWizardModal\(\)">🚀 انتقال از نرم‌افزار قبلی/);
   assert.match(app, /'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport'/);
   assert.match(finance, /'نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی'/);
   assert.match(finance, /'نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت خرید', 'موجودی', 'حداقل موجودی'/);
@@ -157,7 +157,7 @@ test('phase2: wiring — form hints, export/template columns, wizard entries, un
   assert.match(finance, /گزارشات ← انبار ← موجودی کالا/);
   assert.match(finance, /function undoLastMigrationImport\(/);
   assert.match(finance, /type_label: 'مانده اول دوره', opening_balance: true/);
-  assert.match(suppliers, /openMigrationWizardModal\(\)">🚀 انتقال از هلو و اکسل/);
+  assert.match(suppliers, /openMigrationWizardModal\(\)">🚀 انتقال از نرم‌افزار قبلی/);
   const block = css.slice(css.indexOf('/* ── انبار فاز ۲'));
   assert.ok(block.length > 200);
   assert.doesNotMatch(block, /(?:padding|margin)-(?:left|right)\b|\b(?:left|right)\s*:/);

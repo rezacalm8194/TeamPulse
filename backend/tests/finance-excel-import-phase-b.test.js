@@ -34,6 +34,7 @@ function fixture() {
   vm.runInContext([
     part(app, 'function gregorianToJalali(', 'function todayJalali('),
     part(app, 'function formatJalali(', 'function calendarDateFieldHtml('),
+    part(app, 'function _importCleanName(', '// سطر آخر گزارش هلو'),
     part(app, 'function syncChequeReminder(', 'function chequeFieldsHtml('),
     extra.match(/^const EXPENSE_CATEGORIES = .+$/m)[0],
     part(extra, 'const FINANCE_IMPORT_FIELDS =', 'const _financeImportLastBatch'),
@@ -45,6 +46,14 @@ function fixture() {
 }
 
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('Holoo payable cheques: dates with dots, and names that differ only by a dot, are matched', () => {
+  const f = fixture();
+  const cols = f._financeImportChequeColumns(['نام طرف‌حساب', 'نام بانك', 'تاريخ سررسيد', 'شماره چك', 'مبلغ']);
+  const [{ row, valid }] = f._financeImportChequeRows([['نمونه(ابزار) .', 'كار آفرين', '1405.10.09', '450765', 13100]], cols, true, 'out', [], [], [{ id: 7, name: 'نمونه (ابزار)' }]);
+  assert.equal(valid, true);
+  assert.deepEqual([row.due, row.amount, row.direction, row.matched_id, row.bank, row.serial], ['1405/10/09', 1310, 'out', 7, 'کار آفرین', '450765']);
+});
 
 test('maps income headings, normalizes rials, matches existing students, and keeps customer list clean by default', () => {
   const f = fixture();
@@ -110,7 +119,7 @@ test('optional createCustomers deduplicates new customer names and undo removes 
 test('imports open receivable and payable cheques with reminders, split totals, queue fallback names, and clean undo', () => {
   const f = fixture();
   const cols = f._financeImportChequeColumns(['تاریخ سررسید', 'مبلغ', 'نوع چک', 'طرف حساب', 'شناسه صیادی', 'بانک', 'توضیحات']);
-  assert.deepEqual(plain(cols), { due: 0, amount: 1, direction: 2, party: 3, sayad: 4, bank: 5, note: 6 });
+  assert.deepEqual(plain(cols), { due: 0, amount: 1, direction: 2, party: 3, sayad: 4, bank: 5, state: -1, note: 6 });
 
   const rows = f._financeImportChequeRows([
     ['1405/10/25', '15,000,000', 'دریافتی', 'علی رضایی', '1234567890123456', 'ملت', 'فاکتور ۱'],
