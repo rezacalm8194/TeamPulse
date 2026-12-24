@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp709bbebd59';
+const TP_ASSET_V = 'tp1d2b2c929d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp8977320bed','app-finance.js':'tpb0b7f3fa36','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tp60db338fb2','app-todos.js':'tp31683fb1ee','app.css':'tpedddf01632','i18n-en.js':'tp0ff0c7fc73','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tpfe0cc4619d','app-finance.js':'tpb0b7f3fa36','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tpf7f2c150f2','app-todos.js':'tp31683fb1ee','app.css':'tp6d372c7b83','i18n-en.js':'tp5da358abe2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -410,7 +410,8 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
   return `<section class="form-group full cheque-fields" id="${id}fields" ${cheque ? '' : 'hidden'}>
     <div class="form-grid">
       <div class="form-group">${date('due', 'سررسید چک *')}</div>
-      ${chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days)}
+      ${/* چک پرداختی تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
+        chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && outgoing ? 3 : cheque?.remind_days)}
       ${field('sayad_id', CHEQUE_FIELDS.sayad_id)}
       <div class="form-group full">
         <p class="tp-field-hint">${outgoing
@@ -9805,7 +9806,7 @@ const _PAGE_DOCUMENT_PARTS = {
   calendar: ['todos', 'todo_calendar_events', 'sessions', 'habits', 'habit_logs', 'reminders', 'staff_reminders', 'key_events', 'students'],
   goals: ['goals', 'goal_achievements', 'todos', 'habits', 'habit_logs'],
   habits: ['habits', 'habit_logs', 'goals'],
-  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
+  dashboard: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'expense_reminders', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   reports: ['payments', 'packages', 'students', 'sessions', 'reminders', 'expenses', 'purchases', 'financial_accounts', 'account_transfers', 'financial_budgets', 'fiscal_year_closings', 'wallet_tx', 'staff', 'staff_payments', 'staff_reminders', 'staff_adjustments', 'staff_monthly'],
   transactions: ['payments', 'expenses', 'wallet_tx', 'financial_accounts', 'account_transfers', 'students', 'packages'],
   expenses: ['expenses', 'expense_reminders', 'financial_accounts', 'staff', 'staff_payments'],
@@ -13907,6 +13908,7 @@ async function renderHome() {
       <section class="home-card"><div class="home-card-head"><h3>اهداف مهم</h3><button class="home-link" onclick="_homeNavigate('goals')">همه اهداف</button></div>${goalRows || empty('هدف فعالی برای نمایش نیست.')}</section>
       <section class="home-card"><div class="home-card-head"><h3>یادآوری پرداخت (${_homeFa(pendingPayReminders.length)})</h3><button class="home-link" onclick="_homeNavigate('payments','reminders')">همه یادآوری‌ها</button></div>${reminderRows || empty('یادآوری پرداختی نیست.')}</section>
       <section class="home-card home-finance"><div class="home-card-head"><h3>گزارش مالی و دسترسی سریع</h3><button class="home-link" onclick="_homeNavigate('dashboard')">مدیریت مالی کامل</button></div>
+        <div id="home-commit-slot">${window._homeCommit?.workspace === window._activeDBKey ? window._homeCommit.html : ''}</div>
         <div class="home-stats" aria-label="خلاصه مالی" style="margin-bottom:10px">
           <div style="cursor:pointer" onclick="_homeNavigate('payments')"><strong style="color:var(--green)">${fmt(todayIncome)}</strong><span>دریافتی امروز (${_curLabel()})</span></div>
           <div style="cursor:pointer" onclick="_homeNavigate('dashboard')"><strong style="color:var(--green)">${fmt(monthIncome)}</strong><span>درآمد این ماه (${_curLabel()})</span></div>
@@ -13920,6 +13922,36 @@ async function renderHome() {
       </section>
     </div>
   </main>`);
+  _homeRefreshCommitments();
+}
+
+// هشدار تعهد و بودجه در کارت مالی خانه. داده کامل فقط یک بار در هر بار باز شدن برنامه، بعد از نمایش صفحه، گرفته می‌شود.
+function _homeRefreshCommitments() {
+  clearTimeout(window._homeCommitTimer);
+  if (!_teamCan('dashboard')) { window._homeCommit = null; return; }
+  window._homeCommitTimer = setTimeout(async () => {
+    const workspace = window._activeDBKey;
+    const alive = () => currentPage === 'home' && workspace === window._activeDBKey && _teamCan('dashboard');
+    if (!alive() || window._initialServerLoadPending) return;
+    try {
+      await _tpEnsureExtra();
+      if (window._homeCommitLoaded !== workspace && !_cashForecastReady()) {
+        await _ensureDocumentParts([..._CASH_FORECAST_DOCUMENT_PARTS, ..._COMMITMENT_EXTRA_PARTS]);
+        await _ensureCompleteBusinessParts(_DASHBOARD_PARTS);
+        if (!_cashForecastReady()) return; // با داده ناقص هشداری ساخته نمی‌شود
+      }
+      if (!alive()) return;
+      window._homeCommitLoaded = workspace;
+      const forecast = _cashForecast(30);
+      const alerts = [..._commitmentAlerts(forecast), ..._budgetAlerts(_currentBudgets(), forecast)].filter(item => item.urgent);
+      const html = alerts.slice(0, 3).map(item => `<button type="button" class="home-commit-row" onclick="${item.kind === 'budget' ? 'openBudgetManager()' : 'openCashForecast(30)'}">
+        <b>⚠️ ${escapeHtml(item.title)}</b><small>${escapeHtml(item.detail)}</small></button>`).join('') +
+        (alerts.length > 3 ? `<button type="button" class="home-more-link" onclick="_homeNavigate('dashboard')">${_homeFa(alerts.length - 3)} هشدار مالی دیگر ←</button>` : '');
+      window._homeCommit = { workspace, html };
+      const slot = document.getElementById('home-commit-slot');
+      if (slot && slot.innerHTML !== html) slot.innerHTML = html;
+    } catch (e) { console.warn('[TeamPulse] home commitments failed', e); }
+  }, 1500);
 }
 
 // Keeps sidebar / bottom-nav highlight in sync with currentPage, no matter

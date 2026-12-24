@@ -3084,7 +3084,7 @@ function _bindOutgoingChequeLiquidity(expenseId) {
       }
       if (!panel.isConnected || workspace !== window._activeDBKey || !_teamCanSeeFinanceAmounts()) return;
       if (!window._initialServerLoadPending && !ready()) {
-        await Promise.all([_ensureDocumentParts(documentParts()), _ensureCompleteBusinessParts(businessParts)]);
+        await Promise.all([_ensureDocumentParts([...documentParts(), ..._COMMITMENT_EXTRA_PARTS]), _ensureCompleteBusinessParts(businessParts)]);
       }
       failed = !ready();
     } catch (error) {
