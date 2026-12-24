@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-vc28c7ce689';
+const CACHE = 'team-pulse-static-v4e5fb85633';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
@@ -11,7 +11,7 @@ const CORE_ASSETS = [
 ];
 
 // نشانی فایل‌های همین نسخه (scripts/bump-asset-version.js می‌نویسد). از نسخه قبل فقط همین‌ها نگه داشته می‌شود.
-const CURRENT_ASSETS = ['/app.js?v=tpc28c7ce689','/app-ai.js?v=tpc16fd17c96','/app-allocations.js?v=tp3f5cba6756','/app-banksms.js?v=tpb1393db415','/app-extra.js?v=tp3bafc25e1f','/app-finance.js?v=tpa5191d35a0','/app-guide.js?v=tp799ffd6f60','/app-ltr.css?v=tp8f524c2a9e','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tp954d8568df','/app-suppliers.js?v=tped68f97f52','/app-todos.js?v=tp3bc77c9246','/app.css?v=tpc52329a9c0','/i18n-en.js?v=tp26701bc91e','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
+const CURRENT_ASSETS = ['/app.js?v=tp4e5fb85633','/app-ai.js?v=tpc16fd17c96','/app-allocations.js?v=tp3f5cba6756','/app-banksms.js?v=tpb1393db415','/app-extra.js?v=tp3bafc25e1f','/app-finance.js?v=tpa5191d35a0','/app-guide.js?v=tp4f9a64064e','/app-ltr.css?v=tp8f524c2a9e','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tp954d8568df','/app-suppliers.js?v=tped68f97f52','/app-todos.js?v=tp3bc77c9246','/app.css?v=tpc52329a9c0','/i18n-en.js?v=tp26701bc91e','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
 
 // فایلی که با انتشار تازه عوض نشده، از کش قبلی برداشته می‌شود تا گوشی دوباره دانلودش نکند.
 async function keepUnchangedAssets(oldKeys) {
@@ -167,8 +167,14 @@ self.addEventListener('fetch', event => {
 const _t = new Map();
 const NOTIFICATION_ICON = new URL('/app-icon-192-v3.png', self.location.origin).href;
 const NOTIFICATION_BADGE = new URL('/notification-badge.png', self.location.origin).href;
+// اعلان «ساعت حرکت»: فقط نشانی مسیر گوگل‌مپ باز می‌شود، نه هر نشانی دیگری.
+function routeMapUrl(data) {
+  const url = String(data?.map || '');
+  return data?.kind === 'todo-leave' && url.startsWith('https://www.google.com/maps/dir/?') ? url : '';
+}
 // کلیک روی خود اعلان برنامه را باز می‌کند؛ پس دکمه‌ی «مشاهده» لازم نیست.
 function notificationActionsFor(data) {
+  if (routeMapUrl(data)) return [{ action: 'map', title: '🗺 ترافیک مسیر' }];
   return data?.kind === 'todo' && data?.todoId
     ? [
         { action: 'done', title: 'انجام شد' },
@@ -429,6 +435,7 @@ self.addEventListener('push', event => {
       scope: data.scope || '',
       todoId: data.todoId || null,
       kind: data.kind || '',
+      map: data.map || '',
       url: data.url || '/app#todolist',
     };
     const title = data.title || 'یادآور TeamPulse';
@@ -538,10 +545,14 @@ self.addEventListener('notificationclick', event => {
     return;
   }
   const data = event.notification.data || {};
+  if (event.action === 'map' && routeMapUrl(data)) {
+    event.waitUntil(self.clients.openWindow(routeMapUrl(data)));
+    return;
+  }
   const tag = event.notification.tag || '';
   const todoId = data.todoId || (tag.startsWith('todo-') ? tag.slice(5) : null);
   const targetUrl = data.url || (data.kind === 'todo' ? '/app#todolist' : '/app');
-  const isTodoKind = data.kind === 'todo' || data.kind === 'todo-group';
+  const isTodoKind = data.kind === 'todo' || data.kind === 'todo-group' || data.kind === 'todo-leave';
   const viewIds = data.kind === 'todo-group'
     ? (data.items || []).map(item => item && item.todoId).filter(Boolean).map(String).slice(0, 10)
     : (todoId ? [String(todoId)] : []);

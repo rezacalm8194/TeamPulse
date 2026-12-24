@@ -60,7 +60,7 @@ test('staff page has direct pay button, collapsible paid reminders, payslip moda
   assert.match(cssSource, /\.card-masked\s*\{[\s\S]*?white-space:\s*nowrap/);
 });
 
-test('finance nav fits four tabs on one row and finance tools computes live stats', () => {
+test('finance nav fits three tabs on one row and finance tools computes live stats', () => {
   const navFn = extractFunction(appSource, '_financeNavHtml');
   assert.match(navFn, /openFinanceDestination\('overview'\)/);
   assert.match(navFn, /openFinanceDestination\('income'\)/);
@@ -68,7 +68,7 @@ test('finance nav fits four tabs on one row and finance tools computes live stat
   assert.doesNotMatch(navFn, /openFinanceDestination\('staff'\)/);
   assert.match(navFn, /openFinanceTools\(\)/);
   assert.doesNotMatch(navFn, /openFinancialAccounts\(\)/);
-  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn)\s*\{[^}]*\}/gm).join('\n');
   assert.match(navRules, /padding-inline:/);
   assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
