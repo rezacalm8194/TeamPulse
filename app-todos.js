@@ -7689,10 +7689,15 @@ function _renderQuickTodoTextSchedule(items) {
   hint.textContent = mixed ? 'هر کار تاریخ خودش را دارد؛ در پیش‌نمایش ببین' : fromText ? 'از متن خوانده شد' : '';
 }
 
+// کادر «مدت (دقیقه)» پنجره. کاری که ساعتش در متن نیست (کادر ساعت، فرم، «ساعت آزاد») مدت ندارد و باید همین را بگیرد، نه ۳۰
+function _quickTodoBoxMinutes() {
+  const el = typeof document !== 'undefined' ? document.getElementById('todo-duration') : null;
+  return _todoDurationMinutes(el?.value || '30') || 30;
+}
 function _quickTodoDefaultsFromForm() {
   return {
     dateJalali: _quickTodoScheduleDefault('date').trim() || _todayJalaliStr(),
-    durationMin: _todoDurationMinutes(document.getElementById('todo-duration')?.value || '30') || 30,
+    durationMin: _quickTodoBoxMinutes(),
     category: ((document.getElementById('todo-repeat')?.value || 'none') !== 'none' && !window._tpQuickCat) ? 'routine' : (document.getElementById('todo-category')?.value || 'general'),
     assigneeId: document.getElementById('todo-assignee')?.value || '',
     listMode: window._tpQuickListMode || '',
@@ -7753,7 +7758,7 @@ function _mergeQuickTodoExtras(item) {
     ...item,
     dateJalali: extra.dateJalali || (pick && pick.date) || item.dateJalali,
     time,
-    durationMin: time ? (durationMin || 30) : 0,
+    durationMin: time ? (durationMin || _quickTodoBoxMinutes()) : 0,
     ...(extra.durationMin ? { durationManual: true } : {}),
     note: extra.note || '',
     remindMin,
@@ -8279,7 +8284,7 @@ function _updateQuickTodoPreview() {
         <textarea class="form-textarea" rows="2" data-field="note" data-no-voice placeholder="توضیح همین کار" oninput="_patchQuickTodoExtra(this)">${escapeHtml(item.note || '')}</textarea>
         <div class="todo-quick-extra-row">
           <input class="form-input" type="time" data-field="time" value="${escapeHtml(item.time || '')}" oninput="_patchQuickTodoExtra(this)" style="direction:ltr">
-          <input class="form-input" type="text" inputmode="decimal" data-num min="5" step="5" data-field="durationMin" value="${item.durationMin || 30}" oninput="_patchQuickTodoExtra(this)" placeholder="دقیقه" style="direction:ltr;text-align:center">
+          <input class="form-input" type="text" inputmode="decimal" data-num min="5" step="5" data-field="durationMin" value="${item.durationMin || _quickTodoBoxMinutes()}" oninput="_patchQuickTodoExtra(this)" placeholder="دقیقه" style="direction:ltr;text-align:center">
           <select class="form-input" data-field="remindMin" onchange="_patchQuickTodoExtra(this)">${_quickTodoRemindOptions(item.remindMin)}</select>
         </div>
       </div>` : '';
@@ -8985,7 +8990,7 @@ function _todoCreateMetaFromForm() {
 function _buildTodoRecord(meta, fields) {
   const dateJalali = fields.dateJalali || meta.dateJalali;
   const time = fields.time != null ? fields.time : meta.time;
-  const durationMin = time ? (Number(fields.durationMin != null ? fields.durationMin : meta.durationMin) || 30) : 0;
+  const durationMin = time ? (Number(fields.durationMin) || Number(meta.durationMin) || 30) : 0;
   const title = fields.title;
   const note = fields.note != null ? fields.note : (meta.note || '');
   const id = _allocateTodoId();
@@ -9099,7 +9104,7 @@ async function saveTodo() {
       if (!pf || !pf.form) return;
       const sc = _todoFormSchedule(pf.form, pf.form_values);
       if (sc.date) item.dateJalali = sc.date;
-      if (sc.time) item.time = sc.time;
+      if (sc.time) { item.time = sc.time; if (!item.durationMin) item.durationMin = _quickTodoBoxMinutes(); }
       // مدت فرم = مدت کار (وگرنه در گوگل کلندر همان ۳۰ دقیقه می‌نشیند)
       const formDur = item.durationManual ? 0 : _todoFormDuration(pf.form, pf.form_values, item.time);
       if (formDur) item.durationMin = formDur;
@@ -9531,7 +9536,13 @@ function _bindCompactTodoModal() {
       }
     }
     if (kind === 'time') _todoFormSyncDuration('start');
-    if (field.id === 'todo-duration') _todoFormWriteDuration();
+    if (field.id === 'todo-duration') {
+      _todoFormWriteDuration();
+      if (event.type === 'input' && String(document.getElementById('todo-quick')?.value || '').trim()) {
+        clearTimeout(_tpQuickFormTimer);
+        _tpQuickFormTimer = setTimeout(() => _updateQuickTodoPreview(), 250);
+      }
+    }
     _tpExtraSummary();
   };
   modal.addEventListener('input', sync, true);
@@ -12923,13 +12934,13 @@ function _tpQuickApplyOverrides(items, withFormSchedule) {
   const manualTime = (items || []).length === 1 || timeField?.dataset?.quickTodoManual ? _quickTodoScheduleDefault('time') : '';
   return (items || []).map(it => {
     const out = window._tpQuickCat && !it.catTag ? { ...it, category: window._tpQuickCat } : { ...it };
-    if (!out.time && manualTime) out.time = manualTime;
+    if (!out.time && manualTime) { out.time = manualTime; if (!out.durationMin) out.durationMin = _quickTodoBoxMinutes(); }
     if (hasForm) {
       const person = _quickTodoPerson(it.qIndex != null ? it.qIndex : 0);
       const formValues = _quickTodoEffective(person, d.form.fields || []);
       const sc = _todoFormSchedule(d.form, formValues);
       if (sc.date) out.dateJalali = sc.date;
-      if (sc.time) { out.time = sc.time; if (!out.durationMin) out.durationMin = 30; }
+      if (sc.time) { out.time = sc.time; if (!out.durationMin) out.durationMin = _quickTodoBoxMinutes(); }
       const formDur = out.time && !out.durationManual ? _todoFormDuration(d.form, formValues, out.time) : 0;
       if (formDur) out.durationMin = formDur;
     }
