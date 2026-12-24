@@ -92,3 +92,23 @@ test('the leaving time is the same text from the phone and from the server', () 
   assert.ok(buildEventBody(t, 'Asia/Dubai').description.endsWith(line(t)));
   assert.equal(line({ ...t, travel: undefined }), '');
 });
+
+test('rush hour lengthens only the part of the estimate that falls in it, and never a Google answer', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const todos = fs.readFileSync(path.join(__dirname, '../../app-todos.js'), 'utf8').replace(/\r/g, '');
+  const cut = name => { const at = todos.indexOf('function ' + name + '('); return todos.slice(at, todos.indexOf('\n}\n', at) + 3); };
+  const adjust = new Function('const _tpRush = () => ({ from: 17, to: 20, pct: 50 });' + cut('_quickTodoMinutes') + cut('_tpTravelAdjust') + 'return _tpTravelAdjust;')();
+  const est = { min: 60, source: 'estimate' };
+  const min = (v, time, rush) => adjust(v, time, rush).min;
+  assert.equal(min(est, '14:00'), 60);
+  assert.equal(min(est, '17:00'), 60); // راه پیش از شلوغی تمام می‌شود
+  assert.equal(min(est, '19:00'), 90);
+  assert.equal(min(est, '17:30'), 75); // نصف راه در شلوغی
+  assert.equal(min(est, '20:30'), 75);
+  assert.equal(min({ min: 60, source: 'google' }, '19:00'), 60);
+  assert.equal(min(est, '19:00', { from: 17, to: 20, pct: 0 }), 60);
+  assert.equal(min(est, '00:30', { from: 22, to: 24, pct: 100 }), 90); // از شب قبل
+  const once = adjust(est, '19:00');
+  assert.equal(adjust(once, '19:00').min, 90); // دوباره حساب کردن روی هم جمع نمی‌شود
+  assert.equal(adjust(once, '14:00').min, 60);
+});
