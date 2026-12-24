@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0ca00234e6';
+const TP_ASSET_V = 'tp672bbe0400';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -3142,22 +3142,64 @@ function _queueIndexedDBSnapshot(key, data, source = 'shadow-write') {
   // Android taps (especially todo ticks) for hundreds of milliseconds.
   _tpIdbPendingSnapshots.set(normalizedKey, { data, source });
   clearTimeout(_tpIdbWriteTimers.get(normalizedKey));
-  _tpIdbWriteTimers.set(normalizedKey, setTimeout(async () => {
-    _tpIdbWriteTimers.delete(normalizedKey);
-    const pending = _tpIdbPendingSnapshots.get(normalizedKey);
-    if (!pending) return;
-    _tpIdbPendingSnapshots.delete(normalizedKey);
-    try {
-      await _idbPutDatabaseSnapshot(normalizedKey, pending.data, pending.source);
-      window._tpIndexedDBReady = true;
-    } catch(error) {
-      window._tpIndexedDBReady = false;
-      if (!window._tpIndexedDBWarningShown) {
-        window._tpIndexedDBWarningShown = true;
-        console.warn('[TeamPulse] IndexedDB shadow write failed:', error.message);
-      }
+  _tpIdbWriteTimers.set(normalizedKey, setTimeout(() => { void _writePendingIndexedDBSnapshot(normalizedKey); }, 120));
+}
+
+async function _writePendingIndexedDBSnapshot(normalizedKey) {
+  clearTimeout(_tpIdbWriteTimers.get(normalizedKey));
+  _tpIdbWriteTimers.delete(normalizedKey);
+  const pending = _tpIdbPendingSnapshots.get(normalizedKey);
+  if (!pending) return false;
+  _tpIdbPendingSnapshots.delete(normalizedKey);
+  try {
+    await _idbPutDatabaseSnapshot(normalizedKey, pending.data, pending.source);
+    window._tpIndexedDBReady = true;
+    return true;
+  } catch(error) {
+    window._tpIndexedDBReady = false;
+    if (!window._tpIndexedDBWarningShown) {
+      window._tpIndexedDBWarningShown = true;
+      console.warn('[TeamPulse] IndexedDB shadow write failed:', error.message);
     }
-  }, 120));
+    // نسخه دیگری روی دستگاه نیست؛ کاربر باید بداند.
+    if (_readIdbMigrationState(normalizedKey)?.retired) _warnDeviceStorageFull();
+    return false;
+  }
+}
+
+// گوشی ممکن است برنامه را همان لحظه پنهان شدن ببندد؛ منتظر تأخیر ۱۲۰ میلی‌ثانیه نمان.
+function _flushIndexedDBSnapshots() {
+  [..._tpIdbPendingSnapshots.keys()].forEach(key => { void _writePendingIndexedDBSnapshot(key); });
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('visibilitychange', () => { if (document.hidden) _flushIndexedDBSnapshots(); });
+  window.addEventListener('pagehide', _flushIndexedDBSnapshots);
+}
+
+function _warnDeviceStorageFull() {
+  showToast('حافظه دستگاه ظرفیت کافی ندارد؛ داده در حال ارسال امن به سرور است. تا نمایش تأیید ذخیره صفحه را نبندید.', 'error');
+}
+
+// نسخه localStorage کنار می‌رود و از این به بعد فقط IndexedDB نگه می‌دارد؛ فقط بعد از نوشته شدن قطعی در آن.
+function _retireLocalDatabaseMirror(key) {
+  try {
+    localStorage.removeItem(key);
+    const previous = _readIdbMigrationState(key) || {};
+    localStorage.setItem(_idbMigrationStateKey(key), JSON.stringify({ ...previous, retired: true, retiredAt: Date.now() }));
+  } catch(e) { /* بار بعد دوباره */ }
+}
+
+// داده در localStorage (حدود ۵ میلیون نویسه) جا نشد: همان لحظه به IndexedDB برود، نه اینکه کاربر هشدار ببیند.
+async function _moveDatabaseToIndexedDB(key) {
+  const savedAt = Number(_db?._lastSaved || 0) || 0;
+  _tpIdbPendingSnapshots.set(String(key), { data: _db, source: 'local-storage-full' });
+  if (!await _writePendingIndexedDBSnapshot(String(key))) return false;
+  try {
+    const record = await _idbGetDatabaseSnapshot(key);
+    if (!_isUsableDatabaseSnapshot(record?.data) || Number(record.data._lastSaved || 0) < savedAt) return false;
+  } catch(e) { return false; }
+  _retireLocalDatabaseMirror(key);
+  return true;
 }
 
 async function _seedIndexedDBFromLocalStorage(key) {
@@ -3338,7 +3380,8 @@ async function _loadPrimaryDatabase() {
     try { localStorage.setItem(key, JSON.stringify(_db)); }
     catch(error) {
       _releaseLocalStorageForPrimaryData(key);
-      try { localStorage.setItem(key, JSON.stringify(_db)); } catch(e) {}
+      try { localStorage.setItem(key, JSON.stringify(_db)); }
+      catch(e) { if (idbVerified) _retireLocalDatabaseMirror(key); }
     }
   }
   window._tpPrimaryDatabaseSource = source;
@@ -3401,8 +3444,15 @@ function _save(stamp=true, { scheduleServerSync = true, quiet = false, urgent = 
         console.warn('LocalStorage retry failed:', retryError.message);
       }
     }
-    if (!localSaved && stamp && !quiet) {
-      showToast('حافظه دستگاه ظرفیت کافی ندارد؛ داده در حال ارسال امن به سرور است. تا نمایش تأیید ذخیره صفحه را نبندید.', 'error');
+    if (!localSaved) {
+      localSaved = true; // نشانه «در انتظار ارسال» باید بماند
+      const reason = scheduleServerSync ? 'save' : 'todo-delta-save';
+      void _moveDatabaseToIndexedDB(key).then(moved => {
+        if (!moved) { if (stamp && !quiet) _warnDeviceStorageFull(); return; }
+        // پیش از خالی شدن حافظه شاید خود نشانه هم جا نشده باشد.
+        if (stamp && key === (window._activeDBKey || DB_KEY) && !_readServerSyncPending()
+          && Number(_db?._lastSaved || 0) > Number(window._lastServerSyncSavedAt || 0)) _markServerSyncPending(reason);
+      });
     }
   }
   if (stamp) {
