@@ -3,7 +3,7 @@
 
 var _suppliersTab = 'catalog';
 var _suppliersCatalogFilter = 'all';
-var _suppliersCatalogSort = 'default';
+var _suppliersCatalogSort = 'top_sales';
 var _suppliersCatalogCategory = '';
 var _supCatAddOpen = false;
 var _supCatToolsBound = false;
@@ -380,37 +380,192 @@ let _supCatRowHtml = null;
 const _supCatOpenIds = new Set();
 
 // هر قلم یک ردیف کوتاه است؛ فیلدهای ویرایش فقط وقتی بازش کنی ساخته می‌شوند.
-function _toggleSupCatRow(id, focusPrice = false) {
-  const key = String(id);
-  if (!_supCatOpenIds.delete(key)) _supCatOpenIds.add(key);
+// هر ردیف سه حالت دارد: بسته (یک خط خلاصه)، باز (خواندنی)، و ویرایش (فقط با دکمه «ویرایش»).
+const _supCatEditIds = new Set();
+
+function _redrawSupCatRow(key, focusSelector) {
   const row = document.querySelector(`.sup-cat-row[data-service-row="${key}"]`);
   const html = _supCatRowHtml?.(key);
   if (!row || !html) return;
   row.insertAdjacentHTML('beforebegin', html);
   const next = row.previousElementSibling;
   row.remove();
-  next.querySelector(focusPrice ? '.amount-input' : '.sup-cat-toggle')?.focus();
+  next.querySelector(focusSelector)?.focus();
 }
 
-function _supCatMiniRowHtml({ pt, kind, price, marginState }, isSelected, thumbInner, img, currency) {
-  const kindText = kind === 'service' ? '✨ خدمت' : kind === 'product' ? '📦 کالا' : '';
+function _toggleSupCatRow(id) {
+  const key = String(id);
+  if (!_supCatOpenIds.delete(key)) _supCatOpenIds.add(key);
+  _supCatEditIds.delete(key);
+  _redrawSupCatRow(key, '.sup-cat-toggle');
+}
+
+function _editSupCatRow(id, on = true) {
+  const key = String(id);
+  _supCatOpenIds.add(key);
+  if (on) _supCatEditIds.add(key);
+  else _supCatEditIds.delete(key);
+  _redrawSupCatRow(key, on ? '.service-price-name' : '.sup-cat-toggle');
+}
+
+function _supMoneyShort(value) {
+  const n = Math.round(Number(value) || 0);
+  const short = (div, unit) => `${fa(Math.round(n / div * 10) / 10)} ${unit}`;
+  if (n >= 1e9) return short(1e9, 'میلیارد');
+  if (n >= 1e6) return short(1e6, 'میلیون');
+  return fmt(n);
+}
+
+function _supDaysAgo(days) {
+  if (days == null || !Number.isFinite(days)) return '';
+  if (days <= 0) return 'امروز';
+  if (days === 1) return 'دیروز';
+  if (days < 30) return `${fa(days)} روز پیش`;
+  if (days < 365) return `${fa(Math.round(days / 30))} ماه پیش`;
+  return 'بیش از یک سال پیش';
+}
+
+// یک خط زیر نام: برای کالای انبار موجودی و سرعت فروش و سود؛ برای بقیه تعداد و زمان آخرین فروش.
+function _supCatSummaryParts({ pt, stat = {}, saleMarginPct = null }) {
+  const count = stat.count || 0;
+  if (pt.track_stock === true) {
+    const monthly = (stat.qty90 || 0) / 3;
+    return [_stockBadgeHtml(pt), monthly > 0 ? `ماهی ${fa(monthly >= 10 ? Math.round(monthly) : Math.round(monthly * 10) / 10)} فروش` : count ? `آخرین فروش: ${_supDaysAgo(stat.lastDays)}` : 'هنوز فروشی ندارد',
+      saleMarginPct != null ? `سود ${fa(Math.round(saleMarginPct))}٪` : ''];
+  }
+  if (!count) return ['هنوز فروشی ندارد'];
+  return [`${fa(count)} فروش`, stat.lastDays != null ? `آخرین: ${_supDaysAgo(stat.lastDays)}` : ''];
+}
+
+function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
+  const { pt, price, marginState, stat = {}, showKind = false, canFinance = true, kind } = entry;
+  const kindText = !showKind ? '' : kind === 'service' ? '✨ خدمت' : kind === 'product' ? '📦 کالا' : '';
   const warn = /is-loss/.test(marginState.rowClass) ? 'زیر قیمت خرید' : marginState.rowClass ? 'سود کم' : '';
-  const meta = [kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean).join(' · ');
-  return `<div class="sup-cat-row sup-cat-mini${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
-    <div class="sup-cat-lead">
+  const parts = [..._supCatSummaryParts(entry), kindText, String(pt.category || '').trim() ? '📁 ' + escapeHtml(pt.category) : ''].filter(Boolean);
+  const value = price > 0 ? `${fmt(price)} <small>${escapeHtml(currency)}</small>`
+    : canFinance && stat.total > 0 ? `${_supMoneyShort(stat.total)} <small>جمع فروش</small>`
+      : '<small class="sup-cat-noprice">بدون قیمت</small>';
+  return `<div class="sup-cat-lead">
       <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
         <input type="checkbox" class="sup-cat-check" data-cat-sel="${pt.id}" ${isSelected ? 'checked' : ''} onchange="_toggleSupCatSelect(${pt.id}, this.checked)" aria-label="انتخاب ${escapeHtml(pt.label)}">
       </label>
       <button type="button" class="sup-cat-thumb${img ? ' has-img' : ''}" style="background:${img ? 'transparent' : escapeHtml(pt.color || '#7c6af7')}" title="تغییر عکس یا رنگ" aria-label="تغییر عکس یا رنگ ${escapeHtml(pt.label)}" onclick="openCatalogItemMediaModal(${pt.id})">${thumbInner}</button>
     </div>
-    <button type="button" class="sup-cat-toggle" aria-expanded="false" title="باز کردن برای ویرایش" onclick="_toggleSupCatRow(${pt.id})">
+    <button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_toggleSupCatRow(${pt.id})">
       <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>
-        <small>${_supCatNewIds.includes(String(pt.id)) ? '<span class="sup-cat-new">تازه</span>' : ''}${meta}${_stockBadgeHtml(pt)}${warn ? `<span class="service-margin-badge ${/is-loss/.test(marginState.rowClass) ? 'is-loss' : 'is-low'}">${warn}</span>` : ''}</small></span>
-      ${price > 0 ? `<span class="sup-cat-mini-price">${fmt(price)} <small>${escapeHtml(currency)}</small></span>` : ''}
+        <small>${_supCatNewIds.includes(String(pt.id)) ? '<span class="sup-cat-new">تازه</span>' : ''}${warn ? `<span class="service-margin-badge ${/is-loss/.test(marginState.rowClass) ? 'is-loss' : 'is-low'}">${warn}</span>` : ''}${parts.map(part => `<span class="sup-cat-part">${part}</span>`).join('')}</small></span>
+      <span class="sup-cat-mini-price">${value}</span>
       <span class="sup-cat-mini-arrow" aria-hidden="true">▾</span>
-    </button>
-    ${price > 0 ? '' : `<button type="button" class="sup-cat-meta-btn sup-cat-noprice" onclick="_toggleSupCatRow(${pt.id}, true)">ثبت قیمت</button>`}
+    </button>`;
+}
+
+function _supCatMiniRowHtml(entry, isSelected, thumbInner, img, currency) {
+  const { pt, marginState } = entry;
+  return `<div class="sup-cat-row sup-cat-mini${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
+    ${_supCatHeadHtml(entry, false, isSelected, thumbInner, img, currency)}
   </div>`;
+}
+
+function _canSellCatalogItem() {
+  return !_teamAccessSession() || ['payments', 'families'].some(key => _teamPerm(key));
+}
+
+// فروش همین قلم: اول مشتری، بعد همان فرم فروش همیشگی با این قلم انتخاب‌شده.
+async function useLastSalePrice(typeId, price) {
+  await saveServiceProductPrice(typeId, price);
+  _redrawSupCatRow(String(typeId), '.sup-cat-edit-done');
+}
+
+async function openCatalogSale(typeId) {
+  if (!_canSellCatalogItem()) return;
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (!pt) return;
+  try { await _ensureCompleteBusinessParts(['students', 'packages']); } catch (e) { /* offline */ }
+  allStudents = await window.api.students.getAll();
+  const people = allStudents.filter(s => !s.archived && _isClientStudent(s));
+  if (!people.length) { showToast(`اول یک ${_entityWordPlain()} ثبت کن`, 'error'); return; }
+  openModal(`🛍 فروش «${escapeHtml(pt.label)}»`, `<div class="form-group full"><label class="form-label" for="cat-sale-student">به چه کسی؟</label>
+    <select class="form-select" id="cat-sale-student">${people.map(s => `<option value="${Number(s.id)}">${escapeHtml([s.name, s.lname].filter(Boolean).join(' '))}</option>`).join('')}</select></div>`, [
+    { label: 'ادامه', cls: 'btn-primary', action: `continueCatalogSale(${Number(pt.id)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function continueCatalogSale(typeId) {
+  const studentId = Number(document.getElementById('cat-sale-student')?.value);
+  if (studentId) return openNewPurchase(studentId, { type_id: typeId });
+}
+
+function openCatalogBuyers(typeId) {
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (!pt) return;
+  const buyers = new Map();
+  for (const pkg of _db.packages || []) {
+    if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void' || pkg.student_id == null || String(pkg.type_id) !== String(typeId)) continue;
+    const row = buyers.get(String(pkg.student_id)) || { id: pkg.student_id, count: 0, last: '' };
+    row.count += 1;
+    if (String(pkg.start_date || '') > row.last) row.last = String(pkg.start_date);
+    buyers.set(String(pkg.student_id), row);
+  }
+  const people = new Map((_db.students || []).map(s => [String(s.id), s]));
+  const canOpen = !_teamAccessSession() || _teamPerm('students');
+  const rows = [...buyers.values()].sort((a, b) => b.last.localeCompare(a.last)).map(row => {
+    const s = people.get(String(row.id));
+    const name = escapeHtml(s ? [s.name, s.lname].filter(Boolean).join(' ') : 'حذف‌شده');
+    return `<div class="budget-buy-skip-row"><span>${s && canOpen ? `<button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentDetail(${Number(s.id)})">${name}</button>` : name}</span>
+      <small>${fa(row.count)} بار${row.last ? ` · آخرین: ${fa(row.last)}` : ''}</small></div>`;
+  });
+  openModal(`👥 ${escapeHtml(_entityWordPlain(true))}ی «${escapeHtml(pt.label)}»`, rows.length ? rows.join('') : '<div class="empty">هنوز فروشی ثبت نشده است.</div>', [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+}
+
+// نوع خدمت/کالا: یک بار پرسیده می‌شود، نه با خانه خالی در همه ردیف‌ها.
+function _untypedCatalogItems() {
+  return (_db.package_types || []).filter(pt => pt && !pt.archived && !_pkgTypeItemKind(pt.item_kind));
+}
+
+function _catalogKindPromptKey() { return 'tp_catalog_kind_later:' + (window._activeDBKey || ''); }
+
+function _catalogKindPromptHtml() {
+  if (_teamAccessSession()) return '';
+  if (window._tpCatalogKindUndo?.length) {
+    return `<div class="sup-undo-banner" role="status"><span>✅ نوع ${fa(window._tpCatalogKindUndo.length)} مورد ثبت شد.</span>
+      <div class="sup-undo-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="undoCatalogKinds()">↩ برگرداندن</button>
+      <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="dismissCatalogKinds()">×</button></div></div>`;
+  }
+  const items = _untypedCatalogItems();
+  let later = false;
+  try { later = localStorage.getItem(_catalogKindPromptKey()) === '1'; } catch (e) { /* storage blocked */ }
+  if (items.length < 3 || later) return '';
+  return `<div class="sup-kind-prompt"><span><b>${fa(items.length)} مورد نوع ندارد.</b> همه‌شان چه هستند؟ اگر قاطی‌اند، ردیف‌ها را تیک بزن و نوع را از نوار بالا انتخاب کن.</span>
+    <div class="sup-undo-actions"><button type="button" class="btn btn-ghost btn-sm" onclick="setCatalogKinds('service')">✨ همه خدمت‌اند</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="setCatalogKinds('product')">📦 همه کالا هستند</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="dismissCatalogKinds(true)">بعداً</button></div></div>`;
+}
+
+function setCatalogKinds(kind) {
+  if (_teamAccessSession() || !['service', 'product'].includes(kind)) return;
+  // چیزی که موجودی‌اش شمرده می‌شود خدمت نیست.
+  const items = _untypedCatalogItems().filter(pt => kind === 'product' || pt.track_stock !== true);
+  const now = new Date().toISOString();
+  items.forEach(pt => { pt.item_kind = kind; pt.updated_at = now; });
+  window._tpCatalogKindUndo = items.map(pt => String(pt.id));
+  _save(true, { urgent: true });
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function undoCatalogKinds() {
+  const ids = new Set(window._tpCatalogKindUndo || []);
+  const now = new Date().toISOString();
+  (_db.package_types || []).forEach(pt => { if (ids.has(String(pt.id))) { pt.item_kind = ''; pt.updated_at = now; } });
+  window._tpCatalogKindUndo = null;
+  _save(true, { urgent: true });
+  return renderSuppliers(currentSuppliersSearch());
+}
+
+function dismissCatalogKinds(later = false) {
+  window._tpCatalogKindUndo = null;
+  if (later) { try { localStorage.setItem(_catalogKindPromptKey(), '1'); } catch (e) { /* storage blocked */ } }
+  return renderSuppliers(currentSuppliersSearch());
 }
 
 function _supCatLoadMore(step = 24) {
@@ -446,7 +601,7 @@ function _setSuppliersCatalogFilter(filter) {
 
 function _setSuppliersCatalogSort(sort) {
   const allowed = ['default', 'top_sales', 'top_revenue', 'lowest_margin', 'price_desc', 'price_asc', 'name_asc'];
-  _suppliersCatalogSort = allowed.includes(sort) ? sort : 'default';
+  _suppliersCatalogSort = allowed.includes(sort) ? sort : 'top_sales';
   _suppliersListRenderKey = '';
   return renderSuppliers(currentSuppliersSearch());
 }
@@ -1443,13 +1598,31 @@ async function _renderSuppliersCatalogTab(search) {
 
   // آمار فروش واقعی هر قلم از روی پکیج‌های ثبت‌شده
   const salesStats = new Map();
+  const [todayY, todayM, todayD] = _todayJalali();
+  const todayNum = _jalaliDayNum(_formatJalali(todayY, todayM, todayD));
+  const monthStart = todayNum - todayD + 1;
   for (const pkg of (_db.packages || [])) {
     if (!pkg || pkg.deleted_at || pkg.voided || pkg.status === 'void') continue;
     const key = String(pkg.type_id ?? '');
     if (!key) continue;
-    const prev = salesStats.get(key) || { count: 0, total: 0 };
+    const prev = salesStats.get(key) || { count: 0, total: 0, paid: 0, qty90: 0, month: 0, lastDay: null, lastPrice: 0, buyers: new Set() };
+    const inMain = _moneyCurrency(pkg.currency) === mainCur;
+    const amount = inMain ? Number(pkg.total_amount || 0) : 0;
+    const day = _jalaliDayNum(pkg.start_date);
+    const quantity = Number(pkg.quantity) > 0 ? Number(pkg.quantity) : 1;
     prev.count += 1;
-    prev.total += Number(pkg.total_amount || 0);
+    prev.total += amount;
+    if (amount > 0) prev.paid += 1;
+    if (pkg.student_id != null) prev.buyers.add(String(pkg.student_id));
+    if (day != null && day <= todayNum) {
+      if (todayNum - day < 90) prev.qty90 += quantity;
+      if (day >= monthStart) prev.month += 1;
+      if (prev.lastDay == null || day >= prev.lastDay) {
+        prev.lastDay = day;
+        if (amount > 0) prev.lastPrice = Math.round(amount / quantity);
+      }
+    }
+    prev.lastDays = prev.lastDay == null ? null : todayNum - prev.lastDay;
     salesStats.set(key, prev);
   }
   const supplierNameById = id => {
@@ -1461,7 +1634,7 @@ async function _renderSuppliersCatalogTab(search) {
     ? _productSupplierSummaryMap(_db.purchases || [], _db.students || [])
     : new Map();
 
-  let serviceCount = 0, productCount = 0, noPriceCount = 0, lowMarginCount = 0, totalSalesCount = 0;
+  let serviceCount = 0, productCount = 0, noPriceCount = 0, noPriceProducts = 0, lowMarginCount = 0, totalSalesCount = 0;
   let topSeller = null;
   const enriched = (PKG_TYPES || []).map(pt => {
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
@@ -1475,20 +1648,21 @@ async function _renderSuppliersCatalogTab(search) {
       : null;
     const slowInfo = slowState.byId.get(String(pt.id));
     const stat = salesStats.get(String(pt.id)) || { count: 0, total: 0 };
+    const saleMarginPct = canFinance && buyInfo?.price > 0 && price > 0 ? ((price - buyInfo.price) / price) * 100 : null;
     if (kind === 'service') serviceCount++;
     else if (kind === 'product') productCount++;
-    if (!(price > 0)) noPriceCount++;
+    if (!(price > 0)) { noPriceCount++; if (kind === 'product') noPriceProducts++; }
     if (marginState.rowClass) lowMarginCount++;
     totalSalesCount += stat.count;
     if (stat.count > 0 && (!topSeller || stat.count > topSeller.count)) {
       topSeller = { label: pt.label, count: stat.count, total: stat.total };
     }
-    return { pt, kind, price, buyInfo, marginState, marginPct, slowInfo, stat };
+    return { pt, kind, price, buyInfo, marginState, marginPct, saleMarginPct, slowInfo, stat, canFinance };
   });
 
   const q = String(search || '').trim().toLowerCase();
   const activeFilter = _suppliersCatalogFilter || 'all';
-  const activeSort = _suppliersCatalogSort || 'default';
+  const activeSort = _suppliersCatalogSort || 'top_sales';
   const categories = _catalogCategoriesList();
   const activeCategory = (_suppliersCatalogCategory === '__none__' || categories.includes(_suppliersCatalogCategory))
     ? _suppliersCatalogCategory
@@ -1541,10 +1715,10 @@ async function _renderSuppliersCatalogTab(search) {
       <strong>${fa(PKG_TYPES.length)}</strong>
       <small>${escapeHtml(splitHint)}</small>
     </button>
-    <button type="button" class="sup-cat-kpi${noPriceCount ? ' is-warn' : ''}${activeFilter === 'noprice' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('noprice')">
+    <button type="button" class="sup-cat-kpi${noPriceProducts ? ' is-warn' : ''}${activeFilter === 'noprice' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('noprice')">
       <span>بدون قیمت</span>
       <strong>${fa(noPriceCount)}</strong>
-      <small>${noPriceCount ? 'کلیک برای تکمیل قیمت' : 'همه قیمت دارند ✓'}</small>
+      <small>${noPriceProducts ? `${fa(noPriceProducts)} کالا قیمت ندارد` : noPriceCount ? 'خدمت بدون قیمت ثابت ایرادی ندارد' : 'همه قیمت دارند ✓'}</small>
     </button>
     ${lastBuys.size > 0 && canFinance ? `
     <button type="button" class="sup-cat-kpi${lowMarginCount ? ' is-danger' : ' is-ok'}${activeFilter === 'lowmargin' ? ' is-active' : ''}" onclick="_setSuppliersCatalogFilter('lowmargin')">
@@ -1614,6 +1788,7 @@ async function _renderSuppliersCatalogTab(search) {
     _supCatVisibleLimit = _SUP_CAT_PAGE_SIZE;
     if (q || activeFilter !== 'all' || activeCategory) _supCatListCollapsed = false;
     _supCatOpenIds.clear();
+    _supCatEditIds.clear();
     // جستجو یا اسکن به یک مورد رسید: همان را باز نشان بده
     if (q && filtered.length === 1) _supCatOpenIds.add(String(filtered[0].pt.id));
   }
@@ -1632,33 +1807,13 @@ async function _renderSuppliersCatalogTab(search) {
   const rowHtml = entry => {
     const { pt, kind, price, buyInfo, marginState, slowInfo, stat } = entry;
     const hint = _pkgTypeUnitHint(pt);
-    const kindBadge = kind === 'service'
-      ? '<span class="sup-kind-pill is-service">✨ خدمت</span>'
-      : kind === 'product'
-        ? '<span class="sup-kind-pill is-product">📦 کالا</span>'
-        : '';
     const buySup = buyInfo?.supplier_id ? supplierNameById(buyInfo.supplier_id) : '';
-    const salesMeta = stat.count > 0
-      ? `<span class="sup-cat-stat">🛒 ${fa(stat.count)} فروش${canFinance && stat.total > 0 ? ` · ${fmt(stat.total)} ${escapeHtml(mainCur)}` : ''}</span>`
-      : '<span class="sup-cat-stat is-muted">بدون فروش ثبت‌شده</span>';
-    const buyMeta = buyInfo
-      ? `<span class="sup-cat-stat">🏷 آخرین خرید: <strong>${fmt(buyInfo.price)}</strong>${buySup ? ` (${escapeHtml(buySup)})` : ''}</span>`
-      : '';
     const slowChip = slowInfo
       ? `<span class="service-margin-badge is-slow">کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)</span>`
       : '';
     const phCount = Array.isArray(pt.price_history) ? pt.price_history.length : 0;
-    const phBtn = phCount > 0
-      ? `<button type="button" class="sup-cat-meta-btn" onclick="openServicePriceHistory(${pt.id})">🕒 تاریخچه قیمت (${fa(phCount)})</button>`
-      : '';
     const supInfo = prodSupMap.get(String(pt.id));
     const showSupplierMeta = _suppliersModuleOn() && (kind === 'product' || !!supInfo);
-    const supBadge = showSupplierMeta && supInfo
-      ? `<span class="sup-cat-stat">🏭 تأمین‌کننده: <strong>${escapeHtml(supInfo.mostFrequent.name)}</strong>${canFinance && supInfo.cheapest && String(supInfo.cheapest.supplierId) !== String(supInfo.mostFrequent.supplierId) ? ` · ارزان‌ترین: ${escapeHtml(supInfo.cheapest.name)} (${fmt(supInfo.cheapest.minPrice)})` : ''}</span>`
-      : '';
-    const quickBuyBtn = showSupplierMeta
-      ? `<button type="button" class="sup-cat-meta-btn is-buy" onclick="_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})">+ ثبت خرید</button>`
-      : '';
     const hasRefs = typeof _packageTypeHasReferences === 'function' ? _packageTypeHasReferences(_db, pt.id) : (stat.count > 0);
     const isSelected = _supCatSelectedIds.has(String(pt.id));
     const img = typeof _pkgTypeImage === 'function' ? _pkgTypeImage(pt.image) : (pt.image || '');
@@ -1666,7 +1821,60 @@ async function _renderSuppliersCatalogTab(search) {
     const thumbInner = typeof _catalogItemThumbInnerHtml === 'function'
       ? _catalogItemThumbInnerHtml(pt)
       : (img ? `<img src="${escapeHtml(img)}" alt="" class="sup-cat-thumb-img">` : `<span class="sup-cat-thumb-letter">${escapeHtml(String(pt.label || '').trim().slice(0, 1) || '•')}</span>`);
+    entry.showKind = serviceCount > 0 && productCount > 0;
     if (!isOpen) return _supCatMiniRowHtml(entry, isSelected, thumbInner, img, mainCur);
+    const canEdit = !_teamAccessSession();
+    if (!canEdit || !_supCatEditIds.has(String(pt.id))) {
+      const isStock = pt.track_stock === true;
+      const fact = (label, value) => (value === '' || value == null ? null : `<div class="sup-cat-fact"><span>${label}</span><b>${value}</b></div>`);
+      const facts = stat.count || isStock ? [
+        ...(isStock ? [
+          fact('موجودی', `${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}`),
+          fact('فروش ۹۰ روز اخیر', stat.qty90 ? fa(_stockQty(stat.qty90)) : 'ندارد'),
+          canFinance && buyInfo ? fact('آخرین خرید', fmt(buyInfo.price)) : null,
+          entry.saleMarginPct != null ? fact('سود هر فروش', `${fa(Math.round(entry.saleMarginPct))}٪`) : null,
+        ] : []),
+        canFinance && price > 0 && stat.total > 0 ? fact('جمع فروش', _supMoneyShort(stat.total)) : null,
+        canFinance && stat.paid ? fact('میانگین هر فروش', _supMoneyShort(stat.total / stat.paid)) : null,
+        stat.count ? fact('این ماه', stat.month ? `${fa(stat.month)} فروش` : 'فروشی نبوده') : null,
+        stat.buyers?.size ? fact(escapeHtml(_entityWordPlain(true)), `${fa(stat.buyers.size)} نفر`) : null,
+      ].filter(Boolean).slice(0, 4) : [];
+      const notes = [
+        supInfo && showSupplierMeta ? `🏭 ${escapeHtml(supInfo.mostFrequent.name)}` : buySup ? `🏭 ${escapeHtml(buySup)}` : '',
+        canFinance && supInfo?.cheapest && String(supInfo.cheapest.supplierId) !== String(supInfo.mostFrequent.supplierId) ? `ارزان‌ترین: ${escapeHtml(supInfo.cheapest.name)} (${fmt(supInfo.cheapest.minPrice)})` : '',
+        pt.sku ? `کد: <bdi>${escapeHtml(pt.sku)}</bdi>` : '',
+        slowChip,
+      ].filter(Boolean);
+      const isGoods = kind === 'product' || isStock;
+      const buyAction = `_quickBuyForCatalogItem(${pt.id}, ${Number(supInfo?.defaultSupplierId || 0)})`;
+      const lost = isGoods && _canLogLostDemand();
+      const more = [
+        lost ? ['🙋 مشتری خواست، نداشتیم', `openLostDemandModal(${pt.id})`] : null,
+        isGoods && canEdit && _canBudgetPurchase() ? [`💡 تجربه فروش${pt.sale_notes?.length ? ` (${fa(pt.sale_notes.length)})` : ''}`, `openSaleNotes(${pt.id})`] : null,
+        isStock && canEdit ? ['± تعدیل موجودی', `openStockAdjustModal(${pt.id})`] : null,
+        isStock ? ['📜 کاردکس', `openStockKardexModal(${pt.id})`] : null,
+        !isStock && canEdit && kind === 'product' ? ['📦 پیگیری موجودی', `toggleStockTracking(${pt.id}, true)`] : null,
+        phCount ? [`🕒 تاریخچه قیمت (${fa(phCount)})`, `openServicePriceHistory(${pt.id})`] : null,
+        canEdit ? ['🖼 عکس و رنگ', `openCatalogItemMediaModal(${pt.id})`] : null,
+      ].filter(Boolean);
+      const del = canEdit && !hasRefs ? `<div class="row-menu-divider"></div><div class="row-menu-item danger" role="menuitem" onclick="_deleteCatalogItem(${pt.id})">🗑 حذف</div>` : '';
+      return `<div class="sup-cat-row sup-cat-mini is-open${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
+        ${_supCatHeadHtml(entry, true, isSelected, thumbInner, img, mainCur)}
+        <div class="sup-cat-view">
+          ${facts.length ? `<div class="sup-cat-facts">${facts.join('')}</div>` : ''}
+          ${notes.length ? `<div class="sup-cat-notes">${notes.join('<span aria-hidden="true">·</span>')}</div>` : ''}
+          <div class="sup-cat-view-actions">
+            ${_canSellCatalogItem() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCatalogSale(${pt.id})">+ فروش جدید</button>` : ''}
+            ${showSupplierMeta ? `<button type="button" class="btn btn-ghost btn-sm" onclick="${buyAction}">+ ثبت خرید</button>` : ''}
+            ${stat.buyers?.size ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openCatalogBuyers(${pt.id})">👥 ${escapeHtml(_entityWordPlain(true))}</button>` : ''}
+            ${canEdit ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_editSupCatRow(${pt.id})">✏️ ویرایش</button>` : ''}
+            ${more.length || del ? `<div class="row-menu"><button class="row-menu-btn" type="button" aria-label="کارهای بیشتر" aria-haspopup="menu" onclick="toggleRowMenu(event,'cat-menu-${pt.id}')">⋯</button>
+              <div class="row-menu-panel" id="cat-menu-${pt.id}" role="menu">${more.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}${del}</div></div>` : ''}
+          </div>
+          ${marginState.rowClass ? marginState.html : ''}
+        </div>
+      </div>`;
+    }
     return `<div class="service-price-row sup-cat-row${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
       <div class="sup-cat-lead">
         <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
@@ -1685,14 +1893,13 @@ async function _renderSuppliersCatalogTab(search) {
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
-        ${kindBadge}
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
         </span>
-        ${_stockBadgeHtml(pt)}${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${_stockToggleHtml(pt, kind)}${quickBuyBtn}${_lostDemandButtonHtml(pt, 'sup-cat-meta-btn')}${_saleNoteButtonHtml(pt)}
-        <button type="button" class="sup-cat-meta-btn sup-cat-toggle-close sup-cat-toggle" aria-expanded="true" onclick="_toggleSupCatRow(${pt.id})">بستن ▴</button>
+        ${!(price > 0) && canFinance && stat.lastPrice > 0 ? `<button type="button" class="sup-cat-meta-btn" onclick="useLastSalePrice(${pt.id}, ${stat.lastPrice})">آخرین فروش ${fmt(stat.lastPrice)} بود؛ همین قیمت ثبت شود</button>` : ''}
+        <button type="button" class="btn btn-primary btn-sm sup-cat-edit-done" onclick="_editSupCatRow(${pt.id}, false)">تمام</button>
       </div>
       ${marginState.html}
     </div>`;
@@ -1733,8 +1940,8 @@ async function _renderSuppliersCatalogTab(search) {
   </div>` : '';
 
   const sortOpts = [
-    ['default', 'مرتب‌سازی: پیش‌فرض'],
     ['top_sales', '🔥 پرفروش‌ترین'],
+    ['default', 'ترتیب ثبت'],
     ...(canFinance ? [['top_revenue', '💰 بیشترین درآمد']] : []),
     ...(lastBuys.size > 0 && canFinance ? [['lowest_margin', '⚠️ کمترین حاشیه سود']] : []),
     ['price_desc', '⬆️ گران‌ترین'],
@@ -1757,6 +1964,7 @@ async function _renderSuppliersCatalogTab(search) {
     ${typeof _migrationUndoBannerHtml === 'function' ? _migrationUndoBannerHtml() : ''}
     ${undoBannerHtml}
     ${kpiHtml}
+    ${_catalogKindPromptHtml()}
     ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('catalog') : ''}
     ${orphanSection}
     ${unsetMarginBanner}
@@ -3420,14 +3628,6 @@ function _stockBadgeHtml(pt) {
   return `<span class="stock-badge is-ok" title="موجودی">📦 ${fa(qty)} ${unit}</span>`;
 }
 
-function _stockToggleHtml(pt, kind) {
-  if (pt.track_stock === true) {
-    return `<button type="button" class="sup-cat-meta-btn" onclick="openStockAdjustModal(${pt.id})">± موجودی</button>`;
-  }
-  if (kind !== 'product') return '';
-  return `<button type="button" class="sup-cat-meta-btn" title="شمارش موجودی این کالا با هر خرید و فروش" onclick="toggleStockTracking(${pt.id}, true)">📦 پیگیری موجودی</button>`;
-}
-
 async function _stockAfterChange(message) {
   try { if (typeof _save === 'function') _save(true, { urgent: true }); } catch (e) { /* */ }
   PKG_TYPES = await window.api.packageTypes.getAll();
@@ -3778,7 +3978,7 @@ function _recentLostDemand() {
 }
 
 function _lostDemandButtonHtml(pt, cls) {
-  if (!_canLogLostDemand() || _pkgTypeItemKind(pt.item_kind) === 'service') return '';
+  if (!_canLogLostDemand() || !(pt.track_stock === true || _pkgTypeItemKind(pt.item_kind) === 'product')) return '';
   const count = _recentLostDemand().filter(row => String(row.type_id) === String(pt.id)).reduce((sum, row) => sum + Number(row.qty), 0);
   return `<button type="button" class="${cls}" onclick="openLostDemandModal(${Number(pt.id)})">🙋 نداشتیم${count ? ` (${fa(_stockQty(count))})` : ''}</button>`;
 }
@@ -3967,12 +4167,6 @@ function _saleNoteNextDates(when) {
     }
   }
   return '';
-}
-
-function _saleNoteButtonHtml(pt) {
-  if (_teamAccessSession() || !_canBudgetPurchase() || _pkgTypeItemKind(pt.item_kind) === 'service') return '';
-  const count = pt.sale_notes?.length || 0;
-  return `<button type="button" class="sup-cat-meta-btn" onclick="openSaleNotes(${Number(pt.id)})">💡 تجربه فروش${count ? ` (${fa(count)})` : ''}</button>`;
 }
 
 async function openSaleNotes(typeId) {

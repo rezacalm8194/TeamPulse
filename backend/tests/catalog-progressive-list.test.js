@@ -43,17 +43,37 @@ test('"all" selects every item of the filter, not only the rows on the page', ()
   assert.deepEqual([...ids], ['999'], 'a selection made under another filter is kept');
 });
 
-test('a closed row is short: no edit fields, escaped text, and a clear way to add a missing price', () => {
-  const row = new Function('escapeHtml', 'fmt', '_stockBadgeHtml', '_supCatNewIds', `${fn('_supCatMiniRowHtml')} return _supCatMiniRowHtml;`)(
-    v => String(v ?? '').replace(/</g, '&lt;'), String, () => '', ['7']);
-  const entry = { pt: { id: 7, label: '<b>قلم', category: 'الف' }, kind: 'product', price: 0, marginState: { rowClass: ' is-loss' } };
+const rowFns = () => new Function('escapeHtml', 'fmt', 'fa', '_stockBadgeHtml', '_supCatNewIds',
+  `${['_supMoneyShort', '_supDaysAgo', '_supCatSummaryParts', '_supCatHeadHtml', '_supCatMiniRowHtml'].map(fn).join('')} return { row: _supCatMiniRowHtml, money: _supMoneyShort, ago: _supDaysAgo };`)(
+  v => String(v ?? '').replace(/</g, '&lt;'), String, String, () => 'STOCK', ['7']);
+
+test('a closed row is a one-line summary: no edit fields, escaped text, no alarm for a missing price', () => {
+  const { row, money, ago } = rowFns();
+  const entry = { pt: { id: 7, label: '<b>قلم', category: 'الف' }, kind: 'service', price: 0, marginState: { rowClass: '' }, stat: { count: 25, total: 2517e6, lastDays: 3 } };
   const html = row(entry, false, '', '', 'تومان');
-  assert.doesNotMatch(html, /form-input|<select|<b>قلم/);
-  assert.match(html, /ثبت قیمت/);
-  assert.match(html, /زیر قیمت خرید/);
+  assert.doesNotMatch(html, /form-input|<select|<b>قلم|ثبت قیمت/);
+  assert.match(html, /25 فروش/);
+  assert.match(html, /آخرین: 3 روز پیش/);
+  assert.match(html, /2.5 میلیارد <small>جمع فروش/);
   assert.match(html, /تازه/);
-  assert.match(html, /_toggleSupCatRow\(7\)/);
-  assert.doesNotMatch(row({ ...entry, price: 500, marginState: { rowClass: '' } }, false, '', '', 'تومان'), /ثبت قیمت|زیر قیمت/);
+  assert.match(html, /aria-expanded="false" onclick="_toggleSupCatRow\(7\)/);
+  // پرسنلی که مبالغ مالی را نمی‌بیند جمع فروش را هم نمی‌بیند
+  assert.doesNotMatch(row({ ...entry, canFinance: false }, false, '', '', 'تومان'), /میلیارد/);
+  assert.match(row({ ...entry, stat: undefined }, false, '', '', 'تومان'), /هنوز فروشی ندارد[\s\S]*بدون قیمت/);
+  const goods = row({ ...entry, price: 500, pt: { ...entry.pt, track_stock: true }, saleMarginPct: 40.4, stat: { count: 9, qty90: 120, lastDays: 1 }, marginState: { rowClass: ' is-loss' } }, false, '', '', 'تومان');
+  assert.match(goods, /زیر قیمت خرید[\s\S]*STOCK[\s\S]*ماهی 40 فروش[\s\S]*سود 40٪[\s\S]*500 <small>تومان/);
+  assert.deepEqual([money(999000), money(100680000), money(2e9)], ['999000', '100.7 میلیون', '2 میلیارد']);
+  assert.deepEqual([0, 1, 29, 60, 400, null].map(ago), ['امروز', 'دیروز', '29 روز پیش', '2 ماه پیش', 'بیش از یک سال پیش', '']);
+});
+
+test('opening a row only reads; fields appear after the edit button, and only for the owner', () => {
+  const src = suppliersSrc.replace(/\r\n/g, '\n');
+  const view = src.slice(src.indexOf('const canEdit = !_teamAccessSession();\n    if (!canEdit || !_supCatEditIds'), src.indexOf('<div class="service-price-row sup-cat-row'));
+  assert.ok(view.length > 500);
+  assert.doesNotMatch(view, /form-input|_pkgUnitSelectHtml|_pkgItemKindSelectHtml/);
+  assert.match(view, /_editSupCatRow\(\$\{pt\.id\}\)/);
+  assert.match(view, /const lost = isGoods && _canLogLostDemand\(\)/);
+  assert.match(src, /function setCatalogKinds\(kind\) \{\n  if \(_teamAccessSession\(\)/);
 });
 
 test('a new item is pinned to the top and an old filter cannot hide it', () => {
