@@ -12,7 +12,13 @@ function assertTpAssetVersionsAligned(root) {
   const cacheSuffix = v.replace(/^tp/, '');
   assert.match(sw, new RegExp(`const CACHE = 'team-pulse-static-v${cacheSuffix}'`));
   assert.match(html, new RegExp(`/app\\.js\\?v=${v}`));
-  assert.match(html, new RegExp(`/app\\.css\\?v=${v}`));
+  // هر فایل نسخه خودش را دارد و در app.js، app.html و sw.js یکی است.
+  const files = require('../../scripts/bump-asset-version.js').fileVersions();
+  const listed = Object.fromEntries([...app.match(/^const TP_FILE_V = \{(.*)\};/m)[1].matchAll(/'([^']+)':'(tp[a-f0-9]{10})'/g)].map(x => [x[1], x[2]]));
+  assert.deepEqual(listed, files, 'run node scripts/bump-asset-version.js');
+  Object.entries(files).forEach(([name, fileV]) => assert.ok(sw.includes(`'/${name}?v=${fileV}'`), name));
+  assert.ok(sw.includes(`'/app.js?v=${v}'`));
+  for (const name of ['app.css', 'app-allocations.js', 'tp-inline-bind.js']) assert.ok(html.includes(`/${name}?v=${files[name]}`), name);
   assert.match(html, /Vazirmatn-Regular\.woff2\?v=tp402/);
   // نشانی ثبت service worker عمداً ثابت است: مرورگر خود فایل را مقایسه می‌کند و با عوض شدن CACHE به‌روز می‌شود.
   assert.match(app, /const TP_SERVICE_WORKER_URL = '\/sw\.js\?v=team-pulse-static-v\d+'/);

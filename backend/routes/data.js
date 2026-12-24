@@ -90,6 +90,7 @@ const { trimTodosForClient, trimTodoHistoryForClient, trimDocumentTodosForClient
 const {
   ensureTodoStoreSchema,
   todoState,
+  todoRowHashes,
   loadAllTodos,
   loadTodosByIds,
   loadTodosPage,
@@ -118,7 +119,43 @@ const {
   SCALARS_PART,
   writeWorkspaceDocumentAsync,
   deleteWorkspaceDocument,
+  loadTodoViewKey,
 } = require('../utils/documentStore');
+
+// What a save changed in the task list. The device that saved applies these rows and keeps its list,
+// instead of downloading all of it after every tick. The rows are compared with the stored ones, so a
+// change written by anyone else in between is in the answer too.
+function todoKeyFor(req, targetId, workspaceId, storageKey) {
+  const base = loadTodoViewKey(db, storageKey);
+  if (!base || req.user.id === targetId) return base;
+  const grant = db.prepare(`SELECT permissions, staff_id, status FROM team_access_grants
+    WHERE owner_account_id=? AND workspace_id=? AND member_email=?`)
+    .get(targetId, workspaceId, String(req.user.email || '').trim().toLowerCase());
+  return base + '.' + createHash('sha256').update(JSON.stringify(grant || null)).digest('hex').slice(0, 12);
+}
+function beginTodoSync(req, targetId, workspaceId, storageKey) {
+  return { from: todoKeyFor(req, targetId, workspaceId, storageKey), rows: todoRowHashes(db, storageKey) };
+}
+// undefined = no shortcut; the device downloads its list again, as before.
+function finishTodoSync(req, targetId, workspaceId, storageKey, before, sentIds = []) {
+  const to = todoKeyFor(req, targetId, workspaceId, storageKey);
+  const scope = key => key.slice(key.indexOf('.')); // staff, team list and access: what this person may see
+  if (!before?.from || !to || scope(before.from) !== scope(to)) return undefined;
+  const after = todoRowHashes(db, storageKey);
+  // Rows the device sent come back even when unchanged: the server may have refused part of them.
+  const sent = [...new Set(sentIds.map(String))];
+  if (sent.some(id => !after.has(id))) return undefined;
+  const ids = [...new Set([...sent, ...[...after.keys()].filter(id => after.get(id) !== before.rows.get(id))])];
+  if (ids.length > 60) return undefined;
+  let todos = loadTodosByIds(db, storageKey, ids);
+  const grant = getTeamGrant(req, targetId, workspaceId);
+  if (grant) todos = todos.map(teamTodoView(grant, storageKey)).filter(Boolean);
+  return { from: before.from, to, todos: trimTodosForClient(todos), deleted_ids: [...before.rows.keys()].filter(id => !after.has(id)) };
+}
+function teamTodoView(grant, storageKey) {
+  const ownStaffIds = ownStaffIdsForGrant(loadDocumentParts(db, storageKey, ['staff']).data, grant);
+  return todo => todoForTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds, teamTodoCategoriesForGrant(grant));
+}
 
 function dataEtag(serialized) {
   return createHash('sha256').update(String(serialized || '')).digest('hex');
@@ -718,6 +755,7 @@ async function persistWorkspaceDocumentLocked(req, res, {
 
   let todoChanges = [];
   let savedEtag = null;
+  const todoSyncBefore = patched ? beginTodoSync(req, req.params.accountId, workspace.workspaceId, storageKey) : null;
   // The client is saving on top of a version that belongs to ANOTHER
   // account's document: its memory holds someone else's data (e.g. a teammate
   // leaving the employer's account while a save was still queued). Refuse
@@ -893,6 +931,8 @@ async function persistWorkspaceDocumentLocked(req, res, {
     etag: savedEtag,
     todo_id_high_water: getTodoHighWater(db, storageKey),
     patched,
+    todo_sync: todoSyncBefore ? finishTodoSync(req, req.params.accountId, workspace.workspaceId, storageKey, todoSyncBefore,
+      (req.body?.collections?.todos?.upsert || []).map(todo => todo?.id).filter(id => id != null)) : undefined,
   });
 }
 
@@ -1079,11 +1119,10 @@ router.get('/:accountId/todos', auth, async (req, res) => {
     let filter = null;
     let view = todo => todo;
     if (grant) {
-      const staffData = (await loadDocumentPartsAsync(db, workspace.storageKey, ['staff'])).data;
-      const ownStaffIds = ownStaffIdsForGrant(staffData, grant);
-      view = todo => todoForTeamMember(todo, grant.email, grant.permissions || [], ownStaffIds, teamTodoCategoriesForGrant(grant));
+      view = teamTodoView(grant, workspace.storageKey);
       filter = todo => !!view(todo);
     }
+    const todoKey = todoKeyFor(req, targetId, workspace.workspaceId, workspace.storageKey); // before the rows: a write in between makes the list stale, never wrongly current
     const page = loadTodosPage(db, workspace.storageKey, {
       limit: req.query.limit,
       cursor: req.query.cursor,
@@ -1097,6 +1136,7 @@ router.get('/:accountId/todos', auth, async (req, res) => {
       // Tells the client this server unions todo history on write, so it may
       // keep only recent history locally too.
       todo_history_days: TODO_HISTORY_SEND_DAYS,
+      todo_key: todoKey,
       ...(grant ? {} : { total: countTodos(db, workspace.storageKey, !!archived) }),
       todo_id_high_water: getTodoHighWater(db, workspace.storageKey),
       deleted_ids: [...deletedTodoIdSet(scalarParts.data || {}, {})],
@@ -1233,6 +1273,7 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
         try { previousData = JSON.parse(meta.serialized); }
         catch { return res.status(500).json({ error: 'invalid_server_data' }); }
       }
+      const todoSyncBefore = beginTodoSync(req, targetId, workspace.workspaceId, storageKey);
       const currentEtag = meta.etag;
       const baseEtag = req.body?.base_etag || null;
       const previousTodos = Array.isArray(previousData.todos) ? previousData.todos : [];
@@ -1397,6 +1438,8 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
           return { id, updated_at, gcal_delivery, gcal_event_id, gcal_calendar_id, gcal_updated, gcal_insert_key };
         }).filter(Boolean) : undefined,
         server_changed: !baseEtag || baseEtag !== currentEtag,
+        todo_sync: finishTodoSync(req, targetId, workspace.workspaceId, storageKey, todoSyncBefore,
+          operation === 'delete' ? [] : incomingTodos.map(todo => todo.id)),
         // ۱۴۰۵/۰۹/۲۰: نتیجه‌ی ثبت در Google Calendar صاحب حساب، تا هم‌تیمی بداند ثبت شد یا چرا نشد
         gcal: gcalResult ? { pushed: gcalResult.pushed, failed: gcalResult.failed, skipped: gcalResult.skipped, error: gcalResult.error || null } : undefined,
       });
@@ -1632,6 +1675,7 @@ router.get('/:accountId/status', auth, async (req, res) => {
     res.json({
       etag: meta?.etag || null,
       part_hashes: partHashes,
+      todo_key: partHashes ? todoKeyFor(req, targetId, workspace.workspaceId, workspace.storageKey) : null,
       server_time: Date.now(),
       updated_at: meta?.updated_at || null,
       todo_id_high_water: getTodoHighWater(db, workspace.storageKey),

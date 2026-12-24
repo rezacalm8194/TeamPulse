@@ -277,7 +277,7 @@ test('phones adopt a newer imported server document instead of keeping a partial
   assert.doesNotMatch(appSource, /remoteDocumentChanged && includeKeys && !lightweightRebase[\s\S]{0,160}return _loadFromServerImpl\(\)/);
   assert.match(appSource, /if \(hydratedTodos\) _db\.todos = hydratedTodos/);
   assert.match(appSource, /function _resolveIncomingTodo\(/);
-  assert.match(appSource, /!_localCollectionsLagServer\(status\) && !_businessPagesStaleForServerEtag\(status\.etag, status\.part_hashes\)\s*&& !_todoPagesStaleForServerEtag\(status\.etag\)/);
+  assert.match(appSource, /!_localCollectionsLagServer\(status\) && !_businessPagesStaleForServerEtag\(status\.etag, status\.part_hashes\)\s*&& !_todoPagesStaleForServerEtag\(status\.etag, status\.todo_key\)/);
   assert.match(appSource, /if \(status\.etag && status\.etag !== knownEtag\) return true/);
   assert.match(appSource, /function _localCollectionsLagServer\(/);
   assert.match(appSource, /function _serverStatusRequiresHydration\(/);

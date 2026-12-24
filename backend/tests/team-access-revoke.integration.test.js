@@ -77,6 +77,16 @@ test('a removed teammate stays removed until invited again', async t => {
   // یا با ثبت دوباره مجوز از طرف مدیر
   assert.equal((await call(owner, 'POST', '/api/auth/team-invite/grant', { inviteId: 'tm_2', email: 'staff@example.test', permissions: ['todolist'] })).status, 200);
   assert.equal(await resolve('tm_2'), 200);
+  // دستگاهی که هنوز شناسه دعوت قبلی را دارد، ولی دسترسی همین ایمیل فعال است: نباید بیرون انداخته شود
+  const grant = () => db.prepare("SELECT status, invite_id FROM team_access_grants WHERE member_email='staff@example.test'").get();
+  assert.equal(await resolve('tm_1'), 200, 'an old invite id on the phone is not a revoked access');
+  assert.deepEqual(grant(), { status: 'active', invite_id: 'tm_2' }, 'the old id must not replace the current invite');
+  assert.equal(await read(), 200);
+  // و بعد از حذف واقعی، نه شناسه قدیمی کار می‌کند نه شناسه فعلی
+  assert.equal((await call(owner, 'DELETE', '/api/auth/team-invite/grant', { email: 'staff@example.test' })).status, 200);
+  assert.equal(await resolve('tm_1'), 403);
+  assert.equal(await resolve('tm_2'), 403);
+  assert.equal(grant().status, 'revoked');
 });
 
 test('removing the last teammate is an explicit delete, and a revoked device drops the owner data', () => {

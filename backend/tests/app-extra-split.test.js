@@ -27,7 +27,7 @@ test('startup bundle defers sessions/finance/todos page parse', () => {
 
 test('startup bundle defers dashboard/staff/knowledge/tutorial parse', () => {
   assert.match(appSource, /function _tpEnsureExtra\(/);
-  assert.match(appSource, /\/app-extra\.js\?v=/);
+  assert.match(appSource, /_tpFileUrl\('app-extra\.js'\)/);
   assert.doesNotMatch(appSource, /async function renderDashboard\(/);
   assert.doesNotMatch(appSource, /async function renderStaff\(/);
   assert.doesNotMatch(appSource, /async function renderInstructions\(/);

@@ -221,6 +221,14 @@ function loadPartHashes(db, accountId) {
   return hashes;
 }
 
+// Everything the task list of a device depends on: the tasks, plus the staff and team lists that decide
+// what a teammate may see. Same key = the list the device already has is still current.
+function loadTodoViewKey(db, accountId) {
+  if (!hasDocumentParts(db, accountId)) return null;
+  const hashes = loadPartHashes(db, accountId);
+  return hashes.todos ? ['todos', 'staff', 'team_members'].map(key => String(hashes[key] || '').slice(0, 20)).join('.') : null;
+}
+
 function hasDocumentParts(db, accountId) {
   ensureDocumentStoreSchema(db);
   return !!db.prepare(
@@ -614,6 +622,7 @@ module.exports = {
   assembleDocument,
   ensureDocumentStoreSchema,
   loadPartHashes,
+  loadTodoViewKey,
   hasDocumentParts,
   loadWorkspaceMeta,
   loadWorkspaceMetaAsync,

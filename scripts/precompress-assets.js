@@ -16,6 +16,8 @@ const TARGETS = [
   'app-sessions.js',
   'app-finance.js',
   'app-todos.js',
+  'app-suppliers.js',
+  'app-partylinks.js',
   'app.css',
   'app-allocations.js',
   'app-banksms.js',
