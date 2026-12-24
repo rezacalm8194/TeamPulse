@@ -152,6 +152,13 @@ test('undo days later keeps what the user did meanwhile', () => {
   assert.deepEqual([1, 2, 3, 4].map(id => c._partyImportUsedAfter(db, id, batch)), [false, false, true, true]);
 });
 
+test('the goods step is done only after a real import, not after tracking one item by hand', () => {
+  const steps = db => new Function('_db', fn(finance, '_migrationSteps') + 'return _migrationSteps();')(db);
+  assert.equal(steps({ package_types: [{ id: 1, track_stock: true }], stock_moves: [{ reason: 'opening' }] }).catalog, false);
+  assert.equal(steps({ package_types: [{ id: 1 }], stock_moves: [{ ref_type: 'excel_import' }] }).catalog, true);
+  assert.equal(steps({ package_types: [{ id: 1, import_batch: 'imp1' }] }).catalog, true);
+});
+
 test('nothing is saved while the money unit is unknown', () => {
   assert.match(fn(finance, 'applyServicesImport'), /if \(_svcImportNeedsMoney\(\)\)[^\n]*return; \}/);
   assert.match(fn(finance, 'applyPartyImport'), /!_partyImportFile\?\.money && \(t\.debit \|\| t\.credit\)\) \{[\s\S]{0,300}?return;/);

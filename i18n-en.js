@@ -1452,7 +1452,7 @@
     "مشاور قیمت‌گذاری AI": "AI pricing advisor",
     "افزایش تمدیدها": "Renewal price increase",
     "اکسل و اشتراک": "Excel & sharing",
-    "انتقال از هلو و اکسل": "Import from Holoo & Excel",
+    "انتقال از نرم‌افزار قبلی": "Move from your previous software",
     "اشتراک لیست قیمت": "Share price list",
     "دانلود اکسل": "Download Excel",
     "آپدیت / ورود اکسل": "Update / import Excel",
