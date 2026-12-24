@@ -9517,12 +9517,31 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
   padding-block: 1px; padding-inline: 7px; border-radius: 999px;
   font-size: 11px; font-weight: 600; line-height: 1.6; white-space: nowrap;
 }
+.stock-shortage { border: 1px dashed var(--border2); border-radius: 8px; background: transparent; color: var(--text2); font: inherit; font-size: 11.5px; padding-block: 4px; padding-inline: 8px; margin-inline-start: 6px; cursor: pointer; }
+.stock-shortage.is-done { border: 0; color: var(--green); cursor: default; }
+.lost-demand-form { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: 10px; margin-block-end: 12px; }
+.lost-demand-form .form-group { margin: 0; min-inline-size: 0; }
+.lost-demand-note { grid-column: 1 / -1; }
+.sale-note-form { grid-template-columns: minmax(0, 1fr) 110px; margin-block-start: 10px; }
+.sale-note-group { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text2); }
+.lost-demand-title { margin-block: 0 8px; font-size: 13px; }
 .stock-hint.is-ok { color: var(--green); background: rgba(62,207,142,.1); }
 .stock-hint.is-low { color: var(--amber); background: rgba(251,191,36,.12); }
 .stock-hint.is-out { color: var(--red); background: rgba(248,113,113,.12); }
 .invoice-line-stock { margin-block: 4px 2px; }
 .invoice-lookup-list [role="option"] .stock-hint { margin-inline-start: auto; }
+.np-svc-row { flex-shrink: 0; }
 .np-svc-stock { display: inline-flex; margin-inline-start: 6px; }
+.np-svc-row:has(.stock-shortage) .pkg-check { flex-wrap: wrap; }
+.np-svc-stock:has(.stock-shortage) { flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: 0; }
+@media (max-width: 768px) {
+  /* نشانگر موجودی نباید نام کالا را از ردیف بیرون بیندازد: نام یک خط، موجودی زیرش، تعداد و مبلغ بعد از آن */
+  .np-svc-list { max-block-size: 320px; }
+  .np-svc-row:has(.np-svc-stock) { flex-shrink: 0; padding-block: 4px; border-block-end-color: var(--border); }
+  .np-svc-row:has(.np-svc-stock) .pkg-check { flex: 1 1 100%; flex-wrap: wrap; }
+  .np-svc-row:has(.np-svc-stock) .np-svc-name { flex: 1 1 0; }
+  .np-svc-stock { flex: 1 1 100%; flex-wrap: wrap; gap: 4px; margin-inline-start: 0; }
+}
 .svc-opening-box {
   display: flex; align-items: flex-start; gap: 8px; margin-block-start: 10px;
   padding-block: 8px; padding-inline: 10px; border-radius: 10px;

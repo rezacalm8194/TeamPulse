@@ -229,6 +229,8 @@ const TEAM_COLLECTION_WRITE_PERMISSIONS = Object.freeze({
   payments: ['payments', 'families'],
   wallet_tx: ['payments', 'families'],
   reminders: ['payments', 'families', 'reminders'],
+  // «مشتری خواست، نداشتیم»: whoever sells or sees the catalog may note it.
+  lost_demand: ['payments', 'families', 'students', 'suppliers'],
 });
 // Which team permissions may READ each business collection (and the matching
 // document parts). Anything not listed here is owner-only for teammates.
@@ -256,6 +258,7 @@ const TEAM_COLLECTION_READ_PERMISSIONS = Object.freeze({
   stock_moves: ['suppliers', 'dashboard'],
   // Imported monthly quantities per product; used only by «خرید با بودجه».
   sales_history: CUSTOMER_FINANCE_READ,
+  lost_demand: ['payments', 'families', 'students', 'suppliers', 'dashboard'],
   instructions: ['instructions'],
   goal_achievements: ['goals'],
   habit_logs: ['habits'],

@@ -187,6 +187,21 @@ test('staff sales change stock once; owner edits and voids stay correct', async 
     assert.equal(read().package_types[0].price, 250);
   });
 
+  await t.test('stock changed by the owner reaches staff, although the product row keeps its old edit time', async () => {
+    const etag = async () => (await call('owner', '/status', 'GET')).body.etag;
+    const seen = async () => (await call('seller', '?include=package_types', 'GET')).body.data.package_types[0];
+    const edited = { ...read().package_types[0], updated_at: '2026-12-22T00:00:00.000Z' }; // پیگیری را روشن کرده
+    assert.equal((await save('owner', { package_types: { upsert: [edited] } }, undefined, await etag())).status, 200);
+    const move = (id, delta) => ({ id, type_id: 1, delta, reason: 'purchase', ref_type: 'purchase', ref_id: id, created_at: new Date().toISOString() });
+    assert.equal((await save('owner', { stock_moves: { upsert: [move('p1', 4)] }, package_types: { upsert: [{ ...edited, stock_qty: 11 }] } }, undefined, await etag())).status, 200);
+    assert.equal((await seen()).stock_qty, 11);
+    // گوشی عقب‌مانده قیمت را عوض می‌کند و عدد موجودی قدیمی را هم همراهش می‌فرستد
+    assert.equal((await save('owner', { package_types: { upsert: [{ ...edited, price: 300, stock_qty: 2, updated_at: '2026-12-23T00:00:00.000Z' }] } }, undefined, await etag())).status, 200);
+    assert.deepEqual([(await seen()).stock_qty, (await seen()).price], [11, 300]);
+    assert.equal((await save('owner', { stock_moves: { upsert: [move('p2', -4)] } }, undefined, await etag())).status, 200);
+    assert.deepEqual(stock(), [7, 15]);
+  });
+
   await t.test('whole-document save from a teammate also counts', async () => {
     const seen = (await call('seller', '', 'GET')).body.data;
     assert.deepEqual(seen.stock_moves || [], []);

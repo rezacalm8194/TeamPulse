@@ -134,13 +134,13 @@ test('a new part reaches the server: it is marked loaded only when the server re
   const run = async available => {
     const window = { _tpLoadedParts: new Set(['staff']), _tpAvailableParts: new Set(available) };
     const local = vm.createContext({ window, _ensureDocumentParts: async () => true, _persistPartLoadState() {}, _tpPartLoaded: key => window._tpLoadedParts.has(key) });
-    vm.runInContext(extract(app, '_ensureSalesHistory'), local);
-    return local._ensureSalesHistory();
+    vm.runInContext(extract(app, '_ensureOptionalPart'), local);
+    return local._ensureOptionalPart('sales_history');
   };
   assert.equal(await run(['staff']), true);
   assert.equal(await run(['staff', 'sales_history']), false); // هست ولی نرسیده: نباید خالی فرض شود
-  assert.match(app, /'package_types','staff_roles','sales_history',\n/);
-  assert.match(app, /'case_forms','todos','sales_history',\n/);
+  assert.match(app, /'package_types','staff_roles','lost_demand','sales_history',\n/);
+  assert.match(app, /'case_forms','todos','lost_demand','sales_history',\n/);
   const importer = finance.slice(finance.indexOf('const SALES_HISTORY_FIELDS'), finance.indexOf('const PARTY_IMPORT_FIELDS'));
   assert.doesNotMatch(importer, /_db\.(packages|payments|invoices|stock_moves)\b|_recordStockMove/);
 });
