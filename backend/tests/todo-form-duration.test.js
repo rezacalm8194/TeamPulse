@@ -181,3 +181,31 @@ test('the duration box counts when the time is not in the text: time box, free s
   vm.runInContext(`{ const _quickTodoFormsForSave = () => forms; ${save} }`, c);
   assert.equal(c.quickItems[0].durationMin, 60);
 });
+
+test('duration row: text, box and form agree, and the last choice of the user wins', () => {
+  const { c, el } = load();
+  const opts = { todayJalali: '۱۴۰۵/۱۰/۰۴', dateJalali: '۱۴۰۵/۱۰/۰۴', durationMin: 30 };
+  el['todo-time'].value = '10:00';
+  const [spoken] = c._parseQuickTodos('تماس با علی ۶۰ دقیقه', opts);
+  assert.equal(spoken.durationText, 60);
+  assert.equal(c._tpQuickApplyOverrides([spoken], false)[0].durationMin, 60); // ساعت از کادر، مدت از متن
+  const ranged = c._parseQuickTodos('جلسه ساعت ۱۴ تا ۱۶', opts);
+  c._quickTodoShowDuration(c._tpQuickApplyOverrides(ranged, false));
+  assert.equal(el['todo-duration'].value, '120'); // کادر همان را نشان می‌دهد
+  assert.equal(c._quickTodoBoxMinutes(), 30); // پیش‌فرض خود کادر گم نشده
+  c._quickTodoShowDuration([]);
+  assert.equal(el['todo-duration'].value, '30');
+  c._quickTodoShowDuration(c._tpQuickApplyOverrides(ranged, false));
+  Object.assign(el['todo-duration'], { value: '90' });
+  Object.assign(el['todo-duration'].dataset, { quickTodoManual: '1' });
+  delete el['todo-duration'].dataset.quickTodoDefault;
+  const [picked] = c._tpQuickApplyOverrides(ranged, false);
+  assert.deepEqual([picked.durationMin, picked.durationManual], [90, true]);
+  c._quickTodoShowDuration(c._tpQuickApplyOverrides(c._parseQuickTodos('جلسه ساعت ۱۴ تا ۱۷', opts), false));
+  assert.equal(c._tpQuickApplyOverrides(c._parseQuickTodos('جلسه ساعت ۱۴ تا ۱۷', opts), false)[0].durationMin, 180); // متن تازه‌تر
+});
+
+test('the duration box appears once per window, beside date and time', () => {
+  assert.equal((todos.match(/id="todo-duration"/g) || []).length, 1);
+  assert.equal((todos.match(/\$\{_todoDurationRowHtml\(/g) || []).length, 2);
+});

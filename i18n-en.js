@@ -2553,7 +2553,6 @@
     "مسئول انجام": "Responsible",
     "سطح دسترسی": "Access level",
     "افزودن توضیحات": "Add notes",
-    "مدت انجام": "Duration",
     "دقیقه": "minutes",
     "گزارش لازم نیست • بدون تأیید مدیر • بدون فایل": "No report needed • no manager approval • no file",
     "گزارش انجام کار": "Completion report",
