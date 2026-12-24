@@ -13080,9 +13080,9 @@ function _financeImportBalanceRows(matrix, columns, rial, defaultRole, existingS
   }
   const hasOpening = (sid, kind) => {
     const key = String(sid);
-    if (kind === 'client_debit') return (existingPackages || []).some(p => p.opening_balance && String(p.student_id) === key);
+    if (kind === 'client_debit') return (existingPackages || []).some(p => p.opening_balance && !p.opening_cheques && String(p.student_id) === key);
     if (kind === 'client_credit') return (existingWalletTx || []).some(t => t.opening_balance && String(t.student_id) === key);
-    return (existingPurchases || []).some(p => p.opening_balance && String(p.supplier_id) === key);
+    return (existingPurchases || []).some(p => p.opening_balance && !p.opening_cheques && String(p.supplier_id) === key);
   };
   const seenKeys = new Set();
   return matrix.map((cells, index) => {
@@ -13269,7 +13269,26 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
   });
 }
 
-function _financeImportBuildChequeRecords(chosenRows, todayStr) {
+// نرم‌افزارهای حسابداری با گرفتن چک، مانده شخص را همان روز کم می‌کنند؛ تیم‌پالس بعد از وصول.
+// پس مبلغ چک باید به مانده برگردد تا با وصول، دو بار کم نشود.
+function _financeImportChequeOffsets(chosenRows, todayStr) {
+  const sums = new Map();
+  for (const { row } of chosenRows) {
+    if (!row.matched_id) continue;
+    const key = row.direction + ':' + row.matched_id;
+    const entry = sums.get(key) || { student_id: row.matched_id, out: row.direction === 'out', count: 0, amount: 0 };
+    entry.count++;
+    entry.amount += row.amount;
+    sums.set(key, entry);
+  }
+  return [...sums.values()].map(({ student_id, out, count, amount }) => ({
+    student_id, asSupplier: out, debit: out ? 0 : amount, credit: out ? amount : 0, date_jalali: todayStr,
+    opening_cheques: true, type_label: 'چک‌های وصول‌نشده (مانده اول دوره)',
+    note: 'مبلغ ' + fa(count) + ' چک وصول‌نشده که در نرم‌افزار قبلی از مانده کم شده بود؛ با وصول هر چک تسویه می‌شود',
+  }));
+}
+
+function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false) {
   const expenses = [], payments = [];
   for (const { row } of chosenRows) {
     const cheque = {
@@ -13317,7 +13336,8 @@ function _financeImportBuildChequeRecords(chosenRows, todayStr) {
       });
     }
   }
-  return { expenses, payments };
+  const openings = offset ? _financeImportChequeOffsets(chosenRows, todayStr) : [];
+  return openings.length ? { expenses, payments, openings } : { expenses, payments };
 }
 
 function _financeImportDate(value) {
@@ -13517,8 +13537,9 @@ function _financeImportCommit(db, records, accountId, batchId, currency, nextId,
           payment_due_date: '',
           note: op.note,
           public_note: '',
-          type_label: 'مانده اول دوره',
+          type_label: op.type_label || 'مانده اول دوره',
           opening_balance: true,
+          ...(op.opening_cheques ? { opening_cheques: true } : {}),
           import_batch_id: batchId,
           import_source: 'excel_finance',
           created_at: now,
@@ -13557,6 +13578,7 @@ function _financeImportCommit(db, records, accountId, batchId, currency, nextId,
           note: op.note,
           status: 'registered',
           opening_balance: true,
+          ...(op.opening_cheques ? { opening_cheques: true } : {}),
           import_batch_id: batchId,
           import_source: 'excel_finance',
           created_at: now,
@@ -13650,15 +13672,31 @@ const _financeImportBusy = new Set();
 
 function _financeImportSessionBatch(scope, batch) {
   const key = 'teampulse_finance_import:' + scope;
-  if (batch === undefined) {
-    if (_financeImportLastBatch.has(scope)) return _financeImportLastBatch.get(scope);
-    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+  if (!_financeImportLastBatch.has(scope)) {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch { /* storage-disabled tab */ }
+    _financeImportLastBatch.set(scope, Array.isArray(saved) ? saved : []);
   }
-  _financeImportLastBatch.set(scope, batch);
+  // تا ۳ روز و چند ورود پشت هم؛ «برگرداندن» هر بار آخری را برمی‌گرداند.
+  const list = _financeImportLastBatch.get(scope).filter(item => item?.batchId && Date.now() - Number(item.at) < IMPORT_UNDO_MS);
+  if (batch === undefined) return list.at(-1) || null;
+  if (batch) list.push({ at: Date.now(), ...batch });
+  else list.pop();
+  const kept = list.slice(-10);
+  _financeImportLastBatch.set(scope, kept);
   try {
-    if (batch) sessionStorage.setItem(key, JSON.stringify(batch));
-    else sessionStorage.removeItem(key);
-  } catch { /* The in-memory batch covers storage-disabled tabs. */ }
+    if (kept.length) localStorage.setItem(key, JSON.stringify(kept));
+    else localStorage.removeItem(key);
+  } catch { /* The in-memory list covers storage-disabled tabs. */ }
+}
+
+// چیزی که بعد از ورود عوض شده (چک وصول یا واگذار شده، پرداخت روی مانده) نباید با برگرداندن گم شود.
+function _financeImportTouched(db, batchId) {
+  const mine = row => row?.import_batch_id === batchId && row.import_source === 'excel_finance';
+  const cheques = [...(db.payments || []), ...(db.expenses || [])].filter(row => mine(row) && row.cheque
+    && (Number(row.cheque.status) !== 0 || row.cheque.handed_off)).length;
+  const openings = new Set((db.packages || []).filter(mine).map(row => String(row.id)));
+  return cheques + (db.payments || []).filter(row => row && !mine(row) && row.package_id != null && openings.has(String(row.package_id))).length;
 }
 
 function _financeImportUndoBanner() {
@@ -13674,6 +13712,17 @@ async function undoLastFinanceImport() {
   const { batchId, ids } = batch;
   if (!await tpConfirm('همه رکوردهای آخرین ورود مالی حذف شوند؟')) return;
   if (!_canImportFinance() || scope !== _financeImportScope() || _financeImportSessionBatch(scope)?.batchId !== batchId) return;
+  const needed = ['students', 'packages', 'purchases', 'payments', 'expenses', 'wallet_tx', 'invoices', 'sessions', 'reminders'];
+  try { await _ensureCompleteBusinessParts(needed); } catch { /* checked below */ }
+  if (_sbUser && !needed.every(_businessPartCompleteAndFresh)) {
+    showToast('برای برگرداندن باید به اینترنت وصل باشی تا همه سابقه بررسی شود', 'error');
+    return;
+  }
+  const touched = _financeImportTouched(_db, batchId);
+  if (touched) {
+    showToast(fa(touched) + ' مورد از این ورود بعداً وصول، واگذار یا پرداخت شده؛ برای حفظ حساب‌ها یکجا برنمی‌گردد. همان موارد را جداگانه اصلاح کن.', 'error');
+    return;
+  }
   _writeDurableBusinessDeltaQueue(_readDurableBusinessDeltaQueue().filter(entry =>
     entry.operation !== 'upsert' || entry.item?.import_batch_id !== batchId ||
     entry.item?.import_source !== 'excel_finance'));
@@ -13761,8 +13810,9 @@ async function _downloadFinanceBalanceTemplate() {
   }
 }
 
-async function openFinanceImportModal(tab = 'expenses') {
+async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   if (!_canImportFinance()) return;
+  window._tpMigWizardOpen = !!fromWizard;
   const scope = _financeImportScope();
   const fmtTotal = value => fmt(value) + ' ' + _curLabel();
   const button = (label, action, cls = 'btn-ghost') => '<button type="button" class="btn btn-sm ' + cls + '" data-action="' + action + '">' + label + '</button>';
@@ -13773,7 +13823,7 @@ async function openFinanceImportModal(tab = 'expenses') {
     balances: { name: 'نام / طرف حساب', lname: 'نام خانوادگی', phone: 'موبایل', role: 'نقش', debit: 'مانده بدهکار', credit: 'مانده بستانکار', balance: 'مانده (با علامت)', note: 'توضیحات' },
   };
   const fileTabs = ['expenses', 'income', 'cheques', 'balances'];
-  const tabState = Object.fromEntries(fileTabs.map(k => [k, { sheets: [], matrix: [], headers: [], columns: {}, rows: [], selected: new Set() }]));
+  const tabState = Object.fromEntries(fileTabs.map(k => [k, { sheets: [], matrix: [], headers: [], columns: {}, rows: [], selected: new Set(), money: '' }]));
   const fileRequests = { expenses: 0, monthly: 0, income: 0, cheques: 0, balances: 0 };
   const loadingFiles = new Set();
   const dataReady = { expenses: false, payments: false, balances: false };
@@ -13816,7 +13866,11 @@ async function openFinanceImportModal(tab = 'expenses') {
       '<label class="finance-import-check"><input type="checkbox" data-create-customers> ساخت مشتری جدید برای نام‌های ناشناخته (پیش‌فرض خاموش تا فهرست مشتریان شلوغ نشود)</label>') +
     filePanelHtml('cheques', 'فایل چک‌های باز', 'template-cheques', '⬇ فایل نمونه چک‌ها',
       '<th>انتخاب</th><th>سررسید</th><th>مبلغ</th><th>نوع</th><th>طرف حساب</th><th>شناسه/شماره</th><th>بانک</th><th>وضعیت</th>',
-      '<label>جهت پیش‌فرض چک‌ها (در صورت نبود ستون نوع) <select class="form-select" data-cheque-dir><option value="in">چک دریافتی (از مشتری)</option><option value="out">چک پرداختی (به تأمین‌کننده)</option></select></label>') +
+      '<label>جهت پیش‌فرض چک‌ها (در صورت نبود ستون نوع) <select class="form-select" data-cheque-dir><option value="in">چک دریافتی (از مشتری)</option><option value="out">چک پرداختی (به تأمین‌کننده)</option></select></label>' +
+      '<label class="finance-import-offset">این چک‌ها از کجا آمده‌اند؟ <select class="form-select" data-cheque-offset>' +
+      (fromWizard ? '' : '<option value="">انتخاب کن…</option>') +
+      '<option value="yes">از نرم‌افزار قبلی؛ آنجا از مانده اشخاص کم شده‌اند</option>' +
+      '<option value="no">فروش یا خرید همین چک‌ها در تیم‌پالس ثبت شده</option></select></label>') +
     filePanelHtml('balances', 'فایل بدهکاران و بستانکاران', 'template-balances', '⬇ فایل نمونه بدهکاران/بستانکاران',
       '<th>انتخاب</th><th>نام</th><th>موبایل</th><th>نقش</th><th>بدهکار (طلب ما)</th><th>بستانکار (بدهی ما)</th><th>وضعیت</th>',
       '<div class="finance-import-fields">' +
@@ -13846,6 +13900,7 @@ async function openFinanceImportModal(tab = 'expenses') {
   }
   refreshAccounts();
   const isRial = () => get('[data-rial]').checked;
+  const chequeOffset = () => get('[data-cheque-offset]').value;
 
   function selectionFor(key) {
     const st = tabState[key];
@@ -13920,7 +13975,7 @@ async function openFinanceImportModal(tab = 'expenses') {
   function isTabDataReady(key) {
     if (key === 'expenses') return dataReady.expenses;
     if (key === 'income') return dataReady.payments;
-    if (key === 'cheques') return dataReady.expenses && dataReady.payments;
+    if (key === 'cheques') return dataReady.expenses && dataReady.payments && dataReady.balances;
     if (key === 'balances') return dataReady.balances;
     return true;
   }
@@ -13948,6 +14003,12 @@ async function openFinanceImportModal(tab = 'expenses') {
           else { inCount++; inSum += row.amount; }
         }
         text = 'دریافتی: ' + fa(inCount) + ' فقره (' + fmtTotal(inSum) + ') · پرداختی: ' + fa(outCount) + ' فقره (' + fmtTotal(outSum) + ')';
+        const loose = result.chosen.filter(({ row }) => !row.matched_id).length;
+        if (loose) text += ' · ⚠️ ' + fa(loose) + ' چک به شخصی وصل نشد؛ اول اشخاص را وارد کن یا نام‌ها را یکی کن';
+        if (chequeOffset() === 'yes') {
+          const offsets = _financeImportChequeOffsets(result.chosen, todayDefault);
+          if (offsets.length) text += ' · مبلغ چک‌ها به مانده ' + fa(offsets.length) + ' نفر برمی‌گردد و با وصول هر چک کم می‌شود';
+        }
       }
     } else if (tab === 'balances') {
       const result = selectionFor('balances');
@@ -13970,8 +14031,9 @@ async function openFinanceImportModal(tab = 'expenses') {
     get('[data-total]').textContent = text;
     const noBankAccount = tab === 'cheques' || tab === 'balances';
     const needsAccount = !noBankAccount && !get('[data-safe]').checked && !accountSelect.value;
+    const needsOffset = tab === 'cheques' && count > 0 && !chequeOffset();
     get('[data-action="save"]').disabled = !count || loadingFiles.has(tab) || !isTabDataReady(tab)
-      || _financeImportBusy.has(scope) || needsAccount;
+      || _financeImportBusy.has(scope) || needsAccount || needsOffset;
   }
 
   function rebuildRows(key) {
@@ -14000,22 +14062,31 @@ async function openFinanceImportModal(tab = 'expenses') {
     return _financeImportBalanceColumns(row);
   }
 
+  function headerRowOf(key, matrix) {
+    return matrix.slice(0, 30).findIndex(row => {
+      const match = detectColsFor(key, row);
+      if (key === 'balances') return match.name >= 0 && (match.debit >= 0 || match.credit >= 0 || match.balance >= 0);
+      return match[key === 'cheques' ? 'due' : 'date'] >= 0 && match.amount >= 0;
+    });
+  }
+
   function readSheet(key, detectHeader) {
     const st = tabState[key];
     const sheet = st.sheets[Number(get('[data-sheet="' + key + '"]').value)];
     if (!sheet) return;
     if (detectHeader) {
-      const found = sheet.matrix.slice(0, 30).findIndex(row => {
-        const match = detectColsFor(key, row);
-        if (key === 'balances') return match.name >= 0 && (match.debit >= 0 || match.credit >= 0 || match.balance >= 0);
-        const dateField = key === 'cheques' ? 'due' : 'date';
-        return match[dateField] >= 0 && match.amount >= 0;
-      });
+      const found = headerRowOf(key, sheet.matrix);
       get('[data-header="' + key + '"]').value = found < 0 ? 1 : found + 1;
     }
     const header = Math.max(0, Number(get('[data-header="' + key + '"]').value) - 1);
     st.headers = sheet.matrix[header] || [];
-    st.matrix = sheet.matrix.slice(header + 1);
+    st.matrix = sheet.matrix.slice(header + 1).filter(row => !_importIsTotalRow(row));
+    st.money = _importMoneyHint(sheet.matrix.slice(0, header + 1));
+    if (detectHeader && st.money && _mainCurrency() === 'تومان' && isRial() !== (st.money === 'rial')) {
+      get('[data-rial]').checked = st.money === 'rial';
+      for (const other of fileTabs) if (other !== key && tabState[other].matrix.length) rebuildRows(other);
+      status('از روی نوشته فایل، مبلغ‌ها ' + (st.money === 'rial' ? 'ریال است و به تومان تبدیل شد.' : 'تومان است.'));
+    }
     st.columns = detectColsFor(key, st.headers);
     get('[data-mapping="' + key + '"]').replaceChildren(...Object.entries(fieldLabels[key]).map(([field, label]) => {
       const wrapper = document.createElement('label');
@@ -14102,7 +14173,7 @@ async function openFinanceImportModal(tab = 'expenses') {
       records = _financeImportBuildIncomeRecords(currentSelection?.chosen || [], createCustomers);
     } else if (tab === 'cheques') {
       currentSelection = selectionFor('cheques');
-      records = _financeImportBuildChequeRecords(currentSelection?.chosen || [], todayDefault);
+      records = _financeImportBuildChequeRecords(currentSelection?.chosen || [], todayDefault, chequeOffset() === 'yes');
     } else if (tab === 'balances') {
       const balDate = _financeImportDate(get('[data-balance-date]')?.value.trim()) || todayDefault;
       currentSelection = selectionFor('balances');
@@ -14115,6 +14186,12 @@ async function openFinanceImportModal(tab = 'expenses') {
       value.trim() && _financeImportAmount(value, isRial()) === 0 && !/^0+(?:[.٫]0+)?$/.test(_financeImportDigits(value).trim())))) {
       status('مبلغ‌های نامعتبر جدول را اصلاح کنید.');
       return;
+    }
+    if (fileTabs.includes(tab) && _mainCurrency() === 'تومان' && !tabState[tab].money) {
+      const first = currentSelection.chosen[0].row;
+      const sample = first.amount || first.debit || first.credit;
+      if (!await tpConfirm('در فایل واحد پول نوشته نشده. مبلغ اولین ردیف ' + fmt(sample) + ' تومان ثبت می‌شود. درست است؟ اگر نه، «انصراف» را بزن و تیک «مبالغ فایل به ریال است» را عوض کن.')) return;
+      if (!stillOpen() || _financeImportBusy.has(scope)) return;
     }
     _financeImportBusy.add(scope);
     totals();
@@ -14140,7 +14217,7 @@ async function openFinanceImportModal(tab = 'expenses') {
       window._avoidFullDocumentSync = true;
       window._forceNextSync = false;
       const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(), _nextId, _enqueueDurableBusinessDelta);
-      if (tab === 'balances' && typeof _reconcileStudentPaymentReminders === 'function') {
+      if ((tab === 'balances' || tab === 'cheques') && typeof _reconcileStudentPaymentReminders === 'function') {
         for (const pkgId of (ids.packages || [])) {
           const p = (_db.packages || []).find(x => x.id === pkgId);
           if (p) _reconcileStudentPaymentReminders(p.student_id);
@@ -14150,6 +14227,7 @@ async function openFinanceImportModal(tab = 'expenses') {
       _save(true, { urgent: true });
       closeModal();
       showToast('ورود مالی ثبت شد', 'success');
+      if (fromWizard) return openMigrationWizardModal();
       renderPage();
     } finally {
       _financeImportBusy.delete(scope);
@@ -14205,8 +14283,10 @@ async function openFinanceImportModal(tab = 'expenses') {
         else {
           const st = tabState[mode];
           st.sheets = loaded;
+          const bestSheet = Math.max(0, loaded.findIndex(sheet => headerRowOf(mode, sheet.matrix) >= 0));
           get('[data-sheet="' + mode + '"]').replaceChildren(...st.sheets.map((sheet, i) => new Option(sheet.name, i)));
           get('[data-sheet-label="' + mode + '"]').hidden = st.sheets.length < 2;
+          get('[data-sheet="' + mode + '"]').value = String(bestSheet);
           get('[data-controls="' + mode + '"]').hidden = false;
           status('');
           readSheet(mode, true);
@@ -14231,6 +14311,8 @@ async function openFinanceImportModal(tab = 'expenses') {
       if (tabState[key]) readSheet(key, !!target.dataset.sheet);
     } else if (target.matches('[data-cheque-dir]')) {
       if (tabState.cheques.matrix.length) rebuildRows('cheques');
+    } else if (target.matches('[data-cheque-offset]')) {
+      totals();
     } else if (target.matches('[data-balance-role]')) {
       if (tabState.balances.matrix.length) rebuildRows('balances');
     } else if (target.matches('[data-balance-filter]')) {

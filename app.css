@@ -9594,6 +9594,13 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .mig-summary > div { display: flex; flex-direction: column; gap: 2px; padding-block: 8px; padding-inline: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
 .mig-summary span { font-size: 11.5px; color: var(--text3); }
 .mig-undo-banner { margin-block-end: 10px; }
+.import-file-opts { display: grid; gap: 8px; margin-block-end: 10px; }
+.import-money { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 10px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg3); font-size: 12.5px; }
+.import-money.is-missing { border-color: var(--amber); }
+.import-money small { flex: 1 1 100%; color: var(--text2); font-size: 12px; }
+.import-sheet { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.import-sheet .form-select { inline-size: auto; }
+.import-skipped { color: var(--text3); font-size: 11.5px; }
 @media (max-width: 768px) {
   .pi-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .import-map-col { inline-size: calc(50% - 3px); }

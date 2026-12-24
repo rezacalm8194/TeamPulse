@@ -1179,7 +1179,7 @@ function _setSuppliersSortBy(val) {
 function _supplierBuyStats(purchases, today, dayOf) {
   const out = new Map();
   for (const row of purchases || []) {
-    if (!row || row.supplier_id == null || row.deleted_at || row.status === 'cancelled') continue;
+    if (!row || row.supplier_id == null || row.deleted_at || row.status === 'cancelled' || row.opening_balance) continue;
     const key = String(row.supplier_id);
     const entry = out.get(key) || { count: 0, lastDays: null, items: new Set() };
     entry.count += 1;
