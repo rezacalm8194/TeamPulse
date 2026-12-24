@@ -74,8 +74,8 @@ function syncStockForRef(stock, refType, refId, lines, opts = {}) {
       note: !target ? 'حذف فروش توسط همکار' : had ? 'ویرایش فروش توسط همکار' : 'فروش ثبت‌شده توسط همکار',
       created_at: now.toISOString(),
     };
-    // عمداً updated_at نمی‌گیرد: برنامه روی کالا updated_at نمی‌نویسد و سرور ویرایش بعدی مدیر
-    // (مثلاً قیمت) را «قدیمی» حساب و رد می‌کرد.
+    // عمداً updated_at نمی‌گیرد؛ وگرنه ویرایشی که مدیر پیش از این فروش روی کالا کرده و هنوز
+    // نرسیده (مثلاً قیمت) «قدیمی» حساب و رد می‌شد.
     types[index] = { ...type, stock_qty: qtyAfter };
     stock.stock_moves.push(move);
     moves.push(move);
@@ -114,10 +114,34 @@ function recordTeamSales(previousData, data, loadStock) {
   return moves;
 }
 
+// ذخیره‌ی مدیر: عدد موجودی از جمع کاردکس نوشته می‌شود، نه از ردیف کالایی که دستگاه فرستاده. حرکت انبار
+// updated_at کالا را عوض نمی‌کند، پس ردیف کالا رد می‌شد و همکار (که کاردکس را نمی‌بیند) موجودی قدیمی می‌دید.
+function reconcileOwnerStock(previousData, data, loadStock) {
+  const changed = key => Array.isArray(data?.[key]) && data[key] !== previousData?.[key];
+  if (!changed('stock_moves') && !changed('package_types')) return false;
+  const missing = !Array.isArray(data.stock_moves) || !Array.isArray(data.package_types) ? loadStock() : {};
+  const moves = data.stock_moves || missing.stock_moves || [];
+  const types = data.package_types || missing.package_types || [];
+  if (!moves.length || !types.some(type => type?.track_stock === true)) return false;
+  const onHand = new Map();
+  for (const move of moves) {
+    if (move?.type_id != null) onHand.set(String(move.type_id), quantity((onHand.get(String(move.type_id)) || 0) + (Number(move.delta) || 0)));
+  }
+  let fixed = false;
+  const next = types.map(type => {
+    const qty = onHand.get(String(type?.id));
+    if (type?.track_stock !== true || qty === undefined || quantity(type.stock_qty) === qty) return type;
+    fixed = true;
+    return { ...type, stock_qty: qty };
+  });
+  if (fixed) data.package_types = next;
+  return fixed;
+}
+
 function recordTeamInvoice(data, invoice) {
   return syncStockForRef(data, 'invoice', invoice.id, linesFromInvoice(invoice), {
     date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at,
   });
 }
 
-module.exports = { syncStockForRef, recordTeamSales, recordTeamInvoice, linesFromPackage, linesFromInvoice };
+module.exports = { syncStockForRef, recordTeamSales, reconcileOwnerStock, recordTeamInvoice, linesFromPackage, linesFromInvoice };

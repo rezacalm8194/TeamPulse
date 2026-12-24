@@ -769,6 +769,9 @@ function findSlowMovingProducts({
 // کالای پرسودتر جلوتر است. پس یک کالای پرفروش همه بودجه را نمی‌برد.
 // salesHistory: فروش ماهانه واردشده از نرم‌افزار قبلی، [{ type_id, months: {'1404/07': تعداد}, from, to }].
 // lostDemand: «مشتری خواست، نداشتیم»؛ به فروش ۹۰ روز اخیر اضافه می‌شود، چون آن هم تقاضاست.
+// saleNoteFn(product, dayNum): تجربه فروشنده برای آن روز، { factor, lunar, label } یا null.
+//   روزهای گذشته هم با همان ضریب اصلاح می‌شود (رمضانِ بی‌فروش، فروش عادی را کم نشان ندهد).
+//   تجربه‌ای با تاریخ شمسی ثابت، جای «فصل پارسال» می‌نشیند تا یک چیز دو بار حساب نشود.
 // فصل = فروش همین روزها در سال گذشته نسبت به ۹۰ روز پیش از آن؛ فقط وقتی هر دو بازه داده دارند.
 function planBudgetPurchase({
   supplierId,
@@ -779,6 +782,7 @@ function planBudgetPurchase({
   packages = [],
   salesHistory = [],
   lostDemand = [],
+  saleNoteFn = null,
   todayDayNum,
   mainCurrency = 'تومان',
   jalaliDayNumFn = null,
@@ -953,23 +957,46 @@ function planBudgetPurchase({
     const recentQty = soldBetween(id, today - windowDays + 1, today);
     const missed = unmet.get(id) || { qty: 0, count: 0 };
     const recentRate = recentQty / Math.max(14, historyDays);
-    const demandRate = (recentQty + missed.qty) / Math.max(14, historyDays);
+    const noteOn = day => (typeof saleNoteFn === 'function' ? saleNoteFn(product, day) : null);
+    let usualDays = 0;
+    for (let i = 0; i < historyDays; i++) usualDays += noteOn(today - i)?.factor ?? 1;
+    const demandRate = (recentQty + missed.qty) / Math.max(14, usualDays);
+    const notes = new Map();
+    const ahead = Array.from({ length: cover }, (_, i) => {
+      const note = noteOn(today + 1 + i);
+      if (note) notes.set(note.label, { label: note.label, factor: note.factor, days: (notes.get(note.label)?.days || 0) + 1 });
+      return note;
+    });
     const season = seasonOf(id, product);
+    if (ahead.some(note => note && !note.lunar)) season.factor = 1;
     // کالای فصلی: این روزها فروشی ندارد، ولی پارسال فروشش از همین روزها شروع شده بود.
     const seasonStarts = !(recentRate > 0) && season.own?.next >= 3 && season.own.usual < season.own.next * 0.2;
-    const rate = Math.max(seasonStarts ? season.own.next / cover : 0, demandRate * season.factor);
+    const usual = Math.max(seasonStarts ? season.own.next / cover : 0, demandRate * season.factor);
+    // جمع فروش مورد انتظار تا هر روز؛ ahead[i] تجربه همان روز است.
+    const expected = [0];
+    ahead.forEach(note => {
+      const perDay = !note ? usual : seasonStarts && note.factor > 0 ? Math.max(usual, demandRate * note.factor) : demandRate * note.factor;
+      expected.push(expected.at(-1) + perDay);
+    });
+    const demandBy = days => {
+      const whole = Math.min(cover, Math.floor(days));
+      return expected[whole] + (days - whole) * ((expected[whole + 1] ?? expected[whole]) - expected[whole]);
+    };
+    const rate = expected[cover] / cover;
     const base = { type_id: product.id, name: product.label || '', unit: product.unit || 'count', price, stock, minStock,
-      monthly: recentRate * 30, marginPct, historyDays, seasonStarts, unmetQty: missed.qty,
+      monthly: recentRate * 30, marginPct, historyDays, seasonStarts, unmetQty: missed.qty, notes: [...notes.values()],
       season: seasonStarts ? 1 : season.factor, seasonFrom: seasonStarts ? 'product' : season.from,
       lastYearQty: season.own ? Math.round(season.own.next) : null,
       // فروش واردشده فقط جمع ماهانه است؛ تعداد دفعه‌اش معلوم نیست و «زیاد» حساب نمی‌شود.
       saleCount: (sold?.count || 0) + (recentQty > (sold?.qty || 0) ? 3 : 0) + missed.count };
     const skip = (reason, extra = {}) => result.skipped.push({ ...base, reason, ...extra });
     const onHand = Math.max(0, stock || 0);
-    const target = days => Math.max(rate * days, days >= cover ? minStock : 0);
+    const target = days => Math.max(demandBy(days), days >= cover ? minStock : 0);
     const needFor = days => Math.max(0, Math.ceil(Math.round((target(days) - onHand) * 1e6) / 1e6));
     const need = needFor(cover);
-    if (!(rate > 0) && !(need > 0)) {
+    if (notes.size && !(rate > 0) && usual > 0) skip('note_none');
+    else if (!(recentRate > 0) && !(rate > 0) && [...notes.values()].some(note => note.factor > 1) && !(need > 0)) skip('note_no_base');
+    else if (!(rate > 0) && !(need > 0)) {
       const everSold = Number.isFinite(lastSale);
       const idleDays = today - (everSold ? lastSale : buy.firstDay ?? today);
       skip(everSold || idleDays >= windowDays ? 'no_recent_sale' : 'too_new', { idleDays, neverSold: !everSold });

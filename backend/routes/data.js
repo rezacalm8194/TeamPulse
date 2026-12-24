@@ -28,7 +28,7 @@ const {
   patchLooksDestructive,
 } = require('../utils/deletedItems');
 const { settleWallets } = require('../utils/walletLedger');
-const { recordTeamSales } = require('../utils/stockLedger');
+const { recordTeamSales, reconcileOwnerStock } = require('../utils/stockLedger');
 const { mergeIncomingStudent } = require('../utils/studentMerge');
 const { mergeOwnerTodosWithPrevious, pickMergedTodo, applyTodoDeltaMerge, deletedTodoIdSet } = require('../utils/todoMerge');
 const { pickResolvedTeamPermissions } = require('../utils/teamPermissions');
@@ -852,10 +852,10 @@ async function persistWorkspaceDocumentLocked(req, res, {
     }
     // The owner's app records its own stock moves; a teammate's sale is recorded here,
     // in the same write as the sale itself.
-    if (grant) {
-      recordTeamSales(previousData, data, () => (previousLayout === 'parts' && !Array.isArray(previousData?.package_types)
-        ? loadDocumentParts(db, storageKey, ['package_types', 'stock_moves']).data : previousData));
-    }
+    const loadStock = () => (previousLayout === 'parts' && !(Array.isArray(previousData?.package_types) && Array.isArray(previousData?.stock_moves))
+      ? loadDocumentParts(db, storageKey, ['package_types', 'stock_moves']).data : previousData);
+    if (grant) recordTeamSales(previousData, data, loadStock);
+    else if (!isRestore) reconcileOwnerStock(previousData, data, loadStock);
     if (grant) calendarQueue?.reconcile(storageKey, data.todos);
     savedEtag = (await writeWorkspaceDocumentAsync(db, storageKey, data, {
       replaceAll,
