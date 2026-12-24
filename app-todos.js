@@ -7603,6 +7603,49 @@ function _quickTodoRange(time, durationMin) {
   return { start, end: start + dur };
 }
 
+function _todoConflictHtml(c) {
+  const label = c.other?.title || 'کار ثبت‌شده';
+  const where = c.fromBatch ? ' در همین متن' : '';
+  if (c.kind === 'overlap') return `<div class="todo-quick-warn is-overlap">تداخل با «${escapeHtml(label)}»${where}</div>`;
+  if (c.kind === 'travel') return `<div class="todo-quick-warn is-near">🚗 تا «${escapeHtml(label)}»${where} ${c.gap ? 'فقط ' + fa(c.gap) + ' دقیقه فاصله است' : 'هیچ فاصله‌ای نیست'}؛ رفت‌وآمد ${c.estimated ? 'به تخمین ' : ''}${fa(c.need)} دقیقه</div>`;
+  return `<div class="todo-quick-warn is-near">نزدیک به «${escapeHtml(label)}»${where} (${fa(c.gap)} دقیقه فاصله)</div>`;
+}
+// ── همان هشدارها در «ویرایش کار»: تاریخ، ساعت، مدت، آدرس و مسئولِ همین لحظه‌ی پنجره ──
+let _todoEditConflictsTimer = 0;
+function _todoEditConflictsSoon() {
+  if (!document.getElementById('todo-edit-conflicts')) return;
+  clearTimeout(_todoEditConflictsTimer);
+  _todoEditConflictsTimer = setTimeout(_todoEditConflictsRefresh, 250);
+}
+function _todoEditConflictsRefresh() {
+  const box = typeof document !== 'undefined' ? document.getElementById('todo-edit-conflicts') : null;
+  if (!box) return;
+  const val = id => String(document.getElementById(id)?.value || '').trim();
+  const form = window._todoFormDraft?.form;
+  const values = form ? _todoFormReadDom().values : {};
+  const placeField = (form?.fields || []).find(f => f.type === 'location' && values[f.id]);
+  const item = { selfId: box.dataset.id, dateJalali: val('todo-date'), time: val('todo-time'), durationMin: _quickTodoBoxMinutes(),
+    place: placeField ? values[placeField.id] : '' };
+  let html = '';
+  if (item.time && _jalaliKey(item.dateJalali) >= _jalaliKey(_todayJalaliStr())) {
+    const who = val('todo-assignee');
+    const conflicts = _quickTodoConflicts(item, { assigneeId: who });
+    const slots = conflicts.some(c => c.kind !== 'near') ? _tpQuickNearestFree(item, [], who) : [];
+    html = conflicts.map(_todoConflictHtml).join('')
+      + (slots.length ? `<div class="tq-slots">ساعت آزاد نزدیک: ${slots.map(t => `<button type="button" class="tq-slot" dir="ltr" onclick="_todoEditUseSlot('${t}')">${t}</button>`).join('')}</div>` : '')
+      + _tpTravelControlHtml(item, [], who);
+  }
+  if (box._html !== html) { box.innerHTML = html; box._html = html; }
+}
+function _todoEditUseSlot(time) {
+  const input = document.getElementById('todo-time');
+  if (!input) return;
+  input.value = time;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  _todoEditConflictsRefresh();
+}
+
 // ── هشدار رفت‌وآمد (۱۴۰۵/۱۰/۰۴) ──
 // بین دو کار با آدرس متفاوت باید وقت رفت‌وآمد باشد. اگر هر دو لینک مختصات داشته باشند تخمین از فاصله‌ی مستقیم،
 // وگرنه (لینک کوتاه یا متن) عددی که کاربر روی همین دستگاه انتخاب کرده. سرویس نقشه صدا زده نمی‌شود.
@@ -7619,6 +7662,7 @@ function _tpTravelMin() {
 function _tpSetTravelMin(value) {
   try { localStorage.setItem(_tpTravelKey(), String(Number(value) || 0)); } catch (_) {}
   _updateQuickTodoPreview();
+  _todoEditConflictsRefresh();
 }
 function _tpPlaceCoords(place) {
   let v = String(place || '');
@@ -7659,7 +7703,8 @@ function _tpTravelNeed(a, b) {
 function _tpTravelControlHtml(item, others, assigneeId) {
   if (!item?.time || !item.place) return '';
   const key = _jalaliKey(item.dateJalali);
-  const places = (_quickTodoSchedule(assigneeId || '').byDate.get(key) || []).map(t => _todoFormLocation(t))
+  const places = (_quickTodoSchedule(assigneeId || '').byDate.get(key) || [])
+    .filter(t => item.selfId == null || String(t.id) !== String(item.selfId)).map(t => _todoFormLocation(t))
     .concat((others || []).filter(o => o.time && _jalaliKey(o.dateJalali) === key).map(o => o.place));
   if (!places.some(p => p && !_tpSamePlace(p, item.place))) return '';
   const cur = _tpTravelMin();
@@ -7709,7 +7754,8 @@ function _quickTodoConflicts(item, opts) {
   const nearMin = opts?.nearMin ?? _QUICK_TODO_NEAR_MIN;
   const assigneeId = opts?.assigneeId || '';
   const extras = Array.isArray(opts?.extras) ? opts.extras : [];
-  const existing = (_quickTodoSchedule(assigneeId).byDate.get(_jalaliKey(item.dateJalali)) || []).filter(t => t.status !== 'deleted');
+  const existing = (_quickTodoSchedule(assigneeId).byDate.get(_jalaliKey(item.dateJalali)) || [])
+    .filter(t => t.status !== 'deleted' && (item.selfId == null || String(t.id) !== String(item.selfId))); // selfId: کاری که خودش دارد ویرایش می‌شود
   const hits = [];
   existing.forEach(other => {
     const hit = _quickTodoConflictAgainst(item, {
@@ -8383,13 +8429,7 @@ function _updateQuickTodoPreview() {
       const others = live.filter((_, i) => i !== idx);
       const conflicts = _quickTodoConflicts(item, { extras: others, assigneeId: defaults.assigneeId });
       const when = `${DateService.disp(item.dateJalali)}${item.time ? '' : ' · بدون ساعت'}`; // ساعت در تراشه‌ی کنارش هست
-      const warn = conflicts.map(c => {
-        const label = c.other?.title || 'کار ثبت‌شده';
-        const where = c.fromBatch ? ' در همین متن' : '';
-        if (c.kind === 'overlap') return `<div class="todo-quick-warn is-overlap">تداخل با «${escapeHtml(label)}»${where}</div>`;
-        if (c.kind === 'travel') return `<div class="todo-quick-warn is-near">🚗 تا «${escapeHtml(label)}»${where} ${c.gap ? 'فقط ' + fa(c.gap) + ' دقیقه فاصله است' : 'هیچ فاصله‌ای نیست'}؛ رفت‌وآمد ${c.estimated ? 'به تخمین ' : ''}${fa(c.need)} دقیقه</div>`;
-        return `<div class="todo-quick-warn is-near">نزدیک به «${escapeHtml(label)}»${where} (${fa(c.gap)} دقیقه فاصله)</div>`;
-      }).join('');
+      const warn = conflicts.map(_todoConflictHtml).join('');
       const slots = conflicts.some(c => c.kind === 'overlap' || c.kind === 'travel') ? _tpQuickNearestFree(item, others, defaults.assigneeId) : [];
       const slotHtml = slots.length
         ? `<div class="tq-slots">ساعت آزاد نزدیک: ${slots.map(t => `<button type="button" class="tq-slot" dir="ltr" onclick="_tpQuickUseSlot(this,'${t}')">${t}</button>`).join('')}</div>`
@@ -9372,6 +9412,7 @@ function openEditTodo(id) {
         </div>
         ${_todoDurationRowHtml(_todoDurationMinutes(t) || 30)}
         <div id="todo-end-preview" class="todo-edit-summary-line">با انتخاب ساعت، زمان پایان نمایش داده می‌شود</div>
+        <div id="todo-edit-conflicts" class="todo-edit-conflicts" data-id="${escapeHtml(String(t.id))}" aria-live="polite"></div>
       </div>
         <div class="form-group full">
           <label class="form-label">مشتری مرتبط</label>
@@ -9519,6 +9560,7 @@ function openEditTodo(id) {
   _todoFormRepairDuration(t);
   _startTodoDraft(id, t);
   _tpExtraSummary();
+  if (!t.done) _todoEditConflictsRefresh();
   setTimeout(() => { initDatePickers(); _updateTodoEndPreview(); }, 50);
 }
 
@@ -9626,6 +9668,7 @@ function _bindCompactTodoModal() {
   if (!modal) return;
   const sync = event => {
     const field = event.target;
+    _todoEditConflictsSoon();
     if (field.id === 'todo-quick') {
       if (_todoSharedScheduleActive() !== modal.classList.contains('todo-shared-time')) _refreshTodoSharedTime();
       return;
