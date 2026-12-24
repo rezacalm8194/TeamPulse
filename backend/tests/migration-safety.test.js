@@ -21,13 +21,13 @@ function load() {
   const ctx = vm.createContext({
     fa: String, fmt: String, PKG_TYPES: [], console, Date, IMPORT_UNDO_MS: 3 * 86400000,
     enDigits: v => String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)),
-    _financeImportDate: v => String(v), _nextId: () => seq++, _serviceMergeKey: v => String(v).trim(), _pkgTypeSku: v => String(v ?? '').trim(),
+    _financeImportDate: v => String(v), _nextId: () => seq++, _tpPhoneCanonical: String, _recordDeletedItems: () => {}, _serviceMergeKey: v => String(v).trim(), _pkgTypeSku: v => String(v ?? '').trim(),
     _pkgTypePrice: v => Number(v) || 0, _svcImportUnit: () => ({ unit: '', unit_label: '' }),
   });
   vm.runInContext([
     ...['_stockParseQty', '_importCellText', '_importIsTotalRow', '_importMoneyHint', '_importPickTable', '_partyImportHeaderMap', '_partyImportRole',
-      '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
-    ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportUsedAfter'].map(n => fn(finance, n)),
+      '_partyRoles', '_newStudentRow', '_idAllocator', '_partyImportGuess', '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
+    ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
     ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
       '_financeImportDigits', '_financeImportText', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
     extra.slice(extra.indexOf('const FINANCE_CHEQUE_IMPORT_FIELDS'), extra.indexOf('const FINANCE_BALANCE_IMPORT_FIELDS')),
@@ -137,7 +137,7 @@ test('cheque offsets never block the real opening balance, and undo removes both
   const cleared = chequeCase(true);
   cleared.clear();
   assert.equal(cleared.c._financeImportTouched(cleared.db, 'B'), 2, 'a cleared cheque stops a bulk undo');
-  assert.match(finance, /p\.opening_balance && !p\.opening_cheques && String\(p\.student_id\) === key/);
+  assert.match(finance, /const own = r => r\?\.opening_balance && !r\.opening_cheques;/);
 });
 
 test('undo days later keeps what the user did meanwhile', () => {
@@ -149,7 +149,58 @@ test('undo days later keeps what the user did meanwhile', () => {
   const at = Date.parse('2026-12-24T10:00:00Z');
   const batch = { id: 'P', at };
   const db = { packages: [{ student_id: 1, import_batch: 'P', created_at: '2026-12-24T10:00:05Z' }, { student_id: 2, created_at: '2026-12-01T00:00:00Z' }], payments: [{ student_id: 3, created_at: '2026-12-25T00:00:00Z' }], purchases: [{ supplier_id: 4 }] };
-  assert.deepEqual([1, 2, 3, 4].map(id => c._partyImportUsedAfter(db, id, batch)), [false, false, true, true]);
+  assert.deepEqual([1, 2, 3, 4].map(id => c._partyImportBusyIds(db, batch).has(String(id))), [false, false, true, true]);
+});
+
+test('client or supplier: file first, then the person already here, then a marked guess, else ask', () => {
+  const c = load();
+  const g = (...a) => { const { role, from } = c._partyImportGuess(...a); return [role, from]; };
+  assert.deepEqual(g('فروشندگان', 'علی', 100, null), ['supplier', 'file']);
+  assert.deepEqual(g('عمومی', 'علی', 100, { is_supplier: true, is_client: true }), ['both', 'existing']);
+  assert.deepEqual(g('', 'پخش مهر', 100, null), ['supplier', 'name']);
+  assert.deepEqual(g('', 'شرکت آسمان', 100, null), ['client', 'debit'], 'a company that owes us is a customer');
+  assert.deepEqual(g('', 'شرکت آسمان', -100, null), ['supplier', 'name']);
+  assert.deepEqual(g('', 'سارا', -100, null), ['supplier', 'credit']);
+  assert.deepEqual(g('', 'سارا', 0, null), ['', '']);
+  assert.deepEqual(g('', 'سارا', 0, null, 'client'), ['client', 'user']);
+});
+
+test('goods or service: stock, barcode or a buying price means goods; names are only a guess', () => {
+  const c = load();
+  const kind = r => { const row = { status: 'new', stock: null, ...r }; c._svcImportClassify([row]); return [row.item_kind || '', row.kindFrom]; };
+  assert.deepEqual(kind({ label: 'تعمیرات', stock: 80 }), ['product', 'stock']);
+  assert.deepEqual(kind({ label: 'اجرت نصب', stock: 0 }), ['service', 'name']);
+  assert.deepEqual(kind({ label: 'مشاور', unit_label: 'ساعت' }), ['service', 'name']);
+  assert.deepEqual(kind({ label: 'سرویس قابلمه', stock: 0 }), ['product', 'zero']);
+  assert.deepEqual(kind({ label: 'نامعلوم' }), ['', '']);
+  assert.deepEqual(kind({ label: 'x', item_kind: 'service', stock: 5 }), ['service', 'file']);
+  assert.deepEqual(kind({ label: 'x', status: 'exists', stock: 5 }), ['', ''], 'an existing item keeps its own kind');
+});
+
+test('5,000 people are saved in one pass, with the right side of the books, and undone in one pass', () => {
+  const c = load();
+  const rows = Array.from({ length: 5000 }, (_, i) => ({ status: 'new', existingId: null, name: 'ش' + i, lname: '', phone: '', role: i % 5 ? 'client' : 'supplier', debit: i % 3 ? 100 : 0, credit: i % 3 ? 0 : 50 }));
+  rows.push({ status: 'exists', existingId: 7, name: 'قدیمی', role: 'both', debit: 0, credit: 900 }, { status: 'exists', existingId: 8, name: 'مانده‌دار', role: 'client', debit: 10, credit: 0 });
+  const old = '2026-01-01T00:00:00Z';
+  const db = c._db = { _nextId: {}, students: [{ id: 7, name: 'قدیمی', is_client: true, created_at: old }, { id: 8, name: 'مانده‌دار', created_at: old }], packages: [{ id: 1, student_id: 8, opening_balance: true, created_at: old }], purchases: [], wallet_tx: [] };
+  const queued = {};
+  const at = Date.now();
+  const started = performance.now();
+  const done = c._partyImportCommit(rows, { date: '1405/10/03', note: 'n', batchId: 'P', currency: 'تومان', enqueue: (k, list) => { queued[k] = (queued[k] || 0) + list.length; } });
+  assert.deepEqual([done.people, done.openings, done.skipped], [5000, 5001, 1]);
+  assert.equal(new Set(db.students.map(s => s.id)).size, 5002);
+  assert.deepEqual([db.students[0].is_supplier, db.students[0].is_client], [true, true], 'the chosen role is added, never removed');
+  const debit = rows.filter(r => r.status === 'new' && r.role === 'client').reduce((s, r) => s + r.debit, 0);
+  assert.equal(db.packages.reduce((s, p) => s + (p.initial_cost || 0), 0), debit);
+  assert.equal(db.purchases.find(p => p.supplier_id === 7).total_amount, 900);
+  assert.equal(queued.students, 5001);
+  // یک نفر بعد از ورود پرداخت کرده: خودش و مانده‌اش می‌ماند
+  const busy = db.packages.find(p => p.import_batch === 'P').student_id;
+  db.payments = [{ id: 1, student_id: busy, created_at: new Date(at + 60000).toISOString() }];
+  const undone = c._partyImportUndo(db, { id: 'P', at }, () => {});
+  assert.equal(undone.kept, 1);
+  assert.deepEqual([db.students.length, db.packages.length, db.purchases.length, db.wallet_tx.length], [3, 2, 0, 0]);
+  assert.ok(performance.now() - started < 3000, 'no per-row rescans');
 });
 
 test('the goods step is done only after a real import, not after tracking one item by hand', () => {
@@ -157,6 +208,12 @@ test('the goods step is done only after a real import, not after tracking one it
   assert.equal(steps({ package_types: [{ id: 1, track_stock: true }], stock_moves: [{ reason: 'opening' }] }).catalog, false);
   assert.equal(steps({ package_types: [{ id: 1 }], stock_moves: [{ ref_type: 'excel_import' }] }).catalog, true);
   assert.equal(steps({ package_types: [{ id: 1, import_batch: 'imp1' }] }).catalog, true);
+});
+
+test('the final check counts every good and service, not only tracked stock', () => {
+  const sum = db => new Function('_db', '_stockSummary', '_partyRoles', fn(finance, '_migrationSummary') + 'return _migrationSummary();')(db, () => ({ value: 0, priced: 0 }), s => s);
+  const s = sum({ package_types: [{ id: 1 }, { id: 2, item_kind: 'service' }, { id: 3, track_stock: true }], payments: [{ cheque: { status: 0 } }, { cheque: { status: 1 } }], expenses: [] });
+  assert.deepEqual([s.items, s.tracked, s.cheques], [3, 1, 1]);
 });
 
 test('nothing is saved while the money unit is unknown', () => {

@@ -1750,7 +1750,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
       row: i + 1, label: label || ex?.label || '', price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
-      status, priceWarn, matchedBy,
+      status, priceWarn, matchedBy, barcode: !!rawBarcode,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
@@ -1791,6 +1791,7 @@ function openServicesBulkImport(opts = {}) {
   _svcImportRaw = [];
   _svcImportMap = null;
   _svcImportFile = null;
+  _importListReset('catalog');
   if (!opts?.fromWizard) window._tpMigWizardOpen = false;
   const updateMode = !!opts?.updateMode;
   const fromHub = currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog';
@@ -2004,6 +2005,7 @@ function renderServicesImportPreview(source) {
   if (!box) return;
   if (source) box.dataset.source = source;
   const rows = _svcImportRows;
+  _svcImportClassify(rows);
   const opts = _readServicesImportOptions();
   const fieldsBox = document.getElementById('svc-import-fields');
   if (fieldsBox) fieldsBox.classList.toggle('is-disabled', !opts.update);
@@ -2016,7 +2018,7 @@ function renderServicesImportPreview(source) {
   if (!rows.length) { box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
   const { update, addNew, fields } = opts;
   const openingOn = !!_readServicesImportOptions().opening;
-  const stockCount = openingOn ? rows.filter(r => r.stock != null && (r.status === 'exists' || (r.status === 'new' && addNew))).length : 0;
+  const stockCount = openingOn ? rows.filter(r => r.stock != null && (r.item_kind || r.existingKind) !== 'service' && (r.status === 'exists' || (r.status === 'new' && addNew))).length : 0;
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
     ? _lastPurchasePrices() : new Map();
@@ -2065,7 +2067,6 @@ function renderServicesImportPreview(source) {
   const warnBanner = warnRows.length
     ? `<div class="svc-imp-warn-banner">⚠️ <strong>${fa(warnRows.length)} ردیف</strong> تغییر قیمت شدید یا زیر قیمت خرید دارد — پیش از اعمال، صفرها و ارقام را بررسی کنید.</div>`
     : '';
-  const LIMIT = 200;
   box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}
     <div class="rpi-summary">
       ${escapeHtml(box.dataset.source || '')}: ${fa(rows.length)} ردیف ·
@@ -2078,18 +2079,18 @@ function renderServicesImportPreview(source) {
       ${stockCount ? ` · <b>📦 ${fa(stockCount)} موجودی اول دوره</b>` : ''}
     </div>
     ${warnBanner}
-    <div class="table-card rpi-table" style="margin-top:8px"><table>
-      <thead><tr><th>ردیف</th><th>نام</th><th>قیمت</th><th>واحد / نوع</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr></thead>
-      <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
+    ${_importListHtml('catalog')}`;
+  _importList.catalog.head = `<tr><th>ردیف</th><th>نام</th><th>نوع</th><th>واحد / دسته</th><th>قیمت</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr>`;
+  _importList.catalog.rowHtml = r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
         <td>${escapeHtml(r.label || '—')}${r.sku ? ` <small style="color:var(--text3)">(${escapeHtml(r.sku)})</small>` : ''}</td>
+        <td>${_importTypeCellHtml('catalog', r)}</td>
+        <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), r.category].filter(Boolean).join(' · ') || '—')}</td>
         <td style="white-space:nowrap">${priceCell(r)}</td>
-        <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(r.item_kind) : '', r.category].filter(Boolean).join(' · ') || '—')}</td>
         ${hasStock ? `<td>${r.stock != null ? fa(r.stock) + (r.min_stock ? ` <small style="color:var(--text3)">(حداقل ${fa(r.min_stock)})</small>` : '') : '—'}</td>` : ''}
         <td>${tag(r)}</td>
-      </tr>`).join('')}</tbody>
-    </table></div>
-    ${rows.length > LIMIT ? `<div style="font-size:12px;color:var(--text3);margin-top:6px">${fa(LIMIT)} ردیف اول نمایش داده شد؛ همه ${fa(rows.length)} ردیف بررسی و اعمال می‌شوند.</div>` : ''}`;
+      </tr>`;
+  _importRenderList('catalog');
 }
 
 function _recordCatalogBulkUndo(source, idsToTrack) {
@@ -2145,11 +2146,13 @@ async function applyServicesImport() {
   if (window._svcImportSaving) return;
   const opts = _readServicesImportOptions();
   const items = _svcImportRows.filter(r => _svcImportWillAdd(r, opts.update, opts));
-  const openingRows = opts.opening ? _svcImportRows.filter(r => r.stock != null && (r.status === 'exists' || (r.status === 'new' && opts.addNew))) : [];
+  const openingRows = opts.opening ? _svcImportRows.filter(r => r.stock != null && (r.item_kind || r.existingKind) !== 'service' && (r.status === 'exists' || (r.status === 'new' && opts.addNew))) : [];
   if (!items.length && !openingRows.length) { showToast('ردیف جدید یا تغییری برای اعمال نیست', 'error'); return; }
   if (_svcImportNeedsMoney()) { showToast('اول مشخص کن مبلغ‌های فایل ریال است یا تومان', 'error'); document.querySelector('#svc-import-preview .import-money')?.scrollIntoView({ block: 'center' }); return; }
+  if (window._tpMigWizardOpen && opts.addNew && _importBlockedByUnknown('catalog')) return;
   window._svcImportSaving = true;
   try {
+    if (items.length + openingRows.length > 500) await _importProgress(`در حال ثبت ${fa(Math.max(items.length, openingRows.length))} کالا…`);
     const batchId = 'imp' + Date.now().toString(36);
     const existingIds = items.filter(r => r.status === 'exists' && r.existingId != null).map(r => r.existingId);
     _recordCatalogBulkUndo('آپدیت از اکسل', existingIds);
@@ -2176,21 +2179,23 @@ async function applyServicesImport() {
     const idByRow = new Map(items.map((r, idx) => [r, res?.ids?.[idx] ?? null]));
     const opening = openingRows.length
       ? _applyImportOpeningStock(openingRows.map(r => ({ row: r, id: idByRow.get(r) ?? r.existingId })), batchId)
-      : { moves: 0, trackEnabled: [], minPrev: [] };
+      : { moves: 0, tracked: 0, trackEnabled: [], minPrev: [] };
     // مقدار بعد از ورود هم می‌ماند تا برگرداندن، ویرایش‌های بعدی کاربر را پاک نکند.
-    const priceUndo = priceSnapshot.map(prev => ({ ...prev, after: _catalogUndoFields((_db.package_types || []).find(t => String(t.id) === String(prev.id))) }));
+    const typeById = priceSnapshot.length ? new Map((_db.package_types || []).map(t => [String(t.id), t])) : null;
+    const priceUndo = priceSnapshot.map(prev => ({ ...prev, after: _catalogUndoFields(typeById.get(String(prev.id))) }));
     if (res?.added || res?.updated || opening.moves || opening.trackEnabled.length) {
       _setMigrationUndo({ id: batchId, kind: 'catalog', at: Date.now(), added: res?.added || 0, moves: opening.moves,
         trackEnabled: opening.trackEnabled, minPrev: opening.minPrev, updated: res?.updated || 0, priceSnapshot: res?.updated ? priceUndo : [] });
     }
-    if (opening.moves || opening.trackEnabled.length || opening.minPrev.length) _save(true, { urgent: true });
-    try { await _syncToServer(); } catch (e) {}
+    if (opening.moves || opening.tracked || opening.minPrev.length) _save(true, { urgent: true });
+    const sent = await _importPushToServer();
     PKG_TYPES = await window.api.packageTypes.getAll();
     const parts = [];
     if (res?.added) parts.push(`${fa(res.added)} مورد اضافه شد`);
     if (res?.updated) parts.push(`${fa(res.updated)} مورد به‌روز شد`);
     if (opening.moves) parts.push(`موجودی ${fa(opening.moves)} کالا ثبت شد`);
-    showToast((parts.join(' · ') || 'تغییری لازم نبود') + ' ✓', 'success');
+    _importProgress('');
+    _importDoneToast(parts.join(' · ') || 'تغییری لازم نبود', sent);
     _svcImportRows = [];
     _svcImportRaw = [];
     if (window._tpMigWizardOpen) return openMigrationWizardModal();
@@ -2201,6 +2206,7 @@ async function applyServicesImport() {
     }
     await openServiceProductsCatalog();
   } finally {
+    _importProgress('');
     window._svcImportSaving = false;
   }
 }
@@ -5971,12 +5977,179 @@ function _svcImportLoad(sheets, source, only = null) {
   _svcImportRaw = table.rows;
   _svcImportMap = null;
   _svcImportFile = { sheets, sheet: table.index, skipped: table.skipped, money: '' };
+  _importListReset('catalog');
   _svcImportFile.money = table.hint || _svcImportGuessMoney(_svcImportFromRows(_svcImportRaw));
   _svcImportReparse(source);
 }
 
+// کالا یا خدمت، فقط برای ردیف تازه. موجودی، بارکد یا قیمت خرید یعنی کالا؛ نام و واحد فقط حدس است.
+function _svcImportClassify(rows) {
+  for (const r of rows || []) {
+    if (r.kindFrom !== undefined) continue;
+    r.kindFrom = '';
+    if (r.item_kind) { r.kindFrom = 'file'; continue; }
+    if (r.status !== 'new') continue;
+    const name = _importCellText(r.label);
+    if (r.stock > 0 || r.barcode || r.buy_price > 0) { r.item_kind = 'product'; r.kindFrom = 'stock'; }
+    else if (/(^|\s)(خدمات|خدمت|اجرت|دستمزد|تعمیر|تعمیرات|نصب|کرایه|مشاوره|آموزش|پشتیبانی|طراحی|ویزیت|کوچینگ)(\s|$)/.test(name)
+      || /^(ساعت|جلسه|ماه|ماهانه|نفر|نوبت|دوره)/.test(_importCellText(r.unit_label))) { r.item_kind = 'service'; r.kindFrom = 'name'; }
+    else if (r.stock != null) { r.item_kind = 'product'; r.kindFrom = 'zero'; }
+  }
+}
+
+// ── فهرست پیش‌نمایش با نوع هر ردیف: فیلتر، جستجو و تغییر گروهی؛ فقط بخشی از ردیف‌ها ساخته می‌شود ──
+const IMPORT_LIST_PAGE = 200;
+const IMPORT_TYPES = {
+  catalog: [['product', '📦 کالا'], ['service', '✨ خدمت']],
+  party: [['client', '👤 مشتری'], ['supplier', '🏭 تأمین‌کننده'], ['both', 'هر دو']],
+};
+const _importList = {};
+function _importListReset(kind) {
+  _importList[kind] = { filter: '', q: '', limit: IMPORT_LIST_PAGE, picked: new Map(), head: '', rowHtml: () => '' };
+}
+_importListReset('catalog');
+_importListReset('party');
+const _importListRows = kind => (kind === 'party' ? _partyImportRows : _svcImportRows);
+const _importTypeKey = kind => (kind === 'party' ? ['role', 'roleFrom'] : ['item_kind', 'kindFrom']);
+// کالای موجود نوع خودش را دارد؛ برای اشخاص، نقش شخص موجود هم می‌تواند کامل‌تر شود.
+const _importCanType = (kind, r) => r.status === 'new' || (kind === 'party' && r.status === 'exists');
+const _importIsUnknown = (kind, r) => _importCanType(kind, r) && !r[_importTypeKey(kind)[0]];
+const _importIsGuess = (kind, r) => _importCanType(kind, r) && ['name', 'credit', 'zero'].includes(r[_importTypeKey(kind)[1]]);
+
+// انتخاب‌های دستی بعد از عوض شدن ستون یا واحد پول هم می‌ماند.
+function _importApplyPicked(kind) {
+  const [key, from] = _importTypeKey(kind);
+  const { picked } = _importList[kind];
+  if (picked.size) _importListRows(kind).forEach(r => { if (picked.has(r.row)) { r[key] = picked.get(r.row); r[from] = 'user'; } });
+}
+
+function _importVisibleRows(kind) {
+  const { filter, q } = _importList[kind];
+  const [key] = _importTypeKey(kind);
+  const needle = _importCellText(q).toLowerCase();
+  return _importListRows(kind).filter(r => (!filter
+    || (filter === 'unknown' ? _importIsUnknown(kind, r) : filter === 'guess' ? _importIsGuess(kind, r) : (r[key] || r.existingKind) === filter && r.status !== 'dup'))
+    && (!needle || _importCellText([r.label, r.name, r.lname, r.phone, r.sku, r.category].filter(Boolean).join(' ')).toLowerCase().includes(needle)));
+}
+
+function _importTypeCellHtml(kind, r) {
+  const [key, from] = _importTypeKey(kind);
+  if (!_importCanType(kind, r)) return escapeHtml((IMPORT_TYPES[kind].find(([v]) => v === (r[key] || r.existingKind)) || ['', '—'])[1]);
+  const why = { name: 'از روی نام یا واحد حدس زده شد', credit: 'چون بستانکار است؛ شاید مشتریِ پیش‌پرداخت‌داده باشد', zero: 'موجودی صفر دارد؛ شاید خدمت باشد' }[r[from]] || '';
+  return `<select class="form-select import-type${r[key] ? why ? ' is-guess' : '' : ' is-unknown'}" aria-label="نوع ${escapeHtml(r.label || r.name)}"${why ? ` title="${why}"` : ''} onchange="_importSetType('${kind}',${r.row},this.value)">
+    ${r[key] ? '' : '<option value="" selected>؟ انتخاب کن</option>'}${IMPORT_TYPES[kind].map(([v, label]) => `<option value="${v}"${r[key] === v ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
+}
+
+function _importListHtml(kind) {
+  return `<div class="import-list">
+    ${_importListRows(kind).length > 30 ? `<input class="form-input" type="search" placeholder="جستجو در فایل: نام، کد یا شماره" aria-label="جستجو در ردیف‌های فایل" value="${escapeHtml(_importList[kind].q)}" oninput="_importSearch('${kind}',this.value)">` : ''}
+    <div id="import-bar-${kind}"></div><div id="import-rows-${kind}"></div></div>`;
+}
+
+function _importRenderList(kind, barOnly = false) {
+  const bar = document.getElementById('import-bar-' + kind);
+  const box = document.getElementById('import-rows-' + kind);
+  if (!bar || !box) return;
+  const view = _importList[kind];
+  const [key] = _importTypeKey(kind);
+  const rows = _importListRows(kind);
+  const count = { unknown: 0, guess: 0 };
+  rows.forEach(r => {
+    if (r.status === 'dup' || r.status === 'invalid') return;
+    const type = r[key] || r.existingKind;
+    if (type) count[type] = (count[type] || 0) + 1;
+    if (_importIsUnknown(kind, r)) count.unknown++;
+    if (_importIsGuess(kind, r)) count.guess++;
+  });
+  const shown = _importVisibleRows(kind);
+  const chip = (value, label, n, cls = '') => `<button type="button" class="chip${view.filter === value ? ' active' : ''}${cls}" aria-pressed="${view.filter === value}" onclick="_importSetFilter('${kind}','${value}')">${label} (${fa(n)})</button>`;
+  const editable = view.filter || view.q ? shown.filter(r => _importCanType(kind, r)).length : 0;
+  bar.innerHTML = `<div class="import-bar">
+      ${chip('', 'همه', rows.length)}${IMPORT_TYPES[kind].filter(([v]) => count[v]).map(([v, label]) => chip(v, label, count[v])).join('')}
+      ${count.unknown ? chip('unknown', '❓ نامشخص', count.unknown, ' is-unknown') : ''}${count.guess ? chip('guess', '⚠️ حدسی، نگاه کن', count.guess) : ''}</div>
+    ${editable ? `<div class="import-bulk"><span>نوع همین ${fa(editable)} ردیف:</span>${IMPORT_TYPES[kind].map(([v, label]) => `<button type="button" class="btn btn-ghost btn-sm" onclick="_importBulkType('${kind}','${v}')">همه ${label}</button>`).join('')}</div>` : ''}`;
+  if (barOnly) return;
+  box.innerHTML = `<div class="table-card rpi-table${kind === 'party' ? ' pi-table' : ''}"><table><thead>${view.head}</thead><tbody>${shown.slice(0, view.limit).map(view.rowHtml).join('')}</tbody></table></div>
+    ${shown.length > view.limit ? `<div class="import-more"><span>${fa(view.limit)} ردیف از ${fa(shown.length)} نشان داده شد؛ همه ثبت می‌شوند.</span><button type="button" class="btn btn-ghost btn-sm" onclick="_importShowMore('${kind}')">نمایش ${fa(IMPORT_LIST_PAGE)} ردیف بیشتر</button></div>` : shown.length ? '' : '<div class="empty" style="padding:12px">ردیفی با این فیلتر نیست</div>'}`;
+}
+
+function _importSetFilter(kind, value) { Object.assign(_importList[kind], { filter: value, limit: IMPORT_LIST_PAGE }); _importRenderList(kind); }
+function _importShowMore(kind) { _importList[kind].limit += IMPORT_LIST_PAGE; _importRenderList(kind); }
+function _importSearch(kind, value) {
+  Object.assign(_importList[kind], { q: value, limit: IMPORT_LIST_PAGE });
+  clearTimeout(window._tpImportSearch);
+  window._tpImportSearch = setTimeout(() => _importRenderList(kind), 200);
+}
+function _importSetType(kind, rowNo, value) {
+  if (!value) return;
+  _importList[kind].picked.set(rowNo, value);
+  _importApplyPicked(kind);
+  _importRenderList(kind, true); // ردیف زیر دست کاربر از جلو چشمش نرود
+  _importTypesChanged(kind);
+}
+function _importBulkType(kind, value) {
+  const { picked } = _importList[kind];
+  _importVisibleRows(kind).forEach(r => { if (_importCanType(kind, r)) picked.set(r.row, value); });
+  _importApplyPicked(kind);
+  _importList[kind].filter = '';
+  _importRenderList(kind);
+  _importTypesChanged(kind);
+}
+function _importTypesChanged(kind) {
+  const el = kind === 'party' && document.getElementById('party-import-people');
+  if (el) el.textContent = _partyImportPeopleText(_partyImportTotals(_partyImportRows));
+}
+
+// تا ردیف نامشخص هست ثبت نمی‌شود؛ همان ردیف‌ها نشان داده می‌شوند.
+function _importBlockedByUnknown(kind) {
+  const n = _importListRows(kind).filter(r => _importIsUnknown(kind, r)).length;
+  if (!n) return false;
+  _importList[kind].q = '';
+  _importSetFilter(kind, 'unknown');
+  document.getElementById('import-bar-' + kind)?.scrollIntoView({ block: 'center' });
+  showToast(`${fa(n)} ردیف معلوم نیست ${kind === 'party' ? 'مشتری است یا تأمین‌کننده' : 'کالاست یا خدمت'}. نوعشان را انتخاب کن؛ یکجا هم می‌شود.`, 'error');
+  return true;
+}
+
+// ── ثبت و فرستادن یک ورود بزرگ: کاربر بداند هنوز تمام نشده ──
+function _importProgress(text) {
+  let el = document.getElementById('import-progress');
+  if (!text) { el?.remove(); return null; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'import-progress';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div><b>⏳ ${escapeHtml(text)}</b><small>این صفحه را نبند.</small></div>`;
+  return new Promise(resolve => setTimeout(resolve, 40)); // تا پیام روی صفحه بیاید
+}
+
+async function _importPushToServer() {
+  if (!_sbUser) { try { await _syncToServer(); } catch (e) { /* offline */ } return true; }
+  let etag = window._serverDataEtag;
+  let lastMove = Date.now();
+  for (let part = 1; Date.now() - lastMove < 45000; part++) {
+    if (navigator.onLine === false) return false;
+    try { await _syncToServer(); } catch (e) { /* retry below */ }
+    // با پر بودن حافظه مرورگر نشانه «در انتظار» نوشته نمی‌شود؛ پس خود تفاوت با سرور هم بررسی می‌شود.
+    if (!_readServerSyncPending() && !window._serverSyncInFlight && !_hasUnsyncedNonTodoChanges()) return true;
+    if (window._serverDataEtag !== etag) { etag = window._serverDataEtag; lastMove = Date.now(); }
+    await _importProgress(`در حال فرستادن به سرور… بخش ${fa(part)}`);
+    await new Promise(resolve => setTimeout(resolve, 400));
+  }
+  return false;
+}
+
+function _importDoneToast(text, sent) {
+  if (sent) showToast(text + ' ✓', 'success');
+  else showToast(text + '، ولی فعلاً فقط روی همین دستگاه؛ هنوز کامل به سرور نرسیده. با اینترنت وصل، برنامه را باز بگذار تا فرستاده شود.', 'info');
+}
+
 function _svcImportReparse(source) {
   _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, _svcImportFile?.money === 'rial' && _mainCurrency() === 'تومان');
+  _svcImportClassify(_svcImportRows);
+  _importApplyPicked('catalog');
   renderServicesImportPreview(source);
 }
 
@@ -6082,7 +6255,10 @@ function _saveMigrationUndoList(list) {
   const key = _migrationUndoKey();
   window._tpMigrationUndo = { key, list };
   try {
-    if (list.length) localStorage.setItem(key, JSON.stringify(list));
+    // حافظه مرورگر محدود است و همگام‌سازی هم از آن استفاده می‌کند؛ قیمت‌های قبلیِ ورود خیلی بزرگ فقط تا پایان همین نشست می‌ماند.
+    let text = JSON.stringify(list);
+    if (text.length > 600000) text = JSON.stringify(list.map(b => ({ ...b, priceSnapshot: [] })));
+    if (list.length) localStorage.setItem(key, text);
     else localStorage.removeItem(key);
   } catch (e) { /* storage blocked or full: stays in memory */ }
 }
@@ -6099,7 +6275,7 @@ function dismissMigrationUndo() {
 function _migrationUndoLabel(batch) {
   const when = new Date(batch.at).toLocaleString('fa-IR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const what = batch.kind === 'parties'
-    ? `${fa(batch.created?.length || 0)} شخص و ${fa((batch.packages?.length || 0) + (batch.purchases?.length || 0) + (batch.wallet?.length || 0))} مانده`
+    ? `${fa(batch.people ?? (batch.created?.length || 0))} شخص و ${fa(batch.openings ?? ((batch.packages?.length || 0) + (batch.purchases?.length || 0) + (batch.wallet?.length || 0)))} مانده`
     : [batch.added ? `${fa(batch.added)} کالای تازه` : '', batch.updated ? `${fa(batch.updated)} به‌روزرسانی` : '', batch.moves ? `${fa(batch.moves)} موجودی` : ''].filter(Boolean).join(' و ') || 'ورود کالاها';
   return `${what} · ${when}`;
 }
@@ -6130,11 +6306,48 @@ function _catalogUndoPatch(prev, pt) {
 }
 
 // آیا این شخص بعد از ورود، بیرون از همین ورود، کار مالی داشته؟ آن وقت مانده‌اش دست نمی‌خورد.
-function _partyImportUsedAfter(d, sid, batch) {
-  const key = String(sid);
-  return ['packages', 'payments', 'purchases', 'expenses', 'wallet_tx', 'invoices'].some(c => (d[c] || []).some(r => r
-    && (String(r.student_id ?? '') === key || String(r.supplier_id ?? '') === key)
-    && r.import_batch !== batch.id && !(Date.parse(r.created_at) <= Number(batch.at))));
+function _partyImportBusyIds(d, batch) {
+  const busy = new Set();
+  ['packages', 'payments', 'purchases', 'expenses', 'wallet_tx', 'invoices'].forEach(c => (d[c] || []).forEach(r => {
+    if (!r || r.import_batch === batch.id || Date.parse(r.created_at) <= Number(batch.at)) return;
+    if (r.student_id != null) busy.add(String(r.student_id));
+    if (r.supplier_id != null) busy.add(String(r.supplier_id));
+  }));
+  return busy;
+}
+
+// برگرداندن ورود اشخاص، یکجا: هزاران ردیف با یک بار ذخیره.
+function _partyImportUndo(d, batch, enqueue) {
+  const busy = _partyImportBusyIds(d, batch);
+  const mine = r => r?.import_batch === batch.id;
+  const drop = (c, test) => {
+    const gone = (d[c] || []).filter(test);
+    if (!gone.length) return gone;
+    const set = new Set(gone);
+    d[c] = d[c].filter(r => !set.has(r));
+    _recordDeletedItems(c, gone.map(r => r.id));
+    enqueue(c, gone, 'delete');
+    return gone;
+  };
+  let removed = drop('packages', r => mine(r) && !busy.has(String(r.student_id))).length
+    + drop('purchases', r => mine(r) && !busy.has(String(r.supplier_id))).length;
+  const people = new Map((d.students || []).map(s => [String(s.id), s]));
+  const touched = [];
+  drop('wallet_tx', r => mine(r) && !busy.has(String(r.student_id))).forEach(tx => {
+    removed++;
+    const s = people.get(String(tx.student_id));
+    if (s) { s.wallet = (Number(s.wallet) || 0) - (Number(tx.delta) || 0); s.updated_at = new Date().toISOString(); touched.push(s); }
+  });
+  enqueue('students', touched, 'upsert');
+  const linked = new Set();
+  ['packages', 'payments', 'sessions', 'wallet_tx', 'invoices', 'purchases', 'expenses', 'reminders', 'topics', 'key_events'].forEach(c => (Array.isArray(d[c]) ? d[c] : []).forEach(r => {
+    if (r?.student_id != null) linked.add(String(r.student_id));
+    if (r?.supplier_id != null) linked.add(String(r.supplier_id));
+  }));
+  removed += drop('students', s => mine(s) && !linked.has(String(s.id))).length;
+  const left = new Set((d.students || []).filter(mine).map(s => String(s.id)));
+  ['packages', 'purchases', 'wallet_tx'].forEach(c => (d[c] || []).filter(mine).forEach(r => left.add(String(r.student_id ?? r.supplier_id))));
+  return { removed, kept: left.size };
 }
 
 async function undoLastMigrationImport(id) {
@@ -6157,41 +6370,8 @@ async function undoLastMigrationImport(id) {
   let kept = 0;
   let removed = 0;
   if (batch.kind === 'parties') {
-    const usedAfter = new Map();
-    const busy = sid => {
-      const key = String(sid);
-      if (!usedAfter.has(key)) usedAfter.set(key, _partyImportUsedAfter(_db, sid, batch));
-      return usedAfter.get(key);
-    };
-    const mine = (rows, id) => (rows || []).find(p => String(p.id) === String(id) && p.import_batch === batch.id);
-    for (const id of batch.packages || []) {
-      const row = mine(_db.packages, id);
-      if (row && !busy(row.student_id)) { await window.api.packages.delete(Number(id)); removed++; }
-    }
-    for (const id of batch.purchases || []) {
-      const row = mine(_db.purchases, id);
-      if (row && !busy(row.supplier_id)) { await window.api.purchases.delete(id); removed++; }
-    }
-    for (const w of batch.wallet || []) {
-      if (busy(w.sid)) continue;
-      const tx = (_db.wallet_tx || []).find(t => String(t.id) === String(w.txId) && t.import_batch === batch.id);
-      const s = (_db.students || []).find(x => String(x.id) === String(w.sid));
-      if (!tx) continue;
-      _db.wallet_tx = _db.wallet_tx.filter(t => t !== tx);
-      _recordDeletedItems('wallet_tx', tx.id);
-      _enqueueDurableBusinessDelta('wallet_tx', tx, 'delete');
-      if (s) { s.wallet = (Number(s.wallet) || 0) - (Number(tx.delta) || 0); s.updated_at = new Date().toISOString(); _queueStudentRow(s); }
-      removed++;
-    }
-    for (const sid of batch.created || []) {
-      const key = String(sid);
-      const used = ['packages', 'payments', 'sessions', 'wallet_tx', 'invoices'].some(c => (_db[c] || []).some(r => String(r.student_id) === key))
-        || (_db.purchases || []).some(r => String(r.supplier_id) === key)
-        || (_db.expenses || []).some(r => String(r.supplier_id) === key);
-      if (used) continue;
-      if ((_db.students || []).some(s => String(s.id) === key)) { await window.api.students.delete(Number(sid)); removed++; }
-    }
-    kept = [...usedAfter.values()].filter(Boolean).length;
+    await _importProgress('در حال برگرداندن…');
+    ({ removed, kept } = _partyImportUndo(_db, batch, _enqueueDurableBusinessDeltas));
   } else {
     const plan = _catalogImportUndoPlan(_db, batch);
     const moveIds = new Set(plan.moveIds);
@@ -6199,16 +6379,17 @@ async function undoLastMigrationImport(id) {
       _db.stock_moves = (_db.stock_moves || []).filter(m => !moveIds.has(String(m.id)));
       _recordDeletedItems('stock_moves', plan.moveIds);
     }
+    const byId = new Map((_db.package_types || []).map(t => [String(t.id), t]));
     for (const r of plan.revert) {
-      const pt = (_db.package_types || []).find(t => String(t.id) === String(r.type_id));
+      const pt = byId.get(String(r.type_id));
       if (pt) pt.stock_qty = _stockQty(_stockQty(pt.stock_qty) + r.delta);
     }
     for (const id of plan.untrackIds) {
-      const pt = (_db.package_types || []).find(t => String(t.id) === String(id));
+      const pt = byId.get(String(id));
       if (pt) { _applyPkgTypeStockPatch(pt, { track_stock: false }); delete pt.stock_qty; }
     }
     for (const prev of batch.minPrev || []) {
-      const pt = (_db.package_types || []).find(t => String(t.id) === String(prev.id));
+      const pt = byId.get(String(prev.id));
       if (!pt) continue;
       if (prev.min) pt.min_stock = prev.min; else delete pt.min_stock;
     }
@@ -6218,18 +6399,21 @@ async function undoLastMigrationImport(id) {
       _db.package_types = (_db.package_types || []).filter(t => !del.has(String(t.id)));
     }
     for (const prev of batch.priceSnapshot || []) {
-      const patch = _catalogUndoPatch(prev, (_db.package_types || []).find(t => String(t.id) === String(prev.id)));
-      if (patch) await window.api.packageTypes.update({ id: prev.id, ...patch, price_source: 'بازگشت' });
+      const pt = byId.get(String(prev.id));
+      const patch = _catalogUndoPatch(prev, pt);
+      if (!patch) continue;
+      if ('price' in patch) _recordPkgPriceHistory(pt, _pkgTypePrice(pt.price), patch.price, 'بازگشت');
+      Object.entries(patch).forEach(([k, v]) => { if (v || k === 'price') pt[k] = v; else delete pt[k]; });
     }
     kept = plan.keptTypeIds.length;
     removed = plan.deleteTypeIds.length + moveIds.size;
-    if (plan.deleteTypeIds.length && typeof _forceNextServerSync === 'function') _forceNextServerSync();
   }
   _saveMigrationUndoList(_migrationUndoList().filter(b => b.id !== batch.id));
   _save(true, { urgent: true });
-  try { await _syncToServer(); } catch (e) { /* offline: queued */ }
+  const sent = await _importPushToServer();
+  _importProgress('');
   PKG_TYPES = await window.api.packageTypes.getAll();
-  showToast(`ورود برگردانده شد ✓${kept ? ` · ${fa(kept)} مورد چون استفاده شده بود ماند` : ''}`, 'success');
+  _importDoneToast(`ورود برگردانده شد${kept ? ` · ${fa(kept)} مورد چون استفاده شده بود ماند` : ''}`, sent);
   if (window._tpMigWizardOpen) return openMigrationWizardModal();
   closeModal();
   if (typeof renderPage === 'function') await renderPage();
@@ -6237,18 +6421,20 @@ async function undoLastMigrationImport(id) {
 
 // ── ثبت موجودی اول دوره هنگام ورود اکسل کالاها ─────────────────────────
 function _applyImportOpeningStock(rowsWithIds, batchId) {
-  const out = { moves: 0, trackEnabled: [], minPrev: [] };
+  const out = { moves: 0, tracked: 0, trackEnabled: [], minPrev: [] };
   if (typeof _stockWritable === 'function' && !_stockWritable()) return out;
+  const types = new Map((_db.package_types || []).map(t => [String(t.id), t]));
+  const movedIds = new Set((_db.stock_moves || []).map(m => String(m?.type_id)));
   for (const { row, id } of rowsWithIds) {
-    if (id == null || row.stock == null) continue;
-    const pt = (_db.package_types || []).find(t => String(t.id) === String(id));
+    const pt = id == null || row.stock == null ? null : types.get(String(id));
     if (!pt) continue;
-    if (pt.track_stock !== true) { _applyPkgTypeStockPatch(pt, { track_stock: true }); out.trackEnabled.push(pt.id); }
+    const own = pt.import_batch === batchId; // کالای تازه همین ورود با برگرداندن کامل حذف می‌شود
+    if (pt.track_stock !== true) { _applyPkgTypeStockPatch(pt, { track_stock: true }); out.tracked++; if (!own) out.trackEnabled.push(pt.id); }
     if (row.min_stock != null && Number(pt.min_stock || 0) !== row.min_stock) {
-      out.minPrev.push({ id: pt.id, min: pt.min_stock || null });
+      if (!own) out.minPrev.push({ id: pt.id, min: pt.min_stock || null });
       pt.min_stock = row.min_stock;
     }
-    if (_stockImportOpening(pt.id, row.stock, batchId)) out.moves++;
+    if (_stockImportOpening(pt.id, row.stock, batchId, { pt, movedIds })) { out.moves++; movedIds.add(String(pt.id)); }
   }
   return out;
 }
@@ -6276,7 +6462,8 @@ function _migrationSummary() {
   const stock = _stockSummary(tracked, prices);
   const people = (_db.students || []).filter(s => !s.archived);
   return {
-    tracked: tracked.length, value: stock.value, priced: stock.priced,
+    items: types.filter(pt => pt && !pt.deleted_at).length, tracked: tracked.length, value: stock.value, priced: stock.priced,
+    cheques: [...(_db.payments || []), ...(_db.expenses || [])].filter(r => r?.cheque && !r.cheque_handoff && Number(r.cheque.status) === 0).length,
     clients: people.filter(s => _partyRoles(s).is_client).length,
     suppliers: people.filter(s => _partyRoles(s).is_supplier).length,
     accounts: (_db.financial_accounts || []).length,
@@ -6339,10 +6526,12 @@ async function openMigrationWizardModal() {
         <span class="mig-step-num" aria-hidden="true">${fa(_canImportFinance() ? 5 : 4)}</span>
         <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
           <div class="mig-summary">
-            <div><strong>${fa(sum.tracked)}</strong><span>کالای انبار</span></div>
+            <div><strong>${fa(sum.items)}</strong><span>کالا و خدمت</span></div>
+            <div><strong>${fa(sum.tracked)}</strong><span>کالا با موجودی</span></div>
             ${canFinance ? `<div><strong>${sum.tracked && !sum.priced ? '—' : fmt(sum.value)}</strong><span>${sum.tracked && !sum.priced ? 'ارزش موجودی؛ قیمت خرید ثبت نشده' : `ارزش موجودی (${escapeHtml(_curLabel())})`}</span></div>` : ''}
             <div><strong>${fa(sum.clients)}</strong><span>مشتری</span></div>
             <div><strong>${fa(sum.suppliers)}</strong><span>تأمین‌کننده</span></div>
+            ${canFinance && sum.cheques ? `<div><strong>${fa(sum.cheques)}</strong><span>چک باز</span></div>` : ''}
             <div><strong>${fa(sum.accounts)}</strong><span>حساب مالی</span></div>
           </div>
         </div>
@@ -6641,6 +6830,7 @@ let _partyImportFile = null;
 
 function openPartyImportModal() {
   _partyImportRaw = []; _partyImportMap = null; _partyImportRows = []; _partyImportFile = null;
+  _importListReset('party');
   const today = _formatJalali(..._todayJalali());
   openModal('👥 ورود اکسل مشتریان و تأمین‌کنندگان', `
     <div class="svc-import-steps">
@@ -6657,9 +6847,9 @@ function openPartyImportModal() {
     <textarea class="form-input" id="party-import-paste" rows="3" placeholder="یا اینجا بچسبان (از اکسل کپی کن)؛ هر خط یک شخص: نام	موبایل	بدهکار	بستانکار" style="width:100%;resize:vertical;font-size:13px"></textarea>
     <div class="party-import-opts">
       <button type="button" class="btn btn-ghost btn-sm" onclick="previewPartyPaste()">بررسی متن چسبانده‌شده</button>
-      <label>نقش پیش‌فرض
+      <label>اگر نقش در فایل نبود
         <select class="form-select" id="party-import-role" onchange="_partyImportRefresh()">
-          <option value="client">مشتری</option><option value="supplier">تأمین‌کننده</option>
+          <option value="">خودت تشخیص بده</option><option value="client">همه مشتری</option><option value="supplier">همه تأمین‌کننده</option>
         </select></label>
       <div class="party-import-date">${calendarDateFieldHtml('party-import-date', today, 'تاریخ مانده اول دوره')}</div>
     </div>
@@ -6676,6 +6866,7 @@ async function _partyImportLoad(sheets, source, only = null) {
   _partyImportRaw = table.rows;
   _partyImportMap = null;
   _partyImportFile = { sheets, sheet: table.index, skipped: table.skipped, money: table.hint };
+  _importListReset('party');
   const box = document.getElementById('party-import-preview');
   if (box && source) box.dataset.source = source;
   _partyImportRefresh();
@@ -6697,9 +6888,10 @@ function _partyImportFileOptionsHtml() {
 }
 
 function _partyImportRefresh() {
-  const defaultRole = document.getElementById('party-import-role')?.value || 'client';
-  _partyImportRows = _partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, existing: _db.students || [],
+  const defaultRole = document.getElementById('party-import-role')?.value || '';
+  _partyImportRows = _partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, guess: true, existing: _db.students || [],
     rial: _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان' });
+  _importApplyPicked('party');
   renderPartyImportPreview();
 }
 
@@ -6738,38 +6930,95 @@ function renderPartyImportPreview() {
   const detected = _partyImportHeaderMap(first);
   const map = _partyImportMap || detected || { name: 0, lname: -1, phone: 1, role: -1, debit: 2, credit: 3, balance: -1 };
   const t = _partyImportTotals(rows);
-  const roleLabel = r => r === 'supplier' ? '🏭 تأمین‌کننده' : r === 'both' ? 'هر دو' : '👤 مشتری';
   const statusTag = r => r.status === 'new' ? '<span class="tag svc-imp-new">جدید</span>'
     : r.status === 'exists' ? '<span class="tag svc-imp-upd" title="شخص ساخته نمی‌شود؛ فقط مانده اول دوره (اگر قبلاً ثبت نشده)">موجود</span>'
       : r.status === 'dup' ? '<span class="tag svc-imp-skip">تکراری در فایل</span>' : '<span class="tag svc-imp-bad">بدون نام</span>';
-  const LIMIT = 200;
   box.innerHTML = `${_partyImportFileOptionsHtml()}${_importMappingHtml(_importColumnHeaders(_partyImportRaw, detected), map, PARTY_IMPORT_FIELDS, '_partyImportSetMap')}
     <div class="pi-totals">
-      <div><span>اشخاص</span><strong>${fa(t.count)}</strong><small>${fa(t.newCount)} جدید · ${fa(t.existing)} موجود${t.skipped ? ` · ${fa(t.skipped)} رد` : ''}</small></div>
+      <div><span>اشخاص</span><strong>${fa(t.count)}</strong><small id="party-import-people">${_partyImportPeopleText(t)}</small><small>${fa(t.newCount)} جدید · ${fa(t.existing)} موجود${t.skipped ? ` · ${fa(t.skipped)} رد` : ''}</small></div>
       <div class="is-debit"><span>جمع بدهکاران</span><strong>${fmt(t.debit)}</strong><small>${fa(t.debtors)} نفر به ما بدهکارند</small></div>
       <div class="is-credit"><span>جمع بستانکاران</span><strong>${fmt(t.credit)}</strong><small>${fa(t.creditors)} نفر طلبکارند</small></div>
       <div><span>خالص</span><strong>${fmt(Math.abs(t.net))}</strong><small>${t.net >= 0 ? 'به نفع ما' : 'به نفع اشخاص'} · ${escapeHtml(_curLabel())}</small></div>
     </div>
     ${t.unread ? `<div class="svc-imp-warn-banner">⚠️ <strong>مبلغ ${fa(t.unread)} ردیف</strong> خوانده نشد و مانده‌شان ثبت نمی‌شود. عدد را در فایل درست کن یا ستون دیگری انتخاب کن.</div>` : ''}
-    <div class="table-card rpi-table pi-table"><table>
-      <thead><tr><th>ردیف</th><th>نام</th><th>موبایل</th><th>نقش</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr></thead>
-      <tbody>${rows.slice(0, LIMIT).map(r => `<tr class="${r.status === 'new' || r.status === 'exists' ? '' : 'rpi-row-off'}">
+    ${_importListHtml('party')}`;
+  _importList.party.head = '<tr><th>ردیف</th><th>نام</th><th>نقش</th><th>موبایل</th><th>بدهکار</th><th>بستانکار</th><th>وضعیت</th></tr>';
+  _importList.party.rowHtml = r => `<tr class="${r.status === 'new' || r.status === 'exists' ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
         <td>${escapeHtml([r.name, r.lname].filter(Boolean).join(' ') || '—')}</td>
+        <td>${_importTypeCellHtml('party', r)}</td>
         <td dir="ltr">${escapeHtml(r.phone || '—')}</td>
-        <td>${roleLabel(r.role)}</td>
         <td>${r.debit ? fmt(r.debit) : '—'}</td>
         <td>${r.credit ? fmt(r.credit) : '—'}</td>
         <td>${statusTag(r)}${r.amountWarn ? ' <span class="tag svc-imp-bad">مبلغ نامعتبر</span>' : ''}</td>
-      </tr>`).join('')}</tbody></table></div>
-    ${rows.length > LIMIT ? `<div style="font-size:12px;color:var(--text3);margin-top:6px">${fa(LIMIT)} ردیف اول نمایش داده شد؛ همه ${fa(rows.length)} ردیف ثبت می‌شوند.</div>` : ''}`;
+      </tr>`;
+  _importRenderList('party');
 }
 
-function _partyHasOpening(sid, kind) {
-  const key = String(sid);
-  if (kind === 'client_debit') return (_db.packages || []).some(p => p.opening_balance && !p.opening_cheques && String(p.student_id) === key);
-  if (kind === 'client_credit') return (_db.wallet_tx || []).some(t => t.opening_balance && String(t.student_id) === key);
-  return (_db.purchases || []).some(p => p.opening_balance && !p.opening_cheques && String(p.supplier_id) === key);
+function _partyImportPeopleText(t) {
+  return `${fa(t.clients)} مشتری · ${fa(t.suppliers)} تأمین‌کننده${t.unknown ? ` · ${fa(t.unknown)} نامشخص` : ''}`;
+}
+
+// همه اشخاص و مانده‌ها یکجا ساخته می‌شوند؛ ذخیره و صف سرور فقط یک بار (نه برای هر نفر).
+function _partyImportCommit(rows, { date, note, batchId, currency, enqueue }) {
+  const now = new Date().toISOString();
+  const people = new Map((_db.students || []).map(s => [String(s.id), s]));
+  const own = r => r?.opening_balance && !r.opening_cheques;
+  const has = {
+    client_debit: new Set((_db.packages || []).filter(own).map(p => String(p.student_id))),
+    client_credit: new Set((_db.wallet_tx || []).filter(own).map(t => String(t.student_id))),
+    supplier: new Set((_db.purchases || []).filter(own).map(p => String(p.supplier_id))),
+  };
+  const ids = {};
+  const next = c => (ids[c] ||= _idAllocator(c))();
+  const out = { students: [], packages: [], purchases: [], wallet_tx: [] };
+  const changed = new Set();
+  let people_added = 0, skipped = 0;
+  for (const r of rows) {
+    const supplier = r.role !== 'client', client = r.role !== 'supplier';
+    let s = r.existingId == null ? null : people.get(String(r.existingId));
+    if (!s) {
+      if (r.status !== 'new') continue;
+      s = { ..._newStudentRow({ name: r.name, lname: r.lname, phone: r.phone, is_supplier: supplier, is_client: client,
+        ...(r.role === 'supplier' ? { relationship_status: '' } : {}) }, next('students'), now), import_batch: batchId };
+      _db.students.push(s);
+      out.students.push(s);
+      people_added++;
+    } else {
+      const roles = _partyRoles(s);
+      if ((supplier && !roles.is_supplier) || (client && !roles.is_client)) {
+        s.is_supplier = roles.is_supplier || supplier;
+        s.is_client = roles.is_client || client;
+        s.updated_at = now;
+        changed.add(s);
+      }
+    }
+    const key = String(s.id);
+    const asSupplier = r.role === 'supplier' || (r.role === 'both' && r.credit > 0);
+    const kind = !r.debit && !r.credit ? '' : asSupplier ? 'supplier' : r.debit > 0 ? 'client_debit' : 'client_credit';
+    if (!kind) continue;
+    if (has[kind].has(key)) { skipped++; continue; }
+    has[kind].add(key);
+    const mark = { opening_balance: true, import_batch: batchId, created_at: now, updated_at: now };
+    if (kind === 'client_debit') {
+      out.packages.push({ id: next('packages'), student_id: s.id, type_id: null, staff_id: null, total_amount: 0, initial_cost: r.debit,
+        quantity: 1, unit_price: 0, currency, repeat_months: 0, start_date: date, payment_due_date: '', note, public_note: '', type_label: 'مانده اول دوره', opening_balance: true, ...mark });
+    } else if (kind === 'client_credit') {
+      s.wallet = (Number(s.wallet) || 0) + r.credit;
+      s.updated_at = now;
+      if (r.status === 'exists') changed.add(s);
+      out.wallet_tx.push({ id: next('wallet_tx'), student_id: s.id, delta: r.credit, date_jalali: date, note, ...mark });
+    } else {
+      // بستانکار = ما به تأمین‌کننده بدهکاریم (+)، بدهکار = او به ما بدهکار است (−).
+      out.purchases.push({ id: next('purchases'), supplier_id: s.id, date_jalali: date, items: [], total_amount: r.credit > 0 ? r.credit : -r.debit,
+        currency, due_date: '', invoice_no: '', note, status: 'registered', ...mark });
+    }
+  }
+  for (const c of ['packages', 'purchases', 'wallet_tx']) if (out[c].length) _db[c] = (_db[c] || []).concat(out[c]);
+  enqueue('students', [...out.students, ...changed]);
+  for (const c of ['packages', 'purchases', 'wallet_tx']) enqueue(c, out[c]);
+  return { people: people_added, openings: out.packages.length + out.purchases.length + out.wallet_tx.length, skipped,
+    remind: rows.filter(r => r.existingId != null && (r.debit || r.credit)).map(r => r.existingId) };
 }
 
 async function applyPartyImport() {
@@ -6782,74 +7031,29 @@ async function applyPartyImport() {
     document.querySelector('#party-import-preview .import-money')?.scrollIntoView({ block: 'center' });
     return;
   }
-  if (!await tpConfirm(`${t.unread ? `⚠️ مانده ${fa(t.unread)} نفر خوانده نشد و ثبت نمی‌شود. ` : ''}${fa(t.newCount)} شخص جدید ثبت شود و مانده اول دوره (بدهکار ${fmt(t.debit)} · بستانکار ${fmt(t.credit)} ${_curLabel()}) وارد شود؟`)) return;
+  if (_importBlockedByUnknown('party')) return;
+  if (!await tpConfirm(`${t.unread ? `⚠️ مانده ${fa(t.unread)} نفر خوانده نشد و ثبت نمی‌شود. ` : ''}${fa(t.newCount)} شخص جدید (${_partyImportPeopleText(t)}) ثبت شود و مانده اول دوره (بدهکار ${fmt(t.debit)} · بستانکار ${fmt(t.credit)} ${_curLabel()}) وارد شود؟`)) return;
   window._partyImportSaving = true;
-  const batch = { id: 'pimp' + Date.now().toString(36), kind: 'parties', at: Date.now(), created: [], packages: [], purchases: [], wallet: [] };
+  const at = Date.now();
+  const batchId = 'pimp' + at.toString(36);
   const date = (typeof readCalendarDateField === 'function' && readCalendarDateField('party-import-date')) || _formatJalali(..._todayJalali());
-  const note = 'مانده اول دوره (ورود از اکسل)';
-  let skippedOpening = 0;
   try {
+    await _importProgress(`در حال ثبت ${fa(rows.length)} شخص…`);
     try { if (typeof _ensureCompleteBusinessParts === 'function') await _ensureCompleteBusinessParts(['students', 'packages', 'purchases', 'wallet_tx']); } catch (e) { /* offline */ }
-    for (const r of rows) {
-      let sid = r.existingId;
-      if (r.status === 'new') {
-        const res = await window.api.students.add({
-          name: r.name, lname: r.lname, phone: r.phone,
-          is_supplier: r.role !== 'client', is_client: r.role !== 'supplier',
-          ...(r.role === 'supplier' ? { relationship_status: '' } : {}),
-        });
-        sid = res?.id;
-        const s = (_db.students || []).find(x => String(x.id) === String(sid));
-        if (s) { s.import_batch = batch.id; _queueStudentRow(s); batch.created.push(sid); }
-      }
-      const s = (_db.students || []).find(x => String(x.id) === String(sid));
-      if (!s) continue;
-      const roles = _partyRoles(s);
-      const asSupplier = r.role === 'supplier' || (r.role === 'both' && r.credit > 0);
-      const now = new Date().toISOString();
-      if (r.debit > 0 && !asSupplier) {
-        if (!roles.is_client || _partyHasOpening(sid, 'client_debit')) { skippedOpening++; continue; }
-        const row = { id: _nextId('packages'), student_id: s.id, type_id: null, staff_id: null, total_amount: 0, initial_cost: r.debit,
-          quantity: 1, unit_price: 0, currency: _mainCurrency(), repeat_months: 0, start_date: date, payment_due_date: '',
-          note, public_note: '', type_label: 'مانده اول دوره', opening_balance: true, import_batch: batch.id, created_at: now, updated_at: now };
-        _db.packages.push(row);
-        _enqueueDurableBusinessDelta('packages', row, 'upsert');
-        batch.packages.push(row.id);
-      } else if (r.credit > 0 && !asSupplier) {
-        if (!roles.is_client || _partyHasOpening(sid, 'client_credit')) { skippedOpening++; continue; }
-        await window.api.wallet.adjust({ student_id: s.id, delta: r.credit, date, note });
-        const tx = (_db.wallet_tx || []).filter(x => String(x.student_id) === String(s.id)).at(-1);
-        if (tx) {
-          tx.opening_balance = true; tx.import_batch = batch.id;
-          _enqueueDurableBusinessDelta('wallet_tx', tx, 'upsert');
-          batch.wallet.push({ sid: s.id, txId: tx.id });
-        }
-      } else if (r.debit > 0 || r.credit > 0) {
-        if (!roles.is_supplier || _partyHasOpening(sid, 'supplier')) { skippedOpening++; continue; }
-        // بستانکار = ما به تأمین‌کننده بدهکاریم (+)، بدهکار = او به ما بدهکار است (−).
-        const amount = r.credit > 0 ? r.credit : -r.debit;
-        const res = await window.api.purchases.add({ supplier_id: s.id, date_jalali: date, items: [], total_amount: amount, note, status: 'registered' });
-        const row = (_db.purchases || []).find(x => String(x.id) === String(res?.id));
-        if (row) {
-          row.opening_balance = true; row.import_batch = batch.id;
-          _enqueueDurableBusinessDelta('purchases', row, 'upsert');
-          batch.purchases.push(row.id);
-        }
-      }
-    }
-    if (typeof _reconcileStudentPaymentReminders === 'function') batch.packages.forEach(id => {
-      const p = (_db.packages || []).find(x => x.id === id);
-      if (p) _reconcileStudentPaymentReminders(p.student_id);
-    });
-    _setMigrationUndo(batch);
+    const done = _partyImportCommit(rows, { date, note: 'مانده اول دوره (ورود از اکسل)', batchId, currency: _mainCurrency(), enqueue: _enqueueDurableBusinessDeltas });
+    _invalidateStudentRelIndex();
+    if (typeof _reconcileStudentPaymentReminders === 'function') done.remind.forEach(id => _reconcileStudentPaymentReminders(id));
+    _setMigrationUndo({ id: batchId, kind: 'parties', at, people: done.people, openings: done.openings });
     _save(true, { urgent: true });
-    try { await _syncToServer(); } catch (e) { /* offline: queued */ }
+    const sent = await _importPushToServer();
     allStudents = await window.api.students.getAll();
-    showToast(`${fa(batch.created.length)} شخص و ${fa(batch.packages.length + batch.purchases.length + batch.wallet.length)} مانده اول دوره ثبت شد ✓${skippedOpening ? ` · ${fa(skippedOpening)} مانده تکراری رد شد` : ''}`, 'success');
+    _importProgress('');
+    _importDoneToast(`${fa(done.people)} شخص و ${fa(done.openings)} مانده اول دوره ثبت شد${done.skipped ? ` · ${fa(done.skipped)} مانده تکراری رد شد` : ''}`, sent);
     if (window._tpMigWizardOpen) return openMigrationWizardModal();
     closeModal();
     if (typeof renderPage === 'function') await renderPage();
   } finally {
+    _importProgress('');
     window._partyImportSaving = false;
   }
 }

@@ -25,7 +25,7 @@ function extract(source, name) {
 }
 
 const STOCK = ['_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_stockStatus', '_stockSummary', '_stockMoveId', '_stockToday',
-  '_recordStockMove', '_stockParseQty', '_stockHint', '_stockHintHtml', '_stockImportOpening', '_importTypeUsedOutside',
+  '_recordStockMove', '_stockParseQty', '_stockHint', '_stockHintHtml', '_stockImportOpening', '_importUsedTypeIds',
   '_catalogImportUndoPlan', '_partyImportHeaderMap', '_partyImportRole', '_importCellText', '_partyImportSide', '_partyImportMoney', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'];
 
 function stockContext(db) {

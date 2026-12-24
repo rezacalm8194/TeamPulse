@@ -25,7 +25,7 @@ function setup() {
     _jalaliKey:s=>Number(String(s||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).split('/').map((x,i)=>i?x.padStart(2,'0'):x).join('')),
     fmt:String,fa:String,escapeHtml:s=>String(s).replaceAll('<','&lt;').replaceAll('>','&gt;'),
     _rowsForStudent:(collection, studentId)=>(db[collection]||[]).filter(row=>Number(row.student_id)===Number(studentId))});
-  for(const name of ['_partyRoles','studentIsoJalali','studentContactSchedule','studentContactScheduleHtml','studentTimeline','studentTimelineHtml','studentPinnedNoteHtml'])vm.runInContext(fn(name),context);
+  for(const name of ['_partyRoles','_newStudentRow','studentIsoJalali','studentContactSchedule','studentContactScheduleHtml','studentTimeline','studentTimelineHtml','studentPinnedNoteHtml'])vm.runInContext(fn(name),context);
   const start=source.indexOf('  students: {',source.indexOf('window.api = {'));
   const end=source.indexOf('\n  packages:',start);
   assert.ok(end>start);

@@ -14235,7 +14235,11 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       const batchId = crypto.randomUUID();
       window._avoidFullDocumentSync = true;
       window._forceNextSync = false;
-      const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(), _nextId, _enqueueDurableBusinessDelta);
+      // شماره و صف یکجا ساخته می‌شود تا ورود هزاران ردیف صفحه را قفل نکند.
+      const allocators = {}, pending = {};
+      const ids = _financeImportCommit(_db, records, accountId, batchId, _mainCurrency(),
+        c => (allocators[c] ||= _idAllocator(c))(), (c, row) => { (pending[c] ||= new Set()).add(row); });
+      Object.entries(pending).forEach(([c, rows]) => _enqueueDurableBusinessDeltas(c, [...rows]));
       if ((tab === 'balances' || tab === 'cheques') && typeof _reconcileStudentPaymentReminders === 'function') {
         for (const pkgId of (ids.packages || [])) {
           const p = (_db.packages || []).find(x => x.id === pkgId);
