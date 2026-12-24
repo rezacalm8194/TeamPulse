@@ -20,6 +20,9 @@ const RETRY_MAX_MS = 30 * 60 * 1000;
 // created/edited late) is only sent if it is at most this late. Items that
 // were already indexed keep the full catch-up window (server downtime).
 const FRESH_CATCH_UP_MS = 10 * 60 * 1000;
+// «ساعت حرکت» نوبت: چند دقیقه زودتر خبر بده، و تا چند دقیقه بعد از ساعت حرکت هنوز به درد می‌خورد.
+const LEAVE_LEAD_MS = 15 * 60 * 1000;
+const LEAVE_LATE_MS = 10 * 60 * 1000;
 const WORKSPACE_SEPARATOR = '::workspace::';
 
 // Index rows are keyed by the document storage key: the owner id for the
@@ -106,6 +109,23 @@ function jalaliToUTC(dateJalali, timeStr) {
   const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
   const [h, m] = (timeStr || '00:00').split(':').map(Number);
   return new Date(Date.UTC(gy, gm - 1, gd, h, m, 0) - IRAN_OFFSET_MS);
+}
+
+// ساعت کار در منطقه زمانی حساب (مثلاً دبی)، نه تهران. منطقه نامعتبر یا خالی = تهران.
+function jalaliToZonedUTC(dateJalali, timeStr, timeZone) {
+  const iran = jalaliToUTC(dateJalali, timeStr);
+  if (!iran || !timeZone || timeZone === 'Asia/Tehran') return iran;
+  try {
+    const wall = iran.getTime() + IRAN_OFFSET_MS;
+    const format = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+    const shownAs = ms => {
+      const p = Object.fromEntries(format.formatToParts(new Date(ms)).map(x => [x.type, Number(x.value)]));
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    };
+    let ms = wall;
+    for (let i = 0; i < 2; i++) ms += wall - shownAs(ms);
+    return new Date(ms);
+  } catch (_) { return iran; }
 }
 
 function iranTodayParts(now = new Date()) {
@@ -415,6 +435,38 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
         title: t.title,
         time: t.time,
         note: t.note || '',
+        todo: { ...compactTodo(t, userData?.students), scheduled_date: occurrenceDate },
+      });
+    }
+  }
+
+  // نوبتی که زمان راه دارد (t.travel): ۱۵ دقیقه پیش از ساعت حرکت یک اعلان.
+  // ساعت حرکت در کلید است؛ اگر زمان راه یا نوبت عوض شود، اعلان درست دوباره می‌آید.
+  for (const t of (userData?.todos || [])) {
+    const min = Number(t?.travel?.min);
+    if (!t || t.done || t.archived || t._snapshot || !(min > 0) || !/^\d{1,2}:\d{2}/.test(String(t.time || ''))) continue;
+    if (!todoBelongsToAccount(t, ownerId)) continue;
+    for (const occurrenceDate of todoReminderDates(t, today)) {
+      const start = jalaliToZonedUTC(occurrenceDate, t.time, userData?.meta?.timezone);
+      if (!start) continue;
+      const leaveMs = start.getTime() - min * 60000;
+      const fireMs = leaveMs - LEAVE_LEAD_MS;
+      const [h, m] = String(t.time).split(':').map(Number);
+      const at = ((h * 60 + m - min) % 1440 + 1440) % 1440;
+      const leave = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+      const key = `todo-leave:${accountId}:${t.id}:${occurrenceDate}:${leave}`;
+      if (delivered.has(key)) continue;
+      if (!isCatchableOrFuture(fireMs, nowMs, Math.min(catchUpFor(key), LEAVE_LEAD_MS + LEAVE_LATE_MS))) continue;
+      const to = t.travel.to_ll;
+      nextTimedMs = takeMin(nextTimedMs, fireMs);
+      pushItem(items, key, 'todo-leave', fireMs, {
+        title: t.title,
+        time: t.time,
+        leave,
+        min,
+        from: String(t.travel.from_label || '').slice(0, 60),
+        to: Array.isArray(to) && to.length === 2 && to.every(Number.isFinite) ? to : null,
+        expiresMs: leaveMs + LEAVE_LATE_MS,
         todo: { ...compactTodo(t, userData?.students), scheduled_date: occurrenceDate },
       });
     }
@@ -775,6 +827,7 @@ function listPushScanAccountIds(db, now, options = {}) {
 }
 
 module.exports = {
+  jalaliToZonedUTC,
   todoFormSameDayMs,
   IRAN_OFFSET_MS,
   PUSH_CATCH_UP_MS,
