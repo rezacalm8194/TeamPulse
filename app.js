@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpca8a00ad91';
+const TP_ASSET_V = 'tp0562242012';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -25691,6 +25691,9 @@ function openModal(title, body, actions = [], opts = {}) {
     document.activeElement.blur();
   }
   _lockModalPageScroll();
+  // پنجره‌ای که از راهنمای انتقال باز شده: بستن یا انصراف، به خود راهنما برمی‌گردد.
+  const backToWizard = window._tpMigWizardOpen === true && !opts.isWizard;
+  if (backToWizard) actions = actions.map(a => (a.action === 'closeModal()' ? { ...a, label: 'بازگشت به راهنما', action: 'openMigrationWizardModal()' } : a));
   const btns = actions.map(a =>
     `<button class="btn ${escapeHtml(a.cls || '')}" onclick="${a.action}"${a.style ? ` style="${escapeHtml(a.style)}"` : ''}>${typeof a.label === 'string' ? a.label : ''}</button>`
   ).join('') + (opts.actionsSuffixHtml || '');
@@ -25698,6 +25701,7 @@ function openModal(title, body, actions = [], opts = {}) {
   const fullPage = !!opts.fullPage;
   const closeBtn = fullPage
     ? `<button class="modal-fullpage-close" onclick="confirmFullpageClose()" aria-label="بستن" title="بستن">✕</button>`
+    : backToWizard ? '<button class="modal-close" onclick="openMigrationWizardModal()" aria-label="بازگشت به راهنمای انتقال" title="بازگشت به راهنما">×</button>'
     : `<button class="modal-close" onclick="closeModal()">×</button>`;
 
   const overlayClass = opts.overlayClass ? (' ' + opts.overlayClass) : '';
@@ -26274,6 +26278,7 @@ async function openStaffShifts(staff, before) {
 
 function closeModal() {
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
+  window._tpMigWizardOpen = false;
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
