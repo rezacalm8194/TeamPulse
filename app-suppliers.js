@@ -1691,7 +1691,7 @@ async function _renderSuppliersCatalogTab(search) {
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
         </span>
-        ${_stockBadgeHtml(pt)}${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${_stockToggleHtml(pt, kind)}${quickBuyBtn}${_lostDemandButtonHtml(pt, 'sup-cat-meta-btn')}
+        ${_stockBadgeHtml(pt)}${salesMeta}${buyMeta}${supBadge}${slowChip}${phBtn}${_stockToggleHtml(pt, kind)}${quickBuyBtn}${_lostDemandButtonHtml(pt, 'sup-cat-meta-btn')}${_saleNoteButtonHtml(pt)}
         <button type="button" class="sup-cat-meta-btn sup-cat-toggle-close sup-cat-toggle" aria-expanded="true" onclick="_toggleSupCatRow(${pt.id})">بستن ▴</button>
       </div>
       ${marginState.html}
@@ -3864,6 +3864,214 @@ function _closeLostDemand() {
   window._tpLostDemandChanged = false;
 }
 
+// ── «تجربه فروش»: دانسته فروشنده درباره یک کالا در یک موقع سال ──
+// روی خود کالا: sale_notes: [{ id, when, factor, text }]. factor = چند برابر معمول (۰ یعنی نمی‌رود).
+// فقط «خرید با بودجه» از آن استفاده می‌کند. مناسبت‌های قمری با تقویم رسمی ایران (app-todos.js) هر سال جابه‌جا می‌شوند.
+const _SALE_NOTE_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+const SALE_NOTE_WHEN = {
+  nowruz: { label: 'شب عید نوروز (اسفند)', days: 29, solar: (m) => m === 12 },
+  nowruz_holiday: { label: 'تعطیلات نوروز', days: 13, solar: (m, d) => m === 1 && d <= 13 },
+  school: { label: 'بازگشایی مدارس', days: 27, solar: (m, d) => (m === 6 && d >= 15) || (m === 7 && d <= 10) },
+  yalda: { label: 'شب یلدا (۲۰ تا ۳۰ آذر)', days: 11, solar: (m, d) => m === 9 && d >= 20 },
+  ramadan: { label: 'رمضان', days: 30, lunar: (m) => m === 9 },
+  muharram: { label: 'محرم', days: 30, lunar: (m) => m === 1 },
+  safar: { label: 'ماه صفر', days: 30, lunar: (m) => m === 2 },
+  spring: { label: 'بهار', days: 93, solar: (m) => m <= 3 },
+  summer: { label: 'تابستان', days: 93, solar: (m) => m >= 4 && m <= 6 },
+  autumn: { label: 'پاییز', days: 90, solar: (m) => m >= 7 && m <= 9 },
+  winter: { label: 'زمستان', days: 89, solar: (m) => m >= 10 },
+  ...Object.fromEntries(_SALE_NOTE_MONTHS.map((name, i) => ['m' + (i + 1), { label: name, days: 30, solar: (m) => m === i + 1 }])),
+};
+
+function _saleNoteFactorText(factor) {
+  if (factor === 0) return 'فروش نمی‌رود';
+  if (factor === 1) return 'مثل همیشه';
+  if (factor === 0.5) return 'نصف همیشه';
+  return `${fa(factor)} برابر همیشه`;
+}
+
+// خواندن «شب عید دو برابر می‌رود»، «رمضان نمی‌رود»، «تابستون ۳۰ درصد کمتر». چیزی که معلوم نباشد خالی می‌ماند.
+function _parseSaleNote(text) {
+  const clean = ' ' + _serviceLabelKey(enDigits(String(text || ''))).replace(/٫/g, '.').replace(/[^\p{L}\p{N}.٪%]+/gu, ' ') + ' ';
+  const has = pattern => new RegExp(`(?<=\\s)(?:${pattern})(?=\\s)`, 'u').test(clean);
+  const whenRules = [
+    ['nowruz_holiday', '(?:تعطیلات|ایام) (?:عید|نوروز)|سیزده ?بدر'],
+    ['ramadan', '(?:ماه )?(?:رمضان|رمضون)|ماه مبارک'],
+    ['', 'عید (?:فطر|قربان|غدیر)'],
+    ['nowruz', '(?:شب|دم|قبل|نزدیک)(?: از)? (?:عید|نوروز)|عید|نوروز'],
+    ['muharram', 'محرم|عاشورا|تاسوعا'],
+    ['safar', 'ماه صفر'],
+    ['yalda', 'یلدا|شب چله'],
+    ['school', 'مدرسه|مدرسه ها|مدارس|بازگشایی|اول مهر'],
+    ['spring', 'بهار'], ['summer', 'تابستان|تابستون'], ['autumn', 'پاییز'], ['winter', 'زمستان|زمستون'],
+    ..._SALE_NOTE_MONTHS.map((name, i) => ['m' + (i + 1), `(?:ماه )?${name}`]),
+  ];
+  const when = whenRules.find(([, pattern]) => has(pattern))?.[0] || '';
+  const words = { یک: 1, دو: 2, سه: 3, چهار: 4, پنج: 5, ده: 10, بیست: 20, سی: 30, چهل: 40, پنجاه: 50, شصت: 60, هفتاد: 70, هشتاد: 80, نود: 90 };
+  const number = `\\d+(?:\\.\\d+)?|${Object.keys(words).join('|')}`;
+  const value = word => words[word] ?? Number(word);
+  let factor = null;
+  const times = clean.match(new RegExp(`\\s(${number})( و نیم)? برابر`, 'u'));
+  const percent = clean.match(new RegExp(`\\s(${number}) ?(?:درصد|٪|%) (بیشتر|کمتر|بیش|کم|زیاد|افزایش|کاهش)`, 'u'));
+  if (times) factor = value(times[1]) + (times[2] ? 0.5 : 0);
+  else if (percent) factor = 1 + (/^(?:ک)/.test(percent[2]) ? -1 : 1) * value(percent[1]) / 100;
+  else if (has('نمی (?:رود|ره|رن|روند|فروشد|فروشه|فروشم|فروشیم|خرند|خرن)|نمی(?:رود|ره|فروشد|فروشه|خرند|خرن)|فروش (?:ندارد|نداره|نمی رود)|نفروش')) factor = 0;
+  else if (has('نصف|نیم')) factor = 0.5;
+  else if (has('خیلی کم|خیلی کمتر')) factor = 0.3;
+  else if (has('کم|کمتر|کساد')) factor = 0.5;
+  else if (has('خیلی زیاد|خیلی بیشتر')) factor = 2;
+  else if (has('بیشتر|زیاد|پرفروش|خوب')) factor = 1.5;
+  if (factor != null) factor = Math.min(5, Math.max(0, Math.round(factor * 100) / 100));
+  return { when, factor, guessed: factor != null && !times && !percent && factor !== 0 && !has('نصف|نیم') };
+}
+
+// تجربه هر روز. اگر چند تجربه روی یک روز بیفتد، دقیق‌ترین (کوتاه‌ترین بازه) ملاک است: «شب عید» پیش از «زمستان».
+function _saleNoteResolver() {
+  const days = new Map();
+  const partsOf = dayNum => {
+    if (!days.has(dayNum)) {
+      const date = new Date(dayNum * 86400000);
+      const [gy, gm, gd] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
+      const [jy, jm, jd] = gregorianToJalali(gy, gm, gd);
+      const [, hm] = typeof _todoOfficialIranIslamicParts === 'function' ? _todoOfficialIranIslamicParts(jy, gy, gm, gd) : [0, 0];
+      days.set(dayNum, { jm, jd, hm });
+    }
+    return days.get(dayNum);
+  };
+  return (product, dayNum) => {
+    if (!product?.sale_notes?.length) return null;
+    const { jm, jd, hm } = partsOf(dayNum);
+    let best = null;
+    for (const note of product.sale_notes) {
+      const rule = SALE_NOTE_WHEN[note?.when];
+      if (!rule || !Number.isFinite(Number(note.factor)) || !(rule.lunar ? rule.lunar(hm) : rule.solar(jm, jd))) continue;
+      if (!best || rule.days < best.span) best = { span: rule.days, factor: Number(note.factor), lunar: !!rule.lunar, label: `${rule.label}: ${_saleNoteFactorText(Number(note.factor))}` };
+    }
+    return best;
+  };
+}
+
+function _saleNoteNextDates(when) {
+  const rule = SALE_NOTE_WHEN[when];
+  if (!rule) return '';
+  const resolve = _saleNoteResolver();
+  const probe = { sale_notes: [{ when, factor: 1 }] };
+  const today = _jalaliDayNum(_stockToday());
+  let start = null;
+  for (let day = today; day < today + 400; day++) {
+    const on = !!resolve(probe, day);
+    if (on && start == null) start = day;
+    if (!on && start != null) {
+      const text = n => { const d = new Date(n * 86400000); return fa(_formatJalali(...gregorianToJalali(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()))); };
+      return start === today ? `الان در همین روزهاییم، تا ${text(day - 1)}` : `نوبت بعدی: ${text(start)} تا ${text(day - 1)}`;
+    }
+  }
+  return '';
+}
+
+function _saleNoteButtonHtml(pt) {
+  if (_teamAccessSession() || !_canBudgetPurchase() || _pkgTypeItemKind(pt.item_kind) === 'service') return '';
+  const count = pt.sale_notes?.length || 0;
+  return `<button type="button" class="sup-cat-meta-btn" onclick="openSaleNotes(${Number(pt.id)})">💡 تجربه فروش${count ? ` (${fa(count)})` : ''}</button>`;
+}
+
+async function openSaleNotes(typeId) {
+  if (_teamAccessSession()) return;
+  try { await _tpEnsureChunk('app-todos.js'); } catch (e) { showToast('این بخش بارگذاری نشد. اینترنت را بررسی کن.', 'error'); return; }
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (!pt) return;
+  const group = (_db.package_types || []).filter(row => row.category && row.category === pt.category && !row.archived && _pkgTypeItemKind(row.item_kind) !== 'service');
+  openModal('💡 تجربه فروش', `
+    <p class="reorder-intro">چیزی را که خودت از فروش «${escapeHtml(pt.label)}» می‌دانی بنویس یا بگو. «🎯 خرید با بودجه» آن را در همان روزها حساب می‌کند.</p>
+    <div id="sn-list">${_saleNotesListHtml(pt)}</div>
+    <div class="form-group"><label class="form-label" for="sn-text">تجربه تازه</label>
+      <div class="tp-voice-field"><textarea class="form-textarea" id="sn-text" data-voice rows="2" maxlength="200" placeholder="مثلاً: شب عید دو برابر می‌رود · رمضان نمی‌رود · تابستان ۳۰ درصد کمتر" oninput="_onSaleNoteText()"></textarea></div></div>
+    <div class="lost-demand-form sale-note-form">
+      <label class="form-group"><span class="form-label">چه موقع؟</span>
+        <select class="form-select" id="sn-when" onchange="_onSaleNoteFields()"><option value="">انتخاب کن</option>${Object.entries(SALE_NOTE_WHEN).map(([key, rule]) => `<option value="${key}">${escapeHtml(rule.label)}</option>`).join('')}</select></label>
+      <label class="form-group"><span class="form-label">چند برابر؟</span>
+        <input class="form-input" id="sn-factor" type="text" inputmode="decimal" data-num min="0" max="5" step="any" placeholder="۲" oninput="_onSaleNoteFields()"></label>
+    </div>
+    <p class="reorder-intro" id="sn-preview" role="status">۰ یعنی نمی‌رود، ۰٫۵ یعنی نصف همیشه، ۲ یعنی دو برابر.</p>
+    ${group.length > 1 ? `<label class="sale-note-group"><input type="checkbox" id="sn-group"> برای همه ${fa(group.length)} کالای دسته «${escapeHtml(pt.category)}» ثبت شود</label>` : ''}
+  `, [
+    { label: 'ثبت تجربه', cls: 'btn-primary', action: `saveSaleNote(${Number(pt.id)})` },
+    { label: 'بستن', cls: 'btn-ghost', action: '_closeSaleNotes()' },
+  ]);
+}
+
+function _saleNotesListHtml(pt) {
+  return (pt.sale_notes || []).map(note => `<div class="budget-buy-skip-row"><span><b>${escapeHtml(SALE_NOTE_WHEN[note.when]?.label || '')}</b> · ${_saleNoteFactorText(Number(note.factor))}${note.text ? ` <small>«${escapeHtml(note.text)}»</small>` : ''}</span>
+    <small>${_saleNoteNextDates(note.when)} <button type="button" class="btn btn-ghost btn-sm" aria-label="حذف این تجربه" onclick="removeSaleNote(${Number(pt.id)}, '${escapeHtml(note.id)}')">🗑</button></small></div>`).join('');
+}
+
+function _onSaleNoteText() {
+  const parsed = _parseSaleNote(document.getElementById('sn-text')?.value);
+  if (parsed.when) document.getElementById('sn-when').value = parsed.when;
+  if (parsed.factor != null) document.getElementById('sn-factor').value = String(parsed.factor);
+  _onSaleNoteFields(parsed.guessed);
+}
+
+function _readSaleNoteFields() {
+  const when = document.getElementById('sn-when')?.value || '';
+  const factor = _stockParseQty(document.getElementById('sn-factor')?.value);
+  return { when, factor: factor >= 0 && factor <= 5 ? Math.round(factor * 100) / 100 : null };
+}
+
+function _onSaleNoteFields(guessed = false) {
+  const box = document.getElementById('sn-preview');
+  if (!box) return;
+  const { when, factor } = _readSaleNoteFields();
+  if (!when && factor == null) { box.textContent = '۰ یعنی نمی‌رود، ۰٫۵ یعنی نصف همیشه، ۲ یعنی دو برابر.'; return; }
+  box.textContent = [when ? SALE_NOTE_WHEN[when].label : 'موقعش را انتخاب کن', factor == null ? 'بنویس چند برابر (۰ تا ۵)' : _saleNoteFactorText(factor),
+    when ? _saleNoteNextDates(when) : '', guessed === true ? 'عدد را حدس زدم؛ اگر دقیق‌تر می‌دانی عوضش کن' : ''].filter(Boolean).join(' · ');
+}
+
+function _storeSaleNotes(pt, notes) {
+  if (notes.length) pt.sale_notes = notes;
+  else delete pt.sale_notes;
+  pt.updated_at = new Date().toISOString();
+}
+
+function saveSaleNote(typeId) {
+  if (_teamAccessSession()) return;
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  const { when, factor } = _readSaleNoteFields();
+  if (!pt) return;
+  if (!when) { showToast('بگو چه موقع از سال', 'error'); return; }
+  if (factor == null) { showToast('بنویس چند برابر همیشه (۰ تا ۵)', 'error'); return; }
+  const text = String(document.getElementById('sn-text')?.value || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const all = !!document.getElementById('sn-group')?.checked;
+  const targets = all ? (_db.package_types || []).filter(row => row.category === pt.category && !row.archived && _pkgTypeItemKind(row.item_kind) !== 'service') : [pt];
+  const id = 'sn' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // برای هر موقع یک تجربه می‌ماند؛ ثبت تازه جای قبلی را می‌گیرد.
+  targets.forEach(row => _storeSaleNotes(row, [...(row.sale_notes || []).filter(note => note.when !== when), { id, when, factor, text }]));
+  _save(true, { urgent: true });
+  window._tpSaleNotesChanged = true;
+  document.getElementById('sn-text').value = '';
+  document.getElementById('sn-when').value = '';
+  document.getElementById('sn-factor').value = '';
+  if (all) document.getElementById('sn-group').checked = false;
+  document.getElementById('sn-list').innerHTML = _saleNotesListHtml(pt);
+  _onSaleNoteFields();
+  showToast(all ? `برای ${fa(targets.length)} کالا ثبت شد ✓` : 'تجربه ثبت شد ✓', 'success');
+}
+
+function removeSaleNote(typeId, noteId) {
+  const pt = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (!pt || _teamAccessSession()) return;
+  _storeSaleNotes(pt, (pt.sale_notes || []).filter(note => note.id !== noteId));
+  _save(true, { urgent: true });
+  window._tpSaleNotesChanged = true;
+  document.getElementById('sn-list').innerHTML = _saleNotesListHtml(pt);
+}
+
+function _closeSaleNotes() {
+  closeModal();
+  if (window._tpSaleNotesChanged && currentPage === 'suppliers') renderPage();
+  window._tpSaleNotesChanged = false;
+}
+
 // ── خرید با بودجه: پیشنهاد کالا و تعداد از یک تأمین‌کننده تا سقف مبلغ ──
 // فقط پیشنهاد است و چیزی ذخیره نمی‌کند؛ عددها از planBudgetPurchase (app-allocations.js).
 function _canBudgetPurchase() {
@@ -3918,11 +4126,17 @@ async function runBudgetPurchase(supplierId) {
   const historyReady = await _ensureSalesHistory() && await _ensureOptionalPart('lost_demand');
   button.disabled = false;
   if (!box.isConnected || workspace !== window._activeDBKey) return;
+  const hasNotes = (_db.package_types || []).some(pt => pt?.sale_notes?.length);
+  if (hasNotes) {
+    // تقویم قمری در همین فایل است؛ بدون آن «رمضان نمی‌رود» بی‌صدا نادیده می‌ماند.
+    try { await _tpEnsureChunk('app-todos.js'); } catch (e) { box.innerHTML = '<div class="empty">تقویم بارگذاری نشد. اینترنت را بررسی کن و دوباره بزن.</div>'; return; }
+    if (!box.isConnected || workspace !== window._activeDBKey) return;
+  }
   if (!historyReady) { box.innerHTML = '<div class="empty">فروش سال گذشته و درخواست مشتری‌ها هنوز نرسیده است. اینترنت را بررسی کن و دوباره بزن.</div>'; return; }
   const plan = planBudgetPurchase({
     supplierId, budget, coverDays,
     products: _db.package_types || [], purchases: _db.purchases || [], packages: _db.packages || [], salesHistory: _db.sales_history || [],
-    lostDemand: _db.lost_demand || [],
+    lostDemand: _db.lost_demand || [], saleNoteFn: hasNotes ? _saleNoteResolver() : null,
     todayDayNum: _jalaliDayNum(_formatJalali(..._todayJalali())), mainCurrency: _mainCurrency(), jalaliDayNumFn: _jalaliDayNum,
     resolveProductIdFn: row => { const pt = _resolvePackageType(row?.type_id); return pt ? String(pt.id) : ''; },
   });
@@ -3945,6 +4159,7 @@ function _budgetPlanHtml(plan) {
       : it.monthly > 0 ? `ماهی ${num(it.monthly)} ${unitOf(it)} فروش`
         : it.unmetQty > 0 ? 'فروش اخیر ندارد' : `فروش اخیر ندارد؛ فقط تا نقطه سفارش (${fa(it.minStock)})`,
     it.unmetQty > 0 ? `${fa(it.unmetQty)} ${unitOf(it)} خواستند و نبود` : '',
+    ...it.notes.map(note => `💡 ${escapeHtml(note.label)}${note.days < plan.coverDays ? ` (${fa(note.days)} روز از این ${fa(plan.coverDays)} روز)` : ''}`),
     it.stock == null ? 'موجودی نامعلوم (پیگیری خاموش است)' : `موجودی ${fa(it.stock)}`,
     it.marginPct == null ? '' : `سود ${fa(Math.round(it.marginPct))}٪`,
     !it.seasonStarts && it.monthly > 0 && it.seasonFrom && Math.abs(it.season - 1) >= 0.1
@@ -3962,6 +4177,8 @@ function _budgetPlanHtml(plan) {
     over_budget: ['بودجه نرسید', it => `لازم ${fa(it.need)} · هر ${unitOf(it)} ${fmt(it.price)}`],
     no_price: ['قیمت خرید ندارد', it => `لازم ${fa(it.need)}؛ دستی در فرم خرید اضافه کن`],
     no_recent_sale: ['فعلاً نخر', it => (it.neverSold ? `هنوز فروش نرفته · ${fa(it.idleDays)} روز از خرید گذشته` : `${fa(it.idleDays)} روز فروش نداشته`)],
+    note_none: ['فعلاً نخر', it => `به گفته خودت در این روزها فروش نمی‌رود (${it.notes.map(note => escapeHtml(note.label)).join('، ')})`],
+    note_no_base: ['خودت تصمیم بگیر', it => `${it.notes.map(note => escapeHtml(note.label)).join('، ')}؛ ولی فروشی ثبت نیست که تعداد را حساب کنم`],
     no_profit: ['فعلاً نخر', () => 'قیمت فروش از قیمت خرید بیشتر نیست'],
     too_new: ['هنوز معلوم نیست', () => 'تازه خریده شده و هنوز فروشی ندارد'],
     enough: ['موجودی کافی', it => `برای حدود ${fa(it.daysLeft)} روز`],
@@ -3986,7 +4203,7 @@ function _budgetPlanHtml(plan) {
 function _budgetSeasonNoteHtml(plan) {
   const importButton = _teamAccessSession() ? '' : ' <button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryFromBudget()">📥 ورود فروش سال گذشته از اکسل</button>';
   return `<p class="reorder-intro">${plan.seasonReady ? 'اثر فصل از فروش سال گذشته حساب شده است.' : `اثر فصل حساب نشده، چون فروش همین روزها در سال گذشته ثبت نیست.${importButton}`}
-    مناسبت‌هایی که هر سال جابه‌جا می‌شوند (رمضان، محرم) در آن نیست. تقاضای بی‌جواب فقط وقتی حساب می‌شود که «🙋 نداشتیم» را زده باشید. قیمت‌ها آخرین قیمت خرید است.</p>`;
+    برای مناسبت‌ها و چیزهایی که خودت می‌دانی (رمضان، شب عید)، در «کالا و خدمات» روی کالا «💡 تجربه فروش» را بزن. تقاضای بی‌جواب فقط وقتی حساب می‌شود که «🙋 نداشتیم» را زده باشید. قیمت‌ها آخرین قیمت خرید است.</p>`;
 }
 
 async function openSalesHistoryFromBudget() {
