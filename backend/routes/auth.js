@@ -492,9 +492,9 @@ router.post('/team-invite/resolve', auth, (req, res) => {
       FROM team_access_grants
       WHERE owner_account_id=? AND workspace_id=? AND member_email=? AND status='active'
     `).get(owner.id, workspaceId, memberEmail);
-    if (storedGrant && inviteId && storedGrant.invite_id && String(storedGrant.invite_id) !== inviteId) {
-      return res.status(403).json({ error: 'team access not allowed' });
-    }
+    // دسترسی به ایمیل ورود وصل است. دستگاهی که هنوز شناسه دعوت قبلی را دارد ولی مجوزش فعال است رد نمی‌شود:
+    // برنامه این ۴۰۳ را «دسترسی برداشته شد» می‌فهمد و داده را از گوشی کارمند پاک می‌کند (۱۴۰۵/۱۰/۰۳).
+    const currentInviteId = String(storedGrant?.invite_id || inviteId || '').trim();
     const storageKey = workspaceStorageKey(owner.id, workspaceId);
     const meta = loadWorkspaceMeta(db, storageKey);
     let members = [];
@@ -508,7 +508,7 @@ router.post('/team-invite/resolve', auth, (req, res) => {
     }
     let documentMember = members.find(m => {
       const sameEmail = String(m.email || '').trim().toLowerCase() === memberEmail;
-      const sameInvite = !inviteId || String(m.id || '').trim() === inviteId;
+      const sameInvite = !currentInviteId || String(m.id || '').trim() === currentInviteId;
       return sameEmail && sameInvite && m.status !== 'حذف‌شده';
     });
     if (!documentMember) {
@@ -564,7 +564,7 @@ router.post('/team-invite/resolve', auth, (req, res) => {
       workspaceId,
       memberEmail,
       staffId,
-      inviteId || inviteRecordId,
+      inviteRecordId,
       JSON.stringify(permissions),
       JSON.stringify(instructionFolders || [])
     );
