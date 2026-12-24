@@ -7969,17 +7969,19 @@ function _todoFormPlainLabel(field) {
 }
 // مدتِ چیزی غیر از خود کار (قرارداد، گارانتی، تحویل…) نباید طول کار را عوض کند
 const _TODO_FORM_NOT_WORK_TIME = /قرارداد|گارانتی|ضمانت|اعتبار|اشتراک|پرداخت|تسویه|قسط|اقساط|تحویل|ارسال|سابقه|اقامت|دوره/;
+// انتخاب مدیر در «مدیریت فرم‌ها» (is_duration) بر تشخیص از روی نام مقدم است؛ بدون انتخاب، از روی نام
 function _quickTodoScheduleFieldKind(field) {
+  if (field?.is_duration === true) return 'duration';
   const label = _todoFormPlainLabel(field);
   if (/^(?:ساعت|زمان) (?:پایان|اتمام)(?: (?:کار|جلسه|نوبت|مراسم|برنامه))?$/.test(label)) return 'end';
-  if (field?.type === 'date' || _TODO_FORM_NOT_WORK_TIME.test(label)) return '';
+  if (field?.is_duration === false || field?.type === 'date' || _TODO_FORM_NOT_WORK_TIME.test(label)) return '';
   // «مدت…»، «بازه زمانی…» (و غلط رایج «بازده زمانی…»)، «طول زمان/کار…»
   if (/(?:^| )(?:مدت|باز(?:ه|ده) ?(?:ی )?زمان(?:ی)?|طول (?:زمان|کار|جلسه|انجام|نوبت))(?: |\(|$)/.test(label) || /\bduration\b/i.test(label)) return 'duration';
   return '';
 }
 // «زمان انجام کار» هم می‌تواند ساعت باشد هم مدت؛ فقط وقتی مقدارش روشن است («۶۰ دقیقه»، «یک ساعت»، ۶۰) مدت حساب می‌شود
 function _todoFormMaybeDuration(field) {
-  if (!field || field.type === 'date' || field.type === 'time' || _quickTodoScheduleFieldKind(field)) return false;
+  if (!field || field.is_duration === false || field.type === 'date' || field.type === 'time' || _quickTodoScheduleFieldKind(field)) return false;
   const label = _todoFormPlainLabel(field);
   return !_TODO_FORM_NOT_WORK_TIME.test(label) && /(?:^| )زمان (?:انجام|اجرا|لازم|مورد نیاز|کار|سرویس|خدمت|خدمات)(?: |\(|$)/.test(label);
 }
@@ -8019,7 +8021,7 @@ function _todoFormDurationValue(value, label) {
 // مدتی که فرم می‌گوید: اول فیلد «مدت»، بعد «ساعت پایان» منهای شروع. 0 = فرم چیزی نگفته
 function _todoFormDuration(form, values, startTime) {
   const fields = form?.fields || [];
-  for (const f of fields) {
+  for (const f of [...fields].sort((a, b) => (b.is_duration === true) - (a.is_duration === true))) {
     const min = _todoFormFieldMinutes(f, values?.[f.id]);
     if (min) return min;
   }
@@ -10229,16 +10231,18 @@ function _todoFormFieldRowHtml(f) {
   const typeOpts = Object.keys(TODO_FORM_TYPES).map(k => `<option value="${k}" ${field.type === k ? 'selected' : ''}>${TODO_FORM_TYPES[k]}</option>`).join('');
   const mini = 'width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;border:1px solid var(--border2);background:var(--bg2);color:var(--text2);cursor:pointer;font-size:11px;flex-shrink:0';
   // one line per field: order ▲▼ · name · type · required · remove
-  return `<div class="tpf-row" data-field-id="${escapeHtml(field.id)}" style="border:1px solid var(--border);border-radius:10px;padding:6px 8px;margin-bottom:6px;background:var(--bg3)">
+  const durSet = typeof field.is_duration === 'boolean';
+  return `<div class="tpf-row" data-field-id="${escapeHtml(field.id)}"${durSet ? ' data-dur-set="1"' : ''} style="border:1px solid var(--border);border-radius:10px;padding:6px 8px;margin-bottom:6px;background:var(--bg3)">
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <span style="display:flex;flex-direction:column;gap:2px">
         <button type="button" style="${mini};height:16px" onclick="_todoFormMoveRow(this,-1)" title="بالا" aria-label="بالا">▲</button>
         <button type="button" style="${mini};height:16px" onclick="_todoFormMoveRow(this,1)" title="پایین" aria-label="پایین">▼</button>
       </span>
-      <input class="form-input tpf-label" placeholder="نام فیلد" value="${escapeHtml(field.label || '')}" style="flex:1;min-width:120px;padding:7px 9px">
+      <input class="form-input tpf-label" placeholder="نام فیلد" value="${escapeHtml(field.label || '')}" oninput="_todoFormDurationAuto()" style="flex:1;min-width:120px;padding:7px 9px">
       <select class="tpf-type" title="نوع فیلد" style="flex:0 0 auto;width:auto;max-width:96px;height:26px;padding:0 6px;border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--text3);font-family:var(--font);font-size:10.5px;cursor:pointer" onchange="_todoFormTypeChanged(this)">${typeOpts}</select>
       <label title="اگر تا یک روز قبل پر نشود هشدار می‌دهد" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-required" ${field.required ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent)"> الزامی</label>
       <label title="مقدار این فیلد زیر عنوان کار در فهرست کارها دیده شود" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-inlist" ${_todoFormFieldInList(field) ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--accent)"> در لیست</label>
+      <label class="tpf-duration-wrap" title="عدد این فیلد طول کار می‌شود؛ در تقویم و گوگل کلندر هم همین مدت می‌نشیند. فقط یک فیلد در هر فرم" style="display:${_todoFormCanBeDuration(field.type) ? 'flex' : 'none'};align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" class="tpf-duration" ${field.is_duration === true ? 'checked' : ''} onchange="_todoFormDurationPicked(this)" style="width:15px;height:15px;accent-color:var(--accent)"> مدت کار</label>
       <button type="button" style="${mini};color:var(--red)" onclick="_todoFormRemoveRow(this)" title="حذف فیلد" aria-label="حذف فیلد">✕</button>
     </div>
     <input class="form-input tpf-options" placeholder="گزینه‌های لیست با ویرگول: عروس، مادر عروس، ساقدوش" value="${escapeHtml((field.options || []).join('، '))}" style="margin-top:6px;padding:7px 9px;${field.type === 'select' ? '' : 'display:none'}">
@@ -10249,6 +10253,55 @@ function _todoFormTypeChanged(sel) {
   const row = sel && sel.closest('.tpf-row');
   const opts = row && row.querySelector('.tpf-options');
   if (opts) opts.style.display = sel.value === 'select' ? '' : 'none';
+  const wrap = row && row.querySelector('.tpf-duration-wrap');
+  if (wrap) {
+    const can = _todoFormCanBeDuration(sel.value);
+    wrap.style.display = can ? 'flex' : 'none';
+    if (!can) { wrap.querySelector('.tpf-duration').checked = false; row.removeAttribute('data-dur-set'); }
+    _todoFormDurationAuto();
+  }
+}
+
+// ── تیک «مدت کار»: کدام فیلد فرم طول کار است (حداکثر یکی در هر فرم) ──
+// data-dur-set یعنی مدیر خودش انتخاب کرده و در فرم ذخیره می‌شود؛ وگرنه تیک فقط حدس از روی نام است.
+function _todoFormCanBeDuration(type) {
+  return ['text', 'number', 'select', 'time'].includes(type || 'text');
+}
+function _todoFormDurationPicked(box) {
+  const picked = box && box.closest('.tpf-row');
+  if (!picked) return;
+  if (box.checked) {
+    document.querySelectorAll('#tpf-fields .tpf-row').forEach(row => {
+      const other = row.querySelector('.tpf-duration');
+      if (row === picked || !other || !other.checked) return;
+      other.checked = false;
+      row.setAttribute('data-dur-set', '1');
+    });
+  }
+  picked.setAttribute('data-dur-set', '1');
+  _todoFormDurationAuto();
+}
+function _todoFormDurationAuto() {
+  const rows = [...document.querySelectorAll('#tpf-fields .tpf-row')];
+  let taken = rows.some(row => row.hasAttribute('data-dur-set') && row.querySelector('.tpf-duration')?.checked);
+  rows.forEach(row => {
+    const box = row.querySelector('.tpf-duration');
+    if (!box || row.hasAttribute('data-dur-set')) return;
+    const field = { label: row.querySelector('.tpf-label')?.value || '', type: row.querySelector('.tpf-type')?.value || 'text' };
+    box.checked = !taken && _todoFormCanBeDuration(field.type)
+      && (_quickTodoScheduleFieldKind(field) === 'duration' || _todoFormMaybeDuration(field));
+    if (box.checked) taken = true;
+  });
+}
+// کارهای قبلی نسخه‌ی خودشان از فرم را دارند؛ انتخاب تازه‌ی «مدت کار» هنگام ویرایش به آن‌ها هم برسد
+function _todoFormAdoptDuration(form) {
+  const live = form && form.id != null ? _todoFormById(form.id) : null;
+  if (!live) return form;
+  (form.fields || []).forEach(f => {
+    const now = (live.fields || []).find(x => String(x.id) === String(f.id));
+    if (now && typeof now.is_duration === 'boolean') f.is_duration = now.is_duration;
+  });
+  return form;
 }
 
 function _todoFormMoveRow(btn, dir) {
@@ -10261,6 +10314,7 @@ function _todoFormMoveRow(btn, dir) {
 function _todoFormRemoveRow(btn) {
   const row = btn && btn.closest('.tpf-row');
   if (row) row.remove();
+  _todoFormDurationAuto();
 }
 
 function _todoFormAddFieldRow() {
@@ -10294,6 +10348,7 @@ function _openTodoFormEditor(id) {
     { label: 'ذخیره فرم', cls: 'btn-primary', action: 'saveTodoFormEditor()' },
     { label: 'انصراف', cls: 'btn-ghost', action: '_openTodoFormsManager()' },
   ]);
+  _todoFormDurationAuto();
 }
 
 function saveTodoFormEditor() {
@@ -10307,6 +10362,7 @@ function saveTodoFormEditor() {
     type: row.querySelector('.tpf-type')?.value || 'text',
     required: !!row.querySelector('.tpf-required')?.checked,
     in_list: !!row.querySelector('.tpf-inlist')?.checked,
+    ...(row.hasAttribute('data-dur-set') ? { is_duration: !!row.querySelector('.tpf-duration')?.checked } : {}),
     options: String(row.querySelector('.tpf-options')?.value || '').split(/[,،\n]/).map(s => s.trim()).filter(Boolean),
   })).filter(f => f.label);
   if (!fields.length) { showToast('حداقل یک فیلد با نام اضافه کن', 'error'); return; }
@@ -10371,7 +10427,7 @@ function _todoFormBlockHtml(t) {
   window._quickTodoPeopleState = [];
   window._quickTodoActive = null;
   window._todoFormDraft = {
-    form: current ? JSON.parse(JSON.stringify(current)) : null,
+    form: current ? _todoFormAdoptDuration(JSON.parse(JSON.stringify(current))) : null,
     values: { ...(t?.form_values || {}) },
     extra: Array.isArray(t?.form_extra) ? t.form_extra.map(x => ({ label: x.label || '', value: x.value || '' })) : [],
     linkedId: t && t.student_id != null ? t.student_id : null,
