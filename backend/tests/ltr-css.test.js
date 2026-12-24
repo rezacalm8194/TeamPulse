@@ -23,7 +23,7 @@ test('mirror rules: sidebar on the left, body LTR, intentional LTR islands kept'
 
 test('the app loads the LTR stylesheet only for English and the server serves it', () => {
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
-  assert.match(app, /'\/app-ltr\.css\?v=' \+ TP_ASSET_V/);
+  assert.match(app, /_tpFileUrl\('app-ltr\.css'\)/);
   const { isAllowedStaticPath } = require('../utils/staticServing');
   assert.equal(isAllowedStaticPath('/app-ltr.css'), true);
 });

@@ -1,9 +1,12 @@
-const TP_ASSET_V = 'tpf9aa3e1067';
+const TP_ASSET_V = 'tpc98a76315f';
+// نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
+const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tpd5b8df69cd','app-finance.js':'tp1607760e30','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tp60db338fb2','app-todos.js':'tp31683fb1ee','app.css':'tp5dcc10e7f6','i18n-en.js':'tp3ad06ee083','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
-function _tpChunkSrc(file) { return '/' + file + '?v=' + TP_ASSET_V; }
-function _tpExtraSrc() { return '/app-extra.js?v=' + TP_ASSET_V; }
+function _tpChunkSrc(file) { return _tpFileUrl(file); }
+function _tpExtraSrc() { return _tpFileUrl('app-extra.js'); }
 function _tpEnsureChunk(file) {
   if (window._tpChunkReady[file]) return Promise.resolve();
   if (window._tpChunkPromise[file]) return window._tpChunkPromise[file];
@@ -3617,7 +3620,8 @@ function _hasUnsyncedNonTodoChanges() {
   if (_readDurableBusinessDeltaQueue().length) return true;
   const patch = _buildServerSyncPatch(_serverSafeData(_db || {}));
   if (patch) {
-    if (Object.keys(patch.scalars || {}).length) return true;
+    // مهر زمان ذخیره به تنهایی تغییر نیست؛ فرستادنش بعد از هر تیک، همه دستگاه‌ها را دوباره به کار می‌انداخت.
+    if (Object.keys(patch.scalars || {}).some(key => key !== '_lastSaved')) return true;
     return Object.keys(patch.collections || {}).some(key => key !== 'todos');
   }
   const pending = _readServerSyncPending();
@@ -10090,7 +10094,58 @@ function _todoTabNeedsArchivedPages() {
   return _todoActiveTab === 'completed' || _todoActiveTab === 'archive'
     || _todoActiveTab === 'staff' || _todoActiveTab === 'report' || _todoActiveTab === 'my_report';
 }
-function _todoPagesStaleForServerEtag(etag) {
+// نشانه نسخه فهرست کارها از سرور (todo_key). با ذخیره هر چیز دیگری etag سند عوض می‌شود ولی این نه.
+// داده برنامه هنگام باز شدن یا بارگذاری کامل یکجا عوض می‌شود و ممکن است صفحه‌هایی که پیش از آن رسیده‌اند
+// در نسخه تازه نباشند؛ پس نشانه فقط برای همان داده‌ای معتبر است که صفحه اول در آن نشسته.
+function _tpDbTag() {
+  const tags = window._tpDbTags = window._tpDbTags || new WeakMap();
+  if (!tags.has(_db)) tags.set(_db, window._tpDbTagLast = (window._tpDbTagLast || 0) + 1);
+  return tags.get(_db);
+}
+function _tpTodoStateStale(state, etag, key) {
+  if (state.viewKey && key) return state.viewKey !== key || state.viewTag !== _tpDbTag();
+  return !!(etag && state.fetchedEtag && state.fetchedEtag !== etag);
+}
+function _tpTodoPagesCurrent(status) {
+  if (!status?.todo_key) return false;
+  return (_todoTabNeedsArchivedPages() ? [false, true] : [false]).every(archived => {
+    const state = _todoPagingState(archived);
+    return !state.failed && !!state.viewKey && !_tpTodoStateStale(state, null, status.todo_key);
+  });
+}
+// سرور بعد از ذخیره همین دستگاه می‌گوید کدام کارها عوض شد. فقط وقتی فهرست ما درست همان نسخه پیش از
+// ذخیره باشد به نسخه تازه می‌رویم؛ وگرنه تغییر همکار جا می‌افتاد و باید فهرست دوباره گرفته شود.
+function _tpApplyOwnTodoSync(sync, sentEpochs) {
+  if (!sync?.from || !sync.to || !Array.isArray(sync.todos) || !_db) return [];
+  const states = [false, true].map(archived => _todoPagingState(archived)).filter(state => state.viewKey === sync.from && state.viewTag === _tpDbTag());
+  if (!states.length) return [];
+  const rows = new Map((_db.todos || []).filter(todo => todo?.id != null).map(todo => [String(todo.id), todo]));
+  const taken = [];
+  sync.todos.forEach(todo => {
+    const id = String(todo?.id ?? '');
+    if (!id || Number(sentEpochs?.[id] || 0) !== Number(window._todoDeltaEpoch?.[id] || 0)) return;
+    const local = rows.get(id);
+    // تا جواب برسد شاید همین کار دوباره ویرایش شده باشد؛ ویرایش تازه‌تر می‌ماند و خودش فرستاده می‌شود.
+    const newer = !!local && _todoMergeTime(local) > _todoMergeTime(todo);
+    if (local) {
+      const row = _resolveIncomingTodo(local, todo, { authoritative: !newer });
+      Object.keys(local).forEach(key => { if (!(key in row)) delete local[key]; });
+      Object.assign(local, row);
+    } else rows.set(id, todo);
+    if (!newer) taken.push(rows.get(id));
+  });
+  _db.todos = [...rows.values()];
+  if (sync.deleted_ids?.length) _applyServerDeletedTodoIds(sync.deleted_ids);
+  states.forEach(state => { state.viewKey = sync.to; });
+  window._serverTodoKey = sync.to;
+  return taken;
+}
+// ردیفی که همین حالا از سرور آمده تغییر محلی نیست و نباید دوباره فرستاده شود.
+function _tpNoteServerTodoRows(rows) {
+  const known = window._serverSyncHashCache?.hashes?.collections?.todos;
+  if (known) rows.forEach(todo => { known[String(todo.id)] = _isolationItemHash(todo); });
+}
+function _todoPagesStaleForServerEtag(etag, key) {
   if (!etag || window._tpHydratingFromServer || typeof _todoPagingState !== 'function') return false;
   const includeArchived = _todoTabNeedsArchivedPages();
   for (const archived of (includeArchived ? [false, true] : [false])) {
@@ -10098,8 +10153,7 @@ function _todoPagesStaleForServerEtag(etag) {
     if (state.loading) continue;
     if (state.failed) return true;
     if (!window._tpSessionFetchedParts?.has('todos')) continue;
-    const fetched = state.fetchedEtag;
-    if (fetched && fetched !== etag) return true;
+    if (_tpTodoStateStale(state, etag, key)) return true;
   }
   return false;
 }
@@ -10108,7 +10162,7 @@ function _serverStatusRequiresHydration(status) {
   const knownEtag = window._serverHydratedEtag || window._serverDataEtag || '';
   if (status.etag && status.etag !== knownEtag) return true;
   if (_businessPagesStaleForServerEtag(status.etag, status.part_hashes)) return true;
-  if (_todoPagesStaleForServerEtag(status.etag)) return true;
+  if (_todoPagesStaleForServerEtag(status.etag, status.todo_key)) return true;
   return _localCollectionsLagServer(status);
 }
 function _markServerDocumentHydrated(etag) {
@@ -10236,11 +10290,12 @@ async function _loadTodoPage(archived = false, { reset = false } = {}) {
   // A hydration keeps the old document etag until all pages finish. Comparing
   // each continuation against it restarts page one forever on large accounts.
   const currentEtag = window._serverDataEtag || window._serverHydratedEtag || '';
-  if (state.done && currentEtag && state.fetchedEtag && currentEtag !== state.fetchedEtag) reset = true;
+  if (state.done && _tpTodoStateStale(state, currentEtag, window._serverTodoKey)) reset = true;
   if (state.done && !reset) return true;
   const accId = _teamAccessSession()?.ownerUserId || _sbUser.id;
   if (!accId) return false;
   if (reset) { state.cursor = null; state.done = false; }
+  const firstPage = !state.cursor;
   const requestEpochs = { ...(window._todoDeltaEpoch || {}) };
   state.loading = (async () => {
     const query = _workspaceQuery() + '&limit=' + TODO_SERVER_PAGE_SIZE +
@@ -10257,6 +10312,7 @@ async function _loadTodoPage(archived = false, { reset = false } = {}) {
       existing.set(String(todo.id), todo);
     });
     const authoritative = reset || _todoServerHydrateIsAuthoritative();
+    const fromServer = [];
     incoming.forEach(todo => {
       const id = String(todo?.id);
       if (!id) return;
@@ -10264,9 +10320,12 @@ async function _loadTodoPage(archived = false, { reset = false } = {}) {
       // A local click may already have been acknowledged and removed from the
       // pending queue while this older GET was in flight.
       if (Number(requestEpochs[id] || 0) !== Number(window._todoDeltaEpoch?.[id] || 0)) return;
-      existing.set(id, local ? _resolveIncomingTodo(local, todo, { authoritative }) : todo);
+      const row = local ? _resolveIncomingTodo(local, todo, { authoritative }) : todo;
+      existing.set(id, row);
+      if (!_todoPendingDeltaOp(id) && _isolationItemHash(row) === _isolationItemHash(todo)) fromServer.push(row);
     });
     _db.todos = [...existing.values()];
+    _tpNoteServerTodoRows(fromServer);
     if (Array.isArray(payload.deleted_ids)) _applyServerDeletedTodoIds(payload.deleted_ids);
     state.cursor = payload.next_cursor || null;
     state.done = !state.cursor;
@@ -10279,6 +10338,9 @@ async function _loadTodoPage(archived = false, { reset = false } = {}) {
     if (window._tpAvailableParts) window._tpAvailableParts.add('todos');
     _applyTodoIdHighWater(payload.todo_id_high_water);
     if (payload.etag) state.fetchedEtag = payload.etag;
+    // نسخه صفحه اول ملاک است: اگر وسط گرفتن صفحه‌های بعد کاری عوض شود، فهرست کهنه حساب می‌شود.
+    if (firstPage) { state.viewKey = payload.todo_key || null; state.viewTag = _tpDbTag(); }
+    if (payload.todo_key) window._serverTodoKey = payload.todo_key;
     window._tpSessionFetchedParts = window._tpSessionFetchedParts || new Set();
     window._tpSessionFetchedParts.add('todos');
     _persistPartLoadState();
@@ -13927,7 +13989,7 @@ function _applyAppTranslation(targetLang) {
     const link = document.createElement('link');
     link.id = 'tp-ltr-css';
     link.rel = 'stylesheet';
-    link.href = '/app-ltr.css?v=' + TP_ASSET_V;
+    link.href = _tpFileUrl('app-ltr.css');
     document.head.appendChild(link);
   }
   // ۱۴۰۵/۰۹/۱۷: ترجمه‌ی خود برنامه (بدون گوگل، در ایران هم کار می‌کند). گوگل فقط برای باقی‌مانده.
@@ -22225,7 +22287,7 @@ function loadXlsxLibrary(){
   if(_xlsxLoaderPromise)return _xlsxLoaderPromise;
   _xlsxLoaderPromise=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-      script.src='/xlsx.full.min.js?v='+TP_ASSET_V;
+      script.src=_tpFileUrl('xlsx.full.min.js');
     script.async=true;
     script.onload=()=>typeof XLSX!=='undefined'?resolve(XLSX):reject(new Error('کتابخانه Excel بارگذاری نشد'));
     script.onerror=()=>reject(new Error('دانلود کتابخانه Excel ممکن نشد'));
@@ -30122,6 +30184,7 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
             return null;
           }
         }
+        const sentEpochs = { ...(window._todoDeltaEpoch || {}) };
         const res = await _apiFetch('/api/data/' + accId + '/todos/delta' + _workspaceQuery(), {
           method: 'POST',
           body: JSON.stringify({
@@ -30169,10 +30232,11 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
           }
           window._serverDataEtag = responseData?.etag || window._serverDataEtag || null;
           window._lastServerSyncSavedAt = Math.max(window._lastServerSyncSavedAt || 0, syncSavedAt);
+          const syncedRows = _tpApplyOwnTodoSync(responseData?.todo_sync, sentEpochs);
           const liveTodo = (_db.todos || []).find(item => String(item?.id) === String(todoSnapshot.id));
           const baselineTodos = operation === 'delete'
             ? [{ id: todoSnapshot.id, _deleted: true }]
-            : [liveTodo || todoSnapshot, ...extraSnapshots];
+            : [liveTodo || todoSnapshot, ...extraSnapshots, ...syncedRows];
           _updateServerSyncBaselineAfterTodoDelta(baselineTodos, window._serverDataEtag, syncSavedAt);
           _dequeueDurableTodoDelta(todoSnapshot.id, operation);
           resolvedCollisionIds.forEach(id => _dequeueDurableTodoDelta(id));
@@ -30565,10 +30629,12 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
       ? { markers: { ...window._tpCompleteWalkEtag }, partHashes: { ...(window._serverPartHashes || {}) } }
       : null;
     let res;
+    let sentEpochs = null;
     if (useDocumentDelta) {
       // Stale cached etag is the usual 409 in DevTools. /status is 200, so
       // refreshing first avoids a red POST when another tab already saved.
       await _refreshServerDataEtag(accId);
+      sentEpochs = { ...(window._todoDeltaEpoch || {}) };
       res = await _apiFetch('/api/data/' + accId + '/delta' + _workspaceQuery(), {
         method: 'POST',
         body: JSON.stringify({
@@ -30793,6 +30859,7 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
       if (walkFreshnessCtx) _tpRefreshWalkMarkersAfterOwnDelta(documentPatch, responseData, walkFreshnessCtx);
       if (cappedPatch) _writePartialServerSyncBaseline(cappedPatch, window._serverDataEtag);
       else _writeServerSyncBaseline(syncPayload, window._serverDataEtag);
+      _tpNoteServerTodoRows(_tpApplyOwnTodoSync(responseData?.todo_sync, sentEpochs));
       window._avoidFullDocumentSync = false;
       window._serverPayloadTooLargeRetried = false;
       _confirmDurableBusinessDeltas(queueAtSend, cappedPatch);
@@ -31833,6 +31900,7 @@ async function _pollServerStatus({ fromResume = false } = {}) {
     if (!ct.includes('application/json')) return false;
     const status = await res.json();
     if (status.part_hashes) _applyServerPartHashes(status.part_hashes);
+    window._serverTodoKey = status.todo_key || null;
     const responseHighWater = _todoSafeNumericId(status.todo_id_high_water);
     if (responseHighWater) _applyTodoIdHighWater(responseHighWater);
     let caughtUp = false;
@@ -31871,13 +31939,13 @@ async function _applyServerStatusPoll(status) {
     const etagChanged = !!(status.etag && knownEtag && status.etag !== knownEtag);
     if (!etagChanged) {
       if (!_localCollectionsLagServer(status) && !_businessPagesStaleForServerEtag(status.etag, status.part_hashes)
-          && !_todoPagesStaleForServerEtag(status.etag)) {
+          && !_todoPagesStaleForServerEtag(status.etag, status.todo_key)) {
         _markServerDocumentHydrated(status.etag);
         return false;
       }
       const localBeforeHydrate = _cloneData(_db);
       const laggingBusinessKeys = _businessCollectionsNeedingServerHydration(status);
-      const todoStale = _todoPagesStaleForServerEtag(status.etag);
+      const todoStale = _todoPagesStaleForServerEtag(status.etag, status.todo_key);
       if (!todoStale && !laggingBusinessKeys.length) {
         _markServerDocumentHydrated(status.etag);
         return false;
@@ -31920,7 +31988,8 @@ async function _applyServerStatusPoll(status) {
       ..._businessCollectionsNeedingServerHydration(status, pageBusinessKeys),
       ...(etagChanged ? financeOnPage : []),
     ])];
-    const todoOnPage = (_partsForPage(typeof currentPage === 'string' ? currentPage : 'students') || []).includes('todos');
+    const todoOnPage = (_partsForPage(typeof currentPage === 'string' ? currentPage : 'students') || []).includes('todos')
+      && !_tpTodoPagesCurrent(status);
     // Small live parts (today's habits on home) are never re-fetched after
     // boot — refresh them here so phone check-ins arrive while we sit on home.
     const liveSmallKeys = (_partsForPage(typeof currentPage === 'string' ? currentPage : 'students') || [])

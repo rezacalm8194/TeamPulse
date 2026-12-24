@@ -31,6 +31,7 @@ function client(fetch) {
   vm.runInContext(['_cloneData', '_todoMergeTime', '_todoHasReopenAfter', '_pickMergedTodo',
     '_todoPendingDeltaOp', '_todoServerHydrateIsAuthoritative', '_resolveIncomingTodo',
     '_todoPagingState', '_applyServerDeletedTodoIds', '_todoTabNeedsArchivedPages',
+    '_tpDbTag', '_tpTodoStateStale', '_tpTodoPagesCurrent', '_tpApplyOwnTodoSync', '_tpNoteServerTodoRows', '_isolationItemHash',
     '_todoPagesStaleForServerEtag', '_loadTodoPage', '_reloadCompleteTodosFromServer'].map(name => extract(name)).join('\n'), c);
   return c;
 }
@@ -194,4 +195,68 @@ test('document polling does not mark a failed todo hydration as synchronized', a
   vm.runInContext(extract('_pollServerStatus'), c);
   assert.equal(await c._pollServerStatus(), false);
   assert.equal(c.window._serverHydratedEtag, 'old');
+});
+
+// ۱۴۰۵/۱۰/۰۳: بعد از ذخیره خود دستگاه، فهرست کامل کارها دوباره گرفته نمی‌شود
+const keyed = (items, key, cursor = null) => ({ ok: true, json: async () => ({ items, next_cursor: cursor, etag: 'e-' + key, deleted_ids: [], todo_key: key }) });
+
+test('own save moves the list to the new version without another download', async () => {
+  const c = client(async () => keyed([{ id: 1, done: false, updated_at: '2026-12-24T08:00:00Z' }], 'K1'));
+  await c._loadTodoPage(false, { reset: true });
+  Object.assign(c._db.todos[0], { done: true, updated_at: '2026-12-24T09:00:00Z' });
+  const rows = c._tpApplyOwnTodoSync({ from: 'K1', to: 'K2', todos: [
+    { id: 1, done: true, updated_at: '2026-12-24T09:00:00Z', note: 'from server' },
+    { id: 2, done: false, title: 'colleague added this in between' },
+  ], deleted_ids: [] }, {});
+  assert.equal(rows.length, 2);
+  assert.equal(c._db.todos.find(t => t.id === 1).note, 'from server');
+  assert.ok(c._db.todos.find(t => t.id === 2));
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K2' }), true);
+  assert.equal(c._todoPagesStaleForServerEtag('any-other-etag', 'K2'), false, 'an unrelated save is not a reason to download');
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K3' }), false, 'a later change by someone else is');
+  assert.equal(c._todoPagesStaleForServerEtag('x', 'K3'), true);
+});
+
+test('a save on top of a version this device never saw does not hide the colleague\'s change', async () => {
+  const c = client(async () => keyed([{ id: 1, done: false }], 'K1'));
+  await c._loadTodoPage(false, { reset: true });
+  assert.equal(c._tpApplyOwnTodoSync({ from: 'K1b', to: 'K2', todos: [{ id: 1, done: true }] }, {}).length, 0);
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K2' }), false);
+});
+
+test('a change between two pages keeps the list stale', async () => {
+  const c = client(async url => url.includes('cursor=') ? keyed([{ id: 2 }], 'K2') : keyed([{ id: 1 }], 'K1', 'p2'));
+  await c._loadTodoPage(false, { reset: true });
+  await c._loadTodoPage(false);
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K2' }), false);
+});
+
+test('an edit made while the answer was on its way is kept', async () => {
+  const c = client(async () => keyed([{ id: 1, title: 'a', updated_at: '2026-12-24T08:00:00Z' }], 'K1'));
+  await c._loadTodoPage(false, { reset: true });
+  Object.assign(c._db.todos[0], { title: 'newer', updated_at: '2026-12-24T09:00:05Z' });
+  const rows = c._tpApplyOwnTodoSync({ from: 'K1', to: 'K2', todos: [{ id: 1, title: 'sent', updated_at: '2026-12-24T09:00:00Z' }] }, {});
+  assert.equal(c._db.todos[0].title, 'newer');
+  assert.equal(rows.length, 0, 'not noted as already on the server');
+});
+
+test('replacing the whole data after the first page makes the list stale even at the same version', async () => {
+  const c = client(async () => keyed([{ id: 1 }], 'K1'));
+  await c._loadTodoPage(false, { reset: true });
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K1' }), true);
+  c._db = { todos: [] };
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K1' }), false);
+  assert.equal(c._todoPagesStaleForServerEtag('x', 'K1'), true);
+  assert.equal(c._tpApplyOwnTodoSync({ from: 'K1', to: 'K2', todos: [] }, {}).length, 0);
+  await c._loadTodoPage(false, { reset: true });
+  assert.equal(c._db.todos.length, 1);
+  assert.equal(c._tpTodoPagesCurrent({ todo_key: 'K1' }), true);
+});
+
+test('an older server without todo_key works as before', async () => {
+  const c = client(async () => response([{ id: 1 }]));
+  await c._loadTodoPage(false, { reset: true });
+  assert.equal(c._tpTodoPagesCurrent({ etag: 'new' }), false);
+  assert.equal(c._todoPagesStaleForServerEtag('new'), false);
+  assert.equal(c._todoPagesStaleForServerEtag('newer'), true);
 });

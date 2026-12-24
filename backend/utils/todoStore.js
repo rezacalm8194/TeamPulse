@@ -95,6 +95,12 @@ function todoState(db, storageKey) {
   ).get(storageKey) || null;
 }
 
+function todoRowHashes(db, storageKey) {
+  ensureTodoStoreSchema(db);
+  return new Map(db.prepare('SELECT todo_id,payload_hash FROM workspace_todos WHERE storage_key=?')
+    .all(storageKey).map(row => [String(row.todo_id), row.payload_hash]));
+}
+
 function hasMigratedTodos(db, storageKey) {
   ensureTodoStoreSchema(db);
   return !!db.prepare('SELECT 1 FROM workspace_todo_migrations WHERE storage_key=?').get(storageKey);
@@ -314,6 +320,7 @@ module.exports = {
   migrateTodosFromDocumentPart,
   hasMigratedTodos,
   todoState,
+  todoRowHashes,
   refreshTodoState,
   loadAllTodos,
   loadTodosByIds,
