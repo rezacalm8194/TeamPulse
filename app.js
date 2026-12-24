@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf8912b0d9f';
+const TP_ASSET_V = 'tpca8a00ad91';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -19895,7 +19895,7 @@ async function renderSettings() {
     ${!_teamAccessSession() ? `<div class="detail-section">
       <h3>درون‌ریزی / انتقال داده</h3>
       <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
-      <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از هلو و اکسل</button></div>
+      <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button></div>
     </div>` : ''}
     <div class="detail-section">
       <h3>درباره و پشتیبان‌گیری</h3>

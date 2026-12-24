@@ -6249,14 +6249,15 @@ function _applyImportOpeningStock(rowsWithIds, batchId) {
   return out;
 }
 
-// ── ویزارد «انتقال از هلو و اکسل» ─────────────────────────────────────
+// ── ویزارد «انتقال از نرم‌افزار قبلی» ─────────────────────────────────────
 function _migrationSteps() {
   const types = _db.package_types || [];
   const own = p => p.opening_balance && !p.opening_cheques;
   const opening = (_db.packages || []).some(own) || (_db.purchases || []).some(own)
     || (_db.wallet_tx || []).some(t => t.opening_balance);
   return {
-    catalog: types.some(pt => pt.track_stock === true),
+    // فقط ورود واقعی فایل؛ روشن کردن دستی پیگیری یک کالا یعنی کالاها منتقل نشده‌اند.
+    catalog: types.some(pt => pt.import_batch) || (_db.stock_moves || []).some(m => m?.ref_type === 'excel_import'),
     parties: opening,
     cheques: [...(_db.payments || []), ...(_db.expenses || [])].some(r => r?.cheque && r.import_source === 'excel_finance'),
     accounts: (_db.financial_accounts || []).some(a => Number(a.opening_balance || 0) !== 0),
@@ -6271,7 +6272,7 @@ function _migrationSummary() {
   const stock = _stockSummary(tracked, prices);
   const people = (_db.students || []).filter(s => !s.archived);
   return {
-    tracked: tracked.length, value: stock.value,
+    tracked: tracked.length, value: stock.value, priced: stock.priced,
     clients: people.filter(s => _partyRoles(s).is_client).length,
     suppliers: people.filter(s => _partyRoles(s).is_supplier).length,
     accounts: (_db.financial_accounts || []).length,
@@ -6290,6 +6291,10 @@ async function openMigrationWizardModal() {
   const done = _migrationSteps();
   const sum = _migrationSummary();
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const optional = [
+    _canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal(\'expenses\', true)">📥 درآمد و هزینه‌های گذشته</button>' : '',
+    !_teamAccessSession() && sum.tracked ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryImport()">📅 فروش سال گذشته، برای خرید فصلی</button>' : '',
+  ].join('');
   const step = (n, key, title, body) => `<li class="mig-step${done[key] ? ' is-done' : ''}">
       <span class="mig-step-num" aria-hidden="true">${done[key] ? '✓' : fa(n)}</span>
       <div class="mig-step-body"><div class="mig-step-title">${title}${done[key] ? ' <small class="mig-done">انجام شد</small>' : ''}</div>${body}</div>
@@ -6297,8 +6302,6 @@ async function openMigrationWizardModal() {
   const body = `<div class="mig-wizard">
     <p class="mig-intro">وضعیت امروز کسب‌وکارت را از هلو، محک، سپیدار یا اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار. اگر نسخه هلوی تو دکمه خروجی Excel ندارد، احتمالاً «کیت خروجی اکسل» لازم است.</p>
     ${_migrationUndoBannerHtml(true)}
-    ${_canImportFinance() ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal(\'expenses\', true)">📥 ورود اختیاری سوابق ماهانه و هزینه‌های گذشته</button></p>' : ''}
-    ${!_teamAccessSession() && done.catalog ? '<p><button type="button" class="btn btn-ghost btn-sm" onclick="openSalesHistoryImport()">📅 ورود اختیاری فروش سال گذشته، برای پیشنهاد خرید فصلی</button></p>' : ''}
     <ol class="mig-steps">
       ${step(1, 'catalog', '📦 کالاها، قیمت‌ها و موجودی اول دوره', `
         <ol class="mig-guide">
@@ -6324,12 +6327,16 @@ async function openMigrationWizardModal() {
       ${step(_canImportFinance() ? 4 : 3, 'accounts', '🏦 موجودی اول دوره بانک‌ها و صندوق', `
         <p class="mig-text">برای هر حساب بانکی، کارت‌خوان یا صندوق، موجودی امروزش را در فیلد «موجودی اولیه» وارد کن.</p>
         <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_leaveMigrationWizard();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
+      ${optional ? `<li class="mig-step is-optional"><span class="mig-step-num" aria-hidden="true">＋</span>
+        <div class="mig-step-body"><div class="mig-step-title">سابقه گذشته <small>(اختیاری)</small></div>
+          <p class="mig-text">برای نمودارها و پیشنهاد خرید. اگر مانده اشخاص را وارد کرده‌ای، «ریز درآمدها»ی قدیمی را به اسم مشتری وارد نکن، چون دوباره از بدهی‌اش کم می‌شود؛ «خلاصه ماهانه» کافی است.</p>
+          <div class="mig-actions">${optional}</div></div></li>` : ''}
       <li class="mig-step is-summary">
         <span class="mig-step-num" aria-hidden="true">${fa(_canImportFinance() ? 5 : 4)}</span>
         <div class="mig-step-body"><div class="mig-step-title">🚀 بررسی نهایی و شروع کار <small>(اختیاری)</small></div>
           <div class="mig-summary">
             <div><strong>${fa(sum.tracked)}</strong><span>کالای انبار</span></div>
-            ${canFinance ? `<div><strong>${fmt(sum.value)}</strong><span>ارزش موجودی (${escapeHtml(_curLabel())})</span></div>` : ''}
+            ${canFinance ? `<div><strong>${sum.tracked && !sum.priced ? '—' : fmt(sum.value)}</strong><span>${sum.tracked && !sum.priced ? 'ارزش موجودی؛ قیمت خرید ثبت نشده' : `ارزش موجودی (${escapeHtml(_curLabel())})`}</span></div>` : ''}
             <div><strong>${fa(sum.clients)}</strong><span>مشتری</span></div>
             <div><strong>${fa(sum.suppliers)}</strong><span>تأمین‌کننده</span></div>
             <div><strong>${fa(sum.accounts)}</strong><span>حساب مالی</span></div>
@@ -6338,7 +6345,7 @@ async function openMigrationWizardModal() {
       </li>
     </ol>
   </div>`;
-  openModal('🚀 انتقال از هلو و اکسل', body, [
+  openModal('🚀 انتقال از نرم‌افزار قبلی', body, [
     { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
     { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
   ]);

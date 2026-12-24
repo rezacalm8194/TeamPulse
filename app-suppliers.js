@@ -2080,7 +2080,7 @@ async function _renderSuppliersCatalogTab(search) {
               <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
               ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
               <div class="sup-tools-group-label">اکسل و اشتراک</div>
-              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از هلو و اکسل</button>' : ''}
+              ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();exportServicesCatalogExcel()">📤 دانلود اکسل</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openServicesBulkImport({updateMode:true})">📥 آپدیت / ورود اکسل</button>
