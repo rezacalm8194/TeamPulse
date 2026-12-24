@@ -128,3 +128,24 @@ test('«زمان انجام کار» counts only when the value is clearly a len
   assert.equal(c._todoFormDuration(form, { m: '۶۰' }, '14:00'), 60);
   for (const v of ['14', '14:00', 'ساعت 14', 'عصر']) assert.equal(c._todoFormDuration(form, { m: v }, '14:00'), 0, v);
 });
+
+test('the manager\'s choice in the form editor beats the field name, for any name', () => {
+  const { c } = load();
+  const form = { fields: [{ id: 'a', label: 'مدت انجام', type: 'text', is_duration: false }, { id: 'b', label: 'تایم', type: 'text', is_duration: true }] };
+  assert.equal(c._todoFormDuration(form, { a: '30', b: '60' }, '14:00'), 60);
+  assert.equal(c._todoFormDuration(form, { a: '30' }, '14:00'), 0);
+  const auto = { fields: [{ id: 'a', label: 'مدت انجام', type: 'text' }, { id: 'b', label: 'مدت قرارداد', type: 'number', is_duration: true }] };
+  assert.equal(c._todoFormDuration(auto, { a: '30', b: '90' }, '14:00'), 90);
+  assert.equal(c._todoFormMaybeDuration({ label: 'زمان انجام کار', type: 'text', is_duration: false }), false);
+});
+
+test('the choice is kept in the form copy of each task and reaches older tasks on edit', () => {
+  const c = vm.createContext({ TODO_FORM_TYPES: { text: 1 }, _todoFormById: () => ({ fields: [{ id: 'b', is_duration: true }, { id: 'x' }] }) });
+  vm.runInContext(fn(app, '_todoFormSnapshot') + fn(todos, '_todoFormAdoptDuration'), c);
+  const snap = c._todoFormSnapshot({ id: 1, fields: [{ id: 'b', label: 'تایم', type: 'text', is_duration: true }, { id: 'x', label: 'نام', type: 'text' }] });
+  assert.equal(snap.fields[0].is_duration, true);
+  assert.equal('is_duration' in snap.fields[1], false);
+  const old = c._todoFormAdoptDuration({ id: 1, fields: [{ id: 'b', label: 'تایم' }, { id: 'x', label: 'نام' }] });
+  assert.equal(old.fields[0].is_duration, true);
+  assert.equal('is_duration' in old.fields[1], false);
+});
