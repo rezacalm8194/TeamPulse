@@ -160,3 +160,24 @@ test('spoken Persian, English units and «تایم» are understood; prices and 
   assert.equal(c._todoFormFieldMinutes(f('تایم'), '14'), 0);
   assert.equal(c._todoFormFieldMinutes(f('تایم'), 'ساعت 14'), 0);
 });
+
+// ۱۴۰۵/۱۰/۰۴ (عکس هستی): «Test 5» + کادر ساعت ۰۰:۵۰ + «مدت (دقیقه)» ۶۰ ← در گوگل نیم‌ساعته می‌شد
+test('the duration box counts when the time is not in the text: time box, free slot or form time', () => {
+  const { c, el } = load();
+  el['todo-duration'].value = '60';
+  c._quickTodoScheduleDefault = kind => (kind === 'time' ? '00:50' : '');
+  const [boxed] = c._tpQuickApplyOverrides([{ title: 'Test 5', time: '', durationMin: 0 }], false);
+  assert.deepEqual([boxed.time, boxed.durationMin], ['00:50', 60]);
+  const body = buildEventBody({ title: 'Test 5', date_jalali: '1405/10/09', time: boxed.time, duration_min: boxed.durationMin }, 'Asia/Dubai');
+  assert.equal(body.start.dateTime, '2026-12-30T00:50:00');
+  assert.equal(body.end.dateTime, '2026-12-30T01:50:00');
+  const [ranged] = c._tpQuickApplyOverrides([{ title: 'جلسه', time: '14:00', durationMin: 120 }], false);
+  assert.equal(ranged.durationMin, 120);
+  c.window._tpQuickPick = { time: '15:00', date: '1405/10/09' };
+  assert.equal(c._mergeQuickTodoExtras({ title: 'x', time: '', durationMin: 0, qIndex: 0 }).durationMin, 60);
+  const save = todos.slice(todos.indexOf('    const perForms = _quickTodoFormsForSave(quickItems);'), todos.indexOf('    const anyRemind = quickItems.some'));
+  c.forms = [{ form: FORM, form_values: { s: '14:00' } }];
+  c.quickItems = [{ title: 'x', time: '', durationMin: 0 }];
+  vm.runInContext(`{ const _quickTodoFormsForSave = () => forms; ${save} }`, c);
+  assert.equal(c.quickItems[0].durationMin, 60);
+});
