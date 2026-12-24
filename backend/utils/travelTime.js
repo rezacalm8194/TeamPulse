@@ -48,12 +48,13 @@ function mapUrl(raw) {
   return SHORT_HOSTS.has(host) || MAP_HOSTS.has(host) || GOOGLE_HOST.test(host) ? url : null;
 }
 
-// فاصله مستقیم × ۱٫۴، سرعت ۴۰، ۱۰ دقیقه پارک؛ همان فرمول _tpTravelNeed در app-todos.js
+// راه = فاصله مستقیم × ۱٫۴؛ زمان = ۱۲ دقیقه (شروع، شهر، پارک) + ۰٫۸ دقیقه برای هر کیلومتر. همان فرمول _tpTravelNeed در app-todos.js
+// سنجیده با گوگل‌مپ، دبی ۱۴۰۵/۱۰/۰۴: مارینا–داون‌تاون ظهر ۲۲ (۱۸ تا ۳۰)، مارینا–ام‌القوین شب ۶۳ تا ۸۰ دقیقه
 function estimate(a, b) {
   const rad = d => d * Math.PI / 180;
   const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
   const km = 12742 * Math.asin(Math.sqrt(h)) * 1.4;
-  return { min: km < 0.4 ? 0 : Math.ceil((km / 40 * 60 + 10) / 5) * 5, km: Math.round(km * 10) / 10 };
+  return { min: km < 0.4 ? 0 : Math.ceil((km * 0.8 + 12) / 5) * 5, km: Math.round(km * 10) / 10 };
 }
 
 function createTravelService({ usage, fetchImpl = (...a) => fetch(...a), now = () => Date.now(), apiKey = () => '',

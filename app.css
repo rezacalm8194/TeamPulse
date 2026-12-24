@@ -7489,6 +7489,8 @@ html[dir="ltr"] .tp-cal-arrow svg { transform:scaleX(-1); }
 .tp-travel-result b { color:var(--text); }
 .tp-travel-result a { color:var(--accent2,var(--accent)); font-weight:700; }
 .tp-travel-result .is-bad { color:var(--amber); }
+.tp-travel-fix { margin-top:6px; }
+.tp-travel-box .tp-travel-fix .form-input { flex:0 1 96px; min-width:72px; text-align:center; }
 .tp-travel-rush { margin-top:4px; }
 .tp-travel-rush > summary { cursor:pointer; min-height:28px; line-height:28px; color:var(--text2); }
 .tp-travel-rush .tp-travel-row { flex-wrap:wrap; }

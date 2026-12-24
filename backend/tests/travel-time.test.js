@@ -19,7 +19,7 @@ test('without a key a short Google link is resolved and the time is estimated', 
   const s = make({ reply: url => (url === 'https://maps.app.goo.gl/UAQ?g_st=ac' ? redirect('https://www.google.com/maps/place/X/@25.5,55.5,15z/data=!3d25.5647!4d55.5532') : assert.fail(url)) });
   const r = await s.estimateTravel({ userId: 'u', from: MARINA, to: 'https://maps.app.goo.gl/UAQ?g_st=ac' });
   assert.equal(r.source, 'estimate');
-  assert.ok(r.min >= 120 && r.min <= 190, String(r.min));
+  assert.ok(r.min >= 80 && r.min <= 100, String(r.min));
   assert.deepEqual(r.to_ll, [25.5647, 55.5532]);
   assert.equal(s.calls.length, 1);
   assert.equal(s.calls[0].opts.redirect, 'manual');
@@ -97,7 +97,7 @@ test('rush hour lengthens only the part of the estimate that falls in it, and ne
   const fs = require('node:fs'); const path = require('node:path');
   const todos = fs.readFileSync(path.join(__dirname, '../../app-todos.js'), 'utf8').replace(/\r/g, '');
   const cut = name => { const at = todos.indexOf('function ' + name + '('); return todos.slice(at, todos.indexOf('\n}\n', at) + 3); };
-  const adjust = new Function('const _tpRush = () => ({ from: 17, to: 20, pct: 50 });' + cut('_quickTodoMinutes') + cut('_tpTravelAdjust') + 'return _tpTravelAdjust;')();
+  const adjust = new Function('const _tpRush = () => ({ from: 17, to: 20, pct: 50 });' + 'const _tpTravelLearned = () => null;' + cut('_quickTodoMinutes') + cut('_tpTravelRushMin') + cut('_tpTravelAdjust') + 'return _tpTravelAdjust;')();
   const est = { min: 60, source: 'estimate' };
   const min = (v, time, rush) => adjust(v, time, rush).min;
   assert.equal(min(est, '14:00'), 60);
@@ -111,4 +111,28 @@ test('rush hour lengthens only the part of the estimate that falls in it, and ne
   const once = adjust(est, '19:00');
   assert.equal(adjust(once, '19:00').min, 90); // دوباره حساب کردن روی هم جمع نمی‌شود
   assert.equal(adjust(once, '14:00').min, 60);
+});
+
+test('a real time typed once is reused on that route and corrects other routes after three samples', () => {
+  const fs = require('node:fs'); const path = require('node:path');
+  const { estimate } = require('../utils/travelTime');
+  // زمان‌های گوگل‌مپ برای دبی: تخمین نباید از بدترین حالت معمول کمتر و از دو برابر معمول بیشتر باشد
+  assert.equal(estimate([25.0805, 55.1403], [25.1972, 55.2744]).min, 35);
+  assert.equal(estimate([25.0805, 55.1403], [25.5647, 55.5532]).min, 90);
+  const todos = fs.readFileSync(path.join(__dirname, '../../app-todos.js'), 'utf8').replace(/\r/g, '');
+  const cut = name => { const at = todos.indexOf('function ' + name + '('); return todos.slice(at, todos.indexOf('\n}\n', at) + 3); };
+  const db = { todos: [] };
+  const adjust = new Function('_db', 'const _tpRush = () => ({ from: 17, to: 20, pct: 50 });' + ['_quickTodoMinutes', '_tpTravelNear', '_tpTravelLearned', '_tpTravelRushMin', '_tpTravelAdjust'].map(cut).join('') + 'return _tpTravelAdjust;')(db);
+  const A = [25.08, 55.14], B = [25.56, 55.55], C = [25.2, 55.27], X = [25.35, 55.42];
+  const est = (from_ll, to_ll, extra) => ({ min: 60, source: 'estimate', from_ll, to_ll, ...extra });
+  const typed = adjust(est(A, B, { actual: 85 }), '14:00');
+  assert.deepEqual([typed.min, typed.est, typed.rush], [85, 60, false]);
+  db.todos.push({ travel: { ...typed, at: '1' } });
+  assert.deepEqual([adjust(est(A, B), '12:00').min, adjust(est(A, B), '12:00').learned], [85, 'route']);
+  assert.equal(adjust(est(B, A), '12:00').min, 85); // برگشت همان مسیر
+  assert.equal(adjust(est(A, B), '19:00').min, 90); // غروب جداست
+  assert.equal(adjust(est(A, X), '12:00').min, 60); // یک نمونه برای بقیه مسیرها کافی نیست
+  db.todos.push({ travel: { actual: 72, est: 60, from_ll: A, to_ll: C, at: '2' } }, { travel: { actual: 66, est: 60, from_ll: B, to_ll: C, at: '3' } });
+  assert.deepEqual([adjust(est(A, X), '12:00').min, adjust(est(A, X), '12:00').learned], [75, 'habit']); // میانه ۱٫۲
+  assert.equal(adjust(est(A, B, { source: 'google' }), '12:00').min, 60);
 });

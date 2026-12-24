@@ -7669,7 +7669,45 @@ function _tpRush() {
   } catch (_) {}
   return _TP_RUSH_DEFAULT;
 }
+// ── یادگیری از زمان واقعی: هستی زمان گوگل‌مپ را می‌نویسد (t.travel.actual) و همراه خود کار بین همه دستگاه‌ها می‌رود ──
+// همان مسیر در همان وضعیت (شلوغ/خلوت) ← همان زمان. مسیرهای دیگر ← وقتی دست‌کم ۳ نمونه باشد، میانه‌ی نسبت واقعی به تخمین.
+function _tpTravelNear(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
+}
+function _tpTravelLearned(value, busy) {
+  const rows = (_db.todos || []).map(t => t && t.travel).filter(v => v && v.actual > 0 && v.est > 0 && !!v.rush === busy)
+    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  const same = rows.find(v => (_tpTravelNear(v.from_ll, value.from_ll) && _tpTravelNear(v.to_ll, value.to_ll))
+    || (_tpTravelNear(v.from_ll, value.to_ll) && _tpTravelNear(v.to_ll, value.from_ll)));
+  if (same) return { min: same.actual, learned: 'route' };
+  const ratios = rows.slice(0, 20).map(v => v.actual / v.est).sort((a, b) => a - b);
+  if (ratios.length < 3) return null;
+  return { factor: Math.min(2, Math.max(0.6, ratios[Math.floor(ratios.length / 2)])), learned: 'habit' };
+}
+// est = تخمین پیش از یادگیری؛ min = عددی که به کار می‌رود
 function _tpTravelAdjust(value, time, rush = _tpRush()) {
+  const base = _tpTravelRushMin(value, time, rush);
+  if (value.source === 'google' || !base.min) return base;
+  const out = { ...base, est: base.min, learned: '' };
+  if (value.actual > 0) return { ...out, min: value.actual };
+  const known = _tpTravelLearned(value, base.rush);
+  if (!known) return out;
+  return { ...out, learned: known.learned, min: known.min || Math.max(5, Math.ceil(base.min * known.factor / 5) * 5) };
+}
+function _tpTravelActual(text) {
+  const d = window._tpTravelDraft;
+  const ctx = _tpTravelContext();
+  if (!d?.result || !ctx) return;
+  const n = _todoFormDurationValue(text, 'دقیقه');
+  const { actual, ...rest } = d.result;
+  d.result = _tpTravelAdjust(n ? { ...rest, actual: n } : rest, ctx.time);
+  _tpTravelRemember(_tpTravelFrom(ctx).from, ctx.to, d.result.min);
+  document.getElementById('tp-travel-actual')?.blur();
+  _tpTravelRefresh();
+  _updateQuickTodoPreview();
+  _todoEditConflictsRefresh();
+}
+function _tpTravelRushMin(value, time, rush) {
   const raw = Number(value.raw) || Number(value.min);
   const clean = { ...value, min: raw, raw, rush: false };
   const at = _quickTodoMinutes(time);
@@ -7683,7 +7721,9 @@ function _tpTravelAdjust(value, time, rush = _tpRush()) {
 function _tpRushHtml() {
   const rush = _tpRush();
   const hours = (sel, from) => Array.from({ length: 24 }, (_, i) => i + from).map(h => `<option value="${h}" ${h === sel ? 'selected' : ''}>${fa(h)}</option>`).join('');
-  return `<details id="tp-travel-rush" class="tp-travel-rush" hidden><summary id="tp-travel-rush-sum"></summary>
+  return `<div id="tp-travel-fix" class="tp-travel-row tp-travel-fix" hidden><label for="tp-travel-actual">زمان گوگل‌مپ فرق دارد؟</label>
+            <input class="form-input" id="tp-travel-actual" type="text" inputmode="numeric" data-num placeholder="دقیقه" onchange="_tpTravelActual(this.value)"></div>
+          <details id="tp-travel-rush" class="tp-travel-rush" hidden><summary id="tp-travel-rush-sum"></summary>
             <div class="tp-travel-row">از <select class="form-input" id="tp-travel-rush-from" aria-label="شروع شلوغی" onchange="_tpRushChanged()">${hours(rush.from, 0)}</select>
               تا <select class="form-input" id="tp-travel-rush-to" aria-label="پایان شلوغی" onchange="_tpRushChanged()">${hours(rush.to, 1)}</select>
               <select class="form-input" id="tp-travel-rush-pct" aria-label="چقدر بیشتر" onchange="_tpRushChanged()">${[0, 25, 50, 75, 100, 150].map(n => `<option value="${n}" ${n === rush.pct ? 'selected' : ''}>${n ? '٪' + fa(n) + ' بیشتر' : 'حساب نشود'}</option>`).join('')}</select></div>
@@ -7785,11 +7825,14 @@ function _tpTravelRefresh() {
   const res = d.result;
   const rushBox = document.getElementById('tp-travel-rush');
   rushBox.hidden = !res || res.source === 'google' || !!d.error || d.busy;
+  document.getElementById('tp-travel-fix').hidden = rushBox.hidden;
+  const actual = document.getElementById('tp-travel-actual');
+  if (document.activeElement !== actual) actual.value = res?.actual || '';
   document.getElementById('tp-travel-rush-sum').textContent = _tpRushSummary();
   out.innerHTML = !src.from ? 'مبدا را یک بار بنویس؛ برای نوبت‌های بعدی یادش می‌ماند.'
     : d.busy ? 'در حال محاسبه‌ی مسیر…'
     : d.error ? `<span class="is-bad">${escapeHtml(d.error)}</span> <button type="button" class="tq-slot" onclick="_tpTravelRetry()">دوباره</button>`
-    : res ? `<b>حرکت ${escapeHtml(_tpTravelLeave(ctx.time, res.min))}</b> · ${fa(res.min)} دقیقه${res.km ? ' · ' + fa(res.km) + ' کیلومتر' : ''} · ${res.source === 'google' ? 'با ترافیک آن ساعت' : res.rush ? 'تخمین با شلوغی' : 'تخمین'}${_tpTravelMapLink({ ...res, from: src.from }, ctx.to)}` : '';
+    : res ? `<b>حرکت ${escapeHtml(_tpTravelLeave(ctx.time, res.min))}</b> · ${fa(res.min)} دقیقه${res.km ? ' · ' + fa(res.km) + ' کیلومتر' : ''} · ${res.source === 'google' ? 'با ترافیک آن ساعت' : res.actual ? 'زمان ثبت‌شده' : res.learned === 'route' ? 'زمان ثبت‌شده‌ی قبلی' : `تخمین${res.learned ? ' اصلاح‌شده' : ''}${res.rush ? ' با شلوغی' : ''}`}${_tpTravelMapLink({ ...res, from: src.from }, ctx.to)}` : '';
 }
 function _tpTravelLeave(time, min) {
   const at = _quickTodoMinutes(time);
@@ -7866,8 +7909,8 @@ function _tpTravelApply(t) {
   if (!src.from) { delete t.travel; return; }
   const d = window._tpTravelDraft;
   const fits = d.result && d.key === _tpTravelReqKey(src.from, to, date, t.time);
-  const { min, raw, rush, km, source, from_ll, to_ll, at } = fits ? d.result : {};
-  t.travel = { from: src.from, from_kind: src.kind, from_label: src.label, ...(fits ? { min, ...(rush ? { raw, rush } : {}), km, source, from_ll, to_ll, at } : {}) };
+  const { min, raw, rush, est, actual, km, source, from_ll, to_ll, at } = fits ? d.result : {};
+  t.travel = { from: src.from, from_kind: src.kind, from_label: src.label, ...(fits ? { min, ...(est ? { raw, est } : {}), ...(rush ? { rush } : {}), ...(actual ? { actual } : {}), km, source, from_ll, to_ll, at } : {}) };
 }
 // ── روی کارت کار: ساعت حرکت و «ترافیک الان» ──
 function _tpTravelChipHtml(t) {
@@ -7987,8 +8030,8 @@ function _tpTravelNeed(a, b) {
     const h = Math.sin(rad(q[0] - p[0]) / 2) ** 2 + Math.cos(rad(p[0])) * Math.cos(rad(q[0])) * Math.sin(rad(q[1] - p[1]) / 2) ** 2;
     const km = 12742 * Math.asin(Math.sqrt(h));
     if (km < 0.3) return null;
-    // راه حدود ۱٫۴ برابر خط مستقیم، سرعت ۴۰ کیلومتر، ۱۰ دقیقه پارک و جمع‌وجور؛ رو به بالا تا ۵ دقیقه
-    return { need: Math.min(240, Math.ceil((km * 1.4 / 40 * 60 + 10) / 5) * 5), estimated: true };
+    // همان فرمول estimate در backend/utils/travelTime.js
+    return { need: Math.min(240, Math.ceil((km * 1.4 * 0.8 + 12) / 5) * 5), estimated: true };
   }
   return _tpSamePlace(a, b) ? null : { need: base, estimated: false };
 }

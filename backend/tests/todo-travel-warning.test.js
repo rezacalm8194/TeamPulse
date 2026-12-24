@@ -55,7 +55,7 @@ test('links with coordinates are estimated; short links fall back to the chosen 
   const marina = 'https://www.google.com/maps/@25.0805,55.1403,15z';
   const uaq = 'https://www.google.com/maps/place/X/data=!3d25.5647!4d55.5532';
   const far = c._tpTravelNeed(marina, uaq);
-  assert.ok(far.estimated && far.need >= 120 && far.need <= 190, String(far.need));
+  assert.ok(far.estimated && far.need >= 80 && far.need <= 100, String(far.need));
   assert.equal(c._tpTravelNeed(marina, 'https://maps.google.com/?q=25.0806,55.1404'), null);
   const a = 'https://maps.app.goo.gl/AAA?g_st=ac', b = 'https://maps.app.goo.gl/BBB';
   assert.deepEqual({ ...c._tpTravelNeed(a, b) }, { need: 45, estimated: false });

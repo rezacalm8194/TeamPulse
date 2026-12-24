@@ -107,7 +107,7 @@ async function openTravelAdmin() {
   const c = await _travelAdminCall('', {});
   if (!c) return;
   openModal('🚗 نقشه و ترافیک', `
-    <p style="font-size:12px;color:var(--text2);line-height:2;margin:0 0 10px">با کلید Google Routes، زمان رفت‌وآمد نوبت‌ها با ترافیک همان ساعت حساب می‌شود. بدون کلید فقط تخمین از فاصله است.</p>
+    <p style="font-size:12px;color:var(--text2);line-height:2;margin:0 0 10px">با کلید Google Routes، زمان رفت‌وآمد نوبت‌ها با ترافیک همان ساعت حساب می‌شود. بدون کلید فقط تخمین از فاصله است. ایران در فهرست مناطق ممنوع این سرویس گوگل است؛ پیش از گرفتن کلید شرایط گوگل را ببین.</p>
     <p style="font-size:12px;margin:0 0 10px">کلید: <b style="color:${c.key_ok ? 'var(--green)' : 'var(--amber)'}">${c.key_ok ? 'ثبت شده' : 'ثبت نشده'}</b> · این ماه ${fa(c.calls)} از ${fa(c.monthly_cap)} درخواست</p>
     <div class="form-group"><label class="form-label" for="travel-key">کلید تازه</label>
       <input class="form-input" id="travel-key" type="password" dir="ltr" autocomplete="new-password" placeholder="${c.key_ok ? 'خالی = همان کلید قبلی' : 'کلید Google Routes API'}"></div>
