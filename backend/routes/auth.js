@@ -518,6 +518,17 @@ router.post('/team-invite/resolve', auth, (req, res) => {
       ) || null;
     }
     if (!documentMember && !storedGrant) return res.status(403).json({ error: 'team access not allowed' });
+    // مدیر دسترسی را برداشته: باز شدن برنامه کارمند نباید آن را دوباره فعال کند، حتی اگر نامش هنوز
+    // در سند مانده باشد. دعوت دوباره (POST /team-invite/grant یا شناسه دعوت تازه) راه برگشت است.
+    if (!storedGrant) {
+      const revoked = db.prepare(`
+        SELECT invite_id FROM team_access_grants
+        WHERE owner_account_id=? AND workspace_id=? AND member_email=? AND status='revoked'
+      `).get(owner.id, workspaceId, memberEmail);
+      if (revoked && (!revoked.invite_id || String(revoked.invite_id) === String(documentMember.id || ''))) {
+        return res.status(403).json({ error: 'team access not allowed' });
+      }
+    }
 
     const roleKey = String(
       documentMember?.role_key || documentMember?.roleKey || documentMember?.team_role || 'staff_basic'
