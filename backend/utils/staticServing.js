@@ -53,6 +53,7 @@ const PUBLIC_STATIC_ROOT_FILES = new Set([
   'app-allocations.js',
   'app-banksms.js',
   'app-ai.js',
+  'app-guide.js',
   'tp-inline-bind.js',
   'landing.js',
   'sw.js',

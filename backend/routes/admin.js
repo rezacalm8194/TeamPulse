@@ -115,7 +115,11 @@ function saveAdminSettings(settings) {
   if (existing) {
     db.prepare("UPDATE user_data SET data=?, updated_at=datetime('now') WHERE account_id='__admin_settings__'").run(JSON.stringify(toStore));
   } else {
-    db.prepare("INSERT INTO user_data (account_id, data, updated_at) VALUES ('__admin_settings__', ?, datetime('now'))").run(JSON.stringify(toStore));
+    // این ردیف حساب واقعی ندارد؛ با کلید خارجی روشن، اولین ذخیره روی پایگاه‌داده تازه همیشه خطا می‌داد.
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.prepare("INSERT INTO user_data (account_id, data, updated_at) VALUES ('__admin_settings__', ?, datetime('now'))").run(JSON.stringify(toStore));
+    } finally { db.pragma('foreign_keys = ON'); }
   }
 }
 
@@ -486,6 +490,12 @@ router.get('/users/:id', auth, adminOnly, (req, res) => {
     ['calendar', 'drive'].forEach(k => { google[k] = { connected: !!google[k].connected, email: google[k].email || '', can_write: google[k].canWrite !== false }; });
     res.json({ user: withProtectedFlag(db, user), clients, payments, google });
   } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+// لینک ویدیوی آموزشی برای همه کاربران واردشده؛ بقیه تنظیمات فقط برای مدیر سایت است.
+router.get('/tutorial-video', auth, (req, res) => {
+  const url = String(getAdminSettings().tutorial_video_url || '').trim();
+  res.json({ url: /^https:\/\/\S+$/i.test(url) ? url : '' });
 });
 
 // ── ذخیره تنظیمات سیستم ─────────────────────────────────────

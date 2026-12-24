@@ -32,15 +32,16 @@ function setup(rows = {}) {
     app.slice(app.indexOf('function div('), app.indexOf('function jMonthLength(')),
     app.match(/^function (?:enDigits|faDigits|_faDigits)\(.+$/gm).join('\n'),
     app.match(/^const [JG]MONTHS = .+$/gm).join('\n'), app.match(/^const DateService = \{[\s\S]*?^\};/m)[0],
-    ...['_formatJalali', '_todayJalali', 'parseJalali', 'isoToJalaliStr', 'formatJalali', '_jalaliKey', '_jalaliParse',
+    ...['_formatJalali', '_todayJalali', 'parseJalali', 'isoToJalaliStr', 'jalaliStrToISO', 'formatJalali', '_jalaliKey', '_jalaliParse',
       '_daysUntil', '_jalaliDaysInMonth', '_addMonths'].map(name => fn(app, name)),
     extra.match(/^var _DASHBOARD_PARTS = .+$/m)[0], budget,
-    ...['_currentBudgets', '_budgetAlerts', '_expenseBudgetWarnings', '_financialAccountBalance'].map(name => fn(extra, name)),
+    ...['_currentBudgets', '_budgetCoversItem', '_budgetAlerts', '_expenseBudgetWarnings', '_financialAccountBalance'].map(name => fn(extra, name)),
     extra.slice(extra.indexOf('function _forecastDate('), extra.indexOf('async function openDashboardCustomerAccount(')),
   ].join('\n'), ctx);
   const plain = value => JSON.parse(JSON.stringify(value));
   return { ctx, db, forecast: (days = 30) => plain(ctx._cashForecast(days)),
     plan: () => plain(ctx._commitmentPlan(ctx._cashForecast(30))), alerts: () => plain(ctx._commitmentAlerts(ctx._cashForecast(30))),
+    cover: row => ctx._purchaseCoverage({ id: 99, supplier_id: 3, date_jalali: '1405/09/24', total_amount: 40, ...row }),
     dues: (days = 30) => plain(ctx._recurringExpenseDues(days)).map(x => x.date), budget: () => plain(ctx._budgetAlerts()) };
 }
 const cheque = (id, amount, due, row = {}) => ({ id, source: 'supplier_payment', supplier_id: 2, amount: 0, category: 'پرداخت تامین‌کننده', cheque: { amount, status: 0, due }, ...row });
@@ -132,4 +133,83 @@ test('a new outgoing cheque gets a reminder, while an earlier «no reminder» ch
   assert.equal(selected(null, false), '');
   assert.equal(selected({ remind_days: null }, true), '');
   assert.equal(selected({ remind_days: 7 }, true), '7');
+});
+
+test('a credit purchase is judged on its due day, including the commitment it leaves unfunded', () => {
+  const { cover, db } = setup({ financial_accounts: bank(50), expenses: [cheque(1, 30, '1405/10/04')],
+    reminders: [{ id: 1, student_id: 1, amount: 60, due_date_jalali: '1405/10/09' }] });
+  const before = JSON.stringify(db);
+  const c = cover();
+  const early = c.at(5);
+  assert.equal(early.date, '۱۴۰۵/۰۹/۲۹');
+  assert.equal(early.own.state, 'ready');
+  assert.equal(early.harmed.gap, 20); // چک ۳۰ با ۱۰ مانده
+  assert.equal(early.harmed.deficit, 20);
+  assert.equal(early.state, 'short');
+  const after = c.at(16);
+  assert.equal(after.own.state, 'depends');
+  assert.equal(after.own.gap, 20);
+  assert.equal(after.harmed, null);
+  assert.equal(cover({ total_amount: 20 }).at(5).state, 'ready');
+  assert.equal(JSON.stringify(db), before);
+});
+
+test('suggested due dates never create a shortage, skip Fridays and come after the current one', () => {
+  const { ctx, cover } = setup({ financial_accounts: bank(10), reminders: [{ id: 1, student_id: 1, amount: 60, due_date_jalali: '1405/10/03' }] });
+  // دریافتی پنجشنبه ۱۰/۰۳؛ روز بعد جمعه است، پس شنبه ۱۰/۰۵
+  const list = ctx._purchaseDueSuggestions(cover(), ctx._cashForecast(90).incoming, 0);
+  assert.deepEqual(Array.from(list, x => [x.date, x.state]), [['۱۴۰۵/۱۰/۰۵', 'depends'], ['۱۴۰۵/۱۰/۰۸', 'depends'], ['۱۴۰۵/۱۰/۲۴', 'depends']]);
+  assert.equal(ctx._purchaseDueSuggestions(cover({ total_amount: 500 }), [], 0).length, 0);
+});
+
+test('editing replaces the stored purchase and supplier credit is used first', () => {
+  const stored = { id: 7, supplier_id: 3, date_jalali: '1405/09/10', due_date_jalali: '1405/09/29', total_amount: 45 };
+  const { cover } = setup({ financial_accounts: bank(50), purchases: [stored], expenses: [{ id: 1, source: 'supplier_payment', supplier_id: 3, purchase_id: 7, amount: 15 }] });
+  const edited = cover({ id: 7, date_jalali: '1405/09/10', total_amount: 60 });
+  assert.equal(edited.amount, 45);
+  assert.equal(edited.at(5).state, 'ready');
+  assert.equal(cover({ id: 7, total_amount: 15 }), null);
+});
+
+test('safe purchase money keeps upcoming commitments funded, with receipts shown separately', () => {
+  const rows = { financial_accounts: bank(100), expenses: [cheque(1, 60, '1405/10/10'), cheque(2, 500, '1405/12/01')],
+    reminders: [{ id: 1, student_id: 1, amount: 25, due_date_jalali: '1405/10/02' }] };
+  const safe = extraRows => { const { hasAccounts, ...rest } = setup({ ...rows, ...extraRows }).ctx._safePurchaseBudget(); return { ...rest }; };
+  assert.deepEqual(safe(), { cash: 100, committed: 60, missing: 0, safe: 40, hopeful: 65, limitedBy: '' });
+  // دریافتی بعد از سررسید چک کمکی نمی‌کند و پول امروز سقف است
+  assert.equal(safe({ reminders: [{ id: 1, student_id: 1, amount: 900, due_date_jalali: '1405/10/11' }] }).hopeful, 40);
+  assert.equal(safe({ reminders: [{ id: 1, student_id: 1, amount: 900, due_date_jalali: '1405/10/02' }] }).hopeful, 100);
+  const short = safe({ financial_accounts: bank(50) });
+  assert.deepEqual([short.safe, short.missing, short.hopeful], [0, 10, 15]);
+  assert.equal(setup({}).ctx._safePurchaseBudget().hasAccounts, false);
+});
+
+test('safe purchase money also respects the total expense limit', () => {
+  const { ctx } = setup({ financial_accounts: bank(100), financial_budgets: [{ id: 1, year: 1405, month: 9, expense_limit: 50 }],
+    expenses: [{ id: 5, amount: 20, category: 'سایر', date_jalali: '1405/09/10' }, cheque(1, 10, '1405/09/28'), cheque(2, 30, '1405/10/05')] });
+  const s = ctx._safePurchaseBudget();
+  assert.deepEqual([s.safe, s.hopeful, s.limitedBy], [20, 20, 'آذر ۱۴۰۵']);
+});
+
+test('reorders spend limited money on the most profitable missing goods first', () => {
+  const src = read('app-suppliers.js');
+  const ctx = vm.createContext({});
+  vm.runInContext([src.match(/^const REORDER_FIRST_DAYS = .+$/m)[0], fn(src, '_rankReorder'), fn(src, '_fitReorderToMoney')].join('\n'), ctx);
+  const rows = [
+    { key: 'dead', qty: 5, stock: 0, daily: 0, price: 10, sale: 90 },
+    { key: 'slow', qty: 10, stock: 0, daily: 0.5, price: 10, sale: 20 },
+    { key: 'top', qty: 40, stock: 0, daily: 2, price: 10, sale: 30 },
+    { key: 'later', qty: 40, stock: 20, daily: 2, price: 10, sale: 30 },
+    { key: 'noprice', qty: 9, stock: 0, daily: 1, price: 0, sale: 0 },
+  ];
+  const before = JSON.stringify(rows);
+  const fit = money => { const r = ctx._fitReorderToMoney(rows, money); return { ...Object.fromEntries(r.qty), left: r.left }; };
+  assert.equal(ctx._rankReorder(rows)[0].key, 'top');
+  assert.equal(ctx._rankReorder(rows).at(-1).key, 'dead');
+  assert.deepEqual(fit(105), { top: 10, slow: 0, later: 0, noprice: 0, dead: 0, left: 5 });
+  // اول نیاز دو هفته همه پرفروش‌ها (۲۸ + ۷ + ۸)، نه همه پول برای یک کالا
+  assert.deepEqual(fit(430), { top: 28, slow: 7, later: 8, noprice: 0, dead: 0, left: 0 });
+  assert.deepEqual(fit(5000), { top: 40, slow: 10, later: 40, noprice: 0, dead: 5, left: 4050 });
+  assert.equal(fit(0).top, 0);
+  assert.equal(JSON.stringify(rows), before);
 });

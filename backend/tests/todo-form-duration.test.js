@@ -57,9 +57,9 @@ test('duration text is understood in the ways people write it', () => {
 
 test('only real duration and end labels count', () => {
   const { c } = load();
-  for (const l of ['مدت', 'مدت زمان', 'مدت انجام', 'مدت زمان انجام کار', 'مدت (دقیقه)', 'مدت زمان (ساعت)', 'مدت به دقیقه', 'مدت‌زمان']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), 'duration', l);
+  for (const l of ['مدت', 'مدت زمان', 'مدت انجام', 'مدت زمان انجام کار', 'مدت (دقیقه)', 'مدت زمان (ساعت)', 'مدت به دقیقه', 'مدت‌زمان', 'مدّت', 'مدت زمان کار:', 'بازه زمانی انجام کار', 'بازده زمانی انجام کار', 'بازه‌ی زمانی', 'بازه زماني', 'طول کار', 'Duration (min)']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), 'duration', l);
   for (const l of ['ساعت پایان', 'زمان اتمام', 'ساعت پایان کار']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), 'end', l);
-  for (const l of ['ساعت', 'ساعت شروع', 'مدت قرارداد', 'مدت گارانتی', 'زمان']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), '', l);
+  for (const l of ['ساعت', 'ساعت شروع', 'مدت قرارداد', 'مدت گارانتی', 'زمان', 'زمان انجام کار', 'مدت زمان تحویل', 'بازه سنی', 'بازه قیمت', 'طول مو']) assert.equal(c._quickTodoScheduleFieldKind({ label: l }), '', l);
 });
 
 test('the form gives the duration directly or from its end time', () => {
@@ -110,4 +110,21 @@ test('quick text with a form: the saved task and the Google event last one hour'
   assert.equal(body.end.dateTime, '2027-01-17T15:00:00');
   // مدتی که کاربر در «جزئیات» همان خط گذاشته مقدم است
   assert.equal(run({ title: 'مشتری', time: '14:00', durationMin: 45, durationManual: true }).durationMin, 45);
+});
+
+test('«بازه زمانی انجام کار» (گزارش هستی): 60, a unit or a clock range all give the task its duration', () => {
+  const { c } = load();
+  for (const label of ['بازه زمانی انجام کار', 'بازده زمانی انجام کار']) {
+    const form = { fields: [{ id: 'm', label, type: 'text' }] };
+    for (const v of ['60', '۶۰', '۶۰ دقیقه', 'یک ساعت', '14 تا 15', '۱۴:۰۰ تا ۱۵:۰۰']) assert.equal(c._todoFormDuration(form, { m: v }, '14:00'), 60, v);
+  }
+  assert.equal(c._todoFormDurationValue('۱ تا ۲ ساعت', 'مدت'), 120);
+});
+
+test('«زمان انجام کار» counts only when the value is clearly a length, not a clock time', () => {
+  const { c } = load();
+  const form = { fields: [{ id: 'm', label: 'زمان انجام کار', type: 'text' }] };
+  assert.equal(c._todoFormDuration(form, { m: '۶۰ دقیقه' }, '14:00'), 60);
+  assert.equal(c._todoFormDuration(form, { m: '۶۰' }, '14:00'), 60);
+  for (const v of ['14', '14:00', 'ساعت 14', 'عصر']) assert.equal(c._todoFormDuration(form, { m: v }, '14:00'), 0, v);
 });

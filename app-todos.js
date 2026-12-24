@@ -7963,17 +7963,41 @@ function _quickTodoPerson(i) {
   const list = _quickTodoPeople();
   return list[i] || (list[i] = { auto: {}, manual: {}, extra: [] });
 }
+function _todoFormPlainLabel(field) {
+  return String(field?.label || '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[\u200c\s]+/g, ' ').replace(/[\s:：؟?*]+$/, '').trim();
+}
+// مدتِ چیزی غیر از خود کار (قرارداد، گارانتی، تحویل…) نباید طول کار را عوض کند
+const _TODO_FORM_NOT_WORK_TIME = /قرارداد|گارانتی|ضمانت|اعتبار|اشتراک|پرداخت|تسویه|قسط|اقساط|تحویل|ارسال|سابقه|اقامت|دوره/;
 function _quickTodoScheduleFieldKind(field) {
-  const label = String(field.label || '').replace(/‌/g, ' ').replace(/\s+/g, ' ').trim();
+  const label = _todoFormPlainLabel(field);
   if (/^(?:ساعت|زمان) (?:پایان|اتمام)(?: (?:کار|جلسه|نوبت|مراسم|برنامه))?$/.test(label)) return 'end';
-  if (/^(?:طول )?مدت(?: (?:انجام|زمان|کار|جلسه|نوبت|مراسم|برنامه|سرویس|خدمت|خدمات|لازم|مورد نیاز))*(?: ?\(?(?:به )?(?:دقیقه|ساعت)\)?)?$/.test(label)) return 'duration';
+  if (field?.type === 'date' || _TODO_FORM_NOT_WORK_TIME.test(label)) return '';
+  // «مدت…»، «بازه زمانی…» (و غلط رایج «بازده زمانی…»)، «طول زمان/کار…»
+  if (/(?:^| )(?:مدت|باز(?:ه|ده) ?(?:ی )?زمان(?:ی)?|طول (?:زمان|کار|جلسه|انجام|نوبت))(?: |\(|$)/.test(label) || /\bduration\b/i.test(label)) return 'duration';
   return '';
+}
+// «زمان انجام کار» هم می‌تواند ساعت باشد هم مدت؛ فقط وقتی مقدارش روشن است («۶۰ دقیقه»، «یک ساعت»، ۶۰) مدت حساب می‌شود
+function _todoFormMaybeDuration(field) {
+  if (!field || field.type === 'date' || field.type === 'time' || _quickTodoScheduleFieldKind(field)) return false;
+  const label = _todoFormPlainLabel(field);
+  return !_TODO_FORM_NOT_WORK_TIME.test(label) && /(?:^| )زمان (?:انجام|اجرا|لازم|مورد نیاز|کار|سرویس|خدمت|خدمات)(?: |\(|$)/.test(label);
+}
+function _todoFormFieldMinutes(field, value) {
+  if (_quickTodoScheduleFieldKind(field) === 'duration') return _todoFormDurationValue(value, field.label);
+  if (!_todoFormMaybeDuration(field)) return 0;
+  const s = _normalizeQuickTodoText(value);
+  const clear = /\d\s*(?:ساعت|دقیقه)/.test(s) || (/^\d+$/.test(s) && Number(s) > 24);
+  return clear ? _todoFormDurationValue(value, field.label) : 0;
 }
 // متن فیلد «مدت» فرم → دقیقه: «یک ساعت»، «۱ ساعت و نیم»، «90»، «1:30». عدد تنهای کمتر از ۵ یعنی ساعت. نامفهوم = 0
 function _todoFormDurationValue(value, label) {
   const s = _normalizeQuickTodoText(String(value || '').replace(/٫/g, '.')).replace(/(\d)\/(\d)/g, '$1.$2');
   if (!s) return 0;
   let min = 0;
+  // «۱۴ تا ۱۵:۳۰» در فیلد بازه زمانی (نه «۱ تا ۲ ساعت»)
+  const range = /(?:ساعت|دقیقه)$/.test(s) ? null : _extractQuickTodoRange(s);
+  if (range) return range.durationMin >= 5 && range.durationMin <= 1440 ? range.durationMin : 0;
   const clock = s.match(/^(\d{1,2}):([0-5]\d)$/);
   const word = _faNumWordValue(s);
   const bare = /^\d+(?:\.\d+)?$/.test(s) ? Number(s) : word;
@@ -7996,8 +8020,7 @@ function _todoFormDurationValue(value, label) {
 function _todoFormDuration(form, values, startTime) {
   const fields = form?.fields || [];
   for (const f of fields) {
-    if (_quickTodoScheduleFieldKind(f) !== 'duration') continue;
-    const min = _todoFormDurationValue(values?.[f.id], f.label);
+    const min = _todoFormFieldMinutes(f, values?.[f.id]);
     if (min) return min;
   }
   const start = _quickTodoMinutes(startTime);
@@ -10561,7 +10584,7 @@ function _todoFormSyncDuration(kind) {
   const target = document.getElementById('todo-duration');
   if (!form || !target || String(document.getElementById('todo-quick')?.value || '').trim()) return;
   const values = _todoFormReadDom().values;
-  if (kind === 'start' && form.fields.some(f => _quickTodoScheduleFieldKind(f) === 'duration' && values[f.id])) return;
+  if (kind === 'start' && form.fields.some(f => _todoFormFieldMinutes(f, values[f.id]))) return;
   const min = _todoFormDuration(form, values, document.getElementById('todo-time')?.value || '');
   if (!min || _todoDurationMinutes(target.value) === min) return;
   target.value = String(min);
@@ -10576,7 +10599,7 @@ function _todoFormWriteDuration() {
   const time = document.getElementById('todo-time')?.value || '';
   document.querySelectorAll('#todo-form-fields .todo-ff').forEach(el => {
     const f = form.fields.find(x => String(x.id) === el.getAttribute('data-ff'));
-    const kind = f ? _quickTodoScheduleFieldKind(f) : '';
+    const kind = f ? (_quickTodoScheduleFieldKind(f) || (_todoFormFieldMinutes(f, el.value) ? 'duration' : '')) : '';
     if (!kind || !el.value || f.type === 'select') return;
     if (kind === 'end') { if (time) el.value = _todoEndTime(time, min); return; }
     if (f.type === 'time') el.value = _tpHm(min);
@@ -13057,7 +13080,7 @@ function _tpQuickFormInput(ev) {
   const el = ev && ev.target;
   const ffId = el && el.getAttribute ? el.getAttribute('data-ff') : null;
   const ffField = ffId != null ? window._todoFormDraft?.form?.fields.find(f => String(f.id) === ffId) : null;
-  const ffKind = ffField ? _quickTodoScheduleFieldKind(ffField) : '';
+  const ffKind = ffField ? (_quickTodoScheduleFieldKind(ffField) || (_todoFormMaybeDuration(ffField) ? 'duration' : '')) : '';
   if (ffKind || (ffField && ffField.type === 'time')) _todoFormSyncDuration(ffKind || 'start');
   // فقط تاریخ/ساعت/مدت فرم روی زمان کار اثر دارد؛ وقتی فیلد خالی است صبر کن تا کاربر دوباره بنویسد
   if (!el || !el.getAttribute || !(ffKind || el.getAttribute('data-ff-sched')) || !String(el.value || '').trim()) return;

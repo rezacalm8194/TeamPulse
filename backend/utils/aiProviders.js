@@ -9,9 +9,14 @@ const net = require('node:net');
 const { randomUUID } = require('node:crypto');
 const { encryptSecret, decryptSecret, canEncryptSecrets } = require('./secretBox');
 const { maskSecret } = require('./balePayCore');
+const { requestSpeech } = require('./aiSpeech');
 
-const KINDS = ['text', 'image', 'voice'];
-const DEFAULTS = { enabled: false, audience: 'admin', daily_per_user: 20, monthly_total: 1000 };
+const KINDS = ['text', 'image', 'voice', 'speech'];
+const DEFAULTS = { enabled: false, audience: 'admin', daily_per_user: 20, monthly_total: 1000, guide_for_all: false, guide_daily_per_user: 30 };
+// چت راهنما سقف روزانه خودش را دارد تا سؤال پرسیدن، سهم بقیه قابلیت‌ها را تمام نکند. سقف ماهانه کل مشترک است.
+const GUIDE_FEATURE = 'guide_chat';
+const GUIDE_SPEECH_FEATURE = 'guide_speech';
+const GUIDE_FEATURES = [GUIDE_FEATURE, GUIDE_SPEECH_FEATURE];
 // پروکسی سرور بعد از حدود ۶۰ ثانیه قطع می‌کند؛ اصلی و پشتیبان روی هم باید در آن جا شوند.
 const PRIMARY_TIMEOUT_MS = 35000;
 const BACKUP_TIMEOUT_MS = 18000;
@@ -29,6 +34,12 @@ class AiError extends Error {
     this.status = status;
     this.detail = detail;
   }
+}
+
+function cleanVoice(value) {
+  const voice = String(value || '').trim();
+  if (!/^[A-Za-z0-9 ._-]{0,60}$/.test(voice)) throw new AiError('invalid_voice', 400);
+  return voice;
 }
 
 function ensureAiSchema(db) {
@@ -150,7 +161,8 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     try { saved = JSON.parse(db.prepare('SELECT data FROM ai_settings WHERE id=1').get()?.data || '{}'); } catch { /* پیش‌فرض */ }
     const routes = {};
     for (const kind of KINDS) {
-      routes[kind] = { provider: '', model: '', backup_provider: '', backup_model: '', ...(saved.routes?.[kind] || {}) };
+      routes[kind] = { provider: '', model: '', backup_provider: '', backup_model: '',
+        ...(kind === 'speech' ? { voice: '', backup_voice: '' } : {}), ...(saved.routes?.[kind] || {}) };
     }
     return { ...DEFAULTS, ...saved, routes };
   }
@@ -163,8 +175,11 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
   }
 
   function saveSettings(input = {}) {
+    const current = getSettings();
     const routes = {};
     for (const kind of KINDS) {
+      // پنل قدیمیِ باز، بخش «خواندن با صدا» را نمی‌شناسد؛ تنظیم آن پاک نشود.
+      if (kind === 'speech' && !input.routes?.speech) { routes[kind] = current.routes[kind]; continue; }
       const raw = input.routes?.[kind] || {};
       const pair = (provider, model) => {
         const p = String(provider || '');
@@ -178,12 +193,17 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
       const [backupProvider, backupModel] = pair(raw.backup_provider, raw.backup_model);
       if (backupProvider && !provider) throw new AiError('route_provider_required', 400);
       routes[kind] = { provider, model, backup_provider: backupProvider, backup_model: backupModel };
+      if (kind === 'speech') Object.assign(routes[kind], { voice: cleanVoice(raw.voice), backup_voice: cleanVoice(raw.backup_voice) });
     }
     const settings = {
       enabled: input.enabled === true,
       audience: input.audience === 'all' ? 'all' : 'admin',
       daily_per_user: cleanInt(input.daily_per_user, 1, 1000, 'invalid_daily_limit'),
       monthly_total: cleanInt(input.monthly_total, 1, 1000000, 'invalid_monthly_limit'),
+      // پنل قدیمی که هنوز باز مانده این دو را نمی‌فرستد؛ مقدار قبلی می‌ماند.
+      guide_for_all: input.guide_for_all === undefined ? current.guide_for_all : input.guide_for_all === true,
+      guide_daily_per_user: input.guide_daily_per_user === undefined ? current.guide_daily_per_user
+        : cleanInt(input.guide_daily_per_user, 1, 1000, 'invalid_daily_limit'),
       routes,
     };
     db.prepare('INSERT INTO ai_settings (id, data) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
@@ -201,11 +221,13 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     return { ...total, failed, today };
   }
 
-  async function request(provider, path, init, timeoutMs) {
+  // binary: پاسخ صدا، همان بایت‌ها
+  async function request(provider, path, init, timeoutMs, binary = false) {
     const key = decryptSecret(provider.api_key);
     if (!key) throw new AiError('key_unreadable');
     let response;
     let text;
+    let bytes;
     try {
       response = await fetchImpl(provider.base_url + path, {
         ...init,
@@ -214,11 +236,13 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
-      text = await response.text();
+      if (binary && response.ok) bytes = Buffer.from(await response.arrayBuffer());
+      else text = await response.text();
     } catch (error) {
       const timeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       throw new AiError(timeout ? 'provider_timeout' : 'provider_unreachable');
     }
+    if (bytes) return { bytes, type: String(response.headers.get('content-type') || '') };
     let body = null;
     try { body = JSON.parse(text); } catch { /* پاسخ غیر JSON */ }
     if (!response.ok) {
@@ -278,6 +302,13 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
       if (typeof body.text !== 'string') throw new AiError('provider_bad_response');
       return { text: body.text.trim(), usage: body.usage };
     }
+    if (kind === 'speech') {
+      const audio = await requestSpeech({ model, voice: input.voice, text: input.text }, payload => request(provider, '/audio/speech', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      }, Math.max(1000, deadline - Date.now()), true));
+      if (!audio) throw new AiError('provider_bad_response');
+      return { text: '', audio };
+    }
     const payload = { model, messages: input.messages };
     if (input.json) payload.response_format = { type: 'json_object' };
     const limit = input.maxTokens || 2000;
@@ -312,9 +343,10 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     const ts = now();
     const month = db.prepare(`SELECT COUNT(*) n FROM ai_usage WHERE created_at>=? AND ${COUNTED}`).get(monthStart(ts)).n;
     if (month >= settings.monthly_total) throw new AiError('monthly_limit', 429);
-    const day = db.prepare(`SELECT COUNT(*) n FROM ai_usage WHERE account_id=? AND created_at>=? AND ${COUNTED}`)
-      .get(user.id, dayStart(ts)).n;
-    if (day >= settings.daily_per_user) throw new AiError('daily_limit', 429);
+    const day = db.prepare(`SELECT COUNT(*) n FROM ai_usage WHERE account_id=? AND created_at>=? AND ${COUNTED}
+      AND CASE WHEN feature IN ('${GUIDE_FEATURES.join("','")}') THEN feature ELSE '' END = ?`)
+      .get(user.id, dayStart(ts), GUIDE_FEATURES.includes(feature) ? feature : '').n;
+    if (day >= (GUIDE_FEATURES.includes(feature) ? settings.guide_daily_per_user : settings.daily_per_user)) throw new AiError('daily_limit', 429);
     return db.prepare(`INSERT INTO ai_usage (account_id, feature, kind, status, created_at) VALUES (?, ?, ?, 'pending', ?)`)
       .run(user.id, feature, kind, ts).lastInsertRowid;
   }
@@ -332,7 +364,7 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
     try {
       const result = await callProvider(provider, model, kind, input, timeoutMs);
       finish('ok', '', result.usage);
-      return { text: result.text, provider: provider.name, model, ms: Date.now() - started,
+      return { text: result.text, ...(result.audio ? { audio: result.audio } : {}), provider: provider.name, model, ms: Date.now() - started,
         usage: { input: Number(result.usage?.prompt_tokens ?? result.usage?.input_tokens) || 0, output: Number(result.usage?.completion_tokens ?? result.usage?.output_tokens) || 0 } };
     } catch (error) {
       const code = error instanceof AiError ? error.code : 'ai_internal';
@@ -342,10 +374,12 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
   }
 
   // برای نمایش یا پنهان کردن دکمه‌ها؛ نام سرویس و مدل به کاربر گفته نمی‌شود.
-  function available(user, kind = 'text') {
+  const allowed = (settings, user, feature) => settings.audience === 'all' || user.role === 'admin' ||
+    (GUIDE_FEATURES.includes(feature) && settings.guide_for_all);
+  function available(user, kind = 'text', feature = '') {
     const settings = getSettings();
     const route = settings.routes[kind];
-    return settings.enabled && (settings.audience === 'all' || user.role === 'admin') &&
+    return settings.enabled && allowed(settings, user, feature) &&
       [[route.provider, route.model], [route.backup_provider, route.backup_model]]
         .some(([id, model]) => model && providerRow(id)?.enabled);
   }
@@ -354,18 +388,18 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
   async function run(user, { feature, kind = 'text', ...input }) {
     const settings = getSettings();
     if (!settings.enabled) throw new AiError('ai_disabled', 403);
-    if (settings.audience !== 'all' && user.role !== 'admin') throw new AiError('ai_not_allowed', 403);
+    if (!allowed(settings, user, feature)) throw new AiError('ai_not_allowed', 403);
     const route = settings.routes[kind];
     const [primaryMs, backupMs] = kind === 'image' ? IMAGE_TIMEOUTS_MS : [PRIMARY_TIMEOUT_MS, BACKUP_TIMEOUT_MS];
     const slots = [
-      [providerRow(route?.provider), route?.model, primaryMs],
-      [providerRow(route?.backup_provider), route?.backup_model, backupMs],
+      [providerRow(route?.provider), route?.model, primaryMs, route?.voice],
+      [providerRow(route?.backup_provider), route?.backup_model, backupMs, route?.backup_voice],
     ].filter(([provider, model]) => provider && provider.enabled && model);
     if (!slots.length) throw new AiError('ai_not_configured', 409);
     let firstError;
-    for (const [index, [provider, model, timeoutMs]] of slots.entries()) {
+    for (const [index, [provider, model, timeoutMs, voice]] of slots.entries()) {
       try {
-        const result = await attempt(user, feature, kind, provider, model, input, timeoutMs);
+        const result = await attempt(user, feature, kind, provider, model, kind === 'speech' ? { ...input, voice } : input, timeoutMs);
         return { ...result, used_backup: index > 0 || provider.id !== route.provider };
       } catch (error) {
         if (!(error instanceof AiError)) throw error;
@@ -377,9 +411,11 @@ function createAiService(db, { fetchImpl = (...args) => fetch(...args), now = ()
   }
 
   // آزمایش یک سرویس و مدل مشخص، حتی پیش از روشن شدن کلید اصلی
-  async function testConnection(user, { provider, model, kind }) {
+  async function testConnection(user, { provider, model, kind, voice }) {
     if (!KINDS.includes(kind)) throw new AiError('invalid_kind', 400);
-    return runWith(user, { ...testInput(kind), provider, model, kind, feature: 'admin_test' });
+    const result = await runWith(user, { ...testInput(kind), ...(kind === 'speech' ? { voice: cleanVoice(voice) } : {}), provider, model, kind, feature: 'admin_test' });
+    if (!result.audio) return result;
+    return { ...result, audio: `data:${result.audio.type};base64,${result.audio.bytes.toString('base64')}` };
   }
 
   // اجرای یک مدل مشخص، بدون پشتیبان؛ فقط برای آزمایش‌های مدیر
@@ -408,6 +444,7 @@ function silentWav(seconds = 1) {
 }
 
 function testInput(kind) {
+  if (kind === 'speech') return { text: 'سلام. برای ثبت چک، در مدیریت مالی دکمه چک‌ها را بزن و مبلغ و سررسید را بنویس. سه روز مانده، یادآوری می‌آید.' };
   if (kind === 'voice') return { audio: { buffer: silentWav(), type: 'audio/wav', name: 'test.wav' } };
   const content = kind === 'image'
     ? [{ type: 'text', text: 'این تصویر چه رنگی است؟ فقط نام رنگ را بنویس.' }, { type: 'image_url', image_url: { url: TEST_IMAGE } }]

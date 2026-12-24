@@ -895,16 +895,16 @@ function _currentBudgets() {
   const { y, m } = DateService.currentMonth();
   return [_budgetFor(y, m), _budgetFor(y, 0)].filter(Boolean);
 }
+function _budgetCoversItem(b, item) {
+  if (item.dueIn < 0) return true; // عقب‌افتاده همین حالا پرداخت می‌شود
+  const mo = DateService.monthOfForYear(item.date, b.year);
+  return !!mo && Number(mo.y) === Number(b.year) && (!Number(b.month) || Number(mo.m) === Number(b.month));
+}
 function _budgetAlerts(budgets = _currentBudgets(), forecast = _cashForecastReady() ? _cashForecast(30) : null) {
   const alerts = [];
   for (const b of budgets) {
     const actual = _budgetActual(b.year, b.month);
-    const inPeriod = item => {
-      if (item.dueIn < 0) return true; // عقب‌افتاده همین حالا پرداخت می‌شود
-      const mo = DateService.monthOfForYear(item.date, b.year);
-      return !!mo && Number(mo.y) === Number(b.year) && (!Number(b.month) || Number(mo.m) === Number(b.month));
-    };
-    const pending = (forecast?.outgoing || []).filter(inPeriod);
+    const pending = (forecast?.outgoing || []).filter(item => _budgetCoversItem(b, item));
     const period = Number(b.month) ? DateService.recordMonthLabel(b.year, b.month) : `سال ${fa(b.year)}`;
     const check = (name, limit, spent, items) => {
       limit = Number(limit) || 0;
@@ -975,7 +975,7 @@ function _recurringExpenseDues(days = 30) {
   return dues;
 }
 
-function _cashForecast(days = 30, { excludeExpenseId, draftCheque, recurring = true } = {}) {
+function _cashForecast(days = 30, { excludeExpenseId, draftCheque, draftPurchase, recurring = true } = {}) {
   const currency = _mainCurrency();
   const isMain = row => (row.currency || currency) === currency;
   const amountOf = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
@@ -1054,7 +1054,9 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, recurring = t
     }
   }
 
-  const purchases = (_db.purchases || []).filter(isMain).map(row => ({
+  // خرید داخل فرم (ذخیره‌نشده) جای نسخه ذخیره‌شده همان خرید می‌نشیند.
+  const purchaseRows = draftPurchase ? [...(_db.purchases || []).filter(row => String(row.id) !== String(draftPurchase.id)), draftPurchase] : _db.purchases || [];
+  const purchases = purchaseRows.filter(isMain).map(row => ({
     row,
     date: _forecastDate(row.date_jalali),
     remaining: amountOf(_supplierPurchaseTotal(row)),
@@ -1113,7 +1115,7 @@ function _cashForecast(days = 30, { excludeExpenseId, draftCheque, recurring = t
     const coverage = handoffCoverage + useCredit(unlinkedHandoffCoverage, sid, remaining - handoffCoverage);
     append(outgoing, _forecastDate(row.due_date_jalali || row.due_date), remaining,
       students.get(sid), 'تأمین‌کننده', 'مانده خرید', coverage,
-      { kind: 'purchase', supplierId: row.supplier_id, category: 'پرداخت تامین‌کننده' });
+      { kind: 'purchase', purchaseId: row.id, supplierId: row.supplier_id, category: 'پرداخت تامین‌کننده' });
   }
 
   const reminders = (_db.reminders || []).filter(r => !r.done && _isPaymentReminder(r) && !_reminderPausedByArchive(r))
@@ -1214,12 +1216,68 @@ function _commitmentPlan(f) {
     const expected = f.cash + receipts.filter(r => day(r) < day(item)).reduce((sum, r) => sum + r.amount, 0) - paid;
     const missing = Math.max(0, -left);
     if (missing && day(item) > 0) dailySave = Math.max(dailySave, Math.ceil(missing / day(item)));
-    return { ...item, missing, gap: Math.min(item.amount, Math.max(0, item.amount - Math.max(0, before))),
+    // deficit: کمبودی که حتی با رسیدن همه دریافتی‌ها هم می‌ماند.
+    return { ...item, missing, expected, deficit: Math.min(item.amount, Math.max(0, -expected)), gap: Math.min(item.amount, Math.max(0, item.amount - Math.max(0, before))),
       state: !missing ? 'ready' : expected >= 0 ? 'depends' : 'short' };
   });
   const first = f.hasAccounts ? items.find(item => item.missing > 0) || null : null;
   const sources = first ? receipts.filter(r => day(r) < Math.max(1, day(first))).sort((a, b) => b.amount - a.amount) : [];
   return { items, first, sources, dailySave, missing: f.hasAccounts ? Math.max(0, -left) : 0 };
+}
+
+// با تعهدهای پیش رو، امروز تا چه مبلغی می‌شود خرید کرد؟
+// safe = بدون حساب کردن روی دریافتی‌ها؛ hopeful = اگر دریافتی‌ها سر وقت برسند (هیچ‌وقت بیشتر از موجودی امروز نیست).
+const _SAFE_PURCHASE_DAYS = 30;
+function _safePurchaseBudget() {
+  const f = _cashForecast(_SAFE_PURCHASE_DAYS);
+  const committed = f.totals.outgoing;
+  const lowest = Math.min(f.cash, ..._commitmentPlan(f).items.map(item => item.expected));
+  // خرید هم وقتی پرداخت شود جزو «سقف هزینه کل» ماه و سال است.
+  let budgetLeft = Infinity, budgetLabel = '';
+  for (const b of _currentBudgets().filter(row => Number(row.expense_limit) > 0)) {
+    const pending = f.outgoing.filter(item => _budgetCoversItem(b, item)).reduce((sum, item) => sum + item.amount, 0);
+    const left = Math.max(0, Number(b.expense_limit) - _budgetActual(b.year, b.month).expenses - pending);
+    if (left < budgetLeft) { budgetLeft = left; budgetLabel = Number(b.month) ? DateService.recordMonthLabel(b.year, b.month) : `سال ${fa(b.year)}`; }
+  }
+  const round = value => { const n = Math.max(0, Math.min(value, budgetLeft)); return n >= 1e6 ? Math.floor(n / 1000) * 1000 : Math.floor(n); };
+  const free = f.cash - committed;
+  return { hasAccounts: f.hasAccounts, cash: f.cash, committed, missing: Math.max(0, -free), safe: round(free), hopeful: round(lowest),
+    limitedBy: budgetLeft < Math.max(0, free, lowest) ? budgetLabel : '' };
+}
+
+// پول یک خرید نسیه تا سررسیدش جور می‌شود؟ هم خود خرید سنجیده می‌شود، هم تعهدی که به خاطر آن بی‌پول می‌ماند.
+// خرید یک بار حساب می‌شود و برای هر تاریخ فقط روزش جابه‌جا می‌شود.
+const _PURCHASE_COVER_DAYS = 90;
+function _purchaseCoverage(purchase) {
+  const today = _todayJalali();
+  const f = _cashForecast(_PURCHASE_COVER_DAYS, { draftPurchase: { ...purchase, due_date_jalali: _formatJalali(...today), due_date: '' } });
+  const mine = item => item.kind === 'purchase' && String(item.purchaseId) === String(purchase.id);
+  const target = f.outgoing.find(mine);
+  if (!target) return null; // با پرداخت‌ها یا اعتبار نزد تأمین‌کننده تسویه است
+  const others = f.outgoing.filter(item => item !== target);
+  const base = _commitmentPlan({ ...f, outgoing: others }).items;
+  const rank = { ready: 0, depends: 1, short: 2 };
+  const at = dueIn => {
+    const item = { ...target, dueIn, date: _formatJalali(..._jalaliParse(isoToJalaliStr(new Date(Date.parse(jalaliStrToISO(_formatJalali(...today)) + 'T12:00:00Z') + dueIn * 86400000).toISOString().slice(0, 10)))) };
+    const items = _commitmentPlan({ ...f, outgoing: [...others, item] }).items;
+    const own = items.find(mine);
+    // ترتیب بقیه تعهدها در هر دو برنامه یکی است.
+    const harmed = items.filter(x => !mine(x)).filter((x, i) => rank[x.state] > rank[base[i].state] && x.dueIn <= Math.max(30, dueIn))[0] || null;
+    const state = [own, harmed].some(x => x?.state === 'short') ? 'short' : own.state === 'depends' || harmed ? 'depends' : 'ready';
+    return { dueIn, date: item.date, own, harmed, state };
+  };
+  return { hasAccounts: f.hasAccounts, amount: target.amount, at };
+}
+
+// تاریخ‌های بعد از هر دریافتی ثبت‌شده و چند فاصله معمول؛ جمعه‌ها به شنبه می‌روند. فقط تاریخی که کمبود نمی‌سازد.
+function _purchaseDueSuggestions(cover, receipts, fromDay) {
+  const todayDow = new Date(jalaliStrToISO(_formatJalali(..._todayJalali())) + 'T12:00:00Z').getUTCDay();
+  const days = [...receipts.map(r => Math.max(0, r.dueIn) + 1), 7, 14, 30, 45, 60, 90]
+    .map(day => (todayDow + day) % 7 === 5 ? day + 1 : day)
+    .filter(day => day > fromDay && day <= _PURCHASE_COVER_DAYS);
+  const options = [...new Set(days)].sort((a, b) => a - b).map(cover.at).filter(option => option.state !== 'short');
+  return [...options.filter(o => o.state === 'ready'), ...options.filter(o => o.state === 'depends')].slice(0, 3)
+    .sort((a, b) => a.dueIn - b.dueIn);
 }
 
 function _commitmentStateText(item) {
@@ -2156,7 +2214,7 @@ function _rpFollow({ id }, oldest) {
   // خلاصه مالی مشتری کش می‌شود؛ سوابق ارتباط باید از خود پرونده خوانده شود.
   const student = (_db.students || []).find(s => String(s.id) === String(id)) || {};
   const promise = _rpPromiseOf(id);
-  const contact = (Array.isArray(student.contact_history) ? student.contact_history : [])[0];
+  const contact = (Array.isArray(student.contact_history) ? student.contact_history : []).find(row => row?.type !== 'sale'); // یادداشت فروش پیگیری بدهی نیست
   const contactDay = contact ? _rpDay(studentIsoJalali(contact.at)) : null;
   const ago = contactDay === null ? null : Math.max(0, -contactDay);
   const day = promise ? _rpDay(promise.due_date_jalali) : null;
@@ -9092,140 +9150,9 @@ async function _confirmDeleteInstruction(id) {
 // TUTORIAL PAGE — آموزش‌ها
 // ════════════════════════════════════════════════════════════════════════════
 async function renderTutorial() {
-  updateTopbarActions('');
-  const sections = [
-    { icon:'👥', title:_entityWordPlain(true), color:'#7c6af7',
-      desc:`مرکز اصلی برنامه. هر ${_entityWord()} پروفایل کاملی داره شامل اطلاعات تماس، پکیج‌های خریداری‌شده، تاریخچه پرداخت و جلسات.`,
-      tips:[`برای افزودن ${_entityWord()} جدید دکمه + رو بزن`,`می‌تونی چند پکیج مختلف برای یه ${_entityWord()} تعریف کنی`,'کیف پول برای مدیریت اعتبار استفاده میشه'] },
-    { icon:'📅', title:'جلسات', color:'#3ecf8e',
-      desc:'تمام جلسات کوچینگ رو ثبت کن. می‌تونی یادداشت، فایل پیوست و علامت‌گذاری مهم داشته باشی.',
-      tips:['جلسات مهم رو ستاره‌دار کن','می‌تونی فایل و عکس به هر جلسه ضمیمه کنی','توضیح اضافه برای یادداشت‌های خصوصی'] },
-    { icon:'🛒', title:'پرداخت‌ها', color:'#60a5fa',
-      desc:'تاریخچه کامل خریدها و پرداخت‌ها. بدهی‌ها رو دنبال کن و گزارش مالی بگیر.',
-      tips:['ارزهای مختلف پشتیبانی میشه','از مدیریت مالی گزارش کامل ببین'] },
-    { icon:'⏰', title:'یادآوری‌ها', color:'#fbbf24',
-      desc:`سیستم یادآوری هوشمند برای تمدید پکیج‌ها. وقتی پکیج یه ${_entityWord()} تموم میشه بهت یادآوری می‌کنه.`,
-      tips:['یادآوری‌های تکرارشونده ماهانه داری','می‌تونی مستقیم از یادآوری پرداخت ثبت کنی'] },
-    { icon:'✅', title:'فهرست کارها', color:'#34d399',
-      desc:'Todo list حرفه‌ای با امکان تکرار روزانه، هفتگی، ماهانه و یادآوری. کارهای انجام‌شده با صدا تأیید میشن.',
-      tips:['کارهای تکراری رو یه بار تنظیم کن','یادآوری قبل از وقت کار رو فعال کن','کارهای انجام‌شده بعد از چند ساعت به بایگانی میرن'] },
-    { icon:'💡', title:'مرکز دانش', color:'#fbbf24',
-      desc:'یه پایگاه دانش شخصی. پوشه‌بندی تودرتو، یادداشت با محتوای کامل، آیکون و رنگ سفارشی.',
-      tips:['می‌تونی پوشه داخل پوشه بسازی','فایل و عکس به یادداشت‌ها ضمیمه کن'] },
-    { icon:'🧑‍💼', title:'مدیریت', color:'#fb923c',
-      desc:'حقوق، نقش‌ها، پرداخت‌های ماهانه و یادآوری پرداخت پرسنل و اعضا رو مدیریت کن.',
-      tips:['هر پرسنل می‌تونه چند نقش با دستمزد مجزا داشته باشه','اعضا برای پرداخت‌های غیرپرسنلی مثل اجاره مناسب‌اند'] },
-    { icon:'📊', title:'مدیریت مالی', color:'#f472b6',
-      desc:'نمای کلی از وضعیت مالی: درآمد ماهانه، بدهکاران، بهترین مشتریان و نمودار درآمد.',
-      tips:['نمودار درآمد رو با فیلتر سال ببین','لیست بدهکاران رو برای پیگیری استفاده کن'] },
-    { icon:'⚙️', title:'تنظیمات', color:'#9399ab',
-      desc:'برچسب‌ها، نوع پکیج‌ها، بازیابی نسخه‌های قبلی و پشتیبان‌گیری.',
-      tips:['اول برو تنظیمات و برچسب‌ها رو سفارشی کن','پشتیبان‌گیری منظم انجام بده'] },
-  ];
-
-  const adminSettings = JSON.parse(localStorage.getItem('tp_admin_settings') || '{}');
-  const videoUrl = adminSettings.tutorial_video_url || '';
-  // تبدیل لینک یوتیوب به embed
-  function _getYoutubeEmbedUrl(url) {
-    if (!url) return '';
-    const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/))([\w-]+)/);
-    return m ? 'https://www.youtube.com/embed/' + m[1] : '';
-  }
-  const embedUrl = _getYoutubeEmbedUrl(videoUrl);
-
-  const videoSection = videoUrl ? `
-    <div style="margin-bottom:20px;background:var(--bg2);border:1px solid var(--border2);border-radius:16px;overflow:hidden">
-      <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px">
-        🎬 <span>ویدیو آموزشی</span>
-      </div>
-      <div style="padding:16px">
-        ${embedUrl ? `
-        <div style="position:relative;padding-bottom:56.25%;height:0;border-radius:12px;overflow:hidden;background:#000">
-          <iframe src="${embedUrl}" frameborder="0" allow="accelerometer;autoplay;clipboard-write;encrypted-media;gyroscope;picture-in-picture" allowfullscreen
-            style="position:absolute;top:0;left:0;width:100%;height:100%;border-radius:12px"></iframe>
-        </div>` : `
-        <a href="${videoUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none">
-          ▶️ مشاهده ویدیو آموزشی
-        </a>`}
-      </div>
-    </div>` : '';
-
-  const html = `
-    ${videoSection}
-    <div style="margin-bottom:20px;padding:16px;background:linear-gradient(135deg,rgba(124,106,247,.1),rgba(62,207,142,.1));border:1px solid var(--border2);border-radius:14px">
-      <h2 style="font-size:16px;font-weight:700;margin:0 0 6px">🎓 راهنمای کامل TeamPulse</h2>
-      <p class="tp-desc" style="font-size:13px;color:var(--text2);margin:0">در این بخش همه قابلیت‌های برنامه توضیح داده شده.</p>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:12px">
-      ${sections.map(s => `
-      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;overflow:hidden">
-        <div style="display:flex;align-items:center;gap:12px;padding:14px;cursor:pointer;user-select:none"
-          onclick="_tpToggleTut(this)">
-          <div style="width:38px;height:38px;border-radius:10px;background:${s.color}22;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">${escapeHtml(s.icon)}</div>
-          <div style="flex:1">
-            <div style="font-weight:700;font-size:14px;color:var(--text)">${escapeHtml(s.title)}</div>
-            <div style="font-size:12px;color:var(--text3)">${s.desc.slice(0,60)}...</div>
-          </div>
-          <span style="color:var(--text3);font-size:12px">▾</span>
-        </div>
-        <div class="tut-body" style="display:none;padding:0 14px 14px;border-top:1px solid var(--border)">
-          <p style="font-size:13px;color:var(--text2);margin:12px 0 8px;line-height:1.7">${s.desc}</p>
-          <div style="display:flex;flex-direction:column;gap:4px">
-            ${s.tips.map(tip => `
-            <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text3)">
-              <span style="color:${s.color}">●</span> ${tip}
-            </div>`).join('')}
-          </div>
-        </div>
-      </div>`).join('')}
-    </div>`;
-
-  // فقط ادمین واقعی (نه impersonating) بخش مدیریت ویدیو رو می‌بینه
-  const isAdmin = _auth.isAdmin() && !window._impersonating;
-
-  const adminVideoSection = isAdmin ? `
-    <div style="margin-top:16px;background:var(--bg2);border:1px solid var(--amber);border-radius:14px;padding:16px">
-      <h3 style="font-size:13px;font-weight:700;margin-bottom:10px">👑 تنظیمات مدیر — ویدیو آموزشی</h3>
-      <p style="font-size:12px;color:var(--text3);margin-bottom:10px">لینک ویدیو آموزشی رو وارد کن تا برای همه کاربران نمایش داده بشه:</p>
-      <div style="display:flex;gap:8px">
-        <input class="form-input" id="admin-video-url" placeholder="https://youtube.com/..." value="${videoUrl}" style="flex:1">
-        <button class="btn btn-primary" onclick="_saveAdminVideoUrl()">💾 ذخیره</button>
-      </div>
-    </div>` : '';
-
-  const stepByStep = `
-    <div style="margin-top:16px;background:var(--bg2);border:1px solid var(--border);border-radius:14px;overflow:hidden">
-      <div style="padding:14px 16px;border-bottom:1px solid var(--border);font-size:14px;font-weight:700">📖 دستورالعمل گام‌به‌گام استفاده از برنامه</div>
-      <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
-        ${[
-          {n:'۱', title:'ثبت‌نام و ورود', desc:'ابتدا با ایمیل خود ثبت‌نام کنید. بعد از ورود، اطلاعات اولیه کسب‌وکار خود را وارد کنید.'},
-          {n:'۲', title:'تعریف نوع پکیج', desc:'از منوی تنظیمات، انواع پکیج‌هایی که ارائه می‌دهید را تعریف کنید (مثلاً: کوچینگ، مشاوره).'},
-          {n:'۳', title:`افزودن اولین ${_entityWordPlain()}`, desc:`از بخش ${_entityWord(true)}، روی دکمه + کلیک کنید. نام، شماره تماس و پکیج را وارد کنید.`},
-          {n:'۴', title:'ثبت جلسات', desc:`بعد از هر جلسه، از بخش جلسات روی نام ${_entityWord()} کلیک کنید و جلسه جدید ثبت کنید.`},
-          {n:'۵', title:'پیگیری پرداخت‌ها', desc:'از بخش یادآوری‌ها، سررسید پرداخت‌ها را دنبال کنید و بعد از پرداخت تأیید کنید.'},
-          {n:'۶', title:'فهرست کارها', desc:'کارهای روزانه و هفتگی خود را در فهرست کارها ثبت کنید و تکرار زمان‌بندی‌شده تنظیم کنید.'},
-          {n:'۷', title:'پشتیبان‌گیری', desc:'هفتگی از تنظیمات > پشتیبان‌گیری فایل پشتیبان تهیه کنید.'},
-        ].map(s => `
-          <div style="display:flex;gap:12px;align-items:flex-start">
-            <div style="width:32px;height:32px;border-radius:50%;background:var(--accent2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0">${s.n}</div>
-            <div>
-              <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escapeHtml(s.title)}</div>
-              <div style="font-size:12px;color:var(--text2);line-height:1.7">${s.desc}</div>
-            </div>
-          </div>`).join('')}
-      </div>
-    </div>`;
-
-  setContent(html + stepByStep + adminVideoSection);
-}
-
-function _saveAdminVideoUrl() {
-  const url = document.getElementById('admin-video-url')?.value.trim();
-  const settings = JSON.parse(localStorage.getItem('tp_admin_settings') || '{}');
-  settings.tutorial_video_url = url;
-  localStorage.setItem('tp_admin_settings', JSON.stringify(settings));
-  showToast('لینک ویدیو ذخیره شد ✓', 'success');
-  renderTutorial();
+  // متن و صفحه راهنما در app-guide.js است.
+  await _tpEnsureChunk('app-guide.js');
+  if (currentPage === 'tutorial') await renderGuidePage();
 }
 
 // ============================================================================

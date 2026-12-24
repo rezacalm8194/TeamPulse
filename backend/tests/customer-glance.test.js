@@ -121,3 +121,37 @@ test('the card is wired into all three places', () => {
   assert.match(app, /id="student-glance"/);
   assert.match(read('app-sessions.js'), /customerGlanceHtml\(sid,'prep'\)/);
 });
+
+test('the last sale note stays visible after later messages, also in the prep window', () => {
+  const contacts = [
+    { type: 'message', result: 'ارسال پیام', note: 'دوم', at: '1405/10/02' },
+    { type: 'message', result: 'ارسال پیام', note: 'اول', at: '1405/10/01' },
+    { type: 'sale', result: 'یادداشت فروش', note: 'رنگ روشن دوست دارد', at: '1405/09/29' },
+  ];
+  const c = setup({ db: { students: [{ id: 1, contact_history: contacts }] } });
+  for (const place of ['invoice', 'detail', 'prep']) assert.match(c.customerGlanceHtml(1, place), /یادداشت فروش[\s\S]*رنگ روشن دوست دارد/, place);
+  assert.doesNotMatch(summary(c.customerGlanceHtml(1, 'invoice')), /رنگ روشن/);
+});
+
+test('the purchase form shows the same history with its own add button', () => {
+  const c = setup();
+  const html = c.customerGlanceHtml(1, 'purchase');
+  assert.equal(html.match(/addPurchaseGlanceItem\(/g).length, 2);
+  assert.doesNotMatch(html, /addInvoiceGlanceItem|<details[^>]*open/);
+  assert.match(html, /نکته مهم/);
+  assert.match(app, /_fillCustomerGlance\(document\.getElementById\('np-customer-glance'\), studentId, 'purchase'\)/);
+});
+
+test('the add button ticks the product once, then only raises its quantity', () => {
+  const c = setup();
+  const cb = { checked: false }, qty = { value: '1' };
+  const row = { dataset: { typeId: '7', label: 'کرم' }, style: { display: 'none' }, querySelector: q => (q === '.np-svc-cb' ? cb : qty) };
+  Object.assign(c, { document: { querySelectorAll: () => [row] }, enDigits: String, showToast() {}, updateNewPurchaseSummary() {},
+    setNewPurchaseServiceChecked: (_, on) => { cb.checked = on; } });
+  c.addPurchaseGlanceItem('7');
+  assert.deepEqual([cb.checked, qty.value, row.style.display], [true, '1', '']);
+  c.addPurchaseGlanceItem('7');
+  assert.equal(qty.value, '2');
+  c.addPurchaseGlanceItem('404');
+  assert.equal(qty.value, '2');
+});
