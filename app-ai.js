@@ -2839,6 +2839,9 @@ async function pickCatalogImageForImport(button) {
     rows.push([it.name || '', price || '', it.unit || '', kindFa, it.sku || '']);
   }
   PKG_TYPES = await window.api.packageTypes.getAll();
+  // واحد پول عکس همین بالا تبدیل شده؛ فایل قبلی هم نباید با نتیجه عکس قاطی شود.
+  _svcImportRaw = [];
+  _svcImportMap = null;
   _svcImportRows = _svcImportFromRows(rows);
   renderServicesImportPreview('عکس لیست قیمت (AI)');
   say(

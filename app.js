@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp2aed8dafd5';
+const TP_ASSET_V = 'tpe09f5ad142';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -63,7 +63,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
-  'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport'
+  'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
 [
   'renderSuppliers', '_tpSuppliersTab', 'openSupplierPurchaseModal', 'saveSupplierPurchase',
@@ -1889,23 +1889,71 @@ function _catalogImportUndoPlan(d, batch) {
   return plan;
 }
 
+// ── خواندن گزارش اکسل نرم‌افزارهای دیگر (مشترک بین کالا، اشخاص و ورود مالی) ──
+const IMPORT_UNDO_MS = 3 * 86400000;
+
+function _importCellText(v) {
+  return String(v == null ? '' : v).replace(/[\u200c\u200d]/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+}
+
+// «جمع کل» و «نقل از صفحه قبل» شخص یا کالا نیست.
+function _importIsTotalRow(row) {
+  return (row || []).some(c => /^(جمع|مجموع|جمع کل|مجموع کل|جمع صفحه|جمع این صفحه|نقل از صفحه (قبل|قبلی)|نقل به صفحه (بعد|بعدی)|total|grand total)\s*:?$/i.test(_importCellText(c)));
+}
+
+// واحد پول از روی نوشته‌های بالای جدول و عنوان ستون‌ها؛ اگر معلوم نباشد خالی.
+function _importMoneyHint(rows) {
+  const text = (rows || []).flat().filter(c => typeof c === 'string').map(_importCellText).join(' ');
+  const rial = /ریال|rial|\birr\b/i.test(text);
+  const toman = /تومان|toman/i.test(text);
+  return rial === toman ? '' : rial ? 'rial' : 'toman';
+}
+
+// بهترین برگه و ردیف عنوان. بالای گزارش‌ها معمولاً نام فروشگاه، تاریخ یا ردیف خالی هست.
+function _importPickTable(sheets, detect, only = null) {
+  const filled = r => Array.isArray(r) && r.some(c => _importCellText(c) !== '');
+  let best = null;
+  (sheets || []).forEach((sheet, index) => {
+    if (only != null && index !== only) return;
+    (sheet.rows || []).slice(0, 30).forEach((row, header) => {
+      if (!filled(row)) return;
+      const map = detect(row);
+      const score = map ? Object.values(map).filter(i => i >= 0).length : 0;
+      if (score >= 2 && (!best || score > best.score)) best = { index, header, score };
+    });
+  });
+  const index = best ? best.index : only ?? 0;
+  const all = sheets?.[index]?.rows || [];
+  if (!best) return { index, rows: all, skipped: 0, hint: _importMoneyHint(all.slice(0, 1)) };
+  const head = JSON.stringify(all[best.header].map(_importCellText));
+  const body = all.slice(best.header + 1).filter(filled);
+  const kept = body.filter(r => !_importIsTotalRow(r) && JSON.stringify(r.map(_importCellText)) !== head);
+  return { index, rows: [all[best.header], ...kept], skipped: body.length - kept.length, hint: _importMoneyHint(all.slice(0, best.header + 1)) };
+}
+
 // ورود اشخاص (مشتری / تأمین‌کننده) با مانده اول دوره
 function _partyImportHeaderMap(row) {
   const cells = (row || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim().toLowerCase());
   const rules = [
+    ['side', c => /^(تشخیص|ماهیت|بد ?[/\\و-] ?بس|وضعیت مانده|وضعیت حساب|نوع مانده)/.test(c)],
     ['debit', c => /(بدهکار|debit|debtor)/.test(c)],
     ['credit', c => /(بستانکار|credit|creditor)/.test(c)],
-    ['balance', c => /^(مانده|مانده حساب|بالانس|balance)$/.test(c)],
+    ['balance', c => /^(مانده|بالانس|balance)/.test(c)],
     ['phone', c => /(موبایل|همراه|تلفن|شماره|mobile|phone|tel)/.test(c)],
     ['role', c => /(نقش|نوع شخص|نوع طرف|^نوع$|^گروه|role|type)/.test(c)],
     ['lname', c => /(نام خانوادگی|نام‌خانوادگی|فامیل|last ?name|surname)/.test(c)],
-    ['name', c => /^(نام|طرف حساب|شخص|عنوان|name|full ?name|party|customer|مشتری)/.test(c)],
+    ['name', c => /^(نام|طرف حساب|شخص|عنوان|شرح حساب|تفصیلی|حساب تفصیلی|name|full ?name|party|customer|مشتری)/.test(c)],
   ];
-  const map = { name: -1, lname: -1, phone: -1, role: -1, debit: -1, credit: -1, balance: -1 };
+  const map = { name: -1, lname: -1, phone: -1, role: -1, debit: -1, credit: -1, balance: -1, side: -1 };
   cells.forEach((c, i) => {
     if (!c) return;
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
     if (hit) map[hit[0]] = i;
+  });
+  // اگر گزارش هم «گردش بدهکار» و هم «مانده بدهکار» دارد، مانده درست است.
+  [['debit', /بدهکار/], ['credit', /بستانکار/]].forEach(([key, test]) => {
+    const i = cells.findIndex(c => /^مانده/.test(c) && test.test(c));
+    if (i >= 0) map[key] = i;
   });
   return map.name >= 0 ? map : null;
 }
@@ -1920,9 +1968,26 @@ function _partyImportRole(v, fallback) {
   return fallback || 'client';
 }
 
+// مبلغ با واحد، پرانتز (منفی) یا «بد/بس» کنارش. bad یعنی خانه پر است ولی عدد نیست؛ نباید بی‌صدا صفر شود.
+function _partyImportMoney(v) {
+  if (typeof v === 'number') return { n: Number.isFinite(v) ? v : 0, side: '', bad: false };
+  let s = _importCellText(v);
+  const side = _partyImportSide((s.match(/(بستانکار|بدهکار|بس|بد)\.?$/) || [''])[0]);
+  s = s.replace(/(بستانکار|بدهکار|بس|بد)\.?$/, '').replace(/(ریال|تومان)/g, '').trim();
+  if (/^\(.*\)$/.test(s)) s = '-' + s.slice(1, -1).trim();
+  else if (/^[^-−–].*[-−–]$/.test(s)) s = '-' + s.slice(0, -1).trim();
+  if (!s || /^[-−–—_.]+$/.test(s)) return { n: 0, side, bad: false };
+  const n = _stockParseQty(s);
+  return { n: Number.isFinite(n) ? n : 0, side, bad: !Number.isFinite(n) };
+}
+
+function _partyImportSide(v) {
+  const s = _importCellText(v).toLowerCase();
+  return /^(بس|cr)/.test(s) ? 'credit' : /^(بد|dr|deb)/.test(s) ? 'debit' : '';
+}
+
 function _partyImportAmount(v) {
-  const n = _stockParseQty(v);
-  return Number.isFinite(n) ? Math.round(n) : 0;
+  return Math.round(_partyImportMoney(v).n);
 }
 
 // rows: آرایه‌ای از آرایه‌ها. existing: اشخاص فعلی برای تشخیص تکراری.
@@ -1945,17 +2010,25 @@ function _partyImportFromRows(rows, opts = {}) {
   }
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
   const seen = new Set();
+  const unit = opts.rial ? 10 : 1;
   return body.map((r, idx) => {
     const name = String(cell(r, map.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const lname = String(cell(r, map.lname) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const phone = String(cell(r, map.phone) ?? '').trim().slice(0, 30);
     const role = _partyImportRole(cell(r, map.role), opts.defaultRole);
-    let debit = Math.max(0, _partyImportAmount(cell(r, map.debit)));
-    let credit = Math.max(0, _partyImportAmount(cell(r, map.credit)));
-    if (map.balance >= 0 && !debit && !credit) {
-      const bal = _partyImportAmount(cell(r, map.balance));
-      if (bal > 0) debit = bal; else if (bal < 0) credit = -bal;
+    const money = key => _partyImportMoney(cell(r, map[key] ?? -1));
+    const parsed = [money('debit'), money('credit'), money('balance')];
+    let debit = Math.max(0, Math.round(parsed[0].n / unit));
+    let credit = Math.max(0, Math.round(parsed[1].n / unit));
+    const bal = Math.round(parsed[2].n / unit);
+    const side = _partyImportSide(cell(r, map.side ?? -1)) || parsed[2].side;
+    if (bal && side) {
+      debit = side === 'debit' ? Math.abs(bal) : 0;
+      credit = side === 'credit' ? Math.abs(bal) : 0;
+    } else if (bal && !debit && !credit) {
+      if (bal > 0) debit = bal; else credit = -bal;
     }
+    const amountWarn = parsed.some(x => x.bad);
     const net = debit - credit;
     const full = [name, lname].filter(Boolean).join(' ');
     const pk = phoneKey(phone);
@@ -1966,15 +2039,16 @@ function _partyImportFromRows(rows, opts = {}) {
     else if (seen.has(key)) status = 'dup';
     else if (ex) status = 'exists';
     if (name) seen.add(key);
-    return { row: idx + 1, name, lname, phone, role, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, status, existingId: ex ? ex.id : null };
+    return { row: idx + 1, name, lname, phone, role, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, existingId: ex ? ex.id : null };
   });
 }
 
 function _partyImportTotals(rows) {
-  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0 };
+  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, unread: 0 };
   for (const r of rows || []) {
     if (!r || r.status === 'invalid' || r.status === 'dup') { out.skipped++; continue; }
     out.count++;
+    if (r.amountWarn) out.unread++;
     if (r.status === 'new') out.newCount++; else out.existing++;
     if (r.role === 'supplier') out.suppliers++; else out.clients++;
     if (r.debit > 0) { out.debit += r.debit; out.debtors++; }
@@ -19817,7 +19891,7 @@ async function renderSettings() {
   <div class="settings-pane ${_settingsActiveTab==='data'?'active':''}" id="pane-data">
     ${!_teamAccessSession() ? `<div class="detail-section">
       <h3>درون‌ریزی / انتقال داده</h3>
-      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و قابل برگرداندن است.</p>
+      <p class="tp-desc" style="font-size:12px;color:var(--text2);margin-bottom:10px">کالاها، قیمت‌ها و موجودی اول دوره، مشتریان و تأمین‌کنندگان با مانده حساب، چک‌های وصول‌نشده، و موجودی بانک و صندوق را از هلو، محک، سپیدار یا اکسل منتقل کن. هر ورود پیش‌نمایش دارد و تا ۳ روز روی همین دستگاه قابل برگرداندن است.</p>
       <div class="modal-actions" style="justify-content:flex-start"><button class="btn btn-primary" onclick="openMigrationWizardModal()">🚀 انتقال از هلو و اکسل</button></div>
     </div>` : ''}
     <div class="detail-section">
