@@ -2577,6 +2577,7 @@
     "مقدار این فیلد زیر عنوان کار در فهرست کارها دیده شود": "Show this field’s value under the task title in the task list",
     "در لیست": "In list",
     "مدت کار": "Task length",
+    "⏱ مدت کار فهمیده نشد؛ مثلاً بنویس: ۶۰ دقیقه": "⏱ Task length not understood; try: 60 minutes",
     "عدد این فیلد طول کار می‌شود؛ در تقویم و گوگل کلندر هم همین مدت می‌نشیند. فقط یک فیلد در هر فرم": "This field sets how long the task takes, in the calendar and Google Calendar too. One field per form",
     "حذف فیلد": "Remove field",
     "گزینه‌های لیست با ویرگول: عروس، مادر عروس، ساقدوش": "List options separated by commas: bride, bride’s mother, bridesmaid",
