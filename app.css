@@ -3435,6 +3435,21 @@ body.light mark { background: rgba(251,191,36,.5); }
 .finance-alert-copy{min-width:0;flex:1}
 .finance-alert-copy b{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .finance-alert-copy small{display:block;margin-top:3px;font-size:10px}
+.commit-plan{margin-block:12px;padding:12px 14px;border:1px solid var(--border2);border-radius:12px;background:var(--bg3);font-size:12px;line-height:1.9}
+.commit-plan p{margin:2px 0}
+.commit-plan ul{margin:4px 0 8px;padding-inline-start:18px}
+.commit-plan.is-ok{border-color:rgba(62,207,142,.4)}
+.commit-plan.is-warn{border-color:rgba(251,191,36,.45)}
+.commit-plan.is-danger{border-color:rgba(248,113,113,.5)}
+.commit-state{margin-block-start:3px;font-size:11px}
+.commit-state.is-ready{color:var(--green)}
+.commit-state.is-depends{color:var(--amber)}
+.commit-state.is-short{color:var(--red)}
+.commit-undated{margin-block-start:10px;font-size:11px;line-height:1.9;color:var(--text2)}
+.expense-budget-note{font-size:11px;line-height:1.8;color:var(--amber)}
+.home-commit-row{display:block;width:100%;margin-block-end:8px;padding:9px 12px;border:1px solid rgba(248,113,113,.4);border-radius:10px;background:rgba(248,113,113,.07);color:var(--text);font:inherit;text-align:start;cursor:pointer}
+.home-commit-row b{display:block;font-size:12px}
+.home-commit-row small{display:block;margin-block-start:2px;font-size:11px;color:var(--text2)}
 .finance-alerts-empty{padding:4px 0 8px;color:var(--green);font-size:12px}
 .finance-trend-legend{display:flex;gap:10px;margin-top:4px;font-size:10px;color:var(--text3)}
 .finance-trend-legend .is-income::before,.finance-trend-legend .is-expense::before{

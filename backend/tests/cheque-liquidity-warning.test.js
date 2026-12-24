@@ -78,7 +78,7 @@ test('replaces the edited cheque exactly once, including its credit against the 
     ],
     reminders: [{ amount: 10, due_date_jalali: due }],
   };
-  const forecastContext = vm.createContext({
+  const forecastContext = vm.createContext({ _recurringExpenseDues: () => [],
     _db: db, _mainCurrency: () => 'USD', _forecastDate: date => date,
     _daysUntil: date => day(date) - day('2026-11-30'), _jalaliKey: day,
     _supplierPurchaseTotal: purchase => purchase.total_amount,
@@ -130,7 +130,7 @@ test('updates with form events, loads incomplete data asynchronously, and clears
     document: { getElementById: id => fields[id] },
     window: { _activeDBKey: 'test' }, _sbUser: {},
     _db: { expenses: [] }, _mainCurrency: () => 'USD', _curShort: () => 'USD',
-    _CASH_FORECAST_DOCUMENT_PARTS: ['financial_accounts', 'staff_reminders'],
+    _CASH_FORECAST_DOCUMENT_PARTS: ['financial_accounts', 'staff_reminders'], _COMMITMENT_EXTRA_PARTS: ['expense_reminders'],
     _tpPartLoaded: () => loaded, _businessPartCompleteAndFresh: () => loaded,
     _tpEnsureExtra: () => loadGate,
     _ensureDocumentParts: async keys => required.push(...keys),
