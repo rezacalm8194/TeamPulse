@@ -13233,14 +13233,15 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
   const cleanCode = v => _financeImportDigits(v).replace(/[\s-]/g, '').trim();
   const seenCodes = new Set();
   const seenFallback = new Set();
+  // شناسه صیادی ۱۶ رقمی یکتاست؛ شماره کوتاه چک در دو بانک یا دو نرم‌افزار می‌تواند تکراری باشد.
+  const codeKey = (code, amount, due) => (/^\d{16}$/.test(code) ? code : [code, Number(amount), due].join('|'));
   const addExisting = (list, dir) => {
     for (const r of (list || [])) {
       const ch = r?.cheque;
       if (!ch) continue;
       const sid = cleanCode(ch.sayad_id);
       const ser = cleanCode(ch.serial);
-      if (sid) seenCodes.add(sid);
-      if (ser) seenCodes.add(ser);
+      for (const code of [sid, ser]) if (code) seenCodes.add(codeKey(code, ch.amount || 0, _financeImportDate(ch.due)));
       const party = dir === 'in' ? (ch.issuer || r.note || '') : (ch.beneficiary || r.description || '');
       seenFallback.add(JSON.stringify([dir, _financeImportDate(ch.due), Number(ch.amount || 0), _financeImportText(party)]));
     }
@@ -13261,9 +13262,9 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
     const fallbackKey = JSON.stringify([direction, due, Number(amount), _financeImportText(party || note)]);
     const closed = _financeImportChequeClosed(value('state'));
     const valid = !!due && amount > 0 && !closed;
-    const duplicate = valid && (rawCode ? seenCodes.has(rawCode) : seenFallback.has(fallbackKey));
+    const duplicate = valid && (rawCode ? seenCodes.has(codeKey(rawCode, amount, due)) : seenFallback.has(fallbackKey));
     if (valid) {
-      if (rawCode) seenCodes.add(rawCode);
+      if (rawCode) seenCodes.add(codeKey(rawCode, amount, due));
       seenFallback.add(fallbackKey);
     }
     const row = {
