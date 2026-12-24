@@ -2944,6 +2944,7 @@
     "لغو نشد": "Not cancelled",
     "منو باز نشد؛ اتصال را بررسی کن": "The menu did not open; check your connection",
     "تاریخ شروع معتبر نیست": "The start date is not valid",
+    "📴 به سرور وصل نیستی؛ تغییرها اینجا می‌ماند و بعد از وصل شدن فرستاده می‌شود.": "📴 Not connected to the server. Changes stay on this device and will be sent when you are back online.",
     "حافظه دستگاه ظرفیت کافی ندارد؛ داده در حال ارسال امن به سرور است. تا نمایش تأیید ذخیره صفحه را نبندید": "The device is low on storage; data is being sent safely to the server. Do not close the page until saving is confirmed",
     "پشتیبان ذخیره شد": "Backup saved",
     "نسخه یافت نشد": "Version not found",

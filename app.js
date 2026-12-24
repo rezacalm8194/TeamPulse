@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp6a342f5195';
+const TP_ASSET_V = 'tp5560ac3e4d';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -12,7 +12,8 @@ function _tpEnsureChunk(file) {
     s.src = file === 'app-extra.js' ? _tpExtraSrc() : _tpChunkSrc(file);
     s.async = false;
     s.onload = () => { window._tpChunkReady[file] = true; resolve(); };
-    s.onerror = () => reject(new Error('بارگذاری ماژول تکمیلی ناموفق بود'));
+    // دفعه بعد دوباره امتحان شود؛ وگرنه بعد از وصل شدن اینترنت هم آن بخش باز نمی‌شد.
+    s.onerror = () => { delete window._tpChunkPromise[file]; s.remove(); reject(new Error('این بخش بار نشد؛ اتصال اینترنت را بررسی کن')); };
     document.head.appendChild(s);
   });
   return window._tpChunkPromise[file];
@@ -121,6 +122,17 @@ function _tpPrefetchExtra() {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 8000 });
     else run();
   }, 12000);
+}
+
+// بخش‌هایی که هنوز باز نشده‌اند هم روی دستگاه بمانند تا بدون اینترنت باز شوند (فقط دریافت و نگه داشتن، نه اجرا).
+// بعد از هر نسخه یک بار؛ با «صرفه‌جویی داده» مرورگر انجام نمی‌شود.
+const TP_OFFLINE_CHUNKS = ['app-todos.js', 'app-finance.js', 'app-suppliers.js', 'app-sessions.js', 'app-allocations.js', 'app-ai.js', 'app-partylinks.js', 'app-banksms.js'];
+async function _tpKeepChunksForOffline() {
+  if (!navigator.serviceWorker?.controller || navigator.connection?.saveData || _tpBrowserOffline()) return;
+  for (const file of TP_OFFLINE_CHUNKS) {
+    if (window._tpChunkReady[file]) continue;
+    try { await fetch(_tpChunkSrc(file), { priority: 'low' }); } catch (e) { return; }
+  }
 }
 
 function staffIsPersonnel(s) {
@@ -27820,6 +27832,8 @@ async function _tpMaybeHandleAccountDeactivated(response, path) {
 }
 
 async function _tpHandleUnauthorized() {
+  // برنامه بدون سرور باز است: تا وصل نشدن، کاربر از حسابش بیرون نمی‌رود.
+  if (window._tpOfflineSession) { void _tpResumeOfflineSession(); return false; }
   if (window._tpHandlingUnauthorized) return window._tpHandlingUnauthorized;
   const run = (async () => {
     window._tpAuthInvalid = true;
@@ -27833,6 +27847,8 @@ async function _tpHandleUnauthorized() {
       }
       return true;
     }
+    // نشست رد نشده، فقط سرور در دسترس نیست (مثلاً بعد از ۸ ساعت کار، اینترنت قطع است).
+    if (window._tpAuthUnreachable && _sbUser && _authLoadDeviceUser()) { _tpEnterOfflineSession(); return false; }
     _sbSession = null;
     _sbUser = null;
     try { localStorage.removeItem('tp_session'); } catch (e) {}
@@ -27858,21 +27874,119 @@ function _authLoadDeviceToken() {
 }
 function _authSaveDeviceToken(token) {
   try {
-    if (token) localStorage.setItem(TP_DEVICE_SESSION_KEY, JSON.stringify({ token, saved_at: Date.now() }));
+    // کاربر هم کنار نشست می‌ماند تا برنامه بدون اینترنت با همان حساب باز شود.
+    const user = window._impersonating ? _authLoadDeviceUser() : _sbUser;
+    if (token) localStorage.setItem(TP_DEVICE_SESSION_KEY, JSON.stringify({ token, saved_at: Date.now(), ...(user?.id ? { user } : {}) }));
     else localStorage.removeItem(TP_DEVICE_SESSION_KEY);
   } catch (e) {}
+}
+
+// ── باز شدن بدون اینترنت (۱۴۰۵/۱۰/۰۳) ──
+// فقط با نشست ماندگار همین دستگاه (۹۰ روز؛ با «خروج» پاک می‌شود) و فقط وقتی سرور در دسترس نیست، نه وقتی نشست را رد کرده.
+const TP_OFFLINE_SESSION_MS = 90 * 24 * 3600 * 1000;
+function _authLoadDeviceUser() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TP_DEVICE_SESSION_KEY) || 'null') || {};
+    const age = Date.now() - Number(saved.saved_at || 0);
+    return saved.token && saved.user?.id && age < TP_OFFLINE_SESSION_MS ? saved.user : null;
+  } catch (e) { return null; }
+}
+
+async function _authCanOpenOffline() {
+  const user = window._tpAuthUnreachable ? _authLoadDeviceUser() : null;
+  if (!user) return false;
+  const before = { user: _sbUser, key: window._activeDBKey };
+  _sbUser = user;
+  window._activeDBKey = _teamActiveDBKey();
+  // دستگاهی که داده این حساب را هنوز از سرور نگرفته، چیزی برای نشان دادن ندارد.
+  let data = null;
+  try { data = (await _idbGetDatabaseSnapshot(window._activeDBKey))?.data || null; } catch (e) {}
+  if (!data) { try { data = JSON.parse(localStorage.getItem(window._activeDBKey) || 'null'); } catch (e) {} }
+  const ok = _isUsableDatabaseSnapshot(data) && !_deviceNeverHeldAccount(data) && (_hasLocalRows(data) || !!data.meta?.jobId);
+  if (!ok) { _sbUser = before.user; window._activeDBKey = before.key; }
+  return ok;
+}
+
+async function _authOpenOffline(saved) {
+  if (!await _authCanOpenOffline()) return false;
+  _sbSession = { token: saved?.token || 'offline' };
+  _tpEnterOfflineSession();
+  await _authOnSuccess();
+  return true;
+}
+
+function _tpEnterOfflineSession() {
+  window._tpOfflineSession = true;
+  let bar = document.getElementById('tp-offline-bar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'tp-offline-bar';
+    bar.setAttribute('role', 'status');
+    bar.textContent = '📴 به سرور وصل نیستی؛ تغییرها اینجا می‌ماند و بعد از وصل شدن فرستاده می‌شود.';
+    // زیر نوار بالا و داخل چیدمان صفحه، تا روی هیچ دکمه‌ای نیفتد.
+    const top = document.querySelector('.topbar');
+    if (top) top.after(bar); else document.body.prepend(bar);
+  }
+  if (!window._tpOfflineOnlineBound) {
+    window._tpOfflineOnlineBound = true;
+    window.addEventListener('online', () => { window._tpOfflineRetryAt = 0; void _tpResumeOfflineSession(); });
+  }
+  _tpScheduleOfflineResume(5000);
+}
+
+function _tpLeaveOfflineSession() {
+  window._tpOfflineSession = false;
+  clearTimeout(window._tpOfflineTimer);
+  document.getElementById('tp-offline-bar')?.remove();
+}
+
+function _tpScheduleOfflineResume(delay) {
+  clearTimeout(window._tpOfflineTimer);
+  window._tpOfflineTimer = setTimeout(() => { window._tpOfflineRetryAt = 0; void _tpResumeOfflineSession(); }, delay);
+}
+
+// سرور که در دسترس شد: نشست تازه، بعد همان ترتیب شروع عادی (اول خواندن از سرور، بعد فرستادن تغییرهای مانده).
+async function _tpResumeOfflineSession() {
+  if (!window._tpOfflineSession || window._tpOfflineResuming || Date.now() < Number(window._tpOfflineRetryAt || 0)) return;
+  if (_tpBrowserOffline()) { _tpScheduleOfflineResume(20000); return; }
+  window._tpOfflineResuming = true;
+  window._tpOfflineRetryAt = Date.now() + 15000;
+  try {
+    const userId = String(_sbUser?.id || '');
+    const ok = await _authTrySavedCredentialLogin();
+    if (!window._tpOfflineSession) return; // در این فاصله «خروج» زده شد
+    if (!ok && window._tpAuthUnreachable) { _tpScheduleOfflineResume(20000); return; }
+    _tpLeaveOfflineSession();
+    if (!ok) { await _tpHandleUnauthorized(); return; }
+    // تب دیگری با حساب دیگری وارد شده است؛ داده این صفحه مال آن حساب نیست.
+    if (userId && String(_sbUser?.id || '') !== userId) { location.reload(); return; }
+    window._tpAuthInvalid = false;
+    window._initialServerLoadPending = true;
+    try {
+      if (_teamAccessSession()) await _ensureTeamAccessOwner();
+      await _loadFromServer();
+      await _pollServerStatus();
+    } catch (e) { console.warn('[TeamPulse] resume after offline failed:', e?.message || e); }
+    finally { window._initialServerLoadPending = false; }
+    _startServerSyncLoops();
+    if (_hasServerSyncPending() || _localDataDivergedFromServerBaseline()) _ensurePendingServerSync(0);
+    if (_canAutoRefresh()) renderPage();
+  } finally { window._tpOfflineResuming = false; }
 }
 
 // true = وارد شد؛ false = نشست دستگاه نامعتبر (پاک شد)؛ null = سرور در دسترس نبود (نشست نگه داشته می‌شود).
 async function _authRefreshWithDevice(deviceToken) {
   let res;
   try {
-    res = await _apiFetch('/api/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh_token: deviceToken }) });
+    res = await _apiFetch('/api/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh_token: deviceToken }),
+      // با اینترنت خیلی ضعیف منتظر نمان: داده دستگاه باز می‌شود و نشست در پس‌زمینه تازه می‌شود.
+      ...(_authLoadDeviceUser() && !window._tpOfflineSession ? { timeoutMs: 10000 } : {}) });
   } catch (e) { return null; }
   if (res.status === 401 || res.status === 403) { _authSaveDeviceToken(''); return false; }
   if (!res.ok) return null;
   const data = await _readApiJson(res);
   if (!data?.token) return null;
+  if (!_authLoadDeviceToken()) return false; // وسط این درخواست «خروج» زده شد
   _sbSession = { token: data.token };
   _sbUser = data.user;
   _authSaveSession({ token: data.token, user: data.user });
@@ -27890,9 +28004,11 @@ function _authLoadCredentials() {
 }
 
 async function _authTrySavedCredentialLogin() {
+  window._tpAuthUnreachable = false;
   const deviceToken = _authLoadDeviceToken();
   if (deviceToken) {
     const ok = await _authRefreshWithDevice(deviceToken);
+    window._tpAuthUnreachable = ok === null;
     if (ok !== null || !_authLoadCredentials()?.password) return !!ok;
   }
   // رمزی که نسخه‌های قبلی ذخیره کرده‌اند: یک ورود بی‌صدا برای گرفتن نشست دستگاه، بعد رمز پاک می‌شود
@@ -27914,6 +28030,7 @@ async function _authEnsureLiveSession(saved) {
   // Never probe /me or /data with a stored JWT: Chrome logs every 401, and a
   // locally-unexpired token can still be revoked or version-mismatched.
   if (await _authTrySavedCredentialLogin()) return true;
+  if (window._tpAuthUnreachable && _authLoadDeviceUser()) return false; // _initAuth: باز شدن بدون اینترنت
   if (!saved?.token || !_authTokenUsable(saved.token)) return false;
   _sbSession = { token: saved.token };
   _sbUser = saved.user;
@@ -28301,6 +28418,7 @@ const _auth = {
 
   async signOut() {
     if (await _tpFlushPendingUndos()) { try { await _syncToServer(); } catch (_) {} }
+    if (window._tpOfflineSession) _tpLeaveOfflineSession();
     // تغییرات ذخیره‌نشده قبل از خروج به سرور برود.
     try { await _syncToServer(); } catch (_) {}
     // Detach this device from the account's reminders before the token is
@@ -33152,6 +33270,7 @@ async function _authOnSuccess() {
 
   _startKeyEventReminderLoop();
   _bindServerSyncLifecycleHandlers();
+  setTimeout(() => { void _tpKeepChunksForOffline(); }, 25000);
 
   if (loadedFromServer && _db.meta?.jobId) {
     // کاربر موجود — wizard رو نشون نده، فقط applyMeta
@@ -33667,6 +33786,7 @@ async function _initAuth() {
       await _authOnSuccess();
       return true;
     }
+    if (!asGuest && !actionLogout && !actionRegister && await _authOpenOffline(null)) return true;
     // لاگین نکرده — فوری فرم ورود نشون بده
     document.getElementById('app').style.display = '';
     const bn = document.querySelector('.bottom-nav');
@@ -33750,6 +33870,7 @@ async function _initAuth() {
 
   if (actionLogin || saved.token) {
     const ok = await _authEnsureLiveSession(saved);
+    if (!ok && await _authOpenOffline(saved)) return true;
     if (!ok) {
       _sbSession = null;
       _sbUser = null;
