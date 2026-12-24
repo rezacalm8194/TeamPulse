@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp1d2b2c929d';
+const TP_ASSET_V = 'tp5badaa4a6e';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tpfe0cc4619d','app-finance.js':'tpb0b7f3fa36','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tpf7f2c150f2','app-todos.js':'tp31683fb1ee','app.css':'tp6d372c7b83','i18n-en.js':'tp5da358abe2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tpfe0cc4619d','app-finance.js':'tpb0b7f3fa36','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tpf7f2c150f2','app-todos.js':'tp31683fb1ee','app.css':'tpa95ddb81f7','i18n-en.js':'tp5da358abe2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2298,6 +2298,12 @@ async function addInvoiceLineByBarcode(code) {
   const t = _invoiceText;
   const pt = _findProductBySku(code);
   if (!pt) { showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error'); return; }
+  return addInvoiceLineByProduct(pt);
+}
+
+// کالا را در ردیف خالی می‌گذارد؛ اگر از قبل در فاکتور هست، فقط تعدادش یکی بیشتر می‌شود.
+async function addInvoiceLineByProduct(pt) {
+  const t = _invoiceText;
   const container = document.getElementById('invoice-lines');
   if (!container) return;
   const same = [...container.querySelectorAll('[data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
@@ -15592,6 +15598,7 @@ async function openStudentDetail(id) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
     </div>
+    <div id="student-glance"></div>
     ${studentPinnedNoteHtml(s)}
     ${customerFollowupSection(s)}
     <div class="detail-section stu-detail-info">
@@ -15648,6 +15655,7 @@ async function openStudentDetail(id) {
       </div>
     </details>`,
   });
+  void _fillCustomerGlance(document.getElementById('student-glance'), id, 'detail');
 }
 
 
@@ -42013,7 +42021,8 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId,
         _teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'customer')">+ ${t('جدید', 'New')}</button>` : '')}
-    <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div></div>
+    <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div>
+    <div id="invoice-customer-glance"></div></div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : row?.date_jalali, 'تاریخ', 'Date')}</div>
       <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : row?.due_date_jalali, 'سررسید', 'Due date', false)}
@@ -42149,10 +42158,159 @@ function _lastCustomerSaleInvoice(studentId) {
   return rows[0];
 }
 
+// ── نگاه سریع به مشتری (۱۴۰۵/۱۰/۰۳) ─────────────────────────────────────────
+// خریدها، صحبت‌ها و قول‌های قبلی همان‌جا که با مشتری حرف می‌زنیم. فقط نمایش است و چیزی ذخیره نمی‌کند.
+// خط بسته متن یادداشت، مبلغ و نارضایتی را نشان نمی‌دهد، چون شاید خود مشتری صفحه را ببیند.
+function _glanceAgo(date) {
+  const days = -_daysUntil(date);
+  if (days < 0) return fa(DateService.disp(date) || '');
+  const t = _invoiceText;
+  if (days === 0) return t('امروز', 'today');
+  if (days === 1) return t('دیروز', 'yesterday');
+  if (days < 45) return `${fmt(days)} ${t('روز پیش', 'days ago')}`;
+  if (days < 365) return `${fmt(Math.round(days / 30))} ${t('ماه پیش', 'months ago')}`;
+  const years = Math.floor(days / 365);
+  return `${fmt(years)} ${years === 1 ? t('سال پیش', 'year ago') : t('سال پیش', 'years ago')}`;
+}
+
+function _customerGlanceData(studentId) {
+  const sid = Number(studentId);
+  const student = (_db.students || []).find(row => Number(row.id) === sid);
+  if (!student) return null;
+  const canNotes = _teamCanWriteOwnerStudents();
+  const canSessions = _moduleEnabled('sessions') && _teamPerm('sessions');
+  const today = _jalaliToday();
+  const plain = (text, max = 140) => excerpt(String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '), max);
+  const newest = (a, b) => _jalaliKey(b.date) - _jalaliKey(a.date) || String(b.at || '').localeCompare(String(a.at || ''));
+
+  // همه قلم‌های یک فاکتور یک خرید است؛ بدهی اول دوره خرید نیست.
+  const buys = new Map();
+  (_studentListSummary(student).packages || []).forEach(line => {
+    const row = _rowsForStudent('packages', student.id).find(item => item.id === line.id) || line;
+    if (row.opening_balance) return;
+    const key = row.invoice_id || 'p' + row.id;
+    if (!buys.has(key)) buys.set(key, { date: row.start_date || studentIsoJalali(row.created_at), at: row.created_at || '', items: [] });
+    buys.get(key).items.push({
+      type_id: row.type_id, label: line.type_label || _invoiceText('کالا یا خدمت', 'Item'), quantity: line.quantity || 1,
+      amount: Number(row.total_amount) || 0, currency: row.currency,
+    });
+  });
+
+  const sessions = canSessions ? _rowsForStudent('sessions', student.id).filter(row => {
+    const key = _jalaliKey(row.date_jalali);
+    return key > 0 && key <= today;
+  }) : [];
+  const talks = sessions.map(row => ({
+    kind: 'session', label: META.sessionSingular || 'جلسه', date: row.date_jalali, at: row.created_at || '',
+    text: plain(row.note) || plain(row.title),
+  }));
+  if (canNotes) customerContactHistory(student).forEach(row => talks.push({
+    kind: 'contact', label: CONTACT_TYPES[row.type] || 'تماس', date: studentIsoJalali(row.at), at: row.at || '',
+    text: plain([row.result, row.note].filter(Boolean).join(' — ')),
+  }));
+  const rated = sessions.filter(row => _sessionRatingValue(row.rating))
+    .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali))[0];
+
+  const promises = [];
+  if (canSessions) _rowsForStudent('sessions', student.id).forEach(row => (row.followups || []).forEach(item => {
+    if (!item.done && String(item.text || '').trim()) promises.push({ text: plain(item.text, 100), due: item.due_date_jalali || '' });
+  }));
+  _studentTodoRows(sid).forEach(todo => {
+    if (_studentTodoDone(todo) || todo.archived || String(todo.source || '').startsWith('auto_')) return;
+    const text = plain(todo.title, 100);
+    if (text && !promises.some(item => item.text === text)) promises.push({ text, due: _studentTodoDate(todo) });
+  });
+  if (canNotes && !student.archived && _jalaliKey(student.next_activity_date)) promises.push({
+    text: [CONTACT_TYPES[student.next_activity_type] || 'تماس', plain(student.next_activity_note, 90)].filter(Boolean).join(' — '),
+    due: student.next_activity_date,
+  });
+  // اول عقب‌افتاده و نزدیک‌ترین؛ بدون موعد آخر.
+  promises.sort((a, b) => (_jalaliKey(a.due) || 99999999) - (_jalaliKey(b.due) || 99999999));
+
+  return {
+    pinned: canNotes ? String(student.pinned_note || '').trim() : '',
+    buys: [...buys.values()].sort(newest),
+    talks: talks.sort(newest),
+    promises,
+    rating: rated ? { value: rated.rating, date: rated.date_jalali } : null,
+  };
+}
+
+// place: 'invoice' (با دکمه ＋)، 'detail'، 'prep' (باز؛ بقیه بخش‌ها را خود پنجره آمادگی دارد)
+function customerGlanceHtml(studentId, place = 'detail', { loading = false, open = false, partial = false } = {}) {
+  const data = _customerGlanceData(studentId);
+  if (!data) return '';
+  const t = _invoiceText;
+  const prep = place === 'prep';
+  const money = _teamCanSeeFinanceAmounts();
+  const talks = prep ? data.talks.filter(row => row.kind === 'contact') : data.talks;
+  const section = (title, body) => `<div class="cust-glance-sec"><b>${title}</b>${body}</div>`;
+  const parts = [];
+  if (place === 'invoice' && data.pinned) parts.push(section(`📌 ${t('نکته مهم', 'Pinned note')}`, `<p>${escapeHtml(data.pinned)}</p>`));
+  if (data.buys.length) parts.push(section(`🛍 ${t('خریدهای آخر', 'Recent purchases')}`, data.buys.slice(0, 3).map(buy => {
+    const total = buy.items.every(item => _moneyCurrency(item.currency) === _moneyCurrency(buy.items[0].currency))
+      ? buy.items.reduce((sum, item) => sum + item.amount, 0) : 0;
+    const more = buy.items.length - 4;
+    return `<div class="cust-glance-row"><small>${escapeHtml(_glanceAgo(buy.date))}${buy.date ? ` · ${escapeHtml(fa(DateService.disp(buy.date) || ''))}` : ''}${money && total ? ` · ${_moneyLabel(total, buy.items[0].currency)}` : ''}</small>
+      <div class="cust-glance-items">${buy.items.slice(0, 4).map(item => {
+        const label = escapeHtml(item.label) + (Number(item.quantity) !== 1 ? ` × ${_invoiceQuantityInput(item.quantity)}` : '');
+        const sellable = place === 'invoice' && (_db.package_types || []).some(type => String(type.id) === String(item.type_id));
+        return sellable
+          ? `<button type="button" class="btn btn-ghost btn-sm" onclick="addInvoiceGlanceItem(${escapeAttr(String(item.type_id))})" aria-label="${escapeHtml(`${t('افزودن به فاکتور', 'Add to invoice')}: ${item.label}`)}">＋ ${label}</button>`
+          : `<span>${label}</span>`;
+      }).join('')}${more > 0 ? `<span>${t(`و ${fmt(more)} قلم دیگر`, `and ${fmt(more)} more`)}</span>` : ''}</div></div>`;
+  }).join('')));
+  if (talks.length) parts.push(section(`💬 ${prep ? t('آخرین تماس و پیام', 'Recent contacts') : t('صحبت‌های آخر', 'Recent conversations')}`, talks.slice(0, 2).map(row =>
+    `<div class="cust-glance-row"><small>${escapeHtml(row.label)} · ${escapeHtml(_glanceAgo(row.date))}</small>${row.text ? `<p>${escapeHtml(row.text)}</p>` : ''}</div>`).join('')));
+  if (!prep && data.promises.length) parts.push(section(`⏳ ${t('قول‌های باز', 'Open promises')}`, data.promises.slice(0, 3).map(row => {
+    const late = _jalaliKey(row.due) > 0 && _jalaliKey(row.due) < _jalaliToday();
+    return `<div class="cust-glance-row${late ? ' is-late' : ''}"><p>${escapeHtml(row.text)}${row.due ? ` <small>${late ? t('موعد گذشته · ', 'Overdue · ') : ''}${escapeHtml(fa(DateService.disp(row.due) || ''))}</small>` : ''}</p></div>`;
+  }).join('') + (data.promises.length > 3 ? `<small>${t(`و ${fmt(data.promises.length - 3)} مورد دیگر`, `and ${fmt(data.promises.length - 3)} more`)}</small>` : '')));
+  if (data.rating) parts.push(`<div class="cust-glance-sec"><p>${data.rating.value === 'like' ? `👍 ${t('دفعه قبل راضی بود', 'Was satisfied last time')}` : `👎 ${t('دفعه قبل ناراضی بود', 'Was unhappy last time')}`} <small>${escapeHtml(_glanceAgo(data.rating.date))}</small></p></div>`);
+  const partialNote = t('سابقه کامل بار نشد؛ شاید چیزی کم باشد.', 'History did not load fully; something may be missing.');
+  const hasParts = parts.length > 0;
+  if (partial && hasParts) parts.push(`<small>${partialNote}</small>`);
+
+  if (prep) return parts.length ? `<div class="sess-prep-sec cust-glance-body">${parts.join('')}</div>` : '';
+  const line = [];
+  if (data.buys.length) line.push(`${t('آخرین خرید', 'Last purchase')}: ${[_glanceAgo(data.buys[0].date), excerpt(data.buys[0].items[0].label, 40)].filter(Boolean).join(t('، ', ', '))}`);
+  if (talks.length) line.push(`${t('آخرین صحبت', 'Last conversation')}: ${_glanceAgo(talks[0].date)}`);
+  if (!line.length && !hasParts) {
+    if (!loading && place !== 'invoice') return '';
+    return `<div class="cust-glance is-empty">${partial ? partialNote : loading ? t('🕘 در حال آوردن سابقه…', '🕘 Loading history…') : t('🕘 هنوز خرید یا صحبتی با این مشتری ثبت نشده', '🕘 No purchase or conversation recorded yet')}</div>`;
+  }
+  return `<details class="cust-glance"${open ? ' open' : ''}><summary>🕘 ${escapeHtml(line.join(' · ') || t('سابقه این مشتری', 'Customer history'))}</summary><div class="cust-glance-body">${parts.join('')}</div></details>`;
+}
+
+// اول با داده همین دستگاه نشان داده می‌شود، بعد که سابقه کامل رسید یک بار تازه می‌شود.
+async function _fillCustomerGlance(box, studentId, place) {
+  if (!box) return;
+  const sid = String(studentId || '');
+  if (box.dataset.sid === sid) return;
+  box.dataset.sid = sid;
+  if (!sid) { box.innerHTML = ''; return; }
+  box.innerHTML = customerGlanceHtml(sid, place, { loading: true });
+  const keys = ['packages'];
+  if (_moduleEnabled('sessions') && _teamPerm('sessions')) keys.push('sessions');
+  try { await Promise.all([_ensureCompleteBusinessParts(keys), _ensureDocumentParts(['package_types', 'todos'])]); } catch (_) {}
+  if (!box.isConnected || box.dataset.sid !== sid) return;
+  const partial = keys.some(key => !_businessPartCompleteAndFresh(key));
+  const focused = box.contains(document.activeElement);
+  const html = customerGlanceHtml(sid, place, { partial, open: !!box.querySelector('details')?.open });
+  box.innerHTML = html;
+  if (focused) box.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+function addInvoiceGlanceItem(typeId) {
+  const type = (_db.package_types || []).find(row => String(row.id) === String(typeId));
+  if (type) return addInvoiceLineByProduct(type);
+}
+
 function _renderInvoiceCustomerMeta() {
   const box = document.getElementById('invoice-customer-meta');
   if (!box) return;
   const sid = document.getElementById('invoice-customer')?.dataset.selected || '';
+  void _fillCustomerGlance(document.getElementById('invoice-customer-glance'), sid, 'invoice');
   if (!sid) { box.hidden = true; box.innerHTML = ''; return; }
   const summary = typeof _resolveStudentFinanceSummary === 'function' ? _resolveStudentFinanceSummary(+sid) : null;
   const lastInv = _lastCustomerSaleInvoice(sid);

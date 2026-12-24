@@ -77,6 +77,8 @@ function detailClient(s) {
     balanceHtml: value => value,
     _studentCreditTermsSectionHtml: () => '',
     _customerCanInvoice: () => false,
+    _fillCustomerGlance: async () => {},
+    document: { getElementById: () => null },
   });
 }
 
