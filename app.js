@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp0562242012';
+const TP_ASSET_V = 'tp0ca00234e6';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -1615,7 +1615,7 @@ function _stockToday() {
 function _recordStockMove(typeId, delta, opts = {}) {
   const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
   if (!d) return null;
-  const pt = (d.package_types || []).find(t => String(t.id) === String(typeId));
+  const pt = opts.pt || (d.package_types || []).find(t => String(t.id) === String(typeId));
   if (!pt || pt.track_stock !== true) return null;
   const change = _stockQty(delta);
   if (!change) return null;
@@ -1844,26 +1844,27 @@ function _stockHintHtml(pt, requestedQty) {
 function _stockImportOpening(typeId, qty, batchId, opts = {}) {
   const d = opts.db || (typeof _db !== 'undefined' ? _db : null);
   if (!d) return null;
-  const pt = (d.package_types || []).find(t => String(t.id) === String(typeId));
+  const pt = opts.pt || (d.package_types || []).find(t => String(t.id) === String(typeId));
   if (!pt || pt.track_stock !== true) return null;
   const target = _stockQty(qty);
   const delta = _stockQty(target - _stockQty(pt.stock_qty));
   if (!delta) return null;
-  const hadMoves = (d.stock_moves || []).some(m => m && String(m.type_id) === String(pt.id));
+  const hadMoves = opts.movedIds ? opts.movedIds.has(String(pt.id)) : (d.stock_moves || []).some(m => m && String(m.type_id) === String(pt.id));
   return _recordStockMove(pt.id, delta, {
-    db: d, reason: hadMoves ? 'adjust' : 'opening', ref_type: 'excel_import', ref_id: batchId,
+    db: d, pt, allowRepeat: !!opts.movedIds, reason: hadMoves ? 'adjust' : 'opening', ref_type: 'excel_import', ref_id: batchId,
     note: hadMoves ? 'تطبیق موجودی با اکسل' : 'موجودی اول دوره (ورود از اکسل)',
   });
 }
 
 // آیا این کالا بیرون از همین ورود (در فروش، فاکتور، خرید یا گردش دیگر) استفاده شده؟
-function _importTypeUsedOutside(d, typeId, batchId) {
-  const id = String(typeId);
-  if ((d.packages || []).some(p => String(p.type_id) === id)) return true;
-  if ((d.purchases || []).some(row => (row.items || []).some(it => it && String(it.type_id) === id))) return true;
-  if ((d.invoices || []).some(inv => (inv.lines || []).some(l => l && String(l.type_id) === id))) return true;
-  return (d.stock_moves || []).some(m => m && String(m.type_id) === id
-    && !(m.ref_type === 'excel_import' && String(m.ref_id) === String(batchId)));
+function _importUsedTypeIds(d, batchId) {
+  const used = new Set();
+  const add = id => { if (id != null) used.add(String(id)); };
+  (d.packages || []).forEach(p => add(p?.type_id));
+  (d.purchases || []).forEach(row => (row?.items || []).forEach(it => add(it?.type_id)));
+  (d.invoices || []).forEach(inv => (inv?.lines || []).forEach(l => add(l?.type_id)));
+  (d.stock_moves || []).forEach(m => { if (m && !(m.ref_type === 'excel_import' && String(m.ref_id) === String(batchId))) add(m.type_id); });
+  return used;
 }
 
 // برنامه برگرداندن یک ورود کالا: فقط حرکت‌ها و اقلام همان batch، و فقط اگر هنوز استفاده نشده‌اند.
@@ -1871,6 +1872,7 @@ function _catalogImportUndoPlan(d, batch) {
   const batchId = String(batch?.id || '');
   const plan = { moveIds: [], revert: [], deleteTypeIds: [], keptTypeIds: [], untrackIds: [] };
   if (!d || !batchId) return plan;
+  const used = _importUsedTypeIds(d, batchId);
   for (const m of d.stock_moves || []) {
     if (!m || m.ref_type !== 'excel_import' || String(m.ref_id) !== batchId) continue;
     plan.moveIds.push(String(m.id));
@@ -1878,13 +1880,13 @@ function _catalogImportUndoPlan(d, batch) {
   }
   for (const pt of d.package_types || []) {
     if (!pt || String(pt.import_batch || '') !== batchId) continue;
-    if (_importTypeUsedOutside(d, pt.id, batchId)) plan.keptTypeIds.push(pt.id);
+    if (used.has(String(pt.id))) plan.keptTypeIds.push(pt.id);
     else plan.deleteTypeIds.push(pt.id);
   }
   const deleting = new Set(plan.deleteTypeIds.map(String));
   for (const id of batch.trackEnabled || []) {
     if (deleting.has(String(id))) continue;
-    if (!_importTypeUsedOutside(d, id, batchId)) plan.untrackIds.push(id);
+    if (!used.has(String(id))) plan.untrackIds.push(id);
   }
   return plan;
 }
@@ -1963,12 +1965,28 @@ function _partyImportHeaderMap(row) {
 
 function _partyImportRole(v, fallback) {
   const s = _importCellText(v).toLowerCase();
-  const sup = /(تامین|تأمین|فروشنده|supplier|vendor)/.test(s);
+  const sup = /(تامین|تأمین|فروشند|supplier|vendor)/.test(s);
   const cli = /(مشتری|خریدار|customer|client)/.test(s);
   if (sup && cli) return 'both';
   if (sup) return 'supplier';
   if (cli) return 'client';
   return fallback || 'client';
+}
+
+// نقش هر شخص و اینکه از کجا فهمیده شد: file، existing، user، name، credit، debit. خالی یعنی باید از کاربر پرسید.
+function _partyImportGuess(cell, full, net, existing, rest = '') {
+  const told = _partyImportRole(cell, '?');
+  if (told !== '?') return { role: told, from: 'file' };
+  if (existing) {
+    const now = _partyRoles(existing);
+    return { role: now.is_supplier && now.is_client ? 'both' : now.is_supplier ? 'supplier' : 'client', from: 'existing' };
+  }
+  if (rest) return { role: rest, from: 'user' };
+  const name = _importCellText(full);
+  if (/(^|\s)(پخش|بازرگانی|تولیدی|کارخانه|توزیع|واردات|عمده فروشی)(\s|$)/.test(name)
+    || (net <= 0 && /(^|\s)(شرکت|صنایع|تعاونی)(\s|$)/.test(name))) return { role: 'supplier', from: 'name' };
+  // بستانکار می‌تواند مشتریِ پیش‌پرداخت‌داده هم باشد؛ برای همین جدا علامت می‌خورد.
+  return net > 0 ? { role: 'client', from: 'debit' } : net < 0 ? { role: 'supplier', from: 'credit' } : { role: '', from: '' };
 }
 
 // مبلغ با واحد، پرانتز (منفی) یا «بد/بس» کنارش. bad یعنی خانه پر است ولی عدد نیست؛ نباید بی‌صدا صفر شود.
@@ -2018,7 +2036,6 @@ function _partyImportFromRows(rows, opts = {}) {
     const name = String(cell(r, map.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const lname = String(cell(r, map.lname) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const phone = String(cell(r, map.phone) ?? '').trim().slice(0, 30);
-    const role = _partyImportRole(cell(r, map.role), opts.defaultRole);
     const money = key => _partyImportMoney(cell(r, map[key] ?? -1));
     const parsed = [money('debit'), money('credit'), money('balance')];
     let debit = Math.max(0, Math.round(parsed[0].n / unit));
@@ -2036,24 +2053,26 @@ function _partyImportFromRows(rows, opts = {}) {
     const full = [name, lname].filter(Boolean).join(' ');
     const pk = phoneKey(phone);
     const ex = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
+    const { role, from } = opts.guess ? _partyImportGuess(cell(r, map.role), full, net, ex, opts.defaultRole)
+      : { role: _partyImportRole(cell(r, map.role), opts.defaultRole), from: '' };
     const key = ex ? 'id:' + ex.id : (pk.length >= 7 ? 'p:' + pk : 'n:' + nameKey(full));
     let status = 'new';
     if (!name) status = 'invalid';
     else if (seen.has(key)) status = 'dup';
     else if (ex) status = 'exists';
     if (name) seen.add(key);
-    return { row: idx + 1, name, lname, phone, role, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, existingId: ex ? ex.id : null };
+    return { row: idx + 1, name, lname, phone, role, roleFrom: from, debit: net > 0 ? net : 0, credit: net < 0 ? -net : 0, amountWarn, status, existingId: ex ? ex.id : null };
   });
 }
 
 function _partyImportTotals(rows) {
-  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, unread: 0 };
+  const out = { count: 0, newCount: 0, existing: 0, skipped: 0, debit: 0, credit: 0, debtors: 0, creditors: 0, clients: 0, suppliers: 0, unknown: 0, unread: 0 };
   for (const r of rows || []) {
     if (!r || r.status === 'invalid' || r.status === 'dup') { out.skipped++; continue; }
     out.count++;
     if (r.amountWarn) out.unread++;
     if (r.status === 'new') out.newCount++; else out.existing++;
-    if (r.role === 'supplier') out.suppliers++; else out.clients++;
+    if (!r.role) out.unknown++; else if (r.role === 'supplier') out.suppliers++; else out.clients++;
     if (r.debit > 0) { out.debit += r.debit; out.debtors++; }
     if (r.credit > 0) { out.credit += r.credit; out.creditors++; }
   }
@@ -3451,7 +3470,7 @@ const _SYNC_SKIP_KEYS = new Set([
   '_loadedParts', '_availableParts'
 ]);
 const _SYNC_ID_COLLECTION_KEYS = new Set([
-  'families','students','packages','payments','sessions','expenses','expense_reminders','invoices',
+  'families','students','packages','purchases','payments','sessions','expenses','expense_reminders','invoices',
   'financial_accounts','account_transfers','fiscal_year_closings','financial_budgets','wallet_tx','reminders',
   'key_events','topics','staff','staff_payments','staff_reminders','staff_adjustments',
   'staff_monthly','instructions','guide_categories','guide_items','case_forms','todos',
@@ -3712,10 +3731,11 @@ function _capDocumentPatch(patch, maxChars = 350000) {
     const change = patch.collections[key] || {};
     const allUpserts = Array.isArray(change.upsert) ? change.upsert : [];
     const upserts = [...allUpserts.filter(isQueued(key)), ...allUpserts.filter(row => !isQueued(key)(row))];
-    const deletes = Array.isArray(change.delete) ? change.delete.slice(0, 250) : [];
+    const deletes = Array.isArray(change.delete) ? change.delete.slice(0, 1500) : [];
     const out = { upsert: [], delete: deletes };
-    const financeTombs = patch.scalars?._deletedItems?.[key];
-    if ((key === 'expenses' || key === 'payments') && financeTombs && !capped.scalars._deletedItems?.[key]) {
+    // سرور حذف گروهی را فقط با نشانه حذف صریح همان ردیف‌ها می‌پذیرد.
+    const financeTombs = deletes.length ? patch.scalars?._deletedItems?.[key] : null;
+    if (financeTombs && !capped.scalars._deletedItems?.[key]) {
       const tombs = Object.fromEntries(deletes.filter(id => Object.hasOwn(financeTombs, id)).map(id => [id, financeTombs[id]]));
       if (Object.keys(tombs).length) {
         capped.scalars._deletedItems ||= {};
@@ -3909,6 +3929,18 @@ function _nextId(t) {
   while (used.has(String(id)) || (tombs && Object.prototype.hasOwnProperty.call(tombs, String(id)))) id += 1;
   _db._nextId[t] = id + 1;
   return id;
+}
+
+// شماره برای ورود گروهی: _nextId برای هر ردیف کل فهرست را از نو می‌خواند و با ده‌ها هزار ردیف صفحه را قفل می‌کند.
+function _idAllocator(t) {
+  let id = _nextId(t) - 1;
+  const used = new Set((_db[t] || []).map(x => String(x?.id)));
+  const tombs = _db._deletedItems?.[t] || {};
+  return () => {
+    do id += 1; while (used.has(String(id)) || Object.prototype.hasOwnProperty.call(tombs, String(id)));
+    _db._nextId[t] = id + 1;
+    return id;
+  };
 }
 
 function _P(v) { return Promise.resolve(v); }
@@ -5406,6 +5438,7 @@ window.api = {
       let added=0,updated=0,skipped=0;
       const ids=[];
       const batchId=p?.batchId?String(p.batchId).slice(0,40):'';
+      const newId=typeof _idAllocator==='function'?_idAllocator('package_types'):()=>_nextId('package_types');
       items.forEach((it,itemIndex)=>{
         ids[itemIndex]=null;
         const label=String(it?.label||'').replace(/\s+/g,' ').trim().slice(0,120);
@@ -5451,7 +5484,7 @@ window.api = {
           return;
         }
         if(!addNew||!label){skipped++;return;}
-        const id=_nextId('package_types');
+        const id=newId();
         const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch,...skuPatch,...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
         _db.package_types.push(next);
         ids[itemIndex]=id;
@@ -5582,10 +5615,8 @@ window.api = {
     setFamily: (p)=>{ const s=_db.students.find(x=>x.id===p.id); if(s){const before=_studentBeforeEdit(s);s.family_id=p.family_id;s.updated_at=new Date().toISOString();_stampStudentEdit(s,before);_queueStudentRow(s);_save();} return _P({ok:true}); },
     add: (p)=>{
       const id=_nextId('students');
-      const description=p.description||p.address||p.main_need||'';
       const createdAt=new Date().toISOString();
-      const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
-      _db.students.push({id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt});
+      _db.students.push(_newStudentRow(p,id,createdAt));
       _queueStudentRow(_db.students[_db.students.length-1]);
       (p.packages||[]).forEach(pkg=>{
         const pkgId=_nextId('packages');
@@ -11494,6 +11525,11 @@ function _partyRoles(s) {
     return { is_supplier: isSupplier, is_client: !isSupplier };
   }
   return { is_supplier: isSupplier, is_client: !!isClient };
+}
+function _newStudentRow(p, id, createdAt) {
+  const description = p.description || p.address || p.main_need || '';
+  const roles = _partyRoles({ is_supplier: !!p.is_supplier, is_client: p.is_client });
+  return {id,name:p.name,lname:p.lname,phone:_tpPhoneCanonical(p.phone),email:String(p.email||'').trim().toLowerCase(),date_jalali:p.date||'',customer_category:p.customer_category||'شخصی',referral_source:p.referral_source||'متفرقه',organization_name:p.organization_name||'',description,address:description,main_need:'',relationship_status:p.relationship_status===''?'':(p.relationship_status||'مشتری شد'),next_activity_type:'',next_activity_date:'',next_activity_note:'',last_activity_at:'',loss_reason:String(p.loss_reason||'').trim().slice(0,200),archive_data:{...(p.archive_data||{})},pinned_note:String(p.pinned_note||'').trim().slice(0,500),converted_from_archive_at:'',note_updated_at:p.note?createdAt:'',pinned_note_updated_at:p.pinned_note?createdAt:'',note:p.note||'',family_id:p.family_id||null,is_supplier:roles.is_supplier,is_client:roles.is_client,supplier_category:String(p.supplier_category||'').trim(),payment_terms:String(p.payment_terms||'').trim(),supplier_rating:Number(p.supplier_rating)||0,supplier_note:String(p.supplier_note||'').trim(),contact_name:String(p.contact_name||'').trim().slice(0,120),wallet:0,wallet_base:0,created_at:createdAt,updated_at:createdAt};
 }
 function _isClientStudent(s) {
   if (!_moduleEnabled('suppliers')) return true;
@@ -29337,6 +29373,18 @@ function _enqueueDurableBusinessDelta(collection, item, operation = 'upsert') {
     enqueuedAt: Date.now(),
   });
   _writeDurableBusinessDeltaQueue(list);
+}
+
+// ورود گروهی: یک بار خواندن و نوشتن صف. ردیف‌های گروهی اول می‌آیند تا اگر صف پر شد، ثبت‌های خود کاربر بماند؛
+// بقیه با مقایسه سند با سرور فرستاده می‌شوند (_buildServerSyncPatch).
+function _enqueueDurableBusinessDeltas(collection, items, operation = 'upsert') {
+  const rows = (items || []).filter(item => item?.id != null).slice(0, _DURABLE_DELTA_FINANCE_LIMIT);
+  if (!rows.length) return;
+  const ids = new Set(rows.map(item => String(item.id)));
+  const at = Date.now();
+  const rest = _readDurableBusinessDeltaQueue().filter(row => !(String(row?.collection) === collection && ids.has(String(row?.id))));
+  _writeDurableBusinessDeltaQueue([...rows.map(item => ({ collection, id: String(item.id), operation,
+    item: operation === 'delete' ? { id: item.id } : _cloneData(item), enqueuedAt: at })), ...rest]);
 }
 
 function _clearDurableBusinessDeltaQueue() {

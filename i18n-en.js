@@ -1732,7 +1732,7 @@
     "موجودی اول دوره بانک‌ها و صندوق": "Opening balances of banks and cash",
     "برای هر حساب بانکی، کارت‌خوان یا صندوق، موجودی امروزش را در فیلد «موجودی اولیه» وارد کن": "For each bank account, card reader or cash box, enter today’s balance in “Opening balance",
     "بررسی نهایی و شروع کار": "Final check & start",
-    "کالای انبار": "Stock products",
+    "کالا با موجودی": "Stock products",
     "ارزش موجودی (تومان)": "Stock value (Toman)",
     "شروع کار": "Start",
     "هزینه‌ها": "Expenses",
