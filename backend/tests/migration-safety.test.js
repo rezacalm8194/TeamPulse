@@ -25,11 +25,11 @@ function load() {
     _pkgTypePrice: v => Number(v) || 0, _svcImportUnit: () => ({ unit: '', unit_label: '' }),
   });
   vm.runInContext([
-    ...['_stockParseQty', '_importCellText', '_importIsTotalRow', '_importMoneyHint', '_importPickTable', '_partyImportHeaderMap', '_partyImportRole',
+    ...['_stockParseQty', '_importCellText', '_importIsTotalRow', '_importCleanName', '_importIsFooterRow', '_partyImportReportRole', '_partyImportMergeDups', '_importMoneyHint', '_importPickTable', '_partyImportHeaderMap', '_partyImportRole',
       '_partyRoles', '_newStudentRow', '_idAllocator', '_partyImportGuess', '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
-    ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
+    ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportMergeDups', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
     ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
-      '_financeImportDigits', '_financeImportText', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
+      '_financeImportDigits', '_financeImportText', '_financeImportNameKey', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
     extra.slice(extra.indexOf('const FINANCE_CHEQUE_IMPORT_FIELDS'), extra.indexOf('const FINANCE_BALANCE_IMPORT_FIELDS')),
   ].join('\n'), ctx);
   return ctx;
@@ -220,4 +220,31 @@ test('nothing is saved while the money unit is unknown', () => {
   assert.match(fn(finance, 'applyServicesImport'), /if \(_svcImportNeedsMoney\(\)\)[^\n]*return; \}/);
   assert.match(fn(finance, 'applyPartyImport'), /!_partyImportFile\?\.money && \(t\.debit \|\| t\.credit\)\) \{[\s\S]{0,300}?return;/);
   assert.match(extra, /const needsOffset = tab === 'cheques' && count > 0 && !chequeOffset\(\)/);
+});
+
+// شکل فایل‌ها از خروجی واقعی هلو ۹/۲۵ است؛ نام‌ها و مبلغ‌ها ساختگی‌اند.
+test('Holoo: the unlabelled last row is a check total, not a person', () => {
+  const c = load();
+  const t = c._importPickTable([{ name: 's', rows: [['رديف', 'عنوان سرفصل', 'مانده', 'تشخيص'], [2, 'کريمي علي .', 5000, 'بد'], [1, 'شرکت نمونه -', 2000, 'بس'], [3, 'رضايي', 0, null], [null, null, 3000, null]] }], c._partyImportHeaderMap);
+  assert.deepEqual([t.rows.length, t.skipped, t.footers[0][2]], [4, 1, 3000]);
+  const rows = plain(c._partyImportFromRows(t.rows, { guess: true, source: 'بدهکاران ۳ دي.xls' }));
+  assert.deepEqual(rows.map(r => [r.name, r.role, r.roleFrom]), [['کریمی علی', 'client', 'debit'], ['شرکت نمونه', 'supplier', 'name'], ['رضایی', 'client', 'report']]);
+});
+
+test('Holoo: one product in several groups keeps the whole stock and the price of the stocked row', () => {
+  const c = load();
+  const head = ['نام كالا', 'كد كالا', 'موجودي', 'في فروش', 'آخرين في خريد'];
+  const run = rows => plain(c._svcImportMergeDups(c._svcImportFromRows([head, ...rows]))).filter(r => r.status === 'new').map(r => [r.label, r.stock, r.price, r.buy_price]);
+  assert.deepEqual(run([['لولا', '1', -57, 200, 90], ['لولا', '1', 172, 210, 90]]), [['لولا', 115, 210, 90]]);
+  assert.deepEqual(run([['کمچه', '', 0, 50, 0], ['کمچه', '', 5, 60, 30]]), [['کمچه', 5, 60, 30]]);
+  assert.deepEqual(run([['شن‌کش', '7', 4, 10, 1], ['شن‌کش', '7', 4, 10, 1]]), [['شن‌کش', 4, 10, 0]], 'the same line twice counts once, and a buying price of 1 is a blank');
+  assert.deepEqual(run([['مته', '8', 5, 10, 6], ['مته', '9', 0, 99, 0]]), [['مته', 5, 10, 6]], 'an empty second code is the same product');
+  assert.equal(run([['مته', '8', 5, 10, 6], ['مته', '9', 3, 12, 7]]).length, 2, 'two stocked codes stay two products');
+});
+
+test('a person listed in both reports is added up; an identical line is not', () => {
+  const c = load();
+  const run = rows => plain(c._partyImportMergeDups(c._partyImportFromRows([['نام', 'مانده', 'تشخیص'], ...rows], { guess: true }))).filter(r => r.status === 'new').map(r => [r.debit, r.credit]);
+  assert.deepEqual(run([['علی', 500, 'بد'], ['علي .', 200, 'بس']]), [[300, 0]]);
+  assert.deepEqual(run([['علی', 500, 'بد'], ['علی', 500, 'بد']]), [[500, 0]]);
 });

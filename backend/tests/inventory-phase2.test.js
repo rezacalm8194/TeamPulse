@@ -26,7 +26,7 @@ function extract(source, name) {
 
 const STOCK = ['_stockQty', '_pkgTypeStockPatch', '_applyPkgTypeStockPatch', '_stockStatus', '_stockSummary', '_stockMoveId', '_stockToday',
   '_recordStockMove', '_stockParseQty', '_stockHint', '_stockHintHtml', '_stockImportOpening', '_importUsedTypeIds',
-  '_catalogImportUndoPlan', '_partyImportHeaderMap', '_partyImportRole', '_importCellText', '_partyImportSide', '_partyImportMoney', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'];
+  '_catalogImportUndoPlan', '_partyImportHeaderMap', '_partyImportRole', '_importCellText', '_importCleanName', '_partyImportReportRole', '_partyImportSide', '_partyImportMoney', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'];
 
 function stockContext(db) {
   const ctx = vm.createContext({ _db: db, fa: String, escapeHtml: String, _formatJalali: (...a) => a.join('/'), _todayJalali: () => [1405, 9, 29],
