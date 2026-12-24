@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-v5badaa4a6e';
+const CACHE = 'team-pulse-static-vf7850de4cc';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
@@ -11,7 +11,7 @@ const CORE_ASSETS = [
 ];
 
 // نشانی فایل‌های همین نسخه (scripts/bump-asset-version.js می‌نویسد). از نسخه قبل فقط همین‌ها نگه داشته می‌شود.
-const CURRENT_ASSETS = ['/app.js?v=tp5badaa4a6e','/app-ai.js?v=tpe5f35c5844','/app-allocations.js?v=tp3f5cba6756','/app-banksms.js?v=tpb1393db415','/app-extra.js?v=tpfe0cc4619d','/app-finance.js?v=tpb0b7f3fa36','/app-ltr.css?v=tp8f524c2a9e','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tp954d8568df','/app-suppliers.js?v=tpf7f2c150f2','/app-todos.js?v=tp31683fb1ee','/app.css?v=tpa95ddb81f7','/i18n-en.js?v=tp5da358abe2','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
+const CURRENT_ASSETS = ['/app.js?v=tpf7850de4cc','/app-ai.js?v=tpf388086f07','/app-allocations.js?v=tp3f5cba6756','/app-banksms.js?v=tpb1393db415','/app-extra.js?v=tp3bafc25e1f','/app-finance.js?v=tpb0b7f3fa36','/app-guide.js?v=tp7fcc7f89eb','/app-ltr.css?v=tp8f524c2a9e','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tp954d8568df','/app-suppliers.js?v=tped68f97f52','/app-todos.js?v=tp0496bd0fa2','/app.css?v=tpb1607ae8b8','/i18n-en.js?v=tp5a614e1b5c','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
 
 // فایلی که با انتشار تازه عوض نشده، از کش قبلی برداشته می‌شود تا گوشی دوباره دانلودش نکند.
 async function keepUnchangedAssets(oldKeys) {
@@ -129,7 +129,7 @@ async function staleWhileRevalidate(request) {
 }
 
 function isVersionedAppBundle(url) {
-  return url.pathname === '/app-allocations.js' || url.pathname === '/app-banksms.js' || url.pathname === '/app-ai.js' || url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/app-suppliers.js' || url.pathname === '/app-partylinks.js' || url.pathname === '/xlsx.full.min.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app-ltr.css' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
+  return url.pathname === '/app-allocations.js' || url.pathname === '/app-banksms.js' || url.pathname === '/app-ai.js' || url.pathname === '/app-guide.js' || url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/app-suppliers.js' || url.pathname === '/app-partylinks.js' || url.pathname === '/xlsx.full.min.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app-ltr.css' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
 }
 
 // manifest.share_target: the message is kept here and never goes to the server or into a URL.

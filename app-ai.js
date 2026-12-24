@@ -5,6 +5,7 @@ const AI_KINDS = [
   ['text', '💬', 'متن', 'هدف، عادت و پیام پیگیری'],
   ['image', '🖼', 'خواندن عکس', 'فاکتور از عکس'],
   ['voice', '🎙', 'تبدیل صدا به متن', 'ثبت مراجعه و کار با صدا'],
+  ['speech', '🔊', 'خواندن با صدا', 'خواندن جواب راهنما برای کاربر'],
 ];
 const AI_ERRORS = {
   invalid_base_url: 'نشانی پایه درست نیست. باید با https شروع شود؛ مثل https://api.avalai.ir/v1',
@@ -17,6 +18,8 @@ const AI_ERRORS = {
   provider_not_found: 'این سرویس دیگر وجود ندارد. صفحه را تازه کن.',
   provider_in_use: 'این سرویس برای یک کاربرد انتخاب شده. اول آنجا عوضش کن و ذخیره بزن.',
   route_provider_required: 'برای مدلی که نوشته‌ای سرویس را انتخاب کن.',
+  voice_required: 'برای این مدل نام یا شناسه گوینده را بنویس.',
+  invalid_voice: 'نام گوینده درست نیست؛ فقط حرف انگلیسی و عدد.',
   route_model_required: 'برای سرویسی که انتخاب کرده‌ای مدل را بنویس.',
   invalid_daily_limit: 'سقف روزانه باید بین ۱ و ۱٬۰۰۰ باشد.',
   invalid_monthly_limit: 'سقف ماهانه باید بین ۱ و ۱٬۰۰۰٬۰۰۰ باشد.',
@@ -109,6 +112,9 @@ function _aiSlotHtml(kind, slot, route) {
       <div class="form-group" style="margin:0"><label class="form-label" for="${id}-model">مدل</label>
         <input class="form-input" id="${id}-model" dir="ltr" autocomplete="off" list="${id}-list" value="${escapeHtml(route[prefix + 'model'])}" placeholder="جستجو یا نوشتن نام" oninput="_aiShowPrice('${kind}','${slot}')">
         <datalist id="${id}-list"></datalist></div>
+      ${kind === 'speech' ? `<div class="form-group" style="margin:0"><label class="form-label" for="${id}-voice">گوینده</label>
+        <input class="form-input" id="${id}-voice" dir="ltr" autocomplete="off" maxlength="60" list="${id}-voices" value="${escapeHtml(route[prefix + 'voice'] || '')}" placeholder="خالی = Kore برای Gemini">
+        <datalist id="${id}-voices">${['Kore', 'Aoede', 'Leda', 'Zephyr', 'Sulafat', 'Puck', 'Charon', 'Orus'].map(name => `<option value="${name}"></option>`).join('')}</datalist></div>` : ''}
       <button class="btn btn-ghost btn-sm" style="min-height:38px;justify-content:center;text-align:center;color:var(--accent2);border-color:var(--accent2)" onclick="_aiTest('${kind}','${slot}',this)">آزمایش اتصال</button>
     </div>
     <div id="${id}-note" role="status" style="font-size:11px;color:var(--text3);line-height:1.8;margin-top:4px;overflow-wrap:anywhere"></div>`;
@@ -145,7 +151,12 @@ function _aiRenderPanel() {
           <input class="form-input" id="ai-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.daily_per_user)}"></div>
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-monthly">سقف ماهانه کل (درخواست)</label>
           <input class="form-input" id="ai-monthly" type="text" inputmode="decimal" data-num min="1" max="1000000" value="${Number(s.monthly_total)}"></div>
+        <div class="form-group" style="margin:0"><label class="form-label" for="ai-guide-daily">سقف روزانه چت راهنما برای هر کاربر</label>
+          <input class="form-input" id="ai-guide-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.guide_daily_per_user)}"></div>
       </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="ai-guide-all"${s.guide_for_all ? ' checked' : ''}> چت راهنمای نرم‌افزار برای همه کاربران باز باشد</label>
+      <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:4px 0 0">با این تیک، حتی وقتی بالا «فقط مدیر سایت» است، همه می‌توانند از راهنما سؤال بپرسند. سؤال‌ها از سقف ماهانه کل کم می‌شوند.</p>
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:10px 0 0">این ماه: ${fa(u.requests)} از ${fa(s.monthly_total)} درخواست · امروز ${fa(u.today)} · ناموفق ${fa(u.failed)} · توکن ورودی ${fa(u.input_tokens)} و خروجی ${fa(u.output_tokens)}</p>
     </div>
     <div class="detail-section" style="margin-bottom:12px">
@@ -192,6 +203,7 @@ function _aiReadForm() {
     routes[kind] = {
       provider: val('ai-' + kind + '-main-provider'), model: val('ai-' + kind + '-main-model').trim(),
       backup_provider: val('ai-' + kind + '-backup-provider'), backup_model: val('ai-' + kind + '-backup-model').trim(),
+      ...(kind === 'speech' ? { voice: val('ai-speech-main-voice').trim(), backup_voice: val('ai-speech-backup-voice').trim() } : {}),
     };
   });
   _aiState.settings = {
@@ -199,6 +211,8 @@ function _aiReadForm() {
     audience: val('ai-audience'),
     daily_per_user: Number(val('ai-daily')),
     monthly_total: Number(val('ai-monthly')),
+    guide_for_all: document.getElementById('ai-guide-all').checked,
+    guide_daily_per_user: Number(val('ai-guide-daily')),
     routes,
   };
   return _aiState.settings;
@@ -216,7 +230,9 @@ function _aiSaveSettings(button) {
 function _aiModelFits(kind, model) {
   const voice = /transcri|whisper|scribe/i.test(model.id) || /transcription/i.test(model.mode);
   if (kind === 'voice') return voice;
-  return !voice && (!model.mode || /chat|responses|completion/i.test(model.mode));
+  const speech = /tts|eleven_|text-to-speech/i.test(model.id) || /audio_speech/i.test(model.mode);
+  if (kind === 'speech') return speech && !voice;
+  return !voice && !speech && (!model.mode || /chat|responses|completion/i.test(model.mode));
 }
 
 function _aiFillModels(kind, slot) {
@@ -267,10 +283,11 @@ function _aiTest(kind, slot, button) {
   return _aiBusy(button, async () => {
     _aiNote(kind, slot, 'در حال آزمایش…');
     try {
-      const r = await _aiRequest('/test', 'POST', { kind, provider, model });
+      const r = await _aiRequest('/test', 'POST', { kind, provider, model, ...(kind === 'speech' ? { voice: document.getElementById(id + '-voice').value.trim() } : {}) });
+      if (r.audio) new Audio(r.audio).play().catch(() => _aiNote(kind, slot, 'صدا آمد ولی مرورگر پخشش نکرد؛ دوباره بزن.', 'var(--red)'));
       const took = fa((r.ms / 1000).toFixed(1)) + ' ثانیه';
       // صدای آزمایشی سکوت است؛ متن خالی یعنی مدل درست کار کرده.
-      const said = kind === 'voice' ? 'مدل صدا پاسخ داد' : r.text ? 'پاسخ: ' + r.text.slice(0, 120) : 'پاسخ خالی بود؛ مدل دیگری را هم امتحان کن';
+      const said = kind === 'speech' ? 'نمونه صدا پخش می‌شود؛ تلفظ فارسی را گوش کن' : kind === 'voice' ? 'مدل صدا پاسخ داد' : r.text ? 'پاسخ: ' + r.text.slice(0, 120) : 'پاسخ خالی بود؛ مدل دیگری را هم امتحان کن';
       _aiNote(kind, slot, '✓ وصل شد · ' + took + ' · ' + said, 'var(--green)');
     } catch (error) {
       _aiNote(kind, slot, '✕ ' + error.message, 'var(--red)');
@@ -2381,7 +2398,7 @@ function _buildCustomerBriefPayload(studentId) {
   if (contacts.length) {
     lines.push('', 'آخرین سوابق ارتباط:');
     contacts.forEach(c => {
-      const cTypes = { call: 'تماس', meeting: 'جلسه', message: 'پیام' };
+      const cTypes = { call: 'تماس', meeting: 'جلسه', message: 'پیام', sale: 'فروش' };
       const dateLbl = typeof studentIsoJalali === 'function' ? studentIsoJalali(c.at) : String(c.at || '').slice(0, 10);
       lines.push(`- ${dateLbl} (${cTypes[c.type] || 'تماس'}): ${clean(c.result, 100)}${c.note ? ' — ' + clean(c.note, 140) : ''}`);
     });

@@ -4,6 +4,7 @@ const auth = require('../middleware/auth');
 const { logger } = require('../utils/logger');
 const { AiError, createAiService } = require('../utils/aiProviders');
 const { goalPlan } = require('../utils/aiGoalPlan');
+const { FEATURE: GUIDE_FEATURE, SPEECH_FEATURE, guideChat, guideSpeech } = require('../utils/aiGuide');
 const { todoSplit, visitNote } = require('../utils/aiVisitNote');
 const { customerMessage } = require('../utils/aiMessage');
 const { transcribe, voiceTest } = require('../utils/aiVoice');
@@ -67,7 +68,9 @@ router.post('/admin/try', handle(req => {
 }));
 
 // ── قابلیت‌های کاربران ──
-router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image'), voice: !!ai.available(req.user, 'voice') })));
+router.get('/status', auth, handle(req => ({ text: !!ai.available(req.user, 'text'), image: !!ai.available(req.user, 'image'), voice: !!ai.available(req.user, 'voice'), guide: !!ai.available(req.user, 'text', GUIDE_FEATURE), speech: !!ai.available(req.user, 'speech', SPEECH_FEATURE) })));
+router.post('/guide-speech', auth, handle(req => guideSpeech(ai, req.user, req.body)));
+router.post('/guide-chat', auth, handle(req => guideChat(ai, req.user, req.body)));
 router.post('/transcribe', auth, handle(req => transcribe(ai, req.user, req.body)));
 router.post('/admin/invoice-test', handle(req => jobs.start(req.user.id, invoicePhotoTest(ai, req.user, req.body || {}))));
 router.post('/admin/voice-test', handle(req => voiceTest(ai, req.user, req.body || {})));

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp5badaa4a6e';
+const TP_ASSET_V = 'tpf7850de4cc';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tpfe0cc4619d','app-finance.js':'tpb0b7f3fa36','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tpf7f2c150f2','app-todos.js':'tp31683fb1ee','app.css':'tpa95ddb81f7','i18n-en.js':'tp5da358abe2','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpf388086f07','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpb0b7f3fa36','app-guide.js':'tp7fcc7f89eb','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp0496bd0fa2','app.css':'tpb1607ae8b8','i18n-en.js':'tp5a614e1b5c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -129,7 +129,7 @@ function _tpPrefetchExtra() {
 
 // بخش‌هایی که هنوز باز نشده‌اند هم روی دستگاه بمانند تا بدون اینترنت باز شوند (فقط دریافت و نگه داشتن، نه اجرا).
 // بعد از هر نسخه یک بار؛ با «صرفه‌جویی داده» مرورگر انجام نمی‌شود.
-const TP_OFFLINE_CHUNKS = ['app-todos.js', 'app-finance.js', 'app-suppliers.js', 'app-sessions.js', 'app-allocations.js', 'app-ai.js', 'app-partylinks.js', 'app-banksms.js'];
+const TP_OFFLINE_CHUNKS = ['app-todos.js', 'app-finance.js', 'app-suppliers.js', 'app-sessions.js', 'app-allocations.js', 'app-ai.js', 'app-partylinks.js', 'app-banksms.js', 'app-guide.js'];
 async function _tpKeepChunksForOffline() {
   if (!navigator.serviceWorker?.controller || navigator.connection?.saveData || _tpBrowserOffline()) return;
   for (const file of TP_OFFLINE_CHUNKS) {
@@ -16146,6 +16146,7 @@ async function openNewPurchase(studentId, preset = {}) {
   window._npQuickAppliedIds = [];
 
   openModal(`🛍 ثبت خرید جدید — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+    <div id="np-customer-glance"></div>
     <div class="form-grid purchase-compact">
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
@@ -16193,6 +16194,7 @@ async function openNewPurchase(studentId, preset = {}) {
         <input class="form-input" id="np-note" placeholder="یادداشت این خرید..." value="${escapeHtml(note)}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${_purchaseSaleNoteFieldHtml()}
     </div>
   `, [
     { label: 'ثبت خرید', cls: 'btn-primary', action: `saveNewPurchase(${studentId}, ${reminderId})` },
@@ -16200,6 +16202,7 @@ async function openNewPurchase(studentId, preset = {}) {
   ]);
   initDatePickers();
   updateNewPurchaseSummary();
+  void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
 }
 
 async function saveNewPurchase(studentId, reminderId = 0) {
@@ -16246,7 +16249,8 @@ async function saveNewPurchase(studentId, reminderId = 0) {
   }
   const tomanIdx = services.findIndex(x => _isTomanCurrency(x.currency));
   const initialIdx = tomanIdx >= 0 ? tomanIdx : 0;
-  let reminderPkgId = 0;
+  const saleNote = document.getElementById('np-sale-note')?.value || '';
+  let reminderPkgId = 0, firstPkgId = null;
   for (let i = 0; i < services.length; i++) {
     const svc = services[i];
     const skipReminder = !!reminderId && i === reminderIndex;
@@ -16269,7 +16273,9 @@ async function saveNewPurchase(studentId, reminderId = 0) {
       skip_reminder: skipReminder,
     });
     if (skipReminder) reminderPkgId = res?.id;
+    firstPkgId ??= res?.id ?? null;
   }
+  _addCustomerSaleNote(studentId, saleNote, firstPkgId == null ? {} : { package_id: firstPkgId });
   if (reminderId) {
     const completed = await window.api.reminders.completePurchase({ id: reminderId, package_id: reminderPkgId, repeat_months, payment_due_date: paymentDueDate });
     if (!completed?.ok) {
@@ -42205,8 +42211,9 @@ function _customerGlanceData(studentId) {
     text: plain(row.note) || plain(row.title),
   }));
   if (canNotes) customerContactHistory(student).forEach(row => talks.push({
-    kind: 'contact', label: CONTACT_TYPES[row.type] || 'تماس', date: studentIsoJalali(row.at), at: row.at || '',
-    text: plain([row.result, row.note].filter(Boolean).join(' — ')),
+    kind: row.type === 'sale' ? 'sale' : 'contact', label: row.type === 'sale' ? _invoiceText('یادداشت فروش', 'Sale note') : CONTACT_TYPES[row.type] || 'تماس',
+    date: studentIsoJalali(row.at), at: row.at || '',
+    text: row.type === 'sale' ? plain(row.note, 300) : plain([row.result, row.note].filter(Boolean).join(' — ')),
   }));
   const rated = sessions.filter(row => _sessionRatingValue(row.rating))
     .sort((a, b) => _jalaliKey(b.date_jalali) - _jalaliKey(a.date_jalali))[0];
@@ -42236,17 +42243,21 @@ function _customerGlanceData(studentId) {
   };
 }
 
-// place: 'invoice' (با دکمه ＋)، 'detail'، 'prep' (باز؛ بقیه بخش‌ها را خود پنجره آمادگی دارد)
+// place: 'invoice' و 'purchase' (فرم‌های فروش، با دکمه ＋)، 'detail'، 'prep' (باز؛ بقیه بخش‌ها را خود پنجره آمادگی دارد)
 function customerGlanceHtml(studentId, place = 'detail', { loading = false, open = false, partial = false } = {}) {
   const data = _customerGlanceData(studentId);
   if (!data) return '';
   const t = _invoiceText;
   const prep = place === 'prep';
+  const selling = place === 'invoice' || place === 'purchase';
   const money = _teamCanSeeFinanceAmounts();
-  const talks = prep ? data.talks.filter(row => row.kind === 'contact') : data.talks;
+  const talks = prep ? data.talks.filter(row => row.kind !== 'session') : data.talks;
+  const shownTalks = talks.slice(0, 2);
+  const saleNote = talks.find(row => row.kind === 'sale');
+  if (saleNote && !shownTalks.includes(saleNote)) shownTalks.push(saleNote);
   const section = (title, body) => `<div class="cust-glance-sec"><b>${title}</b>${body}</div>`;
   const parts = [];
-  if (place === 'invoice' && data.pinned) parts.push(section(`📌 ${t('نکته مهم', 'Pinned note')}`, `<p>${escapeHtml(data.pinned)}</p>`));
+  if (selling && data.pinned) parts.push(section(`📌 ${t('نکته مهم', 'Pinned note')}`, `<p>${escapeHtml(data.pinned)}</p>`));
   if (data.buys.length) parts.push(section(`🛍 ${t('خریدهای آخر', 'Recent purchases')}`, data.buys.slice(0, 3).map(buy => {
     const total = buy.items.every(item => _moneyCurrency(item.currency) === _moneyCurrency(buy.items[0].currency))
       ? buy.items.reduce((sum, item) => sum + item.amount, 0) : 0;
@@ -42254,13 +42265,13 @@ function customerGlanceHtml(studentId, place = 'detail', { loading = false, open
     return `<div class="cust-glance-row"><small>${escapeHtml(_glanceAgo(buy.date))}${buy.date ? ` · ${escapeHtml(fa(DateService.disp(buy.date) || ''))}` : ''}${money && total ? ` · ${_moneyLabel(total, buy.items[0].currency)}` : ''}</small>
       <div class="cust-glance-items">${buy.items.slice(0, 4).map(item => {
         const label = escapeHtml(item.label) + (Number(item.quantity) !== 1 ? ` × ${_invoiceQuantityInput(item.quantity)}` : '');
-        const sellable = place === 'invoice' && (_db.package_types || []).some(type => String(type.id) === String(item.type_id));
+        const sellable = selling && (_db.package_types || []).some(type => String(type.id) === String(item.type_id));
         return sellable
-          ? `<button type="button" class="btn btn-ghost btn-sm" onclick="addInvoiceGlanceItem(${escapeAttr(String(item.type_id))})" aria-label="${escapeHtml(`${t('افزودن به فاکتور', 'Add to invoice')}: ${item.label}`)}">＋ ${label}</button>`
+          ? `<button type="button" class="btn btn-ghost btn-sm" onclick="${place === 'purchase' ? 'addPurchaseGlanceItem' : 'addInvoiceGlanceItem'}(${escapeAttr(String(item.type_id))})" aria-label="${escapeHtml(`${place === 'purchase' ? t('افزودن به این خرید', 'Add to this purchase') : t('افزودن به فاکتور', 'Add to invoice')}: ${item.label}`)}">＋ ${label}</button>`
           : `<span>${label}</span>`;
       }).join('')}${more > 0 ? `<span>${t(`و ${fmt(more)} قلم دیگر`, `and ${fmt(more)} more`)}</span>` : ''}</div></div>`;
   }).join('')));
-  if (talks.length) parts.push(section(`💬 ${prep ? t('آخرین تماس و پیام', 'Recent contacts') : t('صحبت‌های آخر', 'Recent conversations')}`, talks.slice(0, 2).map(row =>
+  if (talks.length) parts.push(section(`💬 ${prep ? t('آخرین تماس و پیام', 'Recent contacts') : t('صحبت‌های آخر', 'Recent conversations')}`, shownTalks.map(row =>
     `<div class="cust-glance-row"><small>${escapeHtml(row.label)} · ${escapeHtml(_glanceAgo(row.date))}</small>${row.text ? `<p>${escapeHtml(row.text)}</p>` : ''}</div>`).join('')));
   if (!prep && data.promises.length) parts.push(section(`⏳ ${t('قول‌های باز', 'Open promises')}`, data.promises.slice(0, 3).map(row => {
     const late = _jalaliKey(row.due) > 0 && _jalaliKey(row.due) < _jalaliToday();
@@ -42276,7 +42287,7 @@ function customerGlanceHtml(studentId, place = 'detail', { loading = false, open
   if (data.buys.length) line.push(`${t('آخرین خرید', 'Last purchase')}: ${[_glanceAgo(data.buys[0].date), excerpt(data.buys[0].items[0].label, 40)].filter(Boolean).join(t('، ', ', '))}`);
   if (talks.length) line.push(`${t('آخرین صحبت', 'Last conversation')}: ${_glanceAgo(talks[0].date)}`);
   if (!line.length && !hasParts) {
-    if (!loading && place !== 'invoice') return '';
+    if (!loading && !selling) return '';
     return `<div class="cust-glance is-empty">${partial ? partialNote : loading ? t('🕘 در حال آوردن سابقه…', '🕘 Loading history…') : t('🕘 هنوز خرید یا صحبتی با این مشتری ثبت نشده', '🕘 No purchase or conversation recorded yet')}</div>`;
   }
   return `<details class="cust-glance"${open ? ' open' : ''}><summary>🕘 ${escapeHtml(line.join(' · ') || t('سابقه این مشتری', 'Customer history'))}</summary><div class="cust-glance-body">${parts.join('')}</div></details>`;
@@ -42299,6 +42310,18 @@ async function _fillCustomerGlance(box, studentId, place) {
   const html = customerGlanceHtml(sid, place, { partial, open: !!box.querySelector('details')?.open });
   box.innerHTML = html;
   if (focused) box.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+// در فرم «خرید جدید» همان کالا را تیک می‌زند؛ اگر تیک دارد، تعدادش یکی بیشتر می‌شود. قیمت، قیمت امروز فهرست است.
+function addPurchaseGlanceItem(typeId) {
+  const row = [...document.querySelectorAll('#np-svc-list .np-svc-row')].find(el => el.dataset.typeId === String(typeId));
+  if (!row) return;
+  const quantity = row.querySelector('.np-svc-qty');
+  if (row.querySelector('.np-svc-cb').checked) quantity.value = String((Number(enDigits(quantity.value)) || 0) + 1);
+  else setNewPurchaseServiceChecked(typeId, true);
+  row.style.display = '';
+  updateNewPurchaseSummary();
+  showToast(`${row.dataset.label} × ${fa(enDigits(quantity.value))} ✓`, 'success');
 }
 
 function addInvoiceGlanceItem(typeId) {
@@ -43372,6 +43395,7 @@ async function saveInvoiceForm(action) {
     const result = await _requestInvoiceAction(action, draft);
     _clearOpenInvDraft();
     await _acceptInvoiceAction(result);
+    window._invoiceJustFinal = result.invoice.status === 'final' ? result.invoice.id : null;
     await openInvoiceDetail(result.invoice.id);
   } catch (error) {
     _markInvDraftSent(false);
@@ -43409,6 +43433,68 @@ function openInvoiceReceipt(id) {
   }
 }
 
+// ── یادداشت بعد از فروش (۱۴۰۵/۱۰/۰۳) ─────────────────────────────────────────
+// «برای دفعه بعد چه یادمان بماند؟» یک ردیف معمولی سابقه ارتباط مشتری است (type: 'sale')، نه بخشی از فاکتور؛
+// پس در چاپ و اشتراک فاکتور نمی‌آید و فاکتور قطعی هم عوض نمی‌شود.
+function _invoiceSaleNote(invoice) {
+  const student = (_db.students || []).find(row => String(row.id) === String(invoice?.student_id));
+  return student ? customerContactHistory(student).find(row => row.type === 'sale' && row.invoice_id === invoice.id) || null : null;
+}
+
+// یک ردیف به سابقه ارتباط مشتری اضافه می‌کند؛ ref می‌گوید یادداشت برای کدام فاکتور یا خرید است.
+function _addCustomerSaleNote(studentId, text, ref = {}) {
+  const note = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const student = (_db.students || []).find(row => String(row.id) === String(studentId));
+  if (!note || !student || !_teamCanWriteOwnerStudents()) return false;
+  const now = new Date().toISOString();
+  student.contact_history = [{ type: 'sale', result: 'یادداشت فروش', note, at: now, actor: _teamEmail(), ...ref }, ...customerContactHistory(student)];
+  student.last_activity_at = now;
+  student.updated_at = now;
+  _queueStudentRow(student);
+  _save(true, { urgent: true });
+  return true;
+}
+
+// فرم «خرید جدید» بعد از ثبت بسته می‌شود؛ پس همین سؤال یک خط بسته داخل خود فرم است.
+function _purchaseSaleNoteFieldHtml() {
+  if (!_teamCanWriteOwnerStudents()) return '';
+  const t = _invoiceText;
+  return `<details class="form-group full np-sale-note"><summary>📝 ${t('برای دفعه بعد چه یادمان بماند؟ (اختیاری)', 'Anything to remember for next time? (optional)')}</summary>
+    <div class="tp-voice-field"><textarea class="form-textarea" id="np-sale-note" data-voice rows="2" maxlength="300" aria-label="${t('برای دفعه بعد', 'For next time')}" placeholder="${t('مثلاً: رنگ روشن دوست دارد؛ برای تولد دخترش دنبال هدیه بود', 'e.g. prefers light colours; was looking for a birthday gift')}"></textarea></div>
+    <span class="tp-field-hint">${t('در سابقه مشتری می‌ماند و دفعه بعد در فاکتورش می‌آید؛ مشتری آن را نمی‌بیند', 'Kept in the customer history and shown on the next invoice; the customer never sees it')}</span>
+  </details>`;
+}
+
+function _invoiceSaleNoteHtml(invoice) {
+  if (invoice?.status !== 'final' || !_teamCanWriteOwnerStudents()) return '';
+  if (!(_db.students || []).some(row => String(row.id) === String(invoice.student_id))) return '';
+  const t = _invoiceText;
+  const saved = _invoiceSaleNote(invoice);
+  if (saved) return `<div class="invoice-sale-note is-saved">📝 ${t('برای دفعه بعد', 'For next time')}: ${escapeHtml(saved.note)}</div>`;
+  if (window._invoiceJustFinal !== invoice.id) return '';
+  return `<div class="invoice-sale-note" id="invoice-sale-note">
+    <label class="form-label" for="invoice-sale-note-text">📝 ${t('برای دفعه بعد چه یادمان بماند؟ (اختیاری)', 'Anything to remember for next time? (optional)')}</label>
+    <div class="tp-voice-field"><textarea class="form-textarea" id="invoice-sale-note-text" data-voice rows="2" maxlength="300" placeholder="${t('مثلاً: رنگ روشن دوست دارد؛ برای تولد دخترش دنبال هدیه بود', 'e.g. prefers light colours; was looking for a birthday gift')}"></textarea></div>
+    <button type="button" class="btn btn-primary btn-sm" onclick="saveInvoiceSaleNote('${invoice.id}')">${t('ثبت یادداشت', 'Save note')}</button>
+    <small>${t('فقط شما و همکارانتان می‌بینید؛ روی فاکتور چاپ نمی‌شود.', 'Only your team sees this; it is not printed on the invoice.')}</small>
+  </div>`;
+}
+
+function saveInvoiceSaleNote(id) {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  const input = document.getElementById('invoice-sale-note-text');
+  if (!input || invoice?.status !== 'final' || !_teamCanWriteOwnerStudents()) return;
+  const note = input.value.replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!note) { input.focus(); return; }
+  const student = (_db.students || []).find(row => String(row.id) === String(invoice.student_id));
+  if (!student) return showToast(_invoiceText('این مشتری پیدا نشد', 'Customer not found'), 'error');
+  if (!_invoiceSaleNote(invoice)) _addCustomerSaleNote(student.id, note, { invoice_id: id });
+  window._invoiceJustFinal = null;
+  const box = document.getElementById('invoice-sale-note');
+  if (box) box.outerHTML = _invoiceSaleNoteHtml(invoice);
+  showToast(_invoiceText('یادداشت ثبت شد ✓ دفعه بعد در فاکتور همین مشتری می‌آید', 'Note saved ✓ It will show on this customer’s next invoice'), 'success');
+}
+
 async function openInvoiceDetail(id) {
   if (!_moduleEnabled('invoices') || !/^[\w-]+$/.test(id)) return;
   let invoice = (_db.invoices || []).find(row => row.id === id);
@@ -43441,6 +43527,7 @@ async function openInvoiceDetail(id) {
   openModal(_invoiceDocumentLabel(invoice), `
     <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'} · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali) || '—'}</p>
+    ${_invoiceSaleNoteHtml(invoice)}
     ${(invoice.lines || []).map(row => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
       <span>${_moneyLabel(row.gross ?? invoiceLineGross(row.quantity, row.unit_price, row.unit), invoice.currency)}</span></div>`).join('')}
