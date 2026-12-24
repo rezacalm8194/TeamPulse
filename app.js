@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp5560ac3e4d';
+const TP_ASSET_V = 'tp4add8ca780';
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
 window._tpChunkPromise = Object.create(null);
@@ -3054,6 +3054,7 @@ async function _idbDeleteDatabaseSnapshot(key) {
 
 function _queueIndexedDBSnapshot(key, data, source = 'shadow-write') {
   const normalizedKey = String(key || DB_KEY);
+  if (window._tpDroppedDBKey === normalizedKey) return; // دسترسی برداشته شده؛ دوباره روی دستگاه نوشته نشود
   // Clone later in IndexedDB write. Cloning the whole workspace here blocks
   // Android taps (especially todo ticks) for hundreds of milliseconds.
   _tpIdbPendingSnapshots.set(normalizedKey, { data, source });
@@ -3307,6 +3308,7 @@ async function _loadPrimaryDatabase() {
 }
 
 function _persistDatabaseSnapshot(key, data) {
+  if (window._tpDroppedDBKey && window._tpDroppedDBKey === String(key || '')) return true;
   _tpCloseDoneNotificationsSoon();
   if (typeof _invalidateQuickTodoSchedule === 'function') _invalidateQuickTodoSchedule();
   _queueIndexedDBSnapshot(key, data, String(key || '').startsWith('tp_impersonate_') ? 'impersonation-memory-shadow' : 'local-shadow');
@@ -11897,7 +11899,41 @@ async function _tpOpenMyPageIfNeeded() {
     await renderPage();
   } catch (e) {}
 }
-async function _ensureTeamAccessOwner() {
+// سرور صریح گفت دسترسی برداشته شده: داده آن مجموعه از این دستگاه پاک می‌شود و کارمند به حساب خودش برمی‌گردد.
+function _teamAccessRevoked(session, live) {
+  const key = _teamSessionStorageKey(session);
+  const enc = encodeURIComponent(key);
+  const name = session.businessName || session.ownerName || '';
+  window._tpDroppedDBKey = key;
+  clearTimeout(_tpIdbWriteTimers.get(key));
+  _tpIdbPendingSnapshots.delete(key);
+  try {
+    localStorage.removeItem(TEAM_ACCESS_SESSION_KEY);
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && (k.endsWith(key) || k.endsWith(enc))) localStorage.removeItem(k);
+    }
+    sessionStorage.setItem('tp_team_revoked', name || 'این مجموعه');
+  } catch (e) {}
+  const wiped = _idbDeleteDatabaseSnapshot(key).catch(() => {});
+  if (!live) return;
+  window._leavingTeamAccess = true;
+  _tpStopServerLoops();
+  location.hash = '';
+  void Promise.race([wiped, new Promise(resolve => setTimeout(resolve, 1500))]).then(() => location.reload());
+}
+function _teamAnnounceRevoked() {
+  let name = '';
+  try { name = sessionStorage.getItem('tp_team_revoked') || ''; sessionStorage.removeItem('tp_team_revoked'); } catch (e) {}
+  if (name) setTimeout(() => tpAlert(`دسترسی تو به «${name}» برداشته شده است. اطلاعات آن از این دستگاه پاک شد و تغییری که هنوز فرستاده نشده بود ثبت نشد. اگر اشتباه است، از مدیر لینک دعوت تازه بگیر.`), 1200);
+}
+// سرور یک درخواست را با ۴۰۳ رد کرد؛ شاید فقط اجازه همان کار نبوده. یک بار در دقیقه خود دسترسی پرسیده می‌شود.
+function _teamCheckStillAllowed() {
+  if (!_teamAccessSession() || Date.now() - Number(window._tpTeamAccessCheckedAt || 0) < 60000) return;
+  window._tpTeamAccessCheckedAt = Date.now();
+  void _ensureTeamAccessOwner({ live: true });
+}
+async function _ensureTeamAccessOwner({ live = false } = {}) {
   const session = _teamAccessSession();
   if (!session) return null;
 
@@ -11930,6 +11966,10 @@ async function _ensureTeamAccessOwner() {
         instructionFolders: session.instructionFolders || []
       })
     });
+    if (res.status === 403 && (await res.clone().json().catch(() => null))?.error === 'team access not allowed') {
+      _teamAccessRevoked(session, live);
+      return null;
+    }
     if (!res.ok) throw new Error('resolve failed');
     const resolved = await res.json();
     const next = {
@@ -19188,6 +19228,9 @@ async function _deleteTeamMember(id) {
   if (!await tpConfirm(`دسترسی ${member.email} حذف شود؟`)) return;
   _db.team_members = (_db.team_members || []).filter(m => m.id !== id);
   _db.team_invites = (_db.team_invites || []).filter(m => m.id !== id);
+  // بدون نشانه حذف، پاک شدن آخرین هم‌تیمی به سرور نمی‌رسید (فهرست خالی «بارگذاری‌نشده» حساب می‌شود).
+  _recordDeletedItems('team_members', id);
+  _recordDeletedItems('team_invites', id);
   _save();
   const grantRes = await _deleteTeamGrant(member);
   _refreshTeamAccessView();
@@ -27963,7 +28006,7 @@ async function _tpResumeOfflineSession() {
     window._tpAuthInvalid = false;
     window._initialServerLoadPending = true;
     try {
-      if (_teamAccessSession()) await _ensureTeamAccessOwner();
+      if (_teamAccessSession() && !await _ensureTeamAccessOwner({ live: true })) return;
       await _loadFromServer();
       await _pollServerStatus();
     } catch (e) { console.warn('[TeamPulse] resume after offline failed:', e?.message || e); }
@@ -29977,6 +30020,7 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
           return res;
         }
         if (res.status === 403) {
+          if (teamSession) _teamCheckStillAllowed();
           if (teamSession && (operation === 'complete' || operation === 'reopen' || operation === 'delete')) {
             _armTodoDeltaConflictBackoff(3000);
             _markServerSyncPending('todo-delta-save', {
@@ -30595,6 +30639,7 @@ async function _syncToServerOnce(conflictAttempt = 0, todoCollisionAttempt = 0) 
       }
       if (teamSession) window._teamLastOwnerDataSavedAt = _db._lastSaved || Date.now();
     }
+    if (res && res.status === 403 && teamSession) _teamCheckStillAllowed();
     if (res && res.status === 403 && teamSession && !window._teamSyncForbiddenWarned) {
       window._teamSyncForbiddenWarned = true;
       showToast('دسترسی هم‌تیمی برای ذخیره روی حساب اصلی تأیید نشد', 'error');
@@ -30876,6 +30921,7 @@ async function _loadFromServerImpl({ lightweightRebase = false, skipLocalSnapsho
       window._rateLimitedUntil = Date.now() + 2 * 60 * 1000;
       return false;
     }
+    if (res.status === 403 && teamSession) _teamCheckStillAllowed();
     if (res.status === 403 && teamSession && !window._teamLoadForbiddenWarned) {
       window._teamLoadForbiddenWarned = true;
       showToast('دسترسی هم‌تیمی به حساب اصلی تأیید نشد؛ لینک دعوت را دوباره باز کن', 'error');
@@ -33155,6 +33201,7 @@ async function _authOnSuccess() {
     await _ensureTeamAccessOwner();
   }
   window._activeDBKey = _teamActiveDBKey();
+  _teamAnnounceRevoked();
   await _loadPrimaryDatabase();
   // init() can render the todo list and schedule a save. Keep that save local
   // until the authoritative server etag has been refreshed below.
