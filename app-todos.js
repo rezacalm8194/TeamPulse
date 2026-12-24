@@ -7983,18 +7983,27 @@ function _quickTodoScheduleFieldKind(field) {
 function _todoFormMaybeDuration(field) {
   if (!field || field.is_duration === false || field.type === 'date' || field.type === 'time' || _quickTodoScheduleFieldKind(field)) return false;
   const label = _todoFormPlainLabel(field);
-  return !_TODO_FORM_NOT_WORK_TIME.test(label) && /(?:^| )زمان (?:انجام|اجرا|لازم|مورد نیاز|کار|سرویس|خدمت|خدمات)(?: |\(|$)/.test(label);
+  return !_TODO_FORM_NOT_WORK_TIME.test(label) && !/قیمت|مبلغ|سن|تعداد|شماره|فاصله|تماس/.test(label)
+    && /(?:^| )(?:زمان|تایم|بازه|بازده|ساعت کار|ساعت انجام|چند ساعت|چند دقیقه|دقیقه)(?: |\(|$)|\b(?:time|minutes?|hours?|length)\b/i.test(label);
+}
+// «یه ساعت»، «60 min»، «1 hour»، «۶۰ دقه»، «سه ربع» → شکلی که بقیه‌ی کد می‌فهمد
+function _todoFormDurationText(value) {
+  return _normalizeQuickTodoText(String(value || '').replace(/٫/g, '.')
+    .replace(/(^|\s)یه(?=\s*ساعت)/g, '$1یک').replace(/^\s*ساعت\s*و\s*نیم/, 'یک ساعت و نیم')
+    .replace(/سه\s*ربع(?:\s*ساعت)?/g, '45 دقیقه').replace(/(^|\s)(?:یک |یه )?ربع\s*ساعت/g, (_, p) => p + '15 دقیقه')
+    .replace(/([\d۰-۹])\s*(?:hours?|hrs?|h)(?![a-z])/gi, '$1 ساعت')
+    .replace(/([\d۰-۹])\s*(?:minutes?|mins?|m|دقه|دق|د)(?![a-z\p{L}])/giu, '$1 دقیقه'));
 }
 function _todoFormFieldMinutes(field, value) {
   if (_quickTodoScheduleFieldKind(field) === 'duration') return _todoFormDurationValue(value, field.label);
   if (!_todoFormMaybeDuration(field)) return 0;
-  const s = _normalizeQuickTodoText(value);
+  const s = _todoFormDurationText(value);
   const clear = /\d\s*(?:ساعت|دقیقه)/.test(s) || (/^\d+$/.test(s) && Number(s) > 24);
   return clear ? _todoFormDurationValue(value, field.label) : 0;
 }
 // متن فیلد «مدت» فرم → دقیقه: «یک ساعت»، «۱ ساعت و نیم»، «90»، «1:30». عدد تنهای کمتر از ۵ یعنی ساعت. نامفهوم = 0
 function _todoFormDurationValue(value, label) {
-  const s = _normalizeQuickTodoText(String(value || '').replace(/٫/g, '.')).replace(/(\d)\/(\d)/g, '$1.$2');
+  const s = _todoFormDurationText(value).replace(/(\d)\/(\d)/g, '$1.$2');
   if (!s) return 0;
   let min = 0;
   // «۱۴ تا ۱۵:۳۰» در فیلد بازه زمانی (نه «۱ تا ۲ ساعت»)
@@ -13143,9 +13152,28 @@ function _tpQuickFormInput(ev) {
   clearTimeout(_tpQuickFormTimer);
   _tpQuickFormTimer = setTimeout(() => _updateQuickTodoPreview(), 250);
 }
+// زیر فرم: مدتی که از فرم فهمیده شد، پیش از ذخیره دیده شود (قبلاً نامفهوم بی‌صدا ۳۰ دقیقه می‌شد)
+function _todoFormDurationNote(box) {
+  let note = document.getElementById('tp-ff-duration-note');
+  const form = window._todoFormDraft?.form;
+  const values = form ? _todoFormReadDom().values : {};
+  const filled = form ? form.fields.filter(f => values[f.id] && (_quickTodoScheduleFieldKind(f) === 'duration' || _todoFormMaybeDuration(f))) : [];
+  const min = filled.map(f => _todoFormFieldMinutes(f, values[f.id])).find(Boolean) || 0;
+  const unclear = !min && filled.find(f => _quickTodoScheduleFieldKind(f) === 'duration');
+  if (!min && !unclear) { if (note) note.remove(); return; }
+  if (!note) {
+    note = document.createElement('div');
+    note.id = 'tp-ff-duration-note';
+    note.style.cssText = 'margin-top:6px;font-size:12px;line-height:1.8';
+    box.parentNode.insertBefore(note, box.nextSibling);
+  }
+  note.style.color = min ? 'var(--text2)' : 'var(--red)';
+  note.textContent = min ? '⏱ مدت کار: ' + _todoDurationLabel(min) : '⏱ مدت کار فهمیده نشد؛ مثلاً بنویس: ۶۰ دقیقه';
+}
 function _tpQuickFormMarkMissing() {
   const box = document.getElementById('todo-form-fields');
   if (!box) return;
+  _todoFormDurationNote(box);
   const d = window._todoFormDraft;
   const fields = (d && d.form && d.form.fields) || [];
   const active = window._tpFormTouched || String(document.getElementById('todo-quick')?.value || '').trim();

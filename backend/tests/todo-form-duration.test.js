@@ -149,3 +149,14 @@ test('the choice is kept in the form copy of each task and reaches older tasks o
   assert.equal(old.fields[0].is_duration, true);
   assert.equal('is_duration' in old.fields[1], false);
 });
+
+test('spoken Persian, English units and «تایم» are understood; prices and ages are not', () => {
+  const { c } = load();
+  const cases = { 'یه ساعت': 60, 'یه ساعت و نیم': 90, 'ساعت و نیم': 90, '60 min': 60, '60min': 60, '۶۰ min': 60, '1 hour': 60, '2 hours': 120, '1.5 h': 90, '90 minutes': 90, '۶۰ دقه': 60, '60 د': 60, 'سه ربع': 45, 'یک ربع ساعت': 15, '3 ماه': 0, '2 دست': 0 };
+  for (const [text, min] of Object.entries(cases)) assert.equal(c._todoFormDurationValue(text, 'مدت'), min, text);
+  const f = label => ({ label, type: 'text' });
+  for (const l of ['تایم', 'تایم کار', 'زمان', 'بازه انجام کار', 'Work time', 'زمان (دقیقه)']) assert.equal(c._todoFormFieldMinutes(f(l), '60'), 60, l);
+  for (const l of ['بازه قیمت', 'بازه سنی', 'زمان تحویل', 'نام', 'تعداد']) assert.equal(c._todoFormFieldMinutes(f(l), '60'), 0, l);
+  assert.equal(c._todoFormFieldMinutes(f('تایم'), '14'), 0);
+  assert.equal(c._todoFormFieldMinutes(f('تایم'), 'ساعت 14'), 0);
+});
