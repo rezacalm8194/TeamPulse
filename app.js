@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpcfd00c1ad0';
+const TP_ASSET_V = 'tp709bbebd59';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp8977320bed','app-finance.js':'tpec015123c7','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tp60db338fb2','app-todos.js':'tp31683fb1ee','app.css':'tpc18fb70e07','i18n-en.js':'tp3ad06ee083','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpe5f35c5844','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp8977320bed','app-finance.js':'tpb0b7f3fa36','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tpa021756460','app-suppliers.js':'tp60db338fb2','app-todos.js':'tp31683fb1ee','app.css':'tpedddf01632','i18n-en.js':'tp0ff0c7fc73','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2089,7 +2089,7 @@ function _partyImportFromRows(rows, opts = {}) {
     if (nk && !byName.has(nk)) byName.set(nk, s);
   }
   const secondByName = new Map();
-  if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || ''))) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
+  if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || '')) === (opts.second.slot !== '1')) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
   const seen = new Set();
   const unit = opts.rial ? 10 : 1;
@@ -2114,7 +2114,7 @@ function _partyImportFromRows(rows, opts = {}) {
     const full = [name, lname].filter(Boolean).join(' ');
     const pk = phoneKey(phone);
     const found = (pk.length >= 7 && byPhone.get(pk)) || byName.get(nameKey(full)) || null;
-    // نرم‌افزار دوم: کسی که قبلاً از همان نرم‌افزار جدا ساخته شده اول است؛ وگرنه کاربر می‌تواند هم‌نام را جدا کند.
+    // دو نرم‌افزار: کسی که قبلاً از همین نرم‌افزار ساخته شده اول است؛ وگرنه کاربر می‌تواند هم‌نام را جدا کند.
     const mine = opts.second && found ? secondByName.get(nameKey(full)) || null : null;
     const apart = !!(opts.second && found && !mine && opts.second.apart?.get(idx + 1));
     const ex = mine || (apart ? null : found);

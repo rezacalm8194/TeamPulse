@@ -1690,6 +1690,12 @@ function _svcImportHeaderMap(row) {
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
     if (hit) map[hit[0]] = i;
   });
+  // گزارش دوره‌ای (مثل «مرور» سپیدار) چند ستون موجودی دارد؛ موجودی امروز همان پایان دوره است.
+  if (map.stock >= 0) {
+    const stocks = cells.map((c, i) => [c, i]).filter(([c]) => c && rules.find(([, test]) => test(c))?.[0] === 'stock');
+    const best = stocks.find(([c]) => /(پایان|فعلی|نهایی|جاری)/.test(c)) || stocks.find(([c]) => !/(اول|ابتدا)/.test(c));
+    if (best) map.stock = best[1];
+  }
   if (map.barcode >= 0 && map.sku < 0) map.sku = map.barcode;
   return map.name >= 0 ? map : null;
 }
@@ -1811,7 +1817,9 @@ function _importNamesAlike(a, b) {
 
 // کد ۱۰۱ در دو نرم‌افزار می‌تواند دو کالای متفاوت باشد: نام همخوان نبود، کالای جدا با کد «2-101» ساخته می‌شود.
 // apart: انتخاب دستی کاربر برای هر ردیف (true = جداست، false = همان است).
-function _svcImportSecondSource(rows, types, apart = new Map()) {
+function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
+  const byId = new Map((types || []).map(t => [String(t.id), t]));
+  const foreign = id => _importSourceOf(byId.get(String(id))?.import_batch) !== slot;
   const bySku = new Map((types || []).filter(t => t?.sku).map(t => [String(t.sku).toLowerCase(), t]));
   const names = new Set((types || []).map(t => _serviceMergeKey(t.label)));
   const seen = new Set();
@@ -1819,15 +1827,16 @@ function _svcImportSecondSource(rows, types, apart = new Map()) {
     existingUnit: ex.unit || '', existingUnitLabel: ex.unit_label || '', existingKind: ex.item_kind || '', existingSku: ex.sku || '', existingCategory: ex.category || '' });
   for (const r of rows || []) {
     if (r.status === 'invalid') continue;
-    const mine = r.sku ? bySku.get('2-' + r.sku.toLowerCase()) : null;
+    const mine = r.sku ? bySku.get(slot + '-' + r.sku.toLowerCase()) : null;
     if (mine) link(r, mine, 'sku');
+    else if (r.existingId != null && !foreign(r.existingId)) r.status = 'exists';
     else if (r.existingId != null) {
       r.linked = true;
       const sameName = r.nameKey && r.nameKey === _serviceMergeKey(r.existingLabel);
       r.apart = apart.has(r.row) ? apart.get(r.row) : !sameName && !_importNamesAlike(r.label, r.existingLabel);
       if (r.apart) {
-        if (r.sku && bySku.has(r.sku.toLowerCase())) r.sku = '2-' + r.sku;
-        if (names.has(r.nameKey)) { r.label = r.label.slice(0, 112) + ' (۲)'; r.nameKey = _serviceMergeKey(r.label); }
+        if (r.sku && bySku.has(r.sku.toLowerCase())) r.sku = slot + '-' + r.sku;
+        if (names.has(r.nameKey)) { r.label = r.label.slice(0, 112) + (slot === '2' ? ' (۲)' : ' (۱)'); r.nameKey = _serviceMergeKey(r.label); }
         Object.assign(r, { status: 'new', matchedBy: '', existingId: null, existingPrice: 0, existingKind: '', existingSku: '', existingCategory: '' });
       } else r.status = 'exists';
     } else r.status = 'new';
@@ -2279,6 +2288,7 @@ async function applyServicesImport() {
     _importDoneToast(parts.join(' · ') || 'تغییری لازم نبود', sent);
     _svcImportRows = [];
     _svcImportRaw = [];
+    if (window._tpMigSource === '1') window._tpMigSource = '';
     if (window._tpMigWizardOpen) return openMigrationWizardModal();
     if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && (_suppliersTab === 'catalog' || _suppliersTab === 'stock') && typeof renderSuppliers === 'function') {
       closeModal();
@@ -6145,11 +6155,12 @@ function _importHasPrior(kind) {
     : (_db.package_types || []).some(t => t?.import_batch) || (_db.stock_moves || []).some(m => m?.ref_type === 'excel_import');
 }
 function _importSource(kind) {
-  return (kind === 'party' || window._tpMigWizardOpen) && _importHasPrior(kind) ? window._tpMigSource || '' : '';
+  if (kind !== 'party' && !window._tpMigWizardOpen) return '';
+  return window._tpMigSource === '2' || _importHasPrior(kind) ? window._tpMigSource || '' : '';
 }
 const _importLinkedRows = kind => _importListRows(kind).filter(r => r.linked && r.status === 'exists');
 function _importNeedsStockMode() {
-  return _importSource('catalog') === '2' && !_svcImportFile?.stockMode && _importLinkedRows('catalog').some(r => r.stock);
+  return !!_importSource('catalog') && !_svcImportFile?.stockMode && _importLinkedRows('catalog').some(r => r.stock);
 }
 
 function _importSourceHtml(kind) {
@@ -6160,19 +6171,127 @@ function _importSourceHtml(kind) {
   const shared = _importLinkedRows(kind).length;
   const what = kind === 'party' ? 'نفر' : 'کالا';
   const apart = _importListRows(kind).filter(r => r.linked && r.apart && r.status !== 'dup').length;
-  const info = source === '1' ? (kind === 'party' ? 'کسی که مانده‌اش قبلاً وارد شده، دوباره ثبت نمی‌شود.' : 'موجودی کالاهای قبلی با عدد همین فایل تطبیق داده می‌شود.')
-    : source === '2' ? `${fa(shared)} ${what} در هر دو نرم‌افزار هست${kind === 'party' ? ' و مانده‌هایشان جمع می‌شود' : ''}.${apart ? ` ${fa(apart)} مورد مشابه، جدا حساب شد.` : ''} با دکمه «🔗 مشترک» نگاهشان کن.`
+  const info = source === '1' && !shared && !apart ? (kind === 'party' ? 'کسی که مانده‌اش قبلاً وارد شده، دوباره ثبت نمی‌شود.' : 'موجودی کالاهای قبلی با عدد همین فایل تطبیق داده می‌شود.')
+    : source ? `${fa(shared)} ${what} در هر دو نرم‌افزار هست${kind === 'party' ? ' و مانده‌هایشان جمع می‌شود' : ''}.${apart ? ` ${fa(apart)} مورد مشابه، جدا حساب شد.` : ''} با دکمه «🔗 مشترک» نگاهشان کن.`
       : 'بعضی ردیف‌ها از قبل در تیم‌پالس هستند. تا انتخاب نکنی، ثبت نمی‌شود.';
-  const stock = kind === 'catalog' && source === '2' && _importLinkedRows(kind).some(r => r.stock) ? `<div class="import-money${_svcImportFile?.stockMode ? '' : ' is-missing'}" role="group" aria-label="موجودی کالای مشترک">
+  const stock = kind === 'catalog' && source && _importLinkedRows(kind).some(r => r.stock) ? `<div class="import-money${_svcImportFile?.stockMode ? '' : ' is-missing'}" role="group" aria-label="موجودی کالای مشترک">
       <b>موجودی کالاهای مشترک چه شود؟</b>
       ${chip(_svcImportFile?.stockMode === 'sum', 'دو انبار جداست؛ جمع شود', "_importSetStockMode('sum')")}${chip(_svcImportFile?.stockMode === 'keep', 'همان انبار است؛ موجودی قبلی بماند', "_importSetStockMode('keep')")}</div>` : '';
   return `<div class="import-file-opts"><div class="import-money import-source${source ? '' : ' is-missing'}" role="group" aria-label="نرم‌افزار مبدأ">
       <b>این فایل از کدام نرم‌افزار است؟</b>
-      ${chip(source === '1', 'همان نرم‌افزار قبلی', `_importSetSource('${kind}','1')`)}${chip(source === '2', 'یک نرم‌افزار دیگر', `_importSetSource('${kind}','2')`)}
+      ${chip(source === '1', _migAppLabel('1') || 'همان نرم‌افزار قبلی', `_importSetSource('${kind}','1')`)}${chip(source === '2', _migAppLabel('2') || 'یک نرم‌افزار دیگر', `_importSetSource('${kind}','2')`)}
       <small>${info}</small></div>${stock}</div>`;
 }
 function _importReparse(kind) { if (kind === 'party') _partyImportRefresh(); else _svcImportReparse(); }
-function _importSetSource(kind, value) { window._tpMigSource = value; _importReparse(kind); }
+function _importSetSource(kind, value) {
+  const st = _migApps();
+  window._tpMigSource = value;
+  st.cur = value;
+  if (!st.app[value] && st.guide && st.guide !== st.app[value === '1' ? '2' : '1']) st.app[value] = st.guide;
+  _migAppsSave();
+  _importReparse(kind);
+}
+
+// ── راهنمای انتقال: کدام نرم‌افزار؟ حداکثر دو نرم‌افزار؛ نامشان فقط روی همین دستگاه می‌ماند ──
+const MIG_APPS = { holoo: 'هلو', sepidar: 'سپیدار', mahak: 'محک', other: 'برنامه دیگر یا اکسل' };
+function _migApps() {
+  const key = _migrationUndoKey() + '_apps';
+  if (window._tpMigApps?.key !== key) {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(key)); } catch (e) { /* storage blocked */ }
+    const known = a => (Object.hasOwn(MIG_APPS, a) ? a : '');
+    window._tpMigApps = { key, app: { 1: known(v?.app?.[1]), 2: known(v?.app?.[2]) }, cur: v?.cur === '2' ? '2' : v?.cur === '1' ? '1' : '', guide: known(v?.guide) };
+    window._tpMigSource = window._tpMigApps.cur === '2' ? '2' : '';
+  }
+  return window._tpMigApps;
+}
+function _migAppsSave() {
+  const { key, app, cur, guide } = _migApps();
+  try { localStorage.setItem(key, JSON.stringify({ app, cur, guide })); } catch (e) { /* storage blocked */ }
+}
+function _migAppLabel(slot) {
+  const { app } = _migApps();
+  const name = app[slot] === 'other' ? 'برنامه دیگر' : MIG_APPS[app[slot]] || '';
+  return name && app[1] === app[2] ? `${name} (${slot === '2' ? 'دوم' : 'اول'})` : name;
+}
+function _migSlotUsed(slot, kind = '') {
+  const mine = id => id && _importSourceOf(id) === slot;
+  const any = (c, test) => (_db[c] || []).some(test);
+  return (kind !== 'parties' && (any('package_types', r => mine(r?.import_batch)) || any('stock_moves', m => m?.ref_type === 'excel_import' && mine(m.ref_id))))
+    || (kind !== 'catalog' && (any('students', r => mine(r?.import_batch)) || ['packages', 'purchases', 'wallet_tx'].some(c => any(c, r => r?.opening_balance && !r.opening_cheques && mine(r.import_batch)))));
+}
+function _migPickApp(app) {
+  const st = _migApps(), used = { 1: _migSlotUsed('1'), 2: _migSlotUsed('2') };
+  let slot;
+  if (!used[1] && !used[2]) { st.app = { 1: app, 2: '' }; slot = '1'; }
+  else if (st.cur === '2' && !st.app[2]) slot = '2';
+  else if (st.app[1] === app && st.app[2] === app) slot = st.cur === '1' ? '2' : '1';
+  else if (st.app[1] === app) slot = '1';
+  else if (st.app[2] === app) slot = '2';
+  else if (!st.app[1]) slot = ''; // ورود قدیمی که نرم‌افزارش را نمی‌دانیم؛ هنگام ورود پرسیده می‌شود
+  else if (!used[2]) slot = '2';
+  else { showToast('از دو نرم‌افزار داده وارد شده است. نرم‌افزار سوم پشتیبانی نمی‌شود', 'error'); return; }
+  if (slot === '2') st.app[2] = app;
+  st.cur = slot;
+  st.guide = app;
+  window._tpMigSource = used[1] || used[2] ? slot : '';
+  _migAppsSave();
+  openMigrationWizardModal();
+}
+function _migAddSecondApp() {
+  const st = _migApps();
+  st.cur = '2';
+  st.app[2] = '';
+  st.guide = '';
+  window._tpMigSource = '2';
+  _migAppsSave();
+  window._tpMigWizardScroll = 0;
+  openMigrationWizardModal();
+}
+function _migAppPickerHtml() {
+  const st = _migApps(), used = { 1: _migSlotUsed('1'), 2: _migSlotUsed('2') };
+  if (!used[1] && !used[2] && st.cur === '2') Object.assign(st, { cur: st.guide ? '1' : '', app: { 1: st.guide, 2: '' } }), window._tpMigSource = '';
+  const waiting = st.cur === '2' && !st.app[2];
+  const first = _migAppLabel('1') || 'نرم‌افزار قبلی';
+  const text = waiting ? 'نرم‌افزار دوم را انتخاب کن.'
+    : !st.guide ? 'نرم‌افزارت را انتخاب کن تا راه گرفتن خروجی اکسل همان را ببینی.'
+      : st.cur === '2' ? `حالا داری از نرم‌افزار دوم وارد می‌کنی. مواردی که با «${first}» مشترک است، پیش از ثبت نشانت داده می‌شود.`
+        : used[1] || used[2] ? 'فایل‌های این نرم‌افزار را از قدم‌های پایین وارد کن. داده‌های قبلی پاک نمی‌شود.'
+          : 'اول همه فایل‌های این نرم‌افزار را وارد کن. نرم‌افزار دوم را بعد از آن می‌توانی اضافه کنی.';
+  const chips = Object.entries(MIG_APPS).map(([id, name]) => {
+    const on = !waiting && st.guide === id, has = (used[1] && st.app[1] === id) || (used[2] && st.app[2] === id);
+    return `<button type="button" class="chip${on ? ' active' : ''}" aria-pressed="${on}" onclick="_migPickApp('${id}')">${has ? '✓ ' : ''}${name}</button>`;
+  }).join('');
+  return `<div class="import-money mig-app${waiting || !st.guide ? ' is-missing' : ''}" role="group" aria-label="نرم‌افزار مبدأ">
+      <b>${waiting ? 'نرم‌افزار دوم کدام است؟' : 'از کدام نرم‌افزار وارد می‌کنی؟'}</b>${chips}<small>${text}</small></div>`;
+}
+// مسیر دقیق فقط وقتی نوشته می‌شود که از منبعی دیده شده باشد؛ برای بقیه، نام گزارش و ستون‌های لازم.
+function _migGuide(app) {
+  const list = (...li) => `<ol class="mig-guide">${li.map(x => `<li>${x}</li>`).join('')}</ol>`;
+  const give = 'فایل را اینجا بده؛ ستون‌ها خودکار شناخته می‌شوند و تیک «ثبت موجودی اول دوره» را بزن.';
+  const many = 'چند انبار داری و هر کدام یک فایل است؟ همه را با هم انتخاب کن تا موجودی‌ها جمع شود.';
+  const totals = 'پیش از ثبت، جمع بدهکاران و بستانکاران را با نرم‌افزار قبلی مقایسه کن.';
+  const after = 'ستون «وضعیت» را نگه دار تا چک‌های وصول‌شده و خرج‌شده کنار گذاشته شوند. این قدم را بعد از ورود اشخاص انجام بده تا هر چک به صاحبش وصل شود.';
+  if (app === 'holoo') return {
+    note: 'اگر نسخه هلوی تو دکمه خروجی Excel ندارد، احتمالاً «کیت خروجی اکسل» لازم است.',
+    catalog: list('در هلو: <b>گزارشات ← انبار ← موجودی کالا</b> را باز کن.', 'ستون‌های نام، بارکد (یا کد کالا)، گروه، قیمت فروش، قیمت خرید و موجودی را نگه دار و <b>خروجی Excel</b> بگیر.', give, many),
+    parties: list('در هلو: <b>گزارشات ← طرف حساب ← بدهکاران / بستانکاران ← تهیه گزارش</b>.', 'ستون «همراه» را هم انتخاب کن و خروجی Excel بگیر.', totals),
+    cheques: `در هلو: <b>گزارشات ← گزارش چک‌ها ← چک‌های دریافتی و خرج‌شده</b>، و بعد چک‌های پرداختی. ${after}`,
+  };
+  if (app === 'sepidar') return {
+    note: 'در سپیدار گزارش‌های «مرور» دکمه «ارسال به اکسل» دارند. جای گزارش‌ها در نسخه‌های مختلف کمی فرق دارد.',
+    catalog: list('در سپیدار گزارش <b>مرور تعدادی انبار</b> را باز کن.', 'ستون‌های نام کالا، کد کالا و موجودی پایان دوره را نگه دار و <b>ارسال به اکسل</b> را بزن.', give, many),
+    parties: list('در سپیدار گزارش <b>مرور جامع طرف حساب</b> را باز کن.', 'ستون‌های نام، تلفن، مانده و نوع مانده (بدهکار یا بستانکار) را نگه دار و «ارسال به اکسل» را بزن.', totals),
+    cheques: `از فهرست چک‌های دریافتی و بعد پرداختی، با ستون‌های شخص، شماره چک، تاریخ سررسید و مبلغ خروجی اکسل بگیر. ${after}`,
+  };
+  const where = app === 'mahak' ? 'در محک' : 'در نرم‌افزارت';
+  return {
+    note: 'نام گزارش‌ها در هر نسخه فرق دارد. اگر خروجی اکسل نداری، «فایل نمونه» را بگیر و پر کن.',
+    catalog: list(`${where} گزارش <b>موجودی کالا</b> یا فهرست کالاها را باز کن.`, 'ستون‌های نام، بارکد (یا کد کالا)، قیمت فروش، قیمت خرید و موجودی را نگه دار و <b>خروجی Excel</b> بگیر.', give, many),
+    parties: list(`${where} گزارش <b>بدهکاران و بستانکاران</b> یا مانده اشخاص را باز کن.`, 'ستون‌های نام، موبایل، بدهکار و بستانکار را نگه دار و خروجی Excel بگیر.', totals),
+    cheques: `از گزارش چک‌های دریافتی و بعد پرداختی، با ستون‌های نام، شماره چک، تاریخ سررسید و مبلغ خروجی اکسل بگیر. ${after}`,
+  };
+}
 function _importSetStockMode(value) { if (_svcImportFile) { _svcImportFile.stockMode = value; _importReparse('catalog'); } }
 function _importToggleApart(kind, rowNo) {
   const r = _importListRows(kind).find(x => x.row === rowNo);
@@ -6323,7 +6442,8 @@ function _importDoneToast(text, sent) {
 
 function _svcImportReparse(source) {
   _svcImportRows = _svcImportFromRows(_svcImportRaw, _svcImportMap || undefined, _svcImportFile?.money === 'rial' && _mainCurrency() === 'تومان');
-  if (_importSource('catalog') === '2') _svcImportSecondSource(_svcImportRows, PKG_TYPES, _importList.catalog.apart);
+  const slot = _importSource('catalog');
+  if (slot) _svcImportSecondSource(_svcImportRows, PKG_TYPES, _importList.catalog.apart, slot);
   _svcImportMergeDups(_svcImportRows);
   _svcImportClassify(_svcImportRows);
   _importApplyPicked('catalog');
@@ -6678,29 +6798,32 @@ async function openMigrationWizardModal() {
       <span class="mig-step-num" aria-hidden="true">${done[key] ? '✓' : fa(n)}</span>
       <div class="mig-step-body"><div class="mig-step-title">${title}${done[key] ? ' <small class="mig-done">انجام شد</small>' : ''}</div>${body}</div>
     </li>`;
+  const picker = _migAppPickerHtml();
+  const guide = _migGuide(_migApps().guide);
+  // تیک «انجام شد» برای نرم‌افزار دوم، فقط ورود خود همان را می‌شمارد.
+  if (_migApps().cur === '2') ['catalog', 'parties'].forEach(k => { done[k] = _migSlotUsed('2', k); });
+  const canAdd = (_migSlotUsed('1') || _migSlotUsed('2')) && !_migSlotUsed('2') && _migApps().cur !== '2';
+  const addMore = key => (done[key] && canAdd ? '<button type="button" class="btn btn-ghost btn-sm" onclick="_migAddSecondApp()">➕ افزودن از یک نرم‌افزار دیگر</button>' : '');
   const body = `<div class="mig-wizard">
-    <p class="mig-intro">وضعیت امروز کسب‌وکارت را از هلو، محک، سپیدار یا اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار. اگر نسخه هلوی تو دکمه خروجی Excel ندارد، احتمالاً «کیت خروجی اکسل» لازم است.</p>
-    <p class="mig-intro"><b>از دو نرم‌افزار می‌آوری؟</b> اول همه فایل‌های نرم‌افزار اصلی را وارد کن. بعد فایل‌های دومی را از همین قدم‌ها بده و «یک نرم‌افزار دیگر» را انتخاب کن تا مانده‌ها جمع شود.</p>
+    <p class="mig-intro">وضعیت امروز کسب‌وکارت را با فایل اکسل بیاور. هر ورود پیش‌نمایش دارد و تا ۳ روز، روی همین دستگاه، قابل برگرداندن است. نرم‌افزار قبلی را برای دیدن سابقه نگه دار.</p>
+    ${picker}
+    ${_migApps().guide ? `<p class="mig-intro">${guide.note}</p>` : ''}
     ${_migrationUndoBannerHtml(true)}
     <ol class="mig-steps">
       ${step(1, 'catalog', '📦 کالاها، قیمت‌ها و موجودی اول دوره', `
-        <ol class="mig-guide">
-          <li>در هلو: <b>گزارشات ← انبار ← موجودی کالا</b> را باز کن.</li>
-          <li>ستون‌های نام، بارکد (یا کد کالا)، گروه، قیمت فروش، قیمت خرید و موجودی را نگه دار و <b>خروجی Excel</b> بگیر.</li>
-          <li>فایل را اینجا بده؛ ستون‌ها خودکار شناخته می‌شوند و تیک «ثبت موجودی اول دوره» را بزن.</li>
-        </ol>
+        ${guide.catalog}
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openServicesBulkImport({updateMode:true,fromWizard:true})">📥 ورود اکسل کالاها</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه استاندارد</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه استاندارد</button>${addMore('catalog')}
         </div>`)}
       ${step(2, 'parties', '👥 مشتریان، تأمین‌کنندگان و مانده اول دوره', `
-        <p class="mig-text">در هلو: <b>گزارشات ← طرف حساب ← بدهکاران / بستانکاران ← تهیه گزارش</b>. ستون «همراه» را هم انتخاب کن و خروجی Excel بگیر. در سپیدار از هر گزارش «مرور» با «ارسال به اکسل» خروجی بگیر. پیش از ثبت، جمع بدهکاران و بستانکاران را با نرم‌افزار قبلی مقایسه کن.</p>
+        ${guide.parties}
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openPartyImportModal()">📥 ورود اکسل اشخاص</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه اشخاص</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه اشخاص</button>${addMore('parties')}
         </div>`)}
       ${_canImportFinance() ? step(3, 'cheques', '🧾 چک‌های وصول‌نشده', `
-        <p class="mig-text">در هلو: <b>گزارشات ← گزارش چک‌ها ← چک‌های دریافتی و خرج‌شده</b>، و بعد چک‌های پرداختی. ستون «وضعیت» را نگه دار تا چک‌های وصول‌شده و خرج‌شده کنار گذاشته شوند. این قدم را بعد از ورود اشخاص انجام بده تا هر چک به صاحبش وصل شود.</p>
+        <p class="mig-text">${guide.cheques}</p>
         <div class="mig-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="openFinanceImportModal('cheques', true)">📥 ورود اکسل چک‌ها</button>
         </div>`) : ''}
@@ -7080,7 +7203,7 @@ function _partyImportRefresh() {
   const defaultRole = document.getElementById('party-import-role')?.value || '';
   _partyImportRows = _partyImportMergeDups(_partyImportFromRows(_partyImportRaw, { map: _partyImportMap || undefined, defaultRole, guess: true, existing: _db.students || [],
     source: _partyImportFile?.source, rial: _partyImportFile?.money === 'rial' && _mainCurrency() === 'تومان',
-    second: _importSource('party') === '2' ? { apart: _importList.party.apart } : null }));
+    second: _importSource('party') ? { apart: _importList.party.apart, slot: _importSource('party') } : null }));
   _importApplyPicked('party');
   renderPartyImportPreview();
 }
@@ -7109,10 +7232,10 @@ async function previewPartyPaste() {
 }
 
 // مانده‌ای که هر نفر از ورودهای قبلی دارد (مثبت = به ما بدهکار).
-function _partyPriorBalances() {
+function _partyPriorBalances(slot) {
   const out = new Map();
   const add = (id, n) => { if (id != null && n) out.set(String(id), (out.get(String(id)) || 0) + n); };
-  const own = r => r?.opening_balance && !r.opening_cheques && _importSourceOf(r.import_batch) === '1';
+  const own = r => r?.opening_balance && !r.opening_cheques && _importSourceOf(r.import_batch) !== slot;
   (_db.packages || []).filter(own).forEach(p => add(p.student_id, Number(p.initial_cost || 0)));
   (_db.wallet_tx || []).filter(own).forEach(t => add(t.student_id, -Number(t.delta || 0)));
   (_db.purchases || []).filter(own).forEach(p => add(p.supplier_id, -Number(p.total_amount || 0)));
@@ -7131,7 +7254,7 @@ function renderPartyImportPreview() {
   const statusTag = r => r.status === 'new' ? '<span class="tag svc-imp-new">جدید</span>'
     : r.status === 'exists' ? '<span class="tag svc-imp-upd" title="شخص ساخته نمی‌شود؛ فقط مانده اول دوره (اگر قبلاً ثبت نشده)">موجود</span>'
       : r.status === 'dup' ? `<span class="tag svc-imp-skip">${r.mergedInto ? `با ردیف ${fa(r.mergedInto)} جمع شد` : 'تکراری در فایل'}</span>` : '<span class="tag svc-imp-bad">بدون نام</span>';
-  const prior = _importSource('party') === '2' ? _partyPriorBalances() : new Map();
+  const prior = _importSource('party') ? _partyPriorBalances(_importSource('party')) : new Map();
   const side = n => (n ? `${fmt(Math.abs(n))} ${n > 0 ? 'بدهکار' : 'بستانکار'}` : 'بدون مانده');
   box.innerHTML = `${_importSourceHtml('party')}${_partyImportFileOptionsHtml()}${_importMappingHtml(_importColumnHeaders(_partyImportRaw, detected), map, PARTY_IMPORT_FIELDS, '_partyImportSetMap')}
     <div class="pi-totals">
@@ -7254,6 +7377,7 @@ async function applyPartyImport() {
     allStudents = await window.api.students.getAll();
     _importProgress('');
     _importDoneToast(`${fa(done.people)} شخص و ${fa(done.openings)} مانده اول دوره ثبت شد${done.skipped ? ` · ${fa(done.skipped)} مانده تکراری رد شد` : ''}`, sent);
+    if (window._tpMigSource === '1') window._tpMigSource = '';
     if (window._tpMigWizardOpen) return openMigrationWizardModal();
     closeModal();
     if (typeof renderPage === 'function') await renderPage();
