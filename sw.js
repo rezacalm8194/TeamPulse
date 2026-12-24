@@ -1,4 +1,4 @@
-const CACHE = 'team-pulse-static-vf9aa3e1067';
+const CACHE = 'team-pulse-static-vc98a76315f';
 // متن پیامک بانک که از برنامه‌ی پیامک به تیم‌پالس فرستاده شده؛ فقط روی همین دستگاه.
 const SHARED_SMS_CACHE = 'team-pulse-shared-sms';
 // Keep install tiny. Versioned JS/CSS are cached on first fetch via cacheFirst.
@@ -9,6 +9,24 @@ const CORE_ASSETS = [
   '/notification-badge.png',
   '/logo.png',
 ];
+
+// نشانی فایل‌های همین نسخه (scripts/bump-asset-version.js می‌نویسد). از نسخه قبل فقط همین‌ها نگه داشته می‌شود.
+const CURRENT_ASSETS = ['/app.js?v=tpc98a76315f','/app-ai.js?v=tpe5f35c5844','/app-allocations.js?v=tp3f5cba6756','/app-banksms.js?v=tpb1393db415','/app-extra.js?v=tpd5b8df69cd','/app-finance.js?v=tp1607760e30','/app-ltr.css?v=tp8f524c2a9e','/app-partylinks.js?v=tpa4f5477900','/app-sessions.js?v=tpa021756460','/app-suppliers.js?v=tp60db338fb2','/app-todos.js?v=tp31683fb1ee','/app.css?v=tp5dcc10e7f6','/i18n-en.js?v=tp3ad06ee083','/tp-inline-bind.js?v=tpe43527fa51','/xlsx.full.min.js?v=tpcc015130aa'];
+
+// فایلی که با انتشار تازه عوض نشده، از کش قبلی برداشته می‌شود تا گوشی دوباره دانلودش نکند.
+async function keepUnchangedAssets(oldKeys) {
+  const wanted = new Set(CURRENT_ASSETS);
+  const fresh = await caches.open(CACHE);
+  for (const key of oldKeys) {
+    const old = await caches.open(key);
+    for (const request of await old.keys()) {
+      const url = new URL(request.url);
+      if (!wanted.has(url.pathname + url.search) || await fresh.match(request)) continue;
+      const response = await old.match(request);
+      if (response) await fresh.put(request, response);
+    }
+  }
+}
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -22,7 +40,9 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key !== CACHE && key !== SHARED_SMS_CACHE).map(key => caches.delete(key)));
+    const oldKeys = keys.filter(key => key !== CACHE && key !== SHARED_SMS_CACHE);
+    try { await keepUnchangedAssets(oldKeys); } catch (e) {}
+    await Promise.all(oldKeys.map(key => caches.delete(key)));
     await self.clients.claim();
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     clients.forEach(client => {
@@ -109,7 +129,7 @@ async function staleWhileRevalidate(request) {
 }
 
 function isVersionedAppBundle(url) {
-  return url.pathname === '/app-allocations.js' || url.pathname === '/app-banksms.js' || url.pathname === '/app-ai.js' || url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app-ltr.css' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
+  return url.pathname === '/app-allocations.js' || url.pathname === '/app-banksms.js' || url.pathname === '/app-ai.js' || url.pathname === '/app.js' || url.pathname === '/app-extra.js' || url.pathname === '/app-sessions.js' || url.pathname === '/app-finance.js' || url.pathname === '/app-todos.js' || url.pathname === '/app-suppliers.js' || url.pathname === '/app-partylinks.js' || url.pathname === '/xlsx.full.min.js' || url.pathname === '/i18n-en.js' || url.pathname === '/app-ltr.css' || url.pathname === '/app.css' || url.pathname === '/tp-inline-bind.js';
 }
 
 // manifest.share_target: the message is kept here and never goes to the server or into a URL.

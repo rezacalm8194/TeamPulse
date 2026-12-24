@@ -33,6 +33,28 @@ function contentVersion() {
   return `tp${hash.digest('hex').slice(0, 10)}`;
 }
 
+// فایل‌هایی که خود برنامه با نشانی نسخه‌دار می‌گیرد؛ هر کدام فقط با عوض شدن خودش نسخه تازه می‌گیرد.
+function listVersionedFiles() {
+  return [...listAssetFiles().filter((name) => name !== 'app.js'), 'app-ltr.css', 'i18n-en.js', 'xlsx.full.min.js']
+    .filter((name) => fs.existsSync(path.join(ROOT, name))).sort();
+}
+
+// پایان خط ویندوز و لینوکس یک نسخه می‌دهد.
+function fileVersions() {
+  return Object.fromEntries(listVersionedFiles().map((name) => {
+    const text = fs.readFileSync(path.join(ROOT, name), 'utf8').replace(/\r\n/g, '\n');
+    return [name, `tp${crypto.createHash('sha256').update(text).digest('hex').slice(0, 10)}`];
+  }));
+}
+
+function updateFileVersions(versions) {
+  const file = path.join(ROOT, 'app.js');
+  const prev = fs.readFileSync(file, 'utf8');
+  const line = `const TP_FILE_V = {${Object.entries(versions).map(([name, v]) => `'${name}':'${v}'`).join(',')}};`;
+  if (!/^const TP_FILE_V = \{.*\};/m.test(prev)) throw new Error('TP_FILE_V line is missing from app.js');
+  return writeFileIfChanged(file, prev.replace(/^const TP_FILE_V = \{.*\};/m, line), prev);
+}
+
 function readAssetV(source) {
   const m = source.match(/^const TP_ASSET_V = '(tp[a-f0-9]+)';/m);
   return m ? m[1] : '';
@@ -69,25 +91,31 @@ function updateAppJs(version) {
   return writeFileIfChanged(file, next, prev);
 }
 
-function updateSw(version) {
+function updateSw(version, versions) {
   const file = path.join(ROOT, 'sw.js');
   const cache = `team-pulse-static-v${version.replace(/^tp/, '')}`;
   const prev = fs.readFileSync(file, 'utf8');
-  const next = prev.replace(/^const CACHE = 'team-pulse-static-v[a-f0-9]+';/m, `const CACHE = '${cache}';`);
+  const urls = [`/app.js?v=${version}`, ...Object.entries(versions).map(([name, v]) => `/${name}?v=${v}`)];
+  const next = prev.replace(/^const CACHE = 'team-pulse-static-v[a-f0-9]+';/m, `const CACHE = '${cache}';`)
+    .replace(/^const CURRENT_ASSETS = \[.*\];/m, `const CURRENT_ASSETS = [${urls.map((url) => `'${url}'`).join(',')}];`);
   return writeFileIfChanged(file, next, prev);
 }
 
-function updateAppHtml(version) {
+function updateAppHtml(version, versions) {
   const file = path.join(ROOT, 'app.html');
   const prev = fs.readFileSync(file, 'utf8');
-  const next = prev.replace(/(\/(?:app\.css|app\.js|app-allocations\.js|tp-inline-bind\.js)\?v=)tp[a-f0-9]+/g, `$1${version}`);
+  const next = prev.replace(/\/(app\.css|app\.js|app-allocations\.js|tp-inline-bind\.js)\?v=tp[a-f0-9]+/g,
+    (_, name) => `/${name}?v=${name === 'app.js' ? version : versions[name]}`);
   return writeFileIfChanged(file, next, prev);
 }
 
 function main() {
+  // اول نسخه فایل‌ها در app.js نوشته می‌شود، چون نسخه کل از خود app.js هم حساب می‌شود.
+  const versions = fileVersions();
+  const filesChanged = updateFileVersions(versions);
   const version = contentVersion();
   const prev = readAssetV(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'));
-  const changed = [updateAppJs(version), updateSw(version), updateAppHtml(version)].some(Boolean);
+  const changed = [filesChanged, updateAppJs(version), updateSw(version, versions), updateAppHtml(version, versions)].some(Boolean);
   if (prev === version && !changed) {
     console.log(`[bump-asset-version] unchanged ${version}`);
   } else {
@@ -99,4 +127,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { contentVersion, listAssetFiles, writeFileIfChanged, ROOT };
+module.exports = { contentVersion, fileVersions, listAssetFiles, writeFileIfChanged, ROOT };
