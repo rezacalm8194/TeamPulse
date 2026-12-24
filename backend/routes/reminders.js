@@ -27,7 +27,7 @@ const {
   loadIndexedKeys,
   parseStorageKey,
   storageKeyFor,
-  iranTodayParts,
+  zonedTodayParts,
   gregorianToJalali,
 } = require('../utils/pushDueIndex');
 const { ensurePushShownSchema, recordPushShown, listFinishedPushes, forgetPushShown, prunePushShown } = require('../utils/pushShown');
@@ -421,8 +421,8 @@ async function loadTodoRecipientData(ownerId, workspaceId) {
   }
 }
 
-function iranTodayJalali() {
-  const { gy, gm, gd } = iranTodayParts(new Date());
+function accountTodayJalali(timeZone) {
+  const { gy, gm, gd } = zonedTodayParts(new Date(), timeZone);
   return gregorianToJalali(gy, gm, gd).map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('/');
 }
 
@@ -518,7 +518,7 @@ async function deliverIndexedItem(item) {
     return deliverOnce(key, accountId, 'habit', () =>
       pushToOwner(ownerId, workspaceId, '🔥 ' + title, body, {
         kind: 'habit', tag: payload.custom ? `habit-custom-${payload.habitId}` : `habit-${payload.habitId}`, url: '/app#habits',
-        shown: { storageKey: accountId, kind: 'habit', itemId: payload.habitId, occurrence: iranTodayJalali() },
+        shown: { storageKey: accountId, kind: 'habit', itemId: payload.habitId, occurrence: accountTodayJalali(payload.timeZone) },
       })
     );
   }
