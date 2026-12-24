@@ -1,0 +1,94 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createTravelService, mapUrl, coordsIn } = require('../utils/travelTime');
+
+const NOW = Date.parse('2026-12-25T06:00:00Z');
+const MARINA = 'https://www.google.com/maps/@25.0805,55.1403,15z';
+const redirect = to => ({ status: 302, ok: false, headers: { get: () => to } });
+const route = (sec, m) => ({ status: 200, ok: true, json: async () => ({ routes: [{ duration: `${sec}s`, staticDuration: '2400s', distanceMeters: m }] }) });
+function make({ key = '', reply, calls = [], cap = 4500, daily = 80 } = {}) {
+  const count = {};
+  return { calls, count, ...createTravelService({
+    usage: { get: m => count[m] || 0, add: m => { count[m] = (count[m] || 0) + 1; } },
+    now: () => NOW, apiKey: () => key, monthlyCap: () => cap, dailyPerUser: daily,
+    fetchImpl: async (url, opts) => { calls.push({ url, opts }); return reply(url, opts); },
+  }) };
+}
+
+test('without a key a short Google link is resolved and the time is estimated', async () => {
+  const s = make({ reply: url => (url === 'https://maps.app.goo.gl/UAQ?g_st=ac' ? redirect('https://www.google.com/maps/place/X/@25.5,55.5,15z/data=!3d25.5647!4d55.5532') : assert.fail(url)) });
+  const r = await s.estimateTravel({ userId: 'u', from: MARINA, to: 'https://maps.app.goo.gl/UAQ?g_st=ac' });
+  assert.equal(r.source, 'estimate');
+  assert.ok(r.min >= 120 && r.min <= 190, String(r.min));
+  assert.deepEqual(r.to_ll, [25.5647, 55.5532]);
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls[0].opts.redirect, 'manual');
+});
+
+test('with a key Google gets the leaving time and the answer includes traffic', async () => {
+  const s = make({ key: 'k', reply: () => route(3301, 62340) });
+  const r = await s.estimateTravel({ userId: 'u', from: MARINA, to: '25.5647, 55.5532', arriveAt: NOW + 5 * 3600000 });
+  assert.deepEqual([r.min, r.km, r.free_min, r.source], [56, 62.3, 40, 'google']);
+  const body = JSON.parse(s.calls[0].opts.body);
+  assert.equal(body.routingPreference, 'TRAFFIC_AWARE_OPTIMAL');
+  const left = Date.parse(body.departureTime);
+  assert.ok(left > NOW && left < NOW + 5 * 3600000);
+  await s.estimateTravel({ userId: 'u', from: MARINA, to: '25.5647, 55.5532', arriveAt: NOW + 5 * 3600000 });
+  assert.equal(s.calls.length, 1); // همان پرسش تا ۱۰ دقیقه دوباره پول نمی‌خواهد
+  const near = make({ key: 'k', reply: () => route(600, 5000) });
+  await near.estimateTravel({ userId: 'u', from: MARINA, to: 'تالار پارسیان دبی', arriveAt: NOW + 60000 });
+  const soon = JSON.parse(near.calls[0].opts.body);
+  assert.equal('departureTime' in soon, false); // گذشته فرستاده نشود
+  assert.deepEqual(soon.destination, { address: 'تالار پارسیان دبی' });
+});
+
+test('Google errors and the monthly cap fall back to the estimate', async () => {
+  const failed = make({ key: 'k', reply: () => ({ status: 403, ok: false, json: async () => ({ error: { status: 'PERMISSION_DENIED' } }) }) });
+  assert.equal((await failed.estimateTravel({ userId: 'u', from: MARINA, to: '25.5647,55.5532' })).source, 'estimate');
+  const capped = make({ key: 'k', cap: 0, reply: () => assert.fail('no call') });
+  assert.equal((await capped.estimateTravel({ userId: 'u', from: MARINA, to: '25.5647,55.5532' })).source, 'estimate');
+  await assert.rejects(make({ reply: () => assert.fail() }).estimateTravel({ userId: 'u', from: MARINA, to: 'سالن سارا' }), { message: 'destination_unknown' });
+  const busy = make({ daily: 1, reply: () => assert.fail() });
+  await busy.estimateTravel({ userId: 'u', from: MARINA, to: '25.5647,55.5532' });
+  await assert.rejects(busy.estimateTravel({ userId: 'u', from: MARINA, to: '25.5647,55.5532' }), { status: 429 });
+});
+
+test('only map links are opened by the server, also after a redirect', async () => {
+  for (const bad of ['https://127.0.0.1/maps/', 'https://google.com.evil.ir/maps', 'https://evil.ir/?u=google.com', 'https://goo.gl/abc', 'https://user@www.google.com/maps', 'https://www.google.com:8443/maps', 'file:///etc/passwd']) assert.equal(mapUrl(bad), null, bad);
+  for (const good of ['https://maps.app.goo.gl/x', 'https://www.google.ae/maps/place/a', 'https://maps.google.com/?q=1', 'https://goo.gl/maps/x', 'https://nshn.ir/x']) assert.ok(mapUrl(good), good);
+  const s = make({ reply: () => redirect('http://169.254.169.254/latest') });
+  await assert.rejects(s.estimateTravel({ userId: 'u', from: MARINA, to: 'https://maps.app.goo.gl/x' }), { message: 'destination_unknown' });
+  assert.equal(s.calls.length, 1);
+  assert.deepEqual(coordsIn('https://www.google.com/maps/dir/?api=1&destination=25.1,55.2&query=25.12345%2C55.23456'), [25.12345, 55.23456]);
+});
+
+test('the map key is stored encrypted and never returned; the panel and the client are wired', () => {
+  const rows = {};
+  const db = { exec() {}, prepare: sql => ({ get: () => rows.row, run: (api_key, monthly_cap) => { if (/travel_config/.test(sql)) rows.row = { api_key, monthly_cap }; } }) };
+  process.env.TOKEN_ENCRYPTION_KEY = process.env.TOKEN_ENCRYPTION_KEY || 'travel-test';
+  const config = require('../utils/travelTime').createTravelConfig(db);
+  assert.equal(config.apiKey(), '');
+  config.save({ key: 'FAKE-test-key-0123456789', cap: 4000 });
+  assert.match(rows.row.api_key, /^tp1\./);
+  assert.equal(config.apiKey(), 'FAKE-test-key-0123456789');
+  config.save({ cap: 3000 });
+  assert.deepEqual([config.apiKey(), config.monthlyCap()], ['FAKE-test-key-0123456789', 3000]);
+  assert.throws(() => config.save({ key: 'short' }), { message: 'invalid_key' });
+  config.save({ clear: true });
+  assert.equal(config.apiKey(), '');
+  const read = f => require('node:fs').readFileSync(require('node:path').join(__dirname, f), 'utf8');
+  assert.match(read('../routes/travel.js'), /router\.put\('\/config', auth, adminOnly/);
+  assert.match(read('../../app.js'), /onclick="openTravelAdmin\(\)"/);
+});
+
+test('the leaving time is the same text from the phone and from the server', () => {
+  const read = f => require('node:fs').readFileSync(require('node:path').join(__dirname, f), 'utf8');
+  const app = read('../../app.js').replace(/\r/g, '');
+  const at = app.indexOf('function _todoTravelLine(t)');
+  const line = new Function(app.slice(at, app.indexOf('\n}', at) + 2) + '; return _todoTravelLine;')();
+  const { buildEventBody } = require('../utils/teamGcalSync');
+  const t = { title: 'سارا', date_jalali: '1405/10/09', time: '00:30', duration_min: 60, travel: { min: 55, from_label: 'آیشه' } };
+  assert.equal(line(t), '🚗 حرکت 23:35 · 55 دقیقه راه از آیشه');
+  assert.ok(buildEventBody(t, 'Asia/Dubai').description.endsWith(line(t)));
+  assert.equal(line({ ...t, travel: undefined }), '');
+});

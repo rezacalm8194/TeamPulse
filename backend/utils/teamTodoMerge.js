@@ -87,7 +87,7 @@ const TEAM_ASSIGNEE_EDITABLE_FIELDS = [
   'title', 'note', 'manager_note',
   'date_jalali', 'scheduled_date', 'scheduledDate', 'time', 'duration_min',
   'priority', 'remind_min', 'main_today_rank', 'subtasks',
-  'form', 'form_values', 'form_extra',
+  'form', 'form_values', 'form_extra', 'travel',
   'partner_stage', 'partner_accepted_at', 'partner_started_at', 'partner_stage_by',
 ];
 

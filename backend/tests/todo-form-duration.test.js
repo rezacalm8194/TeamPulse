@@ -149,3 +149,63 @@ test('the choice is kept in the form copy of each task and reaches older tasks o
   assert.equal(old.fields[0].is_duration, true);
   assert.equal('is_duration' in old.fields[1], false);
 });
+
+test('spoken Persian, English units and «تایم» are understood; prices and ages are not', () => {
+  const { c } = load();
+  const cases = { 'یه ساعت': 60, 'یه ساعت و نیم': 90, 'ساعت و نیم': 90, '60 min': 60, '60min': 60, '۶۰ min': 60, '1 hour': 60, '2 hours': 120, '1.5 h': 90, '90 minutes': 90, '۶۰ دقه': 60, '60 د': 60, 'سه ربع': 45, 'یک ربع ساعت': 15, '3 ماه': 0, '2 دست': 0 };
+  for (const [text, min] of Object.entries(cases)) assert.equal(c._todoFormDurationValue(text, 'مدت'), min, text);
+  const f = label => ({ label, type: 'text' });
+  for (const l of ['تایم', 'تایم کار', 'زمان', 'بازه انجام کار', 'Work time', 'زمان (دقیقه)']) assert.equal(c._todoFormFieldMinutes(f(l), '60'), 60, l);
+  for (const l of ['بازه قیمت', 'بازه سنی', 'زمان تحویل', 'نام', 'تعداد']) assert.equal(c._todoFormFieldMinutes(f(l), '60'), 0, l);
+  assert.equal(c._todoFormFieldMinutes(f('تایم'), '14'), 0);
+  assert.equal(c._todoFormFieldMinutes(f('تایم'), 'ساعت 14'), 0);
+});
+
+// ۱۴۰۵/۱۰/۰۴ (عکس هستی): «Test 5» + کادر ساعت ۰۰:۵۰ + «مدت (دقیقه)» ۶۰ ← در گوگل نیم‌ساعته می‌شد
+test('the duration box counts when the time is not in the text: time box, free slot or form time', () => {
+  const { c, el } = load();
+  el['todo-duration'].value = '60';
+  c._quickTodoScheduleDefault = kind => (kind === 'time' ? '00:50' : '');
+  const [boxed] = c._tpQuickApplyOverrides([{ title: 'Test 5', time: '', durationMin: 0 }], false);
+  assert.deepEqual([boxed.time, boxed.durationMin], ['00:50', 60]);
+  const body = buildEventBody({ title: 'Test 5', date_jalali: '1405/10/09', time: boxed.time, duration_min: boxed.durationMin }, 'Asia/Dubai');
+  assert.equal(body.start.dateTime, '2026-12-30T00:50:00');
+  assert.equal(body.end.dateTime, '2026-12-30T01:50:00');
+  const [ranged] = c._tpQuickApplyOverrides([{ title: 'جلسه', time: '14:00', durationMin: 120 }], false);
+  assert.equal(ranged.durationMin, 120);
+  c.window._tpQuickPick = { time: '15:00', date: '1405/10/09' };
+  assert.equal(c._mergeQuickTodoExtras({ title: 'x', time: '', durationMin: 0, qIndex: 0 }).durationMin, 60);
+  const save = todos.slice(todos.indexOf('    const perForms = _quickTodoFormsForSave(quickItems);'), todos.indexOf('    const anyRemind = quickItems.some'));
+  c.forms = [{ form: FORM, form_values: { s: '14:00' } }];
+  c.quickItems = [{ title: 'x', time: '', durationMin: 0 }];
+  vm.runInContext(`{ const _quickTodoFormsForSave = () => forms; ${save} }`, c);
+  assert.equal(c.quickItems[0].durationMin, 60);
+});
+
+test('duration row: text, box and form agree, and the last choice of the user wins', () => {
+  const { c, el } = load();
+  const opts = { todayJalali: '۱۴۰۵/۱۰/۰۴', dateJalali: '۱۴۰۵/۱۰/۰۴', durationMin: 30 };
+  el['todo-time'].value = '10:00';
+  const [spoken] = c._parseQuickTodos('تماس با علی ۶۰ دقیقه', opts);
+  assert.equal(spoken.durationText, 60);
+  assert.equal(c._tpQuickApplyOverrides([spoken], false)[0].durationMin, 60); // ساعت از کادر، مدت از متن
+  const ranged = c._parseQuickTodos('جلسه ساعت ۱۴ تا ۱۶', opts);
+  c._quickTodoShowDuration(c._tpQuickApplyOverrides(ranged, false));
+  assert.equal(el['todo-duration'].value, '120'); // کادر همان را نشان می‌دهد
+  assert.equal(c._quickTodoBoxMinutes(), 30); // پیش‌فرض خود کادر گم نشده
+  c._quickTodoShowDuration([]);
+  assert.equal(el['todo-duration'].value, '30');
+  c._quickTodoShowDuration(c._tpQuickApplyOverrides(ranged, false));
+  Object.assign(el['todo-duration'], { value: '90' });
+  Object.assign(el['todo-duration'].dataset, { quickTodoManual: '1' });
+  delete el['todo-duration'].dataset.quickTodoDefault;
+  const [picked] = c._tpQuickApplyOverrides(ranged, false);
+  assert.deepEqual([picked.durationMin, picked.durationManual], [90, true]);
+  c._quickTodoShowDuration(c._tpQuickApplyOverrides(c._parseQuickTodos('جلسه ساعت ۱۴ تا ۱۷', opts), false));
+  assert.equal(c._tpQuickApplyOverrides(c._parseQuickTodos('جلسه ساعت ۱۴ تا ۱۷', opts), false)[0].durationMin, 180); // متن تازه‌تر
+});
+
+test('the duration box appears once per window, beside date and time', () => {
+  assert.equal((todos.match(/id="todo-duration"/g) || []).length, 1);
+  assert.equal((todos.match(/\$\{_todoDurationRowHtml\(/g) || []).length, 2);
+});

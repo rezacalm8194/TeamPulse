@@ -216,6 +216,7 @@ if (!staging) {
 }
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/ai', aiLimiter, require('./routes/ai'));
+app.use('/api/travel', limiter({ max: 60, error: 'too_many_travel_requests' }), require('./routes/travel'));
 if (!staging) {
   app.use('/api/google', require('./routes/google'));
   app.use('/api/speech', speechLimiter, require('./routes/speech'));

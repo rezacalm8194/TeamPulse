@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpef79938964';
+const TP_ASSET_V = 'tpc371472585';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpf388086f07','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpb0b7f3fa36','app-guide.js':'tp7fcc7f89eb','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tpd053af013f','app.css':'tpb1607ae8b8','i18n-en.js':'tp223198f7b8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpfc277a6f55','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpb0b7f3fa36','app-guide.js':'tp7fcc7f89eb','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp5c08ad6cae','app.css':'tp8ee9385862','i18n-en.js':'tp99a7df03d7','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -84,7 +84,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
+  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -9196,6 +9196,8 @@ const _gcal = {
     const title = String(t.title || '');
     const summary = t.done ? _gcalDoneTitle(title) : title;
     const formLines = typeof _todoFormLines === 'function' ? _todoFormLines(t) : [];
+    const travelLine = typeof _todoTravelLine === 'function' ? _todoTravelLine(t) : '';
+    if (travelLine) formLines.push(travelLine);
     const description = [_gcalCleanNote(t.note || ''), formLines.length ? _GCAL_FORM_MARK + '\n' + formLines.join('\n') : '']
       .filter(Boolean).join('\n\n');
     const body = { summary, description, start, end };
@@ -34981,6 +34983,15 @@ function _todoFormDateForAccount(v) {
     return `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`;
   } catch (e) { return v; }
 }
+// همان متن travelLine در backend/utils/teamGcalSync.js
+function _todoTravelLine(t) {
+  const min = Number(t?.travel?.min);
+  const m = String(t?.time || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!(min > 0) || !m) return '';
+  const at = ((Number(m[1]) * 60 + Number(m[2]) - min) % 1440 + 1440) % 1440;
+  const leave = String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0');
+  return `🚗 حرکت ${leave} · ${min} دقیقه راه از ${String(t.travel.from_label || 'مبدا').slice(0, 60)}`;
+}
 function _todoFormLines(t) {
   const lines = [];
   if (t && t.form && Array.isArray(t.form.fields)) {
@@ -35120,6 +35131,7 @@ function _todoTimeRangeLabel(t) {
 }
 
 function _updateTodoEndPreview() {
+  if (typeof _todoDurationChipsSync === 'function') _todoDurationChipsSync();
   const preview = document.getElementById('todo-end-preview');
   if (!preview) return;
   const time = document.getElementById('todo-time')?.value || '';
@@ -36848,6 +36860,7 @@ async function renderAdminPanel() {
         <button class="btn btn-primary" onclick="_adminOpenCreateUser()">＋ افزودن کاربر</button>
         <button class="btn btn-ghost" onclick="_adminOpenFinance()">💰 مالی</button>
         <button class="btn btn-ghost" onclick="openAiAdmin()">🤖 هوش مصنوعی</button>
+        <button class="btn btn-ghost" onclick="openTravelAdmin()">🚗 نقشه و ترافیک</button>
         <button class="btn btn-ghost" onclick="_adminExportAll()">📊 خروجی Excel</button>
         <button class="btn btn-ghost" onclick="_adminNotifyAll()">🔔 ارسال اعلان</button>
         <button class="btn btn-ghost" onclick="renderAdminPanel()">↻ بروزرسانی اطلاعات</button>
