@@ -12986,12 +12986,13 @@ const FINANCE_INCOME_IMPORT_FIELDS = {
 };
 
 const FINANCE_CHEQUE_IMPORT_FIELDS = {
-  due: ['تاریخ سررسید', 'سررسید', 'سررسید چک', 'تاریخ چک', 'تاریخ', 'due', 'due_date'],
+  due: ['تاریخ سررسید', 'تاریخ سررسید چک', 'سررسید', 'سررسید چک', 'تاریخ چک', 'تاریخ', 'due', 'due_date'],
   amount: ['مبلغ', 'مبلغ چک', 'بهای چک', 'amount'],
   direction: ['نوع چک', 'نوع', 'جهت', 'دریافتی/پرداختی', 'ماهیت', 'direction', 'type'],
-  party: ['طرف حساب', 'نام طرف حساب', 'مشتری', 'تأمین‌کننده', 'تامین‌کننده', 'تامین کننده', 'صادرکننده', 'ذی‌نفع', 'ذی نفع', 'party', 'customer', 'supplier'],
+  party: ['طرف حساب', 'نام طرف حساب', 'شخص', 'نام شخص', 'پرداخت کننده', 'پرداخت‌کننده', 'دریافت کننده', 'دریافت‌کننده', 'مشتری', 'تأمین‌کننده', 'تامین‌کننده', 'تامین کننده', 'صادرکننده', 'ذی‌نفع', 'ذی نفع', 'party', 'customer', 'supplier'],
   sayad: ['شناسه صیادی', 'صیادی', 'شماره چک', 'شماره', 'سریال', 'کد صیادی', 'sayad', 'sayad_id', 'cheque_number', 'serial'],
   bank: ['بانک', 'نام بانک', 'بانک صادرکننده', 'bank'],
+  state: ['وضعیت', 'وضعیت چک', 'آخرین وضعیت', 'آخرین وضعیت چک', 'status'],
   note: ['توضیحات', 'شرح', 'بابت', 'note', 'description'],
 };
 
@@ -13215,6 +13216,13 @@ function _financeImportChequeDirection(value, fallback = 'in') {
   return fallback === 'out' ? 'out' : 'in';
 }
 
+// گزارش چک نرم‌افزارها چک‌های وصول‌شده، خرج‌شده و برگشتی را هم دارد؛ آن‌ها دیگر چک باز نیستند.
+function _financeImportChequeClosed(value) {
+  const text = _financeImportText(value);
+  if (!text || /(نشده|در جریان|نزد|عدم|(^|\s)باز(\s|$))/.test(text)) return false;
+  return /(وصول|پاس|نقد شد|خرج|واگذار|برگشت|واخواست|استرداد|مسترد|عودت|ابطال|باطل|پرداخت شد|تسویه)/.test(text);
+}
+
 function _financeImportChequeRows(matrix, columns, rial, defaultDirection, existingPayments, existingExpenses, students) {
   const studentByName = _financeImportStudentLookup(students);
   const cleanCode = v => _financeImportDigits(v).replace(/[\s-]/g, '').trim();
@@ -13246,13 +13254,15 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
     const note = String(value('note')).trim();
     const matched = party ? studentByName.get(_financeImportText(party)) || null : null;
     const fallbackKey = JSON.stringify([direction, due, Number(amount), _financeImportText(party || note)]);
-    const valid = !!due && amount > 0;
+    const closed = _financeImportChequeClosed(value('state'));
+    const valid = !!due && amount > 0 && !closed;
     const duplicate = valid && (rawCode ? seenCodes.has(rawCode) : seenFallback.has(fallbackKey));
     if (valid) {
       if (rawCode) seenCodes.add(rawCode);
       seenFallback.add(fallbackKey);
     }
     const row = {
+      closed,
       due,
       date_jalali: due,
       amount,
@@ -13819,7 +13829,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   const fieldLabels = {
     expenses: { date: 'تاریخ', amount: 'مبلغ', category: 'دسته‌بندی', description: 'شرح', method: 'روش پرداخت' },
     income: { date: 'تاریخ', amount: 'مبلغ', customer: 'مشتری / طرف حساب', method: 'روش پرداخت', note: 'شرح' },
-    cheques: { due: 'تاریخ سررسید', amount: 'مبلغ', direction: 'نوع چک', party: 'طرف حساب', sayad: 'شناسه صیادی / شماره', bank: 'بانک', note: 'توضیحات' },
+    cheques: { due: 'تاریخ سررسید', amount: 'مبلغ', direction: 'نوع چک', party: 'طرف حساب', sayad: 'شناسه صیادی / شماره', bank: 'بانک', state: 'وضعیت چک', note: 'توضیحات' },
     balances: { name: 'نام / طرف حساب', lname: 'نام خانوادگی', phone: 'موبایل', role: 'نقش', debit: 'مانده بدهکار', credit: 'مانده بستانکار', balance: 'مانده (با علامت)', note: 'توضیحات' },
   };
   const fileTabs = ['expenses', 'income', 'cheques', 'balances'];
@@ -13948,7 +13958,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     } else if (key === 'cheques') {
       tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
         const dirBadge = row.direction === 'out' ? 'پرداختی' : 'دریافتی';
-        const stText = !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '';
+        const stText = row.closed ? 'چک باز نیست' : !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '';
         return '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="cheques"' +
           (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
           row.due + '</td><td>' + fmt(row.amount) + '</td><td>' + dirBadge + '</td><td>' +
