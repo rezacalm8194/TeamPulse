@@ -1794,14 +1794,18 @@ function openServicesBulkImport(opts = {}) {
   if (!opts?.fromWizard) window._tpMigWizardOpen = false;
   const updateMode = !!opts?.updateMode;
   const fromHub = currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog';
-  openModal(updateMode ? 'آپدیت و ورود گروهی از اکسل' : 'ورود گروهی خدمات و محصولات', `
-    <div class="svc-import-steps">
+  const wizard = !!opts?.fromWizard;
+  openModal(wizard ? '📦 ورود کالاها، قیمت‌ها و موجودی' : updateMode ? 'آپدیت و ورود گروهی از اکسل' : 'ورود گروهی خدمات و محصولات', `
+    <div class="svc-import-steps">${wizard ? `
+      <div><b>۱.</b> فایل خروجی نرم‌افزار قبلی را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان.</div>
+      <div><b>۲.</b> در پیش‌نمایش بگو مبلغ‌ها ریال است یا تومان، و ستون‌ها را بررسی کن.</div>
+      <div><b>۳.</b> تیک «ثبت موجودی اول دوره» را نگه دار و «ثبت کالاها» را بزن.</div>` : `
       <div><b>۱.</b> لیست فعلی خودت را دانلود کن (یا فایل نمونه بگیر) و قیمت‌ها، واحد، نوع یا کد را در اکسل ویرایش کن.</div>
       <div><b>۲.</b> فایل ویرایش‌شده را انتخاب کن، یا ردیف‌ها را از اکسل کپی کن و در کادر پایین بچسبان.</div>
-      <div><b>۳.</b> در پیش‌نمایش تغییر قیمت‌ها (قدیم ← جدید) را ببین و «اعمال تغییرات» را بزن.</div>
+      <div><b>۳.</b> در پیش‌نمایش تغییر قیمت‌ها (قدیم ← جدید) را ببین و «اعمال تغییرات» را بزن.</div>`}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
-      <button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود لیست فعلی (اکسل)</button>
+      ${wizard ? '' : '<button type="button" class="btn btn-ghost btn-sm" onclick="exportServicesCatalogExcel()">📤 دانلود لیست فعلی (اکسل)</button>'}
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadServicesTemplate()">⬇ فایل نمونه خالی</button>
       <label class="btn btn-primary btn-sm" style="cursor:pointer">📄 انتخاب فایل اکسل یا CSV
         <input type="file" id="svc-import-file" accept=".xlsx,.xls,.csv,.ods" style="display:none" onchange="importServicesFile(this)">
@@ -1817,7 +1821,7 @@ function openServicesBulkImport(opts = {}) {
         افزودن ردیف‌های جدید به فهرست
       </label>
     </div>
-    <div class="svc-upd-box">
+    ${wizard ? '<details class="svc-upd-details"><summary>اگر بعضی کالاها از قبل در تیم‌پالس هستند</summary>' : ''}<div class="svc-upd-box">
       <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;font-weight:700;cursor:pointer">
         <input type="checkbox" id="svc-import-update"${updateMode ? ' checked' : ''} onchange="renderServicesImportPreview()">
         به‌روزرسانی موارد موجود (تطبیق با کد کالا یا نام)
@@ -1831,14 +1835,14 @@ function openServicesBulkImport(opts = {}) {
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-category" onchange="renderServicesImportPreview()"><span>دسته‌بندی</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-buy" onchange="renderServicesImportPreview()"><span>قیمت خرید</span></label>
       </div>
-    </div>
+    </div>${wizard ? '</details>' : ''}
     <label class="svc-opening-box" id="svc-import-opening-box" hidden>
       <input type="checkbox" id="svc-import-opening" onchange="renderServicesImportPreview()">
       <span><b>ثبت موجودی اول دوره و روشن کردن پیگیری موجودی</b><small>برای ردیف‌هایی که ستون «موجودی» دارند؛ موجودی هر کالا به عدد فایل می‌رسد و تکرار همان فایل دو بار جمع نمی‌شود.</small></span>
     </label>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
-    { label: updateMode ? 'اعمال تغییرات' : 'افزودن / به‌روزرسانی', cls: 'btn-primary', action: 'applyServicesImport()' },
+    { label: wizard ? 'ثبت کالاها' : updateMode ? 'اعمال تغییرات' : 'افزودن / به‌روزرسانی', cls: 'btn-primary', action: 'applyServicesImport()' },
     opts?.fromWizard
       ? { label: 'بازگشت به راهنما', cls: 'btn-ghost', action: 'openMigrationWizardModal()' }
       : { label: fromHub ? 'بستن' : 'بازگشت', cls: 'btn-ghost', action: fromHub ? 'closeModal()' : 'openServiceProductsCatalog()' },
@@ -6280,7 +6284,7 @@ function _migrationSummary() {
 }
 
 function _leaveMigrationWizard() {
-  window._tpMigWizardOpen = false;
+  window._tpMigWizardScroll = 0;
   closeModal();
 }
 
@@ -6326,7 +6330,7 @@ async function openMigrationWizardModal() {
         </div>`) : ''}
       ${step(_canImportFinance() ? 4 : 3, 'accounts', '🏦 موجودی اول دوره بانک‌ها و صندوق', `
         <p class="mig-text">برای هر حساب بانکی، کارت‌خوان یا صندوق، موجودی امروزش را در فیلد «موجودی اولیه» وارد کن.</p>
-        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="_leaveMigrationWizard();openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
+        <div class="mig-actions"><button type="button" class="btn btn-primary btn-sm" onclick="openFinancialAccounts()">🏦 حساب‌های مالی</button></div>`)}
       ${optional ? `<li class="mig-step is-optional"><span class="mig-step-num" aria-hidden="true">＋</span>
         <div class="mig-step-body"><div class="mig-step-title">سابقه گذشته <small>(اختیاری)</small></div>
           <p class="mig-text">برای نمودارها و پیشنهاد خرید. اگر مانده اشخاص را وارد کرده‌ای، «ریز درآمدها»ی قدیمی را به اسم مشتری وارد نکن، چون دوباره از بدهی‌اش کم می‌شود؛ «خلاصه ماهانه» کافی است.</p>
@@ -6348,7 +6352,13 @@ async function openMigrationWizardModal() {
   openModal('🚀 انتقال از نرم‌افزار قبلی', body, [
     { label: 'شروع کار', cls: 'btn-primary', action: '_leaveMigrationWizard();renderPage()' },
     { label: 'بستن', cls: 'btn-ghost', action: '_leaveMigrationWizard()' },
-  ]);
+  ], { isWizard: true });
+  // برگشت از هر قدم، راهنما را همان‌جا نشان می‌دهد که بود.
+  const scroller = document.querySelector('#modal-overlay .modal-body');
+  if (scroller) {
+    scroller.scrollTop = window._tpMigWizardScroll || 0;
+    scroller.addEventListener('scroll', () => { window._tpMigWizardScroll = scroller.scrollTop; }, { passive: true });
+  }
 }
 
 // ── ورود فروش سال گذشته (جمع ماهانه هر کالا) برای اثر فصل در «خرید با بودجه» ──
@@ -6600,8 +6610,10 @@ async function applySalesHistoryImport() {
   _db.sales_history = rows;
   _salesHistoryResult = null;
   _save(true, { urgent: true });
+  const wizard = window._tpMigWizardOpen;
   closeModal();
   showToast(`فروش گذشته ${fa(changed)} کالا ثبت شد ✓`, 'success');
+  if (wizard) return openMigrationWizardModal();
 }
 
 async function clearSalesHistory() {
@@ -6611,8 +6623,10 @@ async function clearSalesHistory() {
   const now = new Date().toISOString();
   _db.sales_history = (_db.sales_history || []).map(row => ({ id: row.id, type_id: row.type_id, months: {}, from: '', to: '', updated_at: now }));
   _save(true, { urgent: true });
+  const wizard = window._tpMigWizardOpen;
   closeModal();
   showToast('فروش‌های واردشده پاک شد', 'success');
+  if (wizard) return openMigrationWizardModal();
 }
 
 // ── ورود اکسل اشخاص با مانده اول دوره ────────────────────────────────
@@ -6630,9 +6644,9 @@ function openPartyImportModal() {
   const today = _formatJalali(..._todayJalali());
   openModal('👥 ورود اکسل مشتریان و تأمین‌کنندگان', `
     <div class="svc-import-steps">
-      <div><b>۱.</b> فایل اکسل اشخاص (یا خروجی «مانده حساب اشخاص» هلو) را انتخاب کن یا ردیف‌ها را بچسبان.</div>
+      <div><b>۱.</b> فایل اکسل اشخاص (خروجی نرم‌افزار قبلی) را انتخاب کن یا ردیف‌ها را بچسبان.</div>
       <div><b>۲.</b> ستون‌ها را بررسی کن؛ «بدهکار» یعنی او به ما بدهکار است، «بستانکار» یعنی ما به او بدهکاریم.</div>
-      <div><b>۳.</b> جمع بدهکاران و بستانکاران را با تراز هلو مقایسه کن و «ثبت» را بزن.</div>
+      <div><b>۳.</b> جمع بدهکاران و بستانکاران را با نرم‌افزار قبلی مقایسه کن و «ثبت» را بزن.</div>
     </div>
     <div class="mig-actions" style="margin:10px 0">
       <button type="button" class="btn btn-ghost btn-sm" onclick="downloadPartyTemplate()">⬇ فایل نمونه</button>

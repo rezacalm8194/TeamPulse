@@ -13746,8 +13746,10 @@ async function undoLastFinanceImport() {
   window._avoidFullDocumentSync = true;
   window._forceNextSync = false;
   _save(true, { urgent: true });
+  const wizard = window._tpMigWizardOpen;
   closeModal();
   showToast('آخرین ورود مالی برگردانده شد', 'success');
+  if (wizard) return openMigrationWizardModal();
   renderPage();
 }
 
@@ -13841,7 +13843,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   const todayDefault = typeof _todayJalaliStr === 'function' ? _todayJalaliStr() : formatJalali(...todayJalali());
 
   const filePanelHtml = (key, title, tplAction, tplLabel, headersHtml, extraControls = '', withDateRange = true) =>
-    '<div data-panel="' + key + '"><div class="finance-import-actions"><label>' + title + ' <input data-file="' + key + '" type="file" accept=".xlsx,.xls,.csv"></label>' +
+    '<div data-panel="' + key + '"><div class="finance-import-actions"><div class="finance-import-pick"><span>' + title + '</span><label class="btn btn-primary btn-sm">📄 انتخاب فایل اکسل یا CSV<input data-file="' + key + '" type="file" accept=".xlsx,.xls,.csv" style="display:none"></label><small data-file-name="' + key + '"></small></div>' +
     button(tplLabel, tplAction) + '</div><div data-controls="' + key + '" hidden>' +
     '<label data-sheet-label="' + key + '" hidden>برگه <select class="form-select" data-sheet="' + key + '"></select></label>' +
     '<label>شماره ردیف عنوان ستون‌ها <input class="form-input" data-header="' + key + '" type="text" inputmode="decimal" data-num min="1" value="1"></label>' +
@@ -13854,7 +13856,9 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     '<div class="finance-import-actions">' + button('انتخاب همه', 'all') + button('هیچ‌کدام', 'none') + '</div>' +
     '<div class="finance-import-scroll" tabindex="0" aria-label="پیش‌نمایش ' + title + '"><table><thead><tr>' + headersHtml + '</tr></thead><tbody data-preview="' + key + '"></tbody></table></div></div></div>';
 
-  openModal('📥 ورود داده‌های مالی از اکسل',
+  // از راهنمای انتقال، فقط کار همان قدم دیده می‌شود تا کاربر بین بخش‌ها گم نشود.
+  const shownTabs = !fromWizard ? null : tab === 'cheques' ? [] : ['expenses', 'monthly', 'income'];
+  openModal(!fromWizard ? '📥 ورود داده‌های مالی از اکسل' : tab === 'cheques' ? '🧾 ورود چک‌های وصول‌نشده' : '📥 ورود درآمد و هزینه‌های گذشته',
     '<div id="finance-import" class="finance-import">' + _financeImportUndoBanner() +
     '<div class="finance-import-actions finance-import-tabs">' +
       button('هزینه‌ها', 'expenses') +
@@ -13866,7 +13870,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     filePanelHtml('expenses', 'فایل هزینه‌ها', 'template-expenses', '⬇ فایل نمونه هزینه‌ها',
       '<th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>دسته‌بندی</th><th>شرح</th><th>وضعیت</th>') +
     '<div data-panel="monthly"><div class="finance-import-fields"><label>سال شمسی <input class="form-input" inputmode="numeric" data-year value="' + todayJalali()[0] + '"></label>' +
-    '<label>فایل خلاصه ماهانه <input data-file="monthly" type="file" accept=".xlsx,.xls,.csv"></label></div>' +
+    '<div class="finance-import-pick"><span>فایل خلاصه ماهانه</span><label class="btn btn-primary btn-sm">📄 انتخاب فایل اکسل یا CSV<input data-file="monthly" type="file" accept=".xlsx,.xls,.csv" style="display:none"></label><small data-file-name="monthly"></small></div></div>' +
     '<p>سه ستون به ترتیب ماه، جمع درآمد و جمع هزینه. می‌توانید این سه ستون را از اکسل در خانه‌های جدول بچسبانید. فایل خلاصه از برگه اول خوانده می‌شود.</p>' +
     '<div class="finance-import-scroll" tabindex="0" aria-label="خلاصه ماهانه"><table><thead><tr><th>ماه</th><th>درآمد</th><th>هزینه</th></tr></thead><tbody>' +
     JMONTHS.map((name, month) => '<tr><th>' + name + '</th>' + [0, 1].map((col) => '<td><input class="form-input" inputmode="decimal" aria-label="جمع ' + (col ? 'هزینه ' : 'درآمد ') + name + '" data-month="' + month + '" data-col="' + col + '"></td>').join('') + '</tr>').join('') +
@@ -13894,10 +13898,14 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     '<p class="finance-import-hint" data-balance-hint hidden>مانده اول دوره روی موجودی فعلی بانک‌ها اثر نمی‌گذارد؛ «بدهکار» یعنی او به ما بدهکار است و «بستانکار» یعنی ما به او بدهکاریم.</p>' +
     '<label data-account-label hidden>حساب مالی مقصد <select class="form-select" data-account></select></label>' +
     '<p data-status role="status"></p><div data-total aria-live="polite"></div>' +
-    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', [], { overlayClass: 'finance-import-overlay' });
+    button('ثبت ورود مالی', 'save', 'btn-primary') + '</div>', fromWizard ? [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }] : [], { overlayClass: 'finance-import-overlay' });
 
   const root = document.getElementById('finance-import');
   const get = selector => root.querySelector(selector);
+  if (shownTabs) {
+    root.querySelectorAll('.finance-import-tabs [data-action]').forEach(el => { el.hidden = !shownTabs.includes(el.dataset.action); });
+    get('.finance-import-tabs').hidden = !shownTabs.length;
+  }
   const status = message => { get('[data-status]').textContent = message; };
   const stillOpen = () => root.isConnected && scope === _financeImportScope() && _canImportFinance();
   const currentYear = () => Number(_financeImportDigits(get('[data-year]').value).trim());
@@ -14038,6 +14046,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       const revenue = sum(data.payments), costs = sum(data.expenses);
       text = 'درآمد ' + fmtTotal(revenue) + ' · هزینه ' + fmtTotal(costs) + ' · سود خالص ' + fmtTotal(revenue - costs);
     }
+    if (fileTabs.includes(tab) && !tabState[tab].matrix.length) text = '';
     get('[data-total]').textContent = text;
     const noBankAccount = tab === 'cheques' || tab === 'balances';
     const needsAccount = !noBankAccount && !get('[data-safe]').checked && !accountSelect.value;
@@ -14306,6 +14315,8 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       } finally {
         if (stillOpen() && request === fileRequests[mode]) {
           target.value = '';
+          const label = get('[data-file-name="' + mode + '"]');
+          if (label) label.textContent = file.name;
           loadingFiles.delete(mode);
           totals();
         }
