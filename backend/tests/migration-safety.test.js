@@ -306,3 +306,36 @@ test('short cheque numbers repeat between banks; only the same number, amount an
   const rows = c._financeImportChequeRows([['1405/10/09', 100, 'علی', '450'], ['1405/11/09', 300, 'رضا', '450'], ['1405/10/09', 100, 'علی', '450']], cols, false, 'in', [], [], []);
   assert.deepEqual(plain(rows.map(r => r.duplicate)), [false, false, true]);
 });
+
+test('two programs in the other order: the first program still adds to what the second one brought', () => {
+  const c = load();
+  const db = c._db = { _nextId: {}, students: [], packages: [], purchases: [], wallet_tx: [] };
+  party(c, db, [['علی', 200, 'بد']], 'pimp2-1', { apart: new Map(), slot: '2' });
+  const one = { apart: new Map(), slot: '1' };
+  assert.equal(party(c, db, [['علی', 500, 'بد']], 'pimp1', one).openings, 1);
+  assert.deepEqual([db.students.length, ...sums(db)], [1, 700, 0]);
+  assert.equal(party(c, db, [['علی', 500, 'بد']], 'pimp3', one).openings, 0);
+
+  const types = [{ id: 1, label: 'دریل', sku: '7', import_batch: 'imp2-1' }, { id: 2, label: 'پیچ', sku: '8', import_batch: 'imp1' }];
+  const run = slot => plain(c._svcImportSecondSource(c._svcImportFromRows([['نام کالا', 'کد کالا', 'موجودی', 'قیمت فروش'], ['میخ', '7', 3, 9], ['پیچ', '8', 1, 5]]), types, new Map(), slot)).map(r => [r.status, r.existingId, r.sku, !!r.linked]);
+  c.PKG_TYPES = types;
+  assert.deepEqual(run('1'), [['new', null, '1-7', true], ['exists', 2, '8', false]], 'its own product is not a shared one');
+  assert.deepEqual(run('2'), [['exists', 1, '7', false], ['exists', 2, '8', true]]);
+});
+
+test('the guide speaks about the chosen program and gives no made-up menu path for the others', () => {
+  const c = vm.createContext({});
+  vm.runInContext(fn(finance, '_migGuide'), c);
+  const text = app => Object.values(c._migGuide(app)).join(' ');
+  assert.match(text('holoo'), /گزارشات ← انبار ← موجودی کالا/);
+  assert.match(text('sepidar'), /مرور تعدادی انبار.*مرور جامع طرف حساب/s);
+  for (const app of ['sepidar', 'mahak', 'other', '']) assert.doesNotMatch(text(app), /هلو|←/);
+});
+
+test('a period report gives the closing stock, not the opening one', () => {
+  const c = load();
+  assert.equal(c._svcImportHeaderMap(['کد کالا', 'نام کالا', 'موجودی اول دوره', 'وارده', 'صادره', 'موجودی پایان دوره']).stock, 5);
+  assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی اول دوره', 'موجودی']).stock, 2);
+  assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی اول دوره']).stock, 1);
+  assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی', 'حداقل موجودی']).stock, 1);
+});
