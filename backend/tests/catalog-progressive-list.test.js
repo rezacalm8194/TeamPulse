@@ -57,6 +57,11 @@ test('a closed row is a one-line summary: no edit fields, escaped text, no alarm
   assert.match(html, /2.5 میلیارد <small>جمع فروش/);
   assert.match(html, /تازه/);
   assert.match(html, /aria-expanded="false" onclick="_toggleSupCatRow\(7\)/);
+  // خدمتِ قیمت‌دار هم جمع فروش را نشان می‌دهد؛ قیمت فقط با برچسب و برای کالا یا قلم بی‌فروش
+  const priced = row({ ...entry, price: 1600000 }, false, '', '', 'تومان');
+  assert.match(priced, /2.5 میلیارد <small>جمع فروش/);
+  assert.doesNotMatch(priced, /1600000/);
+  assert.match(row({ ...entry, price: 1600000, stat: undefined }, false, '', '', 'تومان'), /<small>قیمت<\/small> 1600000/);
   // پرسنلی که مبالغ مالی را نمی‌بیند جمع فروش را هم نمی‌بیند
   assert.doesNotMatch(row({ ...entry, canFinance: false }, false, '', '', 'تومان'), /میلیارد/);
   assert.match(row({ ...entry, stat: undefined }, false, '', '', 'تومان'), /هنوز فروشی ندارد[\s\S]*بدون قیمت/);
