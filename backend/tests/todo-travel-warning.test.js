@@ -61,3 +61,13 @@ test('links with coordinates are estimated; short links fall back to the chosen 
   assert.deepEqual({ ...c._tpTravelNeed(a, b) }, { need: 45, estimated: false });
   assert.equal(c._tpTravelNeed(a, 'تالار https://maps.app.goo.gl/AAA'), null);
 });
+
+test('editing: the task never conflicts with its own saved row, but does with others', () => {
+  const second = { id: 2, title: 'سارا', date_jalali: D, time: '16:00', duration_min: 60, ...place('شارجه') };
+  const c = load([first, second]);
+  assert.deepEqual(kinds(c, { selfId: '2', time: '16:00', place: 'شارجه' }), []);
+  assert.deepEqual(kinds(c, { selfId: 2, time: '15:15', place: 'شارجه' }), [['travel', 15, 45]]);
+  assert.deepEqual(kinds(c, { selfId: 2, time: '14:30', place: 'شارجه' }), [['overlap', undefined, undefined]]);
+  assert.equal(kinds(c, { time: '16:00', place: 'شارجه' })[0][0], 'overlap'); // کار تازه با همان ساعت
+  assert.match(todos, /id="todo-edit-conflicts"/);
+});
