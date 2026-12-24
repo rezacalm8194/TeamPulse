@@ -80,7 +80,7 @@ test('a few days of history or unknown stock is flagged, not multiplied', () => 
 
 test('the button is only for people who may see amounts, and saving stays with the user', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../app-suppliers.js'), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(src, /active && _canBudgetPurchase\(\) \? `<button[^`]+openBudgetPurchaseModal/);
+  assert.match(src, /active && _canBudgetPurchase\(\) \? \['🎯 خرید با بودجه', `openBudgetPurchaseModal/);
   assert.match(src, /_suppliersSeeMoney\(\) && \(typeof _canViewFinanceMargin/);
   const flow = src.slice(src.indexOf('function _canBudgetPurchase'), src.indexOf('function openBulkStocktakeModal'));
   assert.doesNotMatch(flow, /_save\(|purchases\.add|_recordStockMove/);
