@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp84e937d339';
+const TP_ASSET_V = 'tp3c899a5bbe';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp75ba20006e','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpa0ab141c03','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpd28890e9c0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp7674a5bda4','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16923,6 +16923,15 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     saleIds.push(res?.id ?? null);
   }
   _addCustomerSaleNote(studentId, saleNote, firstPkgId == null ? {} : { package_id: firstPkgId });
+  if (typeof _triggerAutoMessage === 'function') {
+    const totalSaleAmount = services.reduce((sum, svc) => sum + (Number(svc.total_amount) || 0), 0) + (Number(initial) || 0);
+    const saleCurrency = services[0]?.currency || _mainCurrency();
+    void _triggerAutoMessage('purchase', {
+      entityId: firstPkgId != null ? String(firstPkgId) : '',
+      studentId,
+      amountText: `${fmt(totalSaleAmount)} ${_moneyCurrency(saleCurrency)}`,
+    });
+  }
   if (reminderId) {
     const completed = await window.api.reminders.completePurchase({ id: reminderId, package_id: reminderPkgId, repeat_months, payment_due_date: paymentDueDate });
     if (!completed?.ok) {
@@ -17194,6 +17203,16 @@ async function refreshFamiliesAndOpenStudentModal(editing, s, id) {
       <div class="form-group">
         ${calendarDateFieldHtml('f-date', s?.date_jalali, 'شروع همکاری')}
       </div>
+      <div class="form-group" ${_clientOnly('flex')}>
+        <label class="form-label" for="f-auto-msg-channel">پیام خودکار (خرید / دریافت)</label>
+        <select class="form-select" id="f-auto-msg-channel">
+          <option value="" ${!s?.auto_message_channel ? 'selected' : ''}>مطابق تنظیمات کلی</option>
+          <option value="bale_then_sms" ${s?.auto_message_channel === 'bale_then_sms' ? 'selected' : ''}>اولویت بله، بعد پیامک</option>
+          <option value="sms" ${s?.auto_message_channel === 'sms' ? 'selected' : ''}>فقط پیامک</option>
+          <option value="bale" ${s?.auto_message_channel === 'bale' ? 'selected' : ''}>فقط بله</option>
+          <option value="off" ${s?.auto_message_channel === 'off' ? 'selected' : ''}>خاموش برای این مشتری</option>
+        </select>
+      </div>
       ${archiveExtraFieldsHtml(s||{},'student')}
     </div>
 
@@ -17429,6 +17448,7 @@ async function saveStudentNew() {
     archive_data: collectArchiveExtraData('student'),
     note: document.getElementById('f-note')?.value || '',
     pinned_note: document.getElementById('f-pinned-note')?.value || '',
+    auto_message_channel: document.getElementById('f-auto-msg-channel')?.value || '',
     family_id,
     is_supplier: roles.is_supplier,
     is_client: roles.is_client,
@@ -17460,6 +17480,7 @@ function _readStudentEditForm() {
     relationship_status: value('f-relationship-status').trim() || 'مشتری شد',
     note: value('f-note'),
     pinned_note: value('f-pinned-note'),
+    auto_message_channel: value('f-auto-msg-channel'),
     family_id: value('f-family'),
     ..._readStudentRolesFromForm(),
     supplier_category: value('f-supplier-category').trim(),
@@ -18064,7 +18085,7 @@ async function savePayment(studentId) {
     const invoicePackage = reminder?.invoice_id && (_db.packages || []).find(row => row.invoice_id === reminder.invoice_id);
     if (invoicePackage) packageId = invoicePackage.id;
   }
-  await window.api.payments.add({
+  const savedPayment = await window.api.payments.add({
     package_id: packageId,
     student_id: studentId,
     amount: cheque && !cheque.cleared ? 0 : amount,
@@ -18076,6 +18097,15 @@ async function savePayment(studentId) {
     account_id: document.getElementById('f-pay-account')?.value || null,
     note: _noteWithTracking(document.getElementById('f-pay-note')?.value, tracking),
   });
+  if (typeof _triggerAutoMessage === 'function' && !(cheque && Number(cheque.status) > 1)) {
+    const payCur = _moneyCurrency(document.getElementById('f-pay-currency')?.value || _mainCurrency());
+    void _triggerAutoMessage('payment', {
+      entityId: savedPayment?.id != null ? String(savedPayment.id) : '',
+      studentId,
+      amountText: `${fmt(amount)} ${payCur}`,
+      currency: payCur,
+    });
+  }
   const availableForReminder = allocations ? paymentAllocationParts({ amount, allocations }).unallocated : amount;
   const closedReminder = (!cheque || Number(cheque.status) === 1) && availableForReminder > 0
     ? _tpConsumeTargetReminderAfterPayment(studentId, availableForReminder) : null;
@@ -20564,6 +20594,7 @@ async function renderSettings() {
       </div>
     `);
     setTimeout(_checkPushStatusForSettings, 100);
+  if (typeof loadAutoMessageSettingsCard === 'function' && !_teamAccessSession()) void loadAutoMessageSettingsCard();
     setTimeout(_scrollSettingsActiveTab, 0);
     return;
   }
@@ -20794,6 +20825,12 @@ async function renderSettings() {
         <button class="btn btn-primary" onclick="saveAutomationSettings()">ذخیره اتوماسیون</button>
       </div>
     </div>
+
+    ${!_teamAccessSession() ? `<div class="detail-section" id="settings-auto-messages">
+      <h3>🤖 پیام خودکار به مشتری (پیامک و بله)</h3>
+      <p class="tp-desc" style="font-size:11px;color:var(--text3);line-height:1.8;margin-bottom:12px">چند دقیقه بعد از ثبت خرید یا دریافت، پیام تشکر یا رسید به شکل خودکار از طریق بله یا پیامک (با کسر از کیف پول) ارسال شود. اگر سند قبل از ارسال حذف شود، پیام خودکار لغو می‌شود.</p>
+      <div id="am-settings-body"><div style="font-size:12px;color:var(--text3)">در حال بارگذاری تنظیمات پیام خودکار...</div></div>
+    </div>` : ''}
 
     <div class="detail-section" id="settings-locale">
       <h3>🌍 منطقه زمانی و تقویم <span class="help-ic" title="نوع تقویم روی کل برنامه اثر می‌گذارد: اهداف، جلسات، فهرست کارها، عادت‌ها، گزارش‌ها و فاکتورها">!</span></h3>
@@ -21089,6 +21126,7 @@ async function renderSettings() {
   initPkgTypesDragDrop();
   _syncThemeToggleUI();
   setTimeout(_checkPushStatusForSettings, 100);
+  if (typeof loadAutoMessageSettingsCard === 'function' && !_teamAccessSession()) void loadAutoMessageSettingsCard();
   setTimeout(loadBalePayStatus, 50);
   setTimeout(() => { try { _gdrive.refreshAccountUI(); } catch (e) {} }, 120);
   setTimeout(() => { try { _gcal.refreshAccountUI(); } catch (e) {} }, 160);
@@ -21266,6 +21304,235 @@ async function saveAutomationSettings() {
   META = await window.api.meta.update({ automation });
   _automationScanAt = 0;
   showToast('اتوماسیون ذخیره شد ✓', 'success');
+}
+
+function _autoMsgWorkspaceId() {
+  return String(window._activeDBKey || 'default').replace(/^ws_/, '') || 'default';
+}
+
+async function _autoMsgFetch(path, opts = {}) {
+  const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('tp_token');
+  if (!token) return null;
+  const res = await fetch('/api/auto-messages' + path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + token,
+      ...(opts.headers || {}),
+    },
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function _triggerAutoMessage(eventType, { entityId = '', studentId, amountText = '', currency = '' } = {}) {
+  try {
+    if (!studentId || (typeof _teamAccessSession === 'function' && _teamAccessSession())) return;
+    const stu = (_db?.students || []).find(r => Number(r.id) === Number(studentId));
+    if (!stu) return;
+    if (stu.auto_message_channel === 'off') return;
+    const vars = typeof _crmMessageVarsForStudent === 'function' ? _crmMessageVarsForStudent(stu) : { name: [stu.name, stu.lname].filter(Boolean).join(' '), phone: stu.phone || '', business: 'تیم ما', balance: '' };
+    const summary = typeof _studentListSummary === 'function' ? _studentListSummary(stu) : null;
+    const cur = currency || _mainCurrency();
+    let balVal = summary ? (cur === _mainCurrency() ? summary.balance : (summary.fxBooks || []).find(b => b.currency === cur)?.balance) : null;
+    let balanceLine = '';
+    if (Number.isFinite(balVal)) {
+      balVal = Math.round(balVal * 100) / 100;
+      balanceLine = balVal > 0 ? `مانده حساب فعلی شما: ${fmt(balVal)} ${cur}`
+        : balVal < 0 ? `حساب شما ${fmt(-balVal)} ${cur} بستانکار است.`
+        : 'حساب شما تسویه است ✓';
+    }
+    const res = await _autoMsgFetch('/enqueue', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspace: _autoMsgWorkspaceId(),
+        event_type: eventType,
+        entity_id: entityId,
+        student_id: String(studentId),
+        student_name: vars.name,
+        phone: vars.phone,
+        customer_channel_override: stu.auto_message_channel || '',
+        vars: {
+          name: vars.name,
+          amount: amountText,
+          balance: balanceLine,
+          business: vars.business,
+        },
+      }),
+    });
+    if (res && res.queued) {
+      const delayTxt = res.delay_min > 0 ? `${fa(res.delay_min)} دقیقه دیگر` : 'به‌زودی';
+      showToast(`پیام خودکار برای ${vars.name} در صف ارسال قرار گرفت (${delayTxt}) 🤖`, 'info');
+    }
+  } catch {}
+}
+
+async function _cancelAutoMessage(eventType, entityId) {
+  try {
+    if (!entityId || (typeof _teamAccessSession === 'function' && _teamAccessSession())) return;
+    await _autoMsgFetch('/cancel', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspace: _autoMsgWorkspaceId(),
+        event_type: eventType,
+        entity_id: String(entityId),
+      }),
+    });
+  } catch {}
+}
+
+function _amDelayOptionsHtml(selected) {
+  const opts = [
+    [0, 'فوری (کمتر از ۱ دقیقه)'],
+    [5, '۵ دقیقه بعد'],
+    [10, '۱۰ دقیقه بعد'],
+    [15, '۱۵ دقیقه بعد'],
+    [30, '۳۰ دقیقه بعد'],
+    [60, '۱ ساعت بعد'],
+  ];
+  return opts.map(([v, lbl]) => `<option value="${v}" ${Number(selected) === v ? 'selected' : ''}>${lbl}</option>`).join('');
+}
+
+function _amChannelOptionsHtml(selected) {
+  const opts = [
+    ['bale_then_sms', 'اولویت بله، و اگر نبود ← پیامک'],
+    ['sms', 'فقط پیامک (کاوه‌نگار)'],
+    ['bale', 'فقط بله (رایگان)'],
+  ];
+  return opts.map(([v, lbl]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${lbl}</option>`).join('');
+}
+
+async function loadAutoMessageSettingsCard() {
+  const box = document.getElementById('am-settings-body');
+  if (!box) return;
+  try {
+    const ws = encodeURIComponent(_autoMsgWorkspaceId());
+    const [cfg, qData] = await Promise.all([
+      _autoMsgFetch(`/settings?workspace=${ws}`),
+      _autoMsgFetch(`/queue?workspace=${ws}&limit=15`),
+    ]);
+    if (!cfg) {
+      box.innerHTML = '<div style="font-size:12px;color:var(--text3)">بارگذاری تنظیمات پیام خودکار ممکن نشد.</div>';
+      return;
+    }
+    window._tpAutoMsgMeta = cfg;
+    const statusLabel = st => st === 'pending' ? 'در صف ارسال' : st === 'sent' ? 'ارسال شد ✓' : st === 'cancelled' ? 'لغو شد' : st === 'sending' ? 'در حال ارسال...' : 'ناموفق';
+    const chLabel = ch => ch === 'bale' ? 'بله' : ch === 'sms' ? 'پیامک' : 'بله / پیامک';
+    const items = Array.isArray(qData?.items) ? qData.items : [];
+    const queueHtml = items.length ? items.map(item => {
+      const evLbl = item.event_type === 'purchase' ? 'خرید' : 'دریافت';
+      const costBit = item.cost_toman > 0 ? ` · ${fa(item.cost_toman)} تومان` : '';
+      const errBit = item.error_message ? ` — ${escapeHtml(item.error_message)}` : '';
+      const cancelBtn = item.status === 'pending'
+        ? `<button type="button" class="btn btn-ghost btn-sm" onclick="cancelQueuedAutoMessage('${escapeHtml(item.id)}')">لغو</button>`
+        : '';
+      return `<div class="am-queue-item is-${escapeHtml(item.status)}">
+        <div class="am-queue-main">
+          <strong>${escapeHtml(item.student_name || 'مشتری')}</strong>
+          <span class="am-queue-meta">${evLbl} · ${chLabel(item.sent_channel || item.channel)} · ${statusLabel(item.status)}${costBit}${errBit}</span>
+        </div>
+        ${cancelBtn}
+      </div>`;
+    }).join('') : '<div style="font-size:11.5px;color:var(--text3)">هنوز پیام خودکاری در صف یا تاریخچه ثبت نشده است.</div>';
+
+    box.innerHTML = `
+      <div class="am-status-pills">
+        <span class="am-pill">💳 موجودی کیف پول: <strong>${fmt(cfg.wallet_balance || 0)} تومان</strong></span>
+        <span class="am-pill">💬 تعرفه هر پیامک: <strong>${fmt(cfg.sms_cost_toman || 250)} تومان</strong></span>
+        <span class="am-pill ${cfg.bale_connected ? 'is-ok' : ''}">🔵 بازوی بله: <strong>${cfg.bale_connected ? `متصل (${escapeHtml(cfg.bale_bot_username || 'فعال')})` : 'متصل نیست'}</strong></span>
+        ${cfg.staging_mode ? '<span class="am-pill is-warn">🧪 محیط آزمایشی (ارسال شبیه‌سازی می‌شود)</span>' : ''}
+      </div>
+
+      <label class="crm-log-check am-master-toggle">
+        <input type="checkbox" id="am-enabled" ${cfg.enabled ? 'checked' : ''}>
+        <strong>فعال‌سازی ارسال خودکار پیام به مشتریان</strong>
+      </label>
+
+      <div class="am-event-grid">
+        <div class="am-event-card">
+          <label class="crm-log-check">
+            <input type="checkbox" id="am-purchase-on" ${cfg.on_purchase_enabled ? 'checked' : ''}>
+            <strong>🛒 بعد از ثبت خرید</strong>
+          </label>
+          <div class="form-grid" style="margin-top:8px">
+            <div class="form-group">
+              <label class="form-label" for="am-purchase-delay">زمان ارسال</label>
+              <select class="form-select" id="am-purchase-delay">${_amDelayOptionsHtml(cfg.on_purchase_delay_min)}</select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="am-purchase-channel">کانال ارسال</label>
+              <select class="form-select" id="am-purchase-channel">${_amChannelOptionsHtml(cfg.on_purchase_channel)}</select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-top:8px">
+            <label class="form-label" for="am-purchase-tpl">متن پیام (متغیرها: {نام}، {مبلغ}، {فروشگاه})</label>
+            <textarea class="form-textarea" id="am-purchase-tpl" rows="3">${escapeHtml(cfg.on_purchase_template || '')}</textarea>
+          </div>
+        </div>
+
+        <div class="am-event-card">
+          <label class="crm-log-check">
+            <input type="checkbox" id="am-payment-on" ${cfg.on_payment_enabled ? 'checked' : ''}>
+            <strong>💰 بعد از ثبت دریافت</strong>
+          </label>
+          <div class="form-grid" style="margin-top:8px">
+            <div class="form-group">
+              <label class="form-label" for="am-payment-delay">زمان ارسال</label>
+              <select class="form-select" id="am-payment-delay">${_amDelayOptionsHtml(cfg.on_payment_delay_min)}</select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="am-payment-channel">کانال ارسال</label>
+              <select class="form-select" id="am-payment-channel">${_amChannelOptionsHtml(cfg.on_payment_channel)}</select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-top:8px">
+            <label class="form-label" for="am-payment-tpl">متن پیام (متغیرها: {نام}، {مبلغ}، {مانده}، {فروشگاه})</label>
+            <textarea class="form-textarea" id="am-payment-tpl" rows="3">${escapeHtml(cfg.on_payment_template || '')}</textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+        <button type="button" class="btn btn-primary" onclick="saveAutoMessageSettings()">ذخیره تنظیمات پیام خودکار</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="loadAutoMessageSettingsCard()">به‌روزرسانی صف</button>
+      </div>
+
+      <div class="am-queue-wrap">
+        <div class="am-queue-title">صف و تاریخچه ارسال‌های اخیر</div>
+        <div class="am-queue-list">${queueHtml}</div>
+      </div>
+    `;
+  } catch {
+    box.innerHTML = '<div style="font-size:12px;color:var(--text3)">خطا در دریافت تنظیمات پیام خودکار.</div>';
+  }
+}
+
+async function saveAutoMessageSettings() {
+  const payload = {
+    workspace: _autoMsgWorkspaceId(),
+    enabled: !!document.getElementById('am-enabled')?.checked,
+    on_purchase_enabled: !!document.getElementById('am-purchase-on')?.checked,
+    on_purchase_delay_min: Number(document.getElementById('am-purchase-delay')?.value || 10),
+    on_purchase_channel: document.getElementById('am-purchase-channel')?.value || 'bale_then_sms',
+    on_purchase_template: document.getElementById('am-purchase-tpl')?.value || '',
+    on_payment_enabled: !!document.getElementById('am-payment-on')?.checked,
+    on_payment_delay_min: Number(document.getElementById('am-payment-delay')?.value || 5),
+    on_payment_channel: document.getElementById('am-payment-channel')?.value || 'bale_then_sms',
+    on_payment_template: document.getElementById('am-payment-tpl')?.value || '',
+  };
+  const saved = await _autoMsgFetch('/settings', { method: 'PUT', body: JSON.stringify(payload) });
+  if (!saved) { showToast('ذخیره تنظیمات پیام خودکار انجام نشد', 'error'); return; }
+  showToast('تنظیمات پیام خودکار ذخیره شد ✓', 'success');
+  void loadAutoMessageSettingsCard();
+}
+
+async function cancelQueuedAutoMessage(id) {
+  const res = await _autoMsgFetch('/cancel', {
+    method: 'POST',
+    body: JSON.stringify({ workspace: _autoMsgWorkspaceId(), id }),
+  });
+  if (res && res.cancelled > 0) showToast('پیام از صف لغو شد ✓', 'info');
+  void loadAutoMessageSettingsCard();
 }
 
 // ۱۴۰۵/۰۹/۲۴: بله‌پی فقط برای حساب‌های ایرانی (تقویم شمسی یا ارز تومان/ریال) یا حسابی که قبلاً وصل کرده؛
