@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp5669fbf320';
+const TP_ASSET_V = 'tp1cd4ba3879';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp3964c3e024','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpa344e976d0','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16464,9 +16464,13 @@ function newPurchaseServicePickerHtml(preset = {}) {
           ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
           ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
         </label>
-        <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+        <div class="np-qty-stepper">
+          <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
+          <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+          <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
+        </div>
         <div class="np-svc-amount-wrap">
-          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
         </div>
         <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       </div>`;
@@ -16571,6 +16575,28 @@ function onNewPurchaseServiceToggle(checkbox) {
   if (!row) return;
   setNewPurchaseServiceChecked(row.dataset.typeId, checkbox.checked);
   updateNewPurchaseSummary();
+}
+
+function _stepNewPurchaseQty(btn, delta) {
+  const row = btn?.closest('.np-svc-row');
+  const input = row?.querySelector('.np-svc-qty');
+  if (!row || !input) return;
+  const cur = Math.max(1, Number(enDigits(String(input.value || '1')).replace(/[^\d.]/g, '')) || 1);
+  const next = Math.max(1, cur + delta);
+  input.value = String(next);
+  onNewPurchaseServiceField(input);
+}
+
+function _onNewPurchaseInputFocus(el) {
+  onNewPurchaseServiceField(el);
+  if (el?.classList?.contains('np-svc-qty')) {
+    try { el.select(); } catch { /* ignore */ }
+  }
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    setTimeout(() => {
+      try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* ignore */ }
+    }, 280);
+  }
 }
 
 function onNewPurchaseServiceField(el) {
