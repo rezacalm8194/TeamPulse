@@ -3178,37 +3178,107 @@ async function _fillSalesSummary() {
 }
 
 // «تسویه» or what is left, on each single sale. Filled with the summary, once the receipts are here.
-function saleStateHtml(sale, left, pendingCheques) {
+function saleStateHtml(sale, { left, pending, late }) {
   const t = _invoiceText;
   if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
-  if (pendingCheques >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
-  const due = _packagePaymentDueDate(sale);
-  const late = due && _daysUntil(due) < 0;
+  if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
   return `<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
-    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pendingCheques, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${pendingCheques > 0
-      ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pendingCheques, sale.currency)}</small>` : ''}`;
+    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${pending > 0
+      ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
 }
 
+// What is left on a sale: { left, pending cheques, late }. Null when it owes nothing by nature: no
+// price, charged from a later date, or no customer. Each customer is worked out once per currency
+// and kept until the sales or receipts change (_studentRelMaps is rebuilt then), a minute at most.
 function _saleLeft(sale) {
-  const customer = (_db.students || []).find(row => String(row.id) === String(sale.student_id));
-  const row = customer && _saleBalances(customer, _moneyCurrency(sale.currency)).find(item => String(item.p.id) === String(sale.id));
-  const pending = _rowsForStudent('payments', sale.student_id).filter(payment => String(payment.package_id ?? '') === String(sale.id) &&
-    _receiptState(payment) === 'pending' && _moneyCurrency(payment.currency) === _moneyCurrency(sale.currency))
-    .reduce((sum, payment) => sum + (Number(payment.cheque.amount) || 0), 0);
-  return row ? { left: row.left, pending } : null;
+  if (!sale || !((Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0) > 0)) return null;
+  const rel = _studentRelMaps();
+  // The date is looked up once a minute, not once a sale.
+  const minute = Math.floor(Date.now() / 60000);
+  let cache = _saleLeft._cache;
+  if (!cache || cache.rel !== rel || cache.minute !== minute) {
+    cache = _saleLeft._cache = { rel, minute, today: _jalaliKey(_formatJalali(..._todayJalali())), done: new Map(), customers: new Map((_db.students || []).map(row => [String(row.id), row])) };
+  }
+  const currency = _moneyCurrency(sale.currency);
+  const key = `${sale.student_id}|${currency}`;
+  let states = cache.done.get(key);
+  if (!states) {
+    states = new Map();
+    const customer = cache.customers.get(String(sale.student_id));
+    for (const { p, left } of customer ? _saleBalances(customer, currency) : []) {
+      const due = _jalaliKey(_packagePaymentDueDate(p));
+      states.set(String(p.id), { left, pending: 0, late: left > 0 && due > 0 && due < cache.today });
+    }
+    for (const payment of _rowsForStudent('payments', sale.student_id)) {
+      const state = states.get(String(payment.package_id ?? ''));
+      if (state && _receiptState(payment) === 'pending' && _moneyCurrency(payment.currency) === currency) state.pending += Number(payment.cheque.amount) || 0;
+    }
+    cache.done.set(key, states);
+  }
+  return states.get(String(sale.id)) || null;
+}
+
+// A row of the list is one sale, or all the lines of an invoice while invoices have no view of their own.
+const _saleFilters = {
+  open: state => state.left > 0,
+  overdue: state => state.late && state.left > state.pending,
+  settled: state => state.left <= 0,
+};
+function _saleRowMatches(row, filter) {
+  const states = (row.invoiceRows || [row]).map(_saleLeft).filter(Boolean);
+  if (!states.length) return false;
+  return filter === 'settled' ? states.every(_saleFilters.settled) : states.some(_saleFilters[filter]);
+}
+
+function _setSaleFilter(filter) {
+  window._saleFilter = filter;
+  _paymentsListShown.purchases = 0;
+  return renderPayments(currentStudentAccountSearch());
+}
+
+function saleFilterChipsHtml(rows) {
+  const t = _invoiceText;
+  const active = _saleFilters[window._saleFilter] ? window._saleFilter : 'all';
+  const counts = { all: rows.length };
+  for (const key of Object.keys(_saleFilters)) counts[key] = rows.filter(row => _saleRowMatches(row, key)).length;
+  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid') };
+  return Object.keys(labels).filter(key => key === 'all' || key === active || counts[key]).map(key =>
+    `<button type="button" class="chip ${key === active ? 'active' : ''}" aria-pressed="${key === active}" onclick="_setSaleFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('');
+}
+
+function saleOpenSumsHtml(rows) {
+  const t = _invoiceText;
+  const sum = (filter, amount) => {
+    const sums = new Map();
+    for (const sale of rows.flatMap(row => row.invoiceRows || [row])) {
+      const state = _saleLeft(sale);
+      const currency = _moneyCurrency(sale.currency);
+      if (state && _saleFilters[filter](state)) sums.set(currency, (sums.get(currency) || 0) + amount(state));
+    }
+    return [...sums].sort(([a], [b]) => (b === _mainCurrency()) - (a === _mainCurrency()))
+      .map(([currency, total]) => _moneyLabel(total, currency)).join(' + ');
+  };
+  const open = sum('open', state => state.left);
+  const late = sum('overdue', state => state.left - state.pending);
+  return (open ? `<span>${t('مانده تسویه‌نشده', 'Open balance')} <strong>${open}</strong></span>` : '') +
+    (late ? `<span>${t('سررسید گذشته', 'Overdue')} <strong class="amount-debt">${late}</strong></span>` : '');
 }
 
 function _fillSaleStates() {
+  const put = (box, html) => { if (box && box.innerHTML !== html) box.innerHTML = html; };
+  const chips = document.getElementById('sale-state-chips');
+  if (chips) {
+    const rows = window._saleRowsInView || [];
+    put(chips, saleFilterChipsHtml(rows));
+    put(document.getElementById('sale-open-sums'), saleOpenSumsHtml(rows));
+  }
   const slots = [...document.querySelectorAll('#content [data-sale-state]')];
   if (!slots.length) return;
   const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
   for (const slot of slots) {
     const sale = sales.get(slot.dataset.saleState);
-    const total = sale ? (Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0) : 0;
-    // A sale without a price, or not charged until a later date, owes nothing yet.
-    const state = total > 0 ? _saleLeft(sale) : null;
-    const html = state ? saleStateHtml(sale, state.left, state.pending) : '';
-    if (slot.innerHTML !== html) slot.innerHTML = html;
+    const state = _saleLeft(sale);
+    put(slot, state ? saleStateHtml(sale, state) : '');
   }
 }
 
@@ -3233,6 +3303,7 @@ function openSalesSummary(target) {
     _paymentsTab = target === 'sales' ? 'purchases' : 'payments';
     _incomeQuickFilters[_paymentsTab] = null;
     if (target === 'receipts') window._receiptFilter = 'all';
+    else window._saleFilter = 'all';
     window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: '', range: 'this_month' };
   }
   _paymentsListRenderKey = '';
@@ -4027,7 +4098,8 @@ async function renderPayments(search = '') {
   } else if (tab === 'purchases' && _currentSalesView() === 'invoices') {
     syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages', 'payments', 'invoices']);
   } else if (tab === 'purchases') {
-    syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages']);
+    // Which sales are paid is only known with every receipt here.
+    syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages', ...(_saleFilters[window._saleFilter] ? ['payments'] : [])]);
   } else if (tab === 'reminders') {
     await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
     _reconcileOverdueRemindersForSettledCustomers();
@@ -4059,11 +4131,15 @@ async function renderPayments(search = '') {
     if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
     const history = _filterPurchasesHistoryView(packages);
     packages = _sortPurchasesHistoryFirst(_groupPurchasesHistory(filterIncomeRows('purchases', history), history));
+    window._saleRowsInView = packages;
+    const saleFilter = _saleFilters[window._saleFilter] ? window._saleFilter : '';
+    if (saleFilter) packages = packages.filter(row => _saleRowMatches(row, saleFilter));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
     const showColumn = { staff: packages.some(p => p.staff_name), repeat: packages.some(p => p.repeat_months > 0),
       note: packages.some(p => String(p.note || '').trim()) };
     const colSpan = 5 + Object.values(showColumn).filter(Boolean).length;
-    const header = salesHeaderHtml('sales', { search, sums: totalHtml, filters: _financeCustomerFilterHtml() });
+    const header = salesHeaderHtml('sales', { search, sums: `${totalHtml}<span class="sale-open-sums" id="sale-open-sums"></span>`,
+      filters: `${_financeCustomerFilterHtml()}<div class="chip-bar" id="sale-state-chips" role="group" aria-label="${_invoiceText('وضعیت پرداخت', 'Payment state')}"></div>` });
 
     let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">${header}`;
 
@@ -4071,7 +4147,7 @@ async function renderPayments(search = '') {
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
 
     if (packages.length === 0) {
-      html += `<div class="empty"><span>🛒</span>${split ? 'فروش تکی پیدا نشد' : 'فروشی پیدا نشد'}</div>`;
+      html += `<div class="empty"><span>🛒</span>${saleFilter ? _invoiceText('فروشی با این وضعیت پیدا نشد', 'No sales with this status') : split ? 'فروش تکی پیدا نشد' : 'فروشی پیدا نشد'}</div>`;
     } else if (compact) {
       html += '<div class="mpay-list">';
       for (const block of layout) {
