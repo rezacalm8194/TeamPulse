@@ -165,8 +165,10 @@ test('partner pricing falls back to retail when unset, resolves by profile/categ
   const extract = (src, name) => {
     const start = src.indexOf('function ' + name + '(');
     assert.ok(start >= 0, name + ' not found');
+    const bodyStart = src.indexOf(') {', start);
+    assert.ok(bodyStart >= 0, name + ' body not found');
     let depth = 0; let started = false;
-    for (let i = start; i < src.length; i++) {
+    for (let i = bodyStart + 2; i < src.length; i++) {
       if (src[i] === '{') { depth++; started = true; }
       else if (src[i] === '}') { depth--; if (started && depth === 0) return src.slice(start, i + 1); }
     }
@@ -203,4 +205,62 @@ test('partner pricing falls back to retail when unset, resolves by profile/categ
   assert.equal(mapped.price, 1);
   assert.equal(mapped.partner_price, 2);
   assert.equal(mapped.buy_price, 3);
+});
+
+test('price list text supports partner tier, bulk update supports partner_from_retail, and invoice list has profile filter', () => {
+  const extract = (src, name) => {
+    const start = src.indexOf('function ' + name + '(');
+    assert.ok(start >= 0, name + ' not found');
+    const bodyStart = src.indexOf(') {', start);
+    assert.ok(bodyStart >= 0, name + ' body not found');
+    let depth = 0; let started = false;
+    for (let i = bodyStart + 2; i < src.length; i++) {
+      if (src[i] === '{') { depth++; started = true; }
+      else if (src[i] === '}') { depth--; if (started && depth === 0) return src.slice(start, i + 1); }
+    }
+    throw new Error('unterminated ' + name);
+  };
+  const ctx = vm.createContext({
+    _pkgTypePrice: v => Math.max(0, Math.round(Number(v) || 0)),
+    _pkgTypeItemKind: k => k || '',
+    _pkgTypeItemKindLabel: k => k === 'product' ? 'کالا' : '',
+    fmt: n => String(n),
+    PKG_TYPES: [
+      { id: 1, label: 'قهوه', price: 1000000, partner_price: 850000, item_kind: 'product' },
+      { id: 2, label: 'ماگ', price: 200000, item_kind: 'product' },
+    ],
+    _bulkPriceOnlyIds: null,
+    _calcBulkNewPrice: (old, mode, delta, step) => {
+      const raw = mode === 'fixed' ? old + delta : Math.round(old * (1 + delta / 100));
+      return step > 0 ? Math.round(raw / step) * step : raw;
+    },
+    document: {
+      getElementById: id => ({
+        'bpu-target': { value: 'partner_from_retail' },
+        'bpu-scope': { value: 'priced' },
+        'bpu-mode': { value: 'percent' },
+        'bpu-value': { value: '-15' },
+        'bpu-round': { value: '10000' },
+      }[id] || null),
+    },
+  });
+  vm.runInContext(extract(app, '_pkgTypeEffectivePrice'), ctx);
+  vm.runInContext(extract(finance, '_priceListUnitText'), ctx);
+  vm.runInContext(extract(finance, '_buildCustomerPriceListText'), ctx);
+  vm.runInContext(extract(finance, '_bulkPriceMatchedItems'), ctx);
+
+  const partnerText = ctx._buildCustomerPriceListText(ctx.PKG_TYPES, { title: 'لیست قیمت همکاری', tier: 'partner', currency: 'تومان' });
+  assert.match(partnerText, /قهوه: 850000 تومان/);
+  assert.match(partnerText, /ماگ: 200000 تومان/);
+
+  const bulkRows = ctx._bulkPriceMatchedItems();
+  assert.equal(bulkRows.length, 2);
+  assert.equal(bulkRows[0].nextPrice, 850000);
+  assert.equal(bulkRows[0].changed, false); // already 850000
+  assert.equal(bulkRows[1].oldPrice, 0);
+  assert.equal(bulkRows[1].nextPrice, 170000);
+  assert.equal(bulkRows[1].changed, true);
+
+  assert.match(finance, /function _setInvoiceListProfile\(/);
+  assert.match(fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8'), /بر اساس پروفایل فاکتور/);
 });
