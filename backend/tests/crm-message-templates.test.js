@@ -69,7 +69,7 @@ test('logs sent messages into student contact_history and queues sync', () => {
 
 test('uses escapeHtml (not JSON-quoted escapeAttr) for template data attributes, resolves META.appTitle, and computes live balance in _resolveStudentFinanceSummary', () => {
   // 1) data-crm-tpl and data-crm-del must use escapeHtml so dataset.crmTpl matches template id
-  const modalSrc = appSrc.slice(appSrc.indexOf('function openCustomerMessageModal('), appSrc.indexOf('function openCustomerMessageModal(') + 1500);
+  const modalSrc = appSrc.slice(appSrc.indexOf('function openCustomerMessageModal('), appSrc.indexOf('function openCustomerMessageModal(') + 2500);
   assert.match(modalSrc, /data-crm-tpl="\$\{escapeHtml\(t\.id\)\}"/);
   assert.match(modalSrc, /data-crm-del="\$\{escapeHtml\(t\.id\)\}"/);
 

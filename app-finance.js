@@ -2997,6 +2997,7 @@ function _gpSetStudent(customer, packageId = null) {
   document.getElementById('gp-student-clear').hidden = !customer;
   updateGeneralPaymentPkgs(packageId);
   document.getElementById('gp-pkg-info').hidden = !customer;
+  if (typeof _syncReceiptSendToggle === 'function') _syncReceiptSendToggle('gp', customer ? customer.id : 0);
   if (customer) void _refreshReceiptSales('gp', customer.id);
 }
 
@@ -3132,7 +3133,14 @@ async function saveGeneralPayment() {
   closeModal();
   if (handoffError) showToast(`دریافت ثبت شد ولی واگذاری انجام نشد. ${handoffError.message}`, 'error');
   else if (handoff) showToast('دریافت و واگذاری چک ثبت شد ✓', 'success');
-  else if (!nextCheque) showToast('دریافت ثبت شد ✓', 'success');
+  else if (!nextCheque) {
+    const canOfferReceipt = !sendReceipt && workspace === window._activeDBKey && typeof _teamCanWriteOwnerStudents === 'function' && _teamCanWriteOwnerStudents() && !(receipt.cheque && Number(receipt.cheque.status) > 1);
+    if (canOfferReceipt && typeof _tpShowActionToast === 'function') {
+      _tpShowActionToast('دریافت ثبت شد ✓', '💬 ارسال رسید', () => _openReceiptMessage(studentId, receipt), 6500);
+    } else {
+      showToast('دریافت ثبت شد ✓', 'success');
+    }
+  }
   if (nextCheque) _offerNextSaleCheque(nextCheque);
   if (currentPage === 'dashboard') await renderDashboard();
   // از فروش آمده: همان صفحه‌ای که کاربر فروش را از آن شروع کرده بماند.
@@ -4109,6 +4117,7 @@ function _paymentHistoryRowMenuHtml(p) {
     <button class="row-menu-btn" type="button" aria-label="عملیات دریافت ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${paymentMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${paymentMenuId}" role="menu">
       ${p.cheque && (p.cheque.status === 0 || p.cheque.handed_off) ? `<div class="row-menu-item" role="menuitem" onclick="openChequeHandoff(${Number(p.id)})">${p.cheque.handed_off ? 'پیگیری واگذاری' : 'واگذاری به تأمین‌کننده'}</div>` : ''}
+      ${_teamCanWriteOwnerStudents() && !(p.cheque && Number(p.cheque.status) > 1) ? `<div class="row-menu-item" role="menuitem" onclick="openPaymentReceiptMessage(${Number(p.id)})">💬 ارسال رسید به مشتری</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="openEditPayment(${p.id})">✏️ ویرایش دریافت</div>
       ${!p.package_id && !p.allocations?.length && !p.cheque?.handed_off && _moduleEnabled('invoices') &&
         _receiptAllocationCandidates(p.student_id, p.currency || _mainCurrency(), p.id).length

@@ -9955,16 +9955,27 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .crm-tpl-chip { padding-block: .3rem; padding-inline: .65rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); font-size: .78rem; font-family: inherit; cursor: pointer; }
 .crm-tpl-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
 .crm-tpl-chip.is-add { border-style: dashed; color: var(--primary-light, #a78bfa); }
+.crm-tpl-chip.is-more { border-style: dashed; color: var(--text3); }
 .crm-tpl-del { background: none; border: 0; color: var(--red); cursor: pointer; font-size: .85rem; padding-inline: .25rem; }
 .crm-new-tpl-box { display: grid; gap: .45rem; padding-block: .6rem; padding-inline: .75rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); }
 .crm-new-tpl-actions { display: flex; gap: .45rem; }
+.crm-msg-textarea { padding-block-end: 2.2rem; }
 .crm-var-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-block-start: .35rem; font-size: .74rem; color: var(--text3); }
 .crm-var-btn { padding-block: .12rem; padding-inline: .45rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); font-size: .72rem; font-family: inherit; cursor: pointer; }
 .crm-var-btn:hover { border-color: var(--primary); color: var(--text); }
 .crm-log-check { display: flex; align-items: center; gap: .45rem; font-size: .82rem; color: var(--text2); cursor: pointer; }
+.crm-save-phone-check { margin-block-start: .35rem; color: var(--green, #3ecf8e); font-size: .78rem; }
+.crm-save-phone-check[hidden] { display: none !important; }
+.crm-receipt-card-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
 .crm-send-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
 .crm-send-wa { background: #16a34a; border-color: #16a34a; color: #fff; }
 .crm-send-wa:hover { background: #15803d; border-color: #15803d; }
+.crm-send-grid .is-desktop-muted { opacity: .62; }
+.crm-send-grid .is-sent::after, .crm-receipt-card-bar .is-sent::after { content: ' ✓'; color: var(--green, #3ecf8e); font-weight: 700; }
+.crm-send-wa.is-sent::after { color: #fff; }
+.tp-receipt-send-wrap { display: grid; gap: .25rem; }
+.tp-receipt-phone-hint { font-size: .74rem; color: var(--amber, #fbbf24); padding-inline-start: 1.45rem; }
+.tp-receipt-phone-hint[hidden] { display: none !important; }
 
 /* Direct sale modal inline student picker & quick create */
 .np-student-picker { display: grid; gap: .35rem; }
