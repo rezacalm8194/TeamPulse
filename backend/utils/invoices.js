@@ -574,6 +574,42 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       const { etag } = writeWorkspaceDocument(db, storageKey, data);
       return { invoice: existing, etag };
     }
+    if (action === 'delete') {
+      if (!existing) return { deleted: true, id: input.id };
+      const options = { authoritative: true };
+      data._deletedItems ||= {};
+      data._deletedItems.invoices ||= {};
+      if (existing.status === 'final') {
+        const receipts = invoiceReceipts(data, existing);
+        for (const row of receipts) {
+          detachPaymentInvoice(row, existing);
+          row.updated_at = now;
+        }
+        if (receipts.length) upsertRows(db, storageKey, 'payments', receipts, options);
+
+        const pkgIdSet = new Set([
+          ...(Array.isArray(existing.package_ids) ? existing.package_ids : []),
+          ...(data.packages || []).filter(row => sameId(row.invoice_id, existing.id)).map(row => row.id),
+        ].filter(v => v != null).map(String));
+        const pkgIds = [...pkgIdSet];
+        data._deletedItems.packages ||= {};
+        for (const pid of pkgIds) data._deletedItems.packages[pid] = now;
+        data.packages = (data.packages || []).filter(row => !pkgIdSet.has(String(row.id)) && !sameId(row.invoice_id, existing.id));
+        if (pkgIds.length) deleteRows(db, storageKey, 'packages', pkgIds);
+
+        const remRows = (data.reminders || []).filter(row => sameId(row.invoice_id, existing.id));
+        const remIds = remRows.map(row => row.id).filter(v => v != null);
+        data._deletedItems.reminders ||= {};
+        for (const rid of remIds) data._deletedItems.reminders[String(rid)] = now;
+        data.reminders = (data.reminders || []).filter(row => !sameId(row.invoice_id, existing.id));
+        if (remIds.length) deleteRows(db, storageKey, 'reminders', remIds);
+      }
+      data.invoices = (data.invoices || []).filter(row => !sameId(row.id, existing.id));
+      data._deletedItems.invoices[String(existing.id)] = now;
+      deleteRows(db, storageKey, 'invoices', [existing.id]);
+      const { etag } = writeWorkspaceDocument(db, storageKey, data);
+      return { deleted: true, id: existing.id, deleted_invoice: existing, etag };
+    }
     if (!/^[\w-]{16,100}$/.test(input.id || '') || !['quote', 'final'].includes(action)) invalid('invalid_invoice_request');
     if (lockedInvoice(existing)) {
       if (existing.status === action || (existing.status === 'void' && action === 'final')) return { invoice: existing };

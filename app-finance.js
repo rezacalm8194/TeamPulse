@@ -3897,6 +3897,7 @@ function _invoiceListSum(rows) {
 function _invoiceListMenuHtml({ invoice, remaining }) {
   const t = _invoiceText;
   const id = invoice.id;
+  const canDelete = _teamPerm('payments') && (invoice.status === 'draft' || !_teamAccessSession());
   const items = invoice.status === 'draft' ? [[t('ویرایش', 'Edit'), `openInvoiceForm('${id}')`]] : [
     ...(remaining > 0 ? [[t('ثبت دریافت', 'Record receipt'), `openInvoiceReceipt('${id}')`]] : []),
     ...(invoice.status === 'quote' && !invoice.converted_invoice_id ? [[t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), `openInvoiceForm('${id}',true,true)`]] : []),
@@ -3904,10 +3905,14 @@ function _invoiceListMenuHtml({ invoice, remaining }) {
     [t('🧾 چاپ فیش حرارتی', '🧾 Thermal receipt'), `printInvoiceThermalReceipt('${id}')`],
     [t('پیش‌نویس از روی این فاکتور', 'Copy to draft'), `openInvoiceForm('${id}',true)`],
   ];
+  const deleteItemHtml = canDelete
+    ? `<div class="row-menu-divider"></div><div class="row-menu-item danger" role="menuitem" onclick="deleteInvoice('${id}')">🗑 ${invoice.status === 'draft' ? t('حذف پیش‌نویس', 'Delete draft') : t('حذف فاکتور', 'Delete invoice')}</div>`
+    : '';
   return `<div class="row-menu">
     <button class="row-menu-btn" type="button" aria-label="${t('عملیات فاکتور', 'Invoice actions')}" aria-haspopup="menu" onclick="toggleRowMenu(event,'invoice-menu-${id}')">⋮</button>
     <div class="row-menu-panel" id="invoice-menu-${id}" role="menu">
       ${items.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}
+      ${deleteItemHtml}
     </div></div>`;
 }
 

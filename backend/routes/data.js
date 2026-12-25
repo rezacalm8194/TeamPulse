@@ -1069,9 +1069,10 @@ router.post('/:accountId/invoice-actions', auth, async (req, res) => {
       transactInvoice(db, workspace.storageKey, req.user.id, action, req.body, { recordStock: !isOwner }));
     // A teammate may have finalized this invoice: the owner's app needs those stock moves
     // before it records or reverses anything for it.
-    if (isOwner && ['final', 'void'].includes(result.invoice?.status)) {
+    const stockRefInvoice = result.invoice || result.deleted_invoice;
+    if (isOwner && ['final', 'void'].includes(stockRefInvoice?.status)) {
       const { stock_moves: moves } = loadDocumentParts(db, workspace.storageKey, ['stock_moves']).data;
-      result.stock_moves = (moves || []).filter(row => row?.ref_type === 'invoice' && String(row.ref_id) === String(result.invoice.id));
+      result.stock_moves = (moves || []).filter(row => row?.ref_type === 'invoice' && String(row.ref_id) === String(stockRefInvoice.id));
     }
     return res.json(result);
   } catch (error) {
