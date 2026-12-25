@@ -2881,8 +2881,9 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
       </div>
       <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px" hidden></div>
       <div class="form-group full">
-        <label class="form-label">پکیج / خدمت *</label>
-        <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
+        <label class="form-label" for="gp-pkg">بابت کدام فروش / مانده؟</label>
+        <select class="form-select" id="gp-pkg" onchange="onReceiptSaleChange('gp')"></select>
+        ${_receiptSaleFillBtnHtml('gp')}
       </div>
       ${fromSale ? '' : newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
@@ -2937,6 +2938,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
     { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
@@ -2995,6 +2997,8 @@ function _gpSetStudent(customer, packageId = null) {
   document.getElementById('gp-student-clear').hidden = !customer;
   updateGeneralPaymentPkgs(packageId);
   document.getElementById('gp-pkg-info').hidden = !customer;
+  if (typeof _syncReceiptSendToggle === 'function') _syncReceiptSendToggle('gp', customer ? customer.id : 0);
+  if (customer) void _refreshReceiptSales('gp', customer.id);
 }
 
 function _gpSelectStudent(id) {
@@ -3024,9 +3028,9 @@ function updateGeneralPaymentPkgs(packageId = null) {
   const sel = document.getElementById('gp-pkg');
   // فروشی که مال این مشتری نیست نادیده گرفته می‌شود و «مانده فعلی» انتخاب می‌ماند.
   const linked = packageId != null && (s?.packages || []).some(p => String(p.id) === String(packageId));
-  const opts = paymentPackageOptionsHtml(s?.packages || [], linked ? { selectedId: packageId } : {});
+  const opts = paymentPackageOptionsHtml(s?.packages || [], { customer: s, ...(linked ? { selectedId: packageId } : {}) });
   sel.innerHTML = opts || '<option value="">— پکیجی ثبت نشده —</option>';
-  toggleQuickNewPackage('gp');
+  onReceiptSaleChange('gp');
   const info = document.getElementById('gp-pkg-info');
   document.getElementById('gp-allocation')?.resetAllocations();
   const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
@@ -3076,8 +3080,11 @@ async function saveGeneralPayment() {
     date: cheque?.cleared || date,
     method: cheque ? 'چک' : document.getElementById('gp-method')?.value,
     account_id: document.getElementById('gp-account')?.value || null,
-    note: document.getElementById('gp-note')?.value,
+    note: _noteWithTracking(document.getElementById('gp-note')?.value, _receiptTracking('gp')),
   };
+  const saleNote = document.getElementById('gp-note')?.value || '';
+  const sendReceipt = !!document.getElementById('gp-send-receipt')?.checked;
+  const receipt = { amount, cheque, currency: payment.currency, method: payment.method, date: payment.date, tracking: _receiptTracking('gp') };
   const workspace = window._activeDBKey;
   let saved;
   let handoffError;
@@ -3105,7 +3112,7 @@ async function saveGeneralPayment() {
         initial_cost: 0,
         current_payment: 0,
         repeat_months: 0,
-        note: payment.note || '',
+        note: saleNote,
         date,
       });
       payment.package_id = +res?.id;
@@ -3126,13 +3133,21 @@ async function saveGeneralPayment() {
   closeModal();
   if (handoffError) showToast(`دریافت ثبت شد ولی واگذاری انجام نشد. ${handoffError.message}`, 'error');
   else if (handoff) showToast('دریافت و واگذاری چک ثبت شد ✓', 'success');
-  else if (!nextCheque) showToast('دریافت ثبت شد ✓', 'success');
+  else if (!nextCheque) {
+    const canOfferReceipt = !sendReceipt && workspace === window._activeDBKey && typeof _teamCanWriteOwnerStudents === 'function' && _teamCanWriteOwnerStudents() && !(receipt.cheque && Number(receipt.cheque.status) > 1);
+    if (canOfferReceipt && typeof _tpShowActionToast === 'function') {
+      _tpShowActionToast('دریافت ثبت شد ✓', '💬 ارسال رسید', () => _openReceiptMessage(studentId, receipt), 6500);
+    } else {
+      showToast('دریافت ثبت شد ✓', 'success');
+    }
+  }
   if (nextCheque) _offerNextSaleCheque(nextCheque);
   if (currentPage === 'dashboard') await renderDashboard();
   // از فروش آمده: همان صفحه‌ای که کاربر فروش را از آن شروع کرده بماند.
   else if (saleFlow && currentPage === 'students' && _studentsTab === 'sessions') await renderSessions(currentStudentAccountSearch());
   else if (saleFlow && currentPage !== 'payments') await renderPage();
   else await renderPayments();
+  if (!nextCheque && sendReceipt && workspace === window._activeDBKey) await _openReceiptMessage(studentId, receipt);
 }
 saveGeneralPayment = _tpOncePerForm(saveGeneralPayment);
 
@@ -3171,9 +3186,7 @@ function salesRecordButtonsHtml() {
   const button = (cls, action, label) => `<button type="button" class="btn ${cls}" onclick="${action}">+ ${label}</button>`;
   return `<div class="sales-record" role="group" aria-label="${t('ثبت سریع', 'Quick record')}">
     ${button('btn-primary sales-add', 'openGeneralPurchaseModal()', t('فروش', 'Sale'))}
-    ${_moduleEnabled('invoices') ? button('btn-ghost invoice-add', 'openInvoiceForm()', t('فاکتور', 'Invoice')) : ''}
     ${button('receipt-add', 'openGeneralPaymentModal()', t('دریافت', 'Receipt'))}
-    <button type="button" class="btn btn-ghost cheque-add" onclick="openGeneralPaymentModal(true)">🧾 + ${t('چک', 'Cheque')}</button>
   </div>`;
 }
 
@@ -3459,16 +3472,51 @@ function receiptSumsHtml(payments) {
     `<span>${_receiptStateLabel(state)} <strong class="receipt-${state}">${[...sums.get(state)].map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ')}</strong></span>`).join('');
 }
 
-function receiptsHeaderHtml(payments, filter, search) {
+function _receiptMethodKey(p) {
+  if (p?.cheque) return 'cheque';
+  const m = String(p?.method || '').trim().toLowerCase();
+  if (!m) return 'other';
+  if (/چک|cheque/.test(m)) return 'cheque';
+  if (/کارت[\u200c\s]?خوان|پوز|\bpos\b/.test(m)) return 'pos';
+  if (/نقد|cash/.test(m)) return 'cash';
+  if (/کارت|انتقال|حواله|واریز|شبا|بانک|card|transfer/.test(m)) return 'card';
+  return 'other';
+}
+
+function _setReceiptMethodFilter(value) {
+  window._receiptMethodFilter = ['card', 'pos', 'cash', 'cheque'].includes(value) ? value : 'all';
+  _paymentsListRenderKey = '';
+  renderPayments(currentStudentAccountSearch());
+}
+
+function receiptsHeaderHtml(payments, filter, search, methodFilter = 'all') {
   const t = _invoiceText;
-  const counts = { all: payments.length };
-  for (const payment of payments) counts[_receiptState(payment)] = (counts[_receiptState(payment)] || 0) + 1;
+  const methodCounts = { card: 0, pos: 0, cash: 0, cheque: 0 };
+  for (const payment of payments) {
+    const mk = _receiptMethodKey(payment);
+    if (mk in methodCounts) methodCounts[mk]++;
+  }
+  const hasAnyMethod = Object.values(methodCounts).some(c => c > 0) || methodFilter !== 'all';
+  const methodLabels = {
+    card: t('کارت‌به‌کارت / انتقال', 'Bank transfer / card'),
+    pos: t('کارت‌خوان', 'POS'),
+    cash: t('نقدی', 'Cash'),
+    cheque: t('چک', 'Cheque'),
+  };
+  const methodSelectHtml = hasAnyMethod ? `<select class="form-select sales-filter-select" aria-label="${t('روش دریافت', 'Payment method')}" onchange="_setReceiptMethodFilter(this.value)">
+    <option value="all" ${methodFilter === 'all' ? 'selected' : ''}>${t('همه روش‌ها', 'All methods')}</option>
+    ${Object.entries(methodLabels).filter(([k]) => methodCounts[k] > 0 || k === methodFilter).map(([k, lbl]) =>
+      `<option value="${k}" ${methodFilter === k ? 'selected' : ''}>${lbl} (${fmt(methodCounts[k] || 0)})</option>`).join('')}
+  </select>` : '';
+  const scoped = methodFilter === 'all' ? payments : payments.filter(p => _receiptMethodKey(p) === methodFilter);
+  const counts = { all: scoped.length };
+  for (const payment of scoped) counts[_receiptState(payment)] = (counts[_receiptState(payment)] || 0) + 1;
   const chips = ['all', 'settled', 'pending', 'bounced', 'returned'].filter(key => key === 'all' || key === filter || counts[key]);
   return financeListHeaderHtml({ search, placeholder: t('نام مشتری یا شناسه چک', 'Customer or cheque ID'),
     lead: `<span class="title">${t('دریافتی‌ها', 'Receipts')}</span>`,
-    filters: `${_financeCustomerFilterHtml()}<div class="chip-bar">${chips.map(key =>
+    filters: `${_financeCustomerFilterHtml()}${methodSelectHtml}<div class="chip-bar">${chips.map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setReceiptFilter('${key}')">${key === 'all' ? t('همه', 'All') : _receiptStateLabel(key)} ${fmt(counts[key] || 0)}</button>`).join('')}</div>`,
-    sums: receiptSumsHtml(payments) });
+    sums: receiptSumsHtml(scoped) });
 }
 
 function _receiptAmountHtml(p) {
@@ -3669,6 +3717,7 @@ function invoiceListHtml(search = '', packages = []) {
           <td>${state(row)}</td>${canEdit ? `<td>${_invoiceListMenuHtml(row)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
   const header = salesHeaderHtml('invoices', { search,
+    tools: canEdit ? `<button type="button" class="btn btn-primary btn-sm invoice-add" onclick="openInvoiceForm()">+ ${t('فاکتور جدید', 'New invoice')}</button>` : '',
     filters: `<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setInvoiceListFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('')}</div>`,
     sums: (words.length ? '' : salesTotalHtml(packages, range)) +
@@ -4068,6 +4117,7 @@ function _paymentHistoryRowMenuHtml(p) {
     <button class="row-menu-btn" type="button" aria-label="عملیات دریافت ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${paymentMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${paymentMenuId}" role="menu">
       ${p.cheque && (p.cheque.status === 0 || p.cheque.handed_off) ? `<div class="row-menu-item" role="menuitem" onclick="openChequeHandoff(${Number(p.id)})">${p.cheque.handed_off ? 'پیگیری واگذاری' : 'واگذاری به تأمین‌کننده'}</div>` : ''}
+      ${_teamCanWriteOwnerStudents() && !(p.cheque && Number(p.cheque.status) > 1) ? `<div class="row-menu-item" role="menuitem" onclick="openPaymentReceiptMessage(${Number(p.id)})">💬 ارسال رسید به مشتری</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="openEditPayment(${p.id})">✏️ ویرایش دریافت</div>
       ${!p.package_id && !p.allocations?.length && !p.cheque?.handed_off && _moduleEnabled('invoices') &&
         _receiptAllocationCandidates(p.student_id, p.currency || _mainCurrency(), p.id).length
@@ -4203,7 +4253,8 @@ async function renderPayments(search = '') {
     const saleFilter = _saleFilters[window._saleFilter] ? window._saleFilter : '';
     if (saleFilter) packages = packages.filter(row => _saleRowMatches(row, saleFilter));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
-    const showColumn = { staff: packages.some(p => p.staff_name), repeat: packages.some(p => p.repeat_months > 0),
+    const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
+    const showColumn = { staff: purchaseSlice.rows.some(p => String(p.staff_name || '').trim()), repeat: packages.some(p => p.repeat_months > 0),
       note: packages.some(p => String(p.note || '').trim()) };
     const colSpan = 5 + Object.values(showColumn).filter(Boolean).length;
     const header = salesHeaderHtml('sales', { search, sums: `${totalHtml}<span class="sale-open-sums" id="sale-open-sums"></span>`,
@@ -4211,7 +4262,6 @@ async function renderPayments(search = '') {
 
     let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">${header}`;
 
-    const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
 
     if (packages.length === 0) {
@@ -4277,7 +4327,9 @@ async function renderPayments(search = '') {
     payments = _sortPaymentsNewestFirst(payments);
     const showAccountColumn = _paymentsHistoryShowAccountColumn(allPayments);
     const filter = ['settled', 'pending', 'bounced', 'returned'].includes(window._receiptFilter) ? window._receiptFilter : 'all';
-    const header = receiptsHeaderHtml(payments, filter, search);
+    const methodFilter = ['card', 'pos', 'cash', 'cheque'].includes(window._receiptMethodFilter) ? window._receiptMethodFilter : 'all';
+    const header = receiptsHeaderHtml(payments, filter, search, methodFilter);
+    if (methodFilter !== 'all') payments = payments.filter(p => _receiptMethodKey(p) === methodFilter);
     if (filter !== 'all') payments = payments.filter(p => _receiptState(p) === filter);
     const showNote = payments.some(p => String(p.note || '').trim());
     const colSpan = 5 + Number(showAccountColumn) + Number(showNote);

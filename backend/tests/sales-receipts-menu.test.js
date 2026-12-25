@@ -55,11 +55,12 @@ test('staff without the finance page keep the bar that leads to expenses', () =>
   assert.equal(boot({ dashboard: false, payments: false })._isFinancePage('payments'), false);
 });
 
-test('recording buttons need the payments permission, and the invoice one needs its module', () => {
+test('recording buttons keep only sale and receipt in the top bar and require payments permission', () => {
   const count = context => (context.salesRecordButtonsHtml().match(/<button/g) || []).length;
-  assert.equal(count(boot()), 3);
-  assert.equal(count(boot({ invoices: true })), 4);
+  assert.equal(count(boot()), 2);
+  assert.equal(count(boot({ invoices: true })), 2);
   assert.equal(count(boot({ payments: false })), 0);
+  assert.match(finance, /invoice-add" onclick="openInvoiceForm\(\)">\+ \$\{t\('فاکتور جدید'/);
 });
 
 test('the reminder count shows on one bottom button only', () => {

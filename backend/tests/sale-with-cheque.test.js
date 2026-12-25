@@ -50,16 +50,16 @@ function saleForm({ services, cash = '', initial = '', date = '1405/10/03', stud
   return { ctx, log, cheque };
 }
 
-test('«+ چک» sits in the recording bar, opens the cheque form, and needs the payments permission', () => {
+test('the recording bar stays focused on sale and receipt and needs the payments permission', () => {
   const bar = payments => {
     const ctx = vm.createContext({ _teamPerm: () => payments, _moduleEnabled: () => true, _invoiceText: value => value });
     load(ctx, finance, ['salesRecordButtonsHtml']);
     return ctx.salesRecordButtonsHtml();
   };
-  assert.match(bar(true), /onclick="openGeneralPaymentModal\(true\)">🧾 \+ چک<\/button>/);
+  assert.match(bar(true), /onclick="openGeneralPurchaseModal\(\)">\+ فروش<\/button>/);
   assert.match(bar(true), /onclick="openGeneralPaymentModal\(\)">\+ دریافت<\/button>/);
+  assert.doesNotMatch(bar(true), /openGeneralPaymentModal\(true\)/);
   assert.equal(bar(false), '');
-  assert.match(fn(finance, 'salesRecordButtonsHtml'), /t\('چک', 'Cheque'\)/);
 });
 
 test('the sale form offers «ثبت فروش + چک» with its hint, only with the payments permission', async () => {
@@ -161,7 +161,10 @@ function chequeForm(prefill, customers) {
     _pickDefaultFinancialAccountId: (method, currency) => `${method}/${currency}`, financialAccountOptionsHtml: value => `[account ${value}]`,
     _teamCan: () => true, _receiptMethodChipsHtml: stub, newPurchaseHintHtml: () => '[new-sale-hint]', quickNewPackageFieldsHtml: stub,
     currencyOptions: (selected = 'تومان') => `[currency ${selected}]`, chequeFieldsHtml: stub, canWriteChequeSuppliers: () => false,
-    _receiptChequeHintHtml: stub, openModal: (title, body) => { html = body; }, updateGeneralPaymentHandoffFields() {}, toggleChequeFields() {},
+    _receiptChequeHintHtml: stub, _receiptSaleFillBtnHtml: stub, _receiptMessageToggleHtml: stub,
+    _receiptSaleOptionsHtml: (packages, _customer, selectedId) => packages.map(p => `<option value="${p.id}" ${String(p.id) === selectedId ? 'selected' : ''}>${p.type_label || ''}</option>`).join(''),
+    onReceiptSaleChange() {}, _refreshReceiptSales: async () => {},
+    openModal: (title, body) => { html = body; }, updateGeneralPaymentHandoffFields() {}, toggleChequeFields() {},
     toggleQuickNewPackage() {}, _mountReceiptAllocation() {}, _updateReceiptAmountPreview() {}, initDatePickers() {}, setTimeout() {},
     showToast() {}, chequePrefillParty: (rows, name) => rows.find(row => row.name === name) || null,
   });
@@ -211,6 +214,7 @@ function chequeSave({ amount = 300, flow = { from_sale: true, student_id: 7, pac
     ...base(), document: { getElementById: id => id in values ? { value: values[id] } : null }, _db: { payments: [] },
     window: { _gpSaleFlow: flow, api: { payments: { add: async row => { log.push(['receipt', row.package_id, row.amount, row.cheque.amount]); return { id: 1 }; } } } },
     _receiptAmountNumber: Number, _readReceiptAllocations: () => null, readChequeFields: (_, value) => ({ amount: value, status: 0, cleared: '' }),
+    _receiptTracking: () => '', _noteWithTracking: note => String(note || '').trim(), _openReceiptMessage() {},
     _syncToServer: async () => {}, closeModal: () => log.push(['close']), showToast() {}, _moneyLabel: (value, currency) => `${value} ${currency}`,
     openModal: (title, body, actions) => log.push(['ask', body, actions.map(a => a.action)]), currentPage: page, _studentsTab: 'students',
     renderPayments: async () => log.push(['render', 'payments']), renderPage: async () => log.push(['render', 'page']),
