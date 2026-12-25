@@ -141,10 +141,16 @@ function openForm() {
       for (const [, tag, attrs] of html.matchAll(/<(\w+)([^>]*\sid="[^"]+"[^>]*)>/g)) {
         const id = /\sid="([^"]+)"/.exec(attrs)[1];
         const listeners = [];
+        const inline = /\sonchange="([^"]+)"/.exec(attrs)?.[1];
         const el = els[id] = { id, hidden: /\shidden\b/.test(attrs), value: /\svalue="([^"]*)"/.exec(attrs)?.[1] || '', dataset: {},
           querySelectorAll: () => [], focus() {},
           addEventListener: (type, run) => { if (type === 'change') listeners.push(run); },
-          change(value) { this.value = value; listeners.forEach(run => run()); } };
+          change(value) {
+            this.value = value;
+            if (inline) vm.runInContext(inline, ctx);
+            listeners.forEach(run => run());
+          } };
+        if (/\sdata-user-picked="1"/.test(attrs)) el.dataset.userPicked = '1';
         const rest = html.slice(html.indexOf(`id="${id}"`));
         if (tag === 'label') el.textContent = /^[^>]*>([^<]*)</.exec(rest)[1];
         if (tag === 'select') {
@@ -156,16 +162,25 @@ function openForm() {
     _RECEIPT_METHOD_PRESETS: ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی'],
     CHEQUE_FIELDS: { sayad_id: 'شناسه' }, CHEQUE_BANK_STATUS: ['a'], CHEQUE_STATUS: ['در انتظار وصول', 'وصول شده', 'برگشتی', 'عودت داده شده'],
     escapeHtml: s => String(s ?? ''), fmt: String, balanceHtml: String, calendarDateFieldHtml: () => '', currencyOptions: () => '',
-    financialAccountOptionsHtml: () => '', paymentPackageOptionsHtml: () => '', uniquePaymentPackageOptions: () => [],
+    _db: { financial_accounts: [{ id: 1, name: 'بانک', type: 'bank' }, { id: 2, name: 'بانک دوم', type: 'bank' }] },
+    paymentPackageOptionsHtml: () => '', uniquePaymentPackageOptions: () => [],
     newPurchaseHintHtml: () => '', quickNewPackageFieldsHtml: () => '', formatJalali: () => '1405/10/04', todayJalali: () => [],
     _mainCurrency: () => 'تومان', _moduleEnabled: () => true, _pickDefaultFinancialAccountId: () => '',
     _resolveStudentFinanceSummary: () => ({ id: 1, name: 'سارا', lname: 'نمونه', balance: 0, packages: [] }),
-    _mountReceiptAllocation() {}, _updateReceiptAmountPreview() {}, _syncReceiptAccountWarn() {}, _syncReceiptAccountSelection() {},
+    _mountReceiptAllocation() {}, _updateReceiptAmountPreview() {},
     initDatePickers() {}, window: { api: { packages: { getByStudent: async () => [] }, payments: { getAll: async () => ctx.rows } } }, rows: [],
   });
   load(ctx, app, ['enDigits', 'fa', '_sayadCounter', 'chequeReminderOptionsHtml', 'chequeFieldsHtml', '_receiptMethodChipsHtml', 'selectReceiptMethodChip',
-    '_receiptChequeHintHtml', '_bindReceiptChequeLabels', '_syncReceiptChequeLabels', 'toggleChequeFields', 'openAddPayment']);
-  load(ctx, finance, ['openEditPayment']);
+    'financialAccountOptionsHtml', '_syncAccountUnlinkedWarn', '_isUnclearedReceiptCheque', '_onReceiptAccountManualChange', '_syncReceiptAccountWarn',
+    '_syncReceiptAccountSelection', '_receiptChequeHintHtml', 'onChequeStatusChange', '_syncReceiptChequeLabels', 'toggleChequeFields', 'openAddPayment']);
+  load(ctx, finance, ['openEditPayment', 'openGeneralPaymentModal', '_gpSetStudent', 'updateGeneralPaymentHandoffFields']);
+  load(ctx, read('app-suppliers.js'), ['openSupplierPaymentModal']);
+  Object.assign(ctx, {
+    _ensureBusinessPartLoaded: async () => {}, _studentsForFinance: () => people, _entityWord: () => 'مشتری', _teamCan: () => true,
+    canWriteChequeSuppliers: () => false, updateGeneralPaymentPkgs() {}, setTimeout() {}, chequePrefillParty: () => null,
+    _suppliersForFinance: () => [{ id: 5, name: 'پخش', balance: 0 }], _supplierPickerOptionsHtml: () => '', _supplierPurchaseOptionsForPayment: () => '',
+    _formatJalali: () => '1405/10/04', _bindOutgoingChequeLiquidity() {},
+  });
   const state = prefix => [els[prefix + '-amount-label'].textContent, els[prefix + '-date-label'].textContent, !els[prefix + '-account-cheque-hint'].hidden];
   return { ctx, els, state };
 }
@@ -233,6 +248,69 @@ test('edit form opens with the right labels for each saved receipt', async () =>
 test('the account hint text lives in one place for all three receipt forms', () => {
   assert.equal((app + finance).split('تا زمان وصول چک، این مبلغ به موجودی حساب').length - 1, 1);
   for (const [source, name, prefix] of [[app, 'openAddPayment', 'f-pay'], [finance, 'openEditPayment', 'ep'], [finance, 'openGeneralPaymentModal', 'gp']]) {
-    assert.ok(fn(source, name).includes(`_bindReceiptChequeLabels('${prefix}')`), name);
+    assert.ok(fn(source, name).includes(`_receiptChequeHintHtml('${prefix}')`), name);
   }
+});
+
+// ۰ ← ۱ ← ۰: هشدار حساب فقط برای چک وصول‌شده‌ی بدون حساب است.
+const FORMS = {
+  gp: ctx => ctx.openGeneralPaymentModal(true),
+  'f-pay': async ctx => { ctx.openAddPayment(1); ctx.selectReceiptMethodChip('f-pay', 'cheque'); },
+  ep: ctx => { ctx.rows = [{ id: 5, student_id: 1, name: 'سارا', lname: '', amount: 0, cheque: { status: 0, amount: 100 } }]; return ctx.openEditPayment(5); },
+  spay: ctx => ctx.openSupplierPaymentModal(5, null, true),
+};
+for (const [prefix, open] of Object.entries(FORMS)) {
+  test(`${prefix}: the missing-account warning follows the collection status at once`, async () => {
+    const { ctx, els } = openForm();
+    await open(ctx);
+    const warned = () => !els[prefix + '-account-warn'].hidden;
+    const status = els[prefix + '-cheque-status'];
+    assert.equal(els[prefix + '-account'].value, '');
+    assert.equal(warned(), false);
+    status.change('1');
+    assert.equal(warned(), true);
+    assert.match(els[prefix + '-account-warn'].textContent, /حساب مالی انتخاب نشده/);
+    status.change('0');
+    assert.equal(warned(), false);
+    for (const other of ['2', '3']) { status.change(other); assert.equal(warned(), false, other); }
+    status.change('1');
+    els[prefix + '-account'].change('2');
+    assert.equal(warned(), false);
+    els[prefix + '-account'].change('');
+    assert.equal(warned(), true);
+    ctx._db.financial_accounts = [];
+    status.change('1');
+    assert.equal(warned(), false, 'no account is defined');
+  });
+}
+
+test('editing a collected cheque without an account warns from the start', async () => {
+  const { ctx, els } = openForm();
+  ctx.rows = [{ id: 5, student_id: 1, name: 'سارا', lname: '', amount: 100, cheque: { status: 1, amount: 100 } }];
+  await ctx.openEditPayment(5);
+  assert.equal(els['ep-account-warn'].hidden, false);
+});
+
+test('editing a supplier payment keeps its saved account, even an empty one', async () => {
+  const open = async row => {
+    const { ctx, els } = openForm();
+    ctx._pickDefaultFinancialAccountId = () => '1';
+    ctx._db.expenses = [{ id: 9, source: 'supplier_payment', supplier_id: 5, amount: 100, ...row }];
+    await ctx.openSupplierPaymentModal(null, 9);
+    return [els['spay-account'].value, !els['spay-account-warn'].hidden];
+  };
+  assert.deepEqual(await open({ account_id: '2', payment_method: 'نقدی' }), ['2', false]);
+  assert.deepEqual(await open({ account_id: '2', payment_method: 'چک', cheque: { status: 1, amount: 100 } }), ['2', false]);
+  assert.deepEqual(await open({ account_id: null, payment_method: 'چک', cheque: { status: 1, amount: 100 } }), ['', true]);
+  assert.deepEqual(await open({ account_id: null, payment_method: 'چک', cheque: { status: 0, amount: 100 } }), ['', false]);
+});
+
+test('the invoice form keeps its own account rule when the cheque status changes', () => {
+  const calls = [];
+  const ctx = vm.createContext({ _syncReceiptChequeLabels: p => calls.push(p), _syncReceiptAccountWarn: p => calls.push(p) });
+  load(ctx, app, ['onChequeStatusChange']);
+  ctx.onChequeStatusChange('invoice');
+  assert.deepEqual(calls, []);
+  ctx.onChequeStatusChange('spay');
+  assert.deepEqual(calls, ['spay', 'spay']);
 });
