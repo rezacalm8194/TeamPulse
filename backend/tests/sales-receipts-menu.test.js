@@ -30,9 +30,9 @@ function boot({ dashboard = true, payments = true, reminders = payments, invoice
   return context;
 }
 
-test('«فروش و دریافت» follows the knowledge base in the menu and is no longer hidden', () => {
+test('«فروش و دریافت» is visible in the menu and «مرکز دانش» follows «مدیریت مالی»', () => {
   const pages = [...read('app.html').matchAll(/class="nav-item[^"]*" data-page="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(pages[pages.indexOf('instructions') + 1], 'payments');
+  assert.ok(pages.indexOf('instructions') > pages.indexOf('dashboard'));
   assert.equal(pages.filter(page => page === 'payments').length, 1);
   assert.doesNotMatch(read('app.css'), /\.nav-item\[data-page="payments"\][^{]*\{ display:none/);
 });

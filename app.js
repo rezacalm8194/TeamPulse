@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp78c4973e0e';
+const TP_ASSET_V = 'tp48b00fc660';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tpcffed82585','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp69f4c27669','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -40339,7 +40339,7 @@ function _togglePlanGroup(e){
   if (!g) return;
   const open = !g.classList.contains('plan-open');
   g.classList.toggle('plan-open', open);
-  try { localStorage.setItem('tp_plan_collapsed', open ? '0' : '1'); } catch(_){}
+  try { localStorage.setItem('tp_plan_open', open ? '1' : '0'); } catch(_){}
   requestAnimationFrame(_updateSidebarScrollState);
 }
 function _refreshPlanHeadCount(){
@@ -40387,7 +40387,6 @@ function _syncPlanGroupActive(){
   g.classList.toggle('plan-child-active', isPlan);
   if (isPlan && !g.classList.contains('plan-open')) {
     g.classList.add('plan-open');
-    try { localStorage.setItem('tp_plan_collapsed', '0'); } catch(_){}
   }
 }
 (function _initPlanGroup(){
@@ -40395,11 +40394,11 @@ function _syncPlanGroupActive(){
     const g = document.getElementById('nav-group-plan');
     if (!g || g.dataset.planReady) return;
     g.dataset.planReady = '1';
-    let collapsed = false;
-    try { collapsed = localStorage.getItem('tp_plan_collapsed') === '1'; } catch(_){}
+    let expanded = false;
+    try { expanded = localStorage.getItem('tp_plan_open') === '1'; } catch(_){}
     const page = (typeof currentPage !== 'undefined') ? currentPage : '';
-    if (_PLAN_PAGES.includes(page)) collapsed = false;
-    g.classList.toggle('plan-open', !collapsed);
+    if (_PLAN_PAGES.includes(page)) expanded = true;
+    g.classList.toggle('plan-open', expanded);
     _syncPlanGroupActive();
     _refreshPlanHeadCount();
     new MutationObserver(_syncPlanGroupActive).observe(g, { attributes: true, subtree: true, attributeFilter: ['class'] });
