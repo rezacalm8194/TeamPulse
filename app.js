@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp99f3b0f5e8';
+const TP_ASSET_V = 'tp6a6b5b7759';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9d6b957511','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6c98089e0','i18n-en.js':'tpc5f2f8c2df','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpbcd6e3ac3a','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6c98089e0','i18n-en.js':'tp51a9d53617','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -471,14 +471,25 @@ function chequePrefillParty(rows, partyName) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-// فقط فرم «دریافت جدید» این شناسه‌ها را دارد.
+// مشترک بین دریافت جدید (gp)، دریافت از پرونده مشتری (f-pay) و ویرایش دریافت (ep). فرم‌های دیگر این شناسه‌ها را ندارند.
+function _receiptChequeHintHtml(prefix) {
+  return `<span class="tp-field-hint" id="${prefix}-account-cheque-hint" hidden>تا زمان وصول چک، این مبلغ به موجودی حساب اضافه نمی‌شود.</span>`;
+}
+function _bindReceiptChequeLabels(prefix) {
+  document.getElementById(prefix + '-cheque-status')?.addEventListener('change', () => _syncReceiptChequeLabels(prefix));
+  _syncReceiptChequeLabels(prefix);
+}
 function _syncReceiptChequeLabels(prefix) {
   const isCheque = document.getElementById(prefix + '-cheque-mode')?.value === 'cheque';
   const amountLabel = document.getElementById(prefix + '-amount-label');
   const dateLabel = document.getElementById(prefix + '-date-label');
   const accountHint = document.getElementById(prefix + '-account-cheque-hint');
   if (amountLabel) amountLabel.textContent = isCheque ? 'مبلغ روی چک *' : 'مبلغ دریافتی الان *';
-  if (dateLabel) dateLabel.textContent = isCheque ? 'تاریخ دریافت چک (شمسی) *' : 'تاریخ (شمسی) *';
+  // در حساب با تقویم میلادی، انتخابگر همین کادر هم میلادی است.
+  const gregorian = typeof META === 'object' && META?.calendarType === 'gregorian';
+  if (dateLabel) dateLabel.textContent = isCheque
+    ? (gregorian ? 'تاریخ دریافت چک (میلادی) *' : 'تاریخ دریافت چک (شمسی) *')
+    : (gregorian ? 'تاریخ (میلادی) *' : 'تاریخ (شمسی) *');
   if (accountHint) accountHint.hidden = !isCheque || Number(document.getElementById(prefix + '-cheque-status')?.value || 0) !== 0;
 }
 
@@ -17568,7 +17579,7 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       ${newPurchaseHintHtml(studentId)}
       ${quickNewPackageFieldsHtml('f')}
       <div class="form-group full">
-        <label class="form-label" for="f-pay-amount">مبلغ دریافتی الان *</label>
+        <label class="form-label" for="f-pay-amount" id="f-pay-amount-label">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
           <input class="form-input amount-input" id="f-pay-amount" inputmode="decimal" placeholder="۰" value="${Number(amount) > 0 ? Number(amount) : ''}" oninput="_updateReceiptAmountPreview('f-pay', ${Number(studentId)})">
           <select class="form-select tp-currency-compact" id="f-pay-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('f-pay', ${Number(studentId)})">${currencyOptions(currency)}</select>
@@ -17582,13 +17593,14 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
       </div>
       ${hasCheques ? chequeFieldsHtml('f-pay', null, false) : ''}
       <div class="form-group">
-        <label class="form-label">تاریخ (شمسی) *</label>
+        <label class="form-label" for="f-pay-date" id="f-pay-date-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="f-pay-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
       </div>
       <div class="form-group">
-        <label class="form-label">واریز به حساب</label>
+        <label class="form-label" for="f-pay-account">واریز به حساب</label>
         <select class="form-select" id="f-pay-account" onchange="_onReceiptAccountManualChange('f-pay')">${financialAccountOptionsHtml(defaultAccountId)}</select>
         <span class="tp-field-warn" id="f-pay-account-warn" hidden></span>
+        ${_receiptChequeHintHtml('f-pay')}
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -17600,6 +17612,7 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
     { label: 'ثبت دریافت', cls: 'btn-primary', action: `savePayment(${studentId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  _bindReceiptChequeLabels('f-pay');
   _mountReceiptAllocation('f', studentId);
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('f-pay', studentId);
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');

@@ -702,7 +702,7 @@ async function openEditPayment(id, split = false) {
         <select class="form-select" id="ep-pkg">${pkgOptions}</select>
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ دریافتی الان *</label>
+        <label class="form-label" for="ep-amount" id="ep-amount-label">مبلغ دریافتی الان *</label>
         <input class="form-input amount-input" id="ep-amount" inputmode="decimal" value="${Number(p.cheque?.amount ?? p.amount)}" oninput="_syncReceiptAccountWarn('ep')">
       </div>
       <div class="form-group">
@@ -710,7 +710,7 @@ async function openEditPayment(id, split = false) {
         <select class="form-select" id="ep-currency">${currencyOptions(p.currency||_mainCurrency())}</select>
       </div>
       <div class="form-group">
-        <label class="form-label">تاریخ (شمسی) *</label>
+        <label class="form-label" for="ep-date" id="ep-date-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="ep-date" value="${escapeHtml(p.cheque?.recorded || p.date_jalali || '')}">
       </div>
       <div class="form-group">
@@ -723,9 +723,10 @@ async function openEditPayment(id, split = false) {
       </div>
       ${chequeFieldsHtml('ep', p.cheque, false)}
       <div class="form-group">
-        <label class="form-label">واریز به حساب</label>
+        <label class="form-label" for="ep-account">واریز به حساب</label>
         <select class="form-select" id="ep-account" onchange="_syncReceiptAccountWarn('ep')">${financialAccountOptionsHtml(p.account_id)}</select>
         <span class="tp-field-warn" id="ep-account-warn" hidden></span>
+        ${_receiptChequeHintHtml('ep')}
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -737,6 +738,7 @@ async function openEditPayment(id, split = false) {
     { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  _bindReceiptChequeLabels('ep');
   _mountReceiptAllocation('ep', p.student_id, p, split);
   if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('ep');
   initDatePickers();
@@ -2924,7 +2926,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <label class="form-label" for="gp-account">واریز به حساب</label>
         <select class="form-select" id="gp-account" onchange="_onReceiptAccountManualChange('gp')">${financialAccountOptionsHtml(defaultAccountId)}</select>
         <span class="tp-field-warn" id="gp-account-warn" hidden></span>
-        <span class="tp-field-hint" id="gp-account-cheque-hint" hidden>تا زمان وصول چک، این مبلغ به موجودی حساب اضافه نمی‌شود.</span>
+        ${_receiptChequeHintHtml('gp')}
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -2936,10 +2938,8 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
-  document.getElementById('gp-cheque-status')?.addEventListener('change', () => {
-    updateGeneralPaymentHandoffFields();
-    _syncReceiptChequeLabels('gp');
-  });
+  document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
+  _bindReceiptChequeLabels('gp');
   toggleChequeFields('gp');
   // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
   _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
