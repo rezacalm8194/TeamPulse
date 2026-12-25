@@ -9947,6 +9947,7 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .np-stu-input-wrap .form-input { inline-size: 100%; padding-inline-end: 2rem; }
 .np-stu-clear { position: absolute; inset-inline-end: .45rem; background: none; border: 0; color: var(--text3); font-size: 1.05rem; cursor: pointer; padding-inline: .25rem; }
 .np-stu-clear:hover { color: var(--text); }
+.np-stu-results[hidden], .np-quick-new-stu[hidden], .np-stu-clear[hidden] { display: none !important; }
 .np-stu-results { display: flex; flex-direction: column; max-block-size: 10rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg3); scrollbar-width: thin; }
 .np-stu-opt { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-block: .45rem; padding-inline: .75rem; background: none; border: 0; border-block-end: 1px solid var(--border); color: var(--text); font-family: inherit; font-size: .84rem; text-align: start; cursor: pointer; }
 .np-stu-opt:last-child { border-block-end: 0; }
