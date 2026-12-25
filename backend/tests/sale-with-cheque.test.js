@@ -95,7 +95,7 @@ test('sale + cheque saves the sale first, then opens the cheque with what is lef
   assert.deepEqual(log.map(row => row[0]), ['sale', 'close', 'toast', 'customers', 'cheque', 'render']);
   assert.deepEqual(log[0], ['sale', 1000, 300]);
   assert.deepEqual(cheque(), ['cheque', true, {
-    from_sale: true, student_id: 7, package_id: 41, currency: 'تومان', amount: 700, date: '1405/10/03', note: 'بابت فروش سایت' }]);
+    from_sale: true, student_id: 7, package_id: 41, currency: 'تومان', amount: 700, sale_total: 1000, cash_paid: 300, date: '1405/10/03', note: 'بابت فروش سایت' }]);
   assert.equal(ctx.window._savingNewPurchase, false);
 });
 

@@ -3271,6 +3271,91 @@ function _chequeCaptureBusy(state, busy) {
   document.getElementById('cheque-capture')?.querySelectorAll('button, textarea, select').forEach(el => { el.disabled = busy; });
 }
 
+let _chequeVoiceRec = null;
+
+function _chequeFastSay(prefix, text, isErr = false) {
+  const el = document.getElementById(prefix + '-cheque-fast-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.hidden = !text;
+  el.style.color = isErr ? 'var(--red)' : 'var(--text2)';
+}
+
+async function fillChequeFromPhoto(prefix) {
+  const fields = document.getElementById(prefix + '-cheque-fields');
+  const alive = () => !!fields?.isConnected;
+  if (!alive()) return;
+  const [file] = await _choosePhotos(false, false);
+  if (!file || !alive()) return;
+  if (!(await _aiConsent()) || !alive()) return;
+  _chequeFastSay(prefix, 'در حال خواندن عکس چک با هوش مصنوعی…');
+  try {
+    const image = await _shrinkPhoto(file);
+    if (!alive()) return;
+    const result = await _aiJob('/cheque-from-image', { image, currency: _mainCurrency() }, alive);
+    if (!alive()) return;
+    if (!result.ok) throw new Error(_chequeCaptureError(result.body, result.status));
+    const body = result.body || {};
+    const amount = body.amount_raw && body.amount_unit === 'rial' ? Math.round(Number(body.amount_raw) / 10) : Number(body.amount_raw || body.amount || 0);
+    const n = _applyExtractedChequeToForm(prefix, { ...body, amount });
+    _chequeFastSay(prefix, n ? `✓ ${fa(n)} فیلد چک از روی عکس پر شد؛ لطفاً بررسی کن.` : 'مشخصات چک از عکس خوانده نشد.', !n);
+  } catch (error) {
+    if (alive()) _chequeFastSay(prefix, error.message || 'خواندن عکس چک انجام نشد.', true);
+  }
+}
+
+async function fillChequeFromVoice(prefix, btn) {
+  const fields = document.getElementById(prefix + '-cheque-fields');
+  const alive = () => !!fields?.isConnected;
+  if (!alive()) return;
+  if (_chequeVoiceRec && _chequeVoiceRec.prefix === prefix) {
+    _chequeVoiceRec.stop();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    _chequeFastSay(prefix, 'ضبط صدا در این مرورگر پشتیبانی نمی‌شود.', true);
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!alive()) { stream.getTracks().forEach(t => t.stop()); return; }
+    const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t));
+    const recorder = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 48000 });
+    const chunks = [];
+    recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+    const stopRec = () => {
+      try { if (recorder.state !== 'inactive') recorder.stop(); } catch (_) {}
+    };
+    _chequeVoiceRec = { prefix, stop: stopRec };
+    if (btn) btn.textContent = '⏹ پایان ضبط';
+    _chequeFastSay(prefix, 'در حال گوش دادن… مبلغ، تاریخ سررسید، بانک و شناسه صیادی را بگو.');
+    recorder.onstop = async () => {
+      _chequeVoiceRec = null;
+      stream.getTracks().forEach(t => t.stop());
+      if (btn) btn.textContent = '🎤 با ویس';
+      if (!alive() || !chunks.length) return;
+      _chequeFastSay(prefix, 'در حال تبدیل صدا و استخراج مشخصات چک…');
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      const res = await _aiTranscribe(blob, 'چک صیادی، مبلغ، سررسید، شناسه ۱۶ رقمی صیادی، بانک ملت ملی سپه صادرات تجارت سامان پاسارگاد');
+      if (!alive()) return;
+      if (res.error || !res.text) {
+        _chequeFastSay(prefix, res.error || 'صدایی تشخیص داده نشد.', true);
+        return;
+      }
+      const parsed = _parseChequeVoiceText(res.text);
+      const n = _applyExtractedChequeToForm(prefix, parsed);
+      _chequeFastSay(prefix, n
+        ? `✓ از ویس پر شد («${res.text.slice(0, 70)}${res.text.length > 70 ? '…' : ''}»)`
+        : `متن شنیده‌شده: «${res.text.slice(0, 70)}» — مشخصات چک پیدا نشد.`, !n);
+    };
+    recorder.start();
+  } catch (_) {
+    _chequeVoiceRec = null;
+    if (btn) btn.textContent = '🎤 با ویس';
+    _chequeFastSay(prefix, 'اجازهٔ دسترسی به میکروفون داده نشد.', true);
+  }
+}
+
 async function readChequePhoto(camera) {
   const state = _chequeCapture;
   const box = document.getElementById('cheque-capture');
