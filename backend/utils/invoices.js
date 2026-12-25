@@ -332,6 +332,7 @@ function listInvoiceProfiles(branding) {
     id: 'default',
     label: root.profile_label || '',
     customer_category: root.customer_category || '',
+    price_tier: root.price_tier === 'partner' ? 'partner' : 'retail',
   };
   const extras = Array.isArray(root.profiles)
     ? root.profiles.filter(p => p && typeof p === 'object' && p.id && p.id !== 'default').map(p => ({
@@ -339,6 +340,7 @@ function listInvoiceProfiles(branding) {
         id: String(p.id),
         label: String(p.label || ''),
         customer_category: String(p.customer_category || ''),
+        price_tier: p.price_tier === 'partner' ? 'partner' : 'retail',
       }))
     : [];
   return [defaultProfile, ...extras];
@@ -381,6 +383,7 @@ function sanitizeBrandingFields(db, storageKey, input, current = {}) {
   }
   const customerCategory = typeof input.customer_category === 'string' ? input.customer_category.trim().slice(0, 80) : '';
   if (customerCategory) details.customer_category = customerCategory;
+  if (input.price_tier === 'partner') details.price_tier = 'partner';
   const postalCode = String(input.postal_code || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
     .replace(/[\s-]/g, '');
   if (postalCode && !/^\d{10}$/.test(postalCode)) invalid('invalid_invoice_postal_code');
@@ -476,12 +479,14 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
       delete snap.id;
       delete snap.label;
       delete snap.customer_category;
+      delete snap.price_tier;
       return { branding: snap, profile_id: String(found.id), profile_label: String(found.label || '') };
     }
   }
   const snap = _brandingProfileFields(root);
   delete snap.profile_label;
   delete snap.customer_category;
+  delete snap.price_tier;
   return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
@@ -498,8 +503,8 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       return { branding, logo, profiles, logos, next: invoiceNextNumbers(db, storageKey, data.invoices) };
     }
     if (action === 'profiles') {
-      const profiles = listInvoiceProfiles(invoiceBranding(db, storageKey)).map(({ id, label, customer_category }) => ({
-        id, label, customer_category,
+      const profiles = listInvoiceProfiles(invoiceBranding(db, storageKey)).map(({ id, label, customer_category, price_tier }) => ({
+        id, label, customer_category, price_tier,
       }));
       return { profiles };
     }
