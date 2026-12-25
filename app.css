@@ -9956,6 +9956,14 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .np-stu-empty { padding-block: .6rem; padding-inline: .75rem; font-size: .8rem; color: var(--text3); }
 .np-quick-new-stu { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .45rem; padding-block: .6rem; padding-inline: .7rem; border-radius: 10px; background: var(--bg3); border: 1px dashed var(--primary); }
 .np-quick-new-actions { grid-column: 1 / -1; display: flex; gap: .4rem; }
+.np-kind-filter { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-end: .4rem; }
+.np-kind-chip { padding-block: .22rem; padding-inline: .6rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); font-size: .75rem; font-family: inherit; cursor: pointer; }
+.np-kind-chip.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
+.np-filter-bar { display: flex; align-items: center; gap: .4rem; margin-block-end: .4rem; }
+.np-filter-bar .form-input { flex: 1 1 auto; }
+.np-scan-btn { flex: 0 0 auto; padding-inline: .65rem; }
+.np-kind-ic { font-size: .78rem; }
+.np-svc-sku { font-size: .7rem; color: var(--text3); background: var(--bg3); padding-block: 1px; padding-inline: 5px; border-radius: 6px; border: 1px solid var(--border); }
 
 /* Suppliers tab professional KPI & toolbar */
 .sup-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .65rem; margin-block-end: .85rem; }
