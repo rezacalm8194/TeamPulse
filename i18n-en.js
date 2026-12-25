@@ -944,6 +944,7 @@
     "تاریخ دریافت چک (شمسی)": "Date cheque received (Jalali)",
     "تاریخ دریافت چک (میلادی)": "Date cheque received (Gregorian)",
     "تاریخ (میلادی)": "Date (Gregorian)",
+    "حساب مالی انتخاب نشده؛ این مبلغ در موجودی بانک و صندوق حساب نمی‌شود": "No financial account selected; this amount is not counted in bank and cash balances",
     "تا زمان وصول چک، این مبلغ به موجودی حساب اضافه نمی‌شود": "This amount is not added to the account balance until the cheque is collected",
     "پاک کردن انتخاب": "Clear selection",
     "بایگانی‌شده (دارای مانده)": "Archived (with balance)",

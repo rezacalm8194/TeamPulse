@@ -738,7 +738,7 @@ async function openEditPayment(id, split = false) {
     { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
-  _bindReceiptChequeLabels('ep');
+  _syncReceiptChequeLabels('ep');
   _mountReceiptAllocation('ep', p.student_id, p, split);
   if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('ep');
   initDatePickers();
@@ -2939,7 +2939,6 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
-  _bindReceiptChequeLabels('gp');
   toggleChequeFields('gp');
   // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
   _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);

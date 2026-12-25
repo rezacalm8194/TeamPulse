@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp6a6b5b7759';
+const TP_ASSET_V = 'tp4973b9be30';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpbcd6e3ac3a','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6c98089e0','i18n-en.js':'tp51a9d53617','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp409906cf45','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpc6c98089e0','i18n-en.js':'tp722ac50122','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -185,7 +185,8 @@ function _syncAccountUnlinkedWarn(selectEl, warnEl, { requirePositiveAmount = fa
   warnEl.textContent = show ? '⚠️ حساب مالی انتخاب نشده؛ این مبلغ در موجودی بانک و صندوق حساب نمی‌شود.' : '';
 }
 function _isUnclearedReceiptCheque(prefix) {
-  const mode = document.getElementById(prefix + '-cheque-mode');
+  // فرم تأمین‌کننده (spay) حالت چک را در همان کادر «روش پرداخت» نگه می‌دارد.
+  const mode = document.getElementById(prefix + '-cheque-mode') || document.getElementById(prefix + '-method');
   if (!mode || mode.value !== 'cheque') return false;
   const status = document.getElementById(prefix + '-cheque-status');
   return !status || Number(status.value) !== 1;
@@ -419,7 +420,7 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
   const date = (key, label) => calendarDateFieldHtml(id + key, escapeHtml(cheque?.[key] || ''), label, false);
   const options = (key, label, values) => `<div class="form-group">
     <label class="form-label" for="${id + key}">${label}</label>
-    <select class="form-select" id="${id + key}">
+    <select class="form-select" id="${id + key}"${key === 'status' ? ` onchange="onChequeStatusChange('${prefix}')"` : ''}>
       ${values.map((name, index) => `<option value="${index}" ${String(index) === String(cheque?.[key]) ? 'selected' : ''}>${name}</option>`).join('')}
     </select></div>`;
   const field = (key, label) => `<div class="form-group">
@@ -475,9 +476,11 @@ function chequePrefillParty(rows, partyName) {
 function _receiptChequeHintHtml(prefix) {
   return `<span class="tp-field-hint" id="${prefix}-account-cheque-hint" hidden>تا زمان وصول چک، این مبلغ به موجودی حساب اضافه نمی‌شود.</span>`;
 }
-function _bindReceiptChequeLabels(prefix) {
-  document.getElementById(prefix + '-cheque-status')?.addEventListener('change', () => _syncReceiptChequeLabels(prefix));
+function onChequeStatusChange(prefix) {
+  // فاکتور هشدار حساب خودش را دارد که به مبلغ دریافت اولیه هم بستگی دارد (_bindInvoiceAccountDefaults).
+  if (prefix === 'invoice') return;
   _syncReceiptChequeLabels(prefix);
+  _syncReceiptAccountWarn(prefix);
 }
 function _syncReceiptChequeLabels(prefix) {
   const isCheque = document.getElementById(prefix + '-cheque-mode')?.value === 'cheque';
@@ -17612,7 +17615,7 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
     { label: 'ثبت دریافت', cls: 'btn-primary', action: `savePayment(${studentId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
-  _bindReceiptChequeLabels('f-pay');
+  _syncReceiptChequeLabels('f-pay');
   _mountReceiptAllocation('f', studentId);
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('f-pay', studentId);
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');
