@@ -8217,9 +8217,9 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .cheque-month-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   margin-block-end: 8px;
 }
 .cheque-month-cards {
@@ -10098,6 +10098,29 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .invoice-line-words { font-size: .74rem; color: var(--text3); margin-block-start: .2rem; }
 .invoice-total-words { inline-size: 100%; font-size: .76rem; color: var(--text2); margin-block: -.2rem .25rem; text-align: start; }
 .np-cart-words { inline-size: 100%; font-size: .74rem; color: var(--text3); }
+.cheque-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: .6rem; padding-inline: 16px; padding-block: 12px 6px; }
+.cheque-kpi-card { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; padding-block: .7rem; padding-inline: .85rem; border-radius: 12px; background: var(--bg2); border: 1px solid var(--border); color: var(--text); text-align: start; font-family: inherit; transition: border-color .15s, background .15s; }
+button.cheque-kpi-card { cursor: pointer; }
+button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--bg3); }
+.cheque-kpi-card.is-alert { border-color: rgba(245, 158, 11, .45); background: rgba(245, 158, 11, .06); }
+.cheque-kpi-label { font-size: .74rem; color: var(--text2); }
+.cheque-kpi-val { font-size: 1.05rem; font-weight: 800; line-height: 1.3; }
+.cheque-kpi-val.is-green { color: var(--green); }
+.cheque-kpi-val.is-amber { color: var(--amber, #f59e0b); }
+.cheque-kpi-val.is-red { color: var(--red); }
+.cheque-kpi-sub { font-size: .72rem; color: var(--text3); }
+.cheque-sayad-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
+.cheque-sayad-copy { display: inline-flex; align-items: center; gap: .2rem; padding-block: .1rem; padding-inline: .4rem; margin-inline-start: .3rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); font-size: .7rem; font-family: inherit; cursor: pointer; }
+.cheque-sayad-copy:hover { border-color: var(--accent2); color: var(--text); }
+.cheque-row-badges { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-end: .2rem; }
+.cheque-pill { display: inline-flex; align-items: center; gap: .2rem; padding-block: .16rem; padding-inline: .5rem; border-radius: 999px; font-size: .73rem; font-weight: 600; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); }
+.cheque-pill.is-green { color: var(--green); border-color: rgba(62, 207, 142, .35); background: rgba(62, 207, 142, .08); }
+.cheque-pill.is-amber, .cheque-pill.is-warn { color: var(--amber, #f59e0b); border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .08); }
+.cheque-pill.is-red { color: var(--red); border-color: rgba(239, 68, 68, .35); background: rgba(239, 68, 68, .08); }
+.cheque-pill.is-info { color: var(--accent2, #a78bfa); border-color: rgba(124, 106, 247, .35); background: rgba(124, 106, 247, .08); }
+.cheque-quick-clear.is-primary { background: rgba(62, 207, 142, .16); border: 1px solid rgba(62, 207, 142, .5); color: var(--green); font-weight: 700; }
+.cheque-quick-clear.is-primary:hover { background: rgba(62, 207, 142, .25); }
+@media (max-width: 640px) { .cheque-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding-inline: 12px; } }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }
 .tp-scan-cont-toggle { display: inline-flex; align-items: center; gap: .3rem; font-size: .76rem; color: var(--text2); cursor: pointer; }
