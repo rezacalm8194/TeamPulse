@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp96d3b38a0c';
+const TP_ASSET_V = 'tp0af1613b6d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tp8372442cd2','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpe6b48ce14c','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tp8372442cd2','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpebf2eba555','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -23952,15 +23952,24 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
       ${balanceCheckHtml}
       <label class="crm-log-check"><input type="checkbox" id="crm-msg-log" checked> ثبت خودکار این پیام در «سوابق ارتباط» این شخص</label>
       ${receiptCardBarHtml}
-      <div class="crm-send-grid">
-        <button type="button" class="btn btn-primary btn-sm crm-send-wa" data-crm-send="wa">🟢 ارسال در واتساپ</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="tg">✈️ تلگرام</button>
-        <button type="button" class="btn btn-ghost btn-sm crm-send-eitaa" data-crm-send="eitaa">🟠 ایتا</button>
-        <button type="button" class="btn btn-ghost btn-sm crm-send-bale" data-crm-send="bale">🔵 بله</button>
-        <button type="button" class="btn btn-ghost btn-sm${isMobile ? '' : ' is-desktop-muted'}" data-crm-send="sms">${isMobile ? '💬 پیامک گوشی' : '💬 پیامک (موبایل)'}</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="copy">📋 کپی متن</button>
+      <div class="form-group">
+        <label class="form-label">روش ارسال</label>
+        <div class="crm-channel-bar" id="crm-channel-bar">
+          <button type="button" class="crm-ch-pill active" data-crm-pick="sms">💬 پیامک</button>
+          <button type="button" class="crm-ch-pill" data-crm-pick="bale">🔵 بله</button>
+          <select class="form-select crm-ch-select" id="crm-ch-other" aria-label="سایر روش‌های ارسال">
+            <option value="">سایر روش‌ها ▾</option>
+            <option value="wa">🟢 واتساپ</option>
+            <option value="tg">✈️ تلگرام</option>
+            <option value="eitaa">🟠 ایتا</option>
+            <option value="copy">📋 کپی متن</option>
+          </select>
+        </div>
       </div>
-    </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+    </div>`, [
+    { label: '✓ تأیید و ارسال (پیامک)', cls: 'btn-primary crm-confirm-send-btn', action: 'window._crmConfirmSendActive && window._crmConfirmSendActive()' },
+    { label: 'انصراف', cls: 'btn-ghost np-cancel-btn', action: 'closeModal()' },
+  ]);
 
   const root = document.getElementById('crm-msg-root');
   if (!root) return;
@@ -23972,8 +23981,35 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
   const barEl = document.getElementById('crm-tpl-bar');
   const newBox = document.getElementById('crm-new-tpl-box');
   const titleEl = document.getElementById('crm-new-tpl-title');
+  const otherSel = document.getElementById('crm-ch-other');
+  const confirmBtn = document.querySelector('.crm-confirm-send-btn');
   let activeTplId = hasPreset ? '__preset__' : (initialTpl?.id || '');
+  let selectedChannel = 'sms';
   let lastLoggedMsg = '';
+
+  const CHANNEL_META = {
+    sms:   { label: 'پیامک', btn: '✓ تأیید و ارسال (پیامک)' },
+    bale:  { label: 'بله', btn: '✓ تأیید و ارسال (بله)' },
+    wa:    { label: 'واتساپ', btn: '✓ تأیید و ارسال (واتساپ)' },
+    tg:    { label: 'تلگرام', btn: '✓ تأیید و ارسال (تلگرام)' },
+    eitaa: { label: 'ایتا', btn: '✓ تأیید و ارسال (ایتا)' },
+    copy:  { label: 'کپی متن', btn: '✓ کپی متن و بستن' },
+  };
+
+  const setSelectedChannel = ch => {
+    selectedChannel = CHANNEL_META[ch] ? ch : 'sms';
+    root.querySelectorAll('[data-crm-pick]').forEach(b => b.classList.toggle('active', b.dataset.crmPick === selectedChannel));
+    if (otherSel) {
+      const isOther = !['sms', 'bale'].includes(selectedChannel);
+      otherSel.value = isOther ? selectedChannel : '';
+      otherSel.classList.toggle('is-active', isOther);
+    }
+    if (confirmBtn) confirmBtn.textContent = CHANNEL_META[selectedChannel].btn;
+  };
+  setSelectedChannel('sms');
+  otherSel?.addEventListener('change', () => {
+    if (otherSel.value) setSelectedChannel(otherSel.value);
+  });
 
   const markActive = tplId => {
     activeTplId = tplId;
@@ -24028,7 +24064,52 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
     return true;
   };
 
+  const executeSelectedSend = () => {
+    const rawMsg = (textEl.value || '').trim();
+    if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
+    const msg = _crmRenderMessageTemplate(rawMsg, vars);
+    if (msg !== rawMsg) textEl.value = msg;
+    maybeSavePhoneToStudent();
+    const ch = selectedChannel;
+    const phones = _crmNormalizePhoneForLinks(phoneEl.value);
+    const label = CHANNEL_META[ch]?.label || 'پیامک';
+    if (ch === 'wa') {
+      const url = phones.wa
+        ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (ch === 'sms') {
+      const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
+      location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
+    } else if (ch === 'tg') {
+      window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    } else if (ch === 'eitaa') {
+      copyToClipboard(msg, 'متن کپی شد؛ در ایتا جای‌گذاری کنید ✓');
+      const url = isMobile
+        ? `https://eitaa.com/share/url?url=&text=${encodeURIComponent(msg)}`
+        : 'https://web.eitaa.com/';
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (ch === 'bale') {
+      copyToClipboard(msg, 'متن کپی شد؛ در بله جای‌گذاری کنید ✓');
+      window.open('https://web.bale.ai/', '_blank', 'noopener,noreferrer');
+    } else {
+      copyToClipboard(msg, 'متن پیام کپی شد ✓');
+    }
+    const logged = maybeLogOnce(label, msg);
+    if (logged && !['copy', 'eitaa', 'bale'].includes(ch)) {
+      showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
+    }
+    window._crmConfirmSendActive = null;
+    closeModal();
+  };
+  window._crmConfirmSendActive = executeSelectedSend;
+
   root.addEventListener('click', async ev => {
+    const pickBtn = ev.target.closest('[data-crm-pick]');
+    if (pickBtn) {
+      setSelectedChannel(pickBtn.dataset.crmPick);
+      return;
+    }
     if (ev.target.closest('[data-crm-toggle-tpls]')) {
       otherTplsOpen = !otherTplsOpen;
       barEl.innerHTML = tplChipsHtml();
@@ -24098,49 +24179,6 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
         maybeLogOnce('تصویر رسید', _crmRenderMessageTemplate((textEl.value || '').trim(), vars));
       }
       return;
-    }
-    const sendBtn = ev.target.closest('[data-crm-send]');
-    if (sendBtn) {
-      const rawMsg = (textEl.value || '').trim();
-      if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
-      const msg = _crmRenderMessageTemplate(rawMsg, vars);
-      if (msg !== rawMsg) textEl.value = msg;
-      maybeSavePhoneToStudent();
-      const ch = sendBtn.dataset.crmSend;
-      const phones = _crmNormalizePhoneForLinks(phoneEl.value);
-      let label = 'کپی متن';
-      if (ch === 'wa') {
-        label = 'واتساپ';
-        const url = phones.wa
-          ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
-          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } else if (ch === 'sms') {
-        label = 'پیامک';
-        const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
-        location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
-      } else if (ch === 'tg') {
-        label = 'تلگرام';
-        window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
-      } else if (ch === 'eitaa') {
-        label = 'ایتا';
-        copyToClipboard(msg, 'متن کپی شد؛ در ایتا جای‌گذاری کنید ✓');
-        const url = isMobile
-          ? `https://eitaa.com/share/url?url=&text=${encodeURIComponent(msg)}`
-          : 'https://web.eitaa.com/';
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } else if (ch === 'bale') {
-        label = 'بله';
-        copyToClipboard(msg, 'متن کپی شد؛ در بله جای‌گذاری کنید ✓');
-        window.open('https://web.bale.ai/', '_blank', 'noopener,noreferrer');
-      } else {
-        copyToClipboard(msg, 'متن پیام کپی شد ✓');
-      }
-      sendBtn.classList.add('is-sent');
-      const logged = maybeLogOnce(label, msg);
-      if (logged && !['copy', 'eitaa', 'bale'].includes(ch)) {
-        showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
-      }
     }
   });
 }
