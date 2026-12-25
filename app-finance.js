@@ -2877,8 +2877,9 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
       </div>
       <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px" hidden></div>
       <div class="form-group full">
-        <label class="form-label">پکیج / خدمت *</label>
-        <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
+        <label class="form-label" for="gp-pkg">بابت کدام فروش / مانده؟</label>
+        <select class="form-select" id="gp-pkg" onchange="onReceiptSaleChange('gp')"></select>
+        ${_receiptSaleFillBtnHtml('gp')}
       </div>
       ${newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
@@ -2933,6 +2934,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
     { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
@@ -2989,6 +2991,7 @@ function _gpSetStudent(customer) {
   document.getElementById('gp-student-clear').hidden = !customer;
   updateGeneralPaymentPkgs();
   document.getElementById('gp-pkg-info').hidden = !customer;
+  if (customer) void _refreshReceiptSales('gp', customer.id);
 }
 
 function _gpSelectStudent(id) {
@@ -3016,9 +3019,9 @@ function updateGeneralPaymentPkgs() {
   const sid = +document.getElementById('gp-student')?.value;
   const s = _resolveStudentFinanceSummary(sid);
   const sel = document.getElementById('gp-pkg');
-  const opts = paymentPackageOptionsHtml(s?.packages || []);
+  const opts = paymentPackageOptionsHtml(s?.packages || [], { customer: s });
   sel.innerHTML = opts || '<option value="">— پکیجی ثبت نشده —</option>';
-  toggleQuickNewPackage('gp');
+  onReceiptSaleChange('gp');
   const info = document.getElementById('gp-pkg-info');
   document.getElementById('gp-allocation')?.resetAllocations();
   const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
@@ -3068,8 +3071,11 @@ async function saveGeneralPayment() {
     date: cheque?.cleared || date,
     method: cheque ? 'چک' : document.getElementById('gp-method')?.value,
     account_id: document.getElementById('gp-account')?.value || null,
-    note: document.getElementById('gp-note')?.value,
+    note: _noteWithTracking(document.getElementById('gp-note')?.value, _receiptTracking('gp')),
   };
+  const saleNote = document.getElementById('gp-note')?.value || '';
+  const sendReceipt = !!document.getElementById('gp-send-receipt')?.checked;
+  const receipt = { amount, cheque, currency: payment.currency, method: payment.method, date: payment.date, tracking: _receiptTracking('gp') };
   const workspace = window._activeDBKey;
   let saved;
   let handoffError;
@@ -3097,7 +3103,7 @@ async function saveGeneralPayment() {
         initial_cost: 0,
         current_payment: 0,
         repeat_months: 0,
-        note: payment.note || '',
+        note: saleNote,
         date,
       });
       payment.package_id = +res?.id;
@@ -3119,6 +3125,7 @@ async function saveGeneralPayment() {
   else showToast('دریافت ثبت شد ✓', 'success');
   if (currentPage === 'dashboard') await renderDashboard();
   else await renderPayments();
+  if (sendReceipt && workspace === window._activeDBKey) await _openReceiptMessage(studentId, receipt);
 }
 saveGeneralPayment = _tpOncePerForm(saveGeneralPayment);
 

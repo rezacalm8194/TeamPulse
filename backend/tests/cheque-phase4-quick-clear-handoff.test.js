@@ -62,7 +62,8 @@ function fixture({ route = 'direct', supplierId = '8', sayad = 0, checked = true
   const add = paymentApi.match(/^    add: .*$/m)[0];
   const update = paymentApi.match(/^    update: .*$/m)[0];
   vm.runInContext([
-    extract(app, ['chequeHandoffExpense', '_validateChequeHandoff', 'saveChequeHandoffRecord', '_syncSupplierPaymentExpense']),
+    extract(app, ['chequeHandoffExpense', '_validateChequeHandoff', 'saveChequeHandoffRecord', '_syncSupplierPaymentExpense',
+      '_receiptTracking', '_noteWithTracking']),
     extract(finance, ['chequeQueueRows', 'canSeeChequeSuppliers', 'canWriteChequeSuppliers', 'canQuickClearCheque',
       'chequeQueueActionHtml', 'quickClearCheque', 'updateGeneralPaymentHandoffFields', 'saveGeneralPayment']),
     `window.api.payments = { ${add}\n${update} };`,

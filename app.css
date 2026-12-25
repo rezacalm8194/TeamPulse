@@ -8101,6 +8101,11 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-method-chip:disabled { opacity: .75; cursor: default; }
 .tp-method-custom { margin-block-start: 6px; }
 .tp-method-custom[hidden] { display: none; }
+.tp-receipt-track { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; }
+.tp-receipt-track .form-input { flex: 1 1 180px; min-inline-size: 0; }
+.tp-sale-fill-btn { align-self: flex-start; }
+.tp-receipt-send { flex-direction: row; }
+.tp-receipt-track[hidden], .tp-sale-fill-btn[hidden] { display: none !important; }
 .invoice-list-row { cursor: pointer; }
 .invoice-list-row .mpay-meta { gap: 4px 10px; }
 .invoice-open { border: 0; padding: 0; background: none; color: var(--accent2); font: inherit; font-weight: 600; cursor: pointer; }

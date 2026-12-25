@@ -137,6 +137,10 @@ test('openAddPayment opens form for archived customer with balance', () => {
     _mountReceiptAllocation: () => {},
     _receiptChequeHintHtml: () => '',
     _syncReceiptChequeLabels: () => {},
+    _receiptSaleFillBtnHtml: () => '',
+    _receiptMessageToggleHtml: () => '',
+    _syncReceiptSaleFill: () => {},
+    _refreshReceiptSales: () => {},
     initDatePickers: () => {},
   });
   vm.runInContext(fn(app, 'openAddPayment') + '\nthis.openAddPayment=openAddPayment;', ctx);

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4973b9be30';
+const TP_ASSET_V = 'tpb4b3cde770';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp409906cf45','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpc6c98089e0','i18n-en.js':'tp722ac50122','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp1380135eea','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpfdeb92dd95','i18n-en.js':'tpe8ed172a45','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -232,7 +232,20 @@ function _receiptMethodChipsHtml(prefix, { chequeOnly = false, includeCheque = t
       <option value="other" ${chequeOnly ? '' : 'selected'}>سایر روش‌ها</option>
       <option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option>
     </select>
-    <input class="form-input tp-method-custom" aria-label="شرح روش دریافت" id="${prefix}-method" value="${chequeOnly ? '' : 'کارت‌به‌کارت'}" placeholder="مثلاً: پایا، شبا، قسط دوم..." hidden oninput="_syncReceiptAccountSelection('${prefix}')">`;
+    <input class="form-input tp-method-custom" aria-label="شرح روش دریافت" id="${prefix}-method" value="${chequeOnly ? '' : 'کارت‌به‌کارت'}" placeholder="مثلاً: پایا، شبا، قسط دوم..." hidden oninput="_syncReceiptAccountSelection('${prefix}')">
+    <div class="tp-receipt-track" id="${prefix}-track-box" ${chequeOnly ? 'hidden' : ''}>
+      <label class="form-label" for="${prefix}-track">شماره پیگیری / ارجاع (اختیاری)</label>
+      <input class="form-input" id="${prefix}-track" maxlength="40" inputmode="numeric" autocomplete="off" placeholder="مثلاً ۶ رقم آخر پیگیری یا رسید">
+    </div>`;
+}
+const _RECEIPT_TRACKED_METHODS = ['کارت‌به‌کارت', 'کارت‌خوان'];
+function _receiptTracking(prefix) {
+  const box = document.getElementById(prefix + '-track-box');
+  return !box || box.hidden ? '' : String(document.getElementById(prefix + '-track')?.value || '').replace(/\s+/g, ' ').trim();
+}
+// دریافت ستون جدا برای شماره پیگیری ندارد؛ در یادداشت داخلی می‌نشیند تا روی همه دستگاه‌ها برسد.
+function _noteWithTracking(note, tracking) {
+  return [String(note || '').trim(), tracking && `پیگیری: ${tracking}`].filter(Boolean).join(' · ');
 }
 function selectReceiptMethodChip(prefix, methodKey) {
   const wrap = document.getElementById(prefix + '-method-chips');
@@ -244,6 +257,8 @@ function selectReceiptMethodChip(prefix, methodKey) {
   const modeSel = document.getElementById(prefix + '-cheque-mode');
   const methodInput = document.getElementById(prefix + '-method');
   const isCheque = methodKey === 'cheque';
+  const trackBox = document.getElementById(prefix + '-track-box');
+  if (trackBox) trackBox.hidden = !_RECEIPT_TRACKED_METHODS.includes(methodKey);
   if (modeSel) modeSel.value = isCheque ? 'cheque' : 'other';
   if (document.getElementById(prefix + '-cheque-fields')) toggleChequeFields(prefix);
   if (methodInput) {
@@ -17356,7 +17371,8 @@ function paymentPackageOptionsHtml(packages = [], opts = {}) {
   const chosen = packages.find(p => String(p.id) === selectedId);
   const sameLine = p => chosen && !chosen.invoice_id && !p.invoice_id &&
     String(p.type_id || p.type_label || p.id) === String(chosen.type_id || chosen.type_label || chosen.id);
-  const options = uniquePaymentPackageOptions(packages).map(p => sameLine(p) ? chosen : p)
+  // با customer، هر فروشِ باز سطر خودش را با مانده دارد (فرم‌های ثبت دریافت).
+  const options = opts.customer ? _receiptSaleOptionsHtml(packages, opts.customer, selectedId) : uniquePaymentPackageOptions(packages).map(p => sameLine(p) ? chosen : p)
     .map(p => `<option value="${p.id}" ${String(p.id) === selectedId ? 'selected' : ''}>${p.invoice_id ? _invoiceNumber(p.invoice_number) + ' · ' : ''}${escapeHtml(p.type_label || 'عمومی')}</option>`)
     .join('');
   return `<option value="__general__" ${selectedId === '__general__' ? 'selected' : ''}>پرداخت بابت مانده فعلی (بدون فروش جدید)</option>` +
@@ -17364,10 +17380,122 @@ function paymentPackageOptionsHtml(packages = [], opts = {}) {
     (includeNew ? '<option value="__new__">+ فروش خدمت جدید با همین پرداخت</option>' : '');
 }
 
+// فروش‌های مشتری با مانده هر کدام: اول بازها به ترتیب سررسید، بعد بدون مبلغ یا با سررسید آینده، آخر تسویه‌شده‌ها.
+// مانده از _saleBalances می‌آید؛ همان عددی که فهرست فروش و «بدهکاران» نشان می‌دهند. چک وصول‌نشده از آن کم نمی‌شود.
+function _receiptSaleRows(packages, customer, selectedId = '') {
+  const states = new Map();
+  for (const currency of new Set([_mainCurrency(), ...packages.map(p => _moneyCurrency(p.currency))])) {
+    _saleBalances(customer, currency).forEach(({ p, left }) => states.set(String(p.id), { left: Math.round(left * 100) / 100, order: states.size, sale: p }));
+  }
+  const pending = new Map();
+  for (const row of _rowsForStudent('payments', customer.id)) {
+    if (row.cheque && Number(row.cheque.status) === 0 && row.package_id != null) {
+      pending.set(String(row.package_id), (pending.get(String(row.package_id)) || 0) + (Number(row.cheque.amount) || 0));
+    }
+  }
+  const groups = { open: [], other: [], settled: [] };
+  for (const p of packages) {
+    const state = states.get(String(p.id));
+    const priced = (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0) > 0;
+    const kind = !state || !priced ? 'other' : state.left > 0 ? 'open' : 'settled';
+    groups[kind].push({ p, kind, left: state?.left || 0, order: state?.order || 0, pending: pending.get(String(p.id)) || 0,
+      date: state?.sale.start_date || state?.sale.date_jalali || '' });
+  }
+  groups.open.sort((a, b) => a.order - b.order);
+  // از هر خدمتِ بدون مانده یک سطر کافی است؛ فروشِ انتخاب‌شده همیشه می‌ماند.
+  for (const kind of ['other', 'settled']) {
+    groups[kind].sort((a, b) => (String(b.p.id) === selectedId) - (String(a.p.id) === selectedId));
+    const keep = new Set(uniquePaymentPackageOptions(groups[kind].map(row => row.p)));
+    groups[kind] = groups[kind].filter(row => keep.has(row.p));
+  }
+  return [...groups.open, ...groups.other, ...groups.settled];
+}
+function _receiptSaleOptionsHtml(packages, customer, selectedId = '') {
+  const t = _invoiceText;
+  const rows = _receiptSaleRows(packages, customer, selectedId);
+  const name = p => (p.invoice_id ? _invoiceNumber(p.invoice_number) + ' · ' : '') + (p.type_label || 'عمومی');
+  const names = new Map();
+  rows.forEach(({ p }) => names.set(name(p), (names.get(name(p)) || 0) + 1));
+  return rows.map(({ p, kind, left, pending, date }) => {
+    const currency = _moneyCurrency(p.currency);
+    const money = n => `${fmt(n)} ${currency === _mainCurrency() ? _curShort() : currency}`;
+    const label = name(p) + (names.get(name(p)) > 1 && date ? ` (${fa(DateService.disp(date))})` : '');
+    const state = kind === 'open'
+      ? ` — ${t('مانده', 'Due')} ${money(left)}${pending ? ` (${t('چک در جریان', 'cheque pending')} ${money(pending)})` : ''}`
+      : kind === 'settled' ? ` — ${t('✓ تسویه', '✓ Paid')}` : '';
+    const fill = kind === 'open' ? Math.max(0, left - pending) : 0;
+    return `<option value="${p.id}" ${String(p.id) === selectedId ? 'selected' : ''}${fill ? ` data-fill="${fill}" data-currency="${escapeHtml(currency)}"` : ''}>${escapeHtml(label + state)}</option>`;
+  }).join('');
+}
+// پیشوند کادر فروش و کادر مبلغ در فرم پرونده مشتری یکی نیست: f-pkg و f-pay-amount.
+const _receiptPayPrefix = prefix => prefix === 'f' ? 'f-pay' : prefix;
+function _receiptSaleFillBtnHtml(prefix) {
+  return `<button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn tp-sale-fill-btn" id="${prefix}-sale-fill" hidden onclick="fillReceiptSaleBalance('${prefix}')"></button>`;
+}
+function onReceiptSaleChange(prefix) {
+  toggleQuickNewPackage(prefix);
+  _syncReceiptSaleFill(prefix);
+}
+function _receiptSaleFill(prefix) {
+  const select = document.getElementById(prefix + '-pkg');
+  const option = select?.options?.[select.selectedIndex];
+  return { left: Number(option?.dataset.fill || 0), currency: option?.dataset.currency || _mainCurrency() };
+}
+function fillReceiptSaleBalance(prefix) {
+  const { left, currency } = _receiptSaleFill(prefix);
+  const input = document.getElementById(_receiptPayPrefix(prefix) + '-amount');
+  if (!input || !(left > 0)) return;
+  _setReceiptCurrency(prefix, currency);
+  input.value = fmt(left);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dataset.saleFill = input.value;
+}
+function _setReceiptCurrency(prefix, currency) {
+  const select = document.getElementById(_receiptPayPrefix(prefix) + '-currency');
+  if (!select || select.value === currency) return;
+  select.value = currency;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+// مبلغی که کاربر خودش نوشته دست نمی‌خورد؛ فقط کادر خالی، یا مبلغی که از فروش قبلی پر شده بود، عوض می‌شود.
+function _syncReceiptSaleFill(prefix) {
+  const { left, currency } = _receiptSaleFill(prefix);
+  const button = document.getElementById(prefix + '-sale-fill');
+  if (button) {
+    button.hidden = !(left > 0);
+    button.textContent = left > 0 ? `${_invoiceText('مانده همین فروش', 'This sale’s balance')} (${_moneyLabel(left, currency)})` : '';
+  }
+  const input = document.getElementById(_receiptPayPrefix(prefix) + '-amount');
+  if (!input) return;
+  const filled = !!input.dataset.saleFill && input.value === input.dataset.saleFill;
+  if (left > 0 && (filled || !input.value.trim())) return fillReceiptSaleBalance(prefix);
+  if (!filled) return;
+  delete input.dataset.saleFill;
+  _setReceiptCurrency(prefix, _mainCurrency());
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+// اگر همه فروش‌ها و دریافت‌ها هنوز روی دستگاه نیامده، بعد از رسیدنشان مانده‌ها دوباره نوشته می‌شود.
+async function _refreshReceiptSales(prefix, studentId) {
+  const parts = ['packages', 'payments'];
+  if (parts.every(key => _businessPartCompleteAndFresh(key))) return;
+  const select = document.getElementById(prefix + '-pkg');
+  try { await _ensureCompleteBusinessParts(parts); } catch (e) { return; }
+  const current = document.getElementById(prefix + '-student');
+  if (!select?.isConnected || (current && String(current.value) !== String(studentId))) return;
+  const row = (_db.students || []).find(x => String(x.id) === String(studentId));
+  if (!row) return;
+  const picked = select.value;
+  const summary = _studentListSummary(row);
+  select.innerHTML = paymentPackageOptionsHtml(summary.packages, { customer: summary, selectedId: picked === '__new__' ? null : picked });
+  if ([...select.options].some(option => option.value === picked)) select.value = picked;
+  else if (select.selectedIndex < 0) select.value = '__general__';
+  _syncReceiptSaleFill(prefix);
+}
+
 // بدون شناسه: فرم دریافت عمومی، که مشتری در همان فرم انتخاب می‌شود.
 function newPurchaseHintHtml(studentId = null) {
   return `<p class="form-group full new-purchase-hint" onclick="redirectToNewPurchase(${studentId == null ? '' : Number(studentId)})">
-    فقط می‌خوای خدمت جدید اضافه کنی بدون ثبت پرداخت؟ <span class="link">اینجا کلیک کن</span>
+    می‌خواهی فروش جدیدی بدون ثبت پرداخت اضافه کنی؟ <span class="link">اینجا کلیک کن</span>
   </p>`;
 }
 
@@ -17556,7 +17684,7 @@ function _readReceiptAllocations(prefix) {
 function openAddPayment(studentId, selectedPackage = null, currency = undefined, amount = '') {
   const s = _resolveStudentFinanceSummary(studentId);
   if (!s) return;
-  const pkgOptions = paymentPackageOptionsHtml(s.packages || [], { selectedId: selectedPackage });
+  const pkgOptions = paymentPackageOptionsHtml(s.packages || [], { selectedId: selectedPackage, customer: s });
   const pkgLabels = uniquePaymentPackageOptions(s.packages || []).map(p=>p.type_label).join('، ') || '—';
   const archivedBanner = s.archived ? `<p style="font-size:12px;color:var(--amber);margin:0 0 8px;padding:8px 10px;border:1px solid var(--border2);border-radius:10px;background:rgba(255,255,255,.03)">این مشتری بایگانی شده است</p>` : '';
 
@@ -17574,10 +17702,11 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
     <p style="font-size:11px;color:var(--text3);margin-bottom:10px">خدمات فعال: ${pkgLabels}</p>
     <div class="form-grid">
       <div class="form-group full">
-        <label class="form-label">پکیج / خدمت *</label>
-        <select class="form-select" id="f-pkg" onchange="toggleQuickNewPackage('f')">
+        <label class="form-label" for="f-pkg">بابت کدام فروش / مانده؟</label>
+        <select class="form-select" id="f-pkg" onchange="onReceiptSaleChange('f')">
           ${pkgOptions || '<option value="">— پکیجی ثبت نشده —</option>'}
         </select>
+        ${_receiptSaleFillBtnHtml('f')}
       </div>
       ${newPurchaseHintHtml(studentId)}
       ${quickNewPackageFieldsHtml('f')}
@@ -17610,12 +17739,15 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
         <input class="form-input" id="f-pay-note" placeholder="اختیاری">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${_receiptMessageToggleHtml('f-pay')}
     </div>
   `, [
     { label: 'ثبت دریافت', cls: 'btn-primary', action: `savePayment(${studentId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _syncReceiptChequeLabels('f-pay');
+  _syncReceiptSaleFill('f');
+  void _refreshReceiptSales('f', studentId);
   _mountReceiptAllocation('f', studentId);
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('f-pay', studentId);
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('f-pay');
@@ -17637,6 +17769,11 @@ async function savePayment(studentId) {
     try { cheque = readChequeFields('f-pay', amount, date, _db.payments || []); }
     catch (error) { showToast(error.message, 'error'); return; }
   }
+  const tracking = _receiptTracking('f-pay');
+  const sendReceipt = !!document.getElementById('f-pay-send-receipt')?.checked;
+  const receipt = { amount, cheque, tracking, date: cheque?.cleared || date,
+    currency: document.getElementById('f-pay-currency')?.value || _mainCurrency(),
+    method: cheque ? 'چک' : document.getElementById('f-pay-method')?.value };
   let packageId = allocations || pkgId === '__general__' ? null : +pkgId;
   if (!allocations && pkgId === '__new__') {
     const newTotal = +(document.getElementById('f-new-total')?.value || 0) || amount;
@@ -17670,7 +17807,7 @@ async function savePayment(studentId) {
     date: cheque?.cleared || date,
     method: cheque ? 'چک' : document.getElementById('f-pay-method')?.value,
     account_id: document.getElementById('f-pay-account')?.value || null,
-    note: document.getElementById('f-pay-note')?.value,
+    note: _noteWithTracking(document.getElementById('f-pay-note')?.value, tracking),
   });
   const availableForReminder = allocations ? paymentAllocationParts({ amount, allocations }).unallocated : amount;
   const closedReminder = (!cheque || Number(cheque.status) === 1) && availableForReminder > 0
@@ -17683,6 +17820,7 @@ async function savePayment(studentId) {
   if (currentPage === 'students' && _studentsTab === 'sessions' && typeof renderSessions === 'function') await renderSessions(currentStudentAccountSearch());
   else if (currentPage === 'students') await renderStudents();
   else await renderPage();
+  if (sendReceipt) await _openReceiptMessage(studentId, receipt);
 }
 savePayment = _tpOncePerForm(savePayment);
 
@@ -22438,6 +22576,47 @@ function _crmDeleteCustomTemplate(tplId) {
   if (!_db?.meta || !Array.isArray(_db.meta.message_templates)) return;
   _db.meta.message_templates = _db.meta.message_templates.filter(t => t.id !== tplId);
   if (typeof _save === 'function') _save(true);
+}
+
+function _receiptMessageToggleHtml(prefix) {
+  if (!_teamCanWriteOwnerStudents()) return '';
+  return `<label class="form-group full crm-log-check tp-receipt-send"><input type="checkbox" id="${prefix}-send-receipt"> <span>💬 پس از ثبت، پنجرهٔ ارسال رسید به مشتری باز شود</span></label>`;
+}
+// balance: مانده بعد از این دریافت، به ارز همین دریافت؛ null یعنی نامعلوم. یادداشت داخلی هیچ‌وقت در متن نمی‌آید.
+function _receiptMessageText({ name, sign, amount, currency, method, date, tracking, cheque, balance }) {
+  const money = n => `${fmt(n)} ${currency}`;
+  const day = value => fa(DateService.disp(value) || value || '');
+  const pending = cheque && Number(cheque.status) === 0;
+  const lines = [`سلام ${name} عزیز 🌿`];
+  if (pending) {
+    lines.push(`چک شما به مبلغ ${money(cheque.amount)} با سررسید ${day(cheque.due)} دریافت و ثبت شد.`,
+      'این مبلغ پس از وصول چک در حساب شما منظور می‌شود.');
+  } else {
+    lines.push(`مبلغ ${money(amount)} بابت پرداخت شما دریافت و ثبت شد.`);
+    const details = [method && `روش دریافت: ${method}`, date && `تاریخ: ${day(date)}`, tracking && `شماره پیگیری: ${tracking}`].filter(Boolean);
+    if (details.length) lines.push(details.join(' · '));
+  }
+  if (balance != null) lines.push(balance > 0 ? `مانده حساب فعلی شما: ${money(balance)}`
+    : balance < 0 ? `حساب شما ${money(-balance)} بستانکار است.` : 'حساب شما تسویه است ✓');
+  lines.push(`ممنون از همراهی شما 🙏${sign ? ` — ${sign}` : ''}`);
+  return lines.join('\n');
+}
+function _receiptMessageSign() {
+  const own = String(META.businessName || META.companyName || _db?.meta?.business_name || META.appTitle || '').trim();
+  return ['TeamPulse', 'میزکار جدید', 'تیم‌پالس'].includes(own) ? '' : own;
+}
+async function _openReceiptMessage(studentId, receipt) {
+  // برای چک برگشتی یا عودت‌داده‌شده رسید معنی ندارد.
+  if (receipt.cheque && Number(receipt.cheque.status) > 1) return;
+  const row = (_db.students || []).find(x => Number(x.id) === Number(studentId));
+  if (!row) return;
+  // پنجره پیام مانده را از همین فهرست می‌خواند؛ باید این دریافت در آن حساب شده باشد.
+  allStudents = await window.api.students.getAll();
+  const summary = _studentListSummary(row);
+  const currency = _moneyCurrency(receipt.currency);
+  const balance = currency === _mainCurrency() ? summary.balance : (summary.fxBooks || []).find(book => book.currency === currency)?.balance;
+  openCustomerMessageModal(studentId, '', _receiptMessageText({ ...receipt, currency, sign: _receiptMessageSign(),
+    name: [row.name, row.lname].filter(Boolean).join(' ').trim() || 'دوست', balance: Number.isFinite(balance) ? Math.round(balance * 100) / 100 : null }));
 }
 
 function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
