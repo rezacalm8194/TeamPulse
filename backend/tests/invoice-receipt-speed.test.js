@@ -179,7 +179,7 @@ test('invoice and receipt compact layout hooks and logical CSS are wired cleanly
   assert.match(appSource, /class="invoice-lookup-row"/);
   assert.match(appSource, /setInvoiceInitialShare\(1\)/);
   assert.match(appSource, /copyLastCustomerInvoice\(\)/);
-  assert.match(financeSource, /class="tp-combo-box"/);
+  assert.match(financeSource, /class="form-group full np-student-picker" id="gp-student-picker"/);
   assert.match(financeSource, /class="tp-amount-currency"/);
   assert.match(financeSource, /fillReceiptFullBalance\('gp'\)/);
   assert.match(financeSource, /openBankSms\(\)/);

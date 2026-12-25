@@ -2855,8 +2855,6 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
   const financeStudents = _studentsForFinance();
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
-  const studentOptions = (prefill ? '<option value="">انتخاب مشتری</option>' : '') + _financeStudentPickerOptionsHtml();
-
   const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
@@ -2866,14 +2864,16 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
       ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
-      <div class="form-group full">
+      <div class="form-group full np-student-picker" id="gp-student-picker">
         <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
-        <div class="tp-combo-box">
-          <input class="form-input" id="gp-student-search" type="search" aria-label="جست‌وجوی مشتری" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." oninput="filterReceiptCustomers()">
-          <select class="form-select" id="gp-student" onchange="updateGeneralPaymentPkgs()">${studentOptions}</select>
+        <input type="hidden" id="gp-student" value="">
+        <div class="np-stu-input-wrap">
+          <input class="form-input" id="gp-student-search" autocomplete="off" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." onfocus="_gpRenderStudentResults(this.value)" oninput="_gpOnStudentSearchInput(this.value)">
+          <button type="button" class="np-stu-clear" id="gp-student-clear" hidden aria-label="پاک کردن انتخاب" onclick="_gpClearStudent()">×</button>
         </div>
+        <div class="np-stu-results" id="gp-student-results" hidden></div>
       </div>
-      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px"></div>
+      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px" hidden></div>
       <div class="form-group full">
         <label class="form-label">پکیج / خدمت *</label>
         <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
@@ -2881,7 +2881,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
       ${newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
-        <label class="form-label" for="gp-amount">مبلغ دریافتی الان *</label>
+        <label class="form-label" for="gp-amount" id="gp-amount-label">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
           <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" value="${prefill?.amount ? fmt(prefill.amount) : ''}" oninput="_updateReceiptAmountPreview('gp')">
           <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions()}</select>
@@ -2917,13 +2917,14 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         </div>
       </div>` : ''}
       <div class="form-group">
-        <label class="form-label">تاریخ (شمسی) *</label>
+        <label class="form-label" for="gp-date" id="gp-date-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
       </div>
       <div class="form-group">
-        <label class="form-label">واریز به حساب</label>
+        <label class="form-label" for="gp-account">واریز به حساب</label>
         <select class="form-select" id="gp-account" onchange="_onReceiptAccountManualChange('gp')">${financialAccountOptionsHtml(defaultAccountId)}</select>
         <span class="tp-field-warn" id="gp-account-warn" hidden></span>
+        <span class="tp-field-hint" id="gp-account-cheque-hint" hidden>تا زمان وصول چک، این مبلغ به موجودی حساب اضافه نمی‌شود.</span>
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -2935,14 +2936,18 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     { label: chequeOnly ? 'ثبت چک' : 'ثبت دریافت', cls: 'btn-primary', action: 'saveGeneralPayment()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
-  document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
-  if (prefill) document.getElementById('gp-student').value = String(chequePrefillParty(financeStudents, prefill.party_name)?.id ?? '');
+  document.getElementById('gp-cheque-status')?.addEventListener('change', () => {
+    updateGeneralPaymentHandoffFields();
+    _syncReceiptChequeLabels('gp');
+  });
   toggleChequeFields('gp');
-  updateGeneralPaymentPkgs();
+  // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
+  _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
   _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
+  if (!prefill) setTimeout(() => document.getElementById('gp-student-search')?.focus(), 50);
 }
 
 function updateGeneralPaymentHandoffFields() {
@@ -2964,16 +2969,48 @@ function financeCustomerSearchMatch(customer, query) {
     _tpSearchNormalize(value).includes(normalized));
 }
 
-function filterReceiptCustomers() {
-  const select = document.getElementById('gp-student');
-  const previous = select.value;
-  const query = document.getElementById('gp-student-search').value;
+// انتخاب مشتری در «دریافت جدید»؛ همان الگوی فرم فروش (np-student-picker).
+function _gpRenderStudentResults(query) {
+  const box = document.getElementById('gp-student-results');
+  if (!box) return;
   const matches = _studentsForFinance().filter(customer => financeCustomerSearchMatch(customer, query));
-  select.innerHTML = '<option value="">' + (matches.length ? 'انتخاب مشتری' : 'مشتری پیدا نشد') + '</option>' +
-    matches.map(customer => `<option value="${Number(customer.id)}">${escapeHtml([customer.name, customer.lname].filter(Boolean).join(' '))}</option>`).join('');
-  if (matches.some(customer => String(customer.id) === previous)) select.value = previous;
-  else if (matches.length === 1) select.value = String(matches[0].id);
+  box.innerHTML = matches.slice(0, 15).map(customer => {
+    const name = [customer.name, customer.lname].filter(Boolean).join(' ');
+    const phone = customer.phone ? `<span class="np-stu-phone" dir="ltr">${escapeHtml(customer.phone)}</span>` : '';
+    const archived = customer.archived ? ' <small class="np-stu-phone">بایگانی‌شده (دارای مانده)</small>' : '';
+    return `<button type="button" class="np-stu-opt" onclick="_gpSelectStudent(${Number(customer.id)})"><span>${escapeHtml(name)}${archived}</span>${phone}</button>`;
+  }).join('') + (matches.length ? '' : `<div class="np-stu-empty">${_entityWord()} پیدا نشد</div>`) +
+    (matches.length > 15 ? '<div class="np-stu-empty">برای دیدن بقیه، نام یا شماره را کامل‌تر بنویس</div>' : '');
+  box.hidden = false;
+}
+
+function _gpSetStudent(customer) {
+  document.getElementById('gp-student').value = customer ? String(customer.id) : '';
+  if (customer) document.getElementById('gp-student-search').value = [customer.name, customer.lname].filter(Boolean).join(' ');
+  document.getElementById('gp-student-clear').hidden = !customer;
   updateGeneralPaymentPkgs();
+  document.getElementById('gp-pkg-info').hidden = !customer;
+}
+
+function _gpSelectStudent(id) {
+  const customer = _resolveStudentFinanceSummary(id);
+  if (!customer) return;
+  _gpSetStudent(customer);
+  document.getElementById('gp-student-results').hidden = true;
+}
+
+function _gpOnStudentSearchInput(query) {
+  // نام عوض شد، پس انتخاب قبلی دیگر معتبر نیست.
+  if (document.getElementById('gp-student').value) _gpSetStudent(null);
+  _gpRenderStudentResults(query);
+}
+
+function _gpClearStudent() {
+  const search = document.getElementById('gp-student-search');
+  search.value = '';
+  _gpSetStudent(null);
+  search.focus();
+  _gpRenderStudentResults('');
 }
 
 function updateGeneralPaymentPkgs() {
@@ -2999,12 +3036,16 @@ async function saveGeneralPayment() {
   const handoffBox = document.getElementById('gp-handoff-enabled');
   if (handoffBox?.disabled) return;
   const studentId = +document.getElementById('gp-student')?.value;
+  if (!studentId) {
+    showToast(`ابتدا ${_entityWord()} را انتخاب کنید`, 'error');
+    document.getElementById('gp-student-search')?.focus();
+    return;
+  }
   const pkgId = document.getElementById('gp-pkg')?.value;
   const amount = _receiptAmountNumber(document.getElementById('gp-amount')?.value);
   const allocations = _readReceiptAllocations('gp');
   if (allocations === false) return;
   const date = document.getElementById('gp-date')?.value;
-  if (!studentId) { showToast('مشتری را انتخاب کن', 'error'); return; }
   if (!allocations && !pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
   if (!Number.isFinite(amount) || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }

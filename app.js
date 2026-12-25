@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2fc7523afe';
+const TP_ASSET_V = 'tp99f3b0f5e8';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6d8872c07','i18n-en.js':'tp2272c1b6a0','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9d6b957511','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6c98089e0','i18n-en.js':'tpc5f2f8c2df','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -394,8 +394,28 @@ function syncChequeReminder(row, collection, removed = false) {
   _enqueueDurableBusinessDelta('reminders', reminder, 'upsert');
 }
 
+// شمارنده فقط راهنماست؛ اعتبارسنجی اصلی در readChequeFields است.
+function _sayadCounter(value) {
+  const raw = enDigits(value).replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit)).trim();
+  const count = raw.replace(/\D/g, '').length;
+  if (/\D/.test(raw)) return { cls: 'is-bad', text: `⚠️ ${fa(count)} / ۱۶ رقم — فقط رقم، بدون فاصله و خط تیره` };
+  if (count > 16) return { cls: 'is-warn', text: `⚠️ ${fa(count)} / ۱۶ رقم — ${fa(count - 16)} رقم اضافه` };
+  if (count === 16) return { cls: 'is-ok', text: '✓ ۱۶ رقم کامل' };
+  return { cls: '', text: `${fa(count)} / ۱۶ رقم` };
+}
+function updateSayadCounter(input) {
+  const el = input && document.getElementById(input.id + '-count');
+  if (!el) return;
+  const state = _sayadCounter(input.value);
+  el.className = 'sayad-count ' + state.cls;
+  el.textContent = state.text;
+}
+
 function chequeFieldsHtml(prefix, cheque, outgoing) {
   const id = prefix + '-cheque-';
+  // چک ثبت‌شده همیشه وضعیت وصول دارد؛ بدون آن، چک تازه است (خالی یا پرشده از عکس و پیامک).
+  const isNew = cheque?.status === undefined;
+  const sayadCount = _sayadCounter(cheque?.sayad_id || '');
   const date = (key, label) => calendarDateFieldHtml(id + key, escapeHtml(cheque?.[key] || ''), label, false);
   const options = (key, label, values) => `<div class="form-group">
     <label class="form-label" for="${id + key}">${label}</label>
@@ -404,20 +424,21 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
     </select></div>`;
   const field = (key, label) => `<div class="form-group">
         <label class="form-label" for="${id + key}">${label}</label>
-        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? 'inputmode="numeric" dir="ltr"' : ''}
+        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? `inputmode="numeric" dir="ltr" aria-describedby="${id + key}-count" oninput="updateSayadCounter(this)"` : ''}
           value="${escapeHtml(cheque?.[key] || '')}">
+        ${key === 'sayad_id' ? `<span class="sayad-count ${sayadCount.cls}" id="${id + key}-count">${sayadCount.text}</span>` : ''}
       </div>`;
   return `<section class="form-group full cheque-fields" id="${id}fields" ${cheque ? '' : 'hidden'}>
     <div class="form-grid">
       <div class="form-group">${date('due', 'سررسید چک *')}</div>
-      ${/* چک پرداختی تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
-        chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && outgoing ? 3 : cheque?.remind_days)}
+      ${/* چک تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
+        chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && (isNew || outgoing) ? 3 : cheque?.remind_days)}
       ${field('sayad_id', CHEQUE_FIELDS.sayad_id)}
       <div class="form-group full">
         <p class="tp-field-hint">${outgoing
           ? 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک بانک صادرکننده، چک را به نام تأمین‌کننده ثبت کن. تأمین‌کننده آن را در صیاد تأیید می‌کند.'
           : 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک، ثبت چک به نام خودت را بررسی کن. پس از تطبیق مبلغ، سررسید و ذی‌نفع با برگ چک، آن را تأیید یا رد کن.'}</p>
-        <div class="cheque-bank-actions"><a class="btn btn-primary btn-sm" href="${outgoing ? 'https://cbi.ir/page/20914.aspx' : 'https://cbi.ir/EstelamPichak/22036.aspx'}" target="_blank" rel="noopener noreferrer">${outgoing ? 'راهنمای رسمی ثبت چک صیادی' : 'استعلام ثبت چک به نام ذی‌نفع'} ↗</a>
+        <div class="cheque-bank-actions"><a class="btn btn-ghost btn-sm" href="${outgoing ? 'https://cbi.ir/page/20914.aspx' : 'https://cbi.ir/EstelamPichak/22036.aspx'}" target="_blank" rel="noopener noreferrer">${outgoing ? 'راهنمای رسمی ثبت چک صیادی' : 'استعلام ثبت چک به نام ذی‌نفع'} ↗</a>
         <a class="btn btn-ghost btn-sm" href="https://www.cbi.ir/EstelamSayad/19689.aspx" target="_blank" rel="noopener noreferrer">استعلام اعتبار صادرکننده ↗</a></div>
       </div>
       <details class="form-group full cheque-details">
@@ -450,6 +471,17 @@ function chequePrefillParty(rows, partyName) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+// فقط فرم «دریافت جدید» این شناسه‌ها را دارد.
+function _syncReceiptChequeLabels(prefix) {
+  const isCheque = document.getElementById(prefix + '-cheque-mode')?.value === 'cheque';
+  const amountLabel = document.getElementById(prefix + '-amount-label');
+  const dateLabel = document.getElementById(prefix + '-date-label');
+  const accountHint = document.getElementById(prefix + '-account-cheque-hint');
+  if (amountLabel) amountLabel.textContent = isCheque ? 'مبلغ روی چک *' : 'مبلغ دریافتی الان *';
+  if (dateLabel) dateLabel.textContent = isCheque ? 'تاریخ دریافت چک (شمسی) *' : 'تاریخ (شمسی) *';
+  if (accountHint) accountHint.hidden = !isCheque || Number(document.getElementById(prefix + '-cheque-status')?.value || 0) !== 0;
+}
+
 function toggleChequeFields(prefix) {
   const mode = document.getElementById(prefix + '-cheque-mode');
   const method = document.getElementById(prefix + '-method');
@@ -458,6 +490,7 @@ function toggleChequeFields(prefix) {
   if (fields) fields.hidden = !show;
   const hasChips = !!document.getElementById(prefix + '-method-chips');
   if (mode && method && !hasChips) method.hidden = show;
+  _syncReceiptChequeLabels(prefix);
   if (typeof _syncReceiptAccountSelection === 'function') _syncReceiptAccountSelection(prefix);
   if (prefix === 'gp' && typeof updateGeneralPaymentHandoffFields === 'function') updateGeneralPaymentHandoffFields();
 }
@@ -42313,6 +42346,7 @@ function _applyInvDraft(overlay, saved) {
     if (/-(due|cleared)$/.test(field.id)) writeCalendarDateField(field.id, data.cheque[field.id]);
     else field.value = data.cheque[field.id];
   }
+  updateSayadCounter(el('cheque-sayad_id'));
   set('account', data.account);
   if (data.picked) el('account').dataset.userPicked = '1';
   const voice = el('voice');
