@@ -214,6 +214,34 @@ test('cancellation, stale confirmation and read-only supplier access prevent wri
   assert.equal(outgoing.cheque.status, 0);
 });
 
+test('quick clear asks for a financial account when an unlinked cheque is cleared and accounts exist', async () => {
+  const { context, db } = fixture();
+  db.financial_accounts = [{ id: 10, name: 'بانک ملت', archived: false }];
+  const receipt = { id: 11, student_id: 7, amount: 0, account_id: null, currency: 'تومان',
+    cheque: { status: 0, amount: 500, due: '1405/10/01' } };
+  const expense = { id: 12, supplier_payment_id: 31, supplier_id: 8, account_id: null, currency: 'تومان',
+    source: 'supplier_payment', amount: 0, description: 'چک خرید', cheque: { status: 0, amount: 400, due: '1405/10/02' } };
+  db.payments.push(receipt);
+  db.expenses.push(expense);
+  let prompted = [];
+  context.openModal = () => {};
+  context.financialAccountOptionsHtml = () => '<option value="10">بانک ملت</option>';
+  context._promptQuickClearChequeAccount = async opts => { prompted.push(opts.direction); return { ok: true, accountId: '10' }; };
+  // update payments.update mock to also write account_id when passed
+  const origUpdate = context.window.api.payments.update;
+  context.window.api.payments.update = async patch => {
+    await origUpdate(patch);
+    if (patch.account_id) receipt.account_id = patch.account_id;
+  };
+  await context.quickClearCheque('in', receipt.id);
+  await context.quickClearCheque('out', expense.id);
+  assert.deepEqual(prompted, ['in', 'out']);
+  assert.equal(receipt.account_id, '10');
+  assert.equal(receipt.cheque.status, 1);
+  assert.equal(expense.account_id, '10');
+  assert.equal(expense.cheque.status, 1);
+});
+
 test('uses logical spacing in the direct handoff controls', () => {
   const rules = read('app.css').match(/^\.cheque-(?:direct-handoff|quick-clear)[^{]*\{[^}]*\}/gm).join('\n');
   assert.match(rules, /padding-inline:/);

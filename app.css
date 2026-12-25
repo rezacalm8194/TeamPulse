@@ -10034,6 +10034,7 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .af-suggest-bal { font-size: .72rem; color: var(--green); white-space: nowrap; }
 .af-user-pill { margin-block-start: .6rem; padding-block: .45rem; padding-inline: .75rem; border-radius: 9px; background: rgba(124, 106, 247, .1); border: 1px solid rgba(124, 106, 247, .28); font-size: .78rem; color: var(--text); }
 .af-user-pill[hidden] { display: none !important; }
+.cheque-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.15rem; block-size: 1.15rem; padding-inline: .3rem; margin-inline-start: .25rem; border-radius: 999px; background: var(--red); color: #fff; font-size: .68rem; font-weight: 700; line-height: 1; }
 
 /* Direct sale modal inline student picker & quick create */
 .np-student-picker { display: grid; gap: .35rem; }
