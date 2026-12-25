@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpe773ba07c4';
+const TP_ASSET_V = 'tp47bc98abf4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp6fe1e31def','i18n-en.js':'tp2272c1b6a0','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6d8872c07','i18n-en.js':'tp2272c1b6a0','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16015,6 +16015,7 @@ function collectNewPurchaseServices() {
         currency,
         total_amount: quantity * unit_price,
         label: row.dataset.label || '',
+        kind: row.dataset.kind || '',
       };
     });
 }
@@ -16147,8 +16148,9 @@ function newPurchaseCartState() {
   const extraUnit = +(document.getElementById('np-new-service-amount')?.value || 0);
   const extraCurrency = _moneyCurrency(document.getElementById('np-new-service-currency')?.value);
   const extraAmount = extraQty * extraUnit;
+  const extraKind = document.getElementById('np-new-service-kind')?.value || '';
   const lines = extraOn
-    ? services.concat([{ quantity: extraQty, unit_price: extraUnit, currency: extraCurrency, total_amount: extraAmount, label: extraLabel }])
+    ? services.concat([{ quantity: extraQty, unit_price: extraUnit, currency: extraCurrency, total_amount: extraAmount, label: extraLabel, kind: extraKind }])
     : services;
   const byCur = new Map();
   lines.forEach(line => {
@@ -16167,16 +16169,36 @@ function newPurchaseCartState() {
   };
 }
 
+function _syncNewPurchaseProductMode(allProducts) {
+  const adv = document.getElementById('np-adv-fields');
+  if (!adv) return;
+  if (allProducts) {
+    const wasPlain = adv.classList.contains('is-plain');
+    adv.classList.remove('is-plain');
+    if (wasPlain) {
+      const hasPresetVal = !!(document.getElementById('np-staff')?.value || Number(document.getElementById('np-repeat')?.value || 0) > 0 || Number(document.getElementById('np-initial')?.value || 0) > 0);
+      adv.open = hasPresetVal;
+    }
+  } else {
+    adv.classList.add('is-plain');
+    adv.open = true;
+  }
+}
+
 function updateNewPurchaseSummary() {
   const el = document.getElementById('np-cart-summary');
   if (!el) return;
   const state = newPurchaseCartState();
+  const allProducts = state.count > 0 && state.lines.every(l => l.kind === 'product');
+  const allServices = state.count > 0 && state.lines.every(l => l.kind === 'service');
   if (!state.count) {
     el.innerHTML = '<span style="color:var(--text3)">هنوز کالا یا خدمتی انتخاب نشده</span>';
   } else {
+    const unitWord = allProducts ? 'کالا' : (allServices ? 'خدمت' : 'قلم');
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
-    el.innerHTML = `<span>${fa(state.count)} خدمت · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>`;
+    el.innerHTML = `<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>`;
   }
+  _syncNewPurchaseProductMode(allProducts);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
   const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
   if (btn) btn.textContent = state.units > 1 ? `ثبت ${fa(state.units)} فروش` : 'ثبت فروش';
@@ -16441,26 +16463,8 @@ async function openNewPurchase(studentId, preset = {}) {
       ${studentPickerHtml}
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
-      <div class="form-group">
-        <label class="form-label">مجری / پرسنل</label>
-        <select class="form-select" id="np-staff">${purchaseStaffOptionsHtml(defaultPkgId, preset.staff_id || '')}</select>
-      </div>
-      <div class="form-group">
-        <label class="form-label">تکرار</label>
-        <select class="form-select" id="np-repeat">
-          <option value="0" ${repeat===0?'selected':''}>بدون تکرار</option>
-          <option value="1" ${repeat===1?'selected':''}>ماهانه</option>
-          <option value="3" ${repeat===3?'selected':''}>هر ۳ ماه</option>
-          <option value="6" ${repeat===6?'selected':''}>هر ۶ ماه</option>
-          <option value="12" ${repeat===12?'selected':''}>هر ۱۲ ماه</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label" title="فقط روی اولین خدمت تومانی می‌نشیند.">بدهی قبلی (${_curLabel()})</label>
-        <input class="form-input amount-input" id="np-initial" type="text" inputmode="decimal" data-num placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
-      </div>
       <div class="form-group np-pay-now">
-        <label class="form-label" title="بین خدمت‌های همان واحد پول تقسیم می‌شود.">پرداخت الآن</label>
+        <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن</label>
         <div class="np-pay-now-row">
           <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
           <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
@@ -16472,9 +16476,32 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="form-group">
         ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
       </div>
-      <div class="form-group full">
-        ${purchaseDeferUntilDueCheckboxHtml('np-date','np-payment-due','np-repeat', !!preset.defer_until_due)}
-      </div>
+      <details class="form-group full np-adv-fields is-plain" id="np-adv-fields" open>
+        <summary class="np-adv-summary">گزینه‌های بیشتر (فروشنده/مجری، تکرار، بدهی قبلی)</summary>
+        <div class="form-grid np-adv-grid">
+          <div class="form-group">
+            <label class="form-label">مجری / فروشنده</label>
+            <select class="form-select" id="np-staff">${purchaseStaffOptionsHtml(defaultPkgId, preset.staff_id || '')}</select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">تکرار</label>
+            <select class="form-select" id="np-repeat">
+              <option value="0" ${repeat===0?'selected':''}>بدون تکرار</option>
+              <option value="1" ${repeat===1?'selected':''}>ماهانه</option>
+              <option value="3" ${repeat===3?'selected':''}>هر ۳ ماه</option>
+              <option value="6" ${repeat===6?'selected':''}>هر ۶ ماه</option>
+              <option value="12" ${repeat===12?'selected':''}>هر ۱۲ ماه</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" title="فقط روی اولین قلم تومانی می‌نشیند.">بدهی قبلی (${_curLabel()})</label>
+            <input class="form-input amount-input" id="np-initial" type="text" inputmode="decimal" data-num placeholder="0" value="${initial || ''}" oninput="updateNewPurchaseSummary()">
+          </div>
+          <div class="form-group full">
+            ${purchaseDeferUntilDueCheckboxHtml('np-date','np-payment-due','np-repeat', !!preset.defer_until_due)}
+          </div>
+        </div>
+      </details>
       <div class="form-group full">
         <label class="form-label">شرح برای مشتری</label>
         <input class="form-input" id="np-public-note" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">

@@ -9964,6 +9964,12 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .np-scan-btn { flex: 0 0 auto; padding-inline: .65rem; }
 .np-kind-ic { font-size: .78rem; }
 .np-svc-sku { font-size: .7rem; color: var(--text3); background: var(--bg3); padding-block: 1px; padding-inline: 5px; border-radius: 6px; border: 1px solid var(--border); }
+.np-adv-fields { border: 1px dashed var(--border); border-radius: 10px; padding-block: .45rem; padding-inline: .65rem; background: var(--bg3); }
+.np-adv-fields.is-plain { border: 0; padding: 0; background: transparent; }
+.np-adv-fields.is-plain > .np-adv-summary { display: none; }
+.np-adv-summary { cursor: pointer; font-size: .8rem; color: var(--text2); user-select: none; }
+.np-adv-grid { margin-block-start: .55rem; }
+.np-adv-fields.is-plain > .np-adv-grid { margin-block-start: 0; }
 
 /* Suppliers tab professional KPI & toolbar */
 .sup-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .65rem; margin-block-end: .85rem; }
