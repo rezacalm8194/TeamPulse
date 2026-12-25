@@ -34,6 +34,7 @@ function picker(rows = people) {
     document, refreshed: [], toasts: [], _entityWord: () => 'شاگرد',
     escapeHtml: s => String(s).replace(/</g, '&lt;'), _tpSearchNormalize: s => String(s || '').toLowerCase(),
     _studentsForFinance: () => rows, _resolveStudentFinanceSummary: id => rows.find(r => r.id === Number(id)) || null,
+    _refreshReceiptSales() {},
     updateGeneralPaymentPkgs: () => ctx.refreshed.push(els['gp-student'].value),
     showToast: (...args) => ctx.toasts.push(args),
   });
@@ -177,6 +178,7 @@ function openForm() {
   load(ctx, read('app-suppliers.js'), ['openSupplierPaymentModal']);
   Object.assign(ctx, {
     _ensureBusinessPartLoaded: async () => {}, _studentsForFinance: () => people, _entityWord: () => 'مشتری', _teamCan: () => true,
+    _receiptSaleFillBtnHtml: () => '', _receiptMessageToggleHtml: () => '', _syncReceiptSaleFill() {}, _refreshReceiptSales() {}, _RECEIPT_TRACKED_METHODS: [],
     canWriteChequeSuppliers: () => false, updateGeneralPaymentPkgs() {}, setTimeout() {}, chequePrefillParty: () => null,
     _suppliersForFinance: () => [{ id: 5, name: 'پخش', balance: 0 }], _supplierPickerOptionsHtml: () => '', _supplierPurchaseOptionsForPayment: () => '',
     _formatJalali: () => '1405/10/04', _bindOutgoingChequeLiquidity() {},
