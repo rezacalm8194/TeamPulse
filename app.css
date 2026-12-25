@@ -9988,6 +9988,23 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .tp-receipt-phone-hint { font-size: .74rem; color: var(--amber, #fbbf24); padding-inline-start: 1.45rem; }
 .tp-receipt-phone-hint[hidden] { display: none !important; }
 
+/* Auto-message settings & queue */
+.am-status-pills { display: flex; flex-wrap: wrap; gap: .45rem; margin-block-end: .75rem; }
+.am-pill { font-size: .76rem; padding-block: .28rem; padding-inline: .65rem; border-radius: 999px; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); }
+.am-pill.is-ok { border-color: rgba(62, 207, 142, .4); color: var(--green); }
+.am-pill.is-warn { border-color: rgba(251, 191, 36, .4); color: var(--amber); }
+.am-master-toggle { margin-block-end: .8rem; font-size: .88rem; color: var(--text); }
+.am-event-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .75rem; }
+.am-event-card { padding-block: .75rem; padding-inline: .85rem; border-radius: 12px; border: 1px solid var(--border2); background: var(--bg3); }
+.am-queue-wrap { margin-block-start: 1rem; padding-block-start: .75rem; border-block-start: 1px solid var(--border); }
+.am-queue-title { font-size: .8rem; font-weight: 700; color: var(--text2); margin-block-end: .5rem; }
+.am-queue-list { display: grid; gap: .4rem; }
+.am-queue-item { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .48rem; padding-inline: .7rem; border-radius: 9px; border: 1px solid var(--border); background: var(--bg2); font-size: .78rem; }
+.am-queue-main { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.am-queue-meta { font-size: .72rem; color: var(--text3); }
+.am-queue-item.is-sent .am-queue-meta { color: var(--green); }
+.am-queue-item.is-failed .am-queue-meta { color: var(--red); }
+
 /* Direct sale modal inline student picker & quick create */
 .np-student-picker { display: grid; gap: .35rem; }
 .np-stu-label-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }

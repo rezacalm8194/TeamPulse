@@ -215,6 +215,7 @@ if (!staging) {
   app.use('/api/reminders', require('./routes/reminders'));
 }
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/auto-messages', require('./routes/autoMessages'));
 app.use('/api/ai', aiLimiter, require('./routes/ai'));
 app.use('/api/travel', limiter({ max: 60, error: 'too_many_travel_requests' }), require('./routes/travel'));
 if (!staging) {
@@ -379,6 +380,17 @@ const server = app.listen(PORT, HOST, () => {
       };
       runAccountTrashPurge();
       setInterval(runAccountTrashPurge, 6 * 60 * 60 * 1000).unref();
+      const runAutoMessages = () => {
+        try {
+          const autoCore = require('./utils/autoMessagesCore');
+          void autoCore.processDueAutoMessages().catch(err => {
+            logger.warn('auto_messages_worker_failed', { error: err?.message || String(err) });
+          });
+        } catch (error) {
+          logger.warn('auto_messages_worker_failed', { error: error?.message || String(error) });
+        }
+      };
+      setInterval(runAutoMessages, 30 * 1000).unref();
       void flushPendingTodoAudits(db, logger);
     } catch (error) {
       logger.error('startup_job_failed', { error });

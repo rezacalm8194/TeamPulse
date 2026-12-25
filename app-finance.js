@@ -185,9 +185,13 @@ async function deletePackage(id) {
     collections,
     run: async () => {
       if (deletePayments) {
-        for (const payId of relatedIds) await window.api.payments.delete(payId);
+        for (const payId of relatedIds) {
+          await window.api.payments.delete(payId);
+          if (typeof _cancelAutoMessage === 'function') void _cancelAutoMessage('payment', payId);
+        }
       }
       await window.api.packages.delete(id);
+      if (typeof _cancelAutoMessage === 'function') void _cancelAutoMessage('purchase', id);
     },
     refresh: async () => {
       allStudents = await window.api.students.getAll();
@@ -799,7 +803,10 @@ async function deletePayment(id, context) {
   await _tpUndoableDelete({
     label: 'پرداخت حذف شد',
     collections: ['payments', 'reminders'],
-    run: () => window.api.payments.delete(id),
+    run: () => {
+      if (typeof _cancelAutoMessage === 'function') void _cancelAutoMessage('payment', id);
+      return window.api.payments.delete(id);
+    },
     refresh: rerender,
   });
   await rerender();
@@ -3127,6 +3134,15 @@ async function saveGeneralPayment() {
     saved = await window.api.payments.add(payment);
     if (handoff) {
       saveChequeHandoffRecord(saved.id, handoff.supplierId, handoff.route, 'pending', '', payment.note || '', cheque.remind_days);
+    }
+    if (typeof _triggerAutoMessage === 'function' && !(cheque && Number(cheque.status) > 1)) {
+      const payCur = _moneyCurrency(payment.currency || _mainCurrency());
+      void _triggerAutoMessage('payment', {
+        entityId: saved?.id != null ? String(saved.id) : '',
+        studentId,
+        amountText: `${fmt(amount)} ${payCur}`,
+        currency: payCur,
+      });
     }
   } catch (error) {
     if (!saved?.id) { showToast(error.message, 'error'); return; }
