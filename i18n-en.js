@@ -942,6 +942,8 @@
     "مبلغ دریافتی الان": "Amount received now",
     "مبلغ روی چک": "Cheque amount",
     "تاریخ دریافت چک (شمسی)": "Date cheque received (Jalali)",
+    "تاریخ دریافت چک (میلادی)": "Date cheque received (Gregorian)",
+    "تاریخ (میلادی)": "Date (Gregorian)",
     "تا زمان وصول چک، این مبلغ به موجودی حساب اضافه نمی‌شود": "This amount is not added to the account balance until the cheque is collected",
     "پاک کردن انتخاب": "Clear selection",
     "بایگانی‌شده (دارای مانده)": "Archived (with balance)",
