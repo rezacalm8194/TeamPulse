@@ -10004,6 +10004,8 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .am-queue-meta { font-size: .72rem; color: var(--text3); }
 .am-queue-item.is-sent .am-queue-meta { color: var(--green); }
 .am-queue-item.is-failed .am-queue-meta { color: var(--red); }
+.am-sms-counter { display: block; margin-block-start: .3rem; font-size: .73rem; color: var(--text3); }
+.am-sms-counter.is-long { color: var(--amber); }
 
 /* Direct sale modal inline student picker & quick create */
 .np-student-picker { display: grid; gap: .35rem; }
