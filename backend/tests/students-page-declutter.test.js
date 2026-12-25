@@ -31,7 +31,7 @@ function client(overrides = {}) {
     ...overrides,
   });
   for (const name of [
-    'escapeHtml', 'escapeAttr', 'studentLevelChipsHtml', 'studentCategoryChipsHtml', '_studentActiveAdvancedFilters',
+    '_customerOwes', 'escapeHtml', 'escapeAttr', 'studentLevelChipsHtml', 'studentCategoryChipsHtml', '_studentActiveAdvancedFilters',
     'studentFilterSummaryHtml', 'studentAccountChipBarHtml', 'toggleStuAdvancedFilters', 'openStudentsToolsSheet',
   ]) {
     const source = app.match(new RegExp(`^function ${name}\\([\\s\\S]*?^\\}\\r?$`, 'm'))?.[0];

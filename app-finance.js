@@ -3165,6 +3165,7 @@ async function _fillSalesSummary() {
   const paint = () => {
     const box = document.getElementById('sales-summary');
     if (!box || workspace !== window._activeDBKey) return;
+    _fillSaleStates();
     const html = salesSummaryInnerHtml(salesSummaryFigures());
     window._salesSummary = { workspace, html };
     if (box.innerHTML !== html) box.innerHTML = html;
@@ -3176,9 +3177,55 @@ async function _fillSalesSummary() {
   if (fresh() || _tpLocalPartsWhole(keys)) paint();
 }
 
+// «تسویه» or what is left, on each single sale. Filled with the summary, once the receipts are here.
+function saleStateHtml(sale, left, pendingCheques) {
+  const t = _invoiceText;
+  if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
+  if (pendingCheques >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
+  const due = _packagePaymentDueDate(sale);
+  const late = due && _daysUntil(due) < 0;
+  return `<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
+    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pendingCheques, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${pendingCheques > 0
+      ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pendingCheques, sale.currency)}</small>` : ''}`;
+}
+
+function _saleLeft(sale) {
+  const customer = (_db.students || []).find(row => String(row.id) === String(sale.student_id));
+  const row = customer && _saleBalances(customer, _moneyCurrency(sale.currency)).find(item => String(item.p.id) === String(sale.id));
+  const pending = _rowsForStudent('payments', sale.student_id).filter(payment => String(payment.package_id ?? '') === String(sale.id) &&
+    _receiptState(payment) === 'pending' && _moneyCurrency(payment.currency) === _moneyCurrency(sale.currency))
+    .reduce((sum, payment) => sum + (Number(payment.cheque.amount) || 0), 0);
+  return row ? { left: row.left, pending } : null;
+}
+
+function _fillSaleStates() {
+  const slots = [...document.querySelectorAll('#content [data-sale-state]')];
+  if (!slots.length) return;
+  const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
+  for (const slot of slots) {
+    const sale = sales.get(slot.dataset.saleState);
+    const total = sale ? (Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0) : 0;
+    // A sale without a price, or not charged until a later date, owes nothing yet.
+    const state = total > 0 ? _saleLeft(sale) : null;
+    const html = state ? saleStateHtml(sale, state.left, state.pending) : '';
+    if (slot.innerHTML !== html) slot.innerHTML = html;
+  }
+}
+
+function openSaleReceipt(id) {
+  const sale = (_db.packages || []).find(row => String(row.id) === String(id));
+  const state = sale && _saleLeft(sale);
+  if (!state) return;
+  openAddPayment(sale.student_id, sale.id, _moneyCurrency(sale.currency), Math.max(0, state.left - state.pending));
+}
+
 function openSalesSummary(target) {
   document.querySelectorAll('#tp-page-search input, #content .income-inline-search input').forEach(input => { input.value = ''; });
   if (target === 'debt') {
+    // Other customer filters would leave part of the total out of the list.
+    stuCatFilter = '';
+    stuLevelFilter = '';
+    stuQuietDays = 0;
     stuChip = 'debt';
     stuSort = 'debt';
     _paymentsTab = 'families';
@@ -3823,6 +3870,7 @@ function _purchaseHistoryMobileCardHtml(p) {
       </div>
     </div>
     <div class="mpay-meta">${metaHtml}</div>
+    <div class="sale-state" data-sale-state="${p.id}"></div>
     ${noteTrim ? `<div class="mpay-note purchase-note-cell">${_purchaseNoteDisplayHtml(p.note)}</div>` : ''}
   </div>`;
 }
@@ -4052,7 +4100,7 @@ async function renderPayments(search = '') {
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
           <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
           ${showColumn.staff ? `<td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>` : ''}
-          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span></td>
+          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span><div class="sale-state" data-sale-state="${p.id}"></div></td>
           <td data-label="تاریخ" style="color:var(--text2)">
             <div>شروع: ${DateService.disp(p.start_date) || '—'}</div>
             <div style="font-size:10px;color:${_isPackageChargeable(p) ? 'var(--green)' : 'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date) || '—'}${_isPackageChargeable(p) ? '' : ' · آینده'}</div>

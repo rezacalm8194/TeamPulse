@@ -38,7 +38,7 @@ function load(db) {
     return { ...s, wallet: s.wallet || 0, balance: due - paid - (s.wallet || 0) };
   });
   vm.createContext(sb);
-  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable'].map(n => fn(app, n)).join('\n')
+  vm.runInContext(['_sortPurchasesNewestFirst', '_supplierPurchaseTotal', '_lastPurchasePrices', '_stockQty', '_stockStatus', '_stockSummary', '_packagePaymentDueDate', '_packageDefersUntilDue', '_packageChargeDate', '_isPackageChargeable', '_saleBalances'].map(n => fn(app, n)).join('\n')
     + read('app-allocations.js') + ['_plInPeriod', '_plPeriodLabel', '_computeProfitLossReport', '_expensePrevMonth'].map(n => fn(extra, n)).join('\n').replace(/^/, "\nconst PL_PERIOD_OPTIONS = [];\n") + block, sb);
   sb.get = code => vm.runInContext(code, sb);
   return sb;
