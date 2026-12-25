@@ -57,8 +57,8 @@ test('staff without the finance page keep the bar that leads to expenses', () =>
 
 test('recording buttons need the payments permission, and the invoice one needs its module', () => {
   const count = context => (context.salesRecordButtonsHtml().match(/<button/g) || []).length;
-  assert.equal(count(boot()), 2);
-  assert.equal(count(boot({ invoices: true })), 3);
+  assert.equal(count(boot()), 3);
+  assert.equal(count(boot({ invoices: true })), 4);
   assert.equal(count(boot({ payments: false })), 0);
 });
 
