@@ -10026,6 +10026,13 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .np-voice-toggle.is-open { border-color: var(--accent); background: rgba(124, 106, 247, .12); color: var(--text); }
 .np-quick-box { margin-block-end: .45rem; padding-block: .55rem; padding-inline: .7rem; border-radius: 10px; border: 1px solid var(--border2); background: var(--bg3); }
 .np-quick-box[hidden] { display: none !important; }
+.cheque-sale-breakdown { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding-block: .55rem; padding-inline: .8rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); font-size: .8rem; color: var(--text2); }
+.cheque-sale-breakdown .is-cash strong { color: var(--green); }
+.cheque-sale-breakdown .is-left strong { color: var(--amber, #f59e0b); }
+.cheque-fast-fill-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding-block: .45rem; padding-inline: .65rem; border-radius: 10px; background: var(--bg3); border: 1px dashed var(--border); }
+.cheque-fast-fill-label { font-size: .78rem; color: var(--text2); font-weight: 600; }
+.cheque-fast-status { font-size: .76rem; color: var(--text2); inline-size: 100%; }
+.cheque-fast-status[hidden] { display: none !important; }
 .np-new-service-wrap > .pkg-check { border: 1px dashed var(--border2); background: transparent; padding-block: .42rem; padding-inline: .75rem; border-radius: 9px; color: var(--text2); font-size: .82rem; transition: border-color .15s, color .15s, background .15s; }
 .np-new-service-wrap > .pkg-check:hover { border-color: var(--accent2); color: var(--text); background: rgba(124, 106, 247, .06); }
 @media (max-width: 480px) { .np-fast-actions { grid-template-columns: 1fr; } }

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpa699675cfa';
+const TP_ASSET_V = 'tp84e937d339';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpc9084bd9b8','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpca9f513c86','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp75ba20006e','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpa0ab141c03','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -84,7 +84,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor'
+  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor', 'fillChequeFromPhoto', 'fillChequeFromVoice'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -427,6 +427,118 @@ function updateSayadCounter(input) {
   el.textContent = state.text;
 }
 
+const CHEQUE_IRAN_BANKS = [
+  'ملی', 'ملت', 'صادرات', 'تجارت', 'سپه', 'کشاورزی', 'مسکن', 'رفاه', 'پاسارگاد', 'پارسیان',
+  'سامان', 'اقتصاد نوین', 'سینا', 'شهر', 'آینده', 'دی', 'کارآفرین', 'سرمایه', 'گردشگری',
+  'ایران زمین', 'خاورمیانه', 'مهر ایران', 'رسالت', 'پست بانک', 'توسعه تعاون', 'توسعه صادرات', 'صنعت و معدن',
+];
+
+function _parseChequeVoiceText(text, refJalali = null) {
+  const raw = String(text || '').trim();
+  if (!raw) return {};
+  const digits = enDigits(raw).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const out = {};
+
+  const sayadMatch = digits.match(/(?<!\d)(?:\d[\s-]?){16}(?!\d)/);
+  if (sayadMatch) {
+    const clean = sayadMatch[0].replace(/\D/g, '');
+    if (clean.length === 16) out.sayad_id = clean;
+  }
+
+  const numDate = digits.match(/\b(1[34]\d{2})[/-](\d{1,2})[/-](\d{1,2})\b/);
+  if (numDate) {
+    out.due_date = `${numDate[1]}/${String(Number(numDate[2])).padStart(2, '0')}/${String(Number(numDate[3])).padStart(2, '0')}`;
+  } else {
+    const months = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+    const mIdx = months.findIndex(m => raw.includes(m));
+    if (mIdx >= 0) {
+      const mName = months[mIdx];
+      const dayMatch = digits.match(new RegExp(`(\\d{1,2})\\s*(?:ام|م)?\\s*${mName}`));
+      if (dayMatch) {
+        const day = Number(dayMatch[1]);
+        if (day >= 1 && day <= 31) {
+          const [ry, rm] = Array.isArray(refJalali) ? refJalali : (typeof todayJalali === 'function' ? todayJalali() : [1405, 10, 1]);
+          const targetMonth = mIdx + 1;
+          const targetYear = targetMonth < rm ? ry + 1 : ry;
+          out.due_date = `${targetYear}/${String(targetMonth).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+        }
+      }
+    }
+  }
+
+  const normBankText = raw.replace(/[يى]/g, 'ی').replace(/ك/g, 'ک');
+  for (const bank of CHEQUE_IRAN_BANKS) {
+    if (normBankText.includes('بانک ' + bank) || normBankText.includes(bank)) {
+      out.bank = bank;
+      break;
+    }
+  }
+
+  let amtSrc = digits;
+  if (out.sayad_id) amtSrc = amtSrc.replace(/(?<!\d)(?:\d[\s-]?){16}(?!\d)/g, ' ');
+  amtSrc = amtSrc.replace(/\b1[34]\d{2}[/-]\d{1,2}[/-]\d{1,2}\b/g, ' ');
+  const isRial = /ریال/.test(amtSrc);
+  let total = 0;
+  const milMatch = amtSrc.match(/(\d+(?:[.,٬]\d+)?)\s*(?:میلیون|ملیون)/);
+  if (milMatch) {
+    total += Number(milMatch[1].replace(/[٬,]/g, '.')) * 1_000_000;
+    amtSrc = amtSrc.replace(milMatch[0], ' ');
+  }
+  const thoMatch = amtSrc.match(/(\d+(?:[.,٬]\d+)?)\s*(?:هزار)/);
+  if (thoMatch) {
+    total += Number(thoMatch[1].replace(/[٬,]/g, '.')) * 1_000;
+    amtSrc = amtSrc.replace(thoMatch[0], ' ');
+  }
+  if (!total) {
+    const rawNum = amtSrc.match(/(\d{1,3}(?:[,٬،]\d{3})+|\d{4,})\s*(?:تومان|تومن|ریال)?/);
+    if (rawNum) total = Number(rawNum[1].replace(/[,٬،]/g, ''));
+  }
+  if (total > 0) {
+    out.amount = Math.round(isRial ? total / 10 : total);
+  }
+  return out;
+}
+
+function _applyExtractedChequeToForm(prefix, data) {
+  if (!data || typeof data !== 'object') return 0;
+  const id = prefix + '-cheque-';
+  let filled = 0;
+  const setVal = (elId, val) => {
+    const el = document.getElementById(elId);
+    if (!el || !val) return false;
+    el.value = String(val);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  };
+  if (data.sayad_id && setVal(id + 'sayad_id', data.sayad_id)) {
+    updateSayadCounter(document.getElementById(id + 'sayad_id'));
+    filled++;
+  }
+  const due = data.due_date || data.due || '';
+  if (due) {
+    if (typeof writeCalendarDateField === 'function') {
+      writeCalendarDateField(id + 'due', due);
+      filled++;
+    } else if (setVal(id + 'due', due)) {
+      filled++;
+    }
+  }
+  if (data.bank && setVal(id + 'bank', data.bank)) filled++;
+  if (data.serial && setVal(id + 'serial', data.serial)) filled++;
+  if (data.issuer && setVal(id + 'issuer', data.issuer)) filled++;
+  const amtNum = Number(data.amount || data.amount_toman || 0);
+  if (amtNum > 0) {
+    const amtEl = document.getElementById(prefix + '-amount') || document.getElementById('sp-amount');
+    if (amtEl && (!amtEl.value || Number(enDigits(amtEl.value).replace(/[^\d.]/g, '')) === 0)) {
+      amtEl.value = typeof fmt === 'function' ? fmt(amtNum) : String(amtNum);
+      amtEl.dispatchEvent(new Event('input', { bubbles: true }));
+      filled++;
+    }
+  }
+  return filled;
+}
+
 function chequeFieldsHtml(prefix, cheque, outgoing) {
   const id = prefix + '-cheque-';
   // چک ثبت‌شده همیشه وضعیت وصول دارد؛ بدون آن، چک تازه است (خالی یا پرشده از عکس و پیامک).
@@ -444,8 +556,15 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
           value="${escapeHtml(cheque?.[key] || '')}">
         ${key === 'sayad_id' ? `<span class="sayad-count ${sayadCount.cls}" id="${id + key}-count">${sayadCount.text}</span>` : ''}
       </div>`;
+  const fastFillHtml = `<div class="form-group full cheque-fast-fill-bar">
+    <span class="cheque-fast-fill-label">پر کردن سریع چک:</span>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="fillChequeFromPhoto('${prefix}')">📷 از عکس چک (AI)</button>
+    <button type="button" class="btn btn-ghost btn-sm" id="${id}voice-btn" onclick="fillChequeFromVoice('${prefix}', this)">🎤 با ویس</button>
+    <span class="cheque-fast-status" id="${id}fast-status" hidden></span>
+  </div>`;
   return `<section class="form-group full cheque-fields" id="${id}fields" ${cheque ? '' : 'hidden'}>
     <div class="form-grid">
+      ${fastFillHtml}
       <div class="form-group">${date('due', 'سررسید چک *')}</div>
       ${/* چک تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
         chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && (isNew || outgoing) ? 3 : cheque?.remind_days)}
@@ -16649,10 +16768,15 @@ async function openNewPurchase(studentId, preset = {}) {
 function _saleChequePrefill({ studentId, services, saleIds, payments, initial, initialIdx, date }) {
   const main = _mainCurrency();
   const left = new Map();
+  const saleTotalMap = new Map();
+  const cashPaidMap = new Map();
   services.forEach((svc, i) => {
-    const currency = _moneyCurrency(svc.currency);
-    const rest = (Number(svc.total_amount) || 0) + (i === initialIdx ? Number(initial) || 0 : 0) - (Number(payments[i]) || 0);
-    left.set(currency, (left.get(currency) || 0) + rest);
+    const cur = _moneyCurrency(svc.currency);
+    const gross = (Number(svc.total_amount) || 0) + (i === initialIdx ? Number(initial) || 0 : 0);
+    const paid = Number(payments[i]) || 0;
+    saleTotalMap.set(cur, (saleTotalMap.get(cur) || 0) + gross);
+    cashPaidMap.set(cur, (cashPaidMap.get(cur) || 0) + paid);
+    left.set(cur, (left.get(cur) || 0) + (gross - paid));
   });
   const currency = left.get(main) > 0 ? main
     : [...left].find(([, sum]) => sum > 0)?.[0] || _moneyCurrency(services[0].currency);
@@ -16663,6 +16787,8 @@ function _saleChequePrefill({ studentId, services, saleIds, payments, initial, i
     student_id: studentId,
     package_id: saleIds[services.findIndex(svc => _moneyCurrency(svc.currency) === currency)],
     currency,
+    sale_total: Math.max(0, Math.round((saleTotalMap.get(currency) || 0) * 100) / 100),
+    cash_paid: Math.max(0, Math.round((cashPaidMap.get(currency) || 0) * 100) / 100),
     amount: Math.max(0, Math.round((left.get(currency) || 0) * 100) / 100),
     // شروع خدمت می‌تواند در آینده باشد، ولی چک همین امروز گرفته شده است.
     date: date && _jalaliKey(date) <= _jalaliKey(today) ? date : today,

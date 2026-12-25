@@ -2859,8 +2859,14 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
   const fromSale = !!prefill?.from_sale;
   const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', prefill?.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  const saleBreakdownHtml = fromSale && Number(prefill?.sale_total) > 0
+    ? `<div class="form-group full cheque-sale-breakdown">
+        <span>کل فروش: <strong>${_moneyLabel(prefill.sale_total, prefill.currency)}</strong></span>
+        ${Number(prefill.cash_paid) > 0 ? `<span class="is-cash">پرداخت نقدی ثبت‌شده: <strong>${_moneyLabel(prefill.cash_paid, prefill.currency)}</strong></span>` : ''}
+        <span class="is-left">مانده برای چک: <strong>${_moneyLabel(prefill.amount || 0, prefill.currency)}</strong></span>
+      </div>` : '';
   const prefillNote = fromSale
-    ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن و مبلغ را با روی چک یکی کن.'
+    ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن (یا با عکس چک / ویس پر کن).'
     : prefill && !prefill.student_id ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
@@ -2869,6 +2875,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
+      ${saleBreakdownHtml}
       ${prefillNote ? `<p class="form-group full tp-field-hint cheque-prefill-note">${prefillNote}</p>` : ''}
       <div class="form-group full np-student-picker" id="gp-student-picker">
         <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
