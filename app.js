@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp49511bbd3e';
+const TP_ASSET_V = 'tp4faf2703c9';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp310bdc7bdd','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp240b7c84bb','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp310bdc7bdd','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpc8beaf7767','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -43988,6 +43988,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId, '')}
     <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div>
     <div id="invoice-customer-glance"></div></div>
+    <div class="form-group" id="invoice-profile-group" hidden>
+      <label class="form-label" for="invoice-profile">${t('پروفایل فاکتور', 'Invoice profile')}</label>
+      <select class="form-select" id="invoice-profile" onchange="onInvoiceProfileChange()"></select>
+    </div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : fill?.date_jalali, 'تاریخ', 'Date')}</div>
       <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : fill?.due_date_jalali, 'سررسید', 'Due date', false)}
@@ -44055,7 +44059,9 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
   (fill?.lines?.length ? fill.lines : [{}]).forEach(addInvoiceLine);
+  _invoiceProfileManual = !!(fill?.profile_id && fill.profile_id !== 'default');
   if (typeof _renderInvoiceCustomerMeta === 'function') _renderInvoiceCustomerMeta();
+  void _populateInvoiceProfileSelect(fill?.profile_id || '');
   _renderInvoiceCreditCalc();
   if (!convert) {
     const voice = document.getElementById('invoice-voice');
@@ -44343,6 +44349,7 @@ function _renderInvoiceCustomerMeta() {
   const glance = document.getElementById('invoice-customer-glance');
   const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(x => String(x.id) === String(sid));
   const walkIn = stu && `${stu.name || ''} ${stu.lname || ''}`.replace(/\s+/g, ' ').trim() === 'مشتری گذری';
+  if (typeof _syncInvoiceProfileToCustomer === 'function') _syncInvoiceProfileToCustomer(sid);
   if (walkIn) {
     if (glance) glance.innerHTML = '';
     box.hidden = true;
@@ -44677,7 +44684,9 @@ function _readInvoiceForm() {
       quantity, unit_price: unitPrice, discount };
   });
   const cheque = typeof _readInvoiceDraftCheque === 'function' ? _readInvoiceDraftCheque() : undefined;
+  const profileId = read('profile');
   return { id: _invoiceEditingId, type: 'sale', status: 'draft', student_id: document.getElementById('invoice-customer')?.dataset.selected || '',
+    ...(profileId && profileId !== 'default' ? { profile_id: profileId } : {}),
     date_jalali: readCalendarDateField('invoice-date'), due_date_jalali: readCalendarDateField('invoice-due'),
     currency: read('currency'), discount: _invoiceInteger(read('discount')), initial_payment: _invoiceInteger(read('initial')),
     payment_method: read('method'), ...(cheque ? { cheque } : {}), ...(_invoiceSourceQuote ? { source_quote_id: _invoiceSourceQuote } : {}),
@@ -45292,6 +45301,9 @@ function _invoiceError(error) {
     invalid_invoice_cheque_due: t('تاریخ سررسید چک معتبر نیست.', 'Enter a valid cheque due date.'),
     invalid_invoice_cheque_cleared: t('تاریخ وصول چک معتبر نیست.', 'Enter a valid cheque clearing date.'),
     invoice_receipts_changed: t('دریافت‌ها تغییر کرده‌اند. ابطال را دوباره بررسی کنید.', 'Receipts changed. Review the void request again.'),
+    invalid_invoice_profile_label: t('نام پروفایل فاکتور را وارد کنید.', 'Enter a name for the invoice profile.'),
+    invalid_invoice_profile: t('پروفایل فاکتور پیدا نشد.', 'Invoice profile not found.'),
+    too_many_invoice_profiles: t('حداکثر ۱۰ پروفایل اضافه می‌توانید بسازید.', 'You can create up to 10 extra profiles.'),
   })[error.message] || t('ثبت انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.', 'The invoice could not be saved. Check the fields and retry.');
 }
 
@@ -45585,7 +45597,7 @@ async function openInvoiceDetail(id) {
     </div>
   </details>`;
   openModal(_invoiceDocumentLabel(invoice), `
-    <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}</p>
+    <p>${escapeHtml(invoice.customer_name || '')} · ${_invoiceStatus(invoice.status)}${invoice.profile_label ? ` · <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}</p>
     <p>${_invoiceDisplayDate(invoice.date_jalali) || '—'}${invoice.due_date_jalali ? ` · ${t('سررسید', 'Due date')} ${_invoiceDisplayDate(invoice.due_date_jalali)}` : ''}</p>
     ${(invoice.lines || []).map(row => `<div class="detail-row"><span>${escapeHtml(row.name || '')} × ${_invoiceQuantityLabel(row)}
       ${row.discount ? `<small style="display:block">${t('تخفیف ردیف', 'Line discount')} ${_moneyLabel(row.discount, invoice.currency)}</small>` : ''}</span>
@@ -45791,112 +45803,291 @@ async function setInvoiceNextNumber(button, kind) {
   } finally { button.disabled = false; }
 }
 
-async function openInvoiceBranding() {
-  if (_teamAccessSession() || !_moduleEnabled('invoices')) return;
+let _invoiceBrandState = null;
+let _invoiceProfilesCache = { workspace: '', profiles: [] };
+let _invoiceProfileManual = false;
+
+function _invoiceProfileDisplayName(profile) {
   const t = _invoiceText;
+  if (profile?.label) return profile.label;
+  return profile?.id === 'default' ? t('پیش‌فرض', 'Default') : t('پروفایل فاکتور', 'Invoice profile');
+}
+
+function _invoiceCustomerCategories() {
+  const seen = new Set();
+  const list = [];
+  const add = raw => {
+    const val = String(raw || '').trim();
+    if (val && !seen.has(val)) { seen.add(val); list.push(val); }
+  };
+  for (const cat of (_db && _db.archive_categories) || []) add(cat);
+  for (const s of (_db && _db.students) || []) add(s?.customer_category);
+  if (!list.length) add('شخصی');
+  return list;
+}
+
+function _matchInvoiceProfileForCustomer(studentId, profiles) {
+  if (!Array.isArray(profiles) || profiles.length <= 1) return 'default';
+  const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(x => String(x.id) === String(studentId));
+  const cat = String(stu?.customer_category || '').trim();
+  if (!cat) return 'default';
+  const matched = profiles.find(p => p && String(p.customer_category || '').trim() === cat);
+  return matched ? matched.id : 'default';
+}
+
+async function _loadInvoiceProfiles(force = false) {
+  const ws = window._activeDBKey || '';
+  if (!force && _invoiceProfilesCache.workspace === ws && Array.isArray(_invoiceProfilesCache.profiles) && _invoiceProfilesCache.profiles.length) {
+    return _invoiceProfilesCache.profiles;
+  }
+  try {
+    const res = await _requestInvoiceAction('profiles', {});
+    const profiles = Array.isArray(res?.profiles) ? res.profiles : [];
+    _invoiceProfilesCache = { workspace: ws, profiles };
+    return profiles;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function _populateInvoiceProfileSelect(initialProfileId = '') {
+  const group = document.getElementById('invoice-profile-group');
+  const select = document.getElementById('invoice-profile');
+  if (!group || !select) return;
+  const profiles = await _loadInvoiceProfiles();
+  if (!group.isConnected || !select.isConnected) return;
+  if (profiles.length <= 1) {
+    group.hidden = true;
+    select.innerHTML = '';
+    return;
+  }
+  select.innerHTML = profiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(_invoiceProfileDisplayName(p))}${p.customer_category ? ` (${escapeHtml(p.customer_category)})` : ''}</option>`).join('');
+  const sid = document.getElementById('invoice-customer')?.dataset.selected || '';
+  const hasInitial = initialProfileId && profiles.some(p => p.id === initialProfileId);
+  select.value = hasInitial ? initialProfileId : _matchInvoiceProfileForCustomer(sid, profiles);
+  group.hidden = false;
+}
+
+function _syncInvoiceProfileToCustomer(studentId) {
+  if (_invoiceProfileManual) return;
+  const select = document.getElementById('invoice-profile');
+  const group = document.getElementById('invoice-profile-group');
+  if (!select || !group || group.hidden) return;
+  const profiles = _invoiceProfilesCache.profiles || [];
+  if (profiles.length <= 1) return;
+  select.value = _matchInvoiceProfileForCustomer(studentId, profiles);
+}
+
+function onInvoiceProfileChange() {
+  _invoiceProfileManual = true;
+}
+
+function _renderInvoiceBrandingModal() {
+  if (!_invoiceBrandState) return;
+  const t = _invoiceText;
+  const { profiles, logos, activeId, next, isNew, draft } = _invoiceBrandState;
+  const active = isNew ? draft : (profiles.find(p => p.id === activeId) || profiles[0] || { id: 'default' });
+  const showProfileFields = profiles.length > 1 || isNew;
+  const isDefault = !isNew && active.id === 'default';
+  const rawLogo = active.logo_hash ? (logos[active.logo_hash] || '') : '';
+  _invoiceBrandLogoPreview = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(rawLogo) ? rawLogo : '';
+
   const inp = (key, label, value, opts = {}) => `<div class="form-group${opts.full ? ' invoice-brand-full' : ''}">
     <label class="form-label" for="invoice-brand-${key}">${label}</label>
     <input class="form-input" id="invoice-brand-${key}" type="text"${opts.ltr ? ' dir="ltr"' : ''}${opts.num ? ' inputmode="numeric"' : ''}${opts.ph ? ` placeholder="${escapeHtml(opts.ph)}"` : ''} value="${escapeHtml(String(value ?? ''))}">
   </div>`;
-  try {
-    const { branding, logo, next } = await _requestInvoiceAction('branding', {});
-    _invoiceBrandLogoPreview = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo || '') ? logo : '';
-    openModal(t('اطلاعات و ظاهر فاکتور', 'Invoice information & layout'), `
-      <fieldset class="detail-section invoice-brand-sec">
-        <legend>🏪 ${t('هویت و تماس کسب‌وکار', 'Business identity & contact')}</legend>
-        <div class="form-grid">
-          ${inp('name', t('نام فروشگاه / کسب‌وکار', 'Store / business name'), branding.name, { ph: t('مثلاً: استودیو طراحی ...', 'e.g. Acme Studio') })}
-          ${inp('tagline', t('زیرعنوان یا شعار (اختیاری)', 'Tagline / subtitle (optional)'), branding.tagline, { ph: t('مثلاً: ارائه خدمات تخصصی و پشتیبانی', 'e.g. Professional services') })}
-          ${inp('phone', t('تلفن تماس', 'Phone'), branding.phone, { ltr: true, ph: '021-88000000 / 0912...' })}
-          ${inp('website', t('وب‌سایت یا اینستاگرام', 'Website or social handle'), branding.website, { ltr: true, ph: 'example.ir / @shop' })}
-          ${inp('postal_code', t('کد پستی (۱۰ رقم)', 'Postal code (10 digits)'), branding.postal_code, { ltr: true, num: true, ph: '1234567890' })}
-          ${inp('address', t('آدرس کامل', 'Full address'), branding.address, { full: true, ph: t('شهر، خیابان، پلاک، واحد...', 'Street, building, suite...') })}
-        </div>
-        <div class="invoice-brand-logo-row">
-          <img id="invoice-brand-logo-img" class="invoice-brand-logo-preview" alt=""${_invoiceBrandLogoPreview ? ` src="${_invoiceBrandLogoPreview}"` : ' hidden'}>
-          <div class="invoice-brand-logo-controls">
-            <label class="form-label" for="invoice-brand-logo">${t('لوگوی کسب‌وکار', 'Business logo')}</label>
-            <input type="file" id="invoice-brand-logo" accept="image/png,image/jpeg,image/webp" onchange="_onInvoiceBrandLogoPick(this)">
-            <small class="invoice-brand-hint">${t('فرمت PNG، JPEG یا WebP — حداکثر ۱۴۵ کیلوبایت', 'PNG, JPEG or WebP — up to 145 KB')}</small>
-            ${branding.logo_hash ? `<label class="invoice-brand-check"><input type="checkbox" id="invoice-remove-logo"><span>${t('حذف لوگوی فعلی', 'Remove current logo')}</span></label>` : ''}
-          </div>
-        </div>
-      </fieldset>
 
-      <fieldset class="detail-section invoice-brand-sec">
-        <legend>🏛 ${t('مشخصات قانونی و رسمی (اختیاری)', 'Legal & registration details (optional)')}</legend>
-        <div class="form-grid">
-          ${inp('tax_id', t('شناسه ملی / کد اقتصادی', 'Business / tax ID'), branding.tax_id, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
-          ${inp('reg_no', t('شماره ثبت', 'Registration No.'), branding.reg_no, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
-        </div>
-      </fieldset>
+  const categories = _invoiceCustomerCategories();
+  const currentCat = String(active.customer_category || '').trim();
+  const catOptions = currentCat && !categories.includes(currentCat) ? [currentCat, ...categories] : categories;
 
-      <fieldset class="detail-section invoice-brand-sec">
-        <legend>💳 ${t('اطلاعات بانکی و واریز', 'Bank & payment details')}</legend>
-        <div class="form-grid">
-          ${inp('bank_name', t('نام بانک', 'Bank name'), branding.bank_name, { ph: t('مثلاً: ملت، سامان، ملی', 'e.g. Mellat, Saman') })}
-          ${inp('account_name', t('نام صاحب حساب', 'Account holder'), branding.account_name, { ph: t('نام و نام خانوادگی یا نام شرکت', 'Account holder full name') })}
-          <div class="form-group">
-            <label class="form-label" for="invoice-brand-account_number">${t('شماره حساب', 'Account number')}</label>
-            <input class="form-input" id="invoice-brand-account_number" type="text" dir="ltr" inputmode="numeric" placeholder="${escapeHtml(t('اختیاری', 'Optional'))}" value="${escapeHtml(String(branding.account_number ?? ''))}">
-            <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-account" ${branding.show_account ? 'checked' : ''}><span>${t('چاپ شماره حساب روی فاکتور', 'Print account number')}</span></label>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="invoice-brand-card">${t('شماره کارت (۱۶ رقم)', 'Card number (16 digits)')}</label>
-            <input class="form-input" id="invoice-brand-card" type="text" dir="ltr" inputmode="numeric" placeholder="6104-3378-..." value="${escapeHtml(String(branding.card ?? ''))}">
-            <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-card" ${branding.show_card ? 'checked' : ''}><span>${t('چاپ شماره کارت روی فاکتور', 'Print card number')}</span></label>
-          </div>
-          <div class="form-group invoice-brand-full">
-            <label class="form-label" for="invoice-brand-iban">${t('شماره شبا (IR + ۲۴ رقم)', 'IBAN (IR + 24 digits)')}</label>
-            <input class="form-input" id="invoice-brand-iban" type="text" dir="ltr" placeholder="IR000000000000000000000000" value="${escapeHtml(String(branding.iban ?? ''))}">
-            <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-iban" ${branding.show_iban ? 'checked' : ''}><span>${t('چاپ شماره شبا روی فاکتور', 'Print IBAN')}</span></label>
-          </div>
-        </div>
-      </fieldset>
+  const profileBarHtml = `<div class="invoice-profile-bar" role="tablist" aria-label="${t('پروفایل‌های فاکتور', 'Invoice profiles')}">
+    ${profiles.map(p => `<button type="button" class="btn btn-ghost btn-sm invoice-profile-tab${!isNew && p.id === active.id ? ' active' : ''}" role="tab" aria-selected="${!isNew && p.id === active.id}" onclick="selectInvoiceProfile('${_tpOnclickStr(p.id)}')">${escapeHtml(_invoiceProfileDisplayName(p))}</button>`).join('')}
+    ${isNew ? `<button type="button" class="btn btn-ghost btn-sm invoice-profile-tab active" role="tab" aria-selected="true">✨ ${t('پروفایل جدید', 'New profile')}</button>` : ''}
+    ${!isNew && profiles.length < 11 ? `<button type="button" class="btn btn-ghost btn-sm invoice-profile-add" onclick="startNewInvoiceProfile()">+ ${t('پروفایل جدید', 'New profile')}</button>` : ''}
+  </div>`;
 
-      <fieldset class="detail-section invoice-brand-sec">
-        <legend>📝 ${t('متن پایین فاکتور و هوشمندسازی', 'Invoice footer & smart options')}</legend>
+  const profileMetaHtml = showProfileFields ? `<fieldset class="detail-section invoice-brand-sec">
+    <legend>🗂 ${t('مشخصات پروفایل فاکتور', 'Invoice profile')}</legend>
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-label">${t('نام پروفایل', 'Profile name')}${!isDefault ? ' *' : ''}</label>
+        <input class="form-input" id="invoice-profile-label" type="text" maxlength="60" placeholder="${escapeHtml(isDefault ? t('مثلاً: فاکتور مشتریان', 'e.g. Retail customers') : t('مثلاً: فاکتور همکاران', 'e.g. B2B partners'))}" value="${escapeHtml(String(active.label ?? ''))}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-category">${t('انتخاب خودکار برای دسته مشتری (اختیاری)', 'Auto-select for customer category (optional)')}</label>
+        <select class="form-select" id="invoice-profile-category">
+          <option value="">${t('هیچ‌کدام (انتخاب دستی)', 'None (manual selection)')}</option>
+          ${catOptions.map(c => `<option value="${escapeHtml(c)}"${c === currentCat ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    ${!isDefault && !isNew ? `<div class="invoice-profile-actions"><button type="button" class="btn btn-danger btn-sm" onclick="deleteCurrentInvoiceProfile()">🗑 ${t('حذف این پروفایل', 'Delete this profile')}</button></div>` : ''}
+    ${isNew ? `<p class="invoice-brand-hint">${t('اطلاعات فعلی به‌عنوان پایه کپی شده است؛ فقط بخش‌هایی که فرق دارند (مثل نام، لوگو، حساب بانکی یا متن پایین فاکتور) را عوض کنید.', 'Current settings were copied as a starting point; only change what differs (name, logo, bank account, footer, or layout).')}</p>` : ''}
+  </fieldset>` : '';
+
+  openModal(t('اطلاعات و ظاهر فاکتور', 'Invoice information & layout'), `
+    ${profileBarHtml}
+    ${profileMetaHtml}
+    <fieldset class="detail-section invoice-brand-sec">
+      <legend>🏪 ${t('هویت و تماس کسب‌وکار', 'Business identity & contact')}</legend>
+      <div class="form-grid">
+        ${inp('name', t('نام فروشگاه / کسب‌وکار', 'Store / business name'), active.name, { ph: t('مثلاً: استودیو طراحی ...', 'e.g. Acme Studio') })}
+        ${inp('tagline', t('زیرعنوان یا شعار (اختیاری)', 'Tagline / subtitle (optional)'), active.tagline, { ph: t('مثلاً: ارائه خدمات تخصصی و پشتیبانی', 'e.g. Professional services') })}
+        ${inp('phone', t('تلفن تماس', 'Phone'), active.phone, { ltr: true, ph: '021-88000000 / 0912...' })}
+        ${inp('website', t('وب‌سایت یا اینستاگرام', 'Website or social handle'), active.website, { ltr: true, ph: 'example.ir / @shop' })}
+        ${inp('postal_code', t('کد پستی (۱۰ رقم)', 'Postal code (10 digits)'), active.postal_code, { ltr: true, num: true, ph: '1234567890' })}
+        ${inp('address', t('آدرس کامل', 'Full address'), active.address, { full: true, ph: t('شهر، خیابان، پلاک، واحد...', 'Street, building, suite...') })}
+      </div>
+      <div class="invoice-brand-logo-row">
+        <img id="invoice-brand-logo-img" class="invoice-brand-logo-preview" alt=""${_invoiceBrandLogoPreview ? ` src="${_invoiceBrandLogoPreview}"` : ' hidden'}>
+        <div class="invoice-brand-logo-controls">
+          <label class="form-label" for="invoice-brand-logo">${t('لوگوی کسب‌وکار', 'Business logo')}</label>
+          <input type="file" id="invoice-brand-logo" accept="image/png,image/jpeg,image/webp" onchange="_onInvoiceBrandLogoPick(this)">
+          <small class="invoice-brand-hint">${t('فرمت PNG، JPEG یا WebP — حداکثر ۱۴۵ کیلوبایت', 'PNG, JPEG or WebP — up to 145 KB')}</small>
+          ${active.logo_hash ? `<label class="invoice-brand-check"><input type="checkbox" id="invoice-remove-logo"><span>${t('حذف لوگوی فعلی', 'Remove current logo')}</span></label>` : ''}
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="detail-section invoice-brand-sec">
+      <legend>🏛 ${t('مشخصات قانونی و رسمی (اختیاری)', 'Legal & registration details (optional)')}</legend>
+      <div class="form-grid">
+        ${inp('tax_id', t('شناسه ملی / کد اقتصادی', 'Business / tax ID'), active.tax_id, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
+        ${inp('reg_no', t('شماره ثبت', 'Registration No.'), active.reg_no, { ltr: true, num: true, ph: t('اختیاری', 'Optional') })}
+      </div>
+    </fieldset>
+
+    <fieldset class="detail-section invoice-brand-sec">
+      <legend>💳 ${t('اطلاعات بانکی و واریز', 'Bank & payment details')}</legend>
+      <div class="form-grid">
+        ${inp('bank_name', t('نام بانک', 'Bank name'), active.bank_name, { ph: t('مثلاً: ملت، سامان، ملی', 'e.g. Mellat, Saman') })}
+        ${inp('account_name', t('نام صاحب حساب', 'Account holder'), active.account_name, { ph: t('نام و نام خانوادگی یا نام شرکت', 'Account holder full name') })}
         <div class="form-group">
-          <label class="form-label" for="invoice-brand-footer">${t('متن پایین فاکتور (شرایط فروش، گارانتی، تشکر)', 'Footer text (terms, warranty, thank-you note)')}</label>
-          <textarea class="form-input" id="invoice-brand-footer" rows="2" placeholder="${escapeHtml(t('مثلاً: از خرید شما سپاسگزاریم. اعتبار پیش‌فاکتور ۷ روز است.', 'e.g. Thank you for your business. Quote valid for 7 days.'))}">${escapeHtml(String(branding.footer ?? ''))}</textarea>
+          <label class="form-label" for="invoice-brand-account_number">${t('شماره حساب', 'Account number')}</label>
+          <input class="form-input" id="invoice-brand-account_number" type="text" dir="ltr" inputmode="numeric" placeholder="${escapeHtml(t('اختیاری', 'Optional'))}" value="${escapeHtml(String(active.account_number ?? ''))}">
+          <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-account" ${active.show_account ? 'checked' : ''}><span>${t('چاپ شماره حساب روی فاکتور', 'Print account number')}</span></label>
         </div>
-        <label class="invoice-brand-check"><input type="checkbox" id="invoice-voice-product-names" ${branding.voice_product_names !== false ? 'checked' : ''}>
-          <span>${t('برای ویس، فقط نام کالاهایم (بدون قیمت) به هوش مصنوعی فرستاده شود تا بهتر تشخیص دهد', 'Send only my product names (without prices) to AI to improve voice recognition')}</span></label>
-      </fieldset>
-
-      ${_invoiceTemplateFields(branding.template)}
-
-      <fieldset class="detail-section invoice-brand-sec">
-        <legend>🔢 ${t('شماره‌گذاری فاکتور و پیش‌فاکتور', 'Invoice & quote numbering')}</legend>
-        <div class="invoice-numbering-grid">
-          ${[['final', t('شماره فاکتور بعدی', 'Next invoice number')], ['quote', t('شماره پیش‌فاکتور بعدی', 'Next quote number')]].map(([kind, label]) => `
-            <div class="invoice-numbering-box">
-              <label class="form-label" for="invoice-next-${kind}">${label}</label>
-              <div class="invoice-numbering-row">
-                <input class="form-input" id="invoice-next-${kind}" dir="ltr" inputmode="numeric" value="${next[kind]}">
-                <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceNextNumber(this,'${kind}')">${t('تغییر شماره', 'Change number')}</button>
-              </div>
-            </div>`).join('')}
+        <div class="form-group">
+          <label class="form-label" for="invoice-brand-card">${t('شماره کارت (۱۶ رقم)', 'Card number (16 digits)')}</label>
+          <input class="form-input" id="invoice-brand-card" type="text" dir="ltr" inputmode="numeric" placeholder="6104-3378-..." value="${escapeHtml(String(active.card ?? ''))}">
+          <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-card" ${active.show_card ? 'checked' : ''}><span>${t('چاپ شماره کارت روی فاکتور', 'Print card number')}</span></label>
         </div>
-      </fieldset>
+        <div class="form-group invoice-brand-full">
+          <label class="form-label" for="invoice-brand-iban">${t('شماره شبا (IR + ۲۴ رقم)', 'IBAN (IR + 24 digits)')}</label>
+          <input class="form-input" id="invoice-brand-iban" type="text" dir="ltr" placeholder="IR000000000000000000000000" value="${escapeHtml(String(active.iban ?? ''))}">
+          <label class="invoice-brand-check"><input type="checkbox" id="invoice-show-iban" ${active.show_iban ? 'checked' : ''}><span>${t('چاپ شماره شبا روی فاکتور', 'Print IBAN')}</span></label>
+        </div>
+      </div>
+    </fieldset>
 
-      <p id="invoice-error" role="alert"></p>`, [
-      { label: t('ذخیره اطلاعات فاکتور', 'Save invoice settings'), cls: 'btn-primary', action: 'saveInvoiceBranding()' },
-    ], { fullPage: true });
-    const panel = document.getElementById('invoice-template');
-    const frame = document.createElement('iframe');
-    frame.title = t('پیش‌نمایش', 'Preview');
-    frame.setAttribute('sandbox', '');
-    frame.style.width = '100%';
-    frame.height = '380';
-    document.getElementById('invoice-template-preview').append(frame);
-    panel.closest('.modal-body').addEventListener('input', refreshInvoiceTemplate);
-    panel.closest('.modal-body').addEventListener('change', refreshInvoiceTemplate);
-    refreshInvoiceTemplate();
-    const photo = panel.querySelector('#invoice-template-photo');
-    void _apiFetch('/api/ai/status').then(async response => {
-      if (response.ok && (await response.json()).image === true && photo.isConnected) photo.hidden = false;
-    }).catch(() => {});
+    <fieldset class="detail-section invoice-brand-sec">
+      <legend>📝 ${t('متن پایین فاکتور و هوشمندسازی', 'Invoice footer & smart options')}</legend>
+      <div class="form-group">
+        <label class="form-label" for="invoice-brand-footer">${t('متن پایین فاکتور (شرایط فروش، گارانتی، تشکر)', 'Footer text (terms, warranty, thank-you note)')}</label>
+        <textarea class="form-input" id="invoice-brand-footer" rows="2" placeholder="${escapeHtml(t('مثلاً: از خرید شما سپاسگزاریم. اعتبار پیش‌فاکتور ۷ روز است.', 'e.g. Thank you for your business. Quote valid for 7 days.'))}">${escapeHtml(String(active.footer ?? ''))}</textarea>
+      </div>
+      ${isDefault ? `<label class="invoice-brand-check"><input type="checkbox" id="invoice-voice-product-names" ${_invoiceBrandState.voiceProductNames !== false ? 'checked' : ''}>
+        <span>${t('برای ویس، فقط نام کالاهایم (بدون قیمت) به هوش مصنوعی فرستاده شود تا بهتر تشخیص دهد', 'Send only my product names (without prices) to AI to improve voice recognition')}</span></label>` : ''}
+    </fieldset>
+
+    ${_invoiceTemplateFields(active.template)}
+
+    ${isDefault ? `<fieldset class="detail-section invoice-brand-sec">
+      <legend>🔢 ${t('شماره‌گذاری فاکتور و پیش‌فاکتور', 'Invoice & quote numbering')}</legend>
+      ${profiles.length > 1 ? `<p class="invoice-brand-hint" style="margin-block-end:8px">${t('شماره‌گذاری فاکتورها بین همه پروفایل‌ها مشترک است.', 'Invoice numbering is shared across all profiles.')}</p>` : ''}
+      <div class="invoice-numbering-grid">
+        ${[['final', t('شماره فاکتور بعدی', 'Next invoice number')], ['quote', t('شماره پیش‌فاکتور بعدی', 'Next quote number')]].map(([kind, label]) => `
+          <div class="invoice-numbering-box">
+            <label class="form-label" for="invoice-next-${kind}">${label}</label>
+            <div class="invoice-numbering-row">
+              <input class="form-input" id="invoice-next-${kind}" dir="ltr" inputmode="numeric" value="${next[kind]}">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceNextNumber(this,'${kind}')">${t('تغییر شماره', 'Change number')}</button>
+            </div>
+          </div>`).join('')}
+      </div>
+    </fieldset>` : ''}
+
+    <p id="invoice-error" role="alert"></p>`, [
+    { label: isNew ? t('ذخیره پروفایل جدید', 'Save new profile') : t('ذخیره اطلاعات فاکتور', 'Save invoice settings'), cls: 'btn-primary', action: 'saveInvoiceBranding()' },
+  ], { fullPage: true });
+  const panel = document.getElementById('invoice-template');
+  const frame = document.createElement('iframe');
+  frame.title = t('پیش‌نمایش', 'Preview');
+  frame.setAttribute('sandbox', '');
+  frame.style.width = '100%';
+  frame.height = '380';
+  document.getElementById('invoice-template-preview').append(frame);
+  panel.closest('.modal-body').addEventListener('input', refreshInvoiceTemplate);
+  panel.closest('.modal-body').addEventListener('change', refreshInvoiceTemplate);
+  refreshInvoiceTemplate();
+  if (isNew) document.getElementById('invoice-profile-label')?.focus();
+  const photo = panel.querySelector('#invoice-template-photo');
+  void _apiFetch('/api/ai/status').then(async response => {
+    if (response.ok && (await response.json()).image === true && photo.isConnected) photo.hidden = false;
+  }).catch(() => {});
+}
+
+function selectInvoiceProfile(profileId) {
+  if (!_invoiceBrandState) return;
+  _invoiceBrandState.activeId = profileId;
+  _invoiceBrandState.isNew = false;
+  _invoiceBrandState.draft = null;
+  _renderInvoiceBrandingModal();
+}
+
+function startNewInvoiceProfile() {
+  if (!_invoiceBrandState) return;
+  const base = _invoiceBrandState.profiles.find(p => p.id === _invoiceBrandState.activeId) || _invoiceBrandState.profiles[0] || {};
+  _invoiceBrandState.isNew = true;
+  _invoiceBrandState.draft = {
+    ...base,
+    id: '__new__',
+    label: '',
+    customer_category: '',
+  };
+  _renderInvoiceBrandingModal();
+}
+
+async function deleteCurrentInvoiceProfile() {
+  if (!_invoiceBrandState || _invoiceBrandState.isNew || _invoiceBrandState.activeId === 'default') return;
+  const t = _invoiceText;
+  const current = _invoiceBrandState.profiles.find(p => p.id === _invoiceBrandState.activeId);
+  if (!current) return;
+  if (!await tpConfirm(t(`پروفایل «${current.label}» حذف شود؟ فاکتورهای قبلی که با آن صادر شده‌اند تغییر نمی‌کنند.`, `Delete profile "${current.label}"? Previously issued invoices will not change.`))) return;
+  try {
+    const res = await _requestInvoiceAction('delete-profile', { profile_id: current.id });
+    _invoiceBrandState.profiles = res.profiles || [];
+    _invoiceBrandState.logos = res.logos || {};
+    _invoiceBrandState.activeId = 'default';
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceBrandState.profiles.map(({ id, label, customer_category }) => ({ id, label, customer_category })) };
+    _renderInvoiceBrandingModal();
+    showToast(t('پروفایل فاکتور حذف شد', 'Invoice profile deleted'), 'success');
+  } catch (error) {
+    _invoiceFormError(_invoiceError(error));
+  }
+}
+
+async function openInvoiceBranding() {
+  if (_teamAccessSession() || !_moduleEnabled('invoices')) return;
+  try {
+    const { branding, logo, profiles, logos, next } = await _requestInvoiceAction('branding', {});
+    const resolvedProfiles = Array.isArray(profiles) && profiles.length
+      ? profiles
+      : [{ ...branding, id: 'default', label: branding.profile_label || '', customer_category: branding.customer_category || '' }];
+    const resolvedLogos = logos && typeof logos === 'object' ? { ...logos } : {};
+    if (branding.logo_hash && logo && !resolvedLogos[branding.logo_hash]) resolvedLogos[branding.logo_hash] = logo;
+    _invoiceBrandState = {
+      profiles: resolvedProfiles,
+      logos: resolvedLogos,
+      activeId: 'default',
+      isNew: false,
+      draft: null,
+      voiceProductNames: branding.voice_product_names,
+      next,
+    };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: resolvedProfiles.map(({ id, label, customer_category }) => ({ id, label, customer_category })) };
+    _renderInvoiceBrandingModal();
   } catch (error) { showToast(_invoiceError(error), 'error'); }
 }
 
@@ -45904,16 +46095,27 @@ async function saveInvoiceBranding() {
   if (_teamAccessSession()) return;
   const field = key => document.getElementById('invoice-' + key);
   const input = Object.fromEntries(_invoiceBrandFields.map(([key]) => [key, field('brand-' + key)?.value || '']));
+  const isNew = !!_invoiceBrandState?.isNew;
+  const activeId = isNew ? '__new__' : (_invoiceBrandState?.activeId || 'default');
   Object.assign(input, {
+    profile_id: activeId,
+    profile_label: field('profile-label')?.value?.trim() || '',
+    customer_category: field('profile-category')?.value?.trim() || '',
     show_account: !!field('show-account')?.checked,
     show_card: !!field('show-card')?.checked,
     show_iban: !!field('show-iban')?.checked,
     remove_logo: !!field('remove-logo')?.checked,
   });
+  if (isNew && !input.remove_logo && _invoiceBrandState?.draft?.logo_hash) {
+    input.copy_logo_hash = _invoiceBrandState.draft.logo_hash;
+  }
   input.template = _readInvoiceTemplate(field('template'));
-  input.voice_product_names = !!field('voice-product-names')?.checked;
+  if (activeId === 'default') input.voice_product_names = !!field('voice-product-names')?.checked;
   const image = field('brand-logo')?.files?.[0];
   const t = _invoiceText;
+  if (activeId !== 'default' && !input.profile_label) {
+    return _invoiceFormError(t('نام پروفایل فاکتور را وارد کنید.', 'Enter a name for the invoice profile.'), field('profile-label'));
+  }
   try {
     if (image) {
       if (image.size > 145000 || !['image/png', 'image/jpeg', 'image/webp'].includes(image.type)) throw new Error('invalid_invoice_logo');
@@ -45924,19 +46126,26 @@ async function saveInvoiceBranding() {
         reader.readAsDataURL(image);
       });
     }
-    await _requestInvoiceAction('save-branding', input);
+    const res = await _requestInvoiceAction('save-branding', input);
+    if (Array.isArray(res?.profiles)) {
+      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: res.profiles.map(({ id, label, customer_category }) => ({ id, label, customer_category })) };
+    } else {
+      _invoiceProfilesCache = { workspace: '', profiles: [] };
+    }
+    _invoiceBrandState = null;
     closeModal();
-    showToast(t('اطلاعات فاکتور ذخیره شد', 'Invoice information saved'), 'success');
+    showToast(isNew ? t('پروفایل فاکتور ذخیره شد', 'Invoice profile saved') : t('اطلاعات فاکتور ذخیره شد', 'Invoice information saved'), 'success');
   } catch (error) {
     const messages = {
-      invalid_invoice_postal_code: ['postal_code', t('کد پستی باید دقیقاً ۱۰ رقم باشد.', 'Postal code must be exactly 10 digits.')],
-      invalid_invoice_account_number: ['account_number', t('شماره حساب معتبر وارد کنید (۴ تا ۴۰ رقم).', 'Enter a valid account number (4–40 digits).')],
-      invalid_invoice_card: ['card', t('شماره کارت باید ۱۶ رقم باشد.', 'Enter a 16-digit card number.')],
-      invalid_invoice_iban: ['iban', t('شبا باید با IR و ۲۴ رقم وارد شود.', 'Enter IR followed by 24 digits.')],
-      invalid_invoice_logo: ['logo', t('تصویر PNG، JPEG یا WebP تا ۱۴۵ کیلوبایت انتخاب کنید.', 'Choose a PNG, JPEG or WebP up to 145 KB.')],
+      invalid_invoice_profile_label: ['profile-label', t('نام پروفایل فاکتور را وارد کنید.', 'Enter a name for the invoice profile.')],
+      invalid_invoice_postal_code: ['brand-postal_code', t('کد پستی باید دقیقاً ۱۰ رقم باشد.', 'Postal code must be exactly 10 digits.')],
+      invalid_invoice_account_number: ['brand-account_number', t('شماره حساب معتبر وارد کنید (۴ تا ۴۰ رقم).', 'Enter a valid account number (4–40 digits).')],
+      invalid_invoice_card: ['brand-card', t('شماره کارت باید ۱۶ رقم باشد.', 'Enter a 16-digit card number.')],
+      invalid_invoice_iban: ['brand-iban', t('شبا باید با IR و ۲۴ رقم وارد شود.', 'Enter IR followed by 24 digits.')],
+      invalid_invoice_logo: ['brand-logo', t('تصویر PNG، JPEG یا WebP تا ۱۴۵ کیلوبایت انتخاب کنید.', 'Choose a PNG, JPEG or WebP up to 145 KB.')],
     };
     const issue = messages[error.message];
-    _invoiceFormError(issue ? issue[1] : _invoiceError(error), issue ? field('brand-' + issue[0]) : null);
+    _invoiceFormError(issue ? issue[1] : _invoiceError(error), issue ? field(issue[0]) : null);
   }
 }
 
@@ -46323,8 +46532,18 @@ function printInvoiceThermalReceipt(invoiceId) {
   const inv = (_db.invoices || []).find(x => x.id === invoiceId);
   if (!inv) { showToast('فاکتور پیدا نشد', 'error'); return; }
   const cov = typeof _invoiceCoverage === 'function' ? _invoiceCoverage(inv) : { settled: 0 };
+  const fallbackBrand = _thermalReceiptBrand();
+  const invBrand = inv.branding && (inv.branding.name || inv.branding.phone || inv.branding.address || inv.branding.footer)
+    ? {
+        name: String(inv.branding.name || fallbackBrand.name).trim(),
+        phone: String(inv.branding.phone || '').trim(),
+        address: String(inv.branding.address || '').trim(),
+        footer: String(inv.branding.footer || fallbackBrand.footer).trim(),
+      }
+    : undefined;
   openThermalReceiptModal({
     receiptNo: inv.number || inv.id,
+    ...(invBrand ? { brand: invBrand } : {}),
     date: inv.date || formatJalali(...todayJalali()),
     customer: inv.customer_name || '',
     currency: _moneyCurrency(inv.currency),

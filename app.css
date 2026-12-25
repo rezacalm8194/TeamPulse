@@ -9069,6 +9069,21 @@ a.stu-meta-phone:hover { color: var(--accent2); text-decoration: underline; }
   margin-block-end: 12px;
 }
 
+.invoice-profile-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-block: 0 12px; padding-block: 8px; padding-inline: 10px;
+  border: 1px solid var(--border2); border-radius: 12px; background: var(--bg2);
+}
+.invoice-profile-tab.active {
+  background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
+}
+.invoice-profile-add { margin-inline-start: auto; }
+.invoice-profile-actions { margin-block-start: 10px; display: flex; justify-content: flex-end; }
+.invoice-profile-tag {
+  display: inline-block; padding-block: 1px; padding-inline: 8px;
+  border-radius: 999px; background: var(--bg3); border: 1px solid var(--border2);
+  font-size: 11px; color: var(--text2);
+}
 .invoice-brand-sec {
   margin-block: 0 14px; padding-block: 12px 14px; padding-inline: 14px;
   border: 1px solid var(--border2); border-radius: 12px; background: var(--bg2);
