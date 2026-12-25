@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpdfa19e0a9e';
+const TP_ASSET_V = 'tpa80a63c1d0';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp80bbcbe6d6','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd975d4b68f','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp3fef15f73f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd975d4b68f','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -45604,12 +45604,14 @@ async function openInvoiceDetail(id) {
     actions.push({ label: `🧾 ${t('چاپ فیش', 'Thermal receipt')}`, cls: 'btn-ghost', action: `printInvoiceThermalReceipt('${id}')` });
   }
   actions.push({ label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' });
+  const canDelete = _teamPerm('payments') && (invoice.status === 'draft' || !_teamAccessSession());
   const moreMenuHtml = `<details class="inv-detail-more">
     <summary class="btn btn-ghost btn-sm">⋯ ${t('عملیات بیشتر', 'More actions')}</summary>
     <div class="inv-detail-more-items">
       ${_teamPerm('payments') && invoice.status !== 'draft' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openInvoiceForm('${id}',true)">📄 ${t('پیش‌نویس از روی این فاکتور', 'Copy to draft')}</button>` : ''}
       <button type="button" class="btn btn-ghost btn-sm" onclick="openInvoices()">📋 ${t('فهرست فاکتورها', 'Invoices list')}</button>
-      ${canVoid ? `<button type="button" class="btn btn-danger btn-sm" onclick="openInvoiceVoid('${id}')">🗑 ${t('ابطال فاکتور', 'Void invoice')}</button>` : ''}
+      ${canVoid ? `<button type="button" class="btn btn-danger btn-sm" onclick="openInvoiceVoid('${id}')">⛔ ${t('ابطال فاکتور', 'Void invoice')}</button>` : ''}
+      ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteInvoice('${id}')">🗑 ${invoice.status === 'draft' ? t('حذف پیش‌نویس', 'Delete draft') : t('حذف فاکتور', 'Delete invoice')}</button>` : ''}
     </div>
   </details>`;
   openModal(_invoiceDocumentLabel(invoice), `
@@ -45668,6 +45670,80 @@ async function confirmInvoiceVoid(id) {
     await openInvoiceDetail(id);
   } catch (error) { showToast(_invoiceError(error), 'error'); }
   finally { _invoiceSubmitting = false; }
+}
+
+async function deleteInvoice(id) {
+  if (_invoiceSubmitting) return;
+  const invoice = (_db.invoices || []).find(row => String(row.id) === String(id));
+  if (!invoice) return;
+  const t = _invoiceText;
+  const isDraft = invoice.status === 'draft';
+  if (!_teamPerm('payments') || (!isDraft && _teamAccessSession())) {
+    showToast(t('دسترسی حذف این فاکتور را ندارید.', 'You do not have permission to delete this invoice.'), 'error');
+    return;
+  }
+  const label = _invoiceDocumentLabel(invoice);
+  const confirmMsg = isDraft
+    ? t(`«${label}» حذف شود؟`, `Delete "${label}"?`)
+    : invoice.status === 'final'
+      ? t(`«${label}» به‌طور کامل حذف شود؟ اقلام این فاکتور از فروش‌ها پاک می‌شود و دریافت‌های ثبت‌شده به‌صورت اعتبار در حساب مشتری باقی می‌ماند.`,
+          `Permanently delete "${label}"? Its sale items will be removed and any recorded receipts will remain as customer credit.`)
+      : t(`«${label}» به‌طور کامل حذف شود؟`, `Permanently delete "${label}"?`);
+  if (!await tpConfirm(confirmMsg)) return;
+
+  _invoiceSubmitting = true;
+  try {
+    const now = new Date().toISOString();
+    let result = null;
+    if (isDraft) {
+      try { result = await _requestInvoiceAction('delete', { id }); } catch {}
+    } else {
+      await _syncToServer();
+      result = await _requestInvoiceAction('delete', { id });
+    }
+    _db._deletedItems ||= {};
+    _db._deletedItems.invoices ||= {};
+    _db._deletedItems.invoices[String(invoice.id)] = now;
+    _db.invoices = (_db.invoices || []).filter(row => String(row.id) !== String(invoice.id));
+    if (typeof _enqueueDurableBusinessDelta === 'function') {
+      _enqueueDurableBusinessDelta('invoices', { id: invoice.id }, 'delete');
+    }
+    let stockMoves = [];
+    if (invoice.status === 'final') {
+      const pkgIds = new Set([
+        ...(Array.isArray(invoice.package_ids) ? invoice.package_ids : []),
+        ...(_db.packages || []).filter(row => String(row.invoice_id) === String(invoice.id)).map(row => row.id),
+      ].filter(v => v != null).map(String));
+      _db._deletedItems.packages ||= {};
+      for (const pid of pkgIds) _db._deletedItems.packages[pid] = now;
+      _db.packages = (_db.packages || []).filter(row => !pkgIds.has(String(row.id)) && String(row.invoice_id) !== String(invoice.id));
+      const remIds = (_db.reminders || []).filter(row => String(row.invoice_id) === String(invoice.id)).map(row => row.id);
+      _db._deletedItems.reminders ||= {};
+      for (const rid of remIds) _db._deletedItems.reminders[String(rid)] = now;
+      _db.reminders = (_db.reminders || []).filter(row => String(row.invoice_id) !== String(invoice.id));
+      for (const row of _db.payments || []) detachPaymentInvoice(row, invoice);
+      if (_stockWritable() && result?.stock_moves?.length) {
+        _db.stock_moves = _mergeIdList(_db.stock_moves, result.stock_moves);
+        _reconcileStockFromMoves(_db);
+      }
+      if (typeof _stockSyncRef === 'function') {
+        stockMoves = _stockSyncRef('invoice', invoice.id, [], {
+          reason: 'sale', date_jalali: invoice.date_jalali, refCreatedAt: invoice.finalized_at || invoice.created_at, note: 'حذف فاکتور',
+        });
+      }
+      await _reloadBusinessFirstPagesFromServer(['invoices', 'packages', 'payments', 'reminders']);
+    } else if (!isDraft) {
+      await _reloadBusinessFirstPagesFromServer(['invoices']);
+    }
+    _save(isDraft || stockMoves.length > 0, isDraft || stockMoves.length > 0 ? { urgent: true } : { scheduleServerSync: false });
+    if (document.getElementById('invoice-void-controls')?.dataset.invoice === String(invoice.id)) closeModal();
+    await _refreshInvoiceList();
+    showToast(isDraft ? t('پیش‌نویس حذف شد ✓', 'Draft deleted ✓') : t('فاکتور حذف شد ✓', 'Invoice deleted ✓'), 'success');
+  } catch (error) {
+    showToast(_invoiceError(error), 'error');
+  } finally {
+    _invoiceSubmitting = false;
+  }
 }
 
 function _invoiceDisplayDate(date) {
