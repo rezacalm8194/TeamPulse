@@ -807,18 +807,7 @@ async function deletePayment(id, context) {
 
 async function openGeneralPurchaseModal() {
   allStudents = allStudents.length ? allStudents : await window.api.students.getAll();
-  const options = allStudents.filter(s => !s.archived)
-    .map(s => `<option value="${s.id}">${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`).join('');
-  openModal('🛒 افزودن خرید جدید', `
-    <div class="form-group full">
-      <label class="form-label">${_entityWord()} *</label>
-      <select class="form-select" id="gpur-student">${options}</select>
-    </div>
-    <p style="font-size:11px;color:var(--text3);margin-top:6px">پس از انتخاب، فرم خرید کامل باز می‌شود.</p>
-  `, [
-    { label: 'ادامه', cls: 'btn-primary', action: 'confirmGeneralPurchaseStudent()' },
-    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
-  ]);
+  return openNewPurchase(null);
 }
 
 function confirmGeneralPurchaseStudent() {
