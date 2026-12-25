@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp609d5daf80';
+const TP_ASSET_V = 'tp9a47a1f5e3';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp6fe1e31def','i18n-en.js':'tp9e3e965296','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -15919,8 +15919,14 @@ function newPurchaseServicePickerHtml(preset = {}) {
   _npKindFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
   const types = _packageTypesList();
-  const productCount = types.filter(pt => pt.item_kind === 'product').length;
-  const serviceCount = types.filter(pt => pt.item_kind === 'service').length;
+  const _kindOf = pt => {
+    const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : (pt?.item_kind || '');
+    if (k === 'product' || pt?.track_stock === true) return 'product';
+    if (k === 'service') return 'service';
+    return '';
+  };
+  const productCount = types.filter(pt => _kindOf(pt) === 'product').length;
+  const serviceCount = types.filter(pt => _kindOf(pt) === 'service').length;
   const showKindFilter = productCount > 0 && types.length > productCount;
   const rows = types.map(pt => {
     const on = selectedId && String(pt.id) === selectedId;
@@ -15928,7 +15934,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
     const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
     const unitLabel = _pkgTypeUnitLabel(pt);
     const hint = _pkgTypeUnitHint(pt);
-    const kind = pt.item_kind === 'product' ? 'product' : (pt.item_kind === 'service' ? 'service' : '');
+    const kind = _kindOf(pt);
     const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
       : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
     const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
@@ -15967,7 +15973,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
       ${kindFilterHtml}
       <div class="np-filter-bar">
         <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
-        ${typeof openBarcodeScanner === 'function' ? '<button type="button" class="btn btn-ghost btn-sm np-scan-btn" title="اسکن بارکد کالا" aria-label="اسکن بارکد" onclick="scanNewPurchaseBarcode()">📷</button>' : ''}
+        ${typeof openBarcodeScannerModal === 'function' ? '<button type="button" class="btn btn-ghost btn-sm np-scan-btn" title="اسکن بارکد کالا" aria-label="اسکن بارکد" onclick="scanNewPurchaseBarcode()">📷</button>' : ''}
       </div>
       <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
     </div>
@@ -16109,10 +16115,11 @@ function onNewPurchaseFilterKeydown(ev) {
 }
 
 function scanNewPurchaseBarcode() {
-  if (typeof openBarcodeScanner !== 'function') return;
-  openBarcodeScanner(code => {
-    if (code) _npPickByBarcode(code);
-  }, { title: 'اسکن بارکد کالا برای فروش' });
+  if (typeof openBarcodeScannerModal !== 'function') return;
+  openBarcodeScannerModal({
+    title: 'اسکن بارکد کالا برای فروش',
+    onDetect: code => { if (code) _npPickByBarcode(code); },
+  });
 }
 
 function toggleNewPurchaseNewService() {
@@ -16165,7 +16172,7 @@ function updateNewPurchaseSummary() {
   if (!el) return;
   const state = newPurchaseCartState();
   if (!state.count) {
-    el.innerHTML = '<span style="color:var(--text3)">هنوز خدمتی انتخاب نشده</span>';
+    el.innerHTML = '<span style="color:var(--text3)">هنوز کالا یا خدمتی انتخاب نشده</span>';
   } else {
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
     el.innerHTML = `<span>${fa(state.count)} خدمت · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>`;
@@ -16269,7 +16276,8 @@ async function resolveNewPurchaseExtraService() {
 
 function _npFilterStudents(query) {
   const q = String(query || '').trim().toLowerCase();
-  const active = (allStudents || []).filter(x => !x.archived);
+  const source = (allStudents && allStudents.length ? allStudents : (_db.students || []));
+  const active = source.filter(x => x && !x.archived && (typeof _partyRoles !== 'function' || _partyRoles(x).is_client !== false));
   if (!q) return active.slice(0, 12);
   return active.filter(x => {
     const full = `${x.name || ''} ${x.lname || ''} ${x.phone || ''} ${x.organization_name || ''}`.toLowerCase();
