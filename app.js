@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp56d65f6818';
+const TP_ASSET_V = 'tpb2344108db';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp3b5060e18e','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -40405,9 +40405,6 @@ function _syncPlanGroupActive(){
   const page = active ? active.dataset.page : ((typeof currentPage !== 'undefined') ? currentPage : '');
   const isPlan = _PLAN_PAGES.includes(page);
   g.classList.toggle('plan-child-active', isPlan);
-  if (isPlan && !g.classList.contains('plan-open')) {
-    g.classList.add('plan-open');
-  }
 }
 (function _initPlanGroup(){
   const apply = () => {
@@ -40416,8 +40413,6 @@ function _syncPlanGroupActive(){
     g.dataset.planReady = '1';
     let expanded = false;
     try { expanded = localStorage.getItem('tp_plan_open') === '1'; } catch(_){}
-    const page = (typeof currentPage !== 'undefined') ? currentPage : '';
-    if (_PLAN_PAGES.includes(page)) expanded = true;
     g.classList.toggle('plan-open', expanded);
     _syncPlanGroupActive();
     _refreshPlanHeadCount();
