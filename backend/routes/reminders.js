@@ -27,7 +27,7 @@ const {
   loadIndexedKeys,
   parseStorageKey,
   storageKeyFor,
-  iranTodayParts,
+  zonedTodayParts,
   gregorianToJalali,
 } = require('../utils/pushDueIndex');
 const { ensurePushShownSchema, recordPushShown, listFinishedPushes, forgetPushShown, prunePushShown } = require('../utils/pushShown');
@@ -215,6 +215,7 @@ function isOwnerSubscription(sub, accountId, ownerEmail = '') {
 // offline that long, let the push service drop it. Daily (09:00) reminders
 // stay relevant for the rest of the day.
 function pushTtlSeconds(kind) {
+  if (kind === 'todo-leave') return 25 * 60; // بعد از ساعت حرکت به درد نمی‌خورد
   if (kind === 'todo' || kind === 'habit') return 2 * 60 * 60;
   if (kind === 'test') return 10 * 60;
   return 12 * 60 * 60;
@@ -251,6 +252,7 @@ async function sendPushSubscriptions(subs, title, body, options = {}) {
     todoId: options.todoId || null,
     kind,
     url: options.url || '/app',
+    ...(options.map ? { map: options.map } : {}),
     date: options.shown?.occurrence || '',
     scope: options.shown ? shownScope(options.shown.storageKey) : '',
   });
@@ -338,6 +340,8 @@ async function pushTodoToRecipients(accountId, workspaceId, userData, todo, titl
     todoId: todo?.id || null,
     kind: pushKind,
     url: '/app#todolist',
+    exactTitle: opts.exactTitle,
+    map: opts.map,
     shown: todo?.id != null
       ? { storageKey: storageKeyFor(accountId, workspaceId), kind: pushKind, itemId: todo.id, occurrence: todoScheduledDate(todo) }
       : null,
@@ -417,8 +421,8 @@ async function loadTodoRecipientData(ownerId, workspaceId) {
   }
 }
 
-function iranTodayJalali() {
-  const { gy, gm, gd } = iranTodayParts(new Date());
+function accountTodayJalali(timeZone) {
+  const { gy, gm, gd } = zonedTodayParts(new Date(), timeZone);
   return gregorianToJalali(gy, gm, gd).map((n, i) => String(n).padStart(i ? 2 : 4, '0')).join('/');
 }
 
@@ -480,6 +484,19 @@ async function deliverIndexedItem(item) {
     );
   }
 
+  if (kind === 'todo-leave') {
+    if (Date.now() > Number(payload.expiresMs)) { deletePushDueItem(db, key); return false; }
+    const todo = payload.todo || {};
+    const fa = value => String(value).replace(/[0-9]/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+    // امروز است: مبدا نوشته نمی‌شود تا گوگل‌مپ از جای فعلی گوشی و با ترافیک همان لحظه حساب کند.
+    const map = payload.to ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(payload.to.join(','))}` : '';
+    const recipientData = await loadTodoRecipientData(ownerId, workspaceId);
+    return deliverOnce(key, accountId, kind, () =>
+      pushTodoToRecipients(ownerId, workspaceId, recipientData, todo, `🚗 ساعت ${fa(payload.leave)} حرکت کن`,
+        `${payload.title || ''} — ${fa(payload.time)} — ${fa(payload.min)} دقیقه راه${payload.from ? ' از ' + payload.from : ''}`, { kind, exactTitle: true, map })
+    );
+  }
+
   if (kind === 'todo-form') {
     const todo = payload.todo || {};
     const missing = (Array.isArray(payload.missing) ? payload.missing : []).slice(0, 4).join('، ');
@@ -501,7 +518,7 @@ async function deliverIndexedItem(item) {
     return deliverOnce(key, accountId, 'habit', () =>
       pushToOwner(ownerId, workspaceId, '🔥 ' + title, body, {
         kind: 'habit', tag: payload.custom ? `habit-custom-${payload.habitId}` : `habit-${payload.habitId}`, url: '/app#habits',
-        shown: { storageKey: accountId, kind: 'habit', itemId: payload.habitId, occurrence: iranTodayJalali() },
+        shown: { storageKey: accountId, kind: 'habit', itemId: payload.habitId, occurrence: accountTodayJalali(payload.timeZone) },
       })
     );
   }

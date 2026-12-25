@@ -20,6 +20,9 @@ const RETRY_MAX_MS = 30 * 60 * 1000;
 // created/edited late) is only sent if it is at most this late. Items that
 // were already indexed keep the full catch-up window (server downtime).
 const FRESH_CATCH_UP_MS = 10 * 60 * 1000;
+// «ساعت حرکت» نوبت: چند دقیقه زودتر خبر بده، و تا چند دقیقه بعد از ساعت حرکت هنوز به درد می‌خورد.
+const LEAVE_LEAD_MS = 15 * 60 * 1000;
+const LEAVE_LATE_MS = 10 * 60 * 1000;
 const WORKSPACE_SEPARATOR = '::workspace::';
 
 // Index rows are keyed by the document storage key: the owner id for the
@@ -106,6 +109,52 @@ function jalaliToUTC(dateJalali, timeStr) {
   const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
   const [h, m] = (timeStr || '00:00').split(':').map(Number);
   return new Date(Date.UTC(gy, gm - 1, gd, h, m, 0) - IRAN_OFFSET_MS);
+}
+
+// ساعت‌ها در منطقه زمانی حساب (meta.timezone، مثلاً دبی) حساب می‌شوند، نه همیشه تهران.
+// خالی، نامعتبر یا UTC (مرورگرهایی که منطقه واقعی را پنهان می‌کنند) = تهران.
+const zoneFormats = new Map();
+function zoneFormat(timeZone) {
+  if (!timeZone || /^(?:Asia\/Tehran|Iran|UTC|GMT|Etc\/.*)$/i.test(timeZone)) return null;
+  if (!zoneFormats.has(timeZone)) {
+    let format = null;
+    try {
+      format = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+    } catch (_) { /* منطقه نامعتبر */ }
+    if (zoneFormats.size > 500) zoneFormats.clear();
+    zoneFormats.set(timeZone, format);
+  }
+  return zoneFormats.get(timeZone);
+}
+
+// همان لحظه روی ساعت دیواری آن منطقه (به شکل میلی‌ثانیه UTC)
+function wallClockMs(ms, timeZone) {
+  const format = zoneFormat(timeZone);
+  if (!format || !Number.isFinite(ms)) return ms + IRAN_OFFSET_MS;
+  const p = Object.fromEntries(format.formatToParts(new Date(ms)).map(x => [x.type, Number(x.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+}
+
+function zonedWallTimeToUTC(gy, gm, gd, timeStr, timeZone) {
+  const [h, m] = String(timeStr || '').split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  const wall = Date.UTC(gy, gm - 1, gd, h, m, 0);
+  if (!zoneFormat(timeZone)) return new Date(wall - IRAN_OFFSET_MS);
+  let ms = wall;
+  for (let i = 0; i < 2; i++) ms += wall - wallClockMs(ms, timeZone);
+  return new Date(ms);
+}
+
+function jalaliToZonedUTC(dateJalali, timeStr, timeZone) {
+  if (!zoneFormat(timeZone)) return jalaliToUTC(dateJalali, timeStr);
+  const parts = parseJalali(dateJalali);
+  return parts ? zonedWallTimeToUTC(...jalaliToGregorian(...parts), timeStr || '00:00', timeZone) : null;
+}
+
+function zonedTodayParts(now = new Date(), timeZone) {
+  const wall = new Date(wallClockMs(now.getTime(), timeZone));
+  const [gy, gm, gd] = [wall.getUTCFullYear(), wall.getUTCMonth() + 1, wall.getUTCDate()];
+  return { gy, gm, gd, key: `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}` };
 }
 
 function iranTodayParts(now = new Date()) {
@@ -255,8 +304,9 @@ function takeMin(current, next) {
   return current;
 }
 
-function tomorrowStartMs(today) {
-  return Date.UTC(today.gy, today.gm - 1, today.gd + 1) - IRAN_OFFSET_MS;
+function tomorrowStartMs(today, timeZone) {
+  const d = new Date(Date.UTC(today.gy, today.gm - 1, today.gd + 1));
+  return zonedWallTimeToUTC(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), '00:00', timeZone).getTime();
 }
 
 function dailyFireMs(dueJalali, today) {
@@ -355,21 +405,21 @@ function todoFormMissing(todo) {
     .filter(Boolean);
 }
 
-// The evening before a todo's day, 20:00 Iran time.
-function todoFormWarningMs(dateJalali) {
+// The evening before a todo's day, 20:00 in the account's time zone.
+function todoFormWarningMs(dateJalali, timeZone) {
   const dayKey = jalaliDayKey(dateJalali);
   if (!dayKey) return null;
   const { gy, gm, gd } = gregorianDayKeyToParts(dayKey);
   const prev = new Date(Date.UTC(gy, gm - 1, gd - 1));
-  const utc = iranWallTimeToUTC(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate(), '20:00');
+  const utc = zonedWallTimeToUTC(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate(), '20:00', timeZone);
   return utc ? utc.getTime() : null;
 }
 
 // Fallback when the evening-before moment already passed (todo created late):
-// same day, 3 hours before the todo's time, or 08:00 Iran time when it has no time.
-function todoFormSameDayMs(dateJalali, timeStr) {
+// same day, 3 hours before the todo's time, or 08:00 account time when it has no time.
+function todoFormSameDayMs(dateJalali, timeStr, timeZone) {
   const hasTime = /^\d{1,2}:\d{2}/.test(String(timeStr || ''));
-  const base = jalaliToUTC(dateJalali, hasTime ? timeStr : '08:00');
+  const base = jalaliToZonedUTC(dateJalali, hasTime ? timeStr : '08:00', timeZone);
   if (!base) return null;
   return hasTime ? base.getTime() - 3 * 60 * 60 * 1000 : base.getTime();
 }
@@ -393,7 +443,10 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
   const ownerId = options.ownerId || parseStorageKey(accountId).ownerId;
   const catchUpFor = key => (!knownKeys || knownKeys.has(key) ? fullCatchUpMs : freshCatchUpMs);
   const nowMs = now.getTime();
-  const today = iranTodayParts(now);
+  // کار و عادت با ساعت حساب؛ یادآوری‌های روزانه ساعت ۹ (پرداخت، حقوق، رویداد) مثل قبل با ساعت تهران.
+  const timeZone = String(userData?.meta?.timezone || '');
+  const today = zonedTodayParts(now, timeZone);
+  const iranToday = iranTodayParts(now);
   const delivered = deliveredKeys || new Set();
   const items = [];
   let nextTimedMs = null;
@@ -404,7 +457,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     if (t.done || t.archived || !t.time || !scheduledDate || !(Number(t.remind_min) > 0)) continue;
     if (!todoBelongsToAccount(t, ownerId)) continue;
     for (const occurrenceDate of todoReminderDates(t, today)) {
-      const taskUTC = jalaliToUTC(occurrenceDate, t.time);
+      const taskUTC = jalaliToZonedUTC(occurrenceDate, t.time, timeZone);
       if (!taskUTC) continue;
       const notifMs = taskUTC.getTime() - t.remind_min * 60000;
       const key = `todo:${accountId}:${t.id}:${occurrenceDate}:${t.time}:${t.remind_min}`;
@@ -420,6 +473,38 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     }
   }
 
+  // نوبتی که زمان راه دارد (t.travel): ۱۵ دقیقه پیش از ساعت حرکت یک اعلان.
+  // ساعت حرکت در کلید است؛ اگر زمان راه یا نوبت عوض شود، اعلان درست دوباره می‌آید.
+  for (const t of (userData?.todos || [])) {
+    const min = Number(t?.travel?.min);
+    if (!t || t.done || t.archived || t._snapshot || !(min > 0) || !/^\d{1,2}:\d{2}/.test(String(t.time || ''))) continue;
+    if (!todoBelongsToAccount(t, ownerId)) continue;
+    for (const occurrenceDate of todoReminderDates(t, today)) {
+      const start = jalaliToZonedUTC(occurrenceDate, t.time, timeZone);
+      if (!start) continue;
+      const leaveMs = start.getTime() - min * 60000;
+      const fireMs = leaveMs - LEAVE_LEAD_MS;
+      const [h, m] = String(t.time).split(':').map(Number);
+      const at = ((h * 60 + m - min) % 1440 + 1440) % 1440;
+      const leave = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+      const key = `todo-leave:${accountId}:${t.id}:${occurrenceDate}:${leave}`;
+      if (delivered.has(key)) continue;
+      if (!isCatchableOrFuture(fireMs, nowMs, Math.min(catchUpFor(key), LEAVE_LEAD_MS + LEAVE_LATE_MS))) continue;
+      const to = t.travel.to_ll;
+      nextTimedMs = takeMin(nextTimedMs, fireMs);
+      pushItem(items, key, 'todo-leave', fireMs, {
+        title: t.title,
+        time: t.time,
+        leave,
+        min,
+        from: String(t.travel.from_label || '').slice(0, 60),
+        to: Array.isArray(to) && to.length === 2 && to.every(Number.isFinite) ? to : null,
+        expiresMs: leaveMs + LEAVE_LATE_MS,
+        todo: { ...compactTodo(t, userData?.students), scheduled_date: occurrenceDate },
+      });
+    }
+  }
+
   // Todos whose form still misses required info: one push the evening before.
   for (const t of (userData?.todos || [])) {
     if (!t || t.done || t.archived || t._snapshot) continue;
@@ -427,14 +512,14 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     const missing = todoFormMissing(t);
     if (!missing.length) continue;
     const scheduledDate = todoScheduledDate(t);
-    let fireMs = todoFormWarningMs(scheduledDate);
+    let fireMs = todoFormWarningMs(scheduledDate, timeZone);
     if (fireMs == null) continue;
     const key = `todo-form:${accountId}:${t.id}:${scheduledDate}`;
     if (delivered.has(key)) continue;
     let sameDay = false;
     if (!isCatchableOrFuture(fireMs, nowMs, catchUpFor(key))) {
       // شب قبل گذشته (مثلاً کار دیر ساخته شده): همان روز، ۳ ساعت قبل از کار یا ساعت ۸ صبح
-      const alt = todoFormSameDayMs(scheduledDate, t.time);
+      const alt = todoFormSameDayMs(scheduledDate, t.time, timeZone);
       if (alt == null || alt <= nowMs) continue;
       fireMs = alt;
       sameDay = true;
@@ -477,17 +562,17 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
             const gy = d.getUTCFullYear();
             const gm = d.getUTCMonth() + 1;
             const gd = d.getUTCDate();
-            const utc = iranWallTimeToUTC(gy, gm, gd, rem.time);
+            const utc = zonedWallTimeToUTC(gy, gm, gd, rem.time, timeZone);
             if (utc) occurrences.push({ dateKey: `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`, utc });
           }
         }
       } else if (rem.date) {
-        const utc = jalaliToUTC(rem.date, rem.time);
+        const utc = jalaliToZonedUTC(rem.date, rem.time, timeZone);
         if (utc) occurrences.push({ dateKey: rem.date, utc });
       }
       for (const occ of occurrences) {
         const notifMs = occ.utc.getTime();
-        if (doneToday && occ.utc.getTime() < tomorrowStartMs(today)) continue;
+        if (doneToday && occ.utc.getTime() < tomorrowStartMs(today, timeZone)) continue;
         const key = `habit-custom:${accountId}:${h.id}:${rem.id}:${occ.dateKey}:${rem.time}`;
         if (delivered.has(key) || !isCatchableOrFuture(notifMs, nowMs, catchUpFor(key))) continue;
         nextTimedMs = takeMin(nextTimedMs, notifMs);
@@ -497,12 +582,13 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
           desc: action,
           action,
           habitId: h.id,
+          timeZone,
           custom: true,
         });
       }
     }
     if (!h.time || !(h.remind_min > 0)) continue;
-    const habitUTC = iranWallTimeToUTC(today.gy, today.gm, today.gd, h.time);
+    const habitUTC = zonedWallTimeToUTC(today.gy, today.gm, today.gd, h.time, timeZone);
     if (!habitUTC) continue;
     const notifMs = habitUTC.getTime() - h.remind_min * 60000;
     const key = `habit:${accountId}:${h.id}:${today.key}:${h.time}:${h.remind_min}`;
@@ -513,14 +599,16 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
         time: h.time,
         desc: h.desc || '',
         habitId: h.id,
+        timeZone,
       });
     }
     const tomorrow = new Date(Date.UTC(today.gy, today.gm - 1, today.gd + 1));
-    const nextHabit = iranWallTimeToUTC(
+    const nextHabit = zonedWallTimeToUTC(
       tomorrow.getUTCFullYear(),
       tomorrow.getUTCMonth() + 1,
       tomorrow.getUTCDate(),
-      h.time
+      h.time,
+      timeZone
     );
     if (nextHabit) {
       const nextMs = nextHabit.getTime() - h.remind_min * 60000;
@@ -533,6 +621,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
           time: h.time,
           desc: h.desc || '',
           habitId: h.id,
+          timeZone,
         });
       }
     }
@@ -543,7 +632,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     if (r.source !== 'cheque_due' && (!isPaymentReminder(r) || reminderPausedByArchive(r, userData))) continue;
     const key = `financial:${accountId}:${r.id}:${r.due_date_jalali}`;
     if (delivered.has(key)) continue;
-    const dueMs = dailyFireMs(r.due_date_jalali, today);
+    const dueMs = dailyFireMs(r.due_date_jalali, iranToday);
     nextDailyMs = takeMin(nextDailyMs, dueMs);
     pushItem(items, key, 'financial-reminder', dueMs, {
       title: r.title,
@@ -559,7 +648,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     if (r.done) continue;
     const key = `staff:${accountId}:${r.id}:${r.due_date_jalali}`;
     if (delivered.has(key)) continue;
-    const dueMs = dailyFireMs(r.due_date_jalali, today);
+    const dueMs = dailyFireMs(r.due_date_jalali, iranToday);
     nextDailyMs = takeMin(nextDailyMs, dueMs);
     pushItem(items, key, 'staff-reminder', dueMs, {
       title: r.title,
@@ -575,7 +664,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     if (e.remind_done) continue;
     const key = `key-event:${accountId}:${e.id}:${e.remind_date}`;
     if (delivered.has(key)) continue;
-    const dueMs = dailyFireMs(e.remind_date, today);
+    const dueMs = dailyFireMs(e.remind_date, iranToday);
     nextDailyMs = takeMin(nextDailyMs, dueMs);
     pushItem(items, key, 'key-event', dueMs, {
       text: e.text || '',
@@ -587,7 +676,7 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
   // Habits, weekly custom reminders and recurring todos only look a couple of
   // days ahead, so the index must be rebuilt every day even when the account's
   // data never changes (user did not open the app).
-  const validUntilMs = tomorrowStartMs(today) + 60 * 1000;
+  const validUntilMs = Math.min(tomorrowStartMs(today, timeZone), tomorrowStartMs(iranToday)) + 60 * 1000;
 
   return { nextTimedMs, nextDailyMs, validUntilMs, items };
 }
@@ -775,6 +864,8 @@ function listPushScanAccountIds(db, now, options = {}) {
 }
 
 module.exports = {
+  jalaliToZonedUTC,
+  zonedTodayParts,
   todoFormSameDayMs,
   IRAN_OFFSET_MS,
   PUSH_CATCH_UP_MS,
