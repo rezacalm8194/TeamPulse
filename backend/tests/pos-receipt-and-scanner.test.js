@@ -105,7 +105,7 @@ test('walk-in customer helper reuses existing «مشتری گذری» or creates
     _npSelectStudent: id => picked.push(id),
     showToast() {},
     window: { api: { students: {
-      add: async row => { added.push(row); return { ok: true, id: 12 }; },
+      add: async row => { added.push(row); return { id: 12 }; },
       getAll: async () => [{ id: 12, name: 'مشتری', lname: 'گذری' }],
     } } },
   });

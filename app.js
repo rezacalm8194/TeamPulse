@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp12e243e309';
+const TP_ASSET_V = 'tp73f2c8ee72';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp371ebdf109','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -2684,9 +2684,9 @@ function scanInvoiceBarcode() {
     onQuickAdd: async (code, name, price) => {
       if (!window.api?.packageTypes?.add) return false;
       const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', sku: code, default_price: price, currency: _mainCurrency(),
+        label: name, kind: 'product', item_kind: 'product', sku: code, price, default_price: price, currency: _mainCurrency(),
       });
-      if (!res?.ok) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
+      if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
       allPkgTypes = await window.api.packageTypes.getAll();
       const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductBySku(code);
       if (created) await addInvoiceLineByProduct(created);
@@ -16544,9 +16544,9 @@ function scanNewPurchaseBarcode() {
       if (!window.api?.packageTypes?.add) return false;
       const cur = _mainCurrency();
       const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', sku: code, default_price: price, currency: cur,
+        label: name, kind: 'product', item_kind: 'product', sku: code, price, default_price: price, currency: cur,
       });
-      if (!res?.ok) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
+      if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
       allPkgTypes = await window.api.packageTypes.getAll();
       const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
       if (!created) return false;
@@ -16901,11 +16901,20 @@ async function _npSelectWalkInStudent() {
       return;
     }
     if (!window.api?.students?.add) return;
-    const res = await window.api.students.add({ name: 'مشتری', lname: 'گذری', phone: '' });
-    if (!res?.ok) { showToast(res?.error || 'ثبت مشتری گذری انجام نشد', 'error'); return; }
+    const res = await window.api.students.add({
+      name: 'مشتری',
+      lname: 'گذری',
+      phone: '',
+      date: typeof formatJalali === 'function' && typeof todayJalali === 'function' ? formatJalali(...todayJalali()) : '',
+      customer_category: 'شخصی',
+      referral_source: 'متفرقه',
+      packages: [],
+    });
+    if (res?.error || (res && res.ok === false)) { showToast(res?.error || 'ثبت مشتری گذری انجام نشد', 'error'); return; }
     allStudents = await window.api.students.getAll();
-    const createdId = res.id || findExisting()?.id;
-    if (createdId) _npSelectStudent(createdId);
+    const createdId = res?.id || findExisting()?.id;
+    if (!createdId) { showToast('ثبت مشتری گذری انجام نشد', 'error'); return; }
+    _npSelectStudent(createdId);
     showToast('مشتری گذری ساخته و انتخاب شد ✓', 'success');
   } catch {
     showToast('ثبت مشتری گذری انجام نشد', 'error');
