@@ -1,7 +1,7 @@
 'use strict';
 
 const { paymentAllocationParts, paymentInvoiceShare, detachPaymentInvoice } = require('../../app-allocations');
-const { createHash } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { loadWorkspaceDocument, writeWorkspaceDocument } = require('./documentStore');
 const { upsertRows, deleteRows } = require('./businessStore');
 const { recordTeamInvoice } = require('./stockLedger');
@@ -318,6 +318,45 @@ function invoiceBranding(db, storageKey) {
   return row ? JSON.parse(row.payload) : {};
 }
 
+function _brandingProfileFields(raw) {
+  const out = { ...(raw || {}) };
+  delete out.profiles;
+  delete out.voice_product_names;
+  return out;
+}
+
+function listInvoiceProfiles(branding) {
+  const root = branding && typeof branding === 'object' ? branding : {};
+  const defaultProfile = {
+    ..._brandingProfileFields(root),
+    id: 'default',
+    label: root.profile_label || '',
+    customer_category: root.customer_category || '',
+  };
+  const extras = Array.isArray(root.profiles)
+    ? root.profiles.filter(p => p && typeof p === 'object' && p.id && p.id !== 'default').map(p => ({
+        ..._brandingProfileFields(p),
+        id: String(p.id),
+        label: String(p.label || ''),
+        customer_category: String(p.customer_category || ''),
+      }))
+    : [];
+  return [defaultProfile, ...extras];
+}
+
+function collectProfileLogos(db, storageKey, profiles) {
+  const logos = {};
+  const stmt = db.prepare('SELECT image FROM workspace_invoice_logos WHERE storage_key=? AND hash=?');
+  for (const profile of profiles) {
+    const hash = profile?.logo_hash;
+    if (hash && !Object.hasOwn(logos, hash)) {
+      const row = stmt.get(storageKey, hash);
+      if (row?.image) logos[hash] = row.image;
+    }
+  }
+  return logos;
+}
+
 function readWorkspaceInvoiceTemplate(db, storageKey) {
   ensureInvoiceSchema(db);
   const template = invoiceBranding(db, storageKey).template;
@@ -332,17 +371,16 @@ function restoreWorkspaceInvoiceTemplate(db, storageKey, template) {
     ON CONFLICT(storage_key) DO UPDATE SET payload=excluded.payload`).run(storageKey, JSON.stringify(branding));
 }
 
-function saveInvoiceBranding(db, storageKey, input) {
+function sanitizeBrandingFields(db, storageKey, input, current = {}) {
   const details = {};
-  const current = invoiceBranding(db, storageKey);
-  if (typeof input.voice_product_names === 'boolean') details.voice_product_names = input.voice_product_names;
-  else if (typeof current.voice_product_names === 'boolean') details.voice_product_names = current.voice_product_names;
   if (Object.hasOwn(input, 'template')) details.template = chosenInvoiceTemplate(input.template);
   else if (current.template) details.template = current.template;
   for (const key of ['name', 'tagline', 'phone', 'website', 'address', 'tax_id', 'reg_no', 'bank_name', 'account_name', 'footer']) {
     const value = typeof input[key] === 'string' ? input[key].trim().slice(0, 1000) : '';
     if (value) details[key] = value;
   }
+  const customerCategory = typeof input.customer_category === 'string' ? input.customer_category.trim().slice(0, 80) : '';
+  if (customerCategory) details.customer_category = customerCategory;
   const postalCode = String(input.postal_code || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
     .replace(/[\s-]/g, '');
   if (postalCode && !/^\d{10}$/.test(postalCode)) invalid('invalid_invoice_postal_code');
@@ -361,16 +399,90 @@ function saveInvoiceBranding(db, storageKey, input) {
   details.show_account = input.show_account === true;
   details.show_card = input.show_card === true;
   details.show_iban = input.show_iban === true;
-  if (!input.remove_logo) details.logo_hash = current.logo_hash;
+  if (!input.remove_logo) {
+    const keepHash = typeof input.copy_logo_hash === 'string' && input.copy_logo_hash
+      ? input.copy_logo_hash
+      : current.logo_hash;
+    if (keepHash) {
+      const exists = db.prepare('SELECT 1 FROM workspace_invoice_logos WHERE storage_key=? AND hash=?').get(storageKey, keepHash);
+      if (exists) details.logo_hash = keepHash;
+    }
+  }
   if (input.logo) {
     if (typeof input.logo !== 'string' || input.logo.length > 200000 ||
         !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(input.logo)) invalid('invalid_invoice_logo');
     details.logo_hash = createHash('sha256').update(input.logo).digest('hex');
     db.prepare('INSERT OR IGNORE INTO workspace_invoice_logos VALUES (?,?,?)').run(storageKey, details.logo_hash, input.logo);
   }
+  return details;
+}
+
+function saveInvoiceBranding(db, storageKey, input) {
+  const current = invoiceBranding(db, storageKey);
+  const profileId = typeof input.profile_id === 'string' ? input.profile_id.trim() : '';
+  const profileLabel = typeof input.profile_label === 'string' ? input.profile_label.trim().slice(0, 60) : '';
+  const existingProfiles = Array.isArray(current.profiles) ? current.profiles.filter(p => p && p.id && p.id !== 'default') : [];
+
+  if (profileId && profileId !== 'default') {
+    if (!profileLabel) invalid('invalid_invoice_profile_label');
+    const isNew = profileId === '__new__';
+    const prev = isNew ? {} : existingProfiles.find(p => String(p.id) === profileId);
+    if (!isNew && !prev) invalid('invalid_invoice_profile');
+    if (isNew && existingProfiles.length >= 10) invalid('too_many_invoice_profiles');
+    const id = isNew ? 'p_' + randomUUID().replace(/-/g, '').slice(0, 10) : String(prev.id);
+    const fields = sanitizeBrandingFields(db, storageKey, input, prev);
+    const savedProfile = { id, label: profileLabel, ...fields };
+    const nextProfiles = isNew
+      ? [...existingProfiles, savedProfile]
+      : existingProfiles.map(p => (String(p.id) === id ? savedProfile : p));
+    const updated = { ...current, profiles: nextProfiles };
+    db.prepare(`INSERT INTO workspace_invoice_branding VALUES (?,?)
+      ON CONFLICT(storage_key) DO UPDATE SET payload=excluded.payload`).run(storageKey, JSON.stringify(updated));
+    return { branding: updated, profile: savedProfile };
+  }
+
+  const details = sanitizeBrandingFields(db, storageKey, input, current);
+  if (typeof input.voice_product_names === 'boolean') details.voice_product_names = input.voice_product_names;
+  else if (typeof current.voice_product_names === 'boolean') details.voice_product_names = current.voice_product_names;
+  if (profileLabel) details.profile_label = profileLabel;
+  if (existingProfiles.length) details.profiles = existingProfiles;
   db.prepare(`INSERT INTO workspace_invoice_branding VALUES (?,?)
     ON CONFLICT(storage_key) DO UPDATE SET payload=excluded.payload`).run(storageKey, JSON.stringify(details));
-  return details;
+  return { branding: details, profile: listInvoiceProfiles(details)[0] };
+}
+
+function deleteInvoiceProfile(db, storageKey, profileId) {
+  const id = typeof profileId === 'string' ? profileId.trim() : '';
+  if (!id || id === 'default') invalid('invalid_invoice_profile');
+  const current = invoiceBranding(db, storageKey);
+  const existingProfiles = Array.isArray(current.profiles) ? current.profiles : [];
+  if (!existingProfiles.some(p => p && String(p.id) === id)) invalid('invalid_invoice_profile');
+  const nextProfiles = existingProfiles.filter(p => p && String(p.id) !== id);
+  const updated = { ...current };
+  if (nextProfiles.length) updated.profiles = nextProfiles;
+  else delete updated.profiles;
+  db.prepare(`INSERT INTO workspace_invoice_branding VALUES (?,?)
+    ON CONFLICT(storage_key) DO UPDATE SET payload=excluded.payload`).run(storageKey, JSON.stringify(updated));
+  return updated;
+}
+
+function resolveInvoiceProfileBranding(db, storageKey, profileId) {
+  const root = invoiceBranding(db, storageKey);
+  const id = typeof profileId === 'string' ? profileId.trim() : '';
+  if (id && id !== 'default' && Array.isArray(root.profiles)) {
+    const found = root.profiles.find(p => p && String(p.id) === id);
+    if (found) {
+      const snap = _brandingProfileFields(found);
+      delete snap.id;
+      delete snap.label;
+      delete snap.customer_category;
+      return { branding: snap, profile_id: String(found.id), profile_label: String(found.label || '') };
+    }
+  }
+  const snap = _brandingProfileFields(root);
+  delete snap.profile_label;
+  delete snap.customer_category;
+  return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
 function transactInvoice(db, storageKey, actorId, action, input, { recordStock = false } = {}) {
@@ -380,10 +492,16 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
     if (!data?.meta?.modules?.invoices) invalid('invoice_module_disabled', 403);
     if (action === 'branding') {
       const branding = invoiceBranding(db, storageKey);
-      const logo = branding.logo_hash
-        ? db.prepare('SELECT image FROM workspace_invoice_logos WHERE storage_key=? AND hash=?').get(storageKey, branding.logo_hash)?.image || ''
-        : '';
-      return { branding, logo, next: invoiceNextNumbers(db, storageKey, data.invoices) };
+      const profiles = listInvoiceProfiles(branding);
+      const logos = collectProfileLogos(db, storageKey, profiles);
+      const logo = branding.logo_hash ? (logos[branding.logo_hash] || '') : '';
+      return { branding, logo, profiles, logos, next: invoiceNextNumbers(db, storageKey, data.invoices) };
+    }
+    if (action === 'profiles') {
+      const profiles = listInvoiceProfiles(invoiceBranding(db, storageKey)).map(({ id, label, customer_category }) => ({
+        id, label, customer_category,
+      }));
+      return { profiles };
     }
     if (action === 'set-next-number') {
       const { kind, number } = input;
@@ -393,7 +511,18 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
         ON CONFLICT(storage_key, kind) DO UPDATE SET number=excluded.number`).run(storageKey, kind, number - 1);
       return { next: invoiceNextNumbers(db, storageKey, data.invoices) };
     }
-    if (action === 'save-branding') return { branding: saveInvoiceBranding(db, storageKey, input) };
+    if (action === 'save-branding') {
+      const { branding, profile } = saveInvoiceBranding(db, storageKey, input);
+      const profiles = listInvoiceProfiles(branding);
+      const logos = collectProfileLogos(db, storageKey, profiles);
+      return { branding, profile, profiles, logos };
+    }
+    if (action === 'delete-profile') {
+      const branding = deleteInvoiceProfile(db, storageKey, input.profile_id);
+      const profiles = listInvoiceProfiles(branding);
+      const logos = collectProfileLogos(db, storageKey, profiles);
+      return { branding, profiles, logos };
+    }
     data.invoices ||= [];
     const existing = data.invoices.find(row => sameId(row.id, input.id));
     if (action === 'logo') {
@@ -483,12 +612,12 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       INSERT INTO workspace_invoice_counters (storage_key, kind, number) VALUES (?, ?, 1)
       ON CONFLICT(storage_key, kind) DO UPDATE SET number = number + 1 RETURNING number
     `).get(storageKey, action);
-    const branding = { ...invoiceBranding(db, storageKey) };
-    delete branding.voice_product_names;
+    const resolved = resolveInvoiceProfileBranding(db, storageKey, input.profile_id);
     const invoice = {
       id: input.id, type: 'sale', status: action, number, student_id: customer.id,
       customer_name: [customer.name, customer.lname].filter(Boolean).join(' '),
-      branding,
+      branding: resolved.branding,
+      ...(resolved.profile_id !== 'default' ? { profile_id: resolved.profile_id, profile_label: resolved.profile_label } : {}),
       date_jalali, due_date_jalali, currency, ...totals, package_ids: [],
       internal_note: String(input.internal_note || '').slice(0, 4000),
       description: String(input.description || '').slice(0, 4000),
