@@ -627,22 +627,52 @@ function computePushDueIndex(accountId, userData, now, deliveredKeys, options = 
     }
   }
 
+  const findChequePartyName = (r) => {
+    if (r.cheque_collection === 'expenses' || r.cheque_collection === 'supplier_payments') {
+      return personNameFrom(userData?.suppliers, r.student_id)
+        || personNameFrom(userData?.students, r.student_id);
+    }
+    return personNameFrom(userData?.students, r.student_id)
+      || personNameFrom(userData?.suppliers, r.student_id);
+  };
+
   for (const r of (userData?.reminders || [])) {
     if (r.done) continue;
     if (r.source !== 'cheque_due' && (!isPaymentReminder(r) || reminderPausedByArchive(r, userData))) continue;
     const key = `financial:${accountId}:${r.id}:${r.due_date_jalali}`;
-    if (delivered.has(key)) continue;
-    const dueMs = dailyFireMs(r.due_date_jalali, iranToday);
-    nextDailyMs = takeMin(nextDailyMs, dueMs);
-    pushItem(items, key, 'financial-reminder', dueMs, {
-      title: r.title,
-      due_date_jalali: r.due_date_jalali,
-      amount: r.amount,
-      note: r.note || '',
-      reminderId: r.id,
-      personName: personNameFrom(userData?.students, r.student_id),
-      currency: String(r.currency || userData?.meta?.mainCurrency || '').trim() || 'تومان',
-    });
+    if (!delivered.has(key)) {
+      const dueMs = dailyFireMs(r.due_date_jalali, iranToday);
+      nextDailyMs = takeMin(nextDailyMs, dueMs);
+      pushItem(items, key, 'financial-reminder', dueMs, {
+        title: r.title,
+        due_date_jalali: r.due_date_jalali,
+        amount: r.amount,
+        note: r.note || '',
+        reminderId: r.id,
+        personName: findChequePartyName(r),
+        currency: String(r.currency || userData?.meta?.mainCurrency || '').trim() || 'تومان',
+      });
+    }
+    // یادآوری دوم حتمی در صبح خودِ روز سررسید چک (اگر یادآور اول برای چند روز قبل تنظیم شده باشد)
+    if (r.source === 'cheque_due' && r.cheque_due_jalali && r.cheque_due_jalali !== r.due_date_jalali) {
+      const dueDayKey = `cheque-due-day:${accountId}:${r.id}:${r.cheque_due_jalali}`;
+      if (!delivered.has(dueDayKey)) {
+        const dueDayMs = dailyFireMs(r.cheque_due_jalali, iranToday);
+        nextDailyMs = takeMin(nextDailyMs, dueDayMs);
+        const isOutgoing = r.cheque_collection === 'expenses' || r.cheque_collection === 'supplier_payments';
+        const baseTitle = isOutgoing ? '⚠️ سررسید امروز: چک پرداختی' : '🔔 سررسید امروز: چک دریافتی';
+        const extraWarn = r.cheque_sayad_pending ? ' · ⚠️ صیاد تأیید نشده' : '';
+        pushItem(items, dueDayKey, 'financial-reminder', dueDayMs, {
+          title: baseTitle,
+          due_date_jalali: r.cheque_due_jalali,
+          amount: r.amount,
+          note: (r.note || '') + extraWarn,
+          reminderId: r.id,
+          personName: findChequePartyName(r),
+          currency: String(r.currency || userData?.meta?.mainCurrency || '').trim() || 'تومان',
+        });
+      }
+    }
   }
   for (const r of (userData?.staff_reminders || [])) {
     if (r.done) continue;

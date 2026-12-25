@@ -434,10 +434,32 @@ function _chequeQueueKpiHtml(rows, money) {
   </div>`;
 }
 
+function openChequeCustomerReminder(paymentId) {
+  const p = (_db?.payments || []).find(row => Number(row.id) === Number(paymentId));
+  if (!p?.cheque || !p.student_id) { showToast('چک یا مشتری پیدا نشد', 'error'); return; }
+  const stu = (_db?.students || []).find(row => Number(row.id) === Number(p.student_id));
+  const name = [stu?.name, stu?.lname].filter(Boolean).join(' ').trim() || 'مشتری';
+  const cur = _moneyCurrency(p.currency || _mainCurrency());
+  const due = fa(DateService.disp(p.cheque.due) || p.cheque.due || '');
+  const sign = typeof _receiptMessageSign === 'function' ? _receiptMessageSign() : '';
+  const lines = [
+    `سلام ${name} عزیز`,
+    `یادآوری سررسید چک شما به مبلغ ${fmt(p.cheque.amount)} ${cur}`,
+    `تاریخ سررسید: ${due}${p.cheque.sayad_id ? ` · شناسه صیادی: ${fa(p.cheque.sayad_id)}` : ''}`,
+    'لطفاً جهت جلوگیری از برگشت چک، موجودی حساب را بررسی فرمایید.',
+    `ممنون از همراهی شما${sign ? ` — ${sign}` : ''}`,
+  ];
+  if (typeof openCustomerMessageModal === 'function') {
+    openCustomerMessageModal(p.student_id, '', lines.join('\n'));
+  }
+}
+
 function chequeQueueActionHtml(row, supplierAccess) {
   const id = Number(row.record.id);
   const quickClear = row.pending && canQuickClearCheque(row, supplierAccess)
     ? `<button type="button" class="btn btn-sm cheque-quick-clear is-primary" onclick="quickClearCheque('${row.direction}', ${id})">✓ پاس شد</button>` : '';
+  const remindCustomer = row.pending && row.direction === 'in' && !row.handedOff && row.record.student_id && typeof openCustomerMessageModal === 'function'
+    ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openChequeCustomerReminder(${id})">💬 یادآوری به مشتری</button>` : '';
   if (row.handedOff) {
     if (!supplierAccess) return '';
     const action = row.handoffStatus === 'pending' ? 'پیگیری تأیید'
@@ -449,13 +471,13 @@ function chequeQueueActionHtml(row, supplierAccess) {
   const handoff = row.pending && supplierAccess && row.direction === 'in'
     ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">واگذاری</button>` : '';
   if (row.awaitingSayad) {
-    return `${quickClear}<button type="button" class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>
+    return `${quickClear}<button type="button" class="btn btn-ghost btn-sm" onclick="${edit}">ثبت وضعیت</button>${remindCustomer}
       <a class="btn btn-ghost btn-sm cheque-sayad-ext" href="https://cbi.ir/EstelamPichak/22036.aspx" target="_blank" rel="noopener noreferrer">استعلام صیاد ↗</a>${handoff}`;
   }
   const action = row.pending ? 'ثبت وضعیت' : 'جزئیات چک';
   const history = row.handoffStatus === 'cancelled' && supplierAccess
     ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openChequeHandoff(${id})">سابقه واگذاری</button>` : '';
-  return `${quickClear}<button type="button" class="btn btn-ghost btn-sm" onclick="${edit}">${action}</button>${history || handoff}`;
+  return `${quickClear}<button type="button" class="btn btn-ghost btn-sm" onclick="${edit}">${action}</button>${remindCustomer}${history || handoff}`;
 }
 
 function canSeeChequeSuppliers() {
@@ -469,6 +491,39 @@ function canWriteChequeSuppliers() {
 function canQuickClearCheque(row, supplierAccess) {
   if ((row.direction === 'out' || row.handedOff) && (!supplierAccess || _isTeamGuest())) return false;
   return row.direction === 'out' || _teamPerm('payments');
+}
+
+let _quickClearModalResolve = null;
+
+function _resolveQuickClearModal(confirmed) {
+  const resolve = _quickClearModalResolve;
+  _quickClearModalResolve = null;
+  const accountId = confirmed ? (document.getElementById('qc-account')?.value || '') : '';
+  closeModal();
+  if (typeof resolve === 'function') resolve({ ok: !!confirmed, accountId });
+}
+
+function _promptQuickClearChequeAccount({ message, direction, currency }) {
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function'
+    ? _pickDefaultFinancialAccountId('چک', currency)
+    : '';
+  const accLabel = direction === 'out' ? 'برداشت از حساب مالی' : 'واریز به حساب مالی';
+  return new Promise(resolve => {
+    _quickClearModalResolve = resolve;
+    openModal('تأیید وصول چک', `
+      <div class="form-grid">
+        <p class="form-group full">${escapeHtml(message)}</p>
+        <div class="form-group full">
+          <label class="form-label" for="qc-account">${accLabel}</label>
+          <select class="form-select" id="qc-account">${financialAccountOptionsHtml(defaultAccountId)}</select>
+          <span class="tp-field-hint">این چک هنوز به حسابی وصل نیست؛ با انتخاب حساب، موجودی آن خودکار به‌روز می‌شود.</span>
+        </div>
+      </div>
+    `, [
+      { label: '✓ ثبت وصول', cls: 'btn-primary', action: '_resolveQuickClearModal(true)' },
+      { label: 'انصراف', cls: 'btn-ghost', action: '_resolveQuickClearModal(false)' },
+    ]);
+  });
 }
 
 async function quickClearCheque(direction, id) {
@@ -486,9 +541,17 @@ async function quickClearCheque(direction, id) {
   const original = signature(row, handoff);
   const party = [row.customer, row.supplier].filter(Boolean).join(' ← ') || 'طرف حساب چک';
   const amountLabel = _teamCanSeeFinanceAmounts() ? ` به مبلغ ${_moneyLabel(amount, record.currency)}` : '';
-  if (!await tpConfirm(`وصول چک ${party}${amountLabel} در تاریخ ${DateService.disp(today)} ثبت شود؟`, {
-    title: 'تأیید وصول چک', okText: 'ثبت وصول',
-  })) return;
+  const confirmMsg = `وصول چک ${party}${amountLabel} در تاریخ ${DateService.disp(today)} ثبت شود؟`;
+  const hasActiveAccounts = ((_db.financial_accounts || []).some(a => a && !a.archived));
+  const needsAccountPrompt = !row.handedOff && !record.account_id && hasActiveAccounts && typeof openModal === 'function' && typeof financialAccountOptionsHtml === 'function';
+  let chosenAccountId = null;
+  if (needsAccountPrompt) {
+    const picked = await _promptQuickClearChequeAccount({ message: confirmMsg, direction, currency: record.currency });
+    if (!picked?.ok) return;
+    chosenAccountId = picked.accountId ? String(picked.accountId) : null;
+  } else {
+    if (!await tpConfirm(confirmMsg, { title: 'تأیید وصول چک', okText: 'ثبت وصول' })) return;
+  }
 
   if (workspace !== window._activeDBKey) return;
   const current = find();
@@ -507,10 +570,14 @@ async function quickClearCheque(direction, id) {
         'cleared', today, linked.description || '', latest.cheque.remind_days);
     } else if (direction === 'out') {
       _syncSupplierPaymentExpense({ ...latest, id: latest.supplier_payment_id || latest.id, expense_id: latest.id,
+        ...(chosenAccountId ? { account_id: chosenAccountId } : {}),
         amount, cheque, date_jalali: today, note: latest.description });
       _save(true, { urgent: true });
     } else {
-      await window.api.payments.update({ id: latest.id, amount, date: today, cheque });
+      await window.api.payments.update({
+        id: latest.id, amount, date: today, cheque,
+        ...(chosenAccountId ? { account_id: chosenAccountId } : {}),
+      });
     }
   } catch (error) {
     showToast(error.message, 'error');
@@ -615,7 +682,8 @@ function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueu
     return `<article class="cheque-queue-row">
       <div><strong>${party || 'طرف حساب'}</strong><span class="cheque-queue-meta">${kind}${sayadHtml ? ` · ${sayadHtml}` : ''}</span></div>
       <div>${money ? `<span class="receipt-${_receiptState(row.record)}">${_moneyLabel(cheque.amount, row.record.currency)}</span>` : ''}
-        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(row.due) || '—')}${row.pending && row.due && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span></div>
+        <span class="cheque-queue-meta">سررسید ${escapeHtml(_invoiceDisplayDate(row.due) || '—')}${row.pending && row.due && Number.isFinite(row.days) ? ` · <span class="receipt-${_reminderWhen(row.days).state}">${_reminderWhen(row.days).label}</span>` : ''}</span>
+        ${row.pending ? `<span class="cheque-queue-meta">${[0, 1, 3, 7].includes(cheque.remind_days) ? (cheque.remind_days === 0 ? '🔔 یادآور روز سررسید' : `🔔 یادآور ${fa(cheque.remind_days)} روز قبل + روز سررسید`) : '🔕 بدون یادآور'}</span>` : ''}</div>
       <div>${_chequeRowBadgesHtml(row)}${chequeQueueUrgentSayad(row)
         ? `<span class="cheque-sayad-urgent">${t('⚠️ صیاد نزدیک سررسید', '⚠️ Sayad action due soon')}</span>` : ''}</div>
       <div class="cheque-bank-actions">${chequeQueueActionHtml(row, supplierAccess)}</div>
@@ -3843,9 +3911,15 @@ function invoiceListHtml(search = '', packages = []) {
 function reminderViewTabsHtml(view) {
   const t = _invoiceText;
   if (!_teamPerm('payments')) return `<span class="title">${t('یادآوری‌ها', 'Reminders')}</span>`;
+  let urgentCheques = 0;
+  try {
+    const rows = chequeQueueRows(_db.payments || [], canSeeChequeSuppliers() ? (_db.expenses || []) : [], _db.students || []);
+    urgentCheques = rows.filter(r => r.pending && Number.isFinite(r.days) && r.days <= 3).length;
+  } catch {}
+  const chequeBadge = urgentCheques > 0 ? ` <span class="cheque-tab-badge">${fa(urgentCheques)}</span>` : '';
   const tab = (id, label) => `<button class="${view === id ? 'active' : ''}" role="tab" aria-selected="${view === id}" onclick="_tpPaymentsTab('${id}')">${label}</button>`;
   return `<div class="payments-segmented" role="tablist" aria-label="${t('بخش‌های یادآوری', 'Reminder views')}">
-    ${tab('reminders', t('یادآوری‌ها', 'Reminders'))}${tab('cheques', t('چک‌ها', 'Cheques'))}</div>`;
+    ${tab('reminders', t('یادآوری‌ها', 'Reminders'))}${tab('cheques', t('چک‌ها', 'Cheques') + chequeBadge)}</div>`;
 }
 
 // A small, client-side drill-down filter for the income tables.  Keeping it
