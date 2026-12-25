@@ -10002,6 +10002,15 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .crm-save-phone-check { margin-block-start: .35rem; color: var(--green, #3ecf8e); font-size: .78rem; }
 .crm-save-phone-check[hidden] { display: none !important; }
 .crm-receipt-card-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
+.crm-channel-bar { display: grid; grid-template-columns: 1fr 1fr minmax(120px, 1.15fr); gap: .45rem; align-items: stretch; }
+.crm-ch-pill { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; padding-block: .48rem; padding-inline: .7rem; border-radius: 9px; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); font-family: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.crm-ch-pill:hover { border-color: var(--accent2); color: var(--text); }
+.crm-ch-pill.active { background: rgba(124, 106, 247, .16); border-color: var(--accent); color: var(--text); font-weight: 700; }
+.crm-ch-select { min-block-size: 2.25rem; font-size: .8rem; padding-block: .35rem; padding-inline: .55rem; }
+.crm-ch-select.is-active { border-color: var(--accent); background: rgba(124, 106, 247, .12); color: var(--text); font-weight: 700; }
+.modal-actions:has(.crm-confirm-send-btn) { gap: .5rem; align-items: center; }
+.modal-actions .crm-confirm-send-btn { flex: 0 0 auto; font-weight: 700; }
+@media (max-width: 480px) { .crm-channel-bar { grid-template-columns: 1fr 1fr; } .crm-ch-select { grid-column: 1 / -1; } }
 .crm-send-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
 .crm-send-wa { background: #16a34a; border-color: #16a34a; color: #fff; }
 .crm-send-wa:hover { background: #15803d; border-color: #15803d; }
