@@ -3109,6 +3109,89 @@ function salesRecordButtonsHtml() {
   </div>`;
 }
 
+// Sales and receipts of the current month and what customers owe now. Each figure is worked out
+// the way its own list does it, so tapping one opens a list with the same total.
+function salesSummaryFigures() {
+  const month = DateService.currentMonth();
+  const inMonth = date => {
+    const at = DateService.monthOf(date || '');
+    return !!at && at.y === month.y && at.m === month.m;
+  };
+  const figures = { sales: new Map(), receipts: new Map(), debt: new Map() };
+  const add = (map, currency, amount) => {
+    const key = _moneyCurrency(currency);
+    if (amount) map.set(key, (map.get(key) || 0) + amount);
+  };
+  for (const row of _db.packages || []) {
+    if (inMonth(row.start_date)) add(figures.sales, row.currency, (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0));
+  }
+  for (const row of _db.payments || []) {
+    if (_receiptState(row) === 'settled' && inMonth(row.date_jalali)) add(figures.receipts, row.currency, Number(row.amount) || 0);
+  }
+  for (const customer of _studentsForFinance()) {
+    for (const { currency, balance } of [{ currency: _mainCurrency(), balance: customer.balance }, ...(customer.fxBooks || [])]) {
+      add(figures.debt, currency, Math.max(0, Number(balance) || 0));
+    }
+  }
+  return figures;
+}
+
+function salesSummaryInnerHtml(figures) {
+  const t = _invoiceText;
+  const main = _mainCurrency();
+  const cell = (target, label, sums, cls) => {
+    const other = sums ? [...sums].filter(([currency]) => currency !== main).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') : '';
+    return `<button type="button" class="sales-summary-item ${cls}" onclick="openSalesSummary('${target}')">
+      <span>${label}</span><strong>${sums ? `${fmt(sums.get(main) || 0)} <small>${_curShort()}</small>` : '…'}</strong>${other ? `<small>+ ${other}</small>` : ''}</button>`;
+  };
+  return cell('sales', t('فروش این ماه', 'Sales this month'), figures?.sales, '') +
+    cell('receipts', t('دریافت این ماه', 'Received this month'), figures?.receipts, 'is-received') +
+    cell('debt', t('کل طلب', 'Owed to you'), figures?.debt, 'is-owed');
+}
+
+// The balances tab opens with its own totals, so the strip is left out there.
+function salesSummaryHtml(tab) {
+  if (tab === 'families' || !_teamPerm('payments')) return '';
+  const last = window._salesSummary;
+  return `<div class="sales-summary" id="sales-summary" role="group" aria-label="${_invoiceText('خلاصه فروش و دریافت', 'Sales summary')}">${
+    last && last.workspace === window._activeDBKey ? last.html : salesSummaryInnerHtml(null)}</div>`;
+}
+
+// Runs after the list is on screen. No figure is shown until all of its rows are on this device.
+async function _fillSalesSummary() {
+  if (!document.getElementById('sales-summary')) return;
+  const keys = ['students', 'packages', 'payments'];
+  const workspace = window._activeDBKey;
+  const paint = () => {
+    const box = document.getElementById('sales-summary');
+    if (!box || workspace !== window._activeDBKey) return;
+    const html = salesSummaryInnerHtml(salesSummaryFigures());
+    window._salesSummary = { workspace, html };
+    if (box.innerHTML !== html) box.innerHTML = html;
+  };
+  const fresh = () => keys.every(key => _businessPartCompleteAndFresh(key));
+  if (fresh()) return paint();
+  if (_tpLocalPartsWhole(keys)) paint();
+  try { await _ensureCompleteBusinessParts(keys); } catch (e) { return; }
+  if (fresh() || _tpLocalPartsWhole(keys)) paint();
+}
+
+function openSalesSummary(target) {
+  document.querySelectorAll('#tp-page-search input, #content .income-inline-search input').forEach(input => { input.value = ''; });
+  if (target === 'debt') {
+    stuChip = 'debt';
+    stuSort = 'debt';
+    _paymentsTab = 'families';
+  } else {
+    _paymentsTab = target === 'sales' ? 'purchases' : 'payments';
+    _incomeQuickFilters[_paymentsTab] = null;
+    if (target === 'receipts') window._receiptFilter = 'all';
+    window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: '', range: 'this_month' };
+  }
+  _paymentsListRenderKey = '';
+  return renderPayments('');
+}
+
 function accountCustomerTabsHtml(tab, search = '') {
   const remindersActive = tab === 'reminders' || tab === 'cheques';
   return `
@@ -3120,7 +3203,7 @@ function accountCustomerTabsHtml(tab, search = '') {
         <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
       </div>
       ${salesRecordButtonsHtml()}
-    </div>`;
+    </div>${salesSummaryHtml(tab)}`;
 }
 
 const _salesRanges = () => [['all', _invoiceText('همه تاریخ‌ها', 'All dates')], ['this_month', _invoiceText('این ماه', 'This month')],
@@ -4066,6 +4149,7 @@ async function renderPayments(search = '') {
   } else {
     await renderReminders(search, true, accountCustomerTabsHtml(tab, search));
   }
+  void _fillSalesSummary();
 
   if (search || reminderSearchFocused) {
     requestAnimationFrame(() => {

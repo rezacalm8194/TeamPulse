@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp4e5fb85633';
+const TP_ASSET_V = 'tp7cf152465f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpa5191d35a0','app-guide.js':'tp4f9a64064e','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc52329a9c0','i18n-en.js':'tp26701bc91e','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpac20c440e5','app-guide.js':'tpee404e763a','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpeceff60e94','i18n-en.js':'tp12519939cf','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -41112,6 +41112,8 @@ const _TP_SHORTCUTS_KEY = 'tp_shortcuts_v1';
 const _TP_SHORTCUT_DEFS = [
   { id: 'barcode', group: 'فروش و انبار', label: '📷 اسکن بارکد فروش / کالا', desc: 'در فاکتور و خرید به همان فرم اضافه می‌کند؛ جای دیگر فاکتور جدید + بارکد باز می‌کند', combo: { alt: true, code: 'KeyB' } },
   { id: 'invoice', group: 'فروش و انبار', label: '🧾 فاکتور فروش جدید', desc: 'باز کردن مستقیم فرم فاکتور فروش جدید', combo: { alt: true, code: 'KeyF' } },
+  { id: 'sale', group: 'فروش و انبار', label: '🛒 ثبت فروش تکی', desc: 'باز کردن فرم فروش جدید', combo: { alt: true, code: 'KeyN' } },
+  { id: 'receipt', group: 'فروش و انبار', label: '💳 ثبت دریافت جدید', desc: 'باز کردن فرم دریافت از مشتری', combo: { alt: true, code: 'KeyR' } },
   { id: 'purchase', group: 'فروش و انبار', label: '🛍 ثبت خرید از تأمین‌کننده', desc: 'باز کردن فرم ثبت خرید کالا', combo: { alt: true, code: 'KeyP' } },
   { id: 'expense', group: 'فروش و انبار', label: '💸 ثبت هزینه جدید', desc: 'باز کردن فرم ثبت هزینه', combo: { alt: true, code: 'KeyE' } },
   { id: 'inventory', group: 'فروش و انبار', label: '🏬 رفتن به کالاها و انبار', desc: 'باز کردن بخش تأمین و خدمات / انبار', combo: { alt: true, code: 'KeyS' } },
@@ -41230,6 +41232,12 @@ async function _runShortcutAction(id) {
   }
   if (id === 'invoice') {
     if (typeof openInvoiceForm === 'function') void openInvoiceForm();
+    return;
+  }
+  if (id === 'sale' || id === 'receipt') {
+    if (!_teamPerm('payments')) return;
+    if (id === 'sale') void openGeneralPurchaseModal();
+    else void openGeneralPaymentModal();
     return;
   }
   if (id === 'purchase') {
