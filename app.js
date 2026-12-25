@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp1ffbd611ce';
+const TP_ASSET_V = 'tp5a27be7466';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tpc85cc9e7d5','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpd8a8d591d1','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tp41b2b93724','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpe6b48ce14c','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -556,14 +556,19 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
     <select class="form-select" id="${id + key}"${key === 'status' ? ` onchange="onChequeStatusChange('${prefix}')"` : ''}>
       ${values.map((name, index) => `<option value="${index}" ${String(index) === String(cheque?.[key]) ? 'selected' : ''}>${name}</option>`).join('')}
     </select></div>`;
-  const field = (key, label) => `<div class="form-group">
-        <label class="form-label" for="${id + key}">${label}</label>
-        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? `inputmode="numeric" dir="ltr" aria-describedby="${id + key}-count" oninput="updateSayadCounter(this)"` : ''}
+  const field = (key, label) => key === 'sayad_id'
+    ? `<div class="form-group full cheque-sayad-group">
+        <div class="tp-label-row"><label class="form-label" for="${id + key}">${label}</label><span class="sayad-count ${sayadCount.cls}" id="${id + key}-count">${sayadCount.text}</span></div>
+        <input class="form-input" id="${id + key}" maxlength="160" inputmode="numeric" dir="ltr" placeholder="۱۶ رقم شناسه صیادی روی برگ چک" aria-describedby="${id + key}-count" oninput="updateSayadCounter(this)"
           value="${escapeHtml(cheque?.[key] || '')}">
-        ${key === 'sayad_id' ? `<span class="sayad-count ${sayadCount.cls}" id="${id + key}-count">${sayadCount.text}</span>` : ''}
+      </div>`
+    : `<div class="form-group">
+        <label class="form-label" for="${id + key}">${label}</label>
+        <input class="form-input" id="${id + key}" maxlength="160"
+          value="${escapeHtml(cheque?.[key] || '')}">
       </div>`;
   const fastFillHtml = `<div class="form-group full cheque-fast-fill-bar">
-    <span class="cheque-fast-fill-label">پر کردن سریع چک:</span>
+    <span class="cheque-fast-fill-label">⚡ پر کردن سریع چک</span>
     <button type="button" class="btn btn-ghost btn-sm" onclick="fillChequeFromPhoto('${prefix}')">📷 از عکس چک (AI)</button>
     <button type="button" class="btn btn-ghost btn-sm" id="${id}voice-btn" onclick="fillChequeFromVoice('${prefix}', this)">🎤 با ویس</button>
     <span class="cheque-fast-status" id="${id}fast-status" hidden></span>
@@ -575,13 +580,14 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
       ${/* چک تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
         chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && (isNew || outgoing) ? 3 : cheque?.remind_days)}
       ${field('sayad_id', CHEQUE_FIELDS.sayad_id)}
-      <div class="form-group full">
+      <details class="form-group full cheque-details">
+        <summary>راهنما و استعلام صیاد ↗</summary>
         <p class="tp-field-hint">${outgoing
           ? 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک بانک صادرکننده، چک را به نام تأمین‌کننده ثبت کن. تأمین‌کننده آن را در صیاد تأیید می‌کند.'
           : 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک، ثبت چک به نام خودت را بررسی کن. پس از تطبیق مبلغ، سررسید و ذی‌نفع با برگ چک، آن را تأیید یا رد کن.'}</p>
         <div class="cheque-bank-actions"><a class="btn btn-ghost btn-sm" href="${outgoing ? 'https://cbi.ir/page/20914.aspx' : 'https://cbi.ir/EstelamPichak/22036.aspx'}" target="_blank" rel="noopener noreferrer">${outgoing ? 'راهنمای رسمی ثبت چک صیادی' : 'استعلام ثبت چک به نام ذی‌نفع'} ↗</a>
         <a class="btn btn-ghost btn-sm" href="https://www.cbi.ir/EstelamSayad/19689.aspx" target="_blank" rel="noopener noreferrer">استعلام اعتبار صادرکننده ↗</a></div>
-      </div>
+      </details>
       <details class="form-group full cheque-details">
         <summary>جزئیات چک</summary>
         <div class="form-grid">
