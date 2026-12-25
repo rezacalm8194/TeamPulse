@@ -271,7 +271,7 @@ function _aiSaveSettings(button) {
   return _aiBusy(button, async () => {
     const data = await _aiRequest('/settings', 'PUT', _aiReadForm());
     _aiState = { ..._aiState, ...data };
-    _aiRenderPanel();
+    closeModal();
     showToast('تنظیمات هوش مصنوعی ذخیره شد ✓', 'success');
   });
 }
