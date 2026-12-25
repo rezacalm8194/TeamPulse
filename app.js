@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpdb5ac832e2';
+const TP_ASSET_V = 'tpe773ba07c4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp6fe1e31def','i18n-en.js':'tp9e3e965296','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp6fe1e31def','i18n-en.js':'tp2272c1b6a0','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16329,6 +16329,14 @@ function _npClearStudent() {
   _npRenderStudentPickerResults('');
 }
 
+function _npOnStudentSearchInput(query) {
+  const hiddenEl = document.getElementById('np-student-id');
+  const clearBtn = document.getElementById('np-student-clear');
+  if (hiddenEl) hiddenEl.value = '';
+  if (clearBtn) clearBtn.hidden = true;
+  _npRenderStudentPickerResults(query);
+}
+
 function _npToggleQuickNewStudent(force) {
   const box = document.getElementById('np-quick-new-stu');
   if (!box) return;
@@ -16409,7 +16417,7 @@ async function openNewPurchase(studentId, preset = {}) {
         </div>
         <input type="hidden" id="np-student-id" value="">
         <div class="np-stu-input-wrap">
-          <input class="form-input" id="np-student-search" autocomplete="off" placeholder="جستجو با نام یا شماره موبایل..." onfocus="_npRenderStudentPickerResults(this.value)" oninput="document.getElementById('np-student-id').value='';document.getElementById('np-student-clear').hidden=true;_npRenderStudentPickerResults(this.value)">
+          <input class="form-input" id="np-student-search" autocomplete="off" placeholder="جستجو با نام یا شماره موبایل..." onfocus="_npRenderStudentPickerResults(this.value)" oninput="_npOnStudentSearchInput(this.value)">
           <button type="button" class="np-stu-clear" id="np-student-clear" hidden aria-label="پاک کردن انتخاب" onclick="_npClearStudent()">×</button>
         </div>
         <div class="np-stu-results" id="np-student-results" hidden></div>
