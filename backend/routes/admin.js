@@ -512,6 +512,7 @@ router.put('/settings', auth, adminOnly, (req, res) => {
       card_number: req.body.card_number ?? current.card_number,
       daily_cost: req.body.daily_cost ?? current.daily_cost,
       sms_cost_toman: req.body.sms_cost_toman !== undefined ? Math.max(0, Number(req.body.sms_cost_toman) || 0) : (current.sms_cost_toman ?? 250),
+      sms_sender_line: req.body.sms_sender_line !== undefined ? String(req.body.sms_sender_line || '').trim().slice(0, 40) : (current.sms_sender_line || ''),
       tutorial_video_url: req.body.tutorial_video_url ?? current.tutorial_video_url,
       bale_bot_token: incomingBot || current.bale_bot_token || '',
       bale_provider_token: incomingProvider || current.bale_provider_token || '',

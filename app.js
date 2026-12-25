@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpaa6105311d';
+const TP_ASSET_V = 'tp56d65f6818';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp69f4c27669','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp3b5060e18e','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -21935,14 +21935,14 @@ async function loadAutoMessageSettingsCard() {
       </div>
 
       <label class="crm-log-check am-master-toggle">
-        <input type="checkbox" id="am-enabled" ${cfg.enabled ? 'checked' : ''}>
+        <input type="checkbox" id="am-enabled" ${cfg.enabled ? 'checked' : ''} onchange="_syncAmCardsState()">
         <strong>فعال‌سازی ارسال خودکار پیام به مشتریان</strong>
       </label>
 
-      <div class="am-event-grid">
+      <div class="am-event-grid${cfg.enabled ? '' : ' is-disabled'}" id="am-event-grid">
         <div class="am-event-card">
           <label class="crm-log-check">
-            <input type="checkbox" id="am-purchase-on" ${cfg.on_purchase_enabled ? 'checked' : ''}>
+            <input type="checkbox" id="am-purchase-on" ${cfg.on_purchase_enabled ? 'checked' : ''} onchange="_onAmEventToggle(this)">
             <strong>🛒 بعد از ثبت خرید</strong>
           </label>
           <div class="form-grid" style="margin-top:8px">
@@ -21964,7 +21964,7 @@ async function loadAutoMessageSettingsCard() {
 
         <div class="am-event-card">
           <label class="crm-log-check">
-            <input type="checkbox" id="am-payment-on" ${cfg.on_payment_enabled ? 'checked' : ''}>
+            <input type="checkbox" id="am-payment-on" ${cfg.on_payment_enabled ? 'checked' : ''} onchange="_onAmEventToggle(this)">
             <strong>💰 بعد از ثبت دریافت</strong>
           </label>
           <div class="form-grid" style="margin-top:8px">
@@ -21999,6 +21999,20 @@ async function loadAutoMessageSettingsCard() {
     _updateAmSmsCounter('payment');
   } catch {
     box.innerHTML = '<div style="font-size:12px;color:var(--text3)">خطا در دریافت تنظیمات پیام خودکار.</div>';
+  }
+}
+
+function _syncAmCardsState() {
+  const on = !!document.getElementById('am-enabled')?.checked;
+  document.getElementById('am-event-grid')?.classList.toggle('is-disabled', !on);
+}
+function _onAmEventToggle(cb) {
+  if (cb?.checked) {
+    const master = document.getElementById('am-enabled');
+    if (master && !master.checked) {
+      master.checked = true;
+      _syncAmCardsState();
+    }
   }
 }
 
@@ -39246,6 +39260,11 @@ function _adminOpenFinance(){
           <input class="form-input amount-input" id="admin-sms-cost" type="text" inputmode="decimal" data-num value="${fmt(smsVal)}">
           <span class="tp-field-hint">بابت هر ۷۰ کاراکتر پیامک فارسی خودکار</span>
         </div>
+        <div class="form-group">
+          <label class="form-label" for="admin-sms-sender">شماره خط ارسال پیامک (کاوه‌نگار)</label>
+          <input class="form-input" id="admin-sms-sender" dir="ltr" value="${escapeHtml(settings.sms_sender_line||'')}" placeholder="مثلاً 2000660110">
+          <span class="tp-field-hint">شماره خط فعال در پنل کاوه‌نگار (بخش خطوط من)</span>
+        </div>
       </div>
     </div>
 
@@ -40057,6 +40076,7 @@ async function _saveAdminSettings() {
   const settings = {
     daily_cost: parseNum('admin-daily-cost', 1000),
     sms_cost_toman: Math.max(0, parseNum('admin-sms-cost', 250)),
+    sms_sender_line: enDigits(document.getElementById('admin-sms-sender')?.value.trim() || '').replace(/\s+/g, ''),
     card_number: enDigits(document.getElementById('admin-card')?.value.trim() || '').replace(/\D/g, ''),
     tutorial_video_url: document.getElementById('admin-video-url')?.value.trim() || currentSettings.tutorial_video_url || '',
     bale_bot_token: document.getElementById('admin-bale-bot')?.value.trim() || '',

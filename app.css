@@ -10049,7 +10049,8 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .am-pill.is-ok { border-color: rgba(62, 207, 142, .4); color: var(--green); }
 .am-pill.is-warn { border-color: rgba(251, 191, 36, .4); color: var(--amber); }
 .am-master-toggle { margin-block-end: .8rem; font-size: .88rem; color: var(--text); }
-.am-event-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .75rem; }
+.am-event-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .75rem; transition: opacity .15s; }
+.am-event-grid.is-disabled { opacity: .55; }
 .am-event-card { padding-block: .75rem; padding-inline: .85rem; border-radius: 12px; border: 1px solid var(--border2); background: var(--bg3); }
 .am-queue-wrap { margin-block-start: 1rem; padding-block-start: .75rem; border-block-start: 1px solid var(--border); }
 .am-queue-title { font-size: .8rem; font-weight: 700; color: var(--text2); margin-block-end: .5rem; }
