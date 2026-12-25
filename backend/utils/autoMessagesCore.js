@@ -116,6 +116,18 @@ function getSmsCostToman(targetDb = activeDb()) {
   return Number.isFinite(envVal) && envVal >= 0 ? envVal : DEFAULT_SMS_COST_TOMAN;
 }
 
+function getSmsSenderLine(targetDb = activeDb()) {
+  try {
+    const row = targetDb.prepare("SELECT data FROM user_data WHERE account_id='__admin_settings__'").get();
+    if (row && row.data) {
+      const parsed = JSON.parse(row.data);
+      const s = String(parsed.sms_sender_line || '').trim();
+      if (s) return s;
+    }
+  } catch {}
+  return String(process.env.KAVENEGAR_SENDER || '').trim();
+}
+
 function getWalletBalance(accountId, targetDb = activeDb()) {
   try {
     const row = targetDb.prepare('SELECT balance FROM user_wallets WHERE account_id=?').get(String(accountId));
@@ -486,7 +498,7 @@ async function deliverJob(job, options = {}) {
       try {
         await sendKavenegarSms(phone, job.message_text, {
           apiKey: options.kavenegarApiKey,
-          sender: options.kavenegarSender,
+          sender: options.kavenegarSender || getSmsSenderLine(targetDb),
           fetchImpl: options.fetchImpl,
         });
       } catch (e) {
