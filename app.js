@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp7cf152465f';
+const TP_ASSET_V = 'tp514fd57dbb';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp3bafc25e1f','app-finance.js':'tpac20c440e5','app-guide.js':'tpee404e763a','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpeceff60e94','i18n-en.js':'tp12519939cf','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp00cdf90502','app-guide.js':'tpd62c7d2360','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpfa044ce13e','i18n-en.js':'tp12519939cf','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -4871,6 +4871,44 @@ function _packageDeferPersist(src, existing) {
   }
   return { defer_until_due: true, charge_date: due || existingCharge };
 }
+// What is still owed on each sale of a customer in one currency. A receipt pays the sale or invoice
+// it was recorded for; the rest (general receipts, wallet, overpayments) pays the earliest due first.
+// The amounts left add up to the customer's own balance.
+function _saleBalances(customer, currency = _mainCurrency(), cleanDate = date => date) {
+  const credit = new Map();
+  const same = row => _moneyCurrency(row.currency) === currency;
+  let pool = currency === _mainCurrency() ? Number(customer.wallet) || 0 : 0;
+  const packages = _rowsForStudent('packages', customer.id).filter(p => _isPackageChargeable(p) && same(p))
+    .map(p => ({ p, left: Number(p.total_amount || 0) + Number(p.initial_cost || 0) }));
+  const byId = new Map(packages.map(row => [String(row.p.id), row.p]));
+  const add = (key, amount) => credit.set(key, (credit.get(key) || 0) + amount);
+  for (const payment of _rowsForStudent('payments', customer.id)) {
+    if (!same(payment)) continue;
+    const amount = Number(payment.amount) || 0;
+    const linked = byId.get(String(payment.package_id ?? ''));
+    if (linked) { add(linked.invoice_id ? `i${linked.invoice_id}` : `p${linked.id}`, amount); continue; }
+    let rest = amount;
+    if (amount > 0) for (const share of paymentAllocationParts(payment).shares) {
+      const used = Math.min(rest, share.amount);
+      add(`i${share.invoice_id}`, used);
+      rest -= used;
+    }
+    pool += rest;
+  }
+  const due = p => _packageDefersUntilDue(p) ? _packageChargeDate(p) : _packagePaymentDueDate(p);
+  const rows = packages.map(row => ({ ...row, date: cleanDate(due(row.p) || row.p.start_date || row.p.date_jalali) }))
+    .sort((x, y) => _jalaliKey(x.date) - _jalaliKey(y.date) || Number(x.p.id) - Number(y.p.id));
+  const take = (row, amount) => { const used = Math.max(0, Math.min(row.left, amount)); row.left -= used; return used; };
+  for (const row of rows) {
+    const key = row.p.invoice_id ? `i${row.p.invoice_id}` : `p${row.p.id}`;
+    const left = credit.get(key) || 0;
+    credit.set(key, left - take(row, left));
+  }
+  credit.forEach(left => { pool += left; });
+  for (const row of rows) pool -= take(row, pool);
+  return rows;
+}
+
 function _isPackageChargeable(pkg) {
   if (!_packageDefersUntilDue(pkg)) return true;
   const date = _packageChargeDate(pkg);
@@ -14582,6 +14620,10 @@ function _accountOverdueStudentIds() {
   return out;
 }
 
+// Owing in a foreign currency alone also makes someone a debtor.
+function _customerOwes(s) {
+  return s.balance > 0 || (s.fxBooks || []).some(book => Number(book.balance) > 0);
+}
 function filterAccountStudents(students, search) {
   let filtered = search
     ? students.filter(s => _tpStudentSearchMatches(s, search))
@@ -14595,12 +14637,12 @@ function filterAccountStudents(students, search) {
       filtered = filtered.filter(s => _isClientStudent(s) && (quiet.get(String(s.id)) ?? Infinity) >= stuQuietDays);
     }
   }
-  if (stuChip === 'debt') filtered = filtered.filter(s => s.balance > 0);
+  if (stuChip === 'debt') filtered = filtered.filter(_customerOwes);
   else if (stuChip === 'overdue') {
     const overdueIds = _accountOverdueStudentIds();
     filtered = filtered.filter(s => s.balance > 0 && overdueIds.has(String(s.id)));
   }
-  else if (stuChip === 'paid') filtered = filtered.filter(s => s.balance <= 0 && !s.archived);
+  else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && !s.archived);
   else if (stuChip && stuChip !== 'all') {
     const chipKey = _serviceMergeKey(stuChip);
     filtered = filtered.filter(s => uniqueDisplayPackages(s.packages || []).some(p => _serviceMergeKey(p.type_label) === chipKey));
@@ -14640,7 +14682,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
   const typeCounts = new Map();
   students.forEach(s => uniqueDisplayPackages(s.packages || []).forEach(p => { typeCounts.set(p.type_label, (typeCounts.get(p.type_label) || 0) + 1); }));
   const topTypes = [...typeCounts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([label]) => label);
-  const debtorCount = students.filter(s => s.balance > 0).length;
+  const debtorCount = students.filter(_customerOwes).length;
   const overdueIds = _accountOverdueStudentIds();
   const overdueCount = students.filter(s => s.balance > 0 && overdueIds.has(String(s.id))).length;
   const openFollowups = accountBalanceView ? 0 : _myOpenCustomerFollowupsCount(students);
@@ -14870,8 +14912,8 @@ function studentAccountOverviewHtml(students, filtered, {
   const totalPaid = totalReceivedToman != null
     ? totalReceivedToman
     : statsSource.reduce((a, s) => a + s.totalPaid, 0);
-  const debtorCount = statsSource.filter(s => s.balance > 0).length;
-  const settledCount = students.filter(s => s.balance <= 0).length;
+  const debtorCount = statsSource.filter(_customerOwes).length;
+  const settledCount = students.filter(s => !_customerOwes(s)).length;
   const fourthStat = showSessions ? `
     <div class="stat-card">
       <div class="stat-label">کل ${META.sessionPlural || 'جلسات'}</div>
@@ -16993,7 +17035,11 @@ function uniquePaymentPackageOptions(packages = []) {
 function paymentPackageOptionsHtml(packages = [], opts = {}) {
   const selectedId = opts.selectedId == null ? '__general__' : String(opts.selectedId);
   const includeNew = opts.includeNew !== false;
-  const options = uniquePaymentPackageOptions(packages)
+  // Sales of one service share a line; the sale the form was opened for must be the one behind it.
+  const chosen = packages.find(p => String(p.id) === selectedId);
+  const sameLine = p => chosen && !chosen.invoice_id && !p.invoice_id &&
+    String(p.type_id || p.type_label || p.id) === String(chosen.type_id || chosen.type_label || chosen.id);
+  const options = uniquePaymentPackageOptions(packages).map(p => sameLine(p) ? chosen : p)
     .map(p => `<option value="${p.id}" ${String(p.id) === selectedId ? 'selected' : ''}>${p.invoice_id ? _invoiceNumber(p.invoice_number) + ' · ' : ''}${escapeHtml(p.type_label || 'عمومی')}</option>`)
     .join('');
   return `<option value="__general__" ${selectedId === '__general__' ? 'selected' : ''}>پرداخت بابت مانده فعلی (بدون فروش جدید)</option>` +

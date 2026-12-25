@@ -8116,6 +8116,12 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   .sales-summary-item strong { font-size: 12.5px; }
   .sales-summary-item strong small { display: none; }
 }
+.sale-state:not(:empty) { margin-block-start: 5px; }
+.sale-receive { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 10px; border: 1px solid var(--border2); border-radius: 999px; background: var(--bg3); color: var(--amber); font-family: var(--font); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+.sale-receive.is-late { color: var(--red); }
+.sale-receive b { color: var(--accent2); font-weight: 800; }
+.sale-receive:hover, .sale-receive:focus-visible { border-color: var(--accent); }
+@media (max-width: 768px) { .sale-receive { min-height: 38px; padding: 4px 14px; font-size: 12px; } }
 .sales-record { display: flex; gap: 8px; margin-inline-start: auto; }
 .sales-record .btn { min-height: 42px; padding: 0 18px; border-radius: 12px; font-size: 13px; font-weight: 800; white-space: nowrap; justify-content: center; }
 .sales-record .receipt-add { border: 1px solid var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
