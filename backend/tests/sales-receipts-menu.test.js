@@ -116,3 +116,26 @@ test('sale and receipt have their own shortcuts and no two defaults clash', () =
   assert.ok(combos.some(([id]) => id === 'sale') && combos.some(([id]) => id === 'receipt'));
   assert.equal(new Set(combos.map(([, combo]) => combo)).size, combos.length);
 });
+
+test('finance expense nav says «هزینه و بدهی» and shows supplier debts tab only when suppliers are enabled and accessible', () => {
+  const extra = read('app-extra.js');
+  const sb = vm.createContext({
+    currentPage: 'expenses', _paymentsTab: 'purchases', _expensesMainTab: 'expenses',
+    canSup: true, supMod: true,
+    _teamCan: p => p === 'suppliers' ? sb.canSup : true,
+    _teamPerm: () => true,
+    _moduleEnabled: k => k === 'suppliers' ? sb.supMod : true,
+    document: { getElementById: () => null }, fa: String,
+  });
+  vm.runInContext(fn(app, '_canSeeSupplierDebts'), sb);
+  vm.runInContext(fn(app, '_financeNavHtml'), sb);
+  vm.runInContext(fn(extra, '_expensesMainTabsHtml'), sb);
+  assert.match(sb._financeNavHtml(), /هزینه و بدهی/);
+  assert.match(sb._expensesMainTabsHtml(2), /بدهی به تأمین‌کنندگان \(2\)/);
+  sb.supMod = false;
+  assert.doesNotMatch(sb._financeNavHtml(), /هزینه و بدهی/);
+  assert.equal(sb._expensesMainTabsHtml(2), '');
+  sb.supMod = true; sb.canSup = false;
+  assert.doesNotMatch(sb._financeNavHtml(), /هزینه و بدهی/);
+  assert.equal(sb._expensesMainTabsHtml(2), '');
+});

@@ -3134,7 +3134,183 @@ function openExpenseManager() {
   renderPage();
 }
 
+let _expensesMainTab = 'expenses';
+let _supplierDebtsFilter = 'debt';
+let _supplierDebtsQuery = '';
+
+function _setExpensesMainTab(tab) {
+  _expensesMainTab = (tab === 'debts' && typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts()) ? 'debts' : 'expenses';
+  renderExpenses();
+}
+
+function _setSupplierDebtsFilter(filter) {
+  _supplierDebtsFilter = filter === 'all' ? 'all' : 'debt';
+  renderExpenses();
+}
+
+function _setSupplierDebtsQuery(value) {
+  _supplierDebtsQuery = String(value || '');
+  renderExpenses();
+}
+
+function _openSuppliersPageFromFinance() {
+  currentPage = 'suppliers';
+  location.hash = 'suppliers';
+  renderPage();
+}
+
+async function _openSupplierPaymentFromFinance(supplierId = null, chequeOnly = false) {
+  try {
+    if (typeof openSupplierPaymentModal !== 'function' && typeof _tpEnsureChunk === 'function') {
+      await _tpEnsureChunk('app-suppliers.js');
+    }
+    if (typeof openSupplierPaymentModal === 'function') {
+      return await openSupplierPaymentModal(supplierId, null, chequeOnly);
+    }
+  } catch (e) { /* */ }
+  showToast('بخش تأمین‌کنندگان بارگذاری نشد', 'error');
+}
+
+function _expensesMainTabsHtml(debtCount = 0) {
+  if (typeof _canSeeSupplierDebts !== 'function' || !_canSeeSupplierDebts()) return '';
+  const active = _expensesMainTab === 'debts' ? 'debts' : 'expenses';
+  const badge = debtCount > 0 ? ` (${fa(debtCount)})` : '';
+  return `<div class="payments-toolbar account-tabs-toolbar">
+    <div class="payments-segmented" role="tablist" aria-label="هزینه و بدهی">
+      <button type="button" class="${active === 'expenses' ? 'active' : ''}" role="tab" aria-selected="${active === 'expenses'}" onclick="_setExpensesMainTab('expenses')">🧾 هزینه‌ها</button>
+      <button type="button" class="${active === 'debts' ? 'active' : ''}" role="tab" aria-selected="${active === 'debts'}" onclick="_setExpensesMainTab('debts')">🏭 بدهی به تأمین‌کنندگان${badge}</button>
+    </div>
+  </div>`;
+}
+
+async function _renderSupplierDebtsTab() {
+  if (typeof _ensureCompleteBusinessParts === 'function') {
+    await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
+  }
+  const canPay = typeof _teamPerm !== 'function' || _teamPerm('suppliers');
+  updateTopbarActions(`<div class="exp-topbar-actions">
+    <button type="button" class="btn btn-ghost btn-sm" onclick="_openSuppliersPageFromFinance()">🏭 تأمین و خدمات</button>
+    ${canPay ? '<button type="button" class="btn btn-primary" onclick="_openSupplierPaymentFromFinance(null, false)">+ پرداخت به تأمین‌کننده</button>' : ''}
+  </div>`);
+
+  const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];
+  const expenses = _db.expenses || [];
+  const mainCur = _mainCurrency();
+  const pendingChequesBySup = new Map();
+  let totalPendingCheques = 0;
+  let totalPendingChequeCount = 0;
+  for (const e of expenses) {
+    if (e?.source === 'supplier_payment' && !e.cheque_handoff && e.cheque && Number(e.cheque.status) === 0 && (e.currency || mainCur) === mainCur) {
+      const sid = String(e.supplier_id || '');
+      const amt = Number(e.cheque.amount || 0);
+      if (amt > 0) {
+        const cur = pendingChequesBySup.get(sid) || { amount: 0, count: 0 };
+        cur.amount += amt;
+        cur.count += 1;
+        pendingChequesBySup.set(sid, cur);
+        totalPendingCheques += amt;
+        totalPendingChequeCount += 1;
+      }
+    }
+  }
+
+  let totalDebt = 0;
+  let debtCount = 0;
+  let totalCredit = 0;
+  const enriched = allSuppliers.map(s => {
+    const bal = Number(s.balance || 0);
+    if (bal > 0) { totalDebt += bal; debtCount++; }
+    else if (bal < 0) { totalCredit += Math.abs(bal); }
+    const cq = pendingChequesBySup.get(String(s.id)) || { amount: 0, count: 0 };
+    return { s, bal, pendingCheque: cq.amount, pendingChequeCount: cq.count };
+  });
+
+  const q = _supplierDebtsQuery.trim().toLowerCase();
+  const filtered = enriched
+    .filter(item => _supplierDebtsFilter === 'all' ? (item.bal !== 0 || item.s.purchaseToman > 0 || item.pendingCheque > 0) : item.bal > 0)
+    .filter(item => {
+      if (!q) return true;
+      const blob = `${item.s.name || ''} ${item.s.lname || ''} ${item.s.organization_name || ''} ${item.s.supplier_category || ''} ${item.s.phone || ''}`.toLowerCase();
+      return blob.includes(q);
+    })
+    .sort((a, b) => b.bal - a.bal || (b.s.purchaseToman || 0) - (a.s.purchaseToman || 0));
+
+  const netDebt = Math.max(0, totalDebt - totalPendingCheques);
+  const tableRows = filtered.map(({ s, bal, pendingCheque, pendingChequeCount }) => {
+    const displayName = [s.name, s.lname].filter(Boolean).join(' ') || s.organization_name || 'تأمین‌کننده';
+    const meta = [s.supplier_category, s.phone].filter(Boolean).join(' · ');
+    const balHtml = bal > 0
+      ? `<span class="amount amount-debt">${fmt(bal)} <small>${_curShort()}</small></span>`
+      : bal < 0
+        ? `<span class="amount amount-paid">${fmt(Math.abs(bal))} <small>${_curShort()} طلب ما</small></span>`
+        : `<span style="color:var(--green);font-size:12px">✓ تسویه</span>`;
+    const cqHtml = pendingCheque > 0
+      ? `<span style="color:var(--amber);font-weight:700">${fmt(pendingCheque)} <small>${_curShort()}</small></span><div class="exp-meta-sub">${fa(pendingChequeCount)} چک در جریان</div>`
+      : '<span style="color:var(--text3)">—</span>';
+    return `<tr>
+      <td data-label="تأمین‌کننده">
+        <div class="exp-desc-main">${escapeHtml(displayName)}${s.supplier_archived ? ' <span class="tag">بایگانی</span>' : ''}</div>
+        ${meta ? `<div class="exp-meta-sub">${escapeHtml(meta)}</div>` : ''}
+      </td>
+      <td data-label="کل خرید">${fmt(s.purchaseToman || 0)} <small>${_curShort()}</small></td>
+      <td data-label="پرداخت‌شده">${fmt(s.paidToman || 0)} <small>${_curShort()}</small></td>
+      <td data-label="چک در جریان">${cqHtml}</td>
+      <td data-label="مانده بدهی ما">${balHtml}</td>
+      <td data-label="عملیات" class="exp-actions-cell">
+        <div class="exp-row-actions">
+          ${canPay ? `<button type="button" class="btn btn-primary btn-sm" onclick="_openSupplierPaymentFromFinance(${Number(s.id)}, false)">ثبت پرداخت</button>` : ''}
+          ${canPay ? `<button type="button" class="btn btn-ghost btn-sm" onclick="_openSupplierPaymentFromFinance(${Number(s.id)}, true)">🧾 چک</button>` : ''}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  const html = `${_expensesMainTabsHtml(debtCount)}
+  <div class="stats-row stats-bento">
+    <div class="stat-card s-red">
+      <div class="stat-label">کل بدهی به تأمین‌کنندگان</div>
+      <div class="stat-value">${fmt(totalDebt)}</div>
+      <div class="stat-sub">${fa(debtCount)} تأمین‌کننده · ${_curLabel()}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">چک‌های پرداختی در جریان</div>
+      <div class="stat-value" style="color:var(--amber)">${fmt(totalPendingCheques)}</div>
+      <div class="stat-sub">${fa(totalPendingChequeCount)} چک وصول‌نشده</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">بدهی خالص (پس از چک‌ها)</div>
+      <div class="stat-value">${fmt(netDebt)}</div>
+      <div class="stat-sub">${totalCredit > 0 ? `طلب ما از تأمین‌کنندگان: ${fmt(totalCredit)} ${_curShort()}` : 'جدا از جمع هزینه‌های پرداخت‌شده'}</div>
+    </div>
+  </div>
+  <div class="table-card exp-filter-card">
+    <div class="exp-filter-top">
+      <div class="chip-bar" role="tablist" aria-label="فیلتر بدهی تأمین‌کنندگان">
+        <button type="button" class="chip ${_supplierDebtsFilter === 'debt' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('debt')">بدهی ما (${fa(debtCount)})</button>
+        <button type="button" class="chip ${_supplierDebtsFilter === 'all' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('all')">همه تأمین‌کنندگان (${fa(allSuppliers.length)})</button>
+      </div>
+      <div class="table-search" style="flex:1;min-inline-size:180px">
+        <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeAttr(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
+      </div>
+    </div>
+  </div>
+  <div class="table-card tbl-responsive">
+    ${filtered.length ? `<table>
+      <thead><tr><th>تأمین‌کننده</th><th>کل خرید</th><th>پرداخت‌شده</th><th>چک در جریان</th><th>مانده بدهی ما</th><th>عملیات</th></tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>` : `<div class="empty"><span>🏭</span>${_supplierDebtsFilter === 'debt' ? 'بدهی باز به تأمین‌کننده‌ای ثبت نشده است' : 'تأمین‌کننده‌ای با این جست‌وجو پیدا نشد'}</div>`}
+  </div>`;
+  setContent(html);
+}
+
 async function renderExpenses() {
+  const canDebts = typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts();
+  if (!canDebts) _expensesMainTab = 'expenses';
+  if (canDebts && _expensesMainTab === 'debts') {
+    return _renderSupplierDebtsTab();
+  }
+  const supplierDebtCount = canDebts && typeof _suppliersForFinance === 'function'
+    ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance || 0) > 0).length : 0;
   updateTopbarActions(`<div class="exp-topbar-actions">${_canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اکسل هزینه‌ها</button>' : ''}<button class="btn btn-ghost btn-sm" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>`);
   const f = _expensesFilters();
   const all = _db.expenses || [];
@@ -3207,7 +3383,7 @@ async function renderExpenses() {
     </tr>`;
   }).join('');
 
-  const html = `
+  const html = `${_expensesMainTabsHtml(supplierDebtCount)}
   <div class="stats-row stats-bento">
     <div class="stat-card s-red">
       <div class="stat-label">هزینه این ماه (${DateService.monthName(curMonth.m)})</div>
