@@ -2241,7 +2241,12 @@ input[type="date"]::-webkit-datetime-edit {
   direction: ltr;
   padding: 0 4px;
 }
-.modal-actions .btn.np-cheque-btn, .modal-actions .btn.np-cheque-btn:hover { flex: 0 0 auto; border-color: var(--accent); color: var(--accent2); font-weight: 700; white-space: nowrap; }
+.modal-actions:has(.np-submit-btn) { gap: .5rem; align-items: center; }
+.modal-actions .btn.np-submit-btn { flex: 0 0 auto; min-inline-size: 7.5rem; font-weight: 700; }
+.modal-actions .btn.np-cheque-btn { flex: 0 0 auto; border: 1px solid rgba(124, 106, 247, .55); background: rgba(124, 106, 247, .08); color: var(--accent2); font-weight: 600; white-space: nowrap; }
+.modal-actions .btn.np-cheque-btn:hover { border-color: var(--accent); background: rgba(124, 106, 247, .16); color: var(--text); }
+.modal-actions .btn.np-cancel-btn { flex: 0 0 auto; margin-inline-start: auto; border: 1px solid transparent; color: var(--text3); }
+.modal-actions .btn.np-cancel-btn:hover { color: var(--text); background: var(--bg3); border-color: var(--border); }
 .sale-next-cheque { margin: 0; font-size: 14px; line-height: 2; }
 .np-pay-now-row { display: flex; gap: 6px; align-items: center; }
 .np-pay-now-row .amount-input { flex: 1; min-width: 0; }
@@ -7951,8 +7956,14 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
   gap: 8px;
 }
 .invoice-line-values .form-input { width: 100%; min-width: 0; }
-.modal-actions .np-invoice-btn { flex: 0 1 auto; min-inline-size: max-content; white-space: nowrap; }
-@media (max-width: 560px) { .modal-actions:has(.np-invoice-btn) .btn-primary { flex: 1 0 100%; } }
+.modal-actions .btn.np-invoice-btn { flex: 0 0 auto; min-inline-size: max-content; white-space: nowrap; border: 1px solid var(--border2); background: var(--bg3); color: var(--text); font-weight: 600; }
+.modal-actions .btn.np-invoice-btn:hover { border-color: var(--accent2); background: var(--bg4); }
+@media (max-width: 560px) {
+  .modal-actions:has(.np-submit-btn) .np-submit-btn { flex: 1 0 100%; }
+  .modal-actions:has(.np-submit-btn) .np-cheque-btn,
+  .modal-actions:has(.np-submit-btn) .np-invoice-btn { flex: 1 1 auto; justify-content: center; }
+  .modal-actions:has(.np-submit-btn) .np-cancel-btn { margin-inline-start: 0; flex: 1 0 100%; justify-content: center; }
+}
 .invoice-form-modal [hidden] { display: none !important; }
 #invoice-lines > fieldset { min-inline-size: 0; padding-block: 8px; padding-inline: 10px; margin-block-end: 8px; }
 .invoice-line-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 8px; }
@@ -10008,6 +10019,16 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .np-adv-summary { cursor: pointer; font-size: .8rem; color: var(--text2); user-select: none; }
 .np-adv-grid { margin-block-start: .55rem; }
 .np-adv-fields.is-plain > .np-adv-grid { margin-block-start: 0; }
+.np-fast-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin-block-end: .45rem; }
+.np-barcode-cta, .np-voice-toggle { inline-size: 100%; justify-content: center; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); font-weight: 600; padding-block: .48rem; padding-inline: .7rem; border-radius: 9px; }
+.np-barcode-cta:hover, .np-voice-toggle:hover { border-color: var(--accent2); color: var(--text); background: var(--bg4); }
+.np-barcode-cta.is-featured { border-color: rgba(124, 106, 247, .48); background: rgba(124, 106, 247, .09); color: var(--text); }
+.np-voice-toggle.is-open { border-color: var(--accent); background: rgba(124, 106, 247, .12); color: var(--text); }
+.np-quick-box { margin-block-end: .45rem; padding-block: .55rem; padding-inline: .7rem; border-radius: 10px; border: 1px solid var(--border2); background: var(--bg3); }
+.np-quick-box[hidden] { display: none !important; }
+.np-new-service-wrap > .pkg-check { border: 1px dashed var(--border2); background: transparent; padding-block: .42rem; padding-inline: .75rem; border-radius: 9px; color: var(--text2); font-size: .82rem; transition: border-color .15s, color .15s, background .15s; }
+.np-new-service-wrap > .pkg-check:hover { border-color: var(--accent2); color: var(--text); background: rgba(124, 106, 247, .06); }
+@media (max-width: 480px) { .np-fast-actions { grid-template-columns: 1fr; } }
 
 /* Suppliers tab professional KPI & toolbar */
 .sup-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .65rem; margin-block-end: .85rem; }
