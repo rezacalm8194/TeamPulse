@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp529cc5e4d0';
+const TP_ASSET_V = 'tp925f556691';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp2f70584daa','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpa28ae92e40','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp2f70584daa','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp078a75935f','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -21185,17 +21185,10 @@ function _autoMsgWorkspaceId() {
 }
 
 async function _autoMsgFetch(path, opts = {}) {
-  const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('tp_token');
-  if (!token) return null;
-  const res = await fetch('/api/auto-messages' + path, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + token,
-      ...(opts.headers || {}),
-    },
-  });
-  if (!res.ok) return null;
+  const res = typeof _apiFetch === 'function'
+    ? await _apiFetch('/api/auto-messages' + path, opts)
+    : await fetch('/api/auto-messages' + path, opts);
+  if (!res || !res.ok) return null;
   return res.json();
 }
 
@@ -21255,6 +21248,24 @@ async function _cancelAutoMessage(eventType, entityId) {
   } catch {}
 }
 
+function _amCountSmsPages(text) {
+  const s = String(text || '');
+  if (!s.length) return 0;
+  const isUnicode = /[^\x00-\x7F]/.test(s);
+  return isUnicode ? (s.length <= 70 ? 1 : Math.ceil(s.length / 67)) : (s.length <= 160 ? 1 : Math.ceil(s.length / 153));
+}
+function _updateAmSmsCounter(kind) {
+  const ta = document.getElementById(`am-${kind}-tpl`);
+  const out = document.getElementById(`am-${kind}-counter`);
+  if (!ta || !out) return;
+  const text = ta.value || '';
+  const pages = _amCountSmsPages(text);
+  const perPage = Number(window._tpAutoMsgMeta?.sms_cost_toman ?? 250);
+  const estCost = pages * perPage;
+  out.textContent = `${fa(text.length)} کاراکتر · ${fa(pages)} صفحه پیامک (حدود ${fmt(estCost)} تومان)${pages > 2 ? ' — متن کوتاه‌تر هزینه کمتری دارد' : ''}`;
+  out.classList.toggle('is-long', pages > 2);
+}
+
 function _amDelayOptionsHtml(selected) {
   const opts = [
     [0, 'فوری (کمتر از ۱ دقیقه)'],
@@ -21312,7 +21323,7 @@ async function loadAutoMessageSettingsCard() {
     box.innerHTML = `
       <div class="am-status-pills">
         <span class="am-pill">💳 موجودی کیف پول: <strong>${fmt(cfg.wallet_balance || 0)} تومان</strong></span>
-        <span class="am-pill">💬 تعرفه هر پیامک: <strong>${fmt(cfg.sms_cost_toman || 250)} تومان</strong></span>
+        <span class="am-pill">💬 تعرفه هر صفحه پیامک: <strong>${fmt(cfg.sms_cost_toman ?? 250)} تومان</strong></span>
         <span class="am-pill ${cfg.bale_connected ? 'is-ok' : ''}">🔵 بازوی بله: <strong>${cfg.bale_connected ? `متصل (${escapeHtml(cfg.bale_bot_username || 'فعال')})` : 'متصل نیست'}</strong></span>
         ${cfg.staging_mode ? '<span class="am-pill is-warn">🧪 محیط آزمایشی (ارسال شبیه‌سازی می‌شود)</span>' : ''}
       </div>
@@ -21340,7 +21351,8 @@ async function loadAutoMessageSettingsCard() {
           </div>
           <div class="form-group" style="margin-top:8px">
             <label class="form-label" for="am-purchase-tpl">متن پیام (متغیرها: {نام}، {مبلغ}، {فروشگاه})</label>
-            <textarea class="form-textarea" id="am-purchase-tpl" rows="3">${escapeHtml(cfg.on_purchase_template || '')}</textarea>
+            <textarea class="form-textarea" id="am-purchase-tpl" rows="3" oninput="_updateAmSmsCounter('purchase')">${escapeHtml(cfg.on_purchase_template || '')}</textarea>
+            <span class="am-sms-counter" id="am-purchase-counter"></span>
           </div>
         </div>
 
@@ -21361,7 +21373,8 @@ async function loadAutoMessageSettingsCard() {
           </div>
           <div class="form-group" style="margin-top:8px">
             <label class="form-label" for="am-payment-tpl">متن پیام (متغیرها: {نام}، {مبلغ}، {مانده}، {فروشگاه})</label>
-            <textarea class="form-textarea" id="am-payment-tpl" rows="3">${escapeHtml(cfg.on_payment_template || '')}</textarea>
+            <textarea class="form-textarea" id="am-payment-tpl" rows="3" oninput="_updateAmSmsCounter('payment')">${escapeHtml(cfg.on_payment_template || '')}</textarea>
+            <span class="am-sms-counter" id="am-payment-counter"></span>
           </div>
         </div>
       </div>
@@ -21376,6 +21389,8 @@ async function loadAutoMessageSettingsCard() {
         <div class="am-queue-list">${queueHtml}</div>
       </div>
     `;
+    _updateAmSmsCounter('purchase');
+    _updateAmSmsCounter('payment');
   } catch {
     box.innerHTML = '<div style="font-size:12px;color:var(--text3)">خطا در دریافت تنظیمات پیام خودکار.</div>';
   }
@@ -38493,6 +38508,9 @@ function _adminOpenFinance(){
         <div class="form-group"><label class="form-label">هزینه روزانه (تومان)</label>
           <input class="form-input" id="admin-daily-cost" type="text" inputmode="decimal" data-num value="${Number(settings.daily_cost)||1000}">
         </div>
+        <div class="form-group"><label class="form-label">تعرفه هر صفحه پیامک (تومان)</label>
+          <input class="form-input" id="admin-sms-cost" type="text" inputmode="decimal" data-num value="${settings.sms_cost_toman !== undefined ? Number(settings.sms_cost_toman) : 250}">
+        </div>
         <div class="form-group"><label class="form-label">شماره کارت</label>
           <input class="form-input" id="admin-card" value="${escapeHtml(settings.card_number||'')}" placeholder="6037-xxxx-xxxx-xxxx" style="direction:ltr">
         </div>
@@ -39267,6 +39285,7 @@ async function _saveAdminSettings() {
   const currentSettings=window._adminSettings||{};
   const settings = {
     daily_cost: parseInt(document.getElementById('admin-daily-cost')?.value || '1000'),
+    sms_cost_toman: Math.max(0, parseInt(document.getElementById('admin-sms-cost')?.value || '250')),
     card_number: document.getElementById('admin-card')?.value.trim() || '',
     tutorial_video_url: document.getElementById('admin-video-url')?.value.trim() || currentSettings.tutorial_video_url || '',
     bale_bot_token: document.getElementById('admin-bale-bot')?.value.trim() || '',
