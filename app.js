@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp3c899a5bbe';
+const TP_ASSET_V = 'tp933675538a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpd28890e9c0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp7674a5bda4','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp9c1a48286e','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2363,6 +2363,35 @@ const _TP_BARCODE_FORMATS = ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 
 let _tpScanStream = null;
 let _tpScanTimer = 0;
 let _tpScanOnDetect = null;
+let _tpScanContinuous = false;
+let _tpScanLastCode = '';
+let _tpScanLastAt = 0;
+let _tpScanGetSummary = null;
+let _tpScanOnQuickAdd = null;
+let _tpScanPaused = false;
+let _tpScanPendingCode = '';
+let _tpScanAudioCtx = null;
+
+function _playScanBeep(ok = true) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!_tpScanAudioCtx) _tpScanAudioCtx = new AudioCtx();
+    if (_tpScanAudioCtx.state === 'suspended') _tpScanAudioCtx.resume().catch(() => {});
+    const now = _tpScanAudioCtx.currentTime;
+    const osc = _tpScanAudioCtx.createOscillator();
+    const gain = _tpScanAudioCtx.createGain();
+    osc.type = ok ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(ok ? 1320 : 340, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(ok ? 0.14 : 0.12, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (ok ? 0.095 : 0.18));
+    osc.connect(gain);
+    gain.connect(_tpScanAudioCtx.destination);
+    osc.start(now);
+    osc.stop(now + (ok ? 0.1 : 0.19));
+  } catch { /* audio unavailable */ }
+}
 
 function _stopBarcodeCamera() {
   if (_tpScanTimer) { clearTimeout(_tpScanTimer); _tpScanTimer = 0; }
@@ -2377,6 +2406,13 @@ function _stopBarcodeCamera() {
 function closeBarcodeScanner() {
   _stopBarcodeCamera();
   _tpScanOnDetect = null;
+  _tpScanContinuous = false;
+  _tpScanLastCode = '';
+  _tpScanLastAt = 0;
+  _tpScanGetSummary = null;
+  _tpScanOnQuickAdd = null;
+  _tpScanPaused = false;
+  _tpScanPendingCode = '';
   document.getElementById('tp-scan-overlay')?.remove();
   document.removeEventListener('keydown', _barcodeScannerEsc, true);
 }
@@ -2389,24 +2425,124 @@ function _barcodeScannerEsc(event) {
   }
 }
 
-function _barcodeDetected(code) {
+function _refreshScannerCartBar() {
+  const bar = document.getElementById('tp-scan-cart-bar');
+  const info = document.getElementById('tp-scan-cart-info');
+  if (!bar || !info || typeof _tpScanGetSummary !== 'function') return;
+  try {
+    const sum = _tpScanGetSummary();
+    if (!sum) return;
+    info.innerHTML = sum.count > 0
+      ? `<span>${fa(sum.count)} قلم</span><strong>${escapeHtml(sum.totalText || '')}</strong>`
+      : '<span>هنوز کالایی اسکن نشده</span>';
+  } catch { /* ignore */ }
+}
+
+function _flashScannerFrame() {
+  const frame = document.querySelector('#tp-scan-overlay .tp-scan-frame');
+  if (!frame) return;
+  frame.classList.add('is-hit');
+  setTimeout(() => frame.classList.remove('is-hit'), 260);
+}
+
+function _showScannerQuickAdd(code) {
+  const box = document.getElementById('tp-scan-quick-add');
+  const codeEl = document.getElementById('tp-scan-qa-code');
+  const nameEl = document.getElementById('tp-scan-qa-name');
+  const priceEl = document.getElementById('tp-scan-qa-price');
+  if (!box) return;
+  _tpScanPaused = true;
+  _tpScanPendingCode = code;
+  if (codeEl) codeEl.textContent = code;
+  if (nameEl) nameEl.value = '';
+  if (priceEl) priceEl.value = '';
+  box.hidden = false;
+  nameEl?.focus();
+}
+
+function _cancelScannerQuickAdd() {
+  const box = document.getElementById('tp-scan-quick-add');
+  if (box) box.hidden = true;
+  _tpScanPaused = false;
+  _tpScanPendingCode = '';
+  _tpScanLastCode = '';
+  _tpScanLastAt = 0;
+}
+
+async function _submitScannerQuickAdd() {
+  const code = _tpScanPendingCode;
+  const name = document.getElementById('tp-scan-qa-name')?.value.trim() || '';
+  const price = Math.max(0, Number(enDigits(document.getElementById('tp-scan-qa-price')?.value || '').replace(/[^\d.]/g, '')) || 0);
+  if (!name) {
+    showToast('نام کالا را وارد کنید', 'error');
+    document.getElementById('tp-scan-qa-name')?.focus();
+    return;
+  }
+  if (typeof _tpScanOnQuickAdd !== 'function') { _cancelScannerQuickAdd(); return; }
+  const ok = await _tpScanOnQuickAdd(code, name, price);
+  _cancelScannerQuickAdd();
+  if (ok) {
+    _playScanBeep(true);
+    _flashScannerFrame();
+    const status = document.getElementById('tp-scan-status');
+    if (status) status.textContent = `✓ «${name}» ساخته و به سبد اضافه شد`;
+    _refreshScannerCartBar();
+  }
+}
+
+async function _barcodeDetected(code, fromManual = false) {
   const value = String(code || '').trim();
   if (!value) return;
   const handler = _tpScanOnDetect;
-  closeBarcodeScanner();
-  if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* */ } }
-  if (typeof handler === 'function') handler(value);
+  if (!_tpScanContinuous) {
+    closeBarcodeScanner();
+    _playScanBeep(true);
+    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* */ } }
+    if (typeof handler === 'function') handler(value);
+    return;
+  }
+  const now = Date.now();
+  if (!fromManual && value === _tpScanLastCode && now - _tpScanLastAt < 1400) return;
+  _tpScanLastCode = value;
+  _tpScanLastAt = now;
+  const res = typeof handler === 'function' ? await handler(value) : false;
+  const status = document.getElementById('tp-scan-status');
+  const input = document.getElementById('tp-scan-input');
+  if (input && fromManual) { input.value = ''; input.focus(); }
+  if (res && res !== false && !res.unknown) {
+    _playScanBeep(true);
+    _flashScannerFrame();
+    if (navigator.vibrate) { try { navigator.vibrate(55); } catch (e) { /* */ } }
+    if (status) {
+      const msg = typeof res === 'object' && res.label
+        ? `✓ ${res.label}${res.qty ? ` (× ${fa(res.qty)})` : ''} اضافه شد`
+        : `✓ بارکد ${value} ثبت شد`;
+      status.textContent = msg;
+    }
+    _refreshScannerCartBar();
+  } else {
+    _playScanBeep(false);
+    if (navigator.vibrate) { try { navigator.vibrate([40, 40, 40]); } catch (e) { /* */ } }
+    if (typeof _tpScanOnQuickAdd === 'function') {
+      _showScannerQuickAdd(value);
+    } else if (status) {
+      status.textContent = `کالایی با بارکد ${value} پیدا نشد`;
+    }
+  }
 }
 
 function _submitBarcodeInput() {
   const input = document.getElementById('tp-scan-input');
   if (!input || !input.value.trim()) { input?.focus(); return; }
-  _barcodeDetected(input.value);
+  _barcodeDetected(input.value, true);
 }
 
-async function openBarcodeScannerModal({ onDetect, title } = {}) {
+async function openBarcodeScannerModal({ onDetect, title, continuous = false, getCartSummary = null, onQuickAdd = null } = {}) {
   closeBarcodeScanner();
   _tpScanOnDetect = onDetect || null;
+  _tpScanContinuous = !!continuous;
+  _tpScanGetSummary = typeof getCartSummary === 'function' ? getCartSummary : null;
+  _tpScanOnQuickAdd = typeof onQuickAdd === 'function' ? onQuickAdd : null;
   const canCamera = typeof window.BarcodeDetector === 'function' && !!navigator.mediaDevices?.getUserMedia;
   const wrap = document.createElement('div');
   wrap.id = 'tp-scan-overlay';
@@ -2415,18 +2551,39 @@ async function openBarcodeScannerModal({ onDetect, title } = {}) {
   wrap.setAttribute('aria-modal', 'true');
   wrap.setAttribute('aria-label', title || 'اسکن بارکد');
   wrap.innerHTML = `<div class="tp-scan-box">
-      <div class="tp-scan-head"><strong>${escapeHtml(title || '📷 اسکن بارکد')}</strong>
-        <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="closeBarcodeScanner()">✕</button></div>
+      <div class="tp-scan-head">
+        <strong>${escapeHtml(title || '📷 اسکن بارکد')}</strong>
+        <div class="tp-scan-head-actions">
+          ${continuous ? `<label class="tp-scan-cont-toggle"><input type="checkbox" id="tp-scan-cont-cb" checked onchange="_tpScanContinuous=this.checked"> پیوسته</label>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" aria-label="بستن" onclick="closeBarcodeScanner()">✕</button>
+        </div>
+      </div>
       ${canCamera ? '<div class="tp-scan-view"><video id="tp-scan-video" playsinline muted autoplay></video><span class="tp-scan-frame" aria-hidden="true"></span></div>' : ''}
-      <p class="tp-scan-status" id="tp-scan-status" role="status">${canCamera ? 'دوربین را روی بارکد نگه دار…' : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
+      <p class="tp-scan-status" id="tp-scan-status" role="status">${canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
+      <div class="tp-scan-quick-add" id="tp-scan-quick-add" hidden>
+        <div class="tp-scan-qa-title">بارکد <strong dir="ltr" id="tp-scan-qa-code"></strong> در کالاها نبود — سریع اضافه کن:</div>
+        <div class="tp-scan-qa-fields">
+          <input class="form-input" id="tp-scan-qa-name" placeholder="نام کالا *">
+          <input class="form-input" id="tp-scan-qa-price" inputmode="numeric" dir="ltr" placeholder="قیمت فروش (${escapeHtml(typeof _curLabel === 'function' ? _curLabel() : 'تومان')})">
+        </div>
+        <div class="tp-scan-qa-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="_submitScannerQuickAdd()">+ افزودن به سبد</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_cancelScannerQuickAdd()">رد کردن</button>
+        </div>
+      </div>
       <div class="tp-scan-manual">
         <input class="form-input" id="tp-scan-input" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="بارکدخوان یا تایپ دستی + Enter" aria-label="بارکد">
         <button type="button" class="btn btn-primary btn-sm" onclick="_submitBarcodeInput()">تأیید</button>
       </div>
+      ${continuous ? `<div class="tp-scan-cart-bar" id="tp-scan-cart-bar">
+        <div class="tp-scan-cart-info" id="tp-scan-cart-info"><span>هنوز کالایی اسکن نشده</span></div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="closeBarcodeScanner()">✓ اتمام اسکن و ادامه</button>
+      </div>` : ''}
     </div>`;
   wrap.addEventListener('click', event => { if (event.target === wrap) closeBarcodeScanner(); });
   document.body.appendChild(wrap);
   document.addEventListener('keydown', _barcodeScannerEsc, true);
+  if (continuous) _refreshScannerCartBar();
   const input = document.getElementById('tp-scan-input');
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); _submitBarcodeInput(); }
@@ -2449,13 +2606,18 @@ async function openBarcodeScannerModal({ onDetect, title } = {}) {
     const tick = async () => {
       _tpScanTimer = 0;
       if (!_tpScanStream || !document.getElementById('tp-scan-video')) return;
-      try {
-        if (video.readyState >= 2) {
-          const found = await detector.detect(video);
-          const code = found?.find(r => r?.rawValue)?.rawValue;
-          if (code) { _barcodeDetected(code); return; }
-        }
-      } catch (e) { /* next frame */ }
+      if (!_tpScanPaused) {
+        try {
+          if (video.readyState >= 2) {
+            const found = await detector.detect(video);
+            const code = found?.find(r => r?.rawValue)?.rawValue;
+            if (code) {
+              await _barcodeDetected(code, false);
+              if (!_tpScanContinuous) return;
+            }
+          }
+        } catch (e) { /* next frame */ }
+      }
       if (_tpScanStream) _tpScanTimer = setTimeout(tick, 250);
     };
     tick();
@@ -2476,11 +2638,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 // فاکتور فروش: هر اسکن، کالای هم‌کد را اضافه می‌کند یا تعدادش را +۱ می‌کند.
-async function addInvoiceLineByBarcode(code) {
+async function addInvoiceLineByBarcode(code, opts = {}) {
   const t = _invoiceText;
   const pt = _findProductBySku(code);
-  if (!pt) { showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error'); return; }
-  return addInvoiceLineByProduct(pt);
+  if (!pt) {
+    if (!opts.silentMissing) showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error');
+    return { unknown: true, code };
+  }
+  await addInvoiceLineByProduct(pt);
+  return { ok: true, label: pt.label };
 }
 
 // کالا را در ردیف خالی می‌گذارد؛ اگر از قبل در فاکتور هست، فقط تعدادش یکی بیشتر می‌شود.
@@ -2511,7 +2677,22 @@ async function addInvoiceLineByProduct(pt) {
 }
 
 function scanInvoiceBarcode() {
-  openBarcodeScannerModal({ title: _invoiceText('📷 اسکن بارکد کالا', '📷 Scan product barcode'), onDetect: addInvoiceLineByBarcode });
+  openBarcodeScannerModal({
+    title: _invoiceText('📷 اسکن بارکد کالا', '📷 Scan product barcode'),
+    continuous: true,
+    onDetect: code => addInvoiceLineByBarcode(code, { silentMissing: true }),
+    onQuickAdd: async (code, name, price) => {
+      if (!window.api?.packageTypes?.add) return false;
+      const res = await window.api.packageTypes.add({
+        label: name, kind: 'product', sku: code, default_price: price, currency: _mainCurrency(),
+      });
+      if (!res?.ok) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
+      allPkgTypes = await window.api.packageTypes.getAll();
+      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductBySku(code);
+      if (created) await addInvoiceLineByProduct(created);
+      return true;
+    },
+  });
 }
 
 function _pkgTypeCategory(v) {
@@ -16297,26 +16478,29 @@ function filterNewPurchaseServices() {
   });
 }
 
-function _npPickByBarcode(code) {
+function _npPickByBarcode(code, opts = {}) {
   const found = typeof _findProductByBarcode === 'function' ? _findProductByBarcode(code) : null;
   if (!found) {
-    showToast('کالایی با این بارکد/کد پیدا نشد', 'error');
-    return false;
+    if (!opts.silentMissing) showToast('کالایی با این بارکد/کد پیدا نشد', 'error');
+    return { unknown: true, code };
   }
   const row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
   if (!row) return false;
   const cb = row.querySelector('.np-svc-cb');
   const qtyEl = row.querySelector('.np-svc-qty');
+  let qty = 1;
   if (cb?.checked && qtyEl) {
-    qtyEl.value = String((Number(qtyEl.value) || 1) + 1);
+    qty = (Number(qtyEl.value) || 1) + 1;
+    qtyEl.value = String(qty);
   } else {
     setNewPurchaseServiceChecked(found.id, true);
+    qty = Number(qtyEl?.value) || 1;
   }
   row.style.display = '';
   row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   updateNewPurchaseSummary();
-  showToast(`${found.label} اضافه شد ✓`, 'success');
-  return true;
+  if (!opts.silentMissing) showToast(`${found.label} اضافه شد ✓`, 'success');
+  return { ok: true, label: found.label, qty };
 }
 
 function onNewPurchaseFilterKeydown(ev) {
@@ -16347,8 +16531,46 @@ function toggleNewPurchaseQuickBox(force) {
 function scanNewPurchaseBarcode() {
   if (typeof openBarcodeScannerModal !== 'function') return;
   openBarcodeScannerModal({
-    title: 'اسکن بارکد کالا برای فروش',
-    onDetect: code => { if (code) _npPickByBarcode(code); },
+    title: '📷 اسکن بارکد کالا برای فروش',
+    continuous: true,
+    onDetect: code => code ? _npPickByBarcode(code, { silentMissing: true }) : false,
+    getCartSummary: () => {
+      const st = newPurchaseCartState();
+      const count = st.lines.reduce((s, l) => s + _packageQuantity(l), 0);
+      const totals = [...st.byCur].map(([cur, amt]) => _moneyLabel(amt, cur)).join(' + ');
+      return { count, totalText: totals || _moneyLabel(0) };
+    },
+    onQuickAdd: async (code, name, price) => {
+      if (!window.api?.packageTypes?.add) return false;
+      const cur = _mainCurrency();
+      const res = await window.api.packageTypes.add({
+        label: name, kind: 'product', sku: code, default_price: price, currency: cur,
+      });
+      if (!res?.ok) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
+      allPkgTypes = await window.api.packageTypes.getAll();
+      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
+      if (!created) return false;
+      const list = document.getElementById('np-svc-list');
+      if (list && !list.querySelector(`.np-svc-row[data-type-id="${created.id}"]`)) {
+        const div = document.createElement('div');
+        div.innerHTML = `<div class="np-svc-row is-checked" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-kind="product">
+          <label class="np-svc-check">
+            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(${created.id})">
+            <span class="np-svc-dot" style="background:${created.color || '#7c5cfc'}"></span>
+            <span class="np-svc-name">📦 ${escapeHtml(created.label)}</span>
+            ${created.sku ? `<span class="np-svc-sku">${escapeHtml(created.sku)}</span>` : ''}
+          </label>
+          <input class="form-input np-svc-qty" type="number" min="1" step="1" value="1" oninput="updateNewPurchaseSummary()">
+          <input class="form-input amount-input np-svc-price" type="text" inputmode="decimal" data-num value="${price || ''}" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
+          <select class="form-select np-svc-cur" onchange="updateNewPurchaseSummary()">${currencyOptions(cur)}</select>
+        </div>`;
+        list.prepend(div.firstElementChild);
+      } else {
+        setNewPurchaseServiceChecked(created.id, true);
+      }
+      updateNewPurchaseSummary();
+      return true;
+    },
   });
 }
 
@@ -16632,6 +16854,29 @@ async function _npCreateQuickStudent() {
   }
 }
 
+async function _npSelectWalkInStudent() {
+  if (!allStudents.length && window.api?.students?.getAll) {
+    allStudents = await window.api.students.getAll();
+  }
+  const existing = (allStudents || []).find(s => !s.archived && `${s.name || ''} ${s.lname || ''}`.replace(/\s+/g, ' ').trim() === 'مشتری گذری');
+  if (existing) {
+    _npSelectStudent(existing.id);
+    showToast('مشتری گذری انتخاب شد ✓', 'success');
+    return;
+  }
+  if (!window.api?.students?.add) return;
+  try {
+    const res = await window.api.students.add({ name: 'مشتری', lname: 'گذری', phone: '' });
+    if (!res?.ok) { showToast(res?.error || 'ثبت مشتری گذری انجام نشد', 'error'); return; }
+    allStudents = await window.api.students.getAll();
+    const createdId = res.id || allStudents.find(s => `${s.name || ''} ${s.lname || ''}`.trim() === 'مشتری گذری')?.id;
+    if (createdId) _npSelectStudent(createdId);
+    showToast('مشتری گذری ساخته و انتخاب شد ✓', 'success');
+  } catch {
+    showToast('ثبت مشتری گذری انجام نشد', 'error');
+  }
+}
+
 async function openNewPurchase(studentId, preset = {}) {
   const hasFixedStudent = studentId != null && Number(studentId) > 0;
   let s = null;
@@ -16664,7 +16909,10 @@ async function openNewPurchase(studentId, preset = {}) {
     : `<div class="form-group full np-student-picker">
         <div class="np-stu-label-row">
           <label class="form-label" for="np-student-search">${_entityWord()} *</label>
-          <button type="button" class="btn btn-ghost btn-sm np-add-stu-btn" onclick="_npToggleQuickNewStudent()">+ ${_entityWord()} جدید</button>
+          <div class="np-stu-quick-btns">
+            <button type="button" class="btn btn-ghost btn-sm np-walkin-btn" onclick="_npSelectWalkInStudent()">🚶 مشتری گذری</button>
+            <button type="button" class="btn btn-ghost btn-sm np-add-stu-btn" onclick="_npToggleQuickNewStudent()">+ ${_entityWord()} جدید</button>
+          </div>
         </div>
         <input type="hidden" id="np-student-id" value="">
         <div class="np-stu-input-wrap">
@@ -16752,6 +17000,7 @@ async function openNewPurchase(studentId, preset = {}) {
     // فروشِ یک یادآوری باید همان‌جا ثبت شود تا یادآوری بسته شود؛ پس آنجا دکمه فاکتور نیست.
     ...(!reminderId && _teamPerm('payments') && typeof _moduleEnabled === 'function' && _moduleEnabled('invoices')
       ? [{ label: `📄 ${_invoiceText('صدور فاکتور', 'Issue invoice')}`, cls: 'btn-ghost np-invoice-btn', action: 'openInvoiceFromSale()' }] : []),
+    ...(canCheque ? [{ label: '🖨 ثبت و چاپ فیش', cls: 'btn-ghost np-print-btn', action: `saveNewPurchase(${saveArgs}, false, true)` }] : []),
     { label: 'انصراف', cls: 'btn-ghost np-cancel-btn', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -16843,7 +17092,7 @@ async function openInvoiceFromSale() {
   }
 }
 
-async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false) {
+async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false, printReceiptAfter = false) {
   if (window._savingNewPurchase) return;
   const resolvedStudentId = Number(studentId || document.getElementById('np-student-id')?.value || 0);
   if (!resolvedStudentId) {
@@ -16957,6 +17206,28 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     } catch (e) {
       showToast('فروش ثبت شد ولی فرم چک باز نشد؛ در «فروش و دریافت» دکمه «+ چک» را بزنید', 'error');
     }
+  } else if (printReceiptAfter && typeof openThermalReceiptModal === 'function') {
+    const stu = (allStudents || []).find(x => Number(x.id) === Number(studentId));
+    const totalAmount = services.reduce((sum, svc) => sum + (Number(svc.total_amount) || 0), 0) + (Number(initial) || 0);
+    const paidAmount = payments.reduce((sum, p) => sum + (Number(p) || 0), 0);
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    openThermalReceiptModal({
+      receiptNo: firstPkgId != null ? `S-${firstPkgId}` : '',
+      date,
+      time: timeStr,
+      customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : '',
+      currency: _moneyCurrency(services[0]?.currency || payCurrency),
+      lines: services.map(svc => ({
+        name: svc.label || '',
+        quantity: _packageQuantity(svc),
+        unit_price: Number(svc.unit_price || 0),
+        total_amount: Number(svc.total_amount || 0),
+      })),
+      total: totalAmount,
+      paid: paidAmount,
+      publicNote,
+    });
   }
   if (currentPage === 'reminders') await renderReminders();
   else if (currentPage === 'payments' && _paymentsTab === 'reminders') await renderPayments();
@@ -21311,17 +21582,10 @@ function _autoMsgWorkspaceId() {
 }
 
 async function _autoMsgFetch(path, opts = {}) {
-  const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('tp_token');
-  if (!token) return null;
-  const res = await fetch('/api/auto-messages' + path, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + token,
-      ...(opts.headers || {}),
-    },
-  });
-  if (!res.ok) return null;
+  const res = typeof _apiFetch === 'function'
+    ? await _apiFetch('/api/auto-messages' + path, opts)
+    : await fetch('/api/auto-messages' + path, opts);
+  if (!res || !res.ok) return null;
   return res.json();
 }
 
@@ -45442,8 +45706,9 @@ function _invoicePublicView(invoice, coverage, logo = '') {
 
 function _invoiceDocumentHtml(view, paper) {
   const e = escapeHtml;
-  const size = paper === '80' ? '80mm 297mm' : paper === 'A5' ? 'A5' : 'A4';
-  const narrow = paper === '80';
+  const is58 = paper === '58';
+  const size = is58 ? '58mm 297mm' : paper === '80' ? '80mm 297mm' : paper === 'A5' ? 'A5' : 'A4';
+  const narrow = paper === '80' || is58;
   const template = view.template;
   const t = (fa, en) => view.lang === 'en' ? en : fa;
   const color = template && _invoiceTemplateColors.includes(template.color) ? template.color : '#222222';
@@ -45466,8 +45731,8 @@ function _invoiceDocumentHtml(view, paper) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>${e(view.title)}</title>
 <style>
-@page{size:${size};margin:${narrow ? '4mm' : '10mm'}}
-*{box-sizing:border-box}body{max-width:${narrow ? '72mm' : '185mm'};margin:0 auto;padding:10px;font:${narrow ? '10px' : '13px'}/1.5 Tahoma,Arial,sans-serif;color:#111;background:white;overflow-wrap:anywhere}h1{font-size:1.55em;margin:0 0 6px}header{border-bottom:1px solid;padding-block:6px;break-inside:avoid}header img{max-width:90px;max-height:65px;object-fit:contain}header p{margin:2px 0}.void{font-size:2em;color:#a00000;font-weight:bold;border:2px solid;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border-bottom:1px solid #bbb;padding:5px;text-align:start;vertical-align:top}th{background:#eee;overflow-wrap:normal}th:first-child{width:38%}td.quantity,td.price,td.discount,td.net,.sums strong,bdi{white-space:nowrap}.closing{break-inside:avoid;page-break-inside:avoid}.sums{border-top:2px solid;margin-top:9px;padding-top:5px}.sums div{display:flex;justify-content:space-between;gap:8px}.description{white-space:pre-wrap}${narrow ? stacked : `@media screen and (max-width:480px){${stacked}}`}@media print{body{padding:0;max-width:none}}${customStyle}
+@page{size:${size};margin:${is58 ? '2mm' : narrow ? '4mm' : '10mm'}}
+*{box-sizing:border-box}body{max-width:${is58 ? '50mm' : narrow ? '72mm' : '185mm'};margin:0 auto;padding:${is58 ? '4px' : '10px'};font:${is58 ? '9.5px' : narrow ? '10px' : '13px'}/${is58 ? '1.4' : '1.5'} Tahoma,Arial,sans-serif;color:#111;background:white;overflow-wrap:anywhere}h1{font-size:1.55em;margin:0 0 6px}header{border-bottom:1px solid;padding-block:6px;break-inside:avoid}header img{max-width:90px;max-height:65px;object-fit:contain}header p{margin:2px 0}.void{font-size:2em;color:#a00000;font-weight:bold;border:2px solid;text-align:center}table{width:100%;border-collapse:collapse;margin-top:8px}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border-bottom:1px solid #bbb;padding:5px;text-align:start;vertical-align:top}th{background:#eee;overflow-wrap:normal}th:first-child{width:38%}td.quantity,td.price,td.discount,td.net,.sums strong,bdi{white-space:nowrap}.closing{break-inside:avoid;page-break-inside:avoid}.sums{border-top:2px solid;margin-top:9px;padding-top:5px}.sums div{display:flex;justify-content:space-between;gap:8px}.description{white-space:pre-wrap}${narrow ? stacked : `@media screen and (max-width:480px){${stacked}}`}@media print{body{padding:0;max-width:none}}${customStyle}
 </style></head><body>
 <header>${view.logo ? `<img alt="" src="${e(view.logo)}">` : ''}<h1>${e(template?.title || view.title)}</h1>${template?.title && template.title !== view.title ? `<p>${e(view.title)}</p>` : ''}
 ${view.voided ? `<div class="void">${e(view.voidLabel)}</div>` : ''}
@@ -45511,7 +45776,7 @@ async function openInvoiceExport(id) {
   const t = _invoiceText;
   openModal(t('پیش‌نمایش فاکتور', 'Invoice preview'), `
     <label class="form-label" for="invoice-paper">${t('اندازه کاغذ', 'Paper size')}</label>
-    <select class="form-select" id="invoice-paper" onchange="refreshInvoiceExport()"><option>A4</option><option>A5</option><option value="80">80 mm</option></select>
+    <select class="form-select" id="invoice-paper" onchange="refreshInvoiceExport()"><option>A4</option><option>A5</option><option value="80">${t('فیش ۸۰ میلی‌متر (80mm)', '80 mm receipt')}</option><option value="58">${t('فیش ۵۸ میلی‌متر (58mm)', '58 mm receipt')}</option></select>
     <div id="invoice-preview"></div>
     <p>${t('لینک شامل همین پیش‌نمایش است، ۳۰ روز اعتبار دارد و هر کسی لینک را داشته باشد آن را می‌بیند.', 'The link contains this preview. Anyone who has it can view it for 30 days.')}</p>
     <div id="invoice-share-links"></div>`, [
@@ -45545,6 +45810,221 @@ function printInvoiceExport() {
   popup.document.close();
   popup.focus();
   setTimeout(() => { if (!popup.closed) popup.print(); }, 350);
+}
+
+// ── فیش پرینت حرارتی (۵۸ و ۸۰ میلی‌متر) برای فروش تکی و فاکتور ──
+const _TP_RECEIPT_PAPER_KEY = 'tp_receipt_paper';
+let _tpReceiptPreview = null;
+
+function _getReceiptPaper() {
+  try { return localStorage.getItem(_TP_RECEIPT_PAPER_KEY) === '58' ? '58' : '80'; } catch { return '80'; }
+}
+
+function _setReceiptPaper(paper) {
+  const val = paper === '58' ? '58' : '80';
+  try { localStorage.setItem(_TP_RECEIPT_PAPER_KEY, val); } catch { /* ignore */ }
+  return val;
+}
+
+function _thermalReceiptBrand() {
+  const inv = (_db && _db.invoice_settings) || {};
+  return {
+    name: String(inv.store_name || (typeof META !== 'undefined' && META?.appTitle) || 'فروشگاه').trim(),
+    phone: String(inv.phone || '').trim(),
+    address: String(inv.address || '').trim(),
+    footer: String(inv.footer || 'ممنون از خرید شما 🙏').trim(),
+  };
+}
+
+function _thermalReceiptHtml(data, paper = '80') {
+  const e = escapeHtml;
+  const is58 = paper === '58';
+  const brand = data.brand || _thermalReceiptBrand();
+  const cur = data.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  const money = n => `${fmt(Math.round(Number(n) || 0))} ${cur}`;
+  const lines = Array.isArray(data.lines) ? data.lines : [];
+  const total = Number(data.total || 0);
+  const paid = Number(data.paid || 0);
+  const remaining = Math.max(0, total - paid);
+  const discount = Number(data.discount || 0);
+  const rowsHtml = lines.map((item, idx) => {
+    const qty = Number(item.quantity || 1);
+    const unit = Number(item.unit_price || 0);
+    const lineTotal = Number(item.total_amount ?? (qty * unit));
+    return `<div class="rc-item">
+      <div class="rc-item-name">${fa(idx + 1)}. ${e(item.name || item.label || '')}</div>
+      <div class="rc-item-nums"><span>${fa(qty)} × ${fmt(unit)}</span><strong>${fmt(lineTotal)}</strong></div>
+    </div>`;
+  }).join('');
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>${e(data.title || 'فیش فروش')}</title>
+<style>
+@page{size:${is58 ? '58mm 297mm' : '80mm 297mm'};margin:${is58 ? '2mm' : '3mm'}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : '8px'};font:${is58 ? '10px' : '11.5px'}/1.45 Tahoma,Arial,sans-serif;color:#111;background:#fff;overflow-wrap:anywhere}
+.rc-head{text-align:center;border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}
+.rc-head h1{font-size:${is58 ? '13px' : '15px'};margin:0 0 3px;font-weight:700}
+.rc-head p{margin:1px 0;font-size:.9em}
+.rc-meta{border-bottom:1px dashed #333;padding-bottom:5px;margin-bottom:6px;font-size:.92em}
+.rc-meta div{display:flex;justify-content:space-between;gap:6px}
+.rc-items{border-bottom:1px dashed #333;padding-bottom:4px;margin-bottom:6px}
+.rc-item{padding:3px 0;border-bottom:1px dotted #ccc}
+.rc-item:last-child{border-bottom:0}
+.rc-item-name{font-weight:700}
+.rc-item-nums{display:flex;justify-content:space-between;gap:6px;font-size:.92em;margin-top:1px}
+.rc-sums{border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}
+.rc-sum-row{display:flex;justify-content:space-between;gap:6px;padding:1px 0}
+.rc-sum-row.is-total{font-size:1.2em;font-weight:700;border-top:1px solid #222;margin-top:4px;padding-top:4px}
+.rc-status{text-align:center;font-weight:700;margin:4px 0;font-size:.95em}
+.rc-note{font-size:.9em;white-space:pre-wrap;margin:4px 0}
+.rc-foot{text-align:center;font-size:.88em;color:#333;margin-top:6px}
+@media print{body{padding:0;max-width:none}}
+</style></head><body>
+<div class="rc-head">
+  <h1>${e(brand.name)}</h1>
+  ${brand.phone ? `<p><bdi dir="ltr">${e(brand.phone)}</bdi></p>` : ''}
+  ${brand.address ? `<p>${e(brand.address)}</p>` : ''}
+</div>
+<div class="rc-meta">
+  ${data.receiptNo ? `<div><span>شماره فیش:</span><strong>${e(data.receiptNo)}</strong></div>` : ''}
+  <div><span>تاریخ:</span><span>${e(data.date || '')}${data.time ? ' · ' + e(data.time) : ''}</span></div>
+  ${data.customer ? `<div><span>مشتری:</span><strong>${e(data.customer)}</strong></div>` : ''}
+</div>
+<div class="rc-items">${rowsHtml}</div>
+<div class="rc-sums">
+  ${discount > 0 ? `<div class="rc-sum-row"><span>تخفیف:</span><span>${e(money(discount))}</span></div>` : ''}
+  <div class="rc-sum-row is-total"><span>جمع کل:</span><strong>${e(money(total))}</strong></div>
+  ${paid > 0 ? `<div class="rc-sum-row"><span>پرداخت‌شده:</span><span>${e(money(paid))}</span></div>` : ''}
+  ${remaining > 0 ? `<div class="rc-sum-row"><span>مانده:</span><strong>${e(money(remaining))}</strong></div>` : ''}
+</div>
+<div class="rc-status">${remaining === 0 && total > 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'نسیه / در انتظار پرداخت')}</div>
+${data.publicNote ? `<p class="rc-note">${e(data.publicNote)}</p>` : ''}
+<div class="rc-foot">${e(brand.footer)}</div>
+</body></html>`;
+}
+
+function _thermalReceiptPlainText(data) {
+  const brand = data.brand || _thermalReceiptBrand();
+  const cur = data.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  const lines = [
+    brand.name,
+    brand.phone ? `تلفن: ${brand.phone}` : '',
+    data.receiptNo ? `فیش: ${data.receiptNo}` : '',
+    data.date ? `تاریخ: ${data.date}${data.time ? ' ' + data.time : ''}` : '',
+    data.customer ? `مشتری: ${data.customer}` : '',
+    '──────────',
+    ...(data.lines || []).map(i => `• ${i.name || i.label} (${fa(i.quantity || 1)} × ${fmt(i.unit_price || 0)}) = ${fmt(i.total_amount ?? ((i.quantity || 1) * (i.unit_price || 0)))} ${cur}`),
+    '──────────',
+    `جمع کل: ${fmt(data.total || 0)} ${cur}`,
+    Number(data.paid || 0) > 0 ? `پرداخت‌شده: ${fmt(data.paid)} ${cur}` : '',
+    Math.max(0, Number(data.total || 0) - Number(data.paid || 0)) > 0 ? `مانده: ${fmt(Math.max(0, Number(data.total || 0) - Number(data.paid || 0)))} ${cur}` : '✓ تسویه شد',
+    data.publicNote || '',
+    brand.footer || '',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function openThermalReceiptModal(data) {
+  if (!data) return;
+  _tpReceiptPreview = data;
+  const paper = _getReceiptPaper();
+  openModal('🧾 پیش‌نمایش فیش فروش', `
+    <div class="rc-paper-bar">
+      <span class="rc-paper-label">عرض فیش‌پرینتر:</span>
+      <button type="button" class="btn btn-sm ${paper === '80' ? 'btn-primary' : 'btn-ghost'}" id="rc-paper-80" onclick="switchThermalReceiptPaper('80')">۸۰ میلی‌متر (استاندارد)</button>
+      <button type="button" class="btn btn-sm ${paper === '58' ? 'btn-primary' : 'btn-ghost'}" id="rc-paper-58" onclick="switchThermalReceiptPaper('58')">۵۸ میلی‌متر (جیبی)</button>
+    </div>
+    <div id="rc-preview-wrap" class="rc-preview-wrap"></div>
+  `, [
+    { label: '🖨 چاپ فیش', cls: 'btn-primary', action: 'printThermalReceiptNow()' },
+    { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyThermalReceiptText()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  const frame = document.createElement('iframe');
+  frame.id = 'rc-preview-frame';
+  frame.title = 'پیش‌نمایش فیش';
+  frame.setAttribute('sandbox', '');
+  document.getElementById('rc-preview-wrap')?.append(frame);
+  refreshThermalReceiptPreview();
+}
+
+function switchThermalReceiptPaper(paper) {
+  const val = _setReceiptPaper(paper);
+  document.getElementById('rc-paper-80')?.classList.toggle('btn-primary', val === '80');
+  document.getElementById('rc-paper-80')?.classList.toggle('btn-ghost', val !== '80');
+  document.getElementById('rc-paper-58')?.classList.toggle('btn-primary', val === '58');
+  document.getElementById('rc-paper-58')?.classList.toggle('btn-ghost', val !== '58');
+  refreshThermalReceiptPreview();
+}
+
+function refreshThermalReceiptPreview() {
+  const frame = document.getElementById('rc-preview-frame');
+  if (frame && _tpReceiptPreview) frame.srcdoc = _thermalReceiptHtml(_tpReceiptPreview, _getReceiptPaper());
+}
+
+function printThermalReceiptNow() {
+  if (!_tpReceiptPreview) return;
+  const popup = window.open('', '_blank', 'width=420,height=680');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(_thermalReceiptHtml(_tpReceiptPreview, _getReceiptPaper()));
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 300);
+}
+
+async function copyThermalReceiptText() {
+  if (!_tpReceiptPreview) return;
+  try {
+    await navigator.clipboard.writeText(_thermalReceiptPlainText(_tpReceiptPreview));
+    showToast('متن فیش کپی شد ✓', 'success');
+  } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+function printSaleThermalReceipt(pkgId) {
+  const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
+  if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
+  const stu = (allStudents || []).find(s => Number(s.id) === Number(pkg.student_id))
+    || (_db.students || []).find(s => Number(s.id) === Number(pkg.student_id));
+  const pt = (allPkgTypes || []).find(t => Number(t.id) === Number(pkg.type_id));
+  const qty = _packageQuantity(pkg);
+  const total = Number(pkg.total_amount || 0);
+  const unit = Number(pkg.unit_price || (qty > 0 ? Math.round(total / qty) : total));
+  openThermalReceiptModal({
+    receiptNo: `S-${pkg.id}`,
+    date: pkg.date || formatJalali(...todayJalali()),
+    customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : '',
+    currency: _moneyCurrency(pkg.currency),
+    lines: [{ name: pkg.type_name || pt?.label || 'کالا/خدمت', quantity: qty, unit_price: unit, total_amount: total }],
+    total: total + Number(pkg.initial_cost || 0),
+    paid: Number(pkg.current_payment || 0),
+    publicNote: pkg.public_note || '',
+  });
+}
+
+function printInvoiceThermalReceipt(invoiceId) {
+  const inv = (_db.invoices || []).find(x => x.id === invoiceId);
+  if (!inv) { showToast('فاکتور پیدا نشد', 'error'); return; }
+  const cov = typeof _invoiceCoverage === 'function' ? _invoiceCoverage(inv) : { settled: 0 };
+  openThermalReceiptModal({
+    receiptNo: inv.number || inv.id,
+    date: inv.date || formatJalali(...todayJalali()),
+    customer: inv.customer_name || '',
+    currency: _moneyCurrency(inv.currency),
+    lines: (inv.lines || []).map(l => ({
+      name: l.name || '',
+      quantity: Number(l.quantity || 1),
+      unit_price: Number(l.unit_price || 0),
+      total_amount: Number(l.net ?? ((Number(l.quantity || 1) * Number(l.unit_price || 0)) - Number(l.discount || 0))),
+    })),
+    discount: Number(inv.discount || 0) + Number(inv.line_discount || 0),
+    total: Number(inv.total_amount || 0),
+    paid: Number(cov.settled || 0),
+    publicNote: inv.description || '',
+  });
 }
 
 async function copyInvoiceExport() {

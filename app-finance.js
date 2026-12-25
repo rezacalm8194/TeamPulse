@@ -3684,6 +3684,7 @@ function _invoiceListMenuHtml({ invoice, remaining }) {
     ...(remaining > 0 ? [[t('ثبت دریافت', 'Record receipt'), `openInvoiceReceipt('${id}')`]] : []),
     ...(invoice.status === 'quote' && !invoice.converted_invoice_id ? [[t('تبدیل به فاکتور قطعی', 'Convert to final invoice'), `openInvoiceForm('${id}',true,true)`]] : []),
     [t('چاپ و اشتراک', 'Print and share'), `openInvoiceExport('${id}')`],
+    [t('🧾 چاپ فیش حرارتی', '🧾 Thermal receipt'), `printInvoiceThermalReceipt('${id}')`],
     [t('پیش‌نویس از روی این فاکتور', 'Copy to draft'), `openInvoiceForm('${id}',true)`],
   ];
   return `<div class="row-menu">
@@ -4074,6 +4075,7 @@ function _purchaseHistoryMobileCardHtml(p) {
         <button class="row-menu-btn" type="button" aria-label="عملیات فروش" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
         <div class="row-menu-panel" id="${saleMenuId}" role="menu">
           ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
+          <div class="row-menu-item" role="menuitem" onclick="printSaleThermalReceipt(${p.id})">🧾 چاپ فیش فروش</div>
           <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
           <div class="row-menu-divider"></div>
           <div class="row-menu-item danger" role="menuitem" onclick="deletePackage(${p.id})">🗑 حذف فروش</div>
@@ -4092,6 +4094,7 @@ function _purchaseHistoryRowMenuHtml(p) {
     <button class="row-menu-btn" type="button" aria-label="عملیات فروش ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${saleMenuId}" role="menu">
       ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
+      <div class="row-menu-item" role="menuitem" onclick="printSaleThermalReceipt(${p.id})">🧾 چاپ فیش فروش</div>
       <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
       <div class="row-menu-divider"></div>
       <div class="row-menu-item danger" role="menuitem" onclick="deletePackage(${p.id})">🗑 حذف فروش</div>
