@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp73f2c8ee72';
+const TP_ASSET_V = 'tp841ae464de';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp371ebdf109','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp0a586c30c4','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16620,19 +16620,26 @@ function newPurchaseCartState() {
   };
 }
 
-function _syncNewPurchaseProductMode(allProducts) {
+function _syncNewPurchaseProductMode(allProducts, state = null) {
   const adv = document.getElementById('np-adv-fields');
-  if (!adv) return;
-  if (allProducts) {
-    const wasPlain = adv.classList.contains('is-plain');
+  if (adv) {
     adv.classList.remove('is-plain');
-    if (wasPlain) {
-      const hasPresetVal = !!(document.getElementById('np-staff')?.value || Number(document.getElementById('np-repeat')?.value || 0) > 0 || Number(document.getElementById('np-initial')?.value || 0) > 0);
+    if (allProducts && !adv.dataset.userToggled) {
+      const hasPresetVal = !!(document.getElementById('np-staff')?.value
+        || Number(document.getElementById('np-repeat')?.value || 0) > 0
+        || Number(document.getElementById('np-initial')?.value || 0) > 0
+        || (document.getElementById('np-note')?.value || '').trim()
+        || (document.getElementById('np-public-note')?.value || '').trim());
       adv.open = hasPresetVal;
     }
-  } else {
-    adv.classList.add('is-plain');
-    adv.open = true;
+  }
+  const dueWrap = document.getElementById('np-due-wrap');
+  if (dueWrap) {
+    const dueVal = (document.getElementById('np-payment-due')?.value || '').trim();
+    const repeatVal = Number(document.getElementById('np-repeat')?.value || 0);
+    const hasRemain = state ? state.remain > 0 : true;
+    const hideDue = (allProducts || (state && state.count > 0 && !hasRemain)) && !dueVal && repeatVal === 0 && !hasRemain;
+    dueWrap.hidden = hideDue;
   }
 }
 
@@ -16650,7 +16657,7 @@ function updateNewPurchaseSummary() {
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
     el.innerHTML = `<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>`;
   }
-  _syncNewPurchaseProductMode(allProducts);
+  _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
   const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
   if (btn) btn.textContent = state.units > 1 ? `ثبت ${fa(state.units)} فروش` : 'ثبت فروش';
@@ -16998,14 +17005,14 @@ async function openNewPurchase(studentId, preset = {}) {
         </div>
         ${canCheque ? '<span class="tp-field-hint">برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.</span>' : ''}
       </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('np-date', date, 'تاریخ فروش / شروع')}
+      <div class="form-group" id="np-date-wrap">
+        ${calendarDateFieldHtml('np-date', date, 'تاریخ فروش')}
       </div>
-      <div class="form-group">
+      <div class="form-group" id="np-due-wrap">
         ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
       </div>
-      <details class="form-group full np-adv-fields is-plain" id="np-adv-fields" open>
-        <summary class="np-adv-summary">گزینه‌های بیشتر (فروشنده/مجری، تکرار، بدهی قبلی)</summary>
+      <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''} ontoggle="this.dataset.userToggled='1'">
+        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
         <div class="form-grid np-adv-grid">
           <div class="form-group">
             <label class="form-label">مجری / فروشنده</label>
@@ -17013,7 +17020,7 @@ async function openNewPurchase(studentId, preset = {}) {
           </div>
           <div class="form-group">
             <label class="form-label">تکرار</label>
-            <select class="form-select" id="np-repeat">
+            <select class="form-select" id="np-repeat" onchange="updateNewPurchaseSummary()">
               <option value="0" ${repeat===0?'selected':''}>بدون تکرار</option>
               <option value="1" ${repeat===1?'selected':''}>ماهانه</option>
               <option value="3" ${repeat===3?'selected':''}>هر ۳ ماه</option>
@@ -17028,23 +17035,23 @@ async function openNewPurchase(studentId, preset = {}) {
           <div class="form-group full">
             ${purchaseDeferUntilDueCheckboxHtml('np-date','np-payment-due','np-repeat', !!preset.defer_until_due)}
           </div>
+          <div class="form-group full">
+            <label class="form-label">شرح برای مشتری</label>
+            <input class="form-input" id="np-public-note" placeholder="مثلاً: گارانتی ۶ ماهه یا توضیح روی فاکتور">
+            <span class="tp-field-hint">در صورتحساب و فیش مشتری نمایش داده می‌شود</span>
+          </div>
+          <div class="form-group full">
+            <label class="form-label">🔒 یادداشت داخلی</label>
+            <input class="form-input" id="np-note" placeholder="یادداشت این فروش..." value="${escapeHtml(note)}">
+            <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+          </div>
+          ${_purchaseSaleNoteFieldHtml()}
         </div>
       </details>
-      <div class="form-group full">
-        <label class="form-label">شرح برای مشتری</label>
-        <input class="form-input" id="np-public-note" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
-        <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
-      </div>
-      <div class="form-group full">
-        <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="np-note" placeholder="یادداشت این فروش..." value="${escapeHtml(note)}">
-        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
-      </div>
-      ${_purchaseSaleNoteFieldHtml()}
-      ${canCheque ? `<label class="form-group full np-auto-print-row">
+      ${canCheque ? `<div class="form-group full np-auto-print-wrap"><label class="np-auto-print-row">
         <input type="checkbox" id="np-auto-print-receipt" ${typeof _getAutoPrintReceipt === 'function' && _getAutoPrintReceipt() ? 'checked' : ''} onchange="_setAutoPrintReceipt(this.checked)">
         <span>🖨 چاپ فیش حرارتی بلافاصله بعد از ثبت فروش</span>
-      </label>` : ''}
+      </label></div>` : ''}
     </div>
   `, [
     { label: 'ثبت فروش', cls: 'btn-primary np-submit-btn', action: `saveNewPurchase(${saveArgs})` },
