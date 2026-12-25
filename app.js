@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp700c161028';
+const TP_ASSET_V = 'tp127afe0ea5';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp2f70584daa','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp73c4e457fe','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp329a7efc44','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp0e9f7bf0b6','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -392,19 +392,25 @@ function syncChequeReminder(row, collection, removed = false) {
   due.setUTCDate(due.getUTCDate() - cheque.remind_days);
   const reminderDate = isoToJalaliStr(due.toISOString().slice(0, 10));
   const recordId = collection === 'payments' ? row.student_id : row.supplier_id;
+  const isOutgoing = collection !== 'payments';
   const title = cheque.handed_off ? 'سررسید چک واگذارشده'
-    : collection === 'payments' ? 'سررسید چک مشتری' : 'سررسید چک تأمین‌کننده';
-  const note = 'سررسید چک: ' + cheque.due + ' · شناسه: ' + cheque.sayad_id;
-  if (existing && existing.due_date_jalali === reminderDate && existing.title === title &&
-      existing.note === note && existing.amount === cheque.amount && existing.currency === row.currency && existing.student_id === recordId &&
-      !existing.cheque_closed) return;
+    : isOutgoing ? 'سررسید چک پرداختی (تأمین موجودی)' : 'سررسید چک دریافتی مشتری';
+  const sayadPending = Number(cheque.sayad || 0) < 2;
+  const note = 'سررسید چک: ' + cheque.due + (cheque.sayad_id ? ' · شناسه: ' + cheque.sayad_id : '')
+    + (sayadPending ? ' · ⚠️ وضعیت صیاد بررسی شود' : '');
+  if (existing && existing.due_date_jalali === reminderDate && existing.cheque_due_jalali === cheque.due &&
+      existing.title === title && existing.note === note && existing.amount === cheque.amount &&
+      existing.currency === row.currency && existing.student_id === recordId &&
+      !!existing.cheque_sayad_pending === sayadPending && !existing.cheque_closed) return;
   const reminder = existing || {
     id: _nextId('reminders'), source: 'cheque_due', cheque_collection: collection,
     cheque_record_id: row.id, package_id: null, repeat_months: 0, created_at: now,
   };
   Object.assign(reminder, {
     student_id: recordId, amount: cheque.amount, currency: row.currency, title, note,
-    due_date_jalali: reminderDate, done: false, cheque_closed: false, notified_levels: [], updated_at: now,
+    due_date_jalali: reminderDate, cheque_due_jalali: cheque.due,
+    cheque_direction: isOutgoing ? 'out' : 'in', cheque_sayad_pending: sayadPending,
+    done: false, cheque_closed: false, notified_levels: [], updated_at: now,
   });
   if (!existing) reminders.push(reminder);
   _enqueueDurableBusinessDelta('reminders', reminder, 'upsert');
