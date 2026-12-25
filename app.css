@@ -9981,6 +9981,23 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .crm-send-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
 .crm-send-wa { background: #16a34a; border-color: #16a34a; color: #fff; }
 .crm-send-wa:hover { background: #15803d; border-color: #15803d; }
+
+/* Auto-message settings & queue */
+.am-status-pills { display: flex; flex-wrap: wrap; gap: .45rem; margin-block-end: .75rem; }
+.am-pill { font-size: .76rem; padding-block: .28rem; padding-inline: .65rem; border-radius: 999px; border: 1px solid var(--border2); background: var(--bg3); color: var(--text2); }
+.am-pill.is-ok { border-color: rgba(62, 207, 142, .4); color: var(--green); }
+.am-pill.is-warn { border-color: rgba(251, 191, 36, .4); color: var(--amber); }
+.am-master-toggle { margin-block-end: .8rem; font-size: .88rem; color: var(--text); }
+.am-event-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .75rem; }
+.am-event-card { padding-block: .75rem; padding-inline: .85rem; border-radius: 12px; border: 1px solid var(--border2); background: var(--bg3); }
+.am-queue-wrap { margin-block-start: 1rem; padding-block-start: .75rem; border-block-start: 1px solid var(--border); }
+.am-queue-title { font-size: .8rem; font-weight: 700; color: var(--text2); margin-block-end: .5rem; }
+.am-queue-list { display: grid; gap: .4rem; }
+.am-queue-item { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .48rem; padding-inline: .7rem; border-radius: 9px; border: 1px solid var(--border); background: var(--bg2); font-size: .78rem; }
+.am-queue-main { display: flex; flex-direction: column; gap: .15rem; min-inline-size: 0; }
+.am-queue-meta { font-size: .72rem; color: var(--text3); }
+.am-queue-item.is-sent .am-queue-meta { color: var(--green); }
+.am-queue-item.is-failed .am-queue-meta { color: var(--red); }
 .crm-send-grid .is-desktop-muted { opacity: .62; }
 .crm-send-grid .is-sent::after, .crm-receipt-card-bar .is-sent::after { content: ' ✓'; color: var(--green, #3ecf8e); font-weight: 700; }
 .crm-send-wa.is-sent::after { color: #fff; }

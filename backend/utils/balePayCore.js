@@ -560,6 +560,28 @@ async function handleWebhookUpdate(ownerAccountId, workspaceId, update) {
   }
 
   const message = update.message || update.edited_message;
+  const text = String(message?.text || '').trim();
+  const chatId = message?.chat?.id != null ? String(message.chat.id) : '';
+  const startMatch = text.match(/^\/start(?:@\S+)?\s+c_(\d+)\b/i);
+  if (startMatch && chatId) {
+    try {
+      const autoCore = require('./autoMessagesCore');
+      autoCore.saveCustomerBaleChat(
+        ownerAccountId,
+        workspaceId,
+        startMatch[1],
+        chatId,
+        message?.from?.username || ''
+      );
+      await baleApi(creds.bot_token, 'sendMessage', {
+        chat_id: chatId,
+        text: 'اتصال شما با موفقیت انجام شد ✓\nاز این پس پیام‌های خرید و رسید پرداخت برای شما در بله ارسال می‌شود.',
+      });
+      return { handled: true, kind: 'customer_bale_link', studentId: startMatch[1], chatId };
+    } catch (e) {
+      logger.warn('bale_customer_link_failed', { error: e.message });
+    }
+  }
   const successful = message?.successful_payment;
   if (successful) {
     const payload = String(successful.invoice_payload || '');
