@@ -76,6 +76,9 @@ router.post('/enqueue', auth, (req, res) => {
       customerChannelOverride: b.customer_channel_override,
       vars: b.vars || {},
     });
+    if (result.queued && result.delay_min === 0) {
+      setImmediate(() => { void core.processDueAutoMessages().catch(() => {}); });
+    }
     res.json(result);
   } catch (e) {
     res.status(500).json({ error: e.message });
