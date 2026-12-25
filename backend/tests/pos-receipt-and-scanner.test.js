@@ -26,10 +26,14 @@ test('thermal receipt HTML supports both 80mm and 58mm widths, itemized totals, 
     _db: { invoice_settings: { store_name: 'فروشگاه نمونه', phone: '09120000000', address: 'تهران', footer: 'ممنون از خرید شما' } },
   });
   vm.runInContext([
+    extractFn(appSrc, '_formatReceiptNo'),
     extractFn(appSrc, '_thermalReceiptBrand'),
     extractFn(appSrc, '_thermalReceiptHtml'),
     extractFn(appSrc, '_thermalReceiptPlainText'),
   ].join('\n'), ctx);
+
+  assert.equal(ctx._formatReceiptNo('S-1798191785960423'), '#960423');
+  assert.equal(ctx._formatReceiptNo('INV-104'), 'INV-104');
 
   const data = {
     receiptNo: 'S-105',
@@ -51,7 +55,11 @@ test('thermal receipt HTML supports both 80mm and 58mm widths, itemized totals, 
   assert.match(html80, /مشتری گذری/);
   assert.match(html80, /کابل شارژ/);
   assert.match(html80, /400,000 تومان/);
+  assert.match(html80, /تعداد اقلام:/);
   assert.match(html80, /✓ تسویه شد/);
+
+  const htmlZero = ctx._thermalReceiptHtml({ ...data, total: 0, paid: 0 }, '80');
+  assert.doesNotMatch(htmlZero, /نسیه \/ در انتظار پرداخت/);
 
   const html58 = ctx._thermalReceiptHtml({ ...data, paid: 100000 }, '58');
   assert.match(html58, /size:58mm 297mm/);
@@ -93,6 +101,7 @@ test('walk-in customer helper reuses existing «مشتری گذری» or creates
   const added = [];
   const ctx = vm.createContext({
     allStudents: [{ id: 9, name: 'مشتری', lname: 'گذری', archived: false }],
+    _db: { students: [] },
     _npSelectStudent: id => picked.push(id),
     showToast() {},
     window: { api: { students: {
@@ -100,7 +109,10 @@ test('walk-in customer helper reuses existing «مشتری گذری» or creates
       getAll: async () => [{ id: 12, name: 'مشتری', lname: 'گذری' }],
     } } },
   });
-  vm.runInContext(extractFn(appSrc, '_npSelectWalkInStudent'), ctx);
+  vm.runInContext([
+    extractFn(appSrc, '_isWalkInStudent'),
+    extractFn(appSrc, '_npSelectWalkInStudent'),
+  ].join('\n'), ctx);
 
   await ctx._npSelectWalkInStudent();
   assert.deepEqual(picked, [9]);
@@ -119,7 +131,8 @@ test('continuous barcode scanner, walk-in button, print receipt menu items, and 
   assert.match(appSrc, /id="tp-scan-quick-add"/);
   assert.match(appSrc, /id="tp-scan-cart-bar"/);
   assert.match(appSrc, /_npSelectWalkInStudent\(\)/);
-  assert.match(appSrc, /🖨 ثبت و چاپ فیش/);
+  assert.match(appSrc, /id="np-auto-print-receipt"/);
+  assert.match(appSrc, /onclick="_npFillFullPayment\(\)"/);
   assert.match(financeSrc, /printSaleThermalReceipt\(/);
   assert.match(financeSrc, /printInvoiceThermalReceipt\(/);
   assert.match(cssSrc, /\.rc-preview-wrap/);

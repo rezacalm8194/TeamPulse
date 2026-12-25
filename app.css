@@ -10053,7 +10053,10 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .rc-paper-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-block-end: .6rem; }
 .rc-paper-label { font-size: .78rem; color: var(--text2); }
 .rc-preview-wrap { display: flex; justify-content: center; padding: .6rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); }
-#rc-preview-frame { inline-size: 100%; max-inline-size: 340px; block-size: 420px; border: 0; border-radius: 6px; background: #fff; }
+#rc-preview-frame { inline-size: 100%; max-inline-size: 340px; min-block-size: 245px; block-size: 280px; border: 0; border-radius: 6px; background: #fff; }
+.np-pay-full-btn { white-space: nowrap; flex: 0 0 auto; }
+.np-auto-print-row { display: inline-flex; align-items: center; gap: .45rem; font-size: .82rem; color: var(--text2); cursor: pointer; padding-block: .25rem; }
+.np-auto-print-row input { accent-color: var(--accent); }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }
 .tp-scan-cont-toggle { display: inline-flex; align-items: center; gap: .3rem; font-size: .76rem; color: var(--text2); cursor: pointer; }

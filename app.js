@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp933675538a';
+const TP_ASSET_V = 'tp12e243e309';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp9c1a48286e','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp371ebdf109','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16639,6 +16639,7 @@ function _syncNewPurchaseProductMode(allProducts) {
 function updateNewPurchaseSummary() {
   const el = document.getElementById('np-cart-summary');
   if (!el) return;
+  if (window._npAutoPayFull) _npFillFullPayment(true);
   const state = newPurchaseCartState();
   const allProducts = state.count > 0 && state.lines.every(l => l.kind === 'product');
   const allServices = state.count > 0 && state.lines.every(l => l.kind === 'service');
@@ -16775,6 +16776,24 @@ function _npRenderStudentPickerResults(query) {
   box.hidden = false;
 }
 
+function _isWalkInStudent(s) {
+  if (!s) return false;
+  return `${s.name || ''} ${s.lname || ''}`.replace(/\s+/g, ' ').trim() === 'مشتری گذری';
+}
+
+function _npFillFullPayment(silent = false) {
+  const curEl = document.getElementById('np-current');
+  if (!curEl) return;
+  const state = newPurchaseCartState();
+  const matched = state.byCur.get(state.payCurrency) || 0;
+  const full = Math.max(0, matched + (_isTomanCurrency(state.payCurrency) ? state.initial : 0));
+  curEl.value = full > 0 ? String(full) : '';
+  if (!silent) {
+    window._npAutoPayFull = true;
+    updateNewPurchaseSummary();
+  }
+}
+
 function _npSelectStudent(id) {
   const s = (allStudents || []).find(x => Number(x.id) === Number(id))
     || (_db.students || []).find(x => Number(x.id) === Number(id));
@@ -16783,11 +16802,19 @@ function _npSelectStudent(id) {
   const searchEl = document.getElementById('np-student-search');
   const resultsEl = document.getElementById('np-student-results');
   const clearBtn = document.getElementById('np-student-clear');
+  const glance = document.getElementById('np-customer-glance');
   if (hiddenEl) hiddenEl.value = String(s.id);
   if (searchEl) searchEl.value = `${s.name || ''} ${s.lname || ''}`.trim();
   if (resultsEl) resultsEl.hidden = true;
   if (clearBtn) clearBtn.hidden = false;
-  void _fillCustomerGlance(document.getElementById('np-customer-glance'), Number(s.id), 'purchase');
+  if (_isWalkInStudent(s)) {
+    if (glance) glance.innerHTML = '';
+    window._npAutoPayFull = true;
+    updateNewPurchaseSummary();
+  } else {
+    window._npAutoPayFull = false;
+    void _fillCustomerGlance(glance, Number(s.id), 'purchase');
+  }
 }
 
 function _npClearStudent() {
@@ -16795,6 +16822,7 @@ function _npClearStudent() {
   const searchEl = document.getElementById('np-student-search');
   const clearBtn = document.getElementById('np-student-clear');
   const glance = document.getElementById('np-customer-glance');
+  window._npAutoPayFull = false;
   if (hiddenEl) hiddenEl.value = '';
   if (searchEl) { searchEl.value = ''; searchEl.focus(); }
   if (clearBtn) clearBtn.hidden = true;
@@ -16855,25 +16883,34 @@ async function _npCreateQuickStudent() {
 }
 
 async function _npSelectWalkInStudent() {
-  if (!allStudents.length && window.api?.students?.getAll) {
-    allStudents = await window.api.students.getAll();
-  }
-  const existing = (allStudents || []).find(s => !s.archived && `${s.name || ''} ${s.lname || ''}`.replace(/\s+/g, ' ').trim() === 'مشتری گذری');
-  if (existing) {
-    _npSelectStudent(existing.id);
-    showToast('مشتری گذری انتخاب شد ✓', 'success');
-    return;
-  }
-  if (!window.api?.students?.add) return;
+  if (window._npWalkInBusy) return;
+  window._npWalkInBusy = true;
   try {
+    const findExisting = () => {
+      const pool = [...(allStudents || []), ...((_db && _db.students) || [])];
+      return pool.find(s => s && !s.archived && _isWalkInStudent(s));
+    };
+    let existing = findExisting();
+    if (!existing && window.api?.students?.getAll) {
+      allStudents = await window.api.students.getAll();
+      existing = findExisting();
+    }
+    if (existing) {
+      _npSelectStudent(existing.id);
+      showToast('مشتری گذری انتخاب شد ✓', 'success');
+      return;
+    }
+    if (!window.api?.students?.add) return;
     const res = await window.api.students.add({ name: 'مشتری', lname: 'گذری', phone: '' });
     if (!res?.ok) { showToast(res?.error || 'ثبت مشتری گذری انجام نشد', 'error'); return; }
     allStudents = await window.api.students.getAll();
-    const createdId = res.id || allStudents.find(s => `${s.name || ''} ${s.lname || ''}`.trim() === 'مشتری گذری')?.id;
+    const createdId = res.id || findExisting()?.id;
     if (createdId) _npSelectStudent(createdId);
     showToast('مشتری گذری ساخته و انتخاب شد ✓', 'success');
   } catch {
     showToast('ثبت مشتری گذری انجام نشد', 'error');
+  } finally {
+    window._npWalkInBusy = false;
   }
 }
 
@@ -16903,6 +16940,7 @@ async function openNewPurchase(studentId, preset = {}) {
   const note = preset.note || '';
   const reminderId = preset.reminder_id ? Number(preset.reminder_id) : 0;
   window._npQuickAppliedIds = [];
+  window._npAutoPayFull = false;
 
   const studentPickerHtml = hasFixedStudent
     ? `<input type="hidden" id="np-student-id" value="${Number(studentId)}">`
@@ -16945,8 +16983,9 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="form-group full np-pay-now">
         <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت)</label>
         <div class="np-pay-now-row">
-          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
+          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="window._npAutoPayFull=false;updateNewPurchaseSummary()">
           <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
+          <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
         </div>
         ${canCheque ? '<span class="tp-field-hint">برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.</span>' : ''}
       </div>
@@ -16993,6 +17032,10 @@ async function openNewPurchase(studentId, preset = {}) {
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
       ${_purchaseSaleNoteFieldHtml()}
+      ${canCheque ? `<label class="form-group full np-auto-print-row">
+        <input type="checkbox" id="np-auto-print-receipt" ${typeof _getAutoPrintReceipt === 'function' && _getAutoPrintReceipt() ? 'checked' : ''} onchange="_setAutoPrintReceipt(this.checked)">
+        <span>🖨 چاپ فیش حرارتی بلافاصله بعد از ثبت فروش</span>
+      </label>` : ''}
     </div>
   `, [
     { label: 'ثبت فروش', cls: 'btn-primary np-submit-btn', action: `saveNewPurchase(${saveArgs})` },
@@ -17000,7 +17043,6 @@ async function openNewPurchase(studentId, preset = {}) {
     // فروشِ یک یادآوری باید همان‌جا ثبت شود تا یادآوری بسته شود؛ پس آنجا دکمه فاکتور نیست.
     ...(!reminderId && _teamPerm('payments') && typeof _moduleEnabled === 'function' && _moduleEnabled('invoices')
       ? [{ label: `📄 ${_invoiceText('صدور فاکتور', 'Issue invoice')}`, cls: 'btn-ghost np-invoice-btn', action: 'openInvoiceFromSale()' }] : []),
-    ...(canCheque ? [{ label: '🖨 ثبت و چاپ فیش', cls: 'btn-ghost np-print-btn', action: `saveNewPurchase(${saveArgs}, false, true)` }] : []),
     { label: 'انصراف', cls: 'btn-ghost np-cancel-btn', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -17144,6 +17186,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   const tomanIdx = services.findIndex(x => _isTomanCurrency(x.currency));
   const initialIdx = tomanIdx >= 0 ? tomanIdx : 0;
   const saleNote = document.getElementById('np-sale-note')?.value || '';
+  const wantReceipt = !!printReceiptAfter || !!document.getElementById('np-auto-print-receipt')?.checked;
   let reminderPkgId = 0, firstPkgId = null;
   const saleIds = [];
   for (let i = 0; i < services.length; i++) {
@@ -17206,7 +17249,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
     } catch (e) {
       showToast('فروش ثبت شد ولی فرم چک باز نشد؛ در «فروش و دریافت» دکمه «+ چک» را بزنید', 'error');
     }
-  } else if (printReceiptAfter && typeof openThermalReceiptModal === 'function') {
+  } else if (wantReceipt && typeof openThermalReceiptModal === 'function') {
     const stu = (allStudents || []).find(x => Number(x.id) === Number(studentId));
     const totalAmount = services.reduce((sum, svc) => sum + (Number(svc.total_amount) || 0), 0) + (Number(initial) || 0);
     const paidAmount = payments.reduce((sum, p) => sum + (Number(p) || 0), 0);
@@ -45814,7 +45857,25 @@ function printInvoiceExport() {
 
 // ── فیش پرینت حرارتی (۵۸ و ۸۰ میلی‌متر) برای فروش تکی و فاکتور ──
 const _TP_RECEIPT_PAPER_KEY = 'tp_receipt_paper';
+const _TP_SALE_AUTO_PRINT_KEY = 'tp_sale_auto_print';
 let _tpReceiptPreview = null;
+
+function _getAutoPrintReceipt() {
+  try { return localStorage.getItem(_TP_SALE_AUTO_PRINT_KEY) === '1'; } catch { return false; }
+}
+
+function _setAutoPrintReceipt(on) {
+  try { localStorage.setItem(_TP_SALE_AUTO_PRINT_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  return !!on;
+}
+
+function _formatReceiptNo(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const longSale = s.match(/^S-(\d{9,})$/i) || s.match(/^(\d{9,})$/);
+  if (longSale) return '#' + longSale[1].slice(-6);
+  return s;
+}
 
 function _getReceiptPaper() {
   try { return localStorage.getItem(_TP_RECEIPT_PAPER_KEY) === '58' ? '58' : '80'; } catch { return '80'; }
@@ -45843,10 +45904,15 @@ function _thermalReceiptHtml(data, paper = '80') {
   const cur = data.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
   const money = n => `${fmt(Math.round(Number(n) || 0))} ${cur}`;
   const lines = Array.isArray(data.lines) ? data.lines : [];
+  const totalQty = lines.reduce((sum, item) => sum + (Number(item.quantity || 1) || 1), 0);
+  const receiptNo = _formatReceiptNo(data.receiptNo);
   const total = Number(data.total || 0);
   const paid = Number(data.paid || 0);
   const remaining = Math.max(0, total - paid);
   const discount = Number(data.discount || 0);
+  const statusText = total <= 0
+    ? ''
+    : (remaining === 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'نسیه / در انتظار پرداخت'));
   const rowsHtml = lines.map((item, idx) => {
     const qty = Number(item.quantity || 1);
     const unit = Number(item.unit_price || 0);
@@ -45888,18 +45954,19 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
   ${brand.address ? `<p>${e(brand.address)}</p>` : ''}
 </div>
 <div class="rc-meta">
-  ${data.receiptNo ? `<div><span>شماره فیش:</span><strong>${e(data.receiptNo)}</strong></div>` : ''}
+  ${receiptNo ? `<div><span>شماره فیش:</span><strong dir="ltr">${e(receiptNo)}</strong></div>` : ''}
   <div><span>تاریخ:</span><span>${e(data.date || '')}${data.time ? ' · ' + e(data.time) : ''}</span></div>
   ${data.customer ? `<div><span>مشتری:</span><strong>${e(data.customer)}</strong></div>` : ''}
 </div>
 <div class="rc-items">${rowsHtml}</div>
 <div class="rc-sums">
+  <div class="rc-sum-row"><span>تعداد اقلام:</span><span>${fa(totalQty)} عدد</span></div>
   ${discount > 0 ? `<div class="rc-sum-row"><span>تخفیف:</span><span>${e(money(discount))}</span></div>` : ''}
   <div class="rc-sum-row is-total"><span>جمع کل:</span><strong>${e(money(total))}</strong></div>
   ${paid > 0 ? `<div class="rc-sum-row"><span>پرداخت‌شده:</span><span>${e(money(paid))}</span></div>` : ''}
   ${remaining > 0 ? `<div class="rc-sum-row"><span>مانده:</span><strong>${e(money(remaining))}</strong></div>` : ''}
 </div>
-<div class="rc-status">${remaining === 0 && total > 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'نسیه / در انتظار پرداخت')}</div>
+${statusText ? `<div class="rc-status">${statusText}</div>` : ''}
 ${data.publicNote ? `<p class="rc-note">${e(data.publicNote)}</p>` : ''}
 <div class="rc-foot">${e(brand.footer)}</div>
 </body></html>`;
@@ -45911,7 +45978,7 @@ function _thermalReceiptPlainText(data) {
   const lines = [
     brand.name,
     brand.phone ? `تلفن: ${brand.phone}` : '',
-    data.receiptNo ? `فیش: ${data.receiptNo}` : '',
+    data.receiptNo ? `فیش: ${_formatReceiptNo(data.receiptNo)}` : '',
     data.date ? `تاریخ: ${data.date}${data.time ? ' ' + data.time : ''}` : '',
     data.customer ? `مشتری: ${data.customer}` : '',
     '──────────',
@@ -45946,6 +46013,8 @@ function openThermalReceiptModal(data) {
   frame.id = 'rc-preview-frame';
   frame.title = 'پیش‌نمایش فیش';
   frame.setAttribute('sandbox', '');
+  const lineCount = Array.isArray(data.lines) ? data.lines.length : 1;
+  frame.style.blockSize = `${Math.min(500, Math.max(245, 225 + (lineCount * 38)))}px`;
   document.getElementById('rc-preview-wrap')?.append(frame);
   refreshThermalReceiptPreview();
 }
