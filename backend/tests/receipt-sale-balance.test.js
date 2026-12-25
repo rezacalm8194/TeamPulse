@@ -174,5 +174,6 @@ test('both receipt forms ask the same question and keep the message box off', ()
     assert.ok(source.includes(`onReceiptSaleChange('${sale}')`));
     assert.ok(source.includes(`_receiptMessageToggleHtml('${prefix}')`));
   }
-  assert.doesNotMatch(fn('_receiptMessageToggleHtml'), /checked/);
+  assert.match(fn('_receiptMessageToggleHtml'), /_receiptSendDefault\(\)/);
+  assert.doesNotMatch(fn('_receiptMessageToggleHtml'), /<input[^>]*\s+checked\b/);
 });

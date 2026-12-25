@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpaceb80caec';
+const TP_ASSET_V = 'tpa580a41ca0';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp2f72b9eae7','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpcf95411456','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpc9084bd9b8','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp7b55b38f5d','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -509,6 +509,7 @@ function _syncReceiptChequeLabels(prefix) {
     ? (gregorian ? 'تاریخ دریافت چک (میلادی) *' : 'تاریخ دریافت چک (شمسی) *')
     : (gregorian ? 'تاریخ (میلادی) *' : 'تاریخ (شمسی) *');
   if (accountHint) accountHint.hidden = !isCheque || Number(document.getElementById(prefix + '-cheque-status')?.value || 0) !== 0;
+  if (typeof _syncReceiptSendToggle === 'function') _syncReceiptSendToggle(prefix);
 }
 
 function toggleChequeFields(prefix) {
@@ -13111,6 +13112,35 @@ function _tpShowUndoToast(message, onUndo, ms = _TP_UNDO_MS) {
   return el;
 }
 
+function _tpShowActionToast(message, actionLabel, onAction, ms = 6000) {
+  let root = document.getElementById('tp-undo-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'tp-undo-root';
+    root.setAttribute('aria-live', 'polite');
+    document.body.appendChild(root);
+  }
+  const el = document.createElement('div');
+  el.className = 'tp-undo-toast';
+  el.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.className = 'tp-undo-text';
+  text.textContent = message;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'tp-undo-btn';
+  btn.textContent = actionLabel;
+  const bar = document.createElement('i');
+  bar.className = 'tp-undo-bar';
+  bar.style.animationDuration = ms + 'ms';
+  el.append(text, btn, bar);
+  root.appendChild(el);
+  const close = () => { el.classList.add('tp-undo-out'); setTimeout(() => el.remove(), 200); };
+  btn.addEventListener('click', () => { btn.disabled = true; close(); onAction(); });
+  setTimeout(close, ms);
+  return el;
+}
+
 function showToast(msg, type = '') {
   const t = document.getElementById('toast');
   t.textContent = msg;
@@ -16024,18 +16054,23 @@ function newPurchaseServicePickerHtml(preset = {}) {
       <button type="button" class="np-kind-chip" data-kind="product" onclick="setNewPurchaseKindFilter('product')">📦 کالاها (${fa(productCount)})</button>
       ${serviceCount ? `<button type="button" class="np-kind-chip" data-kind="service" onclick="setNewPurchaseKindFilter('service')">✨ خدمات (${fa(serviceCount)})</button>` : ''}
     </div>` : '';
-  return `
-    <div class="form-group full np-quick-box">
-      <label class="form-label">⚡ ثبت سریع چند کالا یا خدمت (اختیاری)</label>
+  const fastActionsHtml = `
+    <div class="form-group full np-fast-actions">
+      ${typeof openBarcodeScannerModal === 'function' ? `<button type="button" class="btn ${productCount > 0 ? 'btn-primary' : 'btn-ghost'} btn-sm np-barcode-cta" onclick="scanNewPurchaseBarcode()">📷 اسکن بارکد</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm np-voice-toggle" id="np-quick-toggle" aria-expanded="false" onclick="toggleNewPurchaseQuickBox()">🎤 ثبت با ویس / متن سریع</button>
+    </div>
+    <div class="form-group full np-quick-box" id="np-quick-box" hidden>
+      <label class="form-label">⚡ ثبت سریع چند کالا یا خدمت با ویس یا متن</label>
       <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
-    </div>
+    </div>`;
+  return `
+    ${fastActionsHtml}
     <div class="form-group full">
       <label class="form-label">کالاها و خدمات این فروش *</label>
       ${kindFilterHtml}
       <div class="np-filter-bar">
         <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
-        ${typeof openBarcodeScannerModal === 'function' ? '<button type="button" class="btn btn-ghost btn-sm np-scan-btn" title="اسکن بارکد کالا" aria-label="اسکن بارکد" onclick="scanNewPurchaseBarcode()">📷</button>' : ''}
       </div>
       <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
     </div>
@@ -16175,6 +16210,19 @@ function onNewPurchaseFilterKeydown(ev) {
     ev.target.value = '';
     filterNewPurchaseServices();
   }
+}
+
+function toggleNewPurchaseQuickBox(force) {
+  const box = document.getElementById('np-quick-box');
+  const btn = document.getElementById('np-quick-toggle');
+  if (!box) return;
+  const open = force !== undefined ? !!force : box.hidden;
+  box.hidden = !open;
+  if (btn) {
+    btn.classList.toggle('is-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  }
+  if (open) document.getElementById('np-quick')?.focus();
 }
 
 function scanNewPurchaseBarcode() {
@@ -17838,6 +17886,7 @@ function openAddPayment(studentId, selectedPackage = null, currency = undefined,
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _syncReceiptChequeLabels('f-pay');
+  if (typeof _syncReceiptSendToggle === 'function') _syncReceiptSendToggle('f-pay', studentId);
   _syncReceiptSaleFill('f');
   void _refreshReceiptSales('f', studentId);
   _mountReceiptAllocation('f', studentId);
@@ -17907,7 +17956,13 @@ async function savePayment(studentId) {
   window._tpPayTargetReminder = null;
   try { await _syncToServer(); } catch (e) {}
   closeModal();
-  showToast(`${fmt(amount)} ثبت شد ✓${closedReminder ? ` — «${closedReminder.title || 'سررسید'}» هم ${Number(closedReminder.repeat_months || 0) > 0 ? 'به نوبت بعد رفت' : 'بسته شد'}` : ''}`, 'success');
+  const savedMsg = `${fmt(amount)} ثبت شد ✓${closedReminder ? ` — «${closedReminder.title || 'سررسید'}» هم ${Number(closedReminder.repeat_months || 0) > 0 ? 'به نوبت بعد رفت' : 'بسته شد'}` : ''}`;
+  const canOfferReceipt = !sendReceipt && typeof _teamCanWriteOwnerStudents === 'function' && _teamCanWriteOwnerStudents() && !(receipt.cheque && Number(receipt.cheque.status) > 1);
+  if (canOfferReceipt) {
+    _tpShowActionToast(savedMsg, '💬 ارسال رسید', () => _openReceiptMessage(studentId, receipt), 6500);
+  } else {
+    showToast(savedMsg, 'success');
+  }
   // از بُرد جلسات (امور مشتریان) ثبت شده ← همان بُرد بماند، نه فهرست پرونده‌ها.
   if (currentPage === 'students' && _studentsTab === 'sessions' && typeof renderSessions === 'function') await renderSessions(currentStudentAccountSearch());
   else if (currentPage === 'students') await renderStudents();
@@ -22677,12 +22732,57 @@ function _crmDeleteCustomTemplate(tplId) {
   if (typeof _save === 'function') _save(true);
 }
 
+function _receiptSendDefault() {
+  try { return localStorage.getItem('tp_receipt_send_default') === '1'; } catch { return false; }
+}
+function _setReceiptSendDefault(val) {
+  try { localStorage.setItem('tp_receipt_send_default', val ? '1' : '0'); } catch {}
+}
+function _receiptShowBalanceDefault() {
+  try { return localStorage.getItem('tp_receipt_show_balance') !== '0'; } catch { return true; }
+}
+function _setReceiptShowBalanceDefault(val) {
+  try { localStorage.setItem('tp_receipt_show_balance', val ? '1' : '0'); } catch {}
+}
+function _extractReceiptTracking(note) {
+  const m = String(note || '').match(/پیگیری:\s*([^·\n]+)/);
+  return m ? m[1].trim() : '';
+}
 function _receiptMessageToggleHtml(prefix) {
   if (!_teamCanWriteOwnerStudents()) return '';
-  return `<label class="form-group full crm-log-check tp-receipt-send"><input type="checkbox" id="${prefix}-send-receipt"> <span>💬 پس از ثبت، پنجرهٔ ارسال رسید به مشتری باز شود</span></label>`;
+  const checked = _receiptSendDefault() ? ' checked' : '';
+  return `<div class="form-group full tp-receipt-send-wrap" id="${prefix}-send-receipt-wrap">
+    <label class="crm-log-check tp-receipt-send"><input type="checkbox" id="${prefix}-send-receipt"${checked} onchange="_setReceiptSendDefault(this.checked)"> <span id="${prefix}-send-receipt-label">💬 ارسال رسید به مشتری بعد از ثبت</span></label>
+    <span class="tp-receipt-phone-hint" id="${prefix}-send-receipt-hint" hidden></span>
+  </div>`;
+}
+function _syncReceiptSendToggle(prefix, studentId) {
+  const wrap = document.getElementById(prefix + '-send-receipt-wrap');
+  if (!wrap) return;
+  if (studentId !== undefined) wrap.dataset.studentId = studentId ? String(studentId) : '';
+  const sid = Number(studentId !== undefined ? studentId : (wrap.dataset.studentId || document.getElementById(prefix + '-student')?.value || 0));
+  const isCheque = document.getElementById(prefix + '-cheque-mode')?.value === 'cheque';
+  const chequeStatus = Number(document.getElementById(prefix + '-cheque-status')?.value || 0);
+  const labelEl = document.getElementById(prefix + '-send-receipt-label');
+  if (labelEl) {
+    labelEl.textContent = (isCheque && chequeStatus === 0)
+      ? '💬 ارسال رسید دریافت چک به مشتری بعد از ثبت'
+      : '💬 ارسال رسید به مشتری بعد از ثبت';
+  }
+  const hintEl = document.getElementById(prefix + '-send-receipt-hint');
+  if (hintEl) {
+    const stu = sid ? (_db?.students || []).find(r => Number(r.id) === sid) : null;
+    const hasPhone = !!(stu && String(stu.phone || '').trim());
+    if (stu && !hasPhone) {
+      hintEl.textContent = 'شماره موبایل ثبت نشده — در پنجره بعد می‌توانید وارد یا کپی کنید';
+      hintEl.hidden = false;
+    } else {
+      hintEl.hidden = true;
+    }
+  }
 }
 // balance: مانده بعد از این دریافت، به ارز همین دریافت؛ null یعنی نامعلوم. یادداشت داخلی هیچ‌وقت در متن نمی‌آید.
-function _receiptMessageText({ name, sign, amount, currency, method, date, tracking, cheque, balance }) {
+function _receiptMessageText({ name, sign, amount, currency, method, date, tracking, cheque, balance, showBalance = true }) {
   const money = n => `${fmt(n)} ${currency}`;
   const day = value => fa(DateService.disp(value) || value || '');
   const pending = cheque && Number(cheque.status) === 0;
@@ -22695,7 +22795,7 @@ function _receiptMessageText({ name, sign, amount, currency, method, date, track
     const details = [method && `روش دریافت: ${method}`, date && `تاریخ: ${day(date)}`, tracking && `شماره پیگیری: ${tracking}`].filter(Boolean);
     if (details.length) lines.push(details.join(' · '));
   }
-  if (balance != null) lines.push(balance > 0 ? `مانده حساب فعلی شما: ${money(balance)}`
+  if (showBalance && balance != null) lines.push(balance > 0 ? `مانده حساب فعلی شما: ${money(balance)}`
     : balance < 0 ? `حساب شما ${money(-balance)} بستانکار است.` : 'حساب شما تسویه است ✓');
   lines.push(`ممنون از همراهی شما 🙏${sign ? ` — ${sign}` : ''}`);
   return lines.join('\n');
@@ -22714,30 +22814,247 @@ async function _openReceiptMessage(studentId, receipt) {
   const summary = _studentListSummary(row);
   const currency = _moneyCurrency(receipt.currency);
   const balance = currency === _mainCurrency() ? summary.balance : (summary.fxBooks || []).find(book => book.currency === currency)?.balance;
-  openCustomerMessageModal(studentId, '', _receiptMessageText({ ...receipt, currency, sign: _receiptMessageSign(),
-    name: [row.name, row.lname].filter(Boolean).join(' ').trim() || 'دوست', balance: Number.isFinite(balance) ? Math.round(balance * 100) / 100 : null }));
+  const receiptMeta = {
+    ...receipt,
+    currency,
+    sign: _receiptMessageSign(),
+    name: [row.name, row.lname].filter(Boolean).join(' ').trim() || 'دوست',
+    balance: Number.isFinite(balance) ? Math.round(balance * 100) / 100 : null,
+  };
+  const showBalance = typeof _receiptShowBalanceDefault === 'function' ? _receiptShowBalanceDefault() : true;
+  openCustomerMessageModal(studentId, '', _receiptMessageText({ ...receiptMeta, showBalance }), { receiptMeta, showBalance });
+}
+async function openPaymentReceiptMessage(paymentId) {
+  const p = (_db?.payments || []).find(row => Number(row.id) === Number(paymentId));
+  if (!p) { showToast('دریافت پیدا نشد', 'error'); return; }
+  if (p.cheque && Number(p.cheque.status) > 1) {
+    showToast('برای چک برگشتی یا عودت‌داده‌شده رسید صادر نمی‌شود', 'info');
+    return;
+  }
+  const receipt = {
+    amount: p.cheque && Number(p.cheque.status) === 0 ? p.cheque.amount : p.amount,
+    cheque: p.cheque || null,
+    tracking: _extractReceiptTracking(p.note),
+    date: p.cheque?.cleared || p.date_jalali || p.date || '',
+    currency: p.currency || _mainCurrency(),
+    method: p.cheque ? 'چک' : (p.method || ''),
+  };
+  await _openReceiptMessage(p.student_id, receipt);
 }
 
-function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
+function _buildReceiptCardCanvas(meta, showBalance = true) {
+  const money = n => `${fmt(n)} ${meta.currency || _mainCurrency()}`;
+  const day = value => fa(DateService.disp(value) || value || '');
+  const pending = meta.cheque && Number(meta.cheque.status) === 0;
+  const rows = [
+    ['پرداخت‌کننده', meta.name || 'مشتری'],
+    pending ? ['سررسید چک', day(meta.cheque.due)] : ['تاریخ دریافت', day(meta.date)],
+  ];
+  if (!pending && meta.method) rows.push(['روش دریافت', meta.method]);
+  if (!pending && meta.tracking) rows.push(['شماره پیگیری', fa(meta.tracking)]);
+  if (showBalance && meta.balance != null) {
+    const balText = meta.balance > 0 ? `${money(meta.balance)} بدهکار`
+      : meta.balance < 0 ? `${money(-meta.balance)} بستانکار`
+      : 'تسویه ✓';
+    rows.push(['مانده حساب فعلی', balText]);
+  }
+  const scale = 2;
+  const W = 720;
+  const rowH = 44;
+  const noteExtra = pending ? 34 : 0;
+  const H = 260 + rows.length * rowH + noteExtra + 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  const font = 'Vazirmatn, Tahoma, sans-serif';
+
+  // پس‌زمینه کارت
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  // نوار سبز بالا
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, '#10b981');
+  grad.addColorStop(1, '#059669');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, 12);
+
+  // دایره تیک سبز
+  ctx.beginPath();
+  ctx.arc(W / 2, 62, 26, 0, Math.PI * 2);
+  ctx.fillStyle = '#ecfdf5';
+  ctx.fill();
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 10, 62);
+  ctx.lineTo(W / 2 - 3, 70);
+  ctx.lineTo(W / 2 + 12, 54);
+  ctx.strokeStyle = '#059669';
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `700 22px ${font}`;
+  ctx.fillText(pending ? 'رسید دریافت چک' : 'رسید دریافت وجه', W / 2, 120);
+
+  if (meta.sign) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = `500 15px ${font}`;
+    ctx.fillText(meta.sign, W / 2, 146);
+  }
+
+  // کادر مبلغ
+  const boxY = 166;
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(40, boxY, W - 80, 68, 14);
+  else ctx.rect(40, boxY, W - 80, 68);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#059669';
+  ctx.font = `700 28px ${font}`;
+  ctx.fillText(money(pending ? meta.cheque.amount : meta.amount), W / 2, boxY + 44);
+
+  // ردیف‌های جزئیات
+  let y = boxY + 96;
+  rows.forEach(([k, v], idx) => {
+    if (idx > 0) {
+      ctx.beginPath();
+      ctx.moveTo(48, y - 26);
+      ctx.lineTo(W - 48, y - 26);
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#64748b';
+    ctx.font = `500 15px ${font}`;
+    ctx.fillText(k, W - 52, y);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `600 16px ${font}`;
+    ctx.fillText(String(v || '—'), 52, y);
+    y += rowH;
+  });
+
+  if (pending) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#b45309';
+    ctx.font = `500 13px ${font}`;
+    ctx.fillText('این مبلغ پس از وصول چک در حساب شما منظور می‌شود.', W / 2, y + 6);
+    y += noteExtra;
+  }
+
+  // پاورقی
+  ctx.beginPath();
+  ctx.moveTo(40, H - 54);
+  ctx.lineTo(W - 40, H - 54);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748b';
+  ctx.font = `500 14px ${font}`;
+  ctx.fillText(`ممنون از همراهی شما 🙏${meta.sign ? ` — ${meta.sign}` : ''}`, W / 2, H - 24);
+  return canvas;
+}
+
+async function _receiptCardBlob(meta, showBalance) {
+  if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch {} }
+  const canvas = _buildReceiptCardCanvas(meta, showBalance);
+  return new Promise(resolve => canvas.toBlob(blob => resolve(blob), 'image/png'));
+}
+
+async function _exportReceiptCardImage(meta, showBalance, mode = 'copy') {
+  const blob = await _receiptCardBlob(meta, showBalance);
+  if (!blob) { showToast('ساخت تصویر رسید ممکن نشد', 'error'); return false; }
+  const fileName = `receipt-${Date.now().toString(36)}.png`;
+  if (mode === 'copy') {
+    try {
+      if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        showToast('تصویر رسید کپی شد — در واتساپ، تلگرام یا ایتا Paste کنید ✓', 'success');
+        return true;
+      }
+    } catch {}
+    // روی موبایل اگر کپی تصویر پشتیبانی نشد، اشتراک‌گذاری مستقیم را امتحان کن
+    try {
+      const file = new File([blob], fileName, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'رسید پرداخت' });
+        return true;
+      }
+    } catch {}
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  showToast('تصویر رسید ذخیره شد ✓', 'success');
+  return true;
+}
+
+function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', opts = {}) {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
   if (!s) { showToast('مخاطب پیدا نشد', 'error'); return; }
   const vars = _crmMessageVarsForStudent(s);
+  const receiptMeta = opts?.receiptMeta || null;
+  let showBalance = opts?.showBalance !== undefined ? !!opts.showBalance : _receiptShowBalanceDefault();
+  const hasPreset = !!(presetText || receiptMeta);
+  const getPresetText = () => receiptMeta ? _receiptMessageText({ ...receiptMeta, showBalance }) : presetText;
   const templates = _crmMessageTemplates();
   const defaultId = presetTemplateId
     || (s.archived ? 'lead_followup' : (Number(s.balance) > 0 ? 'debt_reminder' : 'thanks_buy'));
   const initialTpl = templates.find(t => t.id === defaultId) || templates[0];
-  const initialText = presetText || _crmRenderMessageTemplate(initialTpl?.body || '', vars);
+  const initialText = hasPreset ? getPresetText() : _crmRenderMessageTemplate(initialTpl?.body || '', vars);
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  const canEditPhone = _teamCanWriteOwnerStudents();
+  let otherTplsOpen = !hasPreset;
 
-  const tplChipsHtml = () => _crmMessageTemplates().map(t =>
-    `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeHtml(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeHtml(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
-  ).join('') + '<button type="button" class="crm-tpl-chip is-add" data-crm-add-tpl>+ قالب جدید</button>';
+  const tplChipsHtml = () => {
+    const listHtml = _crmMessageTemplates().map(t =>
+      `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeHtml(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeHtml(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
+    ).join('') + '<button type="button" class="crm-tpl-chip is-add" data-crm-add-tpl>+ قالب جدید</button>';
+    if (!hasPreset) return listHtml;
+    const presetLabel = receiptMeta ? '🧾 رسید این دریافت' : '📝 متن آماده';
+    return `<button type="button" class="crm-tpl-chip" data-crm-tpl="__preset__">${presetLabel}</button>`
+      + `<button type="button" class="crm-tpl-chip is-more" data-crm-toggle-tpls>${otherTplsOpen ? 'بستن قالب‌های دیگر ▴' : 'قالب‌های دیگر ▾'}</button>`
+      + (otherTplsOpen ? listHtml : '');
+  };
+
+  const receiptCardBarHtml = receiptMeta ? `
+    <div class="crm-receipt-card-bar">
+      <button type="button" class="btn btn-ghost btn-sm" data-crm-img="copy">🖼️ کپی تصویر رسید</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-crm-img="download">⬇️ ذخیره تصویر (PNG)</button>
+    </div>` : '';
+
+  const balanceCheckHtml = receiptMeta && receiptMeta.balance != null ? `
+    <label class="crm-log-check"><input type="checkbox" id="crm-receipt-show-bal"${showBalance ? ' checked' : ''}> نمایش مانده حساب در متن و تصویر رسید</label>` : '';
 
   openModal(`💬 ارسال پیام به ${escapeHtml(vars.name)}`, `
     <div class="crm-msg-modal" id="crm-msg-root">
       <div class="form-group">
         <label class="form-label" for="crm-msg-phone">شماره موبایل گیرنده</label>
         <input class="form-input" id="crm-msg-phone" dir="ltr" inputmode="tel" placeholder="09xxxxxxxxx" value="${escapeHtml(vars.phone)}">
+        <label class="crm-log-check crm-save-phone-check" id="crm-save-phone-wrap" hidden><input type="checkbox" id="crm-save-phone"> ذخیره این شماره در پروندهٔ مشتری</label>
+        <span class="tp-field-hint" id="crm-no-phone-hint"${vars.phone ? ' hidden' : ''}>بدون شماره موبایل، در واتساپ مخاطب را خودتان انتخاب کنید یا شماره را بالا وارد کنید.</span>
       </div>
       <div class="form-group">
         <label class="form-label">قالب آماده</label>
@@ -22752,17 +23069,21 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
       </div>
       <div class="form-group">
         <label class="form-label" for="crm-msg-text">متن پیام</label>
-        <textarea class="form-textarea" id="crm-msg-text" rows="5">${escapeHtml(initialText)}</textarea>
+        <textarea class="form-textarea crm-msg-textarea" id="crm-msg-text" rows="5">${escapeHtml(initialText)}</textarea>
         <div class="crm-var-bar">
-          <span>درج متغیر:</span>
+          <span>درج سریع:</span>
           ${['{نام}', '{مانده}', '{تاریخ_جلسه}', '{فروشگاه}'].map(v => `<button type="button" class="crm-var-btn" data-crm-var="${v}">${v}</button>`).join('')}
         </div>
       </div>
+      ${balanceCheckHtml}
       <label class="crm-log-check"><input type="checkbox" id="crm-msg-log" checked> ثبت خودکار این پیام در «سوابق ارتباط» این شخص</label>
+      ${receiptCardBarHtml}
       <div class="crm-send-grid">
         <button type="button" class="btn btn-primary btn-sm crm-send-wa" data-crm-send="wa">🟢 ارسال در واتساپ</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="sms">💬 پیامک گوشی</button>
         <button type="button" class="btn btn-ghost btn-sm" data-crm-send="tg">✈️ تلگرام</button>
+        <button type="button" class="btn btn-ghost btn-sm crm-send-eitaa" data-crm-send="eitaa">🟠 ایتا</button>
+        <button type="button" class="btn btn-ghost btn-sm crm-send-bale" data-crm-send="bale">🔵 بله</button>
+        <button type="button" class="btn btn-ghost btn-sm${isMobile ? '' : ' is-desktop-muted'}" data-crm-send="sms">${isMobile ? '💬 پیامک گوشی' : '💬 پیامک (موبایل)'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-crm-send="copy">📋 کپی متن</button>
       </div>
     </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
@@ -22771,18 +23092,82 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
   if (!root) return;
   const textEl = document.getElementById('crm-msg-text');
   const phoneEl = document.getElementById('crm-msg-phone');
+  const savePhoneWrap = document.getElementById('crm-save-phone-wrap');
+  const savePhoneCb = document.getElementById('crm-save-phone');
+  const noPhoneHint = document.getElementById('crm-no-phone-hint');
   const barEl = document.getElementById('crm-tpl-bar');
   const newBox = document.getElementById('crm-new-tpl-box');
   const titleEl = document.getElementById('crm-new-tpl-title');
+  let activeTplId = hasPreset ? '__preset__' : (initialTpl?.id || '');
+  let lastLoggedMsg = '';
 
   const markActive = tplId => {
+    activeTplId = tplId;
     barEl.querySelectorAll('[data-crm-tpl]').forEach(b => b.classList.toggle('active', b.dataset.crmTpl === tplId));
   };
-  markActive(presetText ? '' : initialTpl?.id || '');
+  markActive(activeTplId);
 
-  root.addEventListener('click', ev => {
+  const syncPhoneSavePrompt = () => {
+    const typed = String(phoneEl?.value || '').trim();
+    const orig = String(vars.phone || '').trim();
+    if (noPhoneHint) noPhoneHint.hidden = !!typed;
+    if (!savePhoneWrap || !savePhoneCb || !canEditPhone) return;
+    const changed = !!typed && typed !== orig;
+    const wasHidden = savePhoneWrap.hidden;
+    savePhoneWrap.hidden = !changed;
+    if (changed && wasHidden) savePhoneCb.checked = !orig;
+  };
+  phoneEl?.addEventListener('input', syncPhoneSavePrompt);
+
+  const maybeSavePhoneToStudent = () => {
+    if (!canEditPhone || !savePhoneWrap || savePhoneWrap.hidden || !savePhoneCb?.checked) return;
+    const raw = String(phoneEl?.value || '').trim();
+    if (!raw) return;
+    const canonical = typeof _tpPhoneCanonical === 'function' ? _tpPhoneCanonical(raw) : raw;
+    if (!canonical || canonical === vars.phone) return;
+    s.phone = canonical;
+    s.updated_at = new Date().toISOString();
+    vars.phone = canonical;
+    if (typeof _queueStudentRow === 'function') _queueStudentRow(s);
+    if (typeof _save === 'function') _save(true, { urgent: true });
+    savePhoneWrap.hidden = true;
+    showToast('شماره موبایل در پرونده مشتری ذخیره شد ✓', 'success');
+  };
+
+  const balCb = document.getElementById('crm-receipt-show-bal');
+  balCb?.addEventListener('change', () => {
+    showBalance = !!balCb.checked;
+    _setReceiptShowBalanceDefault(showBalance);
+    if (receiptMeta && activeTplId === '__preset__') {
+      textEl.value = getPresetText();
+    }
+  });
+
+  const maybeLogOnce = (label, msg) => {
+    const shouldLog = !!document.getElementById('crm-msg-log')?.checked;
+    if (!shouldLog) return false;
+    if (lastLoggedMsg === msg) return false;
+    _crmLogSentMessage(s.id, label, msg);
+    lastLoggedMsg = msg;
+    if (currentPage === 'archive') applyArchiveFilters();
+    else if (currentPage === 'reports') _rpRepaint();
+    return true;
+  };
+
+  root.addEventListener('click', async ev => {
+    if (ev.target.closest('[data-crm-toggle-tpls]')) {
+      otherTplsOpen = !otherTplsOpen;
+      barEl.innerHTML = tplChipsHtml();
+      markActive(activeTplId);
+      return;
+    }
     const tplBtn = ev.target.closest('[data-crm-tpl]');
     if (tplBtn) {
+      if (tplBtn.dataset.crmTpl === '__preset__') {
+        textEl.value = getPresetText();
+        markActive('__preset__');
+        return;
+      }
       const found = _crmMessageTemplates().find(t => t.id === tplBtn.dataset.crmTpl);
       if (found) {
         textEl.value = _crmRenderMessageTemplate(found.body, vars);
@@ -22794,6 +23179,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
     if (delBtn) {
       _crmDeleteCustomTemplate(delBtn.dataset.crmDel);
       barEl.innerHTML = tplChipsHtml();
+      markActive(activeTplId);
       showToast('قالب حذف شد', 'info');
       return;
     }
@@ -22819,19 +23205,35 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
     const varBtn = ev.target.closest('[data-crm-var]');
     if (varBtn) {
       const token = varBtn.dataset.crmVar;
+      // اگر در حال ساخت قالب جدید هستیم متغیر خام بماند، وگرنه مقدار واقعی درج شود.
+      const insertText = newBox.hidden ? _crmRenderMessageTemplate(token, vars) : token;
       const start = textEl.selectionStart ?? textEl.value.length;
       const end = textEl.selectionEnd ?? textEl.value.length;
-      textEl.value = textEl.value.slice(0, start) + token + textEl.value.slice(end);
+      textEl.value = textEl.value.slice(0, start) + insertText + textEl.value.slice(end);
       textEl.focus();
+      textEl.setSelectionRange(start + insertText.length, start + insertText.length);
+      return;
+    }
+    const imgBtn = ev.target.closest('[data-crm-img]');
+    if (imgBtn && receiptMeta) {
+      maybeSavePhoneToStudent();
+      const mode = imgBtn.dataset.crmImg;
+      const ok = await _exportReceiptCardImage(receiptMeta, showBalance, mode);
+      if (ok) {
+        imgBtn.classList.add('is-sent');
+        maybeLogOnce('تصویر رسید', _crmRenderMessageTemplate((textEl.value || '').trim(), vars));
+      }
       return;
     }
     const sendBtn = ev.target.closest('[data-crm-send]');
     if (sendBtn) {
-      const msg = (textEl.value || '').trim();
-      if (!msg) { showToast('متن پیام خالی است', 'error'); return; }
+      const rawMsg = (textEl.value || '').trim();
+      if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
+      const msg = _crmRenderMessageTemplate(rawMsg, vars);
+      if (msg !== rawMsg) textEl.value = msg;
+      maybeSavePhoneToStudent();
       const ch = sendBtn.dataset.crmSend;
       const phones = _crmNormalizePhoneForLinks(phoneEl.value);
-      const shouldLog = !!document.getElementById('crm-msg-log')?.checked;
       let label = 'کپی متن';
       if (ch === 'wa') {
         label = 'واتساپ';
@@ -22846,14 +23248,24 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
       } else if (ch === 'tg') {
         label = 'تلگرام';
         window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+      } else if (ch === 'eitaa') {
+        label = 'ایتا';
+        copyToClipboard(msg, 'متن کپی شد؛ در ایتا جای‌گذاری کنید ✓');
+        const url = isMobile
+          ? `https://eitaa.com/share/url?url=&text=${encodeURIComponent(msg)}`
+          : 'https://web.eitaa.com/';
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else if (ch === 'bale') {
+        label = 'بله';
+        copyToClipboard(msg, 'متن کپی شد؛ در بله جای‌گذاری کنید ✓');
+        window.open('https://web.bale.ai/', '_blank', 'noopener,noreferrer');
       } else {
         copyToClipboard(msg, 'متن پیام کپی شد ✓');
       }
-      if (shouldLog) {
-        _crmLogSentMessage(s.id, label, msg);
-        if (ch !== 'copy') showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
-        if (currentPage === 'archive') applyArchiveFilters();
-        else if (currentPage === 'reports') _rpRepaint();
+      sendBtn.classList.add('is-sent');
+      const logged = maybeLogOnce(label, msg);
+      if (logged && !['copy', 'eitaa', 'bale'].includes(ch)) {
+        showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
       }
     }
   });
