@@ -1231,6 +1231,7 @@ async function openServiceProductsCatalog() {
       })}
       <div class="service-price-amount">
         <input class="form-input amount-input" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${price || ''}" onchange="saveServiceProductPrice(${pt.id}, this.value)">
+        <input class="form-input amount-input sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
         ${buyInfo ? `<small class="tp-field-hint">${_invoiceText('آخرین خرید', 'Last bought')}: ${fmt(buyInfo.price)}</small>` : ''}
       </div>
       ${marginState.html}
@@ -1272,6 +1273,17 @@ async function saveServiceProductPrice(id, price) {
   if (pt) pt.price = next;
   _refreshServiceCatalogRowMargin(id, next);
   showToast('قیمت ذخیره شد ✓', 'success');
+}
+
+async function saveServiceProductPartnerPrice(id, price) {
+  const next = _pkgTypePrice(price);
+  await window.api.packageTypes.update({ id, partner_price: next });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) {
+    if (next > 0) pt.partner_price = next;
+    else delete pt.partner_price;
+  }
+  showToast(next > 0 ? 'قیمت همکاری ذخیره شد ✓' : 'قیمت همکاری پاک شد ✓', 'success');
 }
 
 async function saveServiceProductColor(id, color) {
@@ -1846,7 +1858,7 @@ function _svcImportUnit(v) {
 // و ترتیب قانون‌ها مهم است (مثلاً «قیمت خرید» پیش از «قیمت»، «کد کالا» پیش از «کالا»).
 const SVC_IMPORT_FIELDS = [
   ['name', 'نام کالا / خدمت'], ['barcode', 'بارکد'], ['sku', 'کد کالا'], ['category', 'دسته‌بندی'], ['price', 'قیمت فروش'],
-  ['buy_price', 'قیمت خرید'], ['stock', 'موجودی'], ['min_stock', 'حداقل موجودی'], ['unit', 'واحد'], ['kind', 'نوع (کالا/خدمت)'],
+  ['partner_price', 'قیمت همکاری'], ['buy_price', 'قیمت خرید'], ['stock', 'موجودی'], ['min_stock', 'حداقل موجودی'], ['unit', 'واحد'], ['kind', 'نوع (کالا/خدمت)'],
 ];
 
 function _svcImportHeaderMap(row) {
@@ -1855,15 +1867,16 @@ function _svcImportHeaderMap(row) {
     ['min_stock', c => /(حداقل موجودی|نقطه سفارش|min_?stock|reorder)/.test(c)],
     ['stock', c => /(موجودی|^stock|^qty$|^quantity$|on ?hand)/.test(c) && !/(ارزش|مبلغ|ریال|قیمت|value)/.test(c)],
     ['buy_price', c => /(قیمت خرید|فی خرید|مبلغ خرید|بهای تمام|آخرین خرید|buy_?price|cost)/.test(c)],
+    ['partner_price', c => /(قیمت همکار|نرخ همکار|قیمت عمده|فی عمده|فی همکار|همکاری|partner_?price|wholesale)/.test(c)],
     ['barcode', c => /(بارکد|barcode|ean|upc)/.test(c)],
     ['sku', c => /(کد|شناسه|sku|code)/.test(c) && !/(گروه|دسته|بارکد|barcode)/.test(c)],
     ['category', c => /(دسته|گروه|category|group)/.test(c) && !/^کد/.test(c)],
-    ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy)/.test(c)],
+    ['price', c => /(^فی|قیمت|مبلغ|price|amount)/.test(c) && !/(خرید|مرجع|cost|buy|همکار|عمده|partner|wholesale)/.test(c)],
     ['unit', c => /(واحد|unit)/.test(c)],
     ['kind', c => /(^نوع|kind|^type)/.test(c)],
     ['name', c => /^(نام|عنوان|شرح|خدمت|محصول|کالا|name|title|product|service|description)/.test(c)],
   ];
-  const map = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
+  const map = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
   cells.forEach((c, i) => {
     if (!c) return;
     const hit = rules.find(([key, test]) => map[key] < 0 && test(c));
@@ -1884,7 +1897,7 @@ function _svcImportHeaderMap(row) {
 function _svcImportFromRows(rows, mapOverride, rial = false) {
   const clean = (rows || []).filter(r => Array.isArray(r) && r.some(c => String(c == null ? '' : c).trim() !== ''));
   if (!clean.length) return [];
-  const empty = { name: -1, price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
+  const empty = { name: -1, price: -1, partner_price: -1, unit: -1, kind: -1, sku: -1, barcode: -1, category: -1, stock: -1, min_stock: -1, buy_price: -1 };
   const detected = _svcImportHeaderMap(clean[0]);
   let map = mapOverride ? { ...empty, ...mapOverride } : detected;
   const body = detected ? clean.slice(1) : clean;
@@ -1910,6 +1923,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const rawPrice = at(r, map.price);
     const money = v => { const n = _svcImportNumber(v); return rial ? Math.round(n / 10) : n; };
     const price = money(rawPrice);
+    const partner_price = map.partner_price >= 0 ? money(at(r, map.partner_price)) : 0;
     const { unit, unit_label } = _svcImportUnit(at(r, map.unit));
     const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(at(r, map.kind)) : '';
     const rawBarcode = typeof _pkgTypeSku === 'function' && map.barcode >= 0 ? _pkgTypeSku(at(r, map.barcode)) : '';
@@ -1935,11 +1949,12 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     if (dedupeKey) seen.add(dedupeKey);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
-      row: i + 1, label: label || ex?.label || '', price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
+      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
       status, priceWarn, matchedBy, barcode: !!rawBarcode, key: dedupeKey, nameKey,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
+      existingPartnerPrice: ex ? safePrice(ex.partner_price) : 0,
       existingUnit: ex?.unit || '',
       existingUnitLabel: ex?.unit_label || '',
       existingKind: ex?.item_kind || '',
@@ -2093,6 +2108,7 @@ function openServicesBulkImport(opts = {}) {
       <div class="svc-upd-fields" id="svc-import-fields">
         <span style="font-size:11.5px;color:var(--text3)">ستون‌های قابل جایگزینی:</span>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-price" checked onchange="renderServicesImportPreview()"><span>قیمت</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-partner" checked onchange="renderServicesImportPreview()"><span>قیمت همکاری</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-unit"${updateMode ? '' : ' checked'} onchange="renderServicesImportPreview()"><span>واحد</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-kind" onchange="renderServicesImportPreview()"><span>نوع (خدمت/کالا)</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-sku" onchange="renderServicesImportPreview()"><span>کد کالا</span></label>
@@ -2125,7 +2141,7 @@ async function exportServicesCatalogExcel() {
     const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
       ? _lastPurchasePrices() : new Map();
     const hasBuys = lastBuys.size > 0;
-    const header = ['نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
+    const header = ['نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
     const rows = [header];
     for (const pt of PKG_TYPES) {
       const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
@@ -2134,6 +2150,7 @@ async function exportServicesCatalogExcel() {
       rows.push([
         pt.label || '',
         _pkgTypePrice(pt.price) || '',
+        _pkgTypePrice(pt.partner_price) || '',
         unitStr,
         kindStr,
         pt.category || '',
@@ -2145,7 +2162,7 @@ async function exportServicesCatalogExcel() {
     }
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet(rows);
-    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, ...(hasBuys ? [{ wch: 18 }] : [])];
+    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, ...(hasBuys ? [{ wch: 18 }] : [])];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنمای ویرایش و آپدیت یکجا'],
@@ -2170,12 +2187,12 @@ async function downloadServicesTemplate() {
     const X = await loadXlsxLibrary();
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([
-      ['نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت خرید', 'موجودی', 'حداقل موجودی'],
-      ['قهوه عربیکا', 'PRD-01', 'نوشیدنی', 'کیلو', 1200000, 950000, 12.5, 3],
-      ['ماگ سرامیکی', 'PRD-02', 'لوازم', 'عدد', 350000, 210000, 40, 10],
-      ['کوچینگ ۶ ماهه', '', 'خدمات', '', 75000000, '', '', ''],
+      ['نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید', 'موجودی', 'حداقل موجودی'],
+      ['قهوه عربیکا', 'PRD-01', 'نوشیدنی', 'کیلو', 1200000, 1080000, 950000, 12.5, 3],
+      ['ماگ سرامیکی', 'PRD-02', 'لوازم', 'عدد', 350000, 290000, 210000, 40, 10],
+      ['کوچینگ ۶ ماهه', '', 'خدمات', '', 75000000, '', '', '', ''],
     ]);
-    sheet['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
+    sheet['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنما'],
@@ -2218,6 +2235,7 @@ function _readServicesImportOptions() {
   const updateEl = document.getElementById('svc-import-update');
   const addNewEl = document.getElementById('svc-import-add-new');
   const priceEl = document.getElementById('svc-upd-price');
+  const partnerEl = document.getElementById('svc-upd-partner');
   const unitEl = document.getElementById('svc-upd-unit');
   const kindEl = document.getElementById('svc-upd-kind');
   const skuEl = document.getElementById('svc-upd-sku');
@@ -2230,6 +2248,7 @@ function _readServicesImportOptions() {
     addNew: addNewEl ? !!addNewEl.checked : true,
     fields: {
       price: priceEl ? !!priceEl.checked : true,
+      partner_price: partnerEl ? !!partnerEl.checked : true,
       unit: unitEl ? !!unitEl.checked : true,
       item_kind: kindEl ? !!kindEl.checked : false,
       sku: skuEl ? !!skuEl.checked : false,
@@ -2243,6 +2262,7 @@ function _svcImportRowHasSelectedChange(r, fields) {
   if (!r || r.status !== 'exists') return false;
   const f = fields || { price: true, unit: true, item_kind: true, sku: true };
   if (f.price && r.price > 0 && r.price !== Number(r.existingPrice || 0)) return true;
+  if (f.partner_price && r.partner_price > 0 && r.partner_price !== Number(r.existingPartnerPrice || 0)) return true;
   if (f.unit && r.unit && (r.unit !== (r.existingUnit || '') || (r.unit_label || '') !== (r.existingUnitLabel || ''))) return true;
   if (f.item_kind && r.item_kind && r.item_kind !== (r.existingKind || '')) return true;
   if (f.sku && r.sku && r.sku !== (r.existingSku || '')) return true;
@@ -2436,6 +2456,7 @@ async function applyServicesImport() {
       items: items.map(r => ({
         label: r.label,
         price: r.price,
+        ...(r.partner_price > 0 ? { partner_price: r.partner_price } : {}),
         ...(r.unit ? { unit: r.unit, unit_label: r.unit_label } : {}),
         ...(r.item_kind ? { item_kind: r.item_kind } : (r.stock != null && opts.opening ? { item_kind: 'product' } : {})),
         ...(r.sku ? { sku: r.sku } : {}),

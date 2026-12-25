@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpdc2e03612b';
+const TP_ASSET_V = 'tp78c4973e0e';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tp8372442cd2','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpbb3474dae1','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tpcffed82585','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp69f4c27669','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -59,7 +59,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openEditPackage', 'deletePackage', 'openEditPayment', 'deletePayment',
   'openGeneralPurchaseModal', 'openGeneralPaymentModal', 'openChequeHandoff',
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
-  'saveServiceProductPrice', 'saveServiceProductLabel',
+  'saveServiceProductPrice', 'saveServiceProductPartnerPrice', 'saveServiceProductLabel',
   'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku', 'saveServiceProductCategory',
   'saveServiceProductImage', 'openCatalogItemMediaModal', '_pickCatalogItemImageFile', '_onCatalogItemImageSelected', '_removeCatalogItemImage', '_pickCatalogItemPresetColor',
   'fillSmartSkuForNewItem', 'generateSmartSkuForCatalogItem', 'openBulkAutoSkuModal', 'applyBulkAutoSku', '_renderBulkAutoSkuPreview',
@@ -1613,9 +1613,18 @@ function _pkgTypePrice(v) {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
-function packageTypeDefaultPrice(typeId) {
+function _pkgTypeEffectivePrice(pt, tier = 'retail') {
+  if (!pt) return 0;
+  if (tier === 'partner') {
+    const pp = _pkgTypePrice(pt.partner_price);
+    if (pp > 0) return pp;
+  }
+  return _pkgTypePrice(pt.price);
+}
+
+function packageTypeDefaultPrice(typeId, tier = 'retail') {
   const pt = _packageTypesList().find(x => String(x.id) === String(typeId));
-  return _pkgTypePrice(pt?.price);
+  return _pkgTypeEffectivePrice(pt, tier);
 }
 
 function _pkgTypeUnitKind(v) {
@@ -5933,7 +5942,7 @@ window.api = {
         const id=_nextId('package_types');
         const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
         const catPatch = typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};
-        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
+        const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),...(_pkgTypePrice(p.partner_price)>0?{partner_price:_pkgTypePrice(p.partner_price)}:{}),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
         _db.package_types.push(next);
         return next;
       })();
@@ -5982,6 +5991,7 @@ window.api = {
         const label=String(it?.label||'').replace(/\s+/g,' ').trim().slice(0,120);
         const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(it):{};
         const buyPrice=Object.prototype.hasOwnProperty.call(it||{},'buy_price')?_pkgTypePrice(it.buy_price):0;
+        const partnerPrice=Object.prototype.hasOwnProperty.call(it||{},'partner_price')?_pkgTypePrice(it.partner_price):0;
         const skuPatch=typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(it):{};
         const skuKey=(skuPatch.sku||'').toLowerCase();
         if(!label&&!skuKey){skipped++;return;}
@@ -5995,6 +6005,7 @@ window.api = {
           let changed=false;
           if(allowField('category')&&catPatch.category&&(existing.category||'')!==catPatch.category){existing.category=catPatch.category;changed=true;}
           if(allowField('buy_price')&&buyPrice>0&&_pkgTypePrice(existing.buy_price)!==buyPrice){existing.buy_price=buyPrice;changed=true;}
+          if(allowField('partner_price')&&partnerPrice>0&&_pkgTypePrice(existing.partner_price)!==partnerPrice){existing.partner_price=partnerPrice;changed=true;}
           if(allowField('price')&&Object.prototype.hasOwnProperty.call(it,'price')&&(_pkgTypePrice(it.price)>0||it.allowZeroPrice)){
             const prevP=_pkgTypePrice(existing.price);
             const nextP=_pkgTypePrice(it.price);
@@ -6023,7 +6034,7 @@ window.api = {
         }
         if(!addNew||!label){skipped++;return;}
         const id=newId();
-        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...unitPatch,...kindPatch,...skuPatch,...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
+        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...(partnerPrice>0?{partner_price:partnerPrice}:{}),...unitPatch,...kindPatch,...skuPatch,...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
         _db.package_types.push(next);
         ids[itemIndex]=id;
         if(key)byKey.set(key,next);
@@ -6033,7 +6044,7 @@ window.api = {
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save(true,{urgent:true});}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); if(typeof _recordDeletedItems==='function')_recordDeletedItems('package_types',id); _forceNextServerSync(); _save(true,{urgent:true}); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },
@@ -16500,7 +16511,9 @@ function setNewPurchaseServiceChecked(typeId, checked, amount) {
   label?.classList.toggle('checked', !!checked);
   if (amt) {
     if (checked) {
-      const catalogPrice = packageTypeDefaultPrice(typeId);
+      const sid = document.getElementById('np-student-id')?.value || '';
+      const tier = typeof _saleCustomerPriceTier === 'function' ? _saleCustomerPriceTier(sid) : 'retail';
+      const catalogPrice = packageTypeDefaultPrice(typeId, tier);
       const next = Number(amount) > 0 ? Number(amount) : catalogPrice;
       const prevAuto = Number(amt.dataset.autoPrice || 0);
       const current = Number(amt.value || 0);
@@ -16889,6 +16902,7 @@ function _npSelectStudent(id) {
   if (searchEl) searchEl.value = `${s.name || ''} ${s.lname || ''}`.trim();
   if (resultsEl) resultsEl.hidden = true;
   if (clearBtn) clearBtn.hidden = false;
+  if (typeof _npRefreshAutoPricesForCustomer === 'function') _npRefreshAutoPricesForCustomer(s.id);
   if (_isWalkInStudent(s)) {
     if (glance) glance.innerHTML = '';
     window._npAutoPayFull = true;
@@ -44183,6 +44197,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <div class="form-group" id="invoice-profile-group" hidden>
       <label class="form-label" for="invoice-profile">${t('پروفایل فاکتور', 'Invoice profile')}</label>
       <select class="form-select" id="invoice-profile" onchange="onInvoiceProfileChange()"></select>
+      <div class="invoice-tier-refresh" id="invoice-tier-refresh" hidden></div>
     </div>
     <div class="form-grid">
       <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : fill?.date_jalali, 'تاریخ', 'Date')}</div>
@@ -44831,7 +44846,8 @@ function updateInvoiceProduct(select, focusQuantity = false) {
   const product = (_db.package_types || []).find(row => String(row.id) === select.dataset.selected);
   const item = select.closest('fieldset');
   // قیمتی که از عکس آمده با قیمت فهرست کالا عوض نشود.
-  if (!item.dataset.photoPrice) item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypePrice(product?.price));
+  const tier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
+  if (!item.dataset.photoPrice) item.querySelector('[data-invoice-line="unit_price"]').value = fmt(_pkgTypeEffectivePrice(product, tier));
   if (focusQuantity) item.querySelector('[data-invoice-line="quantity"]').focus();
   refreshInvoiceTotals();
 }
@@ -46060,6 +46076,91 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
   group.hidden = false;
 }
 
+function _saleCustomerPriceTier(studentId) {
+  if (!studentId) return 'retail';
+  const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(x => String(x.id) === String(studentId));
+  const cat = String(stu?.customer_category || '').trim();
+  if (!cat) return 'retail';
+  const profiles = _invoiceProfilesCache.profiles || [];
+  const matched = profiles.find(p => p && String(p.customer_category || '').trim() === cat);
+  if (matched) return matched.price_tier === 'partner' ? 'partner' : 'retail';
+  return cat === 'همکار' ? 'partner' : 'retail';
+}
+
+function _npRefreshAutoPricesForCustomer(studentId) {
+  const tier = _saleCustomerPriceTier(studentId);
+  let changed = false;
+  document.querySelectorAll('#np-svc-list .np-svc-row.is-on').forEach(row => {
+    const typeId = row.dataset.typeId;
+    const amt = row.querySelector('.np-svc-amount');
+    if (!typeId || !amt) return;
+    const prevAuto = Number(amt.dataset.autoPrice || 0);
+    const current = Number(amt.value || 0);
+    if (!current || current === prevAuto) {
+      const next = packageTypeDefaultPrice(typeId, tier);
+      if (next !== current) {
+        amt.value = next || '';
+        amt.dataset.autoPrice = String(next || 0);
+        changed = true;
+      }
+    }
+  });
+  if (changed && typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
+}
+
+function _invoiceActivePriceTier() {
+  const select = document.getElementById('invoice-profile');
+  const group = document.getElementById('invoice-profile-group');
+  const profiles = _invoiceProfilesCache.profiles || [];
+  if (select && group && !group.hidden && profiles.length > 1) {
+    const chosen = profiles.find(p => p.id === select.value);
+    return chosen?.price_tier === 'partner' ? 'partner' : 'retail';
+  }
+  const sid = document.getElementById('invoice-customer')?.dataset.selected || '';
+  return _saleCustomerPriceTier(sid);
+}
+
+function _maybeShowInvoiceTierRefresh() {
+  const box = document.getElementById('invoice-tier-refresh');
+  if (!box) return;
+  const tier = _invoiceActivePriceTier();
+  const products = new Map((_db.package_types || []).map(r => [String(r.id), r]));
+  const diffCount = [...document.querySelectorAll('#invoice-lines fieldset')].filter(fs => {
+    if (fs.dataset.photoPrice) return false;
+    const typeId = fs.querySelector('[data-invoice-line="type_id"]')?.dataset.selected;
+    const pt = typeId ? products.get(String(typeId)) : null;
+    if (!pt || !_pkgTypePrice(pt.partner_price)) return false;
+    const current = _invoiceInteger(fs.querySelector('[data-invoice-line="unit_price"]')?.value);
+    return current !== _pkgTypeEffectivePrice(pt, tier);
+  }).length;
+  if (!diffCount) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  const t = _invoiceText;
+  const tierName = tier === 'partner' ? t('قیمت همکاری', 'partner price') : t('قیمت عادی', 'retail price');
+  box.innerHTML = `<span>${t(`نرخ این پروفایل «${tierName}» است.`, `This profile uses ${tierName}.`)}</span>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="applyInvoicePriceTierToLines()">${t(`به‌روزرسانی ${fmt(diffCount)} ردیف`, `Update ${diffCount} line(s)`)}</button>`;
+  box.hidden = false;
+}
+
+function applyInvoicePriceTierToLines() {
+  const tier = _invoiceActivePriceTier();
+  const products = new Map((_db.package_types || []).map(r => [String(r.id), r]));
+  for (const fs of document.querySelectorAll('#invoice-lines fieldset')) {
+    if (fs.dataset.photoPrice) continue;
+    const typeId = fs.querySelector('[data-invoice-line="type_id"]')?.dataset.selected;
+    const pt = typeId ? products.get(String(typeId)) : null;
+    if (!pt) continue;
+    const priceInput = fs.querySelector('[data-invoice-line="unit_price"]');
+    if (priceInput) priceInput.value = fmt(_pkgTypeEffectivePrice(pt, tier));
+  }
+  const box = document.getElementById('invoice-tier-refresh');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+  refreshInvoiceTotals();
+}
+
 function _syncInvoiceProfileToCustomer(studentId) {
   if (_invoiceProfileManual) return;
   const select = document.getElementById('invoice-profile');
@@ -46067,11 +46168,16 @@ function _syncInvoiceProfileToCustomer(studentId) {
   if (!select || !group || group.hidden) return;
   const profiles = _invoiceProfilesCache.profiles || [];
   if (profiles.length <= 1) return;
-  select.value = _matchInvoiceProfileForCustomer(studentId, profiles);
+  const next = _matchInvoiceProfileForCustomer(studentId, profiles);
+  if (select.value !== next) {
+    select.value = next;
+    _maybeShowInvoiceTierRefresh();
+  }
 }
 
 function onInvoiceProfileChange() {
   _invoiceProfileManual = true;
+  _maybeShowInvoiceTierRefresh();
 }
 
 function _renderInvoiceBrandingModal() {
@@ -46111,6 +46217,13 @@ function _renderInvoiceBrandingModal() {
         <select class="form-select" id="invoice-profile-category">
           <option value="">${t('هیچ‌کدام (انتخاب دستی)', 'None (manual selection)')}</option>
           ${catOptions.map(c => `<option value="${escapeHtml(c)}"${c === currentCat ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-tier">${t('نرخ قیمت پیش‌فرض کالاها', 'Default product price tier')}</label>
+        <select class="form-select" id="invoice-profile-tier">
+          <option value="retail"${active.price_tier !== 'partner' ? ' selected' : ''}>${t('قیمت عادی (مصرف‌کننده)', 'Retail price')}</option>
+          <option value="partner"${active.price_tier === 'partner' ? ' selected' : ''}>${t('قیمت همکاری (عمده)', 'Partner / wholesale price')}</option>
         </select>
       </div>
     </div>
@@ -46252,7 +46365,7 @@ async function deleteCurrentInvoiceProfile() {
     _invoiceBrandState.profiles = res.profiles || [];
     _invoiceBrandState.logos = res.logos || {};
     _invoiceBrandState.activeId = 'default';
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceBrandState.profiles.map(({ id, label, customer_category }) => ({ id, label, customer_category })) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceBrandState.profiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
     _renderInvoiceBrandingModal();
     showToast(t('پروفایل فاکتور حذف شد', 'Invoice profile deleted'), 'success');
   } catch (error) {
@@ -46278,7 +46391,7 @@ async function openInvoiceBranding() {
       voiceProductNames: branding.voice_product_names,
       next,
     };
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: resolvedProfiles.map(({ id, label, customer_category }) => ({ id, label, customer_category })) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: resolvedProfiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
     _renderInvoiceBrandingModal();
   } catch (error) { showToast(_invoiceError(error), 'error'); }
 }
@@ -46293,6 +46406,7 @@ async function saveInvoiceBranding() {
     profile_id: activeId,
     profile_label: field('profile-label')?.value?.trim() || '',
     customer_category: field('profile-category')?.value?.trim() || '',
+    price_tier: field('profile-tier')?.value === 'partner' ? 'partner' : 'retail',
     show_account: !!field('show-account')?.checked,
     show_card: !!field('show-card')?.checked,
     show_iban: !!field('show-iban')?.checked,
@@ -46320,7 +46434,7 @@ async function saveInvoiceBranding() {
     }
     const res = await _requestInvoiceAction('save-branding', input);
     if (Array.isArray(res?.profiles)) {
-      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: res.profiles.map(({ id, label, customer_category }) => ({ id, label, customer_category })) };
+      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: res.profiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
     } else {
       _invoiceProfilesCache = { workspace: '', profiles: [] };
     }
