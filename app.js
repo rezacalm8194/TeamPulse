@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpb2344108db';
+const TP_ASSET_V = 'tp5669fbf320';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp3b5060e18e','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp3964c3e024','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -2392,6 +2392,24 @@ let _tpScanOnQuickAdd = null;
 let _tpScanPaused = false;
 let _tpScanPendingCode = '';
 let _tpScanAudioCtx = null;
+let _tpScanZxingReader = null;
+let _tpScanZxingPromise = null;
+
+function _loadZxingBarcodeLib() {
+  if (typeof window !== 'undefined' && window.ZXing?.BrowserMultiFormatReader) {
+    return Promise.resolve(window.ZXing);
+  }
+  if (_tpScanZxingPromise) return _tpScanZxingPromise;
+  _tpScanZxingPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/zxing-barcode.min.js';
+    s.async = true;
+    s.onload = () => window.ZXing?.BrowserMultiFormatReader ? resolve(window.ZXing) : reject(new Error('zxing_missing'));
+    s.onerror = () => { _tpScanZxingPromise = null; reject(new Error('zxing_load_failed')); };
+    document.head.appendChild(s);
+  });
+  return _tpScanZxingPromise;
+}
 
 function _playScanBeep(ok = true) {
   try {
@@ -2416,6 +2434,10 @@ function _playScanBeep(ok = true) {
 
 function _stopBarcodeCamera() {
   if (_tpScanTimer) { clearTimeout(_tpScanTimer); _tpScanTimer = 0; }
+  if (_tpScanZxingReader) {
+    try { _tpScanZxingReader.reset(); } catch (e) { /* already reset */ }
+    _tpScanZxingReader = null;
+  }
   if (_tpScanStream) {
     _tpScanStream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* already stopped */ } });
     _tpScanStream = null;
@@ -2564,7 +2586,8 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   _tpScanContinuous = !!continuous;
   _tpScanGetSummary = typeof getCartSummary === 'function' ? getCartSummary : null;
   _tpScanOnQuickAdd = typeof onQuickAdd === 'function' ? onQuickAdd : null;
-  const canCamera = typeof window.BarcodeDetector === 'function' && !!navigator.mediaDevices?.getUserMedia;
+  const hasNativeDetector = typeof window.BarcodeDetector === 'function';
+  const canCamera = !!navigator.mediaDevices?.getUserMedia;
   const wrap = document.createElement('div');
   wrap.id = 'tp-scan-overlay';
   wrap.className = 'tp-scan-overlay';
@@ -2612,36 +2635,52 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   if (!canCamera) { input.focus(); return; }
   const status = document.getElementById('tp-scan-status');
   try {
-    let formats = _TP_BARCODE_FORMATS;
-    try {
-      const supported = await window.BarcodeDetector.getSupportedFormats?.();
-      if (Array.isArray(supported) && supported.length) formats = _TP_BARCODE_FORMATS.filter(f => supported.includes(f));
-    } catch (e) { /* use defaults */ }
-    const detector = new window.BarcodeDetector({ formats: formats.length ? formats : _TP_BARCODE_FORMATS });
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     const video = document.getElementById('tp-scan-video');
     if (!video || !document.getElementById('tp-scan-overlay')) { stream.getTracks().forEach(t => t.stop()); return; }
     _tpScanStream = stream;
-    video.srcObject = stream;
-    await video.play().catch(() => {});
-    const tick = async () => {
-      _tpScanTimer = 0;
-      if (!_tpScanStream || !document.getElementById('tp-scan-video')) return;
-      if (!_tpScanPaused) {
-        try {
-          if (video.readyState >= 2) {
-            const found = await detector.detect(video);
-            const code = found?.find(r => r?.rawValue)?.rawValue;
-            if (code) {
-              await _barcodeDetected(code, false);
-              if (!_tpScanContinuous) return;
+    if (hasNativeDetector) {
+      let formats = _TP_BARCODE_FORMATS;
+      try {
+        const supported = await window.BarcodeDetector.getSupportedFormats?.();
+        if (Array.isArray(supported) && supported.length) formats = _TP_BARCODE_FORMATS.filter(f => supported.includes(f));
+      } catch (e) { /* use defaults */ }
+      const detector = new window.BarcodeDetector({ formats: formats.length ? formats : _TP_BARCODE_FORMATS });
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      const tick = async () => {
+        _tpScanTimer = 0;
+        if (!_tpScanStream || !document.getElementById('tp-scan-video')) return;
+        if (!_tpScanPaused) {
+          try {
+            if (video.readyState >= 2) {
+              const found = await detector.detect(video);
+              const code = found?.find(r => r?.rawValue)?.rawValue;
+              if (code) {
+                await _barcodeDetected(code, false);
+                if (!_tpScanContinuous) return;
+              }
             }
-          }
-        } catch (e) { /* next frame */ }
-      }
-      if (_tpScanStream) _tpScanTimer = setTimeout(tick, 250);
-    };
-    tick();
+          } catch (e) { /* next frame */ }
+        }
+        if (_tpScanStream) _tpScanTimer = setTimeout(tick, 250);
+      };
+      tick();
+    } else {
+      if (status) status.textContent = 'در حال آماده‌سازی اسکنر دوربین…';
+      const ZXing = await _loadZxingBarcodeLib();
+      if (!_tpScanStream || !document.getElementById('tp-scan-overlay')) return;
+      const reader = new ZXing.BrowserMultiFormatReader();
+      _tpScanZxingReader = reader;
+      if (status) status.textContent = continuous
+        ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…'
+        : 'دوربین را روی بارکد نگه دار…';
+      reader.decodeFromStream(stream, video, (result) => {
+        if (!result || _tpScanPaused || !_tpScanStream) return;
+        const code = typeof result.getText === 'function' ? result.getText() : String(result.text || '');
+        if (code) void _barcodeDetected(code, false);
+      });
+    }
   } catch (err) {
     _stopBarcodeCamera();
     document.querySelector('#tp-scan-overlay .tp-scan-view')?.remove();
@@ -12112,7 +12151,8 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'suppliers', label:'تأمین و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
 ];
 const WORKSPACE_MODULES = [
-  { key: 'invoices', label: 'فاکتور', desc: 'ثبت فاکتور فروش چندقلمی', default: false },
+  // از ۱۴۰۵/۱۰/۰۴ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.invoices=false) همان می‌ماند.
+  { key: 'invoices', label: 'فاکتور', desc: 'ثبت فاکتور فروش چندقلمی', default: true },
   { key: 'todolist', label: 'فهرست کارها', desc: 'کارها، یادآوری‌ها و پیگیری روزانه', default: true },
   { key: 'dashboard', label: 'مدیریت مالی', desc: 'گزارش‌های مالی و خلاصه درآمد', default: true },
   // از ۱۴۰۵/۰۹/۱۰ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.suppliers=false) همان می‌ماند.
@@ -16426,7 +16466,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
         </label>
         <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
         <div class="np-svc-amount-wrap">
-          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${on ? (price || '') : (catalogPrice || '')}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
         </div>
         <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       </div>`;
@@ -16486,7 +16526,8 @@ function collectNewPurchaseServices() {
     .filter(row => row.querySelector('.np-svc-cb')?.checked)
     .map(row => {
       const quantity = _packageQuantity({ quantity: row.querySelector('.np-svc-qty')?.value });
-      const unit_price = +(row.querySelector('.np-svc-amount')?.value || 0);
+      const rawAmt = row.querySelector('.np-svc-amount')?.value || '';
+      const unit_price = Number(enDigits(String(rawAmt)).replace(/[^\d.]/g, '')) || 0;
       const currency = _moneyCurrency(row.querySelector('.np-svc-currency')?.value);
       return {
         type_id: +row.dataset.typeId,
@@ -16516,9 +16557,9 @@ function setNewPurchaseServiceChecked(typeId, checked, amount) {
       const catalogPrice = packageTypeDefaultPrice(typeId, tier);
       const next = Number(amount) > 0 ? Number(amount) : catalogPrice;
       const prevAuto = Number(amt.dataset.autoPrice || 0);
-      const current = Number(amt.value || 0);
+      const current = Number(enDigits(String(amt.value || '')).replace(/[^\d.]/g, '')) || 0;
       if (Number(amount) > 0 || !current || current === prevAuto) {
-        amt.value = next || '';
+        amt.value = next ? fmt(next) : '';
         amt.dataset.autoPrice = String(Number(amount) > 0 ? next : catalogPrice || 0);
       }
     }

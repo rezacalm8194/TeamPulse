@@ -127,7 +127,7 @@ test('old clients cannot modify, remove or resurrect finalized rows and restorin
 test('invoice transactions require the optional module on the server', t => {
   const { act, db, read } = fixture(t);
   const data = read();
-  data.meta.modules = {};
+  data.meta.modules = { invoices: false };
   writeWorkspaceDocument(db, workspace, data);
   assert.throws(() => act('final'), { status: 403, message: 'invoice_module_disabled' });
 });

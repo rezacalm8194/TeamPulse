@@ -494,7 +494,7 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
   ensureInvoiceSchema(db);
   return db.transaction(() => {
     const data = loadWorkspaceDocument(db, storageKey)?.data;
-    if (!data?.meta?.modules?.invoices) invalid('invoice_module_disabled', 403);
+    if (data?.meta?.modules?.invoices === false) invalid('invoice_module_disabled', 403);
     if (action === 'branding') {
       const branding = invoiceBranding(db, storageKey);
       const profiles = listInvoiceProfiles(branding);

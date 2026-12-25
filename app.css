@@ -10146,9 +10146,17 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .rc-preview-wrap { display: flex; justify-content: center; padding: .6rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); }
 #rc-preview-frame { inline-size: 100%; max-inline-size: 340px; min-block-size: 245px; block-size: 280px; border: 0; border-radius: 6px; background: #fff; }
 .np-pay-full-btn { white-space: nowrap; flex: 0 0 auto; }
-.np-auto-print-wrap { margin-block-start: .15rem; }
+.np-auto-print-wrap { display: flex; justify-content: flex-start; margin-block-start: .15rem; }
 .np-auto-print-row { display: inline-flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: .5rem; font-size: .82rem; color: var(--text2); cursor: pointer; padding-block: .35rem; padding-inline: .6rem; border-radius: 9px; border: 1px solid var(--border); background: var(--bg3); inline-size: fit-content; }
 .np-auto-print-row input { inline-size: 1rem; block-size: 1rem; margin: 0; accent-color: var(--accent); flex: 0 0 auto; }
+@media (max-width: 640px) {
+  .np-auto-print-row { inline-size: 100%; }
+  .modal-actions:has(.np-submit-btn) { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .modal-actions:has(.np-submit-btn) .np-submit-btn { flex: 1 0 100%; }
+  .modal-actions:has(.np-submit-btn) .np-cheque-btn,
+  .modal-actions:has(.np-submit-btn) .np-invoice-btn { flex: 1 1 42%; min-inline-size: 0; padding-inline: .5rem; font-size: .8rem; }
+  .modal-actions:has(.np-submit-btn) .np-cancel-btn { flex: 0 0 auto; padding-inline: .65rem; font-size: .8rem; }
+}
 #np-due-wrap[hidden] { display: none !important; }
 .detail-row.is-final-total { font-weight: 800; font-size: .96rem; border-block-start: 1px solid var(--border2); padding-block-start: .55rem; margin-block-start: .25rem; }
 .detail-row.is-settled span:last-child { color: var(--green); font-weight: 700; }
