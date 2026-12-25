@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpc45c9e9e62';
+const TP_ASSET_V = 'tpf86fe87ff4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp310bdc7bdd','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpae5641b2d4','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp310bdc7bdd','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpae5641b2d4','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -13965,7 +13965,7 @@ function updatePageTitle() {
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
     reports: 'مرکز گزارش‌ها',
-    expenses: 'مدیریت هزینه‌ها',
+    expenses: _canSeeSupplierDebts() ? 'هزینه و بدهی' : 'مدیریت هزینه‌ها',
     settings: 'تنظیمات',
     goals: '🎯 اهداف',
     habits: '🔥 عادت‌ها',
@@ -28494,9 +28494,14 @@ function _isFinancePage(page=currentPage) {
   if (page === 'payments') return _chequesUnderFinance() || (!_teamCan('dashboard') && (_teamPerm('payments') || _teamPerm('reminders')));
   return ['dashboard','transactions','expenses','reports'].includes(page);
 }
+function _canSeeSupplierDebts() {
+  return typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers')
+    && typeof _teamCan === 'function' && _teamCan('suppliers');
+}
 function _financeNavHtml() {
   const canOverview=_teamCan('dashboard');
   const canReceivables=_teamPerm('reminders')||_teamPerm('payments');
+  const expenseLabel=(typeof _canSeeSupplierDebts==='function'&&_canSeeSupplierDebts())?'هزینه و بدهی':'هزینه';
   const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':(_paymentsTab==='reminders'||_paymentsTab==='families')?'receivables':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
@@ -28507,7 +28512,7 @@ function _financeNavHtml() {
   return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main">
     ${canOverview?`<button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>`:`<button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">فروش و دریافت</span></button>`}
     ${canReceivables?`<button type="button" class="finance-nav-btn ${active==='receivables'?'active':''}" onclick="openFinanceDestination('receivables')"><span class="finance-icon">${receivablesIcon}</span><span class="finance-nav-title">مطالبات</span>${remBadge}</button>`:''}
-    <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button>
+    <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">${expenseLabel}</span></button>
     <button type="button" class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button>
   </div></nav>`;
 }
