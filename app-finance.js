@@ -3572,14 +3572,22 @@ function openSalesSummary(target) {
 }
 
 function accountCustomerTabsHtml(tab, search = '') {
-  const remindersActive = tab === 'reminders' || tab === 'cheques';
+  if (tab === 'reminders' || tab === 'families') {
+    const canRem = typeof _teamPerm !== 'function' || _teamPerm('reminders');
+    const canBal = typeof _teamPerm !== 'function' || _teamPerm('payments');
+    return `
+      <div class="payments-toolbar account-tabs-toolbar">
+        <div class="payments-segmented" role="tablist" aria-label="مطالبات و سررسیدها">
+          ${canRem ? `<button class="${tab==='reminders'?'active':''}" role="tab" aria-selected="${tab==='reminders'}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>` : ''}
+          ${canBal ? `<button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>` : ''}
+        </div>
+      </div>`;
+  }
   return `
     <div class="payments-toolbar account-tabs-toolbar">
       <div class="payments-segmented" role="tablist" aria-label="فروش و دریافت">
         <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
         <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
-        <button class="${remindersActive?'active':''}" role="tab" aria-selected="${remindersActive}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
-        <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
       </div>
       ${salesRecordButtonsHtml()}
     </div>${salesSummaryHtml(tab)}`;
@@ -3910,16 +3918,7 @@ function invoiceListHtml(search = '', packages = []) {
 
 function reminderViewTabsHtml(view) {
   const t = _invoiceText;
-  if (!_teamPerm('payments')) return `<span class="title">${t('یادآوری‌ها', 'Reminders')}</span>`;
-  let urgentCheques = 0;
-  try {
-    const rows = chequeQueueRows(_db.payments || [], canSeeChequeSuppliers() ? (_db.expenses || []) : [], _db.students || []);
-    urgentCheques = rows.filter(r => r.pending && Number.isFinite(r.days) && r.days <= 3).length;
-  } catch {}
-  const chequeBadge = urgentCheques > 0 ? ` <span class="cheque-tab-badge">${fa(urgentCheques)}</span>` : '';
-  const tab = (id, label) => `<button class="${view === id ? 'active' : ''}" role="tab" aria-selected="${view === id}" onclick="_tpPaymentsTab('${id}')">${label}</button>`;
-  return `<div class="payments-segmented" role="tablist" aria-label="${t('بخش‌های یادآوری', 'Reminder views')}">
-    ${tab('reminders', t('یادآوری‌ها', 'Reminders'))}${tab('cheques', t('چک‌ها', 'Cheques') + chequeBadge)}</div>`;
+  return `<span class="title">${t('یادآوری‌ها', 'Reminders')}</span>`;
 }
 
 // A small, client-side drill-down filter for the income tables.  Keeping it

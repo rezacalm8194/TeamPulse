@@ -60,15 +60,16 @@ test('staff page has direct pay button, collapsible paid reminders, payslip moda
   assert.match(cssSource, /\.card-masked\s*\{[\s\S]*?white-space:\s*nowrap/);
 });
 
-test('finance nav fits three tabs on one row and finance tools computes live stats', () => {
+test('finance nav fits its tabs on one row and finance tools computes live stats', () => {
   const navFn = extractFunction(appSource, '_financeNavHtml');
   assert.match(navFn, /openFinanceDestination\('overview'\)/);
   assert.match(navFn, /openFinanceDestination\('income'\)/);
+  assert.match(navFn, /openFinanceDestination\('receivables'\)/);
   assert.match(navFn, /openFinanceDestination\('expense'\)/);
   assert.doesNotMatch(navFn, /openFinanceDestination\('staff'\)/);
   assert.match(navFn, /openFinanceTools\(\)/);
   assert.doesNotMatch(navFn, /openFinancialAccounts\(\)/);
-  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(cssSource, /\.finance-nav-main\s*\{[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*minmax\(0,\s*1fr\)/);
   const navRules = cssSource.match(/^\s*\.finance-nav-(?:main|btn)\s*\{[^}]*\}/gm).join('\n');
   assert.match(navRules, /padding-inline:/);
   assert.doesNotMatch(navRules, /\b(?:left|right)\b/);
@@ -100,22 +101,32 @@ test('finance nav fits three tabs on one row and finance tools computes live sta
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
 });
 
-test('finance nav: cheques sit under Tools and sales have left the bar', () => {
+test('finance nav: cheques sit under Tools, reminders and balances under Receivables, and sales have left the bar', () => {
   const sb = vm.createContext({
     currentPage: 'payments',
     _paymentsTab: 'cheques',
     canFinance: true,
     _teamCan: page => page !== 'dashboard' || sb.canFinance,
+    _teamPerm: () => true,
+    document: { getElementById: () => null },
+    fa: String,
   });
   vm.runInContext(extractFunction(appSource, '_financeNavHtml'), sb);
   const nav = () => sb._financeNavHtml();
-  assert.equal((nav().match(/<button/g) || []).length, 3);
+  assert.equal((nav().match(/<button/g) || []).length, 4);
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceTools\(\)/);
   assert.doesNotMatch(nav(), /openFinanceDestination\('income'\)|openFinanceDestination\('cheques'\)|finance-nav-cheque-count/);
-  // Staff without the finance overview get a way back to sales in its place.
-  sb.canFinance = false;
   sb._paymentsTab = 'reminders';
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('receivables'\)/);
+  sb._paymentsTab = 'families';
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('receivables'\)/);
+  // Staff without the finance overview get a way back to sales in its place and still reach receivables.
+  sb.canFinance = false;
+  sb._paymentsTab = 'purchases';
   assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('income'\)/);
+  assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceDestination\('receivables'\)/);
+  sb._paymentsTab = 'reminders';
+  assert.match(nav(), /class="finance-nav-btn active"[^>]+openFinanceDestination\('receivables'\)/);
   assert.match(nav(), /class="finance-nav-btn "[^>]+openFinanceTools\(\)/);
 });
 
@@ -127,7 +138,7 @@ test('standalone Cheques drops income subtabs while keeping both existing shortc
   assert.match(queue, /مدیریت چک‌های دریافتی، پرداختی و واگذارشده/);
   assert.match(queue, /class="cheque-queue-add-actions">[\s\S]*openGeneralPaymentModal\(true\)[\s\S]*canSeeChequeSuppliers\(\)[\s\S]*openSupplierPaymentModal\(null,null,true\)/);
   assert.doesNotMatch(queue, /accountCustomerTabsHtml|reminderViewTabsHtml/);
-  assert.match(extractFunction(financeSource, 'reminderViewTabsHtml'), /tab\('cheques',/);
+  assert.doesNotMatch(extractFunction(financeSource, 'reminderViewTabsHtml'), /tab\('cheques',/);
   assert.match(extractFunction(appSource, 'openFinanceTools'), /openFinanceDestination\('cheques'\)/);
 });
 

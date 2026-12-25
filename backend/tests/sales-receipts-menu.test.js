@@ -15,11 +15,11 @@ function fn(source, name) {
   return match[0];
 }
 
-function boot({ dashboard = true, payments = true, invoices = false, tab = 'purchases' } = {}) {
+function boot({ dashboard = true, payments = true, reminders = payments, invoices = false, tab = 'purchases' } = {}) {
   const context = vm.createContext({
     currentPage: 'payments', _paymentsTab: tab,
     _teamCan: page => page === 'dashboard' ? dashboard : true,
-    _teamPerm: key => key === 'payments' ? payments : true,
+    _teamPerm: key => key === 'payments' ? payments : key === 'reminders' ? reminders : true,
     _moduleEnabled: key => key === 'invoices' ? invoices : true,
     _invoiceText: fa => fa,
   });
@@ -37,22 +37,25 @@ test('«فروش و دریافت» follows the knowledge base in the menu and is
   assert.doesNotMatch(read('app.css'), /\.nav-item\[data-page="payments"\][^{]*\{ display:none/);
 });
 
-test('sales tabs stay under their own item; the cheque list belongs to finance', () => {
+test('sales tabs stay under their own item; cheques, reminders and balances belong to finance', () => {
   const sales = boot();
   assert.equal(sales._menuPageFor('payments'), 'payments');
   assert.equal(sales._isFinancePage('payments'), false);
-  const cheques = boot({ tab: 'cheques' });
-  assert.equal(cheques._menuPageFor('payments'), 'dashboard');
-  assert.equal(cheques._isFinancePage('payments'), true);
-  cheques._leaveChequesForSales('payments');
-  assert.equal(cheques._paymentsTab, 'purchases');
+  for (const tab of ['cheques', 'reminders', 'families']) {
+    const fin = boot({ tab });
+    assert.equal(fin._menuPageFor('payments'), 'dashboard');
+    assert.equal(fin._isFinancePage('payments'), true);
+    fin._leaveChequesForSales('payments');
+    assert.equal(fin._paymentsTab, 'purchases');
+  }
 });
 
-test('staff without the finance page keep the bar that leads to expenses', () => {
+test('staff without the finance page keep the bar that leads to receivables and expenses', () => {
   const staff = boot({ dashboard: false, tab: 'cheques' });
   assert.equal(staff._menuPageFor('payments'), 'payments');
   assert.equal(staff._isFinancePage('payments'), true);
-  assert.equal(boot({ dashboard: false, payments: false })._isFinancePage('payments'), false);
+  assert.equal(boot({ dashboard: false, payments: false, reminders: true })._isFinancePage('payments'), true);
+  assert.equal(boot({ dashboard: false, payments: false, reminders: false })._isFinancePage('payments'), false);
 });
 
 test('recording buttons keep only sale and receipt in the top bar and require payments permission', () => {
@@ -66,8 +69,9 @@ test('recording buttons keep only sale and receipt in the top bar and require pa
 test('the reminder count shows on one bottom button only', () => {
   const context = boot();
   assert.match(context._bnBadgeHtml('dashboard', ['home', 'dashboard']), /bn-reminder-badge/);
-  assert.equal(context._bnBadgeHtml('dashboard', ['payments', 'dashboard']), '');
-  assert.match(context._bnBadgeHtml('payments', ['payments', 'dashboard']), /bn-reminder-badge/);
+  assert.match(context._bnBadgeHtml('dashboard', ['payments', 'dashboard']), /bn-reminder-badge/);
+  assert.equal(context._bnBadgeHtml('payments', ['payments', 'dashboard']), '');
+  assert.match(context._bnBadgeHtml('payments', ['home', 'payments']), /bn-reminder-badge/);
   assert.match(app, /const BN_FILL_POOL = \[[^\]]*'payments'/);
 });
 
