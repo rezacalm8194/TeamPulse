@@ -3464,16 +3464,51 @@ function receiptSumsHtml(payments) {
     `<span>${_receiptStateLabel(state)} <strong class="receipt-${state}">${[...sums.get(state)].map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ')}</strong></span>`).join('');
 }
 
-function receiptsHeaderHtml(payments, filter, search) {
+function _receiptMethodKey(p) {
+  if (p?.cheque) return 'cheque';
+  const m = String(p?.method || '').trim().toLowerCase();
+  if (!m) return 'other';
+  if (/چک|cheque/.test(m)) return 'cheque';
+  if (/کارت[\u200c\s]?خوان|پوز|\bpos\b/.test(m)) return 'pos';
+  if (/نقد|cash/.test(m)) return 'cash';
+  if (/کارت|انتقال|حواله|واریز|شبا|بانک|card|transfer/.test(m)) return 'card';
+  return 'other';
+}
+
+function _setReceiptMethodFilter(value) {
+  window._receiptMethodFilter = ['card', 'pos', 'cash', 'cheque'].includes(value) ? value : 'all';
+  _paymentsListRenderKey = '';
+  renderPayments(currentStudentAccountSearch());
+}
+
+function receiptsHeaderHtml(payments, filter, search, methodFilter = 'all') {
   const t = _invoiceText;
-  const counts = { all: payments.length };
-  for (const payment of payments) counts[_receiptState(payment)] = (counts[_receiptState(payment)] || 0) + 1;
+  const methodCounts = { card: 0, pos: 0, cash: 0, cheque: 0 };
+  for (const payment of payments) {
+    const mk = _receiptMethodKey(payment);
+    if (mk in methodCounts) methodCounts[mk]++;
+  }
+  const hasAnyMethod = Object.values(methodCounts).some(c => c > 0) || methodFilter !== 'all';
+  const methodLabels = {
+    card: t('کارت‌به‌کارت / انتقال', 'Bank transfer / card'),
+    pos: t('کارت‌خوان', 'POS'),
+    cash: t('نقدی', 'Cash'),
+    cheque: t('چک', 'Cheque'),
+  };
+  const methodSelectHtml = hasAnyMethod ? `<select class="form-select sales-filter-select" aria-label="${t('روش دریافت', 'Payment method')}" onchange="_setReceiptMethodFilter(this.value)">
+    <option value="all" ${methodFilter === 'all' ? 'selected' : ''}>${t('همه روش‌ها', 'All methods')}</option>
+    ${Object.entries(methodLabels).filter(([k]) => methodCounts[k] > 0 || k === methodFilter).map(([k, lbl]) =>
+      `<option value="${k}" ${methodFilter === k ? 'selected' : ''}>${lbl} (${fmt(methodCounts[k] || 0)})</option>`).join('')}
+  </select>` : '';
+  const scoped = methodFilter === 'all' ? payments : payments.filter(p => _receiptMethodKey(p) === methodFilter);
+  const counts = { all: scoped.length };
+  for (const payment of scoped) counts[_receiptState(payment)] = (counts[_receiptState(payment)] || 0) + 1;
   const chips = ['all', 'settled', 'pending', 'bounced', 'returned'].filter(key => key === 'all' || key === filter || counts[key]);
   return financeListHeaderHtml({ search, placeholder: t('نام مشتری یا شناسه چک', 'Customer or cheque ID'),
     lead: `<span class="title">${t('دریافتی‌ها', 'Receipts')}</span>`,
-    filters: `${_financeCustomerFilterHtml()}<div class="chip-bar">${chips.map(key =>
+    filters: `${_financeCustomerFilterHtml()}${methodSelectHtml}<div class="chip-bar">${chips.map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setReceiptFilter('${key}')">${key === 'all' ? t('همه', 'All') : _receiptStateLabel(key)} ${fmt(counts[key] || 0)}</button>`).join('')}</div>`,
-    sums: receiptSumsHtml(payments) });
+    sums: receiptSumsHtml(scoped) });
 }
 
 function _receiptAmountHtml(p) {
@@ -4209,7 +4244,8 @@ async function renderPayments(search = '') {
     const saleFilter = _saleFilters[window._saleFilter] ? window._saleFilter : '';
     if (saleFilter) packages = packages.filter(row => _saleRowMatches(row, saleFilter));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
-    const showColumn = { staff: packages.some(p => p.staff_name), repeat: packages.some(p => p.repeat_months > 0),
+    const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
+    const showColumn = { staff: purchaseSlice.rows.some(p => String(p.staff_name || '').trim()), repeat: packages.some(p => p.repeat_months > 0),
       note: packages.some(p => String(p.note || '').trim()) };
     const colSpan = 5 + Object.values(showColumn).filter(Boolean).length;
     const header = salesHeaderHtml('sales', { search, sums: `${totalHtml}<span class="sale-open-sums" id="sale-open-sums"></span>`,
@@ -4217,7 +4253,6 @@ async function renderPayments(search = '') {
 
     let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">${header}`;
 
-    const purchaseSlice = _visiblePaymentsSlice('purchases', packages);
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
 
     if (packages.length === 0) {
@@ -4283,7 +4318,9 @@ async function renderPayments(search = '') {
     payments = _sortPaymentsNewestFirst(payments);
     const showAccountColumn = _paymentsHistoryShowAccountColumn(allPayments);
     const filter = ['settled', 'pending', 'bounced', 'returned'].includes(window._receiptFilter) ? window._receiptFilter : 'all';
-    const header = receiptsHeaderHtml(payments, filter, search);
+    const methodFilter = ['card', 'pos', 'cash', 'cheque'].includes(window._receiptMethodFilter) ? window._receiptMethodFilter : 'all';
+    const header = receiptsHeaderHtml(payments, filter, search, methodFilter);
+    if (methodFilter !== 'all') payments = payments.filter(p => _receiptMethodKey(p) === methodFilter);
     if (filter !== 'all') payments = payments.filter(p => _receiptState(p) === filter);
     const showNote = payments.some(p => String(p.note || '').trim());
     const colSpan = 5 + Number(showAccountColumn) + Number(showNote);
