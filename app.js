@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpea0c75594f';
+const TP_ASSET_V = 'tp609d5daf80';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp9ca3d68a35','i18n-en.js':'tp9e3e965296','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp6fe1e31def','i18n-en.js':'tp9e3e965296','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -15913,21 +15913,33 @@ function _splitPurchasePayments(totals, payment) {
   });
 }
 
+let _npKindFilter = '';
+
 function newPurchaseServicePickerHtml(preset = {}) {
+  _npKindFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
   const types = _packageTypesList();
+  const productCount = types.filter(pt => pt.item_kind === 'product').length;
+  const serviceCount = types.filter(pt => pt.item_kind === 'service').length;
+  const showKindFilter = productCount > 0 && types.length > productCount;
   const rows = types.map(pt => {
     const on = selectedId && String(pt.id) === selectedId;
     const catalogPrice = packageTypeDefaultPrice(pt.id);
     const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
     const unitLabel = _pkgTypeUnitLabel(pt);
     const hint = _pkgTypeUnitHint(pt);
+    const kind = pt.item_kind === 'product' ? 'product' : (pt.item_kind === 'service' ? 'service' : '');
+    const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
+      : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
+    const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
     return `
-      <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}">
+      <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-kind="${kind}">
         <label class="pkg-check${on ? ' checked' : ''}">
           <input type="checkbox" class="np-svc-cb" value="${pt.id}" ${on ? 'checked' : ''} onchange="onNewPurchaseServiceToggle(this)">
           <span class="color-dot" style="background:${escapeHtml(pt.color || '#7c6af7')}"></span>
+          ${kindIcon}
           <span class="np-svc-name">${escapeHtml(pt.label || '')}</span>
+          ${skuTag}
           ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
           ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
         </label>
@@ -15938,25 +15950,40 @@ function newPurchaseServicePickerHtml(preset = {}) {
         <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       </div>`;
   }).join('');
+  const kindFilterHtml = showKindFilter ? `
+    <div class="np-kind-filter" id="np-kind-filter" role="group" aria-label="فیلتر کالا و خدمت">
+      <button type="button" class="np-kind-chip active" data-kind="" onclick="setNewPurchaseKindFilter('')">همه (${fa(types.length)})</button>
+      <button type="button" class="np-kind-chip" data-kind="product" onclick="setNewPurchaseKindFilter('product')">📦 کالاها (${fa(productCount)})</button>
+      ${serviceCount ? `<button type="button" class="np-kind-chip" data-kind="service" onclick="setNewPurchaseKindFilter('service')">✨ خدمات (${fa(serviceCount)})</button>` : ''}
+    </div>` : '';
   return `
     <div class="form-group full np-quick-box">
-      <label class="form-label">⚡ ثبت سریع چند خدمت (اختیاری)</label>
-      <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک خدمت — مثلاً:&#10;طراحی سایت&#10;ادیت ویدیو ۹۹۰ هزار ${_curLabel()}"></textarea>
-      <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
+      <label class="form-label">⚡ ثبت سریع چند کالا یا خدمت (اختیاری)</label>
+      <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
+      <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>
     <div class="form-group full">
-      <label class="form-label">خدمات این فروش *</label>
-      <input class="form-input" id="np-svc-filter" placeholder="جستجوی خدمت..." oninput="filterNewPurchaseServices()">
-      <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز خدمتی در کاتالوگ نیست</div>'}</div>
+      <label class="form-label">کالاها و خدمات این فروش *</label>
+      ${kindFilterHtml}
+      <div class="np-filter-bar">
+        <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
+        ${typeof openBarcodeScanner === 'function' ? '<button type="button" class="btn btn-ghost btn-sm np-scan-btn" title="اسکن بارکد کالا" aria-label="اسکن بارکد" onclick="scanNewPurchaseBarcode()">📷</button>' : ''}
+      </div>
+      <div class="np-svc-list" id="np-svc-list">${rows || '<div class="np-svc-empty">هنوز کالا یا خدمتی در کاتالوگ نیست</div>'}</div>
     </div>
     <div class="form-group full np-new-service-wrap">
       <label class="pkg-check" id="np-new-toggle-label">
         <input type="checkbox" id="np-new-toggle" onchange="toggleNewPurchaseNewService()">
-        <span>+ ساخت خدمت جدید</span>
+        <span>+ ساخت کالا یا خدمت جدید</span>
       </label>
       <div id="np-new-service-fields" class="np-new-service-fields" style="display:none">
         <div class="np-new-service-row">
-          <input class="form-input" id="np-new-service-label" placeholder="نام خدمت جدید">
+          <input class="form-input" id="np-new-service-label" placeholder="نام کالا یا خدمت جدید">
+          <select class="form-select" id="np-new-service-kind" aria-label="نوع">
+            <option value="">نوع (اختیاری)</option>
+            <option value="product">📦 کالا</option>
+            <option value="service">✨ خدمت</option>
+          </select>
           ${_pkgUnitSelectHtml({}, { id: 'np-new-service-unit', customId: 'np-new-service-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
           <input type="color" class="color-input" id="np-new-service-color" value="#7c6af7">
           <input class="form-input np-svc-qty" id="np-new-service-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="1" title="تعداد" aria-label="تعداد" oninput="updateNewPurchaseSummary()">
@@ -16024,13 +16051,68 @@ function onNewPurchaseServiceField(el) {
   updateNewPurchaseSummary();
 }
 
+function setNewPurchaseKindFilter(kind) {
+  _npKindFilter = kind || '';
+  document.querySelectorAll('#np-kind-filter .np-kind-chip').forEach(b => {
+    b.classList.toggle('active', (b.dataset.kind || '') === _npKindFilter);
+  });
+  filterNewPurchaseServices();
+}
+
 function filterNewPurchaseServices() {
-  const q = _serviceLabelKey(document.getElementById('np-svc-filter')?.value || '');
+  const raw = document.getElementById('np-svc-filter')?.value || '';
+  const q = _serviceLabelKey(raw);
+  const qSku = enDigits(raw).replace(/\s+/g, '').toLowerCase();
   document.querySelectorAll('#np-svc-list .np-svc-row').forEach(row => {
     const on = row.querySelector('.np-svc-cb')?.checked;
     const label = _serviceLabelKey(row.dataset.label || '');
-    row.style.display = !q || on || label.includes(q) ? '' : 'none';
+    const sku = enDigits(row.dataset.sku || '').replace(/\s+/g, '').toLowerCase();
+    const kind = row.dataset.kind || '';
+    const matchText = !q || label.includes(q) || (qSku && sku.includes(qSku));
+    const matchKind = !_npKindFilter || kind === _npKindFilter;
+    row.style.display = on || (matchText && matchKind) ? '' : 'none';
   });
+}
+
+function _npPickByBarcode(code) {
+  const found = typeof _findProductByBarcode === 'function' ? _findProductByBarcode(code) : null;
+  if (!found) {
+    showToast('کالایی با این بارکد/کد پیدا نشد', 'error');
+    return false;
+  }
+  const row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
+  if (!row) return false;
+  const cb = row.querySelector('.np-svc-cb');
+  const qtyEl = row.querySelector('.np-svc-qty');
+  if (cb?.checked && qtyEl) {
+    qtyEl.value = String((Number(qtyEl.value) || 1) + 1);
+  } else {
+    setNewPurchaseServiceChecked(found.id, true);
+  }
+  row.style.display = '';
+  row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  updateNewPurchaseSummary();
+  showToast(`${found.label} اضافه شد ✓`, 'success');
+  return true;
+}
+
+function onNewPurchaseFilterKeydown(ev) {
+  if (ev.key !== 'Enter') return;
+  const val = (ev.target?.value || '').trim();
+  if (!val) return;
+  if (typeof _findProductByBarcode === 'function' && _findProductByBarcode(val)) {
+    ev.preventDefault();
+    _npPickByBarcode(val);
+    ev.target.value = '';
+    filterNewPurchaseServices();
+  }
+}
+
+function scanNewPurchaseBarcode() {
+  if (typeof openBarcodeScanner !== 'function') return;
+  openBarcodeScanner(code => {
+    if (code) _npPickByBarcode(code);
+  }, { title: 'اسکن بارکد کالا برای فروش' });
 }
 
 function toggleNewPurchaseNewService() {
@@ -16170,7 +16252,9 @@ async function resolveNewPurchaseExtraService() {
     showToast('نام واحد سفارشی را وارد کنید', 'error');
     return false;
   }
-  const item = await window.api.packageTypes.add({ label, color, price: amount, unit, unit_label });
+  const kindRaw = document.getElementById('np-new-service-kind')?.value || '';
+  const item_kind = (kindRaw === 'product' || kindRaw === 'service') ? kindRaw : undefined;
+  const item = await window.api.packageTypes.add({ label, color, price: amount, unit, unit_label, ...(item_kind ? { item_kind } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   const typeId = +item.id || +(PKG_TYPES.find(x => _serviceLabelKey(x.label) === _serviceLabelKey(label))?.id || 0);
   if (!typeId) {
@@ -16367,7 +16451,7 @@ async function openNewPurchase(studentId, preset = {}) {
         </div>
       </div>
       <div class="form-group">
-        ${calendarDateFieldHtml('np-date', date, 'شروع خدمت')}
+        ${calendarDateFieldHtml('np-date', date, 'تاریخ فروش / شروع')}
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
