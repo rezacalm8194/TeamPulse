@@ -2214,6 +2214,7 @@ function _rpAging() {
 
 function _rpSalesLines(has) {
   const people = new Map((_db.students || []).map(s => [String(s.id), s]));
+  const invById = new Map((_db.invoices || []).map(inv => [String(inv.id), inv]));
   const lines = [];
   for (const p of _db.packages || []) {
     if (!p || !_rpMain(p)) continue;
@@ -2224,7 +2225,10 @@ function _rpSalesLines(has) {
     const pt = _resolvePackageType(p.type_id);
     const item = pt?.label || (p.invoice_id && p.type_label) || 'بدون نام کالا';
     const customer = _rpName(people.get(String(p.student_id))) || 'بدون مشتری';
-    const base = { date, item, pt, customer, customerId: p.student_id };
+    const inv = p.invoice_id ? invById.get(String(p.invoice_id)) : null;
+    const profileId = inv?.profile_id && inv.profile_id !== 'default' ? String(inv.profile_id) : (p.invoice_id ? 'default' : 'single');
+    const profileLabel = inv?.profile_label || (p.invoice_id ? 'فاکتور پیش‌فرض' : 'فروش تکی');
+    const base = { date, item, pt, customer, customerId: p.student_id, profileId, profileLabel };
     if (gross - prior > 0) lines.push({ ...base, itemKey: pt ? `t${pt.id}` : `n${item}`, amount: gross - prior, qty: _packageQuantity(p) });
     if (prior > 0) lines.push({ ...base, item: RP_PRIOR, amount: prior, qty: 0, prior: true });
   }
@@ -2241,10 +2245,17 @@ function _rpSales(range) {
     ? { ...l, key: l.itemKey, group: l.item, text: l.customer }
     : { ...l, key: String(l.customerId ?? ''), group: l.customer, studentId: l.customerId, text: l.item }))
     .map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش${byItem && g.qty !== g.lines.length ? ` · تعداد ${fa(g.qty)}` : ''} · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
+  const sections = [{ title: byItem ? 'بر اساس کالا و خدمت' : 'بر اساس مشتری', groups }];
+  if (lines.some(l => l.profileId && l.profileId !== 'default' && l.profileId !== 'single')) {
+    const profileGroups = _rpGroups(lines.map(l => ({
+      ...l, key: l.profileId, group: l.profileLabel, text: `${l.customer} · ${l.item}`,
+    }))).map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش · ${fa(total ? Math.round(g.amount / total * 100) : 0)}٪` }));
+    sections.push({ title: 'بر اساس پروفایل فاکتور', groups: profileGroups });
+  }
   return { id: 'sales', icon: '🛒', title: 'فروش', scope: range.label, value: total, tone: 'is-accent', sub: lines.length ? `${fa(lines.length)} فروش` : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(_rpSalesLines(range.before).filter(l => !l.prior)) : null,
     notes: [prior ? `${RP_PRIOR} (${fmt(prior)}) فروش این دوره نیست و جدا مانده؛ در «سود و زیان» داخل «فروش ثبت‌شده» حساب می‌شود.` : ''],
-    switcher: true, sections: [{ title: byItem ? 'بر اساس کالا و خدمت' : 'بر اساس مشتری', groups }] };
+    switcher: true, sections };
 }
 
 function _rpCashLines(has) {

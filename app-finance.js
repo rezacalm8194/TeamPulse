@@ -2388,6 +2388,7 @@ function _recordCatalogBulkUndo(source, idsToTrack) {
       id: pt.id,
       label: pt.label,
       price: _pkgTypePrice(pt.price),
+      partner_price: _pkgTypePrice(pt.partner_price),
       unit: pt.unit || '',
       unit_label: pt.unit_label || '',
       item_kind: pt.item_kind || '',
@@ -2406,6 +2407,7 @@ async function undoLastCatalogBulkUpdate() {
     await window.api.packageTypes.update({
       id: prev.id,
       price: prev.price,
+      ...(Object.prototype.hasOwnProperty.call(prev, 'partner_price') ? { partner_price: prev.partner_price } : {}),
       unit: prev.unit,
       unit_label: prev.unit_label,
       item_kind: prev.item_kind,
@@ -2549,6 +2551,7 @@ function _toggleBulkPriceRow(id, checked) {
 let _bulkPriceOnlyIds = null;
 
 function _bulkPriceMatchedItems() {
+  const target = document.getElementById('bpu-target')?.value || 'price';
   const scope = document.getElementById('bpu-scope')?.value || 'priced';
   const mode = document.getElementById('bpu-mode')?.value || 'percent';
   const rawVal = String(document.getElementById('bpu-value')?.value ?? '').trim()
@@ -2557,19 +2560,22 @@ function _bulkPriceMatchedItems() {
     .replace(/[,٬،\s]/g, '');
   const delta = rawVal === '' ? NaN : Number(rawVal);
   const step = Number(document.getElementById('bpu-round')?.value || 0);
+  const baseOf = pt => target === 'partner' ? _pkgTypePrice(pt.partner_price) : _pkgTypePrice(pt.price);
+  const oldOf = pt => target === 'price' ? _pkgTypePrice(pt.price) : _pkgTypePrice(pt.partner_price);
   return (PKG_TYPES || []).filter(pt => {
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
-    const p = _pkgTypePrice(pt.price);
+    const p = baseOf(pt);
     if (scope === 'selected') return _bulkPriceOnlyIds && _bulkPriceOnlyIds.has(String(pt.id)) && (mode === 'fixed' || p > 0);
     if (scope === 'service') return kind === 'service' && (mode === 'fixed' || p > 0);
     if (scope === 'product') return kind === 'product' && (mode === 'fixed' || p > 0);
     if (scope === 'all') return mode === 'fixed' || p > 0;
     return p > 0;
   }).map(pt => {
-    const oldPrice = _pkgTypePrice(pt.price);
-    const nextPrice = Number.isFinite(delta) ? _calcBulkNewPrice(oldPrice, mode, delta, step) : oldPrice;
+    const basePrice = baseOf(pt);
+    const oldPrice = oldOf(pt);
+    const nextPrice = Number.isFinite(delta) ? _calcBulkNewPrice(basePrice, mode, delta, step) : oldPrice;
     // A decrease of 100% or more would leave the item without a price: keep the old one.
-    const wouldBeZero = oldPrice > 0 && nextPrice <= 0;
+    const wouldBeZero = basePrice > 0 && nextPrice <= 0;
     return { pt, oldPrice, nextPrice: wouldBeZero ? oldPrice : nextPrice, wouldBeZero,
       changed: !wouldBeZero && Number.isFinite(delta) && nextPrice !== oldPrice };
   });
@@ -2635,6 +2641,14 @@ async function openBulkPriceUpdateModal(selectedIds) {
       قیمت پایه اقلام انتخاب‌شده یکجا به‌روز می‌شود. <strong>فروش‌ها و فاکتورهای ثبت‌شدهٔ گذشته هیچ تغییری نمی‌کنند.</strong>
     </p>
     <div class="form-grid">
+      <div class="form-group invoice-brand-full">
+        <label class="form-label" for="bpu-target">کدام قیمت عوض شود؟</label>
+        <select class="form-select" id="bpu-target" onchange="_renderBulkPricePreview()">
+          <option value="price">قیمت فروش عادی (مصرف‌کننده)</option>
+          <option value="partner">قیمت همکاری فعلی</option>
+          <option value="partner_from_retail">ساخت / تنظیم قیمت همکاری از روی قیمت عادی (مثلاً ۱۵-٪)</option>
+        </select>
+      </div>
       <div class="form-group">
         <label class="form-label" for="bpu-scope">دامنه اقلام</label>
         <select class="form-select" id="bpu-scope" onchange="_renderBulkPricePreview()">
@@ -2682,29 +2696,30 @@ async function openBulkPriceUpdateModal(selectedIds) {
 }
 
 async function applyBulkPriceUpdate() {
+  const target = document.getElementById('bpu-target')?.value || 'price';
+  const isPartner = target === 'partner' || target === 'partner_from_retail';
   const rows = _bulkPriceMatchedItems().filter(r => r.changed && !_bulkPriceUnchecked.has(String(r.pt.id)));
   if (!rows.length) {
     showToast('موردی برای تغییر قیمت انتخاب نشده است', 'error');
     return;
   }
-  if (!await tpConfirm(`قیمت ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
-  _recordCatalogBulkUndo('تغییر گروهی قیمت', rows.map(r => r.pt.id));
+  if (!await tpConfirm(`${isPartner ? 'قیمت همکاری' : 'قیمت'} ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
+  _recordCatalogBulkUndo(isPartner ? 'تغییر گروهی قیمت همکاری' : 'تغییر گروهی قیمت', rows.map(r => r.pt.id));
   const res = await window.api.packageTypes.addMany({
     updateExisting: true,
     addNew: false,
-    updateFields: { price: true },
+    updateFields: isPartner ? { partner_price: true } : { price: true },
     price_source: 'تغییر گروهی',
     items: rows.map(r => ({
       label: r.pt.label,
-      price: r.nextPrice,
-      allowZeroPrice: true,
+      ...(isPartner ? { partner_price: r.nextPrice } : { price: r.nextPrice, allowZeroPrice: true }),
     })),
   });
   if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
   try { await _syncToServer(); } catch (e) {}
   PKG_TYPES = await window.api.packageTypes.getAll();
   closeModal();
-  showToast(`قیمت ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
+  showToast(`${isPartner ? 'قیمت همکاری' : 'قیمت'} ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
@@ -2765,12 +2780,14 @@ function _buildCustomerPriceListText(items, opts = {}) {
 
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
+  const tier = opts.tier === 'partner' ? 'partner' : 'retail';
+  const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   const fmtRow = pt => {
     const unit = _priceListUnitText(pt);
     const kind = showKind && typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(pt.item_kind) : '';
     const sku = showSku && pt.sku ? ` [${pt.sku}]` : '';
     const extra = [kind, unit].filter(Boolean).join(' · ');
-    return `• ${pt.label}${sku}: ${fmt(_pkgTypePrice(pt.price))} ${cur}${extra ? ` (${extra})` : ''}`;
+    return `• ${pt.label}${sku}: ${fmt(priceOf(pt))} ${cur}${extra ? ` (${extra})` : ''}`;
   };
 
   const hasCats = items.some(pt => String(pt?.category || '').trim());
@@ -2819,6 +2836,8 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   const cur = opts.currency || 'تومان';
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
+  const tier = opts.tier === 'partner' ? 'partner' : 'retail';
+  const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   const logo = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(opts.logo || '') ? opts.logo : '';
   const hasCats = items.some(pt => String(pt?.category || '').trim());
   const colSpan = showKind ? 5 : 4;
@@ -2835,7 +2854,7 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
       <td class="name">${thumb}${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
       ${showKind ? `<td class="kind">${e(kind)}</td>` : ''}
       <td class="unit">${e(unit)}</td>
-      <td class="price"><strong>${e(fmt(_pkgTypePrice(pt.price)))}</strong> ${e(cur)}</td>
+      <td class="price"><strong>${e(fmt(priceOf(pt)))}</strong> ${e(cur)}</td>
     </tr>`;
   };
   let rows = '';
@@ -2902,11 +2921,13 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
 
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
+  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   return (PKG_TYPES || []).filter(pt => {
     if (scope === 'selected') {
-      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && _pkgTypePrice(pt.price) > 0;
+      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && priceOf(pt) > 0;
     }
-    const p = _pkgTypePrice(pt.price);
+    const p = priceOf(pt);
     if (!(p > 0)) return false;
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
     if (scope === 'service') return kind === 'service';
@@ -2918,8 +2939,9 @@ function _priceListSelectedItems() {
 function _priceListCurrentOpts() {
   const b = _priceListShareState.branding || {};
   const today = typeof _todayJalaliStr === 'function' ? DateService.disp(_todayJalaliStr()) : '';
+  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
   return {
-    title: document.getElementById('pls-title')?.value?.trim() || 'لیست قیمت',
+    title: document.getElementById('pls-title')?.value?.trim() || (tier === 'partner' ? 'لیست قیمت همکاری' : 'لیست قیمت'),
     tagline: b.tagline || '',
     phone: b.phone || '',
     website: b.website || '',
@@ -2930,7 +2952,20 @@ function _priceListCurrentOpts() {
     currency: typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان',
     showSku: !!document.getElementById('pls-show-sku')?.checked,
     showKind: !!document.getElementById('pls-show-kind')?.checked,
+    tier,
   };
+}
+
+function _onPriceListTierChange() {
+  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const titleEl = document.getElementById('pls-title');
+  if (titleEl && _priceListShareState) {
+    const prevAuto = tier === 'partner' ? _priceListShareState.retailTitle : _priceListShareState.partnerTitle;
+    if (!titleEl.value.trim() || titleEl.value.trim() === prevAuto) {
+      titleEl.value = tier === 'partner' ? _priceListShareState.partnerTitle : _priceListShareState.retailTitle;
+    }
+  }
+  _renderPriceListSharePreview();
 }
 
 function _togglePriceListRow(id, checked) {
@@ -2949,12 +2984,14 @@ function _renderPriceListSharePreview() {
   if (countEl) countEl.textContent = `${fa(chosen.length)} مورد انتخاب شده (قیمت خرید و سود نمایش داده نمی‌شود)`;
   if (listBox) {
     const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+    const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+    const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
     listBox.innerHTML = all.length ? all.map(pt => {
       const checked = !_priceListShareState.unchecked.has(String(pt.id));
       return `<label class="pls-row">
         <input type="checkbox" ${checked ? 'checked' : ''} onchange="_togglePriceListRow(${pt.id}, this.checked)">
         <span class="pls-name">${escapeHtml(pt.label)}${pt.sku ? ` <small>(${escapeHtml(pt.sku)})</small>` : ''}</span>
-        <strong class="pls-price">${fmt(_pkgTypePrice(pt.price))} ${escapeHtml(cur)}</strong>
+        <strong class="pls-price">${fmt(priceOf(pt))} ${escapeHtml(cur)}</strong>
       </label>`;
     }).join('') : '<div class="empty" style="padding:14px">قلم دارای قیمتی در این دسته نیست.</div>';
   }
@@ -2976,16 +3013,24 @@ async function openPriceListShareModal(selectedIds) {
       logo = res?.logo || '';
     } catch (e) {}
   }
-  _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds };
   const bizName = branding.name || META?.appTitle || '';
   const defaultTitle = bizName ? `لیست قیمت ${bizName}` : 'لیست قیمت خدمات و محصولات';
+  const partnerTitle = bizName ? `لیست قیمت همکاری ${bizName}` : 'لیست قیمت همکاری خدمات و محصولات';
+  _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds, retailTitle: defaultTitle, partnerTitle };
   const defaultFooter = branding.footer || 'جهت سفارش و مشاوره با ما در تماس باشید.';
 
-  openModal('📋 اشتراک لیست قیمت برای مشتری', `
+  openModal('📋 اشتراک لیست قیمت', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
       فقط نام و قیمت فروش اقلام انتخاب‌شده نمایش داده می‌شود — <strong>قیمت خرید، نام تأمین‌کننده و حاشیه سود هرگز در این لیست نمی‌آید.</strong>
     </p>
     <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="pls-tier">نرخ قیمت</label>
+        <select class="form-select" id="pls-tier" onchange="_onPriceListTierChange()">
+          <option value="retail">قیمت عادی (مشتریان)</option>
+          <option value="partner">قیمت همکاری (عمده)</option>
+        </select>
+      </div>
       <div class="form-group">
         <label class="form-label" for="pls-scope">اقلام داخل لیست</label>
         <select class="form-select" id="pls-scope" onchange="_renderPriceListSharePreview()">
@@ -2995,7 +3040,7 @@ async function openPriceListShareModal(selectedIds) {
           <option value="product">فقط کالاها (📦)</option>
         </select>
       </div>
-      <div class="form-group">
+      <div class="form-group invoice-brand-full">
         <label class="form-label" for="pls-title">عنوان لیست قیمت</label>
         <input class="form-input" id="pls-title" value="${escapeHtml(defaultTitle)}" oninput="_renderPriceListSharePreview()">
       </div>
@@ -3916,19 +3961,43 @@ function _invoiceListMenuHtml({ invoice, remaining }) {
     </div></div>`;
 }
 
+function _setInvoiceListProfile(profileId) {
+  window._invoiceListProfile = profileId || 'all';
+  _paymentsListShown.invoices = 0;
+  return renderPayments(currentStudentAccountSearch());
+}
+
 function invoiceListHtml(search = '', packages = []) {
   const t = _invoiceText;
   const today = todayJalali();
   const words = String(search || '').split(/[\s\u200c]+/).map(_invoiceSearchKey).filter(Boolean);
   const range = window._paymentsHistoryView?.range || 'all';
-  const rows = _invoiceListRows(_db.invoices || [], _db.payments || [], today[0] * 10000 + today[1] * 100 + today[2])
+  const allRows = _invoiceListRows(_db.invoices || [], _db.payments || [], today[0] * 10000 + today[1] * 100 + today[2])
     .filter(({ invoice }) => {
       if (!_paymentsHistoryRangeMatch(invoice.date_jalali, range)) return false;
       if (!words.length) return true;
-      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.customer_name, invoice.description,
+      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.customer_name, invoice.description, invoice.profile_label,
         ...(invoice.lines || []).map(line => line.name)].join(' '));
       return words.every(word => text.includes(word));
     });
+  const profileMap = new Map();
+  for (const { invoice } of (_db.invoices || []).map(invoice => ({ invoice }))) {
+    if (!invoice) continue;
+    const pid = invoice.profile_id && invoice.profile_id !== 'default' ? String(invoice.profile_id) : 'default';
+    if (!profileMap.has(pid)) profileMap.set(pid, pid === 'default' ? t('پیش‌فرض', 'Default') : (invoice.profile_label || pid));
+  }
+  const hasMultipleProfiles = profileMap.size > 1;
+  const activeProfile = hasMultipleProfiles && window._invoiceListProfile && profileMap.has(window._invoiceListProfile)
+    ? window._invoiceListProfile : 'all';
+  const rows = activeProfile === 'all'
+    ? allRows
+    : allRows.filter(({ invoice }) => (invoice.profile_id && invoice.profile_id !== 'default' ? String(invoice.profile_id) : 'default') === activeProfile);
+  const profileSelectHtml = hasMultipleProfiles
+    ? `<select class="form-select" aria-label="${t('پروفایل فاکتور', 'Invoice profile')}" onchange="_setInvoiceListProfile(this.value)">
+        <option value="all"${activeProfile === 'all' ? ' selected' : ''}>${t('همه پروفایل‌ها', 'All profiles')}</option>
+        ${[...profileMap.entries()].map(([id, label]) => `<option value="${escapeHtml(id)}"${id === activeProfile ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+      </select>`
+    : '';
   const counts = Object.fromEntries(Object.entries(_invoiceListFilters).map(([key, match]) => [key, rows.filter(match).length]));
   const filter = _invoiceListFilters[window._invoiceListFilter] ? window._invoiceListFilter : 'all';
   const shown = rows.filter(_invoiceListFilters[filter]);
@@ -3938,7 +4007,7 @@ function invoiceListHtml(search = '', packages = []) {
   const date = value => _invoiceDisplayDate(value) || '—';
   const customer = invoice => escapeHtml(invoice.customer_name || t('بدون مشتری', 'No customer'));
   const state = row => `<span class="invoice-state invoice-state-${row.state}">${_invoiceStateLabel(row.state)}</span>`;
-  const open = invoice => `<button type="button" class="invoice-open" onclick="event.stopPropagation();openInvoiceDetail('${invoice.id}')">${_invoiceDocumentLabel(invoice)}</button>`;
+  const open = invoice => `<button type="button" class="invoice-open" onclick="event.stopPropagation();openInvoiceDetail('${invoice.id}')">${_invoiceDocumentLabel(invoice)}</button>${invoice.profile_label ? ` <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}`;
   const canEdit = _teamPerm('payments');
   const compact = _isCompactStudentViewport();
   const list = !shown.length
@@ -3964,9 +4033,10 @@ function invoiceListHtml(search = '', packages = []) {
   const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
   const header = salesHeaderHtml('invoices', { search,
     tools: canEdit ? `<button type="button" class="btn btn-primary btn-sm invoice-add" onclick="openInvoiceForm()">+ ${t('فاکتور جدید', 'New invoice')}</button>` : '',
-    filters: `<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
+    filters: `${profileSelectHtml}<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setInvoiceListFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('')}</div>`,
-    sums: (words.length ? '' : salesTotalHtml(packages, range)) +
+    sums: (words.length || activeProfile !== 'all' ? '' : salesTotalHtml(packages, range)) +
+      (activeProfile !== 'all' ? sum(t('جمع این پروفایل', 'Profile total'), rows.filter(r => r.invoice.status === 'final')) : '') +
       sum(t('مانده تسویه‌نشده', 'Open balance'), rows.filter(_invoiceListFilters.open)) +
       sum(t('سررسید گذشته', 'Overdue'), rows.filter(_invoiceListFilters.overdue), 'amount-debt') });
   return `<div class="table-card tbl-responsive invoice-list-card">${header}
