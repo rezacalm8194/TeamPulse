@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp48055127e6';
+const TP_ASSET_V = 'tp78ea666bcc';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp61d127f19d','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp84307a4b9b','i18n-en.js':'tp12519939cf','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc16fd17c96','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tp59a1c318cb','i18n-en.js':'tp9e3e965296','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16183,16 +16183,118 @@ async function resolveNewPurchaseExtraService() {
   return { type_id: typeId, quantity, unit_price, currency, total_amount: quantity * unit_price, label };
 }
 
-async function openNewPurchase(studentId, preset = {}) {
-  let s = allStudents.find(x => x.id === studentId) || _resolveStudentFinanceSummary(studentId);
+function _npFilterStudents(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const active = (allStudents || []).filter(x => !x.archived);
+  if (!q) return active.slice(0, 12);
+  return active.filter(x => {
+    const full = `${x.name || ''} ${x.lname || ''} ${x.phone || ''} ${x.organization_name || ''}`.toLowerCase();
+    return full.includes(q);
+  }).slice(0, 15);
+}
+
+function _npRenderStudentPickerResults(query) {
+  const box = document.getElementById('np-student-results');
+  if (!box) return;
+  const list = _npFilterStudents(query);
+  if (!list.length) {
+    box.innerHTML = `<div class="np-stu-empty">موردی پیدا نشد — می‌توانید با «+ ${_entityWord()} جدید» همین‌جا ثبت کنید.</div>`;
+    box.hidden = false;
+    return;
+  }
+  box.innerHTML = list.map(x => {
+    const name = `${x.name || ''} ${x.lname || ''}`.trim();
+    const phone = x.phone ? `<span class="np-stu-phone" dir="ltr">${escapeHtml(x.phone)}</span>` : '';
+    return `<button type="button" class="np-stu-opt" onclick="_npSelectStudent(${Number(x.id)})"><span>${escapeHtml(name)}</span>${phone}</button>`;
+  }).join('');
+  box.hidden = false;
+}
+
+function _npSelectStudent(id) {
+  const s = (allStudents || []).find(x => Number(x.id) === Number(id))
+    || (_db.students || []).find(x => Number(x.id) === Number(id));
   if (!s) return;
-  const raw = (_db.students || []).find(x => Number(x.id) === Number(studentId));
-  if (raw?.archived || s.archived) {
-    if (!await tpConfirm('این مشتری بایگانی شده؛ از بایگانی خارج شود؟')) return;
-    await window.api.students.setArchived({ id: studentId, archived: false });
-    allStudents = await window.api.students.getAll();
-    s = allStudents.find(x => x.id === studentId) || _resolveStudentFinanceSummary(studentId);
+  const hiddenEl = document.getElementById('np-student-id');
+  const searchEl = document.getElementById('np-student-search');
+  const resultsEl = document.getElementById('np-student-results');
+  const clearBtn = document.getElementById('np-student-clear');
+  if (hiddenEl) hiddenEl.value = String(s.id);
+  if (searchEl) searchEl.value = `${s.name || ''} ${s.lname || ''}`.trim();
+  if (resultsEl) resultsEl.hidden = true;
+  if (clearBtn) clearBtn.hidden = false;
+  void _fillCustomerGlance(document.getElementById('np-customer-glance'), Number(s.id), 'purchase');
+}
+
+function _npClearStudent() {
+  const hiddenEl = document.getElementById('np-student-id');
+  const searchEl = document.getElementById('np-student-search');
+  const clearBtn = document.getElementById('np-student-clear');
+  const glance = document.getElementById('np-customer-glance');
+  if (hiddenEl) hiddenEl.value = '';
+  if (searchEl) { searchEl.value = ''; searchEl.focus(); }
+  if (clearBtn) clearBtn.hidden = true;
+  if (glance) glance.innerHTML = '';
+  _npRenderStudentPickerResults('');
+}
+
+function _npToggleQuickNewStudent(force) {
+  const box = document.getElementById('np-quick-new-stu');
+  if (!box) return;
+  const show = force !== undefined ? !!force : box.hidden;
+  box.hidden = !show;
+  if (show) {
+    const searchVal = (document.getElementById('np-student-search')?.value || '').trim();
+    const nameEl = document.getElementById('np-qstu-name');
+    if (nameEl) {
+      if (!nameEl.value && searchVal) nameEl.value = searchVal;
+      nameEl.focus();
+    }
+  }
+}
+
+async function _npCreateQuickStudent() {
+  const fullName = (document.getElementById('np-qstu-name')?.value || '').trim().replace(/\s+/g, ' ');
+  if (!fullName) { showToast(`نام ${_entityWord()} را وارد کنید`, 'error'); return; }
+  const phone = (document.getElementById('np-qstu-phone')?.value || '').trim();
+  const parts = fullName.split(' ');
+  const name = parts.shift() || '';
+  const lname = parts.join(' ');
+  const res = await window.api.students.add({
+    name, lname, phone,
+    date: formatJalali(...todayJalali()),
+    customer_category: 'شخصی',
+    referral_source: 'متفرقه',
+    packages: [],
+  });
+  allStudents = await window.api.students.getAll();
+  const createdId = res?.id || (allStudents.find(x => x.name === name && x.lname === lname && (!phone || x.phone === phone))?.id);
+  _npToggleQuickNewStudent(false);
+  const nameEl = document.getElementById('np-qstu-name');
+  const phoneEl = document.getElementById('np-qstu-phone');
+  if (nameEl) nameEl.value = '';
+  if (phoneEl) phoneEl.value = '';
+  if (createdId) {
+    _npSelectStudent(createdId);
+    showToast(`${fullName} ثبت و انتخاب شد ✓`, 'success');
+  }
+}
+
+async function openNewPurchase(studentId, preset = {}) {
+  const hasFixedStudent = studentId != null && Number(studentId) > 0;
+  let s = null;
+  if (hasFixedStudent) {
+    s = allStudents.find(x => Number(x.id) === Number(studentId)) || _resolveStudentFinanceSummary(studentId);
     if (!s) return;
+    const raw = (_db.students || []).find(x => Number(x.id) === Number(studentId));
+    if (raw?.archived || s.archived) {
+      if (!await tpConfirm('این مشتری بایگانی شده؛ از بایگانی خارج شود؟')) return;
+      await window.api.students.setArchived({ id: studentId, archived: false });
+      allStudents = await window.api.students.getAll();
+      s = allStudents.find(x => Number(x.id) === Number(studentId)) || _resolveStudentFinanceSummary(studentId);
+      if (!s) return;
+    }
+  } else if (!allStudents.length && window.api?.students?.getAll) {
+    allStudents = await window.api.students.getAll();
   }
   const defaultPkgId = preset.type_id || '';
   const initial = Number(preset.initial_cost || 0);
@@ -16204,9 +16306,37 @@ async function openNewPurchase(studentId, preset = {}) {
   const reminderId = preset.reminder_id ? Number(preset.reminder_id) : 0;
   window._npQuickAppliedIds = [];
 
-  openModal(`🛍 ثبت خرید جدید — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`, `
+  const studentPickerHtml = hasFixedStudent
+    ? `<input type="hidden" id="np-student-id" value="${Number(studentId)}">`
+    : `<div class="form-group full np-student-picker">
+        <div class="np-stu-label-row">
+          <label class="form-label" for="np-student-search">${_entityWord()} *</label>
+          <button type="button" class="btn btn-ghost btn-sm np-add-stu-btn" onclick="_npToggleQuickNewStudent()">+ ${_entityWord()} جدید</button>
+        </div>
+        <input type="hidden" id="np-student-id" value="">
+        <div class="np-stu-input-wrap">
+          <input class="form-input" id="np-student-search" autocomplete="off" placeholder="جستجو با نام یا شماره موبایل..." onfocus="_npRenderStudentPickerResults(this.value)" oninput="document.getElementById('np-student-id').value='';document.getElementById('np-student-clear').hidden=true;_npRenderStudentPickerResults(this.value)">
+          <button type="button" class="np-stu-clear" id="np-student-clear" hidden aria-label="پاک کردن انتخاب" onclick="_npClearStudent()">×</button>
+        </div>
+        <div class="np-stu-results" id="np-student-results" hidden></div>
+        <div class="np-quick-new-stu" id="np-quick-new-stu" hidden>
+          <input class="form-input" id="np-qstu-name" placeholder="نام و نام خانوادگی *">
+          <input class="form-input" id="np-qstu-phone" dir="ltr" inputmode="tel" placeholder="شماره تماس (اختیاری)">
+          <div class="np-quick-new-actions">
+            <button type="button" class="btn btn-primary btn-sm" onclick="_npCreateQuickStudent()">ثبت و انتخاب</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="_npToggleQuickNewStudent(false)">انصراف</button>
+          </div>
+        </div>
+      </div>`;
+
+  const modalTitle = hasFixedStudent
+    ? `🛒 ثبت فروش جدید — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`
+    : '🛒 ثبت فروش جدید';
+
+  openModal(modalTitle, `
     <div id="np-customer-glance"></div>
     <div class="form-grid purchase-compact">
+      ${studentPickerHtml}
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
       <div class="form-group">
@@ -16250,22 +16380,33 @@ async function openNewPurchase(studentId, preset = {}) {
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="np-note" placeholder="یادداشت این خرید..." value="${escapeHtml(note)}">
+        <input class="form-input" id="np-note" placeholder="یادداشت این فروش..." value="${escapeHtml(note)}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
       ${_purchaseSaleNoteFieldHtml()}
     </div>
   `, [
-    { label: 'ثبت خرید', cls: 'btn-primary', action: `saveNewPurchase(${studentId}, ${reminderId})` },
+    { label: 'ثبت فروش', cls: 'btn-primary', action: `saveNewPurchase(${hasFixedStudent ? Number(studentId) : 'null'}, ${reminderId})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
   updateNewPurchaseSummary();
-  void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
+  if (hasFixedStudent) {
+    void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
+  } else {
+    setTimeout(() => document.getElementById('np-student-search')?.focus(), 50);
+  }
 }
 
 async function saveNewPurchase(studentId, reminderId = 0) {
   if (window._savingNewPurchase) return;
+  const resolvedStudentId = Number(studentId || document.getElementById('np-student-id')?.value || 0);
+  if (!resolvedStudentId) {
+    showToast(`ابتدا ${_entityWord()} را انتخاب کنید`, 'error');
+    document.getElementById('np-student-search')?.focus();
+    return;
+  }
+  studentId = resolvedStudentId;
   window._savingNewPurchase = true;
   try {
   const extra = await resolveNewPurchaseExtraService();
