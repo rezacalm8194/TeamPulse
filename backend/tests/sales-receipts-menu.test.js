@@ -1,0 +1,113 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '../..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
+const app = read('app.js');
+const finance = read('app-finance.js');
+
+function fn(source, name) {
+  const match = new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(source);
+  assert.ok(match, name + ' not found');
+  return match[0];
+}
+
+function boot({ dashboard = true, payments = true, invoices = false, tab = 'purchases' } = {}) {
+  const context = vm.createContext({
+    currentPage: 'payments', _paymentsTab: tab,
+    _teamCan: page => page === 'dashboard' ? dashboard : true,
+    _teamPerm: key => key === 'payments' ? payments : true,
+    _moduleEnabled: key => key === 'invoices' ? invoices : true,
+    _invoiceText: fa => fa,
+  });
+  for (const name of ['_chequesUnderFinance', '_leaveChequesForSales', '_menuPageFor', '_isFinancePage', '_bnBadgeHtml']) {
+    vm.runInContext(fn(app, name), context);
+  }
+  vm.runInContext(fn(finance, 'salesRecordButtonsHtml'), context);
+  return context;
+}
+
+test('«فروش و دریافت» follows the knowledge base in the menu and is no longer hidden', () => {
+  const pages = [...read('app.html').matchAll(/class="nav-item[^"]*" data-page="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(pages[pages.indexOf('instructions') + 1], 'payments');
+  assert.equal(pages.filter(page => page === 'payments').length, 1);
+  assert.doesNotMatch(read('app.css'), /\.nav-item\[data-page="payments"\][^{]*\{ display:none/);
+});
+
+test('sales tabs stay under their own item; the cheque list belongs to finance', () => {
+  const sales = boot();
+  assert.equal(sales._menuPageFor('payments'), 'payments');
+  assert.equal(sales._isFinancePage('payments'), false);
+  const cheques = boot({ tab: 'cheques' });
+  assert.equal(cheques._menuPageFor('payments'), 'dashboard');
+  assert.equal(cheques._isFinancePage('payments'), true);
+  cheques._leaveChequesForSales('payments');
+  assert.equal(cheques._paymentsTab, 'purchases');
+});
+
+test('staff without the finance page keep the bar that leads to expenses', () => {
+  const staff = boot({ dashboard: false, tab: 'cheques' });
+  assert.equal(staff._menuPageFor('payments'), 'payments');
+  assert.equal(staff._isFinancePage('payments'), true);
+  assert.equal(boot({ dashboard: false, payments: false })._isFinancePage('payments'), false);
+});
+
+test('recording buttons need the payments permission, and the invoice one needs its module', () => {
+  const count = context => (context.salesRecordButtonsHtml().match(/<button/g) || []).length;
+  assert.equal(count(boot()), 3);
+  assert.equal(count(boot({ invoices: true })), 4);
+  assert.equal(count(boot({ payments: false })), 0);
+});
+
+test('the reminder count shows on one bottom button only', () => {
+  const context = boot();
+  assert.match(context._bnBadgeHtml('dashboard', ['home', 'dashboard']), /bn-reminder-badge/);
+  assert.equal(context._bnBadgeHtml('dashboard', ['payments', 'dashboard']), '');
+  assert.match(context._bnBadgeHtml('payments', ['payments', 'dashboard']), /bn-reminder-badge/);
+  assert.match(app, /const BN_FILL_POOL = \[[^\]]*'payments'/);
+});
+
+test('the summary counts only this month, leaves unsettled cheques out and adds up what is owed', () => {
+  const context = vm.createContext({
+    DateService: {
+      currentMonth: () => ({ y: 1405, m: 10 }),
+      monthOf: date => { const [y, m] = String(date).split('/').map(Number); return y && m ? { y, m } : null; },
+    },
+    _moneyCurrency: currency => currency || 'تومان', _mainCurrency: () => 'تومان',
+    _studentsForFinance: () => [{ balance: 700, fxBooks: [] }, { balance: -50, fxBooks: [{ currency: 'USD', balance: 20 }] }, { balance: 0 }],
+    _db: {
+      packages: [
+        { start_date: '1405/10/01', total_amount: 1000, initial_cost: 200 }, { start_date: '1405/10/02', total_amount: 30, currency: 'USD' },
+        { start_date: '1405/09/30', total_amount: 9000 }, { start_date: '1404/10/01', total_amount: 9000 }, { total_amount: 9000 }],
+      payments: [
+        { date_jalali: '1405/10/03', amount: 400 }, { date_jalali: '1405/10/03', amount: 50, cheque: { status: 1 } },
+        { date_jalali: '1405/10/03', amount: 9000, cheque: { status: 0 } }, { date_jalali: '1405/09/03', amount: 9000 }],
+    },
+  });
+  vm.runInContext(fn(finance, '_receiptState'), context);
+  vm.runInContext(fn(finance, 'salesSummaryFigures'), context);
+  const figures = context.salesSummaryFigures();
+  assert.equal(JSON.stringify([...figures.sales]), JSON.stringify([['تومان', 1200], ['USD', 30]]));
+  assert.equal(JSON.stringify([...figures.receipts]), JSON.stringify([['تومان', 450]]));
+  assert.equal(JSON.stringify([...figures.debt]), JSON.stringify([['تومان', 700], ['USD', 20]]));
+  });
+
+test('the summary is hidden from staff without the payments permission and on the balances tab', () => {
+  const context = boot({ payments: false });
+  Object.assign(context, { window: {}, salesSummaryInnerHtml: () => 'x' });
+  vm.runInContext(fn(finance, 'salesSummaryHtml'), context);
+  assert.equal(context.salesSummaryHtml('purchases'), '');
+  context._teamPerm = () => true;
+  assert.match(context.salesSummaryHtml('purchases'), /id="sales-summary"/);
+  assert.equal(context.salesSummaryHtml('families'), '');
+});
+
+test('sale and receipt have their own shortcuts and no two defaults clash', () => {
+  const block = app.slice(app.indexOf('const _TP_SHORTCUT_DEFS'), app.indexOf('const _TP_SHORTCUT_MOD_CODES'));
+  const combos = [...block.matchAll(/id: '(\w+)'.*?combo: \{ (\w+): true, code: '(\w+)'/g)].map(m => [m[1], m[2] + m[3]]);
+  assert.ok(combos.some(([id]) => id === 'sale') && combos.some(([id]) => id === 'receipt'));
+  assert.equal(new Set(combos.map(([, combo]) => combo)).size, combos.length);
+});

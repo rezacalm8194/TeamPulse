@@ -125,12 +125,17 @@ test('the expense form warns before saving and does not count the edited expense
   assert.equal(warn({ amount: 20, date: '1405/10/01' }).length, 0);
 });
 
-test('a new outgoing cheque gets a reminder, while an earlier «no reminder» choice is kept', () => {
+test('a new cheque gets a reminder, while an earlier «no reminder» choice is kept', () => {
   const ctx = vm.createContext({ escapeHtml: String, calendarDateFieldHtml: () => '', CHEQUE_FIELDS: { sayad_id: '' }, CHEQUE_BANK_STATUS: ['a'], CHEQUE_STATUS: ['a'] });
-  vm.runInContext(fn(app, 'chequeReminderOptionsHtml') + '\n' + fn(app, 'chequeFieldsHtml'), ctx);
+  Object.assign(ctx, { enDigits: String, fa: String });
+  vm.runInContext(['_sayadCounter', 'chequeReminderOptionsHtml', 'chequeFieldsHtml'].map(name => fn(app, name)).join('\n'), ctx);
   const selected = (row, outgoing) => ctx.chequeFieldsHtml('x', row, outgoing).match(/value="(\d*)" selected>(?:بدون|روز|[۰-۹])/)[1];
   assert.equal(selected(null, true), '3');
-  assert.equal(selected(null, false), '');
+  assert.equal(selected(null, false), '3');
+  assert.equal(selected({ sayad_id: '1' }, false), '3'); // پرشده از عکس یا پیامک، هنوز ثبت نشده
+  assert.equal(selected({ status: 0 }, false), ''); // چک قدیمی بدون یادآور
+  assert.equal(selected({ status: 0, remind_days: null }, false), '');
+  assert.equal(selected({ status: 0, remind_days: 1 }, false), '1');
   assert.equal(selected({ remind_days: null }, true), '');
   assert.equal(selected({ remind_days: 7 }, true), '7');
 });

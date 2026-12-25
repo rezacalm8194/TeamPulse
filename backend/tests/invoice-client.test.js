@@ -356,7 +356,8 @@ test('the sales header works without the invoice module and only then drops the 
       financeListHeaderHtml: options => options });
     const header = context.salesHeaderHtml('sales');
     assert.equal(/role="tablist"/.test(header.lead), enabled);
-    assert.deepEqual(plain(header.add), ['openGeneralPurchaseModal()', enabled ? 'Single sale' : 'New sale']);
+    // Recording buttons sit beside the tabs, so the list header does not repeat them.
+    assert.equal(header.add, undefined);
   }
 });
 

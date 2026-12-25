@@ -2167,37 +2167,7 @@ function _rpGroups(lines) {
 // ماندهٔ هر مشتری بین فروش‌های پرداخت‌نشده‌اش پخش می‌شود: اول پرداخت‌هایی که به همان فروش وصل‌اند،
 // بعد بقیه پرداخت‌ها و اعتبار از قدیمی‌ترین. پس جمع ردیف‌ها همیشه برابر مانده مشتری است.
 function _rpDebtLines(summary) {
-  const credit = new Map();
-  let pool = Number(summary.wallet) || 0;
-  const packages = _rowsForStudent('packages', summary.id).filter(p => _isPackageChargeable(p) && _isTomanCurrency(p.currency))
-    .map(p => ({ p, left: Number(p.total_amount || 0) + Number(p.initial_cost || 0) }));
-  const byId = new Map(packages.map(row => [String(row.p.id), row.p]));
-  const add = (key, amount) => credit.set(key, (credit.get(key) || 0) + amount);
-  for (const payment of _rowsForStudent('payments', summary.id)) {
-    if (!_isTomanCurrency(payment.currency)) continue;
-    const amount = Number(payment.amount) || 0;
-    const linked = byId.get(String(payment.package_id ?? ''));
-    if (linked) { add(linked.invoice_id ? `i${linked.invoice_id}` : `p${linked.id}`, amount); continue; }
-    let rest = amount;
-    if (amount > 0) for (const share of paymentAllocationParts(payment).shares) {
-      const used = Math.min(rest, share.amount);
-      add(`i${share.invoice_id}`, used);
-      rest -= used;
-    }
-    pool += rest;
-  }
-  const due = p => _packageDefersUntilDue(p) ? _packageChargeDate(p) : _packagePaymentDueDate(p);
-  const rows = packages.map(row => ({ ...row, date: _forecastDate(due(row.p) || row.p.start_date || row.p.date_jalali) }))
-    .sort((x, y) => _jalaliKey(x.date) - _jalaliKey(y.date) || Number(x.p.id) - Number(y.p.id));
-  const take = (row, amount) => { const used = Math.max(0, Math.min(row.left, amount)); row.left -= used; return used; };
-  for (const row of rows) {
-    const key = row.p.invoice_id ? `i${row.p.invoice_id}` : `p${row.p.id}`;
-    const left = credit.get(key) || 0;
-    credit.set(key, left - take(row, left));
-  }
-  credit.forEach(left => { pool += left; });
-  for (const row of rows) pool -= take(row, pool);
-  return rows.filter(row => row.left > 0).map(({ p, left, date }) => {
+  return _saleBalances(summary, _mainCurrency(), _forecastDate).filter(row => row.left > 0).map(({ p, left, date }) => {
     const day = date ? _daysUntil(date) : null;
     return { date, days: day === null ? null : -day, amount: left,
       text: p.opening_balance ? RP_PRIOR : (p.invoice_id && p.type_label) || _packageTypeDisplayFields(p.type_id).type_label };

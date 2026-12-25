@@ -702,7 +702,7 @@ async function openEditPayment(id, split = false) {
         <select class="form-select" id="ep-pkg">${pkgOptions}</select>
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ دریافتی الان *</label>
+        <label class="form-label" for="ep-amount" id="ep-amount-label">مبلغ دریافتی الان *</label>
         <input class="form-input amount-input" id="ep-amount" inputmode="decimal" value="${Number(p.cheque?.amount ?? p.amount)}" oninput="_syncReceiptAccountWarn('ep')">
       </div>
       <div class="form-group">
@@ -710,7 +710,7 @@ async function openEditPayment(id, split = false) {
         <select class="form-select" id="ep-currency">${currencyOptions(p.currency||_mainCurrency())}</select>
       </div>
       <div class="form-group">
-        <label class="form-label">تاریخ (شمسی) *</label>
+        <label class="form-label" for="ep-date" id="ep-date-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="ep-date" value="${escapeHtml(p.cheque?.recorded || p.date_jalali || '')}">
       </div>
       <div class="form-group">
@@ -723,9 +723,10 @@ async function openEditPayment(id, split = false) {
       </div>
       ${chequeFieldsHtml('ep', p.cheque, false)}
       <div class="form-group">
-        <label class="form-label">واریز به حساب</label>
+        <label class="form-label" for="ep-account">واریز به حساب</label>
         <select class="form-select" id="ep-account" onchange="_syncReceiptAccountWarn('ep')">${financialAccountOptionsHtml(p.account_id)}</select>
         <span class="tp-field-warn" id="ep-account-warn" hidden></span>
+        ${_receiptChequeHintHtml('ep')}
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -737,6 +738,7 @@ async function openEditPayment(id, split = false) {
     { label: 'ذخیره', cls: 'btn-primary', action: `savePaymentEdit(${id})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+  _syncReceiptChequeLabels('ep');
   _mountReceiptAllocation('ep', p.student_id, p, split);
   if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('ep');
   initDatePickers();
@@ -807,18 +809,7 @@ async function deletePayment(id, context) {
 
 async function openGeneralPurchaseModal() {
   allStudents = allStudents.length ? allStudents : await window.api.students.getAll();
-  const options = allStudents.filter(s => !s.archived)
-    .map(s => `<option value="${s.id}">${escapeHtml(s.name)} ${escapeHtml(s.lname)}</option>`).join('');
-  openModal('🛒 افزودن خرید جدید', `
-    <div class="form-group full">
-      <label class="form-label">${_entityWord()} *</label>
-      <select class="form-select" id="gpur-student">${options}</select>
-    </div>
-    <p style="font-size:11px;color:var(--text3);margin-top:6px">پس از انتخاب، فرم خرید کامل باز می‌شود.</p>
-  `, [
-    { label: 'ادامه', cls: 'btn-primary', action: 'confirmGeneralPurchaseStudent()' },
-    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
-  ]);
+  return openNewPurchase(null);
 }
 
 function confirmGeneralPurchaseStudent() {
@@ -2866,9 +2857,11 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
   const financeStudents = _studentsForFinance();
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
-  const studentOptions = (prefill ? '<option value="">انتخاب مشتری</option>' : '') + _financeStudentPickerOptionsHtml();
-
-  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
+  const fromSale = !!prefill?.from_sale;
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', prefill?.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  const prefillNote = fromSale
+    ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن و مبلغ را با روی چک یکی کن.'
+    : prefill && !prefill.student_id ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
   const methodChipsHtml = typeof _receiptMethodChipsHtml === 'function'
@@ -2876,26 +2869,28 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
-      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
-      <div class="form-group full">
+      ${prefillNote ? `<p class="form-group full tp-field-hint cheque-prefill-note">${prefillNote}</p>` : ''}
+      <div class="form-group full np-student-picker" id="gp-student-picker">
         <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
-        <div class="tp-combo-box">
-          <input class="form-input" id="gp-student-search" type="search" aria-label="جست‌وجوی مشتری" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." oninput="filterReceiptCustomers()">
-          <select class="form-select" id="gp-student" onchange="updateGeneralPaymentPkgs()">${studentOptions}</select>
+        <input type="hidden" id="gp-student" value="">
+        <div class="np-stu-input-wrap">
+          <input class="form-input" id="gp-student-search" autocomplete="off" placeholder="جست‌وجوی نام، تلفن یا نام مجموعه..." onfocus="_gpRenderStudentResults(this.value)" oninput="_gpOnStudentSearchInput(this.value)">
+          <button type="button" class="np-stu-clear" id="gp-student-clear" hidden aria-label="پاک کردن انتخاب" onclick="_gpClearStudent()">×</button>
         </div>
+        <div class="np-stu-results" id="gp-student-results" hidden></div>
       </div>
-      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px"></div>
+      <div class="form-group full" id="gp-pkg-info" style="margin-bottom:-4px" hidden></div>
       <div class="form-group full">
         <label class="form-label">پکیج / خدمت *</label>
         <select class="form-select" id="gp-pkg" onchange="toggleQuickNewPackage('gp')"></select>
       </div>
-      ${newPurchaseHintHtml()}
+      ${fromSale ? '' : newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
-        <label class="form-label" for="gp-amount">مبلغ دریافتی الان *</label>
+        <label class="form-label" for="gp-amount" id="gp-amount-label">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
           <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" value="${prefill?.amount ? fmt(prefill.amount) : ''}" oninput="_updateReceiptAmountPreview('gp')">
-          <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions()}</select>
+          <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions(prefill?.currency || undefined)}</select>
         </div>
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
         <span class="tp-after-balance" id="gp-after-balance" hidden></span>
@@ -2928,13 +2923,14 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         </div>
       </div>` : ''}
       <div class="form-group">
-        <label class="form-label">تاریخ (شمسی) *</label>
-        <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
+        <label class="form-label" for="gp-date" id="gp-date-label">تاریخ (شمسی) *</label>
+        <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${escapeHtml(prefill?.date || formatJalali(...todayJalali()))}">
       </div>
       <div class="form-group">
-        <label class="form-label">واریز به حساب</label>
+        <label class="form-label" for="gp-account">واریز به حساب</label>
         <select class="form-select" id="gp-account" onchange="_onReceiptAccountManualChange('gp')">${financialAccountOptionsHtml(defaultAccountId)}</select>
         <span class="tp-field-warn" id="gp-account-warn" hidden></span>
+        ${_receiptChequeHintHtml('gp')}
       </div>
       <div class="form-group full">
         <label class="form-label">🔒 یادداشت داخلی</label>
@@ -2947,13 +2943,16 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
-  if (prefill) document.getElementById('gp-student').value = String(chequePrefillParty(financeStudents, prefill.party_name)?.id ?? '');
   toggleChequeFields('gp');
-  updateGeneralPaymentPkgs();
+  window._gpSaleFlow = fromSale ? prefill : null;
+  // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
+  if (prefill?.student_id) _gpSetStudent(_resolveStudentFinanceSummary(prefill.student_id), prefill.package_id);
+  else _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
   _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
+  if (!prefill) setTimeout(() => document.getElementById('gp-student-search')?.focus(), 50);
 }
 
 function updateGeneralPaymentHandoffFields() {
@@ -2975,23 +2974,57 @@ function financeCustomerSearchMatch(customer, query) {
     _tpSearchNormalize(value).includes(normalized));
 }
 
-function filterReceiptCustomers() {
-  const select = document.getElementById('gp-student');
-  const previous = select.value;
-  const query = document.getElementById('gp-student-search').value;
+// انتخاب مشتری در «دریافت جدید»؛ همان الگوی فرم فروش (np-student-picker).
+function _gpRenderStudentResults(query) {
+  const box = document.getElementById('gp-student-results');
+  if (!box) return;
   const matches = _studentsForFinance().filter(customer => financeCustomerSearchMatch(customer, query));
-  select.innerHTML = '<option value="">' + (matches.length ? 'انتخاب مشتری' : 'مشتری پیدا نشد') + '</option>' +
-    matches.map(customer => `<option value="${Number(customer.id)}">${escapeHtml([customer.name, customer.lname].filter(Boolean).join(' '))}</option>`).join('');
-  if (matches.some(customer => String(customer.id) === previous)) select.value = previous;
-  else if (matches.length === 1) select.value = String(matches[0].id);
-  updateGeneralPaymentPkgs();
+  box.innerHTML = matches.slice(0, 15).map(customer => {
+    const name = [customer.name, customer.lname].filter(Boolean).join(' ');
+    const phone = customer.phone ? `<span class="np-stu-phone" dir="ltr">${escapeHtml(customer.phone)}</span>` : '';
+    const archived = customer.archived ? ' <small class="np-stu-phone">بایگانی‌شده (دارای مانده)</small>' : '';
+    return `<button type="button" class="np-stu-opt" onclick="_gpSelectStudent(${Number(customer.id)})"><span>${escapeHtml(name)}${archived}</span>${phone}</button>`;
+  }).join('') + (matches.length ? '' : `<div class="np-stu-empty">${_entityWord()} پیدا نشد</div>`) +
+    (matches.length > 15 ? '<div class="np-stu-empty">برای دیدن بقیه، نام یا شماره را کامل‌تر بنویس</div>' : '');
+  box.hidden = false;
 }
 
-function updateGeneralPaymentPkgs() {
+function _gpSetStudent(customer, packageId = null) {
+  document.getElementById('gp-student').value = customer ? String(customer.id) : '';
+  if (customer) document.getElementById('gp-student-search').value = [customer.name, customer.lname].filter(Boolean).join(' ');
+  document.getElementById('gp-student-clear').hidden = !customer;
+  updateGeneralPaymentPkgs(packageId);
+  document.getElementById('gp-pkg-info').hidden = !customer;
+}
+
+function _gpSelectStudent(id) {
+  const customer = _resolveStudentFinanceSummary(id);
+  if (!customer) return;
+  _gpSetStudent(customer);
+  document.getElementById('gp-student-results').hidden = true;
+}
+
+function _gpOnStudentSearchInput(query) {
+  // نام عوض شد، پس انتخاب قبلی دیگر معتبر نیست.
+  if (document.getElementById('gp-student').value) _gpSetStudent(null);
+  _gpRenderStudentResults(query);
+}
+
+function _gpClearStudent() {
+  const search = document.getElementById('gp-student-search');
+  search.value = '';
+  _gpSetStudent(null);
+  search.focus();
+  _gpRenderStudentResults('');
+}
+
+function updateGeneralPaymentPkgs(packageId = null) {
   const sid = +document.getElementById('gp-student')?.value;
   const s = _resolveStudentFinanceSummary(sid);
   const sel = document.getElementById('gp-pkg');
-  const opts = paymentPackageOptionsHtml(s?.packages || []);
+  // فروشی که مال این مشتری نیست نادیده گرفته می‌شود و «مانده فعلی» انتخاب می‌ماند.
+  const linked = packageId != null && (s?.packages || []).some(p => String(p.id) === String(packageId));
+  const opts = paymentPackageOptionsHtml(s?.packages || [], linked ? { selectedId: packageId } : {});
   sel.innerHTML = opts || '<option value="">— پکیجی ثبت نشده —</option>';
   toggleQuickNewPackage('gp');
   const info = document.getElementById('gp-pkg-info');
@@ -3010,12 +3043,16 @@ async function saveGeneralPayment() {
   const handoffBox = document.getElementById('gp-handoff-enabled');
   if (handoffBox?.disabled) return;
   const studentId = +document.getElementById('gp-student')?.value;
+  if (!studentId) {
+    showToast(`ابتدا ${_entityWord()} را انتخاب کنید`, 'error');
+    document.getElementById('gp-student-search')?.focus();
+    return;
+  }
   const pkgId = document.getElementById('gp-pkg')?.value;
   const amount = _receiptAmountNumber(document.getElementById('gp-amount')?.value);
   const allocations = _readReceiptAllocations('gp');
   if (allocations === false) return;
   const date = document.getElementById('gp-date')?.value;
-  if (!studentId) { showToast('مشتری را انتخاب کن', 'error'); return; }
   if (!allocations && !pkgId) { showToast('پکیج را انتخاب کنید', 'error'); return; }
   if (!Number.isFinite(amount) || amount <= 0) { showToast('مبلغ دریافتی را وارد کنید', 'error'); return; }
   if (!date) { showToast('تاریخ را وارد کنید', 'error'); return; }
@@ -3083,31 +3120,276 @@ async function saveGeneralPayment() {
   } finally {
     if (handoff && !saved?.id) handoffBox.disabled = false;
   }
+  const saleFlow = window._gpSaleFlow;
+  const nextCheque = saleFlow ? _nextSaleCheque(saleFlow, payment, amount) : null;
   try { await _syncToServer(); } catch (e) {}
   closeModal();
   if (handoffError) showToast(`دریافت ثبت شد ولی واگذاری انجام نشد. ${handoffError.message}`, 'error');
   else if (handoff) showToast('دریافت و واگذاری چک ثبت شد ✓', 'success');
-  else showToast('دریافت ثبت شد ✓', 'success');
+  else if (!nextCheque) showToast('دریافت ثبت شد ✓', 'success');
+  if (nextCheque) _offerNextSaleCheque(nextCheque);
   if (currentPage === 'dashboard') await renderDashboard();
+  // از فروش آمده: همان صفحه‌ای که کاربر فروش را از آن شروع کرده بماند.
+  else if (saleFlow && currentPage === 'students' && _studentsTab === 'sessions') await renderSessions(currentStudentAccountSearch());
+  else if (saleFlow && currentPage !== 'payments') await renderPage();
   else await renderPayments();
 }
 saveGeneralPayment = _tpOncePerForm(saveGeneralPayment);
+
+// فروش چندچکی: مانده همان فروش بعد از این چک. چک تا وصول نشود از بدهی مشتری کم نمی‌شود،
+// پس مبلغ روی چک‌ها همین‌جا از مانده فروش کم می‌شود.
+function _nextSaleCheque(flow, payment, amount) {
+  if (!payment.cheque || payment.allocations || String(payment.student_id) !== String(flow.student_id) ||
+      payment.currency !== flow.currency) return null;
+  const left = Math.round(((Number(flow.amount) || 0) - amount) * 100) / 100;
+  return left > 0 ? { ...flow, amount: left } : null;
+}
+
+function _offerNextSaleCheque(next) {
+  window._gpNextCheque = next;
+  openModal('🧾 چک ثبت شد', `<p class="sale-next-cheque">
+      <span>مانده بدون چک این فروش:</span> <strong>${_moneyLabel(next.amount, next.currency)}</strong></p>`, [
+    { label: '🧾 ثبت چک بعدی', cls: 'btn-primary', action: 'openNextSaleCheque()' },
+    { label: 'فعلاً کافی است', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function openNextSaleCheque() {
+  const next = window._gpNextCheque;
+  window._gpNextCheque = null;
+  if (next) return openGeneralPaymentModal(true, next);
+}
 
 // ════════════════════════════════════════════════════════════════════════════
 // PAYMENTS PAGE
 // ════════════════════════════════════════════════════════════════════════════
 
+// Recording is the daily job of this page, so these stay in the same place on every tab.
+function salesRecordButtonsHtml() {
+  if (!_teamPerm('payments')) return '';
+  const t = _invoiceText;
+  const button = (cls, action, label) => `<button type="button" class="btn ${cls}" onclick="${action}">+ ${label}</button>`;
+  return `<div class="sales-record" role="group" aria-label="${t('ثبت سریع', 'Quick record')}">
+    ${button('btn-primary sales-add', 'openGeneralPurchaseModal()', t('فروش', 'Sale'))}
+    ${_moduleEnabled('invoices') ? button('btn-ghost invoice-add', 'openInvoiceForm()', t('فاکتور', 'Invoice')) : ''}
+    ${button('receipt-add', 'openGeneralPaymentModal()', t('دریافت', 'Receipt'))}
+    <button type="button" class="btn btn-ghost cheque-add" onclick="openGeneralPaymentModal(true)">🧾 + ${t('چک', 'Cheque')}</button>
+  </div>`;
+}
+
+// Sales and receipts of the current month and what customers owe now. Each figure is worked out
+// the way its own list does it, so tapping one opens a list with the same total.
+function salesSummaryFigures() {
+  const month = DateService.currentMonth();
+  const inMonth = date => {
+    const at = DateService.monthOf(date || '');
+    return !!at && at.y === month.y && at.m === month.m;
+  };
+  const figures = { sales: new Map(), receipts: new Map(), debt: new Map() };
+  const add = (map, currency, amount) => {
+    const key = _moneyCurrency(currency);
+    if (amount) map.set(key, (map.get(key) || 0) + amount);
+  };
+  for (const row of _db.packages || []) {
+    if (inMonth(row.start_date)) add(figures.sales, row.currency, (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0));
+  }
+  for (const row of _db.payments || []) {
+    if (_receiptState(row) === 'settled' && inMonth(row.date_jalali)) add(figures.receipts, row.currency, Number(row.amount) || 0);
+  }
+  for (const customer of _studentsForFinance()) {
+    for (const { currency, balance } of [{ currency: _mainCurrency(), balance: customer.balance }, ...(customer.fxBooks || [])]) {
+      add(figures.debt, currency, Math.max(0, Number(balance) || 0));
+    }
+  }
+  return figures;
+}
+
+function salesSummaryInnerHtml(figures) {
+  const t = _invoiceText;
+  const main = _mainCurrency();
+  const cell = (target, label, sums, cls) => {
+    const other = sums ? [...sums].filter(([currency]) => currency !== main).map(([currency, sum]) => _moneyLabel(sum, currency)).join(' + ') : '';
+    return `<button type="button" class="sales-summary-item ${cls}" onclick="openSalesSummary('${target}')">
+      <span>${label}</span><strong>${sums ? `${fmt(sums.get(main) || 0)} <small>${_curShort()}</small>` : '…'}</strong>${other ? `<small>+ ${other}</small>` : ''}</button>`;
+  };
+  return cell('sales', t('فروش این ماه', 'Sales this month'), figures?.sales, '') +
+    cell('receipts', t('دریافت این ماه', 'Received this month'), figures?.receipts, 'is-received') +
+    cell('debt', t('کل طلب', 'Owed to you'), figures?.debt, 'is-owed');
+}
+
+// The balances tab opens with its own totals, so the strip is left out there.
+function salesSummaryHtml(tab) {
+  if (tab === 'families' || !_teamPerm('payments')) return '';
+  const last = window._salesSummary;
+  return `<div class="sales-summary" id="sales-summary" role="group" aria-label="${_invoiceText('خلاصه فروش و دریافت', 'Sales summary')}">${
+    last && last.workspace === window._activeDBKey ? last.html : salesSummaryInnerHtml(null)}</div>`;
+}
+
+// Runs after the list is on screen. No figure is shown until all of its rows are on this device.
+async function _fillSalesSummary() {
+  if (!document.getElementById('sales-summary')) return;
+  const keys = ['students', 'packages', 'payments'];
+  const workspace = window._activeDBKey;
+  const paint = () => {
+    const box = document.getElementById('sales-summary');
+    if (!box || workspace !== window._activeDBKey) return;
+    _fillSaleStates();
+    const html = salesSummaryInnerHtml(salesSummaryFigures());
+    window._salesSummary = { workspace, html };
+    if (box.innerHTML !== html) box.innerHTML = html;
+  };
+  const fresh = () => keys.every(key => _businessPartCompleteAndFresh(key));
+  if (fresh()) return paint();
+  if (_tpLocalPartsWhole(keys)) paint();
+  try { await _ensureCompleteBusinessParts(keys); } catch (e) { return; }
+  if (fresh() || _tpLocalPartsWhole(keys)) paint();
+}
+
+// «تسویه» or what is left, on each single sale. Filled with the summary, once the receipts are here.
+function saleStateHtml(sale, { left, pending, late }) {
+  const t = _invoiceText;
+  if (left <= 0) return `<span class="invoice-state invoice-state-settled">${t('تسویه', 'Paid')}</span>`;
+  if (pending >= left) return `<span class="invoice-state invoice-state-cheque">${t('چک در جریان', 'Pending cheque')}</span>`;
+  return `<button type="button" class="sale-receive${late ? ' is-late' : ''}" onclick="openSaleReceipt(${Number(sale.id)})">
+    <span>${t('مانده', 'Left')} ${_moneyLabel(left - pending, sale.currency)}</span><b>${t('دریافت', 'Receive')}</b></button>${pending > 0
+      ? ` <small class="receipt-pending">+ ${t('چک در جریان', 'pending cheque')} ${_moneyLabel(pending, sale.currency)}</small>` : ''}`;
+}
+
+// What is left on a sale: { left, pending cheques, late }. Null when it owes nothing by nature: no
+// price, charged from a later date, or no customer. Each customer is worked out once per currency
+// and kept until the sales or receipts change (_studentRelMaps is rebuilt then), a minute at most.
+function _saleLeft(sale) {
+  if (!sale || !((Number(sale.total_amount) || 0) + (Number(sale.initial_cost) || 0) > 0)) return null;
+  const rel = _studentRelMaps();
+  // The date is looked up once a minute, not once a sale.
+  const minute = Math.floor(Date.now() / 60000);
+  let cache = _saleLeft._cache;
+  if (!cache || cache.rel !== rel || cache.minute !== minute) {
+    cache = _saleLeft._cache = { rel, minute, today: _jalaliKey(_formatJalali(..._todayJalali())), done: new Map(), customers: new Map((_db.students || []).map(row => [String(row.id), row])) };
+  }
+  const currency = _moneyCurrency(sale.currency);
+  const key = `${sale.student_id}|${currency}`;
+  let states = cache.done.get(key);
+  if (!states) {
+    states = new Map();
+    const customer = cache.customers.get(String(sale.student_id));
+    for (const { p, left } of customer ? _saleBalances(customer, currency) : []) {
+      const due = _jalaliKey(_packagePaymentDueDate(p));
+      states.set(String(p.id), { left, pending: 0, late: left > 0 && due > 0 && due < cache.today });
+    }
+    for (const payment of _rowsForStudent('payments', sale.student_id)) {
+      const state = states.get(String(payment.package_id ?? ''));
+      if (state && _receiptState(payment) === 'pending' && _moneyCurrency(payment.currency) === currency) state.pending += Number(payment.cheque.amount) || 0;
+    }
+    cache.done.set(key, states);
+  }
+  return states.get(String(sale.id)) || null;
+}
+
+// A row of the list is one sale, or all the lines of an invoice while invoices have no view of their own.
+const _saleFilters = {
+  open: state => state.left > 0,
+  overdue: state => state.late && state.left > state.pending,
+  settled: state => state.left <= 0,
+};
+function _saleRowMatches(row, filter) {
+  const states = (row.invoiceRows || [row]).map(_saleLeft).filter(Boolean);
+  if (!states.length) return false;
+  return filter === 'settled' ? states.every(_saleFilters.settled) : states.some(_saleFilters[filter]);
+}
+
+function _setSaleFilter(filter) {
+  window._saleFilter = filter;
+  _paymentsListShown.purchases = 0;
+  return renderPayments(currentStudentAccountSearch());
+}
+
+function saleFilterChipsHtml(rows) {
+  const t = _invoiceText;
+  const active = _saleFilters[window._saleFilter] ? window._saleFilter : 'all';
+  const counts = { all: rows.length };
+  for (const key of Object.keys(_saleFilters)) counts[key] = rows.filter(row => _saleRowMatches(row, key)).length;
+  const labels = { all: t('همه', 'All'), open: t('تسویه‌نشده', 'Open'), overdue: t('سررسید گذشته', 'Overdue'), settled: t('تسویه', 'Paid') };
+  return Object.keys(labels).filter(key => key === 'all' || key === active || counts[key]).map(key =>
+    `<button type="button" class="chip ${key === active ? 'active' : ''}" aria-pressed="${key === active}" onclick="_setSaleFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('');
+}
+
+function saleOpenSumsHtml(rows) {
+  const t = _invoiceText;
+  const sum = (filter, amount) => {
+    const sums = new Map();
+    for (const sale of rows.flatMap(row => row.invoiceRows || [row])) {
+      const state = _saleLeft(sale);
+      const currency = _moneyCurrency(sale.currency);
+      if (state && _saleFilters[filter](state)) sums.set(currency, (sums.get(currency) || 0) + amount(state));
+    }
+    return [...sums].sort(([a], [b]) => (b === _mainCurrency()) - (a === _mainCurrency()))
+      .map(([currency, total]) => _moneyLabel(total, currency)).join(' + ');
+  };
+  const open = sum('open', state => state.left);
+  const late = sum('overdue', state => state.left - state.pending);
+  return (open ? `<span>${t('مانده تسویه‌نشده', 'Open balance')} <strong>${open}</strong></span>` : '') +
+    (late ? `<span>${t('سررسید گذشته', 'Overdue')} <strong class="amount-debt">${late}</strong></span>` : '');
+}
+
+function _fillSaleStates() {
+  const put = (box, html) => { if (box && box.innerHTML !== html) box.innerHTML = html; };
+  const chips = document.getElementById('sale-state-chips');
+  if (chips) {
+    const rows = window._saleRowsInView || [];
+    put(chips, saleFilterChipsHtml(rows));
+    put(document.getElementById('sale-open-sums'), saleOpenSumsHtml(rows));
+  }
+  const slots = [...document.querySelectorAll('#content [data-sale-state]')];
+  if (!slots.length) return;
+  const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
+  for (const slot of slots) {
+    const sale = sales.get(slot.dataset.saleState);
+    const state = _saleLeft(sale);
+    put(slot, state ? saleStateHtml(sale, state) : '');
+  }
+}
+
+function openSaleReceipt(id) {
+  const sale = (_db.packages || []).find(row => String(row.id) === String(id));
+  const state = sale && _saleLeft(sale);
+  if (!state) return;
+  openAddPayment(sale.student_id, sale.id, _moneyCurrency(sale.currency), Math.max(0, state.left - state.pending));
+}
+
+function openSalesSummary(target) {
+  document.querySelectorAll('#tp-page-search input, #content .income-inline-search input').forEach(input => { input.value = ''; });
+  if (target === 'debt') {
+    // Other customer filters would leave part of the total out of the list.
+    stuCatFilter = '';
+    stuLevelFilter = '';
+    stuQuietDays = 0;
+    stuChip = 'debt';
+    stuSort = 'debt';
+    _paymentsTab = 'families';
+  } else {
+    _paymentsTab = target === 'sales' ? 'purchases' : 'payments';
+    _incomeQuickFilters[_paymentsTab] = null;
+    if (target === 'receipts') window._receiptFilter = 'all';
+    else window._saleFilter = 'all';
+    window._paymentsHistoryView = { ...(window._paymentsHistoryView || {}), studentId: '', range: 'this_month' };
+  }
+  _paymentsListRenderKey = '';
+  return renderPayments('');
+}
+
 function accountCustomerTabsHtml(tab, search = '') {
   const remindersActive = tab === 'reminders' || tab === 'cheques';
   return `
     <div class="payments-toolbar account-tabs-toolbar">
-      <div class="payments-segmented" role="tablist" aria-label="حساب مشتریان">
+      <div class="payments-segmented" role="tablist" aria-label="فروش و دریافت">
         <button class="${tab==='purchases'?'active':''}" role="tab" aria-selected="${tab==='purchases'}" onclick="_tpPaymentsTab('purchases')">🛒 فروش‌ها</button>
         <button class="${tab==='payments'?'active':''}" role="tab" aria-selected="${tab==='payments'}" onclick="_tpPaymentsTab('payments')">💳 دریافتی‌ها</button>
         <button class="${remindersActive?'active':''}" role="tab" aria-selected="${remindersActive}" onclick="_tpPaymentsTab('reminders')">🔔 یادآوری‌ها</button>
         <button class="${tab==='families'?'active':''}" role="tab" aria-selected="${tab==='families'}" onclick="_tpPaymentsTab('families')">👤 مانده حساب‌ها</button>
       </div>
-    </div>`;
+      ${salesRecordButtonsHtml()}
+    </div>${salesSummaryHtml(tab)}`;
 }
 
 const _salesRanges = () => [['all', _invoiceText('همه تاریخ‌ها', 'All dates')], ['this_month', _invoiceText('این ماه', 'This month')],
@@ -3120,7 +3402,7 @@ function financeListHeaderHtml({ lead, add, search = '', placeholder = '', filte
   return `<div class="table-header payments-history-header sales-header">
     ${searchHtml}
     ${lead}
-    ${canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
+    ${add && canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
     <div class="sales-filters">
       ${dateRange ? `<select class="form-select" aria-label="${_invoiceText('بازه تاریخ', 'Date range')}" onchange="_setSalesRange(this.value)">
         ${_salesRanges().map(([key, label]) => `<option value="${key}"${key === range ? ' selected' : ''}>${label}</option>`).join('')}</select>` : ''}
@@ -3143,7 +3425,6 @@ function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
     lead: split ? `<div class="payments-segmented" role="tablist" aria-label="${t('نمای فروش', 'Sales view')}">
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
     </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
-    add: view === 'invoices' ? ['openInvoiceForm()', t('فاکتور جدید', 'New invoice')] : ['openGeneralPurchaseModal()', split ? t('فروش تکی', 'Single sale') : t('فروش جدید', 'New sale')],
     placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری', 'Customer name'),
     tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('خدمات و محصولات', 'Products and services')}</button>` });
 }
@@ -3185,7 +3466,6 @@ function receiptsHeaderHtml(payments, filter, search) {
   const chips = ['all', 'settled', 'pending', 'bounced', 'returned'].filter(key => key === 'all' || key === filter || counts[key]);
   return financeListHeaderHtml({ search, placeholder: t('نام مشتری یا شناسه چک', 'Customer or cheque ID'),
     lead: `<span class="title">${t('دریافتی‌ها', 'Receipts')}</span>`,
-    add: ['openGeneralPaymentModal()', t('دریافت جدید', 'New receipt')],
     filters: `${_financeCustomerFilterHtml()}<div class="chip-bar">${chips.map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setReceiptFilter('${key}')">${key === 'all' ? t('همه', 'All') : _receiptStateLabel(key)} ${fmt(counts[key] || 0)}</button>`).join('')}</div>`,
     sums: receiptSumsHtml(payments) });
@@ -3729,6 +4009,7 @@ function _purchaseHistoryMobileCardHtml(p) {
       </div>
     </div>
     <div class="mpay-meta">${metaHtml}</div>
+    <div class="sale-state" data-sale-state="${p.id}"></div>
     ${noteTrim ? `<div class="mpay-note purchase-note-cell">${_purchaseNoteDisplayHtml(p.note)}</div>` : ''}
   </div>`;
 }
@@ -3866,6 +4147,8 @@ function _paymentsSyncingHtml(syncing) {
   return syncing ? '<div class="payments-syncing" role="status">در حال به‌روزرسانی…</div>' : '';
 }
 async function renderPayments(search = '') {
+  // Moving between reminders and cheques crosses from one menu item to the other.
+  if (typeof setActiveMenu === 'function' && currentPage === 'payments') { updatePageTitle(); setActiveMenu(currentPage); }
   if (_paymentsTab === 'cheques') {
     if (_teamPerm('payments')) return renderChequeQueue();
     _paymentsTab = _teamPerm('reminders') ? 'reminders' : 'families';
@@ -3883,7 +4166,8 @@ async function renderPayments(search = '') {
   } else if (tab === 'purchases' && _currentSalesView() === 'invoices') {
     syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages', 'payments', 'invoices']);
   } else if (tab === 'purchases') {
-    syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages']);
+    // Which sales are paid is only known with every receipt here.
+    syncing = await _ensurePaymentsTabParts(tab, ['students', 'packages', ...(_saleFilters[window._saleFilter] ? ['payments'] : [])]);
   } else if (tab === 'reminders') {
     await _ensureCompleteBusinessParts(['students', 'reminders', 'payments', 'packages']);
     _reconcileOverdueRemindersForSettledCustomers();
@@ -3915,11 +4199,15 @@ async function renderPayments(search = '') {
     if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
     const history = _filterPurchasesHistoryView(packages);
     packages = _sortPurchasesHistoryFirst(_groupPurchasesHistory(filterIncomeRows('purchases', history), history));
+    window._saleRowsInView = packages;
+    const saleFilter = _saleFilters[window._saleFilter] ? window._saleFilter : '';
+    if (saleFilter) packages = packages.filter(row => _saleRowMatches(row, saleFilter));
     const compact = typeof _isCompactStudentViewport === 'function' && _isCompactStudentViewport();
     const showColumn = { staff: packages.some(p => p.staff_name), repeat: packages.some(p => p.repeat_months > 0),
       note: packages.some(p => String(p.note || '').trim()) };
     const colSpan = 5 + Object.values(showColumn).filter(Boolean).length;
-    const header = salesHeaderHtml('sales', { search, sums: totalHtml, filters: _financeCustomerFilterHtml() });
+    const header = salesHeaderHtml('sales', { search, sums: `${totalHtml}<span class="sale-open-sums" id="sale-open-sums"></span>`,
+      filters: `${_financeCustomerFilterHtml()}<div class="chip-bar" id="sale-state-chips" role="group" aria-label="${_invoiceText('وضعیت پرداخت', 'Payment state')}"></div>` });
 
     let html = `${accountCustomerTabsHtml(tab, search)}${incomeQuickFilterHtml('purchases')}<div class="table-card tbl-responsive customer-sales-table">${header}`;
 
@@ -3927,7 +4215,7 @@ async function renderPayments(search = '') {
     const layout = _buildIncomeMonthLayout(purchaseSlice.rows, packages, 'start_date', _purchasesMonthHeaderStats);
 
     if (packages.length === 0) {
-      html += `<div class="empty"><span>🛒</span>${split ? 'فروش تکی پیدا نشد' : 'فروشی پیدا نشد'}</div>`;
+      html += `<div class="empty"><span>🛒</span>${saleFilter ? _invoiceText('فروشی با این وضعیت پیدا نشد', 'No sales with this status') : split ? 'فروش تکی پیدا نشد' : 'فروشی پیدا نشد'}</div>`;
     } else if (compact) {
       html += '<div class="mpay-list">';
       for (const block of layout) {
@@ -3956,7 +4244,7 @@ async function renderPayments(search = '') {
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
           <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
           ${showColumn.staff ? `<td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>` : ''}
-          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span></td>
+          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span><div class="sale-state" data-sale-state="${p.id}"></div></td>
           <td data-label="تاریخ" style="color:var(--text2)">
             <div>شروع: ${DateService.disp(p.start_date) || '—'}</div>
             <div style="font-size:10px;color:${_isPackageChargeable(p) ? 'var(--green)' : 'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date) || '—'}${_isPackageChargeable(p) ? '' : ' · آینده'}</div>
@@ -4053,6 +4341,7 @@ async function renderPayments(search = '') {
   } else {
     await renderReminders(search, true, accountCustomerTabsHtml(tab, search));
   }
+  void _fillSalesSummary();
 
   if (search || reminderSearchFocused) {
     requestAnimationFrame(() => {

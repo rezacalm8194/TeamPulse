@@ -3389,8 +3389,9 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         ${calendarDateFieldHtml('spay-date', expense?.cheque?.recorded || expense?.date_jalali || today, 'تاریخ پرداخت')}
       </div>
       <div class="form-group">
-        <label class="form-label">پرداخت از حساب</label>
-        <select class="form-select" id="spay-account">${financialAccountOptionsHtml(expense?.account_id)}</select>
+        <label class="form-label" for="spay-account">پرداخت از حساب</label>
+        ${/* در ویرایش، حساب ذخیره‌شده (حتی خالی) نباید با حساب پیش‌فرض عوض شود. */''}<select class="form-select" id="spay-account" ${editing ? 'data-user-picked="1"' : ''} onchange="_onReceiptAccountManualChange('spay')">${financialAccountOptionsHtml(expense?.account_id)}</select>
+        <span class="tp-field-warn" id="spay-account-warn" hidden></span>
       </div>
       <div class="form-group">
         <label class="form-label">روش پرداخت</label>

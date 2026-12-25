@@ -135,6 +135,8 @@ test('openAddPayment opens form for archived customer with balance', () => {
     escapeHtml: s => String(s),
     _moduleEnabled: () => false,
     _mountReceiptAllocation: () => {},
+    _receiptChequeHintHtml: () => '',
+    _syncReceiptChequeLabels: () => {},
     initDatePickers: () => {},
   });
   vm.runInContext(fn(app, 'openAddPayment') + '\nthis.openAddPayment=openAddPayment;', ctx);
@@ -189,7 +191,7 @@ test('archived debtor payment-due reminder stays visible in badge count', () => 
 });
 
 test('studentAccountOverviewHtml counts settled only among active students', () => {
-  assert.match(app, /const settledCount = students\.filter\(s => s\.balance <= 0\)/);
+  assert.match(app, /const settledCount = students\.filter\(s => !_customerOwes\(s\)\)/);
 });
 
 test('deleteStudent blocks hard delete when payments exist', () => {
