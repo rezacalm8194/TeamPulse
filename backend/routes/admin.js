@@ -645,6 +645,92 @@ router.post('/charge-requests/:id/reject', auth, adminOnly, (req, res) => {
   updateChargeRequestStatus(req, res, 'rejected');
 });
 
+router.get('/finance-summary', auth, adminOnly, (req, res) => {
+  try {
+    ensureWalletTables();
+    const walletRows = db.prepare(`
+      SELECT w.account_id, COALESCE(w.balance, 0) AS balance
+      FROM user_wallets w
+      JOIN accounts a ON a.id = w.account_id
+      WHERE a.deleted_at IS NULL
+    `).all();
+    let totalWalletBalance = 0;
+    let lowBalanceUsers = 0;
+    const walletBalances = {};
+    for (const r of walletRows) {
+      const bal = Number(r.balance || 0);
+      totalWalletBalance += bal;
+      if (bal < 10000) lowBalanceUsers++;
+      walletBalances[String(r.account_id)] = bal;
+    }
+    const pendingRow = db.prepare("SELECT COUNT(*) AS cnt FROM wallet_charge_requests WHERE status='pending'").get();
+    let monthlySmsCount = 0;
+    let monthlySmsRevenue = 0;
+    try {
+      const smsRow = db.prepare(`
+        SELECT COUNT(*) AS cnt, COALESCE(SUM(cost_toman), 0) AS rev
+        FROM auto_message_queue
+        WHERE status='sent' AND sent_channel='sms' AND sent_at >= datetime('now', 'start of month')
+      `).get();
+      monthlySmsCount = Number(smsRow?.cnt || 0);
+      monthlySmsRevenue = Number(smsRow?.rev || 0);
+    } catch {}
+    res.json({
+      total_wallet_balance: totalWalletBalance,
+      low_balance_users: lowBalanceUsers,
+      pending_charge_requests: Number(pendingRow?.cnt || 0),
+      monthly_sms_count: monthlySmsCount,
+      monthly_sms_revenue: monthlySmsRevenue,
+      wallet_balances: walletBalances,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/wallet/adjust', auth, adminOnly, (req, res) => {
+  try {
+    ensureWalletTables();
+    const accountId = String(req.body?.account_id || '').trim();
+    const delta = Math.round(Number(req.body?.delta || 0));
+    const description = String(req.body?.description || '').trim().slice(0, 160);
+    if (!accountId) return res.status(400).json({ error: 'account_id_required' });
+    if (!Number.isFinite(delta) || delta === 0) return res.status(400).json({ error: 'invalid_amount' });
+    const acc = db.prepare('SELECT id, email, name FROM accounts WHERE id=? AND deleted_at IS NULL').get(accountId);
+    if (!acc) return res.status(404).json({ error: 'account_not_found' });
+
+    const now = Math.floor(Date.now() / 1000);
+    const settings = getAdminSettings();
+    const dailyCost = Number(settings.daily_cost || 1000);
+    const type = delta > 0 ? 'admin_charge' : 'admin_debit';
+    const desc = description || (delta > 0 ? 'شارژ دستی توسط مدیر' : 'کسر / اصلاح موجودی توسط مدیر');
+
+    let newBalance = 0;
+    const tx = db.transaction(() => {
+      const existing = db.prepare('SELECT balance FROM user_wallets WHERE account_id=?').get(accountId);
+      if (!existing) {
+        db.prepare(`
+          INSERT INTO user_wallets (account_id, balance, daily_cost, gift_given, last_charge_check, created_at, updated_at)
+          VALUES (?, ?, ?, 1, ?, ?, ?)
+        `).run(accountId, delta, dailyCost, now, now, now);
+        newBalance = delta;
+      } else {
+        newBalance = Number(existing.balance || 0) + delta;
+        db.prepare('UPDATE user_wallets SET balance=?, updated_at=? WHERE account_id=?')
+          .run(newBalance, now, accountId);
+      }
+      db.prepare(`
+        INSERT INTO wallet_transactions (id, account_id, type, amount, description, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(crypto.randomUUID(), accountId, type, delta, desc, now);
+    });
+    tx();
+    res.json({ success: true, account_id: accountId, balance: newBalance });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Move account to recycle bin (30-day retention). Hard delete is only via
 // DELETE /users/:id/permanent or the scheduled purge job.
 router.delete('/users/:id', auth, adminOnly, (req, res) => {

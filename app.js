@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp925f556691';
+const TP_ASSET_V = 'tp700c161028';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp2f70584daa','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp078a75935f','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp2f70584daa','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp73c4e457fe','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -38499,50 +38499,133 @@ function _adminOpenCreateUser(){
     <div class="form-group"><label class="form-label">پلن</label><select class="form-select" id="admin-create-plan"><option value="free">رایگان</option><option value="basic">پایه</option><option value="pro">حرفه‌ای</option><option value="enterprise">سازمانی</option></select></div></div>`,
     [{label:'انصراف',cls:'btn-ghost',action:'closeModal()'},{label:'ایجاد کاربر',cls:'btn-primary',action:'_adminCreateUser()'}]);
 }
+function _adminFormatCardNum(raw){
+  const d=enDigits(String(raw||'')).replace(/\D/g,'').slice(0,16);
+  return d.replace(/(\d{4})(?=\d)/g,'$1-');
+}
+function _adminUpdateDailyMonthlyHint(){
+  const el=document.getElementById('admin-daily-cost');
+  const out=document.getElementById('admin-daily-monthly-hint');
+  if(!el||!out)return;
+  const val=Number(enDigits(String(el.value||'')).replace(/[^\d]/g,''))||0;
+  out.textContent=val>0?`معادل حدود ${fmt(val*30)} تومان در ماه`:'رایگان (بدون کسر روزانه)';
+}
+function _adminSetChargePreset(amount){
+  const el=document.getElementById('charge-amount');
+  if(!el)return;
+  el.value=fmt(amount);
+  el.focus();
+}
+function _adminSetChargeMode(mode){
+  window._adminChargeMode=mode==='debit'?'debit':'credit';
+  document.querySelectorAll('.af-mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===window._adminChargeMode));
+  const btn=document.getElementById('admin-charge-submit-btn');
+  if(btn)btn.textContent=window._adminChargeMode==='debit'?'➖ کسر از کیف پول':'💰 شارژ کیف پول';
+}
+async function _adminLoadFinanceSummary(){
+  try{
+    const res=await _apiFetch('/api/admin/finance-summary');
+    if(!res||!res.ok)return;
+    const d=await res.json();
+    window._adminFinanceSummary=d;
+    const set=(id,val)=>{const el=document.getElementById(id);if(el)el.textContent=val;};
+    set('af-kpi-total',`${fmt(d.total_wallet_balance||0)} ت`);
+    set('af-kpi-pending',`${fa(d.pending_charge_requests||0)} مورد`);
+    set('af-kpi-low',`${fa(d.low_balance_users||0)} کاربر`);
+    set('af-kpi-sms',`${fa(d.monthly_sms_count||0)} پیام (${fmt(d.monthly_sms_revenue||0)} ت)`);
+  }catch{}
+}
 function _adminOpenFinance(){
   const settings=window._adminSettings||JSON.parse(localStorage.getItem('tp_admin_settings')||'{}');
+  const dailyVal=Number(settings.daily_cost)||1000;
+  const smsVal=settings.sms_cost_toman!==undefined?Number(settings.sms_cost_toman):250;
+  window._adminChargeMode='credit';
+  window._adminSelectedChargeUserId='';
   openModal('💰 مدیریت مالی',`
-    <div class="detail-section" style="margin-bottom:14px">
-      <h3 style="margin-bottom:14px">⚙️ تنظیمات مالی سیستم</h3>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
-        <div class="form-group"><label class="form-label">هزینه روزانه (تومان)</label>
-          <input class="form-input" id="admin-daily-cost" type="text" inputmode="decimal" data-num value="${Number(settings.daily_cost)||1000}">
-        </div>
-        <div class="form-group"><label class="form-label">تعرفه هر صفحه پیامک (تومان)</label>
-          <input class="form-input" id="admin-sms-cost" type="text" inputmode="decimal" data-num value="${settings.sms_cost_toman !== undefined ? Number(settings.sms_cost_toman) : 250}">
-        </div>
-        <div class="form-group"><label class="form-label">شماره کارت</label>
-          <input class="form-input" id="admin-card" value="${escapeHtml(settings.card_number||'')}" placeholder="6037-xxxx-xxxx-xxxx" style="direction:ltr">
-        </div>
-        <div class="form-group"><label class="form-label">توکن بازوی بله (شارژ کیف پول)</label>
-          <input class="form-input" id="admin-bale-bot" type="password" autocomplete="off" dir="ltr" value="" placeholder="${settings.bale_bot_token_set ? escapeHtml(settings.bale_bot_token_hint || 'تنظیم‌شده') : '123456:ABC...'}">
-        </div>
-        <div class="form-group"><label class="form-label">توکن پرداخت بله (خالی = تست)</label>
-          <input class="form-input" id="admin-bale-provider" type="password" autocomplete="off" dir="ltr" value="" placeholder="${settings.bale_provider_token_set ? escapeHtml(settings.bale_provider_token_hint || 'تنظیم‌شده') : 'WALLET-TEST-...'}">
-        </div>
-      </div>
-      <p style="font-size:11px;color:var(--text3);line-height:1.8;margin:8px 0 0">همین بازو برای شارژ آنی کیف پول همه کاربران با بله‌پی استفاده می‌شود. وب‌هوک آن: <span dir="ltr">/api/wallet/bale-webhook</span></p>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-        <button class="btn btn-ghost btn-sm" onclick="_registerWalletBaleWebhook()">🔗 ثبت وب‌هوک کیف پول</button>
-      </div>
-      </div>
-      <button class="btn btn-primary" style="margin-top:10px" onclick="_saveAdminSettings()">💾 ذخیره تنظیمات مالی</button>
+    <div class="af-kpi-grid" id="admin-fin-kpis">
+      <div class="af-kpi-card"><span class="af-kpi-lbl">جمع موجودی کیف پول‌ها</span><strong class="af-kpi-val" id="af-kpi-total">...</strong></div>
+      <div class="af-kpi-card"><span class="af-kpi-lbl">درخواست شارژ در انتظار</span><strong class="af-kpi-val is-amber" id="af-kpi-pending">...</strong></div>
+      <div class="af-kpi-card"><span class="af-kpi-lbl">کاربران با موجودی کم</span><strong class="af-kpi-val is-red" id="af-kpi-low">...</strong></div>
+      <div class="af-kpi-card"><span class="af-kpi-lbl">پیامک خودکار این ماه</span><strong class="af-kpi-val is-green" id="af-kpi-sms">...</strong></div>
     </div>
-    <div class="detail-section">
-      <h3 style="margin-bottom:12px">💰 شارژ دستی کیف پول</h3>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
-        <div class="form-group" style="position:relative"><label class="form-label">ایمیل کاربر</label>
-          <input class="form-input" id="charge-email" type="email" placeholder="user@example.com" style="direction:ltr" oninput="_adminEmailSuggest(this.value)" autocomplete="off">
-          <div id="email-suggestions" style="position:absolute;top:100%;right:0;left:0;z-index:100;background:var(--bg2);border:1px solid var(--border2);border-radius:8px;max-height:160px;overflow-y:auto;display:none;box-shadow:0 4px 16px rgba(0,0,0,.3)"></div>
+
+    <div class="detail-section af-section">
+      <h3>⚙️ تعرفه‌ها و هزینه‌ها</h3>
+      <div class="af-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="admin-daily-cost">هزینه روزانه (تومان)</label>
+          <input class="form-input amount-input" id="admin-daily-cost" type="text" inputmode="decimal" data-num value="${fmt(dailyVal)}" oninput="_adminUpdateDailyMonthlyHint()">
+          <span class="tp-field-hint" id="admin-daily-monthly-hint">معادل حدود ${fmt(dailyVal*30)} تومان در ماه</span>
         </div>
-        <div class="form-group"><label class="form-label">مبلغ (تومان)</label>
-          <input class="form-input amount-input" id="charge-amount" type="text" inputmode="decimal" data-num placeholder="50000">
+        <div class="form-group">
+          <label class="form-label" for="admin-sms-cost">تعرفه هر صفحه پیامک (تومان)</label>
+          <input class="form-input amount-input" id="admin-sms-cost" type="text" inputmode="decimal" data-num value="${fmt(smsVal)}">
+          <span class="tp-field-hint">بابت هر ۷۰ کاراکتر پیامک فارسی خودکار</span>
         </div>
       </div>
-      <div id="charge-user-info" style="font-size:11px;color:var(--text3);margin-top:6px;display:none"></div>
-      <button class="btn btn-primary" style="margin-top:10px" onclick="_adminChargeWallet()">💰 شارژ کیف پول</button>
+    </div>
+
+    <div class="detail-section af-section">
+      <div class="af-sec-head">
+        <h3>💳 درگاه‌ها و شماره کارت</h3>
+        <div class="af-badges">
+          <span class="am-pill ${settings.bale_bot_token_set?'is-ok':''}">بازوی بله: ${settings.bale_bot_token_set?'متصل ✓':'تنظیم نشده'}</span>
+          <span class="am-pill ${settings.bale_provider_token_set?'is-ok':'is-warn'}">${settings.bale_provider_token_set?'درگاه واقعی':'حالت تست'}</span>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:10px">
+        <label class="form-label" for="admin-card">شماره کارت (واریز کارت‌به‌کارت)</label>
+        <input class="form-input" id="admin-card" value="${escapeHtml(_adminFormatCardNum(settings.card_number||''))}" placeholder="6037-xxxx-xxxx-xxxx" dir="ltr" oninput="this.value=_adminFormatCardNum(this.value)">
+      </div>
+      <div class="af-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="admin-bale-bot">توکن بازوی بله (شارژ کیف پول)</label>
+          <input class="form-input" id="admin-bale-bot" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" dir="ltr" value="" placeholder="${settings.bale_bot_token_set ? escapeHtml(settings.bale_bot_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : '123456:ABC...'}">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="admin-bale-provider">توکن پرداخت بله (خالی = تست)</label>
+          <input class="form-input" id="admin-bale-provider" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" dir="ltr" value="" placeholder="${settings.bale_provider_token_set ? escapeHtml(settings.bale_provider_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : 'WALLET-TEST-...'}">
+        </div>
+      </div>
+      <p class="tp-field-hint" style="margin-top:8px">همین بازو برای شارژ آنی کیف پول همه کاربران با بله‌پی استفاده می‌شود. وب‌هوک: <span dir="ltr">/api/wallet/bale-webhook</span></p>
+      <div class="af-actions-row">
+        <button type="button" class="btn btn-primary" onclick="_saveAdminSettings()">💾 ذخیره تنظیمات مالی</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_registerWalletBaleWebhook()">🔗 ثبت وب‌هوک کیف پول</button>
+      </div>
+    </div>
+
+    <div class="detail-section af-section">
+      <h3>💰 شارژ و اصلاح دستی کیف پول کاربر</h3>
+      <div class="af-mode-bar">
+        <button type="button" class="af-mode-btn active" data-mode="credit" onclick="_adminSetChargeMode('credit')">➕ افزایش شارژ</button>
+        <button type="button" class="af-mode-btn" data-mode="debit" onclick="_adminSetChargeMode('debit')">➖ کسر / اصلاح موجودی</button>
+      </div>
+      <div class="af-grid-2">
+        <div class="form-group" style="position:relative">
+          <label class="form-label" for="charge-email">جستجوی کاربر (نام، ایمیل یا موبایل)</label>
+          <input class="form-input" id="charge-email" type="text" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="_adminEmailSuggest(this.value)" autocomplete="off">
+          <div id="email-suggestions" class="af-suggest-box"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="charge-amount">مبلغ (تومان)</label>
+          <input class="form-input amount-input" id="charge-amount" type="text" inputmode="decimal" data-num placeholder="50,000">
+        </div>
+      </div>
+      <div class="af-preset-bar">
+        <span>مبلغ آماده:</span>
+        ${[50000,100000,250000,500000].map(v=>`<button type="button" class="crm-var-btn" onclick="_adminSetChargePreset(${v})">${fmt(v)}</button>`).join('')}
+      </div>
+      <div class="form-group" style="margin-top:8px">
+        <label class="form-label" for="charge-desc">توضیح / علت (اختیاری)</label>
+        <input class="form-input" id="charge-desc" maxlength="160" placeholder="مثلاً: هدیه شروع، واریز کارت‌به‌کارت، اصلاح خطا...">
+      </div>
+      <div id="charge-user-info" class="af-user-pill" hidden></div>
+      <div class="af-actions-row">
+        <button type="button" class="btn btn-primary" id="admin-charge-submit-btn" onclick="_adminChargeWallet()">💰 شارژ کیف پول</button>
+      </div>
     </div>`,
     [{label:'بستن',cls:'btn-ghost',action:'closeModal()'}]);
+  void _adminLoadFinanceSummary();
 }
 async function _adminCreateUser(){
   const payload={name:document.getElementById('admin-create-name')?.value.trim(),email:document.getElementById('admin-create-email')?.value.trim(),password:document.getElementById('admin-create-password')?.value||'',role:document.getElementById('admin-create-role')?.value,plan:document.getElementById('admin-create-plan')?.value};
@@ -39283,10 +39366,14 @@ async function _rejectCharge(reqId) {
 
 async function _saveAdminSettings() {
   const currentSettings=window._adminSettings||{};
+  const parseNum = (id, def) => {
+    const raw = enDigits(String(document.getElementById(id)?.value ?? '')).replace(/[^\d]/g, '');
+    return raw === '' ? def : Number(raw);
+  };
   const settings = {
-    daily_cost: parseInt(document.getElementById('admin-daily-cost')?.value || '1000'),
-    sms_cost_toman: Math.max(0, parseInt(document.getElementById('admin-sms-cost')?.value || '250')),
-    card_number: document.getElementById('admin-card')?.value.trim() || '',
+    daily_cost: parseNum('admin-daily-cost', 1000),
+    sms_cost_toman: Math.max(0, parseNum('admin-sms-cost', 250)),
+    card_number: enDigits(document.getElementById('admin-card')?.value.trim() || '').replace(/\D/g, ''),
     tutorial_video_url: document.getElementById('admin-video-url')?.value.trim() || currentSettings.tutorial_video_url || '',
     bale_bot_token: document.getElementById('admin-bale-bot')?.value.trim() || '',
     bale_provider_token: document.getElementById('admin-bale-provider')?.value.trim() || '',
@@ -39332,89 +39419,86 @@ function _adminEmailSuggest(q) {
   const suggestions = document.getElementById('email-suggestions');
   if (!suggestions) return;
   const users = window._adminAllUsers || [];
-  if (!q || q.length < 2) { suggestions.style.display = 'none'; return; }
-  const filtered = users.filter(u => (u.email||'').toLowerCase().includes(q.toLowerCase())).slice(0, 6);
+  const needle = enDigits(String(q || '')).trim().toLowerCase();
+  const filtered = needle
+    ? users.filter(u =>
+        (u.email || '').toLowerCase().includes(needle)
+        || (u.name || '').toLowerCase().includes(needle)
+        || enDigits(String(u.phone || '')).includes(needle)
+      ).slice(0, 8)
+    : users.slice(0, 8);
   if (!filtered.length) { suggestions.style.display = 'none'; return; }
-  suggestions.innerHTML = filtered.map(u =>
-    '<div onclick="_adminSelectEmail(' + escapeAttr(u.email) + ',' + escapeAttr(u.id) + ')" ' +
-    'style="padding:8px 12px;cursor:pointer;font-size:12px;direction:ltr;border-bottom:1px solid var(--border)" ' +
-    'onmouseover="_tpStyle(this,\'background\',\'var(--bg3)\')" onmouseout="_tpStyle(this,\'background\',\'\')"> ' +
-    '<span style="color:var(--accent2)">' + escapeHtml(u.email) + '</span>' +
-    '<span style="color:var(--text3);font-size:11px;margin-right:8px"> — ' + escapeHtml(u.name||'') + '</span>' +
-    '</div>'
-  ).join('');
+  const balances = window._adminFinanceSummary?.wallet_balances || {};
+  suggestions.innerHTML = filtered.map(u => {
+    const bal = balances[String(u.id)];
+    const balTxt = bal !== undefined ? ` · موجودی: ${fmt(bal)} ت` : '';
+    return `<button type="button" class="af-suggest-opt" onclick="_adminSelectEmail(${escapeAttr(u.email || u.name || '')},${escapeAttr(u.id)})">
+      <span><strong>${escapeHtml(u.name || 'بدون نام')}</strong> <small dir="ltr">${escapeHtml(u.email || '')}</small></span>
+      <span class="af-suggest-bal">${balTxt}</span>
+    </button>`;
+  }).join('');
   suggestions.style.display = 'block';
 }
 
 function _adminSelectEmail(email, userId) {
+  window._adminSelectedChargeUserId = String(userId || '');
   const inp = document.getElementById('charge-email');
   if (inp) inp.value = email;
   const suggestions = document.getElementById('email-suggestions');
   if (suggestions) suggestions.style.display = 'none';
-  // نشون دادن اطلاعات کاربر
-  const user = (window._adminAllUsers||[]).find(u => u.id === userId);
+  const user = (window._adminAllUsers || []).find(u => String(u.id) === String(userId));
   const info = document.getElementById('charge-user-info');
   if (info && user) {
-    info.style.display = 'block';
-    info.innerHTML = '👤 ' + escapeHtml(user.name||'') + ' · ' + fa(user.client_count||0) + ' مشتری';
+    const bal = window._adminFinanceSummary?.wallet_balances?.[String(user.id)];
+    info.hidden = false;
+    info.innerHTML = `👤 <strong>${escapeHtml(user.name || user.email || '')}</strong> · ${fa(user.client_count || 0)} مشتری`
+      + (bal !== undefined ? ` · موجودی فعلی کیف پول: <strong>${fmt(bal)} تومان</strong>` : '');
   }
 }
 
 async function _adminChargeWallet() {
   const email = document.getElementById('charge-email')?.value.trim();
-  const amount = parseInt(document.getElementById('charge-amount')?.value || '0');
-  if (!email || !amount || amount <= 0) { showToast('ایمیل و مبلغ را وارد کنید', 'error'); return; }
+  const rawAmt = enDigits(String(document.getElementById('charge-amount')?.value || '')).replace(/[^\d]/g, '');
+  const amount = Number(rawAmt || 0);
+  if (!email || !amount || amount <= 0) { showToast('کاربر و مبلغ معتبر را وارد کنید', 'error'); return; }
 
-  // پیدا کردن کاربر
   const users = window._adminAllUsers || [];
-  const targetUser = users.find(u => u.email === email);
+  const targetUser = (window._adminSelectedChargeUserId && users.find(u => String(u.id) === String(window._adminSelectedChargeUserId)))
+    || users.find(u => (u.email || '').toLowerCase() === email.toLowerCase());
 
   if (!targetUser) {
-    showToast('کاربری با این ایمیل پیدا نشد', 'error');
+    showToast('کاربر را از لیست انتخاب کنید یا ایمیل دقیق وارد کنید', 'error');
     return;
   }
 
+  const isDebit = window._adminChargeMode === 'debit';
+  const delta = isDebit ? -amount : amount;
+  const desc = document.getElementById('charge-desc')?.value.trim() || '';
+
   try {
-    // لود data کاربر از سرور
-    const res = await _apiFetch('/api/data/' + targetUser.id);
-    let userData = null;
-    if (res.ok) {
-      const ct = res.headers.get('content-type') || '';
-      if (ct.includes('application/json')) {
-        const json = await res.json();
-        userData = json.data;
-      }
-    }
-
-    if (!userData) userData = { _user_wallet: null };
-    if (!userData._user_wallet) {
-      userData._user_wallet = { balance: 0, daily_cost: 1000, transactions: [] };
-    }
-
-    userData._user_wallet.balance += amount;
-    userData._user_wallet.transactions.unshift({
-      id: Date.now(), type: 'charge', amount,
-      desc: '💳 شارژ توسط مدیر', date: new Date().toISOString()
+    const res = await _apiFetch('/api/admin/wallet/adjust', {
+      method: 'POST',
+      body: JSON.stringify({ account_id: targetUser.id, delta, description: desc }),
     });
-
-    // ذخیره data کاربر روی سرور
-    const saveRes = await _apiFetch('/api/data/' + targetUser.id, {
-      method: 'PUT',
-      body: JSON.stringify({ data: userData })
-    });
-
-    if (saveRes.ok) {
-      showToast('کیف پول ' + (targetUser.name||email) + ' — ' + fa(amount) + ' تومان شارژ شد ✓', 'success');
-      document.getElementById('charge-email').value = '';
-      document.getElementById('charge-amount').value = '';
-      const info = document.getElementById('charge-user-info');
-      if (info) info.style.display = 'none';
-      const suggestions = document.getElementById('email-suggestions');
-      if (suggestions) suggestions.style.display = 'none';
-    } else {
-      showToast('خطا در ذخیره کیف پول', 'error');
+    if (!res || !res.ok) {
+      const err = await res?.json().catch(() => ({}));
+      showToast(err?.error || 'خطا در تغییر موجودی کیف پول', 'error');
+      return;
     }
-  } catch(e) {
+    const out = await res.json();
+    showToast(
+      `${isDebit ? 'کسر' : 'شارژ'} ${fmt(amount)} تومان برای ${targetUser.name || targetUser.email} انجام شد (موجودی جدید: ${fmt(out.balance)} تومان) ✓`,
+      'success'
+    );
+    document.getElementById('charge-amount').value = '';
+    const descEl = document.getElementById('charge-desc');
+    if (descEl) descEl.value = '';
+    if (window._adminFinanceSummary?.wallet_balances) {
+      window._adminFinanceSummary.wallet_balances[String(targetUser.id)] = out.balance;
+    }
+    _adminSelectEmail(targetUser.email || targetUser.name || '', targetUser.id);
+    void _adminLoadFinanceSummary();
+  } catch (e) {
     showToast('خطا: ' + e.message, 'error');
   }
 }
