@@ -10095,6 +10095,9 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .inv-detail-more { margin-block-start: .85rem; }
 .inv-detail-more > summary { list-style: none; inline-size: fit-content; }
 .inv-detail-more-items { display: flex; flex-wrap: wrap; gap: .45rem; margin-block-start: .5rem; padding: .55rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); }
+.invoice-line-words { font-size: .74rem; color: var(--text3); margin-block-start: .2rem; }
+.invoice-total-words { inline-size: 100%; font-size: .76rem; color: var(--text2); margin-block: -.2rem .25rem; text-align: start; }
+.np-cart-words { inline-size: 100%; font-size: .74rem; color: var(--text3); }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }
 .tp-scan-cont-toggle { display: inline-flex; align-items: center; gap: .3rem; font-size: .76rem; color: var(--text2); cursor: pointer; }

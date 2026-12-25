@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp641204936c';
+const TP_ASSET_V = 'tpebe4f30195';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp4af0fa8b37','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp92158adeb0','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp9568b80a3a','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16655,7 +16655,10 @@ function updateNewPurchaseSummary() {
   } else {
     const unitWord = allProducts ? 'کالا' : (allServices ? 'خدمت' : 'قلم');
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
-    el.innerHTML = `<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>`;
+    const mainTotal = state.byCur.get(state.payCurrency) || 0;
+    const wordsText = mainTotal > 0 && typeof _numToPersianWords === 'function' && (typeof _getAppLanguage !== 'function' || _getAppLanguage() !== 'en')
+      ? `<span class="np-cart-words">${escapeHtml(_numToPersianWords(Math.round(mainTotal)))} ${escapeHtml(state.payCurrency)}</span>` : '';
+    el.innerHTML = `<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>${wordsText}`;
   }
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
@@ -44009,7 +44012,11 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   const total = document.createElement('output');
   total.id = 'invoice-total';
   total.setAttribute('aria-live', 'polite');
-  document.querySelector('.invoice-form-modal .modal-actions').prepend(total);
+  const totalWords = document.createElement('div');
+  totalWords.id = 'invoice-total-words';
+  totalWords.className = 'tp-money-words invoice-total-words';
+  totalWords.hidden = true;
+  document.querySelector('.invoice-form-modal .modal-actions').prepend(total, totalWords);
   const marginSummary = document.createElement('div');
   marginSummary.id = 'invoice-margin-summary';
   marginSummary.className = 'invoice-margin-summary';
@@ -44022,7 +44029,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   creditBox.id = 'invoice-credit-calc';
   creditBox.className = 'invoice-credit-calc';
   creditBox.hidden = true;
-  total.after(marginSummary, creditBox);
+  totalWords.after(marginSummary, creditBox);
   _initInvoiceCreditCalc(creditBox, document.querySelector('.invoice-form-modal .modal-body'));
   if (typeof _bindInvoiceAccountDefaults === 'function') _bindInvoiceAccountDefaults(!!(row && !copy));
   initDatePickers();
@@ -44574,7 +44581,8 @@ function addInvoiceLine(line = {}) {
     <output></output>
     <button type="button" class="btn btn-ghost btn-sm invoice-line-remove" onclick="removeInvoiceLine(this)" aria-label="${t('برداشتن قلم', 'Remove item')}" title="${t('برداشتن قلم', 'Remove item')}">×</button>
     </div>
-    <div class="invoice-line-stock" aria-live="polite" hidden></div>`;
+    <div class="invoice-line-stock" aria-live="polite" hidden></div>
+    <div class="tp-money-words invoice-line-words" hidden></div>`;
   container.appendChild(item);
   // ردیف پیش‌نویسی که کالایش هنوز از فهرست انتخاب نشده، نامش را از دست ندهد.
   if (!line.type_id && line.name) item.querySelector('[data-invoice-line="type_id"]').value = line.name;
@@ -44673,7 +44681,14 @@ function refreshInvoiceTotals() {
       row.discount >= 0 && row.discount <= gross;
     subtotal += gross;
     lineDiscount += row.discount;
-    outputs[i].textContent = fmt(gross - row.discount) + ' ' + draft.currency;
+    const lineNet = gross - row.discount;
+    outputs[i].textContent = fmt(lineNet) + ' ' + draft.currency;
+    const lineWordsEl = fieldsets[i]?.querySelector?.('.invoice-line-words');
+    if (lineWordsEl) {
+      const showLineWords = valid && Number.isSafeInteger(lineNet) && lineNet > 0 && typeof _numToPersianWords === 'function' && (typeof _getAppLanguage !== 'function' || _getAppLanguage() !== 'en');
+      lineWordsEl.hidden = !showLineWords;
+      lineWordsEl.textContent = showLineWords ? `${_numToPersianWords(lineNet)} ${draft.currency}` : '';
+    }
     const hint = fieldsets[i]?.querySelector?.('.invoice-disc-hint');
     if (hint) {
       const isPct = fieldsets[i]?.querySelector?.('[data-discount-mode]')?.dataset?.discountMode === 'percent';
@@ -44693,6 +44708,17 @@ function refreshInvoiceTotals() {
   target.textContent = valid
     ? `${_invoiceText('جمع', 'Subtotal')} ${fmt(subtotal)} · ${_invoiceText('تخفیف', 'Discount')} ${fmt(lineDiscount + draft.discount)} · ${_invoiceText('نهایی', 'Total')} ${fmt(totalAmount)} ${draft.currency}${remainSuffix}`
     : _invoiceText('مبلغ یا تخفیف نامعتبر است', 'Invalid amount or discount');
+  const totalWordsEl = document.getElementById('invoice-total-words');
+  if (totalWordsEl) {
+    const showTotalWords = valid && totalAmount > 0 && typeof _numToPersianWords === 'function' && (typeof _getAppLanguage !== 'function' || _getAppLanguage() !== 'en');
+    totalWordsEl.hidden = !showTotalWords;
+    if (showTotalWords) {
+      const remWords = initPay > 0 && initPay < totalAmount ? ` · مانده: ${_numToPersianWords(totalAmount - initPay)} ${draft.currency}` : '';
+      totalWordsEl.textContent = `به حروف: ${_numToPersianWords(totalAmount)} ${draft.currency}${remWords}`;
+    } else {
+      totalWordsEl.textContent = '';
+    }
+  }
   if (typeof _renderInvoiceStockHints === 'function') _renderInvoiceStockHints(draft, fieldsets);
   if (typeof _renderInvoiceProfitSummary === 'function') _renderInvoiceProfitSummary(draft, valid);
   if (typeof _scheduleInvoiceCreditCalc === 'function') _scheduleInvoiceCreditCalc();
@@ -46141,6 +46167,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
 .rc-sums{border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}
 .rc-sum-row{display:flex;justify-content:space-between;gap:6px;padding:1px 0}
 .rc-sum-row.is-total{font-size:1.2em;font-weight:700;border-top:1px solid #222;margin-top:4px;padding-top:4px}
+.rc-words{font-size:.86em;color:#333;text-align:center;margin:2px 0 4px}
 .rc-status{text-align:center;font-weight:700;margin:4px 0;font-size:.95em}
 .rc-note{font-size:.9em;white-space:pre-wrap;margin:4px 0}
 .rc-foot{text-align:center;font-size:.88em;color:#333;margin-top:6px}
@@ -46161,6 +46188,7 @@ body{margin:0 auto;max-width:${is58 ? '52mm' : '74mm'};padding:${is58 ? '4px' : 
   <div class="rc-sum-row"><span>تعداد اقلام:</span><span>${fa(totalQty)} عدد</span></div>
   ${discount > 0 ? `<div class="rc-sum-row"><span>تخفیف:</span><span>${e(money(discount))}</span></div>` : ''}
   <div class="rc-sum-row is-total"><span>جمع کل:</span><strong>${e(money(total))}</strong></div>
+  ${total > 0 && typeof _numToPersianWords === 'function' ? `<div class="rc-words">(${e(_numToPersianWords(Math.round(total)))} ${e(cur)})</div>` : ''}
   ${paid > 0 ? `<div class="rc-sum-row"><span>پرداخت‌شده:</span><span>${e(money(paid))}</span></div>` : ''}
   ${remaining > 0 ? `<div class="rc-sum-row"><span>مانده:</span><strong>${e(money(remaining))}</strong></div>` : ''}
 </div>
