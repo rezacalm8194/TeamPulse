@@ -10101,8 +10101,12 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .cheque-sale-breakdown { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding-block: .55rem; padding-inline: .8rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); font-size: .8rem; color: var(--text2); }
 .cheque-sale-breakdown .is-cash strong { color: var(--green); }
 .cheque-sale-breakdown .is-left strong { color: var(--amber, #f59e0b); }
-.cheque-fast-fill-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding-block: .45rem; padding-inline: .65rem; border-radius: 10px; background: var(--bg3); border: 1px dashed var(--border); }
-.cheque-fast-fill-label { font-size: .78rem; color: var(--text2); font-weight: 600; }
+.form-group.cheque-fast-fill-bar,
+.cheque-fast-fill-bar { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: .45rem; padding-block: .5rem; padding-inline: .7rem; border-radius: 10px; background: var(--bg3); border: 1px dashed var(--border); }
+.cheque-fast-fill-label { font-size: .78rem; color: var(--text2); font-weight: 600; margin-inline-end: auto; }
+.cheque-fast-fill-bar .btn { flex: 0 0 auto; white-space: nowrap; }
+.cheque-sayad-group .tp-label-row { margin-block-end: 4px; }
+.cheque-sayad-group .sayad-count { display: inline; font-size: 11px; }
 .cheque-fast-status { font-size: .76rem; color: var(--text2); inline-size: 100%; }
 .cheque-fast-status[hidden] { display: none !important; }
 .rc-paper-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-block-end: .6rem; }

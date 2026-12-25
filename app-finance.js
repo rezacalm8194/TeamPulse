@@ -3067,7 +3067,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
         <span class="tp-after-balance" id="gp-after-balance" hidden></span>
       </div>
-      <div class="form-group full">
+      <div class="form-group full"${chequeOnly ? ' hidden' : ''}>
         <label class="form-label">روش دریافت</label>
         ${methodChipsHtml}
       </div>
@@ -3094,6 +3094,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
           </div>
         </div>
       </div>` : ''}
+      ${chequeOnly ? '<details class="form-group full cheque-details"><summary>تاریخ ثبت، حساب و یادداشت داخلی</summary><div class="form-grid">' : ''}
       <div class="form-group">
         <label class="form-label" for="gp-date" id="gp-date-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${escapeHtml(prefill?.date || formatJalali(...todayJalali()))}">
@@ -3109,6 +3110,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${chequeOnly ? '</div></details>' : ''}
       ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
@@ -3121,7 +3123,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
   if (prefill?.student_id) _gpSetStudent(_resolveStudentFinanceSummary(prefill.student_id), prefill.package_id);
   else _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
-  _mountReceiptAllocation('gp');
+  if (!fromSale) _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
@@ -3204,7 +3206,12 @@ function updateGeneralPaymentPkgs(packageId = null) {
   onReceiptSaleChange('gp');
   const info = document.getElementById('gp-pkg-info');
   document.getElementById('gp-allocation')?.resetAllocations();
-  const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
+  const _pkgLabelCounts = new Map();
+  for (const p of uniquePaymentPackageOptions(s?.packages || [])) {
+    const lbl = String(p.type_label || '').trim();
+    if (lbl) _pkgLabelCounts.set(lbl, (_pkgLabelCounts.get(lbl) || 0) + 1);
+  }
+  const pkgLabels = [..._pkgLabelCounts.entries()].map(([lbl, cnt]) => cnt > 1 ? `${lbl} (${fa(cnt)})` : lbl).join('، ') || '—';
   const bal = Number(s?.balance || 0);
   const fillBtn = bal > 0
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn" onclick="fillReceiptFullBalance('gp')">تسویه کامل (${fmt(bal)})</button>`
