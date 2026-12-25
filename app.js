@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpf86fe87ff4';
+const TP_ASSET_V = 'tp1ffbd611ce';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp310bdc7bdd','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpae5641b2d4','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tpc85cc9e7d5','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpd8a8d591d1','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14532,7 +14532,67 @@ function _selectGoogleTranslateLanguage(lang) {
   combo.dispatchEvent(new Event('change'));
 }
 
+window._tpPageHistory = [];
+window._tpLastRoute = null;
+window._tpGoingBack = false;
+
+function _tpCurrentRouteState() {
+  return {
+    page: typeof currentPage !== 'undefined' ? currentPage : 'home',
+    paymentsTab: typeof _paymentsTab !== 'undefined' ? _paymentsTab : 'purchases',
+    studentsTab: typeof _studentsTab !== 'undefined' ? _studentsTab : 'sessions',
+    expensesTab: typeof _expensesMainTab !== 'undefined' ? _expensesMainTab : 'expenses',
+  };
+}
+function _tpRouteKey(st) {
+  if (!st) return '';
+  if (st.page === 'payments') return `payments:${st.paymentsTab}`;
+  if (st.page === 'students') return `students:${st.studentsTab}`;
+  if (st.page === 'expenses') return `expenses:${st.expensesTab}`;
+  return String(st.page || '');
+}
+function _tpUpdateBackBtn() {
+  const btn = document.getElementById('topbar-back-btn');
+  if (btn) btn.hidden = !(Array.isArray(window._tpPageHistory) && window._tpPageHistory.length > 0);
+}
+function _tpRecordPageVisit() {
+  const cur = _tpCurrentRouteState();
+  const curKey = _tpRouteKey(cur);
+  if (window._tpGoingBack) {
+    window._tpGoingBack = false;
+    window._tpLastRoute = cur;
+    _tpUpdateBackBtn();
+    return;
+  }
+  const prev = window._tpLastRoute;
+  if (prev && _tpRouteKey(prev) !== curKey) {
+    const stack = window._tpPageHistory || (window._tpPageHistory = []);
+    if (!stack.length || _tpRouteKey(stack[stack.length - 1]) !== _tpRouteKey(prev)) {
+      stack.push(prev);
+      if (stack.length > 20) stack.shift();
+    }
+  }
+  window._tpLastRoute = cur;
+  _tpUpdateBackBtn();
+}
+function _tpGoBackPage() {
+  const stack = window._tpPageHistory || [];
+  if (!stack.length) { _tpUpdateBackBtn(); return; }
+  const prev = stack.pop();
+  window._tpGoingBack = true;
+  if (prev.page === 'payments' && typeof _paymentsTab !== 'undefined') _paymentsTab = prev.paymentsTab;
+  if (prev.page === 'students' && typeof _studentsTab !== 'undefined') _studentsTab = prev.studentsTab;
+  if (prev.page === 'expenses' && typeof _expensesMainTab !== 'undefined') _expensesMainTab = prev.expensesTab;
+  currentPage = prev.page;
+  try { location.hash = currentPage; } catch (e) {}
+  if (typeof updatePageTitle === 'function') updatePageTitle();
+  if (typeof setActiveMenu === 'function') setActiveMenu(currentPage);
+  _tpUpdateBackBtn();
+  renderPage();
+}
+
 async function renderPage() {
+  _tpRecordPageVisit();
   document.body.classList.toggle('knowledge-page', currentPage === 'instructions');
   document.body.classList.toggle('primary-mobile-page', ['goals','habits','todolist'].includes(currentPage));
   // Keep #sessions as a deep link without making the normal students route
@@ -17124,6 +17184,61 @@ function _saleInvoicePrefill(services) {
   };
 }
 
+function _captureNewPurchaseSnapshot(services = []) {
+  const val = id => document.getElementById(id)?.value || '';
+  return {
+    studentId: Number(val('np-student-id')) || null,
+    date: readCalendarDateField('np-date'),
+    dueDate: readCalendarDateField('np-payment-due'),
+    payCurrency: val('np-pay-currency') || _mainCurrency(),
+    paid: Number(enDigits(val('np-current')).replace(/[,٬]/g, '')) || 0,
+    initial: Number(enDigits(val('np-initial')).replace(/[,٬]/g, '')) || 0,
+    repeat: Number(val('np-repeat')) || 0,
+    staffId: val('np-staff') || '',
+    note: val('np-note'),
+    publicNote: val('np-public-note'),
+    services: (services || []).map(row => ({
+      type_id: row.type_id,
+      quantity: row.quantity || 1,
+      unit_price: row.unit_price,
+      currency: row.currency,
+    })),
+  };
+}
+
+async function _restoreNewPurchaseSnapshot(snap) {
+  if (!snap) return openNewPurchase();
+  await openNewPurchase(null, 0, {
+    date: snap.date,
+    payment_due_date: snap.dueDate,
+    currency: snap.payCurrency,
+    current: snap.paid,
+    initial: snap.initial,
+    repeat: snap.repeat,
+    staff_id: snap.staffId,
+    note: snap.note,
+  });
+  if (snap.studentId && typeof _npSelectStudent === 'function') {
+    _npSelectStudent(snap.studentId);
+  }
+  const pubEl = document.getElementById('np-public-note');
+  if (pubEl && snap.publicNote) pubEl.value = snap.publicNote;
+  for (const svc of snap.services || []) {
+    const rowEl = document.querySelector(`.np-svc-row[data-type-id="${String(svc.type_id)}"]`);
+    if (!rowEl) continue;
+    const cb = rowEl.querySelector('.np-svc-cb');
+    if (cb && !cb.checked) {
+      cb.checked = true;
+      rowEl.classList.add('selected');
+    }
+    const qtyEl = rowEl.querySelector('.np-svc-qty');
+    if (qtyEl && svc.quantity != null) qtyEl.value = String(svc.quantity);
+    const priceEl = rowEl.querySelector('.np-svc-price');
+    if (priceEl && svc.unit_price != null) priceEl.value = String(svc.unit_price);
+  }
+  if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
+}
+
 async function openInvoiceFromSale() {
   if (window._savingNewPurchase || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
   const t = _invoiceText;
@@ -17132,7 +17247,11 @@ async function openInvoiceFromSale() {
     const { lines, payCurrency, paid, initial } = newPurchaseCartState();
     const studentId = Number(document.getElementById('np-student-id')?.value) || '';
     if (!lines.length) {
-      if (studentId) return await openInvoiceForm('', false, false, studentId);
+      if (studentId) {
+        const snap = _captureNewPurchaseSnapshot([]);
+        window._tpPendingModalBack = { label: 'بازگشت به ثبت فروش', fn: () => _restoreNewPurchaseSnapshot(snap) };
+        return await openInvoiceForm('', false, false, studentId);
+      }
       return showToast(t('اول مشتری یا دست‌کم یک قلم را انتخاب کن', 'Select a customer or at least one item first'), 'info');
     }
     const currencies = new Set(lines.map(row => _moneyCurrency(row.currency)));
@@ -17153,6 +17272,8 @@ async function openInvoiceFromSale() {
     if (extra && !services.some(row => String(row.type_id) === String(extra.type_id))) services.push(extra);
     if (!services.length) return;
     const prefill = _saleInvoicePrefill(services);
+    const snap = _captureNewPurchaseSnapshot(services);
+    window._tpPendingModalBack = { label: 'بازگشت به ثبت فروش', fn: () => _restoreNewPurchaseSnapshot(snap) };
     await openInvoiceForm('', false, false, prefill.student_id, prefill);
   } finally {
     window._savingNewPurchase = false;
@@ -27802,6 +27923,18 @@ function _tpOncePerForm(save) {
   };
 }
 
+window._tpModalBackStack = [];
+window._tpPendingModalBack = null;
+
+async function _tpModalGoBack() {
+  const stack = window._tpModalBackStack || [];
+  if (!stack.length) { closeModal(); return; }
+  const entry = stack.pop();
+  if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
+  if (typeof entry?.fn === 'function') await entry.fn();
+  else closeModal();
+}
+
 function openModal(title, body, actions = [], opts = {}) {
   closeDatePicker();
   // بستن کیبورد iOS اگه از قبل یه input/textarea دیگه فوکوس داشت
@@ -27809,6 +27942,16 @@ function openModal(title, body, actions = [], opts = {}) {
     document.activeElement.blur();
   }
   _lockModalPageScroll();
+  const pendingBack = opts.onBack ? { label: opts.backLabel || 'بازگشت', fn: opts.onBack } : window._tpPendingModalBack;
+  window._tpPendingModalBack = null;
+  if (pendingBack && typeof pendingBack.fn === 'function') {
+    window._tpModalBackStack = window._tpModalBackStack || [];
+    window._tpModalBackStack.push(pendingBack);
+  } else if (!opts.keepBackStack) {
+    window._tpModalBackStack = [];
+  }
+  const backEntry = (window._tpModalBackStack && window._tpModalBackStack.length)
+    ? window._tpModalBackStack[window._tpModalBackStack.length - 1] : null;
   // پنجره‌ای که از راهنمای انتقال باز شده: بستن یا انصراف، به خود راهنما برمی‌گردد.
   const backToWizard = window._tpMigWizardOpen === true && !opts.isWizard;
   if (backToWizard) actions = actions.map(a => (a.action === 'closeModal()' ? { ...a, label: 'بازگشت به راهنما', action: 'openMigrationWizardModal()' } : a));
@@ -27817,6 +27960,9 @@ function openModal(title, body, actions = [], opts = {}) {
   ).join('') + (opts.actionsSuffixHtml || '');
 
   const fullPage = !!opts.fullPage;
+  const backBtnHtml = backEntry
+    ? `<button type="button" class="modal-back-btn" onclick="_tpModalGoBack()" title="${escapeAttr(backEntry.label || 'بازگشت')}" aria-label="${escapeAttr(backEntry.label || 'بازگشت')}"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg><span>بازگشت</span></button>`
+    : '';
   const closeBtn = fullPage
     ? `<button class="modal-fullpage-close" onclick="confirmFullpageClose()" aria-label="بستن" title="بستن">✕</button>`
     : backToWizard ? '<button class="modal-close" onclick="openMigrationWizardModal()" aria-label="بازگشت به راهنمای انتقال" title="بازگشت به راهنما">×</button>'
@@ -27827,7 +27973,7 @@ function openModal(title, body, actions = [], opts = {}) {
     <div class="modal-overlay open${fullPage ? ' modal-overlay-fullpage' : ''}${overlayClass}" id="modal-overlay" onclick="handleOverlayClick(event)">
       <div class="modal">
         <div class="modal-header">
-          <div class="modal-title">${title}</div>
+          <div class="modal-header-start">${backBtnHtml}<div class="modal-title">${title}</div></div>
           ${closeBtn}
         </div>
         <div class="modal-body">${body}</div>
@@ -28397,6 +28543,8 @@ async function openStaffShifts(staff, before) {
 function closeModal() {
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   window._tpMigWizardOpen = false;
+  window._tpModalBackStack = [];
+  window._tpPendingModalBack = null;
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();

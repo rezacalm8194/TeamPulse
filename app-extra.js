@@ -3304,6 +3304,7 @@ async function _renderSupplierDebtsTab() {
 }
 
 async function renderExpenses() {
+  if (typeof _tpRecordPageVisit === 'function') _tpRecordPageVisit();
   const canDebts = typeof _canSeeSupplierDebts === 'function' && _canSeeSupplierDebts();
   if (!canDebts) _expensesMainTab = 'expenses';
   if (canDebts && _expensesMainTab === 'debts') {

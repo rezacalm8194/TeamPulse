@@ -3391,6 +3391,24 @@ body.light mark { background: rgba(251,191,36,.5); }
   display:inline-block; min-inline-size:18px; block-size:18px;
   padding-inline:5px; border-radius:999px; background:var(--accent); color:#fff; font-size:10px; font-weight:700; line-height:18px; text-align:center;
 }
+.topbar-back-btn {
+  display:inline-flex; align-items:center; justify-content:center;
+  inline-size:34px; block-size:34px; flex:0 0 auto;
+  border:1px solid var(--border2); border-radius:10px;
+  background:var(--bg3); color:var(--text2); cursor:pointer;
+  transition:background .15s, border-color .15s, color .15s;
+}
+.topbar-back-btn:hover { background:rgba(124,106,247,.16); border-color:var(--accent); color:var(--accent2); }
+.topbar-back-btn[hidden] { display:none !important; }
+.modal-header-start { display:flex; align-items:center; gap:8px; min-inline-size:0; flex:1; }
+.modal-back-btn {
+  display:inline-flex; align-items:center; gap:4px; flex:0 0 auto;
+  padding-block:5px; padding-inline:10px; border-radius:9px;
+  border:1px solid var(--border2); background:var(--bg3); color:var(--text2);
+  font:inherit; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;
+  transition:background .15s, border-color .15s, color .15s;
+}
+.modal-back-btn:hover { background:rgba(124,106,247,.16); border-color:var(--accent); color:var(--accent2); }
 .finance-nav-btn:hover,.finance-nav-btn.active { border-color:var(--accent); background:rgba(124,106,247,.16); color:var(--accent2); }
 .finance-nav-btn:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 .finance-icon{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;background:rgba(124,106,247,.12);color:currentColor;flex:0 0 auto}
