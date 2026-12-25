@@ -3178,9 +3178,7 @@ function salesRecordButtonsHtml() {
   const button = (cls, action, label) => `<button type="button" class="btn ${cls}" onclick="${action}">+ ${label}</button>`;
   return `<div class="sales-record" role="group" aria-label="${t('ثبت سریع', 'Quick record')}">
     ${button('btn-primary sales-add', 'openGeneralPurchaseModal()', t('فروش', 'Sale'))}
-    ${_moduleEnabled('invoices') ? button('btn-ghost invoice-add', 'openInvoiceForm()', t('فاکتور', 'Invoice')) : ''}
     ${button('receipt-add', 'openGeneralPaymentModal()', t('دریافت', 'Receipt'))}
-    <button type="button" class="btn btn-ghost cheque-add" onclick="openGeneralPaymentModal(true)">🧾 + ${t('چک', 'Cheque')}</button>
   </div>`;
 }
 
@@ -3676,6 +3674,7 @@ function invoiceListHtml(search = '', packages = []) {
           <td>${state(row)}</td>${canEdit ? `<td>${_invoiceListMenuHtml(row)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
   const header = salesHeaderHtml('invoices', { search,
+    tools: canEdit ? `<button type="button" class="btn btn-primary btn-sm invoice-add" onclick="openInvoiceForm()">+ ${t('فاکتور جدید', 'New invoice')}</button>` : '',
     filters: `<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setInvoiceListFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('')}</div>`,
     sums: (words.length ? '' : salesTotalHtml(packages, range)) +

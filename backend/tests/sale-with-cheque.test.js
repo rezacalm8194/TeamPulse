@@ -50,16 +50,16 @@ function saleForm({ services, cash = '', initial = '', date = '1405/10/03', stud
   return { ctx, log, cheque };
 }
 
-test('«+ چک» sits in the recording bar, opens the cheque form, and needs the payments permission', () => {
+test('the recording bar stays focused on sale and receipt and needs the payments permission', () => {
   const bar = payments => {
     const ctx = vm.createContext({ _teamPerm: () => payments, _moduleEnabled: () => true, _invoiceText: value => value });
     load(ctx, finance, ['salesRecordButtonsHtml']);
     return ctx.salesRecordButtonsHtml();
   };
-  assert.match(bar(true), /onclick="openGeneralPaymentModal\(true\)">🧾 \+ چک<\/button>/);
+  assert.match(bar(true), /onclick="openGeneralPurchaseModal\(\)">\+ فروش<\/button>/);
   assert.match(bar(true), /onclick="openGeneralPaymentModal\(\)">\+ دریافت<\/button>/);
+  assert.doesNotMatch(bar(true), /openGeneralPaymentModal\(true\)/);
   assert.equal(bar(false), '');
-  assert.match(fn(finance, 'salesRecordButtonsHtml'), /t\('چک', 'Cheque'\)/);
 });
 
 test('the sale form offers «ثبت فروش + چک» with its hint, only with the payments permission', async () => {

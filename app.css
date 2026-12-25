@@ -8112,6 +8112,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-receipt-sms-btn { padding-block: 2px; padding-inline: 8px; font-size: 11px; min-height: 26px; }
 .tp-receipt-bal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-block-end: 6px; font-size: 12px; color: var(--text2); }
 .tp-receipt-fill-btn { padding-block: 2px; padding-inline: 9px; font-size: 11px; min-height: 26px; border-color: var(--accent); color: var(--accent2); }
+.tp-receipt-fill-btn[hidden], .tp-sale-fill-btn[hidden] { display: none !important; }
 .tp-amount-currency { display: flex; align-items: stretch; gap: 6px; }
 /* مبلغ به حروف زیر کادر نوشته می‌شود؛ راهنمای خودکار کنار کادر فرم را در گوشی پهن می‌کرد. */
 .tp-amount-currency > .amount-hint { display: none; }
