@@ -66,3 +66,28 @@ test('logs sent messages into student contact_history and queues sync', () => {
   assert.deepEqual(ctx._queued, [12]);
   assert.ok(ctx._getSavedCount() >= 1);
 });
+
+test('uses escapeHtml (not JSON-quoted escapeAttr) for template data attributes, resolves META.appTitle, and computes live balance in _resolveStudentFinanceSummary', () => {
+  // 1) data-crm-tpl and data-crm-del must use escapeHtml so dataset.crmTpl matches template id
+  const modalSrc = appSrc.slice(appSrc.indexOf('function openCustomerMessageModal('), appSrc.indexOf('function openCustomerMessageModal(') + 1500);
+  assert.match(modalSrc, /data-crm-tpl="\$\{escapeHtml\(t\.id\)\}"/);
+  assert.match(modalSrc, /data-crm-del="\$\{escapeHtml\(t\.id\)\}"/);
+
+  // 2) _crmMessageVarsForStudent falls back to META.appTitle when businessName is unset
+  const ctx = loadCrmMessaging();
+  ctx.META = { appTitle: 'آکادمی نوین' };
+  const vars = ctx._crmMessageVarsForStudent(ctx._db.students[0]);
+  assert.equal(vars.business, 'آکادمی نوین');
+
+  // 3) _resolveStudentFinanceSummary prefers live _studentListSummary(_db.students) over stale allStudents cache
+  const resolveStart = appSrc.indexOf('function _resolveStudentFinanceSummary(');
+  const resolveEnd = appSrc.indexOf('function _financeStudentPickerOptionsHtml(', resolveStart);
+  const rCtx = vm.createContext({
+    allStudents: [{ id: 12, balance: 999999 }],
+    _db: { students: [{ id: 12, name: 'علی' }] },
+    _studentListSummary: raw => ({ id: raw.id, balance: 0 }),
+  });
+  vm.runInContext(appSrc.slice(resolveStart, resolveEnd), rCtx);
+  assert.equal(rCtx._resolveStudentFinanceSummary(12).balance, 0);
+});
+

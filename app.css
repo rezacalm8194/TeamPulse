@@ -2241,6 +2241,8 @@ input[type="date"]::-webkit-datetime-edit {
   direction: ltr;
   padding: 0 4px;
 }
+.modal-actions .btn.np-cheque-btn, .modal-actions .btn.np-cheque-btn:hover { flex: 0 0 auto; border-color: var(--accent); color: var(--accent2); font-weight: 700; white-space: nowrap; }
+.sale-next-cheque { margin: 0; font-size: 14px; line-height: 2; }
 .np-pay-now-row { display: flex; gap: 6px; align-items: center; }
 .np-pay-now-row .amount-input { flex: 1; min-width: 0; }
 .np-pay-now-row .form-select { flex: 0 0 88px; width: 88px; }
@@ -8101,11 +8103,6 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .tp-method-chip:disabled { opacity: .75; cursor: default; }
 .tp-method-custom { margin-block-start: 6px; }
 .tp-method-custom[hidden] { display: none; }
-.tp-receipt-track { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; }
-.tp-receipt-track .form-input { flex: 1 1 180px; min-inline-size: 0; }
-.tp-sale-fill-btn { align-self: flex-start; }
-.tp-receipt-send { flex-direction: row; }
-.tp-receipt-track[hidden], .tp-sale-fill-btn[hidden] { display: none !important; }
 .invoice-list-row { cursor: pointer; }
 .invoice-list-row .mpay-meta { gap: 4px 10px; }
 .invoice-open { border: 0; padding: 0; background: none; color: var(--accent2); font: inherit; font-weight: 600; cursor: pointer; }
@@ -8133,6 +8130,7 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .sales-record { display: flex; gap: 8px; margin-inline-start: auto; }
 .sales-record .btn { min-height: 42px; padding: 0 18px; border-radius: 12px; font-size: 13px; font-weight: 800; white-space: nowrap; justify-content: center; }
 .sales-record .receipt-add { border: 1px solid var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
+.sales-record .cheque-add { border-color: var(--border2); color: var(--text); }
 .sales-record .receipt-add:hover { background: color-mix(in srgb, var(--green) 24%, transparent); }
 @media (max-width: 768px) {
   .account-tabs-toolbar { flex-wrap: wrap; }

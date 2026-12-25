@@ -2857,7 +2857,11 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   try { await _ensureBusinessPartLoaded('students'); } catch (e) {}
   const financeStudents = _studentsForFinance();
   if (!financeStudents.length) { showToast(`ابتدا ${_entityWord()} اضافه کنید`, 'error'); return; }
-  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان') : '';
+  const fromSale = !!prefill?.from_sale;
+  const defaultAccountId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(chequeOnly ? 'چک' : 'کارت‌به‌کارت', prefill?.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان')) : '';
+  const prefillNote = fromSale
+    ? 'فروش ثبت شد و این چک به همان فروش وصل می‌شود. شناسه صیادی و سررسید را وارد کن و مبلغ را با روی چک یکی کن.'
+    : prefill && !prefill.student_id ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : '';
   const smsShortcut = !chequeOnly && (typeof _teamCan !== 'function' || _teamCan('payments') || _teamCan('dashboard'))
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-sms-btn" onclick="openBankSms()">📩 از پیامک بانک</button>` : '';
   const methodChipsHtml = typeof _receiptMethodChipsHtml === 'function'
@@ -2865,7 +2869,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
     : `<select class="form-select" id="gp-cheque-mode" onchange="toggleChequeFields('gp')" ${chequeOnly ? 'disabled' : ''}><option value="other">سایر روش‌ها</option><option value="cheque" ${chequeOnly ? 'selected' : ''}>چک صیادی</option></select><input class="form-input" aria-label="شرح روش دریافت" id="gp-method">`;
   openModal(chequeOnly ? 'چک دریافتی' : 'دریافت جدید', `
     <div class="form-grid">
-      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
+      ${prefillNote ? `<p class="form-group full tp-field-hint cheque-prefill-note">${prefillNote}</p>` : ''}
       <div class="form-group full np-student-picker" id="gp-student-picker">
         <div class="tp-label-row"><label class="form-label" for="gp-student-search">${_entityWord()} *</label>${smsShortcut}</div>
         <input type="hidden" id="gp-student" value="">
@@ -2881,13 +2885,13 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <select class="form-select" id="gp-pkg" onchange="onReceiptSaleChange('gp')"></select>
         ${_receiptSaleFillBtnHtml('gp')}
       </div>
-      ${newPurchaseHintHtml()}
+      ${fromSale ? '' : newPurchaseHintHtml()}
       ${quickNewPackageFieldsHtml('gp')}
       <div class="form-group full">
         <label class="form-label" for="gp-amount" id="gp-amount-label">مبلغ دریافتی الان *</label>
         <div class="tp-amount-currency">
           <input class="form-input amount-input" id="gp-amount" inputmode="decimal" placeholder="۰" value="${prefill?.amount ? fmt(prefill.amount) : ''}" oninput="_updateReceiptAmountPreview('gp')">
-          <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions()}</select>
+          <select class="form-select tp-currency-compact" id="gp-currency" aria-label="واحد پول" onchange="_onReceiptCurrencyChange('gp')">${currencyOptions(prefill?.currency || undefined)}</select>
         </div>
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
         <span class="tp-after-balance" id="gp-after-balance" hidden></span>
@@ -2921,7 +2925,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
       </div>` : ''}
       <div class="form-group">
         <label class="form-label" for="gp-date" id="gp-date-label">تاریخ (شمسی) *</label>
-        <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${formatJalali(...todayJalali())}">
+        <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${escapeHtml(prefill?.date || formatJalali(...todayJalali()))}">
       </div>
       <div class="form-group">
         <label class="form-label" for="gp-account">واریز به حساب</label>
@@ -2942,8 +2946,10 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   ]);
   document.getElementById('gp-cheque-status')?.addEventListener('change', updateGeneralPaymentHandoffFields);
   toggleChequeFields('gp');
+  window._gpSaleFlow = fromSale ? prefill : null;
   // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
-  _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
+  if (prefill?.student_id) _gpSetStudent(_resolveStudentFinanceSummary(prefill.student_id), prefill.package_id);
+  else _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
   _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
@@ -2985,11 +2991,11 @@ function _gpRenderStudentResults(query) {
   box.hidden = false;
 }
 
-function _gpSetStudent(customer) {
+function _gpSetStudent(customer, packageId = null) {
   document.getElementById('gp-student').value = customer ? String(customer.id) : '';
   if (customer) document.getElementById('gp-student-search').value = [customer.name, customer.lname].filter(Boolean).join(' ');
   document.getElementById('gp-student-clear').hidden = !customer;
-  updateGeneralPaymentPkgs();
+  updateGeneralPaymentPkgs(packageId);
   document.getElementById('gp-pkg-info').hidden = !customer;
   if (customer) void _refreshReceiptSales('gp', customer.id);
 }
@@ -3015,11 +3021,13 @@ function _gpClearStudent() {
   _gpRenderStudentResults('');
 }
 
-function updateGeneralPaymentPkgs() {
+function updateGeneralPaymentPkgs(packageId = null) {
   const sid = +document.getElementById('gp-student')?.value;
   const s = _resolveStudentFinanceSummary(sid);
   const sel = document.getElementById('gp-pkg');
-  const opts = paymentPackageOptionsHtml(s?.packages || [], { customer: s });
+  // فروشی که مال این مشتری نیست نادیده گرفته می‌شود و «مانده فعلی» انتخاب می‌ماند.
+  const linked = packageId != null && (s?.packages || []).some(p => String(p.id) === String(packageId));
+  const opts = paymentPackageOptionsHtml(s?.packages || [], { customer: s, ...(linked ? { selectedId: packageId } : {}) });
   sel.innerHTML = opts || '<option value="">— پکیجی ثبت نشده —</option>';
   onReceiptSaleChange('gp');
   const info = document.getElementById('gp-pkg-info');
@@ -3118,16 +3126,46 @@ async function saveGeneralPayment() {
   } finally {
     if (handoff && !saved?.id) handoffBox.disabled = false;
   }
+  const saleFlow = window._gpSaleFlow;
+  const nextCheque = saleFlow ? _nextSaleCheque(saleFlow, payment, amount) : null;
   try { await _syncToServer(); } catch (e) {}
   closeModal();
   if (handoffError) showToast(`دریافت ثبت شد ولی واگذاری انجام نشد. ${handoffError.message}`, 'error');
   else if (handoff) showToast('دریافت و واگذاری چک ثبت شد ✓', 'success');
-  else showToast('دریافت ثبت شد ✓', 'success');
+  else if (!nextCheque) showToast('دریافت ثبت شد ✓', 'success');
+  if (nextCheque) _offerNextSaleCheque(nextCheque);
   if (currentPage === 'dashboard') await renderDashboard();
+  // از فروش آمده: همان صفحه‌ای که کاربر فروش را از آن شروع کرده بماند.
+  else if (saleFlow && currentPage === 'students' && _studentsTab === 'sessions') await renderSessions(currentStudentAccountSearch());
+  else if (saleFlow && currentPage !== 'payments') await renderPage();
   else await renderPayments();
-  if (sendReceipt && workspace === window._activeDBKey) await _openReceiptMessage(studentId, receipt);
+  if (!nextCheque && sendReceipt && workspace === window._activeDBKey) await _openReceiptMessage(studentId, receipt);
 }
 saveGeneralPayment = _tpOncePerForm(saveGeneralPayment);
+
+// فروش چندچکی: مانده همان فروش بعد از این چک. چک تا وصول نشود از بدهی مشتری کم نمی‌شود،
+// پس مبلغ روی چک‌ها همین‌جا از مانده فروش کم می‌شود.
+function _nextSaleCheque(flow, payment, amount) {
+  if (!payment.cheque || payment.allocations || String(payment.student_id) !== String(flow.student_id) ||
+      payment.currency !== flow.currency) return null;
+  const left = Math.round(((Number(flow.amount) || 0) - amount) * 100) / 100;
+  return left > 0 ? { ...flow, amount: left } : null;
+}
+
+function _offerNextSaleCheque(next) {
+  window._gpNextCheque = next;
+  openModal('🧾 چک ثبت شد', `<p class="sale-next-cheque">
+      <span>مانده بدون چک این فروش:</span> <strong>${_moneyLabel(next.amount, next.currency)}</strong></p>`, [
+    { label: '🧾 ثبت چک بعدی', cls: 'btn-primary', action: 'openNextSaleCheque()' },
+    { label: 'فعلاً کافی است', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+function openNextSaleCheque() {
+  const next = window._gpNextCheque;
+  window._gpNextCheque = null;
+  if (next) return openGeneralPaymentModal(true, next);
+}
 
 // ════════════════════════════════════════════════════════════════════════════
 // PAYMENTS PAGE
@@ -3142,6 +3180,7 @@ function salesRecordButtonsHtml() {
     ${button('btn-primary sales-add', 'openGeneralPurchaseModal()', t('فروش', 'Sale'))}
     ${_moduleEnabled('invoices') ? button('btn-ghost invoice-add', 'openInvoiceForm()', t('فاکتور', 'Invoice')) : ''}
     ${button('receipt-add', 'openGeneralPaymentModal()', t('دریافت', 'Receipt'))}
+    <button type="button" class="btn btn-ghost cheque-add" onclick="openGeneralPaymentModal(true)">🧾 + ${t('چک', 'Cheque')}</button>
   </div>`;
 }
 

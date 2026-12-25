@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpb4b3cde770';
+const TP_ASSET_V = 'tpe3fe9d4cb9';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp1380135eea','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpfdeb92dd95','i18n-en.js':'tpe8ed172a45','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpbd9ec2a3a7','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp2a66095a33','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -4811,10 +4811,10 @@ function _studentsForFinance() {
 function _resolveStudentFinanceSummary(studentId) {
   const sid = Number(studentId);
   if (!sid) return null;
-  const fromActive = allStudents.find(x => Number(x.id) === sid);
-  if (fromActive) return fromActive;
   const raw = (_db.students || []).find(x => Number(x.id) === sid);
-  return raw ? _studentListSummary(raw) : null;
+  if (raw) return _studentListSummary(raw);
+  const fromActive = allStudents.find(x => Number(x.id) === sid);
+  return fromActive || null;
 }
 
 function _financeStudentPickerOptionsHtml() {
@@ -16515,6 +16515,8 @@ async function openNewPurchase(studentId, preset = {}) {
         </div>
       </div>`;
 
+  const canCheque = _teamPerm('payments');
+  const saveArgs = `${hasFixedStudent ? Number(studentId) : 'null'}, ${reminderId}`;
   const modalTitle = hasFixedStudent
     ? `🛒 ثبت فروش جدید — ${escapeHtml(s.name)} ${escapeHtml(s.lname)}`
     : '🛒 ثبت فروش جدید';
@@ -16526,11 +16528,12 @@ async function openNewPurchase(studentId, preset = {}) {
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
       <div class="form-group full np-pay-now">
-        <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن</label>
+        <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت)</label>
         <div class="np-pay-now-row">
           <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
           <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
         </div>
+        ${canCheque ? '<span class="tp-field-hint">برای فروش چکی، دکمه «ثبت فروش + چک» را بزنید تا چک دریافتی بلافاصله به همین فروش وصل شود.</span>' : ''}
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('np-date', date, 'تاریخ فروش / شروع')}
@@ -16577,7 +16580,8 @@ async function openNewPurchase(studentId, preset = {}) {
       ${_purchaseSaleNoteFieldHtml()}
     </div>
   `, [
-    { label: 'ثبت فروش', cls: 'btn-primary', action: `saveNewPurchase(${hasFixedStudent ? Number(studentId) : 'null'}, ${reminderId})` },
+    { label: 'ثبت فروش', cls: 'btn-primary', action: `saveNewPurchase(${saveArgs})` },
+    ...(canCheque ? [{ label: '🧾 ثبت فروش + چک', cls: 'btn-ghost np-cheque-btn', action: `saveNewPurchase(${saveArgs}, true)` }] : []),
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -16589,7 +16593,33 @@ async function openNewPurchase(studentId, preset = {}) {
   }
 }
 
-async function saveNewPurchase(studentId, reminderId = 0) {
+// پیش‌پر فرم چک برای فروشی که همین الان ثبت شد. مبلغ همان «مانده» فرم فروش است: جمع اقلام و بدهی قبلی
+// منهای پرداخت نقد/کارت، به ارز اصلی. اگر به ارز اصلی چیزی نمانده باشد، اولین ارزی که مانده دارد.
+function _saleChequePrefill({ studentId, services, saleIds, payments, initial, initialIdx, date }) {
+  const main = _mainCurrency();
+  const left = new Map();
+  services.forEach((svc, i) => {
+    const currency = _moneyCurrency(svc.currency);
+    const rest = (Number(svc.total_amount) || 0) + (i === initialIdx ? Number(initial) || 0 : 0) - (Number(payments[i]) || 0);
+    left.set(currency, (left.get(currency) || 0) + rest);
+  });
+  const currency = left.get(main) > 0 ? main
+    : [...left].find(([, sum]) => sum > 0)?.[0] || _moneyCurrency(services[0].currency);
+  const today = formatJalali(...todayJalali());
+  const labels = services.map(svc => svc.label).filter(Boolean);
+  return {
+    from_sale: true,
+    student_id: studentId,
+    package_id: saleIds[services.findIndex(svc => _moneyCurrency(svc.currency) === currency)],
+    currency,
+    amount: Math.max(0, Math.round((left.get(currency) || 0) * 100) / 100),
+    // شروع خدمت می‌تواند در آینده باشد، ولی چک همین امروز گرفته شده است.
+    date: date && _jalaliKey(date) <= _jalaliKey(today) ? date : today,
+    note: `بابت فروش ${labels.slice(0, 3).join('، ')}${labels.length > 3 ? ' و …' : ''}`.trim(),
+  };
+}
+
+async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false) {
   if (window._savingNewPurchase) return;
   const resolvedStudentId = Number(studentId || document.getElementById('np-student-id')?.value || 0);
   if (!resolvedStudentId) {
@@ -16642,6 +16672,7 @@ async function saveNewPurchase(studentId, reminderId = 0) {
   const initialIdx = tomanIdx >= 0 ? tomanIdx : 0;
   const saleNote = document.getElementById('np-sale-note')?.value || '';
   let reminderPkgId = 0, firstPkgId = null;
+  const saleIds = [];
   for (let i = 0; i < services.length; i++) {
     const svc = services[i];
     const skipReminder = !!reminderId && i === reminderIndex;
@@ -16665,6 +16696,7 @@ async function saveNewPurchase(studentId, reminderId = 0) {
     });
     if (skipReminder) reminderPkgId = res?.id;
     firstPkgId ??= res?.id ?? null;
+    saleIds.push(res?.id ?? null);
   }
   _addCustomerSaleNote(studentId, saleNote, firstPkgId == null ? {} : { package_id: firstPkgId });
   if (reminderId) {
@@ -16684,6 +16716,15 @@ async function saveNewPurchase(studentId, reminderId = 0) {
       : (paymentDueDate ? (repeat_months > 0 ? 'خرید ثبت شد و یادآوری دوره بعد ساخته شد ✓' : 'خرید ثبت شد و یادآوری سررسید ساخته شد ✓') : 'خرید جدید ثبت شد ✓'),
     'success'
   );
+  if (openChequeAfter && firstPkgId != null) {
+    // فرم چک پیش از تازه شدن صفحه باز می‌شود تا کاربر منتظر نماند؛ فهرست مشتری‌ها باید فروش تازه را بشناسد.
+    try {
+      allStudents = await window.api.students.getAll();
+      await openGeneralPaymentModal(true, _saleChequePrefill({ studentId, services, saleIds, payments, initial, initialIdx, date }));
+    } catch (e) {
+      showToast('فروش ثبت شد ولی فرم چک باز نشد؛ در «فروش و دریافت» دکمه «+ چک» را بزنید', 'error');
+    }
+  }
   if (currentPage === 'reminders') await renderReminders();
   else if (currentPage === 'payments' && _paymentsTab === 'reminders') await renderPayments();
   else if (currentPage === 'payments') await renderPayments();
@@ -16693,7 +16734,8 @@ async function saveNewPurchase(studentId, reminderId = 0) {
     window._sessFocusStudentId = Number(studentId);
     await renderSessions(currentStudentAccountSearch());
   }
-  else await renderStudents();
+  else if (currentPage === 'students') await renderStudents();
+  else await renderPage();
   } finally {
     window._savingNewPurchase = false;
   }
@@ -22522,7 +22564,14 @@ function _crmRenderMessageTemplate(body, vars) {
 function _crmMessageVarsForStudent(s) {
   const fullName = [s?.name, s?.lname].filter(Boolean).join(' ').trim() || 'دوست';
   const phone = typeof _tpPhoneCanonical === 'function' ? _tpPhoneCanonical(s?.phone).split('، ')[0] : String(s?.phone || '');
-  const business = String((typeof META === 'object' && META && (META.businessName || META.companyName)) || _db?.meta?.business_name || 'تیم ما').trim();
+  const rawBusiness = String(
+    (typeof _receiptMessageSign === 'function' ? _receiptMessageSign() : '')
+    || _db?.meta?.invoice_branding?.seller_name
+    || (typeof META === 'object' && META && (META.businessName || META.companyName || META.appTitle))
+    || _db?.meta?.business_name
+    || ''
+  ).trim();
+  const business = (!rawBusiness || ['TeamPulse', 'میزکار جدید', 'تیم‌پالس'].includes(rawBusiness)) ? 'تیم ما' : rawBusiness;
   const cur = typeof _curLabel === 'function' ? _curLabel() : 'تومان';
   let balAmount = 0;
   if (typeof _resolveStudentFinanceSummary === 'function' && s?.id != null) {
@@ -22631,7 +22680,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '') {
   const initialText = presetText || _crmRenderMessageTemplate(initialTpl?.body || '', vars);
 
   const tplChipsHtml = () => _crmMessageTemplates().map(t =>
-    `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeAttr(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeAttr(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
+    `<span class="crm-tpl-wrap"><button type="button" class="crm-tpl-chip" data-crm-tpl="${escapeHtml(t.id)}">${escapeHtml(t.title)}</button>${t.custom ? `<button type="button" class="crm-tpl-del" data-crm-del="${escapeHtml(t.id)}" title="حذف قالب">×</button>` : ''}</span>`
   ).join('') + '<button type="button" class="crm-tpl-chip is-add" data-crm-add-tpl>+ قالب جدید</button>';
 
   openModal(`💬 ارسال پیام به ${escapeHtml(vars.name)}`, `
