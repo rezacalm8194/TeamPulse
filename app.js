@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpa580a41ca0';
+const TP_ASSET_V = 'tpa699675cfa';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpc9084bd9b8','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp7b55b38f5d','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpc9084bd9b8','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpca9f513c86','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16055,19 +16055,19 @@ function newPurchaseServicePickerHtml(preset = {}) {
       ${serviceCount ? `<button type="button" class="np-kind-chip" data-kind="service" onclick="setNewPurchaseKindFilter('service')">✨ خدمات (${fa(serviceCount)})</button>` : ''}
     </div>` : '';
   const fastActionsHtml = `
-    <div class="form-group full np-fast-actions">
-      ${typeof openBarcodeScannerModal === 'function' ? `<button type="button" class="btn ${productCount > 0 ? 'btn-primary' : 'btn-ghost'} btn-sm np-barcode-cta" onclick="scanNewPurchaseBarcode()">📷 اسکن بارکد</button>` : ''}
-      <button type="button" class="btn btn-ghost btn-sm np-voice-toggle" id="np-quick-toggle" aria-expanded="false" onclick="toggleNewPurchaseQuickBox()">🎤 ثبت با ویس / متن سریع</button>
+    <div class="np-fast-actions">
+      ${typeof openBarcodeScannerModal === 'function' ? `<button type="button" class="btn btn-ghost btn-sm np-barcode-cta${productCount > 0 ? ' is-featured' : ''}" onclick="scanNewPurchaseBarcode()">📷 اسکن بارکد کالا</button>` : ''}
+      <button type="button" class="btn btn-ghost btn-sm np-voice-toggle" id="np-quick-toggle" aria-expanded="false" onclick="toggleNewPurchaseQuickBox()">🎤 افزودن کالا/خدمت با ویس</button>
     </div>
-    <div class="form-group full np-quick-box" id="np-quick-box" hidden>
-      <label class="form-label">⚡ ثبت سریع چند کالا یا خدمت با ویس یا متن</label>
+    <div class="np-quick-box" id="np-quick-box" hidden>
+      <label class="form-label">⚡ افزودن سریع چند کالا یا خدمت با ویس یا متن</label>
       <textarea class="form-textarea" id="np-quick" rows="3" oninput="onNewPurchaseQuickInput()" placeholder="هر خط یک کالا یا خدمت — مثلاً:&#10;طراحی سایت&#10;۲ عدد هدفون ۹۹۰ هزار ${_curLabel()}"></textarea>
       <div id="np-quick-preview" class="np-quick-preview"><div style="font-size:11px;color:var(--text3)">نام کالا یا خدمت را بنویس یا بگو؛ قیمت از کاتالوگ می‌آید مگر مبلغ را بنویسی.</div></div>
     </div>`;
   return `
-    ${fastActionsHtml}
     <div class="form-group full">
       <label class="form-label">کالاها و خدمات این فروش *</label>
+      ${fastActionsHtml}
       ${kindFilterHtml}
       <div class="np-filter-bar">
         <input class="form-input" id="np-svc-filter" placeholder="جستجو با نام، کد کالا یا بارکد..." oninput="filterNewPurchaseServices()" onkeydown="onNewPurchaseFilterKeydown(event)">
@@ -16628,12 +16628,12 @@ async function openNewPurchase(studentId, preset = {}) {
       ${_purchaseSaleNoteFieldHtml()}
     </div>
   `, [
-    { label: 'ثبت فروش', cls: 'btn-primary', action: `saveNewPurchase(${saveArgs})` },
+    { label: 'ثبت فروش', cls: 'btn-primary np-submit-btn', action: `saveNewPurchase(${saveArgs})` },
     ...(canCheque ? [{ label: '🧾 ثبت فروش + چک', cls: 'btn-ghost np-cheque-btn', action: `saveNewPurchase(${saveArgs}, true)` }] : []),
     // فروشِ یک یادآوری باید همان‌جا ثبت شود تا یادآوری بسته شود؛ پس آنجا دکمه فاکتور نیست.
     ...(!reminderId && _teamPerm('payments') && typeof _moduleEnabled === 'function' && _moduleEnabled('invoices')
-      ? [{ label: `🧾 ${_invoiceText('صدور فاکتور', 'Issue invoice')}`, cls: 'btn-ghost np-invoice-btn', action: 'openInvoiceFromSale()' }] : []),
-    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+      ? [{ label: `📄 ${_invoiceText('صدور فاکتور', 'Issue invoice')}`, cls: 'btn-ghost np-invoice-btn', action: 'openInvoiceFromSale()' }] : []),
+    { label: 'انصراف', cls: 'btn-ghost np-cancel-btn', action: 'closeModal()' },
   ]);
   initDatePickers();
   updateNewPurchaseSummary();
