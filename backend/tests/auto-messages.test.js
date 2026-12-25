@@ -137,20 +137,25 @@ test('auto-messages: falls back from Bale to Kavenegar SMS and debits user walle
   });
   assert.equal(early.length, 0);
 
-  // After delay -> falls back to SMS, debits 250 تومان from wallet (1000 -> 750)
+  // After delay -> falls back to SMS, debits per SMS page (2 pages -> 500 تومان, 1000 -> 500)
   const done = await autoCore.processDueAutoMessages({
     db: mem, nowMs: 1000 + 6 * 60 * 1000, kavenegarApiKey: 'test-key', fetchImpl: mockFetch,
   });
   assert.equal(done.length, 1);
   assert.equal(done[0].ok, true);
   assert.equal(done[0].sentChannel, 'sms');
-  assert.equal(done[0].costToman, 250);
+  assert.equal(done[0].pages, 2);
+  assert.equal(done[0].costToman, 500);
   assert.match(calledUrl, /api\.kavenegar\.com\/v1\/test-key\/sms\/send\.json/);
-  assert.equal(autoCore.getWalletBalance('acc1', mem), 750);
+  assert.equal(autoCore.getWalletBalance('acc1', mem), 500);
 
   const txRow = mem.prepare("SELECT * FROM wallet_transactions WHERE account_id='acc1' AND type='auto_sms'").get();
   assert.ok(txRow);
-  assert.equal(txRow.amount, -250);
+  assert.equal(txRow.amount, -500);
+  assert.equal(autoCore.countSmsPages('سلام علی'), 1);
+  assert.equal(autoCore.countSmsPages('ا'.repeat(71)), 2);
+  assert.equal(autoCore.countSmsPages('a'.repeat(160)), 1);
+  assert.equal(autoCore.countSmsPages('a'.repeat(161)), 2);
   autoCore.setAutoMessagesDb(null);
 });
 

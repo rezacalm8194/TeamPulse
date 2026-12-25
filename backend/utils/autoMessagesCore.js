@@ -11,8 +11,17 @@ const VALID_CHANNELS = new Set(['sms', 'bale', 'bale_then_sms']);
 const VALID_EVENTS = new Set(['purchase', 'payment']);
 const VALID_DELAYS = [0, 5, 10, 15, 30, 60];
 
-const DEFAULT_PURCHASE_TEMPLATE = 'سلام {نام} عزیز 🌿\nخرید شما به مبلغ {مبلغ} ثبت شد.\nاز اعتماد و همراهی شما سپاسگزاریم 🙏 — {فروشگاه}';
-const DEFAULT_PAYMENT_TEMPLATE = 'سلام {نام} عزیز 🌿\nمبلغ {مبلغ} بابت پرداخت شما دریافت و ثبت شد.\n{مانده}\nممنون از همراهی شما 🙏 — {فروشگاه}';
+const DEFAULT_PURCHASE_TEMPLATE = 'سلام {نام} عزیز\nخرید شما به مبلغ {مبلغ} ثبت شد.\nممنون از همراهی شما — {فروشگاه}';
+const DEFAULT_PAYMENT_TEMPLATE = 'سلام {نام} عزیز\nمبلغ {مبلغ} دریافت و ثبت شد.\n{مانده}\nممنون از همراهی شما — {فروشگاه}';
+
+function countSmsPages(text) {
+  const s = String(text || '');
+  if (!s.length) return 0;
+  const isUnicode = /[^\x00-\x7F]/.test(s);
+  const len = s.length;
+  if (isUnicode) return len <= 70 ? 1 : Math.ceil(len / 67);
+  return len <= 160 ? 1 : Math.ceil(len / 153);
+}
 
 let dbRef = null;
 let fetchImplRef = null;
@@ -400,7 +409,7 @@ async function sendKavenegarSms(phone, message, { apiKey, sender, fetchImpl, tim
   }
 }
 
-function debitWalletForAutoSms(accountId, costToman, studentName, jobId, targetDb = activeDb()) {
+function debitWalletForAutoSms(accountId, costToman, studentName, jobId, pages = 1, targetDb = activeDb()) {
   if (costToman <= 0) return true;
   const now = Math.floor(Date.now() / 1000);
   const tx = targetDb.transaction(() => {
@@ -416,7 +425,7 @@ function debitWalletForAutoSms(accountId, costToman, studentName, jobId, targetD
       crypto.randomUUID(),
       String(accountId),
       -costToman,
-      `پیامک خودکار به ${studentName || 'مشتری'} · ${jobId}`,
+      `پیامک خودکار (${pages} صفحه) به ${studentName || 'مشتری'} · ${jobId}`,
       now
     );
     return true;
@@ -466,10 +475,12 @@ async function deliverJob(job, options = {}) {
     if (!phone) {
       return { ok: false, error: baleError ? `${baleError} و شماره موبایل ثبت نشده` : 'شماره موبایل ثبت نشده است' };
     }
-    const smsCost = getSmsCostToman(targetDb);
+    const perPageCost = getSmsCostToman(targetDb);
+    const pages = Math.max(1, countSmsPages(job.message_text));
+    const smsCost = perPageCost * pages;
     const bal = getWalletBalance(job.owner_account_id, targetDb);
     if (smsCost > 0 && bal < smsCost) {
-      return { ok: false, error: `موجودی کیف پول کافی نیست (نیاز به ${smsCost} تومان)` };
+      return { ok: false, error: `موجودی کیف پول کافی نیست (نیاز به ${smsCost} تومان برای ${pages} صفحه)` };
     }
     if (!isStaging) {
       try {
@@ -483,12 +494,12 @@ async function deliverJob(job, options = {}) {
       }
     }
     if (smsCost > 0) {
-      const debited = debitWalletForAutoSms(job.owner_account_id, smsCost, job.student_name, job.id, targetDb);
+      const debited = debitWalletForAutoSms(job.owner_account_id, smsCost, job.student_name, job.id, pages, targetDb);
       if (!debited) {
         return { ok: false, error: 'موجودی کیف پول کافی نیست' };
       }
     }
-    return { ok: true, sentChannel: 'sms', costToman: smsCost };
+    return { ok: true, sentChannel: 'sms', costToman: smsCost, pages };
   }
 
   return { ok: false, error: 'کانال ارسال نامعتبر است' };
@@ -551,6 +562,7 @@ module.exports = {
   setAutoMessagesFetch,
   ensureAutoMessagesSchema,
   getSmsCostToman,
+  countSmsPages,
   getWalletBalance,
   normalizeIranPhone,
   getSettings,
