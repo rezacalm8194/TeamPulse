@@ -142,13 +142,11 @@ function roundUpToStep(amount, step) {
   return (Math.abs(ratio - nearest) < 1e-9 ? nearest : Math.ceil(ratio)) * s;
 }
 
-function shouldShowCreditCalc({ currency, mainCurrency, days, paymentMethod, mode } = {}) {
+function shouldShowCreditCalc({ currency, mainCurrency, days } = {}) {
   const cur = String(currency || '').trim();
   const main = String(mainCurrency || '').trim();
   if (cur && main && cur !== main) return false;
-  if (mode === 'installment') return true;
-  const method = String(paymentMethod || '').trim().toLowerCase();
-  if (method === 'چک' || method === 'cheque' || method === 'check') return true;
+  // فقط فروش واقعاً مدت‌دار: سررسید فاکتور پر و بعد از تاریخ آن باشد.
   return Number.isFinite(days) && days > 0;
 }
 

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpe3fe9d4cb9';
+const TP_ASSET_V = 'tp1b542af4ac';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpbd9ec2a3a7','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp2a66095a33','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tpbd9ec2a3a7','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp2b788aa78a','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16582,6 +16582,9 @@ async function openNewPurchase(studentId, preset = {}) {
   `, [
     { label: 'ثبت فروش', cls: 'btn-primary', action: `saveNewPurchase(${saveArgs})` },
     ...(canCheque ? [{ label: '🧾 ثبت فروش + چک', cls: 'btn-ghost np-cheque-btn', action: `saveNewPurchase(${saveArgs}, true)` }] : []),
+    // فروشِ یک یادآوری باید همان‌جا ثبت شود تا یادآوری بسته شود؛ پس آنجا دکمه فاکتور نیست.
+    ...(!reminderId && _teamPerm('payments') && typeof _moduleEnabled === 'function' && _moduleEnabled('invoices')
+      ? [{ label: `🧾 ${_invoiceText('صدور فاکتور', 'Issue invoice')}`, cls: 'btn-ghost np-invoice-btn', action: 'openInvoiceFromSale()' }] : []),
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -16617,6 +16620,53 @@ function _saleChequePrefill({ studentId, services, saleIds, payments, initial, i
     date: date && _jalaliKey(date) <= _jalaliKey(today) ? date : today,
     note: `بابت فروش ${labels.slice(0, 3).join('، ')}${labels.length > 3 ? ' و …' : ''}`.trim(),
   };
+}
+
+// فرم فروش به‌جای ثبت، همان اطلاعات را در فرم فاکتور باز می‌کند؛ اینجا هیچ فروشی ذخیره نمی‌شود.
+function _saleInvoicePrefill(services) {
+  const val = id => document.getElementById(id)?.value || '';
+  return {
+    student_id: Number(val('np-student-id')) || '',
+    date_jalali: readCalendarDateField('np-date'), due_date_jalali: readCalendarDateField('np-payment-due'),
+    currency: _moneyCurrency(services[0].currency), initial_payment: Number(enDigits(val('np-current')).replace(/[,٬]/g, '')) || 0,
+    internal_note: val('np-note'), description: val('np-public-note'),
+    lines: services.map(row => ({ type_id: row.type_id, name: row.label, quantity: row.quantity, unit_price: row.unit_price })),
+  };
+}
+
+async function openInvoiceFromSale() {
+  if (window._savingNewPurchase || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
+  const t = _invoiceText;
+  window._savingNewPurchase = true; // تا پایان انتقال، «ثبت فروش» هم‌زمان ثبت نشود
+  try {
+    const { lines, payCurrency, paid, initial } = newPurchaseCartState();
+    const studentId = Number(document.getElementById('np-student-id')?.value) || '';
+    if (!lines.length) {
+      if (studentId) return await openInvoiceForm('', false, false, studentId);
+      return showToast(t('اول مشتری یا دست‌کم یک قلم را انتخاب کن', 'Select a customer or at least one item first'), 'info');
+    }
+    const currencies = new Set(lines.map(row => _moneyCurrency(row.currency)));
+    if (paid > 0) currencies.add(payCurrency);
+    if (currencies.size > 1) return showToast(t('در یک فاکتور، همه اقلام و پرداخت باید یک واحد پول داشته باشند', 'All items and the payment on an invoice must use one currency'), 'error');
+    const lost = [
+      [initial > 0, t('بدهی قبلی', 'previous debt')],
+      [Number(document.getElementById('np-repeat')?.value) > 0, t('تکرار', 'repeat')],
+      [document.getElementById('np-staff')?.value, t('فروشنده/مجری', 'seller')],
+      [readPurchaseDeferUntilDue('np-payment-due'), t('لحاظ از سررسید', 'count from due date')],
+      [document.getElementById('np-sale-note')?.value.trim(), t('یادداشت دفعه بعد', 'next-time note')],
+    ].filter(row => row[0]).map(row => row[1]);
+    if (lost.length && !await tpConfirm(`${t('این موارد در فاکتور جایی ندارند و منتقل نمی‌شوند:', 'These have no place on an invoice and will not be carried over:')} ${lost.join(t('، ', ', '))}`,
+      { danger: false, okText: t('ادامه', 'Continue'), cancelText: t('بازگشت', 'Back') })) return;
+    const extra = await resolveNewPurchaseExtraService();
+    if (extra === false) return;
+    const services = collectNewPurchaseServices();
+    if (extra && !services.some(row => String(row.type_id) === String(extra.type_id))) services.push(extra);
+    if (!services.length) return;
+    const prefill = _saleInvoicePrefill(services);
+    await openInvoiceForm('', false, false, prefill.student_id, prefill);
+  } finally {
+    window._savingNewPurchase = false;
+  }
 }
 
 async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = false) {
@@ -42618,7 +42668,8 @@ function _applyInvDraft(overlay, saved) {
   }, 80);
 }
 
-async function openInvoiceForm(id = '', copy = false, convert = false, customerId = '') {
+// prefill: اطلاعات فرم فروش به شکل یک فاکتور نو (_saleInvoicePrefill)
+async function openInvoiceForm(id = '', copy = false, convert = false, customerId = '', prefill = null) {
   if (!_moduleEnabled('invoices') || !_teamPerm('payments') || _invoiceSubmitting) return;
   await Promise.all([_ensureCompleteBusinessParts(['students']), _ensureDocumentParts(['financial_accounts', 'package_types'])]);
   const row = (_db.invoices || []).find(item => item.id === id);
@@ -42636,6 +42687,8 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       if (draftKind !== 'new') return openInvoiceDetail(sentId);
     }
   }
+  // اطلاعات تازه فرم فروش مهم‌تر است؛ فاکتور نیمه‌تمام قبلی با شناسه خودش روی دستگاه می‌ماند.
+  if (prefill) savedDraft = null;
   if (savedDraft?.data.lines.some(line => line.check || line.unlisted)) {
     // دکمه «درست است» در app-ai.js است؛ بدون آن ردیف علامت‌دار نیمه‌کاره برنگردد
     try { await _tpEnsureChunk('app-ai.js'); } catch (_) { showToast(_invoiceText('فاکتور نیمه‌تمام قبلی الان باز نشد. دوباره امتحان کن.', 'Your unfinished invoice could not be loaded. Try again.'), 'error'); return; }
@@ -42643,11 +42696,12 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   _invoiceEditingId = savedDraft?.id || (row && !copy ? row.id : crypto.randomUUID());
   _invoiceSourceQuote = convert ? row.id : (!copy ? row?.source_quote_id || null : null);
   const t = _invoiceText;
+  const fill = row || prefill;
   const initialMethod = (!copy && row?.payment_method)
     ? ({ 'انتقال': 'کارت‌به‌کارت', 'کارت': 'کارت‌خوان' }[row.payment_method] || row.payment_method)
     : 'کارت‌به‌کارت';
   const initialAccountId = (copy || !row)
-    ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(initialMethod, row?.currency || _mainCurrency()) : '')
+    ? (typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId(initialMethod, fill?.currency || _mainCurrency()) : '')
     : (row?.account_id ?? '');
   openModal(t('فاکتور فروش', 'Sales invoice'), `
     <div class="invoice-ai-bar">
@@ -42670,8 +42724,8 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <div id="invoice-customer-meta" class="invoice-customer-meta" hidden></div>
     <div id="invoice-customer-glance"></div></div>
     <div class="form-grid">
-      <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : row?.date_jalali, 'تاریخ', 'Date')}</div>
-      <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : row?.due_date_jalali, 'سررسید', 'Due date', false)}
+      <div class="form-group">${_invoiceDateField('invoice-date', copy ? '' : fill?.date_jalali, 'تاریخ', 'Date')}</div>
+      <div class="form-group">${_invoiceDateField('invoice-due', copy && !convert ? '' : fill?.due_date_jalali, 'سررسید', 'Due date', false)}
         <div class="invoice-due-shortcuts">${[0, 7, 30, 60, 90].map(days =>
           `<button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceDue(${days})">${days ? fmt(days) + ' ' + t('روز', 'days') : t('بدون سررسید', 'No due date')}</button>`).join('')}</div>
       </div>
@@ -42680,7 +42734,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     <button class="btn btn-ghost btn-sm" onclick="addInvoiceLine()">+ ${t('افزودن قلم', 'Add item')}</button>
     <button type="button" class="btn btn-ghost btn-sm tp-scan-btn" onclick="scanInvoiceBarcode()" title="${t('اسکن بارکد', 'Scan barcode')}" aria-label="${t('اسکن بارکد', 'Scan barcode')}">📷 ${t('بارکد', 'Barcode')}</button>
     <div class="form-grid invoice-pay-grid">
-      <div class="form-group full">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : row?.initial_payment || 0, 'money')}
+      <div class="form-group full">${_invoiceField('initial', t('دریافت اولیه', 'Initial receipt'), copy ? 0 : fill?.initial_payment || 0, 'money')}
         <div class="invoice-initial-chips">
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(1)">${t('تسویه کامل', 'Full')}</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setInvoiceInitialShare(0.5)">${t('۵۰٪', '50%')}</button>
@@ -42699,10 +42753,10 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     </div>
     <details class="form-group"><summary>${t('ارز، تخفیف کل و یادداشت‌ها', 'Currency, invoice discount and notes')}</summary>
       <div class="form-group"><label class="form-label" for="invoice-currency">${t('ارز', 'Currency')}</label>
-        <select class="form-select" id="invoice-currency" onchange="refreshInvoiceTotals()">${currencyOptions(row?.currency)}</select></div>
+        <select class="form-select" id="invoice-currency" onchange="refreshInvoiceTotals()">${currencyOptions(fill?.currency)}</select></div>
       <div class="form-group" oninput="refreshInvoiceTotals()">${_invoiceField('discount', t('تخفیف کل', 'Invoice discount'), row?.discount ?? 0, 'money')}</div>
-      <div class="form-group">${_invoiceField('internal', t('یادداشت داخلی', 'Internal note'), row?.internal_note)}</div>
-      <div class="form-group">${_invoiceField('description', t('شرح عمومی', 'Description'), row?.description)}</div>
+      <div class="form-group">${_invoiceField('internal', t('یادداشت داخلی', 'Internal note'), fill?.internal_note)}</div>
+      <div class="form-group">${_invoiceField('description', t('شرح عمومی', 'Description'), fill?.description)}</div>
     </details>
     <p id="invoice-error" role="alert"></p>`, [
     { label: t('ذخیره پیش‌نویس', 'Save draft'), cls: 'btn-ghost', action: "saveInvoiceForm('draft')" },
@@ -42731,14 +42785,14 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
   initDatePickers();
   _bindInvoiceDates();
   _bindInvoiceLookups(document.querySelector('.invoice-form-modal .modal-body'));
-  (row?.lines?.length ? row.lines : [{}]).forEach(addInvoiceLine);
+  (fill?.lines?.length ? fill.lines : [{}]).forEach(addInvoiceLine);
   if (typeof _renderInvoiceCustomerMeta === 'function') _renderInvoiceCustomerMeta();
   _renderInvoiceCreditCalc();
   if (!convert) {
     const voice = document.getElementById('invoice-voice');
-    voice.dateChosen = !!(!copy && row?.date_jalali);
+    voice.dateChosen = !!(!copy && fill?.date_jalali);
     const form = voice.closest('.modal-body');
-    if (!row?.lines?.length) {
+    if (!fill?.lines?.length) {
       voice.blankRow = document.getElementById('invoice-lines').firstElementChild;
       voice.blankState = JSON.stringify([...voice.blankRow.querySelectorAll('input')].map(input => [input.value, input.dataset.selected])
         .concat(voice.blankRow.className));
@@ -42752,6 +42806,12 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
     void _showInvoicePhotoButton();
   }
   _startInvDraft(draftKind, row?.id, row?.updated_at, savedDraft);
+  if (prefill) {
+    // نوشته‌های کاربر از فرم فروش آمده؛ مثل فاکتور نیمه‌تمام نگه داشته می‌شود و بستن فرم هشدار می‌دهد.
+    if (_openInvDraft) _openInvDraft.initial = {};
+    _persistOpenInvDraft();
+    window._fullpageModalDirty = true;
+  }
 }
 
 // دکمه فقط وقتی دیده می‌شود که مدیر سایت برای «خواندن عکس» مدلی روشن کرده باشد.
@@ -43011,6 +43071,9 @@ function setInvoiceInitialShare(ratio) {
   const totalAmount = totals?.total_amount || 0;
   const val = ratio <= 0 ? 0 : Math.round(totalAmount * ratio);
   input.value = fmt(val);
+  // «تسویه کامل» پیش از واردکردن قیمت هم روش دریافت را باز می‌کند
+  if (ratio > 0 && !val) input.dataset.receiptOpen = '1';
+  else delete input.dataset.receiptOpen;
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -43069,7 +43132,12 @@ function _bindInvoiceAccountDefaults(isExistingDraft) {
     const cur = currencyEl?.value || _mainCurrency();
     const chequeMode = isCheque();
     const pendingCheque = isPendingCheque();
-    if (chequeBox) chequeBox.hidden = !chequeMode;
+    // بدون دریافت، روش و حساب و چک پنهان‌اند؛ چکِ پرشده پنهان نمی‌شود، چون جلوی قطعی‌کردن را می‌گیرد.
+    const receiptOpen = validPositive || initialEl?.dataset.receiptOpen === '1' || (chequeMode &&
+      ['sayad_id', 'due'].some(key => document.getElementById('invoice-cheque-' + key)?.value.trim()));
+    if (methodGrp) methodGrp.hidden = !receiptOpen;
+    if (accountGrp) accountGrp.hidden = !receiptOpen;
+    if (chequeBox) chequeBox.hidden = !chequeMode || !receiptOpen;
     _syncAccountUnlinkedWarn(accountEl, warnEl, {
       requirePositiveAmount: true,
       amount: validPositive && !pendingCheque ? initialVal : 0,
@@ -43189,7 +43257,7 @@ function addInvoiceLine(line = {}) {
   const field = (name, label, value) => `<label class="form-label">${label}
     <input class="form-input" data-invoice-line="${name}" type="text" inputmode="${name === 'quantity' ? 'decimal' : 'numeric'}" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(value))}">
   </label>`;
-  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف ردیف', 'Line discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}">${t('مبلغ', 'Amt')}</button></span>
+  const discountField = `<label class="form-label"><span class="invoice-disc-label"><span>${t('تخفیف', 'Discount')}</span><button type="button" class="invoice-disc-mode" data-discount-mode="amount" onclick="toggleInvoiceDiscountMode(this)" title="${t('تغییر بین مبلغ و درصد', 'Switch amount / percent')}">${t('مبلغ', 'Amt')}</button></span>
     <input class="form-input" data-invoice-line="discount" type="text" inputmode="numeric" onblur="formatInvoiceInput(this)" value="${escapeHtml(String(line.discount ?? 0))}">
     <span class="invoice-disc-hint" hidden></span>
   </label>`;
@@ -43203,6 +43271,7 @@ function addInvoiceLine(line = {}) {
     }
   });
   item.innerHTML = `
+    <div class="invoice-line-row">
     <div class="form-group">
       ${_invoiceLookup('invoice-product-' + crypto.randomUUID(), 'product', line.type_id,
         !_teamAccessSession() ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(this,'product')">+ ${t('جدید', 'New')}</button>` : '')}
@@ -43212,9 +43281,10 @@ function addInvoiceLine(line = {}) {
       ${field('unit_price', t('قیمت واحد', 'Unit price'), line.unit_price ?? 0)}
       ${discountField}
     </div>
-    <div class="invoice-line-stock" aria-live="polite" hidden></div>
     <output></output>
-    <button class="btn btn-ghost btn-sm" onclick="removeInvoiceLine(this)">${t('برداشتن قلم', 'Remove item')}</button>`;
+    <button type="button" class="btn btn-ghost btn-sm invoice-line-remove" onclick="removeInvoiceLine(this)" aria-label="${t('برداشتن قلم', 'Remove item')}" title="${t('برداشتن قلم', 'Remove item')}">×</button>
+    </div>
+    <div class="invoice-line-stock" aria-live="polite" hidden></div>`;
   container.appendChild(item);
   // ردیف پیش‌نویسی که کالایش هنوز از فهرست انتخاب نشده، نامش را از دست ندهد.
   if (!line.type_id && line.name) item.querySelector('[data-invoice-line="type_id"]').value = line.name;
@@ -43403,7 +43473,7 @@ function _renderInvoiceProfitSummary(draft, valid) {
       el.className = 'invoice-line-margin';
       el.setAttribute('aria-live', 'polite');
       const out = fs.querySelector('output');
-      if (out) out.after(el); else fs.appendChild(el);
+      if (out) (out.closest?.('.invoice-line-row') || out).after(el); else fs.appendChild(el);
     }
     el.hidden = false;
     el.className = 'invoice-line-margin is-' + line.status;
@@ -43689,8 +43759,6 @@ function _renderInvoiceCreditCalc() {
     currency: snap.currency,
     mainCurrency: snap.mainCurrency,
     days: snap.days,
-    paymentMethod: snap.draft.payment_method,
-    mode: _invoiceCreditState.mode,
   });
   if (!visible) {
     box.hidden = true;
@@ -43932,6 +44000,7 @@ function _invoiceFormError(message, field) {
     const details = field.closest('details');
     if (details) details.open = true;
     const container = field.closest('.form-group') || field.closest('fieldset') || field;
+    if (container.hidden) container.hidden = false; // حساب یا روش دریافتِ پنهان، وقتی خطا دارد دیده شود
     container.after(box);
     box.id = 'invoice-error';
     field.setAttribute('aria-describedby', box.id);

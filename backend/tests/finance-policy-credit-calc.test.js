@@ -183,8 +183,8 @@ test('visibility rules: d=0, due before date, non-main currency hide the box; ch
   assert.equal(shouldShowCreditCalc({ currency: 'USD', mainCurrency: 'تومان', days: 90, paymentMethod: 'چک', mode: 'installment' }), false);
 
   // Cheque method or installment mode in main currency -> visible
-  assert.equal(shouldShowCreditCalc({ currency: 'تومان', mainCurrency: 'تومان', days: 0, paymentMethod: 'چک', mode: 'deferred' }), true);
-  assert.equal(shouldShowCreditCalc({ currency: 'تومان', mainCurrency: 'تومان', days: 0, paymentMethod: 'نقدی', mode: 'installment' }), true);
+  assert.equal(shouldShowCreditCalc({ currency: 'تومان', mainCurrency: 'تومان', days: 0, paymentMethod: 'چک', mode: 'deferred' }), false);
+  assert.equal(shouldShowCreditCalc({ currency: 'تومان', mainCurrency: 'تومان', days: 0, paymentMethod: 'نقدی', mode: 'installment' }), false);
 
   // Helper sanity
   assert.equal(creditRoundStep('تومان'), 1000);
