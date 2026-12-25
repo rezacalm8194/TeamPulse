@@ -1,0 +1,128 @@
+// فیش پرینت حرارتی ۵۸ و ۸۰ میلی‌متر، مشتری گذری، و اسکن پیوسته بارکد با بوق
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '../..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
+const appSrc = read('app.js');
+const financeSrc = read('app-finance.js');
+const cssSrc = read('app.css');
+
+const extractFn = (source, name) => {
+  const start = source.search(new RegExp('^(?:async )?function ' + name + '\\(', 'm'));
+  assert.notEqual(start, -1, `function ${name} not found`);
+  return source.slice(start, source.indexOf('\n}', start) + 2);
+};
+
+test('thermal receipt HTML supports both 80mm and 58mm widths, itemized totals, and settlement status', () => {
+  const ctx = vm.createContext({
+    escapeHtml: String,
+    fmt: n => Number(n).toLocaleString('en-US'),
+    fa: String,
+    _mainCurrency: () => 'تومان',
+    _db: { invoice_settings: { store_name: 'فروشگاه نمونه', phone: '09120000000', address: 'تهران', footer: 'ممنون از خرید شما' } },
+  });
+  vm.runInContext([
+    extractFn(appSrc, '_thermalReceiptBrand'),
+    extractFn(appSrc, '_thermalReceiptHtml'),
+    extractFn(appSrc, '_thermalReceiptPlainText'),
+  ].join('\n'), ctx);
+
+  const data = {
+    receiptNo: 'S-105',
+    date: '1405/10/04',
+    time: '12:30',
+    customer: 'مشتری گذری',
+    currency: 'تومان',
+    lines: [
+      { name: 'کابل شارژ', quantity: 2, unit_price: 150000, total_amount: 300000 },
+      { name: 'محافظ صفحه', quantity: 1, unit_price: 100000, total_amount: 100000 },
+    ],
+    total: 400000,
+    paid: 400000,
+  };
+
+  const html80 = ctx._thermalReceiptHtml(data, '80');
+  assert.match(html80, /size:80mm 297mm/);
+  assert.match(html80, /فروشگاه نمونه/);
+  assert.match(html80, /مشتری گذری/);
+  assert.match(html80, /کابل شارژ/);
+  assert.match(html80, /400,000 تومان/);
+  assert.match(html80, /✓ تسویه شد/);
+
+  const html58 = ctx._thermalReceiptHtml({ ...data, paid: 100000 }, '58');
+  assert.match(html58, /size:58mm 297mm/);
+  assert.match(html58, /max-width:52mm/);
+  assert.match(html58, /300,000 تومان/);
+  assert.match(html58, /پرداخت جزئی/);
+
+  const txt = ctx._thermalReceiptPlainText(data);
+  assert.match(txt, /فروشگاه نمونه/);
+  assert.match(txt, /S-105/);
+  assert.match(txt, /400,000 تومان/);
+});
+
+test('invoice document HTML supports 58mm paper size alongside 80mm, A5, and A4', () => {
+  const ctx = vm.createContext({
+    escapeHtml: String,
+    _invoiceTemplateColors: ['#222222'],
+  });
+  vm.runInContext(extractFn(appSrc, '_invoiceDocumentHtml'), ctx);
+  const view = {
+    lang: 'fa',
+    title: 'فاکتور فروش',
+    merchant: [['فروشگاه', 'تست']],
+    customer: 'مشتری تست',
+    dateLabel: 'تاریخ',
+    date: '1405/10/04',
+    currency: 'تومان',
+    labels: { name: 'قلم', quantity: 'تعداد', price: 'فی', discount: 'تخفیف', net: 'خالص' },
+    lines: [{ name: 'کالا ۱', quantity: '1', price: '100', discount: '', net: '100' }],
+    totals: [['مبلغ نهایی', '100 تومان']],
+  };
+  const html58 = ctx._invoiceDocumentHtml(view, '58');
+  assert.match(html58, /size:58mm 297mm/);
+  assert.match(html58, /max-width:50mm/);
+});
+
+test('walk-in customer helper reuses existing «مشتری گذری» or creates one when missing', async () => {
+  const picked = [];
+  const added = [];
+  const ctx = vm.createContext({
+    allStudents: [{ id: 9, name: 'مشتری', lname: 'گذری', archived: false }],
+    _npSelectStudent: id => picked.push(id),
+    showToast() {},
+    window: { api: { students: {
+      add: async row => { added.push(row); return { ok: true, id: 12 }; },
+      getAll: async () => [{ id: 12, name: 'مشتری', lname: 'گذری' }],
+    } } },
+  });
+  vm.runInContext(extractFn(appSrc, '_npSelectWalkInStudent'), ctx);
+
+  await ctx._npSelectWalkInStudent();
+  assert.deepEqual(picked, [9]);
+  assert.equal(added.length, 0);
+
+  ctx.allStudents = [];
+  ctx.window.api.students.getAll = async () => added.length ? [{ id: 12, name: 'مشتری', lname: 'گذری' }] : [];
+  await ctx._npSelectWalkInStudent();
+  assert.equal(added.length, 1);
+  assert.deepEqual(picked, [9, 12]);
+});
+
+test('continuous barcode scanner, walk-in button, print receipt menu items, and logical CSS are wired', () => {
+  assert.match(appSrc, /function _playScanBeep\(/);
+  assert.match(appSrc, /continuous:\s*true/);
+  assert.match(appSrc, /id="tp-scan-quick-add"/);
+  assert.match(appSrc, /id="tp-scan-cart-bar"/);
+  assert.match(appSrc, /_npSelectWalkInStudent\(\)/);
+  assert.match(appSrc, /🖨 ثبت و چاپ فیش/);
+  assert.match(financeSrc, /printSaleThermalReceipt\(/);
+  assert.match(financeSrc, /printInvoiceThermalReceipt\(/);
+  assert.match(cssSrc, /\.rc-preview-wrap/);
+  assert.match(cssSrc, /\.tp-scan-cart-bar/);
+  assert.match(cssSrc, /\.tp-scan-quick-add\[hidden\]/);
+});
