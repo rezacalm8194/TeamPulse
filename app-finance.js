@@ -57,64 +57,87 @@ async function openEditPackage(id) {
   if (!p || p.invoice_id) return;
   const pts = await window.api.packageTypes.getAll();
   const typeOptions = pts.map(pt => `<option value="${pt.id}" ${pt.id===p.type_id?'selected':''}>${escapeHtml(pt.label)}</option>`).join('');
-  openModal(`✏️ ویرایش خرید — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
+  const cur = _moneyCurrency(p.currency);
+  const gross = (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0);
+  const state = typeof _saleLeft === 'function' ? _saleLeft(p) : null;
+  const left = state ? Math.max(0, Number(state.left) || 0) : null;
+  const pending = state ? Math.max(0, Number(state.pending) || 0) : 0;
+  const paid = left != null ? Math.max(0, gross - left) : null;
+  const statusBarHtml = state
+    ? `<div class="form-group full cheque-sale-breakdown">
+        <span>جمع فروش: <strong>${_moneyLabel(gross, cur)}</strong></span>
+        ${paid > 0 ? `<span class="is-cash">دریافت‌شده: <strong>${_moneyLabel(paid, cur)}</strong></span>` : ''}
+        ${pending > 0 ? `<span>چک در جریان: <strong>${_moneyLabel(pending, cur)}</strong></span>` : ''}
+        ${left > 0
+          ? `<span class="is-left">مانده: <strong>${_moneyLabel(left, cur)}</strong></span>`
+          : `<span class="is-cash"><strong>✓ تسویه‌شده</strong></span>`}
+      </div>` : '';
+  const hasAdvanced = !!(p.staff_id || Number(p.initial_cost) > 0 || Number(p.repeat_months) > 0 || p.defer_until_due || String(p.public_note || '').trim() || String(p.note || '').trim());
+  const canPay = left > 0 && (typeof _teamPerm !== 'function' || _teamPerm('payments'));
+  openModal(`✏️ ویرایش فروش — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
     <div class="form-grid purchase-compact">
+      ${statusBarHtml}
       <div class="form-group full">
-        <label class="form-label">خدمت / محصول</label>
+        <label class="form-label" for="ep-type">خدمت / محصول</label>
         <select class="form-select" id="ep-type" onchange="onPurchaseTypeChange('ep')">${typeOptions}</select>
       </div>
-      <div class="form-group full">
-        <label class="form-label">مجری خدمت / پرسنل</label>
-        <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
-      </div>
       <div class="form-group">
-        <label class="form-label">تعداد</label>
+        <label class="form-label" for="ep-qty">تعداد</label>
         <input class="form-input" id="ep-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="${p.quantity || 1}">
       </div>
       <div class="form-group">
-        <label class="form-label">واحد پول</label>
-        <select class="form-select" id="ep-currency">${currencyOptions(p.currency || _mainCurrency())}</select>
+        <label class="form-label" for="ep-total">مبلغ کل</label>
+        <div class="tp-amount-currency">
+          <input class="form-input amount-input" id="ep-total" type="text" inputmode="decimal" data-num value="${p.total_amount ?? ''}">
+          <select class="form-select tp-currency-compact" id="ep-currency" aria-label="واحد پول">${currencyOptions(cur)}</select>
+        </div>
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ کل</label>
-        <input class="form-input amount-input" id="ep-total" type="text" inputmode="decimal" data-num value="${p.total_amount ?? ''}">
-      </div>
-      <div class="form-group">
-        <label class="form-label">بدهی قبلی</label>
-        <input class="form-input amount-input" id="ep-initial" type="text" inputmode="decimal" data-num value="${p.initial_cost||0}">
-      </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ شروع')}
+        ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ فروش')}
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
       </div>
-      <div class="form-group">
-        <label class="form-label">🔁 تکرار</label>
-        <select class="form-select" id="ep-repeat">
-          <option value="0" ${!p.repeat_months?'selected':''}>بدون تکرار</option>
-          <option value="1" ${p.repeat_months===1?'selected':''}>ماهانه</option>
-          <option value="3" ${p.repeat_months===3?'selected':''}>هر ۳ ماه</option>
-          <option value="6" ${p.repeat_months===6?'selected':''}>هر ۶ ماه</option>
-          <option value="12" ${p.repeat_months===12?'selected':''}>هر ۱۲ ماه</option>
-        </select>
-      </div>
-      <div class="form-group full">
-        ${purchaseDeferUntilDueCheckboxHtml('ep-start','ep-payment-due','ep-repeat', !!p.defer_until_due)}
-      </div>
-      <div class="form-group full">
-        <label class="form-label">شرح برای مشتری</label>
-        <input class="form-input" id="ep-public-note" value="${escapeHtml(p.public_note||'')}" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
-        <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
-      </div>
-      <div class="form-group full">
-        <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
-        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
-      </div>
+      <details class="form-group full np-adv-fields" ${hasAdvanced ? 'open' : ''}>
+        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت)</summary>
+        <div class="form-grid np-adv-grid">
+          <div class="form-group">
+            <label class="form-label" for="ep-staff">مجری خدمت / پرسنل</label>
+            <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ep-repeat">🔁 تکرار</label>
+            <select class="form-select" id="ep-repeat">
+              <option value="0" ${!p.repeat_months?'selected':''}>بدون تکرار</option>
+              <option value="1" ${p.repeat_months===1?'selected':''}>ماهانه</option>
+              <option value="3" ${p.repeat_months===3?'selected':''}>هر ۳ ماه</option>
+              <option value="6" ${p.repeat_months===6?'selected':''}>هر ۶ ماه</option>
+              <option value="12" ${p.repeat_months===12?'selected':''}>هر ۱۲ ماه</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="ep-initial">بدهی قبلی</label>
+            <input class="form-input amount-input" id="ep-initial" type="text" inputmode="decimal" data-num value="${p.initial_cost||0}">
+          </div>
+          <div class="form-group full">
+            ${purchaseDeferUntilDueCheckboxHtml('ep-start','ep-payment-due','ep-repeat', !!p.defer_until_due)}
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="ep-public-note">شرح برای مشتری</label>
+            <input class="form-input" id="ep-public-note" value="${escapeHtml(p.public_note||'')}" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
+            <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="ep-note">🔒 یادداشت داخلی</label>
+            <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
+            <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+          </div>
+        </div>
+      </details>
     </div>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveEditPackage(${id}, ${p.student_id})` },
+    ...(canPay ? [{ label: '💳 ثبت دریافت', cls: 'btn-ghost', action: `openSaleReceipt(${id})` }] : []),
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -135,8 +158,9 @@ async function saveEditPackage(id, studentId) {
     showToast('برای تکرار، سررسید پرداخت را وارد کنید یا تکرار را روی «بدون تکرار» بگذارید', 'error');
     return;
   }
+  const parseNum = raw => Number(String(typeof enDigits === 'function' ? enDigits(raw) : (raw ?? '')).replace(/[,٬\s]/g, '')) || 0;
   const quantity = _packageQuantity({ quantity: document.getElementById('ep-qty')?.value });
-  const total_amount = +(document.getElementById('ep-total')?.value||0);
+  const total_amount = parseNum(document.getElementById('ep-total')?.value);
   await window.api.packages.update({
     id, type_id: +(document.getElementById('ep-type')?.value||0),
     staff_id: document.getElementById('ep-staff')?.value || null,
@@ -144,7 +168,7 @@ async function saveEditPackage(id, studentId) {
     unit_price: quantity ? total_amount / quantity : total_amount,
     currency: document.getElementById('ep-currency')?.value,
     total_amount,
-    initial_cost: +(document.getElementById('ep-initial')?.value||0),
+    initial_cost: parseNum(document.getElementById('ep-initial')?.value),
     start_date: startDate,
     payment_due_date: paymentDueDate,
     defer_until_due: deferUntilDue,

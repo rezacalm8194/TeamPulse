@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp5a27be7466';
+const TP_ASSET_V = 'tp96d3b38a0c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tp41b2b93724','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpe6b48ce14c','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpab6e02fc03','app-finance.js':'tp8372442cd2','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpe6b48ce14c','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1098,7 +1098,7 @@ function purchaseDeferUntilDueCheckboxHtml(startFieldId, dueFieldId, repeatField
   return `<label class="np-defer" title="با تیک، مبلغ تا روز سررسید وارد بدهی الان نمی‌شود و همان تاریخ خودکار لحاظ می‌گردد.">
     <input type="checkbox" id="${prefix}-defer-until-due" ${checked ? 'checked' : ''} onchange="onPurchaseDeferUntilDueChange('${startFieldId}','${dueFieldId}','${repeatFieldId}')">
     <span>
-      <span class="np-defer-title">هزینه از تاریخ سررسید لحاظ شود</span>
+      <span class="np-defer-title">از تاریخ سررسید در بدهی لحاظ شود</span>
       <span class="np-defer-desc">مبلغ تا سررسید وارد بدهی الان نمی‌شود.</span>
     </span>
   </label>`;
