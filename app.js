@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpd29e91a837';
+const TP_ASSET_V = 'tpa05fa30e4d';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp91ef3c9d71','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tp354a464033','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp310bdc7bdd','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp3a6e1f4c6b','app-todos.js':'tp3bc77c9246','app.css':'tpdceadcecc7','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -12922,18 +12922,18 @@ function _teamCanCreateInstruction(parentId) {
 // right as the script parses — before any auth/network/init() work runs.
 // This is what prevents the "flash of wrong menu item" on refresh: we never
 // let the browser paint the default HTML state before correcting it.
-// The cheque list holds both incoming and outgoing cheques, so it belongs to «مدیریت مالی».
-// Staff who cannot open that page reach it from «فروش و دریافت».
+// Cheques, payment reminders and customer balances belong to «مدیریت مالی».
+// Staff who cannot open that page still reach them from «فروش و دریافت».
 function _chequesUnderFinance() {
-  return typeof _paymentsTab !== 'undefined' && _paymentsTab === 'cheques' && _teamCan('dashboard');
+  return typeof _paymentsTab !== 'undefined' && ['cheques', 'reminders', 'families'].includes(_paymentsTab) && _teamCan('dashboard');
 }
-// A menu tap on «فروش و دریافت» must not reopen the cheque list left open earlier.
+// A menu tap on «فروش و دریافت» must not reopen a finance tab left open earlier.
 function _leaveChequesForSales(page) {
-  if (page === 'payments' && _paymentsTab === 'cheques') _paymentsTab = 'purchases';
+  if (page === 'payments' && ['cheques', 'reminders', 'families'].includes(_paymentsTab)) _paymentsTab = 'purchases';
 }
 function _menuPageFor(page) {
   if (page === 'sessions' || page === 'customerlist' || page === 'archive') return 'students';
-  if (page === 'reminders' || page === 'families') return 'payments';
+  if (page === 'reminders' || page === 'families') return _teamCan('dashboard') ? 'dashboard' : 'payments';
   if (page === 'payments' && _chequesUnderFinance()) return 'dashboard';
   if (page === 'transactions' || page === 'expenses' || page === 'reports') return 'dashboard';
   return page;
@@ -13951,8 +13951,8 @@ function updatePageTitle() {
     payments: _chequesUnderFinance() ? 'مدیریت مالی' : 'فروش و دریافت',
     purchases: 'تاریخچه کل فروش ها',
     sessions: `امور ${_entityWordPlain(true)}`,
-    families: 'فروش و دریافت',
-    reminders: 'فروش و دریافت',
+    families: _teamCan('dashboard') ? 'مدیریت مالی' : 'فروش و دریافت',
+    reminders: _teamCan('dashboard') ? 'مدیریت مالی' : 'فروش و دریافت',
     customerlist: `لیست ${_entityWordPlain(true)}`,
     archive: 'سرنخ‌ها و بایگانی',
     staff: 'پرسنل و همکاران',
@@ -18535,7 +18535,7 @@ function _formatBnBadgeCount(count) {
 function updateReminderBadges(count) {
   const n = count || 0;
   const text = fa(n);
-  ['payments-reminder-badge', 'bn-reminder-badge'].forEach(id => {
+  ['payments-reminder-badge', 'bn-reminder-badge', 'finance-receivables-badge'].forEach(id => {
     const badge = document.getElementById(id);
     if (!badge) return;
     badge.style.display = n ? 'inline-block' : 'none';
@@ -28488,20 +28488,25 @@ function initAmountHints() {
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
-// «فروش و دریافت» has its own menu item, so the finance bar stays off it. Two exceptions: the
-// cheque list, and staff without «مدیریت مالی», whose only way to expenses and tools is this bar.
+// «فروش و دریافت» has its own menu item, so the finance bar stays off it. Two exceptions:
+// finance-owned tabs (cheques, reminders, balances), and staff without «مدیریت مالی», whose only way to them is this bar.
 function _isFinancePage(page=currentPage) {
-  if (page === 'payments') return _chequesUnderFinance() || (!_teamCan('dashboard') && _teamPerm('payments'));
+  if (page === 'payments') return _chequesUnderFinance() || (!_teamCan('dashboard') && (_teamPerm('payments') || _teamPerm('reminders')));
   return ['dashboard','transactions','expenses','reports'].includes(page);
 }
 function _financeNavHtml() {
   const canOverview=_teamCan('dashboard');
-  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
+  const canReceivables=_teamPerm('reminders')||_teamPerm('payments');
+  const active=currentPage==='dashboard'?'overview':currentPage==='payments'?(_paymentsTab==='cheques'?'tools':(_paymentsTab==='reminders'||_paymentsTab==='families')?'receivables':'income'):currentPage==='expenses'?'expense':currentPage==='transactions'||currentPage==='reports'?'tools':'';
   const overviewIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="13" width="4" height="7" rx="1"/></svg>';
   const incomeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V9m6 9V5m6 13v-7m4-5-5 5-4-3-6 6"/></svg>';
+  const receivablesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
   const expenseIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6m-6 4h6"/></svg>';
+  const remRaw = parseInt(document.getElementById('payments-reminder-badge')?.dataset?.raw || '0', 10) || 0;
+  const remBadge = `<span class="finance-nav-badge" id="finance-receivables-badge" data-raw="${remRaw}" style="display:${remRaw ? 'inline-block' : 'none'}">${remRaw ? fa(remRaw) : ''}</span>`;
   return `<nav class="finance-nav" aria-label="میانبرهای مالی"><div class="finance-nav-main">
     ${canOverview?`<button type="button" class="finance-nav-btn ${active==='overview'?'active':''}" onclick="openFinanceDestination('overview')"><span class="finance-icon">${overviewIcon}</span><span class="finance-nav-title">نمای کلی</span></button>`:`<button type="button" class="finance-nav-btn ${active==='income'?'active':''}" onclick="openFinanceDestination('income')"><span class="finance-icon">${incomeIcon}</span><span class="finance-nav-title">فروش و دریافت</span></button>`}
+    ${canReceivables?`<button type="button" class="finance-nav-btn ${active==='receivables'?'active':''}" onclick="openFinanceDestination('receivables')"><span class="finance-icon">${receivablesIcon}</span><span class="finance-nav-title">مطالبات</span>${remBadge}</button>`:''}
     <button type="button" class="finance-nav-btn ${active==='expense'?'active':''}" onclick="openFinanceDestination('expense')"><span class="finance-icon">${expenseIcon}</span><span class="finance-nav-title">هزینه</span></button>
     <button type="button" class="finance-nav-btn ${active==='tools'?'active':''}" onclick="openFinanceTools()" aria-label="ابزارهای مالی"><span class="finance-icon">•••</span><span class="finance-nav-title">ابزارها</span></button>
   </div></nav>`;
@@ -28515,7 +28520,10 @@ function _pendingChequesCount() {
 function openFinanceDestination(destination) {
   if(destination==='overview'){currentPage='dashboard';}
   if(destination==='expense'){currentPage='expenses';}
-  if(destination==='income'){_paymentsTab='payments';window._paymentsTab='payments';currentPage='payments';}
+  if(destination==='income'){_paymentsTab='purchases';window._paymentsTab='purchases';currentPage='payments';}
+  if(destination==='receivables'){const t=_teamPerm('reminders')?'reminders':'families';_paymentsTab=t;window._paymentsTab=t;currentPage='payments';}
+  if(destination==='reminders'){_paymentsTab='reminders';window._paymentsTab='reminders';currentPage='payments';}
+  if(destination==='families'){_paymentsTab='families';window._paymentsTab='families';currentPage='payments';}
   if(destination==='cheques'){_paymentsTab='cheques';window._paymentsTab='cheques';currentPage='payments';}
   if(destination==='staff')currentPage='staff';
   location.hash=currentPage;renderPage();
@@ -28884,8 +28892,8 @@ function _persistBnPages(pages) {
 }
 
 function _bnBadgeHtml(page, slots = []) {
-  // Payment reminders open under «فروش و دریافت»; the finance button carries them only without it.
-  if (page === (slots.includes('payments') ? 'payments' : 'dashboard')) {
+  // Payment reminders open under «مدیریت مالی»; «فروش و دریافت» carries them only when finance is not in the bar.
+  if (page === (slots.includes('dashboard') ? 'dashboard' : 'payments')) {
     return '<span class="bn-badge" id="bn-reminder-badge" style="display:none" aria-hidden="true">۰</span>';
   }
   if (page === 'todolist') {

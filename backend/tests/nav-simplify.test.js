@@ -36,10 +36,11 @@ test('removeEmptyDefaultStudentsCategory matches legacy شاگردان title', (
   assert.match(extra, /removeEmptyDefaultStudentsCategory[\s\S]{0,400}n\.title === 'شاگردان'/);
 });
 
-test('sidebar menu omits families and reminders items', () => {
+test('sidebar menu omits families and reminders items and places reminder badge on finance', () => {
   assert.doesNotMatch(appHtml, /data-page="families"/);
   assert.doesNotMatch(appHtml, /data-page="reminders"/);
-  assert.match(appHtml, /data-page="payments"[^>]*>[\s\S]*payments-reminder-badge/);
+  assert.match(appHtml, /data-page="dashboard"[^>]*>(?:(?!<\/a>)[\s\S])*payments-reminder-badge/);
+  assert.doesNotMatch(appHtml, /data-page="payments"[^>]*>(?:(?!<\/a>)[\s\S])*payments-reminder-badge/);
 });
 
 test('customer accounts tab label is مانده حساب‌ها', () => {
@@ -59,11 +60,11 @@ test('renderPage keeps hash aliases for families and reminders', () => {
   assert.match(app, /currentPage === 'families'[\s\S]*_paymentsTab = 'families'/);
 });
 
-test('_menuPageFor maps families and reminders to payments', () => {
+test('_menuPageFor maps families and reminders to dashboard when finance is accessible, else payments', () => {
   const block = extractFn(app, '_menuPageFor');
   assert.match(block, /page === 'reminders'/);
   assert.match(block, /page === 'families'/);
-  assert.match(block, /return 'payments'/);
+  assert.match(block, /_teamCan\('dashboard'\) \? 'dashboard' : 'payments'/);
 });
 
 test('team guests see payments when they only have families or reminders', () => {

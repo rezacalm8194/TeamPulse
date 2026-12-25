@@ -3381,11 +3381,15 @@ body.light mark { background: rgba(251,191,36,.5); }
   padding: 6px; margin-block: 0 10px; border: 1px solid var(--border); border-radius: 13px;
   background: color-mix(in srgb, var(--bg2) 92%, transparent); backdrop-filter: blur(12px);
 }
-.finance-nav-main { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px; inline-size:100%; }
+.finance-nav-main { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); gap:5px; inline-size:100%; }
 .finance-nav-btn {
   min-height:40px; min-width:0; display:flex; justify-content:center; align-items:center; gap:7px;
   padding-block:7px; padding-inline:10px; border:1px solid transparent; border-radius:10px; background:var(--bg3); color:var(--text2);
   font:inherit; text-align:center; cursor:pointer;
+}
+.finance-nav-badge {
+  display:inline-block; min-inline-size:18px; block-size:18px;
+  padding-inline:5px; border-radius:999px; background:var(--accent); color:#fff; font-size:10px; font-weight:700; line-height:18px; text-align:center;
 }
 .finance-nav-btn:hover,.finance-nav-btn.active { border-color:var(--accent); background:rgba(124,106,247,.16); color:var(--accent2); }
 .finance-nav-btn:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
