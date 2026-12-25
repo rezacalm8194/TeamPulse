@@ -69,3 +69,45 @@ test('the reminder count shows on one bottom button only', () => {
   assert.match(context._bnBadgeHtml('payments', ['payments', 'dashboard']), /bn-reminder-badge/);
   assert.match(app, /const BN_FILL_POOL = \[[^\]]*'payments'/);
 });
+
+test('the summary counts only this month, leaves unsettled cheques out and adds up what is owed', () => {
+  const context = vm.createContext({
+    DateService: {
+      currentMonth: () => ({ y: 1405, m: 10 }),
+      monthOf: date => { const [y, m] = String(date).split('/').map(Number); return y && m ? { y, m } : null; },
+    },
+    _moneyCurrency: currency => currency || 'تومان', _mainCurrency: () => 'تومان',
+    _studentsForFinance: () => [{ balance: 700, fxBooks: [] }, { balance: -50, fxBooks: [{ currency: 'USD', balance: 20 }] }, { balance: 0 }],
+    _db: {
+      packages: [
+        { start_date: '1405/10/01', total_amount: 1000, initial_cost: 200 }, { start_date: '1405/10/02', total_amount: 30, currency: 'USD' },
+        { start_date: '1405/09/30', total_amount: 9000 }, { start_date: '1404/10/01', total_amount: 9000 }, { total_amount: 9000 }],
+      payments: [
+        { date_jalali: '1405/10/03', amount: 400 }, { date_jalali: '1405/10/03', amount: 50, cheque: { status: 1 } },
+        { date_jalali: '1405/10/03', amount: 9000, cheque: { status: 0 } }, { date_jalali: '1405/09/03', amount: 9000 }],
+    },
+  });
+  vm.runInContext(fn(finance, '_receiptState'), context);
+  vm.runInContext(fn(finance, 'salesSummaryFigures'), context);
+  const figures = context.salesSummaryFigures();
+  assert.equal(JSON.stringify([...figures.sales]), JSON.stringify([['تومان', 1200], ['USD', 30]]));
+  assert.equal(JSON.stringify([...figures.receipts]), JSON.stringify([['تومان', 450]]));
+  assert.equal(JSON.stringify([...figures.debt]), JSON.stringify([['تومان', 700], ['USD', 20]]));
+  });
+
+test('the summary is hidden from staff without the payments permission and on the balances tab', () => {
+  const context = boot({ payments: false });
+  Object.assign(context, { window: {}, salesSummaryInnerHtml: () => 'x' });
+  vm.runInContext(fn(finance, 'salesSummaryHtml'), context);
+  assert.equal(context.salesSummaryHtml('purchases'), '');
+  context._teamPerm = () => true;
+  assert.match(context.salesSummaryHtml('purchases'), /id="sales-summary"/);
+  assert.equal(context.salesSummaryHtml('families'), '');
+});
+
+test('sale and receipt have their own shortcuts and no two defaults clash', () => {
+  const block = app.slice(app.indexOf('const _TP_SHORTCUT_DEFS'), app.indexOf('const _TP_SHORTCUT_MOD_CODES'));
+  const combos = [...block.matchAll(/id: '(\w+)'.*?combo: \{ (\w+): true, code: '(\w+)'/g)].map(m => [m[1], m[2] + m[3]]);
+  assert.ok(combos.some(([id]) => id === 'sale') && combos.some(([id]) => id === 'receipt'));
+  assert.equal(new Set(combos.map(([, combo]) => combo)).size, combos.length);
+});

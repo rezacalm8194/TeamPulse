@@ -483,7 +483,7 @@
     // navigation
     'داشبورد': 'Dashboard', 'برنامه‌ریزی': 'Planning', 'اهداف': 'Goals', 'عادت‌ها': 'Habits',
     'فهرست کارها': 'Task list', 'مرکز دانش': 'Knowledge base', 'امور مشتریان': 'Clients',
-    'تامین‌کنندگان': 'Suppliers', 'حساب مشتریان': 'Client accounts', 'فروش و دریافت': 'Sales & receipts', 'حساب پرسنل و اعضا': 'Staff & members',
+    'تامین‌کنندگان': 'Suppliers', 'حساب مشتریان': 'Client accounts', 'فروش و دریافت': 'Sales & receipts', '🛒 ثبت فروش تکی': 'New single sale', '💳 ثبت دریافت جدید': 'New receipt', 'حساب پرسنل و اعضا': 'Staff & members',
     'مدیریت مالی': 'Finance', 'تراکنش‌های مالی': 'Transactions', 'سیستم': 'System', 'کیف پول': 'Wallet',
     'تنظیمات': 'Settings', 'راهنمای نرم‌افزار': 'Help', 'پنل مدیریت': 'Admin panel', 'پشتیبان': 'Backup',
     'درون‌ریزی اطلاعات': 'Import data', 'ورود': 'Sign in', 'ثبت‌نام رایگان': 'Sign up free', 'خروج': 'Sign out',
