@@ -4385,6 +4385,7 @@ function _paymentsSyncingHtml(syncing) {
   return syncing ? '<div class="payments-syncing" role="status">در حال به‌روزرسانی…</div>' : '';
 }
 async function renderPayments(search = '') {
+  if (typeof _tpRecordPageVisit === 'function') _tpRecordPageVisit();
   // Moving between reminders and cheques crosses from one menu item to the other.
   if (typeof setActiveMenu === 'function' && currentPage === 'payments') { updatePageTitle(); setActiveMenu(currentPage); }
   if (_paymentsTab === 'cheques') {

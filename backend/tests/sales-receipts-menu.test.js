@@ -10,7 +10,7 @@ const app = read('app.js');
 const finance = read('app-finance.js');
 
 function fn(source, name) {
-  const match = new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(source);
+  const match = new RegExp(`(?:async )?function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(source);
   assert.ok(match, name + ' not found');
   return match[0];
 }
@@ -138,4 +138,47 @@ test('finance expense nav says «هزینه و بدهی» and shows supplier deb
   sb.supMod = true; sb.canSup = false;
   assert.doesNotMatch(sb._financeNavHtml(), /هزینه و بدهی/);
   assert.equal(sb._expensesMainTabsHtml(2), '');
+});
+
+test('page back history restores previous page and tab, and modal back returns to previous modal', async () => {
+  const btn = { hidden: true };
+  let rendered = 0;
+  const sb = vm.createContext({
+    window: {},
+    location: { hash: '' },
+    currentPage: 'payments',
+    _paymentsTab: 'purchases',
+    _studentsTab: 'sessions',
+    _expensesMainTab: 'expenses',
+    document: { getElementById: id => id === 'topbar-back-btn' ? btn : null },
+    updatePageTitle() {},
+    setActiveMenu() {},
+    renderPage() { rendered++; sb._tpRecordPageVisit(); },
+    closeModal() {},
+  });
+  for (const name of ['_tpCurrentRouteState', '_tpRouteKey', '_tpUpdateBackBtn', '_tpRecordPageVisit', '_tpGoBackPage', '_tpModalGoBack']) {
+    vm.runInContext(fn(app, name), sb);
+  }
+  sb._tpRecordPageVisit();
+  assert.equal(btn.hidden, true);
+  sb._paymentsTab = 'families';
+  sb._tpRecordPageVisit();
+  assert.equal(btn.hidden, false);
+  sb.currentPage = 'suppliers';
+  sb._tpRecordPageVisit();
+  sb._tpGoBackPage();
+  assert.equal(sb.currentPage, 'payments');
+  assert.equal(sb._paymentsTab, 'families');
+  assert.equal(btn.hidden, false);
+  sb._tpGoBackPage();
+  assert.equal(sb.currentPage, 'payments');
+  assert.equal(sb._paymentsTab, 'purchases');
+  assert.equal(btn.hidden, true);
+  assert.equal(rendered, 2);
+
+  let restored = false;
+  sb.window._tpModalBackStack = [{ label: 'بازگشت به ثبت فروش', fn: () => { restored = true; } }];
+  await sb._tpModalGoBack();
+  assert.equal(restored, true);
+  assert.equal(sb.window._tpModalBackStack.length, 0);
 });
