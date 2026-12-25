@@ -1986,6 +1986,7 @@ async function _renderSuppliersCatalogTab(search) {
       </div>
       ${!hasRefs ? `<button type="button" class="btn btn-ghost btn-sm sup-cat-del" title="حذف" aria-label="حذف" onclick="_deleteCatalogItem(${pt.id})">🗑</button>` : '<button type="button" class="btn btn-ghost btn-sm sup-cat-lock" title="در سوابق فروش یا خرید استفاده شده" aria-label="قفل: در سوابق استفاده شده" onclick="showToast(\'این مورد در سوابق فروش یا خرید استفاده شده و برای حفظ آمار قابل حذف نیست\',\'info\')">🔒</button>'}
       <div class="sup-cat-meta-bar">
+        <input class="form-input amount-input sup-cat-inline sup-cat-partner-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت همکاری (اختیاری)" title="قیمت همکاری / عمده (اختیاری)" value="${_pkgTypePrice(pt.partner_price) || ''}" onchange="saveServiceProductPartnerPrice(${pt.id}, this.value)">
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">

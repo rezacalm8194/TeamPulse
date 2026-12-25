@@ -11,6 +11,7 @@ const { writeWorkspaceDocument } = require('../utils/documentStore');
 
 const root = path.resolve(__dirname, '../..');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const finance = fs.readFileSync(path.join(root, 'app-finance.js'), 'utf8');
 const dataRoute = fs.readFileSync(path.join(root, 'backend/routes/data.js'), 'utf8');
 
 const LOGO_A = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+f1sAAAAASUVORK5CYII=';
@@ -58,6 +59,7 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
     profile_id: '__new__',
     profile_label: 'فاکتور همکاران',
     customer_category: 'همکار',
+    price_tier: 'partner',
     name: 'پخش عمده همکاران',
     bank_name: 'سامان',
     iban: 'IR062960000000100324200001',
@@ -76,8 +78,8 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   // Lightweight profiles action lists both profiles with category links
   const listed = act('profiles', {});
   assert.deepEqual(listed.profiles, [
-    { id: 'default', label: 'فروش مشتریان', customer_category: 'شخصی' },
-    { id: partnerId, label: 'فاکتور همکاران', customer_category: 'همکار' },
+    { id: 'default', label: 'فروش مشتریان', customer_category: 'شخصی', price_tier: 'retail' },
+    { id: partnerId, label: 'فاکتور همکاران', customer_category: 'همکار', price_tier: 'partner' },
   ]);
 
   // Issue invoice 1 with default profile
@@ -110,6 +112,7 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   assert.equal(inv2.branding.name, 'پخش عمده همکاران');
   assert.equal(inv2.branding.bank_name, 'سامان');
   assert.equal(inv2.branding.template.title, 'فاکتور همکاری');
+  assert.equal(inv2.branding.price_tier, undefined);
   assert.equal(act('logo', { id: inv2.id }).logo, LOGO_B);
 
   // Deleting partner profile removes it from list, but issued inv2 keeps its branding and logo
@@ -163,4 +166,48 @@ test('frontend _matchInvoiceProfileForCustomer auto-selects by customer category
 
   // Teammate allowlist includes 'profiles' but NOT 'save-branding' or 'delete-profile'
   assert.match(dataRoute, /\['quote', 'final', 'logo', 'profiles'\]\.includes\(action\)/);
+});
+
+test('partner pricing falls back to retail when unset, resolves by profile/category, and maps Excel partner price column', () => {
+  const extract = (src, name) => {
+    const start = src.indexOf('function ' + name + '(');
+    assert.ok(start >= 0, name + ' not found');
+    let depth = 0; let started = false;
+    for (let i = start; i < src.length; i++) {
+      if (src[i] === '{') { depth++; started = true; }
+      else if (src[i] === '}') { depth--; if (started && depth === 0) return src.slice(start, i + 1); }
+    }
+    throw new Error('unterminated ' + name);
+  };
+  const ctx = vm.createContext({
+    _pkgTypePrice: v => Math.max(0, Math.round(Number(v) || 0)),
+    allStudents: [
+      { id: 1, customer_category: 'شخصی' },
+      { id: 2, customer_category: 'همکار' },
+      { id: 3, customer_category: 'پخش' },
+    ],
+    _db: { students: [] },
+    _invoiceProfilesCache: {
+      profiles: [
+        { id: 'default', label: 'مشتریان', customer_category: 'شخصی', price_tier: 'retail' },
+        { id: 'p_dist', label: 'پخش', customer_category: 'پخش', price_tier: 'partner' },
+      ],
+    },
+  });
+  vm.runInContext(extract(app, '_pkgTypeEffectivePrice'), ctx);
+  vm.runInContext(extract(app, '_saleCustomerPriceTier'), ctx);
+  vm.runInContext(extract(finance, '_svcImportHeaderMap'), ctx);
+
+  assert.equal(ctx._pkgTypeEffectivePrice({ price: 100000, partner_price: 80000 }, 'retail'), 100000);
+  assert.equal(ctx._pkgTypeEffectivePrice({ price: 100000, partner_price: 80000 }, 'partner'), 80000);
+  assert.equal(ctx._pkgTypeEffectivePrice({ price: 100000 }, 'partner'), 100000);
+  assert.equal(ctx._saleCustomerPriceTier(1), 'retail');
+  assert.equal(ctx._saleCustomerPriceTier(2), 'partner');
+  assert.equal(ctx._saleCustomerPriceTier(3), 'partner');
+
+  const mapped = ctx._svcImportHeaderMap(['نام کالا', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید']);
+  assert.equal(mapped.name, 0);
+  assert.equal(mapped.price, 1);
+  assert.equal(mapped.partner_price, 2);
+  assert.equal(mapped.buy_price, 3);
 });
