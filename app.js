@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp47bc98abf4';
+const TP_ASSET_V = 'tp2fc7523afe';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tp98f39a8d9d','app-allocations.js':'tp3f5cba6756','app-banksms.js':'tpb1393db415','app-extra.js':'tp80f4c6e522','app-finance.js':'tp9c2a15c781','app-guide.js':'tpa55b19606c','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tped68f97f52','app-todos.js':'tp3bc77c9246','app.css':'tpc6d8872c07','i18n-en.js':'tp2272c1b6a0','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -16463,7 +16463,7 @@ async function openNewPurchase(studentId, preset = {}) {
       ${studentPickerHtml}
       <input type="hidden" id="np-reminder-type" value="${escapeHtml(String(preset.type_id || ''))}">
       ${newPurchaseServicePickerHtml(preset)}
-      <div class="form-group np-pay-now">
+      <div class="form-group full np-pay-now">
         <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن</label>
         <div class="np-pay-now-row">
           <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="updateNewPurchaseSummary()">
