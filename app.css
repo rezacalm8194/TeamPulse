@@ -10322,6 +10322,18 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .sup-cat-mid-price.is-empty { color: var(--text3); border-style: dashed; background: transparent; font-size: .71rem; }
 .sup-cat-head { padding-block: .65rem; gap: .5rem; }
 .sup-cat-fold-bar { padding-block: .4rem; }
+.sale-ret-stock-pill { padding-block: .4rem; padding-inline: .65rem; margin-block-end: .6rem; border-radius: 9px; background: rgba(62, 207, 142, .1); border: 1px solid rgba(62, 207, 142, .35); color: var(--green); font-size: .78rem; font-weight: 600; }
+.sale-ret-preview { padding-block: .45rem; padding-inline: .7rem; border-radius: 9px; background: var(--bg3); border: 1px solid var(--border); font-size: .84rem; color: var(--text2); }
+.sale-ret-preview strong { color: var(--text); font-size: .92rem; }
+.sale-ret-preview small { color: var(--text3); margin-inline-start: .25rem; }
+.sale-ret-modes { display: flex; flex-direction: column; gap: .45rem; }
+.sale-ret-mode { display: flex; align-items: flex-start; gap: .55rem; padding-block: .55rem; padding-inline: .7rem; border-radius: 10px; border: 1px solid var(--border); background: var(--bg2); cursor: pointer; transition: border-color .15s, background .15s; }
+.sale-ret-mode.is-active { border-color: var(--accent); background: rgba(124, 106, 247, .09); }
+.sale-ret-mode input { margin-block-start: .2rem; accent-color: var(--accent); flex: 0 0 auto; }
+.sale-ret-mode span { display: flex; flex-direction: column; gap: .15rem; }
+.sale-ret-mode strong { font-size: .84rem; color: var(--text); }
+.sale-ret-mode small { font-size: .74rem; color: var(--text2); }
+#ret-refund-account-box[hidden] { display: none !important; }
 @media (max-width: 640px) { .sup-cat-mid-price { display: none; } }
 @media (max-width: 640px) { .cheque-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding-inline: 12px; } }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpc921e1c3b0';
+const TP_ASSET_V = 'tp2a78ceccc6';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp42c3a7f286','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpcbc8c80564','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp854ab55fcd','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp252dfa65e1','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -47417,6 +47417,198 @@ function _buildSaleOrderReceiptData(pkg) {
   };
 }
 
+function _computeSaleReturnPlan(pkg, rawReturnQty, mode = 'exchange') {
+  if (!pkg) return null;
+  const oldQty = _packageQuantity(pkg);
+  const reqQty = Math.max(0, Number(typeof enDigits === 'function' ? enDigits(String(rawReturnQty || 0)) : rawReturnQty) || 0);
+  const returnQty = Math.min(oldQty, Math.max(0, reqQty));
+  if (!(returnQty > 0)) return null;
+  const oldTotal = Math.max(0, Number(pkg.total_amount || 0));
+  const unitPrice = Number(pkg.unit_price || 0) > 0
+    ? Number(pkg.unit_price)
+    : (oldQty > 0 ? Math.round(oldTotal / oldQty) : oldTotal);
+  const fullReturn = returnQty >= oldQty;
+  const remainingQty = fullReturn ? 0 : Math.max(0, Number((oldQty - returnQty).toFixed(3)));
+  const refundAmount = fullReturn ? oldTotal : Math.min(oldTotal, Math.round(returnQty * unitPrice));
+  const remainingTotal = fullReturn ? 0 : Math.max(0, oldTotal - refundAmount);
+  return {
+    oldQty,
+    returnQty,
+    remainingQty,
+    unitPrice,
+    refundAmount,
+    remainingTotal,
+    fullReturn,
+    mode: ['exchange', 'refund', 'credit'].includes(mode) ? mode : 'exchange',
+  };
+}
+
+function _onSaleReturnFormChange(pkgId) {
+  const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
+  if (!pkg) return;
+  const qtyEl = document.getElementById('ret-qty');
+  const mode = document.querySelector('input[name="ret-mode"]:checked')?.value || 'exchange';
+  const plan = _computeSaleReturnPlan(pkg, qtyEl?.value, mode);
+  const cur = _moneyCurrency(pkg.currency);
+  const amtEl = document.getElementById('ret-refund-preview');
+  if (amtEl) {
+    if (plan) {
+      const words = plan.refundAmount > 0 && typeof _numToPersianWords === 'function'
+        ? ` (${_numToPersianWords(plan.refundAmount)} ${cur})` : '';
+      amtEl.innerHTML = `مبلغ مرجوعی: <strong>${fmt(plan.refundAmount)} ${escapeHtml(cur)}</strong><small>${escapeHtml(words)}</small>`;
+    } else {
+      amtEl.textContent = 'تعداد معتبر وارد کنید';
+    }
+  }
+  const refundBox = document.getElementById('ret-refund-account-box');
+  if (refundBox) refundBox.hidden = mode !== 'refund';
+  document.querySelectorAll('.sale-ret-mode').forEach(el => {
+    const inp = el.querySelector('input[name="ret-mode"]');
+    el.classList.toggle('is-active', !!inp?.checked);
+  });
+}
+
+function openSaleReturnModal(pkgId) {
+  if (typeof _teamPerm === 'function' && !_teamPerm('payments')) {
+    showToast('دسترسی ثبت مرجوعی ندارید', 'error');
+    return;
+  }
+  const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
+  if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
+  if (pkg.invoice_id) {
+    showToast('این فروش داخل فاکتور قطعی است؛ از جزئیات فاکتور (ابطال) اقدام کنید', 'info');
+    if (typeof openInvoiceDetail === 'function') void openInvoiceDetail(pkg.invoice_id);
+    return;
+  }
+  const stu = (allStudents || []).find(s => Number(s.id) === Number(pkg.student_id))
+    || (_db.students || []).find(s => Number(s.id) === Number(pkg.student_id));
+  const pt = (_db.package_types || []).find(t => Number(t.id) === Number(pkg.type_id));
+  const itemName = pkg.type_name || pkg.type_label || pt?.label || 'کالا/خدمت';
+  const stuName = stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : 'مشتری';
+  const cur = _moneyCurrency(pkg.currency);
+  const plan = _computeSaleReturnPlan(pkg, _packageQuantity(pkg), 'exchange');
+  const tracksStock = pt?.track_stock === true;
+  const defaultAccId = typeof _pickDefaultFinancialAccountId === 'function' ? _pickDefaultFinancialAccountId('نقدی', cur) : '';
+  const accOpts = typeof financialAccountOptionsHtml === 'function' ? financialAccountOptionsHtml(defaultAccId) : '<option value="">بدون اتصال به حساب</option>';
+  openModal(`↩ مرجوعی / تعویض — ${escapeHtml(itemName)}`, `
+    <div class="fam-sum-banner">
+      <div><span>مشتری</span><strong>${escapeHtml(stuName)}</strong></div>
+      <div><span>تاریخ فروش</span><strong>${escapeHtml(pkg.date_jalali || pkg.start_date || '—')}</strong></div>
+      <div><span>تعداد فروخته‌شده</span><strong>${fa(plan.oldQty)} عدد</strong></div>
+      <div><span>قیمت فروش آن روز</span><strong>${fmt(plan.unitPrice)} ${escapeHtml(cur)}</strong></div>
+    </div>
+    ${tracksStock ? `<div class="sale-ret-stock-pill">📦 با ثبت مرجوعی، موجودی انبار «${escapeHtml(itemName)}» خودکار برمی‌گردد.</div>` : ''}
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="ret-qty">تعداد مرجوعی (حداکثر ${fa(plan.oldQty)})</label>
+        <input class="form-input" id="ret-qty" type="text" inputmode="decimal" data-num value="${plan.oldQty}" oninput="_onSaleReturnFormChange(${Number(pkgId)})">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="ret-reason">دلیل مرجوعی (اختیاری)</label>
+        <input class="form-input" id="ret-reason" placeholder="مثلاً: سایز نامناسب، تعویض مدل...">
+      </div>
+      <div class="form-group full sale-ret-preview" id="ret-refund-preview"></div>
+      <div class="form-group full sale-ret-modes" role="radiogroup" aria-label="نحوه تسویه مرجوعی">
+        <label class="sale-ret-mode is-active">
+          <input type="radio" name="ret-mode" value="exchange" checked onchange="_onSaleReturnFormChange(${Number(pkgId)})">
+          <span><strong>🔄 تعویض با کالای دیگر</strong><small>مبلغ به عنوان اعتبار می‌ماند و بلافاصله فرم فروش جدید برای انتخاب کالای جایگزین باز می‌شود</small></span>
+        </label>
+        <label class="sale-ret-mode">
+          <input type="radio" name="ret-mode" value="refund" onchange="_onSaleReturnFormChange(${Number(pkgId)})">
+          <span><strong>💵 استرداد وجه نقد / کارت به مشتری</strong><small>مبلغ مرجوعی از حساب مالی انتخابی کسر و به مشتری برگردانده می‌شود</small></span>
+        </label>
+        <label class="sale-ret-mode">
+          <input type="radio" name="ret-mode" value="credit" onchange="_onSaleReturnFormChange(${Number(pkgId)})">
+          <span><strong>💳 ماندن به عنوان اعتبار در حساب مشتری</strong><small>مبلغ به عنوان بستانکاری برای خریدهای بعدی مشتری می‌ماند</small></span>
+        </label>
+      </div>
+      <div class="form-group full" id="ret-refund-account-box" hidden>
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="ret-method">روش استرداد</label>
+            <select class="form-select" id="ret-method">
+              <option value="کارت‌به‌کارت">کارت‌به‌کارت</option>
+              <option value="نقدی">نقدی</option>
+              <option value="کارت‌خوان">کارت‌خوان</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ret-account">برداشت از حساب مالی</label>
+            <select class="form-select" id="ret-account">${accOpts}</select>
+          </div>
+        </div>
+      </div>
+    </div>
+  `, [
+    { label: '↩ ثبت مرجوعی', cls: 'btn-primary', action: `saveSaleReturn(${Number(pkgId)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  _onSaleReturnFormChange(pkgId);
+}
+
+async function saveSaleReturn(pkgId) {
+  if (window._savingSaleReturn) return;
+  const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
+  if (!pkg || pkg.invoice_id) return;
+  const mode = document.querySelector('input[name="ret-mode"]:checked')?.value || 'exchange';
+  const plan = _computeSaleReturnPlan(pkg, document.getElementById('ret-qty')?.value, mode);
+  if (!plan) { showToast('تعداد مرجوعی معتبر نیست', 'error'); return; }
+  const reason = (document.getElementById('ret-reason')?.value || '').trim();
+  const pt = (_db.package_types || []).find(t => Number(t.id) === Number(pkg.type_id));
+  const itemName = pkg.type_name || pkg.type_label || pt?.label || 'کالا';
+  const cur = _moneyCurrency(pkg.currency);
+  const today = formatJalali(...todayJalali());
+  const method = document.getElementById('ret-method')?.value || 'کارت‌به‌کارت';
+  const accountId = document.getElementById('ret-account')?.value || null;
+  window._savingSaleReturn = true;
+  try {
+    if (plan.fullReturn) {
+      await window.api.packages.delete(pkg.id);
+    } else {
+      const retNote = `مرجوعی ${fa(plan.returnQty)} عدد در ${today}${reason ? ` (${reason})` : ''}`;
+      const nextNote = [pkg.note || '', retNote].filter(Boolean).join(' · ');
+      await window.api.packages.update({
+        id: pkg.id,
+        quantity: plan.remainingQty,
+        unit_price: plan.unitPrice,
+        total_amount: plan.remainingTotal,
+        note: nextNote,
+      });
+    }
+    if (plan.mode === 'refund' && plan.refundAmount > 0) {
+      const payNote = `استرداد وجه مرجوعی ${itemName} (${fa(plan.returnQty)} عدد)${reason ? ` — ${reason}` : ''}`;
+      await window.api.payments.add({
+        student_id: pkg.student_id,
+        package_id: plan.fullReturn ? null : pkg.id,
+        amount: -plan.refundAmount,
+        currency: cur,
+        date: today,
+        method,
+        account_id: accountId || null,
+        note: payNote,
+      });
+    }
+    closeModal();
+    if (window.api?.students?.getAll) allStudents = await window.api.students.getAll();
+    if (currentPage === 'payments' && typeof renderPayments === 'function') await renderPayments();
+    else if (currentPage === 'students' && typeof renderStudents === 'function') await renderStudents();
+    if (plan.mode === 'exchange') {
+      showToast(`مرجوعی ثبت شد (${fmt(plan.refundAmount)} ${cur} اعتبار) — کالای جایگزین را انتخاب کنید ✓`, 'success');
+      await openNewPurchase(pkg.student_id, {
+        note: `تعویض بابت مرجوعی ${itemName} (${fa(plan.returnQty)} عدد)${reason ? ` — ${reason}` : ''}`,
+      });
+    } else if (plan.mode === 'refund') {
+      showToast(`مرجوعی و استرداد ${fmt(plan.refundAmount)} ${cur} ثبت شد ✓`, 'success');
+    } else {
+      showToast(`مرجوعی ثبت شد و ${fmt(plan.refundAmount)} ${cur} در حساب مشتری ماند ✓`, 'success');
+    }
+  } catch (err) {
+    showToast(err?.message || 'ثبت مرجوعی انجام نشد', 'error');
+  } finally {
+    window._savingSaleReturn = false;
+  }
+}
+
 function openSaleOrderDetail(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
@@ -47442,6 +47634,7 @@ function openSaleOrderDetail(pkgId) {
     ${data.publicNote ? `<p class="tp-field-hint">شرح مشتری: ${escapeHtml(data.publicNote)}</p>` : ''}
   `, [
     { label: '🧾 چاپ مجدد فیش', cls: 'btn-primary', action: `printSaleThermalReceipt(${Number(pkgId)})` },
+    ...(!pkg.invoice_id ? [{ label: '↩ مرجوعی / تعویض', cls: 'btn-ghost', action: `openSaleReturnModal(${Number(pkgId)})` }] : []),
     { label: '✏️ ویرایش همین قلم', cls: 'btn-ghost', action: `closeModal();openEditPackage(${Number(pkgId)})` },
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);

@@ -4386,6 +4386,7 @@ function _purchaseHistoryMobileCardHtml(p) {
         <div class="row-menu-panel" id="${saleMenuId}" role="menu">
           ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
           <div class="row-menu-item" role="menuitem" onclick="openSaleOrderDetail(${p.id})">🔎 مشاهده سفارش / اقلام هم‌زمان</div>
+          ${!p.invoice_id ? `<div class="row-menu-item" role="menuitem" onclick="openSaleReturnModal(${p.id})">↩ مرجوعی / تعویض</div>` : ''}
           <div class="row-menu-item" role="menuitem" onclick="printSaleThermalReceipt(${p.id})">🧾 چاپ فیش فروش</div>
           <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
           <div class="row-menu-divider"></div>
@@ -4406,6 +4407,7 @@ function _purchaseHistoryRowMenuHtml(p) {
     <div class="row-menu-panel" id="${saleMenuId}" role="menu">
       ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="openSaleOrderDetail(${p.id})">🔎 مشاهده سفارش / اقلام هم‌زمان</div>
+      ${!p.invoice_id ? `<div class="row-menu-item" role="menuitem" onclick="openSaleReturnModal(${p.id})">↩ مرجوعی / تعویض</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="printSaleThermalReceipt(${p.id})">🧾 چاپ فیش فروش</div>
       <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
       <div class="row-menu-divider"></div>
