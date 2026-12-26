@@ -966,23 +966,39 @@ function _tpActFindTodos(act) {
   const open = (_db.todos || []).filter(t => t && !t.deleted_at && !t.archived && !t.done && t.status !== 'completed' && !t._snapshot && !t._occurrence && (typeof _todoCanComplete !== 'function' || _todoCanComplete(t)));
   const sched = t => (typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || t.scheduled_date || ''));
   const targetDate = act.date || '';
-  let pool = open;
-  if (act.customerId) {
-    const byId = pool.filter(t => Number(t.student_id) === Number(act.customerId));
-    if (byId.length) pool = byId;
-    else {
-      const cname = act.customer?.rows?.find(r => Number(r.id) === Number(act.customerId))?.text || act.f.customer_name || '';
-      const pName = _tpActWords(cname).map(_tpActPhonetic);
-      pool = pName.length ? pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return pName.every(w => tw.some(ow => ow.startsWith(w))); }) : [];
-    }
-  } else if (act.f.customer_name) {
-    const pName = _tpActWords(act.f.customer_name).map(_tpActPhonetic);
-    if (pName.length) pool = pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return pName.every(w => tw.some(ow => ow.startsWith(w))); });
-  }
   const titleWords = _tpActWords(act.f.title || '').filter(w => !_TP_ACT_GENERIC_TODO.has(w)).map(_tpActPhonetic);
-  if (titleWords.length && pool.length > 1) {
-    const byTitle = pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return titleWords.every(w => tw.some(ow => ow.startsWith(w))); });
-    if (byTitle.length) pool = byTitle;
+  const rawCustName = act.f.customer_name || act.customer?.rows?.find(r => Number(r.id) === Number(act.customerId))?.text || '';
+  const custWords = _tpActWords(rawCustName).map(_tpActPhonetic);
+  const fullWords = [...new Set([...titleWords, ...custWords])];
+  const hasWords = (t, words) => {
+    if (!words.length) return false;
+    const tw = _tpActWords(t.title || '').map(_tpActPhonetic);
+    return words.every(w => tw.some(ow => ow.startsWith(w)));
+  };
+  const matchesCustomer = t => (act.customerId && Number(t.student_id) === Number(act.customerId)) || (custWords.length > 0 && hasWords(t, custWords));
+
+  let pool = [];
+  // ۱) اولویت اول: کارهایی که دقیقاً همه کلمات عنوان (و در صورت وجود، نام گفته‌شده) را در عنوان خود دارند.
+  if (titleWords.length) {
+    if (fullWords.length > titleWords.length) {
+      pool = open.filter(t => hasWords(t, fullWords));
+    }
+    if (!pool.length) {
+      const byTitle = open.filter(t => hasWords(t, titleWords));
+      const both = (act.customerId || custWords.length) ? byTitle.filter(matchesCustomer) : [];
+      pool = both.length ? both : byTitle;
+    }
+  }
+  // ۲) اگر عنوان خاصی گفته نشده بود (مثلاً «کار هستی رو تیک بزن») یا با عنوان پیدا نشد، سراغ مشتری برو.
+  if (!pool.length && (act.customerId || custWords.length)) {
+    const byId = act.customerId ? open.filter(t => Number(t.student_id) === Number(act.customerId)) : [];
+    const byName = custWords.length ? open.filter(t => hasWords(t, custWords)) : [];
+    const combined = [...new Map([...byId, ...byName].map(t => [t.id, t])).values()];
+    pool = titleWords.length ? combined.filter(t => hasWords(t, titleWords)) : combined;
+    if (!pool.length && !titleWords.length) pool = combined;
+  }
+  if (!pool.length && !titleWords.length && !act.customerId && !custWords.length) {
+    pool = open;
   }
   if (targetDate && pool.length) {
     const onDate = pool.filter(t => sched(t) === targetDate);
@@ -992,10 +1008,15 @@ function _tpActFindTodos(act) {
   const rows = pool.slice(0, 40).map(t => {
     const d = sched(t);
     const meta = [sName(t.student_id), d ? DateService.disp(d) : '', t.time ? faDigits(t.time) : ''].filter(Boolean).join(' · ');
-    return { id: t.id, text: (t.title || 'کار بدون عنوان') + (meta ? ` (${meta})` : ''), title: t.title || 'کار بدون عنوان', date: d, time: t.time || '' };
+    return { id: t.id, student_id: t.student_id || null, text: (t.title || 'کار بدون عنوان') + (meta ? ` (${meta})` : ''), title: t.title || 'کار بدون عنوان', date: d, time: t.time || '' };
   });
   act.todo = rows.length === 1 ? { status: 'one', rows } : rows.length > 1 ? { status: 'many', rows } : { status: 'none', rows: [] };
   act.todoId = rows.length === 1 ? rows[0].id : null;
+  // اگر کارِ پیداشده شخصی است و به شاگردی وصل نیست، برچسب شاگرد اشتباه نشان نده.
+  if (rows.length === 1 && !rows[0].student_id) {
+    act.customerId = null;
+    act.customer = { status: 'empty', rows: [] };
+  }
 }
 
 async function _tpActPrepare(turn, body) {
