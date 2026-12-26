@@ -10771,3 +10771,24 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
   .tp-rt-title{flex:1;max-width:none}
   .tp-rt-time{margin-inline-start:auto}
 }
+/* راهنمای هوشمند: کارت پیش‌نمایش دستور */
+.tp-guide-a.is-act{align-self:stretch;max-width:100%;padding:0;border-color:var(--accent2)}
+.tp-act{display:flex;flex-direction:column;gap:10px;padding-block:14px;padding-inline:14px}
+.tp-act h3{margin:0;font-size:15px;font-weight:800;color:var(--text)}
+.tp-act dl{display:flex;flex-direction:column;margin:0}
+.tp-act dl>div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;align-items:start;padding-block:8px;border-block-end:1px solid var(--border)}
+.tp-act dl>div:last-child{border-block-end:0}
+.tp-act dt{font-size:12.5px;line-height:2;color:var(--text2)}
+.tp-act dd{margin:0;min-width:0;font-size:14px;line-height:1.9;color:var(--text);overflow-wrap:anywhere}
+.tp-act dd b{color:var(--text);font-weight:700}
+.tp-act dd small{display:block;font-size:12px;line-height:1.8;color:var(--text2)}
+.tp-act .form-select,.tp-act .form-input{width:100%;min-height:44px;font-size:15px}
+.tp-act-find{display:flex;gap:6px}
+.tp-act-find .btn{flex:0 0 auto;min-height:44px}
+.tp-act-gap{color:var(--amber);font-size:13px}
+.tp-act-warn{margin:0;padding-block:8px;padding-inline:28px 12px;border-radius:10px;background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.35);font-size:13px;line-height:1.9;color:var(--text)}
+.tp-act .tp-guide-note{margin:0}
+.tp-act-btns{display:flex;flex-wrap:wrap;gap:8px}
+.tp-act-btns .btn{min-height:46px;justify-content:center;white-space:normal}
+.tp-act-btns .btn-primary{flex:1 1 240px}
+@media (max-width:640px){.tp-act dl>div{grid-template-columns:86px minmax(0,1fr);gap:8px}.tp-act-btns .btn{flex:1 1 100%}}

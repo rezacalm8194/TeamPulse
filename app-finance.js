@@ -3427,7 +3427,7 @@ async function saveGeneralPayment() {
   if (currentPage === 'dashboard') await renderDashboard();
   // از فروش آمده: همان صفحه‌ای که کاربر فروش را از آن شروع کرده بماند.
   else if (saleFlow && currentPage === 'students' && _studentsTab === 'sessions') await renderSessions(currentStudentAccountSearch());
-  else if (saleFlow && currentPage !== 'payments') await renderPage();
+  else if (currentPage === 'tutorial' || (saleFlow && currentPage !== 'payments')) await renderPage();
   else await renderPayments();
   if (!nextCheque && sendReceipt && workspace === window._activeDBKey) await _openReceiptMessage(studentId, receipt);
 }

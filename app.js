@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9d323676f4';
+const TP_ASSET_V = 'tpb5cd2a4fa6';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp22b06ad201','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp66152f49e2','app-todos.js':'tpc07bf36db9','app.css':'tp6b7900e0af','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp862d9233f8','app-guide.js':'tp4f00a5ddc6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp66152f49e2','app-todos.js':'tpe57628869d','app.css':'tp45ede016ea','i18n-en.js':'tpc82cf65d01','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14136,7 +14136,7 @@ function updatePageTitle() {
     instructions: 'مرکز دانش',
     todolist: 'کارها',
     calendar: 'تقویم',
-    tutorial: 'راهنمای نرم‌افزار',
+    tutorial: 'راهنمای هوشمند',
     admin_panel: '👑 پنل مدیریت',
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
@@ -19932,6 +19932,7 @@ async function saveSessionGeneral() {
   // From the dashboard stay on the dashboard (re-render it so the new
   // session shows up); everywhere else keep the old sessions-page behavior.
   if (currentPage === 'home') { await renderHome(); return; }
+  if (currentPage === 'tutorial') { await renderPage(); return; }
   await renderSessions();
 }
 
@@ -29545,7 +29546,7 @@ const DEFAULT_NAV_ORDER = [
   { page: 'transactions', icon: '📒', label: () => 'تراکنش‌های مالی' },
   { page: 'admin_panel',  icon: '👑', label: () => 'پنل مدیریت' },
   { page: 'settings',     icon: '⚙️', label: () => 'تنظیمات' },
-  { page: 'tutorial',     icon: '🎓', label: () => 'راهنمای نرم‌افزار' },
+  { page: 'tutorial',     icon: '🎓', label: () => 'راهنمای هوشمند' },
 ];
 
 function _normalizeNavOrder(order) {
@@ -43151,7 +43152,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'settings', tab: 'connections', label: 'اتصال گوگل و بله‌پی', icon: '🔌', keys: 'gcal gdrive google bale calendar drive' },
   { page: 'settings', tab: 'personal', label: 'ظاهر و نوتیفیکیشن', icon: '🎨', keys: 'personal theme push voice نوتیف' },
   { page: 'settings', tab: 'data', label: 'پشتیبان و داده', icon: '💾', keys: 'backup data advanced پشتیبان' },
-  { page: 'tutorial', tab: '', label: 'راهنمای نرم‌افزار', icon: '📖', keys: 'آموزش راهنما tutorial' },
+  { page: 'tutorial', tab: '', label: 'راهنمای هوشمند', icon: '📖', keys: 'آموزش راهنما راهنمای نرم‌افزار دستور tutorial' },
 ];
 const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'payment', title: 'پرداخت جدید', subtitle: 'دریافت جدید از مشتری', icon: '💳', keys: 'دریافت' },
