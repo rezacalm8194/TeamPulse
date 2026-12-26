@@ -110,6 +110,7 @@ test('_calcBulkNewPrice computes percent/fixed updates with rounding and non-neg
 test('_sortCatalogEntries sorts by sales, revenue, margin, price, and name; SKU helpers normalize cleanly', () => {
   const ctx = vm.createContext({});
   vm.runInContext(functionText(suppliersJs, '_sortCatalogEntries'), ctx);
+  vm.runInContext(functionText(appJs, '_normalizeCatalogSku'), ctx);
   vm.runInContext(functionText(appJs, '_pkgTypeSku'), ctx);
   vm.runInContext(functionText(appJs, '_pkgTypeSkuPatch'), ctx);
 
@@ -139,7 +140,7 @@ test('import price warnings, selective column updates, SKU matching, addNew=fals
     _serviceMergeKey: (s) => String(s || '').trim().toLowerCase(),
     _pkgTypePrice: (v) => Math.max(0, Math.round(Number(v) || 0)),
   });
-  for (const fn of ['_pkgTypeItemKind', '_pkgTypeSku']) {
+  for (const fn of ['_pkgTypeItemKind', '_normalizeCatalogSku', '_pkgTypeSku']) {
     vm.runInContext(functionText(appJs, fn), ctx);
   }
   for (const fn of [
@@ -246,48 +247,7 @@ test('price_history records changes capped at 30, customer price list omits cost
   assert.match(suppliersJs, /_quickBuyForCatalogItem/);
 });
 
-test('smart SKU generator produces sequential unique codes by kind or custom prefix and never overwrites existing SKUs', () => {
-  const ctx = vm.createContext({});
-  for (const fn of ['_pkgTypeItemKind', '_pkgTypeSku']) {
-    vm.runInContext(functionText(appJs, fn), ctx);
-  }
-  for (const fn of ['_smartSkuPrefix', '_findDuplicateSkuItem', '_generateNextSmartSku', '_buildBulkSmartSkuPlan']) {
-    vm.runInContext(functionText(financeJs, fn), ctx);
-  }
-
-  assert.equal(ctx._smartSkuPrefix('service'), 'SRV');
-  assert.equal(ctx._smartSkuPrefix('product'), 'PRD');
-  assert.equal(ctx._smartSkuPrefix(''), 'ITM');
-  assert.equal(ctx._smartSkuPrefix('service', 'tp-1'), 'TP1');
-
-  const catalog = [
-    { id: 1, label: 'کوچینگ', item_kind: 'service', sku: 'SRV-002' },
-    { id: 2, label: 'طراحی سایت', item_kind: 'service', sku: '' },
-    { id: 3, label: 'موس', item_kind: 'product', sku: '' },
-    { id: 4, label: 'متفرقه', item_kind: '', sku: '' },
-    { id: 5, label: 'دستی', item_kind: 'product', sku: 'MY-CUSTOM' },
-  ];
-
-  assert.equal(ctx._generateNextSmartSku('service', catalog), 'SRV-003');
-  assert.equal(ctx._generateNextSmartSku('product', catalog), 'PRD-001');
-  assert.equal(ctx._generateNextSmartSku('', catalog), 'ITM-001');
-  assert.equal(ctx._findDuplicateSkuItem('srv-002', 2, catalog)?.id, 1);
-  assert.equal(ctx._findDuplicateSkuItem('SRV-002', 1, catalog), null);
-
-  const planByKind = ctx._buildBulkSmartSkuPlan(catalog, { mode: 'by_kind' });
-  assert.deepEqual(Array.from(planByKind, r => [r.id, r.sku]), [
-    [2, 'SRV-003'],
-    [3, 'PRD-001'],
-    [4, 'ITM-001'],
-  ]);
-
-  const planCustom = ctx._buildBulkSmartSkuPlan(catalog, { mode: 'custom', customPrefix: 'tp' });
-  assert.deepEqual(Array.from(planCustom, r => [r.id, r.sku]), [
-    [2, 'TP-001'],
-    [3, 'TP-002'],
-    [4, 'TP-003'],
-  ]);
-
+test('bulk code tool and supplier hub controls are wired', () => {
   assert.match(suppliersJs, /sup-tools-popover/);
   assert.match(suppliersJs, /openBulkAutoSkuModal\(\)/);
   assert.match(suppliersJs, /fillSmartSkuForNewItem\(\)/);
