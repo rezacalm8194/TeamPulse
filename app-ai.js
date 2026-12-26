@@ -3309,6 +3309,90 @@ async function fillChequeFromPhoto(prefix) {
   }
 }
 
+function _tpOpenTracedCheque(dir, id) {
+  closeModal();
+  if (typeof openChequeTraceModal === 'function') openChequeTraceModal(dir, id);
+}
+
+async function traceChequeFromPhoto() {
+  if (typeof _teamPerm === 'function' && !_teamPerm('payments')) {
+    showToast('برای استعلام چک دسترسی نداری.', 'error');
+    return;
+  }
+  const [file] = await _choosePhotos(false, false);
+  if (!file) return;
+  if (!(await _aiConsent())) return;
+  showToast('در حال خواندن عکس چک برای استعلام…', 'info');
+  try {
+    const image = await _shrinkPhoto(file);
+    const result = await _aiJob('/cheque-from-image', { image, currency: _mainCurrency() }, () => true);
+    if (!result.ok) throw new Error(_chequeCaptureError(result.body, result.status));
+    const body = result.body || {};
+    const digits = s => (typeof enDigits === 'function' ? enDigits(String(s || '')) : String(s || '')).replace(/\D/g, '');
+    const sayad = digits(body.sayad_id);
+    const serial = String(body.serial || '').trim();
+    const amount = body.amount_raw && body.amount_unit === 'rial'
+      ? Math.round(Number(body.amount_raw) / 10)
+      : Number(body.amount_raw || body.amount || 0);
+    const due = String(body.due || '').trim();
+    const bank = String(body.bank || '').trim();
+    const canSup = typeof canSeeChequeSuppliers === 'function' && canSeeChequeSuppliers();
+    try {
+      await _ensureCompleteBusinessParts(['students', 'payments', ...(canSup ? ['expenses'] : [])]);
+    } catch (_) {}
+    const pool = [];
+    for (const p of (_db?.payments || [])) {
+      if (p && !p.deleted_at && p.cheque) pool.push({ direction: 'in', id: p.id, cheque: p.cheque, rec: p });
+    }
+    if (canSup) {
+      for (const e of (_db?.expenses || [])) {
+        if (e && !e.deleted_at && e.cheque) pool.push({ direction: 'out', id: e.id, cheque: e.cheque, rec: e });
+      }
+    }
+    let hits = [];
+    if (sayad.length >= 6) {
+      hits = pool.filter(x => digits(x.cheque.sayad_id) && (digits(x.cheque.sayad_id) === sayad || digits(x.cheque.sayad_id).endsWith(sayad) || sayad.endsWith(digits(x.cheque.sayad_id))));
+    }
+    if (!hits.length && serial) {
+      const ns = _tpSearchNormalize(serial).replace(/\s+/g, '');
+      hits = pool.filter(x => _tpSearchNormalize(x.cheque.serial || '').replace(/\s+/g, '') === ns);
+    }
+    if (!hits.length && amount > 0) {
+      hits = pool.filter(x => Math.abs((Number(x.cheque.amount ?? x.rec.amount) || 0) - amount) <= 1 && (!due || String(x.cheque.due || '').trim() === due));
+    }
+    if (hits.length === 1 && typeof openChequeTraceModal === 'function') {
+      openChequeTraceModal(hits[0].direction, hits[0].id);
+      return;
+    }
+    if (hits.length > 1) {
+      const stuMap = new Map((_db?.students || []).map(s => [String(s.id), [s.name, s.lname].filter(Boolean).join(' ').trim()]));
+      const itemsHtml = hits.slice(0, 8).map(h => {
+        const who = h.direction === 'out' ? (stuMap.get(String(h.rec.supplier_id)) || 'تأمین‌کننده') : (stuMap.get(String(h.rec.student_id)) || 'مشتری');
+        const amt = Number(h.cheque.amount ?? h.rec.amount) || 0;
+        return `<div class="detail-row">
+          <span><strong>${escapeHtml(who)}</strong> <small style="color:var(--text3)">${h.direction === 'out' ? 'پرداختی' : 'دریافتی'} · ${escapeHtml(h.cheque.sayad_id || h.cheque.serial || '')}</small></span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_tpOpenTracedCheque('${h.direction}',${Number(h.id)})">${fmt(amt)} · مشاهده مسیر</button>
+        </div>`;
+      }).join('');
+      openModal('🔎 چند چک مشابه پیدا شد', `<div class="detail-section">${itemsHtml}</div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+      return;
+    }
+    const row = (l, v) => v ? `<div class="detail-row"><span>${l}</span><strong>${v}</strong></div>` : '';
+    openModal('🔎 نتیجه استعلام عکس چک', `
+      <p style="margin:0 0 12px;font-size:13px;color:var(--amber);font-weight:600">این چک در سیستم شما ثبت نشده است.</p>
+      <div class="detail-section">
+        ${row('شناسه صیادی', sayad ? `<bdi dir="ltr">${escapeHtml(faDigits(sayad))}</bdi>` : 'خوانده نشد')}
+        ${row('سریال', serial ? `<bdi dir="ltr">${escapeHtml(faDigits(serial))}</bdi>` : '')}
+        ${row('مبلغ', amount > 0 ? `${fmt(amount)} ${escapeHtml(_mainCurrency())}` : '')}
+        ${row('سررسید', due ? escapeHtml(DateService.disp(due)) : '')}
+        ${row('بانک', escapeHtml(bank))}
+      </div>
+    `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  } catch (error) {
+    showToast(error?.message || 'خواندن عکس چک انجام نشد.', 'error');
+  }
+}
+
 async function fillChequeFromVoice(prefix, btn) {
   const fields = document.getElementById(prefix + '-cheque-fields');
   const alive = () => !!fields?.isConnected;

@@ -47,7 +47,7 @@ function actionPrompt(categories) {
     `method در دریافت یکی از: ${RECEIPT_METHODS.join('، ')}. در هزینه یکی از: ${EXPENSE_METHODS.join('، ')}. اگر نگفته null.`,
     categories.length ? `category دقیقاً یکی از: ${categories.join('، ')}؛ اگر هیچ‌کدام نمی‌خورد null.` : 'category را null بگذار.',
     'title کوتاه و بدون تاریخ، ساعت و مبلغ. note توضیح اضافه کاربر است؛ در گزارش جلسه، همه حرف‌های کاربر درباره جلسه با جمله‌های خودش.',
-    'اگر بیش از یک چیز برای ثبت گفته، اولی را برگردان و more را true کن.',
+    'اگر کاربر در یک پیام ۲ یا ۳ دستور مختلف گفت (مثلاً دو کار، یا یک فروش و یک هزینه)، می‌توانی به‌جای یک دستور، آرایه برگردان: {"actions":[{"action":"...","fields":{...}}, ...]} (حداکثر ۳ مورد). اگر بیشتر از ۳ مورد بود ۳ تای اول را برگردان و more را true کن.',
     'حذف، ویرایش، ارسال پیام، پرداخت نقدی به تأمین‌کننده و هر کار دیگر جزو این شکل‌ها نیست؛ برای آن‌ها و برای هر سؤال، جواب راهنما را بده.',
   ].join('\n');
 }
@@ -97,9 +97,7 @@ function readItems(list, discount, text, main) {
     })) };
 }
 
-// null یعنی دستور نیست و باید مثل سؤال راهنما خوانده شود.
-function parseActionReply(reply, text, { currency: main = 'تومان', categories = [] } = {}) {
-  const data = readJson(reply);
+function _parseSingleAction(data, text, { currency: main = 'تومان', categories = [] } = {}) {
   const spec = typeof data?.action === 'string' && Object.hasOwn(ACTIONS, data.action) ? ACTIONS[data.action] : null;
   if (!spec) return null;
   const given = data.fields && typeof data.fields === 'object' && !Array.isArray(data.fields) ? data.fields : {};
@@ -181,6 +179,18 @@ function parseActionReply(reply, text, { currency: main = 'تومان', categori
     missing: spec.required.filter(key => fields[key] == null),
     issues: [...issues],
   };
+}
+
+// null یعنی دستور نیست و باید مثل سؤال راهنما خوانده شود.
+function parseActionReply(reply, text, opts = {}) {
+  const data = readJson(reply);
+  if (Array.isArray(data?.actions) && data.actions.length) {
+    const list = data.actions.slice(0, 3).map(item => _parseSingleAction(item, text, opts)).filter(Boolean);
+    if (!list.length) return null;
+    if (list.length === 1) return list[0];
+    return { kind: 'actions', actions: list };
+  }
+  return _parseSingleAction(data, text, opts);
 }
 
 module.exports = { ACTIONS, actionPrompt, isHowTo, parseActionReply };

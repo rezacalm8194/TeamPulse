@@ -767,6 +767,7 @@ async function renderChequeQueue() {
           <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ ${t('چک دریافتی', 'Incoming cheque')}</button>
           ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${t('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm cheque-capture-btn" data-ai-cheque onclick="openChequeCapture()">${_aiChequeLabel()}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-ai-cheque onclick="traceChequeFromPhoto()">🔎 ${t('استعلام با عکس چک', 'Trace by photo')}</button>
           ${_teamCanSeeFinanceAmounts() ? `<button type="button" class="btn btn-ghost btn-sm cheque-advisor-btn" data-ai-text${_aiTextHidden()} onclick="openChequeAdvisor()">✨ ${t('تحلیل هوشمند', 'Smart analysis')}</button>` : ''}
         </div>
       </header>
