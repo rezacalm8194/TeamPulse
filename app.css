@@ -10057,6 +10057,22 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .af-user-pill { margin-block-start: .6rem; padding-block: .45rem; padding-inline: .75rem; border-radius: 9px; background: rgba(124, 106, 247, .1); border: 1px solid rgba(124, 106, 247, .28); font-size: .78rem; color: var(--text); }
 .af-user-pill[hidden] { display: none !important; }
 .cheque-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.15rem; block-size: 1.15rem; padding-inline: .3rem; margin-inline-start: .25rem; border-radius: 999px; background: var(--red); color: #fff; font-size: .68rem; font-weight: 700; line-height: 1; }
+
+/* Wallet USDT TRC20 topup */
+.wallet-usdt-card { border: 1px solid rgba(59, 130, 246, .28); background: rgba(59, 130, 246, .06); border-radius: 12px; padding-block: .65rem; padding-inline: .85rem; margin-block-end: .85rem; }
+.wallet-usdt-card[hidden] { display: none !important; }
+.wallet-usdt-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; cursor: pointer; font-size: .82rem; font-weight: 700; color: var(--text); list-style: none; }
+.wallet-usdt-head::-webkit-details-marker { display: none; }
+.wallet-usdt-badge { font-size: .7rem; padding-block: .12rem; padding-inline: .5rem; border-radius: 999px; background: rgba(59, 130, 246, .16); color: var(--blue); font-weight: 700; }
+.wallet-usdt-body { margin-block-start: .7rem; }
+.wallet-usdt-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-end: .55rem; }
+.wallet-usdt-row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-block-end: .6rem; }
+.wallet-usdt-row .form-input { flex: 1 1 150px; }
+.wallet-usdt-equiv { font-size: .78rem; font-weight: 700; color: var(--green); white-space: nowrap; }
+.wallet-usdt-addr-box { background: var(--bg3); border: 1px solid var(--border); border-radius: 9px; padding-block: .55rem; padding-inline: .7rem; }
+.wallet-usdt-addr-lbl { font-size: .72rem; color: var(--text3); margin-block-end: .3rem; }
+.wallet-usdt-addr { font-family: monospace; font-size: .78rem; color: var(--accent2); text-align: center; word-break: break-all; font-weight: 700; }
+.wallet-usdt-warn { font-size: .72rem; color: var(--amber); margin-block-start: .5rem; line-height: 1.7; }
 .crm-send-grid .is-desktop-muted { opacity: .62; }
 .crm-send-grid .is-sent::after, .crm-receipt-card-bar .is-sent::after { content: ' ✓'; color: var(--green, #3ecf8e); font-weight: 700; }
 .crm-send-wa.is-sent::after { color: #fff; }

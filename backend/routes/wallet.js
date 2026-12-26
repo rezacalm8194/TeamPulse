@@ -6,7 +6,9 @@ const baleCore = require('../utils/balePayCore');
 const { decryptSecret } = require('../utils/secretBox');
 
 const MIN_CHARGE_AMOUNT = 10000;
-const MAX_CHARGE_AMOUNT = 10000000;
+const MAX_CHARGE_AMOUNT = 50000000;
+const DEFAULT_USDT_TRC20_ADDRESS = 'TRfuAL2iV3i6ahndZfMUF7JeiEk21TcRfS';
+const DEFAULT_USD_RATE_TOMAN = 90000;
 
 function ensureWalletTables() {
   db.prepare(`
@@ -168,11 +170,15 @@ router.get('/', auth, (req, res) => {
     `).all(req.user.id);
 
     const creds = getPlatformBaleCreds();
+    const adminCfg = getAdminSettings();
+    const usdtAddr = String(adminCfg.usdt_trc20_address ?? DEFAULT_USDT_TRC20_ADDRESS).trim();
+    const usdRate = Math.max(1000, Number(adminCfg.usd_rate_toman || DEFAULT_USD_RATE_TOMAN));
     res.json({
       balance: wallet.balance || 0,
       daily_cost: wallet.daily_cost || 1000,
       transactions,
       bale_pay: { enabled: !!creds.bot_token, test_mode: creds.test_mode },
+      usdt_pay: { enabled: !!usdtAddr, address: usdtAddr, network: 'TRC20', usd_rate: usdRate },
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
