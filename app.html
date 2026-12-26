@@ -16,13 +16,13 @@
   <link rel="apple-touch-icon" href="/app-icon-192-v3.png?v=3">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
   <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2?v=tp402" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/app.css?v=tp227cfc38f9" as="style">
+  <link rel="preload" href="/app.css?v=tpd46a7cdffd" as="style">
     <link rel="preload" href="/tp-inline-bind.js?v=tpe43527fa51" as="script">
-  <link rel="preload" href="/app.js?v=tp1842c1e493" as="script">
-  <link rel="stylesheet" href="/app.css?v=tp227cfc38f9">
+  <link rel="preload" href="/app.js?v=tpfe83fbd551" as="script">
+  <link rel="stylesheet" href="/app.css?v=tpd46a7cdffd">
   <script src="/tp-inline-bind.js?v=tpe43527fa51" defer></script>
   <script src="/app-allocations.js?v=tp420b2c0ee1" defer></script>
-  <script src="/app.js?v=tp1842c1e493" defer></script>
+  <script src="/app.js?v=tpfe83fbd551" defer></script>
 
 </head>
 <body>
@@ -34,6 +34,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
       <button class="sidebar-close-btn" data-tp-onclick="closeSidebar()" title="بستن منو">✕</button>
+      <button type="button" id="sidebar-theme-btn" class="sidebar-theme-btn" data-tp-onclick="cycleThemeMode()" title="پوسته: خودکار (سیستم) — کلیک برای تغییر" aria-label="تغییر پوسته (تیره، روشن یا سیستم)"><span id="sidebar-theme-icon" class="topbar-theme-icon" aria-hidden="true"></span></button>
       <img src="logo.png" id="logo-icon" style="width:40px;height:40px;border-radius:10px;flex-shrink:0;object-fit:cover" alt="TeamPulse">
       <div><h1 id="app-title">TeamPulse</h1><p id="app-subtitle">مدیریت مشتریان</p></div>
     </div>
@@ -77,7 +78,6 @@
     <div class="sidebar-bottom">
       <button id="admin-panel-btn" class="btn-sidebar sidebar-admin-btn" data-tp-onclick="_tpOpenAdminPanel()" style="display:none;width:100%;padding:8px;font-size:12.5px;text-align:center">👑 پنل مدیریت</button>
       <div id="admin-panel-divider" class="sidebar-divider" style="display:none"></div>
-      <button type="button" class="btn-sidebar btn-sidebar-muted sidebar-mobile-theme-btn" data-tp-onclick="cycleThemeMode()" style="width:100%;padding:7px 8px;font-size:12px;text-align:center">🌓 تغییر پوسته (تیره / روشن)</button>
       <div class="sidebar-data-actions" style="display:flex;gap:6px">
         <button class="btn-sidebar btn-sidebar-muted" data-tp-onclick="_tpAuthThenBackup()" style="flex:1;padding:6px 8px;text-align:center">💾 پشتیبان</button>
         <button class="btn-sidebar btn-sidebar-muted" data-tp-onclick="_tpAuthThenImport()" style="flex:1;padding:6px 8px;text-align:center">📂 درون‌ریزی اطلاعات</button>
