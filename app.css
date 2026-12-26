@@ -2757,12 +2757,19 @@ input[type="date"]::-webkit-datetime-edit {
 }
 
 .sessions-board {
-  display: flex; gap: 12px; overflow-x: auto; align-items: flex-start;
+  --board-bleed: 20px;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  align-items: flex-start;
+  margin-inline: calc(var(--board-bleed) * -1);
+  padding-inline: var(--board-bleed);
   padding-bottom: 10px;
+  scroll-padding-inline: var(--board-bleed);
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  contain: paint;
   min-width: 0;
-  max-width: 100%;
 }
 .session-column {
   flex: 0 0 270px;
@@ -2770,7 +2777,8 @@ input[type="date"]::-webkit-datetime-edit {
   border: 1px solid var(--border);
   border-radius: 12px;
   display: flex; flex-direction: column;
-  max-height: calc(var(--app-vh, 100dvh) - 230px);
+  max-height: calc(var(--app-vh, 100dvh) - 255px);
+  scroll-snap-align: start;
 }
 .session-column-header {
   padding: 12px 14px;
@@ -4091,7 +4099,7 @@ body.light mark { background: rgba(251,191,36,.5); }
   .ses-meta-body .meta-change-link{ font-size:10px; padding:2px 3px; }
 
   /* Sessions board */
-  .sessions-board{gap:10px;padding:4px 0}
+  .sessions-board{--board-bleed:10px;gap:10px;padding-block:4px 10px}
   .session-column{min-width:240px}
 
   /* Dashboard */
@@ -4782,6 +4790,7 @@ body.instr-select-mode ._ifcard.instr-selected {
 /* ── Mobile (≤480px) ──────────────────────────────── */
 @media(max-width:480px){
   .content{padding:8px}
+  .sessions-board{--board-bleed:8px}
   .stat-value{font-size:14px!important}
   .page-title{font-size:12.5px;max-width:170px}
 
@@ -4817,6 +4826,7 @@ body.instr-select-mode ._ifcard.instr-selected {
 /* ── Desktop (≥1024px) ────────────────────────────── */
 @media(min-width:1024px){
   .content{padding:20px 24px;width:100%}
+  .sessions-board{--board-bleed:24px}
   .stats-row{grid-template-columns:repeat(4,1fr)}
 }
 @media(min-width:1180px){
