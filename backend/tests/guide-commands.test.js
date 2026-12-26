@@ -43,8 +43,10 @@ const COMMANDS = {
     { customer_name: 'مریم', date_jalali: 'امروز', title: 'بودجه', note: 'درباره بودجه حرف زدیم' }],
 };
 
+// سه دستور فاز ۲ در guide-queries.test.js سنجیده می‌شوند.
+const LATER = ['record_cheque', 'create_invoice', 'record_supplier_buy'];
 test('each of the five commands comes back as a structured action', async t => {
-  assert.deepEqual(Object.keys(COMMANDS).sort(), Object.keys(ACTIONS).sort());
+  assert.deepEqual([...Object.keys(COMMANDS), ...LATER].sort(), Object.keys(ACTIONS).sort());
   for (const [action, [text, fields, expected]] of Object.entries(COMMANDS)) {
     const { ai } = service(t, { action, fields, more: false });
     const out = await guideChat(ai, USER, body(text, { categories: ['حمل‌ونقل'] }));

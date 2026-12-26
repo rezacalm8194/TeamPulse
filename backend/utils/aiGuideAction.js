@@ -4,21 +4,26 @@
 // مبلغ دوباره از متن کاربر خوانده می‌شود، و نام و تاریخی که در متن نباشد کنار می‌رود. اینجا چیزی ثبت نمی‌شود.
 
 const { readJson, toman } = require('./aiExpenseVoice');
+const { parseVoiceReply } = require('./aiInvoiceVoice');
 const { normalize, spokenNumbers } = require('./spokenNumbers');
 
 const RECEIPT_METHODS = ['کارت‌به‌کارت', 'کارت‌خوان', 'نقدی', 'چک', 'سایر'];
 const EXPENSE_METHODS = ['کارت', 'انتقال بانکی', 'نقدی', 'چک', 'کیف پول', 'سایر'];
 
-// quote: باید عیناً در متن کاربر باشد · text: مدل می‌تواند کوتاهش کند · money: از متن خوانده می‌شود
+// quote: باید عیناً در متن کاربر باشد · text: مدل می‌تواند کوتاهش کند · money و count: از متن خوانده می‌شود · sayad: ۱۶ رقم متن کاربر
 const ACTIONS = {
   record_payment: { fields: { customer_name: 'quote', amount: 'money', date_jalali: 'quote', method: RECEIPT_METHODS, note: 'text' }, required: ['customer_name', 'amount'] },
   record_sale: { fields: { customer_name: 'quote', item_name: 'quote', total_amount: 'money', initial_payment: 'money', date_jalali: 'quote', due_date: 'quote', note: 'text' }, required: ['customer_name', 'item_name', 'total_amount'] },
   record_expense: { fields: { title: 'text', amount: 'money', category: 'category', date_jalali: 'quote', method: EXPENSE_METHODS }, required: ['title', 'amount'] },
   create_todo: { fields: { title: 'text', date_jalali: 'quote', time: 'quote', customer_name: 'quote', note: 'text' }, required: ['title'] },
   create_session: { fields: { customer_name: 'quote', date_jalali: 'quote', title: 'text', note: 'text' }, required: ['customer_name', 'note'] },
+  record_cheque: { fields: { direction: ['incoming', 'outgoing'], party_name: 'quote', amount: 'money', due_date: 'quote', bank: 'quote', sayad_id: 'sayad', note: 'text' }, required: ['party_name', 'amount', 'due_date'] },
+  create_invoice: { fields: { customer_name: 'quote', items: 'items', date_jalali: 'quote', due_date: 'quote', discount: 'discount', note: 'text' }, required: ['customer_name', 'items'] },
+  record_supplier_buy: { fields: { supplier_name: 'quote', item_name: 'quote', qty: 'count', unit_price: 'money', total_amount: 'money', date_jalali: 'quote', note: 'text' }, required: ['supplier_name', 'item_name', 'qty', 'unit_price'] },
 };
 
-const shape = name => `{"action":"${name}","fields":{${Object.keys(ACTIONS[name].fields).map(key => `"${key}":null`).join(',')}},"more":false}`;
+const ITEMS_SHAPE = '[{"name":"","qty":null,"unit_price":null,"total":null}]';
+const shape = name => `{"action":"${name}","fields":{${Object.keys(ACTIONS[name].fields).map(key => `"${key}":${key === 'items' ? ITEMS_SHAPE : 'null'}`).join(',')}},"more":false}`;
 
 function actionPrompt(categories) {
   return [
@@ -28,20 +33,29 @@ function actionPrompt(categories) {
     `- پولی که کاربر برای کسب‌وکار خرج کرده: ${shape('record_expense')}`,
     `- کار، قرار، تماس، یادآوری یا جلسه‌ای که قرار است انجام شود: ${shape('create_todo')}`,
     `- گزارش جلسه یا گفتگویی که با مشتری انجام شده: ${shape('create_session')}`,
+    `- چکی که گرفته یا داده: ${shape('record_cheque')}`,
+    `- فاکتور، یا فروش بیش از یک کالا به یک مشتری: ${shape('create_invoice')}`,
+    `- جنسی که کاربر از تأمین‌کننده خریده: ${shape('record_supplier_buy')}`,
     'مبلغ، تاریخ، ساعت، نام مشتری و نام کالا را عین کلمه‌های خود کاربر بنویس (مبلغ همراه واحد پولش، ساعت همراه کلمه «ساعت»)؛ حساب و تبدیل نکن. چیزی که نگفته null بماند و حدس نزن.',
-    'customer_name فقط نام است، بدون «به»، «از» و «برای».',
+    'customer_name، party_name و supplier_name فقط نام است، بدون «به»، «از» و «برای».',
+    'direction: چکی که از کسی گرفته incoming، چک پرداختی یا چکی که به کسی داده outgoing. due_date در چک همان سررسید است. sayad_id فقط شناسه ۱۶ رقمی صیاد.',
+    'items: هر کالا یک عضو، به همان ترتیب. name بدون تعداد و قیمت. qty و unit_price و total عین عبارت کاربر؛ unit_price قیمت یک واحد و total جمع همان ردیف است. discount تخفیف کل فاکتور.',
+    'در خرید، qty تعداد، unit_price قیمت یک واحد («دونه»، «هر کدام») و total_amount جمع خرید است؛ هر کدام را نگفته null.',
     'initial_payment فقط پولی است که همان موقع فروش گرفته شده؛ اگر گفته همه را داده، بنویس «کامل».',
     `method در دریافت یکی از: ${RECEIPT_METHODS.join('، ')}. در هزینه یکی از: ${EXPENSE_METHODS.join('، ')}. اگر نگفته null.`,
     categories.length ? `category دقیقاً یکی از: ${categories.join('، ')}؛ اگر هیچ‌کدام نمی‌خورد null.` : 'category را null بگذار.',
     'title کوتاه و بدون تاریخ، ساعت و مبلغ. note توضیح اضافه کاربر است؛ در گزارش جلسه، همه حرف‌های کاربر درباره جلسه با جمله‌های خودش.',
     'اگر بیش از یک چیز برای ثبت گفته، اولی را برگردان و more را true کن.',
-    'حذف، ویرایش، ارسال پیام، پرداخت به تأمین‌کننده و هر کار دیگر جزو این شکل‌ها نیست؛ برای آن‌ها و برای هر سؤال، جواب راهنما را بده.',
+    'حذف، ویرایش، ارسال پیام، پرداخت نقدی به تأمین‌کننده و هر کار دیگر جزو این شکل‌ها نیست؛ برای آن‌ها و برای هر سؤال، جواب راهنما را بده.',
   ].join('\n');
 }
 
 // سؤال روشنِ «چطور…؟» اصلاً به بخش دستور نمی‌رسد و رفتار راهنما همان قبلی می‌ماند.
-const HOW_TO = /^(?:\S+\s+){0,3}?(?:چطور|چطوری|چجوری|چه جوری|چگونه|از کجا|کجا|کجاست|کجاس|چیست|چیه|راهنمایی)(?=\s|[؟?.!،]|$)/;
-const isHowTo = text => HOW_TO.test(normalize(text));
+// «وضعیت حساب رضا چیه؟» سؤال از داده است؛ پس «چیه» به‌تنهایی اینجا نیست.
+const HOW_TO = /^(?:\S+\s+){0,3}?(?:چطور|چطوری|چجوری|چه جوری|چگونه|از کجا|کجا|کجاست|کجاس|راهنمایی)(?=\s|[؟?.!،]|$)(?!\s+(?:بود|بوده|است|هست|پیش رفت|گذشت)(?=\s|[؟?.!،]|$))/;
+// «بدهکارترین مشتری‌ها رو از کجا ببینم؟»: پرسش آخر جمله و از زبان خود کاربر است.
+const HOW_TO_END = /(?:^|\s)(?:چطور|چطوری|چجوری|چه جوری|چگونه|کجا)\s+(?:\S+\s+){0,3}\S*م\s*[؟?.!]*$/;
+const isHowTo = text => HOW_TO.test(normalize(text)) || HOW_TO_END.test(normalize(text));
 
 const clean = (value, max) => (typeof value === 'string' || typeof value === 'number'
   ? String(value).replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, max).trim() : '');
@@ -50,13 +64,35 @@ const squeeze = text => normalize(text).replace(/[\s\u200c]+/g, '');
 function readMoney(raw, spans, main) {
   const own = spokenNumbers(raw).filter(span => !span.split);
   const wanted = own.length === 1 ? own[0].value : 0;
-  const match = wanted > 0 ? spans.find(span => !span.percent && Math.abs(span.value - wanted) < 1e-6 * Math.max(1, wanted)) : null;
+  const match = wanted > 0 ? spans.find(span => !span.percent && Math.abs(span.value - wanted) < 1e-9 * Math.max(1, wanted)) : null;
   if (!match) return null;
   const rial = match.currency === 'ریال';
   const currency = rial ? 'تومان' : match.currency || main;
   const read = !rial && currency === 'تومان' ? toman(match) : { value: match.value, guessed: false };
   const value = Math.round(rial ? match.value / 10 : read.value);
   return value > 0 && Number.isSafeInteger(value) ? { value, currency, rial, guessed: read.guessed } : null;
+}
+
+function readCount(raw, spans) {
+  const own = spokenNumbers(raw).filter(span => !span.split);
+  const match = own.length === 1 && own[0].value > 0 && own[0].value <= 1e6 ? spans.find(span => span.value === own[0].value && !span.currency && !span.percent) : null;
+  return match ? match.value : null;
+}
+// چند قلم فاکتور: همان خواننده «فاکتور با صدا»؛ عددها دوباره از متن کاربر خوانده می‌شوند.
+function readItems(list, discount, text, main) {
+  const lines = (Array.isArray(list) ? list : []).filter(row => row && typeof row === 'object')
+    .map(row => ({ name: row.name, quantity: row.qty == null ? null : String(row.qty), unit_price: row.unit_price == null ? null : String(row.unit_price), total: row.total == null ? null : String(row.total) }));
+  let parsed;
+  try { parsed = parseVoiceReply(JSON.stringify({ lines, discount: discount == null ? null : String(discount) }), text, main); }
+  catch (error) { if (error.code !== 'no_voice_lines') throw error; return { items: [], discount: null, issues: [] }; }
+  const issues = [...parsed.issues.map(code => (code === 'discount' ? 'unclear_discount' : code)), ...parsed.lines.flatMap(line => line.issues.filter(code => code === 'price_scaled'))];
+  if (lines.length && main === 'تومان' && spokenNumbers(text).some(span => span.currency === 'ریال')) issues.push('rial_converted');
+  return { discount: parsed.discount, issues,
+    items: parsed.lines.filter(line => line.name && !line.issues.includes('name_changed')).map(line => ({
+      name: line.name, qty: line.quantity, unit_price: line.unit_price,
+      // «گفته نشده» با «روشن نبود» فرق دارد: اولی را قیمت فهرست پر می‌کند، دومی را فقط کاربر.
+      unclear: [...(line.quantity === null && lines.some(row => row.name === line.name && row.quantity) ? ['qty'] : []), ...(line.unit_price === null && !line.priceMissing ? ['unit_price'] : [])],
+    })) };
 }
 
 // null یعنی دستور نیست و باید مثل سؤال راهنما خوانده شود.
@@ -72,6 +108,13 @@ function parseActionReply(reply, text, { currency: main = 'تومان', categori
   const money = {};
   for (const [key, kind] of Object.entries(spec.fields)) {
     fields[key] = null;
+    if (kind === 'items' || kind === 'discount') continue;
+    if (kind === 'sayad') {
+      const digits = normalize(given[key] ?? '').replace(/[\s-]/g, '');
+      if (/^\d{16}$/.test(digits) && source.replace(/-/g, '').includes(digits)) fields[key] = digits;
+      else if (digits) issues.add('unclear_sayad_id');
+      continue;
+    }
     const raw = clean(given[key], kind === 'text' ? (key === 'note' ? 1500 : 200) : 80);
     if (Array.isArray(kind)) fields[key] = kind.includes(raw) ? raw : null;
     else if (kind === 'category') fields[key] = categories.includes(raw) ? raw : null;
@@ -79,12 +122,31 @@ function parseActionReply(reply, text, { currency: main = 'تومان', categori
     else if (kind === 'quote' && raw) {
       if (source.includes(squeeze(raw))) fields[key] = raw;
       else issues.add('unclear_' + key);
+    } else if (kind === 'count' && raw) {
+      if ((fields[key] = readCount(raw, spans)) === null) issues.add('unclear_' + key);
     } else if (kind === 'money' && raw) {
       if (key === 'initial_payment' && /^(کامل|همه|تمام)/.test(normalize(raw))) money[key] = 'all';
       else if (!(money[key] = readMoney(raw, spans, main))) issues.add('unclear_' + key);
     }
   }
-  const mainKey = spec.fields.total_amount ? 'total_amount' : spec.fields.amount ? 'amount' : '';
+  if (spec.fields.items) {
+    const read = readItems(given.items, given.discount, text, main);
+    Object.assign(fields, { items: read.items.length ? read.items : null, discount: read.discount || null });
+    read.issues.forEach(code => issues.add(code));
+  }
+  if (data.action === 'record_cheque' && !fields.direction) fields.direction = 'incoming';
+  if (data.action === 'record_supplier_buy') {
+    const { unit_price: unit, total_amount: sum } = money;
+    for (const part of [unit, sum]) {
+      if (part?.rial) issues.add('rial_converted');
+      if (part?.guessed) issues.add('price_scaled');
+    }
+    fields.total_amount = sum ? sum.value : null;
+    fields.unit_price = unit ? unit.value : sum && fields.qty && Number.isInteger(sum.value / fields.qty) ? sum.value / fields.qty : null;
+    if (unit && sum && fields.qty && Math.abs(unit.value * fields.qty - sum.value) > 1) issues.add('total_mismatch');
+    money.total_amount = sum || unit;
+  }
+  const mainKey = data.action === 'record_supplier_buy' ? '' : spec.fields.total_amount ? 'total_amount' : spec.fields.amount ? 'amount' : '';
   if (mainKey) {
     // مدل مبلغ را جا انداخته ولی در متن فقط یک مبلغ روشن هست.
     const sums = spans.filter(span => !span.split && !span.percent && !span.counted && (span.currency || span.scaled));
@@ -112,7 +174,7 @@ function parseActionReply(reply, text, { currency: main = 'تومان', categori
   if (/\[(?:شماره|ایمیل)\]/.test(text)) issues.add('masked');
   return {
     kind: 'action', action: data.action, fields,
-    currency: (mainKey && money[mainKey]?.currency) || main,
+    currency: money[mainKey || 'total_amount']?.currency || main,
     missing: spec.required.filter(key => fields[key] == null),
     issues: [...issues],
   };

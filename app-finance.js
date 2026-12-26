@@ -3474,22 +3474,24 @@ function salesRecordButtonsHtml() {
 
 // Sales and receipts of the current month and what customers owe now. Each figure is worked out
 // the way its own list does it, so tapping one opens a list with the same total.
-function salesSummaryFigures() {
+// has: بازه دلخواه (گزارش «راهنمای هوشمند»)؛ بدون آن، همین ماه. rows تعداد ردیف‌هایی است که در جمع آمده‌اند.
+function salesSummaryFigures(has = null) {
   const month = DateService.currentMonth();
-  const inMonth = date => {
+  const inMonth = has || (date => {
     const at = DateService.monthOf(date || '');
     return !!at && at.y === month.y && at.m === month.m;
-  };
-  const figures = { sales: new Map(), receipts: new Map(), debt: new Map() };
+  });
+  const figures = { sales: new Map(), receipts: new Map(), debt: new Map(), rows: { sales: 0, receipts: 0 } };
   const add = (map, currency, amount) => {
     const key = _moneyCurrency(currency);
     if (amount) map.set(key, (map.get(key) || 0) + amount);
   };
   for (const row of _db.packages || []) {
-    if (inMonth(row.start_date)) add(figures.sales, row.currency, (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0));
+    const total = (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
+    if (total && inMonth(row.start_date)) { add(figures.sales, row.currency, total); figures.rows.sales++; }
   }
   for (const row of _db.payments || []) {
-    if (_receiptState(row) === 'settled' && inMonth(row.date_jalali)) add(figures.receipts, row.currency, Number(row.amount) || 0);
+    if (Number(row.amount) && _receiptState(row) === 'settled' && inMonth(row.date_jalali)) { add(figures.receipts, row.currency, Number(row.amount)); figures.rows.receipts++; }
   }
   for (const customer of _studentsForFinance()) {
     for (const { currency, balance } of [{ currency: _mainCurrency(), balance: customer.balance }, ...(customer.fxBooks || [])]) {
