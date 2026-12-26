@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpf43d0e86a1';
+const TP_ASSET_V = 'tp64744ccc54';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpa344e976d0','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpb30dac2dce','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -21729,12 +21729,15 @@ async function renderSettings() {
   <div class="settings-pane ${_settingsActiveTab==='personal'?'active':''}" id="pane-personal">
     <div class="detail-section">
       <h3>🎨 ظاهر</h3>
-      <div class="theme-toggle" style="padding:2px 0">
-        <span id="theme-label">حالت تیره</span>
-        <div class="toggle-wrap" onclick="toggleTheme()">
-          <div class="toggle-btn" id="theme-btn"><div class="toggle-thumb"></div></div>
+      <div class="theme-toggle" style="padding:2px 0;flex-wrap:wrap;gap:10px">
+        <span id="theme-label">خودکار (سیستم)</span>
+        <div class="tp-theme-seg" role="radiogroup" aria-label="حالت پوسته">
+          <button type="button" class="tp-theme-seg-btn" data-theme-mode="system" onclick="setThemeMode('system')" role="radio" aria-checked="false">💻 سیستم</button>
+          <button type="button" class="tp-theme-seg-btn" data-theme-mode="light" onclick="setThemeMode('light')" role="radio" aria-checked="false">☀️ روشن</button>
+          <button type="button" class="tp-theme-seg-btn" data-theme-mode="dark" onclick="setThemeMode('dark')" role="radio" aria-checked="false">🌙 تیره</button>
         </div>
       </div>
+      <p id="theme-mode-hint" class="tp-theme-hint"></p>
     </div>
 
     <div class="detail-section" id="bn-nav-settings">
@@ -21792,11 +21795,42 @@ async function renderSettings() {
 }
 
 function _syncThemeToggleUI() {
+  const mode = typeof getThemeMode === 'function' ? getThemeMode() : (isDark ? 'dark' : 'light');
+  const labelText = mode === 'system' ? 'خودکار (سیستم)' : (mode === 'light' ? 'حالت روشن' : 'حالت تیره');
   const btn = document.getElementById('theme-btn');
+  if (btn) btn.classList.toggle('on', isDark);
   const lbl = document.getElementById('theme-label');
-  if (!btn) return;
-  btn.classList.toggle('on', isDark);
-  if (lbl) lbl.textContent = isDark ? 'حالت تیره' : 'حالت روشن';
+  if (lbl) lbl.textContent = labelText;
+  const hint = document.getElementById('theme-mode-hint');
+  if (hint) {
+    hint.textContent = mode === 'system'
+      ? `هماهنگ با تنظیم دستگاه شما (الان ${isDark ? 'تیره' : 'روشن'})`
+      : '';
+  }
+  if (typeof document.querySelectorAll === 'function') {
+    document.querySelectorAll('.tp-theme-seg-btn[data-theme-mode]').forEach(el => {
+      const active = el.getAttribute('data-theme-mode') === mode;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+  const topBtn = document.getElementById('topbar-theme-btn');
+  const topIcon = document.getElementById('topbar-theme-icon');
+  if (topBtn) {
+    topBtn.setAttribute('data-mode', mode);
+    const tip = `پوسته: ${labelText} — کلیک برای تغییر`;
+    topBtn.setAttribute('title', tip);
+    topBtn.setAttribute('aria-label', tip);
+  }
+  if (topIcon) {
+    if (mode === 'system') {
+      topIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" stroke="none"/></svg>';
+    } else if (mode === 'light') {
+      topIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>';
+    } else {
+      topIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
+    }
+  }
 }
 
 function initPkgTypesDragDrop() {
@@ -40904,11 +40938,14 @@ async function importBackup() {
   }
 }
 
-// Theme persistence. An explicit choice (settings toggle) is remembered;
-// until the user makes one, follow the device's light/dark setting live.
+// Theme persistence. An explicit choice ('light' | 'dark') is remembered;
+// 'system' (or unset) follows the device's light/dark setting live.
 (()=>{
-  const saved = localStorage.getItem('coaching_theme');
   const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  const getThemeMode = () => {
+    const raw = localStorage.getItem('coaching_theme');
+    return raw === 'light' || raw === 'dark' ? raw : 'system';
+  };
   const applyTheme = light => {
     // Keep toggleTheme's state in sync (it flips isDark); previously a saved
     // light theme left isDark=true, so the first toggle click did nothing.
@@ -40916,13 +40953,45 @@ async function importBackup() {
     document.body.classList.toggle('light', light);
     document.getElementById('theme-btn')?.classList.toggle('on', !light);
     const lbl = document.getElementById('theme-label');
-    if (lbl) lbl.textContent = light ? 'حالت روشن' : 'حالت تیره';
+    const mode = getThemeMode();
+    if (lbl) lbl.textContent = mode === 'system' ? 'خودکار (سیستم)' : (light ? 'حالت روشن' : 'حالت تیره');
+    if (typeof _syncThemeToggleUI === 'function') _syncThemeToggleUI();
   };
-  applyTheme(saved === 'light' || saved === 'dark' ? saved === 'light' : !!mq?.matches);
+  const applyCurrentMode = () => {
+    const mode = getThemeMode();
+    applyTheme(mode === 'system' ? !!mq?.matches : mode === 'light');
+  };
+  const setThemeMode = (mode, { notify = false } = {}) => {
+    const normalized = mode === 'light' || mode === 'dark' ? mode : 'system';
+    if (normalized === 'system') {
+      if (typeof localStorage.removeItem === 'function') localStorage.removeItem('coaching_theme');
+      else localStorage.setItem('coaching_theme', 'system');
+    } else {
+      localStorage.setItem('coaching_theme', normalized);
+    }
+    applyCurrentMode();
+    if (notify && typeof showToast === 'function') {
+      const msg = normalized === 'system'
+        ? `پوسته: خودکار (سیستم — ${isDark ? 'تیره' : 'روشن'})`
+        : (normalized === 'light' ? 'پوسته: حالت روشن' : 'پوسته: حالت تیره');
+      showToast(msg, 'info');
+    }
+  };
+  const cycleThemeMode = () => {
+    const mode = getThemeMode();
+    const sysLight = !!mq?.matches;
+    const next = mode === 'system'
+      ? (sysLight ? 'dark' : 'light')
+      : (mode === 'light' ? (sysLight ? 'system' : 'dark') : (sysLight ? 'light' : 'system'));
+    setThemeMode(next, { notify: next === 'system' });
+  };
+  window.getThemeMode = getThemeMode;
+  window.setThemeMode = setThemeMode;
+  window.cycleThemeMode = cycleThemeMode;
+  applyCurrentMode();
   if (mq) {
     const follow = e => {
-      const choice = localStorage.getItem('coaching_theme');
-      if (choice !== 'light' && choice !== 'dark') applyTheme(!!e.matches);
+      if (getThemeMode() === 'system') applyTheme(!!e.matches);
     };
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', follow);
     else if (typeof mq.addListener === 'function') mq.addListener(follow);
@@ -40930,7 +40999,8 @@ async function importBackup() {
   const origToggle = toggleTheme;
   window.toggleTheme = function() {
     origToggle();
-    localStorage.setItem('coaching_theme', document.body.classList.contains('light')?'light':'dark');
+    localStorage.setItem('coaching_theme', document.body.classList.contains('light') ? 'light' : 'dark');
+    if (typeof _syncThemeToggleUI === 'function') _syncThemeToggleUI();
   };
 })();
 
