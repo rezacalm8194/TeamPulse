@@ -9936,6 +9936,8 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .finance-import table { border-collapse: collapse; inline-size: 100%; }
 .finance-import th, .finance-import td { padding-block: .35rem; padding-inline: .5rem; text-align: start; border-block-end: 1px solid var(--border); }
 .finance-import table .form-input { min-inline-size: 6rem; }
+.finance-import table [data-handed] { min-inline-size: 8.5rem; }
+.finance-import-group th { background: var(--bg3); color: var(--text); font-size: .8rem; line-height: 1.7; }
 .finance-import [aria-pressed="true"] { border-color: var(--primary); }
 .finance-import [data-total], .finance-import-status { padding-block: .5rem; padding-inline: .5rem; }
 .finance-import [data-status]:empty { display: none; }
