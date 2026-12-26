@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp5d478bcffb';
+const TP_ASSET_V = 'tp0dc3426e03';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp854ab55fcd','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpe31549a886','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp915a3e835a','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp07d8e278ca','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -6430,7 +6430,7 @@ window.api = {
       const pkgId=_nextId('packages');
       const startDate = p.date || _formatJalali(..._todayJalali());
       const qty=_packageQtyPersist(p);
-      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),..._packageDeferPersist(p)};
+      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),..._packageDeferPersist(p)};
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -17598,6 +17598,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   const wantReceipt = !!printReceiptAfter || !!document.getElementById('np-auto-print-receipt')?.checked;
   let reminderPkgId = 0, firstPkgId = null;
   const saleIds = [];
+  const saleGroupId = services.length > 1 ? (`sg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`) : '';
   for (let i = 0; i < services.length; i++) {
     const svc = services[i];
     const skipReminder = !!reminderId && i === reminderIndex;
@@ -17618,6 +17619,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       payment_due_date: paymentDueDate,
       defer_until_due: deferUntilDue,
       skip_reminder: skipReminder,
+      ...(saleGroupId ? { sale_group_id: saleGroupId } : {}),
     });
     if (skipReminder) reminderPkgId = res?.id;
     firstPkgId ??= res?.id ?? null;
@@ -47529,6 +47531,10 @@ function _findSameOrderPackages(pkg, allPackages = null) {
   if (pkg.invoice_id) {
     const matched = list.filter(x => x && String(x.invoice_id) === String(pkg.invoice_id));
     return (matched.length ? matched : [pkg]).slice().sort((a, b) => Number(a.id) - Number(b.id));
+  }
+  if (pkg.sale_group_id) {
+    const matched = list.filter(x => x && !x.invoice_id && String(x.sale_group_id) === String(pkg.sale_group_id));
+    if (matched.length) return matched.slice().sort((a, b) => Number(a.id) - Number(b.id));
   }
   const t0 = pkg.created_at ? Date.parse(pkg.created_at) : NaN;
   if (!Number.isFinite(t0)) return [pkg];

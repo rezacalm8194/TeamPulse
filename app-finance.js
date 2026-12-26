@@ -3590,7 +3590,7 @@ const _saleFilters = {
   settled: state => state.left <= 0,
 };
 function _saleRowMatches(row, filter) {
-  const states = (row.invoiceRows || [row]).map(_saleLeft).filter(Boolean);
+  const states = (row.invoiceRows || row.saleGroupRows || [row]).map(_saleLeft).filter(Boolean);
   if (!states.length) return false;
   return filter === 'settled' ? states.every(_saleFilters.settled) : states.some(_saleFilters[filter]);
 }
@@ -3615,7 +3615,7 @@ function saleOpenSumsHtml(rows) {
   const t = _invoiceText;
   const sum = (filter, amount) => {
     const sums = new Map();
-    for (const sale of rows.flatMap(row => row.invoiceRows || [row])) {
+    for (const sale of rows.flatMap(row => row.invoiceRows || row.saleGroupRows || [row])) {
       const state = _saleLeft(sale);
       const currency = _moneyCurrency(sale.currency);
       if (state && _saleFilters[filter](state)) sums.set(currency, (sums.get(currency) || 0) + amount(state));
@@ -3641,6 +3641,21 @@ function _fillSaleStates() {
   if (!slots.length) return;
   const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
   for (const slot of slots) {
+    const groupIds = (slot.dataset.saleGroupIds || '').split(',').filter(Boolean);
+    if (groupIds.length > 1) {
+      const members = groupIds.map(id => sales.get(id)).filter(Boolean);
+      const states = members.map(_saleLeft).filter(Boolean);
+      if (!states.length) { put(slot, ''); continue; }
+      const combined = {
+        left: states.reduce((a, s) => a + (Number(s.left) || 0), 0),
+        pending: states.reduce((a, s) => a + (Number(s.pending) || 0), 0),
+        overdue: states.some(s => s.overdue),
+        due: states.find(s => s.overdue)?.due || states.find(s => s.due)?.due || '',
+      };
+      const lead = members.find((_, idx) => states[idx]?.left > 0) || members[0];
+      put(slot, saleStateHtml(lead, combined));
+      continue;
+    }
     const sale = sales.get(slot.dataset.saleState);
     const state = _saleLeft(sale);
     put(slot, state ? saleStateHtml(sale, state) : '');
@@ -4278,20 +4293,38 @@ function _filterPurchasesHistoryView(packages) {
 }
 
 function _groupPurchasesHistory(rows, allRows = rows) {
-  const members = new Map();
+  const invMembers = new Map();
+  const groupMembers = new Map();
   for (const row of allRows) {
-    if (!row.invoice_id) continue;
-    if (!members.has(row.invoice_id)) members.set(row.invoice_id, []);
-    members.get(row.invoice_id).push(row);
+    if (row.invoice_id) {
+      if (!invMembers.has(row.invoice_id)) invMembers.set(row.invoice_id, []);
+      invMembers.get(row.invoice_id).push(row);
+    } else if (row.sale_group_id) {
+      if (!groupMembers.has(row.sale_group_id)) groupMembers.set(row.sale_group_id, []);
+      groupMembers.get(row.sale_group_id).push(row);
+    }
   }
-  const seen = new Set();
+  const seenInv = new Set();
+  const seenGroup = new Set();
   return rows.flatMap(row => {
-    if (!row.invoice_id) return [row];
-    if (seen.has(row.invoice_id)) return [];
-    seen.add(row.invoice_id);
-    const invoiceRows = members.get(row.invoice_id);
-    return [{ ...row, invoiceRows, initial_cost: 0,
-      total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
+    if (row.invoice_id) {
+      if (seenInv.has(row.invoice_id)) return [];
+      seenInv.add(row.invoice_id);
+      const invoiceRows = invMembers.get(row.invoice_id);
+      return [{ ...row, invoiceRows, initial_cost: 0,
+        total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
+    }
+    if (row.sale_group_id) {
+      const members = groupMembers.get(row.sale_group_id) || [];
+      if (members.length <= 1) return [row];
+      if (seenGroup.has(row.sale_group_id)) return [];
+      seenGroup.add(row.sale_group_id);
+      const totalAmount = members.reduce((total, item) => total + Number(item.total_amount || 0), 0);
+      const initialCost = members.reduce((total, item) => total + Number(item.initial_cost || 0), 0);
+      const totalQty = members.reduce((total, item) => total + (Number(item.quantity) || 1), 0);
+      return [{ ...row, saleGroupRows: members, total_amount: totalAmount, initial_cost: initialCost, quantity: totalQty }];
+    }
+    return [row];
   });
 }
 
@@ -4395,7 +4428,8 @@ function _purchaseHistoryMobileCardHtml(p) {
       </div>
     </div>
     <div class="mpay-meta">${metaHtml}</div>
-    <div class="sale-state" data-sale-state="${p.id}"></div>
+    ${p.saleGroupRows && p.saleGroupRows.length > 1 ? _saleGroupLinesHtml(p.saleGroupRows) : ''}
+    <div class="sale-state" data-sale-state="${p.id}"${p.saleGroupRows && p.saleGroupRows.length > 1 ? ` data-sale-group-ids="${p.saleGroupRows.map(x => x.id).join(',')}"` : ''}></div>
     ${noteTrim ? `<div class="mpay-note purchase-note-cell">${_purchaseNoteDisplayHtml(p.note)}</div>` : ''}
   </div>`;
 }
@@ -4640,7 +4674,7 @@ async function renderPayments(search = '') {
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
           <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
           ${showColumn.staff ? `<td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>` : ''}
-          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span><div class="sale-state" data-sale-state="${p.id}"></div></td>
+          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span><div class="sale-state" data-sale-state="${p.id}"${p.saleGroupRows && p.saleGroupRows.length > 1 ? ` data-sale-group-ids="${p.saleGroupRows.map(x => x.id).join(',')}"` : ''}></div></td>
           <td data-label="تاریخ" style="color:var(--text2)">
             <div>شروع: ${DateService.disp(p.start_date) || '—'}</div>
             <div style="font-size:10px;color:${_isPackageChargeable(p) ? 'var(--green)' : 'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date) || '—'}${_isPackageChargeable(p) ? '' : ' · آینده'}</div>
@@ -5622,10 +5656,25 @@ function _packageTypeMatchesLabel(pt, label) {
   return false;
 }
 
+function _saleGroupLinesHtml(members) {
+  const rows = (members || []).map((item, idx) => {
+    const qty = Number(item.quantity) || 1;
+    const amt = (Number(item.total_amount) || 0) + (Number(item.initial_cost) || 0);
+    const cur = _moneyCurrency(item.currency);
+    const name = item.type_label || 'کالا/خدمت';
+    return `<div class="sale-group-line"><span>${fa(idx + 1)}. ${escapeHtml(name)}${qty > 1 ? ` <small>(×${fa(qty)})</small>` : ''}</span><b>${fmt(amt)} ${escapeHtml(cur)}</b></div>`;
+  }).join('');
+  return `<details class="sale-group-details"><summary>+ ${fa(members.length - 1)} قلم دیگر (${fa(members.length)} قلم)</summary><div class="sale-group-lines">${rows}</div></details>`;
+}
+
 function _purchaseTypeDisplayHtml(p) {
   if (p.type_orphan) return _orphanPackageTypeTagHtml();
   const label = p.type_label || 'بدون نوع';
-  return incomeFilterButton('type', label, label, `<span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span>`, 'income-filter-tag');
+  const mainTag = incomeFilterButton('type', label, label, `<span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span>`, 'income-filter-tag');
+  if (p.saleGroupRows && p.saleGroupRows.length > 1) {
+    return `<div class="sale-group-cell">${mainTag}${_saleGroupLinesHtml(p.saleGroupRows)}</div>`;
+  }
+  return mainTag;
 }
 
 async function _ensurePackageTypeByLabel(label) {
