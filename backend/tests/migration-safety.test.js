@@ -29,7 +29,7 @@ function load() {
       '_partyRoles', '_newStudentRow', '_idAllocator', '_partyImportGuess', '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
     ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_applyImportOpeningStock', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
     ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
-      '_financeImportDigits', '_financeImportText', '_financeImportNameKey', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
+      '_financeImportDigits', '_financeImportText', '_financeImportNameKey', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeTitleDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
     extra.slice(extra.indexOf('const FINANCE_CHEQUE_IMPORT_FIELDS'), extra.indexOf('const FINANCE_BALANCE_IMPORT_FIELDS')),
   ].join('\n'), ctx);
   return ctx;
@@ -338,4 +338,24 @@ test('a period report gives the closing stock, not the opening one', () => {
   assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی اول دوره', 'موجودی']).stock, 2);
   assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی اول دوره']).stock, 1);
   assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی', 'حداقل موجودی']).stock, 1);
+});
+
+test('a cheque file that does not say received or paid is never guessed', () => {
+  const c = load();
+  const from = (...t) => c._financeImportChequeTitleDirection(...t);
+  assert.equal(from('Sheet1', 'چک_های_دریافتی_و_پرداختی_5_دی.xlsx'), '', 'a name with both words is not an answer');
+  assert.equal(from('Sheet1', 'export.xlsx'), '');
+  assert.deepEqual([from('Sheet1', 'چك پرداختني.xls'), from('Sheet1', 'چک‌های دریافتی.xlsx')], ['out', 'in']);
+  assert.equal(from('پرداختی', 'چک دریافتی و پرداختی.xlsx'), 'out', 'the sheet name is closer than the file name');
+
+  c._financeImportDate = String;
+  const head = ['نام طرف‌حساب', 'نام بانك', 'تاريخ سررسيد', 'شماره چك', 'مبلغ'];
+  const read = dir => c._financeImportChequeRows([['علي', 'سپه', '1405/10/09', '450', 1000]], c._financeImportChequeColumns(head), true, dir, [], [], []);
+  assert.deepEqual(['', 'in', 'out'].map(d => read(d)[0].row.direction), ['', 'in', 'out']);
+  assert.equal(c._financeImportChequeDirection('پرداختی', ''), 'out', 'a type column still answers by itself');
+
+  const modal = extra.slice(extra.indexOf('async function openFinanceImportModal('));
+  assert.match(modal, /data-cheque-dir><option value="">/);
+  assert.match(modal, /needsOffset \|\| needsDirection;/);
+  assert.match(modal, /if \(undecidedCheques\(currentSelection\)\) return;/);
 });
