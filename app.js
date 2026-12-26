@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp67388f2127';
+const TP_ASSET_V = 'tpc921e1c3b0';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp99eddcee8b','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpcbc8c80564','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp42c3a7f286','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpcbc8c80564','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -47327,25 +47327,130 @@ async function copyThermalReceiptText() {
   } catch { showToast('کپی انجام نشد', 'error'); }
 }
 
+function _findSameOrderPackages(pkg, allPackages = null) {
+  if (!pkg) return [];
+  const list = Array.isArray(allPackages) ? allPackages : (_db?.packages || []);
+  if (pkg.invoice_id) {
+    const matched = list.filter(x => x && String(x.invoice_id) === String(pkg.invoice_id));
+    return (matched.length ? matched : [pkg]).slice().sort((a, b) => Number(a.id) - Number(b.id));
+  }
+  const t0 = pkg.created_at ? Date.parse(pkg.created_at) : NaN;
+  if (!Number.isFinite(t0)) return [pkg];
+  const d0 = String(pkg.date_jalali || pkg.start_date || pkg.date || '').trim();
+  const matched = list.filter(x => {
+    if (!x || x.invoice_id) return false;
+    if (String(x.student_id) !== String(pkg.student_id)) return false;
+    const dx = String(x.date_jalali || x.start_date || x.date || '').trim();
+    if (d0 && dx && d0 !== dx) return false;
+    const tx = x.created_at ? Date.parse(x.created_at) : NaN;
+    return Number.isFinite(tx) && Math.abs(tx - t0) <= 15000;
+  });
+  return (matched.length ? matched : [pkg]).slice().sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+function _saleMatchesSearchQuery(pkg, rawQuery, ptById = null) {
+  const q = String(rawQuery || '').trim();
+  if (!q) return true;
+  const norm = s => (typeof enDigits === 'function' ? enDigits(String(s || '')) : String(s || ''))
+    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').toLowerCase().trim();
+  const nq = norm(q);
+  const idq = nq.replace(/^[#s-]+/i, '').replace(/\s+/g, '');
+  const pt = ptById ? ptById.get(String(pkg.type_id))
+    : ((_db?.package_types || []).find(t => String(t.id) === String(pkg.type_id)));
+  const hay = [
+    `${pkg.name || ''} ${pkg.lname || ''}`,
+    pkg.type_label || '',
+    pkg.type_name || '',
+    pt?.label || '',
+    pt?.sku || '',
+    pkg.note || '',
+    pkg.public_note || '',
+  ].map(norm);
+  if (hay.some(h => h && h.includes(nq))) return true;
+  if (idq && /^\d+$/.test(idq)) {
+    const ownId = String(pkg.id || '');
+    if (ownId.includes(idq)) return true;
+    const shortNo = _formatReceiptNo(`S-${ownId}`).replace(/^#/, '');
+    if (shortNo && shortNo.includes(idq)) return true;
+    const order = _findSameOrderPackages(pkg);
+    const firstId = String(order[0]?.id || '');
+    if (firstId && firstId.includes(idq)) return true;
+  }
+  return false;
+}
+
+function _buildSaleOrderReceiptData(pkg) {
+  const order = _findSameOrderPackages(pkg);
+  const first = order[0] || pkg;
+  const stu = (allStudents || []).find(s => Number(s.id) === Number(pkg.student_id))
+    || (_db.students || []).find(s => Number(s.id) === Number(pkg.student_id));
+  const ptList = (_db?.package_types?.length ? _db.package_types : (typeof allPkgTypes !== 'undefined' ? allPkgTypes : [])) || [];
+  const lines = order.map(row => {
+    const pt = ptList.find(t => Number(t.id) === Number(row.type_id));
+    const qty = _packageQuantity(row);
+    const total = Number(row.total_amount || 0);
+    const unit = Number(row.unit_price || (qty > 0 ? Math.round(total / qty) : total));
+    return {
+      id: row.id,
+      name: row.type_name || row.type_label || pt?.label || 'کالا/خدمت',
+      quantity: qty,
+      unit_price: unit,
+      total_amount: total,
+      currency: _moneyCurrency(row.currency),
+    };
+  });
+  const total = order.reduce((s, r) => s + Number(r.total_amount || 0) + Number(r.initial_cost || 0), 0);
+  const paid = order.reduce((s, r) => s + Number(r.current_payment || 0), 0);
+  const timeStr = first.created_at && !Number.isNaN(Date.parse(first.created_at))
+    ? new Date(first.created_at).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  return {
+    receiptNo: `S-${first.id}`,
+    date: first.date_jalali || first.start_date || first.date || formatJalali(...todayJalali()),
+    time: timeStr,
+    customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : `${pkg.name || ''} ${pkg.lname || ''}`.trim(),
+    currency: _moneyCurrency(first.currency),
+    lines,
+    total,
+    paid,
+    publicNote: first.public_note || '',
+  };
+}
+
+function openSaleOrderDetail(pkgId) {
+  const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
+  if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
+  const data = _buildSaleOrderReceiptData(pkg);
+  const receiptNo = _formatReceiptNo(data.receiptNo);
+  const remaining = Math.max(0, data.total - data.paid);
+  const rowsHtml = data.lines.map((line, i) => `
+    <div class="detail-row${Number(line.id) === Number(pkgId) ? ' is-final-total' : ''}">
+      <span>${fa(i + 1)}. <strong>${escapeHtml(line.name)}</strong> <small style="color:var(--text2)">(${fa(line.quantity)} × ${fmt(line.unit_price)})</small></span>
+      <span>${fmt(line.total_amount)} ${escapeHtml(line.currency)}</span>
+    </div>`).join('');
+  openModal(`🔎 جزئیات سفارش ${receiptNo}`, `
+    <div class="fam-sum-banner">
+      <div><span>مشتری</span><strong>${escapeHtml(data.customer || '—')}</strong></div>
+      <div><span>تاریخ و ساعت</span><strong>${escapeHtml(data.date)}${data.time ? ' · ' + escapeHtml(data.time) : ''}</strong></div>
+      <div><span>جمع کل سفارش</span><strong>${fmt(data.total)} ${escapeHtml(data.currency)}</strong></div>
+      <div><span>پرداخت‌شده / مانده</span><strong>${fmt(data.paid)} / ${remaining > 0 ? fmt(remaining) : 'تسویه ✓'}</strong></div>
+    </div>
+    <div class="detail-section">
+      <h3>اقلام ثبت‌شده در این خرید (${fa(data.lines.length)} قلم)</h3>
+      ${rowsHtml}
+    </div>
+    ${data.publicNote ? `<p class="tp-field-hint">شرح مشتری: ${escapeHtml(data.publicNote)}</p>` : ''}
+  `, [
+    { label: '🧾 چاپ مجدد فیش', cls: 'btn-primary', action: `printSaleThermalReceipt(${Number(pkgId)})` },
+    { label: '✏️ ویرایش همین قلم', cls: 'btn-ghost', action: `closeModal();openEditPackage(${Number(pkgId)})` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
 function printSaleThermalReceipt(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
-  const stu = (allStudents || []).find(s => Number(s.id) === Number(pkg.student_id))
-    || (_db.students || []).find(s => Number(s.id) === Number(pkg.student_id));
-  const pt = (allPkgTypes || []).find(t => Number(t.id) === Number(pkg.type_id));
-  const qty = _packageQuantity(pkg);
-  const total = Number(pkg.total_amount || 0);
-  const unit = Number(pkg.unit_price || (qty > 0 ? Math.round(total / qty) : total));
-  openThermalReceiptModal({
-    receiptNo: `S-${pkg.id}`,
-    date: pkg.date || formatJalali(...todayJalali()),
-    customer: stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : '',
-    currency: _moneyCurrency(pkg.currency),
-    lines: [{ name: pkg.type_name || pt?.label || 'کالا/خدمت', quantity: qty, unit_price: unit, total_amount: total }],
-    total: total + Number(pkg.initial_cost || 0),
-    paid: Number(pkg.current_payment || 0),
-    publicNote: pkg.public_note || '',
-  });
+  openThermalReceiptModal(_buildSaleOrderReceiptData(pkg));
 }
 
 function printInvoiceThermalReceipt(invoiceId) {
