@@ -21,6 +21,9 @@ const ACTIONS = {
   record_cheque: { fields: { direction: ['incoming', 'outgoing'], party_name: 'quote', amount: 'money', due_date: 'quote', bank: 'quote', sayad_id: 'sayad', note: 'text' }, required: ['party_name', 'amount', 'due_date'] },
   create_invoice: { fields: { customer_name: 'quote', items: 'items', date_jalali: 'quote', due_date: 'quote', discount: 'discount', note: 'text' }, required: ['customer_name', 'items'] },
   record_supplier_buy: { fields: { supplier_name: 'quote', item_name: 'quote', qty: 'count', unit_price: 'money', total_amount: 'money', date_jalali: 'quote', note: 'text' }, required: ['supplier_name', 'item_name', 'qty', 'unit_price'] },
+  create_reminder: { fields: { customer_name: 'quote', amount: 'money', date_jalali: 'quote', title: 'text', note: 'text' }, required: ['customer_name', 'date_jalali'] },
+  record_supplier_payment: { fields: { supplier_name: 'quote', amount: 'money', date_jalali: 'quote', method: EXPENSE_METHODS, note: 'text' }, required: ['supplier_name', 'amount'] },
+  prepare_customer_message: { fields: { customer_name: 'quote', topic: 'text', note: 'text' }, required: ['customer_name'] },
 };
 
 const ITEMS_SHAPE = '[{"name":"","qty":null,"unit_price":null,"total":null}]';
@@ -32,23 +35,27 @@ function actionPrompt(categories) {
     `- پولی که مشتری به کاربر داده: ${shape('record_payment')}`,
     `- فروش یک کالا یا خدمت به مشتری: ${shape('record_sale')}`,
     `- پولی که کاربر برای کسب‌وکار خرج کرده: ${shape('record_expense')}`,
-    `- کار، قرار، تماس، یادآوری یا جلسه‌ای که قرار است انجام شود: ${shape('create_todo')}`,
+    `- کار، قرار، تماس، یادآوری یا جلسه‌ای که قرار است انجام شود (نه موعد پول یا تمدید مشتری): ${shape('create_todo')}`,
+    `- یادآوری موعد پولی که مشتری باید بدهد، یا موعد تمدید او (مثل «یادم بنداز ۱۵ بهمن ۲ میلیون از علی بگیرم»): ${shape('create_reminder')}`,
     `- تیک زدن یا انجام‌شده کردن یک کار یا جلسه که از قبل در فهرست کارهاست (مثل «تیک جلسه امروز مهدی را بزن» یا «کار فلانی انجام شد»): ${shape('complete_todo')}`,
     `- گزارش جلسه یا گفتگویی که با مشتری انجام شده: ${shape('create_session')}`,
     `- چکی که گرفته یا داده: ${shape('record_cheque')}`,
     `- فاکتور، یا فروش بیش از یک کالا به یک مشتری: ${shape('create_invoice')}`,
     `- جنسی که کاربر از تأمین‌کننده خریده: ${shape('record_supplier_buy')}`,
+    `- پولی که کاربر به تأمین‌کننده داده یا با او تسویه کرده (نه هزینه عادی؛ اگر با چک داده record_cheque): ${shape('record_supplier_payment')}`,
+    `- آماده کردن متن پیام برای یک مشتری (فقط متن آماده می‌شود و فرستاده نمی‌شود): ${shape('prepare_customer_message')}`,
     'مبلغ، تاریخ، ساعت، نام مشتری و نام کالا را عین کلمه‌های خود کاربر بنویس (مبلغ همراه واحد پولش، ساعت همراه کلمه «ساعت»)؛ حساب و تبدیل نکن. چیزی که نگفته null بماند و حدس نزن.',
     'customer_name، party_name و supplier_name فقط نام است، بدون «به»، «از» و «برای».',
     'direction: چکی که از کسی گرفته incoming، چک پرداختی یا چکی که به کسی داده outgoing. due_date در چک همان سررسید است. sayad_id فقط شناسه ۱۶ رقمی صیاد.',
     'items: هر کالا یک عضو، به همان ترتیب. name بدون تعداد و قیمت. qty و unit_price و total عین عبارت کاربر؛ unit_price قیمت یک واحد و total جمع همان ردیف است. discount تخفیف کل فاکتور.',
     'در خرید، qty تعداد، unit_price قیمت یک واحد («دونه»، «هر کدام») و total_amount جمع خرید است؛ هر کدام را نگفته null.',
     'initial_payment فقط پولی است که همان موقع فروش گرفته شده؛ اگر گفته همه را داده، بنویس «کامل».',
-    `method در دریافت یکی از: ${RECEIPT_METHODS.join('، ')}. در هزینه یکی از: ${EXPENSE_METHODS.join('، ')}. اگر نگفته null.`,
+    `method در دریافت یکی از: ${RECEIPT_METHODS.join('، ')}. در هزینه و پرداخت به تأمین‌کننده یکی از: ${EXPENSE_METHODS.join('، ')}. اگر نگفته null.`,
     categories.length ? `category دقیقاً یکی از: ${categories.join('، ')}؛ اگر هیچ‌کدام نمی‌خورد null.` : 'category را null بگذار.',
+    'در create_reminder، date_jalali همان موعد است و title بابت چیست. در prepare_customer_message، topic نوع پیام است (مثل یادآوری بدهی، تشکر، یادآوری نوبت) و note فقط حرفی که کاربر خواسته در متن بیاید؛ مبلغ بدهی را خودت ننویس.',
     'title کوتاه و بدون تاریخ، ساعت و مبلغ. note توضیح اضافه کاربر است؛ در گزارش جلسه، همه حرف‌های کاربر درباره جلسه با جمله‌های خودش.',
-    'اگر بیش از یک چیز برای ثبت گفته، اولی را برگردان و more را true کن.',
-    'حذف، ویرایش، ارسال پیام، پرداخت نقدی به تأمین‌کننده و هر کار دیگر جزو این شکل‌ها نیست؛ برای آن‌ها و برای هر سؤال، جواب راهنما را بده.',
+    'اگر کاربر در یک پیام ۲ یا ۳ دستور مختلف گفت (مثلاً دو کار، یا یک فروش و یک هزینه)، می‌توانی به‌جای یک دستور، آرایه برگردان: {"actions":[{"action":"...","fields":{...}}, ...]} (حداکثر ۳ مورد). اگر بیشتر از ۳ مورد بود ۳ تای اول را برگردان و more را true کن.',
+    'حذف، ویرایش، فرستادن خودکار پیام، پیام گروهی به چند مشتری، دیدن فهرست یادآوری‌ها و هر کار دیگر جزو این شکل‌ها نیست؛ برای آن‌ها و برای هر سؤال، جواب راهنما را بده.',
   ].join('\n');
 }
 
@@ -97,9 +104,7 @@ function readItems(list, discount, text, main) {
     })) };
 }
 
-// null یعنی دستور نیست و باید مثل سؤال راهنما خوانده شود.
-function parseActionReply(reply, text, { currency: main = 'تومان', categories = [] } = {}) {
-  const data = readJson(reply);
+function _parseSingleAction(data, text, { currency: main = 'تومان', categories = [] } = {}) {
   const spec = typeof data?.action === 'string' && Object.hasOwn(ACTIONS, data.action) ? ACTIONS[data.action] : null;
   if (!spec) return null;
   const given = data.fields && typeof data.fields === 'object' && !Array.isArray(data.fields) ? data.fields : {};
@@ -181,6 +186,18 @@ function parseActionReply(reply, text, { currency: main = 'تومان', categori
     missing: spec.required.filter(key => fields[key] == null),
     issues: [...issues],
   };
+}
+
+// null یعنی دستور نیست و باید مثل سؤال راهنما خوانده شود.
+function parseActionReply(reply, text, opts = {}) {
+  const data = readJson(reply);
+  if (Array.isArray(data?.actions) && data.actions.length) {
+    const list = data.actions.slice(0, 3).map(item => _parseSingleAction(item, text, opts)).filter(Boolean);
+    if (!list.length) return null;
+    if (list.length === 1) return list[0];
+    return { kind: 'actions', actions: list };
+  }
+  return _parseSingleAction(data, text, opts);
 }
 
 module.exports = { ACTIONS, actionPrompt, isHowTo, parseActionReply };

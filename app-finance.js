@@ -629,6 +629,13 @@ function eligibleChequeHandoffs(payments, expenses, amount, daysUntil) {
 }
 
 function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueueFilter) {
+  if (typeof window !== 'undefined' && window._tpPendingChequeSearch) {
+    value = String(window._tpPendingChequeSearch);
+    filter = 'all';
+    window._tpPendingChequeSearch = '';
+    const inp = document.getElementById('cheque-queue-search');
+    if (inp) inp.value = value;
+  }
   const target = document.getElementById('cheque-queue-results');
   if (!target) return;
   const scroll = target.querySelector('.cheque-month-cards')?.scrollLeft || 0;
@@ -760,6 +767,7 @@ async function renderChequeQueue() {
           <button type="button" class="btn btn-primary btn-sm" onclick="openGeneralPaymentModal(true)">+ ${t('چک دریافتی', 'Incoming cheque')}</button>
           ${canSeeChequeSuppliers() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openSupplierPaymentModal(null,null,true)">+ ${t('چک پرداختی', 'Outgoing cheque')}</button>` : ''}
           <button type="button" class="btn btn-ghost btn-sm cheque-capture-btn" data-ai-cheque onclick="openChequeCapture()">${_aiChequeLabel()}</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-ai-cheque onclick="traceChequeFromPhoto()">🔎 ${t('استعلام با عکس چک', 'Trace by photo')}</button>
           ${_teamCanSeeFinanceAmounts() ? `<button type="button" class="btn btn-ghost btn-sm cheque-advisor-btn" data-ai-text${_aiTextHidden()} onclick="openChequeAdvisor()">✨ ${t('تحلیل هوشمند', 'Smart analysis')}</button>` : ''}
         </div>
       </header>
@@ -1011,7 +1019,7 @@ function confirmGeneralPurchaseStudent() {
   if (id) openNewPurchase(id);
 }
 
-function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
+function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, partnerPrice = 0) {
   if (!buyInfo || !(buyInfo.price > 0) || typeof calculateProductMargin !== 'function') {
     return { rowClass: '', html: '' };
   }
@@ -1046,6 +1054,22 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
       parts.push(`<span class="service-margin-badge is-ok">${t(`سود ${mText}`, `Margin ${mText}`)}</span>`);
     }
   }
+  const pPrice = _pkgTypePrice(partnerPrice);
+  if (pPrice > 0) {
+    const pCalc = calculateProductMargin({ unitCost: buyInfo.price, sellingPrice: pPrice, minMarginPct, currency });
+    if (pCalc) {
+      const pmText = `${fmtPct(pCalc.marginPct)}${pctUnit}`;
+      if (pCalc.status === 'loss') {
+        rowClass = ' is-loss';
+        parts.push(`<span class="service-margin-badge is-loss">${t(`همکاری زیر قیمت خرید (${pmText})`, `Partner below cost (${pmText})`)}</span>`);
+      } else if (pCalc.belowMin) {
+        if (!rowClass) rowClass = ' is-low';
+        parts.push(`<span class="service-margin-badge is-low">${t(`سود همکاری کم (${pmText})`, `Low partner margin (${pmText})`)}</span>`);
+      } else {
+        parts.push(`<span class="service-margin-badge is-ok">${t(`سود همکاری ${pmText}`, `Partner margin ${pmText}`)}</span>`);
+      }
+    }
+  }
   if (!parts.length) return { rowClass: '', html: '' };
   return {
     rowClass,
@@ -1053,7 +1077,7 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
   };
 }
 
-function _refreshServiceCatalogRowMargin(id, price) {
+function _refreshServiceCatalogRowMargin(id, price, partnerPrice) {
   const rowEl = document.querySelector(`.service-price-row[data-service-row="${id}"]`);
   if (!rowEl) return;
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
@@ -1062,7 +1086,10 @@ function _refreshServiceCatalogRowMargin(id, price) {
   const buyInfo = lastBuys.get(String(id));
   const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
   const minMarginPct = policy ? policy.min_margin_pct : undefined;
-  const state = _serviceCatalogMarginState(id, price, buyInfo, minMarginPct);
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  const effectivePrice = price !== undefined ? price : _pkgTypePrice(pt?.price);
+  const effectivePartner = partnerPrice !== undefined ? partnerPrice : _pkgTypePrice(pt?.partner_price);
+  const state = _serviceCatalogMarginState(id, effectivePrice, buyInfo, minMarginPct, effectivePartner);
   rowEl.classList.remove('is-low', 'is-loss');
   if (state.rowClass) rowEl.classList.add(state.rowClass.trim());
   const existing = rowEl.querySelector('.service-price-margin-bar');
@@ -1221,7 +1248,7 @@ async function openServiceProductsCatalog() {
     const price = _pkgTypePrice(pt.price);
     const hint = _pkgTypeUnitHint(pt);
     const buyInfo = lastBuys.get(String(pt.id));
-    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct) : { rowClass: '', html: '' };
+    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, _pkgTypePrice(pt.partner_price)) : { rowClass: '', html: '' };
     const slowInfo = slowState.byId.get(String(pt.id));
     const slowChip = slowInfo
       ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
@@ -1288,7 +1315,14 @@ async function saveServiceProductPartnerPrice(id, price) {
     if (next > 0) pt.partner_price = next;
     else delete pt.partner_price;
   }
-  showToast(next > 0 ? 'قیمت همکاری ذخیره شد ✓' : 'قیمت همکاری پاک شد ✓', 'success');
+  _refreshServiceCatalogRowMargin(id, undefined, next);
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const buy = canFinance && typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices().get(String(id)) : null;
+  if (next > 0 && buy && buy.price > 0 && next < buy.price) {
+    showToast(`⚠️ قیمت همکاری ذخیره شد (زیر آخرین قیمت خرید: ${fmt(buy.price)})`, 'error');
+  } else {
+    showToast(next > 0 ? 'قیمت همکاری ذخیره شد ✓' : 'قیمت همکاری پاک شد ✓', 'success');
+  }
 }
 
 async function saveServiceProductColor(id, color) {
@@ -1479,15 +1513,6 @@ async function saveServiceProductKind(id, kind) {
   }
 }
 
-function _smartSkuPrefix(itemKind, customPrefix) {
-  const custom = String(customPrefix || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if (custom) return custom;
-  const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(itemKind) : String(itemKind || '').trim().toLowerCase();
-  if (k === 'service') return 'SRV';
-  if (k === 'product') return 'PRD';
-  return 'ITM';
-}
-
 function _findDuplicateSkuItem(sku, excludeId, list) {
   const norm = (typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40)).toUpperCase();
   if (!norm) return null;
@@ -1499,45 +1524,17 @@ function _findDuplicateSkuItem(sku, excludeId, list) {
   }) || null;
 }
 
-function _generateNextSmartSku(itemKind, list, customPrefix, reservedSet) {
-  const prefix = _smartSkuPrefix(itemKind, customPrefix);
-  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
-  const taken = new Set();
-  let maxNum = 0;
-  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
-  const collect = (raw) => {
-    const s = String(raw || '').trim().toUpperCase();
-    if (!s) return;
-    taken.add(s);
-    const m = s.match(re);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (Number.isFinite(n) && n > maxNum) maxNum = n;
-    }
-  };
-  arr.forEach(pt => collect(pt && pt.sku));
-  if (reservedSet && typeof reservedSet.forEach === 'function') reservedSet.forEach(collect);
-  let next = maxNum + 1;
-  let candidate = `${prefix}-${String(next).padStart(3, '0')}`;
-  while (taken.has(candidate)) {
-    next++;
-    candidate = `${prefix}-${String(next).padStart(3, '0')}`;
-  }
-  return candidate;
-}
-
-function _buildBulkSmartSkuPlan(list, { mode = 'by_kind', customPrefix = '' } = {}) {
-  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
-  const reserved = new Set();
+// برنامه کدگذاری موارد بدون کد. به مورد کددار دست نمی‌زند و از شماره‌های گرفته‌شده می‌گذرد.
+function _planMissingSkus(types, { scope = 'all', ids = null, prefix = '', start = 1001, width = 0 } = {}) {
+  const taken = new Set((types || []).map(pt => _skuKey(_normalizeCatalogSku(pt?.sku))).filter(Boolean));
   const plan = [];
-  const pfx = mode === 'custom' ? customPrefix : '';
-  for (const pt of arr) {
-    if (!pt) continue;
-    const existing = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
-    if (existing) continue;
-    const sku = _generateNextSmartSku(pt.item_kind, arr, pfx, reserved);
-    reserved.add(sku);
-    plan.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+  let n = start;
+  for (const pt of types || []) {
+    if (!pt || _normalizeCatalogSku(pt.sku) || (ids && !ids.has(String(pt.id))) || (scope === 'product' && pt.item_kind !== 'product')) continue;
+    let sku;
+    do { sku = prefix + String(n++).padStart(width, '0'); } while (taken.has(_skuKey(sku)));
+    taken.add(_skuKey(sku));
+    plan.push({ id: pt.id, label: pt.label, sku });
   }
   return plan;
 }
@@ -1578,7 +1575,7 @@ function fillSmartSkuForNewItem() {
   const inp = document.getElementById('svc-cat-new-sku');
   if (!inp) return;
   const kind = document.getElementById('svc-cat-new-kind')?.value || '';
-  inp.value = _generateNextSmartSku(kind, PKG_TYPES);
+  inp.value = inp.dataset.auto = _suggestNextCatalogSku(PKG_TYPES, { kind });
   inp.focus();
   inp.select?.();
 }
@@ -1591,7 +1588,7 @@ async function generateSmartSkuForCatalogItem(id) {
     showToast('این مورد از قبل کد دارد', 'info');
     return;
   }
-  const next = _generateNextSmartSku(pt.item_kind, PKG_TYPES);
+  const next = _suggestNextCatalogSku(PKG_TYPES, { kind: pt.item_kind || '' });
   await window.api.packageTypes.update({ id: pt.id, sku: next });
   pt.sku = next;
   const row = document.querySelector(`.sup-cat-row[data-service-row="${pt.id}"]`);
@@ -1604,125 +1601,81 @@ async function generateSmartSkuForCatalogItem(id) {
 
 let _bulkSkuOnlyIds = null;
 
-function _bulkSkuTargetList() {
-  const all = Array.isArray(PKG_TYPES) ? PKG_TYPES : [];
-  if (!_bulkSkuOnlyIds || !_bulkSkuOnlyIds.size) return all;
-  return all.filter(pt => pt && _bulkSkuOnlyIds.has(String(pt.id)));
+function _readBulkSkuOptions() {
+  const val = id => document.getElementById(id)?.value || '';
+  const digits = _normalizeCatalogSku(val('sku-gen-start'));
+  return {
+    scope: document.querySelector('input[name="sku-gen-scope"]:checked')?.value || 'all',
+    ids: _bulkSkuOnlyIds,
+    prefix: _normalizeCatalogSku(val('sku-gen-prefix')),
+    start: /^\d{1,11}$/.test(digits) ? Number(digits) : null,
+    width: Number(val('sku-gen-width')) || 0,
+  };
 }
 
 function _renderBulkAutoSkuPreview() {
-  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
-  const customWrap = document.getElementById('sku-gen-custom-wrap');
-  const customInput = document.getElementById('sku-gen-custom-prefix');
-  if (customWrap) customWrap.hidden = mode !== 'custom';
-  const customPrefix = mode === 'custom' ? (customInput?.value || '') : '';
-  const targets = _bulkSkuTargetList();
-  const existingPool = (PKG_TYPES || []).filter(pt => pt && !targets.includes(pt));
-  const reserved = new Set();
-  existingPool.forEach(pt => { const s = String(pt.sku || '').trim().toUpperCase(); if (s) reserved.add(s); });
-  const plan = _buildBulkSmartSkuPlan(targets, { mode, customPrefix }).map(r => r);
-  // Ensure global uniqueness against the full catalog when scoped to selected IDs
-  const scopedPlan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
-    ? (() => {
-        const res = new Set();
-        const pfx = mode === 'custom' ? customPrefix : '';
-        const out = [];
-        for (const pt of targets) {
-          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
-          if (ex) continue;
-          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
-          res.add(sku);
-          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
-        }
-        return out;
-      })()
-    : plan;
   const box = document.getElementById('sku-gen-preview');
   if (!box) return;
-  if (!scopedPlan.length) {
-    box.innerHTML = '<div class="empty" style="padding:14px">همه موارد این بخش از قبل کد دارند ✓</div>';
-    return;
-  }
-  const shown = scopedPlan.slice(0, 14);
-  const more = scopedPlan.length - shown.length;
-  box.innerHTML = `<div class="sku-preview-list">${shown.map(r => `
+  const opts = _readBulkSkuOptions();
+  const plan = opts.start == null ? [] : _planMissingSkus(PKG_TYPES, opts);
+  const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
+  if (btn) { btn.disabled = !plan.length; btn.textContent = plan.length ? `ثبت کد برای ${fa(plan.length)} مورد` : 'ثبت کد'; }
+  if (opts.start == null) { box.innerHTML = '<div class="import-check is-bad">شماره شروع باید فقط عدد باشد (حداکثر ۱۱ رقم).</div>'; return; }
+  if (!plan.length) { box.innerHTML = '<div class="import-check">در این انتخاب مورد بدون کدی نیست.</div>'; return; }
+  const more = plan.length - 5;
+  box.innerHTML = `<div class="sku-preview-list">${plan.slice(0, 5).map(r => `
     <div class="sku-preview-row">
       <span class="sku-preview-name">${escapeHtml(r.label)}</span>
       <code class="sku-preview-code" dir="ltr">${escapeHtml(r.sku)}</code>
-    </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر…</div>` : ''}</div>`;
+    </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر، تا <bdi>${escapeHtml(plan.at(-1).sku)}</bdi></div>` : ''}</div>`;
 }
 
 async function openBulkAutoSkuModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
   const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
   _bulkSkuOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
-  const targets = _bulkSkuTargetList();
-  const missing = targets.filter(pt => !(typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()));
-  if (!missing.length) {
+  const missing = _planMissingSkus(PKG_TYPES, { ids: _bulkSkuOnlyIds }).length;
+  if (!missing) {
     showToast(_bulkSkuOnlyIds ? 'همه موارد انتخاب‌شده از قبل کد دارند ✓' : 'همه کالاها و خدمات از قبل کد دارند ✓', 'info');
     return;
   }
-  const scopeNote = _bulkSkuOnlyIds ? `از میان ${fa(targets.length)} مورد انتخاب‌شده، ` : '';
-  openModal('🏷 کدگذاری هوشمند موارد بدون کد', `
-    <p class="service-price-hint" style="margin-block-end:10px">
-      ${scopeNote}برای <strong>${fa(missing.length)} مورد بدون کد</strong>، کد یکتا و ترتیبی ساخته می‌شود. کدهایی که قبلاً دستی ثبت کرده‌اید دست‌نخورده می‌مانند.
-    </p>
-    <div class="sku-mode-group">
-      <label class="svc-upd-chip">
-        <input type="radio" name="sku-gen-mode" value="by_kind" checked onchange="_renderBulkAutoSkuPreview()">
-        <span>بر اساس نوع (<code dir="ltr">SRV-001</code> خدمت، <code dir="ltr">PRD-001</code> کالا، <code dir="ltr">ITM-001</code> عمومی)</span>
-      </label>
-      <label class="svc-upd-chip">
-        <input type="radio" name="sku-gen-mode" value="custom" onchange="_renderBulkAutoSkuPreview()">
-        <span>پیشوند دلخواه یکسان</span>
-      </label>
+  const products = _planMissingSkus(PKG_TYPES, { ids: _bulkSkuOnlyIds, scope: 'product' }).length;
+  const onlyProducts = products > 0 && !_bulkSkuOnlyIds;
+  const [, prefix, digits] = _suggestNextCatalogSku(PKG_TYPES, { kind: onlyProducts ? 'product' : '' }).match(/^(.*?)(\d+)$/);
+  const width = digits[0] === '0' ? digits.length : 0;
+  const widths = [...new Set([0, 3, 4, 5, 6, width])].sort((a, b) => a - b);
+  openModal('🔢 کدگذاری کالاهای بدون کد', `
+    <p class="service-price-hint" style="margin-block-end:10px">کدهای قبلی عوض نمی‌شوند. شماره‌ها ادامه کدهای فعلی خودت است.</p>
+    <div class="sku-mode-group" role="radiogroup" aria-label="برای چه مواردی">
+      <label class="svc-upd-chip"><input type="radio" name="sku-gen-scope" value="product"${onlyProducts ? ' checked' : ''}${products ? '' : ' disabled'} onchange="_renderBulkAutoSkuPreview()"><span>فقط کالاها (${fa(products)} بدون کد)</span></label>
+      <label class="svc-upd-chip"><input type="radio" name="sku-gen-scope" value="all"${onlyProducts ? '' : ' checked'} onchange="_renderBulkAutoSkuPreview()"><span>کالاها و خدمات (${fa(missing)} بدون کد)</span></label>
     </div>
-    <div id="sku-gen-custom-wrap" hidden style="margin-block:8px">
-      <input class="form-input" id="sku-gen-custom-prefix" dir="ltr" maxlength="6" placeholder="مثلاً: TP یا KALA (فقط حروف انگلیسی و عدد)" oninput="_renderBulkAutoSkuPreview()">
+    <div class="sku-gen-fields">
+      <label>پیشوند (اختیاری)<input class="form-input" id="sku-gen-prefix" dir="ltr" maxlength="20" placeholder="K-" value="${escapeHtml(prefix)}" oninput="_renderBulkAutoSkuPreview()"></label>
+      <label>شماره شروع<input class="form-input" id="sku-gen-start" dir="ltr" inputmode="numeric" maxlength="11" value="${Number(digits)}" oninput="_renderBulkAutoSkuPreview()"></label>
+      <label>صفر اول<select class="form-select" id="sku-gen-width" onchange="_renderBulkAutoSkuPreview()">${widths.map(w => `<option value="${w}"${w === width ? ' selected' : ''}>${w ? `${fa(w)} رقمی` : 'بدون صفر'}</option>`).join('')}</select></label>
     </div>
-    <div id="sku-gen-preview" style="margin-block-start:10px"></div>
+    <div id="sku-gen-preview" aria-live="polite"></div>
   `, [
-    { label: `ثبت کد برای ${fa(missing.length)} مورد`, cls: 'btn-primary', action: 'applyBulkAutoSku()' },
+    { label: 'ثبت کد', cls: 'btn-primary', action: 'applyBulkAutoSku()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _renderBulkAutoSkuPreview();
 }
 
 async function applyBulkAutoSku() {
-  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
-  const rawCustom = mode === 'custom' ? (document.getElementById('sku-gen-custom-prefix')?.value || '') : '';
-  const customPrefix = String(rawCustom).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if (mode === 'custom' && !customPrefix) {
-    showToast('یک پیشوند انگلیسی (مثلاً TP) وارد کنید', 'error');
-    return;
-  }
-  const targets = _bulkSkuTargetList();
-  const plan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
-    ? (() => {
-        const res = new Set();
-        const pfx = mode === 'custom' ? customPrefix : '';
-        const out = [];
-        for (const pt of targets) {
-          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
-          if (ex) continue;
-          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
-          res.add(sku);
-          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
-        }
-        return out;
-      })()
-    : _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
-  if (!plan.length) {
-    closeModal();
-    return;
-  }
-  for (const row of plan) {
-    await window.api.packageTypes.update({ id: row.id, sku: row.sku });
-  }
+  const opts = _readBulkSkuOptions();
+  if (opts.start == null) { showToast('شماره شروع باید فقط عدد باشد', 'error'); return; }
+  // فهرست تازه: شاید در این فاصله از دستگاه دیگری کدی ثبت شده باشد.
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const plan = _planMissingSkus(PKG_TYPES, opts);
+  if (!plan.length) { closeModal(); return; }
+  const res = await window.api.packageTypes.assignMissingSkus({ items: plan });
+  try { await _syncToServer(); } catch (e) { /* در صف ارسال می‌ماند */ }
   PKG_TYPES = await window.api.packageTypes.getAll();
   _bulkSkuOnlyIds = null;
   closeModal();
-  showToast(`کد هوشمند برای ${fa(plan.length)} مورد ثبت شد ✓`, 'success');
+  showToast(`برای ${fa(res?.updated || 0)} مورد کد ثبت شد ✓`, 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
@@ -1813,13 +1766,24 @@ async function addServiceProductFromCatalog() {
   const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
-  const sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(document.getElementById('svc-cat-new-sku')?.value) : '';
+  const skuEl = document.getElementById('svc-cat-new-sku');
+  let sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(skuEl?.value) : '';
+  const skuIsAuto = !!sku && sku === skuEl?.dataset?.auto;
   const category = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(document.getElementById('svc-cat-new-category')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const same = PKG_TYPES.find(pt => _serviceMergeKey(pt.label) === _serviceMergeKey(label));
+  if (skuIsAuto) {
+    // نام تکراری یعنی همان کالای قبلی به‌روز می‌شود؛ کد پیشنهادی نباید جای کد خودش بنشیند.
+    if (same?.sku) sku = '';
+    else if (_findDuplicateSkuItem(sku)) sku = _suggestNextCatalogSku(PKG_TYPES, { kind: item_kind });
+  }
+  const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
   const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
-  showToast('اضافه شد ✓', 'success');
+  if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
+  else showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     // فیلتر و جستجوی قبلی نباید مورد تازه را پنهان کند
     _suppliersCatalogFilter = 'all';
@@ -1954,7 +1918,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     if (dedupeKey) seen.add(dedupeKey);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
-      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
+      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, fileSku: sku, category, stock, min_stock, buy_price,
       status, priceWarn, matchedBy, barcode: !!rawBarcode, key: dedupeKey, nameKey,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
@@ -2019,7 +1983,7 @@ function _importNamesAlike(a, b) {
 function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
   const byId = new Map((types || []).map(t => [String(t.id), t]));
   const foreign = id => _importSourceOf(byId.get(String(id))?.import_batch) !== slot;
-  const bySku = new Map((types || []).filter(t => t?.sku).map(t => [String(t.sku).toLowerCase(), t]));
+  const bySku = new Map((types || []).filter(t => t?.sku).map(t => [_pkgTypeSku(t.sku).toLowerCase(), t]));
   const names = new Set((types || []).map(t => _serviceMergeKey(t.label)));
   const seen = new Set();
   const link = (r, ex, how) => Object.assign(r, { status: 'exists', matchedBy: how, existingId: ex.id, existingLabel: ex.label || '', existingPrice: _pkgTypePrice(ex.price),
@@ -2044,6 +2008,41 @@ function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
     seen.add(r.key);
   }
   return rows;
+}
+
+// کد تکراری داخل فایل، و کدی که در تیم‌پالس مال کالایی با نام دیگر است. فقط گزارش می‌دهد؛ چیزی را عوض نمی‌کند.
+function _svcImportSkuConflicts(rows, types) {
+  const live = (rows || []).filter(r => r.status !== 'invalid' && r.fileSku);
+  const groups = new Map();
+  live.forEach(r => { const k = _skuKey(r.fileSku); if (groups.has(k)) groups.get(k).push(r); else groups.set(k, [r]); });
+  const inFile = [...groups.values()].filter(list => list.length > 1).map(list => ({
+    sku: list[0].fileSku, rows: list.map(r => ({ row: r.row, label: r.label })),
+    sameName: new Set(list.map(r => r.nameKey).filter(Boolean)).size < 2,
+    kept: list.filter(r => r.status !== 'dup').map(r => r.label),
+  }));
+  const owners = new Map();
+  (types || []).forEach(t => { const k = _skuKey(_pkgTypeSku(t?.sku)); if (k && !owners.has(k)) owners.set(k, t); });
+  const inCatalog = [];
+  live.forEach(r => {
+    if (r.status === 'dup' || !r.nameKey) return;
+    // ردیف وصل‌شده با کالای خودش سنجیده می‌شود، ردیف تازه با صاحب فعلی کد.
+    const owner = r.existingId != null ? (r.matchedBy === 'sku' ? r.existingLabel : '') : owners.get(_skuKey(r.fileSku))?.label;
+    if (owner && _serviceMergeKey(owner) !== r.nameKey) inCatalog.push({ row: r.row, label: r.label, sku: r.fileSku, owner, newSku: r.existingId == null && r.sku !== r.fileSku ? r.sku : '' });
+  });
+  return { inFile, inCatalog };
+}
+
+function _svcImportSkuConflictsHtml({ inFile, inCatalog }, update) {
+  const list = items => `<ul>${items.slice(0, 5).join('')}</ul>${items.length > 5 ? `<details><summary>${fa(items.length - 5)} مورد دیگر</summary><ul>${items.slice(5, 300).join('')}</ul>${items.length > 300 ? `<small>و ${fa(items.length - 300)} مورد دیگر</small>` : ''}</details>` : ''}`;
+  const code = v => `<code dir="ltr">${escapeHtml(v)}</code>`;
+  const differ = inFile.filter(g => !g.sameName), same = inFile.length - differ.length;
+  const parts = [];
+  if (differ.length) parts.push(`<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(differ.length)} کد در فایل برای چند کالای نامشابه آمده.</strong> هر کد یک کالا می‌شود و بقیه ردیف‌هایش جدا ثبت نمی‌شوند. اگر کالاها فرق دارند، کد را در فایل درست کن و دوباره انتخابش کن.
+    ${list(differ.map(g => `<li>${code(g.sku)}: ${g.rows.slice(0, 6).map(r => `ردیف ${fa(r.row)} «${escapeHtml(r.label || '—')}»`).join('، ')}${g.rows.length > 6 ? ` و ${fa(g.rows.length - 6)} ردیف دیگر` : ''}${g.kept.length ? ` ← فقط «${escapeHtml(g.kept[0])}» می‌ماند` : ''}</li>`))}</div>`);
+  if (inCatalog.length) parts.push(`<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(inCatalog.length)} کد در تیم‌پالس مال کالایی با نام دیگر است.</strong> پیش از ثبت بررسی کن.
+    ${list(inCatalog.map(r => `<li>${code(r.sku)}: ردیف ${fa(r.row)} «${escapeHtml(r.label)}» با «${escapeHtml(r.owner)}» ← ${r.newSku ? `کالای جدا با کد ${code(r.newSku)}` : update ? 'همان کالای موجود به‌روز می‌شود' : 'کالای تازه ساخته نمی‌شود'}</li>`))}</div>`);
+  if (same) parts.push(`<div class="import-check">🔁 ${fa(same)} کد در فایل بیش از یک بار با همان نام آمده؛ هر کدام یک کالا حساب شد.</div>`);
+  return parts.join('');
 }
 
 function _svcImportPriceWarning(oldPrice, newPrice, lastBuyPrice) {
@@ -2370,6 +2369,7 @@ function renderServicesImportPreview(source) {
       ${stockCount ? ` · <b>📦 ${fa(stockCount)} موجودی اول دوره</b>` : ''}
     </div>
     ${warnBanner}
+    ${_svcImportSkuConflictsHtml(_svcImportSkuConflicts(rows, PKG_TYPES), update)}
     ${_importListHtml('catalog')}`;
   _importList.catalog.head = `<tr><th>ردیف</th><th>نام</th><th>نوع</th><th>واحد / دسته</th><th>قیمت</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr>`;
   _importList.catalog.rowHtml = r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
@@ -3511,7 +3511,336 @@ function salesSummaryInnerHtml(figures) {
   };
   return cell('sales', t('فروش این ماه', 'Sales this month'), figures?.sales, '') +
     cell('receipts', t('دریافت این ماه', 'Received this month'), figures?.receipts, 'is-received') +
-    cell('debt', t('کل طلب', 'Owed to you'), figures?.debt, 'is-owed');
+    cell('debt', t('کل طلب', 'Owed to you'), figures?.debt, 'is-owed') +
+    `<button type="button" class="sales-summary-item is-register" onclick="openDailyRegisterModal('today')">
+      <span>🧾 ${t('صندوق امروز', 'Today register')}</span><strong>${t('بستن صندوق', 'Daily report')} ←</strong></button>`;
+}
+
+// ── گزارش «بستن صندوق امروز» (Counter Sales / Daily Z-Report) ──
+let _dailyRegisterRange = 'today';
+let _dailyRegisterLastReport = null;
+
+function _dailyRegisterDatePredicate(range, refJalali = null) {
+  const [ty, tm, td] = Array.isArray(refJalali) ? refJalali : todayJalali();
+  const todayStr = formatJalali(ty, tm, td);
+  const todayKey = _jalaliKey(todayStr);
+  const shiftDays = delta => {
+    if (typeof jalaliToGregorian === 'function' && typeof isoToJalaliStr === 'function') {
+      const [gy, gm, gd] = jalaliToGregorian(ty, tm, td);
+      const dt = new Date(Date.UTC(gy, gm - 1, gd + delta));
+      return isoToJalaliStr(dt.toISOString().slice(0, 10));
+    }
+    const nd = td + delta;
+    if (nd >= 1) return formatJalali(ty, tm, nd);
+    const pm = tm > 1 ? tm - 1 : 12;
+    const py = tm > 1 ? ty : ty - 1;
+    return formatJalali(py, pm, Math.max(1, 30 + nd));
+  };
+  if (range === 'yesterday') {
+    const yStr = shiftDays(-1);
+    const yKey = _jalaliKey(yStr);
+    return { label: 'دیروز', sub: yStr, match: d => _jalaliKey(d) === yKey };
+  }
+  if (range === 'week') {
+    const startStr = shiftDays(-6);
+    const startKey = _jalaliKey(startStr);
+    return { label: '۷ روز اخیر', sub: `${startStr} تا ${todayStr}`, match: d => { const k = _jalaliKey(d); return k >= startKey && k <= todayKey; } };
+  }
+  if (range === 'month') {
+    const prefix = `${ty}/${String(tm).padStart(2, '0')}`;
+    return { label: 'این ماه', sub: prefix, match: d => String(d || '').startsWith(prefix) };
+  }
+  return { label: 'امروز', sub: todayStr, match: d => _jalaliKey(d) === todayKey };
+}
+
+function _computeDailyRegisterReport(range = 'today', refJalali = null) {
+  const scope = _dailyRegisterDatePredicate(range, refJalali);
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const isMain = c => !c || _moneyCurrency(c) === mainCur;
+  const ptById = new Map(((_db.package_types || [])).map(t => [String(t.id), t]));
+  const accById = new Map(((_db.financial_accounts || [])).map(a => [String(a.id), a]));
+  // آخرین قیمت خرید هر کالا: اول از خریدهای تأمین‌کننده (جدیدترین)، بعد از buy_price ثبت‌شده روی کالا
+  const unitCostByType = new Map();
+  const sortedBuys = (_db.purchases || []).slice().sort((a, b) => _jalaliKey(b.date_jalali || b.date) - _jalaliKey(a.date_jalali || a.date));
+  for (const buy of sortedBuys) {
+    if (!buy || !isMain(buy.currency)) continue;
+    for (const it of (buy.items || [])) {
+      const tid = String(it?.type_id || '');
+      const up = Number(it?.unit_price || 0);
+      if (tid && up > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, up);
+    }
+  }
+  for (const pt of (_db.package_types || [])) {
+    const tid = String(pt?.id || '');
+    const bp = Number(pt?.buy_price || 0);
+    if (tid && bp > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, bp);
+  }
+
+  // 1) فروش‌ها: فاکتورهای قطعی + فروش‌های تکی بدون فاکتور
+  const invoices = (_db.invoices || []).filter(inv => inv && inv.status === 'final' && !inv.voided_at && isMain(inv.currency) && scope.match(inv.date_jalali || inv.date));
+  const packages = (_db.packages || []).filter(p => p && !p.invoice_id && isMain(p.currency) && scope.match(p.start_date || p.date_jalali || p.date));
+
+  let salesTotal = 0;
+  let salesCount = 0;
+  let cogsTotal = 0;
+  let pricedSalesTotal = 0;
+  let pricedItemsCount = 0;
+  let unpricedItemsCount = 0;
+  const itemStats = new Map();
+  const addItemStat = (name, qty, amount, typeId = '') => {
+    const key = String(name || 'کالا/خدمت').trim() || 'کالا/خدمت';
+    const cur = itemStats.get(key) || { name: key, qty: 0, total: 0 };
+    cur.qty += Number(qty || 1);
+    cur.total += Number(amount || 0);
+    itemStats.set(key, cur);
+    const cost = typeId ? (unitCostByType.get(String(typeId)) || 0) : 0;
+    if (cost > 0) {
+      cogsTotal += Math.round(Number(qty || 1) * cost);
+      pricedSalesTotal += Math.round(Number(amount || 0));
+      pricedItemsCount += 1;
+    } else if (Number(amount || 0) > 0) {
+      unpricedItemsCount += 1;
+    }
+  };
+
+  for (const inv of invoices) {
+    salesTotal += Math.round(Number(inv.total_amount || 0));
+    salesCount += 1;
+    for (const line of (inv.lines || [])) {
+      const net = Number(line.net ?? ((Number(line.quantity || 1) * Number(line.unit_price || 0)) - Number(line.discount || 0)));
+      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net, line.type_id);
+    }
+  }
+  // گروه‌بندی فروش‌های تکی هم‌زمان به عنوان یک سفارش (اگر created_at نزدیک باشد)
+  const seenSingleOrders = new Set();
+  for (const p of packages) {
+    const amt = Math.round(Number(p.total_amount || 0) + Number(p.initial_cost || 0));
+    salesTotal += amt;
+    const orderKey = p.created_at ? `${p.student_id}|${String(p.created_at).slice(0, 16)}` : `p-${p.id}`;
+    if (!seenSingleOrders.has(orderKey)) { seenSingleOrders.add(orderKey); salesCount += 1; }
+    const label = p.type_name || p.type_label || ptById.get(String(p.type_id))?.label || 'کالا/خدمت';
+    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
+  }
+
+  // 2) دریافتی‌ها و تفکیک روش پرداخت
+  const payments = (_db.payments || []).filter(p => p && isMain(p.currency) && scope.match(p.date_jalali || p.date));
+  let receivedTotal = 0;
+  let refundTotal = 0;
+  let pendingChequeTotal = 0;
+  let pendingChequeCount = 0;
+  const methodTotals = new Map();
+  const accountTotals = new Map();
+
+  const normalizeMethod = p => {
+    if (p.cheque) return 'چک وصول‌شده';
+    const raw = String(p.method || '').trim();
+    if (/پوز|کارت.?خوان|pos/i.test(raw)) return 'کارت‌خوان';
+    if (/کارت.?به.?کارت|انتقال|واریز|کارت/i.test(raw)) return 'کارت‌به‌کارت';
+    if (/نقد/i.test(raw)) return 'نقدی';
+    return raw || 'سایر';
+  };
+
+  for (const p of payments) {
+    if (p.cheque && Number(p.cheque.status || 0) !== 1) {
+      if (Number(p.cheque.status || 0) === 0) {
+        pendingChequeTotal += Math.round(Number(p.cheque.amount || 0));
+        pendingChequeCount += 1;
+      }
+      continue;
+    }
+    const amt = Math.round(Number(p.amount || 0));
+    if (amt < 0) {
+      refundTotal += Math.abs(amt);
+    } else if (amt > 0) {
+      receivedTotal += amt;
+      const m = normalizeMethod(p);
+      methodTotals.set(m, (methodTotals.get(m) || 0) + amt);
+    }
+    if (p.account_id != null && String(p.account_id) !== '' && amt !== 0) {
+      const acc = accById.get(String(p.account_id));
+      const accName = acc?.name || `حساب #${p.account_id}`;
+      accountTotals.set(accName, (accountTotals.get(accName) || 0) + amt);
+    }
+  }
+
+  // 3) هزینه‌های روزانه (به‌جز واگذاری چک و چک‌های پرداختیِ وصول‌نشده)
+  const expenses = (_db.expenses || []).filter(e => {
+    if (!e || e.cheque_handoff || !isMain(e.currency)) return false;
+    if (e.cheque && Number(e.cheque.status || 0) !== 1) return false;
+    return scope.match(e.date_jalali || e.date);
+  });
+  const expenseTotal = expenses.reduce((s, e) => s + Math.round(Math.abs(Number(e.amount || 0))), 0);
+
+  const methodOrder = ['کارت‌خوان', 'کارت‌به‌کارت', 'نقدی', 'چک وصول‌شده', 'سایر'];
+  const methods = [...methodTotals.entries()]
+    .map(([label, amount]) => ({ label, amount, pct: receivedTotal > 0 ? Math.round((amount / receivedTotal) * 100) : 0 }))
+    .sort((a, b) => b.amount - a.amount || methodOrder.indexOf(a.label) - methodOrder.indexOf(b.label));
+  const accounts = [...accountTotals.entries()].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
+  const topItems = [...itemStats.values()].sort((a, b) => b.total - a.total || b.qty - a.qty).slice(0, 5);
+
+  const netRegister = receivedTotal - refundTotal - expenseTotal;
+  const creditOrUnpaid = Math.max(0, salesTotal - receivedTotal);
+  const hasProfitData = pricedItemsCount > 0;
+  const grossProfit = pricedSalesTotal - cogsTotal;
+  const profitMarginPct = pricedSalesTotal > 0 ? Math.round((grossProfit / pricedSalesTotal) * 100) : 0;
+
+  return {
+    range,
+    label: scope.label,
+    dateSub: scope.sub,
+    cur: mainCur,
+    salesTotal,
+    salesCount,
+    receivedTotal,
+    refundTotal,
+    pendingChequeTotal,
+    pendingChequeCount,
+    expenseTotal,
+    expenseCount: expenses.length,
+    netRegister,
+    creditOrUnpaid,
+    cogsTotal,
+    pricedSalesTotal,
+    grossProfit,
+    profitMarginPct,
+    hasProfitData,
+    unpricedItemsCount,
+    methods,
+    accounts,
+    topItems,
+  };
+}
+
+function _dailyRegisterPlainText(r) {
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '' };
+  const lines = [
+    brand.name ? `🧾 گزارش بستن صندوق — ${brand.name}` : '🧾 گزارش بستن صندوق',
+    `بازه: ${r.label} (${r.dateSub})`,
+    '──────────',
+    `فروش کل (${fa(r.salesCount)} سفارش): ${fmt(r.salesTotal)} ${r.cur}`,
+    `وصولی نقد و کارت: ${fmt(r.receivedTotal)} ${r.cur}`,
+    r.pendingChequeTotal > 0 ? `چک دریافتی در جریان (${fa(r.pendingChequeCount)} فقره): ${fmt(r.pendingChequeTotal)} ${r.cur}` : '',
+    r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
+    r.expenseTotal > 0 ? `هزینه‌های بازه (${fa(r.expenseCount)} مورد): ${fmt(r.expenseTotal)} ${r.cur}` : '',
+    `خالص دخل صندوق: ${fmt(r.netRegister)} ${r.cur}`,
+    r.hasProfitData ? `سود تقریبی فروش: ${fmt(r.grossProfit)} ${r.cur} (حاشیه ${fa(r.profitMarginPct)}٪)` : '',
+    r.methods.length ? '──────────\nتفکیک دریافتی‌ها:\n' + r.methods.map(m => `• ${m.label}: ${fmt(m.amount)} ${r.cur} (${fa(m.pct)}٪)`).join('\n') : '',
+    r.topItems.length ? '──────────\nپرفروش‌ترین‌ها:\n' + r.topItems.map((it, i) => `${fa(i + 1)}. ${it.name} (${fa(it.qty)} عدد) — ${fmt(it.total)} ${r.cur}`).join('\n') : '',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function _dailyRegisterPrintHtml(r) {
+  const e = escapeHtml;
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '' };
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>گزارش صندوق ${e(r.label)}</title>
+<style>
+@page{size:80mm 297mm;margin:3mm}
+*{box-sizing:border-box}body{margin:0 auto;max-width:74mm;padding:6px;font:11px/1.5 Tahoma,Arial,sans-serif;color:#111;background:#fff}
+h1{font-size:14px;text-align:center;margin:0 0 2px}.sub{text-align:center;font-size:10.5px;color:#444;border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}
+.row{display:flex;justify-content:space-between;gap:6px;padding:2px 0}.row.is-bold{font-weight:700;font-size:12px;border-top:1px solid #222;margin-top:4px;padding-top:4px}
+.sec{border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}.sec h2{font-size:11.5px;margin:0 0 4px}
+@media print{body{padding:0;max-width:none}}
+</style></head><body>
+<h1>${e(brand.name || 'گزارش بستن صندوق')}</h1>
+<div class="sub">${e(r.label)} · ${e(r.dateSub)}</div>
+<div class="sec">
+  <div class="row"><span>فروش کل (${fa(r.salesCount)} سفارش):</span><strong>${fmt(r.salesTotal)} ${e(r.cur)}</strong></div>
+  <div class="row"><span>وصولی نقد و کارت:</span><strong>${fmt(r.receivedTotal)} ${e(r.cur)}</strong></div>
+  ${r.pendingChequeTotal > 0 ? `<div class="row"><span>چک در جریان (${fa(r.pendingChequeCount)}):</span><span>${fmt(r.pendingChequeTotal)} ${e(r.cur)}</span></div>` : ''}
+  ${r.refundTotal > 0 ? `<div class="row"><span>استرداد مرجوعی:</span><span>−${fmt(r.refundTotal)} ${e(r.cur)}</span></div>` : ''}
+  ${r.expenseTotal > 0 ? `<div class="row"><span>هزینه‌ها (${fa(r.expenseCount)}):</span><span>−${fmt(r.expenseTotal)} ${e(r.cur)}</span></div>` : ''}
+  <div class="row is-bold"><span>خالص دخل صندوق:</span><span>${fmt(r.netRegister)} ${e(r.cur)}</span></div>
+</div>
+${r.methods.length ? `<div class="sec"><h2>تفکیک روش دریافت</h2>${r.methods.map(m => `<div class="row"><span>${e(m.label)} (${fa(m.pct)}٪)</span><strong>${fmt(m.amount)}</strong></div>`).join('')}</div>` : ''}
+${r.topItems.length ? `<div class="sec"><h2>پرفروش‌ترین‌ها</h2>${r.topItems.map((it, i) => `<div class="row"><span>${fa(i + 1)}. ${e(it.name)} ×${fa(it.qty)}</span><strong>${fmt(it.total)}</strong></div>`).join('')}</div>` : ''}
+</body></html>`;
+}
+
+async function openDailyRegisterModal(range = 'today') {
+  if (typeof _teamPerm === 'function' && !_teamPerm('payments') && !_teamPerm('dashboard')) {
+    showToast('دسترسی گزارش صندوق ندارید', 'error');
+    return;
+  }
+  _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
+  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases']);
+  const r = _computeDailyRegisterReport(_dailyRegisterRange);
+  _dailyRegisterLastReport = r;
+  const canSeeProfit = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts());
+  const profitCardHtml = canSeeProfit && r.hasProfitData
+    ? `<div class="dreg-kpi ${r.grossProfit >= 0 ? 'is-green' : 'is-red'}"><span>سود تقریبی فروش</span><strong>${fmt(r.grossProfit)} <small>${escapeHtml(r.cur)}</small></strong><em>حاشیه ${fa(r.profitMarginPct)}٪${r.unpricedItemsCount ? ` · ${fa(r.unpricedItemsCount)} قلم بدون قیمت خرید` : ''}</em></div>`
+    : '';
+
+  const chips = [
+    ['today', 'امروز'],
+    ['yesterday', 'دیروز'],
+    ['week', '۷ روز اخیر'],
+    ['month', 'این ماه'],
+  ].map(([k, lbl]) => `<button type="button" class="chip ${k === _dailyRegisterRange ? 'active' : ''}" onclick="openDailyRegisterModal('${k}')">${lbl}</button>`).join('');
+
+  const methodsHtml = r.methods.length
+    ? r.methods.map(m => `<div class="dreg-mix-row">
+        <div class="dreg-mix-head"><span>${escapeHtml(m.label)}</span><strong>${fmt(m.amount)} ${escapeHtml(r.cur)} <small>(${fa(m.pct)}٪)</small></strong></div>
+        <div class="dreg-mix-bar"><i style="width:${Math.max(4, m.pct)}%"></i></div>
+      </div>`).join('')
+    : '<div class="tp-field-hint">هنوز دریافتی در این بازه ثبت نشده است.</div>';
+
+  const accountsHtml = r.accounts.length
+    ? `<div class="detail-section"><h3>🏦 تفکیک حساب‌های مالی</h3>${r.accounts.map(a =>
+      `<div class="detail-row"><span>${escapeHtml(a.name)}</span><strong style="color:${a.amount >= 0 ? 'var(--green)' : 'var(--red)'}">${a.amount >= 0 ? '+' : '−'}${fmt(Math.abs(a.amount))} ${escapeHtml(r.cur)}</strong></div>`
+    ).join('')}</div>` : '';
+
+  const topHtml = r.topItems.length
+    ? r.topItems.map((it, i) => `<div class="detail-row"><span>${fa(i + 1)}. <strong>${escapeHtml(it.name)}</strong> <small style="color:var(--text2)">(${fa(it.qty)} عدد)</small></span><strong>${fmt(it.total)} ${escapeHtml(r.cur)}</strong></div>`).join('')
+    : '<div class="tp-field-hint">هنوز فروشی در این بازه ثبت نشده است.</div>';
+
+  openModal('🧾 بستن صندوق و گزارش روزانه', `
+    <div class="dreg-top-bar">
+      <div class="chip-bar" role="group" aria-label="بازه گزارش صندوق">${chips}</div>
+      <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
+    </div>
+    <div class="dreg-kpi-grid">
+      <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش</em></div>
+      <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی</em></div>
+      <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
+      <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
+      ${profitCardHtml}
+    </div>
+    <div class="detail-section">
+      <h3>💳 تفکیک روش دریافت</h3>
+      <div class="dreg-mix-list">${methodsHtml}</div>
+    </div>
+    ${accountsHtml}
+    <div class="detail-section">
+      <h3>🔥 پرفروش‌ترین کالاها و خدمات</h3>
+      ${topHtml}
+    </div>
+  `, [
+    { label: '📋 کپی گزارش شبانه', cls: 'btn-primary', action: 'copyDailyRegisterReport()' },
+    { label: '🖨 چاپ فیش صندوق', cls: 'btn-ghost', action: 'printDailyRegisterReport()' },
+    { label: '🔄 بروزرسانی', cls: 'btn-ghost', action: `openDailyRegisterModal('${_dailyRegisterRange}')` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ], { overlayClass: 'fam-sum-modal' });
+}
+
+async function copyDailyRegisterReport() {
+  if (!_dailyRegisterLastReport) return;
+  try {
+    await navigator.clipboard.writeText(_dailyRegisterPlainText(_dailyRegisterLastReport));
+    showToast('گزارش بستن صندوق کپی شد ✓', 'success');
+  } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+function printDailyRegisterReport() {
+  if (!_dailyRegisterLastReport) return;
+  const popup = window.open('', '_blank', 'width=420,height=680');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(_dailyRegisterPrintHtml(_dailyRegisterLastReport));
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 300);
 }
 
 // The balances tab opens with its own totals, so the strip is left out there.
@@ -7093,6 +7422,11 @@ function _importFooterCheck(file, col, total, unit = 1) {
 }
 
 function _importSheets(X, wb) {
+  // کد 010002 در اکسل گاهی عدد 10002 با قالب صفردار است (در CSV همیشه)؛ همان چیزی خوانده شود که کاربر می‌بیند.
+  Object.values(wb.Sheets).forEach(ws => Object.keys(ws).forEach(ref => {
+    const cell = ref[0] === '!' ? null : ws[ref];
+    if (cell?.t === 'n' && /^0\d+$/.test(cell.w || '')) { cell.t = 's'; cell.v = cell.w; }
+  }));
   return wb.SheetNames.map(name => ({ name, rows: X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' }) }));
 }
 

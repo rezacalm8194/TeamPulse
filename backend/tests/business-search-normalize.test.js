@@ -30,22 +30,18 @@ test('server loadRowsPage matches Persian variants and out-of-order multi-token 
     { id: 2, name: 'آزاده', lname: 'رئیسی', organization_name: 'فروشگاه فاطمة', customer_category: 'شخصی', phone: '09351112233' },
   ]);
 
-  // آ vs ا
   const r1 = loadRowsPage(db, 'ws1', 'students', { search: 'ارش' });
   assert.equal(r1.items.length, 1);
   assert.equal(r1.items[0].id, 1);
 
-  // Out-of-order multi-token + partial word
   const r2 = loadRowsPage(db, 'ws1', 'students', { search: 'محمدی ارش' });
   assert.equal(r2.items.length, 1);
   assert.equal(r2.items[0].id, 1);
 
-  // Cross-field multi-token (organization + category + normalized ؤ -> و)
   const r3 = loadRowsPage(db, 'ws1', 'students', { search: 'رویا همکار' });
   assert.equal(r3.items.length, 1);
   assert.equal(r3.items[0].id, 1);
 
-  // ئ -> ی and ة -> ه
   const r4 = loadRowsPage(db, 'ws1', 'students', { search: 'رییسی فاطمه' });
   assert.equal(r4.items.length, 1);
   assert.equal(r4.items[0].id, 2);

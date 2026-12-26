@@ -4729,6 +4729,12 @@ function renderTodoList(options = {}) {
     if (typeof renderStaff === 'function') renderStaff();
     return;
   }
+  // تیک و برگرداندن از «دستیار هوشمند»: گفتگو و دکمه «برگرداندن» باید روی صفحه بماند.
+  if (typeof currentPage !== 'undefined' && currentPage === 'tutorial') {
+    _todosInit();
+    if (typeof _tpGuidePaintChips === 'function') _tpGuidePaintChips();
+    return;
+  }
   const _renderT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   window._todoRenderRowCount = 0;
   _todosInit();

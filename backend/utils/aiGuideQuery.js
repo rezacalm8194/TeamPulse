@@ -4,7 +4,7 @@
 // هیچ عددی از حساب اینجا نیست و محاسبه فقط روی دستگاه کاربر (app-guide.js) انجام می‌شود.
 
 const { readJson } = require('./aiExpenseVoice');
-const { normalize } = require('./spokenNumbers');
+const { normalize, spokenNumbers } = require('./spokenNumbers');
 
 const QUERIES = {
   sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
@@ -12,6 +12,8 @@ const QUERIES = {
   top_debtors: {},
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
   upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
+  payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
+  trace_cheque: { cheque: true },
 };
 
 const PROMPT = [
@@ -21,6 +23,8 @@ const PROMPT = [
   '- چه کسانی بدهکارند یا بدهکارترین‌ها: {"query":"top_debtors","params":{}}',
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
+  '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
+  '- استعلام یا ردیابی یک چک خاص (با شناسه صیاد، سریال، مبلغ یا نام طرف حساب، مثل «چک با صیادی ۵۸۲۳... مال کیه؟» یا «چک سریال ۱۲۳۴ از کی گرفتیم و به کی دادیم؟»): {"query":"trace_cheque","params":{"sayad_id":null,"serial":null,"amount":null,"party_name":null}}',
   'metric: فروش sales، پول دریافت‌شده payments، خرج expenses، و اگر چند تا یا کلی all. scope: فقط کارها todos، فقط جلسه و قرار sessions، وگرنه all.',
   'direction: چکی که از مشتری گرفته incoming، چکی که خودش داده outgoing، وگرنه all.',
   `range یکی از: ${[...new Set(Object.values(QUERIES).flatMap(spec => spec.ranges || []))].join('، ')}؛ اگر نگفته null.`,
@@ -69,6 +73,22 @@ function parseQueryReply(reply, text) {
   if (spec.name) {
     const name = typeof given.customer_name === 'string' ? given.customer_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
     params.customer_name = name && squeeze(text).includes(squeeze(name)) ? name : null;
+  }
+  if (spec.cheque) {
+    const cleanStr = v => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '');
+    const srcDigits = normalize(text).replace(/[\s-]/g, '');
+    const rawSayad = normalize(cleanStr(given.sayad_id)).replace(/[\s-]/g, '');
+    params.sayad_id = /^\d{4,16}$/.test(rawSayad) && srcDigits.includes(rawSayad) ? rawSayad : null;
+    const rawSerial = cleanStr(given.serial);
+    params.serial = rawSerial && squeeze(text).includes(squeeze(rawSerial)) ? rawSerial : null;
+    const rawParty = cleanStr(given.party_name);
+    params.party_name = rawParty && squeeze(text).includes(squeeze(rawParty)) ? rawParty : null;
+    const spans = spokenNumbers(text).filter(s => !s.split && !s.percent && (s.currency || s.scaled));
+    const rawAmt = cleanStr(given.amount);
+    const own = rawAmt ? spokenNumbers(rawAmt).filter(s => !s.split) : [];
+    const wanted = own.length === 1 ? own[0].value : 0;
+    const hit = wanted > 0 ? spans.find(s => Math.abs(s.value - wanted) < 1e-9 * Math.max(1, wanted)) : null;
+    params.amount = hit ? Math.round(hit.currency === 'ریال' ? hit.value / 10 : hit.value) : null;
   }
   return { kind: 'query', query: data.query, params, issues };
 }

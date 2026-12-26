@@ -39,6 +39,8 @@ const QUESTIONS = {
   top_debtors: ['بدهکارترین مشتری‌ها کیان؟', {}],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
+  payment_reminders: ['یادآوری‌های پرداخت امروز چیا هستن؟', { range: 'today' }],
+  trace_cheque: ['چک با صیادی 1234567890123456 مال کیه؟', { sayad_id: '1234567890123456', serial: null, amount: null, party_name: null }],
 };
 
 test('each of the five questions comes back as a structured query, without any figure', async t => {
@@ -393,4 +395,36 @@ test('outgoing cheques follow what the server really sends to staff', () => {
   assert.deepEqual(keys.sort(), [...TEAM_COLLECTION_READ_PERMISSIONS.expenses].sort());
   assert.equal(runtime({ perms: ['payments', 'suppliers'] }).run('_tpActSuppliersOn()'), true);
   assert.equal(runtime({ perms: ['payments'] }).run('_tpActSuppliersOn()'), false);
+});
+
+test('payment_reminders: parses ranges, totals open payment reminders and respects reminders permission', async () => {
+  const parsed = parseQueryReply(JSON.stringify({ query: 'payment_reminders', params: { range: null } }), 'یادآوری‌های پرداخت عقب‌افتاده را نشان بده');
+  assert.equal(parsed.query, 'payment_reminders');
+  assert.equal(parsed.params.range, 'overdue');
+
+  const data = DATA();
+  data.reminders = [
+    { id: 1, student_id: 1, title: 'قسط اول', amount: 2000000, due_date: d('1405/10/05'), done: false },
+    { id: 2, student_id: 2, title: 'تمدید پکیج', amount: 3000000, due_date: d('1405/10/02'), done: false },
+    { id: 3, student_id: 1, title: 'قسط هفته', amount: 1500000, due_date: d('1405/10/09'), done: false },
+    { id: 4, student_id: 1, title: 'انجام‌شده', amount: 9000000, due_date: d('1405/10/05'), done: true },
+  ];
+  const r = runtime({ data });
+  r.context._isPaymentReminder = () => true;
+  const todayView = (await r.query('payment_reminders', { range: 'today' })).query.view;
+  assert.deepEqual(money(todayView), { 'جمع یادآوری‌ها': [['تومان', 2000000]] });
+  assert.equal(todayView.rows.length, 1);
+  assert.match(todayView.notes[0], /عقب‌افتاده/);
+  assert.equal(todayView.go[0], 'reminders');
+
+  const lateView = (await r.query('payment_reminders', { range: 'overdue' })).query.view;
+  assert.deepEqual(money(lateView), { 'جمع یادآوری‌ها': [['تومان', 3000000]] });
+  assert.equal(lateView.rows.length, 1);
+
+  const weekView = (await r.query('payment_reminders', { range: 'this_week' })).query.view;
+  assert.deepEqual(money(weekView), { 'جمع یادآوری‌ها': [['تومان', 3500000]] });
+  assert.equal(weekView.rows.length, 2);
+
+  assert.match(runtime({ perms: ['todolist'] }).run("_tpQueryBlock('payment_reminders', { range: 'today' })"), /دسترسی نداری/);
+  assert.equal(runtime({ perms: ['reminders'] }).run("_tpQueryBlock('payment_reminders', { range: 'today' })"), '');
 });

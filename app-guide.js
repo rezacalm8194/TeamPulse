@@ -60,6 +60,10 @@ const TP_GUIDE = [
     steps: ['دکمه میکروفون کنار کادر را بزن.', 'بار اول به مرورگر اجازه استفاده از میکروفون بده.', 'حرف بزن، ضبط را تمام کن و پیش از ذخیره متن را بخوان.'],
     tips: ['نام‌ها و مبلغ‌ها را حتماً یک بار نگاه کن؛ صدا گاهی اشتباه شنیده می‌شود.'],
     go: { page: 'todolist', run: ['openAddTodo'], find: '.voice-mic-btn, [title*="حرف بزن"], [aria-label*="حرف بزن"]', in: '#modals' } },
+  { id: 'back-nav', group: 'start', icon: '↩️', title: 'بازگشت به صفحه و پنجره قبل', keys: 'برگشت عقب بازگشت صفحه قبل پنجره قبل فلش',
+    desc: 'در همه صفحه‌ها و پنجره‌های تودرتو می‌توانی با یک کلیک به مرحله قبل برگردی.',
+    steps: ['کنار عنوان صفحه در نوار بالا، دکمه فلش بازگشت را بزن تا به صفحه یا تب قبلی برگردی.', 'وقتی از «ثبت فروش جدید» روی «صدور فاکتور» زدی و پشیمان شدی، دکمه «بازگشت» بالای پنجره فاکتور تو را با همان اقلام به فرم فروش برمی‌گرداند.'],
+    go: { page: 'payments', tab: 'purchases', find: '#page-title' } },
 
   // ── کارها و برنامه‌ریزی ──
   { id: 'todo-new', group: 'plan', icon: '➕', title: 'ثبت کار جدید', page: 'todolist', mod: 'todolist', keys: 'تسک task یادداشت کار اضافه وظیفه تودو',
@@ -149,42 +153,48 @@ const TP_GUIDE = [
     go: { page: 'students', tab: 'sessions', find: '.scn-menu-btn', hint: 'اول باید دست‌کم یک {مشتری} در بُرد باشد.' } },
 
   // ── فروش و مالی ──
-  { id: 'sale', group: 'money', icon: '🛒', title: 'ثبت فروش', page: 'payments', keys: 'فروش خرید مشتری پکیج خدمت کالا قسط سررسید نسیه',
-    desc: 'هر چیزی را که به {مشتری} می‌فروشی ثبت کن تا بدهی و درآمد درست حساب شود.',
-    steps: ['در «فروش و دریافت» تب «🛒 فروش‌ها» را باز کن.', '«+ فروش» را بزن، {مشتری} و کالا یا خدمت را انتخاب کن.', 'اگر همان لحظه پول گرفتی، مبلغ دریافتی را هم بنویس؛ بقیه بدهی می‌ماند.', 'اگر چک گرفتی، به‌جای «ثبت فروش» دکمه «ثبت فروش + چک» را بزن تا فرم چک با همان {مشتری} و مانده همان فروش باز شود.'],
-    tips: ['بالای صفحه فروش این ماه، دریافت این ماه و کل طلب را می‌بینی؛ روی هر عدد بزن تا فهرستش باز شود.', 'کنار هر فروش تکی «تسویه» یا «مانده» نوشته شده؛ با زدن «دریافت»، فرم با همان {مشتری} و مبلغ باز می‌شود.', 'با «تسویه‌نشده» و «سررسید گذشته» فقط فروش‌هایی را ببین که پولشان نرسیده.'],
+  { id: 'sale', group: 'money', icon: '🛒', title: 'ثبت فروش', page: 'payments', keys: 'فروش خرید مشتری پکیج خدمت کالا قسط سررسید نسیه فیش حرارتی بارکد صدور فاکتور',
+    desc: 'هر چیزی را که به {مشتری} می‌فروشی ثبت کن تا بدهی، موجودی و درآمد درست حساب شود.',
+    steps: ['در «فروش و دریافت» تب «🛒 فروش‌ها» را باز کن و «+ فروش» را بزن.', '{مشتری} و کالا یا خدمت را انتخاب کن؛ با «اسکن بارکد کالا» یا «افزودن کالا/خدمت با ویس» هم می‌توانی سریع اضافه کنی.', 'اگر همان لحظه پول گرفتی، مبلغ دریافتی را بنویس؛ برای فروش چکی «ثبت فروش + چک» و برای تبدیل به فاکتور «صدور فاکتور» را بزن.', 'اگر می‌خواهی بلافاصله فیش چاپ شود، تیک «چاپ فیش حرارتی بلافاصله بعد از ثبت فروش» را روشن کن.'],
+    tips: ['بالای صفحه فروش این ماه، دریافت این ماه و کل طلب را می‌بینی؛ با زدن «کل طلب» مستقیم به «مانده حساب‌ها» می‌روی.', 'کنار هر فروش تکی «تسویه» یا «مانده» نوشته شده؛ با زدن «دریافت»، فرم با همان {مشتری} و مبلغ باز می‌شود.', 'با «تسویه‌نشده» و «سررسید گذشته» فقط فروش‌هایی را ببین که پولشان نرسیده.'],
     go: { page: 'payments', tab: 'purchases', find: '.sales-add', in: '#content' } },
   { id: 'invoice', group: 'money', icon: '🧾', title: 'فاکتور و پیش‌فاکتور', page: 'payments', mod: 'invoices', keys: 'فاکتور چاپ پیش فاکتور صدور تخفیف مالیات قلم pdf ابطال',
     desc: 'فاکتور چندقلمی با تخفیف، سررسید و چاپ.',
-    steps: ['در تب «🛒 فروش‌ها» قسمت «فاکتورها» را باز کن و «+ فاکتور» را بزن.', '{مشتری} و قلم‌ها را اضافه کن؛ «📷 بارکد» هم کالا را پیدا می‌کند.', 'اگر هنوز قطعی نیست «ثبت پیش‌فاکتور» و اگر نهایی است «قطعی‌کردن» را بزن.'],
-    tips: ['پیش‌فاکتور روی بدهی و موجودی انبار اثری ندارد.', 'ظاهر و شماره شروع فاکتور در تنظیمات، تب «🏢 کسب‌وکار» است.'],
+    steps: ['در تب «🛒 فروش‌ها» قسمت «فاکتورها» را باز کن و «+ فاکتور» را بزن (یا مستقیم از فرم فروش دکمه «صدور فاکتور» را بزن).', '{مشتری} و قلم‌ها را اضافه کن؛ «📷 بارکد» هم کالا را پیدا می‌کند.', 'اگر هنوز قطعی نیست «ثبت پیش‌فاکتور» و اگر نهایی است «قطعی‌کردن» را بزن.'],
+    tips: ['پیش‌فاکتور روی بدهی و موجودی انبار اثری ندارد.', 'اگر از فرم فروش به «صدور فاکتور» رفتی و پشیمان شدی، دکمه «بازگشت» بالای پنجره تو را به فرم فروش برمی‌گرداند.', 'ظاهر و شماره شروع فاکتور در تنظیمات، تب «🏢 کسب‌وکار» است.'],
     go: { page: 'payments', tab: 'purchases', find: 'فاکتورها', in: '#content' } },
-  { id: 'receipt', group: 'money', icon: '💳', title: 'ثبت دریافت از {مشتری}', page: 'payments', keys: 'پرداخت دریافت پول واریز کارت به کارت نقد تسویه بدهی',
-    desc: 'پولی را که از {مشتری} گرفته‌ای ثبت کن تا از بدهی‌اش کم شود.',
-    steps: ['در «فروش و دریافت» تب «💳 دریافتی‌ها» را باز کن.', '«+ دریافت» را بزن و {مشتری} و مبلغ را وارد کن.', 'روش دریافت و حسابی را که پول به آن رسیده انتخاب کن و «ثبت دریافت» را بزن.'],
+  { id: 'receipt', group: 'money', icon: '💳', title: 'ثبت دریافت از {مشتری}', page: 'payments', keys: 'پرداخت دریافت پول واریز کارت به کارت نقد تسویه بدهی شماره پیگیری پیام رسید',
+    desc: 'پولی را که از {مشتری} گرفته‌ای ثبت کن تا از بدهی‌اش کم شود و در صورت نیاز رسید بفرستی.',
+    steps: ['در «فروش و دریافت» تب «💳 دریافتی‌ها» را باز کن و «+ دریافت» را بزن.', '{مشتری} را انتخاب کن؛ در «بابت کدام فروش / مانده؟» مانده هر فروش جداگانه دیده می‌شود و با انتخابش مبلغ پر می‌شود.', 'روش دریافت، شماره پیگیری (برای کارت/انتقال) و حساب را انتخاب کن و «ثبت دریافت» را بزن.'],
+    tips: ['اگر می‌خواهی متن رسید با مانده جدید برای {مشتری} آماده شود، تیک ارسال پیام رسید را پایین فرم روشن کن.'],
     go: { page: 'payments', tab: 'payments', find: '.receipt-add', in: '#content' } },
-  { id: 'reminders', group: 'money', icon: '🔔', title: 'یادآوری پرداخت و تمدید', page: 'payments', keys: 'سررسید قسط تمدید پکیج موعد یادآور بدهی',
-    desc: 'سررسید پرداخت‌ها و تمدید پکیج‌ها را دنبال کن تا چیزی جا نماند.',
-    steps: ['در «فروش و دریافت» تب «🔔 یادآوری‌ها» را باز کن.', '«یادآوری جدید» را بزن و {مشتری}، مبلغ و تاریخ را بنویس.', 'وقتی پول رسید، از همان یادآوری دریافت را ثبت کن.'],
+  { id: 'reminders', group: 'money', icon: '🔔', title: 'یادآوری پرداخت و تمدید', page: 'payments', keys: 'سررسید قسط تمدید پکیج موعد یادآور بدهی مطالبات',
+    desc: 'سررسید پرداخت‌ها و تمدید پکیج‌ها را در مدیریت مالی دنبال کن تا چیزی جا نماند.',
+    steps: ['در «مدیریت مالی» دکمه «مطالبات» و سپس تب «🔔 یادآوری‌ها» را باز کن.', '«یادآوری جدید» را بزن و {مشتری}، مبلغ و تاریخ را بنویس.', 'وقتی پول رسید، از همان یادآوری دریافت را ثبت کن.'],
     go: { page: 'payments', tab: 'reminders', find: 'یادآوری جدید', in: '#content' } },
-  { id: 'balances', group: 'money', icon: '👤', title: 'مانده حساب و گروه خانوادگی', page: 'payments', keys: 'بدهکار بستانکار طلب مانده تسویه خانواده گروه مشترک',
+  { id: 'balances', group: 'money', icon: '👤', title: 'مانده حساب و گروه خانوادگی', page: 'payments', keys: 'بدهکار بستانکار طلب مانده تسویه خانواده گروه مشترک مطالبات',
     desc: 'ببین هر {مشتری} چقدر بدهکار است و حساب چند نفر را با هم داشته باش.',
-    steps: ['در «فروش و دریافت» تب «👤 مانده حساب‌ها» را باز کن، یا در «مدیریت مالی» دکمه «ابزارها» و بعد «پروژه‌ها و گروه‌های حساب» را بزن.', 'با «🔴 بدهکار» فقط بدهکارها را ببین.', 'با «+ افزودن گروه» حساب اعضای یک خانواده یا مجموعه را یکی کن.'],
+    steps: ['در «مدیریت مالی» دکمه «مطالبات» و سپس تب «👤 مانده حساب‌ها» را باز کن (یا در «فروش و دریافت» روی «کل طلب» بزن، یا در «مدیریت مالی» دکمه «ابزارها» و بعد «پروژه‌ها و گروه‌های حساب» را بزن).', 'با «🔴 بدهکار» فقط بدهکارها را ببین.', 'با «+ افزودن گروه» حساب اعضای یک خانواده یا مجموعه را یکی کن.'],
     go: { page: 'payments', tab: 'families', find: '🔴 بدهکار', in: '#content' } },
   { id: 'statement', group: 'money', icon: '📑', title: 'صورتحساب برای {مشتری}', page: 'students', keys: 'صورت حساب گردش چاپ لینک ارسال اشتراک کارنامه مالی',
     desc: 'فهرست خریدها و پرداخت‌های یک {مشتری} با مانده، آماده چاپ یا ارسال.',
     steps: ['پرونده {مشتری} را باز کن و «📑 صورتحساب» را بزن.', 'دوره و قالب را انتخاب کن.', 'چاپ کن، لینکش را بفرست، یا اگر او هم تیم‌پالس دارد به حسابش ارسال کن.'],
     tips: ['یادداشت داخلی در صورتحساب {مشتری} نمی‌آید.'],
     go: { page: 'students', files: true, find: '#content .row-menu-btn', hint: 'اول باید دست‌کم یک {مشتری} داشته باشی؛ روی نامش بزن تا دکمه صورتحساب را ببینی.' } },
-  { id: 'cheques', group: 'money', icon: '🏦', title: 'چک‌های دریافتی و پرداختی', page: 'payments', keys: 'فروش چکی چک صیاد صیادی سررسید وصول برگشت واگذار پشت نمره',
+  { id: 'cheques', group: 'money', icon: '🏦', title: 'چک‌های دریافتی و پرداختی', page: 'payments', keys: 'فروش چکی چک صیاد صیادی سررسید وصول برگشت واگذار پشت نمره ویس عکس چک',
     desc: 'چک‌ها را با سررسید ثبت کن و وضعیت وصول، برگشت یا واگذاری را نگه دار.',
-    steps: ['فروش چکی: هنگام ثبت فروش دکمه «ثبت فروش + چک» را بزن تا چک به همان فروش وصل شود.', 'چک برای فروش قبلی: در «فروش و دریافت» دکمه «+ چک» را بزن.', 'فهرست چک‌ها و چک پرداختی: در «مدیریت مالی» دکمه «🧾 چک‌ها» را بزن.', 'یا متن پیامک سامانه صیاد را بچسبان تا فرم پر شود.'],
-    tips: ['اگر یک فروش چند چک دارد، بعد از ثبت هر چک «ثبت چک بعدی» را بزن؛ مانده فروش از قبل نوشته شده است.', 'چک تا وقتی وصول نشود، پول واقعی حساب نمی‌شود.', 'چک پرداختی تازه، ۳ روز قبل از سررسید یادآوری دارد؛ می‌توانی عوضش کنی.'],
+    steps: ['فروش چکی: هنگام ثبت فروش دکمه «ثبت فروش + چک» را بزن تا چک به همان فروش وصل شود.', 'فهرست چک‌ها، ثبت چک جدید و چک پرداختی: در «مدیریت مالی» دکمه «ابزارها» و بعد «🧾 چک‌ها» را بزن.', 'برای پر کردن سریع، «📷 از عکس چک (AI)» یا «🎤 با ویس» را بزن یا متن پیامک صیاد را بچسبان.'],
+    tips: ['اگر یک فروش چند چک دارد، بعد از ثبت هر چک «ثبت چک بعدی» را بزن؛ مانده فروش از قبل نوشته شده است.', 'چک تا وقتی وصول نشود، پول واقعی حساب نمی‌شود.', 'چک تازه به‌طور خودکار ۳ روز قبل از سررسید یادآوری دارد؛ می‌توانی عوضش کنی.'],
     go: { page: 'payments', tab: 'cheques', find: 'چک دریافتی', in: '#content' } },
-  { id: 'expenses', group: 'money', icon: '💸', title: 'ثبت هزینه', page: 'expenses', keys: 'خرج هزینه اجاره قبض رسید دسته تکرارشونده',
-    desc: 'هزینه‌های کسب‌وکار را با دسته، حساب و عکس رسید ثبت کن.',
-    steps: ['در «مدیریت مالی» تب «هزینه» را باز کن.', '«+ هزینه جدید» را بزن و مبلغ، تاریخ و دسته را وارد کن.', 'برای اجاره و مانند آن «🔁 هزینه تکرارشونده است» را روشن کن.'],
-    tips: ['اگر از سقف بودجه رد شوی، پیش از ذخیره هشدار می‌گیری.'],
+  { id: 'expenses', group: 'money', icon: '💸', title: 'ثبت هزینه و بدهی', page: 'expenses', keys: 'خرج هزینه اجاره قبض رسید دسته تکرارشونده هزینه و بدهی',
+    desc: 'هزینه‌های کسب‌وکار را با دسته، حساب و عکس رسید ثبت کن و در کنار آن بدهی به تأمین‌کنندگان را ببین.',
+    steps: ['در «مدیریت مالی» دکمه «هزینه و بدهی» (یا «هزینه») را باز کن.', '«+ هزینه جدید» را بزن و مبلغ، تاریخ و دسته را وارد کن.', 'برای اجاره و مانند آن «🔁 هزینه تکرارشونده است» را روشن کن.'],
+    tips: ['اگر از سقف بودجه رد شوی، پیش از ذخیره هشدار می‌گیری.', 'فهرست هزینه‌ها و نمودار دسته‌ها جمع‌شونده است تا صفحه سبک بماند.'],
+    go: { page: 'expenses', find: '+ هزینه جدید' } },
+  { id: 'supplier-debts', group: 'money', icon: '🏭', title: 'بدهی به تأمین‌کنندگان', page: 'suppliers', mod: 'suppliers', keys: 'بدهی تامین کننده تأمین‌کننده نسیه پرداختنی تسویه چک پرداختی هزینه و بدهی',
+    desc: 'جمع بدهی ما به تأمین‌کنندگان، چک‌های پرداختی در جریان و بدهی خالص را یک‌جا در مدیریت مالی ببین و تسویه کن.',
+    steps: ['در «مدیریت مالی» دکمه «هزینه و بدهی» و سپس تب «بدهی به تأمین‌کنندگان» را باز کن.', 'با فیلتر «بدهی ما» فقط تأمین‌کنندگانی را ببین که به آن‌ها بدهکاریم.', 'کنار هر ردیف «ثبت پرداخت» یا «🧾 چک» را بزن تا همان‌جا تسویه ثبت شود.'],
+    tips: ['جمع بدهی به تأمین‌کنندگان از جمع هزینه‌های پرداخت‌شده جداست تا حساب‌ها قاطی نشوند.'],
     go: { page: 'expenses', find: '+ هزینه جدید' } },
   { id: 'bank-sms', group: 'money', icon: '📩', title: 'ثبت از پیامک بانک', page: 'expenses', keys: 'پیامک اس ام اس بانک واریز برداشت خودکار',
     desc: 'متن پیامک واریز یا برداشت را بده تا مبلغ، تاریخ و حساب خودش پر شود.',
@@ -221,6 +231,10 @@ const TP_GUIDE = [
     desc: 'ببین در ۷، ۳۰ یا ۹۰ روز آینده برای چک‌ها، خریدها و هزینه‌ها پول کم می‌آید یا نه.',
     steps: ['اول موجودی حساب‌های مالی را وارد کن.', 'در «مدیریت مالی» دکمه «ابزارها» و بعد «پیش‌بینی نقدینگی» را بزن.', 'اولین روز کمبود و مبلغ آن را بالای پنجره ببین.'],
     go: { page: 'dashboard', run: ['openFinanceTools'], find: 'پیش‌بینی نقدینگی', in: '.bottom-sheet' } },
+  { id: 'daily-register', group: 'money', icon: '🧾', title: 'صندوق امروز (گزارش روزانه)', page: 'dashboard', mod: 'dashboard', keys: 'بستن صندوق گزارش روزانه Z-Report فروش امروز کارتخوان نقدی سود امروز',
+    desc: 'جمع فروش، دریافتی به تفکیک کارت‌خوان و نقدی، چک‌های در جریان، هزینه‌ها و سود تقریبی امروز را یک‌جا ببین و چاپ کن.',
+    steps: ['در «مدیریت مالی» دکمه «ابزارها» و بعد «صندوق امروز (گزارش روزانه)» را بزن.', 'بازه امروز، دیروز یا ۷ روز اخیر را ببین و گزارش را کپی یا روی فیش‌پرینتر چاپ کن.'],
+    go: { page: 'dashboard', run: ['openFinanceTools'], find: 'صندوق امروز (گزارش روزانه)', in: '.bottom-sheet' } },
   { id: 'finance-excel', group: 'money', icon: '📥', title: 'ورود درآمد و هزینه گذشته از اکسل', page: 'expenses', owner: true, keys: 'اکسل وارد کردن هزینه قدیمی سابقه مالی',
     desc: 'هزینه‌ها و درآمدهای قبلی را یک‌جا از فایل اکسل بیاور.',
     steps: ['در صفحه هزینه‌ها «📥 ورود اکسل هزینه‌ها» را بزن.', 'فایل را انتخاب کن، پیش‌نمایش را ببین و ثبت کن.'],
@@ -231,10 +245,11 @@ const TP_GUIDE = [
     go: { page: 'dashboard', run: ['openFinanceTools'], find: 'بستن سال مالی', in: '.bottom-sheet' } },
 
   // ── کالا، انبار و تأمین‌کننده ──
-  { id: 'catalog', group: 'goods', icon: '📦', title: 'کالاها و خدمات', page: 'suppliers', keys: 'محصول کالا خدمت قیمت واحد کد کاتالوگ لیست',
+  { id: 'catalog', group: 'goods', icon: '📦', title: 'کالاها و خدمات', page: 'suppliers', keys: 'محصول کالا خدمت قیمت واحد کد کد بعدی ترتیب مرتب کاتالوگ لیست',
     desc: 'فهرست چیزهایی که می‌فروشی، با قیمت، واحد و کد.',
-    steps: ['در «تأمین و خدمات» تب «📦 کالا و خدمات» را باز کن.', '«کالا / خدمت جدید» را بزن و نام، نوع و قیمت را بنویس.', 'روی هر ردیف بزن تا فروش، خرید و ویرایش همان مورد را ببینی.'],
-    go: { page: 'suppliers', run: ['_tpSuppliersTab', 'catalog'], find: 'کالا / خدمت جدید', in: '#topbar-actions' } },
+    steps: ['در «تأمین و خدمات» تب «📦 کالا و خدمات» را باز کن.', '«+ مورد جدید» را بزن و نام، نوع و قیمت را بنویس.', 'روی هر ردیف بزن تا فروش، خرید و ویرایش همان مورد را ببینی.'],
+    tips: ['کد کالا به سبک کدهای خودت پیشنهاد می‌شود (بعد از 010045، کد 010046). می‌توانی عوضش کنی یا بارکد را جایش اسکن کنی.', 'با مرتب‌سازی «🔢 کد کالا (منظم)» فهرست به ترتیب کد می‌آید و موارد بدون کد آخر می‌مانند.', 'برای کد دادن به همه موارد بدون کد، «⋯ ابزارها» و بعد «🔢 کدگذاری کالاهای بدون کد» را بزن؛ کدهای قبلی عوض نمی‌شوند.'],
+    go: { page: 'suppliers', run: ['_tpSuppliersTab', 'catalog'], find: '+ مورد جدید', in: '#topbar-actions' } },
   { id: 'prices', group: 'goods', icon: '⚡', title: 'تغییر گروهی قیمت و لیست قیمت', page: 'suppliers', owner: true, keys: 'گران افزایش درصد قیمت لیست قیمت اشتراک',
     desc: 'قیمت چند کالا را یک‌جا عوض کن یا لیست قیمت را برای {مشتری} بفرست.',
     steps: ['در تب «📦 کالا و خدمات» دکمه «⚡ تغییر گروهی قیمت» را بزن.', 'برای فرستادن قیمت‌ها، در همان صفحه «⋯ ابزارها» و بعد «📋 اشتراک لیست قیمت» را بزن.'],
@@ -265,7 +280,7 @@ const TP_GUIDE = [
   { id: 'migration', group: 'goods', icon: '🚚', title: 'انتقال از هلو، سپیدار، محک یا اکسل', page: 'settings', owner: true, keys: 'هلو سپیدار محک نرم افزار قبلی انتقال مهاجرت وارد کردن اطلاعات قدیمی',
     desc: 'کالا، موجودی، اشخاص با مانده حساب، چک‌ها و موجودی بانک را از نرم‌افزار قبلی بیاور.',
     steps: ['در «تنظیمات» تب «💾 داده و پشتیبان» دکمه «🚀 انتقال از نرم‌افزار قبلی» را بزن.', 'نام نرم‌افزارت را انتخاب کن تا راهنمای گرفتن هر فایل را ببینی.', 'قدم‌ها را به ترتیب جلو برو و پیش‌نمایش هر فایل را پیش از ثبت بررسی کن.'],
-    tips: ['ورود کالا و اشخاص را می‌شود برگرداند.'],
+    tips: ['ورود کالا و اشخاص را می‌شود برگرداند.', 'کد کالاها همان کد نرم‌افزار قبلی می‌ماند (صفرهای اول هم). اگر کدی تکراری باشد، پیش‌نمایش قبل از ثبت هشدار می‌دهد.'],
     go: { page: 'settings', tab: 'data', find: '🚀 انتقال از نرم‌افزار قبلی' } },
 
   // ── پرسنل و هم‌تیمی‌ها ──
@@ -344,7 +359,7 @@ const TP_GUIDE = [
   { id: 'ai-commands', group: 'ai', icon: '⚡', title: 'دستور دادن به راهنما', ai: 'guide', keys: 'هوش مصنوعی دستور فرمان ثبت سریع واریز فروش هزینه کار گزارش بگو ثبت کن ویس',
     desc: 'به‌جای پر کردن فرم، بگو چه شد؛ فرم پرشده را تأیید کن.',
     steps: ['بالای همین صفحه بنویس یا بگو، مثلاً “مریم ۵ میلیون واریز کرد” یا “فردا ساعت ۵ با علی تماس بگیرم”.', 'کارت پیش‌نمایش را بخوان و اگر چند نفر هم‌نام بودند، درستش را انتخاب کن.', '«باز کردن فرم پرشده برای تأیید و ثبت» را بزن، فرم را بررسی و ثبت کن.'],
-    tips: ['این دستورها را می‌فهمد: دریافت پول، فروش تکی، فاکتور چندقلمی، چک دریافتی و پرداختی، هزینه، خرید از تأمین‌کننده، کار یا یادآوری، و گزارش {جلسه}.', 'فاکتور فقط در فرم پر می‌شود؛ قطعی‌کردنش با خود توست.', 'تا خودت در فرم ثبت نکنی، چیزی ذخیره نمی‌شود.', 'فهرست {مشتریان} و کالاها فرستاده نمی‌شود؛ نام‌ها روی همین دستگاه پیدا می‌شوند.'] },
+    tips: ['این دستورها را می‌فهمد: دریافت پول، فروش تکی، فاکتور چندقلمی، چک دریافتی و پرداختی، هزینه، خرید از تأمین‌کننده و پرداخت به او، یادآوری پرداخت یا تمدید، پیام آماده به {مشتری}، کار جدید، تیک زدن کار، و گزارش {جلسه}.', 'تیک زدن کار را با «↩️ برگرداندن» روی همان کارت پس بگیر؛ اگر چند کار را با هم گفتی، «تأیید همه» همه را یک‌جا تیک می‌زند.', 'پیام فقط آماده می‌شود؛ فرستادنش با خود توست.', 'فاکتور فقط در فرم پر می‌شود؛ قطعی‌کردنش با خود توست.', 'تا خودت در فرم ثبت نکنی، چیزی ذخیره نمی‌شود.', 'فهرست {مشتریان} و کالاها فرستاده نمی‌شود؛ نام‌ها روی همین دستگاه پیدا می‌شوند.'] },
   { id: 'ai-reports', group: 'ai', icon: '📊', title: 'پرسیدن از وضعیت کسب‌وکار', ai: 'guide', keys: 'هوش مصنوعی گزارش فوری چقدر فروختم دریافت هزینه بدهکار مانده چک نزدیک کارهای امروز سوال آمار',
     desc: 'از فروش، بدهی، چک و کارهای خودت بپرس و عدد را همان‌جا ببین.',
     steps: ['بالای همین صفحه بپرس، مثلاً “این ماه چقدر فروختیم؟” یا “مریم چقدر بدهکار است؟”.', 'اگر چند نفر هم‌نام بودند، درستش را انتخاب کن.', 'با دکمه پایین کارت به صفحه همان بخش برو.'],
@@ -479,6 +494,7 @@ async function renderGuidePage() {
     // برگشت از پنجره‌ای که روی همین صفحه باز شده بود
     const topic = document.getElementById('tp-guide-' + _tpGuideState.open);
     if (topic) { topic.open = true; const group = topic.closest('.tp-guide-group'); if (group) group.open = true; }
+    _tpGuidePaintChips(); // شاید کارها یا چک‌ها از دستگاه دیگری تازه شده باشد
     return;
   }
   _tpGuidePageKey = key;
@@ -487,6 +503,7 @@ async function renderGuidePage() {
     <header class="tp-guide-head">
       <h2>✨ دستیار هوشمند</h2>
       <p id="tp-guide-intro"></p>
+      <div id="tp-guide-chips" class="tp-guide-chips" aria-label="پیشنهادهای شروع سریع"></div>
       <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
         <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="2" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
@@ -496,15 +513,127 @@ async function renderGuidePage() {
       <p id="tp-guide-talk-note" class="tp-guide-note" role="status" hidden></p>
     </header>
     <div id="tp-guide-video"></div>
-    <div id="tp-guide-list"></div>
+    <details class="tp-guide-book" id="tp-guide-book">
+      <summary><span aria-hidden="true">📖</span><b>کتابچهٔ راهنمای همهٔ بخش‌ها</b><small>(${fa(_tpGuideTopics().length)} مطلب)</small></summary>
+      <div id="tp-guide-list"></div>
+    </details>
   </div>`);
   _tpGuidePaintIntro();
+  _tpGuidePaintChips();
   _tpGuidePaintChat();
   _tpGuidePaintTalk();
   _tpGuidePaint();
+  _tpGuideBookAuto = false;
+  _tpGuideSyncBook();
   _tpGuidePaintVideo();
   _tpGuideLoadVideo();
   _tpGuideLoadAi();
+}
+// ── کتابچه: بسته می‌ماند تا جستجو، مطلب بازشده یا خاموش بودن هوش مصنوعی به آن نیاز داشته باشد ──
+let _tpGuideAiKnown = false; // تا جواب سرور نیامده، کتابچه بی‌دلیل باز و بسته نشود
+let _tpGuideBookAuto = false; // برنامه بازش کرده، نه خود کاربر
+
+function _tpGuideBookOpen() {
+  const book = document.getElementById('tp-guide-book');
+  if (!book || book.open) return;
+  book.open = true;
+  _tpGuideBookAuto = true;
+}
+function _tpGuideSyncBook() {
+  if (_tpGuideState.query.trim() || _tpGuideState.open || (_tpGuideAiKnown && !_tpGuideAi.guide)) { _tpGuideBookOpen(); return; }
+  const book = document.getElementById('tp-guide-book');
+  if (book && _tpGuideBookAuto && _tpGuideAi.guide) { book.open = false; _tpGuideBookAuto = false; }
+}
+
+// ── چیپ‌های زنده: فقط شمارش از داده همین دستگاه؛ نام و مبلغ در آن‌ها نیست و چیزی فرستاده نمی‌شود ──
+// open: کاری که بدون هوش مصنوعی انجام می‌شود، چون آن‌وقت گزارشی در گفتگو نیست.
+function _tpGuideLivePrompts() {
+  const items = [];
+  const today = _jalaliToday();
+  if (!_tpQueryBlock('schedule_agenda', {})) {
+    // همان دامنه گزارش «برنامه کارها»؛ کار بی‌تاریخ زیر امروز می‌آید.
+    const mine = (_db.todos || []).filter(row => row && !row.done && !row.archived && !row.deleted_at && _todoCanView(row) && _todoIsMineScope(row));
+    const late = mine.filter(row => _todoIsOverdue(row, today)).length;
+    const due = mine.filter(row => { const day = _todoScheduledDate(row); return !day || _jalaliKey(day) === today; }).length;
+    if (due || late) {
+      items.push({
+        label: due ? `⏰ ${fa(due)} کار امروز${late ? ` و ${fa(late)} عقب‌افتاده` : ''} مونده — نشون بده` : `⏰ ${fa(late)} کار عقب‌افتاده — نشون بده`,
+        q: due ? 'امروز چه کارهایی دارم؟' : 'کارهای عقب‌افتاده‌ام را نشان بده',
+        open: () => _homeNavigate('todolist'),
+      });
+    }
+  }
+  if (!_tpQueryBlock('upcoming_cheques', { direction: 'all' })) {
+    const near = row => {
+      if (!row?.cheque || ![0, '0'].includes(row.cheque.status)) return false;
+      const days = _daysUntil(row.cheque.due);
+      return days >= 0 && days <= 3;
+    };
+    const count = (_db.payments || []).filter(near).length
+      + (_tpActSuppliersOn() ? (_db.expenses || []).filter(row => row?.source === 'supplier_payment' && !row.cheque_handoff && near(row)).length : 0);
+    if (count) items.push({ label: `🧾 ${fa(count)} چک نزدیک سررسید`, q: 'چک‌های این هفته را نشان بده', open: () => openFinanceDestination('cheques') });
+  }
+  if (_teamPerm('reminders') && _moduleEnabled('dashboard')) {
+    const keys = (_db.reminders || []).filter(row => row && !row.done && _isPaymentReminder(row) && !_reminderPausedByArchive(row))
+      .map(row => _jalaliKey(row.due_date_jalali || '')).filter(key => key > 0 && key <= today);
+    const late = keys.filter(key => key < today).length;
+    const when = !late ? 'امروز' : late === keys.length ? 'عقب‌افتاده' : 'امروز و عقب‌افتاده';
+    const remQ = late === keys.length ? 'یادآوری‌های پرداخت عقب‌افتاده را نشان بده' : 'یادآوری‌های پرداخت امروز را نشان بده';
+    if (keys.length) items.push({ label: `🔔 ${fa(keys.length)} یادآوری پرداخت ${when}`, q: remQ, open: () => openFinanceDestination('reminders') });
+  }
+  return items;
+}
+function _tpGuideQuickPrompts() {
+  let live = [];
+  try { live = _tpGuideLivePrompts(); } catch (error) { console.warn('guide chips', error); }
+  const asked = new Set(live.map(item => item.q));
+  return [...live, ..._tpGuideGeneralPrompts().filter(item => !asked.has(item.q))].slice(0, 5);
+}
+function _tpGuideGeneralPrompts() {
+  const hasSup = typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers') && (typeof _teamCan !== 'function' || _teamCan('suppliers'));
+  const hasPay = typeof _teamCan !== 'function' || _teamCan('payments');
+  if (_tpGuideAi.guide) {
+    return [
+      ...(hasPay ? [
+        { label: '📊 فروش و دریافت این ماه', q: 'این ماه چقدر فروش و دریافت داشتیم؟' },
+        { label: '🧾 چطور فروش چکی ثبت کنم؟', q: 'چطور فروش چکی ثبت کنم؟' },
+      ] : []),
+      ...(hasSup ? [{ label: '🏭 بدهی به تأمین‌کنندگان کجاست؟', q: 'بدهی به تأمین‌کنندگان را از کجا ببینم؟' }] : []),
+      ...(hasPay ? [{ label: '🔔 یادآوری‌های پرداخت کجاست؟', q: 'یادآوری‌های پرداخت و مانده حساب‌ها کجاست؟' }] : []),
+      { label: '⚡ کارهای امروز من', q: 'امروز چه کارهایی دارم؟' },
+    ];
+  }
+  return [
+    ...(hasPay ? [
+      { label: '🧾 فروش چکی', q: 'فروش چکی' },
+      { label: '🔔 یادآوری پرداخت', q: 'یادآوری پرداخت' },
+    ] : []),
+    ...(hasSup ? [{ label: '🏭 بدهی تأمین‌کنندگان', q: 'بدهی تأمین‌کنندگان' }] : []),
+    { label: '🖨 فیش حرارتی', q: 'فیش حرارتی' },
+    { label: '↩️ دکمه بازگشت', q: 'بازگشت' },
+  ];
+}
+let _tpGuideChips = [];
+function _tpGuidePaintChips() {
+  const box = document.getElementById('tp-guide-chips');
+  if (!box) return;
+  const turns = typeof _tpGuideTurns === 'function' ? _tpGuideTurns() : [];
+  // چیپ زده‌شده همان است که روی صفحه بود، حتی اگر داده در این فاصله عوض شده باشد.
+  const items = _tpGuideChips = turns.length ? [] : _tpGuideQuickPrompts();
+  box.hidden = !items.length;
+  box.innerHTML = items.map((item, idx) =>
+    `<button type="button" class="tp-guide-chip" onclick="tpGuidePickPrompt(${idx})">${escapeHtml(item.label)}</button>`
+  ).join('');
+}
+function tpGuidePickPrompt(idx) {
+  const item = _tpGuideChips[idx];
+  if (!item) return;
+  if (item.open && !_tpGuideAi.guide) return item.open();
+  const input = document.getElementById('tp-guide-q');
+  if (input) input.value = item.q;
+  _tpGuideState.query = item.q;
+  if (_tpGuideAi.guide) return tpGuideAsk();
+  tpGuideQuery(item.q);
 }
 // دستور فقط با هوش مصنوعی فهمیده می‌شود؛ تا روشن نیست، فقط جستجوی راهنما معرفی می‌شود.
 function _tpGuidePaintIntro() {
@@ -517,20 +646,25 @@ function _tpGuidePaintIntro() {
   input.placeholder = _tpGuideAi.guide ? 'مثلاً: این ماه چقدر فروختیم؟ یا: مریم ۵ میلیون واریز کرد' : 'مثلاً: چطور چک ثبت کنم؟';
 }
 async function _tpGuideLoadAi() {
-  if (!_sbSession?.token) return;
   try {
+    if (!_sbSession?.token) return;
     const res = await _apiFetch('/api/ai/status');
     if (!res.ok) return;
     const data = await res.json();
     _tpGuideAi = { text: data.text === true, image: data.image === true, guide: data.guide === true, speech: data.speech === true };
     _tpGuidePaintIntro();
+    _tpGuidePaintChips();
     _tpGuidePaintTalk();
     _tpGuidePaintChat();
     const send = document.getElementById('tp-guide-send');
     if (send) send.hidden = !_tpGuideAi.guide;
     document.querySelectorAll('[data-guide-ai]').forEach(el => { el.hidden = !_tpGuideAi[el.dataset.guideAi]; });
     document.querySelectorAll('[data-guide-ai-off]').forEach(el => { el.hidden = _tpGuideAi[el.dataset.guideAiOff]; });
-  } catch (_) { /* بدون اینترنت، بخش‌های هوش مصنوعی خاموش می‌مانند */ }
+  } catch (_) { /* بدون اینترنت، بخش‌های هوش مصنوعی خاموش می‌مانند */
+  } finally {
+    _tpGuideAiKnown = true;
+    _tpGuideSyncBook();
+  }
 }
 function escapeAttrGuide(value) { return escapeHtml(value).replace(/"/g, '&quot;'); }
 
@@ -538,6 +672,7 @@ function tpGuideQuery(value) {
   _tpGuideState.query = String(value || '');
   _tpGuideState.open = '';
   _tpGuidePaint();
+  _tpGuideSyncBook();
 }
 function _tpGuidePaint() {
   const list = document.getElementById('tp-guide-list');
@@ -612,6 +747,45 @@ async function tpGuideAsk(again) {
   tpGuideQuery('');
   if (input) input.value = '';
   _tpGuidePaintChat(true);
+  // تشخیص محلی پیامک بانکی (بدون ارسال به هوش مصنوعی و بدون خروج اطلاعات حساب)
+  if (/(?:مانده|موجودی|بانک\s+\S+|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q) && /[\d۰-۹]{4,}/.test(q)) {
+    try {
+      await _tpEnsureChunk('app-banksms.js');
+      if (typeof parseBankSms === 'function') {
+        const sms = parseBankSms(q, _todayJalali());
+        if (sms.secret) {
+          turn.state = 'info';
+          turn.a = 'این پیامک شامل رمز یا کد تأیید است؛ برای امنیت پردازش و به هیچ سرویسی فرستاده نشد.';
+          _tpGuidePaintChat(true);
+          return;
+        }
+        if (sms.ok && (sms.kind === 'in' || sms.kind === 'out')) {
+          const tomanVal = _bankSmsToman(sms.amounts[0].value, sms.unit);
+          const actionType = sms.kind === 'in' ? 'record_payment' : 'record_expense';
+          const bankNote = [sms.bank ? `بانک ${sms.bank}` : '', sms.accountTail ? `حساب …${sms.accountTail}` : '', sms.transfer ? 'انتقال بانکی' : ''].filter(Boolean).join(' · ');
+          const smsBody = {
+            kind: 'action',
+            action: actionType,
+            currency: _mainCurrency(),
+            issues: sms.unit === 'rial' ? ['rial_converted'] : [],
+            fields: actionType === 'record_payment'
+              ? { customer_name: null, amount: tomanVal, date_jalali: sms.date || null, method: 'کارت‌به‌کارت', note: bankNote || 'پیامک بانکی' }
+              : { title: bankNote ? `برداشت ${bankNote}` : 'برداشت بانکی', amount: tomanVal, category: null, date_jalali: sms.date || null, method: 'کارت' },
+          };
+          turn.a = _tpActBlock(actionType, smsBody.fields);
+          turn.state = 'info';
+          if (!turn.a) {
+            await _tpActPrepare(turn, smsBody);
+            turn.act.notes.unshift('از روی پیامک بانکی روی همین دستگاه خوانده شد (بدون ارسال به هوش مصنوعی).');
+            turn.state = 'action';
+            turn.a = `فرم ${_tpGuideText(TP_ACTIONS[actionType].name)} از پیامک بانکی آماده شد.`;
+          }
+          _tpGuidePaintChat(true);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
   const allowed = _tpGuideTopics();
   let res = null, body = null;
   try {
@@ -632,6 +806,28 @@ async function tpGuideAsk(again) {
       turn.state = 'query';
       // خود جواب (turn.local) فقط با صدای داخلی دستگاه خوانده می‌شود؛ این جمله بی‌عدد و بی‌نام برای سرویس بیرونی است.
       turn.a = turn.query.view ? 'جواب آماده است و روی صفحه می‌بینی.' : turn.query.error ? 'اطلاعات کامل نرسید؛ دوباره امتحان کن.' : 'نام را روی کارت انتخاب کن تا حسابش را نشان بدهم.';
+    }
+  } else if (res?.ok && body?.kind === 'actions' && Array.isArray(body.actions) && body.actions.length) {
+    const items = body.actions.slice(0, 3);
+    const group = {}; // کارت‌های همین پاسخ، برای «تأیید همه»
+    for (let k = 0; k < items.length; k++) {
+      const item = items[k];
+      const targetTurn = k === 0 ? turn : { q: '', a: '', topics: [], state: 'info' };
+      if (k > 0) turns.push(targetTurn);
+      targetTurn.group = group;
+      targetTurn.a = _tpActBlock(item.action, item.fields);
+      targetTurn.state = 'info';
+      if (!targetTurn.a) {
+        try {
+          await _tpActPrepare(targetTurn, item);
+          targetTurn.state = 'action';
+          targetTurn.a = `فرم ${_tpGuideText(TP_ACTIONS[item.action].name)} آماده است.`;
+        } catch (error) {
+          console.warn('guide multi-action', error);
+          targetTurn.state = 'error';
+          targetTurn.error = 'کارت آماده نشد؛ اتصال اینترنت را بررسی کن.';
+        }
+      }
     }
   } else if (res?.ok && body?.kind === 'action') {
     turn.a = _tpActBlock(body.action, body.fields);
@@ -665,6 +861,7 @@ async function tpGuideAsk(again) {
   _tpGuidePaintChat(true);
 }
 function _tpGuidePaintChat(scroll) {
+  _tpGuidePaintChips();
   const box = document.getElementById('tp-guide-chat');
   if (!box) return;
   const turns = _tpGuideTurns();
@@ -680,8 +877,8 @@ function _tpGuidePaintChat(scroll) {
       : `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideOpen('${topic.id}')">📖 ${_tpGuideText(topic.title)}</button>`)).join('');
     const speak = turn.state === 'ok' && _tpGuideCanSpeak() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideSpeak(${i})">${_tpGuidePlaying?.turn !== turn ? '🔊 بخوان' : _tpGuidePlaying.state === 'load' ? '⏳ آماده کردن صدا…' : '⏹ قطع صدا'}</button>` : '';
     const retry = turn.state === 'error' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideRetry()">دوباره بپرس</button>` : '';
-    return `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>
-      <div class="tp-guide-a${turn.state === 'action' || turn.state === 'query' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>`;
+    return `${turn.q ? `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>` : ''}
+      <div class="tp-guide-a${turn.state === 'action' || turn.state === 'query' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>${turn.group && turns[i + 1]?.group !== turn.group ? _tpActAllHtml(turns.findIndex(row => row.group === turn.group)) : ''}`;
   }).join('') + (turns.length ? '<button type="button" class="tp-guide-clear" onclick="tpGuideClear()">پاک کردن گفتگو</button>' : '');
   // کادر سؤال پایین صفحه بماند تا آخرین جواب درست بالای آن دیده شود.
   if (scroll) document.querySelector('.tp-guide-ask')?.scrollIntoView({ block: 'end' });
@@ -702,6 +899,7 @@ function tpGuideOpen(id) {
   _tpGuideState.query = '';
   _tpGuideState.open = id;
   _tpGuidePaint();
+  _tpGuideSyncBook();
   document.getElementById('tp-guide-' + id)?.scrollIntoView({ block: 'center' });
 }
 
@@ -719,6 +917,10 @@ const TP_ACTIONS = {
   record_cheque: { icon: '🧾', name: 'ثبت چک', mod: f => (f.direction === 'outgoing' ? 'suppliers' : 'dashboard'), can: () => _teamPerm('payments'), owner: f => f.direction === 'outgoing', who: 'need' },
   create_invoice: { icon: '📄', name: 'ثبت فاکتور', mod: 'invoices', can: () => _teamPerm('payments'), who: 'need', past: true },
   record_supplier_buy: { icon: '🛍', name: 'ثبت خرید از تأمین‌کننده', mod: 'suppliers', can: () => _teamCan('suppliers'), owner: () => true, who: 'must', past: true },
+  // بخش «فروش و دریافت» کلید جدا ندارد و مثل بقیه دستورهای مالی با «مدیریت مالی» روشن و خاموش می‌شود.
+  create_reminder: { icon: '🔔', name: 'ثبت یادآوری پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders'), who: 'must' },
+  record_supplier_payment: { icon: '💸', name: 'ثبت پرداخت به تأمین‌کننده', mod: 'suppliers', can: () => _teamCan('suppliers'), owner: () => true, who: 'must', past: true },
+  prepare_customer_message: { icon: '💬', name: 'پیام به {مشتری}', can: () => _teamPerm('sessions') || _teamPerm('payments'), who: 'must' },
 };
 const _TP_ACT_ISSUES = {
   rial_converted: 'مبلغ را به ریال گفتی؛ به تومان تبدیل شد. بررسی کن.',
@@ -744,7 +946,8 @@ function _tpActBlock(type, fields = {}) {
   const name = _tpGuideText(spec.name);
   if (spec.owner?.(fields) && _isTeamGuest()) return `«${name}» ${fields.direction ? 'پرداختی ' : ''}فقط از حساب صاحب کسب‌وکار انجام می‌شود.`;
   if (!spec.can(fields)) return `برای «${name}» دسترسی نداری. صاحب حساب می‌تواند این دسترسی را به تو بدهد.`;
-  if (!_moduleEnabled(typeof spec.mod === 'function' ? spec.mod(fields) : spec.mod)) {
+  const mod = typeof spec.mod === 'function' ? spec.mod(fields) : spec.mod;
+  if (mod && !_moduleEnabled(mod)) {
     return `بخش لازم برای «${name}» خاموش است. ` + (_isTeamGuest() ? 'صاحب حساب می‌تواند روشنش کند.' : 'از تنظیمات، «بخش‌های اختیاری» روشنش کن.');
   }
   return '';
@@ -804,7 +1007,7 @@ function _tpActMatch(name, rows) {
 function _tpActCustomers(type) {
   const row = s => ({ id: Number(s.id), text: [s.name, s.lname].filter(Boolean).join(' '), alt: s.organization_name || '', phone: String(s.phone || ''), archived: !!s.archived });
   const all = (_db.students || []).filter(s => s && !s.deleted_at && _isClientStudent(s)).map(row);
-  return { active: all.filter(s => !s.archived), archived: type === 'create_session' ? [] : all.filter(s => s.archived) };
+  return { active: all.filter(s => !s.archived), archived: ['create_session', 'create_reminder'].includes(type) ? [] : all.filter(s => s.archived) };
 }
 function _tpActFindSupplier(name) {
   return _tpActMatch(name, (_db.students || []).filter(s => s && !s.deleted_at && !s.archived && s.supplier_archived !== true && _isSupplierStudent(s))
@@ -846,23 +1049,39 @@ function _tpActFindTodos(act) {
   const open = (_db.todos || []).filter(t => t && !t.deleted_at && !t.archived && !t.done && t.status !== 'completed' && !t._snapshot && !t._occurrence && (typeof _todoCanComplete !== 'function' || _todoCanComplete(t)));
   const sched = t => (typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || t.scheduled_date || ''));
   const targetDate = act.date || '';
-  let pool = open;
-  if (act.customerId) {
-    const byId = pool.filter(t => Number(t.student_id) === Number(act.customerId));
-    if (byId.length) pool = byId;
-    else {
-      const cname = act.customer?.rows?.find(r => Number(r.id) === Number(act.customerId))?.text || act.f.customer_name || '';
-      const pName = _tpActWords(cname).map(_tpActPhonetic);
-      pool = pName.length ? pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return pName.every(w => tw.some(ow => ow.startsWith(w))); }) : [];
-    }
-  } else if (act.f.customer_name) {
-    const pName = _tpActWords(act.f.customer_name).map(_tpActPhonetic);
-    if (pName.length) pool = pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return pName.every(w => tw.some(ow => ow.startsWith(w))); });
-  }
   const titleWords = _tpActWords(act.f.title || '').filter(w => !_TP_ACT_GENERIC_TODO.has(w)).map(_tpActPhonetic);
-  if (titleWords.length && pool.length > 1) {
-    const byTitle = pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return titleWords.every(w => tw.some(ow => ow.startsWith(w))); });
-    if (byTitle.length) pool = byTitle;
+  const rawCustName = act.f.customer_name || act.customer?.rows?.find(r => Number(r.id) === Number(act.customerId))?.text || '';
+  const custWords = _tpActWords(rawCustName).map(_tpActPhonetic);
+  const fullWords = [...new Set([...titleWords, ...custWords])];
+  const hasWords = (t, words) => {
+    if (!words.length) return false;
+    const tw = _tpActWords(t.title || '').map(_tpActPhonetic);
+    return words.every(w => tw.some(ow => ow.startsWith(w)));
+  };
+  const matchesCustomer = t => (act.customerId && Number(t.student_id) === Number(act.customerId)) || (custWords.length > 0 && hasWords(t, custWords));
+
+  let pool = [];
+  // ۱) اولویت اول: کارهایی که دقیقاً همه کلمات عنوان (و در صورت وجود، نام گفته‌شده) را در عنوان خود دارند.
+  if (titleWords.length) {
+    if (fullWords.length > titleWords.length) {
+      pool = open.filter(t => hasWords(t, fullWords));
+    }
+    if (!pool.length) {
+      const byTitle = open.filter(t => hasWords(t, titleWords));
+      const both = (act.customerId || custWords.length) ? byTitle.filter(matchesCustomer) : [];
+      pool = both.length ? both : byTitle;
+    }
+  }
+  // ۲) اگر عنوان خاصی گفته نشده بود (مثلاً «کار هستی رو تیک بزن») یا با عنوان پیدا نشد، سراغ مشتری برو.
+  if (!pool.length && (act.customerId || custWords.length)) {
+    const byId = act.customerId ? open.filter(t => Number(t.student_id) === Number(act.customerId)) : [];
+    const byName = custWords.length ? open.filter(t => hasWords(t, custWords)) : [];
+    const combined = [...new Map([...byId, ...byName].map(t => [t.id, t])).values()];
+    pool = titleWords.length ? combined.filter(t => hasWords(t, titleWords)) : combined;
+    if (!pool.length && !titleWords.length) pool = combined;
+  }
+  if (!pool.length && !titleWords.length && !act.customerId && !custWords.length) {
+    pool = open;
   }
   if (targetDate && pool.length) {
     const onDate = pool.filter(t => sched(t) === targetDate);
@@ -872,10 +1091,15 @@ function _tpActFindTodos(act) {
   const rows = pool.slice(0, 40).map(t => {
     const d = sched(t);
     const meta = [sName(t.student_id), d ? DateService.disp(d) : '', t.time ? faDigits(t.time) : ''].filter(Boolean).join(' · ');
-    return { id: t.id, text: (t.title || 'کار بدون عنوان') + (meta ? ` (${meta})` : ''), title: t.title || 'کار بدون عنوان', date: d, time: t.time || '' };
+    return { id: t.id, student_id: t.student_id || null, text: (t.title || 'کار بدون عنوان') + (meta ? ` (${meta})` : ''), title: t.title || 'کار بدون عنوان', date: d, time: t.time || '' };
   });
   act.todo = rows.length === 1 ? { status: 'one', rows } : rows.length > 1 ? { status: 'many', rows } : { status: 'none', rows: [] };
   act.todoId = rows.length === 1 ? rows[0].id : null;
+  // اگر کارِ پیداشده شخصی است و به شاگردی وصل نیست، برچسب شاگرد اشتباه نشان نده.
+  if (rows.length === 1 && !rows[0].student_id) {
+    act.customerId = null;
+    act.customer = { status: 'empty', rows: [] };
+  }
 }
 
 async function _tpActPrepare(turn, body) {
@@ -883,7 +1107,7 @@ async function _tpActPrepare(turn, body) {
   const f = body.fields || {};
   const spec = TP_ACTIONS[type];
   f.customer_name = f.customer_name ?? f.party_name ?? f.supplier_name;
-  const act = { type, f, supplier: type === 'record_supplier_buy' || (type === 'record_cheque' && f.direction === 'outgoing'), currency: _moneyCurrency(body.currency), notes: [], customer: null, item: null, todo: null, customerId: null, itemId: null, todoId: null, date: '', time: '', due: '', opened: false };
+  const act = { type, f, supplier: type === 'record_supplier_buy' || type === 'record_supplier_payment' || (type === 'record_cheque' && f.direction === 'outgoing'), currency: _moneyCurrency(body.currency), notes: [], customer: null, item: null, todo: null, customerId: null, itemId: null, todoId: null, date: '', time: '', due: '', opened: false };
   // تاریخ گفتاری را همان تابع‌های «فهرست کارها» و «چه شد؟» می‌خوانند.
   await Promise.all([_tpEnsureChunk('app-todos.js'), _tpEnsureChunk('app-ai.js')]);
   if (spec.who) {
@@ -953,7 +1177,9 @@ function _tpActCardHtml(turn, i) {
 
   if (type === 'create_todo') add('عنوان', text(f.title) || gap);
   if (type === 'complete_todo') {
-    if (act.todo?.status === 'one') add('کار / جلسه', `<b>${escapeHtml(act.todo.rows[0].text)}</b>`);
+    const chosen = act.opened ? act.todo?.rows.find(row => String(row.id) === String(act.todoId)) : null;
+    if (chosen) add('کار / جلسه', `<b>${escapeHtml(chosen.text)}</b>`);
+    else if (act.todo?.status === 'one') add('کار / جلسه', `<b>${escapeHtml(act.todo.rows[0].text)}</b>`);
     else if (act.todo?.status === 'many') add('کار / جلسه', _tpActPickHtml(act, i, 'todo'));
     else warns.unshift('کار یا جلسه باز مطابقی در فهرست کارها پیدا نشد.');
   }
@@ -1007,26 +1233,35 @@ function _tpActCardHtml(turn, i) {
     if (whole) add('جمع تقریبی', money(Math.max(0, sum - (f.discount || 0))));
   }
   if (type === 'record_expense') add('شرح', text(f.title) || gap);
-  if (['record_payment', 'record_expense', 'record_cheque'].includes(type)) add('مبلغ', money(f.amount) || gap);
+  if (type === 'create_reminder') add('بابت', text(f.title) || 'یادآوری پرداخت');
+  if (type === 'prepare_customer_message') {
+    add('موضوع', text(f.topic) || (f.note ? '' : 'در پنجره پیام انتخاب کن'));
+    if (_tpMsgTemplate(f.topic) === 'debt_reminder' && !_tpAnyPerm('payments', 'families', 'dashboard')) warns.push('مانده حساب برای تو باز نیست؛ مبلغ داخل متن را پیش از فرستادن بررسی کن.');
+  }
+  if (['record_payment', 'record_expense', 'record_cheque', 'create_reminder', 'record_supplier_payment'].includes(type)) add('مبلغ', money(f.amount) || gap);
   if (type === 'record_expense') {
     add('دسته', text(f.category));
   }
-  if ((type === 'record_expense' || act.supplier) && act.currency !== _mainCurrency()) warns.push(`این ثبت با ارز اصلی حساب (${_mainCurrency()}) انجام می‌شود؛ مبلغ را در فرم بنویس.`);
-  if (type !== 'record_cheque' && type !== 'complete_todo') add('تاریخ', act.date ? day(act.date) : 'امروز');
+  if ((type === 'record_expense' || type === 'create_reminder' || act.supplier) && act.currency !== _mainCurrency()) warns.push(`این ثبت با ارز اصلی حساب (${_mainCurrency()}) انجام می‌شود؛ مبلغ را در فرم بنویس.`);
+  if (type === 'create_reminder') {
+    add('موعد', act.date ? day(act.date) : gap);
+    add('تکرار', 'یک‌بار؛ در فرم عوض می‌شود');
+  } else if (!['record_cheque', 'complete_todo', 'prepare_customer_message'].includes(type)) add('تاریخ', act.date ? day(act.date) : 'امروز');
   add('ساعت', act.time ? `<bdi>${escapeHtml(faDigits(act.time))}</bdi>` : '');
   add('سررسید', act.due ? day(act.due) : type === 'record_cheque' ? gap : '');
   add('بانک', text(f.bank));
   add('شناسه صیاد', f.sayad_id ? `<bdi dir="ltr">${escapeHtml(faDigits(f.sayad_id))}</bdi>` : '');
-  add(type === 'record_expense' ? 'روش پرداخت' : 'روش دریافت', text(f.method));
+  add(type === 'record_expense' || act.supplier ? 'روش پرداخت' : 'روش دریافت', text(f.method));
   if (type === 'create_session') add('عنوان', text(f.title));
-  add(type === 'create_session' ? `متن ${_tpGuideText('{جلسه}')}` : 'توضیح', text(f.note) || (type === 'create_session' ? gap : ''));
+  add(type === 'create_session' ? `متن ${_tpGuideText('{جلسه}')}` : type === 'prepare_customer_message' ? 'در متن بیاید' : 'توضیح', text(f.note) || (type === 'create_session' ? gap : ''));
 
-  const directDone = type === 'complete_todo' && act.opened;
-  const primaryLabel = type === 'complete_todo'
-    ? (act.opened ? 'تیک زده شد ✓' : 'تأیید و تیک زدن ✓')
+  const message = type === 'prepare_customer_message';
+  const primaryLabel = spec.direct ? 'تأیید و تیک زدن ✓'
+    : message ? (act.opened ? 'باز کردن دوباره پیام' : 'باز کردن پیام آماده')
     : (act.opened ? 'باز کردن دوباره فرم' : 'باز کردن فرم پرشده برای تأیید و ثبت');
-  const noteText = type === 'complete_todo'
-    ? (act.opened ? 'این کار تیک خورد و انجام شد.' : 'تا تأیید نکنی تیک نمی‌خورد.')
+  const noteText = spec.direct
+    ? (act.opened ? 'این کار تیک خورد. اگر اشتباه بود، برگردان.' : act.report ? 'فرم نتیجه این کار باز شد؛ با ثبت همان فرم تیک می‌خورد.' : 'تا تأیید نکنی تیک نمی‌خورد.')
+    : message ? 'پیامی خودکار فرستاده نمی‌شود؛ متن را ببین و خودت بفرست.'
     : (act.opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است.');
 
   return `<section class="tp-act" aria-label="پیش‌نمایش ${escapeAttrGuide(_tpGuideText(spec.name))}">
@@ -1035,7 +1270,8 @@ function _tpActCardHtml(turn, i) {
     ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
     <p class="tp-guide-note">${noteText}</p>
     <div class="tp-act-btns">
-      ${type === 'complete_todo' && act.todo?.status === 'none' ? '' : `<button type="button" class="btn btn-primary"${directDone ? ' disabled' : ''} data-tp-onclick="tpGuideActOpen(${i})">${primaryLabel}</button>`}
+      ${spec.direct && act.opened ? `<div class="tp-act-done"><span role="status">انجام شد ✓</span><button type="button" class="btn btn-ghost btn-sm" data-tp-onclick="tpGuideActUndo(${i})">↩️ برگرداندن</button></div>`
+        : type === 'complete_todo' && act.todo?.status === 'none' ? '' : `<button type="button" class="btn btn-primary" data-tp-onclick="tpGuideActOpen(${i})">${primaryLabel}</button>`}
       <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuideActCancel(${i})">${act.opened ? 'بستن کارت' : 'انصراف'}</button>
     </div>
   </section>`;
@@ -1044,7 +1280,7 @@ function _tpActCardHtml(turn, i) {
 function _tpActTurn(index) { const turn = _tpGuideTurns()[index]; return turn?.state === 'action' ? turn : null; }
 function tpGuideActPick(index, kind, value) {
   const act = _tpActTurn(index)?.act;
-  if (!act || !/^(?:customer|todo|item\d*)$/.test(kind) || !act[kind]) return;
+  if (!act || !/^(?:customer|todo|item\d*)$/.test(kind) || !act[kind] || (act.opened && TP_ACTIONS[act.type].direct)) return;
   act[kind + 'Id'] = value === '' ? null : value === 'new' ? 'new' : (kind === 'todo' ? value : Number(value));
   if (act.type === 'complete_todo' && kind === 'customer') { _tpActFindTodos(act); _tpGuidePaintChat(); return; }
   // قیمت فهرست به کالا و سطح قیمت مشتری بستگی دارد.
@@ -1073,7 +1309,7 @@ function tpGuideActCancel(index) {
 async function tpGuideActOpen(index) {
   const turn = _tpActTurn(index);
   const act = turn?.act;
-  if (!act || act.busy) return;
+  if (!act || act.busy || (act.opened && TP_ACTIONS[act.type].direct)) return;
   const block = _tpActBlock(act.type, act.f); // شاید دسترسی بعد از ساخته شدن کارت عوض شده باشد
   if (block) { showToast(block, 'error'); return; }
   const mustPick = ['customer', 'todo', 'item', ...(act.f.items || []).map((_, n) => 'item' + n)].find(kind => act[kind]?.rows.length && act[kind + 'Id'] == null && !(kind === 'customer' && TP_ACTIONS[act.type].who === 'maybe'));
@@ -1095,12 +1331,83 @@ async function tpGuideActOpen(index) {
   tpGuideStopTalk();
   tpGuideStopSpeak();
   try {
-    await _TP_ACT_OPEN[act.type](act);
-    act.opened = true;
+    act.opened = (await _TP_ACT_OPEN[act.type](act)) !== false;
   } catch (error) {
     console.warn('guide action', act.type, error);
     showToast('فرم باز نشد؛ اتصال اینترنت را بررسی کن و دوباره بزن.', 'error');
   } finally { act.busy = false; _tpGuidePaintChat(); }
+}
+
+const _tpActTodo = id => (id == null ? null : (_db.todos || []).find(row => row && String(row.id) === String(id)) || null);
+async function tpGuideActUndo(index) {
+  const act = _tpActTurn(index)?.act;
+  if (!act || act.busy || !act.opened || !TP_ACTIONS[act.type].direct) return;
+  const block = _tpActBlock(act.type, act.f);
+  if (block) { showToast(block, 'error'); return; }
+  act.busy = true;
+  try {
+    await _tpEnsureChunk('app-todos.js');
+    const done = _tpActTodo(act.doneId);
+    if (!done) { showToast('این کار دیگر در فهرست نیست؛ از «فهرست کارها» بررسی کن.', 'warning'); return; }
+    // اگر در این فاصله جای دیگری برگشته باشد، تیک دوباره عوض نمی‌شود.
+    if (done.done) {
+      if (!_todoCanComplete(done)) { showToast('برای برداشتن تیک این کار دسترسی نداری', 'error'); return; }
+      // تیک، همه ریزکارها را هم تیک می‌زند؛ با برگرداندن، ریزکارها مثل قبل می‌شوند.
+      const base = _tpActTodo(act.todoId);
+      if (base && act.steps.before !== act.steps.after && JSON.stringify(base.subtasks ?? null) === act.steps.after) base.subtasks = JSON.parse(act.steps.before);
+      // کار تکراری بعد از تیک به نوبت بعد رفته است؛ تیک دوباره روی آن، نوبت بعد را می‌بست.
+      if (String(act.doneId) !== String(act.todoId)) _undoTodoTick(done);
+      else await _toggleTodo(act.todoId);
+      if (_tpActTodo(act.doneId)?.done) return; // کاربر در پنجره تأیید منصرف شد
+    }
+    // برای پرسنل، نوبت برگشته ردیف خودش را دارد و همان باید دوباره تیک بخورد.
+    if (_tpActTodo(act.doneId) && String(act.doneId) !== String(act.todoId)) {
+      for (const row of act.todo?.rows || []) if (String(row.id) === String(act.todoId)) row.id = act.doneId;
+      act.todoId = act.doneId;
+    }
+    act.doneId = null;
+    act.opened = false;
+    showToast('برگردانده شد', 'success');
+  } catch (error) {
+    console.warn('guide undo', error);
+    showToast('برگردانده نشد؛ دوباره بزن.', 'error');
+  } finally { act.busy = false; _tpGuidePaintChat(); }
+}
+
+// ── «تأیید همه»: فقط کارت‌هایی که بدون باز شدن هیچ پنجره‌ای انجام می‌شوند ──
+function _tpActGroupReady(firstIndex) {
+  const turns = _tpGuideTurns();
+  const group = turns[firstIndex]?.group;
+  const seen = new Set();
+  return !group ? [] : turns.filter(({ group: own, state, act }) => {
+    if (own !== group || state !== 'action' || !act || TP_ACTIONS[act.type].direct !== true || act.opened || act.busy) return false;
+    const row = _tpActTodo(act.todoId);
+    if (!row || row.done || row.archived || seen.has(String(row.id)) || _tpActBlock(act.type, act.f)) return false;
+    // کاری که گزارش یا چک‌لیست پایان دارد فرم باز می‌کند؛ با دکمه خودش انجام شود.
+    if (typeof _todoCompletionRequiresForm === 'function' && _todoCompletionRequiresForm(row)) return false;
+    seen.add(String(row.id));
+    return true;
+  });
+}
+function _tpActAllHtml(firstIndex) {
+  const count = _tpActGroupReady(firstIndex).length;
+  return count < 2 ? '' : `<div class="tp-act-all"><button type="button" class="btn btn-primary" data-tp-onclick="tpGuideActOpenAll(${firstIndex})">✓ تأیید همه (${fa(count)})</button></div>`;
+}
+let _tpActAllBusy = false;
+async function tpGuideActOpenAll(firstIndex) {
+  const ready = _tpActGroupReady(firstIndex);
+  if (_tpActAllBusy || ready.length < 2) return;
+  _tpActAllBusy = true;
+  let count = 0;
+  try {
+    for (const turn of ready) {
+      const index = _tpGuideTurns().indexOf(turn);
+      if (index < 0) continue;
+      await tpGuideActOpen(index);
+      if (turn.act?.opened) count++;
+    }
+  } finally { _tpActAllBusy = false; }
+  if (count) showToast(`${fa(count)} کار تیک خورد ✓`, 'success');
 }
 
 function _tpActSet(id, value) {
@@ -1108,6 +1415,17 @@ function _tpActSet(id, value) {
   if (!el || value == null || value === '') return;
   el.value = value;
   for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true }));
+}
+// موضوع پیام ← قالب آماده خود برنامه. مبلغ و تاریخ را قالب از داده همین دستگاه پر می‌کند، نه هوش مصنوعی.
+function _tpMsgTemplate(topic) {
+  const text = _tpSearchNormalize(topic || '');
+  if (!text || /شماره|لغو|کنسل|جابه|تغییر|عوض/.test(text)) return '';
+  const has = (...words) => words.some(word => text.includes(_tpSearchNormalize(word)));
+  if (has('تشکر', 'ممنون', 'قدردانی')) return 'thanks_buy';
+  if (has('بدهی', 'بدهکار', 'مانده', 'طلب', 'تسویه', 'قسط', 'سررسید', 'پرداخت', 'واریز')) return 'debt_reminder';
+  if (has('جلسه', 'نوبت', 'مراجعه', _tpGuideText('{جلسه}')) || /قرار(?!داد)/.test(text)) return 'session_reminder';
+  if (has('خوش آمد', 'خوشامد', 'خوش‌آمد')) return 'welcome';
+  return has('سرنخ', 'پیگیری') ? 'lead_followup' : '';
 }
 const _TP_ACT_OPEN = {
   async record_payment({ f, customerId, currency, date }) {
@@ -1162,9 +1480,23 @@ const _TP_ACT_OPEN = {
     await _tpGuideWait(80); // شنونده‌های فرم کار کمی بعد از باز شدن وصل می‌شوند
     if (quick.isConnected) quick.dispatchEvent(new Event('input', { bubbles: true }));
   },
-  async complete_todo({ todoId }) {
+  // false یعنی تیک نخورد؛ آن‌وقت کارت «انجام شد» نشان نمی‌دهد.
+  async complete_todo(act) {
     await _tpEnsureChunk('app-todos.js');
-    await _toggleTodo(todoId);
+    const row = _tpActTodo(act.todoId);
+    if (!row || row.done || row.archived) {
+      showToast('این کار دیگر باز نیست؛ شاید جای دیگری تیک خورده باشد.', 'warning');
+      return false;
+    }
+    act.report = typeof _todoCompletionRequiresForm === 'function' && _todoCompletionRequiresForm(row);
+    const before = JSON.stringify(row.subtasks ?? null);
+    const known = new Set(_db.todos);
+    await _toggleTodo(act.todoId);
+    // کار تکراری به نوبت بعد می‌رود و نوبت انجام‌شده یک ردیف تازه می‌شود.
+    const done = row.done ? row : (_db.todos || []).find(item => item && !known.has(item) && item._snapshot && item.done);
+    if (!done) return false;
+    act.doneId = done.id;
+    act.steps = { before, after: JSON.stringify(row.subtasks ?? null) };
   },
   async create_session({ f, customerId, date }) {
     const draft = _findNewSesDraft(customerId);
@@ -1195,6 +1527,50 @@ const _TP_ACT_OPEN = {
     if (date) writeCalendarDateField('sp-date', date);
     _tpActSet('sp-note', faDigits(f.note || ''));
   },
+  async create_reminder({ f, customerId, currency, date }) {
+    await openAddReminder(customerId);
+    const person = document.getElementById('r-student');
+    if (!person) return false;
+    // فرم در نبود این شخص، نفر اول فهرست را انتخاب می‌کند؛ یادآوری نباید به نام دیگری بنشیند.
+    if (String(person.value) !== String(customerId)) {
+      closeModal();
+      showToast(`این ${_tpGuideText('{مشتری}')} در فهرست فعال نیست.`, 'warning');
+      return false;
+    }
+    _tpActSet('r-title', faDigits(f.title || ''));
+    if (date) writeCalendarDateField('r-date', date);
+    _tpActSet('r-amount', f.amount && currency === _mainCurrency() ? fmt(f.amount) : '');
+    _tpActSet('r-repeat', '0');
+    _tpActSet('r-note', faDigits(f.note || ''));
+  },
+  async record_supplier_payment({ f, customerId, currency, date }) {
+    await _tpEnsureChunk('app-suppliers.js');
+    await openSupplierPaymentModal(customerId, null, false, {
+      amount: currency === _mainCurrency() ? f.amount || '' : '', note: faDigits(f.note || ''), method: f.method || '', date,
+    });
+  },
+  async prepare_customer_message({ f, customerId }) {
+    const template = _tpMsgTemplate(f.topic);
+    if (template === 'debt_reminder') {
+      // متن قالب مبلغ مانده دارد؛ با داده نیمه‌کاره عدد اشتباه می‌نوشت.
+      let whole = true;
+      try { await _tpQueryLoad(['students', 'packages', 'payments']); } catch (_) { whole = false; }
+      const owed = Number(_resolveStudentFinanceSummary(customerId)?.balance) || 0;
+      if (!whole) showToast('اطلاعات مالی کامل نرسید؛ مبلغ داخل متن را بررسی کن.', 'warning');
+      else if (owed <= 0) showToast('برای این شخص مانده بدهی ثبت نشده؛ متن را بررسی کن.', 'warning');
+    } else if (template === 'session_reminder') {
+      try { await _ensureCompleteBusinessParts(['sessions']); } catch (_) { /* تاریخ در متن «به‌زودی» می‌آید */ }
+    }
+    const said = faDigits(f.note || (template ? '' : f.topic) || '');
+    let text = '';
+    if (said) {
+      const person = (_db.students || []).find(row => Number(row.id) === Number(customerId));
+      const body = _crmMessageTemplates().find(row => row.id === template)?.body || 'سلام {نام} عزیز';
+      text = _crmRenderMessageTemplate(body, _crmMessageVarsForStudent(person)) + '\n' + said;
+    }
+    // فقط پنجره پیام باز می‌شود؛ فرستادن با دکمه خود همان پنجره است.
+    openCustomerMessageModal(customerId, template, text);
+  },
 };
 
 // ── گزارش‌ها: پرسش از داده خود کسب‌وکار ──
@@ -1208,6 +1584,8 @@ const TP_QUERIES = {
   top_debtors: { icon: '🔴', name: 'بدهکارترین {مشتریان}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
+  payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
+  trace_cheque: { icon: '🔎', name: 'ردیابی چک', mod: 'dashboard', can: () => _teamPerm('payments') },
 };
 // _teamCan('suppliers') برای «فروش و دریافت» هم باز است، ولی سرور چک‌های پرداختی را فقط با این دسترسی‌ها می‌فرستد.
 function _tpActSuppliersOn() { return _moduleEnabled('suppliers') && _tpAnyPerm('suppliers', 'dashboard', 'staff'); }
@@ -1408,6 +1786,110 @@ const _TP_QUERY_RUN = {
     return { fresh, sub: `${label} · ${found.length ? fa(found.length) + ' چک' : 'چکی نیست'}`, stats, rows, more: found.length - rows.length, notes, go: ['cheques', 'چک‌ها', range, direction],
       say: found.length ? `${label}، ${fa(found.length)} چک: ` + stats.map(row => `${row.label} ${_tpQuerySay(row.money)}`).join('، ') : `${label}، چکی نیست` };
   },
+  async payment_reminders({ range }) {
+    await _tpEnsureChunk('app-finance.js');
+    const fresh = await _tpQueryLoad(['students', 'reminders', 'packages', 'payments']);
+    const today = _todayJalaliStr();
+    const todayKey = _jalaliKey(today);
+    const weekEndKey = _jalaliKey(_tpQueryShift(7));
+    const month = DateService.currentMonth();
+    const people = new Map((_db.students || []).map(s => [String(s.id), _tpQueryName(s)]));
+    const open = (_db.reminders || []).filter(r => r && !r.done && _isPaymentReminder(r)
+      && (typeof _reminderPausedByArchive !== 'function' || !_reminderPausedByArchive(r)));
+    const match = {
+      today: r => _jalaliKey(r.due_date) === todayKey,
+      overdue: r => { const k = _jalaliKey(r.due_date); return k > 0 && k < todayKey; },
+      this_week: r => { const k = _jalaliKey(r.due_date); return k >= todayKey && k <= weekEndKey; },
+      this_month: r => !!r.due_date && DateService.inMonth(r.due_date, month),
+    };
+    const found = open.filter(match[range] || match.today).sort((a, b) => _jalaliKey(a.due_date) - _jalaliKey(b.due_date));
+    const lateCount = open.filter(match.overdue).length;
+    const total = _tpQuerySum(found, r => [r.currency || _mainCurrency(), Number(r.amount) || 0]);
+    const stats = found.length ? [{ label: 'جمع یادآوری‌ها', money: total, count: `${fa(found.length)} مورد`, tone: range === 'overdue' ? 'bad' : '' }] : [];
+    const titleOf = r => (typeof _displayReminderTitle === 'function' ? _displayReminderTitle(r.title || '') : String(r.title || '')).trim() || 'یادآوری پرداخت';
+    const rows = found.slice(0, 10).map(r => {
+      const k = _jalaliKey(r.due_date);
+      const who = people.get(String(r.student_id ?? '')) || '';
+      const amt = Number(r.amount) || 0;
+      const side = amt > 0 ? `${fmt(amt)} ${_moneyCurrency(r.currency)}` : '';
+      const when = !k ? 'بدون تاریخ' : k < todayKey ? 'عقب‌افتاده' : k === todayKey ? 'امروز' : _tpQueryDay(r.due_date);
+      return {
+        main: who || titleOf(r),
+        side,
+        meta: [who ? titleOf(r) : '', r.due_date && k !== todayKey ? _tpQueryDay(r.due_date) : '', when].filter(Boolean).join(' · '),
+        tone: k > 0 && k < todayKey ? 'bad' : '',
+      };
+    });
+    const label = { today: 'سررسید امروز', this_week: 'از امروز تا ۷ روز آینده', this_month: `سررسید در ${DateService.monthLabel(month)}`, overdue: 'عقب‌افتاده' }[range] || 'سررسید امروز';
+    const notes = range !== 'overdue' && lateCount ? [`${fa(lateCount)} یادآوری پرداخت عقب‌افتاده هم داری.`] : [];
+    return {
+      fresh,
+      sub: `${label} · ${found.length ? fa(found.length) + ' یادآوری' : 'یادآوری نیست'}`,
+      stats,
+      rows,
+      more: found.length - rows.length,
+      notes,
+      go: ['reminders', 'یادآوری‌های پرداخت'],
+      say: found.length ? `${label}، ${fa(found.length)} یادآوری پرداخت به جمع ${_tpQuerySay(total)}` : `${label}، یادآوری پرداختی نیست`,
+    };
+  },
+  async trace_cheque({ sayad_id, serial, amount, party_name }) {
+    await _tpEnsureChunk('app-finance.js');
+    const suppliers = _tpActSuppliersOn();
+    const fresh = await _tpQueryLoad(['students', 'payments', ...(suppliers ? ['expenses'] : [])]);
+    const every = chequeQueueRows(_db.payments || [], suppliers ? _db.expenses || [] : [], _db.students || [], chequeQueueDueDate);
+    const digits = s => enDigits(String(s || '')).replace(/\D/g, '');
+    const qSayad = digits(sayad_id);
+    const qSerial = _tpSearchNormalize(serial || '').replace(/\s+/g, '');
+    const qParty = _tpActWords(party_name || '').map(_tpActPhonetic);
+    const matched = every.filter(row => {
+      const ch = row.record.cheque || {};
+      if (qSayad && !digits(ch.sayad_id).includes(qSayad)) return false;
+      if (qSerial && !_tpSearchNormalize(ch.serial || '').replace(/\s+/g, '').includes(qSerial)) return false;
+      if (amount && Math.abs((Number(ch.amount) || 0) - Number(amount)) > 1) return false;
+      if (qParty.length) {
+        const hay = _tpActWords([row.customer, row.supplier].filter(Boolean).join(' ')).map(_tpActPhonetic);
+        if (!qParty.every(w => hay.some(ow => ow.startsWith(w)))) return false;
+      }
+      return !!(qSayad || qSerial || amount || qParty.length);
+    });
+    const stText = st => (Number(st) === 1 ? 'وصول‌شده' : Number(st) === 2 ? 'برگشتی' : 'در جریان');
+    const rows = matched.slice(0, 6).map(row => {
+      const ch = row.record.cheque || {};
+      const route = row.direction === 'out'
+        ? `پرداختی به ${row.supplier || 'تأمین‌کننده'}`
+        : row.handedOff
+          ? `از ${row.customer || 'مشتری'} ← به ${row.supplier || 'تأمین‌کننده'}`
+          : `از ${row.customer || 'مشتری'} ← در صندوق خودمان`;
+      const meta = [
+        stText(ch.status),
+        ch.sayad_id ? 'صیاد ' + faDigits(ch.sayad_id) : '',
+        ch.serial ? 'سریال ' + faDigits(ch.serial) : '',
+        ch.bank || '',
+        row.due ? 'سررسید ' + _tpQueryDay(row.due) : '',
+      ].filter(Boolean).join(' · ');
+      return {
+        main: route,
+        side: `${fmt(Number(ch.amount) || 0)} ${_moneyCurrency(row.record.currency)}`,
+        meta,
+        tone: Number(ch.status) === 2 ? 'bad' : Number(ch.status) === 1 ? 'good' : '',
+      };
+    });
+    const notes = !matched.length
+      ? ['چکی با این مشخصات در سیستم ثبت نشده است.' + (!suppliers ? ' (چک‌های پرداختی بدون دسترسی تأمین‌کنندگان جستجو نمی‌شوند.)' : '')]
+      : (!suppliers ? ['چک‌های پرداختی در این جستجو نبود، چون بخش تأمین‌کنندگان برایت باز نیست.'] : []);
+    return {
+      fresh,
+      sub: matched.length ? `${fa(matched.length)} چک پیدا شد` : 'چکی پیدا نشد',
+      stats: [],
+      rows,
+      more: matched.length - rows.length,
+      notes,
+      plain: true,
+      go: ['cheques', 'صفحه چک‌ها', 'all', 'all'],
+      say: matched.length ? `${fa(matched.length)} چک پیدا شد: ${rows[0].main}` : 'چکی با این مشخصات پیدا نشد',
+    };
+  },
 };
 function _tpQuerySum(list, read) {
   const map = new Map();
@@ -1525,6 +2007,7 @@ async function tpGuideQueryGo(index) {
     chequeQueueDirection = { incoming: 'in', outgoing: 'out' }[direction] || 'all';
     return openFinanceDestination('cheques');
   }
+  if (target === 'reminders') return openFinanceDestination('reminders');
   if (target === 'todos') { _tpTodoSelectDay(value || ''); return _homeNavigate('todolist'); }
   if (target === 'sessions') return _homeNavigate('students', 'sessions');
   if (target === 'expense' || target === 'overview') return openFinanceDestination(target);
@@ -1808,6 +2291,7 @@ function tpGuideBack(id) {
   let tries = 0;
   const reveal = () => {
     const el = document.getElementById('tp-guide-' + id);
+    if (el && id !== 'chat') _tpGuideBookOpen();
     if (el) el.scrollIntoView({ block: id === 'chat' ? 'end' : 'center' });
     else if (++tries < 30) setTimeout(reveal, 100);
   };

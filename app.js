@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp0dc3426e03';
+const TP_ASSET_V = 'tpcbc908193c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp915a3e835a','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp07d8e278ca','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp103c7a4370','app-guide.js':'tpb832f6cd27','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp70a4433fc3','app-todos.js':'tp1db75e3044','app.css':'tp7e8b387354','i18n-en.js':'tpe207dbafb9','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -67,6 +67,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
+  'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -1746,8 +1747,59 @@ function _pkgTypeItemKindPatch(p) {
   return { item_kind: _pkgTypeItemKind(p.item_kind) };
 }
 
+// کد کالا برای مقایسه و ترتیب: ارقام لاتین، بدون نویسه نامرئی و فاصله اضافه. صفرهای اول دست نمی‌خورد.
+function _normalizeCatalogSku(v) {
+  return String(v ?? '')
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+// ترتیب طبیعی: ۲ پیش از ۱۰ و A-2 پیش از A-12.
+function _catalogSkuCompare(a, b) {
+  const x = _normalizeCatalogSku(a), y = _normalizeCatalogSku(b);
+  _catalogSkuCompare.by = _catalogSkuCompare.by || new Intl.Collator('fa', { numeric: true, sensitivity: 'base' });
+  return _catalogSkuCompare.by.compare(x, y) || (x < y ? -1 : x > y ? 1 : 0);
+}
+
+// کد بعدی به سبک کدهای خود کاربر: پرتکرارترین قالب (پیشوند + طول عدد) پیدا و بزرگ‌ترین شماره‌اش یکی زیاد می‌شود.
+// عدد ۱۲ رقمی به بالا بارکد کارخانه است، نه کد داخلی. kind: اول کدهای همان نوع (کالا یا خدمت) دیده می‌شود.
+function _suggestNextCatalogSku(types, { kind = '' } = {}) {
+  const all = (types || []).filter(Boolean);
+  const taken = new Set(all.map(t => _skuKey(_normalizeCatalogSku(t.sku))).filter(Boolean));
+  const coded = all.map(t => ({ kind: t.item_kind || '', m: _normalizeCatalogSku(t.sku).match(/^(.*?)(\d+)$/) }))
+    .filter(r => r.m && r.m[2].length < 12)
+    .map(r => ({ kind: r.kind, prefix: r.m[1], digits: r.m[2], n: Number(r.m[2]), key: _skuKey(r.m[1]) }));
+  const own = kind ? coded.filter(r => r.kind === kind) : [];
+  // کد حروف‌دار نوع دیگر (مثل SRV-003 خدمت) برای این نوع الگو نیست؛ شماره ساده مشترک است.
+  const pool = own.length ? own : coded.filter(r => !kind || !r.kind || !/\p{L}/u.test(r.prefix));
+  const padded = new Set(pool.filter(r => r.digits.length > 1 && r.digits[0] === '0').map(r => r.key + '|' + r.digits.length));
+  const groups = new Map();
+  pool.forEach((r, i) => {
+    const id = r.key + '|' + r.digits.length;
+    const key = padded.has(id) ? id : r.key + '|';
+    const g = groups.get(key) || { width: padded.has(id) ? r.digits.length : 0, rows: [], last: 0 };
+    g.rows.push(r); g.last = i;
+    groups.set(key, g);
+  });
+  const best = [...groups.values()].sort((a, b) => b.rows.length - a.rows.length || b.last - a.last)[0];
+  let prefix = '', next = 1001, width = 0;
+  if (best) {
+    // یک عدد خیلی بلندتر از بقیه (مثل بارکد ۸ رقمی کنار کدهای ۴ رقمی) شماره بعدی را نمی‌پراند.
+    const byLength = new Map();
+    best.rows.forEach(r => byLength.set(r.digits.length, (byLength.get(r.digits.length) || 0) + 1));
+    const usual = [...byLength].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+    const top = best.rows.filter(r => r.digits.length <= usual + 1).reduce((a, b) => (b.n > a.n ? b : a));
+    prefix = top.prefix; next = top.n + 1; width = best.width;
+  }
+  const code = () => prefix + String(next).padStart(width, '0');
+  while (taken.has(_skuKey(code()))) next++;
+  return code();
+}
+
 function _pkgTypeSku(v) {
-  return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return _normalizeCatalogSku(v);
 }
 
 function _pkgTypeSkuPatch(p) {
@@ -6198,6 +6250,20 @@ window.api = {
       return _P({ok:true,added,updated,skipped,ids});
     },
     update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
+    assignMissingSkus: (p)=>{
+      const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
+      const taken=new Set(_db.package_types.map(t=>_skuKey(_pkgTypeSku(t?.sku))).filter(Boolean));
+      const now=new Date().toISOString();
+      let updated=0,skipped=0;
+      (Array.isArray(p?.items)?p.items:[]).forEach(it=>{
+        const pt=byId.get(String(it?.id)),sku=_pkgTypeSku(it?.sku),key=_skuKey(sku);
+        if(!pt||_pkgTypeSku(pt.sku)||!key||taken.has(key)){skipped++;return;}
+        pt.sku=sku;pt.updated_at=now;taken.add(key);updated++;
+      });
+      if(updated){_forceNextServerSync();_save(true,{urgent:true});}
+      return _P({ok:true,updated,skipped});
+    },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save(true,{urgent:true});}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); if(typeof _recordDeletedItems==='function')_recordDeletedItems('package_types',id); _forceNextServerSync(); _save(true,{urgent:true}); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },
@@ -29177,7 +29243,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
@@ -43279,7 +43345,15 @@ const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'expense', title: 'هزینه جدید', subtitle: 'ثبت هزینه', icon: '🧾', keys: 'expense' },
   { action: 'bank_sms', title: 'ثبت از پیامک بانک', subtitle: 'دریافت یا هزینه', icon: '📩', keys: 'sms واریز برداشت' },
 ];
-const _TP_SEARCH_GROUP_LABELS = { page: 'صفحه‌ها', student: 'مشتری‌ها', todo: 'کارها', command: 'دستورهای سریع' };
+const _TP_SEARCH_GROUP_LABELS = {
+  page: 'صفحه‌ها',
+  student: 'مشتری‌ها',
+  cheque: 'چک‌ها (ردیابی صیاد و سریال)',
+  invoice: 'فاکتورها',
+  payment: 'پرداخت‌ها و واریزی‌ها',
+  todo: 'کارها',
+  command: 'دستورهای سریع',
+};
 const _tpSearchUi = {
   inited: false,
   open: false,
@@ -43381,7 +43455,120 @@ async function _tpSearchBuildIndex(todosOnly = false) {
       action: c.action,
     });
   }
-  return { pageRows, students, todosPending, todosDone, commands, todosEnabled };
+  const cheques = [];
+  const invoices = [];
+  const payments = [];
+  if (!todosOnly && (typeof _teamPerm !== 'function' || _teamPerm('payments'))) {
+    const stuMap = new Map();
+    for (const s of (_db && _db.students) || []) {
+      if (s && s.id != null) stuMap.set(String(s.id), [s.name, s.lname].filter(Boolean).join(' ').trim() || s.organization_name || '');
+    }
+    const moneyVisible = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+    const canSup = typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers') && (typeof _teamCan !== 'function' || _teamCan('suppliers') || _teamPerm('dashboard'));
+    const handoffByPayment = new Map();
+    if (canSup) {
+      for (const e of (_db && _db.expenses) || []) {
+        if (e && e.cheque_handoff && e.cheque_handoff.status !== 'cancelled' && e.cheque_handoff.payment_id != null) {
+          handoffByPayment.set(String(e.cheque_handoff.payment_id), e);
+        }
+      }
+    }
+    const statusLbl = st => (Number(st) === 1 ? 'وصول‌شده' : Number(st) === 2 ? 'برگشتی' : 'در جریان');
+    for (const p of (_db && _db.payments) || []) {
+      if (!p || p.deleted_at) continue;
+      const custName = stuMap.get(String(p.student_id)) || '';
+      if (p.cheque && typeof p.cheque === 'object') {
+        const ch = p.cheque;
+        const handExp = handoffByPayment.get(String(p.id));
+        const supId = handExp?.supplier_id ?? ch.handoff_supplier_id ?? null;
+        const supName = (supId != null ? stuMap.get(String(supId)) : '') || ch.handed_to_name || '';
+        const handed = !!(handExp || ch.handed_off || (ch.handoff_status && ch.handoff_status !== 'cancelled'));
+        const amt = Number(ch.amount ?? p.amount) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(p.currency) : 'تومان';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const route = handed ? `از ${custName || 'مشتری'} ← به ${supName || 'تأمین‌کننده'}` : `از ${custName || 'مشتری'} ← در صندوق`;
+        const sayad = String(ch.sayad_id || '').trim();
+        const serial = String(ch.serial || '').trim();
+        const due = ch.due ? (typeof DateService !== 'undefined' ? DateService.disp(ch.due) : ch.due) : '';
+        const sub = [route, statusLbl(ch.status), sayad ? 'صیاد ' + sayad : '', serial ? 'سریال ' + serial : '', due ? 'سررسید ' + due : ''].filter(Boolean).join(' · ');
+        const fields = _tpSearchHayFields([sayad, serial, ch.bank, ch.branch, ch.due, due, String(amt || ''), custName, supName, p.note, ch.note, 'چک صیاد صیادی'].filter(Boolean).join(' '));
+        cheques.push({
+          kind: 'cheque',
+          direction: 'in',
+          id: p.id,
+          icon: Number(ch.status) === 2 ? '🔴' : '🧾',
+          title: `چک ${handed ? 'واگذارشده' : 'دریافتی'}${amtTxt ? ' ' + amtTxt : ''}`,
+          subtitle: sub,
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      } else {
+        const amt = Number(p.amount) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(p.currency) : 'تومان';
+        const d = p.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(p.date_jalali) : p.date_jalali) : '';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const sub = [d, p.method || '', String(p.note || '').slice(0, 60)].filter(Boolean).join(' · ');
+        const fields = _tpSearchHayFields([custName, String(amt || ''), p.date_jalali, d, p.note, p.method].filter(Boolean).join(' '));
+        payments.push({
+          kind: 'payment',
+          id: p.id,
+          studentId: p.student_id,
+          icon: '💳',
+          title: `دریافت ${custName || 'مشتری'}${amtTxt ? ' · ' + amtTxt : ''}`,
+          subtitle: sub,
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      }
+    }
+    if (canSup) {
+      for (const e of (_db && _db.expenses) || []) {
+        if (!e || e.deleted_at || !e.cheque || typeof e.cheque !== 'object') continue;
+        const ch = e.cheque;
+        const supName = (e.supplier_id != null ? stuMap.get(String(e.supplier_id)) : '') || e.supplier_name || '';
+        const amt = Number(ch.amount ?? e.amount) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(e.currency) : 'تومان';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const sayad = String(ch.sayad_id || '').trim();
+        const serial = String(ch.serial || '').trim();
+        const due = ch.due ? (typeof DateService !== 'undefined' ? DateService.disp(ch.due) : ch.due) : '';
+        const sub = [`پرداختی به ${supName || 'تأمین‌کننده'}`, statusLbl(ch.status), sayad ? 'صیاد ' + sayad : '', serial ? 'سریال ' + serial : '', due ? 'سررسید ' + due : ''].filter(Boolean).join(' · ');
+        const fields = _tpSearchHayFields([sayad, serial, ch.bank, ch.branch, ch.due, due, String(amt || ''), supName, e.description, e.note, ch.note, 'چک صیاد صیادی پرداختی'].filter(Boolean).join(' '));
+        cheques.push({
+          kind: 'cheque',
+          direction: 'out',
+          id: e.id,
+          icon: Number(ch.status) === 2 ? '🔴' : '🧾',
+          title: `چک پرداختی${amtTxt ? ' ' + amtTxt : ''}`,
+          subtitle: sub,
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      }
+    }
+    if (typeof _moduleEnabled !== 'function' || _moduleEnabled('invoices')) {
+      for (const inv of (_db && _db.invoices) || []) {
+        if (!inv || inv.deleted_at) continue;
+        const num = String(inv.invoice_number || inv.number || inv.id || '').trim();
+        const custName = stuMap.get(String(inv.student_id)) || inv.customer_name || '';
+        const amt = Number(inv.total_amount ?? inv.total) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(inv.currency) : 'تومان';
+        const d = inv.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(inv.date_jalali) : inv.date_jalali) : '';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const fields = _tpSearchHayFields([num, custName, String(amt || ''), inv.date_jalali, d, inv.internal_note, 'فاکتور'].filter(Boolean).join(' '));
+        invoices.push({
+          kind: 'invoice',
+          id: inv.id,
+          icon: '📄',
+          title: `فاکتور ${num ? '#' + faDigits(num) : ''}${custName ? ' · ' + custName : ''}`.trim(),
+          subtitle: [amtTxt, d].filter(Boolean).join(' · '),
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      }
+    }
+  }
+  return { pageRows, students, todosPending, todosDone, commands, todosEnabled, cheques, invoices, payments };
 }
 function _tpSearchRowMatches(row, q, qCompact) {
   if (!q) return true;
@@ -43411,7 +43598,12 @@ function _tpSearchCollect(query) {
   const idx = _tpSearchUi.index;
   if (!idx) return { groups: [], flat: [] };
   const todoLimit = idx.todosOnly ? 30 : 6;
-  const groups = [
+  const hasDocQuery = !idx.todosOnly && q.replace(/\s+/g, '').length >= 2;
+  const looksNumeric = /^\d{3,}$/.test(q.replace(/[\s-]/g, ''));
+  const chequeGroup = { kind: 'cheque', items: hasDocQuery ? _tpSearchMatch(idx.cheques, q, 8) : [] };
+  const invoiceGroup = { kind: 'invoice', items: hasDocQuery ? _tpSearchMatch(idx.invoices, q, 6) : [] };
+  const paymentGroup = { kind: 'payment', items: hasDocQuery ? _tpSearchMatch(idx.payments, q, 6) : [] };
+  const baseGroups = [
     { kind: 'page', items: _tpSearchMatch(idx.pageRows, q, 6) },
     { kind: 'student', items: _tpSearchMatch(idx.students, q, 6) },
     { kind: 'todo', items: idx.todosEnabled ? (() => {
@@ -43421,6 +43613,9 @@ function _tpSearchCollect(query) {
     })() : [] },
     { kind: 'command', items: _tpSearchMatch(idx.commands, q, 6) },
   ];
+  const groups = looksNumeric
+    ? [chequeGroup, invoiceGroup, paymentGroup, ...baseGroups]
+    : [...baseGroups.slice(0, 2), chequeGroup, invoiceGroup, paymentGroup, ...baseGroups.slice(2)];
   const flat = [];
   groups.forEach(g => { g.items.forEach(it => flat.push(it)); });
   return { groups, flat };
@@ -43549,6 +43744,22 @@ async function _tpSearchActivateItem(item) {
     } catch (_) {}
     return;
   }
+  if (item.kind === 'cheque') {
+    openChequeTraceModal(item.direction, item.id);
+    return;
+  }
+  if (item.kind === 'invoice') {
+    try {
+      await _tpEnsureChunk('app-finance.js');
+      if (typeof openInvoiceForm === 'function') openInvoiceForm(item.id);
+    } catch (_) {}
+    return;
+  }
+  if (item.kind === 'payment') {
+    if (item.studentId != null) openStudentDetail(item.studentId);
+    else _homeNavigate('payments');
+    return;
+  }
   if (item.kind === 'command') {
     if (!_tpSearchCommandAllowed(item.action)) return;
     if (item.action === 'payment') {
@@ -43563,6 +43774,77 @@ async function _tpSearchActivateItem(item) {
       openBankSms();
     }
   }
+}
+function openChequeTraceModal(direction, id) {
+  const isOut = direction === 'out';
+  const rec = isOut
+    ? ((_db && _db.expenses) || []).find(e => e && String(e.id) === String(id))
+    : ((_db && _db.payments) || []).find(p => p && String(p.id) === String(id));
+  if (!rec || !rec.cheque) {
+    showToast('اطلاعات این چک پیدا نشد.', 'warning');
+    return;
+  }
+  const ch = rec.cheque;
+  const findStu = sid => ((_db && _db.students) || []).find(s => s && String(s.id) === String(sid));
+  const fullName = s => (s ? ([s.name, s.lname].filter(Boolean).join(' ').trim() || s.organization_name || '') : '');
+  const handExp = !isOut ? ((_db && _db.expenses) || []).find(e => e && e.cheque_handoff && e.cheque_handoff.status !== 'cancelled' && String(e.cheque_handoff.payment_id) === String(rec.id)) : null;
+  const handed = !isOut && !!(handExp || ch.handed_off || (ch.handoff_status && ch.handoff_status !== 'cancelled'));
+  const cust = !isOut ? findStu(rec.student_id) : null;
+  const supId = isOut ? rec.supplier_id : (handExp?.supplier_id ?? ch.handoff_supplier_id ?? null);
+  const sup = supId != null ? findStu(supId) : null;
+  const custName = fullName(cust) || (isOut ? 'کسب‌وکار ما (چک پرداختی)' : 'مشتری نامشخص');
+  const supName = fullName(sup) || (isOut ? (rec.supplier_name || 'تأمین‌کننده نامشخص') : (handed ? (ch.handed_to_name || 'تأمین‌کننده') : 'در صندوق خودمان'));
+  const statusMap = { 0: ['در جریان', 'var(--amber)'], 1: ['وصول‌شده', 'var(--green)'], 2: ['برگشتی', 'var(--red)'] };
+  const [stLabel, stColor] = statusMap[Number(ch.status)] || statusMap[0];
+  const dirLabel = isOut ? 'چک پرداختی' : handed ? 'چک دریافتی ← واگذارشده به تأمین‌کننده' : 'چک دریافتی (در صندوق)';
+  const amt = Number(ch.amount ?? rec.amount) || 0;
+  const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(rec.currency) : 'تومان';
+  const moneyVisible = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+  const dispDate = d => (d ? (typeof DateService !== 'undefined' ? DateService.disp(d) : d) : '—');
+  const sayad = String(ch.sayad_id || '').trim();
+  const serial = String(ch.serial || '').trim();
+  const row = (label, val) => val ? `<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text3);font-size:12px">${label}</span><span style="font-weight:600;font-size:12.5px;text-align:end">${val}</span></div>` : '';
+  const body = `
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;background:var(--bg3);margin-bottom:12px">
+      <span style="font-weight:700;font-size:13px">${escapeHtml(dirLabel)}</span>
+      <span style="font-size:12px;font-weight:700;color:${stColor}">${stLabel}</span>
+    </div>
+    <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border2);background:var(--bg2);margin-bottom:12px">
+      <div style="font-size:11.5px;color:var(--text3);margin-bottom:6px">مسیر چک (از کی ← به کی)</div>
+      <div style="font-size:13.5px;font-weight:700;line-height:1.9">
+        ${escapeHtml(custName)} <span style="color:var(--accent2)">←</span> ${escapeHtml(supName)}
+      </div>
+      ${cust?.phone ? `<div style="font-size:11.5px;color:var(--text2);margin-top:4px">تلفن مشتری: <bdi dir="ltr">${escapeHtml(faDigits(cust.phone))}</bdi></div>` : ''}
+      ${sup?.phone ? `<div style="font-size:11.5px;color:var(--text2);margin-top:2px">تلفن تأمین‌کننده: <bdi dir="ltr">${escapeHtml(faDigits(sup.phone))}</bdi></div>` : ''}
+    </div>
+    <div>
+      ${moneyVisible && amt > 0 ? row('مبلغ', `${fmt(amt)} ${escapeHtml(cur)}`) : ''}
+      ${row('شناسه صیادی', sayad ? `<bdi dir="ltr">${escapeHtml(faDigits(sayad))}</bdi>` : 'ثبت نشده')}
+      ${row('سری و سریال', serial ? `<bdi dir="ltr">${escapeHtml(faDigits(serial))}</bdi>` : '')}
+      ${row('تاریخ سررسید', escapeHtml(dispDate(ch.due)))}
+      ${row('بانک / شعبه', escapeHtml([ch.bank, ch.branch].filter(Boolean).join(' — ')))}
+      ${row(isOut ? 'تاریخ صدور' : 'تاریخ دریافت', escapeHtml(dispDate(rec.date_jalali)))}
+      ${handExp?.date_jalali ? row('تاریخ واگذاری', escapeHtml(dispDate(handExp.date_jalali))) : ''}
+      ${row('توضیحات', escapeHtml(rec.note || rec.description || ch.note || ''))}
+    </div>
+  `;
+  const actions = [];
+  if (cust) actions.push({ label: '👤 پرونده مشتری', cls: 'btn-ghost', action: `_tpOpenChequeParty(${Number(cust.id)})` });
+  if (sayad || serial) {
+    const safeQ = String(sayad || serial).replace(/['"\\]/g, '');
+    actions.push({ label: '🧾 نمایش در صفحه چک‌ها', cls: 'btn-primary', action: `_tpOpenChequeInPage('${safeQ}')` });
+  }
+  actions.push({ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' });
+  openModal('🔎 شناسنامه و مسیر چک', body, actions);
+}
+function _tpOpenChequeParty(id) {
+  closeModal();
+  openStudentDetail(id);
+}
+function _tpOpenChequeInPage(q) {
+  closeModal();
+  window._tpPendingChequeSearch = String(q || '');
+  _homeNavigate('dashboard', 'cheques');
 }
 function _tpSearchOnOverlayKey(e) {
   if (!_tpSearchUi.open) return;
@@ -45495,11 +45777,11 @@ function refreshInvoiceTotals() {
     }
   });
   const discEl = document.getElementById('invoice-discount');
-  if (discEl && !discEl.dataset.boundAutoDisc) {
+  if (discEl && discEl.dataset && !discEl.dataset.boundAutoDisc) {
     discEl.dataset.boundAutoDisc = '1';
-    discEl.addEventListener('input', () => { discEl.dataset.userEdited = '1'; delete discEl.dataset.autoProfileDiscount; });
+    discEl.addEventListener?.('input', () => { discEl.dataset.userEdited = '1'; delete discEl.dataset.autoProfileDiscount; });
   }
-  if (discEl && discEl.dataset.autoProfileDiscount === '1' && !discEl.dataset.userEdited) {
+  if (discEl && discEl.dataset?.autoProfileDiscount === '1' && !discEl.dataset.userEdited) {
     const pct = Number(_invoiceActiveProfile()?.default_discount_pct) || 0;
     const eligible = Math.max(0, subtotal - lineDiscount);
     const autoDisc = pct > 0 && eligible > 0 ? Math.round(eligible * pct / 100) : 0;
@@ -46371,6 +46653,8 @@ async function openInvoiceDetail(id) {
       action: `openInvoiceExport('${id}')`,
     });
     actions.push({ label: `🧾 ${t('چاپ فیش', 'Thermal receipt')}`, cls: 'btn-ghost', action: `printInvoiceThermalReceipt('${id}')` });
+    actions.push({ label: `💬 ${t('واتساپ', 'WhatsApp')}`, cls: 'btn-ghost', action: `shareInvoiceQuick('${id}','wa')` });
+    actions.push({ label: `📩 ${t('پیامک', 'SMS')}`, cls: 'btn-ghost', action: `shareInvoiceQuick('${id}','sms')` });
   }
   actions.push({ label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' });
   const canDelete = _teamPerm('payments') && (invoice.status === 'draft' || !_teamAccessSession());
@@ -47469,6 +47753,7 @@ function openThermalReceiptModal(data) {
   if (!data) return;
   _tpReceiptPreview = data;
   const paper = _getReceiptPaper();
+  const canBt = typeof navigator !== 'undefined' && !!navigator.bluetooth;
   openModal('🧾 پیش‌نمایش فیش فروش', `
     <div class="rc-paper-bar">
       <span class="rc-paper-label">عرض فیش‌پرینتر:</span>
@@ -47478,6 +47763,7 @@ function openThermalReceiptModal(data) {
     <div id="rc-preview-wrap" class="rc-preview-wrap"></div>
   `, [
     { label: '🖨 چاپ فیش', cls: 'btn-primary', action: 'printThermalReceiptNow()' },
+    ...(canBt ? [{ label: '📶 چاپ مستقیم بلوتوث', cls: 'btn-ghost', action: 'printThermalReceiptBluetooth()' }] : []),
     { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyThermalReceiptText()' },
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
@@ -47523,6 +47809,176 @@ async function copyThermalReceiptText() {
     await navigator.clipboard.writeText(_thermalReceiptPlainText(_tpReceiptPreview));
     showToast('متن فیش کپی شد ✓', 'success');
   } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+// ── چاپ مستقیم روی فیش‌پرینتر بلوتوثی (Web Bluetooth ESC/POS با رندر فارسی Canvas) ──
+let _tpBtChar = null;
+let _tpBtDevice = null;
+
+function _canvasToEscPosRaster(canvas) {
+  const width = canvas.width;
+  const height = canvas.height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.getImageData(0, 0, width, height).data;
+  const bytesPerRow = Math.ceil(width / 8);
+  const header = [0x1B, 0x40, 0x1D, 0x76, 0x30, 0x00, bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF, height & 0xFF, (height >> 8) & 0xFF];
+  const body = new Uint8Array(bytesPerRow * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const lum = (img[idx] * 0.299) + (img[idx + 1] * 0.587) + (img[idx + 2] * 0.114);
+      if (lum < 165) body[y * bytesPerRow + (x >> 3)] |= (0x80 >> (x & 7));
+    }
+  }
+  const footer = [0x1B, 0x64, 0x04, 0x1D, 0x56, 0x41, 0x03];
+  const out = new Uint8Array(header.length + body.length + footer.length);
+  out.set(header, 0);
+  out.set(body, header.length);
+  out.set(footer, header.length + body.length);
+  return out;
+}
+
+function _renderThermalReceiptCanvas(data, paper = '80') {
+  const is58 = paper === '58';
+  const W = is58 ? 384 : 576;
+  const pad = is58 ? 10 : 14;
+  const fontBase = is58 ? 20 : 24;
+  const brand = data.brand || _thermalReceiptBrand();
+  const cur = data.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  const lines = Array.isArray(data.lines) ? data.lines : [];
+  const total = Number(data.total || 0);
+  const paid = Number(data.paid || 0);
+  const remaining = Math.max(0, total - paid);
+  const receiptNo = _formatReceiptNo(data.receiptNo);
+  const rowList = [];
+  rowList.push({ type: 'title', text: brand.name || 'فروشگاه' });
+  if (brand.phone) rowList.push({ type: 'center', text: brand.phone });
+  if (brand.address) rowList.push({ type: 'center', text: brand.address });
+  rowList.push({ type: 'hr' });
+  if (receiptNo) rowList.push({ type: 'pair', right: 'شماره فیش:', left: receiptNo });
+  if (data.date) rowList.push({ type: 'pair', right: 'تاریخ:', left: `${data.date}${data.time ? ' · ' + data.time : ''}` });
+  if (data.customer) rowList.push({ type: 'pair', right: 'مشتری:', left: data.customer });
+  rowList.push({ type: 'hr' });
+  lines.forEach((it, idx) => {
+    const qty = Number(it.quantity || 1);
+    const unit = Number(it.unit_price || 0);
+    const lt = Number(it.total_amount ?? (qty * unit));
+    rowList.push({ type: 'bold', text: `${fa(idx + 1)}. ${it.name || it.label || ''}` });
+    rowList.push({ type: 'pair', right: `${fa(qty)} × ${fmt(unit)}`, left: fmt(lt) });
+  });
+  rowList.push({ type: 'hr' });
+  rowList.push({ type: 'total', right: 'جمع کل:', left: `${fmt(total)} ${cur}` });
+  if (paid > 0) rowList.push({ type: 'pair', right: 'پرداخت‌شده:', left: `${fmt(paid)} ${cur}` });
+  if (remaining > 0) rowList.push({ type: 'pair', right: 'مانده:', left: `${fmt(remaining)} ${cur}` });
+  if (total > 0) rowList.push({ type: 'center', text: remaining === 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'در انتظار پرداخت') });
+  if (brand.footer) rowList.push({ type: 'center', text: brand.footer });
+
+  const lineH = Math.round(fontBase * 1.45);
+  const H = pad * 2 + rowList.reduce((h, r) => h + (r.type === 'hr' ? 14 : r.type === 'title' ? Math.round(lineH * 1.35) : lineH), 16);
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000000';
+  ctx.direction = 'rtl';
+  ctx.textBaseline = 'top';
+  let y = pad;
+  for (const r of rowList) {
+    if (r.type === 'hr') {
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad, y + 6);
+      ctx.lineTo(W - pad, y + 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      y += 14;
+    } else if (r.type === 'title') {
+      ctx.font = `bold ${Math.round(fontBase * 1.3)}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(r.text, W / 2, y, W - pad * 2);
+      y += Math.round(lineH * 1.35);
+    } else if (r.type === 'center') {
+      ctx.font = `${Math.round(fontBase * 0.9)}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(r.text, W / 2, y, W - pad * 2);
+      y += lineH;
+    } else if (r.type === 'bold') {
+      ctx.font = `bold ${fontBase}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(r.text, W - pad, y, W - pad * 2);
+      y += lineH;
+    } else if (r.type === 'total') {
+      ctx.font = `bold ${Math.round(fontBase * 1.15)}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(r.right, W - pad, y);
+      ctx.textAlign = 'left';
+      ctx.fillText(r.left, pad, y);
+      y += lineH;
+    } else {
+      ctx.font = `${fontBase}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(r.right, W - pad, y);
+      ctx.textAlign = 'left';
+      ctx.fillText(r.left, pad, y);
+      y += lineH;
+    }
+  }
+  return canvas;
+}
+
+async function _ensureBluetoothPrinterChar() {
+  if (_tpBtChar && _tpBtDevice?.gatt?.connected) return _tpBtChar;
+  const knownServices = [
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+  ];
+  const device = await navigator.bluetooth.requestDevice({
+    acceptAllDevices: true,
+    optionalServices: knownServices,
+  });
+  const server = await device.gatt.connect();
+  let writable = null;
+  for (const svcUuid of knownServices) {
+    try {
+      const svc = await server.getPrimaryService(svcUuid);
+      const chars = await svc.getCharacteristics();
+      writable = chars.find(c => c.properties?.writeWithoutResponse || c.properties?.write);
+      if (writable) break;
+    } catch { /* try next service */ }
+  }
+  if (!writable) throw new Error('سرویس چاپ بلوتوث روی این پرینتر پیدا نشد');
+  _tpBtDevice = device;
+  _tpBtChar = writable;
+  return writable;
+}
+
+async function printThermalReceiptBluetooth() {
+  if (!_tpReceiptPreview) return;
+  if (typeof navigator === 'undefined' || !navigator.bluetooth) {
+    showToast('این مرورگر از چاپ مستقیم بلوتوث پشتیبانی نمی‌کند؛ از «🖨 چاپ فیش» استفاده کنید', 'error');
+    return;
+  }
+  try {
+    showToast('در حال اتصال به فیش‌پرینتر بلوتوثی…', 'info');
+    const ch = await _ensureBluetoothPrinterChar();
+    const canvas = _renderThermalReceiptCanvas(_tpReceiptPreview, _getReceiptPaper());
+    const bytes = _canvasToEscPosRaster(canvas);
+    const chunkSize = 180;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const slice = bytes.slice(offset, offset + chunkSize);
+      if (ch.properties?.writeWithoutResponse) await ch.writeValueWithoutResponse(slice);
+      else await ch.writeValue(slice);
+    }
+    showToast('فیش روی پرینتر بلوتوثی چاپ شد ✓', 'success');
+  } catch (err) {
+    if (err?.name === 'NotFoundError') return;
+    _tpBtChar = null;
+    showToast(err?.message || 'اتصال به پرینتر بلوتوثی انجام نشد', 'error');
+  }
 }
 
 function _findSameOrderPackages(pkg, allPackages = null) {
@@ -47846,6 +48302,55 @@ function printSaleThermalReceipt(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
   openThermalReceiptModal(_buildSaleOrderReceiptData(pkg));
+}
+
+function _invoiceQuickShareMessage(invoice, coverage) {
+  if (!invoice) return '';
+  const t = _invoiceText;
+  const brand = invoice.branding || {};
+  const shop = String(brand.name || (typeof META !== 'undefined' && META?.appTitle) || '').trim();
+  const lines = [];
+  lines.push(`${shop ? shop + ' — ' : ''}${_invoiceDocumentLabel(invoice)}`);
+  if (invoice.customer_name) lines.push(`${t('مشتری', 'Customer')}: ${invoice.customer_name}`);
+  if (invoice.date_jalali) lines.push(`${t('تاریخ', 'Date')}: ${_invoiceDisplayDate(invoice.date_jalali)}`);
+  if (invoice.due_date_jalali) lines.push(`${t('سررسید', 'Due date')}: ${_invoiceDisplayDate(invoice.due_date_jalali)}`);
+  lines.push(`${t('مبلغ کل', 'Total')}: ${_moneyLabel(invoice.total_amount || 0, invoice.currency)}`);
+  if (invoice.status === 'final' && coverage) {
+    if (Number(coverage.settled || 0) > 0) lines.push(`${t('پرداخت‌شده', 'Paid')}: ${_moneyLabel(coverage.settled, invoice.currency)}`);
+    if (Number(coverage.uncovered || 0) > 0) lines.push(`${t('مانده قابل پرداخت', 'Balance due')}: ${_moneyLabel(coverage.uncovered, invoice.currency)}`);
+    else if (Number(invoice.total_amount || 0) > 0) lines.push(t('وضعیت: تسویه کامل ✓', 'Status: Paid in full ✓'));
+  }
+  const bankLines = [];
+  if (brand.bank_name) bankLines.push(`${t('بانک', 'Bank')}: ${brand.bank_name}${brand.account_name ? ` (${brand.account_name})` : ''}`);
+  if (brand.show_card && brand.card) bankLines.push(`${t('کارت', 'Card')}: ${brand.card}`);
+  if (brand.show_iban && brand.iban) bankLines.push(`${t('شبا', 'IBAN')}: ${brand.iban}`);
+  if (brand.show_account && brand.account_number) bankLines.push(`${t('حساب', 'Account')}: ${brand.account_number}`);
+  if (bankLines.length) {
+    lines.push('');
+    lines.push(...bankLines);
+  }
+  return lines.join('\n').trim();
+}
+
+function shareInvoiceQuick(id, channel = 'wa') {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  if (!invoice || invoice.status === 'draft') return;
+  if (typeof _tpIsStaging === 'function' && _tpIsStaging()) {
+    showToast(_invoiceText('در نسخه آزمایشی پیام واقعی ارسال نمی‌شود', 'Real messages are disabled on staging'), 'info');
+    return;
+  }
+  const msg = _invoiceQuickShareMessage(invoice, _invoiceCoverage(invoice));
+  const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(s => String(s.id) === String(invoice.student_id));
+  const phones = typeof _crmPhoneVariants === 'function' ? _crmPhoneVariants(stu?.phone || '') : { sms: '', wa: '' };
+  if (channel === 'sms') {
+    const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
+    location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
+    return;
+  }
+  const url = phones.wa
+    ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 function printInvoiceThermalReceipt(invoiceId) {

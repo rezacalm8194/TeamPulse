@@ -1241,21 +1241,25 @@ async function applyInvoiceVoice(button) {
     const count = Math.min(invoice.lines.length, 200 - container.children.length + Number(blank));
     const added = new Map();
     const products = _invoicePhotoProducts(true);
+    const activeTier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
+    const catalogPriceOf = p => (typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(p, activeTier) : _pkgTypePrice(p?.price));
     if (count && blank) box.blankRow.remove();
     invoice.lines.slice(0, count).forEach(line => {
       const catalog = names.includes(line.catalog_name) ? products(line.catalog_name) : null;
       const product = catalog || products(line.name);
-      const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && _pkgTypePrice(product.price) > 0;
-      const price = line.unit_price ?? (priceFromCatalog ? _pkgTypePrice(product.price) : null);
+      const catPrice = product ? catalogPriceOf(product) : 0;
+      const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && catPrice > 0;
+      const price = line.unit_price ?? (priceFromCatalog ? catPrice : null);
       addInvoiceLine({ type_id: product?.id, name: line.name, quantity: line.quantity ?? '',
         unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
       const row = container.lastElementChild;
       row.dataset.invoiceVoice = '1';
       if (price === null) row.querySelector('[data-invoice-line="unit_price"]').value = '';
       if (priceFromCatalog) {
+        const isPartnerPrice = activeTier === 'partner' && _pkgTypePrice(product?.partner_price) > 0;
         const badge = document.createElement('div');
         badge.className = 'tp-voice-catalog-note';
-        badge.textContent = '✓ قیمت از کاتالوگ پر شد';
+        badge.textContent = isPartnerPrice ? '✓ قیمت همکاری از کاتالوگ پر شد' : '✓ قیمت از کاتالوگ پر شد';
         row.querySelector('[data-invoice-line="unit_price"]')?.parentElement?.appendChild(badge);
       }
       row.dataset.photoPrice = '1';
@@ -1300,7 +1304,7 @@ async function applyInvoiceVoice(button) {
     const addedTotal = invoice.lines.slice(0, count).reduce((sum, l) => {
       const cat = names.includes(l.catalog_name) ? products(l.catalog_name) : null;
       const prod = cat || products(l.name);
-      const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? _pkgTypePrice(prod.price) : 0);
+      const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? catalogPriceOf(prod) : 0);
       return sum + Math.max(0, Math.round((Number(up) || 0) * (Number(l.quantity) || 1) - (Number(l.discount) || 0)));
     }, 0);
     if (addedTotal > 0 && typeof _numToPersianWords === 'function') {
@@ -1907,7 +1911,8 @@ function _setInvoicePhotoProduct(item, type) {
   item.querySelector('.invoice-photo-product')?.remove();
   const price = item.querySelector('[data-invoice-line="unit_price"]');
   if (!price.value.trim() && _invoicePhotoCurrency() === _mainCurrency()) {
-    price.value = fmt(_pkgTypePrice(type.price));
+    const activeTier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
+    price.value = fmt(typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(type, activeTier) : _pkgTypePrice(type.price));
     _clearInvoiceMissingPrice(item, true);
   }
   refreshInvoiceTotals();
@@ -3301,6 +3306,90 @@ async function fillChequeFromPhoto(prefix) {
     _chequeFastSay(prefix, n ? `✓ ${fa(n)} فیلد چک از روی عکس پر شد؛ لطفاً بررسی کن.` : 'مشخصات چک از عکس خوانده نشد.', !n);
   } catch (error) {
     if (alive()) _chequeFastSay(prefix, error.message || 'خواندن عکس چک انجام نشد.', true);
+  }
+}
+
+function _tpOpenTracedCheque(dir, id) {
+  closeModal();
+  if (typeof openChequeTraceModal === 'function') openChequeTraceModal(dir, id);
+}
+
+async function traceChequeFromPhoto() {
+  if (typeof _teamPerm === 'function' && !_teamPerm('payments')) {
+    showToast('برای استعلام چک دسترسی نداری.', 'error');
+    return;
+  }
+  const [file] = await _choosePhotos(false, false);
+  if (!file) return;
+  if (!(await _aiConsent())) return;
+  showToast('در حال خواندن عکس چک برای استعلام…', 'info');
+  try {
+    const image = await _shrinkPhoto(file);
+    const result = await _aiJob('/cheque-from-image', { image, currency: _mainCurrency() }, () => true);
+    if (!result.ok) throw new Error(_chequeCaptureError(result.body, result.status));
+    const body = result.body || {};
+    const digits = s => (typeof enDigits === 'function' ? enDigits(String(s || '')) : String(s || '')).replace(/\D/g, '');
+    const sayad = digits(body.sayad_id);
+    const serial = String(body.serial || '').trim();
+    const amount = body.amount_raw && body.amount_unit === 'rial'
+      ? Math.round(Number(body.amount_raw) / 10)
+      : Number(body.amount_raw || body.amount || 0);
+    const due = String(body.due || '').trim();
+    const bank = String(body.bank || '').trim();
+    const canSup = typeof canSeeChequeSuppliers === 'function' && canSeeChequeSuppliers();
+    try {
+      await _ensureCompleteBusinessParts(['students', 'payments', ...(canSup ? ['expenses'] : [])]);
+    } catch (_) {}
+    const pool = [];
+    for (const p of (_db?.payments || [])) {
+      if (p && !p.deleted_at && p.cheque) pool.push({ direction: 'in', id: p.id, cheque: p.cheque, rec: p });
+    }
+    if (canSup) {
+      for (const e of (_db?.expenses || [])) {
+        if (e && !e.deleted_at && e.cheque) pool.push({ direction: 'out', id: e.id, cheque: e.cheque, rec: e });
+      }
+    }
+    let hits = [];
+    if (sayad.length >= 6) {
+      hits = pool.filter(x => digits(x.cheque.sayad_id) && (digits(x.cheque.sayad_id) === sayad || digits(x.cheque.sayad_id).endsWith(sayad) || sayad.endsWith(digits(x.cheque.sayad_id))));
+    }
+    if (!hits.length && serial) {
+      const ns = _tpSearchNormalize(serial).replace(/\s+/g, '');
+      hits = pool.filter(x => _tpSearchNormalize(x.cheque.serial || '').replace(/\s+/g, '') === ns);
+    }
+    if (!hits.length && amount > 0) {
+      hits = pool.filter(x => Math.abs((Number(x.cheque.amount ?? x.rec.amount) || 0) - amount) <= 1 && (!due || String(x.cheque.due || '').trim() === due));
+    }
+    if (hits.length === 1 && typeof openChequeTraceModal === 'function') {
+      openChequeTraceModal(hits[0].direction, hits[0].id);
+      return;
+    }
+    if (hits.length > 1) {
+      const stuMap = new Map((_db?.students || []).map(s => [String(s.id), [s.name, s.lname].filter(Boolean).join(' ').trim()]));
+      const itemsHtml = hits.slice(0, 8).map(h => {
+        const who = h.direction === 'out' ? (stuMap.get(String(h.rec.supplier_id)) || 'تأمین‌کننده') : (stuMap.get(String(h.rec.student_id)) || 'مشتری');
+        const amt = Number(h.cheque.amount ?? h.rec.amount) || 0;
+        return `<div class="detail-row">
+          <span><strong>${escapeHtml(who)}</strong> <small style="color:var(--text3)">${h.direction === 'out' ? 'پرداختی' : 'دریافتی'} · ${escapeHtml(h.cheque.sayad_id || h.cheque.serial || '')}</small></span>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_tpOpenTracedCheque('${h.direction}',${Number(h.id)})">${fmt(amt)} · مشاهده مسیر</button>
+        </div>`;
+      }).join('');
+      openModal('🔎 چند چک مشابه پیدا شد', `<div class="detail-section">${itemsHtml}</div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+      return;
+    }
+    const row = (l, v) => v ? `<div class="detail-row"><span>${l}</span><strong>${v}</strong></div>` : '';
+    openModal('🔎 نتیجه استعلام عکس چک', `
+      <p style="margin:0 0 12px;font-size:13px;color:var(--amber);font-weight:600">این چک در سیستم شما ثبت نشده است.</p>
+      <div class="detail-section">
+        ${row('شناسه صیادی', sayad ? `<bdi dir="ltr">${escapeHtml(faDigits(sayad))}</bdi>` : 'خوانده نشد')}
+        ${row('سریال', serial ? `<bdi dir="ltr">${escapeHtml(faDigits(serial))}</bdi>` : '')}
+        ${row('مبلغ', amount > 0 ? `${fmt(amount)} ${escapeHtml(_mainCurrency())}` : '')}
+        ${row('سررسید', due ? escapeHtml(DateService.disp(due)) : '')}
+        ${row('بانک', escapeHtml(bank))}
+      </div>
+    `, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+  } catch (error) {
+    showToast(error?.message || 'خواندن عکس چک انجام نشد.', 'error');
   }
 }
 

@@ -147,7 +147,7 @@ test('sendDirectSms automatically refunds wallet if Kavenegar fails', async () =
   ]);
 });
 
-test('direct SMS route and CRM modal UI are wired in staging', () => {
+test('direct SMS route and CRM modal UI are wired in main', () => {
   const routeSrc = read('backend/routes/autoMessages.js');
   const appSrc = read('app.js');
   const cssSrc = read('app.css');

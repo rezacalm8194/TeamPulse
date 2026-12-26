@@ -37,7 +37,7 @@ function stockContext(db) {
 
 function importContext(existing = []) {
   const ctx = vm.createContext({ PKG_TYPES: existing });
-  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_pkgTypeSku', '_pkgTypeItemKind']) vm.runInContext(extract(app, n), ctx);
+  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_pkgTypeSku', '_pkgTypeItemKind']) vm.runInContext(extract(app, n), ctx);
   for (const n of ['_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows', '_importMapSet']) vm.runInContext(extract(finance, n), ctx);
   return ctx;
 }

@@ -270,3 +270,76 @@ test('price list text supports partner tier, bulk update supports partner_from_r
   assert.match(finance, /function _setInvoiceListProfile\(/);
   assert.match(fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8'), /بر اساس پروفایل فاکتور/);
 });
+
+test('partner margin warns when below cost, profit report breaks down by profile, voice uses active tier, and quick share includes profile bank details', () => {
+  const extract = (src, name) => {
+    const start = src.indexOf('function ' + name + '(');
+    assert.ok(start >= 0, name + ' not found');
+    const bodyStart = src.indexOf(') {', start);
+    assert.ok(bodyStart >= 0, name + ' body not found');
+    let depth = 0; let started = false;
+    for (let i = bodyStart + 2; i < src.length; i++) {
+      if (src[i] === '{') { depth++; started = true; }
+      else if (src[i] === '}') { depth--; if (started && depth === 0) return src.slice(start, i + 1); }
+    }
+    throw new Error('unterminated ' + name);
+  };
+  const ctx = vm.createContext({
+    _pkgTypePrice: v => Math.max(0, Math.round(Number(v) || 0)),
+    _mainCurrency: () => 'تومان',
+    _invoiceText: fa => fa,
+    _fmtMarginPct: n => String(Math.round(n)),
+    fmt: n => String(n),
+    calculateProductMargin: ({ unitCost, sellingPrice, minMarginPct }) => {
+      const marginPct = sellingPrice > 0 ? ((sellingPrice - unitCost) / sellingPrice) * 100 : -100;
+      return {
+        sellingPrice,
+        marginPct,
+        status: sellingPrice < unitCost ? 'loss' : 'ok',
+        belowMin: minMarginPct != null && marginPct < minMarginPct,
+        hasMinMargin: minMarginPct != null,
+        suggestedPrice: null,
+      };
+    },
+    _invoiceDocumentLabel: inv => `فاکتور #${inv.number}`,
+    _invoiceDisplayDate: d => d,
+    _moneyLabel: (n, c) => `${n} ${c}`,
+    META: { appTitle: 'تیم‌پالس' },
+  });
+  vm.runInContext(extract(finance, '_serviceCatalogMarginState'), ctx);
+  vm.runInContext(extract(app, '_invoiceQuickShareMessage'), ctx);
+
+  const lossState = ctx._serviceCatalogMarginState(1, 120000, { price: 100000 }, 15, 90000);
+  assert.equal(lossState.rowClass, ' is-loss');
+  assert.match(lossState.html, /همکاری زیر قیمت خرید/);
+
+  const okState = ctx._serviceCatalogMarginState(1, 150000, { price: 100000 }, 15, 130000);
+  assert.equal(okState.rowClass, '');
+  assert.match(okState.html, /سود همکاری/);
+
+  const msg = ctx._invoiceQuickShareMessage({
+    number: 42,
+    status: 'final',
+    customer_name: 'فروشگاه همکار',
+    date_jalali: '1405/10/05',
+    due_date_jalali: '1405/11/05',
+    total_amount: 5000000,
+    currency: 'تومان',
+    branding: {
+      name: 'پخش عمده نمونه',
+      bank_name: 'سامان',
+      account_name: 'رضا',
+      card: '6104337812345678',
+      show_card: true,
+      iban: 'IR062960000000100324200001',
+      show_iban: false,
+    },
+  }, { settled: 2000000, uncovered: 3000000 });
+  assert.match(msg, /پخش عمده نمونه — فاکتور #42/);
+  assert.match(msg, /مانده قابل پرداخت: 3000000 تومان/);
+  assert.match(msg, /6104337812345678/);
+  assert.doesNotMatch(msg, /IR062960000000100324200001/);
+
+  assert.match(fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8'), /سود بر اساس پروفایل فاکتور/);
+  assert.match(fs.readFileSync(path.join(root, 'app-ai.js'), 'utf8'), /_invoiceActivePriceTier/);
+});

@@ -150,9 +150,30 @@ function _toggleSupCatAddBox(forceOpen) {
   const box = document.getElementById('sup-cat-add-box');
   if (box) box.hidden = !_supCatAddOpen;
   if (_supCatAddOpen) {
+    _syncNewItemSku();
     const el = document.getElementById('svc-cat-new-label');
     if (el) el.focus();
   }
+}
+
+// کد پیشنهادی فرم «مورد جدید». کسب‌وکاری که هنوز کدی ندارد یا فقط خدمت می‌فروشد، ناخواسته کد نمی‌گیرد؛
+// با انتخاب نوع «کالا» یا دکمه «کد بعدی» پیشنهاد می‌آید.
+function _autoSkuForNewItem(kind) {
+  const list = PKG_TYPES || [];
+  const usesCodes = list.some(pt => _normalizeCatalogSku(pt?.sku) && (!kind || pt.item_kind === kind));
+  return kind === 'product' || usesCodes ? _suggestNextCatalogSku(list, { kind }) : '';
+}
+
+// کد پیشنهادیِ دست‌نخورده با ورود به کادر انتخاب می‌شود تا بارکدخوان جایش بنویسد، نه دنباله‌اش.
+function _selectAutoSku(inp) {
+  if (inp?.value && inp.value === inp.dataset.auto) inp.select();
+}
+
+// با عوض شدن نوع، فقط کد دست‌نخورده عوض می‌شود؛ کد نوشته‌شده یا بارکد اسکن‌شده می‌ماند.
+function _syncNewItemSku() {
+  const inp = document.getElementById('svc-cat-new-sku');
+  if (!inp || inp.value !== (inp.dataset.auto || '')) return;
+  inp.value = inp.dataset.auto = _autoSkuForNewItem(document.getElementById('svc-cat-new-kind')?.value || '');
 }
 
 function _closeSupCatToolsMenu() {
@@ -659,7 +680,7 @@ function _setSuppliersCatalogFilter(filter) {
 }
 
 function _setSuppliersCatalogSort(sort) {
-  const allowed = ['default', 'top_sales', 'top_revenue', 'lowest_margin', 'price_desc', 'price_asc', 'name_asc'];
+  const allowed = ['default', 'top_sales', 'top_revenue', 'lowest_margin', 'price_desc', 'price_asc', 'name_asc', 'sku_asc'];
   _suppliersCatalogSort = allowed.includes(sort) ? sort : 'top_sales';
   _suppliersListRenderKey = '';
   return renderSuppliers(currentSuppliersSearch());
@@ -685,6 +706,12 @@ function _sortCatalogEntries(list, sort) {
   if (sort === 'price_desc') return arr.sort((a, b) => b.price - a.price);
   if (sort === 'price_asc') return arr.sort((a, b) => (a.price || Infinity) - (b.price || Infinity));
   if (sort === 'name_asc') return arr.sort((a, b) => String(a.pt.label || '').localeCompare(String(b.pt.label || ''), 'fa'));
+  if (sort === 'sku_asc') {
+    // موارد بدون کد همیشه آخر می‌آیند، به ترتیب نام.
+    return arr.map(r => ({ r, sku: _normalizeCatalogSku(r.pt.sku), name: String(r.pt.label || '') }))
+      .sort((a, b) => (!a.sku - !b.sku) || (a.sku ? _catalogSkuCompare(a.sku, b.sku) : 0) || a.name.localeCompare(b.name, 'fa'))
+      .map(x => x.r);
+  }
   return arr;
 }
 
@@ -1844,6 +1871,7 @@ async function _renderSuppliersCatalogTab(search) {
 
   const categoriesDatalistHtml = `<datalist id="sup-cat-categories-list">${categories.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist>`;
   const addBoxVisible = _supCatAddOpen || !PKG_TYPES.length;
+  const autoSku = addBoxVisible ? _autoSkuForNewItem('') : '';
   const addBoxHtml = `${categoriesDatalistHtml}<div class="sup-cat-add-card" id="sup-cat-add-box"${addBoxVisible ? '' : ' hidden'}>
     <div class="sup-cat-add-head">
       <div class="sup-cat-add-title">➕ افزودن کالا یا خدمت جدید</div>
@@ -1856,14 +1884,14 @@ async function _renderSuppliersCatalogTab(search) {
         <input class="form-input amount-input" id="svc-cat-new-price" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت (${escapeHtml(mainCur)})">
       </div>
       <div class="sup-cat-add-kind">
-        ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
+        ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind', onchange: '_syncNewItemSku()' }) : ''}
       </div>
       <div class="sup-cat-add-unit">
         ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       </div>
       <div class="sup-sku-field-wrap">
-        <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)">
-        <button type="button" class="btn btn-ghost btn-sm sup-sku-gen-btn" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="fillSmartSkuForNewItem()">✨</button>
+        <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)" title="کد پیشنهادی؛ می‌توانی عوضش کنی یا بارکد را جایش اسکن کنی" value="${escapeHtml(autoSku)}" data-auto="${escapeHtml(autoSku)}" onfocus="_selectAutoSku(this)" onclick="_selectAutoSku(this)">
+        <button type="button" class="btn btn-ghost btn-sm sup-sku-gen-btn" title="پیشنهاد کد بعدی" aria-label="پیشنهاد کد بعدی" onclick="fillSmartSkuForNewItem()">کد بعدی</button>
       </div>
       <div class="sup-cat-add-submit">
         <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ">
@@ -1892,7 +1920,7 @@ async function _renderSuppliersCatalogTab(search) {
   if (scanned >= 0) {
     _supCatOpenIds.add(String(filtered[scanned].pt.id));
     filtered.unshift(...filtered.splice(scanned, 1));
-  } else if (!q && activeFilter === 'all' && !activeCategory && _supCatNewIds.length) {
+  } else if (!q && activeFilter === 'all' && !activeCategory && activeSort !== 'sku_asc' && _supCatNewIds.length) {
     const rank = row => { const i = _supCatNewIds.indexOf(String(row.pt.id)); return i < 0 ? _supCatNewIds.length : i; };
     filtered.sort((a, b) => rank(a) - rank(b));
   }
@@ -1995,7 +2023,7 @@ async function _renderSuppliersCatalogTab(search) {
         <input class="form-input sup-cat-inline" list="sup-cat-categories-list" maxlength="40" placeholder="دسته (اختیاری)" title="دسته‌بندی (اختیاری)" value="${escapeHtml(pt.category || '')}" onchange="saveServiceProductCategory(${pt.id}, this.value)">
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
-          ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="تولید کد هوشمند" aria-label="تولید کد هوشمند" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
+          ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="پیشنهاد کد بعدی" aria-label="پیشنهاد کد بعدی" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
         </span>
         ${!(price > 0) && canFinance && stat.lastPrice > 0 ? `<button type="button" class="sup-cat-meta-btn" onclick="useLastSalePrice(${pt.id}, ${stat.lastPrice})">آخرین فروش ${fmt(stat.lastPrice)} بود؛ همین قیمت ثبت شود</button>` : ''}
         <button type="button" class="btn btn-primary btn-sm sup-cat-edit-done" onclick="_editSupCatRow(${pt.id}, false)">تمام</button>
@@ -2046,6 +2074,7 @@ async function _renderSuppliersCatalogTab(search) {
     ['price_desc', '⬆️ گران‌ترین'],
     ['price_asc', '⬇️ ارزان‌ترین'],
     ['name_asc', '🔤 الفبایی'],
+    ['sku_asc', '🔢 کد کالا (منظم)'],
   ].map(([v, l]) => `<option value="${v}"${activeSort === v ? ' selected' : ''}>${l}</option>`).join('');
 
   const undo = window._tpCatalogPriceUndo;
@@ -2093,7 +2122,7 @@ async function _renderSuppliersCatalogTab(search) {
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openSalesHistoryFromBudget()">📅 ورود فروش سال گذشته</button>' : ''}
               <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🏷 کدگذاری هوشمند موارد بدون کد</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🔢 کدگذاری کالاهای بدون کد</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
             </div>
           </div>
@@ -3375,13 +3404,14 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
   const methods = typeof EXPENSE_PAYMENT_METHODS !== 'undefined'
     ? EXPENSE_PAYMENT_METHODS
     : ['کارت', 'انتقال بانکی', 'نقدی', 'چک', 'کیف پول', 'سایر'];
+  const pickedMethod = expense ? expense.payment_method : prefill?.method;
   const methodOpts = methods.filter(m => m !== 'چک' || (expense?.payment_method === 'چک' && !expense.cheque)).map(m =>
-    `<option ${expense?.payment_method === m ? 'selected' : ''}>${escapeHtml(m)}</option>`
-  ).join('') + `<option value="cheque" ${(expense?.cheque || chequeOnly) ? 'selected' : ''}>چک صیادی</option>`;
+    `<option ${pickedMethod === m ? 'selected' : ''}>${escapeHtml(m)}</option>`
+  ).join('') + `<option value="cheque" ${(expense?.cheque || chequeOnly || (!expense && pickedMethod === 'چک')) ? 'selected' : ''}>چک صیادی</option>`;
 
   openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : chequeOnly ? 'ثبت چک پرداختی' : '💸 پرداخت به تامین‌کننده', `
     <div class="form-grid">
-      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
+      ${prefill ? `<p class="form-group full tp-field-hint cheque-prefill-note">${chequeOnly ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : 'فرم از روی حرف خودت پر شد و هنوز ثبت نشده است. تأمین‌کننده، مبلغ و حساب را بررسی کن.'}</p>` : ''}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
         <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${prefill ? '<option value="">انتخاب تأمین‌کننده</option>' : ''}${_supplierPickerOptionsHtml(sid, expense?.supplier_id)}</select>
@@ -3392,7 +3422,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         ${sum.balance > 0 ? `<p style="font-size:11px;color:var(--text3);margin:4px 0 0">بدهی فعلی: ${balanceHtml(sum.balance, true)}</p>` : ''}
       </div>
       <div class="form-group">
-        ${calendarDateFieldHtml('spay-date', expense?.cheque?.recorded || expense?.date_jalali || today, 'تاریخ پرداخت')}
+        ${calendarDateFieldHtml('spay-date', expense?.cheque?.recorded || expense?.date_jalali || prefill?.date || today, 'تاریخ پرداخت')}
       </div>
       <div class="form-group">
         <label class="form-label" for="spay-account">پرداخت از حساب</label>

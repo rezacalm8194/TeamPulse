@@ -255,7 +255,7 @@ test('invoice form renders line margins, total profit, discount volume hint, uns
 
 test('product catalog margin state marks low/loss prices and shows nothing without purchase price', () => {
   const ctx = createVm([
-    [appSource, ['faDigits', '_fmtMarginPct']],
+    [appSource, ['faDigits', '_fmtMarginPct', '_pkgTypePrice']],
     [financeSource, ['_serviceCatalogMarginState']],
   ], {
     _mainCurrency: () => 'تومان',
