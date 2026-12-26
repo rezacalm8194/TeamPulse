@@ -3566,6 +3566,22 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
   const isMain = c => !c || _moneyCurrency(c) === mainCur;
   const ptById = new Map(((_db.package_types || [])).map(t => [String(t.id), t]));
   const accById = new Map(((_db.financial_accounts || [])).map(a => [String(a.id), a]));
+  // آخرین قیمت خرید هر کالا: اول از خریدهای تأمین‌کننده (جدیدترین)، بعد از buy_price ثبت‌شده روی کالا
+  const unitCostByType = new Map();
+  const sortedBuys = (_db.purchases || []).slice().sort((a, b) => _jalaliKey(b.date_jalali || b.date) - _jalaliKey(a.date_jalali || a.date));
+  for (const buy of sortedBuys) {
+    if (!buy || !isMain(buy.currency)) continue;
+    for (const it of (buy.items || [])) {
+      const tid = String(it?.type_id || '');
+      const up = Number(it?.unit_price || 0);
+      if (tid && up > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, up);
+    }
+  }
+  for (const pt of (_db.package_types || [])) {
+    const tid = String(pt?.id || '');
+    const bp = Number(pt?.buy_price || 0);
+    if (tid && bp > 0 && !unitCostByType.has(tid)) unitCostByType.set(tid, bp);
+  }
 
   // 1) فروش‌ها: فاکتورهای قطعی + فروش‌های تکی بدون فاکتور
   const invoices = (_db.invoices || []).filter(inv => inv && inv.status === 'final' && !inv.voided_at && isMain(inv.currency) && scope.match(inv.date_jalali || inv.date));
@@ -3573,13 +3589,25 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
 
   let salesTotal = 0;
   let salesCount = 0;
+  let cogsTotal = 0;
+  let pricedSalesTotal = 0;
+  let pricedItemsCount = 0;
+  let unpricedItemsCount = 0;
   const itemStats = new Map();
-  const addItemStat = (name, qty, amount) => {
+  const addItemStat = (name, qty, amount, typeId = '') => {
     const key = String(name || 'کالا/خدمت').trim() || 'کالا/خدمت';
     const cur = itemStats.get(key) || { name: key, qty: 0, total: 0 };
     cur.qty += Number(qty || 1);
     cur.total += Number(amount || 0);
     itemStats.set(key, cur);
+    const cost = typeId ? (unitCostByType.get(String(typeId)) || 0) : 0;
+    if (cost > 0) {
+      cogsTotal += Math.round(Number(qty || 1) * cost);
+      pricedSalesTotal += Math.round(Number(amount || 0));
+      pricedItemsCount += 1;
+    } else if (Number(amount || 0) > 0) {
+      unpricedItemsCount += 1;
+    }
   };
 
   for (const inv of invoices) {
@@ -3587,7 +3615,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     salesCount += 1;
     for (const line of (inv.lines || [])) {
       const net = Number(line.net ?? ((Number(line.quantity || 1) * Number(line.unit_price || 0)) - Number(line.discount || 0)));
-      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net);
+      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net, line.type_id);
     }
   }
   // گروه‌بندی فروش‌های تکی هم‌زمان به عنوان یک سفارش (اگر created_at نزدیک باشد)
@@ -3598,7 +3626,7 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     const orderKey = p.created_at ? `${p.student_id}|${String(p.created_at).slice(0, 16)}` : `p-${p.id}`;
     if (!seenSingleOrders.has(orderKey)) { seenSingleOrders.add(orderKey); salesCount += 1; }
     const label = p.type_name || p.type_label || ptById.get(String(p.type_id))?.label || 'کالا/خدمت';
-    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0));
+    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0), p.type_id);
   }
 
   // 2) دریافتی‌ها و تفکیک روش پرداخت
@@ -3659,6 +3687,9 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
 
   const netRegister = receivedTotal - refundTotal - expenseTotal;
   const creditOrUnpaid = Math.max(0, salesTotal - receivedTotal);
+  const hasProfitData = pricedItemsCount > 0;
+  const grossProfit = pricedSalesTotal - cogsTotal;
+  const profitMarginPct = pricedSalesTotal > 0 ? Math.round((grossProfit / pricedSalesTotal) * 100) : 0;
 
   return {
     range,
@@ -3675,6 +3706,12 @@ function _computeDailyRegisterReport(range = 'today', refJalali = null) {
     expenseCount: expenses.length,
     netRegister,
     creditOrUnpaid,
+    cogsTotal,
+    pricedSalesTotal,
+    grossProfit,
+    profitMarginPct,
+    hasProfitData,
+    unpricedItemsCount,
     methods,
     accounts,
     topItems,
@@ -3693,6 +3730,7 @@ function _dailyRegisterPlainText(r) {
     r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
     r.expenseTotal > 0 ? `هزینه‌های بازه (${fa(r.expenseCount)} مورد): ${fmt(r.expenseTotal)} ${r.cur}` : '',
     `خالص دخل صندوق: ${fmt(r.netRegister)} ${r.cur}`,
+    r.hasProfitData ? `سود تقریبی فروش: ${fmt(r.grossProfit)} ${r.cur} (حاشیه ${fa(r.profitMarginPct)}٪)` : '',
     r.methods.length ? '──────────\nتفکیک دریافتی‌ها:\n' + r.methods.map(m => `• ${m.label}: ${fmt(m.amount)} ${r.cur} (${fa(m.pct)}٪)`).join('\n') : '',
     r.topItems.length ? '──────────\nپرفروش‌ترین‌ها:\n' + r.topItems.map((it, i) => `${fa(i + 1)}. ${it.name} (${fa(it.qty)} عدد) — ${fmt(it.total)} ${r.cur}`).join('\n') : '',
   ];
@@ -3732,9 +3770,13 @@ async function openDailyRegisterModal(range = 'today') {
     return;
   }
   _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
-  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices']);
+  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices', 'purchases']);
   const r = _computeDailyRegisterReport(_dailyRegisterRange);
   _dailyRegisterLastReport = r;
+  const canSeeProfit = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : (typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts());
+  const profitCardHtml = canSeeProfit && r.hasProfitData
+    ? `<div class="dreg-kpi ${r.grossProfit >= 0 ? 'is-green' : 'is-red'}"><span>سود تقریبی فروش</span><strong>${fmt(r.grossProfit)} <small>${escapeHtml(r.cur)}</small></strong><em>حاشیه ${fa(r.profitMarginPct)}٪${r.unpricedItemsCount ? ` · ${fa(r.unpricedItemsCount)} قلم بدون قیمت خرید` : ''}</em></div>`
+    : '';
 
   const chips = [
     ['today', 'امروز'],
@@ -3769,6 +3811,7 @@ async function openDailyRegisterModal(range = 'today') {
       <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی</em></div>
       <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
       <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
+      ${profitCardHtml}
     </div>
     <div class="detail-section">
       <h3>💳 تفکیک روش دریافت</h3>
