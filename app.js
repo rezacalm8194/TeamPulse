@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2a78ceccc6';
+const TP_ASSET_V = 'tp0c83c157b8';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp854ab55fcd','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp252dfa65e1','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tpbb4e49f82a','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp6fc03eae8a','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -67,6 +67,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
   'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
+  'openDailyRegisterModal', 'copyDailyRegisterReport', 'printDailyRegisterReport',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -15167,7 +15168,11 @@ function _tpStudentSearchMatches(person, search) {
     if (stored.includes(qc) || digits(person?.phone).includes(qd)) return true;
   }
   const data = person?.archive_data && typeof person.archive_data === 'object' ? Object.values(person.archive_data) : [];
-  return [person?.organization_name, person?.customer_category, ...data].some(v => norm(v).includes(q));
+  const fields = [person?.name, person?.lname, person?.organization_name, person?.customer_category, ...data];
+  if (fields.some(v => norm(v).includes(q))) return true;
+  const combined = norm(fields.filter(Boolean).join(' '));
+  const tokens = q.split(' ').filter(Boolean);
+  return tokens.length > 1 && tokens.every(tok => combined.includes(tok));
 }
 function _tpPersonNameMatches(person, search) {
   const norm = typeof _tpSearchNormalize === 'function'
@@ -15177,7 +15182,9 @@ function _tpPersonNameMatches(person, search) {
   if (!q) return true;
   const full = norm(`${person?.name || ''} ${person?.lname || ''}`).replace(/\s+/g, ' ').trim();
   if (full.includes(q)) return true;
-  return full.replace(/ /g, '').includes(q.replace(/ /g, ''));
+  if (full.replace(/ /g, '').includes(q.replace(/ /g, ''))) return true;
+  const tokens = q.split(' ').filter(Boolean);
+  return tokens.length > 1 && tokens.every(tok => full.includes(tok));
 }
 // کاری که مستقیم به مشتری وصل نیست ولی نام کامل مشتری در عنوانش آمده (مثلاً کار «فاطمه حسن تبار»
 // در دسته‌ی مشتریان) هم مال همان مشتری حساب می‌شود. اگر دو مشتری با یک اندازه جور شوند، به هیچ‌کدام نمی‌چسبد.
@@ -29060,7 +29067,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
@@ -43106,12 +43113,13 @@ function _autoGrowScanAndAttach(root) {
 function _tpSearchNormalize(str) {
   return String(str || '')
     .normalize('NFKC')
-    .replace(/[يى]/g, 'ی')
+    .replace(/[يىئ]/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[\u200C\u200D\u2060]/g, '')
-    .replace(/ۀ/g, 'ه')
-    .replace(/[أإ]/g, 'ا')
+    .replace(/[\u200B-\u200F\u2060]/g, '')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/[آأإٱ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
     .replace(/[۰-۹٠-٩]/g, d => {
       const fa = '۰۱۲۳۴۵۶۷۸۹';
       const ar = '٠١٢٣٤٥٦٧٨٩';
@@ -43269,6 +43277,10 @@ function _tpSearchRowMatches(row, q, qCompact) {
   if (!q) return true;
   if (row.hay.includes(q)) return true;
   if (qCompact && row.hayCompact && row.hayCompact.includes(qCompact)) return true;
+  const tokens = q.split(' ').filter(Boolean);
+  if (tokens.length > 1 && tokens.every(tok => row.hay.includes(tok) || (row.hayCompact && row.hayCompact.includes(tok)))) {
+    return true;
+  }
   return false;
 }
 function _tpSearchMatch(list, q, max) {
@@ -44206,7 +44218,8 @@ function _invoiceInteger(value) {
 
 function _invoiceSearchKey(value) {
   return String(value ?? '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
-    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064b-\u0652\u0640\s\u200b-\u200f]/g, '').toLowerCase();
+    .replace(/[آأإٱ]/g, 'ا').replace(/[يىئ]/g, 'ی').replace(/ك/g, 'ک').replace(/ؤ/g, 'و').replace(/[ۀة]/g, 'ه')
+    .replace(/[\u064b-\u065f\u0670\u0640\s\u200b-\u200f\u2060]/g, '').toLowerCase();
 }
 
 function _invoiceLookupRows(kind) {

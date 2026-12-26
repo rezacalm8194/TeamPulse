@@ -10334,7 +10334,27 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .sale-ret-mode strong { font-size: .84rem; color: var(--text); }
 .sale-ret-mode small { font-size: .74rem; color: var(--text2); }
 #ret-refund-account-box[hidden] { display: none !important; }
-@media (max-width: 640px) { .sup-cat-mid-price { display: none; } }
+.sales-summary-item.is-register { border-color: rgba(124, 106, 247, .35); background: rgba(124, 106, 247, .07); }
+.sales-summary-item.is-register strong { color: var(--accent2, var(--accent)); font-size: .82rem; }
+.dreg-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-block-end: .75rem; }
+.dreg-date-badge { font-size: .78rem; color: var(--text2); padding-block: .2rem; padding-inline: .55rem; border-radius: 999px; background: var(--bg3); border: 1px solid var(--border); }
+.dreg-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .55rem; margin-block-end: .85rem; }
+.dreg-kpi { display: flex; flex-direction: column; gap: .18rem; padding: .65rem .75rem; border-radius: 12px; background: var(--bg3); border: 1px solid var(--border); }
+.dreg-kpi span { font-size: .72rem; color: var(--text2); }
+.dreg-kpi strong { font-size: 1rem; font-weight: 800; color: var(--text); }
+.dreg-kpi strong small { font-size: .72rem; font-weight: 500; color: var(--text2); }
+.dreg-kpi em { font-style: normal; font-size: .7rem; color: var(--text3); }
+.dreg-kpi.is-green strong { color: var(--green); }
+.dreg-kpi.is-amber strong { color: var(--amber, #f59e0b); }
+.dreg-kpi.is-red strong { color: var(--red); }
+.dreg-kpi.is-net { border-color: rgba(124, 106, 247, .4); background: rgba(124, 106, 247, .08); }
+.dreg-kpi.is-net strong { color: var(--accent2, var(--accent)); }
+.dreg-mix-list { display: flex; flex-direction: column; gap: .55rem; }
+.dreg-mix-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-size: .8rem; margin-block-end: .22rem; }
+.dreg-mix-head small { color: var(--text3); font-weight: 400; }
+.dreg-mix-bar { block-size: 6px; border-radius: 999px; background: var(--bg3); overflow: hidden; }
+.dreg-mix-bar i { display: block; block-size: 100%; border-radius: 999px; background: var(--accent); }
+@media (max-width: 640px) { .sup-cat-mid-price { display: none; } .dreg-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; } }
 @media (max-width: 640px) { .cheque-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding-inline: 12px; } }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }
