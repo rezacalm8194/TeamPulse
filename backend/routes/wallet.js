@@ -376,16 +376,28 @@ router.post('/bale-webhook', async (req, res) => {
     const message = update.message || update.edited_message;
     const text = String(message?.text || '').trim();
     const chatId = message?.chat?.id != null ? String(message.chat.id) : '';
-    const topupStart = text.match(/^\/start(?:@\S+)?\s+topup_(wp_[a-f0-9]+)\b/i);
-    if (topupStart && chatId) {
-      const topup = db.prepare('SELECT * FROM wallet_bale_topups WHERE id=?').get(topupStart[1]);
+    const topupStart = text.match(/^(?:\/start(?:@\S+)?\s+(?:topup_)?)?(wp_[a-f0-9]{16})\b/i);
+    const isPlainStart = /^\/start(?:@\S+)?$/i.test(text);
+    if ((topupStart || isPlainStart) && chatId) {
+      let topup = null;
+      if (topupStart) {
+        topup = db.prepare('SELECT * FROM wallet_bale_topups WHERE id=?').get(topupStart[1]);
+      } else {
+        // وب بله گاهی پارامتر ?start= را حذف می‌کند و فقط /start می‌فرستد؛
+        // اگر در ۵ دقیقه اخیر دقیقاً یک درخواست شارژ در انتظار وجود دارد، قبض همان را می‌فرستیم.
+        const recentCutoff = Math.floor(Date.now() / 1000) - 300;
+        const recent = db.prepare(
+          "SELECT * FROM wallet_bale_topups WHERE status='pending' AND created_at >= ? ORDER BY created_at DESC LIMIT 2"
+        ).all(recentCutoff);
+        if (recent.length === 1) topup = recent[0];
+      }
       if (!topup || topup.status !== 'pending') {
         try {
           await baleCore.baleApi(creds.bot_token, 'sendMessage', {
             chat_id: chatId,
             text: topup?.status === 'paid'
               ? 'این فاکتور شارژ کیف پول قبلاً پرداخت و به حساب شما اضافه شده است ✓'
-              : 'این درخواست شارژ معتبر نیست یا منقضی شده است.',
+              : 'سلام! برای شارژ کیف پول، از داخل تیم‌پالس روی «پرداخت با بله‌پی» بزنید و سپس اینجا دکمه شروع را بزنید.',
           });
         } catch (e) {}
         return res.sendStatus(200);
@@ -405,7 +417,7 @@ router.post('/bale-webhook', async (req, res) => {
         try {
           await baleCore.baleApi(creds.bot_token, 'sendMessage', {
             chat_id: chatId,
-            text: 'ارسال قبض پرداخت با خطا مواجه شد. لطفاً دوباره از داخل تیم‌پالس تلاش کنید.',
+            text: 'ارسال قبض پرداخت با خطا مواجه شد: ' + String(e?.message || ''),
           });
         } catch {}
       }
