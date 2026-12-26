@@ -1,0 +1,396 @@
+// راهنمای هوشمند، فاز ۲: گزارش از داده خود حساب و سه دستور تازه (چک، فاکتور، خرید از تأمین‌کننده).
+// پاسخ مدل ساختگی است. محاسبه‌ها با خود تابع‌های برنامه و داده ساختگی سنجیده می‌شود، نه با نسخه دوم فرمول‌ها.
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const Database = require('better-sqlite3');
+const { createAiService } = require('../utils/aiProviders');
+const { guideChat, readGuideRequest } = require('../utils/aiGuide');
+const { isHowTo, parseActionReply } = require('../utils/aiGuideAction');
+const { QUERIES, parseQueryReply } = require('../utils/aiGuideQuery');
+
+const read = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8').replace(/\r\n/g, '\n');
+const USER = { id: 'u1', role: 'owner' };
+const act = (action, fields, text, options) => parseActionReply(JSON.stringify({ action, fields }), text, options);
+const ask = (query, params, text) => parseQueryReply(JSON.stringify({ query, params }), text);
+const body = (question, extra) => ({ question, topics: ['cheques'], ...extra });
+const plain = value => JSON.parse(JSON.stringify(value));
+
+function service(t, reply) {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  const sent = [];
+  const ai = createAiService(db, { fetchImpl: async (url, init) => {
+    sent.push(init.body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }] }));
+  } });
+  const main = ai.saveProvider({ name: 'AvalAI', base_url: 'https://api.avalai.ir/v1', api_key: 'aa-secret-key-1234567890' });
+  ai.saveSettings({ enabled: true, audience: 'admin', daily_per_user: 5, monthly_total: 50, guide_for_all: true, guide_daily_per_user: 9, routes: { text: { provider: main.id, model: 'm1' } } });
+  return { ai, sent };
+}
+
+// ── سمت سرور ──
+const QUESTIONS = {
+  sales_summary: ['این ماه چقدر دریافتی داشتیم؟', { range: 'this_month', metric: 'payments' }],
+  customer_balance: ['مریم احمدی چقدر بدهکاره؟', { customer_name: 'مریم احمدی' }],
+  top_debtors: ['بدهکارترین مشتری‌ها کیان؟', {}],
+  schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
+  upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
+};
+
+test('each of the five questions comes back as a structured query, without any figure', async t => {
+  assert.deepEqual(Object.keys(QUESTIONS).sort(), Object.keys(QUERIES).sort());
+  for (const [query, [text, params]] of Object.entries(QUESTIONS)) {
+    assert.equal(isHowTo(text), false, text);
+    // عدد و جوابی که مدل از خودش بسازد دور ریخته می‌شود.
+    const { ai } = service(t, { query, params, answer: '۵ میلیون', total: 5000000 });
+    assert.deepEqual(await guideChat(ai, USER, body(text)), { kind: 'query', query, params, issues: [] }, query);
+  }
+});
+
+test('how-to questions stay with the guide; questions about the business do not', async t => {
+  for (const q of ['چطور چک ثبت کنم؟', 'بدهکارترین مشتری‌ها رو از کجا ببینم؟', 'فاکتور را چجوری بزنم؟', 'گزارش فروش کجاست؟']) assert.equal(isHowTo(q), true, q);
+  for (const q of ['وضعیت حساب رضا چیه؟', 'این هفته فروش چطور بود؟', 'فروش امروز چطوره؟', 'چک برگشتی داریم؟']) assert.equal(isHowTo(q), false, q);
+  const { ai, sent } = service(t, { query: 'top_debtors', params: {} });
+  assert.deepEqual(await guideChat(ai, USER, body('بدهکارترین مشتری‌ها رو از کجا ببینم؟')), { kind: 'guide', found: false, answer: '', topics: [] });
+  assert.doesNotMatch(sent[0], /top_debtors/);
+});
+
+test('the range comes from the user\'s own words; an unknown one is said out loud', () => {
+  const range = (query, text, given) => { const out = ask(query, { range: given }, text); return [out.params.range, out.issues.length > 0]; };
+  assert.deepEqual(range('sales_summary', 'امروز چقدر فروش داشتیم؟', 'this_month'), ['today', false]);
+  assert.deepEqual(range('sales_summary', 'ماه قبل چقدر فروختیم؟', 'this_month'), ['last_month', false]);
+  assert.deepEqual(range('sales_summary', 'دیروز چقدر گرفتیم؟', null), ['yesterday', false]);
+  assert.deepEqual(range('sales_summary', 'امسال چقدر فروختیم؟', null), ['this_year', false]);
+  assert.deepEqual(range('sales_summary', 'چقدر فروختیم؟', 'drop table'), ['this_month', false]);
+  assert.deepEqual(range('sales_summary', 'هفته پیش چقدر فروختیم؟', 'this_week'), ['this_month', true]);
+  assert.deepEqual(range('schedule_agenda', 'کارهای عقب‌افتاده‌ام چیا هستن؟', 'today'), ['overdue', false]);
+  assert.deepEqual(range('schedule_agenda', 'چه کارهایی دارم؟', null), ['today', false]);
+  assert.deepEqual(range('upcoming_cheques', 'چک برگشتی داریم؟', null), ['bounced', false]);
+  assert.deepEqual(range('upcoming_cheques', 'چک‌های این ماه', null), ['this_month', false]);
+  // نامی که کاربر نگفته، پذیرفته نمی‌شود.
+  assert.equal(ask('customer_balance', { customer_name: 'مریم رضایی' }, 'مریم چقدر بدهکاره؟').params.customer_name, null);
+  assert.deepEqual(ask('sales_summary', { metric: 'x' }, 'این ماه چطور بود').params.metric, 'all');
+  for (const query of ['constructor', '__proto__', 'delete_all', 5, null]) assert.equal(ask(query, {}, 'امروز'), null);
+});
+
+test('a cheque command: direction, rial, relative due date and the sayad number', () => {
+  const text = 'یه چک ۵۰ میلیون تومنی از مریم گرفتم برای ۲۰ بهمن بانک ملت صیاد ۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶';
+  const got = act('record_cheque', { direction: 'incoming', party_name: 'مریم', amount: '۵۰ میلیون تومن', due_date: '۲۰ بهمن', bank: 'ملت', sayad_id: '1234567890123456' }, text);
+  assert.deepEqual(got.fields, { direction: 'incoming', party_name: 'مریم', amount: 50000000, due_date: '۲۰ بهمن', bank: 'ملت', sayad_id: '1234567890123456', note: null });
+  assert.deepEqual([got.missing, got.issues], [[], []]);
+  const out = act('record_cheque', { direction: 'outgoing', party_name: 'شرکت البرز', amount: '۱۲۰ میلیون ریال', due_date: 'اول اسفند' }, 'چک ۱۲۰ میلیون ریالی دادم به شرکت البرز برای اول اسفند');
+  assert.deepEqual([out.fields.direction, out.fields.amount, out.fields.due_date, out.issues], ['outgoing', 12000000, 'اول اسفند', ['rial_converted']]);
+  const bad = act('record_cheque', { direction: 'incoming', party_name: 'مریم', amount: '۵ میلیون', sayad_id: '1234' }, 'چک ۵ میلیونی از مریم گرفتم صیاد ۱۲۳۴');
+  assert.equal(bad.fields.sayad_id, null);
+  assert.ok(bad.issues.includes('unclear_sayad_id'));
+  assert.equal(act('record_cheque', { sayad_id: '1234567890123456' }, 'یک چک ثبت کن').fields.sayad_id, null); // کاربر نگفته بود
+});
+
+test('an invoice command: several lines, quantities, unit prices and a discount', () => {
+  const text = 'برای شرکت البرز فاکتور بزن ۲ تا دوره آموزش ۵۰ میلیونی و ۱ طراحی سایت ۲۰ میلیون با ۵ میلیون تخفیف';
+  const got = act('create_invoice', { customer_name: 'شرکت البرز', items: [{ name: 'دوره آموزش', qty: '۲', unit_price: '۵۰ میلیون' }, { name: 'طراحی سایت', qty: '۱', unit_price: '۲۰ میلیون' }], discount: '۵ میلیون' }, text);
+  assert.deepEqual(got.fields.items.map(row => [row.name, row.qty, row.unit_price]), [['دوره آموزش', 2, 50000000], ['طراحی سایت', 1, 20000000]]);
+  assert.deepEqual([got.fields.customer_name, got.fields.discount, got.missing], ['شرکت البرز', 5000000, []]);
+  const invented = act('create_invoice', { customer_name: 'علی', items: [{ name: 'میز', qty: '۳', unit_price: '۹ میلیون' }] }, 'برای علی فاکتور میز بزن');
+  assert.ok(!invented.fields.items?.[0]?.unit_price);
+  assert.deepEqual(act('create_invoice', { items: 'x' }, 'یک فاکتور بزن').missing.includes('items'), true);
+});
+
+test('a supplier purchase: unit price, or a total split by the quantity', () => {
+  const unit = act('record_supplier_buy', { supplier_name: 'علی', item_name: 'کاغذ', qty: '۱۰', unit_price: '۲۰۰ هزار تومن' }, 'از علی ۱۰ تا کاغذ خریدم دونه‌ای ۲۰۰ هزار تومن');
+  assert.deepEqual([unit.fields.supplier_name, unit.fields.item_name, unit.fields.qty, unit.fields.unit_price, unit.missing], ['علی', 'کاغذ', 10, 200000, []]);
+  const total = act('record_supplier_buy', { supplier_name: 'علی', item_name: 'کارتن', qty: '۴', total_amount: '۲۰ میلیون ریال' }, 'از علی ۴ تا کارتن خریدم جمعا ۲۰ میلیون ریال');
+  assert.deepEqual([total.fields.qty, total.fields.unit_price, total.issues], [4, 500000, ['rial_converted']]);
+});
+
+test('only the sayad number of a cheque survives the masking; phones, cards and accounts never leave', async t => {
+  const { ai, sent } = service(t, { action: 'record_cheque', fields: {} });
+  await guideChat(ai, USER, body('چک مریم ۰۹۱۲۳۴۵۶۷۸۹ صیاد ۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶ کارت ۶۰۳۷۹۹۷۵۱۲۳۴۵۶۷۸ شبا IR820540102680020817909002 m@x.com', { customers: ['محرمانه'], _db: { payments: ['محرمانه'] } }));
+  assert.match(sent[0], /1234567890123456/);
+  assert.doesNotMatch(sent[0], /محرمانه|0912|6037|8205|0817909|m@x/);
+  assert.doesNotMatch(readGuideRequest(body('به شماره ۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶ زنگ بزن')).question, /1234567890123456/);
+  assert.doesNotMatch(readGuideRequest(body('کارت ۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶ برای چک')).question, /1234567890123456/);
+});
+
+test('figures and names of an answer are never sent out: not in a request, not to the voice service', () => {
+  const guide = read('app-guide.js');
+  const request = guide.match(/async function tpGuideAsk[\s\S]*?\n\}/)[0];
+  assert.match(request, /state === 'ok'/); // فقط جواب‌های راهنما در تاریخچه می‌رود
+  const generic = request.match(/turn\.a = turn\.query\.view[^\n]*/)[0];
+  assert.doesNotMatch(generic, /\$\{|say|local/);
+  const section = guide.split('// ── گزارش‌ها')[1].split('// ── خواندن جواب')[0];
+  assert.doesNotMatch(section, /_apiFetch|fetch\(|\/api\//);
+  const speak = guide.split('// ── خواندن جواب')[1];
+  for (const call of speak.match(/_apiFetch\([^\n]*/g)) assert.doesNotMatch(call, /local/);
+  assert.match(speak, /localService === true/);
+});
+
+// ── سمت برنامه: محاسبه با تابع‌های واقعی ──
+const FILES = ['app.js', 'app-extra.js', 'app-finance.js', 'app-todos.js', 'app-suppliers.js'].map(read);
+// تعریف‌ها به ترتیب خود فایل‌ها چیده می‌شوند، چون بعضی ثابت‌ها از ثابت قبلی ساخته شده‌اند.
+function pick(name) {
+  for (const [n, source] of FILES.entries()) {
+    const found = source.match(new RegExp(`^(?:async )?function ${name}\\([^\\n]*\\}$|^(?:async )?function ${name}\\([\\s\\S]*?\\n\\}|^(?:const|let) ${name} = [^\\n]*;(?=\\s|$)|^(?:const|let) ${name} = [\\s\\S]*?\\n[\\]})]+;`, 'm'));
+    if (found) return { at: n * 1e8 + found.index, code: found[0].replace(/^(?:const|let) /, 'var ') };
+  }
+  throw new Error('not found in the app: ' + name);
+}
+const NEEDS = ['escapeHtml', 'fa', 'faDigits', 'fmt', 'DateService', 'GMONTHS', 'JMONTHS', '_tpSearchNormalize', '_formatJalali', '_isClientStudent', '_mainCurrency', '_todayJalaliStr', 'chequeQueueRows', '_plPeriodLabel', '_moneyCurrency', '_addDays', '_partyRoles', '_isKnownCurrency', '_jalaliKey', 'chequeQueueDueDate', 'salesSummaryFigures', 'jalaliToGregorian', '_studentSummary', '_ALL_CURRENCIES', '_jalaliParse', 'parseJalali', '_plInPeriod', 'div', '_studentSummaryCache', '_studentsForFinance', '_todoCanView', 'enDigits', '_receiptState', '_normalizeQuickTodoText', '_numToPersianWords', '_isSupplierStudent', 'mod', '_studentRelMaps', '_studentListSummary', '_todoBelongsToActiveAccount', '_jalaliDaysInMonth', '_faNumWordAlt', 'gregorianToJalali', '_studentRelIndex', '_studentListSummaryCache', '_todoActiveOwnerId', '_daysUntil', '_FA_NUM_WORDS', 'jalaliWeekdayName', '_groupRowsByStudentId', '_rowsForStudent', '_todoIsMineScope', '_appTodayGregorianParts', '_quickTodoDayWordsToDigits', 'JWEEKDAY_FULL', '_resolvePackageType', '_todoIsOwnAssigned', '_timeZoneParts', '_quickTodoDayWordRe', '_packageTypeDisplayFields', '_teamEmail', '_appTimeZone', '_QUICK_TODO_ALL_MONTHS', '_QUICK_TODO_MONTHS', '_QUICK_TODO_GREGORIAN_NAMES', '_QUICK_TODO_GREGORIAN_MONTHS', 'PACKAGE_TYPE_ORPHAN_LABEL', '_todoOwnStaffIds', 'sortChequeQueueRows', '_QUICK_TODO_MONTH_END', 'PACKAGE_TYPE_ORPHAN_COLOR', '_todoOwnIdsCache', '_faDigits', '_isPackageChargeable', '_packagePaymentDueDate', '_todoSessionStaff', '_packageDefersUntilDue', '_todoCurrentTeamMember', '_packageQuantity', '_isTomanCurrency', '_todoIsStaffAssignedTask', '_fxBooksFrom', '_todoIsOverdue', '_jalaliToday', '_customerOwes', '_todoScheduledDate', '_tpTodoItemsForDay', '_homeIsAutoTodo', '_tpTodoWeekStartOf', '_expensePrevMonth'];
+const APP = NEEDS.map(pick).sort((a, b) => a.at - b.at).map(row => row.code).join('\n');
+const TODAY = [1405, 10, 5]; // شنبه
+const d = value => value.replace(/\d/g, x => '۰۱۲۳۴۵۶۷۸۹'[x]);
+const cheque = (status, amount, due) => ({ status, amount, due: d(due), recorded: d('1405/09/20'), sayad_id: '1', cleared: status === 1 ? d(due) : '' });
+const DATA = () => ({
+  students: [
+    { id: 1, name: 'مریم', lname: 'احمدی', wallet: 500000 }, { id: 2, name: 'مريم', lname: 'رضایی' }, { id: 3, name: 'علی', lname: 'کاظمی', wallet: 0 },
+    { id: 4, name: 'سارا', lname: 'محمودی' }, { id: 5, name: 'پخش', lname: 'البرز', is_client: false, is_supplier: true }, { id: 6, name: 'رضا', lname: 'قدیمی', archived: true },
+  ],
+  packages: [
+    { id: 1, student_id: 1, type_id: 7, total_amount: 7000000, start_date: d('1405/10/05') }, { id: 2, student_id: 1, type_id: 7, total_amount: 3000000, initial_cost: 200000, start_date: d('1405/10/04') },
+    { id: 3, student_id: 2, type_id: 7, total_amount: 9000000, start_date: d('1405/09/29') }, { id: 4, student_id: 3, type_id: 7, total_amount: 500, currency: 'دلار', start_date: d('1405/10/01') },
+    { id: 5, student_id: 4, type_id: 7, total_amount: 1000000, start_date: d('1404/12/29') }, { id: 6, student_id: 6, type_id: 7, total_amount: 400000, start_date: d('1405/01/01') },
+  ],
+  payments: [
+    { id: 1, student_id: 1, amount: 2500000, date_jalali: d('1405/10/05') }, { id: 2, student_id: 2, amount: 1000000, date_jalali: d('1405/09/30') },
+    { id: 3, student_id: 3, amount: 100, currency: 'دلار', date_jalali: d('1405/10/03') }, { id: 4, student_id: 4, amount: 1000000, date_jalali: d('1405/10/02') },
+    { id: 5, student_id: 1, amount: 0, date_jalali: d('1405/10/01'), cheque: cheque(0, 6000000, '1405/10/08') }, { id: 6, student_id: 2, amount: 0, date_jalali: d('1405/10/01'), cheque: cheque(0, 8000000, '1405/10/02') },
+    { id: 7, student_id: 3, amount: 0, date_jalali: d('1405/10/01'), cheque: cheque(2, 5000000, '1405/09/30') }, { id: 8, student_id: 4, amount: 0, date_jalali: d('1405/10/01'), cheque: cheque(0, 700000, '1405/10/05') },
+    { id: 9, student_id: 4, amount: 0, date_jalali: d('1405/10/01'), cheque: cheque(0, 900000, '1405/11/20') },
+  ],
+  expenses: [
+    { id: 1, amount: 350000, date_jalali: d('1405/10/05') }, { id: 2, amount: 650000, date_jalali: d('1405/09/10') }, { id: 3, amount: 20, currency: 'دلار', date_jalali: d('1405/10/01') },
+    { id: 4, supplier_id: 5, source: 'supplier_payment', supplier_payment_id: 4, amount: 0, date_jalali: d('1405/10/01'), cheque: cheque(0, 4000000, '1405/10/25') },
+  ],
+  sessions: [{ id: 1, student_id: 3, date_jalali: d('1405/10/05'), title: 'بازدید' }, { id: 2, student_id: 1, date_jalali: d('1405/09/28'), title: 'مشاوره' }],
+  todos: [
+    { id: 1, title: 'جلسه با مریم احمدی', date_jalali: d('1405/10/05'), time: '17:00', student_id: 1 }, { id: 2, title: 'خرید کاغذ', date_jalali: d('1405/10/05') },
+    { id: 3, title: 'تماس با بیمه', date_jalali: d('1405/10/06'), time: '09:30' }, { id: 4, title: 'ارسال نمونه', date_jalali: d('1405/10/01'), student_id: 2 },
+    { id: 5, title: 'تمام‌شده', date_jalali: d('1405/10/05'), done: true }, { id: 6, title: 'هفته بعد', date_jalali: d('1405/10/14') },
+  ],
+  staff: [], purchases: [], invoices: [],
+});
+
+function runtime({ perms = null, modules = {}, complete = true, data = DATA() } = {}) {
+  const calls = [];
+  const opener = name => async (...args) => { calls.push([name, ...args]); };
+  const context = vm.createContext({
+    console: { warn() {}, log: console.log }, META: {}, _db: data, allStudents: [], calls, document: { getElementById: () => null, querySelector: () => null }, setTimeout, Event, setInterval, clearInterval, Intl,
+    _sbUser: { id: 'u' }, _teamAccessSession: () => (perms ? { ownerUserId: 'o', staffId: 1 } : null), _isTeamGuest: () => !!perms,
+    _teamPerm: key => !perms || perms.includes(key), _teamCan: key => !perms || perms.includes(key) || (key === 'suppliers' && perms.includes('payments')), _moduleEnabled: key => modules[key] !== false,
+    _tpEnsureChunk: async () => {}, _ensureCompleteBusinessParts: async () => {}, _ensureDocumentParts: async () => {},
+    _businessPartCompleteAndFresh: () => complete, _tpLocalPartsWhole: () => false, _loadTodoPage: async () => complete, _todoPagingState: () => ({ done: complete }),
+    _packageTypesList: () => [{ id: 7, label: 'طراحی سایت' }, { id: 8, label: 'دوره آموزش' }], packageTypeDefaultPrice: () => 1500000, _saleCustomerPriceTier: () => 'retail',
+    _entityWordPlain: plural => (plural ? 'مشتریان' : 'مشتری'), showToast: (...args) => calls.push(['toast', ...args]), currentPage: 'tutorial',
+    openGeneralPaymentModal: opener('payment'), openSupplierPaymentModal: opener('supplierPayment'), openInvoiceForm: opener('invoice'), openSupplierPurchaseModal: opener('purchase'),
+    openStudentDetail: opener('student'), openFinanceDestination: opener('finance'), _homeNavigate: opener('page'),
+  });
+  context.window = { api: { students: { getAll: async () => data.students } } };
+  vm.runInContext([APP, '_todayJalali = () => [1405, 10, 5]; _nowMinutes = () => 600;', read('app-guide.js')].join('\n'), context);
+  const r = { context, calls, run: source => vm.runInContext(source, context) };
+  r.query = async (query, params, issues = []) => {
+    context.__turn = { q: 'x', a: '', topics: [], state: 'query', query: { type: query, params, issues, view: null } };
+    await r.run('_tpGuideTurns().push(__turn); _tpQueryRun(__turn)');
+    return context.__turn;
+  };
+  r.html = () => r.run('_tpQueryCardHtml(_tpGuideTurns().at(-1), 0)');
+  return r;
+}
+const money = view => Object.fromEntries(view.stats.map(row => [row.label, plain([...row.money])]));
+
+test('sales summary: exact sums and counts for every range, other currencies apart', async () => {
+  const r = runtime();
+  const figures = async (range, metric = 'all') => { const { view } = (await r.query('sales_summary', { range, metric })).query; return [money(view), plain(view.stats.map(row => row.count))]; };
+  assert.deepEqual(await figures('today'), [{ فروش: [['تومان', 7000000]], دریافت: [['تومان', 2500000]], هزینه: [['تومان', 350000]] }, ['۱ فروش', '۱ دریافت', '۱ هزینه']]);
+  assert.deepEqual(await figures('yesterday', 'sales'), [{ فروش: [['تومان', 3200000]] }, ['۱ فروش']]);
+  // هفته از شنبه است؛ ۱۴۰۵/۱۰/۰۴ جمعه هفته قبل بود.
+  assert.deepEqual(await figures('this_week', 'sales'), [{ فروش: [['تومان', 7000000]] }, ['۱ فروش']]);
+  assert.deepEqual(await figures('this_month'), [{ فروش: [['تومان', 10200000], ['دلار', 500]], دریافت: [['تومان', 3500000], ['دلار', 100]], هزینه: [['تومان', 350000], ['دلار', 20]] }, ['۳ فروش', '۳ دریافت', '۲ هزینه']]);
+  assert.deepEqual(await figures('last_month'), [{ فروش: [['تومان', 9000000]], دریافت: [['تومان', 1000000]], هزینه: [['تومان', 650000]] }, ['۱ فروش', '۱ دریافت', '۱ هزینه']]);
+  assert.deepEqual((await figures('this_year', 'sales'))[0], { فروش: [['تومان', 19600000], ['دلار', 500]] });
+  assert.match(r.html(), /19,600,000 تومان|۱۹,۶۰۰,۰۰۰ تومان/);
+  assert.match(r.html(), /500 دلار|۵۰۰ دلار/);
+});
+
+test('customer balance: wallet included, foreign currency apart, one chosen from several', async () => {
+  const r = runtime();
+  const turn = await r.query('customer_balance', { customer_name: 'مریم احمدی' });
+  assert.deepEqual(money(turn.query.view), { 'بدهکار است': [['تومان', 7200000]], 'کیف پول (در مانده حساب شده)': [['تومان', 500000]] }); // 10٬200٬000 − 2٬500٬000 − 500٬000
+  assert.match(r.html(), /مشاوره/);
+  assert.match(turn.local, /مریم احمدی .* تومان بدهکار است/);
+  const fx = await r.query('customer_balance', { customer_name: 'علی کاظمی' });
+  assert.deepEqual(plain(fx.query.view.stats.map(row => [...row.money])).at(-1), [['دلار', 400]]);
+  assert.match(fx.local, /دلار بدهکار/);
+  const many = await r.query('customer_balance', { customer_name: 'مریم' });
+  assert.equal(many.query.view, null);
+  assert.equal((r.html().match(/<option value="\d/g) || []).length, 2);
+  assert.match(r.html(), /tpGuideQueryPick/);
+  await r.run("tpGuideQueryPick(_tpGuideTurns().length - 1, 'customer', '2')");
+  assert.deepEqual(money(many.query.view), { 'بدهکار است': [['تومان', 8000000]] });
+  await r.query('customer_balance', { customer_name: 'بهروز' });
+  assert.match(r.html(), /«بهروز» در فهرست .* پیدا نشد/);
+});
+
+test('top debtors: sorted, totalled and the same people as the balances page', async () => {
+  const r = runtime();
+  const { query, local } = await r.query('top_debtors', {});
+  assert.deepEqual(plain(query.view.rows.map(row => row.main)), ['مريم رضایی', 'مریم احمدی', 'رضا قدیمی', 'علی کاظمی']);
+  assert.deepEqual(money(query.view), { 'جمع مانده تسویه‌نشده': [['تومان', 15600000], ['دلار', 400]] });
+  assert.match(local, /مريم رضایی/);
+  await r.run('tpGuideQueryGo(0)');
+  assert.deepEqual(plain(r.calls.at(-1)), ['finance', 'families']);
+  assert.equal(r.run('stuChip'), 'debt');
+});
+
+test('agenda: today, tomorrow, week, overdue; done tasks stay out and meetings can be asked alone', async () => {
+  const r = runtime();
+  const list = async (range, scope = 'all') => plain((await r.query('schedule_agenda', { range, scope })).query.view.rows.map(row => row.main));
+  assert.deepEqual(await list('today'), ['جلسه با مریم احمدی', 'خرید کاغذ', 'بازدید']);
+  assert.deepEqual(await list('today', 'todos'), ['جلسه با مریم احمدی', 'خرید کاغذ']);
+  assert.deepEqual(await list('today', 'sessions'), ['جلسه با مریم احمدی', 'بازدید']);
+  assert.deepEqual(await list('tomorrow'), ['تماس با بیمه']);
+  assert.match(r.html(), /۰۹:۳۰/);
+  assert.deepEqual(await list('this_week'), ['جلسه با مریم احمدی', 'خرید کاغذ', 'بازدید', 'تماس با بیمه']);
+  assert.deepEqual(await list('overdue'), ['ارسال نمونه']);
+  assert.match(r.html(), /مريم رضایی/);
+  const busy = DATA();
+  busy.todos = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, title: 'کار ' + i, date_jalali: d('1405/10/05') }));
+  const full = runtime({ data: busy });
+  assert.deepEqual(plain((({ rows, more }) => [rows.length, more])((await full.query('schedule_agenda', { range: 'today', scope: 'todos' })).query.view)), [10, 4]);
+});
+
+test('cheques: the asked range and direction, with a total for each side', async () => {
+  const r = runtime();
+  const cheques = async (range, direction = 'all') => { const { view } = (await r.query('upcoming_cheques', { range, direction })).query; return [money(view), view.rows.length]; };
+  assert.deepEqual(await cheques('today'), [{ دریافتی: [['تومان', 700000]] }, 1]);
+  assert.deepEqual(await cheques('this_week'), [{ دریافتی: [['تومان', 6700000]] }, 2]);
+  assert.deepEqual(await cheques('this_month'), [{ دریافتی: [['تومان', 14700000]], پرداختی: [['تومان', 4000000]] }, 4]);
+  assert.deepEqual(await cheques('this_month', 'outgoing'), [{ پرداختی: [['تومان', 4000000]] }, 1]);
+  assert.deepEqual(await cheques('overdue'), [{ دریافتی: [['تومان', 8000000]] }, 1]);
+  assert.match(r.html(), /۳ روز گذشته/);
+  assert.deepEqual(await cheques('bounced'), [{ دریافتی: [['تومان', 5000000]] }, 1]);
+  assert.deepEqual(await cheques('bounced', 'outgoing'), [{}, 0]);
+  assert.match(r.html(), /چکی نیست/);
+});
+
+test('incomplete data gives an error, never a partial number', async () => {
+  const r = runtime({ complete: false });
+  for (const [query, [, params]] of Object.entries(QUESTIONS)) {
+    if (query === 'schedule_agenda') r.context._db.todos = [];
+    const turn = await r.query(query, params);
+    assert.equal(turn.query.view, null, query);
+    assert.equal(turn.local, null, query);
+    assert.match(r.html(), /عدد ناقص نشان نمی‌دهم/, query);
+    assert.doesNotMatch(r.html(), /tp-ask-stat/, query);
+  }
+});
+
+test('staff without finance access see only "no access"; sections that are off say so', () => {
+  const block = (options, type, params = {}) => runtime(options).run(`_tpQueryBlock('${type}', ${JSON.stringify(params)})`);
+  for (const [type, [, params]] of Object.entries(QUESTIONS)) assert.equal(block({}, type, params), '', type);
+  const seller = { perms: ['todolist', 'todo_create_self'] };
+  for (const type of ['sales_summary', 'customer_balance', 'top_debtors', 'upcoming_cheques']) assert.match(block(seller, type), /دسترسی نداری/, type);
+  assert.equal(block(seller, 'schedule_agenda'), '');
+  assert.equal(block({ perms: ['payments'] }, 'sales_summary', { metric: 'sales' }), '');
+  assert.match(block({ perms: ['payments'] }, 'sales_summary', { metric: 'expenses' }), /دسترسی نداری/);
+  assert.match(block({ perms: ['payments'] }, 'upcoming_cheques', { direction: 'outgoing' }), /دسترسی نداری/);
+  assert.match(block({ modules: { dashboard: false } }, 'top_debtors'), /خاموش است/);
+  assert.match(block({}, 'nope'), /بلد نیستم/);
+  const source = read('app-guide.js').match(/async function tpGuideAsk[\s\S]*?\n\}/)[0];
+  assert.ok(source.indexOf('_tpQueryBlock') < source.indexOf('_tpQueryRun'));
+});
+
+test('staff with payments only: the summary leaves expenses out instead of showing a wrong zero', async () => {
+  const r = runtime({ perms: ['payments'] });
+  assert.deepEqual(Object.keys(money((await r.query('sales_summary', { range: 'this_month', metric: 'all' })).query.view)), ['فروش', 'دریافت']);
+  await r.query('upcoming_cheques', { range: 'this_month', direction: 'all' });
+  assert.match(r.html(), /چک‌های پرداختی در این جواب نیست/);
+});
+
+test('names and titles are escaped, and the buttons work under the page security policy', async () => {
+  const data = DATA();
+  const evil = '<img src=x onerror=alert(1)>"';
+  data.students[1].name = evil; data.todos[1].title = evil; data.sessions[0].title = evil;
+  const r = runtime({ data });
+  for (const [query, params] of [['top_debtors', {}], ['schedule_agenda', { range: 'today', scope: 'all' }], ['upcoming_cheques', { range: 'overdue', direction: 'all' }], ['customer_balance', { customer_name: evil }], ['customer_balance', { customer_name: evil + 'x' }]]) {
+    await r.query(query, params);
+    assert.doesNotMatch(r.html(), /<img|\sonclick=|\sonchange=/, query);
+  }
+});
+
+// ── سه فرم تازه ──
+async function card(action, fields, options = {}, extra = {}) {
+  const r = runtime(options);
+  r.context._visitWhen = () => ({ date: d('1405/11/20') });
+  r.context.__body = { action, fields: plain(fields), currency: 'تومان', issues: [], ...extra };
+  r.context.readField = {};
+  r.context.document.getElementById = id => ({ dataset: {}, dispatchEvent() {}, focus() {}, set value(v) { r.context.readField[id] = v; } });
+  r.context.writeCalendarDateField = (id, value) => { r.context.readField[id] = value; };
+  await r.run(`(async () => { const turn = { q: 'x', a: 'y', topics: [], state: 'action' }; _tpGuideTurns().push(turn); await _tpActPrepare(turn, __body); })()`);
+  r.card = () => r.run('_tpActCardHtml(_tpGuideTurns()[0], 0)');
+  r.open = async () => { await r.run('tpGuideActOpen(0)'); return plain(r.calls.at(-1)); };
+  return r;
+}
+
+test('a cheque opens the receipt form or the supplier payment form, filled and unsaved', async () => {
+  const fields = { direction: 'incoming', party_name: 'مریم احمدی', amount: 50000000, due_date: '۲۰ بهمن', bank: 'ملت', sayad_id: '1234567890123456', note: null };
+  const r = await card('record_cheque', fields);
+  assert.match(r.card(), /دریافتی[\s\S]*ملت[\s\S]*۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶/);
+  assert.equal(r.calls.length, 0);
+  const cheque = { due: d('1405/11/20'), bank: 'ملت', sayad_id: '1234567890123456' };
+  assert.deepEqual(await r.open(), ['payment', true, { student_id: 1, amount: 50000000, currency: 'تومان', note: '', cheque }]);
+  // تأمین‌کننده فقط بین تأمین‌کننده‌ها جستجو می‌شود.
+  const out = await card('record_cheque', { ...fields, direction: 'outgoing', party_name: 'پخش البرز' });
+  assert.match(out.card(), /تأمین‌کننده[\s\S]*پرداختی/);
+  assert.deepEqual(await out.open(), ['supplierPayment', 5, null, true, { amount: 50000000, note: '', cheque }]);
+  const none = await card('record_cheque', { ...fields, direction: 'outgoing', party_name: 'مریم احمدی' });
+  assert.match(none.card(), /در فهرست تأمین‌کننده‌ها پیدا نشد/);
+});
+
+test('an invoice opens as a draft form with its lines; the listed price fills only a missing one', async () => {
+  const r = await card('create_invoice', { customer_name: 'سارا', items: [{ name: 'دوره آموزش', qty: 2, unit_price: 50000000 }, { name: 'طراحی سایت', qty: null, unit_price: null }, { name: 'میز', qty: 1, unit_price: null }], discount: 5000000, note: 'فوری' });
+  assert.match(r.card(), /قیمت فهرست/);
+  assert.match(r.card(), /«میز» در فهرست کالا و خدمات نبود/);
+  const [name, ...args] = await r.open();
+  assert.deepEqual([name, ...args], ['invoice', '', false, false, 4, { student_id: 4, date_jalali: '', due_date_jalali: '', currency: 'تومان', internal_note: 'فوری',
+    lines: [{ type_id: 8, name: 'دوره آموزش', quantity: 2, unit_price: 50000000 }, { type_id: 7, name: 'طراحی سایت', quantity: 1, unit_price: 1500000 }, { type_id: '', name: 'میز', quantity: 1, unit_price: 0 }] }]);
+  assert.ok(r.context.readField['invoice-discount']);
+  const unclear = await card('create_invoice', { customer_name: 'سارا', items: [{ name: 'طراحی سایت', qty: 1, unit_price: null, unclear: ['unit_price'] }] });
+  assert.equal((await unclear.open())[5].lines[0].unit_price, 0); // قیمت گفته‌شده ولی ناروشن، با قیمت فهرست جایگزین نمی‌شود
+});
+
+test('a purchase needs a real supplier first; otherwise no form opens', async () => {
+  const fields = { supplier_name: 'پخش البرز', item_name: 'کاغذ', qty: 10, unit_price: 200000, total_amount: null, date_jalali: 'دیروز', note: null };
+  const r = await card('record_supplier_buy', fields);
+  assert.deepEqual(await r.open(), ['purchase', 5, null, { items: [{ name: 'کاغذ', qty: 10, unit_price: 200000 }] }]);
+  assert.ok(r.context.readField['sp-date']);
+  const known = await card('record_supplier_buy', { ...fields, item_name: 'طراحی سایت' });
+  assert.equal((await known.open())[3].items[0].type_id, 7);
+  const none = await card('record_supplier_buy', { ...fields, supplier_name: 'بهروز' });
+  assert.equal((await none.open())[0], 'toast');
+});
+
+test('new forms: permission, module and owner-only rules', () => {
+  const block = (options, type, fields = {}) => runtime(options).run(`_tpActBlock('${type}', ${JSON.stringify(fields)})`);
+  for (const type of ['record_cheque', 'create_invoice', 'record_supplier_buy']) {
+    assert.equal(block({}, type), '', type);
+    assert.match(block({ perms: ['todolist'] }, type), /دسترسی نداری|فقط از حساب صاحب/, type);
+  }
+  const seller = { perms: ['payments', 'suppliers'] };
+  assert.equal(block(seller, 'record_cheque', { direction: 'incoming' }), '');
+  assert.match(block(seller, 'record_cheque', { direction: 'outgoing' }), /پرداختی فقط از حساب صاحب/);
+  assert.match(block(seller, 'record_supplier_buy'), /فقط از حساب صاحب/);
+  assert.match(block({ modules: { invoices: false } }, 'create_invoice'), /خاموش است/);
+  assert.match(block({ modules: { suppliers: false } }, 'record_supplier_buy'), /خاموش است/);
+});
+
+test('outgoing cheques follow what the server really sends to staff', () => {
+  const { TEAM_COLLECTION_READ_PERMISSIONS } = require('../utils/teamTodoMerge');
+  const keys = read('app-guide.js').match(/function _tpActSuppliersOn\(\)[^\n]*_tpAnyPerm\(([^)]*)\)/)[1].match(/\w+/g);
+  assert.deepEqual(keys.sort(), [...TEAM_COLLECTION_READ_PERMISSIONS.expenses].sort());
+  assert.equal(runtime({ perms: ['payments', 'suppliers'] }).run('_tpActSuppliersOn()'), true);
+  assert.equal(runtime({ perms: ['payments'] }).run('_tpActSuppliersOn()'), false);
+});

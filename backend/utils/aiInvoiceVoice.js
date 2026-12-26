@@ -60,7 +60,7 @@ function parseVoiceReply(reply, text, currency, products = []) {
   if (!Array.isArray(data?.lines)) throw new AiError('ai_bad_answer');
   const source = normalize(text);
   const spans = spokenNumbers(text);
-  const close = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, b);
+  const close = (a, b) => Math.abs(a - b) < 1e-9 * Math.max(1, b); // «۵۰ میلیون» با «۵۰ میلیون و ۱» یکی نیست
   const clean = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
   const quote = (value, max) => { const words = clean(value, max); return words && source.includes(normalize(words)) ? words : ''; };
   const missing = raw => raw === null || raw === undefined || raw === '';
