@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpfb62f7f85e';
+const TP_ASSET_V = 'tp9d2cdb9fbe';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp63dfb76540','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp8214f5d80d','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp63dfb76540','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp7705a31b4b','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -13668,15 +13668,20 @@ function familyBalanceHtml(balance) {
   if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} اعتبار</span>`;
   return `<span class="amount amount-paid">تسویه</span>`;
 }
-function mstuStatusLine(balance) {
+function mstuStatusLine(balance, studentId = 0) {
   let color, label, amt = '';
   if (balance > 0)      { color = 'var(--red)';   label = 'بدهکار'; amt = fmt(balance) + (' '+_curLabel()+''); }
   else if (balance < 0) { color = 'var(--blue)';  label = 'طلبکار'; amt = fmt(-balance) + (' '+_curLabel()+''); }
   else                  { color = 'var(--green)'; label = 'تسویه'; }
+  const amtHtml = amt
+    ? (balance > 0 && studentId
+      ? `<button type="button" class="amt mstu-debt-pay-btn" onclick="_tpStuQuickReceipt(event,${Number(studentId)})" title="ثبت دریافت سریع">${amt} <span>· دریافت</span></button>`
+      : `<span class="amt">${amt}</span>`)
+    : '';
   return `<div class="mstu-status-line" style="color:${color}">
     <span class="dot" style="background:${color}"></span>
     <span>${label}</span>
-    ${amt ? `<span class="amt">${amt}</span>` : ''}
+    ${amtHtml}
   </div>`;
 }
 function statusHtml(balance, isSupplier) {
@@ -15272,6 +15277,7 @@ function filterAccountStudents(students, search) {
     filtered = filtered.filter(s => s.balance > 0 && overdueIds.has(String(s.id)));
   }
   else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && !s.archived);
+  else if (stuChip === 'groups') filtered = filtered.filter(s => !!s.family_id);
   else if (stuChip && stuChip !== 'all') {
     const chipKey = _serviceMergeKey(stuChip);
     filtered = filtered.filter(s => uniqueDisplayPackages(s.packages || []).some(p => _serviceMergeKey(p.type_label) === chipKey));
@@ -15282,7 +15288,7 @@ function _studentActiveAdvancedFilters() {
   const t = _invoiceText;
   const hasLevelData = window._customerLevelData && _teamCanSeeFinanceAmounts();
   return [
-    stuChip && !['all', 'debt', 'overdue', 'paid'].includes(stuChip) ? stuChip : '',
+    stuChip && !['all', 'debt', 'overdue', 'paid', 'groups'].includes(stuChip) ? stuChip : '',
     stuCatFilter,
     hasLevelData && stuLevelFilter ? _customerLevelLabel(stuLevelFilter) : '',
     hasLevelData && stuQuietDays ? t(`${fa(stuQuietDays)} روز بی‌ارتباط`, `No contact ${stuQuietDays}+ days`) : '',
@@ -15291,7 +15297,7 @@ function _studentActiveAdvancedFilters() {
 // Says how many people are shown and why, with the way back next to it.
 function studentFilterSummaryHtml(students, filtered, advanced = _studentActiveAdvancedFilters()) {
   const t = _invoiceText;
-  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), paid: t('تسویه', 'Settled') };
+  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), paid: t('تسویه', 'Settled'), groups: t('گروه‌ها و پروژه‌ها', 'Groups & projects') };
   const active = [Object.hasOwn(status, stuChip) ? status[stuChip] : '', ...advanced].filter(Boolean);
   if (!active.length) return '';
   const followup = !isCustomerAccountTab() && filtered.length && _canCreateFollowups()
@@ -15314,6 +15320,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
   const debtorCount = students.filter(_customerOwes).length;
   const overdueIds = _accountOverdueStudentIds();
   const overdueCount = students.filter(s => s.balance > 0 && overdueIds.has(String(s.id))).length;
+  const groupCount = students.filter(s => !!s.family_id).length;
   const openFollowups = accountBalanceView ? 0 : _myOpenCustomerFollowupsCount(students);
   const advancedFilters = studentLevelChipsHtml(students) + studentCategoryChipsHtml(students) + (topTypes.length ?
     `<div class="chip-bar stu-cat-chips" aria-label="فیلتر خدمت یا پکیج">
@@ -15327,6 +15334,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
           <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار${debtorCount ? ` <span class="chip-count">${fa(debtorCount)}</span>` : ''}</button>
           ${overdueCount > 0 || stuChip === 'overdue' ? `<button class="chip ${stuChip==='overdue'?'active':''}" onclick="setStuChip('overdue')">⏰ عقب‌افتاده <span class="chip-count">${fa(overdueCount)}</span></button>` : ''}
           <button class="chip ${stuChip==='paid'?'active':''}" onclick="setStuChip('paid')">🟢 تسویه</button>
+          ${groupCount > 0 || stuChip === 'groups' ? `<button class="chip ${stuChip==='groups'?'active':''}" onclick="setStuChip('groups')">👥 گروه‌ها <span class="chip-count">${fa(groupCount)}</span></button>` : ''}
         </div>
         <div class="stu-filter-controls">
           ${sort}
@@ -15386,7 +15394,8 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
                 <div class="row-menu-item" onclick="openCustomerMessageModal(${s.id})">💬 ارسال پیام</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
-                <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
+                ${accountBalanceView ? `<div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>` : ''}
+                ${s.family_id ? `<div class="row-menu-item" onclick="openFamilySummaryStatement(${Number(s.family_id)})">📊 صورتحساب تجمیعی</div><div class="row-menu-item" onclick="openQuickNewFamilyProject(${Number(s.family_id)},${Number(s.id)})">📂 + پروژه جدید</div>` : `<div class="row-menu-item" onclick="openQuickNewFamilyProject(0,${Number(s.id)})">📂 + پروژه / زیرحساب</div>`}
                 ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
                 <div class="row-menu-divider"></div>
@@ -15414,7 +15423,7 @@ function studentAccountNameCellHtml(s, i) {
             <div>
               <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
               ${studentAccountMetaHtml(s)}
-              ${fam ? `<div class="name-cell-sub"><span class="family-badge">👨‍👩‍👧 ${escapeHtml(fam.name)}</span></div>` : ''}
+              ${fam ? `<div class="name-cell-sub"><button type="button" class="family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})" title="صورتحساب تجمیعی پروژه‌ها">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)}` : ''}</button></div>` : ''}
             </div>
           </div>`;
 }
@@ -15470,11 +15479,11 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
             <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
             ${studentAccountMetaHtml(s)}
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
-            ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
+            ${fam ? `<button type="button" class="mstu-family family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)} پروژه` : ''}</button>` : ''}
           </div>
           ${studentAccountRowMenuHtml(s, menuId, accountBalanceView, canAddSession)}
         </div>
-        ${financeReady ? (accountBalanceView ? `<div class="mstu-balance-wrap">${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}</div>` : `${mstuStatusLine(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`) : '<div class="mstu-status"><span>مانده حساب: —</span></div>'}
+        ${financeReady ? (accountBalanceView ? `<div class="mstu-balance-wrap">${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}</div>` : `${mstuStatusLine(s.balance, s.id)}${fxBooksHtml(s.fxBooks, 'balance')}`) : '<div class="mstu-status"><span>مانده حساب: —</span></div>'}
         <div class="mstu-pkgs">
           ${financeReady ? pkgTagsHtml(s.packages, { variant: 'line', emptyHtml: `<span style="color:var(--text3);font-size:11px">${_tpShopTerms() ? 'بدون خرید' : 'بدون پکیج'}</span>` }) : '<span style="color:var(--text3);font-size:11px">—</span>'}
         </div>
