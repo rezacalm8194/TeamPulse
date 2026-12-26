@@ -3375,13 +3375,14 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
   const methods = typeof EXPENSE_PAYMENT_METHODS !== 'undefined'
     ? EXPENSE_PAYMENT_METHODS
     : ['کارت', 'انتقال بانکی', 'نقدی', 'چک', 'کیف پول', 'سایر'];
+  const pickedMethod = expense ? expense.payment_method : prefill?.method;
   const methodOpts = methods.filter(m => m !== 'چک' || (expense?.payment_method === 'چک' && !expense.cheque)).map(m =>
-    `<option ${expense?.payment_method === m ? 'selected' : ''}>${escapeHtml(m)}</option>`
-  ).join('') + `<option value="cheque" ${(expense?.cheque || chequeOnly) ? 'selected' : ''}>چک صیادی</option>`;
+    `<option ${pickedMethod === m ? 'selected' : ''}>${escapeHtml(m)}</option>`
+  ).join('') + `<option value="cheque" ${(expense?.cheque || chequeOnly || (!expense && pickedMethod === 'چک')) ? 'selected' : ''}>چک صیادی</option>`;
 
   openModal(editing ? '✏️ ویرایش پرداخت به تامین‌کننده' : chequeOnly ? 'ثبت چک پرداختی' : '💸 پرداخت به تامین‌کننده', `
     <div class="form-grid">
-      ${prefill ? '<p class="form-group full tp-field-hint cheque-prefill-note">فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.</p>' : ''}
+      ${prefill ? `<p class="form-group full tp-field-hint cheque-prefill-note">${chequeOnly ? 'فرم از روی چک پر شد و هنوز ثبت نشده است. طرف حساب، مبلغ و سررسید را بررسی کن.' : 'فرم از روی حرف خودت پر شد و هنوز ثبت نشده است. تأمین‌کننده، مبلغ و حساب را بررسی کن.'}</p>` : ''}
       <div class="form-group full">
         <label class="form-label">تامین‌کننده *</label>
         <select class="form-select" id="spay-supplier" onchange="onSupplierPaymentSupplierChange()">${prefill ? '<option value="">انتخاب تأمین‌کننده</option>' : ''}${_supplierPickerOptionsHtml(sid, expense?.supplier_id)}</select>
@@ -3392,7 +3393,7 @@ async function openSupplierPaymentModal(supplierId, expenseId, chequeOnly = fals
         ${sum.balance > 0 ? `<p style="font-size:11px;color:var(--text3);margin:4px 0 0">بدهی فعلی: ${balanceHtml(sum.balance, true)}</p>` : ''}
       </div>
       <div class="form-group">
-        ${calendarDateFieldHtml('spay-date', expense?.cheque?.recorded || expense?.date_jalali || today, 'تاریخ پرداخت')}
+        ${calendarDateFieldHtml('spay-date', expense?.cheque?.recorded || expense?.date_jalali || prefill?.date || today, 'تاریخ پرداخت')}
       </div>
       <div class="form-group">
         <label class="form-label" for="spay-account">پرداخت از حساب</label>

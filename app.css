@@ -10800,6 +10800,11 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-guide-body b{font-weight:700;color:var(--accent2)}
 .tp-guide-tip,.tp-guide-note{margin:0 0 8px;font-size:12.5px;line-height:1.9;color:var(--text2)}
 .tp-guide-body .btn{min-height:40px;margin-top:4px}
+.tp-guide-book{background:var(--bg2);border:1px solid var(--border);border-radius:16px}
+.tp-guide-book>summary{padding-block:14px;padding-inline:16px;min-height:48px;font-size:15px}
+.tp-guide-book>summary small{color:var(--text2);font-size:12px}
+.tp-guide-book>#tp-guide-list{padding-block:0 12px;padding-inline:12px}
+.tp-guide-book .tp-guide-group{background:transparent}
 .tp-guide-empty{padding:26px 16px;text-align:center;font-size:13.5px;line-height:2;color:var(--text2);background:var(--bg2);border:1px solid var(--border);border-radius:14px}
 .tp-guide-player{width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000}
 .tp-guide-ring{position:fixed;z-index:2147483000;pointer-events:none;border:3px solid #9d8fff;border-radius:14px;box-shadow:0 0 0 9999px rgba(8,10,18,.45);animation:tp-guide-pulse 1.2s ease-in-out infinite alternate}
@@ -10906,7 +10911,11 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-act-btns{display:flex;flex-wrap:wrap;gap:8px}
 .tp-act-btns .btn{min-height:46px;justify-content:center;white-space:normal}
 .tp-act-btns .btn-primary{flex:1 1 240px}
-@media (max-width:640px){.tp-act dl>div{grid-template-columns:86px minmax(0,1fr);gap:8px}.tp-act-btns .btn{flex:1 1 100%}}
+.tp-act-done{display:flex;align-items:center;gap:12px;flex:1 1 240px;min-height:46px;font-size:14px;font-weight:700;color:var(--green)}
+.tp-act-all{align-self:stretch;display:flex}
+.tp-act-all .btn{flex:1 1 auto;min-height:46px;justify-content:center}
+@media (max-width:640px){.tp-act dl>div{grid-template-columns:86px minmax(0,1fr);gap:8px}.tp-act-btns .btn{flex:1 1 100%}.tp-act-btns .tp-act-done{flex-basis:100%}}
+.tp-act-btns .tp-act-done .btn{flex:0 0 auto;min-height:40px}
 /* راهنمای هوشمند: کارت گزارش */
 .tp-ask-sub{margin:0;font-size:13.5px;line-height:1.9;color:var(--text2)}
 .tp-act dl.tp-ask-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
