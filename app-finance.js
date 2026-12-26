@@ -3698,13 +3698,27 @@ function accountCustomerTabsHtml(tab, search = '') {
 const _salesRanges = () => [['all', _invoiceText('همه تاریخ‌ها', 'All dates')], ['this_month', _invoiceText('این ماه', 'This month')],
   ['last_month', _invoiceText('ماه قبل', 'Last month')], ['last3', _invoiceText('۳ ماه اخیر', 'Last 3 months')], ['year', _invoiceText('امسال', 'This year')]];
 
+function _toggleSalesMobileFilters(btn) {
+  window._salesMobileFiltersOpen = !window._salesMobileFiltersOpen;
+  const header = btn?.closest?.('.sales-header');
+  if (header) header.classList.toggle('is-filters-open', !!window._salesMobileFiltersOpen);
+  if (btn) btn.setAttribute('aria-expanded', window._salesMobileFiltersOpen ? 'true' : 'false');
+}
+
 // Shared top of the sales and receipts lists: name and add button, then filters, then sums.
 function financeListHeaderHtml({ lead, add, search = '', placeholder = '', filters = '', sums = '', tools = '',
   searchHtml = incomeInlineSearchHtml(search, false, placeholder), dateRange = true, canAdd = _teamPerm('payments') }) {
   const range = window._paymentsHistoryView?.range || 'all';
-  return `<div class="table-header payments-history-header sales-header">
+  const activeFilterCount = (dateRange && range !== 'all' ? 1 : 0)
+    + (window._paymentsHistoryView?.studentId ? 1 : 0)
+    + (window._saleFilter && window._saleFilter !== 'all' ? 1 : 0)
+    + (window._receiptFilter && window._receiptFilter !== 'all' ? 1 : 0)
+    + (window._receiptMethodFilter && window._receiptMethodFilter !== 'all' ? 1 : 0);
+  const filtersOpen = !!window._salesMobileFiltersOpen;
+  return `<div class="table-header payments-history-header sales-header${filtersOpen ? ' is-filters-open' : ''}">
     ${searchHtml}
     ${lead}
+    <button type="button" class="btn btn-ghost btn-sm sales-mobile-filter-btn${activeFilterCount ? ' is-active' : ''}" onclick="_toggleSalesMobileFilters(this)" aria-expanded="${filtersOpen ? 'true' : 'false'}">🎛 ${_invoiceText('فیلترها', 'Filters')}${activeFilterCount ? ` (${fa(activeFilterCount)})` : ''}</button>
     ${add && canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
     <div class="sales-filters">
       ${dateRange ? `<select class="form-select" aria-label="${_invoiceText('بازه تاریخ', 'Date range')}" onchange="_setSalesRange(this.value)">
