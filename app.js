@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp2c996dcd5a';
+const TP_ASSET_V = 'tp9d740b887c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp88c1f62291','app-guide.js':'tp0a014a10a7','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpe6fb953c6f','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbb06ebaebd','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tpc0943ad967','app-guide.js':'tp0a014a10a7','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpafdde90c89','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -6431,7 +6431,7 @@ window.api = {
       const pkgId=_nextId('packages');
       const startDate = p.date || _formatJalali(..._todayJalali());
       const qty=_packageQtyPersist(p);
-      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),..._packageDeferPersist(p)};
+      const newPackage={id:pkgId,student_id:p.student_id,type_id:_coercePackageTypeId(p.type_id),staff_id:p.staff_id||null,total_amount:qty.total_amount,initial_cost:p.initial_cost||0,quantity:qty.quantity,unit_price:qty.unit_price,currency:qty.currency,repeat_months:p.repeat_months||0,start_date:startDate,payment_due_date:_packagePaymentDueDate(p),note:p.note||'',public_note:String(p.public_note||'').trim(),created_at:new Date().toISOString(),...(p.sale_group_id?{sale_group_id:String(p.sale_group_id)}:{}),..._packageDeferPersist(p)};
       const duplicate=_db.packages.find(existing=>{
         const age=Date.now()-(Date.parse(existing.created_at||'')||0);
         return age>=0&&age<=15000&&_packageExactKey(existing)===_packageExactKey(newPackage);
@@ -17599,6 +17599,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
   const wantReceipt = !!printReceiptAfter || !!document.getElementById('np-auto-print-receipt')?.checked;
   let reminderPkgId = 0, firstPkgId = null;
   const saleIds = [];
+  const saleGroupId = services.length > 1 ? (`sg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`) : '';
   for (let i = 0; i < services.length; i++) {
     const svc = services[i];
     const skipReminder = !!reminderId && i === reminderIndex;
@@ -17619,6 +17620,7 @@ async function saveNewPurchase(studentId, reminderId = 0, openChequeAfter = fals
       payment_due_date: paymentDueDate,
       defer_until_due: deferUntilDue,
       skip_reminder: skipReminder,
+      ...(saleGroupId ? { sale_group_id: saleGroupId } : {}),
     });
     if (skipReminder) reminderPkgId = res?.id;
     firstPkgId ??= res?.id ?? null;
@@ -46586,6 +46588,8 @@ async function openInvoiceDetail(id) {
       action: `openInvoiceExport('${id}')`,
     });
     actions.push({ label: `🧾 ${t('چاپ فیش', 'Thermal receipt')}`, cls: 'btn-ghost', action: `printInvoiceThermalReceipt('${id}')` });
+    actions.push({ label: `💬 ${t('واتساپ', 'WhatsApp')}`, cls: 'btn-ghost', action: `shareInvoiceQuick('${id}','wa')` });
+    actions.push({ label: `📩 ${t('پیامک', 'SMS')}`, cls: 'btn-ghost', action: `shareInvoiceQuick('${id}','sms')` });
   }
   actions.push({ label: t('بستن', 'Close'), cls: 'btn-ghost', action: 'closeModal()' });
   const canDelete = _teamPerm('payments') && (invoice.status === 'draft' || !_teamAccessSession());
@@ -47919,6 +47923,10 @@ function _findSameOrderPackages(pkg, allPackages = null) {
     const matched = list.filter(x => x && String(x.invoice_id) === String(pkg.invoice_id));
     return (matched.length ? matched : [pkg]).slice().sort((a, b) => Number(a.id) - Number(b.id));
   }
+  if (pkg.sale_group_id) {
+    const matched = list.filter(x => x && !x.invoice_id && String(x.sale_group_id) === String(pkg.sale_group_id));
+    if (matched.length) return matched.slice().sort((a, b) => Number(a.id) - Number(b.id));
+  }
   const t0 = pkg.created_at ? Date.parse(pkg.created_at) : NaN;
   if (!Number.isFinite(t0)) return [pkg];
   const d0 = String(pkg.date_jalali || pkg.start_date || pkg.date || '').trim();
@@ -48229,6 +48237,55 @@ function printSaleThermalReceipt(pkgId) {
   const pkg = (_db.packages || []).find(x => Number(x.id) === Number(pkgId));
   if (!pkg) { showToast('فروش پیدا نشد', 'error'); return; }
   openThermalReceiptModal(_buildSaleOrderReceiptData(pkg));
+}
+
+function _invoiceQuickShareMessage(invoice, coverage) {
+  if (!invoice) return '';
+  const t = _invoiceText;
+  const brand = invoice.branding || {};
+  const shop = String(brand.name || (typeof META !== 'undefined' && META?.appTitle) || '').trim();
+  const lines = [];
+  lines.push(`${shop ? shop + ' — ' : ''}${_invoiceDocumentLabel(invoice)}`);
+  if (invoice.customer_name) lines.push(`${t('مشتری', 'Customer')}: ${invoice.customer_name}`);
+  if (invoice.date_jalali) lines.push(`${t('تاریخ', 'Date')}: ${_invoiceDisplayDate(invoice.date_jalali)}`);
+  if (invoice.due_date_jalali) lines.push(`${t('سررسید', 'Due date')}: ${_invoiceDisplayDate(invoice.due_date_jalali)}`);
+  lines.push(`${t('مبلغ کل', 'Total')}: ${_moneyLabel(invoice.total_amount || 0, invoice.currency)}`);
+  if (invoice.status === 'final' && coverage) {
+    if (Number(coverage.settled || 0) > 0) lines.push(`${t('پرداخت‌شده', 'Paid')}: ${_moneyLabel(coverage.settled, invoice.currency)}`);
+    if (Number(coverage.uncovered || 0) > 0) lines.push(`${t('مانده قابل پرداخت', 'Balance due')}: ${_moneyLabel(coverage.uncovered, invoice.currency)}`);
+    else if (Number(invoice.total_amount || 0) > 0) lines.push(t('وضعیت: تسویه کامل ✓', 'Status: Paid in full ✓'));
+  }
+  const bankLines = [];
+  if (brand.bank_name) bankLines.push(`${t('بانک', 'Bank')}: ${brand.bank_name}${brand.account_name ? ` (${brand.account_name})` : ''}`);
+  if (brand.show_card && brand.card) bankLines.push(`${t('کارت', 'Card')}: ${brand.card}`);
+  if (brand.show_iban && brand.iban) bankLines.push(`${t('شبا', 'IBAN')}: ${brand.iban}`);
+  if (brand.show_account && brand.account_number) bankLines.push(`${t('حساب', 'Account')}: ${brand.account_number}`);
+  if (bankLines.length) {
+    lines.push('');
+    lines.push(...bankLines);
+  }
+  return lines.join('\n').trim();
+}
+
+function shareInvoiceQuick(id, channel = 'wa') {
+  const invoice = (_db.invoices || []).find(row => row.id === id);
+  if (!invoice || invoice.status === 'draft') return;
+  if (typeof _tpIsStaging === 'function' && _tpIsStaging()) {
+    showToast(_invoiceText('در نسخه آزمایشی پیام واقعی ارسال نمی‌شود', 'Real messages are disabled on staging'), 'info');
+    return;
+  }
+  const msg = _invoiceQuickShareMessage(invoice, _invoiceCoverage(invoice));
+  const stu = [...(allStudents || []), ...((_db && _db.students) || [])].find(s => String(s.id) === String(invoice.student_id));
+  const phones = typeof _crmPhoneVariants === 'function' ? _crmPhoneVariants(stu?.phone || '') : { sms: '', wa: '' };
+  if (channel === 'sms') {
+    const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
+    location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
+    return;
+  }
+  const url = phones.wa
+    ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 function printInvoiceThermalReceipt(invoiceId) {
