@@ -43,12 +43,13 @@ function _todoStaffOpenCount() {
 }
 
 function _todoTopbarActionsHtml() {
-  const tabs = [_todoTabButton('mine','کارهای من')];
+  const tabs = [_todoTabButton('mine','<span class="todo-tab-full">کارهای من</span><span class="todo-tab-short">من</span>')];
   if (_todoCanOpenStaffTasksTab()) {
     const staffOpenCnt = _todoStaffOpenCount();
+    const staffText = '<span class="todo-tab-full">کارهای پرسنل</span><span class="todo-tab-short">پرسنل</span>';
     const staffLabel = staffOpenCnt > 0
-      ? `کارهای پرسنل <span class="todo-tab-badge" aria-label="${fa(staffOpenCnt)} کار باز">${fa(staffOpenCnt)}</span>`
-      : 'کارهای پرسنل';
+      ? `${staffText} <span class="todo-tab-badge" aria-label="${fa(staffOpenCnt)} کار باز">${fa(staffOpenCnt)}</span>`
+      : staffText;
     tabs.push(_todoTabButton('staff', staffLabel));
   }
   // ۱۴۰۵/۰۹/۲۴: دکمه «+» افزودن کار به نوار بالا، کنار عنوان صفحه آمد (کادر جست‌وجوی تکراری داخل صفحه حذف شد).
@@ -9559,7 +9560,9 @@ async function _commitNewTodos(created, relatedRankChanged) {
     ? (created.length === 1 ? `کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓` : `${fa(created.length)} کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓`)
     : (created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`);
   showToast(savedToast, 'success');
-  renderTodoList();
+  // کاری که از راهنمای هوشمند ثبت شد، صفحه راهنما و گفتگو را با فهرست کارها عوض نکند.
+  const repaint = () => (typeof currentPage === 'string' && currentPage === 'tutorial' ? renderPage() : renderTodoList());
+  repaint();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
   _save(true, { scheduleServerSync: false });
   window._todoSaveInProgress = false;
@@ -9573,7 +9576,7 @@ async function _commitNewTodos(created, relatedRankChanged) {
       _save();
       showToast('ذخیره کار رد شد؛ دسترسی هم‌تیمی را بررسی کن', 'error');
       await _loadFromServer();
-      renderTodoList();
+      repaint();
     }
   });
 }
@@ -12754,7 +12757,7 @@ function _tpTodoCalPanelHtml() {
         ${onToday ? '' : '<button type="button" class="tp-wk-today tp-cal-today-mini" onclick="_tpTodoCalToday()" title="برگشت به امروز">امروز</button>'}
       </div>
       <div class="tp-cal-tools">
-        <button type="button" class="tp-cal-fold-btn" onclick="_tpTodoCalToggleCollapsed()" title="${collapsed ? 'باز کردن تقویم' : 'جمع کردن تقویم'}" aria-expanded="${!collapsed}">${collapsed ? 'تقویم ▾' : '▴'}</button>
+        <button type="button" class="tp-cal-fold-btn" onclick="_tpTodoCalToggleCollapsed()" title="${collapsed ? 'باز کردن تقویم' : 'جمع کردن تقویم'}" aria-expanded="${!collapsed}">${collapsed ? 'نمایش تقویم ▾' : 'بستن ▴'}</button>
         <div class="tp-cal-seg" role="group" aria-label="نمای تقویم">${seg}</div>
         ${_tpTodoCalOptionsHtml(_tpTodoCalMode)}
       </div>

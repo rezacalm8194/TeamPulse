@@ -94,13 +94,13 @@ function saleForm({ lines, values = {}, confirm = true, extra = null } = {}) {
   const opened = [], toasts = [], asked = [], saved = [];
   const ctx = vm.createContext({
     window: { api: { packages: { add: row => saved.push(row) } } }, document: { getElementById: id => id in fields ? { value: fields[id] } : null },
-    _moduleEnabled: () => true, _teamPerm: () => true, _invoiceText: v => v, _moneyCurrency: v => v || 'تومان', enDigits: String,
+    _moduleEnabled: () => true, _teamPerm: () => true, _invoiceText: v => v, _moneyCurrency: v => v || 'تومان', _mainCurrency: () => 'تومان', enDigits: String,
     readCalendarDateField: id => fields[id], readPurchaseDeferUntilDue: () => false, collectNewPurchaseServices: () => services.slice(),
     newPurchaseCartState: () => ({ lines: services, payCurrency: fields.pay || 'تومان', paid: Number(fields['np-current']), initial: Number(fields['np-initial'] || 0) }),
     resolveNewPurchaseExtraService: async () => extra, showToast: (text, kind) => toasts.push(kind),
     tpConfirm: async text => { asked.push(text); return confirm; }, openInvoiceForm: async (...args) => { opened.push(plain(args)); },
   });
-  load(ctx, ['_saleInvoicePrefill', 'openInvoiceFromSale']);
+  load(ctx, ['_saleInvoicePrefill', '_captureNewPurchaseSnapshot', 'openInvoiceFromSale']);
   return { ctx, opened, toasts, asked, saved };
 }
 

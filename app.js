@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpa0054f607f';
+const TP_ASSET_V = 'tpd205379904';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp3fef15f73f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp87635b9483','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp862d9233f8','app-guide.js':'tp4f00a5ddc6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp66152f49e2','app-todos.js':'tpe57628869d','app.css':'tp45ede016ea','i18n-en.js':'tpc82cf65d01','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -66,6 +66,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
+  'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -556,14 +557,19 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
     <select class="form-select" id="${id + key}"${key === 'status' ? ` onchange="onChequeStatusChange('${prefix}')"` : ''}>
       ${values.map((name, index) => `<option value="${index}" ${String(index) === String(cheque?.[key]) ? 'selected' : ''}>${name}</option>`).join('')}
     </select></div>`;
-  const field = (key, label) => `<div class="form-group">
-        <label class="form-label" for="${id + key}">${label}</label>
-        <input class="form-input" id="${id + key}" maxlength="160" ${key === 'sayad_id' ? `inputmode="numeric" dir="ltr" aria-describedby="${id + key}-count" oninput="updateSayadCounter(this)"` : ''}
+  const field = (key, label) => key === 'sayad_id'
+    ? `<div class="form-group full cheque-sayad-group">
+        <div class="tp-label-row"><label class="form-label" for="${id + key}">${label}</label><span class="sayad-count ${sayadCount.cls}" id="${id + key}-count">${sayadCount.text}</span></div>
+        <input class="form-input" id="${id + key}" maxlength="160" inputmode="numeric" dir="ltr" placeholder="۱۶ رقم شناسه صیادی روی برگ چک" aria-describedby="${id + key}-count" oninput="updateSayadCounter(this)"
           value="${escapeHtml(cheque?.[key] || '')}">
-        ${key === 'sayad_id' ? `<span class="sayad-count ${sayadCount.cls}" id="${id + key}-count">${sayadCount.text}</span>` : ''}
+      </div>`
+    : `<div class="form-group">
+        <label class="form-label" for="${id + key}">${label}</label>
+        <input class="form-input" id="${id + key}" maxlength="160"
+          value="${escapeHtml(cheque?.[key] || '')}">
       </div>`;
   const fastFillHtml = `<div class="form-group full cheque-fast-fill-bar">
-    <span class="cheque-fast-fill-label">پر کردن سریع چک:</span>
+    <span class="cheque-fast-fill-label">⚡ پر کردن سریع چک</span>
     <button type="button" class="btn btn-ghost btn-sm" onclick="fillChequeFromPhoto('${prefix}')">📷 از عکس چک (AI)</button>
     <button type="button" class="btn btn-ghost btn-sm" id="${id}voice-btn" onclick="fillChequeFromVoice('${prefix}', this)">🎤 با ویس</button>
     <span class="cheque-fast-status" id="${id}fast-status" hidden></span>
@@ -575,13 +581,14 @@ function chequeFieldsHtml(prefix, cheque, outgoing) {
       ${/* چک تازه بدون هشدار نماند؛ انتخاب قبلی کاربر (حتی «بدون یادآور») دست نمی‌خورد. */
         chequeReminderOptionsHtml(id + 'reminder', cheque?.remind_days === undefined && (isNew || outgoing) ? 3 : cheque?.remind_days)}
       ${field('sayad_id', CHEQUE_FIELDS.sayad_id)}
-      <div class="form-group full">
+      <details class="form-group full cheque-details">
+        <summary>راهنما و استعلام صیاد ↗</summary>
         <p class="tp-field-hint">${outgoing
           ? 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک بانک صادرکننده، چک را به نام تأمین‌کننده ثبت کن. تأمین‌کننده آن را در صیاد تأیید می‌کند.'
           : 'از بخش صیاد همراه‌بانک یا اینترنت‌بانک، ثبت چک به نام خودت را بررسی کن. پس از تطبیق مبلغ، سررسید و ذی‌نفع با برگ چک، آن را تأیید یا رد کن.'}</p>
         <div class="cheque-bank-actions"><a class="btn btn-ghost btn-sm" href="${outgoing ? 'https://cbi.ir/page/20914.aspx' : 'https://cbi.ir/EstelamPichak/22036.aspx'}" target="_blank" rel="noopener noreferrer">${outgoing ? 'راهنمای رسمی ثبت چک صیادی' : 'استعلام ثبت چک به نام ذی‌نفع'} ↗</a>
         <a class="btn btn-ghost btn-sm" href="https://www.cbi.ir/EstelamSayad/19689.aspx" target="_blank" rel="noopener noreferrer">استعلام اعتبار صادرکننده ↗</a></div>
-      </div>
+      </details>
       <details class="form-group full cheque-details">
         <summary>جزئیات چک</summary>
         <div class="form-grid">
@@ -732,7 +739,10 @@ function _validateChequeHandoff(payment, existing, supplierId, route, status, da
   if (!(previous ? allowed[previous.status] : ['pending', 'confirmed']).includes(status)) {
     throw new Error('ابتدا تأیید تأمین‌کننده در صیاد را ثبت کن');
   }
-  if ((_db.expenses || []).some(row => row !== existing && row.cheque?.sayad_id === cheque.sayad_id)) {
+  // شماره کوتاه یا خالی (چک واردشده از نرم‌افزار دیگر) به‌تنهایی نشانه تکراری بودن نیست.
+  const sameCheque = other => !!cheque.sayad_id && other?.sayad_id === cheque.sayad_id &&
+    (/^\d{16}$/.test(cheque.sayad_id) || (Number(other.amount) === Number(cheque.amount) && other.due === cheque.due));
+  if ((_db.expenses || []).some(row => row !== existing && sameCheque(row.cheque))) {
     throw new Error('این چک قبلاً در پرداخت‌های تأمین‌کننده ثبت شده است');
   }
   const cleared = status === 'cleared' ? date : '';
@@ -1092,7 +1102,7 @@ function purchaseDeferUntilDueCheckboxHtml(startFieldId, dueFieldId, repeatField
   return `<label class="np-defer" title="با تیک، مبلغ تا روز سررسید وارد بدهی الان نمی‌شود و همان تاریخ خودکار لحاظ می‌گردد.">
     <input type="checkbox" id="${prefix}-defer-until-due" ${checked ? 'checked' : ''} onchange="onPurchaseDeferUntilDueChange('${startFieldId}','${dueFieldId}','${repeatFieldId}')">
     <span>
-      <span class="np-defer-title">هزینه از تاریخ سررسید لحاظ شود</span>
+      <span class="np-defer-title">از تاریخ سررسید در بدهی لحاظ شود</span>
       <span class="np-defer-desc">مبلغ تا سررسید وارد بدهی الان نمی‌شود.</span>
     </span>
   </label>`;
@@ -2386,6 +2396,24 @@ let _tpScanOnQuickAdd = null;
 let _tpScanPaused = false;
 let _tpScanPendingCode = '';
 let _tpScanAudioCtx = null;
+let _tpScanZxingReader = null;
+let _tpScanZxingPromise = null;
+
+function _loadZxingBarcodeLib() {
+  if (typeof window !== 'undefined' && window.ZXing?.BrowserMultiFormatReader) {
+    return Promise.resolve(window.ZXing);
+  }
+  if (_tpScanZxingPromise) return _tpScanZxingPromise;
+  _tpScanZxingPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/zxing-barcode.min.js';
+    s.async = true;
+    s.onload = () => window.ZXing?.BrowserMultiFormatReader ? resolve(window.ZXing) : reject(new Error('zxing_missing'));
+    s.onerror = () => { _tpScanZxingPromise = null; reject(new Error('zxing_load_failed')); };
+    document.head.appendChild(s);
+  });
+  return _tpScanZxingPromise;
+}
 
 function _playScanBeep(ok = true) {
   try {
@@ -2410,6 +2438,10 @@ function _playScanBeep(ok = true) {
 
 function _stopBarcodeCamera() {
   if (_tpScanTimer) { clearTimeout(_tpScanTimer); _tpScanTimer = 0; }
+  if (_tpScanZxingReader) {
+    try { _tpScanZxingReader.reset(); } catch (e) { /* already reset */ }
+    _tpScanZxingReader = null;
+  }
   if (_tpScanStream) {
     _tpScanStream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* already stopped */ } });
     _tpScanStream = null;
@@ -2558,7 +2590,8 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   _tpScanContinuous = !!continuous;
   _tpScanGetSummary = typeof getCartSummary === 'function' ? getCartSummary : null;
   _tpScanOnQuickAdd = typeof onQuickAdd === 'function' ? onQuickAdd : null;
-  const canCamera = typeof window.BarcodeDetector === 'function' && !!navigator.mediaDevices?.getUserMedia;
+  const hasNativeDetector = typeof window.BarcodeDetector === 'function';
+  const canCamera = !!navigator.mediaDevices?.getUserMedia;
   const wrap = document.createElement('div');
   wrap.id = 'tp-scan-overlay';
   wrap.className = 'tp-scan-overlay';
@@ -2606,36 +2639,52 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   if (!canCamera) { input.focus(); return; }
   const status = document.getElementById('tp-scan-status');
   try {
-    let formats = _TP_BARCODE_FORMATS;
-    try {
-      const supported = await window.BarcodeDetector.getSupportedFormats?.();
-      if (Array.isArray(supported) && supported.length) formats = _TP_BARCODE_FORMATS.filter(f => supported.includes(f));
-    } catch (e) { /* use defaults */ }
-    const detector = new window.BarcodeDetector({ formats: formats.length ? formats : _TP_BARCODE_FORMATS });
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     const video = document.getElementById('tp-scan-video');
     if (!video || !document.getElementById('tp-scan-overlay')) { stream.getTracks().forEach(t => t.stop()); return; }
     _tpScanStream = stream;
-    video.srcObject = stream;
-    await video.play().catch(() => {});
-    const tick = async () => {
-      _tpScanTimer = 0;
-      if (!_tpScanStream || !document.getElementById('tp-scan-video')) return;
-      if (!_tpScanPaused) {
-        try {
-          if (video.readyState >= 2) {
-            const found = await detector.detect(video);
-            const code = found?.find(r => r?.rawValue)?.rawValue;
-            if (code) {
-              await _barcodeDetected(code, false);
-              if (!_tpScanContinuous) return;
+    if (hasNativeDetector) {
+      let formats = _TP_BARCODE_FORMATS;
+      try {
+        const supported = await window.BarcodeDetector.getSupportedFormats?.();
+        if (Array.isArray(supported) && supported.length) formats = _TP_BARCODE_FORMATS.filter(f => supported.includes(f));
+      } catch (e) { /* use defaults */ }
+      const detector = new window.BarcodeDetector({ formats: formats.length ? formats : _TP_BARCODE_FORMATS });
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      const tick = async () => {
+        _tpScanTimer = 0;
+        if (!_tpScanStream || !document.getElementById('tp-scan-video')) return;
+        if (!_tpScanPaused) {
+          try {
+            if (video.readyState >= 2) {
+              const found = await detector.detect(video);
+              const code = found?.find(r => r?.rawValue)?.rawValue;
+              if (code) {
+                await _barcodeDetected(code, false);
+                if (!_tpScanContinuous) return;
+              }
             }
-          }
-        } catch (e) { /* next frame */ }
-      }
-      if (_tpScanStream) _tpScanTimer = setTimeout(tick, 250);
-    };
-    tick();
+          } catch (e) { /* next frame */ }
+        }
+        if (_tpScanStream) _tpScanTimer = setTimeout(tick, 250);
+      };
+      tick();
+    } else {
+      if (status) status.textContent = 'در حال آماده‌سازی اسکنر دوربین…';
+      const ZXing = await _loadZxingBarcodeLib();
+      if (!_tpScanStream || !document.getElementById('tp-scan-overlay')) return;
+      const reader = new ZXing.BrowserMultiFormatReader();
+      _tpScanZxingReader = reader;
+      if (status) status.textContent = continuous
+        ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…'
+        : 'دوربین را روی بارکد نگه دار…';
+      reader.decodeFromStream(stream, video, (result) => {
+        if (!result || _tpScanPaused || !_tpScanStream) return;
+        const code = typeof result.getText === 'function' ? result.getText() : String(result.text || '');
+        if (code) void _barcodeDetected(code, false);
+      });
+    }
   } catch (err) {
     _stopBarcodeCamera();
     document.querySelector('#tp-scan-overlay .tp-scan-view')?.remove();
@@ -12216,7 +12265,8 @@ const TEAM_ACCESS_SECTIONS = [
   {key:'suppliers', label:'تأمین و خدمات', icon:'📦', desc:'کالاها و خدمات، تامین‌کنندگان، خرید و بدهی'},
 ];
 const WORKSPACE_MODULES = [
-  { key: 'invoices', label: 'فاکتور', desc: 'ثبت فاکتور فروش چندقلمی', default: false },
+  // از ۱۴۰۵/۱۰/۰۴ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.invoices=false) همان می‌ماند.
+  { key: 'invoices', label: 'فاکتور', desc: 'ثبت فاکتور فروش چندقلمی', default: true },
   { key: 'todolist', label: 'فهرست کارها', desc: 'کارها، یادآوری‌ها و پیگیری روزانه', default: true },
   { key: 'dashboard', label: 'مدیریت مالی', desc: 'گزارش‌های مالی و خلاصه درآمد', default: true },
   // از ۱۴۰۵/۰۹/۱۰ پیش‌فرض روشن است؛ کسی که در تنظیمات خاموشش کرده (modules.suppliers=false) همان می‌ماند.
@@ -13618,15 +13668,20 @@ function familyBalanceHtml(balance) {
   if (balance < 0) return `<span class="amount balance-credit">${fmt(-balance)} ${_curShort()} اعتبار</span>`;
   return `<span class="amount amount-paid">تسویه</span>`;
 }
-function mstuStatusLine(balance) {
+function mstuStatusLine(balance, studentId = 0) {
   let color, label, amt = '';
   if (balance > 0)      { color = 'var(--red)';   label = 'بدهکار'; amt = fmt(balance) + (' '+_curLabel()+''); }
   else if (balance < 0) { color = 'var(--blue)';  label = 'طلبکار'; amt = fmt(-balance) + (' '+_curLabel()+''); }
   else                  { color = 'var(--green)'; label = 'تسویه'; }
+  const amtHtml = amt
+    ? (balance > 0 && studentId
+      ? `<button type="button" class="amt mstu-debt-pay-btn" onclick="_tpStuQuickReceipt(event,${Number(studentId)})" title="ثبت دریافت سریع">${amt} <span>· دریافت</span></button>`
+      : `<span class="amt">${amt}</span>`)
+    : '';
   return `<div class="mstu-status-line" style="color:${color}">
     <span class="dot" style="background:${color}"></span>
     <span>${label}</span>
-    ${amt ? `<span class="amt">${amt}</span>` : ''}
+    ${amtHtml}
   </div>`;
 }
 function statusHtml(balance, isSupplier) {
@@ -14079,9 +14134,9 @@ function updatePageTitle() {
     staff: 'پرسنل و همکاران',
     'my-page': 'صفحهٔ من',
     instructions: 'مرکز دانش',
-    todolist: 'فهرست کارها',
+    todolist: 'کارها',
     calendar: 'تقویم',
-    tutorial: 'راهنمای نرم‌افزار',
+    tutorial: 'راهنمای هوشمند',
     admin_panel: '👑 پنل مدیریت',
     dashboard: 'مدیریت مالی',
     transactions: 'تراکنش‌های مالی',
@@ -14653,7 +14708,67 @@ function _selectGoogleTranslateLanguage(lang) {
   combo.dispatchEvent(new Event('change'));
 }
 
+window._tpPageHistory = [];
+window._tpLastRoute = null;
+window._tpGoingBack = false;
+
+function _tpCurrentRouteState() {
+  return {
+    page: typeof currentPage !== 'undefined' ? currentPage : 'home',
+    paymentsTab: typeof _paymentsTab !== 'undefined' ? _paymentsTab : 'purchases',
+    studentsTab: typeof _studentsTab !== 'undefined' ? _studentsTab : 'sessions',
+    expensesTab: typeof _expensesMainTab !== 'undefined' ? _expensesMainTab : 'expenses',
+  };
+}
+function _tpRouteKey(st) {
+  if (!st) return '';
+  if (st.page === 'payments') return `payments:${st.paymentsTab}`;
+  if (st.page === 'students') return `students:${st.studentsTab}`;
+  if (st.page === 'expenses') return `expenses:${st.expensesTab}`;
+  return String(st.page || '');
+}
+function _tpUpdateBackBtn() {
+  const btn = document.getElementById('topbar-back-btn');
+  if (btn) btn.hidden = (typeof currentPage !== 'undefined' && currentPage === 'home') || !(Array.isArray(window._tpPageHistory) && window._tpPageHistory.length > 0);
+}
+function _tpRecordPageVisit() {
+  const cur = _tpCurrentRouteState();
+  const curKey = _tpRouteKey(cur);
+  if (window._tpGoingBack) {
+    window._tpGoingBack = false;
+    window._tpLastRoute = cur;
+    _tpUpdateBackBtn();
+    return;
+  }
+  const prev = window._tpLastRoute;
+  if (prev && _tpRouteKey(prev) !== curKey) {
+    const stack = window._tpPageHistory || (window._tpPageHistory = []);
+    if (!stack.length || _tpRouteKey(stack[stack.length - 1]) !== _tpRouteKey(prev)) {
+      stack.push(prev);
+      if (stack.length > 20) stack.shift();
+    }
+  }
+  window._tpLastRoute = cur;
+  _tpUpdateBackBtn();
+}
+function _tpGoBackPage() {
+  const stack = window._tpPageHistory || [];
+  if (!stack.length) { _tpUpdateBackBtn(); return; }
+  const prev = stack.pop();
+  window._tpGoingBack = true;
+  if (prev.page === 'payments' && typeof _paymentsTab !== 'undefined') _paymentsTab = prev.paymentsTab;
+  if (prev.page === 'students' && typeof _studentsTab !== 'undefined') _studentsTab = prev.studentsTab;
+  if (prev.page === 'expenses' && typeof _expensesMainTab !== 'undefined') _expensesMainTab = prev.expensesTab;
+  currentPage = prev.page;
+  try { location.hash = currentPage; } catch (e) {}
+  if (typeof updatePageTitle === 'function') updatePageTitle();
+  if (typeof setActiveMenu === 'function') setActiveMenu(currentPage);
+  _tpUpdateBackBtn();
+  renderPage();
+}
+
 async function renderPage() {
+  _tpRecordPageVisit();
   document.body.classList.toggle('knowledge-page', currentPage === 'instructions');
   document.body.classList.toggle('primary-mobile-page', ['goals','habits','todolist'].includes(currentPage));
   // Keep #sessions as a deep link without making the normal students route
@@ -15162,6 +15277,7 @@ function filterAccountStudents(students, search) {
     filtered = filtered.filter(s => s.balance > 0 && overdueIds.has(String(s.id)));
   }
   else if (stuChip === 'paid') filtered = filtered.filter(s => !_customerOwes(s) && !s.archived);
+  else if (stuChip === 'groups') filtered = filtered.filter(s => !!s.family_id);
   else if (stuChip && stuChip !== 'all') {
     const chipKey = _serviceMergeKey(stuChip);
     filtered = filtered.filter(s => uniqueDisplayPackages(s.packages || []).some(p => _serviceMergeKey(p.type_label) === chipKey));
@@ -15172,7 +15288,7 @@ function _studentActiveAdvancedFilters() {
   const t = _invoiceText;
   const hasLevelData = window._customerLevelData && _teamCanSeeFinanceAmounts();
   return [
-    stuChip && !['all', 'debt', 'overdue', 'paid'].includes(stuChip) ? stuChip : '',
+    stuChip && !['all', 'debt', 'overdue', 'paid', 'groups'].includes(stuChip) ? stuChip : '',
     stuCatFilter,
     hasLevelData && stuLevelFilter ? _customerLevelLabel(stuLevelFilter) : '',
     hasLevelData && stuQuietDays ? t(`${fa(stuQuietDays)} روز بی‌ارتباط`, `No contact ${stuQuietDays}+ days`) : '',
@@ -15181,7 +15297,7 @@ function _studentActiveAdvancedFilters() {
 // Says how many people are shown and why, with the way back next to it.
 function studentFilterSummaryHtml(students, filtered, advanced = _studentActiveAdvancedFilters()) {
   const t = _invoiceText;
-  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), paid: t('تسویه', 'Settled') };
+  const status = { debt: t('بدهکار', 'In debt'), overdue: t('عقب‌افتاده', 'Overdue'), paid: t('تسویه', 'Settled'), groups: t('گروه‌ها و پروژه‌ها', 'Groups & projects') };
   const active = [Object.hasOwn(status, stuChip) ? status[stuChip] : '', ...advanced].filter(Boolean);
   if (!active.length) return '';
   const followup = !isCustomerAccountTab() && filtered.length && _canCreateFollowups()
@@ -15204,6 +15320,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
   const debtorCount = students.filter(_customerOwes).length;
   const overdueIds = _accountOverdueStudentIds();
   const overdueCount = students.filter(s => s.balance > 0 && overdueIds.has(String(s.id))).length;
+  const groupCount = students.filter(s => !!s.family_id).length;
   const openFollowups = accountBalanceView ? 0 : _myOpenCustomerFollowupsCount(students);
   const advancedFilters = studentLevelChipsHtml(students) + studentCategoryChipsHtml(students) + (topTypes.length ?
     `<div class="chip-bar stu-cat-chips" aria-label="فیلتر خدمت یا پکیج">
@@ -15217,6 +15334,7 @@ function studentAccountChipBarHtml(students, filtered = students, accountBalance
           <button class="chip ${stuChip==='debt'?'active':''}" onclick="setStuChip('debt')">🔴 بدهکار${debtorCount ? ` <span class="chip-count">${fa(debtorCount)}</span>` : ''}</button>
           ${overdueCount > 0 || stuChip === 'overdue' ? `<button class="chip ${stuChip==='overdue'?'active':''}" onclick="setStuChip('overdue')">⏰ عقب‌افتاده <span class="chip-count">${fa(overdueCount)}</span></button>` : ''}
           <button class="chip ${stuChip==='paid'?'active':''}" onclick="setStuChip('paid')">🟢 تسویه</button>
+          ${groupCount > 0 || stuChip === 'groups' ? `<button class="chip ${stuChip==='groups'?'active':''}" onclick="setStuChip('groups')">👥 گروه‌ها <span class="chip-count">${fa(groupCount)}</span></button>` : ''}
         </div>
         <div class="stu-filter-controls">
           ${sort}
@@ -15276,7 +15394,8 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
                 <div class="row-menu-item" onclick="openCustomerMessageModal(${s.id})">💬 ارسال پیام</div>
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
-                <div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>
+                ${accountBalanceView ? `<div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>` : ''}
+                ${s.family_id ? `<div class="row-menu-item" onclick="_tpStopEvt(event);openFamilySummaryStatement(${Number(s.family_id)})">📂 پروژه‌ها و صورتحساب تجمیعی</div>` : `<div class="row-menu-item" onclick="_tpStopEvt(event);openQuickNewFamilyProject(0,${Number(s.id)})">📂 + پروژه / زیرحساب</div>`}
                 ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
                 <div class="row-menu-divider"></div>
@@ -15304,7 +15423,7 @@ function studentAccountNameCellHtml(s, i) {
             <div>
               <div style="font-weight:500">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
               ${studentAccountMetaHtml(s)}
-              ${fam ? `<div class="name-cell-sub"><span class="family-badge">👨‍👩‍👧 ${escapeHtml(fam.name)}</span></div>` : ''}
+              ${fam ? `<div class="name-cell-sub"><button type="button" class="family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})" title="صورتحساب تجمیعی پروژه‌ها">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)}` : ''}</button></div>` : ''}
             </div>
           </div>`;
 }
@@ -15360,11 +15479,11 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
             <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
             ${studentAccountMetaHtml(s)}
             ${accountBalanceView ? '' : customerFollowupSummary(s)}
-            ${fam ? `<div class="mstu-family">👨‍👩‍👧 ${escapeHtml(fam.name)}</div>` : ''}
+            ${fam ? `<button type="button" class="mstu-family family-badge is-clickable" onclick="_tpStopEvt(event);openFamilySummaryStatement(${fam.id})">👥 ${escapeHtml(fam.name)}${fam.members?.length > 1 ? ` · ${fa(fam.members.length)} پروژه` : ''}</button>` : ''}
           </div>
           ${studentAccountRowMenuHtml(s, menuId, accountBalanceView, canAddSession)}
         </div>
-        ${financeReady ? (accountBalanceView ? `<div class="mstu-balance-wrap">${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}</div>` : `${mstuStatusLine(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}`) : '<div class="mstu-status"><span>مانده حساب: —</span></div>'}
+        ${financeReady ? (accountBalanceView ? `<div class="mstu-balance-wrap">${studentAccountBalanceHtml(s.balance)}${fxBooksHtml(s.fxBooks, 'balance')}</div>` : `${mstuStatusLine(s.balance, s.id)}${fxBooksHtml(s.fxBooks, 'balance')}`) : '<div class="mstu-status"><span>مانده حساب: —</span></div>'}
         <div class="mstu-pkgs">
           ${financeReady ? pkgTagsHtml(s.packages, { variant: 'line', emptyHtml: `<span style="color:var(--text3);font-size:11px">${_tpShopTerms() ? 'بدون خرید' : 'بدون پکیج'}</span>` }) : '<span style="color:var(--text3);font-size:11px">—</span>'}
         </div>
@@ -16145,16 +16264,28 @@ async function openStudentDetail(id) {
   if (fam) {
     familySection = `
     <div class="detail-section">
-      <h3>👨‍👩‍👧 حساب مشترک: ${escapeHtml(fam.name)}</h3>
+      <div class="stu-fam-head">
+        <h3>👥 گروه / پروژه‌های مشترک: ${escapeHtml(fam.name)}</h3>
+        <div class="stu-fam-btns">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openFamilySummaryStatement(${fam.id})">📊 صورتحساب تجمیعی</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openQuickNewFamilyProject(${fam.id}, ${Number(id)})">+ پروژه جدید</button>
+        </div>
+      </div>
       ${fam.members.map(m => `
         <div class="detail-row">
-          <span class="detail-key">${escapeHtml(m.name)} ${escapeHtml(m.lname)}${m.id===s.id?' (این فرد)':''}</span>
+          <span class="detail-key">${escapeHtml(m.name)} ${escapeHtml(m.lname)}${m.id===s.id?' (همین پرونده)':''}</span>
           <span class="detail-val">${balanceHtml(m.balance)}</span>
         </div>`).join('')}
       <div class="detail-row" style="border-top:1px solid var(--border2);margin-top:4px">
-        <span class="detail-key" style="font-weight:700">مانده مشترک خانواده</span>
+        <span class="detail-key" style="font-weight:700">مانده کل همه پروژه‌ها / زیرحساب‌ها</span>
         <span class="detail-val" style="font-weight:700">${familyBalanceHtml(fam.totalBalance)}</span>
       </div>
+    </div>`;
+  } else {
+    familySection = `
+    <div class="detail-section stu-fam-empty-bar">
+      <span>اگر این مشتری چند پروژه با حساب جدا دارد، زیرحساب بسازید تا جمع کل بدهی‌اش خودکار حساب شود:</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openQuickNewFamilyProject(0, ${Number(id)})">+ افزودن پروژه / زیرحساب</button>
     </div>`;
   }
 
@@ -16175,6 +16306,7 @@ async function openStudentDetail(id) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">💳 ثبت پرداخت</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">📂 ${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
     </div>
     <div id="student-glance"></div>
     ${studentPinnedNoteHtml(s)}
@@ -16468,9 +16600,13 @@ function newPurchaseServicePickerHtml(preset = {}) {
           ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
           ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
         </label>
-        <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+        <div class="np-qty-stepper">
+          <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
+          <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+          <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
+        </div>
         <div class="np-svc-amount-wrap">
-          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${on ? (price || '') : (catalogPrice || '')}" data-auto-price="${catalogPrice || 0}" onfocus="onNewPurchaseServiceField(this)" oninput="onNewPurchaseServiceField(this)">
+          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
         </div>
         <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
       </div>`;
@@ -16530,7 +16666,8 @@ function collectNewPurchaseServices() {
     .filter(row => row.querySelector('.np-svc-cb')?.checked)
     .map(row => {
       const quantity = _packageQuantity({ quantity: row.querySelector('.np-svc-qty')?.value });
-      const unit_price = +(row.querySelector('.np-svc-amount')?.value || 0);
+      const rawAmt = row.querySelector('.np-svc-amount')?.value || '';
+      const unit_price = Number(enDigits(String(rawAmt)).replace(/[^\d.]/g, '')) || 0;
       const currency = _moneyCurrency(row.querySelector('.np-svc-currency')?.value);
       return {
         type_id: +row.dataset.typeId,
@@ -16560,9 +16697,9 @@ function setNewPurchaseServiceChecked(typeId, checked, amount) {
       const catalogPrice = packageTypeDefaultPrice(typeId, tier);
       const next = Number(amount) > 0 ? Number(amount) : catalogPrice;
       const prevAuto = Number(amt.dataset.autoPrice || 0);
-      const current = Number(amt.value || 0);
+      const current = Number(enDigits(String(amt.value || '')).replace(/[^\d.]/g, '')) || 0;
       if (Number(amount) > 0 || !current || current === prevAuto) {
-        amt.value = next || '';
+        amt.value = next ? fmt(next) : '';
         amt.dataset.autoPrice = String(Number(amount) > 0 ? next : catalogPrice || 0);
       }
     }
@@ -16574,6 +16711,28 @@ function onNewPurchaseServiceToggle(checkbox) {
   if (!row) return;
   setNewPurchaseServiceChecked(row.dataset.typeId, checkbox.checked);
   updateNewPurchaseSummary();
+}
+
+function _stepNewPurchaseQty(btn, delta) {
+  const row = btn?.closest('.np-svc-row');
+  const input = row?.querySelector('.np-svc-qty');
+  if (!row || !input) return;
+  const cur = Math.max(1, Number(enDigits(String(input.value || '1')).replace(/[^\d.]/g, '')) || 1);
+  const next = Math.max(1, cur + delta);
+  input.value = String(next);
+  onNewPurchaseServiceField(input);
+}
+
+function _onNewPurchaseInputFocus(el) {
+  onNewPurchaseServiceField(el);
+  if (el?.classList?.contains('np-svc-qty')) {
+    try { el.select(); } catch { /* ignore */ }
+  }
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    setTimeout(() => {
+      try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* ignore */ }
+    }, 280);
+  }
 }
 
 function onNewPurchaseServiceField(el) {
@@ -16682,16 +16841,23 @@ function scanNewPurchaseBarcode() {
       const list = document.getElementById('np-svc-list');
       if (list && !list.querySelector(`.np-svc-row[data-type-id="${created.id}"]`)) {
         const div = document.createElement('div');
-        div.innerHTML = `<div class="np-svc-row is-checked" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-kind="product">
-          <label class="np-svc-check">
-            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(${created.id})">
-            <span class="np-svc-dot" style="background:${created.color || '#7c5cfc'}"></span>
-            <span class="np-svc-name">📦 ${escapeHtml(created.label)}</span>
+        div.innerHTML = `<div class="np-svc-row is-on" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-kind="product">
+          <label class="pkg-check checked">
+            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(this)">
+            <span class="color-dot" style="background:${escapeHtml(created.color || '#7c6af7')}"></span>
+            <span class="np-kind-ic" title="کالا">📦</span>
+            <span class="np-svc-name">${escapeHtml(created.label)}</span>
             ${created.sku ? `<span class="np-svc-sku">${escapeHtml(created.sku)}</span>` : ''}
           </label>
-          <input class="form-input np-svc-qty" type="number" min="1" step="1" value="1" oninput="updateNewPurchaseSummary()">
-          <input class="form-input amount-input np-svc-price" type="text" inputmode="decimal" data-num value="${price || ''}" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
-          <select class="form-select np-svc-cur" onchange="updateNewPurchaseSummary()">${currencyOptions(cur)}</select>
+          <div class="np-qty-stepper">
+            <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
+            <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="1" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+            <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
+          </div>
+          <div class="np-svc-amount-wrap">
+            <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" title="قیمت واحد" value="${Number(price) > 0 ? fmt(Number(price)) : ''}" data-auto-price="${Number(price) || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+          </div>
+          <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(cur)}</select>
         </div>`;
         list.prepend(div.firstElementChild);
       } else {
@@ -16772,6 +16938,11 @@ function _syncNewPurchaseProductMode(allProducts, state = null) {
   }
 }
 
+function _removeNewPurchaseCartItem(typeId) {
+  setNewPurchaseServiceChecked(typeId, false);
+  updateNewPurchaseSummary();
+}
+
 function updateNewPurchaseSummary() {
   const el = document.getElementById('np-cart-summary');
   if (!el) return;
@@ -16779,20 +16950,34 @@ function updateNewPurchaseSummary() {
   const state = newPurchaseCartState();
   const allProducts = state.count > 0 && state.lines.every(l => l.kind === 'product');
   const allServices = state.count > 0 && state.lines.every(l => l.kind === 'service');
+  const mainTotal = state.byCur.get(state.payCurrency) || 0;
   if (!state.count) {
     el.innerHTML = '<span style="color:var(--text3)">هنوز کالا یا خدمتی انتخاب نشده</span>';
   } else {
     const unitWord = allProducts ? 'کالا' : (allServices ? 'خدمت' : 'قلم');
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
-    const mainTotal = state.byCur.get(state.payCurrency) || 0;
+    const chipsHtml = `<div class="np-cart-chips">${state.lines.map(line => {
+      const q = _packageQuantity(line);
+      const rmBtn = line.type_id ? `<button type="button" class="np-cart-chip-x" aria-label="حذف" onclick="_removeNewPurchaseCartItem(${Number(line.type_id)})">×</button>` : '';
+      return `<span class="np-cart-chip"><span>${escapeHtml(line.label || 'قلم جدید')}</span>${q > 1 ? `<b>×${fa(q)}</b>` : ''}${rmBtn}</span>`;
+    }).join('')}</div>`;
     const wordsText = mainTotal > 0 && typeof _numToPersianWords === 'function' && (typeof _getAppLanguage !== 'function' || _getAppLanguage() !== 'en')
       ? `<span class="np-cart-words">${escapeHtml(_numToPersianWords(Math.round(mainTotal)))} ${escapeHtml(state.payCurrency)}</span>` : '';
-    el.innerHTML = `<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>${wordsText}`;
+    el.innerHTML = `${chipsHtml}<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>${wordsText}`;
   }
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
   const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
-  if (btn) btn.textContent = state.units > 1 ? `ثبت ${fa(state.units)} فروش` : 'ثبت فروش';
+  if (btn) {
+    if (state.count > 0 && mainTotal > 0) {
+      const curShort = state.payCurrency === 'تومان' ? 'ت' : state.payCurrency;
+      btn.textContent = `ثبت فروش · ${fmt(mainTotal)} ${curShort}`;
+    } else if (state.count > 1) {
+      btn.textContent = `ثبت فروش (${fa(state.count)} قلم)`;
+    } else {
+      btn.textContent = 'ثبت فروش';
+    }
+  }
   refreshNewPurchaseStaffOptions();
 }
 
@@ -16931,6 +17116,16 @@ function _npFillFullPayment(silent = false) {
     window._npAutoPayFull = true;
     updateNewPurchaseSummary();
   }
+}
+
+// دکمه‌ها و کادرها فقط «نام تابع(…)» را اجرا می‌کنند (tp-inline-bind.js)؛ کد مستقیم در onclick بی‌صدا کار نمی‌کند.
+function _onNewPurchasePaidInput() {
+  window._npAutoPayFull = false; // مبلغی که کاربر نوشته با «تسویه کامل» عوض نشود
+  updateNewPurchaseSummary();
+}
+
+function _markNewPurchaseAdvToggled(summary) {
+  if (summary?.parentElement) summary.parentElement.dataset.userToggled = '1';
 }
 
 function _npSelectStudent(id) {
@@ -17132,7 +17327,7 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="form-group full np-pay-now">
         <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت)</label>
         <div class="np-pay-now-row">
-          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="window._npAutoPayFull=false;updateNewPurchaseSummary()">
+          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="_onNewPurchasePaidInput()">
           <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
           <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
         </div>
@@ -17144,8 +17339,8 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="form-group" id="np-due-wrap">
         ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
       </div>
-      <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''} ontoggle="this.dataset.userToggled='1'">
-        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
+      <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''}>
+        <summary class="np-adv-summary" onclick="_markNewPurchaseAdvToggled(this)">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
         <div class="form-grid np-adv-grid">
           <div class="form-group">
             <label class="form-label">مجری / فروشنده</label>
@@ -17248,6 +17443,59 @@ function _saleInvoicePrefill(services) {
   };
 }
 
+function _captureNewPurchaseSnapshot(services = []) {
+  const val = id => document.getElementById(id)?.value || '';
+  return {
+    studentId: Number(val('np-student-id')) || null,
+    date: readCalendarDateField('np-date'),
+    dueDate: readCalendarDateField('np-payment-due'),
+    payCurrency: val('np-pay-currency') || _mainCurrency(),
+    paid: Number(enDigits(val('np-current')).replace(/[,٬]/g, '')) || 0,
+    initial: Number(enDigits(val('np-initial')).replace(/[,٬]/g, '')) || 0,
+    repeat: Number(val('np-repeat')) || 0,
+    staffId: val('np-staff') || '',
+    note: val('np-note'),
+    publicNote: val('np-public-note'),
+    services: (services || []).map(row => ({
+      type_id: row.type_id,
+      quantity: row.quantity || 1,
+      unit_price: row.unit_price,
+      currency: row.currency,
+    })),
+  };
+}
+
+async function _restoreNewPurchaseSnapshot(snap) {
+  if (!snap) return openNewPurchase();
+  await openNewPurchase(null, 0, {
+    date: snap.date,
+    payment_due_date: snap.dueDate,
+    currency: snap.payCurrency,
+    current: snap.paid,
+    initial: snap.initial,
+    repeat: snap.repeat,
+    staff_id: snap.staffId,
+    note: snap.note,
+  });
+  if (snap.studentId && typeof _npSelectStudent === 'function') {
+    _npSelectStudent(snap.studentId);
+  }
+  const pubEl = document.getElementById('np-public-note');
+  if (pubEl && snap.publicNote) pubEl.value = snap.publicNote;
+  for (const svc of snap.services || []) {
+    const rowEl = document.querySelector(`.np-svc-row[data-type-id="${String(svc.type_id)}"]`);
+    if (!rowEl) continue;
+    setNewPurchaseServiceChecked(svc.type_id, true, svc.unit_price);
+    const qtyEl = rowEl.querySelector('.np-svc-qty');
+    if (qtyEl && svc.quantity != null) qtyEl.value = String(svc.quantity);
+    const priceEl = rowEl.querySelector('.np-svc-amount');
+    if (priceEl && !(Number(svc.unit_price) > 0)) priceEl.value = '';
+    const curEl = rowEl.querySelector('.np-svc-currency');
+    if (curEl && svc.currency) curEl.value = svc.currency;
+  }
+  if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
+}
+
 async function openInvoiceFromSale() {
   if (window._savingNewPurchase || !_moduleEnabled('invoices') || !_teamPerm('payments')) return;
   const t = _invoiceText;
@@ -17256,7 +17504,11 @@ async function openInvoiceFromSale() {
     const { lines, payCurrency, paid, initial } = newPurchaseCartState();
     const studentId = Number(document.getElementById('np-student-id')?.value) || '';
     if (!lines.length) {
-      if (studentId) return await openInvoiceForm('', false, false, studentId);
+      if (studentId) {
+        const snap = _captureNewPurchaseSnapshot([]);
+        window._tpPendingModalBack = { label: 'بازگشت به ثبت فروش', fn: () => _restoreNewPurchaseSnapshot(snap) };
+        return await openInvoiceForm('', false, false, studentId);
+      }
       return showToast(t('اول مشتری یا دست‌کم یک قلم را انتخاب کن', 'Select a customer or at least one item first'), 'info');
     }
     const currencies = new Set(lines.map(row => _moneyCurrency(row.currency)));
@@ -17277,6 +17529,8 @@ async function openInvoiceFromSale() {
     if (extra && !services.some(row => String(row.type_id) === String(extra.type_id))) services.push(extra);
     if (!services.length) return;
     const prefill = _saleInvoicePrefill(services);
+    const snap = _captureNewPurchaseSnapshot(services);
+    window._tpPendingModalBack = { label: 'بازگشت به ثبت فروش', fn: () => _restoreNewPurchaseSnapshot(snap) };
     await openInvoiceForm('', false, false, prefill.student_id, prefill);
   } finally {
     window._savingNewPurchase = false;
@@ -19678,6 +19932,7 @@ async function saveSessionGeneral() {
   // From the dashboard stay on the dashboard (re-render it so the new
   // session shows up); everywhere else keep the old sessions-page behavior.
   if (currentPage === 'home') { await renderHome(); return; }
+  if (currentPage === 'tutorial') { await renderPage(); return; }
   await renderSessions();
 }
 
@@ -21535,12 +21790,15 @@ async function renderSettings() {
   <div class="settings-pane ${_settingsActiveTab==='personal'?'active':''}" id="pane-personal">
     <div class="detail-section">
       <h3>🎨 ظاهر</h3>
-      <div class="theme-toggle" style="padding:2px 0">
-        <span id="theme-label">حالت تیره</span>
-        <div class="toggle-wrap" onclick="toggleTheme()">
-          <div class="toggle-btn" id="theme-btn"><div class="toggle-thumb"></div></div>
+      <div class="theme-toggle" style="padding:2px 0;flex-wrap:wrap;gap:10px">
+        <span id="theme-label">خودکار (سیستم)</span>
+        <div class="tp-theme-seg" role="radiogroup" aria-label="حالت پوسته">
+          <button type="button" class="tp-theme-seg-btn" data-theme-mode="system" onclick="setThemeMode('system')" role="radio" aria-checked="false">💻 سیستم</button>
+          <button type="button" class="tp-theme-seg-btn" data-theme-mode="light" onclick="setThemeMode('light')" role="radio" aria-checked="false">☀️ روشن</button>
+          <button type="button" class="tp-theme-seg-btn" data-theme-mode="dark" onclick="setThemeMode('dark')" role="radio" aria-checked="false">🌙 تیره</button>
         </div>
       </div>
+      <p id="theme-mode-hint" class="tp-theme-hint"></p>
     </div>
 
     <div class="detail-section" id="bn-nav-settings">
@@ -21598,11 +21856,41 @@ async function renderSettings() {
 }
 
 function _syncThemeToggleUI() {
+  const mode = typeof getThemeMode === 'function' ? getThemeMode() : (isDark ? 'dark' : 'light');
+  const labelText = mode === 'system' ? 'خودکار (سیستم)' : (mode === 'light' ? 'حالت روشن' : 'حالت تیره');
   const btn = document.getElementById('theme-btn');
+  if (btn) btn.classList.toggle('on', isDark);
   const lbl = document.getElementById('theme-label');
-  if (!btn) return;
-  btn.classList.toggle('on', isDark);
-  if (lbl) lbl.textContent = isDark ? 'حالت تیره' : 'حالت روشن';
+  if (lbl) lbl.textContent = labelText;
+  const hint = document.getElementById('theme-mode-hint');
+  if (hint) {
+    hint.textContent = mode === 'system'
+      ? `هماهنگ با تنظیم دستگاه شما (الان ${isDark ? 'تیره' : 'روشن'})`
+      : '';
+  }
+  if (typeof document.querySelectorAll === 'function') {
+    document.querySelectorAll('.tp-theme-seg-btn[data-theme-mode]').forEach(el => {
+      const active = el.getAttribute('data-theme-mode') === mode;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+  const themeSvg = mode === 'system'
+    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" stroke="none"/></svg>'
+    : mode === 'light'
+      ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>'
+      : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
+  const tip = `پوسته: ${labelText} — کلیک برای تغییر`;
+  for (const [btnId, iconId] of [['topbar-theme-btn', 'topbar-theme-icon'], ['sidebar-theme-btn', 'sidebar-theme-icon']]) {
+    const b = document.getElementById(btnId);
+    const ic = document.getElementById(iconId);
+    if (b) {
+      b.setAttribute('data-mode', mode);
+      b.setAttribute('title', tip);
+      b.setAttribute('aria-label', tip);
+    }
+    if (ic) ic.innerHTML = themeSvg;
+  }
 }
 
 function initPkgTypesDragDrop() {
@@ -21918,14 +22206,14 @@ async function loadAutoMessageSettingsCard() {
       </div>
 
       <label class="crm-log-check am-master-toggle">
-        <input type="checkbox" id="am-enabled" ${cfg.enabled ? 'checked' : ''}>
+        <input type="checkbox" id="am-enabled" ${cfg.enabled ? 'checked' : ''} onchange="_syncAmCardsState()">
         <strong>فعال‌سازی ارسال خودکار پیام به مشتریان</strong>
       </label>
 
-      <div class="am-event-grid">
+      <div class="am-event-grid${cfg.enabled ? '' : ' is-disabled'}" id="am-event-grid">
         <div class="am-event-card">
           <label class="crm-log-check">
-            <input type="checkbox" id="am-purchase-on" ${cfg.on_purchase_enabled ? 'checked' : ''}>
+            <input type="checkbox" id="am-purchase-on" ${cfg.on_purchase_enabled ? 'checked' : ''} onchange="_onAmEventToggle(this)">
             <strong>🛒 بعد از ثبت خرید</strong>
           </label>
           <div class="form-grid" style="margin-top:8px">
@@ -21947,7 +22235,7 @@ async function loadAutoMessageSettingsCard() {
 
         <div class="am-event-card">
           <label class="crm-log-check">
-            <input type="checkbox" id="am-payment-on" ${cfg.on_payment_enabled ? 'checked' : ''}>
+            <input type="checkbox" id="am-payment-on" ${cfg.on_payment_enabled ? 'checked' : ''} onchange="_onAmEventToggle(this)">
             <strong>💰 بعد از ثبت دریافت</strong>
           </label>
           <div class="form-grid" style="margin-top:8px">
@@ -21982,6 +22270,20 @@ async function loadAutoMessageSettingsCard() {
     _updateAmSmsCounter('payment');
   } catch {
     box.innerHTML = '<div style="font-size:12px;color:var(--text3)">خطا در دریافت تنظیمات پیام خودکار.</div>';
+  }
+}
+
+function _syncAmCardsState() {
+  const on = !!document.getElementById('am-enabled')?.checked;
+  document.getElementById('am-event-grid')?.classList.toggle('is-disabled', !on);
+}
+function _onAmEventToggle(cb) {
+  if (cb?.checked) {
+    const master = document.getElementById('am-enabled');
+    if (master && !master.checked) {
+      master.checked = true;
+      _syncAmCardsState();
+    }
   }
 }
 
@@ -23881,6 +24183,10 @@ async function _exportReceiptCardImage(meta, showBalance, mode = 'copy') {
   return true;
 }
 
+function _crmConfirmSend() {
+  if (typeof window._crmConfirmSendActive === 'function') window._crmConfirmSendActive();
+}
+
 function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', opts = {}) {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
@@ -23949,15 +24255,24 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
       ${balanceCheckHtml}
       <label class="crm-log-check"><input type="checkbox" id="crm-msg-log" checked> ثبت خودکار این پیام در «سوابق ارتباط» این شخص</label>
       ${receiptCardBarHtml}
-      <div class="crm-send-grid">
-        <button type="button" class="btn btn-primary btn-sm crm-send-wa" data-crm-send="wa">🟢 ارسال در واتساپ</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="tg">✈️ تلگرام</button>
-        <button type="button" class="btn btn-ghost btn-sm crm-send-eitaa" data-crm-send="eitaa">🟠 ایتا</button>
-        <button type="button" class="btn btn-ghost btn-sm crm-send-bale" data-crm-send="bale">🔵 بله</button>
-        <button type="button" class="btn btn-ghost btn-sm${isMobile ? '' : ' is-desktop-muted'}" data-crm-send="sms">${isMobile ? '💬 پیامک گوشی' : '💬 پیامک (موبایل)'}</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-crm-send="copy">📋 کپی متن</button>
+      <div class="form-group">
+        <label class="form-label">روش ارسال</label>
+        <div class="crm-channel-bar" id="crm-channel-bar">
+          <button type="button" class="crm-ch-pill active" data-crm-pick="sms">💬 پیامک</button>
+          <button type="button" class="crm-ch-pill" data-crm-pick="bale">🔵 بله</button>
+          <select class="form-select crm-ch-select" id="crm-ch-other" aria-label="سایر روش‌های ارسال">
+            <option value="">سایر روش‌ها ▾</option>
+            <option value="wa">🟢 واتساپ</option>
+            <option value="tg">✈️ تلگرام</option>
+            <option value="eitaa">🟠 ایتا</option>
+            <option value="copy">📋 کپی متن</option>
+          </select>
+        </div>
       </div>
-    </div>`, [{ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' }]);
+    </div>`, [
+    { label: '✓ تأیید و ارسال (پیامک)', cls: 'btn-primary crm-confirm-send-btn', action: '_crmConfirmSend()' },
+    { label: 'انصراف', cls: 'btn-ghost np-cancel-btn', action: 'closeModal()' },
+  ]);
 
   const root = document.getElementById('crm-msg-root');
   if (!root) return;
@@ -23969,8 +24284,35 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
   const barEl = document.getElementById('crm-tpl-bar');
   const newBox = document.getElementById('crm-new-tpl-box');
   const titleEl = document.getElementById('crm-new-tpl-title');
+  const otherSel = document.getElementById('crm-ch-other');
+  const confirmBtn = document.querySelector('.crm-confirm-send-btn');
   let activeTplId = hasPreset ? '__preset__' : (initialTpl?.id || '');
+  let selectedChannel = 'sms';
   let lastLoggedMsg = '';
+
+  const CHANNEL_META = {
+    sms:   { label: 'پیامک', btn: '✓ تأیید و ارسال (پیامک)' },
+    bale:  { label: 'بله', btn: '✓ تأیید و ارسال (بله)' },
+    wa:    { label: 'واتساپ', btn: '✓ تأیید و ارسال (واتساپ)' },
+    tg:    { label: 'تلگرام', btn: '✓ تأیید و ارسال (تلگرام)' },
+    eitaa: { label: 'ایتا', btn: '✓ تأیید و ارسال (ایتا)' },
+    copy:  { label: 'کپی متن', btn: '✓ کپی متن و بستن' },
+  };
+
+  const setSelectedChannel = ch => {
+    selectedChannel = CHANNEL_META[ch] ? ch : 'sms';
+    root.querySelectorAll('[data-crm-pick]').forEach(b => b.classList.toggle('active', b.dataset.crmPick === selectedChannel));
+    if (otherSel) {
+      const isOther = !['sms', 'bale'].includes(selectedChannel);
+      otherSel.value = isOther ? selectedChannel : '';
+      otherSel.classList.toggle('is-active', isOther);
+    }
+    if (confirmBtn) confirmBtn.textContent = CHANNEL_META[selectedChannel].btn;
+  };
+  setSelectedChannel('sms');
+  otherSel?.addEventListener('change', () => {
+    if (otherSel.value) setSelectedChannel(otherSel.value);
+  });
 
   const markActive = tplId => {
     activeTplId = tplId;
@@ -24025,7 +24367,52 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
     return true;
   };
 
+  const executeSelectedSend = () => {
+    const rawMsg = (textEl.value || '').trim();
+    if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
+    const msg = _crmRenderMessageTemplate(rawMsg, vars);
+    if (msg !== rawMsg) textEl.value = msg;
+    maybeSavePhoneToStudent();
+    const ch = selectedChannel;
+    const phones = _crmNormalizePhoneForLinks(phoneEl.value);
+    const label = CHANNEL_META[ch]?.label || 'پیامک';
+    if (ch === 'wa') {
+      const url = phones.wa
+        ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (ch === 'sms') {
+      const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
+      location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
+    } else if (ch === 'tg') {
+      window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    } else if (ch === 'eitaa') {
+      copyToClipboard(msg, 'متن کپی شد؛ در ایتا جای‌گذاری کنید ✓');
+      const url = isMobile
+        ? `https://eitaa.com/share/url?url=&text=${encodeURIComponent(msg)}`
+        : 'https://web.eitaa.com/';
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else if (ch === 'bale') {
+      copyToClipboard(msg, 'متن کپی شد؛ در بله جای‌گذاری کنید ✓');
+      window.open('https://web.bale.ai/', '_blank', 'noopener,noreferrer');
+    } else {
+      copyToClipboard(msg, 'متن پیام کپی شد ✓');
+    }
+    const logged = maybeLogOnce(label, msg);
+    if (logged && !['copy', 'eitaa', 'bale'].includes(ch)) {
+      showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
+    }
+    window._crmConfirmSendActive = null;
+    closeModal();
+  };
+  window._crmConfirmSendActive = executeSelectedSend;
+
   root.addEventListener('click', async ev => {
+    const pickBtn = ev.target.closest('[data-crm-pick]');
+    if (pickBtn) {
+      setSelectedChannel(pickBtn.dataset.crmPick);
+      return;
+    }
     if (ev.target.closest('[data-crm-toggle-tpls]')) {
       otherTplsOpen = !otherTplsOpen;
       barEl.innerHTML = tplChipsHtml();
@@ -24095,49 +24482,6 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
         maybeLogOnce('تصویر رسید', _crmRenderMessageTemplate((textEl.value || '').trim(), vars));
       }
       return;
-    }
-    const sendBtn = ev.target.closest('[data-crm-send]');
-    if (sendBtn) {
-      const rawMsg = (textEl.value || '').trim();
-      if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
-      const msg = _crmRenderMessageTemplate(rawMsg, vars);
-      if (msg !== rawMsg) textEl.value = msg;
-      maybeSavePhoneToStudent();
-      const ch = sendBtn.dataset.crmSend;
-      const phones = _crmNormalizePhoneForLinks(phoneEl.value);
-      let label = 'کپی متن';
-      if (ch === 'wa') {
-        label = 'واتساپ';
-        const url = phones.wa
-          ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
-          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } else if (ch === 'sms') {
-        label = 'پیامک';
-        const sep = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? '&' : '?';
-        location.href = `sms:${phones.sms}${sep}body=${encodeURIComponent(msg)}`;
-      } else if (ch === 'tg') {
-        label = 'تلگرام';
-        window.open(`https://t.me/share/url?url=&text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
-      } else if (ch === 'eitaa') {
-        label = 'ایتا';
-        copyToClipboard(msg, 'متن کپی شد؛ در ایتا جای‌گذاری کنید ✓');
-        const url = isMobile
-          ? `https://eitaa.com/share/url?url=&text=${encodeURIComponent(msg)}`
-          : 'https://web.eitaa.com/';
-        window.open(url, '_blank', 'noopener,noreferrer');
-      } else if (ch === 'bale') {
-        label = 'بله';
-        copyToClipboard(msg, 'متن کپی شد؛ در بله جای‌گذاری کنید ✓');
-        window.open('https://web.bale.ai/', '_blank', 'noopener,noreferrer');
-      } else {
-        copyToClipboard(msg, 'متن پیام کپی شد ✓');
-      }
-      sendBtn.classList.add('is-sent');
-      const logged = maybeLogOnce(label, msg);
-      if (logged && !['copy', 'eitaa', 'bale'].includes(ch)) {
-        showToast(`در سوابق ارتباط ثبت شد (${label}) ✓`, 'success');
-      }
     }
   });
 }
@@ -27926,6 +28270,18 @@ function _tpOncePerForm(save) {
   };
 }
 
+window._tpModalBackStack = [];
+window._tpPendingModalBack = null;
+
+async function _tpModalGoBack() {
+  const stack = window._tpModalBackStack || [];
+  if (!stack.length) { closeModal(); return; }
+  const entry = stack.pop();
+  if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
+  if (typeof entry?.fn === 'function') await entry.fn();
+  else closeModal();
+}
+
 function openModal(title, body, actions = [], opts = {}) {
   closeDatePicker();
   // بستن کیبورد iOS اگه از قبل یه input/textarea دیگه فوکوس داشت
@@ -27933,6 +28289,16 @@ function openModal(title, body, actions = [], opts = {}) {
     document.activeElement.blur();
   }
   _lockModalPageScroll();
+  const pendingBack = opts.onBack ? { label: opts.backLabel || 'بازگشت', fn: opts.onBack } : window._tpPendingModalBack;
+  window._tpPendingModalBack = null;
+  if (pendingBack && typeof pendingBack.fn === 'function') {
+    window._tpModalBackStack = window._tpModalBackStack || [];
+    window._tpModalBackStack.push(pendingBack);
+  } else if (!opts.keepBackStack) {
+    window._tpModalBackStack = [];
+  }
+  const backEntry = (window._tpModalBackStack && window._tpModalBackStack.length)
+    ? window._tpModalBackStack[window._tpModalBackStack.length - 1] : null;
   // پنجره‌ای که از راهنمای انتقال باز شده: بستن یا انصراف، به خود راهنما برمی‌گردد.
   const backToWizard = window._tpMigWizardOpen === true && !opts.isWizard;
   if (backToWizard) actions = actions.map(a => (a.action === 'closeModal()' ? { ...a, label: 'بازگشت به راهنما', action: 'openMigrationWizardModal()' } : a));
@@ -27941,6 +28307,9 @@ function openModal(title, body, actions = [], opts = {}) {
   ).join('') + (opts.actionsSuffixHtml || '');
 
   const fullPage = !!opts.fullPage;
+  const backBtnHtml = backEntry
+    ? `<button type="button" class="modal-back-btn" onclick="_tpModalGoBack()" title="${escapeAttr(backEntry.label || 'بازگشت')}" aria-label="${escapeAttr(backEntry.label || 'بازگشت')}"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg><span>بازگشت</span></button>`
+    : '';
   const closeBtn = fullPage
     ? `<button class="modal-fullpage-close" onclick="confirmFullpageClose()" aria-label="بستن" title="بستن">✕</button>`
     : backToWizard ? '<button class="modal-close" onclick="openMigrationWizardModal()" aria-label="بازگشت به راهنمای انتقال" title="بازگشت به راهنما">×</button>'
@@ -27951,7 +28320,7 @@ function openModal(title, body, actions = [], opts = {}) {
     <div class="modal-overlay open${fullPage ? ' modal-overlay-fullpage' : ''}${overlayClass}" id="modal-overlay" onclick="handleOverlayClick(event)">
       <div class="modal">
         <div class="modal-header">
-          <div class="modal-title">${title}</div>
+          <div class="modal-header-start">${backBtnHtml}<div class="modal-title">${title}</div></div>
           ${closeBtn}
         </div>
         <div class="modal-body">${body}</div>
@@ -28521,6 +28890,8 @@ async function openStaffShifts(staff, before) {
 function closeModal() {
   if (typeof closeBarcodeScanner === 'function' && document.getElementById('tp-scan-overlay')) closeBarcodeScanner();
   window._tpMigWizardOpen = false;
+  window._tpModalBackStack = [];
+  window._tpPendingModalBack = null;
   if (typeof _clearOpenTodoDraft === 'function') _clearOpenTodoDraft();
   if (typeof _clearOpenSesDraft === 'function') _clearOpenSesDraft();
   if (typeof _clearOpenInvDraft === 'function') _clearOpenInvDraft();
@@ -28689,7 +29060,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
@@ -28913,16 +29284,16 @@ async function init() {
 // ════════════════════════════════════════════════════════════════════════════
 
 const BN_STORAGE_KEY = 'teampulse_bn_pages';
-const DEFAULT_BN_PAGES = ['home', 'students', 'todolist', 'dashboard'];
-const BN_FILL_POOL = ['my-page', 'home', 'students', 'todolist', 'dashboard', 'payments', 'goals', 'habits', 'instructions'];
+const DEFAULT_BN_PAGES = ['home', 'payments', 'todolist', 'dashboard'];
+const BN_FILL_POOL = ['my-page', 'home', 'payments', 'todolist', 'dashboard', 'students', 'goals', 'habits', 'instructions'];
 
 const BN_PAGE_DEFS = {
   'my-page': { label: () => 'صفحهٔ من' },
   home: { label: () => 'داشبورد' },
   students: { label: () => (document.getElementById('nav-label-students')?.textContent || ('امور ' + _entityWordPlain(true))) },
   todolist: { label: () => 'کارها' },
-  dashboard: { label: () => 'مدیریت مالی' },
-  payments: { label: () => 'فروش و دریافت' },
+  dashboard: { label: () => 'مالی' },
+  payments: { label: () => 'فروش' },
   calendar: { label: () => 'تقویم' },
   goals: { label: () => 'اهداف' },
   habits: { label: () => 'عادت‌ها' },
@@ -29175,7 +29546,7 @@ const DEFAULT_NAV_ORDER = [
   { page: 'transactions', icon: '📒', label: () => 'تراکنش‌های مالی' },
   { page: 'admin_panel',  icon: '👑', label: () => 'پنل مدیریت' },
   { page: 'settings',     icon: '⚙️', label: () => 'تنظیمات' },
-  { page: 'tutorial',     icon: '🎓', label: () => 'راهنمای نرم‌افزار' },
+  { page: 'tutorial',     icon: '🎓', label: () => 'راهنمای هوشمند' },
 ];
 
 function _normalizeNavOrder(order) {
@@ -35974,7 +36345,8 @@ function _updateAuthUI() {
   const logoutBtn = document.getElementById('logout-btn');
   if (logoutBtn) {
     const name = _sbUser?.email?.split('@')[0] || '';
-    logoutBtn.textContent = teamSession ? '🚪 خروج از دسترسی هم‌تیمی' : '🚪 خروج (' + name + ')';
+    logoutBtn.textContent = teamSession ? '🚪 خروج از هم‌تیمی' : '🚪 خروج';
+    logoutBtn.title = teamSession ? 'خروج از دسترسی هم‌تیمی' : (name ? 'خروج از حساب (' + name + ')' : 'خروج از حساب');
     // کلیک این دکمه از app.html (data-tp-onclick="_tpSignOut()") می‌آید و خودش بین
     // «خروج از هم‌تیمی» و «خروج از حساب» تصمیم می‌گیرد. onclick جدا نگذار: هر دو اجرا
     // می‌شدند و پرسنل با «خروج از دسترسی هم‌تیمی» از حساب خودش هم بیرون می‌افتاد.
@@ -39196,6 +39568,9 @@ function _adminFormatCardNum(raw){
   const d=enDigits(String(raw||'')).replace(/\D/g,'').slice(0,16);
   return d.replace(/(\d{4})(?=\d)/g,'$1-');
 }
+function _adminCardInput(el){ if(el) el.value=_adminFormatCardNum(el.value); }
+function _adminUnlockInput(el){ if(el) el.removeAttribute('readonly'); }
+function _adminUnlockAndSuggest(el){ if(el){ el.removeAttribute('readonly'); _adminEmailSuggest(el.value); } }
 function _adminUpdateDailyMonthlyHint(){
   const el=document.getElementById('admin-daily-cost');
   const out=document.getElementById('admin-daily-monthly-hint');
@@ -39255,6 +39630,11 @@ function _adminOpenFinance(){
           <input class="form-input amount-input" id="admin-sms-cost" type="text" inputmode="decimal" data-num value="${fmt(smsVal)}">
           <span class="tp-field-hint">بابت هر ۷۰ کاراکتر پیامک فارسی خودکار</span>
         </div>
+        <div class="form-group">
+          <label class="form-label" for="admin-sms-sender">شماره خط ارسال پیامک (کاوه‌نگار)</label>
+          <input class="form-input" id="admin-sms-sender" dir="ltr" value="${escapeHtml(settings.sms_sender_line||'')}" placeholder="مثلاً 2000660110">
+          <span class="tp-field-hint">شماره خط فعال در پنل کاوه‌نگار (بخش خطوط من)</span>
+        </div>
       </div>
     </div>
 
@@ -39268,7 +39648,7 @@ function _adminOpenFinance(){
       </div>
       <div class="form-group" style="margin-bottom:10px">
         <label class="form-label" for="admin-card">شماره کارت (واریز کارت‌به‌کارت)</label>
-        <input class="form-input" id="admin-card" value="${escapeHtml(_adminFormatCardNum(settings.card_number||''))}" placeholder="6037-xxxx-xxxx-xxxx" dir="ltr" oninput="this.value=_adminFormatCardNum(this.value)">
+        <input class="form-input" id="admin-card" value="${escapeHtml(_adminFormatCardNum(settings.card_number||''))}" placeholder="6037-xxxx-xxxx-xxxx" dir="ltr" oninput="_adminCardInput(this)">
       </div>
       <div class="af-grid-2" style="margin-bottom:10px">
         <div class="form-group">
@@ -39283,11 +39663,11 @@ function _adminOpenFinance(){
       <div class="af-grid-2">
         <div class="form-group">
           <label class="form-label" for="admin-bale-bot">توکن بازوی بله (شارژ کیف پول)</label>
-          <input class="form-input" id="admin-bale-bot" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" dir="ltr" value="" placeholder="${settings.bale_bot_token_set ? escapeHtml(settings.bale_bot_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : '123456:ABC...'}">
+          <input class="form-input" id="admin-bale-bot" type="password" autocomplete="new-password" readonly onfocus="_adminUnlockInput(this)" dir="ltr" value="" placeholder="${settings.bale_bot_token_set ? escapeHtml(settings.bale_bot_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : '123456:ABC...'}">
         </div>
         <div class="form-group">
           <label class="form-label" for="admin-bale-provider">توکن پرداخت بله (خالی = تست)</label>
-          <input class="form-input" id="admin-bale-provider" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" dir="ltr" value="" placeholder="${settings.bale_provider_token_set ? escapeHtml(settings.bale_provider_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : 'WALLET-TEST-...'}">
+          <input class="form-input" id="admin-bale-provider" type="password" autocomplete="new-password" readonly onfocus="_adminUnlockInput(this)" dir="ltr" value="" placeholder="${settings.bale_provider_token_set ? escapeHtml(settings.bale_provider_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : 'WALLET-TEST-...'}">
         </div>
       </div>
       <p class="tp-field-hint" style="margin-top:8px">همین بازو برای شارژ آنی کیف پول همه کاربران با بله‌پی استفاده می‌شود. وب‌هوک: <span dir="ltr">/api/wallet/bale-webhook</span></p>
@@ -39306,7 +39686,7 @@ function _adminOpenFinance(){
       <div class="af-grid-2">
         <div class="form-group" style="position:relative">
           <label class="form-label" for="charge-email">جستجوی کاربر (نام، ایمیل یا موبایل)</label>
-          <input class="form-input" id="charge-email" type="text" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="_adminEmailSuggest(this.value)" autocomplete="off">
+          <input class="form-input" id="charge-email" name="tp-admin-user-lookup" type="search" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="_adminUnlockAndSuggest(this)" readonly autocomplete="new-password" spellcheck="false">
           <div id="email-suggestions" class="af-suggest-box"></div>
         </div>
         <div class="form-group">
@@ -40076,6 +40456,7 @@ async function _saveAdminSettings() {
   const settings = {
     daily_cost: parseNum('admin-daily-cost', 1000),
     sms_cost_toman: Math.max(0, parseNum('admin-sms-cost', 250)),
+    sms_sender_line: enDigits(document.getElementById('admin-sms-sender')?.value.trim() || '').replace(/\s+/g, ''),
     usdt_trc20_address: document.getElementById('admin-usdt-address')?.value.trim() || '',
     usd_rate_toman: Math.max(1000, parseNum('admin-usd-rate', 90000)),
     card_number: enDigits(document.getElementById('admin-card')?.value.trim() || '').replace(/\D/g, ''),
@@ -40136,10 +40517,10 @@ function _adminEmailSuggest(q) {
   const balances = window._adminFinanceSummary?.wallet_balances || {};
   suggestions.innerHTML = filtered.map(u => {
     const bal = balances[String(u.id)];
-    const balTxt = bal !== undefined ? ` · موجودی: ${fmt(bal)} ت` : '';
+    const balTxt = bal !== undefined ? `${fmt(bal)} ت` : '';
     return `<button type="button" class="af-suggest-opt" onclick="_adminSelectEmail(${escapeAttr(u.email || u.name || '')},${escapeAttr(u.id)})">
-      <span><strong>${escapeHtml(u.name || 'بدون نام')}</strong> <small dir="ltr">${escapeHtml(u.email || '')}</small></span>
-      <span class="af-suggest-bal">${balTxt}</span>
+      <span class="af-suggest-user"><strong>${escapeHtml(u.name || 'بدون نام')}</strong><small dir="ltr">${escapeHtml(u.email || '')}</small></span>
+      ${balTxt ? `<span class="af-suggest-bal">${balTxt}</span>` : ''}
     </button>`;
   }).join('');
   suggestions.style.display = 'block';
@@ -40360,7 +40741,7 @@ function _togglePlanGroup(e){
   if (!g) return;
   const open = !g.classList.contains('plan-open');
   g.classList.toggle('plan-open', open);
-  try { localStorage.setItem('tp_plan_collapsed', open ? '0' : '1'); } catch(_){}
+  try { localStorage.setItem('tp_plan_open', open ? '1' : '0'); } catch(_){}
   requestAnimationFrame(_updateSidebarScrollState);
 }
 function _refreshPlanHeadCount(){
@@ -40406,21 +40787,15 @@ function _syncPlanGroupActive(){
   const page = active ? active.dataset.page : ((typeof currentPage !== 'undefined') ? currentPage : '');
   const isPlan = _PLAN_PAGES.includes(page);
   g.classList.toggle('plan-child-active', isPlan);
-  if (isPlan && !g.classList.contains('plan-open')) {
-    g.classList.add('plan-open');
-    try { localStorage.setItem('tp_plan_collapsed', '0'); } catch(_){}
-  }
 }
 (function _initPlanGroup(){
   const apply = () => {
     const g = document.getElementById('nav-group-plan');
     if (!g || g.dataset.planReady) return;
     g.dataset.planReady = '1';
-    let collapsed = false;
-    try { collapsed = localStorage.getItem('tp_plan_collapsed') === '1'; } catch(_){}
-    const page = (typeof currentPage !== 'undefined') ? currentPage : '';
-    if (_PLAN_PAGES.includes(page)) collapsed = false;
-    g.classList.toggle('plan-open', !collapsed);
+    let expanded = false;
+    try { expanded = localStorage.getItem('tp_plan_open') === '1'; } catch(_){}
+    g.classList.toggle('plan-open', expanded);
     _syncPlanGroupActive();
     _refreshPlanHeadCount();
     new MutationObserver(_syncPlanGroupActive).observe(g, { attributes: true, subtree: true, attributeFilter: ['class'] });
@@ -40734,11 +41109,14 @@ async function importBackup() {
   }
 }
 
-// Theme persistence. An explicit choice (settings toggle) is remembered;
-// until the user makes one, follow the device's light/dark setting live.
+// Theme persistence. An explicit choice ('light' | 'dark') is remembered;
+// 'system' (or unset) follows the device's light/dark setting live.
 (()=>{
-  const saved = localStorage.getItem('coaching_theme');
   const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  const getThemeMode = () => {
+    const raw = localStorage.getItem('coaching_theme');
+    return raw === 'light' || raw === 'dark' ? raw : 'system';
+  };
   const applyTheme = light => {
     // Keep toggleTheme's state in sync (it flips isDark); previously a saved
     // light theme left isDark=true, so the first toggle click did nothing.
@@ -40746,13 +41124,45 @@ async function importBackup() {
     document.body.classList.toggle('light', light);
     document.getElementById('theme-btn')?.classList.toggle('on', !light);
     const lbl = document.getElementById('theme-label');
-    if (lbl) lbl.textContent = light ? 'حالت روشن' : 'حالت تیره';
+    const mode = getThemeMode();
+    if (lbl) lbl.textContent = mode === 'system' ? 'خودکار (سیستم)' : (light ? 'حالت روشن' : 'حالت تیره');
+    if (typeof _syncThemeToggleUI === 'function') _syncThemeToggleUI();
   };
-  applyTheme(saved === 'light' || saved === 'dark' ? saved === 'light' : !!mq?.matches);
+  const applyCurrentMode = () => {
+    const mode = getThemeMode();
+    applyTheme(mode === 'system' ? !!mq?.matches : mode === 'light');
+  };
+  const setThemeMode = (mode, { notify = false } = {}) => {
+    const normalized = mode === 'light' || mode === 'dark' ? mode : 'system';
+    if (normalized === 'system') {
+      if (typeof localStorage.removeItem === 'function') localStorage.removeItem('coaching_theme');
+      else localStorage.setItem('coaching_theme', 'system');
+    } else {
+      localStorage.setItem('coaching_theme', normalized);
+    }
+    applyCurrentMode();
+    if (notify && typeof showToast === 'function') {
+      const msg = normalized === 'system'
+        ? `پوسته: خودکار (سیستم — ${isDark ? 'تیره' : 'روشن'})`
+        : (normalized === 'light' ? 'پوسته: حالت روشن' : 'پوسته: حالت تیره');
+      showToast(msg, 'info');
+    }
+  };
+  const cycleThemeMode = () => {
+    const mode = getThemeMode();
+    const sysLight = !!mq?.matches;
+    const next = mode === 'system'
+      ? (sysLight ? 'dark' : 'light')
+      : (mode === 'light' ? (sysLight ? 'system' : 'dark') : (sysLight ? 'light' : 'system'));
+    setThemeMode(next, { notify: next === 'system' });
+  };
+  window.getThemeMode = getThemeMode;
+  window.setThemeMode = setThemeMode;
+  window.cycleThemeMode = cycleThemeMode;
+  applyCurrentMode();
   if (mq) {
     const follow = e => {
-      const choice = localStorage.getItem('coaching_theme');
-      if (choice !== 'light' && choice !== 'dark') applyTheme(!!e.matches);
+      if (getThemeMode() === 'system') applyTheme(!!e.matches);
     };
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', follow);
     else if (typeof mq.addListener === 'function') mq.addListener(follow);
@@ -40760,7 +41170,8 @@ async function importBackup() {
   const origToggle = toggleTheme;
   window.toggleTheme = function() {
     origToggle();
-    localStorage.setItem('coaching_theme', document.body.classList.contains('light')?'light':'dark');
+    localStorage.setItem('coaching_theme', document.body.classList.contains('light') ? 'light' : 'dark');
+    if (typeof _syncThemeToggleUI === 'function') _syncThemeToggleUI();
   };
 })();
 
@@ -42741,7 +43152,7 @@ const _TP_SEARCH_PAGE_DEFS = [
   { page: 'settings', tab: 'connections', label: 'اتصال گوگل و بله‌پی', icon: '🔌', keys: 'gcal gdrive google bale calendar drive' },
   { page: 'settings', tab: 'personal', label: 'ظاهر و نوتیفیکیشن', icon: '🎨', keys: 'personal theme push voice نوتیف' },
   { page: 'settings', tab: 'data', label: 'پشتیبان و داده', icon: '💾', keys: 'backup data advanced پشتیبان' },
-  { page: 'tutorial', tab: '', label: 'راهنمای نرم‌افزار', icon: '📖', keys: 'آموزش راهنما tutorial' },
+  { page: 'tutorial', tab: '', label: 'راهنمای هوشمند', icon: '📖', keys: 'آموزش راهنما راهنمای نرم‌افزار دستور tutorial' },
 ];
 const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'payment', title: 'پرداخت جدید', subtitle: 'دریافت جدید از مشتری', icon: '💳', keys: 'دریافت' },
@@ -43962,6 +44373,12 @@ async function quickInvoiceCatalog(button, kind) {
   await selectInvoiceLookup(input, result.id, true);
 }
 
+// دکمه «+ جدید» مشتری کنار عنوان است، نه کنار کادر جست‌وجو؛ پس خود کادر داده می‌شود.
+function quickInvoiceCustomer() {
+  const input = document.getElementById('invoice-customer');
+  if (input) return quickInvoiceCatalog(input, 'customer');
+}
+
 let _invoiceEditingId = '';
 let _invoiceSourceQuote = null;
 let _invoiceSubmitting = false;
@@ -44209,7 +44626,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
       <div class="np-stu-quick-btns">
         <button type="button" class="btn btn-ghost btn-sm np-walkin-btn" onclick="_invSelectWalkInCustomer()">🚶 ${t('مشتری گذری', 'Walk-in')}</button>
-        ${_teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(document.getElementById('invoice-customer')?.nextElementSibling || this,'customer')">+ ${t('جدید', 'New')}</button>` : ''}
+        ${_teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCustomer()">+ ${t('جدید', 'New')}</button>` : ''}
       </div>
     </div>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId, '')}

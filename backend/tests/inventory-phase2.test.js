@@ -46,7 +46,7 @@ test('phase2: Holoo / Mahak / Sepidar headers are detected automatically', () =>
   const ctx = importContext([{ id: 5, label: 'ماگ', sku: 'M-1' }]);
   const header = ['ردیف', 'کد کالا', 'نام کالا', 'گروه اصلی', 'واحد سنجش', 'موجودی', 'فی خرید', 'فی فروش', 'حداقل موجودی', 'ارزش موجودی'];
   const map = ctx._svcImportHeaderMap(header);
-  assert.equal(json(map), json({ name: 2, price: 7, unit: 4, kind: -1, sku: 1, barcode: -1, category: 3, stock: 5, min_stock: 8, buy_price: 6 }));
+  assert.equal(json(map), json({ name: 2, price: 7, partner_price: -1, unit: 4, kind: -1, sku: 1, barcode: -1, category: 3, stock: 5, min_stock: 8, buy_price: 6 }));
   const alt = ctx._svcImportHeaderMap(['شرح کالا', 'بارکد', 'قیمت مصرف‌کننده', 'بهای تمام شده', 'موجودی انبار', 'نقطه سفارش', 'دسته', 'قیمت فروش ۱']);
   assert.equal(json([alt.name, alt.sku, alt.price, alt.buy_price, alt.stock, alt.min_stock, alt.category]), json([0, 1, 2, 3, 4, 5, 6]));
   const rows = ctx._svcImportFromRows([header,
@@ -151,8 +151,8 @@ test('phase2: wiring — form hints, export/template columns, wizard entries, un
   assert.match(app, /return _P\(\{ok:true,added,updated,skipped,ids\}\);/);
   assert.match(app, /openMigrationWizardModal\(\)">🚀 انتقال از نرم‌افزار قبلی/);
   assert.match(app, /'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport'/);
-  assert.match(finance, /'نام', 'قیمت', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی'/);
-  assert.match(finance, /'نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت خرید', 'موجودی', 'حداقل موجودی'/);
+  assert.match(finance, /'نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی'/);
+  assert.match(finance, /'نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید', 'موجودی', 'حداقل موجودی'/);
   assert.match(finance, /ثبت موجودی اول دوره و روشن کردن پیگیری موجودی/);
   assert.match(finance, /گزارشات ← انبار ← موجودی کالا/);
   assert.match(finance, /function undoLastMigrationImport\(/);

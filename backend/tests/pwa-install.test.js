@@ -92,4 +92,28 @@ test('theme follows the device until the user chooses, and keeps toggle state in
   savedLight.sandbox.window.toggleTheme();
   assert.ok(!savedLight.classes.has('light'), 'first toggle from a saved light theme switches to dark');
   assert.equal(savedLight.saved(), 'dark');
+
+  // 3-mode cycle: system (dark) -> light -> dark -> system
+  const cycDark = run({ saved: null, systemLight: false });
+  assert.equal(cycDark.sandbox.window.getThemeMode(), 'system');
+  cycDark.sandbox.window.cycleThemeMode();
+  assert.equal(cycDark.sandbox.window.getThemeMode(), 'light');
+  assert.ok(cycDark.classes.has('light'), 'first click visibly flips dark system to light');
+  cycDark.sandbox.window.cycleThemeMode();
+  assert.equal(cycDark.sandbox.window.getThemeMode(), 'dark');
+  assert.ok(!cycDark.classes.has('light'));
+  cycDark.sandbox.window.cycleThemeMode();
+  assert.equal(cycDark.sandbox.window.getThemeMode(), 'system');
+
+  // 3-mode cycle: system (light) -> dark -> light -> system
+  const cycLight = run({ saved: null, systemLight: true });
+  cycLight.sandbox.window.cycleThemeMode();
+  assert.equal(cycLight.sandbox.window.getThemeMode(), 'dark');
+  assert.ok(!cycLight.classes.has('light'), 'first click visibly flips light system to dark');
+  cycLight.sandbox.window.cycleThemeMode();
+  assert.equal(cycLight.sandbox.window.getThemeMode(), 'light');
+  cycLight.sandbox.window.cycleThemeMode();
+  assert.equal(cycLight.sandbox.window.getThemeMode(), 'system');
+  cycLight.fire(false);
+  assert.ok(!cycLight.classes.has('light'), 'returning to system follows live OS changes again');
 });

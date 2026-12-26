@@ -58,6 +58,7 @@ const PUBLIC_STATIC_ROOT_FILES = new Set([
   'landing.js',
   'sw.js',
   'xlsx.full.min.js',
+  'zxing-barcode.min.js',
   'manifest.json',
   'robots.txt',
   'sitemap.xml',

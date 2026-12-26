@@ -119,4 +119,4 @@ async function expenseVoice(ai, user, body) {
   return { expense: parseExpenseVoiceReply(reply, text, { currency, categories, accounts }) };
 }
 
-module.exports = { expenseVoice, parseExpenseVoiceReply };
+module.exports = { expenseVoice, parseExpenseVoiceReply, readJson, readList, toman };

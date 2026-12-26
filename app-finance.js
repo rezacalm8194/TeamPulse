@@ -57,64 +57,87 @@ async function openEditPackage(id) {
   if (!p || p.invoice_id) return;
   const pts = await window.api.packageTypes.getAll();
   const typeOptions = pts.map(pt => `<option value="${pt.id}" ${pt.id===p.type_id?'selected':''}>${escapeHtml(pt.label)}</option>`).join('');
-  openModal(`✏️ ویرایش خرید — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
+  const cur = _moneyCurrency(p.currency);
+  const gross = (Number(p.total_amount) || 0) + (Number(p.initial_cost) || 0);
+  const state = typeof _saleLeft === 'function' ? _saleLeft(p) : null;
+  const left = state ? Math.max(0, Number(state.left) || 0) : null;
+  const pending = state ? Math.max(0, Number(state.pending) || 0) : 0;
+  const paid = left != null ? Math.max(0, gross - left) : null;
+  const statusBarHtml = state
+    ? `<div class="form-group full cheque-sale-breakdown">
+        <span>جمع فروش: <strong>${_moneyLabel(gross, cur)}</strong></span>
+        ${paid > 0 ? `<span class="is-cash">دریافت‌شده: <strong>${_moneyLabel(paid, cur)}</strong></span>` : ''}
+        ${pending > 0 ? `<span>چک در جریان: <strong>${_moneyLabel(pending, cur)}</strong></span>` : ''}
+        ${left > 0
+          ? `<span class="is-left">مانده: <strong>${_moneyLabel(left, cur)}</strong></span>`
+          : `<span class="is-cash"><strong>✓ تسویه‌شده</strong></span>`}
+      </div>` : '';
+  const hasAdvanced = !!(p.staff_id || Number(p.initial_cost) > 0 || Number(p.repeat_months) > 0 || p.defer_until_due || String(p.public_note || '').trim() || String(p.note || '').trim());
+  const canPay = left > 0 && (typeof _teamPerm !== 'function' || _teamPerm('payments'));
+  openModal(`✏️ ویرایش فروش — ${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, `
     <div class="form-grid purchase-compact">
+      ${statusBarHtml}
       <div class="form-group full">
-        <label class="form-label">خدمت / محصول</label>
+        <label class="form-label" for="ep-type">خدمت / محصول</label>
         <select class="form-select" id="ep-type" onchange="onPurchaseTypeChange('ep')">${typeOptions}</select>
       </div>
-      <div class="form-group full">
-        <label class="form-label">مجری خدمت / پرسنل</label>
-        <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
-      </div>
       <div class="form-group">
-        <label class="form-label">تعداد</label>
+        <label class="form-label" for="ep-qty">تعداد</label>
         <input class="form-input" id="ep-qty" type="text" inputmode="decimal" data-num min="1" step="1" value="${p.quantity || 1}">
       </div>
       <div class="form-group">
-        <label class="form-label">واحد پول</label>
-        <select class="form-select" id="ep-currency">${currencyOptions(p.currency || _mainCurrency())}</select>
+        <label class="form-label" for="ep-total">مبلغ کل</label>
+        <div class="tp-amount-currency">
+          <input class="form-input amount-input" id="ep-total" type="text" inputmode="decimal" data-num value="${p.total_amount ?? ''}">
+          <select class="form-select tp-currency-compact" id="ep-currency" aria-label="واحد پول">${currencyOptions(cur)}</select>
+        </div>
       </div>
       <div class="form-group">
-        <label class="form-label">مبلغ کل</label>
-        <input class="form-input amount-input" id="ep-total" type="text" inputmode="decimal" data-num value="${p.total_amount ?? ''}">
-      </div>
-      <div class="form-group">
-        <label class="form-label">بدهی قبلی</label>
-        <input class="form-input amount-input" id="ep-initial" type="text" inputmode="decimal" data-num value="${p.initial_cost||0}">
-      </div>
-      <div class="form-group">
-        ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ شروع')}
+        ${calendarDateFieldHtml('ep-start', p.start_date||'', 'تاریخ فروش')}
       </div>
       <div class="form-group">
         ${calendarDateFieldHtml('ep-payment-due', p.payment_due_date || '', 'سررسید پرداخت', false)}
       </div>
-      <div class="form-group">
-        <label class="form-label">🔁 تکرار</label>
-        <select class="form-select" id="ep-repeat">
-          <option value="0" ${!p.repeat_months?'selected':''}>بدون تکرار</option>
-          <option value="1" ${p.repeat_months===1?'selected':''}>ماهانه</option>
-          <option value="3" ${p.repeat_months===3?'selected':''}>هر ۳ ماه</option>
-          <option value="6" ${p.repeat_months===6?'selected':''}>هر ۶ ماه</option>
-          <option value="12" ${p.repeat_months===12?'selected':''}>هر ۱۲ ماه</option>
-        </select>
-      </div>
-      <div class="form-group full">
-        ${purchaseDeferUntilDueCheckboxHtml('ep-start','ep-payment-due','ep-repeat', !!p.defer_until_due)}
-      </div>
-      <div class="form-group full">
-        <label class="form-label">شرح برای مشتری</label>
-        <input class="form-input" id="ep-public-note" value="${escapeHtml(p.public_note||'')}" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
-        <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
-      </div>
-      <div class="form-group full">
-        <label class="form-label">🔒 یادداشت داخلی</label>
-        <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
-        <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
-      </div>
+      <details class="form-group full np-adv-fields" ${hasAdvanced ? 'open' : ''}>
+        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (مجری، تکرار، بدهی قبلی، یادداشت)</summary>
+        <div class="form-grid np-adv-grid">
+          <div class="form-group">
+            <label class="form-label" for="ep-staff">مجری خدمت / پرسنل</label>
+            <select class="form-select" id="ep-staff">${purchaseStaffOptionsHtml(p.type_id, p.staff_id || '')}</select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ep-repeat">🔁 تکرار</label>
+            <select class="form-select" id="ep-repeat">
+              <option value="0" ${!p.repeat_months?'selected':''}>بدون تکرار</option>
+              <option value="1" ${p.repeat_months===1?'selected':''}>ماهانه</option>
+              <option value="3" ${p.repeat_months===3?'selected':''}>هر ۳ ماه</option>
+              <option value="6" ${p.repeat_months===6?'selected':''}>هر ۶ ماه</option>
+              <option value="12" ${p.repeat_months===12?'selected':''}>هر ۱۲ ماه</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="ep-initial">بدهی قبلی</label>
+            <input class="form-input amount-input" id="ep-initial" type="text" inputmode="decimal" data-num value="${p.initial_cost||0}">
+          </div>
+          <div class="form-group full">
+            ${purchaseDeferUntilDueCheckboxHtml('ep-start','ep-payment-due','ep-repeat', !!p.defer_until_due)}
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="ep-public-note">شرح برای مشتری</label>
+            <input class="form-input" id="ep-public-note" value="${escapeHtml(p.public_note||'')}" placeholder="مثلاً: تمدید ۶ ماهه سرور، دی تا خرداد">
+            <span class="tp-field-hint">در صورتحساب و فاکتور مشتری نمایش داده می‌شود</span>
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="ep-note">🔒 یادداشت داخلی</label>
+            <input class="form-input" id="ep-note" value="${escapeHtml(p.note||'')}">
+            <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
+          </div>
+        </div>
+      </details>
     </div>
   `, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveEditPackage(${id}, ${p.student_id})` },
+    ...(canPay ? [{ label: '💳 ثبت دریافت', cls: 'btn-ghost', action: `openSaleReceipt(${id})` }] : []),
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   initDatePickers();
@@ -135,8 +158,9 @@ async function saveEditPackage(id, studentId) {
     showToast('برای تکرار، سررسید پرداخت را وارد کنید یا تکرار را روی «بدون تکرار» بگذارید', 'error');
     return;
   }
+  const parseNum = raw => Number(String(typeof enDigits === 'function' ? enDigits(raw) : (raw ?? '')).replace(/[,٬\s]/g, '')) || 0;
   const quantity = _packageQuantity({ quantity: document.getElementById('ep-qty')?.value });
-  const total_amount = +(document.getElementById('ep-total')?.value||0);
+  const total_amount = parseNum(document.getElementById('ep-total')?.value);
   await window.api.packages.update({
     id, type_id: +(document.getElementById('ep-type')?.value||0),
     staff_id: document.getElementById('ep-staff')?.value || null,
@@ -144,7 +168,7 @@ async function saveEditPackage(id, studentId) {
     unit_price: quantity ? total_amount / quantity : total_amount,
     currency: document.getElementById('ep-currency')?.value,
     total_amount,
-    initial_cost: +(document.getElementById('ep-initial')?.value||0),
+    initial_cost: parseNum(document.getElementById('ep-initial')?.value),
     start_date: startDate,
     payment_due_date: paymentDueDate,
     defer_until_due: deferUntilDue,
@@ -411,12 +435,12 @@ function _chequeQueueKpiHtml(rows, money) {
   const urgentTarget = pending.some(r => Number.isFinite(r.days) && r.days < 0) ? 'overdue'
     : pending.some(r => r.days === 0) ? 'today' : 'sayad';
   return `<div class="cheque-kpi-grid">
-    <button type="button" class="cheque-kpi-card" onclick="chequeQueueDirection='in';filterChequeQueue('pending')">
+    <button type="button" class="cheque-kpi-card" onclick="openChequeQueueKpi('in','pending')">
       <span class="cheque-kpi-label">${t('دریافتی در جریان', 'Pending incoming')}</span>
       <strong class="cheque-kpi-val is-green">${money ? fmtMap(inMap) : `${fmt(inRows.length)} ${t('چک', 'cheques')}`}</strong>
       <span class="cheque-kpi-sub">${fmt(inRows.length)} ${t('فقره چک', 'cheques')}</span>
     </button>
-    <button type="button" class="cheque-kpi-card" onclick="chequeQueueDirection='out';filterChequeQueue('pending')">
+    <button type="button" class="cheque-kpi-card" onclick="openChequeQueueKpi('out','pending')">
       <span class="cheque-kpi-label">${t('پرداختی در جریان', 'Pending outgoing')}</span>
       <strong class="cheque-kpi-val is-amber">${money ? fmtMap(outMap) : `${fmt(outRows.length)} ${t('چک', 'cheques')}`}</strong>
       <span class="cheque-kpi-sub">${fmt(outRows.length)} ${t('فقره چک', 'cheques')}</span>
@@ -426,7 +450,7 @@ function _chequeQueueKpiHtml(rows, money) {
       <strong class="cheque-kpi-val ${netVal >= 0 ? 'is-green' : 'is-red'}">${_moneyLabel(netVal, mainCur)}</strong>
       <span class="cheque-kpi-sub">${t('دریافتی منهای پرداختی', 'Incoming minus outgoing')}</span>
     </div>` : ''}
-    <button type="button" class="cheque-kpi-card ${urgentRows.length ? 'is-alert' : ''}" onclick="chequeQueueDirection='all';filterChequeQueue('${urgentTarget}')">
+    <button type="button" class="cheque-kpi-card ${urgentRows.length ? 'is-alert' : ''}" onclick="openChequeQueueKpi('all','${urgentTarget}')">
       <span class="cheque-kpi-label">${t('نیاز به اقدام فوری', 'Needs attention')}</span>
       <strong class="cheque-kpi-val ${urgentRows.length ? 'is-amber' : 'is-green'}">${fmt(urgentRows.length)} ${t('چک', 'cheques')}</strong>
       <span class="cheque-kpi-sub">${urgentRows.length ? t('امروز، عقب‌افتاده یا در انتظار صیاد', 'Today, overdue, or awaiting Sayad') : t('همه چیز مرتب است ✓', 'All clear ✓')}</span>
@@ -702,6 +726,11 @@ function sortChequeQueue(sort) {
 function filterChequeQueue(filter) {
   renderChequeQueueResults(chequeQueueSearch, filter);
   document.getElementById('cheque-time-' + chequeQueueFilter)?.focus();
+}
+
+function openChequeQueueKpi(direction, filter) {
+  chequeQueueDirection = direction;
+  filterChequeQueue(filter);
 }
 
 function filterChequeQueueDirection(direction) {
@@ -2364,6 +2393,7 @@ function _recordCatalogBulkUndo(source, idsToTrack) {
       id: pt.id,
       label: pt.label,
       price: _pkgTypePrice(pt.price),
+      partner_price: _pkgTypePrice(pt.partner_price),
       unit: pt.unit || '',
       unit_label: pt.unit_label || '',
       item_kind: pt.item_kind || '',
@@ -2382,6 +2412,7 @@ async function undoLastCatalogBulkUpdate() {
     await window.api.packageTypes.update({
       id: prev.id,
       price: prev.price,
+      ...(Object.prototype.hasOwnProperty.call(prev, 'partner_price') ? { partner_price: prev.partner_price } : {}),
       unit: prev.unit,
       unit_label: prev.unit_label,
       item_kind: prev.item_kind,
@@ -2525,6 +2556,7 @@ function _toggleBulkPriceRow(id, checked) {
 let _bulkPriceOnlyIds = null;
 
 function _bulkPriceMatchedItems() {
+  const target = document.getElementById('bpu-target')?.value || 'price';
   const scope = document.getElementById('bpu-scope')?.value || 'priced';
   const mode = document.getElementById('bpu-mode')?.value || 'percent';
   const rawVal = String(document.getElementById('bpu-value')?.value ?? '').trim()
@@ -2533,19 +2565,22 @@ function _bulkPriceMatchedItems() {
     .replace(/[,٬،\s]/g, '');
   const delta = rawVal === '' ? NaN : Number(rawVal);
   const step = Number(document.getElementById('bpu-round')?.value || 0);
+  const baseOf = pt => target === 'partner' ? _pkgTypePrice(pt.partner_price) : _pkgTypePrice(pt.price);
+  const oldOf = pt => target === 'price' ? _pkgTypePrice(pt.price) : _pkgTypePrice(pt.partner_price);
   return (PKG_TYPES || []).filter(pt => {
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
-    const p = _pkgTypePrice(pt.price);
+    const p = baseOf(pt);
     if (scope === 'selected') return _bulkPriceOnlyIds && _bulkPriceOnlyIds.has(String(pt.id)) && (mode === 'fixed' || p > 0);
     if (scope === 'service') return kind === 'service' && (mode === 'fixed' || p > 0);
     if (scope === 'product') return kind === 'product' && (mode === 'fixed' || p > 0);
     if (scope === 'all') return mode === 'fixed' || p > 0;
     return p > 0;
   }).map(pt => {
-    const oldPrice = _pkgTypePrice(pt.price);
-    const nextPrice = Number.isFinite(delta) ? _calcBulkNewPrice(oldPrice, mode, delta, step) : oldPrice;
+    const basePrice = baseOf(pt);
+    const oldPrice = oldOf(pt);
+    const nextPrice = Number.isFinite(delta) ? _calcBulkNewPrice(basePrice, mode, delta, step) : oldPrice;
     // A decrease of 100% or more would leave the item without a price: keep the old one.
-    const wouldBeZero = oldPrice > 0 && nextPrice <= 0;
+    const wouldBeZero = basePrice > 0 && nextPrice <= 0;
     return { pt, oldPrice, nextPrice: wouldBeZero ? oldPrice : nextPrice, wouldBeZero,
       changed: !wouldBeZero && Number.isFinite(delta) && nextPrice !== oldPrice };
   });
@@ -2611,6 +2646,14 @@ async function openBulkPriceUpdateModal(selectedIds) {
       قیمت پایه اقلام انتخاب‌شده یکجا به‌روز می‌شود. <strong>فروش‌ها و فاکتورهای ثبت‌شدهٔ گذشته هیچ تغییری نمی‌کنند.</strong>
     </p>
     <div class="form-grid">
+      <div class="form-group invoice-brand-full">
+        <label class="form-label" for="bpu-target">کدام قیمت عوض شود؟</label>
+        <select class="form-select" id="bpu-target" onchange="_renderBulkPricePreview()">
+          <option value="price">قیمت فروش عادی (مصرف‌کننده)</option>
+          <option value="partner">قیمت همکاری فعلی</option>
+          <option value="partner_from_retail">ساخت / تنظیم قیمت همکاری از روی قیمت عادی (مثلاً ۱۵-٪)</option>
+        </select>
+      </div>
       <div class="form-group">
         <label class="form-label" for="bpu-scope">دامنه اقلام</label>
         <select class="form-select" id="bpu-scope" onchange="_renderBulkPricePreview()">
@@ -2658,29 +2701,30 @@ async function openBulkPriceUpdateModal(selectedIds) {
 }
 
 async function applyBulkPriceUpdate() {
+  const target = document.getElementById('bpu-target')?.value || 'price';
+  const isPartner = target === 'partner' || target === 'partner_from_retail';
   const rows = _bulkPriceMatchedItems().filter(r => r.changed && !_bulkPriceUnchecked.has(String(r.pt.id)));
   if (!rows.length) {
     showToast('موردی برای تغییر قیمت انتخاب نشده است', 'error');
     return;
   }
-  if (!await tpConfirm(`قیمت ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
-  _recordCatalogBulkUndo('تغییر گروهی قیمت', rows.map(r => r.pt.id));
+  if (!await tpConfirm(`${isPartner ? 'قیمت همکاری' : 'قیمت'} ${fa(rows.length)} کالا/خدمت به‌روزرسانی شود؟`)) return;
+  _recordCatalogBulkUndo(isPartner ? 'تغییر گروهی قیمت همکاری' : 'تغییر گروهی قیمت', rows.map(r => r.pt.id));
   const res = await window.api.packageTypes.addMany({
     updateExisting: true,
     addNew: false,
-    updateFields: { price: true },
+    updateFields: isPartner ? { partner_price: true } : { price: true },
     price_source: 'تغییر گروهی',
     items: rows.map(r => ({
       label: r.pt.label,
-      price: r.nextPrice,
-      allowZeroPrice: true,
+      ...(isPartner ? { partner_price: r.nextPrice } : { price: r.nextPrice, allowZeroPrice: true }),
     })),
   });
   if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
   try { await _syncToServer(); } catch (e) {}
   PKG_TYPES = await window.api.packageTypes.getAll();
   closeModal();
-  showToast(`قیمت ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
+  showToast(`${isPartner ? 'قیمت همکاری' : 'قیمت'} ${fa(res?.updated || rows.length)} مورد به‌روزرسانی شد ✓`, 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
@@ -2741,12 +2785,14 @@ function _buildCustomerPriceListText(items, opts = {}) {
 
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
+  const tier = opts.tier === 'partner' ? 'partner' : 'retail';
+  const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   const fmtRow = pt => {
     const unit = _priceListUnitText(pt);
     const kind = showKind && typeof _pkgTypeItemKindLabel === 'function' ? _pkgTypeItemKindLabel(pt.item_kind) : '';
     const sku = showSku && pt.sku ? ` [${pt.sku}]` : '';
     const extra = [kind, unit].filter(Boolean).join(' · ');
-    return `• ${pt.label}${sku}: ${fmt(_pkgTypePrice(pt.price))} ${cur}${extra ? ` (${extra})` : ''}`;
+    return `• ${pt.label}${sku}: ${fmt(priceOf(pt))} ${cur}${extra ? ` (${extra})` : ''}`;
   };
 
   const hasCats = items.some(pt => String(pt?.category || '').trim());
@@ -2795,6 +2841,8 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
   const cur = opts.currency || 'تومان';
   const showSku = !!opts.showSku;
   const showKind = !!opts.showKind;
+  const tier = opts.tier === 'partner' ? 'partner' : 'retail';
+  const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   const logo = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(opts.logo || '') ? opts.logo : '';
   const hasCats = items.some(pt => String(pt?.category || '').trim());
   const colSpan = showKind ? 5 : 4;
@@ -2811,7 +2859,7 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
       <td class="name">${thumb}${e(pt.label)}${showSku && pt.sku ? ` <span class="sku">(${e(pt.sku)})</span>` : ''}</td>
       ${showKind ? `<td class="kind">${e(kind)}</td>` : ''}
       <td class="unit">${e(unit)}</td>
-      <td class="price"><strong>${e(fmt(_pkgTypePrice(pt.price)))}</strong> ${e(cur)}</td>
+      <td class="price"><strong>${e(fmt(priceOf(pt)))}</strong> ${e(cur)}</td>
     </tr>`;
   };
   let rows = '';
@@ -2878,11 +2926,13 @@ function _buildCustomerPriceListHtml(items, opts = {}) {
 
 function _priceListSelectedItems() {
   const scope = document.getElementById('pls-scope')?.value || 'priced';
+  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
   return (PKG_TYPES || []).filter(pt => {
     if (scope === 'selected') {
-      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && _pkgTypePrice(pt.price) > 0;
+      return _priceListShareState.onlyIds && _priceListShareState.onlyIds.has(String(pt.id)) && priceOf(pt) > 0;
     }
-    const p = _pkgTypePrice(pt.price);
+    const p = priceOf(pt);
     if (!(p > 0)) return false;
     const kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt.item_kind) : '';
     if (scope === 'service') return kind === 'service';
@@ -2894,8 +2944,9 @@ function _priceListSelectedItems() {
 function _priceListCurrentOpts() {
   const b = _priceListShareState.branding || {};
   const today = typeof _todayJalaliStr === 'function' ? DateService.disp(_todayJalaliStr()) : '';
+  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
   return {
-    title: document.getElementById('pls-title')?.value?.trim() || 'لیست قیمت',
+    title: document.getElementById('pls-title')?.value?.trim() || (tier === 'partner' ? 'لیست قیمت همکاری' : 'لیست قیمت'),
     tagline: b.tagline || '',
     phone: b.phone || '',
     website: b.website || '',
@@ -2906,7 +2957,20 @@ function _priceListCurrentOpts() {
     currency: typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان',
     showSku: !!document.getElementById('pls-show-sku')?.checked,
     showKind: !!document.getElementById('pls-show-kind')?.checked,
+    tier,
   };
+}
+
+function _onPriceListTierChange() {
+  const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+  const titleEl = document.getElementById('pls-title');
+  if (titleEl && _priceListShareState) {
+    const prevAuto = tier === 'partner' ? _priceListShareState.retailTitle : _priceListShareState.partnerTitle;
+    if (!titleEl.value.trim() || titleEl.value.trim() === prevAuto) {
+      titleEl.value = tier === 'partner' ? _priceListShareState.partnerTitle : _priceListShareState.retailTitle;
+    }
+  }
+  _renderPriceListSharePreview();
 }
 
 function _togglePriceListRow(id, checked) {
@@ -2925,12 +2989,14 @@ function _renderPriceListSharePreview() {
   if (countEl) countEl.textContent = `${fa(chosen.length)} مورد انتخاب شده (قیمت خرید و سود نمایش داده نمی‌شود)`;
   if (listBox) {
     const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+    const tier = document.getElementById('pls-tier')?.value === 'partner' ? 'partner' : 'retail';
+    const priceOf = pt => typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(pt, tier) : _pkgTypePrice(pt.price);
     listBox.innerHTML = all.length ? all.map(pt => {
       const checked = !_priceListShareState.unchecked.has(String(pt.id));
       return `<label class="pls-row">
         <input type="checkbox" ${checked ? 'checked' : ''} onchange="_togglePriceListRow(${pt.id}, this.checked)">
         <span class="pls-name">${escapeHtml(pt.label)}${pt.sku ? ` <small>(${escapeHtml(pt.sku)})</small>` : ''}</span>
-        <strong class="pls-price">${fmt(_pkgTypePrice(pt.price))} ${escapeHtml(cur)}</strong>
+        <strong class="pls-price">${fmt(priceOf(pt))} ${escapeHtml(cur)}</strong>
       </label>`;
     }).join('') : '<div class="empty" style="padding:14px">قلم دارای قیمتی در این دسته نیست.</div>';
   }
@@ -2952,16 +3018,24 @@ async function openPriceListShareModal(selectedIds) {
       logo = res?.logo || '';
     } catch (e) {}
   }
-  _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds };
   const bizName = branding.name || META?.appTitle || '';
   const defaultTitle = bizName ? `لیست قیمت ${bizName}` : 'لیست قیمت خدمات و محصولات';
+  const partnerTitle = bizName ? `لیست قیمت همکاری ${bizName}` : 'لیست قیمت همکاری خدمات و محصولات';
+  _priceListShareState = { branding, logo, unchecked: new Set(), onlyIds, retailTitle: defaultTitle, partnerTitle };
   const defaultFooter = branding.footer || 'جهت سفارش و مشاوره با ما در تماس باشید.';
 
-  openModal('📋 اشتراک لیست قیمت برای مشتری', `
+  openModal('📋 اشتراک لیست قیمت', `
     <p class="tp-desc" style="font-size:12px;color:var(--text2);line-height:1.75;margin-bottom:10px">
       فقط نام و قیمت فروش اقلام انتخاب‌شده نمایش داده می‌شود — <strong>قیمت خرید، نام تأمین‌کننده و حاشیه سود هرگز در این لیست نمی‌آید.</strong>
     </p>
     <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label" for="pls-tier">نرخ قیمت</label>
+        <select class="form-select" id="pls-tier" onchange="_onPriceListTierChange()">
+          <option value="retail">قیمت عادی (مشتریان)</option>
+          <option value="partner">قیمت همکاری (عمده)</option>
+        </select>
+      </div>
       <div class="form-group">
         <label class="form-label" for="pls-scope">اقلام داخل لیست</label>
         <select class="form-select" id="pls-scope" onchange="_renderPriceListSharePreview()">
@@ -2971,7 +3045,7 @@ async function openPriceListShareModal(selectedIds) {
           <option value="product">فقط کالاها (📦)</option>
         </select>
       </div>
-      <div class="form-group">
+      <div class="form-group invoice-brand-full">
         <label class="form-label" for="pls-title">عنوان لیست قیمت</label>
         <input class="form-input" id="pls-title" value="${escapeHtml(defaultTitle)}" oninput="_renderPriceListSharePreview()">
       </div>
@@ -3088,7 +3162,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <span class="tp-money-words" id="gp-amount-words" hidden></span>
         <span class="tp-after-balance" id="gp-after-balance" hidden></span>
       </div>
-      <div class="form-group full">
+      <div class="form-group full"${chequeOnly ? ' hidden' : ''}>
         <label class="form-label">روش دریافت</label>
         ${methodChipsHtml}
       </div>
@@ -3115,6 +3189,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
           </div>
         </div>
       </div>` : ''}
+      ${chequeOnly ? '<details class="form-group full cheque-details"><summary>تاریخ ثبت، حساب و یادداشت داخلی</summary><div class="form-grid">' : ''}
       <div class="form-group">
         <label class="form-label" for="gp-date" id="gp-date-label">تاریخ (شمسی) *</label>
         <input class="form-input jdate" id="gp-date" placeholder="انتخاب تاریخ" value="${escapeHtml(prefill?.date || formatJalali(...todayJalali()))}">
@@ -3130,6 +3205,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
         <input class="form-input" id="gp-note" placeholder="مثلاً: دریافت نقدی امروز" value="${escapeHtml(prefill?.note || '')}">
         <span class="tp-field-hint">فقط برای خودتان؛ در صورتحساب، چاپ و لینک به مشتری نمی‌رود</span>
       </div>
+      ${chequeOnly ? '</div></details>' : ''}
       ${_receiptMessageToggleHtml('gp')}
     </div>
   `, [
@@ -3142,7 +3218,7 @@ async function openGeneralPaymentModal(chequeOnly = false, prefill = null) {
   // بدون پیش‌پر، هیچ‌کس انتخاب نمی‌شود تا دریافت به نام مشتری اشتباه ثبت نشود.
   if (prefill?.student_id) _gpSetStudent(_resolveStudentFinanceSummary(prefill.student_id), prefill.package_id);
   else _gpSetStudent(prefill?.party_name ? chequePrefillParty(financeStudents, prefill.party_name) : null);
-  _mountReceiptAllocation('gp');
+  if (!fromSale) _mountReceiptAllocation('gp');
   if (typeof _updateReceiptAmountPreview === 'function') _updateReceiptAmountPreview('gp');
   else if (typeof _syncReceiptAccountWarn === 'function') _syncReceiptAccountWarn('gp');
   initDatePickers();
@@ -3225,7 +3301,12 @@ function updateGeneralPaymentPkgs(packageId = null) {
   onReceiptSaleChange('gp');
   const info = document.getElementById('gp-pkg-info');
   document.getElementById('gp-allocation')?.resetAllocations();
-  const pkgLabels = uniquePaymentPackageOptions(s?.packages || []).map(p=>p.type_label).join('، ') || '—';
+  const _pkgLabelCounts = new Map();
+  for (const p of uniquePaymentPackageOptions(s?.packages || [])) {
+    const lbl = String(p.type_label || '').trim();
+    if (lbl) _pkgLabelCounts.set(lbl, (_pkgLabelCounts.get(lbl) || 0) + 1);
+  }
+  const pkgLabels = [..._pkgLabelCounts.entries()].map(([lbl, cnt]) => cnt > 1 ? `${lbl} (${fa(cnt)})` : lbl).join('، ') || '—';
   const bal = Number(s?.balance || 0);
   const fillBtn = bal > 0
     ? `<button type="button" class="btn btn-ghost btn-sm tp-receipt-fill-btn" onclick="fillReceiptFullBalance('gp')">تسویه کامل (${fmt(bal)})</button>`
@@ -3346,7 +3427,7 @@ async function saveGeneralPayment() {
   if (currentPage === 'dashboard') await renderDashboard();
   // از فروش آمده: همان صفحه‌ای که کاربر فروش را از آن شروع کرده بماند.
   else if (saleFlow && currentPage === 'students' && _studentsTab === 'sessions') await renderSessions(currentStudentAccountSearch());
-  else if (saleFlow && currentPage !== 'payments') await renderPage();
+  else if (currentPage === 'tutorial' || (saleFlow && currentPage !== 'payments')) await renderPage();
   else await renderPayments();
   if (!nextCheque && sendReceipt && workspace === window._activeDBKey) await _openReceiptMessage(studentId, receipt);
 }
@@ -3617,13 +3698,27 @@ function accountCustomerTabsHtml(tab, search = '') {
 const _salesRanges = () => [['all', _invoiceText('همه تاریخ‌ها', 'All dates')], ['this_month', _invoiceText('این ماه', 'This month')],
   ['last_month', _invoiceText('ماه قبل', 'Last month')], ['last3', _invoiceText('۳ ماه اخیر', 'Last 3 months')], ['year', _invoiceText('امسال', 'This year')]];
 
+function _toggleSalesMobileFilters(btn) {
+  window._salesMobileFiltersOpen = !window._salesMobileFiltersOpen;
+  const header = btn?.closest?.('.sales-header');
+  if (header) header.classList.toggle('is-filters-open', !!window._salesMobileFiltersOpen);
+  if (btn) btn.setAttribute('aria-expanded', window._salesMobileFiltersOpen ? 'true' : 'false');
+}
+
 // Shared top of the sales and receipts lists: name and add button, then filters, then sums.
 function financeListHeaderHtml({ lead, add, search = '', placeholder = '', filters = '', sums = '', tools = '',
   searchHtml = incomeInlineSearchHtml(search, false, placeholder), dateRange = true, canAdd = _teamPerm('payments') }) {
   const range = window._paymentsHistoryView?.range || 'all';
-  return `<div class="table-header payments-history-header sales-header">
+  const activeFilterCount = (dateRange && range !== 'all' ? 1 : 0)
+    + (window._paymentsHistoryView?.studentId ? 1 : 0)
+    + (window._saleFilter && window._saleFilter !== 'all' ? 1 : 0)
+    + (window._receiptFilter && window._receiptFilter !== 'all' ? 1 : 0)
+    + (window._receiptMethodFilter && window._receiptMethodFilter !== 'all' ? 1 : 0);
+  const filtersOpen = !!window._salesMobileFiltersOpen;
+  return `<div class="table-header payments-history-header sales-header${filtersOpen ? ' is-filters-open' : ''}">
     ${searchHtml}
     ${lead}
+    <button type="button" class="btn btn-ghost btn-sm sales-mobile-filter-btn${activeFilterCount ? ' is-active' : ''}" onclick="_toggleSalesMobileFilters(this)" aria-expanded="${filtersOpen ? 'true' : 'false'}">🎛 ${_invoiceText('فیلترها', 'Filters')}${activeFilterCount ? ` (${fa(activeFilterCount)})` : ''}</button>
     ${add && canAdd ? `<button class="btn btn-primary btn-sm sales-add" type="button" onclick="${add[0]}">+ ${add[1]}</button>` : ''}
     <div class="sales-filters">
       ${dateRange ? `<select class="form-select" aria-label="${_invoiceText('بازه تاریخ', 'Date range')}" onchange="_setSalesRange(this.value)">
@@ -3885,19 +3980,43 @@ function _invoiceListMenuHtml({ invoice, remaining }) {
     </div></div>`;
 }
 
+function _setInvoiceListProfile(profileId) {
+  window._invoiceListProfile = profileId || 'all';
+  _paymentsListShown.invoices = 0;
+  return renderPayments(currentStudentAccountSearch());
+}
+
 function invoiceListHtml(search = '', packages = []) {
   const t = _invoiceText;
   const today = todayJalali();
   const words = String(search || '').split(/[\s\u200c]+/).map(_invoiceSearchKey).filter(Boolean);
   const range = window._paymentsHistoryView?.range || 'all';
-  const rows = _invoiceListRows(_db.invoices || [], _db.payments || [], today[0] * 10000 + today[1] * 100 + today[2])
+  const allRows = _invoiceListRows(_db.invoices || [], _db.payments || [], today[0] * 10000 + today[1] * 100 + today[2])
     .filter(({ invoice }) => {
       if (!_paymentsHistoryRangeMatch(invoice.date_jalali, range)) return false;
       if (!words.length) return true;
-      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.customer_name, invoice.description,
+      const text = _invoiceSearchKey([_invoiceDocumentLabel(invoice), invoice.customer_name, invoice.description, invoice.profile_label,
         ...(invoice.lines || []).map(line => line.name)].join(' '));
       return words.every(word => text.includes(word));
     });
+  const profileMap = new Map();
+  for (const { invoice } of (_db.invoices || []).map(invoice => ({ invoice }))) {
+    if (!invoice) continue;
+    const pid = invoice.profile_id && invoice.profile_id !== 'default' ? String(invoice.profile_id) : 'default';
+    if (!profileMap.has(pid)) profileMap.set(pid, pid === 'default' ? t('پیش‌فرض', 'Default') : (invoice.profile_label || pid));
+  }
+  const hasMultipleProfiles = profileMap.size > 1;
+  const activeProfile = hasMultipleProfiles && window._invoiceListProfile && profileMap.has(window._invoiceListProfile)
+    ? window._invoiceListProfile : 'all';
+  const rows = activeProfile === 'all'
+    ? allRows
+    : allRows.filter(({ invoice }) => (invoice.profile_id && invoice.profile_id !== 'default' ? String(invoice.profile_id) : 'default') === activeProfile);
+  const profileSelectHtml = hasMultipleProfiles
+    ? `<select class="form-select" aria-label="${t('پروفایل فاکتور', 'Invoice profile')}" onchange="_setInvoiceListProfile(this.value)">
+        <option value="all"${activeProfile === 'all' ? ' selected' : ''}>${t('همه پروفایل‌ها', 'All profiles')}</option>
+        ${[...profileMap.entries()].map(([id, label]) => `<option value="${escapeHtml(id)}"${id === activeProfile ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+      </select>`
+    : '';
   const counts = Object.fromEntries(Object.entries(_invoiceListFilters).map(([key, match]) => [key, rows.filter(match).length]));
   const filter = _invoiceListFilters[window._invoiceListFilter] ? window._invoiceListFilter : 'all';
   const shown = rows.filter(_invoiceListFilters[filter]);
@@ -3907,7 +4026,7 @@ function invoiceListHtml(search = '', packages = []) {
   const date = value => _invoiceDisplayDate(value) || '—';
   const customer = invoice => escapeHtml(invoice.customer_name || t('بدون مشتری', 'No customer'));
   const state = row => `<span class="invoice-state invoice-state-${row.state}">${_invoiceStateLabel(row.state)}</span>`;
-  const open = invoice => `<button type="button" class="invoice-open" onclick="event.stopPropagation();openInvoiceDetail('${invoice.id}')">${_invoiceDocumentLabel(invoice)}</button>`;
+  const open = invoice => `<button type="button" class="invoice-open" onclick="event.stopPropagation();openInvoiceDetail('${invoice.id}')">${_invoiceDocumentLabel(invoice)}</button>${invoice.profile_label ? ` <span class="invoice-profile-tag">${escapeHtml(invoice.profile_label)}</span>` : ''}`;
   const canEdit = _teamPerm('payments');
   const compact = _isCompactStudentViewport();
   const list = !shown.length
@@ -3933,9 +4052,10 @@ function invoiceListHtml(search = '', packages = []) {
   const sum = (label, matching, cls = '') => matching.length ? `<span>${label} <strong class="${cls}">${_invoiceListSum(matching)}</strong></span>` : '';
   const header = salesHeaderHtml('invoices', { search,
     tools: canEdit ? `<button type="button" class="btn btn-primary btn-sm invoice-add" onclick="openInvoiceForm()">+ ${t('فاکتور جدید', 'New invoice')}</button>` : '',
-    filters: `<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
+    filters: `${profileSelectHtml}<div class="chip-bar">${Object.keys(_invoiceListFilters).filter(key => key === 'all' || key === filter || counts[key]).map(key =>
       `<button type="button" class="chip ${key === filter ? 'active' : ''}" aria-pressed="${key === filter}" onclick="_setInvoiceListFilter('${key}')">${labels[key]} ${fmt(counts[key])}</button>`).join('')}</div>`,
-    sums: (words.length ? '' : salesTotalHtml(packages, range)) +
+    sums: (words.length || activeProfile !== 'all' ? '' : salesTotalHtml(packages, range)) +
+      (activeProfile !== 'all' ? sum(t('جمع این پروفایل', 'Profile total'), rows.filter(r => r.invoice.status === 'final')) : '') +
       sum(t('مانده تسویه‌نشده', 'Open balance'), rows.filter(_invoiceListFilters.open)) +
       sum(t('سررسید گذشته', 'Overdue'), rows.filter(_invoiceListFilters.overdue), 'amount-debt') });
   return `<div class="table-card tbl-responsive invoice-list-card">${header}
@@ -4099,9 +4219,10 @@ function _paymentHistoryAmountCell(p) {
 }
 
 function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
+  const rows = (Array.isArray(allInMonth) && allInMonth.length) ? allInMonth : (rowsInSlice || []);
   let tomanSum = 0;
   const fx = new Map();
-  for (const r of rowsInSlice) {
+  for (const r of rows) {
     const amt = Number(r.amount) || 0;
     if (_isTomanCurrency(r.currency)) tomanSum += amt;
     else {
@@ -4109,8 +4230,7 @@ function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
       fx.set(cur, (fx.get(cur) || 0) + amt);
     }
   }
-  const partial = rowsInSlice.length < allInMonth.length;
-  return { count: rowsInSlice.length, tomanSum, fx, partial };
+  return { count: rows.length, tomanSum, fx, partial: false };
 }
 
 function _paymentsMonthHeaderLabel(mk, stats) {
@@ -4187,9 +4307,10 @@ function _purchaseMonthTomanAmount(p) {
 }
 
 function _purchasesMonthHeaderStats(rowsInSlice, allInMonth) {
+  const rows = (Array.isArray(allInMonth) && allInMonth.length) ? allInMonth : (rowsInSlice || []);
   let tomanSum = 0;
   const fx = new Map();
-  for (const r of rowsInSlice) {
+  for (const r of rows) {
     if (_isTomanCurrency(r.currency)) tomanSum += _purchaseMonthTomanAmount(r);
     else {
       const cur = _moneyCurrency(r.currency);
@@ -4197,8 +4318,7 @@ function _purchasesMonthHeaderStats(rowsInSlice, allInMonth) {
       fx.set(cur, (fx.get(cur) || 0) + amt);
     }
   }
-  const partial = rowsInSlice.length < allInMonth.length;
-  return { count: rowsInSlice.length, tomanSum, fx, partial };
+  return { count: rows.length, tomanSum, fx, partial: false };
 }
 
 function _purchasesMonthHeaderLabel(mk, stats) {
@@ -4411,6 +4531,7 @@ function _paymentsSyncingHtml(syncing) {
   return syncing ? '<div class="payments-syncing" role="status">در حال به‌روزرسانی…</div>' : '';
 }
 async function renderPayments(search = '') {
+  if (typeof _tpRecordPageVisit === 'function') _tpRecordPageVisit();
   // Moving between reminders and cheques crosses from one menu item to the other.
   if (typeof setActiveMenu === 'function' && currentPage === 'payments') { updatePageTitle(); setActiveMenu(currentPage); }
   if (_paymentsTab === 'cheques') {
@@ -4628,10 +4749,12 @@ function familyActionsHtml(familyId) {
   return `<div class="family-actions" data-family-actions="${familyId}">
     <button type="button" class="family-actions-trigger" aria-label="عملیات گروه" aria-haspopup="menu" aria-expanded="false" onclick="toggleFamilyActions(event, ${familyId})">•••</button>
     <div class="family-actions-menu" role="menu" aria-label="عملیات گروه">
-      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 صورتحساب</button>
+      <button role="menuitem" onclick="openFamilySummaryStatement(${familyId})">📊 صورتحساب تجمیعی (به تفکیک پروژه)</button>
+      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 ریز همه تراکنش‌ها</button>
       <button role="menuitem" onclick="openFamilySalesHistory(${familyId})">🛒 تاریخچه فروش به گروه</button>
       <button role="menuitem" onclick="openFamilyPaymentsHistory(${familyId})">💳 تاریخچه دریافت از گروه</button>
-      <button role="menuitem" onclick="openAddFamilyMemberById(${familyId})">＋ افزودن عضو</button>
+      <button role="menuitem" onclick="openQuickNewFamilyProject(${familyId})">＋ افزودن زیرحساب / پروژه جدید</button>
+      <button role="menuitem" onclick="openAddFamilyMemberById(${familyId})">＋ افزودن عضو موجود</button>
       <button role="menuitem" class="danger" onclick="deleteFamilyById(${familyId})">🗑 حذف گروه</button>
     </div>
   </div>`;
@@ -4716,9 +4839,13 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
   const statusTd = (m) => (accountBalanceView ? '' : `<td>${statusHtml(m.balance)}</td>`);
     html += `
     <div class="table-card family-card tbl-responsive">
-      <div class="table-header">
-        <span class="title">👨‍👩‍👧 ${escapeHtml(f.name)}</span>
-        <span style="margin-right:auto;font-size:12px;font-weight:700">${familyBalanceLabel}: ${familyBalanceHtml(f.totalBalance)}</span>
+      <div class="table-header family-card-header">
+        <span class="title">👥 ${escapeHtml(f.name)}</span>
+        <span class="family-card-total">${familyBalanceLabel}: ${familyBalanceHtml(f.totalBalance)}</span>
+        <div class="family-card-quick-btns">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openFamilySummaryStatement(${f.id})">📊 صورتحساب تجمیعی</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openQuickNewFamilyProject(${f.id})">+ پروژه / زیرحساب</button>
+        </div>
         ${familyActionsHtml(f.id)}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.015)">
@@ -4791,18 +4918,288 @@ function openNewFamily() {
       <input type="checkbox" id="fam-new-member-${x.id}" class="fam-member-cb" value="${x.id}" onchange="_tpSyncPkgCheckFromInput(this)"> ${escapeHtml(`${x.name} ${x.lname}`.trim())}
     </label>`).join('');
 
-  openModal('افزودن گروه جدید', `
+  openModal('افزودن گروه / پروژه‌های مشترک', `
     <div class="form-group full">
-      <label class="form-label">نام گروه *</label>
-      <input class="form-input" id="f-fam-name" placeholder="مثلاً: خانواده محمدی">
+      <label class="form-label">نام گروه یا مشتری اصلی *</label>
+      <input class="form-input" id="f-fam-name" placeholder="مثلاً: مهندس سامان صفی یا خانواده محمدی">
     </div>
-    <div class="form-section">اعضای گروه</div>
+    <div class="form-section">اعضا یا پروژه‌های زیرمجموعه</div>
     <div class="pkg-row" style="flex-direction:column;align-items:stretch">${membersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
   `, [
     { label: 'ایجاد', cls: 'btn-primary', action: 'saveNewFamily()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   setTimeout(() => document.getElementById('f-fam-name')?.focus(), 50);
+}
+
+// ── صورتحساب تجمیعی گروه (به تفکیک پروژه / زیرحساب) و افزودن سریع زیرحساب ──
+let _familySummaryState = null;
+
+function _familySummaryData(fam) {
+  const members = _sortAccountStudentsDefault(fam?.members || []);
+  const rows = members.map((m, idx) => {
+    const label = `${m.name || ''} ${m.lname || ''}`.trim() || `زیرحساب ${idx + 1}`;
+    const total = Math.round(Number(m.totalAmount) || 0);
+    const paid = Math.round(Number(m.totalPaid) || 0);
+    const wallet = Math.round(Number(m.wallet) || 0);
+    const balance = Math.round(Number(m.balance) || 0);
+    return { id: m.id, idx: idx + 1, label, total, paid, wallet, balance };
+  });
+  const totalAmount = rows.reduce((s, r) => s + r.total, 0);
+  const totalPaid = rows.reduce((s, r) => s + r.paid, 0);
+  const totalWallet = rows.reduce((s, r) => s + r.wallet, 0);
+  const totalBalance = rows.reduce((s, r) => s + r.balance, 0);
+  const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const date = typeof formatJalali === 'function' && typeof todayJalali === 'function' ? formatJalali(...todayJalali()) : '';
+  return { id: fam.id, name: fam.name || 'گروه', rows, totalAmount, totalPaid, totalWallet, totalBalance, cur, date };
+}
+
+function _familySummaryPlainText(summary) {
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '' };
+  const balLabel = summary.totalBalance > 0 ? 'جمع کل بدهی' : summary.totalBalance < 0 ? 'جمع کل بستانکاری' : 'وضعیت کل';
+  const balVal = summary.totalBalance === 0
+    ? 'تسویه کامل ✓'
+    : `${fmt(Math.abs(summary.totalBalance))} ${summary.cur}`;
+  const words = summary.totalBalance !== 0 && typeof _numToPersianWords === 'function'
+    ? ` (${_numToPersianWords(Math.abs(summary.totalBalance))} ${summary.cur})`
+    : '';
+  const lines = [
+    brand.name ? `${brand.name}` : '',
+    `📊 صورتحساب تجمیعی: ${summary.name}`,
+    summary.date ? `تاریخ: ${summary.date}` : '',
+    '──────────',
+    ...summary.rows.map(r => {
+      const st = r.balance > 0 ? `مانده بدهی: ${fmt(r.balance)} ${summary.cur}`
+        : r.balance < 0 ? `بستانکار: ${fmt(Math.abs(r.balance))} ${summary.cur}`
+        : 'تسویه ✓';
+      return `${fa(r.idx)}. ${r.label} — ${st}`;
+    }),
+    '──────────',
+    `جمع کل فروش/قرارداد: ${fmt(summary.totalAmount)} ${summary.cur}`,
+    `جمع کل پرداخت‌شده: ${fmt(summary.totalPaid)} ${summary.cur}`,
+    `${balLabel}: ${balVal}${words}`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function _familySummaryPrintHtml(summary) {
+  const e = escapeHtml;
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '', phone: '', address: '', footer: '' };
+  const balLabel = summary.totalBalance > 0 ? 'جمع کل بدهی' : summary.totalBalance < 0 ? 'جمع کل بستانکاری' : 'مانده کل';
+  const words = summary.totalBalance !== 0 && typeof _numToPersianWords === 'function'
+    ? `${_numToPersianWords(Math.abs(summary.totalBalance))} ${summary.cur}` : '';
+  const rowsHtml = summary.rows.map(r => `<tr>
+    <td>${fa(r.idx)}</td>
+    <td><strong>${e(r.label)}</strong></td>
+    <td>${fmt(r.total)}</td>
+    <td>${fmt(r.paid)}</td>
+    <td class="${r.balance > 0 ? 'is-debt' : r.balance < 0 ? 'is-credit' : 'is-ok'}">${r.balance === 0 ? 'تسویه ✓' : `${fmt(Math.abs(r.balance))}${r.balance < 0 ? ' (بستانکار)' : ''}`}</td>
+  </tr>`).join('');
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>صورتحساب تجمیعی ${e(summary.name)}</title>
+<style>
+@page{size:A4;margin:12mm}
+*{box-sizing:border-box}body{font:13px/1.6 Tahoma,Arial,sans-serif;color:#111;background:#fff;max-width:190mm;margin:0 auto;padding:12px}
+header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #222;padding-bottom:8px;margin-bottom:12px}
+header h1{font-size:18px;margin:0 0 4px}header p{margin:2px 0;color:#444;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+th,td{border:1px solid #ccc;padding:7px 8px;text-align:start}th{background:#f3f4f6}
+td.is-debt{color:#b91c1c;font-weight:700}td.is-credit{color:#1d4ed8;font-weight:700}td.is-ok{color:#15803d;font-weight:700}
+.total-box{margin-top:14px;padding:10px 12px;border:2px solid #222;border-radius:8px;background:#fafafa}
+.total-row{display:flex;justify-content:space-between;font-size:15px;font-weight:800}
+.total-words{margin-top:4px;font-size:12px;color:#444}
+@media print{body{padding:0;max-width:none}}
+</style></head><body>
+<header>
+  <div><h1>${e(brand.name || 'صورتحساب تجمیعی')}</h1>${brand.phone ? `<p><bdi dir="ltr">${e(brand.phone)}</bdi></p>` : ''}${brand.address ? `<p>${e(brand.address)}</p>` : ''}</div>
+  <div><strong>صورتحساب تجمیعی پروژه‌ها / زیرحساب‌ها</strong><p>طرف حساب: <strong>${e(summary.name)}</strong></p><p>تاریخ: ${e(summary.date)}</p></div>
+</header>
+<table>
+  <thead><tr><th>ردیف</th><th>پروژه / زیرحساب</th><th>کل فروش (${e(summary.cur)})</th><th>پرداخت‌شده (${e(summary.cur)})</th><th>مانده (${e(summary.cur)})</th></tr></thead>
+  <tbody>${rowsHtml}</tbody>
+</table>
+<div class="total-box">
+  <div class="total-row"><span>${e(balLabel)} (${fa(summary.rows.length)} زیرحساب):</span><span>${summary.totalBalance === 0 ? 'تسویه کامل ✓' : `${fmt(Math.abs(summary.totalBalance))} ${e(summary.cur)}`}</span></div>
+  ${words ? `<div class="total-words">به حروف: ${e(words)}</div>` : ''}
+</div>
+${brand.footer ? `<p style="margin-top:14px;text-align:center;color:#555;font-size:12px">${e(brand.footer)}</p>` : ''}
+</body></html>`;
+}
+
+async function openFamilySummaryStatement(familyId) {
+  await _ensureCompleteBusinessParts(['students', 'payments', 'families']);
+  FAMILIES = await window.api.families.getAll();
+  const fam = (FAMILIES || []).find(f => Number(f.id) === Number(familyId));
+  if (!fam) { showToast('گروه پیدا نشد', 'error'); return; }
+  const summary = _familySummaryData(fam);
+  _familySummaryState = summary;
+  const balLabel = summary.totalBalance > 0 ? 'جمع کل بدهی' : summary.totalBalance < 0 ? 'جمع کل بستانکاری' : 'وضعیت کل';
+  const words = summary.totalBalance !== 0 && typeof _numToPersianWords === 'function'
+    ? `<div class="fam-sum-words">به حروف: ${escapeHtml(_numToPersianWords(Math.abs(summary.totalBalance)))} ${escapeHtml(summary.cur)}</div>` : '';
+  const rowsHtml = summary.rows.length
+    ? summary.rows.map(r => `<tr>
+        <td>${fa(r.idx)}</td>
+        <td><button type="button" class="btn-link" onclick="closeModal();openStudentDetail(${r.id})"><strong>${escapeHtml(r.label)}</strong></button></td>
+        <td>${fmt(r.total)}</td>
+        <td style="color:var(--green)">${fmt(r.paid)}</td>
+        <td>${balanceHtml(r.balance)}</td>
+        <td class="fam-sum-row-acts">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${r.id})" title="ثبت فروش برای این پروژه">🛍 فروش</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openAddPayment(${r.id})" title="ثبت دریافت برای این پروژه">💳 دریافت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentTransactions(${r.id})" title="صورتحساب این پروژه" aria-label="صورتحساب">📑</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentModal(${r.id})" title="ویرایش نام یا مشخصات" aria-label="ویرایش">✏️</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();deleteStudent(${r.id})" title="حذف این زیرحساب" aria-label="حذف">🗑</button>
+        </td>
+      </tr>`).join('')
+    : `<tr><td colspan="6"><div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div></td></tr>`;
+  const mobileCardsHtml = summary.rows.length
+    ? summary.rows.map(r => `<div class="fam-sum-mcard">
+        <div class="fam-sum-mcard-top">
+          <button type="button" class="btn-link" onclick="closeModal();openStudentDetail(${r.id})"><strong>${fa(r.idx)}. ${escapeHtml(r.label)}</strong></button>
+          <span>${balanceHtml(r.balance)}</span>
+        </div>
+        <div class="fam-sum-mcard-nums">
+          <span>فروش: <b>${fmt(r.total)}</b></span>
+          <span>پرداخت‌شده: <b style="color:var(--green)">${fmt(r.paid)}</b></span>
+        </div>
+        <div class="fam-sum-mcard-acts">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${r.id})">🛍 فروش</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openAddPayment(${r.id})">💳 دریافت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentTransactions(${r.id})" aria-label="صورتحساب">📑</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentModal(${r.id})" aria-label="ویرایش">✏️</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();deleteStudent(${r.id})" aria-label="حذف">🗑</button>
+        </div>
+      </div>`).join('')
+    : '<div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div>';
+  openModal(`📂 پروژه‌ها و صورتحساب تجمیعی — ${escapeHtml(summary.name)}`, `
+    <div class="fam-sum-banner">
+      <div><span>تعداد زیرحساب / پروژه</span><strong>${fa(summary.rows.length)} مورد</strong></div>
+      <div><span>کل فروش / قرارداد</span><strong>${fmt(summary.totalAmount)} ${escapeHtml(summary.cur)}</strong></div>
+      <div><span>کل پرداخت‌شده</span><strong style="color:var(--green)">${fmt(summary.totalPaid)} ${escapeHtml(summary.cur)}</strong></div>
+      <div><span>${balLabel}</span><strong>${familyBalanceHtml(summary.totalBalance)}</strong></div>
+    </div>
+    ${words}
+    <div class="tbl-responsive fam-sum-table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>پروژه / زیرحساب</th><th>کل فروش</th><th>پرداخت‌شده</th><th>مانده</th><th>عملیات سریع</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+    <div class="fam-sum-mcards">${mobileCardsHtml}</div>
+  `, [
+    { label: '＋ پروژه جدید', cls: 'btn-primary fam-sum-primary', action: `openQuickNewFamilyProject(${Number(familyId)})` },
+    { label: '💬 ارسال به مشتری', cls: 'btn-ghost fam-sum-sec', action: 'sendFamilySummaryStatement()' },
+    { label: '📋 کپی متن', cls: 'btn-ghost fam-sum-sec', action: 'copyFamilySummaryStatement()' },
+    { label: '🖨 چاپ / PDF', cls: 'btn-ghost fam-sum-sec', action: 'printFamilySummaryStatement()' },
+    { label: '📑 ریز تراکنش‌ها', cls: 'btn-ghost fam-sum-sec', action: `openFamilyTransactions(${Number(familyId)})` },
+    { label: 'بستن', cls: 'btn-ghost fam-sum-close', action: 'closeModal()' },
+  ], { overlayClass: 'fam-sum-modal' });
+}
+
+function sendFamilySummaryStatement() {
+  if (!_familySummaryState) return;
+  const text = _familySummaryPlainText(_familySummaryState);
+  const memberIds = (_familySummaryState.rows || []).map(r => Number(r.id));
+  const pool = [...(allStudents || []), ...((_db && _db.students) || [])];
+  const withPhone = memberIds.map(id => pool.find(s => Number(s.id) === id)).find(s => s && String(s.phone || '').trim());
+  const targetId = Number(withPhone?.id || memberIds[0] || 0);
+  if (targetId && typeof openCustomerMessageModal === 'function') {
+    closeModal();
+    openCustomerMessageModal(targetId, '', text);
+  } else {
+    void copyFamilySummaryStatement();
+  }
+}
+
+async function copyFamilySummaryStatement() {
+  if (!_familySummaryState) return;
+  try {
+    await navigator.clipboard.writeText(_familySummaryPlainText(_familySummaryState));
+    showToast('متن صورتحساب تجمیعی کپی شد ✓', 'success');
+  } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+function printFamilySummaryStatement() {
+  if (!_familySummaryState) return;
+  const popup = window.open('', '_blank', 'width=860,height=720');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(_familySummaryPrintHtml(_familySummaryState));
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 300);
+}
+
+async function openQuickNewFamilyProject(familyId, fromStudentId = 0) {
+  await _ensureCompleteBusinessParts(['students', 'families']);
+  FAMILIES = await window.api.families.getAll();
+  let fam = familyId ? (FAMILIES || []).find(f => Number(f.id) === Number(familyId)) : null;
+  let baseName = fam?.name || '';
+  if (!fam && fromStudentId) {
+    const stu = (allStudents || []).find(x => Number(x.id) === Number(fromStudentId))
+      || (_db.students || []).find(x => Number(x.id) === Number(fromStudentId));
+    baseName = stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : '';
+  }
+  openModal(`+ افزودن پروژه / زیرحساب جدید${baseName ? ` برای «${escapeHtml(baseName)}»` : ''}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label" for="fam-proj-title">نام پروژه یا زیرحساب *</label>
+        <input class="form-input" id="fam-proj-title" placeholder="مثلاً: پروژه ولنجک یا شعبه ۲">
+        <span class="tp-field-hint">حساب، فاکتورها و پرداختی‌های این پروژه جدا ثبت می‌شود و جمع کل آن خودکار در گروه محاسبه می‌شود.</span>
+      </div>
+      <div class="form-group full">
+        <label class="form-label" for="fam-proj-phone">شماره تماس مسئول پروژه (اختیاری)</label>
+        <input class="form-input" id="fam-proj-phone" dir="ltr" inputmode="tel" placeholder="0912...">
+      </div>
+    </div>
+  `, [
+    { label: 'ثبت پروژه / زیرحساب', cls: 'btn-primary', action: `saveQuickNewFamilyProject(${Number(familyId || 0)}, ${Number(fromStudentId || 0)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  setTimeout(() => document.getElementById('fam-proj-title')?.focus(), 50);
+}
+
+async function saveQuickNewFamilyProject(familyId, fromStudentId = 0) {
+  const title = (document.getElementById('fam-proj-title')?.value || '').trim().replace(/\s+/g, ' ');
+  if (!title) { showToast('نام پروژه یا زیرحساب را وارد کنید', 'error'); return; }
+  const phone = (document.getElementById('fam-proj-phone')?.value || '').trim();
+  let targetFamId = Number(familyId || 0);
+  let famName = '';
+  if (!targetFamId && fromStudentId) {
+    const stu = (allStudents || []).find(x => Number(x.id) === Number(fromStudentId))
+      || (_db.students || []).find(x => Number(x.id) === Number(fromStudentId));
+    famName = stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : title;
+    const createdFam = await window.api.families.add({ name: famName, member_ids: [Number(fromStudentId)] });
+    targetFamId = Number(createdFam?.id || 0);
+  } else {
+    famName = (FAMILIES || []).find(f => Number(f.id) === targetFamId)?.name || '';
+  }
+  if (!targetFamId) { showToast('ساخت گروه انجام نشد', 'error'); return; }
+  const res = await window.api.students.add({
+    name: famName || title,
+    lname: famName ? `(${title})` : '',
+    phone,
+    date: formatJalali(...todayJalali()),
+    customer_category: 'پروژه',
+    referral_source: 'متفرقه',
+    packages: [],
+  });
+  const createdId = Number(res?.id || 0);
+  if (createdId) {
+    await window.api.students.setFamily({ id: createdId, family_id: targetFamId });
+  }
+  FAMILIES = await window.api.families.getAll();
+  allStudents = await window.api.students.getAll();
+  closeModal();
+  showToast(`پروژه «${title}» ثبت شد ✓`, 'success');
+  if (currentPage === 'payments' && _paymentsTab === 'families') {
+    await renderFamilies(true, currentStudentAccountSearch());
+  } else if (currentPage === 'families') {
+    await renderFamilies(false, currentStudentAccountSearch());
+  } else if (currentPage === 'students' && typeof renderStudents === 'function') {
+    await renderStudents(typeof currentStudentAccountSearch === 'function' ? currentStudentAccountSearch() : '');
+  }
+  await openFamilySummaryStatement(targetFamId);
 }
 
 

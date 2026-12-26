@@ -679,9 +679,9 @@ async function renderSessions(search = '') {
       <input placeholder="جستجوی ${_entityWord()}..." oninput="queueRenderSessions(this.value)" value="${escapeHtml(search)}">
     </div>
     ${sessionsBoardFilterHtml(boardFilter)}
-    <div style="display:flex;align-items:stretch;border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--bg2);flex-shrink:0">
-      <button class="btn btn-primary" onclick="openAddSessionGeneral()" style="border-radius:0;border:none;box-shadow:none">+ ثبت ${META.sessionSingular || 'جلسه'}</button>
-      <button class="btn btn-ghost" onclick="openStudentModal()" style="border-radius:0;border:0;border-right:1px solid var(--border2)">+ افزودن ${_entityWord()}</button>
+    <div class="sessions-topbar-split" style="display:flex;align-items:stretch;border:1px solid var(--border2);border-radius:12px;overflow:hidden;background:var(--bg2);flex-shrink:0">
+      <button class="btn btn-primary" onclick="openAddSessionGeneral()" style="border-radius:0;border:none;box-shadow:none">+ <span class="mob-hide">ثبت </span>${META.sessionSingular || 'جلسه'}</button>
+      <button class="btn btn-ghost" onclick="openStudentModal()" style="border-radius:0;border:0;border-right:1px solid var(--border2)">+ <span class="mob-hide">افزودن </span>${_entityWord()}</button>
     </div>
   `);
   const _pendingFocusSid = window._sessFocusStudentId != null ? Number(window._sessFocusStudentId) : null;
@@ -733,6 +733,15 @@ async function renderSessions(search = '') {
 
   if (search) {
     groupsSorted = groupsSorted.filter(g => _tpPersonNameMatches(g, search));
+  } else {
+    const stuById = new Map((allStudents || []).map(s => [Number(s.id), s]));
+    groupsSorted = groupsSorted.filter(g => {
+      if ((g.sessions || []).length > 0) return true;
+      const stu = stuById.get(Number(g.student_id));
+      if (!stu?.family_id) return true;
+      const isProjectSub = stu.customer_category === 'پروژه' || /^\([^)]+\)$/.test(String(stu.lname || '').trim());
+      return !isProjectSub;
+    });
   }
   // کارهای فهرست کارها برای نوار «امروز» هر ستون. اگر هنوز بار نشده‌اند،
   // فیلتر «امروز» منتظر می‌ماند؛ بقیه حالت‌ها اول بُرد را نشان می‌دهند و بعد تازه می‌شوند.

@@ -38,7 +38,6 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   const db = makeDb(t);
   const act = (action, input = {}) => transactInvoice(db, 'owner', 'owner', action, input);
 
-  // Save default profile (retail)
   const def = act('save-branding', {
     profile_id: 'default',
     profile_label: 'فروش مشتریان',
@@ -54,7 +53,6 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   assert.equal(def.profiles[0].id, 'default');
   assert.equal(def.profiles[0].label, 'فروش مشتریان');
 
-  // Create partner profile with its own logo, bank, footer, and template
   const partner = act('save-branding', {
     profile_id: '__new__',
     profile_label: 'فاکتور همکاران',
@@ -75,14 +73,12 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   assert.equal(partner.profile.customer_category, 'همکار');
   assert.notEqual(partner.profile.logo_hash, def.profiles[0].logo_hash);
 
-  // Lightweight profiles action lists both profiles with category links
   const listed = act('profiles', {});
   assert.deepEqual(listed.profiles, [
     { id: 'default', label: 'فروش مشتریان', customer_category: 'شخصی', price_tier: 'retail' },
     { id: partnerId, label: 'فاکتور همکاران', customer_category: 'همکار', price_tier: 'partner' },
   ]);
 
-  // Issue invoice 1 with default profile
   const inv1 = act('final', {
     id: 'inv-default-000001',
     student_id: 1,
@@ -96,7 +92,6 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   assert.equal(inv1.branding.footer, 'گارانتی ۷ روزه مصرف‌کننده');
   assert.equal(act('logo', { id: inv1.id }).logo, LOGO_A);
 
-  // Issue invoice 2 with partner profile — shares numbering sequence (#2) and snapshots partner branding + logo
   const inv2 = act('final', {
     id: 'inv-partner-000002',
     student_id: 2,
@@ -115,7 +110,6 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   assert.equal(inv2.branding.price_tier, undefined);
   assert.equal(act('logo', { id: inv2.id }).logo, LOGO_B);
 
-  // Deleting partner profile removes it from list, but issued inv2 keeps its branding and logo
   const afterDelete = act('delete-profile', { profile_id: partnerId });
   assert.equal(afterDelete.profiles.length, 1);
   assert.equal(act('logo', { id: inv2.id }).logo, LOGO_B);
@@ -164,7 +158,6 @@ test('frontend _matchInvoiceProfileForCustomer auto-selects by customer category
   assert.equal(ctx._matchInvoiceProfileForCustomer(1, profiles), 'default');
   assert.equal(ctx._matchInvoiceProfileForCustomer(3, profiles), 'default');
 
-  // Teammate allowlist includes 'profiles' but NOT 'save-branding' or 'delete-profile'
   assert.match(dataRoute, /\['quote', 'final', 'logo', 'profiles'\]\.includes\(action\)/);
 });
 
@@ -172,8 +165,10 @@ test('partner pricing falls back to retail when unset, resolves by profile/categ
   const extract = (src, name) => {
     const start = src.indexOf('function ' + name + '(');
     assert.ok(start >= 0, name + ' not found');
+    const bodyStart = src.indexOf(') {', start);
+    assert.ok(bodyStart >= 0, name + ' body not found');
     let depth = 0; let started = false;
-    for (let i = start; i < src.length; i++) {
+    for (let i = bodyStart + 2; i < src.length; i++) {
       if (src[i] === '{') { depth++; started = true; }
       else if (src[i] === '}') { depth--; if (started && depth === 0) return src.slice(start, i + 1); }
     }
@@ -210,4 +205,62 @@ test('partner pricing falls back to retail when unset, resolves by profile/categ
   assert.equal(mapped.price, 1);
   assert.equal(mapped.partner_price, 2);
   assert.equal(mapped.buy_price, 3);
+});
+
+test('price list text supports partner tier, bulk update supports partner_from_retail, and invoice list has profile filter', () => {
+  const extract = (src, name) => {
+    const start = src.indexOf('function ' + name + '(');
+    assert.ok(start >= 0, name + ' not found');
+    const bodyStart = src.indexOf(') {', start);
+    assert.ok(bodyStart >= 0, name + ' body not found');
+    let depth = 0; let started = false;
+    for (let i = bodyStart + 2; i < src.length; i++) {
+      if (src[i] === '{') { depth++; started = true; }
+      else if (src[i] === '}') { depth--; if (started && depth === 0) return src.slice(start, i + 1); }
+    }
+    throw new Error('unterminated ' + name);
+  };
+  const ctx = vm.createContext({
+    _pkgTypePrice: v => Math.max(0, Math.round(Number(v) || 0)),
+    _pkgTypeItemKind: k => k || '',
+    _pkgTypeItemKindLabel: k => k === 'product' ? 'کالا' : '',
+    fmt: n => String(n),
+    PKG_TYPES: [
+      { id: 1, label: 'قهوه', price: 1000000, partner_price: 850000, item_kind: 'product' },
+      { id: 2, label: 'ماگ', price: 200000, item_kind: 'product' },
+    ],
+    _bulkPriceOnlyIds: null,
+    _calcBulkNewPrice: (old, mode, delta, step) => {
+      const raw = mode === 'fixed' ? old + delta : Math.round(old * (1 + delta / 100));
+      return step > 0 ? Math.round(raw / step) * step : raw;
+    },
+    document: {
+      getElementById: id => ({
+        'bpu-target': { value: 'partner_from_retail' },
+        'bpu-scope': { value: 'priced' },
+        'bpu-mode': { value: 'percent' },
+        'bpu-value': { value: '-15' },
+        'bpu-round': { value: '10000' },
+      }[id] || null),
+    },
+  });
+  vm.runInContext(extract(app, '_pkgTypeEffectivePrice'), ctx);
+  vm.runInContext(extract(finance, '_priceListUnitText'), ctx);
+  vm.runInContext(extract(finance, '_buildCustomerPriceListText'), ctx);
+  vm.runInContext(extract(finance, '_bulkPriceMatchedItems'), ctx);
+
+  const partnerText = ctx._buildCustomerPriceListText(ctx.PKG_TYPES, { title: 'لیست قیمت همکاری', tier: 'partner', currency: 'تومان' });
+  assert.match(partnerText, /قهوه: 850000 تومان/);
+  assert.match(partnerText, /ماگ: 200000 تومان/);
+
+  const bulkRows = ctx._bulkPriceMatchedItems();
+  assert.equal(bulkRows.length, 2);
+  assert.equal(bulkRows[0].nextPrice, 850000);
+  assert.equal(bulkRows[0].changed, false); // already 850000
+  assert.equal(bulkRows[1].oldPrice, 0);
+  assert.equal(bulkRows[1].nextPrice, 170000);
+  assert.equal(bulkRows[1].changed, true);
+
+  assert.match(finance, /function _setInvoiceListProfile\(/);
+  assert.match(fs.readFileSync(path.join(root, 'app-extra.js'), 'utf8'), /بر اساس پروفایل فاکتور/);
 });

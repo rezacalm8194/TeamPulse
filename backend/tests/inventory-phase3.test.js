@@ -137,7 +137,8 @@ test('phase3: wiring — buttons, scanner camera release, hardware scanner, pres
   assert.match(extract(app, 'closeModal'), /closeBarcodeScanner\(\)/);
   assert.match(app, /visibilitychange[\s\S]{0,80}closeBarcodeScanner/);
   assert.match(extract(app, '_bindInvoiceLookups'), /_findProductBySku\(input\.value\)/);
-  assert.doesNotMatch(app, /zxing|quagga|html5-qrcode/i);
+  assert.match(app, /s\.src = '\/zxing-barcode\.min\.js'/);
+  assert.doesNotMatch(app, /unpkg\.com|jsdelivr\.net|cdnjs\.cloudflare/i);
   const block = css.slice(css.indexOf('/* ── انبار فاز ۳'));
   assert.ok(block.length > 200);
   assert.doesNotMatch(block, /(?:padding|margin)-(?:left|right)\b|\b(?:left|right)\s*:/);

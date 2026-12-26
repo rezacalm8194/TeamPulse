@@ -95,12 +95,18 @@ test('purchase month header sums total_amount + initial_cost', () => {
   vm.runInContext(fn(finance, '_purchasesMonthHeaderLabel'), ctx);
   const stats = ctx._purchasesMonthHeaderStats(
     [{ total_amount: 1000, initial_cost: 200, currency: 'تومان' }],
-    [{ total_amount: 1000, initial_cost: 200, currency: 'تومان' }],
+    [
+      { total_amount: 1000, initial_cost: 200, currency: 'تومان' },
+      { total_amount: 500, initial_cost: 0, currency: 'تومان' },
+    ],
   );
-  assert.equal(stats.tomanSum, 1200);
+  assert.equal(stats.count, 2);
+  assert.equal(stats.tomanSum, 1700);
+  assert.equal(stats.partial, false);
   const label = ctx._purchasesMonthHeaderLabel({ jy: 1405, jm: 8, key: 140508 }, stats);
   assert.match(label, /فروش/);
-  assert.match(label, /جمع 1200 تومان/);
+  assert.match(label, /جمع 1700 تومان/);
+  assert.doesNotMatch(label, /تا اینجا/);
 });
 
 test('reminder purchase note prefix becomes از یادآوری badge', () => {

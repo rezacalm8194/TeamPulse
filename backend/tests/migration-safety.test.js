@@ -28,8 +28,8 @@ function load() {
     ...['_stockParseQty', '_importCellText', '_importIsTotalRow', '_importCleanName', '_importIsFooterRow', '_partyImportReportRole', '_partyImportMergeDups', '_importMoneyHint', '_importPickTable', '_partyImportHeaderMap', '_partyImportRole',
       '_partyRoles', '_newStudentRow', '_idAllocator', '_partyImportGuess', '_partyImportMoney', '_partyImportSide', '_partyImportAmount', '_partyImportFromRows', '_partyImportTotals'].map(n => fn(app, n)),
     ...['_svcImportNumber', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportMergeDups', '_importSourceOf', '_importNamesAlike', '_svcImportSecondSource', '_applyImportOpeningStock', '_svcImportGuessMoney', '_catalogUndoFields', '_catalogUndoPatch', '_partyImportBusyIds', '_partyImportCommit', '_partyImportUndo', '_svcImportClassify'].map(n => fn(finance, n)),
-    ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
-      '_financeImportDigits', '_financeImportText', '_financeImportNameKey', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
+    ...['_financeImportChequeOffsets', '_financeImportBuildChequeRecords', '_financeImportHandoffExpense', '_financeImportCommit', '_financeImportUndo', '_financeImportTouched',
+      '_financeImportDigits', '_financeImportText', '_financeImportNameKey', '_financeImportMatchColumns', '_financeImportChequeColumns', '_financeImportChequeClosed', '_financeImportChequeDirection', '_financeImportChequeTitleDirection', '_financeImportChequeRows', '_financeImportStudentLookup', '_financeImportBalanceRole', '_financeImportSignedBalance', '_financeImportAmount', '_financeImportBalanceRows'].map(n => fn(extra, n)),
     extra.slice(extra.indexOf('const FINANCE_CHEQUE_IMPORT_FIELDS'), extra.indexOf('const FINANCE_BALANCE_IMPORT_FIELDS')),
   ].join('\n'), ctx);
   return ctx;
@@ -338,4 +338,68 @@ test('a period report gives the closing stock, not the opening one', () => {
   assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی اول دوره', 'موجودی']).stock, 2);
   assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی اول دوره']).stock, 1);
   assert.equal(c._svcImportHeaderMap(['نام کالا', 'موجودی', 'حداقل موجودی']).stock, 1);
+});
+
+test('a cheque file that does not say received or paid is never guessed', () => {
+  const c = load();
+  const from = (...t) => c._financeImportChequeTitleDirection(...t);
+  assert.equal(from('Sheet1', 'چک_های_دریافتی_و_پرداختی_5_دی.xlsx'), '', 'a name with both words is not an answer');
+  assert.equal(from('Sheet1', 'export.xlsx'), '');
+  assert.deepEqual([from('Sheet1', 'چك پرداختني.xls'), from('Sheet1', 'چک‌های دریافتی.xlsx')], ['out', 'in']);
+  assert.equal(from('پرداختی', 'چک دریافتی و پرداختی.xlsx'), 'out', 'the sheet name is closer than the file name');
+
+  c._financeImportDate = String;
+  const head = ['نام طرف‌حساب', 'نام بانك', 'تاريخ سررسيد', 'شماره چك', 'مبلغ'];
+  const read = dir => c._financeImportChequeRows([['علي', 'سپه', '1405/10/09', '450', 1000]], c._financeImportChequeColumns(head), true, dir, [], [], []);
+  assert.deepEqual(['', 'in', 'out'].map(d => read(d)[0].row.direction), ['', 'in', 'out']);
+  assert.equal(c._financeImportChequeDirection('پرداختی', ''), 'out', 'a type column still answers by itself');
+
+  const modal = extra.slice(extra.indexOf('async function openFinanceImportModal('));
+  assert.match(modal, /data-cheque-dir><option value="">/);
+  assert.match(modal, /needsOffset \|\| needsDirection \|\| needsHanded;/);
+  assert.match(modal, /if \(undecidedCheques\(currentSelection\) \|\| unknownHanded\(currentSelection\)\) return;/);
+});
+
+test('a cheque already given to a supplier is not our money, and both balances end right', () => {
+  const run = (handedOffset, supplierOwed) => {
+    const c = load();
+    // علی بعد از دادن چک ۵ میلیونی ۲ میلیون بدهکار است؛ همان چک به «پخش» داده شده.
+    const db = { students: [{ id: 1, name: 'علی' }, { id: 2, name: 'پخش', is_supplier: true, is_client: false }], payments: [], expenses: [], reminders: [], wallet_tx: [],
+      packages: [{ id: 1, student_id: 1, initial_cost: 2e6, total_amount: 0, opening_balance: true }], purchases: [{ id: 1, supplier_id: 2, total_amount: supplierOwed, opening_balance: true }] };
+    const chosen = [{ row: { direction: 'in', matched_id: 1, amount: 5e6, due: '1405/11/01', party: 'علی', handed_to: { id: 2, name: 'پخش' } } }];
+    const ids = c._financeImportCommit(db, c._financeImportBuildChequeRecords(chosen, '1405/10/05', true, handedOffset), null, 'B', 'تومان', c._nextId, () => {}, () => {});
+    const owes = () => db.packages.reduce((s, p) => s + p.total_amount + p.initial_cost, 0) - db.payments.reduce((s, p) => s + p.amount, 0);
+    const weOwe = () => db.purchases.reduce((s, p) => s + p.total_amount, 0) - db.expenses.reduce((s, p) => s + p.amount, 0);
+    return { c, db, ids, owes, weOwe };
+  };
+  const t = run(true, 3e6);
+  const [payment] = t.db.payments, [expense] = t.db.expenses;
+  assert.equal('_handed_to' in payment, false);
+  assert.deepEqual([payment.cheque.handed_off, payment.cheque.handoff_status, payment.amount], [true, 'confirmed', 0]);
+  assert.deepEqual([expense.cheque_handoff.payment_id, expense.supplier_id, expense.amount, expense.source, expense.supplier_payment_id], [payment.id, 2, 0, 'supplier_payment', expense.id]);
+  assert.deepEqual([t.owes(), t.weOwe()], [7e6, 8e6]);
+  payment.amount = expense.amount = 5e6;
+  assert.deepEqual([t.owes(), t.weOwe()], [2e6, 3e6], 'the old software had already taken it off both');
+  payment.amount = expense.amount = 0;
+
+  const later = run(false, 8e6);
+  assert.equal(later.weOwe(), 8e6);
+  later.db.payments[0].amount = later.db.expenses[0].amount = 5e6;
+  assert.deepEqual([later.owes(), later.weOwe()], [2e6, 3e6], 'not yet taken off the supplier: only clearing takes it off');
+
+  assert.equal(t.c._financeImportTouched(t.db, 'B'), 0, 'arriving as handed over is not a later change');
+  expense.cheque_handoff.status = 'bounced';
+  assert.equal(t.c._financeImportTouched(t.db, 'B'), 1);
+  expense.cheque_handoff.status = 'confirmed';
+  t.c._financeImportUndo(t.db, 'B', () => {}, t.ids);
+  assert.deepEqual([t.db.payments.length, t.db.expenses.length, t.owes(), t.weOwe()], [0, 0, 2e6, 3e6]);
+});
+
+test('a file that mixes received and paid cheques takes a type for each row; a type column still wins', () => {
+  const c = load();
+  c._financeImportDate = String;
+  const cols = c._financeImportChequeColumns(['طرف حساب', 'سررسید', 'شماره چک', 'مبلغ', 'نوع چک']);
+  const rows = c._financeImportChequeRows([['علی', '1405/11/01', '1', 100, ''], ['پخش', '1405/11/02', '2', 200, ''], ['رضا', '1405/11/03', '3', 300, ''], ['سارا', '1405/11/04', '4', 400, 'پرداختی']],
+    cols, false, i => ['in', 'out', '', 'in'][i], [], [], []);
+  assert.deepEqual(plain(rows.map(r => [r.row.direction, r.row.direction_from_file])), [['in', false], ['out', false], ['', false], ['out', true]]);
 });

@@ -90,6 +90,8 @@ function ensureAutoMessagesSchema(targetDb = activeDb()) {
     ON auto_message_queue (owner_account_id, workspace_id, event_type, entity_id)
   `).run();
 
+  try { targetDb.prepare("ALTER TABLE auto_message_queue ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}'").run(); } catch {}
+
   targetDb.prepare(`
     CREATE TABLE IF NOT EXISTS bale_customer_chats (
       owner_account_id TEXT NOT NULL,
@@ -114,6 +116,18 @@ function getSmsCostToman(targetDb = activeDb()) {
   } catch {}
   const envVal = Number(process.env.AUTO_SMS_COST_TOMAN);
   return Number.isFinite(envVal) && envVal >= 0 ? envVal : DEFAULT_SMS_COST_TOMAN;
+}
+
+function getSmsSenderLine(targetDb = activeDb()) {
+  try {
+    const row = targetDb.prepare("SELECT data FROM user_data WHERE account_id='__admin_settings__'").get();
+    if (row && row.data) {
+      const parsed = JSON.parse(row.data);
+      const s = String(parsed.sms_sender_line || '').trim();
+      if (s) return s;
+    }
+  } catch {}
+  return String(process.env.KAVENEGAR_SENDER || '').trim();
 }
 
 function getWalletBalance(accountId, targetDb = activeDb()) {
@@ -319,16 +333,21 @@ function enqueueAutoMessage({
 
   const id = 'am_' + crypto.randomBytes(8).toString('hex');
   const sendAfter = nowMs + delayMin * 60 * 1000;
+  const metaJson = JSON.stringify({
+    name: String(studentName || vars.name || 'مشتری').slice(0, 60),
+    amount: String(vars.amount || '').slice(0, 60),
+    business: String(vars.business || 'تیم ما').slice(0, 80),
+  });
   targetDb.prepare(`
     INSERT INTO auto_message_queue (
       id, owner_account_id, workspace_id, event_type, entity_id,
       student_id, student_name, phone, bale_chat_id, channel,
-      message_text, send_after, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))
+      message_text, send_after, status, meta_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, datetime('now'))
   `).run(
     id, String(ownerAccountId), ws, eventType, String(entityId || ''),
     String(studentId || ''), String(studentName || '').slice(0, 120),
-    cleanPhone, resolvedBaleChat, channel, messageText, sendAfter
+    cleanPhone, resolvedBaleChat, channel, messageText, sendAfter, metaJson
   );
 
   return {
@@ -378,6 +397,61 @@ function listQueue(ownerAccountId, workspaceId = 'default', { studentId = '', li
     WHERE owner_account_id=? AND workspace_id=?
     ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, send_after DESC LIMIT ?
   `).all(String(ownerAccountId), ws, lim);
+}
+
+function _cleanLookupToken(val, maxSpaces = 0, maxLen = 40, fallback = '-') {
+  const s = String(val || '').replace(/[\r\n\t%]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return fallback;
+  const parts = s.split(' ').slice(0, maxSpaces + 1);
+  return parts.join(' ').slice(0, maxLen) || fallback;
+}
+
+function _parseAmountForLookup(rawAmount) {
+  const s = String(rawAmount || '').trim();
+  if (!s) return { num: '0', cur: 'تومان' };
+  const parts = s.split(/\s+/);
+  const num = (parts[0] || '0').replace(/\s+/g, '');
+  const cur = (parts.slice(1).join('') || 'تومان').replace(/\s+/g, '');
+  return { num: num || '0', cur: cur || 'تومان' };
+}
+
+async function sendKavenegarLookup(phone, job, { apiKey, fetchImpl, timeoutMs = 8000 } = {}) {
+  const key = String(apiKey || process.env.KAVENEGAR_API_KEY || '').trim();
+  if (!key) throw new Error('کد اتصال کاوه‌نگار روی سرور تنظیم نشده است');
+  const template = job.event_type === 'payment'
+    ? (process.env.KAVENEGAR_PAYMENT_TEMPLATE || 'tp-payment')
+    : (process.env.KAVENEGAR_PURCHASE_TEMPLATE || 'tp-purchase');
+  let meta = {};
+  try { meta = JSON.parse(job.meta_json || '{}') || {}; } catch {}
+  const { num, cur } = _parseAmountForLookup(meta.amount);
+  const token = _cleanLookupToken(num, 0, 30, '0');
+  const token2 = _cleanLookupToken(cur, 0, 20, 'تومان');
+  const token10 = _cleanLookupToken(meta.name || job.student_name, 4, 45, 'مشتری');
+  const token20 = _cleanLookupToken(meta.business, 7, 60, 'تیم ما');
+  const params = new URLSearchParams({
+    receptor: phone,
+    template,
+    token,
+    token2,
+    token10,
+    token20,
+  });
+  const url = `https://api.kavenegar.com/v1/${encodeURIComponent(key)}/verify/lookup.json?${params.toString()}`;
+  const fn = fetchImpl || fetchImplRef || globalThis.fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fn(url, { method: 'GET', signal: ctrl.signal });
+    let body = null;
+    try { body = await res.json(); } catch {}
+    const status = body?.return?.status;
+    if (!res.ok || Number(status) !== 200) {
+      throw new Error(body?.return?.message || `خطای الگوی کاوه‌نگار (${status || res.status})`);
+    }
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function sendKavenegarSms(phone, message, { apiKey, sender, fetchImpl, timeoutMs = 8000 } = {}) {
@@ -483,12 +557,21 @@ async function deliverJob(job, options = {}) {
       return { ok: false, error: `موجودی کیف پول کافی نیست (نیاز به ${smsCost} تومان برای ${pages} صفحه)` };
     }
     if (!isStaging) {
+      const senderLine = String(options.kavenegarSender || getSmsSenderLine(targetDb) || '').trim();
+      const useDomesticLine = !!senderLine && senderLine !== '0018018949161';
       try {
-        await sendKavenegarSms(phone, job.message_text, {
-          apiKey: options.kavenegarApiKey,
-          sender: options.kavenegarSender,
-          fetchImpl: options.fetchImpl,
-        });
+        if (useDomesticLine) {
+          await sendKavenegarSms(phone, job.message_text, {
+            apiKey: options.kavenegarApiKey,
+            sender: senderLine,
+            fetchImpl: options.fetchImpl,
+          });
+        } else {
+          await sendKavenegarLookup(phone, job, {
+            apiKey: options.kavenegarApiKey,
+            fetchImpl: options.fetchImpl,
+          });
+        }
       } catch (e) {
         return { ok: false, error: e.message || 'خطا در ارسال پیامک' };
       }

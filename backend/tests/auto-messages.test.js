@@ -137,7 +137,7 @@ test('auto-messages: falls back from Bale to Kavenegar SMS and debits user walle
   });
   assert.equal(early.length, 0);
 
-  // After delay -> falls back to SMS, debits per SMS page (2 pages -> 500 تومان, 1000 -> 500)
+  // After delay -> falls back to SMS lookup when no domestic sender is set (2 pages -> 500 تومان, 1000 -> 500)
   const done = await autoCore.processDueAutoMessages({
     db: mem, nowMs: 1000 + 6 * 60 * 1000, kavenegarApiKey: 'test-key', fetchImpl: mockFetch,
   });
@@ -146,7 +146,8 @@ test('auto-messages: falls back from Bale to Kavenegar SMS and debits user walle
   assert.equal(done[0].sentChannel, 'sms');
   assert.equal(done[0].pages, 2);
   assert.equal(done[0].costToman, 500);
-  assert.match(calledUrl, /api\.kavenegar\.com\/v1\/test-key\/sms\/send\.json/);
+  assert.match(calledUrl, /api\.kavenegar\.com\/v1\/test-key\/verify\/lookup\.json/);
+  assert.match(calledUrl, /template=tp-payment/);
   assert.equal(autoCore.getWalletBalance('acc1', mem), 500);
 
   const txRow = mem.prepare("SELECT * FROM wallet_transactions WHERE account_id='acc1' AND type='auto_sms'").get();

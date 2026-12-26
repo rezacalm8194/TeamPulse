@@ -266,10 +266,20 @@ router.post('/bale-topup', auth, async (req, res) => {
       console.warn(`[wallet-bale] invoice kind=${typeof invoiceRaw} ref=${String(baleRef || '').slice(0, 80)} raw=${rawPreview} test=${creds.test_mode}`);
     } catch (e) {}
     if (!/^https?:\/\//i.test(baleRef)) {
-      return res.status(400).json({
-        error: 'create_invoice_failed',
-        message: 'لینک پرداخت از بله دریافت نشد. توکن بازو و توکن پرداخت را بررسی کنید.',
-      });
+      // بله در حالت واقعی به جای لینک وب، شناسهٔ invoice_id=... (مخصوص مینی‌اپ) برمی‌گرداند؛
+      // برای پرداخت از مرورگر، لینک شروع بازو را می‌سازیم تا وب‌هوک فوراً sendInvoice بفرستد.
+      let botUsername = '';
+      try {
+        const me = await baleCore.baleApi(creds.bot_token, 'getMe', {});
+        botUsername = String(me?.username || '').replace(/^@/, '').trim();
+      } catch {}
+      if (!botUsername) {
+        return res.status(400).json({
+          error: 'create_invoice_failed',
+          message: 'نام کاربری بازوی بله دریافت نشد. توکن بازو را بررسی کنید.',
+        });
+      }
+      baleRef = `https://ble.ir/${encodeURIComponent(botUsername)}?start=topup_${id}`;
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -321,7 +331,13 @@ router.post('/bale-webhook/register', auth, async (req, res) => {
     ensureWalletTables();
     const creds = getPlatformBaleCreds();
     if (!creds.bot_token) return res.status(400).json({ error: 'bale_not_configured' });
-    const url = `${baleCore.publicBaseUrl(req)}/api/wallet/bale-webhook`;
+    const secretToken = baleCore.platformWebhookSecret();
+    if (!secretToken) {
+      return res.status(400).json({ error: 'webhook_failed', message: 'webhook secret is not configured' });
+    }
+    // بله پارامتر secret_token تلگرام را پشتیبانی نمی‌کند و هدر ارسال نمی‌کند؛
+    // پس کلید محرمانه را در خود مسیر URL وب‌هوک قرار می‌دهیم تا هم امن باشد و هم در بله کار کند.
+    const url = `${baleCore.publicBaseUrl(req)}/api/wallet/bale-webhook/${encodeURIComponent(secretToken)}`;
     if (!/^https:\/\//i.test(url)) {
       return res.status(400).json({
         error: 'webhook_failed',
@@ -329,26 +345,23 @@ router.post('/bale-webhook/register', auth, async (req, res) => {
         url,
       });
     }
-    const secretToken = baleCore.platformWebhookSecret();
-    if (!secretToken) {
-      return res.status(400).json({ error: 'webhook_failed', message: 'webhook secret is not configured' });
-    }
-    await baleCore.baleApi(creds.bot_token, 'setWebhook', { url, secret_token: secretToken });
-    res.json({ ok: true, url, test_mode: creds.test_mode });
+    await baleCore.baleApi(creds.bot_token, 'setWebhook', { url });
+    res.json({ ok: true, url: `${baleCore.publicBaseUrl(req)}/api/wallet/bale-webhook/***`, test_mode: creds.test_mode });
   } catch (e) {
     res.status(400).json({ error: 'webhook_failed', message: e.message || String(e) });
   }
 });
 
-// وب‌هوک پلتفرم برای شارژ کیف پول — هدر secret_token الزامی است
-router.post('/bale-webhook', async (req, res) => {
+// وب‌هوک پلتفرم برای شارژ کیف پول — کلید محرمانه در مسیر URL (برای بله) یا در هدر
+async function handleWalletBaleWebhook(req, res) {
   try {
     ensureWalletTables();
     const creds = getPlatformBaleCreds();
     if (!creds.bot_token) return res.sendStatus(200);
+    const providedSecret = String(req.params?.secret || '').trim() || baleCore.webhookSecretFromRequest(req);
     if (!baleCore.verifyWebhookSecret(
       baleCore.platformWebhookSecret(),
-      baleCore.webhookSecretFromRequest(req)
+      providedSecret
     )) {
       return res.sendStatus(401);
     }
@@ -370,6 +383,56 @@ router.post('/bale-webhook', async (req, res) => {
     }
 
     const message = update.message || update.edited_message;
+    const text = String(message?.text || '').trim();
+    const chatId = message?.chat?.id != null ? String(message.chat.id) : '';
+    const topupStart = text.match(/^(?:\/start(?:@\S+)?\s+(?:topup_)?)?(wp_[a-f0-9]{16})\b/i);
+    const isPlainStart = /^\/start(?:@\S+)?$/i.test(text);
+    if ((topupStart || isPlainStart) && chatId) {
+      let topup = null;
+      if (topupStart) {
+        topup = db.prepare('SELECT * FROM wallet_bale_topups WHERE id=?').get(topupStart[1]);
+      } else {
+        // وب بله گاهی پارامتر ?start= را حذف می‌کند و فقط /start می‌فرستد؛
+        // اگر در ۵ دقیقه اخیر دقیقاً یک درخواست شارژ در انتظار وجود دارد، قبض همان را می‌فرستیم.
+        const recentCutoff = Math.floor(Date.now() / 1000) - 300;
+        const recent = db.prepare(
+          "SELECT * FROM wallet_bale_topups WHERE status='pending' AND created_at >= ? ORDER BY created_at DESC LIMIT 2"
+        ).all(recentCutoff);
+        if (recent.length === 1) topup = recent[0];
+      }
+      if (!topup || topup.status !== 'pending') {
+        try {
+          await baleCore.baleApi(creds.bot_token, 'sendMessage', {
+            chat_id: chatId,
+            text: topup?.status === 'paid'
+              ? 'این فاکتور شارژ کیف پول قبلاً پرداخت و به حساب شما اضافه شده است ✓'
+              : 'سلام! برای شارژ کیف پول، از داخل تیم‌پالس روی «پرداخت با بله‌پی» بزنید و سپس اینجا دکمه شروع را بزنید.',
+          });
+        } catch (e) {}
+        return res.sendStatus(200);
+      }
+      try {
+        const title = 'شارژ کیف پول تیم‌پالس';
+        const description = `شارژ کیف پول TeamPulse به مبلغ ${Number(topup.amount_toman || 0).toLocaleString('fa-IR')} تومان`;
+        await baleCore.baleApi(creds.bot_token, 'sendInvoice', {
+          chat_id: chatId,
+          title,
+          description,
+          payload: topup.id,
+          provider_token: creds.provider_token,
+          prices: JSON.stringify([{ label: 'شارژ کیف پول', amount: Number(topup.amount_rial) }]),
+        });
+      } catch (e) {
+        try {
+          await baleCore.baleApi(creds.bot_token, 'sendMessage', {
+            chat_id: chatId,
+            text: 'ارسال قبض پرداخت با خطا مواجه شد: ' + String(e?.message || ''),
+          });
+        } catch {}
+      }
+      return res.sendStatus(200);
+    }
+
     const successful = message?.successful_payment;
     if (successful) {
       const payload = String(successful.invoice_payload || '');
@@ -385,7 +448,9 @@ router.post('/bale-webhook', async (req, res) => {
   } catch (e) {
     return res.sendStatus(200);
   }
-});
+}
+router.post('/bale-webhook', handleWalletBaleWebhook);
+router.post('/bale-webhook/:secret', handleWalletBaleWebhook);
 
 router._internals = { getPlatformBaleCreds, creditWalletBaleTopup, ensureWalletTables };
 

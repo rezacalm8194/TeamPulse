@@ -48,8 +48,8 @@ test('asset versions are aligned across app.js, app.html and sw.js', () => {
   require('./tp-asset-version').assertTpAssetVersionsAligned(path.resolve(__dirname, '../..'));
 });
 
-test('default bottom nav pages are home, students, todolist, dashboard', () => {
-  assert.match(app, /const DEFAULT_BN_PAGES = \['home', 'students', 'todolist', 'dashboard'\]/);
+test('default bottom nav pages are home, payments, todolist, dashboard', () => {
+  assert.match(app, /const DEFAULT_BN_PAGES = \['home', 'payments', 'todolist', 'dashboard'\]/);
 });
 
 test('BN_PAGE_DEFS has labels only (no emoji icons)', () => {
@@ -94,7 +94,7 @@ test('app.html bn-row ships default items before JS', () => {
   const row = appHtml.match(/id="bn-row"([\s\S]*?)<\/div>\s*<div class="bn-safe-spacer"/);
   assert.ok(row, 'bn-row block missing');
   assert.match(row[1], /data-page="home"/);
-  assert.match(row[1], /data-page="students"/);
+  assert.match(row[1], /data-page="payments"/);
   assert.match(row[1], /data-page="todolist"/);
   assert.match(row[1], /data-page="dashboard"/);
   assert.match(row[1], /<svg/);
