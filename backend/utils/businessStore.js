@@ -52,6 +52,29 @@ function archiveDataValues(row) {
   return data ? Object.values(data).map(v => String(v ?? '').trim()).filter(Boolean) : [];
 }
 
+function normalizeSearchText(str) {
+  return String(str || '')
+    .normalize('NFKC')
+    .replace(/[يىئ]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[\u200B-\u200F\u2060]/g, '')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/[آأإٱ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/[۰-۹٠-٩]/g, d => {
+      const fa = '۰۱۲۳۴۵۶۷۸۹';
+      const ar = '٠١٢٣٤٥٦٧٨٩';
+      const i = fa.indexOf(d);
+      if (i >= 0) return String(i);
+      const j = ar.indexOf(d);
+      return j >= 0 ? String(j) : d;
+    })
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 function searchableText(row, collection) {
   const fieldsByCollection = {
     students: [
@@ -73,7 +96,7 @@ function searchableText(row, collection) {
     wallet_tx: [row?.note],
   };
   const fields = fieldsByCollection[collection] || [row?.name, row?.lname, row?.title, row?.note];
-  return fields.filter(Boolean).join(' ').toLocaleLowerCase('fa').slice(0, 1200);
+  return normalizeSearchText(fields.filter(Boolean).join(' ')).slice(0, 1200);
 }
 
 const changeColumnReady = new WeakSet();
@@ -91,7 +114,29 @@ function ensureChangeColumn(db) {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_workspace_business_changed
     ON workspace_business_rows(storage_key,collection_key,changed_at,row_id)`);
   reindexStudentSearchText(db);
+  reindexNormalizedSearchText(db);
   changeColumnReady.add(db);
+}
+
+// یک‌بار: یکسان‌سازی search_text همه ردیف‌ها (آ/ا، ئ/ی، ؤ/و، ۀ/ة/ه، نیم‌فاصله و اعداد)
+function reindexNormalizedSearchText(db) {
+  const name = 'business_search_text_norm_v1';
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, applied_at TEXT DEFAULT (datetime(\'now\')))');
+    if (db.prepare('SELECT 1 FROM app_migrations WHERE name=?').get(name)) return;
+    const rows = db.prepare('SELECT storage_key,collection_key,row_id,payload FROM workspace_business_rows').all();
+    const update = db.prepare('UPDATE workspace_business_rows SET search_text=? WHERE storage_key=? AND collection_key=? AND row_id=?');
+    db.transaction(() => {
+      for (const r of rows) {
+        let payload = null;
+        try { payload = JSON.parse(r.payload); } catch (_) { continue; }
+        update.run(searchableText(payload, r.collection_key), r.storage_key, r.collection_key, r.row_id);
+      }
+      db.prepare('INSERT OR IGNORE INTO app_migrations(name) VALUES (?)').run(name);
+    })();
+  } catch (e) {
+    console.warn('[businessStore] normalized search reindex skipped:', e && e.message);
+  }
 }
 
 // یک‌بار: search_text ردیف‌های قدیمی students با فیلدهای جدید (شماره بدون فاصله، دسته‌بندی، ستون‌های اختصاصی)
@@ -305,7 +350,13 @@ function loadRowsPage(db, storageKey, collection, options = {}) {
   }
   if (options.dateFrom) { where.push('date_key>=?'); params.push(Number(String(options.dateFrom).replace(/\D/g, '').slice(0, 8)) || 0); }
   if (options.dateTo) { where.push('date_key<=?'); params.push(Number(String(options.dateTo).replace(/\D/g, '').slice(0, 8)) || 99999999); }
-  if (options.search) { where.push('search_text LIKE ?'); params.push(`%${String(options.search).toLocaleLowerCase('fa').slice(0, 100)}%`); }
+  if (options.search) {
+    const tokens = normalizeSearchText(String(options.search).slice(0, 100)).split(' ').filter(Boolean).slice(0, 6);
+    for (const tok of tokens) {
+      where.push('search_text LIKE ?');
+      params.push(`%${tok}%`);
+    }
+  }
   if (options.studentId) { where.push("json_extract(payload,'$.student_id')=?"); params.push(String(options.studentId)); }
   const order = String(options.order || '').toLowerCase();
   const desc = order === 'desc';
@@ -460,4 +511,5 @@ module.exports = {
   deleteRows,
   replaceRows,
   deleteBusinessWorkspace,
+  normalizeSearchText,
 };

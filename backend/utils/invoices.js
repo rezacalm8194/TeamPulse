@@ -333,6 +333,8 @@ function listInvoiceProfiles(branding) {
     label: root.profile_label || '',
     customer_category: root.customer_category || '',
     price_tier: root.price_tier === 'partner' ? 'partner' : 'retail',
+    default_discount_pct: Number(root.default_discount_pct) > 0 ? Number(root.default_discount_pct) : 0,
+    default_due_days: Number(root.default_due_days) > 0 ? Number(root.default_due_days) : 0,
   };
   const extras = Array.isArray(root.profiles)
     ? root.profiles.filter(p => p && typeof p === 'object' && p.id && p.id !== 'default').map(p => ({
@@ -341,6 +343,8 @@ function listInvoiceProfiles(branding) {
         label: String(p.label || ''),
         customer_category: String(p.customer_category || ''),
         price_tier: p.price_tier === 'partner' ? 'partner' : 'retail',
+        default_discount_pct: Number(p.default_discount_pct) > 0 ? Number(p.default_discount_pct) : 0,
+        default_due_days: Number(p.default_due_days) > 0 ? Number(p.default_due_days) : 0,
       }))
     : [];
   return [defaultProfile, ...extras];
@@ -384,6 +388,16 @@ function sanitizeBrandingFields(db, storageKey, input, current = {}) {
   const customerCategory = typeof input.customer_category === 'string' ? input.customer_category.trim().slice(0, 80) : '';
   if (customerCategory) details.customer_category = customerCategory;
   if (input.price_tier === 'partner') details.price_tier = 'partner';
+  const rawDiscPct = Number(input.default_discount_pct);
+  if (Number.isFinite(rawDiscPct) && rawDiscPct > 0) {
+    if (rawDiscPct > 100) invalid('invalid_invoice_profile_discount');
+    details.default_discount_pct = Math.round(rawDiscPct * 10) / 10;
+  }
+  const rawDueDays = Number(input.default_due_days);
+  if (Number.isFinite(rawDueDays) && rawDueDays > 0) {
+    if (!Number.isInteger(rawDueDays) || rawDueDays > 365) invalid('invalid_invoice_profile_due_days');
+    details.default_due_days = rawDueDays;
+  }
   const postalCode = String(input.postal_code || '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
     .replace(/[\s-]/g, '');
   if (postalCode && !/^\d{10}$/.test(postalCode)) invalid('invalid_invoice_postal_code');
@@ -480,6 +494,8 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
       delete snap.label;
       delete snap.customer_category;
       delete snap.price_tier;
+      delete snap.default_discount_pct;
+      delete snap.default_due_days;
       return { branding: snap, profile_id: String(found.id), profile_label: String(found.label || '') };
     }
   }
@@ -487,6 +503,8 @@ function resolveInvoiceProfileBranding(db, storageKey, profileId) {
   delete snap.profile_label;
   delete snap.customer_category;
   delete snap.price_tier;
+  delete snap.default_discount_pct;
+  delete snap.default_due_days;
   return { branding: snap, profile_id: 'default', profile_label: String(root.profile_label || '') };
 }
 
@@ -503,8 +521,8 @@ function transactInvoice(db, storageKey, actorId, action, input, { recordStock =
       return { branding, logo, profiles, logos, next: invoiceNextNumbers(db, storageKey, data.invoices) };
     }
     if (action === 'profiles') {
-      const profiles = listInvoiceProfiles(invoiceBranding(db, storageKey)).map(({ id, label, customer_category, price_tier }) => ({
-        id, label, customer_category, price_tier,
+      const profiles = listInvoiceProfiles(invoiceBranding(db, storageKey)).map(({ id, label, customer_category, price_tier, default_discount_pct, default_due_days }) => ({
+        id, label, customer_category, price_tier, default_discount_pct, default_due_days,
       }));
       return { profiles };
     }
