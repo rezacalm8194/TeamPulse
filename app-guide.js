@@ -485,7 +485,7 @@ async function renderGuidePage() {
   updateTopbarActions('');
   setContent(`<div class="tp-guide" dir="rtl">
     <header class="tp-guide-head">
-      <h2>🎓 دستیار هوشمند</h2>
+      <h2>✨ دستیار هوشمند</h2>
       <p id="tp-guide-intro"></p>
       <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">

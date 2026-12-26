@@ -333,6 +333,42 @@ button { cursor: pointer; font-family: var(--font); }
   opacity: 0.48;
   stroke-width: 1.55;
 }
+.ai-assistant-icon {
+  width: 24px;
+  height: 24px;
+  color: #a78bfa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.35));
+}
+body.light .ai-assistant-icon {
+  color: #6d28d9;
+  filter: drop-shadow(0 0 4px rgba(109, 40, 217, 0.2));
+}
+.ai-assistant-icon svg {
+  display: block;
+  overflow: visible;
+}
+.ai-assistant-icon path {
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ai-assistant-icon .ai-spark-core {
+  fill: rgba(167, 139, 250, 0.24);
+  stroke: none;
+}
+.ai-assistant-icon .ai-spark-mini {
+  fill: rgba(167, 139, 250, 0.22);
+  stroke-width: 1.5;
+}
+.ai-assistant-icon .ai-spark-dot {
+  opacity: 0.72;
+  stroke-width: 1.5;
+}
 
 @keyframes knowledgeLampPulse {
   0%, 100% {

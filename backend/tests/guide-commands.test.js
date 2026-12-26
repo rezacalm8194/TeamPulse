@@ -280,7 +280,7 @@ test('saving a receipt, task or session opened from the guide leaves the guide o
 test('voice chat ends at the card, and the page speaks of commands only when AI is on', () => {
   const guide = read('app-guide.js');
   assert.match(guide, /if \(!said \|\| turn\.state === 'action'\) return;/);
-  assert.match(guide, /<h2>🎓 دستیار هوشمند<\/h2>/);
+  assert.match(guide, /<h2>✨ دستیار هوشمند<\/h2>/);
   assert.match(read('app.html'), /data-page="tutorial" title="دستیار هوشمند"/);
   assert.match(read('i18n-en.js'), /'دستیار هوشمند': 'Smart Assistant'/);
   for (const file of ['app.html', 'i18n-en.js']) assert.doesNotMatch(read(file), /راهنمای نرم‌افزار/);
