@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp1842c1e493';
+const TP_ASSET_V = 'tpfe83fbd551';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp227cfc38f9','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tpd46a7cdffd','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14723,7 +14723,7 @@ function _tpRouteKey(st) {
 }
 function _tpUpdateBackBtn() {
   const btn = document.getElementById('topbar-back-btn');
-  if (btn) btn.hidden = !(Array.isArray(window._tpPageHistory) && window._tpPageHistory.length > 0);
+  if (btn) btn.hidden = (typeof currentPage !== 'undefined' && currentPage === 'home') || !(Array.isArray(window._tpPageHistory) && window._tpPageHistory.length > 0);
 }
 function _tpRecordPageVisit() {
   const cur = _tpCurrentRouteState();
@@ -21851,22 +21851,21 @@ function _syncThemeToggleUI() {
       el.setAttribute('aria-checked', active ? 'true' : 'false');
     });
   }
-  const topBtn = document.getElementById('topbar-theme-btn');
-  const topIcon = document.getElementById('topbar-theme-icon');
-  if (topBtn) {
-    topBtn.setAttribute('data-mode', mode);
-    const tip = `پوسته: ${labelText} — کلیک برای تغییر`;
-    topBtn.setAttribute('title', tip);
-    topBtn.setAttribute('aria-label', tip);
-  }
-  if (topIcon) {
-    if (mode === 'system') {
-      topIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" stroke="none"/></svg>';
-    } else if (mode === 'light') {
-      topIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>';
-    } else {
-      topIcon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
+  const themeSvg = mode === 'system'
+    ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor" stroke="none"/></svg>'
+    : mode === 'light'
+      ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.2v1.8M10 16v1.8M2.2 10H4M16 10h1.8M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/></svg>'
+      : '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z"/></svg>';
+  const tip = `پوسته: ${labelText} — کلیک برای تغییر`;
+  for (const [btnId, iconId] of [['topbar-theme-btn', 'topbar-theme-icon'], ['sidebar-theme-btn', 'sidebar-theme-icon']]) {
+    const b = document.getElementById(btnId);
+    const ic = document.getElementById(iconId);
+    if (b) {
+      b.setAttribute('data-mode', mode);
+      b.setAttribute('title', tip);
+      b.setAttribute('aria-label', tip);
     }
+    if (ic) ic.innerHTML = themeSvg;
   }
 }
 
@@ -36322,7 +36321,8 @@ function _updateAuthUI() {
   const logoutBtn = document.getElementById('logout-btn');
   if (logoutBtn) {
     const name = _sbUser?.email?.split('@')[0] || '';
-    logoutBtn.textContent = teamSession ? '🚪 خروج از دسترسی هم‌تیمی' : '🚪 خروج (' + name + ')';
+    logoutBtn.textContent = teamSession ? '🚪 خروج از هم‌تیمی' : '🚪 خروج';
+    logoutBtn.title = teamSession ? 'خروج از دسترسی هم‌تیمی' : (name ? 'خروج از حساب (' + name + ')' : 'خروج از حساب');
     // کلیک این دکمه از app.html (data-tp-onclick="_tpSignOut()") می‌آید و خودش بین
     // «خروج از هم‌تیمی» و «خروج از حساب» تصمیم می‌گیرد. onclick جدا نگذار: هر دو اجرا
     // می‌شدند و پرسنل با «خروج از دسترسی هم‌تیمی» از حساب خودش هم بیرون می‌افتاد.
