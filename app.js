@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpe2dd50f042';
+const TP_ASSET_V = 'tpfb62f7f85e';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp60ab3eb3b2','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tpb2eb34a88d','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp63dfb76540','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp8214f5d80d','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -66,6 +66,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
+  'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -16254,16 +16255,28 @@ async function openStudentDetail(id) {
   if (fam) {
     familySection = `
     <div class="detail-section">
-      <h3>👨‍👩‍👧 حساب مشترک: ${escapeHtml(fam.name)}</h3>
+      <div class="stu-fam-head">
+        <h3>👥 گروه / پروژه‌های مشترک: ${escapeHtml(fam.name)}</h3>
+        <div class="stu-fam-btns">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openFamilySummaryStatement(${fam.id})">📊 صورتحساب تجمیعی</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openQuickNewFamilyProject(${fam.id}, ${Number(id)})">+ پروژه جدید</button>
+        </div>
+      </div>
       ${fam.members.map(m => `
         <div class="detail-row">
-          <span class="detail-key">${escapeHtml(m.name)} ${escapeHtml(m.lname)}${m.id===s.id?' (این فرد)':''}</span>
+          <span class="detail-key">${escapeHtml(m.name)} ${escapeHtml(m.lname)}${m.id===s.id?' (همین پرونده)':''}</span>
           <span class="detail-val">${balanceHtml(m.balance)}</span>
         </div>`).join('')}
       <div class="detail-row" style="border-top:1px solid var(--border2);margin-top:4px">
-        <span class="detail-key" style="font-weight:700">مانده مشترک خانواده</span>
+        <span class="detail-key" style="font-weight:700">مانده کل همه پروژه‌ها / زیرحساب‌ها</span>
         <span class="detail-val" style="font-weight:700">${familyBalanceHtml(fam.totalBalance)}</span>
       </div>
+    </div>`;
+  } else {
+    familySection = `
+    <div class="detail-section stu-fam-empty-bar">
+      <span>اگر این مشتری چند پروژه با حساب جدا دارد، زیرحساب بسازید تا جمع کل بدهی‌اش خودکار حساب شود:</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openQuickNewFamilyProject(0, ${Number(id)})">+ افزودن پروژه / زیرحساب</button>
     </div>`;
   }
 
