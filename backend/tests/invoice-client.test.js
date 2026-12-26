@@ -79,7 +79,7 @@ test('mobile invoice fields support localized grouped digits, filtered dropdowns
   assert.ok(Number.isNaN(context._invoiceInteger('۱۲٫۵')));
   assert.match(functionText(app, '_invoiceLookup'), /role="combobox"[\s\S]*role="listbox"/);
   assert.match(css, /\.invoice-line-values[\s\S]*?repeat\(3, minmax\(0, 1fr\)\)/);
-  assert.match(functionText(app, 'openInvoiceForm'), /<details[\s\S]*?modal-actions'\)\.prepend\(total\)/);
+  assert.match(functionText(app, 'openInvoiceForm'), /<details[\s\S]*?modal-actions'\)\.prepend\(total, totalWords\)/);
 });
 
 test('finalization confirmation shows the customer and total and cancellation leaves the workspace unchanged', async () => {

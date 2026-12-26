@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp7b2ae0452b';
+const TP_ASSET_V = 'tp29fc2d9568';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp4b23f7e449','i18n-en.js':'tp00e498c517','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp4b23f7e449','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16818,16 +16818,23 @@ function scanNewPurchaseBarcode() {
       const list = document.getElementById('np-svc-list');
       if (list && !list.querySelector(`.np-svc-row[data-type-id="${created.id}"]`)) {
         const div = document.createElement('div');
-        div.innerHTML = `<div class="np-svc-row is-checked" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-kind="product">
-          <label class="np-svc-check">
-            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(${created.id})">
-            <span class="np-svc-dot" style="background:${created.color || '#7c5cfc'}"></span>
-            <span class="np-svc-name">📦 ${escapeHtml(created.label)}</span>
+        div.innerHTML = `<div class="np-svc-row is-on" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-kind="product">
+          <label class="pkg-check checked">
+            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(this)">
+            <span class="color-dot" style="background:${escapeHtml(created.color || '#7c6af7')}"></span>
+            <span class="np-kind-ic" title="کالا">📦</span>
+            <span class="np-svc-name">${escapeHtml(created.label)}</span>
             ${created.sku ? `<span class="np-svc-sku">${escapeHtml(created.sku)}</span>` : ''}
           </label>
-          <input class="form-input np-svc-qty" type="number" min="1" step="1" value="1" oninput="updateNewPurchaseSummary()">
-          <input class="form-input amount-input np-svc-price" type="text" inputmode="decimal" data-num value="${price || ''}" placeholder="قیمت واحد" oninput="updateNewPurchaseSummary()">
-          <select class="form-select np-svc-cur" onchange="updateNewPurchaseSummary()">${currencyOptions(cur)}</select>
+          <div class="np-qty-stepper">
+            <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
+            <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="1" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+            <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
+          </div>
+          <div class="np-svc-amount-wrap">
+            <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" title="قیمت واحد" value="${Number(price) > 0 ? fmt(Number(price)) : ''}" data-auto-price="${Number(price) || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+          </div>
+          <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(cur)}</select>
         </div>`;
         list.prepend(div.firstElementChild);
       } else {
@@ -17088,6 +17095,16 @@ function _npFillFullPayment(silent = false) {
   }
 }
 
+// دکمه‌ها و کادرها فقط «نام تابع(…)» را اجرا می‌کنند (tp-inline-bind.js)؛ کد مستقیم در onclick بی‌صدا کار نمی‌کند.
+function _onNewPurchasePaidInput() {
+  window._npAutoPayFull = false; // مبلغی که کاربر نوشته با «تسویه کامل» عوض نشود
+  updateNewPurchaseSummary();
+}
+
+function _markNewPurchaseAdvToggled(summary) {
+  if (summary?.parentElement) summary.parentElement.dataset.userToggled = '1';
+}
+
 function _npSelectStudent(id) {
   const s = (allStudents || []).find(x => Number(x.id) === Number(id))
     || (_db.students || []).find(x => Number(x.id) === Number(id));
@@ -17287,7 +17304,7 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="form-group full np-pay-now">
         <label class="form-label" title="بین اقلام همان واحد پول تقسیم می‌شود.">پرداخت الآن (نقد/کارت)</label>
         <div class="np-pay-now-row">
-          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="window._npAutoPayFull=false;updateNewPurchaseSummary()">
+          <input class="form-input amount-input" id="np-current" type="text" inputmode="decimal" data-num placeholder="0" value="${current || ''}" oninput="_onNewPurchasePaidInput()">
           <select class="form-select" id="np-pay-currency" onchange="updateNewPurchaseSummary()">${currencyOptions(preset.currency || _mainCurrency())}</select>
           <button type="button" class="btn btn-ghost btn-sm np-pay-full-btn" onclick="_npFillFullPayment()">تسویه کامل</button>
         </div>
@@ -17299,8 +17316,8 @@ async function openNewPurchase(studentId, preset = {}) {
       <div class="form-group" id="np-due-wrap">
         ${calendarDateFieldHtml('np-payment-due', paymentDueDate, 'سررسید پرداخت', false)}
       </div>
-      <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''} ontoggle="this.dataset.userToggled='1'">
-        <summary class="np-adv-summary">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
+      <details class="form-group full np-adv-fields" id="np-adv-fields" ${preset.staff_id || repeat > 0 || initial > 0 || note || preset.defer_until_due ? 'open' : ''}>
+        <summary class="np-adv-summary" onclick="_markNewPurchaseAdvToggled(this)">گزینه‌های بیشتر و یادداشت‌ها (فروشنده، تکرار، بدهی قبلی، یادداشت)</summary>
         <div class="form-grid np-adv-grid">
           <div class="form-group">
             <label class="form-label">مجری / فروشنده</label>
@@ -17445,15 +17462,13 @@ async function _restoreNewPurchaseSnapshot(snap) {
   for (const svc of snap.services || []) {
     const rowEl = document.querySelector(`.np-svc-row[data-type-id="${String(svc.type_id)}"]`);
     if (!rowEl) continue;
-    const cb = rowEl.querySelector('.np-svc-cb');
-    if (cb && !cb.checked) {
-      cb.checked = true;
-      rowEl.classList.add('selected');
-    }
+    setNewPurchaseServiceChecked(svc.type_id, true, svc.unit_price);
     const qtyEl = rowEl.querySelector('.np-svc-qty');
     if (qtyEl && svc.quantity != null) qtyEl.value = String(svc.quantity);
-    const priceEl = rowEl.querySelector('.np-svc-price');
-    if (priceEl && svc.unit_price != null) priceEl.value = String(svc.unit_price);
+    const priceEl = rowEl.querySelector('.np-svc-amount');
+    if (priceEl && !(Number(svc.unit_price) > 0)) priceEl.value = '';
+    const curEl = rowEl.querySelector('.np-svc-currency');
+    if (curEl && svc.currency) curEl.value = svc.currency;
   }
   if (typeof updateNewPurchaseSummary === 'function') updateNewPurchaseSummary();
 }
@@ -24145,6 +24160,10 @@ async function _exportReceiptCardImage(meta, showBalance, mode = 'copy') {
   return true;
 }
 
+function _crmConfirmSend() {
+  if (typeof window._crmConfirmSendActive === 'function') window._crmConfirmSendActive();
+}
+
 function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', opts = {}) {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
@@ -24228,7 +24247,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
         </div>
       </div>
     </div>`, [
-    { label: '✓ تأیید و ارسال (پیامک)', cls: 'btn-primary crm-confirm-send-btn', action: 'window._crmConfirmSendActive && window._crmConfirmSendActive()' },
+    { label: '✓ تأیید و ارسال (پیامک)', cls: 'btn-primary crm-confirm-send-btn', action: '_crmConfirmSend()' },
     { label: 'انصراف', cls: 'btn-ghost np-cancel-btn', action: 'closeModal()' },
   ]);
 
@@ -39434,6 +39453,8 @@ function _adminFormatCardNum(raw){
   const d=enDigits(String(raw||'')).replace(/\D/g,'').slice(0,16);
   return d.replace(/(\d{4})(?=\d)/g,'$1-');
 }
+function _adminCardInput(el){ if(el) el.value=_adminFormatCardNum(el.value); }
+function _adminUnlockInput(el){ if(el) el.removeAttribute('readonly'); }
 function _adminUpdateDailyMonthlyHint(){
   const el=document.getElementById('admin-daily-cost');
   const out=document.getElementById('admin-daily-monthly-hint');
@@ -39511,16 +39532,16 @@ function _adminOpenFinance(){
       </div>
       <div class="form-group" style="margin-bottom:10px">
         <label class="form-label" for="admin-card">شماره کارت (واریز کارت‌به‌کارت)</label>
-        <input class="form-input" id="admin-card" value="${escapeHtml(_adminFormatCardNum(settings.card_number||''))}" placeholder="6037-xxxx-xxxx-xxxx" dir="ltr" oninput="this.value=_adminFormatCardNum(this.value)">
+        <input class="form-input" id="admin-card" value="${escapeHtml(_adminFormatCardNum(settings.card_number||''))}" placeholder="6037-xxxx-xxxx-xxxx" dir="ltr" oninput="_adminCardInput(this)">
       </div>
       <div class="af-grid-2">
         <div class="form-group">
           <label class="form-label" for="admin-bale-bot">توکن بازوی بله (شارژ کیف پول)</label>
-          <input class="form-input" id="admin-bale-bot" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" dir="ltr" value="" placeholder="${settings.bale_bot_token_set ? escapeHtml(settings.bale_bot_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : '123456:ABC...'}">
+          <input class="form-input" id="admin-bale-bot" type="password" autocomplete="new-password" readonly onfocus="_adminUnlockInput(this)" dir="ltr" value="" placeholder="${settings.bale_bot_token_set ? escapeHtml(settings.bale_bot_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : '123456:ABC...'}">
         </div>
         <div class="form-group">
           <label class="form-label" for="admin-bale-provider">توکن پرداخت بله (خالی = تست)</label>
-          <input class="form-input" id="admin-bale-provider" type="password" autocomplete="new-password" readonly onfocus="this.removeAttribute('readonly')" dir="ltr" value="" placeholder="${settings.bale_provider_token_set ? escapeHtml(settings.bale_provider_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : 'WALLET-TEST-...'}">
+          <input class="form-input" id="admin-bale-provider" type="password" autocomplete="new-password" readonly onfocus="_adminUnlockInput(this)" dir="ltr" value="" placeholder="${settings.bale_provider_token_set ? escapeHtml(settings.bale_provider_token_hint || 'تنظیم‌شده — برای تغییر وارد کنید') : 'WALLET-TEST-...'}">
         </div>
       </div>
       <p class="tp-field-hint" style="margin-top:8px">همین بازو برای شارژ آنی کیف پول همه کاربران با بله‌پی استفاده می‌شود. وب‌هوک: <span dir="ltr">/api/wallet/bale-webhook</span></p>
@@ -44224,6 +44245,12 @@ async function quickInvoiceCatalog(button, kind) {
   await selectInvoiceLookup(input, result.id, true);
 }
 
+// دکمه «+ جدید» مشتری کنار عنوان است، نه کنار کادر جست‌وجو؛ پس خود کادر داده می‌شود.
+function quickInvoiceCustomer() {
+  const input = document.getElementById('invoice-customer');
+  if (input) return quickInvoiceCatalog(input, 'customer');
+}
+
 let _invoiceEditingId = '';
 let _invoiceSourceQuote = null;
 let _invoiceSubmitting = false;
@@ -44471,7 +44498,7 @@ async function openInvoiceForm(id = '', copy = false, convert = false, customerI
       <label class="form-label" for="invoice-customer">${t('مشتری', 'Customer')}</label>
       <div class="np-stu-quick-btns">
         <button type="button" class="btn btn-ghost btn-sm np-walkin-btn" onclick="_invSelectWalkInCustomer()">🚶 ${t('مشتری گذری', 'Walk-in')}</button>
-        ${_teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCatalog(document.getElementById('invoice-customer')?.nextElementSibling || this,'customer')">+ ${t('جدید', 'New')}</button>` : ''}
+        ${_teamPerm('students') ? `<button type="button" class="btn btn-ghost btn-sm invoice-quick-add" onclick="quickInvoiceCustomer()">+ ${t('جدید', 'New')}</button>` : ''}
       </div>
     </div>
     ${_invoiceLookup('invoice-customer', 'customer', row?.student_id ?? customerId, '')}
