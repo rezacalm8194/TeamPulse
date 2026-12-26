@@ -9321,7 +9321,7 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 .sup-sku-field-wrap .sup-sku-input { flex: 1 1 auto; max-inline-size: none; min-inline-size: 0; }
 .sup-sku-gen-btn {
   flex: 0 0 auto; min-inline-size: 32px; block-size: 32px; padding-block: 0; padding-inline: 6px;
-  border: 1px solid var(--border2);
+  border: 1px solid var(--border2); font-size: 11px; white-space: nowrap;
 }
 .sup-cat-add-submit {
   grid-column: span 3; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
