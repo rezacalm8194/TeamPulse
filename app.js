@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp86986cf83c';
+const TP_ASSET_V = 'tp87f06f2c87';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd58773fc85','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp61fd03e9a8','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -38874,6 +38874,30 @@ function openWalletPanel() {
       <button onclick="_tpCopyElText('wallet-card-number','کپی شد ✓')" 
         class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;font-size:11px">📋 کپی شماره کارت</button>
     </div>
+    <details class="wallet-usdt-card" id="wallet-usdt-card">
+      <summary class="wallet-usdt-head">
+        <span>🌍 شارژ دلاری / خارج از ایران (USDT · TRC20)</span>
+        <span class="wallet-usdt-badge">TRC20</span>
+      </summary>
+      <div class="wallet-usdt-body">
+        <div class="wallet-usdt-chips">
+          ${[5, 10, 25, 50, 100].map(v => `<button type="button" class="btn btn-ghost btn-sm" onclick="_walletUsdtSetAmount(${v})">$${v}</button>`).join('')}
+        </div>
+        <div class="wallet-usdt-row">
+          <input class="form-input" id="wallet-usdt-usd" type="text" inputmode="decimal" dir="ltr" placeholder="مبلغ به دلار (مثلاً 10)" oninput="_walletUsdtUpdateEquiv()">
+          <span class="wallet-usdt-equiv" id="wallet-usdt-equiv">معادل تومانی: —</span>
+        </div>
+        <div class="wallet-usdt-addr-box">
+          <div class="wallet-usdt-addr-lbl">آدرس کیف پول USDT (فقط شبکه TRC20 / Tron):</div>
+          <div id="wallet-usdt-address" class="wallet-usdt-addr" dir="ltr">TRfuAL2iV3i6ahndZfMUF7JeiEk21TcRfS</div>
+          <button type="button" class="btn btn-ghost btn-sm" style="width:100%;margin-top:6px;font-size:11px" onclick="_tpCopyElText('wallet-usdt-address','آدرس USDT کپی شد ✓')">📋 کپی آدرس USDT (TRC20)</button>
+        </div>
+        <div class="wallet-usdt-warn">⚠️ حتماً فقط روی شبکه <strong>TRC20</strong> واریز کنید. پس از واریز، کد پیگیری (TxID) را زیر وارد کنید تا کیف پولتان شارژ شود.</div>
+        <input class="form-input" id="wallet-usdt-txid" dir="ltr" maxlength="120" placeholder="کد پیگیری تراکنش (TxID / Hash)" style="margin-top:8px">
+        <button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:8px" onclick="_walletUsdtSubmit()">✅ ثبت درخواست شارژ دلاری</button>
+        <div id="wallet-usdt-status" class="tp-field-hint" style="margin-top:6px"></div>
+      </div>
+    </details>
     <div style="max-height:180px;overflow-y:auto">
       <div style="font-size:12px;font-weight:600;margin-bottom:8px">آخرین تراکنش‌ها</div>
       ${txHTML || '<p style="font-size:12px;color:var(--text3)">تراکنشی موجود نیست</p>'}
@@ -38899,7 +38923,73 @@ async function _walletBaleRefreshStatus() {
     if (data?.bale_pay?.enabled === false) {
       el.innerHTML = 'درگاه بله‌پی هنوز فعال نشده — از کارت‌به‌کارت زیر استفاده کنید.';
     }
+    if (data?.usdt_pay) {
+      window._walletUsdtMeta = data.usdt_pay;
+      const card = document.getElementById('wallet-usdt-card');
+      const addrEl = document.getElementById('wallet-usdt-address');
+      if (card) card.hidden = !data.usdt_pay.enabled;
+      if (addrEl && data.usdt_pay.address) addrEl.textContent = data.usdt_pay.address;
+      _walletUsdtUpdateEquiv();
+    }
   } catch (e) {}
+}
+
+function _walletUsdtSetAmount(usd) {
+  const el = document.getElementById('wallet-usdt-usd');
+  if (el) { el.value = String(usd); el.focus(); }
+  _walletUsdtUpdateEquiv();
+}
+
+function _walletUsdtUpdateEquiv() {
+  const out = document.getElementById('wallet-usdt-equiv');
+  if (!out) return;
+  const raw = enDigits(String(document.getElementById('wallet-usdt-usd')?.value || '')).replace(/[^\d.]/g, '');
+  const usd = Number(raw);
+  const rate = Number(window._walletUsdtMeta?.usd_rate || 90000);
+  if (!Number.isFinite(usd) || usd <= 0) {
+    out.textContent = `نرخ هر دلار: ${fmt(rate)} تومان`;
+    return;
+  }
+  const toman = Math.round(usd * rate);
+  out.textContent = `$${usd} ≈ ${fmt(toman)} تومان`;
+}
+
+async function _walletUsdtSubmit() {
+  const raw = enDigits(String(document.getElementById('wallet-usdt-usd')?.value || '')).replace(/[^\d.]/g, '');
+  const usd = Number(raw);
+  const txid = String(document.getElementById('wallet-usdt-txid')?.value || '').trim();
+  const st = document.getElementById('wallet-usdt-status');
+  const rate = Number(window._walletUsdtMeta?.usd_rate || 90000);
+  if (!Number.isFinite(usd) || usd < 1) {
+    showToast('مبلغ دلاری معتبر وارد کنید (حداقل ۱ دلار)', 'error');
+    return;
+  }
+  if (txid.length < 8) {
+    showToast('کد پیگیری تراکنش (TxID) را وارد کنید', 'error');
+    return;
+  }
+  const toman = Math.round(usd * rate);
+  if (st) st.textContent = 'در حال ثبت درخواست…';
+  try {
+    const res = await _apiFetch('/api/wallet/charge-request', {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: toman,
+        receipt_text: `USDT TRC20 · $${usd} (نرخ ${rate}) · TxID: ${txid}`,
+      }),
+    });
+    if (!res || !res.ok) {
+      const err = await res?.json().catch(() => ({}));
+      if (st) st.textContent = err?.error || 'ثبت درخواست انجام نشد';
+      showToast('ثبت درخواست انجام نشد', 'error');
+      return;
+    }
+    if (st) st.innerHTML = `<span style="color:var(--green)">✓ درخواست شارژ $${usd} (${fmt(toman)} تومان) ثبت شد و پس از بررسی به کیف پولتان اضافه می‌شود.</span>`;
+    document.getElementById('wallet-usdt-txid').value = '';
+    showToast('درخواست شارژ دلاری ثبت شد ✓', 'success');
+  } catch {
+    if (st) st.textContent = 'خطا در اتصال به سرور';
+  }
 }
 
 async function _walletBaleTopup() {
@@ -39456,6 +39546,7 @@ function _adminFormatCardNum(raw){
 }
 function _adminCardInput(el){ if(el) el.value=_adminFormatCardNum(el.value); }
 function _adminUnlockInput(el){ if(el) el.removeAttribute('readonly'); }
+function _adminUnlockAndSuggest(el){ if(el){ el.removeAttribute('readonly'); _adminEmailSuggest(el.value); } }
 function _adminUpdateDailyMonthlyHint(){
   const el=document.getElementById('admin-daily-cost');
   const out=document.getElementById('admin-daily-monthly-hint');
@@ -39535,6 +39626,16 @@ function _adminOpenFinance(){
         <label class="form-label" for="admin-card">شماره کارت (واریز کارت‌به‌کارت)</label>
         <input class="form-input" id="admin-card" value="${escapeHtml(_adminFormatCardNum(settings.card_number||''))}" placeholder="6037-xxxx-xxxx-xxxx" dir="ltr" oninput="_adminCardInput(this)">
       </div>
+      <div class="af-grid-2" style="margin-bottom:10px">
+        <div class="form-group">
+          <label class="form-label" for="admin-usdt-address">آدرس کیف پول USDT (شبکه TRC20)</label>
+          <input class="form-input" id="admin-usdt-address" dir="ltr" value="${escapeHtml(settings.usdt_trc20_address ?? 'TRfuAL2iV3i6ahndZfMUF7JeiEk21TcRfS')}" placeholder="T...">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="admin-usd-rate">نرخ هر دلار برای شارژ ارزی (تومان)</label>
+          <input class="form-input amount-input" id="admin-usd-rate" type="text" inputmode="decimal" data-num value="${fmt(Number(settings.usd_rate_toman)||90000)}">
+        </div>
+      </div>
       <div class="af-grid-2">
         <div class="form-group">
           <label class="form-label" for="admin-bale-bot">توکن بازوی بله (شارژ کیف پول)</label>
@@ -39561,7 +39662,7 @@ function _adminOpenFinance(){
       <div class="af-grid-2">
         <div class="form-group" style="position:relative">
           <label class="form-label" for="charge-email">جستجوی کاربر (نام، ایمیل یا موبایل)</label>
-          <input class="form-input" id="charge-email" name="tp-admin-user-lookup" type="search" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="this.removeAttribute('readonly');_adminEmailSuggest(this.value)" readonly autocomplete="new-password" spellcheck="false">
+          <input class="form-input" id="charge-email" name="tp-admin-user-lookup" type="search" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="_adminUnlockAndSuggest(this)" readonly autocomplete="new-password" spellcheck="false">
           <div id="email-suggestions" class="af-suggest-box"></div>
         </div>
         <div class="form-group">
@@ -40332,6 +40433,8 @@ async function _saveAdminSettings() {
     daily_cost: parseNum('admin-daily-cost', 1000),
     sms_cost_toman: Math.max(0, parseNum('admin-sms-cost', 250)),
     sms_sender_line: enDigits(document.getElementById('admin-sms-sender')?.value.trim() || '').replace(/\s+/g, ''),
+    usdt_trc20_address: document.getElementById('admin-usdt-address')?.value.trim() || '',
+    usd_rate_toman: Math.max(1000, parseNum('admin-usd-rate', 90000)),
     card_number: enDigits(document.getElementById('admin-card')?.value.trim() || '').replace(/\D/g, ''),
     tutorial_video_url: document.getElementById('admin-video-url')?.value.trim() || currentSettings.tutorial_video_url || '',
     bale_bot_token: document.getElementById('admin-bale-bot')?.value.trim() || '',
