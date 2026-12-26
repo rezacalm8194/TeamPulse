@@ -4219,9 +4219,10 @@ function _paymentHistoryAmountCell(p) {
 }
 
 function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
+  const rows = (Array.isArray(allInMonth) && allInMonth.length) ? allInMonth : (rowsInSlice || []);
   let tomanSum = 0;
   const fx = new Map();
-  for (const r of rowsInSlice) {
+  for (const r of rows) {
     const amt = Number(r.amount) || 0;
     if (_isTomanCurrency(r.currency)) tomanSum += amt;
     else {
@@ -4229,8 +4230,7 @@ function _paymentsMonthHeaderStats(rowsInSlice, allInMonth) {
       fx.set(cur, (fx.get(cur) || 0) + amt);
     }
   }
-  const partial = rowsInSlice.length < allInMonth.length;
-  return { count: rowsInSlice.length, tomanSum, fx, partial };
+  return { count: rows.length, tomanSum, fx, partial: false };
 }
 
 function _paymentsMonthHeaderLabel(mk, stats) {
@@ -4307,9 +4307,10 @@ function _purchaseMonthTomanAmount(p) {
 }
 
 function _purchasesMonthHeaderStats(rowsInSlice, allInMonth) {
+  const rows = (Array.isArray(allInMonth) && allInMonth.length) ? allInMonth : (rowsInSlice || []);
   let tomanSum = 0;
   const fx = new Map();
-  for (const r of rowsInSlice) {
+  for (const r of rows) {
     if (_isTomanCurrency(r.currency)) tomanSum += _purchaseMonthTomanAmount(r);
     else {
       const cur = _moneyCurrency(r.currency);
@@ -4317,8 +4318,7 @@ function _purchasesMonthHeaderStats(rowsInSlice, allInMonth) {
       fx.set(cur, (fx.get(cur) || 0) + amt);
     }
   }
-  const partial = rowsInSlice.length < allInMonth.length;
-  return { count: rowsInSlice.length, tomanSum, fx, partial };
+  return { count: rows.length, tomanSum, fx, partial: false };
 }
 
 function _purchasesMonthHeaderLabel(mk, stats) {

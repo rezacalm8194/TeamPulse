@@ -763,9 +763,10 @@ function _tpSuppliersTab(tab, keepSearch) {
 }
 
 function _supplierBuysMonthHeaderStats(rowsInSlice, allInMonth) {
+  const rows = (Array.isArray(allInMonth) && allInMonth.length) ? allInMonth : (rowsInSlice || []);
   let tomanSum = 0;
   const fx = new Map();
-  for (const r of rowsInSlice) {
+  for (const r of rows) {
     const amt = _computePurchaseTotal(r);
     if (_isTomanCurrency(r.currency)) tomanSum += amt;
     else {
@@ -773,8 +774,7 @@ function _supplierBuysMonthHeaderStats(rowsInSlice, allInMonth) {
       fx.set(cur, (fx.get(cur) || 0) + amt);
     }
   }
-  const partial = rowsInSlice.length < allInMonth.length;
-  return { count: rowsInSlice.length, tomanSum, fx, partial };
+  return { count: rows.length, tomanSum, fx, partial: false };
 }
 
 function _supplierBuysMonthHeaderLabel(mk, stats) {
@@ -790,9 +790,10 @@ function _supplierBuysMonthHeaderLabel(mk, stats) {
 }
 
 function _supplierPaymentMonthHeaderStats(rowsInSlice, allInMonth) {
+  const rows = (Array.isArray(allInMonth) && allInMonth.length) ? allInMonth : (rowsInSlice || []);
   let tomanSum = 0;
   const fx = new Map();
-  for (const r of rowsInSlice) {
+  for (const r of rows) {
     const amt = Number(r.amount) || 0;
     if (_isTomanCurrency(r.currency)) tomanSum += amt;
     else {
@@ -800,8 +801,7 @@ function _supplierPaymentMonthHeaderStats(rowsInSlice, allInMonth) {
       fx.set(cur, (fx.get(cur) || 0) + amt);
     }
   }
-  const partial = rowsInSlice.length < allInMonth.length;
-  return { count: rowsInSlice.length, tomanSum, fx, partial };
+  return { count: rows.length, tomanSum, fx, partial: false };
 }
 
 function _supplierPaymentMonthHeaderLabel(mk, stats) {
