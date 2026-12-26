@@ -577,7 +577,8 @@ function _tpGuideLivePrompts() {
       .map(row => _jalaliKey(row.due_date_jalali || '')).filter(key => key > 0 && key <= today);
     const late = keys.filter(key => key < today).length;
     const when = !late ? 'امروز' : late === keys.length ? 'عقب‌افتاده' : 'امروز و عقب‌افتاده';
-    if (keys.length) items.push({ label: `🔔 ${fa(keys.length)} یادآوری پرداخت ${when}`, q: 'یادآوری‌های پرداخت امروز را نشان بده', open: () => openFinanceDestination('reminders') });
+    const remQ = late === keys.length ? 'یادآوری‌های پرداخت عقب‌افتاده را نشان بده' : 'یادآوری‌های پرداخت امروز را نشان بده';
+    if (keys.length) items.push({ label: `🔔 ${fa(keys.length)} یادآوری پرداخت ${when}`, q: remQ, open: () => openFinanceDestination('reminders') });
   }
   return items;
 }
@@ -1582,6 +1583,7 @@ const TP_QUERIES = {
   top_debtors: { icon: '🔴', name: 'بدهکارترین {مشتریان}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
+  payment_reminders: { icon: '🔔', name: 'یادآوری‌های پرداخت', mod: 'dashboard', can: () => _teamPerm('reminders') },
   trace_cheque: { icon: '🔎', name: 'ردیابی چک', mod: 'dashboard', can: () => _teamPerm('payments') },
 };
 // _teamCan('suppliers') برای «فروش و دریافت» هم باز است، ولی سرور چک‌های پرداختی را فقط با این دسترسی‌ها می‌فرستد.
@@ -1783,6 +1785,53 @@ const _TP_QUERY_RUN = {
     return { fresh, sub: `${label} · ${found.length ? fa(found.length) + ' چک' : 'چکی نیست'}`, stats, rows, more: found.length - rows.length, notes, go: ['cheques', 'چک‌ها', range, direction],
       say: found.length ? `${label}، ${fa(found.length)} چک: ` + stats.map(row => `${row.label} ${_tpQuerySay(row.money)}`).join('، ') : `${label}، چکی نیست` };
   },
+  async payment_reminders({ range }) {
+    await _tpEnsureChunk('app-finance.js');
+    const fresh = await _tpQueryLoad(['students', 'reminders', 'packages', 'payments']);
+    const today = _todayJalaliStr();
+    const todayKey = _jalaliKey(today);
+    const weekEndKey = _jalaliKey(_tpQueryShift(7));
+    const month = DateService.currentMonth();
+    const people = new Map((_db.students || []).map(s => [String(s.id), _tpQueryName(s)]));
+    const open = (_db.reminders || []).filter(r => r && !r.done && _isPaymentReminder(r)
+      && (typeof _reminderPausedByArchive !== 'function' || !_reminderPausedByArchive(r)));
+    const match = {
+      today: r => _jalaliKey(r.due_date) === todayKey,
+      overdue: r => { const k = _jalaliKey(r.due_date); return k > 0 && k < todayKey; },
+      this_week: r => { const k = _jalaliKey(r.due_date); return k >= todayKey && k <= weekEndKey; },
+      this_month: r => !!r.due_date && DateService.inMonth(r.due_date, month),
+    };
+    const found = open.filter(match[range] || match.today).sort((a, b) => _jalaliKey(a.due_date) - _jalaliKey(b.due_date));
+    const lateCount = open.filter(match.overdue).length;
+    const total = _tpQuerySum(found, r => [r.currency || _mainCurrency(), Number(r.amount) || 0]);
+    const stats = found.length ? [{ label: 'جمع یادآوری‌ها', money: total, count: `${fa(found.length)} مورد`, tone: range === 'overdue' ? 'bad' : '' }] : [];
+    const titleOf = r => (typeof _displayReminderTitle === 'function' ? _displayReminderTitle(r.title || '') : String(r.title || '')).trim() || 'یادآوری پرداخت';
+    const rows = found.slice(0, 10).map(r => {
+      const k = _jalaliKey(r.due_date);
+      const who = people.get(String(r.student_id ?? '')) || '';
+      const amt = Number(r.amount) || 0;
+      const side = amt > 0 ? `${fmt(amt)} ${_moneyCurrency(r.currency)}` : '';
+      const when = !k ? 'بدون تاریخ' : k < todayKey ? 'عقب‌افتاده' : k === todayKey ? 'امروز' : _tpQueryDay(r.due_date);
+      return {
+        main: who || titleOf(r),
+        side,
+        meta: [who ? titleOf(r) : '', r.due_date && k !== todayKey ? _tpQueryDay(r.due_date) : '', when].filter(Boolean).join(' · '),
+        tone: k > 0 && k < todayKey ? 'bad' : '',
+      };
+    });
+    const label = { today: 'سررسید امروز', this_week: 'از امروز تا ۷ روز آینده', this_month: `سررسید در ${DateService.monthLabel(month)}`, overdue: 'عقب‌افتاده' }[range] || 'سررسید امروز';
+    const notes = range !== 'overdue' && lateCount ? [`${fa(lateCount)} یادآوری پرداخت عقب‌افتاده هم داری.`] : [];
+    return {
+      fresh,
+      sub: `${label} · ${found.length ? fa(found.length) + ' یادآوری' : 'یادآوری نیست'}`,
+      stats,
+      rows,
+      more: found.length - rows.length,
+      notes,
+      go: ['reminders', 'یادآوری‌های پرداخت'],
+      say: found.length ? `${label}، ${fa(found.length)} یادآوری پرداخت به جمع ${_tpQuerySay(total)}` : `${label}، یادآوری پرداختی نیست`,
+    };
+  },
   async trace_cheque({ sayad_id, serial, amount, party_name }) {
     await _tpEnsureChunk('app-finance.js');
     const suppliers = _tpActSuppliersOn();
@@ -1957,6 +2006,7 @@ async function tpGuideQueryGo(index) {
     chequeQueueDirection = { incoming: 'in', outgoing: 'out' }[direction] || 'all';
     return openFinanceDestination('cheques');
   }
+  if (target === 'reminders') return openFinanceDestination('reminders');
   if (target === 'todos') { _tpTodoSelectDay(value || ''); return _homeNavigate('todolist'); }
   if (target === 'sessions') return _homeNavigate('students', 'sessions');
   if (target === 'expense' || target === 'overview') return openFinanceDestination(target);
