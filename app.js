@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp0c83c157b8';
+const TP_ASSET_V = 'tpfe96e498ea';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tpbb4e49f82a','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp6fc03eae8a','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tpc8e85fbd8f','app-guide.js':'tpf3762a32ee','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp6fc03eae8a','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -43169,7 +43169,15 @@ const _TP_SEARCH_COMMAND_DEFS = [
   { action: 'expense', title: 'هزینه جدید', subtitle: 'ثبت هزینه', icon: '🧾', keys: 'expense' },
   { action: 'bank_sms', title: 'ثبت از پیامک بانک', subtitle: 'دریافت یا هزینه', icon: '📩', keys: 'sms واریز برداشت' },
 ];
-const _TP_SEARCH_GROUP_LABELS = { page: 'صفحه‌ها', student: 'مشتری‌ها', todo: 'کارها', command: 'دستورهای سریع' };
+const _TP_SEARCH_GROUP_LABELS = {
+  page: 'صفحه‌ها',
+  student: 'مشتری‌ها',
+  cheque: 'چک‌ها (ردیابی صیاد و سریال)',
+  invoice: 'فاکتورها',
+  payment: 'پرداخت‌ها و واریزی‌ها',
+  todo: 'کارها',
+  command: 'دستورهای سریع',
+};
 const _tpSearchUi = {
   inited: false,
   open: false,
@@ -43271,7 +43279,120 @@ async function _tpSearchBuildIndex(todosOnly = false) {
       action: c.action,
     });
   }
-  return { pageRows, students, todosPending, todosDone, commands, todosEnabled };
+  const cheques = [];
+  const invoices = [];
+  const payments = [];
+  if (!todosOnly && (typeof _teamPerm !== 'function' || _teamPerm('payments'))) {
+    const stuMap = new Map();
+    for (const s of (_db && _db.students) || []) {
+      if (s && s.id != null) stuMap.set(String(s.id), [s.name, s.lname].filter(Boolean).join(' ').trim() || s.organization_name || '');
+    }
+    const moneyVisible = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+    const canSup = typeof _moduleEnabled === 'function' && _moduleEnabled('suppliers') && (typeof _teamCan !== 'function' || _teamCan('suppliers') || _teamPerm('dashboard'));
+    const handoffByPayment = new Map();
+    if (canSup) {
+      for (const e of (_db && _db.expenses) || []) {
+        if (e && e.cheque_handoff && e.cheque_handoff.status !== 'cancelled' && e.cheque_handoff.payment_id != null) {
+          handoffByPayment.set(String(e.cheque_handoff.payment_id), e);
+        }
+      }
+    }
+    const statusLbl = st => (Number(st) === 1 ? 'وصول‌شده' : Number(st) === 2 ? 'برگشتی' : 'در جریان');
+    for (const p of (_db && _db.payments) || []) {
+      if (!p || p.deleted_at) continue;
+      const custName = stuMap.get(String(p.student_id)) || '';
+      if (p.cheque && typeof p.cheque === 'object') {
+        const ch = p.cheque;
+        const handExp = handoffByPayment.get(String(p.id));
+        const supId = handExp?.supplier_id ?? ch.handoff_supplier_id ?? null;
+        const supName = (supId != null ? stuMap.get(String(supId)) : '') || ch.handed_to_name || '';
+        const handed = !!(handExp || ch.handed_off || (ch.handoff_status && ch.handoff_status !== 'cancelled'));
+        const amt = Number(ch.amount ?? p.amount) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(p.currency) : 'تومان';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const route = handed ? `از ${custName || 'مشتری'} ← به ${supName || 'تأمین‌کننده'}` : `از ${custName || 'مشتری'} ← در صندوق`;
+        const sayad = String(ch.sayad_id || '').trim();
+        const serial = String(ch.serial || '').trim();
+        const due = ch.due ? (typeof DateService !== 'undefined' ? DateService.disp(ch.due) : ch.due) : '';
+        const sub = [route, statusLbl(ch.status), sayad ? 'صیاد ' + sayad : '', serial ? 'سریال ' + serial : '', due ? 'سررسید ' + due : ''].filter(Boolean).join(' · ');
+        const fields = _tpSearchHayFields([sayad, serial, ch.bank, ch.branch, ch.due, due, String(amt || ''), custName, supName, p.note, ch.note, 'چک صیاد صیادی'].filter(Boolean).join(' '));
+        cheques.push({
+          kind: 'cheque',
+          direction: 'in',
+          id: p.id,
+          icon: Number(ch.status) === 2 ? '🔴' : '🧾',
+          title: `چک ${handed ? 'واگذارشده' : 'دریافتی'}${amtTxt ? ' ' + amtTxt : ''}`,
+          subtitle: sub,
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      } else {
+        const amt = Number(p.amount) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(p.currency) : 'تومان';
+        const d = p.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(p.date_jalali) : p.date_jalali) : '';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const sub = [d, p.method || '', String(p.note || '').slice(0, 60)].filter(Boolean).join(' · ');
+        const fields = _tpSearchHayFields([custName, String(amt || ''), p.date_jalali, d, p.note, p.method].filter(Boolean).join(' '));
+        payments.push({
+          kind: 'payment',
+          id: p.id,
+          studentId: p.student_id,
+          icon: '💳',
+          title: `دریافت ${custName || 'مشتری'}${amtTxt ? ' · ' + amtTxt : ''}`,
+          subtitle: sub,
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      }
+    }
+    if (canSup) {
+      for (const e of (_db && _db.expenses) || []) {
+        if (!e || e.deleted_at || !e.cheque || typeof e.cheque !== 'object') continue;
+        const ch = e.cheque;
+        const supName = (e.supplier_id != null ? stuMap.get(String(e.supplier_id)) : '') || e.supplier_name || '';
+        const amt = Number(ch.amount ?? e.amount) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(e.currency) : 'تومان';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const sayad = String(ch.sayad_id || '').trim();
+        const serial = String(ch.serial || '').trim();
+        const due = ch.due ? (typeof DateService !== 'undefined' ? DateService.disp(ch.due) : ch.due) : '';
+        const sub = [`پرداختی به ${supName || 'تأمین‌کننده'}`, statusLbl(ch.status), sayad ? 'صیاد ' + sayad : '', serial ? 'سریال ' + serial : '', due ? 'سررسید ' + due : ''].filter(Boolean).join(' · ');
+        const fields = _tpSearchHayFields([sayad, serial, ch.bank, ch.branch, ch.due, due, String(amt || ''), supName, e.description, e.note, ch.note, 'چک صیاد صیادی پرداختی'].filter(Boolean).join(' '));
+        cheques.push({
+          kind: 'cheque',
+          direction: 'out',
+          id: e.id,
+          icon: Number(ch.status) === 2 ? '🔴' : '🧾',
+          title: `چک پرداختی${amtTxt ? ' ' + amtTxt : ''}`,
+          subtitle: sub,
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      }
+    }
+    if (typeof _moduleEnabled !== 'function' || _moduleEnabled('invoices')) {
+      for (const inv of (_db && _db.invoices) || []) {
+        if (!inv || inv.deleted_at) continue;
+        const num = String(inv.invoice_number || inv.number || inv.id || '').trim();
+        const custName = stuMap.get(String(inv.student_id)) || inv.customer_name || '';
+        const amt = Number(inv.total_amount ?? inv.total) || 0;
+        const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(inv.currency) : 'تومان';
+        const d = inv.date_jalali ? (typeof DateService !== 'undefined' ? DateService.disp(inv.date_jalali) : inv.date_jalali) : '';
+        const amtTxt = moneyVisible && amt > 0 ? `${fmt(amt)} ${cur}` : '';
+        const fields = _tpSearchHayFields([num, custName, String(amt || ''), inv.date_jalali, d, inv.internal_note, 'فاکتور'].filter(Boolean).join(' '));
+        invoices.push({
+          kind: 'invoice',
+          id: inv.id,
+          icon: '📄',
+          title: `فاکتور ${num ? '#' + faDigits(num) : ''}${custName ? ' · ' + custName : ''}`.trim(),
+          subtitle: [amtTxt, d].filter(Boolean).join(' · '),
+          hay: fields.hay,
+          hayCompact: fields.hayCompact,
+        });
+      }
+    }
+  }
+  return { pageRows, students, todosPending, todosDone, commands, todosEnabled, cheques, invoices, payments };
 }
 function _tpSearchRowMatches(row, q, qCompact) {
   if (!q) return true;
@@ -43301,7 +43422,12 @@ function _tpSearchCollect(query) {
   const idx = _tpSearchUi.index;
   if (!idx) return { groups: [], flat: [] };
   const todoLimit = idx.todosOnly ? 30 : 6;
-  const groups = [
+  const hasDocQuery = !idx.todosOnly && q.replace(/\s+/g, '').length >= 2;
+  const looksNumeric = /^\d{3,}$/.test(q.replace(/[\s-]/g, ''));
+  const chequeGroup = { kind: 'cheque', items: hasDocQuery ? _tpSearchMatch(idx.cheques, q, 8) : [] };
+  const invoiceGroup = { kind: 'invoice', items: hasDocQuery ? _tpSearchMatch(idx.invoices, q, 6) : [] };
+  const paymentGroup = { kind: 'payment', items: hasDocQuery ? _tpSearchMatch(idx.payments, q, 6) : [] };
+  const baseGroups = [
     { kind: 'page', items: _tpSearchMatch(idx.pageRows, q, 6) },
     { kind: 'student', items: _tpSearchMatch(idx.students, q, 6) },
     { kind: 'todo', items: idx.todosEnabled ? (() => {
@@ -43311,6 +43437,9 @@ function _tpSearchCollect(query) {
     })() : [] },
     { kind: 'command', items: _tpSearchMatch(idx.commands, q, 6) },
   ];
+  const groups = looksNumeric
+    ? [chequeGroup, invoiceGroup, paymentGroup, ...baseGroups]
+    : [...baseGroups.slice(0, 2), chequeGroup, invoiceGroup, paymentGroup, ...baseGroups.slice(2)];
   const flat = [];
   groups.forEach(g => { g.items.forEach(it => flat.push(it)); });
   return { groups, flat };
@@ -43439,6 +43568,22 @@ async function _tpSearchActivateItem(item) {
     } catch (_) {}
     return;
   }
+  if (item.kind === 'cheque') {
+    openChequeTraceModal(item.direction, item.id);
+    return;
+  }
+  if (item.kind === 'invoice') {
+    try {
+      await _tpEnsureChunk('app-finance.js');
+      if (typeof openInvoiceForm === 'function') openInvoiceForm(item.id);
+    } catch (_) {}
+    return;
+  }
+  if (item.kind === 'payment') {
+    if (item.studentId != null) openStudentDetail(item.studentId);
+    else _homeNavigate('payments');
+    return;
+  }
   if (item.kind === 'command') {
     if (!_tpSearchCommandAllowed(item.action)) return;
     if (item.action === 'payment') {
@@ -43453,6 +43598,77 @@ async function _tpSearchActivateItem(item) {
       openBankSms();
     }
   }
+}
+function openChequeTraceModal(direction, id) {
+  const isOut = direction === 'out';
+  const rec = isOut
+    ? ((_db && _db.expenses) || []).find(e => e && String(e.id) === String(id))
+    : ((_db && _db.payments) || []).find(p => p && String(p.id) === String(id));
+  if (!rec || !rec.cheque) {
+    showToast('اطلاعات این چک پیدا نشد.', 'warning');
+    return;
+  }
+  const ch = rec.cheque;
+  const findStu = sid => ((_db && _db.students) || []).find(s => s && String(s.id) === String(sid));
+  const fullName = s => (s ? ([s.name, s.lname].filter(Boolean).join(' ').trim() || s.organization_name || '') : '');
+  const handExp = !isOut ? ((_db && _db.expenses) || []).find(e => e && e.cheque_handoff && e.cheque_handoff.status !== 'cancelled' && String(e.cheque_handoff.payment_id) === String(rec.id)) : null;
+  const handed = !isOut && !!(handExp || ch.handed_off || (ch.handoff_status && ch.handoff_status !== 'cancelled'));
+  const cust = !isOut ? findStu(rec.student_id) : null;
+  const supId = isOut ? rec.supplier_id : (handExp?.supplier_id ?? ch.handoff_supplier_id ?? null);
+  const sup = supId != null ? findStu(supId) : null;
+  const custName = fullName(cust) || (isOut ? 'کسب‌وکار ما (چک پرداختی)' : 'مشتری نامشخص');
+  const supName = fullName(sup) || (isOut ? (rec.supplier_name || 'تأمین‌کننده نامشخص') : (handed ? (ch.handed_to_name || 'تأمین‌کننده') : 'در صندوق خودمان'));
+  const statusMap = { 0: ['در جریان', 'var(--amber)'], 1: ['وصول‌شده', 'var(--green)'], 2: ['برگشتی', 'var(--red)'] };
+  const [stLabel, stColor] = statusMap[Number(ch.status)] || statusMap[0];
+  const dirLabel = isOut ? 'چک پرداختی' : handed ? 'چک دریافتی ← واگذارشده به تأمین‌کننده' : 'چک دریافتی (در صندوق)';
+  const amt = Number(ch.amount ?? rec.amount) || 0;
+  const cur = typeof _moneyCurrency === 'function' ? _moneyCurrency(rec.currency) : 'تومان';
+  const moneyVisible = typeof _teamCanSeeFinanceAmounts !== 'function' || _teamCanSeeFinanceAmounts();
+  const dispDate = d => (d ? (typeof DateService !== 'undefined' ? DateService.disp(d) : d) : '—');
+  const sayad = String(ch.sayad_id || '').trim();
+  const serial = String(ch.serial || '').trim();
+  const row = (label, val) => val ? `<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text3);font-size:12px">${label}</span><span style="font-weight:600;font-size:12.5px;text-align:end">${val}</span></div>` : '';
+  const body = `
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;background:var(--bg3);margin-bottom:12px">
+      <span style="font-weight:700;font-size:13px">${escapeHtml(dirLabel)}</span>
+      <span style="font-size:12px;font-weight:700;color:${stColor}">${stLabel}</span>
+    </div>
+    <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border2);background:var(--bg2);margin-bottom:12px">
+      <div style="font-size:11.5px;color:var(--text3);margin-bottom:6px">مسیر چک (از کی ← به کی)</div>
+      <div style="font-size:13.5px;font-weight:700;line-height:1.9">
+        ${escapeHtml(custName)} <span style="color:var(--accent2)">←</span> ${escapeHtml(supName)}
+      </div>
+      ${cust?.phone ? `<div style="font-size:11.5px;color:var(--text2);margin-top:4px">تلفن مشتری: <bdi dir="ltr">${escapeHtml(faDigits(cust.phone))}</bdi></div>` : ''}
+      ${sup?.phone ? `<div style="font-size:11.5px;color:var(--text2);margin-top:2px">تلفن تأمین‌کننده: <bdi dir="ltr">${escapeHtml(faDigits(sup.phone))}</bdi></div>` : ''}
+    </div>
+    <div>
+      ${moneyVisible && amt > 0 ? row('مبلغ', `${fmt(amt)} ${escapeHtml(cur)}`) : ''}
+      ${row('شناسه صیادی', sayad ? `<bdi dir="ltr">${escapeHtml(faDigits(sayad))}</bdi>` : 'ثبت نشده')}
+      ${row('سری و سریال', serial ? `<bdi dir="ltr">${escapeHtml(faDigits(serial))}</bdi>` : '')}
+      ${row('تاریخ سررسید', escapeHtml(dispDate(ch.due)))}
+      ${row('بانک / شعبه', escapeHtml([ch.bank, ch.branch].filter(Boolean).join(' — ')))}
+      ${row(isOut ? 'تاریخ صدور' : 'تاریخ دریافت', escapeHtml(dispDate(rec.date_jalali)))}
+      ${handExp?.date_jalali ? row('تاریخ واگذاری', escapeHtml(dispDate(handExp.date_jalali))) : ''}
+      ${row('توضیحات', escapeHtml(rec.note || rec.description || ch.note || ''))}
+    </div>
+  `;
+  const actions = [];
+  if (cust) actions.push({ label: '👤 پرونده مشتری', cls: 'btn-ghost', action: `_tpOpenChequeParty(${Number(cust.id)})` });
+  if (sayad || serial) {
+    const safeQ = String(sayad || serial).replace(/['"\\]/g, '');
+    actions.push({ label: '🧾 نمایش در صفحه چک‌ها', cls: 'btn-primary', action: `_tpOpenChequeInPage('${safeQ}')` });
+  }
+  actions.push({ label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' });
+  openModal('🔎 شناسنامه و مسیر چک', body, actions);
+}
+function _tpOpenChequeParty(id) {
+  closeModal();
+  openStudentDetail(id);
+}
+function _tpOpenChequeInPage(q) {
+  closeModal();
+  window._tpPendingChequeSearch = String(q || '');
+  _homeNavigate('dashboard', 'cheques');
 }
 function _tpSearchOnOverlayKey(e) {
   if (!_tpSearchUi.open) return;

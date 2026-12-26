@@ -39,6 +39,7 @@ const QUESTIONS = {
   top_debtors: ['بدهکارترین مشتری‌ها کیان؟', {}],
   schedule_agenda: ['فردا چه جلساتی دارم؟', { range: 'tomorrow', scope: 'sessions' }],
   upcoming_cheques: ['چک‌های این هفته چیا هستن؟', { range: 'this_week', direction: 'all' }],
+  trace_cheque: ['چک با صیادی 1234567890123456 مال کیه؟', { sayad_id: '1234567890123456', serial: null, amount: null, party_name: null }],
 };
 
 test('each of the five questions comes back as a structured query, without any figure', async t => {

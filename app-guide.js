@@ -1208,6 +1208,7 @@ const TP_QUERIES = {
   top_debtors: { icon: '🔴', name: 'بدهکارترین {مشتریان}', mod: 'dashboard', can: () => _tpAnyPerm('payments', 'families', 'dashboard') },
   schedule_agenda: { icon: '🗓', name: 'برنامه کارها', mod: 'todolist', can: () => _teamCan('todolist') },
   upcoming_cheques: { icon: '🧾', name: 'چک‌ها', mod: 'dashboard', can: p => _teamPerm('payments') && (p.direction !== 'outgoing' || _tpActSuppliersOn()) },
+  trace_cheque: { icon: '🔎', name: 'ردیابی چک', mod: 'dashboard', can: () => _teamPerm('payments') },
 };
 // _teamCan('suppliers') برای «فروش و دریافت» هم باز است، ولی سرور چک‌های پرداختی را فقط با این دسترسی‌ها می‌فرستد.
 function _tpActSuppliersOn() { return _moduleEnabled('suppliers') && _tpAnyPerm('suppliers', 'dashboard', 'staff'); }
@@ -1407,6 +1408,63 @@ const _TP_QUERY_RUN = {
     const notes = [...(range !== 'overdue' && range !== 'bounced' && late ? [`${fa(late)} چک عقب‌افتاده هم هست.`] : []), ...(!suppliers && direction === 'all' ? ['چک‌های پرداختی در این جواب نیست، چون بخش تأمین‌کنندگان برایت باز نیست.'] : [])];
     return { fresh, sub: `${label} · ${found.length ? fa(found.length) + ' چک' : 'چکی نیست'}`, stats, rows, more: found.length - rows.length, notes, go: ['cheques', 'چک‌ها', range, direction],
       say: found.length ? `${label}، ${fa(found.length)} چک: ` + stats.map(row => `${row.label} ${_tpQuerySay(row.money)}`).join('، ') : `${label}، چکی نیست` };
+  },
+  async trace_cheque({ sayad_id, serial, amount, party_name }) {
+    await _tpEnsureChunk('app-finance.js');
+    const suppliers = _tpActSuppliersOn();
+    const fresh = await _tpQueryLoad(['students', 'payments', ...(suppliers ? ['expenses'] : [])]);
+    const every = chequeQueueRows(_db.payments || [], suppliers ? _db.expenses || [] : [], _db.students || [], chequeQueueDueDate);
+    const digits = s => enDigits(String(s || '')).replace(/\D/g, '');
+    const qSayad = digits(sayad_id);
+    const qSerial = _tpSearchNormalize(serial || '').replace(/\s+/g, '');
+    const qParty = _tpActWords(party_name || '').map(_tpActPhonetic);
+    const matched = every.filter(row => {
+      const ch = row.record.cheque || {};
+      if (qSayad && !digits(ch.sayad_id).includes(qSayad)) return false;
+      if (qSerial && !_tpSearchNormalize(ch.serial || '').replace(/\s+/g, '').includes(qSerial)) return false;
+      if (amount && Math.abs((Number(ch.amount) || 0) - Number(amount)) > 1) return false;
+      if (qParty.length) {
+        const hay = _tpActWords([row.customer, row.supplier].filter(Boolean).join(' ')).map(_tpActPhonetic);
+        if (!qParty.every(w => hay.some(ow => ow.startsWith(w)))) return false;
+      }
+      return !!(qSayad || qSerial || amount || qParty.length);
+    });
+    const stText = st => (Number(st) === 1 ? 'وصول‌شده' : Number(st) === 2 ? 'برگشتی' : 'در جریان');
+    const rows = matched.slice(0, 6).map(row => {
+      const ch = row.record.cheque || {};
+      const route = row.direction === 'out'
+        ? `پرداختی به ${row.supplier || 'تأمین‌کننده'}`
+        : row.handedOff
+          ? `از ${row.customer || 'مشتری'} ← به ${row.supplier || 'تأمین‌کننده'}`
+          : `از ${row.customer || 'مشتری'} ← در صندوق خودمان`;
+      const meta = [
+        stText(ch.status),
+        ch.sayad_id ? 'صیاد ' + faDigits(ch.sayad_id) : '',
+        ch.serial ? 'سریال ' + faDigits(ch.serial) : '',
+        ch.bank || '',
+        row.due ? 'سررسید ' + _tpQueryDay(row.due) : '',
+      ].filter(Boolean).join(' · ');
+      return {
+        main: route,
+        side: `${fmt(Number(ch.amount) || 0)} ${_moneyCurrency(row.record.currency)}`,
+        meta,
+        tone: Number(ch.status) === 2 ? 'bad' : Number(ch.status) === 1 ? 'good' : '',
+      };
+    });
+    const notes = !matched.length
+      ? ['چکی با این مشخصات در سیستم ثبت نشده است.' + (!suppliers ? ' (چک‌های پرداختی بدون دسترسی تأمین‌کنندگان جستجو نمی‌شوند.)' : '')]
+      : (!suppliers ? ['چک‌های پرداختی در این جستجو نبود، چون بخش تأمین‌کنندگان برایت باز نیست.'] : []);
+    return {
+      fresh,
+      sub: matched.length ? `${fa(matched.length)} چک پیدا شد` : 'چکی پیدا نشد',
+      stats: [],
+      rows,
+      more: matched.length - rows.length,
+      notes,
+      plain: true,
+      go: ['cheques', 'صفحه چک‌ها', 'all', 'all'],
+      say: matched.length ? `${fa(matched.length)} چک پیدا شد: ${rows[0].main}` : 'چکی با این مشخصات پیدا نشد',
+    };
   },
 };
 function _tpQuerySum(list, read) {
