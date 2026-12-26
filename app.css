@@ -10240,6 +10240,11 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .stu-fam-head h3 { margin: 0; }
 .stu-fam-btns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
 .stu-fam-empty-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; font-size: .78rem; color: var(--text2); }
+.family-badge.is-clickable { border: 1px solid rgba(124, 106, 247, .35); background: rgba(124, 106, 247, .1); color: var(--accent2, var(--accent)); border-radius: 999px; padding-block: .12rem; padding-inline: .5rem; font-size: .72rem; font-weight: 600; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; }
+.family-badge.is-clickable:hover { background: rgba(124, 106, 247, .18); }
+.mstu-debt-pay-btn { display: inline-flex; align-items: center; gap: .28rem; border: 1px solid rgba(239, 68, 68, .28); background: rgba(239, 68, 68, .07); color: inherit; border-radius: 8px; padding-block: .14rem; padding-inline: .45rem; font: inherit; font-weight: 700; cursor: pointer; }
+.mstu-debt-pay-btn span { font-size: .72rem; opacity: .85; font-weight: 600; }
+.topbar-actions { gap: 6px; }
 @media (max-width: 640px) { .cheque-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding-inline: 12px; } }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }
