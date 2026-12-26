@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp64744ccc54';
+const TP_ASSET_V = 'tp546b7232d4';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0944f15e4a','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpb30dac2dce','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0ed449043c','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpcbff177c22','i18n-en.js':'tp976a830404','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -16905,6 +16905,11 @@ function _syncNewPurchaseProductMode(allProducts, state = null) {
   }
 }
 
+function _removeNewPurchaseCartItem(typeId) {
+  setNewPurchaseServiceChecked(typeId, false);
+  updateNewPurchaseSummary();
+}
+
 function updateNewPurchaseSummary() {
   const el = document.getElementById('np-cart-summary');
   if (!el) return;
@@ -16912,20 +16917,34 @@ function updateNewPurchaseSummary() {
   const state = newPurchaseCartState();
   const allProducts = state.count > 0 && state.lines.every(l => l.kind === 'product');
   const allServices = state.count > 0 && state.lines.every(l => l.kind === 'service');
+  const mainTotal = state.byCur.get(state.payCurrency) || 0;
   if (!state.count) {
     el.innerHTML = '<span style="color:var(--text3)">هنوز کالا یا خدمتی انتخاب نشده</span>';
   } else {
     const unitWord = allProducts ? 'کالا' : (allServices ? 'خدمت' : 'قلم');
     const totals = [...state.byCur].map(([cur, amount]) => `${fmt(amount)} ${escapeHtml(cur)}`).join(' + ');
-    const mainTotal = state.byCur.get(state.payCurrency) || 0;
+    const chipsHtml = `<div class="np-cart-chips">${state.lines.map(line => {
+      const q = _packageQuantity(line);
+      const rmBtn = line.type_id ? `<button type="button" class="np-cart-chip-x" aria-label="حذف" onclick="_removeNewPurchaseCartItem(${Number(line.type_id)})">×</button>` : '';
+      return `<span class="np-cart-chip"><span>${escapeHtml(line.label || 'قلم جدید')}</span>${q > 1 ? `<b>×${fa(q)}</b>` : ''}${rmBtn}</span>`;
+    }).join('')}</div>`;
     const wordsText = mainTotal > 0 && typeof _numToPersianWords === 'function' && (typeof _getAppLanguage !== 'function' || _getAppLanguage() !== 'en')
       ? `<span class="np-cart-words">${escapeHtml(_numToPersianWords(Math.round(mainTotal)))} ${escapeHtml(state.payCurrency)}</span>` : '';
-    el.innerHTML = `<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>${wordsText}`;
+    el.innerHTML = `${chipsHtml}<span>${fa(state.count)} ${unitWord} · ${fa(state.units)} عدد</span><span>جمع ${totals}</span><span>پرداخت ${fmt(state.paid)} ${escapeHtml(state.payCurrency)}</span><span>مانده ${fmt(state.remain)} ${escapeHtml(state.payCurrency)}</span>${wordsText}`;
   }
   _syncNewPurchaseProductMode(allProducts, state);
   if (typeof _refreshNewPurchaseStockHints === 'function') _refreshNewPurchaseStockHints();
   const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
-  if (btn) btn.textContent = state.units > 1 ? `ثبت ${fa(state.units)} فروش` : 'ثبت فروش';
+  if (btn) {
+    if (state.count > 0 && mainTotal > 0) {
+      const curShort = state.payCurrency === 'تومان' ? 'ت' : state.payCurrency;
+      btn.textContent = `ثبت فروش · ${fmt(mainTotal)} ${curShort}`;
+    } else if (state.count > 1) {
+      btn.textContent = `ثبت فروش (${fa(state.count)} قلم)`;
+    } else {
+      btn.textContent = 'ثبت فروش';
+    }
+  }
   refreshNewPurchaseStaffOptions();
 }
 
