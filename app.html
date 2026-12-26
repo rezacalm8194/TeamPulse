@@ -16,13 +16,13 @@
   <link rel="apple-touch-icon" href="/app-icon-192-v3.png?v=3">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=1">
   <link rel="preload" href="/fonts/Vazirmatn-Regular.woff2?v=tp402" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/app.css?v=tpa344e976d0" as="style">
+  <link rel="preload" href="/app.css?v=tpb30dac2dce" as="style">
     <link rel="preload" href="/tp-inline-bind.js?v=tpe43527fa51" as="script">
-  <link rel="preload" href="/app.js?v=tpf43d0e86a1" as="script">
-  <link rel="stylesheet" href="/app.css?v=tpa344e976d0">
+  <link rel="preload" href="/app.js?v=tp64744ccc54" as="script">
+  <link rel="stylesheet" href="/app.css?v=tpb30dac2dce">
   <script src="/tp-inline-bind.js?v=tpe43527fa51" defer></script>
   <script src="/app-allocations.js?v=tp420b2c0ee1" defer></script>
-  <script src="/app.js?v=tpf43d0e86a1" defer></script>
+  <script src="/app.js?v=tp64744ccc54" defer></script>
 
 </head>
 <body>
@@ -90,6 +90,9 @@
       <button type="button" class="topbar-back-btn" id="topbar-back-btn" data-tp-onclick="_tpGoBackPage()" title="بازگشت به صفحه قبل" aria-label="بازگشت به صفحه قبل" hidden><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg></button>
       <h2 class="page-title" id="page-title">امور مشتریان</h2>
       <div class="topbar-actions" id="topbar-actions"></div>
+      <button type="button" id="topbar-theme-btn" class="topbar-theme-btn tp-hover-bg3" data-tp-onclick="cycleThemeMode()" title="پوسته: خودکار (سیستم) — کلیک برای تغییر" aria-label="تغییر پوسته (تیره، روشن یا سیستم)">
+        <span id="topbar-theme-icon" class="topbar-theme-icon" aria-hidden="true"></span>
+      </button>
       <!-- Auth buttons - shown when NOT logged in -->
       <div id="topbar-auth-btns" style="display:flex;align-items:center;gap:8px;flex-shrink:0">
         <button class="tp-hover-bg3" data-tp-onclick="_showAuthScreen('login')"
