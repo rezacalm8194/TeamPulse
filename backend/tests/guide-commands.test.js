@@ -41,11 +41,17 @@ const COMMANDS = {
     { title: 'تماس با علی', date_jalali: 'فردا', time: 'ساعت ۵', customer_name: 'علی', note: null }],
   create_session: ['امروز با مریم جلسه داشتم درباره بودجه حرف زدیم', { customer_name: 'مریم', date_jalali: 'امروز', title: 'بودجه', note: 'درباره بودجه حرف زدیم' },
     { customer_name: 'مریم', date_jalali: 'امروز', title: 'بودجه', note: 'درباره بودجه حرف زدیم' }],
+  create_reminder: ['یادم بنداز ۱۵ بهمن ۲ میلیون تومان بابت تمدید از علی بگیرم', { customer_name: 'علی', amount: '۲ میلیون تومان', date_jalali: '۱۵ بهمن', title: 'تمدید', note: null },
+    { customer_name: 'علی', amount: 2000000, date_jalali: '۱۵ بهمن', title: 'تمدید', note: null }],
+  record_supplier_payment: ['دیروز به پخش البرز ۳ میلیون تومان نقدی دادم', { supplier_name: 'پخش البرز', amount: '۳ میلیون تومان', date_jalali: 'دیروز', method: 'نقدی', note: null },
+    { supplier_name: 'پخش البرز', amount: 3000000, date_jalali: 'دیروز', method: 'نقدی', note: null }],
+  prepare_customer_message: ['برای مریم پیام یادآوری بدهی آماده کن', { customer_name: 'مریم', topic: 'یادآوری بدهی', note: null },
+    { customer_name: 'مریم', topic: 'یادآوری بدهی', note: null }],
 };
 
 // سه دستور فاز ۲ در guide-queries.test.js سنجیده می‌شوند.
 const LATER = ['record_cheque', 'create_invoice', 'record_supplier_buy', 'complete_todo'];
-test('each of the five commands comes back as a structured action', async t => {
+test('each command comes back as a structured action', async t => {
   assert.deepEqual([...Object.keys(COMMANDS), ...LATER].sort(), Object.keys(ACTIONS).sort());
   for (const [action, [text, fields, expected]] of Object.entries(COMMANDS)) {
     const { ai } = service(t, { action, fields, more: false });
@@ -155,6 +161,8 @@ function runtime({ perms = null, modules = {}, students = [], todos = [] } = {})
     showToast: message => calls.push(['toast', message]), setTimeout, clearInterval, setInterval, Event,
     openGeneralPaymentModal: async (...args) => calls.push(['payment', ...args]), openNewPurchase: async (...args) => calls.push(['sale', ...args]),
     openExpenseForm: async (...args) => calls.push(['expense', ...args]), openAddTodo: async (...args) => calls.push(['todo', ...args]),
+    openAddReminder: async (...args) => calls.push(['reminder', ...args]), openSupplierPaymentModal: async (...args) => calls.push(['supplierPayment', ...args]),
+    openCustomerMessageModal: (...args) => calls.push(['message', ...args]), closeModal: () => calls.push(['close']),
     openAddSessionGeneral: async (...args) => calls.push(['session', ...args]), _findNewSesDraft: () => null, selectReceiptMethodChip: () => {},
   });
   vm.runInContext([fn(app, '_tpSearchNormalize'), read('app-guide.js')].join('\n'), context);
@@ -350,4 +358,329 @@ test('complete_todo prefers exact personal todo title over unrelated student tod
   assert.equal(act.customerId, null);
   assert.match(r.html(), /بررسی وظایف هستی/);
   assert.doesNotMatch(r.html(), /هستی صفری/);
+});
+
+// ── چیپ‌های زنده، برگرداندن، سه دستور تازه، کتابچه و «تأیید همه» ──
+const plain = value => JSON.parse(JSON.stringify(value));
+const jkey = value => Number(String(value || '').replace(/\D/g, '')) || 0;
+// همان تعریف‌های برنامه برای کار باز، عقب‌افتاده و یادآوری پرداخت؛ امروز ۱۴۰۵/۱۰/۰۵ است.
+function live(options = {}, data = {}, guide = true) {
+  const r = runtime(options);
+  Object.assign(r.context._db, data);
+  Object.assign(r.context, {
+    _jalaliToday: () => 14051005, _jalaliKey: jkey, _todoCanView: row => row.hidden !== true, _todoIsMineScope: row => !row.staff_id,
+    _daysUntil: value => (jkey(value) ? jkey(value) - 14051005 : 9999), _reminderPausedByArchive: row => row.paused === true,
+    _homeNavigate: (...args) => r.calls.push(['page', ...args]), openFinanceDestination: (...args) => r.calls.push(['finance', ...args]),
+  });
+  r.run(['_todoScheduledDate', '_todoIsOverdue', '_isPaymentReminder'].map(name => fn(app, name)).join('\n'));
+  r.run(`_tpGuideAi = { text: ${guide}, image: false, guide: ${guide}, speech: false }`);
+  r.chips = () => plain(r.run('_tpGuideQuickPrompts().map(({ label, q }) => ({ label, q }))'));
+  return r;
+}
+const TODAY_DATA = {
+  students: [{ id: 1, name: 'مشتری محرمانه', phone: '09121234567' }],
+  todos: [
+    { id: 1, title: 'تماس با مشتری محرمانه', date_jalali: '1405/10/05', student_id: 1 }, { id: 2, title: 'بی‌تاریخ' }, { id: 3, title: 'قدیمی', date_jalali: '1405/10/01' },
+    { id: 4, title: 'تمام', date_jalali: '1405/10/05', done: true }, { id: 5, title: 'فردا', date_jalali: '1405/10/06' }, { id: 6, title: 'مال پرسنل', date_jalali: '1405/10/05', staff_id: 3 },
+    { id: 7, title: 'پنهان', date_jalali: '1405/10/05', hidden: true },
+  ],
+  payments: [
+    { id: 1, student_id: 1, cheque: { status: 0, amount: 98765432, due: '1405/10/05' } }, { id: 2, student_id: 1, cheque: { status: '0', amount: 98765432, due: '1405/10/08' } },
+    { id: 3, cheque: { status: 0, due: '1405/10/09' } }, { id: 4, cheque: { status: 0, due: '1405/10/04' } }, { id: 5, cheque: { status: 1, due: '1405/10/06' } }, { id: 6, amount: 5 },
+  ],
+  expenses: [{ id: 1, source: 'supplier_payment', cheque: { status: 0, due: '1405/10/06' } }, { id: 2, source: 'supplier_payment', cheque_handoff: { payment_id: 1 }, cheque: { status: 0, due: '1405/10/06' } }],
+  reminders: [
+    { id: 1, student_id: 1, title: 'قسط مشتری محرمانه', amount: 98765432, due_date_jalali: '1405/10/05' }, { id: 2, due_date_jalali: '1405/10/02' }, { id: 3, due_date_jalali: '1405/10/06' },
+    { id: 4, due_date_jalali: '1405/10/05', done: true }, { id: 5, due_date_jalali: '1405/10/05', source: 'cheque_due' }, { id: 6, due_date_jalali: '1405/10/05', paused: true },
+  ],
+};
+
+test('live chips count today\'s own data, come first, and stop at five', () => {
+  const r = live({}, TODAY_DATA);
+  const chips = r.chips();
+  assert.deepEqual(chips.slice(0, 3), [
+    { label: '⏰ 2 کار امروز و 1 عقب‌افتاده مونده — نشون بده', q: 'امروز چه کارهایی دارم؟' },
+    { label: '🧾 3 چک نزدیک سررسید', q: 'چک‌های این هفته را نشان بده' },
+    { label: '🔔 2 یادآوری پرداخت امروز و عقب‌افتاده', q: 'یادآوری‌های پرداخت امروز را نشان بده' },
+  ]);
+  assert.equal(chips.length, 5);
+  assert.equal(new Set(chips.map(row => row.q)).size, 5);
+  const late = live({}, { todos: [TODAY_DATA.todos[2]] }).chips()[0];
+  assert.match(late.label, /1 کار عقب‌افتاده/);
+  assert.match(late.q, /عقب‌افتاده/);
+  assert.doesNotMatch(JSON.stringify(live({}, {}).chips()), /⏰|چک نزدیک|یادآوری پرداخت امروز/);
+});
+
+test('live chips carry no name, phone, title or amount, and make no request', () => {
+  assert.doesNotMatch(JSON.stringify(live({}, TODAY_DATA).chips()), /محرمانه|0912|۰۹۱۲|98765432|98,765|تماس با|قسط/);
+  const source = fn(read('app-guide.js'), '_tpGuideLivePrompts');
+  assert.doesNotMatch(source, /fetch|\/api\/|\.(?:name|lname|phone|title|amount)\b/);
+});
+
+test('live chips follow permissions and switched-off sections', () => {
+  const shown = options => { const text = JSON.stringify(live(options, TODAY_DATA).chips()); return [/⏰/.test(text), /چک نزدیک/.test(text), /یادآوری پرداخت (?:امروز|عقب)/.test(text)]; };
+  assert.deepEqual(shown({}), [true, true, true]);
+  assert.deepEqual(shown({ perms: ['todolist'] }), [true, false, false]);
+  assert.deepEqual(shown({ perms: ['payments'] }), [false, true, false]);
+  assert.deepEqual(shown({ perms: ['reminders'] }), [false, false, true]);
+  assert.deepEqual(shown({ modules: { todolist: false } }), [false, true, true]);
+  assert.deepEqual(shown({ modules: { dashboard: false } }), [true, false, false]);
+  // چک پرداختی فقط برای کسی که بخش تأمین‌کنندگان را می‌بیند.
+  assert.match(JSON.stringify(live({ perms: ['payments'] }, TODAY_DATA).chips()), /2 چک نزدیک/);
+});
+
+test('chips hide once a chat starts and come back after clearing; without AI a live chip opens the page itself', () => {
+  const r = live({}, TODAY_DATA, false);
+  const box = { hidden: false, innerHTML: '' };
+  r.context.document.getElementById = id => (id === 'tp-guide-chips' ? box : null);
+  r.run('_tpGuidePaintChips()');
+  assert.equal(box.hidden, false);
+  assert.equal((box.innerHTML.match(/<button/g) || []).length, 5);
+  for (const i of [0, 1, 2]) r.run(`tpGuidePickPrompt(${i})`);
+  assert.deepEqual(r.calls, [['page', 'todolist'], ['finance', 'cheques'], ['finance', 'reminders']]);
+  r.run("_tpGuideTurns().push({ q: 'x', a: 'y', topics: [], state: 'info' }); _tpGuidePaintChips()");
+  assert.equal(box.hidden, true);
+  r.run('tpGuideClear(); _tpGuidePaintChips()');
+  assert.equal(box.hidden, false);
+});
+
+// ── تیک و برگرداندن ──
+function ticker(r) {
+  // همان رفتار _toggleTodo واقعی: کار تکراری نوبت انجام‌شده را جدا می‌کند و خودش به نوبت بعد می‌رود.
+  r.context._todoCompletionRequiresForm = row => !row.done && row.requires_report === 'required';
+  r.context._todoCanComplete = () => true;
+  r.context._toggleTodo = async id => {
+    const row = r.context._db.todos.find(item => item.id == id);
+    r.calls.push(['toggle', id]);
+    if (r.context._todoCompletionRequiresForm(row)) return;
+    row.done = !row.done;
+    if (row.done && row.subtasks) row.subtasks = row.subtasks.map(step => ({ ...step, done: true }));
+    if (row.done && row.repeat) { r.context._db.todos.push({ ...row, id: 900, _snapshot: true, archived: true }); row.done = false; row.date_jalali = 'بعدی'; }
+  };
+  r.context._undoTodoTick = row => {
+    r.calls.push(['undo', row.id]);
+    r.context._db.todos = r.context._db.todos.filter(item => item !== row);
+    r.context._db.todos[0].date_jalali = row.date_jalali;
+  };
+  return r;
+}
+
+test('a ticked task can be undone from its card, with its steps as they were', async () => {
+  const steps = [{ id: 1, done: true }, { id: 2, done: false }];
+  const r = ticker(await card({ todos: [{ id: 5, title: 'خرید کاغذ', subtasks: steps }] }, 'complete_todo', { title: 'خرید کاغذ' }));
+  assert.match(r.html(), /تأیید و تیک زدن ✓/);
+  assert.doesNotMatch(r.html(), /tpGuideActUndo/);
+  await r.run('tpGuideActUndo(0)'); // هنوز چیزی تیک نخورده
+  assert.equal(r.calls.length, 0);
+  await r.run('tpGuideActOpen(0)');
+  assert.equal(r.context._db.todos[0].done, true);
+  assert.match(r.html(), /انجام شد ✓[\s\S]*data-tp-onclick="tpGuideActUndo\(0\)">↩️ برگرداندن/);
+  assert.doesNotMatch(r.html(), /tpGuideActOpen\(0\)/);
+  await r.run('tpGuideActOpen(0)'); // لمس دوباره نباید تیک را بردارد
+  assert.equal(r.context._db.todos[0].done, true);
+  await r.run('tpGuideActUndo(0)');
+  assert.deepEqual([r.context._db.todos[0].done, plain(r.context._db.todos[0].subtasks)], [false, steps]);
+  assert.deepEqual(r.calls, [['toggle', 5], ['toggle', 5], ['toast', 'برگردانده شد']]);
+  assert.match(r.html(), /tpGuideActOpen\(0\)">تأیید و تیک زدن ✓/);
+});
+
+test('undo of a repeating task reopens that turn and never closes the next one', async () => {
+  const r = ticker(await card({ todos: [{ id: 5, title: 'گزارش روزانه', repeat: 'daily', date_jalali: 'امروز' }] }, 'complete_todo', { title: 'گزارش روزانه' }));
+  await r.run('tpGuideActOpen(0)');
+  assert.equal(r.context._db.todos.length, 2);
+  await r.run('tpGuideActUndo(0)');
+  assert.deepEqual(r.calls, [['toggle', 5], ['undo', 900], ['toast', 'برگردانده شد']]);
+  assert.deepEqual(plain(r.context._db.todos), [{ id: 5, title: 'گزارش روزانه', repeat: 'daily', date_jalali: 'امروز', done: false }]);
+});
+
+test('a task that needs a report, or was closed elsewhere, is never shown as done', async () => {
+  const form = ticker(await card({ todos: [{ id: 5, title: 'نصب', requires_report: 'required' }] }, 'complete_todo', { title: 'نصب' }));
+  await form.run('tpGuideActOpen(0)');
+  assert.doesNotMatch(form.html(), /انجام شد ✓|tpGuideActUndo/);
+  assert.match(form.html(), /فرم نتیجه این کار باز شد/);
+  const closed = ticker(await card({ todos: [{ id: 5, title: 'نصب' }] }, 'complete_todo', { title: 'نصب' }));
+  closed.context._db.todos[0].done = true;
+  await closed.run('tpGuideActOpen(0)');
+  assert.deepEqual([closed.calls.length, closed.calls[0][0], closed.context._db.todos[0].done], [1, 'toast', true]);
+});
+
+test('ticking from the assistant keeps the assistant on screen', () => {
+  const list = fn(todos, 'renderTodoList');
+  const guard = list.indexOf("currentPage === 'tutorial'");
+  assert.ok(guard > 0 && guard < list.indexOf('setContent('));
+});
+
+// ── سه دستور تازه ──
+test('the new commands: invented names, dates and amounts are dropped and required parts are reported', () => {
+  const reminder = parse({ action: 'create_reminder', fields: { customer_name: 'رضا', amount: '۹ میلیون', date_jalali: '۲۰ بهمن' } }, 'یادم بنداز از علی ۲ میلیون بگیرم');
+  assert.deepEqual([reminder.fields.customer_name, reminder.fields.amount, reminder.fields.date_jalali, reminder.missing], [null, null, null, ['customer_name', 'date_jalali']]);
+  const paid = parse({ action: 'record_supplier_payment', fields: { supplier_name: 'البرز', amount: '۳۰ میلیون ریال', method: 'طلا' } }, 'به البرز ۳۰ میلیون ریال دادم');
+  assert.deepEqual([paid.fields.amount, paid.fields.method, paid.issues, paid.missing], [3000000, null, ['rial_converted'], []]);
+  assert.deepEqual(parse({ action: 'prepare_customer_message', fields: { topic: 'تشکر' } }, 'یک پیام تشکر آماده کن').missing, ['customer_name']);
+  const prompt = guideMessages(readGuideRequest(body('به مریم پیام بده')))[0].content;
+  for (const action of ['create_reminder', 'record_supplier_payment', 'prepare_customer_message']) assert.match(prompt, new RegExp(`"action":"${action}"`));
+});
+
+test('the new commands: who may use them', () => {
+  const block = (options, type) => runtime(options).run(`_tpActBlock('${type}')`);
+  assert.equal(block({ perms: ['reminders'] }, 'create_reminder'), '');
+  assert.match(block({ perms: ['payments'] }, 'create_reminder'), /دسترسی نداری/);
+  assert.match(block({ modules: { dashboard: false } }, 'create_reminder'), /خاموش است/);
+  assert.match(block({ perms: ['suppliers', 'payments', 'dashboard'] }, 'record_supplier_payment'), /فقط از حساب صاحب/);
+  assert.match(block({ modules: { suppliers: false } }, 'record_supplier_payment'), /خاموش است/);
+  assert.equal(block({ perms: ['sessions'] }, 'prepare_customer_message'), '');
+  assert.equal(block({ perms: ['payments'] }, 'prepare_customer_message'), '');
+  assert.match(block({ perms: ['todolist', 'students'] }, 'prepare_customer_message'), /دسترسی نداری/);
+});
+
+test('a reminder opens its own form for the right customer, filled and unsaved', async () => {
+  const r = await card({ students: PEOPLE }, 'create_reminder', { customer_name: 'مریم احمدی', amount: 2000000, date_jalali: null, title: 'تمدید', note: null });
+  r.context._visitWhen = () => ({ date: '1405/11/15' });
+  r.run("_tpGuideTurns()[0].act.date = '1405/11/15'");
+  assert.match(r.html(), /تمدید[\s\S]*2,000,000 تومان[\s\S]*موعد/);
+  const set = {};
+  r.context.fields = set;
+  const field = id => ({ dispatchEvent() {}, get value() { return id === 'r-student' ? r.person : ''; }, set value(v) { set[id] = v; } });
+  r.context.document.getElementById = id => (/^r-/.test(id) ? field(id) : null);
+  r.context.writeCalendarDateField = (id, value) => { set[id] = value; };
+  r.person = '1';
+  await r.run('tpGuideActOpen(0)');
+  assert.deepEqual(r.calls, [['reminder', 1]]);
+  assert.deepEqual(set, { 'r-title': 'تمدید', 'r-date': '1405/11/15', 'r-amount': '2,000,000', 'r-repeat': '0' });
+  // فرم اگر این شخص را نداشته باشد نفر اول را انتخاب می‌کند؛ آن‌وقت بسته می‌شود.
+  r.person = '4';
+  r.calls.length = 0;
+  await r.run('tpGuideActOpen(0)');
+  assert.deepEqual(r.calls.map(call => call[0]), ['reminder', 'close', 'toast']);
+  const nobody = await card({ students: PEOPLE }, 'create_reminder', { customer_name: 'بهروز' });
+  await nobody.run('tpGuideActOpen(0)');
+  assert.deepEqual(nobody.calls.map(call => call[0]), ['toast']);
+});
+
+test('a supplier payment loads the suppliers file and opens the form, never for a customer', async () => {
+  const people = [...PEOPLE, { id: 9, name: 'پخش البرز', is_client: false, is_supplier: true }];
+  const make = async supplier_name => {
+    const r = runtime({ students: people });
+    r.context._isSupplierStudent = row => row.is_supplier === true;
+    r.context._visitWhen = () => ({ date: '', time: '' });
+    r.context._normalizeQuickTodoText = String;
+    r.context._tpEnsureChunk = async file => { r.files = [...(r.files || []), file]; };
+    r.context.__body = { action: 'record_supplier_payment', fields: { supplier_name, amount: 3000000, method: 'نقدی', note: null }, currency: 'تومان', issues: [] };
+    await r.run(`(async () => { const turn = { q: 'x', a: '', topics: [], state: 'action' }; _tpGuideTurns().push(turn); await _tpActPrepare(turn, __body); })()`);
+    return r;
+  };
+  const r = await make('پخش البرز');
+  assert.match(r.run('_tpActCardHtml(_tpGuideTurns()[0], 0)'), /تأمین‌کننده[\s\S]*3,000,000[\s\S]*روش پرداخت[\s\S]*نقدی/);
+  await r.run('tpGuideActOpen(0)');
+  assert.ok(r.files.includes('app-suppliers.js'));
+  assert.deepEqual(plain(r.calls), [['supplierPayment', 9, null, false, { amount: 3000000, note: '', method: 'نقدی', date: '' }]]);
+  const wrong = await make('مریم احمدی');
+  await wrong.run('tpGuideActOpen(0)');
+  assert.deepEqual(wrong.calls.map(call => call[0]), ['toast']);
+  // فرم واقعی تاریخ و روش پیش‌پرشده را می‌خواند.
+  const form = fn(read('app-suppliers.js'), 'openSupplierPaymentModal');
+  assert.match(form, /prefill\?\.date \|\| today/);
+  assert.match(form, /prefill\?\.method/);
+});
+
+test('a customer message only opens the message window; the debt figure comes from the device', async () => {
+  const message = async (fields, options = {}) => {
+    const r = await card({ students: PEOPLE, ...options }, 'prepare_customer_message', { customer_name: 'مریم احمدی', topic: null, note: null, ...fields });
+    r.context._businessPartCompleteAndFresh = () => options.whole !== false;
+    r.context._tpLocalPartsWhole = () => false;
+    r.context._resolveStudentFinanceSummary = () => ({ balance: options.balance ?? 700000 });
+    r.context._crmMessageTemplates = () => [{ id: 'debt_reminder', body: 'سلام {نام}، مانده {مانده}' }];
+    r.context._crmMessageVarsForStudent = row => ({ name: row.name, balance: '700,000 تومان' });
+    r.run(fn(app, '_crmRenderMessageTemplate'));
+    assert.match(r.html(), /خودکار فرستاده نمی‌شود/);
+    await r.run('tpGuideActOpen(0)');
+    return r.calls;
+  };
+  assert.deepEqual(await message({ topic: 'یادآوری بدهی' }), [['message', 1, 'debt_reminder', '']]);
+  assert.deepEqual(await message({ topic: 'یادآوری بدهی', note: 'تا پنجشنبه' }), [['message', 1, 'debt_reminder', 'سلام مریم، مانده 700,000 تومان\nتا پنجشنبه']]);
+  assert.deepEqual(await message({ topic: 'فردا تعطیلیم' }), [['message', 1, '', 'سلام مریم عزیز\nفردا تعطیلیم']]);
+  assert.deepEqual((await message({ topic: 'یادآوری بدهی' }, { balance: 0 })).map(call => call[0]), ['toast', 'message']);
+  assert.deepEqual((await message({ topic: 'یادآوری بدهی' }, { whole: false })).map(call => call[0]), ['toast', 'message']);
+  const { run } = runtime();
+  const topics = { 'تشکر بابت پرداخت': 'thanks_buy', 'یادآوری نوبت': 'session_reminder', 'یادآوری قرار فردا': 'session_reminder', 'امضای قرارداد': '', 'لغو جلسه': '', 'شماره حساب برای واریز': '', 'خوش‌آمدگویی': 'welcome', 'پیگیری پرداخت': 'debt_reminder' };
+  for (const [topic, id] of Object.entries(topics)) assert.equal(run(`_tpMsgTemplate(${JSON.stringify(topic)})`), id, topic);
+  const opener = read('app-guide.js').match(/async prepare_customer_message\([\s\S]*?\n  \},/)[0];
+  assert.doesNotMatch(opener, /_crmConfirmSend|_apiFetch|sms:|wa\.me|window\.open/);
+});
+
+// ── «تأیید همه» ──
+async function group(items, todos) {
+  const r = ticker(runtime({ students: PEOPLE, todos }));
+  r.context._visitWhen = () => ({ date: '', time: '' });
+  r.context._normalizeQuickTodoText = String;
+  r.context.__items = items.map(([action, fields]) => ({ action, fields, currency: 'تومان', issues: [] }));
+  await r.run(`(async () => { const group = {}; for (const item of __items) { const turn = { q: '', a: '', topics: [], state: 'action', group }; _tpGuideTurns().push(turn); await _tpActPrepare(turn, item); } })()`);
+  const box = { innerHTML: '' };
+  r.context.document.getElementById = id => (id === 'tp-guide-chat' ? box : null);
+  r.chat = () => { r.run('_tpGuidePaintChat()'); return box.innerHTML; };
+  return r;
+}
+const TODOS = () => [{ id: 1, title: 'خرید کاغذ' }, { id: 2, title: 'تماس بیمه' }, { id: 3, title: 'ارسال نمونه', requires_report: 'required' }];
+const tick = title => ['complete_todo', { title }];
+
+test('"confirm all" ticks the ready tasks in order and leaves every form to its own button', async () => {
+  const r = await group([tick('خرید کاغذ'), tick('تماس بیمه'), ['record_payment', { customer_name: 'مریم احمدی', amount: 5000 }]], TODOS());
+  const html = r.chat();
+  assert.equal((html.match(/tpGuideActOpenAll\(0\)/g) || []).length, 1);
+  assert.match(html, /✓ تأیید همه \(2\)/);
+  await r.run('tpGuideActOpenAll(0)');
+  assert.deepEqual(r.calls, [['toggle', 1], ['toggle', 2], ['toast', '2 کار تیک خورد ✓']]);
+  assert.equal(r.run('_tpGuideTurns()[2].act.opened'), false);
+  assert.doesNotMatch(r.chat(), /tpGuideActOpenAll/);
+  await r.run('tpGuideActOpenAll(0)');
+  assert.equal(r.calls.length, 3);
+});
+
+test('"confirm all" is not offered for forms, a single ready card, the same task twice, or a task with a report', async () => {
+  const pay = ['record_payment', { customer_name: 'مریم احمدی', amount: 5000 }];
+  for (const items of [[pay, pay], [tick('خرید کاغذ'), pay], [tick('خرید کاغذ'), tick('خرید کاغذ')], [tick('خرید کاغذ'), tick('ارسال نمونه')], [tick('خرید کاغذ'), tick('چیزی که نیست')]]) {
+    const r = await group(items, TODOS());
+    assert.doesNotMatch(r.chat(), /tpGuideActOpenAll/, JSON.stringify(items));
+    await r.run('tpGuideActOpenAll(0)');
+    assert.equal(r.calls.length, 0);
+  }
+  // کارت‌هایی که از یک پاسخ نیستند با هم گروه نمی‌شوند.
+  const apart = await group([tick('خرید کاغذ'), tick('تماس بیمه')], TODOS());
+  apart.run('_tpGuideTurns()[1].group = {}');
+  assert.doesNotMatch(apart.chat(), /tpGuideActOpenAll/);
+});
+
+// ── کتابچه ──
+test('the guide book stays closed and opens by itself for a search, a topic, or when AI is off', () => {
+  const make = guide => {
+    const r = live({}, {}, guide);
+    const nodes = { 'tp-guide-book': { open: false }, 'tp-guide-list': { innerHTML: '' }, 'tp-guide-q': { value: '' } };
+    r.context.document.getElementById = id => nodes[id] || null;
+    r.context.fa = String;
+    r.book = nodes['tp-guide-book'];
+    return r;
+  };
+  const r = make(true);
+  r.run('_tpGuideAiKnown = true; _tpGuideSyncBook()');
+  assert.equal(r.book.open, false);
+  r.run("tpGuideQuery('فاکتور')");
+  assert.equal(r.book.open, true);
+  r.run("tpGuideQuery('')"); // بعد از فرستادن سؤال، صفحه دوباره خلوت می‌شود
+  assert.equal(r.book.open, false);
+  r.run("tpGuideOpen('install')");
+  assert.equal(r.book.open, true);
+  const mine = make(true);
+  mine.book.open = true; // خود کاربر بازش کرده
+  mine.run("tpGuideQuery('')");
+  assert.equal(mine.book.open, true);
+  const off = make(false);
+  off.run('_tpGuideSyncBook()');
+  assert.equal(off.book.open, false); // هنوز معلوم نیست هوش مصنوعی روشن است یا نه
+  off.run('_tpGuideAiKnown = true; _tpGuideSyncBook()');
+  assert.equal(off.book.open, true);
+  off.run("tpGuideQuery('')");
+  assert.equal(off.book.open, true);
+  const guide = read('app-guide.js');
+  assert.match(guide, /<details class="tp-guide-book" id="tp-guide-book">\s*<summary>[\s\S]*?کتابچهٔ راهنمای همهٔ بخش‌ها[\s\S]*?<div id="tp-guide-list"><\/div>\s*<\/details>/);
+  assert.ok(guide.indexOf('id="tp-guide-chat"') < guide.indexOf('id="tp-guide-book"'));
 });
