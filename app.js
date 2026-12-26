@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp87f06f2c87';
+const TP_ASSET_V = 'tp1842c1e493';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp61fd03e9a8','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp227cfc38f9','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -14128,7 +14128,7 @@ function updatePageTitle() {
     staff: 'پرسنل و همکاران',
     'my-page': 'صفحهٔ من',
     instructions: 'مرکز دانش',
-    todolist: 'فهرست کارها',
+    todolist: 'کارها',
     calendar: 'تقویم',
     tutorial: 'راهنمای نرم‌افزار',
     admin_panel: '👑 پنل مدیریت',
@@ -29261,16 +29261,16 @@ async function init() {
 // ════════════════════════════════════════════════════════════════════════════
 
 const BN_STORAGE_KEY = 'teampulse_bn_pages';
-const DEFAULT_BN_PAGES = ['home', 'students', 'todolist', 'dashboard'];
-const BN_FILL_POOL = ['my-page', 'home', 'students', 'todolist', 'dashboard', 'payments', 'goals', 'habits', 'instructions'];
+const DEFAULT_BN_PAGES = ['home', 'payments', 'todolist', 'dashboard'];
+const BN_FILL_POOL = ['my-page', 'home', 'payments', 'todolist', 'dashboard', 'students', 'goals', 'habits', 'instructions'];
 
 const BN_PAGE_DEFS = {
   'my-page': { label: () => 'صفحهٔ من' },
   home: { label: () => 'داشبورد' },
   students: { label: () => (document.getElementById('nav-label-students')?.textContent || ('امور ' + _entityWordPlain(true))) },
   todolist: { label: () => 'کارها' },
-  dashboard: { label: () => 'مدیریت مالی' },
-  payments: { label: () => 'فروش و دریافت' },
+  dashboard: { label: () => 'مالی' },
+  payments: { label: () => 'فروش' },
   calendar: { label: () => 'تقویم' },
   goals: { label: () => 'اهداف' },
   habits: { label: () => 'عادت‌ها' },
