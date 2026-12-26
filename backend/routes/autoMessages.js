@@ -115,5 +115,20 @@ router.get('/queue', auth, (req, res) => {
   }
 });
 
+router.post('/send-direct', auth, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const result = await core.sendDirectSms({
+      ownerAccountId: req.user.id,
+      phone: b.phone,
+      message: b.message,
+      studentName: b.student_name || '',
+    });
+    res.status(result.status || (result.ok ? 200 : 400)).json(result);
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 router._internals = core;
 module.exports = router;

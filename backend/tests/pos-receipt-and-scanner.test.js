@@ -164,4 +164,33 @@ test('continuous barcode scanner, walk-in button, print receipt menu items, and 
   assert.match(cssSrc, /\.rc-preview-wrap/);
   assert.match(cssSrc, /\.tp-scan-cart-bar/);
   assert.match(cssSrc, /\.tp-scan-quick-add\[hidden\]/);
+  assert.match(appSrc, /function printThermalReceiptBluetooth\(/);
+  assert.match(appSrc, /function _canvasToEscPosRaster\(/);
+  assert.match(appSrc, /چاپ مستقیم بلوتوث/);
+});
+
+test('_canvasToEscPosRaster encodes a valid ESC/POS GS v 0 raster command with init, feed, and cut', () => {
+  const ctx = vm.createContext({ Uint8Array });
+  vm.runInContext(extractFn(appSrc, '_canvasToEscPosRaster'), ctx);
+  // 16x2 canvas: first 8 pixels black (0xFF), next 8 pixels white (0x00) on row 0; all white on row 1
+  const rgba = new Uint8ClampedArray(16 * 2 * 4);
+  for (let i = 0; i < 16 * 2; i++) {
+    const isBlack = i < 8;
+    rgba[i * 4] = isBlack ? 0 : 255;
+    rgba[i * 4 + 1] = isBlack ? 0 : 255;
+    rgba[i * 4 + 2] = isBlack ? 0 : 255;
+    rgba[i * 4 + 3] = 255;
+  }
+  const fakeCanvas = {
+    width: 16,
+    height: 2,
+    getContext: () => ({ getImageData: () => ({ data: rgba }) }),
+  };
+  const bytes = ctx._canvasToEscPosRaster(fakeCanvas);
+  // Header: ESC @ (1B 40) + GS v 0 0 (1D 76 30 00) + xL=2 xH=0 yL=2 yH=0
+  assert.deepEqual(Array.from(bytes.slice(0, 10)), [0x1b, 0x40, 0x1d, 0x76, 0x30, 0x00, 2, 0, 2, 0]);
+  // Raster payload: row0 = [0xFF, 0x00], row1 = [0x00, 0x00]
+  assert.deepEqual(Array.from(bytes.slice(10, 14)), [0xff, 0x00, 0x00, 0x00]);
+  // Footer: ESC d 4 (1B 64 04) + GS V 65 3 (1D 56 41 03)
+  assert.deepEqual(Array.from(bytes.slice(14)), [0x1b, 0x64, 0x04, 0x1d, 0x56, 0x41, 0x03]);
 });

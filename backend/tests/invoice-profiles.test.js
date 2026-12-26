@@ -58,6 +58,8 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
     profile_label: 'فاکتور همکاران',
     customer_category: 'همکار',
     price_tier: 'partner',
+    default_discount_pct: 10,
+    default_due_days: 30,
     name: 'پخش عمده همکاران',
     bank_name: 'سامان',
     iban: 'IR062960000000100324200001',
@@ -75,8 +77,8 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
 
   const listed = act('profiles', {});
   assert.deepEqual(listed.profiles, [
-    { id: 'default', label: 'فروش مشتریان', customer_category: 'شخصی', price_tier: 'retail' },
-    { id: partnerId, label: 'فاکتور همکاران', customer_category: 'همکار', price_tier: 'partner' },
+    { id: 'default', label: 'فروش مشتریان', customer_category: 'شخصی', price_tier: 'retail', default_discount_pct: 0, default_due_days: 0 },
+    { id: partnerId, label: 'فاکتور همکاران', customer_category: 'همکار', price_tier: 'partner', default_discount_pct: 10, default_due_days: 30 },
   ]);
 
   const inv1 = act('final', {
@@ -108,6 +110,8 @@ test('multiple invoice profiles store separate branding/logo/template and snapsh
   assert.equal(inv2.branding.bank_name, 'سامان');
   assert.equal(inv2.branding.template.title, 'فاکتور همکاری');
   assert.equal(inv2.branding.price_tier, undefined);
+  assert.equal(inv2.branding.default_discount_pct, undefined);
+  assert.equal(inv2.branding.default_due_days, undefined);
   assert.equal(act('logo', { id: inv2.id }).logo, LOGO_B);
 
   const afterDelete = act('delete-profile', { profile_id: partnerId });
@@ -122,6 +126,8 @@ test('invoice profile validation rejects missing label, copies logo hash safely,
 
   const def = act('save-branding', { name: 'اصلی', logo: LOGO_A });
   assert.throws(() => act('save-branding', { profile_id: '__new__', name: 'بی‌نام' }), /invalid_invoice_profile_label/);
+  assert.throws(() => act('save-branding', { profile_id: '__new__', profile_label: 'تست', default_discount_pct: 120 }), /invalid_invoice_profile_discount/);
+  assert.throws(() => act('save-branding', { profile_id: '__new__', profile_label: 'تست', default_due_days: 400 }), /invalid_invoice_profile_due_days/);
 
   const cloned = act('save-branding', {
     profile_id: '__new__',

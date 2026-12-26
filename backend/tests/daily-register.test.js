@@ -20,8 +20,11 @@ const extractFn = (source, name) => {
 test('_computeDailyRegisterReport accurately computes sales, payment mix, refunds, pending cheques, expenses, and top sellers', () => {
   const db = {
     package_types: [
-      { id: 1, label: 'کمربند ایمنی' },
+      { id: 1, label: 'کمربند ایمنی', buy_price: 300000 },
       { id: 2, label: 'دستکش کار' },
+    ],
+    purchases: [
+      { id: 1, date_jalali: '1405/10/01', currency: 'تومان', items: [{ type_id: 2, unit_price: 60000 }] },
     ],
     financial_accounts: [
       { id: 10, name: 'بانک ملت' },
@@ -85,11 +88,18 @@ test('_computeDailyRegisterReport accurately computes sales, payment mix, refund
   assert.equal(r.methods[1].pct, 30);
   assert.equal(r.topItems[0].name, 'کمربند ایمنی');
   assert.equal(r.topItems[0].total, 1000000);
+  // سود تقریبی فروش: کمربند (2 * 300,000 = 600,000) + دستکش (3 * 60,000 = 180,000) => بهای تمام‌شده 780,000 => سود 520,000 (40%)
+  assert.equal(r.hasProfitData, true);
+  assert.equal(r.cogsTotal, 780000);
+  assert.equal(r.grossProfit, 520000);
+  assert.equal(r.profitMarginPct, 40);
+  assert.equal(r.unpricedItemsCount, 0);
 
   const text = ctx._dailyRegisterPlainText(r);
   assert.match(text, /فروشگاه ایمنی/);
   assert.match(text, /1,300,000 تومان/);
   assert.match(text, /850,000 تومان/);
+  assert.match(text, /سود تقریبی فروش: 520,000 تومان/);
   assert.match(text, /کارت‌خوان/);
 
   const html = ctx._dailyRegisterPrintHtml(r);

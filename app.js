@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpfe96e498ea';
+const TP_ASSET_V = 'tp2c996dcd5a';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tpc8e85fbd8f','app-guide.js':'tpf3762a32ee','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp6fc03eae8a','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp88c1f62291','app-guide.js':'tp0a014a10a7','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpe6fb953c6f','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -24194,6 +24194,14 @@ function _crmConfirmSend() {
   if (typeof window._crmConfirmSendActive === 'function') window._crmConfirmSendActive();
 }
 
+function _crmCountSmsPages(text) {
+  const s = String(text || '');
+  if (!s.length) return 0;
+  const isUnicode = /[^\x00-\x7F]/.test(s);
+  if (isUnicode) return s.length <= 70 ? 1 : Math.ceil(s.length / 67);
+  return s.length <= 160 ? 1 : Math.ceil(s.length / 153);
+}
+
 function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', opts = {}) {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
@@ -24265,7 +24273,8 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
       <div class="form-group">
         <label class="form-label">روش ارسال</label>
         <div class="crm-channel-bar" id="crm-channel-bar">
-          <button type="button" class="crm-ch-pill active" data-crm-pick="sms">💬 پیامک</button>
+          ${!(typeof _teamAccessSession === 'function' && _teamAccessSession()) ? '<button type="button" class="crm-ch-pill is-direct" data-crm-pick="direct_sms">⚡ پیامک مستقیم</button>' : ''}
+          <button type="button" class="crm-ch-pill active" data-crm-pick="sms">💬 پیامک گوشی</button>
           <button type="button" class="crm-ch-pill" data-crm-pick="bale">🔵 بله</button>
           <select class="form-select crm-ch-select" id="crm-ch-other" aria-label="سایر روش‌های ارسال">
             <option value="">سایر روش‌ها ▾</option>
@@ -24275,6 +24284,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
             <option value="copy">📋 کپی متن</option>
           </select>
         </div>
+        <div class="crm-direct-sms-info" id="crm-direct-sms-info" hidden></div>
       </div>
     </div>`, [
     { label: '✓ تأیید و ارسال (پیامک)', cls: 'btn-primary crm-confirm-send-btn', action: '_crmConfirmSend()' },
@@ -24292,31 +24302,82 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
   const newBox = document.getElementById('crm-new-tpl-box');
   const titleEl = document.getElementById('crm-new-tpl-title');
   const otherSel = document.getElementById('crm-ch-other');
+  const directInfoEl = document.getElementById('crm-direct-sms-info');
   const confirmBtn = document.querySelector('.crm-confirm-send-btn');
   let activeTplId = hasPreset ? '__preset__' : (initialTpl?.id || '');
   let selectedChannel = 'sms';
   let lastLoggedMsg = '';
+  let directSmsMeta = null;
+  let directSmsLoading = false;
+  let directSending = false;
 
   const CHANNEL_META = {
-    sms:   { label: 'پیامک', btn: '✓ تأیید و ارسال (پیامک)' },
-    bale:  { label: 'بله', btn: '✓ تأیید و ارسال (بله)' },
-    wa:    { label: 'واتساپ', btn: '✓ تأیید و ارسال (واتساپ)' },
-    tg:    { label: 'تلگرام', btn: '✓ تأیید و ارسال (تلگرام)' },
-    eitaa: { label: 'ایتا', btn: '✓ تأیید و ارسال (ایتا)' },
-    copy:  { label: 'کپی متن', btn: '✓ کپی متن و بستن' },
+    direct_sms: { label: 'پیامک مستقیم', btn: '⚡ ارسال مستقیم پیامک' },
+    sms:        { label: 'پیامک', btn: '✓ تأیید و ارسال (پیامک گوشی)' },
+    bale:       { label: 'بله', btn: '✓ تأیید و ارسال (بله)' },
+    wa:         { label: 'واتساپ', btn: '✓ تأیید و ارسال (واتساپ)' },
+    tg:         { label: 'تلگرام', btn: '✓ تأیید و ارسال (تلگرام)' },
+    eitaa:      { label: 'ایتا', btn: '✓ تأیید و ارسال (ایتا)' },
+    copy:       { label: 'کپی متن', btn: '✓ کپی متن و بستن' },
+  };
+
+  const renderDirectSmsInfo = () => {
+    if (!directInfoEl) return;
+    if (selectedChannel !== 'direct_sms') {
+      directInfoEl.hidden = true;
+      return;
+    }
+    directInfoEl.hidden = false;
+    const rawMsg = _crmRenderMessageTemplate((textEl?.value || '').trim(), vars);
+    const pages = Math.max(1, _crmCountSmsPages(rawMsg));
+    if (!directSmsMeta) {
+      directInfoEl.classList.remove('is-low');
+      directInfoEl.innerHTML = `<span>در حال بررسی تعرفه و موجودی کیف پول… (${fa(pages)} صفحه)</span>`;
+      if (!directSmsLoading) {
+        directSmsLoading = true;
+        _autoMsgFetch(`/settings?workspace=${encodeURIComponent(_autoMsgWorkspaceId())}`)
+          .then(res => {
+            directSmsMeta = res || { sms_cost_toman: 250, wallet_balance: 0, sms_configured: true };
+            renderDirectSmsInfo();
+          })
+          .catch(() => {
+            directSmsMeta = { sms_cost_toman: 250, wallet_balance: 0, sms_configured: true };
+            renderDirectSmsInfo();
+          })
+          .finally(() => { directSmsLoading = false; });
+      }
+      return;
+    }
+    const unitCost = Number(directSmsMeta.sms_cost_toman ?? 250);
+    const totalCost = pages * unitCost;
+    const bal = Number(directSmsMeta.wallet_balance || 0);
+    const isLow = bal < totalCost;
+    const stagingBadge = directSmsMeta.staging_mode ? ' · <em>آزمایشی</em>' : '';
+    directInfoEl.classList.toggle('is-low', isLow);
+    directInfoEl.innerHTML = isLow
+      ? `<span>${fa(pages)} صفحه · هزینه: <b>${fmt(totalCost)} تومان</b> · موجودی کافی نیست (${fmt(bal)} تومان)${stagingBadge}</span>
+         <button type="button" class="crm-direct-sms-charge" id="crm-direct-charge-btn">شارژ کیف پول</button>`
+      : `<span>${fa(pages)} صفحه · هزینه از کیف پول: <b>${fmt(totalCost)} تومان</b>${stagingBadge}</span>
+         <span>موجودی: <b>${fmt(bal)} تومان</b></span>`;
+    document.getElementById('crm-direct-charge-btn')?.addEventListener('click', () => {
+      closeModal();
+      if (typeof showPage === 'function') showPage('wallet');
+    });
   };
 
   const setSelectedChannel = ch => {
     selectedChannel = CHANNEL_META[ch] ? ch : 'sms';
     root.querySelectorAll('[data-crm-pick]').forEach(b => b.classList.toggle('active', b.dataset.crmPick === selectedChannel));
     if (otherSel) {
-      const isOther = !['sms', 'bale'].includes(selectedChannel);
+      const isOther = !['direct_sms', 'sms', 'bale'].includes(selectedChannel);
       otherSel.value = isOther ? selectedChannel : '';
       otherSel.classList.toggle('is-active', isOther);
     }
     if (confirmBtn) confirmBtn.textContent = CHANNEL_META[selectedChannel].btn;
+    renderDirectSmsInfo();
   };
   setSelectedChannel('sms');
+  textEl?.addEventListener('input', () => { if (selectedChannel === 'direct_sms') renderDirectSmsInfo(); });
   otherSel?.addEventListener('change', () => {
     if (otherSel.value) setSelectedChannel(otherSel.value);
   });
@@ -24374,7 +24435,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
     return true;
   };
 
-  const executeSelectedSend = () => {
+  const executeSelectedSend = async () => {
     const rawMsg = (textEl.value || '').trim();
     if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
     const msg = _crmRenderMessageTemplate(rawMsg, vars);
@@ -24383,6 +24444,54 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
     const ch = selectedChannel;
     const phones = _crmNormalizePhoneForLinks(phoneEl.value);
     const label = CHANNEL_META[ch]?.label || 'پیامک';
+
+    if (ch === 'direct_sms') {
+      if (directSending) return;
+      if (!phones.sms) {
+        showToast('برای ارسال مستقیم پیامک، شماره موبایل معتبر وارد کنید', 'error');
+        phoneEl?.focus();
+        return;
+      }
+      directSending = true;
+      const origBtnText = confirmBtn?.textContent || '';
+      if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'در حال ارسال پیامک…'; }
+      try {
+        const res = typeof _apiFetch === 'function'
+          ? await _apiFetch('/api/auto-messages/send-direct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: phoneEl.value, message: msg, student_name: vars.name }),
+          })
+          : await fetch('/api/auto-messages/send-direct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: phoneEl.value, message: msg, student_name: vars.name }),
+          });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          if (data.balance !== undefined && directSmsMeta) {
+            directSmsMeta.wallet_balance = Number(data.balance);
+            renderDirectSmsInfo();
+          }
+          showToast(data.error || 'ارسال پیامک ناموفق بود', 'error');
+          return;
+        }
+        maybeLogOnce('پیامک مستقیم', msg);
+        const simNote = data.simulated ? ' (آزمایشی)' : '';
+        const costNote = Number(data.cost_toman || 0) > 0 ? ` · ${fmt(data.cost_toman)} تومان از کیف پول کسر شد` : '';
+        showToast(`پیامک مستقیم ارسال شد${simNote}${costNote} ✓`, 'success');
+        if (typeof _refreshWalletBadge === 'function') _refreshWalletBadge();
+        window._crmConfirmSendActive = null;
+        closeModal();
+      } catch (err) {
+        showToast('خطا در ارتباط با سرور برای ارسال پیامک', 'error');
+      } finally {
+        directSending = false;
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = origBtnText || CHANNEL_META.direct_sms.btn; }
+      }
+      return;
+    }
+
     if (ch === 'wa') {
       const url = phones.wa
         ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
@@ -45600,6 +45709,20 @@ function refreshInvoiceTotals() {
       hint.textContent = show ? `= ${fmt(row.discount)} ${draft.currency}` : '';
     }
   });
+  const discEl = document.getElementById('invoice-discount');
+  if (discEl && discEl.dataset && !discEl.dataset.boundAutoDisc) {
+    discEl.dataset.boundAutoDisc = '1';
+    discEl.addEventListener?.('input', () => { discEl.dataset.userEdited = '1'; delete discEl.dataset.autoProfileDiscount; });
+  }
+  if (discEl && discEl.dataset?.autoProfileDiscount === '1' && !discEl.dataset.userEdited) {
+    const pct = Number(_invoiceActiveProfile()?.default_discount_pct) || 0;
+    const eligible = Math.max(0, subtotal - lineDiscount);
+    const autoDisc = pct > 0 && eligible > 0 ? Math.round(eligible * pct / 100) : 0;
+    if (draft.discount !== autoDisc) {
+      draft.discount = autoDisc;
+      discEl.value = fmt(autoDisc);
+    }
+  }
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const totalAmount = subtotal - lineDiscount - draft.discount;
   const initPay = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
@@ -46179,6 +46302,8 @@ function _invoiceError(error) {
     invalid_invoice_profile_label: t('نام پروفایل فاکتور را وارد کنید.', 'Enter a name for the invoice profile.'),
     invalid_invoice_profile: t('پروفایل فاکتور پیدا نشد.', 'Invoice profile not found.'),
     too_many_invoice_profiles: t('حداکثر ۱۰ پروفایل اضافه می‌توانید بسازید.', 'You can create up to 10 extra profiles.'),
+    invalid_invoice_profile_discount: t('تخفیف پیش‌فرض باید بین ۰ تا ۱۰۰ درصد باشد.', 'Default discount must be between 0 and 100%.'),
+    invalid_invoice_profile_due_days: t('مهلت تسویه پیش‌فرض باید عددی بین ۰ تا ۳۶۵ روز باشد.', 'Default due days must be between 0 and 365.'),
   })[error.message] || t('ثبت انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.', 'The invoice could not be saved. Check the fields and retry.');
 }
 
@@ -46801,6 +46926,51 @@ async function _loadInvoiceProfiles(force = false) {
   }
 }
 
+function _invoiceProfileCacheList(profiles) {
+  return (profiles || []).map(({ id, label, customer_category, price_tier, default_discount_pct, default_due_days }) => ({
+    id, label, customer_category, price_tier,
+    default_discount_pct: Number(default_discount_pct) || 0,
+    default_due_days: Number(default_due_days) || 0,
+  }));
+}
+
+function _invoiceActiveProfile() {
+  const select = document.getElementById('invoice-profile');
+  const group = document.getElementById('invoice-profile-group');
+  const profiles = _invoiceProfilesCache.profiles || [];
+  if (select && group && !group.hidden && profiles.length > 1) {
+    return profiles.find(p => p.id === select.value) || profiles[0] || null;
+  }
+  return profiles[0] || null;
+}
+
+function _applyInvoiceProfileDefaults(profile, { forceDue = false } = {}) {
+  if (!profile) return;
+  const dueDays = Number(profile.default_due_days) || 0;
+  const dueInput = document.getElementById('invoice-due');
+  if (dueDays > 0 && dueInput && (forceDue || !dueInput.value.trim()) && typeof setInvoiceDue === 'function') {
+    setInvoiceDue(dueDays);
+  }
+  const discPct = Number(profile.default_discount_pct) || 0;
+  const discInput = document.getElementById('invoice-discount');
+  if (discInput && !discInput.dataset.userEdited) {
+    if (discPct > 0) {
+      const draft = _readInvoiceForm();
+      const eligible = (draft.lines || []).reduce((sum, l) => {
+        const g = typeof invoiceLineGross === 'function' ? invoiceLineGross(l.quantity, l.unit_price, l.unit) : 0;
+        return sum + Math.max(0, (Number.isFinite(g) ? g : 0) - (Number(l.discount) || 0));
+      }, 0);
+      discInput.value = eligible > 0 ? fmt(Math.round(eligible * discPct / 100)) : '0';
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+    } else if (forceDue && discInput.dataset.autoProfileDiscount === '1') {
+      discInput.value = '0';
+      delete discInput.dataset.autoProfileDiscount;
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+    }
+    if (discPct > 0) discInput.dataset.autoProfileDiscount = '1';
+  }
+}
+
 async function _populateInvoiceProfileSelect(initialProfileId = '') {
   const group = document.getElementById('invoice-profile-group');
   const select = document.getElementById('invoice-profile');
@@ -46810,6 +46980,7 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
   if (profiles.length <= 1) {
     group.hidden = true;
     select.innerHTML = '';
+    if (!initialProfileId && profiles[0]) _applyInvoiceProfileDefaults(profiles[0]);
     return;
   }
   select.innerHTML = profiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(_invoiceProfileDisplayName(p))}${p.customer_category ? ` (${escapeHtml(p.customer_category)})` : ''}</option>`).join('');
@@ -46817,6 +46988,7 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
   const hasInitial = initialProfileId && profiles.some(p => p.id === initialProfileId);
   select.value = hasInitial ? initialProfileId : _matchInvoiceProfileForCustomer(sid, profiles);
   group.hidden = false;
+  if (!hasInitial) _applyInvoiceProfileDefaults(_invoiceActiveProfile());
 }
 
 function _saleCustomerPriceTier(studentId) {
@@ -46915,12 +47087,14 @@ function _syncInvoiceProfileToCustomer(studentId) {
   if (select.value !== next) {
     select.value = next;
     _maybeShowInvoiceTierRefresh();
+    _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
   }
 }
 
 function onInvoiceProfileChange() {
   _invoiceProfileManual = true;
   _maybeShowInvoiceTierRefresh();
+  _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
 }
 
 function _renderInvoiceBrandingModal() {
@@ -46968,6 +47142,14 @@ function _renderInvoiceBrandingModal() {
           <option value="retail"${active.price_tier !== 'partner' ? ' selected' : ''}>${t('قیمت عادی (مصرف‌کننده)', 'Retail price')}</option>
           <option value="partner"${active.price_tier === 'partner' ? ' selected' : ''}>${t('قیمت همکاری (عمده)', 'Partner / wholesale price')}</option>
         </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-discount-pct">${t('تخفیف پیش‌فرض فاکتور (درصد، اختیاری)', 'Default invoice discount (%, optional)')}</label>
+        <input class="form-input" id="invoice-profile-discount-pct" type="text" dir="ltr" inputmode="decimal" data-num placeholder="${escapeHtml(t('مثلاً 10', 'e.g. 10'))}" value="${Number(active.default_discount_pct) > 0 ? escapeHtml(String(active.default_discount_pct)) : ''}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-due-days">${t('مهلت تسویه پیش‌فرض (روز، اختیاری)', 'Default due term (days, optional)')}</label>
+        <input class="form-input" id="invoice-profile-due-days" type="text" dir="ltr" inputmode="numeric" data-num placeholder="${escapeHtml(t('مثلاً 30', 'e.g. 30'))}" value="${Number(active.default_due_days) > 0 ? escapeHtml(String(active.default_due_days)) : ''}">
       </div>
     </div>
     ${!isDefault && !isNew ? `<div class="invoice-profile-actions"><button type="button" class="btn btn-danger btn-sm" onclick="deleteCurrentInvoiceProfile()">🗑 ${t('حذف این پروفایل', 'Delete this profile')}</button></div>` : ''}
@@ -47108,7 +47290,7 @@ async function deleteCurrentInvoiceProfile() {
     _invoiceBrandState.profiles = res.profiles || [];
     _invoiceBrandState.logos = res.logos || {};
     _invoiceBrandState.activeId = 'default';
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceBrandState.profiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(_invoiceBrandState.profiles) };
     _renderInvoiceBrandingModal();
     showToast(t('پروفایل فاکتور حذف شد', 'Invoice profile deleted'), 'success');
   } catch (error) {
@@ -47134,7 +47316,7 @@ async function openInvoiceBranding() {
       voiceProductNames: branding.voice_product_names,
       next,
     };
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: resolvedProfiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(resolvedProfiles) };
     _renderInvoiceBrandingModal();
   } catch (error) { showToast(_invoiceError(error), 'error'); }
 }
@@ -47150,6 +47332,8 @@ async function saveInvoiceBranding() {
     profile_label: field('profile-label')?.value?.trim() || '',
     customer_category: field('profile-category')?.value?.trim() || '',
     price_tier: field('profile-tier')?.value === 'partner' ? 'partner' : 'retail',
+    default_discount_pct: Number(enDigits(field('profile-discount-pct')?.value || '').trim()) || 0,
+    default_due_days: Number(enDigits(field('profile-due-days')?.value || '').trim()) || 0,
     show_account: !!field('show-account')?.checked,
     show_card: !!field('show-card')?.checked,
     show_iban: !!field('show-iban')?.checked,
@@ -47177,7 +47361,7 @@ async function saveInvoiceBranding() {
     }
     const res = await _requestInvoiceAction('save-branding', input);
     if (Array.isArray(res?.profiles)) {
-      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: res.profiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
+      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(res.profiles) };
     } else {
       _invoiceProfilesCache = { workspace: '', profiles: [] };
     }
@@ -47500,6 +47684,7 @@ function openThermalReceiptModal(data) {
   if (!data) return;
   _tpReceiptPreview = data;
   const paper = _getReceiptPaper();
+  const canBt = typeof navigator !== 'undefined' && !!navigator.bluetooth;
   openModal('🧾 پیش‌نمایش فیش فروش', `
     <div class="rc-paper-bar">
       <span class="rc-paper-label">عرض فیش‌پرینتر:</span>
@@ -47509,6 +47694,7 @@ function openThermalReceiptModal(data) {
     <div id="rc-preview-wrap" class="rc-preview-wrap"></div>
   `, [
     { label: '🖨 چاپ فیش', cls: 'btn-primary', action: 'printThermalReceiptNow()' },
+    ...(canBt ? [{ label: '📶 چاپ مستقیم بلوتوث', cls: 'btn-ghost', action: 'printThermalReceiptBluetooth()' }] : []),
     { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyThermalReceiptText()' },
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
@@ -47554,6 +47740,176 @@ async function copyThermalReceiptText() {
     await navigator.clipboard.writeText(_thermalReceiptPlainText(_tpReceiptPreview));
     showToast('متن فیش کپی شد ✓', 'success');
   } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+// ── چاپ مستقیم روی فیش‌پرینتر بلوتوثی (Web Bluetooth ESC/POS با رندر فارسی Canvas) ──
+let _tpBtChar = null;
+let _tpBtDevice = null;
+
+function _canvasToEscPosRaster(canvas) {
+  const width = canvas.width;
+  const height = canvas.height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.getImageData(0, 0, width, height).data;
+  const bytesPerRow = Math.ceil(width / 8);
+  const header = [0x1B, 0x40, 0x1D, 0x76, 0x30, 0x00, bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF, height & 0xFF, (height >> 8) & 0xFF];
+  const body = new Uint8Array(bytesPerRow * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const lum = (img[idx] * 0.299) + (img[idx + 1] * 0.587) + (img[idx + 2] * 0.114);
+      if (lum < 165) body[y * bytesPerRow + (x >> 3)] |= (0x80 >> (x & 7));
+    }
+  }
+  const footer = [0x1B, 0x64, 0x04, 0x1D, 0x56, 0x41, 0x03];
+  const out = new Uint8Array(header.length + body.length + footer.length);
+  out.set(header, 0);
+  out.set(body, header.length);
+  out.set(footer, header.length + body.length);
+  return out;
+}
+
+function _renderThermalReceiptCanvas(data, paper = '80') {
+  const is58 = paper === '58';
+  const W = is58 ? 384 : 576;
+  const pad = is58 ? 10 : 14;
+  const fontBase = is58 ? 20 : 24;
+  const brand = data.brand || _thermalReceiptBrand();
+  const cur = data.currency || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  const lines = Array.isArray(data.lines) ? data.lines : [];
+  const total = Number(data.total || 0);
+  const paid = Number(data.paid || 0);
+  const remaining = Math.max(0, total - paid);
+  const receiptNo = _formatReceiptNo(data.receiptNo);
+  const rowList = [];
+  rowList.push({ type: 'title', text: brand.name || 'فروشگاه' });
+  if (brand.phone) rowList.push({ type: 'center', text: brand.phone });
+  if (brand.address) rowList.push({ type: 'center', text: brand.address });
+  rowList.push({ type: 'hr' });
+  if (receiptNo) rowList.push({ type: 'pair', right: 'شماره فیش:', left: receiptNo });
+  if (data.date) rowList.push({ type: 'pair', right: 'تاریخ:', left: `${data.date}${data.time ? ' · ' + data.time : ''}` });
+  if (data.customer) rowList.push({ type: 'pair', right: 'مشتری:', left: data.customer });
+  rowList.push({ type: 'hr' });
+  lines.forEach((it, idx) => {
+    const qty = Number(it.quantity || 1);
+    const unit = Number(it.unit_price || 0);
+    const lt = Number(it.total_amount ?? (qty * unit));
+    rowList.push({ type: 'bold', text: `${fa(idx + 1)}. ${it.name || it.label || ''}` });
+    rowList.push({ type: 'pair', right: `${fa(qty)} × ${fmt(unit)}`, left: fmt(lt) });
+  });
+  rowList.push({ type: 'hr' });
+  rowList.push({ type: 'total', right: 'جمع کل:', left: `${fmt(total)} ${cur}` });
+  if (paid > 0) rowList.push({ type: 'pair', right: 'پرداخت‌شده:', left: `${fmt(paid)} ${cur}` });
+  if (remaining > 0) rowList.push({ type: 'pair', right: 'مانده:', left: `${fmt(remaining)} ${cur}` });
+  if (total > 0) rowList.push({ type: 'center', text: remaining === 0 ? '✓ تسویه شد' : (paid > 0 ? 'پرداخت جزئی' : 'در انتظار پرداخت') });
+  if (brand.footer) rowList.push({ type: 'center', text: brand.footer });
+
+  const lineH = Math.round(fontBase * 1.45);
+  const H = pad * 2 + rowList.reduce((h, r) => h + (r.type === 'hr' ? 14 : r.type === 'title' ? Math.round(lineH * 1.35) : lineH), 16);
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000000';
+  ctx.direction = 'rtl';
+  ctx.textBaseline = 'top';
+  let y = pad;
+  for (const r of rowList) {
+    if (r.type === 'hr') {
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad, y + 6);
+      ctx.lineTo(W - pad, y + 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      y += 14;
+    } else if (r.type === 'title') {
+      ctx.font = `bold ${Math.round(fontBase * 1.3)}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(r.text, W / 2, y, W - pad * 2);
+      y += Math.round(lineH * 1.35);
+    } else if (r.type === 'center') {
+      ctx.font = `${Math.round(fontBase * 0.9)}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(r.text, W / 2, y, W - pad * 2);
+      y += lineH;
+    } else if (r.type === 'bold') {
+      ctx.font = `bold ${fontBase}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(r.text, W - pad, y, W - pad * 2);
+      y += lineH;
+    } else if (r.type === 'total') {
+      ctx.font = `bold ${Math.round(fontBase * 1.15)}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(r.right, W - pad, y);
+      ctx.textAlign = 'left';
+      ctx.fillText(r.left, pad, y);
+      y += lineH;
+    } else {
+      ctx.font = `${fontBase}px Tahoma, Arial, sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.fillText(r.right, W - pad, y);
+      ctx.textAlign = 'left';
+      ctx.fillText(r.left, pad, y);
+      y += lineH;
+    }
+  }
+  return canvas;
+}
+
+async function _ensureBluetoothPrinterChar() {
+  if (_tpBtChar && _tpBtDevice?.gatt?.connected) return _tpBtChar;
+  const knownServices = [
+    '000018f0-0000-1000-8000-00805f9b34fb',
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+  ];
+  const device = await navigator.bluetooth.requestDevice({
+    acceptAllDevices: true,
+    optionalServices: knownServices,
+  });
+  const server = await device.gatt.connect();
+  let writable = null;
+  for (const svcUuid of knownServices) {
+    try {
+      const svc = await server.getPrimaryService(svcUuid);
+      const chars = await svc.getCharacteristics();
+      writable = chars.find(c => c.properties?.writeWithoutResponse || c.properties?.write);
+      if (writable) break;
+    } catch { /* try next service */ }
+  }
+  if (!writable) throw new Error('سرویس چاپ بلوتوث روی این پرینتر پیدا نشد');
+  _tpBtDevice = device;
+  _tpBtChar = writable;
+  return writable;
+}
+
+async function printThermalReceiptBluetooth() {
+  if (!_tpReceiptPreview) return;
+  if (typeof navigator === 'undefined' || !navigator.bluetooth) {
+    showToast('این مرورگر از چاپ مستقیم بلوتوث پشتیبانی نمی‌کند؛ از «🖨 چاپ فیش» استفاده کنید', 'error');
+    return;
+  }
+  try {
+    showToast('در حال اتصال به فیش‌پرینتر بلوتوثی…', 'info');
+    const ch = await _ensureBluetoothPrinterChar();
+    const canvas = _renderThermalReceiptCanvas(_tpReceiptPreview, _getReceiptPaper());
+    const bytes = _canvasToEscPosRaster(canvas);
+    const chunkSize = 180;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const slice = bytes.slice(offset, offset + chunkSize);
+      if (ch.properties?.writeWithoutResponse) await ch.writeValueWithoutResponse(slice);
+      else await ch.writeValue(slice);
+    }
+    showToast('فیش روی پرینتر بلوتوثی چاپ شد ✓', 'success');
+  } catch (err) {
+    if (err?.name === 'NotFoundError') return;
+    _tpBtChar = null;
+    showToast(err?.message || 'اتصال به پرینتر بلوتوثی انجام نشد', 'error');
+  }
 }
 
 function _findSameOrderPackages(pkg, allPackages = null) {

@@ -507,6 +507,134 @@ function debitWalletForAutoSms(accountId, costToman, studentName, jobId, pages =
   return tx();
 }
 
+function debitWalletForDirectSms(accountId, costToman, studentName, phone, pages = 1, targetDb = activeDb()) {
+  const row0 = targetDb.prepare('SELECT balance FROM user_wallets WHERE account_id=?').get(String(accountId));
+  const curBal = row0 ? Number(row0.balance || 0) : 0;
+  if (costToman <= 0) return { ok: true, balanceAfter: curBal };
+  const now = Math.floor(Date.now() / 1000);
+  const tx = targetDb.transaction(() => {
+    const row = targetDb.prepare('SELECT balance FROM user_wallets WHERE account_id=?').get(String(accountId));
+    const bal = row ? Number(row.balance || 0) : 0;
+    if (bal < costToman) return { ok: false, balance: bal };
+    const nextBal = bal - costToman;
+    targetDb.prepare('UPDATE user_wallets SET balance=balance-?, updated_at=? WHERE account_id=?')
+      .run(costToman, now, String(accountId));
+    targetDb.prepare(`
+      INSERT INTO wallet_transactions (id, account_id, type, amount, description, created_at)
+      VALUES (?, ?, 'direct_sms', ?, ?, ?)
+    `).run(
+      crypto.randomUUID(),
+      String(accountId),
+      -costToman,
+      `پیامک مستقیم (${pages} صفحه) به ${studentName || phone || 'مشتری'}`,
+      now
+    );
+    return { ok: true, balanceAfter: nextBal };
+  });
+  return tx();
+}
+
+function refundWalletForDirectSms(accountId, costToman, studentName, phone, targetDb = activeDb()) {
+  if (costToman <= 0) return;
+  const now = Math.floor(Date.now() / 1000);
+  const tx = targetDb.transaction(() => {
+    targetDb.prepare('UPDATE user_wallets SET balance=balance+?, updated_at=? WHERE account_id=?')
+      .run(costToman, now, String(accountId));
+    targetDb.prepare(`
+      INSERT INTO wallet_transactions (id, account_id, type, amount, description, created_at)
+      VALUES (?, ?, 'direct_sms_refund', ?, ?, ?)
+    `).run(
+      crypto.randomUUID(),
+      String(accountId),
+      costToman,
+      `برگشت هزینه پیامک ناموفق به ${studentName || phone || 'مشتری'}`,
+      now
+    );
+  });
+  tx();
+}
+
+async function sendDirectSms({
+  ownerAccountId,
+  phone,
+  message,
+  studentName = '',
+  db: customDb,
+  fetchImpl,
+  apiKey,
+  sender,
+} = {}) {
+  const targetDb = customDb || activeDb();
+  const normPhone = normalizeIranPhone(phone);
+  if (!/^09\d{9}$/.test(normPhone)) {
+    return { ok: false, status: 400, code: 'invalid_phone', error: 'شماره موبایل معتبر نیست (مثال: 09123456789)' };
+  }
+  const text = String(message || '').trim();
+  if (!text) {
+    return { ok: false, status: 400, code: 'empty_message', error: 'متن پیامک خالی است' };
+  }
+  if (text.length > 600) {
+    return { ok: false, status: 400, code: 'message_too_long', error: 'متن پیامک نباید بیشتر از ۶۰۰ کاراکتر باشد' };
+  }
+  const pages = Math.max(1, countSmsPages(text));
+  const unitCost = getSmsCostToman(targetDb);
+  const costToman = pages * unitCost;
+  const isStaging = process.env.TP_ENV === 'staging' && !fetchImpl && !fetchImplRef;
+
+  if (!isStaging && !String(apiKey || process.env.KAVENEGAR_API_KEY || '').trim()) {
+    return { ok: false, status: 503, code: 'sms_not_configured', error: 'سرویس پیامک مستقیم (کاوه‌نگار) روی سرور تنظیم نشده است' };
+  }
+
+  const debit = debitWalletForDirectSms(ownerAccountId, costToman, studentName, normPhone, pages, targetDb);
+  if (!debit.ok) {
+    return {
+      ok: false,
+      status: 402,
+      code: 'insufficient_balance',
+      error: `موجودی کیف پول کافی نیست (هزینه ${costToman.toLocaleString('en-US')} تومان، موجودی ${Number(debit.balance || 0).toLocaleString('en-US')} تومان)`,
+      cost_toman: costToman,
+      balance: Number(debit.balance || 0),
+      pages,
+    };
+  }
+
+  if (isStaging) {
+    return {
+      ok: true,
+      status: 200,
+      simulated: true,
+      phone: normPhone,
+      pages,
+      cost_toman: costToman,
+      balance_after: debit.balanceAfter,
+    };
+  }
+
+  try {
+    await sendKavenegarSms(normPhone, text, { apiKey, sender, fetchImpl });
+    return {
+      ok: true,
+      status: 200,
+      simulated: false,
+      phone: normPhone,
+      pages,
+      cost_toman: costToman,
+      balance_after: debit.balanceAfter,
+    };
+  } catch (e) {
+    try { refundWalletForDirectSms(ownerAccountId, costToman, studentName, normPhone, targetDb); } catch {}
+    logger.warn('direct_sms_send_error', { accountId: String(ownerAccountId), error: e.message });
+    return {
+      ok: false,
+      status: 502,
+      code: 'provider_error',
+      error: `ارسال پیامک ناموفق بود (مبلغ به کیف پول برگشت): ${e.message}`,
+      refunded: costToman > 0,
+      balance_after: getWalletBalance(ownerAccountId, targetDb),
+    };
+  }
+}
+
 async function deliverJob(job, options = {}) {
   const targetDb = options.db || activeDb();
   const isStaging = process.env.TP_ENV === 'staging' && !options.fetchImpl && !fetchImplRef;
@@ -657,4 +785,5 @@ module.exports = {
   cancelAutoMessages,
   listQueue,
   processDueAutoMessages,
+  sendDirectSms,
 };
