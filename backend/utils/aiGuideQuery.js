@@ -12,6 +12,7 @@ const QUERIES = {
   top_debtors: {},
   schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
   upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
+  payment_reminders: { ranges: ['today', 'this_week', 'this_month', 'overdue'], fallback: 'today' },
   trace_cheque: { cheque: true },
 };
 
@@ -22,6 +23,7 @@ const PROMPT = [
   '- چه کسانی بدهکارند یا بدهکارترین‌ها: {"query":"top_debtors","params":{}}',
   '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
   '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
+  '- یادآوری‌های پرداخت یا سررسید تمدید مشتری‌ها (امروز، این هفته، این ماه یا عقب‌افتاده): {"query":"payment_reminders","params":{"range":null}}',
   '- استعلام یا ردیابی یک چک خاص (با شناسه صیاد، سریال، مبلغ یا نام طرف حساب، مثل «چک با صیادی ۵۸۲۳... مال کیه؟» یا «چک سریال ۱۲۳۴ از کی گرفتیم و به کی دادیم؟»): {"query":"trace_cheque","params":{"sayad_id":null,"serial":null,"amount":null,"party_name":null}}',
   'metric: فروش sales، پول دریافت‌شده payments، خرج expenses، و اگر چند تا یا کلی all. scope: فقط کارها todos، فقط جلسه و قرار sessions، وگرنه all.',
   'direction: چکی که از مشتری گرفته incoming، چکی که خودش داده outgoing، وگرنه all.',
