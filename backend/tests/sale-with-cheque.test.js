@@ -250,5 +250,5 @@ test('the guide names both ways to record a cheque sale', () => {
   const guide = read('app-guide.js');
   const topic = id => guide.slice(guide.indexOf(`{ id: '${id}'`), guide.indexOf('go: {', guide.indexOf(`{ id: '${id}'`)));
   assert.match(topic('sale'), /«ثبت فروش \+ چک»/);
-  assert.match(topic('cheques'), /«ثبت فروش \+ چک»[\s\S]*«\+ چک»/);
+  assert.match(topic('cheques'), /«ثبت فروش \+ چک»[\s\S]*«🧾 چک‌ها»/);
 });
