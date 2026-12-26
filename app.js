@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpf6846c05d3';
+const TP_ASSET_V = 'tp86986cf83c';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd58773fc85','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -38843,9 +38843,10 @@ function openWalletPanel() {
       <div class="tp-desc" style="font-size:11.5px;color:var(--text2);line-height:1.8;margin-bottom:10px">بدون ارسال فیش — با یک کلیک پرداخت کن و کیف پولت فوری شارژ می‌شود.</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(50000)">۵۰ هزار</button>
-        <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(100000)">۱۰۰ هزار</button>
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(200000)">۲۰۰ هزار</button>
         <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(500000)">۵۰۰ هزار</button>
+        <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(1000000)">۱ میلیون</button>
+        <button class="btn btn-ghost btn-sm" onclick="_walletBaleSetAmount(3000000)">۳ میلیون</button>
       </div>
       <div style="display:flex;gap:8px">
         <input class="form-input" id="wallet-bale-amount" type="text" inputmode="decimal" data-num min="10000" max="10000000" step="1000" placeholder="مبلغ (تومان) — حداقل ۱۰٬۰۰۰" style="flex:1" dir="ltr">
