@@ -125,6 +125,32 @@ test('walk-in customer helper reuses existing «مشتری گذری» or creates
   assert.deepEqual(picked, [9, 12]);
 });
 
+test('_findSameOrderPackages groups co-purchased basket items and _saleMatchesSearchQuery matches product, barcode, and receipt #', () => {
+  const pkg1 = { id: 1798191785960423, student_id: 9, name: 'مشتری', lname: 'گذری', type_id: 5, type_label: 'کمربند ایمنی دو قلاب', date_jalali: '1405/10/05', created_at: '2026-12-26T10:00:00.000Z' };
+  const pkg2 = { id: 1798191785960424, student_id: 9, name: 'مشتری', lname: 'گذری', type_id: 6, type_label: 'دستکش کار', date_jalali: '1405/10/05', created_at: '2026-12-26T10:00:02.000Z' };
+  const pkgOther = { id: 1798191785999999, student_id: 9, name: 'مشتری', lname: 'گذری', type_id: 7, type_label: 'کلاه ایمنی', date_jalali: '1405/10/05', created_at: '2026-12-26T10:05:00.000Z' };
+  const ptById = new Map([
+    ['5', { id: 5, label: 'کمربند ایمنی دو قلاب', sku: 'BELT-202' }],
+    ['6', { id: 6, label: 'دستکش کار', sku: 'GLV-101' }],
+  ]);
+  const ctx = vm.createContext({
+    _db: { packages: [pkg1, pkg2, pkgOther], package_types: [...ptById.values()] },
+    enDigits: s => String(s || '').replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))),
+  });
+  vm.runInContext([
+    extractFn(appSrc, '_formatReceiptNo'),
+    extractFn(appSrc, '_findSameOrderPackages'),
+    extractFn(appSrc, '_saleMatchesSearchQuery'),
+  ].join('\n'), ctx);
+
+  const basket = ctx._findSameOrderPackages(pkg2);
+  assert.deepEqual(basket.map(x => x.id), [pkg1.id, pkg2.id]);
+  assert.equal(ctx._saleMatchesSearchQuery(pkg1, 'کمربند ایمنی', ptById), true);
+  assert.equal(ctx._saleMatchesSearchQuery(pkg1, 'BELT-202', ptById), true);
+  assert.equal(ctx._saleMatchesSearchQuery(pkg2, '#960423', ptById), true); // canonical receipt # of co-purchased basket!
+  assert.equal(ctx._saleMatchesSearchQuery(pkgOther, '#960423', ptById), false);
+});
+
 test('continuous barcode scanner, walk-in button, print receipt menu items, and logical CSS are wired', () => {
   assert.match(appSrc, /function _playScanBeep\(/);
   assert.match(appSrc, /continuous:\s*true/);
