@@ -10311,6 +10311,7 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .mstu-debt-pay-btn { display: inline-flex; align-items: center; gap: .28rem; border: 1px solid rgba(239, 68, 68, .28); background: rgba(239, 68, 68, .07); color: inherit; border-radius: 8px; padding-block: .14rem; padding-inline: .45rem; font: inherit; font-weight: 700; cursor: pointer; }
 .mstu-debt-pay-btn span { font-size: .72rem; opacity: .85; font-weight: 600; }
 .topbar-actions { gap: 6px; }
+.topbar-actions .table-search { max-inline-size: 210px; }
 .sup-new-item-btn { white-space: nowrap; flex-shrink: 0; }
 .sup-cat-check { appearance: none; -webkit-appearance: none; inline-size: 16px; block-size: 16px; border-radius: 5px; border: 1.5px solid var(--border2); background: var(--bg3); cursor: pointer; display: grid; place-items: center; transition: background .15s, border-color .15s; margin: 0; }
 .sup-cat-check:hover { border-color: var(--accent2); }

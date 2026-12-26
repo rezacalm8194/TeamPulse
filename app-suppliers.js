@@ -500,10 +500,8 @@ function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
   const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>`
     : canFinance && stat.total > 0 ? `${_supMoneyShort(stat.total)} <small>جمع فروش</small>`
       : '<small class="sup-cat-noprice">بدون قیمت</small>';
-  const midPriceHtml = !priceFirst && canFinance
-    ? (price > 0
-      ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b></span>`
-      : `<span class="sup-cat-mid-price is-empty">بدون قیمت ثابت</span>`)
+  const midPriceHtml = !priceFirst && canFinance && price > 0
+    ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b></span>`
     : '';
   return `<div class="sup-cat-lead">
       <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
