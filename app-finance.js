@@ -3511,7 +3511,293 @@ function salesSummaryInnerHtml(figures) {
   };
   return cell('sales', t('فروش این ماه', 'Sales this month'), figures?.sales, '') +
     cell('receipts', t('دریافت این ماه', 'Received this month'), figures?.receipts, 'is-received') +
-    cell('debt', t('کل طلب', 'Owed to you'), figures?.debt, 'is-owed');
+    cell('debt', t('کل طلب', 'Owed to you'), figures?.debt, 'is-owed') +
+    `<button type="button" class="sales-summary-item is-register" onclick="openDailyRegisterModal('today')">
+      <span>🧾 ${t('صندوق امروز', 'Today register')}</span><strong>${t('بستن صندوق', 'Daily report')} ←</strong></button>`;
+}
+
+// ── گزارش «بستن صندوق امروز» (Counter Sales / Daily Z-Report) ──
+let _dailyRegisterRange = 'today';
+let _dailyRegisterLastReport = null;
+
+function _dailyRegisterDatePredicate(range, refJalali = null) {
+  const [ty, tm, td] = Array.isArray(refJalali) ? refJalali : todayJalali();
+  const todayStr = formatJalali(ty, tm, td);
+  const todayKey = _jalaliKey(todayStr);
+  const shiftDays = delta => {
+    if (typeof jalaliToGregorian === 'function' && typeof isoToJalaliStr === 'function') {
+      const [gy, gm, gd] = jalaliToGregorian(ty, tm, td);
+      const dt = new Date(Date.UTC(gy, gm - 1, gd + delta));
+      return isoToJalaliStr(dt.toISOString().slice(0, 10));
+    }
+    const nd = td + delta;
+    if (nd >= 1) return formatJalali(ty, tm, nd);
+    const pm = tm > 1 ? tm - 1 : 12;
+    const py = tm > 1 ? ty : ty - 1;
+    return formatJalali(py, pm, Math.max(1, 30 + nd));
+  };
+  if (range === 'yesterday') {
+    const yStr = shiftDays(-1);
+    const yKey = _jalaliKey(yStr);
+    return { label: 'دیروز', sub: yStr, match: d => _jalaliKey(d) === yKey };
+  }
+  if (range === 'week') {
+    const startStr = shiftDays(-6);
+    const startKey = _jalaliKey(startStr);
+    return { label: '۷ روز اخیر', sub: `${startStr} تا ${todayStr}`, match: d => { const k = _jalaliKey(d); return k >= startKey && k <= todayKey; } };
+  }
+  if (range === 'month') {
+    const prefix = `${ty}/${String(tm).padStart(2, '0')}`;
+    return { label: 'این ماه', sub: prefix, match: d => String(d || '').startsWith(prefix) };
+  }
+  return { label: 'امروز', sub: todayStr, match: d => _jalaliKey(d) === todayKey };
+}
+
+function _computeDailyRegisterReport(range = 'today', refJalali = null) {
+  const scope = _dailyRegisterDatePredicate(range, refJalali);
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const isMain = c => !c || _moneyCurrency(c) === mainCur;
+  const ptById = new Map(((_db.package_types || [])).map(t => [String(t.id), t]));
+  const accById = new Map(((_db.financial_accounts || [])).map(a => [String(a.id), a]));
+
+  // 1) فروش‌ها: فاکتورهای قطعی + فروش‌های تکی بدون فاکتور
+  const invoices = (_db.invoices || []).filter(inv => inv && inv.status === 'final' && !inv.voided_at && isMain(inv.currency) && scope.match(inv.date_jalali || inv.date));
+  const packages = (_db.packages || []).filter(p => p && !p.invoice_id && isMain(p.currency) && scope.match(p.start_date || p.date_jalali || p.date));
+
+  let salesTotal = 0;
+  let salesCount = 0;
+  const itemStats = new Map();
+  const addItemStat = (name, qty, amount) => {
+    const key = String(name || 'کالا/خدمت').trim() || 'کالا/خدمت';
+    const cur = itemStats.get(key) || { name: key, qty: 0, total: 0 };
+    cur.qty += Number(qty || 1);
+    cur.total += Number(amount || 0);
+    itemStats.set(key, cur);
+  };
+
+  for (const inv of invoices) {
+    salesTotal += Math.round(Number(inv.total_amount || 0));
+    salesCount += 1;
+    for (const line of (inv.lines || [])) {
+      const net = Number(line.net ?? ((Number(line.quantity || 1) * Number(line.unit_price || 0)) - Number(line.discount || 0)));
+      addItemStat(line.name || ptById.get(String(line.type_id))?.label, Number(line.quantity || 1), net);
+    }
+  }
+  // گروه‌بندی فروش‌های تکی هم‌زمان به عنوان یک سفارش (اگر created_at نزدیک باشد)
+  const seenSingleOrders = new Set();
+  for (const p of packages) {
+    const amt = Math.round(Number(p.total_amount || 0) + Number(p.initial_cost || 0));
+    salesTotal += amt;
+    const orderKey = p.created_at ? `${p.student_id}|${String(p.created_at).slice(0, 16)}` : `p-${p.id}`;
+    if (!seenSingleOrders.has(orderKey)) { seenSingleOrders.add(orderKey); salesCount += 1; }
+    const label = p.type_name || p.type_label || ptById.get(String(p.type_id))?.label || 'کالا/خدمت';
+    addItemStat(label, _packageQuantity(p), Number(p.total_amount || 0));
+  }
+
+  // 2) دریافتی‌ها و تفکیک روش پرداخت
+  const payments = (_db.payments || []).filter(p => p && isMain(p.currency) && scope.match(p.date_jalali || p.date));
+  let receivedTotal = 0;
+  let refundTotal = 0;
+  let pendingChequeTotal = 0;
+  let pendingChequeCount = 0;
+  const methodTotals = new Map();
+  const accountTotals = new Map();
+
+  const normalizeMethod = p => {
+    if (p.cheque) return 'چک وصول‌شده';
+    const raw = String(p.method || '').trim();
+    if (/پوز|کارت.?خوان|pos/i.test(raw)) return 'کارت‌خوان';
+    if (/کارت.?به.?کارت|انتقال|واریز|کارت/i.test(raw)) return 'کارت‌به‌کارت';
+    if (/نقد/i.test(raw)) return 'نقدی';
+    return raw || 'سایر';
+  };
+
+  for (const p of payments) {
+    if (p.cheque && Number(p.cheque.status || 0) !== 1) {
+      if (Number(p.cheque.status || 0) === 0) {
+        pendingChequeTotal += Math.round(Number(p.cheque.amount || 0));
+        pendingChequeCount += 1;
+      }
+      continue;
+    }
+    const amt = Math.round(Number(p.amount || 0));
+    if (amt < 0) {
+      refundTotal += Math.abs(amt);
+    } else if (amt > 0) {
+      receivedTotal += amt;
+      const m = normalizeMethod(p);
+      methodTotals.set(m, (methodTotals.get(m) || 0) + amt);
+    }
+    if (p.account_id != null && String(p.account_id) !== '' && amt !== 0) {
+      const acc = accById.get(String(p.account_id));
+      const accName = acc?.name || `حساب #${p.account_id}`;
+      accountTotals.set(accName, (accountTotals.get(accName) || 0) + amt);
+    }
+  }
+
+  // 3) هزینه‌های روزانه (به‌جز واگذاری چک و چک‌های پرداختیِ وصول‌نشده)
+  const expenses = (_db.expenses || []).filter(e => {
+    if (!e || e.cheque_handoff || !isMain(e.currency)) return false;
+    if (e.cheque && Number(e.cheque.status || 0) !== 1) return false;
+    return scope.match(e.date_jalali || e.date);
+  });
+  const expenseTotal = expenses.reduce((s, e) => s + Math.round(Math.abs(Number(e.amount || 0))), 0);
+
+  const methodOrder = ['کارت‌خوان', 'کارت‌به‌کارت', 'نقدی', 'چک وصول‌شده', 'سایر'];
+  const methods = [...methodTotals.entries()]
+    .map(([label, amount]) => ({ label, amount, pct: receivedTotal > 0 ? Math.round((amount / receivedTotal) * 100) : 0 }))
+    .sort((a, b) => b.amount - a.amount || methodOrder.indexOf(a.label) - methodOrder.indexOf(b.label));
+  const accounts = [...accountTotals.entries()].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
+  const topItems = [...itemStats.values()].sort((a, b) => b.total - a.total || b.qty - a.qty).slice(0, 5);
+
+  const netRegister = receivedTotal - refundTotal - expenseTotal;
+  const creditOrUnpaid = Math.max(0, salesTotal - receivedTotal);
+
+  return {
+    range,
+    label: scope.label,
+    dateSub: scope.sub,
+    cur: mainCur,
+    salesTotal,
+    salesCount,
+    receivedTotal,
+    refundTotal,
+    pendingChequeTotal,
+    pendingChequeCount,
+    expenseTotal,
+    expenseCount: expenses.length,
+    netRegister,
+    creditOrUnpaid,
+    methods,
+    accounts,
+    topItems,
+  };
+}
+
+function _dailyRegisterPlainText(r) {
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '' };
+  const lines = [
+    brand.name ? `🧾 گزارش بستن صندوق — ${brand.name}` : '🧾 گزارش بستن صندوق',
+    `بازه: ${r.label} (${r.dateSub})`,
+    '──────────',
+    `فروش کل (${fa(r.salesCount)} سفارش): ${fmt(r.salesTotal)} ${r.cur}`,
+    `وصولی نقد و کارت: ${fmt(r.receivedTotal)} ${r.cur}`,
+    r.pendingChequeTotal > 0 ? `چک دریافتی در جریان (${fa(r.pendingChequeCount)} فقره): ${fmt(r.pendingChequeTotal)} ${r.cur}` : '',
+    r.refundTotal > 0 ? `استرداد مرجوعی: ${fmt(r.refundTotal)} ${r.cur}` : '',
+    r.expenseTotal > 0 ? `هزینه‌های بازه (${fa(r.expenseCount)} مورد): ${fmt(r.expenseTotal)} ${r.cur}` : '',
+    `خالص دخل صندوق: ${fmt(r.netRegister)} ${r.cur}`,
+    r.methods.length ? '──────────\nتفکیک دریافتی‌ها:\n' + r.methods.map(m => `• ${m.label}: ${fmt(m.amount)} ${r.cur} (${fa(m.pct)}٪)`).join('\n') : '',
+    r.topItems.length ? '──────────\nپرفروش‌ترین‌ها:\n' + r.topItems.map((it, i) => `${fa(i + 1)}. ${it.name} (${fa(it.qty)} عدد) — ${fmt(it.total)} ${r.cur}`).join('\n') : '',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function _dailyRegisterPrintHtml(r) {
+  const e = escapeHtml;
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '' };
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>گزارش صندوق ${e(r.label)}</title>
+<style>
+@page{size:80mm 297mm;margin:3mm}
+*{box-sizing:border-box}body{margin:0 auto;max-width:74mm;padding:6px;font:11px/1.5 Tahoma,Arial,sans-serif;color:#111;background:#fff}
+h1{font-size:14px;text-align:center;margin:0 0 2px}.sub{text-align:center;font-size:10.5px;color:#444;border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}
+.row{display:flex;justify-content:space-between;gap:6px;padding:2px 0}.row.is-bold{font-weight:700;font-size:12px;border-top:1px solid #222;margin-top:4px;padding-top:4px}
+.sec{border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px}.sec h2{font-size:11.5px;margin:0 0 4px}
+@media print{body{padding:0;max-width:none}}
+</style></head><body>
+<h1>${e(brand.name || 'گزارش بستن صندوق')}</h1>
+<div class="sub">${e(r.label)} · ${e(r.dateSub)}</div>
+<div class="sec">
+  <div class="row"><span>فروش کل (${fa(r.salesCount)} سفارش):</span><strong>${fmt(r.salesTotal)} ${e(r.cur)}</strong></div>
+  <div class="row"><span>وصولی نقد و کارت:</span><strong>${fmt(r.receivedTotal)} ${e(r.cur)}</strong></div>
+  ${r.pendingChequeTotal > 0 ? `<div class="row"><span>چک در جریان (${fa(r.pendingChequeCount)}):</span><span>${fmt(r.pendingChequeTotal)} ${e(r.cur)}</span></div>` : ''}
+  ${r.refundTotal > 0 ? `<div class="row"><span>استرداد مرجوعی:</span><span>−${fmt(r.refundTotal)} ${e(r.cur)}</span></div>` : ''}
+  ${r.expenseTotal > 0 ? `<div class="row"><span>هزینه‌ها (${fa(r.expenseCount)}):</span><span>−${fmt(r.expenseTotal)} ${e(r.cur)}</span></div>` : ''}
+  <div class="row is-bold"><span>خالص دخل صندوق:</span><span>${fmt(r.netRegister)} ${e(r.cur)}</span></div>
+</div>
+${r.methods.length ? `<div class="sec"><h2>تفکیک روش دریافت</h2>${r.methods.map(m => `<div class="row"><span>${e(m.label)} (${fa(m.pct)}٪)</span><strong>${fmt(m.amount)}</strong></div>`).join('')}</div>` : ''}
+${r.topItems.length ? `<div class="sec"><h2>پرفروش‌ترین‌ها</h2>${r.topItems.map((it, i) => `<div class="row"><span>${fa(i + 1)}. ${e(it.name)} ×${fa(it.qty)}</span><strong>${fmt(it.total)}</strong></div>`).join('')}</div>` : ''}
+</body></html>`;
+}
+
+async function openDailyRegisterModal(range = 'today') {
+  if (typeof _teamPerm === 'function' && !_teamPerm('payments') && !_teamPerm('dashboard')) {
+    showToast('دسترسی گزارش صندوق ندارید', 'error');
+    return;
+  }
+  _dailyRegisterRange = ['today', 'yesterday', 'week', 'month'].includes(range) ? range : 'today';
+  await _ensureCompleteBusinessParts(['packages', 'payments', 'expenses', 'invoices']);
+  const r = _computeDailyRegisterReport(_dailyRegisterRange);
+  _dailyRegisterLastReport = r;
+
+  const chips = [
+    ['today', 'امروز'],
+    ['yesterday', 'دیروز'],
+    ['week', '۷ روز اخیر'],
+    ['month', 'این ماه'],
+  ].map(([k, lbl]) => `<button type="button" class="chip ${k === _dailyRegisterRange ? 'active' : ''}" onclick="openDailyRegisterModal('${k}')">${lbl}</button>`).join('');
+
+  const methodsHtml = r.methods.length
+    ? r.methods.map(m => `<div class="dreg-mix-row">
+        <div class="dreg-mix-head"><span>${escapeHtml(m.label)}</span><strong>${fmt(m.amount)} ${escapeHtml(r.cur)} <small>(${fa(m.pct)}٪)</small></strong></div>
+        <div class="dreg-mix-bar"><i style="width:${Math.max(4, m.pct)}%"></i></div>
+      </div>`).join('')
+    : '<div class="tp-field-hint">هنوز دریافتی در این بازه ثبت نشده است.</div>';
+
+  const accountsHtml = r.accounts.length
+    ? `<div class="detail-section"><h3>🏦 تفکیک حساب‌های مالی</h3>${r.accounts.map(a =>
+      `<div class="detail-row"><span>${escapeHtml(a.name)}</span><strong style="color:${a.amount >= 0 ? 'var(--green)' : 'var(--red)'}">${a.amount >= 0 ? '+' : '−'}${fmt(Math.abs(a.amount))} ${escapeHtml(r.cur)}</strong></div>`
+    ).join('')}</div>` : '';
+
+  const topHtml = r.topItems.length
+    ? r.topItems.map((it, i) => `<div class="detail-row"><span>${fa(i + 1)}. <strong>${escapeHtml(it.name)}</strong> <small style="color:var(--text2)">(${fa(it.qty)} عدد)</small></span><strong>${fmt(it.total)} ${escapeHtml(r.cur)}</strong></div>`).join('')
+    : '<div class="tp-field-hint">هنوز فروشی در این بازه ثبت نشده است.</div>';
+
+  openModal('🧾 بستن صندوق و گزارش روزانه', `
+    <div class="dreg-top-bar">
+      <div class="chip-bar" role="group" aria-label="بازه گزارش صندوق">${chips}</div>
+      <span class="dreg-date-badge">${escapeHtml(r.dateSub)}</span>
+    </div>
+    <div class="dreg-kpi-grid">
+      <div class="dreg-kpi"><span>فروش کل</span><strong>${fmt(r.salesTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>${fa(r.salesCount)} سفارش</em></div>
+      <div class="dreg-kpi is-green"><span>وصولی نقد و کارت</span><strong>${fmt(r.receivedTotal)} <small>${escapeHtml(r.cur)}</small></strong><em>دریافتی قطعی</em></div>
+      <div class="dreg-kpi is-amber"><span>چک در جریان / نسیه</span><strong>${fmt(r.pendingChequeTotal || r.creditOrUnpaid)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.pendingChequeCount ? `${fa(r.pendingChequeCount)} چک در جریان` : 'مانده فروش این بازه'}</em></div>
+      <div class="dreg-kpi ${r.netRegister >= 0 ? 'is-net' : 'is-red'}"><span>خالص دخل صندوق</span><strong>${fmt(r.netRegister)} <small>${escapeHtml(r.cur)}</small></strong><em>${r.expenseTotal || r.refundTotal ? `پس از کسر ${fmt(r.expenseTotal + r.refundTotal)}` : 'بدون هزینه/استرداد'}</em></div>
+    </div>
+    <div class="detail-section">
+      <h3>💳 تفکیک روش دریافت</h3>
+      <div class="dreg-mix-list">${methodsHtml}</div>
+    </div>
+    ${accountsHtml}
+    <div class="detail-section">
+      <h3>🔥 پرفروش‌ترین کالاها و خدمات</h3>
+      ${topHtml}
+    </div>
+  `, [
+    { label: '📋 کپی گزارش شبانه', cls: 'btn-primary', action: 'copyDailyRegisterReport()' },
+    { label: '🖨 چاپ فیش صندوق', cls: 'btn-ghost', action: 'printDailyRegisterReport()' },
+    { label: '🔄 بروزرسانی', cls: 'btn-ghost', action: `openDailyRegisterModal('${_dailyRegisterRange}')` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ], { overlayClass: 'fam-sum-modal' });
+}
+
+async function copyDailyRegisterReport() {
+  if (!_dailyRegisterLastReport) return;
+  try {
+    await navigator.clipboard.writeText(_dailyRegisterPlainText(_dailyRegisterLastReport));
+    showToast('گزارش بستن صندوق کپی شد ✓', 'success');
+  } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+function printDailyRegisterReport() {
+  if (!_dailyRegisterLastReport) return;
+  const popup = window.open('', '_blank', 'width=420,height=680');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(_dailyRegisterPrintHtml(_dailyRegisterLastReport));
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 300);
 }
 
 // The balances tab opens with its own totals, so the strip is left out there.
