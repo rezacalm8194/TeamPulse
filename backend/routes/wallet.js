@@ -260,10 +260,20 @@ router.post('/bale-topup', auth, async (req, res) => {
       console.warn(`[wallet-bale] invoice kind=${typeof invoiceRaw} ref=${String(baleRef || '').slice(0, 80)} raw=${rawPreview} test=${creds.test_mode}`);
     } catch (e) {}
     if (!/^https?:\/\//i.test(baleRef)) {
-      return res.status(400).json({
-        error: 'create_invoice_failed',
-        message: 'لینک پرداخت از بله دریافت نشد. توکن بازو و توکن پرداخت را بررسی کنید.',
-      });
+      // بله در حالت واقعی به جای لینک وب، شناسهٔ invoice_id=... (مخصوص مینی‌اپ) برمی‌گرداند؛
+      // برای پرداخت از مرورگر، لینک شروع بازو را می‌سازیم تا وب‌هوک فوراً sendInvoice بفرستد.
+      let botUsername = '';
+      try {
+        const me = await baleCore.baleApi(creds.bot_token, 'getMe', {});
+        botUsername = String(me?.username || '').replace(/^@/, '').trim();
+      } catch {}
+      if (!botUsername) {
+        return res.status(400).json({
+          error: 'create_invoice_failed',
+          message: 'نام کاربری بازوی بله دریافت نشد. توکن بازو را بررسی کنید.',
+        });
+      }
+      baleRef = `https://ble.ir/${encodeURIComponent(botUsername)}?start=topup_${id}`;
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -364,6 +374,44 @@ router.post('/bale-webhook', async (req, res) => {
     }
 
     const message = update.message || update.edited_message;
+    const text = String(message?.text || '').trim();
+    const chatId = message?.chat?.id != null ? String(message.chat.id) : '';
+    const topupStart = text.match(/^\/start(?:@\S+)?\s+topup_(wp_[a-f0-9]+)\b/i);
+    if (topupStart && chatId) {
+      const topup = db.prepare('SELECT * FROM wallet_bale_topups WHERE id=?').get(topupStart[1]);
+      if (!topup || topup.status !== 'pending') {
+        try {
+          await baleCore.baleApi(creds.bot_token, 'sendMessage', {
+            chat_id: chatId,
+            text: topup?.status === 'paid'
+              ? 'این فاکتور شارژ کیف پول قبلاً پرداخت و به حساب شما اضافه شده است ✓'
+              : 'این درخواست شارژ معتبر نیست یا منقضی شده است.',
+          });
+        } catch (e) {}
+        return res.sendStatus(200);
+      }
+      try {
+        const title = 'شارژ کیف پول تیم‌پالس';
+        const description = `شارژ کیف پول TeamPulse به مبلغ ${Number(topup.amount_toman || 0).toLocaleString('fa-IR')} تومان`;
+        await baleCore.baleApi(creds.bot_token, 'sendInvoice', {
+          chat_id: chatId,
+          title,
+          description,
+          payload: topup.id,
+          provider_token: creds.provider_token,
+          prices: JSON.stringify([{ label: 'شارژ کیف پول', amount: Number(topup.amount_rial) }]),
+        });
+      } catch (e) {
+        try {
+          await baleCore.baleApi(creds.bot_token, 'sendMessage', {
+            chat_id: chatId,
+            text: 'ارسال قبض پرداخت با خطا مواجه شد. لطفاً دوباره از داخل تیم‌پالس تلاش کنید.',
+          });
+        } catch {}
+      }
+      return res.sendStatus(200);
+    }
+
     const successful = message?.successful_payment;
     if (successful) {
       const payload = String(successful.invoice_payload || '');
