@@ -435,12 +435,12 @@ function _chequeQueueKpiHtml(rows, money) {
   const urgentTarget = pending.some(r => Number.isFinite(r.days) && r.days < 0) ? 'overdue'
     : pending.some(r => r.days === 0) ? 'today' : 'sayad';
   return `<div class="cheque-kpi-grid">
-    <button type="button" class="cheque-kpi-card" onclick="chequeQueueDirection='in';filterChequeQueue('pending')">
+    <button type="button" class="cheque-kpi-card" onclick="openChequeQueueKpi('in','pending')">
       <span class="cheque-kpi-label">${t('دریافتی در جریان', 'Pending incoming')}</span>
       <strong class="cheque-kpi-val is-green">${money ? fmtMap(inMap) : `${fmt(inRows.length)} ${t('چک', 'cheques')}`}</strong>
       <span class="cheque-kpi-sub">${fmt(inRows.length)} ${t('فقره چک', 'cheques')}</span>
     </button>
-    <button type="button" class="cheque-kpi-card" onclick="chequeQueueDirection='out';filterChequeQueue('pending')">
+    <button type="button" class="cheque-kpi-card" onclick="openChequeQueueKpi('out','pending')">
       <span class="cheque-kpi-label">${t('پرداختی در جریان', 'Pending outgoing')}</span>
       <strong class="cheque-kpi-val is-amber">${money ? fmtMap(outMap) : `${fmt(outRows.length)} ${t('چک', 'cheques')}`}</strong>
       <span class="cheque-kpi-sub">${fmt(outRows.length)} ${t('فقره چک', 'cheques')}</span>
@@ -450,7 +450,7 @@ function _chequeQueueKpiHtml(rows, money) {
       <strong class="cheque-kpi-val ${netVal >= 0 ? 'is-green' : 'is-red'}">${_moneyLabel(netVal, mainCur)}</strong>
       <span class="cheque-kpi-sub">${t('دریافتی منهای پرداختی', 'Incoming minus outgoing')}</span>
     </div>` : ''}
-    <button type="button" class="cheque-kpi-card ${urgentRows.length ? 'is-alert' : ''}" onclick="chequeQueueDirection='all';filterChequeQueue('${urgentTarget}')">
+    <button type="button" class="cheque-kpi-card ${urgentRows.length ? 'is-alert' : ''}" onclick="openChequeQueueKpi('all','${urgentTarget}')">
       <span class="cheque-kpi-label">${t('نیاز به اقدام فوری', 'Needs attention')}</span>
       <strong class="cheque-kpi-val ${urgentRows.length ? 'is-amber' : 'is-green'}">${fmt(urgentRows.length)} ${t('چک', 'cheques')}</strong>
       <span class="cheque-kpi-sub">${urgentRows.length ? t('امروز، عقب‌افتاده یا در انتظار صیاد', 'Today, overdue, or awaiting Sayad') : t('همه چیز مرتب است ✓', 'All clear ✓')}</span>
@@ -726,6 +726,11 @@ function sortChequeQueue(sort) {
 function filterChequeQueue(filter) {
   renderChequeQueueResults(chequeQueueSearch, filter);
   document.getElementById('cheque-time-' + chequeQueueFilter)?.focus();
+}
+
+function openChequeQueueKpi(direction, filter) {
+  chequeQueueDirection = direction;
+  filterChequeQueue(filter);
 }
 
 function filterChequeQueueDirection(direction) {

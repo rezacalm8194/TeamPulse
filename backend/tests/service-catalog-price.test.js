@@ -46,6 +46,7 @@ test('package type price and unit are stored and reused', () => {
     document: { getElementById() { return null; } },
   });
   vm.runInContext(fn(app, '_pkgTypePrice'), context);
+  vm.runInContext(fn(app, '_pkgTypeEffectivePrice'), context);
   vm.runInContext(fn(app, 'packageTypeDefaultPrice'), context);
   vm.runInContext(fn(app, '_pkgTypeUnitKind'), context);
   vm.runInContext(fn(app, '_pkgTypeUnitLabel'), context);
