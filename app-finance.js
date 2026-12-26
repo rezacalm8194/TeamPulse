@@ -1612,7 +1612,7 @@ function fillSmartSkuForNewItem() {
   const inp = document.getElementById('svc-cat-new-sku');
   if (!inp) return;
   const kind = document.getElementById('svc-cat-new-kind')?.value || '';
-  inp.value = _generateNextSmartSku(kind, PKG_TYPES);
+  inp.value = inp.dataset.auto = _suggestNextCatalogSku(PKG_TYPES, { kind });
   inp.focus();
   inp.select?.();
 }
@@ -1625,7 +1625,7 @@ async function generateSmartSkuForCatalogItem(id) {
     showToast('این مورد از قبل کد دارد', 'info');
     return;
   }
-  const next = _generateNextSmartSku(pt.item_kind, PKG_TYPES);
+  const next = _suggestNextCatalogSku(PKG_TYPES, { kind: pt.item_kind || '' });
   await window.api.packageTypes.update({ id: pt.id, sku: next });
   pt.sku = next;
   const row = document.querySelector(`.sup-cat-row[data-service-row="${pt.id}"]`);
@@ -1847,13 +1847,24 @@ async function addServiceProductFromCatalog() {
   const unit = _pkgTypeUnitKind(document.getElementById('svc-cat-new-unit')?.value);
   const unit_label = unit === 'custom' ? String(document.getElementById('svc-cat-new-unit-label')?.value || '').trim() : '';
   const item_kind = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(document.getElementById('svc-cat-new-kind')?.value) : '';
-  const sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(document.getElementById('svc-cat-new-sku')?.value) : '';
+  const skuEl = document.getElementById('svc-cat-new-sku');
+  let sku = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(skuEl?.value) : '';
+  const skuIsAuto = !!sku && sku === skuEl?.dataset?.auto;
   const category = typeof _pkgTypeCategory === 'function' ? _pkgTypeCategory(document.getElementById('svc-cat-new-category')?.value) : '';
   if (!label) { showToast('نام کالا یا خدمت را وارد کنید', 'error'); return; }
   if (unit === 'custom' && !unit_label) { showToast('نام واحد سفارشی را وارد کنید', 'error'); return; }
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const same = PKG_TYPES.find(pt => _serviceMergeKey(pt.label) === _serviceMergeKey(label));
+  if (skuIsAuto) {
+    // نام تکراری یعنی همان کالای قبلی به‌روز می‌شود؛ کد پیشنهادی نباید جای کد خودش بنشیند.
+    if (same?.sku) sku = '';
+    else if (_findDuplicateSkuItem(sku)) sku = _suggestNextCatalogSku(PKG_TYPES, { kind: item_kind });
+  }
+  const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
   const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
-  showToast('اضافه شد ✓', 'success');
+  if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
+  else showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     // فیلتر و جستجوی قبلی نباید مورد تازه را پنهان کند
     _suppliersCatalogFilter = 'all';

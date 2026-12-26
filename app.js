@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpf0f3bd55b9';
+const TP_ASSET_V = 'tpa298c976cf';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp276560928b','app-guide.js':'tp574239d206','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpfeb27efcc2','app-todos.js':'tp1db75e3044','app.css':'tpb8b3072c05','i18n-en.js':'tp87464f3373','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp3cfdffc7f4','app-guide.js':'tp7424920c0c','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpeb2c3bc774','app-todos.js':'tp1db75e3044','app.css':'tpe87efa457e','i18n-en.js':'tpc4ba42984b','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1745,6 +1745,57 @@ function _pkgTypeItemKind(v) {
 function _pkgTypeItemKindPatch(p) {
   if (!p || !Object.prototype.hasOwnProperty.call(p, 'item_kind')) return {};
   return { item_kind: _pkgTypeItemKind(p.item_kind) };
+}
+
+// کد کالا برای مقایسه و ترتیب: ارقام لاتین، بدون نویسه نامرئی و فاصله اضافه. صفرهای اول دست نمی‌خورد.
+function _normalizeCatalogSku(v) {
+  return String(v ?? '')
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+// ترتیب طبیعی: ۲ پیش از ۱۰ و A-2 پیش از A-12.
+function _catalogSkuCompare(a, b) {
+  const x = _normalizeCatalogSku(a), y = _normalizeCatalogSku(b);
+  _catalogSkuCompare.by = _catalogSkuCompare.by || new Intl.Collator('fa', { numeric: true, sensitivity: 'base' });
+  return _catalogSkuCompare.by.compare(x, y) || (x < y ? -1 : x > y ? 1 : 0);
+}
+
+// کد بعدی به سبک کدهای خود کاربر: پرتکرارترین قالب (پیشوند + طول عدد) پیدا و بزرگ‌ترین شماره‌اش یکی زیاد می‌شود.
+// عدد ۱۲ رقمی به بالا بارکد کارخانه است، نه کد داخلی. kind: اول کدهای همان نوع (کالا یا خدمت) دیده می‌شود.
+function _suggestNextCatalogSku(types, { kind = '' } = {}) {
+  const all = (types || []).filter(Boolean);
+  const taken = new Set(all.map(t => _skuKey(_normalizeCatalogSku(t.sku))).filter(Boolean));
+  const coded = all.map(t => ({ kind: t.item_kind || '', m: _normalizeCatalogSku(t.sku).match(/^(.*?)(\d+)$/) }))
+    .filter(r => r.m && r.m[2].length < 12)
+    .map(r => ({ kind: r.kind, prefix: r.m[1], digits: r.m[2], n: Number(r.m[2]), key: _skuKey(r.m[1]) }));
+  const own = kind ? coded.filter(r => r.kind === kind) : [];
+  // کد حروف‌دار نوع دیگر (مثل SRV-003 خدمت) برای این نوع الگو نیست؛ شماره ساده مشترک است.
+  const pool = own.length ? own : coded.filter(r => !kind || !r.kind || !/\p{L}/u.test(r.prefix));
+  const padded = new Set(pool.filter(r => r.digits.length > 1 && r.digits[0] === '0').map(r => r.key + '|' + r.digits.length));
+  const groups = new Map();
+  pool.forEach((r, i) => {
+    const id = r.key + '|' + r.digits.length;
+    const key = padded.has(id) ? id : r.key + '|';
+    const g = groups.get(key) || { width: padded.has(id) ? r.digits.length : 0, rows: [], last: 0 };
+    g.rows.push(r); g.last = i;
+    groups.set(key, g);
+  });
+  const best = [...groups.values()].sort((a, b) => b.rows.length - a.rows.length || b.last - a.last)[0];
+  let prefix = '', next = 1001, width = 0;
+  if (best) {
+    // یک عدد خیلی بلندتر از بقیه (مثل بارکد ۸ رقمی کنار کدهای ۴ رقمی) شماره بعدی را نمی‌پراند.
+    const byLength = new Map();
+    best.rows.forEach(r => byLength.set(r.digits.length, (byLength.get(r.digits.length) || 0) + 1));
+    const usual = [...byLength].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+    const top = best.rows.filter(r => r.digits.length <= usual + 1).reduce((a, b) => (b.n > a.n ? b : a));
+    prefix = top.prefix; next = top.n + 1; width = best.width;
+  }
+  const code = () => prefix + String(next).padStart(width, '0');
+  while (taken.has(_skuKey(code()))) next++;
+  return code();
 }
 
 function _pkgTypeSku(v) {
