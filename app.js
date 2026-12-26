@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpb5a714bd71';
+const TP_ASSET_V = 'tp7b2ae0452b';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3e5f3475c1','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd9349b124c','i18n-en.js':'tp2d896c8ef5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp38a71cb63f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp4b23f7e449','i18n-en.js':'tp00e498c517','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);

@@ -394,3 +394,12 @@ test('a cheque already given to a supplier is not our money, and both balances e
   t.c._financeImportUndo(t.db, 'B', () => {}, t.ids);
   assert.deepEqual([t.db.payments.length, t.db.expenses.length, t.owes(), t.weOwe()], [0, 0, 2e6, 3e6]);
 });
+
+test('a file that mixes received and paid cheques takes a type for each row; a type column still wins', () => {
+  const c = load();
+  c._financeImportDate = String;
+  const cols = c._financeImportChequeColumns(['طرف حساب', 'سررسید', 'شماره چک', 'مبلغ', 'نوع چک']);
+  const rows = c._financeImportChequeRows([['علی', '1405/11/01', '1', 100, ''], ['پخش', '1405/11/02', '2', 200, ''], ['رضا', '1405/11/03', '3', 300, ''], ['سارا', '1405/11/04', '4', 400, 'پرداختی']],
+    cols, false, i => ['in', 'out', '', 'in'][i], [], [], []);
+  assert.deepEqual(plain(rows.map(r => [r.row.direction, r.row.direction_from_file])), [['in', false], ['out', false], ['', false], ['out', true]]);
+});

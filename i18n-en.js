@@ -1818,7 +1818,7 @@
     "روش": "Method",
     "فایل چک‌های باز": "Open cheques file",
     "فایل نمونه چک‌ها": "Cheques sample file",
-    "این چک‌ها دریافتی‌اند یا پرداختی؟ (اگر ستون نوع ندارد)": "Are these cheques received or paid? (if there is no type column)",
+    "همه چک‌ها دریافتی‌اند یا پرداختی؟ (اگر قاطی‌اند، جلوی هر چک انتخاب کن)": "Are all cheques received or paid? (if mixed, choose next to each cheque)",
     "انتخاب کن…": "Choose…",
     "⚠️ نامشخص": "⚠️ Unknown",
     "داده شده به شرکت": "Given to supplier",
