@@ -1,0 +1,76 @@
+'use strict';
+
+// پرسش از داده خود کسب‌وکار در «راهنمای هوشمند». مدل فقط نوع گزارش و پارامترها را از جمله کاربر جدا می‌کند؛
+// هیچ عددی از حساب اینجا نیست و محاسبه فقط روی دستگاه کاربر (app-guide.js) انجام می‌شود.
+
+const { readJson } = require('./aiExpenseVoice');
+const { normalize } = require('./spokenNumbers');
+
+const QUERIES = {
+  sales_summary: { ranges: ['today', 'yesterday', 'this_week', 'this_month', 'last_month', 'this_year'], fallback: 'this_month', metric: ['all', 'sales', 'payments', 'expenses'] },
+  customer_balance: { name: true },
+  top_debtors: {},
+  schedule_agenda: { ranges: ['today', 'tomorrow', 'this_week', 'overdue'], fallback: 'today', scope: ['all', 'todos', 'sessions'] },
+  upcoming_cheques: { ranges: ['today', 'this_week', 'this_month', 'overdue', 'bounced'], fallback: 'this_week', direction: ['all', 'incoming', 'outgoing'] },
+};
+
+const PROMPT = [
+  'اگر کاربر درباره وضعیت خود کسب‌وکارش می‌پرسد (عدد، مانده یا فهرست)، نه درباره طرز کار برنامه، جواب را خودت نده و فقط یکی از این شکل‌ها را برگردان؛ برنامه خودش حساب می‌کند:',
+  '- فروش، دریافت یا هزینه یک دوره: {"query":"sales_summary","params":{"range":null,"metric":"all"}}',
+  '- مانده، بدهی یا وضعیت حساب یک مشتری: {"query":"customer_balance","params":{"customer_name":null}}',
+  '- چه کسانی بدهکارند یا بدهکارترین‌ها: {"query":"top_debtors","params":{}}',
+  '- کارها، قرارها یا جلسه‌های پیش رو یا عقب‌افتاده: {"query":"schedule_agenda","params":{"range":null,"scope":"all"}}',
+  '- چک‌های نزدیک سررسید، عقب‌افتاده یا برگشتی: {"query":"upcoming_cheques","params":{"range":null,"direction":"all"}}',
+  'metric: فروش sales، پول دریافت‌شده payments، خرج expenses، و اگر چند تا یا کلی all. scope: فقط کارها todos، فقط جلسه و قرار sessions، وگرنه all.',
+  'direction: چکی که از مشتری گرفته incoming، چکی که خودش داده outgoing، وگرنه all.',
+  `range یکی از: ${[...new Set(Object.values(QUERIES).flatMap(spec => spec.ranges || []))].join('، ')}؛ اگر نگفته null.`,
+  'customer_name عین کلمه‌های خود کاربر و فقط نام.',
+  'اگر پرسیده کجا یا چطور ببیند، سؤال راهنماست؛ جواب راهنما را بده.',
+].join('\n');
+
+// بازه از کلمه‌های خود کاربر خوانده می‌شود تا «هفته پیش» با عدد «این هفته» جواب نگیرد.
+const RANGE_WORDS = [
+  ['', /(?:هفته|سال) ?(?:ی )?(?:پیش|قبل|گذشته)|پارسال|پریروز|(?:ماه|هفته|سال) ?(?:ی )?(?:بعد|بعدی|آینده|دیگه|دیگر)|(?:\d+|دو|سه|چهار|پنج|شش|هفت|ده|سی|چند) (?:روز|هفته|ماه|سال)|1[34]\d\d|فروردین|اردیبهشت|خرداد|(?:^| )تیر(?: |$)|مرداد|شهریور|(?:^| )مهر(?: |$)|آبان|آذر|(?:^| )دی(?: |$)|بهمن|اسفند|(?:^| )(?:یک|دو|سه|چهار|پنج)? ?شنبه|جمعه|فصل|پس ?فردا/],
+  ['bounced', /برگشت/],
+  ['overdue', /عقب ?افتاده|معوق|سررسید ?گذشته|گذشته از سررسید|جا ?مانده/],
+  ['yesterday', /دیروز|دیشب/],
+  ['tomorrow', /فردا/],
+  ['today', /امروز|امشب|الان/],
+  ['last_month', /ماه ?(?:ی )?(?:پیش|قبل|قبلی|گذشته)/],
+  ['this_week', /هفته/],
+  ['this_month', /ماه/],
+  ['this_year', /امسال|سال/],
+];
+
+const squeeze = text => normalize(text).replace(/\s+/g, '');
+
+function readRange(text, spec, given) {
+  const found = RANGE_WORDS.find(([, words]) => words.test(text));
+  if (!found) return { range: spec.ranges.includes(given) ? given : spec.fallback, clear: true };
+  // «الان چک برگشتی داریم؟» و «بدهی الان» بازه نیستند؛ فقط اگر گزارش آن بازه را ندارد کنار می‌رود.
+  if (found[0] && spec.ranges.includes(found[0])) return { range: found[0], clear: true };
+  return { range: spec.fallback, clear: found[0] === 'today' && /الان/.test(text) };
+}
+
+// null یعنی گزارش نیست.
+function parseQueryReply(reply, text) {
+  const data = readJson(reply);
+  const spec = typeof data?.query === 'string' && Object.hasOwn(QUERIES, data.query) ? QUERIES[data.query] : null;
+  if (!spec) return null;
+  const given = data.params && typeof data.params === 'object' && !Array.isArray(data.params) ? data.params : {};
+  const params = {};
+  const issues = [];
+  if (spec.ranges) {
+    const { range, clear } = readRange(normalize(text), spec, given.range);
+    params.range = range;
+    if (!clear) issues.push('range_unsupported');
+  }
+  for (const key of ['metric', 'scope', 'direction']) if (spec[key]) params[key] = spec[key].includes(given[key]) ? given[key] : 'all';
+  if (spec.name) {
+    const name = typeof given.customer_name === 'string' ? given.customer_name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80) : '';
+    params.customer_name = name && squeeze(text).includes(squeeze(name)) ? name : null;
+  }
+  return { kind: 'query', query: data.query, params, issues };
+}
+
+module.exports = { QUERY_PROMPT: PROMPT, QUERIES, parseQueryReply };

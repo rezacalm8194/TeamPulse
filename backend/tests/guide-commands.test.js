@@ -43,8 +43,10 @@ const COMMANDS = {
     { customer_name: 'مریم', date_jalali: 'امروز', title: 'بودجه', note: 'درباره بودجه حرف زدیم' }],
 };
 
+// سه دستور فاز ۲ در guide-queries.test.js سنجیده می‌شوند.
+const LATER = ['record_cheque', 'create_invoice', 'record_supplier_buy', 'complete_todo'];
 test('each of the five commands comes back as a structured action', async t => {
-  assert.deepEqual(Object.keys(COMMANDS).sort(), Object.keys(ACTIONS).sort());
+  assert.deepEqual([...Object.keys(COMMANDS), ...LATER].sort(), Object.keys(ACTIONS).sort());
   for (const [action, [text, fields, expected]] of Object.entries(COMMANDS)) {
     const { ai } = service(t, { action, fields, more: false });
     const out = await guideChat(ai, USER, body(text, { categories: ['حمل‌ونقل'] }));
@@ -278,9 +280,37 @@ test('saving a receipt, task or session opened from the guide leaves the guide o
 test('voice chat ends at the card, and the page speaks of commands only when AI is on', () => {
   const guide = read('app-guide.js');
   assert.match(guide, /if \(!said \|\| turn\.state === 'action'\) return;/);
-  assert.match(guide, /<h2>🎓 راهنمای هوشمند<\/h2>/);
-  assert.match(read('app.html'), /data-page="tutorial" title="راهنمای هوشمند"/);
-  assert.match(read('i18n-en.js'), /'راهنمای هوشمند': 'Smart Guide'/);
+  assert.match(guide, /<h2>✨ دستیار هوشمند<\/h2>/);
+  assert.match(read('app.html'), /data-page="tutorial" title="دستیار هوشمند"/);
+  assert.match(read('i18n-en.js'), /'دستیار هوشمند': 'Smart Assistant'/);
   for (const file of ['app.html', 'i18n-en.js']) assert.doesNotMatch(read(file), /راهنمای نرم‌افزار/);
   assert.match(guide, /_tpGuideAi\.guide\s*\? 'بپرس چطور/);
+});
+
+test('complete_todo action parses customer, title and date', () => {
+  const parsed = parseActionReply(
+    JSON.stringify({ action: 'complete_todo', fields: { title: 'جلسه', customer_name: 'مهدی داداش‌پور', date_jalali: 'امروز' }, more: false }),
+    'امروز یک جلسه با مهدی داداش‌پور دارم. تیکش رو بزن که برگزار شده',
+  );
+  assert.equal(parsed.kind, 'action');
+  assert.equal(parsed.action, 'complete_todo');
+  assert.equal(parsed.fields.customer_name, 'مهدی داداش‌پور');
+  assert.equal(parsed.fields.date_jalali, 'امروز');
+  assert.deepEqual(parsed.missing, []);
+});
+
+test('Persian phonetic matching resolves common voice-to-text spelling variants', () => {
+  const { run } = runtime({
+    students: [
+      { id: 1, name: 'محمد', lname: 'علافیان' },
+      { id: 2, name: 'مصطفی', lname: 'داداش پور' },
+      { id: 3, name: 'مریم', lname: 'اسرافیلیان' },
+    ],
+  });
+  const m1 = run(`_tpActFindCustomer('record_payment', 'محمد الافیان')`);
+  assert.equal(m1.status, 'one');
+  assert.equal(m1.rows[0].id, 1);
+  const m2 = run(`_tpActFindCustomer('record_payment', 'مستفا داداش پور')`);
+  assert.equal(m2.status, 'one');
+  assert.equal(m2.rows[0].id, 2);
 });

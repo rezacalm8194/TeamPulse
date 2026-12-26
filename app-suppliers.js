@@ -119,7 +119,7 @@ function suppliersTopbarHtml(tab, search) {
   if (tab === 'catalog') {
     return `${suppliersInlineSearchHtml(search, 'جستجو در کالاها و خدمات…')}
       <button class="btn btn-ghost tp-scan-btn" type="button" onclick="_suppliersScanBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button>
-      <button class="btn btn-primary" type="button" onclick="_supFocusNewCatalogItem()"><span class="btn-icon">+</span><span> کالا / خدمت جدید</span></button>`;
+      <button class="btn btn-primary sup-new-item-btn" type="button" onclick="_supFocusNewCatalogItem()"><span class="btn-icon">+</span><span> مورد جدید</span></button>`;
   }
   if (tab === 'suppliers') {
     return `${suppliersInlineSearchHtml(search, 'جستجو با نام تامین‌کننده…')}
@@ -500,6 +500,9 @@ function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
   const value = price > 0 && priceFirst ? `<small>قیمت</small> ${fmt(price)} <small>${escapeHtml(currency)}</small>`
     : canFinance && stat.total > 0 ? `${_supMoneyShort(stat.total)} <small>جمع فروش</small>`
       : '<small class="sup-cat-noprice">بدون قیمت</small>';
+  const midPriceHtml = !priceFirst && canFinance && price > 0
+    ? `<span class="sup-cat-mid-price">فی: <b>${fmt(price)}</b></span>`
+    : '';
   return `<div class="sup-cat-lead">
       <label class="sup-cat-check-wrap" title="انتخاب برای ویرایش گروهی">
         <input type="checkbox" class="sup-cat-check" data-cat-sel="${pt.id}" ${isSelected ? 'checked' : ''} onchange="_toggleSupCatSelect(${pt.id}, this.checked)" aria-label="انتخاب ${escapeHtml(pt.label)}">
@@ -509,6 +512,7 @@ function _supCatHeadHtml(entry, open, isSelected, thumbInner, img, currency) {
     <button type="button" class="sup-cat-toggle" aria-expanded="${open}" onclick="_toggleSupCatRow(${pt.id})">
       <span class="sup-cat-mini-text"><b>${escapeHtml(pt.label)}</b>
         <small>${_supCatNewIds.includes(String(pt.id)) ? '<span class="sup-cat-new">تازه</span>' : ''}${warn ? `<span class="service-margin-badge ${/is-loss/.test(marginState.rowClass) ? 'is-loss' : 'is-low'}">${warn}</span>` : ''}${parts.map(part => `<span class="sup-cat-part">${part}</span>`).join('')}</small></span>
+      ${midPriceHtml}
       <span class="sup-cat-mini-price">${value}</span>
       <span class="sup-cat-mini-arrow" aria-hidden="true">▾</span>
     </button>`;
@@ -1828,13 +1832,14 @@ async function _renderSuppliersCatalogTab(search) {
     </div>
   </div>`;
 
+  const stockAlertCount = (PKG_TYPES || []).filter(pt => pt?.track_stock === true && ['low', 'out'].includes(_stockStatus(pt))).length;
   const filterChips = [
     ['all', `همه (${fa(PKG_TYPES.length)})`],
     ['service', `✨ خدمات (${fa(serviceCount)})`],
-    ['product', `📦 کالاها (${fa(productCount)})`],
+    ...(productCount > 0 || activeFilter === 'product' ? [['product', `📦 کالاها (${fa(productCount)})`]] : []),
     ['noprice', `بدون قیمت (${fa(noPriceCount)})`],
     ...(lastBuys.size > 0 && canFinance ? [['lowmargin', `⚠️ سود پایین (${fa(lowMarginCount)})`]] : []),
-    ...((PKG_TYPES || []).some(pt => pt?.track_stock === true) ? [['stock_alert', `⚠️ رو به اتمام / ناموجود (${fa((PKG_TYPES || []).filter(pt => ['low', 'out'].includes(_stockStatus(pt))).length)})`]] : []),
+    ...(stockAlertCount > 0 || activeFilter === 'stock_alert' ? [['stock_alert', `⚠️ رو به اتمام / ناموجود (${fa(stockAlertCount)})`]] : []),
   ].map(([k, lbl]) => `<button type="button" class="chip${activeFilter === k ? ' active' : ''}" onclick="_setSuppliersCatalogFilter('${k}')">${lbl}</button>`).join('');
 
   const categoriesDatalistHtml = `<datalist id="sup-cat-categories-list">${categories.map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist>`;
@@ -2073,7 +2078,7 @@ async function _renderSuppliersCatalogTab(search) {
             <option value="__none__"${activeCategory === '__none__' ? ' selected' : ''}>بدون دسته</option>
           </select>` : ''}
           <select class="form-select sup-cat-sort" aria-label="مرتب‌سازی کالاها و خدمات" onchange="_setSuppliersCatalogSort(this.value)">${sortOpts}</select>
-          <button type="button" class="btn btn-primary btn-sm sup-cat-bulk-btn" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm sup-cat-bulk-btn" onclick="openBulkPriceUpdateModal()">⚡ تغییر گروهی قیمت</button>
           <div class="sup-tools-menu" id="sup-cat-tools-menu">
             <button type="button" class="btn btn-ghost btn-sm sup-tools-trigger" aria-haspopup="true" aria-expanded="false" onclick="_toggleSupCatToolsMenu(event)">⋯ ابزارها ▾</button>
             <div class="sup-tools-popover" role="menu" hidden>

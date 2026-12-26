@@ -3474,22 +3474,24 @@ function salesRecordButtonsHtml() {
 
 // Sales and receipts of the current month and what customers owe now. Each figure is worked out
 // the way its own list does it, so tapping one opens a list with the same total.
-function salesSummaryFigures() {
+// has: بازه دلخواه (گزارش «راهنمای هوشمند»)؛ بدون آن، همین ماه. rows تعداد ردیف‌هایی است که در جمع آمده‌اند.
+function salesSummaryFigures(has = null) {
   const month = DateService.currentMonth();
-  const inMonth = date => {
+  const inMonth = has || (date => {
     const at = DateService.monthOf(date || '');
     return !!at && at.y === month.y && at.m === month.m;
-  };
-  const figures = { sales: new Map(), receipts: new Map(), debt: new Map() };
+  });
+  const figures = { sales: new Map(), receipts: new Map(), debt: new Map(), rows: { sales: 0, receipts: 0 } };
   const add = (map, currency, amount) => {
     const key = _moneyCurrency(currency);
     if (amount) map.set(key, (map.get(key) || 0) + amount);
   };
   for (const row of _db.packages || []) {
-    if (inMonth(row.start_date)) add(figures.sales, row.currency, (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0));
+    const total = (Number(row.total_amount) || 0) + (Number(row.initial_cost) || 0);
+    if (total && inMonth(row.start_date)) { add(figures.sales, row.currency, total); figures.rows.sales++; }
   }
   for (const row of _db.payments || []) {
-    if (_receiptState(row) === 'settled' && inMonth(row.date_jalali)) add(figures.receipts, row.currency, Number(row.amount) || 0);
+    if (Number(row.amount) && _receiptState(row) === 'settled' && inMonth(row.date_jalali)) { add(figures.receipts, row.currency, Number(row.amount)); figures.rows.receipts++; }
   }
   for (const customer of _studentsForFinance()) {
     for (const { currency, balance } of [{ currency: _mainCurrency(), balance: customer.balance }, ...(customer.fxBooks || [])]) {
@@ -3742,7 +3744,7 @@ function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
     lead: split ? `<div class="payments-segmented" role="tablist" aria-label="${t('نمای فروش', 'Sales view')}">
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
     </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
-    placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری', 'Customer name'),
+    placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری، کالا، بارکد یا شماره فیش', 'Customer, product, barcode or receipt #'),
     tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('خدمات و محصولات', 'Products and services')}</button>` });
 }
 
@@ -4383,6 +4385,8 @@ function _purchaseHistoryMobileCardHtml(p) {
         <button class="row-menu-btn" type="button" aria-label="عملیات فروش" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
         <div class="row-menu-panel" id="${saleMenuId}" role="menu">
           ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
+          <div class="row-menu-item" role="menuitem" onclick="openSaleOrderDetail(${p.id})">🔎 مشاهده سفارش / اقلام هم‌زمان</div>
+          ${!p.invoice_id ? `<div class="row-menu-item" role="menuitem" onclick="openSaleReturnModal(${p.id})">↩ مرجوعی / تعویض</div>` : ''}
           <div class="row-menu-item" role="menuitem" onclick="printSaleThermalReceipt(${p.id})">🧾 چاپ فیش فروش</div>
           <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
           <div class="row-menu-divider"></div>
@@ -4402,6 +4406,8 @@ function _purchaseHistoryRowMenuHtml(p) {
     <button class="row-menu-btn" type="button" aria-label="عملیات فروش ${escapeHtml(`${p.name} ${p.lname}`.trim())}" aria-haspopup="menu" onclick="toggleRowMenu(event,'${saleMenuId}')">⋮</button>
     <div class="row-menu-panel" id="${saleMenuId}" role="menu">
       ${p.repeat_months > 0 ? `<div class="row-menu-item" role="menuitem" onclick="savePurchaseFromSale(${p.id})">🛒 ثبت فروش این دوره</div>` : ''}
+      <div class="row-menu-item" role="menuitem" onclick="openSaleOrderDetail(${p.id})">🔎 مشاهده سفارش / اقلام هم‌زمان</div>
+      ${!p.invoice_id ? `<div class="row-menu-item" role="menuitem" onclick="openSaleReturnModal(${p.id})">↩ مرجوعی / تعویض</div>` : ''}
       <div class="row-menu-item" role="menuitem" onclick="printSaleThermalReceipt(${p.id})">🧾 چاپ فیش فروش</div>
       <div class="row-menu-item" role="menuitem" onclick="openEditPackage(${p.id})">✏️ ویرایش فروش</div>
       <div class="row-menu-divider"></div>
@@ -4411,7 +4417,7 @@ function _purchaseHistoryRowMenuHtml(p) {
 }
 
 function incomeInlineSearchHtml(search = '', reminderView = false, placeholder = '') {
-  const labels = { purchases: 'جست‌وجو در فروش‌ها', payments: 'جست‌وجو در دریافت‌ها', families: 'جست‌وجو در گروه‌ها' };
+  const labels = { purchases: 'نام مشتری، کالا، بارکد یا شماره فیش', payments: 'جست‌وجو در دریافت‌ها', families: 'جست‌وجو در گروه‌ها' };
   const label = placeholder || (reminderView ? 'جست‌وجوی مشتری یا یادآوری' : (labels[_paymentsTab] || 'جست‌وجو در همین فهرست'));
   return `<div class="table-search income-inline-search${reminderView ? ' reminder-inline-search' : ''}">
     <span style="color:var(--text3)">🔍</span>
@@ -4581,7 +4587,12 @@ async function renderPayments(search = '') {
     const historyView = window._paymentsHistoryView || {};
     const totalHtml = !q && !historyView.studentId ? salesTotalHtml(packages, historyView.range || 'all') : '';
     if (split) packages = packages.filter(p => !p.invoice_id);
-    if (q) packages = packages.filter(p => `${p.name} ${p.lname}`.toLowerCase().includes(q));
+    if (q) {
+      const ptById = new Map((_db.package_types || []).map(t => [String(t.id), t]));
+      packages = packages.filter(p => typeof _saleMatchesSearchQuery === 'function'
+        ? _saleMatchesSearchQuery(p, q, ptById)
+        : `${p.name} ${p.lname}`.toLowerCase().includes(q));
+    }
     const history = _filterPurchasesHistoryView(packages);
     packages = _sortPurchasesHistoryFirst(_groupPurchasesHistory(filterIncomeRows('purchases', history), history));
     window._saleRowsInView = packages;

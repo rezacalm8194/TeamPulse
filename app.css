@@ -333,6 +333,42 @@ button { cursor: pointer; font-family: var(--font); }
   opacity: 0.48;
   stroke-width: 1.55;
 }
+.ai-assistant-icon {
+  width: 24px;
+  height: 24px;
+  color: #a78bfa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.35));
+}
+body.light .ai-assistant-icon {
+  color: #6d28d9;
+  filter: drop-shadow(0 0 4px rgba(109, 40, 217, 0.2));
+}
+.ai-assistant-icon svg {
+  display: block;
+  overflow: visible;
+}
+.ai-assistant-icon path {
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ai-assistant-icon .ai-spark-core {
+  fill: rgba(167, 139, 250, 0.24);
+  stroke: none;
+}
+.ai-assistant-icon .ai-spark-mini {
+  fill: rgba(167, 139, 250, 0.22);
+  stroke-width: 1.5;
+}
+.ai-assistant-icon .ai-spark-dot {
+  opacity: 0.72;
+  stroke-width: 1.5;
+}
 
 @keyframes knowledgeLampPulse {
   0%, 100% {
@@ -10275,6 +10311,30 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .mstu-debt-pay-btn { display: inline-flex; align-items: center; gap: .28rem; border: 1px solid rgba(239, 68, 68, .28); background: rgba(239, 68, 68, .07); color: inherit; border-radius: 8px; padding-block: .14rem; padding-inline: .45rem; font: inherit; font-weight: 700; cursor: pointer; }
 .mstu-debt-pay-btn span { font-size: .72rem; opacity: .85; font-weight: 600; }
 .topbar-actions { gap: 6px; }
+.topbar-actions .table-search { max-inline-size: 210px; }
+.sup-new-item-btn { white-space: nowrap; flex-shrink: 0; }
+.sup-cat-check { appearance: none; -webkit-appearance: none; inline-size: 16px; block-size: 16px; border-radius: 5px; border: 1.5px solid var(--border2); background: var(--bg3); cursor: pointer; display: grid; place-items: center; transition: background .15s, border-color .15s; margin: 0; }
+.sup-cat-check:hover { border-color: var(--accent2); }
+.sup-cat-check:checked { background: var(--accent); border-color: var(--accent); }
+.sup-cat-check:checked::after { content: ''; inline-size: 4px; block-size: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); margin-block-end: 2px; }
+.sup-cat-mid-price { display: inline-flex; align-items: center; gap: .25rem; font-size: .75rem; color: var(--text2); padding-block: .14rem; padding-inline: .55rem; border-radius: 999px; background: var(--bg3); border: 1px solid var(--border); white-space: nowrap; flex-shrink: 0; }
+.sup-cat-mid-price b { color: var(--text); font-weight: 700; }
+.sup-cat-mid-price.is-empty { color: var(--text3); border-style: dashed; background: transparent; font-size: .71rem; }
+.sup-cat-head { padding-block: .65rem; gap: .5rem; }
+.sup-cat-fold-bar { padding-block: .4rem; }
+.sale-ret-stock-pill { padding-block: .4rem; padding-inline: .65rem; margin-block-end: .6rem; border-radius: 9px; background: rgba(62, 207, 142, .1); border: 1px solid rgba(62, 207, 142, .35); color: var(--green); font-size: .78rem; font-weight: 600; }
+.sale-ret-preview { padding-block: .45rem; padding-inline: .7rem; border-radius: 9px; background: var(--bg3); border: 1px solid var(--border); font-size: .84rem; color: var(--text2); }
+.sale-ret-preview strong { color: var(--text); font-size: .92rem; }
+.sale-ret-preview small { color: var(--text3); margin-inline-start: .25rem; }
+.sale-ret-modes { display: flex; flex-direction: column; gap: .45rem; }
+.sale-ret-mode { display: flex; align-items: flex-start; gap: .55rem; padding-block: .55rem; padding-inline: .7rem; border-radius: 10px; border: 1px solid var(--border); background: var(--bg2); cursor: pointer; transition: border-color .15s, background .15s; }
+.sale-ret-mode.is-active { border-color: var(--accent); background: rgba(124, 106, 247, .09); }
+.sale-ret-mode input { margin-block-start: .2rem; accent-color: var(--accent); flex: 0 0 auto; }
+.sale-ret-mode span { display: flex; flex-direction: column; gap: .15rem; }
+.sale-ret-mode strong { font-size: .84rem; color: var(--text); }
+.sale-ret-mode small { font-size: .74rem; color: var(--text2); }
+#ret-refund-account-box[hidden] { display: none !important; }
+@media (max-width: 640px) { .sup-cat-mid-price { display: none; } }
 @media (max-width: 640px) { .cheque-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding-inline: 12px; } }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }
@@ -10792,3 +10852,19 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .tp-act-btns .btn{min-height:46px;justify-content:center;white-space:normal}
 .tp-act-btns .btn-primary{flex:1 1 240px}
 @media (max-width:640px){.tp-act dl>div{grid-template-columns:86px minmax(0,1fr);gap:8px}.tp-act-btns .btn{flex:1 1 100%}}
+/* راهنمای هوشمند: کارت گزارش */
+.tp-ask-sub{margin:0;font-size:13.5px;line-height:1.9;color:var(--text2)}
+.tp-act dl.tp-ask-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.tp-act dl.tp-ask-stats>.tp-ask-stat{display:block;padding-block:10px;padding-inline:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg3)}
+.tp-ask-stat dt{line-height:1.7}
+.tp-act .tp-ask-stat dd b{display:block;font-size:17px;line-height:1.7}
+.tp-act .tp-ask-stat.is-good dd b,.tp-ask-rows em.is-good{color:var(--green)}
+.tp-act .tp-ask-stat.is-bad dd b,.tp-ask-rows em.is-bad{color:var(--red)}
+.tp-ask-rows{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.tp-ask-rows li{display:flex;align-items:flex-start;gap:10px;padding-block:8px;border-block-end:1px solid var(--border)}
+.tp-ask-rows li:last-child{border-block-end:0}
+.tp-ask-rows i{flex:0 0 22px;font-style:normal;font-size:12.5px;line-height:2;text-align:center;color:var(--text2)}
+.tp-ask-rows span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.tp-ask-rows b{display:block;font-size:14px;font-weight:600;line-height:1.8;color:var(--text)}
+.tp-ask-rows small{display:block;font-size:12px;line-height:1.8;color:var(--text2)}
+.tp-ask-rows em{flex:0 0 auto;max-width:50%;font-style:normal;font-size:13.5px;font-weight:700;line-height:1.9;text-align:end;color:var(--text)}
