@@ -513,6 +513,8 @@ router.put('/settings', auth, adminOnly, (req, res) => {
       daily_cost: req.body.daily_cost ?? current.daily_cost,
       sms_cost_toman: req.body.sms_cost_toman !== undefined ? Math.max(0, Number(req.body.sms_cost_toman) || 0) : (current.sms_cost_toman ?? 250),
       sms_sender_line: req.body.sms_sender_line !== undefined ? String(req.body.sms_sender_line || '').trim().slice(0, 40) : (current.sms_sender_line || ''),
+      usdt_trc20_address: req.body.usdt_trc20_address !== undefined ? String(req.body.usdt_trc20_address || '').trim().slice(0, 80) : (current.usdt_trc20_address ?? 'TRfuAL2iV3i6ahndZfMUF7JeiEk21TcRfS'),
+      usd_rate_toman: req.body.usd_rate_toman !== undefined ? Math.max(1000, Number(req.body.usd_rate_toman) || 90000) : (current.usd_rate_toman ?? 90000),
       tutorial_video_url: req.body.tutorial_video_url ?? current.tutorial_video_url,
       bale_bot_token: incomingBot || current.bale_bot_token || '',
       bale_provider_token: incomingProvider || current.bale_provider_token || '',
