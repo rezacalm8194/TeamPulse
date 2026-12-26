@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp29fc2d9568';
+const TP_ASSET_V = 'tpf6846c05d3';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tp4b23f7e449','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp8d3c492ded','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd58773fc85','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -39560,7 +39560,7 @@ function _adminOpenFinance(){
       <div class="af-grid-2">
         <div class="form-group" style="position:relative">
           <label class="form-label" for="charge-email">جستجوی کاربر (نام، ایمیل یا موبایل)</label>
-          <input class="form-input" id="charge-email" type="text" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="_adminEmailSuggest(this.value)" autocomplete="off">
+          <input class="form-input" id="charge-email" name="tp-admin-user-lookup" type="search" placeholder="نام یا ایمیل کاربر را بنویسید..." oninput="_adminEmailSuggest(this.value)" onfocus="this.removeAttribute('readonly');_adminEmailSuggest(this.value)" readonly autocomplete="new-password" spellcheck="false">
           <div id="email-suggestions" class="af-suggest-box"></div>
         </div>
         <div class="form-group">
@@ -40389,10 +40389,10 @@ function _adminEmailSuggest(q) {
   const balances = window._adminFinanceSummary?.wallet_balances || {};
   suggestions.innerHTML = filtered.map(u => {
     const bal = balances[String(u.id)];
-    const balTxt = bal !== undefined ? ` · موجودی: ${fmt(bal)} ت` : '';
+    const balTxt = bal !== undefined ? `${fmt(bal)} ت` : '';
     return `<button type="button" class="af-suggest-opt" onclick="_adminSelectEmail(${escapeAttr(u.email || u.name || '')},${escapeAttr(u.id)})">
-      <span><strong>${escapeHtml(u.name || 'بدون نام')}</strong> <small dir="ltr">${escapeHtml(u.email || '')}</small></span>
-      <span class="af-suggest-bal">${balTxt}</span>
+      <span class="af-suggest-user"><strong>${escapeHtml(u.name || 'بدون نام')}</strong><small dir="ltr">${escapeHtml(u.email || '')}</small></span>
+      ${balTxt ? `<span class="af-suggest-bal">${balTxt}</span>` : ''}
     </button>`;
   }).join('');
   suggestions.style.display = 'block';
