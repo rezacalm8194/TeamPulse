@@ -325,7 +325,13 @@ router.post('/bale-webhook/register', auth, async (req, res) => {
     ensureWalletTables();
     const creds = getPlatformBaleCreds();
     if (!creds.bot_token) return res.status(400).json({ error: 'bale_not_configured' });
-    const url = `${baleCore.publicBaseUrl(req)}/api/wallet/bale-webhook`;
+    const secretToken = baleCore.platformWebhookSecret();
+    if (!secretToken) {
+      return res.status(400).json({ error: 'webhook_failed', message: 'webhook secret is not configured' });
+    }
+    // بله پارامتر secret_token تلگرام را پشتیبانی نمی‌کند و هدر ارسال نمی‌کند؛
+    // پس کلید محرمانه را در خود مسیر URL وب‌هوک قرار می‌دهیم تا هم امن باشد و هم در بله کار کند.
+    const url = `${baleCore.publicBaseUrl(req)}/api/wallet/bale-webhook/${encodeURIComponent(secretToken)}`;
     if (!/^https:\/\//i.test(url)) {
       return res.status(400).json({
         error: 'webhook_failed',
@@ -333,26 +339,23 @@ router.post('/bale-webhook/register', auth, async (req, res) => {
         url,
       });
     }
-    const secretToken = baleCore.platformWebhookSecret();
-    if (!secretToken) {
-      return res.status(400).json({ error: 'webhook_failed', message: 'webhook secret is not configured' });
-    }
-    await baleCore.baleApi(creds.bot_token, 'setWebhook', { url, secret_token: secretToken });
-    res.json({ ok: true, url, test_mode: creds.test_mode });
+    await baleCore.baleApi(creds.bot_token, 'setWebhook', { url });
+    res.json({ ok: true, url: `${baleCore.publicBaseUrl(req)}/api/wallet/bale-webhook/***`, test_mode: creds.test_mode });
   } catch (e) {
     res.status(400).json({ error: 'webhook_failed', message: e.message || String(e) });
   }
 });
 
-// وب‌هوک پلتفرم برای شارژ کیف پول — هدر secret_token الزامی است
-router.post('/bale-webhook', async (req, res) => {
+// وب‌هوک پلتفرم برای شارژ کیف پول — کلید محرمانه در مسیر URL (برای بله) یا در هدر
+async function handleWalletBaleWebhook(req, res) {
   try {
     ensureWalletTables();
     const creds = getPlatformBaleCreds();
     if (!creds.bot_token) return res.sendStatus(200);
+    const providedSecret = String(req.params?.secret || '').trim() || baleCore.webhookSecretFromRequest(req);
     if (!baleCore.verifyWebhookSecret(
       baleCore.platformWebhookSecret(),
-      baleCore.webhookSecretFromRequest(req)
+      providedSecret
     )) {
       return res.sendStatus(401);
     }
@@ -439,7 +442,9 @@ router.post('/bale-webhook', async (req, res) => {
   } catch (e) {
     return res.sendStatus(200);
   }
-});
+}
+router.post('/bale-webhook', handleWalletBaleWebhook);
+router.post('/bale-webhook/:secret', handleWalletBaleWebhook);
 
 router._internals = { getPlatformBaleCreds, creditWalletBaleTopup, ensureWalletTables };
 
