@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp892cc78a39';
+const TP_ASSET_V = 'tp5d478bcffb';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp854ab55fcd','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tp252dfa65e1','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp4e87b64da9','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp854ab55fcd','app-guide.js':'tp4e18043845','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp37ad809967','app-todos.js':'tpe57628869d','app.css':'tpe31549a886','i18n-en.js':'tpcfa0f5d43f','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -15167,7 +15167,11 @@ function _tpStudentSearchMatches(person, search) {
     if (stored.includes(qc) || digits(person?.phone).includes(qd)) return true;
   }
   const data = person?.archive_data && typeof person.archive_data === 'object' ? Object.values(person.archive_data) : [];
-  return [person?.organization_name, person?.customer_category, ...data].some(v => norm(v).includes(q));
+  const fields = [person?.name, person?.lname, person?.organization_name, person?.customer_category, ...data];
+  if (fields.some(v => norm(v).includes(q))) return true;
+  const combined = norm(fields.filter(Boolean).join(' '));
+  const tokens = q.split(' ').filter(Boolean);
+  return tokens.length > 1 && tokens.every(tok => combined.includes(tok));
 }
 function _tpPersonNameMatches(person, search) {
   const norm = typeof _tpSearchNormalize === 'function'
@@ -15177,7 +15181,9 @@ function _tpPersonNameMatches(person, search) {
   if (!q) return true;
   const full = norm(`${person?.name || ''} ${person?.lname || ''}`).replace(/\s+/g, ' ').trim();
   if (full.includes(q)) return true;
-  return full.replace(/ /g, '').includes(q.replace(/ /g, ''));
+  if (full.replace(/ /g, '').includes(q.replace(/ /g, ''))) return true;
+  const tokens = q.split(' ').filter(Boolean);
+  return tokens.length > 1 && tokens.every(tok => full.includes(tok));
 }
 // کاری که مستقیم به مشتری وصل نیست ولی نام کامل مشتری در عنوانش آمده (مثلاً کار «فاطمه حسن تبار»
 // در دسته‌ی مشتریان) هم مال همان مشتری حساب می‌شود. اگر دو مشتری با یک اندازه جور شوند، به هیچ‌کدام نمی‌چسبد.
@@ -24187,6 +24193,14 @@ function _crmConfirmSend() {
   if (typeof window._crmConfirmSendActive === 'function') window._crmConfirmSendActive();
 }
 
+function _crmCountSmsPages(text) {
+  const s = String(text || '');
+  if (!s.length) return 0;
+  const isUnicode = /[^\x00-\x7F]/.test(s);
+  if (isUnicode) return s.length <= 70 ? 1 : Math.ceil(s.length / 67);
+  return s.length <= 160 ? 1 : Math.ceil(s.length / 153);
+}
+
 function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', opts = {}) {
   const s = (_db.students || []).find(row => Number(row.id) === Number(id))
     || (typeof archiveStudents !== 'undefined' ? archiveStudents.find(row => Number(row.id) === Number(id)) : null);
@@ -24258,7 +24272,8 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
       <div class="form-group">
         <label class="form-label">روش ارسال</label>
         <div class="crm-channel-bar" id="crm-channel-bar">
-          <button type="button" class="crm-ch-pill active" data-crm-pick="sms">💬 پیامک</button>
+          ${!(typeof _teamAccessSession === 'function' && _teamAccessSession()) ? '<button type="button" class="crm-ch-pill is-direct" data-crm-pick="direct_sms">⚡ پیامک مستقیم</button>' : ''}
+          <button type="button" class="crm-ch-pill active" data-crm-pick="sms">💬 پیامک گوشی</button>
           <button type="button" class="crm-ch-pill" data-crm-pick="bale">🔵 بله</button>
           <select class="form-select crm-ch-select" id="crm-ch-other" aria-label="سایر روش‌های ارسال">
             <option value="">سایر روش‌ها ▾</option>
@@ -24268,6 +24283,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
             <option value="copy">📋 کپی متن</option>
           </select>
         </div>
+        <div class="crm-direct-sms-info" id="crm-direct-sms-info" hidden></div>
       </div>
     </div>`, [
     { label: '✓ تأیید و ارسال (پیامک)', cls: 'btn-primary crm-confirm-send-btn', action: '_crmConfirmSend()' },
@@ -24285,31 +24301,82 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
   const newBox = document.getElementById('crm-new-tpl-box');
   const titleEl = document.getElementById('crm-new-tpl-title');
   const otherSel = document.getElementById('crm-ch-other');
+  const directInfoEl = document.getElementById('crm-direct-sms-info');
   const confirmBtn = document.querySelector('.crm-confirm-send-btn');
   let activeTplId = hasPreset ? '__preset__' : (initialTpl?.id || '');
   let selectedChannel = 'sms';
   let lastLoggedMsg = '';
+  let directSmsMeta = null;
+  let directSmsLoading = false;
+  let directSending = false;
 
   const CHANNEL_META = {
-    sms:   { label: 'پیامک', btn: '✓ تأیید و ارسال (پیامک)' },
-    bale:  { label: 'بله', btn: '✓ تأیید و ارسال (بله)' },
-    wa:    { label: 'واتساپ', btn: '✓ تأیید و ارسال (واتساپ)' },
-    tg:    { label: 'تلگرام', btn: '✓ تأیید و ارسال (تلگرام)' },
-    eitaa: { label: 'ایتا', btn: '✓ تأیید و ارسال (ایتا)' },
-    copy:  { label: 'کپی متن', btn: '✓ کپی متن و بستن' },
+    direct_sms: { label: 'پیامک مستقیم', btn: '⚡ ارسال مستقیم پیامک' },
+    sms:        { label: 'پیامک', btn: '✓ تأیید و ارسال (پیامک گوشی)' },
+    bale:       { label: 'بله', btn: '✓ تأیید و ارسال (بله)' },
+    wa:         { label: 'واتساپ', btn: '✓ تأیید و ارسال (واتساپ)' },
+    tg:         { label: 'تلگرام', btn: '✓ تأیید و ارسال (تلگرام)' },
+    eitaa:      { label: 'ایتا', btn: '✓ تأیید و ارسال (ایتا)' },
+    copy:       { label: 'کپی متن', btn: '✓ کپی متن و بستن' },
+  };
+
+  const renderDirectSmsInfo = () => {
+    if (!directInfoEl) return;
+    if (selectedChannel !== 'direct_sms') {
+      directInfoEl.hidden = true;
+      return;
+    }
+    directInfoEl.hidden = false;
+    const rawMsg = _crmRenderMessageTemplate((textEl?.value || '').trim(), vars);
+    const pages = Math.max(1, _crmCountSmsPages(rawMsg));
+    if (!directSmsMeta) {
+      directInfoEl.classList.remove('is-low');
+      directInfoEl.innerHTML = `<span>در حال بررسی تعرفه و موجودی کیف پول… (${fa(pages)} صفحه)</span>`;
+      if (!directSmsLoading) {
+        directSmsLoading = true;
+        _autoMsgFetch(`/settings?workspace=${encodeURIComponent(_autoMsgWorkspaceId())}`)
+          .then(res => {
+            directSmsMeta = res || { sms_cost_toman: 250, wallet_balance: 0, sms_configured: true };
+            renderDirectSmsInfo();
+          })
+          .catch(() => {
+            directSmsMeta = { sms_cost_toman: 250, wallet_balance: 0, sms_configured: true };
+            renderDirectSmsInfo();
+          })
+          .finally(() => { directSmsLoading = false; });
+      }
+      return;
+    }
+    const unitCost = Number(directSmsMeta.sms_cost_toman ?? 250);
+    const totalCost = pages * unitCost;
+    const bal = Number(directSmsMeta.wallet_balance || 0);
+    const isLow = bal < totalCost;
+    const stagingBadge = directSmsMeta.staging_mode ? ' · <em>آزمایشی</em>' : '';
+    directInfoEl.classList.toggle('is-low', isLow);
+    directInfoEl.innerHTML = isLow
+      ? `<span>${fa(pages)} صفحه · هزینه: <b>${fmt(totalCost)} تومان</b> · موجودی کافی نیست (${fmt(bal)} تومان)${stagingBadge}</span>
+         <button type="button" class="crm-direct-sms-charge" id="crm-direct-charge-btn">شارژ کیف پول</button>`
+      : `<span>${fa(pages)} صفحه · هزینه از کیف پول: <b>${fmt(totalCost)} تومان</b>${stagingBadge}</span>
+         <span>موجودی: <b>${fmt(bal)} تومان</b></span>`;
+    document.getElementById('crm-direct-charge-btn')?.addEventListener('click', () => {
+      closeModal();
+      if (typeof showPage === 'function') showPage('wallet');
+    });
   };
 
   const setSelectedChannel = ch => {
     selectedChannel = CHANNEL_META[ch] ? ch : 'sms';
     root.querySelectorAll('[data-crm-pick]').forEach(b => b.classList.toggle('active', b.dataset.crmPick === selectedChannel));
     if (otherSel) {
-      const isOther = !['sms', 'bale'].includes(selectedChannel);
+      const isOther = !['direct_sms', 'sms', 'bale'].includes(selectedChannel);
       otherSel.value = isOther ? selectedChannel : '';
       otherSel.classList.toggle('is-active', isOther);
     }
     if (confirmBtn) confirmBtn.textContent = CHANNEL_META[selectedChannel].btn;
+    renderDirectSmsInfo();
   };
   setSelectedChannel('sms');
+  textEl?.addEventListener('input', () => { if (selectedChannel === 'direct_sms') renderDirectSmsInfo(); });
   otherSel?.addEventListener('change', () => {
     if (otherSel.value) setSelectedChannel(otherSel.value);
   });
@@ -24367,7 +24434,7 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
     return true;
   };
 
-  const executeSelectedSend = () => {
+  const executeSelectedSend = async () => {
     const rawMsg = (textEl.value || '').trim();
     if (!rawMsg) { showToast('متن پیام خالی است', 'error'); return; }
     const msg = _crmRenderMessageTemplate(rawMsg, vars);
@@ -24376,6 +24443,54 @@ function openCustomerMessageModal(id, presetTemplateId = '', presetText = '', op
     const ch = selectedChannel;
     const phones = _crmNormalizePhoneForLinks(phoneEl.value);
     const label = CHANNEL_META[ch]?.label || 'پیامک';
+
+    if (ch === 'direct_sms') {
+      if (directSending) return;
+      if (!phones.sms) {
+        showToast('برای ارسال مستقیم پیامک، شماره موبایل معتبر وارد کنید', 'error');
+        phoneEl?.focus();
+        return;
+      }
+      directSending = true;
+      const origBtnText = confirmBtn?.textContent || '';
+      if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'در حال ارسال پیامک…'; }
+      try {
+        const res = typeof _apiFetch === 'function'
+          ? await _apiFetch('/api/auto-messages/send-direct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: phoneEl.value, message: msg, student_name: vars.name }),
+          })
+          : await fetch('/api/auto-messages/send-direct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ phone: phoneEl.value, message: msg, student_name: vars.name }),
+          });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          if (data.balance !== undefined && directSmsMeta) {
+            directSmsMeta.wallet_balance = Number(data.balance);
+            renderDirectSmsInfo();
+          }
+          showToast(data.error || 'ارسال پیامک ناموفق بود', 'error');
+          return;
+        }
+        maybeLogOnce('پیامک مستقیم', msg);
+        const simNote = data.simulated ? ' (آزمایشی)' : '';
+        const costNote = Number(data.cost_toman || 0) > 0 ? ` · ${fmt(data.cost_toman)} تومان از کیف پول کسر شد` : '';
+        showToast(`پیامک مستقیم ارسال شد${simNote}${costNote} ✓`, 'success');
+        if (typeof _refreshWalletBadge === 'function') _refreshWalletBadge();
+        window._crmConfirmSendActive = null;
+        closeModal();
+      } catch (err) {
+        showToast('خطا در ارتباط با سرور برای ارسال پیامک', 'error');
+      } finally {
+        directSending = false;
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = origBtnText || CHANNEL_META.direct_sms.btn; }
+      }
+      return;
+    }
+
     if (ch === 'wa') {
       const url = phones.wa
         ? `https://wa.me/${phones.wa}?text=${encodeURIComponent(msg)}`
@@ -43106,12 +43221,13 @@ function _autoGrowScanAndAttach(root) {
 function _tpSearchNormalize(str) {
   return String(str || '')
     .normalize('NFKC')
-    .replace(/[يى]/g, 'ی')
+    .replace(/[يىئ]/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[\u200C\u200D\u2060]/g, '')
-    .replace(/ۀ/g, 'ه')
-    .replace(/[أإ]/g, 'ا')
+    .replace(/[\u200B-\u200F\u2060]/g, '')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/[آأإٱ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
     .replace(/[۰-۹٠-٩]/g, d => {
       const fa = '۰۱۲۳۴۵۶۷۸۹';
       const ar = '٠١٢٣٤٥٦٧٨٩';
@@ -43269,6 +43385,10 @@ function _tpSearchRowMatches(row, q, qCompact) {
   if (!q) return true;
   if (row.hay.includes(q)) return true;
   if (qCompact && row.hayCompact && row.hayCompact.includes(qCompact)) return true;
+  const tokens = q.split(' ').filter(Boolean);
+  if (tokens.length > 1 && tokens.every(tok => row.hay.includes(tok) || (row.hayCompact && row.hayCompact.includes(tok)))) {
+    return true;
+  }
   return false;
 }
 function _tpSearchMatch(list, q, max) {
@@ -44206,7 +44326,8 @@ function _invoiceInteger(value) {
 
 function _invoiceSearchKey(value) {
   return String(value ?? '').replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) % 16))
-    .replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\u064b-\u0652\u0640\s\u200b-\u200f]/g, '').toLowerCase();
+    .replace(/[آأإٱ]/g, 'ا').replace(/[يىئ]/g, 'ی').replace(/ك/g, 'ک').replace(/ؤ/g, 'و').replace(/[ۀة]/g, 'ه')
+    .replace(/[\u064b-\u065f\u0670\u0640\s\u200b-\u200f\u2060]/g, '').toLowerCase();
 }
 
 function _invoiceLookupRows(kind) {
@@ -45371,6 +45492,20 @@ function refreshInvoiceTotals() {
       hint.textContent = show ? `= ${fmt(row.discount)} ${draft.currency}` : '';
     }
   });
+  const discEl = document.getElementById('invoice-discount');
+  if (discEl && !discEl.dataset.boundAutoDisc) {
+    discEl.dataset.boundAutoDisc = '1';
+    discEl.addEventListener('input', () => { discEl.dataset.userEdited = '1'; delete discEl.dataset.autoProfileDiscount; });
+  }
+  if (discEl && discEl.dataset.autoProfileDiscount === '1' && !discEl.dataset.userEdited) {
+    const pct = Number(_invoiceActiveProfile()?.default_discount_pct) || 0;
+    const eligible = Math.max(0, subtotal - lineDiscount);
+    const autoDisc = pct > 0 && eligible > 0 ? Math.round(eligible * pct / 100) : 0;
+    if (draft.discount !== autoDisc) {
+      draft.discount = autoDisc;
+      discEl.value = fmt(autoDisc);
+    }
+  }
   valid = valid && Number.isSafeInteger(subtotal) && draft.discount <= subtotal - lineDiscount;
   const totalAmount = subtotal - lineDiscount - draft.discount;
   const initPay = Number.isSafeInteger(draft.initial_payment) && draft.initial_payment > 0 ? draft.initial_payment : 0;
@@ -45950,6 +46085,8 @@ function _invoiceError(error) {
     invalid_invoice_profile_label: t('نام پروفایل فاکتور را وارد کنید.', 'Enter a name for the invoice profile.'),
     invalid_invoice_profile: t('پروفایل فاکتور پیدا نشد.', 'Invoice profile not found.'),
     too_many_invoice_profiles: t('حداکثر ۱۰ پروفایل اضافه می‌توانید بسازید.', 'You can create up to 10 extra profiles.'),
+    invalid_invoice_profile_discount: t('تخفیف پیش‌فرض باید بین ۰ تا ۱۰۰ درصد باشد.', 'Default discount must be between 0 and 100%.'),
+    invalid_invoice_profile_due_days: t('مهلت تسویه پیش‌فرض باید عددی بین ۰ تا ۳۶۵ روز باشد.', 'Default due days must be between 0 and 365.'),
   })[error.message] || t('ثبت انجام نشد. اطلاعات را بررسی و دوباره تلاش کنید.', 'The invoice could not be saved. Check the fields and retry.');
 }
 
@@ -46572,6 +46709,51 @@ async function _loadInvoiceProfiles(force = false) {
   }
 }
 
+function _invoiceProfileCacheList(profiles) {
+  return (profiles || []).map(({ id, label, customer_category, price_tier, default_discount_pct, default_due_days }) => ({
+    id, label, customer_category, price_tier,
+    default_discount_pct: Number(default_discount_pct) || 0,
+    default_due_days: Number(default_due_days) || 0,
+  }));
+}
+
+function _invoiceActiveProfile() {
+  const select = document.getElementById('invoice-profile');
+  const group = document.getElementById('invoice-profile-group');
+  const profiles = _invoiceProfilesCache.profiles || [];
+  if (select && group && !group.hidden && profiles.length > 1) {
+    return profiles.find(p => p.id === select.value) || profiles[0] || null;
+  }
+  return profiles[0] || null;
+}
+
+function _applyInvoiceProfileDefaults(profile, { forceDue = false } = {}) {
+  if (!profile) return;
+  const dueDays = Number(profile.default_due_days) || 0;
+  const dueInput = document.getElementById('invoice-due');
+  if (dueDays > 0 && dueInput && (forceDue || !dueInput.value.trim()) && typeof setInvoiceDue === 'function') {
+    setInvoiceDue(dueDays);
+  }
+  const discPct = Number(profile.default_discount_pct) || 0;
+  const discInput = document.getElementById('invoice-discount');
+  if (discInput && !discInput.dataset.userEdited) {
+    if (discPct > 0) {
+      const draft = _readInvoiceForm();
+      const eligible = (draft.lines || []).reduce((sum, l) => {
+        const g = typeof invoiceLineGross === 'function' ? invoiceLineGross(l.quantity, l.unit_price, l.unit) : 0;
+        return sum + Math.max(0, (Number.isFinite(g) ? g : 0) - (Number(l.discount) || 0));
+      }, 0);
+      discInput.value = eligible > 0 ? fmt(Math.round(eligible * discPct / 100)) : '0';
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+    } else if (forceDue && discInput.dataset.autoProfileDiscount === '1') {
+      discInput.value = '0';
+      delete discInput.dataset.autoProfileDiscount;
+      if (typeof refreshInvoiceTotals === 'function') refreshInvoiceTotals();
+    }
+    if (discPct > 0) discInput.dataset.autoProfileDiscount = '1';
+  }
+}
+
 async function _populateInvoiceProfileSelect(initialProfileId = '') {
   const group = document.getElementById('invoice-profile-group');
   const select = document.getElementById('invoice-profile');
@@ -46581,6 +46763,7 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
   if (profiles.length <= 1) {
     group.hidden = true;
     select.innerHTML = '';
+    if (!initialProfileId && profiles[0]) _applyInvoiceProfileDefaults(profiles[0]);
     return;
   }
   select.innerHTML = profiles.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(_invoiceProfileDisplayName(p))}${p.customer_category ? ` (${escapeHtml(p.customer_category)})` : ''}</option>`).join('');
@@ -46588,6 +46771,7 @@ async function _populateInvoiceProfileSelect(initialProfileId = '') {
   const hasInitial = initialProfileId && profiles.some(p => p.id === initialProfileId);
   select.value = hasInitial ? initialProfileId : _matchInvoiceProfileForCustomer(sid, profiles);
   group.hidden = false;
+  if (!hasInitial) _applyInvoiceProfileDefaults(_invoiceActiveProfile());
 }
 
 function _saleCustomerPriceTier(studentId) {
@@ -46686,12 +46870,14 @@ function _syncInvoiceProfileToCustomer(studentId) {
   if (select.value !== next) {
     select.value = next;
     _maybeShowInvoiceTierRefresh();
+    _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
   }
 }
 
 function onInvoiceProfileChange() {
   _invoiceProfileManual = true;
   _maybeShowInvoiceTierRefresh();
+  _applyInvoiceProfileDefaults(_invoiceActiveProfile(), { forceDue: true });
 }
 
 function _renderInvoiceBrandingModal() {
@@ -46739,6 +46925,14 @@ function _renderInvoiceBrandingModal() {
           <option value="retail"${active.price_tier !== 'partner' ? ' selected' : ''}>${t('قیمت عادی (مصرف‌کننده)', 'Retail price')}</option>
           <option value="partner"${active.price_tier === 'partner' ? ' selected' : ''}>${t('قیمت همکاری (عمده)', 'Partner / wholesale price')}</option>
         </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-discount-pct">${t('تخفیف پیش‌فرض فاکتور (درصد، اختیاری)', 'Default invoice discount (%, optional)')}</label>
+        <input class="form-input" id="invoice-profile-discount-pct" type="text" dir="ltr" inputmode="decimal" data-num placeholder="${escapeHtml(t('مثلاً 10', 'e.g. 10'))}" value="${Number(active.default_discount_pct) > 0 ? escapeHtml(String(active.default_discount_pct)) : ''}">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="invoice-profile-due-days">${t('مهلت تسویه پیش‌فرض (روز، اختیاری)', 'Default due term (days, optional)')}</label>
+        <input class="form-input" id="invoice-profile-due-days" type="text" dir="ltr" inputmode="numeric" data-num placeholder="${escapeHtml(t('مثلاً 30', 'e.g. 30'))}" value="${Number(active.default_due_days) > 0 ? escapeHtml(String(active.default_due_days)) : ''}">
       </div>
     </div>
     ${!isDefault && !isNew ? `<div class="invoice-profile-actions"><button type="button" class="btn btn-danger btn-sm" onclick="deleteCurrentInvoiceProfile()">🗑 ${t('حذف این پروفایل', 'Delete this profile')}</button></div>` : ''}
@@ -46879,7 +47073,7 @@ async function deleteCurrentInvoiceProfile() {
     _invoiceBrandState.profiles = res.profiles || [];
     _invoiceBrandState.logos = res.logos || {};
     _invoiceBrandState.activeId = 'default';
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceBrandState.profiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(_invoiceBrandState.profiles) };
     _renderInvoiceBrandingModal();
     showToast(t('پروفایل فاکتور حذف شد', 'Invoice profile deleted'), 'success');
   } catch (error) {
@@ -46905,7 +47099,7 @@ async function openInvoiceBranding() {
       voiceProductNames: branding.voice_product_names,
       next,
     };
-    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: resolvedProfiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
+    _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(resolvedProfiles) };
     _renderInvoiceBrandingModal();
   } catch (error) { showToast(_invoiceError(error), 'error'); }
 }
@@ -46921,6 +47115,8 @@ async function saveInvoiceBranding() {
     profile_label: field('profile-label')?.value?.trim() || '',
     customer_category: field('profile-category')?.value?.trim() || '',
     price_tier: field('profile-tier')?.value === 'partner' ? 'partner' : 'retail',
+    default_discount_pct: Number(enDigits(field('profile-discount-pct')?.value || '').trim()) || 0,
+    default_due_days: Number(enDigits(field('profile-due-days')?.value || '').trim()) || 0,
     show_account: !!field('show-account')?.checked,
     show_card: !!field('show-card')?.checked,
     show_iban: !!field('show-iban')?.checked,
@@ -46948,7 +47144,7 @@ async function saveInvoiceBranding() {
     }
     const res = await _requestInvoiceAction('save-branding', input);
     if (Array.isArray(res?.profiles)) {
-      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: res.profiles.map(({ id, label, customer_category, price_tier }) => ({ id, label, customer_category, price_tier })) };
+      _invoiceProfilesCache = { workspace: window._activeDBKey || '', profiles: _invoiceProfileCacheList(res.profiles) };
     } else {
       _invoiceProfilesCache = { workspace: '', profiles: [] };
     }
