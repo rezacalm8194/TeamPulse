@@ -1,4 +1,4 @@
-// راهنمای نرم‌افزار (۱۴۰۵/۱۰/۰۳).
+// راهنمای هوشمند (۱۴۰۵/۱۰/۰۳؛ دستورها ۱۴۰۵/۱۰/۰۵).
 // TP_GUIDE تنها منبع متن راهنماست: صفحه راهنما، جستجوی آن و دکمه «نشانم بده» از همین می‌خوانند
 // (چت راهنما هم باید فقط از همین بخواند). هر امکان تازه یا نام عوض‌شده باید همین‌جا نوشته شود.
 // backend/tests/guide.test.js جلوی صفحه بی‌راهنما و نام دکمه‌ای را که دیگر در برنامه نیست می‌گیرد.
@@ -169,7 +169,7 @@ const TP_GUIDE = [
     go: { page: 'payments', tab: 'reminders', find: 'یادآوری جدید', in: '#content' } },
   { id: 'balances', group: 'money', icon: '👤', title: 'مانده حساب و گروه خانوادگی', page: 'payments', keys: 'بدهکار بستانکار طلب مانده تسویه خانواده گروه مشترک',
     desc: 'ببین هر {مشتری} چقدر بدهکار است و حساب چند نفر را با هم داشته باش.',
-    steps: ['در «فروش و دریافت» تب «👤 مانده حساب‌ها» را باز کن.', 'با «🔴 بدهکار» فقط بدهکارها را ببین.', 'با «+ افزودن گروه» حساب اعضای یک خانواده یا مجموعه را یکی کن.'],
+    steps: ['در «فروش و دریافت» تب «👤 مانده حساب‌ها» را باز کن، یا در «مدیریت مالی» دکمه «ابزارها» و بعد «پروژه‌ها و گروه‌های حساب» را بزن.', 'با «🔴 بدهکار» فقط بدهکارها را ببین.', 'با «+ افزودن گروه» حساب اعضای یک خانواده یا مجموعه را یکی کن.'],
     go: { page: 'payments', tab: 'families', find: '🔴 بدهکار', in: '#content' } },
   { id: 'statement', group: 'money', icon: '📑', title: 'صورتحساب برای {مشتری}', page: 'students', keys: 'صورت حساب گردش چاپ لینک ارسال اشتراک کارنامه مالی',
     desc: 'فهرست خریدها و پرداخت‌های یک {مشتری} با مانده، آماده چاپ یا ارسال.',
@@ -341,6 +341,10 @@ const TP_GUIDE = [
     steps: ['در «مدیریت مالی» دکمه «ابزارها» را بزن.', '«۵ تصمیم مهم این هفته» را انتخاب کن.'],
     tips: ['عددها را برنامه حساب می‌کند و هوش مصنوعی فقط توضیح می‌دهد. تصمیم با خود توست.'],
     go: { page: 'dashboard', run: ['openFinanceTools'], find: '۵ تصمیم مهم این هفته', in: '.bottom-sheet', hint: 'این گزینه فقط برای کسی است که سود را می‌بیند.' } },
+  { id: 'ai-commands', group: 'ai', icon: '⚡', title: 'دستور دادن به راهنما', ai: 'guide', keys: 'هوش مصنوعی دستور فرمان ثبت سریع واریز فروش هزینه کار گزارش بگو ثبت کن ویس',
+    desc: 'به‌جای پر کردن فرم، بگو چه شد؛ فرم پرشده را تأیید کن.',
+    steps: ['بالای همین صفحه بنویس یا بگو، مثلاً “مریم ۵ میلیون واریز کرد” یا “فردا ساعت ۵ با علی تماس بگیرم”.', 'کارت پیش‌نمایش را بخوان و اگر چند نفر هم‌نام بودند، درستش را انتخاب کن.', '«باز کردن فرم پرشده برای تأیید و ثبت» را بزن، فرم را بررسی و ثبت کن.'],
+    tips: ['پنج دستور را می‌فهمد: دریافت پول، فروش تکی، هزینه، کار یا یادآوری، و گزارش {جلسه}.', 'تا خودت در فرم ثبت نکنی، چیزی ذخیره نمی‌شود.', 'فهرست {مشتریان} و کالاها فرستاده نمی‌شود؛ نام‌ها روی همین دستگاه پیدا می‌شوند.'] },
   { id: 'ai-guide', group: 'ai', icon: '🎙', title: 'پرسیدن از راهنما با صدا', ai: 'guide', keys: 'هوش مصنوعی چت راهنما گفتگو مکالمه صوتی سوال پرسیدن بلند خواندن',
     desc: 'سؤالت را درباره تیم‌پالس بگو و جواب را بشنو.',
     steps: ['بالای همین صفحه «گفتگوی صوتی» را بزن.', 'سؤالت را بگو و «تمام شد» را بزن تا جواب خوانده شود.', 'بعد از جواب، سؤال بعدی را بگو یا «پایان گفتگو» را بزن.'],
@@ -477,12 +481,12 @@ async function renderGuidePage() {
   updateTopbarActions('');
   setContent(`<div class="tp-guide" dir="rtl">
     <header class="tp-guide-head">
-      <h2>🎓 راهنمای تیم‌پالس</h2>
-      <p>بنویس یا بگو چه کاری می‌خواهی انجام بدهی؛ «نشانم بده» همان‌جا را در برنامه باز می‌کند.</p>
+      <h2>🎓 راهنمای هوشمند</h2>
+      <p id="tp-guide-intro"></p>
       <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
-        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="2" maxlength="500" aria-label="سؤال یا جستجو در راهنما" placeholder="مثلاً: چطور چک ثبت کنم؟" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
-        <button type="button" class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'}>✨ بپرس</button>
+        <div class="tp-voice-field"><textarea id="tp-guide-q" class="form-textarea" data-voice rows="2" maxlength="1500" aria-label="سؤال، دستور یا جستجو در راهنما" oninput="tpGuideQuery(this.value)" onkeydown="tpGuideKey(event)">${escapeHtml(_tpGuideState.query)}</textarea></div>
+        <button type="button" class="btn btn-primary" id="tp-guide-send" onclick="tpGuideAsk()"${_tpGuideAi.guide ? '' : ' hidden'}>✨ بفرست</button>
         <button type="button" class="btn btn-ghost" id="tp-guide-talk" onclick="tpGuideTalk()" hidden></button>
       </div>
       <p id="tp-guide-talk-note" class="tp-guide-note" role="status" hidden></p>
@@ -490,12 +494,23 @@ async function renderGuidePage() {
     <div id="tp-guide-video"></div>
     <div id="tp-guide-list"></div>
   </div>`);
+  _tpGuidePaintIntro();
   _tpGuidePaintChat();
   _tpGuidePaintTalk();
   _tpGuidePaint();
   _tpGuidePaintVideo();
   _tpGuideLoadVideo();
   _tpGuideLoadAi();
+}
+// دستور فقط با هوش مصنوعی فهمیده می‌شود؛ تا روشن نیست، فقط جستجوی راهنما معرفی می‌شود.
+function _tpGuidePaintIntro() {
+  const intro = document.getElementById('tp-guide-intro');
+  const input = document.getElementById('tp-guide-q');
+  if (!intro || !input) return;
+  intro.textContent = _tpGuideAi.guide
+    ? 'بپرس چطور کاری را انجام بدهی، یا دستور بده تا فرمش را پر کنم. تا خودت تأیید نکنی چیزی ثبت نمی‌شود.'
+    : 'بنویس یا بگو چه کاری می‌خواهی انجام بدهی؛ «نشانم بده» همان‌جا را در برنامه باز می‌کند.';
+  input.placeholder = _tpGuideAi.guide ? 'مثلاً: چطور چک ثبت کنم؟ یا: مریم ۵ میلیون واریز کرد' : 'مثلاً: چطور چک ثبت کنم؟';
 }
 async function _tpGuideLoadAi() {
   if (!_sbSession?.token) return;
@@ -504,6 +519,7 @@ async function _tpGuideLoadAi() {
     if (!res.ok) return;
     const data = await res.json();
     _tpGuideAi = { text: data.text === true, image: data.image === true, guide: data.guide === true, speech: data.speech === true };
+    _tpGuidePaintIntro();
     _tpGuidePaintTalk();
     _tpGuidePaintChat();
     const send = document.getElementById('tp-guide-send');
@@ -559,8 +575,9 @@ function _tpGuideTopicHtml(topic, open) {
   </details>`;
 }
 
-// ── چت: فقط سؤال و شناسه بخش‌های مجاز فرستاده می‌شود، نه داده حساب. گفتگو ذخیره نمی‌شود ──
-let _tpGuideChat = { user: '', turns: [] }; // { q, a, topics, state: 'wait' | 'ok' | 'none' | 'error', error }
+// ── چت: فقط متن کاربر و شناسه بخش‌های مجاز فرستاده می‌شود، نه داده حساب. گفتگو ذخیره نمی‌شود ──
+// info: پیام خود برنامه (نداشتن دسترسی یا انصراف) · action: کارت دستور
+let _tpGuideChat = { user: '', turns: [] }; // { q, a, topics, state: 'wait' | 'ok' | 'none' | 'error' | 'info' | 'action', error, act }
 
 function tpGuideKey(event) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -579,6 +596,7 @@ async function tpGuideAsk(again) {
   if (turns.some(turn => turn.state === 'wait')) return;
   const q = String(again || input?.value || '').trim();
   if (q.length < 2) { input?.focus(); return; }
+  if (q.length > 1500) { showToast('متن خیلی بلند است؛ کوتاه‌تر بگو یا در چند پیام بفرست.', 'warning'); return; }
   if (!(await _aiConsent())) return;
   if (turns.some(turn => turn.state === 'wait')) return;
   const history = turns.filter(turn => turn.state === 'ok' && turn.a).slice(-3).map(({ q: question, a }) => ({ q: question, a }));
@@ -596,10 +614,26 @@ async function tpGuideAsk(again) {
     res = await _apiFetch('/api/ai/guide-chat', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({
       question: q, history, topics: allowed.map(topic => topic.id), off: allowed.filter(_tpGuideOff).map(topic => topic.id),
       words: { customer: _tpGuideText('{مشتری}'), customers: _tpGuideText('{مشتریان}'), session: _tpGuideText('{جلسه}'), sessions: _tpGuideText('{جلسات}') },
+      currency: _mainCurrency(), categories: typeof EXPENSE_CATEGORIES === 'undefined' ? [] : EXPENSE_CATEGORIES,
     }) });
     body = await res.json().catch(() => null);
   } catch (_) { /* پیام پایین */ }
-  if (res?.ok && body) {
+  if (res?.ok && body?.kind === 'action') {
+    turn.a = _tpActBlock(body.action);
+    turn.state = 'info';
+    if (!turn.a) {
+      try {
+        await _tpActPrepare(turn, body);
+        turn.state = 'action';
+        // این جمله شاید با صدای سرویس بیرونی خوانده شود؛ نام و مبلغ در آن نیاید.
+        turn.a = `فرم ${_tpGuideText(TP_ACTIONS[body.action].name)} آماده است. کارت را بررسی کن و دکمه باز کردن فرم را بزن.`;
+      } catch (error) {
+        console.warn('guide action', error);
+        turn.state = 'error';
+        turn.error = 'کارت آماده نشد؛ اتصال اینترنت را بررسی کن.';
+      }
+    }
+  } else if (res?.ok && body) {
     turn.state = body.found ? 'ok' : 'none';
     turn.topics = (body.topics || []).filter(id => allowed.some(topic => topic.id === id));
     const main = allowed.find(topic => topic.id === turn.topics[0]);
@@ -612,7 +646,7 @@ async function tpGuideAsk(again) {
       : body?.error === 'too_many_ai_requests' ? 'سؤال‌ها پشت هم زیاد شد؛ چند دقیقه بعد دوباره بپرس.'
         : !res || res.status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'الان نتوانستم جواب بگیرم.';
   }
-  if (turn.state !== 'ok' && !turn.topics.length) turn.topics = _tpGuideSearch(q, allowed).slice(0, 3).map(topic => topic.id);
+  if (['none', 'error'].includes(turn.state) && !turn.topics.length) turn.topics = _tpGuideSearch(q, allowed).slice(0, 3).map(topic => topic.id);
   _tpGuidePaintChat(true);
 }
 function _tpGuidePaintChat(scroll) {
@@ -622,7 +656,8 @@ function _tpGuidePaintChat(scroll) {
   box.innerHTML = turns.map((turn, i) => {
     const topics = turn.topics.map(id => TP_GUIDE.find(topic => topic.id === id)).filter(Boolean);
     const text = turn.state === 'wait' ? '<span class="tp-guide-wait">در حال پیدا کردن جواب…</span>'
-      : turn.state === 'ok' ? _tpGuideHtml(turn.a).replace(/\n/g, '<br>')
+      : turn.state === 'action' ? _tpActCardHtml(turn, i)
+      : turn.state === 'ok' || turn.state === 'info' ? _tpGuideHtml(turn.a).replace(/\n/g, '<br>')
         : escapeHtml((turn.state === 'error' ? turn.error : 'جواب این سؤال در راهنما نبود.') + (topics.length ? ' شاید این‌ها کمک کند:' : turn.state === 'none' ? ' با کلمه‌های دیگری بپرس.' : ''));
     const buttons = topics.map(topic => (topic.go && !_tpGuideOff(topic)
       ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideShow('${topic.id}','chat')">👁 ${_tpGuideText(topic.title)}</button>`
@@ -630,7 +665,7 @@ function _tpGuidePaintChat(scroll) {
     const speak = turn.state === 'ok' && _tpGuideCanSpeak() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideSpeak(${i})">${_tpGuidePlaying?.turn !== turn ? '🔊 بخوان' : _tpGuidePlaying.state === 'load' ? '⏳ آماده کردن صدا…' : '⏹ قطع صدا'}</button>` : '';
     const retry = turn.state === 'error' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideRetry()">دوباره بپرس</button>` : '';
     return `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>
-      <div class="tp-guide-a">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>`;
+      <div class="tp-guide-a${turn.state === 'action' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>`;
   }).join('') + (turns.length ? '<button type="button" class="tp-guide-clear" onclick="tpGuideClear()">پاک کردن گفتگو</button>' : '');
   // کادر سؤال پایین صفحه بماند تا آخرین جواب درست بالای آن دیده شود.
   if (scroll) document.querySelector('.tp-guide-ask')?.scrollIntoView({ block: 'end' });
@@ -653,6 +688,332 @@ function tpGuideOpen(id) {
   _tpGuidePaint();
   document.getElementById('tp-guide-' + id)?.scrollIntoView({ block: 'center' });
 }
+
+// ── دستورها: کارت پیش‌نمایش و باز کردن فرم پرشده ──
+// سرور فقط عبارت‌های خود کاربر را برمی‌گرداند. مشتری و کالا همین‌جا روی دستگاه پیدا می‌شوند و
+// اینجا هیچ چیزی ذخیره نمی‌شود؛ ثبت نهایی فقط با دکمه خود فرم است.
+const TP_ACTIONS = {
+  record_payment: { icon: '💳', name: 'ثبت دریافت', mod: 'dashboard', can: () => _teamPerm('payments'), who: 'need', past: true },
+  record_sale: { icon: '🛒', name: 'ثبت فروش', mod: 'dashboard', can: () => _teamPerm('payments'), who: 'need', past: true },
+  record_expense: { icon: '💸', name: 'ثبت هزینه', mod: 'dashboard', can: () => _teamCan('expenses'), past: true },
+  create_todo: { icon: '✅', name: 'ثبت کار', mod: 'todolist', can: () => _teamCan('todolist') && _todoCanCreateForStaff(''), who: 'maybe' },
+  create_session: { icon: '📝', name: 'ثبت گزارش {جلسه}', mod: 'sessions', can: () => _teamPerm('sessions'), who: 'must', past: true },
+};
+const _TP_ACT_ISSUES = {
+  rial_converted: 'مبلغ را به ریال گفتی؛ به تومان تبدیل شد. بررسی کن.',
+  price_scaled: 'مبلغ محاوره‌ای بود و کامل شد؛ بررسی کن درست باشد.',
+  unclear_amount: 'مبلغ روشن نبود؛ در فرم بنویس.',
+  unclear_total_amount: 'مبلغ روشن نبود؛ در فرم بنویس.',
+  unclear_initial_payment: 'مبلغ دریافتی روشن نبود؛ در فرم بنویس.',
+  initial_over_total: 'مبلغ دریافتی با مبلغ کل نمی‌خواند؛ در فرم بنویس.',
+  per_unit: 'اگر این مبلغ برای هر عدد است، تعداد را در فرم درست کن.',
+  more_than_one: 'فقط اولی آماده شد؛ بعدی را جدا بگو.',
+  masked: 'شماره یا ایمیل برای حریم خصوصی فرستاده نشد؛ اگر لازم است در فرم بنویس.',
+};
+
+// خالی یعنی اجازه دارد.
+function _tpActBlock(type) {
+  const spec = TP_ACTIONS[type];
+  if (!spec) return 'این دستور را هنوز بلد نیستم.';
+  const name = _tpGuideText(spec.name);
+  if (!spec.can()) return `برای «${name}» دسترسی نداری. صاحب حساب می‌تواند این دسترسی را به تو بدهد.`;
+  if (!_moduleEnabled(spec.mod)) {
+    return `بخش لازم برای «${name}» خاموش است. ` + (_isTeamGuest() ? 'صاحب حساب می‌تواند روشنش کند.' : 'از تنظیمات، «بخش‌های اختیاری» روشنش کن.');
+  }
+  return '';
+}
+
+const _TP_ACT_TITLES = new Set('اقا اقای آقا آقای خانم خانوم دکتر مهندس استاد جناب سرکار'.split(' '));
+function _tpActWords(text) {
+  const words = _tpSearchNormalize(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  const rest = words.filter(word => !_TP_ACT_TITLES.has(word));
+  return rest.length ? rest : words;
+}
+// یک حرف کم، زیاد یا عوض‌شده؛ برای نامی که در تبدیل صدا کمی اشتباه نوشته شده.
+function _tpActClose(a, b) {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i);
+}
+// rows: { id, text, alt }. فقط وقتی «one» است که جای شک نباشد؛ وگرنه خود کاربر انتخاب می‌کند.
+function _tpActMatch(name, rows) {
+  const words = _tpActWords(name);
+  const key = words.join('');
+  if (!key) return { status: 'empty', rows: [] };
+  const list = rows.map(row => ({ row, words: _tpActWords(row.text), alt: _tpActWords(row.alt || '').join('') })).filter(item => item.words.length);
+  const full = item => item.words.join('');
+  const exact = list.filter(item => full(item) === key);
+  const partial = list.filter(item => full(item) !== key && (words.every(word => item.words.some(own => own.startsWith(word)))
+    || (key.length > 2 && (full(item).includes(key) || item.alt.includes(key)))));
+  const found = [...exact, ...partial].map(item => item.row);
+  if ((exact.length === 1 && words.length > 1) || found.length === 1) return { status: 'one', rows: [found[0]] };
+  if (found.length) return { status: 'many', rows: found };
+  const near = list.filter(item => words.every(word => item.words.some(own => _tpActClose(word, own))) || (full(item).length > 3 && key.includes(full(item))));
+  return near.length ? { status: 'near', rows: near.map(item => item.row) } : { status: 'none', rows: [] };
+}
+
+function _tpActCustomers(type) {
+  const row = s => ({ id: Number(s.id), text: [s.name, s.lname].filter(Boolean).join(' '), alt: s.organization_name || '', phone: String(s.phone || ''), archived: !!s.archived });
+  const all = (_db.students || []).filter(s => s && !s.deleted_at && _isClientStudent(s)).map(row);
+  return { active: all.filter(s => !s.archived), archived: type === 'create_session' ? [] : all.filter(s => s.archived) };
+}
+function _tpActFindCustomer(type, name) {
+  const { active, archived } = _tpActCustomers(type);
+  const found = _tpActMatch(name, active);
+  if (found.status === 'one' || found.status === 'many' || !archived.length) return found;
+  const old = _tpActMatch(name, archived);
+  return old.status === 'none' || old.status === 'empty' ? found : { status: 'many', rows: [...old.rows, ...found.rows] };
+}
+
+// عبارت خود کاربر ← تاریخ شمسی. اگر روشن نباشد خالی می‌ماند و حدس زده نمی‌شود.
+function _tpActDate(phrase, past) {
+  if (!phrase) return '';
+  const text = _normalizeQuickTodoText(phrase);
+  const full = text.match(/(1[34]\d{2})[/.-](\d{1,2})[/.-](\d{1,2})/);
+  if (full) {
+    const [y, m, d] = full.slice(1).map(Number);
+    return m >= 1 && m <= 12 && d >= 1 && d <= _jalaliDaysInMonth(y, m) ? _formatJalali(y, m, d) : '';
+  }
+  if (!past) return _visitWhen(phrase).date;
+  if (/فردا|دیگه|دیگر|آینده|بعد/.test(text)) return '';
+  const ago = text.match(/(\d+|یک|یه)?\s*(روز|هفته)\s*(?:ی\s*)?(?:پیش|قبل|گذشته)/);
+  if (ago) return /شنبه|جمعه/.test(text) ? '' : _quickTodoShiftDate(_todayJalali(), -(Number(ago[1]) || 1) * (ago[2] === 'هفته' ? 7 : 1));
+  if (/شنبه|جمعه|امروز|امشب|دیروز|دیشب|پریروز/.test(text)) return _visitWhen(phrase, true).date;
+  const { dateJalali } = _extractQuickTodoDate(text, {});
+  if (!dateJalali || _jalaliKey(dateJalali) <= _jalaliToday()) return dateJalali;
+  // «۱۵ آذر» برای پولی که رسیده، آذر گذشته است نه سال بعد.
+  const [y, m, d] = _jalaliParse(dateJalali);
+  return d <= _jalaliDaysInMonth(y - 1, m) ? _formatJalali(y - 1, m, d) : '';
+}
+
+async function _tpActPrepare(turn, body) {
+  const type = body.action;
+  const f = body.fields || {};
+  const spec = TP_ACTIONS[type];
+  const act = { type, f, currency: _moneyCurrency(body.currency), notes: [], customer: null, item: null, customerId: null, itemId: null, date: '', time: '', due: '', opened: false };
+  // تاریخ گفتاری را همان تابع‌های «فهرست کارها» و «چه شد؟» می‌خوانند.
+  await Promise.all([_tpEnsureChunk('app-todos.js'), _tpEnsureChunk('app-ai.js')]);
+  if (spec.who) {
+    try {
+      await Promise.all([_ensureCompleteBusinessParts(['students']), _ensureDocumentParts(['package_types'])]);
+      allStudents = await window.api.students.getAll();
+    } catch (_) { act.notes.push('فهرست این دستگاه کامل بار نشد؛ مشتری را با دقت بررسی کن.'); }
+    act.customer = _tpActFindCustomer(type, f.customer_name || '');
+    if (act.customer.status === 'one') act.customerId = act.customer.rows[0].id;
+  }
+  if (type === 'record_sale') {
+    act.item = _tpActMatch(f.item_name || '', _packageTypesList().map(row => ({ id: Number(row.id), text: row.label || '', alt: row.sku || '' })));
+    act.itemId = act.item.status === 'one' ? act.item.rows[0].id : act.item.status === 'none' ? 'new' : null;
+  }
+  act.date = _tpActDate(f.date_jalali, !!spec.past);
+  if (f.date_jalali && !act.date) act.notes.push(`تاریخ «${faDigits(f.date_jalali)}» روشن نبود؛ در فرم انتخاب کن.`);
+  if (f.due_date && !(act.due = _tpActDate(f.due_date, false))) act.notes.push(`سررسید «${faDigits(f.due_date)}» روشن نبود؛ در فرم انتخاب کن.`);
+  if (f.time) {
+    act.time = _visitWhen(/ساعت|صبح|ظهر|عصر|شب|:/.test(f.time) ? f.time : 'ساعت ' + f.time).time;
+    if (!act.time) act.notes.push(`ساعت «${faDigits(f.time)}» روشن نبود؛ در فرم بنویس.`);
+  }
+  act.notes.push(...(body.issues || []).map(code => _TP_ACT_ISSUES[code]).filter(Boolean));
+  turn.act = act;
+}
+
+function _tpActPickHtml(act, i, kind) {
+  const found = act[kind];
+  const picked = act[kind + 'Id'];
+  const option = (value, label) => `<option value="${escapeAttrGuide(value)}"${String(picked ?? '') === String(value) ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const label = row => row.text + (row.phone ? ` · …${faDigits(row.phone.slice(-4))}` : row.alt ? ` · ${row.alt}` : '') + (row.archived ? ' (بایگانی)' : '');
+  const what = kind === 'customer' ? _tpGuideText('{مشتری}') : 'کالا یا خدمت';
+  return `<select class="form-select" id="tp-act-${kind}-${i}" aria-label="انتخاب ${escapeAttrGuide(what)}" data-tp-onchange="tpGuideActPick(${i},'${kind}',this.value)">
+    ${option('', `— ${found.status === 'near' ? 'منظورت کدام است؟' : 'کدام ' + what + '؟'} —`)}
+    ${found.rows.slice(0, 40).map(row => option(row.id, label(row))).join('')}
+    ${kind === 'item' ? option('new', `کالا یا خدمت تازه: ${act.f.item_name}`) : ''}</select>`;
+}
+function _tpActCardHtml(turn, i) {
+  const { act } = turn;
+  const { f, type } = act;
+  const spec = TP_ACTIONS[type];
+  const who = _tpGuideText('{مشتری}');
+  const warns = [...act.notes];
+  const rows = [];
+  const add = (label, html) => { if (html) rows.push(`<div><dt>${escapeHtml(label)}</dt><dd>${html}</dd></div>`); };
+  const text = value => (value ? escapeHtml(faDigits(value)).replace(/\n/g, '<br>') : '');
+  const gap = '<span class="tp-act-gap">نگفتی؛ در فرم بنویس</span>';
+  const money = value => (value > 0 ? `<b>${fmt(value)} ${escapeHtml(act.currency)}</b><small>${escapeHtml(_numToPersianWords(value))} ${escapeHtml(act.currency)}</small>` : '');
+  const day = value => `${escapeHtml(jalaliWeekdayName(value))} ${escapeHtml(DateService.disp(value))}`;
+
+  if (type === 'create_todo') add('عنوان', text(f.title) || gap);
+  if (spec.who) {
+    const found = act.customer;
+    const more = found.rows.length > 1 || found.status === 'near';
+    if (more) add(who, _tpActPickHtml(act, i, 'customer'));
+    else if (found.status === 'one') add(who, `<b>${escapeHtml(found.rows[0].text)}</b>${found.rows[0].archived ? '<small>بایگانی‌شده</small>' : ''}`);
+    else if (spec.who === 'maybe') {
+      if (found.status === 'none') warns.unshift(`«${f.customer_name}» در فهرست ${_tpGuideText('{مشتریان}')} پیدا نشد؛ کار بدون پرونده ثبت می‌شود.`);
+    } else {
+      add(who, `<span class="tp-act-find"><input class="form-input" id="tp-act-find-${i}" maxlength="80" autocomplete="off" aria-label="نام ${escapeAttrGuide(who)}" placeholder="نام ${escapeAttrGuide(who)}" value="${escapeAttrGuide(f.customer_name || '')}">
+        <button type="button" class="btn btn-ghost btn-sm" data-tp-onclick="tpGuideActFind(${i})">پیدا کن</button></span>`);
+      warns.unshift(found.status === 'empty' ? `نام ${who} را نگفتی.`
+        : `«${f.customer_name}» در فهرست ${_tpGuideText('{مشتریان}')} پیدا نشد. نام را درست کن` + (spec.who === 'must' ? '، یا اول او را بساز.' : '، یا در فرم انتخابش کن.'));
+    }
+    if (more && found.rows.length > 40) warns.push('فهرست بلند است؛ نام کامل‌تر را بگو.');
+  }
+  if (type === 'record_sale') {
+    if (act.item.status === 'one') add('کالا یا خدمت', `<b>${escapeHtml(act.item.rows[0].text)}</b>`);
+    else if (act.item.rows.length) add('کالا یا خدمت', _tpActPickHtml(act, i, 'item'));
+    else add('کالا یا خدمت', text(f.item_name) || gap);
+    if (act.item.status === 'empty' && f.total_amount) warns.push('مبلغ را بعد از انتخاب کالا یا خدمت در فرم بنویس.');
+    if (act.item.status === 'none') warns.push(`«${f.item_name}» در فهرست کالا و خدمات نبود؛ با ثبت فروش، تازه ساخته می‌شود.`);
+    add('مبلغ کل', money(f.total_amount) || gap);
+    add('دریافتی همین الان', money(f.initial_payment));
+  }
+  if (type === 'record_expense') add('شرح', text(f.title) || gap);
+  if (type === 'record_payment' || type === 'record_expense') add('مبلغ', money(f.amount) || gap);
+  if (type === 'record_expense') {
+    add('دسته', text(f.category));
+    if (f.amount && act.currency !== _mainCurrency()) warns.push(`هزینه با ارز اصلی حساب (${_mainCurrency()}) ثبت می‌شود؛ مبلغ را در فرم بنویس.`);
+  }
+  add('تاریخ', act.date ? day(act.date) : 'امروز');
+  add('ساعت', act.time ? `<bdi>${escapeHtml(faDigits(act.time))}</bdi>` : '');
+  add('سررسید', act.due ? day(act.due) : '');
+  add(type === 'record_expense' ? 'روش پرداخت' : 'روش دریافت', text(f.method));
+  if (type === 'create_session') add('عنوان', text(f.title));
+  add(type === 'create_session' ? `متن ${_tpGuideText('{جلسه}')}` : 'توضیح', text(f.note) || (type === 'create_session' ? gap : ''));
+
+  return `<section class="tp-act" aria-label="پیش‌نمایش ${escapeAttrGuide(_tpGuideText(spec.name))}">
+    <h3>${spec.icon} پیش‌نمایش ${escapeHtml(_tpGuideText(spec.name))}</h3>
+    <dl>${rows.join('')}</dl>
+    ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
+    <p class="tp-guide-note">${act.opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است.'}</p>
+    <div class="tp-act-btns">
+      <button type="button" class="btn btn-primary" data-tp-onclick="tpGuideActOpen(${i})">${act.opened ? 'باز کردن دوباره فرم' : 'باز کردن فرم پرشده برای تأیید و ثبت'}</button>
+      <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuideActCancel(${i})">${act.opened ? 'بستن کارت' : 'انصراف'}</button>
+    </div>
+  </section>`;
+}
+
+function _tpActTurn(index) { const turn = _tpGuideTurns()[index]; return turn?.state === 'action' ? turn : null; }
+function tpGuideActPick(index, kind, value) {
+  const act = _tpActTurn(index)?.act;
+  if (!act || !['customer', 'item'].includes(kind)) return;
+  act[kind + 'Id'] = value === '' ? null : value === 'new' ? 'new' : Number(value);
+}
+// جستجوی دوباره فقط روی همین دستگاه است و به هوش مصنوعی نمی‌رود.
+function tpGuideActFind(index) {
+  const act = _tpActTurn(index)?.act;
+  const name = String(document.getElementById('tp-act-find-' + index)?.value || '').trim();
+  if (!act || !name) return;
+  act.f.customer_name = name;
+  act.customer = _tpActFindCustomer(act.type, name);
+  act.customerId = act.customer.status === 'one' ? act.customer.rows[0].id : null;
+  _tpGuidePaintChat();
+}
+function tpGuideActCancel(index) {
+  const turn = _tpActTurn(index);
+  if (!turn) return;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  turn.state = 'info';
+  turn.a = turn.act.opened ? 'کارت بسته شد.' : 'لغو شد؛ چیزی ثبت نشد.';
+  turn.act = null;
+  _tpGuidePaintChat();
+}
+async function tpGuideActOpen(index) {
+  const turn = _tpActTurn(index);
+  const act = turn?.act;
+  if (!act || act.busy) return;
+  const block = _tpActBlock(act.type); // شاید دسترسی بعد از ساخته شدن کارت عوض شده باشد
+  if (block) { showToast(block, 'error'); return; }
+  const mustPick = ['customer', 'item'].find(kind => act[kind]?.rows.length && act[kind + 'Id'] == null && !(kind === 'customer' && TP_ACTIONS[act.type].who === 'maybe'));
+  if (mustPick) {
+    showToast(mustPick === 'customer' ? `اول ${_tpGuideText('{مشتری}')} را از فهرست کارت انتخاب کن.` : 'اول کالا یا خدمت را از فهرست کارت انتخاب کن.', 'warning');
+    document.getElementById(`tp-act-${mustPick}-${index}`)?.focus();
+    return;
+  }
+  if (TP_ACTIONS[act.type].who === 'must' && !act.customerId) {
+    showToast(`اول نام ${_tpGuideText('{مشتری}')} را پیدا کن.`, 'warning');
+    document.getElementById('tp-act-find-' + index)?.focus();
+    return;
+  }
+  act.busy = true;
+  tpGuideStopTalk();
+  tpGuideStopSpeak();
+  try {
+    await _TP_ACT_OPEN[act.type](act);
+    act.opened = true;
+  } catch (error) {
+    console.warn('guide action', act.type, error);
+    showToast('فرم باز نشد؛ اتصال اینترنت را بررسی کن و دوباره بزن.', 'error');
+  } finally { act.busy = false; _tpGuidePaintChat(); }
+}
+
+function _tpActSet(id, value) {
+  const el = document.getElementById(id);
+  if (!el || value == null || value === '') return;
+  el.value = value;
+  for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true }));
+}
+const _TP_ACT_OPEN = {
+  async record_payment({ f, customerId, currency, date }) {
+    const note = faDigits(f.note || '');
+    if (customerId) await openGeneralPaymentModal(false, { student_id: customerId, amount: f.amount || 0, currency, date, note });
+    else {
+      await openGeneralPaymentModal();
+      _tpActSet('gp-currency', currency);
+      _tpActSet('gp-amount', f.amount ? fmt(f.amount) : '');
+      _tpActSet('gp-date', date);
+      _tpActSet('gp-note', note);
+      _tpActSet('gp-student-search', f.customer_name);
+    }
+    if (f.method && document.getElementById('gp-method')) selectReceiptMethodChip('gp', { 'چک': 'cheque', 'سایر': 'other' }[f.method] || f.method);
+  },
+  async record_sale({ f, customerId, itemId, currency, date, due }) {
+    await openNewPurchase(customerId, {
+      type_id: Number(itemId) || '', amount: f.total_amount || 0, currency, current_payment: f.initial_payment || 0,
+      ...(date ? { date } : {}), payment_due_date: due, note: faDigits(f.note || ''),
+    });
+    if (!customerId) _tpActSet('np-student-search', f.customer_name);
+    const box = document.getElementById('np-new-toggle');
+    if (itemId === 'new' && f.item_name && box) {
+      box.checked = true;
+      toggleNewPurchaseNewService();
+      _tpActSet('np-new-service-label', faDigits(f.item_name));
+      _tpActSet('np-new-service-currency', currency);
+      _tpActSet('np-new-service-amount', f.total_amount ? fmt(f.total_amount) : '');
+    }
+  },
+  async record_expense({ f, currency, date }) {
+    await openExpenseForm(null, {
+      amount: currency === _mainCurrency() ? f.amount || 0 : 0, category: f.category, payment_method: f.method || undefined,
+      description: faDigits(f.title || ''), ...(date ? { date_jalali: date } : {}),
+    });
+  },
+  async create_todo({ f, customerId, date, time }) {
+    await openAddTodo(date || _todayJalaliStr(), '', 0, customerId);
+    const quick = document.getElementById('todo-quick');
+    if (!quick) return;
+    const title = faDigits(f.title || '');
+    const draft = quick.value.trim();
+    // نوشته نیمه‌تمام قبلی پاک نمی‌شود؛ کار تازه با تاریخ خودش خط بعدی می‌آید.
+    if (draft) quick.value = draft + '\n' + [date || _todayJalaliStr(), time && 'ساعت ' + faDigits(time), title].filter(Boolean).join(' ');
+    else {
+      quick.value = title;
+      _tpActSet('todo-date', date || _todayJalaliStr());
+      _tpActSet('todo-time', time);
+    }
+    const note = document.getElementById('todo-note');
+    if (f.note && note) note.value = [note.value.trim(), faDigits(f.note)].filter(Boolean).join('\n');
+    await _tpGuideWait(80); // شنونده‌های فرم کار کمی بعد از باز شدن وصل می‌شوند
+    if (quick.isConnected) quick.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  async create_session({ f, customerId, date }) {
+    const draft = _findNewSesDraft(customerId);
+    await openAddSessionGeneral(customerId, faDigits(f.title || ''), faDigits(f.note || ''));
+    await _tpGuideWait(60); // پیش‌نویس و متن کمی بعد از باز شدن فرم می‌نشینند
+    if (!draft) _tpActSet('f-ses-date', date);
+    else showToast('نوشته نیمه‌تمام قبلی هم در فرم است و متن تازه به آن اضافه شد. عنوان و تاریخ را بررسی کن.', 'warning');
+  },
+};
 
 // ── خواندن جواب: صدای AvalAI اگر روشن باشد، وگرنه صدای فارسی خود دستگاه ──
 let _tpGuidePlayer = null; // یک پخش‌کننده برای همه، تا آیفون بعد از اولین لمس اجازه پخش بدهد
@@ -750,7 +1111,7 @@ function _tpGuidePaintTalk() {
   button.textContent = talk ? '⏹ پایان گفتگو' : '🎙 گفتگوی صوتی';
   button.setAttribute('aria-pressed', talk ? 'true' : 'false');
   note.hidden = !talk;
-  note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤالت را بگو و بعد «تمام شد» را بزن تا جواب بدهم.'
+  note.textContent = !talk ? '' : talk.step === 'listen' ? '🔴 سؤال یا دستورت را بگو و بعد «تمام شد» را بزن.'
     : talk.step === 'think' ? 'در حال پیدا کردن جواب…' : '🔊 جواب را می‌خوانم…';
 }
 function tpGuideStopTalk() {
@@ -796,7 +1157,8 @@ async function tpGuideTalk() {
       if (!live() || turn?.state === 'error') return;
       step('speak');
       const said = await _tpGuideSay(turn.a ? turn : { a: 'جواب این سؤال در راهنما نبود. با کلمه‌های دیگری بپرس.' });
-      if (!said) return;
+      // بعد از کارت، نوبت بررسی و لمس دکمه است؛ میکروفون دوباره روشن نمی‌شود.
+      if (!said || turn.state === 'action') return;
     }
   } finally {
     if (_tpGuideTalking === talk) { _tpGuideTalking = null; _tpGuidePaintTalk(); }

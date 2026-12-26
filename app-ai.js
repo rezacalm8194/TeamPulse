@@ -200,11 +200,11 @@ function _aiRenderPanel() {
           <input class="form-input" id="ai-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.daily_per_user)}"></div>
         <div class="form-group" style="margin:0"><label class="form-label" for="ai-monthly">سقف ماهانه کل (درخواست)</label>
           <input class="form-input" id="ai-monthly" type="text" inputmode="decimal" data-num min="1" max="1000000" value="${Number(s.monthly_total)}"></div>
-        <div class="form-group" style="margin:0"><label class="form-label" for="ai-guide-daily">سقف روزانه چت راهنما برای هر کاربر</label>
+        <div class="form-group" style="margin:0"><label class="form-label" for="ai-guide-daily">سقف روزانه راهنمای هوشمند برای هر کاربر</label>
           <input class="form-input" id="ai-guide-daily" type="text" inputmode="decimal" data-num min="1" max="1000" value="${Number(s.guide_daily_per_user)}"></div>
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:10px;cursor:pointer">
-        <input type="checkbox" id="ai-guide-all"${s.guide_for_all ? ' checked' : ''}> چت راهنمای نرم‌افزار برای همه کاربران باز باشد</label>
+        <input type="checkbox" id="ai-guide-all"${s.guide_for_all ? ' checked' : ''}> راهنمای هوشمند برای همه کاربران باز باشد</label>
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:4px 0 0">با این تیک، حتی وقتی بالا «فقط مدیر سایت» است، همه می‌توانند از راهنما سؤال بپرسند. سؤال‌ها از سقف ماهانه کل کم می‌شوند.</p>
       <p style="font-size:11.5px;color:var(--text3);line-height:1.9;margin:10px 0 0">این ماه: ${fa(u.requests)} از ${fa(s.monthly_total)} درخواست · امروز ${fa(u.today)} · ناموفق ${fa(u.failed)} · توکن ورودی ${fa(u.input_tokens)} و خروجی ${fa(u.output_tokens)}</p>
     </div>

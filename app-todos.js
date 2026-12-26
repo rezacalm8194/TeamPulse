@@ -9560,7 +9560,9 @@ async function _commitNewTodos(created, relatedRankChanged) {
     ? (created.length === 1 ? `کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓` : `${fa(created.length)} کار برای ${ownerName} ثبت شد (در «کارهای من» مدیر دیده می‌شود) ✓`)
     : (created.length === 1 ? 'کار روی دستگاه ذخیره شد ✓' : `${fa(created.length)} کار روی دستگاه ذخیره شد ✓`);
   showToast(savedToast, 'success');
-  renderTodoList();
+  // کاری که از راهنمای هوشمند ثبت شد، صفحه راهنما و گفتگو را با فهرست کارها عوض نکند.
+  const repaint = () => (typeof currentPage === 'string' && currentPage === 'tutorial' ? renderPage() : renderTodoList());
+  repaint();
   await new Promise(resolve => requestAnimationFrame(() => resolve()));
   _save(true, { scheduleServerSync: false });
   window._todoSaveInProgress = false;
@@ -9574,7 +9576,7 @@ async function _commitNewTodos(created, relatedRankChanged) {
       _save();
       showToast('ذخیره کار رد شد؛ دسترسی هم‌تیمی را بررسی کن', 'error');
       await _loadFromServer();
-      renderTodoList();
+      repaint();
     }
   });
 }
