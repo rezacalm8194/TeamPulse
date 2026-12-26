@@ -10701,6 +10701,9 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
   .topbar:has(.todo-topbar-add) .page-title{display:block;font-size:15px}
   .topbar:has(.todo-topbar-add) .todo-topbar-tabs button{padding-inline:10px!important;font-size:11.5px}
   body .topbar .page-title{max-inline-size:165px;font-size:13.5px;flex:0 1 auto}
+  body .topbar .topbar-actions:empty{display:none}
+  body .topbar:has(.tp-page-search:not([hidden])) .page-title{flex:0 0 auto;max-inline-size:none}
+  body .topbar .tp-page-search:not([hidden]){flex:1 1 80px;max-inline-size:165px;min-inline-size:68px}
   body .topbar .topbar-actions .income-inline-search{max-inline-size:116px;flex:0 1 116px;min-inline-size:76px;padding-inline:8px;gap:5px}
   body .topbar .topbar-actions .income-inline-search:focus-within{max-inline-size:170px;flex:1 1 140px}
   .topbar-actions .btn-primary .btn-icon{font-size:18px;font-weight:800;line-height:1}
