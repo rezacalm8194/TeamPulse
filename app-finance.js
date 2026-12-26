@@ -1018,7 +1018,7 @@ function confirmGeneralPurchaseStudent() {
   if (id) openNewPurchase(id);
 }
 
-function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
+function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct, partnerPrice = 0) {
   if (!buyInfo || !(buyInfo.price > 0) || typeof calculateProductMargin !== 'function') {
     return { rowClass: '', html: '' };
   }
@@ -1053,6 +1053,22 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
       parts.push(`<span class="service-margin-badge is-ok">${t(`سود ${mText}`, `Margin ${mText}`)}</span>`);
     }
   }
+  const pPrice = _pkgTypePrice(partnerPrice);
+  if (pPrice > 0) {
+    const pCalc = calculateProductMargin({ unitCost: buyInfo.price, sellingPrice: pPrice, minMarginPct, currency });
+    if (pCalc) {
+      const pmText = `${fmtPct(pCalc.marginPct)}${pctUnit}`;
+      if (pCalc.status === 'loss') {
+        rowClass = ' is-loss';
+        parts.push(`<span class="service-margin-badge is-loss">${t(`همکاری زیر قیمت خرید (${pmText})`, `Partner below cost (${pmText})`)}</span>`);
+      } else if (pCalc.belowMin) {
+        if (!rowClass) rowClass = ' is-low';
+        parts.push(`<span class="service-margin-badge is-low">${t(`سود همکاری کم (${pmText})`, `Low partner margin (${pmText})`)}</span>`);
+      } else {
+        parts.push(`<span class="service-margin-badge is-ok">${t(`سود همکاری ${pmText}`, `Partner margin ${pmText}`)}</span>`);
+      }
+    }
+  }
   if (!parts.length) return { rowClass: '', html: '' };
   return {
     rowClass,
@@ -1060,7 +1076,7 @@ function _serviceCatalogMarginState(ptId, sellingPrice, buyInfo, minMarginPct) {
   };
 }
 
-function _refreshServiceCatalogRowMargin(id, price) {
+function _refreshServiceCatalogRowMargin(id, price, partnerPrice) {
   const rowEl = document.querySelector(`.service-price-row[data-service-row="${id}"]`);
   if (!rowEl) return;
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
@@ -1069,7 +1085,10 @@ function _refreshServiceCatalogRowMargin(id, price) {
   const buyInfo = lastBuys.get(String(id));
   const policy = typeof _financePolicy === 'function' ? _financePolicy() : undefined;
   const minMarginPct = policy ? policy.min_margin_pct : undefined;
-  const state = _serviceCatalogMarginState(id, price, buyInfo, minMarginPct);
+  const pt = (PKG_TYPES || []).find(x => String(x.id) === String(id));
+  const effectivePrice = price !== undefined ? price : _pkgTypePrice(pt?.price);
+  const effectivePartner = partnerPrice !== undefined ? partnerPrice : _pkgTypePrice(pt?.partner_price);
+  const state = _serviceCatalogMarginState(id, effectivePrice, buyInfo, minMarginPct, effectivePartner);
   rowEl.classList.remove('is-low', 'is-loss');
   if (state.rowClass) rowEl.classList.add(state.rowClass.trim());
   const existing = rowEl.querySelector('.service-price-margin-bar');
@@ -1228,7 +1247,7 @@ async function openServiceProductsCatalog() {
     const price = _pkgTypePrice(pt.price);
     const hint = _pkgTypeUnitHint(pt);
     const buyInfo = lastBuys.get(String(pt.id));
-    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct) : { rowClass: '', html: '' };
+    const marginState = canFinance ? _serviceCatalogMarginState(pt.id, price, buyInfo, minMarginPct, _pkgTypePrice(pt.partner_price)) : { rowClass: '', html: '' };
     const slowInfo = slowState.byId.get(String(pt.id));
     const slowChip = slowInfo
       ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
@@ -1295,7 +1314,14 @@ async function saveServiceProductPartnerPrice(id, price) {
     if (next > 0) pt.partner_price = next;
     else delete pt.partner_price;
   }
-  showToast(next > 0 ? 'قیمت همکاری ذخیره شد ✓' : 'قیمت همکاری پاک شد ✓', 'success');
+  _refreshServiceCatalogRowMargin(id, undefined, next);
+  const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
+  const buy = canFinance && typeof _lastPurchasePrices === 'function' ? _lastPurchasePrices().get(String(id)) : null;
+  if (next > 0 && buy && buy.price > 0 && next < buy.price) {
+    showToast(`⚠️ قیمت همکاری ذخیره شد (زیر آخرین قیمت خرید: ${fmt(buy.price)})`, 'error');
+  } else {
+    showToast(next > 0 ? 'قیمت همکاری ذخیره شد ✓' : 'قیمت همکاری پاک شد ✓', 'success');
+  }
 }
 
 async function saveServiceProductColor(id, color) {
@@ -3926,7 +3952,7 @@ const _saleFilters = {
   settled: state => state.left <= 0,
 };
 function _saleRowMatches(row, filter) {
-  const states = (row.invoiceRows || [row]).map(_saleLeft).filter(Boolean);
+  const states = (row.invoiceRows || row.saleGroupRows || [row]).map(_saleLeft).filter(Boolean);
   if (!states.length) return false;
   return filter === 'settled' ? states.every(_saleFilters.settled) : states.some(_saleFilters[filter]);
 }
@@ -3951,7 +3977,7 @@ function saleOpenSumsHtml(rows) {
   const t = _invoiceText;
   const sum = (filter, amount) => {
     const sums = new Map();
-    for (const sale of rows.flatMap(row => row.invoiceRows || [row])) {
+    for (const sale of rows.flatMap(row => row.invoiceRows || row.saleGroupRows || [row])) {
       const state = _saleLeft(sale);
       const currency = _moneyCurrency(sale.currency);
       if (state && _saleFilters[filter](state)) sums.set(currency, (sums.get(currency) || 0) + amount(state));
@@ -3977,6 +4003,21 @@ function _fillSaleStates() {
   if (!slots.length) return;
   const sales = new Map((_db.packages || []).map(row => [String(row.id), row]));
   for (const slot of slots) {
+    const groupIds = (slot.dataset.saleGroupIds || '').split(',').filter(Boolean);
+    if (groupIds.length > 1) {
+      const members = groupIds.map(id => sales.get(id)).filter(Boolean);
+      const states = members.map(_saleLeft).filter(Boolean);
+      if (!states.length) { put(slot, ''); continue; }
+      const combined = {
+        left: states.reduce((a, s) => a + (Number(s.left) || 0), 0),
+        pending: states.reduce((a, s) => a + (Number(s.pending) || 0), 0),
+        overdue: states.some(s => s.overdue),
+        due: states.find(s => s.overdue)?.due || states.find(s => s.due)?.due || '',
+      };
+      const lead = members.find((_, idx) => states[idx]?.left > 0) || members[0];
+      put(slot, saleStateHtml(lead, combined));
+      continue;
+    }
     const sale = sales.get(slot.dataset.saleState);
     const state = _saleLeft(sale);
     put(slot, state ? saleStateHtml(sale, state) : '');
@@ -4614,20 +4655,38 @@ function _filterPurchasesHistoryView(packages) {
 }
 
 function _groupPurchasesHistory(rows, allRows = rows) {
-  const members = new Map();
+  const invMembers = new Map();
+  const groupMembers = new Map();
   for (const row of allRows) {
-    if (!row.invoice_id) continue;
-    if (!members.has(row.invoice_id)) members.set(row.invoice_id, []);
-    members.get(row.invoice_id).push(row);
+    if (row.invoice_id) {
+      if (!invMembers.has(row.invoice_id)) invMembers.set(row.invoice_id, []);
+      invMembers.get(row.invoice_id).push(row);
+    } else if (row.sale_group_id) {
+      if (!groupMembers.has(row.sale_group_id)) groupMembers.set(row.sale_group_id, []);
+      groupMembers.get(row.sale_group_id).push(row);
+    }
   }
-  const seen = new Set();
+  const seenInv = new Set();
+  const seenGroup = new Set();
   return rows.flatMap(row => {
-    if (!row.invoice_id) return [row];
-    if (seen.has(row.invoice_id)) return [];
-    seen.add(row.invoice_id);
-    const invoiceRows = members.get(row.invoice_id);
-    return [{ ...row, invoiceRows, initial_cost: 0,
-      total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
+    if (row.invoice_id) {
+      if (seenInv.has(row.invoice_id)) return [];
+      seenInv.add(row.invoice_id);
+      const invoiceRows = invMembers.get(row.invoice_id);
+      return [{ ...row, invoiceRows, initial_cost: 0,
+        total_amount: invoiceRows.reduce((total, item) => total + Number(item.total_amount || 0), 0) }];
+    }
+    if (row.sale_group_id) {
+      const members = groupMembers.get(row.sale_group_id) || [];
+      if (members.length <= 1) return [row];
+      if (seenGroup.has(row.sale_group_id)) return [];
+      seenGroup.add(row.sale_group_id);
+      const totalAmount = members.reduce((total, item) => total + Number(item.total_amount || 0), 0);
+      const initialCost = members.reduce((total, item) => total + Number(item.initial_cost || 0), 0);
+      const totalQty = members.reduce((total, item) => total + (Number(item.quantity) || 1), 0);
+      return [{ ...row, saleGroupRows: members, total_amount: totalAmount, initial_cost: initialCost, quantity: totalQty }];
+    }
+    return [row];
   });
 }
 
@@ -4731,7 +4790,8 @@ function _purchaseHistoryMobileCardHtml(p) {
       </div>
     </div>
     <div class="mpay-meta">${metaHtml}</div>
-    <div class="sale-state" data-sale-state="${p.id}"></div>
+    ${p.saleGroupRows && p.saleGroupRows.length > 1 ? _saleGroupLinesHtml(p.saleGroupRows) : ''}
+    <div class="sale-state" data-sale-state="${p.id}"${p.saleGroupRows && p.saleGroupRows.length > 1 ? ` data-sale-group-ids="${p.saleGroupRows.map(x => x.id).join(',')}"` : ''}></div>
     ${noteTrim ? `<div class="mpay-note purchase-note-cell">${_purchaseNoteDisplayHtml(p.note)}</div>` : ''}
   </div>`;
 }
@@ -4976,7 +5036,7 @@ async function renderPayments(search = '') {
           <td data-label="مشتری" style="font-weight:500">${incomeStudentHistoryButton(p.student_id, `${escapeHtml(p.name)} ${escapeHtml(p.lname)}`, 'sales')}</td>
           <td data-label="خدمت / محصول">${_purchaseTypeDisplayHtml(p)}</td>
           ${showColumn.staff ? `<td data-label="مجری" style="font-size:11px;color:var(--text2)">${p.staff_name ? incomeFilterButton('staff', p.staff_name, p.staff_name, escapeHtml(p.staff_name)) : '—'}</td>` : ''}
-          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span><div class="sale-state" data-sale-state="${p.id}"></div></td>
+          <td data-label="مبلغ کل"><span class="amount amount-paid">${_packageMoneyLabel(p)}</span><div class="sale-state" data-sale-state="${p.id}"${p.saleGroupRows && p.saleGroupRows.length > 1 ? ` data-sale-group-ids="${p.saleGroupRows.map(x => x.id).join(',')}"` : ''}></div></td>
           <td data-label="تاریخ" style="color:var(--text2)">
             <div>شروع: ${DateService.disp(p.start_date) || '—'}</div>
             <div style="font-size:10px;color:${_isPackageChargeable(p) ? 'var(--green)' : 'var(--amber)'};margin-top:2px">سررسید پرداخت: ${DateService.disp(p.payment_due_date) || '—'}${_isPackageChargeable(p) ? '' : ' · آینده'}</div>
@@ -5958,10 +6018,25 @@ function _packageTypeMatchesLabel(pt, label) {
   return false;
 }
 
+function _saleGroupLinesHtml(members) {
+  const rows = (members || []).map((item, idx) => {
+    const qty = Number(item.quantity) || 1;
+    const amt = (Number(item.total_amount) || 0) + (Number(item.initial_cost) || 0);
+    const cur = _moneyCurrency(item.currency);
+    const name = item.type_label || 'کالا/خدمت';
+    return `<div class="sale-group-line"><span>${fa(idx + 1)}. ${escapeHtml(name)}${qty > 1 ? ` <small>(×${fa(qty)})</small>` : ''}</span><b>${fmt(amt)} ${escapeHtml(cur)}</b></div>`;
+  }).join('');
+  return `<details class="sale-group-details"><summary>+ ${fa(members.length - 1)} قلم دیگر (${fa(members.length)} قلم)</summary><div class="sale-group-lines">${rows}</div></details>`;
+}
+
 function _purchaseTypeDisplayHtml(p) {
   if (p.type_orphan) return _orphanPackageTypeTagHtml();
   const label = p.type_label || 'بدون نوع';
-  return incomeFilterButton('type', label, label, `<span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span>`, 'income-filter-tag');
+  const mainTag = incomeFilterButton('type', label, label, `<span class="tag" style="background:${p.pkg_color}22;color:${p.pkg_color}">${escapeHtml(p.type_label)}</span>`, 'income-filter-tag');
+  if (p.saleGroupRows && p.saleGroupRows.length > 1) {
+    return `<div class="sale-group-cell">${mainTag}${_saleGroupLinesHtml(p.saleGroupRows)}</div>`;
+  }
+  return mainTag;
 }
 
 async function _ensurePackageTypeByLabel(label) {

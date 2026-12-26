@@ -1241,21 +1241,25 @@ async function applyInvoiceVoice(button) {
     const count = Math.min(invoice.lines.length, 200 - container.children.length + Number(blank));
     const added = new Map();
     const products = _invoicePhotoProducts(true);
+    const activeTier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
+    const catalogPriceOf = p => (typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(p, activeTier) : _pkgTypePrice(p?.price));
     if (count && blank) box.blankRow.remove();
     invoice.lines.slice(0, count).forEach(line => {
       const catalog = names.includes(line.catalog_name) ? products(line.catalog_name) : null;
       const product = catalog || products(line.name);
-      const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && _pkgTypePrice(product.price) > 0;
-      const price = line.unit_price ?? (priceFromCatalog ? _pkgTypePrice(product.price) : null);
+      const catPrice = product ? catalogPriceOf(product) : 0;
+      const priceFromCatalog = line.unit_price == null && line.priceMissing && product && currency === _mainCurrency() && catPrice > 0;
+      const price = line.unit_price ?? (priceFromCatalog ? catPrice : null);
       addInvoiceLine({ type_id: product?.id, name: line.name, quantity: line.quantity ?? '',
         unit_price: price === null ? '' : Math.round(price), discount: Math.round(line.discount) });
       const row = container.lastElementChild;
       row.dataset.invoiceVoice = '1';
       if (price === null) row.querySelector('[data-invoice-line="unit_price"]').value = '';
       if (priceFromCatalog) {
+        const isPartnerPrice = activeTier === 'partner' && _pkgTypePrice(product?.partner_price) > 0;
         const badge = document.createElement('div');
         badge.className = 'tp-voice-catalog-note';
-        badge.textContent = '✓ قیمت از کاتالوگ پر شد';
+        badge.textContent = isPartnerPrice ? '✓ قیمت همکاری از کاتالوگ پر شد' : '✓ قیمت از کاتالوگ پر شد';
         row.querySelector('[data-invoice-line="unit_price"]')?.parentElement?.appendChild(badge);
       }
       row.dataset.photoPrice = '1';
@@ -1300,7 +1304,7 @@ async function applyInvoiceVoice(button) {
     const addedTotal = invoice.lines.slice(0, count).reduce((sum, l) => {
       const cat = names.includes(l.catalog_name) ? products(l.catalog_name) : null;
       const prod = cat || products(l.name);
-      const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? _pkgTypePrice(prod.price) : 0);
+      const up = l.unit_price ?? (l.priceMissing && prod && currency === _mainCurrency() ? catalogPriceOf(prod) : 0);
       return sum + Math.max(0, Math.round((Number(up) || 0) * (Number(l.quantity) || 1) - (Number(l.discount) || 0)));
     }, 0);
     if (addedTotal > 0 && typeof _numToPersianWords === 'function') {
@@ -1907,7 +1911,8 @@ function _setInvoicePhotoProduct(item, type) {
   item.querySelector('.invoice-photo-product')?.remove();
   const price = item.querySelector('[data-invoice-line="unit_price"]');
   if (!price.value.trim() && _invoicePhotoCurrency() === _mainCurrency()) {
-    price.value = fmt(_pkgTypePrice(type.price));
+    const activeTier = typeof _invoiceActivePriceTier === 'function' ? _invoiceActivePriceTier() : 'retail';
+    price.value = fmt(typeof _pkgTypeEffectivePrice === 'function' ? _pkgTypeEffectivePrice(type, activeTier) : _pkgTypePrice(type.price));
     _clearInvoiceMissingPrice(item, true);
   }
   refreshInvoiceTotals();

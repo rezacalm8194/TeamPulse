@@ -2359,14 +2359,26 @@ function _rpProfit(range) {
   const pct = (part, whole) => fa(whole ? Math.round(part / whole * 100) : 0);
   const groups = _rpGroups(now.priced).map(g => { const sold = sum(g.lines, 'sale'); return { ...g, meta: `فروش ${fmt(sold)} · ${g.amount < 0 ? 'ضرر' : 'سود'} ${pct(Math.abs(g.amount), sold)}٪` }; });
   const losing = groups.filter(g => g.amount < 0).length;
+  const sections = [{ title: 'سود هر کالا', groups }];
+  if (now.priced.some(l => l.profileId && l.profileId !== 'default' && l.profileId !== 'single')) {
+    const profileGroups = _rpGroups(now.priced.map(l => ({
+      ...l, key: l.profileId, group: l.profileLabel, text: `${l.customer} · ${l.item}`,
+    }))).map(g => {
+      const sold = sum(g.lines, 'sale');
+      return { ...g, meta: `فروش ${fmt(sold)} · ${g.amount < 0 ? 'ضرر' : 'سود'} ${pct(Math.abs(g.amount), sold)}٪` };
+    });
+    sections.push({ title: 'سود بر اساس پروفایل فاکتور', groups: profileGroups });
+  }
+  if (now.unpriced.length) {
+    sections.push({ title: 'قیمت خرید ندارند (مبلغ فروش، نه سود)', total: missing, groups: _rpGroups(now.unpriced).map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش` })) });
+  }
   return { id: 'profit', icon: '📈', title: 'سود هر کالا', scope: range.label, value: profit, signed: true, tone: profit < 0 ? 'is-red' : 'is-green',
     sub: now.priced.length ? `${profit < 0 ? 'ضرر، ' : ''}${pct(Math.abs(profit), sale)}٪ از ${fmt(sale)} فروشی که قیمت خرید دارد${losing ? ` · ${fa(losing)} کالا با ضرر` : ''}`
       : missing ? 'برای کالاهای فروخته‌شده قیمت خرید ثبت نشده' : 'در این بازه فروشی ثبت نشده',
     previous: range.before ? sum(build(range.before).priced) : null,
     notes: ['سود = مبلغ فروش منهای قیمت خرید همان زمان. اجاره، حقوق و هزینه‌های دیگر از آن کم نشده؛ برای سود نهایی «سود و زیان» را ببین.',
       now.later ? `${fa(now.later)} فروش پیش از اولین خرید ثبت‌شده بوده و با قیمت همان اولین خرید حساب شده است.` : ''],
-    sections: [{ title: 'سود هر کالا', groups },
-      ...(now.unpriced.length ? [{ title: 'قیمت خرید ندارند (مبلغ فروش، نه سود)', total: missing, groups: _rpGroups(now.unpriced).map(g => ({ ...g, meta: `${fa(g.lines.length)} فروش` })) }] : [])] };
+    sections };
 }
 
 function _rpStock() {
