@@ -10227,6 +10227,19 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .cheque-pill.is-info { color: var(--accent2, #a78bfa); border-color: rgba(124, 106, 247, .35); background: rgba(124, 106, 247, .08); }
 .cheque-quick-clear.is-primary { background: rgba(62, 207, 142, .16); border: 1px solid rgba(62, 207, 142, .5); color: var(--green); font-weight: 700; }
 .cheque-quick-clear.is-primary:hover { background: rgba(62, 207, 142, .25); }
+.family-card-header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.family-card-total { margin-inline-start: auto; font-size: .78rem; font-weight: 700; }
+.family-card-quick-btns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+.fam-sum-banner { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .5rem; padding: .7rem; border-radius: 10px; background: var(--bg3); border: 1px solid var(--border); margin-block-end: .55rem; }
+.fam-sum-banner > div { display: flex; flex-direction: column; gap: .15rem; }
+.fam-sum-banner span { font-size: .72rem; color: var(--text2); }
+.fam-sum-banner strong { font-size: .92rem; }
+.fam-sum-words { font-size: .78rem; color: var(--text2); margin-block-end: .6rem; padding-inline: .25rem; }
+.fam-sum-table-wrap { max-block-size: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.stu-fam-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; margin-block-end: .4rem; }
+.stu-fam-head h3 { margin: 0; }
+.stu-fam-btns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+.stu-fam-empty-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; font-size: .78rem; color: var(--text2); }
 @media (max-width: 640px) { .cheque-kpi-grid { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding-inline: 12px; } }
 .np-stu-quick-btns { display: flex; flex-wrap: wrap; gap: .35rem; }
 .tp-scan-head-actions { display: flex; align-items: center; gap: .5rem; }

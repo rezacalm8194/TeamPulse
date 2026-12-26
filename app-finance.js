@@ -4749,10 +4749,12 @@ function familyActionsHtml(familyId) {
   return `<div class="family-actions" data-family-actions="${familyId}">
     <button type="button" class="family-actions-trigger" aria-label="عملیات گروه" aria-haspopup="menu" aria-expanded="false" onclick="toggleFamilyActions(event, ${familyId})">•••</button>
     <div class="family-actions-menu" role="menu" aria-label="عملیات گروه">
-      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 صورتحساب</button>
+      <button role="menuitem" onclick="openFamilySummaryStatement(${familyId})">📊 صورتحساب تجمیعی (به تفکیک پروژه)</button>
+      <button role="menuitem" onclick="openFamilyTransactions(${familyId})">📑 ریز همه تراکنش‌ها</button>
       <button role="menuitem" onclick="openFamilySalesHistory(${familyId})">🛒 تاریخچه فروش به گروه</button>
       <button role="menuitem" onclick="openFamilyPaymentsHistory(${familyId})">💳 تاریخچه دریافت از گروه</button>
-      <button role="menuitem" onclick="openAddFamilyMemberById(${familyId})">＋ افزودن عضو</button>
+      <button role="menuitem" onclick="openQuickNewFamilyProject(${familyId})">＋ افزودن زیرحساب / پروژه جدید</button>
+      <button role="menuitem" onclick="openAddFamilyMemberById(${familyId})">＋ افزودن عضو موجود</button>
       <button role="menuitem" class="danger" onclick="deleteFamilyById(${familyId})">🗑 حذف گروه</button>
     </div>
   </div>`;
@@ -4837,9 +4839,13 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
   const statusTd = (m) => (accountBalanceView ? '' : `<td>${statusHtml(m.balance)}</td>`);
     html += `
     <div class="table-card family-card tbl-responsive">
-      <div class="table-header">
-        <span class="title">👨‍👩‍👧 ${escapeHtml(f.name)}</span>
-        <span style="margin-right:auto;font-size:12px;font-weight:700">${familyBalanceLabel}: ${familyBalanceHtml(f.totalBalance)}</span>
+      <div class="table-header family-card-header">
+        <span class="title">👥 ${escapeHtml(f.name)}</span>
+        <span class="family-card-total">${familyBalanceLabel}: ${familyBalanceHtml(f.totalBalance)}</span>
+        <div class="family-card-quick-btns">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openFamilySummaryStatement(${f.id})">📊 صورتحساب تجمیعی</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="openQuickNewFamilyProject(${f.id})">+ پروژه / زیرحساب</button>
+        </div>
         ${familyActionsHtml(f.id)}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.015)">
@@ -4912,18 +4918,243 @@ function openNewFamily() {
       <input type="checkbox" id="fam-new-member-${x.id}" class="fam-member-cb" value="${x.id}" onchange="_tpSyncPkgCheckFromInput(this)"> ${escapeHtml(`${x.name} ${x.lname}`.trim())}
     </label>`).join('');
 
-  openModal('افزودن گروه جدید', `
+  openModal('افزودن گروه / پروژه‌های مشترک', `
     <div class="form-group full">
-      <label class="form-label">نام گروه *</label>
-      <input class="form-input" id="f-fam-name" placeholder="مثلاً: خانواده محمدی">
+      <label class="form-label">نام گروه یا مشتری اصلی *</label>
+      <input class="form-input" id="f-fam-name" placeholder="مثلاً: مهندس سامان صفی یا خانواده محمدی">
     </div>
-    <div class="form-section">اعضای گروه</div>
+    <div class="form-section">اعضا یا پروژه‌های زیرمجموعه</div>
     <div class="pkg-row" style="flex-direction:column;align-items:stretch">${membersChecklist || '<span style="color:var(--text3);font-size:12px">موردی ثبت نشده</span>'}</div>
   `, [
     { label: 'ایجاد', cls: 'btn-primary', action: 'saveNewFamily()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   setTimeout(() => document.getElementById('f-fam-name')?.focus(), 50);
+}
+
+// ── صورتحساب تجمیعی گروه (به تفکیک پروژه / زیرحساب) و افزودن سریع زیرحساب ──
+let _familySummaryState = null;
+
+function _familySummaryData(fam) {
+  const members = _sortAccountStudentsDefault(fam?.members || []);
+  const rows = members.map((m, idx) => {
+    const label = `${m.name || ''} ${m.lname || ''}`.trim() || `زیرحساب ${idx + 1}`;
+    const total = Math.round(Number(m.totalAmount) || 0);
+    const paid = Math.round(Number(m.totalPaid) || 0);
+    const wallet = Math.round(Number(m.wallet) || 0);
+    const balance = Math.round(Number(m.balance) || 0);
+    return { id: m.id, idx: idx + 1, label, total, paid, wallet, balance };
+  });
+  const totalAmount = rows.reduce((s, r) => s + r.total, 0);
+  const totalPaid = rows.reduce((s, r) => s + r.paid, 0);
+  const totalWallet = rows.reduce((s, r) => s + r.wallet, 0);
+  const totalBalance = rows.reduce((s, r) => s + r.balance, 0);
+  const cur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const date = typeof formatJalali === 'function' && typeof todayJalali === 'function' ? formatJalali(...todayJalali()) : '';
+  return { id: fam.id, name: fam.name || 'گروه', rows, totalAmount, totalPaid, totalWallet, totalBalance, cur, date };
+}
+
+function _familySummaryPlainText(summary) {
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '' };
+  const balLabel = summary.totalBalance > 0 ? 'جمع کل بدهی' : summary.totalBalance < 0 ? 'جمع کل بستانکاری' : 'وضعیت کل';
+  const balVal = summary.totalBalance === 0
+    ? 'تسویه کامل ✓'
+    : `${fmt(Math.abs(summary.totalBalance))} ${summary.cur}`;
+  const words = summary.totalBalance !== 0 && typeof _numToPersianWords === 'function'
+    ? ` (${_numToPersianWords(Math.abs(summary.totalBalance))} ${summary.cur})`
+    : '';
+  const lines = [
+    brand.name ? `${brand.name}` : '',
+    `📊 صورتحساب تجمیعی: ${summary.name}`,
+    summary.date ? `تاریخ: ${summary.date}` : '',
+    '──────────',
+    ...summary.rows.map(r => {
+      const st = r.balance > 0 ? `مانده بدهی: ${fmt(r.balance)} ${summary.cur}`
+        : r.balance < 0 ? `بستانکار: ${fmt(Math.abs(r.balance))} ${summary.cur}`
+        : 'تسویه ✓';
+      return `${fa(r.idx)}. ${r.label} — ${st}`;
+    }),
+    '──────────',
+    `جمع کل فروش/قرارداد: ${fmt(summary.totalAmount)} ${summary.cur}`,
+    `جمع کل پرداخت‌شده: ${fmt(summary.totalPaid)} ${summary.cur}`,
+    `${balLabel}: ${balVal}${words}`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function _familySummaryPrintHtml(summary) {
+  const e = escapeHtml;
+  const brand = typeof _thermalReceiptBrand === 'function' ? _thermalReceiptBrand() : { name: '', phone: '', address: '', footer: '' };
+  const balLabel = summary.totalBalance > 0 ? 'جمع کل بدهی' : summary.totalBalance < 0 ? 'جمع کل بستانکاری' : 'مانده کل';
+  const words = summary.totalBalance !== 0 && typeof _numToPersianWords === 'function'
+    ? `${_numToPersianWords(Math.abs(summary.totalBalance))} ${summary.cur}` : '';
+  const rowsHtml = summary.rows.map(r => `<tr>
+    <td>${fa(r.idx)}</td>
+    <td><strong>${e(r.label)}</strong></td>
+    <td>${fmt(r.total)}</td>
+    <td>${fmt(r.paid)}</td>
+    <td class="${r.balance > 0 ? 'is-debt' : r.balance < 0 ? 'is-credit' : 'is-ok'}">${r.balance === 0 ? 'تسویه ✓' : `${fmt(Math.abs(r.balance))}${r.balance < 0 ? ' (بستانکار)' : ''}`}</td>
+  </tr>`).join('');
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><title>صورتحساب تجمیعی ${e(summary.name)}</title>
+<style>
+@page{size:A4;margin:12mm}
+*{box-sizing:border-box}body{font:13px/1.6 Tahoma,Arial,sans-serif;color:#111;background:#fff;max-width:190mm;margin:0 auto;padding:12px}
+header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #222;padding-bottom:8px;margin-bottom:12px}
+header h1{font-size:18px;margin:0 0 4px}header p{margin:2px 0;color:#444;font-size:12px}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+th,td{border:1px solid #ccc;padding:7px 8px;text-align:start}th{background:#f3f4f6}
+td.is-debt{color:#b91c1c;font-weight:700}td.is-credit{color:#1d4ed8;font-weight:700}td.is-ok{color:#15803d;font-weight:700}
+.total-box{margin-top:14px;padding:10px 12px;border:2px solid #222;border-radius:8px;background:#fafafa}
+.total-row{display:flex;justify-content:space-between;font-size:15px;font-weight:800}
+.total-words{margin-top:4px;font-size:12px;color:#444}
+@media print{body{padding:0;max-width:none}}
+</style></head><body>
+<header>
+  <div><h1>${e(brand.name || 'صورتحساب تجمیعی')}</h1>${brand.phone ? `<p><bdi dir="ltr">${e(brand.phone)}</bdi></p>` : ''}${brand.address ? `<p>${e(brand.address)}</p>` : ''}</div>
+  <div><strong>صورتحساب تجمیعی پروژه‌ها / زیرحساب‌ها</strong><p>طرف حساب: <strong>${e(summary.name)}</strong></p><p>تاریخ: ${e(summary.date)}</p></div>
+</header>
+<table>
+  <thead><tr><th>ردیف</th><th>پروژه / زیرحساب</th><th>کل فروش (${e(summary.cur)})</th><th>پرداخت‌شده (${e(summary.cur)})</th><th>مانده (${e(summary.cur)})</th></tr></thead>
+  <tbody>${rowsHtml}</tbody>
+</table>
+<div class="total-box">
+  <div class="total-row"><span>${e(balLabel)} (${fa(summary.rows.length)} زیرحساب):</span><span>${summary.totalBalance === 0 ? 'تسویه کامل ✓' : `${fmt(Math.abs(summary.totalBalance))} ${e(summary.cur)}`}</span></div>
+  ${words ? `<div class="total-words">به حروف: ${e(words)}</div>` : ''}
+</div>
+${brand.footer ? `<p style="margin-top:14px;text-align:center;color:#555;font-size:12px">${e(brand.footer)}</p>` : ''}
+</body></html>`;
+}
+
+async function openFamilySummaryStatement(familyId) {
+  await _ensureCompleteBusinessParts(['students', 'payments', 'families']);
+  FAMILIES = await window.api.families.getAll();
+  const fam = (FAMILIES || []).find(f => Number(f.id) === Number(familyId));
+  if (!fam) { showToast('گروه پیدا نشد', 'error'); return; }
+  const summary = _familySummaryData(fam);
+  _familySummaryState = summary;
+  const balLabel = summary.totalBalance > 0 ? 'جمع کل بدهی' : summary.totalBalance < 0 ? 'جمع کل بستانکاری' : 'وضعیت کل';
+  const words = summary.totalBalance !== 0 && typeof _numToPersianWords === 'function'
+    ? `<div class="fam-sum-words">به حروف: ${escapeHtml(_numToPersianWords(Math.abs(summary.totalBalance)))} ${escapeHtml(summary.cur)}</div>` : '';
+  const rowsHtml = summary.rows.length
+    ? summary.rows.map(r => `<tr>
+        <td>${fa(r.idx)}</td>
+        <td><strong>${escapeHtml(r.label)}</strong></td>
+        <td>${fmt(r.total)}</td>
+        <td style="color:var(--green)">${fmt(r.paid)}</td>
+        <td>${balanceHtml(r.balance)}</td>
+      </tr>`).join('')
+    : `<tr><td colspan="5"><div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div></td></tr>`;
+  openModal(`📊 صورتحساب تجمیعی — ${escapeHtml(summary.name)}`, `
+    <div class="fam-sum-banner">
+      <div><span>تعداد زیرحساب / پروژه</span><strong>${fa(summary.rows.length)} مورد</strong></div>
+      <div><span>کل فروش / قرارداد</span><strong>${fmt(summary.totalAmount)} ${escapeHtml(summary.cur)}</strong></div>
+      <div><span>کل پرداخت‌شده</span><strong style="color:var(--green)">${fmt(summary.totalPaid)} ${escapeHtml(summary.cur)}</strong></div>
+      <div><span>${balLabel}</span><strong>${familyBalanceHtml(summary.totalBalance)}</strong></div>
+    </div>
+    ${words}
+    <div class="tbl-responsive fam-sum-table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>پروژه / زیرحساب</th><th>کل فروش</th><th>پرداخت‌شده</th><th>مانده</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `, [
+    { label: '📋 کپی متن برای ارسال', cls: 'btn-primary', action: 'copyFamilySummaryStatement()' },
+    { label: '🖨 چاپ / PDF', cls: 'btn-ghost', action: 'printFamilySummaryStatement()' },
+    { label: '📑 ریز تراکنش‌ها', cls: 'btn-ghost', action: `openFamilyTransactions(${Number(familyId)})` },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+}
+
+async function copyFamilySummaryStatement() {
+  if (!_familySummaryState) return;
+  try {
+    await navigator.clipboard.writeText(_familySummaryPlainText(_familySummaryState));
+    showToast('متن صورتحساب تجمیعی کپی شد ✓', 'success');
+  } catch { showToast('کپی انجام نشد', 'error'); }
+}
+
+function printFamilySummaryStatement() {
+  if (!_familySummaryState) return;
+  const popup = window.open('', '_blank', 'width=860,height=720');
+  if (!popup) return showToast('مرورگر پنجره چاپ را مسدود کرد', 'error');
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(_familySummaryPrintHtml(_familySummaryState));
+  popup.document.close();
+  popup.focus();
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 300);
+}
+
+async function openQuickNewFamilyProject(familyId, fromStudentId = 0) {
+  await _ensureCompleteBusinessParts(['students', 'families']);
+  FAMILIES = await window.api.families.getAll();
+  let fam = familyId ? (FAMILIES || []).find(f => Number(f.id) === Number(familyId)) : null;
+  let baseName = fam?.name || '';
+  if (!fam && fromStudentId) {
+    const stu = (allStudents || []).find(x => Number(x.id) === Number(fromStudentId))
+      || (_db.students || []).find(x => Number(x.id) === Number(fromStudentId));
+    baseName = stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : '';
+  }
+  openModal(`+ افزودن پروژه / زیرحساب جدید${baseName ? ` برای «${escapeHtml(baseName)}»` : ''}`, `
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label" for="fam-proj-title">نام پروژه یا زیرحساب *</label>
+        <input class="form-input" id="fam-proj-title" placeholder="مثلاً: پروژه ولنجک یا شعبه ۲">
+        <span class="tp-field-hint">حساب، فاکتورها و پرداختی‌های این پروژه جدا ثبت می‌شود و جمع کل آن خودکار در گروه محاسبه می‌شود.</span>
+      </div>
+      <div class="form-group full">
+        <label class="form-label" for="fam-proj-phone">شماره تماس مسئول پروژه (اختیاری)</label>
+        <input class="form-input" id="fam-proj-phone" dir="ltr" inputmode="tel" placeholder="0912...">
+      </div>
+    </div>
+  `, [
+    { label: 'ثبت پروژه / زیرحساب', cls: 'btn-primary', action: `saveQuickNewFamilyProject(${Number(familyId || 0)}, ${Number(fromStudentId || 0)})` },
+    { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  setTimeout(() => document.getElementById('fam-proj-title')?.focus(), 50);
+}
+
+async function saveQuickNewFamilyProject(familyId, fromStudentId = 0) {
+  const title = (document.getElementById('fam-proj-title')?.value || '').trim().replace(/\s+/g, ' ');
+  if (!title) { showToast('نام پروژه یا زیرحساب را وارد کنید', 'error'); return; }
+  const phone = (document.getElementById('fam-proj-phone')?.value || '').trim();
+  let targetFamId = Number(familyId || 0);
+  let famName = '';
+  if (!targetFamId && fromStudentId) {
+    const stu = (allStudents || []).find(x => Number(x.id) === Number(fromStudentId))
+      || (_db.students || []).find(x => Number(x.id) === Number(fromStudentId));
+    famName = stu ? `${stu.name || ''} ${stu.lname || ''}`.trim() : title;
+    const createdFam = await window.api.families.add({ name: famName, member_ids: [Number(fromStudentId)] });
+    targetFamId = Number(createdFam?.id || 0);
+  } else {
+    famName = (FAMILIES || []).find(f => Number(f.id) === targetFamId)?.name || '';
+  }
+  if (!targetFamId) { showToast('ساخت گروه انجام نشد', 'error'); return; }
+  const res = await window.api.students.add({
+    name: famName || title,
+    lname: famName ? `(${title})` : '',
+    phone,
+    date: formatJalali(...todayJalali()),
+    customer_category: 'شخصی',
+    referral_source: 'متفرقه',
+    packages: [],
+  });
+  const createdId = Number(res?.id || 0);
+  if (createdId) {
+    await window.api.students.setFamily({ id: createdId, family_id: targetFamId });
+  }
+  FAMILIES = await window.api.families.getAll();
+  allStudents = await window.api.students.getAll();
+  closeModal();
+  showToast(`زیرحساب «${title}» به گروه اضافه شد ✓`, 'success');
+  if (currentPage === 'payments' && _paymentsTab === 'families') {
+    await renderFamilies(true, currentStudentAccountSearch());
+  } else if (currentPage === 'families') {
+    await renderFamilies(false, currentStudentAccountSearch());
+  } else if (fromStudentId) {
+    await openStudentDetail(Number(fromStudentId));
+  }
 }
 
 
