@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp9d2cdb9fbe';
+const TP_ASSET_V = 'tpba052a972f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp63dfb76540','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp7705a31b4b','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp4a4e7d1418','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp38863a5320','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -15395,7 +15395,7 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
                 ${accountBalanceView ? `<div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>` : ''}
-                ${s.family_id ? `<div class="row-menu-item" onclick="openFamilySummaryStatement(${Number(s.family_id)})">📊 صورتحساب تجمیعی</div><div class="row-menu-item" onclick="openQuickNewFamilyProject(${Number(s.family_id)},${Number(s.id)})">📂 + پروژه جدید</div>` : `<div class="row-menu-item" onclick="openQuickNewFamilyProject(0,${Number(s.id)})">📂 + پروژه / زیرحساب</div>`}
+                ${s.family_id ? `<div class="row-menu-item" onclick="_tpStopEvt(event);openFamilySummaryStatement(${Number(s.family_id)})">📂 پروژه‌ها و صورتحساب تجمیعی</div><div class="row-menu-item" onclick="_tpStopEvt(event);openQuickNewFamilyProject(${Number(s.family_id)},${Number(s.id)})">＋ افزودن پروژه جدید</div>` : `<div class="row-menu-item" onclick="_tpStopEvt(event);openQuickNewFamilyProject(0,${Number(s.id)})">📂 + پروژه / زیرحساب</div>`}
                 ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
                 <div class="row-menu-divider"></div>
@@ -16306,6 +16306,7 @@ async function openStudentDetail(id) {
       <button type="button" class="btn btn-ghost btn-sm" onclick="${paymentAction}">💳 ثبت پرداخت</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${id})">🛍 خرید جدید</button>
       <button type="button" class="btn btn-ghost btn-sm" onclick="${statementAction}">📑 صورتحساب</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();${fam ? `openFamilySummaryStatement(${fam.id})` : `openQuickNewFamilyProject(0,${Number(id)})`}">📂 ${fam ? `پروژه‌ها (${fa(fam.members.length)})` : '+ پروژه'}</button>
     </div>
     <div id="student-glance"></div>
     ${studentPinnedNoteHtml(s)}

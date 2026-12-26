@@ -5042,9 +5042,13 @@ async function openFamilySummaryStatement(familyId) {
         <td>${fmt(r.total)}</td>
         <td style="color:var(--green)">${fmt(r.paid)}</td>
         <td>${balanceHtml(r.balance)}</td>
+        <td class="fam-sum-row-acts">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${r.id})" title="ثبت فروش برای این پروژه">🛍 فروش</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openAddPayment(${r.id})" title="ثبت دریافت برای این پروژه">💳 دریافت</button>
+        </td>
       </tr>`).join('')
-    : `<tr><td colspan="5"><div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div></td></tr>`;
-  openModal(`📊 صورتحساب تجمیعی — ${escapeHtml(summary.name)}`, `
+    : `<tr><td colspan="6"><div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div></td></tr>`;
+  openModal(`📂 پروژه‌ها و صورتحساب تجمیعی — ${escapeHtml(summary.name)}`, `
     <div class="fam-sum-banner">
       <div><span>تعداد زیرحساب / پروژه</span><strong>${fa(summary.rows.length)} مورد</strong></div>
       <div><span>کل فروش / قرارداد</span><strong>${fmt(summary.totalAmount)} ${escapeHtml(summary.cur)}</strong></div>
@@ -5054,12 +5058,13 @@ async function openFamilySummaryStatement(familyId) {
     ${words}
     <div class="tbl-responsive fam-sum-table-wrap">
       <table>
-        <thead><tr><th>#</th><th>پروژه / زیرحساب</th><th>کل فروش</th><th>پرداخت‌شده</th><th>مانده</th></tr></thead>
+        <thead><tr><th>#</th><th>پروژه / زیرحساب</th><th>کل فروش</th><th>پرداخت‌شده</th><th>مانده</th><th>عملیات سریع</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>
   `, [
-    { label: '📋 کپی متن برای ارسال', cls: 'btn-primary', action: 'copyFamilySummaryStatement()' },
+    { label: '＋ پروژه جدید', cls: 'btn-primary', action: `openQuickNewFamilyProject(${Number(familyId)})` },
+    { label: '📋 کپی متن ارسال', cls: 'btn-ghost', action: 'copyFamilySummaryStatement()' },
     { label: '🖨 چاپ / PDF', cls: 'btn-ghost', action: 'printFamilySummaryStatement()' },
     { label: '📑 ریز تراکنش‌ها', cls: 'btn-ghost', action: `openFamilyTransactions(${Number(familyId)})` },
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
@@ -5147,14 +5152,15 @@ async function saveQuickNewFamilyProject(familyId, fromStudentId = 0) {
   FAMILIES = await window.api.families.getAll();
   allStudents = await window.api.students.getAll();
   closeModal();
-  showToast(`زیرحساب «${title}» به گروه اضافه شد ✓`, 'success');
+  showToast(`پروژه «${title}» ثبت شد ✓`, 'success');
   if (currentPage === 'payments' && _paymentsTab === 'families') {
     await renderFamilies(true, currentStudentAccountSearch());
   } else if (currentPage === 'families') {
     await renderFamilies(false, currentStudentAccountSearch());
-  } else if (fromStudentId) {
-    await openStudentDetail(Number(fromStudentId));
+  } else if (currentPage === 'students' && typeof renderStudents === 'function') {
+    await renderStudents(typeof currentStudentAccountSearch === 'function' ? currentStudentAccountSearch() : '');
   }
+  await openFamilySummaryStatement(targetFamId);
 }
 
 

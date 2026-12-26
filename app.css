@@ -10236,6 +10236,7 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .fam-sum-banner strong { font-size: .92rem; }
 .fam-sum-words { font-size: .78rem; color: var(--text2); margin-block-end: .6rem; padding-inline: .25rem; }
 .fam-sum-table-wrap { max-block-size: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.fam-sum-row-acts { display: flex; gap: .3rem; white-space: nowrap; }
 .stu-fam-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; margin-block-end: .4rem; }
 .stu-fam-head h3 { margin: 0; }
 .stu-fam-btns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
