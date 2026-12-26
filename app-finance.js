@@ -5051,6 +5051,25 @@ async function openFamilySummaryStatement(familyId) {
         </td>
       </tr>`).join('')
     : `<tr><td colspan="6"><div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div></td></tr>`;
+  const mobileCardsHtml = summary.rows.length
+    ? summary.rows.map(r => `<div class="fam-sum-mcard">
+        <div class="fam-sum-mcard-top">
+          <button type="button" class="btn-link" onclick="closeModal();openStudentDetail(${r.id})"><strong>${fa(r.idx)}. ${escapeHtml(r.label)}</strong></button>
+          <span>${balanceHtml(r.balance)}</span>
+        </div>
+        <div class="fam-sum-mcard-nums">
+          <span>فروش: <b>${fmt(r.total)}</b></span>
+          <span>پرداخت‌شده: <b style="color:var(--green)">${fmt(r.paid)}</b></span>
+        </div>
+        <div class="fam-sum-mcard-acts">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${r.id})">🛍 فروش</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openAddPayment(${r.id})">💳 دریافت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentTransactions(${r.id})" aria-label="صورتحساب">📑</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentModal(${r.id})" aria-label="ویرایش">✏️</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();deleteStudent(${r.id})" aria-label="حذف">🗑</button>
+        </div>
+      </div>`).join('')
+    : '<div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div>';
   openModal(`📂 پروژه‌ها و صورتحساب تجمیعی — ${escapeHtml(summary.name)}`, `
     <div class="fam-sum-banner">
       <div><span>تعداد زیرحساب / پروژه</span><strong>${fa(summary.rows.length)} مورد</strong></div>
@@ -5065,14 +5084,15 @@ async function openFamilySummaryStatement(familyId) {
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>
+    <div class="fam-sum-mcards">${mobileCardsHtml}</div>
   `, [
-    { label: '＋ پروژه جدید', cls: 'btn-primary', action: `openQuickNewFamilyProject(${Number(familyId)})` },
-    { label: '💬 ارسال به مشتری', cls: 'btn-ghost', action: 'sendFamilySummaryStatement()' },
-    { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyFamilySummaryStatement()' },
-    { label: '🖨 چاپ / PDF', cls: 'btn-ghost', action: 'printFamilySummaryStatement()' },
-    { label: '📑 ریز تراکنش‌ها', cls: 'btn-ghost', action: `openFamilyTransactions(${Number(familyId)})` },
-    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
-  ]);
+    { label: '＋ پروژه جدید', cls: 'btn-primary fam-sum-primary', action: `openQuickNewFamilyProject(${Number(familyId)})` },
+    { label: '💬 ارسال به مشتری', cls: 'btn-ghost fam-sum-sec', action: 'sendFamilySummaryStatement()' },
+    { label: '📋 کپی متن', cls: 'btn-ghost fam-sum-sec', action: 'copyFamilySummaryStatement()' },
+    { label: '🖨 چاپ / PDF', cls: 'btn-ghost fam-sum-sec', action: 'printFamilySummaryStatement()' },
+    { label: '📑 ریز تراکنش‌ها', cls: 'btn-ghost fam-sum-sec', action: `openFamilyTransactions(${Number(familyId)})` },
+    { label: 'بستن', cls: 'btn-ghost fam-sum-close', action: 'closeModal()' },
+  ], { overlayClass: 'fam-sum-modal' });
 }
 
 function sendFamilySummaryStatement() {

@@ -10237,6 +10237,25 @@ button.cheque-kpi-card:hover { border-color: var(--accent2); background: var(--b
 .fam-sum-words { font-size: .78rem; color: var(--text2); margin-block-end: .6rem; padding-inline: .25rem; }
 .fam-sum-table-wrap { max-block-size: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
 .fam-sum-row-acts { display: flex; gap: .3rem; white-space: nowrap; }
+.fam-sum-mcards { display: none; flex-direction: column; gap: .5rem; max-block-size: 46vh; overflow-y: auto; }
+.fam-sum-mcard { display: flex; flex-direction: column; gap: .4rem; padding: .65rem .75rem; border-radius: 10px; background: var(--bg2); border: 1px solid var(--border); }
+.fam-sum-mcard-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.fam-sum-mcard-top .btn-link { text-align: start; font-size: .86rem; }
+.fam-sum-mcard-nums { display: flex; flex-wrap: wrap; gap: .6rem; font-size: .75rem; color: var(--text2); }
+.fam-sum-mcard-acts { display: flex; flex-wrap: wrap; gap: .32rem; padding-block-start: .25rem; border-block-start: 1px solid var(--border); }
+.fam-sum-mcard-acts .btn { flex: 0 0 auto; padding-inline: .5rem; }
+@media (max-width: 640px) {
+  .fam-sum-banner { grid-template-columns: repeat(2, 1fr); gap: .45rem; padding: .55rem; }
+  .fam-sum-table-wrap { display: none; }
+  .fam-sum-mcards { display: flex; }
+  .fam-sum-modal .modal-actions { display: flex; flex-wrap: wrap; gap: .35rem; padding-block: .6rem .45rem; }
+  .fam-sum-modal .modal-actions .fam-sum-primary { flex: 1 0 100%; }
+  .fam-sum-modal .modal-actions .fam-sum-sec { flex: 1 1 44%; min-inline-size: 0; font-size: .78rem; padding-inline: .45rem; }
+  .fam-sum-modal .modal-actions .fam-sum-close { flex: 1 0 100%; padding-block: .22rem; min-block-size: 0; font-size: .78rem; }
+  .family-card-quick-btns { flex: 1 0 100%; }
+  .family-card-quick-btns .btn { flex: 1 1 0; justify-content: center; }
+  .stu-fam-empty-bar .btn { inline-size: 100%; justify-content: center; }
+}
 .stu-fam-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; margin-block-end: .4rem; }
 .stu-fam-head h3 { margin: 0; }
 .stu-fam-btns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
