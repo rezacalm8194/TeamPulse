@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tpa80a63c1d0';
+const TP_ASSET_V = 'tp5ba3e8de8f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp3ee5deb084','app-finance.js':'tp3fef15f73f','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp954d8568df','app-suppliers.js':'tp4215f84653','app-todos.js':'tp3bc77c9246','app.css':'tpd975d4b68f','i18n-en.js':'tpe97431f4d8','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -3523,6 +3523,30 @@ const TP_IDB_DATABASE_STORE = 'databases';
 let _tpIdbOpenPromise = null;
 const _tpIdbWriteTimers = new Map();
 const _tpIdbPendingSnapshots = new Map();
+const _tpIdbRetiredKeys = new Set();
+
+function _idbIsRecoverableConnectionError(error) {
+  const name = String(error?.name || '');
+  const msg = String(error?.message || '');
+  return (
+    name === 'InvalidStateError' ||
+    name === 'TransactionInactiveError' ||
+    name === 'AbortError' ||
+    /closing|closed|aborted|connection/i.test(msg)
+  );
+}
+
+function _idbIsQuotaError(error) {
+  const name = String(error?.name || '');
+  const msg = String(error?.message || '');
+  return name === 'QuotaExceededError' || /quota|disk full|storage/i.test(msg);
+}
+
+function _isLocalDatabaseMirrorRetired(key) {
+  const normalizedKey = String(key || DB_KEY);
+  if (typeof _tpIdbRetiredKeys !== 'undefined' && _tpIdbRetiredKeys.has(normalizedKey)) return true;
+  return !!_readIdbMigrationState(normalizedKey)?.retired;
+}
 
 function _openTeamPulseIndexedDB() {
   if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB is unavailable'));
@@ -3535,7 +3559,15 @@ function _openTeamPulseIndexedDB() {
         db.createObjectStore(TP_IDB_DATABASE_STORE, { keyPath: 'key' });
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => { _tpIdbOpenPromise = null; };
+      db.onversionchange = () => {
+        try { db.close(); } catch(e) {}
+        _tpIdbOpenPromise = null;
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
     request.onblocked = () => console.warn('[TeamPulse] IndexedDB upgrade is blocked by another open tab');
   }).catch(error => {
@@ -3545,18 +3577,28 @@ function _openTeamPulseIndexedDB() {
   return _tpIdbOpenPromise;
 }
 
+async function _runWithTeamPulseIndexedDB(run) {
+  try {
+    const db = await _openTeamPulseIndexedDB();
+    return await run(db);
+  } catch (error) {
+    if (!_idbIsRecoverableConnectionError(error)) throw error;
+    _tpIdbOpenPromise = null;
+    const db = await _openTeamPulseIndexedDB();
+    return await run(db);
+  }
+}
+
 async function _idbGetDatabaseSnapshot(key) {
-  const db = await _openTeamPulseIndexedDB();
-  return new Promise((resolve, reject) => {
+  return _runWithTeamPulseIndexedDB(db => new Promise((resolve, reject) => {
     const tx = db.transaction(TP_IDB_DATABASE_STORE, 'readonly');
     const request = tx.objectStore(TP_IDB_DATABASE_STORE).get(String(key));
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error || tx.error || new Error('IndexedDB read failed'));
-  });
+  }));
 }
 
 async function _idbPutDatabaseSnapshot(key, data, source = 'shadow-write') {
-  const db = await _openTeamPulseIndexedDB();
   const record = {
     key: String(key),
     data: data || {},
@@ -3565,7 +3607,7 @@ async function _idbPutDatabaseSnapshot(key, data, source = 'shadow-write') {
     source,
     schemaVersion: 1,
   };
-  return new Promise((resolve, reject) => {
+  return _runWithTeamPulseIndexedDB(db => new Promise((resolve, reject) => {
     const tx = db.transaction(TP_IDB_DATABASE_STORE, 'readwrite');
     // put() خودش همان لحظه از کل داده رونوشت می‌گیرد؛ رونوشت دوم گوشی ضعیف را نیم‌ثانیه قفل می‌کرد.
     try { tx.objectStore(TP_IDB_DATABASE_STORE).put(record); }
@@ -3573,17 +3615,45 @@ async function _idbPutDatabaseSnapshot(key, data, source = 'shadow-write') {
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
     tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
-  });
+  }));
 }
 
 async function _idbDeleteDatabaseSnapshot(key) {
-  const db = await _openTeamPulseIndexedDB();
-  return new Promise((resolve, reject) => {
+  return _runWithTeamPulseIndexedDB(db => new Promise((resolve, reject) => {
     const tx = db.transaction(TP_IDB_DATABASE_STORE, 'readwrite');
     tx.objectStore(TP_IDB_DATABASE_STORE).delete(String(key));
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => reject(tx.error || new Error('IndexedDB delete failed'));
-  });
+  }));
+}
+
+async function _releaseIndexedDBSpace(activeKey) {
+  const keepKey = String(activeKey || DB_KEY);
+  try {
+    return await _runWithTeamPulseIndexedDB(db => new Promise((resolve, reject) => {
+      const tx = db.transaction(TP_IDB_DATABASE_STORE, 'readwrite');
+      const store = tx.objectStore(TP_IDB_DATABASE_STORE);
+      const req = store.getAllKeys();
+      let removed = 0;
+      req.onsuccess = () => {
+        const keys = Array.isArray(req.result) ? req.result : [];
+        keys.forEach(k => {
+          const s = String(k || '');
+          if (!s || s === keepKey) return;
+          if (s.startsWith('tp_impersonate_') || s.includes(':quarantine:')) {
+            store.delete(k);
+            removed += 1;
+          }
+        });
+      };
+      req.onerror = () => reject(req.error || tx.error || new Error('IndexedDB key scan failed'));
+      tx.oncomplete = () => resolve(removed);
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB cleanup failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB cleanup aborted'));
+    }));
+  } catch (e) {
+    return 0;
+  }
 }
 
 function _queueIndexedDBSnapshot(key, data, source = 'shadow-write') {
@@ -3606,14 +3676,37 @@ async function _writePendingIndexedDBSnapshot(normalizedKey) {
     await _idbPutDatabaseSnapshot(normalizedKey, pending.data, pending.source);
     window._tpIndexedDBReady = true;
     return true;
-  } catch(error) {
-    window._tpIndexedDBReady = false;
-    if (!window._tpIndexedDBWarningShown) {
-      window._tpIndexedDBWarningShown = true;
-      console.warn('[TeamPulse] IndexedDB shadow write failed:', error.message);
+  } catch(firstError) {
+    let error = firstError;
+    let recovered = false;
+    try {
+      if (typeof _idbIsQuotaError === 'function' && _idbIsQuotaError(firstError) && typeof _releaseIndexedDBSpace === 'function') {
+        const freed = await _releaseIndexedDBSpace(normalizedKey);
+        if (freed > 0) {
+          await _idbPutDatabaseSnapshot(normalizedKey, pending.data, pending.source);
+          recovered = true;
+        }
+      } else if (typeof _idbIsRecoverableConnectionError === 'function' && _idbIsRecoverableConnectionError(firstError)) {
+        if (typeof _tpIdbOpenPromise !== 'undefined') _tpIdbOpenPromise = null;
+        await _idbPutDatabaseSnapshot(normalizedKey, pending.data, pending.source);
+        recovered = true;
+      }
+    } catch(retryError) {
+      error = retryError;
     }
+    if (recovered) {
+      window._tpIndexedDBReady = true;
+      return true;
+    }
+    window._tpIndexedDBReady = false;
+    window._tpIndexedDBWarningShown = true;
+    console.warn('[TeamPulse] IndexedDB write failed:', error?.name || 'Error', error?.message || error);
     // نسخه دیگری روی دستگاه نیست؛ کاربر باید بداند.
-    if (_readIdbMigrationState(normalizedKey)?.retired) _warnDeviceStorageFull();
+    if (typeof _isLocalDatabaseMirrorRetired === 'function'
+      ? _isLocalDatabaseMirrorRetired(normalizedKey)
+      : _readIdbMigrationState(normalizedKey)?.retired) {
+      _warnDeviceStorageFull(error);
+    }
     return false;
   }
 }
@@ -3627,29 +3720,44 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   window.addEventListener('pagehide', _flushIndexedDBSnapshots);
 }
 
-function _warnDeviceStorageFull() {
+function _warnDeviceStorageFull(error) {
+  const now = Date.now();
+  if (window._tpStorageWarnLastAt && now - window._tpStorageWarnLastAt < 30000) return;
+  window._tpStorageWarnLastAt = now;
+  if (error) console.warn('[TeamPulse] device storage warning:', error.name || 'Error', error.message || error);
   showToast('حافظه دستگاه ظرفیت کافی ندارد؛ داده در حال ارسال امن به سرور است. تا نمایش تأیید ذخیره صفحه را نبندید.', 'error');
 }
 
 // نسخه localStorage کنار می‌رود و از این به بعد فقط IndexedDB نگه می‌دارد؛ فقط بعد از نوشته شدن قطعی در آن.
 function _retireLocalDatabaseMirror(key) {
+  const normalizedKey = String(key || DB_KEY);
+  if (typeof _tpIdbRetiredKeys !== 'undefined') _tpIdbRetiredKeys.add(normalizedKey);
   try {
-    localStorage.removeItem(key);
-    const previous = _readIdbMigrationState(key) || {};
-    localStorage.setItem(_idbMigrationStateKey(key), JSON.stringify({ ...previous, retired: true, retiredAt: Date.now() }));
-  } catch(e) { /* بار بعد دوباره */ }
+    localStorage.removeItem(normalizedKey);
+    const previous = _readIdbMigrationState(normalizedKey) || {};
+    localStorage.setItem(_idbMigrationStateKey(normalizedKey), JSON.stringify({ ...previous, retired: true, retiredAt: Date.now() }));
+  } catch(e) {
+    if (typeof _releaseLocalStorageForPrimaryData === 'function' && _releaseLocalStorageForPrimaryData(normalizedKey)) {
+      try {
+        const previous = _readIdbMigrationState(normalizedKey) || {};
+        localStorage.setItem(_idbMigrationStateKey(normalizedKey), JSON.stringify({ ...previous, retired: true, retiredAt: Date.now() }));
+      } catch(e2) { /* _tpIdbRetiredKeys در همین نشست فعال است */ }
+    }
+  }
 }
 
 // داده در localStorage (حدود ۵ میلیون نویسه) جا نشد: همان لحظه به IndexedDB برود، نه اینکه کاربر هشدار ببیند.
 async function _moveDatabaseToIndexedDB(key) {
+  const normalizedKey = String(key || DB_KEY);
   const savedAt = Number(_db?._lastSaved || 0) || 0;
-  _tpIdbPendingSnapshots.set(String(key), { data: _db, source: 'local-storage-full' });
-  if (!await _writePendingIndexedDBSnapshot(String(key))) return false;
+  _tpIdbPendingSnapshots.set(normalizedKey, { data: _db, source: 'local-storage-full' });
+  if (!await _writePendingIndexedDBSnapshot(normalizedKey)) return false;
   try {
-    const record = await _idbGetDatabaseSnapshot(key);
-    if (!_isUsableDatabaseSnapshot(record?.data) || Number(record.data._lastSaved || 0) < savedAt) return false;
+    const record = await _idbGetDatabaseSnapshot(normalizedKey);
+    if (!_isUsableDatabaseSnapshot(record?.data)) return false;
+    if (savedAt > 0 && Number(_db?._lastSaved || 0) >= savedAt && Number(record.data._lastSaved || 0) < savedAt) return false;
   } catch(e) { return false; }
-  _retireLocalDatabaseMirror(key);
+  _retireLocalDatabaseMirror(normalizedKey);
   return true;
 }
 
@@ -3853,7 +3961,9 @@ function _persistDatabaseSnapshot(key, data) {
     try { localStorage.removeItem(key); } catch(e) {}
     return true;
   }
-  if (_readIdbMigrationState(key)?.retired) return true;
+  if (typeof _isLocalDatabaseMirrorRetired === 'function'
+    ? _isLocalDatabaseMirrorRetired(key)
+    : _readIdbMigrationState(key)?.retired) return true;
   localStorage.setItem(key, JSON.stringify(data));
   return true;
 }
