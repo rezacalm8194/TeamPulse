@@ -733,6 +733,15 @@ async function renderSessions(search = '') {
 
   if (search) {
     groupsSorted = groupsSorted.filter(g => _tpPersonNameMatches(g, search));
+  } else {
+    const stuById = new Map((allStudents || []).map(s => [Number(s.id), s]));
+    groupsSorted = groupsSorted.filter(g => {
+      if ((g.sessions || []).length > 0) return true;
+      const stu = stuById.get(Number(g.student_id));
+      if (!stu?.family_id) return true;
+      const isProjectSub = stu.customer_category === 'پروژه' || /^\([^)]+\)$/.test(String(stu.lname || '').trim());
+      return !isProjectSub;
+    });
   }
   // کارهای فهرست کارها برای نوار «امروز» هر ستون. اگر هنوز بار نشده‌اند،
   // فیلتر «امروز» منتظر می‌ماند؛ بقیه حالت‌ها اول بُرد را نشان می‌دهند و بعد تازه می‌شوند.

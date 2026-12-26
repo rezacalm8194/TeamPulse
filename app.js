@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpba052a972f';
+const TP_ASSET_V = 'tpc9d97763a9';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tp4a4e7d1418','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp7a4748cf06','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp38863a5320','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpbe91daef31','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tpf585fec2b2','app-finance.js':'tpa266f4afcf','app-guide.js':'tp0bf02e35a6','app-ltr.css':'tp8f524c2a9e','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp4215f84653','app-todos.js':'tpc07bf36db9','app.css':'tp38863a5320','i18n-en.js':'tp7b5da23cec','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -66,7 +66,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
   'undoLastCatalogBulkUpdate', 'dismissCatalogBulkUndo', 'openServicePriceHistory', 'openPriceListShareModal',
   'openAddReminder', 'savePurchaseFromReminder', 'savePurchaseFromSale', 'openRenewalPriceIncrease', 'openNewFamily', 'openStudentTransactions',
-  'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
+  'openFamilySummaryStatement', 'copyFamilySummaryStatement', 'sendFamilySummaryStatement', 'printFamilySummaryStatement', 'openQuickNewFamilyProject', 'saveQuickNewFamilyProject',
   '_partyTxDocumentHtml', '_partyTxFilename', 'setPartyTxPeriod', 'applyPartyTxCustomPeriod',
   'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport', 'dismissMigrationUndo'
 ].forEach(name => _tpLazyFor('app-finance.js', name));
@@ -15395,7 +15395,7 @@ function studentAccountRowMenuHtml(s, menuId, accountBalanceView = false, canAdd
                 <div class="row-menu-item" onclick="openStudentTransactions(${s.id})">📑 صورتحساب</div>
                 <div class="row-menu-item" onclick="openAddPayment(${s.id})">💳 ثبت دریافت</div>
                 ${accountBalanceView ? `<div class="row-menu-item" onclick="openNewPurchase(${s.id})">🛍 خرید</div>` : ''}
-                ${s.family_id ? `<div class="row-menu-item" onclick="_tpStopEvt(event);openFamilySummaryStatement(${Number(s.family_id)})">📂 پروژه‌ها و صورتحساب تجمیعی</div><div class="row-menu-item" onclick="_tpStopEvt(event);openQuickNewFamilyProject(${Number(s.family_id)},${Number(s.id)})">＋ افزودن پروژه جدید</div>` : `<div class="row-menu-item" onclick="_tpStopEvt(event);openQuickNewFamilyProject(0,${Number(s.id)})">📂 + پروژه / زیرحساب</div>`}
+                ${s.family_id ? `<div class="row-menu-item" onclick="_tpStopEvt(event);openFamilySummaryStatement(${Number(s.family_id)})">📂 پروژه‌ها و صورتحساب تجمیعی</div>` : `<div class="row-menu-item" onclick="_tpStopEvt(event);openQuickNewFamilyProject(0,${Number(s.id)})">📂 + پروژه / زیرحساب</div>`}
                 ${_customerInvoiceMenuItemHtml(s)}
                 <div class="row-menu-item" onclick="openStudentModal(${s.id})">✏️ ویرایش</div>
                 <div class="row-menu-divider"></div>
@@ -29059,7 +29059,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {

@@ -5038,13 +5038,16 @@ async function openFamilySummaryStatement(familyId) {
   const rowsHtml = summary.rows.length
     ? summary.rows.map(r => `<tr>
         <td>${fa(r.idx)}</td>
-        <td><strong>${escapeHtml(r.label)}</strong></td>
+        <td><button type="button" class="btn-link" onclick="closeModal();openStudentDetail(${r.id})"><strong>${escapeHtml(r.label)}</strong></button></td>
         <td>${fmt(r.total)}</td>
         <td style="color:var(--green)">${fmt(r.paid)}</td>
         <td>${balanceHtml(r.balance)}</td>
         <td class="fam-sum-row-acts">
           <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openNewPurchase(${r.id})" title="ثبت فروش برای این پروژه">🛍 فروش</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openAddPayment(${r.id})" title="ثبت دریافت برای این پروژه">💳 دریافت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentTransactions(${r.id})" title="صورتحساب این پروژه" aria-label="صورتحساب">📑</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();openStudentModal(${r.id})" title="ویرایش نام یا مشخصات" aria-label="ویرایش">✏️</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();deleteStudent(${r.id})" title="حذف این زیرحساب" aria-label="حذف">🗑</button>
         </td>
       </tr>`).join('')
     : `<tr><td colspan="6"><div class="empty">هنوز پروژه یا زیرحسابی ثبت نشده است.</div></td></tr>`;
@@ -5064,11 +5067,27 @@ async function openFamilySummaryStatement(familyId) {
     </div>
   `, [
     { label: '＋ پروژه جدید', cls: 'btn-primary', action: `openQuickNewFamilyProject(${Number(familyId)})` },
-    { label: '📋 کپی متن ارسال', cls: 'btn-ghost', action: 'copyFamilySummaryStatement()' },
+    { label: '💬 ارسال به مشتری', cls: 'btn-ghost', action: 'sendFamilySummaryStatement()' },
+    { label: '📋 کپی متن', cls: 'btn-ghost', action: 'copyFamilySummaryStatement()' },
     { label: '🖨 چاپ / PDF', cls: 'btn-ghost', action: 'printFamilySummaryStatement()' },
     { label: '📑 ریز تراکنش‌ها', cls: 'btn-ghost', action: `openFamilyTransactions(${Number(familyId)})` },
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+}
+
+function sendFamilySummaryStatement() {
+  if (!_familySummaryState) return;
+  const text = _familySummaryPlainText(_familySummaryState);
+  const memberIds = (_familySummaryState.rows || []).map(r => Number(r.id));
+  const pool = [...(allStudents || []), ...((_db && _db.students) || [])];
+  const withPhone = memberIds.map(id => pool.find(s => Number(s.id) === id)).find(s => s && String(s.phone || '').trim());
+  const targetId = Number(withPhone?.id || memberIds[0] || 0);
+  if (targetId && typeof openCustomerMessageModal === 'function') {
+    closeModal();
+    openCustomerMessageModal(targetId, '', text);
+  } else {
+    void copyFamilySummaryStatement();
+  }
 }
 
 async function copyFamilySummaryStatement() {
@@ -5141,7 +5160,7 @@ async function saveQuickNewFamilyProject(familyId, fromStudentId = 0) {
     lname: famName ? `(${title})` : '',
     phone,
     date: formatJalali(...todayJalali()),
-    customer_category: 'شخصی',
+    customer_category: 'پروژه',
     referral_source: 'متفرقه',
     packages: [],
   });
