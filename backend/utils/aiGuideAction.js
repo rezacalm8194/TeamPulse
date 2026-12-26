@@ -16,6 +16,7 @@ const ACTIONS = {
   record_sale: { fields: { customer_name: 'quote', item_name: 'quote', total_amount: 'money', initial_payment: 'money', date_jalali: 'quote', due_date: 'quote', note: 'text' }, required: ['customer_name', 'item_name', 'total_amount'] },
   record_expense: { fields: { title: 'text', amount: 'money', category: 'category', date_jalali: 'quote', method: EXPENSE_METHODS }, required: ['title', 'amount'] },
   create_todo: { fields: { title: 'text', date_jalali: 'quote', time: 'quote', customer_name: 'quote', note: 'text' }, required: ['title'] },
+  complete_todo: { fields: { title: 'text', customer_name: 'quote', date_jalali: 'quote' }, required: [] },
   create_session: { fields: { customer_name: 'quote', date_jalali: 'quote', title: 'text', note: 'text' }, required: ['customer_name', 'note'] },
   record_cheque: { fields: { direction: ['incoming', 'outgoing'], party_name: 'quote', amount: 'money', due_date: 'quote', bank: 'quote', sayad_id: 'sayad', note: 'text' }, required: ['party_name', 'amount', 'due_date'] },
   create_invoice: { fields: { customer_name: 'quote', items: 'items', date_jalali: 'quote', due_date: 'quote', discount: 'discount', note: 'text' }, required: ['customer_name', 'items'] },
@@ -32,6 +33,7 @@ function actionPrompt(categories) {
     `- فروش یک کالا یا خدمت به مشتری: ${shape('record_sale')}`,
     `- پولی که کاربر برای کسب‌وکار خرج کرده: ${shape('record_expense')}`,
     `- کار، قرار، تماس، یادآوری یا جلسه‌ای که قرار است انجام شود: ${shape('create_todo')}`,
+    `- تیک زدن یا انجام‌شده کردن یک کار یا جلسه که از قبل در فهرست کارهاست (مثل «تیک جلسه امروز مهدی را بزن» یا «کار فلانی انجام شد»): ${shape('complete_todo')}`,
     `- گزارش جلسه یا گفتگویی که با مشتری انجام شده: ${shape('create_session')}`,
     `- چکی که گرفته یا داده: ${shape('record_cheque')}`,
     `- فاکتور، یا فروش بیش از یک کالا به یک مشتری: ${shape('create_invoice')}`,
@@ -170,6 +172,7 @@ function parseActionReply(reply, text, { currency: main = 'تومان', categori
   }
   if (data.action === 'record_expense' && !fields.title) fields.title = clean(text, 200) || null;
   if (data.action === 'create_todo' && !fields.title) fields.title = clean(text, 200) || null;
+  if (data.action === 'complete_todo' && !fields.title && !fields.customer_name && !fields.date_jalali) fields.title = clean(text, 200) || null;
   if (data.more === true) issues.add('more_than_one');
   if (/\[(?:شماره|ایمیل)\]/.test(text)) issues.add('masked');
   return {
