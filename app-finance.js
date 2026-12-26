@@ -629,6 +629,13 @@ function eligibleChequeHandoffs(payments, expenses, amount, daysUntil) {
 }
 
 function renderChequeQueueResults(value = chequeQueueSearch, filter = chequeQueueFilter) {
+  if (typeof window !== 'undefined' && window._tpPendingChequeSearch) {
+    value = String(window._tpPendingChequeSearch);
+    filter = 'all';
+    window._tpPendingChequeSearch = '';
+    const inp = document.getElementById('cheque-queue-search');
+    if (inp) inp.value = value;
+  }
   const target = document.getElementById('cheque-queue-results');
   if (!target) return;
   const scroll = target.querySelector('.cheque-month-cards')?.scrollLeft || 0;
