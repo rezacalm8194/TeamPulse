@@ -616,6 +616,45 @@ async function tpGuideAsk(again) {
   tpGuideQuery('');
   if (input) input.value = '';
   _tpGuidePaintChat(true);
+  // تشخیص محلی پیامک بانکی (بدون ارسال به هوش مصنوعی و بدون خروج اطلاعات حساب)
+  if (/(?:مانده|موجودی|بانک\s+\S+|حساب[:\s\d۰-۹]|پایا|ساتنا|شبا|شماره\s*پیگیری|کارت\s*[:\d۰-۹])/.test(q) && /[\d۰-۹]{4,}/.test(q)) {
+    try {
+      await _tpEnsureChunk('app-banksms.js');
+      if (typeof parseBankSms === 'function') {
+        const sms = parseBankSms(q, _todayJalali());
+        if (sms.secret) {
+          turn.state = 'info';
+          turn.a = 'این پیامک شامل رمز یا کد تأیید است؛ برای امنیت پردازش و به هیچ سرویسی فرستاده نشد.';
+          _tpGuidePaintChat(true);
+          return;
+        }
+        if (sms.ok && (sms.kind === 'in' || sms.kind === 'out')) {
+          const tomanVal = _bankSmsToman(sms.amounts[0].value, sms.unit);
+          const actionType = sms.kind === 'in' ? 'record_payment' : 'record_expense';
+          const bankNote = [sms.bank ? `بانک ${sms.bank}` : '', sms.accountTail ? `حساب …${sms.accountTail}` : '', sms.transfer ? 'انتقال بانکی' : ''].filter(Boolean).join(' · ');
+          const smsBody = {
+            kind: 'action',
+            action: actionType,
+            currency: _mainCurrency(),
+            issues: sms.unit === 'rial' ? ['rial_converted'] : [],
+            fields: actionType === 'record_payment'
+              ? { customer_name: null, amount: tomanVal, date_jalali: sms.date || null, method: 'کارت‌به‌کارت', note: bankNote || 'پیامک بانکی' }
+              : { title: bankNote ? `برداشت ${bankNote}` : 'برداشت بانکی', amount: tomanVal, category: null, date_jalali: sms.date || null, method: 'کارت' },
+          };
+          turn.a = _tpActBlock(actionType, smsBody.fields);
+          turn.state = 'info';
+          if (!turn.a) {
+            await _tpActPrepare(turn, smsBody);
+            turn.act.notes.unshift('از روی پیامک بانکی روی همین دستگاه خوانده شد (بدون ارسال به هوش مصنوعی).');
+            turn.state = 'action';
+            turn.a = `فرم ${_tpGuideText(TP_ACTIONS[actionType].name)} از پیامک بانکی آماده شد.`;
+          }
+          _tpGuidePaintChat(true);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
   const allowed = _tpGuideTopics();
   let res = null, body = null;
   try {
@@ -636,6 +675,26 @@ async function tpGuideAsk(again) {
       turn.state = 'query';
       // خود جواب (turn.local) فقط با صدای داخلی دستگاه خوانده می‌شود؛ این جمله بی‌عدد و بی‌نام برای سرویس بیرونی است.
       turn.a = turn.query.view ? 'جواب آماده است و روی صفحه می‌بینی.' : turn.query.error ? 'اطلاعات کامل نرسید؛ دوباره امتحان کن.' : 'نام را روی کارت انتخاب کن تا حسابش را نشان بدهم.';
+    }
+  } else if (res?.ok && body?.kind === 'actions' && Array.isArray(body.actions) && body.actions.length) {
+    const items = body.actions.slice(0, 3);
+    for (let k = 0; k < items.length; k++) {
+      const item = items[k];
+      const targetTurn = k === 0 ? turn : { q: '', a: '', topics: [], state: 'info' };
+      if (k > 0) turns.push(targetTurn);
+      targetTurn.a = _tpActBlock(item.action, item.fields);
+      targetTurn.state = 'info';
+      if (!targetTurn.a) {
+        try {
+          await _tpActPrepare(targetTurn, item);
+          targetTurn.state = 'action';
+          targetTurn.a = `فرم ${_tpGuideText(TP_ACTIONS[item.action].name)} آماده است.`;
+        } catch (error) {
+          console.warn('guide multi-action', error);
+          targetTurn.state = 'error';
+          targetTurn.error = 'کارت آماده نشد؛ اتصال اینترنت را بررسی کن.';
+        }
+      }
     }
   } else if (res?.ok && body?.kind === 'action') {
     turn.a = _tpActBlock(body.action, body.fields);
@@ -684,7 +743,7 @@ function _tpGuidePaintChat(scroll) {
       : `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideOpen('${topic.id}')">📖 ${_tpGuideText(topic.title)}</button>`)).join('');
     const speak = turn.state === 'ok' && _tpGuideCanSpeak() ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideSpeak(${i})">${_tpGuidePlaying?.turn !== turn ? '🔊 بخوان' : _tpGuidePlaying.state === 'load' ? '⏳ آماده کردن صدا…' : '⏹ قطع صدا'}</button>` : '';
     const retry = turn.state === 'error' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="tpGuideRetry()">دوباره بپرس</button>` : '';
-    return `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>
+    return `${turn.q ? `<div class="tp-guide-q">${escapeHtml(turn.q)}</div>` : ''}
       <div class="tp-guide-a${turn.state === 'action' || turn.state === 'query' ? ' is-act' : ''}">${text}${buttons || speak || retry ? `<div class="tp-guide-acts">${buttons}${speak}${retry}</div>` : ''}</div>`;
   }).join('') + (turns.length ? '<button type="button" class="tp-guide-clear" onclick="tpGuideClear()">پاک کردن گفتگو</button>' : '');
   // کادر سؤال پایین صفحه بماند تا آخرین جواب درست بالای آن دیده شود.

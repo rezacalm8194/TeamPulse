@@ -314,3 +314,21 @@ test('Persian phonetic matching resolves common voice-to-text spelling variants'
   assert.equal(m2.status, 'one');
   assert.equal(m2.rows[0].id, 2);
 });
+
+test('multi-action reply parses up to 3 independent actions in one turn', () => {
+  const parsed = parseActionReply(
+    JSON.stringify({
+      actions: [
+        { action: 'record_payment', fields: { customer_name: 'مریم', amount: '۵ میلیون تومان', date_jalali: null, method: null, note: null } },
+        { action: 'record_expense', fields: { title: 'اینترنت', amount: '۲ میلیون تومان', category: null, date_jalali: null, method: null } },
+      ],
+    }),
+    'مریم ۵ میلیون تومان واریز کرد و ۲ میلیون تومان هزینه اینترنت دادیم',
+  );
+  assert.equal(parsed.kind, 'actions');
+  assert.equal(parsed.actions.length, 2);
+  assert.equal(parsed.actions[0].action, 'record_payment');
+  assert.equal(parsed.actions[0].fields.amount, 5000000);
+  assert.equal(parsed.actions[1].action, 'record_expense');
+  assert.equal(parsed.actions[1].fields.amount, 2000000);
+});
