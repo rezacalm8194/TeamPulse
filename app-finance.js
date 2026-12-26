@@ -1513,15 +1513,6 @@ async function saveServiceProductKind(id, kind) {
   }
 }
 
-function _smartSkuPrefix(itemKind, customPrefix) {
-  const custom = String(customPrefix || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if (custom) return custom;
-  const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(itemKind) : String(itemKind || '').trim().toLowerCase();
-  if (k === 'service') return 'SRV';
-  if (k === 'product') return 'PRD';
-  return 'ITM';
-}
-
 function _findDuplicateSkuItem(sku, excludeId, list) {
   const norm = (typeof _pkgTypeSku === 'function' ? _pkgTypeSku(sku) : String(sku || '').trim().slice(0, 40)).toUpperCase();
   if (!norm) return null;
@@ -1533,45 +1524,17 @@ function _findDuplicateSkuItem(sku, excludeId, list) {
   }) || null;
 }
 
-function _generateNextSmartSku(itemKind, list, customPrefix, reservedSet) {
-  const prefix = _smartSkuPrefix(itemKind, customPrefix);
-  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
-  const taken = new Set();
-  let maxNum = 0;
-  const re = new RegExp(`^${prefix}-(\\d+)$`, 'i');
-  const collect = (raw) => {
-    const s = String(raw || '').trim().toUpperCase();
-    if (!s) return;
-    taken.add(s);
-    const m = s.match(re);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (Number.isFinite(n) && n > maxNum) maxNum = n;
-    }
-  };
-  arr.forEach(pt => collect(pt && pt.sku));
-  if (reservedSet && typeof reservedSet.forEach === 'function') reservedSet.forEach(collect);
-  let next = maxNum + 1;
-  let candidate = `${prefix}-${String(next).padStart(3, '0')}`;
-  while (taken.has(candidate)) {
-    next++;
-    candidate = `${prefix}-${String(next).padStart(3, '0')}`;
-  }
-  return candidate;
-}
-
-function _buildBulkSmartSkuPlan(list, { mode = 'by_kind', customPrefix = '' } = {}) {
-  const arr = Array.isArray(list) ? list : (typeof PKG_TYPES !== 'undefined' && Array.isArray(PKG_TYPES) ? PKG_TYPES : []);
-  const reserved = new Set();
+// برنامه کدگذاری موارد بدون کد. به مورد کددار دست نمی‌زند و از شماره‌های گرفته‌شده می‌گذرد.
+function _planMissingSkus(types, { scope = 'all', ids = null, prefix = '', start = 1001, width = 0 } = {}) {
+  const taken = new Set((types || []).map(pt => _skuKey(_normalizeCatalogSku(pt?.sku))).filter(Boolean));
   const plan = [];
-  const pfx = mode === 'custom' ? customPrefix : '';
-  for (const pt of arr) {
-    if (!pt) continue;
-    const existing = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
-    if (existing) continue;
-    const sku = _generateNextSmartSku(pt.item_kind, arr, pfx, reserved);
-    reserved.add(sku);
-    plan.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
+  let n = start;
+  for (const pt of types || []) {
+    if (!pt || _normalizeCatalogSku(pt.sku) || (ids && !ids.has(String(pt.id))) || (scope === 'product' && pt.item_kind !== 'product')) continue;
+    let sku;
+    do { sku = prefix + String(n++).padStart(width, '0'); } while (taken.has(_skuKey(sku)));
+    taken.add(_skuKey(sku));
+    plan.push({ id: pt.id, label: pt.label, sku });
   }
   return plan;
 }
@@ -1638,125 +1601,81 @@ async function generateSmartSkuForCatalogItem(id) {
 
 let _bulkSkuOnlyIds = null;
 
-function _bulkSkuTargetList() {
-  const all = Array.isArray(PKG_TYPES) ? PKG_TYPES : [];
-  if (!_bulkSkuOnlyIds || !_bulkSkuOnlyIds.size) return all;
-  return all.filter(pt => pt && _bulkSkuOnlyIds.has(String(pt.id)));
+function _readBulkSkuOptions() {
+  const val = id => document.getElementById(id)?.value || '';
+  const digits = _normalizeCatalogSku(val('sku-gen-start'));
+  return {
+    scope: document.querySelector('input[name="sku-gen-scope"]:checked')?.value || 'all',
+    ids: _bulkSkuOnlyIds,
+    prefix: _normalizeCatalogSku(val('sku-gen-prefix')),
+    start: /^\d{1,11}$/.test(digits) ? Number(digits) : null,
+    width: Number(val('sku-gen-width')) || 0,
+  };
 }
 
 function _renderBulkAutoSkuPreview() {
-  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
-  const customWrap = document.getElementById('sku-gen-custom-wrap');
-  const customInput = document.getElementById('sku-gen-custom-prefix');
-  if (customWrap) customWrap.hidden = mode !== 'custom';
-  const customPrefix = mode === 'custom' ? (customInput?.value || '') : '';
-  const targets = _bulkSkuTargetList();
-  const existingPool = (PKG_TYPES || []).filter(pt => pt && !targets.includes(pt));
-  const reserved = new Set();
-  existingPool.forEach(pt => { const s = String(pt.sku || '').trim().toUpperCase(); if (s) reserved.add(s); });
-  const plan = _buildBulkSmartSkuPlan(targets, { mode, customPrefix }).map(r => r);
-  // Ensure global uniqueness against the full catalog when scoped to selected IDs
-  const scopedPlan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
-    ? (() => {
-        const res = new Set();
-        const pfx = mode === 'custom' ? customPrefix : '';
-        const out = [];
-        for (const pt of targets) {
-          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
-          if (ex) continue;
-          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
-          res.add(sku);
-          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
-        }
-        return out;
-      })()
-    : plan;
   const box = document.getElementById('sku-gen-preview');
   if (!box) return;
-  if (!scopedPlan.length) {
-    box.innerHTML = '<div class="empty" style="padding:14px">همه موارد این بخش از قبل کد دارند ✓</div>';
-    return;
-  }
-  const shown = scopedPlan.slice(0, 14);
-  const more = scopedPlan.length - shown.length;
-  box.innerHTML = `<div class="sku-preview-list">${shown.map(r => `
+  const opts = _readBulkSkuOptions();
+  const plan = opts.start == null ? [] : _planMissingSkus(PKG_TYPES, opts);
+  const btn = document.querySelector('#modal-overlay .modal-actions .btn-primary');
+  if (btn) { btn.disabled = !plan.length; btn.textContent = plan.length ? `ثبت کد برای ${fa(plan.length)} مورد` : 'ثبت کد'; }
+  if (opts.start == null) { box.innerHTML = '<div class="import-check is-bad">شماره شروع باید فقط عدد باشد (حداکثر ۱۱ رقم).</div>'; return; }
+  if (!plan.length) { box.innerHTML = '<div class="import-check">در این انتخاب مورد بدون کدی نیست.</div>'; return; }
+  const more = plan.length - 5;
+  box.innerHTML = `<div class="sku-preview-list">${plan.slice(0, 5).map(r => `
     <div class="sku-preview-row">
       <span class="sku-preview-name">${escapeHtml(r.label)}</span>
       <code class="sku-preview-code" dir="ltr">${escapeHtml(r.sku)}</code>
-    </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر…</div>` : ''}</div>`;
+    </div>`).join('')}${more > 0 ? `<div class="sku-preview-more">و ${fa(more)} مورد دیگر، تا <bdi>${escapeHtml(plan.at(-1).sku)}</bdi></div>` : ''}</div>`;
 }
 
 async function openBulkAutoSkuModal(selectedIds) {
   PKG_TYPES = await window.api.packageTypes.getAll();
   const idArr = Array.isArray(selectedIds) ? selectedIds : (selectedIds instanceof Set ? [...selectedIds] : []);
   _bulkSkuOnlyIds = idArr.length ? new Set(idArr.map(String)) : null;
-  const targets = _bulkSkuTargetList();
-  const missing = targets.filter(pt => !(typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim()));
-  if (!missing.length) {
+  const missing = _planMissingSkus(PKG_TYPES, { ids: _bulkSkuOnlyIds }).length;
+  if (!missing) {
     showToast(_bulkSkuOnlyIds ? 'همه موارد انتخاب‌شده از قبل کد دارند ✓' : 'همه کالاها و خدمات از قبل کد دارند ✓', 'info');
     return;
   }
-  const scopeNote = _bulkSkuOnlyIds ? `از میان ${fa(targets.length)} مورد انتخاب‌شده، ` : '';
-  openModal('🏷 کدگذاری هوشمند موارد بدون کد', `
-    <p class="service-price-hint" style="margin-block-end:10px">
-      ${scopeNote}برای <strong>${fa(missing.length)} مورد بدون کد</strong>، کد یکتا و ترتیبی ساخته می‌شود. کدهایی که قبلاً دستی ثبت کرده‌اید دست‌نخورده می‌مانند.
-    </p>
-    <div class="sku-mode-group">
-      <label class="svc-upd-chip">
-        <input type="radio" name="sku-gen-mode" value="by_kind" checked onchange="_renderBulkAutoSkuPreview()">
-        <span>بر اساس نوع (<code dir="ltr">SRV-001</code> خدمت، <code dir="ltr">PRD-001</code> کالا، <code dir="ltr">ITM-001</code> عمومی)</span>
-      </label>
-      <label class="svc-upd-chip">
-        <input type="radio" name="sku-gen-mode" value="custom" onchange="_renderBulkAutoSkuPreview()">
-        <span>پیشوند دلخواه یکسان</span>
-      </label>
+  const products = _planMissingSkus(PKG_TYPES, { ids: _bulkSkuOnlyIds, scope: 'product' }).length;
+  const onlyProducts = products > 0 && !_bulkSkuOnlyIds;
+  const [, prefix, digits] = _suggestNextCatalogSku(PKG_TYPES, { kind: onlyProducts ? 'product' : '' }).match(/^(.*?)(\d+)$/);
+  const width = digits[0] === '0' ? digits.length : 0;
+  const widths = [...new Set([0, 3, 4, 5, 6, width])].sort((a, b) => a - b);
+  openModal('🔢 کدگذاری کالاهای بدون کد', `
+    <p class="service-price-hint" style="margin-block-end:10px">کدهای قبلی عوض نمی‌شوند. شماره‌ها ادامه کدهای فعلی خودت است.</p>
+    <div class="sku-mode-group" role="radiogroup" aria-label="برای چه مواردی">
+      <label class="svc-upd-chip"><input type="radio" name="sku-gen-scope" value="product"${onlyProducts ? ' checked' : ''}${products ? '' : ' disabled'} onchange="_renderBulkAutoSkuPreview()"><span>فقط کالاها (${fa(products)} بدون کد)</span></label>
+      <label class="svc-upd-chip"><input type="radio" name="sku-gen-scope" value="all"${onlyProducts ? '' : ' checked'} onchange="_renderBulkAutoSkuPreview()"><span>کالاها و خدمات (${fa(missing)} بدون کد)</span></label>
     </div>
-    <div id="sku-gen-custom-wrap" hidden style="margin-block:8px">
-      <input class="form-input" id="sku-gen-custom-prefix" dir="ltr" maxlength="6" placeholder="مثلاً: TP یا KALA (فقط حروف انگلیسی و عدد)" oninput="_renderBulkAutoSkuPreview()">
+    <div class="sku-gen-fields">
+      <label>پیشوند (اختیاری)<input class="form-input" id="sku-gen-prefix" dir="ltr" maxlength="20" placeholder="K-" value="${escapeHtml(prefix)}" oninput="_renderBulkAutoSkuPreview()"></label>
+      <label>شماره شروع<input class="form-input" id="sku-gen-start" dir="ltr" inputmode="numeric" maxlength="11" value="${Number(digits)}" oninput="_renderBulkAutoSkuPreview()"></label>
+      <label>صفر اول<select class="form-select" id="sku-gen-width" onchange="_renderBulkAutoSkuPreview()">${widths.map(w => `<option value="${w}"${w === width ? ' selected' : ''}>${w ? `${fa(w)} رقمی` : 'بدون صفر'}</option>`).join('')}</select></label>
     </div>
-    <div id="sku-gen-preview" style="margin-block-start:10px"></div>
+    <div id="sku-gen-preview" aria-live="polite"></div>
   `, [
-    { label: `ثبت کد برای ${fa(missing.length)} مورد`, cls: 'btn-primary', action: 'applyBulkAutoSku()' },
+    { label: 'ثبت کد', cls: 'btn-primary', action: 'applyBulkAutoSku()' },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
   _renderBulkAutoSkuPreview();
 }
 
 async function applyBulkAutoSku() {
-  const mode = document.querySelector('input[name="sku-gen-mode"]:checked')?.value || 'by_kind';
-  const rawCustom = mode === 'custom' ? (document.getElementById('sku-gen-custom-prefix')?.value || '') : '';
-  const customPrefix = String(rawCustom).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-  if (mode === 'custom' && !customPrefix) {
-    showToast('یک پیشوند انگلیسی (مثلاً TP) وارد کنید', 'error');
-    return;
-  }
-  const targets = _bulkSkuTargetList();
-  const plan = (_bulkSkuOnlyIds && _bulkSkuOnlyIds.size)
-    ? (() => {
-        const res = new Set();
-        const pfx = mode === 'custom' ? customPrefix : '';
-        const out = [];
-        for (const pt of targets) {
-          const ex = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(pt.sku) : String(pt.sku || '').trim();
-          if (ex) continue;
-          const sku = _generateNextSmartSku(pt.item_kind, PKG_TYPES, pfx, res);
-          res.add(sku);
-          out.push({ id: pt.id, label: pt.label, item_kind: pt.item_kind || '', sku });
-        }
-        return out;
-      })()
-    : _buildBulkSmartSkuPlan(PKG_TYPES, { mode, customPrefix });
-  if (!plan.length) {
-    closeModal();
-    return;
-  }
-  for (const row of plan) {
-    await window.api.packageTypes.update({ id: row.id, sku: row.sku });
-  }
+  const opts = _readBulkSkuOptions();
+  if (opts.start == null) { showToast('شماره شروع باید فقط عدد باشد', 'error'); return; }
+  // فهرست تازه: شاید در این فاصله از دستگاه دیگری کدی ثبت شده باشد.
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const plan = _planMissingSkus(PKG_TYPES, opts);
+  if (!plan.length) { closeModal(); return; }
+  const res = await window.api.packageTypes.assignMissingSkus({ items: plan });
+  try { await _syncToServer(); } catch (e) { /* در صف ارسال می‌ماند */ }
   PKG_TYPES = await window.api.packageTypes.getAll();
   _bulkSkuOnlyIds = null;
   closeModal();
-  showToast(`کد هوشمند برای ${fa(plan.length)} مورد ثبت شد ✓`, 'success');
+  showToast(`برای ${fa(res?.updated || 0)} مورد کد ثبت شد ✓`, 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     await renderSuppliers(typeof currentSuppliersSearch === 'function' ? currentSuppliersSearch() : '');
   }
@@ -1999,7 +1918,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     if (dedupeKey) seen.add(dedupeKey);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
-      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, category, stock, min_stock, buy_price,
+      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, fileSku: sku, category, stock, min_stock, buy_price,
       status, priceWarn, matchedBy, barcode: !!rawBarcode, key: dedupeKey, nameKey,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
@@ -2064,7 +1983,7 @@ function _importNamesAlike(a, b) {
 function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
   const byId = new Map((types || []).map(t => [String(t.id), t]));
   const foreign = id => _importSourceOf(byId.get(String(id))?.import_batch) !== slot;
-  const bySku = new Map((types || []).filter(t => t?.sku).map(t => [String(t.sku).toLowerCase(), t]));
+  const bySku = new Map((types || []).filter(t => t?.sku).map(t => [_pkgTypeSku(t.sku).toLowerCase(), t]));
   const names = new Set((types || []).map(t => _serviceMergeKey(t.label)));
   const seen = new Set();
   const link = (r, ex, how) => Object.assign(r, { status: 'exists', matchedBy: how, existingId: ex.id, existingLabel: ex.label || '', existingPrice: _pkgTypePrice(ex.price),
@@ -2089,6 +2008,41 @@ function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
     seen.add(r.key);
   }
   return rows;
+}
+
+// کد تکراری داخل فایل، و کدی که در تیم‌پالس مال کالایی با نام دیگر است. فقط گزارش می‌دهد؛ چیزی را عوض نمی‌کند.
+function _svcImportSkuConflicts(rows, types) {
+  const live = (rows || []).filter(r => r.status !== 'invalid' && r.fileSku);
+  const groups = new Map();
+  live.forEach(r => { const k = _skuKey(r.fileSku); if (groups.has(k)) groups.get(k).push(r); else groups.set(k, [r]); });
+  const inFile = [...groups.values()].filter(list => list.length > 1).map(list => ({
+    sku: list[0].fileSku, rows: list.map(r => ({ row: r.row, label: r.label })),
+    sameName: new Set(list.map(r => r.nameKey).filter(Boolean)).size < 2,
+    kept: list.filter(r => r.status !== 'dup').map(r => r.label),
+  }));
+  const owners = new Map();
+  (types || []).forEach(t => { const k = _skuKey(_pkgTypeSku(t?.sku)); if (k && !owners.has(k)) owners.set(k, t); });
+  const inCatalog = [];
+  live.forEach(r => {
+    if (r.status === 'dup' || !r.nameKey) return;
+    // ردیف وصل‌شده با کالای خودش سنجیده می‌شود، ردیف تازه با صاحب فعلی کد.
+    const owner = r.existingId != null ? (r.matchedBy === 'sku' ? r.existingLabel : '') : owners.get(_skuKey(r.fileSku))?.label;
+    if (owner && _serviceMergeKey(owner) !== r.nameKey) inCatalog.push({ row: r.row, label: r.label, sku: r.fileSku, owner, newSku: r.existingId == null && r.sku !== r.fileSku ? r.sku : '' });
+  });
+  return { inFile, inCatalog };
+}
+
+function _svcImportSkuConflictsHtml({ inFile, inCatalog }, update) {
+  const list = items => `<ul>${items.slice(0, 5).join('')}</ul>${items.length > 5 ? `<details><summary>${fa(items.length - 5)} مورد دیگر</summary><ul>${items.slice(5, 300).join('')}</ul>${items.length > 300 ? `<small>و ${fa(items.length - 300)} مورد دیگر</small>` : ''}</details>` : ''}`;
+  const code = v => `<code dir="ltr">${escapeHtml(v)}</code>`;
+  const differ = inFile.filter(g => !g.sameName), same = inFile.length - differ.length;
+  const parts = [];
+  if (differ.length) parts.push(`<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(differ.length)} کد در فایل برای چند کالای نامشابه آمده.</strong> هر کد یک کالا می‌شود و بقیه ردیف‌هایش جدا ثبت نمی‌شوند. اگر کالاها فرق دارند، کد را در فایل درست کن و دوباره انتخابش کن.
+    ${list(differ.map(g => `<li>${code(g.sku)}: ${g.rows.slice(0, 6).map(r => `ردیف ${fa(r.row)} «${escapeHtml(r.label || '—')}»`).join('، ')}${g.rows.length > 6 ? ` و ${fa(g.rows.length - 6)} ردیف دیگر` : ''}${g.kept.length ? ` ← فقط «${escapeHtml(g.kept[0])}» می‌ماند` : ''}</li>`))}</div>`);
+  if (inCatalog.length) parts.push(`<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(inCatalog.length)} کد در تیم‌پالس مال کالایی با نام دیگر است.</strong> پیش از ثبت بررسی کن.
+    ${list(inCatalog.map(r => `<li>${code(r.sku)}: ردیف ${fa(r.row)} «${escapeHtml(r.label)}» با «${escapeHtml(r.owner)}» ← ${r.newSku ? `کالای جدا با کد ${code(r.newSku)}` : update ? 'همان کالای موجود به‌روز می‌شود' : 'کالای تازه ساخته نمی‌شود'}</li>`))}</div>`);
+  if (same) parts.push(`<div class="import-check">🔁 ${fa(same)} کد در فایل بیش از یک بار با همان نام آمده؛ هر کدام یک کالا حساب شد.</div>`);
+  return parts.join('');
 }
 
 function _svcImportPriceWarning(oldPrice, newPrice, lastBuyPrice) {
@@ -2415,6 +2369,7 @@ function renderServicesImportPreview(source) {
       ${stockCount ? ` · <b>📦 ${fa(stockCount)} موجودی اول دوره</b>` : ''}
     </div>
     ${warnBanner}
+    ${_svcImportSkuConflictsHtml(_svcImportSkuConflicts(rows, PKG_TYPES), update)}
     ${_importListHtml('catalog')}`;
   _importList.catalog.head = `<tr><th>ردیف</th><th>نام</th><th>نوع</th><th>واحد / دسته</th><th>قیمت</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr>`;
   _importList.catalog.rowHtml = r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
@@ -7467,6 +7422,11 @@ function _importFooterCheck(file, col, total, unit = 1) {
 }
 
 function _importSheets(X, wb) {
+  // کد 010002 در اکسل گاهی عدد 10002 با قالب صفردار است (در CSV همیشه)؛ همان چیزی خوانده شود که کاربر می‌بیند.
+  Object.values(wb.Sheets).forEach(ws => Object.keys(ws).forEach(ref => {
+    const cell = ref[0] === '!' ? null : ws[ref];
+    if (cell?.t === 'n' && /^0\d+$/.test(cell.w || '')) { cell.t = 's'; cell.v = cell.w; }
+  }));
   return wb.SheetNames.map(name => ({ name, rows: X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' }) }));
 }
 

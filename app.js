@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpa298c976cf';
+const TP_ASSET_V = 'tpa74c82bf53';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp3cfdffc7f4','app-guide.js':'tp7424920c0c','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpeb2c3bc774','app-todos.js':'tp1db75e3044','app.css':'tpe87efa457e','i18n-en.js':'tpc4ba42984b','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp103c7a4370','app-guide.js':'tpb832f6cd27','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp70a4433fc3','app-todos.js':'tp1db75e3044','app.css':'tp7e8b387354','i18n-en.js':'tpe207dbafb9','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -1799,7 +1799,7 @@ function _suggestNextCatalogSku(types, { kind = '' } = {}) {
 }
 
 function _pkgTypeSku(v) {
-  return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return _normalizeCatalogSku(v);
 }
 
 function _pkgTypeSkuPatch(p) {
@@ -6250,6 +6250,20 @@ window.api = {
       return _P({ok:true,added,updated,skipped,ids});
     },
     update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
+    assignMissingSkus: (p)=>{
+      const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
+      const taken=new Set(_db.package_types.map(t=>_skuKey(_pkgTypeSku(t?.sku))).filter(Boolean));
+      const now=new Date().toISOString();
+      let updated=0,skipped=0;
+      (Array.isArray(p?.items)?p.items:[]).forEach(it=>{
+        const pt=byId.get(String(it?.id)),sku=_pkgTypeSku(it?.sku),key=_skuKey(sku);
+        if(!pt||_pkgTypeSku(pt.sku)||!key||taken.has(key)){skipped++;return;}
+        pt.sku=sku;pt.updated_at=now;taken.add(key);updated++;
+      });
+      if(updated){_forceNextServerSync();_save(true,{urgent:true});}
+      return _P({ok:true,updated,skipped});
+    },
     mergeDuplicates: ()=>{const result=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(result.aborted)return _P({ok:false,error:'ادغام لغو شد؛ هنوز ارجاعی به خدمت حذف‌شده باقی مانده'});if(result.merged){_forceNextServerSync();_save(true,{urgent:true});}return _P({ok:true,...result});},
     delete: (id)=>{ if(_packageTypeHasReferences(_db,id))return _P({ok:false,error:'این خدمت در خرید یا یادآوری استفاده شده و حذف نمی‌شود'}); _db.package_types=_db.package_types.filter(x=>String(x.id)!==String(id)); if(typeof _recordDeletedItems==='function')_recordDeletedItems('package_types',id); _forceNextServerSync(); _save(true,{urgent:true}); return _P({ok:true}); },
     reorder: (order)=>{ const s=[]; order.forEach(id=>{const pt=_db.package_types.find(x=>String(x.id)===String(id));if(pt)s.push(pt);}); _db.package_types.filter(x=>!order.some(oid=>String(oid)===String(x.id))).forEach(x=>s.push(x)); _db.package_types=s; _save(); return _P({ok:true}); },

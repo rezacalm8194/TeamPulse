@@ -2122,7 +2122,7 @@ async function _renderSuppliersCatalogTab(search) {
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openSalesHistoryFromBudget()">📅 ورود فروش سال گذشته</button>' : ''}
               <div class="sup-tools-group-label">کدگذاری و نگهداری</div>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openVoiceSetupGuideModal('catalog')">🎯 راهنمای واژگان صوتی</button>
-              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🏷 کدگذاری هوشمند موارد بدون کد</button>
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openBulkAutoSkuModal()">🔢 کدگذاری کالاهای بدون کد</button>
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_mergeCatalogDuplicatesFromHub()">🔗 ادغام تکراری‌ها</button>
             </div>
           </div>
