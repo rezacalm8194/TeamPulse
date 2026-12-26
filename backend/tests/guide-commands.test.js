@@ -139,10 +139,10 @@ test('no customer list, phone, card or email leaves; amounts and dates still do'
 const app = read('app.js');
 const todos = read('app-todos.js');
 const fn = (source, name) => source.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`, 'm'))[0];
-function runtime({ perms = null, modules = {}, students = [] } = {}) {
+function runtime({ perms = null, modules = {}, students = [], todos = [] } = {}) {
   const calls = [];
   const context = vm.createContext({
-    console, META: {}, calls, _db: { students }, allStudents: [],
+    console, META: {}, calls, _db: { students, todos }, allStudents: [],
     escapeHtml: vm.runInNewContext(`(${fn(app, 'escapeHtml')})`), faDigits: value => String(value).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]), fa: String,
     fmt: value => Number(value).toLocaleString('en'), _numToPersianWords: () => 'حروف', DateService: { disp: value => value }, jalaliWeekdayName: () => 'شنبه',
     _entityWordPlain: plural => (plural ? 'مشتریان' : 'مشتری'), _mainCurrency: () => 'تومان', _moneyCurrency: value => value || 'تومان',
@@ -331,4 +331,23 @@ test('multi-action reply parses up to 3 independent actions in one turn', () => 
   assert.equal(parsed.actions[0].fields.amount, 5000000);
   assert.equal(parsed.actions[1].action, 'record_expense');
   assert.equal(parsed.actions[1].fields.amount, 2000000);
+});
+
+test('complete_todo prefers exact personal todo title over unrelated student todo with same first name', async () => {
+  const r = await card(
+    {
+      students: [{ id: 10, name: 'هستی', lname: 'صفری' }],
+      todos: [
+        { id: 101, title: 'هستی صفری', student_id: 10, date_jalali: '1405/10/07', time: '10:40' },
+        { id: 102, title: 'بررسی وظایف هستی', student_id: null, date_jalali: '1405/10/05', time: '08:00' },
+      ],
+    },
+    'complete_todo',
+    { title: 'بررسی وظایف هستی', customer_name: 'هستی' },
+  );
+  const act = r.run('_tpGuideTurns()[0].act');
+  assert.equal(act.todoId, 102);
+  assert.equal(act.customerId, null);
+  assert.match(r.html(), /بررسی وظایف هستی/);
+  assert.doesNotMatch(r.html(), /هستی صفری/);
 });
