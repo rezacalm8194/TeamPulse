@@ -13596,15 +13596,20 @@ function _financeImportChequeRows(matrix, columns, rial, defaultDirection, exist
 
 // نرم‌افزارهای حسابداری با گرفتن چک، مانده شخص را همان روز کم می‌کنند؛ تیم‌پالس بعد از وصول.
 // پس مبلغ چک باید به مانده برگردد تا با وصول، دو بار کم نشود.
-function _financeImportChequeOffsets(chosenRows, todayStr) {
+// چکی که به شرکت داده شده، اگر آنجا از بدهی شرکت هم کم شده باشد، به بدهی همان شرکت هم برمی‌گردد.
+function _financeImportChequeOffsets(chosenRows, todayStr, handedOffset = false) {
   const sums = new Map();
-  for (const { row } of chosenRows) {
-    if (!row.matched_id) continue;
-    const key = row.direction + ':' + row.matched_id;
-    const entry = sums.get(key) || { student_id: row.matched_id, out: row.direction === 'out', count: 0, amount: 0 };
+  const add = (id, out, amount) => {
+    if (!id) return;
+    const key = (out ? 'out:' : 'in:') + id;
+    const entry = sums.get(key) || { student_id: id, out, count: 0, amount: 0 };
     entry.count++;
-    entry.amount += row.amount;
+    entry.amount += amount;
     sums.set(key, entry);
+  };
+  for (const { row } of chosenRows) {
+    add(row.matched_id, row.direction === 'out', row.amount);
+    if (handedOffset && row.handed_to) add(row.handed_to.id, true, row.amount);
   }
   return [...sums.values()].map(({ student_id, out, count, amount }) => ({
     student_id, asSupplier: out, debit: out ? 0 : amount, credit: out ? amount : 0, date_jalali: todayStr,
@@ -13613,7 +13618,7 @@ function _financeImportChequeOffsets(chosenRows, todayStr) {
   }));
 }
 
-function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false) {
+function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false, handedOffset = false) {
   const expenses = [], payments = [];
   for (const { row } of chosenRows) {
     const cheque = {
@@ -13636,6 +13641,7 @@ function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false) 
       sayad: 0,
       cleared: '',
       remind_days: 3,
+      ...(row.handed_to ? { handed_off: true, handoff_status: 'confirmed' } : {}),
     };
     const desc = [row.party, row.note].filter(Boolean).join(' — ') || (row.direction === 'in' ? 'چک دریافتی (ورود از اکسل)' : 'چک پرداختی (ورود از اکسل)');
     if (row.direction === 'in') {
@@ -13647,6 +13653,7 @@ function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false) 
         method: 'چک',
         note: desc,
         cheque,
+        ...(row.handed_to ? { _handed_to: row.handed_to } : {}),
       });
     } else {
       expenses.push({
@@ -13661,8 +13668,36 @@ function _financeImportBuildChequeRecords(chosenRows, todayStr, offset = false) 
       });
     }
   }
-  const openings = offset ? _financeImportChequeOffsets(chosenRows, todayStr) : [];
+  const openings = offset ? _financeImportChequeOffsets(chosenRows, todayStr, handedOffset) : [];
   return openings.length ? { expenses, payments, openings } : { expenses, payments };
+}
+
+// همان رکوردی که فرم «واگذاری چک» می‌سازد؛ تا وصول، نه پول ماست و نه پرداختی از حساب ما.
+function _financeImportHandoffExpense(payment, supplier, id) {
+  const started = payment.date_jalali;
+  return {
+    id,
+    amount: 0,
+    date_jalali: started,
+    category: 'خرید از تامین‌کننده',
+    payment_method: 'واگذاری چک مشتری',
+    cheque: { ...payment.cheque, beneficiary: supplier.name, beneficiary_id: '', sayad: 3 },
+    cheque_handoff: {
+      history: [{ status: 'confirmed', supplier: supplier.name, route: 'direct', at: payment.created_at }],
+      payment_id: payment.id, route: 'direct', status: 'confirmed', started,
+    },
+    account_id: null,
+    description: payment.note,
+    source: 'supplier_payment',
+    supplier_id: supplier.id,
+    supplier_payment_id: id,
+    purchase_id: null,
+    currency: payment.currency,
+    import_batch_id: payment.import_batch_id,
+    import_source: payment.import_source,
+    created_at: payment.created_at,
+    updated_at: payment.updated_at,
+  };
 }
 
 function _financeImportDate(value) {
@@ -13807,12 +13842,20 @@ function _financeImportCommit(db, records, accountId, batchId, currency, nextId,
         clean.student_id = createdStudents.get(clean._new_customer_key) || null;
         delete clean._new_customer_key;
       }
+      const handedTo = clean._handed_to;
+      delete clean._handed_to;
       const effectiveAccountId = clean.cheque && Number(clean.cheque.status) === 0 ? null : accountId;
       const row = { ...clean, id: nextId(collection), account_id: effectiveAccountId, currency,
         import_batch_id: batchId, import_source: 'excel_finance', created_at: now, updated_at: now };
       db[collection].push(row);
       ids[collection].push(row.id);
       enqueue(collection, row, 'upsert');
+      if (handedTo) {
+        const expense = _financeImportHandoffExpense(row, handedTo, nextId('expenses'));
+        db.expenses.push(expense);
+        ids.expenses.push(expense.id);
+        enqueue('expenses', expense, 'upsert');
+      }
       if (row.cheque && syncRem) {
         const beforeCount = (db.reminders || []).length;
         syncRem(row, collection);
@@ -14018,8 +14061,15 @@ function _financeImportSessionBatch(scope, batch) {
 // چیزی که بعد از ورود عوض شده (چک وصول یا واگذار شده، پرداخت روی مانده) نباید با برگرداندن گم شود.
 function _financeImportTouched(db, batchId) {
   const mine = row => row?.import_batch_id === batchId && row.import_source === 'excel_finance';
-  const cheques = [...(db.payments || []), ...(db.expenses || [])].filter(row => mine(row) && row.cheque
-    && (Number(row.cheque.status) !== 0 || row.cheque.handed_off)).length;
+  // چکی که از همان اول «داده شده به شرکت» وارد شده، دست‌خورده نیست؛ مگر واگذاری‌اش عوض شده باشد.
+  const handoffs = new Map((db.expenses || []).filter(row => mine(row) && row.cheque_handoff)
+    .map(row => [String(row.cheque_handoff.payment_id), row.cheque_handoff]));
+  const changed = row => {
+    const handoff = handoffs.get(String(row.id));
+    return handoff ? handoff.status !== 'confirmed' || handoff.history?.length > 1 : !!row.cheque.handed_off;
+  };
+  const cheques = (db.payments || []).filter(row => mine(row) && row.cheque && (Number(row.cheque.status) !== 0 || changed(row))).length
+    + (db.expenses || []).filter(row => mine(row) && row.cheque && !row.cheque_handoff && Number(row.cheque.status) !== 0).length;
   const openings = new Set((db.packages || []).filter(mine).map(row => String(row.id)));
   return cheques + (db.payments || []).filter(row => row && !mine(row) && row.package_id != null && openings.has(String(row.package_id))).length;
 }
@@ -14194,12 +14244,16 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       '<th>انتخاب</th><th>تاریخ</th><th>مبلغ</th><th>مشتری</th><th>روش</th><th>شرح</th><th>وضعیت</th>',
       '<label class="finance-import-check"><input type="checkbox" data-create-customers> ساخت مشتری جدید برای نام‌های ناشناخته (پیش‌فرض خاموش تا فهرست مشتریان شلوغ نشود)</label>') +
     filePanelHtml('cheques', 'فایل چک‌های باز', 'template-cheques', '⬇ فایل نمونه چک‌ها',
-      '<th>انتخاب</th><th>سررسید</th><th>مبلغ</th><th>نوع</th><th>طرف حساب</th><th>شناسه/شماره</th><th>بانک</th><th>وضعیت</th>',
+      '<th>انتخاب</th><th>سررسید</th><th>مبلغ</th><th>نوع</th><th>طرف حساب</th><th data-handed-col>داده شده به شرکت</th><th>شناسه/شماره</th><th>بانک</th><th>وضعیت</th>',
       '<label>این چک‌ها دریافتی‌اند یا پرداختی؟ (اگر ستون نوع ندارد) <select class="form-select" data-cheque-dir><option value="">انتخاب کن…</option><option value="in">چک دریافتی (از مشتری)</option><option value="out">چک پرداختی (به تأمین‌کننده)</option></select></label>' +
       '<label class="finance-import-offset">این چک‌ها از کجا آمده‌اند؟ <select class="form-select" data-cheque-offset>' +
       (fromWizard ? '' : '<option value="">انتخاب کن…</option>') +
       '<option value="yes">از نرم‌افزار قبلی؛ آنجا از مانده اشخاص کم شده‌اند</option>' +
-      '<option value="no">فروش یا خرید همین چک‌ها در تیم‌پالس ثبت شده</option></select></label>') +
+      '<option value="no">فروش یا خرید همین چک‌ها در تیم‌پالس ثبت شده</option></select></label>' +
+      '<p class="finance-import-hint" data-handed-hint>چکی را که به شرکتی داده‌ای، نام شرکت را جلویش بنویس تا جزو پول خودت شمرده نشود. اگر برگشت خورد، از صفحه چک‌ها پیگیری‌اش کن.</p>' +
+      '<label data-handed-question hidden>در نرم‌افزار قبلی، مبلغ این چک‌ها از بدهی تو به همان شرکت‌ها کم شده؟ <select class="form-select" data-handed-offset>' +
+      '<option value="">انتخاب کن…</option><option value="yes">بله، کم شده</option><option value="no">نه، هنوز کم نشده</option></select></label>' +
+      '<datalist id="finance-import-suppliers"></datalist>') +
     filePanelHtml('balances', 'فایل بدهکاران و بستانکاران', 'template-balances', '⬇ فایل نمونه بدهکاران/بستانکاران',
       '<th>انتخاب</th><th>نام</th><th>موبایل</th><th>نقش</th><th>بدهکار (طلب ما)</th><th>بستانکار (بدهی ما)</th><th>وضعیت</th>',
       '<div class="finance-import-fields">' +
@@ -14234,6 +14288,30 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   refreshAccounts();
   const isRial = () => get('[data-rial]').checked;
   const chequeOffset = () => get('[data-cheque-offset]').value;
+  const today = _financeImportDate(todayDefault);
+  const isOverdue = row => !!row.due && row.due < today;
+  const canHandOver = typeof canWriteChequeSuppliers === 'function' && canWriteChequeSuppliers();
+  let suppliersByName = new Map();
+  const handedTexts = new Map();
+  // نام دو شرکت یکی باشد، شماره شناسه کنارش می‌آید تا چک به شرکت اشتباه نرود.
+  function refreshSuppliers() {
+    if (!canHandOver) return;
+    const list = _suppliersForFinance().map(s => ({ id: s.id, name: _importCleanName([s.name, s.lname].filter(Boolean).join(' ')) })).filter(s => s.name);
+    const seen = new Map();
+    for (const s of list) seen.set(_financeImportNameKey(s.name), (seen.get(_financeImportNameKey(s.name)) || 0) + 1);
+    suppliersByName = new Map(list.map(s => {
+      const label = seen.get(_financeImportNameKey(s.name)) > 1 ? s.name + ' (شناسه ' + s.id + ')' : s.name;
+      return [_financeImportNameKey(label), { ...s, label }];
+    }));
+    get('#finance-import-suppliers').replaceChildren(...[...suppliersByName.values()].map(s => new Option(s.label, s.label)));
+  }
+  const handedText = item => canHandOver && item.row.direction === 'in' ? String(handedTexts.get(item.index) || '').trim() : '';
+  const withHanded = item => {
+    const supplier = handedText(item) && suppliersByName.get(_financeImportNameKey(handedText(item)));
+    return supplier ? { ...item, row: { ...item.row, handed_to: { id: supplier.id, name: supplier.name } } } : item;
+  };
+  const unknownHanded = result => (result?.chosen || []).filter(item => handedText(item) && !withHanded(item).row.handed_to).length;
+  const handedOffset = () => get('[data-handed-offset]').value;
   const undecidedCheques = result => (result?.chosen || []).filter(({ row }) => !row.direction).length;
 
   function selectionFor(key) {
@@ -14280,15 +14358,24 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
           escapeHtml(row.method) + '</td><td>' + escapeHtml(row._raw_note || row.note) + '</td><td>' + stText + '</td></tr>';
       }).join('');
     } else if (key === 'cheques') {
-      tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
+      const visible = result?.visible || [];
+      const late = visible.filter(({ row, valid }) => valid && isOverdue(row));
+      const rest = visible.filter(item => !late.includes(item));
+      const groupHtml = text => '<tr class="finance-import-group"><th colspan="' + (canHandOver ? 9 : 8) + '">' + text + '</th></tr>';
+      const rowHtml = ({ index, row, valid, duplicate }) => {
         const dirBadge = row.direction === 'out' ? 'پرداختی' : row.direction === 'in' ? 'دریافتی' : '⚠️ نامشخص';
-        const stText = row.closed ? 'چک باز نیست' : !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : '';
+        const stText = row.closed ? 'چک باز نیست' : !valid ? 'سررسید یا مبلغ نامعتبر' : duplicate ? 'تکراری' : isOverdue(row) ? 'سررسید گذشته' : '';
+        const handedCell = !canHandOver ? '' : '<td>' + (valid && row.direction === 'in'
+          ? '<input class="form-input" list="finance-import-suppliers" data-handed="' + index + '" aria-label="ردیف ' + (index + 1) + ' داده شده به شرکت" placeholder="نزد خودم" value="' + escapeHtml(handedTexts.get(index) || '') + '">' : '—') + '</td>';
         return '<tr><td><input type="checkbox" aria-label="انتخاب ردیف ' + (index + 1) + '" data-index="' + index + '" data-tab-idx="cheques"' +
           (st.selected.has(index) ? ' checked' : '') + (valid ? '' : ' disabled') + '></td><td>' +
           row.due + '</td><td>' + fmt(row.amount) + '</td><td>' + dirBadge + '</td><td>' +
-          escapeHtml(row.matched_name || row.party || '—') + '</td><td><bdi>' + escapeHtml(row.sayad_id || '—') + '</bdi></td><td>' +
+          escapeHtml(row.matched_name || row.party || '—') + '</td>' + handedCell + '<td><bdi>' + escapeHtml(row.sayad_id || '—') + '</bdi></td><td>' +
           escapeHtml(row.bank || '—') + '</td><td>' + stText + '</td></tr>';
-      }).join('');
+      };
+      tbody.innerHTML = !late.length ? rest.map(rowHtml).join('')
+        : groupHtml('⏰ سررسید گذشته: ' + fa(late.length) + ' چک. فقط چکی را تیک بزن که پولش هنوز نیامده یا برگشت خورده.') + late.map(rowHtml).join('') +
+          (rest.length ? groupHtml('بقیه چک‌ها: ' + fa(rest.length)) + rest.map(rowHtml).join('') : '');
     } else if (key === 'balances') {
       const roleFa = r => r === 'supplier' ? 'تأمین‌کننده' : r === 'both' ? 'مشتری و تأمین‌کننده' : 'مشتری';
       tbody.innerHTML = (result?.visible || []).map(({ index, row, valid, duplicate }) => {
@@ -14332,18 +14419,28 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       else {
         count = result.chosen.length;
         let inCount = 0, inSum = 0, outCount = 0, outSum = 0;
+        let handedCount = 0, handedSum = 0;
         const undecided = undecidedCheques(result);
-        for (const { row } of result.chosen) {
+        const picked = result.chosen.map(withHanded);
+        for (const { row } of picked) {
           if (!row.direction) continue;
+          if (row.handed_to) { handedCount++; handedSum += row.amount; continue; }
           if (row.direction === 'out') { outCount++; outSum += row.amount; }
           else { inCount++; inSum += row.amount; }
         }
         text = 'دریافتی: ' + fa(inCount) + ' فقره (' + fmtTotal(inSum) + ') · پرداختی: ' + fa(outCount) + ' فقره (' + fmtTotal(outSum) + ')';
+        if (handedCount) text += ' · داده‌شده به شرکت‌ها: ' + fa(handedCount) + ' فقره (' + fmtTotal(handedSum) + ')';
+        const wrong = unknownHanded(result);
+        if (wrong) text = '⚠️ نام شرکت ' + fa(wrong) + ' چک در تأمین‌کننده‌ها نیست؛ از فهرست انتخاب کن یا خالی بگذار · ' + text;
+        const skipped = result.visible.filter(item => item.valid && !item.duplicate && isOverdue(item.row) && !tabState.cheques.selected.has(item.index)).length;
+        if (skipped) text += ' · ' + fa(skipped) + ' چک سررسیدگذشته وارد نمی‌شود';
+        get('[data-handed-question]').hidden = !handedCount || chequeOffset() !== 'yes';
+        if (handedCount && chequeOffset() === 'yes' && !handedOffset()) text = '⚠️ معلوم کن مبلغ چک‌های داده‌شده از بدهی شرکت‌ها کم شده یا نه · ' + text;
         if (undecided) text = '⚠️ معلوم نیست ' + fa(undecided) + ' چک دریافتی است یا پرداختی؛ بالای جدول انتخاب کن تا ثبت فعال شود' + (inCount + outCount ? ' · ' + text : '');
         const loose = result.chosen.filter(({ row }) => !row.matched_id).length;
         if (loose) text += ' · ⚠️ ' + fa(loose) + ' چک به شخصی وصل نشد؛ اول اشخاص را وارد کن یا نام‌ها را یکی کن';
         if (chequeOffset() === 'yes' && !undecided) {
-          const offsets = _financeImportChequeOffsets(result.chosen, todayDefault);
+          const offsets = _financeImportChequeOffsets(picked, todayDefault, handedOffset() === 'yes');
           if (offsets.length) text += ' · مبلغ چک‌ها به مانده ' + fa(offsets.length) + ' نفر برمی‌گردد و با وصول هر چک کم می‌شود';
         }
       }
@@ -14371,8 +14468,10 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     const needsAccount = !noBankAccount && !get('[data-safe]').checked && !accountSelect.value;
     const needsOffset = tab === 'cheques' && count > 0 && !chequeOffset();
     const needsDirection = tab === 'cheques' && undecidedCheques(selectionFor('cheques')) > 0;
+    const needsHanded = tab === 'cheques' && count > 0 && (unknownHanded(selectionFor('cheques')) > 0
+      || (!get('[data-handed-question]').hidden && !handedOffset()));
     get('[data-action="save"]').disabled = !count || loadingFiles.has(tab) || !isTabDataReady(tab)
-      || _financeImportBusy.has(scope) || needsAccount || needsOffset || needsDirection;
+      || _financeImportBusy.has(scope) || needsAccount || needsOffset || needsDirection || needsHanded;
   }
 
   function rebuildRows(key) {
@@ -14390,7 +14489,13 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       st.rows = _financeImportBalanceRows(st.matrix, st.columns, isRial(), defRole,
         _db.students || [], _db.packages || [], _db.wallet_tx || [], _db.purchases || []);
     }
-    st.selected = new Set(st.rows.filter(row => row.valid && !row.duplicate).map(row => row.index));
+    // چک سررسیدگذشته معمولاً وصول یا خرج شده و فقط در نرم‌افزار قبلی بسته نشده؛ پیش‌فرض وارد نمی‌شود.
+    // با عوض شدن جهت یا واحد پول، تیک‌هایی که کاربر زده یا برداشته می‌ماند.
+    const usable = st.rows.filter(row => row.valid && !row.duplicate);
+    const kept = key === 'cheques' && st.picks?.matrix === st.matrix && st.picks.due === st.columns.due ? st.picks.known : null;
+    st.selected = new Set(usable.filter(({ index, row }) => key !== 'cheques' ? true
+      : kept?.has(index) ? st.selected.has(index) : !isOverdue(row)).map(row => row.index));
+    if (key === 'cheques') st.picks = { matrix: st.matrix, due: st.columns.due, known: new Set(usable.map(row => row.index)) };
     previewFor(key);
   }
 
@@ -14414,6 +14519,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     const sheet = st.sheets[Number(get('[data-sheet="' + key + '"]').value)];
     if (!sheet) return;
     if (detectHeader) {
+      if (key === 'cheques') handedTexts.clear();
       if (key === 'cheques') get('[data-cheque-dir]').value = _financeImportChequeTitleDirection(sheet.name, st.fileName);
       const found = headerRowOf(key, sheet.matrix);
       get('[data-header="' + key + '"]').value = found < 0 ? 1 : found + 1;
@@ -14514,8 +14620,10 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       records = _financeImportBuildIncomeRecords(currentSelection?.chosen || [], createCustomers);
     } else if (tab === 'cheques') {
       currentSelection = selectionFor('cheques');
-      if (undecidedCheques(currentSelection)) return;
-      records = _financeImportBuildChequeRecords(currentSelection?.chosen || [], todayDefault, chequeOffset() === 'yes');
+      if (undecidedCheques(currentSelection) || unknownHanded(currentSelection)) return;
+      const picked = (currentSelection?.chosen || []).map(withHanded);
+      if (chequeOffset() === 'yes' && !handedOffset() && picked.some(({ row }) => row.handed_to)) return;
+      records = _financeImportBuildChequeRecords(picked, todayDefault, chequeOffset() === 'yes', handedOffset() === 'yes');
     } else if (tab === 'balances') {
       const balDate = _financeImportDate(get('[data-balance-date]')?.value.trim()) || todayDefault;
       currentSelection = selectionFor('balances');
@@ -14600,6 +14708,11 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   });
   root.addEventListener('input', ({ target }) => {
     if (target.matches('[data-month]')) values[Number(target.dataset.month)][Number(target.dataset.col)] = target.value;
+    if (target.matches('[data-handed]')) {
+      handedTexts.set(Number(target.dataset.handed), target.value);
+      totals();
+      return;
+    }
     if (target.matches('[data-from],[data-to]')) {
       const key = target.dataset.from || target.dataset.to;
       if (fileTabs.includes(key)) previewFor(key);
@@ -14661,7 +14774,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       if (tabState[key]) readSheet(key, !!target.dataset.sheet);
     } else if (target.matches('[data-cheque-dir]')) {
       if (tabState.cheques.matrix.length) rebuildRows('cheques');
-    } else if (target.matches('[data-cheque-offset]')) {
+    } else if (target.matches('[data-cheque-offset],[data-handed-offset]')) {
       totals();
     } else if (target.matches('[data-balance-role]')) {
       if (tabState.balances.matrix.length) rebuildRows('balances');
@@ -14686,6 +14799,8 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       totals();
     }
   });
+  if (!canHandOver) root.querySelectorAll('[data-handed-col],[data-handed-hint]').forEach(el => el.remove());
+  refreshSuppliers();
   switchTab(tab);
   try {
     await Promise.all([
@@ -14697,6 +14812,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
       dataReady.payments = !_sbSession?.token || _paginatedCollectionFullyLoaded('payments');
       dataReady.balances = !_sbSession?.token || (_paginatedCollectionFullyLoaded('students') && _paginatedCollectionFullyLoaded('packages'));
       refreshAccounts();
+      refreshSuppliers();
       for (const key of fileTabs) {
         if (tabState[key].matrix.length) rebuildRows(key);
       }
