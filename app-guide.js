@@ -485,7 +485,7 @@ async function renderGuidePage() {
   updateTopbarActions('');
   setContent(`<div class="tp-guide" dir="rtl">
     <header class="tp-guide-head">
-      <h2>🎓 راهنمای هوشمند</h2>
+      <h2>🎓 دستیار هوشمند</h2>
       <p id="tp-guide-intro"></p>
       <div id="tp-guide-chat" class="tp-guide-chat" role="log" aria-live="polite"></div>
       <div class="tp-guide-ask">
@@ -713,6 +713,7 @@ const TP_ACTIONS = {
   record_sale: { icon: '🛒', name: 'ثبت فروش', mod: 'dashboard', can: () => _teamPerm('payments'), who: 'need', past: true },
   record_expense: { icon: '💸', name: 'ثبت هزینه', mod: 'dashboard', can: () => _teamCan('expenses'), past: true },
   create_todo: { icon: '✅', name: 'ثبت کار', mod: 'todolist', can: () => _teamCan('todolist') && _todoCanCreateForStaff(''), who: 'maybe' },
+  complete_todo: { icon: '☑️', name: 'تیک زدن کار', mod: 'todolist', can: () => _teamCan('todolist'), who: 'maybe', direct: true },
   create_session: { icon: '📝', name: 'ثبت گزارش {جلسه}', mod: 'sessions', can: () => _teamPerm('sessions'), who: 'must', past: true },
   // سرور پرداخت و خرید تأمین‌کننده را فقط از صاحب حساب می‌پذیرد.
   record_cheque: { icon: '🧾', name: 'ثبت چک', mod: f => (f.direction === 'outgoing' ? 'suppliers' : 'dashboard'), can: () => _teamPerm('payments'), owner: f => f.direction === 'outgoing', who: 'need' },
@@ -755,6 +756,17 @@ function _tpActWords(text) {
   const rest = words.filter(word => !_TP_ACT_TITLES.has(word));
   return rest.length ? rest : words;
 }
+// هم‌ارزی آوایی فارسی برای خطاهای رایج تبدیل صدا به متن (مثل الافیان ← علافیان، مستفا ← مصطفی).
+function _tpActPhonetic(word) {
+  return String(word || '')
+    .replace(/[عآأإء]/g, 'ا')
+    .replace(/[صث]/g, 'س')
+    .replace(/[ذضظ]/g, 'ز')
+    .replace(/ط/g, 'ت')
+    .replace(/غ/g, 'ق')
+    .replace(/ح/g, 'ه')
+    .replace(/^(.{3,})ی$/, '$1ا');
+}
 // یک حرف کم، زیاد یا عوض‌شده؛ برای نامی که در تبدیل صدا کمی اشتباه نوشته شده.
 function _tpActClose(a, b) {
   if (a === b) return true;
@@ -776,6 +788,15 @@ function _tpActMatch(name, rows) {
   const found = [...exact, ...partial].map(item => item.row);
   if ((exact.length === 1 && words.length > 1) || found.length === 1) return { status: 'one', rows: [found[0]] };
   if (found.length) return { status: 'many', rows: found };
+  const pWords = words.map(_tpActPhonetic);
+  const pKey = pWords.join('');
+  const phonetic = list.filter(item => {
+    const ownP = item.words.map(_tpActPhonetic);
+    const ownFull = ownP.join('');
+    return ownFull === pKey || (pKey.length > 2 && pWords.every(pw => ownP.some(ow => ow.startsWith(pw))));
+  }).map(item => item.row);
+  if (phonetic.length === 1) return { status: 'one', rows: [phonetic[0]] };
+  if (phonetic.length > 1) return { status: 'many', rows: phonetic };
   const near = list.filter(item => words.every(word => item.words.some(own => _tpActClose(word, own))) || (full(item).length > 3 && key.includes(full(item))));
   return near.length ? { status: 'near', rows: near.map(item => item.row) } : { status: 'none', rows: [] };
 }
@@ -820,12 +841,49 @@ function _tpActDate(phrase, past) {
   return d <= _jalaliDaysInMonth(y - 1, m) ? _formatJalali(y - 1, m, d) : '';
 }
 
+const _TP_ACT_GENERIC_TODO = new Set(['جلسه', 'کار', 'قرار', 'تیک', 'امروز', 'فردا', 'برگزار', 'انجام']);
+function _tpActFindTodos(act) {
+  const open = (_db.todos || []).filter(t => t && !t.deleted_at && !t.archived && !t.done && t.status !== 'completed' && !t._snapshot && !t._occurrence && (typeof _todoCanComplete !== 'function' || _todoCanComplete(t)));
+  const sched = t => (typeof _todoScheduledDate === 'function' ? _todoScheduledDate(t) : (t.date_jalali || t.scheduled_date || ''));
+  const targetDate = act.date || '';
+  let pool = open;
+  if (act.customerId) {
+    const byId = pool.filter(t => Number(t.student_id) === Number(act.customerId));
+    if (byId.length) pool = byId;
+    else {
+      const cname = act.customer?.rows?.find(r => Number(r.id) === Number(act.customerId))?.text || act.f.customer_name || '';
+      const pName = _tpActWords(cname).map(_tpActPhonetic);
+      pool = pName.length ? pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return pName.every(w => tw.some(ow => ow.startsWith(w))); }) : [];
+    }
+  } else if (act.f.customer_name) {
+    const pName = _tpActWords(act.f.customer_name).map(_tpActPhonetic);
+    if (pName.length) pool = pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return pName.every(w => tw.some(ow => ow.startsWith(w))); });
+  }
+  const titleWords = _tpActWords(act.f.title || '').filter(w => !_TP_ACT_GENERIC_TODO.has(w)).map(_tpActPhonetic);
+  if (titleWords.length && pool.length > 1) {
+    const byTitle = pool.filter(t => { const tw = _tpActWords(t.title || '').map(_tpActPhonetic); return titleWords.every(w => tw.some(ow => ow.startsWith(w))); });
+    if (byTitle.length) pool = byTitle;
+  }
+  if (targetDate && pool.length) {
+    const onDate = pool.filter(t => sched(t) === targetDate);
+    if (onDate.length) pool = onDate;
+  }
+  const sName = id => { const s = (_db.students || []).find(x => Number(x.id) === Number(id)); return s ? [s.name, s.lname].filter(Boolean).join(' ') : ''; };
+  const rows = pool.slice(0, 40).map(t => {
+    const d = sched(t);
+    const meta = [sName(t.student_id), d ? DateService.disp(d) : '', t.time ? faDigits(t.time) : ''].filter(Boolean).join(' · ');
+    return { id: t.id, text: (t.title || 'کار بدون عنوان') + (meta ? ` (${meta})` : ''), title: t.title || 'کار بدون عنوان', date: d, time: t.time || '' };
+  });
+  act.todo = rows.length === 1 ? { status: 'one', rows } : rows.length > 1 ? { status: 'many', rows } : { status: 'none', rows: [] };
+  act.todoId = rows.length === 1 ? rows[0].id : null;
+}
+
 async function _tpActPrepare(turn, body) {
   const type = body.action;
   const f = body.fields || {};
   const spec = TP_ACTIONS[type];
   f.customer_name = f.customer_name ?? f.party_name ?? f.supplier_name;
-  const act = { type, f, supplier: type === 'record_supplier_buy' || (type === 'record_cheque' && f.direction === 'outgoing'), currency: _moneyCurrency(body.currency), notes: [], customer: null, item: null, customerId: null, itemId: null, date: '', time: '', due: '', opened: false };
+  const act = { type, f, supplier: type === 'record_supplier_buy' || (type === 'record_cheque' && f.direction === 'outgoing'), currency: _moneyCurrency(body.currency), notes: [], customer: null, item: null, todo: null, customerId: null, itemId: null, todoId: null, date: '', time: '', due: '', opened: false };
   // تاریخ گفتاری را همان تابع‌های «فهرست کارها» و «چه شد؟» می‌خوانند.
   await Promise.all([_tpEnsureChunk('app-todos.js'), _tpEnsureChunk('app-ai.js')]);
   if (spec.who) {
@@ -849,6 +907,10 @@ async function _tpActPrepare(turn, body) {
     act.time = _visitWhen(/ساعت|صبح|ظهر|عصر|شب|:/.test(f.time) ? f.time : 'ساعت ' + f.time).time;
     if (!act.time) act.notes.push(`ساعت «${faDigits(f.time)}» روشن نبود؛ در فرم بنویس.`);
   }
+  if (type === 'complete_todo') {
+    try { await _ensureDocumentParts(['todos']); } catch (_) {}
+    _tpActFindTodos(act);
+  }
   act.notes.push(...(body.issues || []).map(code => _TP_ACT_ISSUES[code]).filter(Boolean));
   turn.act = act;
 }
@@ -858,11 +920,11 @@ function _tpActPickHtml(act, i, kind, handler = 'tpGuideActPick') {
   const picked = act[kind + 'Id'];
   const option = (value, label) => `<option value="${escapeAttrGuide(value)}"${String(picked ?? '') === String(value) ? ' selected' : ''}>${escapeHtml(label)}</option>`;
   const label = row => row.text + (row.phone ? ` · …${faDigits(row.phone.slice(-4))}` : row.alt ? ` · ${row.alt}` : '') + (row.archived ? ' (بایگانی)' : '');
-  const what = kind === 'customer' ? _tpActWho(act) : 'کالا یا خدمت';
+  const what = kind === 'customer' ? _tpActWho(act) : kind === 'todo' ? 'کار یا جلسه' : 'کالا یا خدمت';
   return `<select class="form-select" id="tp-act-${kind}-${i}" aria-label="انتخاب ${escapeAttrGuide(what)}" data-tp-onchange="${handler}(${i},'${kind}',this.value)">
     ${option('', `— ${found.status === 'near' ? 'منظورت کدام است؟' : 'کدام ' + what + '؟'} —`)}
     ${found.rows.slice(0, 40).map(row => option(row.id, label(row))).join('')}
-    ${kind !== 'customer' ? option('new', `کالا یا خدمت تازه: ${found.name}`) : ''}</select>`;
+    ${kind !== 'customer' && kind !== 'todo' ? option('new', `کالا یا خدمت تازه: ${found.name}`) : ''}</select>`;
 }
 function _tpActFindHtml(i, value, who, handler) {
   return `<span class="tp-act-find"><input class="form-input" id="tp-act-find-${i}" maxlength="80" autocomplete="off" aria-label="نام ${escapeAttrGuide(who)}" placeholder="نام ${escapeAttrGuide(who)}" value="${escapeAttrGuide(value)}">
@@ -890,6 +952,11 @@ function _tpActCardHtml(turn, i) {
   const day = value => `${escapeHtml(jalaliWeekdayName(value))} ${escapeHtml(DateService.disp(value))}`;
 
   if (type === 'create_todo') add('عنوان', text(f.title) || gap);
+  if (type === 'complete_todo') {
+    if (act.todo?.status === 'one') add('کار / جلسه', `<b>${escapeHtml(act.todo.rows[0].text)}</b>`);
+    else if (act.todo?.status === 'many') add('کار / جلسه', _tpActPickHtml(act, i, 'todo'));
+    else warns.unshift('کار یا جلسه باز مطابقی در فهرست کارها پیدا نشد.');
+  }
   if (spec.who) {
     const found = act.customer;
     const more = found.status === 'many' || found.status === 'near';
@@ -945,7 +1012,7 @@ function _tpActCardHtml(turn, i) {
     add('دسته', text(f.category));
   }
   if ((type === 'record_expense' || act.supplier) && act.currency !== _mainCurrency()) warns.push(`این ثبت با ارز اصلی حساب (${_mainCurrency()}) انجام می‌شود؛ مبلغ را در فرم بنویس.`);
-  if (type !== 'record_cheque') add('تاریخ', act.date ? day(act.date) : 'امروز');
+  if (type !== 'record_cheque' && type !== 'complete_todo') add('تاریخ', act.date ? day(act.date) : 'امروز');
   add('ساعت', act.time ? `<bdi>${escapeHtml(faDigits(act.time))}</bdi>` : '');
   add('سررسید', act.due ? day(act.due) : type === 'record_cheque' ? gap : '');
   add('بانک', text(f.bank));
@@ -954,13 +1021,21 @@ function _tpActCardHtml(turn, i) {
   if (type === 'create_session') add('عنوان', text(f.title));
   add(type === 'create_session' ? `متن ${_tpGuideText('{جلسه}')}` : 'توضیح', text(f.note) || (type === 'create_session' ? gap : ''));
 
+  const directDone = type === 'complete_todo' && act.opened;
+  const primaryLabel = type === 'complete_todo'
+    ? (act.opened ? 'تیک زده شد ✓' : 'تأیید و تیک زدن ✓')
+    : (act.opened ? 'باز کردن دوباره فرم' : 'باز کردن فرم پرشده برای تأیید و ثبت');
+  const noteText = type === 'complete_todo'
+    ? (act.opened ? 'این کار تیک خورد و انجام شد.' : 'تا تأیید نکنی تیک نمی‌خورد.')
+    : (act.opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است.');
+
   return `<section class="tp-act" aria-label="پیش‌نمایش ${escapeAttrGuide(_tpGuideText(spec.name))}">
     <h3>${spec.icon} پیش‌نمایش ${escapeHtml(_tpGuideText(spec.name))}</h3>
     <dl>${rows.join('')}</dl>
     ${warns.length ? `<ul class="tp-act-warn" role="status">${warns.map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
-    <p class="tp-guide-note">${act.opened ? 'فرم باز شد. اگر ثبتش کرده‌ای، دوباره ثبت نکن.' : 'هنوز چیزی ثبت نشده است.'}</p>
+    <p class="tp-guide-note">${noteText}</p>
     <div class="tp-act-btns">
-      <button type="button" class="btn btn-primary" data-tp-onclick="tpGuideActOpen(${i})">${act.opened ? 'باز کردن دوباره فرم' : 'باز کردن فرم پرشده برای تأیید و ثبت'}</button>
+      ${type === 'complete_todo' && act.todo?.status === 'none' ? '' : `<button type="button" class="btn btn-primary"${directDone ? ' disabled' : ''} data-tp-onclick="tpGuideActOpen(${i})">${primaryLabel}</button>`}
       <button type="button" class="btn btn-ghost" data-tp-onclick="tpGuideActCancel(${i})">${act.opened ? 'بستن کارت' : 'انصراف'}</button>
     </div>
   </section>`;
@@ -969,8 +1044,9 @@ function _tpActCardHtml(turn, i) {
 function _tpActTurn(index) { const turn = _tpGuideTurns()[index]; return turn?.state === 'action' ? turn : null; }
 function tpGuideActPick(index, kind, value) {
   const act = _tpActTurn(index)?.act;
-  if (!act || !/^(?:customer|item\d*)$/.test(kind) || !act[kind]) return;
-  act[kind + 'Id'] = value === '' ? null : value === 'new' ? 'new' : Number(value);
+  if (!act || !/^(?:customer|todo|item\d*)$/.test(kind) || !act[kind]) return;
+  act[kind + 'Id'] = value === '' ? null : value === 'new' ? 'new' : (kind === 'todo' ? value : Number(value));
+  if (act.type === 'complete_todo' && kind === 'customer') { _tpActFindTodos(act); _tpGuidePaintChat(); return; }
   // قیمت فهرست به کالا و سطح قیمت مشتری بستگی دارد.
   if (act.type === 'create_invoice') _tpGuidePaintChat();
 }
@@ -1000,10 +1076,14 @@ async function tpGuideActOpen(index) {
   if (!act || act.busy) return;
   const block = _tpActBlock(act.type, act.f); // شاید دسترسی بعد از ساخته شدن کارت عوض شده باشد
   if (block) { showToast(block, 'error'); return; }
-  const mustPick = ['customer', 'item', ...(act.f.items || []).map((_, n) => 'item' + n)].find(kind => act[kind]?.rows.length && act[kind + 'Id'] == null && !(kind === 'customer' && TP_ACTIONS[act.type].who === 'maybe'));
+  const mustPick = ['customer', 'todo', 'item', ...(act.f.items || []).map((_, n) => 'item' + n)].find(kind => act[kind]?.rows.length && act[kind + 'Id'] == null && !(kind === 'customer' && TP_ACTIONS[act.type].who === 'maybe'));
   if (mustPick) {
-    showToast(mustPick === 'customer' ? `اول ${_tpActWho(act)} را از فهرست کارت انتخاب کن.` : 'اول کالا یا خدمت را از فهرست کارت انتخاب کن.', 'warning');
+    showToast(mustPick === 'customer' ? `اول ${_tpActWho(act)} را از فهرست کارت انتخاب کن.` : mustPick === 'todo' ? 'اول کار یا جلسه موردنظر را از فهرست کارت انتخاب کن.' : 'اول کالا یا خدمت را از فهرست کارت انتخاب کن.', 'warning');
     document.getElementById(`tp-act-${mustPick}-${index}`)?.focus();
+    return;
+  }
+  if (act.type === 'complete_todo' && !act.todoId) {
+    showToast('کار یا جلسه باز مطابقی برای تیک زدن پیدا نشد.', 'warning');
     return;
   }
   if (TP_ACTIONS[act.type].who === 'must' && !act.customerId) {
@@ -1081,6 +1161,10 @@ const _TP_ACT_OPEN = {
     if (f.note && note) note.value = [note.value.trim(), faDigits(f.note)].filter(Boolean).join('\n');
     await _tpGuideWait(80); // شنونده‌های فرم کار کمی بعد از باز شدن وصل می‌شوند
     if (quick.isConnected) quick.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  async complete_todo({ todoId }) {
+    await _tpEnsureChunk('app-todos.js');
+    await _toggleTodo(todoId);
   },
   async create_session({ f, customerId, date }) {
     const draft = _findNewSesDraft(customerId);

@@ -485,7 +485,7 @@
     'فهرست کارها': 'Task list', 'مرکز دانش': 'Knowledge base', 'امور مشتریان': 'Clients',
     'تامین‌کنندگان': 'Suppliers', 'حساب مشتریان': 'Client accounts', 'فروش و دریافت': 'Sales & receipts', '🛒 ثبت فروش تکی': 'New single sale', '💳 ثبت دریافت جدید': 'New receipt', 'حساب پرسنل و اعضا': 'Staff & members',
     'مدیریت مالی': 'Finance', 'تراکنش‌های مالی': 'Transactions', 'سیستم': 'System', 'کیف پول': 'Wallet',
-    'تنظیمات': 'Settings', 'راهنمای هوشمند': 'Smart Guide', 'پنل مدیریت': 'Admin panel', 'پشتیبان': 'Backup',
+    'تنظیمات': 'Settings', 'دستیار هوشمند': 'Smart Assistant', 'پنل مدیریت': 'Admin panel', 'پشتیبان': 'Backup',
     'درون‌ریزی اطلاعات': 'Import data', 'ورود': 'Sign in', 'ثبت‌نام رایگان': 'Sign up free', 'خروج': 'Sign out',
     'کارها': 'Tasks', 'بیشتر': 'More', 'بستن منو': 'Close menu', 'جست‌وجو': 'Search', 'جست‌وجوی سریع': 'Quick search',
     'حساب کاربری': 'Account', 'خروج از حساب': 'Sign out', 'ناوبری اصلی': 'Main navigation',
