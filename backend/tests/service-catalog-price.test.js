@@ -20,7 +20,7 @@ function fn(source, name) {
 
 test('sales header exposes the services and products catalog', () => {
   assert.match(finance, /openServiceProductsCatalog\(\)/);
-  assert.match(finance, /خدمات و محصولات/);
+  assert.match(finance, /کالاها و خدمات/);
   assert.match(finance, /saveServiceProductPrice/);
   assert.match(finance, /saveServiceProductLabel/);
   assert.match(finance, /saveServiceProductUnit/);
