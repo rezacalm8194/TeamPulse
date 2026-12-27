@@ -3473,6 +3473,70 @@ body.light mark { background: rgba(251,191,36,.5); }
   transition:background .15s, border-color .15s, color .15s;
 }
 .modal-back-btn:hover { background:rgba(124,106,247,.16); border-color:var(--accent); color:var(--accent2); }
+.service-price-row:not(.sup-cat-row) {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 6px;
+  padding-block: 8px;
+  padding-inline: 10px;
+}
+.service-price-row:not(.sup-cat-row) > .service-price-amount {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  align-items: start;
+}
+.service-price-row:not(.sup-cat-row) > .service-price-amount .tp-field-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.service-price-add:not(.sup-cat-add-row) {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 10px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  background: var(--bg3);
+  border: 1px dashed var(--border2);
+  border-radius: 10px;
+}
+.service-price-add:not(.sup-cat-add-row) > .service-price-amount {
+  grid-column: 1 / 4;
+}
+.service-price-add:not(.sup-cat-add-row) > .btn {
+  grid-column: 4;
+  white-space: nowrap;
+}
+.svc-cat-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 8px;
+}
+@media (max-width: 768px) {
+  .service-price-row:not(.sup-cat-row) {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .service-price-row:not(.sup-cat-row) > .service-kind-select,
+  .service-price-row:not(.sup-cat-row) > .service-unit-wrap {
+    grid-column: span 1;
+    inline-size: 100%;
+  }
+  .service-price-add:not(.sup-cat-add-row) {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+  .service-price-add:not(.sup-cat-add-row) > .service-price-amount {
+    grid-column: 1 / -1;
+  }
+  .service-price-add:not(.sup-cat-add-row) > .btn {
+    grid-column: 1 / -1;
+  }
+}
 .tp-guide-chips { display:flex; flex-wrap:wrap; gap:6px; margin-block:8px 10px; }
 .tp-guide-chips[hidden] { display:none !important; }
 .tp-guide-chip {

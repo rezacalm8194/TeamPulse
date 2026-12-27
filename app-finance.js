@@ -13,7 +13,7 @@ async function renderPurchases(search = '') {
   const groupedInvoices = packages.some(row => row.invoice_id) ? _invoicePackageGroupsHtml(packages) : '';
   packages = packages.filter(row => !row.invoice_id);
   let html = `<div class="table-card">
-    <div class="table-header"><span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span><div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">خدمات و محصولات</button></div></div>
+    <div class="table-header"><span class="title">🛒 تاریخچه کل فروش‌ها (${fa(packages.length)} مورد)</span><div class="payment-header-actions"><button class="btn btn-ghost btn-sm payment-header-catalog" type="button" onclick="openServiceProductsCatalog()">کالاها و خدمات</button></div></div>
     <table><thead><tr><th>${_entityWord()}</th><th>خدمت / محصول</th><th>مجری</th><th>مبلغ کل</th><th>شروع / سررسید پرداخت</th><th>تکرار</th><th>توضیحات</th><th>عملیات</th></tr></thead><tbody>`;
   if (packages.length === 0) {
     html += `<tr><td colspan="8"><div class="empty"><span>🛒</span>خریدی ثبت نشده</div></td></tr>`;
@@ -1253,8 +1253,9 @@ async function openServiceProductsCatalog() {
     const slowChip = slowInfo
       ? `<div class="service-price-slow-tag"><span class="service-margin-badge is-slow">${_invoiceText(`کم‌فروش (تقریبی · ${fmt(slowInfo.inactiveDays)} روز)`, `Slow-moving (approx. · ${fmt(slowInfo.inactiveDays)}d)`)}</span></div>`
       : '';
-    return `<div class="service-price-row${marginState.rowClass}" data-service-row="${pt.id}">
-      <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
+    const kind = pt.item_kind === 'product' ? 'product' : 'service';
+    return `<div class="service-price-row${marginState.rowClass}" data-service-row="${pt.id}" data-service-kind="${kind}">
+      <input type="color" class="color-input" value="${escapeHtml(pt.color || '#7c6af7')}" title="رنگ کالا یا خدمت" onchange="saveServiceProductColor(${pt.id}, this.value)">
       <input class="form-input service-price-name" value="${escapeHtml(pt.label)}" onchange="saveServiceProductLabel(${pt.id}, this.value)">
       ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml(pt, { onchange: `saveServiceProductKind(${pt.id}, this.value)` }) : ''}
       ${_pkgUnitSelectHtml(pt, {
@@ -1269,33 +1270,54 @@ async function openServiceProductsCatalog() {
       ${marginState.html}
       ${slowChip}
     </div>`;
-  }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز خدمتی تعریف نشده</div>`;
-  openModal('خدمات و محصولات', `
+  }).join('') : `<div class="empty" style="padding:18px 12px"><span>📦</span>هنوز کالا یا خدمتی تعریف نشده</div>`;
+  const productCount = PKG_TYPES.filter(pt => pt.item_kind === 'product').length;
+  const serviceCount = PKG_TYPES.length - productCount;
+  window._svcCatKindFilter = 'all';
+  openModal('کالاها و خدمات', `
     ${orphanSection}
     ${unsetMarginBanner}
     ${slowState.html}
     <p class="tp-desc service-price-hint">نام، رنگ، واحد و قیمت پیش‌فرض — در فروش جدید همین مبلغ پیشنهاد می‌شود.</p>
     <div class="svc-cat-toolbar">
-      ${PKG_TYPES.length > 8 ? `<input class="form-input" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
+      ${PKG_TYPES.length > 5 ? `<input class="form-input" id="svc-cat-search" type="search" placeholder="جستجو در ${fa(PKG_TYPES.length)} کالا و خدمت…" oninput="_filterServiceCatalog(this.value)">` : '<span></span>'}
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal();_tpSuppliersTab('catalog')">📦 مدیریت کامل در تأمین و خدمات ↗</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="_openCatalogInSuppliers()">📦 مدیریت کامل در تأمین و خدمات ↗</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="openServicesBulkImport()">📥 ورود گروهی از اکسل</button>
       </div>
     </div>
-    <div class="service-price-list">${rows}<div id="svc-cat-filter-empty" class="empty" style="display:none;padding:14px">خدمتی با این نام نیست</div></div>
+    ${PKG_TYPES.length > 1 ? `<div class="svc-cat-filter-row chip-bar" role="tablist" aria-label="فیلتر نوع کالا و خدمت">
+      <button type="button" class="chip active" data-svc-kind-chip="all" onclick="_setServiceCatalogKindFilter('all')">همه (${fa(PKG_TYPES.length)})</button>
+      <button type="button" class="chip" data-svc-kind-chip="product" onclick="_setServiceCatalogKindFilter('product')">📦 کالاها (${fa(productCount)})</button>
+      <button type="button" class="chip" data-svc-kind-chip="service" onclick="_setServiceCatalogKindFilter('service')">✨ خدمات (${fa(serviceCount)})</button>
+    </div>` : ''}
+    <div class="service-price-list">${rows}<div id="svc-cat-filter-empty" class="empty" style="display:none;padding:14px">کالا یا خدمتی با این فیلتر پیدا نشد</div></div>
     <div class="service-price-add">
+      <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ کالا یا خدمت">
       <input class="form-input" id="svc-cat-new-label" placeholder="نام کالا یا خدمت جدید">
       ${typeof _pkgItemKindSelectHtml === 'function' ? _pkgItemKindSelectHtml({}, { id: 'svc-cat-new-kind' }) : ''}
       ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       <div class="service-price-amount">
-        <input class="form-input amount-input" id="svc-cat-new-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت">
+        <input class="form-input amount-input" id="svc-cat-new-price" type="text" inputmode="decimal" data-num min="0" placeholder="قیمت فروش (تومان)">
       </div>
-      <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ خدمت">
       <button class="btn btn-primary btn-sm" type="button" onclick="addServiceProductFromCatalog()">+ افزودن</button>
     </div>
   `, [
     { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
   ]);
+}
+
+function _openCatalogInSuppliers() {
+  closeModal();
+  _tpSuppliersTab('catalog');
+}
+
+function _setServiceCatalogKindFilter(kind) {
+  window._svcCatKindFilter = ['product', 'service'].includes(kind) ? kind : 'all';
+  document.querySelectorAll('[data-svc-kind-chip]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.svcKindChip === window._svcCatKindFilter);
+  });
+  _filterServiceCatalog(document.getElementById('svc-cat-search')?.value || '');
 }
 
 async function saveServiceProductPrice(id, price) {
@@ -3100,10 +3122,12 @@ function printCustomerPriceList() {
 
 function _filterServiceCatalog(q) {
   const key = String(q || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const kind = window._svcCatKindFilter || 'all';
   let shown = 0;
   document.querySelectorAll('.service-price-list .service-price-row').forEach(row => {
     const name = String(row.querySelector('.service-price-name')?.value || '').toLowerCase();
-    const on = !key || name.includes(key);
+    const rowKind = row.dataset.serviceKind || 'service';
+    const on = (!key || name.includes(key)) && (kind === 'all' || rowKind === kind);
     row.style.display = on ? '' : 'none';
     if (on) shown++;
   });
@@ -4089,7 +4113,7 @@ function salesHeaderHtml(view, { search = '', filters = '', sums = '' } = {}) {
       ${tab('sales', t('فروش تکی', 'Single sales'))}${tab('invoices', t('فاکتورها', 'Invoices'))}
     </div>` : `<span class="title">${t('فروش‌ها', 'Sales')}</span>`,
     placeholder: view === 'invoices' ? t('نام مشتری، شماره یا کالا', 'Customer, number or product') : t('نام مشتری، کالا، بارکد یا شماره فیش', 'Customer, product, barcode or receipt #'),
-    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('خدمات و محصولات', 'Products and services')}</button>` });
+    tools: `<button class="btn btn-ghost btn-sm sales-catalog" type="button" onclick="openServiceProductsCatalog()">${t('کالاها و خدمات', 'Goods and services')}</button>` });
 }
 
 // Only «settled» receipts are money in hand; a cheque counts after it clears.
