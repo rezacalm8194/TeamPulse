@@ -1782,6 +1782,7 @@ async function _renderSuppliersCatalogTab(search) {
   });
 
   const q = String(search || '').trim().toLowerCase();
+  const qCode = _normalizeCatalogBarcode(q); // ۶۲۶… و 626… یکی است
   const activeFilter = _suppliersCatalogFilter || 'all';
   const activeSort = _suppliersCatalogSort || 'top_sales';
   const categories = _catalogCategoriesList();
@@ -1790,8 +1791,8 @@ async function _renderSuppliersCatalogTab(search) {
     : '';
   const filtered = _sortCatalogEntries(enriched.filter(row => {
     if (q) {
-      const hay = `${row.pt.label || ''} ${row.pt.sku || ''} ${row.pt.category || ''}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      const hay = `${row.pt.label || ''} ${row.pt.sku || ''} ${row.pt.barcode || ''} ${row.pt.category || ''}`.toLowerCase();
+      if (!hay.includes(q) && !(qCode.length >= 3 && hay.includes(qCode))) return false;
     }
     if (activeCategory === '__none__') {
       if (String(row.pt.category || '').trim()) return false;
@@ -1890,8 +1891,12 @@ async function _renderSuppliersCatalogTab(search) {
         ${_pkgUnitSelectHtml({}, { id: 'svc-cat-new-unit', customId: 'svc-cat-new-unit-label', onchange: 'onPkgUnitKindChange(this)' })}
       </div>
       <div class="sup-sku-field-wrap">
-        <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)" title="کد پیشنهادی؛ می‌توانی عوضش کنی یا بارکد را جایش اسکن کنی" value="${escapeHtml(autoSku)}" data-auto="${escapeHtml(autoSku)}" onfocus="_selectAutoSku(this)" onclick="_selectAutoSku(this)">
+        <input class="form-input sup-sku-input" id="svc-cat-new-sku" dir="ltr" maxlength="40" placeholder="کد (اختیاری)" title="کد پیشنهادی؛ می‌توانی عوضش کنی" value="${escapeHtml(autoSku)}" data-auto="${escapeHtml(autoSku)}" onfocus="_selectAutoSku(this)" onclick="_selectAutoSku(this)">
         <button type="button" class="btn btn-ghost btn-sm sup-sku-gen-btn" title="پیشنهاد کد بعدی" aria-label="پیشنهاد کد بعدی" onclick="fillSmartSkuForNewItem()">کد بعدی</button>
+      </div>
+      <div class="sup-sku-field-wrap sup-barcode-field-wrap">
+        <input class="form-input sup-sku-input" id="svc-cat-new-barcode" dir="ltr" maxlength="60" autocomplete="off" placeholder="بارکد کارخانه‌ای (اختیاری)" title="بارکد روی جعبه؛ کد داخلی جدا و کوتاه می‌ماند" aria-label="بارکد کارخانه‌ای (اختیاری)">
+        <button type="button" class="btn btn-ghost btn-sm sup-sku-gen-btn" title="اسکن بارکد جعبه" aria-label="اسکن بارکد جعبه" onclick="scanCatalogBarcodeField()">📷</button>
       </div>
       <div class="sup-cat-add-submit">
         <input type="color" class="color-input" id="svc-cat-new-color" value="#7c6af7" title="رنگ">
@@ -1968,6 +1973,7 @@ async function _renderSuppliersCatalogTab(search) {
         supInfo && showSupplierMeta ? `🏭 ${escapeHtml(supInfo.mostFrequent.name)}` : buySup ? `🏭 ${escapeHtml(buySup)}` : '',
         canFinance && supInfo?.cheapest && String(supInfo.cheapest.supplierId) !== String(supInfo.mostFrequent.supplierId) ? `ارزان‌ترین: ${escapeHtml(supInfo.cheapest.name)} (${fmt(supInfo.cheapest.minPrice)})` : '',
         pt.sku ? `کد: <bdi>${escapeHtml(pt.sku)}</bdi>` : '',
+        pt.barcode ? `بارکد: <bdi>${escapeHtml(pt.barcode)}</bdi>` : '',
         slowChip,
       ].filter(Boolean);
       const isGoods = kind === 'product' || isStock;
@@ -1982,6 +1988,7 @@ async function _renderSuppliersCatalogTab(search) {
         isStock && canEdit ? ['⏸ خاموش کردن پیگیری موجودی', `toggleStockTracking(${pt.id}, false)`] : null,
         phCount ? [`🕒 تاریخچه قیمت (${fa(phCount)})`, `openServicePriceHistory(${pt.id})`] : null,
         canEdit ? ['🖼 عکس و رنگ', `openCatalogItemMediaModal(${pt.id})`] : null,
+        ['🏷️ چاپ اتیکت / بارکد', `openCatalogLabelModal(${pt.id})`],
       ].filter(Boolean);
       const del = canEdit && !hasRefs ? `<div class="row-menu-divider"></div><div class="row-menu-item danger" role="menuitem" onclick="_deleteCatalogItem(${pt.id})">🗑 حذف</div>` : '';
       return `<div class="sup-cat-row sup-cat-mini is-open${marginState.rowClass}${isSelected ? ' is-selected' : ''}" data-service-row="${pt.id}">
@@ -2024,6 +2031,10 @@ async function _renderSuppliersCatalogTab(search) {
         <span class="sup-sku-inline-wrap">
           <input class="form-input sup-sku-inline" dir="ltr" maxlength="40" placeholder="کد کالا (اختیاری)" title="کد کالا / SKU (اختیاری)" value="${escapeHtml(pt.sku || '')}" onchange="saveServiceProductSku(${pt.id}, this.value)">
           ${!pt.sku ? `<button type="button" class="sup-sku-inline-gen" title="پیشنهاد کد بعدی" aria-label="پیشنهاد کد بعدی" onclick="generateSmartSkuForCatalogItem(${pt.id})">✨</button>` : ''}
+        </span>
+        <span class="sup-sku-inline-wrap">
+          <input class="form-input sup-sku-inline sup-barcode-inline" dir="ltr" maxlength="60" autocomplete="off" placeholder="بارکد کارخانه‌ای (اختیاری)" title="بارکد کارخانه‌ای (اختیاری)" aria-label="بارکد کارخانه‌ای (اختیاری)" value="${escapeHtml(pt.barcode || '')}" onchange="saveServiceProductBarcode(${pt.id}, this.value)">
+          <button type="button" class="sup-sku-inline-gen" title="اسکن بارکد جعبه" aria-label="اسکن بارکد جعبه" onclick="scanCatalogBarcodeField(${pt.id})">📷</button>
         </span>
         ${!(price > 0) && canFinance && stat.lastPrice > 0 ? `<button type="button" class="sup-cat-meta-btn" onclick="useLastSalePrice(${pt.id}, ${stat.lastPrice})">آخرین فروش ${fmt(stat.lastPrice)} بود؛ همین قیمت ثبت شود</button>` : ''}
         <button type="button" class="btn btn-primary btn-sm sup-cat-edit-done" onclick="_editSupCatRow(${pt.id}, false)">تمام</button>
@@ -2114,6 +2125,9 @@ async function _renderSuppliersCatalogTab(search) {
               ${canFinance ? `<div class="sup-tools-group-label">قیمت‌گذاری</div>
               <button type="button" class="sup-tools-item sup-ai-advisor-btn" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogAiAdvisor()">✨ مشاور قیمت‌گذاری AI</button>
               ${typeof openRenewalPriceIncrease === 'function' ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openRenewalPriceIncrease()">📈 افزایش تمدیدها</button>' : ''}` : ''}
+              ${PKG_TYPES.length ? `<div class="sup-tools-group-label">گزارش و چاپ</div>
+              ${_canReadSales() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openCatalogInsightsModal()">📊 تحلیل فروش و کالاهای راکد</button>' : ''}
+              <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();_openSupCatLabelsFromTools()">🏷️ چاپ اتیکت و بارکد</button>` : ''}
               <div class="sup-tools-group-label">اکسل و اشتراک</div>
               ${!_teamAccessSession() ? '<button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openMigrationWizardModal()">🚀 انتقال از نرم‌افزار قبلی</button>' : ''}
               <button type="button" class="sup-tools-item" role="menuitem" onclick="_closeSupCatToolsMenu();openPriceListShareModal()">📋 اشتراک لیست قیمت</button>
@@ -2146,6 +2160,7 @@ async function _renderSuppliersCatalogTab(search) {
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkPrice()">⚡ تغییر قیمت</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatBulkSku()">🏷 کدگذاری</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatPriceList()">📋 لیست قیمت</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="_openSupCatLabels()">🏷️ چاپ اتیکت و بارکد</button>
           <button type="button" class="btn btn-ghost btn-sm sup-cat-del" onclick="_deleteSelectedCatalogItems()">🗑 حذف</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="_clearSupCatSelection()">لغو</button>
         </div>
@@ -4032,6 +4047,7 @@ async function _renderSuppliersStockTab(search) {
   const summary = _stockSummary(tracked, valuePrices);
   const filter = _suppliersStockFilter || 'all';
   const q = String(search || '').trim().toLowerCase();
+  const qCode = _normalizeCatalogBarcode(q);
   // تا وقتی فروش‌ها کامل نرسیده یا پرسنل فروش را نمی‌بیند، به‌جای حدس چیزی درباره سرعت فروش گفته نمی‌شود.
   const salesReady = _canSellCatalogItem() && (_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded)('packages');
   const todayNum = _jalaliDayNum(_formatJalali(..._todayJalali()));
@@ -4041,7 +4057,8 @@ async function _renderSuppliersStockTab(search) {
   const urgency = pt => (_stockStatus(pt) === 'out' ? 0 : _stockStatus(pt) === 'low' || outlook.get(String(pt.id)).soon ? 1 : 2);
   const daysLeft = pt => outlook.get(String(pt.id)).days ?? Infinity;
   const rows = tracked.filter(pt => {
-    if (q && !`${pt.label || ''} ${pt.sku || ''} ${pt.category || ''}`.toLowerCase().includes(q)) return false;
+    const hay = `${pt.label || ''} ${pt.sku || ''} ${pt.barcode || ''} ${pt.category || ''}`.toLowerCase();
+    if (q && !hay.includes(q) && !(qCode.length >= 3 && hay.includes(qCode))) return false;
     const st = _stockStatus(pt);
     if (filter === 'low') return st === 'low';
     if (filter === 'out') return st === 'out';
@@ -4086,7 +4103,7 @@ async function _renderSuppliersStockTab(search) {
       _supFactHtml('نقطه سفارش', pt.min_stock ? `${fa(pt.min_stock)} ${unit}` : 'تعیین نشده'),
     ].join('');
     const supplier = prodSupMap.get(id)?.mostFrequent?.name;
-    const notes = [supplier ? `🏭 ${escapeHtml(supplier)}` : '', pt.sku ? `کد: <bdi>${escapeHtml(pt.sku)}</bdi>` : '', String(pt.category || '').trim() ? `📁 ${escapeHtml(pt.category)}` : ''].filter(Boolean);
+    const notes = [supplier ? `🏭 ${escapeHtml(supplier)}` : '', pt.sku ? `کد: <bdi>${escapeHtml(pt.sku)}</bdi>` : '', pt.barcode ? `بارکد: <bdi>${escapeHtml(pt.barcode)}</bdi>` : '', String(pt.category || '').trim() ? `📁 ${escapeHtml(pt.category)}` : ''].filter(Boolean);
     const more = [
       _canLogLostDemand() ? [`🙋 مشتری خواست، نداشتیم${lostQty ? ` (${fa(_stockQty(lostQty))})` : ''}`, `openLostDemandModal(${pt.id})`] : null,
       canEdit && _canBudgetPurchase() ? [`💡 تجربه فروش${pt.sale_notes?.length ? ` (${fa(pt.sale_notes.length)})` : ''}`, `openSaleNotes(${pt.id})`] : null,
@@ -4948,8 +4965,9 @@ function openBulkStocktakeModal() {
   if (!tracked.length) { showToast('هنوز کالایی تحت پیگیری موجودی نیست', 'error'); return; }
   const body = `<div class="stocktake-wrap">
     <p class="reorder-intro">عدد شمارش واقعی را فقط برای کالاهایی که شمردی وارد کن؛ ردیف‌های خالی دست نمی‌خورند.</p>
-    <input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام یا کد کالا…" oninput="_filterBulkStocktake(this.value)">
-    <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => `<div class="stocktake-row" data-st-row="${pt.id}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''}`.toLowerCase())}">
+    <div class="stocktake-find"><input class="form-input stocktake-search" id="stocktake-search" placeholder="جستجوی نام، کد یا بارکد…" oninput="_filterBulkStocktake(this.value)" onkeydown="_onStocktakeSearchKey(event)">
+      <button type="button" class="btn btn-ghost tp-scan-btn" onclick="scanStocktakeBarcode()" title="اسکن بارکد" aria-label="اسکن بارکد">📷</button></div>
+    <div class="stocktake-list" id="stocktake-list">${tracked.map(pt => `<div class="stocktake-row" data-st-row="${pt.id}" data-st-key="${escapeHtml(`${pt.label || ''} ${pt.sku || ''} ${pt.barcode || ''}`.toLowerCase())}">
         <div class="stocktake-name"><strong>${escapeHtml(pt.label)}</strong><small>سیستم: ${fa(_stockQty(pt.stock_qty))} ${escapeHtml(_stockUnitLabel(pt))}</small></div>
         <input class="form-input stocktake-input" type="text" data-num step="any" min="0" inputmode="decimal" data-st-id="${pt.id}" data-st-before="${_stockQty(pt.stock_qty)}" placeholder="شمارش" aria-label="شمارش واقعی ${escapeHtml(pt.label)}" oninput="_onBulkStocktakeInput(this)">
         <span class="stocktake-diff" data-st-diff="${pt.id}"></span>
@@ -4965,9 +4983,35 @@ function openBulkStocktakeModal() {
 
 function _filterBulkStocktake(q) {
   const key = String(q || '').trim().toLowerCase();
+  const code = _normalizeCatalogBarcode(key);
   document.querySelectorAll('#stocktake-list .stocktake-row').forEach(row => {
-    row.hidden = !!key && !String(row.dataset.stKey || '').includes(key);
+    const hay = String(row.dataset.stKey || '');
+    row.hidden = !!key && !hay.includes(key) && !(code.length >= 3 && hay.includes(code));
   });
+}
+
+// اسکن در انبارگردانی: همان کالا پیدا و کادر شمارشش آماده نوشتن می‌شود؛ عدد را خود کاربر می‌نویسد.
+function _stocktakeFocusByCode(code) {
+  const pt = _findProductByBarcode(code);
+  const input = pt ? document.querySelector(`#stocktake-list [data-st-id="${pt.id}"]`) : null;
+  if (!input) { showToast(pt ? `پیگیری موجودی «${pt.label}» روشن نیست` : 'کالایی با این بارکد پیدا نشد: ' + code, 'error'); return false; }
+  const search = document.getElementById('stocktake-search');
+  if (search) search.value = '';
+  _filterBulkStocktake('');
+  input.scrollIntoView({ block: 'center' });
+  input.focus();
+  input.select?.();
+  return true;
+}
+
+function _onStocktakeSearchKey(event) {
+  if (event.key !== 'Enter' || !_findProductByBarcode(event.target.value)) return;
+  event.preventDefault();
+  _stocktakeFocusByCode(event.target.value);
+}
+
+function scanStocktakeBarcode() {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد برای شمارش', onDetect: _stocktakeFocusByCode });
 }
 
 function _bulkStocktakeCounts() {
@@ -5008,25 +5052,46 @@ function _suppliersScanBarcode() {
 }
 
 async function _suppliersHandleScannedCode(code) {
-  const pt = _findProductBySku(code);
+  const pt = _findProductByBarcode(code);
   if (pt) {
     if (_suppliersTab !== 'stock' || pt.track_stock !== true) _suppliersTab = 'catalog';
     window._tpScanHighlightId = pt.id;
     _suppliersListRenderKey = '';
-    await renderSuppliers(pt.sku || pt.label);
+    await renderSuppliers(pt.barcode || pt.sku || pt.label);
     return;
   }
   if (_teamAccessSession()) { showToast('کالا با این بارکد پیدا نشد: ' + code, 'error'); return; }
-  if (!await tpConfirm(`کالا با این بارکد پیدا نشد (${code}) — افزودن کالای جدید با این کد؟`)) return;
+  if (!await tpConfirm(`کالا با این بارکد پیدا نشد (${code}) — افزودن کالای جدید با این بارکد؟`)) return;
   _suppliersTab = 'catalog';
   _supCatAddOpen = true;
   _suppliersListRenderKey = '';
   await renderSuppliers('');
-  const sku = document.getElementById('svc-cat-new-sku');
-  if (sku) sku.value = String(code).trim().slice(0, 40);
   const kind = document.getElementById('svc-cat-new-kind');
   if (kind && !kind.value) kind.value = 'product';
+  // بارکد جعبه در فیلد خودش می‌نشیند و کد داخلی همان پیشنهاد کوتاه و منظم می‌ماند.
+  _syncNewItemSku();
+  const field = _scannedCodeField(code);
+  const box = document.getElementById(field.barcode ? 'svc-cat-new-barcode' : 'svc-cat-new-sku');
+  if (box) box.value = field.barcode || field.sku;
   document.getElementById('svc-cat-new-label')?.focus();
+}
+
+// دکمه 📷 کنار «بارکد کارخانه‌ای»: بدون شناسه، فرم مورد جدید؛ با شناسه، ویرایش همان کالا (بی‌درنگ ذخیره می‌شود).
+function scanCatalogBarcodeField(id) {
+  openBarcodeScannerModal({ title: '📷 اسکن بارکد جعبه', onDetect: async code => {
+    const barcode = _normalizeCatalogBarcode(code);
+    if (id == null) {
+      const input = document.getElementById('svc-cat-new-barcode');
+      if (input) input.value = barcode;
+      const owner = _findDuplicateBarcodeItem(barcode);
+      if (owner) showToast(`این بارکد قبلاً برای «${owner.label}» ثبت شده`, 'warning');
+      document.getElementById('svc-cat-new-label')?.focus();
+      return;
+    }
+    await saveServiceProductBarcode(id, barcode);
+    const input = document.querySelector(`.sup-cat-row[data-service-row="${id}"] .sup-barcode-inline`);
+    if (input) input.value = barcode;
+  } });
 }
 
 function _highlightScannedRow() {
@@ -5042,7 +5107,7 @@ function _highlightScannedRow() {
 
 // فرم خرید از تأمین‌کننده: اسکن هر بارکد ردیف تازه با آخرین قیمت خرید یا +۱ روی ردیف موجود.
 async function addSupplierPurchaseItemByBarcode(code) {
-  const pt = _findProductBySku(code);
+  const pt = _findProductByBarcode(code);
   if (!pt) { showToast('کالایی با این بارکد پیدا نشد: ' + code, 'error'); return; }
   const box = document.getElementById('sp-items');
   if (!box) return;
@@ -5065,4 +5130,482 @@ async function addSupplierPurchaseItemByBarcode(code) {
 
 function scanSupplierPurchaseBarcode() {
   openBarcodeScannerModal({ title: '📷 اسکن بارکد کالای خرید', onDetect: addSupplierPurchaseItemByBarcode });
+}
+
+// ── چاپ اتیکت قیمت و بارکد ─────────────────────────────────────────────
+// بارکد Code-128 خالص (بدون کتابخانه بیرونی) تا بدون اینترنت هم چاپ شود. فقط نمایش و چاپ است؛ چیزی ذخیره نمی‌کند.
+// هر رشته پهنای میله و فاصله‌های یک نویسه است؛ ۱۰۳ تا ۱۰۵ شروع A/B/C و ۱۰۶ پایان.
+const CODE128_WIDTHS = ('212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 '
+  + '223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 '
+  + '112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 '
+  + '311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 '
+  + '122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 '
+  + '214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112').split(' ');
+
+// شماره نویسه‌ها با شروع، رقم کنترل و پایان. رقم‌های پشت‌سرهم دوتا‌دوتا (حالت C) فشرده می‌شوند تا بارکد کوتاه و خوانا بماند.
+// نویسه غیر لاتین (مثل حرف فارسی) در Code-128 جا ندارد: خروجی null.
+function _code128Values(text) {
+  const s = String(text ?? '');
+  if (!s || !/^[\x20-\x7e]+$/.test(s)) return null;
+  const run = i => s.slice(i).match(/^\d*/)[0].length;
+  let i = 0;
+  let inC = run(0) >= 4 || (s.length === 2 && run(0) === 2);
+  const values = [inC ? 105 : 104];
+  while (i < s.length) {
+    const digits = run(i);
+    if (inC) {
+      if (digits >= 2) { values.push(Number(s.slice(i, i + 2))); i += 2; continue; }
+      values.push(100); inC = false;
+    }
+    if (digits % 2 === 0 && digits >= (i + digits === s.length ? 4 : 6)) { values.push(99); inC = true; continue; }
+    values.push(s.charCodeAt(i) - 32);
+    i++;
+  }
+  values.push(values.reduce((sum, value, at) => sum + value * (at || 1), 0) % 103, 106);
+  return values;
+}
+
+// d: مسیر SVG میله‌ها؛ modules: پهنای کل با ۱۰ خانه حاشیه سفید در هر طرف (بدون آن بارکدخوان نمی‌خواند).
+function _code128Bars(text) {
+  const values = _code128Values(text);
+  if (!values) return null;
+  let x = 10;
+  let d = '';
+  for (const value of values) {
+    [...CODE128_WIDTHS[value]].forEach((width, at) => {
+      if (at % 2 === 0) d += `M${x} 0h${width}v1h-${width}z`;
+      x += Number(width);
+    });
+  }
+  return { d, modules: x + 10 };
+}
+
+const LABEL_PAPERS = {
+  '50x30': { name: 'لیبل حرارتی ۵۰×۳۰ میلی‌متر', w: 50, h: 30, pad: 1.5, bar: 9.5, lines: 2, font: 8.5 },
+  '40x20': { name: 'لیبل حرارتی ۴۰×۲۰ میلی‌متر', w: 40, h: 20, pad: 1, bar: 6.8, lines: 1, font: 7 },
+  'a4-24': { name: 'برگه A4 — ۲۴ برچسب (۳×۸)', w: 70, h: 37, pad: 4, bar: 11, lines: 2, font: 9.5, cols: 3, rows: 8 },
+  'a4-32': { name: 'برگه A4 — ۳۲ برچسب (۴×۸)', w: 52.5, h: 37, pad: 3.5, bar: 11, lines: 2, font: 9, cols: 4, rows: 8 },
+};
+const LABEL_PRINT_MAX = 2000;
+
+// پهنای هر خانه بارکد به میلی‌متر. چاپگر حرارتی ۲۰۳ نقطه‌ای فقط مضرب ۰٫۱۲۵ را صاف چاپ می‌کند.
+// زیر ۰٫۱۹ برای بارکدخوان‌های معمولی ریز است و کاربر پیش از چاپ خبردار می‌شود.
+function _labelBarModule(modules, paper) {
+  const fit = Math.min(0.5, (paper.w - 2 * paper.pad) / modules);
+  return fit >= 0.25 ? Math.floor(fit / 0.125 + 1e-9) * 0.125 : fit;
+}
+
+// بارکد کارخانه‌ای اول است؛ با انتخاب «کد داخلی» همان sku. هر کدام نبود، دیگری چاپ می‌شود.
+function _catalogLabelCode(pt, source) {
+  const sku = _normalizeCatalogSku(pt?.sku), barcode = _normalizeCatalogBarcode(pt?.barcode);
+  return source === 'sku' ? sku || barcode : barcode || sku;
+}
+
+// ok: چاپ می‌شود · small: چاپ می‌شود ولی ریز است · nocode: کد ندارد · badcode: نویسه‌ای دارد که بارکد نمی‌شود
+function _catalogLabelState(pt, paper, source) {
+  const code = _catalogLabelCode(pt, source);
+  if (!code) return { code, state: 'nocode' };
+  const bars = _code128Bars(code);
+  if (!bars) return { code, state: 'badcode' };
+  return { code, state: _labelBarModule(bars.modules, paper) < 0.19 ? 'small' : 'ok' };
+}
+
+function _catalogLabelHtml(pt, paper, opts) {
+  const e = escapeHtml;
+  const code = _catalogLabelCode(pt, opts.source);
+  const bars = _code128Bars(code);
+  const price = _pkgTypePrice(pt.price);
+  const width = Math.round(bars.modules * _labelBarModule(bars.modules, paper) * 1000) / 1000;
+  return `<div class="label">
+    ${opts.showShop && opts.shop ? `<div class="shop">${e(opts.shop)}</div>` : ''}
+    <div class="name">${e(pt.label)}</div>
+    <svg class="bars" xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${paper.bar}mm" viewBox="0 0 ${bars.modules} 1" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="${e(code)}"><path d="${bars.d}" fill="#000"/></svg>
+    <div class="code" dir="ltr">${e(code)}</div>
+    ${opts.showPrice && price > 0 ? `<div class="price">${e(fmt(price))} <small>${e(opts.currency)}</small></div>` : ''}
+  </div>`;
+}
+
+// rows: [{ pt, copies }]. کالای بدون کد یا با تعداد صفر چاپ نمی‌شود.
+function _catalogLabelsDocHtml(rows, opts = {}) {
+  const paper = LABEL_PAPERS[opts.paper] || LABEL_PAPERS['50x30'];
+  const labels = [];
+  for (const { pt, copies } of rows || []) {
+    if (!['ok', 'small'].includes(_catalogLabelState(pt, paper, opts.source).state)) continue;
+    const html = _catalogLabelHtml(pt, paper, opts);
+    for (let n = Math.max(0, Math.floor(Number(copies) || 0)); n > 0 && labels.length < LABEL_PRINT_MAX; n--) labels.push(html);
+  }
+  const perSheet = paper.cols ? paper.cols * paper.rows : 1;
+  const pages = [];
+  for (let i = 0; i < labels.length; i += perSheet) pages.push(`<section class="page">${labels.slice(i, i + perSheet).join('')}</section>`);
+  // ارتفاع صفحه کمی کمتر از کاغذ است تا گرد شدن عددها یک برچسب خالی اضافه بیرون ندهد.
+  const page = paper.cols
+    ? `@page{size:A4 portrait;margin:0}.page{width:210mm;height:296mm;display:grid;grid-template-columns:repeat(${paper.cols},${paper.w}mm);grid-auto-rows:${paper.h}mm;align-content:start}`
+    : `@page{size:${paper.w}mm ${paper.h}mm;margin:0}.page{width:${paper.w}mm;height:${paper.h - 0.2}mm}`;
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/fonts/vazirmatn.css">
+<title>${escapeHtml(opts.title || 'چاپ اتیکت')}</title>
+<style>
+${page}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:Vazirmatn,Tahoma,Arial,sans-serif;font-size:${paper.font}pt;line-height:1.25;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{overflow:hidden;break-after:page;break-inside:avoid;page-break-inside:avoid}
+.page:last-child{break-after:auto}
+.label{width:${paper.w}mm;height:${paper.cols ? paper.h : paper.h - 0.2}mm;padding:${paper.pad}mm;overflow:hidden;break-inside:avoid;page-break-inside:avoid;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3mm;text-align:center}
+.shop{font-size:.78em;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:none}
+.name{font-weight:700;max-width:100%;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${paper.lines};flex:none}
+.bars{display:block;flex:none}
+.code{font-family:Consolas,"Courier New",monospace;font-size:.88em;line-height:1.1;letter-spacing:.04em;max-width:100%;overflow:hidden;white-space:nowrap;flex:none}
+.price{font-size:1.25em;font-weight:700;line-height:1.2;white-space:nowrap;flex:none}
+.price small{font-size:.68em;font-weight:400}
+@media screen{html,body{background:#e9e9ee}body{padding:8px}.page{margin:0 auto 8px;background:#fff;box-shadow:0 0 0 1px #c9c9d2}}
+</style></head><body>${pages.join('')}</body></html>`;
+}
+
+const _LABEL_PREFS_KEY = 'tp_label_print';
+let _labelPrint = null;
+
+function _labelPrefs() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(_LABEL_PREFS_KEY)) || {}; } catch (e) { /* storage blocked */ }
+  return { paper: LABEL_PAPERS[saved.paper] ? saved.paper : '50x30', showShop: saved.showShop !== false, showPrice: saved.showPrice !== false };
+}
+
+// «به تعداد موجودی» فقط برای کالای تحت پیگیری معنی دارد؛ بقیه همان تعداد مشترک را می‌گیرند.
+function _labelCopies(pt, state) {
+  const own = state.copies.get(String(pt.id));
+  if (own != null) return own;
+  if (state.byStock && pt.track_stock === true) return Math.max(0, Math.floor(_stockQty(pt.stock_qty)));
+  return state.common;
+}
+
+function _openSupCatLabels() { return openCatalogLabelModal([..._supCatSelectedIds]); }
+
+// از منوی ابزارها: موارد انتخاب‌شده، وگرنه همه کالاهایی که کد دارند.
+function _openSupCatLabelsFromTools() {
+  if (_supCatSelectedIds.size) return _openSupCatLabels();
+  const coded = (PKG_TYPES || []).filter(pt => pt && !pt.archived && _catalogLabelCode(pt));
+  if (!coded.length) { showToast('هنوز هیچ کالایی کد ندارد؛ اول از «⋯ ابزارها» کدگذاری کن', 'error'); return; }
+  const goods = coded.filter(pt => pt.item_kind !== 'service');
+  return openCatalogLabelModal((goods.length ? goods : coded).map(pt => pt.id));
+}
+
+async function openCatalogLabelModal(ids) {
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const wanted = new Set((Array.isArray(ids) ? ids : [ids]).map(String));
+  const items = PKG_TYPES.filter(pt => wanted.has(String(pt.id)));
+  if (!items.length) { showToast('کالایی برای چاپ انتخاب نشده است', 'error'); return; }
+  if (items.length === 1 && !_catalogLabelCode(items[0])) {
+    showToast(`«${items[0].label}» هنوز کد ندارد؛ اول با «ویرایش» برایش کد یا بارکد ثبت کن`, 'error');
+    return;
+  }
+  const hasBoth = items.some(pt => pt.barcode && pt.sku);
+  _labelPrint = { items, ..._labelPrefs(), source: 'barcode', common: 1, byStock: false, copies: new Map(), search: '' };
+  const tracked = items.filter(pt => pt.track_stock === true).length;
+  const single = items.length === 1;
+  openModal('🏷️ چاپ اتیکت و بارکد', `
+    <div class="label-print">
+      <div class="label-opts">
+        <label class="form-group"><span class="form-label">اندازه کاغذ</span>
+          <select class="form-select" id="lbl-paper" onchange="_labelPrintSet()">${Object.entries(LABEL_PAPERS).map(([key, p]) => `<option value="${key}"${key === _labelPrint.paper ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label>
+        <label class="form-group"><span class="form-label">${single ? 'تعداد کپی' : 'تعداد کپی برای هر کالا'}</span>
+          <input class="form-input" id="lbl-common" type="text" inputmode="numeric" data-num value="1" oninput="_labelPrintSet(true)"></label>
+        ${hasBoth ? `<label class="form-group"><span class="form-label">بارکد روی برچسب</span>
+          <select class="form-select" id="lbl-source" onchange="_labelPrintSet()"><option value="barcode">بارکد کارخانه‌ای</option><option value="sku">کد داخلی</option></select></label>` : ''}
+      </div>
+      <div class="svc-upd-fields">
+        <label class="svc-upd-chip"><input type="checkbox" id="lbl-shop"${_labelPrint.showShop ? ' checked' : ''} onchange="_labelPrintSet()"><span>نام فروشگاه</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="lbl-price"${_labelPrint.showPrice ? ' checked' : ''} onchange="_labelPrintSet()"><span>قیمت</span></label>
+        ${tracked ? `<label class="svc-upd-chip"><input type="checkbox" id="lbl-stock" onchange="_labelPrintSet(true)"><span>به تعداد موجودی فعلی کالا</span></label>` : ''}
+      </div>
+      <div id="lbl-notes"></div>
+      <div class="label-preview" id="lbl-preview"></div>
+      ${single ? '' : `${items.length > 12 ? '<input class="form-input" type="search" id="lbl-search" placeholder="جستجوی نام یا کد…" oninput="_labelPrintSearch(this.value)">' : ''}
+      <div class="label-rows" id="lbl-rows"></div>`}
+      <p class="tp-field-hint" id="lbl-hint"></p>
+    </div>
+  `, [
+    { label: '🖨️ چاپ اتیکت', cls: 'btn-primary', action: 'printCatalogLabels()' },
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ]);
+  const frame = document.createElement('iframe');
+  frame.id = 'lbl-frame';
+  frame.title = 'پیش‌نمایش اتیکت';
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  document.getElementById('lbl-preview').append(frame);
+  _labelPrintRows();
+  _labelPrintRefresh();
+}
+
+function _labelPrintOpts() {
+  const s = _labelPrint;
+  return { paper: s.paper, showShop: s.showShop, showPrice: s.showPrice, source: s.source, currency: _mainCurrency(), shop: _thermalReceiptBrand().name };
+}
+
+function _labelPrintList() {
+  return _labelPrint.items.map(pt => ({ pt, copies: _labelCopies(pt, _labelPrint) }));
+}
+
+function _labelPrintSet(resetCopies) {
+  const s = _labelPrint;
+  if (!s) return;
+  const val = id => document.getElementById(id);
+  s.paper = LABEL_PAPERS[val('lbl-paper')?.value] ? val('lbl-paper').value : '50x30';
+  s.showShop = !!val('lbl-shop')?.checked;
+  s.showPrice = !!val('lbl-price')?.checked;
+  s.byStock = !!val('lbl-stock')?.checked;
+  s.source = val('lbl-source')?.value === 'sku' ? 'sku' : 'barcode';
+  const common = _stockParseQty(val('lbl-common')?.value);
+  s.common = Number.isFinite(common) ? Math.min(LABEL_PRINT_MAX, Math.max(0, Math.floor(common))) : 0;
+  if (resetCopies) s.copies.clear();
+  try { localStorage.setItem(_LABEL_PREFS_KEY, JSON.stringify({ paper: s.paper, showShop: s.showShop, showPrice: s.showPrice })); } catch (e) { /* storage blocked */ }
+  _labelPrintRows();
+  _labelPrintRefresh();
+}
+
+function _labelPrintSearch(q) {
+  _labelPrint.search = _invoiceSearchKey(q);
+  _labelPrintRows();
+}
+
+function _labelPrintCopies(id, value) {
+  const n = _stockParseQty(value);
+  _labelPrint.copies.set(String(id), Number.isFinite(n) ? Math.min(LABEL_PRINT_MAX, Math.max(0, Math.floor(n))) : 0);
+  _labelPrintRefresh();
+}
+
+const _LABEL_ROWS_SHOWN = 100;
+function _labelPrintRows() {
+  const box = document.getElementById('lbl-rows');
+  if (!box) return;
+  const paper = LABEL_PAPERS[_labelPrint.paper];
+  const rank = { nocode: 0, badcode: 0, small: 1, ok: 2 };
+  const rows = _labelPrint.items.map(pt => ({ pt, ..._catalogLabelState(pt, paper, _labelPrint.source) }))
+    .filter(r => !_labelPrint.search || _invoiceSearchKey(`${r.pt.label || ''} ${r.code}`).includes(_labelPrint.search))
+    .sort((a, b) => rank[a.state] - rank[b.state]);
+  const why = { nocode: '⚠️ کد ندارد؛ چاپ نمی‌شود', badcode: '⚠️ کد حرف غیرلاتین دارد و بارکد نمی‌شود', small: '⚠️ کد بلند است؛ روی این اندازه شاید اسکن نشود' };
+  box.innerHTML = rows.slice(0, _LABEL_ROWS_SHOWN).map(({ pt, code, state }) => `<div class="label-row${rank[state] ? '' : ' is-off'}">
+      <span class="label-row-text"><b>${escapeHtml(pt.label)}</b><small>${code ? `<bdi dir="ltr">${escapeHtml(code)}</bdi>` : ''}${why[state] ? `<span class="sup-warn">${why[state]}</span>` : ''}</small></span>
+      ${rank[state] ? `<input class="form-input" type="text" inputmode="numeric" data-num value="${_labelCopies(pt, _labelPrint)}" aria-label="تعداد برچسب ${escapeHtml(pt.label)}" oninput="_labelPrintCopies(${pt.id}, this.value)">` : ''}
+    </div>`).join('') + (rows.length > _LABEL_ROWS_SHOWN ? `<p class="tp-field-hint">و ${fa(rows.length - _LABEL_ROWS_SHOWN)} کالای دیگر؛ برای تغییر تعدادشان نام را جستجو کن.</p>` : '')
+    || '<p class="tp-field-hint">موردی پیدا نشد.</p>';
+}
+
+function _labelPrintRefresh() {
+  const frame = document.getElementById('lbl-frame');
+  if (!frame || !_labelPrint) return;
+  const opts = _labelPrintOpts();
+  const paper = LABEL_PAPERS[opts.paper];
+  const list = _labelPrintList().map(r => ({ ...r, state: _catalogLabelState(r.pt, paper, opts.source).state }));
+  const usable = list.filter(r => ['ok', 'small'].includes(r.state));
+  const total = usable.reduce((sum, r) => sum + r.copies, 0);
+  const count = state => list.filter(r => r.state === state).length;
+  const noCode = count('nocode'), bad = count('badcode'), small = count('small');
+  const note = (text, extra = '') => `<div class="svc-imp-warn-banner">⚠️ ${text}${extra}</div>`;
+  document.getElementById('lbl-notes').innerHTML = [
+    noCode ? note(`${fa(noCode)} کالا کد ندارد و چاپ نمی‌شود.`, _teamAccessSession() ? '' : ' <button type="button" class="btn btn-ghost btn-sm" onclick="_labelPrintGiveCodes()">🔢 به همه کد بده</button>') : '',
+    bad ? note(`کد ${fa(bad)} کالا حرف فارسی یا نشانه غیرلاتین دارد و بارکد نمی‌شود؛ کدش را با حرف و عدد انگلیسی بنویس.`) : '',
+    small ? note(`کد ${fa(small)} کالا برای این کاغذ بلند است و شاید اسکن نشود؛ کاغذ بزرگ‌تر یا کد کوتاه‌تر بهتر است.`) : '',
+    total > LABEL_PRINT_MAX ? note(`در هر بار حداکثر ${fa(LABEL_PRINT_MAX)} برچسب چاپ می‌شود؛ بقیه را جدا چاپ کن.`) : '',
+  ].join('');
+  const printed = Math.min(total, LABEL_PRINT_MAX);
+  document.getElementById('lbl-hint').textContent = !printed ? 'برچسبی برای چاپ نیست.'
+    : `${fa(printed)} برچسب${paper.cols ? ` در ${fa(Math.ceil(printed / (paper.cols * paper.rows)))} برگه` : ''}. در پنجره چاپ، اندازه کاغذ را ${paper.cols ? 'A4' : `${fa(paper.w)}×${fa(paper.h)} میلی‌متر`}، حاشیه را «هیچ» و مقیاس را ۱۰۰٪ بگذار.`;
+  // پیش‌نمایش فقط چند برچسب اول را می‌سازد تا با هزاران کالا کند نشود.
+  let left = paper.cols ? paper.cols * paper.rows : 3;
+  const sample = [];
+  for (const r of usable) {
+    if (left <= 0) break;
+    const copies = Math.min(left, r.copies);
+    if (copies > 0) { sample.push({ pt: r.pt, copies }); left -= copies; }
+  }
+  frame.className = paper.cols ? 'is-sheet' : '';
+  frame.srcdoc = _catalogLabelsDocHtml(sample, opts);
+}
+
+function _labelPrintGiveCodes() {
+  const paper = LABEL_PAPERS[_labelPrint.paper];
+  return openBulkAutoSkuModal(_labelPrint.items.filter(pt => _catalogLabelState(pt, paper, _labelPrint.source).state === 'nocode').map(pt => pt.id));
+}
+
+async function printCatalogLabels() {
+  if (!_labelPrint) return;
+  const html = _catalogLabelsDocHtml(_labelPrintList(), _labelPrintOpts());
+  if (!html.includes('class="label"')) { showToast('برچسبی برای چاپ نیست؛ کد و تعداد را بررسی کن', 'error'); return; }
+  const popup = window.open('', '_blank', 'width=720,height=760');
+  if (!popup) { showToast('مرورگر پنجره چاپ را مسدود کرد', 'error'); return; }
+  popup.opener = null;
+  popup.document.open();
+  popup.document.write(html);
+  popup.document.close();
+  popup.focus();
+  // چاپ پیش از آماده شدن فونت، نام کالا را با فونت دیگری می‌زند.
+  await Promise.race([Promise.resolve(popup.document.fonts?.ready).catch(() => {}), new Promise(done => setTimeout(done, 1500))]);
+  setTimeout(() => { if (!popup.closed) popup.print(); }, 200);
+}
+
+// ── تحلیل فروش و کالاهای راکد ──────────────────────────────────────────
+// فقط از فروش‌ها، خریدها و موجودی ثبت‌شده حساب می‌کند و چیزی ذخیره نمی‌کند.
+// costs: Map شناسه کالا → آخرین قیمت خرید. days=0 یعنی کل زمان.
+// canMoney=false: هیچ مبلغ، سود یا ارزشی در خروجی نیست، نه اینکه فقط نشان داده نشود.
+function _computeCatalogInsights({ types = [], packages = [], purchases = [], costs = new Map(), today, days = 30, dayOf, resolveId, inMain = () => true, canMoney = true } = {}) {
+  const goods = new Map(types.filter(pt => pt && !pt.archived).map(pt => [String(pt.id), pt]));
+  const cache = new Map();
+  const idOf = raw => {
+    const id = String(raw ?? '');
+    if (goods.has(id)) return id;
+    if (!cache.has(id)) cache.set(id, id && resolveId ? String(resolveId(raw) ?? '') : '');
+    return cache.get(id);
+  };
+  const costOf = id => Number(costs.get(id)?.price ?? costs.get(id)) || Number(goods.get(id)?.buy_price) || 0;
+  const rows = new Map([...goods].map(([id, pt]) => [id, { id: pt.id, pt, label: pt.label || '', qty: 0, count: 0, revenue: 0, pricedQty: 0, ever: false, lastDays: null, lastBuyDays: null }]));
+  for (const sale of packages) {
+    if (!sale || sale.deleted_at || sale.voided || sale.status === 'void' || sale.opening_balance) continue;
+    const row = rows.get(idOf(sale.type_id));
+    if (!row) continue;
+    const day = dayOf(sale.start_date);
+    if (day != null && day > today) continue;
+    const ago = day == null ? null : today - day;
+    row.ever = true;
+    if (ago != null && (row.lastDays == null || ago < row.lastDays)) row.lastDays = ago;
+    if (days && (ago == null || ago >= days)) continue;
+    const qty = Number(sale.quantity) > 0 ? Number(sale.quantity) : 1;
+    row.qty += qty;
+    row.count += 1;
+    // فروش بدون مبلغ یا با ارز دیگر در سود نمی‌آید؛ وگرنه قیمت خریدش زیان ساختگی می‌سازد.
+    if (inMain(sale) && Number(sale.total_amount) > 0) { row.revenue += Number(sale.total_amount); row.pricedQty += qty; }
+  }
+  for (const buy of purchases) {
+    if (!buy || buy.deleted_at || buy.status === 'cancelled') continue;
+    const day = dayOf(buy.date_jalali);
+    if (day == null || day > today) continue;
+    for (const item of Array.isArray(buy.items) ? buy.items : []) {
+      const row = item?.type_id != null && item.type_id !== '' ? rows.get(idOf(item.type_id)) : null;
+      if (row && (row.lastBuyDays == null || today - day < row.lastBuyDays)) row.lastBuyDays = today - day;
+    }
+  }
+  const round = n => Math.round(n * 1000) / 1000;
+  const base = r => ({ id: r.id, label: r.label, qty: round(r.qty), count: r.count });
+  const all = [...rows.values()];
+  const sold = all.filter(r => r.count > 0);
+  const withCost = sold.filter(r => r.revenue > 0 && costOf(String(r.id)) > 0).map(r => {
+    const revenue = Math.round(r.revenue);
+    const profit = Math.round(r.revenue - r.pricedQty * costOf(String(r.id)));
+    return { ...base(r), revenue, profit, marginPct: (profit / revenue) * 100 };
+  });
+  const isGoods = r => r.pt.track_stock === true || r.pt.item_kind === 'product';
+  const profitable = canMoney ? withCost.sort((a, b) => b.profit - a.profit || b.revenue - a.revenue) : [];
+  const best = sold.map(r => (canMoney ? { ...base(r), revenue: Math.round(r.revenue) } : base(r)))
+    .sort((a, b) => (canMoney ? b.revenue - a.revenue : 0) || b.qty - a.qty || b.count - a.count);
+
+  const dead = all.filter(r => isGoods(r) && !r.count).map(r => {
+    const stock = r.pt.track_stock === true ? round(Number(r.pt.stock_qty) || 0) : null;
+    const out = { id: r.id, label: r.label, stock, lastDays: r.lastDays, neverSold: !r.ever, lastBuyDays: r.lastBuyDays };
+    if (!canMoney) return out;
+    const cost = costOf(String(r.id));
+    const price = cost || Number(r.pt.price) || 0;
+    return { ...out, value: stock == null || !(price > 0) ? null : Math.round(Math.max(0, stock) * price), valueFrom: cost > 0 ? 'cost' : 'price' };
+  }).sort((a, b) => ((b.stock == null || b.stock > 0) - (a.stock == null || a.stock > 0))
+    || ((b.value ?? -1) - (a.value ?? -1)) || ((b.lastDays ?? Infinity) === (a.lastDays ?? Infinity) ? 0 : (b.lastDays ?? Infinity) - (a.lastDays ?? Infinity)));
+
+  // «فروش خوب»: دست‌کم ۲ بار یا ۳ واحد در بازه. «رو به اتمام»: به نقطه سفارش رسیده یا نزدیکش است، یا با سرعت ۹۰ روز اخیر تا یک هفته تمام می‌شود.
+  const pace = _salesPaceMap(packages, purchases, today, dayOf);
+  const hot = sold.filter(r => r.pt.track_stock === true && (r.count >= 2 || r.qty >= 3)).map(r => {
+    const stock = round(Number(r.pt.stock_qty) || 0);
+    const min = Number(r.pt.min_stock) || 0;
+    const speed = pace.get(String(r.id));
+    const daysLeft = speed?.daily > 0 && speed.count >= 3 ? Math.floor(Math.max(0, stock) / speed.daily) : null;
+    const state = stock <= 0 ? 'out' : min > 0 && stock <= min ? 'low' : (min > 0 && stock <= min * 1.5) || (daysLeft != null && daysLeft <= 7) ? 'near' : '';
+    return { ...base(r), stock, min, daysLeft, state };
+  }).filter(r => r.state).sort((a, b) => ['out', 'low', 'near'].indexOf(a.state) - ['out', 'low', 'near'].indexOf(b.state) || b.qty - a.qty);
+
+  return { days, profitable, best, dead, hot,
+    totals: { sold: sold.length, ...(canMoney ? { noCost: sold.filter(r => isGoods(r) && r.revenue > 0 && !(costOf(String(r.id)) > 0)).length,
+      revenue: sold.reduce((sum, r) => sum + Math.round(r.revenue), 0), profit: withCost.reduce((sum, r) => sum + r.profit, 0), deadValue: dead.reduce((sum, r) => sum + (r.value || 0), 0) } : {}) } };
+}
+
+const INSIGHT_RANGES = [[30, '۳۰ روز اخیر'], [90, '۹۰ روز اخیر'], [180, '۶ ماه اخیر'], [0, 'کل']];
+const _insightView = { days: 30, open: new Set() };
+
+// همان دسترسی خواندن فروش در سرور؛ بدون آن، «بی‌فروش» نشان دادن کالاها غلط بود.
+function _canReadSales() {
+  return !_teamAccessSession() || ['students', 'families', 'payments', 'reminders', 'dashboard', 'archive'].some(key => _teamPerm(key));
+}
+
+async function openCatalogInsightsModal(days = 30) {
+  if (!_canReadSales()) { showToast('برای این گزارش دسترسی دیدن فروش‌ها لازم است', 'error'); return; }
+  _insightView.days = INSIGHT_RANGES.some(([d]) => d === Number(days)) ? Number(days) : 30;
+  _insightView.open.clear();
+  const workspace = window._activeDBKey;
+  try {
+    await _ensureDocumentParts(['package_types']);
+    await _ensureCompleteBusinessParts(['packages', 'students', ...(_suppliersModuleOn() ? ['purchases'] : [])]);
+  } catch (e) { /* offline: پایین‌تر گفته می‌شود که کامل نیست */ }
+  if (workspace !== window._activeDBKey) return;
+  PKG_TYPES = await window.api.packageTypes.getAll();
+  const canMoney = _canViewFinanceMargin();
+  const main = _mainCurrency();
+  const result = _computeCatalogInsights({
+    types: PKG_TYPES, packages: _db.packages || [], purchases: _db.purchases || [], costs: canMoney ? _lastPurchasePrices() : new Map(),
+    today: _jalaliDayNum(_formatJalali(..._todayJalali())), days: _insightView.days, dayOf: _jalaliDayNum,
+    resolveId: id => _resolvePackageType(id)?.id, inMain: sale => _moneyCurrency(sale.currency) === main, canMoney,
+  });
+  const complete = ['packages', ...(_suppliersModuleOn() ? ['purchases'] : [])].every(_sbUser ? _businessPartCompleteAndFresh : _tpPartLoaded);
+  _insightView.html = () => _catalogInsightsHtml(result, { canMoney, complete, currency: main, open: _insightView.open });
+  openModal('📊 تحلیل فروش و کالاهای راکد', `<div class="insights" id="insights">${_insightView.html()}</div>`, [
+    { label: 'بستن', cls: 'btn-ghost', action: 'closeModal()' },
+  ], { overlayClass: 'fam-sum-modal' });
+}
+
+function _insightShowAll(key) {
+  _insightView.open.add(key);
+  const box = document.getElementById('insights');
+  if (box && _insightView.html) box.innerHTML = _insightView.html();
+}
+
+function _insightReorder(id) {
+  if (!_suppliersModuleOn()) { closeModal(); return openStockTab('alert'); }
+  const supplier = _productSupplierSummaryMap(_db.purchases || [], _db.students || []).get(String(id))?.defaultSupplierId;
+  return _quickBuyForCatalogItem(id, Number(supplier || 0));
+}
+
+function _catalogInsightsHtml(r, { canMoney, complete = true, currency = 'تومان', open = new Set() }) {
+  const e = escapeHtml;
+  const byId = new Map((PKG_TYPES || []).map(pt => [String(pt.id), pt]));
+  const amount = (n, id) => `${fa(_stockQty(n))} ${e(_stockUnitLabel(byId.get(String(id))))}`;
+  const money = n => `${fmt(n)} ${e(currency)}`;
+  const range = INSIGHT_RANGES.find(([d]) => d === r.days)?.[1] || '';
+  const row = (item, side, parts, action = '') => `<div class="insight-row">
+      <span class="insight-text"><b>${e(item.label)}</b><small>${parts.filter(Boolean).map(p => `<span class="sup-cat-part">${p}</span>`).join('')}</small></span>
+      <span class="insight-side">${side}</span>${action}</div>`;
+  const section = (key, title, hint, list, html, empty) => {
+    const max = open.has(key) ? 200 : 8;
+    return `<section class="insight-sec"><h3>${title}${list.length ? ` <small>(${fa(list.length)})</small>` : ''}</h3>
+      ${hint ? `<p class="tp-field-hint">${hint}</p>` : ''}
+      ${list.length ? list.slice(0, max).map(html).join('') : `<p class="insight-empty">${empty}</p>`}
+      ${list.length > max ? (open.has(key) ? `<p class="tp-field-hint">و ${fa(list.length - max)} کالای دیگر</p>` : `<button type="button" class="btn btn-ghost btn-sm" onclick="_insightShowAll('${key}')">نمایش همه (${fa(list.length)})</button>`) : ''}</section>`;
+  };
+  const chips = INSIGHT_RANGES.map(([d, label]) => `<button type="button" class="chip${d === r.days ? ' active' : ''}" onclick="openCatalogInsightsModal(${d})">${label}</button>`).join('');
+  const soldParts = item => [`فروش: ${amount(item.qty, item.id)}`, item.count > 1 ? `${fa(item.count)} بار` : ''];
+  const showProfit = canMoney && r.profitable.length > 0;
+  const top = showProfit
+    ? section('profit', '🏆 پرسودترین کالاها', `سود تقریبی = مبلغ فروش منهای آخرین قیمت خرید.${r.totals.noCost ? ` ${fa(r.totals.noCost)} کالای فروخته‌شده قیمت خرید ندارد و اینجا نیست.` : ''}`, r.profitable,
+      item => row(item, `<span class="${item.profit < 0 ? 'sup-danger' : 'insight-good'}">${item.profit < 0 ? 'زیان ' : ''}${money(Math.abs(item.profit))}</span><small>حاشیه ${item.marginPct < 0 ? '−' : ''}${fa(Math.abs(Math.round(item.marginPct)))}٪</small>`,
+        [...soldParts(item), `مبلغ: ${money(item.revenue)}`]), '')
+    : section('best', '🏆 پرفروش‌ترین کالاها و خدمات', canMoney && r.best.length ? 'برای دیدن سود، قیمت خرید کالاها را ثبت کن (با خرید از تأمین‌کننده یا ورود از اکسل).' : '', r.best,
+      item => row(item, canMoney && item.revenue > 0 ? money(item.revenue) : amount(item.qty, item.id), canMoney ? soldParts(item) : [item.count > 1 ? `${fa(item.count)} بار فروش` : '']), 'در این بازه فروشی ثبت نشده است.');
+  const dead = section('dead', '💤 کالاهای راکد (خواب سرمایه)', r.dead.length && canMoney && r.totals.deadValue > 0 ? `ارزش تقریبی موجودی این کالاها: <b>${money(r.totals.deadValue)}</b>` : '', r.dead,
+    item => row(item, item.stock == null ? '<small>موجودی پیگیری نمی‌شود</small>'
+      : `${amount(item.stock, item.id)}${canMoney && item.value > 0 ? `<small>${money(item.value)}${item.valueFrom === 'price' ? ' (با قیمت فروش)' : ''}</small>` : ''}`,
+    [item.neverSold ? 'هرگز فروش نرفته' : item.lastDays == null ? 'تاریخ آخرین فروش معلوم نیست' : `آخرین فروش: ${fa(item.lastDays)} روز پیش`, item.lastBuyDays != null && item.lastBuyDays < 14 ? 'تازه خریده شده' : '']),
+    'همه کالاها در این بازه فروش داشته‌اند ✓');
+  const why = item => (item.state === 'out' ? '<span class="sup-danger">ناموجود</span>' : item.state === 'low' ? '<span class="sup-warn">به نقطه سفارش رسیده</span>' : item.daysLeft != null && item.daysLeft <= 7 ? `<span class="sup-warn">حدود ${fa(Math.max(1, item.daysLeft))} روز دیگر تمام می‌شود</span>` : '<span class="sup-warn">نزدیک نقطه سفارش</span>');
+  const hot = section('hot', '🔥 پرفروش‌های رو به اتمام', '', r.hot,
+    item => row(item, `${amount(item.stock, item.id)}<small>موجودی</small>`, [why(item), ...soldParts(item)],
+      `<button type="button" class="btn btn-ghost btn-sm" onclick="_insightReorder(${Number(item.id)})">${_suppliersModuleOn() ? '🛒 خرید' : '🏬 انبار'}</button>`),
+    'کالای پرفروشی که رو به اتمام باشد نیست. (فقط کالاهایی که پیگیری موجودی‌شان روشن است بررسی می‌شوند.)');
+  return `<div class="chip-bar" role="group" aria-label="بازه گزارش">${chips}</div>
+    ${complete ? '' : '<div class="svc-imp-warn-banner">⚠️ همه فروش‌ها یا خریدها هنوز از سرور نرسیده‌اند؛ عددها ممکن است ناقص باشند.</div>'}
+    ${canMoney && r.totals.revenue > 0 ? `<div class="sup-cat-facts"><div class="sup-cat-fact"><span>فروش (${e(range)})</span><b>${money(r.totals.revenue)}</b></div>${showProfit ? `<div class="sup-cat-fact"><span>سود تقریبی</span><b>${r.totals.profit < 0 ? '−' : ''}${money(Math.abs(r.totals.profit))}</b></div>` : ''}</div>` : ''}
+    ${top}${hot}${dead}`;
 }

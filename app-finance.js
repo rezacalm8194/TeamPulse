@@ -1547,6 +1547,14 @@ function _findDuplicateSkuItem(sku, excludeId, list) {
   }) || null;
 }
 
+// بارکد کالای قدیمی هنوز ممکن است در sku باشد؛ آن هم تکراری حساب می‌شود.
+function _findDuplicateBarcodeItem(barcode, excludeId, list) {
+  const key = _normalizeCatalogBarcode(barcode).toLowerCase();
+  if (!key) return null;
+  return (list || PKG_TYPES || []).find(pt => pt && (excludeId == null || String(pt.id) !== String(excludeId))
+    && [pt.barcode, pt.sku].some(v => _normalizeCatalogBarcode(v).toLowerCase() === key)) || null;
+}
+
 // برنامه کدگذاری موارد بدون کد. به مورد کددار دست نمی‌زند و از شماره‌های گرفته‌شده می‌گذرد.
 function _planMissingSkus(types, { scope = 'all', ids = null, prefix = '', start = 1001, width = 0 } = {}) {
   const taken = new Set((types || []).map(pt => _skuKey(_normalizeCatalogSku(pt?.sku))).filter(Boolean));
@@ -1592,6 +1600,16 @@ async function saveServiceProductSku(id, sku) {
     const genBtn = row?.querySelector('.sup-sku-inline-gen');
     if (genBtn) genBtn.hidden = !!next;
   }
+}
+
+async function saveServiceProductBarcode(id, value) {
+  const barcode = _normalizeCatalogBarcode(value);
+  const dup = _findDuplicateBarcodeItem(barcode, id);
+  await window.api.packageTypes.update({ id, barcode });
+  const pt = PKG_TYPES.find(x => String(x.id) === String(id));
+  if (pt) _applyPkgTypeBarcode(pt, { barcode });
+  if (dup) showToast(`بارکد ذخیره شد — توجه: قبلاً برای «${dup.label}» ثبت شده`, 'warning');
+  else showToast(barcode ? 'بارکد ذخیره شد ✓' : 'بارکد برداشته شد ✓', 'success');
 }
 
 function fillSmartSkuForNewItem() {
@@ -1803,9 +1821,12 @@ async function addServiceProductFromCatalog() {
     else if (_findDuplicateSkuItem(sku)) sku = _suggestNextCatalogSku(PKG_TYPES, { kind: item_kind });
   }
   const dupSku = sku ? _findDuplicateSkuItem(sku, same?.id) : null;
-  const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(category ? { category } : {}) });
+  const barcode = _normalizeCatalogBarcode(document.getElementById('svc-cat-new-barcode')?.value);
+  const dupBarcode = _findDuplicateBarcodeItem(barcode, same?.id);
+  const added = await window.api.packageTypes.add({ label, color, price, unit, unit_label, ...(item_kind ? { item_kind } : {}), ...(sku ? { sku } : {}), ...(barcode ? { barcode } : {}), ...(category ? { category } : {}) });
   PKG_TYPES = await window.api.packageTypes.getAll();
   if (dupSku) showToast(`اضافه شد — توجه: کد ${sku} قبلاً برای «${dupSku.label}» استفاده شده`, 'warning');
+  else if (dupBarcode) showToast(`اضافه شد — توجه: این بارکد قبلاً برای «${dupBarcode.label}» ثبت شده`, 'warning');
   else showToast('اضافه شد ✓', 'success');
   if (currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'catalog' && typeof renderSuppliers === 'function') {
     // فیلتر و جستجوی قبلی نباید مورد تازه را پنهان کند
@@ -1903,11 +1924,9 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     return Math.round(Number(raw) * 1000) / 1000;
   };
   const existingByName = new Map((PKG_TYPES || []).map(t => [_serviceMergeKey(t.label), t]));
-  const existingBySku = new Map();
-  (PKG_TYPES || []).forEach(t => {
-    const sk = typeof _pkgTypeSku === 'function' ? _pkgTypeSku(t?.sku).toLowerCase() : String(t?.sku || '').trim().toLowerCase();
-    if (sk && !existingBySku.has(sk)) existingBySku.set(sk, t);
-  });
+  const findByCode = _catalogCodeIndex(PKG_TYPES);
+  // هر دو ستون: کد در sku و بارکد در barcode. فقط یکی: مثل همیشه در sku.
+  const bothCodes = map.barcode >= 0 && map.sku >= 0 && map.barcode !== map.sku;
   const seen = new Set();
   const safePrice = v => (typeof _pkgTypePrice === 'function' ? _pkgTypePrice(v) : Math.max(0, Math.round(Number(v) || 0)));
   return body.map((r, i) => {
@@ -1918,22 +1937,24 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     const partner_price = map.partner_price >= 0 ? money(at(r, map.partner_price)) : 0;
     const { unit, unit_label } = _svcImportUnit(at(r, map.unit));
     const item_kind = typeof _pkgTypeItemKind === 'function' && map.kind >= 0 ? _pkgTypeItemKind(at(r, map.kind)) : '';
-    const rawBarcode = typeof _pkgTypeSku === 'function' && map.barcode >= 0 ? _pkgTypeSku(at(r, map.barcode)) : '';
-    const rawSku = typeof _pkgTypeSku === 'function' && map.sku >= 0 ? _pkgTypeSku(at(r, map.sku)) : '';
-    const sku = rawBarcode || rawSku;
+    const rawBarcode = map.barcode >= 0 ? at(r, map.barcode) : '';
+    let sku = _pkgTypeSku(map.sku >= 0 ? at(r, map.sku) : rawBarcode);
+    let barcode = bothCodes ? _normalizeCatalogBarcode(rawBarcode) : '';
     const category = map.category >= 0 ? String(at(r, map.category) ?? '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     const stock = map.stock >= 0 ? qtyOf(at(r, map.stock)) : null;
     const minRaw = map.min_stock >= 0 ? qtyOf(at(r, map.min_stock)) : null;
     const min_stock = minRaw != null && minRaw > 0 ? minRaw : null;
     // در هلو «۱» جای قیمت خریدِ نامعلوم نوشته می‌شود؛ قیمت واقعی نیست.
     const buy_price = map.buy_price >= 0 && _svcImportNumber(at(r, map.buy_price)) > 1 ? money(at(r, map.buy_price)) : 0;
+    const byCode = findByCode(sku, barcode);
+    // فایل تک‌ستونی که عددش بارکد یک کالای کددار است: کد داخلی آن کالا نباید با بارکد عوض شود.
+    if (!bothCodes && byCode.by === 'barcode') { barcode = _normalizeCatalogBarcode(sku); sku = ''; }
     const skuKey = sku ? sku.toLowerCase() : '';
     const nameKey = label ? _serviceMergeKey(label) : '';
-    const exBySku = skuKey ? existingBySku.get(skuKey) : null;
     const exByName = nameKey ? existingByName.get(nameKey) : null;
-    const ex = exBySku || exByName || null;
-    const matchedBy = exBySku ? 'sku' : (exByName ? 'name' : '');
-    const dedupeKey = ex ? ('id:' + ex.id) : (skuKey ? ('sku:' + skuKey) : (nameKey ? ('name:' + nameKey) : ''));
+    const ex = byCode.item || exByName || null;
+    const matchedBy = byCode.by || (exByName ? 'name' : '');
+    const dedupeKey = ex ? ('id:' + ex.id) : (skuKey ? ('sku:' + skuKey) : (barcode ? ('bar:' + barcode.toLowerCase()) : (nameKey ? ('name:' + nameKey) : '')));
     let status = 'new';
     if (!label && !ex) status = 'invalid';
     else if (dedupeKey && seen.has(dedupeKey)) status = 'dup';
@@ -1941,8 +1962,8 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
     if (dedupeKey) seen.add(dedupeKey);
     const priceWarn = String(rawPrice == null ? '' : rawPrice).trim() !== '' && !price;
     return {
-      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, fileSku: sku, category, stock, min_stock, buy_price,
-      status, priceWarn, matchedBy, barcode: !!rawBarcode, key: dedupeKey, nameKey,
+      row: i + 1, label: label || ex?.label || '', price, partner_price, unit, unit_label, item_kind, sku, fileSku: sku, barcode, fileBarcode: barcode, category, stock, min_stock, buy_price,
+      status, priceWarn, matchedBy, hasBarcode: !!_normalizeCatalogBarcode(rawBarcode), key: dedupeKey, nameKey,
       existingId: ex?.id ?? null,
       existingLabel: ex?.label || '',
       existingPrice: ex ? safePrice(ex.price) : 0,
@@ -1951,6 +1972,7 @@ function _svcImportFromRows(rows, mapOverride, rial = false) {
       existingUnitLabel: ex?.unit_label || '',
       existingKind: ex?.item_kind || '',
       existingSku: ex?.sku || '',
+      existingBarcode: ex?.barcode || '',
       existingCategory: ex?.category || '',
     };
   });
@@ -1985,7 +2007,7 @@ function _svcImportMergeDups(rows) {
   for (const list of byName.values()) {
     if (list.length < 2) continue;
     if (list.filter(live).length <= 1) merge(list);
-    else list.forEach(r => { if (r.sku) r.label = (r.label + ' (' + r.sku + ')').slice(0, 120); });
+    else list.forEach(r => { const code = r.sku || r.barcode; if (code) r.label = (r.label + ' (' + code + ')').slice(0, 120); });
   }
   return rows;
 }
@@ -2010,7 +2032,7 @@ function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
   const names = new Set((types || []).map(t => _serviceMergeKey(t.label)));
   const seen = new Set();
   const link = (r, ex, how) => Object.assign(r, { status: 'exists', matchedBy: how, existingId: ex.id, existingLabel: ex.label || '', existingPrice: _pkgTypePrice(ex.price),
-    existingUnit: ex.unit || '', existingUnitLabel: ex.unit_label || '', existingKind: ex.item_kind || '', existingSku: ex.sku || '', existingCategory: ex.category || '' });
+    existingUnit: ex.unit || '', existingUnitLabel: ex.unit_label || '', existingKind: ex.item_kind || '', existingSku: ex.sku || '', existingBarcode: ex.barcode || '', existingCategory: ex.category || '' });
   for (const r of rows || []) {
     if (r.status === 'invalid') continue;
     const mine = r.sku ? bySku.get(slot + '-' + r.sku.toLowerCase()) : null;
@@ -2023,10 +2045,10 @@ function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
       if (r.apart) {
         if (r.sku && bySku.has(r.sku.toLowerCase())) r.sku = slot + '-' + r.sku;
         if (names.has(r.nameKey)) { r.label = r.label.slice(0, 112) + (slot === '2' ? ' (۲)' : ' (۱)'); r.nameKey = _serviceMergeKey(r.label); }
-        Object.assign(r, { status: 'new', matchedBy: '', existingId: null, existingPrice: 0, existingKind: '', existingSku: '', existingCategory: '' });
+        Object.assign(r, { status: 'new', matchedBy: '', existingId: null, existingPrice: 0, existingKind: '', existingSku: '', existingBarcode: '', existingCategory: '' });
       } else r.status = 'exists';
     } else r.status = 'new';
-    r.key = r.existingId != null ? 'id:' + r.existingId : r.sku ? 'sku:' + r.sku.toLowerCase() : 'name:' + r.nameKey;
+    r.key = r.existingId != null ? 'id:' + r.existingId : r.sku ? 'sku:' + r.sku.toLowerCase() : r.barcode ? 'bar:' + r.barcode.toLowerCase() : 'name:' + r.nameKey;
     if (seen.has(r.key)) r.status = 'dup';
     seen.add(r.key);
   }
@@ -2034,23 +2056,26 @@ function _svcImportSecondSource(rows, types, apart = new Map(), slot = '2') {
 }
 
 // کد تکراری داخل فایل، و کدی که در تیم‌پالس مال کالایی با نام دیگر است. فقط گزارش می‌دهد؛ چیزی را عوض نمی‌کند.
-function _svcImportSkuConflicts(rows, types) {
-  const live = (rows || []).filter(r => r.status !== 'invalid' && r.fileSku);
+// field='barcode': همین بررسی برای ستون بارکد. بارکد کالای قدیمی ممکن است در sku باشد.
+function _svcImportSkuConflicts(rows, types, field = 'sku') {
+  const isBarcode = field === 'barcode';
+  const codeOf = r => (isBarcode ? r.fileBarcode : r.fileSku);
+  const live = (rows || []).filter(r => r.status !== 'invalid' && codeOf(r));
   const groups = new Map();
-  live.forEach(r => { const k = _skuKey(r.fileSku); if (groups.has(k)) groups.get(k).push(r); else groups.set(k, [r]); });
+  live.forEach(r => { const k = _skuKey(codeOf(r)); if (groups.has(k)) groups.get(k).push(r); else groups.set(k, [r]); });
   const inFile = [...groups.values()].filter(list => list.length > 1).map(list => ({
-    sku: list[0].fileSku, rows: list.map(r => ({ row: r.row, label: r.label })),
+    sku: codeOf(list[0]), rows: list.map(r => ({ row: r.row, label: r.label })),
     sameName: new Set(list.map(r => r.nameKey).filter(Boolean)).size < 2,
     kept: list.filter(r => r.status !== 'dup').map(r => r.label),
   }));
   const owners = new Map();
-  (types || []).forEach(t => { const k = _skuKey(_pkgTypeSku(t?.sku)); if (k && !owners.has(k)) owners.set(k, t); });
+  (isBarcode ? ['barcode', 'sku'] : ['sku']).forEach(key => (types || []).forEach(t => { const k = _skuKey(_pkgTypeSku(t?.[key])); if (k && !owners.has(k)) owners.set(k, t); }));
   const inCatalog = [];
   live.forEach(r => {
     if (r.status === 'dup' || !r.nameKey) return;
     // ردیف وصل‌شده با کالای خودش سنجیده می‌شود، ردیف تازه با صاحب فعلی کد.
-    const owner = r.existingId != null ? (r.matchedBy === 'sku' ? r.existingLabel : '') : owners.get(_skuKey(r.fileSku))?.label;
-    if (owner && _serviceMergeKey(owner) !== r.nameKey) inCatalog.push({ row: r.row, label: r.label, sku: r.fileSku, owner, newSku: r.existingId == null && r.sku !== r.fileSku ? r.sku : '' });
+    const owner = r.existingId != null ? (r.matchedBy === field ? r.existingLabel : '') : owners.get(_skuKey(codeOf(r)))?.label;
+    if (owner && _serviceMergeKey(owner) !== r.nameKey) inCatalog.push({ row: r.row, label: r.label, sku: codeOf(r), owner, newSku: !isBarcode && r.existingId == null && r.sku !== r.fileSku ? r.sku : '', ...(isBarcode ? { apart: r.existingId == null } : {}) });
   });
   return { inFile, inCatalog };
 }
@@ -2066,6 +2091,19 @@ function _svcImportSkuConflictsHtml({ inFile, inCatalog }, update) {
     ${list(inCatalog.map(r => `<li>${code(r.sku)}: ردیف ${fa(r.row)} «${escapeHtml(r.label)}» با «${escapeHtml(r.owner)}» ← ${r.newSku ? `کالای جدا با کد ${code(r.newSku)}` : update ? 'همان کالای موجود به‌روز می‌شود' : 'کالای تازه ساخته نمی‌شود'}</li>`))}</div>`);
   if (same) parts.push(`<div class="import-check">🔁 ${fa(same)} کد در فایل بیش از یک بار با همان نام آمده؛ هر کدام یک کالا حساب شد.</div>`);
   return parts.join('');
+}
+
+// دو کالای نامشابه با یک بارکد حذف نمی‌شوند (کدشان فرق دارد)، ولی اسکن همیشه اولی را پیدا می‌کند.
+function _svcImportBarcodeConflictsHtml({ inFile, inCatalog }, update) {
+  const list = items => `<ul>${items.slice(0, 5).join('')}</ul>${items.length > 5 ? `<details><summary>${fa(items.length - 5)} مورد دیگر</summary><ul>${items.slice(5, 300).join('')}</ul></details>` : ''}`;
+  const code = v => `<code dir="ltr">${escapeHtml(v)}</code>`;
+  const differ = inFile.filter(g => !g.sameName);
+  return [
+    differ.length ? `<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(differ.length)} بارکد در فایل برای چند کالای نامشابه آمده.</strong> با اسکن، فقط یکی از آن‌ها پیدا می‌شود؛ بارکد را در فایل درست کن و دوباره انتخابش کن.
+    ${list(differ.map(g => `<li>${code(g.sku)}: ${g.rows.slice(0, 6).map(r => `ردیف ${fa(r.row)} «${escapeHtml(r.label || '—')}»`).join('، ')}${g.rows.length > 6 ? ` و ${fa(g.rows.length - 6)} ردیف دیگر` : ''}</li>`))}</div>` : '',
+    inCatalog.length ? `<div class="svc-imp-warn-banner svc-sku-warn">⚠️ <strong>${fa(inCatalog.length)} بارکد در تیم‌پالس مال کالایی با نام دیگر است.</strong> پیش از ثبت بررسی کن.
+    ${list(inCatalog.map(r => `<li>${code(r.sku)}: ردیف ${fa(r.row)} «${escapeHtml(r.label)}» با «${escapeHtml(r.owner)}» ← ${r.apart ? 'کالای جدا با همان بارکد' : update ? 'همان کالای موجود به‌روز می‌شود' : 'کالای تازه ساخته نمی‌شود'}</li>`))}</div>` : '',
+  ].join('');
 }
 
 function _svcImportPriceWarning(oldPrice, newPrice, lastBuyPrice) {
@@ -2130,7 +2168,7 @@ function openServicesBulkImport(opts = {}) {
     ${wizard ? '<details class="svc-upd-details"><summary>اگر بعضی کالاها از قبل در تیم‌پالس هستند</summary>' : ''}<div class="svc-upd-box">
       <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;font-weight:700;cursor:pointer">
         <input type="checkbox" id="svc-import-update"${updateMode ? ' checked' : ''} onchange="renderServicesImportPreview()">
-        به‌روزرسانی موارد موجود (تطبیق با کد کالا یا نام)
+        به‌روزرسانی موارد موجود (تطبیق با بارکد، کد کالا یا نام)
       </label>
       <div class="svc-upd-fields" id="svc-import-fields">
         <span style="font-size:11.5px;color:var(--text3)">ستون‌های قابل جایگزینی:</span>
@@ -2139,6 +2177,7 @@ function openServicesBulkImport(opts = {}) {
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-unit"${updateMode ? '' : ' checked'} onchange="renderServicesImportPreview()"><span>واحد</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-kind" onchange="renderServicesImportPreview()"><span>نوع (خدمت/کالا)</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-sku" onchange="renderServicesImportPreview()"><span>کد کالا</span></label>
+        <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-barcode" onchange="renderServicesImportPreview()"><span>بارکد</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-category" onchange="renderServicesImportPreview()"><span>دسته‌بندی</span></label>
         <label class="svc-upd-chip"><input type="checkbox" id="svc-upd-buy" onchange="renderServicesImportPreview()"><span>قیمت خرید</span></label>
       </div>
@@ -2146,6 +2185,10 @@ function openServicesBulkImport(opts = {}) {
     <label class="svc-opening-box" id="svc-import-opening-box" hidden>
       <input type="checkbox" id="svc-import-opening" onchange="renderServicesImportPreview()">
       <span><b>ثبت موجودی اول دوره و روشن کردن پیگیری موجودی</b><small>برای ردیف‌هایی که ستون «موجودی» دارند؛ موجودی هر کالا به عدد فایل می‌رسد و تکرار همان فایل دو بار جمع نمی‌شود.</small></span>
+    </label>
+    <label class="svc-opening-box" id="svc-import-zero-box" hidden>
+      <input type="checkbox" id="svc-import-allow-zero" onchange="renderServicesImportPreview()">
+      <span><b id="svc-import-zero-label">صفر کردن موجودیِ کالاهایی که قبلاً موجودی داشته‌اند</b><small>به‌طور پیش‌فرض خاموش است تا با ورود فایل انبار دوم (مثل چند خروجی هلو)، موجودی «۰» روی موجودی قبلی ننشیند.</small></span>
     </label>
     <div id="svc-import-preview" style="margin-top:10px"></div>
   `, [
@@ -2168,7 +2211,8 @@ async function exportServicesCatalogExcel() {
     const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
       ? _lastPurchasePrices() : new Map();
     const hasBuys = lastBuys.size > 0;
-    const header = ['نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
+    const hasBarcodes = PKG_TYPES.some(pt => pt.barcode);
+    const header = ['نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', ...(hasBarcodes ? ['بارکد'] : []), 'موجودی', 'حداقل موجودی', ...(hasBuys ? ['آخرین خرید (مرجع)'] : [])];
     const rows = [header];
     for (const pt of PKG_TYPES) {
       const unitStr = pt.unit === 'kg' ? 'کیلو' : pt.unit === 'count' ? 'عدد' : (pt.unit_label || '');
@@ -2182,6 +2226,7 @@ async function exportServicesCatalogExcel() {
         kindStr,
         pt.category || '',
         pt.sku || '',
+        ...(hasBarcodes ? [pt.barcode || ''] : []),
         pt.track_stock === true ? _stockQty(pt.stock_qty) : '',
         pt.track_stock === true && pt.min_stock ? pt.min_stock : '',
         ...(hasBuys ? [buy?.price || ''] : []),
@@ -2189,7 +2234,7 @@ async function exportServicesCatalogExcel() {
     }
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet(rows);
-    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, { wch: 10 }, { wch: 12 }, ...(hasBuys ? [{ wch: 18 }] : [])];
+    sheet['!cols'] = [{ wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 18 }, { wch: 14 }, ...(hasBarcodes ? [{ wch: 18 }] : []), { wch: 10 }, { wch: 12 }, ...(hasBuys ? [{ wch: 18 }] : [])];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنمای ویرایش و آپدیت یکجا'],
@@ -2214,12 +2259,12 @@ async function downloadServicesTemplate() {
     const X = await loadXlsxLibrary();
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([
-      ['نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید', 'موجودی', 'حداقل موجودی'],
-      ['قهوه عربیکا', 'PRD-01', 'نوشیدنی', 'کیلو', 1200000, 1080000, 950000, 12.5, 3],
-      ['ماگ سرامیکی', 'PRD-02', 'لوازم', 'عدد', 350000, 290000, 210000, 40, 10],
-      ['کوچینگ ۶ ماهه', '', 'خدمات', '', 75000000, '', '', '', ''],
+      ['نام', 'کد کالا', 'بارکد', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید', 'موجودی', 'حداقل موجودی'],
+      ['قهوه عربیکا', 'PRD-01', '6260000000011', 'نوشیدنی', 'کیلو', 1200000, 1080000, 950000, 12.5, 3],
+      ['ماگ سرامیکی', 'PRD-02', '', 'لوازم', 'عدد', 350000, 290000, 210000, 40, 10],
+      ['کوچینگ ۶ ماهه', '', '', 'خدمات', '', 75000000, '', '', '', ''],
     ]);
-    sheet['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
+    sheet['!cols'] = [{ wch: 30 }, { wch: 12 }, { wch: 16 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 12 }];
     X.utils.book_append_sheet(wb, sheet, 'کالاها و خدمات');
     const help = X.utils.aoa_to_sheet([
       ['راهنما'],
@@ -2227,6 +2272,7 @@ async function downloadServicesTemplate() {
       ['نام: الزامی. کالای هم‌نام یا هم‌کد با فهرست فعلی دوباره اضافه نمی‌شود.'],
       [('قیمت‌ها: به ' + _curLabel() + ' و بدون واحد؛ مثل 1200000')],
       ['واحد: «عدد»، «کیلو» یا هر واحد دیگر مثل «بسته». موجودی می‌تواند اعشاری باشد (۱۲٫۵ کیلو).'],
+      ['کد کالا و بارکد: هر دو اختیاری. «کد کالا» شماره داخلی خودت است و «بارکد» عدد روی جعبه.'],
       ['موجودی و حداقل موجودی: فقط برای کالاهایی که می‌خواهی موجودی‌شان شمرده شود؛ برای خدمات خالی بگذار.'],
       ['ستون‌های هلو، محک و سپیدار (کد کالا، گروه اصلی، فی فروش، فی خرید، موجودی…) هم خودکار شناخته می‌شوند.'],
     ]);
@@ -2269,8 +2315,10 @@ function _readServicesImportOptions() {
   const catEl = document.getElementById('svc-upd-category');
   const buyEl = document.getElementById('svc-upd-buy');
   const openingEl = document.getElementById('svc-import-opening');
+  const allowZeroEl = document.getElementById('svc-import-allow-zero');
   return {
     opening: !!openingEl?.checked && !document.getElementById('svc-import-opening-box')?.hidden,
+    allowZeroOverwrite: !!allowZeroEl?.checked && !document.getElementById('svc-import-zero-box')?.hidden,
     update: !!updateEl?.checked,
     addNew: addNewEl ? !!addNewEl.checked : true,
     fields: {
@@ -2279,6 +2327,7 @@ function _readServicesImportOptions() {
       unit: unitEl ? !!unitEl.checked : true,
       item_kind: kindEl ? !!kindEl.checked : false,
       sku: skuEl ? !!skuEl.checked : false,
+      barcode: !!document.getElementById('svc-upd-barcode')?.checked,
       category: catEl ? !!catEl.checked : false,
       buy_price: buyEl ? !!buyEl.checked : false,
     },
@@ -2293,6 +2342,7 @@ function _svcImportRowHasSelectedChange(r, fields) {
   if (f.unit && r.unit && (r.unit !== (r.existingUnit || '') || (r.unit_label || '') !== (r.existingUnitLabel || ''))) return true;
   if (f.item_kind && r.item_kind && r.item_kind !== (r.existingKind || '')) return true;
   if (f.sku && r.sku && r.sku !== (r.existingSku || '')) return true;
+  if (f.barcode && r.barcode && r.barcode !== (r.existingBarcode || '')) return true;
   if (f.category && r.category && r.category !== (r.existingCategory || '')) return true;
   if (f.buy_price && r.buy_price > 0) return true;
   return false;
@@ -2303,7 +2353,7 @@ function _svcImportWillAdd(r, update, opts) {
   if (r.status === 'new') return addNew;
   if (!update || r.status !== 'exists') return false;
   if (opts && opts.fields) return _svcImportRowHasSelectedChange(r, opts.fields);
-  return !!(r.price > 0 || r.unit || r.item_kind || r.sku);
+  return !!(r.price > 0 || r.unit || r.item_kind || r.sku || r.barcode);
 }
 
 function renderServicesImportPreview(source) {
@@ -2324,7 +2374,23 @@ function renderServicesImportPreview(source) {
   if (!rows.length) { box.innerHTML = `${_svcImportFileOptionsHtml()}${_svcImportMappingHtml()}<div class="empty" style="padding:12px">ردیفی پیدا نشد</div>`; return; }
   const { update, addNew, fields } = opts;
   const openingOn = !!_readServicesImportOptions().opening;
-  const stockCount = openingOn ? rows.filter(r => r.stock != null && (r.item_kind || r.existingKind) !== 'service' && (r.status === 'exists' || (r.status === 'new' && addNew))).length : 0;
+  const ptById = new Map(((_db?.package_types || [])).map(t => [String(t.id), t]));
+  const zeroConflictCount = openingOn ? rows.filter(r =>
+    r.status === 'exists' && (r.item_kind || r.existingKind) !== 'service'
+    && _svcImportSkipZeroStockOverwrite(r, ptById.get(String(r.existingId)), { allowZeroOverwrite: false })
+  ).length : 0;
+  const zeroBox = document.getElementById('svc-import-zero-box');
+  if (zeroBox) {
+    zeroBox.hidden = zeroConflictCount === 0;
+    const zLbl = document.getElementById('svc-import-zero-label');
+    if (zLbl) zLbl.textContent = `صفر کردن موجودیِ کالاهایی که قبلاً موجودی داشته‌اند (${fa(zeroConflictCount)} کالا)`;
+  }
+  const allowZero = !!_readServicesImportOptions().allowZeroOverwrite;
+  const stockCount = openingOn ? rows.filter(r =>
+    r.stock != null && (r.item_kind || r.existingKind) !== 'service'
+    && (r.status === 'exists' || (r.status === 'new' && addNew))
+    && !(r.status === 'exists' && _svcImportSkipZeroStockOverwrite(r, ptById.get(String(r.existingId)), { allowZeroOverwrite: allowZero }))
+  ).length : 0;
   const canFinance = typeof _canViewFinanceMargin === 'function' ? _canViewFinanceMargin() : !_teamAccessSession();
   const lastBuys = canFinance && _moduleEnabled('suppliers') && typeof _lastPurchasePrices === 'function'
     ? _lastPurchasePrices() : new Map();
@@ -2351,7 +2417,7 @@ function renderServicesImportPreview(source) {
     if (r.status === 'exists') {
       if (!update) return `<span class="tag svc-imp-skip" title="${escapeHtml(r.existingLabel)}">موجود است</span>`;
       if (_svcImportRowHasSelectedChange(r, fields)) {
-        return `<span class="tag svc-imp-upd">به‌روزرسانی${r.matchedBy === 'sku' ? ' (کد)' : ''}</span>`;
+        return `<span class="tag svc-imp-upd">به‌روزرسانی${r.matchedBy === 'sku' ? ' (کد)' : r.matchedBy === 'barcode' ? ' (بارکد)' : ''}</span>`;
       }
       return `<span class="tag svc-imp-skip">بدون تغییر</span>`;
     }
@@ -2393,11 +2459,12 @@ function renderServicesImportPreview(source) {
     </div>
     ${warnBanner}
     ${_svcImportSkuConflictsHtml(_svcImportSkuConflicts(rows, PKG_TYPES), update)}
+    ${_svcImportBarcodeConflictsHtml(_svcImportSkuConflicts(rows, PKG_TYPES, 'barcode'), update)}
     ${_importListHtml('catalog')}`;
   _importList.catalog.head = `<tr><th>ردیف</th><th>نام</th><th>نوع</th><th>واحد / دسته</th><th>قیمت</th>${hasStock ? '<th>موجودی</th>' : ''}<th>وضعیت</th></tr>`;
   _importList.catalog.rowHtml = r => `<tr class="${_svcImportWillAdd(r, update, opts) ? '' : 'rpi-row-off'}">
         <td style="color:var(--text3)">${fa(r.row)}</td>
-        <td>${escapeHtml(r.label || '—')}${_importLinkHtml('catalog', r, r.apart ? 'کالای جدا ساخته می‌شود' : `همان «${escapeHtml(r.existingLabel)}»`)}${r.sku ? ` <small style="color:var(--text3)">(${escapeHtml(r.sku)})</small>` : ''}</td>
+        <td>${escapeHtml(r.label || '—')}${_importLinkHtml('catalog', r, r.apart ? 'کالای جدا ساخته می‌شود' : `همان «${escapeHtml(r.existingLabel)}»`)}${r.sku || r.barcode ? ` <small style="color:var(--text3)">(${escapeHtml([r.sku, r.barcode].filter(Boolean).join(' · '))})</small>` : ''}</td>
         <td>${_importTypeCellHtml('catalog', r)}</td>
         <td>${escapeHtml([r.unit === 'kg' ? 'کیلو' : r.unit === 'count' ? 'عدد' : (r.unit_label || ''), r.category].filter(Boolean).join(' · ') || '—')}</td>
         <td style="white-space:nowrap">${priceCell(r)}</td>
@@ -2421,6 +2488,7 @@ function _recordCatalogBulkUndo(source, idsToTrack) {
       unit_label: pt.unit_label || '',
       item_kind: pt.item_kind || '',
       sku: pt.sku || '',
+      barcode: pt.barcode || '',
     }));
   if (snapshot.length) {
     window._tpCatalogPriceUndo = { at: Date.now(), source, snapshot };
@@ -2440,6 +2508,7 @@ async function undoLastCatalogBulkUpdate() {
       unit_label: prev.unit_label,
       item_kind: prev.item_kind,
       sku: prev.sku,
+      ...(Object.prototype.hasOwnProperty.call(prev, 'barcode') ? { barcode: prev.barcode } : {}),
       price_source: 'بازگشت',
     });
   }
@@ -2490,6 +2559,8 @@ async function applyServicesImport() {
         ...(r.unit ? { unit: r.unit, unit_label: r.unit_label } : {}),
         ...(r.item_kind ? { item_kind: r.item_kind } : (r.stock != null && opts.opening ? { item_kind: 'product' } : {})),
         ...(r.sku ? { sku: r.sku } : {}),
+        ...(r.barcode ? { barcode: r.barcode } : {}),
+        ...(r.apart && r.status === 'new' ? { apart: true } : {}),
         ...(r.category ? { category: r.category } : {}),
         ...(r.buy_price > 0 ? { buy_price: r.buy_price } : {}),
         color: _SVC_IMPORT_COLORS[(i++) % _SVC_IMPORT_COLORS.length],
@@ -2498,8 +2569,8 @@ async function applyServicesImport() {
     if (!(res?.updated > 0)) window._tpCatalogPriceUndo = null;
     const idByRow = new Map(items.map((r, idx) => [r, res?.ids?.[idx] ?? null]));
     const opening = openingRows.length
-      ? _applyImportOpeningStock(openingRows.map(r => ({ row: r, id: idByRow.get(r) ?? r.existingId })), batchId)
-      : { moves: 0, tracked: 0, trackEnabled: [], minPrev: [] };
+      ? _applyImportOpeningStock(openingRows.map(r => ({ row: r, id: idByRow.get(r) ?? r.existingId })), batchId, { allowZeroOverwrite: opts.allowZeroOverwrite })
+      : { moves: 0, tracked: 0, skippedZero: 0, trackEnabled: [], minPrev: [] };
     // مقدار بعد از ورود هم می‌ماند تا برگرداندن، ویرایش‌های بعدی کاربر را پاک نکند.
     const typeById = priceSnapshot.length ? new Map((_db.package_types || []).map(t => [String(t.id), t])) : null;
     const priceUndo = priceSnapshot.map(prev => ({ ...prev, after: _catalogUndoFields(typeById.get(String(prev.id))) }));
@@ -2514,6 +2585,7 @@ async function applyServicesImport() {
     if (res?.added) parts.push(`${fa(res.added)} مورد اضافه شد`);
     if (res?.updated) parts.push(`${fa(res.updated)} مورد به‌روز شد`);
     if (opening.moves) parts.push(`موجودی ${fa(opening.moves)} کالا ثبت شد`);
+    if (opening.skippedZero) parts.push(`موجودی غیرصفر ${fa(opening.skippedZero)} کالا حفظ شد`);
     _importProgress('');
     _importDoneToast(parts.join(' · ') || 'تغییری لازم نبود', sent);
     _svcImportRows = [];
@@ -7480,14 +7552,14 @@ function _svcImportLoad(sheets, source, only = null) {
 function _svcImportClassify(rows) {
   // گزارش موجودی انبار: ردیف با موجودی صفر هم کالاست، نه حدس.
   const fresh = (rows || []).filter(r => r.status === 'new');
-  const stockList = fresh.length >= 10 && fresh.filter(r => r.stock || r.barcode || r.buy_price > 0).length >= fresh.length * 0.2;
+  const stockList = fresh.length >= 10 && fresh.filter(r => r.stock || r.hasBarcode || r.buy_price > 0).length >= fresh.length * 0.2;
   for (const r of rows || []) {
     if (r.kindFrom !== undefined) continue;
     r.kindFrom = '';
     if (r.item_kind) { r.kindFrom = 'file'; continue; }
     if (r.status !== 'new') continue;
     const name = _importCellText(r.label);
-    if (r.stock || r.barcode || r.buy_price > 0) { r.item_kind = 'product'; r.kindFrom = 'stock'; }
+    if (r.stock || r.hasBarcode || r.buy_price > 0) { r.item_kind = 'product'; r.kindFrom = 'stock'; }
     else if (/(^|\s)(خدمات|خدمت|اجرت|دستمزد|تعمیر|تعمیرات|نصب|کرایه|مشاوره|آموزش|پشتیبانی|طراحی|ویزیت|کوچینگ)(\s|$)/.test(name)
       || /^(ساعت|جلسه|ماه|ماهانه|نفر|نوبت|دوره)/.test(_importCellText(r.unit_label))) { r.item_kind = 'service'; r.kindFrom = 'name'; }
     else if (r.stock != null) { r.item_kind = 'product'; r.kindFrom = stockList ? 'stock' : 'zero'; }
@@ -7693,7 +7765,7 @@ function _importVisibleRows(kind) {
   const needle = _importCellText(q).toLowerCase();
   return _importListRows(kind).filter(r => (!filter
     || (filter === 'linked' ? !!r.linked && r.status !== 'dup' : filter === 'unknown' ? _importIsUnknown(kind, r) : filter === 'guess' ? _importIsGuess(kind, r) : (r[key] || r.existingKind) === filter && r.status !== 'dup'))
-    && (!needle || _importCellText([r.label, r.name, r.lname, r.phone, r.sku, r.category].filter(Boolean).join(' ')).toLowerCase().includes(needle)));
+    && (!needle || _importCellText([r.label, r.name, r.lname, r.phone, r.sku, r.barcode, r.category].filter(Boolean).join(' ')).toLowerCase().includes(needle)));
 }
 
 function _importTypeCellHtml(kind, r) {
@@ -7962,7 +8034,7 @@ function _migrationUndoBannerHtml(all = false) {
 }
 
 function _catalogUndoFields(pt) {
-  return pt ? { price: _pkgTypePrice(pt.price), unit: pt.unit || '', unit_label: pt.unit_label || '', item_kind: pt.item_kind || '', sku: pt.sku || '' } : null;
+  return pt ? { price: _pkgTypePrice(pt.price), unit: pt.unit || '', unit_label: pt.unit_label || '', item_kind: pt.item_kind || '', sku: pt.sku || '', barcode: pt.barcode || '' } : null;
 }
 
 // فقط فیلدی برمی‌گردد که بعد از ورود دست نخورده باشد.
@@ -8089,8 +8161,14 @@ async function undoLastMigrationImport(id) {
 }
 
 // ── ثبت موجودی اول دوره هنگام ورود اکسل کالاها ─────────────────────────
-function _applyImportOpeningStock(rowsWithIds, batchId) {
-  const out = { moves: 0, tracked: 0, trackEnabled: [], minPrev: [] };
+function _svcImportSkipZeroStockOverwrite(row, pt, { allowZeroOverwrite = false } = {}) {
+  if (allowZeroOverwrite) return false;
+  if (!row || !pt) return false;
+  return Number(row.stock) === 0 && pt.track_stock === true && Number(pt.stock_qty || 0) !== 0;
+}
+
+function _applyImportOpeningStock(rowsWithIds, batchId, opts = {}) {
+  const out = { moves: 0, tracked: 0, skippedZero: 0, trackEnabled: [], minPrev: [] };
   if (typeof _stockWritable === 'function' && !_stockWritable()) return out;
   const types = new Map((_db.package_types || []).map(t => [String(t.id), t]));
   const movedIds = new Set((_db.stock_moves || []).map(m => String(m?.type_id)));
@@ -8105,13 +8183,20 @@ function _applyImportOpeningStock(rowsWithIds, batchId) {
   for (const { row, id } of rowsWithIds) {
     const pt = id == null || row.stock == null ? null : types.get(String(id));
     if (!pt) continue;
+    const key = String(pt.id);
+    const skipZero = typeof _svcImportSkipZeroStockOverwrite === 'function'
+      ? _svcImportSkipZeroStockOverwrite(row, pt, opts)
+      : (!opts?.allowZeroOverwrite && Number(row.stock) === 0 && pt.track_stock === true && Number(pt.stock_qty || 0) !== 0);
+    if (source === '1' && !share[2].has(key) && skipZero) {
+      out.skippedZero++;
+      continue;
+    }
     const own = pt.import_batch === batchId; // کالای تازه همین ورود با برگرداندن کامل حذف می‌شود
     if (pt.track_stock !== true) { _applyPkgTypeStockPatch(pt, { track_stock: true }); out.tracked++; if (!own) out.trackEnabled.push(pt.id); }
     if (row.min_stock != null && Number(pt.min_stock || 0) !== row.min_stock) {
       if (!own) out.minPrev.push({ id: pt.id, min: pt.min_stock || null });
       pt.min_stock = row.min_stock;
     }
-    const key = String(pt.id);
     const target = source === '2' || share[2].has(key) ? Number(pt.stock_qty || 0) + row.stock - (share[source].get(key) || 0) : row.stock;
     if (_stockImportOpening(pt.id, target, batchId, { pt, movedIds })) { out.moves++; movedIds.add(String(pt.id)); }
   }
@@ -8302,11 +8387,13 @@ function _salesHistoryParse(matrix, { map, header = -1, types = [], today = '' }
   const out = { products: new Map(), unknown: new Map(), rows: 0, used: 0, badDate: 0, badQty: 0, otherDocs: 0, outOfRange: 0, from: '', to: '' };
   if (!_salesHistoryMapReady(map)) return out;
   const byCode = new Map();
+  const byBarcode = new Map();
   const byName = new Map();
   for (const pt of types) {
     if (!pt) continue;
-    const code = _skuKey(pt.sku);
+    const code = _skuKey(pt.sku), barcode = _skuKey(pt.barcode);
     if (code) byCode.set(code, pt);
+    if (barcode) byBarcode.set(barcode, pt);
     const name = _serviceMergeKey(pt.label);
     if (name && !byName.has(name)) byName.set(name, pt);
   }
@@ -8331,7 +8418,7 @@ function _salesHistoryParse(matrix, { map, header = -1, types = [], today = '' }
     if ((today && date > today) || (oldest && date < oldest)) { out.outOfRange++; return; }
     if (!out.from || date < out.from) out.from = date;
     if (!out.to || date > out.to) out.to = date;
-    const pt = codes.map(code => byCode.get(code)).find(Boolean) || byName.get(_serviceMergeKey(name));
+    const pt = codes.map(code => byBarcode.get(code) || byCode.get(code)).find(Boolean) || byName.get(_serviceMergeKey(name));
     if (!pt) {
       const label = name || codes[0];
       out.unknown.set(label, (out.unknown.get(label) || 0) + 1);

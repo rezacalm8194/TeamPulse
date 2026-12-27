@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp751866a0a3';
+const TP_ASSET_V = 'tp4cf3cc8b39';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp8d3523de9e','app-guide.js':'tpb832f6cd27','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp70a4433fc3','app-todos.js':'tp1db75e3044','app.css':'tpa0ca744945','i18n-en.js':'tpe207dbafb9','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tpecfbf9bef1','app-guide.js':'tp65bf3a5607','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1db75e3044','app.css':'tp5edeb44e5f','i18n-en.js':'tpf744ee33ea','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -60,7 +60,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openGeneralPurchaseModal', 'openGeneralPaymentModal', 'openChequeHandoff',
   'openServiceProductsCatalog', 'openRelinkOrphanPackageType', 'confirmRelinkOrphanPackageType',
   'saveServiceProductPrice', 'saveServiceProductPartnerPrice', 'saveServiceProductLabel',
-  'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku', 'saveServiceProductCategory',
+  'saveServiceProductUnit', 'saveServiceProductColor', 'saveServiceProductKind', 'saveServiceProductSku', 'saveServiceProductBarcode', 'saveServiceProductCategory',
   'saveServiceProductImage', 'openCatalogItemMediaModal', '_pickCatalogItemImageFile', '_onCatalogItemImageSelected', '_removeCatalogItemImage', '_pickCatalogItemPresetColor',
   'fillSmartSkuForNewItem', 'generateSmartSkuForCatalogItem', 'openBulkAutoSkuModal', 'applyBulkAutoSku', '_renderBulkAutoSkuPreview',
   'addServiceProductFromCatalog', 'openServicesBulkImport', 'exportServicesCatalogExcel', 'openBulkPriceUpdateModal',
@@ -76,7 +76,8 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openSupplierPaymentModal', 'saveSupplierPayment', 'deleteSupplierPurchase', 'deleteSupplierPayment',
   'openAddSupplierStudent', 'openSupplierTransactions', '_suppliersShowMore',
   'openSupplierForm', 'openSupplierEditForm', 'saveSupplierForm',
-  'openStockTab', 'openStockAdjustModal', 'openStockKardexModal', 'toggleStockTracking'
+  'openStockTab', 'openStockAdjustModal', 'openStockKardexModal', 'toggleStockTracking',
+  'openCatalogLabelModal', 'openCatalogInsightsModal'
 ].forEach(name => _tpLazyFor('app-suppliers.js', name));
 [
   'openPartyTxSendPanel', '_tpCheckPendingPartyLink', '_tpCheckReceivedStatements',
@@ -1798,6 +1799,49 @@ function _suggestNextCatalogSku(types, { kind = '' } = {}) {
   return code();
 }
 
+// بارکد کارخانه‌ای (اختیاری، جدا از کد داخلی): بدون هیچ فاصله‌ای. کالایی که این فیلد را ندارد مثل قبل فقط با sku کار می‌کند.
+function _normalizeCatalogBarcode(v) {
+  return String(v ?? '')
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[\s\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').slice(0, 48);
+}
+
+// مقدار خالی یعنی «بارکد ندارد»: فیلد از کالا برداشته می‌شود، نه اینکه رشته خالی بماند.
+function _applyPkgTypeBarcode(pt, p) {
+  if (!pt || !p || !Object.prototype.hasOwnProperty.call(p, 'barcode')) return pt;
+  const next = _normalizeCatalogBarcode(p.barcode);
+  if (next) pt.barcode = next;
+  else delete pt.barcode;
+  return pt;
+}
+
+// کد ناشناس اسکن‌شده در کدام فیلد بنشیند: عدد ۸ رقمی به بالا بارکد جعبه است، بقیه کد داخلی.
+function _scannedCodeField(code) {
+  const v = _normalizeCatalogBarcode(code);
+  return /^\d{8,}$/.test(v) ? { barcode: v } : { sku: _pkgTypeSku(code) };
+}
+
+// پیدا کردن کالای موجود با کد و بارکد فایل؛ پیش‌نمایش ورود و ثبت نهایی هر دو از همین استفاده می‌کنند.
+// کالاهای قدیمی بارکدشان را در sku دارند، پس عدد ۸ رقمی به بالا در فیلد دیگر هم جستجو می‌شود.
+function _catalogCodeIndex(types) {
+  const bySku = new Map(), byBarcode = new Map();
+  (types || []).forEach(t => {
+    const sku = _pkgTypeSku(t?.sku).toLowerCase(), barcode = _normalizeCatalogBarcode(t?.barcode).toLowerCase();
+    if (sku && !bySku.has(sku)) bySku.set(sku, t);
+    if (barcode && !byBarcode.has(barcode)) byBarcode.set(barcode, t);
+  });
+  const factory = key => /^\d{8,}$/.test(key);
+  return (sku, barcode) => {
+    const s = _pkgTypeSku(sku).toLowerCase(), b = _normalizeCatalogBarcode(barcode).toLowerCase();
+    const byCode = (b && (byBarcode.get(b) || (factory(b) && bySku.get(b)))) || null;
+    if (byCode) return { item: byCode, by: 'barcode' };
+    if (s && bySku.has(s)) return { item: bySku.get(s), by: 'sku' };
+    if (s && factory(s) && byBarcode.has(s)) return { item: byBarcode.get(s), by: 'barcode' };
+    return { item: null, by: '' };
+  };
+}
+
 function _pkgTypeSku(v) {
   return _normalizeCatalogSku(v);
 }
@@ -2406,7 +2450,7 @@ function _partyImportTotals(rows) {
 }
 
 // ── فاز ۳ انبار: بارکد ─────────────────────────────────────────────────
-// بارکد با sku کالا مقایسه می‌شود؛ بدون حساسیت به حروف بزرگ/کوچک، فاصله و ارقام فارسی.
+// کد با sku کالا مقایسه می‌شود؛ بدون حساسیت به حروف بزرگ/کوچک، فاصله و ارقام فارسی.
 function _skuKey(v) {
   return String(v == null ? '' : v)
     .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
@@ -2420,6 +2464,14 @@ function _findProductBySku(code, types) {
   if (!key) return null;
   const list = types || (typeof _db !== 'undefined' ? _db?.package_types : null) || [];
   return list.find(pt => pt && !pt.archived && _skuKey(pt.sku) === key) || null;
+}
+
+// اسکن و جستجوی دقیق در همه فرم‌ها: اول بارکد کارخانه‌ای، بعد کد داخلی. (تا ۱۴۰۵/۱۰/۰۶ تعریف نشده بود و اسکن در فروش کار نمی‌کرد.)
+function _findProductByBarcode(code, types) {
+  const key = _skuKey(_normalizeCatalogBarcode(code));
+  if (!key) return null;
+  const list = types || (typeof _db !== 'undefined' ? _db?.package_types : null) || [];
+  return list.find(pt => pt && !pt.archived && pt.barcode && _skuKey(pt.barcode) === key) || _findProductBySku(code, list);
 }
 
 // رفتار مشترک اسکن در فاکتور و خرید: اگر کالا در ردیف‌ها بود +۱، وگرنه ردیف تازه.
@@ -2756,7 +2808,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 // فاکتور فروش: هر اسکن، کالای هم‌کد را اضافه می‌کند یا تعدادش را +۱ می‌کند.
 async function addInvoiceLineByBarcode(code, opts = {}) {
   const t = _invoiceText;
-  const pt = _findProductBySku(code);
+  const pt = _findProductByBarcode(code);
   if (!pt) {
     if (!opts.silentMissing) showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error');
     return { unknown: true, code };
@@ -2800,11 +2852,11 @@ function scanInvoiceBarcode() {
     onQuickAdd: async (code, name, price) => {
       if (!window.api?.packageTypes?.add) return false;
       const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', item_kind: 'product', sku: code, price, default_price: price, currency: _mainCurrency(),
+        label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: _mainCurrency(),
       });
       if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
       allPkgTypes = await window.api.packageTypes.getAll();
-      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductBySku(code);
+      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
       if (created) await addInvoiceLineByProduct(created);
       return true;
     },
@@ -2930,6 +2982,9 @@ function _mergeDuplicatePackageTypes(d, { keepBackup = true } = {}) {
         canonical.unit = _pkgTypeUnitKind(item.unit);
         canonical.unit_label = item.unit === 'custom' ? String(item.unit_label || '').trim() : '';
       }
+      // کد و بارکد کالای حذف‌شونده گم نشود، وگرنه اسکنش دیگر چیزی پیدا نمی‌کند.
+      if (!_pkgTypeSku(canonical.sku) && _pkgTypeSku(item.sku)) canonical.sku = _pkgTypeSku(item.sku);
+      if (!canonical.barcode && _normalizeCatalogBarcode(item.barcode)) canonical.barcode = _normalizeCatalogBarcode(item.barcode);
       packages.forEach(pkg => {
         if (String(pkg.type_id) === String(item.id)) {
           pkg.type_id = canonical.id;
@@ -6153,6 +6208,7 @@ window.api = {
         const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
         const catPatch = typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};
         const next={id,key:'pt'+id,label,color:p.color||'#7c6af7',price:_pkgTypePrice(p.price),...(_pkgTypePrice(p.partner_price)>0?{partner_price:_pkgTypePrice(p.partner_price)}:{}),..._pkgTypeUnitPatch(p),...(typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}),...(typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{}),...(catPatch.category?{category:catPatch.category}:{}),...(imgPatch.image?{image:imgPatch.image}:{})};
+        _applyPkgTypeBarcode(next,p);
         _db.package_types.push(next);
         return next;
       })();
@@ -6166,6 +6222,7 @@ window.api = {
         const imgPatch = typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};
         const catPatch = typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};
         Object.assign(existing, _pkgTypeUnitPatch(p), typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{}, typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});
+        _applyPkgTypeBarcode(existing, p);
         if (Object.prototype.hasOwnProperty.call(catPatch, 'category')) {
           if (catPatch.category) existing.category = catPatch.category;
           else delete existing.category;
@@ -6192,6 +6249,9 @@ window.api = {
         const sk=typeof _pkgTypeSku==='function'?_pkgTypeSku(t?.sku).toLowerCase():String(t?.sku||'').trim().toLowerCase();
         if(sk&&!bySku.has(sk))bySku.set(sk,t);
       });
+      // کالاهای پیش از این ورود. دو ردیف فایل با بارکد یکسان و کد متفاوت دو کالا می‌مانند (پیش‌نمایش هشدارش را داده).
+      const findByCode=_catalogCodeIndex(_db.package_types);
+      const newByBarcode=new Map();
       let added=0,updated=0,skipped=0;
       const ids=[];
       const batchId=p?.batchId?String(p.batchId).slice(0,40):'';
@@ -6204,9 +6264,12 @@ window.api = {
         const partnerPrice=Object.prototype.hasOwnProperty.call(it||{},'partner_price')?_pkgTypePrice(it.partner_price):0;
         const skuPatch=typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(it):{};
         const skuKey=(skuPatch.sku||'').toLowerCase();
-        if(!label&&!skuKey){skipped++;return;}
+        const barcode=_normalizeCatalogBarcode(it?.barcode);
+        const barcodeKey=barcode.toLowerCase();
+        if(!label&&!skuKey&&!barcode){skipped++;return;}
         const key=label?_serviceMergeKey(label):'';
-        const existing=(skuKey&&bySku.get(skuKey))||(key&&byKey.get(key))||null;
+        // apart: کاربر گفته این کالا از کالای هم‌بارکد نرم‌افزار دیگر جداست.
+        const existing=(!it?.apart&&findByCode(skuKey,barcode).item)||(skuKey&&bySku.get(skuKey))||(!skuKey&&barcodeKey&&newByBarcode.get(barcodeKey))||(key&&byKey.get(key))||null;
         const unitPatch=_pkgTypeUnitPatch(it);
         const kindPatch=typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(it):{};
         if(existing){
@@ -6234,27 +6297,31 @@ window.api = {
           }
           if(allowField('sku')&&Object.prototype.hasOwnProperty.call(skuPatch,'sku')&&skuPatch.sku){
             if((existing.sku||'')!==skuPatch.sku){
+              // بارکدی که تا امروز جای کد نشسته بود با آمدن کد داخلی گم نشود.
+              if(barcode&&!existing.barcode&&_normalizeCatalogBarcode(existing.sku).toLowerCase()===barcodeKey)existing.barcode=barcode;
               Object.assign(existing,skuPatch);
               bySku.set(skuPatch.sku.toLowerCase(),existing);
               changed=true;
             }
           }
+          if(allowField('barcode')&&barcode&&(existing.barcode||'')!==barcode){existing.barcode=barcode;changed=true;}
           if(changed)updated++;else skipped++;
           return;
         }
         if(!addNew||!label){skipped++;return;}
         const id=newId();
-        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...(partnerPrice>0?{partner_price:partnerPrice}:{}),...unitPatch,...kindPatch,...skuPatch,...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
+        const next={id,key:'pt'+id,label,color:it.color||'#7c6af7',price:_pkgTypePrice(it.price),...(partnerPrice>0?{partner_price:partnerPrice}:{}),...unitPatch,...kindPatch,...skuPatch,...(barcode?{barcode}:{}),...(catPatch.category?{category:catPatch.category}:{}),...(buyPrice>0?{buy_price:buyPrice}:{}),...(batchId?{import_batch:batchId}:{})};
         _db.package_types.push(next);
         ids[itemIndex]=id;
         if(key)byKey.set(key,next);
         if(skuKey)bySku.set(skuKey,next);
+        if(barcodeKey&&!newByBarcode.has(barcodeKey))newByBarcode.set(barcodeKey,next);
         added++;
       });
       if(added||updated){_forceNextServerSync();_save(true,{urgent:true});}
       return _P({ok:true,added,updated,skipped,ids});
     },
-    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
+    update: (p)=>{ const pt=_db.package_types.find(x=>String(x.id)===String(p.id));let merge={merged:0,reassigned:0};if(pt){if(p.label!=null)pt.label=String(p.label||'').trim();if(p.color!=null)pt.color=p.color;if(Object.prototype.hasOwnProperty.call(p,'price')){const prevP=_pkgTypePrice(pt.price);const nextP=_pkgTypePrice(p.price);if(prevP!==nextP&&typeof _recordPkgPriceHistory==='function')_recordPkgPriceHistory(pt,prevP,nextP,p.price_source||'ویرایش تکی');pt.price=nextP;}if(Object.prototype.hasOwnProperty.call(p,'partner_price')){const nextPP=_pkgTypePrice(p.partner_price);if(nextPP>0)pt.partner_price=nextPP;else delete pt.partner_price;}Object.assign(pt,_pkgTypeUnitPatch(p),typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(p):{},typeof _pkgTypeSkuPatch==='function'?_pkgTypeSkuPatch(p):{});_applyPkgTypeStockPatch(pt,p);_applyPkgTypeBarcode(pt,p);const catPatch=typeof _pkgTypeCategoryPatch==='function'?_pkgTypeCategoryPatch(p):{};if(Object.prototype.hasOwnProperty.call(catPatch,'category')){if(catPatch.category)pt.category=catPatch.category;else delete pt.category;}const imgPatch=typeof _pkgTypeImagePatch==='function'?_pkgTypeImagePatch(p):{};if(Object.prototype.hasOwnProperty.call(imgPatch,'image')){if(imgPatch.image)pt.image=imgPatch.image;else delete pt.image;}pt.updated_at=new Date().toISOString();merge=_mergeDuplicatePackageTypes(_db);delete _db._serviceCatalogMergeNeedsSave;if(merge.merged)_forceNextServerSync();_save(true,{urgent:true});} return _P({ok:true,...merge}); },
     // کدگذاری گروهی: فقط مورد بدون کد کد می‌گیرد و کد تکراری ثبت نمی‌شود؛ یک ذخیره برای همه.
     assignMissingSkus: (p)=>{
       const byId=new Map(_db.package_types.map(t=>[String(t.id),t]));
@@ -16667,7 +16734,7 @@ function newPurchaseServicePickerHtml(preset = {}) {
       : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
     const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
     return `
-      <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-kind="${kind}">
+      <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
         <label class="pkg-check${on ? ' checked' : ''}">
           <input type="checkbox" class="np-svc-cb" value="${pt.id}" ${on ? 'checked' : ''} onchange="onNewPurchaseServiceToggle(this)">
           <span class="color-dot" style="background:${escapeHtml(pt.color || '#7c6af7')}"></span>
@@ -16837,7 +16904,7 @@ function filterNewPurchaseServices() {
     const label = _serviceLabelKey(row.dataset.label || '');
     const sku = enDigits(row.dataset.sku || '').replace(/\s+/g, '').toLowerCase();
     const kind = row.dataset.kind || '';
-    const matchText = !q || label.includes(q) || (qSku && sku.includes(qSku));
+    const matchText = !q || label.includes(q) || (qSku && (sku.includes(qSku) || String(row.dataset.barcode || '').toLowerCase().includes(qSku)));
     const matchKind = !_npKindFilter || kind === _npKindFilter;
     row.style.display = on || (matchText && matchKind) ? '' : 'none';
   });
@@ -16909,7 +16976,7 @@ function scanNewPurchaseBarcode() {
       if (!window.api?.packageTypes?.add) return false;
       const cur = _mainCurrency();
       const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', item_kind: 'product', sku: code, price, default_price: price, currency: cur,
+        label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: cur,
       });
       if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
       allPkgTypes = await window.api.packageTypes.getAll();
@@ -16918,7 +16985,7 @@ function scanNewPurchaseBarcode() {
       const list = document.getElementById('np-svc-list');
       if (list && !list.querySelector(`.np-svc-row[data-type-id="${created.id}"]`)) {
         const div = document.createElement('div');
-        div.innerHTML = `<div class="np-svc-row is-on" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-kind="product">
+        div.innerHTML = `<div class="np-svc-row is-on" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-barcode="${escapeHtml(created.barcode || '')}" data-kind="product">
           <label class="pkg-check checked">
             <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(this)">
             <span class="color-dot" style="background:${escapeHtml(created.color || '#7c6af7')}"></span>
@@ -29248,7 +29315,7 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
+  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['📦','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
   if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
@@ -31301,6 +31368,30 @@ const _auth = {
     const res = await _apiFetch('/api/auth/forgot-password/verify', {
       method: 'POST',
       body: JSON.stringify({ phone, code, new_password: newPassword }),
+    });
+    const data = await _readApiJson(res);
+    if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'بازیابی رمز انجام نشد'));
+    return data;
+  },
+
+  async requestEmailResetCode(email) {
+    const res = await _apiFetch('/api/auth/forgot-password/email/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    const data = await _readApiJson(res);
+    if (!res.ok) {
+      const err = new Error(data.message || _apiErrorMessage(data, 'ارسال ایمیل انجام نشد'));
+      err.retryAfter = data.retry_after;
+      throw err;
+    }
+    return data;
+  },
+
+  async resetPasswordWithEmailCode(email, code, newPassword) {
+    const res = await _apiFetch('/api/auth/forgot-password/email/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, new_password: newPassword }),
     });
     const data = await _readApiJson(res);
     if (!res.ok) throw new Error(data.message || _apiErrorMessage(data, 'بازیابی رمز انجام نشد'));
@@ -35002,15 +35093,22 @@ const logo = '<img src="/app-icon-192-v3.png" alt="" style="width:70px;height:70
     '<span style="font-size:14px">' + f.icon + '</span><span>' + f.text + '</span></div>'
   ).join('');
 
-  // بازیابی رمز دو مرحله‌ای (۱۴۰۵/۰۹/۱۱): شماره → کد پیامکی → رمز تازه.
-  const codeField = '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده</label>' +
+  // بازیابی رمز دو مرحله‌ای: با شماره موبایل (پیامک) یا ایمیل/جیمیل.
+  window._authResetMethod = 'phone';
+  const codeField = '<div class="auth-otp-step2" style="display:none"><label id="auth-code-label" style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">کد پیامک‌شده</label>' +
     '<input class="form-input" id="auth-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="5" placeholder="کد ۵ رقمی" style="direction:ltr;width:100%;letter-spacing:6px;text-align:center;font-size:18px">' +
     '<button type="button" id="auth-resend-btn" onclick="_authResendCode()" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--accent2);margin-top:6px">ارسال دوباره‌ی کد</button></div>';
   const resetForm =
     '<form id="auth-form" method="post" action="#" autocomplete="on" autocapitalize="off" spellcheck="false" onsubmit="event.preventDefault();_doReset()" style="display:flex;flex-direction:column;gap:14px">' +
-    '<p class="tp-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
-    '<div><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
+    '<div class="payments-segmented" role="tablist" aria-label="روش بازیابی رمز" style="display:flex;width:100%">' +
+    '<button type="button" id="auth-reset-tab-phone" class="active" role="tab" aria-selected="true" style="flex:1" onclick="_authSetResetMethod(\'phone\')">📱 با شماره موبایل</button>' +
+    '<button type="button" id="auth-reset-tab-email" role="tab" aria-selected="false" style="flex:1" onclick="_authSetResetMethod(\'email\')">📧 با ایمیل / جیمیل</button>' +
+    '</div>' +
+    '<p class="tp-desc" id="auth-reset-desc" style="font-size:12px;color:var(--text3);margin:0;line-height:1.8">شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.</p>' +
+    '<div id="auth-reset-phone-wrap"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">شماره تماس</label>' +
     '<input class="form-input" id="auth-phone" name="tel" autocomplete="tel" inputmode="tel" type="tel" placeholder="09123456789" style="direction:ltr;width:100%"></div>' +
+    '<div id="auth-reset-email-wrap" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">ایمیل / جیمیل حساب</label>' +
+    '<input class="form-input" id="auth-reset-email" name="email" autocomplete="email" inputmode="email" type="email" placeholder="example@gmail.com" value="' + savedEmail + '" style="direction:ltr;width:100%"></div>' +
     codeField +
     '<div class="auth-otp-step2" style="display:none"><label style="font-size:12px;color:var(--text2);display:block;margin-bottom:6px">رمز عبور جدید</label>' +
     '<input class="form-input" id="auth-pass" name="new-password" autocomplete="new-password" type="password" placeholder="حداقل ۸ کاراکتر" style="width:100%"></div>' +
@@ -35334,7 +35432,40 @@ function _authOtpErrorText(e) {
   return msg || 'انجام نشد';
 }
 
+function _authSetResetMethod(method) {
+  const isEmail = method === 'email';
+  window._authResetMethod = isEmail ? 'email' : 'phone';
+  const tPhone = document.getElementById('auth-reset-tab-phone');
+  const tEmail = document.getElementById('auth-reset-tab-email');
+  if (tPhone) { tPhone.classList.toggle('active', !isEmail); tPhone.setAttribute('aria-selected', String(!isEmail)); }
+  if (tEmail) { tEmail.classList.toggle('active', isEmail); tEmail.setAttribute('aria-selected', String(isEmail)); }
+  const wPhone = document.getElementById('auth-reset-phone-wrap');
+  const wEmail = document.getElementById('auth-reset-email-wrap');
+  if (wPhone) wPhone.style.display = isEmail ? 'none' : '';
+  if (wEmail) wEmail.style.display = isEmail ? '' : 'none';
+  const desc = document.getElementById('auth-reset-desc');
+  if (desc) desc.textContent = isEmail
+    ? 'نشانی ایمیل (جیمیل) حسابت را وارد کن تا کد بازیابی برایت ایمیل شود.'
+    : 'شماره تماس حسابت را وارد کن تا کد بازیابی برایت پیامک شود.';
+  const codeLabel = document.getElementById('auth-code-label');
+  if (codeLabel) codeLabel.textContent = isEmail ? 'کد ایمیل‌شده' : 'کد پیامک‌شده';
+  document.querySelectorAll('.auth-otp-step2').forEach(el => { el.style.display = 'none'; });
+  const btn = document.getElementById('auth-submit-btn');
+  if (btn) btn.textContent = '📩 ارسال کد';
+  const msg = document.getElementById('auth-msg');
+  if (msg) msg.style.display = 'none';
+}
+
 async function _authRequestCode(mode) {
+  if (mode === 'reset' && window._authResetMethod === 'email') {
+    const email = String(document.getElementById('auth-reset-email')?.value || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { _authMsg('نشانی ایمیل معتبر وارد کن'); return false; }
+    const data = await _auth.requestEmailResetCode(email);
+    _authMsg(data.message || 'کد بازیابی ایمیل شد', 'success');
+    _authShowOtpStep2(mode);
+    _authResendCountdown(90);
+    return true;
+  }
   const phone = _normalizeAuthPhone(document.getElementById('auth-phone')?.value || '');
   if (!phone) { _authMsg('شماره تماس باید ۱۱ رقم و با ۰۹ شروع شود'); return false; }
   const data = await _auth.requestPhoneCode(mode === 'otp' ? 'login' : 'reset', phone);
@@ -35503,16 +35634,19 @@ async function _doReset() {
     finally { _authLoading(false, 'reset'); }
     return;
   }
+  const isEmailReset = window._authResetMethod === 'email';
   const phone = _normalizeAuthPhone(document.getElementById('auth-phone')?.value || '');
+  const email = String(document.getElementById('auth-reset-email')?.value || '').trim().toLowerCase();
   const code = enDigits(document.getElementById('auth-code')?.value || '').replace(/\D/g, '');
   const pass = document.getElementById('auth-pass')?.value || '';
   const pass2 = document.getElementById('auth-pass2')?.value || '';
-  if (code.length !== 5) { _authMsg('کد ۵ رقمی پیامک‌شده را وارد کن'); return; }
+  if (code.length !== 5) { _authMsg(isEmailReset ? 'کد ۵ رقمی ایمیل‌شده را وارد کن' : 'کد ۵ رقمی پیامک‌شده را وارد کن'); return; }
   if (pass.length < 8) { _authMsg('رمز عبور باید حداقل ۸ کاراکتر باشد'); return; }
   if (pass !== pass2) { _authMsg('رمزهای عبور یکسان نیستند'); return; }
   _authLoading(true, 'reset');
   try {
-    await _auth.resetPasswordWithCode(phone, code, pass);
+    if (isEmailReset) await _auth.resetPasswordWithEmailCode(email, code, pass);
+    else await _auth.resetPasswordWithCode(phone, code, pass);
     _authMsg('رمز عبور تغییر کرد. حالا با رمز جدید وارد شو ✓', 'success');
     setTimeout(() => _showAuthScreen('login'), 1200);
   } catch(e) {
@@ -40273,14 +40407,20 @@ async function _adminEditUser(userId) {
   try {
     const {user}=await _adminGetUserData(userId);
     openModal('✏️ ویرایش کاربر', `<div class="form-group"><label class="form-label">نام</label><input class="form-input" id="admin-edit-name" value="${escapeHtml(user.name||'')}"></div>
-      <div class="form-group"><label class="form-label">ایمیل</label><input class="form-input" id="admin-edit-email" type="email" value="${escapeHtml(user.email||'')}" style="direction:ltr"></div>`,
+      <div class="form-group"><label class="form-label">ایمیل</label><input class="form-input" id="admin-edit-email" type="email" value="${escapeHtml(user.email||'')}" style="direction:ltr"></div>
+      <div class="form-group"><label class="form-label">شماره تماس (برای پیامک و بازیابی رمز)</label><input class="form-input" id="admin-edit-phone" type="tel" inputmode="tel" placeholder="09123456789" value="${escapeHtml(user.phone||'')}" style="direction:ltr">
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);margin-top:6px;cursor:pointer"><input type="checkbox" id="admin-edit-phone-verified" ${user.phone_verified?'checked':''}> شماره تأییدشده باشد (امکان ورود با کد پیامکی)</label></div>`,
       [{label:'انصراف',cls:'btn-ghost',action:'closeModal()'},{label:'ذخیره',cls:'btn-primary',action:`_adminSaveUserProfile('${userId}')`}]);
   } catch(e) { showToast(e.message,'error'); }
 }
 async function _adminSaveUserProfile(userId) {
-  const name=document.getElementById('admin-edit-name')?.value||'',email=document.getElementById('admin-edit-email')?.value||'';
-  const res=await _apiFetch('/api/admin/users/'+userId+'/profile',{method:'PUT',body:JSON.stringify({name,email})});
-  if(res.ok){showToast('پروفایل ویرایش شد ✓','success');closeModal();renderAdminPanel();}else showToast('ویرایش ناموفق بود','error');
+  const name=document.getElementById('admin-edit-name')?.value||'';
+  const email=document.getElementById('admin-edit-email')?.value||'';
+  const phone=document.getElementById('admin-edit-phone')?.value||'';
+  const verify_phone=!!document.getElementById('admin-edit-phone-verified')?.checked;
+  const res=await _apiFetch('/api/admin/users/'+userId+'/profile',{method:'PUT',body:JSON.stringify({name,email,phone,verify_phone})});
+  if(res.ok){showToast('پروفایل ویرایش شد ✓','success');closeModal();renderAdminPanel();}
+  else{const data=await res.json().catch(()=>({}));showToast(data.message||data.error||'ویرایش ناموفق بود','error');}
 }
 async function _adminChangeRole(userId) {
   try {
@@ -44629,6 +44769,7 @@ function _invoiceLookupRows(kind) {
   return rows.map((row, i) => {
     const label = counts.get(keys[i]) === 1 ? labels[i] : labels[i] + ' (' + fmt(row.id) + ')';
     return { id: String(row.id), label, key: _invoiceSearchKey(label), phone: customers ? String(row.phone || '') : '',
+      codes: customers ? [] : [row.sku, row.barcode].filter(Boolean).map(_invoiceSearchKey),
       stock: customers || typeof _stockHintHtml !== 'function' ? '' : _stockHintHtml(row) };
   });
 }
@@ -44639,7 +44780,8 @@ function _invoiceLookupMatches(kind, query, limit = 20) {
   const found = [];
   for (const row of _invoiceLookupRows(kind)) {
     const phone = _invoiceSearchKey(row.phone);
-    if (!words.every(word => row.key.includes(word) || (/^\+?\d{3,}$/.test(word) && phone.includes(word)))) continue;
+    if (!words.every(word => row.key.includes(word) || (/^\+?\d{3,}$/.test(word) && phone.includes(word)) ||
+      (word.length >= 3 && row.codes.some(code => code.includes(word))))) continue;
     found.push({ row, rank: row.key === whole ? 0 : row.key.startsWith(whole) ? 1 : row.key.endsWith(whole) ? 2 : 3 });
   }
   return found.sort((a, b) => a.rank - b.rank).slice(0, limit).map(item => item.row);
@@ -44721,10 +44863,10 @@ function _bindInvoiceLookups(form) {
     const input = lookup(event);
     if (!input) return;
     const list = document.getElementById(input.id + '-options');
-    // بارکدخوان سخت‌افزاری کد را تایپ می‌کند و Enter می‌زند؛ sku دقیق همان کالا را انتخاب می‌کند.
-    if (event.key === 'Enter' && input.dataset.invoiceLookup === 'product' && !input.dataset.selected && typeof _findProductBySku === 'function') {
-      const bySku = _findProductBySku(input.value);
-      if (bySku) { event.preventDefault(); selectInvoiceLookup(input, bySku.id, true); return; }
+    // بارکدخوان سخت‌افزاری کد را تایپ می‌کند و Enter می‌زند؛ بارکد یا کد دقیق همان کالا را انتخاب می‌کند.
+    if (event.key === 'Enter' && input.dataset.invoiceLookup === 'product' && !input.dataset.selected && typeof _findProductByBarcode === 'function') {
+      const byCode = _findProductByBarcode(input.value);
+      if (byCode) { event.preventDefault(); selectInvoiceLookup(input, byCode.id, true); return; }
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -48026,6 +48168,7 @@ function _saleMatchesSearchQuery(pkg, rawQuery, ptById = null) {
     pkg.type_name || '',
     pt?.label || '',
     pt?.sku || '',
+    pt?.barcode || '',
     pkg.note || '',
     pkg.public_note || '',
   ].map(norm);
