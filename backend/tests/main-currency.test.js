@@ -67,10 +67,11 @@ test('dirham/dollar/euro show their ISO code and popular currencies come next', 
   const c = sandbox({});
   const html = c.currencyOptions();
   const values = [...html.matchAll(/value="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(values.slice(0, 7), ['تومان', 'درهم', 'دلار', 'یورو', 'GBP', 'TRY', 'SAR']);
+  assert.deepEqual(values.slice(0, 8), ['تومان', 'ریال', 'درهم', 'دلار', 'یورو', 'GBP', 'TRY', 'SAR']);
   assert.match(html, />درهم — AED</);
   assert.match(html, />دلار — USD</);
   assert.match(html, />تومان</);
+  assert.match(html, />ریال</);
   assert.equal(new Set(values).size, values.length, 'no duplicates');
 });
 

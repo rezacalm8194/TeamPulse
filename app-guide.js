@@ -783,7 +783,7 @@ async function tpGuideAsk(again) {
             kind: 'action',
             action: actionType,
             currency: _mainCurrency(),
-            issues: sms.unit === 'rial' ? ['rial_converted'] : [],
+            issues: (_mainCurrency() === 'تومان' && sms.unit === 'rial') ? ['rial_converted'] : [],
             fields: actionType === 'record_payment'
               ? { customer_name: null, amount: tomanVal, date_jalali: sms.date || null, method: 'کارت‌به‌کارت', note: bankNote || 'پیامک بانکی' }
               : { title: bankNote ? `برداشت ${bankNote}` : 'برداشت بانکی', amount: tomanVal, category: null, date_jalali: sms.date || null, method: 'کارت' },

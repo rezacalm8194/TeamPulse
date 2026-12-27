@@ -96,3 +96,17 @@ test('finance tools: one line-icon set and subtitles short enough for a 360px ph
 test('new finance styles use logical properties only', () => {
   assert.doesNotMatch(block, /(?:^|[\s;{])(?:left|right|(?:margin|padding|border)-(?:left|right))\s*:|text-align:\s*(?:left|right)/m);
 });
+
+test('an expense is two lines on a phone and its own buttons move into the ⋮ menu', () => {
+  const row = pick(extra, '<tr data-exp-row=', '</tr>`;');
+  assert.match(row, /exp-row-more" onclick="toggleRowMenu\(event,'exp-row-menu-\$\{Number\(e\.id\)\}'\)"/);
+  assert.match(row, /class="exp-row-actions" id="exp-row-menu-\$\{Number\(e\.id\)\}"/);
+  for (const action of ['duplicateExpense(', 'openExpenseForm(', "openFinanceDestination('staff')", 'deleteExpense(']) {
+    assert.equal(row.split(action).length, 2, `${action} is written once`);
+    assert.match(row.slice(0, row.indexOf(action)).split('<button').pop(), /exp-act"/);
+  }
+  const rows = css.slice(css.indexOf('/* ── فهرست هزینه‌ها در گوشی'));
+  assert.match(rows, /^\.exp-row-more \{ display:none; \}/m);
+  assert.match(rows, /tr\[data-exp-row\]\[hidden\] \{ display:none; \}/, 'the first 8 rows limit still works');
+  for (const [cell, line] of Object.entries({ desc: 1, amt: 1, date: 3, cat: 3, acc: 3 })) assert.match(rows, new RegExp(`\\.exp-${cell}-cell \\{ flex:[^;]+; order:${line};`));
+});

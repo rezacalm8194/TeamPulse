@@ -3393,6 +3393,11 @@ function _parseIranianChequeSms(text, accountCurrency = 'تومان') {
 // همان قاعده سرور (aiChequeTools)، تا با عوض کردن واحد در پیش‌نمایش مبلغ دوباره حساب شود.
 function _chequeCaptureAmount({ amount_raw: raw, amount_unit: unit }, currency) {
   if (!raw) return { amount: 0, warning: 'مبلغ خوانده نشد؛ دستی وارد کن.' };
+  if (currency === 'ریال') {
+    if (unit === 'rial') return { amount: raw, warning: '' };
+    if (unit === 'toman') return { amount: Math.round(raw * 10), warning: 'مبلغ روی چک به تومان بود و به ریال تبدیل شد.' };
+    return { amount: raw, warning: 'واحد مبلغ معلوم نبود؛ ریال یا تومان بودن آن را بررسی کن.' };
+  }
   if (currency !== 'تومان') return { amount: 0, warning: `ارز اصلی حساب «${currency}» است؛ مبلغ چک را دستی وارد کن.` };
   if (unit === 'rial') {
     return { amount: Math.round(raw / 10), warning: 'مبلغ روی چک به ریال بود و به تومان تبدیل شد' + (raw % 10 ? ' (گرد شد).' : '.') };
@@ -3498,7 +3503,9 @@ async function fillChequeFromPhoto(prefix) {
     if (!alive()) return;
     if (!result.ok) throw new Error(_chequeCaptureError(result.body, result.status));
     const body = result.body || {};
-    const amount = body.amount_raw && body.amount_unit === 'rial' ? Math.round(Number(body.amount_raw) / 10) : Number(body.amount_raw || body.amount || 0);
+    const mainCur = _mainCurrency();
+    const rawNum = Number(body.amount_raw || body.amount || 0);
+    const amount = body.amount_raw ? _chequeCaptureAmount({ amount_raw: rawNum, amount_unit: body.amount_unit || 'unknown' }, mainCur).amount : rawNum;
     const n = _applyExtractedChequeToForm(prefix, { ...body, amount });
     _chequeFastSay(prefix, n ? `✓ ${fa(n)} فیلد چک از روی عکس پر شد؛ لطفاً بررسی کن.` : 'مشخصات چک از عکس خوانده نشد.', !n);
   } catch (error) {
@@ -3528,9 +3535,11 @@ async function traceChequeFromPhoto() {
     const digits = s => (typeof enDigits === 'function' ? enDigits(String(s || '')) : String(s || '')).replace(/\D/g, '');
     const sayad = digits(body.sayad_id);
     const serial = String(body.serial || '').trim();
-    const amount = body.amount_raw && body.amount_unit === 'rial'
-      ? Math.round(Number(body.amount_raw) / 10)
-      : Number(body.amount_raw || body.amount || 0);
+    const mainCur = _mainCurrency();
+    const rawNum = Number(body.amount_raw || body.amount || 0);
+    const amount = body.amount_raw
+      ? _chequeCaptureAmount({ amount_raw: rawNum, amount_unit: body.amount_unit || 'unknown' }, mainCur).amount
+      : rawNum;
     const due = String(body.due || '').trim();
     const bank = String(body.bank || '').trim();
     const canSup = typeof canSeeChequeSuppliers === 'function' && canSeeChequeSuppliers();
