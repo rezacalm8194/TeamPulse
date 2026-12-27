@@ -55,4 +55,47 @@ function completionEvidence(incoming, old, { canRecordMoney = false } = {}) {
   return out;
 }
 
-module.exports = { cleanFiles, completionEvidence };
+// ── امضای پایان کار مشتری ──
+const SIGNATURE_MODES = ['none', 'optional', 'required'];
+const SIGNATURE_URL = /^data:image\/(png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+const MAX_SIGNATURE_LENGTH = 100 * 1024;
+
+// The picture is shown to the manager as is, so it must really be a small PNG or WebP.
+function sanitizeCustomerSignature(value, { now = new Date() } = {}) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const url = value.data_url;
+  if (typeof url !== 'string' || url.length > MAX_SIGNATURE_LENGTH) return null;
+  const match = SIGNATURE_URL.exec(url);
+  if (!match) return null;
+  const head = Buffer.from(match[2].slice(0, 32), 'base64');
+  const real = match[1] === 'png'
+    ? head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    : head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP';
+  if (!real) return null;
+  const name = typeof value.signer_name === 'string' ? value.signer_name : '';
+  const at = typeof value.signed_at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value.signed_at) ? Date.parse(value.signed_at) : NaN;
+  const strokes = Math.floor(Number(value.stroke_count));
+  return {
+    data_url: url,
+    signer_name: text(name.replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' '), 120),
+    // A broken clock must not cost the customer's signature.
+    signed_at: new Date(Number.isFinite(at) ? at : now.getTime()).toISOString(),
+    stroke_count: Number.isFinite(strokes) ? Math.min(Math.max(strokes, 0), 10000) : 0,
+  };
+}
+
+// What a teammate's save may do to the stored signature. A signature already taken stays,
+// unless the task was sent back for a fix or the teammate manages other people's tasks.
+function signatureChange(incoming, old, { manager = false } = {}) {
+  if (!incoming || !Object.prototype.hasOwnProperty.call(incoming, 'customer_signature')) return {};
+  const kept = sanitizeCustomerSignature(old?.customer_signature);
+  if (manager && incoming.customer_signature == null) return { customer_signature: null };
+  const next = sanitizeCustomerSignature(incoming.customer_signature);
+  const mayReplace = manager || !kept || (!old.done && !!old.returned_at);
+  if (next && mayReplace) return { customer_signature: next };
+  return { customer_signature: old?.customer_signature ?? null };
+}
+
+const signatureMode = (value, fallback) => (SIGNATURE_MODES.includes(value) ? value : (SIGNATURE_MODES.includes(fallback) ? fallback : 'none'));
+
+module.exports = { cleanFiles, completionEvidence, sanitizeCustomerSignature, signatureChange, signatureMode };

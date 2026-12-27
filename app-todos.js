@@ -493,6 +493,7 @@ async function _saveQuickStaffChecklist(staffId) {
       shared_with: [],
       requires_report: requiresReport,
       requires_attachment:'none',
+      requires_signature:'none',
       requires_approval:false,
       ..._todoReviewerFields(staff.id),
       owner_id: _todoActiveOwnerId() || 'local-owner',
@@ -1141,7 +1142,7 @@ function _teamReviewRowHtml(t, kind) {
     <div class="tp-review-meta">${meta}</div>
     ${t.done && t.staff_report ? `<div class="tp-review-report" data-no-i18n>${escapeHtml(t.staff_report)}</div>` : ''}
     ${t.done && answers.length ? `<div class="tp-review-meta">📋 ${fa(answers.filter(a => a.checked).length)}/${fa(answers.length)}</div>` : ''}
-    ${t.done ? _todoAttachmentsHtml(t) : ''}
+    ${t.done ? _todoAttachmentsHtml(t) + _todoSignatureHtml(t) : ''}
     ${_todoReturnNoteHtml(t)}
     ${_todoReviewButtonsHtml(t)}
   </div>`;
@@ -1860,13 +1861,18 @@ function _openStaffReportTick(groupKey, dateStr) {
   });
 }
 
+// کاری که فقط امضا دارد و متن گزارش ندارد هم در گزارش پرسنل دیده شود.
+function _todoStaffReportNotes(g) {
+  return [...g.reports, ...g.ticks.filter(t => !g.reports.includes(t) && _todoCustomerSignature(t))];
+}
+
 function _todoStaffReportTickPanelHtml(g, dateStr) {
   const t = g.byDate.get(dateStr);
   const kind = _todoStaffReportTickKind(g, dateStr);
   const when = DateService.disp(dateStr);
   const status = kind === 'done' ? 'انجام شده' : kind === 'late' ? 'انجام‌شده با تأخیر' : kind === 'review' ? 'منتظر تأیید' : kind === 'future' ? 'هنوز نرسیده' : 'انجام نشده';
   const report = t && String(t.staff_report || '').trim();
-  const file = t ? _todoAttachmentsHtml(t) : '';
+  const file = t ? _todoAttachmentsHtml(t) + _todoSignatureHtml(t) : '';
   return `<div class="todo-staff-report-tick-panel" id="staff-report-tick-panel">
     <div class="todo-staff-report-tick-panel-head">${escapeHtml(when)} · ${status}</div>
     ${report || file ? `<div class="todo-staff-report-note">${escapeHtml(report || '')}${file}</div>` : `<div class="todo-staff-report-empty">${t ? 'برای این نوبت گزارشی ثبت نشده است.' : 'برای این نوبت تیک یا گزارشی نیست.'}</div>`}
@@ -1983,9 +1989,10 @@ function _printStaffTodoReport() {
   const period = _todoStaffReportPeriodTitle(bounds, range);
   const body = groups.map(g => {
     const expectedN = g.expectedPast.length;
-    const reports = g.reports.map(t => {
+    const reports = _todoStaffReportNotes(g).map(t => {
+      const s = _todoCustomerSignature(t);
       const when = _todoStaffReportTickDate(t);
-      return `<div class="note"><b>${when ? DateService.disp(when) + ' · ' : ''}گزارش</b>${escapeHtml(String(t.staff_report || '').trim())}</div>`;
+      return `<div class="note"><b>${when ? DateService.disp(when) + ' · ' : ''}${String(t.staff_report || '').trim() ? 'گزارش' : 'امضای پایان کار'}</b>${escapeHtml(String(t.staff_report || '').trim())}${s ? `<div class="sign"><img src="${s.data_url}" alt="امضای مشتری"><span>${escapeHtml(['امضای مشتری', s.signer_name, _todoSignatureWhen(s)].filter(Boolean).join(' · '))}</span></div>` : ''}</div>`;
     }).join('');
     return `<article><h2>${escapeHtml(g.title)}</h2><div class="meta">${selected === 'all' ? escapeHtml(g.person) + ' · ' : ''}${fa(g.ticks.length)} تیک${expectedN ? ' از ' + fa(expectedN) : ''}</div>${reports}</article>`;
   }).join('') || '<p>موردی نیست.</p>';
@@ -1997,6 +2004,7 @@ function _printStaffTodoReport() {
     h1{font-size:20px;margin:0 0 4px} .sub{color:#6b7280;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid #e5e7eb}
     article{margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #e5e7eb} h2{font-size:14px;margin:0 0 4px}
     .meta{font-size:12px;color:#6b7280;margin-bottom:6px} .note{margin-top:8px;white-space:pre-wrap} .note b{display:block;font-size:11px;color:#6b7280}
+    .sign img{display:block;width:240px;max-width:100%;border:1px solid #e5e7eb;border-radius:6px;margin-top:6px} .sign span{font-size:11px;color:#6b7280}
     @page{size:A4;margin:14mm}
   </style></head><body><h1>گزارش کارهای پرسنل — ${escapeHtml(heading)}</h1><div class="sub">${escapeHtml(period)}</div>${body}<script>window.onload=()=>{window.focus();setTimeout(()=>window.print(),300);}<\/script></body></html>`);
   popup.document.close();
@@ -2036,11 +2044,11 @@ function _todoReportForStaffHtml(staffId) {
       ? `${fa(g.ticks.length)} از ${fa(expectedN)}`
       : `${fa(g.ticks.length)} تیک`;
     const deltaG = _todoStaffReportDeltaText(g.ticks.length, g.prevTicks, prevLabel);
-    const reportHtml = g.reports.map(t => {
+    const reportHtml = _todoStaffReportNotes(g).map(t => {
       const when = _todoStaffReportTickDate(t);
       const whenLabel = when ? DateService.disp(when) : '';
-      const file = _todoAttachmentsHtml(t);
-      return `<div class="todo-staff-report-note"><b>${whenLabel ? escapeHtml(whenLabel) + ' · ' : ''}گزارش انجام کار</b>${escapeHtml(String(t.staff_report || '').trim())}${file}</div>`;
+      const file = _todoAttachmentsHtml(t) + _todoSignatureHtml(t);
+      return `<div class="todo-staff-report-note"><b>${whenLabel ? escapeHtml(whenLabel) + ' · ' : ''}${String(t.staff_report || '').trim() ? 'گزارش انجام کار' : 'امضای پایان کار'}</b>${escapeHtml(String(t.staff_report || '').trim())}${file}</div>`;
     }).join('');
     return `<article class="todo-staff-report-task" id="staff-report-task-${encodeURIComponent(g.key)}">
       <div class="todo-staff-report-task-head">
@@ -4456,6 +4464,7 @@ function _todo135DefaultCreateMeta(staffId) {
     note: '',
     requires_report: 'none',
     requires_attachment: 'none',
+    requires_signature: 'none',
     requires_approval: false,
   };
 }
@@ -5047,6 +5056,7 @@ function renderTodoList(options = {}) {
           ${typeof _todoPartnerStageChipHtml === 'function' ? _todoPartnerStageChipHtml(t) : ''}
           ${employerLabel?`<span class="tp-chip">🏢 ${escapeHtml(employerLabel)}</span>`:''}
           ${Array.isArray(t.completion_checklist) && t.completion_checklist.length ? `<span class="tp-chip">${t.done && Array.isArray(t.completion_answers) ? `📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}` : '📋 سوالات پایان کار'}</span>` : ''}
+          ${_todoSignatureChipHtml(t)}
           ${typeof _todoSettlementBadgeHtml === 'function' ? _todoSettlementBadgeHtml(t) : ''}
           ${_todoReviewChipHtml(t)}
           ${t.requires_report && t.requires_report !== 'none' && !(Array.isArray(t.completion_checklist) && t.completion_checklist.length) ?`<span class="tp-chip">گزارش ${t.requires_report==='required'?'الزامی':'اختیاری'}</span>`:''}
@@ -5692,7 +5702,18 @@ function _todoCompletionRequiresForm(t) {
   return !t.done && (
     t.requires_report === 'required' || t.requires_report === 'optional' ||
     t.requires_attachment === 'required' || t.requires_attachment === 'optional' ||
+    t.requires_signature === 'required' || t.requires_signature === 'optional' ||
     (Array.isArray(t.completion_checklist) && t.completion_checklist.length > 0)
+  );
+}
+
+// اعلان گوشی جای فرم ندارد؛ فقط وقتی چیزی الزامی مانده باشد فرم پایان کار باز می‌شود.
+function _todoCompletionHasMandatory(t) {
+  return !t.done && (
+    t.requires_report === 'required' ||
+    (t.requires_attachment === 'required' && !_todoAttachments(t).length) ||
+    (t.requires_signature === 'required' && !_todoCustomerSignature(t)) ||
+    (Array.isArray(t.completion_checklist) && t.completion_checklist.some(item => item?.required))
   );
 }
 
@@ -6010,7 +6031,8 @@ function _todoCompletionSummaryHtml(t) {
   const answers = Array.isArray(t?.completion_answers) ? t.completion_answers : [];
   const report = String(t?.staff_report || '').trim();
   const attHtml = _todoAttachmentsHtml(t);
-  const att = !!attHtml;
+  const signHtml = _todoSignatureHtml(t);
+  const att = !!(attHtml || signHtml);
   const st = t?.completion_settlement;
   const hasSettlement = !!(st && Number(st.amount) > 0);
   const feedback = typeof _todoFeedbackHtml === 'function' && typeof _feedbackScope === 'function' ? _todoFeedbackHtml(t) : '';
@@ -6029,7 +6051,7 @@ function _todoCompletionSummaryHtml(t) {
       ${recorded ? '<span style="color:var(--green)">✓ ثبت‌شده در مدیریت مالی</span>' : `<span style="color:var(--amber)">در انتظار تأیید مالی</span>${typeof _todoCanRecordFinance === 'function' && _todoCanRecordFinance() ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:auto;padding:2px 8px;font-size:11px" onclick="closeModal();_approveTodoSettlement(${Number(t.id)})">✓ ثبت در مالی</button>` : ''}`}
     </div>`;
   }
-  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}${setHtml}</div></details>${feedback}`;
+  return `<details open style="border:1px solid rgba(62,207,142,.24);border-radius:10px;padding:9px;background:rgba(62,207,142,.05);margin-top:8px"><summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:12px">📋 گزارش و چک‌لیست پایان کار</summary><div style="margin-top:7px">${listHtml}${reportHtml}${attHtml}${signHtml}${setHtml}</div></details>${feedback}`;
 }
 // ── «بررسی همکار» ─────────────────────────────────────────────────────────────
 // پرسنل تیک می‌زند، بررسی‌کننده تأیید یا با دلیل برمی‌گرداند، و اگر لازم باشد مدیر تأیید نهایی می‌کند.
@@ -6143,6 +6165,7 @@ function _todoReviewBoxHtml() {
       ${t.staff_report ? `<div class="tp-review-report" data-no-i18n>${escapeHtml(t.staff_report)}</div>` : ''}
       ${Array.isArray(t.completion_answers) && t.completion_answers.length ? `<div class="tp-review-meta">📋 ${fa(t.completion_answers.filter(a => a.checked).length)}/${fa(t.completion_answers.length)}</div>` : ''}
       ${_todoAttachmentsHtml(t)}
+      ${_todoSignatureHtml(t)}
       ${_todoReviewButtonsHtml(t)}
     </div>`).join('')}
     ${items.length > 30 ? `<div class="tp-review-meta">و ${fa(items.length - 30)} کار دیگر</div>` : ''}
@@ -6310,10 +6333,184 @@ function _openTodoCompletionReport(id) {
     <input class="form-input" id="todo-completion-file" type="file" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt,audio/*">
     <div style="font-size:11px;color:var(--text3);margin-top:4px">تا ۵ فایل. عکس خودکار سبک می‌شود.</div>
     ${_todoAttachments(t).length ? `<div style="font-size:11px;color:var(--text2);margin-top:8px">فایل‌های قبلی همین کار:</div>${_todoAttachmentsHtml(t)}` : ''}
+    ${_todoSignatureFieldHtml(t)}
   `, [
     {label:'ثبت و تکمیل', cls:'btn-primary', action:`_submitTodoCompletionReport(${id})`},
     {label:'انصراف', cls:'btn-ghost', action:'closeModal()'},
   ]);
+}
+
+
+// ── امضای مشتری ──────────────────────────────────────────────────────────────
+// تصویر کوچک امضا (۴۸۰×۱۸۰) روی خود کار می‌ماند تا بدون اینترنت هم ثبت شود. سرور همین قاعده‌ها را دوباره بررسی می‌کند.
+const _TODO_SIGN_URL = /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const _TODO_SIGN_MAX = 100 * 1024;
+const _TODO_SIGN_W = 480;
+const _TODO_SIGN_H = 180;
+
+function _todoCustomerSignature(t) {
+  const s = t?.customer_signature;
+  const url = s && typeof s === 'object' ? s.data_url : '';
+  return typeof url === 'string' && url.length <= _TODO_SIGN_MAX && _TODO_SIGN_URL.test(url) ? s : null;
+}
+
+function _todoSignatureWhen(s) {
+  const d = new Date(s?.signed_at || '');
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(typeof _tpIsEn === 'function' && _tpIsEn() ? 'en-GB' : 'fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' });
+}
+
+function _todoSignatureChipHtml(t) {
+  if (_todoCustomerSignature(t)) return '<span class="tp-chip" style="color:var(--green)">✍️ امضا شد</span>';
+  if (!t.done && t.requires_signature === 'required') return '<span class="tp-chip" style="color:var(--amber)">✍️ نیاز به امضا</span>';
+  return '';
+}
+
+function _todoSignatureHtml(t) {
+  const s = _todoCustomerSignature(t);
+  if (!s) return '';
+  const name = String(s.signer_name || '').trim();
+  const when = _todoSignatureWhen(s);
+  return `<div class="tp-sign-view">
+    <button type="button" class="tp-sign-img" onclick="event.stopPropagation();_openTodoSignature(this)" aria-label="بزرگ‌نمایی امضای مشتری" title="بزرگ‌نمایی"><img src="${s.data_url}" alt="امضای مشتری"></button>
+    <div class="tp-sign-meta"><b>✍️ امضای مشتری</b>${name ? `<span data-no-i18n>${escapeHtml(name)}</span>` : ''}${when ? `<span data-no-i18n>${escapeHtml(when)}</span>` : ''}</div>
+  </div>`;
+}
+
+// روی پنجره فعلی باز می‌شود تا فرم نیمه‌کاره زیر آن بسته نشود.
+function _openTodoSignature(button) {
+  const src = button?.querySelector('img')?.getAttribute('src') || '';
+  if (!_TODO_SIGN_URL.test(src)) return;
+  const box = document.createElement('dialog');
+  box.className = 'tp-sign-zoom';
+  box.setAttribute('aria-label', 'امضای مشتری');
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = 'امضای مشتری';
+  const meta = button.parentElement?.querySelector('.tp-sign-meta')?.cloneNode(true);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'btn btn-ghost btn-sm';
+  close.textContent = 'بستن';
+  box.append(img, ...(meta ? [meta] : []), close);
+  box.addEventListener('click', event => { event.stopPropagation(); if (event.target !== img) box.close(); });
+  box.addEventListener('keydown', event => event.stopPropagation());
+  box.addEventListener('close', () => box.remove());
+  document.body.appendChild(box);
+  box.showModal();
+}
+
+// همان قاعده سرور: امضای ثبت‌شده را پرسنل عادی فقط بعد از برگشت کار برای اصلاح می‌تواند عوض کند.
+function _todoSignatureLocked(t) {
+  if (!_todoCustomerSignature(t) || !_isTeamGuest()) return false;
+  if (_teamPerm('todo_edit_manager') || _teamPerm('todo_manage_staff')) return false;
+  return !(t.returned_at && !t.done);
+}
+
+function _todoSignatureFieldHtml(t) {
+  const saved = _todoCustomerSignature(t);
+  const need = t.requires_signature === 'required';
+  const open = !saved && (need || t.requires_signature === 'optional');
+  const customer = t.student_id != null && typeof _todoCustomerById === 'function' ? _todoCustomerById(t.student_id) : null;
+  const signer = (saved && saved.signer_name) || (customer ? `${customer.name || ''} ${customer.lname || ''}`.trim() : '');
+  return `<div class="tp-sign-field">
+    ${saved ? _todoSignatureHtml(t) : ''}
+    ${saved && _todoSignatureLocked(t) ? '' : `
+    ${open ? '' : `<button type="button" class="btn btn-ghost btn-sm" onclick="_openTodoSignaturePad(this)">${saved ? '✍️ امضای دوباره' : '✍️ گرفتن امضای مشتری'}</button>`}
+    <div id="todo-sign-pad" ${open ? '' : 'hidden'}>
+      <div class="tp-sign-head"><b>✍️ امضای مشتری ${need ? '*' : '(اختیاری)'}</b><button type="button" class="btn btn-ghost btn-sm" onclick="_clearTodoSignature()">پاک کردن</button></div>
+      <div class="tp-sign-text">انجام و تحویل کار مورد تأیید است</div>
+      <canvas id="todo-sign-canvas" class="tp-sign-canvas" width="${_TODO_SIGN_W}" height="${_TODO_SIGN_H}" style="touch-action: none" role="img" aria-label="جای امضای مشتری"
+        onpointerdown="_todoSignDown(event,this)" onpointermove="_todoSignMove(event,this)" onpointerup="_todoSignUp(event,this)" onpointercancel="_todoSignUp(event,this)"></canvas>
+      <label class="form-label" for="todo-sign-name" style="margin-top:8px">نام امضاکننده</label>
+      <input class="form-input" id="todo-sign-name" maxlength="120" autocomplete="off" value="${escapeHtml(signer)}">
+    </div>`}
+  </div>`;
+}
+
+function _openTodoSignaturePad(button) {
+  const pad = document.getElementById('todo-sign-pad');
+  if (!pad) return;
+  pad.hidden = false;
+  button?.remove();
+  pad.scrollIntoView({ block: 'nearest' });
+}
+
+function _todoSignReset(canvas) {
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.strokeStyle = g.fillStyle = '#111827';
+  g.lineWidth = 3;
+  g.lineCap = g.lineJoin = 'round';
+  canvas._sign = { g, strokes: 0, pointer: null, last: null, moved: 0 };
+  return canvas._sign;
+}
+
+function _clearTodoSignature() {
+  const canvas = document.getElementById('todo-sign-canvas');
+  if (canvas) _todoSignReset(canvas);
+}
+
+function _todoSignPoint(event, canvas) {
+  const box = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - box.left) * canvas.width / (box.width || canvas.width),
+    y: (event.clientY - box.top) * canvas.height / (box.height || canvas.height),
+  };
+}
+
+function _todoSignDown(event, canvas) {
+  if (event.button) return;
+  const s = canvas._sign || _todoSignReset(canvas);
+  if (s.pointer != null) return; // کف دست یا انگشت دوم
+  event.preventDefault();
+  document.activeElement?.blur?.();
+  try { canvas.setPointerCapture(event.pointerId); } catch (e) {}
+  s.pointer = event.pointerId;
+  s.moved = 0;
+  s.last = _todoSignPoint(event, canvas);
+  s.g.beginPath();
+  s.g.arc(s.last.x, s.last.y, 1.5, 0, Math.PI * 2);
+  s.g.fill();
+}
+
+function _todoSignMove(event, canvas) {
+  const s = canvas._sign;
+  if (!s || s.pointer !== event.pointerId) return;
+  event.preventDefault();
+  const list = event.getCoalescedEvents?.() || [];
+  (list.length ? list : [event]).forEach(item => {
+    const p = _todoSignPoint(item, canvas);
+    s.g.beginPath();
+    s.g.moveTo(s.last.x, s.last.y);
+    s.g.lineTo(p.x, p.y);
+    s.g.stroke();
+    const before = s.moved;
+    s.moved += Math.hypot(p.x - s.last.x, p.y - s.last.y);
+    // یک لمس اتفاقی امضا نیست؛ خط باید کشیده شده باشد.
+    if (before < 8 && s.moved >= 8) s.strokes += 1;
+    s.last = p;
+  });
+}
+
+function _todoSignUp(event, canvas) {
+  const s = canvas._sign;
+  if (s && s.pointer === event.pointerId) s.pointer = null;
+}
+
+// null یعنی خط تازه‌ای کشیده نشده؛ false یعنی مرورگر تصویر درستی نداد.
+function _readTodoSignature() {
+  const canvas = document.getElementById('todo-sign-canvas');
+  const strokes = canvas?._sign?.strokes || 0;
+  if (!strokes) return null;
+  const signature = {
+    data_url: canvas.toDataURL('image/png'),
+    signer_name: String(document.getElementById('todo-sign-name')?.value || '').trim().slice(0, 120),
+    signed_at: new Date().toISOString(),
+    stroke_count: strokes,
+  };
+  return _todoCustomerSignature({ customer_signature: signature }) ? signature : false;
 }
 
 
@@ -6509,7 +6706,11 @@ function _submitTodoCompletionReport(id, uploaded = null) {
   if (t.requires_report === 'required' && !report) { showToast('ثبت گزارش برای این کار الزامی است', 'error'); return; }
   const kept = _todoAttachments(t);
   if (t.requires_attachment === 'required' && !uploaded && !fileInput?.files?.length && !kept.length) { showToast('افزودن فایل یا تصویر برای این کار الزامی است', 'error'); return; }
+  const signature = _readTodoSignature();
+  if (signature === false) { showToast('امضا روی این مرورگر ذخیره نشد؛ دوباره امضا بگیر یا با مرورگر دیگری امتحان کن', 'error'); return; }
+  if (t.requires_signature === 'required' && !signature && !_todoCustomerSignature(t)) { showToast('دریافت امضای مشتری برای پایان این کار الزامی است', 'error'); return; }
   if (!uploaded && fileInput?.files?.length) { void _submitTodoFiles(id, fileInput); return; }
+  if (signature) t.customer_signature = signature;
   if (uploaded?.length) {
     t.report_attachments = [...kept, ...uploaded].slice(-10);
     t.report_attachment_name = uploaded[0].name;
@@ -9234,6 +9435,7 @@ function openAddTodo(dateStr, presetAssigneeId = '', presetMainTodayRank = 0, pr
         <div class="todo-grid2">
           <select class="form-input" id="todo-requires-report"><option value="none">گزارش لازم نیست</option><option value="optional">گزارش اختیاری</option><option value="required">گزارش الزامی</option></select>
           <select class="form-input" id="todo-requires-attachment"><option value="none">فایل لازم نیست</option><option value="optional">فایل اختیاری</option><option value="required">فایل الزامی</option></select>
+          <select class="form-input" id="todo-requires-signature" aria-label="امضای مشتری"><option value="none">امضا لازم نیست</option><option value="optional">امضا اختیاری</option><option value="required">امضا الزامی</option></select>
         </div>
         <label class="todo-check-row"><input type="checkbox" id="todo-requires-approval" style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
       </div>
@@ -9483,6 +9685,7 @@ function _todoCreateMetaFromForm() {
     mainTodayRank, syncGcal, assignee, ownStaff, forOwner, visibility, note,
     requires_report: useChecklist && rawReqReport === 'none' ? 'optional' : rawReqReport,
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
+    requires_signature: document.getElementById('todo-requires-signature')?.value || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
     reviewer_id: document.getElementById('todo-reviewer')?.value,
     completion_checklist: useChecklist ? _todoCompletionChecklistDefaults() : [],
@@ -9516,6 +9719,7 @@ function _buildTodoRecord(meta, fields) {
     shared_with: [],
     requires_report: meta.requires_report,
     requires_attachment: meta.requires_attachment,
+    requires_signature: meta.requires_signature || 'none',
     requires_approval: meta.requires_approval,
     ..._todoReviewerFields(forOwner ? null : (assignee?.id || ownStaff?.id), meta.reviewer_id),
     ...(Array.isArray(meta.completion_checklist) && meta.completion_checklist.length ? { completion_checklist: meta.completion_checklist } : {}),
@@ -9882,6 +10086,10 @@ function openEditTodo(id) {
               <label class="form-label">فایل و پیوست</label>
               <select class="form-input" id="todo-requires-attachment" onchange="_refreshTodoExtraSummary()"><option value="none" ${(t.requires_attachment||'none')==='none'?'selected':''}>فایل لازم نیست</option><option value="optional" ${t.requires_attachment==='optional'?'selected':''}>فایل اختیاری</option><option value="required" ${t.requires_attachment==='required'?'selected':''}>فایل الزامی</option></select>
             </div>
+            <div class="form-group">
+              <label class="form-label" for="todo-requires-signature">امضای مشتری</label>
+              <select class="form-input" id="todo-requires-signature" onchange="_refreshTodoExtraSummary()" ${_todoCanSetReview() ? '' : 'disabled'}><option value="none" ${(t.requires_signature||'none')==='none'?'selected':''}>امضا لازم نیست</option><option value="optional" ${t.requires_signature==='optional'?'selected':''}>امضا اختیاری</option><option value="required" ${t.requires_signature==='required'?'selected':''}>امضا الزامی</option></select>
+            </div>
           </div>
           <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:var(--text2);cursor:pointer"><input type="checkbox" id="todo-requires-approval" onchange="_refreshTodoExtraSummary()" ${t.requires_approval?'checked':''} ${_todoCanSetReview() ? '' : 'disabled'} style="width:16px;height:16px;accent-color:var(--accent)"> نیاز به تأیید مدیر دارد</label>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
@@ -10089,7 +10297,7 @@ function _refreshTodoOrgSummary() {
   if (goal?.value) bits.push(goalText);
   if (Number(rank) > 0) bits.push(en ? 'Rank ' + rank : 'شماره ' + fa(rank));
   if (document.getElementById('todo-note')?.value.trim()) bits.push(en ? 'Notes' : 'توضیحات');
-  for (const id of ['todo-requires-report', 'todo-requires-attachment']) {
+  for (const id of ['todo-requires-report', 'todo-requires-attachment', 'todo-requires-signature']) {
     const select = document.getElementById(id);
     if (!select?.value || select.value === 'none') continue;
     const label = select.options[select.selectedIndex]?.text || '';
@@ -10105,13 +10313,16 @@ function _refreshTodoExtraSummary() {
   if (!el) return;
   const reportLabels = {none:'گزارش لازم نیست', optional:'گزارش اختیاری', required:'گزارش الزامی'};
   const attachLabels = {none:'بدون فایل', optional:'فایل اختیاری', required:'فایل الزامی'};
+  const signLabels = {optional:'امضا اختیاری', required:'امضا الزامی'};
+  const sign = document.getElementById('todo-requires-signature')?.value || 'none';
   const report = document.getElementById('todo-requires-report')?.value || 'none';
   const attach = document.getElementById('todo-requires-attachment')?.value || 'none';
   const approval = document.getElementById('todo-requires-approval')?.checked;
   el.textContent = [
     reportLabels[report] || 'گزارش لازم نیست',
     approval ? 'تأیید مدیر فعال' : 'بدون تأیید مدیر',
-    attachLabels[attach] || 'بدون فایل'
+    attachLabels[attach] || 'بدون فایل',
+    ...(signLabels[sign] ? [signLabels[sign]] : [])
   ].join(' • ');
 }
 
@@ -10307,6 +10518,7 @@ async function updateTodo(id) {
     visibility: document.getElementById('todo-visibility')?.value || (assignee ? 'assignee' : (_isTeamGuest() ? 'team' : 'private')),
     requires_report: document.getElementById('todo-requires-report')?.value || 'none',
     requires_attachment: document.getElementById('todo-requires-attachment')?.value || 'none',
+    requires_signature: document.getElementById('todo-requires-signature')?.value || t.requires_signature || 'none',
     requires_approval: !!document.getElementById('todo-requires-approval')?.checked,
     completion_checklist: document.getElementById('todo-use-completion-checklist')?.checked
       ? (Array.isArray(t.completion_checklist) && t.completion_checklist.length ? t.completion_checklist : _todoCompletionChecklistDefaults())

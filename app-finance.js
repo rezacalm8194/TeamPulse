@@ -8184,7 +8184,10 @@ function _applyImportOpeningStock(rowsWithIds, batchId, opts = {}) {
     const pt = id == null || row.stock == null ? null : types.get(String(id));
     if (!pt) continue;
     const key = String(pt.id);
-    if (source === '1' && !share[2].has(key) && _svcImportSkipZeroStockOverwrite(row, pt, opts)) {
+    const skipZero = typeof _svcImportSkipZeroStockOverwrite === 'function'
+      ? _svcImportSkipZeroStockOverwrite(row, pt, opts)
+      : (!opts?.allowZeroOverwrite && Number(row.stock) === 0 && pt.track_stock === true && Number(pt.stock_qty || 0) !== 0);
+    if (source === '1' && !share[2].has(key) && skipZero) {
       out.skippedZero++;
       continue;
     }

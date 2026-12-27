@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpdc5ab54140';
+const TP_ASSET_V = 'tp87dcf21a47';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp63675c4759','app-guide.js':'tp65bf3a5607','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1db75e3044','app.css':'tp5edeb44e5f','i18n-en.js':'tpf744ee33ea','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tpecfbf9bef1','app-guide.js':'tp5b2ba686fc','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp18b3e463e8','i18n-en.js':'tpfa9e26c663','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -33000,7 +33000,7 @@ function _syncTodoDelta(todo, operation = 'upsert', extraTodos = []) {
             ['done', 'status', 'done_at', 'completedAt', 'completed_at', 'completed_by',
              'completed_by_email', 'archived', 'skipped_at', 'staff_report',
              'report_updated_at', 'report_attachment_name', 'report_attachment_at', 'report_attachments',
-             'completion_answers', 'completion_answered_at', 'completion_answered_by',
+             'completion_answers', 'completion_answered_at', 'completion_answered_by', 'customer_signature',
              'date_jalali', 'scheduled_date', 'scheduledDate', 'occurrence_date'].forEach(field => {
               if (Object.prototype.hasOwnProperty.call(intendedState, field)) {
                 rebasedTodo[field] = _cloneData(intendedState[field]);
@@ -36961,6 +36961,7 @@ function _todosInit() {
     if (t.manager_note === undefined) t.manager_note = t.note || '';
     if (t.requires_report === undefined) t.requires_report = 'none';
     if (t.requires_attachment === undefined) t.requires_attachment = 'none';
+    if (t.requires_signature === undefined) t.requires_signature = 'none';
     if (t.requires_approval === undefined) t.requires_approval = false;
     if (!t.created_by) t.created_by = _sbUser?.id || 'local-owner';
     if (!t.occurrence_date) t.occurrence_date = _todoScheduledDate(t);
@@ -37329,7 +37330,7 @@ function _advanceRecurringTodoOccurrence(t, scheduledDate) {
   if (!_isTodoRecurring(t)) return;
   t.recurrence_parent_id = _todoRootId(t);
   // مدرک و دریافتی این نوبت نباید به نوبت بعد برسد.
-  ['report_attachments', 'report_attachment_name', 'report_attachment_at', 'completion_settlement', 'completion_answers', 'completion_answered_at', 'completion_answered_by']
+  ['report_attachments', 'report_attachment_name', 'report_attachment_at', 'completion_settlement', 'completion_answers', 'completion_answered_at', 'completion_answered_by', 'customer_signature']
     .forEach(key => { if (key in t) t[key] = null; });
   t.archived = false;
   t.done = false;
@@ -38240,6 +38241,12 @@ async function _handleTodoNotificationDone(todoId) {
     showToast('برای انجام‌کردن این کار دسترسی نداری', 'error');
     return;
   }
+  // بدون این بخش معلوم نیست چه چیزی الزامی است؛ پس بی‌خبر تیک نمی‌خورد.
+  try { await _tpEnsureChunk('app-todos.js'); } catch (_) {
+    _todoNotificationDoneSeen.delete(String(todoId));
+    showToast('بارگذاری فهرست کارها ناموفق بود', 'error');
+    return;
+  }
   currentPage = 'todolist';
   _todoActiveTab = (!_isTeamGuest() && _todoIsStaffAssignedTask(t) && _todoCanOpenStaffTasksTab()) ? 'staff' : 'mine';
   // یادآوری برای نوبت امروزِ کار تکراری آمده؛ اگر نوبت ذخیره‌شده عقب‌افتاده است،
@@ -38251,6 +38258,12 @@ async function _handleTodoNotificationDone(todoId) {
       t.scheduled_date = t.date_jalali || '';
       t.scheduledDate = t.scheduled_date;
     }
+  }
+  if (_todoCompletionHasMandatory(t)) {
+    // گزارش، فایل، امضا و چک‌لیست الزامی از روی اعلان دور زده نشود؛ فرم پایان کار باز می‌شود.
+    await _openTodoListFromNotification(todoId);
+    _openTodoCompletionReport(t.id);
+    return;
   }
   if (!t.done) {
     _completeTodoWithReport(t, '');
