@@ -7915,7 +7915,7 @@ function _importFileOptionsHtml(file, kind, sample) {
   if (!file) return '';
   const money = _mainCurrency() === 'تومان' && sample ? `<div class="import-money${file.money ? '' : ' is-missing'}" role="group" aria-label="واحد پول فایل">
       <b>مبلغ‌های این فایل به چه واحدی است؟</b>
-      ${[['toman', 'تومان'], ['rial', 'ریال']].map(([key, label]) => `<button type="button" class="chip${file.money === key ? ' active' : ''}" aria-pressed="${file.money === key}" onclick="_importSetMoney('${kind}','${key}')">${label}</button>`).join('')}
+      ${[['toman', 'تومان'], ['rial', 'ریال (تبدیل به تومان)']].map(([key, label]) => `<button type="button" class="chip${file.money === key ? ' active' : ''}" aria-pressed="${file.money === key}" onclick="_importSetMoney('${kind}','${key}')">${label}</button>`).join('')}
       <small>${file.money ? `مثلاً «${escapeHtml(sample.name)}»: ${fmt(sample.value)} تومان ثبت می‌شود. درست است؟` : `«${escapeHtml(sample.name)}» در فایل ${fmt(sample.value)} نوشته شده. تا واحد را انتخاب نکنی، ثبت نمی‌شود.`}</small>
     </div>` : '';
   const sheets = file.sheets.length > 1 ? `<label class="import-sheet">برگه <select class="form-select" onchange="_importSetSheet('${kind}',this.value)">${file.sheets.map((s, i) => `<option value="${i}"${i === file.sheet ? ' selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select></label>` : '';
@@ -8645,6 +8645,7 @@ async function _partyImportLoad(sheets, source, only = null) {
 function _partyImportSetMoney(value) {
   if (!_partyImportFile) return;
   _partyImportFile.money = value;
+  if (window._tpMigWizardOpen) window._tpMigMoney = value; // انتخاب دوباره فایل، واحد انتخاب‌شده را عوض نکند
   _partyImportRefresh();
 }
 

@@ -403,3 +403,13 @@ test('a file that mixes received and paid cheques takes a type for each row; a t
     cols, false, i => ['in', 'out', '', 'in'][i], [], [], []);
   assert.deepEqual(plain(rows.map(r => [r.row.direction, r.row.direction_from_file])), [['in', false], ['out', false], ['', false], ['out', true]]);
 });
+
+test('the unit the user picks is never changed by opening a file', () => {
+  const modal = extra.slice(extra.indexOf('let rialPicked = false;'));
+  assert.match(modal, /if \(!rialPicked && fromWizard && window\._tpMigMoney/);
+  assert.match(modal, /if \(rialPicked && st\.money && isRial\(\) !== \(st\.money === 'rial'\)\) st\.money = '';/, 'a file that says otherwise is asked about, not obeyed');
+  assert.match(modal, /matches\('\[data-rial\]'\)\) \{\s*rialPicked = true;/);
+  const ctx = { window: { _tpMigWizardOpen: true, _tpMigMoney: 'toman' }, _partyImportFile: { money: '' }, _partyImportRefresh() {} };
+  vm.runInNewContext([fn(finance, '_partyImportSetMoney'), fn(finance, '_importLastMoney')].join('\n') + "; _partyImportSetMoney('rial'); window.last = _importLastMoney();", ctx);
+  assert.equal(ctx.window.last, 'rial');
+});

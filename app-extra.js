@@ -8850,7 +8850,8 @@ function _instrPhotoBadge(item) {
   const imgs = (item.attachments || []).filter(a => String(a.type || '').startsWith('image/')).length;
   return `<span class="_instr-photo-badge" title="پیوست">${imgs ? '📷' : '📎'} ${fa(n)}</span>`;
 }
-function _instrAttachSectionHtml(id, fileFirst) {
+// fold: در ویرایشگر یادداشت، تا پیوستی نیست فقط یک خط است؛ _refreshInstrAttachPreview با اولین پیوست بازش می‌کند
+function _instrAttachSectionHtml(id, fileFirst, fold) {
   const saved = id != null && id !== '' && id !== 'null';
   const attachments = saved
     ? (((_db.instructions || []).find(n => +n.id === +id) || {}).attachments || [])
@@ -8859,6 +8860,17 @@ function _instrAttachSectionHtml(id, fileFirst) {
   const fileAction = saved ? `_triggerAttach('instruction',${+id})` : `_pickInstructionFiles()`;
   const fileBtn = `<button type="button" class="btn ${fileFirst ? 'btn-primary' : 'btn-ghost'} btn-sm" onclick="${fileAction}">📎 فایل</button>`;
   const cameraBtn = `<button type="button" class="btn btn-ghost btn-sm" onclick="${cameraAction}">📸 عکس گرفتن</button>`;
+  if (fold) return `
+    <details class="detail-section instr-attach-section instr-attach-fold"${attachments.length ? ' open' : ''}>
+      <summary>📷 عکس و فایل <span id="instr-attach-count" class="instr-attach-fold-count">${attachments.length ? fa(attachments.length) + ' پیوست' : ''}</span></summary>
+      <div class="instr-attach-fold-hint">عکس را با Ctrl+V بچسبان یا فایل را بکش و همین‌جا رها کن — حداکثر ۱۰ مگابایت</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${cameraBtn}${fileBtn}</div>
+      <div id="instr-attach-preview">
+        ${attachments.length
+          ? renderAttachmentsGrid(attachments, _instrAttachOnDelete(saved ? id : null))
+          : '<p style="font-size:12px;color:var(--text3);margin:0">هنوز پیوستی اضافه نشده</p>'}
+      </div>
+    </details>`;
   return `
     <div class="form-group full instr-attach-section">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap">
@@ -8949,12 +8961,52 @@ function _instrTextCount(text) {
 }
 
 function _instrEdTopHtml() { return '<div class="note-ed-top"><div id="note-ed-draft"></div></div>'; }
-function _instrEdToolsHtml() {
-  return `<div class="note-ed-tools" role="toolbar" aria-label="ابزارهای یادداشت">
-    <button type="button" class="note-ed-tool" data-ned="check" title="افزودن ردیف چک‌لیست">☐ چک‌لیست</button>
-    <button type="button" class="note-ed-tool" data-ned="todo" title="از متن انتخاب‌شده، خط فعلی یا عنوان یک کار بساز">✅ ارسال به کارها</button>
-    <button type="button" class="note-ed-tool" data-ned="copy" title="کپی متن بدون نشانه‌ها">📋 کپی تمیز</button>
-    <button type="button" class="note-ed-tool" data-ned="print" title="چاپ یا ذخیره PDF">🖨️ چاپ / PDF</button>
+// یک ردیف: ابزارهای پرکاربرد + دو دکمه بازشو (نشان‌ها 😊 و بقیه ابزارها ⋯).
+// بازشوها بیرون از ردیف‌اند تا در گوشی، اسکرول افقی ردیف آن‌ها را نبُرد.
+const _INSTR_EMOJIS = ['⭐', '📌', '✅', '🔥', '⚠️', '❗', '💡', '👍', '❤️', '🎯', '📞', '💰'];
+function _instrEdToolsHtml(contentId) {
+  const format = (title, label, call) => `<button type="button" class="rt-btn" title="${title}" aria-label="${title}" onclick="${call}">${label}</button>`;
+  return `<div class="note-ed-bar">
+    <div class="note-ed-tools" role="toolbar" aria-label="ابزارهای یادداشت">
+      <div class="note-ed-scroll">
+        <button type="button" class="note-ed-tool" data-ned="check" title="افزودن ردیف چک‌لیست">☐ چک‌لیست</button>
+        <button type="button" class="note-ed-tool" data-ned="heading" title="خط فعلی تیتر شود یا از تیتر دربیاید">تیتر</button>
+        <button type="button" class="note-ed-tool" data-ned="bullet" title="خط فعلی یا خط‌های انتخاب‌شده فهرست شوند">• فهرست</button>
+        <button type="button" class="note-ed-tool note-ed-ai-btn" data-ned="tidy" data-ai-text${_aiTextHidden()} title="ویراستاری با هوش مصنوعی؛ اول نتیجه را می‌بینی">✨ مرتب‌سازی</button>
+        <button type="button" class="note-ed-tool" data-ned="todo" title="از متن انتخاب‌شده، خط فعلی یا عنوان یک کار بساز">✅ ارسال به کارها</button>
+        <button type="button" class="note-ed-tool note-ed-icon" data-ned="preview" title="پیش‌نمایش Markdown" aria-label="پیش‌نمایش Markdown">👁️</button>
+      </div>
+      <button type="button" class="note-ed-tool note-ed-icon" data-ned="pop" data-pop="emoji" title="افزودن نشان" aria-label="افزودن نشان" aria-expanded="false">😊</button>
+      <button type="button" class="note-ed-tool note-ed-icon" data-ned="pop" data-pop="more" title="ابزارهای بیشتر" aria-label="ابزارهای بیشتر" aria-expanded="false">⋯</button>
+    </div>
+    <div class="note-ed-pop note-ed-emojis" id="note-ed-pop-emoji" hidden>
+      ${_INSTR_EMOJIS.map(emoji => `<button type="button" class="rt-btn" data-ned="emoji" data-emoji="${emoji}">${emoji}</button>`).join('')}
+    </div>
+    <div class="note-ed-pop" id="note-ed-pop-more" hidden>
+      <div class="note-ed-format">
+        <div class="rt-color-wrap">
+          <button type="button" class="rt-color-btn" title="رنگ متن" onclick="_toggleColorPicker('${contentId}-cpicker')"><span style="font-size:10px;font-weight:700;line-height:1">A</span><span class="rt-color-bar"></span></button>
+          ${_buildColorPicker(contentId, contentId + '-cpicker')}
+        </div>
+        ${format('پررنگ', '<b>B</b>', `wrapSelection('${contentId}','**','**')`)}
+        ${format('زیرخط', '<u>U</u>', `insertUnderline('${contentId}')`)}
+        ${format('کج', '<i>I</i>', `wrapSelection('${contentId}','*','*')`)}
+        ${format('هایلایت', '🖍️', `wrapSelection('${contentId}','==','==')`)}
+        ${format('لیست شماره‌دار', '<span class="rt-list-icon">1.</span>', `insertNumberedItem('${contentId}')`)}
+        ${format('درج لینک', '🔗', `insertLink('${contentId}')`)}
+        ${format('خط افقی', '<span class="rt-hr-icon"></span>', `insertHorizontalLine('${contentId}')`)}
+        ${format('جدول', '⊞', `insertTable('${contentId}')`)}
+      </div>
+      <button type="button" class="note-ed-item" data-ned="copy" title="کپی متن بدون نشانه‌ها">📋 کپی تمیز</button>
+      <button type="button" class="note-ed-item" data-ned="print" title="چاپ یا ذخیره PDF">🖨️ چاپ / PDF</button>
+    </div>
+  </div>
+  <div id="note-ed-ai" aria-live="polite"></div>`;
+}
+// کادر متن و نوار باریک پایینش (میکروفون در شروع، شمارنده در پایان) یک قاب‌اند؛ پس هیچ‌وقت روی نوشته نمی‌افتند.
+function _instrEdBoxHtml(textareaHtml) {
+  return `<div class="note-ed-box">${textareaHtml}
+    <div class="note-ed-foot"><div class="note-ed-count" id="note-ed-count"></div></div>
   </div>`;
 }
 
@@ -8972,7 +9024,7 @@ function _instrEdChanged(ed) {
   return Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== ed.base[name]));
 }
 function _instrEdDirty(ed) {
-  return Object.keys(_instrEdChanged(ed)).length > 0 || (ed.id == null && (window._pendingInstructionAttachments || []).length > 0);
+  return Object.keys(_instrEdChanged(ed)).length > 0 || (ed.id == null && (!!ed.attaching || (window._pendingInstructionAttachments || []).length > 0));
 }
 function _instrNodeValue(node, name) {
   const value = node?.[_INSTR_ED_FIELDS[name]];
@@ -9159,6 +9211,9 @@ function _instrEdStart({ id = null, prefix, parentId = null, quick = false, staf
   status.className = 'note-ed-status';
   status.setAttribute('role', 'status');
   overlay.querySelector('.modal-header-start')?.insertAdjacentElement('afterend', status);
+  overlay.querySelector('.modal-close')?.insertAdjacentHTML('beforebegin',
+    '<button type="button" class="note-ed-full-btn" data-ned="full" aria-pressed="false"></button>');
+  _instrEdFull(ed, false);
 
   const key = _instrDraftKey(id != null ? id : _instrNewRef(_instrEdParent(ed), staffId), ed.ws);
   let found = _instrDraftRead(key);
@@ -9172,36 +9227,50 @@ function _instrEdStart({ id = null, prefix, parentId = null, quick = false, staf
   _instrEdDraftBar(ed);
   _instrEdCount(ed);
 
-  // میکروفون موجود برنامه، به‌جای گوشه کادر در نوار ابزار می‌نشیند
-  const tools = overlay.querySelector('.note-ed-tools');
-  if (tools && typeof _attachVoiceButton === 'function') {
+  // میکروفون موجود برنامه، پایین کادر و در سمت شروع (در فارسی: راست) می‌نشیند
+  const foot = overlay.querySelector('.note-ed-foot');
+  if (foot && typeof _attachVoiceButton === 'function') {
     content.setAttribute('data-voice', '');
     _attachVoiceButton(content);
     const mic = content.parentElement.querySelector('.voice-mic-btn');
     const label = content.parentElement.querySelector('.voice-status-label');
     if (mic) {
       // کسی که هنوز در متن نرفته، انتظار دارد صدا آخر یادداشت نوشته شود
-      mic.addEventListener('click', () => { if (!ed.last) content.selectionStart = content.selectionEnd = content.value.length; }, true);
-      tools.prepend(mic);
+      mic.addEventListener('click', () => _instrEdCaret(ed), true);
+      foot.prepend(mic);
       if (label) mic.after(label);
     }
   }
 
   ['input', 'change'].forEach(type => overlay.addEventListener(type, () => _instrEdTouched(ed)));
-  overlay.addEventListener('focusin', e => { if ([_instrEdField(ed, 'title'), content, _instrEdField(ed, 'extra')].includes(e.target)) ed.last = e.target; });
+  overlay.addEventListener('focusin', e => {
+    if ([_instrEdField(ed, 'title'), content, _instrEdField(ed, 'extra')].includes(e.target)) ed.last = e.target;
+    if (e.target === content) ed.inContent = true;
+  });
+  const isText = el => el === content || (!!el && el === _instrEdField(ed, 'extra'));
+  overlay.addEventListener('keydown', e => {
+    if (!isText(e.target)) return;
+    ed.softKey = e.key === 'Unidentified' || e.keyCode === 229; // بعضی کیبوردهای گوشی نام کلید را نمی‌گویند
+    if (e.key === 'Enter' && !e.isComposing && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && _instrEdEnter(e.target)) e.preventDefault();
+  });
+  overlay.addEventListener('beforeinput', e => {
+    if (ed.softKey && isText(e.target) && ['insertLineBreak', 'insertParagraph'].includes(e.inputType) && _instrEdEnter(e.target)) e.preventDefault();
+  });
+  _instrEdBindFiles(ed);
   // دکمه‌های ابزار نباید انتخاب متن و مکان‌نما را از کادر بگیرند
   overlay.addEventListener('mousedown', e => {
     ed.downOutside = e.target === overlay;
-    if (e.target.closest('.note-ed-tools [data-ned]')) e.preventDefault();
+    if (e.target.closest('.note-ed-bar')) e.preventDefault();
   });
   overlay.addEventListener('click', e => {
     const own = e.target.closest('[data-ned]');
+    if (!e.target.closest('.note-ed-bar')) _instrEdPop(ed, null);
     const leave = e.target.closest('.modal-close, .modal-actions .btn-ghost');
     const outside = e.target === overlay && ed.downOutside && _instrEdDirty(ed);
     if (own || leave || outside) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (own) _instrEdTool(ed, own.dataset.ned);
+      if (own) _instrEdTool(ed, own.dataset.ned, own);
       else void _instrEdRequestClose();
       return;
     }
@@ -9220,11 +9289,19 @@ function _instrEdStart({ id = null, prefix, parentId = null, quick = false, staf
       if (document.querySelector('#focus-mode-overlay, .tp-dialog-overlay')) return;
       if (typeof activeDatePicker !== 'undefined' && activeDatePicker) return;
       e.preventDefault();
-      void _instrEdRequestClose();
+      if (!_instrEdStepBack(open)) void _instrEdRequestClose();
     });
   }
 }
 
+// Esc و دکمه برگشت، پیش از بستن یادداشت: اول منوی باز، بعد پیشنهاد مرتب‌سازی، بعد تمام‌صفحه
+function _instrEdStepBack(ed) {
+  if (ed.pop) _instrEdPop(ed, null);
+  else if (ed.tidy) _instrEdTidyEnd(ed);
+  else if (ed.full) _instrEdFull(ed, false);
+  else return false;
+  return true;
+}
 async function _instrEdRequestClose() {
   const ed = _instrEd;
   if (!ed || ed.asking || ed.parked) return;
@@ -9308,20 +9385,276 @@ function _instrOnBack(e) {
   if (!ed || !(ed.parked || ed.overlay.isConnected)) return;
   e.stopImmediatePropagation();
   const focusMode = document.getElementById('focus-mode-overlay');
-  if (!ed.parked && !focusMode && !ed.asking && !_instrEdDirty(ed)) { _instrEdClose(ed); return; }
+  if (!ed.parked && !focusMode && !ed.asking && !ed.pop && !ed.tidy && !ed.full && !_instrEdDirty(ed)) { _instrEdClose(ed); return; }
   _instrHistPush();
   if (ed.parked) return;
   if (focusMode) focusMode.querySelector('.x-close')?.click();
+  else if (!ed.asking && _instrEdStepBack(ed)) return;
   else void _instrEdRequestClose();
 }
 
-function _instrEdTool(ed, action) {
+// کسی که هنوز در متن نرفته، انتظار دارد ابزار و صدا آخر یادداشت بنویسند، نه اول آن
+function _instrEdCaret(ed) {
+  const content = _instrEdField(ed, 'content');
+  if (!ed.inContent && ed.last !== content) content.selectionStart = content.selectionEnd = content.value.length;
+  return content;
+}
+// نوشتن در کادر طوری که Ctrl+Z هم کار کند؛ اگر مرورگر نپذیرفت، مستقیم
+function _instrEdInsert(field, start, end, text) {
+  field.focus();
+  field.selectionStart = start;
+  field.selectionEnd = end;
+  let done = start === end && !text;
+  if (!done) try { done = document.execCommand(text ? 'insertText' : 'delete', false, text); } catch (_) {}
+  if (done) return;
+  field.value = field.value.slice(0, start) + text + field.value.slice(end);
+  field.selectionStart = field.selectionEnd = start + text.length;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// ── ادامه خودکار چک‌لیست و فهرست با Enter ──
+// خروجی: چه بخشی از متن با چه چیزی عوض شود؛ null یعنی Enter معمولی
+function _instrListEnter(value, start, end = start) {
+  if (start !== end) return null;
+  const from = start ? value.lastIndexOf('\n', start - 1) + 1 : 0;
+  const stop = value.indexOf('\n', start);
+  const line = value.slice(from, stop < 0 ? value.length : stop);
+  const found = line.match(/^([ \t]*)([☐☑•]|(?:[-+*] )?\[[ xX]\]|-)[ \t]+/);
+  if (!found || start < from + found[0].length) return null;
+  if (!line.slice(found[0].length).trim()) return { start: from, end: from + line.length, text: '' };
+  const marker = found[2].replace('☑', '☐').replace(/\[[xX]\]/, '[ ]'); // ردیف تازه هنوز انجام نشده
+  return { start, end: start, text: '\n' + found[1] + marker + ' ' };
+}
+function _instrEdEnter(field) {
+  const change = _instrListEnter(field.value, field.selectionStart, field.selectionEnd);
+  if (!change) return false;
+  _instrEdInsert(field, change.start, change.end, change.text);
+  return true;
+}
+// تیتر و فهرست روی خط فعلی یا خط‌های انتخاب‌شده؛ زدن دوباره، نشانه را برمی‌دارد
+function _instrToggleLines(lines, kind) {
+  const own = kind === 'heading' ? /^\s*#{1,6}\s+/ : /^\s*•\s+/;
+  const any = /^\s*(?:#{1,6}\s+|(?:[-+*] )?\[[ xX]\]\s+|[☐☑•+*-]\s+)/;
+  const filled = lines.filter(line => line.trim());
+  const off = filled.length > 0 && filled.every(line => own.test(line));
+  return lines.map(line => off ? line.replace(own, '')
+    : line.trim() || lines.length === 1 ? (kind === 'heading' ? '# ' : '• ') + line.replace(any, '') : line);
+}
+function _instrEdLines(ed, kind) {
+  const field = _instrEdCaret(ed);
+  const { value, selectionStart, selectionEnd } = field;
+  const start = selectionStart ? value.lastIndexOf('\n', selectionStart - 1) + 1 : 0;
+  // انتخابی که تا اول خط بعد آمده، خود آن خط را نمی‌خواهد
+  const last = selectionEnd > selectionStart && value[selectionEnd - 1] === '\n' ? selectionEnd - 1 : selectionEnd;
+  const stop = value.indexOf('\n', last);
+  const end = stop < 0 ? value.length : stop;
+  const old = value.slice(start, end);
+  const text = _instrToggleLines(old.split('\n'), kind).join('\n');
+  _instrEdInsert(field, start, end, text);
+  if (selectionStart === selectionEnd) field.selectionStart = field.selectionEnd = Math.max(start, selectionStart + text.length - old.length);
+  else { field.selectionStart = start; field.selectionEnd = start + text.length; }
+}
+
+// ── منوهای بازشو، پیش‌نمایش و تمام‌صفحه ──
+function _instrEdPop(ed, name) {
+  if (!ed.pop && !name) return;
+  ed.pop = name && name !== ed.pop ? name : null;
+  ['emoji', 'more'].forEach(key => {
+    const box = ed.overlay.querySelector('#note-ed-pop-' + key);
+    if (box) box.hidden = key !== ed.pop;
+    ed.overlay.querySelector(`[data-pop="${key}"]`)?.setAttribute('aria-expanded', String(key === ed.pop));
+  });
+}
+function _instrEdPreview(ed, on) {
+  if (!!ed.preview === on) return;
+  ed.preview = on;
+  _toggleRichPreview(ed.prefix + 'content', ed.overlay.querySelector('[data-ned="preview"]'));
+}
+// در تمام‌صفحه فهرست پیوست‌ها یک خط می‌ماند تا جای نوشتن را نگیرد؛ با زدن رویش باز می‌شود
+function _instrEdFold(ed) {
+  const fold = ed.overlay.querySelector('.instr-attach-fold');
+  if (fold) fold.open = !ed.full && !!fold.querySelector('#instr-attach-count')?.textContent;
+}
+function _instrEdFull(ed, on) {
+  ed.full = on;
+  ed.overlay.classList?.toggle('note-ed-full', on);
+  _instrEdFold(ed);
+  const button = ed.overlay.querySelector('.note-ed-full-btn');
+  if (!button) return;
+  const label = on ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه';
+  button.innerHTML = (on ? '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v5H3M12 3v5h5M8 17v-5H3M12 17v-5h5"/></svg>'
+    : '<span aria-hidden="true">⛶</span>') + `<span class="note-ed-full-label">${label}</span>`;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-pressed', String(on));
+}
+
+// ── چسباندن و کشیدن عکس و فایل ──
+// متنی که از ورد یا اکسل کپی شده عکس هم همراه دارد؛ آنجا خود متن مهم است.
+function _instrClipFiles(data) {
+  const files = Array.from(data?.files || []);
+  if (!files.length) for (const item of Array.from(data?.items || [])) {
+    const file = item.kind === 'file' ? item.getAsFile() : null;
+    if (file) files.push(file);
+  }
+  const onlyImages = files.every(file => String(file.type || '').startsWith('image/'));
+  return onlyImages && String(data?.getData?.('text/plain') || '').trim() ? [] : files;
+}
+function _instrEdBindFiles(ed) {
+  const { overlay } = ed;
+  const light = on => overlay.classList?.toggle('note-ed-drop', on);
+  const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+  overlay.addEventListener('paste', e => {
+    const files = _instrClipFiles(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    void _instrEdAttach(ed, files);
+  });
+  overlay.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); // بدون این، مرورگر فایل را به‌جای برنامه باز می‌کند
+    e.dataTransfer.dropEffect = 'copy';
+    light(true);
+  });
+  overlay.addEventListener('dragleave', e => { if (!e.relatedTarget || !overlay.contains(e.relatedTarget)) light(false); });
+  overlay.addEventListener('drop', e => {
+    light(false);
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    void _instrEdAttach(ed, Array.from(e.dataTransfer.files || []));
+  });
+}
+// پشت سر هم انجام می‌شود تا دو عکس هم‌زمان جای هم را نگیرند. «ذخیره» منتظر ed.attaching می‌ماند.
+function _instrEdAttach(ed, files) {
+  if (!files.length) return Promise.resolve();
+  const work = (ed.attaching || Promise.resolve()).then(() => _instrEdAttachNow(ed, files))
+    .catch(() => showToast('پیوست اضافه نشد؛ دوباره امتحان کن', 'error'))
+    .finally(() => { if (ed.attaching === work) ed.attaching = null; });
+  ed.attaching = work;
+  return work;
+}
+async function _instrEdAttachNow(ed, files) {
+  const allowed = () => ed.id == null || (!!_instrEdNode(ed) && _teamCanInstructionNode(ed.id));
+  if (!allowed()) { showToast('به این مورد دسترسی نداری', 'error'); return; }
+  const added = await _appendUploadedAttachments([], files); // سقف ۱۰ مگابایت و پیامش همان‌جاست
+  if (!added.length || ed.ws !== _instrWsKey()) return;
+  if (ed.id == null) {
+    if (ed !== _instrEd) return; // یادداشت تازه رها شده؛ عکسش نباید به یادداشت بعدی برود
+    window._pendingInstructionAttachments = [...(window._pendingInstructionAttachments || []), ...added];
+  } else {
+    if (!allowed()) { showToast('این یادداشت دیگر در دسترس نیست', 'error'); return; }
+    const node = _instrEdNode(ed);
+    node.attachments = [...(node.attachments || []), ...added];
+    await window.api.instructions.update({ id: ed.id }); // زمان و صف ارسال به دستگاه‌های دیگر
+  }
+  if (ed === _instrEd) {
+    _refreshInstrAttachPreview(ed.id);
+    _instrEdFold(ed);
+    _instrEdWatchUnload(ed);
+  }
+  showToast(added.length > 1 ? `${fa(added.length)} پیوست به یادداشت اضافه شد ✓` : 'پیوست به یادداشت اضافه شد ✓', 'success');
+}
+
+// ── مرتب‌سازی هوشمند ──
+// ed.tidy: پیشنهاد در راه یا آماده · ed.undo: متن قبلی بعد از جایگزینی. متن کاربر فقط با «جایگزین کن» عوض می‌شود.
+const _INSTR_TIDY_MAX = 5000;
+function _instrEdTidyHtml(ed) {
+  const { tidy, undo } = ed;
+  if (tidy?.step === 'busy') return `<div class="note-ed-ai"><span>✨ در حال مرتب‌سازی… معمولاً چند ثانیه طول می‌کشد.</span>
+    <button type="button" class="btn btn-ghost btn-sm" data-ned="tidy-cancel">انصراف</button></div>`;
+  if (tidy) {
+    const warn = [
+      tidy.missing.length ? `این‌ها در متن پیشنهادی نیست یا عوض شده: ${tidy.missing.map(item => `<bdi>${escapeHtml(fa(item))}</bdi>`).join('، ')}` : '',
+      tidy.newNumbers ? 'عددی در پیشنهاد هست که در متن تو نبود.' : '',
+      tidy.shorter ? 'پیشنهاد کوتاه‌تر از متن توست؛ ببین چیزی جا نیفتاده باشد.' : '',
+    ].filter(Boolean);
+    return `<div class="note-ed-ai is-ready">
+      <div class="note-ed-ai-head"><b>✨ پیشنهاد مرتب‌سازی</b><span>متن خودت هنوز عوض نشده است.</span></div>
+      ${warn.length ? `<div class="note-ed-ai-warn">⚠️ ${warn.join('<br>')}</div>` : ''}
+      <div class="note-ed-ai-text" data-no-i18n tabindex="0">${renderRich(tidy.text)}</div>
+      <div class="note-ed-draft-btns">
+        <button type="button" class="btn btn-primary btn-sm" data-ned="tidy-apply">جایگزین کن</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-ned="tidy-cancel">انصراف</button>
+      </div></div>`;
+  }
+  if (undo) return `<div class="note-ed-ai"><span>${undo.back ? 'متن قبلی‌ات برگشت.' : 'متن مرتب‌شده جایگزین شد.'}</span>
+    <button type="button" class="btn btn-ghost btn-sm" data-ned="tidy-undo">${undo.back ? '↪ آوردن متن مرتب‌شده' : '↩ برگرداندن متن قبلی'}</button></div>`;
+  return '';
+}
+function _instrEdTidyShow(ed) {
+  const box = ed.overlay.querySelector('#note-ed-ai');
+  if (box) box.innerHTML = _instrEdTidyHtml(ed);
+}
+function _instrEdTidyEnd(ed) { ed.tidy = null; _instrEdTidyShow(ed); }
+function _instrEdSetContent(ed, text) {
+  const content = _instrEdField(ed, 'content');
+  content.value = text;
+  content.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function _instrEdTidy(ed) {
+  const content = _instrEdField(ed, 'content');
+  if (ed.tidy?.step === 'busy') return;
+  if (_instrTextCount(content.value).words < 3) { showToast('اول چند کلمه در متن یادداشت بنویس', 'error'); return; }
+  if (content.value.trim().length > _INSTR_TIDY_MAX) {
+    showToast(`مرتب‌سازی تا ${fa(_INSTR_TIDY_MAX)} کاراکتر کار می‌کند؛ این یادداشت را در دو بخش بنویس`, 'error');
+    return;
+  }
+  if (!(await _aiConsent()) || ed !== _instrEd || ed.tidy?.step === 'busy') return;
+  const mine = ed.tidy = { step: 'busy', source: content.value };
+  _instrEdTidyShow(ed);
+  let res = null, body = null;
+  try {
+    res = await _apiFetch('/api/ai/note-tidy', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text: mine.source }) });
+    body = await res.json().catch(() => null);
+  } catch (_) { /* پیام پایین */ }
+  if (ed !== _instrEd || ed.tidy !== mine) return; // انصراف داده یا یادداشت بسته شده
+  if (!res?.ok || !body?.text) {
+    _instrEdTidyEnd(ed);
+    showToast(_goalAiErrorText(body, res ? res.status : 503, 'متن را خودت مرتب کن'), 'error');
+    return;
+  }
+  if (body.text === mine.source.trim()) { _instrEdTidyEnd(ed); showToast('متن همین حالا هم مرتب است ✓', 'success'); return; }
+  ed.tidy = { step: 'ready', source: mine.source, text: body.text, missing: body.missing || [], newNumbers: !!body.new_numbers, shorter: !!body.shorter };
+  _instrEdTidyShow(ed);
+}
+function _instrEdTidyApply(ed) {
+  const { tidy } = ed;
+  if (tidy?.step !== 'ready') return;
+  const current = _instrEdField(ed, 'content').value;
+  if (current !== tidy.source) { showToast('متن در این فاصله عوض شد؛ «انصراف» را بزن و دوباره مرتب‌سازی کن', 'info'); return; }
+  _instrEdPreview(ed, false);
+  ed.undo = { text: current, back: false };
+  _instrEdSetContent(ed, tidy.text);
+  _instrEdTidyEnd(ed);
+}
+// دو متن جایشان عوض می‌شود؛ پس چیزی که بعد از جایگزینی نوشته شده هم گم نمی‌شود.
+function _instrEdTidyUndo(ed) {
+  if (!ed.undo) return;
+  _instrEdPreview(ed, false);
+  const current = _instrEdField(ed, 'content').value;
+  const { text, back } = ed.undo;
+  ed.undo = { text: current, back: !back };
+  _instrEdSetContent(ed, text);
+  _instrEdTidyShow(ed);
+}
+
+function _instrEdTool(ed, action, button) {
+  if (action === 'pop') { _instrEdPop(ed, button.dataset.pop); return; }
+  _instrEdPop(ed, null);
+  if (['check', 'heading', 'bullet', 'emoji'].includes(action)) _instrEdPreview(ed, false); // نوشتن در متنِ پنهان دیده نمی‌شود
   if (action === 'restore' || action === 'drop') _instrEdResolveDraft(ed, action === 'restore');
+  else if (action === 'full') _instrEdFull(ed, !ed.full);
+  else if (action === 'preview') _instrEdPreview(ed, !ed.preview);
+  else if (action === 'heading' || action === 'bullet') _instrEdLines(ed, action);
+  else if (action === 'emoji') { const content = _instrEdCaret(ed); _instrEdInsert(content, content.selectionStart, content.selectionEnd, button.dataset.emoji); }
+  else if (action === 'tidy') void _instrEdTidy(ed);
+  else if (action === 'tidy-apply') _instrEdTidyApply(ed);
+  else if (action === 'tidy-cancel') _instrEdTidyEnd(ed);
+  else if (action === 'tidy-undo') _instrEdTidyUndo(ed);
   else if (action === 'check') {
-    const content = _instrEdField(ed, 'content');
+    const content = _instrEdCaret(ed);
     // ردیف تازه زیر خط فعلی می‌آید، نه وسط آن
-    if (!ed.last) content.selectionStart = content.selectionEnd = content.value.length;
-    else if (content.selectionStart === content.selectionEnd) {
+    if (content.selectionStart === content.selectionEnd) {
       const end = content.value.indexOf('\n', content.selectionStart);
       content.selectionStart = content.selectionEnd = end < 0 ? content.value.length : end;
     }
@@ -9535,19 +9868,17 @@ function openAddInstruction(parentId, type, opts = {}) {
       ${opts.quick ? _instrFolderSelectHtml(_pId) : ''}
       <div class="form-group full note-content-wrap">
         <label class="form-label">${isChecklist ? '✅ آیتم‌های چک‌لیست' : '📄 محتوا'}</label>
-        ${_instrEdToolsHtml()}
-        ${richToolbar('instr-content')}
-        <textarea class="form-textarea note-content-textarea" id="instr-content" rows="6" placeholder="${isChecklist ? 'هر خط یک آیتم — مثلاً: خرید بلیط' : 'محتوای یادداشت...'}">${isChecklist ? '[ ] \n[ ] \n[ ] ' : ''}</textarea>
-        <div class="note-ed-count" id="note-ed-count"></div>
+        ${_instrEdToolsHtml('instr-content')}
+        ${_instrEdBoxHtml(`<textarea class="form-textarea note-content-textarea" id="instr-content" rows="6" placeholder="${isChecklist ? 'هر خط یک آیتم — مثلاً: خرید بلیط' : 'محتوای یادداشت...'}">${isChecklist ? '[ ] \n[ ] \n[ ] ' : ''}</textarea>`)}
       </div>
-      ${_instrAttachSectionHtml(null)}
-      <div class="form-group full">
+      ${_instrAttachSectionHtml(null, false, true)}
+      <div class="form-group full note-ed-extra">
         <button type="button" id="instr-adv-toggle" onclick="_toggleAdvanced('instr-advanced','instr-adv-toggle')"
           style="width:100%;text-align:center;padding:9px;border-radius:8px;border:1px dashed var(--border2);background:none;color:var(--text2);font-size:12px;font-family:var(--font);cursor:pointer">
           تنظیمات بیشتر (آیکون، رنگ، اهمیت، تاریخ، یادداشت تکمیلی) ▾
         </button>
       </div>
-      <div id="instr-advanced" style="display:none" class="form-group full">
+      <div id="instr-advanced" style="display:none" class="form-group full note-ed-extra">
         <div class="form-grid">
           ${iconColorBlock}
           <div class="form-group">
@@ -9607,14 +9938,12 @@ function openAddInstruction(parentId, type, opts = {}) {
     ['instr-content','instr-extra'].forEach(function(id) {
       const ta = document.getElementById(id);
       const fmap = {'instr-content':'content','instr-extra':'extra_note'};
-      if (ta && ta.tagName === 'TEXTAREA') ta.addEventListener('dblclick', function(){ _openFocusMode(ta, null, fmap[id]); });
+      if (ta && ta.tagName === 'TEXTAREA') ta.addEventListener('dblclick', function(){ if (!_instrEd?.full) _openFocusMode(ta, null, fmap[id]); });
     });
     if (isChecklist) {
       const ta = document.getElementById('instr-content');
       if (ta) { const pos = ta.value.indexOf('[ ] ') + 4; ta.selectionStart = ta.selectionEnd = pos >= 4 ? pos : 0; }
     }
-    _bindInstructionImagePaste('instr-content');
-    _bindInstructionImagePaste('instr-extra');
   }, 50);
 }
 
@@ -9639,8 +9968,9 @@ async function saveAddInstruction(parentId, type) {
   window._instrSaveInProgress = true;
   _setInstructionSaveBusy(true);
   try {
-  const pending = window._pendingInstructionAttachments || [];
   const ed = type === 'note' && _instrEd?.prefix === 'instr-' && _instrEd.id == null ? _instrEd : null;
+  if (ed?.attaching) await ed.attaching; // عکسی که هنوز در راه است جا نماند
+  const pending = window._pendingInstructionAttachments || [];
   const typed = ed ? _instrEdValues(ed) : null;
   if (ed) parentId = _instrEdParent(ed);
   let title = document.getElementById('instr-title')?.value.trim();
@@ -9773,13 +10103,11 @@ function openEditInstruction(id) {
       </div>
       <div class="form-group full note-content-wrap">
         <label class="form-label">📄 محتوا</label>
-        ${_instrEdToolsHtml()}
-        ${richToolbar('ei-content')}
-        <textarea class="form-textarea note-content-textarea" id="ei-content" rows="6">${escapeHtml(_cleanupColorMarkers(node.content||''))}</textarea>
-        <div class="note-ed-count" id="note-ed-count"></div>
+        ${_instrEdToolsHtml('ei-content')}
+        ${_instrEdBoxHtml(`<textarea class="form-textarea note-content-textarea" id="ei-content" rows="6">${escapeHtml(_cleanupColorMarkers(node.content||''))}</textarea>`)}
       </div>
-      ${_instrAttachSectionHtml(id)}
-      <details class="detail-section" style="margin:0 0 12px">
+      ${_instrAttachSectionHtml(id, false, true)}
+      <details class="detail-section note-ed-extra" style="margin:0 0 12px">
         <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">ℹ️ اطلاعات تکمیلی (تاریخ، اهمیت و وضعیت)</summary>
         <div class="form-grid" style="margin-top:12px">
           <div class="form-group">
@@ -9809,7 +10137,7 @@ function openEditInstruction(id) {
           </div>
         </div>
       </details>
-      <details class="detail-section" style="margin:0">
+      <details class="detail-section note-ed-extra" style="margin:0">
         <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--text)">🏷 استیکر و رنگ</summary>
         <div class="form-grid" style="margin-top:12px">
           ${iconColorBlock}
@@ -9838,10 +10166,8 @@ function openEditInstruction(id) {
       ['ei-content','ei-extra'].forEach(function(fid) {
         const ta = document.getElementById(fid);
         const fmap2 = {'ei-content':'content','ei-extra':'extra_note'};
-        if (ta) ta.addEventListener('dblclick', function(){ _openFocusMode(ta, numId, fmap2[fid]); });
+        if (ta) ta.addEventListener('dblclick', function(){ if (!_instrEd?.full) _openFocusMode(ta, numId, fmap2[fid]); });
       });
-      _bindInstructionImagePaste('ei-content', numId);
-      _bindInstructionImagePaste('ei-extra', numId);
     }, 80);
   }
 }
@@ -14968,6 +15294,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
   }
   refreshAccounts();
   const isRial = () => get('[data-rial]').checked;
+  let rialPicked = false; // انتخاب خود کاربر؛ باز کردن فایل نباید بی‌صدا عوضش کند
   const chequeOffset = () => get('[data-cheque-offset]').value;
   const today = _financeImportDate(todayDefault);
   const isOverdue = row => !!row.due && row.due < today;
@@ -15214,6 +15541,8 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     st.matrix = sheet.matrix.slice(header + 1).filter(row => !_importIsTotalRow(row));
     if (key === 'cheques' && st.matrix.length > 1 && _importIsFooterRow(st.matrix.at(-1))) st.matrix.pop();
     st.money = _importMoneyHint(sheet.matrix.slice(0, header + 1));
+    // نوشته فایل با انتخاب کاربر نمی‌خواند: انتخاب کاربر می‌ماند و پیش از ثبت با یک نمونه پرسیده می‌شود.
+    if (rialPicked && st.money && isRial() !== (st.money === 'rial')) st.money = '';
     if (detectHeader && st.money && _mainCurrency() === 'تومان' && isRial() !== (st.money === 'rial')) {
       get('[data-rial]').checked = st.money === 'rial';
       for (const other of fileTabs) if (other !== key && tabState[other].matrix.length) rebuildRows(other);
@@ -15434,7 +15763,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
           get('[data-controls="' + mode + '"]').hidden = false;
           status('');
           st.fileName = file.name;
-          if (fromWizard && window._tpMigMoney && _mainCurrency() === 'تومان') get('[data-rial]').checked = window._tpMigMoney === 'rial';
+          if (!rialPicked && fromWizard && window._tpMigMoney && _mainCurrency() === 'تومان') get('[data-rial]').checked = window._tpMigMoney === 'rial';
           readSheet(mode, true);
         }
       } catch (error) {
@@ -15476,6 +15805,8 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     } else if (target.matches('[data-balance-filter]')) {
       previewFor('balances');
     } else if (target.matches('[data-rial]')) {
+      rialPicked = true;
+      if (fromWizard) window._tpMigMoney = target.checked ? 'rial' : 'toman';
       for (const key of fileTabs) {
         if (tabState[key].matrix.length) rebuildRows(key);
       }
