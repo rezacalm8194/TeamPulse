@@ -7320,6 +7320,9 @@ function _instrEnsureKnowledgeStructure() {
     return true;
   }
   if (_db._knowledgeSchemaVersion >= 3) return;
+  // این نسخه فقط روی خود دستگاه ثبت می‌شود. دستگاه تازه تا رسیدن یادداشت‌های سرور نباید چیزی بسازد،
+  // وگرنه دسته‌های پیش‌فرض کنار دسته‌های قبلی کاربر تکراری می‌شوند.
+  if (_sbSession?.token && !window._tpSessionFetchedParts?.has('instructions')) return;
   if (_db._knowledgeSchemaVersion >= 2) {
     removeEmptyDefaultStudentsCategory();
     _db._knowledgeSchemaVersion = 3;
@@ -7327,10 +7330,14 @@ function _instrEnsureKnowledgeStructure() {
     return;
   }
   const hadUserItems = items.length > 0;
+  // حسابی که دسته‌بندی دارد قبلاً چیده شده؛ دسته‌ای که کاربر پاک کرده دوباره ساخته نمی‌شود.
+  const arranged = items.some(n => n.type === 'kcategory');
+  const roots = items.filter(n => !n.parent_id && n.type !== 'kcategory' && !n.staff_id);
   const catByKey = {};
   INSTR_DEFAULT_CATEGORIES.forEach((cat, idx) => {
     let node = items.find(n => n.type === 'kcategory' && n.kcat_key === cat.key);
     if (!node) {
+      if (arranged && !(cat.key === 'public' && roots.length)) return;
       node = {
         id:_instrNextLocalId(), parent_id:null, type:'kcategory',
         kcat_key:cat.key, title:cat.title, icon:cat.icon, color:'#7c6af7',
@@ -7345,7 +7352,6 @@ function _instrEnsureKnowledgeStructure() {
   });
   const publicCat = catByKey.public;
   let publicNotesFolder = null;
-  const roots = items.filter(n => !n.parent_id && n.type !== 'kcategory');
   roots.forEach(n => {
     if (n.type === 'category') {
       n.parent_id = publicCat.id;

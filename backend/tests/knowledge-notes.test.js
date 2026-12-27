@@ -19,6 +19,7 @@ const code = [
   between(extra, 'async function _instrEdSaveNow(', 'async function deleteInstruction('),
   between(extra, 'function _parseTags(', 'function _instrTagsHtml('),
   between(extra, 'function _instrIsContainerNode(', 'function _instrIsDescendantOf('),
+  between(extra, 'const INSTR_DEFAULT_CATEGORIES', 'function _instrSameParent('),
   between(extra, "let _instrView = 'list'", 'let _instrFilter'),
   between(app, 'function insertChecklistItem(', 'function insertNumberedItem('),
   between(app, 'async function _toggleChecklistItem(', 'function _updateChecklistAnswer('),
@@ -376,4 +377,26 @@ test('checklist rows, clean copy and word count', async () => {
   await t.c._toggleChecklistItem(7, 'content', { checked: true, closest: () => null }, 0);
   assert.equal(note.content, '- [x] کار');
   assert.ok(note.updated_at > '2026-06' && t.calls.includes('delta:instructions:7'));
+});
+
+test('a new device never duplicates or revives default categories', () => {
+  const t = setup();
+  const list = () => t.c._db.instructions;
+  t.c._nextId = () => 500 + list().length;
+  t.c._sbSession = { token: 'x' };
+  t.c._db = { instructions: [] };
+  t.c._instrEnsureKnowledgeStructure();
+  assert.equal(list().length, 0, 'waits until the server list has arrived');
+  t.c.window._tpSessionFetchedParts = new Set(['instructions']);
+  t.c._db = { instructions: [...NODES(), { id: 30, parent_id: null, staff_id: '4', type: 'note', title: 'پرسنل' }] };
+  t.c._instrEnsureKnowledgeStructure();
+  assert.equal(list().length, 7, 'deleted defaults stay deleted');
+  assert.equal(list().at(-1).parent_id, null, 'staff notes stay where they are');
+  assert.equal(t.c._db._knowledgeSchemaVersion, 3);
+  t.c._db = { instructions: [...NODES(), { id: 31, parent_id: null, type: 'note', title: 'بی‌پوشه' }] };
+  t.c._instrEnsureKnowledgeStructure();
+  assert.deepEqual(plain(list().slice(7).map(n => n.title)), ['عمومی', 'یادداشت‌های عمومی'], 'only the place for loose notes');
+  t.c._db = { instructions: [] };
+  t.c._instrEnsureKnowledgeStructure();
+  assert.equal(list().filter(n => n.type === 'kcategory').length, 6, 'a really new account still gets the defaults');
 });
