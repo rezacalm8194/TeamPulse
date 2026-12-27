@@ -41,18 +41,19 @@ function setup({ students = [], packages = [], wallet_tx = [], payments = [], pe
     archiveImportAudience: audience, archiveImportDupMode: 'update', archiveImportMatrix: [], archiveImportHeaderIndex: 0, archiveImportMap: [],
     archiveImportRaw: [], archiveImportMoney: '', archiveImportSaving: false, archiveImportFileName: 'اشخاص.xls',
   };
+  ctx._teamAccessSession = () => null;
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext([
     ...['ARCHIVE_IMPORT_TARGETS', 'ARCHIVE_IMPORT_MONEY_TARGETS'].map(block),
     app.match(/^const ARCHIVE_DEFAULT_COLUMNS = .*$/m)[0], app.match(/^const _STUDENT_TOMBSTONE_RELATIONS = .*$/m)[0],
   ].join('\n').replace(/^const /gm, 'var ') + '\n' + [
-    'archiveHeaderKey', 'archiveFieldForHeader', 'normalizeArchiveColumns', '_importCellText', '_importIsTotalRow', '_importIsFooterRow', '_importMoneyHint', '_stockParseQty', '_partyImportMoney', '_partyImportSide',
+    'archiveHeaderKey', 'archiveFieldForHeader', 'normalizeArchiveColumns', '_importCellText', '_importIsTotalRow', '_importIsFooterRow', '_importCleanName', '_partyImportReportRole', '_importMoneyHint', '_stockParseQty', '_partyImportMoney', '_partyImportSide',
     '_nextId', '_idAllocator', '_partyRoles', '_recordDeletedItems', '_idsRelatedToStudents', '_recordStudentAndRelatedDeletions',
     '_archiveImportMoneyAllowed', '_archiveImportTargets', '_archiveImportIsMoneyTarget', '_archiveImportMoneyKind', '_archiveImportMoneyCell', '_archiveImportResolveMoney', '_archiveImportMoneyUnit',
-    '_archiveImportOpening', '_archiveImportOpeningOwners', '_archiveImportFooterCheck', '_archiveImportFooterHtml', '_archiveImportMoneyPlan', '_archiveImportMoneyHtml', '_archiveImportFilled', '_archiveImportGuessHeader', '_archiveImportGuessTarget', '_archiveLooksLikePhone',
+    '_archiveImportOpening', '_archiveImportOpeningOwners', '_archiveImportLooksLikeSuppliers', '_archiveImportSuppliersHtml', '_archiveImportFooterCheck', '_archiveImportFooterHtml', '_archiveImportMoneyPlan', '_archiveImportMoneyHtml', '_archiveImportFilled', '_archiveImportGuessHeader', '_archiveImportGuessTarget', '_archiveLooksLikePhone',
     '_archiveImportColumnDefs', '_archiveImportResetMap', '_archiveImportBuild', '_archivePhoneKey', '_archiveImportDuplicates', '_archiveImportPlan', '_archiveImportLooksLikeCustomers',
-    'setArchiveImportAudience', 'setArchiveImportTarget', 'setArchiveImportMoney', '_archiveImportCommitOpenings', '_commitCustomerImport', '_saveCustomerImport', '_archiveImportTouchedIds', '_archiveImportOpeningRows', '_archiveLastImport', '_archiveImportDropOpenings', 'undoCustomerImport',
+    'setArchiveImportAudience', 'setArchiveImportTarget', 'setArchiveImportMoney', '_archiveImportCommitOpenings', '_commitCustomerImport', 'commitArchiveImport', '_saveCustomerImport', '_archiveImportTouchedIds', '_archiveImportOpeningRows', '_archiveLastImport', '_archiveImportDropOpenings', 'undoCustomerImport',
   ].map(n => fn(app, n)).join('\n') + ['_importSourceOf', '_partyImportCommit'].map(n => fn(finance, n)).join('\n')
     + `\nfunction renderArchiveImportAudience(){} function renderArchiveImportMapping(){}
     window.api={students:{${api('updateCustomersFromImport')}${api('addArchivedBulk')}${api('bulkArchiveAction', 'p')}}};`, ctx);
@@ -251,6 +252,36 @@ test('the total read is compared with the total row of the file, before saving',
   assert.equal(wrong[0], false);
   assert.match(wrong[1], /سطر جمع بستانکار/);
   assert.doesNotMatch(wrong[1], /سطر جمع بدهکار/);
+});
+
+test('a creditors report warns that these may be suppliers and asks before saving', async () => {
+  const c = setup(), H = ['نام', 'مانده', 'تشخیص'];
+  const flagged = (...rows) => { c.load([H, ...rows]); return c._archiveImportPlan().money.suppliers; };
+  assert.equal(flagged(['الف', '10', 'بد'], ['ب', '20', 'بد'], ['پ', '500', 'بس']), false, 'one prepaid customer is normal');
+  assert.equal(flagged(['الف', '10', 'بد'], ['ب', '20', 'بس'], ['پ', '50', 'بس'], ['ت', '50', 'بس']), true);
+  assert.equal(flagged(['الف', '100', 'بد'], ['ب', '100', 'بد']), false);
+  c.archiveImportFileName = 'بستانكاران 3 دي.xls';
+  assert.equal(flagged(['الف', '900', 'بد'], ['پ', '500', 'بس']), true, 'the file name says so');
+  assert.match(c._archiveImportMoneyHtml(c._archiveImportPlan().money), /تأمین‌کننده[\s\S]*openMigrationWizardModal\(\)/);
+  c._teamAccessSession = () => ({});
+  assert.doesNotMatch(c._archiveImportMoneyHtml(c._archiveImportPlan().money), /openMigrationWizardModal/);
+  c.archiveImportDupMode = 'update';
+  c.tpConfirm = async () => false;
+  await c.commitArchiveImport();
+  assert.equal(c._db.students.length, 0, 'cancel saves nothing');
+  c.tpConfirm = async () => true;
+  await c.commitArchiveImport();
+  assert.equal(c._db.students.length, 2);
+});
+
+test('names lose the trailing dot of Holoo, and people saved with it are still recognised', async () => {
+  const c = setup({ students: [{ id: 1, name: 'ماهيچي', lname: 'ياسر .', phone: '', archived: false, archive_data: {}, wallet: 0 }] });
+  await c.run([['عنوان سرفصل', 'مانده', 'تشخيص'], ['ماهيچي ياسر .', '100', 'بد'], ['شركت DANLEX -', '100', 'بد'], [' . ', '100', 'بد']]);
+  assert.deepEqual(plain(c._db.students.map(s => [s.name, s.lname])), [['ماهيچي', 'ياسر .'], ['شرکت', 'DANLEX']]);
+  assert.equal(c._db.packages.length, 2);
+  const d = setup();
+  d.load([['نام', 'نام خانوادگی'], ['سید علی', 'رضایی .']]);
+  assert.deepEqual(plain(d._archiveImportPlan().add.map(r => [r.name, r.lname])), [['سید علی', 'رضایی']]);
 });
 
 test('undo takes back people, sales and wallet credit of this import, and tells the server', async () => {

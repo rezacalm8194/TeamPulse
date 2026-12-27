@@ -6246,6 +6246,8 @@ body.modal-keyboard-open .note-editor-modal .modal-body > .form-grid {
 .archive-import-samples{display:flex;flex-direction:column;gap:5px;padding-block:9px;padding-inline:11px;border:1px solid var(--border);border-radius:10px;font-size:12px;line-height:1.8}
 .archive-import-samples>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px}
 @media (max-width:560px){.pi-totals.archive-import-totals{grid-template-columns:minmax(0,1fr)}}
+.archive-import-suppliers{line-height:1.9;margin-block-end:8px}
+.archive-import-suppliers .btn{margin-block-start:6px}
 .archive-import-help{font-size:12px;color:var(--text2);line-height:2;background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .archive-preview{max-height:330px;overflow:auto;border:1px solid var(--border);border-radius:10px}
 .archive-preview table{min-width:900px}
