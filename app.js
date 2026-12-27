@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpbd837ddef0';
+const TP_ASSET_V = 'tp751866a0a3';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp4fd23fb19f','app-guide.js':'tpb832f6cd27','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp70a4433fc3','app-todos.js':'tp1db75e3044','app.css':'tpa0ca744945','i18n-en.js':'tpe207dbafb9','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpc6548d116b','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp21b8afb9cb','app-finance.js':'tp8d3523de9e','app-guide.js':'tpb832f6cd27','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tp70a4433fc3','app-todos.js':'tp1db75e3044','app.css':'tpa0ca744945','i18n-en.js':'tpe207dbafb9','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -6022,8 +6022,13 @@ function _packagesUpdateRow(p) {
   });
   const after = _packageSnapshotPaymentSchedule(pkg);
   const paymentChanged = _packagePaymentScheduleChanged(before, after);
+  const scheduleExplicitlySet = (before.repeat_months !== after.repeat_months || before.payment_due_date !== after.payment_due_date) && !!after.payment_due_date;
+  const forceReminder = !!(p.ensure_reminder && Number(after.repeat_months || 0) > 0 && after.payment_due_date);
   _enqueueDurableBusinessDelta('packages', pkg, 'upsert');
-  if (paymentChanged) {
+  if (paymentChanged || forceReminder) {
+    if ((scheduleExplicitlySet || forceReminder) && typeof _clearPackageReminderSuppression === 'function') {
+      _clearPackageReminderSuppression(pkg.id);
+    }
     if (!_hasNewerPackageSameServiceChain(pkg)) {
       _syncPackageReminder(pkg.student_id, pkg.id, pkg, pkg.start_date);
     } else {

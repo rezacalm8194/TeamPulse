@@ -173,6 +173,7 @@ async function saveEditPackage(id, studentId) {
     payment_due_date: paymentDueDate,
     defer_until_due: deferUntilDue,
     repeat_months,
+    ensure_reminder: repeat_months > 0 && !!paymentDueDate,
     note: document.getElementById('ep-note')?.value,
     public_note: document.getElementById('ep-public-note')?.value || '',
   });

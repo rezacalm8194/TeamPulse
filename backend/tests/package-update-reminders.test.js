@@ -58,6 +58,7 @@ for (const name of [
   '_paymentReminderTitle',
   '_patchPackageReminderMetadata',
   '_packageReminderSuppressed',
+  '_clearPackageReminderSuppression',
   '_removePackageReminder',
   '_syncPackageReminder',
   '_packagesUpdateRow',
@@ -177,6 +178,23 @@ test('older package in repeat chain does not get a new reminder when newer sale 
   sandbox._packagesUpdateRow({ id: 10, type_id: 43 });
   assert.equal(sandbox._db.reminders.length, before);
   assert.ok(!sandbox._db.reminders.some(r => String(r.package_id) === '10'));
+});
+
+test('editing a sale to set monthly repeat clears old suppression and creates the reminder', () => {
+  sandbox._db = baseWorkspace();
+  sandbox._db._deletedItems = { package_reminders: { '10': '2026-12-20T00:00:00.000Z' } };
+  sandbox._db.packages[0].repeat_months = 1;
+  sandbox._db.packages[0].payment_due_date = '1405/11/05';
+  sandbox._packagesUpdateRow({
+    id: 10,
+    payment_due_date: '1405/11/05',
+    total_amount: 20000000,
+    repeat_months: 1,
+    ensure_reminder: true,
+  });
+  assert.equal(sandbox._db.reminders.length, 1);
+  assert.equal(sandbox._db.reminders[0].due_date_jalali, '1405/11/05');
+  assert.equal(sandbox._db.reminders[0].repeat_months, 1);
 });
 
 test('asset versions are aligned across app.js, app.html and sw.js', () => {
