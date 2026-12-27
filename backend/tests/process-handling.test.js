@@ -18,7 +18,8 @@ function startServer({ port, dbPath, logDir, crash }) {
     : crash === 'uncaughtException'
       ? "setTimeout(()=>{throw new Error('verification-uncaught')},300)"
       : crash === 'plannedRestart'
-        ? 'setTimeout(()=>process.exit(0),800)'
+        // تا تست نگوید بسته نمی‌شود؛ مهلت ثابت در رایانه کند پیش از دیده شدن سرور تمام می‌شد
+        ? "process.on('message',()=>process.exit(0))"
       : '';
   const child = spawn(process.execPath, ['-e', `require('./server');${trigger}`], {
     cwd: backendDir,
@@ -28,7 +29,7 @@ function startServer({ port, dbPath, logDir, crash }) {
       JWT_SECRET: 'process-test-secret', NODE_ENV: 'test',
       VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', ...(crash === 'plannedRestart' ? ['ipc'] : [])],
   });
   child.capturedOutput = '';
   child.stdout.on('data', chunk => { child.capturedOutput += chunk; });
@@ -36,8 +37,9 @@ function startServer({ port, dbPath, logDir, crash }) {
   return child;
 }
 
-async function waitForHealth(port, child) {
-  for (let i = 0; i < 80; i += 1) {
+async function waitForHealth(port, child, timeoutMs = 30000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
     if (child.exitCode != null) throw new Error(`server exited before health check: ${child.exitCode}\n${child.capturedOutput}`);
     try {
       const response = await fetch(`http://127.0.0.1:${port}/api/health`);
@@ -48,7 +50,7 @@ async function waitForHealth(port, child) {
   throw new Error('health check timeout');
 }
 
-function waitForExit(child, timeoutMs = 10000) {
+function waitForExit(child, timeoutMs = 30000) {
   if (child.exitCode != null) return Promise.resolve(child.exitCode);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`process exit timeout: ${child.capturedOutput}`)), timeoutMs);
@@ -60,7 +62,7 @@ function waitForExit(child, timeoutMs = 10000) {
   });
 }
 
-async function waitForLogEvent(logDir, event, timeoutMs = 5000) {
+async function waitForLogEvent(logDir, event, timeoutMs = 30000) {
   const errorLogPath = path.join(logDir, 'error.log');
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -82,7 +84,7 @@ async function stop(child) {
   }
 }
 
-test('logs survive server restart and fatal process events terminate cleanly', { timeout: 30000 }, async t => {
+test('logs survive server restart and fatal process events terminate cleanly', { timeout: 120000 }, async t => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teampulse-process-'));
   const dbPath = path.join(tempDir, 'test.db');
   const logDir = path.join(tempDir, 'logs');
@@ -103,10 +105,12 @@ test('logs survive server restart and fatal process events terminate cleanly', {
   const first = startServer({ port: 32211, dbPath, logDir, crash: 'plannedRestart' });
   children.push(first);
   await waitForHealth(32211, first);
+  first.send('exit');
   assert.equal(await waitForExit(first), 0);
   const second = startServer({ port: 32211, dbPath, logDir, crash: 'plannedRestart' });
   children.push(second);
   await waitForHealth(32211, second);
+  second.send('exit');
   assert.equal(await waitForExit(second), 0);
 
   const uncaught = startServer({ port: 32212, dbPath, logDir, crash: 'uncaughtException' });

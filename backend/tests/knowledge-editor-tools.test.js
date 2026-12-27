@@ -216,6 +216,33 @@ test('tidy shows a preview first; the text changes only after «جایگزین �
   assert.equal(t.text.value, '- مرتب و بیشتر', 'nothing written later is lost');
 });
 
+test('tidy can take only the selected lines and leaves the rest of the note untouched', async () => {
+  const value = 'بالا بماند\n\nبا علی حرف زدم\nشنبه زنگ بزنم\n\n' + 'پایین '.repeat(1500);
+  const t = setup({ content: value });
+  const run = async () => { t.c._instrEdTool(t.ed, 'tidy'); await wait(); };
+  await run();
+  assert.equal(t.requests.length, 0);
+  assert.match(t.toasts.at(-1), /بخشی از متن[\s\S]*انتخاب کن/);
+  caret(t, value.indexOf('حرف'), value.indexOf('زنگ')); // وسط دو خط
+  await run();
+  assert.equal(t.requests.length, 0, 'an old selection in an inactive box does not count');
+  t.c.document.activeElement = t.text;
+  await run();
+  assert.equal(t.requests[0].body.text, 'با علی حرف زدم\nشنبه زنگ بزنم', 'whole lines');
+  t.requests[0].reply({ text: '- علی\n- شنبه' });
+  await wait();
+  assert.match(t.els['note-ed-ai'].innerHTML, /فقط برای خط‌های انتخاب‌شده/);
+  t.c._instrEdTool(t.ed, 'tidy-apply');
+  assert.equal(t.text.value, value.replace('با علی حرف زدم\nشنبه زنگ بزنم', '- علی\n- شنبه'));
+  t.c._instrEdTool(t.ed, 'tidy-undo');
+  assert.equal(t.text.value, value);
+  const range = (...args) => plain(t.c._instrTidyRange(...args));
+  assert.deepEqual(range('الف\nب\nج', 4, 6), { start: 4, end: 5, partial: true }, 'the line after the break is not included');
+  assert.deepEqual(range('\n الف ب \n', 0, 0), { start: 2, end: 7, partial: false });
+  assert.deepEqual(range('الف ب', 0, 5), { start: 0, end: 5, partial: false });
+  assert.deepEqual(range('الف\n\nب', 3, 5), { start: 0, end: 6, partial: false }, 'a blank selection means the whole note');
+});
+
 test('cancel, an error, a changed text and a missing consent all leave the text alone', async () => {
   const start = async t => { t.c._instrEdTool(t.ed, 'tidy'); await wait(); };
   let t = setup({ content: SOURCE });

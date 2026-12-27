@@ -8972,7 +8972,7 @@ function _instrEdToolsHtml(contentId) {
         <button type="button" class="note-ed-tool" data-ned="check" title="افزودن ردیف چک‌لیست">☐ چک‌لیست</button>
         <button type="button" class="note-ed-tool" data-ned="heading" title="خط فعلی تیتر شود یا از تیتر دربیاید">تیتر</button>
         <button type="button" class="note-ed-tool" data-ned="bullet" title="خط فعلی یا خط‌های انتخاب‌شده فهرست شوند">• فهرست</button>
-        <button type="button" class="note-ed-tool note-ed-ai-btn" data-ned="tidy" data-ai-text${_aiTextHidden()} title="ویراستاری با هوش مصنوعی؛ اول نتیجه را می‌بینی">✨ مرتب‌سازی</button>
+        <button type="button" class="note-ed-tool note-ed-ai-btn" data-ned="tidy" data-ai-text${_aiTextHidden()} title="ویراستاری با هوش مصنوعی؛ همه متن یا فقط بخشی که انتخاب کرده‌ای. اول نتیجه را می‌بینی">✨ مرتب‌سازی</button>
         <button type="button" class="note-ed-tool" data-ned="todo" title="از متن انتخاب‌شده، خط فعلی یا عنوان یک کار بساز">✅ ارسال به کارها</button>
         <button type="button" class="note-ed-tool note-ed-icon" data-ned="preview" title="پیش‌نمایش Markdown" aria-label="پیش‌نمایش Markdown">👁️</button>
       </div>
@@ -9569,7 +9569,7 @@ function _instrEdTidyHtml(ed) {
       tidy.shorter ? 'پیشنهاد کوتاه‌تر از متن توست؛ ببین چیزی جا نیفتاده باشد.' : '',
     ].filter(Boolean);
     return `<div class="note-ed-ai is-ready">
-      <div class="note-ed-ai-head"><b>✨ پیشنهاد مرتب‌سازی</b><span>متن خودت هنوز عوض نشده است.</span></div>
+      <div class="note-ed-ai-head"><b>✨ پیشنهاد مرتب‌سازی</b>${tidy.partial ? '<span><b>فقط برای خط‌های انتخاب‌شده؛ بقیه یادداشت دست نمی‌خورد.</b></span>' : ''}<span>متن خودت هنوز عوض نشده است.</span></div>
       ${warn.length ? `<div class="note-ed-ai-warn">⚠️ ${warn.join('<br>')}</div>` : ''}
       <div class="note-ed-ai-text" data-no-i18n tabindex="0">${renderRich(tidy.text)}</div>
       <div class="note-ed-draft-btns">
@@ -9591,20 +9591,42 @@ function _instrEdSetContent(ed, text) {
   content.value = text;
   content.dispatchEvent(new Event('input', { bubbles: true }));
 }
+// کدام بخش مرتب شود: خط‌های کامل انتخاب، بدون فاصله‌های دو سرش؛ بی‌انتخاب، همه متن.
+// نصفه‌خط فرستاده نمی‌شود، چون تیتر و فهرست فقط اول خط معنی دارند.
+function _instrTidyRange(value, from, to) {
+  let start = 0, end = value.length;
+  if (value.slice(from, to).trim()) {
+    from += value.slice(from, to).search(/\S/);
+    to = from + value.slice(from, to).trimEnd().length;
+    start = from ? value.lastIndexOf('\n', from - 1) + 1 : 0;
+    const stop = value.indexOf('\n', to);
+    end = stop < 0 ? value.length : stop;
+  }
+  const text = value.slice(start, end);
+  start += text.length - text.trimStart().length;
+  end = Math.max(start, end - (text.length - text.trimEnd().length));
+  return { start, end, partial: end - start < value.trim().length };
+}
 async function _instrEdTidy(ed) {
   const content = _instrEdField(ed, 'content');
   if (ed.tidy?.step === 'busy') return;
-  if (_instrTextCount(content.value).words < 3) { showToast('اول چند کلمه در متن یادداشت بنویس', 'error'); return; }
-  if (content.value.trim().length > _INSTR_TIDY_MAX) {
-    showToast(`مرتب‌سازی تا ${fa(_INSTR_TIDY_MAX)} کاراکتر کار می‌کند؛ این یادداشت را در دو بخش بنویس`, 'error');
+  const source = content.value;
+  // انتخابی که از قبل مانده ولی کادرش دیگر فعال نیست، دیده نمی‌شود؛ پس حساب نیست
+  const active = document.activeElement === content;
+  const { start, end, partial } = _instrTidyRange(source, active ? content.selectionStart : 0, active ? content.selectionEnd : 0);
+  const part = source.slice(start, end);
+  if (_instrTextCount(part).words < 3) { showToast(partial ? 'چند کلمه بیشتر انتخاب کن' : 'اول چند کلمه در متن یادداشت بنویس', 'error'); return; }
+  if (part.length > _INSTR_TIDY_MAX) {
+    showToast(partial ? `بخش انتخاب‌شده بلند است؛ تا ${fa(_INSTR_TIDY_MAX)} کاراکتر انتخاب کن`
+      : `یادداشت بلند است؛ بخشی از متن را (تا ${fa(_INSTR_TIDY_MAX)} کاراکتر) انتخاب کن و دوباره بزن`, 'error');
     return;
   }
   if (!(await _aiConsent()) || ed !== _instrEd || ed.tidy?.step === 'busy') return;
-  const mine = ed.tidy = { step: 'busy', source: content.value };
+  const mine = ed.tidy = { step: 'busy', source, start, end, partial };
   _instrEdTidyShow(ed);
   let res = null, body = null;
   try {
-    res = await _apiFetch('/api/ai/note-tidy', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text: mine.source }) });
+    res = await _apiFetch('/api/ai/note-tidy', { method: 'POST', timeoutMs: 58000, body: JSON.stringify({ text: part }) });
     body = await res.json().catch(() => null);
   } catch (_) { /* پیام پایین */ }
   if (ed !== _instrEd || ed.tidy !== mine) return; // انصراف داده یا یادداشت بسته شده
@@ -9613,8 +9635,8 @@ async function _instrEdTidy(ed) {
     showToast(_goalAiErrorText(body, res ? res.status : 503, 'متن را خودت مرتب کن'), 'error');
     return;
   }
-  if (body.text === mine.source.trim()) { _instrEdTidyEnd(ed); showToast('متن همین حالا هم مرتب است ✓', 'success'); return; }
-  ed.tidy = { step: 'ready', source: mine.source, text: body.text, missing: body.missing || [], newNumbers: !!body.new_numbers, shorter: !!body.shorter };
+  if (body.text === part) { _instrEdTidyEnd(ed); showToast('متن همین حالا هم مرتب است ✓', 'success'); return; }
+  ed.tidy = { ...mine, step: 'ready', text: body.text, missing: body.missing || [], newNumbers: !!body.new_numbers, shorter: !!body.shorter };
   _instrEdTidyShow(ed);
 }
 function _instrEdTidyApply(ed) {
@@ -9624,7 +9646,7 @@ function _instrEdTidyApply(ed) {
   if (current !== tidy.source) { showToast('متن در این فاصله عوض شد؛ «انصراف» را بزن و دوباره مرتب‌سازی کن', 'info'); return; }
   _instrEdPreview(ed, false);
   ed.undo = { text: current, back: false };
-  _instrEdSetContent(ed, tidy.text);
+  _instrEdSetContent(ed, current.slice(0, tidy.start) + tidy.text + current.slice(tidy.end));
   _instrEdTidyEnd(ed);
 }
 // دو متن جایشان عوض می‌شود؛ پس چیزی که بعد از جایگزینی نوشته شده هم گم نمی‌شود.
