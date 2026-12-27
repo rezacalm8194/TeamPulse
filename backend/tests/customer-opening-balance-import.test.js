@@ -47,10 +47,10 @@ function setup({ students = [], packages = [], wallet_tx = [], payments = [], pe
     ...['ARCHIVE_IMPORT_TARGETS', 'ARCHIVE_IMPORT_MONEY_TARGETS'].map(block),
     app.match(/^const ARCHIVE_DEFAULT_COLUMNS = .*$/m)[0], app.match(/^const _STUDENT_TOMBSTONE_RELATIONS = .*$/m)[0],
   ].join('\n').replace(/^const /gm, 'var ') + '\n' + [
-    'archiveHeaderKey', 'archiveFieldForHeader', 'normalizeArchiveColumns', '_importCellText', '_importIsTotalRow', '_importMoneyHint', '_stockParseQty', '_partyImportMoney', '_partyImportSide',
+    'archiveHeaderKey', 'archiveFieldForHeader', 'normalizeArchiveColumns', '_importCellText', '_importIsTotalRow', '_importIsFooterRow', '_importMoneyHint', '_stockParseQty', '_partyImportMoney', '_partyImportSide',
     '_nextId', '_idAllocator', '_partyRoles', '_recordDeletedItems', '_idsRelatedToStudents', '_recordStudentAndRelatedDeletions',
     '_archiveImportMoneyAllowed', '_archiveImportTargets', '_archiveImportIsMoneyTarget', '_archiveImportMoneyKind', '_archiveImportMoneyCell', '_archiveImportResolveMoney', '_archiveImportMoneyUnit',
-    '_archiveImportOpening', '_archiveImportOpeningOwners', '_archiveImportMoneyPlan', '_archiveImportMoneyHtml', '_archiveImportFilled', '_archiveImportGuessHeader', '_archiveImportGuessTarget', '_archiveLooksLikePhone',
+    '_archiveImportOpening', '_archiveImportOpeningOwners', '_archiveImportFooterCheck', '_archiveImportFooterHtml', '_archiveImportMoneyPlan', '_archiveImportMoneyHtml', '_archiveImportFilled', '_archiveImportGuessHeader', '_archiveImportGuessTarget', '_archiveLooksLikePhone',
     '_archiveImportColumnDefs', '_archiveImportResetMap', '_archiveImportBuild', '_archivePhoneKey', '_archiveImportDuplicates', '_archiveImportPlan', '_archiveImportLooksLikeCustomers',
     'setArchiveImportAudience', 'setArchiveImportTarget', 'setArchiveImportMoney', '_archiveImportCommitOpenings', '_commitCustomerImport', '_saveCustomerImport', '_archiveImportTouchedIds', '_archiveImportOpeningRows', '_archiveLastImport', '_archiveImportDropOpenings', 'undoCustomerImport',
   ].map(n => fn(app, n)).join('\n') + ['_importSourceOf', '_partyImportCommit'].map(n => fn(finance, n)).join('\n')
@@ -232,6 +232,25 @@ test('rows without a name never become customers; leads may have only a phone; a
   const names = c => { c.load(file); return plain(c._archiveImportPlan().add.map(r => r.name || r.phone || r.organization_name)); };
   assert.deepEqual(names(setup()), ['گالری آبی', 'جمعه']);
   assert.deepEqual(names(setup({ audience: 'lead' })), ['09120000001', 'گالری آبی', 'جمعه']);
+});
+
+test('the total read is compared with the total row of the file, before saving', () => {
+  const c = setup(), H = ['ردیف', 'نام', 'مانده', 'تشخیص'], P = [['1', 'علی', '1,000,005', 'بد'], ['2', 'سارا', '300,000', 'بس']];
+  const check = (...rows) => { c.load(rows); const p = c._archiveImportPlan(); return [p.money.footer && p.money.footer.ok, c._archiveImportMoneyHtml(p.money)]; };
+  assert.equal(check(H, ...P)[0], null, 'no total row, no message');
+  assert.equal(check(H, ...P, ['', 'جمع کل', '700,005', 'بد'])[0], true, 'net total');
+  assert.equal(check(H, ...P, ['', '', '1,300,005', ''])[0], true, 'gross total in a last row without words');
+  assert.equal(check(H, P[0], ['', 'جمع صفحه', '1,000,005', ''], P[1], ['', 'جمع کل', '700,005', ''])[0], true, 'page totals are ignored');
+  assert.equal(check(H, P[0], ['', 'جمع صفحه', '5', ''], P[1])[0], null);
+  const [ok, html] = check(H, P[0], ['2', 'سارا', 'نامشخص', 'بس'], ['', 'جمع کل', '700,005', '']);
+  assert.equal(ok, false);
+  assert.match(html, /سطر جمع مانده در فایل 700,005 است ولی جمع خوانده‌شده 1,000,005/);
+  const D = ['نام', 'مانده بدهکار', 'مانده بستانکار'];
+  assert.equal(check(D, ['علی', '100', ''], ['سارا', '', '40'], ['جمع', '100', '40'])[0], true);
+  const wrong = check(D, ['علی', '100', ''], ['سارا', '', '40'], ['جمع', '100', '90']);
+  assert.equal(wrong[0], false);
+  assert.match(wrong[1], /سطر جمع بستانکار/);
+  assert.doesNotMatch(wrong[1], /سطر جمع بدهکار/);
 });
 
 test('undo takes back people, sales and wallet credit of this import, and tells the server', async () => {

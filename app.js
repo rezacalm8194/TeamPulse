@@ -1,4 +1,4 @@
-const TP_ASSET_V = 'tp45705719af';
+const TP_ASSET_V = 'tpee86d4cbd0';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
 const TP_FILE_V = {'app-ai.js':'tpee31153ca1','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp24308b0614','app-finance.js':'tpecfbf9bef1','app-guide.js':'tpda8d5bd5a4','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp4609dce237','i18n-en.js':'tp4a50197c22','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
@@ -25225,13 +25225,32 @@ function _archiveImportOpening(values,bodyIndex,unit=_archiveImportMoneyUnit()){
   else if(b.n&&!net){net=b.n;if(/[^\s\-−–—_.0]/.test(mark))bad=true;}
   net=Math.round(net/(unit==='rial'?10:1));
   const shown=x=>x.text&&(x.n||x.bad)?x.text:'';
-  return {net:bad?0:net,bad,text:[shown(d)&&'بدهکار '+shown(d),shown(c)&&'بستانکار '+shown(c),shown(b)&&[shown(b),mark].filter(Boolean).join(' ')].filter(Boolean).join(' · ')};
+  const signed=side?(side==='debit'?1:-1)*Math.abs(b.n):b.n;
+  return {net:bad?0:net,bad,file:{opening_debit:d.n,opening_credit:c.n,opening_balance:signed},text:[shown(d)&&'بدهکار '+shown(d),shown(c)&&'بستانکار '+shown(c),shown(b)&&[shown(b),mark].filter(Boolean).join(' ')].filter(Boolean).join(' · ')};
 }
 // کسی که از هر راهی (همین ورود، راهنمای انتقال یا ورود مالی) مانده اول دوره دارد، دوباره نمی‌گیرد.
 function _archiveImportOpeningOwners(){
   const ids=new Set();
   ['packages','wallet_tx'].forEach(c=>(_db[c]||[]).forEach(r=>{if(r?.opening_balance&&!r.opening_cheques&&!r.deleted_at)ids.add(String(r.student_id));}));
   return ids;
+}
+// جمع هر ستون مالی با سطر «جمع کل» خود فایل، به واحد فایل. اگر چند سطر جمع هست، خواندن یکی از آن‌ها کافی است.
+// جمع «مانده» در بعضی گزارش‌ها خالص است و در بعضی جمع همه عددها بدون علامت؛ هر دو درست است.
+function _archiveImportFooterCheck(rows,footers){
+  const near=(a,b)=>Math.abs(Math.abs(a)-Math.abs(b))<=Math.max(1,Math.abs(b)*1e-9);
+  const checks=footers.map(f=>Object.entries(f).map(([t,file])=>{
+    const list=rows.map(r=>r.opening.file[t]),net=list.reduce((a,b)=>a+b,0),gross=list.reduce((a,b)=>a+Math.abs(b),0);
+    return {target:t,file:Math.abs(file),read:Math.abs(net),ok:near(net,file)||(t==='opening_balance'&&near(gross,file))};
+  }));
+  if(!checks.length)return null;
+  return checks.some(c=>c.every(x=>x.ok))?{ok:true}:{ok:false,bad:checks[checks.length-1].filter(x=>!x.ok)};
+}
+function _archiveImportFooterHtml(check){
+  if(!check)return '';
+  const t=_invoiceText;
+  if(check.ok)return `<div class="import-check is-ok">✓ ${t('جمع خوانده‌شده با سطر جمع خود فایل یکی است.','The total read matches the total row in the file.')}</div>`;
+  const name={opening_debit:t('بدهکار','debit'),opening_credit:t('بستانکار','credit'),opening_balance:t('مانده','balance')};
+  return check.bad.map(x=>`<div class="import-check is-bad">⚠️ ${t(`سطر جمع ${name[x.target]} در فایل ${fmt(x.file)} است ولی جمع خوانده‌شده ${fmt(x.read)} (به واحد خود فایل). شاید ردیفی خوانده نشده یا ستون اشتباه انتخاب شده؛ پیش از ثبت بررسی کنید.`,`The ${name[x.target]} total in the file is ${fmt(x.file)} but the total read is ${fmt(x.read)} (in the file's own unit). A row may be unread or a column wrong; check before saving.`)}</div>`).join('');
 }
 function _archiveImportMoneyPlan(plan,skippedRows){
   const out={active:archiveImportMap.some(m=>['opening_debit','opening_credit','opening_balance'].includes(m.target)),
@@ -25269,6 +25288,7 @@ function _archiveImportMoneyHtml(money){
       <div class="is-credit"><span>${t('طلبکار از ما','We owe them')}</span><strong>${fmt(money.credit)}</strong><small>${fa(money.creditors)} ${t('مشتری','customers')}</small></div>
       <div><span>${t('تسویه','Settled')}</span><strong>${fa(money.settled)}</strong><small>${t('مشتری بدون مانده','customers with no balance')}</small></div>
     </div>
+    ${_archiveImportFooterHtml(money.footer)}
     ${money.samples.length?`<div class="archive-import-samples"><b>${t('نمونه؛ با فایل مقایسه کنید:','Sample; compare with the file:')}</b>${money.samples.map(s=>`<div><span>${escapeHtml(s.name)}</span><span>${t('در فایل','In file')}: <bdi>${escapeHtml(s.text)}</bdi> ← <b>${fmt(Math.abs(s.net))} ${cur} ${s.net>0?t('بدهکار','owes us'):t('بستانکار','in credit')}</b></span></div>`).join('')}</div>`:''}
     ${money.unread?warn(t(`مانده ${fa(money.unread)} نفر خوانده نشد و ثبت نمی‌شود؛ عدد یا «بد/بس» آن‌ها را در فایل درست کنید.`,`The balance of ${fa(money.unread)} people could not be read and will not be saved; fix it in the file.`)):''}
     ${money.kept?warn(t(`${fa(money.kept)} نفر از قبل مانده اول دوره دارند؛ همان حفظ می‌شود و دوباره اضافه نمی‌شود.`,`${fa(money.kept)} people already have an opening balance; it is kept and not added again.`)):''}
@@ -25352,8 +25372,14 @@ function _archiveImportBuild(){
   const cityKey=archiveHeaderKey('شهر');
   const rows=[],asCustomer=archiveImportAudience==='customer',money=archiveImportMap.some(m=>_archiveImportIsMoneyTarget(m.target)),unit=money?_archiveImportMoneyUnit():'';
   const head=JSON.stringify((archiveImportMatrix[archiveImportHeaderIndex]||[]).map(_importCellText));
+  const footers=[],last=body.reduce((n,r,i)=>_archiveImportFilled(r)?i:n,-1);
   let nameless=0;
   body.forEach((values,bodyIndex)=>{
+    // سطر جمع گزارش: «جمع کل» یا سطر آخری که فقط عدد دارد. جمع هر صفحه جمع کل نیست.
+    if(money&&((_importIsTotalRow(values)&&!values.some(x=>/صفحه/.test(_importCellText(x))))||(bodyIndex===last&&_importIsFooterRow(values)))){
+      const cells=archiveImportMap.filter(m=>['opening_debit','opening_credit','opening_balance'].includes(m.target)).map(m=>[m.target,_archiveImportMoneyCell(bodyIndex,m.index)]).filter(([,x])=>x.n&&!x.bad);
+      if(cells.length)footers.push(Object.fromEntries(cells.map(([t,x])=>[t,x.n])));
+    }
     if(!_archiveImportFilled(values)||_importIsTotalRow(values)||JSON.stringify(values.map(_importCellText))===head)return;
     const r={archive_data:{}};
     archiveImportMap.forEach(m=>{
@@ -25384,7 +25410,7 @@ function _archiveImportBuild(){
     const label=m.target==='custom'?m.label:labelFor[m.target];
     if(!columns.some(c=>archiveHeaderKey(c)===archiveHeaderKey(label)))columns.push(label);
   });
-  return {rows,columns,nameless};
+  return {rows,columns,nameless,footers};
 }
 function _archiveImportWarnings(){
   const w=[];const targets=archiveImportMap.map(m=>m.target);
@@ -25418,7 +25444,7 @@ function _archiveImportDuplicates(rows){
   });
 }
 function _archiveImportPlan(){
-  const {rows,columns,nameless}=_archiveImportBuild(),skippedRows=[];
+  const {rows,columns,nameless,footers}=_archiveImportBuild(),skippedRows=[];
   const dups=_archiveImportDuplicates(rows);
   const plan={columns,nameless,add:[],update:[],skipped:0,counts:{archive:0,customer:0,supplier:0,file:0}};
   const updatable=archiveImportAudience==='customer'?['archive','customer']:['archive'],updating=new Set();
@@ -25430,6 +25456,7 @@ function _archiveImportPlan(){
     else{plan.skipped++;skippedRows.push(r);}
   });
   plan.money=_archiveImportMoneyPlan(plan,skippedRows);
+  if(plan.money.active)plan.money.footer=_archiveImportFooterCheck(rows,footers);
   return plan;
 }
 function setArchiveImportDupMode(v){archiveImportDupMode=['skip','update','add'].includes(v)?v:'skip';renderArchiveImportMapping();}
