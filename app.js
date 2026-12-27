@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp666c9b4d5c';
+const TP_ASSET_V = 'tp69ae2afb20';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpb6d71c3758','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0d230864af','app-finance.js':'tp2805e3d2fb','app-guide.js':'tp3067ab22ef','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp0a706b51db','i18n-en.js':'tpa0937e4470','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpb6d71c3758','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp66997b5ce8','app-finance.js':'tpbba438a178','app-guide.js':'tp3067ab22ef','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tpbc52ed7546','i18n-en.js':'tpcb18aaabea','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -29580,19 +29580,41 @@ function _financeToolLiveMeta() {
   const txCount = (_db.payments || []).length + (_db.expenses || []).filter(e => e.source !== 'staff_payment').length + (_db.staff_payments || []).length;
   const budgetCount = (_db.financial_budgets || []).length;
   const pendingCheques = typeof _pendingChequesCount === 'function' ? _pendingChequesCount() : 0;
+  // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
   return {
-    'ثبت از پیامک بانک': 'ثبت سریع واریز و برداشت از پیامک',
-    'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
-    'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان (دریافتی و پرداختی)` : 'مدیریت چک‌های دریافتی و پرداختی',
-    'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
-    'مرکز گزارش‌ها': 'فروش، سود کالا، بدهکاران، انبار، پرسنل',
-    'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
-    'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
-    'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
-    'پیش‌بینی نقدینگی': 'برآورد موجودی ماه‌های آینده',
-    '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند بر اساس ارقام شما',
-    'بستن سال مالی': 'بایگانی و گزارش پایان سال مالی',
+    'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
+    'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
+    'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
+    'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
+    'مرکز گزارش‌ها': 'فروش، بدهی و انبار',
+    'گزارش سود و زیان': 'سود و زیان و چاپ',
+    'حقوق و پرسنل': 'پرداخت حقوق و فیش',
+    'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'سقف هزینه ماهانه',
+    'پیش‌بینی نقدینگی': 'موجودی ماه‌های بعد',
+    '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند',
+    'بستن سال مالی': 'بایگانی و گزارش پایان سال',
   };
+}
+// آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
+const _FINANCE_TOOL_ICONS = {
+  bank: '<path d="M3.5 10 12 4.5l8.5 5.5zM5.5 10v7.5m4.3-7.5v7.5m4.4-7.5v7.5m4.3-7.5v7.5M3.5 20h17"/>',
+  excel: '<path d="M12 4v11m-4-4 4 4 4-4M4 16.5V20h16v-3.5"/>',
+  drawer: '<path d="M6.5 11V5h11v6M10 8h4M10.5 15.5h3"/><rect x="3" y="11" width="18" height="9" rx="2"/>',
+  cheque: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h7m-7 4h3m4 .5c1-2 2-2 2.4-.5s1.3.8 2.1-.5"/>',
+  folder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  sms: '<path d="M4 5h16v11.5H9.5L5.5 20v-3.5H4zM8 9h8m-8 3.5h5"/>',
+  ledger: '<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 8H15m-6.5 4H15m-6.5 4h3.5"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3.2 3.2 0 0 1 0 5.6m2 3.8c1.9.9 3 2.9 3 5.4"/>',
+  report: '<path d="M14 3H6v18h12V7zm0 0v4h4M9 12h6m-6 4h6"/>',
+  profit: '<path d="M4 4v16h16M7.5 15.5l4-4 3 2.5L20 8m-4 0h4v4"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',
+  box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  forecast: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3v4m8-4v4M3.5 10h17M8 17l2.7-2.7 2.2 1.7L16 13"/>',
+  sparkle: '<path d="m11 4 1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18.5 16v4m-2-2h4"/>',
+  flag: '<path d="M5.5 21V4h12.5l-3 4.25 3 4.25H5.5"/>',
+};
+function _financeToolIcon(name) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${_FINANCE_TOOL_ICONS[name] || _FINANCE_TOOL_ICONS.report}</svg>`;
 }
 function _canImportFinance() {
   return _teamPerm('payments') && _teamPerm('dashboard');
@@ -29601,8 +29623,8 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['📦','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
-  if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
+  const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
+  if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
@@ -29620,7 +29642,7 @@ function openFinanceTools() {
     return `<div class="finance-tools-group">
       <div class="finance-tools-group-title">${title}</div>
       <div class="finance-tools-grid${key === 'period' ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${item.icon}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
+        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
       ).join('')}</div>
     </div>`;
   }).join('');
@@ -29732,6 +29754,8 @@ function _tpPlacePageSearch(contentRendered = false) {
     if (element !== input) element.hidden = true;
   }
   if (!input.getAttribute('aria-label')) input.setAttribute('aria-label', input.placeholder || 'جست‌وجو در فهرست');
+  // در گوشی کادر بالای صفحه باریک است؛ راهنمای بلند نصفه دیده می‌شد. متن کامل برای صفحه‌خوان می‌ماند.
+  if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)').matches) input.placeholder = 'جست‌وجو…';
   const field = document.createElement('div');
   field.className = 'tp-unified-search';
   field.setAttribute('role', 'search');

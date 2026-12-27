@@ -5312,12 +5312,12 @@ function familyGroupsSectionHtml(families, search = '', { showWalletColumn = tru
     <div class="table-card family-card tbl-responsive">
       <div class="table-header family-card-header">
         <span class="title">👥 ${escapeHtml(f.name)}</span>
+        ${familyActionsHtml(f.id)}
         <span class="family-card-total">${familyBalanceLabel}: ${familyBalanceHtml(f.totalBalance)}</span>
         <div class="family-card-quick-btns">
           <button type="button" class="btn btn-ghost btn-sm" onclick="openFamilySummaryStatement(${f.id})">📊 صورتحساب تجمیعی</button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openQuickNewFamilyProject(${f.id})">+ پروژه / زیرحساب</button>
         </div>
-        ${familyActionsHtml(f.id)}
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.015)">
         <div><div style="font-size:10px;color:var(--text3);margin-bottom:3px">قرارداد کل</div><div style="font-size:13px;font-weight:800;color:var(--text)">${fmt(f.totalAmount)} ${_curShort()}</div></div>
