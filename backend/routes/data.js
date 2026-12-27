@@ -37,6 +37,7 @@ const {
   ownStaffRowsForGrant,
   ownStaffIdsForGrant,
   attachClaimedStaffId,
+  grantHasLinkedStaff,
   todoVisibleToTeamMember,
   todoReviewedByMember,
   todoForTeamMember,
@@ -1285,17 +1286,19 @@ router.post('/:accountId/todos/delta', auth, async (req, res) => {
       if (grant && !asReviewer) {
         const bodyStaffId = String(req.body?.staff_id || req.body?.staffId || '').trim();
         const assigneeId = String(oldTodo?.assignee_id || oldTodo?.assigneeId || oldTodo?.staff_id || primaryIncoming?.assignee_id || '').trim();
-        grant = attachClaimedStaffId(grant, previousData, bodyStaffId);
-        grant = attachClaimedStaffId(grant, previousData, assigneeId);
-        if (bodyStaffId && assigneeId && bodyStaffId === assigneeId) {
-          // First bind wins: never rebind a grant to a staff row already owned
-          // by another active teammate, otherwise ticking someone else's shared
-          // task would hijack their identity for all future ticks.
-          const clash = db.prepare(`
-            SELECT 1 FROM team_access_grants
-            WHERE owner_account_id=? AND workspace_id=? AND member_email<>? AND staff_id=? AND status='active'
-          `).get(targetId, workspace.workspaceId, grant.email, bodyStaffId);
-          if (!clash) grant = { ...grant, staffId: bodyStaffId, claimedStaffId: bodyStaffId };
+        // First bind wins: a linked teammate is never rebound, and nobody takes a
+        // staff row already owned by another active teammate, otherwise ticking
+        // someone else's task would hijack their identity for all future ticks.
+        const taken = staffId => !!db.prepare(`
+          SELECT 1 FROM team_access_grants
+          WHERE owner_account_id=? AND workspace_id=? AND member_email<>? AND staff_id=? AND status='active'
+        `).get(targetId, workspace.workspaceId, grant.email, staffId);
+        if (!grantHasLinkedStaff(previousData, grant)) {
+          if (bodyStaffId && !taken(bodyStaffId)) grant = attachClaimedStaffId(grant, previousData, bodyStaffId);
+          if (assigneeId && !taken(assigneeId)) grant = attachClaimedStaffId(grant, previousData, assigneeId);
+          if (bodyStaffId && bodyStaffId === assigneeId && !taken(bodyStaffId)) {
+            grant = { ...grant, staffId: bodyStaffId, claimedStaffId: bodyStaffId };
+          }
         }
         // Legacy invites saved with an empty permission list (role «custom»,
         // nothing ticked) were always allowed to tick their own tasks; keep

@@ -53,6 +53,7 @@ router.put('/admin/settings', handle(req => { ai.saveSettings(req.body); return 
 router.post('/admin/providers', handle(req => ({ provider: ai.saveProvider(req.body) })));
 router.delete('/admin/providers/:id', handle(req => { ai.deleteProvider(req.params.id); return { success: true }; }));
 router.get('/admin/providers/:id/models', handle(async req => ({ models: await ai.listModels(req.params.id) })));
+router.get('/admin/pricing', handle(req => ai.getPricing({ refresh: req.query.refresh === '1' })));
 router.post('/admin/test', handle(req => ai.testConnection(req.user, req.body || {})));
 // امتحان مسیر کامل (کلید اصلی، سقف و سرویس پشتیبان) با متن دلخواه مدیر
 router.post('/admin/try', handle(req => {

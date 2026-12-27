@@ -7259,16 +7259,22 @@ let _instrViewLoaded = false;
 const INSTR_VIEW_STORAGE_KEY = 'teampulse_knowledge_view';
 function _instrLoadViewPreference() {
   if (_instrViewLoaded) return;
-  _instrViewLoaded = true;
   const accountValue = _db && _db.preferences && _db.preferences.knowledgeView;
   let localValue = '';
   try { localValue = localStorage.getItem(INSTR_VIEW_STORAGE_KEY) || ''; } catch(e) {}
   const value = accountValue || localValue;
-  _instrView = ['gallery','list','compact'].includes(value) ? value : 'list';
+  if (['gallery','list','compact'].includes(value)) {
+    _instrView = value;
+    _instrViewLoaded = true;
+    return;
+  }
+  // کاربر هنوز چیزی انتخاب نکرده: دسکتاپ کارتی، موبایل فهرست
+  _instrView = window.matchMedia && window.matchMedia('(min-width: 769px)').matches ? 'gallery' : 'list';
 }
 function _instrSetView(value) {
   if (!['gallery','list','compact'].includes(value)) value = 'list';
   _instrView = value;
+  _instrViewLoaded = true;
   try { localStorage.setItem(INSTR_VIEW_STORAGE_KEY, value); } catch(e) {}
   if (_db) {
     if (!_db.preferences) _db.preferences = {};
@@ -7281,11 +7287,6 @@ function _instrSetView(value) {
 }
 let _instrFilter = 'all';   // 'all' | 'pinned' | 'folder' | 'note'
 let _instrSort = 'default'; // 'default' | 'name' | 'recent' | 'oldest'
-let _instrRecentIds = [];   // last 5 opened node ids
-
-function _instrRecordOpen(id) {
-  _instrRecentIds = [id, ..._instrRecentIds.filter(x => x !== id)].slice(0, 5);
-}
 function _instrAccent(item) {
   const strong = item?.pinned || item?.importance === 'key';
   return strong ? (item.color || '#7c6af7') : 'rgba(148,163,184,.28)';
@@ -7319,6 +7320,9 @@ function _instrEnsureKnowledgeStructure() {
     return true;
   }
   if (_db._knowledgeSchemaVersion >= 3) return;
+  // این نسخه فقط روی خود دستگاه ثبت می‌شود. دستگاه تازه تا رسیدن یادداشت‌های سرور نباید چیزی بسازد،
+  // وگرنه دسته‌های پیش‌فرض کنار دسته‌های قبلی کاربر تکراری می‌شوند.
+  if (_sbSession?.token && !window._tpSessionFetchedParts?.has('instructions')) return;
   if (_db._knowledgeSchemaVersion >= 2) {
     removeEmptyDefaultStudentsCategory();
     _db._knowledgeSchemaVersion = 3;
@@ -7326,10 +7330,14 @@ function _instrEnsureKnowledgeStructure() {
     return;
   }
   const hadUserItems = items.length > 0;
+  // حسابی که دسته‌بندی دارد قبلاً چیده شده؛ دسته‌ای که کاربر پاک کرده دوباره ساخته نمی‌شود.
+  const arranged = items.some(n => n.type === 'kcategory');
+  const roots = items.filter(n => !n.parent_id && n.type !== 'kcategory' && !n.staff_id);
   const catByKey = {};
   INSTR_DEFAULT_CATEGORIES.forEach((cat, idx) => {
     let node = items.find(n => n.type === 'kcategory' && n.kcat_key === cat.key);
     if (!node) {
+      if (arranged && !(cat.key === 'public' && roots.length)) return;
       node = {
         id:_instrNextLocalId(), parent_id:null, type:'kcategory',
         kcat_key:cat.key, title:cat.title, icon:cat.icon, color:'#7c6af7',
@@ -7344,7 +7352,6 @@ function _instrEnsureKnowledgeStructure() {
   });
   const publicCat = catByKey.public;
   let publicNotesFolder = null;
-  const roots = items.filter(n => !n.parent_id && n.type !== 'kcategory');
   roots.forEach(n => {
     if (n.type === 'category') {
       n.parent_id = publicCat.id;
@@ -7574,7 +7581,7 @@ async function renderInstructions(instrSearch) {
         <div style="display:flex;gap:8px;flex-wrap:wrap">`;
       pinned.forEach(item => {
         const c = item.color || '#7c6af7';
-        pinnedBar += `<div onclick="${(item.type==='category'||item.type==='kcategory')?`_instrOpenFolder(${item.id},'${(item.icon||'📁').replace(/'/g,"\\'")}','${item.title.replace(/'/g,"\\'")}')`:``}${(item.type!=='category'&&item.type!=='kcategory')?`openNoteDetail(${item.id})`:''}; _instrRecordOpen(${item.id})"
+        pinnedBar += `<div onclick="${(item.type==='category'||item.type==='kcategory')?`_instrOpenFolder(${item.id},'${(item.icon||'📁').replace(/'/g,"\\'")}','${item.title.replace(/'/g,"\\'")}')`:``}${(item.type!=='category'&&item.type!=='kcategory')?`openNoteDetail(${item.id})`:''}"
           style="display:flex;align-items:center;gap:7px;padding:7px 12px;background:var(--bg2);border:1px solid var(--border);border-right:3px solid ${c};border-radius:20px;cursor:pointer;font-size:12px;font-weight:600;color:var(--text);transition:all .15s"
           onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='var(--bg2)'">
           <span>${escapeHtml(item.icon||'📁')}</span><span>${escapeHtml(item.title)}</span>
@@ -7584,25 +7591,9 @@ async function renderInstructions(instrSearch) {
     }
   }
 
-  /* ── Recent section (root only) ── */
-  let recentBar = '';
-  if (!_instrParentId && !instrSearch && _instrFilter === 'all' && _instrRecentIds.length) {
-    const recentNodes = _instrRecentIds.map(id => flat.find(x => x.id === id)).filter(Boolean);
-    if (recentNodes.length) {
-      recentBar = `<div class="instr-recent-section" style="margin-bottom:20px;padding:14px 16px;background:var(--bg2);border:1px solid var(--border);border-radius:12px">
-        <div style="font-size:11px;font-weight:700;color:var(--text2);letter-spacing:.06em;margin-bottom:10px;text-transform:uppercase">🕓 ادامه آخرین کار</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">`;
-      recentNodes.forEach(item => {
-        const c = item.color || '#7c6af7';
-        recentBar += `<div onclick="${(item.type==='category'||item.type==='kcategory')?`_instrOpenFolder(${item.id},'${(item.icon||'📁').replace(/'/g,"\\'")}','${item.title.replace(/'/g,"\\'")}')`:``}${(item.type!=='category'&&item.type!=='kcategory')?`openNoteDetail(${item.id})`:''}; _instrRecordOpen(${item.id})"
-          style="display:flex;align-items:center;gap:7px;padding:7px 14px;background:var(--bg3);border:1px solid var(--border2);border-right:3px solid ${c};border-radius:20px;cursor:pointer;font-size:12px;font-weight:600;color:var(--text);transition:all .15s"
-          onmouseover="this.style.background='var(--bg4)'" onmouseout="this.style.background='var(--bg3)'">
-          <span>${escapeHtml(item.icon||_instrTypeMeta(item).icon)}</span><span>${escapeHtml(item.title)}</span>
-        </div>`;
-      });
-      recentBar += `</div></div>`;
-    }
-  }
+  /* ── آخرین یادداشت‌های ویرایش‌شده (فقط صفحه اول، بدون جستجو) ── */
+  const recentBar = !_instrParentId && !instrSearch && _instrFilter === 'all' ? _instrRecentHtml(flat) : '';
+  const folderStats = _instrFolderStats(flat);
 
   /* ── Empty state ── */
   if (items.length === 0) {
@@ -7656,12 +7647,10 @@ async function renderInstructions(instrSearch) {
 
     if (_instrView === 'gallery') {
       /* ── GALLERY: tall cards, big icon, preview of 3 notes, color bar ── */
-      html += `<div class="_ifgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px">`;
+      html += `<div class="_ifgrid _ifgrid-folders">`;
       sortItems(folders).forEach(item => {
-        const childCount = flat.filter(x => x.parent_id && +x.parent_id === +item.id).length;
-        const countLabel = item.type === 'kcategory' ? 'پوشه' : 'آیتم';
+        const statsHtml = _instrStatsHtml(folderStats.get(+item.id));
         const color = _instrAccent(item);
-        const lastEdit = item.updated_at ? _relTime(item.updated_at) : '';
         const subfolders = flat.filter(x => x.parent_id && +x.parent_id === +item.id && (x.type === 'category' || x.type === 'kcategory'));
         const visibleSubfolders = subfolders.slice(0, 6);
         const subfoldersHtml = visibleSubfolders.length ? `
@@ -7681,7 +7670,7 @@ async function renderInstructions(instrSearch) {
         html += `
           <div class="_ifcard _ifcard-gallery" data-id="${item.id}" data-type="folder"
             style="--if-accent:${color};background:var(--bg2);border:1px solid var(--border);border-radius:14px;overflow:hidden;cursor:pointer;position:relative;display:flex;flex-direction:column"
-            onclick="_instrOpenFolder(${item.id},'${iconSafe}','${titleSafe}');_instrRecordOpen(${item.id})">
+            onclick="_instrOpenFolder(${item.id},'${iconSafe}','${titleSafe}')">
             <div style="height:3px;background:${color}"></div>
             ${_instrCoverHtml(item)}
             <div class="_ifcard-body" style="padding:13px 14px 11px">
@@ -7692,9 +7681,8 @@ async function renderInstructions(instrSearch) {
                 ${_instrTypeBadge(item)}
               </div>
               <div class="_ifcard-divider" style="height:1px;background:var(--border);margin-bottom:6px"></div>
-              <span style="font-size:11px;color:var(--text3)">${fa(childCount)} ${countLabel}</span>
+              ${statsHtml}
               ${_instrPhotoBadge(item)}
-              ${lastEdit ? `<div style="font-size:10px;color:var(--text3);margin-top:4px">✏️ ${lastEdit}</div>` : ''}
               ${subfoldersHtml}
             </div>
             ${previewHtml}
@@ -7714,17 +7702,15 @@ async function renderInstructions(instrSearch) {
       /* ── LIST: horizontal rows — icon | title + item count | last edit | actions ── */
       html += `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;overflow:hidden">`;
       sortItems(folders).forEach((item, idx, arr) => {
-        const childCount = flat.filter(x => x.parent_id && +x.parent_id === +item.id).length;
-        const countLabel = item.type === 'kcategory' ? 'پوشه' : 'آیتم';
+        const statsHtml = _instrStatsHtml(folderStats.get(+item.id));
         const color = _instrAccent(item);
-        const lastEdit = item.updated_at ? _relTime(item.updated_at) : '';
         const isLast = idx === arr.length - 1;
         const iconSafe = (item.icon||'📁').replace(/'/g,"\\'");
         const titleSafe = item.title.replace(/'/g,"\\'");
         html += `
           <div class="_ifcard _ifcard-list-row" data-id="${item.id}" data-type="folder"
             style="display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 14px;cursor:pointer;position:relative;border-right:3px solid ${color};${!isLast?'border-bottom:1px solid var(--border)':''}"
-            onclick="_instrOpenFolder(${item.id},'${iconSafe}','${titleSafe}');_instrRecordOpen(${item.id})">
+            onclick="_instrOpenFolder(${item.id},'${iconSafe}','${titleSafe}')">
             <span style="font-size:20px;flex-shrink:0;width:28px;text-align:center">${escapeHtml(item.icon||'📁')}</span>
             <div style="flex:1;min-width:0">
               <div class="_ifcard-title-row" style="display:flex;align-items:center;gap:8px">
@@ -7732,9 +7718,8 @@ async function renderInstructions(instrSearch) {
                 ${_instrTypeBadge(item)}
                 ${item.pinned ? `<span style="font-size:11px;flex-shrink:0">📌</span>` : ''}
               </div>
-              <div style="font-size:11px;color:var(--text3);margin-top:1px">${fa(childCount)} ${countLabel} ${_instrPhotoBadge(item)}</div>
+              ${statsHtml}${_instrPhotoBadge(item)}
             </div>
-            ${lastEdit ? `<div style="font-size:10px;color:var(--text3);flex-shrink:0;white-space:nowrap">${lastEdit}</div>` : ''}
             <span style="color:var(--text3);flex-shrink:0;font-size:14px">‹</span>
             <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none;flex-shrink:0">
@@ -7752,8 +7737,7 @@ async function renderInstructions(instrSearch) {
       /* ── COMPACT: pure density — icon + title + count only, no preview ── */
       html += `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden">`;
       sortItems(folders).forEach((item, idx, arr) => {
-        const childCount = flat.filter(x => x.parent_id && +x.parent_id === +item.id).length;
-        const countLabel = item.type === 'kcategory' ? 'پوشه' : 'آیتم';
+        const statsHtml = _instrStatsHtml(folderStats.get(+item.id));
         const color = _instrAccent(item);
         const isLast = idx === arr.length - 1;
         const iconSafe = (item.icon||'📁').replace(/'/g,"\\'");
@@ -7761,13 +7745,13 @@ async function renderInstructions(instrSearch) {
         html += `
           <div class="_ifcard" data-id="${item.id}" data-type="folder"
             style="display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 12px;cursor:pointer;position:relative;border-right:2px solid ${color};${!isLast?'border-bottom:1px solid var(--border)':''}"
-            onclick="_instrOpenFolder(${item.id},'${iconSafe}','${titleSafe}');_instrRecordOpen(${item.id})">
+            onclick="_instrOpenFolder(${item.id},'${iconSafe}','${titleSafe}')">
             <span style="font-size:15px;width:20px;text-align:center;flex-shrink:0">${escapeHtml(item.icon||'📁')}</span>
             <span class="_ifcard-title" style="font-size:12px;font-weight:500;color:var(--text);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.title)}</span>
             ${_instrTypeBadge(item)}
             ${item.pinned ? `<span style="font-size:11px;flex-shrink:0">📌</span>` : ''}
             ${_instrPhotoBadge(item)}
-            <span style="font-size:10px;color:var(--text3);flex-shrink:0">${fa(childCount)} ${countLabel}</span>
+            ${statsHtml}
             <button type="button" class="_ifcard-more-btn" aria-label="گزینه‌ها" aria-haspopup="menu" title="بیشتر">⋮</button>
             <div class="_ifcard-actions" style="display:flex;gap:3px;opacity:0;transition:opacity .15s;pointer-events:none;flex-shrink:0">
               <button onclick="event.stopPropagation();openEditInstruction(${item.id})" style="width:22px;height:22px;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--text2);cursor:pointer;font-size:10px">✏️</button>
@@ -7800,7 +7784,7 @@ async function renderInstructions(instrSearch) {
         html += `
           <div class="_ifcard _ifcard-gallery" data-id="${item.id}" data-type="note"
             style="--if-accent:${color};background:var(--bg2);border:1px solid ${isKey?'var(--amber)':'var(--border)'};border-top:3px solid ${color};border-radius:14px;padding:14px 14px 12px;cursor:pointer;position:relative;min-height:112px;display:flex;flex-direction:column"
-            onclick="openNoteDetail(${item.id});_instrRecordOpen(${item.id})">
+            onclick="openNoteDetail(${item.id})">
             ${item.pinned ? `<span style="position:absolute;top:10px;left:10px;font-size:12px">📌</span>` : ''}
             ${_instrCoverHtml(item)}
             <div class="_ifcard-icon" style="font-size:25px;margin-bottom:7px">${escapeHtml(item.icon||_instrTypeMeta(item).icon)}</div>
@@ -7837,7 +7821,7 @@ async function renderInstructions(instrSearch) {
         html += `
           <div class="_ifcard _ifcard-list-row" data-id="${item.id}" data-type="note"
             style="display:flex;align-items:center;gap:12px;min-height:46px;padding:8px 14px;cursor:pointer;position:relative;border-right:3px solid ${color};${!isLast?'border-bottom:1px solid var(--border)':''}"
-            onclick="openNoteDetail(${item.id});_instrRecordOpen(${item.id})">
+            onclick="openNoteDetail(${item.id})">
             <span style="font-size:20px;flex-shrink:0;width:28px;text-align:center">${escapeHtml(item.icon||_instrTypeMeta(item).icon)}</span>
             <div style="flex:1;min-width:0">
               <div class="_ifcard-title-row" style="display:flex;align-items:center;gap:8px">
@@ -7873,7 +7857,7 @@ async function renderInstructions(instrSearch) {
         html += `
           <div class="_ifcard" data-id="${item.id}" data-type="note"
             style="display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 12px;cursor:pointer;position:relative;border-right:2px solid ${color};${!isLast?'border-bottom:1px solid var(--border)':''}"
-            onclick="openNoteDetail(${item.id});_instrRecordOpen(${item.id})">
+            onclick="openNoteDetail(${item.id})">
             <span style="font-size:15px;width:20px;text-align:center;flex-shrink:0">${escapeHtml(item.icon||_instrTypeMeta(item).icon)}</span>
             <span class="_ifcard-title" style="font-size:12px;font-weight:500;color:var(--text);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(item.title)}</span>
             ${_instrTypeBadge(item)}
@@ -7941,8 +7925,11 @@ function _viewBtn(key, label) {
 function _instrToolbarHtml() {
   const level = _instrCurrentLevel();
   const canCreate = _teamCanCreateInstruction(_instrParentId);
-  const createButtons = !canCreate ? '' : level === 'root' ? `
-      <button class="btn btn-primary instr-toolbar-create-btn" onclick="openAddInstruction(null,'kcategory')" style="font-size:12px">
+  // هم‌تیمی‌ای که فقط به چند پوشه دسترسی دارد، دسته‌بندی نمی‌سازد ولی یادداشت سریع می‌نویسد
+  const quickButton = level === 'root' && _instrQuickFolders().length ? `
+      <button class="btn btn-primary instr-toolbar-create-btn" onclick="openQuickInstruction()" style="font-size:12px">+ یادداشت سریع</button>` : '';
+  const createButtons = !canCreate ? quickButton : level === 'root' ? `${quickButton}
+      <button class="btn ${quickButton ? 'btn-ghost' : 'btn-primary'} instr-toolbar-create-btn" onclick="openAddInstruction(null,'kcategory')" style="font-size:12px">
         <span class="btn-icon">🗂</span><span> دسته‌بندی جدید</span>
       </button>` : `
       <button class="btn btn-primary instr-toolbar-create-btn" onclick="openAddInstruction(${_instrParentLiteral()},'category')" style="font-size:12px">
@@ -7967,7 +7954,7 @@ function _instrToolbarHtml() {
       <label id="instr-view-group" class="instr-view-select" title="انتخاب حالت نمایش مرکز دانش">
         <span>نمایش</span>
         <select onchange="_instrSetView(this.value)" aria-label="نمایش مرکز دانش">
-          <option value="gallery" ${_instrView==='gallery'?'selected':''}>گالری</option>
+          <option value="gallery" ${_instrView==='gallery'?'selected':''}>کارتی</option>
           <option value="list" ${_instrView==='list'?'selected':''}>فهرست</option>
           <option value="compact" ${_instrView==='compact'?'selected':''}>فشرده</option>
         </select>
@@ -7996,10 +7983,12 @@ if (!window._instrQuickSearchBound) {
 
 /* ── دکمه شناور (FAB) ایجاد یادداشت/پوشه — فقط موبایل ── */
 function _instrFabHtml() {
-  if (!_teamCanCreateInstruction(_instrParentId)) return '';
   const level = _instrCurrentLevel();
+  const canCreate = _teamCanCreateInstruction(_instrParentId);
+  const quick = level === 'root' && _instrQuickFolders().length > 0;
+  if (!canCreate && !quick) return '';
   const actions = level === 'root'
-    ? [{ type:'kcategory', icon:'🗂', label:'دسته‌بندی جدید' }]
+    ? [quick && { type:'quick', icon:'📝', label:'یادداشت سریع' }, canCreate && { type:'kcategory', icon:'🗂', label:'دسته‌بندی جدید' }].filter(Boolean)
     : [
         { type:'category', icon:'📁', label:'پوشه جدید' },
         { type:'note', icon:'📝', label:'یادداشت جدید' },
@@ -8010,7 +7999,7 @@ function _instrFabHtml() {
     <div class="instr-fab-spacer"></div>
     <div class="instr-fab-wrap" id="instr-fab-wrap">
       <div class="instr-fab-menu" id="instr-fab-menu">
-        ${actions.map(a => `<button type="button" class="instr-fab-menu-item" onclick="_closeInstrFab();openAddInstruction(${level === 'root' ? 'null' : _instrParentLiteral()},${escapeAttr(a.type)})">
+        ${actions.map(a => `<button type="button" class="instr-fab-menu-item" onclick="_closeInstrFab();${a.type === 'quick' ? 'openQuickInstruction()' : `openAddInstruction(${level === 'root' ? 'null' : _instrParentLiteral()},${escapeAttr(a.type)})`}">
           <span>${escapeHtml(a.icon)}</span><span>${escapeHtml(a.label)}</span>
         </button>`).join('')}
       </div>
@@ -8215,11 +8204,15 @@ function _instrSelectedRootIds(ids) {
 function _instrIsContainerNode(node) {
   return !!node && (node.type === 'category' || node.type === 'kcategory');
 }
+// پوشه‌های بالادست از بیرونی‌ترین تا نزدیک‌ترین (‎_instrAncestors‎ فقط شناسه‌ها را، از نزدیک‌ترین، می‌دهد)
+function _instrPathNodes(id) {
+  return _instrAncestors(id).map(pid => (_db.instructions || []).find(x => +x.id === +pid)).filter(Boolean).reverse();
+}
 function _instrTargetLabel(targetId) {
   if (!targetId) return 'ریشه مرکز دانش';
   const node = (_db.instructions || []).find(x => +x.id === +targetId);
   if (!node) return '';
-  const parts = _instrAncestors(node.id).map(x => `${x.icon || '📁'} ${x.title}`);
+  const parts = _instrPathNodes(node.id).map(x => `${x.icon || '📁'} ${x.title}`);
   parts.push(`${node.icon || '📁'} ${node.title}`);
   return parts.join(' / ');
 }
@@ -8692,6 +8685,7 @@ function _instrSetHeaderNav(inFolder, title) {
    instead of closing the app, and restores scroll position where we left off ── */
 if (!window._instrPopstateBound) {
   window._instrPopstateBound = true;
+  window.addEventListener('popstate', _instrOnBack); // پیش از شنونده پوشه‌ها: ویرایشگر باز اولویت دارد
   window.addEventListener('popstate', function (e) {
     const st = e.state;
     if (st && st.instrNav) {
@@ -8885,7 +8879,604 @@ function _instrAttachSectionHtml(id, fileFirst) {
     </div>`;
 }
 
-function openAddInstruction(parentId, type) {
+// ── ویرایشگر یادداشت: پیش‌نویس، ذخیره خودکار و جلوگیری از بستن اشتباهی (۱۴۰۵/۱۰/۰۶) ──────────
+// نوشته سه لایه محافظ دارد: پیش‌نویس روی همین دستگاه (۱.۵ ثانیه بعد از تایپ)، ذخیره خودکار یادداشت
+// موجود (۳ ثانیه بعد از تایپ) و پرسش پیش از بستن. پیش‌نویس فقط بعد از ذخیره یا «رها کردن» پاک می‌شود.
+const _INSTR_DRAFT_PREFIX = 'tp_instr_draft:';
+const _INSTR_DRAFT_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const _INSTR_DRAFT_DELAY = 1500;
+const _INSTR_AUTOSAVE_DELAY = 3000;
+// نام کادر در فرم ← نام فیلد یادداشت
+const _INSTR_ED_FIELDS = { title: 'title', content: 'content', extra: 'extra_note', importance: 'importance', status: 'status', date: 'date_jalali', tags: 'tags', icon: 'icon', color: 'color' };
+let _instrEd = null;
+let _instrHistSkip = false;
+
+function _instrWsKey() {
+  const account = _sbUser?.id || 'local';
+  return [account, _workspaceOwnerId() || account, _currentAccountId()].join('~');
+}
+// ref: شناسه یادداشت، یا «new:شناسه پوشه» برای یادداشت تازه
+function _instrDraftKey(ref, ws = _instrWsKey()) { return _INSTR_DRAFT_PREFIX + ws + ':' + ref; }
+function _instrNewRef(parentId, staffId) { return 'new:' + (staffId ? 'staff' + staffId + '-' : '') + (parentId || 'root'); }
+function _instrDraftRead(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!saved?.values) return null;
+    if (Date.now() - Number(saved.at || 0) > _INSTR_DRAFT_MAX_AGE) { localStorage.removeItem(key); return null; }
+    return saved;
+  } catch (_) { return null; }
+}
+function _instrDraftWrite(key, draft) {
+  try { localStorage.setItem(key, JSON.stringify(draft)); return true; } catch (_) { return false; }
+}
+function _instrDraftRemove(key) { try { localStorage.removeItem(key); } catch (_) {} }
+// یادداشت سریع پوشه ثابت ندارد؛ تازه‌ترین پیش‌نویس سریعِ همین میزکار پیدا می‌شود.
+function _instrFindQuickDraft() {
+  const start = _instrDraftKey('new:');
+  let found = null;
+  try {
+    Object.keys(localStorage).filter(key => key.startsWith(start)).forEach(key => {
+      const draft = _instrDraftRead(key);
+      if (draft?.quick && (!found || draft.at > found.draft.at)) found = { key, draft };
+    });
+  } catch (_) {}
+  return found;
+}
+
+// متن بدون نشانه‌های Markdown، برای کپی، عنوان کار و شمارش کلمه‌ها
+function _instrPlainText(text) {
+  return String(text || '').replace(/\r/g, '')
+    .replace(/\{\{c:#[0-9a-fA-F]{3,8}\}\}|\{\{\/c\}\}|\{\{field\}\}\s*/g, '')
+    .replace(/^```.*$/gm, '').replace(/`([^`\n]+)`/g, '$1')
+    .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, '$1 $2')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => label === url ? url : `${label} (${url})`)
+    .replace(/^(\s*)(?:[-+*]\s+)?\[ \][ \t]*/gm, '$1☐ ').replace(/^(\s*)(?:[-+*]\s+)?\[[xX]\][ \t]*/gm, '$1☑ ')
+    .replace(/^\s*#{1,6}\s+/gm, '').replace(/^\s*>\s?/gm, '').replace(/^(\s*)[-+]\s+/gm, '$1• ')
+    .replace(/<\/?u>/g, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/==(.+?)==/g, '$1').replace(/~~(.+?)~~/g, '$1')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+function _instrPlainLines(text) {
+  return _instrPlainText(text).split('\n').map(line => line.replace(/^\s*(?:[☐☑•]|[0-9۰-۹]+[.)])\s*/, '').trim()).filter(Boolean);
+}
+function _instrTitleFromText(text) {
+  const line = _instrPlainLines(text)[0] || '';
+  return line.length > 60 ? line.slice(0, 60).trim() + '…' : line;
+}
+function _instrTextCount(text) {
+  const plain = _instrPlainText(text);
+  return { words: plain ? plain.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length : 0, chars: plain.length };
+}
+
+function _instrEdTopHtml() { return '<div class="note-ed-top"><div id="note-ed-draft"></div></div>'; }
+function _instrEdToolsHtml() {
+  return `<div class="note-ed-tools" role="toolbar" aria-label="ابزارهای یادداشت">
+    <button type="button" class="note-ed-tool" data-ned="check" title="افزودن ردیف چک‌لیست">☐ چک‌لیست</button>
+    <button type="button" class="note-ed-tool" data-ned="todo" title="از متن انتخاب‌شده، خط فعلی یا عنوان یک کار بساز">✅ ارسال به کارها</button>
+    <button type="button" class="note-ed-tool" data-ned="copy" title="کپی متن بدون نشانه‌ها">📋 کپی تمیز</button>
+    <button type="button" class="note-ed-tool" data-ned="print" title="چاپ یا ذخیره PDF">🖨️ چاپ / PDF</button>
+  </div>`;
+}
+
+function _instrEdField(ed, name) { return ed.overlay.querySelector('#' + ed.prefix + name); }
+function _instrEdValues(ed) {
+  return Object.fromEntries(Object.keys(_INSTR_ED_FIELDS).map(name => [name, String(_instrEdField(ed, name)?.value ?? '')]));
+}
+function _instrEdFolder(ed) { return ed.overlay.querySelector('#instr-folder'); }
+function _instrEdParent(ed) {
+  const folder = _instrEdFolder(ed);
+  return folder ? (+folder.value || null) : ed.parentId;
+}
+function _instrEdChanged(ed) {
+  const now = _instrEdValues(ed);
+  return Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== ed.base[name]));
+}
+function _instrEdDirty(ed) {
+  return Object.keys(_instrEdChanged(ed)).length > 0 || (ed.id == null && (window._pendingInstructionAttachments || []).length > 0);
+}
+function _instrNodeValue(node, name) {
+  const value = node?.[_INSTR_ED_FIELDS[name]];
+  if (name === 'tags') return (Array.isArray(value) ? value : []).join('،');
+  return String(value || ({ importance: 'normal', status: 'active' })[name] || '');
+}
+function _instrEdPatch(changed) {
+  return Object.fromEntries(Object.entries(changed).map(([name, value]) =>
+    [_INSTR_ED_FIELDS[name], name === 'tags' ? _parseTags(value) : name === 'title' ? value.trim() : value]));
+}
+function _instrEdNode(ed) { return ed.id == null ? null : (_db.instructions || []).find(n => +n.id === +ed.id); }
+// آیا همان بخش‌هایی که اینجا عوض شده، در این فاصله در دستگاه دیگری هم عوض شده؟
+function _instrEdConflict(ed) {
+  if (ed.id == null) return '';
+  const node = _instrEdNode(ed);
+  if (!node) return 'gone';
+  const changed = _instrEdChanged(ed);
+  return Object.keys(changed).some(name => {
+    const server = _instrNodeValue(node, name);
+    return server !== ed.node[name] && server !== changed[name];
+  }) ? 'changed' : '';
+}
+// بعد از ذخیره: چیزی که ذخیره شد مبنای تازه است؛ نوشته‌های بعد از آن هنوز «ذخیره‌نشده» می‌مانند.
+function _instrEdMarkSaved(ed, values) {
+  const node = _instrEdNode(ed);
+  const known = ed.node || {};
+  ed.node = Object.fromEntries(Object.keys(_INSTR_ED_FIELDS).map(name =>
+    [name, name in known && values[name] === ed.base[name] ? known[name] : _instrNodeValue(node, name)]));
+  ed.base = values;
+  ed.savedOnce = true;
+  _instrEdFlushDraft(ed);
+  _instrEdWatchUnload(ed);
+}
+
+function _instrEdStatus(ed, text, tone = '') {
+  const el = ed.overlay.querySelector('#note-ed-status');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'note-ed-status' + (tone ? ' is-' + tone : '');
+}
+function _instrEdFlushDraft(ed) {
+  clearTimeout(ed.draftTimer);
+  if (ed.ws !== _instrWsKey()) return; // حساب یا میزکار عوض شده
+  const forget = () => {
+    if (!ed.draftKey) return;
+    // پیش‌نویس قدیمی‌تری که هنوز درباره‌اش تصمیم گرفته نشده، نباید با این یکی پاک شود
+    if (ed.found && ed.found.key === ed.draftKey) _instrDraftWrite(ed.draftKey, ed.found.draft);
+    else _instrDraftRemove(ed.draftKey);
+    ed.draftKey = null;
+  };
+  const values = _instrEdChanged(ed);
+  if (!Object.keys(values).length) { forget(); return; }
+  const parentId = _instrEdParent(ed);
+  const key = _instrDraftKey(ed.id != null ? ed.id : _instrNewRef(parentId, ed.staffId), ed.ws);
+  if (ed.draftKey && ed.draftKey !== key) forget();
+  const older = ed.found && ed.found.key === key ? ed.found.draft : undefined;
+  if (_instrDraftWrite(key, { at: Date.now(), values, parentId, quick: ed.quick || undefined, older })) {
+    ed.draftKey = key;
+    if (ed.id == null) _instrEdStatus(ed, 'پیش‌نویس روی این دستگاه ماند ✓', 'ok');
+  } else _instrEdStatus(ed, 'حافظه دستگاه پر است؛ همین حالا ذخیره کن', 'warn');
+}
+const _instrBeforeUnload = e => {
+  const ed = _instrEd;
+  if (!ed || !(ed.parked || ed.overlay.isConnected) || !_instrEdDirty(ed)) return;
+  _instrEdFlushDraft(ed);
+  e.preventDefault();
+  e.returnValue = '';
+};
+function _instrEdWatchUnload(ed) {
+  const on = !!ed && _instrEdDirty(ed);
+  if (on === !!window._instrUnloadOn) return;
+  window._instrUnloadOn = on;
+  window[on ? 'addEventListener' : 'removeEventListener']('beforeunload', _instrBeforeUnload);
+}
+function _instrEdCount(ed) {
+  const el = ed.overlay.querySelector('#note-ed-count');
+  if (!el) return;
+  const { words, chars } = _instrTextCount(_instrEdField(ed, 'content')?.value);
+  el.textContent = `${fa(words)} کلمه · ${fa(chars)} کاراکتر`;
+}
+function _instrEdTouched(ed) {
+  if (ed !== _instrEd) return;
+  const sig = JSON.stringify([_instrEdValues(ed), _instrEdParent(ed)]);
+  _instrEdWatchUnload(ed); // پیوست تازه هم «ذخیره‌نشده» است
+  if (sig === ed.sig) return;
+  ed.sig = sig;
+  _instrEdCount(ed);
+  if (_instrEdDirty(ed)) _instrEdStatus(ed, ''); // «ذخیره شد ✓» قبلی دیگر درست نیست
+  clearTimeout(ed.draftTimer);
+  ed.draftTimer = setTimeout(() => _instrEdFlushDraft(ed), _INSTR_DRAFT_DELAY);
+  _instrEdPlanAutoSave(ed);
+}
+function _instrEdPlanAutoSave(ed) {
+  clearTimeout(ed.saveTimer);
+  if (ed.id == null || !_instrEdDirty(ed)) return;
+  ed.saveTimer = setTimeout(() => { void _instrEdAutoSave(ed); }, _INSTR_AUTOSAVE_DELAY);
+}
+// فقط بخش‌های عوض‌شده ذخیره می‌شود و کادر متن دست نمی‌خورد؛ پس فوکوس و مکان‌نما سر جایش می‌ماند.
+// ذخیره از همان مسیر معمول (instructions.update ← updated_at و صف ارسال و _save) می‌گذرد.
+async function _instrEdAutoSave(ed) {
+  const ready = () => ed === _instrEd && !ed.parked && !ed.asking && ed.id != null && ed.ws === _instrWsKey()
+    && !window._instrSaveInProgress && _instrEdDirty(ed);
+  if (!ready()) return;
+  if (!_instrEdValues(ed).title.trim()) { _instrEdStatus(ed, 'عنوان خالی است؛ هنوز ذخیره نشده', 'warn'); return; }
+  const conflict = () => {
+    const kind = _instrEdConflict(ed);
+    if (kind) _instrEdStatus(ed, kind === 'gone' ? 'این یادداشت جای دیگری حذف شده؛ برای نگه داشتن، «ذخیره» را بزن' : 'در دستگاه دیگری هم عوض شده؛ برای انتخاب، «ذخیره» را بزن', 'warn');
+    return !!kind;
+  };
+  if (conflict()) return;
+  _instrEdStatus(ed, 'در حال ذخیره…');
+  await new Promise(resolve => setTimeout(resolve, 30)); // تا نوشته بالا دیده شود
+  if (!ready() || conflict()) return;
+  const values = _instrEdValues(ed);
+  let res = null;
+  try { res = await window.api.instructions.update({ id: ed.id, ..._instrEdPatch(_instrEdChanged(ed)) }); } catch (_) {}
+  if (!res || res.ok === false) { _instrEdStatus(ed, (res && res.error) || 'ذخیره نشد؛ پیش‌نویس روی دستگاه هست', 'warn'); return; }
+  _instrEdMarkSaved(ed, values);
+  _instrEdStatus(ed, 'ذخیره شد ✓', 'ok');
+}
+
+// نوار «پیش‌نویس پیدا شد»
+function _instrEdDraftBar(ed) {
+  const box = ed.overlay.querySelector('#note-ed-draft');
+  if (!box) return;
+  const draft = ed.found?.draft;
+  if (!draft) { box.innerHTML = ''; return; }
+  const peek = _instrPlainText(draft.values.content || draft.values.title || draft.values.extra || '').replace(/\s+/g, ' ').slice(0, 70);
+  const node = _instrEdNode(ed);
+  const stale = node && new Date(node.updated_at || 0).getTime() > draft.at;
+  box.innerHTML = `<div class="note-ed-draft" role="status">
+    <div class="note-ed-draft-text"><b>پیش‌نویس ذخیره‌نشده از ${escapeHtml(_relTime(new Date(draft.at).toISOString()))} پیدا شد</b>
+      ${stale ? '<span>خود یادداشت بعد از این پیش‌نویس تغییر کرده است.</span>' : ''}
+      ${peek ? `<span data-no-i18n>«${escapeHtml(peek)}»</span>` : ''}</div>
+    <div class="note-ed-draft-btns">
+      <button type="button" class="btn btn-primary btn-sm" data-ned="restore">بازیابی پیش‌نویس</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-ned="drop">حذف پیش‌نویس</button>
+    </div></div>`;
+}
+function _instrEdApply(ed, draft) {
+  const folder = _instrEdFolder(ed);
+  if (folder && [...folder.options].some(option => option.value === String(draft.parentId))) folder.value = String(draft.parentId);
+  Object.entries(draft.values).forEach(([name, value]) => {
+    const field = _instrEdField(ed, name);
+    if (!field || field.value === value) return;
+    field.value = value;
+    if (name === 'importance') field.parentElement?.querySelectorAll('.imp-chip')[value === 'key' ? 1 : 0]?.click();
+  });
+}
+function _instrEdResolveDraft(ed, restore) {
+  const found = ed.found;
+  if (!found) return;
+  const older = found.draft.older || null;
+  if (restore) {
+    // نوشته‌ای که همین حالا در فرم است گم نمی‌شود؛ خودش پیش‌نویس بعدی نوار می‌شود
+    const mine = _instrEdChanged(ed);
+    const parentId = _instrEdParent(ed);
+    Object.keys(mine).forEach(name => { const field = _instrEdField(ed, name); if (field) field.value = ed.base[name]; });
+    _instrEdApply(ed, found.draft);
+    const next = Object.keys(mine).length ? { at: Date.now(), values: mine, parentId, quick: ed.quick || undefined, older: older || undefined } : older;
+    ed.found = next && { key: found.key, draft: next };
+  } else ed.found = older && { key: found.key, draft: older };
+  if (found.key !== ed.draftKey) {
+    if (ed.found) _instrDraftWrite(found.key, ed.found.draft); else _instrDraftRemove(found.key);
+  }
+  _instrEdFlushDraft(ed);
+  _instrEdDraftBar(ed);
+  _instrEdTouched(ed);
+  if (restore) _instrEdField(ed, 'content')?.focus();
+}
+
+// بعد از باز شدن فرم صدا زده می‌شود. prefix: ‎instr-‎ برای تازه و ‎ei-‎ برای ویرایش
+function _instrEdStart({ id = null, prefix, parentId = null, quick = false, staffId = null }) {
+  const overlay = document.getElementById('modal-overlay');
+  const content = overlay?.querySelector('#' + prefix + 'content');
+  if (!content) return;
+  const ed = _instrEd = { id, prefix, parentId, quick, staffId, overlay, ws: _instrWsKey(), found: null, draftKey: null, last: null };
+  ed.base = _instrEdValues(ed);
+  if (id != null) ed.node = Object.fromEntries(Object.keys(_INSTR_ED_FIELDS).map(name => [name, _instrNodeValue(_instrEdNode(ed), name)]));
+  ed.sig = JSON.stringify([ed.base, _instrEdParent(ed)]);
+
+  const status = document.createElement('span');
+  status.id = 'note-ed-status';
+  status.className = 'note-ed-status';
+  status.setAttribute('role', 'status');
+  overlay.querySelector('.modal-header-start')?.insertAdjacentElement('afterend', status);
+
+  const key = _instrDraftKey(id != null ? id : _instrNewRef(_instrEdParent(ed), staffId), ed.ws);
+  let found = _instrDraftRead(key);
+  found = found && { key, draft: found };
+  if (quick) {
+    const other = _instrFindQuickDraft();
+    if (other && (!found || other.draft.at > found.draft.at)) found = other;
+  }
+  if (found && Object.entries(found.draft.values).every(([name, value]) => value === ed.base[name])) { _instrDraftRemove(found.key); found = null; }
+  ed.found = found;
+  _instrEdDraftBar(ed);
+  _instrEdCount(ed);
+
+  // میکروفون موجود برنامه، به‌جای گوشه کادر در نوار ابزار می‌نشیند
+  const tools = overlay.querySelector('.note-ed-tools');
+  if (tools && typeof _attachVoiceButton === 'function') {
+    content.setAttribute('data-voice', '');
+    _attachVoiceButton(content);
+    const mic = content.parentElement.querySelector('.voice-mic-btn');
+    const label = content.parentElement.querySelector('.voice-status-label');
+    if (mic) {
+      // کسی که هنوز در متن نرفته، انتظار دارد صدا آخر یادداشت نوشته شود
+      mic.addEventListener('click', () => { if (!ed.last) content.selectionStart = content.selectionEnd = content.value.length; }, true);
+      tools.prepend(mic);
+      if (label) mic.after(label);
+    }
+  }
+
+  ['input', 'change'].forEach(type => overlay.addEventListener(type, () => _instrEdTouched(ed)));
+  overlay.addEventListener('focusin', e => { if ([_instrEdField(ed, 'title'), content, _instrEdField(ed, 'extra')].includes(e.target)) ed.last = e.target; });
+  // دکمه‌های ابزار نباید انتخاب متن و مکان‌نما را از کادر بگیرند
+  overlay.addEventListener('mousedown', e => {
+    ed.downOutside = e.target === overlay;
+    if (e.target.closest('.note-ed-tools [data-ned]')) e.preventDefault();
+  });
+  overlay.addEventListener('click', e => {
+    const own = e.target.closest('[data-ned]');
+    const leave = e.target.closest('.modal-close, .modal-actions .btn-ghost');
+    const outside = e.target === overlay && ed.downOutside && _instrEdDirty(ed);
+    if (own || leave || outside) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (own) _instrEdTool(ed, own.dataset.ned);
+      else void _instrEdRequestClose();
+      return;
+    }
+    setTimeout(() => _instrEdTouched(ed), 0); // آیکون، رنگ و اهمیت رویداد input ندارند
+  }, true);
+
+  if (!history.state?.tpNoteEditor) _instrHistPush();
+  if (!window._instrEdBound) {
+    window._instrEdBound = true;
+    const keep = () => { if (_instrEd && !_instrEd.asking) _instrEdFlushDraft(_instrEd); };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+    window.addEventListener('pagehide', keep);
+    document.addEventListener('keydown', e => {
+      const open = _instrEd;
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || !open || open.parked || !open.overlay.isConnected) return;
+      if (document.querySelector('#focus-mode-overlay, .tp-dialog-overlay')) return;
+      if (typeof activeDatePicker !== 'undefined' && activeDatePicker) return;
+      e.preventDefault();
+      void _instrEdRequestClose();
+    });
+  }
+}
+
+async function _instrEdRequestClose() {
+  const ed = _instrEd;
+  if (!ed || ed.asking || ed.parked) return;
+  if (!_instrEdDirty(ed)) { _instrEdClose(ed); return; }
+  if (window._instrSaveInProgress) { showToast('در حال ذخیره است؛ چند لحظه صبر کن', 'info'); return; }
+  _instrEdFlushDraft(ed);
+  ed.asking = true;
+  const choice = await _tpDialog({
+    title: 'تغییرات ذخیره نشده‌اند',
+    message: 'نوشته‌ات هنوز ذخیره نشده. چه کار کنیم؟',
+    buttons: [{ label: 'ذخیره و بستن', value: 'save', primary: true }, { label: 'ادامه نوشتن', value: 'cancel' }, { label: 'رها کردن تغییرات', value: 'discard', danger: true }],
+    extraClass: 'note-ed-leave',
+  });
+  ed.asking = false;
+  if (ed !== _instrEd) return;
+  if (choice === 'save') ed.overlay.querySelector('.modal-actions .btn-primary')?.click();
+  else if (choice === 'discard') {
+    ed.base = _instrEdValues(ed);
+    if (ed.id == null) window._pendingInstructionAttachments = [];
+    _instrEdFlushDraft(ed);
+    _instrEdClose(ed);
+  } else _instrEdPlanAutoSave(ed);
+}
+function _instrEdClose(ed) {
+  closeModal();
+  if (ed.savedOnce && currentPage === 'instructions') renderInstructions();
+}
+// از closeModal و openModal (app.js): پنجره یادداشت بسته یا با پنجره دیگری عوض می‌شود.
+// اگر چیزی ذخیره‌نشده مانده یا «کار جدید» باز می‌شود، خود پنجره کنار گذاشته می‌شود و بعد برمی‌گردد.
+function _instrEdLeaving(next) {
+  const ed = _instrEd;
+  if (!ed || ed.parked) return;
+  const kind = String(next?.overlayClass || '');
+  _instrEdFlushDraft(ed);
+  if (typeof _voiceSessions !== 'undefined') {
+    const content = _instrEdField(ed, 'content');
+    const voice = _voiceSessions.get(content);
+    if (voice) { try { voice.engine.stop(); } catch (_) {} }
+  }
+  if (next && !kind.includes('note-editor-modal') && ed.overlay.isConnected && (kind.includes('tp-new-todo') || _instrEdDirty(ed))) {
+    ed.scroll = ed.overlay.querySelector('.modal-body')?.scrollTop || 0;
+    ed.parked = true;
+    ed.overlay.remove();
+    return;
+  }
+  clearTimeout(ed.draftTimer);
+  clearTimeout(ed.saveTimer);
+  _instrEd = null;
+  if (window._instrUnloadOn) { window._instrUnloadOn = false; window.removeEventListener('beforeunload', _instrBeforeUnload); }
+  setTimeout(() => { // قدمی که برای دکمه برگشت گوشی اضافه شده بود
+    if (_instrEd || !history.state?.tpNoteEditor) return;
+    _instrHistSkip = true;
+    history.back();
+    setTimeout(() => { _instrHistSkip = false; }, 600);
+  }, 0);
+}
+// بعد از بسته شدن پنجره‌ای که روی یادداشت باز شده بود
+function _instrEdReturn() {
+  if (!_instrEd?.parked) return;
+  // «ذخیره و بعدی» ۱۵۰ میلی‌ثانیه بعد فرم کار بعدی را باز می‌کند
+  setTimeout(() => {
+    const ed = _instrEd;
+    if (!ed?.parked || document.getElementById('modal-overlay')) return;
+    ed.parked = false;
+    document.getElementById('modals').appendChild(ed.overlay);
+    if (typeof _lockModalPageScroll === 'function') _lockModalPageScroll();
+    const body = ed.overlay.querySelector('.modal-body');
+    if (body) body.scrollTop = ed.scroll || 0;
+    if (window.innerWidth > 768) ed.last?.focus({ preventScroll: true });
+    _instrEdPlanAutoSave(ed);
+  }, 250);
+}
+
+// دکمه برگشت گوشی: یک قدم اضافه در تاریخچه می‌گذاریم تا «برگشت» اول به خود ویرایشگر برسد
+function _instrHistPush() {
+  try { history.pushState({ ...(history.state || {}), tpNoteEditor: 1 }, '', location.href); } catch (_) {}
+}
+function _instrOnBack(e) {
+  if (_instrHistSkip) { _instrHistSkip = false; e.stopImmediatePropagation(); return; }
+  const ed = _instrEd;
+  if (!ed || !(ed.parked || ed.overlay.isConnected)) return;
+  e.stopImmediatePropagation();
+  const focusMode = document.getElementById('focus-mode-overlay');
+  if (!ed.parked && !focusMode && !ed.asking && !_instrEdDirty(ed)) { _instrEdClose(ed); return; }
+  _instrHistPush();
+  if (ed.parked) return;
+  if (focusMode) focusMode.querySelector('.x-close')?.click();
+  else void _instrEdRequestClose();
+}
+
+function _instrEdTool(ed, action) {
+  if (action === 'restore' || action === 'drop') _instrEdResolveDraft(ed, action === 'restore');
+  else if (action === 'check') {
+    const content = _instrEdField(ed, 'content');
+    // ردیف تازه زیر خط فعلی می‌آید، نه وسط آن
+    if (!ed.last) content.selectionStart = content.selectionEnd = content.value.length;
+    else if (content.selectionStart === content.selectionEnd) {
+      const end = content.value.indexOf('\n', content.selectionStart);
+      content.selectionStart = content.selectionEnd = end < 0 ? content.value.length : end;
+    }
+    insertChecklistItem(content.id);
+  } else if (action === 'todo') void _instrEdToTodo(ed);
+  else if (action === 'copy') {
+    const text = _instrShareText(_instrEdValues(ed));
+    if (text) copyToClipboard(text, 'متن یادداشت کپی شد ✓'); else showToast('متنی برای کپی وجود ندارد', 'error');
+  } else if (action === 'print') _instrPrint(_instrEdValues(ed));
+}
+// متن انتخاب‌شده ← خط زیر مکان‌نما ← عنوان ← خط اول متن
+function _instrTodoText(field, values) {
+  let text = '';
+  if (field && field.tagName === 'TEXTAREA') {
+    text = field.value.slice(field.selectionStart, field.selectionEnd);
+    if (!text.trim()) {
+      const start = field.value.lastIndexOf('\n', field.selectionStart - 1) + 1;
+      const end = field.value.indexOf('\n', field.selectionStart);
+      text = field.value.slice(start, end < 0 ? undefined : end);
+    }
+  }
+  return _instrPlainLines(text).join('\n') || values.title.trim() || _instrPlainLines(values.content)[0] || '';
+}
+async function _instrEdToTodo(ed) {
+  const text = _instrTodoText(ed.last, _instrEdValues(ed));
+  if (!text) { showToast('اول عنوان یا متنی بنویس', 'error'); return; }
+  await openAddTodo(); // openModal همین پنجره را کنار می‌گذارد و بعد از بستن فرم کار برمی‌گرداند
+  const quick = document.getElementById('todo-quick');
+  if (!quick) return;
+  quick.value = quick.value.trim() ? quick.value.trimEnd() + '\n' + text : text;
+  quick.dispatchEvent(new Event('input', { bubbles: true }));
+  quick.focus();
+  quick.selectionStart = quick.selectionEnd = quick.value.length;
+}
+function _instrShareText(values) {
+  return [values.title.trim(), _instrPlainText(values.content), values.extra.trim() && 'یادداشت تکمیلی:\n' + _instrPlainText(values.extra)].filter(Boolean).join('\n\n');
+}
+function _instrPrintHtml(values) {
+  const title = values.title.trim() || _instrTitleFromText(values.content) || 'یادداشت';
+  return `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/fonts/vazirmatn.css"><title>${escapeHtml(title)}</title><style>
+:root{--text:#1a1d2e;--text2:#4b5563;--text3:#6b7280;--bg2:#fff;--bg3:#f6f7f9;--border:#e5e7eb;--border2:#d1d5db;--accent:#6d5ae6;--accent2:#6d5ae6}
+*{box-sizing:border-box}body{margin:0;padding:32px 36px;font-family:'Vazirmatn',Tahoma,sans-serif;font-size:14px;line-height:2;color:var(--text);background:#fff;overflow-wrap:anywhere}
+h1.t{font-size:20px;line-height:1.6;margin:0 0 4px}.m{font-size:11px;color:var(--text3);margin-bottom:18px}h2.x{font-size:14px;margin:24px 0 6px}
+label{min-height:0!important;padding:2px 0!important}img{max-width:100%}@media print{body{padding:0}}</style></head><body>
+<h1 class="t">${escapeHtml(title)}</h1><div class="m">${escapeHtml(DateService.disp(values.date) || '')}</div>
+<div>${renderRich(values.content)}</div>${values.extra.trim() ? `<h2 class="x">یادداشت تکمیلی</h2><div>${renderRich(values.extra)}</div>` : ''}</body></html>`;
+}
+function _instrPrint(values) {
+  if (!_instrShareText(values)) { showToast('متنی برای چاپ وجود ندارد', 'error'); return; }
+  const w = window.open('', '_blank', 'width=860,height=900');
+  if (!w) { showToast('مرورگر جلوی پنجره چاپ را گرفت؛ اجازه پنجره بازشو را بده', 'error'); return; }
+  w.document.write(_instrPrintHtml(values));
+  w.document.close();
+  // قانون امنیتی سایت اسکریپت داخل پنجره چاپ را نمی‌پذیرد؛ چاپ از همین‌جا شروع می‌شود
+  const print = () => { try { w.focus(); w.print(); } catch (_) {} };
+  Promise.race([w.document.fonts?.ready, new Promise(resolve => setTimeout(resolve, 1500))]).then(() => setTimeout(print, 300));
+}
+
+// ── یادداشت سریع ──
+function _instrLastFolderKey() { return 'tp_instr_last_folder:' + _instrWsKey(); }
+function _instrRememberFolder(id) { try { if (id) localStorage.setItem(_instrLastFolderKey(), String(id)); } catch (_) {} }
+function _instrQuickFolders() {
+  return (_db.instructions || []).filter(n => !n.staff_id && _instrIsContainerNode(n) && _teamCanCreateInstruction(n.id))
+    .map(n => ({ id: +n.id, node: n, label: _instrTargetLabel(n.id) }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'fa'));
+}
+function _instrDefaultFolder(folders) {
+  let last = 0;
+  try { last = +localStorage.getItem(_instrLastFolderKey()) || 0; } catch (_) {}
+  const pick = folders.find(f => f.id === last)
+    || folders.find(f => f.node.kcat_key === 'personal')
+    || folders.find(f => f.node.type === 'kcategory') || folders[0];
+  return pick ? pick.id : null;
+}
+function openQuickInstruction() {
+  const id = _instrDefaultFolder(_instrQuickFolders());
+  if (id == null) { showToast('اول یک دسته‌بندی بساز', 'error'); return; }
+  openAddInstruction(id, 'note', { quick: true });
+}
+function _instrFolderSelectHtml(selected) {
+  return `<div class="form-group full note-ed-folder">
+      <label class="form-label" for="instr-folder">مسیر ذخیره (دسته‌بندی / پوشه)</label>
+      <select class="form-input" id="instr-folder">${_instrQuickFolders().map(f => `<option value="${f.id}" ${f.id === +selected ? 'selected' : ''}>${escapeHtml(f.label)}</option>`).join('')}</select>
+    </div>`;
+}
+
+// ── صفحه اول: آمار دسته‌بندی‌ها و آخرین یادداشت‌ها ──
+function _instrIsNote(n) { return !!n && !['category', 'kcategory', 'file'].includes(n.type); }
+// برای هر دسته یا پوشه: تعداد همه زیرپوشه‌ها، یادداشت‌ها و فایل‌ها، و آخرین تغییر در کل زیرمجموعه
+function _instrFolderStats(flat) {
+  const children = new Map();
+  flat.forEach(n => {
+    const parent = n.parent_id ? +n.parent_id : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(n);
+  });
+  const stats = new Map();
+  const visit = (node, trail) => {
+    const id = +node.id;
+    if (stats.has(id)) return stats.get(id);
+    const own = { folders: 0, notes: 0, files: 0, last: new Date(node.updated_at || 0).getTime() || 0 };
+    if (trail.has(id)) return own; // داده خراب: پوشه‌ای که داخل خودش است
+    trail.add(id);
+    (children.get(id) || []).forEach(child => {
+      if (_instrIsContainerNode(child)) {
+        const sub = visit(child, trail);
+        own.folders += 1 + sub.folders;
+        own.notes += sub.notes;
+        own.files += sub.files;
+        own.last = Math.max(own.last, sub.last);
+      } else {
+        own[child.type === 'file' ? 'files' : 'notes'] += 1;
+        own.last = Math.max(own.last, new Date(child.updated_at || 0).getTime() || 0);
+      }
+    });
+    trail.delete(id);
+    stats.set(id, own);
+    return own;
+  };
+  flat.filter(_instrIsContainerNode).forEach(node => visit(node, new Set()));
+  return stats;
+}
+function _instrStatsHtml(stat) {
+  if (!stat) return '';
+  const parts = [
+    stat.folders && `📁 ${fa(stat.folders)} پوشه`,
+    stat.notes && `📝 ${fa(stat.notes)} یادداشت`,
+    stat.files && `📎 ${fa(stat.files)} فایل`,
+  ].filter(Boolean);
+  if (!parts.length) parts.push('خالی');
+  if (stat.last) parts.push(`✏️ ${_relTime(new Date(stat.last).toISOString())}`);
+  return `<div class="instr-stats">${parts.map(part => `<span>${part}</span>`).join('')}</div>`;
+}
+function _instrRecentNotes(flat, limit = 5) {
+  const time = n => new Date(n.updated_at || n.created_at || 0).getTime() || 0;
+  return flat.filter(n => _instrIsNote(n) && time(n)).sort((a, b) => time(b) - time(a)).slice(0, limit);
+}
+function _instrRecentHtml(flat) {
+  const notes = _instrRecentNotes(flat);
+  if (!notes.length) return '';
+  return `<section class="instr-latest" aria-label="آخرین یادداشت‌ها">
+    <div class="instr-latest-title">⏱ آخرین یادداشت‌ها</div>
+    <div class="instr-latest-row">${notes.map(n => {
+      const where = _instrPathNodes(n.id).map(p => p.title).join(' / ');
+      return `<button type="button" class="instr-latest-card" onclick="openNoteDetail(${+n.id})">
+        <span class="instr-latest-name">${escapeHtml(n.icon || '📝')} ${escapeHtml(n.title || 'بدون عنوان')}</span>
+        ${where ? `<span class="instr-latest-where">${escapeHtml(where)}</span>` : ''}
+        <span class="instr-latest-time">${_relTime(n.updated_at || n.created_at)}</span>
+      </button>`;
+    }).join('')}</div>
+  </section>`;
+}
+
+function openAddInstruction(parentId, type, opts = {}) {
   if (!window._openingStaffInstruction) _staffInstructionContext = null;
   if (!_teamCanCreateInstruction(parentId)) { showToast('برای ساختن مورد جدید در این پوشه دسترسی نداری', 'error'); return; }
   if (!type) type = 'note';
@@ -8938,13 +9529,16 @@ function openAddInstruction(parentId, type) {
     /* ── Notes: title + content up front; secondary fields are collapsible. ── */
     bodyHtml = `
       <div class="form-group full">
-        <label class="form-label">عنوان *</label>
-        <input class="form-input" id="instr-title" placeholder="${pholder}" autofocus>
+        <label class="form-label">عنوان</label>
+        <input class="form-input" id="instr-title" placeholder="${pholder} — خالی بماند، خط اول متن عنوان می‌شود" autofocus>
       </div>
+      ${opts.quick ? _instrFolderSelectHtml(_pId) : ''}
       <div class="form-group full note-content-wrap">
         <label class="form-label">${isChecklist ? '✅ آیتم‌های چک‌لیست' : '📄 محتوا'}</label>
+        ${_instrEdToolsHtml()}
         ${richToolbar('instr-content')}
         <textarea class="form-textarea note-content-textarea" id="instr-content" rows="6" placeholder="${isChecklist ? 'هر خط یک آیتم — مثلاً: خرید بلیط' : 'محتوای یادداشت...'}">${isChecklist ? '[ ] \n[ ] \n[ ] ' : ''}</textarea>
+        <div class="note-ed-count" id="note-ed-count"></div>
       </div>
       ${_instrAttachSectionHtml(null)}
       <div class="form-group full">
@@ -8985,11 +9579,15 @@ function openAddInstruction(parentId, type) {
       </div>`;
   }
 
-  openModal(modalTitle, `<div class="form-grid">${bodyHtml}</div>`, [
+  const isNote = type !== 'category' && type !== 'kcategory' && !isFile;
+  openModal(opts.quick ? '📝 یادداشت سریع' : modalTitle, `${isNote ? _instrEdTopHtml() : ''}<div class="form-grid">${bodyHtml}</div>`, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveAddInstruction(${_pId||'null'},'${type === 'checklist' ? 'note' : type}')` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
-  ], (type !== 'category' && type !== 'kcategory' && !isFile) ? { overlayClass: 'note-editor-modal' } : {});
-  if (type !== 'category' && type !== 'kcategory' && !isFile) initDatePickers();
+  ], isNote ? { overlayClass: 'note-editor-modal' } : {});
+  if (isNote) {
+    initDatePickers();
+    _instrEdStart({ prefix: 'instr-', parentId: _pId, quick: !!opts.quick, staffId: _staffInstructionContext?.staffId || null });
+  }
   // note-content-textarea نباید هیچ‌وقت auto-grow بگیرد (باعث jump کیبورد iOS می‌شد)؛
   // اگر به هر دلیلی data-autogrow-ready یا style.height از قبل روی این المان مانده،
   // اینجا پاکش می‌کنیم تا CSS اسکرول داخلی (height:100%) بدون تداخل اعمال شود.
@@ -9042,7 +9640,11 @@ async function saveAddInstruction(parentId, type) {
   _setInstructionSaveBusy(true);
   try {
   const pending = window._pendingInstructionAttachments || [];
+  const ed = type === 'note' && _instrEd?.prefix === 'instr-' && _instrEd.id == null ? _instrEd : null;
+  const typed = ed ? _instrEdValues(ed) : null;
+  if (ed) parentId = _instrEdParent(ed);
   let title = document.getElementById('instr-title')?.value.trim();
+  if (!title && ed) title = _instrTitleFromText(typed.content);
   if (type === 'file') {
     if (!pending.length) { showToast('حداقل یک فایل انتخاب کنید', 'error'); return; }
     if (!title) {
@@ -9073,6 +9675,12 @@ async function saveAddInstruction(parentId, type) {
   });
   if (res && res.ok === false) { showToast(res.error || 'ذخیره نشد', 'error'); return; }
   window._pendingInstructionAttachments = [];
+  if (type === 'note') _instrRememberFolder(staffCtx ? null : _parentId);
+  if (ed) {
+    // از این لحظه یادداشت ساخته شده؛ اگر برنامه وسط همگام‌سازی بسته شود، پیش‌نویس نباید نسخه دوم بسازد
+    ed.id = res.id;
+    _instrEdMarkSaved(ed, typed);
+  }
 
   // Do not claim cross-device success until the server has acknowledged this
   // exact database revision. The local copy remains safe when offline, while
@@ -9086,7 +9694,15 @@ async function saveAddInstruction(parentId, type) {
       synced = false;
     }
   }
-  closeModal();
+  // چیزی که در زمان همگام‌سازی به متن اضافه شده هم ذخیره شود
+  if (ed && ed === _instrEd && _instrEdDirty(ed)) {
+    const later = _instrEdValues(ed);
+    const patch = _instrEdPatch(_instrEdChanged(ed));
+    if ('title' in patch && !patch.title) delete patch.title;
+    const more = await window.api.instructions.update({ id: ed.id, ...patch });
+    if (more && more.ok !== false) _instrEdMarkSaved(ed, later);
+  }
+  if (!ed || ed === _instrEd) closeModal();
   showToast(
     synced ? 'ذخیره و بین دستگاه‌ها همگام شد ✓' : 'روی این دستگاه ذخیره شد؛ همگام‌سازی با اینترنت دوباره انجام می‌شود',
     synced ? 'success' : 'error'
@@ -9157,8 +9773,10 @@ function openEditInstruction(id) {
       </div>
       <div class="form-group full note-content-wrap">
         <label class="form-label">📄 محتوا</label>
+        ${_instrEdToolsHtml()}
         ${richToolbar('ei-content')}
         <textarea class="form-textarea note-content-textarea" id="ei-content" rows="6">${escapeHtml(_cleanupColorMarkers(node.content||''))}</textarea>
+        <div class="note-ed-count" id="note-ed-count"></div>
       </div>
       ${_instrAttachSectionHtml(id)}
       <details class="detail-section" style="margin:0 0 12px">
@@ -9200,12 +9818,14 @@ function openEditInstruction(id) {
       `;
   }
 
-  openModal(`✏️ ویرایش — ${escapeHtml(node.title)}`, `<div class="form-grid">${bodyHtml}</div>`, [
+  const isNote = _instrIsNote(node);
+  openModal(`✏️ ویرایش — ${escapeHtml(node.title)}`, `${isNote ? _instrEdTopHtml() : ''}<div class="form-grid">${bodyHtml}</div>`, [
     { label: 'ذخیره', cls: 'btn-primary', action: `saveEditInstruction(${id},${escapeAttr(node.type)})` },
     { label: 'انصراف', cls: 'btn-ghost', action: 'closeModal()' },
-  ], node.type === 'note' ? { overlayClass: 'note-editor-modal' } : {});
-  if (node.type === 'note') {
+  ], isNote ? { overlayClass: 'note-editor-modal' } : {});
+  if (isNote) {
     initDatePickers();
+    _instrEdStart({ id: numId, prefix: 'ei-', parentId: node.parent_id ? +node.parent_id : null, staffId: node.staff_id || null });
     // پاک‌سازی دفاعی auto-grow برای textarea محتوای یادداشت (رجوع به توضیح مشابه در openAddInstruction)
     (function _stripAutoGrowFromNoteContent() {
       const ta = document.getElementById('ei-content');
@@ -9226,6 +9846,39 @@ function openEditInstruction(id) {
   }
 }
 
+// دکمه «ذخیره» در ویرایش یادداشت. اگر همان بخش در دستگاه دیگری هم عوض شده باشد، هیچ نسخه‌ای بی‌خبر پاک نمی‌شود.
+async function _instrEdSaveNow(ed) {
+  const conflict = _instrEdConflict(ed);
+  const values = _instrEdValues(ed);
+  let choice = 'replace';
+  if (conflict) {
+    ed.asking = true;
+    choice = await _tpDialog({
+      title: conflict === 'gone' ? 'این یادداشت حذف شده' : 'این یادداشت در دستگاه دیگری هم عوض شده',
+      message: conflict === 'gone' ? 'اصل یادداشت دیگر وجود ندارد. نوشته‌ات را می‌توانی جدا نگه داری.' : 'می‌توانی نوشته‌ات را جدا نگه داری تا هر دو نسخه بمانند، یا جای نسخه دیگر بگذاری.',
+      buttons: [
+        { label: 'ذخیره به‌عنوان یادداشت جدید', value: 'copy', primary: true },
+        ...(conflict === 'gone' ? [] : [{ label: 'جایگزین نسخه دیگر شود', value: 'replace', danger: true }]),
+        { label: 'ادامه نوشتن', value: 'cancel' },
+      ],
+      extraClass: 'note-ed-leave',
+    });
+    ed.asking = false;
+    if (choice !== 'copy' && choice !== 'replace') return '';
+  }
+  let res;
+  if (choice === 'copy') {
+    const home = (_db.instructions || []).some(n => +n.id === +ed.parentId) ? ed.parentId : (ed.staffId ? null : _instrDefaultFolder(_instrQuickFolders()));
+    res = await window.api.instructions.add({
+      ..._instrEdPatch(values), title: values.title.trim() + ' (نسخه این دستگاه)', type: 'note', parent_id: home,
+      staff_id: ed.staffId, instruction_scope: ed.staffId ? 'staff' : '',
+    });
+  } else res = await window.api.instructions.update({ id: ed.id, ..._instrEdPatch(_instrEdChanged(ed)) });
+  if (!res || res.ok === false) { showToast(res?.error || 'ذخیره نشد', 'error'); return ''; }
+  _instrEdMarkSaved(ed, values);
+  return choice;
+}
+
 async function saveEditInstruction(id, type) {
   if (window._instrSaveInProgress) return;
   window._instrSaveInProgress = true;
@@ -9233,11 +9886,25 @@ async function saveEditInstruction(id, type) {
   try {
   if (!_teamCanInstructionNode(id)) { showToast('به این مورد دسترسی نداری', 'error'); return; }
   const existingNode = (_db.instructions || []).find(n => +n.id === +id);
+  const ed = _instrEd && !_instrEd.parked && +_instrEd.id === +id ? _instrEd : null;
   let title = document.getElementById('ei-title')?.value.trim();
+  if (!title && ed) {
+    title = _instrTitleFromText(document.getElementById('ei-content')?.value);
+    if (title) document.getElementById('ei-title').value = title;
+  }
   if (!title && (type === 'file' || existingNode?.type === 'file')) {
     title = existingNode?.title || 'فایل';
   } else if (!title) {
     showToast('عنوان را وارد کنید','error'); return;
+  }
+  if (ed) {
+    const saved = await _instrEdSaveNow(ed);
+    if (!saved) return;
+    if (ed === _instrEd) closeModal();
+    showToast(saved === 'copy' ? 'به‌عنوان یادداشت جدید ذخیره شد ✓' : 'ذخیره شد ✓', 'success');
+    if (existingNode?.staff_id) { _openStaffInstructions(existingNode.staff_id, existingNode.parent_id || null); return; }
+    renderInstructions();
+    return;
   }
   const res = await window.api.instructions.update({
     id, title,
