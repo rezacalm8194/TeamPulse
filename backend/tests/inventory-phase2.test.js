@@ -37,7 +37,7 @@ function stockContext(db) {
 
 function importContext(existing = []) {
   const ctx = vm.createContext({ PKG_TYPES: existing });
-  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_pkgTypeSku', '_pkgTypeItemKind']) vm.runInContext(extract(app, n), ctx);
+  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_catalogCodeIndex', '_applyPkgTypeBarcode', '_pkgTypeSku', '_pkgTypeItemKind']) vm.runInContext(extract(app, n), ctx);
   for (const n of ['_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows', '_importMapSet']) vm.runInContext(extract(finance, n), ctx);
   return ctx;
 }
@@ -151,9 +151,10 @@ test('phase2: wiring — form hints, export/template columns, wizard entries, un
   assert.match(app, /return _P\(\{ok:true,added,updated,skipped,ids\}\);/);
   assert.match(app, /openMigrationWizardModal\(\)">🚀 انتقال از نرم‌افزار قبلی/);
   assert.match(app, /'openMigrationWizardModal', 'openPartyImportModal', 'undoLastMigrationImport'/);
-  assert.match(finance, /'نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', 'موجودی', 'حداقل موجودی'/);
-  assert.match(finance, /'نام', 'کد کالا', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید', 'موجودی', 'حداقل موجودی'/);
+  assert.match(finance, /'نام', 'قیمت', 'قیمت همکاری', 'واحد', 'نوع', 'دسته‌بندی', 'کد', \.\.\.\(hasBarcodes \? \['بارکد'\] : \[\]\), 'موجودی', 'حداقل موجودی'/);
+  assert.match(finance, /'نام', 'کد کالا', 'بارکد', 'دسته‌بندی', 'واحد', 'قیمت فروش', 'قیمت همکاری', 'قیمت خرید', 'موجودی', 'حداقل موجودی'/);
   assert.match(finance, /ثبت موجودی اول دوره و روشن کردن پیگیری موجودی/);
+  assert.match(finance, /id="svc-import-allow-zero"/);
   assert.match(finance, /گزارشات ← انبار ← موجودی کالا/);
   assert.match(finance, /function undoLastMigrationImport\(/);
   assert.match(finance, /type_label: 'مانده اول دوره', opening_balance: true/);
@@ -164,7 +165,7 @@ test('phase2: wiring — form hints, export/template columns, wizard entries, un
   assert.match(block, /@media \(max-width: 768px\)/);
 });
 
-test('phase2: Holoo export with both کد کالا and بارکد prefers barcode and falls back to کد کالا when barcode is empty', () => {
+test('phase2: Holoo export with both کد کالا and بارکد keeps each in its own field', () => {
   const ctx = importContext();
   const rows = [
     ['کد کالا', 'نام کالا', 'بارکد', 'قیمت فروش'],
@@ -175,6 +176,33 @@ test('phase2: Holoo export with both کد کالا and بارکد prefers barcod
   assert.equal(map.sku, 0);
   assert.equal(map.barcode, 2);
   const parsed = ctx._svcImportFromRows(rows);
-  assert.equal(parsed[0].sku, '6260123456789');
+  assert.equal(parsed[0].sku, '1001');
+  assert.equal(parsed[0].barcode, '6260123456789');
   assert.equal(parsed[1].sku, '1002');
+  assert.equal(parsed[1].barcode, '');
+});
+
+test('phase2: sequential multi-warehouse Holoo import preserves non-zero stock when second file has 0 (unless allowed)', () => {
+  const db = {
+    package_types: [{ id: 1, label: 'لولا دو پارچه سفید 14', sku: '00301123', track_stock: true, stock_qty: 82 }],
+    stock_moves: [{ id: 'sm1', type_id: 1, ref_type: 'excel_import', ref_id: 'imp1', delta: 82 }],
+  };
+  const ctx = stockContext(db);
+  ctx._importSourceOf = id => (String(id || '').startsWith('imp2-') ? '2' : '1');
+  vm.runInContext(
+    extract(finance, '_svcImportSkipZeroStockOverwrite') + '\n' + extract(finance, '_applyImportOpeningStock'),
+    ctx
+  );
+
+  // ورود انبار دوم (انبار مفتول) که همین کالا را با موجودی ۰ دارد: موجودی ۸۲ باید حفظ شود
+  const kept = ctx._applyImportOpeningStock([{ id: 1, row: { stock: 0, min_stock: null } }], 'imp2');
+  assert.equal(kept.moves, 0);
+  assert.equal(kept.skippedZero, 1);
+  assert.equal(db.package_types[0].stock_qty, 82);
+
+  // اگر کاربر تیک «صفر کردن موجودیِ کالاهایی که قبلاً موجودی داشته‌اند» را بزند، صفر می‌شود
+  const zeroed = ctx._applyImportOpeningStock([{ id: 1, row: { stock: 0, min_stock: null } }], 'imp3', { allowZeroOverwrite: true });
+  assert.equal(zeroed.moves, 1);
+  assert.equal(zeroed.skippedZero, 0);
+  assert.equal(db.package_types[0].stock_qty, 0);
 });

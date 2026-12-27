@@ -23,7 +23,7 @@ function extractFunction(source, name) {
 function parserContext(existing = []) {
   const sb = { PKG_TYPES: existing };
   vm.createContext(sb);
-  for (const n of ['_serviceLabelKey', '_serviceMergeKey']) vm.runInContext(extractFunction(appSource, n), sb);
+  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_pkgTypeSku', '_catalogCodeIndex']) vm.runInContext(extractFunction(appSource, n), sb);
   for (const n of ['_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportSplitPaste']) {
     vm.runInContext(extractFunction(financeSource, n), sb);
   }
@@ -79,7 +79,7 @@ test('addMany adds 1000 items in one save and skips or updates existing names', 
     _P: v => v,
   };
   vm.createContext(sb);
-  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_pkgTypePrice', '_pkgTypeUnitKind', '_pkgTypeUnitPatch']) {
+  for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_pkgTypePrice', '_pkgTypeUnitKind', '_pkgTypeUnitPatch', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_pkgTypeSku', '_catalogCodeIndex']) {
     vm.runInContext(extractFunction(appSource, n), sb);
   }
   sb._bumpCollectionNextId = t => Math.max(0, ...sb._db[t].map(x => x.id)) + 1;

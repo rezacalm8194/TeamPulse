@@ -11009,3 +11009,38 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .sale-group-line{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;line-height:1.6}
 .sale-group-line b{font-weight:600;color:var(--text);white-space:nowrap}
 .sale-group-line small{color:var(--text3)}
+/* چاپ اتیکت و بارکد */
+.label-print{display:flex;flex-direction:column;gap:10px}
+.label-opts{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
+.label-preview{display:flex;justify-content:center;padding-block:10px;padding-inline:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg3)}
+#lbl-frame{inline-size:100%;block-size:210px;border:0;border-radius:6px;background:#e9e9ee}
+#lbl-frame.is-sheet{block-size:340px}
+.label-rows{display:flex;flex-direction:column;max-block-size:300px;overflow-y:auto;border:1px solid var(--border);border-radius:10px}
+.label-row{display:flex;align-items:center;gap:10px;padding-block:7px;padding-inline:12px;border-block-end:1px solid var(--border)}
+.label-row:last-child{border-block-end:0}
+.label-row.is-off b{color:var(--text3)}
+.label-row-text{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere}
+.label-row-text b{display:block;font-size:13px;font-weight:600}
+.label-row-text small{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:11.5px;color:var(--text2)}
+.label-row .form-input{flex:0 0 72px;inline-size:72px;text-align:center}
+/* تحلیل فروش و کالاهای راکد */
+.insights{display:flex;flex-direction:column;gap:14px}
+.insight-sec h3{margin:0;font-size:14px}
+.insight-sec h3 small{font-weight:400;color:var(--text2)}
+.insight-sec .btn{margin-block-start:6px}
+.insight-row{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-end:1px solid var(--border)}
+.insight-row .btn{margin-block-start:0;flex:0 0 auto}
+.insight-text{flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere}
+.insight-text b{display:block;font-size:13px;font-weight:600}
+.insight-text small{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:11.5px;color:var(--text2)}
+.insight-side{flex:0 0 auto;max-inline-size:48%;font-size:13px;font-weight:700;text-align:end}
+.insight-side small{display:block;font-size:11.5px;font-weight:400;color:var(--text2)}
+.insight-good{color:var(--green)}
+.insight-empty{margin-block:6px;font-size:12.5px;color:var(--text2)}
+@media (max-width:640px){.label-opts{grid-template-columns:minmax(0,1fr)}}
+/* بارکد کارخانه‌ای کنار کد داخلی */
+.sup-barcode-field-wrap{grid-column:span 6}
+.sup-barcode-inline{inline-size:190px}
+.stocktake-find{display:flex;align-items:center;gap:6px}
+.stocktake-find .stocktake-search{flex:1 1 auto;min-inline-size:0}
+@media (max-width:640px){.sup-barcode-field-wrap{grid-column:1 / -1}}

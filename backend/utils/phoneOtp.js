@@ -47,7 +47,7 @@ class OtpError extends Error {
   }
 }
 
-function createPhoneOtpService({ db, send, secret, now = () => Date.now() }) {
+function createPhoneOtpService({ db, send, secret, now = () => Date.now(), notConfiguredCode = 'sms_not_configured', failedCode = 'sms_failed' }) {
   if (!secret) throw new Error('phoneOtp: secret required');
   ensurePhoneOtpSchema(db);
   const hashCode = (phone, purpose, code) =>
@@ -56,7 +56,7 @@ function createPhoneOtpService({ db, send, secret, now = () => Date.now() }) {
   // shouldSend=false: فقط شمارش محدودیت (برای شماره‌ای که حسابی ندارد)، بدون پیامک.
   async function requestCode({ phone, purpose, ip = '', shouldSend = true }) {
     if (!PURPOSES.has(purpose)) throw new OtpError('invalid_purpose', 400);
-    if (typeof send !== 'function') throw new OtpError('sms_not_configured', 503);
+    if (typeof send !== 'function') throw new OtpError(notConfiguredCode, 503);
     const t = now();
     const last = db.prepare(`SELECT created_at FROM phone_otps WHERE phone=? AND purpose=? ORDER BY created_at DESC LIMIT 1`).get(phone, purpose);
     if (last) {
@@ -78,7 +78,8 @@ function createPhoneOtpService({ db, send, secret, now = () => Date.now() }) {
     } catch (err) {
       // ارسال نشد: کد باطل می‌شود و فاصله‌ی ارسال دوباره را نمی‌گیرد.
       db.prepare('DELETE FROM phone_otps WHERE id=?').run(id);
-      throw new OtpError(err && err.code === 'sms_not_configured' ? 'sms_not_configured' : 'sms_failed', 503);
+      const codeName = err && (err.code === 'sms_not_configured' || err.code === 'email_not_configured') ? err.code : failedCode;
+      throw new OtpError(codeName, 503);
     }
     return { sent: true, ttl: CODE_TTL_MS / 1000 };
   }
@@ -134,4 +135,27 @@ function createKavenegarSender({ apiKey, template, fetchImpl = globalThis.fetch,
   };
 }
 
-module.exports = { ensurePhoneOtpSchema, createPhoneOtpService, createKavenegarSender, OtpError, _consts: { CODE_TTL_MS, MAX_ATTEMPTS, RESEND_GAP_MS } };
+function createEmailOtpSender({ smtpUrl, mailFrom, mailer } = {}) {
+  let transport = null;
+  if ((smtpUrl && mailFrom) || mailer) {
+    try { transport = mailer || require('nodemailer').createTransport(smtpUrl); } catch (_) { transport = null; }
+  }
+  if (!transport || !mailFrom) return null;
+  return async function sendEmailOtp(targetKey, code) {
+    const to = String(targetKey || '').replace(/^email:/i, '').trim();
+    if (!to) throw new OtpError('email_failed', 503);
+    await transport.sendMail({
+      from: mailFrom,
+      to,
+      subject: 'کد بازیابی رمز عبور تیم‌پالس',
+      text: `کد بازیابی رمز عبور شما در تیم‌پالس: ${code}\nاین کد تا ۳ دقیقه اعتبار دارد.\nاگر شما این درخواست را ثبت نکرده‌اید، این ایمیل را نادیده بگیرید.`,
+      html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.9;color:#111827">
+        <p>کد بازیابی رمز عبور شما در <b>تیم‌پالس</b>:</p>
+        <p style="font-size:24px;font-weight:700;letter-spacing:6px;direction:ltr;text-align:center;background:#f3f4f6;padding:12px 16px;border-radius:10px">${code}</p>
+        <p style="font-size:12px;color:#6b7280">این کد تا ۳ دقیقه اعتبار دارد. اگر شما این درخواست را ثبت نکرده‌اید، این ایمیل را نادیده بگیرید.</p>
+      </div>`,
+    });
+  };
+}
+
+module.exports = { ensurePhoneOtpSchema, createPhoneOtpService, createKavenegarSender, createEmailOtpSender, OtpError, _consts: { CODE_TTL_MS, MAX_ATTEMPTS, RESEND_GAP_MS } };

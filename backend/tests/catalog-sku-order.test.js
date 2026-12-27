@@ -19,9 +19,9 @@ const plain = v => JSON.parse(JSON.stringify(v));
 function load(extra = {}) {
   const ctx = vm.createContext({ PKG_TYPES: [], ...extra });
   vm.runInContext([
-    ...['_normalizeCatalogSku', '_catalogSkuCompare', '_suggestNextCatalogSku', '_skuKey', '_pkgTypeSku'].map(n => fn(app, n)),
+    ...['_normalizeCatalogSku', '_catalogSkuCompare', '_suggestNextCatalogSku', '_skuKey', '_pkgTypeSku', '_normalizeCatalogBarcode'].map(n => fn(app, n)),
     ...['_sortCatalogEntries', '_autoSkuForNewItem', '_syncNewItemSku'].map(n => fn(suppliers, n)),
-    ...['_findDuplicateSkuItem', 'addServiceProductFromCatalog'].map(n => fn(finance, n)),
+    ...['_findDuplicateSkuItem', '_findDuplicateBarcodeItem', 'addServiceProductFromCatalog'].map(n => fn(finance, n)),
   ].join('\n'), ctx);
   return ctx;
 }

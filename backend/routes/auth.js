@@ -14,7 +14,7 @@ const {
 const { ensureTeamAccessSchema, normalizeWorkspaceId, workspaceStorageKey } = require('../utils/teamAccessSchema');
 const { loadWorkspaceMeta, loadDocumentParts } = require('../utils/documentStore');
 const { logger } = require('../utils/logger');
-const { createPhoneOtpService, createKavenegarSender, OtpError } = require('../utils/phoneOtp');
+const { createPhoneOtpService, createKavenegarSender, createEmailOtpSender, OtpError } = require('../utils/phoneOtp');
 const { createDeviceSessions } = require('../utils/deviceSessions');
 const googleLogin = require('../utils/googleLogin');
 const googleOauth = require('../utils/googleDriveOauth');
@@ -37,28 +37,42 @@ try { db.exec('ALTER TABLE accounts ADD COLUMN phone TEXT'); } catch {}
 try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_phone_unique ON accounts(phone) WHERE phone IS NOT NULL AND phone<>''"); } catch {}
 
 function normalizeIranPhone(value) {
-  let phone = String(value || '').trim().replace(/[^0-9+]/g, '');
+  let phone = String(value || '')
+    .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .trim()
+    .replace(/[^0-9+]/g, '');
   if (phone.startsWith('+98')) phone = '0' + phone.slice(3);
   else if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
   else if (/^9\d{9}$/.test(phone)) phone = '0' + phone;
   return /^09\d{9}$/.test(phone) ? phone : '';
 }
 
-// ── کد یک‌بارمصرف پیامکی (کاوه‌نگار) ──
-// بدون KAVENEGAR_API_KEY و KAVENEGAR_OTP_TEMPLATE، مسیرهای کد پاسخ sms_not_configured می‌دهند.
+// ── کد یک‌بارمصرف پیامکی (کاوه‌نگار) و ایمیلی (SMTP) ──
+// بدون KAVENEGAR_API_KEY و KAVENEGAR_OTP_TEMPLATE، مسیرهای کد پیامکی پاسخ sms_not_configured می‌دهند.
 const otp = createPhoneOtpService({
   db,
   send: createKavenegarSender({ apiKey: process.env.KAVENEGAR_API_KEY, template: process.env.KAVENEGAR_OTP_TEMPLATE }),
   secret: process.env.OTP_SECRET || process.env.JWT_SECRET || 'teampulse-otp',
+});
+const emailOtp = createPhoneOtpService({
+  db,
+  send: createEmailOtpSender({ smtpUrl: process.env.SMTP_URL, mailFrom: process.env.MAIL_FROM }),
+  secret: process.env.OTP_SECRET || process.env.JWT_SECRET || 'teampulse-otp',
+  notConfiguredCode: 'email_not_configured',
+  failedCode: 'email_failed',
 });
 const OTP_MESSAGES = {
   otp_too_soon: 'کد قبلی تازه فرستاده شده؛ کمی صبر کن و دوباره بخواه.',
   otp_limit: 'تعداد درخواست کد زیاد شده؛ یک ساعت دیگر امتحان کن.',
   sms_not_configured: 'ارسال پیامک هنوز راه‌اندازی نشده؛ با پشتیبانی تماس بگیر.',
   sms_failed: 'ارسال پیامک ممکن نشد؛ چند دقیقه بعد دوباره امتحان کن.',
+  email_not_configured: 'ارسال ایمیل هنوز روی سرور راه‌اندازی نشده؛ از بازیابی با شماره موبایل استفاده کن یا با پشتیبانی تماس بگیر.',
+  email_failed: 'ارسال ایمیل ممکن نشد؛ چند دقیقه بعد دوباره امتحان کن.',
   invalid_purpose: 'درخواست نامعتبر است.',
 };
 const OTP_SENT_MESSAGE = 'اگر این شماره در تیم‌پالس ثبت شده باشد، کد برایش پیامک شد.';
+const EMAIL_OTP_SENT_MESSAGE = 'اگر این ایمیل در تیم‌پالس ثبت شده باشد، کد بازیابی برایش ایمیل شد.';
 const INVALID_CODE = { error: 'invalid_code', message: 'کد درست نیست یا منقضی شده است.' };
 
 function otpErrorResponse(req, res, e) {
@@ -701,6 +715,48 @@ router.post('/forgot-password/verify', async (req, res) => {
     res.json({ success: true });
   } catch (e) {
     logger.error('password_reset_failed', { requestId: req.requestId, error: e });
+    res.status(500).json({ error: 'reset_failed' });
+  }
+});
+
+// بازیابی رمز با ایمیل / جیمیل (با SMTP_URL و MAIL_FROM). پاسخ برای ایمیل ثبت‌شده و ثبت‌نشده یکسان است.
+router.post('/forgot-password/email/request', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'invalid_email', message: 'نشانی ایمیل معتبر نیست.' });
+  }
+  const user = db.prepare('SELECT * FROM accounts WHERE lower(trim(email))=? AND is_active=1 AND deleted_at IS NULL ORDER BY datetime(created_at) ASC, rowid ASC LIMIT 1').get(email) || null;
+  try {
+    await emailOtp.requestCode({ phone: 'email:' + email, purpose: 'reset', ip: req.ip, shouldSend: !!user });
+  } catch (e) {
+    return otpErrorResponse(req, res, e);
+  }
+  res.json({ ok: true, message: EMAIL_OTP_SENT_MESSAGE, ttl: 180 });
+});
+
+router.post('/forgot-password/email/verify', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const newPassword = String(req.body?.new_password || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'invalid_email', message: 'نشانی ایمیل معتبر نیست.' });
+    }
+    if (newPassword.length < 8) return res.status(400).json({ error: 'password too short' });
+    const user = db.prepare('SELECT * FROM accounts WHERE lower(trim(email))=? AND is_active=1 AND deleted_at IS NULL ORDER BY datetime(created_at) ASC, rowid ASC LIMIT 1').get(email) || null;
+    if (!user || !emailOtp.verifyCode({ phone: 'email:' + email, purpose: 'reset', code: req.body?.code })) {
+      logger.warn('password_reset_email_bad_code', { requestId: req.requestId, ip: req.ip });
+      return res.status(400).json(INVALID_CODE);
+    }
+    const hash = await bcrypt.hash(newPassword, 10);
+    db.transaction(() => {
+      db.prepare("UPDATE accounts SET password=?, email_verified_at=COALESCE(email_verified_at, datetime('now')), updated_at=datetime('now') WHERE id=?").run(hash, user.id);
+      bumpTokenVersion(db, user.id);
+      devices.revokeAll(user.id);
+    })();
+    logger.info('password_reset_by_email_otp', { requestId: req.requestId, userId: user.id });
+    res.json({ success: true });
+  } catch (e) {
+    logger.error('password_reset_email_failed', { requestId: req.requestId, error: e });
     res.status(500).json({ error: 'reset_failed' });
   }
 });
