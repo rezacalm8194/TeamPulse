@@ -3680,10 +3680,12 @@ body.light mark { background: rgba(251,191,36,.5); }
 .finance-tools-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding-bottom:2px; }
 .finance-tools-grid.is-single { grid-template-columns:minmax(0,1fr); }
 .finance-tool { min-height:58px; padding:10px 12px; display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px; border:1px solid var(--border2); border-radius:12px; background:var(--bg3); color:var(--text); font:inherit; font-size:12px; font-weight:700; text-align:start; cursor:pointer; transition:border-color .15s, background .15s; }
-.finance-tool-ic { font-size:18px; line-height:1; flex-shrink:0; }
+.finance-tool-ic { display:grid; place-items:center; inline-size:32px; block-size:32px; flex:0 0 auto; border-radius:9px; background:rgba(124,106,247,.12); color:var(--accent2); }
+.finance-tool-ic svg { inline-size:19px; block-size:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.finance-tool.is-caution .finance-tool-ic { background:rgba(251,191,36,.14); color:var(--amber); }
 .finance-tool-text { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .finance-tool-text b { font-size:12.5px; color:var(--text); }
-.finance-tool-text small { font-size:10.5px; font-weight:500; color:var(--text2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.finance-tool-text small { font-size:11px; font-weight:500; line-height:1.6; color:var(--text2); overflow-wrap:anywhere; }
 .finance-tool:hover { border-color:var(--accent); color:var(--accent2); }
 .finance-tool.is-caution { border-color:rgba(251,191,36,.32); background:rgba(251,191,36,.06); }
 .finance-tool.is-caution:hover { border-color:var(--amber); }
@@ -8269,6 +8271,10 @@ button.tp-dx:hover{border-color:var(--border2);color:var(--text)}
 .invoice-ai-bar #invoice-photo { margin-block-end: 0; }
 .invoice-ai-bar #invoice-voice { flex: 0 1 auto; }
 .invoice-ai-bar #invoice-voice:has(.invoice-voice-panel:not([hidden])) { flex: 1 0 100%; }
+.np-ai-voice { margin-block-end: 10px; }
+.np-ai-voice[hidden] { display: none; }
+.np-ai-voice-status { display: inline-block; margin-inline-start: 8px; font-size: 12px; color: var(--text2); line-height: 1.7; }
+.tp-voice-cta-highlight { border-color: var(--accent) !important; background: rgba(124, 106, 247, 0.16) !important; color: var(--text) !important; box-shadow: 0 0 0 2px rgba(124, 106, 247, 0.28); }
 .invoice-customer-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-block-start: 6px; font-size: 11.5px; color: var(--text2); }
 .invoice-customer-meta[hidden] { display: none; }
 .invoice-copy-last { padding-block: 3px; padding-inline: 8px; font-size: 11px; }
@@ -9979,6 +9985,8 @@ button.sup-cat-kpi:hover, .sup-cat-kpi.is-active { border-color: var(--accent); 
 }
 .tp-scan-status { margin: 0; font-size: 12.5px; color: var(--text2); line-height: 1.7; }
 .tp-scan-manual { display: flex; gap: 8px; }
+.tp-scan-manual[hidden] { display: none; }
+.is-scan-hit { outline: 2px solid var(--green, #22c55e); outline-offset: 1px; }
 .tp-scan-manual .form-input { flex: 1 1 auto; min-inline-size: 0; }
 .sp-items-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .supplier-order-share {
@@ -11181,4 +11189,107 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
   .note-ed-foot > .voice-status-label:not([style*="none"]) ~ .note-ed-count { display:none; }
   .note-ed-draft-btns, .note-ed-draft-btns .btn { flex:1 1 auto; justify-content:center; }
   .note-ed-leave .tp-dialog-actions { flex-direction:column; align-items:stretch; }
+}
+/* ── مدیریت مالی در گوشی: هدر، فیلتر هزینه‌ها، گروه‌ها و نوار مالی (۱۴۰۵/۱۰/۰۶) ── */
+.exp-topbar-more { display:none; }
+.exp-topbar-more-names { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.exp-search-wrap input { flex:1 1 auto; inline-size:100%; min-inline-size:0; }
+.mstu-family { max-inline-size:100%; }
+.family-card-header .family-actions { order:3; }
+@media(max-width:768px){
+  .exp-topbar-actions { flex-wrap:nowrap; }
+  .exp-topbar-more { display:inline-flex; }
+  .exp-topbar-more .row-menu-btn { inline-size:36px; block-size:36px; border-radius:9px; font-size:17px; }
+  .exp-topbar-add { justify-content:center; block-size:36px; min-inline-size:36px; }
+  .topbar:has(.exp-topbar-actions) .topbar-actions { flex:1 0 auto; }
+
+  .exp-stats { gap:6px; margin-block-end:10px; }
+  .exp-stats .stat-card { padding-block:7px; padding-inline:10px; }
+  .exp-stats :is(.stat-label,.stat-value,.stat-sub) { margin-block:0; line-height:1.55; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .exp-stats .stat-sub { font-size:10px; }
+
+  /* بازه و جست‌وجو همیشه؛ بقیه فیلترها پشت دکمه «فیلترها» */
+  .exp-filter-fold { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-block-end:10px; padding-block:10px; padding-inline:10px; }
+  .exp-filter-fold :is(.exp-filter-top,.exp-filter-grid) { display:contents; }
+  .exp-filter-fold .exp-period-chips { grid-column:1/-1; min-inline-size:0; }
+  .exp-filter-fold .exp-search-wrap { grid-column:auto; }
+  .exp-filter-fold .exp-search-wrap { box-sizing:border-box; block-size:42px; padding-block:0; }
+  .exp-filter-fold .exp-search-wrap input { padding-block:0; padding-inline:4px; border:0; background:none; }
+  .exp-filter-fold .sales-mobile-filter-btn { min-block-size:42px; }
+  .exp-filter-fold :is(.exp-payroll-toggle,.exp-filter-reset) { grid-column:1/-1; order:2; justify-content:center; min-block-size:38px; }
+  .exp-filter-fold .form-select { grid-column:1/-1; order:1; }
+  .exp-filter-fold:not(.is-filters-open) :is(.exp-payroll-toggle,.exp-filter-reset,.form-select) { display:none; }
+  .exp-hub-head { flex-wrap:nowrap; }
+  .exp-hub-head .title-wrap { flex:1 1 0; min-inline-size:0; }
+  .exp-hub-head .subtitle { display:block; }
+  .exp-hub-preview :is(.exp-mix-bar,.exp-hub-topchip) { display:none; }
+  .exp-hub-body { padding-block:10px; padding-inline:0; }
+  .exp-hub-body .staff-pay-hub-tabs { margin-inline:10px; }
+
+  .mstu-family.family-badge { display:block; text-align:start; }
+
+  .topbar:has(.tp-page-search[data-page="payments"]:not([hidden])) .topbar-actions { flex:0 1 auto; }
+  body .topbar .tp-page-search[data-page="payments"]:not([hidden]) { max-inline-size:none; }
+
+  /* فاصله بالای نوار مالی هنگام اسکرول پوشیده می‌ماند تا تکه کارت از بالایش پیدا نباشد */
+  .finance-nav { box-shadow:0 -4px 0 8px var(--bg); }
+
+  /* کارت گروه: «•••» کنار نام؛ مانده مشترک همین پایین در خلاصه گروه هست */
+  .family-card-header { flex-wrap:wrap; }
+  .family-card-header .title { flex:1 1 0; min-inline-size:0; overflow-wrap:anywhere; }
+  .family-card-header .family-actions { order:0; }
+  .family-card-header .family-actions-trigger { inline-size:40px; block-size:36px; }
+  .family-card-header .family-card-total { display:none; }
+  .table-card.tbl-responsive.family-card td[data-label="عملیات"] .btn { inline-size:auto; }
+  .table-card.tbl-responsive.family-card td:first-child:not([colspan]) { justify-content:flex-start; min-block-size:36px; padding-inline-end:88px; overflow-wrap:anywhere; }
+
+  .finance-tool { padding-inline:9px; gap:8px; }
+  .finance-tool-ic { inline-size:28px; block-size:28px; }
+  .finance-tool-ic svg { inline-size:17px; block-size:17px; }
+}
+/* ── فهرست هزینه‌ها در گوشی: هر هزینه دو خط، عملیات زیر ⋮ (۱۴۰۵/۱۰/۰۶) ── */
+.exp-row-more { display:none; }
+#row-menu-portal > .exp-act { display:flex; inline-size:100%; min-block-size:42px; justify-content:flex-start; border:0; background:none; font-size:13px; }
+#row-menu-portal > .exp-act:hover { background:var(--bg4); }
+@media(max-width:768px){
+  .table-card.tbl-responsive.exp-list-card tr[data-exp-row] {
+    display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px;
+    padding-block:9px; padding-inline:12px 54px; border-block-end:1px solid var(--border);
+  }
+  .exp-list-card tr[data-exp-row]::before { content:''; order:2; flex:0 0 100%; } /* شکستن به خط دوم */
+  .table-card.tbl-responsive.exp-list-card tr[data-exp-row][hidden] { display:none; }
+  .table-card.tbl-responsive.exp-list-card tr[data-exp-row] > td { display:block; min-inline-size:0; margin:0; padding:0; border:0; text-align:start; }
+  .table-card.tbl-responsive.exp-list-card tr[data-exp-row] > td::before { display:none; }
+  .exp-list-card tr[data-exp-row] > .exp-desc-cell { flex:1 1 0; order:1; }
+  .exp-list-card tr[data-exp-row] > .exp-amt-cell { flex:0 0 auto; order:1; align-self:flex-start; font-size:13px; }
+  .table-card.tbl-responsive.exp-list-card tr[data-exp-row] > .exp-actions-cell { position:absolute; inset-inline-end:10px; inset-block-start:calc(50% - 18px); inline-size:36px; }
+  .exp-list-card tr[data-exp-row] > .exp-date-cell { flex:0 0 auto; order:3; font-size:11.5px; }
+  .exp-list-card tr[data-exp-row] > .exp-cat-cell { flex:0 1 auto; order:3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .exp-list-card tr[data-exp-row] > .exp-acc-cell { flex:1 1 0; order:3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .exp-list-card .exp-acc-cell .exp-meta-sub { display:inline; margin-inline-start:6px; }
+  .exp-list-card .exp-desc-main { display:-webkit-box; overflow:hidden; font-size:13px; font-weight:600; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
+  .exp-list-card .exp-receipt-btn { min-block-size:28px; block-size:28px; margin-block:3px; }
+  .exp-list-card .exp-row-actions { display:none; }
+  .exp-list-card .exp-row-more { display:inline-flex; inline-size:36px; block-size:36px; border-radius:9px; font-size:17px; }
+}
+/* ── تغییر نقش گروهی در پرونده‌ها (۱۴۰۵/۱۰/۰۶) ── */
+.table-card.stu-role-on { overflow:clip; }
+.stu-role-bar { position:sticky; inset-block-start:-20px; z-index:6; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding-block:9px; padding-inline:14px; border-block:1px solid var(--accent); background:var(--bg3); }
+.stu-role-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; font-size:12.5px; color:var(--text); }
+.stu-role-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.stu-role-actions .btn:disabled { opacity:.45; cursor:not-allowed; }
+.stu-role-all-label { display:none; align-items:center; gap:6px; min-block-size:36px; cursor:pointer; }
+.stu-role-col { inline-size:36px; padding-inline:12px 0 !important; text-align:center; user-select:none; }
+.stu-role-check { inline-size:18px; block-size:18px; flex-shrink:0; margin:0; accent-color:var(--accent); cursor:pointer; vertical-align:middle; }
+tr.is-role-selected > td { background:rgba(124,106,247,.1); }
+.sup-role-row { cursor:pointer; user-select:none; }
+.stu-role-bar.has-all .stu-role-all-label { display:inline-flex; }
+.sup-mini-row.is-role-selected, .mstu-card.is-role-selected { border-color:var(--accent); background:rgba(124,106,247,.1); }
+@media(max-width:768px){
+  .stu-role-all-label { display:inline-flex; }
+  .stu-role-head { inline-size:100%; justify-content:space-between; }
+  .stu-role-actions { inline-size:100%; }
+  .stu-role-actions .btn { flex:1 1 calc(50% - 6px); min-block-size:36px; white-space:normal; }
+  .stu-role-bar { inset-block-start:-8px; padding-inline:10px; }
+  .mstu-top .stu-role-check { inline-size:22px; block-size:22px; }
 }

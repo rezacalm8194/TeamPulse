@@ -22,7 +22,8 @@ test('a typed payment stops the automatic full payment', () => {
 });
 
 test('a product added from the scanner has the fields the sale is read from', () => {
-  const row = fn('scanNewPurchaseBarcode');
+  assert.match(fn('_npPickByBarcode'), /insertAdjacentHTML\('afterbegin', _npServiceRowHtml\(found\)\)/);
+  const row = fn('_npServiceRowHtml');
   for (const cls of ['np-svc-cb', 'np-svc-qty', 'np-svc-amount', 'np-svc-currency']) {
     assert.match(fn('collectNewPurchaseServices'), new RegExp(`\\.${cls}'`));
     assert.match(row, new RegExp(`class="[^"]*\\b${cls}"`), cls);

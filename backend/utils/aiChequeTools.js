@@ -37,6 +37,11 @@ function parseDueDate(value) {
 
 function chequeAmount(raw, unit, accountCurrency) {
   if (!raw) return { amount: 0, warning: 'مبلغ خوانده نشد؛ دستی وارد کن.' };
+  if (accountCurrency === 'ریال') {
+    if (unit === 'rial') return { amount: raw, warning: '' };
+    if (unit === 'toman') return { amount: Math.round(raw * 10), warning: 'مبلغ روی چک به تومان بود و به ریال تبدیل شد.' };
+    return { amount: raw, warning: 'واحد مبلغ معلوم نبود؛ ریال یا تومان بودن آن را بررسی کن.' };
+  }
   if (accountCurrency !== 'تومان') {
     return { amount: 0, warning: `ارز اصلی حساب «${accountCurrency}» است؛ مبلغ چک را دستی وارد کن.` };
   }

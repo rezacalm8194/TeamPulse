@@ -1,6 +1,6 @@
 // Mirrors _studentListSummary debt logic from app.js (push / archive reminders).
 
-const ALL_CURRENCIES = ['تومان', 'درهم', 'دلار', 'یورو'];
+const ALL_CURRENCIES = ['تومان', 'ریال', 'درهم', 'دلار', 'یورو'];
 const APP_TIME_ZONE = 'Asia/Tehran';
 
 function div(a, b) { return Math.floor(a / b); }
@@ -185,4 +185,4 @@ module.exports = {
   todayJalaliKey,
   fxBooksFrom,
   APP_TIME_ZONE,
-};
+};

@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tpc0e1f620cc';
+const TP_ASSET_V = 'tp42734782c7';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpb6d71c3758','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp88e993dafd','app-finance.js':'tp740144e531','app-guide.js':'tp50a4f7b7be','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp4f3f7d9737','i18n-en.js':'tp54791793e5','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tp237c51a399','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpa7bfa8274a','app-extra.js':'tp1f727bd8be','app-finance.js':'tp2c489b100f','app-guide.js':'tp5f88d68cb3','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpa189bf0e20','app-todos.js':'tp1e7c3d8762','app.css':'tp8164381499','i18n-en.js':'tp5614ff6b3c','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -30,6 +30,8 @@ function _tpLazyFor(file, name) {
       const impl = window[name];
       if (impl === stub) throw new Error('تابع ' + name + ' در ماژول تکمیلی نیست');
       return impl.apply(ctx, args);
+    }).catch(err => {
+      if (typeof showToast === 'function') showToast(err?.message || 'این بخش الان باز نشد؛ لطفاً یک بار صفحه را تازه کن.', 'error');
     });
   };
   window[name] = stub;
@@ -87,7 +89,7 @@ function _tpLazy(name) { _tpLazyFor('app-extra.js', name); }
   'openBankSms', '_tpOpenSharedBankSms'
 ].forEach(name => _tpLazyFor('app-banksms.js', name));
 [
-  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor', 'fillChequeFromPhoto', 'fillChequeFromVoice'
+  'openAiAdmin', 'openTravelAdmin', 'openGoalAi', 'pickInvoicePhoto', 'openInvoiceVoice', 'applyInvoiceVoice', 'openSaleVoice', 'applySaleVoice', 'addInvoicePhotoProducts', 'pickInvoiceTemplatePhoto', 'openAiVisit', 'fillSessionWithAi', 'splitTodosWithAi', '_aiConsent', '_aiTranscribe', 'openCustomerMessage', 'openWeeklyFinanceBrief', 'openHabitAiCoach', 'runCustomerPreCallBrief', 'runCustomerReview', 'openCustomerReview', 'runEvalReview', 'applyEvalReview', 'pickCatalogImageForImport', 'openCatalogAiAdvisor', 'applyExpenseVoice', 'applySupplierPurchaseVoice', 'openVoiceSetupGuideModal', 'saveVoiceGlossaryFromGuide', '_openVoiceGuideAccounts', 'openChequeCapture', 'openChequeAdvisor', 'fillChequeFromPhoto', 'fillChequeFromVoice'
 ].forEach(name => _tpLazyFor('app-ai.js', name));
 [
   'renderTodoList', 'renderCalendar', 'openAddTodo', '_openTodoFormsManager',
@@ -1389,10 +1391,10 @@ const RESTORE_PROTECT_KEY = 'tp_restore_protect_until';
 const RESTORE_SIGNATURE_KEY = 'tp_restore_expected_signature';
 const SERVER_SYNC_PENDING_PREFIX = 'tp_pending_server_sync_';
 const SERVER_SYNC_BASELINE_PREFIX = 'tp_server_sync_baseline_';
-const _ALL_CURRENCIES = ['تومان', 'درهم', 'دلار', 'یورو'];
+const _ALL_CURRENCIES = ['تومان', 'ریال', 'درهم', 'دلار', 'یورو'];
 // ۱۴۰۵/۰۹/۲۰: ارز اصلی حساب (META.mainCurrency، پیش‌فرض تومان) + همه‌ی ارزهای جهانی.
-// چهار ارز قدیمی با نام فارسی ذخیره می‌شوند (سازگار با داده‌های فعلی)؛ بقیه با کد سه‌حرفی ISO (مثلاً GBP، TRY).
-const _FA_CURRENCY_CODE = { 'تومان': 'IRT', 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };
+// ارزهای فارسی با نام فارسی ذخیره می‌شوند (سازگار با داده‌های فعلی)؛ بقیه با کد سه‌حرفی ISO (مثلاً GBP، TRY).
+const _FA_CURRENCY_CODE = { 'تومان': 'IRT', 'ریال': 'IRR', 'درهم': 'AED', 'دلار': 'USD', 'یورو': 'EUR' };
 // پرکاربرد برای مشتری‌های ایرانی: بالای فهرست، بعد از چهار ارز قدیمی (۱۴۰۵/۰۹/۲۰)
 const _COMMON_CURRENCY_CODES = ['GBP', 'TRY', 'SAR', 'IQD', 'AFN', 'CAD', 'QAR', 'KWD', 'OMR', 'BHD', 'AUD', 'CHF', 'CNY', 'RUB', 'INR', 'JPY', 'SEK', 'NOK', 'DKK', 'MYR', 'SGD', 'NZD', 'GEL', 'AMD', 'AZN'];
 function _isKnownCurrency(v) {
@@ -1408,6 +1410,16 @@ function _mainCurrency() {
 }
 // نامی که کنار مبلغ نوشته می‌شود: همان مقدار ذخیره‌شده (تومان / درهم / GBP …)
 function _curLabel(c) { return c == null || c === '' ? _mainCurrency() : String(c); }
+function _isIranianCurrency(c) {
+  const cur = c || _mainCurrency();
+  return cur === 'تومان' || cur === 'ریال';
+}
+function _rialTomanDivisor(fileUnit, mainCur) {
+  const cur = mainCur || _mainCurrency();
+  if (cur === 'تومان' && fileUnit === 'rial') return 10;
+  if (cur === 'ریال' && fileUnit === 'toman') return 0.1;
+  return 1;
+}
 // نسخه‌ی کوتاه در جدول‌ها: «ت» برای تومان، بقیه همان نام
 function _curShort() { const c = _mainCurrency(); return c === 'تومان' ? 'ت' : c; }
 // همه‌ی کدهای ارز (از مرورگر اگر پشتیبانی کند، وگرنه فهرست رایج)
@@ -1426,7 +1438,7 @@ function _currencyDisplayName(c) {
   // درهم/دلار/یورو با کد ISO کنارشان («درهم — AED») تا معلوم باشد کدام کشور است
   if (_ALL_CURRENCIES.includes(s)) {
     const code = _FA_CURRENCY_CODE[s];
-    if (s === 'تومان' || !code) return s;
+    if (s === 'تومان' || s === 'ریال' || !code) return s;
     if (!en) return `${s} — ${code}`;
   }
   const iso = _FA_CURRENCY_CODE[s] || s;
@@ -2398,7 +2410,7 @@ function _partyImportFromRows(rows, opts = {}) {
   if (opts.second) for (const s of opts.existing || []) if (s && !s.archived && /^pimp2-/.test(String(s.import_batch || '')) === (opts.second.slot !== '1')) secondByName.set(nameKey([s.name, s.lname].filter(Boolean).join(' ')), s);
   const cell = (r, i) => (i >= 0 && i < r.length ? r[i] : '');
   const seen = new Set();
-  const unit = opts.rial ? 10 : 1;
+  const unit = Number(opts.unit) > 0 ? Number(opts.unit) : (opts.rial ? 10 : 1);
   return body.map((r, idx) => {
     const name = _importCleanName(cell(r, map.name)).slice(0, 80);
     const lname = _importCleanName(cell(r, map.lname)).slice(0, 80);
@@ -2479,7 +2491,12 @@ function _findProductByBarcode(code, types) {
   const key = _skuKey(_normalizeCatalogBarcode(code));
   if (!key) return null;
   const list = types || (typeof _db !== 'undefined' ? _db?.package_types : null) || [];
-  return list.find(pt => pt && !pt.archived && pt.barcode && _skuKey(pt.barcode) === key) || _findProductBySku(code, list);
+  const exact = list.find(pt => pt && !pt.archived && pt.barcode && _skuKey(pt.barcode) === key) || _findProductBySku(code, list);
+  if (exact || !/^\d{8,}$/.test(key)) return exact;
+  // اکسل صفر اول بارکد را می‌اندازد و بعضی بارکدخوان‌ها UPC را با یک صفر اضافه می‌فرستند. فقط وقتی یک کالا بیشتر نیست.
+  const bare = v => _skuKey(v).replace(/^0+/, '');
+  const near = list.filter(pt => pt && !pt.archived && [pt.barcode, pt.sku].some(v => v && bare(v) === bare(key)));
+  return near.length === 1 ? near[0] : null;
 }
 
 // رفتار مشترک اسکن در فاکتور و خرید: اگر کالا در ردیف‌ها بود +۱، وگرنه ردیف تازه.
@@ -2505,6 +2522,8 @@ let _tpScanLastCode = '';
 let _tpScanLastAt = 0;
 let _tpScanGetSummary = null;
 let _tpScanOnQuickAdd = null;
+let _tpScanQuickOnly = false;
+let _tpScanQuickBusy = false;
 let _tpScanPaused = false;
 let _tpScanPendingCode = '';
 let _tpScanAudioCtx = null;
@@ -2570,6 +2589,7 @@ function closeBarcodeScanner() {
   _tpScanLastAt = 0;
   _tpScanGetSummary = null;
   _tpScanOnQuickAdd = null;
+  _tpScanQuickOnly = false;
   _tpScanPaused = false;
   _tpScanPendingCode = '';
   document.getElementById('tp-scan-overlay')?.remove();
@@ -2620,6 +2640,7 @@ function _showScannerQuickAdd(code) {
 }
 
 function _cancelScannerQuickAdd() {
+  if (_tpScanQuickOnly) { closeBarcodeScanner(); return; }
   const box = document.getElementById('tp-scan-quick-add');
   if (box) box.hidden = true;
   _tpScanPaused = false;
@@ -2638,15 +2659,18 @@ async function _submitScannerQuickAdd() {
     return;
   }
   if (typeof _tpScanOnQuickAdd !== 'function') { _cancelScannerQuickAdd(); return; }
-  const ok = await _tpScanOnQuickAdd(code, name, price);
+  if (_tpScanQuickBusy) return;
+  _tpScanQuickBusy = true;
+  let ok = false;
+  try { ok = await _tpScanOnQuickAdd(code, name, price); } finally { _tpScanQuickBusy = false; }
+  // ساخته نشد: نام و قیمت نوشته‌شده می‌ماند تا کاربر درستش کند.
+  if (!ok) return;
   _cancelScannerQuickAdd();
-  if (ok) {
-    _playScanBeep(true);
-    _flashScannerFrame();
-    const status = document.getElementById('tp-scan-status');
-    if (status) status.textContent = `✓ «${name}» ساخته و به سبد اضافه شد`;
-    _refreshScannerCartBar();
-  }
+  _playScanBeep(true);
+  _flashScannerFrame();
+  const status = document.getElementById('tp-scan-status');
+  if (status) status.textContent = `✓ «${name}» ساخته و به سبد اضافه شد`;
+  _refreshScannerCartBar();
 }
 
 async function _barcodeDetected(code, fromManual = false) {
@@ -2696,14 +2720,16 @@ function _submitBarcodeInput() {
   _barcodeDetected(input.value, true);
 }
 
-async function openBarcodeScannerModal({ onDetect, title, continuous = false, getCartSummary = null, onQuickAdd = null } = {}) {
+async function openBarcodeScannerModal({ onDetect, title, continuous = false, getCartSummary = null, onQuickAdd = null, unknownCode = '' } = {}) {
   closeBarcodeScanner();
   _tpScanOnDetect = onDetect || null;
   _tpScanContinuous = !!continuous;
   _tpScanGetSummary = typeof getCartSummary === 'function' ? getCartSummary : null;
   _tpScanOnQuickAdd = typeof onQuickAdd === 'function' ? onQuickAdd : null;
   const hasNativeDetector = typeof window.BarcodeDetector === 'function';
-  const canCamera = !!navigator.mediaDevices?.getUserMedia;
+  // unknownCode: بارکدخوان دستگاهی کد ناشناسی فرستاده؛ فقط فرم ساخت سریع، بدون دوربین.
+  _tpScanQuickOnly = !!unknownCode;
+  const canCamera = !unknownCode && !!navigator.mediaDevices?.getUserMedia;
   const wrap = document.createElement('div');
   wrap.id = 'tp-scan-overlay';
   wrap.className = 'tp-scan-overlay';
@@ -2719,7 +2745,7 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
         </div>
       </div>
       ${canCamera ? '<div class="tp-scan-view"><video id="tp-scan-video" playsinline muted autoplay></video><span class="tp-scan-frame" aria-hidden="true"></span></div>' : ''}
-      <p class="tp-scan-status" id="tp-scan-status" role="status">${canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
+      <p class="tp-scan-status" id="tp-scan-status" role="status">${unknownCode ? 'این بارکد در فهرست کالاها نیست. نام و قیمت را بنویس تا کالا ساخته و به همین فرم اضافه شود.' : canCamera ? (continuous ? 'حالت صندوق آماده است — کالاها را پشت‌سرهم جلوی دوربین بگیر…' : 'دوربین را روی بارکد نگه دار…') : 'این مرورگر اسکن با دوربین ندارد؛ بارکدخوان (USB/بلوتوث) را بزن یا کد را تایپ کن.'}</p>
       <div class="tp-scan-quick-add" id="tp-scan-quick-add" hidden>
         <div class="tp-scan-qa-title">بارکد <strong dir="ltr" id="tp-scan-qa-code"></strong> در کالاها نبود — سریع اضافه کن:</div>
         <div class="tp-scan-qa-fields">
@@ -2731,7 +2757,7 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
           <button type="button" class="btn btn-ghost btn-sm" onclick="_cancelScannerQuickAdd()">رد کردن</button>
         </div>
       </div>
-      <div class="tp-scan-manual">
+      <div class="tp-scan-manual"${unknownCode ? ' hidden' : ''}>
         <input class="form-input" id="tp-scan-input" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="بارکدخوان یا تایپ دستی + Enter" aria-label="بارکد">
         <button type="button" class="btn btn-primary btn-sm" onclick="_submitBarcodeInput()">تأیید</button>
       </div>
@@ -2748,6 +2774,13 @@ async function openBarcodeScannerModal({ onDetect, title, continuous = false, ge
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); _submitBarcodeInput(); }
   });
+  document.getElementById('tp-scan-quick-add').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.target.tagName !== 'INPUT') return;
+    event.preventDefault();
+    if (event.target.id === 'tp-scan-qa-name' && event.target.value.trim()) document.getElementById('tp-scan-qa-price')?.focus();
+    else void _submitScannerQuickAdd();
+  });
+  if (unknownCode) { _showScannerQuickAdd(String(unknownCode).trim()); return; }
   if (!canCamera) { input.focus(); return; }
   const status = document.getElementById('tp-scan-status');
   try {
@@ -2821,35 +2854,43 @@ async function addInvoiceLineByBarcode(code, opts = {}) {
     if (!opts.silentMissing) showToast(t('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error');
     return { unknown: true, code };
   }
-  await addInvoiceLineByProduct(pt);
-  return { ok: true, label: pt.label };
+  return await addInvoiceLineByProduct(pt) ? { ok: true, label: pt.label } : false;
 }
 
 // کالا را در ردیف خالی می‌گذارد؛ اگر از قبل در فاکتور هست، فقط تعدادش یکی بیشتر می‌شود.
 async function addInvoiceLineByProduct(pt) {
   const t = _invoiceText;
   const container = document.getElementById('invoice-lines');
-  if (!container) return;
+  if (!container) return false;
   const same = [...container.querySelectorAll('[data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
   if (same) {
     const quantity = same.closest('fieldset')?.querySelector('[data-invoice-line="quantity"]');
-    const before = invoiceQuantityThousandths(quantity?.value);
-    if (quantity && before !== null) {
-      quantity.value = _invoiceQuantityInput(Number(before + 1000n) / 1000);
-      refreshInvoiceTotals();
-      showToast(`${pt.label} × ${fa(Number(before + 1000n) / 1000)}`, 'success');
-    }
-    return;
+    // تعداد پاک‌شده یعنی هنوز صفر؛ تعداد اشتباه (مثل حرف) دست نمی‌خورد.
+    const before = quantity && !quantity.value.trim() ? 0n : invoiceQuantityThousandths(quantity?.value);
+    if (before === null) { showToast(t('تعداد این ردیف درست نیست: ', 'Invalid quantity on this line: ') + pt.label, 'error'); return false; }
+    quantity.value = _invoiceQuantityInput(Number(before + 1000n) / 1000);
+    refreshInvoiceTotals();
+    _flashScannedRow(same.closest('fieldset'));
+    showToast(`${pt.label} × ${fa(Number(before + 1000n) / 1000)}`, 'success');
+    return true;
   }
   let fieldset = [...container.children].find(fs => {
     const input = fs.querySelector('[data-invoice-line="type_id"]');
     return input && !input.dataset.selected && !input.value.trim();
   });
-  if (!fieldset) { addInvoiceLine(); fieldset = container.lastElementChild; }
+  if (!fieldset) {
+    const count = container.children.length;
+    addInvoiceLine();
+    // فاکتور پر (۲۰۰ ردیف): ردیف آخر نباید با کالای تازه عوض شود.
+    if (container.children.length === count) { showToast(t('فاکتور بیشتر از ۲۰۰ ردیف نمی‌گیرد', 'An invoice can have up to 200 lines'), 'error'); return false; }
+    fieldset = container.lastElementChild;
+  }
   const input = fieldset?.querySelector('[data-invoice-line="type_id"]');
-  if (!input) return;
+  if (!input) return false;
   await selectInvoiceLookup(input, pt.id);
+  _flashScannedRow(fieldset);
   showToast(`${pt.label} ${t('اضافه شد', 'added')} ✓`, 'success');
+  return true;
 }
 
 function scanInvoiceBarcode() {
@@ -2857,19 +2898,168 @@ function scanInvoiceBarcode() {
     title: _invoiceText('📷 اسکن بارکد کالا', '📷 Scan product barcode'),
     continuous: true,
     onDetect: code => addInvoiceLineByBarcode(code, { silentMissing: true }),
-    onQuickAdd: async (code, name, price) => {
-      if (!window.api?.packageTypes?.add) return false;
-      const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: _mainCurrency(),
-      });
-      if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
-      allPkgTypes = await window.api.packageTypes.getAll();
-      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
-      if (created) await addInvoiceLineByProduct(created);
-      return true;
-    },
+    onQuickAdd: _scanQuickAddFor('invoice'),
   });
 }
+
+function _flashScannedRow(row) {
+  if (!row?.classList) return;
+  row.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  row.classList.add('is-scan-hit');
+  setTimeout(() => row.classList.remove('is-scan-hit'), 700);
+}
+
+// کد دقیق در کادر نام کالا + Enter. در فاکتور مثل اسکن: کالای تکراری بدون سؤال +۱ می‌شود.
+async function _pickInvoiceLookupByCode(input, pt) {
+  if (input.closest('#sp-items')) return selectInvoiceLookup(input, pt.id, true);
+  input.value = '';
+  _closeInvoiceLookup(input);
+  if (!await addInvoiceLineByProduct(pt)) return;
+  _playScanBeep(true);
+  const line = [...document.querySelectorAll('#invoice-lines [data-invoice-line="type_id"]')].find(f => f.dataset.selected === String(pt.id));
+  line?.closest('fieldset')?.querySelector('[data-invoice-line="quantity"]')?.focus();
+}
+
+function _looksLikeBarcode(value) { return /^\d{8,}$/.test(_normalizeCatalogBarcode(value)); }
+
+// ساخت سریع کالا از بارکد ناشناس. فهرست کالا را فقط صاحب حساب عوض می‌کند؛ تغییر پرسنل به سرور نمی‌رسد.
+function _scanQuickAddFor(form) {
+  if (_teamAccessSession()) return null;
+  return async (code, name, price) => {
+    const pt = await _createScannedProduct(code, name, price);
+    if (!pt) return false;
+    if (form === 'invoice') return addInvoiceLineByProduct(pt);
+    return !!_npPickByBarcode(code, { silentMissing: true })?.ok;
+  };
+}
+
+async function _createScannedProduct(code, name, price) {
+  const key = _serviceMergeKey(name);
+  const same = _packageTypesList().find(pt => _serviceMergeKey(pt.label) === key);
+  let id;
+  if (same) {
+    // همین کالا از قبل هست: فقط بارکد می‌گیرد؛ قیمت و کدش عوض نمی‌شود.
+    if (same.barcode) { showToast(`«${same.label}» از قبل هست و بارکد دیگری دارد؛ نام دیگری بنویس`, 'error'); return null; }
+    await window.api.packageTypes.update({ id: same.id, barcode: code });
+    showToast(`«${same.label}» از قبل بود؛ بارکد روی همان نشست ✓`, 'success');
+    id = same.id;
+  } else {
+    const res = await window.api.packageTypes.add({
+      label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: _mainCurrency(),
+    });
+    if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return null; }
+    id = res.id;
+  }
+  allPkgTypes = await window.api.packageTypes.getAll();
+  return allPkgTypes.find(x => String(x.id) === String(id)) || _findProductByBarcode(code);
+}
+
+function _openUnknownBarcode(form, code) {
+  _playScanBeep(false);
+  const onQuickAdd = _scanQuickAddFor(form);
+  showToast(_invoiceText('کالایی با این بارکد پیدا نشد: ', 'No product with this barcode: ') + code, 'error');
+  if (onQuickAdd) void openBarcodeScannerModal({ title: _invoiceText('بارکد تازه', 'New barcode'), unknownCode: code, onQuickAdd });
+}
+
+// ── بارکدخوان USB و بلوتوث در «ثبت فروش جدید» و «فاکتور فروش» ──
+// دستگاه مثل صفحه‌کلید کد را خیلی سریع می‌نویسد و Enter می‌زند. سرعت، آن را از تایپ آدم جدا می‌کند؛
+// پس لازم نیست نشانگر داخل کادر جستجو باشد. در یادداشت، نام و تلفن تازه، تاریخ و اطلاعات چک کاری نمی‌کند.
+const HW_SCAN_MAX_GAP = 120; // میلی‌ثانیه بین دو نویسه
+const HW_SCAN_AVG_GAP = 65;
+let _hwScan = null;
+
+function _hwScanForm() {
+  if (document.getElementById('tp-dialog-root')?.children.length) return document.querySelector('#np-svc-list, #invoice-lines') ? 'dialog' : '';
+  if (document.getElementById('tp-scan-overlay')) return 'overlay';
+  if (document.getElementById('np-svc-list')) return 'sale';
+  return document.getElementById('invoice-lines') ? 'invoice' : '';
+}
+
+// free: نشانگر در هیچ کادر نوشتنی نیست · code: کادر جستجوی کالا یا مشتری (فرم فروش با نشانگر داخل جستجوی مشتری باز می‌شود) · number: تعداد و مبلغ · text: بقیه
+function _hwScanField(el) {
+  const tag = el?.tagName;
+  if (el?.isContentEditable || tag === 'TEXTAREA') return 'text';
+  if (tag !== 'INPUT' || /^(checkbox|radio|button|submit|color|range|file)$/.test(el.type)) return 'free';
+  if (/^tp-scan-qa-/.test(el.id)) return 'quickadd';
+  if (/^(np-svc-filter|np-student-search|invoice-customer)$/.test(el.id) || (el.dataset.invoiceLookup === 'product' && el.closest('#invoice-lines'))) return 'code';
+  if (/^(np-current|np-initial|invoice-initial|invoice-discount)$/.test(el.id)) return 'number';
+  return /^(numeric|decimal)$/.test(el.getAttribute('inputmode') || '') && el.closest('#np-svc-list, #np-new-service-fields, #invoice-lines') ? 'number' : 'text';
+}
+
+// صفحه‌کلید روی فارسی باشد، «K-12» به شکل «ن-۱۲» می‌رسد؛ از جای فیزیکی کلید خوانده می‌شود.
+function _hwScanChar(event) {
+  const ascii = _normalizeCatalogBarcode(event.key);
+  if (/^[\x21-\x7e]$/.test(ascii)) return ascii;
+  const key = /^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(event.code || '');
+  return key ? key[1] : ({ Minus: '-', Period: '.', Slash: '/' })[event.code] || '';
+}
+
+function _hwScanKeydown(event) {
+  const form = _hwScanForm();
+  if (!form || event.ctrlKey || event.altKey || event.metaKey || event.repeat || event.isComposing) { _hwScan = null; return; }
+  if (event.key === 'Shift' || event.key === 'CapsLock') return;
+  const now = event.timeStamp;
+  if (event.key.length === 1) {
+    const char = _hwScanChar(event);
+    if (!char) { _hwScan = null; return; }
+    const el = event.target;
+    if (!_hwScan || now - _hwScan.last > HW_SCAN_MAX_GAP || _hwScan.el !== el) {
+      const kind = _hwScanField(el);
+      _hwScan = { el, kind, form, code: '', start: now, value: kind === 'free' ? '' : el.value,
+        selected: el.id === 'np-student-search' ? document.getElementById('np-student-id')?.value || '' : el.dataset?.selected || '', autoPay: window._npAutoPayFull };
+    }
+    _hwScan.code += char;
+    _hwScan.last = now;
+    return;
+  }
+  const scan = _hwScan;
+  _hwScan = null;
+  if ((event.key !== 'Enter' && event.key !== 'Tab') || !scan || scan.kind === 'text' || scan.form !== form || scan.code.length < 3) return;
+  if (now - scan.last > HW_SCAN_MAX_GAP || (now - scan.start) / scan.code.length > HW_SCAN_AVG_GAP) return;
+  // Enter بارکدخوان نباید دکمه‌ای را که نشانگر رویش مانده بزند (مثلاً «ثبت» یا «قطعی‌کردن»).
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  _hwScanRestore(scan);
+  if (form === 'dialog') { _playScanBeep(false); return; }
+  if (form === 'overlay' && _tpScanPaused) {
+    _playScanBeep(false);
+    showToast(_invoiceText('اول این کالا را بساز یا «رد کردن» را بزن', 'Create this product or skip it first'), 'error');
+    return;
+  }
+  void _hwScanSubmit(form, scan.code);
+}
+
+// رقم‌هایی که بارکدخوان وسط تعداد، مبلغ، نام کالا یا مشتری نوشته پاک می‌شود و مقدار و انتخاب قبلی برمی‌گردد.
+function _hwScanRestore({ el, kind, value, selected, autoPay }) {
+  if (kind === 'free' || !el.isConnected) return;
+  if (el.id === 'np-student-search') {
+    const at = id => document.getElementById(id);
+    el.value = value;
+    if (at('np-student-id')) at('np-student-id').value = selected;
+    if (at('np-student-clear')) at('np-student-clear').hidden = !selected;
+    if (at('np-student-results')) at('np-student-results').hidden = true;
+    return;
+  }
+  if (el.dataset.invoiceLookup) {
+    el.value = selected || el.id === 'invoice-customer' ? value : '';
+    el.dataset.selected = selected;
+    _closeInvoiceLookup(el);
+    return;
+  }
+  el.value = el.id === 'np-svc-filter' ? '' : value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  window._npAutoPayFull = autoPay; // نوشته بارکدخوان، «مبلغ را خودم نوشتم» نیست
+}
+
+async function _hwScanSubmit(form, code) {
+  if (form === 'overlay') return _barcodeDetected(code, true);
+  const res = form === 'sale' ? _npPickByBarcode(code, { silentMissing: true }) : await addInvoiceLineByBarcode(code, { silentMissing: true });
+  if (res?.unknown) return _openUnknownBarcode(form, code);
+  _playScanBeep(!!res?.ok);
+  if (res?.ok && form === 'sale') showToast(`${res.label} × ${fa(res.qty)} ✓`, 'success');
+}
+
+if (typeof document !== 'undefined') document.addEventListener('keydown', _hwScanKeydown, true);
 
 function _pkgTypeCategory(v) {
   return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -6282,8 +6472,11 @@ window.api = {
         const kindPatch=typeof _pkgTypeItemKindPatch==='function'?_pkgTypeItemKindPatch(it):{};
         if(existing){
           ids[itemIndex]=existing.id;
-          if(!updateExisting){skipped++;return;}
           let changed=false;
+          // fill: پیش‌نمایش گفته این کالا بارکد یا کد ندارد؛ فقط جای خالی پر می‌شود، حتی بدون «به‌روزرسانی موارد موجود».
+          if(it?.fill?.barcode&&barcode&&!existing.barcode){existing.barcode=barcode;changed=true;}
+          if(it?.fill?.sku&&skuKey&&(!bySku.get(skuKey)||bySku.get(skuKey)===existing)&&(!existing.sku||_skuKey(existing.sku)===_skuKey(existing.barcode))){existing.sku=skuPatch.sku;bySku.set(skuKey,existing);changed=true;}
+          if(!updateExisting){if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;return;}
           if(allowField('category')&&catPatch.category&&(existing.category||'')!==catPatch.category){existing.category=catPatch.category;changed=true;}
           if(allowField('buy_price')&&buyPrice>0&&_pkgTypePrice(existing.buy_price)!==buyPrice){existing.buy_price=buyPrice;changed=true;}
           if(allowField('partner_price')&&partnerPrice>0&&_pkgTypePrice(existing.partner_price)!==partnerPrice){existing.partner_price=partnerPrice;changed=true;}
@@ -6313,7 +6506,7 @@ window.api = {
             }
           }
           if(allowField('barcode')&&barcode&&(existing.barcode||'')!==barcode){existing.barcode=barcode;changed=true;}
-          if(changed)updated++;else skipped++;
+          if(changed){existing.updated_at=new Date().toISOString();updated++;}else skipped++;
           return;
         }
         if(!addNew||!label){skipped++;return;}
@@ -14917,6 +15110,7 @@ function _tpGoBackPage() {
 
 async function renderPage() {
   _tpRecordPageVisit();
+  if (_stuBulkRoleMode && !_stuBulkRoleHere()) _stuBulkRoleReset();
   document.body.classList.toggle('knowledge-page', currentPage === 'instructions');
   document.body.classList.toggle('primary-mobile-page', ['goals','habits','todolist'].includes(currentPage));
   // Keep #sessions as a deep link without making the normal students route
@@ -15591,8 +15785,8 @@ function _firstCustomerHtml() {
     <div class="first-customer-actions"><button type="button" class="btn btn-primary" onclick="openStudentModal()">+ افزودن اولین ${_entityWord()}</button>${_teamCan('archive')
       ? '<button type="button" class="btn btn-ghost" onclick="openArchiveImport(\'customer\')">📥 ورود از اکسل</button>' : ''}</div></div></div>`;
 }
-function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false, extraColumns = [] } = {}) {
-  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0);
+function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, { showWalletColumn = true, accountBalanceView = false, extraColumns = [], roleSelect = false } = {}) {
+  const colSpan = 6 + extraColumns.length + (showWalletColumn ? 1 : 0) + (roleSelect ? 1 : 0);
   if (filtered.length === 0) {
     return `<tr><td colspan="${colSpan}">${_noCustomersYet() ? _firstCustomerHtml() : `<div class="empty"><span>👤</span>${_entityWord()} پیدا نشد</div>`}</td></tr>`;
   }
@@ -15605,8 +15799,8 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
     const walletTd = showWalletColumn
       ? `<td>${financeReady ? (s.wallet > 0 ? `<span class="wallet-badge">👛 ${fmt(s.wallet)}</span>` : '<span class="wallet-badge empty">—</span>') : '—'}</td>`
       : '';
-    return `<tr>
-        <td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
+    return `<tr${roleSelect && _stuBulkRoleIds.has(String(s.id)) ? ' class="is-role-selected"' : ''}>
+        ${roleSelect ? `<td class="stu-role-col">${_stuBulkRoleCheckHtml(s)}</td>` : ''}<td>${studentAccountNameCellHtml(s, i)}${accountBalanceView ? '' : customerFollowupSummary(s)}</td>
         ${extraColumns.map(c => { const v = archiveColumnValue(s, c).trim(); return `<td class="stu-col-extra" title="${escapeHtml(v)}"><bdi>${escapeHtml(v || '—')}</bdi></td>`; }).join('')}
         <td class="stu-pkgs-cell">${financeReady ? pkgTagsHtml(s.packages) : '—'}</td>
         <td class="stu-num-cell">${financeReady ? `<span class="amount amount-neutral">${fmt(s.totalAmount)}</span>${fxBooksHtml(s.fxBooks, 'contract')}` : '—'}</td>
@@ -15617,7 +15811,7 @@ function studentAccountTableRowsHtml(filtered, menuPrefix, financeReady = true, 
       </tr>`;
   }).join('');
 }
-function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { accountBalanceView = false, extraColumns = [] } = {}) {
+function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { accountBalanceView = false, extraColumns = [], roleSelect = false } = {}) {
   if (filtered.length === 0) {
     return `<div class="mstu-list">${_noCustomersYet() ? _firstCustomerHtml() : `<div class="empty"><span>👤</span>${_entityWord()} پیدا نشد</div>`}</div>`;
   }
@@ -15626,8 +15820,9 @@ function studentAccountMobileHtml(filtered, menuPrefix, financeReady = true, { a
     const fam = FAMILIES.find(f => f.id === s.family_id);
     const menuId = `${menuPrefix}-menu-${s.id}`;
     return `
-      <div class="mstu-card student-record-row" onclick="openStudentDetail(${s.id})">
+      <div class="mstu-card student-record-row${roleSelect && _stuBulkRoleIds.has(String(s.id)) ? ' is-role-selected' : ''}" onclick="${roleSelect ? `_stuBulkRoleToggle(event,${Number(s.id)})` : `openStudentDetail(${s.id})`}">
         <div class="mstu-top">
+          ${roleSelect ? _stuBulkRoleCheckHtml(s) : ''}
           ${avatar(s.name, i)}
           <div class="mstu-name-wrap">
             <div class="mstu-name">${escapeHtml(s.name)} ${escapeHtml(s.lname)}${customerLevelBadgeHtml(s.id)}${s.archived ? ' <span class="tag" style="font-size:10px;opacity:.9">بایگانی‌شده</span>' : ''}</div>
@@ -15697,7 +15892,7 @@ async function saveCustomerColumns() {
 }
 function studentAccountOverviewHtml(students, filtered, {
   showSessions = true, financeReady = true, menuPrefix = 'stu', slice = null, moreButtonHtml = null,
-  statsStudents = null, totalReceivedToman = null, showWalletColumn = true, accountBalanceView = false, extraColumns = [],
+  statsStudents = null, totalReceivedToman = null, showWalletColumn = true, accountBalanceView = false, extraColumns = [], roleSelect = false,
 } = {}) {
   const statsSource = statsStudents || students;
   const totalDebt = statsSource.reduce((a, s) => a + Math.max(0, s.balance), 0);
@@ -15722,7 +15917,7 @@ function studentAccountOverviewHtml(students, filtered, {
     ? moreButtonHtml
     : (view.remaining > 0 ? `<button type="button" class="todo-show-more" onclick="_studentShowMoreList()">نمایش بیشتر · ${fa(view.remaining)} مورد باقی‌مانده</button>` : '');
   const walletTh = showWalletColumn ? '<th>کیف پول</th>' : '';
-  const tableOpts = { showWalletColumn, accountBalanceView, extraColumns };
+  const tableOpts = { showWalletColumn, accountBalanceView, extraColumns, roleSelect };
   return `
   <div class="stats-row stu-stats-row">
     <div class="stat-card s-accent">
@@ -15743,13 +15938,14 @@ function studentAccountOverviewHtml(students, filtered, {
     ${fourthStat}
   </div>
 
-  <div class="table-card">
+  <div class="table-card${roleSelect ? ' stu-role-on' : ''}">
     ${studentAccountChipBarHtml(students, filtered, accountBalanceView)}
+    ${roleSelect ? studentsBulkRoleBarHtml() : ''}
     <div class="stu-table-wrap">
     <table>
       <thead>
         <tr>
-          <th>نام</th>
+          ${roleSelect ? `<th class="stu-role-col">${_stuBulkRoleAllHtml()}</th>` : ''}<th>نام</th>
           ${extraColumns.map(c => `<th class="stu-col-extra" title="${escapeHtml(c)}">${escapeHtml(c)}${archiveFieldForHeader(c) || archiveHeaderKey(c) === 'شهر' ? '' : `<small>${_invoiceText('از اکسل', 'from Excel')}</small>`}</th>`).join('')}
           <th>${_tpShopTerms() ? 'خریدها' : 'پکیج‌ها'}</th>
           <th>${_tpShopTerms() ? 'جمع خرید' : 'قرارداد کل'}</th>
@@ -16013,6 +16209,310 @@ function _myOpenCustomerFollowupsCount(students = (_db && _db.students) || []) {
   return count;
 }
 
+// ── تغییر نقش گروهی / انتقال به پرسنل (۱۴۰۵/۱۰/۰۶) ─────────────────────────
+// فقط با «⋯ ابزارها» روشن می‌شود؛ بیرون از این حالت هیچ چک‌باکسی در فهرست نیست.
+let _stuBulkRoleMode = false;
+let _stuBulkRoleDb = '';
+let _stuBulkRoleScope = 'students'; // یا 'suppliers': همان ابزار در فهرست تأمین‌کنندگان
+let _stuBulkRoleLastId = null;
+let _stuBulkRoleList = []; // شناسه‌های فهرست فعلی (بعد از فیلتر)، به ترتیب نمایش
+let _stuBulkRoleBusy = false;
+const _stuBulkRoleIds = new Set();
+const _STU_ROLE_FLAGS = {
+  client: { is_client: true, is_supplier: false },
+  supplier: { is_client: false, is_supplier: true },
+  both: { is_client: true, is_supplier: true },
+};
+const _STU_HISTORY_PARTS = ['packages', 'payments', 'sessions', 'wallet_tx', 'invoices', 'purchases', 'expenses', 'reminders'];
+const _STU_HISTORY_DOCS = ['topics', 'key_events', 'todos', 'stock_moves', 'staff'];
+
+function _stuBulkRoleReset() {
+  _stuBulkRoleMode = false;
+  _stuBulkRoleLastId = null;
+  _stuBulkRoleList = [];
+  _stuBulkRoleIds.clear();
+}
+function _stuBulkRoleHere() {
+  return _stuBulkRoleScope === 'suppliers'
+    ? currentPage === 'suppliers' && typeof _suppliersTab !== 'undefined' && _suppliersTab === 'suppliers'
+    : currentPage === 'students' && _studentsTab === 'students';
+}
+function _stuBulkRoleRender() {
+  return _stuBulkRoleScope === 'suppliers' ? renderSuppliers(currentSuppliersSearch()) : renderStudents(currentStudentAccountSearch());
+}
+// فهرست تازه‌ی صفحه: انتخابِ کسی که دیگر در فهرست نیست، یا انتخاب حساب قبلی، پاک می‌شود.
+function _stuBulkRoleSetList(listIds, liveIds) {
+  if (_stuBulkRoleMode && _stuBulkRoleDb !== String(window._activeDBKey || '')) _stuBulkRoleReset();
+  if (!_stuBulkRoleMode) return;
+  _stuBulkRoleList = listIds.map(String);
+  const live = new Set(liveIds.map(String));
+  [..._stuBulkRoleIds].forEach(id => { if (!live.has(id)) _stuBulkRoleIds.delete(id); });
+}
+async function startStudentsBulkRole(scope = 'students') {
+  if (_teamAccessSession()) return;
+  _stuBulkRoleReset();
+  _stuBulkRoleScope = scope === 'suppliers' ? 'suppliers' : 'students';
+  _stuBulkRoleMode = true;
+  _stuBulkRoleDb = String(window._activeDBKey || '');
+  await _stuBulkRoleRender();
+  if (_stuBulkRoleScope === 'suppliers') return; // آن صفحه پیش از کشیدن، همه افراد را گرفته است
+  // «انتخاب همه» باید همه افراد را بگیرد، نه فقط صفحه‌هایی که تا حالا از سرور رسیده.
+  const before = (_db.students || []).length;
+  try { await _ensureCompleteBusinessParts(['students']); } catch (e) {}
+  if (_stuBulkRoleMode && currentPage === 'students' && _studentsTab === 'students' && (_db.students || []).length !== before) {
+    await _paintStudentsUi(currentStudentAccountSearch());
+  }
+}
+function closeStudentsBulkRole() {
+  _stuBulkRoleReset();
+  return _stuBulkRoleRender();
+}
+function _stuBulkRoleToggle(ev, id, checked) {
+  if (ev) ev.stopPropagation();
+  const key = String(id);
+  const on = checked === undefined ? !_stuBulkRoleIds.has(key) : !!checked;
+  const from = ev?.shiftKey && _stuBulkRoleLastId != null ? _stuBulkRoleList.indexOf(_stuBulkRoleLastId) : -1;
+  const to = _stuBulkRoleList.indexOf(key);
+  const range = from >= 0 && to >= 0 ? _stuBulkRoleList.slice(Math.min(from, to), Math.max(from, to) + 1) : [key];
+  range.forEach(x => { if (on) _stuBulkRoleIds.add(x); else _stuBulkRoleIds.delete(x); });
+  _stuBulkRoleLastId = key;
+  _stuBulkRoleSync();
+}
+function _stuBulkRoleToggleAll(checked) {
+  _stuBulkRoleList.forEach(x => { if (checked) _stuBulkRoleIds.add(x); else _stuBulkRoleIds.delete(x); });
+  _stuBulkRoleLastId = null;
+  _stuBulkRoleSync();
+}
+function _stuBulkRoleCountText() {
+  const shown = new Set(_stuBulkRoleList);
+  const hidden = [..._stuBulkRoleIds].filter(id => !shown.has(id)).length;
+  const n = _stuBulkRoleIds.size;
+  return _invoiceText(`${fa(n)} نفر انتخاب شده`, `${n} selected`)
+    + (hidden ? _invoiceText(` (${fa(hidden)} نفر در فیلتر یا جست‌وجوی فعلی دیده نمی‌شوند)`, ` (${hidden} hidden by the current filter)`) : '');
+}
+// فقط تیک‌ها و نوار تازه می‌شوند؛ کل فهرست با هر تیک دوباره کشیده نمی‌شود.
+function _stuBulkRoleSync() {
+  if (!_stuBulkRoleMode) return;
+  document.querySelectorAll('input[data-stu-role-id]').forEach(el => {
+    el.checked = _stuBulkRoleIds.has(el.dataset.stuRoleId);
+    el.closest('.mstu-card, .sup-mini-row, tr')?.classList.toggle('is-role-selected', el.checked);
+  });
+  const picked = _stuBulkRoleList.filter(id => _stuBulkRoleIds.has(id)).length;
+  document.querySelectorAll('input.stu-role-all').forEach(el => {
+    el.checked = picked > 0 && picked === _stuBulkRoleList.length;
+    el.indeterminate = picked > 0 && picked < _stuBulkRoleList.length;
+  });
+  const count = document.getElementById('stu-role-count');
+  if (count) count.textContent = _stuBulkRoleCountText();
+  document.querySelectorAll('[data-stu-role-action]').forEach(btn => { btn.disabled = !_stuBulkRoleIds.size; });
+}
+function _stuBulkRoleCheckHtml(s) {
+  const label = _invoiceText('انتخاب', 'Select') + ' ' + `${s.name || ''} ${s.lname || ''}`.trim();
+  return `<input type="checkbox" class="stu-role-check" data-stu-role-id="${escapeHtml(String(s.id))}" aria-label="${escapeHtml(label)}"${_stuBulkRoleIds.has(String(s.id)) ? ' checked' : ''} onclick="_stuBulkRoleToggle(event,${Number(s.id)},this.checked)">`;
+}
+function _stuBulkRoleAllHtml() {
+  const label = _invoiceText('انتخاب همه این فهرست', 'Select everyone in this list');
+  return `<input type="checkbox" class="stu-role-check stu-role-all" aria-label="${label}" title="${label}" onclick="_stuBulkRoleToggleAll(this.checked)">`;
+}
+function studentsBulkRoleBarHtml() {
+  const t = _invoiceText;
+  const btn = (action, label) => `<button type="button" class="btn btn-ghost btn-sm" data-stu-role-action="${action}" onclick="applyStudentsBulkRole('${action}')"${_stuBulkRoleIds.size ? '' : ' disabled'}>${label}</button>`;
+  return `<div class="stu-role-bar${_stuBulkRoleScope === 'suppliers' ? ' has-all' : ''}" role="region" aria-label="${t('تغییر نقش گروهی', 'Bulk role change')}">
+      <div class="stu-role-head"><b id="stu-role-count" aria-live="polite">${_stuBulkRoleCountText()}</b>
+        <label class="stu-role-all-label">${_stuBulkRoleAllHtml()} ${t(`انتخاب همه این فهرست (${fa(_stuBulkRoleList.length)})`, `Select all (${_stuBulkRoleList.length})`)}</label></div>
+      <div class="stu-role-actions">
+        ${btn('client', t('👤 فقط مشتری', '👤 Customer only'))}
+        ${btn('supplier', t('🏭 فقط تأمین‌کننده', '🏭 Supplier only'))}
+        ${btn('both', t('🤝 هر دو (مشتری و تأمین‌کننده)', '🤝 Both (customer and supplier)'))}
+        ${btn('staff', t('🧑‍💼 انتقال به پرسنل', '🧑‍💼 Move to staff'))}
+        <button type="button" class="btn btn-ghost btn-sm stu-role-close" onclick="closeStudentsBulkRole()">✕ ${t('بستن انتخاب', 'Close selection')}</button>
+      </div>
+    </div>`;
+}
+
+// شناسه همه کسانی که ردیفی در بخش‌های دیگر به آن‌ها وصل است (فروش، جلسه، چک، کار، انبار…).
+function _studentIdsWithHistory(only = null) {
+  const ids = new Set();
+  Object.entries(_db || {}).forEach(([key, rows]) => {
+    if (key === 'students' || key === 'staff' || !Array.isArray(rows) || (only && !only.includes(key))) return;
+    rows.forEach(r => {
+      if (!r || typeof r !== 'object') return;
+      [r.student_id, r.customer_id, r.supplier_id].forEach(id => { if (id != null && id !== '') ids.add(String(id)); });
+    });
+  });
+  return ids;
+}
+function _studentHasAnyHistory(s, linked) {
+  return linked.has(String(s.id)) || Number(s.wallet || 0) !== 0 || !!s.family_id;
+}
+function _bulkRoleRows(ids, allowWalkIn) {
+  const wanted = new Set((ids || []).map(String));
+  const rows = (_db.students || []).filter(s => s && wanted.has(String(s.id)));
+  return allowWalkIn ? rows : rows.filter(s => !_isWalkInStudent(s));
+}
+// یک بار ذخیره برای همه؛ هیچ سابقه‌ای حذف یا جابه‌جا نمی‌شود.
+function _studentsBulkSetRole(ids, role, { keepArchived = false } = {}) {
+  const flags = _STU_ROLE_FLAGS[role];
+  if (!flags) return 0;
+  const rows = _bulkRoleRows(ids, flags.is_client);
+  if (!rows.length) return 0;
+  const now = new Date().toISOString();
+  rows.forEach(s => {
+    const before = _studentBeforeEdit(s);
+    Object.assign(s, flags, { updated_at: now });
+    // بایگانیِ مانده از قبل برداشته می‌شود، مگر انتخاب از خود فهرست تأمین‌کنندگان باشد.
+    if (flags.is_supplier && s.supplier_archived && !(keepArchived && _partyRoles(before).is_supplier)) s.supplier_archived = false;
+    _stampStudentEdit(s, before);
+  });
+  _enqueueDurableBusinessDeltas('students', rows);
+  _invalidateStudentRelIndex();
+  _save(true, { urgent: true });
+  return rows.length;
+}
+// پرونده مشتری فقط وقتی حذف می‌شود که هیچ سابقه‌ای نداشته باشد و خود شخص حتماً در پرسنل باشد.
+function _studentsBulkMoveToStaff(ids) {
+  const result = { added: 0, existing: 0, removed: 0, keptHistory: 0, keptUnsure: 0 };
+  const rows = _bulkRoleRows(ids, false);
+  if (!rows.length) return result;
+  const now = new Date().toISOString();
+  const today = _formatJalali(..._todayJalali());
+  const linked = _studentIdsWithHistory();
+  const nameOf = p => _importCleanName(`${p?.name || ''} ${p?.lname || ''}`).toLowerCase();
+  const phonesOf = p => String(_tpPhoneCanonical(p?.phone) || '').split('، ').filter(Boolean);
+  if (!Array.isArray(_db.staff)) _db.staff = [];
+  const known = _db.staff.map(p => ({ name: nameOf(p), phones: phonesOf(p) }));
+  const created = [], gone = [];
+  let nextId = null;
+  rows.forEach(s => {
+    const name = nameOf(s), phones = phonesOf(s);
+    const note = [s.note, s.pinned_note].map(x => String(x || '').trim()).filter(Boolean).join('\n');
+    const samePhone = p => phones.some(x => p.phones.includes(x));
+    const matches = known.filter(p => (name && p.name === name) || samePhone(p));
+    let safe;
+    if (!matches.length && name) {
+      nextId = nextId || _idAllocator('staff');
+      const row = { id: nextId(), name: String(s.name || '').trim() || String(s.lname || '').trim(), lname: String(s.name || '').trim() ? String(s.lname || '').trim() : '',
+        phone: _tpPhoneCanonical(s.phone) || '', email: s.email || '', card_number: '', person_type: 'personnel', work_mode: 'onsite', role_id: null, roles: [],
+        salary: 0, start_date: today, payment_timing: 'end', note, created_at: now, updated_at: now };
+      _db.staff.push(row);
+      created.push(row);
+      known.push({ name, phones });
+      safe = true;
+    } else {
+      // هم‌نام با شماره دیگر، یا هم‌شماره با نام دیگر، شاید شخص دیگری باشد؛ پرونده‌اش می‌ماند.
+      if (matches.length) result.existing++;
+      safe = !note && matches.some(p => p.name === name && (!phones.length || samePhone(p)));
+    }
+    if (_studentHasAnyHistory(s, linked)) result.keptHistory++;
+    else if (!safe) result.keptUnsure++;
+    else gone.push(s);
+  });
+  result.added = created.length;
+  result.removed = gone.length;
+  if (created.length) _enqueueDurableBusinessDeltas('staff', created);
+  if (gone.length) {
+    const goneIds = new Set(gone.map(s => String(s.id)));
+    _recordDeletedItems('students', [...goneIds]);
+    _db.students = _db.students.filter(s => !goneIds.has(String(s?.id)));
+    _enqueueDurableBusinessDeltas('students', gone.map(s => ({ id: s.id })), 'delete');
+  }
+  if (created.length || gone.length) {
+    _invalidateStudentRelIndex();
+    _save(true, { urgent: true });
+  }
+  return result;
+}
+// پیش از حذف هر پرونده باید همه سابقه‌ها رسیده باشد؛ وگرنه «بدون سابقه» فقط یعنی «هنوز نرسیده».
+async function _loadStudentHistoryForRemoval() {
+  const parts = ['students', ..._STU_HISTORY_PARTS];
+  if (!_sbUser) return [...parts, ..._STU_HISTORY_DOCS].every(_tpPartLoaded) && (!window._tpLoadedParts || parts.every(_paginatedCollectionFullyLoaded));
+  if (window._initialServerLoadPending) return false;
+  try {
+    const [, loaded] = await Promise.all([_ensureCompleteBusinessParts(parts), _ensureDocumentParts(_STU_HISTORY_DOCS)]);
+    return !!loaded && _STU_HISTORY_DOCS.every(key => _tpPartLoaded(key) || window._tpAvailableParts?.has(key) === false)
+      && parts.every(_businessPartCompleteAndFresh);
+  } catch (e) { return false; }
+}
+async function applyStudentsBulkRole(action) {
+  if (_stuBulkRoleBusy || !_stuBulkRoleMode || _teamAccessSession()) return;
+  if (!_stuBulkRoleIds.size) { showToast('اول چند نفر را انتخاب کن', 'info'); return; }
+  const flags = _STU_ROLE_FLAGS[action];
+  if (!flags && action !== 'staff') return;
+  if (flags?.is_supplier && !_moduleEnabled('suppliers')) {
+    await tpAlert('بخش «تامین‌کنندگان» در تنظیمات خاموش است. اول آن را روشن کن، بعد نقش تأمین‌کننده بده.');
+    return;
+  }
+  const workspace = String(window._activeDBKey || '');
+  const fromSuppliers = _stuBulkRoleScope === 'suppliers';
+  const moved = () => workspace !== String(window._activeDBKey || '') || !_stuBulkRoleMode;
+  _stuBulkRoleBusy = true;
+  try {
+    const ids = [..._stuBulkRoleIds];
+    const allowWalkIn = !!flags?.is_client;
+    const lines = [];
+    let ready = true;
+    if (action === 'staff') {
+      showToast('در حال بررسی سابقه‌ها…', 'info');
+      ready = await _loadStudentHistoryForRemoval();
+    } else {
+      try { await _ensureCompleteBusinessParts(action === 'supplier' ? ['packages', 'payments', 'wallet_tx', 'invoices'] : ['purchases', 'expenses']); } catch (e) {}
+    }
+    if (moved()) return;
+    if (!ready) { await tpAlert('سابقه‌ها کامل بارگذاری نشد و چیزی تغییر نکرد؛ اتصال اینترنت را بررسی کن و دوباره امتحان کن.'); return; }
+    const rows = _bulkRoleRows(ids, allowWalkIn);
+    const walkIns = _bulkRoleRows(ids, true).length - rows.length;
+    if (!rows.length) {
+      await tpAlert(walkIns ? '«مشتری گذری» برای فروش‌های بدون نام لازم است و به تأمین‌کننده یا پرسنل تبدیل نمی‌شود.' : 'افراد انتخاب‌شده دیگر در فهرست نیستند.');
+      return;
+    }
+    const n = fa(rows.length);
+    if (action === 'client') {
+      lines.push(`نقش ${n} نفر «فقط مشتری» شود؟${fromSuppliers ? ' از تأمین‌کنندگان به پرونده‌ها می‌روند.' : ''}`);
+      const linked = _studentIdsWithHistory(['purchases', 'expenses', 'stock_moves']);
+      const c = rows.filter(s => _partyRoles(s).is_supplier && linked.has(String(s.id))).length;
+      if (c) lines.push(`${fa(c)} نفر سابقه خرید یا پرداخت تأمین‌کننده دارند. سابقه می‌ماند، ولی خودشان از فهرست تأمین‌کنندگان بیرون می‌روند؛ اگر هنوز با آن‌ها حساب داری، «هر دو» بهتر است.`);
+    } else if (action === 'supplier') {
+      lines.push(`نقش ${n} نفر «فقط تأمین‌کننده» شود؟ ${fromSuppliers ? 'دیگر در پرونده‌ها دیده نمی‌شوند.' : 'از پرونده‌ها به «تأمین و خدمات» می‌روند.'}`);
+      const linked = _studentIdsWithHistory(['packages', 'payments', 'wallet_tx', 'invoices']);
+      const c = rows.filter(s => linked.has(String(s.id)) || Number(s.wallet || 0) !== 0).length;
+      if (c) lines.push(`${fa(c)} نفر فروش یا دریافت مشتری دارند. سابقه می‌ماند، ولی مانده‌شان دیگر در حساب مشتریان دیده نمی‌شود؛ اگر هنوز با آن‌ها حساب داری، «هر دو» بهتر است.`);
+    } else if (action === 'both') {
+      lines.push(`نقش ${n} نفر «مشتری و تأمین‌کننده» شود؟ در هر دو فهرست دیده می‌شوند.`);
+    } else {
+      const linked = _studentIdsWithHistory();
+      const c = rows.filter(s => _studentHasAnyHistory(s, linked)).length;
+      lines.push(`${n} نفر به پرسنل منتقل شوند؟`);
+      if (c < rows.length) lines.push(`پرونده ${fromSuppliers ? 'تأمین‌کننده' : 'مشتری'} ${fa(rows.length - c)} نفر که سابقه‌ای ندارند حذف می‌شود. نام، شماره، ایمیل و یادداشت به پرسنل می‌رود؛ ${fromSuppliers ? 'آدرس، دسته، شخص رابط و شرایط پرداخت' : 'آدرس و ستون‌های اکسل'} نه.`);
+      if (c) lines.push(`${fa(c)} نفر سابقه دارند و در ${fromSuppliers ? 'تأمین‌کنندگان' : 'مشتریان'} هم می‌مانند.`);
+    }
+    if (walkIns) lines.push('«مشتری گذری» تغییر نمی‌کند.');
+    if (!await tpConfirm(lines.join('\n\n')) || moved()) return;
+
+    let message = '', important = false;
+    if (action === 'staff') {
+      const r = _studentsBulkMoveToStaff(ids);
+      const parts = [`${fa(r.added)} نفر به پرسنل اضافه شد`];
+      if (r.existing) parts.push(`${fa(r.existing)} نفر با همین نام یا شماره از قبل در پرسنل بود و دوباره ساخته نشد`);
+      if (r.keptHistory) parts.push(`${fa(r.keptHistory)} نفر به دلیل داشتن سابقه در ${fromSuppliers ? 'تأمین‌کنندگان' : 'مشتریان'} هم ماند`);
+      if (r.keptUnsure) parts.push(`پرونده ${fa(r.keptUnsure)} نفر حذف نشد، چون نام یا شماره‌اش با پرسنل فرق دارد یا یادداشت دارد؛ خودت بررسی کن`);
+      message = parts.join('\n');
+      important = parts.length > 1;
+    } else {
+      const done = _studentsBulkSetRole(ids, action, { keepArchived: fromSuppliers });
+      message = `نقش ${fa(done)} نفر به «${{ client: 'فقط مشتری', supplier: 'فقط تأمین‌کننده', both: 'مشتری و تأمین‌کننده' }[action]}» تغییر کرد`;
+    }
+    _stuBulkRoleReset();
+    allStudents = await window.api.students.getAll();
+    const badge = document.getElementById('student-badge');
+    if (badge) { badge.textContent = fa(allStudents.length); badge.style.display = allStudents.length ? '' : 'none'; }
+    if (_stuBulkRoleHere()) await _stuBulkRoleRender();
+    showToast(important ? 'انتقال به پرسنل انجام شد ✓' : message + ' ✓', 'success');
+    if (important) await tpAlert(message, { title: 'انتقال به پرسنل انجام شد' });
+  } finally {
+    _stuBulkRoleBusy = false;
+  }
+}
+
 function openStudentsToolsSheet() {
   document.getElementById('students-tools-sheet')?.remove();
   const overlay = document.createElement('div');
@@ -16023,6 +16523,7 @@ function openStudentsToolsSheet() {
     ['پرونده و پیگیری', [
       ['📝', 'افزودن فرم پرونده', 'ساخت فرم پذیرش، قرارداد یا ارزیابی', () => openCaseFormBuilder()],
       ...(_canCreateFollowups() ? [['+', 'پیگیری گروهی', 'ثبت پیگیری برای چند مشتری', () => openBulkFollowup()]] : []),
+      ...(owner ? [['☑', _invoiceText('تغییر نقش گروهی / انتقال به پرسنل', 'Bulk role change / move to staff'), _invoiceText('انتخاب چند نفر و تعیین مشتری، تأمین‌کننده یا پرسنل', 'Pick several people and set customer, supplier or staff'), () => startStudentsBulkRole()]] : []),
       ...(_sbUser && owner ? [['🔎', 'عضو تیم‌پالس', 'پیدا کردن مشتریانی که حساب تیم‌پالس دارند', () => openPartyDiscover()]] : []),
     ]],
     ['فهرست و اکسل', [
@@ -16065,6 +16566,7 @@ async function _paintStudentsUi(search = '') {
   { const _sb = document.getElementById('student-badge'); _sb.textContent = fa(allStudents.length); _sb.style.display = allStudents.length ? '' : 'none'; }
 
   const filtered = filterAccountStudents(allStudents, search);
+  _stuBulkRoleSetList(filtered.map(s => s.id), allStudents.map(s => s.id));
   const sessionsReady = typeof _paginatedCollectionFullyLoaded === 'function' && _paginatedCollectionFullyLoaded('sessions');
   const financeReady = typeof _paginatedCollectionFullyLoaded === 'function'
     && _paginatedCollectionFullyLoaded('packages')
@@ -16076,10 +16578,11 @@ async function _paintStudentsUi(search = '') {
   ${studentSectionNav('students')}
   ${archiveLastImportBannerHtml('customer')}
   ${financeReady ? '' : '<div class="todo-show-more" style="cursor:default;opacity:.85">در حال تکمیل مانده‌حساب‌ها…</div>'}
-  ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents), extraColumns: _customerExtraColumns(allStudents).shown })}
+  ${studentAccountOverviewHtml(allStudents, filtered, { showSessions: sessionsReady, financeReady, menuPrefix: 'stu', statsStudents: _studentsForFinance(), showWalletColumn: _tpAnyWalletInUse(allStudents), extraColumns: _customerExtraColumns(allStudents).shown, roleSelect: _stuBulkRoleMode })}
   ${studentPaging.done ? '' : '<button class="todo-show-more" onclick="_loadMoreBusiness(\'students\')">دریافت مشتریان بیشتر</button>'}
   ${caseFormsHtml}`;
   setContent(html);
+  _stuBulkRoleSync();
   _tpBindLazyLoaders();
   // صورتحساب خرید از مشتریانِ متصل (app-partylinks.js؛ فقط اگر آن ماژول قبلاً بار شده باشد)
   try {
@@ -16720,51 +17223,54 @@ function _splitPurchasePayments(totals, payment) {
 
 let _npKindFilter = '';
 
+function _npKindOf(pt) {
+  const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : (pt?.item_kind || '');
+  if (k === 'product' || pt?.track_stock === true) return 'product';
+  if (k === 'service') return 'service';
+  return '';
+}
+
+function _npServiceRowHtml(pt, preset = {}, selectedId = '') {
+  const on = selectedId && String(pt.id) === selectedId;
+  const catalogPrice = packageTypeDefaultPrice(pt.id);
+  const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
+  const unitLabel = _pkgTypeUnitLabel(pt);
+  const hint = _pkgTypeUnitHint(pt);
+  const kind = _npKindOf(pt);
+  const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
+    : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
+  const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
+  return `
+    <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
+      <label class="pkg-check${on ? ' checked' : ''}">
+        <input type="checkbox" class="np-svc-cb" value="${pt.id}" ${on ? 'checked' : ''} onchange="onNewPurchaseServiceToggle(this)">
+        <span class="color-dot" style="background:${escapeHtml(pt.color || '#7c6af7')}"></span>
+        ${kindIcon}
+        <span class="np-svc-name">${escapeHtml(pt.label || '')}</span>
+        ${skuTag}
+        ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
+        ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
+      </label>
+      <div class="np-qty-stepper">
+        <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
+        <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+        <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
+      </div>
+      <div class="np-svc-amount-wrap">
+        <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
+      </div>
+      <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
+    </div>`;
+}
+
 function newPurchaseServicePickerHtml(preset = {}) {
   _npKindFilter = '';
   const selectedId = preset.type_id != null && preset.type_id !== '' ? String(preset.type_id) : '';
   const types = _packageTypesList();
-  const _kindOf = pt => {
-    const k = typeof _pkgTypeItemKind === 'function' ? _pkgTypeItemKind(pt?.item_kind) : (pt?.item_kind || '');
-    if (k === 'product' || pt?.track_stock === true) return 'product';
-    if (k === 'service') return 'service';
-    return '';
-  };
-  const productCount = types.filter(pt => _kindOf(pt) === 'product').length;
-  const serviceCount = types.filter(pt => _kindOf(pt) === 'service').length;
+  const productCount = types.filter(pt => _npKindOf(pt) === 'product').length;
+  const serviceCount = types.filter(pt => _npKindOf(pt) === 'service').length;
   const showKindFilter = productCount > 0 && types.length > productCount;
-  const rows = types.map(pt => {
-    const on = selectedId && String(pt.id) === selectedId;
-    const catalogPrice = packageTypeDefaultPrice(pt.id);
-    const price = on && Number(preset.amount) > 0 ? Number(preset.amount) : catalogPrice;
-    const unitLabel = _pkgTypeUnitLabel(pt);
-    const hint = _pkgTypeUnitHint(pt);
-    const kind = _kindOf(pt);
-    const kindIcon = kind === 'product' ? '<span class="np-kind-ic" title="کالا">📦</span>'
-      : (kind === 'service' ? '<span class="np-kind-ic" title="خدمت">✨</span>' : '');
-    const skuTag = pt.sku ? `<span class="np-svc-sku" dir="ltr">${escapeHtml(pt.sku)}</span>` : '';
-    return `
-      <div class="np-svc-row${on ? ' is-on' : ''}" data-type-id="${pt.id}" data-label="${escapeHtml(pt.label || '')}" data-sku="${escapeHtml(pt.sku || '')}" data-barcode="${escapeHtml(pt.barcode || '')}" data-kind="${kind}">
-        <label class="pkg-check${on ? ' checked' : ''}">
-          <input type="checkbox" class="np-svc-cb" value="${pt.id}" ${on ? 'checked' : ''} onchange="onNewPurchaseServiceToggle(this)">
-          <span class="color-dot" style="background:${escapeHtml(pt.color || '#7c6af7')}"></span>
-          ${kindIcon}
-          <span class="np-svc-name">${escapeHtml(pt.label || '')}</span>
-          ${skuTag}
-          ${unitLabel ? `<span class="np-svc-unit">/ ${escapeHtml(unitLabel)}</span>` : ''}
-          ${pt.track_stock === true ? `<span class="np-svc-stock">${_stockHintHtml(pt, on ? preset.quantity : null)}</span>` : ''}
-        </label>
-        <div class="np-qty-stepper">
-          <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
-          <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="${on && Number(preset.quantity) > 0 ? Number(preset.quantity) : 1}" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-          <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
-        </div>
-        <div class="np-svc-amount-wrap">
-          <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="${escapeHtml(hint)}" title="${escapeHtml(hint)}" value="${(on ? price : catalogPrice) ? fmt(on ? price : catalogPrice) : ''}" data-auto-price="${catalogPrice || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-        </div>
-        <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(on && preset.currency ? preset.currency : _mainCurrency())}</select>
-      </div>`;
-  }).join('');
+  const rows = types.map(pt => _npServiceRowHtml(pt, preset, selectedId)).join('');
   const kindFilterHtml = showKindFilter ? `
     <div class="np-kind-filter" id="np-kind-filter" role="group" aria-label="فیلتر کالا و خدمت">
       <button type="button" class="np-kind-chip active" data-kind="" onclick="setNewPurchaseKindFilter('')">همه (${fa(types.length)})</button>
@@ -16926,21 +17432,28 @@ function _npPickByBarcode(code, opts = {}) {
     if (!opts.silentMissing) showToast('کالایی با این بارکد/کد پیدا نشد', 'error');
     return { unknown: true, code };
   }
-  const row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
-  if (!row) return false;
+  let row = document.querySelector(`#np-svc-list .np-svc-row[data-type-id="${found.id}"]`);
+  if (!row) {
+    // کالایی که بعد از باز شدن فرم ساخته شده (همین اسکن یا دستگاه دیگر) هنوز ردیف ندارد.
+    const list = document.getElementById('np-svc-list');
+    if (!list) return false;
+    list.querySelector('.np-svc-empty')?.remove();
+    list.insertAdjacentHTML('afterbegin', _npServiceRowHtml(found));
+    row = list.firstElementChild;
+  }
   const cb = row.querySelector('.np-svc-cb');
   const qtyEl = row.querySelector('.np-svc-qty');
   let qty = 1;
   if (cb?.checked && qtyEl) {
-    qty = (Number(qtyEl.value) || 1) + 1;
+    qty = Math.round(((Number(_normalizeCatalogBarcode(qtyEl.value).replace('٫', '.')) || 0) + 1) * 1000) / 1000;
     qtyEl.value = String(qty);
   } else {
     setNewPurchaseServiceChecked(found.id, true);
     qty = Number(qtyEl?.value) || 1;
   }
   row.style.display = '';
-  row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   updateNewPurchaseSummary();
+  _flashScannedRow(row);
   if (!opts.silentMissing) showToast(`${found.label} اضافه شد ✓`, 'success');
   return { ok: true, label: found.label, qty };
 }
@@ -16951,9 +17464,15 @@ function onNewPurchaseFilterKeydown(ev) {
   if (!val) return;
   if (typeof _findProductByBarcode === 'function' && _findProductByBarcode(val)) {
     ev.preventDefault();
-    _npPickByBarcode(val);
+    const res = _npPickByBarcode(val, { silentMissing: true });
+    if (res?.ok) { _playScanBeep(true); showToast(`${res.label} × ${fa(res.qty)} ✓`, 'success'); }
     ev.target.value = '';
     filterNewPurchaseServices();
+  } else if (_looksLikeBarcode(val)) {
+    ev.preventDefault();
+    ev.target.value = '';
+    filterNewPurchaseServices();
+    _openUnknownBarcode('sale', val);
   }
 }
 
@@ -16982,44 +17501,7 @@ function scanNewPurchaseBarcode() {
       const totals = [...st.byCur].map(([cur, amt]) => _moneyLabel(amt, cur)).join(' + ');
       return { count, totalText: totals || _moneyLabel(0) };
     },
-    onQuickAdd: async (code, name, price) => {
-      if (!window.api?.packageTypes?.add) return false;
-      const cur = _mainCurrency();
-      const res = await window.api.packageTypes.add({
-        label: name, kind: 'product', item_kind: 'product', ..._scannedCodeField(code), price, default_price: price, currency: cur,
-      });
-      if (res?.error || (!res?.ok && !res?.id)) { showToast(res?.error || 'ثبت کالا انجام نشد', 'error'); return false; }
-      allPkgTypes = await window.api.packageTypes.getAll();
-      const created = allPkgTypes.find(x => Number(x.id) === Number(res.id)) || _findProductByBarcode(code);
-      if (!created) return false;
-      const list = document.getElementById('np-svc-list');
-      if (list && !list.querySelector(`.np-svc-row[data-type-id="${created.id}"]`)) {
-        const div = document.createElement('div');
-        div.innerHTML = `<div class="np-svc-row is-on" data-type-id="${created.id}" data-label="${escapeHtml(created.label)}" data-sku="${escapeHtml(created.sku || '')}" data-barcode="${escapeHtml(created.barcode || '')}" data-kind="product">
-          <label class="pkg-check checked">
-            <input type="checkbox" class="np-svc-cb" value="${created.id}" checked onchange="onNewPurchaseServiceToggle(this)">
-            <span class="color-dot" style="background:${escapeHtml(created.color || '#7c6af7')}"></span>
-            <span class="np-kind-ic" title="کالا">📦</span>
-            <span class="np-svc-name">${escapeHtml(created.label)}</span>
-            ${created.sku ? `<span class="np-svc-sku">${escapeHtml(created.sku)}</span>` : ''}
-          </label>
-          <div class="np-qty-stepper">
-            <button type="button" class="np-qty-btn" aria-label="کم کردن تعداد" onclick="_stepNewPurchaseQty(this,-1)">−</button>
-            <input class="form-input np-svc-qty" type="text" data-num min="1" step="1" inputmode="numeric" value="1" title="تعداد" aria-label="تعداد" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-            <button type="button" class="np-qty-btn" aria-label="زیاد کردن تعداد" onclick="_stepNewPurchaseQty(this,1)">+</button>
-          </div>
-          <div class="np-svc-amount-wrap">
-            <input class="form-input amount-input np-svc-amount" type="text" data-num min="0" inputmode="numeric" placeholder="قیمت واحد" title="قیمت واحد" value="${Number(price) > 0 ? fmt(Number(price)) : ''}" data-auto-price="${Number(price) || 0}" onfocus="_onNewPurchaseInputFocus(this)" oninput="onNewPurchaseServiceField(this)">
-          </div>
-          <select class="form-select np-svc-currency" title="واحد پول" aria-label="واحد پول" onfocus="onNewPurchaseServiceField(this)" onchange="onNewPurchaseServiceField(this)">${currencyOptions(cur)}</select>
-        </div>`;
-        list.prepend(div.firstElementChild);
-      } else {
-        setNewPurchaseServiceChecked(created.id, true);
-      }
-      updateNewPurchaseSummary();
-      return true;
-    },
+    onQuickAdd: _scanQuickAddFor('sale'),
   });
 }
 
@@ -17473,6 +17955,15 @@ async function openNewPurchase(studentId, preset = {}) {
     : '🛒 ثبت فروش جدید';
 
   openModal(modalTitle, `
+    <div id="np-ai-voice" class="np-ai-voice" hidden>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="openSaleVoice(this)">🎤 بگو تا پر شود</button>
+      <div class="invoice-voice-panel" hidden>
+        ${typeof _voiceGuideBannerHtml === 'function' ? _voiceGuideBannerHtml('invoice') : ''}
+        <div class="invoice-voice-box"><textarea class="form-textarea" data-voice data-voice-hint="invoice" maxlength="2000" rows="3" aria-label="شرح فروش با صدا" placeholder="مثلاً: برای آقای رضایی، ۲ تا سایت ۱۰ میلیونی، نصفشو الان داد، بقیه‌اش چکیه — یا: مشتری گذری، ۳ تا تعمیرات ۲ تومنی، تسویه کامل، فاکتور هم صادر کن"></textarea></div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="applySaleVoice(this)">پر کردن فرم فروش</button>
+        <span role="status" class="np-ai-voice-status"></span>
+      </div>
+    </div>
     <div id="np-customer-glance"></div>
     <div class="form-grid purchase-compact">
       ${studentPickerHtml}
@@ -17545,11 +18036,27 @@ async function openNewPurchase(studentId, preset = {}) {
   ]);
   initDatePickers();
   updateNewPurchaseSummary();
+  if (typeof _showSaleVoiceButton === 'function') void _showSaleVoiceButton();
   if (hasFixedStudent) {
     void _fillCustomerGlance(document.getElementById('np-customer-glance'), studentId, 'purchase');
   } else {
     setTimeout(() => document.getElementById('np-student-search')?.focus(), 50);
   }
+}
+
+async function _showSaleVoiceButton() {
+  const box = document.getElementById('np-ai-voice');
+  if (!box) return;
+  try {
+    const response = await _apiFetch('/api/ai/status');
+    if (!response.ok || !box.isConnected) return;
+    const status = await response.json();
+    if (box.isConnected && status.text === true) {
+      box.hidden = false;
+      const legacyBtn = document.getElementById('np-quick-toggle');
+      if (legacyBtn) legacyBtn.hidden = true;
+    }
+  } catch (_) {}
 }
 
 // پیش‌پر فرم چک برای فروشی که همین الان ثبت شد. مبلغ همان «مانده» فرم فروش است: جمع اقلام و بدهی قبلی
@@ -25213,7 +25720,8 @@ function _archiveImportResolveMoney(){
   if(s&&b?.m.target!=='opening_balance')s.m.target='custom';
 }
 function _archiveImportMoneyUnit(){
-  if(_mainCurrency()!=='تومان')return 'main';
+  const cur=_mainCurrency();
+  if(cur!=='تومان'&&cur!=='ریال')return 'main';
   if(archiveImportMoney)return archiveImportMoney;
   const head=archiveImportMatrix.slice(0,archiveImportHeaderIndex+1),cols=archiveImportMap.filter(m=>_archiveImportIsMoneyTarget(m.target)).map(m=>m.index);
   const cells=archiveImportMatrix.slice(archiveImportHeaderIndex+1,archiveImportHeaderIndex+61).map(r=>cols.map(i=>r?.[i]));
@@ -25231,7 +25739,9 @@ function _archiveImportOpening(values,bodyIndex,unit=_archiveImportMoneyUnit()){
   let net=d.n-c.n,bad=d.bad||c.bad||b.bad||d.n<0||c.n<0;
   if(b.n&&side)net=side==='debit'?Math.abs(b.n):-Math.abs(b.n);
   else if(b.n&&!net){net=b.n;if(/[^\s\-−–—_.0]/.test(mark))bad=true;}
-  net=Math.round(net/(unit==='rial'?10:1));
+  const cur=_mainCurrency();
+  const div=cur==='تومان'&&unit==='rial'?10:cur==='ریال'&&unit==='toman'?0.1:1;
+  net=Math.round(net/div);
   const shown=x=>x.text&&(x.n||x.bad)?x.text:'';
   const signed=side?(side==='debit'?1:-1)*Math.abs(b.n):b.n;
   return {net:bad?0:net,bad,file:{opening_debit:d.n,opening_credit:c.n,opening_balance:signed},text:[shown(d)&&'بدهکار '+shown(d),shown(c)&&'بستانکار '+shown(c),shown(b)&&[shown(b),mark].filter(Boolean).join(' ')].filter(Boolean).join(' · ')};
@@ -25298,8 +25808,11 @@ function _archiveImportMoneyHtml(money){
   const t=_invoiceText,unit=_archiveImportMoneyUnit(),cur=escapeHtml(_curLabel());
   const btn=(v,l)=>`<button type="button" class="chip${unit===v?' active':''}" aria-pressed="${unit===v}" onclick="setArchiveImportMoney('${v}')">${l}</button>`;
   const warn=x=>`<div class="archive-import-warn">⚠ ${x}</div>`;
+  const isRialMain=_mainCurrency()==='ریال';
+  const rialLbl=isRialMain?t('ریال','Rial'):t('ریال (تبدیل خودکار به تومان)','Rial (converted to Toman)');
+  const tomanLbl=isRialMain?t('تومان (تبدیل خودکار به ریال)','Toman (converted to Rial)'):t('تومان','Toman');
   return `<div class="archive-import-money">
-    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',t('ریال (تبدیل خودکار به تومان)','Rial (converted to Toman)'))}${btn('toman',t('تومان','Toman'))}</div>`}
+    ${unit==='main'?'':`<div class="import-money" role="group" aria-label="${t('واحد مبالغ فایل','Currency of the file amounts')}"><b>${t('واحد مبالغ فایل:','Amounts in the file are in:')}</b>${btn('rial',rialLbl)}${btn('toman',tomanLbl)}</div>`}
     <div class="archive-import-map-title">${t('مانده‌ای که ثبت می‌شود','Balances to be saved')} (${cur})</div>
     <div class="pi-totals archive-import-totals">
       <div class="is-debit"><span>${t('بدهکار به ما','Owe us')}</span><strong>${fmt(money.debit)}</strong><small>${fa(money.debtors)} ${t('مشتری','customers')}</small></div>
@@ -29588,19 +30101,41 @@ function _financeToolLiveMeta() {
   const txCount = (_db.payments || []).length + (_db.expenses || []).filter(e => e.source !== 'staff_payment').length + (_db.staff_payments || []).length;
   const budgetCount = (_db.financial_budgets || []).length;
   const pendingCheques = typeof _pendingChequesCount === 'function' ? _pendingChequesCount() : 0;
+  // کوتاه نوشته شده تا در کارت‌های دوستونه گوشی ۳۶۰ پیکسلی کامل خوانده شود
   return {
-    'ثبت از پیامک بانک': 'ثبت سریع واریز و برداشت از پیامک',
-    'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · موجودی ${fmt(totalBal)} ${_curShort()} · مغایرت‌گیری` : 'تعریف بانک، کارت‌خوان و صندوق',
-    'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان (دریافتی و پرداختی)` : 'مدیریت چک‌های دریافتی و پرداختی',
-    'تراکنش‌ها': txCount ? `دفترکل یکپارچه · ${fa(txCount)} مورد` : 'همه دریافت‌ها و پرداخت‌ها',
-    'مرکز گزارش‌ها': 'فروش، سود کالا، بدهکاران، انبار، پرسنل',
-    'گزارش سود و زیان': 'صورت سود و زیان دوره‌ای، چاپ PDF و اکسل',
-    'حقوق و پرسنل': 'لیست پرسنل، پرداخت حقوق و فیش',
-    'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'تنظیم سقف هزینه‌های ماهانه',
-    'پیش‌بینی نقدینگی': 'برآورد موجودی ماه‌های آینده',
-    '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند بر اساس ارقام شما',
-    'بستن سال مالی': 'بایگانی و گزارش پایان سال مالی',
+    'ثبت از پیامک بانک': 'ثبت سریع از پیامک',
+    'حساب‌های مالی': accounts.length ? `${fa(accounts.length)} حساب · ${fmt(totalBal)} ${_curShort()}` : 'بانک، کارت‌خوان و صندوق',
+    'چک‌ها': pendingCheques ? `${fa(pendingCheques)} چک در جریان` : 'دریافتی و پرداختی',
+    'تراکنش‌ها': txCount ? `${fa(txCount)} تراکنش` : 'دریافت‌ها و پرداخت‌ها',
+    'مرکز گزارش‌ها': 'فروش، بدهی و انبار',
+    'گزارش سود و زیان': 'سود و زیان و چاپ',
+    'حقوق و پرسنل': 'پرداخت حقوق و فیش',
+    'بودجه‌بندی': budgetCount ? `${fa(budgetCount)} بودجه فعال` : 'سقف هزینه ماهانه',
+    'پیش‌بینی نقدینگی': 'موجودی ماه‌های بعد',
+    '۵ تصمیم مهم این هفته': 'پیشنهادهای هوشمند',
+    'بستن سال مالی': 'بایگانی و گزارش پایان سال',
   };
+}
+// آیکون‌های خطی «ابزارهای مالی»، هم‌سبک نوار بالای مالی
+const _FINANCE_TOOL_ICONS = {
+  bank: '<path d="M3.5 10 12 4.5l8.5 5.5zM5.5 10v7.5m4.3-7.5v7.5m4.4-7.5v7.5m4.3-7.5v7.5M3.5 20h17"/>',
+  excel: '<path d="M12 4v11m-4-4 4 4 4-4M4 16.5V20h16v-3.5"/>',
+  drawer: '<path d="M6.5 11V5h11v6M10 8h4M10.5 15.5h3"/><rect x="3" y="11" width="18" height="9" rx="2"/>',
+  cheque: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h7m-7 4h3m4 .5c1-2 2-2 2.4-.5s1.3.8 2.1-.5"/>',
+  folder: '<path d="M3 7.5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  sms: '<path d="M4 5h16v11.5H9.5L5.5 20v-3.5H4zM8 9h8m-8 3.5h5"/>',
+  ledger: '<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 8H15m-6.5 4H15m-6.5 4h3.5"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.2a3.2 3.2 0 0 1 0 5.6m2 3.8c1.9.9 3 2.9 3 5.4"/>',
+  report: '<path d="M14 3H6v18h12V7zm0 0v4h4M9 12h6m-6 4h6"/>',
+  profit: '<path d="M4 4v16h16M7.5 15.5l4-4 3 2.5L20 8m-4 0h4v4"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',
+  box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  forecast: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M8 3v4m8-4v4M3.5 10h17M8 17l2.7-2.7 2.2 1.7L16 13"/>',
+  sparkle: '<path d="m11 4 1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9zM18.5 16v4m-2-2h4"/>',
+  flag: '<path d="M5.5 21V4h12.5l-3 4.25 3 4.25H5.5"/>',
+};
+function _financeToolIcon(name) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${_FINANCE_TOOL_ICONS[name] || _FINANCE_TOOL_ICONS.report}</svg>`;
 }
 function _canImportFinance() {
   return _teamPerm('payments') && _teamPerm('dashboard');
@@ -29609,8 +30144,8 @@ function _canImportFinance() {
 function openFinanceTools() {
   document.getElementById('finance-tools-sheet')?.remove();
   const overlay=document.createElement('div');overlay.id='finance-tools-sheet';overlay.className='bottom-sheet-overlay';
-  const tools=[['🏦','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['🧾','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['🧾','چک‌ها',()=>openFinanceDestination('cheques')],['📂','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['📩','ثبت از پیامک بانک',()=>openBankSms()]] : []),['📒','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['🧑‍💼','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['📑','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['📊','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['🎯','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['📦','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['🔮','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['✨','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['🏁','بستن سال مالی',()=>openFiscalYearClosing()]];
-  if (_canImportFinance()) tools.splice(1, 0, ['📥', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
+  const tools=[['bank','حساب‌های مالی',()=>openFinancialAccounts()],...(_teamCan('payments') ? [['drawer','صندوق امروز (گزارش روزانه)',()=>openDailyRegisterModal('today')],['cheque','چک‌ها',()=>openFinanceDestination('cheques')],['folder','پروژه‌ها و گروه‌های حساب',()=>openFinanceDestination('families')]] : []),...(_teamCan('payments')||_teamCan('dashboard') ? [['sms','ثبت از پیامک بانک',()=>openBankSms()]] : []),['ledger','تراکنش‌ها',()=>{currentPage='transactions';location.hash='transactions';renderPage();}],...(_teamCan('staff') ? [['people','حقوق و پرسنل',()=>{window._staffHubTab='members';currentPage='staff';location.hash='staff';renderPage();}]] : []),...(_teamCan('reports') ? [['report','مرکز گزارش‌ها',()=>{currentPage='reports';location.hash='reports';renderPage();}]] : []),['profit','گزارش سود و زیان',()=>openProfitLossReport('this_month')],['target','بودجه‌بندی',()=>openBudgetManager()],...(_teamCan('suppliers') || _teamCan('dashboard') ? [['box','تحلیل فروش و کالاهای راکد',()=>openCatalogInsightsModal()]] : []),...(_teamCan('dashboard') ? [['forecast','پیش‌بینی نقدینگی',()=>openCashForecast()]] : []),...(_canViewFinanceMargin() ? [['sparkle','۵ تصمیم مهم این هفته',()=>openWeeklyFinanceBrief()]] : []),['flag','بستن سال مالی',()=>openFiscalYearClosing()]];
+  if (_canImportFinance()) tools.splice(1, 0, ['excel', 'ورود داده‌های مالی از اکسل', () => openFinanceImportModal()]);
   const meta = _financeToolLiveMeta();
   const tierOf = label => {
     if (['ثبت از پیامک بانک', 'حساب‌های مالی', 'چک‌ها', 'ورود داده‌های مالی از اکسل', 'تراکنش‌ها', 'حقوق و پرسنل'].includes(label)) return 'daily';
@@ -29628,7 +30163,7 @@ function openFinanceTools() {
     return `<div class="finance-tools-group">
       <div class="finance-tools-group-title">${title}</div>
       <div class="finance-tools-grid${key === 'period' ? ' is-single' : ''}">${items.map(item =>
-        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${item.icon}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
+        `<button type="button" class="finance-tool${key === 'period' ? ' is-caution' : ''}" data-tool-idx="${item.idx}"><span class="finance-tool-ic">${_financeToolIcon(item.icon)}</span><span class="finance-tool-text"><b>${item.label}</b>${item.sub ? `<small>${escapeHtml(item.sub)}</small>` : ''}</span></button>`
       ).join('')}</div>
     </div>`;
   }).join('');
@@ -29740,6 +30275,8 @@ function _tpPlacePageSearch(contentRendered = false) {
     if (element !== input) element.hidden = true;
   }
   if (!input.getAttribute('aria-label')) input.setAttribute('aria-label', input.placeholder || 'جست‌وجو در فهرست');
+  // در گوشی کادر بالای صفحه باریک است؛ راهنمای بلند نصفه دیده می‌شد. متن کامل برای صفحه‌خوان می‌ماند.
+  if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)').matches) input.placeholder = 'جست‌وجو…';
   const field = document.createElement('div');
   field.className = 'tp-unified-search';
   field.setAttribute('role', 'search');
@@ -45175,7 +45712,15 @@ function _bindInvoiceLookups(form) {
     // بارکدخوان سخت‌افزاری کد را تایپ می‌کند و Enter می‌زند؛ بارکد یا کد دقیق همان کالا را انتخاب می‌کند.
     if (event.key === 'Enter' && input.dataset.invoiceLookup === 'product' && !input.dataset.selected && typeof _findProductByBarcode === 'function') {
       const byCode = _findProductByBarcode(input.value);
-      if (byCode) { event.preventDefault(); selectInvoiceLookup(input, byCode.id, true); return; }
+      if (byCode) { event.preventDefault(); void _pickInvoiceLookupByCode(input, byCode); return; }
+      if (!input.closest('#sp-items') && _looksLikeBarcode(input.value) && !list.querySelector('[role="option"]')) {
+        event.preventDefault();
+        const code = input.value.trim();
+        input.value = '';
+        _closeInvoiceLookup(input);
+        _openUnknownBarcode('invoice', code);
+        return;
+      }
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();

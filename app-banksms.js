@@ -127,7 +127,9 @@ function parseBankSms(raw, today) {
   return result;
 }
 
-function _bankSmsToman(value, unit) {
+function _bankSmsToman(value, unit, targetCur) {
+  const main = targetCur || (typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان');
+  if (main === 'ریال') return unit === 'toman' ? Math.round(value * 10) : value;
   return unit === 'toman' ? value : Math.round(value / 10);
 }
 

@@ -24,7 +24,7 @@ function parserContext(existing = []) {
   const sb = { PKG_TYPES: existing };
   vm.createContext(sb);
   for (const n of ['_serviceLabelKey', '_serviceMergeKey', '_normalizeCatalogSku', '_normalizeCatalogBarcode', '_pkgTypeSku', '_catalogCodeIndex']) vm.runInContext(extractFunction(appSource, n), sb);
-  for (const n of ['_svcImportNumber', '_svcImportUnit', '_svcImportHeaderMap', '_svcImportFromRows', '_svcImportSplitPaste']) {
+  for (const n of ['_svcImportNumber', '_svcImportUnit', '_svcImportHeadText', '_svcImportHeaderMap', '_svcImportHeaderIndex', '_svcImportCode', '_svcImportFromRows', '_svcImportSplitPaste']) {
     vm.runInContext(extractFunction(financeSource, n), sb);
   }
   return sb;

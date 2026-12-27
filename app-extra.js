@@ -3194,6 +3194,25 @@ async function _openSupplierPaymentFromFinance(supplierId = null, chequeOnly = f
   showToast('بخش تأمین‌کنندگان بارگذاری نشد', 'error');
 }
 
+// دکمه‌های بالای «هزینه و بدهی». دسکتاپ: همه کنار هم؛ گوشی: فقط «+» می‌ماند و بقیه زیر ⋮ می‌روند.
+// نام کارها داخل ⋮ هم (پنهان) هست تا صفحه‌خوان و «نشانم بده» راهنما پیدایش کنند.
+function _expensesTopbarHtml(add, more = []) {
+  return `<div class="exp-topbar-actions">
+    ${more.map(([label, action]) => `<button type="button" class="btn btn-ghost btn-sm mob-hide" onclick="${action}">${label}</button>`).join('')}
+    ${add ? `<button type="button" class="btn btn-primary exp-topbar-add" onclick="${add[1]}"><span class="btn-icon">+</span><span>${add[0].replace('+', '')}</span></button>` : ''}
+    ${more.length ? `<div class="row-menu exp-topbar-more">
+      <button type="button" class="row-menu-btn" onclick="toggleRowMenu(event,'exp-topbar-menu')" aria-haspopup="menu" title="کارهای بیشتر">⋮<span class="exp-topbar-more-names">${more.map(([label]) => label).join('، ')}</span></button>
+      <div class="row-menu-panel" id="exp-topbar-menu">${more.map(([label, action]) => `<div class="row-menu-item" role="menuitem" onclick="${action}">${label}</div>`).join('')}</div>
+    </div>` : ''}
+  </div>`;
+}
+
+function _toggleExpMobileFilters(btn) {
+  window._expMobileFiltersOpen = !window._expMobileFiltersOpen;
+  btn?.closest?.('.exp-filter-card')?.classList.toggle('is-filters-open', window._expMobileFiltersOpen);
+  btn?.setAttribute('aria-expanded', window._expMobileFiltersOpen ? 'true' : 'false');
+}
+
 function _expensesMainTabsHtml(debtCount = 0) {
   if (typeof _canSeeSupplierDebts !== 'function' || !_canSeeSupplierDebts()) return '';
   const active = _expensesMainTab === 'debts' ? 'debts' : 'expenses';
@@ -3211,10 +3230,10 @@ async function _renderSupplierDebtsTab() {
     await _ensureCompleteBusinessParts(['students', 'purchases', 'expenses']);
   }
   const canPay = typeof _teamPerm !== 'function' || _teamPerm('suppliers');
-  updateTopbarActions(`<div class="exp-topbar-actions">
-    <button type="button" class="btn btn-ghost btn-sm" onclick="_openSuppliersPageFromFinance()">🏭 تأمین و خدمات</button>
-    ${canPay ? '<button type="button" class="btn btn-primary" onclick="_openSupplierPaymentFromFinance(null, false)">+ پرداخت به تأمین‌کننده</button>' : ''}
-  </div>`);
+  updateTopbarActions(_expensesTopbarHtml(
+    canPay ? ['+ پرداخت به تأمین‌کننده', '_openSupplierPaymentFromFinance(null, false)'] : null,
+    [['🏭 تأمین و خدمات', '_openSuppliersPageFromFinance()']],
+  ));
 
   const allSuppliers = typeof _suppliersForFinance === 'function' ? _suppliersForFinance({ includeArchived: true }) : [];
   const expenses = _db.expenses || [];
@@ -3289,7 +3308,7 @@ async function _renderSupplierDebtsTab() {
   }).join('');
 
   const html = `${_expensesMainTabsHtml(debtCount)}
-  <div class="stats-row stats-bento">
+  <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">کل بدهی به تأمین‌کنندگان</div>
       <div class="stat-value">${fmt(totalDebt)}</div>
@@ -3312,8 +3331,8 @@ async function _renderSupplierDebtsTab() {
         <button type="button" class="chip ${_supplierDebtsFilter === 'debt' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('debt')">بدهی ما (${fa(debtCount)})</button>
         <button type="button" class="chip ${_supplierDebtsFilter === 'all' ? 'active' : ''}" onclick="_setSupplierDebtsFilter('all')">همه تأمین‌کنندگان (${fa(allSuppliers.length)})</button>
       </div>
-      <div class="table-search" style="flex:1;min-inline-size:180px">
-        <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeAttr(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
+      <div class="table-search exp-search-wrap" style="flex:1;min-inline-size:180px">
+        <input class="form-input" type="search" placeholder="جست‌وجوی نام یا دستهٔ تأمین‌کننده..." value="${escapeHtml(_supplierDebtsQuery)}" oninput="_setSupplierDebtsQuery(this.value)">
       </div>
     </div>
   </div>
@@ -3335,7 +3354,10 @@ async function renderExpenses() {
   }
   const supplierDebtCount = canDebts && typeof _suppliersForFinance === 'function'
     ? _suppliersForFinance({ includeArchived: true }).filter(s => Number(s.balance || 0) > 0).length : 0;
-  updateTopbarActions(`<div class="exp-topbar-actions">${_canImportFinance() ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceImportModal()">📥 ورود اکسل هزینه‌ها</button>' : ''}<button class="btn btn-ghost btn-sm" onclick="openBankSms()">📩 از پیامک بانک</button><button class="btn btn-primary" onclick="openExpenseForm()">+ هزینه جدید</button></div>`);
+  updateTopbarActions(_expensesTopbarHtml(['+ هزینه جدید', 'openExpenseForm()'], [
+    ...(_canImportFinance() ? [['📥 ورود اکسل هزینه‌ها', 'openFinanceImportModal()']] : []),
+    ['📩 از پیامک بانک', 'openBankSms()'],
+  ]));
   const f = _expensesFilters();
   const all = _db.expenses || [];
   const curMonth = DateService.currentMonth();
@@ -3383,32 +3405,37 @@ async function renderExpenses() {
       : `<span class="exp-acc-none">بدون حساب</span>`;
     const methodSub = e.payment_method ? `<div class="exp-meta-sub">${escapeHtml(e.payment_method)}</div>` : '';
     const hideRow = !_expListShowAll && idx >= 8;
+    // گوشی: ردیف دو خطی است و همین دکمه‌ها با ⋮ در منو باز می‌شوند (toggleRowMenu خودشان را جابه‌جا می‌کند).
     return `<tr data-exp-row="${idx}"${hideRow ? ' hidden' : ''}>
       <td data-label="تاریخ" class="exp-date-cell">${DateService.disp(e.date_jalali || '') || '—'}</td>
-      <td data-label="دسته‌بندی">
+      <td data-label="دسته‌بندی" class="exp-cat-cell">
         <span class="tag exp-cat-tag">${escapeHtml(e.category || 'سایر')}</span>
         ${isPayroll ? '<span class="tag exp-payroll-tag">خودکار از حقوق</span>' : ''}
       </td>
-      <td data-label="شرح">
+      <td data-label="شرح" class="exp-desc-cell">
         <div class="exp-desc-main">${escapeHtml(desc)}${showStaffBadge ? ` <span class="tag exp-staff-tag">👤 ${escapeHtml(staffName)}</span>` : ''}</div>
         ${repeatTag}${receiptBtn}
       </td>
-      <td data-label="حساب / روش">${accountCell}${methodSub}</td>
+      <td data-label="حساب / روش" class="exp-acc-cell">${accountCell}${methodSub}</td>
       <td data-label="مبلغ" class="exp-amt-cell"><span class="amount amount-debt">${fmt(e.amount)} <small>${_curShort()}</small></span></td>
       <td data-label="عملیات" class="exp-actions-cell">
-        <div class="exp-row-actions">
-          ${!isPayroll ? `<button type="button" class="btn btn-ghost btn-sm" title="تکرار هزینه با تاریخ امروز" onclick="duplicateExpense(${Number(e.id)})">🔁 تکرار</button>` : ''}
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>
+        <button type="button" class="row-menu-btn exp-row-more" onclick="toggleRowMenu(event,'exp-row-menu-${Number(e.id)}')" aria-haspopup="menu" aria-label="عملیات">⋮</button>
+        <div class="exp-row-actions" id="exp-row-menu-${Number(e.id)}">
+          ${!isPayroll ? `<button type="button" class="btn btn-ghost btn-sm exp-act" title="تکرار هزینه با تاریخ امروز" onclick="duplicateExpense(${Number(e.id)})">🔁 تکرار</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm exp-act" onclick="openExpenseForm(${Number(e.id)})">ویرایش</button>
           ${isPayroll
-            ? `<button type="button" class="btn btn-ghost btn-sm" onclick="openFinanceDestination('staff')">حساب پرسنل</button>`
-            : `<button type="button" class="btn btn-danger btn-sm" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}
+            ? `<button type="button" class="btn btn-ghost btn-sm exp-act" onclick="openFinanceDestination('staff')">حساب پرسنل</button>`
+            : `<button type="button" class="btn btn-danger btn-sm exp-act" onclick="deleteExpense(${Number(e.id)})">حذف</button>`}
         </div>
       </td>
     </tr>`;
   }).join('');
 
+  // فیلترهایی که در گوشی پشت دکمه «فیلترها» می‌روند؛ بازه و جست‌وجو همیشه دیده می‌شوند.
+  const foldedFilterCount = (f.category !== 'all' ? 1 : 0) + (f.account !== 'all' ? 1 : 0) + (f.hidePayroll ? 1 : 0);
+  const filtersOpen = !!window._expMobileFiltersOpen;
   const html = `${_expensesMainTabsHtml(supplierDebtCount)}
-  <div class="stats-row stats-bento">
+  <div class="stats-row stats-bento exp-stats">
     <div class="stat-card s-red">
       <div class="stat-label">هزینه این ماه (${DateService.monthName(curMonth.m)})</div>
       <div class="stat-value">${fmt(thisMonthTotal)}</div>
@@ -3431,7 +3458,7 @@ async function renderExpenses() {
     </div>
   </div>
 
-  <div class="table-card exp-filter-card">
+  <div class="table-card exp-filter-card exp-filter-fold${filtersOpen ? ' is-filters-open' : ''}">
     <div class="exp-filter-top">
       <div class="chip-bar exp-period-chips" role="tablist" aria-label="بازه زمانی هزینه‌ها">
         ${periods.map(([key, label]) => `<button type="button" class="chip ${f.period === key ? 'active' : ''}" onclick="setExpensesPeriod('${key}')">${label}</button>`).join('')}
@@ -3440,8 +3467,9 @@ async function renderExpenses() {
     </div>
     <div class="exp-filter-grid">
       <div class="table-search exp-search-wrap">
-        <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="جست‌وجو در شرح، دسته، نام پرسنل یا حساب..." oninput="updateExpensesFilterField('query', this.value)">
+        <input class="form-input" id="exp-search" type="search" value="${escapeHtml(f.query)}" placeholder="${_expIsPhone() ? 'جست‌وجو در هزینه‌ها…' : 'جست‌وجو در شرح، دسته، نام پرسنل یا حساب...'}" aria-label="جست‌وجو در شرح، دسته، نام پرسنل یا حساب" oninput="updateExpensesFilterField('query', this.value)">
       </div>
+      <button type="button" class="btn btn-ghost btn-sm sales-mobile-filter-btn${foldedFilterCount ? ' is-active' : ''}" onclick="_toggleExpMobileFilters(this)" aria-expanded="${filtersOpen ? 'true' : 'false'}">🎛 فیلترها${foldedFilterCount ? ` (${fa(foldedFilterCount)})` : ''}</button>
       <select class="form-select" id="exp-cat-filter" aria-label="فیلتر دسته‌بندی" onchange="updateExpensesFilterField('category', this.value)">
         <option value="all">همه دسته‌ها</option>
         ${categories.map(c => `<option value="${escapeHtml(c)}" ${f.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
@@ -3451,7 +3479,7 @@ async function renderExpenses() {
         <option value="__none__" ${f.account === '__none__' ? 'selected' : ''}>بدون حساب</option>
         ${accounts.map(a => `<option value="${a.id}" ${String(f.account) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
       </select>
-      ${hasFilter ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button>` : ''}
+      ${hasFilter ? `<button type="button" class="btn btn-ghost btn-sm exp-filter-reset" onclick="resetExpensesFilters()">پاک‌کردن فیلترها</button>` : ''}
     </div>
   </div>
 
@@ -3463,7 +3491,10 @@ async function renderExpenses() {
 
 const _EXP_CAT_PALETTE = ['#f87171', '#a78bfa', '#60a5fa', '#34d399', '#fbbf24', '#f472b6', '#94a3b8'];
 let _expHubTab = 'list';
-let _expListOpen = false;
+let _expListOpen = null; // تا کاربر خودش باز یا بسته نکرده: گوشی باز (تا ردیف اول دیده شود)، دسکتاپ بسته
+function _expIsPhone() {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 768px)').matches;
+}
 let _expListShowAll = false;
 
 function _onExpHubToggle(isOpen) {
@@ -3563,7 +3594,7 @@ function _buildExpensesCollapsibleHubHtml({ rows, tableRows, filteredTotal, payr
   const sortedCats = Object.entries(byCat || {}).sort((a, b) => b[1] - a[1]);
   const topCat = sortedCats[0] || null;
   const topPct = topCat && filteredTotal > 0 ? Math.round((topCat[1] / filteredTotal) * 100) : 0;
-  const isOpen = !!(_expListOpen || hasFilter);
+  const isOpen = !!((_expListOpen ?? _expIsPhone()) || hasFilter);
   const topChip = topCat ? `<span class="exp-hub-topchip">${escapeHtml(topCat[0])} · ${fa(topPct)}٪</span>` : '';
   const listBody = `<table>
       <thead><tr><th>تاریخ</th><th>دسته‌بندی</th><th>شرح / طرف حساب</th><th>حساب / روش</th><th>مبلغ</th><th>عملیات</th></tr></thead>
@@ -14750,7 +14781,9 @@ function _financeImportAmount(value, rial) {
   const text = _financeImportDigits(value).trim().replace(/(?:تومان|ریال)\s*$/, '').trim();
   if (!/^(?:\d+|\d{1,3}(?:[,٬، \u00a0]\d{3})+)(?:[٫.]\d+)?$/.test(text)) return 0;
   const amount = Number(text.replace(/[,٬،\s]/g, '').replace('٫', '.'));
-  return Number.isFinite(amount) && amount <= Number.MAX_SAFE_INTEGER ? amount / (rial ? 10 : 1) : 0;
+  const mainCur = typeof _mainCurrency === 'function' ? _mainCurrency() : 'تومان';
+  const div = mainCur === 'ریال' ? (rial ? 0.1 : 1) : (rial ? 10 : 1);
+  return Number.isFinite(amount) && amount <= Number.MAX_SAFE_INTEGER ? Math.round(amount / div) : 0;
 }
 
 function _financeImportExpenseRows(matrix, columns, rial, existing) {
@@ -15290,7 +15323,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
         '<label>فیلتر نمایش <select class="form-select" data-balance-filter><option value="all">همه مانده‌دارها</option><option value="debit">فقط بدهکاران (طلب ما)</option><option value="credit">فقط بستانکاران (بدهی ما)</option></select></label>' +
         '<label>تاریخ ثبت مانده <input class="form-input" data-balance-date value="' + escapeHtml(todayDefault) + '" placeholder="۱۴۰۵/۰۹/۲۹"></label>' +
       '</div>', false) +
-    '<label class="finance-import-check"><input type="checkbox" data-rial> مبالغ فایل به ریال است ← تبدیل به تومان</label>' +
+    `<label class="finance-import-check"><input type="checkbox" data-rial> ${typeof _mainCurrency === 'function' && _mainCurrency() === 'ریال' ? 'مبالغ فایل به تومان است ← تبدیل به ریال' : 'مبالغ فایل به ریال است ← تبدیل به تومان'}</label>` +
     '<label class="finance-import-check" data-safe-wrap><input type="checkbox" data-safe checked> فقط برای گزارش‌ها و نمودارها (موجودی فعلی بانک‌ها تغییر نکند)</label>' +
     '<p class="finance-import-hint" data-cheque-hint hidden>چک‌های باز تا زمان وصول اثری روی موجودی بانک ندارند و برای هر چک یادآور ۳ روز قبل از سررسید ساخته می‌شود.</p>' +
     '<p class="finance-import-hint" data-balance-hint hidden>مانده اول دوره روی موجودی فعلی بانک‌ها اثر نمی‌گذارد؛ «بدهکار» یعنی او به ما بدهکار است و «بستانکار» یعنی ما به او بدهکاریم.</p>' +
@@ -15676,7 +15709,7 @@ async function openFinanceImportModal(tab = 'expenses', fromWizard = false) {
     if (fileTabs.includes(tab) && _mainCurrency() === 'تومان' && !tabState[tab].money) {
       const first = currentSelection.chosen[0].row;
       const sample = first.amount || first.debit || first.credit;
-      if (!await tpConfirm('در فایل واحد پول نوشته نشده. مبلغ اولین ردیف ' + fmt(sample) + ' تومان ثبت می‌شود. درست است؟ اگر نه، «انصراف» را بزن و تیک «مبالغ فایل به ریال است» را عوض کن.')) return;
+      if (!await tpConfirm('در فایل واحد پول نوشته نشده. مبلغ اولین ردیف ' + fmt(sample) + ' ' + _curLabel() + ' ثبت می‌شود. درست است؟ اگر نه، «انصراف» را بزن و تیک تبدیل واحد پول را عوض کن.')) return;
       if (!stillOpen() || _financeImportBusy.has(scope)) return;
     }
     _financeImportBusy.add(scope);

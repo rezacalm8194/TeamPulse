@@ -97,7 +97,7 @@ test('finance nav fits its tabs on one row and finance tools computes live stats
   const meta = vm.runInContext('_financeToolLiveMeta()', sb);
   assert.match(meta['حساب‌های مالی'], /2 حساب/);
   assert.match(meta['حساب‌های مالی'], /12,500,000/);
-  assert.match(meta['تراکنش‌ها'], /4 مورد/);
+  assert.match(meta['تراکنش‌ها'], /4 تراکنش/);
   assert.match(meta['بودجه‌بندی'], /1 بودجه فعال/);
 });
 
