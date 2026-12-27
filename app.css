@@ -11110,22 +11110,71 @@ summary.tp-team-head::-webkit-details-marker { display:none; }
 .note-ed-draft-text b, .note-ed-draft-text span { display:block; }
 .note-ed-draft-text span { overflow:hidden; color:var(--text2); font-size:11.5px; text-overflow:ellipsis; white-space:nowrap; }
 .note-ed-draft-btns { display:flex; flex-wrap:wrap; gap:6px; }
-.note-ed-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-block:2px; }
+.note-ed-bar { position:relative; margin-block:2px; }
+.note-ed-bar [hidden] { display:none !important; }
+.note-ed-tools { display:flex; align-items:center; gap:6px; }
+.note-ed-scroll { display:flex; flex:1 1 auto; align-items:center; gap:6px; min-inline-size:0; overflow-x:auto; scrollbar-width:none; }
+.note-ed-scroll::-webkit-scrollbar { display:none; }
 .note-ed-tool {
-  min-block-size:34px; padding-block:0; padding-inline:11px; border:1px solid var(--border2); border-radius:9px;
+  flex:0 0 auto; min-block-size:34px; padding-block:0; padding-inline:11px; border:1px solid var(--border2); border-radius:9px;
   background:var(--bg3); color:var(--text); font:600 12px var(--font); white-space:nowrap; cursor:pointer;
 }
-.note-ed-tool:hover, .note-ed-tool:focus-visible { border-color:var(--accent2); }
-.note-ed-tools .voice-mic-btn, .note-ed-tools .voice-status-label { position:static; box-shadow:none; }
-.note-ed-tools .voice-mic-btn { block-size:34px; }
-.note-ed-tools .voice-status-label { max-inline-size:100%; }
-.note-ed-count { color:var(--text3); font-size:11.5px; text-align:end; }
+.note-ed-tool:hover, .note-ed-tool:focus-visible, .note-ed-tool.active, .note-ed-tool[aria-expanded="true"] { border-color:var(--accent2); }
+.note-ed-icon { min-inline-size:36px; padding-inline:6px; font-size:15px; text-align:center; }
+.note-ed-ai-btn { border-color:color-mix(in srgb,var(--accent2) 55%,transparent); color:var(--accent2); }
+.note-ed-pop {
+  position:absolute; inset-block-start:calc(100% + 6px); inset-inline-end:0; z-index:30; inline-size:min(340px,100%); padding:8px; box-sizing:border-box;
+  border:1px solid var(--border2); border-radius:12px; background:var(--bg2); box-shadow:0 10px 30px rgba(0,0,0,.28);
+}
+.note-ed-pop .rt-btn, .note-ed-pop .rt-color-btn { inline-size:32px; block-size:34px; color:var(--text); font-size:14px; opacity:1; }
+.note-ed-emojis { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; inline-size:min(260px,100%); }
+.note-ed-emojis .rt-btn { inline-size:100%; block-size:38px; font-size:18px; }
+.note-ed-format { display:flex; flex-wrap:wrap; gap:2px; margin-block-end:6px; padding-block-end:6px; border-block-end:1px solid var(--border); }
+.note-ed-item {
+  display:block; inline-size:100%; min-block-size:38px; padding-block:0; padding-inline:10px; border:0; border-radius:8px;
+  background:none; color:var(--text); font:600 12.5px var(--font); text-align:start; cursor:pointer;
+}
+.note-ed-item:hover, .note-ed-item:focus-visible { background:var(--bg3); }
+.note-ed-box { position:relative; display:flex; flex-direction:column; border:1.5px solid var(--border2); border-radius:12px; background:var(--bg3); transition:border-color .2s, box-shadow .2s; }
+.note-ed-box:focus-within { border-color:var(--accent2); box-shadow:0 0 0 3px rgba(124,58,237,.12); }
+.note-editor-modal .note-ed-box > textarea.note-content-textarea { border:0; border-radius:12px 12px 0 0; background:none; box-shadow:none; }
+.note-ed-foot { display:flex; flex:0 0 auto; align-items:center; gap:8px; min-block-size:52px; padding-block:6px 10px; padding-inline:10px 12px; box-sizing:border-box; }
+.note-ed-foot > .voice-mic-btn { position:static; flex:0 0 auto; }
+.note-ed-foot > .voice-mic-btn ~ .voice-status-label { position:static; flex:0 1 auto; min-inline-size:0; max-inline-size:none; overflow:hidden; text-overflow:ellipsis; }
+.note-ed-count { flex:0 0 auto; margin-inline-start:auto; color:var(--text3); font-size:11.5px; text-align:end; }
+.note-ed-ai { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; padding-block:9px; padding-inline:13px; border:1px solid color-mix(in srgb,var(--accent2) 40%,transparent); border-radius:12px; background:color-mix(in srgb,var(--accent) 8%,var(--bg2)); color:var(--text); font-size:12.5px; line-height:1.8; }
+.note-ed-ai.is-ready { display:block; padding-block:12px; }
+.note-ed-ai-head span { display:block; color:var(--text2); font-size:11.5px; }
+.note-ed-ai-warn { margin-block-start:6px; color:var(--amber); font-size:12px; overflow-wrap:anywhere; }
+.note-ed-ai-text { max-block-size:min(38vh,340px); margin-block:10px; padding-block:10px; padding-inline:13px; overflow-y:auto; border:1px solid var(--border); border-radius:10px; background:var(--bg2); font-size:13.5px; line-height:1.95; overflow-wrap:anywhere; }
+.note-ed-full-btn {
+  display:flex; flex:0 0 auto; align-items:center; gap:6px; block-size:36px; margin-inline:8px; padding-inline:11px; border:1px solid var(--border2); border-radius:10px;
+  background:var(--bg3); color:var(--text2); font:600 12px var(--font); white-space:nowrap; cursor:pointer;
+}
+.note-ed-full-btn:hover, .note-ed-full-btn:focus-visible { border-color:var(--accent2); color:var(--accent2); }
+.instr-attach-fold { margin:0; }
+.instr-attach-fold > summary { color:var(--text); font-size:13px; font-weight:800; cursor:pointer; }
+.instr-attach-fold-count { margin-inline-start:6px; color:var(--text3); font-size:11px; font-weight:600; }
+.instr-attach-fold-hint { margin-block:8px; color:var(--text3); font-size:11.5px; line-height:1.8; }
+.note-ed-drop .note-ed-box { border-color:var(--accent2); border-style:dashed; background:color-mix(in srgb,var(--accent) 12%,var(--bg3)); box-shadow:0 0 0 4px rgba(124,58,237,.16); }
+/* تمام‌صفحه: عنوان، متن و پیوست می‌ماند؛ بقیه فضا مال کادر متن است */
+.note-editor-modal.note-ed-full .note-ed-extra, .note-editor-modal.note-ed-full .note-content-wrap > .form-label { display:none !important; }
+.note-editor-modal.note-ed-full .modal-body > .form-grid { flex:1 0 auto !important; }
+.note-editor-modal.note-ed-full .modal-body > .form-grid > .form-group.full.note-content-wrap { flex:1 0 auto !important; }
+.note-editor-modal.note-ed-full .note-ed-box { flex:1 0 auto; }
+.note-editor-modal.note-ed-full .note-ed-box > textarea.note-content-textarea { flex:1 1 180px !important; block-size:auto !important; resize:none !important; }
+@media(min-width:769px){
+  .note-editor-modal.note-ed-full.modal-overlay { padding:12px !important; overflow:hidden !important; }
+  .note-editor-modal.note-ed-full .modal { max-inline-size:100% !important; block-size:calc(100dvh - 24px) !important; max-block-size:calc(100dvh - 24px) !important; overflow:hidden !important; }
+  .note-editor-modal.note-ed-full .modal-body { overflow-y:auto !important; }
+}
 .note-ed-leave .tp-dialog-actions .btn { flex:1 1 auto; }
 @media(max-width:768px){
-  .note-ed-tools { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
-  .note-ed-tools::-webkit-scrollbar { display:none; }
-  .note-ed-tools > * { flex:0 0 auto; }
-  .note-ed-tool, .note-ed-tools .voice-mic-btn { min-block-size:38px; }
+  .note-ed-tool { min-block-size:38px; }
+  .note-ed-full-btn { padding-inline:10px; font-size:15px; }
+  .note-ed-full-label { display:none; }
+  /* هنگام ضبط، جای شمارنده به متن وضعیت و زمان ضبط می‌رسد */
+  .note-ed-foot > .voice-status-label:not([style*="none"]) ~ .note-ed-count { display:none; }
   .note-ed-draft-btns, .note-ed-draft-btns .btn { flex:1 1 auto; justify-content:center; }
   .note-ed-leave .tp-dialog-actions { flex-direction:column; align-items:stretch; }
 }

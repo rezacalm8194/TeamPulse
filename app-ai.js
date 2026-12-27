@@ -38,6 +38,7 @@ const AI_ERRORS = {
   ai_disabled: 'هوش مصنوعی خاموش است. روشنش کن و ذخیره بزن.',
   ai_not_configured: 'برای متن، سرویس و مدل انتخاب و ذخیره نشده است.',
   text_required: 'یک متن بنویس.',
+  text_too_long: 'متن خیلی بلند است؛ آن را در دو بخش بفرست.',
   wish_required: 'خواسته‌ات را کمی کامل‌تر بنویس.',
   ai_bad_answer: 'پاسخ هوش مصنوعی کامل نبود. دوباره امتحان کن.',
   audio_required: 'صدای کافی ضبط نشد. نزدیک‌تر به میکروفون حرف بزن.',
@@ -936,7 +937,7 @@ let _goalAi = { wish: '', questions: [] };
 
 // خطاهایی که فقط مدیر سایت می‌تواند رفع کند، برای کاربر ساده گفته می‌شود.
 function _goalAiErrorText(body, status, manual = 'هدف را دستی بساز') {
-  const own = ['wish_required', 'text_required', 'no_tasks', 'no_voice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
+  const own = ['wish_required', 'text_required', 'text_too_long', 'no_tasks', 'no_voice_lines', 'ai_bad_answer', 'ai_not_allowed', 'daily_limit', 'provider_timeout', 'too_many_ai_requests'];
   if (own.includes(body?.error)) return AI_ERRORS[body.error];
   return status === 503 ? 'ارتباط با سرور برقرار نشد.' : 'هوش مصنوعی الان در دسترس نیست. کمی بعد امتحان کن یا ' + manual + '.';
 }

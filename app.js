@@ -1,6 +1,6 @@
-const TP_ASSET_V = 'tp39fffb2136';
+const TP_ASSET_V = 'tpc31f28ae5f';
 // نسخه هر فایل جدا (scripts/bump-asset-version.js می‌نویسد): بعد از انتشار فقط فایل‌های عوض‌شده دانلود می‌شوند.
-const TP_FILE_V = {'app-ai.js':'tpee31153ca1','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp24308b0614','app-finance.js':'tpecfbf9bef1','app-guide.js':'tpda8d5bd5a4','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tpe5976358be','i18n-en.js':'tp4a50197c22','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
+const TP_FILE_V = {'app-ai.js':'tpb6d71c3758','app-allocations.js':'tp420b2c0ee1','app-banksms.js':'tpb1393db415','app-extra.js':'tp0d230864af','app-finance.js':'tp2805e3d2fb','app-guide.js':'tp3067ab22ef','app-ltr.css':'tpa56c0381fb','app-partylinks.js':'tpa4f5477900','app-sessions.js':'tp12c5a5b489','app-suppliers.js':'tpdb481b9b6d','app-todos.js':'tp1e7c3d8762','app.css':'tp0a706b51db','i18n-en.js':'tpa0937e4470','tp-inline-bind.js':'tpe43527fa51','xlsx.full.min.js':'tpcc015130aa'};
 function _tpFileUrl(file) { return '/' + file + '?v=' + (TP_FILE_V[file] || TP_ASSET_V); }
 const TP_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 window._tpChunkReady = Object.create(null);
@@ -30677,6 +30677,8 @@ function _refreshInstrAttachPreview(savedId) {
     : '<p style="font-size:12px;color:var(--text3);margin:0">هنوز پیوستی اضافه نشده</p>';
   const countEl = document.getElementById('instr-attach-count');
   if (countEl) countEl.textContent = attachments.length ? fa(attachments.length) + ' پیوست' : '';
+  const fold = preview.closest?.('details.instr-attach-fold');
+  if (fold && attachments.length) fold.open = true;
   return true;
 }
 
